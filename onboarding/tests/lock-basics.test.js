@@ -99,7 +99,20 @@ require('./portal-security-rig.js')(async (S, step) => {
     await p.click('#lkCover [data-lk="pin"]'); await pin(p, '482615'); expect(await S.until(p, () => !document.querySelector('#lkCover')), '5: the PIN still opens it');
     // an answer that isn't signed by this device's own key opens nothing
     await f.verified(true); await p.evaluate(async () => { const s = JSON.parse(localStorage.getItem('mreLock')); const k = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']); s.cred.key = window.MRELOCK.core.b64(await crypto.subtle.exportKey('spki', k.publicKey)); localStorage.setItem('mreLock', JSON.stringify(s)); });
-    await pass(p, 21); await p.click('#lkCover [data-lk="bio"]'); await wait(p, 700); expect((await pane(p)) === 'lock', '5: a key that doesn\'t match opens nothing'); await ctx.close();
+    await pass(p, 21); await p.click('#lkCover [data-lk="bio"]'); await wait(p, 700); expect((await pane(p)) === 'lock', '5: a key that doesn\'t match opens nothing');
+    // a prompt that never answers: the PIN stays open to him, by button and by typing, and what he typed underneath is still there
+    await p.click('#lkCover [data-lk="pin"]'); await pin(p, '482615'); await S.until(p, () => !document.querySelector('#lkCover')); await p.goto(PB + 'leads/new'); await S.until(p, () => document.querySelector('#ldNotes')); await wait(p, 500); await p.fill('#ldNotes', 'Half typed sample');
+    await p.evaluate(() => { window.__asked = 0; window.__ended = 0; navigator.credentials.get = o => new Promise(() => { window.__asked++; o.signal.addEventListener('abort', () => { window.__ended++; }); }); });
+    await pass(p, 21); await p.click('#lkCover [data-lk="bio"]'); await wait(p, 200); expect(!(await p.isDisabled('#lkCover [data-lk="pin"]')) && (await p.isDisabled('#lkCover [data-lk="bio"]')), '5: while the device asks, "Use my PIN" stays open'); await p.click('#lkCover [data-lk="pin"]'); expect((await pane(p)) === 'pin', '5: and works');
+    await p.click('#lkCover [data-lk="bio"]'); await wait(p, 200); await pin(p, '482615'); expect(await S.until(p, () => !document.querySelector('#lkCover')) && (await p.inputValue('#ldNotes')) === 'Half typed sample', '5: a prompt that never answers: the PIN opens it, nothing lost'); expect((await p.evaluate(() => [window.__asked, window.__ended].join())) === '2,2', '5: and the prompt is ended each time'); await ctx.close();
+  });
+
+  // ── 5b. pressed by a screen reader or by voice (a click with no touch before it), and a phone that misses the event saying the page is back ──
+  await step('5b clicks alone, and the blank screen', async () => {
+    const ctx = await mk(), p = await ctx.newPage(); await S.signIn(p); await p.goto(PB); await wait(p, 900); await S.lockSet(p); await S.set(p, { shift: '25' }); await p.mouse.click(200, 400); await S.until(p, () => document.querySelector('#lkCover')); await wait(p, 900);
+    await p.evaluate(() => { for (const n of '482615') document.querySelector(`#lkCover [data-lk-n="${n}"]`).click(); }); expect(await S.until(p, () => !document.querySelector('#lkCover')), '5b: clicks alone press the keys');
+    const blank = () => p.evaluate(() => document.documentElement.classList.contains('lk-veil')), away = () => p.evaluate(() => { let v = 'hidden'; Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); v = 'visible'; });
+    await away(); expect(await blank(), '5b: put away: blank'); await p.evaluate(() => window.dispatchEvent(new Event('pageshow'))); expect(!(await blank()), '5b: back, though the usual event never came'); await away(); await p.mouse.click(5, 300); expect(!(await blank()), '5b: or at a touch'); await ctx.close();
   });
 
   // ── 6. settings/security, before and after; Lock now; two tabs; the browser's own question; signing out ──

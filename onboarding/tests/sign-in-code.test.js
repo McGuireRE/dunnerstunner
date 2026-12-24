@@ -69,6 +69,20 @@ require('./portal-security-rig.js')(async (S, step) => {
       const c2 = await mk(), q = await c2.newPage(); await S.signIn(q, { also: { mrePortalAgent: S.AGENT, mockFactors: factors(), mockRevoked: '1', mockAuthEvents: '1' } }); await q.goto(base); expect(await S.until(q, () => document.querySelector('#loginEmail')), '7: ended from another device: the sign-in page: ' + base); await c2.close(); }
   });
 
+  await step('7b ended while it waits at the code page', async () => {
+    // the emailed link opened on two devices and the code typed on one: the server ends the other's sign-in, and no code can bring it back
+    const wait1 = { row: S.seed().property_inspections[0], pending: { facts: {}, decl: { dux: { a: 'no', d: '' } }, notes: {}, t: { 'd:dux': S.now } } };
+    for (const base of [PB, ON]) { const ctx = await mk(), p = await ctx.newPage(), o = due(); Object.assign(o.also, { mrePortalAgent: S.AGENT, mockRevoked: '1', mockAuthEvents: '1', 'inspQ:I1': wait1 }); await S.signIn(p, o); await p.goto(base); await S.until(p, PAGE); await p.fill('#lkCode', '111111');
+      expect(await S.until(p, () => document.querySelector('#loginWhy')) && /ended, because a code was typed on another device.*still here/.test(await S.text(p, '#loginWhy')), '7b: the sign-in page, and why, never "didn\'t match": ' + base + ' ' + await S.text(p, '#main').then(t => t.slice(0, 160))); expect((await ls(p, 'inspQ:I1')) != null && (await ls(p, 'mocksession')) == null, '7b: what waits is kept, the dead sign-in is not: ' + base); await ctx.close(); }
+    // his own Sign out at the code page: nothing can be sent from there, so nothing waiting is cleared
+    const c2 = await mk(), q = await c2.newPage(), o = due(); Object.assign(o.also, { 'inspQ:I1': wait1 }); await S.signIn(q, o); await q.goto(PB); await S.until(q, PAGE); await q.click('#signOut'); expect(await S.until(q, () => document.querySelector('#loginEmail')) && (await ls(q, 'inspQ:I1')) != null && (await ls(q, 'mocksession')) == null, '7b: Sign out at the code page keeps what waits'); await c2.close();
+    // the same on the cover, over a page he was on; the lock set on this device stays set
+    const c3 = await mk(), r = await c3.newPage(); await S.signIn(r, { session: { aal: 'aal2', factor: 'fac-a', user: { id: 'agent-1', email: S.AGENT, factors: T(factors()) } }, also: { mockFactors: factors(), mockAuthEvents: '1' } }); await r.goto(PB); await wait(r, 900); await S.lockSet(r); await event(r, 'TOKEN_REFRESHED', { aal: 'aal1' }); await S.until(r, () => document.querySelector('#lkCode')); await S.set(r, { mockRevoked: '1', 'inspQ:I1': wait1 }); await r.fill('#lkCode', '111111');
+    expect(await S.until(r, () => document.querySelector('#loginWhy') && !document.querySelector('#lkCover'), null, 9000) && /typed on another device/.test(await S.text(r, '#loginWhy')) && (await ls(r, 'inspQ:I1')) != null && (await ls(r, 'mreLock')) != null, '7b: on the cover too, and the lock stays set'); await c3.close();
+    // the Quiet List's page
+    const c4 = await mk({ w: 1000 }), v = await c4.newPage(); c4.quietErr = /./; const d = due(); d.also.mockRevoked = '1'; d.also.mockAuthEvents = '1'; await S.signIn(v, d); await v.goto(QL + '#/signin'); await S.until(v, PAGE); await v.fill('#lkCode', '111111'); expect(await S.until(v, () => document.querySelector('#siForm')) && /typed on another device/.test(await S.text(v, '#app')), '7b: the Quiet List: its sign-in page, and why: ' + (await S.text(v, '#app')).slice(0, 200)); await c4.close();
+  });
+
   await step('8 two tabs', async () => {
     const ctx = await mk(), p = await ctx.newPage(); await S.signIn(p, due()); await p.goto(PB); await S.until(p, PAGE); const q = await ctx.newPage(); await q.goto(PB + 'properties'); await S.until(q, PAGE); await q.fill('#lkCode', '111111'); await S.until(q, () => !document.querySelector('#codePage')); expect(await S.until(p, () => document.querySelector('#pHome')), '8: given in one tab, the other carries on'); await ctx.close();
   });

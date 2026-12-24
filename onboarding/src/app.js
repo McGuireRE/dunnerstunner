@@ -346,7 +346,7 @@
     return V;
   }
   function header(name, count, pct) {
-    const wasPitch = PITCH_ON; PITCH_ON = false; document.title = DEFAULT_TITLE;   // every other screen leaves the journey page and its title behind
+    lkPage(name); const wasPitch = PITCH_ON; PITCH_ON = false; document.title = DEFAULT_TITLE;   // every other screen leaves the journey page and its title behind
     document.body.classList.remove('apv-present');   // an appraisal's presentation mode ends with any other screen (Show the campaign: tlShowEnd)
     if (IS_AGENT) { try { localStorage.removeItem('inspOpen'); } catch (_) { } inspTidy(); }
     if (IS_AGENT || wasPitch) setAgentNav(); $('#stepName').textContent = name || ''; JDIRTY = false; $('#stepName').dataset.count = count || ''; $('#stepCount').textContent = count || ''; $('#barFill').style.width = (pct || 0) + '%'; }
@@ -827,6 +827,7 @@
   sb.auth.onAuthStateChange((ev, s) => { if (ev === 'SIGNED_IN' && !SESSION) { SESSION = s; boot(); } if (ev === 'SIGNED_OUT') { if (LK_OUT) return; SESSION = null; if (LK.covered()) return lkLeave(); boot(); }
     if (ev === 'MFA_CHALLENGE_VERIFIED' && s && SESSION) { SESSION = s; setTimeout(lkCoded, 0); } else if (s && IS_AGENT && LK.codeDue(s)) setTimeout(() => lkCode(s), 0); });
   $('#signOut').addEventListener('click', async () => {
+    if ($('#codePage')) { LK.forget(); return lkEnded(); }   // 100: at the code page nothing can be sent first, so nothing is cleared
     const waiting = pendingAll();
     if (waiting && !window.confirm(`${waiting} inspection ${waiting === 1 ? 'answer hasn\'t' : 'answers haven\'t'} been saved yet. If you sign out now, ${waiting === 1 ? 'it is' : 'they are'} lost. Sign out anyway?`)) return;
     const files = rqWaiting();
@@ -839,7 +840,7 @@
     INS = null; Object.keys(INS_STATE).forEach(k => { delete INS_STATE[k]; });
     const wasOff = OFF.on || navigator.onLine === false; OFF.on = false; offBar();
     // with no signal the sign-in is taken off this phone only (the server is told next time it signs out with signal)
-    const agent = IS_AGENT || !!$('#codePage'); IS_AGENT = false; setAgentNav(); await (agent ? lkAuthOut(wasOff) : wasOff ? sb.auth.signOut({ scope: 'local' }) : sb.auth.signOut()); if (agent) LK.forget(); if (SESSION && agent) { SESSION = null; boot(); } location.hash = ''; });
+    const agent = IS_AGENT; IS_AGENT = false; setAgentNav(); await (agent ? lkAuthOut(wasOff) : wasOff ? sb.auth.signOut({ scope: 'local' }) : sb.auth.signOut()); if (agent) LK.forget(); if (SESSION && agent) { SESSION = null; boot(); } location.hash = ''; });
 
   /* ───────── portal security (100, SECURITY-PLAN.md): the lock and the sign-in code ─────────
      The cover, the PIN, the fingerprint or face check and the code form are lock-core.js (window.MRELOCK, shared with the Quiet List's page).
@@ -848,9 +849,12 @@
   let LK_OUT = false;   // this page is signing the device out itself, keeping what waits on it
   // someone is signing on this device. The portal already knows (portalInPerson). On packages: the same pages (the appointment, signing a
   // variation together, one signer's turn and the "hand it back" page), the journey, and a vendor's pad once it is drawn on. A page Tim only has open is not.
-  let LK_PAD = null;
-  const lkInPerson = () => PORTAL ? portalInPerson() : PITCH_ON || !!($('#journey') && !$('#journey').hidden) || !!$('#main .ttabs, #main [data-vcv], #main #sgFlow, #main #sgHandback') || !!(LK_PAD && $(LK_PAD));
-  if (!PORTAL) document.addEventListener('pointerdown', e => { if (!IS_AGENT) return; const w = e.target.closest && e.target.closest('.sig-wrap'), cv = w && w.querySelector('canvas'); if (cv) LK_PAD = VENDOR_PADS.split(', ').find(q => cv.matches(q)) || LK_PAD; }, true);
+  // A signed agreement opened to read (T.locked) is not either. A signer's turn holds while it draws itself again too (LK_TURN), and a pad only
+  // until another page opens (LK_PAD: the pad and its page's name; lkPage, called by header()).
+  let LK_PAD = null, LK_TURN = false;
+  const lkInPerson = () => PORTAL ? portalInPerson() : PITCH_ON || !!($('#journey') && !$('#journey').hidden) || !!$('#main [data-vcv], #main #sgFlow, #main #sgHandback') || !!(T && !T.locked && $('#main .ttabs')) || (LK_TURN && !!$('#main > .loading')) || !!(LK_PAD && $(LK_PAD.q));
+  function lkPage(name) { if (LK_PAD && LK_PAD.page !== (name || '')) LK_PAD = null; if (name !== 'Signing') LK_TURN = false; }
+  if (!PORTAL) document.addEventListener('pointerdown', e => { if (!IS_AGENT) return; const w = e.target.closest && e.target.closest('.sig-wrap'), cv = w && w.querySelector('canvas'), q = cv && VENDOR_PADS.split(', ').find(q => cv.matches(q)); if (q) LK_PAD = { q, page: $('#stepName').textContent }; }, true);
   function lkArm() {
     LK.start({ who: String((SESSION && SESSION.user && SESSION.user.email) || '').toLowerCase(), session: SESSION, hold: lkInPerson, toast: toastOnly, signOut: lkKeepOut, leave: lkLeave,
       changed: () => { if ($('#secPage')) viewSecurity(); }, gone: () => setTimeout(() => { if (IS_AGENT && !lkStored()) { IS_AGENT = false; lkLeave(); } }, 1200) });
@@ -879,8 +883,10 @@
   function viewCode(factors) {
     header('', '', 0); actions(false); JREADY = true; if (PORTAL) portalChrome();
     main().innerHTML = '<div class="login-card" id="codePage"></div>';
-    LK.codeForm($('#codePage'), { sb, session: SESSION, factors, onOk: lkCoded });
+    LK.codeForm($('#codePage'), { sb, session: SESSION, factors, onOk: lkCoded, onEnded: lkEnded });
   }
+  // this sign-in was ended by a code typed on another device, or he signs out at the code page: nothing waiting on this device is cleared
+  async function lkEnded() { await lkKeepOut(); lkLeave(); }
   // a code fell due while he works (a device taken off, or a sign-in made before the code was set up): asked for over the page, which stays as it is
   const lkCode = (s, factors) => { if (IS_AGENT) LK.needCode({ sb, session: s, factors, onOk: lkCoded, onOut: true }); };
   // the code is in, here or in another tab: the code page carries on in; a page he was on stays, and what waited is sent
@@ -914,7 +920,7 @@
     if (!IS_AGENT || !LK_NO.test(String((e && e.message) || e || ''))) return false;
     if (!lkRefused.p || Date.now() - lkRefused.at > 30000) { lkRefused.at = Date.now(); lkRefused.p = lkAsk().catch(() => ({})); }
     const a = await lkRefused.p; if (a.due) lkCode(a.s, a.factors);
-    return !!a.due;
+    return !!(a.due || a.gone);   // (ended from another device: the sign-in page is on its way, and it waits for the next sign-in)
   }
 
   /* settings/security: this device's lock, and the sign-in code */
@@ -953,7 +959,8 @@
       <button class="btn primary" type="button" id="secStart">Set up your code</button>`;
     else box().innerHTML = `<p style="margin:0 0 4px">${n > 1 ? 'On. It is asked each time a device signs in. Two devices, so a lost phone never locks you out.' : '<strong>Now add a second device.</strong> There is no other way back in if this phone is lost.'}</p>
       <ul class="sec-l">${li}${n < 2 ? '<li><span class="sec-k">Second device</span><span class="sec-v">Not yet</span></li>' : ''}</ul>
-      ${n < 2 ? '<p class="small">Use another phone or tablet with a code app on it. Adding it signs out your other devices again, so do it now, before you sign them back in.</p>' : '<p class="small">Changing phones? Add the new one, then remove the old one. Adding a device signs out every other device, the Asus included.</p>'}
+      ${n < 2 ? '<p class="small">Use another phone or tablet with a code app on it. Adding it can sign out your other devices again, so do it now, before you sign them back in.</p>' : '<p class="small">Changing phones? Add the new one, then remove the old one. Adding a device can sign out your other devices, the Asus included.</p>'}
+      <p class="small">Signing in on more than one device? Finish one, link and code, before you open the link on the next.</p>
       ${n < 6 ? `<button class="btn ${n < 2 ? 'primary' : 'ghost'}" type="button" id="secStart">${n < 2 ? 'Add the second device' : 'Add another device'}</button>` : ''}`;
     $('#secStart') && $('#secStart').addEventListener('click', e => secEnrol(all, n, e.currentTarget));
     $$('[data-secoff]', box()).forEach(b => b.addEventListener('click', async () => {
@@ -987,6 +994,7 @@
       const inp = $('#secNum'), b = $('#secGo'), code = LK.paint(inp); if (b.disabled) return;
       if (code.length !== 6) return atBtn(b, 'Type all six numbers.', 'err');
       b.disabled = true; atBtn(b, 'Checking...', 'busy'); const err = await LK.verify(sb, id, code); if (!$('#secGo')) return; b.disabled = false;
+      if (LK.isEnded(err)) return LK.ended({ onEnded: lkEnded });
       if (err) { inp.value = ''; LK.paint(inp); return atBtn(b, LK.codeWords(err), 'err'); }
       viewSecurity(true); toastOnly(n ? 'That device is added' : 'Your code is on. Now add a second device.');
     };
@@ -9549,7 +9557,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $('#sgImTim').addEventListener('click', () => { SG_HANDBACK = null; if (PORTAL) { INPERSON_VIEW = false; portalChrome(); } viewSigning(sid, opts); });
       top(); return;
     }
-    main().innerHTML = '<div class="loading">Loading...</div>';
+    LK_TURN = false; main().innerHTML = '<div class="loading">Loading...</div>';
     const g = await must(sb.from('offer_signings').select('*').eq('id', sid).single());
     const sgDrafts = (await ofSafe(sb.from('offer_mail_drafts').select('*').eq('signing_id', sid).order('created_at'))) || [];   // its emails (drafts and sent)
     const [o, p, d, signers, taps, marks, reviews, asks, rounds] = await Promise.all([must(sb.from('property_offers').select('*').eq('id', g.offer_id).single()), must(sb.from('properties').select('id,address').eq('id', g.property_id).single()),
@@ -9953,7 +9961,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const sgLastOf = list => { const l = (list || []).slice().sort((a, z) => a.at < z.at ? 1 : a.at > z.at ? -1 : (String(a.ref) < String(z.ref) ? 1 : -1))[0]; if (!l) return null; const o = Object.assign({}, l); delete o.ref; return o; };
   // in person: one purchaser's turn on Tim's device
   async function viewSignTurn(sid, signerId) {
-    header('Signing', '', 0); actions(false);
+    header('Signing', '', 0); actions(false); LK_TURN = true;
     main().innerHTML = '<div class="loading">Loading...</div>';
     const g = await must(sb.from('offer_signings').select('*').eq('id', sid).single());
     // what stands (026): taps and changes not undone, the initials places of changes that stand, and the signer's drawing as it stands

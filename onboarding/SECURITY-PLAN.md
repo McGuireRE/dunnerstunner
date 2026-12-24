@@ -74,6 +74,15 @@ Undo: remove the factors (needs Tim's say-so), or restore is_agent from the undo
   - Lock now covers every open tab of the address. While a lock is set, a hidden tab is blanked, for the phone's app switcher.
   - A browser question ("Delete this?") answered after 20 minutes counts as No, because the browser's own box can't be covered.
   - A last-touched time that is missing or ahead of the clock counts as time up.
+- After the first independent review (25 December 2026):
+  - Typing a code on one device ends every sign-in on the account that hasn't given one. A device waiting at the code page then goes to the
+    sign-in page, says why, and keeps everything waiting on it (`isEnded`, `ended`, `lkEnded`). Sign out at the code page clears nothing either.
+    So: finish one device, link and code, before opening the link on the next.
+  - Packages: a signer's turn holds the lock while it draws itself again (`LK_TURN`); a pad holds it only until another page opens (`LK_PAD`);
+    a signed agreement opened to read doesn't hold it.
+  - The PIN stays open while the device's own prompt is up, and the prompt has our own time limit. A click with no touch before it works.
+  - The Quiet List's visitors download lock-core.js (one small file from the same address); it makes no call and shows nothing to them.
+  - Later, not here: reads of many rows ask is_agent() once a row; `(select is_agent())` in the policies would ask once.
 - Known limits: the words of a browser question stay on the screen while it is open. Show the campaign and an appraisal being presented are not
   "someone is signing": they cover after 20 untouched minutes. A lost PIN needs signal. Nothing covers the wellbeing app.
 - Before the code is turned on, check:

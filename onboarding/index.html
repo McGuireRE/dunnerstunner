@@ -11619,9 +11619,9 @@ window.JOURNEY_MEDIA_HINTS = {
   /* ───────── fingerprint or face: the device's own check, made for this address and checked here ───────── */
   const CD = buf => { try { return JSON.parse(new TextDecoder().decode(buf)); } catch (_) { return {}; } };
   const bioCan = async () => { try { return !!(root.PublicKeyCredential && canHash() && await within(PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(), 3000, false)); } catch (_) { return false; } };
-  async function bioMake(who) {
+  async function bioMake(who, signal) {
     const challenge = rnd(32);
-    const c = await navigator.credentials.create({ publicKey: { challenge, rp: { id: location.hostname, name: 'McGuire portal' }, user: { id: rnd(16), name: who || 'Tim', displayName: 'Portal lock on this device' },
+    const c = await navigator.credentials.create({ signal, publicKey: { challenge, rp: { id: location.hostname, name: 'McGuire portal' }, user: { id: rnd(16), name: who || 'Tim', displayName: 'Portal lock on this device' },
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], attestation: 'none', timeout: 60000,
       authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged', requireResidentKey: false } } });
     const r = c && c.response, cd = r && CD(r.clientDataJSON), key = r && r.getPublicKey && r.getPublicKey();
@@ -11692,7 +11692,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   function css() { if (doc.getElementById('lkCss')) return; const s = doc.createElement('style'); s.id = 'lkCss'; s.textContent = CSS; doc.head.appendChild(s); }
 
   /* ───────── the cover ───────── */
-  const B = (act, text, cls) => `<button class="lk-b ${cls || ''}" type="button" data-lk="${act}"${S.busy ? ' disabled' : ''}>${text}</button>`;
+  const B = (act, text, cls) => `<button class="lk-b ${cls || ''}" type="button" data-lk="${act}"${S.busy && !(S.ac && !/^bio(yes)?$/.test(act)) ? ' disabled' : ''}>${text}</button>`;   // while the device asks for a finger, every other way on stays open
   const pad = () => `<div class="lk-dots" role="img" aria-label="${S.pin.length} of 6 numbers typed">${[0, 1, 2, 3, 4, 5].map(i => `<i class="${i < S.pin.length ? 'on' : ''}"></i>`).join('')}</div>
     <p class="lk-msg" role="alert">${esc(S.msg)}</p>
     <div class="lk-keys" translate="no">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button class="lk-k" type="button" data-lk-n="${n}">${n}</button>`).join('')}<span></span><button class="lk-k" type="button" data-lk-n="0">0</button><button class="lk-k del" type="button" data-lk="del" aria-label="Delete the last number">Delete</button></div>`;
@@ -11704,7 +11704,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     forgot: () => `<h1 tabindex="-1">Forgotten your PIN?</h1><p>Sign in again with your email, then choose a new one. This needs signal.</p>
       <p class="lk-small">Answers, captures and photos still waiting on this device stay here, and send once you have signed in. Anything typed on a page and not saved is lost.</p>
       <div class="lk-btns">${B('forgotgo', 'Sign in again', 'go')}${B('pinback', 'Back')}</div>`,
-    out: () => `<h1 tabindex="-1">Signing out</h1><p>${S.why === 'tries' ? 'That was five wrong tries, so this device is being signed out.' : 'This device is being signed out.'} What is waiting on it stays here.</p>`,
+    out: () => `<h1 tabindex="-1">Signing out</h1><p>${S.why === 'tries' ? 'That was five wrong tries, so this device is being signed out.' : S.why === 'ended' ? 'A code was typed on another device, which ended this sign-in.' : 'This device is being signed out.'} What is waiting on it stays here.</p>`,
     first: () => `<h1 tabindex="-1">Lock this device</h1><p>After 20 minutes without a touch, your pages here are covered until you unlock them. Nothing underneath is lost.</p><p>${'Choose a six-number PIN.'}</p>${pad()}
       ${B('later', 'Not now', 'txt')}<p class="lk-small">Not now means this device has no lock for this visit.</p>`,
     now: () => `<h1 tabindex="-1">Your PIN now</h1><p>Type the PIN you have, to change it.</p>${pad()}${B('cancel', 'Cancel', 'txt')}`,
@@ -11802,7 +11802,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
 
   /* ───────── the PIN ───────── */
   function press(n) {
-    if (S.busy || S.pin.length >= 6 || !/^(pin|first|now|fresh|again)$/.test(S.pane)) return;
+    if (S.ac) stopBio(); if (S.busy || S.pin.length >= 6 || !/^(pin|first|now|fresh|again)$/.test(S.pane)) return;
     if (S.msg) S.msg = '';
     S.pin += n; dots(); if (S.pin.length === 6) { S.busy = true; setTimeout(pinDone, 60); }   // the sixth dot is seen before the check
   }
@@ -11833,31 +11833,43 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   const isLater = () => { const l = +get(K.later) || 0, on = !!sget(K.later) || (l && Date.now() - l < LIMIT); if (on) put(K.later, Date.now()); return on; };
 
   /* ───────── fingerprint or face ───────── */
+  // The browser's own time limit on the prompt is only a request, so there is one here too; and choosing the PIN ends the prompt.
+  const BIO_MS = 65000;
+  function stopBio() { const a = S.ac; S.ac = null; S.busy = false; if (a) a.abort(); if (S.up) draw(); }
   async function bioGo() {
     const s = settings(); if (!s || !s.cred || S.busy) return;
-    const from = S.pane; S.busy = true; S.msg = ''; draw(); S.ac = new AbortController(); let ok = false, why = '';
-    try { ok = await bioAsk(s.cred, S.ac.signal); } catch (e) { why = String((e && e.name) || ''); }
-    if (!S.up || S.pane !== from) return;
-    S.busy = false; S.ac = null; if (ok) return unlock();
+    const ac = S.ac = new AbortController(); S.busy = true; S.msg = ''; draw(); let ok = false, why = '';
+    try { ok = await within(bioAsk(s.cred, ac.signal), BIO_MS, false); } catch (e) { why = String((e && e.name) || ''); }
+    if (S.ac !== ac) return;
+    S.ac = null; ac.abort(); S.busy = false; if (ok) return unlock();
     S.msg = why === 'InvalidStateError' || why === 'NotFoundError' ? 'This device no longer has that fingerprint or face key. Use your PIN.' : 'That didn\'t open it. Try again, or use your PIN.'; draw();
   }
-  async function bioAdd() { const s = settings(); if (!s) return false; const cred = await bioMake(s.who); save(Object.assign(settings() || s, { cred })); changed(); return true; }
-  async function bioYes() { if (S.busy) return; S.busy = true; S.msg = ''; draw(); try { await bioAdd(); S.busy = false; if (S.pane === 'bio') setDone(true); } catch (_) { S.busy = false; if (S.pane === 'bio') { S.msg = 'That wasn\'t set up. Try again, or carry on with just the PIN.'; draw(); } } }
+  async function bioAdd(signal) { const s = settings(); if (!s) return false; const cred = await bioMake(s.who, signal); if (signal && signal.aborted) return false; save(Object.assign(settings() || s, { cred })); changed(); return true; }
+  async function bioYes() {
+    if (S.busy) return; const ac = S.ac = new AbortController(); S.busy = true; S.msg = ''; draw(); let ok = false;
+    try { ok = await within(bioAdd(ac.signal), BIO_MS, false); } catch (_) { }
+    if (S.ac !== ac) return;
+    S.ac = null; ac.abort(); S.busy = false; if (S.pane !== 'bio') return; if (ok) return setDone(true);
+    S.msg = 'That wasn\'t set up. Try again, or carry on with just the PIN.'; draw();
+  }
 
   /* ───────── signing this device out (five wrong tries, a forgotten PIN, or his choice at the code) ─────────
      The page signs out its own way and keeps everything waiting on the device; the lock's settings go only after the sign-in has gone. */
   async function signOut(why) {
     if (S.pane === 'out') return; if (!S.up) cover('out'); S.why = why; S.locked = S.locked || !!settings(); draw('out'); sput(K.why, why);
     try { await S.o.signOut(why); } catch (e) { console.error(e); }
-    forget(); S.on = false; S.o.leave();
+    if (why !== 'ended') forget(); S.on = false; S.o.leave();
   }
   function forget() { [K.at, K.bad, K.later, K.set].forEach(k => put(k, null)); sput(K.later, null); S.last = 0; }
   // the sign-in has gone and the sign-in page is drawn: nothing left to cover
   function stop() { S.on = false; S.code = null; watch(false); html.classList.remove('lk-veil'); S.locked = false; uncover(); }
-  const whyNote = () => { const w = sget(K.why); return w === 'tries' ? 'This device was signed out after five wrong PIN tries. Sign in again, then choose a new PIN. Anything waiting to send is still here.' : w === 'forgot' ? 'Sign in again, then choose a new PIN. Anything waiting to send is still here.' : ''; };
+  const whyNote = () => { const w = sget(K.why); return w === 'tries' ? 'This device was signed out after five wrong PIN tries. Sign in again, then choose a new PIN. Anything waiting to send is still here.' : w === 'forgot' ? 'Sign in again, then choose a new PIN. Anything waiting to send is still here.' : w === 'ended' ? 'This sign-in ended, because a code was typed on another device. Sign in again. Anything waiting to send is still here.' : ''; };
+  // Typing a code on one device ends every sign-in on the account that hasn't given one. No code can bring such a sign-in back: only a new link does.
+  const isEnded = e => !!e && (e.name === 'AuthSessionMissingError' || /^session_(not_found|expired)$/.test(e.code || '') || /session missing|session_id claim/i.test(String(e.message || '')));
+  function ended(ctx) { sput(K.why, 'ended'); if (S.up && S.on) { S.code = null; return signOut('ended'); } if (ctx.onEnded) return ctx.onEnded(); location.reload(); }
 
   /* ───────── the sign-in code: one form, on a page of its own or on the cover ─────────
-     ctx: { sb, session, factors, onOk, onOut }. Each of his devices has its own code, so what he types is tried against each in turn. */
+     ctx: { sb, session, factors, onOk, onOut, onEnded }. Each of his devices has its own code, so what he types is tried against each in turn. */
   const boxes = id => { css(); return `<div class="lk-code" translate="no">${[0, 1, 2, 3, 4, 5].map(i => `<span aria-hidden="true" class="${i ? '' : 'at'}"></span>`).join('')}<input id="${id}" type="text" inputmode="numeric" autocomplete="one-time-code" aria-label="Six-number code" data-nodirty></div>`; };
   function paint(inp) { const v = inp.value.replace(/\D/g, '').slice(0, 6); if (v !== inp.value) inp.value = v; const sp = inp.parentNode.querySelectorAll('span'); sp.forEach((x, i) => { x.textContent = v[i] || ''; x.className = i === Math.min(v.length, 5) ? 'at' : ''; }); return v; }
   const FORM = { ctx: null, el: null, busy: false };
@@ -11871,6 +11883,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   const say = m => { const el = FORM.el && FORM.el.querySelector('#lkCodeMsg'); if (el) el.textContent = m; };
   const isNet = e => /failed to fetch|network|load failed|timeout|no signal/i.test(String((e && (e.message || e.name)) || e || '')) || (e && e.name === 'AuthRetryableFetchError');
   function codeWords(e) {
+    if (isEnded(e)) return 'This sign-in has ended. Sign in again with your email.';
     if (isNet(e)) return 'No signal. The code needs signal to be checked: try again when you have it.';
     if (e && (e.status === 429 || /rate limit/i.test(String(e.message || '')))) return 'Too many tries just now. Wait a minute, then type the newest numbers.';
     return 'Those numbers didn\'t match. Type the newest ones the app shows.';
@@ -11887,10 +11900,11 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     const go = FORM.el.querySelector('#lkCodeGo'); FORM.busy = true; say(''); go.disabled = true; go.textContent = 'Checking...';
     let list = verified(ctx.factors || (ctx.session && ctx.session.user && ctx.session.user.factors)), err = null, ok = false;
     const fav = get(K.factor); list = list.slice().sort((a, b) => (b.id === fav) - (a.id === fav));
-    for (const f of list) { err = await verify(ctx.sb, f.id, code); if (!err) { ok = true; put(K.factor, f.id); break; } if (isNet(err) || err.status === 429) break; }
+    for (const f of list) { err = await verify(ctx.sb, f.id, code); if (!err) { ok = true; put(K.factor, f.id); break; } if (isNet(err) || isEnded(err) || err.status === 429) break; }
     // a device taken off since this sign-in was made: the list is read again, once
     if (!ok && err && /not found/i.test(String(err.message || '')) && !ctx.again) { ctx.again = true; try { const u = await ctx.sb.auth.getUser(); if (u && u.data && u.data.user) { ctx.factors = u.data.user.factors || []; FORM.busy = false; if (verified(ctx.factors).length) return codeGo(); await ctx.sb.auth.refreshSession(); ok = true; } } catch (_) { } }
     FORM.busy = false; if (FORM.ctx !== ctx) return;
+    if (!ok && isEnded(err)) return ended(ctx);
     if (ok) { if (!S.on) S.fresh = true; ctx.onOk(); return; }
     go.disabled = false; go.textContent = 'Continue'; say(codeWords(err)); if (!isNet(err)) { inp.value = ''; paint(inp); } inp.focus({ preventScroll: true });
   }
@@ -11900,6 +11914,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
 
   /* ───────── hands on the page ───────── */
   function act(name) {
+    if (S.ac && !/^bio(yes)?$/.test(name)) stopBio();
     if (name === 'bio') return bioGo(); if (name === 'pin' || name === 'pinback') { S.msg = ''; return draw('pin'); }
     if (name === 'del') { if (!S.busy && S.pin) { S.pin = S.pin.slice(0, -1); dots(); } return; }
     if (name === 'forgot') return draw('forgot'); if (name === 'forgotgo') { if (navigator.onLine === false) { S.msg = 'No signal. Signing in again needs signal: try when you have it.'; return draw('pin', true); } return signOut('forgot'); }
@@ -11935,11 +11950,11 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     return false;
   }
   function heard(e) {
-    const hand = HAND.includes(e.type);
+    const hand = HAND.includes(e.type); if (hand && html.classList.contains('lk-veil')) look();
     if (!S.up) { if (hand && touched(e)) { if (e.cancelable && !SCROLL.test(e.type)) e.preventDefault(); e.stopImmediatePropagation(); S.eat = performance.now(); } return; }
     if (hand && !S.locked && touched(e)) { e.stopImmediatePropagation(); S.eat = performance.now(); return; }
     // the touch that brought the cover up ends on it: the rest of that same touch, or a click begun as it came up, never presses a key of the cover
-    if ((e.type === 'pointerdown' || e.type === 'keydown') && performance.now() - S.eat > 400) S.eat = 0; else if (S.eat && e.type === 'click') { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if ((e.type === 'pointerdown' || e.type === 'keydown') && performance.now() - S.eat > 400) S.eat = 0; else if (S.eat && e.type === 'click' && performance.now() - S.eat < 700) { e.preventDefault(); e.stopImmediatePropagation(); return; }
     const inside = e.target instanceof Node && S.dlg && S.dlg.contains(e.target);
     if (inside || e.type === 'keydown') ours(e);
     else if ((e.type === 'change' || e.type === 'input') && !inside) return;
@@ -11950,14 +11965,16 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   ['popstate', 'hashchange'].forEach(t => root.addEventListener(t, e => { if (!S.up) return; e.stopImmediatePropagation(); if (location.href !== S.back.url) { try { history.pushState(S.back.state, '', S.back.url); } catch (_) { } } }, true));
   // Everything else listens only once a page has said it is Tim (or that a code is due): a vendor's page has none of it
   let wired = false;
-  const veil = () => { if (doc.visibilityState === 'hidden') { if (!S.on || !settings()) return; if (S.last && !S.locked && get(K.at) !== '0') { S.wrote = S.last; put(K.at, Math.max(S.last, +get(K.at) || 0)); } if (!S.up && !holding()) html.classList.add('lk-veil'); } else { check(); html.classList.remove('lk-veil'); } };
+  const veil = () => { if (doc.visibilityState === 'hidden') { if (!S.on || !settings()) return; if (S.last && !S.locked && get(K.at) !== '0') { S.wrote = S.last; put(K.at, Math.max(S.last, +get(K.at) || 0)); } if (!S.up && !holding()) html.classList.add('lk-veil'); } else look(); };
+  // looked at again: covered if it is due, and never left blank (a phone may miss the event that says the page is back)
+  const look = () => { check(); if (doc.visibilityState !== 'hidden') html.classList.remove('lk-veil'); };
   function wire() {
     if (wired) return; wired = true;
     HAND.concat(REST).forEach(t => root.addEventListener(t, heard, { capture: true, passive: SCROLL.test(t) }));
     doc.addEventListener('visibilitychange', veil);
     root.addEventListener('pagehide', () => { if (S.on && settings() && S.last && !S.locked && get(K.at) !== '0') put(K.at, Math.max(S.last, +get(K.at) || 0)); });
-    ['pageshow', 'focus', 'beforeprint', 'online'].forEach(t => root.addEventListener(t, () => check()));
-    setInterval(() => { if (S.on) check(); }, 5000);
+    ['pageshow', 'focus', 'beforeprint', 'online'].forEach(t => root.addEventListener(t, look));
+    setInterval(() => { if (S.on) look(); }, 5000);
     root.addEventListener('storage', e => {
       if (!S.on) return;
       if (e.key === K.at || e.key === null) {
@@ -11986,9 +12003,9 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   }
   root.MRELOCK = {
     start, stop, check, forget, whyNote, codeDue, needCode, codeDone, codeForm: (el, ctx) => { formIn(el, ctx); if (!el._lk) { el._lk = true; ['click', 'input', 'keydown'].forEach(n => el.addEventListener(n, ours)); } const i = el.querySelector('input'); if (i) i.focus({ preventScroll: true }); },
-    boxes, paint, verify, codeWords, verified, bioCan, covered: () => S.up, locked: () => S.locked, waiting: () => S.waiting,
+    boxes, paint, verify, codeWords, isEnded, ended, verified, bioCan, covered: () => S.up, locked: () => S.locked, waiting: () => S.waiting,
     state: () => { const s = settings(); return { set: !!s, bio: !!(s && s.cred), can: canHash() && !!root.HTMLDialogElement }; },
-    setUp: () => { S.flow = 'first'; cover('first'); }, change: () => { S.flow = 'change'; cover('now'); }, bioAdd, bioRemove: () => { const s = settings(); if (s) { s.cred = null; save(s); changed(); } },
+    setUp: () => { S.flow = 'first'; cover('first'); }, change: () => { S.flow = 'change'; cover('now'); }, bioAdd: () => bioAdd(), bioRemove: () => { const s = settings(); if (s) { s.cred = null; save(s); changed(); } },
     lockNow: () => { if (!settings()) return; put(K.at, 0); check(); },
     core: { LIMIT, SLACK, TRIES, isDue, claims, pinHash, b64, unb, K },
   };
@@ -12344,7 +12361,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     return V;
   }
   function header(name, count, pct) {
-    const wasPitch = PITCH_ON; PITCH_ON = false; document.title = DEFAULT_TITLE;   // every other screen leaves the journey page and its title behind
+    lkPage(name); const wasPitch = PITCH_ON; PITCH_ON = false; document.title = DEFAULT_TITLE;   // every other screen leaves the journey page and its title behind
     document.body.classList.remove('apv-present');   // an appraisal's presentation mode ends with any other screen (Show the campaign: tlShowEnd)
     if (IS_AGENT) { try { localStorage.removeItem('inspOpen'); } catch (_) { } inspTidy(); }
     if (IS_AGENT || wasPitch) setAgentNav(); $('#stepName').textContent = name || ''; JDIRTY = false; $('#stepName').dataset.count = count || ''; $('#stepCount').textContent = count || ''; $('#barFill').style.width = (pct || 0) + '%'; }
@@ -12825,6 +12842,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   sb.auth.onAuthStateChange((ev, s) => { if (ev === 'SIGNED_IN' && !SESSION) { SESSION = s; boot(); } if (ev === 'SIGNED_OUT') { if (LK_OUT) return; SESSION = null; if (LK.covered()) return lkLeave(); boot(); }
     if (ev === 'MFA_CHALLENGE_VERIFIED' && s && SESSION) { SESSION = s; setTimeout(lkCoded, 0); } else if (s && IS_AGENT && LK.codeDue(s)) setTimeout(() => lkCode(s), 0); });
   $('#signOut').addEventListener('click', async () => {
+    if ($('#codePage')) { LK.forget(); return lkEnded(); }   // 100: at the code page nothing can be sent first, so nothing is cleared
     const waiting = pendingAll();
     if (waiting && !window.confirm(`${waiting} inspection ${waiting === 1 ? 'answer hasn\'t' : 'answers haven\'t'} been saved yet. If you sign out now, ${waiting === 1 ? 'it is' : 'they are'} lost. Sign out anyway?`)) return;
     const files = rqWaiting();
@@ -12837,7 +12855,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     INS = null; Object.keys(INS_STATE).forEach(k => { delete INS_STATE[k]; });
     const wasOff = OFF.on || navigator.onLine === false; OFF.on = false; offBar();
     // with no signal the sign-in is taken off this phone only (the server is told next time it signs out with signal)
-    const agent = IS_AGENT || !!$('#codePage'); IS_AGENT = false; setAgentNav(); await (agent ? lkAuthOut(wasOff) : wasOff ? sb.auth.signOut({ scope: 'local' }) : sb.auth.signOut()); if (agent) LK.forget(); if (SESSION && agent) { SESSION = null; boot(); } location.hash = ''; });
+    const agent = IS_AGENT; IS_AGENT = false; setAgentNav(); await (agent ? lkAuthOut(wasOff) : wasOff ? sb.auth.signOut({ scope: 'local' }) : sb.auth.signOut()); if (agent) LK.forget(); if (SESSION && agent) { SESSION = null; boot(); } location.hash = ''; });
 
   /* ───────── portal security (100, SECURITY-PLAN.md): the lock and the sign-in code ─────────
      The cover, the PIN, the fingerprint or face check and the code form are lock-core.js (window.MRELOCK, shared with the Quiet List's page).
@@ -12846,9 +12864,12 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   let LK_OUT = false;   // this page is signing the device out itself, keeping what waits on it
   // someone is signing on this device. The portal already knows (portalInPerson). On packages: the same pages (the appointment, signing a
   // variation together, one signer's turn and the "hand it back" page), the journey, and a vendor's pad once it is drawn on. A page Tim only has open is not.
-  let LK_PAD = null;
-  const lkInPerson = () => PORTAL ? portalInPerson() : PITCH_ON || !!($('#journey') && !$('#journey').hidden) || !!$('#main .ttabs, #main [data-vcv], #main #sgFlow, #main #sgHandback') || !!(LK_PAD && $(LK_PAD));
-  if (!PORTAL) document.addEventListener('pointerdown', e => { if (!IS_AGENT) return; const w = e.target.closest && e.target.closest('.sig-wrap'), cv = w && w.querySelector('canvas'); if (cv) LK_PAD = VENDOR_PADS.split(', ').find(q => cv.matches(q)) || LK_PAD; }, true);
+  // A signed agreement opened to read (T.locked) is not either. A signer's turn holds while it draws itself again too (LK_TURN), and a pad only
+  // until another page opens (LK_PAD: the pad and its page's name; lkPage, called by header()).
+  let LK_PAD = null, LK_TURN = false;
+  const lkInPerson = () => PORTAL ? portalInPerson() : PITCH_ON || !!($('#journey') && !$('#journey').hidden) || !!$('#main [data-vcv], #main #sgFlow, #main #sgHandback') || !!(T && !T.locked && $('#main .ttabs')) || (LK_TURN && !!$('#main > .loading')) || !!(LK_PAD && $(LK_PAD.q));
+  function lkPage(name) { if (LK_PAD && LK_PAD.page !== (name || '')) LK_PAD = null; if (name !== 'Signing') LK_TURN = false; }
+  if (!PORTAL) document.addEventListener('pointerdown', e => { if (!IS_AGENT) return; const w = e.target.closest && e.target.closest('.sig-wrap'), cv = w && w.querySelector('canvas'), q = cv && VENDOR_PADS.split(', ').find(q => cv.matches(q)); if (q) LK_PAD = { q, page: $('#stepName').textContent }; }, true);
   function lkArm() {
     LK.start({ who: String((SESSION && SESSION.user && SESSION.user.email) || '').toLowerCase(), session: SESSION, hold: lkInPerson, toast: toastOnly, signOut: lkKeepOut, leave: lkLeave,
       changed: () => { if ($('#secPage')) viewSecurity(); }, gone: () => setTimeout(() => { if (IS_AGENT && !lkStored()) { IS_AGENT = false; lkLeave(); } }, 1200) });
@@ -12877,8 +12898,10 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   function viewCode(factors) {
     header('', '', 0); actions(false); JREADY = true; if (PORTAL) portalChrome();
     main().innerHTML = '<div class="login-card" id="codePage"></div>';
-    LK.codeForm($('#codePage'), { sb, session: SESSION, factors, onOk: lkCoded });
+    LK.codeForm($('#codePage'), { sb, session: SESSION, factors, onOk: lkCoded, onEnded: lkEnded });
   }
+  // this sign-in was ended by a code typed on another device, or he signs out at the code page: nothing waiting on this device is cleared
+  async function lkEnded() { await lkKeepOut(); lkLeave(); }
   // a code fell due while he works (a device taken off, or a sign-in made before the code was set up): asked for over the page, which stays as it is
   const lkCode = (s, factors) => { if (IS_AGENT) LK.needCode({ sb, session: s, factors, onOk: lkCoded, onOut: true }); };
   // the code is in, here or in another tab: the code page carries on in; a page he was on stays, and what waited is sent
@@ -12912,7 +12935,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     if (!IS_AGENT || !LK_NO.test(String((e && e.message) || e || ''))) return false;
     if (!lkRefused.p || Date.now() - lkRefused.at > 30000) { lkRefused.at = Date.now(); lkRefused.p = lkAsk().catch(() => ({})); }
     const a = await lkRefused.p; if (a.due) lkCode(a.s, a.factors);
-    return !!a.due;
+    return !!(a.due || a.gone);   // (ended from another device: the sign-in page is on its way, and it waits for the next sign-in)
   }
 
   /* settings/security: this device's lock, and the sign-in code */
@@ -12951,7 +12974,8 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
       <button class="btn primary" type="button" id="secStart">Set up your code</button>`;
     else box().innerHTML = `<p style="margin:0 0 4px">${n > 1 ? 'On. It is asked each time a device signs in. Two devices, so a lost phone never locks you out.' : '<strong>Now add a second device.</strong> There is no other way back in if this phone is lost.'}</p>
       <ul class="sec-l">${li}${n < 2 ? '<li><span class="sec-k">Second device</span><span class="sec-v">Not yet</span></li>' : ''}</ul>
-      ${n < 2 ? '<p class="small">Use another phone or tablet with a code app on it. Adding it signs out your other devices again, so do it now, before you sign them back in.</p>' : '<p class="small">Changing phones? Add the new one, then remove the old one. Adding a device signs out every other device, the Asus included.</p>'}
+      ${n < 2 ? '<p class="small">Use another phone or tablet with a code app on it. Adding it can sign out your other devices again, so do it now, before you sign them back in.</p>' : '<p class="small">Changing phones? Add the new one, then remove the old one. Adding a device can sign out your other devices, the Asus included.</p>'}
+      <p class="small">Signing in on more than one device? Finish one, link and code, before you open the link on the next.</p>
       ${n < 6 ? `<button class="btn ${n < 2 ? 'primary' : 'ghost'}" type="button" id="secStart">${n < 2 ? 'Add the second device' : 'Add another device'}</button>` : ''}`;
     $('#secStart') && $('#secStart').addEventListener('click', e => secEnrol(all, n, e.currentTarget));
     $$('[data-secoff]', box()).forEach(b => b.addEventListener('click', async () => {
@@ -12985,6 +13009,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
       const inp = $('#secNum'), b = $('#secGo'), code = LK.paint(inp); if (b.disabled) return;
       if (code.length !== 6) return atBtn(b, 'Type all six numbers.', 'err');
       b.disabled = true; atBtn(b, 'Checking...', 'busy'); const err = await LK.verify(sb, id, code); if (!$('#secGo')) return; b.disabled = false;
+      if (LK.isEnded(err)) return LK.ended({ onEnded: lkEnded });
       if (err) { inp.value = ''; LK.paint(inp); return atBtn(b, LK.codeWords(err), 'err'); }
       viewSecurity(true); toastOnly(n ? 'That device is added' : 'Your code is on. Now add a second device.');
     };
@@ -21547,7 +21572,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $('#sgImTim').addEventListener('click', () => { SG_HANDBACK = null; if (PORTAL) { INPERSON_VIEW = false; portalChrome(); } viewSigning(sid, opts); });
       top(); return;
     }
-    main().innerHTML = '<div class="loading">Loading...</div>';
+    LK_TURN = false; main().innerHTML = '<div class="loading">Loading...</div>';
     const g = await must(sb.from('offer_signings').select('*').eq('id', sid).single());
     const sgDrafts = (await ofSafe(sb.from('offer_mail_drafts').select('*').eq('signing_id', sid).order('created_at'))) || [];   // its emails (drafts and sent)
     const [o, p, d, signers, taps, marks, reviews, asks, rounds] = await Promise.all([must(sb.from('property_offers').select('*').eq('id', g.offer_id).single()), must(sb.from('properties').select('id,address').eq('id', g.property_id).single()),
@@ -21951,7 +21976,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const sgLastOf = list => { const l = (list || []).slice().sort((a, z) => a.at < z.at ? 1 : a.at > z.at ? -1 : (String(a.ref) < String(z.ref) ? 1 : -1))[0]; if (!l) return null; const o = Object.assign({}, l); delete o.ref; return o; };
   // in person: one purchaser's turn on Tim's device
   async function viewSignTurn(sid, signerId) {
-    header('Signing', '', 0); actions(false);
+    header('Signing', '', 0); actions(false); LK_TURN = true;
     main().innerHTML = '<div class="loading">Loading...</div>';
     const g = await must(sb.from('offer_signings').select('*').eq('id', sid).single());
     // what stands (026): taps and changes not undone, the initials places of changes that stand, and the signer's drawing as it stands

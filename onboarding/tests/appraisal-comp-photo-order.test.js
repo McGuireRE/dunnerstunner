@@ -252,7 +252,7 @@ const COLS = ['#3f7d6b', '#c97b4a', '#5b74a8', '#a8566b', '#7e8a3f', '#8a6fb0', 
     // timeline-core.js may listen for pointermove (the Gantt's bar drag moves dates, not tiles) only while it holds no reorder at all
     const tl = files.includes('timeline-core.js') ? read('timeline-core.js') : '';
     expect(!/(\.before\(|\.after\(|insertBefore|ord-)/.test(tl), 'the Gantt\'s drag (timeline-core.js) holds no reorder');
-    expect(!/pointermove[^\n]*(ord-|\.before\(|\.after\(|insertBefore)/.test(app) && !files.filter(f => f !== 'drag-order-core.js' && f !== 'app.js' && f !== 'timeline-core.js').some(f => /pointermove/.test(read(f))), 'no other file adds a pointer-move reorder'); }
+    expect(!/pointermove[^\n]*(ord-|\.before\(|\.after\(|insertBefore)/.test(app) && !files.filter(f => f !== 'drag-order-core.js' && f !== 'app.js' && f !== 'timeline-core.js' && f !== 'lock-core.js').some(f => /pointermove/.test(read(f))) && !/ord-|\.before\(|\.after\(|insertBefore|clientY/.test(read('lock-core.js')), 'no other file adds a pointer-move reorder'); }
   await b.close();
   console.log(JSON.stringify({ out, errs }, null, 1));
 })().catch(e => { console.log(JSON.stringify({ crash: String(e && e.stack || e), errs: errs.concat(['crashed']) }, null, 1)); process.exit(1); });

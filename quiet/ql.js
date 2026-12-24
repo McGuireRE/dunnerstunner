@@ -84,7 +84,7 @@
     signOut: async () => { S.out = true; try { await Promise.race([sb.auth.signOut({ scope: 'local' }), new Promise(r => setTimeout(r, 6000))]); } catch (e) { } drop(); } }); }
   function viewCode() {
     app.innerHTML = '<div class="narrow" style="max-width:520px;padding:60px 20px 80px"><div id="codePage"></div></div>';
-    LK.codeForm($('#codePage'), { sb, session: S.session, factors: S.factors, onOk: coded });
+    LK.codeForm($('#codePage'), { sb, session: S.session, factors: S.factors, onOk: coded, onEnded: () => { S.out = true; drop(); location.reload(); } });
   }
   // the code is in (here or in another tab of this address): read who he is again, and carry on to the page he asked for
   async function coded() { if (coded.on) return; coded.on = true; try { const { data } = await sb.auth.getSession(); S.session = data.session; S.factors = null; if (LK) LK.codeDone(); const was = S.code; if (!S.agent) { await loadMe(); if (was) route(); } } finally { coded.on = false; } }
