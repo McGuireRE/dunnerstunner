@@ -117,10 +117,12 @@
   const MET_WHO = ['Might sell', 'Buyer', 'Neighbour', 'Just met'];
   const MET_SIT = ['Not selling now', 'In a year or two', 'Downsizing', 'Renting it out', 'Wants an appraisal', 'Watching the market', 'Happy to get updates', 'Call back'];
 
+  // the name a fact's list goes by in tap_list_extras: its profile key, but for pType, because the table takes small letters only
+  const LIST_OF = { pType: 'property_type' }, listOf = k => LIST_OF[k] || k;
   // every list that Tim can add his own items to, by name (tap_list_extras.list)
   const LISTS = { room_features: ROOM_FEATURES, ideal_for: IDEAL_FOR, comp_lifted: COMP_LIFTED, comp_held: COMP_HELD, met_how: MET_HOW, met_who: MET_WHO, met_sit: MET_SIT };
-  FACTS.forEach(f => { if (f[3]) LISTS[f[0]] = f[3]; });
+  FACTS.forEach(f => { if (f[3]) LISTS[listOf(f[0])] = f[3]; });
 
-  root.PLISTS = { ROOMS, EXTRA_ROOMS, ROOM_SORTS, roomSort, ROOM_COUNTS, ROOM_EXTRAS, ROOM_DERIVED, ROOM_CLASSES, ROOM_FEATURES, FACTS, FACT_GROUPS, STORY, IDEAL_BUYER, IDEAL_FOR, LISTS,
+  root.PLISTS = { ROOMS, EXTRA_ROOMS, ROOM_SORTS, roomSort, ROOM_COUNTS, ROOM_EXTRAS, ROOM_DERIVED, ROOM_CLASSES, ROOM_FEATURES, FACTS, FACT_GROUPS, STORY, IDEAL_BUYER, IDEAL_FOR, LISTS, listOf,
     COMP_LIFTED, COMP_HELD, MET_HOW, MET_WHO, MET_SIT, PROPERTY_TYPES, TENURE, STANDARD_CHATTELS, FEATURED_CHATTELS, OUTDOOR, OUTLOOK };
 })(typeof window !== 'undefined' ? window : globalThis);

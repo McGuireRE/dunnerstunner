@@ -247,6 +247,7 @@ const CHIPS = ['Renovated kitchen', 'Views', 'Superior presentation', 'Drainage 
     && a.hints.join('|') === 'What lifted this home: Renovated kitchen, Views, Character bay window.|What held this home back: Drainage issues, Dated or original.', 'sent: what was set, disabled, the chips as words, nothing to change: ' + JSON.stringify(a));
   try { await p.evaluate(id => document.querySelector(`#cmpStp-${id} .stp-b[data-stp-v="2"]`).click(), S1); } catch (_) { }
   await wait(p, 400); expect((await cmpOf(p, S1)).compare_step === -1, 'a sent appraisal\'s step never changes');
+  expect(!(await p.$('[data-chipedit]')) && !(await p.$('[data-cmp-own]')), 'and no chips to edit or add to there');
   expect(!(await side(p)), 'sent: no sideways scroll at 390 px');
   await X.ctx.close();
 

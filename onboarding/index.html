@@ -1395,9 +1395,9 @@ body.apv-present main { max-width: 760px; padding-bottom: 48px; }
 .cmp-chip[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
 .cmp-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cmp-chip:disabled { cursor: default; }
-.cmp-scale .cmp-more, .cmp-own > summary { display: inline-block; min-height: 44px; padding: 10px 0 4px; }
-.cmp-own { margin: 2px 0 0; }
-.cmp-own > summary { list-style: none; cursor: pointer; color: var(--accent); text-decoration: underline; font-size: 14.5px; }
+.cmp-scale .cmp-more { display: inline-block; min-height: 44px; padding: 10px 0 4px; }
+.cmp-own { margin: 6px 0 0; }
+.cmp-own > summary { display: inline-block; list-style: none; font-size: 14.5px; box-sizing: border-box; }
 .cmp-own > summary::-webkit-details-marker { display: none; }
 .cmp-own .fv-own input { width: 100%; box-sizing: border-box; }
 .cmp-scale .cmp-hint { margin: 6px 0 0; color: var(--muted); }
@@ -2630,8 +2630,13 @@ body.tl-showing main { max-width: 760px; padding-top: 28px; padding-bottom: 48px
 .chip-eds li.ren label, .chip-eds li.ren input, .chip-eds .btn-note { flex: 1 1 100%; margin: 0; }
 .chip-eds li.ren { padding: 10px 0; }
 .chip-yours { font-size: 13px; font-weight: 600; color: var(--ok-text); background: var(--ok-soft); border-radius: 999px; padding: 1px 9px; }
-.chip-foot { display: flex; gap: 10px; margin-top: 14px; }
-.chip-foot .btn { flex: 1 1 0; min-width: 0; }
+/* stays at the foot of the panel, so Done is one tap away however long the list */
+.chip-sheet .tl-sheet-in { padding-bottom: 0; }
+.chip-foot { position: sticky; bottom: 0; margin-top: 8px; padding: 10px 0 calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--surface); border-top: 1px solid var(--line); }
+.chip-foot .btn-note { flex: none; }
+.chip-foot > p { margin: 0 0 8px; }
+.chip-btns { display: flex; gap: 10px; }
+.chip-btns .btn { flex: 1 1 0; min-width: 0; }
 .mt-page h2 { font-size: 17px; margin: 16px 0 8px; }
 .mt-page h2 .small { font-weight: 400; }
 .mt-run { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; background: var(--accent-soft); border-radius: 10px; padding: 6px 6px 6px 12px; margin: 10px 0 0; overflow-wrap: anywhere; }
@@ -11278,11 +11283,13 @@ window.JOURNEY_MEDIA_HINTS = {
   const MET_WHO = ['Might sell', 'Buyer', 'Neighbour', 'Just met'];
   const MET_SIT = ['Not selling now', 'In a year or two', 'Downsizing', 'Renting it out', 'Wants an appraisal', 'Watching the market', 'Happy to get updates', 'Call back'];
 
+  // the name a fact's list goes by in tap_list_extras: its profile key, but for pType, because the table takes small letters only
+  const LIST_OF = { pType: 'property_type' }, listOf = k => LIST_OF[k] || k;
   // every list that Tim can add his own items to, by name (tap_list_extras.list)
   const LISTS = { room_features: ROOM_FEATURES, ideal_for: IDEAL_FOR, comp_lifted: COMP_LIFTED, comp_held: COMP_HELD, met_how: MET_HOW, met_who: MET_WHO, met_sit: MET_SIT };
-  FACTS.forEach(f => { if (f[3]) LISTS[f[0]] = f[3]; });
+  FACTS.forEach(f => { if (f[3]) LISTS[listOf(f[0])] = f[3]; });
 
-  root.PLISTS = { ROOMS, EXTRA_ROOMS, ROOM_SORTS, roomSort, ROOM_COUNTS, ROOM_EXTRAS, ROOM_DERIVED, ROOM_CLASSES, ROOM_FEATURES, FACTS, FACT_GROUPS, STORY, IDEAL_BUYER, IDEAL_FOR, LISTS,
+  root.PLISTS = { ROOMS, EXTRA_ROOMS, ROOM_SORTS, roomSort, ROOM_COUNTS, ROOM_EXTRAS, ROOM_DERIVED, ROOM_CLASSES, ROOM_FEATURES, FACTS, FACT_GROUPS, STORY, IDEAL_BUYER, IDEAL_FOR, LISTS, listOf,
     COMP_LIFTED, COMP_HELD, MET_HOW, MET_WHO, MET_SIT, PROPERTY_TYPES, TENURE, STANDARD_CHATTELS, FEATURED_CHATTELS, OUTDOOR, OUTLOOK };
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -22169,24 +22176,35 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     ${o.dict === false ? '' : `<div class="toolbar fv-dict"><button class="btn link" type="button" data-fvdict id="${id}_d">Dictate</button></div>`}</div>`;
   const fvChips = (name, list, cur, o = {}) => `<div class="ipick fv-chips" data-fvchips="${esc(name)}">${list.map(x => { const [val, lab] = Array.isArray(x) ? x : [x, x];
     return `<label class="ichip"><input type="${o.one ? 'radio' : 'checkbox'}" name="fvc_${esc(name)}" value="${esc(val)}" ${(o.one ? cur === val : (cur || []).includes(val)) ? 'checked' : ''}><span>${esc(lab)}</span></label>`; }).join('')}</div>`;
-  const fvOwn = name => `<div class="fv-own"><input type="text" maxlength="80" placeholder="Add your own" data-fvown-in="${esc(name)}" aria-label="Add your own item"><div class="toolbar"><button class="btn ghost" type="button" data-fvown="${esc(name)}" id="fvown_${esc(name)}">Add</button></div></div>`;
+  const fvOwn = name => `<div class="fv-own"><input type="text" maxlength="80" placeholder="Add your own" data-fvown-in="${esc(name)}" aria-label="Add your own item"><div class="toolbar"><button class="btn ghost" type="button" data-fvown="${esc(name)}" id="fvown_${esc(name)}">Add</button></div></div>${chipEditLink(name)}`;
+  // the chips to draw: the list on offer, and whatever is already tapped here that it no longer offers (hidden, removed or renamed since),
+  // in the words it was tapped with. What isn't drawn can't be tapped, and would be lost at the next tap, so nothing tapped is ever left out
+  const chipsWith = (L, on) => { const T = [].concat(on || []).filter(x => typeof x === 'string' && x), all = L.map(x => T.find(t => t.toLowerCase() === x.toLowerCase()) || x); return all.concat([...new Set(T)].filter(t => !all.includes(t))); };
 
   /* ───────── 085: a row of chips with "+ Add", and the "Edit these chips" panel (storyboard 17 December 2026, screen 7) ─────────
-     One panel for every tap list. For now only the contact chips carry it (the thread asks Tim before any other list does). To give
-     another list the panel: add its line to CHIP_SETS and put chipEditLink('<list>') under its chips; the panel tells the page it is
-     finished with a "chipsdone" event (detail: the list and the names changed). Standard chips are hidden and shown again, never
-     renamed; his own are renamed or removed (mayRename is the one place to change that). Whoever is already marked keeps the words he
-     tapped. stay: chips that can't be hidden, and why. max: a contact chip is saved as a tag, so it is 40 characters at most. */
+     One panel for every tap list he can add to: the contact chips, Comparables and the First visit (Tim, 25 December 2026, "Yes to all").
+     To give another list the panel: add its line to CHIP_SETS and put chipEditLink('<list>') under its chips; the panel tells the page it
+     is finished with a "chipsdone" event (detail: the list and the names changed). Standard chips are hidden and shown again, never
+     renamed; his own are renamed or removed (mayRename is the one place to change that). Whoever or whatever is already marked keeps the
+     words he tapped (chipsWith). Anything worked out from a list (the hints, the counts, the agreement's chattels, the drafting) reads what
+     is saved, never the list on offer. stay: chips that can't be hidden, and why. max: a contact chip is saved as a tag, so it is 40
+     characters at most; the others are 80. */
   const CHIP_SETS = {
     met_how: { title: 'How you met', base: PLISTS.MET_HOW, marked: 'People', max: 40 },
     met_who: { title: 'Who they are', base: PLISTS.MET_WHO, marked: 'People', max: 40, stay: PLISTS.MET_WHO, why: 'These four decide where the person is saved, so they stay. A chip of your own saves a person, as "Just met" does.' },
     met_sit: { title: 'Where things stand', base: PLISTS.MET_SIT, marked: 'People', max: 40 },
+    comp_lifted: { title: 'What lifted this home', base: PLISTS.COMP_LIFTED, marked: 'Homes', max: 80 },
+    comp_held: { title: 'What held this home back', base: PLISTS.COMP_HELD, marked: 'Homes', max: 80 },
+    room_features: { title: 'Features of a room', base: PLISTS.ROOM_FEATURES, marked: 'Rooms', max: 80 },
+    ideal_for: { title: 'Ideal for', base: PLISTS.IDEAL_FOR, marked: 'Homes', max: 80 },
   };
+  PLISTS.FACTS.forEach(f => { if (f[3]) CHIP_SETS[PLISTS.listOf(f[0])] = { title: f[1], base: f[3], marked: 'Homes', max: 80, fact: f[0] }; });   // every chip list on the First visit's property step
   const mayRename = standard => !standard;
-  const chipEditLink = name => `<div class="chip-editrow"><button class="btn link chip-edit" type="button" data-chipedit="${esc(name)}">Edit these chips</button></div>`;
+  // id: only where one page has the same list several times (Comparables), so the keyboard goes back to the right one
+  const chipEditLink = (name, id) => `<div class="chip-editrow"><button class="btn link chip-edit" type="button" data-chipedit="${esc(name)}"${id ? ` id="${esc(id)}"` : ''}>Edit these chips</button></div>`;
   // one row: the chips (one: only one can be tapped), "+ Add" with its box, and the link. A tapped chip stays on its row until this save, even
   // if it has just been hidden or removed
-  const chipIn = (name, cur, one) => { const S = CHIP_SETS[name], L = fvList(name, S.base), on = (one ? [cur] : cur || []).filter(Boolean), all = L.concat(on.filter(x => !lowIn(L, x)));
+  const chipIn = (name, cur, one) => { const S = CHIP_SETS[name], on = (one ? [cur] : cur || []).filter(Boolean), all = chipsWith(fvList(name, S.base), on);
     return fvChips(name, all, one ? cur : on, { one }).replace(/<\/div>$/, `<button type="button" class="chip-add" data-chipadd aria-expanded="false">+ Add</button></div>`)
       + `<div class="fv-own chip-addbox" data-nodirty hidden><input type="text" maxlength="${S.max}" placeholder="Your own chip" aria-label="${esc('Your own chip for ' + S.title)}"><div class="toolbar"><button class="btn ghost" type="button" data-chipaddgo>Add</button><button class="btn link" type="button" data-chipaddx>Cancel</button></div></div>${chipEditLink(name)}`; };
   const chipRow = (name, cur, one) => `<div class="chip-set" data-chipset="${esc(name)}"${one ? ' data-one="1"' : ''}>${chipIn(name, cur, one)}</div>`;
@@ -22211,22 +22229,27 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const M = mine(), H = hid(), St = S.base.filter(b => !lowIn(H, b));
       $('.tl-sheet-b', d).innerHTML = `<p class="small chip-for">${esc(S.title)}</p>
         <h3>Your chips</h3>${M.length ? `<ul class="chip-eds" id="chipMine">${M.map(x => ren === x ? `<li data-chip="${esc(x)}" class="ren"><label class="f" for="chipRen">New name for "${esc(x)}"</label><input type="text" id="chipRen" maxlength="${S.max}" value="${esc(x)}" autocomplete="off"><span class="needbtns"><button class="btn primary" type="button" data-chipren>Save</button><button class="btn link" type="button" data-chiprenx>Cancel</button></span></li>`
-          : li(x, 'mine', `<span class="needbtns">${mayRename(false) ? '<button class="btn ghost" type="button" data-chiprengo>Rename</button>' : ''}<button class="btn ghost" type="button" data-chiprm>Remove</button></span>`)).join('')}</ul>` : '<p class="small" id="chipNone">None of your own yet.</p>'}<p class="btn-note" id="chipSaid" role="status" data-kind="ok" hidden></p>
+          : li(x, 'mine', `<span class="needbtns">${mayRename(false) ? '<button class="btn ghost" type="button" data-chiprengo>Rename</button>' : ''}<button class="btn ghost" type="button" data-chiprm>Remove</button></span>`)).join('')}</ul>` : '<p class="small" id="chipNone">None of your own yet.</p>'}
         <h3>Standard chips</h3>${S.why ? `<p class="small">${esc(S.why)}</p>` : ''}<ul class="chip-eds" id="chipStd">${St.map(x => li(x, '', lowIn(S.stay, x) ? '<span class="small">Always shown</span>' : '<span class="needbtns"><button class="btn ghost" type="button" data-chiphide>Hide</button></span>')).join('')}</ul>
         ${H.length ? `<h3>Hidden</h3><ul class="chip-eds" id="chipHid">${H.map(x => li(x, 'off', '<span class="needbtns"><button class="btn ghost" type="button" data-chipshow>Show again</button></span>')).join('')}</ul>` : ''}
         <p class="small">${esc(S.marked)} you've already marked keep the chips you tapped.</p>
-        <div class="fv-own" id="chipNewBox" hidden><input type="text" id="chipNew" maxlength="${S.max}" placeholder="Your own chip" aria-label="Your own chip"><div class="toolbar"><button class="btn ghost" type="button" data-chipnew>Add</button></div></div>
-        <div class="chip-foot"><button class="btn ghost" type="button" id="chipAddOne">+ Add a chip</button><button class="btn primary" type="button" id="chipDone">Done</button></div>`;
+        <div class="chip-foot"><p class="btn-note" id="chipSaid" role="status" data-kind="ok" hidden></p><p class="small" id="chipNoSig" role="status" hidden>No signal. Changing your chips needs signal, so do it when you're back in range. What you tap still saves on its page.</p>
+          <div class="fv-own" id="chipNewBox" hidden><input type="text" id="chipNew" maxlength="${S.max}" placeholder="Your own chip" aria-label="Your own chip"><div class="toolbar"><button class="btn ghost" type="button" data-chipnew>Add</button></div></div>
+          <div class="chip-btns"><button class="btn ghost" type="button" id="chipAddOne">+ Add a chip</button><button class="btn primary" type="button" id="chipDone">Done</button></div></div>`; sig();
     };
+    const sig = () => { const n = $('#chipNoSig', d); if (n) n.hidden = !fvOffline(); };
     const at = x => $$('.chip-eds li', d).find(l => l.dataset.chip === x);
-    const say = (x, msg) => { const l = at(x), b = l && $('button', l); if (b) { atBtn(b, msg, 'ok'); b.focus({ preventScroll: true }); } else { const n = $('#chipSaid', d); n.textContent = msg; n.hidden = false; $('#chipSheetH', d).focus({ preventScroll: true }); } };
+    // said at the chip; and, where that is off the screen (a long list: a hidden chip goes to the foot of it), above Done, so the list
+    // never jumps and he can carry on down it
+    const say = (x, msg) => { const l = at(x), b = l && $('button', l); if (b) { atBtn(b, msg, 'ok'); b.focus({ preventScroll: true }); } else $('#chipSheetH', d).focus({ preventScroll: true });
+      const r = l && l.getBoundingClientRect(), top = $('.tl-sheet-top', d).getBoundingClientRect().bottom, foot = $('.chip-foot', d).getBoundingClientRect().top; if (!r || r.top < top || r.bottom > foot) { const n = $('#chipSaid', d); n.textContent = x ? `${x}: ${msg.charAt(0).toLowerCase()}${msg.slice(1)}` : msg; n.hidden = false; } };
     // the page underneath may have something typed on it: a change here is not that being saved
     const call = async (b, fn, args) => { const dirty = JDIRTY, r = await leadCall(b, fn, args); JDIRTY = dirty; return r; };
     const set = (k, x, on) => { const L = ((FVS[k] ||= {})[name] ||= []); FVS[k][name] = L.filter(y => !lowIn([x], y)); if (on) FVS[k][name].push(x); };
-    const close = () => { d.remove(); $$(`[data-chipset="${name}"]`).forEach(b => chipRedraw(b, null, map)); document.dispatchEvent(new CustomEvent('chipsdone', { detail: { list: name, renamed: map } }));
-      const o = opener && opener.isConnected ? opener : $(`[data-chipedit="${name}"]`); if (o) o.focus({ preventScroll: true }); };
+    const close = () => { ['online', 'offline'].forEach(t => window.removeEventListener(t, sig)); d.remove(); $$(`[data-chipset="${name}"]`).forEach(b => chipRedraw(b, null, map)); document.dispatchEvent(new CustomEvent('chipsdone', { detail: { list: name, renamed: map } }));
+      const o = opener && opener.isConnected ? opener : (opener && opener.id && document.getElementById(opener.id)) || $(`[data-chipedit="${name}"]`); if (o) o.focus({ preventScroll: true }); };
     d.innerHTML = '<div class="tl-sheet-in" role="dialog" aria-modal="true" aria-labelledby="chipSheetH"><div class="tl-sheet-top"><h2 id="chipSheetH" tabindex="-1">Edit these chips</h2></div><div class="tl-sheet-b"></div></div>';
-    draw(); main().appendChild(d); $('#chipSheetH', d).focus({ preventScroll: true });
+    draw(); ['online', 'offline'].forEach(t => window.addEventListener(t, sig)); main().appendChild(d); $('#chipSheetH', d).focus({ preventScroll: true });
     d.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); if (ren) { ren = null; draw(); } else close(); }
       if (e.key === 'Enter' && e.target.id === 'chipRen') { e.preventDefault(); $('[data-chipren]', d).click(); } if (e.key === 'Enter' && e.target.id === 'chipNew') { e.preventDefault(); $('[data-chipnew]', d).click(); }
       // the keyboard stays in the panel while it is open
@@ -22446,7 +22469,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h3>Let's imagine the ideal buyers</h3>
       ${PLISTS.IDEAL_BUYER.map(([q, t]) => fvField('fvq_' + q, esc(t), fvAns(v, who, q), { attrs: `data-fvq="${q}"`, area: false, max: 500 })).join('')}
       <h3>Ideal for</h3>
-      ${fvChips('ideal_for', fvList('ideal_for', PLISTS.IDEAL_FOR), fvAns(v, who, 'ideal_for') || [])}
+      ${fvIdealHTML(v, who)}
       ${fvOwn('ideal_for')}`;
     }
     // Now or come back?
@@ -22492,6 +22515,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${p.err ? `<p class="small rq-err">${esc(p.err)}</p>` : p.sent && !p.filed ? '<p class="small">Add a name or email to file them to the person record.</p>' : ''}
     </div>`;
   }
+  // the two tap lists that are not facts: a room's features, and who the home is ideal for
+  const fvFeatHTML = r => fvChips('feat_' + r.id, chipsWith(fvList('room_features', PLISTS.ROOM_FEATURES), r.features), r.features || []);
+  const fvIdealHTML = (v, who) => { const on = fvAns(v, who, 'ideal_for') || []; return fvChips('ideal_for', chipsWith(fvList('ideal_for', PLISTS.IDEAL_FOR), on), on); };
+  // "Edit these chips" done on the First visit: only that list's chips are drawn again, from what is saved, so the place on the page and
+  // anything half typed stay. A renamed chip keeps its old words where it was tapped, beside the new one, untapped
+  document.addEventListener('chipsdone', e => { const n = e.detail.list, v = FVS.cur && $('#fvPage') ? FVS.mem.get(FVS.cur) : null; if (!v) return;
+    if (n === 'room_features') { const el = $('.fv-room.open [data-fvchips^="feat_"]'), r = el && v.rooms.find(x => 'feat_' + x.id === el.dataset.fvchips); if (r) el.outerHTML = fvFeatHTML(r); }
+    else if (n === 'ideal_for') { const el = $('[data-fvchips="ideal_for"]'); if (el) el.outerHTML = fvIdealHTML(v, $('#fvWho').value); }
+    else if ((CHIP_SETS[n] || {}).fact) fvRedrawFact(v, CHIP_SETS[n].fact); });
   const fvHabitable = base => !!PLISTS.roomSort(base)[2];
   // the top box: bedrooms (his call), the listing's wording, and what else the rooms count (Facts flow)
   function fvBedsHTML(v) {
@@ -22521,7 +22553,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${fvField(id + 't', 'Your compliance note <span class="opt">(why it isn\'t called a bedroom)</span>', r.tim_note, { attrs: 'data-fvrf="tim_note"', rows: 2 })}
         ${fvField(id + 'v', 'The vendor\'s view', r.vendor_view, { attrs: 'data-fvrf="vendor_view"', rows: 2 })}</details>` : ''}
       <h3>Features</h3>
-      ${fvChips('feat_' + r.id, fvList('room_features', PLISTS.ROOM_FEATURES), r.features || [])}
+      ${fvFeatHTML(r)}
       ${fvOwn('room_features')}
       <h3>Photos</h3>
       <label class="f" for="${id}c">Caption for the next photos <span class="opt">(optional)</span></label><input type="text" id="${id}c" maxlength="200" data-fvcap placeholder="For example the view from the window">
@@ -22537,16 +22569,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   function fvFactHTML(v, k) {
     const f = PLISTS.FACTS.find(x => x[0] === k); if (!f) return '';
-    const [, label, kind, list] = f, sh = FVC.factShown(v, k, PLISTS), cur = sh.value, fromRooms = PLISTS.ROOM_DERIVED.includes(k);
+    const [, label, kind, list] = f, nm = PLISTS.listOf(k), sh = FVC.factShown(v, k, PLISTS), cur = sh.value, fromRooms = PLISTS.ROOM_DERIVED.includes(k);
     // Facts flow: a count the rooms work out shows where it came from; his own change wins and shows a * (only he sees the portal)
     const src = !fromRooms ? '' : sh.own ? `Yours${sh.rooms != null && String(sh.rooms) !== String(cur) ? ` (rooms say ${esc(Array.isArray(sh.rooms) ? sh.rooms.join(', ') : sh.rooms)})` : ''}` : sh.rooms != null ? (k === 'garaging' ? 'From the garage' : 'From your rooms') : '';
     if (kind === 'count') return `<div class="fv-count" data-fvfact="${k}"><span class="fv-count-l">${esc(label)}${src ? `<br><span class="small fv-src">${src}</span>` : ''}</span><span class="fv-step-ctl"><button class="btn ghost" type="button" data-fvcnt="-1" aria-label="One fewer ${esc(label)}">−</button><output aria-live="polite">${ijblank(cur) ? 'not noted' : esc(String(cur)) + (sh.own && fromRooms ? '*' : '')}</output><button class="btn ghost" type="button" data-fvcnt="1" aria-label="One more ${esc(label)}">+</button>${!fromRooms || sh.own ? `<button class="btn link" type="button" data-fvcnt="0">${fromRooms ? 'Back to your rooms' : 'Clear'}</button>` : ''}</span></div>`;
     if (kind === 'chattels') {
       const have = (cur || []).map(FVC.chattelRead);
-      return `<div class="fv-fact" data-fvfact="${k}"><h3>${esc(label)}</h3>${fvChips(k, fvList(k, list), have.map(x => x[0]))}
-        <div class="fv-chatn">${have.map(([nm, n]) => `<span class="fv-chat" data-fvchat="${esc(nm)}">${esc(nm)} <button class="btn link" type="button" data-fvchn="-1" aria-label="One fewer">−</button><output>${n}</output><button class="btn link" type="button" data-fvchn="1" aria-label="One more">+</button></span>`).join('')}</div>${fvOwn(k)}</div>`;
+      return `<div class="fv-fact" data-fvfact="${k}"><h3>${esc(label)}</h3>${fvChips(k, chipsWith(fvList(nm, list), have.map(x => x[0])), have.map(x => x[0]))}
+        <div class="fv-chatn">${have.map(([nm, n]) => `<span class="fv-chat" data-fvchat="${esc(nm)}">${esc(nm)} <button class="btn link" type="button" data-fvchn="-1" aria-label="One fewer">−</button><output>${n}</output><button class="btn link" type="button" data-fvchn="1" aria-label="One more">+</button></span>`).join('')}</div>${fvOwn(nm)}</div>`;
     }
-    return `<div class="fv-fact" data-fvfact="${k}"><h3>${esc(label)}</h3>${src ? `<p class="small fv-src">${src}${sh.own ? '*' : ''}${sh.own ? ` <button class="btn link" type="button" data-fvback="${k}">Back to your rooms</button>` : ''}</p>` : ''}${fvChips(k, fvList(k, list), kind === 'one' ? (cur || '') : (cur || []), { one: kind === 'one' })}${kind === 'one' ? `<div class="toolbar"><button class="btn link" type="button" data-fvoneclear="${k}" id="fvoc_${k}">Clear</button></div>` : ''}${fvOwn(k)}</div>`;
+    return `<div class="fv-fact" data-fvfact="${k}"><h3>${esc(label)}</h3>${src ? `<p class="small fv-src">${src}${sh.own ? '*' : ''}${sh.own ? ` <button class="btn link" type="button" data-fvback="${k}">Back to your rooms</button>` : ''}</p>` : ''}${fvChips(k, chipsWith(fvList(nm, list), cur), kind === 'one' ? (cur || '') : (cur || []), { one: kind === 'one' })}${kind === 'one' ? `<div class="toolbar"><button class="btn link" type="button" data-fvoneclear="${k}" id="fvoc_${k}">Clear</button></div>` : ''}${fvOwn(nm)}</div>`;
   }
 
   function fvWire(v, sec) {
@@ -22642,8 +22674,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const cls = $(`[data-fvchips="class_${CSS.escape(r.id)}"]`, card);
         if (cls) $$('input', cls).forEach(i => i.addEventListener('change', () => { r.tim_class = i.value; fvTouch(v, r, true); fvBedsPaint(v); }));
         const cc = $('[data-fvclear]', card); if (cc) cc.addEventListener('click', () => { r.tim_class = ''; $$('input', cls).forEach(i => { i.checked = false; }); fvTouch(v, r, true); fvBedsPaint(v); atBtn(cc, 'Your call on this room is cleared.', 'ok'); });
-        const ft = $(`[data-fvchips="feat_${CSS.escape(r.id)}"]`, card);
-        $$('input', ft).forEach(i => i.addEventListener('change', () => { r.features = $$('input:checked', ft).map(x => x.value); fvTouch(v, r, true); }));
+        // on the card, not on each chip: "Edit these chips" draws the chips again
+        card.addEventListener('change', e => { const ft = e.target.closest('[data-fvchips]'); if (!ft || ft.dataset.fvchips !== 'feat_' + r.id) return; r.features = $$('input:checked', ft).map(x => x.value); fvTouch(v, r, true); });
         // a garage's cars (Tim's answer 2): fills Garaging (cars) on the property step; tap the chosen one again to clear it
         $$('[data-fvcar]', card).forEach(b => b.addEventListener('click', () => { const c = +b.dataset.fvcar; r.cars = +r.cars === c ? null : c; fvTouch(v, r, true); fvDraw(v);
           atBtn($(`[data-fvcars="${CSS.escape(r.id)}"]`), r.cars ? `Garage for ${r.cars}${c === 4 ? ' or more' : ''}.` : 'Cars cleared.', 'ok'); }));
@@ -22660,7 +22692,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           if (ar.dataset.armed !== '1') { ar.dataset.armed = '1'; ar.textContent = 'Yes, take it off'; return atBtn(ar, 'It is kept on file, just off the list. Tap again to take it off.', 'ok'); }
           r.archived = true; FVS.openRoom = null; fvTouch(v, r, true); fvDraw(v); atBtn($('#fvAddRoom'), `${r.label} taken off the list.`, 'ok');
         });
-        fvOwnWire(card, (name, it) => { if (name === 'room_features') { r.features = (r.features || []).concat([it]); fvTouch(v, r, true); fvDraw(v); } });
+        fvOwnWire(card, (name, it) => { if (name === 'room_features') { r.features = tapOn(r.features, it); fvTouch(v, r, true); fvDraw(v); } });
       }
     }
     if (sec === 'property') {
@@ -22684,9 +22716,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const who = () => $('#fvWho').value;
       $('#fvWho').addEventListener('change', () => { v.who = who(); fvPut(v); fvDraw(v); });
       $$('[data-fvq]').forEach(i => i.addEventListener('input', () => fvSetAns(v, who() === 'all' ? null : who(), i.dataset.fvq, i.value.trim() ? i.value : null)));
-      const ch = $('[data-fvchips="ideal_for"]');
-      $$('input', ch).forEach(i => i.addEventListener('change', () => fvSetAns(v, who() === 'all' ? null : who(), 'ideal_for', $$('input:checked', ch).map(x => x.value))));
-      fvOwnWire(sec$, (name, it) => { const cur = fvAns(v, who(), 'ideal_for') || []; fvSetAns(v, who() === 'all' ? null : who(), 'ideal_for', cur.concat([it])); fvDraw(v); });
+      sec$.addEventListener('change', e => { const ch = e.target.closest('[data-fvchips="ideal_for"]'); if (ch) fvSetAns(v, who() === 'all' ? null : who(), 'ideal_for', $$('input:checked', ch).map(x => x.value)); });
+      fvOwnWire(sec$, (name, it) => { fvSetAns(v, who() === 'all' ? null : who(), 'ideal_for', tapOn(fvAns(v, who(), 'ideal_for'), it)); fvDraw(v); });
     }
     if (sec === 'finish') {
       $$('[data-fvdec]').forEach(b => b.addEventListener('click', () => {
@@ -22706,7 +22737,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       viewPrelistingAgent(null, v.pid);
     });
   }
-  function fvRedrawFact(v, k) { const box = $(`[data-fvfact="${k}"]`); if (!box) return; box.outerHTML = fvFactHTML(v, k); const nb = $(`[data-fvfact="${k}"]`); if (!nb) return;
+  function fvRedrawFact(v, k) { const box = $(`[data-fvfact="${k}"]`); if (!box) return; const half = ($('[data-fvown-in]', box) || {}).value; box.outerHTML = fvFactHTML(v, k); const nb = $(`[data-fvfact="${k}"]`); if (!nb) return;
+    if (half) $('[data-fvown-in]', nb).value = half;   // something of his own half typed stays typed
     if ((PLISTS.FACTS.find(x => x[0] === k) || [])[2] === 'count') fvWireCount(v, nb); else fvWireFactsOnly(v, nb); }
   // a count starts from what is shown (his own, or what the rooms say); a change makes it his. "Back to your rooms" lets the rooms say it again
   function fvWireCount(v, box) {
@@ -22725,12 +22757,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const nm = c.dataset.fvchat; st.value = (st.value || []).map(s => { const [a, n] = FVC.chattelRead(s); return a === nm ? FVC.chattelText(a, Math.max(1, Math.min(99, n + +b.dataset.fvchn))) : s; });
       $('output', c).textContent = FVC.chattelRead(st.value.find(s => FVC.chattelRead(s)[0] === nm))[1]; fvTouch(v, st, true); fvChatAgPaint(v); })));
     const oc = $('[data-fvoneclear]', box); if (oc) oc.addEventListener('click', () => { $$('input', chips).forEach(i => { i.checked = false; }); st.value = null; fvTouch(v, st, true); atBtn(oc, 'Cleared.', 'ok'); });
-    fvOwnWire(box, (name, it) => { if (kind === 'one') st.value = it; else st.value = (st.value || []).concat([kind === 'chattels' ? FVC.chattelText(it, 1) : it]); fvTouch(v, st, true); fvRedrawFact(v, k); });
+    fvOwnWire(box, (name, it) => { if (kind === 'one') st.value = it; else if (kind === 'chattels') { if (!lowIn((st.value || []).map(s => FVC.chattelRead(s)[0]), it)) st.value = (st.value || []).concat([it]); } else st.value = tapOn(FVC.factShown(v, k, PLISTS).value, it); fvTouch(v, st, true); fvRedrawFact(v, k); if (/^chattels_/.test(k)) fvChatAgPaint(v); });
   }
+  // what is tapped with one more on it, never the same one twice
+  const tapOn = (cur, it) => lowIn(cur, it) ? cur : (cur || []).concat([it]);
   function fvOwnWire(scope, after) {
     $$('[data-fvown]', scope).forEach(b => { if (b._w) return; b._w = 1; b.addEventListener('click', async () => {
       const name = b.dataset.fvown, inp = $(`[data-fvown-in="${CSS.escape(name)}"]`, b.closest('.fv-own')), it = (inp.value || '').replace(/\s+/g, ' ').trim();
-      const res = await fvAddExtra(name, it, b); if (!res) return; inp.value = ''; const keep = b.id; after(name, it); const nb = keep && document.getElementById(keep); if (nb && nb !== b) atBtn(nb, res.msg, res.kind);   // the page redrew: the message follows the button
+      const res = await fvAddExtra(name, it, b); if (!res) return; inp.value = ''; const keep = b.id;
+      after(name, fvList(name, (CHIP_SETS[name] || {}).base || []).find(x => lowIn([it], x)) || it);   // a chip he has already is tapped in its own words
+      const nb = keep && document.getElementById(keep); if (nb && nb !== b) atBtn(nb, res.msg, res.kind);   // the page redrew: the message follows the button
     }); });
   }
   function fvBedsPaint(v) { const el = $('#fvBeds'); if (el) el.innerHTML = fvBedsHTML(v); }
@@ -27063,6 +27099,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // writing whatever is wanted when its turn comes, so a second tap while one is saving is never lost), busy (saves still to answer),
   // note (the last thing said about it). CMP_MORE: the comparables whose second chip list Tim opened. CMP_SC_UI: the screen now drawn.
   const CMP_SC = {}, CMP_MORE = {}, CMP_OWN_OPEN = {};
+  document.addEventListener('chipsdone', function cmpChipsAgain(e) { if (!['comp_lifted', 'comp_held'].includes(e.detail.list) || !CMP_SC_UI || !$('#cmpPage')) return;
+    // a reason of his own half typed under a comparable stays there
+    CMP_SC_UI.comps.forEach(c => { if (!CMP_SC[c.id]) return; const half = $$(`#cmpScale-${CSS.escape(c.id)} [data-fvown-in]`).filter(i => i.value).map(i => [i.dataset.fvownIn, i.value]);
+      CMP_SC_UI.draw(c.id); half.forEach(([n, v]) => { const i = $(`#cmpScale-${CSS.escape(c.id)} [data-fvown-in="${n}"]`); if (i) { i.closest('details').open = true; i.value = v; } }); }); });
   let CMP_SC_UI = null;
   const CMP_STEPS = [[-3, 'Much inferior'], [-2, 'Inferior'], [-1, 'Slightly inferior'], [0, 'Comparable'], [1, 'Slightly superior'], [2, 'Superior'], [3, 'Much superior']];
   const CMP_SC_KEYS = ['compare_step', 'compare_lifted', 'compare_held', 'compare_ticked'];
@@ -27265,8 +27305,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const pillsHTML = c => `<span class="cmp-pills" id="cmpPills-${esc(c.id)}"><span class="pill">${esc(stName(c.status))}</span>${c.sale_id ? `<a class="pill sl-pill" href="${esc(PORTAL_BASE + 'appraisals/sales/' + c.sale_id)}" data-plink="${esc('appraisals/sales/' + c.sale_id)}">From the Sales library</a>` : ''}${c.sold_by_tim ? '<span class="pill">Sold by Tim</span>' : ''}${c.shown === false ? '<span class="pill warnp">Hidden</span>' : ''}${APPR.cmpShown(c) ? '<span class="pill okp">Comparison ticked</span>' : ''}</span>`;
     const scaleHTML = c => {
       const S = CMP_SC[c.id] || { want: cmpScOf(c) }, s = S.want, step = s.compare_step, cid = esc(c.id), listed = c.status === 'listed', hasT = cmpHasText(c);
-      const withTapped = (list, on) => list.concat(on.filter(x => !list.some(y => y.toLowerCase() === x.toLowerCase())));   // a tapped chip no longer on his list still shows
-      const L = withTapped(fvList('comp_lifted', PLISTS.COMP_LIFTED), s.compare_lifted), H = withTapped(fvList('comp_held', PLISTS.COMP_HELD), s.compare_held);
+      const L = chipsWith(fvList('comp_lifted', PLISTS.COMP_LIFTED), s.compare_lifted), H = chipsWith(fvList('comp_held', PLISTS.COMP_HELD), s.compare_held);   // a tapped chip no longer on his list still shows
       const liftHead = step != null && step < 0 && smaller(c) ? 'Smaller than theirs, yet stronger. What lifted it?' : 'What lifted this home?', heldHead = 'What held this home back?';
       const says = step == null ? (ro ? 'Not set.' : 'Not set yet. Tap where their home sits.') : 'Theirs is ' + CMP_STEPS.find(x => x[0] === step)[1].toLowerCase();
       const scale = STEPSCALE.html({ id: 'cmpStp-' + c.id, steps: CMP_STEPS, value: step, ends: ['Inferior', 'Comparable', 'Superior'], labelledby: 'cmpScH-' + c.id, disabled: ro });
@@ -27277,7 +27316,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         + (s.compare_held.some(x => APPR.heldKind(x) === 'out') ? `<p class="small cmp-hint" id="cmpHintOut-${cid}">A reason about a hazard, the surroundings or insurance is left out of the draft.</p>` : ''));
       const section = k => { const isL = k === 'l', list = isL ? L : H, on = isL ? s.compare_lifted : s.compare_held, name = isL ? 'comp_lifted' : 'comp_held';
         return `<h4 id="cmpChH-${k}-${cid}">${esc(isL ? liftHead : heldHead)}</h4><div class="cmp-chips" role="group" aria-labelledby="cmpChH-${k}-${cid}" data-cmp-chips="${k}">${list.map(x => `<button type="button" class="cmp-chip" data-cmp-chip="${k}" data-v="${esc(x)}" aria-pressed="${on.includes(x)}">${esc(x)}</button>`).join('')}</div>`
-          + `<details class="cmp-own" data-cmp-own="${k}"${CMP_OWN_OPEN[c.id] === k ? ' open' : ''}><summary>Add your own</summary><div class="fv-own"><input type="text" maxlength="80" placeholder="Your own reason" data-fvown-in="${name}" aria-label="Your own reason for this list"><div class="toolbar"><button class="btn ghost" type="button" data-fvown="${name}" id="cmpOwn-${k}-${cid}">Add</button></div></div></details>`
+          + `<details class="cmp-own" data-cmp-own="${k}"${CMP_OWN_OPEN[c.id] === k ? ' open' : ''}><summary class="chip-add" aria-label="Add your own reason">+ Add</summary><div class="fv-own"><input type="text" maxlength="80" placeholder="Your own reason" data-fvown-in="${name}" aria-label="Your own reason for this list"><div class="toolbar"><button class="btn ghost" type="button" data-fvown="${name}" id="cmpOwn-${k}-${cid}">Add</button></div></div></details>${chipEditLink(name, `cmpEd-${k}-${c.id}`)}`
           + (isL ? (s.compare_lifted.some(x => APPR.NEVER_NAMED.test(x)) ? `<p class="small cmp-hint" id="cmpHintLift-${cid}">A reason that names a building, consent or drainage matter is left out of the draft.</p>` : '') : heldHints()); };
       const first = step == null || step <= 0 ? 'l' : 'h', second = first === 'l' ? 'h' : 'l';
       const showSecond = CMP_MORE[c.id] || (second === 'l' ? s.compare_lifted : s.compare_held).length > 0;
@@ -27480,7 +27519,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         CMP_SC[cid].tickText = String(c2.compare_text || '');   // the words he is looking at as he ticks
         scChange(cid, { compare_ticked: tk.checked }, 'tick'); });
     };
-    CMP_SC_UI = { comps, html: scaleHTML, pills: pillsHTML, wire: scWire };
+    // "Edit these chips" done: every comparable on this screen is drawn again from what is tapped on it (cmpChipsAgain). Nothing is saved
+    CMP_SC_UI = { comps, html: scaleHTML, pills: pillsHTML, wire: scWire, draw: scDraw };
     comps.forEach(c => scWire(c, document.getElementById('cmpScale-' + c.id)));
     // 038: the AI drafts how a comparable compares with their home (Sonnet, through doc-prefill). The draft goes in unticked, so the
     // vendor sees nothing until Tim reads, changes and ticks it; a weak point of their home goes to his private note on the comparable.

@@ -1,6 +1,5 @@
 // 085 "Edit these chips" (storyboard 17 December 2026, screen 7): hide and show again, his own renamed and removed, + Add a chip; the
-// four "who" chips stay; what is already tapped or saved keeps its words; refusals and no signal said at the button; the keyboard; only
-// the contact chips carry the panel.
+// four "who" chips stay; what is already tapped or saved keeps its words; refusals and no signal said at the button; the keyboard.
 require('./contact-chips-kit.js')('contact-chips-edit', async T => {
   const fs = require('fs'), path = require('path'); const { expect, out, mk, wait, go, db, text, side, chip, chips, on, small, pic, tagsOf, part, noSignal, seed } = T;
   const run = { kind: 'door', name: 'Sample Street, Kenmure', at: Date.now(), n: 0 }, open = async (p, l) => { await p.click(`#mtPage [data-chipset="${l}"] [data-chipedit]`); await wait(p, 500); }, li = x => `#chipSheet li[data-chip="${x}"]`;
@@ -37,6 +36,6 @@ require('./contact-chips-kit.js')('contact-chips-edit', async T => {
     await p.focus('#chipDone'); await p.keyboard.press('Tab'); expect(await p.evaluate(() => !!document.activeElement.closest('#chipSheet')), '2: the keyboard stays in the panel'); await ctx.close();
   });
 
-  // only the contact chips have the panel for now, and one line gives it to another list
-  const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'app.js'), 'utf8'), sets = /const CHIP_SETS = \{([\s\S]*?)\n  \};/.exec(app)[1]; expect((sets.match(/^\s{4}(\w+): \{/gm) || []).map(x => x.trim().split(':')[0]).join() === 'met_how,met_who,met_sit', '3: the panel is for the contact chips only');
+  // the panel's lists: the contact chips here; Comparables and the First visit (every fact with a chip list) are in contact-chips-lists.test.js
+  const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'app.js'), 'utf8'), sets = /const CHIP_SETS = \{([\s\S]*?)\n  \};/.exec(app)[1]; expect((sets.match(/^\s{4}(\w+): \{/gm) || []).map(x => x.trim().split(':')[0]).join() === 'met_how,met_who,met_sit,comp_lifted,comp_held,room_features,ideal_for', '3: the lists with the panel');
 });
