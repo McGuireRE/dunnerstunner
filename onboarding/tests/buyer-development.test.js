@@ -232,8 +232,8 @@ let B = null;
     else if (w === 'Escape') await p.keyboard.press('Escape'); else await p.goBack();
     await wait(400); await same(w);
   }
-  await p.goto(PB + 'appraisals/' + AV + '/present'); await p.waitForSelector('.apv-exit [data-bdopen]'); await p.evaluate(() => document.querySelector('.apv-exit [data-bdopen]').click()); await p.waitForSelector('#bdOver #bdState'); await wait(300);
-  seen = await priv(); expect(!/Steep at the back|AI draft|Only you see/i.test(seen) && /The hands-on maker/.test(seen), 'opened while presenting, it opens in the seller\'s view'); await p.click('#bdClose'); await wait(400);
+  await p.goto(PB + 'appraisals/' + AV + '/present'); await p.waitForSelector('.apv-exit a'); await wait(300);
+  expect(!(await p.$('[data-bdopen]')), 'presenting, the appraisal keeps no controls of its own: buyer development is opened from the appraisal, then "Show it to the seller"');
 
   // ── 14. dark, and wide ──
   const snap = await p.evaluate(() => Object.assign({}, localStorage)); await ctx.close();
