@@ -114,7 +114,7 @@ side by side; Join them, or Not the same. One pair at a time. Nothing joins by i
 until he taps the one to keep. The one with more on it may say so.
 
 **What counts as a possible double**
-- People: two live records with the same mobile or email, or the same full name at the same home. Two people who share a phone are
+- People: two live records with the same phone number or email, or the same full name at the same home. Two people who share a phone are
   normal, so the wording is "possible".
 - Homes: two files whose addresses are the same by the portal's own address key. Not one in Removed. A pair already told apart
   (`filed_as_different`) never shows.

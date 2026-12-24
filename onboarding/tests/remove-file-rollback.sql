@@ -71,7 +71,7 @@ __MIGRATION__
     raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;
   CHECK(it = 'changed', 'and a goal: ' || it);
   -- a formal paper by its name, whoever filed it
-  foreach it in array array['Written appraisal given to owner', 'Authority to list', 'S&P', 'CDD form', 'trust_deed', 'deed of family trust'] loop
+  foreach it in array array['Written appraisal given to owner', 'Authority to list', 'S&P', 'CDD form', 'trust_deed', 'deed of family trust', 'cdd_form', 'S and P', 'Listing authority'] loop
     begin
       update public.property_documents set title = it where id = d1; x := public.property_doc_block(d1);
       raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;

@@ -33,6 +33,11 @@ try {
     const left = q(`select (select count(*) from public.doubles_told_apart) || '|' || (select count(*) from public.leads where joined is not null and closed_reason = 'other') || '|' || (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname like 'agent%double%');
       update public.property_documents set caption = 'still editable' where name = 'u.jpg' returning caption;`);
     if (left !== '1|1|0\nstill editable') bad.push('undone after use: ' + left);
+    // and it can go on again: the pair told apart is still told apart, and the joined goal still can't be reopened
+    q(mig('097'), true);
+    const again = q(`select set_config('request.jwt.claims', '{"email":"undo-agent@example.com","role":"authenticated"}', false) is not null, (select count(*) from public.doubles_told_apart);
+      do $x$ begin perform public.agent_lead_reopen((select id from public.leads where joined is not null)); raise exception 'reopened'; exception when others then if sqlerrm not like 'This goal was joined%' then raise; end if; end $x$;`);
+    if (again !== 't|1') bad.push('put on again after use: ' + again);
   }
   console.log(bad.length ? 'PROBLEMS:\n' + bad.join('\n') : 'undo: ' + n + ' functions, triggers, policies, checks, tables and indexes as before');
 } catch (e) { bad.push('x'); console.log(String(e.stderr || e.message).slice(0, 1200)); } finally { S('dropdb', ['--if-exists', DB]); }

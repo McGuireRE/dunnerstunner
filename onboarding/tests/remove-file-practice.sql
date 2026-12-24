@@ -61,10 +61,10 @@ begin
   end if;
   -- a paper that is formal by what it is, whoever filed it. A paper dropped in to be read has a free wording for its kind, so its name is
   -- looked at too; a word that only might mean a signed paper keeps the file
-  words := lower(concat_ws(' ', d.kind, d.title, d.name));
+  words := replace(lower(concat_ws(' ', d.kind, d.title, d.name)), '_', ' ');
   if d.kind in ('Agency agreement', 'Variation', 'Notice', 'Vendor Declaration', 'Healthy Homes checklist and statement', 'Offer', 'Identity document', 'AML record',
                 'REINZ agreement blank', 'Sale and purchase agreement', 'Tenancy agreement', 'Property management agreement')
-     or words ~ '(agreement|contract|signed|signature|identity|passport|licen[cs]e|power of attorney|statutory declaration|vendor declaration|authority to list|appraisal given|\maml\M|\mcdd\M|\ms ?& ?p\M|(^|[^a-z])deed([^a-z]|$))' then
+     or words ~ '(agreement|contract|signed|signature|identity|passport|licen[cs]e|power of attorney|statutory declaration|vendor declaration|authority to list|appraisal given|\maml\M|\mcdd\M|\ms ?& ?p\M|s and p\M|\mdeed\M|\mlease\M|listing authority)' then
     return nm || ' is a formal paper';
   end if;
   mine := exists (select 1 from public.agents a where lower(a.email) = lower(btrim(coalesce(d.created_by, ''))))
@@ -196,11 +196,14 @@ begin
     into n, s, nms from public.property_people y where y.property_id = p_id and y.role <> 'former';
   if n > 0 then o := o || jsonb_build_object('key', 'people', 'n', n, 'text', n || case when n = 1 then ' person named on it' else ' people named on it' end, 'short', n || case when n = 1 then ' person' else ' people' end, 'names', nms); end if;
   ids := ids || '|n' || coalesce(s, '');
+  select count(*), string_agg(y.id::text, ',' order by y.id) into n, s from public.qa_answers y where y.property_id = p_id;
+  if n > 0 then o := o || jsonb_build_object('key', 'answers', 'n', n, 'text', n || case when n = 1 then ' answer you filled in' else ' answers you filled in' end, 'short', n || case when n = 1 then ' answer' else ' answers' end); end if;
+  ids := ids || '|q' || coalesce(s, '');
   select * into p from public.properties where id = p_id;
   select count(*), string_agg(y.id::text, ',' order by y.id) into n, s from public.property_fact_values y where y.property_id = p_id;
-  if n > 0 or p.description <> '{}'::jsonb or p.found <> '{}'::jsonb or btrim(coalesce(p.title_ref, '')) <> '' then
+  if n > 0 or p.description <> '{}'::jsonb or p.found <> '{}'::jsonb or p.disclosures <> '{}'::jsonb or p.ownership <> '{}'::jsonb or btrim(concat_ws('', p.title_ref, p.legal_description, p.owners_on_title)) <> '' then
     o := o || jsonb_build_object('key', 'facts', 'n', 1, 'text', 'What is recorded about the home', 'short', 'facts about the home'); end if;
-  ids := ids || '|h' || md5(concat_ws('~', s, p.description, p.found, p.disclosures, p.title_ref)) || '|l' || coalesce((select string_agg(l.id::text || l.status, ',' order by l.id) from public.leads l where l.property_id = p_id), '');
+  ids := ids || '|h' || md5(concat_ws('~', s, p.description, p.found, p.disclosures, p.ownership, p.title_ref, p.legal_description, p.owners_on_title)) || '|l' || coalesce((select string_agg(l.id::text || l.status, ',' order by l.id) from public.leads l where l.property_id = p_id), '');
   -- what stays: touches are never on the list (Tim's diary rule), and a goal keeps its own page
   select count(distinct x.communication_id) into k from public.crm_communication_links x where x.property_id = p_id or x.lead_id in (select l.id from public.leads l where l.property_id = p_id);
   select count(*) into g from public.leads l where l.property_id = p_id and l.status = 'open';
@@ -347,7 +350,7 @@ create policy pd_agent_not_removed on public.property_documents as restrictive f
     raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;
   n := n + 1; if not coalesce((it = 'changed'), false) then bad := bad || 'and a goal: ' || coalesce((it)::text, '') || '; '; end if;
   -- a formal paper by its name, whoever filed it
-  foreach it in array array['Written appraisal given to owner', 'Authority to list', 'S&P', 'CDD form', 'trust_deed', 'deed of family trust'] loop
+  foreach it in array array['Written appraisal given to owner', 'Authority to list', 'S&P', 'CDD form', 'trust_deed', 'deed of family trust', 'cdd_form', 'S and P', 'Listing authority'] loop
     begin
       update public.property_documents set title = it where id = d1; x := public.property_doc_block(d1);
       raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;

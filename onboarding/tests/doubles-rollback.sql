@@ -256,17 +256,23 @@ __MIGRATION__
   update public.property_people set role = 'former', email = 'rb-db-pat2@example.com' where property_id = f1;
   j := public.agent_double_get('home', f1, f2); j2 := (case when j->'a'->>'id' = f1::text then j->'a' else j->'b' end)->'keep';
   CHECK(j2->'emails' = '[]'::jsonb and not j2->'moves' @> '["the appointment"]'::jsonb and j2->'stays' @> '["Pat Rbdb was taken off the one you keep, so is not added again.", "The other one''s appointment is with Pat Rbdb, who was taken off the one you keep, so it stays on the file in Removed."]'::jsonb, 'someone taken off is told truly: ' || j2::text);
-  -- and the draft agreement moves without touching a fact on the one he keeps
+  -- taken off under another email, or with none: the same person still, so the appointment stays behind
+  update public.property_people set email = 'rb-db-old@example.com' where property_id = f1;
+  CHECK(public.home_appointment_off(f1, f2) = 'Pat Rbdb', 'someone taken off, known by name');
+  update public.property_people set email = '' where property_id = f1; CHECK(public.home_appointment_off(f1, f2) = 'Pat Rbdb', 'someone taken off, with no email there');
+  -- an appointment on the one kept that opens nothing (closed, or before this time round) never hides an email that will
+  update public.property_people set role = 'owner' where property_id = f1; insert into public.prelistings (address, contact_name, contact_email, property_id, status) values ('24 Rbdb Road, Rbvale, Dunedin', 'Kim Rbdb', 'rb-db-kim2@example.com', f1, 'closed') returning id into c3;
+  delete from public.property_people where property_id = f1 and email = 'rb-db-kim2@example.com';   -- the file made them from the appointment
+  insert into public.property_people (property_id, position, legal_name, email) values (f2, 2, 'Kim Rbdb', 'rb-db-kim2@example.com');
+  CHECK(public.double_plan('home', f1, f2)->'emails' = '["rb-db-kim2@example.com"]'::jsonb, 'a closed appointment does not count as already able to: ' || (public.double_plan('home', f1, f2)->'emails')::text);
+  delete from public.prelistings where id = c3;
+  -- a draft agreement never moves: the file with one is kept, and where neither can go it says why
   insert into public.agreements (address, property_id, answers) values ('24 Rbdb Rd, Rbvale, Dunedin', f2, '{"pBed": "5", "pBath": "9"}') returning id into ag;
-  perform public.profile_record(f1, 'pBed', '"3"', 'tim', null, 'today', 'Typed', null, null, 'rb-db-agent@example.com', 'tim');
-  x := (select md5(concat_ws('~', p.description, p.found, p.title_ref, p.disclosures, (select string_agg(q::text, '|' order by q.key) from public.property_profile q where q.property_id = f1), (select count(*) from public.property_fact_values v where v.property_id = f1))) from public.properties p where p.id = f1);
   j := public.agent_double_get('home', f1, f2); j2 := (case when j->'a'->>'id' = f1::text then j->'a' else j->'b' end)->'keep';
-  CHECK(j2->'moves' @> '["the draft agreement"]'::jsonb and exists (select 1 from jsonb_array_elements_text(j2->'stays') s where s like 'What the draft agreement says about the home stays in the draft.%'), 'the draft moves, its answers stay in it: ' || j2::text);
-  j2 := public.agent_home_double_join(f1, f2, j->>'seen');
-  CHECK(j2->>'state' = 'joined' and (select property_id from public.prelistings where id = u) = f2 and (select property_id from public.agreements where id = ag) = f1, 'the appointment stayed and the draft moved: ' || j2::text);
-  CHECK((select md5(concat_ws('~', p.description, p.found, p.title_ref, p.disclosures, (select string_agg(q::text, '|' order by q.key) from public.property_profile q where q.property_id = f1), (select count(*) from public.property_fact_values v where v.property_id = f1))) from public.properties p where p.id = f1) = x
-    and (select description->>'pBed' from public.properties where id = f1) = '3', 'no fact on the one kept changed');
-  update public.agreements set answers = answers || '{"pBath": "2"}' where id = ag; CHECK(exists (select 1 from public.property_fact_values v where v.property_id = f1 and v.source = 'agreement' and v.key = 'pBath'), 'and what is typed in the draft later is recorded as always');
+  CHECK(j2->>'ok' = 'false' and j2->>'why' = 'The other one has a draft agreement, so that one must be kept' and j->>'stop' = '', 'the file with the draft must be kept: ' || (j2->>'why') || (j->>'stop'));
+  j2 := public.agent_home_double_join(f1, f2, j->>'seen'); CHECK(j2->>'state' = 'changed' and (select property_id from public.agreements where id = ag) = f2, 'and the database holds to it');
+  update public.properties set stage = 'signed' where id = f1;
+  j := public.agent_double_get('home', f1, f2); CHECK(j->>'stop' like 'These two can''t be joined. To keep the first: %', 'neither can go: it says why, both ways: ' || (j->>'stop'));
   -- the kept person's own stop covers the same number arriving under another kind
   insert into public.crm_contacts (display_name) values ('Lee Rbdb') returning id into c3; insert into public.crm_contacts (display_name) values ('Lee Rbdb') returning id into c4;
   insert into public.crm_contact_methods (contact_id, kind, value, opted_out_at) values (c3, 'phone', '021 000 0888', now()); insert into public.crm_contact_methods (contact_id, kind, value) values (c4, 'mobile', '021 000 0888');

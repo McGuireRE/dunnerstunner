@@ -24,7 +24,6 @@
 --    part a name, person_join_rest, word for word: a person with no goal needs it too.
 -- 7. Replaced from 063 (the same as live): guard_property_document lets a file Tim added move to the home kept, only while a join does it; a
 --    signed document still never changes, and no path, fingerprint, size or date does. log_property_document writes that move in its history.
---    Replaced from 028 (the same as live): profile_from_agreement stands still while a join moves a draft, so no fact on the home kept changes.
 --    Replaced from 096: agent_property_shelve refuses to bring a joined file back. Replaced from 061: agent_lead_reopen refuses a joined goal.
 -- 8. leads.joined (one new column) and one more closed_reason, 'joined'.
 -- Additive: nothing is dropped but the check on closed_reason, put straight back with the one more word. No signed, sent or sealed record,
@@ -81,7 +80,7 @@ language sql immutable set search_path = public as $$
     ('person', 'ql_listings.vendor_contact_id', 'moves', 'a Quiet List home they are selling'),
     ('person', 'report_signups.contact_id', 'moves', 'the sales report and sale texts sign-up; the sign-up itself is not touched, so nobody is texted twice'),
     -- homes: every foreign key to properties
-    ('home', 'agreements.property_id', 'moves', 'only a draft, and only when the home kept has none; anything sent or signed stops the join before this'),
+    ('home', 'agreements.property_id', 'stays', 'a draft never moves: its address, facts and people would go onto the home kept at its next save. So the home with one is kept, unless both have one'),
     ('home', 'appraisal_doc_opens.property_id', 'stops', 'a sent appraisal that was opened'),
     ('home', 'appraisal_events.property_id', 'stops', 'a sent appraisal'),
     ('home', 'appraisal_priorities.property_id', 'stops', 'answers given while signed in'),
@@ -317,7 +316,9 @@ revoke all on function public.home_person_there(uuid, uuid, boolean) from public
 create function public.home_appointment_off(p_keep uuid, p_go uuid) returns text language sql stable security definer set search_path = public as $$
   select coalesce(string_agg(distinct coalesce(nullif(btrim(l.contact_name), ''), btrim(l.contact_email)), ' and '), '') from public.prelistings l
    where l.property_id = p_go and btrim(coalesce(l.contact_email, '')) <> ''
-     and exists (select 1 from public.property_people k where k.property_id = p_keep and k.role = 'former' and lower(btrim(k.email)) = lower(btrim(l.contact_email)))
+     and exists (select 1 from public.property_people k where k.property_id = p_keep and k.role = 'former' and (lower(btrim(k.email)) = lower(btrim(l.contact_email))
+       or k.contact_id in (select x.contact_id from public.person_links x where x.source = 'prelisting' and x.source_id = l.id)
+       or (btrim(coalesce(l.contact_name, '')) <> '' and public.norm_name(l.contact_name) in (public.norm_name(k.legal_name), public.norm_name(k.pref_name)))))
      and not exists (select 1 from public.property_people k where k.property_id = p_keep and k.role <> 'former' and lower(btrim(k.email)) = lower(btrim(l.contact_email)))
 $$;
 revoke all on function public.home_appointment_off(uuid, uuid) from public, anon, authenticated;
@@ -409,22 +410,23 @@ begin
     if 'deceased' in (gc.status, kc.status) then s := s || 'Stays marked as having died.'::text; elsif 'do_not_contact' in (gc.status, kc.status) then s := s || 'Stays marked do not contact.'::text; end if;
     for r in select split_part(q.address, ',', 1) ad from public.property_people y join public.property_people z on z.property_id = y.property_id and z.contact_id = p_keep and z.role <> 'former' join public.properties q on q.id = y.property_id where y.contact_id = p_go and y.role <> 'former' group by q.address order by q.address loop
       s := s || ('Both are on the file for ' || coalesce(nullif(btrim(r.ad), ''), 'a home with no address yet') || ', so it lists the same person twice until you take one off there.'); end loop;
-    e := array(select distinct q.value_norm from public.crm_contact_methods q where q.contact_id in (p_go, p_keep) and q.kind = 'email' and coalesce(q.value_norm, '') <> '' order by 1);
+    e := array(select distinct q.value_norm from public.crm_contact_methods q where q.contact_id in (p_go, p_keep) and q.kind = 'email' and coalesce(q.value_norm, '') <> '' and q.got is distinct from 'found' order by 1);   -- as qa_mine reads them
   elsif p_kind = 'home' then
     select * into gp from public.properties where id = p_go; select * into kp from public.properties where id = p_keep;
     x := public.home_block_short(p_go);
     if x <> '' then no := x || ' (the other one), so that one must be kept';
-    elsif kp.profile_only and not gp.profile_only then no := 'The other one is a property file, so that one must be kept'; end if;
+    elsif kp.profile_only and not gp.profile_only then no := 'The other one is a property file, so that one must be kept';
+    elsif exists (select 1 from public.agreements y where y.property_id = p_go) and not public.home_holds(p_keep, 'agreement') then no := 'The other one has a draft agreement, so that one must be kept'; end if;
     formal := public.property_remove_block(p_keep) <> '';
     select count(*) filter (where d.kind = 'Photo'), count(*) filter (where d.kind is distinct from 'Photo') into n, k from public.property_documents d where d.property_id = p_go;
     if n > 0 then m := m || public.double_n(n, 'photo', 'photos'); end if; if k > 0 then m := m || public.double_n(k, 'document', 'documents'); end if;
     select count(*) into n from public.leads g where g.property_id = p_go; if n > 0 then m := m || public.double_n(n, 'goal', 'goals'); end if;
     select count(*) into n from public.property_people y where y.property_id = p_go and y.role <> 'former' and not public.home_person_there(p_keep, y.id);
     if n > 0 then m := m || public.double_n(n, 'person', 'people'); if formal then s := s || 'People come across as a contact, not an owner, because this file has something signed or sent.'::text; end if; end if;
-    select string_agg(coalesce(nullif(btrim(y.legal_name), ''), nullif(btrim(y.pref_name), ''), y.email), ' and ' order by y.position) into x from public.property_people y where y.property_id = p_go and y.role <> 'former' and public.home_person_there(p_keep, y.id, true);
-    if x is not null then s := s || (x || ' is already on the one you keep, so is not added again.'); end if;
-    select string_agg(coalesce(nullif(btrim(y.legal_name), ''), nullif(btrim(y.pref_name), ''), y.email), ' and ' order by y.position) into x from public.property_people y where y.property_id = p_go and y.role <> 'former' and public.home_person_there(p_keep, y.id) and not public.home_person_there(p_keep, y.id, true);
-    if x is not null then s := s || (x || ' was taken off the one you keep, so is not added again.'); end if;
+    select string_agg(coalesce(nullif(btrim(y.legal_name), ''), nullif(btrim(y.pref_name), ''), y.email), ' and ' order by y.position), count(*) into x, n from public.property_people y where y.property_id = p_go and y.role <> 'former' and public.home_person_there(p_keep, y.id, true);
+    if x is not null then s := s || (x || case when n = 1 then ' is already on the one you keep, so is not added again.' else ' are already on the one you keep, so are not added again.' end); end if;
+    select string_agg(coalesce(nullif(btrim(y.legal_name), ''), nullif(btrim(y.pref_name), ''), y.email), ' and ' order by y.position), count(*) into x, n from public.property_people y where y.property_id = p_go and y.role <> 'former' and public.home_person_there(p_keep, y.id) and not public.home_person_there(p_keep, y.id, true);
+    if x is not null then s := s || (x || case when n = 1 then ' was taken off the one you keep, so is not added again.' else ' were taken off the one you keep, so are not added again.' end); end if;
     -- a way to reach someone that only the other file has is said, never added for him: an email on a file opens it
     for r in select coalesce(nullif(btrim(g.legal_name), ''), nullif(btrim(g.pref_name), ''), 'Someone on both') nm, case when btrim(coalesce(g.email, '')) <> '' and not bool_or(btrim(coalesce(z.email, '')) <> '') then btrim(g.email) end em,
                case when btrim(coalesce(g.phone, '')) <> '' and not bool_or(btrim(coalesce(z.phone, '')) <> '') then btrim(g.phone) end ph
@@ -435,19 +437,20 @@ begin
     end loop;
     select count(distinct y.communication_id) into n from public.crm_communication_links y where y.property_id = p_go; if n > 0 then m := m || public.double_n(n, 'call or visit', 'calls and visits'); end if;
     select count(*) into n from public.crm_tasks y where y.property_id = p_go and y.lead_id is null and y.done_at is null; if n > 0 then m := m || public.double_n(n, 'next step', 'next steps'); end if;
+    if exists (select 1 from public.crm_profiles y where y.property_id = p_go and public.want_words(y) <> '') then m := m || 'what they want'::text; end if;
+    select count(*) into n from public.qa_answers x1 where x1.property_id = p_go and not exists (select 1 from public.qa_answers y where y.property_id = p_keep and y.question_key = x1.question_key and y.contact_id is not distinct from x1.contact_id);
+    if n > 0 then m := m || public.double_n(n, 'answer you filled in', 'answers you filled in'); end if;
     select count(*) into n from public.appraisal_views y where y.property_id = p_go; if n > 0 then m := m || public.double_n(n, 'draft appraisal', 'draft appraisals'); end if;
     -- only one of these to a home: the one kept keeps its own
     if exists (select 1 from public.first_visits y where y.property_id = p_go) or exists (select 1 from public.property_rooms y where y.property_id = p_go) then
       if public.home_holds(p_keep, 'visit') then s := s || 'Both have a First visit or rooms. The other one''s stay on the file in Removed.'::text; else m := m || 'the First visit'::text; end if; end if;
-    if exists (select 1 from public.agreements y where y.property_id = p_go) then
-      if public.home_holds(p_keep, 'agreement') then s := s || 'Both have an agreement started. The other one''s draft stays on the file in Removed.'::text; else m := m || 'the draft agreement'::text;
-        if exists (select 1 from public.agreements y where y.property_id = p_go and y.answers <> '{}'::jsonb) then s := s || 'What the draft agreement says about the home stays in the draft. It isn''t copied to the facts on the one you keep.'::text; end if; end if; end if;
+    if no = '' and exists (select 1 from public.agreements y where y.property_id = p_go) then s := s || 'Both have an agreement started. The other one''s draft stays on the file in Removed.'::text; end if;
     if exists (select 1 from public.prelistings y where y.property_id = p_go) then
       if public.home_holds(p_keep, 'appointment') then s := s || 'Both have an appointment. The other one''s stays on the file in Removed.'::text;
       elsif public.home_appointment_off(p_keep, p_go) <> '' then s := s || ('The other one''s appointment is with ' || public.home_appointment_off(p_keep, p_go) || ', who was taken off the one you keep, so it stays on the file in Removed.');
-      else m := m || 'the appointment'::text; came := array(select lower(btrim(y.contact_email)) from public.prelistings y where y.property_id = p_go and btrim(coalesce(y.contact_email, '')) <> ''); end if; end if;
+      else m := m || 'the appointment'::text; came := array(select lower(btrim(y.contact_email)) from public.prelistings y where y.property_id = p_go and btrim(coalesce(y.contact_email, '')) <> '' and y.status <> 'closed' and y.created_at >= coalesce(kp.cycle_at, '-infinity')); end if; end if;
     -- who could open the one he keeps once signed in: said whenever the join adds an email to it, by a person or by the appointment
-    had := array(select lower(btrim(y.email)) from public.property_people y where y.property_id = p_keep and y.role <> 'former' and btrim(coalesce(y.email, '')) <> '' union select lower(btrim(y.contact_email)) from public.prelistings y where y.property_id = p_keep and btrim(coalesce(y.contact_email, '')) <> '');
+    had := array(select lower(btrim(y.email)) from public.property_people y where y.property_id = p_keep and y.role <> 'former' and btrim(coalesce(y.email, '')) <> '' union select lower(btrim(y.contact_email)) from public.prelistings y where y.property_id = p_keep and btrim(coalesce(y.contact_email, '')) <> '' and y.status <> 'closed' and y.created_at >= coalesce(kp.cycle_at, '-infinity'));
     came := coalesce(came, '{}') || array(select lower(btrim(y.email)) from public.property_people y where y.property_id = p_go and y.role <> 'former' and btrim(coalesce(y.email, '')) <> '' and not public.home_person_there(p_keep, y.id));
     if not came <@ had then e := array(select distinct x1 from unnest(had || came) x1 order by 1); end if;
     if exists (select 1 from public.property_inspections y where y.property_id = p_go) then
@@ -526,6 +529,8 @@ begin
   if sa->>'formal' <> '' and sb->>'formal' <> '' then
     stop := case p_kind when 'person' then 'These two can''t be joined, because both have something that has to stay as it is. ' || (sa->>'name') || ' ' || (sa->>'formal') || ', and ' || case when sa->>'name' = sb->>'name' then 'the other record' else sb->>'name' end || ' ' || (sb->>'formal') || '.'
       else 'These two can''t be joined, because both have something signed or sent. The first: ' || (sa->>'formal') || '. The second: ' || (sb->>'formal') || '.' end;
+  elsif pa->>'ok' = 'false' and pb->>'ok' = 'false' then   -- each must be the one kept, for its own reason
+    stop := 'These two can''t be joined. To keep the first: ' || lower(left(pa->>'why', 1)) || substr(pa->>'why', 2) || '. To keep the second: ' || lower(left(pb->>'why', 1)) || substr(pb->>'why', 2) || '.';
   end if;
   return jsonb_build_object('state', 'ready', 'kind', p_kind, 'why', w, 'stop', stop, 'a', sa || jsonb_build_object('keep', pa), 'b', sb || jsonb_build_object('keep', pb),
     'seen', md5(public.double_mark(p_kind, a1) || public.double_mark(p_kind, b1) || pa::text || pb::text));
@@ -654,7 +659,7 @@ begin
   perform public.person_join_rest(p_lead, p_dup, p_target);   -- 097: the same lines, now a function of their own
 end $$;
 
-create function public.home_joined_to(p_id uuid) returns uuid language plpgsql volatile security definer set search_path = public as $$
+create or replace function public.home_joined_to(p_id uuid) returns uuid language plpgsql volatile security definer set search_path = public as $$
 begin
   if not public.is_agent() then return null; end if;   -- only Tim files things on a file that could be joined; the system files signed papers, and those stop a join
   perform 1 from public.properties where id = p_id for key share;   -- a join of this file finishes first, and is then seen (the same lock the row itself is about to take)
@@ -756,38 +761,13 @@ end $$;
 create or replace function public.agent_lead_reopen(p_id uuid) returns jsonb language plpgsql security definer set search_path = public as $$
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
-  if exists (select 1 from public.leads x where x.id = p_id and x.closed_reason = 'joined') then raise exception 'This goal was joined to another one, so it stays closed'; end if;   -- 097
+  if exists (select 1 from public.leads x where x.id = p_id and (x.closed_reason = 'joined' or x.joined is not null)) then raise exception 'This goal was joined to another one, so it stays closed'; end if;   -- 097
   -- 061 (review F6): no open goal with a person who can't be opened or connected
   if exists (select 1 from public.lead_people x join public.crm_contacts c on c.id = x.contact_id where x.lead_id = p_id and c.archived_at is not null) then raise exception 'Bring % back from Archived first', (select coalesce(nullif(c.display_name, ''), c.legal_name, 'this person') from public.lead_people x join public.crm_contacts c on c.id = x.contact_id where x.lead_id = p_id and c.archived_at is not null order by x.connect_first desc limit 1); end if;   -- 061
   update public.leads set status = 'open', closed_at = null, closed_reason = null, closed_note = '' where id = p_id and status = 'closed';
   if not found then raise exception 'Lead not found, or not closed'; end if;
   perform public.lead_stamp_connected(p_id);   -- 061 (T1): reopened with a person to connect with first who is a contact: connected
   return (select to_jsonb(x) from public.leads x where x.id = p_id);
-end $$;
-
--- profile_from_agreement, from 028, with the line marked 097
-create or replace function public.profile_from_agreement() returns trigger language plpgsql security definer set search_path = public as $$
-declare k text; v jsonb;
-begin
-  if new.property_id is null or new.status in ('ended', 'cancelled') then return null; end if;
-  if tg_op = 'UPDATE' and current_setting('app.home_join_facts', true) = 'on' then return null; end if;   -- 097: a join moves the draft only
-  begin
-    foreach k in array public.desc_keys() loop
-      v := coalesce(new.answers, '{}'::jsonb) -> k;
-      if tg_op = 'UPDATE' and v is not distinct from (coalesce(old.answers, '{}'::jsonb) -> k) and new.property_id is not distinct from old.property_id then continue; end if;
-      if public.jblank(v) and (tg_op = 'INSERT' or public.jblank(coalesce(old.answers, '{}'::jsonb) -> k)) then continue; end if;
-      -- a draft is Tim's own edit (his choice); any other agreement's page 1 is an automatic value
-      perform public.profile_record(new.property_id, k, v, 'agreement', new.id, to_char(coalesce(new.updated_at, now()) at time zone 'Pacific/Auckland', 'FMDD Mon YYYY'), 'Agency agreement ' || coalesce(new.ref, ''), null, null, coalesce(auth.jwt()->>'email', 'agent'),
-        case when new.status = 'draft' then 'agreement' else 'auto' end);
-    end loop;
-    -- the agreement's own trigger (agreement_after, migration 002, which runs first) copies all of page 1 to the property file, changed
-    -- or not; wherever the profile keeps another value (a fact Tim cleared, a ticked official figure, his own later choice, a bedroom
-    -- count that isn't his), the file goes back to it
-    foreach k in array public.desc_keys() loop
-      perform public.profile_sync_file(new.property_id, k);
-    end loop;
-  exception when others then perform public.shared_note('profile_from_agreement', jsonb_build_object('agreement', new.id, 'error', sqlerrm)); end;
-  return null;
 end $$;
 
 -- agent_property_shelve, from 096
@@ -998,7 +978,7 @@ begin
   select * into kp from public.properties where id = p_keep; select * into gp from public.properties where id = p_go;
   formal := public.property_remove_block(p_keep) <> '';
   moved := public.double_moving('home', p_go);
-  foreach h in array array['visit', 'agreement', 'appointment', 'check'] loop if public.home_holds(p_keep, h) then hold := hold || h; end if; end loop;   -- read once, before anything moves
+  foreach h in array array['visit', 'appointment', 'check'] loop if public.home_holds(p_keep, h) then hold := hold || h; end if; end loop;   -- read once, before anything moves
   -- photos and documents Tim filed (a signed one would have stopped the join): the row moves, the file stays where it is
   perform set_config('app.home_join', 'on', true);
   update public.property_documents set property_id = p_keep where property_id = p_go;
@@ -1008,11 +988,6 @@ begin
   update public.record_shelf set kept = kept - 'with_property' where kind = 'appraisal' and record_id in (select v.id from public.appraisal_views v where v.property_id = p_keep) and kept->>'with_property' = p_go::text;
   if 'visit' <> all (hold) then update public.first_visits set property_id = p_keep where property_id = p_go; update public.property_rooms set property_id = p_keep where property_id = p_go; end if;
   if 'appointment' <> all (hold) and public.home_appointment_off(p_keep, p_go) = '' then update public.prelistings set property_id = p_keep where property_id = p_go; end if;
-  if 'agreement' <> all (hold) then
-    perform set_config('app.home_join_facts', 'on', true);   -- the draft moves; the facts on the one kept stay as he left them (profile_from_agreement)
-    update public.agreements set property_id = p_keep where property_id = p_go and status = 'draft';
-    perform set_config('app.home_join_facts', 'off', true);
-  end if;
   if 'check' <> all (hold) then update public.property_inspections set property_id = p_keep where property_id = p_go and sent_at is null; end if;
   -- people not already on the one kept, and never one taken off a file. Each row's link to its person is held still while the file changes (072)
   select coalesce(max(x.position), 0) into n from public.property_people x where x.property_id = p_keep;
