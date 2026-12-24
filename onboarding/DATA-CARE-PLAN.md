@@ -7,8 +7,9 @@ This file is public: no client, home, address or price from the live portal goes
 made-up names the tests already use.
 
 ## In this build
-Parts 1 and 2 below. Each is built, tested and committed apart, so one can be left out.
-Not in this build, waiting on Tim's answers: removing a property file that has guff on it, and the check for doubles.
+Parts 1 and 2 (built first), then 3 and 4 (Tim's "Yes to all", 25 December 2026, 8:08am NZDT, to the storyboard's six questions). Each is
+built, tested and committed apart, with its own migration, so one can be left out: 095 for parts 1 and 2, 096 for part 3, 097 for part 4
+(all holding numbers).
 
 ## Part 1. Sales library care (database, the Sales library page, the run steps)
 
@@ -85,12 +86,74 @@ Database:
     (read only); the page treats the refusal as "already there" and cleans up its file. Bundle B is adding a preview path to the same
     table: keep this to a rule of its own.
 
+## Part 3. Removing a property file that has guff on it (migration 096)
+
+Tim's rule: a file can be removed when it only holds things he put there and nobody else has seen. The storyboard's pictures 1 to 3.
+Reuse 058: `property_remove_block`, `agent_property_removable`, `agent_property_shelve`, `record_shelf`. A removed file is hidden, never
+wiped, and comes back whole within 30 days.
+- A document stops blocking only when Tim filed it himself and it was never shared, sent, sealed or used by anything formal. Anything
+  that came from a client, a lawyer or a signing still keeps the file. When it can't be told who filed it, it keeps the file.
+- History entries stop blocking only for a named list of kinds that are his own and that nobody else has seen. Any other kind, and any
+  kind not known today, keeps the file.
+- Everything else in the block stays exactly as strict: signing, agreements, ID checks, questions sent, sign-ins, appraisals sent, offers,
+  forms after signing, checks sent, marketing. Check the tables added since 058 too (timeline, campaign, for-sale homes, rooms).
+- `agent_property_removable` also says what goes with it, counted and named ("1 First visit", "1 draft appraisal", "1 document you filed:
+  Record of title", "6 photos"). The confirm box lists it; Removed says it again with the days left. If something is added between looking
+  and tapping, the tap is refused and the list is shown again.
+- A removed file's documents and photos don't show anywhere else while it is in Removed.
+- DIARY RULE (Tim, 25 December 2026, 7:58am NZDT): a touch (`crm_communications`, its tags in `crm_communication_links`) stays when a person
+  or home is removed. Removing here only hides the property, so no touch or tag is deleted. A touch is never "guff that goes": the
+  confirm box says "Your notes of calls and visits stay in the history" when there are some. Prove no tag row is lost.
+- The page says why a file is kept, naming the thing.
+
+## Part 4. The check for doubles (migration 097)
+
+Tim's words, 20 December 2026: "a check for duplicate people, properties and goals, with a list for me to approve before anything is
+merged." Pictures 4 to 7: one line on Home (Needs you) only when there is something to check; the list, with the reason for each; two
+side by side; Join them, or Not the same. One pair at a time. Nothing joins by itself and neither side is chosen for him: Join stays off
+until he taps the one to keep. The one with more on it may say so.
+
+**What counts as a possible double**
+- People: two live records with the same mobile or email, or the same full name at the same home. Two people who share a phone are
+  normal, so the wording is "possible".
+- Homes: two files whose addresses are the same by the portal's own address key. Not one in Removed. A pair already told apart
+  (`filed_as_different`) never shows.
+- Goals: two open goals of the same kind, for the same person at the same home. A closed goal beside an open one is not a double.
+
+**Remembering "Not the same".** One small table for all three kinds (the pair, smaller id first, who and when), read by Tim only and written
+by its function only. A pair never comes back unless he undoes it. It gets its row on the plan's Records map (the thread writes it). Before
+making it, check that nothing held today does the job.
+
+**Joining, one function per kind, all in one transaction**
+- Reuse what exists: `lead_person_join` and `agent_person_link_resolve` (028, 063) for what they cover; `agent_property_shelve` for the home
+  that goes. Extend, don't copy.
+- Every foreign key to `crm_contacts`, `properties` and `leads` is on a list in the function's notes with what happens to it: moved, kept
+  where it is (with why), or a reason to refuse. A key NOT on the list (ten other jobs are adding tables) that has rows for the record
+  going is found from the catalogue when he taps, and the join is refused in plain words. Never moved by guess. Columns that point at a
+  record without a foreign key are looked for too.
+- Signed, sent and sealed rows never change, and keep the name and address they were signed with.
+- PEOPLE: refuse when both have something formal (a sign-in, an ID check, a signed or sent agreement). When only one has, that is the one that
+  must be kept, and the screen says so. An email on a person decides what they can open when they sign in, so the screen names the emails
+  that will be on the kept record. The record that goes is archived and says which it joined. An opt-out on either stays an opt-out.
+  Notes are joined under a dated line, never overwritten. A figure or name that differs stays as it is on the kept record, and the other
+  goes into the notes.
+- HOMES: refuse when both have something formal; the one that goes must be one Part 3 would let him remove. Notes, photos, documents, people,
+  goals, touches and drafts move. Where a home can hold only one (a First visit, a timeline), the kept one's stays; the other's stays on the
+  removed file and the screen says so before he taps. The removed file reads "Joined to <address>" in Removed, with no Bring it back.
+- GOALS: steps, notes, people, touches and wants move to the kept goal; the other closes as joined. Nothing on LockedOn is touched.
+- Joining can't be undone with a tap: the screen says so. Keep on the record that went what moved and from where, enough to put it back
+  by hand.
+- Locks: Tim's taps lock in opposite orders, so follow the no-wait and retry pattern of 061, 068 and 069, with a race test: two joins at once
+  the opposite way round, a join against a save on the same person, and against a removal.
+- Texts and emails: a join sends nothing, starts nothing and signs nobody up; the sale texts' sign-ups follow the person and nobody is
+  texted twice.
+
 ## Rules for the builder
 - Live is READ ONLY: no migration applied, no rollback block run on live, no function deployed, no push. Test database work on a local
   PostgreSQL with stand-ins for Supabase's own parts.
 - Before replacing a function, compare the live body with the newest file that defines it, start from that, and name the file in a comment.
 - Always a WHERE on UPDATE and DELETE. Every new function: `is_agent()` check, `search_path` set, grants taken from public and anon.
-- Additive only. No new table. Signed, sent and sealed records are never touched.
+- Additive only. No new table, but for Part 4's one. Signed, sent and sealed records are never touched.
 - Write `onboarding/tests/data-care-practice.sql`: one block that undoes itself, `set local statement_timeout = '20s'` before it, no real
   client details, for Tim's practice run later.
 - Every change adds or extends a test. NZ English, no em dashes, no sideways scroll at 390 px, light and dark.
