@@ -349,7 +349,8 @@ begin
   end if;
   return jsonb_build_object('set', (select jsonb_set(st, '{qs}', (select coalesce(jsonb_agg(q - 'counts' order by i), '[]'::jsonb) from jsonb_array_elements(st->'qs') with ordinality as e(q, i)))
       from (select public.ap_pri_for(s.appraisal_id) as st) z), 'places', public.ap_pri_places(public.ap_pri_for(s.appraisal_id)),
-    'answers', ans, 'shared', sh, 'suggestions', sug, 'finished', r.finished_at is not null);
+    'answers', ans, 'shared', sh, 'suggestions', sug, 'finished', r.finished_at is not null,
+    'campaign', (select t.property_id from public.property_timelines t where t.property_id = s.property_id and t.closed_at is null and t.campaign_shared_at is not null and public.timeline_party(s.property_id)));
 end $$;
 
 alter table public.appraisal_events drop constraint appraisal_events_kind_check;
@@ -701,6 +702,7 @@ grant execute on function public.appraisal_changes_claim(uuid, text) to service_
   perform set_config('request.jwt.claims', ann, true); execute 'set local role authenticated';
   begin perform public.vendor_campaign_read(pa); bad := bad + 1; out := out || 'A SELLER BEFORE IT IS SHARED WAS ALLOWED; '; exception when others then out := out || 'a seller before it is shared: refused; '; end;
   if coalesce(((select (e->>'campaign')::boolean from jsonb_array_elements(public.vendor_timelines_mine()) e where e->>'property_id' = pa::text) is false), false) then out := out || 'their own page says it isn''t shared; '; else bad := bad + 1; out := out || 'THEIR OWN PAGE SAYS IT ISN''T SHARED IS WRONG; '; end if;
+  if coalesce((public.vendor_priorities_read(sn)->'campaign' = 'null'::jsonb), false) then out := out || 'and the appraisal''s button has nothing to open yet; '; else bad := bad + 1; out := out || 'AND THE APPRAISAL''S BUTTON HAS NOTHING TO OPEN YET IS WRONG; '; end if;
   begin perform public.agent_campaign_share(t, true); bad := bad + 1; out := out || 'A SELLER SHARING IT THEMSELVES WAS ALLOWED; '; exception when others then out := out || 'a seller sharing it themselves: refused; '; end;
   begin perform public.agent_campaign_package(t, null); bad := bad + 1; out := out || 'A SELLER CHANGING THE PACKAGE WAS ALLOWED; '; exception when others then out := out || 'a seller changing the package: refused; '; end;
   begin perform public.agent_campaign_show(pa); bad := bad + 1; out := out || 'A SELLER AT TIM''S DOOR WAS ALLOWED; '; exception when others then out := out || 'a seller at tim''s door: refused; '; end;
@@ -713,6 +715,7 @@ grant execute on function public.appraisal_changes_claim(uuid, text) to service_
   if coalesce(((select count(*) from public.property_events where property_id = pa and kind = 'campaign_shared') = 1), false) then out := out || 'sharing is noted once; '; else bad := bad + 1; out := out || 'SHARING IS NOTED ONCE IS WRONG; '; end if;
   perform set_config('request.jwt.claims', ann, true); execute 'set local role authenticated';
   j := public.vendor_campaign_read(pa);
+  if coalesce((public.vendor_priorities_read(sn)->>'campaign' = pa::text), false) then out := out || 'the appraisal''s button now has the campaign to open; '; else bad := bad + 1; out := out || 'THE APPRAISAL''S BUTTON NOW HAS THE CAMPAIGN TO OPEN IS WRONG; '; end if;
   if coalesce((j->'shots'->>0 = 'Rb the deck at five o''clock' and j->>'shared' = 'true' and j->'package'->'items'->>'m_pv' = '1'), false) then out := out || 'shared: the shot list and what is in the package; '; else bad := bad + 1; out := out || 'SHARED: THE SHOT LIST AND WHAT IS IN THE PACKAGE IS WRONG; '; end if;
   if coalesce((j::text not like '%Rb private%' and j::text not like '%Rb vision%' and j::text not like '%Rb my own step%' and j::text not like '%450%' and j::text not like '%downsizing%' and j::text not like '%corners%'), false) then out := out || 'never a private note, a hidden step, a price or an answer; '; else bad := bad + 1; out := out || 'NEVER A PRIVATE NOTE, A HIDDEN STEP, A PRICE OR AN ANSWER IS WRONG; '; end if;
   if coalesce(((j - 'shots' - 'package' - 'shared') = public.vendor_timeline_read(pa)), false) then out := out || 'the dates and steps are exactly their timeline''s; '; else bad := bad + 1; out := out || 'THE DATES AND STEPS ARE EXACTLY THEIR TIMELINE''S IS WRONG; '; end if;

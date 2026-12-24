@@ -12,7 +12,8 @@
 --
 -- Replaced, each checked against the live function's fingerprint first, so a function that has moved on since stops the migration:
 --   ap_pri_answer (050)             keeps the comment; a comment on its own is an answer too.
---   vendor_priorities_read (050)    also gives "shared": what they answered together with Tim, where that is newer than their own.
+--   vendor_priorities_read (050)    also gives "shared" (what they answered together with Tim, where that is newer than their own),
+--                               "places" (where each question's box sits) and "campaign" (the home, once its campaign is shared).
 --   vendor_priorities_save (050)    notes a changed answer. A first answer, or finishing it off within ten minutes, is not a change.
 --   appraisal_doc_opens_due (051)   also names the people whose changed answers are due an email (same shape, so 052's job is untouched).
 --   appraisal_snapshot_build (066)  seals look 13, and the closing panel's earlier standard button as the new one.
@@ -376,7 +377,9 @@ begin
   -- the set without "counts toward" (Tim's triangle is his own: nothing of it reaches the vendor)
   return jsonb_build_object('set', (select jsonb_set(st, '{qs}', (select coalesce(jsonb_agg(q - 'counts' order by i), '[]'::jsonb) from jsonb_array_elements(st->'qs') with ordinality as e(q, i)))
       from (select public.ap_pri_for(s.appraisal_id) as st) z), 'places', public.ap_pri_places(public.ap_pri_for(s.appraisal_id)),
-    'answers', ans, 'shared', sh, 'suggestions', sug, 'finished', r.finished_at is not null);
+    'answers', ans, 'shared', sh, 'suggestions', sug, 'finished', r.finished_at is not null,
+    -- the home whose campaign the closing panel's button opens, once Tim has shared it with this round's sellers (null until then)
+    'campaign', (select t.property_id from public.property_timelines t where t.property_id = s.property_id and t.closed_at is null and t.campaign_shared_at is not null and public.timeline_party(s.property_id)));
 end $$;
 
 -- ── 3. A changed answer ────────────────────────────────────────────────────────

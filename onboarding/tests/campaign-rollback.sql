@@ -191,6 +191,7 @@ begin
   perform set_config('request.jwt.claims', ann, true); execute 'set local role authenticated';
   REFUSED(perform public.vendor_campaign_read(pa), 'a seller before it is shared');
   CHECK((select (e->>'campaign')::boolean from jsonb_array_elements(public.vendor_timelines_mine()) e where e->>'property_id' = pa::text) is false, 'their own page says it isn''t shared');
+  CHECK(public.vendor_priorities_read(sn)->'campaign' = 'null'::jsonb, 'and the appraisal''s button has nothing to open yet');
   REFUSED(perform public.agent_campaign_share(t, true), 'a seller sharing it themselves');
   REFUSED(perform public.agent_campaign_package(t, null), 'a seller changing the package');
   REFUSED(perform public.agent_campaign_show(pa), 'a seller at Tim''s door');
@@ -203,6 +204,7 @@ begin
   CHECK((select count(*) from public.property_events where property_id = pa and kind = 'campaign_shared') = 1, 'sharing is noted once');
   perform set_config('request.jwt.claims', ann, true); execute 'set local role authenticated';
   j := public.vendor_campaign_read(pa);
+  CHECK(public.vendor_priorities_read(sn)->>'campaign' = pa::text, 'the appraisal''s button now has the campaign to open');
   CHECK(j->'shots'->>0 = 'Rb the deck at five o''clock' and j->>'shared' = 'true' and j->'package'->'items'->>'m_pv' = '1', 'shared: the shot list and what is in the package');
   CHECK(j::text not like '%Rb private%' and j::text not like '%Rb vision%' and j::text not like '%Rb my own step%' and j::text not like '%450%' and j::text not like '%downsizing%' and j::text not like '%corners%', 'never a private note, a hidden step, a price or an answer');
   CHECK((j - 'shots' - 'package' - 'shared') = public.vendor_timeline_read(pa), 'the dates and steps are exactly their timeline''s');
