@@ -4,7 +4,7 @@
 -- names only ("Rb Mary Sample", "12 Rb Diary Road"); nothing is emailed, texted or sent to an AI.
 -- On live: send `set local statement_timeout = '20s';` first in the same call.
 do $t$
-declare n_ok int := 0; bad text := ''; r jsonb; r2 jsonb; x text; e1 uuid; e2 uuid; e3 uuid; e4 uuid; e5 uuid; e6 uuid; a1 uuid; a2 uuid; n int; fnn text;
+declare q jsonb; n_ok int := 0; bad text := ''; r jsonb; r2 jsonb; x text; e1 uuid; e2 uuid; e3 uuid; e4 uuid; e5 uuid; e6 uuid; a1 uuid; a2 uuid; n int; fnn text;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   stranger text := '{"email":"rb-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
   mary uuid; ned uuid; dup uuid; p1 uuid; p2 uuid; p3 uuid; p4 uuid; l1 uuid; l2 uuid; l3 uuid; l4 uuid; k1 uuid := gen_random_uuid(); k2 uuid := gen_random_uuid(); b1 uuid := gen_random_uuid(); pk uuid := gen_random_uuid(); g1 uuid;
@@ -21,7 +21,7 @@ __MIGRATION__
   $mig$;
 
   -- 1. nothing already there changed
-  CHECK(c0 = (select md5(coalesce(string_agg((to_jsonb(m) - 'pre_diary' - 'day_only' - 'phone_at' - 'client_key' - 'corrects' - 'step' - 'clock_off')::text, ',' order by m.id), '')) from public.crm_communications m), 'every touch is as it was');
+  CHECK(c0 = (select md5(coalesce(string_agg((to_jsonb(m) - 'pre_diary' - 'day_only' - 'phone_at' - 'client_key' - 'corrects' - 'step' - 'clock_off' - 'sent_print')::text, ',' order by m.id), '')) from public.crm_communications m), 'every touch is as it was');
   CHECK(k0 = (select md5(coalesce(string_agg((to_jsonb(m) - 'offer_id' - 'gone')::text, ',' order by m.id), '')) from public.crm_communication_links m), 'every tag is as it was');
   CHECK((select count(*) from public.crm_communications where pre_diary) = t0 and not exists (select 1 from public.crm_communications where not pre_diary), 'they are marked from before the diary');
   select jsonb_object_agg(p.oid::regprocedure::text, md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, '')) into f1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f';
@@ -33,6 +33,7 @@ __MIGRATION__
   for fnn in select p.oid::regprocedure::text from pg_proc p where p.pronamespace = 'public'::regnamespace and (p.proname like 'diary\_%' or p.proname like 'agent\_diary\_%' or p.proname = 'guard_diary_account') loop
     CHECK(not has_function_privilege('anon', fnn, 'execute'), fnn || ' closed to anon');
     CHECK(has_function_privilege('authenticated', fnn, 'execute') = (fnn like 'agent\_%'), fnn || ' for the right role');
+    CHECK(has_function_privilege('service_role', fnn, 'execute') = (fnn like 'diary\_ai\_inputs(%' or fnn like 'diary\_account\_save(%'), fnn || ' for the service role only if it needs it');
   end loop;
   for x in select unnest(array['crm_communications', 'crm_communication_links', 'diary_tag_changes', 'diary_answers', 'diary_accounts', 'diary_personal']) loop
     CHECK(not has_table_privilege('anon', 'public.' || x, 'select, insert, update, delete, truncate') and not has_table_privilege('authenticated', 'public.' || x, 'insert, update, delete, truncate')
@@ -73,8 +74,12 @@ __MIGRATION__
   r2 := public.agent_diary_add(jsonb_build_object('client_key', k1, 'channel', 'call', 'words', 'something else'));
   CHECK((r2->>'id')::uuid = e1 and (r2->>'existing')::boolean and r2->>'words' = w2, 'the same key again is the same entry, untouched');
   CHECK((r2->>'differs')::boolean, 'and says so when the words sent are not the words kept, so the phone never drops them');
-  r2 := public.agent_diary_add(jsonb_build_object('client_key', k1, 'channel', 'meeting', 'words', w, 'at', now() - interval '3 hours'));
-  CHECK(not (r2->>'differs')::boolean and (r2->>'existing')::boolean, 'the same words again differ in nothing');
+  q := jsonb_build_object('client_key', k1, 'channel', 'meeting', 'words', w, 'at', now() - interval '3 hours', 'source', 'person',
+    'tags', jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', l1, 'label', 'named now'), jsonb_build_object('kind', 'person', 'id', mary), jsonb_build_object('kind', 'property', 'id', p1), jsonb_build_object('kind', 'person', 'id', mary)));
+  r2 := public.agent_diary_add(q || jsonb_build_object('sent_at', now(), 'phone_at', now()));
+  CHECK(not (r2->>'differs')::boolean and (r2->>'existing')::boolean, 'the same thing sent again differs in nothing');
+  CHECK((public.agent_diary_add(q || jsonb_build_object('step', jsonb_build_object('title', 'Rb x', 'due_on', nz)))->>'differs')::boolean and (public.agent_diary_add(q || jsonb_build_object('at', now() - interval '1 hour'))->>'differs')::boolean
+    and (public.agent_diary_add(q || '{"direction":"in"}')->>'differs')::boolean and (public.agent_diary_add(q || '{"tags":[]}')->>'differs')::boolean, 'a step, a time, a direction or the tags changed since are each said');
   -- it shows where touches already show
   CHECK(public.agent_person_get(mary)->'touches' @> jsonb_build_array(jsonb_build_object('id', e1)) and public.agent_lead_get(l1)->'touches' @> jsonb_build_array(jsonb_build_object('id', e1)), 'it is on the person and the lead');
   -- a day, with no time
@@ -82,8 +87,9 @@ __MIGRATION__
   CHECK((r->>'day_only')::boolean and (r->>'days_late')::int = 2 and ((r->>'happened_at')::timestamptz at time zone 'Pacific/Auckland')::date = nz - 2, 'a day alone is kept as a day, and shown two days late');
   r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'note', 'words', 'Rb today', 'on', nz::text));
   CHECK((r->>'happened_at')::timestamptz <= now() and (r->>'days_late')::int = 0 and r->>'direction' = 'internal', 'today, at any hour, is not in the future');
-  r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb fast clock', 'at', now() + interval '5 minutes', 'phone_at', now() - interval '2 hours'));
+  r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb fast clock', 'at', now() + interval '5 minutes', 'at_clock', true, 'phone_at', now() - interval '2 hours'));
   CHECK((r->>'happened_at')::timestamptz = now() and (r->>'phone_at')::timestamptz = now() - interval '2 hours', 'a fast phone clock never dates it ahead; when the phone saved it is kept');
+  REFUSED(public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'at', now() + interval '50 minutes')), 'That date is in the future', 'a time he typed is never moved');
   foreach x in array array['01/02/2026', 'yesterday', '2026-1-2', '20260102'] loop
     REFUSED(public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'on', x)), 'Check the date', 'a day written ' || x);
   end loop;
@@ -185,7 +191,9 @@ __MIGRATION__
   r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb step two', 'tags', jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', l1), jsonb_build_object('kind', 'person', 'id', mary)), 'step', jsonb_build_object('title', 'Rb post the forms', 'due_on', nz + 2)));
   CHECK((select title from public.crm_tasks where lead_id = l1 and done_at is null) = 'Rb ring back', 'the lead''s own next step is never written over');
   perform public.agent_lead_step(l1, jsonb_build_object('title', 'Rb book photographer', 'due_on', nz + 30));
-  CHECK((select x.j->>'title' = 'Rb ring back' and x.j->>'due_on' = (nz + 1)::text and (x.j->>'changed')::boolean from (select public.agent_diary_list('{"q":"Rb step one"}')->'entries'->0->'step' j) x), 'changing the lead''s step leaves the entry as he wrote it');
+  CHECK((select x.j->>'title' = 'Rb ring back' and x.j->>'due_on' = (nz + 1)::text and (x.j->>'changed')::boolean and x.j->'done_at' = 'null'::jsonb from (select public.agent_diary_list('{"q":"Rb step one"}')->'entries'->0->'step' j) x), 'changing the lead''s step leaves the entry as he wrote it');
+  perform public.agent_lead_step(l1, '{"done":true}');
+  CHECK((select x.j->>'title' = 'Rb ring back' and x.j->'done_at' = 'null'::jsonb from (select public.agent_diary_list('{"q":"Rb step one"}')->'entries'->0->'step' j) x), 'ticking off the step that took its place does not say this one was done');
   r2 := public.agent_diary_steps();
   CHECK((select count(*) from jsonb_array_elements(r2) z where z->>'title' = 'Rb post the forms' and z->>'entry_id' = r->>'id') = 1 and not r2 @> '[{"title":"Rb ring back"}]', 'the second is kept beside its entry');
   r2 := public.agent_diary_step_done((r->'step'->>'id')::uuid);
@@ -208,7 +216,7 @@ __MIGRATION__
   r2 := public.diary_ai_inputs(e1);
   CHECK(r2::text not ilike '%tired%' and r2::text not ilike '%Rb Ned%' and r2->>'words' = w2 and jsonb_array_length(r2->'corrections') = 2 and jsonb_array_length(r2->'answers') = 2, 'the AI is given his words, answers and corrections; no personal note, no names from the tags');
   CHECK(r2->>'recorded' is not null and (r2->>'version')::int = 0 and (r2->>'days_late')::int = 0, 'and when it was recorded');
-  a1 := public.diary_account_save(e1, r2->>'basis', 0, 'Rb account one 620.', '["The time was not recorded"]', '["Check \"620\": it isn''t in your words.", "Check \"Trevor\": it isn''t in your words.", "A general thing"]', 'rb-model');
+  a1 := public.diary_account_save(e1, r2->>'basis', 0, 'Rb account one 620.', '["The time was not recorded"]', '[{"kind":"word","find":"620","text":"a"},{"kind":"word","find":"Trevor","text":"b"},{"kind":"not","text":"c"},{"kind":"say","text":"d"},{"kind":"left","find":"my way","text":"e"},{"kind":"left","find":"the roof leaks","text":"f"}]', 'rb-model');
   r := public.agent_diary_get(e1);
   CHECK((r->>'to_approve')::boolean and r->'approved_at' = 'null'::jsonb and r->'versions'->0->>'made_by' = 'ai' and r->'versions'->0->'gaps'->>0 = 'The time was not recorded', 'the AI''s version waits, and counts for nothing yet');
   CHECK(public.agent_diary_list('{"filter":"to_approve"}')->'entries' @> jsonb_build_array(jsonb_build_object('id', e1)) and (public.agent_diary_list('{}')->>'to_approve')::int >= 1, 'it is under To approve');
@@ -216,7 +224,7 @@ __MIGRATION__
   REFUSED(public.agent_diary_account_edit(e1, a1, 'Mine', null), 'Open the entry again, then save', 'an edit that does not say what he had seen');
   r := public.agent_diary_account_edit(e1, a1, E'Rb account 620, my way.\n', r->>'basis'); a2 := (r->'versions'->0->>'id')::uuid;
   CHECK(jsonb_array_length(r->'versions') = 2 and r->'versions'->0->>'made_by' = 'tim' and r->'versions'->1->>'body' = 'Rb account one 620.', 'his edit is a new version, the first is kept');
-  CHECK(r->'versions'->0->'flags' = '["Check \"620\": it isn''t in your words.", "A general thing"]'::jsonb, 'what is still in it to check stays with his edit');
+  CHECK((select string_agg(z->>'text', '') from jsonb_array_elements(r->'versions'->0->'flags') z) = 'acdf', 'his edit settles a word he took out and a thing he put in; every other warning stays');
   REFUSED(public.diary_account_save(e1, r2->>'basis', 1, 'Late', '[]', '[]', 'm'), 'The entry changed while this was being written', 'an AI version on top of his own');
   REFUSED(public.agent_diary_account_approve(a1), 'There is a newer version. Open it and try again', 'approving the old one');
   perform public.agent_diary_answer(e1, gen_random_uuid(), '[{"question":"What next?","answer":"I will ring"}]');
@@ -225,7 +233,7 @@ __MIGRATION__
   x := r->>'basis'; r := public.agent_diary_account_edit(e1, a2, 'Rb account 620, my way!', x); a2 := (r->'versions'->0->>'id')::uuid;
   CHECK((r->'versions'->0->>'stale')::boolean, 'an edit begun before words were added is out of date, not covered');
   REFUSED(public.agent_diary_account_approve(a2), 'You have added to this entry', 'approving that edit');
-  r := public.agent_diary_account_edit(e1, a2, 'Rb account 620, my way!', r->>'basis'); CHECK(jsonb_array_length(r->'versions') = 4 and not (r->'versions'->0->>'stale')::boolean, 'the same text again, having seen them, is his word that it stands'); a2 := (r->'versions'->0->>'id')::uuid;
+  r := public.agent_diary_account_edit(e1, a2, 'Rb account 620, my way!', r->>'basis'); CHECK(jsonb_array_length(r->'versions') = 4 and not (r->'versions'->0->>'stale')::boolean and jsonb_array_length(r->'versions'->0->'flags') = 4, 'the same text again, having seen them, is his word that it stands, with every warning'); a2 := (r->'versions'->0->>'id')::uuid;
   r := public.agent_diary_account_edit(e1, a2, 'Rb account, final.', r->>'basis'); a2 := (r->'versions'->0->>'id')::uuid;
   r := public.agent_diary_account_approve(a2);
   CHECK(not (r->>'to_approve')::boolean and r->'approved_at' <> 'null'::jsonb and r->'versions'->0->'approved_at' <> 'null'::jsonb and r->'versions'->1->'approved_at' = 'null'::jsonb, 'approved, that version only, with its time');
@@ -264,6 +272,8 @@ __MIGRATION__
   r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb both places', 'tags', jsonb_build_array(jsonb_build_object('kind', 'property', 'id', p3), jsonb_build_object('kind', 'property', 'id', p4)))); e6 := (r->>'id')::uuid;
   perform public.agent_lead_use_record(l4, p4, (select address from public.properties where id = p4));
   CHECK(public.agent_diary_get(e5)->'tags'->0->>'id' = p4::text and jsonb_array_length(public.agent_diary_get(e6)->'tags') = 1, 'entries about the place alone go with it, and one about both keeps one tag');
+  r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb sent after the swap', 'tags', jsonb_build_array(jsonb_build_object('kind', 'property', 'id', p3))));
+  CHECK(r->'tags'->0->>'id' = p4::text, 'and a note still on the phone then follows it');
 
   -- 12. a person, lead or place is removed: every entry stays, and says so
   select count(*) into n from public.crm_communications;

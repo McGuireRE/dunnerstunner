@@ -45,6 +45,6 @@ export async function diaryAi(d: DiaryDeps, body: any, agent: string): Promise<O
   if (a.noTool || !a.body) return await failed(a.noTool ? noToolError(r.body) : "nothing usable");
   await d.logAi({ ...base, ok: true, error: null }, agent);
   const saved = await d.rpc("diary_account_save", { p_id: id, p_basis: inp.basis, p_version: inp.version, p_body: a.body, p_gaps: a.gaps, p_flags: a.flags, p_model: model });
-  if (saved.error) return soft("changed", /changed while/.test(saved.error.message) ? "You added to this entry while it was being written up. Try again." : "The account couldn't be kept. Try again in a minute.");
+  if (saved.error) return soft("changed", /changed while/.test(saved.error.message) ? "This entry changed while it was being written up. Open it again to see what is there now." : "The account couldn't be kept. Try again in a minute.");
   return { status: 200, body: { ok: true, account_id: saved.data } };
 }

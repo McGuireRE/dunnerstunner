@@ -7,6 +7,7 @@
 //   f   a person deleted while a note about them is being saved: the note is kept, and says the file was removed.
 //   g   Tim fixes an entry's tags while the person on it is being joined: no deadlock.
 //   h   an account approved while a correction to its entry is on its way in: refused.
+//   i   the same, for an answer to a question on that correction.
 // Control: a without the key's lock must fail, so the test sees it when there is one.
 // Makes a scratch database from the stand-in (SR_TEMPLATE, default tx078: the chain to 078), applies 100, then invented people (Rbd names).
 // Run: node onboarding/tests/diary-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js). Named .js, not .test.js, so
@@ -59,6 +60,10 @@ const HOLD = 'select pg_sleep(0.8) \\g /dev/null';
     const acc = await one(`select public.diary_account_save('${e1}', public.diary_basis('${e1}'), 0, 'Rbd account', '[]', '[]', 'm');`);
     r = await race(tx(add(id(), 'Rbd h', [], { corrects: e1 }).replace("'channel', 'call'", "'channel', 'note'"), HOLD), tx(`select public.agent_diary_account_approve('${acc}');`));
     ok(!r[0].c && r[1].c && /You have added to this entry/.test(r[1].e), 'h: not approved past a correction on its way in: ' + r[1].e); out.h = 'refused';
+    // i
+    const e3 = await one(tx(add(id(), 'Rbd i', [P(mary)]))), cor = await one(tx(add(id(), 'Rbd i fix', [], { corrects: e3 }))), acc3 = await one(`select public.diary_account_save('${e3}', public.diary_basis('${e3}'), 0, 'Rbd account', '[]', '[]', 'm');`);
+    r = await race(tx(`select public.agent_diary_answer('${cor}', '${id()}', '[{"question":"Q","answer":"Rbd more"}]') \\g /dev/null`, HOLD), tx(`select public.agent_diary_account_approve('${acc3}');`));
+    ok(!r[0].c && r[1].c && /You have added to this entry/.test(r[1].e), 'i: not approved past an answer on a correction: ' + r[1].e); out.i = 'refused';
     // f
     const gone = await person('Rbd Gone');
     r = await race(tx(`delete from public.crm_contacts where id = '${gone}';`, HOLD), tx(add(id(), 'Rbd f', [{ ...P(gone), label: 'Rbd Gone' }])));

@@ -58,7 +58,7 @@
   const late = n => { n = +n || 0; return n > 0 ? `Recorded ${n} day${n === 1 ? '' : 's'} later` : ''; };
   // the phone's clock was out when it sent this (seconds; minus is fast): the times from its clock were put right
   const clockOff = n => { const m = Math.round(Math.abs(+n || 0) / 60), h = Math.floor(m / 60), x = m % 60; if (!m) return '';
-    const t = [h ? h + (h === 1 ? ' hour' : ' hours') : '', x ? x + (x === 1 ? ' minute' : ' minutes') : ''].filter(Boolean).join(' '); return `This phone's clock was ${t} ${n < 0 ? 'fast' : 'slow'} when it sent this, so its times were put right.`; };
+    const t = [h ? h + (h === 1 ? ' hour' : ' hours') : '', x ? x + (x === 1 ? ' minute' : ' minutes') : ''].filter(Boolean).join(' '); return `This phone's clock was ${t} ${n < 0 ? 'fast' : 'slow'} when it sent this, so the times it gave were put right. Check the day and time.`; };
   const phoneSaved = (e, today) => e && okT(e.phone_at) && okT(e.recorded_at) && ms(e.recorded_at) - ms(e.phone_at) > 10 * 60000 ? when(e.phone_at, today) : '';
   // the exact moment of a New Zealand day and clock time: the offset is read at the answer itself, so daylight saving is right on both sides
   function at(d, hm) {

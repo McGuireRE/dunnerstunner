@@ -4,7 +4,7 @@
 -- names only ("Rb Mary Sample", "12 Rb Diary Road"); nothing is emailed, texted or sent to an AI.
 -- On live: send `set local statement_timeout = '20s';` first in the same call.
 do $t$
-declare n_ok int := 0; bad text := ''; r jsonb; r2 jsonb; x text; e1 uuid; e2 uuid; e3 uuid; e4 uuid; e5 uuid; e6 uuid; a1 uuid; a2 uuid; n int; fnn text;
+declare q jsonb; n_ok int := 0; bad text := ''; r jsonb; r2 jsonb; x text; e1 uuid; e2 uuid; e3 uuid; e4 uuid; e5 uuid; e6 uuid; a1 uuid; a2 uuid; n int; fnn text;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   stranger text := '{"email":"rb-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
   mary uuid; ned uuid; dup uuid; p1 uuid; p2 uuid; p3 uuid; p4 uuid; l1 uuid; l2 uuid; l3 uuid; l4 uuid; k1 uuid := gen_random_uuid(); k2 uuid := gen_random_uuid(); b1 uuid := gen_random_uuid(); pk uuid := gen_random_uuid(); g1 uuid;
@@ -17,6 +17,7 @@ begin
   select jsonb_object_agg(p.oid::regprocedure::text, md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, '')) into f0 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f';
 
   execute $mig$
+set local lock_timeout = '5s';   -- (R2) it adds triggers to people, properties, leads and offers: never queue the portal behind a long query
 do $x$ begin
   if md5(pg_get_functiondef('public.agent_lead_touch(uuid,jsonb)'::regprocedure)) <> '694eb2142ef4154f1edf354fb45cc157'
      or md5(pg_get_functiondef('public.agent_lead_use_record(uuid,uuid,text)'::regprocedure)) <> 'a204043d9af1a74d38818f7a8c4abd40'
@@ -33,7 +34,10 @@ alter table public.crm_communications
   add column client_key uuid,                                  -- the phone's own key: the same note sent twice is one entry
   add column corrects uuid references public.crm_communications(id),
   add column step jsonb check (jsonb_typeof(step) = 'object'),  -- (R1) {title, due_on}: the next step as he wrote it. The reminder is a crm_tasks row, which can change or go
+  add column sent_print text,                                  -- (R2) the fingerprint of what the phone sent, to tell a resend from a change
   add column clock_off int;                                    -- (R1) seconds the phone's clock was out when it sent this (minus: fast); null when it was right
+alter table public.properties add column replaced_by uuid references public.properties(id) on delete set null;
+create index properties_replaced_by on public.properties (replaced_by) where replaced_by is not null;
 create unique index crm_comm_client_key on public.crm_communications (client_key) where client_key is not null;
 create index crm_comm_corrects on public.crm_communications (corrects) where corrects is not null;
 comment on column public.crm_communications.summary is '100: his original words, exactly as he wrote or spoke them. Never changed.';
@@ -114,7 +118,7 @@ create table public.diary_accounts (
   model text,
   body text not null check (length(btrim(body)) between 1 and 20000),
   gaps jsonb not null default '[]'::jsonb check (jsonb_typeof(gaps) = 'array'),     -- what isn't recorded, said plainly
-  flags jsonb not null default '[]'::jsonb check (jsonb_typeof(flags) = 'array'),   -- anything in it to check against his words
+  flags jsonb not null default '[]'::jsonb check (jsonb_typeof(flags) = 'array'),   -- anything in it to check against his words: [{kind: word, left, not or say; text; find}]
   basis text not null,                                            -- the fingerprint of the words, answers and corrections it was written from
   made_at timestamptz not null default now(),
   approved_at timestamptz,
@@ -165,6 +169,10 @@ begin
   if length(v) > n then raise exception 'That is too long (% characters at most)', n; end if;
   return v;
 end $$;
+create function public.diary_print(p jsonb) returns text language sql immutable set search_path = public as $$
+  select md5(((p - 'sent_at' - 'phone_at' - 'tags' - case when p->>'at_clock' = 'true' then 'at' else '' end) || jsonb_build_object('tags',
+    case when jsonb_typeof(p->'tags') = 'array' then (select coalesce(jsonb_agg(jsonb_build_object('kind', x->'kind', 'id', x->'id') order by x->>'kind', x->>'id'), '[]'::jsonb) from jsonb_array_elements(p->'tags') x) end))::text)
+$$;
 create function public.diary_uuid(p text) returns uuid language plpgsql immutable set search_path = public as $$
 begin return p::uuid; exception when others then return null; end $$;
 
@@ -207,7 +215,7 @@ begin
     'corrections', (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'words', coalesce(c.summary, ''), 'recorded_at', c.created_at) order by c.created_at, c.id), '[]'::jsonb) from public.crm_communications c where c.corrects = m.id),
     'files', (select coalesce(jsonb_agg(jsonb_build_object('key', f.k, 'id', d.id, 'kind', d.kind, 'name', d.name, 'path', d.path, 'thumb_path', d.thumb_path, 'mime_type', d.mime_type, 'removed', d.archived_at is not null) order by f.o), '[]'::jsonb)
         from jsonb_array_elements_text(case when m.pre_diary or m.client_key is null then '[]'::jsonb else m.attachments end) with ordinality f(k, o) left join public.property_documents d on d.client_key = public.diary_uuid(f.k)),
-    'step', case when m.step is not null then m.step || coalesce((select jsonb_build_object('id', t.id, 'done_at', t.done_at,
+    'step', case when m.step is not null then m.step || coalesce((select jsonb_build_object('id', t.id, 'done_at', case when t.title = m.step->>'title' and (t.due_at at time zone 'Pacific/Auckland')::date = (m.step->>'due_on')::date then t.done_at end,   -- (R2) another step done isn't this one done
         'changed', t.title <> m.step->>'title' or (t.due_at at time zone 'Pacific/Auckland')::date <> (m.step->>'due_on')::date) from public.crm_tasks t where t.communication_id = m.id order by t.created_at limit 1),
         jsonb_build_object('id', null, 'done_at', null, 'changed', true)) end,
     'clock_off', m.clock_off, 'to_approve', a.id is not null and a.approved_at is null, 'approved_at', ap.approved_at,
@@ -223,7 +231,7 @@ begin
 end $$;
 
 create function public.diary_tags_clean(p_tags jsonb) returns jsonb language plpgsql stable security definer set search_path = public as $$
-declare t jsonb; k text; i uuid; found_it boolean; lb text; out jsonb := '[]'::jsonb; one jsonb;
+declare t jsonb; k text; i uuid; found_it boolean; lb text; out jsonb := '[]'::jsonb; one jsonb; nx uuid;
 begin
   if p_tags is null or jsonb_typeof(p_tags) = 'null' then return out; end if;
   if jsonb_typeof(p_tags) <> 'array' or jsonb_array_length(p_tags) > 30 then raise exception 'Too many people and places on one entry'; end if;
@@ -233,7 +241,9 @@ begin
     if k = 'person' then
       found_it := exists (select 1 from public.crm_contacts where id = i);
       if found_it then i := coalesce(public.person_kept(i), i); end if;
-    elsif k = 'property' then found_it := exists (select 1 from public.properties where id = i);
+    elsif k = 'property' then
+      for n in 1 .. 8 loop select replaced_by into nx from public.properties where id = i; exit when nx is null; i := nx; end loop;   -- (R2)
+      found_it := exists (select 1 from public.properties where id = i);
     elsif k = 'lead' then found_it := exists (select 1 from public.leads where id = i);
     else found_it := exists (select 1 from public.property_offers where id = i); end if;
     lb := left(btrim(regexp_replace(coalesce(t->>'label', ''), '[[:cntrl:]]', ' ', 'g')), 300);
@@ -289,8 +299,7 @@ begin
   select id into ex from public.crm_communications where client_key = k;
   if ex is not null then
     select * into kept from public.crm_communications where id = ex;
-    return public.diary_json(ex, true) || jsonb_build_object('existing', true, 'differs', coalesce(kept.summary, '') <> w or kept.channel <> ch
-      or (coalesce(p->>'on', '') <> '') <> kept.day_only or (kept.day_only and to_char(kept.occurred_at at time zone 'Pacific/Auckland', 'YYYY-MM-DD') <> p->>'on'));
+    return public.diary_json(ex, true) || jsonb_build_object('existing', true, 'differs', kept.sent_print is distinct from public.diary_print(p));
   end if;
   if ch not in ('call', 'meeting', 'sms', 'email', 'open_home', 'door_knock', 'letter', 'note', 'direct_message', 'sighting', 'other') then raise exception 'Choose how'; end if;
   if coalesce(p->>'corrects', '') <> '' then
@@ -318,7 +327,7 @@ begin
     if p->>'at' !~ '^\d{4}-\d{2}-\d{2}T.*(Z|[+-]\d{2}:?\d{2})$' then raise exception 'Check the date'; end if;
     begin at := (p->>'at')::timestamptz; exception when others then raise exception 'Check the date'; end;
     if (p->>'at_clock') = 'true' then at := at + make_interval(secs => coalesce(off, 0)); end if;
-    if at > now() + interval '1 hour' then raise exception 'That date is in the future'; end if;
+    if at > now() + (case when p->>'at_clock' = 'true' then interval '1 hour' else interval '2 minutes' end) then raise exception 'That date is in the future'; end if;
     at := least(at, now());
   else at := coalesce(ph, now()); end if;
   if at < timestamptz '1990-01-01' then raise exception 'Check the date'; end if;
@@ -344,8 +353,8 @@ begin
     exit when public.diary_tags_clean(tags) = tags2;
     if i = 4 then raise exception 'Busy, try again'; end if;
   end loop;
-  insert into public.crm_communications (channel, direction, occurred_at, day_only, phone_at, summary, source, client_key, corrects, attachments, step, clock_off)
-  values (ch, dirn, at, dayonly, ph, nullif(w, ''), src, k, cor.id, files, case when ti <> '' then jsonb_build_object('title', ti, 'due_on', to_char(due, 'YYYY-MM-DD')) end, off) returning id into cid;
+  insert into public.crm_communications (channel, direction, occurred_at, day_only, phone_at, summary, source, client_key, corrects, attachments, step, clock_off, sent_print)
+  values (ch, dirn, at, dayonly, ph, nullif(w, ''), src, k, cor.id, files, case when ti <> '' then jsonb_build_object('title', ti, 'due_on', to_char(due, 'YYYY-MM-DD')) end, off, public.diary_print(p)) returning id into cid;
   perform public.diary_tags_put(cid, tags2);
   if cor.id is not null and p->'tags' is null then   -- (R1) and the names of anyone removed since
     insert into public.crm_communication_links (communication_id, role, matched_by, gone) select cid, 'about', 'manual', x.gone from public.crm_communication_links x where x.communication_id = cor.id and x.gone <> '{}'::jsonb;
@@ -432,7 +441,7 @@ begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if not exists (select 1 from public.crm_communications where id = p_id) then raise exception 'Entry not found'; end if;
   if p_batch is null or jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items) not between 1 and 20 then raise exception 'Nothing to save'; end if;
-  perform pg_advisory_xact_lock(hashtext('diary-entry:' || p_id));
+  perform pg_advisory_xact_lock(hashtext('diary-entry:' || (select coalesce(corrects, id) from public.crm_communications where id = p_id)));   -- (R2) an answer on a correction counts for the first entry's account
   if exists (select 1 from public.diary_answers where batch = p_batch) then
     if exists (select 1 from public.diary_answers where batch = p_batch and communication_id <> p_id) then raise exception 'Those answers are on another entry'; end if;
     return public.diary_json(p_id, true) || jsonb_build_object('differs', (select jsonb_agg(jsonb_build_array(a.question, a.answer) order by a.n) from public.diary_answers a where a.batch = p_batch)
@@ -471,7 +480,8 @@ begin
   if a.id is distinct from p_from then raise exception 'There is a newer version. Open it and try again'; end if;
   if a.id is not null and a.body = w and a.basis = p_basis then return public.diary_json(p_id, true); end if;
   insert into public.diary_accounts (communication_id, version, made_by, body, gaps, flags, basis) values (p_id, coalesce(a.version, 0) + 1, 'tim', w, coalesce(a.gaps, '[]'::jsonb),
-    (select coalesce(jsonb_agg(f order by o), '[]'::jsonb) from jsonb_array_elements_text(coalesce(a.flags, '[]'::jsonb)) with ordinality z(f, o) where substring(f from '"(.+)"') is null or position(substring(f from '"(.+)"') in w) > 0), p_basis);
+    (select coalesce(jsonb_agg(f order by o), '[]'::jsonb) from jsonb_array_elements(coalesce(a.flags, '[]'::jsonb)) with ordinality z(f, o)
+      where not (coalesce(f->>'kind', '') = 'word' and position(lower(f->>'find') in lower(w)) = 0) and not (coalesce(f->>'kind', '') = 'left' and position(lower(f->>'find') in lower(regexp_replace(w, '\s+', ' ', 'g'))) > 0)), p_basis);
   return public.diary_json(p_id, true);
 end $$;
 
@@ -560,6 +570,8 @@ begin
   delete from public.crm_communication_links x where x.property_id = old.id and x.gone = '{}'::jsonb and exists (select 1 from public.crm_communication_links y where y.communication_id = x.communication_id and y.property_id = tg.id   -- 100
      and y.contact_id is not distinct from x.contact_id and y.lead_id is not distinct from x.lead_id and y.offer_id is not distinct from x.offer_id and y.role = x.role and y.gone = '{}'::jsonb);   -- 100
   update public.crm_communication_links set property_id = tg.id where property_id = old.id;   -- 100
+  update public.crm_tasks set property_id = tg.id where property_id = old.id and source = 'diary';   -- 100
+  update public.properties set replaced_by = tg.id where id = old.id;   -- 100
   k0 := public.sales_prop_key(old.address); k1 := public.sales_prop_key(tg.address);
   if k0 is not null and k1 is not null and k0 <> k1 then update public.property_notes set prop_key = k1, updated_at = now() where lead_id = l.id and prop_key = k0; end if;
   if old.address <> '' and not exists (select 1 from public.crm_property_links x where x.property_id = old.id and x.is_current) then update public.properties set address = '' where id = old.id; end if;
@@ -666,18 +678,17 @@ begin
   return r;
 end $$;
 
-revoke all on function public.diary_tag_gone(), public.diary_recorded(), public.guard_diary_account(), public.diary_words(text, int), public.diary_uuid(text), public.diary_tags_json(uuid), public.diary_basis(uuid),
-  public.diary_json(uuid, boolean), public.diary_tags_clean(jsonb), public.diary_tags_put(uuid, jsonb), public.diary_take(jsonb, uuid), public.diary_ai_inputs(uuid),
-  public.diary_account_save(uuid, text, int, text, jsonb, jsonb, text) from public, anon, authenticated;
-grant execute on function public.diary_ai_inputs(uuid), public.diary_account_save(uuid, text, int, text, jsonb, jsonb, text) to service_role;
-revoke all on function public.agent_diary_add(jsonb), public.agent_diary_get(uuid), public.agent_diary_list(jsonb), public.agent_diary_tags(uuid, jsonb), public.agent_diary_answer(uuid, uuid, jsonb),
-  public.agent_diary_personal(uuid, uuid, text), public.agent_diary_account_edit(uuid, uuid, text, text), public.agent_diary_account_approve(uuid), public.agent_diary_steps(), public.agent_diary_step_done(uuid) from public, anon;
-grant execute on function public.agent_diary_add(jsonb), public.agent_diary_get(uuid), public.agent_diary_list(jsonb), public.agent_diary_tags(uuid, jsonb), public.agent_diary_answer(uuid, uuid, jsonb),
-  public.agent_diary_personal(uuid, uuid, text), public.agent_diary_account_edit(uuid, uuid, text, text), public.agent_diary_account_approve(uuid), public.agent_diary_steps(), public.agent_diary_step_done(uuid) to authenticated;
+do $x$ declare f record; begin
+  for f in select p.oid::regprocedure::text sig, p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and (p.proname ~ '^(agent_)?diary_' or p.proname = 'guard_diary_account') loop
+    execute format('revoke all on function public.%s from public, anon, authenticated, service_role', f.sig);
+    if f.proname ~ '^agent_diary_' then execute format('grant execute on function public.%s to authenticated', f.sig); end if;
+    if f.proname in ('diary_ai_inputs', 'diary_account_save') then execute format('grant execute on function public.%s to service_role', f.sig); end if;
+  end loop;
+end $x$;
   $mig$;
 
   -- 1. nothing already there changed
-  if coalesce((c0 = (select md5(coalesce(string_agg((to_jsonb(m) - 'pre_diary' - 'day_only' - 'phone_at' - 'client_key' - 'corrects' - 'step' - 'clock_off')::text, ',' order by m.id), '')) from public.crm_communications m)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('every touch is as it was'); end if;
+  if coalesce((c0 = (select md5(coalesce(string_agg((to_jsonb(m) - 'pre_diary' - 'day_only' - 'phone_at' - 'client_key' - 'corrects' - 'step' - 'clock_off' - 'sent_print')::text, ',' order by m.id), '')) from public.crm_communications m)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('every touch is as it was'); end if;
   if coalesce((k0 = (select md5(coalesce(string_agg((to_jsonb(m) - 'offer_id' - 'gone')::text, ',' order by m.id), '')) from public.crm_communication_links m)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('every tag is as it was'); end if;
   if coalesce(((select count(*) from public.crm_communications where pre_diary) = t0 and not exists (select 1 from public.crm_communications where not pre_diary)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('they are marked from before the diary'); end if;
   select jsonb_object_agg(p.oid::regprocedure::text, md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, '')) into f1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f';
@@ -689,6 +700,7 @@ grant execute on function public.agent_diary_add(jsonb), public.agent_diary_get(
   for fnn in select p.oid::regprocedure::text from pg_proc p where p.pronamespace = 'public'::regnamespace and (p.proname like 'diary\_%' or p.proname like 'agent\_diary\_%' or p.proname = 'guard_diary_account') loop
     if coalesce((not has_function_privilege('anon', fnn, 'execute')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper(fnn || ' closed to anon'); end if;
     if coalesce((has_function_privilege('authenticated', fnn, 'execute') = (fnn like 'agent\_%')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper(fnn || ' for the right role'); end if;
+    if coalesce((has_function_privilege('service_role', fnn, 'execute') = (fnn like 'diary\_ai\_inputs(%' or fnn like 'diary\_account\_save(%')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper(fnn || ' for the service role only if it needs it'); end if;
   end loop;
   for x in select unnest(array['crm_communications', 'crm_communication_links', 'diary_tag_changes', 'diary_answers', 'diary_accounts', 'diary_personal']) loop
     if coalesce((not has_table_privilege('anon', 'public.' || x, 'select, insert, update, delete, truncate') and not has_table_privilege('authenticated', 'public.' || x, 'insert, update, delete, truncate')
@@ -729,8 +741,12 @@ grant execute on function public.agent_diary_add(jsonb), public.agent_diary_get(
   r2 := public.agent_diary_add(jsonb_build_object('client_key', k1, 'channel', 'call', 'words', 'something else'));
   if coalesce(((r2->>'id')::uuid = e1 and (r2->>'existing')::boolean and r2->>'words' = w2), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the same key again is the same entry, untouched'); end if;
   if coalesce(((r2->>'differs')::boolean), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and says so when the words sent are not the words kept, so the phone never drops them'); end if;
-  r2 := public.agent_diary_add(jsonb_build_object('client_key', k1, 'channel', 'meeting', 'words', w, 'at', now() - interval '3 hours'));
-  if coalesce((not (r2->>'differs')::boolean and (r2->>'existing')::boolean), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the same words again differ in nothing'); end if;
+  q := jsonb_build_object('client_key', k1, 'channel', 'meeting', 'words', w, 'at', now() - interval '3 hours', 'source', 'person',
+    'tags', jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', l1, 'label', 'named now'), jsonb_build_object('kind', 'person', 'id', mary), jsonb_build_object('kind', 'property', 'id', p1), jsonb_build_object('kind', 'person', 'id', mary)));
+  r2 := public.agent_diary_add(q || jsonb_build_object('sent_at', now(), 'phone_at', now()));
+  if coalesce((not (r2->>'differs')::boolean and (r2->>'existing')::boolean), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the same thing sent again differs in nothing'); end if;
+  if coalesce(((public.agent_diary_add(q || jsonb_build_object('step', jsonb_build_object('title', 'Rb x', 'due_on', nz)))->>'differs')::boolean and (public.agent_diary_add(q || jsonb_build_object('at', now() - interval '1 hour'))->>'differs')::boolean
+    and (public.agent_diary_add(q || '{"direction":"in"}')->>'differs')::boolean and (public.agent_diary_add(q || '{"tags":[]}')->>'differs')::boolean), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a step, a time, a direction or the tags changed since are each said'); end if;
   -- it shows where touches already show
   if coalesce((public.agent_person_get(mary)->'touches' @> jsonb_build_array(jsonb_build_object('id', e1)) and public.agent_lead_get(l1)->'touches' @> jsonb_build_array(jsonb_build_object('id', e1))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('it is on the person and the lead'); end if;
   -- a day, with no time
@@ -738,8 +754,9 @@ grant execute on function public.agent_diary_add(jsonb), public.agent_diary_get(
   if coalesce(((r->>'day_only')::boolean and (r->>'days_late')::int = 2 and ((r->>'happened_at')::timestamptz at time zone 'Pacific/Auckland')::date = nz - 2), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a day alone is kept as a day, and shown two days late'); end if;
   r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'note', 'words', 'Rb today', 'on', nz::text));
   if coalesce(((r->>'happened_at')::timestamptz <= now() and (r->>'days_late')::int = 0 and r->>'direction' = 'internal'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('today, at any hour, is not in the future'); end if;
-  r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb fast clock', 'at', now() + interval '5 minutes', 'phone_at', now() - interval '2 hours'));
+  r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb fast clock', 'at', now() + interval '5 minutes', 'at_clock', true, 'phone_at', now() - interval '2 hours'));
   if coalesce(((r->>'happened_at')::timestamptz = now() and (r->>'phone_at')::timestamptz = now() - interval '2 hours'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a fast phone clock never dates it ahead; when the phone saved it is kept'); end if;
+  begin perform public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'at', now() + interval '50 minutes')); bad := bad || E'\n' || upper('a time he typed is never moved') || ' WAS ALLOWED'; exception when others then if position('That date is in the future' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a time he typed is never moved') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
   foreach x in array array['01/02/2026', 'yesterday', '2026-1-2', '20260102'] loop
     begin perform public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'on', x)); bad := bad || E'\n' || upper('a day written ' || x) || ' WAS ALLOWED'; exception when others then if position('Check the date' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a day written ' || x) || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
   end loop;
@@ -841,7 +858,9 @@ grant execute on function public.agent_diary_add(jsonb), public.agent_diary_get(
   r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb step two', 'tags', jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', l1), jsonb_build_object('kind', 'person', 'id', mary)), 'step', jsonb_build_object('title', 'Rb post the forms', 'due_on', nz + 2)));
   if coalesce(((select title from public.crm_tasks where lead_id = l1 and done_at is null) = 'Rb ring back'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the lead''s own next step is never written over'); end if;
   perform public.agent_lead_step(l1, jsonb_build_object('title', 'Rb book photographer', 'due_on', nz + 30));
-  if coalesce(((select x.j->>'title' = 'Rb ring back' and x.j->>'due_on' = (nz + 1)::text and (x.j->>'changed')::boolean from (select public.agent_diary_list('{"q":"Rb step one"}')->'entries'->0->'step' j) x)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('changing the lead''s step leaves the entry as he wrote it'); end if;
+  if coalesce(((select x.j->>'title' = 'Rb ring back' and x.j->>'due_on' = (nz + 1)::text and (x.j->>'changed')::boolean and x.j->'done_at' = 'null'::jsonb from (select public.agent_diary_list('{"q":"Rb step one"}')->'entries'->0->'step' j) x)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('changing the lead''s step leaves the entry as he wrote it'); end if;
+  perform public.agent_lead_step(l1, '{"done":true}');
+  if coalesce(((select x.j->>'title' = 'Rb ring back' and x.j->'done_at' = 'null'::jsonb from (select public.agent_diary_list('{"q":"Rb step one"}')->'entries'->0->'step' j) x)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('ticking off the step that took its place does not say this one was done'); end if;
   r2 := public.agent_diary_steps();
   if coalesce(((select count(*) from jsonb_array_elements(r2) z where z->>'title' = 'Rb post the forms' and z->>'entry_id' = r->>'id') = 1 and not r2 @> '[{"title":"Rb ring back"}]'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the second is kept beside its entry'); end if;
   r2 := public.agent_diary_step_done((r->'step'->>'id')::uuid);
@@ -864,7 +883,7 @@ grant execute on function public.agent_diary_add(jsonb), public.agent_diary_get(
   r2 := public.diary_ai_inputs(e1);
   if coalesce((r2::text not ilike '%tired%' and r2::text not ilike '%Rb Ned%' and r2->>'words' = w2 and jsonb_array_length(r2->'corrections') = 2 and jsonb_array_length(r2->'answers') = 2), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the AI is given his words, answers and corrections; no personal note, no names from the tags'); end if;
   if coalesce((r2->>'recorded' is not null and (r2->>'version')::int = 0 and (r2->>'days_late')::int = 0), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and when it was recorded'); end if;
-  a1 := public.diary_account_save(e1, r2->>'basis', 0, 'Rb account one 620.', '["The time was not recorded"]', '["Check \"620\": it isn''t in your words.", "Check \"Trevor\": it isn''t in your words.", "A general thing"]', 'rb-model');
+  a1 := public.diary_account_save(e1, r2->>'basis', 0, 'Rb account one 620.', '["The time was not recorded"]', '[{"kind":"word","find":"620","text":"a"},{"kind":"word","find":"Trevor","text":"b"},{"kind":"not","text":"c"},{"kind":"say","text":"d"},{"kind":"left","find":"my way","text":"e"},{"kind":"left","find":"the roof leaks","text":"f"}]', 'rb-model');
   r := public.agent_diary_get(e1);
   if coalesce(((r->>'to_approve')::boolean and r->'approved_at' = 'null'::jsonb and r->'versions'->0->>'made_by' = 'ai' and r->'versions'->0->'gaps'->>0 = 'The time was not recorded'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the AI''s version waits, and counts for nothing yet'); end if;
   if coalesce((public.agent_diary_list('{"filter":"to_approve"}')->'entries' @> jsonb_build_array(jsonb_build_object('id', e1)) and (public.agent_diary_list('{}')->>'to_approve')::int >= 1), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('it is under To approve'); end if;
@@ -872,7 +891,7 @@ grant execute on function public.agent_diary_add(jsonb), public.agent_diary_get(
   begin perform public.agent_diary_account_edit(e1, a1, 'Mine', null); bad := bad || E'\n' || upper('an edit that does not say what he had seen') || ' WAS ALLOWED'; exception when others then if position('Open the entry again, then save' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('an edit that does not say what he had seen') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
   r := public.agent_diary_account_edit(e1, a1, E'Rb account 620, my way.\n', r->>'basis'); a2 := (r->'versions'->0->>'id')::uuid;
   if coalesce((jsonb_array_length(r->'versions') = 2 and r->'versions'->0->>'made_by' = 'tim' and r->'versions'->1->>'body' = 'Rb account one 620.'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('his edit is a new version, the first is kept'); end if;
-  if coalesce((r->'versions'->0->'flags' = '["Check \"620\": it isn''t in your words.", "A general thing"]'::jsonb), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('what is still in it to check stays with his edit'); end if;
+  if coalesce(((select string_agg(z->>'text', '') from jsonb_array_elements(r->'versions'->0->'flags') z) = 'acdf'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('his edit settles a word he took out and a thing he put in; every other warning stays'); end if;
   begin perform public.diary_account_save(e1, r2->>'basis', 1, 'Late', '[]', '[]', 'm'); bad := bad || E'\n' || upper('an AI version on top of his own') || ' WAS ALLOWED'; exception when others then if position('The entry changed while this was being written' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('an AI version on top of his own') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
   begin perform public.agent_diary_account_approve(a1); bad := bad || E'\n' || upper('approving the old one') || ' WAS ALLOWED'; exception when others then if position('There is a newer version. Open it and try again' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('approving the old one') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
   perform public.agent_diary_answer(e1, gen_random_uuid(), '[{"question":"What next?","answer":"I will ring"}]');
@@ -881,7 +900,7 @@ grant execute on function public.agent_diary_add(jsonb), public.agent_diary_get(
   x := r->>'basis'; r := public.agent_diary_account_edit(e1, a2, 'Rb account 620, my way!', x); a2 := (r->'versions'->0->>'id')::uuid;
   if coalesce(((r->'versions'->0->>'stale')::boolean), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('an edit begun before words were added is out of date, not covered'); end if;
   begin perform public.agent_diary_account_approve(a2); bad := bad || E'\n' || upper('approving that edit') || ' WAS ALLOWED'; exception when others then if position('You have added to this entry' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('approving that edit') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end;
-  r := public.agent_diary_account_edit(e1, a2, 'Rb account 620, my way!', r->>'basis'); if coalesce((jsonb_array_length(r->'versions') = 4 and not (r->'versions'->0->>'stale')::boolean), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the same text again, having seen them, is his word that it stands'); end if; a2 := (r->'versions'->0->>'id')::uuid;
+  r := public.agent_diary_account_edit(e1, a2, 'Rb account 620, my way!', r->>'basis'); if coalesce((jsonb_array_length(r->'versions') = 4 and not (r->'versions'->0->>'stale')::boolean and jsonb_array_length(r->'versions'->0->'flags') = 4), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the same text again, having seen them, is his word that it stands, with every warning'); end if; a2 := (r->'versions'->0->>'id')::uuid;
   r := public.agent_diary_account_edit(e1, a2, 'Rb account, final.', r->>'basis'); a2 := (r->'versions'->0->>'id')::uuid;
   r := public.agent_diary_account_approve(a2);
   if coalesce((not (r->>'to_approve')::boolean and r->'approved_at' <> 'null'::jsonb and r->'versions'->0->'approved_at' <> 'null'::jsonb and r->'versions'->1->'approved_at' = 'null'::jsonb), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('approved, that version only, with its time'); end if;
@@ -920,6 +939,8 @@ grant execute on function public.agent_diary_add(jsonb), public.agent_diary_get(
   r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb both places', 'tags', jsonb_build_array(jsonb_build_object('kind', 'property', 'id', p3), jsonb_build_object('kind', 'property', 'id', p4)))); e6 := (r->>'id')::uuid;
   perform public.agent_lead_use_record(l4, p4, (select address from public.properties where id = p4));
   if coalesce((public.agent_diary_get(e5)->'tags'->0->>'id' = p4::text and jsonb_array_length(public.agent_diary_get(e6)->'tags') = 1), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('entries about the place alone go with it, and one about both keeps one tag'); end if;
+  r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb sent after the swap', 'tags', jsonb_build_array(jsonb_build_object('kind', 'property', 'id', p3))));
+  if coalesce((r->'tags'->0->>'id' = p4::text), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and a note still on the phone then follows it'); end if;
 
   -- 12. a person, lead or place is removed: every entry stays, and says so
   select count(*) into n from public.crm_communications;

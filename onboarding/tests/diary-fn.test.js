@@ -43,14 +43,15 @@ const path = require('path');
   expect(r.body.ok && r.body.account_id === 'acc-1' && s && s.p_id === ID && s.p_basis === 'b1' && s.p_version === 3 && s.p_model === S.MODEL_DRAFT && /sonnet/.test(req.model), 'Sonnet, saved with the fingerprint it was read with');
   expect(s && s.p_body === 'I met Mary at her kitchen table. She wants 615,000 to 620,000, and Trevor agreed.\n\nWe spoke <b>on</b> Friday 18 December.', 'only sentences that rest on his notes, paragraphs kept, a range said as "to": ' + JSON.stringify(s && s.p_body));
   expect(s && s.p_gaps.join('|') === 'Not recorded: who else was there|Not recorded: what was agreed', 'gaps said plainly: ' + JSON.stringify(s && s.p_gaps));
-  expect(s && s.p_flags.some(f => /"620,000"/.test(f)) && s.p_flags.some(f => /"Trevor"/.test(f)) && s.p_flags.some(f => /One sentence was left out/.test(f)) && !s.p_flags.some(f => /"(Mary|615,000|18|Friday|December|I|We|She)"/.test(f)), 'a figure and a name not in his words are flagged, his own are not: ' + JSON.stringify(s && s.p_flags));
+  const texts = ((s && s.p_flags) || []).map(f => f.text).join(' | ');
+  expect(/"620,000"/.test(texts) && /"Trevor"/.test(texts) && /wrote one sentence that didn't come/.test(texts) && !/Check "(Mary|615,000|18|Friday|December|I|We|She)"/.test(texts) && s.p_flags.every(f => f.kind && f.text), 'a figure and a name not in his words are flagged, his own are not: ' + texts);
   expect(/later correction/.test(sent) && /RB it was 615,000/.test(sent) && !/Who else was there/.test(sent), 'corrections go in, a skipped question doesn\'t');
   expect(!Object.keys(r.body).includes('body') && logs[0][0].purpose === 'diary account', 'logged; the page reads the version from the database');
   expect(/recorded Sunday 20 December 2026, 9:15am, 2 days after it happened/.test(sent) && !/at the time/.test(sent), 'a late note is said to be late, never made at the time');
   answer = tool('record_account', { paragraphs: [[{ text: 'x'.repeat(19500), notes: [1] }]], not_recorded: [] }); r = await go('diary_account');
   expect(r.body.reason === 'failed' && logs[0][0].error === 'too long' && calls.length === 1, 'an account too long is not cut, and not kept');
   // what the code points out, one slip at a time (each is a slip the first version let by)
-  const I = (words, more) => ({ ...INP, words, answers: [], corrections: [], ...more }), F = (body, inp, cited) => S.diaryFlags(body, inp, cited).join(' | ');
+  const I = (words, more) => ({ ...INP, words, answers: [], corrections: [], ...more }), F = (body, inp, cited) => S.diaryFlags(body, inp, cited).map(f => f.text).join(' | ');
   const said = (re, body, inp, what, cited) => { const f = F(body, inp, cited); expect(re.test(f), what + ': ' + JSON.stringify(f)); };
   said(/"Trevor"/, 'Trevor accepted the offer.', I('RB she accepted the offer'), 'a name that starts a sentence');
   said(/turned around/, 'Mary agreed to sell.', I('RB Mary did not agree to sell'), 'a lost "not"'); said(/turned around/, 'Mary never agreed to sell.', I('RB Mary agreed to sell'), 'an added "never"');
@@ -58,10 +59,19 @@ const path = require('path');
   said(/Check this sentence/, 'I told Mary to see a lawyer about the leaky cladding.', I('RB met Mary'), 'a whole fact in words he never used');
   said(/Left out: "the roof leaks"/, 'I met Mary.', I('RB I met Mary', { answers: [{ question: 'What did she disclose?', answer: 'the roof leaks' }] }), 'an answer never used', new Set([1]));
   said(/"720,000"/, 'Trevor offered 720,000.', I('RB he made an offer', { answers: [{ question: 'Did Trevor offer 720,000?', answer: '' }] }), 'a figure from the question, not his answer');
-  expect(F('She wants <$600k, about 10am. I will ring Mary on Friday.', I('RB she wants <$600,000 about 10:00am, will ring Mary on Friday')) === '', 'his own words, said the same way, raise nothing: ' + F('She wants <$600k, about 10am. I will ring Mary on Friday.', I('RB she wants <$600,000 about 10:00am, will ring Mary on Friday')));
-  const many = S.diaryFlags(Array.from({ length: 30 }, (_, i) => 'Zed' + 'abcdefghijklmnopqrstuvwxyzabcd'[i] + (i > 25 ? 'q' : '')).join(' '), I('RB x')); expect(many.length === 21 && /And \d+ more to check/.test(many[20]), 'more to check than fits is said: ' + many.length);
+  // the second review's
+  const M = 'RB Mary said the roof leaks and the council has served a notice. She wants 610,000.';
+  said(/Left out: "RB Mary said the roof leaks/, 'Mary wants 610,000.', I(M), 'half a note left out', new Set([1]));
+  said(/580,000/, 'Mary wants 610,000.', I('RB Trevor offered 580,000. Mary wants 610,000.'), 'an offer left out', new Set([1]));
+  for (const [b, w, re] of [['I advised her to see a lawyer.', 'RB met Mary', /"lawyer"/], ['She agreed and confirmed.', 'RB she rang', /"agreed".*"confirmed"/], ['The roof leaks.', 'RB looked at the roof', /"leaks"/], ['Mary accepted the offer.', 'RB I showed the offer to Mary', /"accepted"/],
+    ['It is on the 23rd.', 'RB it is on the 22nd', /"23rd"/], ['It is 455sqm.', 'RB it is 450sqm', /"455sqm"/], ['She wants 1.3mil.', 'RB she wants 1.2mil', /"1.3mil"/], ['It is 15B.', 'RB it is 14B', /"15B"/], ['We met Will there.', 'RB we met there, I will ring', /"Will"/],
+    ['Mary agreed to sell and will sign.', 'RB Mary didnt agree to sell and wont sign', /turned around/], ['I met Mary at 9:15am on Sunday 20 December.', 'RB met Mary', /"9:15am".*"Sunday"/]]) said(re, b, I(w), 'missed: ' + b);
+  // a fair account of his own words is left alone
+  for (const [b, w, more] of [['She wants <$600k, about 10am. I will ring Mary on Friday.', 'she wants <$600,000 about 10:00am, will ring Mary on Friday'], ['Mary did not agree to sell. She wants $1.2 million.', 'Mary didnt agree to sell, wants 1.2m'], ['I met Mary Smith-Jones at her kitchen table.', 'met Mary Smith-Jones at her kitchen table'],
+    ['Mary wants 615,000.', 'Mary wants 615,000', {}]]) expect(F(b, I(w, more), new Set([1])) === '', 'his own words, said the same way, raise nothing: ' + F(b, I(w, more), new Set([1])));
+  const many = S.diaryFlags(Array.from({ length: 30 }, (_, i) => 'Zed' + 'abcdefghijklmnopqrstuvwxyzabcd'[i] + (i > 25 ? 'q' : '')).join(' '), I('RB x')); expect(many.length === 26 && /And \d+ more to check/.test(many[25].text), 'more to check than fits is said: ' + many.length);
   answer = tool('record_questions', { questions: [Q('any', 'toString', 'Odd?'), Q('constructor', 'name', 'Odder?')] }); r = await go('diary_questions'); expect(r.body.ok && !r.body.questions.length, 'only the checklist\'s own headings');
   answer = tool('record_account', { paragraphs: [[{ text: 'I met Mary.', notes: [1] }]], not_recorded: [] });
-  saved = { data: null, error: { message: 'The entry changed while this was being written' } }; r = await go('diary_account'); expect(r.body.ok === false && r.body.reason === 'changed' && /You added to this entry/.test(r.body.message), 'a change meanwhile is said plainly');
+  saved = { data: null, error: { message: 'The entry changed while this was being written' } }; r = await go('diary_account'); expect(r.body.ok === false && r.body.reason === 'changed' && /This entry changed while/.test(r.body.message), 'a change meanwhile is said plainly');
   console.log(JSON.stringify(Object.assign(out, { errs }, { errs }), null, 1));
 })().catch(e => { console.log(JSON.stringify({ crashed: String(e && e.stack || e), errs: ['crashed'] })); });
