@@ -805,7 +805,7 @@
     if (qlr) { try { const u = new URL(qlr); if (u.origin === location.origin && u.pathname !== location.pathname) return location.replace(qlr); } catch (_) { } }
     if (LK.codeDue(SESSION)) return viewCode();   // 100: his account has a sign-in code and this sign-in hasn't given it. Read from the sign-in itself, so a vendor's path has no call and no wait
     const mine = !!(await must(sb.rpc('is_agent')));
-    if (!mine && await lkStale()) return;
+    if (!mine) { if (await lkStale()) return; LK.because(null); }
     IS_AGENT = mine; if (IS_AGENT) lkArm(); if (LK_OUT) return; JREADY = true; setAgentNav();   // 100: covered before anything of his is drawn
     try { if (IS_AGENT) localStorage.setItem(AGENT_MARK, String(SESSION.user.email || '').toLowerCase()); else if (PORTAL) localStorage.removeItem(AGENT_MARK); } catch (_) { }   // 060
     if (PORTAL && !IS_AGENT) return viewPortalNotAgent();   // the portal is Tim's alone: vendors keep their own page
@@ -910,7 +910,7 @@
   async function lkStale() {
     let mark = ''; try { mark = localStorage.getItem(AGENT_MARK) || ''; } catch (_) { }
     if (!mark || mark !== String((SESSION.user && SESSION.user.email) || '').toLowerCase()) return false;
-    const a = await lkAsk();
+    LK.because('gone'); const a = await lkAsk(); if (!a.gone) LK.because(null);   // (said before asking: the answer itself may draw the sign-in page)
     if (a.due) { viewCode(a.factors); return true; }
     if (a.gone) { if (SESSION) { SESSION = null; await boot(); } return true; }
     if (a.net) throw new Error('no answer');

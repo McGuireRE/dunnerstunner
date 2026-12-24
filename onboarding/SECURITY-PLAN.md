@@ -81,6 +81,8 @@ Undo: remove the factors (needs Tim's say-so), or restore is_agent from the undo
   - Packages: a signer's turn holds the lock while it draws itself again (`LK_TURN`); a pad holds it only until another page opens (`LK_PAD`);
     a signed agreement opened to read doesn't hold it.
   - The PIN stays open while the device's own prompt is up, and the prompt has our own time limit. A click with no touch before it works.
+  - Work refused because his sign-in ended while it was on its way (a photo, a first visit) waits for the next sign-in and then sends (`LK_MINE`).
+  - Typing or a long touch under way when the cover comes up is never a try at the PIN; nothing is pressed while a PIN is being checked.
   - The Quiet List's visitors download lock-core.js (one small file from the same address); it makes no call and shows nothing to them.
   - Later, not here: reads of many rows ask is_agent() once a row; `(select is_agent())` in the policies would ask once.
 - Known limits: the words of a browser question stay on the screen while it is open. Show the campaign and an appraisal being presented are not

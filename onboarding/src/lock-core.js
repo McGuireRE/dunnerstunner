@@ -71,7 +71,7 @@
   /* ───────── state ───────── */
   const settings = () => { try { const s = JSON.parse(get(K.set) || 'null'); return s && s.hash && s.salt ? s : null; } catch (_) { return null; } };
   const save = s => put(K.set, JSON.stringify(s));
-  const S = { on: false, o: {}, last: 0, wrote: 0, up: false, locked: false, pane: '', pin: '', pin1: '', msg: '', busy: false, flow: '', dlg: null, back: null, title: null, code: null, waiting: false, eat: 0, keys: 0, fresh: false, checking: false };
+  const S = { on: false, o: {}, last: 0, wrote: 0, up: false, locked: false, pane: '', pin: '', pin1: '', msg: '', busy: false, flow: '', dlg: null, back: null, title: null, code: null, waiting: false, eat: 0, keys: 0, held: false, fresh: false, checking: false };
   const doc = root.document, html = doc.documentElement;
   // came here from the link in the sign-in email: the token in the address, matched later with the sign-in it became
   const FROM_LINK = (/[#&]access_token=([^&]+)/.exec(root.location.hash) || [])[1] || '';
@@ -235,7 +235,8 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     if (pane === 'first' || pane === 'fresh') { S.pin1 = p; S.busy = false; return draw('again'); }
     if (pane === 'again') {
       if (p !== S.pin1) { S.busy = false; S.pin1 = ''; draw(S.flow === 'change' ? 'fresh' : 'first'); S.msg = 'Those two weren\'t the same. Choose your PIN again.'; return dots(); }
-      const salt = rnd(16), hash = await pinHash(p, salt, ITER), old = S.flow === 'change' ? settings() : null;
+      const salt = rnd(16); let hash; try { hash = await pinHash(p, salt, ITER); } catch (_) { S.busy = false; S.pin = ''; S.msg = 'That wasn\'t saved. Type it again.'; return dots(); }
+      const old = S.flow === 'change' ? settings() : null;
       save({ v: 1, who: S.o.who || '', salt: b64(salt), hash: b64(hash), iter: ITER, made: new Date().toISOString(), cred: old ? old.cred || null : null });
       put(K.bad, null); put(K.at, Date.now()); S.last = Date.now(); S.pin1 = S.pin = ''; S.busy = false; put(K.later, null); sput(K.later, null);
       if (S.flow !== 'change' && await bioCan()) return S.up && !S.locked ? draw('bio') : null;
@@ -353,9 +354,10 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     if (e.type === 'keydown') {
       if (e.key === 'Escape') return e.preventDefault();
       if (t && t.id === 'lkCode') { if (e.key === 'Enter') { e.preventDefault(); codeGo(); } return; }
+      // typing that was under way when the cover came up is not a try at the PIN: keys count after a short pause, and never from one held down
+      if (S.keys) { const now = performance.now(); if (now - S.keys < 700) { S.keys = now; return e.preventDefault(); } S.keys = 0; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      // typing that was under way when the cover came up is not a try at the PIN: numbers count after a short pause, and never from a key held down
-      if (/^[0-9]$/.test(e.key)) { e.preventDefault(); const now = performance.now(); if (S.keys && now - S.keys < 700) { S.keys = now; return; } S.keys = 0; return e.repeat ? undefined : press(e.key); }
+      if (/^[0-9]$/.test(e.key)) { e.preventDefault(); return e.repeat ? undefined : press(e.key); }
       if (e.key === 'Backspace') { e.preventDefault(); return act('del'); }
       if (/^(Arrow|Page|Home|End)/.test(e.key) || (e.key === ' ' && !(t && t.closest('button')))) e.preventDefault();
     }
@@ -374,12 +376,14 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     S.last = now; if (now - S.wrote > 1000 || now < S.wrote) stamp(now);
     return false;
   }
+  // his own hand brought the cover up: S.held is that touch, until the next one begins; S.keys is typing that was under way
+  const raised = e => { S.eat = performance.now(); if (e.type === 'keydown') S.keys = S.eat; else S.held = true; };
   function heard(e) {
     const hand = HAND.includes(e.type); if (hand && html.classList.contains('lk-veil')) look();
-    if (!S.up) { if (hand && touched(e)) { if (e.cancelable && !SCROLL.test(e.type)) e.preventDefault(); e.stopImmediatePropagation(); S.eat = S.keys = performance.now(); } return; }
-    if (hand && !S.locked && touched(e)) { e.stopImmediatePropagation(); S.eat = S.keys = performance.now(); return; }
+    if (!S.up) { if (hand && touched(e)) { if (e.cancelable && !SCROLL.test(e.type)) e.preventDefault(); e.stopImmediatePropagation(); raised(e); } return; }
+    if (hand && !S.locked && touched(e)) { e.stopImmediatePropagation(); raised(e); return; }
     // the touch that brought the cover up ends on it: the rest of that same touch, or a click begun as it came up, never presses a key of the cover
-    if (S.eat && /^(pointerup|touchend)$/.test(e.type)) S.eat = performance.now();   // held for a while: counted from when it lets go
+    if (e.type === 'pointerdown') S.held = false; else if (S.held && /^(pointerup|touchend)$/.test(e.type)) S.eat = performance.now();   // held for a while: counted from when it lets go
     if ((e.type === 'pointerdown' || e.type === 'keydown') && performance.now() - S.eat > 400) S.eat = 0; else if (S.eat && e.type === 'click' && performance.now() - S.eat < 700) { e.preventDefault(); e.stopImmediatePropagation(); return; }
     const inside = e.target instanceof Node && S.dlg && S.dlg.contains(e.target);
     if (inside || e.type === 'keydown') ours(e);

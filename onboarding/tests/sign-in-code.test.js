@@ -66,7 +66,7 @@ require('./portal-security-rig.js')(async (S, step) => {
 
   await step('7 an older sign-in, and one that was ended', async () => {
     for (const base of [PB, ON]) { const ctx = await mk(), p = await ctx.newPage(); await S.signIn(p, { also: { mrePortalAgent: S.AGENT, mockFactors: factors() } }); await p.goto(base); expect(await S.until(p, PAGE) && !(await p.$('#pNotAgent')) && (await ls(p, 'mrePortalAgent')) === S.AGENT, '7: signed in before the code was set up: the code page, never "This page is for Tim": ' + base); await p.fill('#lkCode', '111111'); expect(await S.until(p, () => document.querySelector('#pHome, .home-tiles')), '7: and in'); await ctx.close();
-      const c2 = await mk(), q = await c2.newPage(); await S.signIn(q, { also: { mrePortalAgent: S.AGENT, mockFactors: factors(), mockRevoked: '1', mockAuthEvents: '1' } }); await q.goto(base); expect(await S.until(q, () => document.querySelector('#loginEmail')), '7: ended from another device: the sign-in page: ' + base); await c2.close(); }
+      const c2 = await mk(), q = await c2.newPage(); await S.signIn(q, { also: { mrePortalAgent: S.AGENT, mockFactors: factors(), mockRevoked: '1', mockAuthEvents: '1' } }); await q.goto(base); expect(await S.until(q, () => document.querySelector('#loginEmail')), '7: ended from another device: the sign-in page: ' + base); expect(/This sign-in has ended/.test(await S.text(q, '#loginWhy')), '7: and it says so: ' + base); await c2.close(); }
   });
 
   await step('7b ended while it waits at the code page', async () => {

@@ -80,7 +80,7 @@
   const stored = () => { try { return !!localStorage.getItem(sb.auth.storageKey); } catch (e) { return false; } };
   const drop = () => { try { localStorage.removeItem(sb.auth.storageKey); localStorage.removeItem('mrePortalAgent'); } catch (e) { } };
   const marked = () => { try { const m = localStorage.getItem('mrePortalAgent'); return !!m && m === String((S.session && S.session.user.email) || '').toLowerCase(); } catch (e) { return false; } };
-  function lock() { if (LK) LK.start({ who: String(S.session.user.email || '').toLowerCase(), session: S.session, toast, offer: false, leave: () => location.reload(), gone: () => setTimeout(() => { if (S.agent && !stored()) location.reload(); }, 1200),
+  function lock() { if (LK) LK.start({ who: String(S.session.user.email || '').toLowerCase(), session: S.session, toast, offer: false, leave: () => { history.replaceState(null, '', '#/signin'); location.reload(); }, gone: () => setTimeout(() => { if (S.agent && !stored()) location.reload(); }, 1200),
     signOut: async () => { S.out = true; try { await Promise.race([sb.auth.signOut({ scope: 'local' }), new Promise(r => setTimeout(r, 6000))]); } catch (e) { } drop(); } }); }
   function viewCode() {
     app.innerHTML = '<div class="narrow" style="max-width:520px;padding:60px 20px 80px"><div id="codePage"></div></div>';
