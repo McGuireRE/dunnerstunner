@@ -72,7 +72,7 @@
     const so = $('#signOutBtn'); if (so) so.onclick = signOut;
   }
   $('#menuBtn').onclick = () => { const n = $('#nav'); n.classList.toggle('open'); $('#menuBtn').setAttribute('aria-expanded', n.classList.contains('open')); };
-  async function signOut() { const agent = S.agent || S.code; await sb.auth.signOut(); if (agent) { drop(); if (LK) { LK.forget(); LK.stop(); } } S.code = false; S.session = null; S.me = null; S.agent = false; S.listings = null; go('#/'); }
+  async function signOut() { const agent = S.agent || S.code; await (S.code ? sb.auth.signOut({ scope: 'local' }) : sb.auth.signOut()); if (agent) { drop(); if (LK) { LK.forget(); LK.stop(); } } S.code = false; S.session = null; S.me = null; S.agent = false; S.listings = null; go('#/'); }
 
   /* ───────── session ───────── */
   // portal security (100): the same lock and code page as the portal (onboarding/src/lock-core.js), for Tim only. Members never meet either.
@@ -84,7 +84,7 @@
     signOut: async () => { S.out = true; try { await Promise.race([sb.auth.signOut({ scope: 'local' }), new Promise(r => setTimeout(r, 6000))]); } catch (e) { } drop(); } }); }
   function viewCode() {
     app.innerHTML = '<div class="narrow" style="max-width:520px;padding:60px 20px 80px"><div id="codePage"></div></div>';
-    LK.codeForm($('#codePage'), { sb, session: S.session, factors: S.factors, onOk: coded, onEnded: () => { S.out = true; drop(); location.reload(); } });
+    LK.codeForm($('#codePage'), { sb, session: S.session, factors: S.factors, onOk: coded, onEnded: () => { S.out = true; drop(); history.replaceState(null, '', '#/signin'); location.reload(); } });
   }
   // the code is in (here or in another tab of this address): read who he is again, and carry on to the page he asked for
   async function coded() { if (coded.on) return; coded.on = true; try { const { data } = await sb.auth.getSession(); S.session = data.session; S.factors = null; if (LK) LK.codeDone(); const was = S.code; if (!S.agent) { await loadMe(); if (was) route(); } } finally { coded.on = false; } }

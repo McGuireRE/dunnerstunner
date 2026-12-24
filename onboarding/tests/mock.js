@@ -3610,7 +3610,7 @@ function repoLinkInvoke(o){ if(offline()) return Promise.resolve({data:null,erro
   const path=String(b_.path||''); if(!repoCanRead(path)) return Promise.resolve({data:null,error:{name:'FunctionsHttpError',message:'Edge Function returned a non-2xx status code',status:403}});
   const bl=(window.__repoBlobs||{})[path]; return ok({url:bl?URL.createObjectURL(bl):PNG1,expires_in:600}); }
 function repoBucket(){ return {
-  upload:(p,blob,o)=>{ logCall('up:'+p); if(offline()) return netFail(); if(!isAgentMe()) return bad('new row violates row-level security policy');
+  upload:async(p,blob,o)=>{ logCall('up:'+p); const slow=+localStorage.getItem('mockUploadDelay')||0; if(slow) await new Promise(r=>setTimeout(r,slow)); if(offline()) return netFail(); if(!isAgentMe()) return bad('new row violates row-level security policy');
     const f=String(p).split('/'); if(!(f[0]==='library'||(['properties','people'].includes(f[0])&&['docs','photos'].includes(f[2])))) return bad('new row violates row-level security policy');   // 051: Tim's library folder too; 063: the people folder (repo_agent_add_person)
     if(SO()[p]) return Promise.resolve({data:null,error:{message:'The resource already exists',statusCode:'409'}});
     const mime=(o&&o.contentType)||blob.type; if(!STORED_MIME.includes(mime)) return bad('mime type '+mime+' is not supported');

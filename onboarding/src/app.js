@@ -824,7 +824,7 @@
     if (IS_AGENT) { const io = inspOpenGet(); if (io) { const [iid, sec] = io.split(':'); if (sec !== 'finish') return viewInspection(iid, +sec || 0); await viewInspection(iid); return INS && INS.id === iid ? viewInspectionFinish() : undefined; } inspSyncAll(); return viewAgentHome(); }
     return viewVendorHome();
   }
-  sb.auth.onAuthStateChange((ev, s) => { if (ev === 'SIGNED_IN' && !SESSION) { SESSION = s; boot(); } if (ev === 'SIGNED_OUT') { if (LK_OUT) return; SESSION = null; if (LK.covered()) return lkLeave(); boot(); }
+  sb.auth.onAuthStateChange((ev, s) => { if (ev === 'SIGNED_IN' && !SESSION) { SESSION = s; boot(); } if (ev === 'SIGNED_OUT') { if (LK_OUT) return; if (IS_AGENT || $('#codePage')) LK.because('gone'); SESSION = null; if (LK.covered()) return lkLeave(); boot(); }
     if (ev === 'MFA_CHALLENGE_VERIFIED' && s && SESSION) { SESSION = s; setTimeout(lkCoded, 0); } else if (s && IS_AGENT && LK.codeDue(s)) setTimeout(() => lkCode(s), 0); });
   $('#signOut').addEventListener('click', async () => {
     if ($('#codePage')) { LK.forget(); return lkEnded(); }   // 100: at the code page nothing can be sent first, so nothing is cleared
@@ -847,6 +847,7 @@
      Here is only what this app knows: when a page is Tim's, when someone is signing on his device, what waits on the device, and settings/security. */
   const LK = window.MRELOCK;
   let LK_OUT = false;   // this page is signing the device out itself, keeping what waits on it
+  let LK_MINE = false;  // this page has been his since it was opened (never true on a vendor's)
   // someone is signing on this device. The portal already knows (portalInPerson). On packages: the same pages (the appointment, signing a
   // variation together, one signer's turn and the "hand it back" page), the journey, and a vendor's pad once it is drawn on. A page Tim only has open is not.
   // A signed agreement opened to read (T.locked) is not either. A signer's turn holds while it draws itself again too (LK_TURN), and a pad only
@@ -856,6 +857,7 @@
   function lkPage(name) { if (LK_PAD && LK_PAD.page !== (name || '')) LK_PAD = null; if (name !== 'Signing') LK_TURN = false; }
   if (!PORTAL) document.addEventListener('pointerdown', e => { if (!IS_AGENT) return; const w = e.target.closest && e.target.closest('.sig-wrap'), cv = w && w.querySelector('canvas'), q = cv && VENDOR_PADS.split(', ').find(q => cv.matches(q)); if (q) LK_PAD = { q, page: $('#stepName').textContent }; }, true);
   function lkArm() {
+    LK_MINE = true;
     LK.start({ who: String((SESSION && SESSION.user && SESSION.user.email) || '').toLowerCase(), session: SESSION, hold: lkInPerson, toast: toastOnly, signOut: lkKeepOut, leave: lkLeave,
       changed: () => { if ($('#secPage')) viewSecurity(); }, gone: () => setTimeout(() => { if (IS_AGENT && !lkStored()) { IS_AGENT = false; lkLeave(); } }, 1200) });
   }
@@ -898,7 +900,7 @@
   // The database says "not the agent", or refuses his work, on a device it last confirmed as his: this sign-in may be older than the code. The
   // server is asked what the account has now (never for anyone else): { due, factors } or { gone } when this sign-in has ended.
   async function lkAsk() {
-    const g = await sb.auth.getSession(), s = g.data && g.data.session; if (!s) return { gone: !g.error };
+    const g = await sb.auth.getSession(), s = g.data && g.data.session; if (!s) return { gone: !g.error || !lkStored() };
     if (LK.codeDue(s)) return { due: true, s };
     const u = await within(sb.auth.getUser(), 15000, { error: { message: 'timeout' } });
     if (u.error) return { gone: !lkStored(), net: lkStored() };
@@ -917,7 +919,8 @@
   // a save the database refused as "not Tim" while this page is his: true when it is only waiting for the code (then it is asked for)
   const LK_NO = /agent only|only tim can|row-level security/i;
   async function lkRefused(e) {
-    if (!IS_AGENT || !LK_NO.test(String((e && e.message) || e || ''))) return false;
+    if (!LK_NO.test(String((e && e.message) || e || ''))) return false;
+    if (!IS_AGENT) return LK_MINE && (LK_OUT || !SESSION || !lkStored());   // his sign-in ended while this was on its way: it waits for the next one
     if (!lkRefused.p || Date.now() - lkRefused.at > 30000) { lkRefused.at = Date.now(); lkRefused.p = lkAsk().catch(() => ({})); }
     const a = await lkRefused.p; if (a.due) lkCode(a.s, a.factors);
     return !!(a.due || a.gone);   // (ended from another device: the sign-in page is on its way, and it waits for the next sign-in)

@@ -71,7 +71,7 @@
   /* ───────── state ───────── */
   const settings = () => { try { const s = JSON.parse(get(K.set) || 'null'); return s && s.hash && s.salt ? s : null; } catch (_) { return null; } };
   const save = s => put(K.set, JSON.stringify(s));
-  const S = { on: false, o: {}, last: 0, wrote: 0, up: false, locked: false, pane: '', pin: '', pin1: '', msg: '', busy: false, flow: '', dlg: null, back: null, title: null, code: null, waiting: false, eat: 0, fresh: false, checking: false };
+  const S = { on: false, o: {}, last: 0, wrote: 0, up: false, locked: false, pane: '', pin: '', pin1: '', msg: '', busy: false, flow: '', dlg: null, back: null, title: null, code: null, waiting: false, eat: 0, keys: 0, fresh: false, checking: false };
   const doc = root.document, html = doc.documentElement;
   // came here from the link in the sign-in email: the token in the address, matched later with the sign-in it became
   const FROM_LINK = (/[#&]access_token=([^&]+)/.exec(root.location.hash) || [])[1] || '';
@@ -287,7 +287,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   function forget() { [K.at, K.bad, K.later, K.set].forEach(k => put(k, null)); sput(K.later, null); S.last = 0; }
   // the sign-in has gone and the sign-in page is drawn: nothing left to cover
   function stop() { S.on = false; S.code = null; watch(false); html.classList.remove('lk-veil'); S.locked = false; uncover(); }
-  const whyNote = () => { const w = sget(K.why); return w === 'tries' ? 'This device was signed out after five wrong PIN tries. Sign in again, then choose a new PIN. Anything waiting to send is still here.' : w === 'forgot' ? 'Sign in again, then choose a new PIN. Anything waiting to send is still here.' : w === 'ended' ? 'This sign-in ended, because a code was typed on another device. Sign in again. Anything waiting to send is still here.' : ''; };
+  const whyNote = () => { const w = sget(K.why); return w === 'tries' ? 'This device was signed out after five wrong PIN tries. Sign in again, then choose a new PIN. Anything waiting to send is still here.' : w === 'forgot' ? 'Sign in again, then choose a new PIN. Anything waiting to send is still here.' : w === 'ended' ? 'This sign-in ended, because a code was typed on another device. Sign in again. Anything waiting to send is still here.' : w === 'gone' ? 'This sign-in has ended. Sign in again to carry on.' : ''; };
   // Typing a code on one device ends every sign-in on the account that hasn't given one. No code can bring such a sign-in back: only a new link does.
   const isEnded = e => !!e && (e.name === 'AuthSessionMissingError' || /^session_(not_found|expired)$/.test(e.code || '') || /session missing|session_id claim/i.test(String(e.message || '')));
   function ended(ctx) { sput(K.why, 'ended'); if (S.up && S.on) { S.code = null; return signOut('ended'); } if (ctx.onEnded) return ctx.onEnded(); location.reload(); }
@@ -338,7 +338,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
 
   /* ───────── hands on the page ───────── */
   function act(name) {
-    if (S.ac && !/^bio(yes)?$/.test(name)) stopBio();
+    if (S.ac && !/^bio(yes)?$/.test(name)) stopBio(); if (S.busy) return;   // a PIN being checked: its answer first
     if (name === 'bio') return bioGo(); if (name === 'pin' || name === 'pinback') { S.msg = ''; return draw('pin'); }
     if (name === 'del') { if (!S.busy && S.pin) { S.pin = S.pin.slice(0, -1); dots(); } return; }
     if (name === 'forgot') return draw('forgot'); if (name === 'forgotgo') { if (navigator.onLine === false) { S.msg = 'No signal. Signing in again needs signal: try when you have it.'; return draw('pin', true); } return signOut('forgot'); }
@@ -354,7 +354,8 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
       if (e.key === 'Escape') return e.preventDefault();
       if (t && t.id === 'lkCode') { if (e.key === 'Enter') { e.preventDefault(); codeGo(); } return; }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (/^[0-9]$/.test(e.key)) { e.preventDefault(); return press(e.key); }
+      // typing that was under way when the cover came up is not a try at the PIN: numbers count after a short pause, and never from a key held down
+      if (/^[0-9]$/.test(e.key)) { e.preventDefault(); const now = performance.now(); if (S.keys && now - S.keys < 700) { S.keys = now; return; } S.keys = 0; return e.repeat ? undefined : press(e.key); }
       if (e.key === 'Backspace') { e.preventDefault(); return act('del'); }
       if (/^(Arrow|Page|Home|End)/.test(e.key) || (e.key === ' ' && !(t && t.closest('button')))) e.preventDefault();
     }
@@ -375,9 +376,10 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   }
   function heard(e) {
     const hand = HAND.includes(e.type); if (hand && html.classList.contains('lk-veil')) look();
-    if (!S.up) { if (hand && touched(e)) { if (e.cancelable && !SCROLL.test(e.type)) e.preventDefault(); e.stopImmediatePropagation(); S.eat = performance.now(); } return; }
-    if (hand && !S.locked && touched(e)) { e.stopImmediatePropagation(); S.eat = performance.now(); return; }
+    if (!S.up) { if (hand && touched(e)) { if (e.cancelable && !SCROLL.test(e.type)) e.preventDefault(); e.stopImmediatePropagation(); S.eat = S.keys = performance.now(); } return; }
+    if (hand && !S.locked && touched(e)) { e.stopImmediatePropagation(); S.eat = S.keys = performance.now(); return; }
     // the touch that brought the cover up ends on it: the rest of that same touch, or a click begun as it came up, never presses a key of the cover
+    if (S.eat && /^(pointerup|touchend)$/.test(e.type)) S.eat = performance.now();   // held for a while: counted from when it lets go
     if ((e.type === 'pointerdown' || e.type === 'keydown') && performance.now() - S.eat > 400) S.eat = 0; else if (S.eat && e.type === 'click' && performance.now() - S.eat < 700) { e.preventDefault(); e.stopImmediatePropagation(); return; }
     const inside = e.target instanceof Node && S.dlg && S.dlg.contains(e.target);
     if (inside || e.type === 'keydown') ours(e);
@@ -427,7 +429,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   }
   root.MRELOCK = {
     start, stop, check, forget, whyNote, codeDue, needCode, codeDone, codeForm: (el, ctx) => { formIn(el, ctx); if (!el._lk) { el._lk = true; ['click', 'input', 'keydown'].forEach(n => el.addEventListener(n, ours)); } const i = el.querySelector('input'); if (i) i.focus({ preventScroll: true }); },
-    boxes, paint, verify, codeWords, isEnded, ended, verified, bioCan, covered: () => S.up, locked: () => S.locked, waiting: () => S.waiting,
+    boxes, paint, verify, codeWords, isEnded, ended, because: w => sput(K.why, w), verified, bioCan, covered: () => S.up, locked: () => S.locked, waiting: () => S.waiting,
     state: () => { const s = settings(); return { set: !!s, bio: !!(s && s.cred), can: canHash() && !!root.HTMLDialogElement }; },
     setUp: () => { S.flow = 'first'; cover('first'); }, change: () => { S.flow = 'change'; cover('now'); }, bioAdd: () => bioAdd(), bioRemove: () => { const s = settings(); if (s) { s.cred = null; save(s); changed(); } },
     lockNow: () => { if (!settings()) return; put(K.at, 0); check(); },
