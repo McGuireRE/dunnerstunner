@@ -5,7 +5,8 @@ Thread "Text sign-up 23Dec". Storyboard: https://claude.ai/artifact/1vVi3fZk7Xbd
 
 Tim's words: 8:25pm "make this an onboarding process of its very own ... stand independently and I can put it out to
 people"; 8:26pm "I also do want that same panel inviting people to do it via the web page as well"; 8:32pm "1-6 as
-recommended. Build it". That is a build only: his "ready" (practice run) and "put it live" are still to come.
+recommended. Build it". Practice run 8:37pm 24 Dec, "Put it live" 9:09pm 24 Dec: LIVE 9:32pm 24 Dec 2026. Main cb072b7 (PR 29), McGuireRE/portal
+d8082e9 (PR 5), 078 = 20261224083158, sales-report version 7 pinned to cb072b7, McGuireRE/dunnerstunner-home b04b9c5 (PR 6).
 
 Live is read only for every builder and reviewer.
 
