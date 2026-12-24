@@ -1440,7 +1440,8 @@
   // copy sealed at look 3 or before keeps the numbered dots along one price line, with no range, exactly as it was sealed (MKT.dots).
   // An on-the-market home with no listing date sits at the appraisal's own date (sealed with it), so the sealed copy draws the same.
   const isoDay = d => { const m = /^(\d{4}-\d{2}-\d{2})/.exec(String(d || '')); return m ? m[1] : ''; };
-  function evidence(ev, f, rec) {
+  // full: { open } gives the price evidence graph alone, at full size, for the viewer (evidenceFull below)
+  function evidence(ev, f, rec, full) {
     const chartRanges = [];
     // 065 (look 11): sold and for-context homes first, then the homes for sale now, so every number below (cards, dots and squares, the
     // figures table, "Comparable N" in the suburb's sales) runs straight through in that order
@@ -1454,7 +1455,8 @@
     const priceOf = c => two && c.status === 'listed' && noPrice(c.method) ? null : c.price;
     const pts = comps.map((c, i) => ({ n: i + 1, price: priceOf(c), status: c.status, label: c.address, when: scat ? whenOf(c) : c.status === 'listed' ? (c.listed_on ? 'listed ' + longDate(c.listed_on) : '') : (c.sold_on ? longDate(c.sold_on) : ''), date: dateOf(c) }));
     const sr = ((f && f.ranges) || []).filter(r => r && +r.low > 0 && +r.high > +r.low);
-    const dots = !window.MKT || !comps.length ? '' : scat ? (two ? window.MKT.scatter(pts, sr, { listed: FOR_SALE }) : window.MKT.scatter(pts, sr)) : window.MKT.dots(pts, chartRanges, { oldWords: OLD_LOOK < 2 });
+    const dots = !window.MKT || !comps.length ? '' : scat ? window.MKT.scatter(pts, sr, Object.assign(two ? { listed: FOR_SALE } : {}, full ? { big: true, open: full.open } : {})) : window.MKT.dots(pts, chartRanges, { oldWords: OLD_LOOK < 2, open: !!(full && full.open) });
+    if (full) return dots;
     const sold = comps.filter(c => c.status !== 'listed'), listed = comps.filter(c => c.status === 'listed');
     const nPrice = comps.filter(c => !(priceOf(c) > 0) || (scat && !dateOf(c))).length;
     const num = c => comps.indexOf(c);
@@ -1489,6 +1491,11 @@
     if (market) h += '<h2>' + esc('The ' + (window.MKT.pickArea(ev.months || [], ev.area) || 'Dunedin') + ' market') + '</h2>' + market;
     h += sub;
     return h ? '<section class="apv-evidence">' + h + '</section>' : '';
+  }
+  // the price evidence graph alone at full size, drawn in the copy's own look (every look, as render does); '' when there is none
+  function evidenceFull(rec, ev, o) {
+    const was = OLD_LOOK; OLD_LOOK = rec && rec.look >= 1 && rec.look < LOOK ? Math.floor(rec.look) : LOOK;
+    try { return evidence(ev, (rec && rec.fields) || {}, rec, o || {}); } finally { OLD_LOOK = was; }
   }
   // the line under "The price evidence at a glance": how many sold, between which prices, since when, and how many are on the market.
   // Only figures the comparables hold; a sale with no price or date is simply not counted in that part.
@@ -1654,7 +1661,7 @@
   // a sealed copy's look: 4 from 045 (the price scatter), 3 from 044, 2 from 043 (the headings about the seller), else 1 (drawn as it was sealed)
   const sealedLook = c => { const n = Math.floor(+((c || {}).look)); return n >= 1 && n <= LOOK ? n : 1; };
   window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
-    vendorComp, VENDOR_COMP, EDGE_TAGS, edgeTag, edgeStep, NEVER_NAMED, NEVER_HELD, neverHeld, HELD_OUT, heldKind, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence,
+    vendorComp, VENDOR_COMP, EDGE_TAGS, edgeTag, edgeStep, NEVER_NAMED, NEVER_HELD, neverHeld, HELD_OUT, heldKind, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence, evidenceFull,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     CLOSER, CLOSER_BLURB_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
     DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt,

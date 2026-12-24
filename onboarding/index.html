@@ -1295,6 +1295,28 @@ body.apv-present main { max-width: 760px; padding-bottom: 48px; }
 .lbx-prev { left: 8px; } .lbx-next { right: 8px; }
 @media (max-width: 600px) { .lbx-prev, .lbx-next { top: auto; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); transform: none; } .lbx { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); } }
 @media print { .lbx { display: none !important; } }
+/* a chart in the viewer (December 2026): on a panel in the page's own colours, the whole screen on a phone, a large panel on a laptop */
+.lbx-panel[hidden], .lbx-fig[hidden] { display: none; }
+.lbx-panel { background: var(--bg); color: var(--ink); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; }
+.lbx-panel:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.lbx.chart { padding: 0; background: rgba(12, 11, 10, .8); }
+.lbx.chart .lbx-top { background: var(--bg); box-sizing: border-box; top: 0; height: calc(56px + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px); }
+.lbx.chart .lbx-at { color: var(--ink); }
+.lbx.chart .lbx-btn { color: var(--ink); background: var(--surface); border-color: var(--muted); }
+.lbx.chart .lbx-btn:focus-visible { outline-color: var(--accent); }
+.lbx.chart .lbx-prev, .lbx.chart .lbx-next { top: auto; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); transform: none; }
+.lbx.chart .lbx-panel { position: absolute; top: calc(56px + env(safe-area-inset-top, 0px)); bottom: 0; left: 0; right: 0; padding: 0 16px calc(76px + env(safe-area-inset-bottom, 0px)); }
+.lbx.chart .lbx-panel h2 { font-size: 26px; margin: 0 0 4px; }
+.lbx-sub { font-size: 15px; color: var(--muted); max-width: 44em; }
+.lbx-chart .mk-fig { border: 0 !important; padding: 0 !important; margin: 0 !important; background: none !important; }
+.lbx-chart .mk-fig figcaption { display: none; }
+.lbx-chart .mk-bands { gap: 12px; margin-top: 12px; }
+.lbx-chart .mk-band { font-size: 16px; grid-template-columns: minmax(0, 9em) minmax(0, 1fr) auto; }
+.lbx-chart .mk-band-bar { height: 26px; }
+.mk-big .mk-v.w { display: none; }
+@media (min-width: 700px) { .mk-big .mk-v.n { display: none; } .mk-big .mk-v.w { display: block; } }
+@media (min-width: 700px) { .lbx.chart .lbx-top { background: none; } .lbx.chart .lbx-at { color: #FFFFFF; } .lbx.chart .lbx-prev, .lbx.chart .lbx-next { top: 50%; bottom: auto; transform: translateY(-50%); } }
+@media (min-width: 700px) { .lbx.chart .lbx-panel { position: static; width: min(1100px, calc(100vw - 144px)); max-height: calc(100vh - 80px); margin-top: 32px; padding: 24px 32px 28px; border-radius: 14px; } .lbx.chart .lbx-panel h2 { font-size: 30px; } }
 /* the charts (market-core.js): marks wear the page's colours, text wears text colours */
 .mk-fig { margin: 12px 0 18px; padding: 14px 14px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; break-inside: avoid; }
 .mk-fig figcaption strong { display: block; font-size: 16.5px; }
@@ -1616,6 +1638,18 @@ body:has(#apvPage .apv-doc) { overflow-x: clip; }
 /* the charts: each its own card, the sample's colours (sales in ink, the asking price an open dot, the range a soft band) */
 .apv-doc .mk-fig { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin: 14px 0; }
 .apv-doc .apv-card .mk-fig { border: 0; padding: 0; margin: 0; background: none; }
+/* a chart that opens full size: its corner button (never on paper, nor in the saved sealed copy) */
+@media screen {
+  .apv-doc .mk-canopen { position: relative; }
+  .apv-doc .mk-report .mk-canopen { cursor: zoom-in; }
+  .apv-doc .mk-report .mk-canopen .mk-table { cursor: auto; }
+  .apv-doc .mk-canopen figcaption { padding-right: 40px; }
+  .apv-doc .apv-card.mk-canopen { padding-top: 54px; }
+  .apv-doc .mk-open { position: absolute; top: 6px; right: 6px; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+  .apv-doc .mk-open svg { width: 18px; height: 18px; }
+  .apv-doc .mk-open:hover { border-color: var(--muted); }
+  .apv-doc .mk-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+}
 .apv-doc .mk-fig figcaption strong { font-size: 17px; font-weight: 600; margin-bottom: 4px; }
 .apv-doc .mk-fig figcaption span { font-size: 14.5px; margin-bottom: 8px; }
 .mk-dots .mk-v.w { display: none; }
@@ -8574,11 +8608,13 @@ window.JOURNEY_MEDIA_HINTS = {
 
 </script>
 <script>
-// A shared photo viewer (Tim, 30 November 2026: "click a photo to open a carousel overlay"), built once so any page can use it. Behaviour
+// A shared photo and chart viewer (Tim, 30 November 2026: "click a photo to open a carousel overlay"), built once so any page can use it. Behaviour
 // only: it reads photos already on the page and never changes what is saved or sealed. Its look is in styles.html (.lbx).
 //
 //   LBX.open({ items, start, label, opener, onClose })   opens full screen over the page at items[start]
-//        items: [{ src, alt, caption }]; label: the dialog's name for a screen reader; opener: where focus goes back to on close;
+//        items: [{ src, alt, caption }] for photos, or [{ title, sub, html }] for charts (Tim, December 2026: "charts open full size"):
+//        html(wide) gives the chart's own drawing (market-core.js), shown on a panel in the page's own colours, its panelClass the class
+//        that page's drawing is styled under; a wide panel on a laptop, the whole screen on a phone. label: the dialog's name for a screen reader; opener: where focus goes back to on close;
 //        onClose(i): told the photo last shown
 //   LBX.close()                                          closes it (focus goes back to the opener)
 //   LBX.go(d)                                            moves d photos on (wraps round at either end)
@@ -8598,6 +8634,7 @@ window.JOURNEY_MEDIA_HINTS = {
     box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
     box.innerHTML = '<div class="lbx-top"><span class="lbx-at" aria-live="polite"></span><button type="button" class="lbx-btn lbx-x" aria-label="Close">×</button></div>'
       + '<figure class="lbx-fig"><div class="lbx-stage"><img class="lbx-img" alt=""></div><figcaption class="lbx-cap"></figcaption></figure>'
+      + '<div class="lbx-panel" hidden></div>'
       + '<button type="button" class="lbx-btn lbx-prev" aria-label="Previous photo">‹</button><button type="button" class="lbx-btn lbx-next" aria-label="Next photo">›</button>';
     document.body.appendChild(box);
     box.addEventListener('click', e => {
@@ -8605,8 +8642,8 @@ window.JOURNEY_MEDIA_HINTS = {
       if (t.closest('.lbx-x')) return close();
       if (t.closest('.lbx-prev')) return go(-1);
       if (t.closest('.lbx-next')) return go(1);
-      // a click outside the photo (and outside its caption and controls) closes it
-      if (!t.closest('.lbx-img, .lbx-cap, .lbx-at')) close();
+      // a click outside the photo or the chart's panel (and outside its caption and controls) closes it
+      if (!t.closest('.lbx-img, .lbx-cap, .lbx-at, .lbx-panel')) close();
     });
     // swipe: a mostly sideways move of 40 px or more moves one photo; a tap is left to the click above
     let x0 = null, y0 = null;
@@ -8617,8 +8654,8 @@ window.JOURNEY_MEDIA_HINTS = {
       if (e.key === 'Escape') { e.preventDefault(); close(); return; }
       if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); return; }
       if (e.key === 'ArrowRight') { e.preventDefault(); go(1); return; }
-      if (e.key === 'Tab') {   // focus stays inside: the buttons that show, in order
-        const f = [...box.querySelectorAll('.lbx-btn')].filter(b => !b.hidden && b.offsetParent !== null);
+      if (e.key === 'Tab') {   // focus stays inside: the buttons that show, and a chart's panel (so the arrow keys can scroll it) and its table, in order
+        const f = [...box.querySelectorAll('.lbx-btn, .lbx-panel, .lbx-panel summary')].filter(b => !b.hidden && b.offsetParent !== null);
         if (!f.length) return; const i = f.indexOf(document.activeElement);
         e.preventDefault(); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
       }
@@ -8627,18 +8664,25 @@ window.JOURNEY_MEDIA_HINTS = {
     document.addEventListener('focusin', e => { if (st && !box.contains(e.target)) box.querySelector('.lbx-x').focus(); });
   }
   function show() {
-    const it = st.items[st.i], n = st.items.length, img = box.querySelector('.lbx-img');
-    img.src = it.src; img.alt = it.alt || '';
+    const it = st.items[st.i], n = st.items.length, img = box.querySelector('.lbx-img'), pan = box.querySelector('.lbx-panel'), ch = !!it.html, what = ch ? 'chart' : 'photo';
+    box.classList.toggle('chart', ch); pan.hidden = !ch; box.querySelector('.lbx-fig').hidden = ch;
+    if (ch) {
+      img.removeAttribute('src'); img.alt = ''; pan.className = 'lbx-panel' + (st.panelClass ? ' ' + st.panelClass : ''); pan.tabIndex = 0; pan.innerHTML = '';
+      const h = document.createElement('h2'); h.textContent = it.title || ''; pan.setAttribute('aria-label', it.title || 'Chart'); pan.setAttribute('role', 'region'); pan.appendChild(h);
+      if (it.sub) { const s = document.createElement('p'); s.className = 'lbx-sub'; s.textContent = it.sub; pan.appendChild(s); }
+      const d = document.createElement('div'); d.className = 'lbx-chart'; d.innerHTML = typeof it.html === 'function' ? it.html(window.innerWidth >= 700) : it.html; pan.appendChild(d); pan.scrollTop = 0;
+    } else { pan.innerHTML = ''; img.src = it.src; img.alt = it.alt || ''; }
+    box.querySelector('.lbx-prev').setAttribute('aria-label', 'Previous ' + what); box.querySelector('.lbx-next').setAttribute('aria-label', 'Next ' + what);
     box.querySelector('.lbx-cap').textContent = it.caption || '';
     box.querySelector('.lbx-at').textContent = n > 1 ? (st.i + 1) + ' of ' + n : '';
     box.querySelectorAll('.lbx-prev, .lbx-next').forEach(b => { b.hidden = n < 2; });
     box.dataset.i = String(st.i);
   }
   function open(o) {
-    const items = ((o && o.items) || []).filter(x => x && x.src); if (!items.length) return false;
+    const items = ((o && o.items) || []).filter(x => x && (x.src || x.html)); if (!items.length) return false;
     if (!box) build();
     if (st) close(true);
-    st = { items, i: Math.max(0, Math.min(items.length - 1, +o.start || 0)), opener: o.opener || document.activeElement, onClose: o.onClose, overflow: document.documentElement.style.overflow };
+    st = { items, i: Math.max(0, Math.min(items.length - 1, +o.start || 0)), panelClass: o.panelClass || '', opener: o.opener || document.activeElement, onClose: o.onClose, overflow: document.documentElement.style.overflow };
     box.setAttribute('aria-label', o.label || 'Photos');
     show(); box.hidden = false;
     document.documentElement.style.overflow = 'hidden';   // the page behind stays where it is
@@ -8646,10 +8690,10 @@ window.JOURNEY_MEDIA_HINTS = {
     box.querySelector('.lbx-x').focus();
     return true;
   }
-  function go(d) { if (!st) return; const n = st.items.length; st.i = ((st.i + d) % n + n) % n; show(); }
+  function go(d) { if (!st || st.items.length < 2) return; const n = st.items.length; st.i = ((st.i + d) % n + n) % n; show(); }
   function close(quiet) {
     if (!st) return; const s = st; st = null;
-    box.hidden = true; document.documentElement.style.overflow = s.overflow || ''; document.documentElement.classList.remove('lbx-on');
+    box.hidden = true; box.querySelector('.lbx-panel').innerHTML = ''; document.documentElement.style.overflow = s.overflow || ''; document.documentElement.classList.remove('lbx-on');
     if (!quiet && s.opener && s.opener.focus && document.contains(s.opener)) s.opener.focus({ preventScroll: true });
     if (typeof s.onClose === 'function') try { s.onClose(s.i); } catch (_) { }
   }
@@ -9145,6 +9189,8 @@ window.JOURNEY_MEDIA_HINTS = {
 //                                   The months come through the database reader market_report_months (064): the stored monthly figures,
 //                                   with the middle half of sales and the price bands worked out from the Sales library's home sales
 //                                   where a month has none of its own (marked spread_from / bands_from 'library'); the source line says so.
+//   MKT.full(key, months, o)        one of the report's four charts at full size, for the viewer (lightbox-core.js): key median, days_to_sell,
+//                                   sales or bands; o { area, open } (open: its figures table starts open)
 //   MKT.pickArea(months, prefer)    the area to chart (Tim's choice, else Dunedin, else the area with most months)
 //   MKT.lastYear(months, area)      that area's months, oldest first, the latest twelve
 //   MKT.yearSales(rows, o)          a year of sales in an area (068, the Dunedin Sales Report): price up the side, date along the bottom,
@@ -9170,10 +9216,12 @@ window.JOURNEY_MEDIA_HINTS = {
   // a bar with rounded top corners (4 px), standing on the baseline
   const bar = (x, y, w, h, cls, title) => { h = Math.max(0, h); const r = Math.min(4, w / 2, h);
     return '<path class="' + cls + '" d="M' + x + ',' + (y + h) + 'V' + (y + r) + 'Q' + x + ',' + y + ' ' + (x + r) + ',' + y + 'H' + (x + w - r) + 'Q' + (x + w) + ',' + y + ' ' + (x + w) + ',' + (y + r) + 'V' + (y + h) + 'Z"><title>' + esc(title) + '</title></path>'; };
-  const table = (head, rows) => '<details class="mk-table"><summary>See the figures</summary><table class="apv-tbl"><thead><tr>' + head.map(h => '<th scope="col">' + esc(h) + '</th>').join('') + '</tr></thead><tbody>'
+  const table = (head, rows, open) => '<details class="mk-table"' + (open ? ' open' : '') + '><summary>See the figures</summary><table class="apv-tbl"><thead><tr>' + head.map(h => '<th scope="col">' + esc(h) + '</th>').join('') + '</tr></thead><tbody>'
     + rows.map(r => '<tr>' + r.map((c, j) => '<td data-h="' + esc(head[j]) + '">' + esc(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table></details>';
   const W = 340;   // the drawing's own width; it scales to its box
+  const dayMs = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null; };
 
+  // <appraisal only> (build.py leaves each part marked so out of the Dunedin Sales Report's page, which never draws it)
   /* ───────── price evidence at a glance ───────── */
   // points: [{ n, price, status: sold|listed|context, label, when }]; ranges: [{ option, low, high }]
   const STATUS = { sold: 'Sold', listed: 'On the market', context: 'For context only, not comparable' };   // the same words as the cards
@@ -9209,7 +9257,7 @@ window.JOURNEY_MEDIA_HINTS = {
     const legend = '<p class="mk-legend">' + used.map(s => '<span><i class="mk-key ' + s + '"></i>' + esc(STATUS[s]) + '</span>').join('') + (rs.length ? '<span><i class="mk-key range"></i>' + (old ? (rs.length > 1 ? 'My ranges, shaded' : 'My range, shaded') : rs.length > 1 ? 'The ranges' : 'The range') + '</span>' : '') + '</p>';
     return '<figure class="mk-fig mk-dots" role="img" aria-label="Each comparable\'s price as a numbered dot' + (rs.length ? (old ? ', with my range shaded' : rs.length > 1 ? ', with the ranges shaded' : ', with the range shaded') : '') + '">'
       + draw(W, 'n') + draw(760, 'w') + legend
-      + table(['No.', 'Comparable', 'Price', 'Status'], pts.map(p => [String(p.n), p.label || '', dollars(p.price), STATUS[STATUS[p.status] ? p.status : 'sold']])) + '</figure>';
+      + table(['No.', 'Comparable', 'Price', 'Status'], pts.map(p => [String(p.n), p.label || '', dollars(p.price), STATUS[STATUS[p.status] ? p.status : 'sold']]), o && o.open) + '</figure>';
   }
 
   /* ───────── price evidence as a scatter (look 4) ───────── */
@@ -9220,23 +9268,23 @@ window.JOURNEY_MEDIA_HINTS = {
   // sits within the range: the range is the market evidence, never "my range". No range set: no shading and no label.
   // points: [{ n, price, status: sold|listed|context, label, when, date: 'YYYY-MM-DD' }]; ranges: [{ key, option, low, high }]
   const SHAPE = { sold: 'round dots', listed: 'squares', context: 'diamonds' };
-  const dayMs = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null; };
+  // o.big: the same chart taller, with more price lines, for the viewer (lightbox-core.js); o.open: its figures table starts open.
   // o (065, appraisal look 11): { listed: 'For sale now' }, the words for a listed home in the key, the table and the descriptions. With
   // no o, every word is as before (a copy sealed at look 10 or below draws exactly as it did).
   function scatter(points, ranges, o) {
     const pts = (points || []).filter(p => p && +p.price > 0 && dayMs(p.date) != null), rs = (ranges || []).filter(r => r && +r.low > 0 && +r.high > +r.low);
     if (!pts.length) return '';
     const STATUS = o && o.listed ? Object.assign({}, STATUS_W, { listed: o.listed }) : STATUS_W;
-    const stOf = p => STATUS[p.status] ? p.status : 'sold';
+    const stOf = p => STATUS[p.status] ? p.status : 'sold', big = !!(o && o.big);
     const vals = pts.map(p => +p.price).concat(...rs.map(r => [+r.low, +r.high]));
     let lo = Math.min(...vals), hi = Math.max(...vals); const pad = Math.max((hi - lo) * 0.1, hi * 0.03); lo = Math.max(0, lo - pad); hi += pad;
     const ds = pts.map(p => dayMs(p.date)); let d0 = Math.min(...ds), d1 = Math.max(...ds);
     const dpad = Math.max((d1 - d0) * 0.06, 20 * 864e5); d0 -= dpad; d1 += dpad;
     const draw = (Wd, cls) => {
-      const wide = Wd > 500, L = wide ? 58 : 50, R = Wd - 14, T = 12, H = wide ? 300 : 236, B = H - 30, rad = wide ? 11 : 10;
+      const wide = Wd > 500, L = wide ? 58 : 50, R = Wd - 14, T = 12, H = big ? (wide ? 440 : 420) : wide ? 300 : 236, B = H - 30, rad = wide ? 11 : 10;
       const x = t => L + (t - d0) / (d1 - d0) * (R - L), y = v => B - (v - lo) / (hi - lo) * (B - T);
       // the price lines up the side
-      const yt = ticks(lo, hi, wide ? 5 : 4).filter(v => v >= lo && v <= hi);
+      const yt = ticks(lo, hi, big ? 7 : wide ? 5 : 4).filter(v => v >= lo && v <= hi);
       const grid = yt.map(v => '<line class="mk-grid" x1="' + L + '" x2="' + R + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"/><text class="mk-tick" x="' + (L - 6) + '" y="' + (y(v) + 4).toFixed(1) + '" text-anchor="end">' + esc(short(v)) + '</text>').join('');
       // the months along the bottom: every 1, 2, 3, 6 or 12 months, so the labels never collide
       const a = new Date(d0), b = new Date(d1), m0 = a.getUTCFullYear() * 12 + a.getUTCMonth() + 1, m1 = b.getUTCFullYear() * 12 + b.getUTCMonth();
@@ -9269,7 +9317,7 @@ window.JOURNEY_MEDIA_HINTS = {
       + (rs.length === 1 ? ' The range, ' + dollars(rs[0].low) + ' to ' + dollars(rs[0].high) + ', is shaded across the chart.' : rs.length ? ' The ranges are shaded across the chart: ' + rs.map((r, i) => (r.option || 'Range ' + (i + 1)) + ', ' + dollars(r.low) + ' to ' + dollars(r.high)).join('; ') + '.' : '');
     const legend = '<p class="mk-legend">' + used.map(s => '<span><i class="mk-key ' + s + ' mk-shape-key"></i>' + esc(STATUS[s]) + '</span>').join('') + (rs.length ? '<span><i class="mk-key range"></i>' + (rs.length > 1 ? 'The ranges' : 'The range') + '</span>' : '') + '</p>';
     return '<figure class="mk-fig mk-dots mk-scatter">' + draw(W, 'n') + draw(760, 'w') + legend
-      + table(['No.', 'Comparable', 'Price', 'Date', 'Status'], pts.slice().sort((p, q) => (+p.n || 0) - (+q.n || 0)).map(p => [String(p.n), p.label || '', dollars(p.price), p.when || longDate(p.date), STATUS[stOf(p)]])) + '</figure>';
+      + table(['No.', 'Comparable', 'Price', 'Date', 'Status'], pts.slice().sort((p, q) => (+p.n || 0) - (+q.n || 0)).map(p => [String(p.n), p.label || '', dollars(p.price), p.when || longDate(p.date), STATUS[stOf(p)]]), o && o.open) + '</figure>';
   }
 
   /* ───────── the market report ───────── */
@@ -9297,6 +9345,11 @@ window.JOURNEY_MEDIA_HINTS = {
   const every = n => n > 8 ? 3 : n > 5 ? 2 : 1;
   function yAxis(lo, hi, y, fmt) { return ticks(lo, hi, 3).filter(v => v >= lo && v <= hi).map(v => '<line class="mk-grid" x1="44" x2="' + (W - 8) + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"/><text class="mk-tick" x="40" y="' + (y(v) + 4).toFixed(1) + '" text-anchor="end">' + esc(fmt(v)) + '</text>').join(''); }
   function xLabels(ms, X, yb) { const k = every(ms.length); return ms.map((m, i) => (i % k === (ms.length - 1) % k) ? '<text class="mk-tick" x="' + X(i).toFixed(1) + '" y="' + yb + '" text-anchor="middle">' + esc(monthShort(m.month)) + '</text>' : '').join(''); }
+  // what the small charts and their full-size drawings (full) share: the key, the figures tables, the bar charts' titles and units
+  const MEDIAN_KEY = '<p class="mk-legend"><span><i class="mk-key line"></i>Median</span><span><i class="mk-key spread"></i>Middle half of sales</span></p>';
+  const medianTable = (ms, open) => table(['Month', 'Median', 'Lower end', 'Upper end'], ms.map(m => m.missing ? [monthName(m.month), 'No figures', '', ''] : [monthName(m.month), m.median ? dollars(m.median) : '', m.lower_quartile ? dollars(m.lower_quartile) : '', m.upper_quartile ? dollars(m.upper_quartile) : '']), open);
+  const barTable = (ms, key, o, open) => table(['Month', o.title], ms.map(m => [monthName(m.month), m.missing ? 'No figures' : m[key] != null ? o.fmt(m[key]) : '']), open);
+  const BARS = { days_to_sell: { title: 'Days to sell', fmt: v => Math.round(v) + ' days' }, sales: { title: 'Homes sold each month', fmt: v => Math.round(v) + ' sold' } };
   function medianChart(ms, ranges) {
     const pts = ms.map((m, i) => ({ i, m })).filter(o => +o.m.median > 0); if (pts.length < 2) return '';
     const H = 190, T = 14, B = H - 30, X = xs(ms.length);
@@ -9313,10 +9366,10 @@ window.JOURNEY_MEDIA_HINTS = {
     const lab = '<text class="mk-val" x="' + Math.min(W - 12, X(last.i)).toFixed(1) + '" y="' + (y(+last.m.median) - 10).toFixed(1) + '" text-anchor="end">' + esc(short(last.m.median)) + '</text>';
     const refs = ref ? [+ref.low, +ref.high].map(v => '<line class="mk-ref" x1="44" x2="' + (W - 8) + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"><title>' + esc('My range: ' + dollars(ref.low) + ' to ' + dollars(ref.high)) + '</title></line>').join('')
       + '<text class="mk-ref-lab" x="' + (W - 8) + '" y="' + (y(+ref.high) - 5).toFixed(1) + '" text-anchor="end">My range</text>' : '';
-    const legend = '<p class="mk-legend"><span><i class="mk-key line"></i>Median</span><span><i class="mk-key spread"></i>Middle half of sales</span>' + (ref ? '<span><i class="mk-key ref"></i>My range</span>' : '') + '</p>';
+    const legend = ref ? MEDIAN_KEY.replace('</p>', '<span><i class="mk-key ref"></i>My range</span></p>') : MEDIAN_KEY;
     return '<figure class="mk-fig" data-chart="median"><figcaption><strong>Median sale price, and the spread around it</strong><span>The line is the median each month; the shading is the middle half of sales (the spread).</span></figcaption>'
       + '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Median sale price by month, with the spread shaded">' + yAxis(lo, hi, y, short) + band + refs + line + marks + lab + xLabels(ms, X, H - 10) + '</svg>' + legend
-      + table(['Month', 'Median', 'Lower end', 'Upper end'], ms.map(m => m.missing ? [monthName(m.month), 'No figures', '', ''] : [monthName(m.month), m.median ? dollars(m.median) : '', m.lower_quartile ? dollars(m.lower_quartile) : '', m.upper_quartile ? dollars(m.upper_quartile) : ''])) + '</figure>';
+      + medianTable(ms) + '</figure>';
   }
   function barChart(ms, key, o) {
     const pts = ms.map((m, i) => ({ i, m, v: m[key] })).filter(p => !p.m.missing && p.v != null && isFinite(+p.v)); if (pts.length < 2) return '';
@@ -9327,10 +9380,10 @@ window.JOURNEY_MEDIA_HINTS = {
     const lab = '<text class="mk-val" x="' + X(last.i).toFixed(1) + '" y="' + (y(+last.v) - 5).toFixed(1) + '" text-anchor="middle">' + esc(o.fmt(last.v)) + '</text>';
     return '<figure class="mk-fig" data-chart="' + esc(key) + '"><figcaption><strong>' + esc(o.title) + '</strong><span>' + esc(o.sub) + '</span></figcaption>'
       + '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="' + esc(o.title) + ' by month">' + yAxis(0, hi, y, v => String(Math.round(v))) + '<line class="mk-axis" x1="44" x2="' + (W - 8) + '" y1="' + B + '" y2="' + B + '"/>' + bars + lab + xLabels(ms, X, H - 10) + '</svg>'
-      + table(['Month', o.title], ms.map(m => [monthName(m.month), m.missing ? 'No figures' : m[key] != null ? o.fmt(m[key]) : ''])) + '</figure>';
+      + barTable(ms, key, o) + '</figure>';
   }
   // price bands: how many homes sold in each band, latest month with bands; the bands the vendor's range touches are marked
-  function bandsChart(m, ranges) {
+  function bandsChart(m, ranges, open) {
     const bs = ((m && m.bands) || []).filter(b => b && isFinite(+b.count)); if (!bs.length) return '';
     const rs = (ranges || []).filter(r => r && +r.low > 0 && +r.high > +r.low), peak = Math.max(1, ...bs.map(b => +b.count));
     const lo = b => +b.from > 0, hi = b => b.to != null && +b.to > 0;
@@ -9338,7 +9391,40 @@ window.JOURNEY_MEDIA_HINTS = {
     const touches = b => rs.some(r => (!hi(b) || +r.low < +b.to) && (!lo(b) || +r.high > +b.from));
     return '<figure class="mk-fig" data-chart="bands"><figcaption><strong>Where sales landed</strong><span>Homes sold in each price band, ' + esc(monthName(m.month)) + '.' + (rs.length ? ' My range is marked.' : '') + '</span></figcaption>'
       + '<div class="mk-bands">' + bs.map(b => { const on = touches(b); return '<div class="mk-band' + (on ? ' on' : '') + '" title="' + esc(label(b) + ': ' + b.count + ' sold') + '"><span class="mk-band-lab">' + esc(label(b)) + '</span><span class="mk-band-bar"><i style="width:' + Math.max(2, Math.round(+b.count / peak * 100)) + '%"></i></span><span class="mk-band-n">' + esc(b.count) + (on ? ' <em>My range</em>' : '') + '</span></div>'; }).join('') + '</div>'
-      + table(rs.length ? ['Price band', 'Homes sold', 'My range'] : ['Price band', 'Homes sold'], bs.map(b => rs.length ? [label(b), String(b.count), touches(b) ? 'Yes' : ''] : [label(b), String(b.count)])) + '</figure>';
+      + table(rs.length ? ['Price band', 'Homes sold', 'My range'] : ['Price band', 'Homes sold'], bs.map(b => rs.length ? [label(b), String(b.count), touches(b) ? 'Yes' : ''] : [label(b), String(b.count)]), open) + '</figure>';
+  }
+  /* ───────── the report's charts at full size (the viewer, December 2026) ───────── */
+  // Drawn twice, as the price evidence is: a tall narrow drawing for a phone and a wide one for a bigger screen (CSS shows one), so the
+  // words keep their size. The median runs from $0 to at least $1.5M, higher only when a month's upper end (or median) passes it, and
+  // the wide drawing labels every month and every figure. The small charts on the page stay close-up, exactly as they were.
+  function full(key, months, o) {
+    o = o || {}; const ms = lastYear(months, pickArea(months, o.area)); if (!ms.length) return '';
+    if (key === 'bands') { const m = ms.slice().reverse().find(x => (x.bands || []).length); return m ? bandsChart(m, [], o.open) : ''; }
+    const med = key === 'median', bars = med ? null : BARS[key]; if (!med && !bars) return '';
+    const val = m => m.missing || m[key] == null || !isFinite(+m[key]) || (med && !(+m[key] > 0)) ? null : +m[key];
+    const pts = ms.map((m, i) => ({ i, m, v: val(m) })).filter(p => p.v != null); if (pts.length < 2) return '';
+    const spread = med ? pts.filter(p => +p.m.lower_quartile > 0 && +p.m.upper_quartile > 0) : [];
+    const top = med ? Math.max(1500000, Math.ceil(Math.max(...pts.map(p => Math.max(p.v, +p.m.upper_quartile || 0))) / 250000) * 250000) : Math.max(1, ...pts.map(p => p.v)) * 1.12;
+    const step = top > 3000000 ? 500000 : 250000, tk = med ? Array.from({ length: Math.floor(top / step) + 1 }, (_, i) => i * step) : ticks(0, top, 5).filter(v => v <= top);
+    const fmt = med ? v => (v ? short(v) : '$0') : v => String(Math.round(v)), n = ms.length;
+    const draw = (Wd, Ht, L, cls) => {
+      const wide = cls === 'w', R = Wd - 12, T = 20, B = Ht - 34, y = v => B - v / top * (B - T), slot = (R - L) / n, X = i => L + slot * (i + 0.5), last = pts[pts.length - 1];
+      const grid = tk.map(v => '<line class="mk-grid" x1="' + L + '" x2="' + R + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"/><text class="mk-tick" x="' + (L - 7) + '" y="' + (y(v) + 4).toFixed(1) + '" text-anchor="end">' + esc(fmt(v)) + '</text>').join('');
+      // every month on the wide drawing (the year under the first and each January); every second one, counted from the latest, on a phone
+      const labs = ms.map((m, i) => (wide || i % 2 === (n - 1) % 2) ? '<text class="mk-tick mk-month" x="' + X(i).toFixed(1) + '" y="' + (B + 18) + '" text-anchor="middle">' + esc(monthShort(m.month)) + '</text>'
+        + (wide && (i === 0 || ym(m.month).m === 1) ? '<text class="mk-tick" x="' + X(i).toFixed(1) + '" y="' + (B + 32) + '" text-anchor="middle">' + ym(m.month).y + '</text>' : '') : '').join('');
+      const at = (p, k) => X(p.i).toFixed(1) + ',' + y(k ? +p.m[k] : p.v).toFixed(1);
+      let g;
+      if (med) {
+        g = runs(spread).filter(r => r.length >= 2).map(r => '<path class="mk-spread" d="M' + r.map(p => at(p, 'upper_quartile')).join('L') + 'L' + r.slice().reverse().map(p => at(p, 'lower_quartile')).join('L') + 'Z"><title>The middle half of sales each month (the lower to the upper end)</title></path>').join('')
+          + runs(pts).filter(r => r.length >= 2).map(r => '<path class="mk-line" d="M' + r.map(p => at(p)).join('L') + '"/>').join('')
+          + pts.map(p => '<circle class="mk-pt" cx="' + X(p.i).toFixed(1) + '" cy="' + y(p.v).toFixed(1) + '" r="' + (wide ? 5 : 4) + '"><title>' + esc(monthName(p.m.month) + ': median ' + dollars(p.v) + (spread.includes(p) ? ', middle half ' + dollars(p.m.lower_quartile) + ' to ' + dollars(p.m.upper_quartile) : '')) + '</title></circle>').join('');
+      } else { const bw = +(slot * (wide ? 0.62 : 0.68)).toFixed(1); g = pts.map(p => bar(+(X(p.i) - bw / 2).toFixed(1), +y(p.v).toFixed(1), bw, +(B - y(p.v)).toFixed(1), 'mk-bar' + (p === last ? ' last' : ''), monthName(p.m.month) + ': ' + bars.fmt(p.v))).join(''); }
+      const vals = pts.filter(p => wide || p === last).map(p => '<text class="mk-val" x="' + (wide ? X(p.i) : Math.min(R, X(p.i) + slot / 2)).toFixed(1) + '" y="' + (y(p.v) - (med ? 11 : 6)).toFixed(1) + '" text-anchor="' + (wide ? 'middle' : 'end') + '">' + esc(med ? short(p.v) : wide ? String(Math.round(p.v)) : bars.fmt(p.v)) + '</text>').join('');
+      const words = med ? 'Median sale price by month, with the middle half of sales shaded, on a price scale from $0 to ' + short(top) : bars.title + ' by month';
+      return '<svg class="mk-v ' + cls + '" viewBox="0 0 ' + Wd + ' ' + Ht + '" width="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="' + esc(words) + '">' + grid + '<line class="mk-axis" x1="' + L + '" x2="' + R + '" y1="' + B + '" y2="' + B + '"/>' + g + vals + labs + '</svg>';
+    };
+    return '<figure class="mk-fig mk-big" data-chart="' + esc(key) + '">' + draw(360, 430, med ? 50 : 34, 'n') + draw(900, 470, med ? 62 : 44, 'w') + (med ? MEDIAN_KEY : '') + (med ? medianTable(ms, o.open) : barTable(ms, key, bars, o.open)) + '</figure>';
   }
   // months: rows of market_months; ranges: the appraisal's fields.ranges; o: { area, title }
   const SOURCES = { reinz: 'REINZ', other: 'other published figures' };
@@ -9366,8 +9452,8 @@ window.JOURNEY_MEDIA_HINTS = {
     const lede = latest.median ? 'In ' + monthName(latest.month) + ' the median sale price in ' + area + ' was ' + dollars(latest.median)
       + (latest.sales != null ? ', from ' + latest.sales + ' sales' : '') + (latest.days_to_sell != null ? ', and homes took ' + latest.days_to_sell + ' days to sell at the median' : '') + '.' : '';
     const charts = medianChart(ms, ranges)
-      + barChart(ms, 'days_to_sell', { title: 'Days to sell', sub: 'The median number of days from listing to sale.', fmt: v => Math.round(v) + ' days' })
-      + barChart(ms, 'sales', { title: 'Homes sold each month', sub: 'How many homes sold in ' + area + '.', fmt: v => Math.round(v) + ' sold' })
+      + barChart(ms, 'days_to_sell', Object.assign({ sub: 'The median number of days from listing to sale.' }, BARS.days_to_sell))
+      + barChart(ms, 'sales', Object.assign({ sub: 'How many homes sold in ' + area + '.' }, BARS.sales))
       + (withBands ? bandsChart(withBands, ranges) : '');
     if (!lede && !charts) return '';   // no figure to show: no report at all, not an empty one (Tim, 28 November 2026)
     // the sample's row of tiles: the latest month's figures, each only when it is there (the sample's year-on-year lines need two
@@ -9382,6 +9468,7 @@ window.JOURNEY_MEDIA_HINTS = {
       + '<div class="mk-grid">' + charts + '</div>'
       + '<p class="apv-note mk-src">Source: ' + esc(srcs.join(' and ')) + ', figures to ' + esc(monthName(latest.month)) + (got ? ', gathered ' + esc(longDate(got)) : '') + '.' + libNote(ms, withBands, area) + '</p></div>';
   }
+  // </appraisal only>
   /* ───────── a year of sales (068, the Dunedin Sales Report) ───────── */
   // rows: [{ id, price, date ('YYYY-MM-DD'), label, on }]: every sale in an area over a year, price up the side and date along the
   // bottom; the chosen sales (on) in the accent, the rest quiet. o: { from, to } the window's first and last days; o.shade: { from }
@@ -9424,7 +9511,10 @@ window.JOURNEY_MEDIA_HINTS = {
     const legend = '<p class="mk-legend"><span><i class="mk-key on"></i>' + esc(o.onWords || 'Picked out') + '</span><span><i class="mk-key dot"></i>' + esc(o.restWords || 'Every other sale') + '</span><span>Tap a dot for the sale</span></p>';
     return '<figure class="mk-fig mk-dots mk-year">' + draw(W, 'n') + draw(760, 'w') + legend + '</figure>';
   }
-  window.MKT = { dots, scatter, SHAPE, report, pickArea, lastYear, ticks, short, monthName, longDate, STATUS, SOURCES, yearSales };
+  window.MKT = { ticks, short, monthName, longDate, yearSales };
+  // <appraisal only>
+  Object.assign(window.MKT, { dots, scatter, SHAPE, report, full, pickArea, lastYear, STATUS, SOURCES });
+  // </appraisal only>
 })();
 
 </script>
@@ -10871,7 +10961,8 @@ window.JOURNEY_MEDIA_HINTS = {
   // copy sealed at look 3 or before keeps the numbered dots along one price line, with no range, exactly as it was sealed (MKT.dots).
   // An on-the-market home with no listing date sits at the appraisal's own date (sealed with it), so the sealed copy draws the same.
   const isoDay = d => { const m = /^(\d{4}-\d{2}-\d{2})/.exec(String(d || '')); return m ? m[1] : ''; };
-  function evidence(ev, f, rec) {
+  // full: { open } gives the price evidence graph alone, at full size, for the viewer (evidenceFull below)
+  function evidence(ev, f, rec, full) {
     const chartRanges = [];
     // 065 (look 11): sold and for-context homes first, then the homes for sale now, so every number below (cards, dots and squares, the
     // figures table, "Comparable N" in the suburb's sales) runs straight through in that order
@@ -10885,7 +10976,8 @@ window.JOURNEY_MEDIA_HINTS = {
     const priceOf = c => two && c.status === 'listed' && noPrice(c.method) ? null : c.price;
     const pts = comps.map((c, i) => ({ n: i + 1, price: priceOf(c), status: c.status, label: c.address, when: scat ? whenOf(c) : c.status === 'listed' ? (c.listed_on ? 'listed ' + longDate(c.listed_on) : '') : (c.sold_on ? longDate(c.sold_on) : ''), date: dateOf(c) }));
     const sr = ((f && f.ranges) || []).filter(r => r && +r.low > 0 && +r.high > +r.low);
-    const dots = !window.MKT || !comps.length ? '' : scat ? (two ? window.MKT.scatter(pts, sr, { listed: FOR_SALE }) : window.MKT.scatter(pts, sr)) : window.MKT.dots(pts, chartRanges, { oldWords: OLD_LOOK < 2 });
+    const dots = !window.MKT || !comps.length ? '' : scat ? window.MKT.scatter(pts, sr, Object.assign(two ? { listed: FOR_SALE } : {}, full ? { big: true, open: full.open } : {})) : window.MKT.dots(pts, chartRanges, { oldWords: OLD_LOOK < 2, open: !!(full && full.open) });
+    if (full) return dots;
     const sold = comps.filter(c => c.status !== 'listed'), listed = comps.filter(c => c.status === 'listed');
     const nPrice = comps.filter(c => !(priceOf(c) > 0) || (scat && !dateOf(c))).length;
     const num = c => comps.indexOf(c);
@@ -10920,6 +11012,11 @@ window.JOURNEY_MEDIA_HINTS = {
     if (market) h += '<h2>' + esc('The ' + (window.MKT.pickArea(ev.months || [], ev.area) || 'Dunedin') + ' market') + '</h2>' + market;
     h += sub;
     return h ? '<section class="apv-evidence">' + h + '</section>' : '';
+  }
+  // the price evidence graph alone at full size, drawn in the copy's own look (every look, as render does); '' when there is none
+  function evidenceFull(rec, ev, o) {
+    const was = OLD_LOOK; OLD_LOOK = rec && rec.look >= 1 && rec.look < LOOK ? Math.floor(rec.look) : LOOK;
+    try { return evidence(ev, (rec && rec.fields) || {}, rec, o || {}); } finally { OLD_LOOK = was; }
   }
   // the line under "The price evidence at a glance": how many sold, between which prices, since when, and how many are on the market.
   // Only figures the comparables hold; a sale with no price or date is simply not counted in that part.
@@ -11085,7 +11182,7 @@ window.JOURNEY_MEDIA_HINTS = {
   // a sealed copy's look: 4 from 045 (the price scatter), 3 from 044, 2 from 043 (the headings about the seller), else 1 (drawn as it was sealed)
   const sealedLook = c => { const n = Math.floor(+((c || {}).look)); return n >= 1 && n <= LOOK ? n : 1; };
   window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
-    vendorComp, VENDOR_COMP, EDGE_TAGS, edgeTag, edgeStep, NEVER_NAMED, NEVER_HELD, neverHeld, HELD_OUT, heldKind, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence,
+    vendorComp, VENDOR_COMP, EDGE_TAGS, edgeTag, edgeStep, NEVER_NAMED, NEVER_HELD, neverHeld, HELD_OUT, heldKind, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence, evidenceFull,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     CLOSER, CLOSER_BLURB_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
     DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt,
@@ -25296,7 +25393,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-abs-go]').forEach(a => a.addEventListener('click', () => { ABS_GO = a.dataset.absGo; }));
     if (sd && sd.snaps.length) ev.docOpens = await apDocOpens(sd.chain, sd.snaps);
     AP_DOCS = { mode: 'agent', files: Object.fromEntries(Object.entries(ev.docFiles || {}).map(([k, v]) => ['d-' + k, v.path]).concat(Object.entries(ev.libFiles || {}).map(([k, v]) => ['g-' + k, v.path]))) };
-    $('#apvDoc').innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos($('#apvDoc'));
+    $('#apvDoc').innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos($('#apvDoc')); apvCharts(rec, ev);
     const pb = $('#apvPrint'); if (pb) pb.addEventListener('click', () => { apsOpenAll(); window.print(); });
     if (sd) { apSentWire(rec, sd); apPendingWire(rec, () => viewAppraisalView(rec.id, false)); }
     // 050: the closing panel's button: on Tim's own page it opens Your priorities as a preview that saves nothing. 053: presenting, it
@@ -25663,7 +25760,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <p class="small no-print" id="apvPermLink">The permanent link to this version: <span translate="no" style="overflow-wrap:anywhere">${esc(link)}</span></p>
       <div class="toolbar no-print">${plink(`appraisals/${id}`, 'Back to the appraisal', 'btn ghost')}<button class="btn ghost" type="button" id="apvSealCheck">Check the seal</button><button class="btn ghost" type="button" id="apvSealDown">Download the sealed copy</button></div>
       ${apExpiryBar(s, { button: false })}${apExpired(s) ? '' : apValidLine(s)}${apSealLine(s)}<div id="apvDoc"></div></div>`;
-    AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(s.content, ev); abWireVideos($('#apvDoc'));
+    AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(s.content, ev); abWireVideos($('#apvDoc')); apvCharts(apCopyRec(s.content), ev);
     const ck = $('#apvSealCheck');
     ck.addEventListener('click', async () => { ck.disabled = true; atBtn(ck, 'Checking...', 'busy');
       const { data, error } = await sb.rpc('agent_appraisal_seal_check', { p_snapshot: s.id }); ck.disabled = false;
@@ -25698,7 +25795,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       try { im.setAttribute('href', await toData(u)); } catch (_) { const f = im.closest('.apv-cher'); if (f) f.classList.add('failed'); im.remove(); } }
     $$('video', doc).forEach(v => { const p = v.getAttribute('poster'); v.replaceWith(Object.assign(document.createElement('p'), { className: 'small', textContent: p ? '(A video. Its still frame is shown below.)' : '(A video, not included in this file.)' })); });
     $$('.apv-suburb', doc).forEach(x => x.classList.add('all'));   // the file keeps every sale on show: it has no "Show all" button
-    $$('.no-print, button', doc).forEach(x => x.remove());
+    $$('.no-print, button', doc).forEach(x => x.remove()); $$('.mk-canopen', doc).forEach(x => x.classList.remove('mk-canopen'));
     const styles = $$('style').map(x => x.textContent).join('\n');
     const rec = { format: 'mre.appraisal-seal/1', version: s.version, sealed_at: s.sealed_at, seal_sha256: s.seal_sha256, permanent_link: apVersionUrl(s.chain_id, s.version), files: s.files, content: s.content };
     return `<!doctype html><html lang="en-NZ"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(s.content.title || 'Appraisal')} (sealed copy, version ${esc(s.version)})</title><style>${styles}</style></head>
@@ -25839,7 +25936,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     AP_DOCS = { mode: 'vendor', sid: d.snapshot_id, files: apSealedFiles(c) };
     AP_PRI = { mode: 'vendor', sid: d.snapshot_id };   // 050: their own answers, saved as they go
     apDocMail(d.snapshot_id);   // 051: anything of theirs still to tell Tim
-    AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(c, ev); abWireVideos($('#apvDoc'));
+    AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(c, ev); abWireVideos($('#apvDoc')); apvCharts(apCopyRec(c), ev);
     apVendorExtrasWire(d, ps, c, id, rsite);
     const pb = $('#apvProceed');
     pb.addEventListener('click', async () => {
@@ -26399,6 +26496,27 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return { items: imgs.map(i => ({ src: i.currentSrc || i.src, alt: i.alt, caption: name })), start: Math.max(0, at), label: 'Photos of ' + (comp ? name : 'your home'), opener: s,
       onClose: i => { s.scrollTo({ left: i * s.clientWidth, behavior: 'auto' }); const car = s.closest('.apv-car'), t = car && $('.apv-car-at', car); if (t) t.textContent = (i + 1) + ' of ' + imgs.length; } };
   });
+  // the charts open full size (Tim, December 2026), in the same viewer: each Dunedin market chart from a tap on it or its corner button,
+  // stepping through the four; the price evidence graph from its corner button only (a tap on a numbered dot still opens that home). The
+  // buttons are put on the page after it is drawn, so nothing drawn or sealed changes; they never print and are not in the saved file.
+  let APV_CHARTS = null;   // { doc, rec, ev } of the appraisal on screen
+  function apvCharts(rec, ev) {
+    const doc = $('#apvDoc'); if (!doc || !window.LBX) return; APV_CHARTS = { doc, rec, ev };
+    const add = (box, name) => { box.classList.add('mk-canopen'); const b = document.createElement('button'); b.type = 'button'; b.className = 'mk-open no-print'; b.setAttribute('aria-label', 'Open full size: ' + name);
+      b.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 3h5v5M17 3l-6 6M8 17H3v-5M3 17l6-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'; box.insertBefore(b, box.firstChild); };
+    $$('.mk-report .mk-fig[data-chart]', doc).forEach(f => add(f, ($('figcaption strong', f) || {}).textContent || 'this chart'));
+    const card = $('.apv-evidence > .apv-card', doc); if (card && $('.mk-dots', card)) add(card, 'the price evidence');
+  }
+  if (window.LBX) LBX.attach('.apv-doc .mk-open, .apv-doc .mk-report .mk-fig.mk-canopen', (el, e) => {
+    const c = APV_CHARTS; if (!c || !c.doc.contains(el) || e.target.closest('details')) return null;   // "See the figures" opens as ever
+    const fig = el.closest('.mk-fig'), box = el.closest('.mk-canopen');
+    if (!fig) return { panelClass: 'apv-doc', label: 'The price evidence, full size', opener: el,
+      items: [{ title: 'The price evidence at a glance', sub: 'Tap a numbered mark to see that home.', html: open => APPR.evidenceFull(c.rec, c.ev, { open }) }] };
+    const figs = $$('.mk-report .mk-fig.mk-canopen', c.doc);
+    return { panelClass: 'apv-doc', label: 'Market charts, full size', start: figs.indexOf(fig), opener: $('.mk-open', box),
+      items: figs.map(f => ({ title: ($('figcaption strong', f) || {}).textContent || '', sub: (($('figcaption span', f) || {}).textContent || '') + (f.dataset.chart === 'median' ? ' The price scale starts at $0, so you can see the whole picture.' : ''),
+        html: open => MKT.full(f.dataset.chart, c.ev.months || [], { area: c.ev.area, open }) })) };
+  });
   // the appraisal's look (the approved sample of 24 November 2026): the logo files for its top bar, set once from the page's own logos
   function apvBrand() { if (!APPR.brand.light) { APPR.brand.light = ($('.logo-light') || {}).src || ''; APPR.brand.dark = ($('.logo-dark') || {}).src || ''; } APPR.brand.assets = ONBOARDING_URL + 'assets/'; }
 
@@ -26615,7 +26733,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // header video's Pause and Play. None of them changes anything saved.
   document.addEventListener('click', e => {
     const t = e.target && e.target.closest ? e.target.closest('[data-apv-go],[data-apv-f],[data-apv-plan],[data-apv-plan-i],[data-apv-vid],[data-apv-suball],.apv-doc .mk-dot') : null; if (!t) return;
-    const doc = t.closest('.apv-doc'); if (!doc) return;
+    let doc = t.closest('.apv-doc'); if (!doc) return;
+    // a numbered dot in the full-size graph: the viewer closes, and the page goes to that home
+    if (t.closest('.lbx')) { if (!APV_CHARTS || !document.contains(APV_CHARTS.doc)) return; LBX.close(); doc = APV_CHARTS.doc; }
     // "Show all {n} sales" (Tim, 29 November 2026): the newest ten are on screen, the rest open here (print always shows every row)
     if (t.hasAttribute('data-apv-suball')) { const sec = t.closest('.apv-suburb'); if (sec) sec.classList.add('all'); t.remove(); return; }
     const smooth = !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'smooth' : 'auto';

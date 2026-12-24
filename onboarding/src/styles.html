@@ -1287,6 +1287,28 @@ body.apv-present main { max-width: 760px; padding-bottom: 48px; }
 .lbx-prev { left: 8px; } .lbx-next { right: 8px; }
 @media (max-width: 600px) { .lbx-prev, .lbx-next { top: auto; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); transform: none; } .lbx { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); } }
 @media print { .lbx { display: none !important; } }
+/* a chart in the viewer (December 2026): on a panel in the page's own colours, the whole screen on a phone, a large panel on a laptop */
+.lbx-panel[hidden], .lbx-fig[hidden] { display: none; }
+.lbx-panel { background: var(--bg); color: var(--ink); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; }
+.lbx-panel:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.lbx.chart { padding: 0; background: rgba(12, 11, 10, .8); }
+.lbx.chart .lbx-top { background: var(--bg); box-sizing: border-box; top: 0; height: calc(56px + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px); }
+.lbx.chart .lbx-at { color: var(--ink); }
+.lbx.chart .lbx-btn { color: var(--ink); background: var(--surface); border-color: var(--muted); }
+.lbx.chart .lbx-btn:focus-visible { outline-color: var(--accent); }
+.lbx.chart .lbx-prev, .lbx.chart .lbx-next { top: auto; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); transform: none; }
+.lbx.chart .lbx-panel { position: absolute; top: calc(56px + env(safe-area-inset-top, 0px)); bottom: 0; left: 0; right: 0; padding: 0 16px calc(76px + env(safe-area-inset-bottom, 0px)); }
+.lbx.chart .lbx-panel h2 { font-size: 26px; margin: 0 0 4px; }
+.lbx-sub { font-size: 15px; color: var(--muted); max-width: 44em; }
+.lbx-chart .mk-fig { border: 0 !important; padding: 0 !important; margin: 0 !important; background: none !important; }
+.lbx-chart .mk-fig figcaption { display: none; }
+.lbx-chart .mk-bands { gap: 12px; margin-top: 12px; }
+.lbx-chart .mk-band { font-size: 16px; grid-template-columns: minmax(0, 9em) minmax(0, 1fr) auto; }
+.lbx-chart .mk-band-bar { height: 26px; }
+.mk-big .mk-v.w { display: none; }
+@media (min-width: 700px) { .mk-big .mk-v.n { display: none; } .mk-big .mk-v.w { display: block; } }
+@media (min-width: 700px) { .lbx.chart .lbx-top { background: none; } .lbx.chart .lbx-at { color: #FFFFFF; } .lbx.chart .lbx-prev, .lbx.chart .lbx-next { top: 50%; bottom: auto; transform: translateY(-50%); } }
+@media (min-width: 700px) { .lbx.chart .lbx-panel { position: static; width: min(1100px, calc(100vw - 144px)); max-height: calc(100vh - 80px); margin-top: 32px; padding: 24px 32px 28px; border-radius: 14px; } .lbx.chart .lbx-panel h2 { font-size: 30px; } }
 /* the charts (market-core.js): marks wear the page's colours, text wears text colours */
 .mk-fig { margin: 12px 0 18px; padding: 14px 14px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; break-inside: avoid; }
 .mk-fig figcaption strong { display: block; font-size: 16.5px; }
@@ -1608,6 +1630,18 @@ body:has(#apvPage .apv-doc) { overflow-x: clip; }
 /* the charts: each its own card, the sample's colours (sales in ink, the asking price an open dot, the range a soft band) */
 .apv-doc .mk-fig { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin: 14px 0; }
 .apv-doc .apv-card .mk-fig { border: 0; padding: 0; margin: 0; background: none; }
+/* a chart that opens full size: its corner button (never on paper, nor in the saved sealed copy) */
+@media screen {
+  .apv-doc .mk-canopen { position: relative; }
+  .apv-doc .mk-report .mk-canopen { cursor: zoom-in; }
+  .apv-doc .mk-report .mk-canopen .mk-table { cursor: auto; }
+  .apv-doc .mk-canopen figcaption { padding-right: 40px; }
+  .apv-doc .apv-card.mk-canopen { padding-top: 54px; }
+  .apv-doc .mk-open { position: absolute; top: 6px; right: 6px; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+  .apv-doc .mk-open svg { width: 18px; height: 18px; }
+  .apv-doc .mk-open:hover { border-color: var(--muted); }
+  .apv-doc .mk-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+}
 .apv-doc .mk-fig figcaption strong { font-size: 17px; font-weight: 600; margin-bottom: 4px; }
 .apv-doc .mk-fig figcaption span { font-size: 14.5px; margin-bottom: 8px; }
 .mk-dots .mk-v.w { display: none; }
