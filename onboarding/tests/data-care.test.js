@@ -147,6 +147,10 @@ const SEED = () => ({ properties: [
   const S2 = SEED(); S2.market_sales = [sale(1, 'Saint Rbton', 40, 600000, '1 Rbdc Street', 'House', { land_m2: 12345 }), sale(2, 'Rbvale', 20, 610000, '2 Rbdc Street', 'House', { bathrooms: null }), sale(3, 'Rbvale', 20, 620000, '2/3 Rbdc Street', 'House', { bathrooms: null }), sale(4, 'Rbvale', 15, 630000, '4 Rbdc Street', 'House', { bathrooms: null }), sale(5, 'Rbvale', 12, 640000, '5 Rbdc Street', 'House', { method: 'Private treaty' })];
   S2.appraisal_comps = [];
   await signIn(p, TIM, S2); await p.goto(PB + 'appraisals/sales'); await wait(p, 900);
+  // READY CHECK: true on this importer; an importer from before 095 (no dry_run in its answer), or a refusal, is a no
+  await p.evaluate(() => { window.__c = window.supabase.createClient(); }); out.rc = await go('READY CHECK');
+  out.rcOld = await p.evaluate(async code => { const run = () => (new Function('return (async () => {' + code + '\n})()'))(); window.__c = { rpc: async () => ({ data: { added: 0, updated: 0 }, error: null }) }; await run(); const a = window.__ready095; window.__c = { rpc: async () => ({ data: null, error: { message: 'x' } }) }; await run(); return [a, window.__ready095]; }, step('READY CHECK'));
+  expect(out.rc.ready095 === true && JSON.stringify(out.rcOld) === '[false,false]', 'the check that a dry run is a dry run: ' + JSON.stringify([out.rc, out.rcOld]));
   const nz = d => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).replace('Sept', 'Sep');
   const reinz = (a, sb, ago, price, x) => Object.assign({ Address: a + ', Rbtown', Suburb: sb, 'Sale Price': '$' + price.toLocaleString('en-NZ'), 'Sale Date': nz(day(ago)), 'Sale Category': 'House', 'Sale Method': 'Private Treaty', Organisation: 'RB', Bedrooms: '3', 'Floor Area': '110 m2', 'Land Area': '600 m2', 'Days To Sell': '20' }, x || {});
   await p.evaluate(rows => { const mon = { Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06', Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12' };
@@ -157,6 +161,11 @@ const SEED = () => ({ properties: [
     reinz('1 Rbdc Street', 'St Rbton', 30, 600000, { 'Land Area': '1.23 ha' }), reinz('2 Rbdc Street', 'Rbvale', 20, 615000), reinz('Unit 2, 3 Rbdc Street', 'Rbvale', 20, 620000, { Bedrooms: '' }), reinz('77 Rbdc Street', 'Rbvale', 15, 630000), reinz('6 Rbdc Street', 'St Rbton', 5, 700000), reinz('5 Rbdc Street', 'Rbvale', 12, 640000)]);
   out.lst = await go('HELD LIST', c => c.replace(/'2026-11-01'/, `'${day(31)}'`).replace(/'2026-12-31'/, `'${day(0)}'`)); out.match = await go('MATCH');
   expect(out.lst.rows === 5 && out.match.withIds && out.match.byAddress === 2 && out.match.byPrice === 1 && out.match.moved.length === 1 && out.match.unsure.length === 1 && out.match.todo === 1, 'who is who (a unit written another way is matched; another house at the same price that day is said, never guessed): ' + JSON.stringify([out.lst, out.match]));
+  // the same street name in another suburb: at another price it is a new sale; at the same price within 90 days it is said, never re-dated
+  out.sub = await p.evaluate(async ([code, rows]) => { const keep = [window.__rows, window.__todo, window.__lib, window.__heldRows, window.__unsure]; window.__rows = rows; window.__todo = rows.slice(); window.__lib = keep[2].map(l => ({ ...l }));
+    const r = JSON.parse(await (new Function('return (async () => {' + code + '\n})()'))()); r.held = window.__heldRows.map(x => x.a + '/' + x.hit.s); r.said = window.__unsure.map(x => x.a); [window.__rows, window.__todo, window.__lib, window.__heldRows, window.__unsure] = keep; return r; },
+    [step('MATCH').replace(/\nJSON\.stringify\(/, '\nreturn JSON.stringify('), [reinz('2 Rbdc Street', 'Rbtown', 20, 999000), reinz('5 Rbdc Street', 'Rbtown', 5, 640000), reinz('1 Rbdc Street', 'St. Rbton', 38, 600000)]]);
+  expect(out.sub.byAddress === 0 && out.sub.moved.length === 1 && JSON.stringify(out.sub.held) === '["1 Rbdc Street/Saint Rbton"]' && JSON.stringify(out.sub.said) === '["5 Rbdc Street"]' && out.sub.todo === 1, 'the suburb counts in a match: ' + JSON.stringify(out.sub));
   const snap = async () => JSON.stringify((await db(p)).market_sales), s0 = await snap();
   out.hd = await go('HELD DRY RUN'); expect((await snap()) === s0 && out.hd.dry === true && out.hd.added === 0 && out.hd.updated === 3 && out.hd.refused.length === 0, 'the dry run keeps nothing: ' + JSON.stringify(out.hd));
   out.hr = await go('HELD DRY RUN', c => c.replace('const DRY = true', 'const DRY = false')); D = await db(p); const H = id => D.market_sales.find(s => s.id === id);
@@ -165,8 +174,17 @@ const SEED = () => ({ properties: [
     by('2/3 Rbdc Street').none = true; by('5 Rbdc Street').r = { panelOk: true, baths: '', u: ['sales/reinz/990001/ab01.jpg'], paths: ['sales/reinz/990001/ab01.jpg'] }; by('1 Rbdc Street').r = { panelOk: true, baths: '', u: ['sales/reinz/990001/ab02.jpg'], paths: [] }; });
   out.gf = await go('GAPS FILE'); D = await db(p);
   expect(out.gf.added === 0 && out.gf.sent === 4 && H('MS2').bathrooms === 2 && !!H('MS2').field_sources.looked.photos && H('MS5').photos.length === 1 && !(H('MS1').field_sources.looked || {}).photos && !!H('MS3').field_sources.looked.bathrooms && !H('MS4').field_sources.looked, 'the gaps filed, or remembered as looked at: ' + JSON.stringify(out.gf));
-  expect(!step('GAPS').includes("'Owners'") && !/Owners/.test(step('GAPS') + step('GAPS FILE') + step('MATCH')), 'no step reads the owners');
-  for (const nm of ['GAPS', 'NEW SALES', 'COMPARE']) { try { new Function('return (async () => {' + step(nm) + '\n})'); } catch (e) { errs.push('the step ' + nm + ' does not read as script: ' + e.message); } }
+  expect(!step('GAPS \\(once').includes("'Owners'") && !/Owners/.test(step('GAPS \\(once') + step('GAPS FILE') + step('MATCH')), 'no step reads the owners');
+  // GAPS marks "REINZ has none" only when the whole of that month was read
+  const two = [['1 Rbdc Street', '3 Dec 2026', '$600,000'], ['9 Rbdc Street', '9 Dec 2026', '$900,000']];
+  const reads = { whole: {}, otherMonth: { label: "Nov '26 - Dec '26" }, short: { total: 3 }, none: { cards: [] }, wrongDate: { cards: [two[0], ['9 Rbdc Street', '9 Nov 2026', '$1']] }, many: { total: 500 }, noPrice: { cards: [two[0], ['9 Rbdc Street', '9 Dec 2026', 'Confidential']] } };
+  out.gaps = {}; for (const [nm, o] of Object.entries(reads)) out.gaps[nm] = await p.evaluate(async ([code, o]) => {
+    window.__dateBtn = () => ({ innerText: o.label || "Dec '26 - Dec '26" }); window.__count = () => [o.total, o.total]; window.__goPageC = async () => 'ok'; window.__sleep = async () => {}; window.__views = () => o.cards; window.__cardInfo = c => ({ addr: c[0], sold: c[1], price: c[2] }); window.__one = async () => ({ panelOk: true, baths: '2', u: [], paths: [] });
+    window.__gaps = [{ id: 'a', address: '1 Rbdc Street', sold_on: '2026-12-03', price: 600000, needs: ['bathrooms'] }, { id: 'b', address: '4 Rbdc Street', sold_on: '2026-12-04', price: 400000, needs: ['bathrooms'] }];
+    await (new Function('return (async () => {' + code + '\n})()'))(); for (let k = 0; k < 100 && !window.__gapState.finished; k++) await new Promise(r => setTimeout(r, 20)); return [window.__gapState.finished, !!window.__gaps[1].none, window.__gapState.err.length]; },
+    [step('GAPS \\(once'), { label: o.label, cards: o.cards || two, total: o.total === undefined ? (o.cards || two).length : o.total }]);
+  expect(JSON.stringify(out.gaps.whole) === '[true,true,0]' && ['otherMonth', 'short', 'none', 'wrongDate', 'many', 'noPrice'].every(k => JSON.stringify(out.gaps[k]) === '[true,false,1]'), 'none is marked only from a whole month: ' + JSON.stringify(out.gaps));
+  for (const nm of ['GAPS \\(once', 'NEW SALES', 'COMPARE']) { try { new Function('return (async () => {' + step(nm) + '\n})'); } catch (e) { errs.push('the step ' + nm + ' does not read as script: ' + e.message); } }
   // ═══ 13: the send itself refuses the contact line in the advertisement (a page from before the check, or any other way in) ═══
   const S3 = SEED(); const av = S3.appraisal_views[0]; av.fields = { ranges: [{ key: 'A', option: 'Your home', low: 520000, high: 575000 }] };
   const adOf = ad => [{ type: 'home', stage: 3, label: 'RB', photos: [], details: [], ad }]; av.sections = adOf({ title: 'RB home', paras: ['Sunny.', 'Questions, {{reach}}.'] });

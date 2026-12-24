@@ -160,6 +160,7 @@ begin
        and (exists (select 1 from pg_constraint k where k.contype = 'f' and k.conrelid = c.oid and k.confrelid = public.double_table(p_kind) and a.attnum = any (k.conkey))
             or (a.attname <> 'id' and a.atttypid in ('uuid'::regtype, 'uuid[]'::regtype) and not exists (select 1 from pg_constraint k where k.contype = 'f' and k.conrelid = c.oid and a.attnum = any (k.conkey))))
        and not exists (select 1 from public.double_known(p_kind) n where n.col = c.relname || '.' || a.attname)
+       and not (c.relname = 'properties' and a.attname = 'replaced_by')   -- the Diary's pointer (its own migration): a home that went before points here, and the join points it at the home kept
      order by 1, 2
   loop
     execute format(case when r.many then 'select exists (select 1 from public.%I where $1 = any (%I))' else 'select exists (select 1 from public.%I where %I = $1)' end, r.t, r.f) into hit using p_id;
@@ -985,6 +986,11 @@ begin
   -- a goal's place that isn't a file yet is made one first (059 keeps a goal's place off the shelf); then Removed, by the one way there is
   if gp.profile_only then update public.properties set profile_only = false where id = p_go; end if;
   perform public.agent_property_shelve(p_go, 'remove');
+  -- the Diary's pointer, when its migration is there: a note written with no signal for the home that went lands on the one kept
+  if exists (select 1 from pg_attribute a where a.attrelid = 'public.properties'::regclass and a.attname = 'replaced_by' and not a.attisdropped) then
+    execute 'update public.properties set replaced_by = null where id = $1 and replaced_by = $2' using p_keep, p_go;
+    execute 'update public.properties set replaced_by = $1 where id = $2 or replaced_by = $2' using p_keep, p_go;   -- and one that went before follows on, so there is never a chain
+  end if;
   update public.record_shelf set kept = kept || jsonb_build_object('joined_to', p_keep, 'joined_address', btrim(kp.address), 'joined', jsonb_build_object('to', p_keep, 'at', now(), 'by', me, 'profile_only', gp.profile_only, 'notes_key', k0, 'moved', moved)) where kind = 'property' and record_id = p_go;
   return jsonb_build_object('state', 'joined', 'id', p_keep, 'name', btrim(kp.address));
 exception when lock_not_available or deadlock_detected then raise exception 'Busy, try again';

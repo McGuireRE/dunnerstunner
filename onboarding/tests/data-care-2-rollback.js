@@ -8,6 +8,8 @@
 // run-all.js doesn't run it.) The practice runs read tests/remove-file-practice.sql and tests/doubles-practice.sql, these outputs kept in
 // the repository: rebuild them after any change to the migration or its test.
 // CHECK (condition, 'label: ' || value) says the value too when it isn't true.
+// The Diary's pointer (properties.replaced_by, from its own migration) is checked only where the column is there: run 097's test a second time
+// on a copy with it: alter table public.properties add column replaced_by uuid references public.properties(id) on delete set null;
 //   --applied   the same checks with the migration already there
 const fs = require('fs'), path = require('path');
 const n = process.argv[2], [migFile, test] = { '096': ['096_remove_file.sql', 'remove-file-rollback.sql'], '097': ['097_doubles.sql', 'doubles-rollback.sql'] }[n] || [];

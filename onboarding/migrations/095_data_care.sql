@@ -417,6 +417,10 @@ begin
     hit := found and (dt is null or abs(r.sold_on - dt) <= same_sale_days or (pr is not null and r.price = pr and abs(r.sold_on - dt) <= same_price_days)); end if;
   if not hit and ref is not null then select * into r from public.market_sales where source = src and source_ref = ref; hit := found; end if;
   key := case when sub <> '' then public.sales_addr_key(addr, sub) end;
+  -- 095 1b: a sale named by its id, but sent with another home's address and another price, is a wrong match: refused, nothing changed
+  if p_mode = 'import' and p_id is not null and r.addr_key is not null and key is not null and key <> r.addr_key and pr is not null and pr <> r.price then
+    raise exception 'The address and the price both differ from the sale named, so nothing was changed';
+  end if;
   if not hit and sub <> '' and dt is not null then
     if key is not null then select * into r from public.market_sales where addr_key = key and sold_on = dt order by created_at, id limit 1; hit := found;
     elsif addr = '' and pr is not null then

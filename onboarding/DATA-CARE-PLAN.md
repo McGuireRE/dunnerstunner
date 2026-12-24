@@ -158,6 +158,14 @@ making it, check that nothing held today does the job.
   client details, for Tim's practice run later.
 - Every change adds or extends a test. NZ English, no em dashes, no sideways scroll at 390 px, light and dark.
 
+## The order to go live, and to come back
+Going live: the migrations first, in order (095, 096, 097), then the push to main. `SALES-UPDATE-RUN.md` is read from main, and an importer
+without 095 files a dry run for real; the run's READY CHECK is the second guard, not the first. No Sales library update may be running.
+Coming back: the page and the steps first (revert and push), then the database (097, 096, 095).
+With the Diary's migration: whichever goes live second carries both sets of changes to `lead_person_join`. 097 sets `properties.replaced_by`
+only when that column is there. Each further foreign key another job adds to people, homes or goals needs a line in `double_known`: until
+it has one, a join meeting such a row stops, and 097's practice run names the column.
+
 ## To undo
 Migration 095 (a holding number) only adds and replaces; nothing is dropped, so it can be taken away again.
 

@@ -481,6 +481,10 @@ begin
     hit := found and (dt is null or abs(r.sold_on - dt) <= same_sale_days or (pr is not null and r.price = pr and abs(r.sold_on - dt) <= same_price_days)); end if;
   if not hit and ref is not null then select * into r from public.market_sales where source = src and source_ref = ref; hit := found; end if;
   key := case when sub <> '' then public.sales_addr_key(addr, sub) end;
+  -- 095 1b: a sale named by its id, but sent with another home's address and another price, is a wrong match: refused, nothing changed
+  if p_mode = 'import' and p_id is not null and r.addr_key is not null and key is not null and key <> r.addr_key and pr is not null and pr <> r.price then
+    raise exception 'The address and the price both differ from the sale named, so nothing was changed';
+  end if;
   if not hit and sub <> '' and dt is not null then
     if key is not null then select * into r from public.market_sales where addr_key = key and sold_on = dt order by created_at, id limit 1; hit := found;
     elsif addr = '' and pr is not null then
@@ -1017,6 +1021,10 @@ create unique index appraisal_media_library_once on public.appraisal_media (comp
   -- REINZ writes the address another way: kept as held, and said
   j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(jsonb_build_object('sale_id', s1, 'address', '1A Rbdc Street', 'suburb', 'Rbvale'))));
   n := n + 1; if j->'notes'->0->'notes'->>0 not like 'REINZ now writes%' or (select address || suburb from public.market_sales where id = s1) <> '1 Rbdc StreetSaint Rbton' then bad := bad || 'ADDRESS ' || j::text || '; '; end if;
+  -- another home's address and another price as well: a wrong match, so nothing changes; the same address with a new price still goes in
+  x := (select to_jsonb(m)::text from public.market_sales m where m.id = s1);
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(jsonb_build_object('sale_id', s1, 'address', '1 Rbdc Street', 'suburb', 'Rbvale', 'price', 777000, 'bedrooms', 9))));
+  n := n + 1; if j->'skipped'->0->>'why' is distinct from 'The address and the price both differ from the sale named, so nothing was changed' or (j->>'updated')::int <> 0 or (select to_jsonb(m)::text from public.market_sales m where m.id = s1) is distinct from x then bad := bad || 'A WRONG MATCH WENT IN ' || j::text || '; '; end if;
   -- a batch meant as a dry run is never filed for the way it was written
   foreach x in array array['"true"', '1', 'null'] loop
     n := n + 1; begin perform public.agent_sales_import(('{"format":"mre.sales/1","sales":[],"dry_run":' || x || '}')::jsonb); bad := bad || 'DRY_RUN ' || x || ' TAKEN; '; exception when others then if sqlerrm <> 'dry_run must be true or false' then bad := bad || sqlerrm || '; '; end if; end;

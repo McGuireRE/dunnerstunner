@@ -14,7 +14,8 @@ Technical notes only. The portal's side is migration 062 (see BUILD-PLAN.md, "SL
 - Never read, keep or repeat owners' names. Take no screenshot while a property panel is open (it shows them).
 - Nothing is removed by a run. A held sale is changed only where REINZ has changed it (steps 4a and 5a, migration 095) or where it was
   blank (step 6a). Tim's corrections, notes and removed sales are never touched (the importer sees to it).
-- Steps 4a, 5a, 6a and 6b need migration 095. If `agent_sales_suburb_names` is not there yet, leave those steps out and say nothing of them.
+- Steps 4a, 5a, 6a and 6b need migration 095, and the importer without it files a dry run for real. So they wait on step 1's READY CHECK:
+  unless it answered `ready095: true` in this run, leave all four out and say nothing of them.
 - Farm sales are kept and filed like any other sale (Tim, 10 December 2026, 9:23pm: "Keep farms in"). Nothing is left out by rule,
   so every month's `left_out` is 0. (Until then farms were left out: 36 from the 2 December load and 4 on 10 December, which is
   why the first two run records say "farm sales left out".)
@@ -28,6 +29,8 @@ New tab: https://portal.dunnerstunner.co.nz/appraisals/sales . Run PORTAL CLIENT
 out: message Tim ("The Sales library update needs the portal signed in on the Asus.") and stop; nothing can be recorded.
 Then start the run: `agent_sales_run_start` with p_trigger `saturday` (the scheduled task), or `request` (Tim pasted the line; it takes
 up his open request either way). "An update is already running" means another session has it: stop and say so.
+Then READY CHECK: it sends an empty dry run, which files nothing on any version, and only migration 095's importer answers `dry_run`.
+Keep its answer: steps 4a, 5a, 6a and 6b are only for `ready095: true`.
 From here on, any stop is recorded: `await __c.rpc('agent_sales_run_fail', { p_id: __run.id, p_why: 'plain reason' })`.
 If Chrome is not connected, or REINZ is signed out (step 2): message Tim once, check every 5 minutes for up to 60 minutes, then fail
 the run with the reason ("REINZ was signed out on the Asus.") and stop.
@@ -43,6 +46,11 @@ START
 ```js
 const r = await __c.rpc('agent_sales_run_start', { p_trigger: 'saturday' }); window.__run = r.data;
 JSON.stringify({ err: r.error?.message || null, id: r.data?.id, from: r.data?.from_month, to: r.data?.to_month })
+```
+READY CHECK
+```js
+const r0 = await __c.rpc('agent_sales_import', { p_batch: { format: 'mre.sales/1', source: 'reinz', dry_run: true, sales: [] } });
+window.__ready095 = !r0.error && r0.data?.dry_run === true; JSON.stringify({ ready095: __ready095, err: r0.error?.message || null })
 ```
 
 ## 2. REINZ: the search
@@ -144,7 +152,7 @@ if (window.opener) window.opener.postMessage({ kind: 'keys', rows: keys }, M); J
 ```
 
 ## 4. Compare, in the REINZ tab
-COMPARE matches each REINZ row to a library sale by date and address, then by date and price. Expect `libUnused` empty (every
+COMPARE matches each REINZ row to a library sale by date, address and suburb, then by date and price. Expect `libUnused` empty (every
 library sale has a REINZ row; anything left is a sale REINZ has removed or re-dated: step 4a finds the re-dated ones, the rest are
 reported and nothing is changed). `todo` holds the new sales; `months` goes to the finish call; `priceDiff` lists held sales whose
 REINZ price now differs (step 4a takes them in).
@@ -153,10 +161,10 @@ COMPARE
 ```js
 const mon = { Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06', Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12' };
 window.__iso = s => { const m = (s || '').match(/(\d{1,2}) ([A-Za-z]{3}) (\d{4})/); return m ? `${m[3]}-${mon[m[2]]}-${m[1].padStart(2, '0')}` : null; };
-const norm = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, ''), price = r => +r['Sale Price'].replace(/[^0-9]/g, ''), FARM = { test: () => false };   // nothing is left out by rule: farm sales are kept (Tim, 10 Dec 2026). To leave a kind out again, put a pattern on Sale Category here
+const norm = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, ''), sub = s => norm((s || '').split(',')[0].trim().replace(/^(st\.?|saint)\s+/i, 'saint ')), price = r => +r['Sale Price'].replace(/[^0-9]/g, ''), FARM = { test: () => false };   // nothing is left out by rule: farm sales are kept (Tim, 10 Dec 2026). To leave a kind out again, put a pattern on Sale Category here
 const lib = (window.__lib || []).map(k => ({ ...k, used: false })); window.__missing = []; window.__priceDiff = []; let m1 = 0, m2 = 0;
 for (const r of __rows) { const d = __iso(r['Sale Date']), p = price(r), a = norm(r.Address.split(',')[0]);
-  let hit = lib.find(l => !l.used && l.d === d && norm(l.a) === a); if (hit) { m1++; if (hit.p !== p) __priceDiff.push(r.Address.split(',')[0] + ' ' + hit.p + ' > ' + p); } else { hit = lib.find(l => !l.used && l.d === d && l.p === p); if (hit) m2++; }
+  let hit = lib.find(l => !l.used && l.d === d && norm(l.a) === a && sub(l.s) === sub(r.Suburb)); if (hit) { m1++; if (hit.p !== p) __priceDiff.push(r.Address.split(',')[0] + ' ' + hit.p + ' > ' + p); } else { hit = lib.find(l => !l.used && l.d === d && l.p === p); if (hit) m2++; }
   if (hit) hit.used = true; else __missing.push(r); }
 window.__farms = __missing.filter(r => FARM.test(r['Sale Category'])); window.__todo = __missing.filter(r => !FARM.test(r['Sale Category']) && r.Suburb && price(r));
 const per = {}; for (const r of __rows) { const k = __iso(r['Sale Date']).slice(0, 7); per[k] = per[k] || { month: k, reinz_total: 0, left_out: 0, left_out_why: '' }; per[k].reinz_total++; if (FARM.test(r['Sale Category'])) per[k].left_out++; }
@@ -166,14 +174,19 @@ JSON.stringify({ lib: lib.length, byAddr: m1, byPrice: m2, libUnused: lib.filter
 If `lib` is 0 the list never arrived: run PORTAL LINK again. Do not go on without it (every sale would look new).
 
 ## 4a. Held sales: which is which, and a dry run
+Only when READY CHECK said `ready095: true` in this run (run it again in the portal helper tab if in doubt). Without it the dry run
+below would be filed for real: go straight to step 5.
+
 Do this before step 5: a sale REINZ has re-dated looks new until it is matched here. In the portal helper tab (the one PORTAL LINK runs
 in) run HELD LIST, giving it the run's months: it sends the library's sales again with their ids, from 90 days before the first month.
 Then in the REINZ tab run MATCH, then HELD DRY RUN. (With one month read at a time, do step 4 and this step for each.)
 
 MATCH pairs each REINZ row with a held sale three ways, each on its own pass over all the rows: the same date and address; then the
-same date and price, when the house number is the same too; then the same address and price within 90 days (REINZ moved the date). A
+same date and price, when the house number is the same too; then the same address and price within 90 days (REINZ moved the date). The
+address passes need the same suburb as well (St and Saint are one), so the same street name in another suburb is never taken for it. A
 pair is made only when there is exactly one it could be. `todo` is then the new sales, without the re-dated ones. `unsure` is a row
-with a held sale's date and price but another house number: it is neither filed nor changed; say it in the message.
+with a held sale's price, and either its date (but another house number) or its street address within 90 days (but another suburb): it is
+neither filed nor changed; say it in the message. The same street address in another suburb at another price is simply a new sale.
 
 HELD DRY RUN sends the held sales with `dry_run`: nothing is kept. It answers with each sale REINZ has changed (`changes`: field, from,
 to) and anything refused with its reason. `corrected` true means Tim's own correction stands over that figure, so what he sees stays.
@@ -190,13 +203,13 @@ if (!err && window.opener) window.opener.postMessage({ kind: 'keys', rows }, M);
 MATCH
 ```js
 const street = s => { const q = s.split(',').map(t => t.trim()); return /^(lot|unit|flat)\s*\S+$/i.test(q[0]) && q[1] ? q[0] + ' ' + q[1] : q[0]; };   // as FILE writes it
-const nrm = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, ''), hn = s => ((s || '').match(/\d+/g) || []).join('/'), pr = r => +r['Sale Price'].replace(/[^0-9]/g, ''), gap = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
-const held = (window.__lib || []).map(k => ({ ...k, used: false })), all = __rows.map(r => ({ r, d: __iso(r['Sale Date']), p: pr(r), a: street(r.Address), hit: null, how: '' }));
+const nrm = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, ''), sub = s => nrm((s || '').split(',')[0].trim().replace(/^(st\.?|saint)\s+/i, 'saint ')), hn = s => ((s || '').match(/\d+/g) || []).join('/'), pr = r => +r['Sale Price'].replace(/[^0-9]/g, ''), gap = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
+const held = (window.__lib || []).map(k => ({ ...k, used: false })), all = __rows.map(r => ({ r, d: __iso(r['Sale Date']), p: pr(r), a: street(r.Address), s: r.Suburb, hit: null, how: '' }));
 const pass = (how, f) => all.filter(x => !x.hit).forEach(x => { const c = held.filter(l => !l.used && f(l, x)); if (c.length === 1) { c[0].used = true; x.hit = c[0]; x.how = how; } });
-pass('address', (l, x) => l.d === x.d && nrm(l.a) === nrm(x.a));
+pass('address', (l, x) => l.d === x.d && nrm(l.a) === nrm(x.a) && sub(l.s) === sub(x.s));
 pass('price', (l, x) => l.d === x.d && l.p === x.p && hn(l.a) === hn(x.a));
-pass('moved', (l, x) => l.p === x.p && nrm(l.a) === nrm(x.a) && gap(l.d, x.d) <= 90);
-window.__unsure = all.filter(x => !x.hit && held.some(l => !l.used && l.d === x.d && l.p === x.p)); const keep = new Set([...all.filter(x => x.hit), ...__unsure].map(x => x.r));
+pass('moved', (l, x) => l.p === x.p && nrm(l.a) === nrm(x.a) && sub(l.s) === sub(x.s) && gap(l.d, x.d) <= 90);
+window.__unsure = all.filter(x => !x.hit && held.some(l => !l.used && l.p === x.p && (l.d === x.d || (nrm(l.a) === nrm(x.a) && gap(l.d, x.d) <= 90)))); const keep = new Set([...all.filter(x => x.hit), ...__unsure].map(x => x.r));
 window.__heldRows = all.filter(x => x.hit); window.__todo = __todo.filter(r => !keep.has(r));
 JSON.stringify({ lib: held.length, withIds: held.every(l => l.id), byAddress: all.filter(x => x.how === 'address').length, byPrice: all.filter(x => x.how === 'price').length, moved: all.filter(x => x.how === 'moved').map(x => x.a + ' ' + x.hit.d + ' > ' + x.d), unsure: __unsure.map(x => x.a + ' ' + x.d), todo: __todo.length })
 ```
@@ -212,10 +225,10 @@ const heldEntry = x => { const w = x.r, d = { sale_id: x.hit.id, address: sp(x.a
 window.__heldSales = __heldRows.map(heldEntry);
 const send = batch => new Promise(res => { const id = 'held-' + Date.now(); __iwait[id] = res; __mw.postMessage({ kind: 'import', id, batch }, 'https://media-archive.realestate.co.nz'); setTimeout(() => { if (__iwait[id]) { delete __iwait[id]; res({ error: 'timeout' }); } }, 120000); });
 const o = __heldSales.length ? await send({ format: 'mre.sales/1', source: 'reinz', dry_run: DRY, sales: __heldSales }) : { data: { dry_run: DRY, added: 0, updated: 0, unchanged: 0, skipped: [], outcomes: [] } }, dd = o?.data || {};
-window.__heldOut = { error: o?.error || null, dry: dd.dry_run, added: dd.added, updated: dd.updated, unchanged: dd.unchanged, changes: (dd.outcomes || []).filter(y => (y.fields || []).length).map(y => ({ a: __heldRows[y.n - 1].a, f: y.fields })), refused: (dd.outcomes || []).filter(y => y.skipped).map(y => __heldRows[y.n - 1].a + ': ' + y.why) };
+window.__heldOut = { error: o?.error || null, dry: dd.dry_run, added: dd.added, updated: dd.updated, unchanged: dd.unchanged, notes: (dd.notes || []).map(y => __heldRows[y.n - 1].a + ': ' + y.notes.join('; ')), changes: (dd.outcomes || []).filter(y => (y.fields || []).length).map(y => ({ a: __heldRows[y.n - 1].a, f: y.fields })), refused: (dd.outcomes || []).filter(y => y.skipped).map(y => __heldRows[y.n - 1].a + ': ' + y.why) };
 JSON.stringify({ ...__heldOut, changes: __heldOut.changes.length, first: __heldOut.changes.slice(0, 5) })
 ```
-`dry` must read true here and `added` must be 0 (both times). `__heldOut.changes` holds them all: read the rest a few at a time.
+Read `notes` too: "REINZ now writes this sale's address or suburb another way" goes in the message for Tim. `dry` must read true here and `added` must be 0 (both times). `__heldOut.changes` holds them all: read the rest a few at a time.
 
 ## 5. New sales only: their pages, photos and filing
 Skip this step when todo is 0. Otherwise click any table row's "View" (the page turns into a list of cards beside a property panel;
@@ -294,7 +307,9 @@ Bathrooms pair and the photo addresses: never the owners.
 1. Portal helper tab: GAPS LIST (it sends the list to the REINZ tab in place of `__lib`).
 2. REINZ tab: `window.__gaps = __lib; window.__todo = [];` then NEW SALES from step 5 (with no new sales it only sets up its helpers and
    the photo workers again). Then for each month in the list, newest first: set the range to that one month (step 2), run SEARCH AND
-   READ, click any row's "View", and run GAPS. Wait until `__gapState.finished` before the next month.
+   READ, click any row's "View", and run GAPS. Wait until `__state.finished` before changing
+   the month the first time, and until `__gapState.finished` before the next one. GAPS marks a sale "REINZ has none" only when it has read
+   the whole of that month: on any `__gapState.err` it marks none, so say which month and carry on with the next.
 3. When every month is read and `Object.values(__ph).every(r => r.tried >= r.u.length)`: GAPS FILE.
 A sale REINZ has no count or no photo for, or no row for once its month has been read, is filed as looked at, so it isn't asked for again.
 One whose panel didn't open, whose photo didn't arrive, or that has a row with its date and price under another house number, is not: the
@@ -309,11 +324,14 @@ GAPS (once for each month read; set MONTH first)
 ```js
 const MONTH = '2026-12', nrm = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, ''), hn = s => ((s || '').match(/\d+/g) || []).join('/'), seen = new Set();
 const street = s => { const q = s.split(',').map(t => t.trim()); return /^(lot|unit|flat)\s*\S+$/i.test(q[0]) && q[1] ? q[0] + ' ' + q[1] : q[0]; }; window.__gapState = { month: MONTH, done: 0, err: [], finished: false };
-(async () => { const mine = __gaps.filter(g => g.sold_on.slice(0, 7) === MONTH && !g.r), pages = Math.ceil((__count()[0] || 0) / 100); let read = true;
+(async () => { const mine = __gaps.filter(g => g.sold_on.slice(0, 7) === MONTH && !g.r), total = __count()[0] || 0, pages = Math.ceil(total / 100); let read = true, cards = 0, out = 0;
+  const one = new Date(MONTH + '-15T12:00:00').toLocaleDateString('en-US', { month: 'short' }) + " '" + MONTH.slice(2, 4), lab = (__dateBtn()?.innerText || '').trim();
+  if (lab !== one + ' - ' + one) { __gapState.err.push('the search is on ' + (lab || 'no month') + ', not ' + MONTH); __gapState.finished = true; return; }
   for (let p = 1; p <= pages; p++) { const go = await __goPageC(p); if (go !== 'ok') { __gapState.err.push('page ' + p + ' ' + go); read = false; break; } await __sleep(800);
-    for (let i = 0; i < __views().length; i++) { const b = __views()[i], c = __cardInfo(b), d = __iso(c.sold), pc = +c.price.replace(/[^0-9]/g, ''), a = street(c.addr); seen.add(d + pc);
+    for (let i = 0; i < __views().length; i++) { const b = __views()[i], c = __cardInfo(b), d = __iso(c.sold), pc = +c.price.replace(/[^0-9]/g, ''), a = street(c.addr); cards++; if (!d || d.slice(0, 7) !== MONTH || !pc) out++; seen.add(d + pc);
       const g = mine.find(x => !x.r && x.sold_on === d && nrm(x.address) === nrm(a)) || mine.find(x => !x.r && x.sold_on === d && x.price === pc && (!x.address || hn(x.address) === hn(a))); if (!g) continue;
       try { g.r = await __one(b, { Address: c.addr, 'Sale Date': c.sold, 'Sale Price': c.price }); if (!g.needs.includes('photos')) g.r.u = []; __gapState.done++; } catch (e) { __gapState.err.push(String(e)); } } }
+  if (read && (total < 1 || total >= 500 || cards !== total || out)) { __gapState.err.push(`not a whole month: ${cards} cards read of ${total}, ${out} with no date in the month or no price`); read = false; }
   if (read) mine.filter(g => !g.r && !seen.has(g.sold_on + g.price)).forEach(g => { g.none = true; }); __gapState.finished = true; })(); 'started'
 ```
 GAPS FILE

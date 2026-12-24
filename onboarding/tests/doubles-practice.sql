@@ -181,6 +181,7 @@ begin
        and (exists (select 1 from pg_constraint k where k.contype = 'f' and k.conrelid = c.oid and k.confrelid = public.double_table(p_kind) and a.attnum = any (k.conkey))
             or (a.attname <> 'id' and a.atttypid in ('uuid'::regtype, 'uuid[]'::regtype) and not exists (select 1 from pg_constraint k where k.contype = 'f' and k.conrelid = c.oid and a.attnum = any (k.conkey))))
        and not exists (select 1 from public.double_known(p_kind) n where n.col = c.relname || '.' || a.attname)
+       and not (c.relname = 'properties' and a.attname = 'replaced_by')   -- the Diary's pointer (its own migration): a home that went before points here, and the join points it at the home kept
      order by 1, 2
   loop
     execute format(case when r.many then 'select exists (select 1 from public.%I where $1 = any (%I))' else 'select exists (select 1 from public.%I where %I = $1)' end, r.t, r.f) into hit using p_id;
@@ -1006,6 +1007,11 @@ begin
   -- a goal's place that isn't a file yet is made one first (059 keeps a goal's place off the shelf); then Removed, by the one way there is
   if gp.profile_only then update public.properties set profile_only = false where id = p_go; end if;
   perform public.agent_property_shelve(p_go, 'remove');
+  -- the Diary's pointer, when its migration is there: a note written with no signal for the home that went lands on the one kept
+  if exists (select 1 from pg_attribute a where a.attrelid = 'public.properties'::regclass and a.attname = 'replaced_by' and not a.attisdropped) then
+    execute 'update public.properties set replaced_by = null where id = $1 and replaced_by = $2' using p_keep, p_go;
+    execute 'update public.properties set replaced_by = $1 where id = $2 or replaced_by = $2' using p_keep, p_go;   -- and one that went before follows on, so there is never a chain
+  end if;
   update public.record_shelf set kept = kept || jsonb_build_object('joined_to', p_keep, 'joined_address', btrim(kp.address), 'joined', jsonb_build_object('to', p_keep, 'at', now(), 'by', me, 'profile_only', gp.profile_only, 'notes_key', k0, 'moved', moved)) where kind = 'property' and record_id = p_go;
   return jsonb_build_object('state', 'joined', 'id', p_keep, 'name', btrim(kp.address));
 exception when lock_not_available or deadlock_detected then raise exception 'Busy, try again';
@@ -1068,7 +1074,7 @@ grant execute on function public.agent_goal_double_join(uuid, uuid, text) to aut
 
   -- ═══ every foreign key is on the list, and the list names only what is there ═══
   for r in select e.kind, c.relname || '.' || a.attname col from (values ('person'), ('home'), ('goal')) e(kind) join pg_constraint o on o.contype = 'f' and o.confrelid = public.double_table(e.kind) join pg_class c on c.oid = o.conrelid
-      join pg_attribute a on a.attrelid = c.oid and a.attnum = any (o.conkey) where not exists (select 1 from public.double_known(e.kind) d where d.col = c.relname || '.' || a.attname) loop
+      join pg_attribute a on a.attrelid = c.oid and a.attnum = any (o.conkey) where not exists (select 1 from public.double_known(e.kind) d where d.col = c.relname || '.' || a.attname) and c.relname || '.' || a.attname <> 'properties.replaced_by' loop
     n := n + 1; bad := bad || 'not on the list for a ' || r.kind || ': ' || r.col || '; '; end loop;
   select count(*) into k from (values ('person'), ('home'), ('goal')) e(kind), public.double_known(e.kind) d where not exists (select 1 from pg_attribute a join pg_class c on c.oid = a.attrelid where c.relnamespace = 'public'::regnamespace and c.relname || '.' || a.attname = d.col and not a.attisdropped);
   n := n + 1; if not coalesce((k = 0), false) then bad := bad || 'the list names a column that is not there; '; end if;
@@ -1255,8 +1261,16 @@ grant execute on function public.agent_goal_double_join(uuid, uuid, text) to aut
   n := n + 1; if not coalesce((j2->>'ok' = 'true' and j2->'moves' @> '["1 photo", "1 document", "1 goal", "1 person", "1 call or visit", "1 draft appraisal", "the First visit", "the appointment"]'::jsonb), false) then bad := bad || 'what moves with a home: ' || coalesce(((j2->'moves')::text)::text, '') || '; '; end if;
   n := n + 1; if not coalesce((exists (select 1 from jsonb_array_elements_text(j2->'stays') s where s = 'Pat Rbdb is already on the one you keep, so is not added again.') and j2->'emails' = '["rb-db-kim@example.com", "rb-db-pat@example.com"]'::jsonb), false) then bad := bad || 'the person on both is told, and the emails that will open it; '; end if;
   select md5(string_agg(e::text, '' order by e.id)) into events0 from public.property_document_events e where e.property_id = f2;
+  if exists (select 1 from pg_attribute a where a.attrelid = 'public.properties'::regclass and a.attname = 'replaced_by' and not a.attisdropped) then
+    execute 'update public.properties set replaced_by = $1 where id = $2' using f2, h3; end if;
   j2 := public.agent_home_double_join(f1, f2, j->>'seen');
   n := n + 1; if not coalesce((j2->>'state' = 'joined'), false) then bad := bad || 'the homes are joined: ' || coalesce((j2::text)::text, '') || '; '; end if;
+  -- the Diary's pointer, only where its migration is on (locally: a copy of dj_tpl with the column added, see data-care-2-rollback.js)
+  if exists (select 1 from pg_attribute a where a.attrelid = 'public.properties'::regclass and a.attname = 'replaced_by' and not a.attisdropped) then
+    execute 'select replaced_by from public.properties where id = $1' into lk using f2; n := n + 1; if not coalesce((lk = f1), false) then bad := bad || 'the home that went points at the one kept; '; end if;
+    execute 'select replaced_by from public.properties where id = $1' into lk using f1; n := n + 1; if not coalesce((lk is null), false) then bad := bad || 'and the one kept points nowhere; '; end if;
+    execute 'select replaced_by from public.properties where id = $1' into lk using h3; n := n + 1; if not coalesce((lk = f1), false) then bad := bad || 'and one that went before follows on; '; end if;
+  end if;
   n := n + 1; if not coalesce(((select count(*) from public.property_documents where property_id = f1) = 2 and (select path from public.property_documents where id = d1) = 'properties/' || f2 || '/photos/a.jpg'), false) then bad := bad || 'photos and documents move, and stay where they are kept; '; end if;
   n := n + 1; if not coalesce(((select md5(string_agg(e::text, '' order by e.id)) from public.property_document_events e where e.property_id = f2) = events0 and (select count(*) from public.property_document_events where document_id = d1 and property_id = f1 and kind = 'changed' and detail->'home'->>'from' = f2::text) = 1), false) then bad := bad || 'the history stays as it was, with a line for the move; '; end if;
   n := n + 1; if not coalesce(((select property_id from public.property_people where id = pp3) = f1 and (select property_id from public.property_people where id = pp2) = f2 and (select count(*) from public.property_people where property_id = f1) = 2 and (select position from public.property_people where id = pp3) = 2 and (select role from public.property_people where id = pp3) = 'owner'), false) then bad := bad || 'Kim comes across, Pat is not added twice; '; end if;

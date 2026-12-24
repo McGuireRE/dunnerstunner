@@ -23,7 +23,7 @@ __MIGRATION__
 
   -- ═══ every foreign key is on the list, and the list names only what is there ═══
   for r in select e.kind, c.relname || '.' || a.attname col from (values ('person'), ('home'), ('goal')) e(kind) join pg_constraint o on o.contype = 'f' and o.confrelid = public.double_table(e.kind) join pg_class c on c.oid = o.conrelid
-      join pg_attribute a on a.attrelid = c.oid and a.attnum = any (o.conkey) where not exists (select 1 from public.double_known(e.kind) d where d.col = c.relname || '.' || a.attname) loop
+      join pg_attribute a on a.attrelid = c.oid and a.attnum = any (o.conkey) where not exists (select 1 from public.double_known(e.kind) d where d.col = c.relname || '.' || a.attname) and c.relname || '.' || a.attname <> 'properties.replaced_by' loop
     n := n + 1; bad := bad || 'not on the list for a ' || r.kind || ': ' || r.col || '; '; end loop;
   select count(*) into k from (values ('person'), ('home'), ('goal')) e(kind), public.double_known(e.kind) d where not exists (select 1 from pg_attribute a join pg_class c on c.oid = a.attrelid where c.relnamespace = 'public'::regnamespace and c.relname || '.' || a.attname = d.col and not a.attisdropped);
   CHECK(k = 0, 'the list names a column that is not there');
@@ -210,8 +210,16 @@ __MIGRATION__
   CHECK(j2->>'ok' = 'true' and j2->'moves' @> '["1 photo", "1 document", "1 goal", "1 person", "1 call or visit", "1 draft appraisal", "the First visit", "the appointment"]'::jsonb, 'what moves with a home: ' || (j2->'moves')::text);
   CHECK(exists (select 1 from jsonb_array_elements_text(j2->'stays') s where s = 'Pat Rbdb is already on the one you keep, so is not added again.') and j2->'emails' = '["rb-db-kim@example.com", "rb-db-pat@example.com"]'::jsonb, 'the person on both is told, and the emails that will open it');
   select md5(string_agg(e::text, '' order by e.id)) into events0 from public.property_document_events e where e.property_id = f2;
+  if exists (select 1 from pg_attribute a where a.attrelid = 'public.properties'::regclass and a.attname = 'replaced_by' and not a.attisdropped) then
+    execute 'update public.properties set replaced_by = $1 where id = $2' using f2, h3; end if;
   j2 := public.agent_home_double_join(f1, f2, j->>'seen');
   CHECK(j2->>'state' = 'joined', 'the homes are joined: ' || j2::text);
+  -- the Diary's pointer, only where its migration is on (locally: a copy of dj_tpl with the column added, see data-care-2-rollback.js)
+  if exists (select 1 from pg_attribute a where a.attrelid = 'public.properties'::regclass and a.attname = 'replaced_by' and not a.attisdropped) then
+    execute 'select replaced_by from public.properties where id = $1' into lk using f2; CHECK(lk = f1, 'the home that went points at the one kept');
+    execute 'select replaced_by from public.properties where id = $1' into lk using f1; CHECK(lk is null, 'and the one kept points nowhere');
+    execute 'select replaced_by from public.properties where id = $1' into lk using h3; CHECK(lk = f1, 'and one that went before follows on');
+  end if;
   CHECK((select count(*) from public.property_documents where property_id = f1) = 2 and (select path from public.property_documents where id = d1) = 'properties/' || f2 || '/photos/a.jpg', 'photos and documents move, and stay where they are kept');
   CHECK((select md5(string_agg(e::text, '' order by e.id)) from public.property_document_events e where e.property_id = f2) = events0 and (select count(*) from public.property_document_events where document_id = d1 and property_id = f1 and kind = 'changed' and detail->'home'->>'from' = f2::text) = 1, 'the history stays as it was, with a line for the move');
   CHECK((select property_id from public.property_people where id = pp3) = f1 and (select property_id from public.property_people where id = pp2) = f2 and (select count(*) from public.property_people where property_id = f1) = 2 and (select position from public.property_people where id = pp3) = 2 and (select role from public.property_people where id = pp3) = 'owner', 'Kim comes across, Pat is not added twice');
