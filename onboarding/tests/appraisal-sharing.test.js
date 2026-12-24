@@ -164,6 +164,11 @@ const SEED = () => ({ properties: [{ id: P1, address: ADDR, ownership: {}, descr
   await portal('appraisals/' + AV, 1500); await p.click('[data-apchnew]'); await wait(1800); const v2 = (await db()).appraisal_views.find(v => v.status === 'draft').id;
   await portal('appraisals/' + v2 + '/send', 1500);
   expect(await p.$$eval('#apSendShares input', l => l.map(x => x.checked).join()) === 'true,true' && !(await txt('#apSendShares')).includes('Ash'), 'the live shares, ticked: ' + await txt('#apSendShares'));
+  // someone both owners share with is one person: unticking either line unticks both
+  await edit("const x = d.named_shares.find(n => /sam/i.test(n.person_name)); d.named_shares.push({ ...x, id: 'aaaaaaaa-0000-4000-8000-00000000ffff', shared_by_email: d.named_shares.find(n => /lee/i.test(n.person_name)).shared_by_email });");
+  await portal('appraisals/' + v2 + '/send', 1500); { const t = () => p.$$eval('#apSendShares label', l => l.filter(x => /Sam/.test(x.textContent)).map(x => x.querySelector('input').checked).join()), tap = i => p.evaluate(i => [...document.querySelectorAll('#apSendShares label')].filter(x => /Sam/.test(x.textContent))[i].click(), i);
+    const a = await t(); await tap(0); const b = await t(); await tap(1); expect([a, b, await t()].join(' ') === 'true,true false,false true,true', 'one person, two lines: ' + [a, b, await t()].join(' ')); }
+  await edit("d.named_shares = d.named_shares.filter(n => n.id !== 'aaaaaaaa-0000-4000-8000-00000000ffff')"); await portal('appraisals/' + v2 + '/send', 1500);
   await p.fill('#apChanged', 'The agent\'s fee is lower.'); await p.evaluate(() => { document.querySelector('#apRead').click(); }); await p.click('#apSendBtn'); await wait(300); expect(/What's changed: fees and commission/.test(await note('apSendBtn')), 'the fee stays out: ' + await note('apSendBtn'));
   await p.fill('#apChanged', 'I have corrected the floor area to 142 square metres, and added last week\'s sale in Example Road.');
   await p.evaluate(() => { const x = [...document.querySelectorAll('[data-apto]')][1]; x.click(); }); await wait(200); expect(await p.$$eval('#apSendShares input', l => l.map(x => x.checked + '/' + x.disabled).join()) === 'false/true,true/false', 'Kit not chosen: Lee waits too'); await p.evaluate(() => { [...document.querySelectorAll('[data-apto]')][1].click(); }); await wait(200);

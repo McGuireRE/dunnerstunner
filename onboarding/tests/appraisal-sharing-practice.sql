@@ -342,7 +342,7 @@ begin
     from public.appraisal_snapshots x where x.chain_id = s.chain_id and x.version < s.version and public.appraisal_reader_ok(x.id);
   if role = 'shared' then
     select coalesce(jsonb_agg(jsonb_build_object('at', e.at, 'text', e.detail->>'text') order by e.at), '[]'::jsonb) into asked_was from public.appraisal_events e
-     where e.chain_id = s.chain_id and e.kind = 'change_asked' and e.actor = em and e.detail->>'share_id' = sh.id::text;
+     where e.chain_id = s.chain_id and e.kind = 'change_asked' and e.actor = em;   -- their own words, whichever owner's share they came through
   end if;
   return jsonb_build_object('snapshot_id', s.id, 'chain_id', s.chain_id, 'version', s.version, 'sent_at', s.sent_at, 'sealed_at', s.sealed_at, 'seal_sha256', s.seal_sha256,
     'expires_at', public.appraisal_ends_at(s.sealed_at, s.content), 'content', s.content, 'plan', plan, 'prelisting_id', pl, 'event_id', ev,
@@ -557,8 +557,8 @@ begin
   return public.named_share_make(s.id, p_for, p_name, p_email, p_as, p_firm, p_note, true);
 end $$;
 
--- who can see it: for every owner it was sent to (never a shared person, never another reader). No email addresses. On a live one: current,
--- whether they can open the newest copy this owner has; version, the newest one they can open (null: none), never one newer than that.
+-- who can see it: for every owner it was sent to (never a shared person, never another reader). No email addresses. opened_at: when that
+-- person last opened any of it. On a live one: current, whether they can open the newest copy this owner has; version, the newest one they can open (null: none), never one newer than that.
 create function public.vendor_appraisal_shares(p_snapshot uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare chain uuid; em text := lower(coalesce(auth.jwt()->>'email', '')); ag uuid; ls jsonb; top integer;
@@ -571,7 +571,7 @@ begin
           when exists (select 1 from unnest(n.copies) c where public.appraisal_owner_ok(c, n.shared_by_email)) then 'live' else 'ended' end,
       'stopped_at', n.stopped_at, 'stopped_by', case when n.stopped_by is null then null when lower(n.stopped_by) = em then 'you' when exists (select 1 from public.agents a where lower(a.email) = lower(n.stopped_by)) then 'Tim'
           else coalesce((select nullif(btrim(r->>'name'), '') from public.appraisal_snapshots x, jsonb_array_elements(x.recipients) r where x.chain_id = chain and lower(r->>'email') = lower(n.stopped_by) limit 1), 'another owner') end,
-      'opened_at', (select max(e.at) from public.appraisal_events e where e.chain_id = chain and e.kind = 'opened' and e.actor = n.person_email and e.detail->>'share_id' = n.id::text)) order by n.created_at desc), '[]'::jsonb)
+      'opened_at', (select max(e.at) from public.appraisal_events e where e.chain_id = chain and e.kind = 'opened' and e.actor = n.person_email and e.detail ? 'share_id' and (n.stopped_at is null or e.at <= n.stopped_at))) order by n.created_at desc), '[]'::jsonb)
     into ls from public.named_shares n left join lateral (select case when n.stopped_at is null and n.expires_at > now() then public.named_share_opens(n.id, top) end as j) o on true
    where n.kind = 'appraisal' and n.subject_id = chain;
   -- once a draft agency agreement has been sent to them: the share screen offers to send that too, by its own lawyer link
@@ -660,7 +660,8 @@ begin
   update public.appraisal_share_mail set status = 'sending', error = null where id = p_id and status in ('queued', 'failed') returning * into m;
   if m.id is null then return null; end if;
   select * into s from public.appraisal_snapshots where id = m.snapshot_id;
-  if m.share_id is not null then select * into n from public.named_shares where id = m.share_id; end if;
+  -- an update: the share they open it through (two owners may share with one person), so the email and the page say the same day and name
+  if m.share_id is not null then select * into n from public.named_shares where id = coalesce(case when m.kind = 'updated' then public.appraisal_share_of(m.snapshot_id, m.to_email) end, m.share_id); end if;
   if m.withdrawal_id is not null then select * into w from public.appraisal_withdrawals where id = m.withdrawal_id; end if;
   if m.kind in ('share', 'updated') and public.appraisal_share_of(m.snapshot_id, m.to_email) is null then why := 'Their access had stopped, so nothing was sent'; end if;
   if m.kind in ('share_note', 'change') and not public.appraisal_owner_ok(m.snapshot_id, m.to_email) then why := 'They can''t open this appraisal any more, so nothing was sent'; end if;
@@ -1262,7 +1263,8 @@ end $function$;
       if (e->>'share_id')::uuid = sh_old or (select count(*) from public.named_shares) <> c0 + 1 or (select to_jsonb(q)::text from public.named_shares q where q.id = sh_old) <> cfg
          or not exists (select 1 from public.named_shares where id = (e->>'share_id')::uuid and copies = array[s2] and shared_by_email = 'rb-bob@example.com') then bad := bad || 'the other owner''s share isn''t its own; '; end if;
       perform pg_temp.rb_as('older'); if public.vendor_appraisal_read(chain)->'shared'->>'by' <> 'Bob' or public.vendor_appraisal_read(chain, 1)->'shared'->>'by' <> 'Ann' or jsonb_array_length(public.vendor_appraisals_mine()) <> 1 then bad := bad || 'who shared each version; '; end if;
-      perform pg_temp.rb_as('bob'); select count(*) into n from jsonb_array_elements(public.vendor_appraisal_shares(s2)->'people') p where p->>'name' = 'Old Rbolder' and p->>'current' = 'true'; if n <> 2 then bad := bad || 'both shares in the list: ' || n || '; '; end if;
+      perform public.vendor_appraisal_change_ask(s1, 'RB asked through Ann'); if public.vendor_appraisal_read(chain)->'shared'->'asked'->0->>'text' is distinct from 'RB asked through Ann' then bad := bad || 'what they asked for, seen from the other share; '; end if;
+      perform pg_temp.rb_as('bob'); select count(*) into n from jsonb_array_elements(public.vendor_appraisal_shares(s2)->'people') p where p->>'name' = 'Old Rbolder' and p->>'current' = 'true' and p->>'opened_at' is not null; if n <> 2 then bad := bad || 'both shares in the list: ' || n || '; '; end if;
       update public.property_people set role = 'former' where property_id = pid and lower(email) = 'rb-ann@example.com';
       perform pg_temp.rb_as('older'); if public.vendor_appraisal_read(chain)->>'version' <> '2' then bad := bad || 'the other owner''s share went with Ann; '; end if;
       begin perform public.vendor_appraisal_read(chain, 1); bad := bad || 'Ann''s share outlived her; '; exception when others then null; end;
@@ -1422,8 +1424,12 @@ end $function$;
   begin
     insert into public.named_shares (kind, subject_id, copies, property_id, person_name, person_email, person_as, shared_by_email, shared_by_name, made_by, expires_at)
       select 'appraisal', q.subject_id, q.copies, q.property_id, q.person_name, q.person_email, q.person_as, 'rb-bob@example.com', 'Bob', 'rb-bob@example.com', now() + interval '9 days' from public.named_shares q where q.id = sh_sam returning id into sh_old;
-    j := public.agent_appraisal_send(v3, array['rb-ann@example.com', 'rb-bob@example.com'], 'Updated: RB', mail, jsonb_build_object('shares', jsonb_build_array(sh_sam, sh_old)));
+    j := public.agent_appraisal_send(v3, array['rb-ann@example.com', 'rb-bob@example.com'], 'Updated: RB', mail, jsonb_build_object('shares', jsonb_build_array(sh_old, sh_sam)));
     if jsonb_array_length(j->'share_mail_ids') <> 1 or (select count(*) from public.named_shares q where q.id in (sh_sam, sh_old) and (j->>'snapshot_id')::uuid = any (q.copies)) <> 2 then bad := bad || 'two owners'' shares of one person, sent an update: ' || j::text || '; '; end if;
+    -- the email says the same day and name as the page they open
+    select to_jsonb(q) into e from public.named_shares q where q.id = public.appraisal_share_of((j->>'snapshot_id')::uuid, (select person_email from public.named_shares where id = sh_sam));
+    j := public.share_mail_take((j->'share_mail_ids'->>0)::uuid);
+    if (e->>'id')::uuid = sh_old or j->>'by' is distinct from e->>'shared_by_name' or (j->>'until')::date is distinct from public.share_until((e->>'expires_at')::timestamptz) then bad := bad || 'the update''s email names another share: ' || coalesce(j::text, 'none') || '; '; end if;
     raise exception using errcode = 'RB096';
   exception when sqlstate 'RB096' then null; end;
   j := public.agent_appraisal_send(v3, array['rb-ann@example.com', 'rb-bob@example.com'], 'Updated: RB', mail, jsonb_build_object('shares', jsonb_build_array(sh_sam))); s3 := (j->>'snapshot_id')::uuid;
