@@ -60,3 +60,25 @@ and an undo file. No new table expected. Live is READ ONLY for this job.
 Practice run on his "ready"; then on "put it live": migration, main, no edge function expected. Then, with Tim: set a PIN on each device;
 set up the code on two devices; sign in again everywhere, Asus included; check the Sales update's client answers ready.
 Undo: remove the factors (needs Tim's say-so), or restore is_agent from the undo file; the page can stay.
+
+## Built, 25 December 2026 (branch only: nothing is live, and migration 100 is not applied)
+- Lock: `src/lock-core.js` (built into index.html and portal.js, and loaded by quiet/index.html), hooks in app.js ("portal security (100)").
+  Code: the same file's code form, `viewCode`, `lkCode`, and quiet/ql.js. Settings: portal `settings/security` (`viewSecurity`), linked from
+  Home, and from Home on packages. Database: `100_portal_security.sql` and its undo.
+- Choices the brief left open:
+  - Quiet List page: the lock covers there too if this browser has one, but is not offered there.
+  - "Not now" lasts for the visit: this tab, and others opened within 20 minutes.
+  - Changing the PIN asks for the present one. A fresh sign-in by email counts as an unlock.
+  - A code device can be removed only while three or more are on, so two always stay.
+  - The numbers are tried against each of his devices, the last one used first, and checked at the sixth number.
+  - Lock now covers every open tab of the address. While a lock is set, a hidden tab is blanked, for the phone's app switcher.
+  - A browser question ("Delete this?") answered after 20 minutes counts as No, because the browser's own box can't be covered.
+  - A last-touched time that is missing or ahead of the clock counts as time up.
+- Known limits: the words of a browser question stay on the screen while it is open. Show the campaign and an appraisal being presented are not
+  "someone is signing": they cover after 20 untouched minutes. A lost PIN needs signal. Nothing covers the wellbeing app.
+- Before the code is turned on, check:
+  - App codes (TOTP) are allowed for enrolling and verifying in the project's Auth settings.
+  - The wellbeing app checks is_agent and has no code page of its own: after the code is on, sign in at the portal or packages first in
+    that browser. If it is opened at another address, it needs a code page before the code is turned on.
+  - The Asus: sign in with the code, then run START in SALES-UPDATE-RUN.md's order. "Agent only" there means the code is due.
+- If both code devices are lost: a factor can only be taken off in the Supabase dashboard (Authentication, Users), by Tim.

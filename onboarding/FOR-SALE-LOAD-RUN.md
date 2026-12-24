@@ -79,7 +79,8 @@ followed by " (Licensed: REAA 2008) - " and a person's name. The page also shows
 ## 1. Portal tab and the waiting list
 New tab: https://portal.dunnerstunner.co.nz/appraisals/for-sale . Run PORTAL CLIENT (as in SALES-UPDATE-RUN.md step 1). If it answers
 `ready false`, the portal is signed out: close the tab, message Tim ("Loading your homes for sale needs the portal signed in on the
-Asus.") and stop.
+Asus.") and stop. `ready true` and then "Agent only" from any call: his sign-in code is due, so say it needs his sign-in code typed in the
+portal on the Asus, and stop (never type a code or a PIN). A lock cover on the page is no reason to stop.
 
 PORTAL CLIENT
 ```js

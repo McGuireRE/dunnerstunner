@@ -1,4 +1,4 @@
-// What the portal security tests share (lock-*.test.js, sign-in-code.test.js, quiet-security.test.js): the three pages served as they are live
+// What the portal security tests share (lock-*.test.js, sign-in-code.test.js): the three pages served as they are live
 // (the portal shell, the onboarding page, the Quiet List's page), the mock database, invented sample data only, and a clock the test can move.
 // (Named without .test, so run-all.js doesn't run it.)
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
