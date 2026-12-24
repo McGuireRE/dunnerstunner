@@ -104,6 +104,24 @@ const mine = async k => (await k.db()).crm_communications.filter(m => !m.pre_dia
     await p.click('[data-dyshot]'); await wait(500); expect(!(await p.$('#dyShots li')) && !(await repo(p)).length, '8c: Take off takes it off'); await p.click('#dyNext'); await wait(); await k.set({ mockSlowRpc: { agent_diary_add: 2500 } }); await p.click('#dySave'); await wait(300); await p.click('#dyBack'); await wait(200); expect(!!(await p.$('#dyWho')), '8c: Back waits while it saves'); await wait(3500); expect((await mine(k)).length === 1, '8c: saved once'); await k.ctx.close();
   });
 
+  await part('8d', async () => {
+    // saved in one tab with no signal, then the other tab's older copy: never written over
+    const k = await K.kit(b, errs), { p, go, wait, text } = k; await k.signIn(); const at = 'diary/new?person=' + ID.JO; await go(at); await p.fill('#dyWords', 'Short'); await k.how('call'); const t2 = await k.ctx.newPage(), k2 = K.helpers(t2, errs, PB, {}); await k2.go(at); await k.signal(false); await t2.evaluate(() => window.dispatchEvent(new Event('offline')));
+    await p.click('#dyNext'); await wait(); await t2.fill('#dyWords', 'Short, and a whole paragraph more'); await t2.click('#dyNext'); await k2.wait(); await t2.click('#dySave'); await k2.wait(900); await t2.close(); await p.click('#dySave'); await wait(600);
+    expect(/already saved in another tab/.test(await text('#dyWho')) && (await k.kept()).map(c => c.p.words).join() === 'Short, and a whole paragraph more', '8d: the longer one still waits: ' + JSON.stringify((await k.kept()).map(c => c.p.words))); await k.signal(true); await wait(2500); expect((await mine(k)).map(x => x.summary).join() === 'Short, and a whole paragraph more', '8d: and is what is saved'); await k.ctx.close();
+    // a photo taken off in the other tab isn't promised by this one; a refused entry opened while a copy of it is a draft elsewhere
+    const j = await K.kit(b, errs), q = j.p; await j.signIn(); await j.go('diary/new?property=' + ID.P12); await q.fill('#dyWords', 'With a photo'); await j.how('call'); await q.setInputFiles('#dyPhoto', pic('gone')); await j.wait(900); await q.click('#dyNext'); await j.wait();
+    await q.evaluate(() => new Promise(res => { const r = indexedDB.open('mre-repo', 1); r.onsuccess = () => { const t = r.result.transaction('queue', 'readwrite'); t.objectStore('queue').clear(); t.oncomplete = () => { r.result.close(); res(); }; }; })); await q.click('#dySave'); await j.wait(1500); const m = (await mine(j))[0]; expect(m && !(m.attachments || []).length, '8d: no photo promised that isn\'t there');
+    await j.set({ mockRpcError: { name: 'agent_diary_add', message: 'Too many people and places on one entry' } }); await j.go('diary/new'); await j.write('Refused words', 'call'); const key = (await j.kept())[0].key; await q.evaluate(key => { const i = Object.keys(localStorage).find(x => /^mreDiaryDraft:/.test(x)) || 'mreDiaryDraft:agent-test@example.com:blank'; localStorage.setItem(i.replace(/:[^:]*$/, ':blank'), JSON.stringify({ key, origin: '', source: 'diary', words: 'Refused', how: 'call', when: { mode: 'now', day: '', time: '' }, step: null, photos: [], tags: [], began: null, corrects: null, saved: '2026-01-01T00:00:00.000Z' })); }, key);
+    await j.go('diary'); await q.click('[data-dy-open]'); await j.wait(); expect(await q.inputValue('#dyWords') === 'Refused words', '8d: "Open it" opens his words: ' + await q.inputValue('#dyWords')); await j.ctx.close();
+  });
+  await part('8e', async () => {
+    // the browser's storage is full: what is typed on an entry's page stays while the page is open, and it says so
+    const k = await K.kit(b, errs), { p, go, wait, text } = k; await k.signIn(); await go('diary/new?person=' + ID.JO); await k.write('Rang', 'call'); await p.click('#dyWrite'); await wait(1500); await p.click('#dyEdit'); await wait();
+    await p.evaluate(() => { const f = Storage.prototype.setItem; Storage.prototype.setItem = function (a, v) { if (/^mreDiary/.test(a)) throw new Error('full'); return f.call(this, a, v); }; }); await p.fill('#dyBody', 'My careful edit'); await wait(200); expect(/can't keep what you type here/.test(await p.evaluate(() => document.body.innerText)), '8e: it says so');
+    await p.click('#dyPers summary').catch(() => { }); await p.fill('#dyPersT', 'Kept apart words'); await p.click('#dyPersGo'); await wait(1000); expect(await p.inputValue('#dyBody') === 'My careful edit' && /Kept apart words/.test(await text('#dyPers')), '8e: saving one box keeps the other'); await k.ctx.close();
+  });
+
   // ── 9. a picture that never gets ready ──
   await part('9', async () => {
     const k = await slow(), { p, wait, text, go } = k; await k.set({ slowPhoto: '34000' }); await go('diary/new?person=' + ID.JO); await p.fill('#dyWords', 'Never mind the picture'); await k.how('call'); await p.setInputFiles('#dyPhoto', pic('stuck')); await wait(300); await p.click('#dyNext'); await wait(31000);
