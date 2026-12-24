@@ -1,0 +1,99 @@
+# Data care (bundle A): the build brief
+
+Technical notes only. The one plan is the central build plan. Branch `claude/project-thread-icdqfn`, cut from main cb072b7.
+Migration **095 is a holding number** (ten other jobs are building at once; it is settled at go-live). NOT applied.
+
+This file is public: no client, home, address or price from the live portal goes in it, in tests, in comments or in commits. Use the
+made-up names the tests already use.
+
+## In this build
+Parts 1 and 2 below. Each is built, tested and committed apart, so one can be left out.
+Not in this build, waiting on Tim's answers: removing a property file that has guff on it, and the check for doubles.
+
+## Part 1. Sales library care (database, the Sales library page, the run steps)
+
+**1a. One spelling per suburb.** The sales report already folds St, St. and Saint with `report_suburb` (068), and `sales_addr_key`
+folds them in its key. The appraisal does not, so a suburb's figures leave out the sales filed the other way.
+- `report_suburb` is the one rule. Reuse it; no second folding function. Leave `ap_suburb_name` alone: `sales_kind` and the
+  generated `addr_key` lean on it.
+- Filing stores the one spelling: `sales_file`, and anything else that writes a sale's suburb, Tim's own correction included.
+- Every place that finds sales by suburb name compares folded names: the joined suburbs, the suburb year, the medians and month tables,
+  the Sales library filter and groups, homes for sale, and `sales_file`'s own no-address match and removed-sale check. List every
+  function read and say for each: changed, or why it needs none.
+- Rows already stored are brought into line in the migration: `market_sales`, `sale_removals`, `for_sale_homes`, `suburb_groups`,
+  and a sale's suburb in `sale_corrections` if one is held. NOT sent or sealed copies, and not what a person typed about themselves.
+  Prove that `addr_key` does not change on any row. `market_sales` has triggers (sale texts, report cache, homes for sale): prove the
+  tidy-up sends no text, marks no home sold and leaves `gathered_at` alone.
+- A sealed appraisal never changes. A draft shows the one spelling from then on.
+- Lookalikes: a read that lists suburb names in the library that differ only by case, spaces, punctuation or St/Saint, plus any suburb
+  name an update has filed for the first time. The Saturday run's message says them. Nothing is changed by it.
+
+**1b. Take in REINZ's changes to sales already held.** Tim's corrections sit over the library's figures and always win.
+- `agent_sales_import`: each sale may carry `sale_id`, the stored sale it is. It goes to `sales_file`'s existing `p_id`. An id that is
+  not stored is skipped with its reason, never filed as new.
+- The batch may say `dry_run: true`: the same work, undone before it answers, with each sale's outcome and what would change (field,
+  from, to). A dry run leaves nothing: no row, no text queued, no cache mark, no comparable synced. One code path, not a second copy.
+- With a `sale_id` and a new date, the stored date moves (without one it never moves, as now). His corrections and notes for that sale,
+  and the unique rules, come across; if another stored sale already has that home and date, it is refused with the reason. Decide with
+  care what the sale texts do with a re-dated sale: nobody is texted twice, and nobody is texted about an old sale.
+- A field REINZ leaves blank never wipes a figure held.
+- Land shown in hectares is rounded in REINZ's table: a rounded figure never replaces an exact one that agrees with it when rounded.
+- A comparable on a draft follows as it does now (`sales_sync_comps`); a sent appraisal never changes.
+
+**1c. Bathrooms.** About 200 held sales a run, newest first, homes only, that have no bathroom count. A read gives the run its list.
+The run opens each one's panel, reads Bathrooms only, and files it by `sale_id`. It fills a blank only. A sale REINZ has no count for is
+remembered as looked at, so it is not asked for again every week; use `field_sources` if that does it with no new column.
+
+**1d. Photos for a held sale that has none**: the same route, by `sale_id`, within the same 200.
+
+**1e. The run steps**, `SALES-UPDATE-RUN.md`: matching a held sale (by date and address, then date and price, then the same address and
+price within 90 days), the dry run first, then the real one, what to say in the message (what changed, new suburb names), bathrooms and
+photos last so that the new sales are never held up, and the "Not done yet" list brought up to date. Never owners' names; no screenshot
+while a panel is open. Bundle C is also adding monthly figures to this file: keep the changes in their own numbered steps.
+
+**1f. After a failed run**: already covered by the Needs you line and "Request an update". Check that a run after a failure starts from the
+month the last finished run reached, and add a test if there is none. Build nothing if it holds.
+
+The odd sales Tim is asked about are put right on live by hand, through the portal's own correction and remove functions, after his yes.
+They are not in the migration and not in this file.
+
+## Part 2. Small fixes, round 2
+
+Page only:
+1. A comparable from the Sales library that holds fewer of the library's photos than the library has offers **Bring the rest**, and the
+   Send screen has a line that says so. A photo he took off on purpose is not nagged about: find a way to tell the two apart, or make the
+   Send line a note that never blocks.
+2. His typing in a comparable's private note can no longer drop the "Photos from an earlier listing." line.
+3. After a send, a photo that was refused leaves no stray file in storage.
+4. The note at the advertisement box shows when Sections first opens, not only after a save.
+5. The second-way Public records card says the outage once (check: it may be done already).
+6. A list refresh, or "Show on the card", that answers after he has moved to another page never touches that page's count, strip or picture.
+   And the missing space in one line.
+7. "Open it" on a kept capture that had in fact saved, then Save: say "your change is not on it" rather than drop the edit silently.
+8. A real sign-out reached while opened offline clears the "No signal" bar.
+9. When a kept capture sends itself, say so where he is ("Saved to Leads: ..." with a link) and take down the "Kept on this phone" line.
+10. On a page that needs signal to start, when the signal returns clear the "No signal" line and offer the button again.
+11. Unticking an Accept box no longer counts as typing.
+12. Two tests tightened: no-signal (one lead, the upload after it, never two sends in flight at once, not "exactly one call") and
+    portal-worker-real (trust its certificate by key, wait on events, not fixed sleeps).
+First check each against today's code: several may have been fixed since. Say which, with the line, and leave those alone.
+
+Database:
+13. The send function itself refuses an advertisement that holds the contact line `{{reach}}`, on what would be sealed, in the page's own
+    words. `agent_appraisal_send` was last replaced by 074: start from that.
+14. The same library photo can't be filed twice on one comparable, two tabs in step included. Look at the live rows for doubles first
+    (read only); the page treats the refusal as "already there" and cleans up its file. Bundle B is adding a preview path to the same
+    table: keep this to a rule of its own.
+
+## Rules for the builder
+- Live is READ ONLY: no migration applied, no rollback block run on live, no function deployed, no push. Test database work on a local
+  PostgreSQL with stand-ins for Supabase's own parts.
+- Before replacing a function, compare the live body with the newest file that defines it, start from that, and name the file in a comment.
+- Always a WHERE on UPDATE and DELETE. Every new function: `is_agent()` check, `search_path` set, grants taken from public and anon.
+- Additive only. No new table. Signed, sent and sealed records are never touched.
+- Write `onboarding/tests/data-care-practice.sql`: one block that undoes itself, `set local statement_timeout = '20s'` before it, no real
+  client details, for Tim's practice run later.
+- Every change adds or extends a test. NZ English, no em dashes, no sideways scroll at 390 px, light and dark.
+
+## To undo
+Written by the builder at the end: the bodies to put back, and the suburb spellings changed (kept in the project's private files).
