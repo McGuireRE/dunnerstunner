@@ -265,14 +265,29 @@ begin
     for n in n + 1 .. 6 loop insert into public.named_shares (kind, subject_id, copies, property_id, person_name, person_email, person_as, shared_by_email, made_by, expires_at) values ('appraisal', chain, array[s2], pid, 'Six Rbsix', 'rb-six' || n || '@example.com', 'Family', 'rb-ann@example.com', 'rb-gus@example.com', now() + interval '9 days'); end loop;
     perform pg_temp.rb_as('ann');
     begin perform public.vendor_appraisal_share(s2, 'Sev Rbseven', 'rb-seven@example.com', 'Family'); bad := bad || 'a seventh person; '; exception when others then if sqlerrm !~ '6 people' then bad := bad || sqlerrm || '; '; end if; end;
-    perform pg_temp.rb_as('bob'); select count(*) into c0 from public.named_shares;   -- by the other owner: the person keeps the one share
+    -- by the other owner: a share of its own, which lives when Ann stops being an owner; hers is left as it was
+    begin
+      select count(*) into c0 from public.named_shares; cfg := (select to_jsonb(q)::text from public.named_shares q where q.id = sh_old);
+      perform pg_temp.rb_as('bob'); e := public.vendor_appraisal_share(s2, 'Old Rbolder', 'rb-older@example.com', 'Lawyer', '', 'RB Bob''s note');
+      if (e->>'share_id')::uuid = sh_old or (select count(*) from public.named_shares) <> c0 + 1 or (select to_jsonb(q)::text from public.named_shares q where q.id = sh_old) <> cfg
+         or not exists (select 1 from public.named_shares where id = (e->>'share_id')::uuid and copies = array[s2] and shared_by_email = 'rb-bob@example.com') then bad := bad || 'the other owner''s share isn''t its own; '; end if;
+      perform pg_temp.rb_as('older'); if public.vendor_appraisal_read(chain)->'shared'->>'by' <> 'Bob' or public.vendor_appraisal_read(chain, 1)->'shared'->>'by' <> 'Ann' or jsonb_array_length(public.vendor_appraisals_mine()) <> 1 then bad := bad || 'who shared each version; '; end if;
+      perform pg_temp.rb_as('bob'); select count(*) into n from jsonb_array_elements(public.vendor_appraisal_shares(s2)->'people') p where p->>'name' = 'Old Rbolder' and p->>'current' = 'true'; if n <> 2 then bad := bad || 'both shares in the list: ' || n || '; '; end if;
+      update public.property_people set role = 'former' where property_id = pid and lower(email) = 'rb-ann@example.com';
+      perform pg_temp.rb_as('older'); if public.vendor_appraisal_read(chain)->>'version' <> '2' then bad := bad || 'the other owner''s share went with Ann; '; end if;
+      begin perform public.vendor_appraisal_read(chain, 1); bad := bad || 'Ann''s share outlived her; '; exception when others then null; end;
+      perform pg_temp.rb_as('bob'); perform public.appraisal_share_stop((e->>'share_id')::uuid);
+      if exists (select 1 from public.named_shares where person_email = 'rb-older@example.com' and stopped_at is null) then bad := bad || 'stopping one left the other; '; end if;
+      raise exception using errcode = 'RB095';
+    exception when sqlstate 'RB095' then null; end;
+    perform pg_temp.rb_as('ann'); select count(*) into c0 from public.named_shares;   -- by the same owner: the person keeps the one share
     e := public.vendor_appraisal_share(s2, 'Old Rbolder', 'rb-older@example.com', 'Lawyer', '', 'RB second note');
     select * into r from public.named_shares where id = sh_old;
     if (e->>'share_id')::uuid <> sh_old or (select count(*) from public.named_shares) <> c0 or r.copies <> array[s1, s2] or r.expires_at <> ((now() at time zone 'Pacific/Auckland')::date + 31)::timestamp at time zone 'Pacific/Auckland'
        or (e->>'until')::date <> (now() at time zone 'Pacific/Auckland')::date + 30 or r.stopped_at is not null then bad := bad || 'shared again with a newer version: ' || to_jsonb(r)::text || '; '; end if;
-    if not exists (select 1 from public.appraisal_events where id = (e->>'event_id')::bigint and kind = 'shared' and actor = 'rb-bob@example.com' and detail->>'version' = '2' and detail->>'by' = 'Bob') then bad := bad || 'Tim isn''t told it was shared again; '; end if;
+    if not exists (select 1 from public.appraisal_events where id = (e->>'event_id')::bigint and kind = 'shared' and actor = 'rb-ann@example.com' and detail->>'version' = '2' and detail->>'by' = 'Ann') then bad := bad || 'Tim isn''t told it was shared again; '; end if;
     j := public.share_mail_take((e->'mail_ids'->>0)::uuid);
-    if j->>'to' <> 'rb-older@example.com' or j->>'version' <> '2' or j->>'by' <> 'Bob' or j->>'note' <> 'RB second note' or (select to_email from public.appraisal_share_mail where id = (e->'mail_ids'->>1)::uuid) <> 'rb-bob@example.com' then bad := bad || 'the email when shared again: ' || coalesce(j::text, 'none') || '; '; end if;
+    if j->>'to' <> 'rb-older@example.com' or j->>'version' <> '2' or j->>'by' <> 'Ann' or j->>'note' <> 'RB second note' or (select to_email from public.appraisal_share_mail where id = (e->'mail_ids'->>1)::uuid) <> 'rb-ann@example.com' then bad := bad || 'the email when shared again: ' || coalesce(j::text, 'none') || '; '; end if;
     begin perform public.vendor_appraisal_share(s2, 'Old Rbolder', 'rb-older@example.com', 'Lawyer'); bad := bad || 'the same copy twice; '; exception when others then if sqlerrm !~ 'can already open this' then bad := bad || sqlerrm || '; '; end if; end;
     perform pg_temp.rb_as('older'); if public.vendor_appraisal_read(chain)->>'version' <> '2' or public.vendor_appraisal_read(chain, 1)->>'role' <> 'shared' then bad := bad || 'they can''t open both; '; end if;
     perform pg_temp.rb_as('ann'); if not exists (select 1 from jsonb_array_elements(public.vendor_appraisal_shares(s2)->'people') p where p->>'id' = sh_old::text and p->>'current' = 'true') then bad := bad || 'the list after sharing again; '; end if;
@@ -413,6 +428,14 @@ begin
   -- ── version 3 after it opens normally, and the earlier two stay closed ──
   insert into public.appraisal_views (property_id, title, address, status, setup, fields, sections) select property_id, 'RB v3', address, 'draft', setup, fields, sections from public.appraisal_views where id = v1 returning id into v3;
   insert into public.appraisal_versions (appraisal_id, previous_id, chain_id, made_by) values (v3, v2, chain, 'rb-gus@example.com');
+  -- someone two owners share with, both ticked: the new copy goes on both shares, with one email
+  begin
+    insert into public.named_shares (kind, subject_id, copies, property_id, person_name, person_email, person_as, shared_by_email, shared_by_name, made_by, expires_at)
+      select 'appraisal', q.subject_id, q.copies, q.property_id, q.person_name, q.person_email, q.person_as, 'rb-bob@example.com', 'Bob', 'rb-bob@example.com', now() + interval '9 days' from public.named_shares q where q.id = sh_sam returning id into sh_old;
+    j := public.agent_appraisal_send(v3, array['rb-ann@example.com', 'rb-bob@example.com'], 'Updated: RB', mail, jsonb_build_object('shares', jsonb_build_array(sh_sam, sh_old)));
+    if jsonb_array_length(j->'share_mail_ids') <> 1 or (select count(*) from public.named_shares q where q.id in (sh_sam, sh_old) and (j->>'snapshot_id')::uuid = any (q.copies)) <> 2 then bad := bad || 'two owners'' shares of one person, sent an update: ' || j::text || '; '; end if;
+    raise exception using errcode = 'RB096';
+  exception when sqlstate 'RB096' then null; end;
   j := public.agent_appraisal_send(v3, array['rb-ann@example.com', 'rb-bob@example.com'], 'Updated: RB', mail, jsonb_build_object('shares', jsonb_build_array(sh_sam))); s3 := (j->>'snapshot_id')::uuid;
   x := pg_temp.rb_probe('ann', chain, s3, 3, ph, sh_sam); if x <> a_s then bad := bad || 'VERSION 3 SELLER: ' || x || '; '; end if; k := k + 1;
   x := pg_temp.rb_probe('sam', chain, s3, 3, ph, sh_sam); if x <> a_sh then bad := bad || 'VERSION 3 SHARED: ' || x || '; '; end if; k := k + 1;

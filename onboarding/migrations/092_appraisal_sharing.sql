@@ -431,7 +431,8 @@ begin
 end $$;
 
 -- the rules for a share, whoever makes it. Returns the share's id and its emails. Someone who can open this very copy is refused; someone
--- with a live share of an older (or withdrawn) copy only is given this one on the same share, for 30 days from today, and emailed.
+-- with a live share of an older (or withdrawn) copy only is given this one for 30 days from today, and emailed: on the same share when the
+-- same seller shares again, on a share of its own when it is another owner.
 create function public.named_share_make(p_snapshot uuid, p_seller text, p_name text, p_email text, p_as text, p_firm text, p_note text, p_agent boolean) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare s public.appraisal_snapshots; nm text := btrim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g')); em text := lower(btrim(coalesce(p_email, '')));
@@ -461,9 +462,9 @@ begin
     raise exception 'There''s a newer version of this appraisal. Open that one to share it'; end if;
   select n.* into old from public.named_shares n where n.id = public.appraisal_share_of(s.id, em);
   if old.id is not null then raise exception '% can already open this, until %', old.person_name, to_char(public.share_until(old.expires_at), 'FMDD FMMonth'); end if;
-  -- a live share of another copy, from someone who may open this one (the share lives by them): this copy goes on it
+  -- this seller's own live share of another copy: this copy goes on it. Another owner's share is left alone: a share lives by the one who made it
   select n.* into old from public.named_shares n where n.kind = 'appraisal' and n.subject_id = s.chain_id and n.person_email = em and n.stopped_at is null and n.expires_at > now()
-     and public.appraisal_owner_ok(s.id, n.shared_by_email) order by (n.shared_by_email = sel) desc, n.expires_at desc, n.id limit 1 for update;
+     and lower(n.shared_by_email) = sel order by n.expires_at desc, n.id limit 1 for update;
   -- each person counts once, however many copies they have
   if (select count(distinct n.person_email) from public.named_shares n where n.kind = 'appraisal' and n.subject_id = s.chain_id and n.stopped_at is null and n.expires_at > now() and n.person_email <> em) >= 6 then
     raise exception 'This is already shared with 6 people. Stop one before sharing with another'; end if;
@@ -767,11 +768,12 @@ begin
   insert into public.appraisal_events (snapshot_id, chain_id, property_id, kind, actor, detail, notified_at, seen_at, seen_by)
     values (sid, chain, r.property_id, 'sent', coalesce(auth.jwt()->>'email', 'agent'), jsonb_build_object('version', ver, 'to', jsonb_array_length(rec)), now(), now(), coalesce(auth.jwt()->>'email', 'agent'));
   -- 092: the live shares ticked: this copy added to what they may open, and an email of their own. One that has stopped, run out, or
-  -- belongs to a seller this version wasn't sent to is left as it was.
+  -- belongs to a seller this version wasn't sent to is left as it was. Someone two owners share with gets one email.
   foreach sh_id in array schg loop
     select * into shr from public.named_shares where id = sh_id and kind = 'appraisal' and subject_id = chain and stopped_at is null and expires_at > now() for update;
     if shr.id is null or not public.appraisal_owner_ok(sid, shr.shared_by_email) then continue; end if;
     update public.named_shares set copies = copies || sid where id = shr.id;
+    if exists (select 1 from public.appraisal_share_mail m where m.snapshot_id = sid and m.kind = 'updated' and m.to_email = shr.person_email) then continue; end if;
     insert into public.appraisal_share_mail (kind, snapshot_id, share_id, to_email, to_name, made_by)
       values ('updated', sid, shr.id, shr.person_email, shr.person_name, lower(coalesce(auth.jwt()->>'email', 'agent'))) returning id into smid;
     smids := smids || smid;

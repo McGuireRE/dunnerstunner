@@ -1792,8 +1792,8 @@ function nsMake(s,seller,a,agent){ const nm=String(a.p_name||'').replace(/\s+/g,
     return bad('That email belongs to an owner here, so there\'s no need to share it with them. Text Tim if they can\'t open it');
   const all=NSH().filter(n=>n.kind==='appraisal'&&n.subject_id===s.chain_id); let old=apShareOf(s,false,em);
   if(old) return bad(old.person_name+' can already open this, until '+new Date(nsUntil(old)+'T00:00:00Z').toLocaleDateString('en-NZ',{day:'numeric',month:'long',timeZone:'UTC'}));
-  // a live share of another copy, from someone who may open this one: this copy goes on it, for another 30 days
-  old=all.filter(n=>n.person_email===em&&nsLive(n)&&apOwnerOk(s,n.shared_by_email)).sort((x,y)=>(y.shared_by_email===sel)-(x.shared_by_email===sel)||Date.parse(y.expires_at)-Date.parse(x.expires_at))[0]||null;
+  // this seller's own live share of another copy: this copy goes on it, for another 30 days. Another owner's is left alone
+  old=all.filter(n=>n.person_email===em&&nsLive(n)&&n.shared_by_email===sel).sort((x,y)=>Date.parse(y.expires_at)-Date.parse(x.expires_at))[0]||null;
   if(new Set(all.filter(n=>nsLive(n)&&n.person_email!==em).map(n=>n.person_email)).size>=6) return bad('This is already shared with 6 people. Stop one before sharing with another'); if(!old&&all.length>=20) return bad('This has been shared as many times as it can be. Get in touch with Tim');
   const me=apEmail(); if(!agent&&new Set(APE().filter(e=>e.kind==='shared'&&e.actor===me&&Date.parse(e.at)>Date.now()-864e5&&!(old&&e.detail.share_id===old.id)).map(e=>e.detail.share_id)).size>=5) return bad('You can share with 5 people in a day. Try again tomorrow, or ask Tim to share it for you');
   const r=(s.recipients||[]).find(x=>String(x.email).toLowerCase()===sel)||{}, by=String(r.name||'').trim()||sel.split('@')[0];
@@ -2648,7 +2648,7 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
       const s={id:uid(),appraisal_id:r.id,chain_id:chain,property_id:r.property_id,version:ver,content:b.content,paths:pths,recipients:rec,left_out:b.left_out,sent_by:me.email,sent_at:sealedAt,sealed_at:sealedAt,files,seal_sha256:apSealOf(ver,sealedAt,b.content,files,rec,me.email)}; APS().push(s);
       const m={id:uid(),snapshot_id:s.id,to_addr:ems,subject:String(a.p_subject).trim(),body:a.p_body,status:'queued',sent_at:null,error:null,made_by:me.email,made_at:now()}; APM().push(m);
       APE().push({id:APE().length+1,snapshot_id:s.id,chain_id:chain,property_id:r.property_id,kind:'sent',actor:me.email,at:now(),detail:{version:ver,to:rec.length},notified_at:now(),seen_at:now(),seen_by:me.email});
-      const sm=[]; shs.forEach(id=>{ const n=NSH().find(x=>x.id===id&&x.kind==='appraisal'&&x.subject_id===chain&&nsLive(x)); if(!n||!apOwnerOk(s,n.shared_by_email)) return; n.copies=n.copies.concat(s.id); sm.push(nsMail('updated',s,{share_id:n.id,to_email:n.person_email,to_name:n.person_name})); });   // 092
+      const sm=[]; shs.forEach(id=>{ const n=NSH().find(x=>x.id===id&&x.kind==='appraisal'&&x.subject_id===chain&&nsLive(x)); if(!n||!apOwnerOk(s,n.shared_by_email)) return; n.copies=n.copies.concat(s.id); if(ASM().some(m=>m.kind==='updated'&&m.snapshot_id===s.id&&m.to_email===n.person_email)) return; sm.push(nsMail('updated',s,{share_id:n.id,to_email:n.person_email,to_name:n.person_name})); });   // 092
       r.status='sent'; r.updated_at=now(); save(); return ok({snapshot_id:s.id,chain_id:chain,version:ver,mail_id:m.id,recipients:rec,left_out:b.left_out,share_mail_ids:sm}); }
     // 092: Tim shares it for a seller; withdraws every version sent so far; the sharing emails' check
     if(name==='agent_appraisal_share'){ const s=APS().find(x=>x.id===a.p_snapshot); if(!s) return bad('Not found'); if(apWithdrawn(s)) return bad('You withdrew this appraisal. Send an updated version first'); if(!apOwnerOk(s,a.p_for)) return bad('Choose one of the owners you sent this version to');
