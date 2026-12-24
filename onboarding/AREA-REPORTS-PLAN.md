@@ -144,9 +144,15 @@ The public Dunedin sales report, a report that builds itself from a typed addres
     always the latest thing that really happened.
 16. "Have a look:" stands where the storyboard used "worth"; the step "Check the sales" is shortened to "Sales" on the chips.
 
+17. A figure he puts right in a report is put right on the property too, only where that report put it there and nobody has changed it since.
+18. Two screens open on one report: an answer or a fact about a home the other screen has since changed is refused, and he is shown the new home.
+19. "Update it" waits for what he changed to be saved. If something can't be, he is taken to it and nothing is sealed.
+20. The list says when a copy chosen by price is still on the link of a home that is now his own listing.
+21. A likely listing is not pointed out when the numbers are written differently (20A for 20, a unit, a lot, a range). The question is still asked.
+
 ### Going live, in this order
 
-1. Take a fresh number if 080 is taken. Run `tests/area-reports-practice.sql` on live (it ends in ROLLBACK with "139 of 139 checks as expected;
+1. Take a fresh number if 080 is taken. Run `tests/area-reports-practice.sql` on live (it ends in ROLLBACK with "147 of 147 checks as expected;
    none failed", and leaves nothing).
 2. Apply `080_area_reports.sql`.
 3. Deploy `area-report`, pinned to the pushed commit, with the sign-in check off, like `sales-report`. Nothing opens it yet.

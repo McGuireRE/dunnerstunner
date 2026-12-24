@@ -11382,7 +11382,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     ['pointerdown', 'keydown', 'click'].forEach(t => document.addEventListener(t, e => { if (e.isTrusted) ROUTE_OPENING = null; }, true));   // a page Tim moves to himself is a new history entry, even while another is loading
     try { history.scrollRestoration = 'manual'; } catch (_) { }   // every page starts at the top, as it does when opened from a button
     // leaving the portal altogether (reload, closing the tab, back to a page opened separately): the browser's own question
-    window.addEventListener('beforeunload', e => { if (IS_AGENT && (JDIRTY || $('#main .sig-wrap .unsaved'))) { e.preventDefault(); e.returnValue = ''; } });
+    window.addEventListener('beforeunload', e => { if (IS_AGENT && (JDIRTY || $('#main .sig-wrap .unsaved') || Object.keys(ARQS).some(arLeft))) { e.preventDefault(); e.returnValue = ''; } });
   }
   // after sign-in: the address on screen, or the one asked for before the sign-in link, or an unfinished inspection, or Home
   async function portalBoot() {
@@ -12882,7 +12882,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const arWhat = r => [`<span translate="no">${esc(arStreet(r.address) || r.suburb || 'No suburb yet')}</span>`, r.kind === 'buyer' ? 'for a buyer' : '', r.sent_at ? 'sent ' + esc(shortDay(r.sent_at)) : r.made_at ? 'made ' + esc(shortDay(r.made_at)) : ''].filter(Boolean).join(' · ');
   const arGo = (id, step) => 'area-reports/' + id + (step ? '/' + step : '');
   async function arList(args) { try { const { data, error } = await sb.rpc('agent_area_reports', Object.assign({ p_contact: null, p_lead: null, p_property: null }, args || {})); return !error && Array.isArray(data) ? data.filter(r => okId(r.id)) : null; } catch (_) { return null; } }
-  const arRowHTML = (r, more) => `<li data-arrow="${esc(r.id)}"><div class="what">${plink(arGo(r.id), `<strong translate="no">${esc(more ? arName(r) : 'Area report')}</strong>`)}<span class="small">${arWhat(r)}</span>${r.since > 0 ? `<span class="small">${esc(arN(r.since, 'sale', 'sales'))} since</span>` : ''}</div><div class="ar-r"><span class="small">${esc(arStand(r))}</span>${more && r.since > 0 && r.status !== 'off' ? `<button class="btn link" type="button" data-arup="${esc(r.id)}">Update it</button>` : ''}</div></li>`;
+  const arRowHTML = (r, more) => `<li data-arrow="${esc(r.id)}"><div class="what">${plink(arGo(r.id), `<strong translate="no">${esc(more ? arName(r) : 'Area report')}</strong>`)}<span class="small">${arWhat(r)}</span>${r.since > 0 ? `<span class="small">${esc(arN(r.since, 'sale', 'sales'))} since</span>` : ''}${r.price_own ? '<span class="small ar-bad">Your own listing now, and theirs was chosen by price. Update it, or turn the link off.</span>' : ''}</div><div class="ar-r"><span class="small">${esc(arStand(r))}</span>${more && (r.since > 0 || r.price_own) && r.status !== 'off' ? `<button class="btn link" type="button" data-arup="${esc(r.id)}">Update it</button>` : ''}</div></li>`;
   // the part on a lead, a person or a property: its reports, a line each, and the button. Read after the page is drawn, never waited on
   const arSlot = (from, id, can, card) => okId(id) ? `<div class="${card ? 'card tight ' : ''}ar-slot no-print" data-arfrom="${from}" data-arid="${esc(id)}">${card ? '<h2>Area reports</h2>' : ''}<div class="ar-lines"></div>${can ? '<div class="toolbar" style="margin:6px 0 0"><button class="btn ghost" type="button" data-armake>Make an area report</button></div>' : ''}</div>` : '';
   async function arMount() {
@@ -12917,7 +12917,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $$('[data-arwho]', hits).forEach(b => b.addEventListener('click', () => arStart(b, 'person', b.dataset.arwho))); };
     q.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(look, 250); });
     $$('[data-arup]').forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to update'; return; }
-      if (await leadCall(b, 'agent_area_report_make', { p_id: b.dataset.arup }, 'Updating...')) { toastOnly('Updated. Same link, new sales.'); if (CUR === 'area-reports') viewAreaReports(); } }));
+      if (await arReady(b.dataset.arup) && await leadCall(b, 'agent_area_report_make', { p_id: b.dataset.arup }, 'Updating...')) { toastOnly('Updated. Same link, new sales.'); if (CUR === 'area-reports') viewAreaReports(); } }));
     top();
   }
 
@@ -12934,7 +12934,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let s = null, e0 = null; try { const { data, error } = await sb.rpc('agent_area_report_get', { p_id: id }); e0 = error; if (!error && data && okId(data.id)) s = data; } catch (e) { e0 = e; }
     if (CUR !== here) return;
     if (!s) return viewPortalMissing(netErr(e0) ? 'This page didn\'t open. Check you have signal, then try again.' : undefined);
-    AR_SAVED = s;
+    AR_SAVED = s; if (!arLeft(id)) arQ(id).at = arHome(s);
     const back = (step === 'sales' || step === 'preview') && (arLeft(id) || s.ask_own);   // not on to the sales past a box to put right, or the question
     if (back || (!step && arDraft(s))) { setAddr(arGo(id, 'setup'), 'replace'); step = 'setup'; }
     if (back) { await arSetup(); return arHalt(id); }
@@ -12955,7 +12955,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!AR_SAVED || AR_SAVED.id !== id) return; const q = arQ(id), ad = $('#arAddr'), sn = $('#arSubNew'), typing = (ad && ad.value.trim() !== String((AR_SAVED.subject || {}).address || '').trim()) || (sn && sn.value.trim());
     if (q.down) return arSay('Not saved: no signal. It is kept here, and goes again by itself.', true);
     if (arAny(q.sending) || arAny(q.patch)) return arSay('Saving...');
-    if (arAny(q.bad)) return arSay('Not saved: ' + Object.keys(q.bad).map(k => AR_BOX[k][1] + '. ' + q.bad[k].why).join('. ') + '.', true);
+    if (arAny(q.bad)) return arSay('Not saved: ' + Object.keys(q.bad).map(k => (AR_BOX[k] || ['', 'The sales you left out'])[1] + '. ' + q.bad[k].why).join('. ') + '.', true);
     arSay(q.said || (typing ? 'Not saved yet' : 'Saved'), !!q.said);
   }
   function arMarks(id) {
@@ -12967,30 +12967,48 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // may he go on? If not, he is taken to what holds him: a box to put right, or the question
   function arHalt(id) {
     const q = arQ(id), k = Object.keys(q.bad)[0], go = el => { if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'center' }); } };
-    if (arLeft(id)) { arMarks(id); arTell(id); go(k && $(AR_BOX[k][0])); return true; }
+    if (arLeft(id)) { arMarks(id); arTell(id); go(k && AR_BOX[k] && $(AR_BOX[k][0])); return true; }
     if (AR_SAVED && AR_SAVED.id === id && AR_SAVED.ask_own) { const n = $('#arOwnNeed'); if (n) n.textContent = 'Tap Yes or No first, then carry on.'; go($('#arOwnYes')); return true; }
     return false;
   }
-  function arSave(patch, now) { const id = AR_SAVED.id, q = arQ(id); Object.keys(patch).forEach(k => { delete q.bad[k]; }); Object.assign(q.patch, patch); q.said = ''; arMarks(id); arTell(id); clearTimeout(q.t); q.t = setTimeout(() => arFlush(id), now ? 0 : 500); }
+  function arSave(patch, now) { const id = AR_SAVED.id, q = arQ(id); if (q.at == null) q.at = arHome(AR_SAVED); Object.keys(patch).forEach(k => { delete q.bad[k]; }); Object.assign(q.patch, patch); q.said = ''; arMarks(id); arTell(id); clearTimeout(q.t); q.t = setTimeout(() => arFlush(id), now ? 0 : 500); }
   async function arFlush(id) {
     const q = ARQS[id]; if (!q) return; clearTimeout(q.t);
-    if (q.run) { await q.run; if (q.down) return; }
-    while (arAny(q.patch)) {
+    if (q.bad.left_out) { q.patch = Object.assign({ left_out: q.bad.left_out.v }, q.patch); delete q.bad.left_out; }   // no box of its own to put right, so it is tried again
+    // until nothing is waiting and nothing is on its way: another tap may have started the next save while this one waited
+    while (q.run || arAny(q.patch)) {
       if (!q.run) { q.sending = q.patch; q.patch = {}; q.run = arPut(q, id).finally(() => { q.run = null; }); }
       await q.run; if (q.down) return;
     }
   }
+  // before "Make the report" and "Update it": nothing he changed may be left out of the copy without his knowing
+  async function arReady(id) {
+    await arFlush(id); if (!arLeft(id)) return true;
+    toastOnly('Something you changed isn\'t saved yet. Put it right here first.'); await portalNav(arGo(id, 'setup')); return false;
+  }
+  // q.at: the home this screen shows. The answer to "your own listings?" and the facts are about it, so they go with it (at), and when another
+  // screen has changed the home since, they are let go, the page shows the new home, and he is told
+  const AR_ABOUT = ['own_listing', 'bedrooms', 'floor_m2', 'land_m2'], arHome = s => String((s.subject || {}).address || '').trim();
   async function arPut(q, id) {
-    let todo = [q.sending], last = null; const sent = {}; q.down = false; q.said = ''; arTell(id);
+    let todo = [q.sending], last = null, note = ''; const sent = {}; q.down = false; q.said = ''; arTell(id);
+    const moved = d => { last = d; q.at = arHome(d); sent.address = true; note = 'The home was changed on another screen. Check it here, then carry on.'; [q.patch, q.bad, ...todo].forEach(o => AR_ABOUT.forEach(k => { delete o[k]; })); };
     while (todo.length) {
       const x = todo.shift(), ks = Object.keys(x); if (!ks.length) continue;
-      let r; try { r = await sb.rpc('agent_area_report_save', { p_id: id, p: x }); } catch (e) { r = { error: e }; }
-      if (!r.error && r.data && okId(r.data.id)) { last = r.data; Object.assign(sent, x); continue; }
+      const about = !('address' in x) && ks.some(k => AR_ABOUT.includes(k));
+      let r; try { r = await sb.rpc('agent_area_report_save', { p_id: id, p: about ? Object.assign({ at: q.at }, x) : x }); } catch (e) { r = { error: e }; }
+      if (!r.error && r.data && okId(r.data.id)) { Object.assign(sent, x); if (!('address' in x) && arHome(r.data) !== q.at) moved(r.data); else { last = r.data; q.at = arHome(r.data); } continue; }
+      if (about && r.error && /changed on another screen/.test(r.error.message || '')) {
+        let g; try { g = await sb.rpc('agent_area_report_get', { p_id: id }); } catch (e) { g = { error: e }; }
+        if (!g.error && g.data && okId(g.data.id)) { AR_ABOUT.forEach(k => { delete x[k]; }); todo.unshift(x); moved(g.data); continue; }
+        r = g;
+      }
       if (r.error && netErr(r.error)) { q.patch = Object.assign({}, x, ...todo, q.patch); q.down = true; break; }
       if (ks.length > 1) { todo = ks.sort((a, b) => (b === 'address') - (a === 'address')).map(k => ({ [k]: x[k] })); continue; }   // the address first: the home's facts are its own
       const k = ks[0], why = String(arErrText(r.error)).replace(/\.\s*$/, ''); if (k in q.patch) continue;   // typed over since: that one is on its way
-      if (AR_BOX[k]) q.bad[k] = { v: k === 'suburbs' ? q.sub : x[k], why }; else q.said = why + '.';
+      if (k === 'left_out') q.bad[k] = { v: x[k], why: 'Tap the button below to try again' };
+      else if (AR_BOX[k]) q.bad[k] = { v: k === 'suburbs' ? q.sub : x[k], why }; else q.said = why + '.';
     }
+    if (note) { q.said = note; const a = document.activeElement; if (a && a.closest('#arSetup')) { AR_DRAW = true; try { a.blur(); } finally { AR_DRAW = false; } } }   // what was in his box was about the last home
     q.sending = null; if (q.down) { clearTimeout(q.t); q.t = setTimeout(() => arFlush(id), AR_AGAIN); }
     if (!AR_SAVED || AR_SAVED.id !== id) return;
     if (last) AR_SAVED = last; if (AR_DONE && (last || q.said)) AR_DONE(sent);
@@ -13050,7 +13068,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ['#arLow', '#arHigh', '#arFloor', '#arLand'].forEach(q => { const el = $(q); if (el) el.addEventListener('change', () => { const t = el.value.replace(/[$,\s]/g, ''); if (/^\d+(\.\d+)?$/.test(t)) el.value = arFig(t); }); });
       // the address goes once he leaves the box (never part-typed: another home asks again whether it is his, and starts with no facts of the last one)
       const ad = $('#arAddr'), at0 = () => String('address' in q.patch ? q.patch.address : q.sending && 'address' in q.sending ? q.sending.address : (AR_SAVED.subject || {}).address || '').trim();
-      if (ad) { const put = () => { const v = ad.value.trim(), was = at0(); if (AR_DRAW || !AR_SAVED || AR_SAVED.id !== id || v === was) return; if (was) ['own_listing', 'bedrooms', 'floor_m2', 'land_m2'].forEach(k => [q.patch, q.bad, q.sending || {}].forEach(o => { delete o[k]; })); arSave({ address: v }, true); };
+      if (ad) { const put = () => { const v = ad.value.trim(), was = at0(); if (AR_DRAW || !AR_SAVED || AR_SAVED.id !== id) return;
+          if (v === was) { if (q.bad.address) { delete q.bad.address; arMarks(id); arTell(id); } return; }   // put back as it was: nothing to put right
+          if (was) ['own_listing', 'bedrooms', 'floor_m2', 'land_m2'].forEach(k => [q.patch, q.bad, q.sending || {}].forEach(o => { delete o[k]; })); arSave({ address: v }, true); };
         ad.addEventListener('input', () => arTell(id)); ['change', 'blur'].forEach(e => ad.addEventListener(e, put)); }
       $$('input[name="arOwn"]').forEach(r => r.addEventListener('change', () => arSave({ own_listing: r.value === 'true' }, true)));
       $$('input[name="arBy"]').forEach(r => r.addEventListener('change', () => arSave({ choose_by: r.value }, true)));
@@ -13072,7 +13092,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (!n || !okId(n.id)) { const e = leadCall.last; arKeep(draw); return arSay(arErrText(e), true); }   // the other kind is its own draft; this one, never made, goes
         try { if (n.id !== old) { arForget(old); await sb.rpc('agent_area_report_discard', { p_id: old }); } } catch (_) { }
         if (CUR !== here) return; AR_SAVED = n; setAddr(arGo(n.id, 'setup'), 'replace'); arSetup(); }));
-      $('#arNext').addEventListener('click', async () => { if ($('#arSubNew').value.trim() && !q.bad.suburbs) await addSub(); await arFlush(id); if (CUR !== here || arHalt(id)) return; portalNav(arGo(id, 'sales')); });
+      $('#arNext').addEventListener('click', async () => { if ($('#arSubNew').value.trim() && !q.bad.suburbs) await addSub(); const told = q.said; await arFlush(id); if (CUR !== here || arHalt(id)) return;
+        if (q.said && q.said !== told) { const m = $('#arMsg'); if (m) m.scrollIntoView({ block: 'center' }); return; }   // something he has just been told: he reads it before going on
+        portalNav(arGo(id, 'sales')); });
       const bin = $('#arBin'); if (bin) bin.addEventListener('click', async () => { if (bin.dataset.sure !== '1') { bin.dataset.sure = '1'; bin.textContent = 'Tap again to throw it away'; return; } await arFlush(id); if (await leadCall(bin, 'agent_area_report_discard', { p_id: id })) { arForget(id); AR_SAVED = null; toastOnly('Draft thrown away.'); portalNav('area-reports'); } });
     };
     let need = false; const sig = () => JSON.stringify([AR_SAVED.own_listing, AR_SAVED.own_found, AR_SAVED.looks_like, AR_SAVED.choose_by]); let shown = sig();
@@ -13106,7 +13128,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const say = () => { const t = $('#arTicked'); if (t) { const j = L().filter(x => !out.has(x.id)).length; t.innerHTML = `<strong>${arN(j, 'photo tile', 'photo tiles')}</strong>${j < n ? ', ' + (n - j) + ' left out' : ''}. ${esc(note())}`; } }; say();
       $$('[data-artick]').forEach(c => c.addEventListener('change', () => { out[c.checked ? 'delete' : 'add'](c.dataset.artick); c.closest('li').classList.toggle('off', !c.checked); say(); arSave({ left_out: [...out] }); }));
       $$('[data-arsort]').forEach(b => b.addEventListener('click', () => { AR_SORT = b.dataset.arsort; draw(); }));
-      $('#arNext').addEventListener('click', async () => { await arFlush(id); if (CUR !== here || arLeft(id)) return; portalNav(arGo(id, 'preview')); }); };
+      $('#arNext').addEventListener('click', async () => { await arFlush(id); if (CUR !== here) return; if (arLeft(id)) return arTell(id); portalNav(arGo(id, 'preview')); }); };
     AR_DONE = null; draw(); top();
   }
 
@@ -13123,7 +13145,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (d) { if (!$('#arCss')) { const st = document.createElement('style'); st.id = 'arCss'; st.textContent = window.AREA.css; document.head.appendChild(st); }
       const el = $('#arPreview .arp'); el.innerHTML = window.AREA.html(d.content, { header: hd, logos: { light: 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-light.png', dark: 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-dark.png' }, pub: SB_URL + '/storage/v1/object/public/site-public/' });
       window.AREA.wire(el, d.content, { photos: async tiles => { const ph = d.photos || {}, u = await slPhotoUrls(tiles.flatMap(i => ph[i] || [])); return Object.fromEntries(tiles.map(i => [i, (ph[i] || []).map(p => u[p]).filter(Boolean)])); } }); }
-    $$('[data-armakeit]').forEach(b => b.addEventListener('click', async () => { const n = await leadCall(b, 'agent_area_report_make', { p_id: id }, 'Making it...'); if (n && okId(n.id)) { AR_SAVED = n; toastOnly(made ? 'Updated. Same link, new sales.' : 'Made. It is ready to send.'); portalNav(arGo(id)); } }));
+    $$('[data-armakeit]').forEach(b => b.addEventListener('click', async () => { if (!await arReady(id)) return; const n = await leadCall(b, 'agent_area_report_make', { p_id: id }, 'Making it...'); if (n && okId(n.id)) { AR_SAVED = n; toastOnly(made ? 'Updated. Same link, new sales.' : 'Made. It is ready to send.'); portalNav(arGo(id)); } }));
     top();
   }
 
@@ -13145,13 +13167,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <section class="card tight" id="arVisits"><h2>${esc(arOpened(s))}</h2>${(s.visit_list || []).length ? `<ul class="needs">${s.visit_list.slice(0, 20).map(v => `<li><span>Visit ${v.visit}</span><span class="small">${esc(fmtDT(v.at))}</span></li>`).join('')}</ul>` : ''}<p class="small" style="margin:6px 0 0">You get an email each time it is opened. Everything within an hour is one visit.</p></section>
       <section class="card tight" id="arUpd"><h2>${s.since > 0 ? esc(arN(s.since, 'sale', 'sales')) + ' since' : 'No new sales since'}</h2><p class="small">${s.changed ? 'You have changed the choices since this copy was made. ' : ''}The copy they have was made ${esc(shortDay(s.made_at))} and stays as it is until you update it. The link stays the same.</p><div class="toolbar"><button class="btn ghost" type="button" id="arUpdate">Update it</button>${plink(arGo(id, 'copy'), 'See it as they do', 'btn ghost')}</div>${(s.copies || []).length > 1 ? `<p class="small" style="margin:0">Every copy is kept: ${esc(andList(s.copies.map(c => shortDay(c.made_at))))}.</p>` : ''}</section>
       ${off ? '' : '<div class="toolbar"><button class="btn link" type="button" id="arOff">Turn this link off</button></div>'}</div>`;
-    const go = (q, fn, args, busy, done) => { const b = $(q); if (b) b.addEventListener('click', async () => { const a = args(b); if (!a) return; const r = await leadCall(b, fn, a, busy); if (r && okId(r.id) && CUR === here) { AR_SAVED = r; arSend(); toastOnly(done); } }); };
+    const go = (q, fn, args, busy, done) => { const b = $(q); if (b) b.addEventListener('click', async () => { const a = await args(b); if (!a) return; const r = await leadCall(b, fn, a, busy); if (r && okId(r.id) && CUR === here) { AR_SAVED = r; arSend(); toastOnly(done); } }); };
     const how = k => { AR_BY[id] = k; const r = $(`input[name="arHow"][value="${k}"]`); if (r) r.checked = true; };
     const cp = $('#arCopy'); if (cp) cp.addEventListener('click', async () => { let ok = false; try { await navigator.clipboard.writeText(s.link); ok = true; } catch (_) { const r = document.createRange(); r.selectNodeContents($('#arUrl')); const g = getSelection(); g.removeAllRanges(); g.addRange(r); } atBtn(cp, ok ? 'Copied.' : 'Press and hold the link to copy it.', ok ? 'ok' : 'err'); });
     [['#arText', 'text'], ['#arMail', 'email']].forEach(([q, k]) => { const a = $(q); if (a) a.addEventListener('click', () => how(k)); });
     go('#arSent', 'agent_area_report_sent', () => ({ p_id: id, p_how: ($('input[name="arHow"]:checked') || {}).value || 'link', p_on: true }), 'Saving...', 'Marked as sent.');
     go('#arUnsent', 'agent_area_report_sent', () => ({ p_id: id, p_how: null, p_on: false }), 'Saving...', 'Taken back. It is ready to send.');
-    go('#arUpdate', 'agent_area_report_make', () => ({ p_id: id }), 'Updating...', 'Updated. Same link, new sales.');
+    go('#arUpdate', 'agent_area_report_make', async () => await arReady(id) ? { p_id: id } : null, 'Updating...', 'Updated. Same link, new sales.');
     go('#arOff', 'agent_area_report_link', b => { if (b.dataset.sure === '1') return { p_id: id, p_on: false }; b.dataset.sure = '1'; b.textContent = 'Tap again to turn it off'; return null; }, 'Saving...', 'The link is off.');
     go('#arOn', 'agent_area_report_link', () => ({ p_id: id, p_on: true }), 'Saving...', 'The link is on again.');
     top();

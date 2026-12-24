@@ -1847,7 +1847,7 @@ Brief: AREA-REPORTS-PLAN.md. Additive: three tables, two columns, new functions.
 changes. Needs 068, 070 and 077 (all live). Nothing here sends anything.
 
 - `area_reports`: one row a report. `kind` seller | buyer, `contact_id`, `lead_id`, `property_id` (each optional, at least one to make it),
-  `for_name`, `subject` (address, bedrooms, floor_m2, land_m2), `typed` (the facts Tim typed here that aren't on the property yet), `own_listing`
+  `for_name`, `subject` (address, bedrooms, floor_m2, land_m2), `typed` (the facts Tim typed here that aren't on the property yet), `gave` (the ones this report put there), `own_listing`
   (null until he answers; a seller's is false), `suburbs` (the main one first, at most 16), `choose_by`
   price | floor, `price_low`/`price_high` (Tim types them, never suggested), `floor_tol` 10 | 20 | 30 | 40, `left_out` (sale ids with no photo
   tile), `clip_id`, `review_id`, `status` draft | ready | sent | off, `slug`, `token_hash`, `sent_at`, `sent_how`, `sent_touch`, `sent_prev`,
