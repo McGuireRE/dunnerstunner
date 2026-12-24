@@ -138,7 +138,8 @@ making it, check that nothing held today does the job.
   Notes are joined under a dated line, never overwritten. A figure or name that differs stays as it is on the kept record, and the other
   goes into the notes.
 - HOMES: refuse when both have something formal; the one that goes must be one Part 3 would let him remove. Notes, photos, documents, people,
-  goals, touches and drafts move. Where a home can hold only one (a First visit, a timeline), the kept one's stays; the other's stays on the
+  goals, touches and draft appraisals move. A First visit with its rooms, a disclosures check and a draft agreement write onto their own file
+  as they are saved, so they never move: the file with one must be the one kept. Where both have one, the kept one's stays; the other's stays on the
   removed file and the screen says so before he taps. The removed file reads "Joined to <address>" in Removed, with no Bring it back.
 - GOALS: steps, notes, people, touches and wants move to the kept goal; the other closes as joined. Nothing on LockedOn is touched.
 - Joining can't be undone with a tap: the screen says so. Keep on the record that went what moved and from where, enough to put it back

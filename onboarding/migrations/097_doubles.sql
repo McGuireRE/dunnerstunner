@@ -95,7 +95,7 @@ language sql immutable set search_path = public as $$
     ('home', 'crm_profiles.property_id', 'moves', 'what a person wants for that home'),
     ('home', 'crm_property_links.property_id', 'stays', 'who owns it is copied to the home kept, and ends on the file that went'),
     ('home', 'crm_tasks.property_id', 'moves', 'next steps'),
-    ('home', 'first_visits.property_id', 'moves', 'only when the home kept has no First visit and no rooms'),
+    ('home', 'first_visits.property_id', 'stays', 'a First visit writes its facts onto its own file at each save, so it never moves: the home with one is kept, unless both have one'),
     ('home', 'leads.property_id', 'moves', 'goals'),
     ('home', 'offer_agreements.property_id', 'stops', 'an offer'),
     ('home', 'offer_blanks.property_id', 'stops', 'an offer form'),
@@ -118,11 +118,11 @@ language sql immutable set search_path = public as $$
     ('home', 'property_events.property_id', 'stays', 'history, and it never changes'),
     ('home', 'property_fact_values.property_id', 'stays', 'what each source said about the home, and it never changes'),
     ('home', 'property_forms.property_id', 'stops', 'a document after signing'),
-    ('home', 'property_inspections.property_id', 'moves', 'a disclosures check not sent, only when the home kept has none'),
+    ('home', 'property_inspections.property_id', 'stays', 'as a First visit; one that was sent stops the join'),
     ('home', 'property_offers.property_id', 'stops', 'an offer'),
     ('home', 'property_people.property_id', 'moves', 'people on the file; one already on the home kept, or taken off a file, stays'),
     ('home', 'property_profile.property_id', 'stays', 'the facts chosen for that file; the home kept keeps its own'),
-    ('home', 'property_rooms.property_id', 'moves', 'only with the First visit'),
+    ('home', 'property_rooms.property_id', 'stays', 'with the First visit'),
     ('home', 'property_timelines.property_id', 'stays', 'a home holds one timeline, and the home kept has its own'),
     ('home', 'qa_answers.property_id', 'moves', 'answers Tim filled in, where the home kept has none to that question'),
     ('home', 'ql_listings.property_id', 'stops', 'marketing has started'),
@@ -308,7 +308,8 @@ create function public.home_person_there(p_keep uuid, p_row uuid, p_live boolean
   select exists (select 1 from public.property_people g join public.property_people k on k.property_id = p_keep
     where g.id = p_row and (not p_live or k.role <> 'former') and ((g.contact_id is not null and k.contact_id = g.contact_id) or (btrim(g.email) <> '' and lower(btrim(k.email)) = lower(btrim(g.email)))
       or (btrim(g.legal_name) <> '' and public.norm_name(k.legal_name) = public.norm_name(g.legal_name) and (btrim(g.email) = '' or btrim(k.email) = ''))
-      or (k.role = 'former' and btrim(g.legal_name) <> '' and public.norm_name(g.legal_name) in (public.norm_name(k.legal_name), public.norm_name(k.pref_name)))))   -- taken off: known by name alone, or they come back
+      or (k.role = 'former' and btrim(g.legal_name) <> '' and public.norm_name(g.legal_name) in (public.norm_name(k.legal_name), public.norm_name(k.pref_name)))   -- taken off: known by name alone, or they come back
+      or (k.role = 'former' and btrim(g.pref_name) <> '' and public.norm_name(g.pref_name) in (public.norm_name(k.legal_name), public.norm_name(k.pref_name)))))
 $$;
 revoke all on function public.home_person_there(uuid, uuid, boolean) from public, anon, authenticated;
 
@@ -418,7 +419,9 @@ begin
     x := public.home_block_short(p_go);
     if x <> '' then no := x || ' (the other one), so that one must be kept';
     elsif kp.profile_only and not gp.profile_only then no := 'The other one is a property file, so that one must be kept';
-    elsif exists (select 1 from public.agreements y where y.property_id = p_go) and not public.home_holds(p_keep, 'agreement') then no := 'The other one has a draft agreement, so that one must be kept'; end if;
+    elsif public.home_holds(p_go, 'agreement') and not public.home_holds(p_keep, 'agreement') then no := 'The other one has a draft agreement, so that one must be kept';   -- these three write onto their own file as they are saved
+    elsif public.home_holds(p_go, 'visit') and not public.home_holds(p_keep, 'visit') then no := 'The other one has a First visit or rooms, so that one must be kept';
+    elsif public.home_holds(p_go, 'check') and not public.home_holds(p_keep, 'check') then no := 'The other one has a disclosures check, so that one must be kept'; end if;
     formal := public.property_remove_block(p_keep) <> '';
     select count(*) filter (where d.kind = 'Photo'), count(*) filter (where d.kind is distinct from 'Photo') into n, k from public.property_documents d where d.property_id = p_go;
     if n > 0 then m := m || public.double_n(n, 'photo', 'photos'); end if; if k > 0 then m := m || public.double_n(k, 'document', 'documents'); end if;
@@ -444,8 +447,7 @@ begin
     if n > 0 then m := m || public.double_n(n, 'answer you filled in', 'answers you filled in'); end if;
     select count(*) into n from public.appraisal_views y where y.property_id = p_go; if n > 0 then m := m || public.double_n(n, 'draft appraisal', 'draft appraisals'); end if;
     -- only one of these to a home: the one kept keeps its own
-    if exists (select 1 from public.first_visits y where y.property_id = p_go) or exists (select 1 from public.property_rooms y where y.property_id = p_go) then
-      if public.home_holds(p_keep, 'visit') then s := s || 'Both have a First visit or rooms. The other one''s stay on the file in Removed.'::text; else m := m || 'the First visit'::text; end if; end if;
+    if no = '' and public.home_holds(p_go, 'visit') then s := s || 'Both have a First visit or rooms. The other one''s stay on the file in Removed.'::text; end if;
     if no = '' and exists (select 1 from public.agreements y where y.property_id = p_go) then s := s || 'Both have an agreement started. The other one''s draft stays on the file in Removed.'::text; end if;
     if exists (select 1 from public.prelistings y where y.property_id = p_go) then
       if public.home_holds(p_keep, 'appointment') then s := s || 'Both have an appointment. The other one''s stays on the file in Removed.'::text;
@@ -455,8 +457,7 @@ begin
     had := array(select lower(btrim(y.email)) from public.property_people y where y.property_id = p_keep and y.role <> 'former' and btrim(coalesce(y.email, '')) <> '' union select lower(btrim(y.contact_email)) from public.prelistings y where y.property_id = p_keep and btrim(coalesce(y.contact_email, '')) <> '' and y.status <> 'closed' and y.created_at >= coalesce(kp.cycle_at, '-infinity'));
     came := coalesce(came, '{}') || array(select lower(btrim(y.email)) from public.property_people y where y.property_id = p_go and y.role <> 'former' and btrim(coalesce(y.email, '')) <> '' and not public.home_person_there(p_keep, y.id));
     if not came <@ had then e := array(select distinct x1 from unnest(had || came) x1 order by 1); end if;
-    if exists (select 1 from public.property_inspections y where y.property_id = p_go) then
-      if public.home_holds(p_keep, 'check') then s := s || 'Both have a disclosures check. The other one''s stays on the file in Removed.'::text; else m := m || 'the disclosures check'::text; end if; end if;
+    if no = '' and public.home_holds(p_go, 'check') then s := s || 'Both have a disclosures check. The other one''s stays on the file in Removed.'::text; end if;
     select count(*) into n from public.timeline_steps t join public.property_timelines tl on tl.id = t.timeline_id where tl.property_id = p_go;
     if n > 0 then s := s || ('Each has its own timeline. The other one''s, with ' || public.double_n(n, 'step', 'steps') || ', stays on the file in Removed.'); end if;
     if exists (select 1 from public.property_fact_values y where y.property_id = p_go) or exists (select 1 from public.council_lookups y where y.property_id = p_go) or gp.found <> '{}'::jsonb
@@ -973,7 +974,7 @@ grant execute on function public.agent_person_double_join(uuid, uuid, text) to a
 -- ───── homes ─────
 create function public.agent_home_double_join(p_keep uuid, p_go uuid, p_seen text) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare back jsonb; kp public.properties; gp public.properties; moved jsonb; formal boolean; r record; pin jsonb; lk uuid; n int; k0 text; k1 text; me text := left(coalesce(auth.jwt()->>'email', 'agent'), 254); hold text[] := '{}'; h text;
+declare back jsonb; kp public.properties; gp public.properties; moved jsonb; formal boolean; r record; pin jsonb; lk uuid; n int; k0 text; k1 text; me text := left(coalesce(auth.jwt()->>'email', 'agent'), 254); held boolean;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if p_keep is null or p_go is null or p_keep = p_go then raise exception 'Choose the one to keep'; end if;
@@ -982,7 +983,7 @@ begin
   select * into kp from public.properties where id = p_keep; select * into gp from public.properties where id = p_go;
   formal := public.property_remove_block(p_keep) <> '';
   moved := public.double_moving('home', p_go);
-  foreach h in array array['visit', 'appointment', 'check'] loop if public.home_holds(p_keep, h) then hold := hold || h; end if; end loop;   -- read once, before anything moves
+  held := public.home_holds(p_keep, 'appointment');   -- read once, before anything moves
   -- photos and documents Tim filed (a signed one would have stopped the join): the row moves, the file stays where it is
   perform set_config('app.home_join', 'on', true);
   update public.property_documents set property_id = p_keep where property_id = p_go;
@@ -990,16 +991,7 @@ begin
   -- drafts
   update public.appraisal_views set property_id = p_keep where property_id = p_go and status <> 'sent';
   update public.record_shelf set kept = kept - 'with_property' where kind = 'appraisal' and record_id in (select v.id from public.appraisal_views v where v.property_id = p_keep) and kept->>'with_property' = p_go::text;
-  if 'visit' <> all (hold) then
-    -- what this First visit already noted goes with it, beside the facts on the one kept and never chosen: or its next save, of anything,
-    -- would look like something new and take the place of what he typed there (031 fv_record)
-    for r in select distinct on (f.key) f.* from public.property_fact_values f join public.first_visits v on v.id = f.source_ref where v.property_id = p_go and f.property_id = p_go and f.source = 'tim' order by f.key, f.recorded_at desc, f.id desc loop
-      if r.value is not null then perform public.profile_record(p_keep, r.key, r.value, 'tim', r.source_ref, r.as_of, r.source_name, r.display, r.label, me, 'never'); end if;
-    end loop;
-    update public.first_visits set property_id = p_keep where property_id = p_go; update public.property_rooms set property_id = p_keep where property_id = p_go;
-  end if;
-  if 'appointment' <> all (hold) and public.home_appointment_off(p_keep, p_go) = '' then update public.prelistings set property_id = p_keep where property_id = p_go; end if;
-  if 'check' <> all (hold) then update public.property_inspections set property_id = p_keep where property_id = p_go and sent_at is null; end if;
+  if not held and public.home_appointment_off(p_keep, p_go) = '' then update public.prelistings set property_id = p_keep where property_id = p_go; end if;
   -- people not already on the one kept, and never one taken off a file. Each row's link to its person is held still while the file changes (072)
   select coalesce(max(x.position), 0) into n from public.property_people x where x.property_id = p_keep;
   for r in select x.id, x.role from public.property_people x where x.property_id = p_go and x.role <> 'former' and not public.home_person_there(p_keep, x.id) order by x.position, x.id loop

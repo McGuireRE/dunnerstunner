@@ -202,12 +202,11 @@ __MIGRATION__
   insert into public.property_people (property_id, position, legal_name, email) values (f2, 2, 'Kim Rbdb', 'rb-db-kim@example.com') returning id into pp3;
   insert into public.leads (kind, place, property_id) values ('seller', '16 Rbdb Rd', f2) returning id into g1; update public.leads set contact_id = c3 where id = g1; perform public.lead_people_put(g1, c3, 'owner', true);
   insert into public.crm_tasks (title, lead_id, property_id) values ('RB home step', g1, f2); insert into public.crm_communications (channel, summary) values ('call', 'RB home') returning id into m1; insert into public.crm_communication_links (communication_id, property_id, role) values (m1, f2, 'about');
-  insert into public.first_visits (id, property_id, started_from) values (v2, f2, 'address'); insert into public.property_rooms (id, property_id, first_visit_id, base, label) values (gen_random_uuid(), f2, v2, 'kitchen', 'Kitchen');
   insert into public.appraisal_views (property_id, address, title) values (f2, '16 Rbdb Rd, Rbvale, Dunedin', 'RB draft') returning id into ap;
   insert into public.prelistings (address, contact_name, contact_email, property_id, status) values ('16 Rbdb Rd, Rbvale, Dunedin', 'Kim Rbdb', 'rb-db-kim@example.com', f2, 'appraisal') returning id into u;
   insert into public.crm_property_links (contact_id, property_id, role) values (c4, f2, 'occupier') on conflict do nothing;
   j := public.agent_double_get('home', f1, f2); j2 := (case when j->'a'->>'id' = f1::text then j->'a' else j->'b' end)->'keep';
-  CHECK(j2->>'ok' = 'true' and j2->'moves' @> '["1 photo", "1 document", "1 goal", "1 person", "1 call or visit", "1 draft appraisal", "the First visit", "the appointment"]'::jsonb, 'what moves with a home: ' || (j2->'moves')::text);
+  CHECK(j2->>'ok' = 'true' and j2->'moves' @> '["1 photo", "1 document", "1 goal", "1 person", "1 call or visit", "1 draft appraisal", "the appointment"]'::jsonb, 'what moves with a home: ' || (j2->'moves')::text);
   CHECK(exists (select 1 from jsonb_array_elements_text(j2->'stays') s where s = 'Pat Rbdb is already on the one you keep, so is not added again.') and j2->'emails' = '["rb-db-kim@example.com", "rb-db-pat@example.com"]'::jsonb, 'the person on both is told, and the emails that will open it');
   select md5(string_agg(e::text, '' order by e.id)) into events0 from public.property_document_events e where e.property_id = f2;
   if exists (select 1 from pg_attribute a where a.attrelid = 'public.properties'::regclass and a.attname = 'replaced_by' and not a.attisdropped) then
@@ -224,7 +223,7 @@ __MIGRATION__
   CHECK((select md5(string_agg(e::text, '' order by e.id)) from public.property_document_events e where e.property_id = f2) = events0 and (select count(*) from public.property_document_events where document_id = d1 and property_id = f1 and kind = 'changed' and detail->'home'->>'from' = f2::text) = 1, 'the history stays as it was, with a line for the move');
   CHECK((select property_id from public.property_people where id = pp3) = f1 and (select property_id from public.property_people where id = pp2) = f2 and (select count(*) from public.property_people where property_id = f1) = 2 and (select position from public.property_people where id = pp3) = 2 and (select role from public.property_people where id = pp3) = 'owner', 'Kim comes across, Pat is not added twice');
   CHECK((select property_id = f1 and place = '16 Rbdb Road, Rbvale, Dunedin' and became_file_at is not null and status = 'open' from public.leads where id = g1) and (select property_id from public.crm_tasks where title = 'RB home step') = f1 and (select property_id from public.crm_communication_links where communication_id = m1) = f1, 'goal, step and call follow');
-  CHECK((select property_id from public.first_visits where id = v2) = f1 and (select property_id from public.property_rooms where first_visit_id = v2) = f1 and (select property_id from public.appraisal_views where id = ap) = f1 and (select property_id from public.prelistings where id = u) = f1, 'the First visit, its room, the draft appraisal and the appointment follow');
+  CHECK((select property_id from public.appraisal_views where id = ap) = f1 and (select property_id from public.prelistings where id = u) = f1, 'the draft appraisal and the appointment follow');
   CHECK((select is_current from public.crm_property_links where contact_id = c4 and property_id = f1 and role = 'occupier') and not exists (select 1 from public.crm_property_links where property_id = f2 and is_current), 'who lives there follows, and ends on the one that went');
   select * into r from public.record_shelf where kind = 'property' and record_id = f2;
   CHECK(r.state = 'removed' and r.kept->>'joined_to' = f1::text and r.kept->>'address' = '16 Rbdb Rd, Rbvale, Dunedin' and r.kept->'joined'->'moved'->'property_documents.property_id' @> to_jsonb(array[d1, d2]) and (select address from public.properties where id = f2) = '', 'the other is in Removed and holds what moved');
@@ -270,19 +269,22 @@ __MIGRATION__
     x := x || (select count(*) from public.property_people y where y.property_id = f1 and y.role <> 'former') || (select count(*) from public.prelistings y where y.property_id = f1);
     raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;
   CHECK(x = '[][]joined00', 'someone taken off never comes back by a join: ' || x);
-  -- a First visit that comes across leaves the count he typed, at its next save too; a room added later still counts
-  declare f1 uuid; f2 uuid; u uuid; ag uuid; begin
+  -- a First visit, its rooms or a disclosures check writes onto its own file as it is saved, so none of them moves: that file is kept
+  declare f1 uuid; f2 uuid; u uuid := gen_random_uuid(); begin
     insert into public.properties (address) values ('28 Rbdb Road, Rbvale, Dunedin') returning id into f1; insert into public.properties (address) values ('28 Rbdb Rd, Rbvale, Dunedin') returning id into f2;
-    perform public.profile_record(f1, 'pBed', '"3"', 'tim', null, 'today', 'Typed', null, null, 'rb-db-agent@example.com', 'tim');
-    u := gen_random_uuid(); ag := gen_random_uuid(); insert into public.first_visits (id, property_id, started_from) values (u, f2, 'address');
-    for k in 1..4 loop perform public.agent_fv_room(u, jsonb_build_object('id', gen_random_uuid(), 'base', 'bedroom', 'label', 'Bed ' || k, 'tim_class', 'bedroom', 'position', k)); end loop;
-    perform public.agent_fv_room(u, jsonb_build_object('id', ag, 'base', 'kitchen', 'label', 'Kitchen', 'position', 9));
-    x := (select p.description->>'pBed' from public.properties p where p.id = f2);
-    j := public.agent_double_get('home', f1, f2); x := x || (public.agent_home_double_join(f1, f2, j->>'seen')->>'state') || (select p.description->>'pBed' from public.properties p where p.id = f1);
-    perform public.agent_fv_room(u, jsonb_build_object('id', ag, 'base', 'kitchen', 'label', 'Kitchen', 'position', 9, 'notes', 'New bench')); x := x || (select p.description->>'pBed' from public.properties p where p.id = f1);
-    perform public.agent_fv_room(u, jsonb_build_object('id', gen_random_uuid(), 'base', 'bedroom', 'label', 'Bed 5', 'tim_class', 'bedroom', 'position', 5)); x := x || (select p.description->>'pBed' from public.properties p where p.id = f1);
+    insert into public.first_visits (id, property_id, started_from) values (u, f2, 'address');
+    j := public.agent_double_get('home', f1, f2); j2 := (case when j->'a'->>'id' = f1::text then j->'a' else j->'b' end)->'keep';
+    x := (j2->>'why') || '|' || (j->>'stop') || '|' || (public.agent_home_double_join(f1, f2, j->>'seen')->>'state') || '|' || (public.agent_home_double_join(f2, f1, j->>'seen')->>'state');
+    delete from public.first_visits where id = u;
     raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;
-  CHECK(x = '4joined335', 'the count he typed stays until a room really changes: ' || x);
+  CHECK(x = 'The other one has a First visit or rooms, so that one must be kept||changed|joined', 'the file with the First visit is kept: ' || x);
+  declare f1 uuid; f2 uuid; begin
+    insert into public.properties (address) values ('30 Rbdc Road, Rbvale, Dunedin') returning id into f1; insert into public.properties (address) values ('30 Rbdc Rd, Rbvale, Dunedin') returning id into f2;
+    insert into public.property_inspections (property_id, created_by) values (f2, 'rb-db-agent@example.com');
+    x := public.double_plan('home', f1, f2)->>'why'; insert into public.first_visits (id, property_id, started_from) values (gen_random_uuid(), f1, 'address');
+    x := x || '|' || (public.agent_double_get('home', f1, f2)->>'stop');
+    raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;
+  CHECK(x like 'The other one has a disclosures check, so that one must be kept|These two can''t be joined. To keep the first: the other one has a %', 'a check on one and a visit on the other: it says why: ' || x);
   -- an appointment on the one kept that opens nothing (closed, or before this time round) never hides an email that will
   update public.property_people set role = 'owner' where property_id = f1; insert into public.prelistings (address, contact_name, contact_email, property_id, status) values ('24 Rbdb Road, Rbvale, Dunedin', 'Kim Rbdb', 'rb-db-kim2@example.com', f1, 'closed') returning id into c3;
   delete from public.property_people where property_id = f1 and email = 'rb-db-kim2@example.com';   -- the file made them from the appointment
