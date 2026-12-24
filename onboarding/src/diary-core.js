@@ -7,6 +7,7 @@
 //   DY.day / time / dayText   a stored time as New Zealand's day ('2027-01-24'), clock ('3:40pm') and words ('Sun 24 Jan')
 //   DY.happened(entry)        "Sun 24 Jan, 3:40pm"; an entry with a day and no time never shows a time
 //   DY.late(n)                "Recorded 2 days later"; nothing on the same day
+//   DY.clockOff(seconds)      how far out the phone's clock was when it sent an entry
 //   DY.phoneSaved(entry)      when the phone saved it, only when that was over ten minutes before it arrived
 //   DY.at(day, 'HH:MM')       a New Zealand day and clock time as an exact moment (daylight saving included)
 //   DY.clean(words)           what the database keeps: line endings made alike, characters no keyboard types taken out, nothing trimmed
@@ -55,6 +56,9 @@
   const when = (t, today) => okT(t) ? `${dayText(day(t), today)}, ${time(t)}` : '';
   const happened = (e, today) => e && e.day_only ? dayText(day(e.happened_at), today) : when(e && e.happened_at, today);
   const late = n => { n = +n || 0; return n > 0 ? `Recorded ${n} day${n === 1 ? '' : 's'} later` : ''; };
+  // the phone's clock was out when it sent this (seconds; minus is fast): the times from its clock were put right
+  const clockOff = n => { const m = Math.round(Math.abs(+n || 0) / 60), h = Math.floor(m / 60), x = m % 60; if (!m) return '';
+    const t = [h ? h + (h === 1 ? ' hour' : ' hours') : '', x ? x + (x === 1 ? ' minute' : ' minutes') : ''].filter(Boolean).join(' '); return `This phone's clock was ${t} ${n < 0 ? 'fast' : 'slow'} when it sent this, so its times were put right.`; };
   const phoneSaved = (e, today) => e && okT(e.phone_at) && okT(e.recorded_at) && ms(e.recorded_at) - ms(e.phone_at) > 10 * 60000 ? when(e.phone_at, today) : '';
   // the exact moment of a New Zealand day and clock time: the offset is read at the answer itself, so daylight saving is right on both sides
   function at(d, hm) {
@@ -134,6 +138,6 @@
       .filter(Boolean).slice(0, max || 12);
   }
 
-  root.DY = { TZ, CH, HOW, MAX, LONG, how, names, head, day, clock, time, add, okDay: okD, dayText, dayHead, when, happened, late, phoneSaved, at, clean, len, count, isLong, excerpt, tokens, suggest, find, keyOf };
+  root.DY = { TZ, CH, HOW, MAX, LONG, how, names, head, day, clock, time, add, okDay: okD, dayText, dayHead, when, happened, late, phoneSaved, clockOff, at, clean, len, count, isLong, excerpt, tokens, suggest, find, keyOf };
 })(typeof window !== 'undefined' ? window : globalThis);
 if (typeof module !== 'undefined' && module.exports) module.exports = (typeof window !== 'undefined' ? window : globalThis).DY;

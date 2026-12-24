@@ -34,7 +34,7 @@
     const g = await within(sb.auth.getSession(), 8000, null), who = String((((g && g.data && g.data.session) || {}).user || {}).email || '').toLowerCase();
     if (!who || c.by !== 'diary:' + who || c.by !== dyMe()) return 'net';
     c.state = 'sending'; c.reason = ''; dyPaint();
-    const r = await dyAsk('agent_diary_add', { p: c.p }), d = r.data || {};
+    const r = await dyAsk('agent_diary_add', { p: Object.assign({}, c.p, { sent_at: new Date().toISOString() }) }), d = r.data || {};   // sent_at: so a phone whose clock is out can be told, and put right
     if (r.error) {
       const m = String(r.error.message || r.error || '');
       if (netErr(r.error) || authErr(r.error)) { c.state = 'waiting'; c.reason = netErr(r.error) ? '' : 'Sign in again to send it. It sends by itself once you have.'; await capPut(c); dyPaint(); return 'net'; }
@@ -44,7 +44,7 @@
     }
     if (!okId(d.id)) { c.state = 'refused'; c.reason = 'The answer from your records wasn\'t right.'; await capPut(c); dyPaint(); dyTell(c.key, { refused: c.reason }); return 'fail'; }
     // the same key already kept with other words (written again in a second tab): what is locked stays, and these words are not dropped
-    if (d.existing && String(d.words || '') !== String(c.p.words || '')) { c.state = 'refused'; c.savedId = d.id; c.reason = 'This entry is already saved with other words. Open it to add these words as a correction.'; await capPut(c); dyPaint(); dyTell(c.key, { refused: c.reason }); return 'fail'; }
+    if (d.existing && (d.differs || String(d.words || '') !== String(c.p.words || ''))) { c.state = 'refused'; c.savedId = d.id; c.reason = 'This entry is already saved, and not quite as it is here. Open it to add this as a correction.'; await capPut(c); dyPaint(); dyTell(c.key, { refused: c.reason }); return 'fail'; }
     await dyShotsGo(c);        // the photos first: the entry leaves the phone only once they can send by themselves
     await capDel(c.key); dyPaint(); dyTell(c.key, { id: d.id, entry: d }); dySavedOne(c, d);
     return 'ok';
@@ -276,8 +276,8 @@
   }
   function dyBuild(d) {
     const saved = new Date().toISOString(), p = { client_key: d.key, channel: d.corrects ? 'note' : d.how, words: DY.clean(d.words), source: d.source || 'diary', phone_at: saved };
-    if (d.corrects) return Object.assign(p, { corrects: d.corrects, at: saved });   // no tags: it takes the first entry's
-    const w = dyWhen(d); if (w.on) p.on = w.on; else p.at = w.at;
+    if (d.corrects) return Object.assign(p, { corrects: d.corrects, at: saved, at_clock: true });   // no tags: it takes the first entry's
+    const w = dyWhen(d); if (w.on) p.on = w.on; else p.at = w.at; if (d.when.mode === 'now') p.at_clock = true;
     p.tags = d.tags.filter(t => t.on).map(t => ({ kind: t.kind, id: t.id, label: t.label || '' })); p.files = d.photos.map(x => x.key);
     if (d.step && d.step.title.trim()) p.step = { title: d.step.title.trim(), due_on: d.step.due };
     return p;
@@ -369,17 +369,17 @@
         ${rest.length ? `<p class="small dy-places">${rest.map(dyTagHTML).join(' · ')}</p>` : ''}
         ${e.corrects ? `<p class="small">This corrects an earlier entry. ${plink('diary/' + e.corrects, 'Open the first entry')}</p>` : ''}
         ${dySaidHTML('Your words', e.words)}
-        <dl class="dy-facts"><dt>Happened</dt><dd>${esc(DY.happened(e))}</dd><dt>Recorded</dt><dd>${esc(DY.when(e.recorded_at))}</dd>${phone ? `<dt>Saved on your phone</dt><dd>${esc(phone)}</dd>` : ''}${e.step ? `<dt>Next step</dt><dd><span translate="no">${esc(e.step.title)}</span>, ${esc(DY.dayText(DY.day(e.step.due_at)))}${e.step.done_at ? ' <span class="pill okp">Done</span>' : ''}</dd>` : ''}</dl>
+        <dl class="dy-facts"><dt>Happened</dt><dd>${esc(DY.happened(e))}</dd><dt>Recorded</dt><dd>${esc(DY.when(e.recorded_at))}</dd>${phone ? `<dt>Saved on your phone</dt><dd>${esc(phone)}</dd>` : ''}${e.step ? `<dt>Next step</dt><dd><span translate="no">${esc(e.step.title)}</span>, ${esc(DY.dayText(e.step.due_on))}${e.step.done_at ? ' <span class="pill okp">Done</span>' : e.step.changed ? ' <span class="small">(the reminder has changed since)</span>' : ''}</dd>` : ''}</dl>${e.clock_off ? `<p class="small" id="dyClock">${esc(DY.clockOff(e.clock_off))}</p>` : ''}
         ${late ? `<span class="pill lead-pill">${esc(late)}</span>` : ''}${e.pre_diary ? '<span class="pill">From before the diary</span>' : ''}
         ${(e.files || []).length ? '<ul class="dy-shots" id="dyFiles"></ul>' : ''}</section>
       ${(e.corrections || []).map(c => `<section class="card tight dy-corr" data-dycorr="${esc(c.id)}"><strong>Correction added ${esc(DY.when(c.recorded_at))}</strong><div class="dy-full" translate="no">${esc(c.words)}</div></section>`).join('')}
       <div data-dykept="corrects:${esc(id)}"></div>
       ${(e.answers || []).length ? `<section class="card tight" id="dyAns"><h2>Your answers</h2>${ans.map(a => `<div class="dy-qa"><span class="small">${esc(a.question)}</span><div class="dy-full" translate="no">${esc(a.answer)}</div></div>`).join('')}${skip ? `<p class="small">${skip} question${skip === 1 ? '' : 's'} skipped.</p>` : ''}</section>` : ''}
-      ${v ? `<section class="card tight" id="dyAccCard"><div class="p-head"><h2>Account</h2><span class="pill ${v.approved_at ? 'okp' : 'lead-pill'}">${v.approved_at ? 'Approved' : 'Not approved'}</span></div>${!v.approved_at && ap ? '<p class="small">An earlier version is approved.</p>' : ''}<div class="toolbar">${plink(`diary/${id}/account`, v.approved_at ? 'Open the account' : 'Check this account', 'btn ' + (v.approved_at ? 'ghost' : 'primary'))}</div></section>` : ''}
+      ${v ? `<section class="card tight" id="dyAccCard"><div class="p-head"><h2>Account</h2><span class="pill ${v.approved_at ? 'okp' : 'lead-pill'}">${v.approved_at ? 'Approved' : 'Not approved'}</span></div>${!v.approved_at && ap ? '<p class="small">An earlier version is approved.</p>' : ''}${e.approved_stale ? '<p class="small" id="dyApStale">You have added to this entry since the account was approved.</p>' : ''}<div class="toolbar">${plink(`diary/${id}/account`, v.approved_at ? 'Open the account' : 'Check this account', 'btn ' + (v.approved_at ? 'ghost' : 'primary'))}</div></section>` : ''}
       <div class="dy-two">${plink('diary/new?corrects=' + (e.corrects || id), 'Add a correction', 'btn ghost')}${plink(`diary/${id}/tags`, 'Fix the tags', 'btn ghost')}</div>
       ${e.words && !e.corrects ? `<div class="toolbar">${plink(`diary/${id}/gaps`, 'Fill the gaps', 'btn link')}${v ? '' : '<button class="btn link" type="button" id="dyWrite" data-busy="Writing it up...">Write it up</button>'}</div>` : ''}
       ${dyPersonalHTML(e)}
-      ${(e.tag_changes || []).length ? `<p class="small" id="dyTagLog">Tags fixed ${esc(e.tag_changes.map(x => DY.when(x.at)).join('; '))}. The words never change.</p>` : ''}</div>`;
+      ${(e.tag_changes || []).length ? `<p class="small" id="dyTagLog">Tags fixed. ${esc(e.tag_changes.map(x => `Until ${DY.when(x.at)}: ${(x.before || []).map(t => t.label).filter(Boolean).join(', ') || 'none'}`).join('. '))}. The words never change.</p>` : ''}</div>`;
     $$(`[data-plink="diary/new?corrects=${e.corrects || id}"]`).forEach(a => a.addEventListener('click', () => { if (!e.corrects) DY_SEED = { origin: 'corrects:' + id, tags: [], entry: e }; }));
     const w = $('#dyWrite'); if (w) w.addEventListener('click', () => dyWriteUp(w, id));
     dyFilesDraw(e); dyPersonalWire(e, () => viewDiaryEntry(id, true)); dyPaint(); if (!stay) top();
@@ -474,10 +474,11 @@
     const e = await dyEntry(id, here); if (!e) return; const V = e.versions || [], v = V[0], k = dyAccK(id); let dr = dyLS.get(k); if (dr && !DY.clean(dr.body)) dr = null;
     const ans = (e.answers || []).filter(a => a.answer), open = !!v && (edit || !!dr), moved = open && dr && dr.from !== v.id;
     main().innerHTML = `<div class="view-pad dy-pad" id="dyAcc" data-nodirty><div class="p-head dy-top"><h1>${v && v.approved_at ? 'The account' : 'Check this account'}</h1>${v ? `<span class="pill ${v.approved_at ? 'okp' : 'lead-pill'}">${v.approved_at ? 'Approved' : 'Not approved'}</span>` : ''}</div>
-      ${v ? `${v.stale ? '<div class="card warnc tight" id="dyStale"><p class="small" style="margin:0">You have added to this entry since this was written, so it can\'t be approved as it is. Write it up again, or edit it.</p></div>' : ''}
+      ${v ? `${v.stale ? '<div class="card warnc tight" id="dyStale"><p class="small" style="margin:0">You have added to this entry since this was written, so it can\'t be approved as it is. Write it up again, edit it, or if it still stands, say so.</p><div class="toolbar"><button class="btn ghost" type="button" id="dyStands">It still stands</button></div></div>' : ''}
       ${open ? `<section class="card tight" id="dyEditBox">${moved ? '<p class="small" id="dyMoved">There is a newer version than the one you were editing. Yours is still here, and the newer one is below.</p>' : ''}<label class="f" for="dyBody">Your version</label><textarea id="dyBody" rows="10">${esc(dr ? dr.body : v.body)}</textarea><div class="toolbar"><button class="btn primary" type="button" id="dyEditSave">Save my version</button><button class="btn link" type="button" id="dyEditNo">Leave it as it was</button></div></section>` : ''}
       ${!open || moved ? `<section class="card tight" id="dyBodyBox"><p class="small">${dyBy(v)}</p><div class="dy-full" translate="no">${esc(v.body)}</div>${(v.gaps || []).map(g => `<span class="pill lead-pill dy-gappill">${esc(dyGapText(g))}</span>`).join('')}</section>` : ''}
       ${(v.flags || []).length ? `<section class="card warnc tight" id="dyFlags"><h2>Check against your words</h2><ul>${v.flags.map(f => `<li>${esc(String((f && f.text) || f || ''))}</li>`).join('')}</ul></section>` : ''}` : '<div class="card note tight"><p class="small" style="margin:0">Nothing written up yet. The AI tidies your own words and adds nothing. It counts only once you approve it.</p></div>'}
+      ${v && !v.approved_at ? '<p class="small" id="dyReadBoth">Read it beside your words before you approve it. The AI can muddle who said what, and not every slip can be spotted for you.</p>' : ''}
       ${dySaidHTML('Your words, locked', e.words)}
       ${ans.map(a => dySaidHTML(esc(a.question), a.answer)).join('')}${(e.corrections || []).map(c => dySaidHTML('Correction added ' + esc(DY.when(c.recorded_at)), c.words)).join('')}
       ${open ? '' : `<div class="dy-two">${v ? '<button class="btn ghost" type="button" id="dyEdit">Edit</button>' : ''}${!v || v.stale ? `<button class="btn primary" type="button" id="dyWrite" data-busy="Writing it up...">${v ? 'Write it up again' : 'Write it up'}</button>` : v.approved_at ? '' : '<button class="btn primary" type="button" id="dyApprove">Approve</button>'}</div>`}
@@ -486,12 +487,16 @@
       ${V.length > 1 ? `<details class="card tight" id="dyOld"><summary>Earlier versions <span class="small">${V.length - 1}</span></summary>${V.slice(1).map(x => `<div class="dy-qa"><span class="small">Version ${esc(x.version)}, ${x.made_by === 'tim' ? 'yours' : 'the AI\'s'}, ${esc(DY.when(x.made_at))}${x.approved_at ? ', approved ' + esc(DY.when(x.approved_at)) : ', not approved'}</span><div class="dy-full" translate="no">${esc(x.body)}</div></div>`).join('')}</details>` : ''}</div>`;
     const w = $('#dyWrite'); if (w) w.addEventListener('click', () => dyWriteUp(w, id));
     const ed = $('#dyEdit'); if (ed) ed.addEventListener('click', async () => { await viewDiaryAccount(id, true); const t = $('#dyBody'); if (t) t.focus(); });
-    const t = $('#dyBody'); if (t) { const was = v.body; t.addEventListener('input', () => { if (t.value === was) dyLS.del(k); else dyLS.put(k, { from: v.id, body: t.value }); });
+    // what the entry held when he began this version: words that come in while he writes leave it out of date, never looking covered
+    const basis = () => dr && dr.from === v.id && dr.basis || e.basis, stands = $('#dyStands');
+    if (stands) stands.addEventListener('click', async () => { stands.disabled = true; atBtn(stands, 'Saving...', 'busy'); const r = await dyAsk('agent_diary_account_edit', { p_id: id, p_from: v.id, p_body: v.body, p_basis: e.basis }); stands.disabled = false;
+      if (r.error) return atBtn(stands, dySaid(r.error), 'err'); await viewDiaryAccount(id); toastOnly('Kept as it was. Approve it when you are ready.'); });
+    const t = $('#dyBody'); if (t) { const was = v.body; t.addEventListener('input', () => { if (t.value === was) dyLS.del(k); else dyLS.put(k, { from: v.id, basis: basis(), body: t.value }); });
       $('#dyEditNo').addEventListener('click', () => { if (t.value !== was && !window.confirm('Leave it as it was? What you changed isn\'t kept.')) return; dyLS.del(k); viewDiaryAccount(id); });
       $('#dyEditSave').addEventListener('click', async ev => { const b = ev.currentTarget, x = DY.clean(t.value); if (!x) return atBtn(b, 'Write a few words first.', 'err'); if (DY.len(x) > DY.MAX) return atBtn(b, 'That is too long (20,000 characters at most).', 'err');
         if (x.replace(/^[ \n\t]+|[ \n\t]+$/g, '') === v.body) return atBtn(b, 'Nothing has changed yet.', 'err');
-        b.disabled = true; atBtn(b, 'Saving...', 'busy'); const r = await dyAsk('agent_diary_account_edit', { p_id: id, p_from: v.id, p_body: x }); b.disabled = false;
-        if (r.error && /newer version/i.test(r.error.message || '')) { dyLS.put(k, { from: v.id, body: t.value }); return viewDiaryAccount(id, true); }
+        b.disabled = true; atBtn(b, 'Saving...', 'busy'); const r = await dyAsk('agent_diary_account_edit', { p_id: id, p_from: v.id, p_body: x, p_basis: basis() }); b.disabled = false;
+        if (r.error && /newer version/i.test(r.error.message || '')) { dyLS.put(k, { from: v.id, basis: basis(), body: t.value }); return viewDiaryAccount(id, true); }
         if (r.error) return atBtn(b, dySaid(r.error) + ' Your version is still here.', 'err'); dyLS.del(k); await viewDiaryAccount(id); toastOnly('Your version is saved. Approve it when it is right.'); }); }
     const a = $('#dyApprove'); if (a) a.addEventListener('click', async () => { a.disabled = true; atBtn(a, 'Approving...', 'busy'); const r = await dyAsk('agent_diary_account_approve', { p_account: v.id }); a.disabled = false;
       if (r.error) { if (/newer version|added to this entry/i.test(r.error.message || '')) { await viewDiaryAccount(id); toastOnly(r.error.message + '.'); return; } return atBtn(a, dySaid(r.error), 'err'); } await viewDiaryAccount(id); toastOnly('Approved.'); });
@@ -527,7 +532,7 @@
     const k = CUR + '|' + ch, now = Date.now(); if (now - (DY_TAPPED.get(k) || 0) < 2000) return; const w = DY.clean(ctx.words || ''), nm = b.textContent.trim();
     if (!w && ['note', 'other'].includes(ch)) return atBtn(b, 'Write a few words first.', 'err'); if (DY.len(w) > DY.MAX) return atBtn(b, 'That is too long for one entry.', 'err');
     DY_TAPPED.set(k, now); b.disabled = true; atBtn(b, 'Logging...', 'busy'); const at = new Date(now).toISOString(), here = CUR;
-    const c = await dyQueue({ client_key: crypto.randomUUID(), channel: ch, words: w, source: ctx.source, at, phone_at: at, tags: ctx.tags.map(t => ({ kind: t.kind, id: t.id, label: t.label || '' })), files: [] }, ctx.tags, []);
+    const c = await dyQueue({ client_key: crypto.randomUUID(), channel: ch, words: w, source: ctx.source, at, at_clock: true, phone_at: at, tags: ctx.tags.map(t => ({ kind: t.kind, id: t.id, label: t.label || '' })), files: [] }, ctx.tags, []);
     if (!c.memOnly && ctx.clear) ctx.clear();
     const r = await dySendNow(c); if (c.memOnly && !r.id) CAP.mem.delete(c.key); else if (c.memOnly && ctx.clear) ctx.clear();
     DY_TAPPED.set(k, Date.now()); if (CUR !== here) return; b.disabled = false;

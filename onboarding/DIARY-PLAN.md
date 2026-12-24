@@ -16,14 +16,17 @@ Not in this build: reports, the seal and sharing (pass 3), and a first visit fil
 An entry is a `crm_communications` row; its tags are `crm_communication_links`. The header of the migration says the rest. The page calls:
 - `agent_diary_add(p)`: client_key, channel, direction, `at` (a time) or `on` (YYYY-MM-DD, a day with no time), phone_at, words, source
   (diary, person, property, lead), corrects, tags [{kind, id, label}], files [the client keys its photos are filed under], step {title, due_on}.
-  Safe to send twice. Answers the full entry.
+  Safe to send twice: the same key answers the entry kept, with `differs` true when what was sent isn't what is kept, and the phone then keeps
+  the new words. `at` must say its offset; at_clock (true when it came from the phone's clock) and sent_at (the phone's clock now) put a wrong
+  clock right. Answers the full entry.
 - `agent_diary_get(p_id)`, `agent_diary_list(p)`: q, filter (calls, in_person, to_approve), person, property, lead, before {at, id}, limit.
   The list answers {entries, more, to_approve}.
 - `agent_diary_tags(p_id, p_tags)`, `agent_diary_answer(p_id, p_batch, p_items)`, `agent_diary_personal(p_id, p_key, p_body)`.
-- `agent_diary_account_edit(p_id, p_from, p_body)`, `agent_diary_account_approve(p_account)`.
+- `agent_diary_account_edit(p_id, p_from, p_body, p_basis)` (p_basis: the entry's `basis` as he saw it), `agent_diary_account_approve(p_account)`.
 - `agent_diary_steps()`, `agent_diary_step_done(p_task)`: next steps from the diary that no lead is carrying.
 An entry: id, channel, direction, words, happened_at, day_only, recorded_at, phone_at, days_late, pre_diary, corrects, source, tags [{kind, id,
-label, removed}], corrections, files [{key, id, ...}, id null while still on the phone], step, to_approve, approved_at; and in full: answers
+label, removed}], corrections, files [{key, id, ...}, id null while still on the phone], step {title, due_on, id, done_at, changed}, clock_off,
+to_approve, approved_at, approved_stale; and basis; and in full: answers
 [{question, answer, at}], versions [{id, version, made_by, body, gaps, flags, made_at, approved_at, stale}] newest first, personal, tag_changes.
 
 ## AI: doc-prefill modes (fn/diary_ai_handler.ts)
@@ -51,6 +54,8 @@ chips and labels, happened and recorded wording, days-late wording, tag suggesti
 7. Account to approve: "Write it up", the tidied text, "Not recorded: ..." lines, what to check beside it, his locked words under it, "Personal,
    kept apart", Edit and Approve. Earlier versions can be opened. Stale (he added words since): say so, offer "Write it up again".
 8. Home, Needs you: accounts to approve (one line with the count) and diary steps due, each ticked off there.
+
+The account screen always asks him to read it beside his words: code can point out figures, names, a lost "not" and notes left out, not everything.
 
 No signal: extend quick capture's queue (the `mre-capture` store), never a second one. An entry is put in the queue first, then sent, so words
 are never lost: the box is cleared only once the queue has it. The draft being typed is kept on the phone too. Sent oldest first; one that is

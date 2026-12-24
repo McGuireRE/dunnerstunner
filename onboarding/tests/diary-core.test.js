@@ -55,5 +55,6 @@ expect(S('40 Sample Terrace').includes('u') && S('3/40 Sample Tce').includes('u'
 expect(!S('Jo Sample', [{ kind: 'person', id: 'jo' }]).includes('jo'), 'ticked already: not suggested again'); eq(S(''), [], 'no words, nothing'); expect(S('Jo Sample Ari Example Will Mere 12 Example Street Example Road Sample Terrace Wattle Way').length <= 8, 'eight at the most');
 expect(S('Ari Example rang').includes('l'), 'their lead with them');
 eq(D.find('exam 14', pool, []).map(x => x.id), ['14'], 'the search: every word'); eq(D.find('', pool, []), [], 'an empty search'); eq(D.find('mere', pool, []).map(x => x.id), ['mere'], 'the search takes a name without its macron');
+eq([D.clockOff(-10800), D.clockOff(3660), D.clockOff(null)], ['This phone\'s clock was 3 hours fast when it sent this, so its times were put right.', 'This phone\'s clock was 1 hour 1 minute slow when it sent this, so its times were put right.', ''], 'a phone clock that was out');
 out.suggest = S('Rang Jo Sample about 12 Example Street');
 console.log(JSON.stringify({ ...out, errs }, null, 2).replace(/"errs": \[\n\s*\]/, '"errs": []'));
