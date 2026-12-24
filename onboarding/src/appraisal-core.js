@@ -1220,7 +1220,7 @@
   const VENDOR_COMP = ['id', 'position', 'status', 'address', 'suburb', 'price', 'sold_on', 'listed_on', 'method', 'days_to_sell', 'days_on_market', 'days_at', 'bedrooms', 'bathrooms', 'living_areas', 'floor_m2', 'land_m2', 'cv', 'agency', 'sold_by_tim', 'ad_text', 'compare_text', 'compare_ticked', 'ring', 'distance_m', 'compare_step'];
   // 066: compare_step (where Tim set their home against this one) goes only with a comparison that is shown, as the sealing does; the
   // reason chips he tapped (compare_lifted, compare_held) are his alone and are never in this list
-  const vendorComp = c => { const o = {}; VENDOR_COMP.forEach(k => { if (c && c[k] !== undefined) o[k] = c[k]; }); if (!cmpShown(o)) delete o.compare_step; return o; };
+  const vendorComp = c => { const o = {}; VENDOR_COMP.forEach(k => { if (c && c[k] !== undefined) o[k] = c[k]; }); if (!cmpShown(o)) delete o.compare_step; if (adHidden(c)) delete o.ad_text; return o; };
   // 066: the vendor's tag for each step of the scale, -3 (this home well ahead) to 3 (theirs well ahead); Tim's screen shows the same words
   const EDGE_TAGS = { '-3': 'This home has a clear edge', '-2': 'This home has the edge', '-1': 'This home has a slight edge', '0': 'Much alike', '1': 'Yours has a slight edge', '2': 'Yours has the edge', '3': 'Yours has a clear edge' };
   const edgeStep = v => v != null && v !== '' && typeof v !== 'boolean' && Number.isInteger(+v) && +v >= -3 && +v <= 3 ? +v : null;
@@ -1299,7 +1299,13 @@
   // a quote from a listing: plain text, drawn escaped, with its line breaks. Never markup, never an instruction.
   const quote = t => esc(t).replace(/\n{2,}/g, '</p><p>').replace(/\n/g, '<br>');
   // what a vendor reads of the advertisement wording: only if it passes the wording rules (another agency's "as is" is never shown)
-  const adShown = c => !!String((c && c.ad_text) || '').trim() && !wordingProblem(c.ad_text);
+  // 091: and only while Tim hasn't hidden it (his tick on the comparable; a hidden one is never sealed either)
+  const adHidden = c => !!c && (c.ad_hidden === true || c.ad_hidden === 'true');
+  const adShown = c => !!String((c && c.ad_text) || '').trim() && !adHidden(c) && !wordingProblem(c.ad_text);
+  // 091: the words in an advertisement about building, consent, drainage or a hazard, for the flag on Tim's screen only (never a vendor's):
+  // the advertisement still shows. NEVER_NAMED, and these for hazards and council records. [] when there are none; at most five, as written.
+  const AD_FLAG = /(^|[^a-z])(hazards?|landslips?|land slips?|slip-prone|slippage|earthquakes?|eqc|seismic|liquefaction|erosion|inundation|tsunami|low[- ]?lying|water[- ]table|storm[- ]?surge|sea[- ]level|rock[- ]?fall|unstable|lim|code compliance|requisitions?|unauthori[sz]ed|re-?clad(ding)?|monolithic|re-?pil(ed|ing))(?![a-z])/i;
+  const adFlag = t => { const out = []; [NEVER_NAMED, AD_FLAG].forEach(re => { const g = new RegExp(re.source, 'gi'); let m; while ((m = g.exec(String(t || '')))) { const w = m[2].toLowerCase(); if (!out.includes(w)) out.push(w); } }); return out.slice(0, 5); };
   const cmpShown = c => !!(c && c.compare_ticked && String(c.compare_text || '').trim());
   // one comparable, laid out as in the sample: the photos on the left (above, on a phone), and beside them its status, the address, the
   // price in large type, how and when it sold, its figures as a table, and how near it is; then the advertisement and how it compares.
@@ -1561,7 +1567,7 @@
     shown.filter(needsPrice).forEach(c => add('warn', 'Add the advertised price for ' + c.address + ', or choose a marketing method without one. Until then its card shows no price line.'));
     shown.filter(c => !c.ring).forEach(c => add('warn', 'Set how near ' + c.address + ' is: same suburb, within 750 m, within 1.5 km, or further.'));
     shown.filter(c => !cmpShown(c)).forEach(c => add('warn', 'How ' + c.address + ' compares ' + (String(c.compare_text || '').trim() ? 'isn\'t ticked yet' : 'isn\'t written yet') + ', so the vendor won\'t see a comparison.'));
-    shown.filter(c => String(c.ad_text || '').trim() && !adShown(c)).forEach(c => add('warn', 'The advertisement wording for ' + c.address + ' isn\'t shown to the vendor: ' + wordingProblem(c.ad_text).replace(/\.$/, '') + '.'));
+    shown.filter(c => String(c.ad_text || '').trim() && !adHidden(c) && !adShown(c)).forEach(c => add('warn', 'The advertisement wording for ' + c.address + ' isn\'t shown to the vendor: ' + wordingProblem(c.ad_text).replace(/\.$/, '') + '.'));
     return { ok: !items.some(x => x.kind === 'err'), items };
   }
   // case-by-case suburbs (Tim, 27 November 2026): the AI's verdict on each sale there and on the subject (b: the latest check,
@@ -1673,7 +1679,7 @@
   // a sealed copy's look: 4 from 045 (the price scatter), 3 from 044, 2 from 043 (the headings about the seller), else 1 (drawn as it was sealed)
   const sealedLook = c => { const n = Math.floor(+((c || {}).look)); return n >= 1 && n <= LOOK ? n : 1; };
   window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
-    vendorComp, VENDOR_COMP, EDGE_TAGS, edgeTag, edgeStep, NEVER_NAMED, NEVER_HELD, neverHeld, HELD_OUT, heldKind, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence, evidenceFull,
+    vendorComp, VENDOR_COMP, EDGE_TAGS, edgeTag, edgeStep, NEVER_NAMED, NEVER_HELD, neverHeld, HELD_OUT, heldKind, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence, evidenceFull, adHidden, adFlag,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     CLOSER, CLOSER_BLURB_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
     DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt,

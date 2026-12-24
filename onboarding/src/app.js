@@ -2808,6 +2808,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         go: () => PORTAL ? portalNav('appraisals/sales') : null, done: async () => { const { error } = await sb.rpc('agent_storage_alert_seen', { p_id: x.id }); if (error) throw error; } })); } catch (_) { }
     // 062 SL2: the Sales library update run: a run failed, none finished in 10 days, or a month's count still differs from REINZ
     try { const { data: R, error } = await sb.rpc('agent_sales_runs'); if (!error && R) slrNeeds(R).forEach(n => needs.push(n)); } catch (_) { }
+    // the Dunedin market figures have fallen behind (the Saturday run brings them in): one line, gone as soon as a newer month is loaded
+    try { const mm = (await must(sb.from('market_months').select('area,month').order('month', { ascending: false }).limit(200))) || [], n = mktNeeds(mm, todayNZ()); if (n) needs.push(n); } catch (_) { }
     // 067: a home for sale on a draft appraisal has sold (never a sent one: a sent copy never changes)
     try { const { data: F, error } = await sb.rpc('agent_for_sale_needs'); if (!error && Array.isArray(F)) fsNeeds(F).forEach(n => needs.push(n)); } catch (_) { }
     // a party asked Tim to stop or withdraw: urgent, at the top
@@ -13922,7 +13924,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const safe = async q => { try { const { data, error } = await q; return error ? [] : (data || []); } catch (_) { return []; } };
     const [people, pls, sd, comps] = await Promise.all([okId(rec.property_id) ? safe(sb.from('property_people').select('id,legal_name,pref_name,email,role,position').eq('property_id', rec.property_id)) : [],
       okId(rec.property_id) ? safe(sb.from('prelistings').select('id,contact_name,contact_email,status,created_at').eq('property_id', rec.property_id)) : [], apSentData(rec.id),
-      safe(sb.from('appraisal_comps').select('id,shown,compare_text,compare_ticked,ad_text').eq('appraisal_id', rec.id))]);
+      safe(sb.from('appraisal_comps').select('id,shown,compare_text,compare_ticked,ad_text,ad_hidden').eq('appraisal_id', rec.id))]);
     if (!$('#main .loading')) return;
     const cands = [], seenE = new Set(), add = (email, name, role) => { const e = String(email || '').trim().toLowerCase(); if (!EMAIL_RE.test(e) || seenE.has(e)) return; seenE.add(e); cands.push({ email: e, name: String(name || '').trim(), role }); };
     people.filter(p => p.role === 'owner').sort((a, b) => a.position - b.position).forEach(p => add(p.email, callName(p) || p.legal_name, 'Owner'));
@@ -13982,7 +13984,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // {{reach}} in the wording with Call, Text and Email all off: the contact line would come out as nothing (the database checks again
       // against the contact it seals, so a page loaded before a switch went off can't get round it). The shown comparables' wording a
       // vendor reads counts too: the ticked "how it compares" and the advertisement.
-      const compWords = (comps || []).filter(c => c.shown).map(c => [c.compare_ticked ? c.compare_text || '' : '', c.ad_text || '']);
+      const compWords = (comps || []).filter(c => c.shown).map(c => [c.compare_ticked ? c.compare_text || '' : '', APPR.adHidden(c) ? '' : c.ad_text || '']);
       // the mockup advertisement never carries the contact line (Tim, 16 December 2026): if it would be sent and holds {{reach}}, stop here
       // (the same rule as the Sections save; the database's own check of it is a later job)
       { const ar = APPR.sendAdProblem(rec.setup), dn = $('#apSendDone'); if (dn) dn.innerHTML = ar ? `<p class="small">${plink(`appraisals/${rec.id}/sections`, 'Open Sections', 'btn link')}</p>` : ''; if (ar) return atBtn(sb_, ar, 'err'); }
@@ -15308,6 +15310,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
             <label class="f" for="cmpFsPack">The pack from Claude</label><textarea id="cmpFsPack" rows="3" data-nodirty spellcheck="false" placeholder='{"format":"mre.comps/1","comps":[...]}'>${esc(st.pack || '')}</textarea>
             <div class="toolbar"><button class="btn ghost" type="button" id="cmpFsBring">Bring them in</button></div></details></div></div>
         ${st.type || !rows.length ? saleForm() : ''}`; };
+    // 091: the flag on a comparable's advert (only Tim ever sees it): it names a building, consent, drainage or hazard matter. It still shows
+    // to the vendor unless he hides it. One line, the same in the form and on the row; '' when there is nothing to say
+    const adFlagWords = c => { const w = APPR.adFlag((c || {}).ad_text); return !w.length ? '' : 'Check this advert: it mentions ' + fsAnd(w.map(x => '"' + x + '"')) + '. ' + (APPR.adHidden(c) ? 'It is hidden from the vendor.' : 'It still shows to the vendor unless you hide it.'); };
     const editor = c => { const v = c || {}, isNew = !c, sel = (idn, opts, cur) => `<select id="${idn}">${opts.map(([k, t]) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
       const inp = (idn, label, val, o) => `<div><label class="f" for="${idn}">${label}</label><input type="${(o && o.type) || 'text'}" id="${idn}" value="${esc(val == null ? '' : val)}"${o && o.whole ? ' inputmode="numeric" pattern="[0-9]*"' : o && o.num ? ' inputmode="decimal"' : ''}${o && o.ph ? ` placeholder="${esc(o.ph)}"` : ''}></div>`;
       return `<div class="card tight cmp-editor" id="cmpEditor"><h3 style="margin-top:0">${isNew ? 'A new comparable' : 'Edit this comparable'}</h3>
@@ -15324,6 +15329,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="row2">${inp('cfDist', 'Distance (metres)', v.distance_m, { num: 1 })}<div></div></div>
         <label class="choice cb"><input type="checkbox" id="cfTim"${v.sold_by_tim ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Sold by Tim</span></span></label>
         <label class="f" for="cfAd">How it was advertised <span class="opt">(the listing's own words, quoted)</span></label><textarea id="cfAd" rows="4">${esc(v.ad_text || '')}</textarea>
+        <p class="small cmp-adflag" id="cfAdFlag" role="status"${adFlagWords(v) ? '' : ' hidden'}>${esc(adFlagWords(v))}</p>
+        <label class="choice cb"><input type="checkbox" id="cfAdHide"${APPR.adHidden(v) ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Hide this advert from the vendor</span><span class="cd">It stays here for you, and is left out of what you send.</span></span></label>
         <label class="f" for="cfCmp">How it compares with their home <span class="opt">(the vendor sees this once ticked)</span></label><textarea id="cfCmp" rows="3">${esc(v.compare_text || '')}</textarea>
         <p class="small" id="cfCmpHint" style="margin:4px 0 0">Compare and contrast: say something about this home and something about theirs ("this home" and "yours"), where they are alike and where they differ.</p>
         <label class="choice cb"><input type="checkbox" id="cfTick"${isNew || v.compare_ticked ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Ticked: show how it compares to the vendor</span></span></label>
@@ -15342,7 +15349,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const cmpHasText = c => !!String(c.compare_text || '').trim();
     const isFig = v => v != null && v !== '' && typeof v !== 'boolean' && isFinite(+v);
     const smaller = c => !!subj && ['bedrooms', 'floor_m2'].some(k => isFig(c[k]) && isFig(subj[k]) && +c[k] < +subj[k]);
-    const pillsHTML = c => `<span class="cmp-pills" id="cmpPills-${esc(c.id)}"><span class="pill">${esc(stName(c.status))}</span>${c.sale_id ? `<a class="pill sl-pill" href="${esc(PORTAL_BASE + 'appraisals/sales/' + c.sale_id)}" data-plink="${esc('appraisals/sales/' + c.sale_id)}">From the Sales library</a>` : ''}${c.sold_by_tim ? '<span class="pill">Sold by Tim</span>' : ''}${c.shown === false ? '<span class="pill warnp">Hidden</span>' : ''}${APPR.cmpShown(c) ? '<span class="pill okp">Comparison ticked</span>' : ''}</span>`;
+    const pillsHTML = c => `<span class="cmp-pills" id="cmpPills-${esc(c.id)}"><span class="pill">${esc(stName(c.status))}</span>${c.sale_id ? `<a class="pill sl-pill" href="${esc(PORTAL_BASE + 'appraisals/sales/' + c.sale_id)}" data-plink="${esc('appraisals/sales/' + c.sale_id)}">From the Sales library</a>` : ''}${c.sold_by_tim ? '<span class="pill">Sold by Tim</span>' : ''}${c.shown === false ? '<span class="pill warnp">Hidden</span>' : ''}${APPR.cmpShown(c) ? '<span class="pill okp">Comparison ticked</span>' : ''}${APPR.adHidden(c) && String(c.ad_text || '').trim() ? '<span class="pill warnp cmp-adhid">Advert hidden</span>' : ''}</span>`;
     const scaleHTML = c => {
       const S = CMP_SC[c.id] || { want: cmpScOf(c) }, s = S.want, step = s.compare_step, cid = esc(c.id), listed = c.status === 'listed', hasT = cmpHasText(c);
       const withTapped = (list, on) => list.concat(on.filter(x => !list.some(y => y.toLowerCase() === x.toLowerCase())));   // a tapped chip no longer on his list still shows
@@ -15387,6 +15394,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${c.shown === false && !ro ? `<div class="cmp-hidden-strip" id="cmpHiddenStrip-${esc(c.id)}"><span>Hidden: not on the appraisal.</span><button class="btn primary" type="button" data-cmp-hide="${esc(c.id)}" id="cmpShowTop-${esc(c.id)}">Show it again</button></div>` : ''}
         ${String(c.private_note || '').trim() ? `<p class="small cmp-priv"><strong>Your note:</strong> ${esc(c.private_note)}</p>` : ''}
         ${buyers && buyers.comps && buyers.comps[c.id] ? `<p class="small cmp-priv cmp-buyer" data-verdict="${esc(buyers.comps[c.id].verdict)}"><strong>Who it likely appealed to (AI, only you see this):</strong> ${esc(BUYER_WORDS[buyers.comps[c.id].verdict] || BUYER_WORDS.unclear)}${buyers.comps[c.id].reason ? '. ' + esc(buyers.comps[c.id].reason) : ''}</p>` : ''}
+        ${!ro && !APPR.adHidden(c) && adFlagWords(c) ? `<p class="small cmp-adflag" id="cmpAdFlag-${esc(c.id)}">${esc(adFlagWords(c))}</p>` : ''}
         <p class="small cmp-src">Source: ${esc(srcName(c.source))}${c.gathered_at ? ', gathered ' + esc(fmtDate(new Date(c.gathered_at).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }))) : ''}${c.source_url ? ` · <a href="${esc(c.source_url)}" target="_blank" rel="noopener">open the link</a>` : ''}</p>
         ${scaleHTML(c)}
         ${ph.length ? `${!ro && ph.length > 1 ? `<p class="small cmp-ordhint" id="cmpOrdHint-${esc(c.id)}" style="margin:10px 0 0">The first photo is the one in print. Drag a photo to move it (on a phone, press and hold it first), or use the arrows.</p>` : ''}${ordGrid(c.id, ph)}` : ''}
@@ -15554,7 +15562,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         delete CMP_OWN_OPEN[cid];
         (CMP_SC_UI ? CMP_SC_UI.comps : comps).filter(x => x.id !== cid).forEach(x => scDraw(x.id)); });
       const tk = $('[data-cmp-tick]', el); if (tk) tk.addEventListener('change', () => { const c2 = scComp(cid);
-        if (tk.checked) { const w = APPR.wordingProblem(c2.compare_text) || APPR.wordingProblem(c2.method) || APPR.reachOffProblem([c2.compare_text, c2.ad_text, c2.method]);
+        if (tk.checked) { const w = APPR.wordingProblem(c2.compare_text) || APPR.wordingProblem(c2.method) || APPR.reachOffProblem([c2.compare_text, APPR.adHidden(c2) ? '' : c2.ad_text, c2.method]);
           if (w) { tk.checked = false; scSay(cid, w, 'err'); return scDraw(cid); } }
         if (CMP_EDIT === cid && $('#cfTick')) $('#cfTick').checked = tk.checked;
         CMP_SC[cid].tickText = String(c2.compare_text || '');   // the words he is looking at as he ticks
@@ -15777,11 +15785,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (!CMP_RUN[c.id]) delete CMP_BRING[c.id]; bring(c.id, c.sale_id); }); });
     $$('[data-cmp-edit]').forEach(b => b.addEventListener('click', () => { CMP_EDIT = b.dataset.cmpEdit; again(); }));
     const ce = $('#cfCancel'); if (ce) ce.addEventListener('click', () => { CMP_EDIT = null; again(); });
+    // 091: the flag follows the words and the tick as he changes them
+    const cfA = $('#cfAd'), cfH = $('#cfAdHide'); if (cfA && cfH) { const say = () => { const t = adFlagWords({ ad_text: cfA.value, ad_hidden: cfH.checked }), f = $('#cfAdFlag'); if (f.textContent !== t) f.textContent = t; f.hidden = !t; };
+      cfA.addEventListener('input', say); cfH.addEventListener('change', say); }
     const cs = $('#cfSave'); if (cs) cs.addEventListener('click', async () => {
       const v = s => $('#' + s).value.trim(), n = (s, int) => { const t = v(s).replace(/[$,\s]/g, ''); if (!t) return null; if (!/^[0-9]+(\.[0-9]+)?$/.test(t)) return NaN; return int ? Math.round(+t) : Math.round(+t * 10) / 10; };
       const row_ = { address: v('cfAddr').replace(/\s+/g, ' '), suburb: v('cfSuburb'), status: v('cfStatus'), price: n('cfPrice', 1), method: v('cfMethod'), sold_on: v('cfSold') || null, listed_on: v('cfListed') || null,
         days_to_sell: n('cfDays', 1), agency: v('cfAgency'), bedrooms: n('cfBeds', 1), bathrooms: n('cfBaths'), living_areas: v('cfLiving') === '' ? null : /^[0-9]$/.test(v('cfLiving')) ? +v('cfLiving') : NaN, floor_m2: n('cfFloor'), land_m2: n('cfLand'), cv: n('cfCv', 1), ring: v('cfRing') || null, distance_m: n('cfDist', 1),
-        sold_by_tim: $('#cfTim').checked, ad_text: $('#cfAd').value.trim(), compare_text: $('#cfCmp').value.trim(), compare_ticked: $('#cfTick').checked, private_note: $('#cfPriv').value.trim(),
+        sold_by_tim: $('#cfTim').checked, ad_text: $('#cfAd').value.trim(), ad_hidden: $('#cfAdHide').checked, compare_text: $('#cfCmp').value.trim(), compare_ticked: $('#cfTick').checked, private_note: $('#cfPriv').value.trim(),
         source: v('cfSrc') || 'tim', source_url: v('cfUrl') || null, gathered_at: v('cfGot') ? new Date(v('cfGot') + 'T12:00:00').toISOString() : null };
       // 065: a home for sale: the method, advertised price, date listed, days on market and agency from its own box (the sale fields kept)
       if (row_.status === 'listed') { const ls = lsRead('cfLs'); if (ls.err) return atBtn(cs, ls.err, 'err'); Object.assign(row_, ls, { agency: v('cfLsAgency') }); }
@@ -15791,7 +15802,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (bad) return atBtn(cs, 'Use numbers only for the figures (' + { price: 'price', days_to_sell: 'days to sell', bedrooms: 'bedrooms', bathrooms: 'bathrooms', floor_m2: 'floor area', land_m2: 'land', cv: 'capital value', distance_m: 'distance' }[bad] + ').', 'err');
       if (row_.price === 0) row_.price = null;
       if (row_.source_url && !/^https:\/\/\S+$/.test(row_.source_url)) return atBtn(cs, 'The link needs to start with https://', 'err');
-      const w = APPR.wordingProblem(row_.compare_text) || APPR.wordingProblem(row_.method) || APPR.reachOffProblem([row_.compare_text, row_.ad_text, row_.method]); if (w) return atBtn(cs, w, 'err');
+      const w = APPR.wordingProblem(row_.compare_text) || APPR.wordingProblem(row_.method) || APPR.reachOffProblem([row_.compare_text, row_.ad_hidden ? '' : row_.ad_text, row_.method]); if (w) return atBtn(cs, w, 'err');
       cs.disabled = true; atBtn(cs, 'Saving...', 'busy');
       const isNew = CMP_EDIT === 'new';
       // 066: where the scale stood when the form (and its tick) was read, and whether the form asked for the tick
@@ -16384,6 +16395,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="card tight sl-where">${s.property_id ? `<p class="small" style="margin:0" id="slProp">On your property file: ${plink('properties/' + s.property_id, esc(s.property_address || 'open it'), 'btn link')}</p>` : '<p class="small" style="margin:0" id="slProp">Not on your property file.</p>'}
         ${(s.comps || []).length ? `<p class="small" style="margin:6px 0 0" id="slComps">A comparable on ${s.comps.map(c => plink('appraisals/' + c.appraisal_id + '/comps', esc(c.address || 'an appraisal') + (c.status === 'sent' ? ' (sent: its copy keeps the figures it was sent with)' : ''), 'btn link')).join(', ')}.</p>` : ''}</div>
       ${figsHTML}
+      <h2>How it was advertised</h2>
+      <div class="card tight" id="slAd">${String(s.ad_text || '').trim() ? `<p class="small sl-adtext" id="slAdText">${esc(s.ad_text)}</p>` : `<p class="small" id="slAdNone" style="margin:0">${cor.ad_text ? 'You cleared it.' : 'No advert read yet.'}</p>`}
+        <p class="small" id="slAdSrc" style="margin:6px 0 0">${cor.ad_text ? 'Your correction' + (cor.ad_text.at ? ', ' + esc(slShort(cor.ad_text.at)) : '') + ': this sale only.' : String(s.ad_text || '').trim() ? esc(srcStr('ad_text')) + '.' : ''} It is copied onto a comparable when you pick this sale.</p>
+        <details class="sl-adedit" id="slAdEdit"><summary>${String(s.ad_text || '').trim() ? 'Correct it' : 'Type it in'}</summary><label class="f" for="slAdIn">The listing's own words</label><textarea id="slAdIn" rows="6" maxlength="8000" data-nodirty>${esc(s.ad_text || '')}</textarea>
+          <div class="toolbar"><button class="btn primary" type="button" id="slAdSave">Save the advert</button>${cor.ad_text ? '<button class="btn link" type="button" data-sl-undo="ad_text" id="slUndo-ad_text">Use the original again</button>' : ''}</div></details></div>
       <h2>On appraisals</h2>
       ${s.from_comps ? `<div class="card tight" id="slFromComp"><p class="small" style="margin:0 0 6px">Filed from a comparable on one of your appraisals, not from REINZ, so it isn't counted in the past year's sales unless you say. When REINZ's own record of it comes in, it counts like any other sale.</p>
         <label class="choice cb"><input type="checkbox" id="slPast" data-nodirty${s.past_year_in ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Count it in the past year's sales</span></span></label><span class="small" id="slPastNote" role="status"></span></div>` : ''}
@@ -16421,6 +16437,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           return atBtn(es, (done ? done + ' saved. ' : '') + SL_LABEL[k] + ' not saved' + (netErr(r.error) ? '. Check you have signal, then try again.' : ': ' + ((r.error && r.error.message) || 'try again.')), 'err'); }
         i.dataset.was = v; done++; last = k; }
       dhNudge(); SL_EDIT = null; again(['slPen', done === 1 ? 'Saved. Your ' + SL_LABEL[last].toLowerCase() + ' shows wherever this sale appears.' : 'Saved ' + done + ' corrections. They show wherever this sale appears.', 'ok']); });
+    const as_ = $('#slAdSave'); if (as_) as_.addEventListener('click', async () => { const v = $('#slAdIn').value.trim(); if (v === String(s.ad_text || '').trim()) return atBtn(as_, 'Nothing changed, so nothing to save.', 'err');
+      as_.disabled = true; atBtn(as_, 'Saving...', 'busy'); let r; try { r = await sb.rpc('agent_sale_correct', { p_id: id, p_field: 'ad_text', p_value: v, p_note: '' }); } catch (e) { r = { error: e }; } as_.disabled = false;
+      if (r.error || !r.data) return fail(as_, r.error); dhNudge(); again(['slPen', 'Saved. A comparable already picked keeps the advert it has.', 'ok']); });
     $$('[data-sl-undo]').forEach(b => b.addEventListener('click', async () => { const k = b.dataset.slUndo; b.disabled = true; atBtn(b, 'Saving...', 'busy');
       const { data, error } = await sb.rpc('agent_sale_correct', { p_id: id, p_field: k, p_value: null, p_note: '' }); b.disabled = false;
       if (error || !data) return fail(b, error); dhNudge(); again(['slPen', 'Back to the library\'s own value. Your correction is kept on record.', 'ok']); }));
@@ -16483,6 +16502,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
             <span class="small" id="mktOutNote-${id}" role="status"></span>` : ''}</div></li>`; }).join('')}</ul></div>`;
   }
   let MKT_PREVIEW_TURN = 0;   // 064: counts the preview's redraws after a "Leave out" switch, so only the newest answer draws
+  // Needs you: the newest Dunedin month ended more than six weeks ago. Null when it has not, or when no Dunedin month is stored at all
+  const MKT_BEHIND_DAYS = 42;
+  function mktNeeds(months, today) {
+    const last = (months || []).filter(m => m && /^dunedin( city)?$/i.test(String(m.area || '').trim()) && /^\d{4}-\d{2}/.test(String(m.month || ''))).map(m => String(m.month).slice(0, 7)).sort().pop(); if (!last) return null;
+    const [y, m] = last.split('-').map(Number), end = Date.UTC(y, m, 0), now_ = Date.parse(today + 'T00:00:00Z'); if (!(now_ - end > MKT_BEHIND_DAYS * 864e5)) return null;
+    return { what: 'The Dunedin market figures stop at ' + MKT.monthName(last + '-01'), where: 'Market figures', sub: 'Newer ones from REINZ haven\'t come in. Ask for a Sales library update from a computer: it brings them too.', marketBehind: last, go: () => PORTAL ? portalNav('appraisals/market') : null };
+  }
   async function viewMarketFigures(keep) {
     header('Market figures', '', 0); actions(false); document.body.classList.remove('apv-present');
     if (!keep) main().innerHTML = '<div class="loading">Loading...</div>';
@@ -16962,11 +16988,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       : (full ? (due || s.status === 'waiting' ? '<button class="btn primary" type="button" id="dhSend" data-scope="changes">Send now</button>' : '')
         : `<button class="btn ${+s.held ? 'ghost' : 'primary'}" type="button" id="dhTrial" data-scope="trial">Send a trial of 5</button><button class="btn ${+s.held ? 'primary' : 'ghost'}" type="button" id="dhAll" data-scope="all">Send everything</button>${due ? '<button class="btn ghost" type="button" id="dhSend" data-scope="changes">Send my changes</button>' : ''}`)
         + '<button class="btn link" type="button" id="dhStop">Stop</button>';
-    main().innerHTML = `<div class="view-pad dh" id="dhPage"><h1>DwellHub ${qm('Your Sales library sends its sales to your DwellHub agent profile, so you no longer upload REINZ files there by hand. Sale facts only, with your corrections: no photos, notes or names. A sale you leave out of appraisals is not sent. What owners see is your own setting on DwellHub.')}</h1>
+    main().innerHTML = `<div class="view-pad dh" id="dhPage"><h1>DwellHub ${qm('Your Sales library sends its sales to your DwellHub agent profile, so you no longer upload REINZ files there by hand. Sale facts only, with your corrections: no photos, notes or names, and no adverts unless you switch them on below. A sale you leave out of appraisals is not sent. What owners see is your own setting on DwellHub.')}</h1>
       <div class="card tight" id="dhState" data-status="${esc(s.status)}"><p style="margin:0"><strong id="dhStatus">${esc(DH_STATE[s.status] || 'Not connected')}</strong>${live && s.connected_at ? ` <span class="small">since ${esc(dhWhen(s.connected_at))}</span>` : ''}</p>
         ${s.note ? `<p class="small" id="dhNote" style="margin:6px 0 0">${esc(s.note)}</p>` : ''}
         ${counts ? `<p class="small" id="dhCounts" style="margin:6px 0 0">${esc(counts)}${full ? '' : ' ' + qm('Start with the trial: five sales go across. Check them on DwellHub, correct one here, and tick "Leave out of appraisals" on another to see it removed there. Then send everything. After that, new sales and your corrections go by themselves.')}</p>` : ''}
         ${!live && s.status !== 'reconnect' ? `<p class="small" style="margin:6px 0 0">You approve the connection on DwellHub with your two-step sign-in, then come straight back here. Nothing to copy or paste.</p>` : ''}
+        <label class="choice cb"><input type="checkbox" id="dhAds" data-nodirty${s.send_adverts ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Send adverts to DwellHub too</span><span class="cd">Off unless you tick it. An advert is the listing's own words, which can hold the selling agent's name and number.</span></span></label>
         <div class="toolbar">${btns}</div><p class="small" id="dhMsg" role="status" style="margin:6px 0 0"></p></div>
       ${(s.rejected || []).length ? `<h2>Not taken by DwellHub ${qm('DwellHub would not take these, for the reason shown. Correct the sale in the Sales library and it goes again by itself.')}</h2><div class="card tight" id="dhRejected"><ul class="needs">${s.rejected.map(x => `<li><div class="what"><strong translate="no">${esc(x.address || 'A sale no longer in the library')}</strong><span class="small"><span translate="no">${esc(x.suburb || '')}</span>${x.suburb ? ' · ' : ''}${esc(x.reason || 'No reason given')}</span></div>${x.address ? `<span class="needbtns">${plink('appraisals/sales/' + x.id, 'Open', 'btn ghost')}</span>` : ''}</li>`).join('')}</ul></div>` : ''}
       ${(s.sends || []).length ? `<h2>Latest sends</h2><div class="card tight" id="dhSends"><ul class="needs">${s.sends.map(line).join('')}</ul></div>` : ''}
@@ -16975,6 +17002,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const msg = (t, kind) => { const m = $('#dhMsg'); if (m) { m.textContent = t; m.dataset.kind = kind || ''; } };
     if (flash) msg(flash[0], flash[1]);
     const busy = on => $$('#dhState button').forEach(b => { b.disabled = on; });
+    // 091: whether adverts go too (kept in the database, off by default); sales already there go again with the next send
+    const ads = $('#dhAds'); if (ads) ads.addEventListener('change', async () => { const on = ads.checked; ads.disabled = true; busy(true); msg('Saving...', 'busy');
+      let r; try { r = await sb.rpc('agent_dwellhub_adverts', { p_on: on }); } catch (e) { r = { error: e }; }
+      if (r.error || !r.data) { ads.checked = !on; ads.disabled = false; busy(false); return msg(netErr(r.error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((r.error && r.error.message) || 'try again.'), 'err'); }
+      viewDwellhub([(on ? 'Adverts go with your sales from the next send.' : 'Adverts are left out from the next send.'), 'ok']); });
     const c = $('#dhConnect'); if (c) c.addEventListener('click', async () => { busy(true); msg('Opening DwellHub...', 'busy');
       const j = await dhCall({ action: 'start' });
       // Tim's browser only ever goes to DwellHub itself
