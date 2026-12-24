@@ -23363,9 +23363,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!sigAsked && $('#main .sig-wrap .unsaved') && !confirm(SIG_UNSAVED)) return false;
     if (T && !T.locked && $('.ttabs') && T.ag && ($('#tAddr') ? $('#tAddr').value.trim() : T.ag.address)) { try { tCollect(); if (await tSave()) JDIRTY = false; } catch (_) { } }
     if ($('#main .insp')) { try { inspFlush(); } catch (_) { } JDIRTY = false; }
-    if (ABS_OPEN && ABS_OPEN.here() && absBusy(ABS_OPEN.id) && !confirm('A photo or video for this appraisal is still going up. It carries on if you go to another page, but keep the portal open, and don\'t change this appraisal\'s set-up until it\'s done. Go anyway?')) return false;
+    const abs = ABS_OPEN && ABS_OPEN.here() ? ABS_OPEN : null; if (abs) await abs.settle();   // 082: a save already on its way there finishes first
     if (JDIRTY && !confirm(trs('You have typed something on this page that is not saved yet. If you go to another page it will be lost. Go anyway?'))) return false;
-    return true;
+    return !abs || abs.stop();
   }
   // the menu, the up link and every portal link: a new history entry, then the page
   async function portalNav(path, sigAsked) {
@@ -23510,7 +23510,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     ['pointerdown', 'keydown', 'click'].forEach(t => document.addEventListener(t, e => { if (e.isTrusted) ROUTE_OPENING = null; }, true));   // a page Tim moves to himself is a new history entry, even while another is loading
     try { history.scrollRestoration = 'manual'; } catch (_) { }   // every page starts at the top, as it does when opened from a button
     // leaving the portal altogether (reload, closing the tab, back to a page opened separately): the browser's own question
-    window.addEventListener('beforeunload', e => { if (IS_AGENT && (JDIRTY || absBusy() || $('#main .sig-wrap .unsaved'))) { e.preventDefault(); e.returnValue = ''; } });
+    window.addEventListener('beforeunload', e => { if (IS_AGENT && (JDIRTY || (ABS_OPEN && ABS_OPEN.going()) || $('#main .sig-wrap .unsaved'))) { e.preventDefault(); e.returnValue = ''; } });
   }
   // after sign-in: the address on screen, or the one asked for before the sign-in link, or an unfinished inspection, or Home
   async function portalBoot() {
@@ -28788,42 +28788,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     } catch (e) { return no(e); }
   }
   let ABS_PK = null, ABS_ADD = null;   // 080: the mockup chooser's ticks (they outlive a redraw), and what its button does on the screen now drawn
-  // 082: the header photo or video and the introduction, going up or coming off. He may leave Sections meanwhile, or open it again, so the work
-  // is kept here by appraisal, one file at a time: busy { role, msg } while it runs, saving (a promise) while it is put on the appraisal, and
-  // n, how many have finished. ABS_OPEN: the Sections screen now drawn { id, here, use }, and it alone may be read or saved from
-  const ABS_FILE = new Map(), absFile = id => { if (!ABS_FILE.has(id)) ABS_FILE.set(id, { busy: null, saving: null, n: 0 }); return ABS_FILE.get(id); };
-  const absBusy = id => id ? !!absFile(id).busy : [...ABS_FILE.values()].some(w => w.busy);
-  let ABS_OPEN = null; const absOpen = id => ABS_OPEN && ABS_OPEN.id === id && ABS_OPEN.here() ? ABS_OPEN : null;
-  const AB_HEAD = () => ({ url: '', asset: '', clip: '', kind: 'image', credit: '', focus: { x: 50, y: 50 }, zoom: 1, bright: 1, speed: APPR.CLIP.speed });
-  // how it is going, by its box on the Sections screen of its own appraisal; from any other page, only what matters once it ends
-  function absTell(id, role, msg, kind) {
-    const w = absFile(id), b = absOpen(id) && $(role === 'header' ? '#absHeaderFile' : '#absIntroFile'); if (kind === 'busy') w.busy = { role, msg };
-    if (b) atBtn(b, msg, kind); else if (kind !== 'busy') toastOnly((role === 'header' ? 'Your header photo or video: ' : 'Your video introduction: ') + msg);
-  }
-  // put on the appraisal (made: its row in appraisal_assets) or taken off (null): through its Sections screen when that is open, so what is typed
-  // there is kept, or onto the appraisal as it is saved now, nothing else of Tim's changed. Answers '' or why not
-  async function absPut(id, role, made, from) {
-    const w = absFile(id); let ok; w.saving = new Promise(r => { ok = r; });
-    try { for (;;) { const v = absOpen(id); if (!v) return await abPutSaved(id, role, made); const r = await v.use(role, made, v !== from); if (r != null) return r ? '' : 'check the note by Save'; } }
-    finally { w.saving = null; w.n++; ok(); }
-  }
-  async function abPutSaved(id, role, made) {
-    const no = e => netErr(e) ? 'check you have signal' : (e && e.message) || 'something went wrong';
-    try {
-      const { data: d, error: e1 } = await sb.from('appraisal_views').select('*').eq('id', id); if (e1) return no(e1); const rec = (d || [])[0];
-      if (!rec || !(rec.setup && rec.setup.v)) return 'that appraisal isn\'t there any more'; if (rec.status === 'sent') return 'that appraisal has been sent, and a sent copy never changes';
-      const S = JSON.parse(JSON.stringify(rec.setup)); if (role === 'header') { S.headerOpt = Object.assign(AB_HEAD(), S.headerOpt || {}, made ? { asset: made.id, kind: made.kind } : { asset: '' }); if (made) S.header = 'own'; } else S.intro = Object.assign({}, S.intro || {}, { asset: made ? made.id : '' });
-      const w = abWrite(rec, S), bad = APPR.checkSections(S) || w.bad; if (bad) return 'this appraisal has something to put right first, on its Sections screen: ' + bad;
-      const { data, error } = await sb.rpc('agent_appraisal_save', w.args(null)); return error || !data ? no(error) : '';
-    } catch (e) { return no(e); }
-  }
+  // 082: the Sections screen now drawn: here (it is still the one shown), going (a header or introduction is going up or coming off), settle (waits
+  // for a save on its way, a few seconds at most) and stop (asks, when a file is still going, as it stops when he leaves). For leaveOk
+  let ABS_OPEN = null;
   const abSizeErr = e => /maximum allowed size|exceeded|too large|payload/i.test(String((e && e.message) || ''));
   // tpl (048): a template's sections: the header clip, the mockup listing switched on or off, and the reviews; nothing belonging to one
   // appraisal (uploads, a video address, the lines heard, photos, the advertisement, the ideal buyers or private notes)
   async function viewAppraisalSections(id, keep, tpl) {
     header('Sections', '', 0); actions(false); document.body.classList.remove('apv-present');
     if (!keep) { ABS_PK = null; ABS_ADD = null; } if (!keep) main().innerHTML = '<div class="loading">Loading...</div>';
-    const files = absFile(id), filesN = files.n;
     let rec = null; if (tpl) rec = await tplRec(id); else try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
     await siteReady();   // the contact switches, for the {{reach}} check on save
     if (!keep && !$('#main .loading')) return;
@@ -28849,8 +28822,6 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const libDefault = (lib.find(c => c.is_default && !c.archived_at) || {}).id || '';
     if (!keep && !$('#main .loading')) return;
     if (keep && !$('#absPage')) return;
-    // 082: a header or introduction was put on it while this was read: read again, once it is on
-    if (files.saving || files.n !== filesN) { await files.saving; if (keep || $('#main .loading')) return viewAppraisalSections(id, keep, tpl); return; }
     let linksAt = Date.now();
     const S = JSON.parse(JSON.stringify(rec.setup));
     // the personal video kept as provider, id and hash (an older set-up's typed link is read once and not kept)
@@ -28858,7 +28829,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let notes = null;   // his private notes as typed here (null until the screen is first read), so no redraw puts the saved ones back over them
     let pvTyped = null; const pvShown = () => pvTyped != null ? pvTyped : APPR.videoUrl(APPR.pvOf(S.pvideo));
     S.header = S.header === 'own' && !tpl ? 'own' : 'claude';
-    S.headerOpt = Object.assign(AB_HEAD(), S.headerOpt || {});
+    S.headerOpt = Object.assign({ url: '', asset: '', clip: '', kind: 'image', credit: '', focus: { x: 50, y: 50 }, zoom: 1, bright: 1, speed: APPR.CLIP.speed }, S.headerOpt || {});
     // "Leave it to Claude" with nothing chosen yet: the library's default is shown chosen, and saving here keeps it (until then the page
     // draws the default anyway)
     if (S.header === 'claude' && !S.headerOpt.clip && !String(S.headerOpt.url || '').trim() && libDefault) S.headerOpt.clip = libDefault;
@@ -28903,7 +28874,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           ${S.header === 'own' ? `<label class="f" for="absCredit">Credit line <span class="opt">(optional)</span></label><input type="text" id="absCredit" maxlength="120" value="${esc(S.headerOpt.credit || '')}"${dis}>` : ''}
           ${(S.header === 'own' ? S.headerOpt.kind === 'video' : !!S.headerOpt.clip || APPR.VIDEO_URL.test(S.headerOpt.url || '')) ? `<p class="small" id="absPlayNote" style="margin:8px 0 0">It plays muted, at its own speed, as supplied, on a loop. A clip over ${esc(Math.round(APPR.CLIP.bulky / 1048576))} MB plays only its first ${esc(APPR.CLIP.trim)} seconds, so it loads quickly. Paper copies, and anyone who has reduced motion turned on, see the still frame.</p>` : ''}` : ''}`;
     // page: this screen as last drawn. here: it is still the one being looked at. live: a button as it is now, when a redraw has replaced it
-    let page = null; const here = () => !!page && page.isConnected, live = b => (here() && b.id && document.getElementById(b.id)) || b;
+    // gone: he has said yes to leaving, so nothing more is put on from here
+    let page = null, gone = false; const here = () => !gone && !!page && page.isConnected, live = b => (here() && b.id && document.getElementById(b.id)) || b;
     const draw = () => {
       const hA = assetOf('header'), iA = assetOf('intro'), hp = header_();
       main().innerHTML = `<div class="view-pad abs${tpl ? ' abs-tpl' : ''}" id="absPage" data-aid="${esc(rec.id)}"><span class="agent-flag af-plain">Only you see this</span><h1>${tpl ? 'Template sections' : 'Sections'}</h1>
@@ -28970,7 +28942,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${sent ? '' : `<div class="toolbar"><button class="btn primary" type="button" id="absSave">${tpl ? 'Save the template' : 'Save and write the appraisal'}</button></div>`}
       <div class="toolbar no-print">${tpl ? plink(`appraisals/templates/${rec.id}`, 'Template set-up', 'btn ghost') + plink('appraisals/templates', 'All templates', 'btn ghost')
         : plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn ghost') + plink(`appraisals/${rec.id}/setup`, 'Set-up', 'btn ghost') + plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}</div><div id="absSelBar"></div></div>`;
-      page = $('#absPage'); ABS_OPEN = VIEW; wire(); if (files.busy) absTell(id, files.busy.role, files.busy.msg, 'busy');
+      page = $('#absPage'); ABS_OPEN = VIEW; wire(); Object.keys(busy).forEach(r => tell(r, busy[r], 'busy'));
     };
     // what is on screen, into S (before any redraw and before saving)
     const read = () => {
@@ -28994,15 +28966,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     };
     const redraw = () => { read(); const y = window.scrollY; draw(); window.scrollTo(0, y); };
     // a redraw he didn't ask for (a save or an upload has finished): he is put back in the box he was typing in
-    const redrawKeep = () => { const f = document.activeElement, at = f && f.id && f.closest('#absPage') ? [f.id, f.selectionStart, f.selectionEnd] : null; redraw();
+    const redrawKeep = () => { const f = document.activeElement, at = f && f.id && f.closest('#absPage') ? [f.id, f.selectionStart, f.selectionEnd] : null; redraw(); Object.keys(told).forEach(r => { if (!busy[r]) tell(r, ...told[r]); });
       const g = at && document.getElementById(at[0]); if (g) { g.focus({ preventScroll: true }); if (at[1] != null) try { g.setSelectionRange(at[1], at[2]); } catch (_) { } } };
     // saves the set-up and, once the set-up is complete, writes the sections (only ticked and uploaded things reach them). One at a time, in the
     // order asked for, so an older one never lands over a newer
     let inSave = null;
-    const save = async (btn, okMsg) => {
-      while (inSave) await inSave; if (!here()) return false;
-      const p = save1(live(btn), okMsg), q = inSave = p.then(() => { }, () => { }); try { return await p; } finally { if (inSave === q) inSave = null; }
-    };
+    const inTurn = async (job, left) => { while (inSave) await inSave; if (!here()) return left; const p = job(), q = inSave = p.then(() => { }, () => { }); try { return await p; } finally { if (inSave === q) inSave = null; } };
+    const save = (btn, okMsg) => inTurn(() => save1(live(btn), okMsg), false);
     const save1 = async (btn, okMsg) => {
       read();
       if (tpl) {   // 048: the template's set-up (the database keeps set-up only)
@@ -29010,7 +28980,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const { data, error } = await sb.rpc('agent_appraisal_template_save', { p_id: rec.id, p_name: null, p_suburbs: null, p_setup: S });
         btn.disabled = false;
         if (error || !data) { atBtn(btn, netErr(error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((error && error.message) || 'try again.'), 'err'); return false; }
-        rec.setup = Object.assign({}, data.setup || {}, { v: 1 }); JDIRTY = false; atBtn(btn, okMsg || 'Saved. New appraisals from this template start with these.', 'ok'); return true;
+        rec.setup = Object.assign({}, data.setup || {}, { v: 1 }); if (!here()) return true; JDIRTY = false; atBtn(btn, okMsg || 'Saved. New appraisals from this template start with these.', 'ok'); return true;
       }
       const bad = APPR.checkSections(S); if (bad) { if (APPR.adRefusals(S.home.ad.title, S.home.ad.body).length) { adNoteOn = 'save'; refreshAdNote(true); } atBtn(btn, bad, 'err'); return false; }
       if (pvTyped && !APPR.videoEmbed(pvTyped)) { atBtn(btn, 'The video link must be a YouTube or Vimeo video (youtube.com, youtu.be or vimeo.com), starting https://. Fix it or clear it, then save.', 'err'); return false; }
@@ -29041,25 +29011,37 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     };
     // an upload: the file to storage (a photo made ready for the web first; a video with its still frame), filed in appraisal_assets,
     // the set-up saved to use it, then the one it replaces removed
-    // use: absPut puts a file on, or takes it off, through this screen: saved with what is on it, and then only the file shown changes, so what he
-    // types or ticks meanwhile stays, and stays unsaved. again: this screen was opened after the file was chosen. null: he has just left it
-    const VIEW = { id, here, use: async (role, made, again) => {
-      while (inSave) await inSave; if (!here()) return null;
-      const own = $('input[name="absHeader"][value="own"]'); if (role === 'header' && made && again && own) own.checked = true;
-      const o = role === 'header' ? S.headerOpt : S.intro, was = [o.asset, o.kind]; o.asset = made ? made.id : ''; if (made && role === 'header') o.kind = made.kind;
-      if (!(await save($('#absSave'), made ? 'Uploaded and saved.' : 'Removed.'))) { o.asset = was[0]; if (role === 'header') o.kind = was[1]; return false; }
+    // Leaving the screen stops one still going up (leaveOk asks first), so nothing is ever put on from a screen that isn't shown.
+    // busy: the ones going, by role, and what each says; told: how each last ended (shown again after a redraw he didn't ask for)
+    const busy = {}, told = {};
+    const tell = (role, msg, kind) => { if (kind === 'busy') busy[role] = msg; else told[role] = [msg, kind]; if (!here()) return; const b = $(role === 'header' ? '#absHeaderFile' : '#absIntroFile'); if (b) atBtn(b, msg, kind); else if (kind === 'err') toastOnly(msg); };
+    const VIEW = { here, going: () => here() && Object.keys(busy).length > 0, settle: async () => { const wait = ms => new Promise(r => setTimeout(r, ms)); if (inSave) { await Promise.race([inSave, wait(8000)]); await wait(0); } },
+      stop: () => { if (VIEW.going() && !confirm('A photo or video on this page is still going up. If you leave now it stops, and it won\'t be on the appraisal. Leave anyway?')) return false; gone = true; return true; } };
+    // the file the appraisal uses in the database ('' for none; null when that can't be read)
+    const usedNow = async role => { try { const { data, error } = await sb.from('appraisal_views').select('id,setup').eq('id', id); if (error || !data || !data[0]) return null; const s = data[0].setup || {}; return ((role === 'header' ? s.headerOpt : s.intro) || {}).asset || ''; } catch (_) { return null; } };
+    const unfile = async a => { try { await must(sb.from('appraisal_assets').delete().eq('id', a.id)); await sb.storage.from(a.bucket).remove([a.path]); if (a.still_path) await sb.storage.from(AMB).remove([a.still_path]); } catch (_) { } };
+    // a file put on (made: its row) or taken off (null), saved with what is on the screen; then only the file shown changes, so what he types or
+    // ticks meanwhile stays, and stays unsaved. One turn of the saving, its undoing included. Answers 'on', 'no', 'unsure' (the answer was lost
+    // with the signal, so no file is deleted) or 'left'. The ones it replaces go only once it is on
+    const put = (role, made) => inTurn(async () => {
+      const o = role === 'header' ? S.headerOpt : S.intro, was = [o.asset, o.kind], want = made ? made.id : '', drawn = page, old = assets.filter(a => a.role === role); o.asset = want; if (made && role === 'header') o.kind = made.kind;
+      if (!(await save1($('#absSave'), made ? 'Uploaded and saved.' : 'Removed.'))) { const now = await usedNow(role); if (now !== want) { o.asset = was[0]; if (role === 'header') o.kind = was[1];
+        if (here() && page !== drawn) { const n = $('#bn-absSave'), say = n && n._msg; redrawKeep(); if (say) atBtn($('#absSave'), say, 'err'); }   // redrawn meanwhile: the one still in use is shown again
+        return now == null ? 'unsure' : 'no'; } }
+      for (const a of old) await unfile(a);
       if (made) Object.assign(urls, await abAssetUrls(id, [made.id]));
       assets = assets.filter(a => a.role !== role).concat(made || []);
       if (Date.now() - linksAt > 2400000) { linksAt = Date.now(); Object.assign(urls, await abAssetUrls(id, assets.map(a => a.id)), lib.length ? await hlClipUrls(lib.map(c => c.id)) : {}); if (photos.length) Object.assign(phUrls, await abHomePhotoUrls(pid, photos.map(d => d.id), { thumbs: true })); }   // the links last an hour
       if (here()) { redrawKeep(); if (JDIRTY) atBtn($('#absSave'), 'What you changed while it saved isn\'t saved yet: save again.', 'ok'); }
-      return true;
-    } };
-    const unfile = async a => { try { await must(sb.from('appraisal_assets').delete().eq('id', a.id)); await sb.storage.from(a.bucket).remove([a.path]); if (a.still_path) await sb.storage.from(AMB).remove([a.still_path]); } catch (_) { } };
-    // one file at a time (work answers what to say at the end: [message, kind])
-    const fileJob = async (role, btn, msg, work) => {
-      if (files.busy) return atBtn(btn, 'Another file is still going. Wait until it\'s done, then try this one again.', 'err');
-      absTell(id, role, msg, 'busy'); let r; try { r = await work((m, k) => (k === 'busy' ? absTell(id, role, m, k) : [m, k])); } catch (e) { r = ['Not done: ' + ((e && e.message) || 'try again.'), 'err']; }
-      files.busy = null; absTell(id, role, r[0], r[1]);
+      return 'on';
+    }, 'left');
+    // one file at a time, the next waiting its turn (work answers what to say at the end: [message, kind])
+    let line = Promise.resolve();
+    const fileJob = (role, btn, msg, work) => {
+      if (busy[role]) return atBtn(btn, 'The last one is still going. Wait until it\'s done, then try again.', 'err');
+      tell(role, Object.keys(busy).length ? 'Waiting for the other file...' : msg, 'busy');
+      line = line.then(async () => { let r = ['', '']; if (here()) { tell(role, msg, 'busy'); try { r = await work((m, k) => (k === 'busy' ? tell(role, m, k) : [m, k])); } catch (e) { r = ['Not done: ' + ((e && e.message) || 'try again.'), 'err']; } } delete busy[role]; tell(role, r[0], r[1]); });
+      return line;
     };
     const upload = async (role, file, btn) => {
       if (!file) return;
@@ -29072,7 +29054,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (role === 'header' && isVid && lenOk === '') return atBtn(btn, 'Choose a clip length from ' + APPR.CLIP.min + ' to ' + APPR.CLIP.max + ' seconds, then choose the video again.', 'err');
       return fileJob(role, btn, isVid ? 'Getting the video ready...' : 'Getting the photo ready...', say => uploadJob(role, file, isVid, lenOk, seg.start, say));
     };
-    // say: how it is going ('busy'), or the answer it ends with. Nothing here reads or writes the screen: he may have left it
+    // say: how it is going ('busy'), or the answer it ends with. When he has left the page, what went up is taken off again
     const uploadJob = async (role, file, isVid, lenOk, start, say) => {
       const key = crypto.randomUUID(), base = `appraisals/${id}/${role}/${key}`;
       let path, still = null, row, clipped = false, small = false;
@@ -29106,18 +29088,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       }
       // nothing is left behind if a later step fails: the files just uploaded, and the row once filed (best effort)
       const unstore = async () => { try { await sb.storage.from(row.bucket).remove([row.path]); if (row.still_path) await sb.storage.from(AMB).remove([row.still_path]); } catch (_) { } };
+      if (!here()) { await unstore(); return say('', ''); }
       let made = null; try { const d = await must(sb.from('appraisal_assets').insert(row).select()); made = Array.isArray(d) ? d[0] : d; } catch (e) { await unstore(); return say('Not filed: ' + ((e && e.message) || 'try again.'), 'err'); }
-      const old = assets.filter(a => a.role === role), bad = await absPut(id, role, made, VIEW);
-      if (bad) {
-        try { await must(sb.from('appraisal_assets').delete().eq('id', made.id)); } catch (_) { } await unstore();
-        return say('Not saved, so the upload was taken off again. ' + bad[0].toUpperCase() + bad.slice(1) + (/[.!?]$/.test(bad) ? ' Then' : ', then') + ' try again.', 'err');
-      }
-      for (const a of old) await unfile(a);
+      const r = await put(role, made);
+      if (r === 'unsure') return say('The signal went before that could be checked. Open this page again once you have signal, to see if it is on.', 'err');
+      if (r !== 'on') { await unfile(made); return say('Not saved, so the upload was taken off again. Check the note by Save, then try again.', 'err'); }
       return say((made.kind === 'video' ? (still ? (clipped ? 'Your ' + lenOk + ' second clip is uploaded, with a still frame for paper. The original stays on your device.' : 'Uploaded, with a still frame for paper.') : 'Uploaded. No still frame could be taken from this video in this browser, so paper copies leave it out.') : small ? 'Uploaded. This photo is small, so it may look soft on a wide screen.' : 'Uploaded.'), made.kind === 'video' && !still ? 'err' : 'ok');
     };
     const remove = async (role, btn) => {
       const a = assetOf(role); if (!a) return;
-      return fileJob(role, btn, 'Taking it off...', async say => { const bad = await absPut(id, role, null, VIEW); if (bad) return say('Not removed: ' + bad + '.', 'err'); await unfile(a); return say('Removed. Nothing shows in its place.', 'ok'); });
+      return fileJob(role, btn, 'Taking it off...', async say => { const r = await put(role, null);
+        return r === 'on' ? say('Removed. Nothing shows in its place.', 'ok') : say(r === 'unsure' ? 'The signal went before that could be checked. Open this page again once you have signal, to see if it has gone.' : 'Not removed. Check the note by Save, then try again.', 'err'); });
     };
     // the AI drafts one part (doc-prefill, Sonnet). Lines arrive unticked; a ticked line already there is kept.
     const draft = async (part, btn) => {
