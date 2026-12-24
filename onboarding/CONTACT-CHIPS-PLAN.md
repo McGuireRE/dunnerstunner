@@ -153,6 +153,22 @@ Since review 2 (25 December 2026):
   again by themselves; "Busy, try again" there still says itself, with every word kept in the boxes.
 - Not changed: a Might sell saved straight onto a record whose owner link Tim had ended leaves that link ended, as quick capture does.
 
+Since review 3 (25 December 2026):
+- An owner link that had ended opens again, by "Same person" or by a meeting, only when they were said to own the home AFTER it ended. The exact time
+  he ended it is in their history (`crm_contact_changes`); a lead's link has no history, so the row's last change is used. A meeting counts at its own
+  time, not when the phone sent it. When it can't be told, it stays ended. He is told: "The record you already had says they no longer own ..., so
+  that stays", or at the button and on a kept meeting "Their record already says they no longer own ...". This replaces review 2's "never leaves a
+  home with no owner" for a home sold since: the new owners are the owners.
+- A no to emails comes across when only the record he already had was met too, and he is told on the lead. Nothing else of that join changes.
+- A kept capture (a meeting or quick capture) that finds the record busy ten times, or for a quarter of an hour and at least three times, stops and
+  needs him, on Home and on Leads, with "Open it" and "Don't keep" (`capStuck`, `c.tries`, `c.busyAt`). It keeps its key, so it is still saved once.
+- A home a property file holds is opened with no change in their history, so nothing there to undo. "Potential seller" stays while either record owns
+  another home now.
+- Known, not changed: (1) a file's question is refused while the newer record is also on that same property's agreement ("is also on an agreement"),
+  so it stays asked; with no meeting it is answered as before. (2) A home he REMOVED from their page (not marked as ended) leaves no link to compare, so a
+  meeting from before that, joined or sent later, lists it again. (3) A quick capture kept on the phone is dated when it arrived, so as proof of owning
+  it counts from then.
+
 To do when Pipeline views is on main: remove `tests/contact-chips-standin.sql` and `metTag` in the mock, chain its migration in, check the six
 md5 lines at the top of 085, and move "Out and about" into its new Leads head if the merge drops it.
 

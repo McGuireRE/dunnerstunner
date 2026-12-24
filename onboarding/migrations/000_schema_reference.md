@@ -1853,7 +1853,7 @@ live text it was written from (md5 of `prosrc`); if another job has changed one 
   but `property_type` for `pType` (list names are small letters only). Homes, rooms and visits keep the words tapped; no saved row is rewritten.
 - `crm_communications`: channel gains `event`; `client_key` (unique where set, as `leads.client_key`); `met` jsonb, the chips exactly as tapped at
   that meeting (`how`, `who`, `sit`, `run`, `run_kind`, `street`, `place`, `owns`), never changed after; `met_said` jsonb, what the save had to tell
-  him (`consent`, `potential_seller`, `kept_found`, `new_person`, `file_ended`, `onto`), so the same key sent again says the same; `met_tidied_at`. `source` is `met`.
+  him (`consent`, `potential_seller`, `kept_found`, `new_person`, `file_ended`, `ended_since`, `onto`), so the same key sent again says the same; `met_tidied_at`. `source` is `met`.
 - `person_links.source` gains `met` (`source_id` = the touch): made for everyone saved WITHOUT a lead, and carries their "Same person?" question. A
   Might sell keeps the lead's own row (`lead`) and question. A `met` row has no role: living somewhere is not a part on a property.
 - `crm_property_links`: `occupier` with source `met` is where they live (never an owner, never logged as a change, never stops an archive). "They own
@@ -1878,18 +1878,31 @@ live text it was written from (md5 of `prosrc`); if another job has changed one 
   `met_carry` brings how they met (when the kept record has none) and a no in any of its three ways (a yes only when nothing there says no).
   This goes for a question from ANY source about someone with a meeting (review 2); a file's own row moves first, so its words are then "is also on ...".
   Homes: each one the new record owns now is owned by the kept one, an ended link opened again (kept as an `owns_add` change; a `lead` link becomes
-  `relab_tim` when that is what he was told), except where `met_file_ended(contact, property)`: the ended link came from a file, or the file lists them
-  as `former`. That stays ended, and "Potential seller" isn't carried when only meetings about such homes gave it. `met_carry` also turns a yes on the
-  kept record into a no when a no at an email address, or do not contact, comes across. The answer for these has `said`: `file_ended` (addresses),
-  `tag_off`, `emails_no`; every other answer is the bare row, as before.
+  `relab_tim` when that is what he was told), with two exceptions that stay ended: `met_file_ended(contact, property)`, the ended link came from a
+  file, or the file lists them as `former`; and (review 3) one not older than what the newer record says, `met_owned_at(new, property)` not after
+  `met_ended_at(link)`. "Potential seller" isn't carried when only meetings about such homes gave it and neither record owns another home now.
+  `met_carry` also turns a yes on the kept record into a no when a no at an email address, or do not contact, comes across. The answer for these has
+  `said`: `file_ended` and `ended_since` (addresses), `tag_off`, `emails_no`.
+- `met_owned_at(contact, property)` (review 3): when they were last said to own it. The latest of: a meeting there with `owns`, or a Might sell (its
+  `occurred_at`, never when it arrived); an `owns_add`/`owns_remove` change Tim made by hand that left it current; a seller lead there with no meeting
+  (`created_at`). Records joined into this one count (`custom.joined_to`). With none of those, the earliest `created_at` of the link.
+- `met_ended_at(link)`: the `at` of the link's last `owns_*` change when that left it ended (exact); for a `lead` link, or with no such line, the row's
+  `updated_at` (never earlier than the truth, so what can't be told stays ended). An `ended_on` still to come counts as that day.
+- `crm_contact_changes.copies` on an `owns_add` written by a meeting or a join says where it came from: `[{table: crm_communications | crm_contacts, id}]`.
+  `met_owned_at` leaves those out (they are dated when they were saved), so keep the marker if you write one. Undo ignores it.
+- `agent_met_save` uses the same test before it opens an ended link: a meeting kept on the phone and sent after he ended it changes nothing, and
+  `ended_since` says so. A home a file's own question says they own is the file's: always opened, by the file's word, and with no `owns_add` change
+  (nor is one kept when either link's source is a file), so Undo can't end a link a file holds.
+- `met_carry_no(new, kept)` (review 3): the no alone. `met_carry` calls it, and so does `agent_person_link_resolve` when only the KEPT record has a
+  meeting: nothing else of that answer changes, and it gains `said: {emails_no}`. When neither has a meeting the answer is the bare row, as before.
   A refusal undoes the whole answer, and its words say why. A question about someone archived is not listed (`agent_met_doubts`,
   `agent_met_about`, the save's answer, and `lead_doubts_json` for a lead from a meeting) but is kept, so it is asked again once they are back.
-- Internal: `met_no`, `met_name_here`, `met_consent`, `met_answer`, `met_join_take`, `met_person_join`, `met_carry`, `met_lives_end`, `met_file_ended`.
+- Internal: `met_no`, `met_name_here`, `met_consent`, `met_answer`, `met_join_take`, `met_person_join`, `met_carry`, `met_carry_no`, `met_lives_end`, `met_file_ended`, `met_owned_at`, `met_ended_at`.
 - Replaced from the live texts, each changed line marked 085: `agent_tap_extra` (adding a hidden chip shows it again), `agent_person_link_resolve`
-  (anyone saved from a meeting, whatever the question's source, above; every other question exactly as before), `lead_person_join` (`p_lead` null does nothing, as before, unless
+  (anyone saved from a meeting, whatever the question's source, above; a no when only the kept record was met; every other question exactly as before), `lead_person_join` (`p_lead` null does nothing, as before, unless
   `met_person_join` has set `app.met_join`), `agent_people` (people saved from a meeting; one with no name also has `how`, `met_on`, `place`, from
   an `owner` or `occupier` link only, and `number`), `agent_person_archive` (`met` links don't hold them), `lead_doubts_json` (a lead from a meeting doesn't ask about someone archived).
 - LOCK ORDER: `met-key:<key>` first, then as quick capture and 072: people are taken with `contact_take` (nowait, 8 tries, then "Busy, try again").
 Tests: tests/contact-chips-rollback.js/.sql (local), contact-chips-practice.sql (built from them, for the live practice run), contact-chips-race.js,
 contact-chips-standin.sql (TEST ONLY; remove once Pipeline views' migration is on main), contact-chips.test.js, contact-chips-signal.test.js,
-contact-chips-edit.test.js, contact-chips-lists.test.js (part 2), contact-chips-review.test.js, contact-chips-review2.test.js (set-up shared in contact-chips-kit.js).
+contact-chips-edit.test.js, contact-chips-lists.test.js (part 2), contact-chips-review.test.js, contact-chips-review2.test.js, contact-chips-review3.test.js (set-up shared in contact-chips-kit.js).

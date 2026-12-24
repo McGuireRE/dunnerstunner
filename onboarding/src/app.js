@@ -12081,13 +12081,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // 085: the database was busy with the same record, not a refusal and not the signal: "Busy, try again", or two saves that met (a deadlock, or
   // a wait that ran out). Nothing was kept there, so the same capture simply goes again
   const capBusy = e => /^Busy, try again|deadlock detected|due to (lock|statement) timeout|could not obtain lock|could not serialize/i.test(String((e && e.message) || e || '')) || ['40P01', '40001', '55P03', '57014'].includes(e && e.code);
+  // (review 3) busy every time is a fault, not somebody else saving: after ten tries, or a quarter of an hour and at least three (a phone that was
+  // shut meanwhile tried nothing), it stops and needs him, as one that didn't save. Its key is the same, so it is still one save
+  const capStuck = c => c.tries >= 10 || (c.tries >= 3 && Date.now() - c.busyAt > 15 * 6e4);
   // one send; 'net' stops the round (no signal), anything else lets the next one go
   async function capSend(c) {
     c.state = 'sending'; c.reason = ''; c.busy = false; capPaint();
     let r; try { r = await bgRpc(capFn(c), { p: c.p }); } catch (e) { r = { error: e }; }
     if (r.error) {
       const m = String(r.error.message || r.error || '');
-      if (capBusy(r.error)) { c.state = 'waiting'; c.busy = true; await capPut(c); capPaint(); return 'busy'; }   // 085: someone else is saving to the same person this second: the next round sends it
+      if (capBusy(r.error)) {   // 085: someone else is saving to the same person this second: the next round sends it, until it has been busy too often
+        c.tries = (+c.tries || 0) + 1; c.busyAt = +c.busyAt || Date.now(); const stop = capStuck(c); c.state = stop ? 'refused' : 'waiting'; c.busy = !stop;
+        if (stop) c.reason = `The record was busy every time (${c.tries} tries), so it stopped trying. It is still kept here. Open it and save it again.`;
+        await capPut(c); capPaint(); return stop ? 'fail' : 'busy'; }
       if (netErr(r.error)) { c.state = 'waiting'; await capPut(c); capPaint(); return 'net'; }
       if (authErr(r.error)) { c.state = 'waiting'; c.reason = 'Sign in again to send it. It sends by itself once you have.'; await capPut(c); capPaint(); return 'net'; }
       const lm = /looks like one on record as "(.*)"\. Choose it/i.exec(m);
@@ -12178,14 +12184,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (t.dataset.capDone) return capDrop(key);
     if (t.dataset.capDrop) { if (!window.confirm('Don\'t keep this capture? It is taken off this phone and isn\'t saved.')) return; return capDrop(key); }
     if (navigator.onLine === false || OFF.on) return atBtn(t, 'This needs signal. It waits here until you have it.', 'err');
-    if (t.dataset.capDiff) { c.p.different = true; c.state = 'waiting'; c.match = ''; await capPut(c); atBtn(t, 'Saving as a different property...', 'busy'); return capSendAll(); }
+    if (t.dataset.capDiff) { c.p.different = true; c.tries = 0; c.busyAt = 0; c.state = 'waiting'; c.match = ''; await capPut(c); atBtn(t, 'Saving as a different property...', 'busy'); return capSendAll(); }
     // "Same place": the record the database named, chosen exactly as the picker chooses it (the lead uses that record, not the typed address)
     atBtn(t, 'Finding that record...', 'busy');
     // (after the review) the oldest at that address, as the database chose it (order by created_at limit 1)
     let rows = null; try { const { data, error } = await sb.from('properties').select('id,address').eq('address', c.match).order('created_at', { ascending: true }).limit(1); if (!error) rows = data || []; } catch (_) { }
     if (rows == null) return atBtn(t, 'Not saved. Check you have signal, then try again.', 'err');
     const pr = rows.find(x => okId(x.id)); if (!pr) return atBtn(t, 'That record isn\'t there now. Tap "It\'s a different property", or open your Leads again.', 'err');
-    c.p.property_id = pr.id; delete c.p.address; delete c.p.place; delete c.p.different; c.place = pr.address || c.place; c.state = 'waiting'; c.match = '';
+    c.p.property_id = pr.id; delete c.p.address; delete c.p.place; delete c.p.different; c.place = pr.address || c.place; c.tries = 0; c.busyAt = 0; c.state = 'waiting'; c.match = '';
     await capPut(c); atBtn(t, 'Saving with that record...', 'busy'); capSendAll();
   });
   window.addEventListener('online', () => { capPaint(); if (IS_AGENT && !OFF.on) capSendAll(); });
@@ -12232,9 +12238,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // record he already had, by its name, and a yes to emails that wasn't noted because of an earlier no
   const metNo = r => r.consent === 'kept_out' ? ['They, or someone with their name or number, said no to emails before, so no yes was noted.'] : [];
   const metFile = r => (Array.isArray(r.file_ended) ? r.file_ended : []).filter(Boolean);   // the homes a property file says they no longer own
-  const metSays = r => (r.onto != null ? [`They went onto the record you already had${r.onto ? ': ' + r.onto : ''}.`] : []).concat(metFile(r).length ? [`A property file says they no longer own ${andList(metFile(r))}, so this didn't mark them as its owner or a potential seller.`] : [], metNo(r));
+  const metSince = r => (Array.isArray(r.ended_since) ? r.ended_since : []).filter(Boolean);   // (review 3) the homes marked as no longer theirs since that meeting (or it can't be told which came first)
+  const metSays = r => (r.onto != null ? [`They went onto the record you already had${r.onto ? ': ' + r.onto : ''}.`] : []).concat(metFile(r).length ? [`A property file says they no longer own ${andList(metFile(r))}, so this didn't mark them as its owner or a potential seller.`] : [],
+    metSince(r).length ? [`Their record already says they no longer own ${andList(metSince(r))}, so this didn't mark them as its owner or a potential seller.`] : [], metNo(r));
   // what "Same person" has to tell him beyond "Joined" (the answer's said), for someone met on a run: '' when there is nothing
-  const metJoined = d => { const s = (d && d.said) || {}, F = metFile(s); return (F.length ? [`A property file says they no longer own ${andList(F)}, so that stays${s.tag_off ? ' and "Potential seller" was left off' : ''}.`] : []).concat(s.emails_no ? ['They had said no to emails on the newer record, so Emails from you says No now.'] : []).join(' '); };
+  const metJoined = d => { const s = (d && d.said) || {}, F = metFile(s), N = metSince(s), off = s.tag_off ? ' and "Potential seller" was left off' : ''; return (F.length ? [`A property file says they no longer own ${andList(F)}, so that stays${N.length ? '' : off}.`] : []).concat(N.length ? [`The record you already had says they no longer own ${andList(N)}, so that stays${off}.`] : [], s.emails_no ? ['They had said no to emails on the newer record, so Emails from you says No now.'] : []).join(' '); };
   async function viewMet(mode) {
     const from = capMet(CAP_OPEN) ? CAP_OPEN : null; CAP_OPEN = null;   // a kept meeting the database refused, put back here to fix ("Open it")
     let run = from || mode === 'one' ? null : metRun();
