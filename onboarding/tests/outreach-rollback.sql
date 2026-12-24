@@ -9,7 +9,7 @@ declare out text := ''; j jsonb; j2 jsonb; b jsonb; ok boolean; n integer; m int
   tabs text[] := array['outreach_batches', 'outreach_rows', 'outreach_events', 'outreach_stops'];
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   stranger text := '{"email":"rb-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
-  others_before text; others_after text; rels_before text; rels_after text; made_before text; made_after text;
+  others_before text; others_after text; rels_before text; rels_after text; made_before text; made_after text; bad text; st text; wh text; ac text; a1 text; k text;
 begin
   perform set_config('lock_timeout', '3s', true);
   if to_regclass('public.licensees') is null or to_regclass('public.lawyers') is null then raise exception 'STOPPED: the lawyers and agents tables are not here yet, so nothing was run'; end if;
@@ -63,6 +63,15 @@ begin
   out := out || 'names: two sharing a surname, a list, and trustees each apart: ' || (public.outreach_people('"Rba and Rbb Rbexample"') = array['Rba Rbexample', 'Rbb Rbexample'] and public.outreach_people('"Mr Rba & Mrs Rbb Rbexample"') = array['Rba Rbexample', 'Rbb Rbexample']
     and public.outreach_people('"Rba Rbone, Rbb Rbtwo and Rbc Rbthree as trustees of the Rb Trust"') = array['Rba Rbone', 'Rbb Rbtwo', 'Rbc Rbthree'] and public.outreach_people('["Rba Rbone", "Rbb Rbtwo"]') = array['Rba Rbone', 'Rbb Rbtwo']) || '; ';
   out := out || 'a company stays whole: ' || (public.outreach_people('"Rbsmith and Sons Limited"') = array['Rbsmith and Sons Limited'] and public.outreach_people('"Rba Rbone and Rbsample Trustees Limited"') = array['Rba Rbone', 'Rbsample Trustees Limited'] and public.outreach_people('null') = '{}') || '; ';
+  out := out || 'the surname first is one person, titles are nobody, and a list lends its surname: ' || (public.outreach_people('"Rbplacer, Rbjon"') = array['Rbjon Rbplacer'] and public.outreach_people('"Rbplacer, Rbjon Rbpeter"') = array['Rbjon Rbpeter Rbplacer']
+    and public.outreach_people('"Rbplacer, Rbjon and Rbmary"') = array['Rbjon Rbplacer', 'Rbmary Rbplacer'] and public.outreach_people('"Rbplacer, Rbjon, Rbother, Rbann"') = array['Rbjon Rbplacer', 'Rbann Rbother'] and public.outreach_people('"RBPLACER, Rbjon; RBOTHER, Rbann"') = array['Rbjon RBPLACER', 'Rbann RBOTHER']
+    and public.outreach_people('"Rba, Rbb and Rbc Rbexample"') = array['Rba Rbexample', 'Rbb Rbexample', 'Rbc Rbexample'] and public.outreach_people('"Mr & Mrs J Rbplacer"') = array['J Rbplacer'] and public.outreach_people('"Mr and Mrs Rbplacer"') = array['Rbplacer']
+    and public.outreach_people('["Rbplacer, Rbjon", "Rbother, Rbann"]') = array['Rbjon Rbplacer', 'Rbann Rbother']) || '; ';
+  -- ── addresses ──
+  out := out || 'a unit in a range: its street, its number, one key however it is spaced: ' || ((select count(distinct public.outreach_key(v.a, 'Rbvale')) = 1 and bool_and(public.outreach_street(v.a) = 'Rbname Street') and bool_and(public.outreach_house(public.outreach_key(v.a, 'Rbvale')) = 9)
+      from (values ('9/9 - 9 Rbname Street'), ('9/9-9 Rbname Street'), ('9 / 9 -9 Rbname St'), ('Flat 9, 9-9 Rbname Street'), ('Unit 9/9' || U&'\2013' || '9 Rbname Street')) v(a) where public.outreach_street(v.a) <> 'Rbname St')
+    and public.outreach_street('9/11-13 Rbname Street, Rbvale') = 'Rbname Street' and public.outreach_key('9/11-13 Rbname Street', 'Rbvale') = '9/11-13 rbname st|rbvale' and public.outreach_street('Flat Rbush Road') = 'Flat Rbush Road') || '; ';
+  out := out || 'a suburb spaced another way is the same address, on the street''s end too: ' || (public.outreach_key('4 Rbname Street', 'Rb Vale') = public.outreach_key('4 Rbname St', 'Rbvale') and public.outreach_key('4 Rbname Street Rb Vale', 'Rbvale') = public.outreach_key('4 Rbname St, Rb Vale', 'Rbvale')) || '; ';
   out := out || 'a surname alone, or an initial, never fits: ' || (not public.outreach_fits('rbagent', 'rbagent') and not public.outreach_fits('j rbagent', 'jane rbagent') and public.outreach_fits('jane rbagent', 'jane mary rbagent')) || '; ';
 
   -- ── the lists to screen against ──
@@ -199,7 +208,7 @@ begin
   j := public.agent_outreach_file(jsonb_build_object('format', 'mre.outreach/1', 'batch', 'rb-later-3', 'name', 'Rblater 3', 'kind', 'letter', 'suburb', 'Rbseaside', 'rows', jsonb_build_array(jsonb_build_object('address', '7 Rbother Road', 'names', 'Rba Rbexample and Zed Rbnew'), jsonb_build_object('address', '9 Rbother Road', 'names', 'Rbb Rbexample'))));
   out := out || 'and in every later batch, at another address: ' || ((j->>'left_out')::int = 1 and (select send = 'left_out' and why = 'stop' from public.outreach_rows where batch_id = (j->>'batch_id')::uuid and walk = 1)) || '; '; bd := (j->>'batch_id')::uuid;
   j := public.agent_outreach_file(jsonb_build_object('format', 'mre.outreach/1', 'batch', 'rb-flyer-2', 'name', 'Rbflyer 2', 'kind', 'flyer', 'suburb', 'Rbhilltop', 'rows', jsonb_build_array(jsonb_build_object('address', '2 Rbsample Street'))));
-  out := out || 'a flyer with no name is left out at the address that asked: ' || ((j->>'left_out')::int = 1) || '; ';
+  out := out || 'a flyer with no name is to check at the address that asked: ' || ((j->>'left_out')::int = 0 and (j->>'to_check')::int = 1 and (select send = 'check' and why = 'maybe' from public.outreach_rows where batch_id = (j->>'batch_id')::uuid)) || '; ';
   n := 0; begin perform public.agent_outreach_next(r8, '{"do":"lead"}'); exception when others then n := (sqlerrm ~ 'not to be contacted')::int; end; begin perform public.agent_outreach_next(r8, '{"do":"reopen"}'); exception when others then n := n + (sqlerrm ~ 'not to be contacted')::int; end;
   out := out || 'they can''t be made a lead or reopened while it stands: ' || (n = 2) || '; ';
   begin delete from public.outreach_stops where id = s1; ok := false; exception when others then ok := true; end; out := out || 'a stop is never deleted: ' || ok || '; ';
@@ -274,6 +283,113 @@ begin
   j := public.agent_outreach_file(jsonb_build_object('format', 'mre.outreach/1', 'batch', 'rb-undecided', 'name', 'Rb undecided', 'kind', 'letter', 'suburb', 'Rbvale', 'rows', jsonb_build_array(jsonb_build_object('address', '77 Rbundecided Street', 'names', 'Kim Rblawyer, Rbr Rbother and Rbs Rbthird'))));
   select id into x from public.outreach_rows where batch_id = (j->>'batch_id')::uuid; j := public.agent_outreach_next(x, '{"do": "lead", "someone_else": true}');
   out := out || 'a lawyer not decided about yet is kept on the lead: ' || ((select send = 'check' and name_choice is null from public.outreach_rows where id = x) and (select count(*) = 3 from public.lead_people where lead_id = (j->>'lead_id')::uuid) and j->'contact'->>'name' = 'Kim Rblawyer') || '; ';
+
+  -- ── the phone: an answer that was lost, a clock that is wrong, things taken off ──
+  j := public.agent_outreach_file(jsonb_build_object('format', 'mre.outreach/1', 'batch', 'rb-phone', 'name', 'Rb phone', 'kind', 'letter', 'suburb', 'Rbphone', 'rows', (select jsonb_agg(jsonb_build_object('address', i || ' Rbphone Street', 'names', 'Rbph' || i || ' Rbphone' || i)) from generate_series(1, 6) i))); x := (j->>'batch_id')::uuid;
+  select id into r1 from public.outreach_rows where batch_id = x and walk = 1; select id into r2 from public.outreach_rows where batch_id = x and walk = 2; select id into r3 from public.outreach_rows where batch_id = x and walk = 3;
+  b := jsonb_build_object('row', r1, 'what', 'delivered', 'client_key', 'rbphone-0001'); perform public.agent_outreach_mark(b); j := public.agent_outreach_mark(b);
+  out := out || 'a tick sent again gives the letter back as it is: ' || (j->'done'->0->>'already' = 'true' and j->'rows'->0->>'id' = r1::text and j->'rows'->0->>'delivered_on' = td::text) || '; ';
+  b := jsonb_build_object('what', 'rest', 'batch', x, 'client_key', 'rbphone-0002'); j := public.agent_outreach_mark(b); j2 := public.agent_outreach_mark(b);
+  out := out || '"the rest" sent again gives them all back, and marks none twice: ' || ((j->'done'->0->>'marked')::int = 5 and (j2->'done'->0->>'marked')::int = 0 and jsonb_array_length(j2->'rows') = 5 and (select bool_and(v->>'delivered_on' = td::text) from jsonb_array_elements(j2->'rows') v)) || '; ';
+  -- (the phone's clock goes back ten minutes between a tick and the tap that takes it off)
+  perform public.agent_outreach_mark(jsonb_build_object('row', r2, 'what', 'undo', 'at', now() - interval '20 minutes', 'device', 'rbphone', 'n', 1, 'client_key', 'rbphone-0003', 'seen', (select ticked_at from public.outreach_rows where id = r2)));
+  out := out || 'a slow clock: taking off a tick he could see always takes it off: ' || (select delivered_on is null from public.outreach_rows where id = r2) || '; ';
+  perform public.agent_outreach_mark(jsonb_build_object('row', r2, 'what', 'delivered', 'at', now() - interval '1 minute', 'device', 'rbphone', 'n', 2, 'client_key', 'rbphone-0004')); perform public.agent_outreach_mark(jsonb_build_object('row', r2, 'what', 'undo', 'at', now() - interval '11 minutes', 'device', 'rbphone', 'n', 3, 'client_key', 'rbphone-0005'));
+  ok := (select delivered_on is null from public.outreach_rows where id = r2);
+  perform public.agent_outreach_mark(jsonb_build_object('row', r2, 'what', 'delivered', 'at', now() - interval '15 minutes', 'device', 'rbphone', 'n', 5, 'client_key', 'rbphone-0006')); perform public.agent_outreach_mark(jsonb_build_object('row', r2, 'what', 'undo', 'at', now(), 'device', 'rbphone', 'n', 4, 'client_key', 'rbphone-0007'));
+  out := out || 'one phone''s taps count in the order it made them, arriving either way round: ' || (ok and (select delivered_on = td from public.outreach_rows where id = r2)) || '; ';
+  perform public.agent_outreach_mark(jsonb_build_object('row', r3, 'what', 'came_back', 'client_key', 'rbphone-0008')); ok := (select came_back_on = td and delivered_on = td from public.outreach_rows where id = r3); perform public.agent_outreach_mark(jsonb_build_object('row', r3, 'what', 'came_back', 'off', true, 'client_key', 'rbphone-0009'));
+  out := out || '"letter came back" taken off leaves it delivered: ' || (ok and (select came_back_on is null and delivered_on = td from public.outreach_rows where id = r3)) || '; ';
+  perform public.agent_outreach_mark(jsonb_build_object('row', r3, 'what', 'not_delivered', 'client_key', 'rbphone-0010')); perform public.agent_outreach_mark(jsonb_build_object('row', r3, 'what', 'undo', 'client_key', 'rbphone-0011')); ok := (select undelivered = '' and delivered_on is null from public.outreach_rows where id = r3);
+  perform public.agent_outreach_reply(jsonb_build_object('row', r3, 'how', 'called', 'said', 'later', 'client_key', 'rbphone-0012')); perform public.agent_outreach_mark(jsonb_build_object('row', r3, 'what', 'delivered', 'client_key', 'rbphone-0013'));
+  out := out || '"couldn''t deliver" taken off, and one with a reply but no delivery can be ticked: ' || (ok and (select delivered_on = td and said = 'later' from public.outreach_rows where id = r3)) || '; ';
+
+  -- ── two letters to one letterbox ──
+  j := public.agent_outreach_file(jsonb_build_object('format', 'mre.outreach/1', 'batch', 'rb-twice-1', 'name', 'Rb twice 1', 'kind', 'letter', 'suburb', 'Rbvale', 'rows', '[{"address":"1 Rbtwice Street","names":"Rba Rbtwice"},{"address":"2 Rbtwice Street","names":"Rbb Rbtwicer"}]'::jsonb));
+  perform public.agent_outreach_mark(jsonb_build_object('row', (select id from public.outreach_rows where batch_id = (j->>'batch_id')::uuid and walk = 2), 'what', 'not_delivered', 'client_key', 'rbtwice-0001'));
+  j := public.agent_outreach_file(jsonb_build_object('format', 'mre.outreach/1', 'batch', 'rb-twice-2', 'name', 'Rb twice 2', 'kind', 'letter', 'suburb', 'Rb Vale', 'rows', '[{"address":"1 Rbtwice St","names":"Rba Rbtwice"},{"address":"2 Rbtwice St","names":"Rbb Rbtwicer"}]'::jsonb));
+  out := out || 'an address still to go in another batch is to check, one that couldn''t be delivered isn''t: ' || (select string_agg(send || why || coalesce(flags->0->>'batch', ''), ',' order by walk) = 'checktwiceRb twice 1,send' from public.outreach_rows where batch_id = (j->>'batch_id')::uuid) || '; ';
+
+  -- ── a lead with a record already in People ──
+  insert into public.crm_contacts (kind, display_name) values ('person', 'Rbcee Rbowner') returning id into c1;
+  j := public.agent_outreach_file(jsonb_build_object('format', 'mre.outreach/1', 'batch', 'rb-owners', 'name', 'Rb owners', 'kind', 'letter', 'suburb', 'Rbvale', 'rows', '[{"address":"1 Rbowner Street","names":"Rbcee Rbowner and Rbdee Rbowner"},{"address":"2 Rbowner Street","names":"Rbkept Rbaway"}]'::jsonb)); x := (j->>'batch_id')::uuid;
+  select id into r1 from public.outreach_rows where batch_id = x and walk = 1; select id into r2 from public.outreach_rows where batch_id = x and walk = 2;
+  j := public.agent_outreach_next(r1, jsonb_build_object('do', 'lead', 'name', 'Rbdee Rbowner', 'contact_id', c1));
+  out := out || 'the owner he tapped goes on the lead too when the record used is somebody else''s: ' || (select count(*) = 2 and count(*) filter (where c.display_name = 'Rbdee Rbowner') = 1 and count(*) filter (where c.id = c1 and lp.connect_first) = 1 from public.lead_people lp join public.crm_contacts c on c.id = lp.contact_id where lp.lead_id = (j->>'lead_id')::uuid) || '; ';
+  perform public.agent_outreach_reply(jsonb_build_object('row', r2, 'how', 'called', 'said', 'later', 'client_key', 'rbowner-0001')); j := public.agent_outreach_next(r2, '{"do":"contact"}'); c2 := (j->>'contact_id')::uuid; update public.crm_contacts set archived_at = now() where id = c2;
+  j := public.agent_outreach_next(r2, jsonb_build_object('do', 'lead', 'contact_id', c2)); out := out || 'a person put away since is no dead end: ' || (j->>'outcome' = 'lead' and j->>'contact_id' <> c2::text) || '; ';
+
+  -- ═══════════════ do not contact, tortured ═══════════════
+  -- 1. spellings and addresses. Rbjon Rbplacer asked at 4 Rbtort Street, Rbvale. Each line is filed twice: once before he asked, once after.
+  b := '[["4 Rbtort Street","Rbvale","Rbjon Rbplacer","left_out"],["4 Rbtort St, Rbvale, Dunedin","","Rbjon Rbplacer","left_out"],["40 Rbelse Road","Rbhill","Rbjon Rbplacer","left_out"],["41 Rbelse Road","Rbhill","RBPLACER, Rbjon","left_out"],["42 Rbelse Road","Rbhill","Rbplacer, Mr Rbjon","left_out"],
+    ["43 Rbelse Road","Rbhill","Rbjon Rbpeter Rbplacer","left_out"],["44 Rbelse Road","Rbhill","Mr Rbjon Rbplacer & Mrs Rbann Rbplacer","left_out"],["45 Rbelse Road","Rbhill","Rbann and Rbjon Rbplacer","left_out"],["46 Rbelse Road","Rbhill","Rbplacer, Rbann and Rbjon","left_out"],["47 Rbelse Road","Rbhill","Rbplacer, Rbjon Rbpeter","left_out"],
+    ["48 Rbelse Road","Rbhill","Rbann, Rbjon and Rbbob Rbplacer","left_out"],["49 Rbelse Road","Rbhill","Rbplacer Rbjon","left_out"],["50 Rbelse Road","Rbhill","Rbj\u014dn Rbplacer","left_out"],["51 Rbelse Road","Rbhill","Rbjon Rbplacer as trustee of the Rbfamily Trust","left_out"],["52 Rbelse Road","Rbhill","Rbann Rbone, Rbjon Rbplacer","left_out"],
+    ["53 Rbelse Road","Rbhill","Rbplacer, Rbjon, Rbone, Rbann","left_out"],["54 Rbelse Road","Rbhill","Rbjon Rbplacer-Rbone","left_out"],["55 Rbelse Road","Rbhill",["Rbann Rbone","Rbplacer, Rbjon"],"left_out"],
+    ["60 Rbelse Road","Rbhill","R Rbplacer","check"],["61 Rbelse Road","Rbhill","Mr & Mrs R Rbplacer","check"],["62 Rbelse Road","Rbhill","Rbplacer, R","check"],["63 Rbelse Road","Rbhill","R P Rbplacer","check"],["64 Rbelse Road","Rbhill","Rbplacer","check"],["65 Rbelse Road","Rbhill","Mr and Mrs Rbplacer","check"],
+    ["66 Rbelse Road","Rbhill","Rbjonathan Rbplacer","check"],["67 Rbelse Road","Rbhill","Rbplacer, Rbjon and Rbmary Rbann","check"],["68 Rbelse Road","Rbhill","Rbann Rbone and Rbjon","check"],
+    ["4 Rbtort Street","Rb Vale","Zed Rbplacer","check"],["4 Rbtort Street Rb Vale","Rbvale","The Rbplacer Family Trust","check"],["4 Rbtort St","rbvale","R Rbplacer","check"],["4 Rbtort Street","Rbhill","Zed Rbother","check"],["4 Rbtort Rd","Rbvale","Zed Rbother","send"],["4 Rbtort Street","Rb Vale","","check"],["4 Rbtort Street","Rbvale","Zed Rbother","check"],["4 Rbtort Street","Rb Vale","Rbjon Rbplacer","left_out"],
+    ["70 Rbelse Road","Rbhill","Zed Rbplacer","send"],["71 Rbelse Road","Rbhill","Rbjon Rbother","send"],["72 Rbelse Road","Rbhill","Rbann Rbone","send"],["73 Rbelse Road","Rbhill","","send"],["4A Rbtort Street","Rbvale","Zed Rbother","send"],["2/4 Rbtort Street","Rbvale","Zed Rbother","send"]]'::jsonb;
+  perform public.agent_outreach_file(jsonb_build_object('format', 'mre.outreach/1', 'batch', 'rb-tort-b' || i, 'name', 'Rb before', 'kind', 'flyer', 'suburb', 'Rbvale', 'rows', jsonb_build_array(jsonb_build_object('address', v->>0, 'suburb', v->>1, 'names', v->2)))) from jsonb_array_elements(b) with ordinality q(v, i);
+  j := public.agent_outreach_file(jsonb_build_object('format', 'mre.outreach/1', 'batch', 'rb-tort-ask', 'name', 'Rb ask', 'kind', 'letter', 'suburb', 'Rbvale', 'rows', '[{"address":"4 Rbtort Street","names":"Rbjon Rbplacer"}]'::jsonb)); select id into r1 from public.outreach_rows where batch_id = (j->>'batch_id')::uuid;
+  perform public.agent_outreach_reply(jsonb_build_object('row', r1, 'how', 'called', 'said', 'stop', 'client_key', 'rbtort-0000'));
+  perform public.agent_outreach_file(jsonb_build_object('format', 'mre.outreach/1', 'batch', 'rb-tort-a' || i, 'name', 'Rb after', 'kind', 'flyer', 'suburb', 'Rbvale', 'rows', jsonb_build_array(jsonb_build_object('address', v->>0, 'suburb', v->>1, 'names', v->2)))) from jsonb_array_elements(b) with ordinality q(v, i);
+  select string_agg(w || ' ' || (v->>0) || ', ' || (v->>1) || ' "' || (v->>2) || '": ' || coalesce(r.send, 'NOT FILED') || ' not ' || (v->>3), ' / ') into e from jsonb_array_elements(b) with ordinality q(v, i) cross join unnest(array['a', 'b']) w
+    left join public.outreach_batches ob on ob.batch_key = 'rb-tort-' || w || i left join public.outreach_rows r on r.batch_id = ob.id where r.send is distinct from v->>3;
+  out := out || 'every spelling and address, filed before he asked and after: ' || (e is null) || case when e is not null then ' [' || replace(e, ';', ',') || ']' else '' end || '; ';
+  out := out || 'the row he asked on is held back itself: ' || (select send = 'left_out' and why = 'stop' and not public.outreach_to_walk(q) from public.outreach_rows q where q.id = r1) || '; ';
+  out := out || 'a name of one word is named in the answer: ' || (select q.jj->'one_word' = '[{"n": 2, "address": "81 Rbalone Road", "name": "Rbsolo"}]' from (select public.agent_outreach_file('{"format":"mre.outreach/1","batch":"rb-alone","name":"Rb alone","kind":"letter","suburb":"Rbhill","rows":[{"address":"80 Rbalone Road","names":"Rbq Rbtwowords"},{"address":"81 Rbalone Road","names":"Rbsolo"}]}') jj) q) || '; ';
+
+  -- 2. what had happened to the letter, who asked where, and everything that could open it again, in every combination: it never ends as send
+  n := 0; m := 0; bad := '';
+  foreach st in array array['new', 'delivered', 'not_delivered', 'came_back', 'replied', 'closed', 'lead', 'left_out', 'sent_anyway', 'undone', 'tracker'] loop
+    foreach wh in array array['own', 'other', 'hand'] loop
+      foreach ac in array array['none', 'undo', 'reopen', 'reply', 'send', 'different', 'all', 'backwards'] loop
+        m := m + 1; k := lpad(m::text, 4, '0');
+        j := public.agent_outreach_file(jsonb_build_object('format', 'mre.outreach/1', 'batch', 'rb-t2-' || k, 'name', 'Rb t2', 'kind', 'letter', 'suburb', 'Rbvale', 'rows', jsonb_build_array(jsonb_build_object('address', m || ' Rbtable Street', 'names', 'Rbt' || k || ' Rbs' || k) || case when st = 'tracker' then jsonb_build_object('history', jsonb_build_object('delivered_on', td - 40)) else '{}'::jsonb end)));
+        select id into r1 from public.outreach_rows where batch_id = (j->>'batch_id')::uuid; r2 := r1;
+        if wh = 'other' then j := public.agent_outreach_file(jsonb_build_object('format', 'mre.outreach/1', 'batch', 'rb-t3-' || k, 'name', 'Rb t3', 'kind', 'letter', 'suburb', 'Rbhill', 'rows', jsonb_build_array(jsonb_build_object('address', m || ' Rbaway Street', 'names', 'Rbs' || k || ', Rbt' || k)))); select id into r2 from public.outreach_rows where batch_id = (j->>'batch_id')::uuid; end if;
+        if st in ('delivered', 'came_back', 'undone', 'closed') then perform public.agent_outreach_mark(jsonb_build_object('row', r1, 'what', 'delivered', 'client_key', 'rbt2-d-' || k)); end if;
+        if st = 'undone' then perform public.agent_outreach_mark(jsonb_build_object('row', r1, 'what', 'undo', 'client_key', 'rbt2-u-' || k)); end if;
+        if st in ('not_delivered', 'came_back') then perform public.agent_outreach_mark(jsonb_build_object('row', r1, 'what', st, 'client_key', 'rbt2-n-' || k)); end if;
+        if st in ('replied', 'closed', 'lead') then perform public.agent_outreach_reply(jsonb_build_object('row', r1, 'how', 'called', 'said', 'offer', 'client_key', 'rbt2-r-' || k)); end if;
+        if st = 'closed' then perform public.agent_outreach_next(r1, '{"do":"close"}'); elsif st = 'lead' then perform public.agent_outreach_next(r1, '{"do":"lead","someone_else":true}'); elsif st = 'left_out' then perform public.agent_outreach_decide(r1, '{"do":"leave_out"}'); elsif st = 'sent_anyway' then perform public.agent_outreach_decide(r1, '{"do":"send"}'); end if;
+        if wh = 'hand' then perform public.agent_outreach_stop(jsonb_build_object('names', 'Rbt' || k || ' Rbs' || k)); else perform public.agent_outreach_reply(jsonb_build_object('row', r2, 'how', 'called', 'said', 'stop', 'client_key', 'rbt2-s-' || k)); end if;
+        foreach a1 in array case ac when 'all' then array['undo', 'came_back_off', 'reopen', 'reply', 'send', 'different', 'undo_twice', 'delivered', 'undo', 'reopen', 'file'] when 'backwards' then array['came_back_off', 'file', 'ask_again', 'delivered', 'undo', 'different', 'send', 'reopen', 'reply', 'reopen', 'undo_twice'] else array[ac] end loop
+          begin
+            case a1 when 'undo', 'delivered' then perform public.agent_outreach_mark(jsonb_build_object('row', r1, 'what', a1, 'client_key', 'rbt2-x-' || a1 || k || (select count(*) from public.outreach_events)));
+              when 'undo_twice' then for i in 1..2 loop perform public.agent_outreach_mark(jsonb_build_object('row', r1, 'what', 'undo', 'client_key', 'rbt2-y-' || i || k || (select count(*) from public.outreach_events))); end loop;
+              when 'came_back_off' then perform public.agent_outreach_mark(jsonb_build_object('row', r1, 'what', 'came_back', 'off', true, 'client_key', 'rbt2-c-' || k)); when 'reopen' then perform public.agent_outreach_next(r1, '{"do":"reopen"}');
+              when 'reply' then perform public.agent_outreach_reply(jsonb_build_object('row', r1, 'how', 'texted', 'said', 'offer', 'client_key', 'rbt2-z-' || k)); when 'ask_again' then perform public.agent_outreach_reply(jsonb_build_object('row', r1, 'how', 'texted', 'said', 'stop', 'client_key', 'rbt2-w-' || k));
+              when 'send' then perform public.agent_outreach_decide(r1, '{"do":"send"}'); when 'different' then perform public.agent_outreach_decide(r1, '{"do":"different"}');
+              when 'file' then perform public.agent_outreach_file(jsonb_build_object('format', 'mre.outreach/1', 'batch', 'rb-t2-' || k, 'name', 'Rb t2', 'kind', 'letter', 'suburb', 'Rbvale', 'rows', jsonb_build_array(jsonb_build_object('address', m || ' Rbtable Street', 'names', 'Rbt' || k || ' Rbs' || k)))); else null; end case;
+          exception when raise_exception then if sqlerrm !~ 'not to be contacted|already delivered|is closed|very address' then bad := bad || st || '/' || wh || '/' || ac || ': ' || sqlerrm || ' '; end if; end;
+        end loop;
+        -- (his own "different person", said of a stop put on at another address, is the one thing that puts it back)
+        if (select (send = 'send' or public.outreach_to_walk(q)) and not (wh in ('other', 'hand') and ac in ('different', 'all', 'backwards')) or (outcome = 'closed') <> (closed_at is not null) or (wh = 'own' and outcome is null) from public.outreach_rows q where q.id = r1)
+          then n := n + 1; if n < 12 then bad := bad || st || '/' || wh || '/' || ac || ': ' || (select concat_ws(' ', send, why, outcome) from public.outreach_rows where id = r1) || ' '; end if; end if;
+      end loop;
+    end loop;
+  end loop;
+  out := out || m || ' orders of events, none ending as send: ' || (n = 0 and bad = '') || case when bad <> '' then ' [' || replace(bad, ';', ',') || ']' else '' end || '; ';
+  -- 3. a letter already delivered still counts
+  j := public.agent_outreach_file(jsonb_build_object('format', 'mre.outreach/1', 'batch', 'rb-t4', 'name', 'Rb t4', 'kind', 'letter', 'suburb', 'Rbvale', 'rows', '[{"address":"1 Rbcount Street","names":"Rbcount Rbgone"},{"address":"2 Rbcount Street","names":"Rbcount Rbstays"}]'::jsonb)); x := (j->>'batch_id')::uuid; perform public.agent_outreach_mark(jsonb_build_object('what', 'rest', 'batch', x, 'client_key', 'rbt4-0001'));
+  select id into r1 from public.outreach_rows where batch_id = x and walk = 1; select id into r2 from public.outreach_rows where batch_id = x and walk = 2; perform public.agent_outreach_stop(jsonb_build_object('names', 'Rbgone, Rbcount')); perform public.agent_outreach_reply(jsonb_build_object('row', r2, 'how', 'called', 'said', 'stop', 'client_key', 'rbt4-0002')); j := public.agent_outreach_batch(x);
+  out := out || 'delivered before they asked still counts as delivered, and the batch stays finished: ' || ((j->>'total')::int = 2 and (j->>'delivered')::int = 2 and (j->>'left_out')::int = 0 and (j->>'to_check')::int = 0 and j->>'finished_at' is not null and (select bool_and(send = 'left_out') from public.outreach_rows where batch_id = x)
+     and (select (v->>'delivered')::int = 2 and (v->>'sent')::int = 2 from jsonb_array_elements(public.agent_outreach_results()->'batches') v where v->>'id' = x::text)) || '; ';
+  -- 4. "Different person" and lifting clear only the stop they are about
+  perform public.agent_outreach_stop('{"names":"Rbdiff Rbsame","address":"1 Rbdiff Street","suburb":"Rbvale"}'); perform public.agent_outreach_stop('{"names":"Rbdiff Rbsame","address":"2 Rbdiff Street","suburb":"Rbvale"}'); s1 := (select id from public.outreach_stops where address like '1 Rbdiff%'); y := (select id from public.outreach_stops where address like '2 Rbdiff%');
+  j := public.agent_outreach_file('{"format":"mre.outreach/1","batch":"rb-t5","name":"Rb t5","kind":"letter","suburb":"Rbvale","rows":[{"address":"9 Rbdiff Street","names":"Rbdiff Rbsame"}]}'); select id into r1 from public.outreach_rows where batch_id = (j->>'batch_id')::uuid;
+  begin perform public.agent_outreach_decide(r1, '{"do":"different"}'); ok := false; exception when others then ok := sqlerrm ~ 'which one'; end;
+  j := public.agent_outreach_decide(r1, jsonb_build_object('do', 'different', 'stop', s1)); ok := ok and j->>'send' = 'left_out'; j := public.agent_outreach_decide(r1, jsonb_build_object('do', 'different', 'stop', y)); ok := ok and j->>'send' = 'send';
+  out := out || '"different person" clears only the one it is said of: ' || ok || '; ';
+  -- 5. lifted: a lift is the only way back, and then all of it comes back
+  j := public.agent_outreach_file('{"format":"mre.outreach/1","batch":"rb-t6","name":"Rb t6","kind":"letter","suburb":"Rbvale","rows":[{"address":"1 Rblift Street","names":"Rblift Rbback"}]}'); select id into r1 from public.outreach_rows where batch_id = (j->>'batch_id')::uuid;
+  j := public.agent_outreach_reply(jsonb_build_object('row', r1, 'how', 'called', 'said', 'stop', 'client_key', 'rbt6-0001')); s1 := (j->'stops'->0->>'id')::uuid; j := public.agent_outreach_reply(jsonb_build_object('row', r1, 'how', 'called', 'said', 'offer', 'client_key', 'rbt6-0002'));
+  ok := j->>'outcome' = 'closed' and j->>'said' = 'offer' and not (j->>'needs_next')::boolean and not exists (select 1 from jsonb_array_elements(public.agent_outreach()->'next') v where v->>'id' = r1::text);
+  begin perform public.agent_outreach_next(r1, '{"do":"reopen"}'); ok := false; exception when others then ok := ok and sqlerrm ~ 'Lift that first'; end;
+  perform public.agent_outreach_stop(jsonb_build_object('stop', s1, 'lift', true)); j := public.agent_outreach_next(r1, '{"do":"reopen"}');
+  out := out || 'a reply on the row they asked on never opens it while the stop stands, and lifted, it opens: ' || (ok and j->>'outcome' is null and j->>'send' = 'send' and (j->>'to_walk')::boolean) || '; ';
+  ms := extract(epoch from clock_timestamp() - t0) * 1000; out := out || 'with all of that, still inside 20 seconds: ' || (ms < 15000) || '; ';
 
   -- ── as each role ──
   set local role authenticated;

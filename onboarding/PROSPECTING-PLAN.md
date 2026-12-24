@@ -39,6 +39,10 @@ RLS on all: is_agent() reads, nobody writes directly. Functions security definer
   - A lawyer (`directory_lawyers_read()`) named with two or more others on one title: `check`, suggested Leave the lawyer off the letter (kept as
     names_on_letter). Alone, or with one other: an owner like anyone else, no flag.
   - Do not contact: same name at the same address is `left_out`; the same name anywhere else is `left_out` too, with "Different person" to put it back.
+    Another name, or none, at the address that asked is `check`, whatever way the suburb is typed; so is an initial and the same surname
+    anywhere. It holds on every matching row whatever its state, the row that asked included, so undoing a tick or opening one again never
+    brings a letter back. "Different person" answers for the one stop it names. A name of one word is told back in the filing's answer.
+  - A letter to the same address still to go in another batch: `check`.
   - Written to in the last six months at that address (any batch, delivered): `check`, suggested Leave out.
   - History rows (already delivered) are never flagged or changed by screening.
   Name fitting: reuse `directory_name_fits`; split "A and B" names carefully; a surname alone never flags.

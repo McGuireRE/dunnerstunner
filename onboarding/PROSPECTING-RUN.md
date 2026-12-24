@@ -40,23 +40,30 @@ const b = window.__batch; JSON.stringify({ rows: b.rows.length, noAddress: b.row
 FILE
 ```js
 await __renew(); const r = await __c.rpc('agent_outreach_file', { p_batch: __batch }); window.__res = r.data;
-JSON.stringify({ err: r.error?.message || null, id: r.data?.batch_id, already: r.data?.already, added: r.data?.added, same: r.data?.same, rows: r.data?.rows, skipped: r.data?.skipped?.length, to_check: r.data?.to_check, left_out: r.data?.left_out })
+JSON.stringify({ err: r.error?.message || null, id: r.data?.batch_id, already: r.data?.already, added: r.data?.added, same: r.data?.same, rows: r.data?.rows, skipped: r.data?.skipped?.length, to_check: r.data?.to_check, left_out: r.data?.left_out, one_word: r.data?.one_word?.length })
 ```
 It is one transaction: all of it is filed or none is. If the answer was lost, send the same batch again: rows that are there come back as `same`,
 new ones are added, and no tick, reply or choice of Tim's changes. A later send never changes a row's names or address: tell Tim if one is wrong.
 
 - `added` + `same` + the number `skipped` = the rows sent. Read `skipped` (`n` is the row, from 1, with why): put them right and send again.
-- `to_check` rows wait for Tim: an agent's own home, a lawyer named with two others, or written to in the last six months.
-- `left_out` rows match someone who asked not to be contacted. Leave them so.
+- `to_check` rows wait for Tim: an agent's own home, a lawyer named with two others, written to in the last six months, a letter to that
+  address still to go in another batch, or someone who may have asked not to be contacted (another name, or none, at the address that asked;
+  an initial and the same surname anywhere).
+- `left_out` rows plainly match someone who asked not to be contacted. Leave them so: only Tim says "Different person".
+- `one_word`: rows with a name that is one word only (`n`, `address`, `name`). One word can't be held against anyone who asked, except at their
+  own address. Read `__res.one_word` in the page, tell Tim how many, and put the full name in a new batch if the title has one.
+- `names` as "Surname, First" is read as one person, so either order is safe. A list, one person each, is still best.
 
 ## 3. Printing
 Do not print while `to_check` is above 0. Tell Tim: "Hilltop 3 is in Prospecting. 2 to check before it prints." He does it on "Check before you print".
-Then print only what the portal says to send, with the names it gives (a lawyer left off is gone from `names_on_letter`, never from `names`):
+Then print only the rows with `to_walk` true (a row can be ticked to send and still be held, because somebody has since asked not to be
+contacted, replied, or had theirs), with the names it gives (a lawyer left off is gone from `names_on_letter`, never from `names`):
 ```js
-await __renew(); const q = await __c.rpc('agent_outreach_batch', { p_id: __res.batch_id }); window.__print = (q.data?.rows || []).filter(r => r.send === 'send').map(r => ({ address: r.address, suburb: r.suburb, names: r.names_on_letter }));
+await __renew(); const q = await __c.rpc('agent_outreach_batch', { p_id: __res.batch_id }); window.__print = (q.data?.rows || []).filter(r => r.to_walk === true).map(r => ({ address: r.address, suburb: r.suburb, names: r.names_on_letter }));
 JSON.stringify({ err: q.error?.message || null, print: __print.length, to_check: q.data?.to_check, left_out: q.data?.left_out })
 ```
-The number of letters printed equals `print`. If the drawn letters were made before the check, make them again from this list.
+The number of letters printed equals `print`. Read it again on the day they are printed, never from an earlier answer: a "do not contact"
+holds at once, in every batch. If the drawn letters were made before the check, make them again from this list.
 
 ## 4. The one-off tracker load (at go-live, after Tim's "put it live")
 Order: the lawyers and agents are filed first (DIRECTORY-RUN.md), then the tracker, oldest batch first, one batch a send, then any batch not yet

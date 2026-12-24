@@ -7,7 +7,7 @@ const { spawn, execFileSync } = require('child_process'), fs = require('fs'), pa
 const T = __dirname, M = path.join(T, '..', 'migrations'), cmd = (v, d) => (process.env[v] || d).split(' ');
 const [P0, ...PA] = cmd('SR_PSQL', 'sudo -u postgres psql'), [C0, ...CA] = cmd('SR_CREATEDB', 'sudo -u postgres createdb'), [D0, ...DA] = cmd('SR_DROPDB', 'sudo -u postgres dropdb');
 const mig = re => fs.readFileSync(path.join(M, fs.readdirSync(M).find(f => re.test(f))), 'utf8'), n = x => mig(new RegExp('^' + x + '_')), t = f => fs.readFileSync(path.join(T, f), 'utf8');
-const psql = (db, sql) => new Promise(res => { const p = spawn(P0, [...PA, '-d', db, '-Atq', '-v', 'ON_ERROR_STOP=1', '-f', '-'], { cwd: '/tmp' }); let o = '', e = ''; p.stdout.on('data', d => o += d); p.stderr.on('data', d => e += d); p.on('close', c => res({ c, o: o.trim(), e: e.trim() })); p.stdin.end(sql); });
+const psql = (db, sql) => new Promise(res => { const p = spawn(P0, [...PA, '-d', db, '-Atq', '-v', 'ON_ERROR_STOP=1', '-f', '-'], { cwd: '/tmp' }); let o = '', e = ''; p.stdout.setEncoding('utf8'); p.stderr.setEncoding('utf8'); p.stdout.on('data', d => o += d); p.stderr.on('data', d => e += d); p.on('close', c => res({ c, o: o.trim(), e: e.trim() })); p.stdin.end(sql); });
 const drop = db => execFileSync(D0, [...DA, '--if-exists', db], { cwd: '/tmp', stdio: 'ignore' });
 async function make(db, outreach) {
   execFileSync(C0, [...CA, db], { cwd: '/tmp' });

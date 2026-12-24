@@ -6,6 +6,9 @@
 //   rest      "mark the rest" and one of the same letters ticked as couldn't deliver a moment later: that one stays not delivered.
 //   lead      "Make a lead" tapped on both at once: one lead, one person, one next step.
 //   order     ticks of one list in opposite orders, a stop that touches the same rows, and a choice, all at once, many times: no deadlock.
+//   window    a "do not contact" and a list of ticks meet on the same two letters with the window held open: a third session holds the first
+//             letter, the ticks wait for it, then the stop comes. Every one holds its letters in id order, so nobody deadlocks; the same with the
+//             letter asked on held first, as it was, does (the control), and so does a filing whose load has two who asked.
 //   control   filing through a copy with no lock: the stop is missed (the test sees the fault when it is there).
 //   speed     5,000 rows in ten batches: how long each page's answer takes.
 // Run: node onboarding/tests/outreach-race.js. Named .js, not .test.js, so run-all.js doesn't run it (it needs PostgreSQL).
@@ -36,10 +39,19 @@ let k = 0; const key = () => 'rbracekey' + String(++k).padStart(5, '0'), ago = s
     // a lead tapped twice at once
     await q(`select public.agent_outreach_reply(${lit({ row: a, how: 'called', said: 'offer', client_key: key() })})`); const next = `select public.agent_outreach_next('${a}', '{"do":"lead"}')`; r = await race(next, next);
     out.lead = [r[1].o ? JSON.parse(r[1].o).already : r[1].e, await one('select (select count(*) from public.leads), (select count(*) from public.crm_contacts), (select count(*) from public.crm_tasks)')]; ok(out.lead[0] === true && out.lead[1] === '1|1|1', 'one lead from two taps: ' + JSON.stringify(out.lead));
+    // the window held open: letter lo comes before letter hi in id order, and the stop is asked on hi and also means lo
+    const window3 = async (nm, stop) => { await q(file('win-' + nm, [{ address: `1 Rbwin${nm} Street`, names: `Rbw${nm} Rbwin` }, { address: `2 Rbwin${nm} Street`, names: `Rbw${nm} Rbwin` }])); const [lo, hi] = (await one(`select string_agg(id::text, ',' order by id) from public.outreach_rows where address like '% Rbwin${nm} Street'`)).split(',');
+      const holder = psql(`begin; select 1 from public.outreach_rows where id = '${lo}' for update \\g /dev/null\nselect pg_sleep(1.2) \\g /dev/null\ncommit;`); await wait(300);
+      const ticks = q(mark([{ row: lo, what: 'delivered', client_key: key() }, { row: hi, what: 'delivered', client_key: key() }])); await wait(300); const st = q(stop(hi, `Rbw${nm} Rbwin`)); const R = await Promise.all([ticks, st, holder]);
+      return [R.filter(x => /deadlock/i.test(x.e)).length, R.filter(x => x.c && !/deadlock/i.test(x.e)).map(x => x.e.slice(0, 200)).join(), await one(`select string_agg(send, ',') from public.outreach_rows where id in ('${lo}', '${hi}')`)]; };
+    const reply = hi => `select public.agent_outreach_reply(${lit({ row: hi, how: 'called', said: 'stop', client_key: key() })})`;
+    out.window = { reply: await window3('a', reply), stop: await window3('b', hi => `select public.agent_outreach_stop(${lit({ row: hi })})`),
+      filing: await window3('c', (hi, nm) => file('win-load', [{ address: '8 Rbwinload Street', names: nm, history: { said: 'stop' } }, { address: '9 Rbwinload Street', names: 'Rbz Rbwinz', history: { said: 'stop' } }])), control: await window3('d', hi => `begin; select 1 from public.outreach_rows where id = '${hi}' for update \\g /dev/null\n${reply(hi)} \\g /dev/null\ncommit`) };
+    ok(['reply', 'stop', 'filing'].every(x => out.window[x].join('|') === '0||left_out,left_out'), 'no deadlock with the window held open, and both held back: ' + JSON.stringify(out.window)); ok(out.window.control[0] === 1, 'the control shows the deadlock: ' + JSON.stringify(out.window.control));
     // everything at once, in opposite orders
     await q(file('big', rows(60, 'Rbbig', 'Rbz'))); await q(file('big2', rows(60, 'Rbbigger', 'Rbz'))); const ids = (await one(`select string_agg(id::text, ',') from public.outreach_rows where address ~ 'Rbbig'`)).split(',');
     const jobs = []; for (let i = 0; i < 12; i++) { const L = (i % 2 ? ids : ids.slice().reverse()).slice(0, 80); jobs.push(q(mark(L.map(x => ({ row: x, what: i % 3 ? 'delivered' : 'undo', client_key: key() }))))); if (i % 4 === 0) jobs.push(q(`select public.agent_outreach_reply(${lit({ row: ids[i * 7], how: 'called', said: 'stop', client_key: key() })})`)); if (i % 4 === 1) jobs.push(q(`select public.agent_outreach_decide('${ids[i * 5]}', '{"do":"leave_out"}')`)); if (i % 4 === 2) jobs.push(q(file('big3-' + i, rows(20, 'Rbmore' + i, 'Rbz')))); }
-    const all = await Promise.all(jobs), bad = all.filter(x => x.c && !/already delivered|is closed/.test(x.e)); out.order = [all.length, bad.map(x => x.e.slice(0, 200))]; ok(!bad.length, 'no deadlock: ' + JSON.stringify(out.order));
+    const all = await Promise.all(jobs), bad = all.filter(x => x.c && !/already delivered|is closed|not to be contacted/.test(x.e)); out.order = [all.length, bad.map(x => x.e.slice(0, 200))]; ok(!bad.length, 'no deadlock: ' + JSON.stringify(out.order));
     // the speed: ten batches of 500, people and the lists as big as they will be
     await psql(`delete from public.outreach_stops where false; insert into public.licensees (name, source, first_seen, last_seen) select 'Rbf' || i || ' Rbl' || (i % 400), 'rea', '2026-12-01', '2026-12-01' from generate_series(1, 1500) i; insert into public.lawyers (name, source, first_seen, last_seen) select 'Rblw' || i || ' Rbl' || (i % 400), 'nzls', '2026-12-01', '2026-12-01' from generate_series(1, 900) i;
       insert into public.crm_contacts (kind, display_name) select 'person', 'Rbco' || i || ' Rbl' || (i % 300) from generate_series(1, 1500) i;`);

@@ -12059,7 +12059,8 @@ window.JOURNEY_MEDIA_HINTS = {
   $('#back').addEventListener('click', () => onBack && onBack());
   $('#next').addEventListener('click', async () => { if (!onNext) return; const b = $('#next'); b.disabled = true; try { await onNext(); } finally { b.disabled = false; } });
   function top() { if (document.body.classList.contains('tl-showing')) return;   // a page finishing late behind Show the campaign: leave the sellers where they are
-    window.scrollTo({ top: 0 }); const h = $('h1', main()); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); } }
+    window.scrollTo({ top: 0 }); if (document.activeElement && document.activeElement.matches('#prTop [role="tab"]')) return;   // Prospecting: moving along the tabs with the arrow keys stays on the tabs
+    const h = $('h1', main()); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); } }
   async function must(p) { const c = busyTrack(true); let r; try { r = await p; } finally { busyTrack(false, c); } const { data, error } = r; if (error) { console.error(error); toast(error.message || 'Something went wrong', 'err'); throw error; } return data; }
   async function sha256(text) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)); return Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, '0')).join(''); }
   const callName = p => (p.pref_name || '').trim() || (p.legal_name || '').trim().split(/\s+/)[0] || '';
@@ -12498,11 +12499,14 @@ window.JOURNEY_MEDIA_HINTS = {
     siteReady();   // 038: Tim's picture in the header and his About, public (no property data is read), never waited on
     closeJourney(); JCTX.pid = null; JREADY = false;
     IS_AGENT = false; setAgentNav();
+    // the letter batches kept on this phone go whenever nobody is signed in, however that came about (not when the sign-in is still here and only the signal failed)
+    if (PORTAL && !SESSION && !(got.error && offSession())) outForget();
     if (!SESSION) { JREADY = true; setAgentNav(); if (PORTAL) return viewLogin(); return pitchRoute() ? viewPitch() : viewLogin(); }   // the journey pages are public: no sign-in, and no data read (the portal has no public pages)
     let qlr = null; try { qlr = localStorage.getItem('qlReturn'); localStorage.removeItem('qlReturn'); } catch (_) { }
     if (qlr) { try { const u = new URL(qlr); if (u.origin === location.origin && u.pathname !== location.pathname) return location.replace(qlr); } catch (_) { } }
     IS_AGENT = !!(await must(sb.rpc('is_agent'))); JREADY = true; setAgentNav();
     try { if (PORTAL && IS_AGENT) localStorage.setItem(AGENT_MARK, String(SESSION.user.email || '').toLowerCase()); else if (PORTAL) localStorage.removeItem(AGENT_MARK); } catch (_) { }   // 060
+    if (PORTAL && !IS_AGENT) outForget();   // and when someone else signs in here
     if (PORTAL && !IS_AGENT) return viewPortalNotAgent();   // the portal is Tim's alone: vendors keep their own page
     if (IS_AGENT) rqSignedIn();   // photos and documents waiting on this phone for this sign-in carry on sending
     if (IS_AGENT) agentEnglish(); else await within(syncLangRecord(), 3000);   // never wait on the language: English first, the translation arrives when it does
@@ -12528,6 +12532,9 @@ window.JOURNEY_MEDIA_HINTS = {
     // 060: quick captures kept on this phone stay there (as photos waiting do) and save next time he signs in here
     const caps = IS_AGENT ? (await capAll()).filter(c => c.state !== 'file').length : 0;
     if (caps && !window.confirm(`${caps} ${caps === 1 ? 'capture is' : 'captures are'} kept on this phone and not saved yet. ${caps === 1 ? 'It stays' : 'They stay'} on this phone and ${caps === 1 ? 'saves' : 'save'} next time you sign in. Sign out now?`)) return;
+    // and letterbox ticks not sent yet, the same
+    const ticks = IS_AGENT ? (await outAll()).filter(c => c.state === 'waiting').length : 0;
+    if (ticks && !window.confirm(`${ticks} letterbox ${ticks === 1 ? 'tick is' : 'ticks are'} kept on this phone and not saved yet. ${ticks === 1 ? 'It stays' : 'They stay'} on this phone and ${ticks === 1 ? 'saves' : 'save'} next time you sign in. Sign out now?`)) return;
     INS_EPOCH++;   // a save still on its way finishes without writing anything back to the phone
     try { inspIds().forEach(id => localStorage.removeItem('inspQ:' + id)); localStorage.removeItem('inspOpen'); localStorage.removeItem(AGENT_MARK); } catch (_) { }
     INS = null; Object.keys(INS_STATE).forEach(k => { delete INS_STATE[k]; });
@@ -27713,16 +27720,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function outPill(r) {
     const p = (t, c) => `<span class="pill ${c}">${esc(t)}</span>`;
     if (r.outcome === 'lead') return p('Lead', 'okp'); if (r.outcome === 'contact') return p('In People', 'okp');
-    if (r.said === 'stop' || (r.why === 'stop' && !r.delivered_on)) return p('Do not contact', 'warnp');
+    if (r.why === 'stop' && (!r.delivered_on || r.said)) return p('Do not contact', 'warnp'); if (r.said === 'stop') return p('Do not contact, since lifted', 'of-off');
     if (r.said) return p(lbl(OUT_SAID, r.said), r.said === 'not_selling' ? 'of-off' : 'lead-pill');
     if (r.came_back_on) return p('Came back', 'warnp'); if (r.undelivered) return p('Couldn\'t deliver', 'warnp'); if (r.delivered_on) return p('Delivered', 'okp');
     return r.send === 'check' ? p('To check', 'warnp') : r.send === 'left_out' ? p('Left out', 'of-off') : p('Not delivered yet', 'of-off');
   }
-  const outLeftWhy = r => r.send === 'check' ? 'Check this one first' : 'Left out: ' + ({ agent: 'a real estate agent lives here', stop: 'asked not to be contacted', lately: 'written to in the last six months' }[r.why] || 'your choice');
+  const outLeftWhy = r => r.send === 'check' ? 'Check this one first' : 'Left out: ' + ({ agent: 'a real estate agent lives here', stop: 'asked not to be contacted', maybe: 'may have asked not to be contacted', lately: 'written to in the last six months', twice: 'in another batch already' }[r.why] || 'your choice');
   const outSub = r => { const nm = r.names_on_letter || r.names || '';
-    if (!r.delivered_on && !r.said && r.send === 'left_out') return `${{ agent: 'An agent\'s home', stop: 'Asked not to be contacted', lately: 'Written to in the last six months' }[r.why] || 'Your choice'}. ${r.batch}`;
+    if (!r.delivered_on && !r.said && r.send === 'left_out') return `${{ agent: 'An agent\'s home', stop: 'Asked not to be contacted', maybe: 'May have asked not to be contacted', lately: 'Written to in the last six months', twice: 'In another batch already' }[r.why] || 'Your choice'}. ${r.batch}`;
     return `${nm ? nm + '. ' : ''}${r.batch}${r.said && r.replied_at ? `, ${r.how ? lbl(OUT_HOW, r.how).toLowerCase() + ' ' : ''}${shortDay(r.replied_at)}` : r.delivered_on ? ', ' + outDay(r.delivered_on) : ''}`; };
 
+  // left and right arrows (and Home and End) go from tab to tab
+  function prKeys(box, go) { box.addEventListener('keydown', e => { const L = $$('[role="tab"]', box), i = L.indexOf(document.activeElement), n = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: L.length - 1 }[e.key]; if (i < 0 || n === undefined) return; e.preventDefault(); const b = L[(n + L.length) % L.length]; if (b !== L[i]) { b.focus({ preventScroll: true }); go(b); } }); }
   /* the frame, kept in step with the address (portalChrome calls it on every change, so it draws only when the tab does) */
   function prFrame(on) {
     const el = $('#prTop'); if (!el) return;
@@ -27734,9 +27743,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // (the Leads page has its own + New)
       el.innerHTML = `<div class="p-head pr-headrow"><p class="pr-title" role="heading" aria-level="1">Prospecting</p>${tab === 'outreach' ? plink('leads/new', '+ New', 'btn primary') : ''}</div>
         <form class="pr-find" role="search" id="prFind"><input type="search" id="prQ" data-nodirty maxlength="200" autocomplete="off" enterkeyhint="search" placeholder="Suburb, street or name" aria-label="Search your letters and leads by suburb, street or name"><button class="btn ghost" type="button" id="prClear" hidden>Clear</button></form>
-        <div class="pr-tabs" role="tablist" aria-label="Outreach or Leads">${[['outreach', 'Outreach', 'prospecting/outreach'], ['leads', 'Leads', 'leads']].map(([k, t, to]) => `<button type="button" role="tab" id="prTab-${k}" data-prtab="${to}" aria-selected="${k === tab}">${t}</button>`).join('')}</div>
+        <div class="pr-tabs" role="tablist" aria-label="Outreach or Leads">${[['outreach', 'Outreach', 'prospecting/outreach'], ['leads', 'Leads', 'leads']].map(([k, t, to]) => `<button type="button" role="tab" id="prTab-${k}" data-prtab="${to}" aria-selected="${k === tab}" tabindex="${k === tab ? 0 : -1}">${t}</button>`).join('')}</div>
         <div id="prFound" aria-live="polite"></div>`;
-      prTabKeep(tab); $('#prFind').addEventListener('submit', e => { e.preventDefault(); prLook(0); });
+      if (PR.tabKey) { PR.tabKey = false; $(`#prTab-${tab}`).focus({ preventScroll: true }); }   // moved by an arrow key: the keyboard stays on the tabs
+      prKeys($('.pr-tabs', el), b => { PR.tabKey = true; b.click(); }); prTabKeep(tab); $('#prFind').addEventListener('submit', e => { e.preventDefault(); prLook(0); });
       $('#prQ').addEventListener('input', () => prLook(280)); $('#prClear').addEventListener('click', () => { $('#prQ').value = ''; prLook(0); $('#prQ').focus(); });
       $$('[data-prtab]', el).forEach(b => b.addEventListener('click', () => { PR.q = ''; PR.found = null; if (b.dataset.prtab === CUR) prFrameQ(); else portalNav(b.dataset.prtab); }));
       prFrameQ();
@@ -27774,7 +27784,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
      'ticks' holds each tap until the database has it, with its own key and the moment it was tapped, so sent twice it is one tap and sent late
      the newest still wins; 'kept' holds the last read of the batches, so a batch opens and stays open with no signal. Both belong to the
      sign-in that made them. States: waiting, refused (said plainly, until he taps OK). */
-  const OUT = { db: null, mem: new Map(), running: false, again: false, noStore: false, ver: 0 };
+  const OUT = { db: null, mem: new Map(), running: false, again: false, noStore: false, ver: 0, epoch: 0, q: Promise.resolve() };
+  // this phone's own count of its taps: whatever its clock says, or if it is put right between two of them, they keep the order he made them in.
+  // seen: the newest tap the page had been told of on that letter, so taking one off always comes after it
+  const outCount = () => { let d = OUT.dev, n = OUT.n || 0; try { d = d || localStorage.getItem('prDevice'); n = Math.max(n, +localStorage.getItem('prTaps') || 0); } catch (_) { } d = OUT.dev = d || ngUuid(); n = OUT.n = n + 1; try { localStorage.setItem('prDevice', d); localStorage.setItem('prTaps', String(n)); } catch (_) { } return { device: d, n }; };
+  const outStamp = rows => { const s = rows.map(r => r && r.ticked_at).filter(Boolean).sort((a, b) => Date.parse(b) - Date.parse(a))[0]; return Object.assign({ client_key: ngUuid(), at: new Date().toISOString() }, outCount(), s ? { seen: s } : {}); };
   function outDb() {
     if (!OUT.db) OUT.db = new Promise((res, rej) => {
       try { const r = indexedDB.open('mre-outreach', 1); r.onupgradeneeded = () => { ['ticks', 'kept'].forEach(s => { if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, { keyPath: 'key' }); }); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }
@@ -27788,21 +27802,23 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   async function outPut(L) { L.forEach(c => OUT.mem.set(c.key, c)); try { await outStore('ticks', 'readwrite', s => { L.forEach(c => s.put(JSON.parse(JSON.stringify(Object.assign({}, c, { memOnly: false }))))); }); L.forEach(c => { c.memOnly = false; c.stored = true; }); } catch (_) { L.forEach(c => { c.memOnly = true; }); OUT.noStore = true; } }
   async function outDel(keys) { keys.forEach(k => OUT.mem.delete(k)); try { await outStore('ticks', 'readwrite', s => { keys.forEach(k => s.delete(k)); }); } catch (_) { OUT.noStore = true; } }
-  const outMine = () => [...OUT.mem.values()].filter(c => c.by && c.by === capMe()).sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : a.n - b.n);
+  const outMine = () => [...OUT.mem.values()].filter(c => c.by && c.by === capMe()).sort((a, b) => a.n - b.n);
   // the phone's copy, read afresh (another tab may have sent some, or kept more)
   async function outAll() {
     let L = null; const had = new Map([...OUT.mem].filter(([, c]) => c.stored)); try { L = (await outStore('ticks', 'readonly', s => s.getAll())) || []; } catch (_) { OUT.noStore = true; }
     if (L) { const there = new Set(L.map(c => c.key)); L.forEach(c => { if (!OUT.mem.has(c.key) && !had.has(c.key)) OUT.mem.set(c.key, Object.assign(c, { stored: true })); }); had.forEach((c, k) => { if (!there.has(k)) OUT.mem.delete(k); }); }
     return outMine();
   }
-  const outKeep = (what, data) => outStore('kept', 'readwrite', s => s.put({ key: capMe() + ':' + what, by: capMe(), at: new Date().toISOString(), data: JSON.parse(JSON.stringify(data)) })).catch(() => { });
+  // ep: OUT.epoch as it was when the reading began. Signing out moves it on, so an answer still on its way then is never written back.
+  const outKeepNow = (what, data, ep, at) => { const me = capMe(), d = JSON.parse(JSON.stringify(data)), ok = () => ep === OUT.epoch && IS_AGENT && !!me; return ok() ? outStore('kept', 'readwrite', s => ok() ? s.put({ key: me + ':' + what, by: me, at: at || new Date().toISOString(), data: d }) : null) : Promise.resolve(); };
+  const outQueue = fn => (OUT.q = OUT.q.then(fn).catch(() => { }));   // one change to the kept copies at a time, in order
+  const outKeep = (what, data, ep) => { const d = JSON.parse(JSON.stringify(data)); return outQueue(() => outKeepNow(what, d, ep)); };
   async function outKept(what) { try { const k = await outStore('kept', 'readonly', s => s.get(capMe() + ':' + what)); return k && k.by === capMe() ? k : null; } catch (_) { return null; } }
-  const outForget = () => { PR.list = PR.open = PR.found = PR.leads = null; PR.q = ''; outStore('kept', 'readwrite', s => s.clear()).catch(() => { }); };
-  let OUT_N = 0;
+  const outForget = () => { OUT.epoch++; PR.page++; PR.seq++; clearTimeout(outAhead.t); PR.list = PR.open = PR.found = PR.leads = null; PR.q = ''; outStore('kept', 'readwrite', s => s.clear()).catch(() => { }); };
   // one tap (or "the rest", rows being the letters his page showed): kept first, painted, then sent
   async function outTick(taps) {
-    const at = new Date().toISOString(), on = outToday();
-    const L = taps.map(([what, r, x]) => { const key = ngUuid(), t = Object.assign({ what, on, at, client_key: key }, what === 'rest' ? { batch: r.id, rows: x.rows } : { row: r.id }, x && x.why !== undefined ? { why: x.why } : {}); return { key, by: capMe(), at, n: ++OUT_N, t, place: what === 'rest' ? r.name : r.address, state: 'waiting', reason: '' }; });
+    const on = outToday();
+    const L = taps.map(([what, r, x]) => { const s = outStamp(what === 'rest' ? r.rows.filter(y => x.rows.includes(y.id)) : [r]), key = s.client_key, t = Object.assign({ what, on }, s, what === 'rest' ? { batch: r.id, rows: x.rows } : { row: r.id }, x && x.why !== undefined ? { why: x.why } : {}); return { key, by: capMe(), at: s.at, n: s.n, t, place: what === 'rest' ? r.name : r.address, state: 'waiting', reason: '' }; });
     L.forEach(c => OUT.mem.set(c.key, c)); outPaint(); prPaintTicks();
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { }); } catch (_) { }
     await outPut(L); outPaint(); outSendAll();
@@ -27818,12 +27834,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // the counts a batch shows, worked out from its letters (as outreach_batch_json does)
   const outCounts = (b, rows) => { const n = f => rows.filter(f).length; return Object.assign({}, b, { total: n(r => r.send === 'send' || r.delivered_on), delivered: n(r => r.delivered_on), to_walk: n(r => r.to_walk), undelivered: n(r => r.undelivered), came_back: n(r => r.came_back_on),
-    replies: n(r => r.replied_at), to_check: n(r => r.send === 'check' && !r.delivered_on && !r.outcome), left_out: n(r => r.send === 'left_out') }); };
-  // letters the database has just answered with, onto the batch on screen and the copy this phone keeps
+    replies: n(r => r.replied_at), to_check: n(r => r.send === 'check' && !r.delivered_on && !r.outcome), left_out: n(r => r.send === 'left_out' && !r.delivered_on) }); };
+  // letters the database has just answered with, onto the batch on screen and onto every copy this phone keeps of a batch they are in, open or
+  // not. A copy that can't be brought up to date is dropped: better none than one that shows a letter still to walk after it has gone.
   function outMerge(rows) {
-    PR.found = null; const O = PR.open; if (!O || !(rows || []).some(r => r.batch_id === O.id)) return;
-    const by = new Map(rows.map(r => [r.id, r])); O.rows = O.rows.map(r => by.get(r.id) || r); PR.open = Object.assign(outCounts(O, O.rows), { rows: O.rows }); prListFromOpen();
-    clearTimeout(outMerge.t); outMerge.t = setTimeout(() => { if (PR.open && !PR.openAt) outKeep('batch:' + PR.open.id, PR.open); }, 400);
+    PR.found = null; rows = (rows || []).filter(r => r && okId(r.id) && okId(r.batch_id)); if (!rows.length) return; OUT.ver++;
+    const ep = OUT.epoch, by = new Map(rows.map(r => [r.id, r])), put = B => { const L = B.rows.map(r => { const x = by.get(r.id); return x ? Object.assign({}, r, Object.fromEntries(Object.keys(r).filter(k => k in x).map(k => [k, x[k]]))) : r; }); return Object.assign(outCounts(B, L), { rows: L }); };
+    const line = (list, B) => { const b = list && (list.batches || []).find(x => x.id === B.id); if (b) { Object.assign(b, outCounts({}, B.rows)); b.finished_at = !b.to_walk && !b.to_check && b.delivered ? b.finished_at || new Date().toISOString() : null; } return !!b; };
+    if (PR.open && rows.some(r => r.batch_id === PR.open.id)) { PR.open = put(PR.open); prListFromOpen(); }
+    new Set(rows.map(r => r.batch_id)).forEach(id => outQueue(async () => {
+      if (ep !== OUT.epoch) return; const drop = () => outStore('kept', 'readwrite', s => s.delete(capMe() + ':batch:' + id));
+      const k = await outKept('batch:' + id); if (!k) return;
+      try { const B = put(k.data); await outKeepNow('batch:' + id, B, ep, k.at); if (ep !== OUT.epoch) return; if (!PR.open || PR.open.id !== id) line(PR.list, B); const l = await outKept('list'); if (l && line(l.data, B)) await outKeepNow('list', l.data, ep, l.at); } catch (_) { await drop(); }
+    }));
   }
   async function outSend(part) {
     let r; try { r = await within(bgRpc('agent_outreach_mark', { p: { ticks: part.map(c => c.t) } }), 30000, { error: { message: 'timeout' } }); } catch (e) { r = { error: e }; }
@@ -27831,7 +27854,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const say = netErr(r.error) ? '' : authErr(r.error) ? 'Sign in again to send them. They send by themselves once you have.' : m; part.forEach(c => { c.reason = say; }); await outPut(part); return 'net'; }
     const by = new Map((r.data.done || []).map(d => [d.client_key, d])), gone = [], bad = [];
     part.forEach(c => { const d = by.get(c.key); if (!d) return; if (d.ok) gone.push(c.key); else { c.state = 'refused'; c.reason = d.why || 'It didn\'t save'; bad.push(c); } });
-    OUT.ver++; outMerge(r.data.rows); await outDel(gone); if (bad.length) await outPut(bad); prPaintTicks();
+    outMerge(r.data.rows); await outDel(gone); if (bad.length) await outPut(bad); prPaintTicks();
     return gone.length || bad.length ? 'ok' : 'net';
   }
   // one round at a time; a tap while it runs makes it go round again
@@ -27884,17 +27907,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!PR.list) { const k = await outKept('list'); if (k && !PR.list) { PR.list = k.data; PR.listAt = k.at; } } if (!prHere(me)) return;
     if (PR.list) prListPaint();
     if (OFF.on) { if (!PR.list) $('#prList').innerHTML = '<p class="small" id="prListOff">Your batches need signal. They show here when it returns.</p>'; return; }
-    let r; try { r = await sb.rpc('agent_outreach', { p_q: '', p_opts: {} }); } catch (e) { r = { error: e }; }
-    if (!r.error && r.data) { PR.list = r.data; PR.listAt = null; outKeep('list', r.data); outAhead(); }
+    const ep = OUT.epoch; let r, v; for (let i = 0; i < 4; i++) { v = OUT.ver; try { r = await sb.rpc('agent_outreach', { p_q: '', p_opts: {} }); } catch (e) { r = { error: e }; } if (v === OUT.ver || r.error) break; }
+    if (ep !== OUT.epoch) return;   // signed out while it was read
+    if (!r.error && r.data) { PR.list = r.data; PR.listAt = null; outKeep('list', r.data, ep); outAhead(); }
     if (!prHere(me)) return;
     if (r.error && !PR.list) { $('#prList').innerHTML = `<div class="card warnc tight" id="prListErr"><p class="small" style="margin:0">${netErr(r.error) ? 'Your batches didn\'t load. Check you have signal, then open this page again.' : 'Your batches didn\'t load: ' + esc(r.error.message || 'try again.')}</p></div>`; return; }
     prListPaint();
   }
   // batches still to walk are kept on the phone ahead of time, so one opens at the letterbox with no signal
-  function outAhead() { clearTimeout(outAhead.t); outAhead.t = setTimeout(async () => {
-    for (const b of (PR.list && PR.list.batches || []).filter(x => x.to_walk).slice(0, 5)) { if (OFF.on || navigator.onLine === false || !IS_AGENT) return; if (PR.open && PR.open.id === b.id) continue;
+  function outAhead() { clearTimeout(outAhead.t); outAhead.t = setTimeout(async () => { const ep = OUT.epoch;
+    for (const b of (PR.list && PR.list.batches || []).filter(x => x.to_walk).slice(0, 5)) { if (OFF.on || navigator.onLine === false || !IS_AGENT || ep !== OUT.epoch) return; if (PR.open && PR.open.id === b.id) continue;
       const k = await outKept('batch:' + b.id); if (k && Date.parse(k.at) > Date.now() - 600000) continue;
-      try { const { data, error } = await bgRpc('agent_outreach_batch', { p_id: b.id }); if (error) return; if (data) await outKeep('batch:' + b.id, data); } catch (_) { return; } }
+      const v = OUT.ver; try { const { data, error } = await bgRpc('agent_outreach_batch', { p_id: b.id }); if (error) return; if (data && v === OUT.ver) await outKeep('batch:' + b.id, data, ep); } catch (_) { return; } }   // (a tick landed while it was read: this copy is older than the tick, so it isn't kept)
   }, 1200); }
   const outState = b => b.to_check ? ['To check', 'warnp'] : b.finished_at || (!b.to_walk && b.delivered) ? ['Delivered', 'okp'] : b.delivered || b.undelivered ? ['Delivering', 'lead-pill'] : ['Ready to walk', 'of-off'];
   const outBar = b => `<span class="pr-bar" aria-hidden="true"><i style="width:${b.total ? Math.round(100 * b.delivered / b.total) : 0}%"></i></span>`;
@@ -27915,14 +27939,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function prOpenLoad(id, me) {
     if (!PR.open || PR.open.id !== id) { const k = await outKept('batch:' + id); if (!prHere(me)) return; if (k) { PR.open = k.data; PR.openAt = k.at; prPaintOpen(); } else PR.open = null; }
     if (OFF.on) { if (!PR.open) $('#prR').innerHTML = '<p class="small" id="prOpenOff">This batch isn\'t on this phone yet. It opens when the signal returns.</p>'; return; }
-    let r, v; for (let i = 0; i < 4; i++) { v = OUT.ver; try { r = await sb.rpc('agent_outreach_batch', { p_id: id }); } catch (e) { r = { error: e }; } if (v === OUT.ver || r.error) break; }   // ticks landed while it was read: read it again
-    if (!prHere(me)) return;
+    const ep = OUT.epoch; let r, v; for (let i = 0; i < 4; i++) { v = OUT.ver; try { r = await sb.rpc('agent_outreach_batch', { p_id: id }); } catch (e) { r = { error: e }; } if (v === OUT.ver || r.error) break; }   // ticks landed while it was read: read it again
+    if (ep !== OUT.epoch || !prHere(me)) return;
     if (r.error || !r.data) { if (PR.open && PR.open.id === id && netErr(r.error)) return prPaintOpen(); PR.open = null;
       $('#prR').innerHTML = `<div class="card warnc tight" id="prOpenErr"><p class="small" style="margin:0">${netErr(r.error) ? 'This batch didn\'t load. Check you have signal, then open it again.' : esc((r.error && r.error.message) || 'This batch didn\'t load. Try again.')}</p></div>`; return; }
-    PR.open = r.data; PR.openAt = null; outKeep('batch:' + id, r.data); prPaintOpen(); if (prWide()) prListPaint();
+    PR.open = r.data; PR.openAt = null; outKeep('batch:' + id, r.data, ep); prPaintOpen(); if (prWide()) prListPaint();
   }
   function outRowHTML(r) {
-    const nm = r.names_on_letter || r.names, off = navigator.onLine === false || OFF.on, out = r.send !== 'send' && !r.delivered_on, fixed = !!(r.replied_at || r.outcome || r.came_back_on);
+    const nm = r.names_on_letter || r.names, off = navigator.onLine === false || OFF.on, out = r.send !== 'send' && !r.delivered_on, fixed = !!(r.came_back_on || (r.delivered_on && (r.replied_at || r.outcome)));   // one that has gone and been answered is taken off on its own page, not by a slip of the thumb here; one answered but never ticked can be
     const bits = out ? [esc(outLeftWhy(r))] : [nm ? `<span translate="no">${esc(nm)}</span>` : '', r.undelivered ? `Couldn't deliver${r.undelivered !== 'Couldn\'t deliver' ? ': ' + esc(r.undelivered.toLowerCase()) : ''}` : '', r.came_back_on ? 'Letter came back' : '', r.said ? esc(lbl(OUT_SAID, r.said)) : '', r.note ? esc(r.note) : '', r.waiting && off ? 'Waiting for signal' : ''].filter(Boolean);
     const body = `<span class="pr-box" aria-hidden="true">${r.undelivered ? '×' : '✓'}</span><span class="pr-wt"><strong translate="no">${esc(r.address)}</strong><span class="small">${bits.join('. ')}</span></span>`;
     return `${out || fixed ? `<div class="pr-tick${out ? ' off' : ''}${r.delivered_on ? ' on' : ''}">${body}</div>` : `<button type="button" class="pr-tick${r.undelivered ? ' cant' : ''}" data-tick="${esc(r.id)}" aria-pressed="${!!r.delivered_on}">${body}</button>`}${plink(`prospecting/batch/${r.batch_id}/${r.id}`, '<span aria-hidden="true">›</span>', 'pr-go').replace('<a ', `<a aria-label="Open ${esc(r.address)}" `)}`;
@@ -27973,13 +27997,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return f.code === 'agent' ? `${who} ${many ? 'are real estate agents' : 'is a real estate agent'}. Their own home.`
       : f.code === 'trustee' ? `${who} ${many ? 'are lawyers' : 'is a lawyer'}, named with ${OUT_NUM[+f.others] || +f.others || ''} ${+f.others === 1 ? 'other' : 'others'}, so likely ${many ? 'trustees' : 'a trustee'}.`
       : f.code === 'lately' ? `A letter was delivered here ${outDay(f.on)} (${f.batch}), under six months ago.`
-      : f.code === 'stop' ? `${who} asked not to be contacted, ${outDay(f.on)}${f.here ? '' : ', at another address'}.` : '';
+      : f.code === 'twice' ? `A letter to this address is still to go in ${f.batch}.`
+      : f.code === 'stop' ? `${who} asked not to be contacted, ${outDay(f.on)}${f.here ? '' : ', at another address'}.`
+      : f.code === 'maybe' ? (f.here ? `Someone at this address asked not to be contacted, ${outDay(f.on)}.${/^\d/.test(who) ? '' : ` It was ${who}.`}` : f.near ? `Someone at ${f.near} asked not to be contacted, ${outDay(f.on)}. It may be this address.` : `${who} asked not to be contacted, ${outDay(f.on)}, at another address. This may be the same person.`) : '';
   }
+  // everything still open on a letter, a line each (one he has said is a different person is answered)
+  const outFlagLines = r => (r.flags || []).filter(f => !f.ok).map(f => esc(outFlagText(f))).join('<br>') || 'You said this is a different person.';
   function outCheckActs(r) {
     if (r.delivered_on || r.outcome) return '';
-    const F = r.flags || [], has = c => F.some(f => f.code === c), stop = F.filter(f => f.code === 'stop' && !f.ok), b = (d, t, on, first) => `<button class="btn ${on || first ? 'primary' : 'ghost'}" type="button" data-decide="${d}" data-row="${esc(r.id)}" id="dec-${d}-${esc(r.id)}" aria-pressed="${!!on}">${t}</button>`;
-    if (stop.length) return `<div class="pr-pair"><span class="pill warnp">Left out</span>${stop.some(f => f.here) ? '' : `<button class="btn ghost" type="button" data-decide="different" data-row="${esc(r.id)}" id="dec-different-${esc(r.id)}">Different person</button>`}</div>`;
-    return `${has('agent') || has('lately') ? `<div class="pr-pair">${b('leave_out', 'Leave out', r.send_choice === 'leave_out', !r.send_choice)}${b('send', 'Send anyway', r.send_choice === 'send')}</div>` : ''}${has('trustee') && r.send_choice !== 'leave_out' ? `<div class="pr-pair">${b('lawyer_off', 'Leave the lawyer off', r.name_choice === 'off', !r.name_choice)}${b('all_names', 'Keep all names', r.name_choice === 'all')}</div>` : ''}`;
+    const F = r.flags || [], has = c => F.some(f => f.code === c), open = F.filter(f => (f.code === 'stop' || f.code === 'maybe') && !f.ok && okId(f.stop)), stop = open.filter(f => f.code === 'stop'), b = (d, t, on, first) => `<button class="btn ${on || first ? 'primary' : 'ghost'}" type="button" data-decide="${d}" data-row="${esc(r.id)}" id="dec-${d}-${esc(r.id)}" aria-pressed="${!!on}">${t}</button>`;
+    // each "Different person" answers for one who asked, and says which when there is more than one
+    const other = open.map(f => `<button class="btn ghost" type="button" data-decide="different" data-row="${esc(r.id)}" data-stop="${esc(f.stop)}" id="dec-different-${esc(r.id)}-${esc(f.stop)}">Different person${open.length > 1 ? `<span class="small"> from <span translate="no">${esc(andList((f.who || []).map(String)))}</span>, ${esc(outDay(f.on))}</span>` : ''}</button>`).join('');
+    if (stop.length) return `<div class="pr-pair"><span class="pill warnp">Left out</span>${stop.some(f => f.here) ? '' : other}</div>`;
+    if (open.length) return `<div class="pr-pair">${b('leave_out', 'Leave out', r.send_choice === 'leave_out', !r.send_choice)}${other}</div>`;
+    const old = has('agent') || has('lately') || has('twice');
+    return `${old || F.some(f => f.ok) ? `<div class="pr-pair">${b('leave_out', 'Leave out', r.send_choice === 'leave_out', old && !r.send_choice)}${b('send', old ? 'Send anyway' : 'Send it', r.send_choice === 'send' || (!old && r.send_choice !== 'leave_out'))}</div>` : ''}${has('trustee') && r.send_choice !== 'leave_out' ? `<div class="pr-pair">${b('lawyer_off', 'Leave the lawyer off', r.name_choice === 'off', !r.name_choice)}${b('all_names', 'Keep all names', r.name_choice === 'all')}</div>` : ''}`;
   }
   async function viewOutreachCheck(id) {
     header('Check before you print', '', 0); actions(false); const me = ++PR.page; main().innerHTML = '<div class="loading">Loading...</div>';
@@ -27990,9 +28022,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const draw = () => { const O = PR.open, F = O.rows.filter(x => (x.flags || []).length && !x.delivered_on).sort((a, b) => (first.has(a.id) ? 0 : 1) - (first.has(b.id) ? 0 : 1)), n = O.rows.filter(x => x.send === 'check' && !x.outcome).length;
       $('#prCheckN').textContent = outN(O.total + n, O.kind === 'flyer' ? 'flyer' : 'letter', O.kind === 'flyer' ? 'flyers' : 'letters');
       $('#prCheckNote').innerHTML = n ? `<div class="card note tight"><p><strong>${n} to check</strong> before this batch is ready</p></div>` : `<div class="card okc tight" id="prCheckDone"><p>Nothing left to check. This batch is ready to print and walk.</p><div class="toolbar">${plink('prospecting/batch/' + O.id, 'Open the batch', 'btn primary')}</div></div>`;
-      $('#prCheckList').innerHTML = F.map(x => `<div class="card tight pr-chk" data-chk="${esc(x.id)}"><h3 translate="no">${esc(x.address)}</h3><p class="small">${(x.flags || []).filter(f => !(f.code === 'stop' && f.ok)).map(f => esc(outFlagText(f))).join('<br>') || 'You said this is a different person.'}</p>${x.names_on_letter !== x.names && x.names_on_letter ? `<p class="small">On the letter: <span translate="no">${esc(x.names_on_letter)}</span></p>` : ''}${outCheckActs(x)}<p class="small pr-chkgo">${plink(`prospecting/batch/${O.id}/${x.id}`, 'Open this address')}</p></div>`).join('') || '<p class="small">No agents, lawyers acting as trustees, or people who asked not to be contacted were found in this batch.</p>'; };
+      $('#prCheckList').innerHTML = F.map(x => `<div class="card tight pr-chk" data-chk="${esc(x.id)}"><h3 translate="no">${esc(x.address)}</h3><p class="small">${outFlagLines(x)}</p>${x.names_on_letter !== x.names && x.names_on_letter ? `<p class="small">On the letter: <span translate="no">${esc(x.names_on_letter)}</span></p>` : ''}${outCheckActs(x)}<p class="small pr-chkgo">${plink(`prospecting/batch/${O.id}/${x.id}`, 'Open this address')}</p></div>`).join('') || '<p class="small">No agents, lawyers acting as trustees, or people who asked not to be contacted were found in this batch.</p>'; };
     draw(); top();
-    $('#prCheck').addEventListener('click', async e => { const b = e.target.closest('[data-decide]'); if (!b) return; const id2 = b.id, x = await leadCall(b, 'agent_outreach_decide', { p_row: b.dataset.row, p: { do: b.dataset.decide } }); if (!x || !$('#prCheck') || me !== PR.page) return;
+    $('#prCheck').addEventListener('click', async e => { const b = e.target.closest('[data-decide]'); if (!b) return; const id2 = b.id, x = await leadCall(b, 'agent_outreach_decide', { p_row: b.dataset.row, p: Object.assign({ do: b.dataset.decide }, b.dataset.stop ? { stop: b.dataset.stop } : {}) }); if (!x || !$('#prCheck') || me !== PR.page) return;
       outMerge([x]); draw(); const nb = document.getElementById(id2); if (nb) nb.focus({ preventScroll: true }); });
   }
 
@@ -28037,16 +28069,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
 
   /* one address (screen 4): what was sent and said, oldest letter included, and, once they have replied, Tim's choice of what happens next */
   const OUT_KIND = [['appointment_set', 'Appraisal booked', 'appointment_on'], ['appointment_run', 'Appraisal done', 'appointment_run_on'], ['listed', 'Listed', 'listed_on'], ['sold', 'Sold', 'sold_on']];
+  // what can be marked at the letterbox now, and what can be taken off; nothing new on a letter that is held back
+  const outDelivery = r => [['delivered', 'Delivered', !!r.delivered_on, r.send === 'send'], ['not_delivered', 'Couldn\'t deliver', !!r.undelivered, r.send === 'send' && !r.delivered_on], ['came_back', `${outThing(r.kind)} came back`, !!r.came_back_on, !!r.delivered_on]].filter(x => x[2] || x[3]);
   function outEvent(e, r) {
     const d = e.data || {}, th = outThing(r.kind), off = d.off === true, note = d.note ? ' ' + d.note : '';
     switch (e.kind) {
       case 'added': return `Added to ${r.batch}`; case 'delivered': return `${th} delivered`; case 'not_delivered': return `Couldn't deliver${d.why && d.why !== 'Couldn\'t deliver' ? ': ' + d.why.toLowerCase() : ''}`;
-      case 'undone': return 'Tick taken off'; case 'came_back': return `${th} came back.${note}`; case 'called': return 'You called';
+      case 'undone': return 'Tick taken off'; case 'came_back': return off ? `"${th} came back" taken off` : `${th} came back.${note}`; case 'called': return 'You called';
       case 'reply': return [d.how ? lbl(OUT_HOW, d.how) + '.' : '', d.said ? lbl(OUT_SAID, d.said) + '.' : '', d.note || '', [d.phone, d.email].filter(Boolean).join(', ')].filter(Boolean).join(' ') || 'Replied';
       case 'appointment_set': return off ? 'Appraisal booking taken off' : `Appraisal booked for ${outDay(e.on_date)}`; case 'appointment_run': return off ? 'Appraisal done taken off' : 'Appraisal done'; case 'listed': return off ? 'Listed taken off' : 'Listed'; case 'sold': return off ? 'Sold taken off' : 'Sold';
       case 'lead': return 'Made a lead'; case 'contact': return 'Kept as a contact'; case 'closed': return d.why === 'stop' ? 'Closed: do not contact' : 'Closed'; case 'reopened': return 'Opened again';
       case 'left_out': return 'Left out: asked not to be contacted';
-      case 'decided': return { leave_out: 'You left it out', send: 'You chose to send it', lawyer_off: 'The lawyer left off the letter', all_names: 'All names kept on the letter', different: 'You said it is a different person', lifted: '"Do not contact" lifted' }[d.do] || 'Checked';
+      case 'decided': return { leave_out: 'You left it out', send: 'You chose to send it', lawyer_off: 'The lawyer left off the letter', all_names: 'All names kept on the letter', different: 'You said it is a different person', maybe: 'Held to check: they may have asked not to be contacted', lifted: '"Do not contact" lifted' }[d.do] || 'Checked';
       default: return String(e.kind || '');
     }
   }
@@ -28058,15 +28092,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     outRowDraw(r.data, me); top();
   }
   function outRowDraw(r, me, st) {
-    st = st || {}; const M = r.matches || {}, people = (M.people || []).filter(x => okId(x.id)), homes = (M.homes || []).filter(x => okId(x.id)), leads = (M.leads || []).filter(x => okId(x.id)), stops = (r.stops || []).filter(x => okId(x.id)), stopHere = r.said === 'stop' || (r.why === 'stop' && !r.delivered_on);
+    st = st || {}; const M = r.matches || {}, people = (M.people || []).filter(x => okId(x.id)), homes = (M.homes || []).filter(x => okId(x.id)), leads = (M.leads || []).filter(x => okId(x.id)), stops = (r.stops || []).filter(x => okId(x.id)), stopHere = r.why === 'stop', gone = !!(r.contact && r.contact.archived), known = r.contact_id && !gone;   // gone: the person it was kept as has been put away in People since
     const evs = (r.events || []).map(e => [e, r]).concat((r.letters || []).flatMap(l => (l.events || []).map(e => [e, l]))).sort((a, b) => a[0].at < b[0].at ? 1 : a[0].at > b[0].at ? -1 : (b[0].seq || 0) - (a[0].seq || 0));
     const nL = (r.letters || []).length, choose = !stopHere && r.outcome !== 'lead' && !!(r.replied_at || r.outcome === 'contact') && r.outcome !== 'closed', names = r.people || [];
     const radio = (n, v, t, on) => `<label class="chip"><input type="radio" name="${n}" value="${esc(v)}" data-nodirty${on ? ' checked' : ''}>${t}</label>`;
-    const useLead = choose && leads.length && !r.outcome, askP = choose && people.length && !r.contact_id, askH = choose && homes.length;
+    const useLead = choose && leads.length && !r.outcome, askP = choose && people.length && !known, askH = choose && homes.length;
     const pickCard = (d, t, s, rec) => `<button type="button" class="pr-pick${rec ? ' rec' : ''}" data-next="${d}" id="prGo-${d}"><strong>${t}</strong><span class="small">${s}</span></button>`;
     main().innerHTML = `<div class="view-pad pr" id="prRow" data-row="${esc(r.id)}"><div class="p-head"><h1 translate="no">${esc(r.address)}</h1>${outPill(r)}</div>
       <p class="small pr-rsub">${r.suburb ? `<span translate="no">${esc(r.suburb)}</span>. ` : ''}${r.names ? `<span translate="no">${esc(r.names)}</span>. ` : ''}${plink('prospecting/batch/' + r.batch_id, `<span translate="no">${esc(r.batch)}</span>`)}${r.names_on_letter && r.names_on_letter !== r.names ? `. On the letter: <span translate="no">${esc(r.names_on_letter)}</span>` : ''}</p>
-      ${r.phone || r.email ? `<p class="small pr-reach">${r.phone ? `<a href="tel:${esc(nzIntl(r.phone))}" translate="no">${esc(r.phone)}</a>` : ''}${r.phone && r.email ? ' · ' : ''}${r.email ? `<a href="mailto:${esc(r.email)}" translate="no">${esc(r.email)}</a>` : ''}</p>` : ''}
+      ${r.phone || r.email ? `<p class="small pr-reach">${r.phone ? outTel(r.phone) : ''}${r.phone && r.email ? ' · ' : ''}${r.email ? `<a href="${esc(outMailto(r.email))}" translate="no">${esc(r.email)}</a>` : ''}</p>` : ''}
       ${r.note ? `<p class="small" id="prRowNote">${esc(r.note)}</p>` : ''}
       <div class="pr-rowtwo"><div>
       ${nL ? `<p class="small" id="prLetters" style="margin:12px 0 0">This address has ${nL + 1} letters and flyers on record. All of them are here.</p>` : ''}
@@ -28077,8 +28111,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="toolbar"><button class="btn ghost" type="button" data-lift="${esc(s.id)}" id="lift-${esc(s.id)}">They have changed their mind</button>${s.contact_id ? plink('people/' + s.contact_id, 'Open their page', 'btn ghost') : ''}</div>
         ${s.contact_id ? '' : people.slice(0, 3).map(p => `<p class="small">Is this <span translate="no">${esc(p.name)}</span> in People? <button class="btn link" type="button" data-stoplink="${esc(s.id)}" data-cid="${esc(p.id)}" id="slink-${esc(s.id)}-${esc(p.id)}">Yes, show it on their page</button></p>`).join('')}</div>`).join('')}
       ${r.lead ? `<div class="card okc tight" id="prIsLead"><p>${r.lead.status === 'open' ? 'This is a lead now.' : 'This became a lead.'}</p><div class="toolbar">${plink('leads/' + r.lead.id, 'Open the lead', 'btn primary')}</div></div>` : ''}
-      ${r.contact && !r.lead ? `<div class="card okc tight" id="prIsContact"><p><span translate="no">${esc(r.contact.name || 'They')}</span> is in People.</p><div class="toolbar">${plink('people/' + r.contact.id, 'Open their page', 'btn ghost')}</div></div>` : ''}
-      ${!r.delivered_on && !r.outcome && (r.flags || []).some(f => !(f.code === 'stop')) ? `<div class="card tight"><p class="small">${r.flags.filter(f => f.code !== 'stop').map(f => esc(outFlagText(f))).join('<br>')}</p>${outCheckActs(r)}</div>` : ''}
+      ${r.contact && !r.lead ? `<div class="card okc tight" id="prIsContact"><p><span translate="no">${esc(r.contact.name || 'They')}</span> ${gone ? 'was kept in People, and has been put away there since' : 'is in People'}.</p><div class="toolbar">${plink('people/' + r.contact.id, 'Open their page', 'btn ghost')}</div></div>` : ''}
+      ${!r.delivered_on && !r.outcome && (r.flags || []).some(f => f.code !== 'stop' || !f.here) ? `<div class="card tight" id="prRowCheck"><p class="small">${outFlagLines(r)}</p>${outCheckActs(r)}</div>` : ''}
       ${choose ? `<h2 class="pr-lab">What happens next</h2>
         ${useLead ? `<div class="card okc tight" id="prHasLead"><p>There is a lead for this home already. Use that one?</p><div class="chip-row">${leads.map((l, i) => radio('prLead', l.id, `Use <span translate="no">${esc(l.place)}</span>`, !i)).join('')}${radio('prLead', '', 'Make a new one')}</div></div>` : ''}
         ${askP ? `<div class="card okc tight" id="prHasPerson"><p>${people.length === 1 ? `<span translate="no">${esc(people[0].name || 'Someone with that number or email')}</span> is already in People. Use that record?` : 'These people are already in People. Use one of them?'}</p><div class="chip-row">${people.map((p, i) => radio('prPerson', p.id, `${people.length === 1 ? 'Yes, use it' : `<span translate="no">${esc(p.name || 'No name')}</span>`}`, !i && (p.by_name || people.length === 1))).join('')}${radio('prPerson', '', 'Someone else')}</div></div>` : ''}
@@ -28089,6 +28123,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${r.outcome === 'contact' ? '' : pickCard('contact', 'Keep as a contact', 'Good to know, no plans to sell yet.') + pickCard('close', 'Close it', 'Nothing to follow up. The history stays here.')}`
         : r.outcome === 'closed' && !stopHere ? '<div class="toolbar"><button class="btn ghost" type="button" data-next="reopen" id="prGo-reopen">Open it again</button></div>' : ''}
       ${stopHere ? '' : `<div class="toolbar">${plink('prospecting/reply/' + r.id, r.replied_at ? 'They got in touch again' : 'Someone replied', r.replied_at ? 'btn ghost' : 'btn primary')}</div>`}
+      ${outDelivery(r).length ? `<fieldset class="pr-set" id="prDelivery"><legend>The letterbox</legend><div class="chip-row">${outDelivery(r).map(([k, t, on]) => `<button class="chip" type="button" data-box="${k}" id="box-${k}" aria-pressed="${on}">${t}</button>`).join('')}</div><p class="small">Tap one to mark it, again to take it off.</p></fieldset>` : ''}
       <details class="card tight" id="prLater"${r.appointment_on || r.listed_on || r.sold_on || r.appointment_run_on ? ' open' : ''}><summary>Appraisal, listed, sold</summary><p class="small">Counted in What's working. Tap one to mark it, again to take it off.</p>
         <div class="chip-row">${OUT_KIND.map(([k, t, f]) => `<button class="chip" type="button" data-later="${k}" id="later-${k}" aria-pressed="${!!r[f]}">${t}${r[f] ? ` ${esc(outDay(r[f]))}` : ''}</button>`).join('')}</div><label class="f" for="prLaterOn">Day</label><input type="date" id="prLaterOn" data-nodirty value="${outToday()}"></details>
       </div></div></div>`;
@@ -28100,13 +28135,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (b.id === 'prTlAll') { $$('#prTl li[hidden]').forEach(x => { x.hidden = false; }); b.parentNode.remove(); return; }
       if (D.lift) { if (D.sure !== '1') { D.sure = '1'; b.textContent = 'Tap again: letters may go to them'; return; } if (await leadCall(b, 'agent_outreach_stop', { p: { stop: D.lift, lift: true } })) again(); return; }
       if (D.stoplink) { if (await leadCall(b, 'agent_outreach_stop', { p: { stop: D.stoplink, contact_id: D.cid } })) again(); return; }
-      if (D.decide) { const x = await leadCall(b, 'agent_outreach_decide', { p_row: r.id, p: { do: D.decide } }); if (x) { outMerge([x]); again(); } return; }
-      if (D.later) { const f = OUT_KIND.find(k => k[0] === D.later)[2], on = $('#prLaterOn').value || outToday(), x = await leadCall(b, 'agent_outreach_mark', { p: { ticks: [Object.assign({ row: r.id, what: D.later, client_key: ngUuid(), at: new Date().toISOString() }, r[f] ? { off: true } : { on })] } });
+      if (D.decide) { const x = await leadCall(b, 'agent_outreach_decide', { p_row: r.id, p: Object.assign({ do: D.decide }, D.stop ? { stop: D.stop } : {}) }); if (x) { outMerge([x]); again(); } return; }
+      if (D.box) { const on = b.getAttribute('aria-pressed') === 'true', x = await leadCall(b, 'agent_outreach_mark', { p: { ticks: [Object.assign({ row: r.id, on: outToday() }, outStamp([r]), on ? (D.box === 'came_back' ? { what: 'came_back', off: true } : { what: 'undo' }) : { what: D.box })] } });
+        if (!x) return; const d = (x.done || [])[0] || {}; if (!d.ok) return atBtn(b, d.why || 'Not saved. Try again.', 'err'); outMerge(x.rows); again(); return; }
+      if (D.later) { const f = OUT_KIND.find(k => k[0] === D.later)[2], on = $('#prLaterOn').value || outToday(), x = await leadCall(b, 'agent_outreach_mark', { p: { ticks: [Object.assign({ row: r.id, what: D.later }, outStamp([r]), r[f] ? { off: true } : { on })] } });
         if (!x) return; const d = (x.done || [])[0] || {}; if (!d.ok) return atBtn(b, d.why || 'Not saved. Try again.', 'err'); outMerge(x.rows); again(); return; }
       if (!D.next) return; const p = { do: D.next };
       if (D.next === 'lead' || D.next === 'contact') {
         const typed = $('#prNameTyped') && $('#prNameTyped').value.trim(), nm = val('prName') || typed; if (nm) p.name = nm; const ld = D.next === 'lead' ? val('prLead') : null, pe = val('prPerson');
-        if (ld) p.lead_id = ld; else { if (askP) { if (pe === null) return atBtn(b, 'Tap whether it is one of the people already in People.', 'err'); if (pe) p.contact_id = pe; else p.someone_else = true; } else if (r.contact_id) p.contact_id = r.contact_id;
+        if (ld) p.lead_id = ld; else { if (askP) { if (pe === null) return atBtn(b, 'Tap whether it is one of the people already in People.', 'err'); if (pe) p.contact_id = pe; else p.someone_else = true; } else if (known) p.contact_id = r.contact_id;
           if (D.next === 'lead') { const h = val('prHome'); if (h === '') p.different_home = true; else if (h === 'like') { let rows = null; try { const { data, error } = await sb.from('properties').select('id,address').eq('address', st.homeLike).order('created_at', { ascending: true }).limit(1); if (!error) rows = data || []; } catch (_) { } if (!rows || !rows[0]) return atBtn(b, rows ? 'That record isn\'t there now. Tap "A different home".' : 'Not saved. Check you have signal, then try again.', 'err'); p.property_id = rows[0].id; } else if (h) p.property_id = h; } }
         if (D.next === 'lead') { const s = $('#prStep').value.trim(), on = $('#prStepOn').value; if (s) p.step = s; if (on) p.step_on = on; }
       }
@@ -28127,6 +28164,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const draw = () => { box.innerHTML = `<table class="pr-res" id="prResTbl"><thead><tr><th scope="col">Batch</th><th scope="col">Delivered</th><th scope="col">Replies</th><th scope="col">Leads</th></tr></thead><tbody>${B.map(b => { const on = PR.resOpen === b.id; return `<tr data-res="${esc(b.id)}"><th scope="row"><button type="button" class="btn link" data-resopen="${esc(b.id)}" id="res-${esc(b.id)}" aria-expanded="${on}"><span translate="no">${esc(b.name)}</span></button></th><td>${b.delivered}</td><td>${b.replies}</td><td>${b.leads}</td></tr>${on ? `<tr class="pr-resmore"><td colspan="4"><p class="small">${[outN(b.appointments, 'appointment', 'appointments'), `${b.run} done`, `${b.listed} listed`, `${b.sold} sold`].join(', ')}.${b.came_back ? ` ${b.came_back} came back.` : ''}${b.per100 == null ? '' : ` ${outN(b.per100, 'reply', 'replies')} for every 100.`}</p>${plink('prospecting/batch/' + b.id, 'Open the batch')}</td></tr>` : ''}`; }).join('')}<tr class="pr-all"><th scope="row">All</th><td>${A.delivered}</td><td>${A.replies}</td><td>${A.leads}</td></tr></tbody></table>
         <p class="small" id="prPer100">${A.per100 == null ? '' : `${outN(A.per100, 'reply', 'replies')} for every 100 ${word(k)}. `}Tap a batch for appointments, listings and sales.</p>`;
         $$('[data-resopen]').forEach(b => b.addEventListener('click', () => { PR.resOpen = PR.resOpen === b.dataset.resopen ? null : b.dataset.resopen; draw(); const n = $('#res-' + b.dataset.resopen); if (n) n.focus({ preventScroll: true }); })); }; draw(); };
+    prKeys($('#prRes [role="tablist"]'), b => b.click());
     $$('[data-reskind]').forEach(b => b.addEventListener('click', () => { PR.resKind = b.dataset.reskind; PR.resOpen = null; $$('[data-reskind]').forEach(x => x.setAttribute('aria-selected', String(x === b))); load(); }));
     await load();
   }
@@ -28137,6 +28175,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const h = $('#ppPage h1'); if (!L.length || !h || CUR !== 'people/' + cid || $('#ppStop')) return;
     h.insertAdjacentHTML('afterend', `<p id="ppStop" class="pr-stop"><span class="pill warnp">Do not contact, asked ${esc(outDay(L[0].asked_on))}</span></p>`);
   }
+
+  /* a phone as he typed it: a link to tap only for what is plainly a New Zealand number, so a tap never rings a stranger. Two numbers, each
+     plain, are a link each; an extension or anything else in the way is left as words. Seven digits alone are a Dunedin landline here,
+     because every letter in Prospecting goes to a Dunedin address.
+     TO JOIN with the directory's rules (dirDial, dirTel, dirMailto, just below, on claude/project-thread-cz4yx0), once both are on one branch:
+     delete OUT_NZ and outMailto (use DIR_NZ's dirMailto), make outDial `dirDial(t) || (the seven digit rule)`, and give dirTel the dialler as
+     a second argument (dirTel = (t, dial = dirDial) => ...), so outTel is dirTel(t, outDial). The directory never takes seven digits alone:
+     its people are not all here. */
+  const OUT_NZ = /^0(?:[34679][2-9]\d{6}|21\d{6,8}|2[02-9]\d{7,8}|(?:800|508)\d{6,7})$/;
+  const outDial = t => { if (!/^\s*\+?[\d\s().\u2010-\u2013-]+$/.test(t)) return ''; let d = t.replace(/[^\d+]/g, ''); if (/^[2-9]\d{6}$/.test(d)) return '+643' + d;
+    d = d.replace(/^(?:\+|00)?64(?=0?[2-9]\d{7})0?/, '0'); return OUT_NZ.test(d) ? '+64' + d.slice(1) : ''; };
+  const outTel = t => { const bits = String(t).split(/(\s*(?:[\/,;|&]|\bor\b|\band\b)\s*)/i), nums = bits.map((x, i) => i % 2 ? '' : outDial(x));
+    return nums.every((x, i) => i % 2 || x) ? bits.map((x, i) => i % 2 ? esc(x) : `<a href="tel:${nums[i]}" translate="no">${esc(x)}</a>`).join('') : `<span translate="no">${esc(t)}</span>`; };
+  // the whole of it is the address: a "?" in one never starts a subject or a hidden copy
+  const outMailto = t => 'mailto:' + encodeURIComponent(t).replace(/%40/g, '@');
 
   /* ───────── The directory: Lawyers and Agents, part 1 (onboarding/DIRECTORY-PLAN.md) ─────────
      Tim, 10 December 2026: "The lawyers and competing agents spreadsheets should be available site wide as tables". The records come from the
