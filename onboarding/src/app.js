@@ -11567,14 +11567,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-restore]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_person_restore', { p_contact: b.dataset.restore })) { toast('Brought back.'); viewPortalPeople(); } }));
     if (all.length) {
       const box = $('#pPeople'), WHO = [['all', 'Everyone'], ['lead', 'Leads'], ['contact', 'Contacts'], ['client', 'Clients']];
-      const draw = panel => {
+      // typed: only the search words changed, so the filters, the order, the counts and the tiles already made are kept
+      const tiles = tileKeep(tile, p => p), nobody = TL.peopleNone(); let kept = [], tabs = '', of = 0;
+      const draw = (panel, typed) => {
         if (panel) $('#pPeopleFp').innerHTML = `<div class="p-head"><h2>Filter</h2><button class="btn ghost" type="button" data-tfdone>Done</button></div>
           ${tfRow('How you met', tfPick(st, 'how', [['', 'Any']].concat(TL.SOURCES)))}${tfRow('Tags', tfTags(st, all.flatMap(p => (p.tags || []).map(t => t.name))))}${tfRow('Interested in', tfHome(st, homesOf(all), 'pPeopleHome'))}
           ${tfRow('Date added', tfPick(st, 'added', TL.ADDED))}${tfDates(st)}${tfRow('Suburb', tfSuburb(st, [...new Set(all.flatMap(p => ctx.suburbs(p)))]))}${tfRow('Arrange by', tfPick(st, 'by', TL.PEOPLE_BY))}`;
-        const x = Object.assign({}, ctx, { q }), fits = all.filter(p => TL.peopleFits(p, st, x)).sort(TL.peopleOrder(st.by, ctx, st)), nW = k => all.filter(p => TL.peopleFits(p, Object.assign(TL.peopleNone(), { who: k }), {})).length;
-        const on = !!q.trim() || st.who !== 'all' || TL.panelOn(st, TL.peopleNone).length > 0;
-        $('#pPeopleTop').innerHTML = `<div class="lt-tabs">${WHO.map(([k, t]) => tfChip(st, 'who', k, t, nW(k))).join('')}</div>${tileSaidHTML(fits.length, nW(st.who), 'person', 'people', tfActive(Object.assign({ signs: [], todo: [] }, st)), on)}`;
-        $('#pPeopleOut').innerHTML = fits.length ? `<ul class="lt-grid" id="pPeopleList">${fits.map(tile).join('')}</ul>` : '<p class="small" id="pPeopleNone">No one matches.</p>';
+        if (!typed) { const nW = k => all.filter(p => TL.peopleFits(p, Object.assign(TL.peopleNone(), { who: k }), {})).length; tiles.clear(); of = nW(st.who);
+          kept = all.filter(p => TL.peopleFits(p, st, ctx)).sort(TL.peopleOrder(st.by, ctx, st)); tabs = `<div class="lt-tabs">${WHO.map(([k, t]) => tfChip(st, 'who', k, t, nW(k))).join('')}</div>`; }
+        const fits = q.trim() ? kept.filter(p => TL.peopleFits(p, nobody, { q })) : kept, on = !!q.trim() || st.who !== 'all' || TL.panelOn(st, TL.peopleNone).length > 0;
+        $('#pPeopleTop').innerHTML = tabs + tileSaidHTML(fits.length, of, 'person', 'people', tfActive(Object.assign({ signs: [], todo: [] }, st)), on);
+        if (!fits.length) $('#pPeopleOut').innerHTML = '<p class="small" id="pPeopleNone">No one matches.</p>';
+        else { if (!$('#pPeopleList')) $('#pPeopleOut').innerHTML = '<ul class="lt-grid" id="pPeopleList"></ul>'; tiles.put($('#pPeopleList'), fits); }
         tileThumbs(); };
       tileWire({ box, st, none: TL.peopleNone, key: 'mrePeopleView', q: v => { q = v; }, draw });
       const ids = list => [...new Set(list.filter(okId))];
@@ -11611,7 +11615,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const leadDue = l => !!(l && l.step && l.step.due_at) && nzDayOf(l.step.due_at) <= nzDayOf(Date.now());
   const leadPlace = l => String((l && (l.address || (l.property || {}).address || l.place)) || '').trim() || (l && l.kind === 'buyer' ? 'Buyer' : 'Place not noted');
   const looksLikeAddress = v => /^\s*((flat|unit|lot)\s*)?\d/i.test(String(v || ''));
-  async function leadsLoad() { try { const { data, error } = await sb.rpc('agent_leads'); return !error && Array.isArray(data) ? data.filter(l => okId(l.id)) : []; } catch (_) { return []; } }
+  async function leadsLoad() { try { const { data, error } = await sb.rpc('agent_leads'); if (!error && Array.isArray(data) && data.some(l => 'signs' in l)) leadTellsOn(); return !error && Array.isArray(data) ? data.filter(l => okId(l.id)) : []; } catch (_) { return []; } }
   // a press: "Saving..." under the button while the database works; its own words under the button if it refuses
   async function leadCall(btn, name, args, busy) {
     if (btn) { btn.disabled = true; atBtn(btn, busy || 'Saving...', 'busy'); }
@@ -11681,11 +11685,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return !own ? '<span class="ld-pic gap" aria-hidden="true"></span>'
       : `<label class="ld-pic none file-btn" data-ldpic="${esc(own)}" data-ldlead="${esc(l.id)}" title="Take a photo" aria-label="Take a photo for ${esc(leadPlace(l))}">${CAM_SVG}<input type="file" accept="image/*" capture="environment" data-ldcam="${esc(own)}"></label>`; };
   let LEADS_BY = new Map();   // the goals on the Leads list now, by id (their people and picked card picture)
-  async function leadPicsPaint() {
+  // D: the files already read for this list, while he only types a search; without it they are read now
+  async function leadPicsPaint(D) {
     const slots = $$('#ldRows label[data-ldpic]'); if (!slots.length) return;
     const pids = [...new Set(slots.map(s => s.dataset.ldpic).filter(k => !k.startsWith('c:')))];
     const cids = [...new Set(slots.filter(s => s.dataset.ldpic.startsWith('c:')).flatMap(s => leadCids(LEADS_BY.get(s.dataset.ldlead) || {})))];
-    const [by, byC] = await Promise.all([leadPicsLoad(pids, 'property_id'), leadPicsLoad(cids, 'contact_id')]); if (!$('#ldRows')) return;
+    const [by, byC] = D ? [D.by, D.byC] : await Promise.all([leadPicsLoad(pids, 'property_id'), leadPicsLoad(cids, 'contact_id')]); if (!$('#ldRows')) return;
     $$('#ldRows label[data-ldpic]').forEach(s => { const k = s.dataset.ldpic, l = LEADS_BY.get(s.dataset.ldlead) || {};
       const docs = k.startsWith('c:') ? leadCids(l).flatMap(c => byC.get(c) || []).sort((a, b) => a.created_at < b.created_at ? 1 : -1) : by.get(k);
       const d = leadCardPic(docs, l.card_doc_id); if (!d || s.classList.contains('busy')) return;
@@ -11747,6 +11752,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // on this phone (not the search words); a phone that keeps nothing starts as normal each time.
   const TL = window.TILES;
   const tileStore = (k, st) => { try { if (!st) return localStorage.getItem(k); localStorage.setItem(k, JSON.stringify(st)); } catch (_) { } return null; };
+  // whether this database holds a lead's source and signs (080). Once it has said yes that is remembered here, so New lead asks for them with no signal
+  let LEAD_TELLS = tileStore('mreLeadTells') === 'true';
+  const leadTellsOn = () => { if (!LEAD_TELLS) { LEAD_TELLS = true; tileStore('mreLeadTells', true); } };
   const tfOn = (st, k, v) => Array.isArray(st[k]) ? (v ? st[k].includes(v) : !st[k].length) : st[k] === v;
   const tfChip = (st, k, v, text, n, more) => `<button class="chip lt-chip" type="button" data-tf="${k}" data-v="${esc(v)}" aria-pressed="${tfOn(st, k, v)}"${more || ''}>${text}${n == null ? '' : ` <span class="small">${n}</span>`}</button>`;
   const tfPick = (st, k, list) => list.map(([v, t]) => tfChip(st, k, v, esc(t))).join('');
@@ -11780,9 +11788,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (t('[data-tfclear]')) { const view = P.st.view; Object.assign(P.st, P.none()); if (view) P.st.view = view; P.q(''); const s = $('[data-tfq]', box); if (s) s.value = ''; return done(true); }
       if (t('[data-tffilter]') || t('[data-tfdone]')) { const p = $('.lt-fp', box), f = $('[data-tffilter]', box), open = p.hidden; p.hidden = !open; f.setAttribute('aria-expanded', String(open)); if (!open) { f.focus({ preventScroll: true }); f.scrollIntoView({ block: 'nearest' }); } } });
     box.addEventListener('input', e => { const i = e.target;
-      if (i.matches('[data-tfq]')) { P.q(i.value); return done(); }
-      if (i.matches('[data-tfi]')) { set(i.dataset.tfi, i.value.trim()); done(); } });
+      if (i.matches('[data-tfq]')) { P.q(i.value); return P.draw(false, true); }   // only the search words changed
+      if (i.matches('[data-tfi]')) { set(i.dataset.tfi, i.value.trim()); clearTimeout(tileWire.t); if (i.type === 'text') tileWire.t = setTimeout(() => { if (box.isConnected) done(); }, 120); else done(); } });   // a short pause while he types a street
     done(true);
+  }
+  // the tiles kept while he types, so a key never draws them all again: each is made once, then taken out of the list and put back. html(x) makes
+  // one <li>, key(x) says which it is. clear() when anything but the search words changes, as what the tiles say may have changed too
+  function tileKeep(html, key) {
+    const has = new Map();
+    return { clear: () => has.clear(), put: (ul, list) => {
+      const miss = list.filter(x => !has.has(key(x))), t = document.createElement('template');
+      if (miss.length) { t.innerHTML = miss.map(html).join(''); [...t.content.children].forEach((n, i) => has.set(key(miss[i]), n)); }
+      const want = list.map(x => has.get(key(x))), stay = new Set(want); [...ul.children].forEach(n => { if (!stay.has(n)) n.remove(); });
+      let at = ul.firstChild; want.forEach(n => { if (n === at) at = at.nextSibling; else ul.insertBefore(n, at); }); } };
   }
   // the search box with Filter beside it, and the panel under them
   const tileFindHTML = (id, words, st, q) => `<div class="lt-find no-print"><input type="search" id="${id}Q" data-nodirty data-tfq autocomplete="off" enterkeyhint="search" placeholder="${esc(words)}" aria-label="${esc(words)}" value="${esc(q)}"><button class="btn ghost lt-fbtn" type="button" id="${id}Filter" data-tffilter aria-expanded="false" aria-controls="${id}Fp">Filter</button></div>
@@ -11866,7 +11884,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const adSub = l => { const a = TL.hasAddress(l) ? l.address : looksLikeAddress(l.place) ? l.place : ''; return a ? String(APPR.suburbOf(a) || '').trim() : ''; };
     const subs = [...new Set(all.map(adSub).filter(Boolean))], subBy = new Map(all.map(l => { const s = adSub(l), f = ' ' + String(l.find || l.place || '').toLowerCase().replace(/[^\p{L}\d]+/gu, ' ') + ' '; return [l.id, s ? [s] : TL.hasAddress(l) ? [] : subs.filter(x => f.includes(' ' + x.toLowerCase() + ' '))]; }));
     const L = LEADS = { st, all, rsBy, docs: null, fresh: new Map(), q: q0, moves: null, ctx: { q: '', suburbs: l => subBy.get(l.id) || [], photo: l => LEADS.fresh.has(leadOwnKey(l)) || !!leadTilePic(l, LEADS.docs) } };
-    const only = part => Object.assign(TL.leadNone(), part), tilesOf = (s, skip) => { const x = Object.assign({}, L.ctx, { q: s === st ? L.q : '' }), scope = l => TL.leadFits(l, only({ show: s.show }), {}); return TL.leadTiles(all, all.filter(l => TL.leadFits(l, s, x, skip)), TL.leadOrder(s.by, L.ctx), scope); };
+    const only = part => Object.assign(TL.leadNone(), part), any = only({ show: 'all' }), keepOf = s => all.filter(l => TL.leadFits(l, s, L.ctx));   // without the search words (L.ctx.q stays empty)
+    const tilesOf = (s, keep) => { const shows = only({ show: s.show }); return TL.leadTiles(all, keep || keepOf(s), TL.leadOrder(s.by, L.ctx), l => TL.leadFits(l, shows, {})); };
     const stepLine = l => `<span class="small ld-step${leadDue(l) ? ' due' : ''}">${leadStepTxt(l)}</span>`;
     const livesLine = l => { const f = rsBy.get(l.id), t = f ? rsLivesHTML(f.lives, f.looked_at) : ''; return t ? `<span class="small ld-lives">${t}</span>` : ''; };
     // Lead photos part 1: the picture slot first, then the goal's lines as they were
@@ -11880,30 +11899,35 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const box = $('#ldList');
     // the source row, the kind chips with the Tiles or List switch, and what is on. A source's count is its tiles under the kind chosen,
     // a kind's its tiles under the source chosen; search and the filters don't move them ("2 of 9 match")
+    // typed: only the search words changed, so the filters, the counts and the tiles already made are kept
+    const tiles = tileKeep(leadTileHTML, c => c.goals.map(g => g.id).join()), rows = tileKeep(card, c => c.goals.map(g => g.id).join()); let kept = [], base = 0;
+    const drawTyped = () => { const shown = tilesOf(st, L.q.trim() ? kept.filter(l => TL.leadFits(l, any, { q: L.q })) : kept), on = !!L.q.trim() || TL.panelOn(st, TL.leadNone).length > 0 || !!st.src || st.tab !== 'all';
+      $('#ldSaid').innerHTML = tileSaidHTML(shown.length, base, 'lead', 'leads', tfActive(st), on); return shown; };
     const drawTop = () => { const row = $('#ldSrc'), left = row ? row.scrollLeft : 0, count = part => tilesOf(only(Object.assign({ show: st.show }, part))).length;
       const inSrc = k => count({ tab: st.tab, src: k }), inTab = k => count({ src: st.src, tab: k }) + (k === 'report' && (!st.src || st.src === 'sales_report') ? rsWait.length : 0);
       const used = TL.SOURCES.filter(([k]) => k === st.src || all.some(l => TL.sourceOf(l) === k && TL.leadFits(l, only({ show: st.show }), {})));
       const kinds = [['seller', 'Selling'], ['buyer', 'Buying']].concat(hasRS ? [['report', 'Sales report']] : []);
-      const shown = tilesOf(st), base = tilesOf(only({ show: st.show, src: st.src, tab: st.tab })), on = !!L.q.trim() || TL.panelOn(st, TL.leadNone).length > 0 || !!st.src || st.tab !== 'all';
+      kept = keepOf(st); base = count({ src: st.src, tab: st.tab }); tiles.clear(); rows.clear();
       $('#ldTop').innerHTML = `${used.length ? `<p class="lt-k" id="ldSrcK">Where they came from</p><div class="lt-scroll" id="ldSrc" role="group" aria-labelledby="ldSrcK">${tfChip(st, 'src', '', 'All', inSrc(''))}${used.map(([k, t]) => tfChip(st, 'src', k, esc(t), inSrc(k))).join('')}</div>` : ''}
-        <div class="lt-tabs ld-tabs">${kinds.map(([k, t]) => tfChip(st, 'tab', k, t, inTab(k), ` data-ldtab="${k}"`)).join('')}<span class="lt-sw" role="group" aria-label="How they show">${tfChip(st, 'view', 'tiles', 'Tiles')}${tfChip(st, 'view', 'list', 'List')}</span></div>
-        ${tileSaidHTML(shown.length, base.length, 'lead', 'leads', tfActive(st), on)}`;
-      const now = $('#ldSrc'); if (now) now.scrollLeft = left; return shown; };
+        <div class="lt-tabs ld-tabs">${kinds.map(([k, t]) => tfChip(st, 'tab', k, t, inTab(k), ` data-ldtab="${k}"`)).join('')}<span class="lt-sw" role="group" aria-label="How they show">${tfChip(st, 'view', 'tiles', 'Tiles')}${tfChip(st, 'view', 'list', 'List')}</span></div><div id="ldSaid"></div>`;
+      const now = $('#ldSrc'); if (now) now.scrollLeft = left; return drawTyped(); };
     const drawPanel = () => { $('#ldFp').innerHTML = `<div class="p-head"><h2>Filter</h2><button class="btn ghost" type="button" data-tfdone>Done</button></div>
       ${tfRow('Show', tfPick(st, 'show', [['open', 'Open'], ['closed', 'Closed'], ['all', 'All']]))}${tfRow('Starts from', tfPick(st, 'start', [['', 'Any']].concat(TL.STARTS)))}${tfRow('Tipped off by', tfPick(st, 'signs', [['', 'Any sign']].concat(TL.SIGNS)))}
       ${tfRow('Still to find', tfPick(st, 'todo', TL.TODO))}${tfRow('Date added', tfPick(st, 'added', TL.ADDED))}${tfDates(st)}${tfRow('Tags', tfTags(st, all.flatMap(l => (l.tags || []).map(t => t.name))))}
       ${tfRow('Interested in', tfHome(st, homesOf(all), 'ldHome'))}${tfRow('Suburb', tfSuburb(st, subs))}${tfRow('Arrange by', tfPick(st, 'by', TL.LEAD_BY))}`; };
-    const drawOut = shown => { const none = !all.length || (!L.q.trim() && !st.src && !TL.panelOn(st, TL.leadNone).length), out = [];
-      if (st.view === 'tiles') { if (shown.length) out.push(`<ul class="lt-grid" id="ldRows">${shown.map(leadTileHTML).join('')}</ul>`); }
-      else { const open = shown.map(c => Object.assign({}, c, { goals: c.goals.filter(TL.isOpen) })).filter(c => c.goals.length), done = shown.flatMap(c => c.goals.filter(g => !TL.isOpen(g)));
-        if (open.length) out.push(`<div class="card tight"><ul class="needs ld-rows" id="ldRows">${open.map(card).join('')}</ul></div>`);
+    const drawOut = (shown, typed) => { const none = !all.length || (!L.q.trim() && !st.src && !TL.panelOn(st, TL.leadNone).length), out = [], pics = st.view === 'tiles';
+      const open = pics ? shown : shown.map(c => Object.assign({}, c, { goals: c.goals.filter(TL.isOpen) })).filter(c => c.goals.length), done = pics ? [] : shown.flatMap(c => c.goals.filter(g => !TL.isOpen(g)));
+      const fill = () => { if (open.length) (pics ? tiles : rows).put($('#ldRows'), open); if (pics) tileThumbs(); else leadPicsPaint(typed && L.docs); };
+      if (typed && open.length && $('#ldRows') && !done.length && !$('#ldClosed')) return fill();
+      if (pics) { if (open.length) out.push('<ul class="lt-grid" id="ldRows"></ul>'); }
+      else {
+        if (open.length) out.push('<div class="card tight"><ul class="needs ld-rows" id="ldRows"></ul></div>');
         if (done.length) out.push(`<div class="card tight" id="ldClosed"><h2 class="ld-rshead">Closed, and now property files <span class="small">${done.length}</span></h2><ul class="needs">${done.map(closedRow).join('')}</ul></div>`); }
       if (!shown.length && st.tab !== 'report') out.push(`<div class="card note tight"><p class="small" style="margin:0">${none ? (st.tab === 'buyer' ? 'No buyers yet.' : st.tab === 'seller' ? 'No sellers yet.' : 'No leads yet.') + ' Capture one with + New.' : 'No leads match.'}</p></div>`);
       if (st.tab === 'report') { out.push(rsReportPartHTML(rsWait, L.moves || []));
         if (!L.moves) { L.moves = []; rsGet('agent_report_moves').then(m => { L.moves = m; if (LEADS === L && st.tab === 'report' && box.isConnected) draw(); }); } }
-      $('#ldOut').innerHTML = out.join('');
-      if (st.view === 'tiles') tileThumbs(); else leadPicsPaint(); };
-    const draw = panel => { if (panel) drawPanel(); drawOut(drawTop()); };
+      $('#ldOut').innerHTML = out.join(''); fill(); };
+    const draw = (panel, typed) => { if (panel) drawPanel(); drawOut(typed ? drawTyped() : drawTop(), typed); };
     const docsIn = async () => { const [by, byC] = await Promise.all([leadPicsLoad([...new Set(all.map(l => l.property_id).filter(okId))], 'property_id'), leadPicsLoad([...new Set(all.flatMap(leadCids))], 'contact_id')]);
       if (LEADS !== L || !box.isConnected) return; L.docs = { by, byC }; if (st.view === 'tiles' || st.todo.length) draw(); };   // the List view reads its own small pictures
     tileWire({ box, st, none: TL.leadNone, key: 'mreLeadsView', q: v => { L.q = v; }, draw });
@@ -11919,7 +11943,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // 063: on a buyer's goal ('c:<person>') the photo is filed with the person to connect with first
       const r = await rqAdd(files, pid.startsWith('c:') ? { cid: pid.slice(2), kind: 'Photo' } : { pid, kind: 'Photo' }), it = r && r.keys.length ? RQ.items.get(r.keys[0]) : null, th = it ? rqThumb(it) : '';
       if (th) L.fresh.set(pid, th);   // stays on the tile while he searches and filters
-      if (!slot.isConnected) return;
+      if (!box.isConnected) return;   // a tile a search has taken out of the list is put back later, so it is painted too
       if (th) slot.outerHTML = `<img class="${slot.classList.contains('lt-cam') ? 'lt-img' : 'ld-pic'}" data-ldpic="${esc(pid)}" src="${esc(th)}" alt="">`; else { slot.classList.remove('busy'); if (r && r.added) { if (st.view === 'tiles') docsIn(); else leadPicsPaint(); } }
       if (r && r.added && navigator.onLine === false) toast('Kept on this phone. It sends by itself when the signal returns.');
     });
@@ -11952,8 +11976,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <label class="f" for="ldPlace" id="ldPlaceL"></label><input type="text" id="ldPlace" maxlength="300" autocomplete="off">
       <p class="small" id="ldNoSig"${navigator.onLine === false || OFF.on ? '' : ' hidden'}>No signal. Matches are checked when it sends.</p>
       <div id="ldMatches"></div><p class="small ld-was" id="ldWasFile" hidden></p>
-      <p class="lt-k">Where it came from</p>${chips('data-ldsrc', TL.SOURCES.filter(x => x[0] !== 'sales_report'), 'Where it came from')}
-      <div id="ldSignRow"><p class="lt-k">What tipped you off <span class="ln-any">(tap any)</span></p>${chips('data-ldsign', TL.SIGNS, 'What tipped you off')}</div>
+      <div id="ldSrcRow" hidden><p class="lt-k">Where it came from</p>${chips('data-ldsrc', TL.SOURCES.filter(x => x[0] !== 'sales_report'), 'Where it came from')}</div>
+      <div id="ldSignRow" hidden><p class="lt-k">What tipped you off <span class="ln-any">(tap any)</span></p>${chips('data-ldsign', TL.SIGNS, 'What tipped you off')}</div>
       <label class="f" for="ldNotes">A line of detail <span class="opt">(optional)</span></label><textarea id="ldNotes" rows="2" maxlength="20000"></textarea>
       <label class="f" for="ldLink">Link to the post or listing <span class="opt">(optional)</span></label><input type="url" id="ldLink" maxlength="1000" inputmode="url" placeholder="https://">
       <p class="small" id="ldBuyerNote" hidden>A buyer has no property yet, so a photo is filed with the person: add their name. Paste their words in the detail.</p>
@@ -11976,14 +12000,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $('#ldKindRow').hidden = !per; if (!per && kind() === 'buyer') $('input[name="ldKind"][value="seller"]').checked = true;
       $('#ldPlaceL').innerHTML = per ? 'Their place, or where they are looking <span class="opt">(if you know)</span>' : s === 'property' ? 'Address, or as much as you know' : 'Describe it';
       $('#ldPlace').placeholder = s === 'description' ? 'The house over the road, next to the chapel' : '12 Sample Place, Kenmure, or just Kenmure'; pressed(); forKind(); };
-    const forKind = () => { const b = kind() === 'buyer'; $('#ldBuyerNote').hidden = !b; $('#ldSignRow').hidden = b; $('#ldMatches').hidden = b || start === 'description'; };
+    const forKind = () => { const b = kind() === 'buyer'; $('#ldBuyerNote').hidden = !b; $('#ldSrcRow').hidden = !LEAD_TELLS; $('#ldSignRow').hidden = b || !LEAD_TELLS; $('#ldMatches').hidden = b || start === 'description'; };
     $('#ldNew').addEventListener('click', e => { const b = e.target.closest('[data-ldfrom],[data-ldsrc],[data-ldsign]'); if (!b) return; leaveKept(); JDIRTY = true;
       if (b.dataset.ldfrom) { setStart(b.dataset.ldfrom); return wasFile(); }
       if (b.dataset.ldsrc) src = src === b.dataset.ldsrc ? '' : b.dataset.ldsrc; else { const k = b.dataset.ldsign; signs = signs.includes(k) ? signs.filter(x => x !== k) : signs.concat(k); } pressed(); });
-    let shotUrl = '';
+    // whether the photo can be read, looked at as soon as it is chosen by the same rules it is filed by: '' when it can, else why not
+    let shotUrl = '', shotRead = null;
+    const setShot = f => { shot = f || null; shotRead = shot ? rqPrepare(shot, { pid: null, kind: leadShotKind(shot) }).then(() => '', e => e.message || 'This picture couldn\'t be read.') : null; shotPaint(); };
     const shotPaint = () => { const im = $('#ldShotPic'); if (shotUrl) { try { URL.revokeObjectURL(shotUrl); } catch (_) { } shotUrl = ''; } if (shot) { try { shotUrl = URL.createObjectURL(shot); } catch (_) { } }
       im.hidden = !shotUrl; if (shotUrl) im.src = shotUrl; else im.removeAttribute('src'); $('#ldShotBox').classList.toggle('has', !!shot); $('#ldShotT').textContent = shot ? 'Change it' : 'Take or add a photo'; $('#ldShotOpt').hidden = !!shot; $('#ldShotName').textContent = shot ? shot.name : ''; $('#ldShotOff').hidden = !shot; };
-    $('#ldShotOff').addEventListener('click', () => { shot = null; $('#ldShot').value = ''; shotPaint(); });
+    $('#ldShotOff').addEventListener('click', () => { $('#ldShot').value = ''; setShot(null); });
     // the same matching as the later save and the Appraisal and address flow: an exact or loose match is offered, and a second record is
     // saved only after "It's a different property"
     const po = { input: $('#ldPlace'), box: $('#ldMatches'), props: [], attr: 'ld-prop', pick: 'Use this one', differId: 'ldDiffer',
@@ -12002,7 +12028,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // The kept card keeps its own copy of the screenshot. From then on nothing he types or picks is cleared: his first input on any
     // field turns Save back on and removes only the kept card. A screenshot is never uploaded onto a property file.
     let keptView = false;
-    const clearForm = () => { shot = null; chosen = null; src = ''; signs = []; $('#ldShot').value = ''; shotPaint(); pressed();
+    const clearForm = () => { chosen = null; src = ''; signs = []; $('#ldShot').value = ''; setShot(null); pressed();
       ['ldPlace', 'ldNotes', 'ldLink', 'ldName', 'ldEmail', 'ldPhone', 'ldSocial', 'ldSocialL', 'ldWhere', 'ldFrom', 'ldTold'].forEach(i => { $('#' + i).value = ''; }); const g = $('input[name="ldGot"][value="given"]'); if (g) g.checked = true;
       forceDiff = false; refRow.style.display = 'none'; wasFile(); pick.draw(); };
     const leaveKept = () => { if (!keptView) return; keptView = false; const k = $('#ldShotKept'); if (k) k.remove(); $('#ldSave').disabled = false; };
@@ -12024,15 +12050,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (okId(q.property_id)) chosen = q.property_id;
       fromCap = from.key;
       const it = from.shot ? RQ.items.get(from.shot) : null;
-      if (it && it.blob) { try { shot = new File([it.blob], it.name || 'screenshot', { type: it.mime }); shotPaint(); } catch (_) { } }
+      if (it && it.blob) { try { setShot(new File([it.blob], it.name || 'screenshot', { type: it.mime })); } catch (_) { } }
     } else setStart('property');
+    // a database without 080 has nowhere to keep a source or signs, so they are not asked for; until it has said yes once on this phone, it is asked
+    const askTells = async () => { if (LEAD_TELLS || OFF.on || navigator.onLine === false) return; try { const { data, error } = await sb.rpc('agent_tags'); if (!error && Array.isArray(data)) { leadTellsOn(); if ($('#ldSrcRow')) forKind(); } } catch (_) { } };
+    askTells(); window.addEventListener('online', () => { if ($('#ldSrcRow')) askTells(); });
     (async () => {
       if (!(await readProps()) && (OFF.on || navigator.onLine === false)) return;   // 060: no signal, nothing to read
       removed = (await shelfRows('property')).filter(s => s.state === 'removed' && !shelfDue(s) && String((s.kept || {}).address || '').trim());
       if ($('#ldNew')) { pick.draw(); wasFile(); }
     })();
     $$('input[name="ldKind"]').forEach(r => r.addEventListener('change', forKind));
-    $('#ldShot').addEventListener('change', () => { shot = ($('#ldShot').files || [])[0] || null; shotPaint(); });
+    $('#ldShot').addEventListener('change', () => setShot(($('#ldShot').files || [])[0]));
     $('#ldSave').addEventListener('click', async () => {
       const b = $('#ldSave'), v = $('#ldPlace').value.replace(/\s+/g, ' ').trim(), k = kind();
       const p = { kind: k, notes: $('#ldNotes').value.trim(), link: $('#ldLink').value.trim(), came_from: $('#ldFrom').value.trim(), told_by: $('#ldTold').value.trim(),
@@ -12043,9 +12072,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       else if (k === 'seller' && start !== 'description' && looksLikeAddress(v)) { const st = pick.state(), blk = forceDiff && !st.exact ? null : addrPickerBlock(st); if (blk) return atBtn(b, blk, 'err'); p.address = v; if (st.differ || forceDiff) p.different = true; }
       else p.place = v;
       if (p.link && !/^https?:\/\//i.test(p.link)) return atBtn(b, 'A link starts with https://', 'err');
-      if (k === 'buyer' && shot && ![p.name, p.email, p.phone, p.social].some(Boolean)) return atBtn(b, 'Add their name, so the photo can be filed with them, or take the photo off.', 'err');
+      // a photo that can't be read is never what a lead is saved on: with nothing else typed nothing is saved and the form stays; with something
+      // typed the lead is saved without it, and he is told (pic: the photo that goes with this save)
+      const told = p.property_id || p.address || [p.place, p.notes, p.link, p.name, p.email, p.phone, p.social].some(Boolean); let pic = shot, lost = '';
+      if (pic) { b.disabled = true; atBtn(b, 'Looking at the photo...', 'busy'); lost = await shotRead; b.disabled = false; if (!b.isConnected) return; atBtn(b, ''); if (lost) pic = null; }
+      if (lost && !told) return atBtn(b, `Not saved. ${lost} Choose another photo, or type a line about it.`, 'err');
+      const lostSay = lost ? `The photo was not kept. ${lost}` : '';
+      if (k === 'buyer' && pic && ![p.name, p.email, p.phone, p.social].some(Boolean)) return atBtn(b, 'Add their name, so the photo can be filed with them, or take the photo off.', 'err');
       // 080: a photo is enough to start with (Tim: "The image often forms the most identifiable part of the profile until I explore more")
-      if (k === 'seller' && shot && !p.property_id && !p.address && ![p.place, p.notes, p.link, p.name, p.email, p.phone, p.social].some(Boolean)) p.place = `Photo taken ${new Date().toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', timeZone: 'Pacific/Auckland' })}`;
+      if (k === 'seller' && pic && !told) p.place = `Photo taken ${new Date().toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', timeZone: 'Pacific/Auckland' })}`;
       // 060: a fresh key made on this phone for every Save: sent again (after a lost reply, or kept and sent later) it is the same lead
       // (after the review) a capture back from the phone ("Open it") keeps ITS key: if its first send had in fact saved (an answer that
       // was not a lost signal, after the database had finished), this Save is that same lead, never a second one
@@ -12053,11 +12088,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const keepIt = async () => {
         b.disabled = true; atBtn(b, 'Keeping it on this phone...', 'busy');
         const old = fromCap ? CAP.mem.get(fromCap) : null;
-        let c; try { c = await capKeep(p, shot, v || p.name || p.notes.slice(0, 60) || p.place, start); }   // the same key: it takes the old record's place
+        let c; try { c = await capKeep(p, pic, v || p.name || p.notes.slice(0, 60) || p.place, start); }   // the same key: it takes the old record's place
         catch (e) { b.disabled = false; return atBtn(b, 'Not kept: ' + ((e && e.message) || 'something went wrong') + '. Everything you typed is still here.', 'err'); }
         if (fromCap) { if (old && old.shot && old.shot !== c.shot) capShotGone(old.shot, fromCap); fromCap = null; const fc = $('#ldFromCap'); if (fc) fc.remove(); }
         b.disabled = false; JDIRTY = false; clearForm(); capPaint();
-        atBtn(b, 'Kept on this phone. It saves by itself when the signal returns. Ready for the next one.', 'ok'); $('#ldPlace').focus();
+        atBtn(b, ['Kept on this phone. It saves by itself when the signal returns.', lostSay, 'Ready for the next one.'].filter(Boolean).join(' '), lost ? 'err' : 'ok'); $('#ldPlace').focus();
       };
       if (navigator.onLine === false || OFF.on) return keepIt();
       const r = await leadCall(b, 'agent_lead_create', { p });
@@ -12070,7 +12105,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       }
       if (!r || !okId(r.id)) return;
       // (third review) quick capture never writes onto a property file: at a file's address the screenshot stays here, with where to add it
-      if (shot && r.file && okId(r.property_id)) {
+      if (pic && r.file && okId(r.property_id)) {
         JDIRTY = false; b.disabled = true; atBtn(b, ''); $('#ldRefDiffRow').style.display = 'none'; keptView = true;
         const box = document.createElement('div'); box.className = 'card okc tight'; box.id = 'ldShotKept';
         box.innerHTML = `<p class="small" style="margin:0 0 6px">Lead saved. This address is a property file, so the ${leadShotKind(shot) === 'Photo' ? 'photo' : 'screenshot'} stays here: add it on the file if you want it kept. ${plink('properties/' + r.property_id, 'Open the property file')} · ${plink('leads/' + r.id, 'Open the lead')}</p><img alt="Your ${leadShotKind(shot) === 'Photo' ? 'photo' : 'screenshot'}" style="max-width:100%;max-height:240px;border-radius:8px" src="${URL.createObjectURL(shot)}"><div id="ldCapDoubt"></div>`;
@@ -12078,10 +12113,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (r.person && r.person.doubt_contact) (async () => { try { const { data } = await sb.rpc('agent_lead_get', { p_id: r.id }); const q = (data && data.doubts) || [], el = $('#ldCapDoubt'); if (!el || !q.length) return; el.innerHTML = q.map(doubtRowHTML).join(''); doubtWire(el, m => { el.innerHTML = `<p class="small">${esc(m)}</p>`; }); } catch (_) { } })();
         b.closest('.toolbar').after(box); clearForm(); $('#ldPlace').focus(); return;
       }
-      if (shot && okId(r.property_id)) rqAdd([shot], { pid: r.property_id, kind: leadShotKind(shot) });   // the one store, on the lead's property; it uploads by itself
-      else if (shot && k === 'buyer' && r.person && okId(r.person.contact_id)) rqAdd([shot], { cid: r.person.contact_id, kind: leadShotKind(shot) });   // 080: a buyer's goes with the person
+      if (pic && okId(r.property_id)) rqAdd([pic], { pid: r.property_id, kind: leadShotKind(pic) });   // the one store, on the lead's property; it uploads by itself
+      else if (pic && k === 'buyer' && r.person && okId(r.person.contact_id)) rqAdd([pic], { cid: r.person.contact_id, kind: leadShotKind(pic) });   // 080: a buyer's goes with the person
       const kept = r.person && r.person.kept_found, again = !!r.already_saved;
       JDIRTY = false; setAddr('leads/' + r.id, 'replace'); viewLead(r.id).then(() => { if (!$('#ldPage')) return;
+        if (lost) $('#ldPage .ld-sub').insertAdjacentHTML('afterend', `<div class="card warnc tight" id="ldPhotoLost" role="status"><p class="small" style="margin:0">Lead saved. ${esc(lostSay)} You can add another here.</p></div>`);
         if (again) toast('This capture had already saved, so this is that lead. Any change you made just now is not on it: change it here.');
         else if (kept) toast('You already have this as found. It stays found until you mark it given.');
         else if (r.person && r.person.doubt_contact) toast('Saved. They may be someone you already had: answer "Same person?" on this lead.'); });
@@ -12780,20 +12816,41 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function leadAboutWire(d) {
     const box = $('#ldAbout'); if (!box) return;
     const openAt = (fold, field) => { const f = $(fold); if (!f) return; f.open = true; f.scrollIntoView({ block: 'center' }); const n = $(field); if (n) n.focus({ preventScroll: true }); };
-    box.addEventListener('click', async e => { const pen = e.target.closest('[data-lapen]'), b = e.target.closest('[data-la]');
+    // Every tap counts: the chips change at once, one save goes at a time, and taps made meanwhile go after it as one newest state. show: what the
+    // chips say; known: what the database last said it holds; unsure: sent, but no answer came, so sent again whatever it looks like. A save that
+    // fails (with nothing newer to send) asks the database what it holds, as a reply can be lost after saving, and the chips go back to that
+    const show = { source: TL.sourceOf(d), signs: (d.signs || []).slice() }, known = { source: show.source, signs: show.signs.slice() }, unsure = new Set(), differ = k => String(show[k]) !== String(known[k]);
+    let last = null, again = false, saving = null;
+    const take = r => { if (!r || !('signs' in r)) return false; d.source = r.source || null; d.signs = r.signs || []; known.source = TL.sourceOf(d); known.signs = d.signs.slice(); unsure.clear(); return true; };
+    const paint = () => { if (!box.isConnected) return; const src = show.source || (TL.isReport(d) ? 'sales_report' : ''); $('#laSrcV').innerHTML = leadSourceTxt(Object.assign({}, d, { source: src || null })); const v = $('#laSignsV'); if (v) v.innerHTML = leadSignsTxt(show.signs);
+      $$('[data-la]', box).forEach(x => x.setAttribute('aria-pressed', String(x.dataset.la === 'source' ? x.dataset.v === src : show.signs.includes(x.dataset.v)))); };
+    const back = () => { show.source = known.source; show.signs = known.signs.slice(); paint(); };
+    const say = (msg, kind) => { if (box.isConnected) atBtn(last, msg, kind); else if (kind === 'err') toast(msg, 'err'); };
+    const save = async () => { for (;;) {
+      again = false; const p = {}; ['source', 'signs'].forEach(k => { if (unsure.has(k) || differ(k)) p[k] = Array.isArray(show[k]) ? show[k].slice() : show[k]; });
+      if (!Object.keys(p).length) return say('Saved.', 'ok');   // tapped on and off again: it holds that already
+      const r = await leadCall(null, 'agent_lead_save', { p_id: d.id, p }), err = leadCall.last;
+      if (r) { if (!take(r)) Object.assign(known, p); if (again) continue; back(); return say('Saved.', 'ok'); }
+      Object.keys(p).forEach(k => unsure.add(k)); if (again) continue;
+      let held = null; try { const { data, error } = await sb.rpc('agent_lead_get', { p_id: d.id }); if (!error && data) held = data; } catch (_) { }
+      if (again) continue;
+      if (take(held) && !differ('source') && !differ('signs')) { back(); return say('Saved.', 'ok'); }   // only the reply was lost
+      unsure.clear(); back(); return say(`${netErr(err) ? 'Not saved. Check you have signal, then try again.' : (err && err.message) || 'Not saved. Try again.'} These are back to what is saved.`, 'err');
+    } };
+    box.addEventListener('click', e => { const pen = e.target.closest('[data-lapen]'), b = e.target.closest('[data-la]');
       if (e.target.closest('#laAddrGo')) return openAt('#ldAddrFold', '#ldAddr'); if (e.target.closest('#laOwnerGo')) return openAt('#ldAddP', '#ldPName');
       if (pen) { const ed = $('#laEd-' + pen.dataset.lapen), on = ed.hidden; ed.hidden = !on; pen.setAttribute('aria-expanded', String(on)); return; }
       if (!b) return;
-      const key = b.dataset.la, v = b.dataset.v, was = key === 'source' ? TL.sourceOf(d) : (d.signs || []);
-      const now = key === 'source' ? (was === v ? '' : v) : was.includes(v) ? was.filter(x => x !== v) : was.concat(v);
-      const r = await leadCall(b, 'agent_lead_save', { p_id: d.id, p: { [key]: now } }); if (!r || !box.isConnected) return;
-      if (key === 'source') { d.source = now || (TL.isReport(d) ? 'sales_report' : null); $('#laSrcV').innerHTML = leadSourceTxt(d); } else { d.signs = TL.SIGNS.map(x => x[0]).filter(k => now.includes(k)); $('#laSignsV').innerHTML = leadSignsTxt(d.signs); }
-      $$(`[data-la="${key}"]`, box).forEach(x => x.setAttribute('aria-pressed', String(key === 'source' ? x.dataset.v === d.source : d.signs.includes(x.dataset.v)))); atBtn(b, 'Saved.', 'ok'); });
+      const v = b.dataset.v; if (b.dataset.la === 'source') show.source = show.source === v ? '' : v; else show.signs = TL.SIGNS.map(x => x[0]).filter(k => (k === v) !== show.signs.includes(k));
+      if (last && last !== b) atBtn(last, ''); last = b; paint(); atBtn(b, 'Saving...', 'busy'); again = true;
+      if (!saving) { saving = save().finally(() => { saving = null; LA_SAVES.delete(d.id); }); LA_SAVES.set(d.id, saving); } });
   }
+  const LA_SAVES = new Map();   // the saves of a lead's source and signs under way, by lead, so its page is never read again before they land
   // a lead's page: the status and what to do next at the top, the sighting, the property half and the person half
   async function viewLead(id, msg) {
     header('Lead', '', 0); actions(false);
     if (!msg) main().innerHTML = '<div class="loading">Loading...</div>';
+    if (LA_SAVES.has(id)) await LA_SAVES.get(id);
     let d = null; try { const { data, error } = await sb.rpc('agent_lead_get', { p_id: id }); if (!error && data) d = data; } catch (_) { }
     if (!d) return viewPortalMissing();
     // 068: a lead from the Dunedin Sales Report: what they gave and did there (the tick and its words, where they came in, the suburbs

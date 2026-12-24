@@ -76,7 +76,8 @@
   // goal the page has; keep: the ones that stay. A tile shows the first that stays, and counts the person's others in the same state
   function leadTiles(all, keep, order, scope) { const by = new Map(), out = [], key = l => l.contact_id || 'lead:' + l.id;
     keep.forEach(l => { const k = key(l); let c = by.get(k); if (!c) { c = { key: k, cid: l.contact_id || null, name: l.name, rel: l.relationship, goals: [], more: 0 }; by.set(k, c); out.push(c); } c.goals.push(l); });
-    out.forEach(c => { c.goals.sort((a, b) => (isOpen(a) ? 0 : 1) - (isOpen(b) ? 0 : 1) || order(a, b)); c.main = c.goals[0]; c.all = all.filter(l => key(l) === c.key && (!scope || scope(l))); c.more = Math.max(0, c.all.length - 1); });
+    all.forEach(l => { const c = by.get(key(l)); if (c && (!scope || scope(l))) (c.all ||= []).push(l); });   // read once, however many tiles there are
+    out.forEach(c => { c.goals.sort((a, b) => (isOpen(a) ? 0 : 1) - (isOpen(b) ? 0 : 1) || order(a, b)); c.main = c.goals[0]; c.all ||= []; c.more = Math.max(0, c.all.length - 1); });
     return out.sort((a, b) => order(a.main, b.main)); }
   // the tasks on a tile, each counted once however many of its goals it shows on
   const tileTasks = goals => ({ open: new Set(goals.flatMap(g => g.task_ids || [])).size, late: new Set(goals.flatMap(g => g.task_late_ids || [])).size });
