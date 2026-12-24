@@ -3616,6 +3616,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (q.error || !q.data) { fail(q.error, false); break; }
         r = buyRead(pid); BUYD.wordsSent(r, k, w.v, q.data); buyWrite(r); BUY.off[pid] = false; if (r.words[k] && r.words[k].other !== undefined) state = 'stale';
       }
+      if (state === 'ok' && BUY.cur && BUY.cur.pid === pid) BUY.cur.old = false;
     } finally { delete BUY.running[pid]; done(); }
     if (state === 'stale' && BUY.cur && BUY.cur.pid === pid) buyDraw(); else buyPaint();
     return state;
@@ -3625,17 +3626,20 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!IS_AGENT) return; const pre = buyKey(''), ids = [];
     try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(pre)) ids.push(k.slice(pre.length)); } } catch (_) { }
     ids.forEach(pid => { const r = okId(pid) && buyRead(pid); if (r && BUYD.pending(r) && !r.err && !r.stale) buyFlush(pid); });
+    // the page opened from the copy kept here: read again once there is signal (never while he is typing)
+    const V = BUY.cur; if (V && V.old && V.drawn && !fvOffline() && !buyTyping(V)) bgRpc('agent_buyers_get', { p_property: V.pid }).then(({ data }) => { if (!data || BUY.cur !== V || buyTyping(V)) return; buyWrite(BUYD.read(buyRead(V.pid) || BUYD.recNew(V.pid), data)); V.old = false; BUY.off[V.pid] = false; buyDraw(); }, () => { });
   }
+  const buyTyping = V => V.host.contains(document.activeElement) && /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName);
   if (PORTAL) { window.addEventListener('online', buySyncAll); setInterval(buySyncAll, 20000);
     // the same page open in another tab on this device shares one record: what was typed there shows here, unless he is typing here
-    window.addEventListener('storage', e => { const V = BUY.cur; if (!V || e.key !== buyKey(V.pid)) return; if (V.host.contains(document.activeElement) && /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName)) buyPaint(); else buyDraw(); }); }
+    window.addEventListener('storage', e => { const V = BUY.cur; if (!V || e.key !== buyKey(V.pid)) return; if (buyTyping(V)) buyPaint(); else buyDraw(); }); }
   function buyState(pid) {
     const r = buyRead(pid), V = BUY.cur; if (!r) return ['ok', ''];
     if (r.stale || Object.values(r.words).some(w => w.other !== undefined)) return ['err', 'Not saved: this was changed on another device. See below.'];
     if (r.err) return ['err', 'Not saved: ' + r.err];
     const noSig = BUY.off[pid] || fvOffline();
     if (BUYD.pending(r)) return noSig && !BUY.running[pid] ? ['wait', BUY.mem[buyKey(pid)] ? 'Not saved yet: no signal, and this browser can\'t keep a copy. Leave this page open until it saves.' : 'Not saved yet: no signal. It is kept on this device and saves by itself when the signal returns.'] : ['busy', 'Saving...'];
-    return V && V.old ? ['wait', 'No signal. This is the copy kept on this device.'] : ['ok', r.server && r.server.version ? 'Saved' : 'Nothing written yet'];
+    return V && V.old ? ['wait', 'No signal. This is the copy kept on this device.'] : ['ok', r.server && (r.server.version || (r.server.words || []).length) ? 'Saved' : 'Nothing written yet'];
   }
   // the parts that follow the typing without redrawing the page: the state, each fold's answer, and the notes beside a field
   function buyPaint() {
@@ -3643,6 +3647,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const [k, t] = buyState(V.pid), st = q('#bdState'); if (st) { st.dataset.kind = k; if (st.textContent !== t) st.textContent = t; } const re = q('#bdRetry'); if (re) re.hidden = k !== 'err' || !(buyRead(V.pid) || {}).err;
     const f = buyFacts(d); Object.keys(f).forEach(x => { const e = q(`[data-bdfact="${x}"]`); if (e && e.textContent !== f[x]) e.textContent = f[x]; });
     V.host.querySelectorAll('[data-bdnote]').forEach(e => { const h = buyNote(e.dataset.bdnote, d); if (e.innerHTML !== h) e.innerHTML = h; });
+    // the open card's own name follows his typing (its buttons say it too), and the first card carries the seller's words
+    d.buyers.forEach(b => { const c = q(`[data-bdcard="${CSS.escape(b.id)}"]`); if (!c || (b.id !== V.edit && b.kind !== 'mirror')) return; const nm = b.name || (b.kind === 'mirror' ? BUYD.MIRROR : 'No name yet'), t = c.querySelector('.ct');
+      if (t.textContent !== nm) { t.textContent = nm; c.querySelectorAll('.bd-btns [aria-label]').forEach(x => x.setAttribute('aria-label', x.getAttribute('aria-label').replace(/: [^]*$/, ': ' + nm))); }
+      const w = c.querySelector('.bd-who'), who = b.kind === 'mirror' ? b.who || BUYD.wordsText(d) || 'Ask them in step 2, and their words appear here.' : b.who; if (w && w.textContent !== who) w.textContent = who; });
     const a = q('#bdAgree'); if (a) { const has = !!String(d.plan.vision || '').trim(); a.disabled = !has; if (a.checked !== !!d.plan.agreed_at) a.checked = !!d.plan.agreed_at; const s = q('#bdAgreeSays'); if (s) s.textContent = d.plan.agreed_at ? `Agreed together on ${fmtDate(d.plan.agreed_at)}.` : V.cleared ? 'The line changed, so the tick came off. Tick it again once you\'ve both agreed.' : has ? 'Tick it when you both agree. It keeps the date. It isn\'t a signature.' : 'Write the line first.'; }
   }
   const buyShort = (t, n) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 3).trim() + '...' : s; };
