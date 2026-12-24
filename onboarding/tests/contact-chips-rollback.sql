@@ -511,10 +511,11 @@ begin
   CHECK((select doubt is not null and contact_id = a2 and doubt_contact_id = a1 from public.person_links where id = lk) and (select contact_id = a2 from public.property_people where id = t1) and (select archived_at is null from public.crm_contacts where id = a2), 's3 nothing moved, and it is still asked');
   -- with no meeting anywhere, a file's question is answered exactly as today: one file is one person, and what else they are on stays
   delete from public.person_links where id = c3;
-  insert into public.property_people (property_id, legal_name, email, role, position) values (fpid, 'Rwbob Rbfour', 'rwhal@example.test', 'owner', 3) returning id, contact_id into t1, a2; select id into lk from public.person_links where source = 'property_people' and source_id = t1;
+  insert into public.property_people (property_id, legal_name, email, role, position) values (pid, 'Rwdan Rbsix', 'rwdan@example.test', 'owner', 2) returning contact_id into a1; -- an email of their own: only one record it can ask about
+  insert into public.property_people (property_id, legal_name, email, role, position) values (fpid, 'Rwbob Rbfour', 'rwdan@example.test', 'owner', 3) returning id, contact_id into t1, a2; select id into lk from public.person_links where source = 'property_people' and source_id = t1;
   j := public.agent_person_link_resolve(lk, true);
   CHECK((select archived_at is not null and not (coalesce(custom, '{}'::jsonb) ? 'joined_to') from public.crm_contacts where id = a2) and not (j ? 'said') and (select contact_id = a1 from public.property_people where id = t1), 's3 no meeting: joined as today, the same answer');
-  insert into public.property_people (property_id, legal_name, email, role, position) values (fpid, 'Rwcat Rbfive', 'rwhal@example.test', 'owner', 4) returning id, contact_id into t1, a2; select id into lk from public.person_links where source = 'property_people' and source_id = t1;
+  insert into public.property_people (property_id, legal_name, email, role, position) values (fpid, 'Rwcat Rbfive', 'rwdan@example.test', 'owner', 4) returning id, contact_id into t1, a2; select id into lk from public.person_links where source = 'property_people' and source_id = t1;
   insert into public.person_links (contact_id, source, source_id, property_id, role, matched_by) values (a2, 'prelisting', gen_random_uuid(), pid, 'contact', 'new'); perform public.agent_person_link_resolve(lk, true);
   CHECK((select archived_at is null from public.crm_contacts where id = a2) and (select contact_id = a1 and doubt is null from public.person_links where id = lk), 's3 no meeting, on two things: as today');
 

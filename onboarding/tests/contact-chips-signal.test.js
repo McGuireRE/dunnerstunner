@@ -1,6 +1,6 @@
 // 085 Contact chips with no signal: a meeting kept in quick capture's own store and sent once by itself; the page opened from closed; a
 // reply lost after the save; a look-alike address and a refusal waiting for his tap; a capture kept before 085 still sends as a lead; a
-// "Busy" answer sent again; the run's count while offline; what a kept
+// "Busy" or "deadlock detected" answer sent again and never said to wait for signal; the run's count while offline; what a kept
 // meeting had to say, said once when it saves.
 require('./contact-chips-kit.js')('contact-chips-signal', async T => {
   const { expect, out, mk, wait, go, db, at, text, side, chip, on, pic, tagsOf, part, kept, noSignal, AGENT, seed, prop } = T;
@@ -63,5 +63,21 @@ require('./contact-chips-kit.js')('contact-chips-signal', async T => {
     // the answer was lost on the way back: sent again with its key, it says the same
     await go(p, 'leads/met', 1000); await p.evaluate(() => localStorage.setItem('mockLoseReply', 'agent_met_save')); await door(p, '30', 'Jo', 'Just met', ['Happy to get updates']); await p.click('#mtNext'); await wait(p, 1200); await p.click('#mtPage [data-cap-send]'); await wait(p, 1200); const d = await db(p);
     expect(d.crm_communications.length === 3 && d.crm_contacts.length === 2 && await seen(p, '#mtPage [data-capbox]') === 1, '6: a lost answer says it too: ' + await text(p, '#mtPage [data-capbox]')); await ctx.close();
+  });
+
+  // review 2: waiting because the record was busy, with signal: it says so, never that it waits for signal; "deadlock detected" is the same
+  await part('7', async () => {
+    const { ctx, p } = await mk({ run }); await go(p, 'leads/met', 1000); const says = m => p.evaluate(x => x ? localStorage.setItem('mockRpcError', JSON.stringify({ name: 'agent_met_save', message: x })) : localStorage.removeItem('mockRpcError'), m), box = () => text(p, '#mtPage [data-capbox]');
+    for (const [no, m] of [['40', 'Busy, try again'], ['42', 'deadlock detected'], ['44', 'canceling statement due to lock timeout']]) {
+      await says(null); await noSignal(ctx, p, true); await door(p, no, 'Max', 'Just met'); await p.click('#mtNext'); await wait(p, 700); await says(m); await noSignal(ctx, p, false); await wait(p, 1200); const k = await kept(p), b = await box(); if (no === '42') { out.busy = b; await pic(p, 'busy'); }
+      expect(k.length === 1 && k[0].state === 'waiting', `7: ${m}: kept, to go again: ` + JSON.stringify(k.map(x => [x.state, x.reason]))); expect(/^1 capture kept on this phone\. The record was busy, so it tries again by itself shortly\. ?Send now/.test(b) && !/signal/i.test(b) && !/didn't save|deadlock|timeout/i.test(b) && /Trying again/.test(b) && !(await side(p)), `7: ${m}: with signal, not about signal: ` + b);
+      expect(!/signal/i.test(await text(p, '#mtSaid') + await text(p, '#bn-mtNext')), `7: ${m}: nor does what was said at the save: ` + await text(p, '#mtSaid'));
+      await noSignal(ctx, p, true); expect(/It saves when the signal returns/.test(await box()) && /Waiting for signal/.test(await box()), '7: with none, it is: ' + await box()); await noSignal(ctx, p, false); await wait(p, 800);
+      await says(null); await p.click('#mtPage [data-cap-send]'); await wait(p, 1000); expect(!(await kept(p)).length, `7: ${m}: and it saves on the next round`);
+    }
+    expect((await db(p)).crm_contacts.length === 3, '7: three people, once each'); await go(p, '', 1000); expect(!/didn't save/i.test(await text(p, '#pHome')), '7: nothing on Home');
+    // at the button, with signal: it is kept, and goes again by itself
+    await go(p, 'leads/met', 900); await says('deadlock detected'); await door(p, '46', 'Bea', 'Just met'); await p.click('#mtNext'); await wait(p, 900); const s = await text(p, '#bn-mtNext'); expect(s === 'Kept on this phone: 46 Sample Street, Bea. The record was busy, so it sends by itself shortly.' && (await p.inputValue('#mtFirst')) === '', '7: at the button: ' + s);
+    await says(null); await wait(p, 3000); expect((await db(p)).crm_contacts.length === 4 && !(await kept(p)).length, '7: and it saved by itself'); await ctx.close();
   });
 });

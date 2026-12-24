@@ -1853,7 +1853,7 @@ live text it was written from (md5 of `prosrc`); if another job has changed one 
   but `property_type` for `pType` (list names are small letters only). Homes, rooms and visits keep the words tapped; no saved row is rewritten.
 - `crm_communications`: channel gains `event`; `client_key` (unique where set, as `leads.client_key`); `met` jsonb, the chips exactly as tapped at
   that meeting (`how`, `who`, `sit`, `run`, `run_kind`, `street`, `place`, `owns`), never changed after; `met_said` jsonb, what the save had to tell
-  him (`consent`, `potential_seller`, `kept_found`, `new_person`, `onto`), so the same key sent again says the same; `met_tidied_at`. `source` is `met`.
+  him (`consent`, `potential_seller`, `kept_found`, `new_person`, `file_ended`, `onto`), so the same key sent again says the same; `met_tidied_at`. `source` is `met`.
 - `person_links.source` gains `met` (`source_id` = the touch): made for everyone saved WITHOUT a lead, and carries their "Same person?" question. A
   Might sell keeps the lead's own row (`lead`) and question. A `met` row has no role: living somewhere is not a part on a property.
 - `crm_property_links`: `occupier` with source `met` is where they live (never an owner, never logged as a change, never stops an archive). "They own
@@ -1876,14 +1876,20 @@ live text it was written from (md5 of `prosrc`); if another job has changed one 
   anything moves, when the new record is on a property file, an agreement, an offer, a Questions before we meet, a lawyer link, an AML file or The
   Quiet List, then moves every meeting, where they live and every lead (`lead_person_join` for each), clears or repoints the questions, and
   `met_carry` brings how they met (when the kept record has none) and a no in any of its three ways (a yes only when nothing there says no).
+  This goes for a question from ANY source about someone with a meeting (review 2); a file's own row moves first, so its words are then "is also on ...".
+  Homes: each one the new record owns now is owned by the kept one, an ended link opened again (kept as an `owns_add` change; a `lead` link becomes
+  `relab_tim` when that is what he was told), except where `met_file_ended(contact, property)`: the ended link came from a file, or the file lists them
+  as `former`. That stays ended, and "Potential seller" isn't carried when only meetings about such homes gave it. `met_carry` also turns a yes on the
+  kept record into a no when a no at an email address, or do not contact, comes across. The answer for these has `said`: `file_ended` (addresses),
+  `tag_off`, `emails_no`; every other answer is the bare row, as before.
   A refusal undoes the whole answer, and its words say why. A question about someone archived is not listed (`agent_met_doubts`,
   `agent_met_about`, the save's answer, and `lead_doubts_json` for a lead from a meeting) but is kept, so it is asked again once they are back.
-- Internal: `met_no`, `met_name_here`, `met_consent`, `met_answer`, `met_join_take`, `met_person_join`, `met_carry`, `met_lives_end`.
+- Internal: `met_no`, `met_name_here`, `met_consent`, `met_answer`, `met_join_take`, `met_person_join`, `met_carry`, `met_lives_end`, `met_file_ended`.
 - Replaced from the live texts, each changed line marked 085: `agent_tap_extra` (adding a hidden chip shows it again), `agent_person_link_resolve`
-  (someone saved from a meeting, above; every other question exactly as before), `lead_person_join` (`p_lead` null does nothing, as before, unless
-  `met_person_join` has set `app.met_join`), `agent_people` (people saved from a meeting; one with no name also has `how`, `met_on`, `place` and
-  `number`), `agent_person_archive` (`met` links don't hold them), `lead_doubts_json` (a lead from a meeting doesn't ask about someone archived).
+  (anyone saved from a meeting, whatever the question's source, above; every other question exactly as before), `lead_person_join` (`p_lead` null does nothing, as before, unless
+  `met_person_join` has set `app.met_join`), `agent_people` (people saved from a meeting; one with no name also has `how`, `met_on`, `place`, from
+  an `owner` or `occupier` link only, and `number`), `agent_person_archive` (`met` links don't hold them), `lead_doubts_json` (a lead from a meeting doesn't ask about someone archived).
 - LOCK ORDER: `met-key:<key>` first, then as quick capture and 072: people are taken with `contact_take` (nowait, 8 tries, then "Busy, try again").
 Tests: tests/contact-chips-rollback.js/.sql (local), contact-chips-practice.sql (built from them, for the live practice run), contact-chips-race.js,
 contact-chips-standin.sql (TEST ONLY; remove once Pipeline views' migration is on main), contact-chips.test.js, contact-chips-signal.test.js,
-contact-chips-edit.test.js, contact-chips-lists.test.js (part 2), contact-chips-review.test.js (set-up shared in contact-chips-kit.js).
+contact-chips-edit.test.js, contact-chips-lists.test.js (part 2), contact-chips-review.test.js, contact-chips-review2.test.js (set-up shared in contact-chips-kit.js).

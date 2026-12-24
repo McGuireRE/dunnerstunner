@@ -138,6 +138,21 @@ Part 2 (25 Dec 2026):
 - Item 6 is read as: whoever owns a home is not also listed as living there. `met_lives_end` ends the link (kept, dated) when a meeting, a Might
   sell or a join makes them the owner; `agent_met_about` leaves the home out too, for one he marks owned on their page.
 
+Since review 2 (25 December 2026):
+- "Same person" never leaves a home with no owner. A home the newer record owns now is owned by the kept one too, even where that link had ended
+  (Tim marked it no longer owned, or its lead went to someone else); it is kept as a change, with Undo. A lead's old link becomes one of his own.
+  Only a home a property file ended stays ended: then "Potential seller" stays off when only meetings about that home gave it, and the answer says so
+  ("A property file says they no longer own ..., so that stays"). The same rule and words when a meeting goes straight onto such a record.
+- A question from any file ("same email, different name") about someone also met joins all of them, meetings and chips too, or is refused with why
+  ("The newer record is also on ...") and stays. With no meeting it is answered exactly as before.
+- A no to emails at an address, or do not contact, that comes across beside a yes turns the kept record's "Emails from you" to No, dated the day of
+  that no, and he is told. A no to a number only is kept on the number, and a yes to emails stands.
+- `agent_people` names someone with no name only by a home they own or live in.
+- A kept capture whose record was busy says "The record was busy, so it tries again by itself shortly" while there is signal (`c.busy` in the store,
+  `capBusy`). A deadlock or a wait that ran out is the same as "Busy, try again". At the button those two keep the meeting on the phone and send it
+  again by themselves; "Busy, try again" there still says itself, with every word kept in the boxes.
+- Not changed: a Might sell saved straight onto a record whose owner link Tim had ended leaves that link ended, as quick capture does.
+
 To do when Pipeline views is on main: remove `tests/contact-chips-standin.sql` and `metTag` in the mock, chain its migration in, check the six
 md5 lines at the top of 085, and move "Out and about" into its new Leads head if the merge drops it.
 

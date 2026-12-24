@@ -11761,20 +11761,21 @@ window.JOURNEY_MEDIA_HINTS = {
   // A message the page would have shown in a toast goes under the button just pressed. If the page redraws, it follows the button onto
   // the new page. It falls back to the toast if the button is gone for good, or if another button is pressed before it found a place.
   // kind: 'ok' (the default) or 'err', always given by the caller (never guessed from the words).
-  function toast(msg, kind) {
-    if (!msg || !pressLive()) return toastOnly(msg);
+  // ms: how long the toast stays, for a message that takes longer to read
+  function toast(msg, kind, ms) {
+    if (!msg || !pressLive()) return toastOnly(msg, ms);
     const key = btnKey(LAST_BTN), at0 = LAST_AT, k = kind === 'err' ? 'err' : 'ok';
     let tgt = LAST_BTN, done = false;
     const place = () => { if (!tgt || !tgt.isConnected) tgt = key ? document.querySelector(key) : null; if (!tgt || !tgt.isConnected || tgt.closest(BTN_SKIP)) return false;
       atBtn(tgt, msg, k); if (LAST_AT === at0) LAST_BTN = tgt; return true; };
     done = place();
     const ticks = [80, 450, 1300, 2600];
-    ticks.forEach((ms, i) => setTimeout(() => {
-      if (LAST_AT !== at0) { if (!done) { done = true; toastOnly(msg); } return; }   // a newer press: an unplaced message still shows
+    ticks.forEach((after, i) => setTimeout(() => {
+      if (LAST_AT !== at0) { if (!done) { done = true; toastOnly(msg, ms); } return; }   // a newer press: an unplaced message still shows
       if (tgt && tgt.isConnected && btnNote(tgt)) { done = true; return; }          // still there, with this message or a newer one
       done = place();
-      if (!done && i === ticks.length - 1) { done = true; toastOnly(msg); }
-    }, ms));
+      if (!done && i === ticks.length - 1) { done = true; toastOnly(msg, ms); }
+    }, after));
   }
   window.__btnFeedback = { toast: (m, k) => toast(m, k) };   // for the tests: the same routing a page's own message takes
   // what a button is doing, or what it did, shown right under that button (Tim, 26 November 2026): "Drafting...", then the result or
@@ -15333,7 +15334,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-needdone]').forEach(b => b.addEventListener('click', async () => { b.disabled = true; try { await needs[+b.dataset.needdone].done(); toast('Ticked off'); redraw(); } catch (_) { b.disabled = false; } }));
     // 067: an item's own buttons (the For-sale list's "Show it as a recent sale" and "Leave it"): each says what it did, or why not
     $$('[data-needact]').forEach(b => b.addEventListener('click', async () => { const [i, j] = b.dataset.needact.split(':').map(Number), x = ((needs[i] || {}).acts || [])[j]; if (!x) return;
-      b.disabled = true; try { await x.run(); toast(x.said || 'Done'); redraw(); } catch (e) { b.disabled = false; atBtn(b, netErr(e) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((e && e.message) || 'try again.'), 'err'); } }));
+      b.disabled = true; try { await x.run(); toast(x.said || 'Done', 'ok', x.ms); redraw(); } catch (e) { b.disabled = false; atBtn(b, netErr(e) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((e && e.message) || 'try again.'), 'err'); } }));
   }
   let DASH_FILTER = 'all';
   async function viewAgentDashboard() {
@@ -23707,8 +23708,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // 085: someone he met on a run is kept in the same store with the function that saves it (fn); a capture kept before 085 has none and
   // goes to quick capture's own, as it always did
   const CAP_FN = ['agent_lead_create', 'agent_met_save'], capFn = c => CAP_FN.includes(c.fn) ? c.fn : CAP_FN[0], capMet = c => !!c && c.fn === 'agent_met_save';
-  async function capKeep(p, shot, place, fn) {
-    const c = { key: p.client_key, by: capMe(), at: p.at || new Date().toISOString(), fn: fn || CAP_FN[0], p: JSON.parse(JSON.stringify(p)), place: String(place || '').trim(), state: 'waiting', reason: '', match: '', shot: null };
+  async function capKeep(p, shot, place, fn, busy) {
+    const c = { key: p.client_key, by: capMe(), at: p.at || new Date().toISOString(), fn: fn || CAP_FN[0], p: JSON.parse(JSON.stringify(p)), place: String(place || '').trim(), state: 'waiting', reason: '', match: '', shot: null, busy: !!busy };
     if (shot) { const r = await rqAdd([shot], { pid: null, kind: LEAD_SHOT, hold: 'cap:' + c.key }); c.shot = (r.keys || [])[0] || null; }
     // (after the review) the browser is asked to keep this site's storage, so kept captures are less likely to be cleared when the phone
     // runs short of space (as the upload queue asks when a file is added)
@@ -23726,13 +23727,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (c && c.shot) await capShotGone(c.shot, key);
     capPaint();
   }
+  // 085: the database was busy with the same record, not a refusal and not the signal: "Busy, try again", or two saves that met (a deadlock, or
+  // a wait that ran out). Nothing was kept there, so the same capture simply goes again
+  const capBusy = e => /^Busy, try again|deadlock detected|due to (lock|statement) timeout|could not obtain lock|could not serialize/i.test(String((e && e.message) || e || '')) || ['40P01', '40001', '55P03', '57014'].includes(e && e.code);
   // one send; 'net' stops the round (no signal), anything else lets the next one go
   async function capSend(c) {
-    c.state = 'sending'; c.reason = ''; capPaint();
+    c.state = 'sending'; c.reason = ''; c.busy = false; capPaint();
     let r; try { r = await bgRpc(capFn(c), { p: c.p }); } catch (e) { r = { error: e }; }
     if (r.error) {
       const m = String(r.error.message || r.error || '');
-      if (/^Busy, try again/i.test(m)) { c.state = 'waiting'; await capPut(c); capPaint(); return 'busy'; }   // 085: someone else is saving to the same person this second: the next round sends it
+      if (capBusy(r.error)) { c.state = 'waiting'; c.busy = true; await capPut(c); capPaint(); return 'busy'; }   // 085: someone else is saving to the same person this second: the next round sends it
       if (netErr(r.error)) { c.state = 'waiting'; await capPut(c); capPaint(); return 'net'; }
       if (authErr(r.error)) { c.state = 'waiting'; c.reason = 'Sign in again to send it. It sends by itself once you have.'; await capPut(c); capPaint(); return 'net'; }
       const lm = /looks like one on record as "(.*)"\. Choose it/i.exec(m);
@@ -23779,7 +23783,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return (await capAll()).filter(c => c.state === 'tap' || c.state === 'refused').map(c => ({ what: c.state === 'tap' ? 'Kept capture: same place or a different property?' : 'Kept capture didn\'t save', where: c.place || 'Place not noted', sub: 'On this phone, ' + fmtDT(c.at), hot: true, capture: c.key, go: () => portalNav('leads') }));
   }
   const capWhen = c => fmtDT(c.at);
-  const capSay = c => c.state === 'sending' ? 'Saving' : c.state === 'tap' ? 'Needs your tap' : c.state === 'refused' ? 'Didn\'t save' : c.state === 'file' ? 'Saved' : navigator.onLine === false || OFF.on ? 'Waiting for signal' : 'Waiting';
+  const capSay = c => c.state === 'sending' ? 'Saving' : c.state === 'tap' ? 'Needs your tap' : c.state === 'refused' ? 'Didn\'t save' : c.state === 'file' ? 'Saved' : navigator.onLine === false || OFF.on ? 'Waiting for signal' : c.busy ? 'Trying again' : 'Waiting';
   // the line, the fold of kept captures, and those that need him, shown open
   function capPaint() {
     const boxes = $$('[data-capbox]'); if (!boxes.length || !IS_AGENT) return;
@@ -23787,8 +23791,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const L = await capAll(); await rqLoad();
       const wait = L.filter(c => c.state === 'waiting' || c.state === 'sending'), tap = L.filter(c => c.state === 'tap'), bad = L.filter(c => c.state === 'refused'), file = L.filter(c => c.state === 'file'), said = L.filter(c => c.state === 'said'), F = L.filter(c => c.state !== 'said');
       const off = navigator.onLine === false || OFF.on, n = wait.length, w1 = n === 1;
-      const parts = [];
-      if (n) parts.push(CAP.running && !off ? `Saving ${n} kept ${w1 ? 'capture' : 'captures'}...` : `${n} ${w1 ? 'capture' : 'captures'} kept on this phone. ${w1 ? 'It saves' : 'They save'} when the signal returns.`);
+      const parts = [], bz = off ? 0 : wait.filter(c => c.busy).length, ns = n - bz, caps = k => `${k} ${k === 1 ? 'capture' : 'captures'}`;   // 085: with signal, one waiting because its record was busy says that, never that it waits for signal
+      if (n && CAP.running && !off) parts.push(`Saving ${n} kept ${w1 ? 'capture' : 'captures'}...`);
+      else { if (ns) parts.push(`${caps(ns)} kept on this phone. ${ns === 1 ? 'It saves' : 'They save'} when the signal returns.`); if (bz) parts.push(`${caps(bz)} kept on this phone. ${bz === 1 ? 'The record was busy, so it tries again by itself' : 'The records were busy, so they try again by themselves'} shortly.`); }
       if (tap.length) parts.push(`${tap.length} ${tap.length === 1 ? 'needs' : 'need'} your tap.`);
       if (bad.length) parts.push(`${bad.length} didn't save.`);
       if (file.length) parts.push(`${file.length} saved, with a screenshot to add on the file.`);
@@ -23875,7 +23880,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // what a save has to tell him, the same at the button, on a kept meeting that saves later, and when one is sent twice: they went onto a
   // record he already had, by its name, and a yes to emails that wasn't noted because of an earlier no
   const metNo = r => r.consent === 'kept_out' ? ['They, or someone with their name or number, said no to emails before, so no yes was noted.'] : [];
-  const metSays = r => (r.onto != null ? [`They went onto the record you already had${r.onto ? ': ' + r.onto : ''}.`] : []).concat(metNo(r));
+  const metFile = r => (Array.isArray(r.file_ended) ? r.file_ended : []).filter(Boolean);   // the homes a property file says they no longer own
+  const metSays = r => (r.onto != null ? [`They went onto the record you already had${r.onto ? ': ' + r.onto : ''}.`] : []).concat(metFile(r).length ? [`A property file says they no longer own ${andList(metFile(r))}, so this didn't mark them as its owner or a potential seller.`] : [], metNo(r));
+  // what "Same person" has to tell him beyond "Joined" (the answer's said), for someone met on a run: '' when there is nothing
+  const metJoined = d => { const s = (d && d.said) || {}, F = metFile(s); return (F.length ? [`A property file says they no longer own ${andList(F)}, so that stays${s.tag_off ? ' and "Potential seller" was left off' : ''}.`] : []).concat(s.emails_no ? ['They had said no to emails on the newer record, so Emails from you says No now.'] : []).join(' '); };
   async function viewMet(mode) {
     const from = capMet(CAP_OPEN) ? CAP_OPEN : null; CAP_OPEN = null;   // a kept meeting the database refused, put back here to fix ("Open it")
     let run = from || mode === 'one' ? null : metRun();
@@ -23920,7 +23928,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const pick = addrPicker(po);
     box.addEventListener('input', () => { chosen = null; forceDiff = false; $('#mtDiffRow').hidden = true; pick.draw(); paint(); });
     const readProps = async () => { if (OFF.on || navigator.onLine === false) return false; try { props = (await must(sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }))) || []; await markLeadProps(props); return true; } catch (_) { return false; } };
-    const sigLine = () => { const n = $('#mtNoSig'); if (n) n.hidden = !(navigator.onLine === false || OFF.on); }; ['online', 'offline'].forEach(t => window.addEventListener(t, sigLine)); sigLine();
+    // (once the signal is back, what was said when it was kept no longer says it waits for signal)
+    const sigLine = () => { const n = $('#mtNoSig'), off = navigator.onLine === false || OFF.on; if (n) n.hidden = !off; if (!off) ['mtSaid', 'bn-mtNext'].forEach(i => { const x = $('#' + i), t = 'It sends when the signal is back.'; if (x && x.textContent.endsWith(t)) x.textContent = x.textContent.replace(t, 'It sends by itself.'); }); }; ['online', 'offline'].forEach(t => window.addEventListener(t, sigLine)); sigLine();
     if (from) { const set = (id, x) => { if (x) $('#' + id).value = x; }; set('mtAddr', q.address || (chosen ? from.place : q.place) || ''); set('mtFirst', q.name); set('mtPhone', q.phone); set('mtNote', q.note); $('#mtOwn').checked = !!q.owns; pick.draw(); }
     const clear = () => { [door ? 'mtNo' : 'mtAddr', 'mtFirst', 'mtPhone', 'mtNote'].forEach(i => { $('#' + i).value = ''; }); $('#mtOwn').checked = false; chosen = null; forceDiff = false; $('#mtDiffRow').hidden = true;
       if (door) $('#mtNo').setAttribute('inputmode', 'numeric'); chipRedraw(row('met_how'), K ? [K.how] : []); chipRedraw(row('met_who'), []); chipRedraw(row('met_sit'), []); pick.draw(); paint(); };
@@ -23957,13 +23966,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         // the next person starts at the top of the page, so what was saved is said there too (the button's own note is off the screen by then)
         window.scrollTo({ top: 0 }); let s = $('#mtSaid'); if (!s) { s = document.createElement('p'); s.id = 'mtSaid'; s.className = 'mt-said'; ($('#mtRun') || $('#mtPage h1')).after(s); } s.textContent = msg;
       };
-      const keep = async () => { atBtn(b, 'Keeping it on this phone...', 'busy');
-        try { await capKeep(p, null, v || (chosen && old ? old.place : '') || p.name || p.phone || p.note.slice(0, 60), 'agent_met_save'); } catch (e) { return atBtn(b, 'Not kept: ' + ((e && e.message) || 'something went wrong') + '. Everything you typed is still here.', 'err'); }
-        await after(`Kept on this phone: ${words}. It sends when the signal is back.`, null); };
+      const keep = async busyRec => { atBtn(b, 'Keeping it on this phone...', 'busy');   // busyRec: two saves met at the same record, so it goes again by itself, with signal
+        try { await capKeep(p, null, v || (chosen && old ? old.place : '') || p.name || p.phone || p.note.slice(0, 60), 'agent_met_save', busyRec === true); } catch (e) { return atBtn(b, 'Not kept: ' + ((e && e.message) || 'something went wrong') + '. Everything you typed is still here.', 'err'); }
+        if (busyRec === true) setTimeout(capSendAll, 2500);
+        await after(`Kept on this phone: ${words}. ${busyRec === true ? 'The record was busy, so it sends by itself shortly.' : 'It sends when the signal is back.'}`, null); };
       busy = true; $$('.mt-save .btn').forEach(x => { x.disabled = true; });
       try {
         if (navigator.onLine === false || OFF.on) return await keep();
         const r = await leadCall(b, 'agent_met_save', { p }); if (!here()) return;
+        if (!r && capBusy(leadCall.last) && !/^Busy/i.test(leadCall.last.message || '')) return await keep(true);   // a deadlock, or a wait that ran out: never his to read. "Busy, try again" says itself, with every word still here
         if (!r && netErr(leadCall.last)) return await keep();   // the signal dropped: it may or may not have saved; sent later with its key, it is one person
         if (!r) { if (/looks like one on record/i.test(String((leadCall.last || {}).message || ''))) { if (await readProps() && here()) pick.draw(); $('#mtDiffRow').hidden = !!pick.state().same; } return; }
         await after([r.already_saved ? `${words} had already saved, so nothing was added twice. A change you made just now is not on it.` : `Saved: ${words}.`].concat(metSays(r), r.doubt ? ['They may be someone you already had: Home asks you.'] : []).join(' '), r);
@@ -24003,7 +24014,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // "Same person?" from a meeting, for Home's Needs you: a possible match always waits for his tap; nothing joins two people by itself
   async function metNeeds() {
     let L = []; try { const { data, error } = await sb.rpc('agent_met_doubts'); if (!error && Array.isArray(data)) L = data.filter(x => okId(x.link_id) && okId(x.contact_id)); } catch (_) { }
-    const run = (x, same) => async () => { const { error } = await sb.rpc('agent_person_link_resolve', { p_link: x.link_id, p_same: same }); if (error) throw error; };
+    const run = (x, same) => async function () { const { data, error } = await sb.rpc('agent_person_link_resolve', { p_link: x.link_id, p_same: same }); if (error) throw error; const more = same ? metJoined(data) : ''; if (more) { this.said += ' ' + more; this.ms = Math.max(3200, this.said.length * 55); } };
     return L.map(x => ({ what: x.other_id ? `Same person as ${x.other_name || 'someone'}?` : 'Is this one person?', where: [x.name || 'Name not known', x.place].filter(Boolean).join(', '), sub: `${x.how}, ${shortDay(x.at)}. ${x.doubt || ''}`.trim(), hot: true, doubt: x.link_id, go: () => portalNav('people/' + x.contact_id),
       acts: (x.other_id ? [{ label: 'Same person', run: run(x, true), said: 'Joined: one person now.' }] : []).concat([{ label: x.other_id ? 'Someone else' : 'Keep as it is', run: run(x, false), said: 'Kept as they are.' }]) }));
   }
@@ -24410,7 +24421,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     <div class="toolbar"><button class="btn ghost" type="button" data-dsame="${esc(x.link_id)}">Same person</button><button class="btn link" type="button" data-dother="${esc(x.link_id)}">Someone else</button></div></div>`;
   function doubtWire(box, after) {
     $$('[data-dsame],[data-dother]', box).forEach(b => b.addEventListener('click', async () => { const same = !!b.dataset.dsame;
-      if (await leadCall(b, 'agent_person_link_resolve', { p_link: b.dataset.dsame || b.dataset.dother, p_same: same })) after(same ? 'Joined: one person now, with their goals together.' : 'Kept as two people.'); }));
+      const r = await leadCall(b, 'agent_person_link_resolve', { p_link: b.dataset.dsame || b.dataset.dother, p_same: same }); if (r) after(same ? ['Joined: one person now, with their goals together.', metJoined(r)].filter(Boolean).join(' ') : 'Kept as two people.'); }));   // 085: metJoined, someone met on a run
   }
   // 068: one sign-up from the Dunedin Sales Report, as facts (the lead's page, "From the sales report")
   const RS_MAINLY = { buying: 'Mainly buying', selling: 'Mainly selling', curious: 'Just curious' };
