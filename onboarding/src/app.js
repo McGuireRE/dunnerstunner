@@ -13729,7 +13729,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-abs-go]').forEach(a => a.addEventListener('click', () => { ABS_GO = a.dataset.absGo; }));
     if (sd && sd.snaps.length) ev.docOpens = await apDocOpens(sd.chain, sd.snaps);
     AP_DOCS = { mode: 'agent', files: Object.fromEntries(Object.entries(ev.docFiles || {}).map(([k, v]) => ['d-' + k, v.path]).concat(Object.entries(ev.libFiles || {}).map(([k, v]) => ['g-' + k, v.path]))) };
-    $('#apvDoc').innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos($('#apvDoc'));
+    $('#apvDoc').innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos($('#apvDoc')); apvCharts(rec, ev);
     const pb = $('#apvPrint'); if (pb) pb.addEventListener('click', () => { apsOpenAll(); window.print(); });
     if (sd) { apSentWire(rec, sd); apPendingWire(rec, () => viewAppraisalView(rec.id, false)); }
     // 050: the closing panel's button: on Tim's own page it opens Your priorities as a preview that saves nothing. 053: presenting, it
@@ -14096,7 +14096,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <p class="small no-print" id="apvPermLink">The permanent link to this version: <span translate="no" style="overflow-wrap:anywhere">${esc(link)}</span></p>
       <div class="toolbar no-print">${plink(`appraisals/${id}`, 'Back to the appraisal', 'btn ghost')}<button class="btn ghost" type="button" id="apvSealCheck">Check the seal</button><button class="btn ghost" type="button" id="apvSealDown">Download the sealed copy</button></div>
       ${apExpiryBar(s, { button: false })}${apExpired(s) ? '' : apValidLine(s)}${apSealLine(s)}<div id="apvDoc"></div></div>`;
-    AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(s.content, ev); abWireVideos($('#apvDoc'));
+    AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(s.content, ev); abWireVideos($('#apvDoc')); apvCharts(apCopyRec(s.content), ev);
     const ck = $('#apvSealCheck');
     ck.addEventListener('click', async () => { ck.disabled = true; atBtn(ck, 'Checking...', 'busy');
       const { data, error } = await sb.rpc('agent_appraisal_seal_check', { p_snapshot: s.id }); ck.disabled = false;
@@ -14131,7 +14131,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       try { im.setAttribute('href', await toData(u)); } catch (_) { const f = im.closest('.apv-cher'); if (f) f.classList.add('failed'); im.remove(); } }
     $$('video', doc).forEach(v => { const p = v.getAttribute('poster'); v.replaceWith(Object.assign(document.createElement('p'), { className: 'small', textContent: p ? '(A video. Its still frame is shown below.)' : '(A video, not included in this file.)' })); });
     $$('.apv-suburb', doc).forEach(x => x.classList.add('all'));   // the file keeps every sale on show: it has no "Show all" button
-    $$('.no-print, button', doc).forEach(x => x.remove());
+    $$('.no-print, button', doc).forEach(x => x.remove()); $$('.mk-other.on', doc).forEach(x => x.classList.remove('on')); $$('.mk-canopen', doc).forEach(x => x.classList.remove('mk-canopen'));
     const styles = $$('style').map(x => x.textContent).join('\n');
     const rec = { format: 'mre.appraisal-seal/1', version: s.version, sealed_at: s.sealed_at, seal_sha256: s.seal_sha256, permanent_link: apVersionUrl(s.chain_id, s.version), files: s.files, content: s.content };
     return `<!doctype html><html lang="en-NZ"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(s.content.title || 'Appraisal')} (sealed copy, version ${esc(s.version)})</title><style>${styles}</style></head>
@@ -14272,7 +14272,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     AP_DOCS = { mode: 'vendor', sid: d.snapshot_id, files: apSealedFiles(c) };
     AP_PRI = { mode: 'vendor', sid: d.snapshot_id };   // 050: their own answers, saved as they go
     apDocMail(d.snapshot_id);   // 051: anything of theirs still to tell Tim
-    AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(c, ev); abWireVideos($('#apvDoc'));
+    AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(c, ev); abWireVideos($('#apvDoc')); apvCharts(apCopyRec(c), ev);
     apVendorExtrasWire(d, ps, c, id, rsite);
     const pb = $('#apvProceed');
     pb.addEventListener('click', async () => {
@@ -14832,6 +14832,27 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return { items: imgs.map(i => ({ src: i.currentSrc || i.src, alt: i.alt, caption: name })), start: Math.max(0, at), label: 'Photos of ' + (comp ? name : 'your home'), opener: s,
       onClose: i => { s.scrollTo({ left: i * s.clientWidth, behavior: 'auto' }); const car = s.closest('.apv-car'), t = car && $('.apv-car-at', car); if (t) t.textContent = (i + 1) + ' of ' + imgs.length; } };
   });
+  // the charts open full size (Tim, December 2026), in the same viewer: each Dunedin market chart from a tap on it or its corner button,
+  // stepping through the four; the price evidence graph from its corner button only (a tap on a numbered dot still opens that home). The
+  // buttons are put on the page after it is drawn, so nothing drawn or sealed changes; they never print and are not in the saved file.
+  let APV_CHARTS = null;   // { doc, rec, ev } of the appraisal on screen
+  function apvCharts(rec, ev) {
+    const doc = $('#apvDoc'); if (!doc || !window.LBX) return; APV_CHARTS = { doc, rec, ev };
+    const add = (box, name) => { box.classList.add('mk-canopen'); const b = document.createElement('button'); b.type = 'button'; b.className = 'mk-open no-print'; b.setAttribute('aria-label', 'Open full size: ' + name);
+      b.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 3h5v5M17 3l-6 6M8 17H3v-5M3 17l6-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'; box.insertBefore(b, box.firstChild); };
+    $$('.mk-report .mk-fig[data-chart]', doc).forEach(f => add(f, ($('figcaption strong', f) || {}).textContent || 'this chart'));
+    const card = $('.apv-evidence > .apv-card', doc); if (card && $('.mk-dots', card)) add(card, 'the price evidence');
+  }
+  if (window.LBX) LBX.attach('.apv-doc .mk-open, .apv-doc .mk-report .mk-fig.mk-canopen', (el, e) => {
+    const c = APV_CHARTS; if (!c || !c.doc.contains(el) || e.target.closest('details')) return null;   // "See the figures" opens as ever
+    const fig = el.closest('.mk-fig'), box = el.closest('.mk-canopen');
+    if (!fig) return { panelClass: 'apv-doc', label: 'The price evidence, full size', opener: el,
+      items: [{ title: 'The price evidence at a glance', sub: 'Each numbered mark is a comparable. Tap one to see that home.', html: open => APPR.evidenceFull(c.rec, c.ev, { open }) }] };
+    const figs = $$('.mk-report .mk-fig.mk-canopen', c.doc);
+    return { panelClass: 'apv-doc', label: 'Market charts, full size', start: figs.indexOf(fig), opener: $('.mk-open', box),
+      items: figs.map(f => ({ title: ($('figcaption strong', f) || {}).textContent || '', sub: (($('figcaption span', f) || {}).textContent || '') + (f.dataset.chart === 'median' ? ' The price scale starts at $0, so you can see the whole picture.' : ''),
+        html: open => MKT.full(f.dataset.chart, c.ev.months || [], { area: c.ev.area, open }) })) };
+  });
   // the appraisal's look (the approved sample of 24 November 2026): the logo files for its top bar, set once from the page's own logos
   function apvBrand() { if (!APPR.brand.light) { APPR.brand.light = ($('.logo-light') || {}).src || ''; APPR.brand.dark = ($('.logo-dark') || {}).src || ''; } APPR.brand.assets = ONBOARDING_URL + 'assets/'; }
 
@@ -15042,13 +15063,24 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const d = $('#cmDone'); if (d) d.addEventListener('click', async () => { d.disabled = true; const { error } = await sb.rpc('agent_contact_done', { p_id: m.id }); d.disabled = false; if (error) return atBtn(d, 'Not saved. Try again.', 'err'); atBtn(d, 'Done. It has left Needs you.', 'ok'); });
     top();
   }
+  // a tap on or near a pale dot (another home sold in the suburb) says what it was, under the graph: its address, price and date. The dots
+  // are small, so the nearest one within a finger's width (22 px) is the one meant.
+  function apvPaleTap(e) {
+    const sv = e.target && e.target.closest ? e.target.closest('.apv-doc .mk-scatter svg.mk-v') : null, tip = sv && $('.mk-tip', sv.closest('.mk-scatter')); if (!tip) return;
+    let hit = null, best = 22; $$('.mk-other', sv).forEach(c => { const r = c.getBoundingClientRect(), d = Math.hypot(r.left + r.width / 2 - e.clientX, r.top + r.height / 2 - e.clientY); if (d <= best) { best = d; hit = c; } });
+    if (!hit) return;
+    $$('.mk-other.on', sv.closest('.mk-scatter')).forEach(c => c.classList.remove('on')); hit.classList.add('on');
+    tip.textContent = ($('title', hit) || {}).textContent || '';
+  }
   // which plan card is in view in its strip
   function apvPlanAt(s) { const cards = $$('.apv-plan', s); let b = 0, d = 1e9; cards.forEach((c, i) => { const x = Math.abs(c.offsetLeft - s.offsetLeft - s.scrollLeft); if (x < d) { d = x; b = i; } }); return b; }
   // the appraisal's own controls: the jump chips, All / Sold / On the market, the plans' arrows and dots, a tap on a price dot, and the
   // header video's Pause and Play. None of them changes anything saved.
   document.addEventListener('click', e => {
-    const t = e.target && e.target.closest ? e.target.closest('[data-apv-go],[data-apv-f],[data-apv-plan],[data-apv-plan-i],[data-apv-vid],[data-apv-suball],.apv-doc .mk-dot') : null; if (!t) return;
-    const doc = t.closest('.apv-doc'); if (!doc) return;
+    const t = e.target && e.target.closest ? e.target.closest('[data-apv-go],[data-apv-f],[data-apv-plan],[data-apv-plan-i],[data-apv-vid],[data-apv-suball],.apv-doc .mk-dot') : null; if (!t) return apvPaleTap(e);
+    let doc = t.closest('.apv-doc'); if (!doc) return;
+    // a numbered dot in the full-size graph: the viewer closes, and the page goes to that home
+    if (t.closest('.lbx')) { if (!APV_CHARTS || !document.contains(APV_CHARTS.doc)) return; LBX.close(); doc = APV_CHARTS.doc; }
     // "Show all {n} sales" (Tim, 29 November 2026): the newest ten are on screen, the rest open here (print always shows every row)
     if (t.hasAttribute('data-apv-suball')) { const sec = t.closest('.apv-suburb'); if (sec) sec.classList.add('all'); t.remove(); return; }
     const smooth = !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'smooth' : 'auto';

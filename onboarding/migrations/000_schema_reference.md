@@ -1840,3 +1840,12 @@ From onboarding/ADDRESS-QUESTIONS-PLAN.md. Someone behind 078's wall is asked, b
 Tests: tests/address-questions-rollback.js/.sql (the live practice run reads tests/address-questions-practice.sql, built from it; `--all-of-071`,
 `--all-of-077` and `--all-of-078` run the older jobs' own tests with 079 on top, local only), tests/text-signup-race.js (cases r and s),
 tests/text-signup.test.js, text-signup-fn.test.js, sales-report-leads.test.js.
+
+## 090_pale_dots.sql (Pale dots for every suburb sale on the price evidence graph, look 13, December 2026; the number is PROVISIONAL; written and tested on the local stand-in chain to 074 only, NOT applied)
+- `appraisal_snapshot_build` (066's text, body md5 43372a2ceff559e1019a6612ae256cd0) replaced: seals look 13, nothing else. No table, column
+  or row changes: the dots are the `suburbSales` rows every copy already holds (`appraisal_suburb_sales`, 039 and 040).
+- From look 13 the page draws every other home sold in the suburb in the past year as a small pale dot (a comparable's own sale once, as its
+  number), and keeps a numbered dot within 37 days of its true date. A copy sealed at look 12 or below draws exactly as before
+  (tests/files/appraisal-core-9f596e8.js and market-core-9f596e8.js).
+Tests: tests/pale-dots-rollback.js/.sql (the live practice run reads tests/pale-dots-practice.sql, built from it), tests/appraisal-pale-dots-core.test.js,
+tests/appraisal-pale-dots.test.js (the mock seals look 13).

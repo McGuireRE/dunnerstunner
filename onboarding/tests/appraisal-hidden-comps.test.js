@@ -86,8 +86,11 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   await p.goto(PB + 'appraisals/' + AV); await wait(p, 1800); await shot(p, 'live');
   const live = await drawn(p), L = await read(p); out.live = L;
   // its own sale stays in the suburb's list of every home sold (that list is every sale, not the comparables), but nowhere else
-  const noSuburb = live.replace(/<section class="apv-suburb">[\s\S]*?<\/section>/, '');
-  expect(/RB-HIDDEN/.test(live) && !/RB-HIDDEN|999,000/.test(noSuburb), 'nothing of the hidden comparable anywhere on the live page outside the suburb\'s list of every sale (its card, Yours table, comparison, advertisement, dot, figures)');
+  // 090 (look 13): that list's sales are also the graph's pale dots, one for its row, with no number and nothing to say Tim looked at it
+  const paleOnes = live.match(/<circle class="mk-other"[^>]*><title>[^<]*<\/title><\/circle>/g) || [];
+  expect(paleOnes.filter(x => x.includes(HIDDEN)).length === 2 && new Set(paleOnes.map(x => x.replace(/ c[xy]="[^"]*"| r="[^"]*"|<title>.*<\/title>/g, ''))).size === 1, 'the hidden home\'s sale is a pale dot like any other (one in each drawing): ' + paleOnes.filter(x => x.includes(HIDDEN)).length);
+  const noSuburb = live.replace(/<section class="apv-suburb">[\s\S]*?<\/section>/, '').replace(/<circle class="mk-other"[^>]*><title>[^<]*<\/title><\/circle>/g, '');
+  expect(/RB-HIDDEN/.test(live) && !/RB-HIDDEN|999,000/.test(noSuburb), 'nothing of the hidden comparable anywhere on the live page outside the suburb\'s list of every sale and its pale dots (its card, Yours table, comparison, advertisement, dot, figures)');
   expect(L.cards.join('|') === '1:RB 12 Shown Road, Rbvale|2:RB 3 Later Road, Rbvale|3:RB 30 Shown Road, Rbvale' && L.nums.join() === '1,2,3', 'the shown ones numbered 1 to n, in the order Send seals them: ' + JSON.stringify(L.cards));
   expect(L.yours.length === 3 && L.yours.every(t => /^Bedrooms/.test(t)), 'a "Yours" table on each shown comparable only: ' + JSON.stringify(L.yours));
   expect(!L.chips.some(t => /6 more|This one has 3 more bedrooms|2,000/.test(t)), 'no chip from the hidden comparable: ' + JSON.stringify(L.chips));
