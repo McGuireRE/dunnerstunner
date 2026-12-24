@@ -207,7 +207,8 @@ window.__one = async (b, row) => { const want = sp(row.Address.split(',')[0]), p
   for (let k = 0; k < 80 && (__busy() || __panelAddr() !== want); k++) await __sleep(300);
   let n = -1, same = 0; for (let k = 0; k < 16 && same < 2; k++) { await __sleep(500); const c = __bgs().length; if (c === n) same++; else { same = 0; n = c; } }
   const ok = __panelAddr() === want, all = __bgs(), fresh = prev === want ? all : all.filter(u => !old.has(u.split('/')[4]));
-  const r = { row, panelOk: ok, baths: ok ? __pair('Bathrooms') : '', ad: ok && window.__advert ? String(__advert() || '').trim().slice(0, 8000) : '', ids: [...new Set(fresh.map(x => x.split('/')[4]))], u: fresh.slice(0, 10), paths: [], tried: 0 };
+  let ad = ''; try { if (ok && window.__advert) ad = String(__advert() || '').trim().slice(0, 8000); } catch (_) { ad = ''; }   // an advert that can't be read never costs the sale
+  const r = { row, panelOk: ok, baths: ok ? __pair('Bathrooms') : '', ad, ids: [...new Set(fresh.map(x => x.split('/')[4]))], u: fresh.slice(0, 10), paths: [], tried: 0 };
   r.earlier = !!r.ids[0] && +r.ids[0] < newest - 150000; __ph[sp(row.Address) + '|' + row['Sale Date'] + '|' + row['Sale Price']] = r; return r; };
 window.__goPageC = async p => { const a = [...document.querySelectorAll('ul.pagination a')].filter(a => a.innerText.trim() === String(p) && a.offsetParent)[0]; if (!a) return 'none'; if (a.parentElement.className.includes('active')) return 'ok'; const first = __views()[0] && __cardInfo(__views()[0]).addr; a.click(); for (let k = 0; k < 60; k++) { await __sleep(500); const f = __views()[0] && __cardInfo(__views()[0]).addr; if (f && f !== first && !/Applying filters/.test(document.body.innerText)) return 'ok'; } return 'timeout'; };
 window.__job = (lid, hash) => new Promise(res => { const id = lid + '/' + hash; __dw[id] = res; __mw.postMessage({ kind: 'job', id, lid, hash }, 'https://media-archive.realestate.co.nz'); setTimeout(() => { if (__dw[id]) { delete __dw[id]; res({ ok: false, err: 'timeout' }); } }, 90000); });
@@ -324,7 +325,8 @@ window.__fill = { done: 0, none: 0, err: [], finished: false, ads: [] };
   for (let p = 1; p <= pages; p++) { if (await __goPageC(p) !== 'ok') { __fill.err.push('page ' + p); break; } await __sleep(800);
     for (let i = 0; i < __views().length; i++) { const b = __views()[i], c = __cardInfo(b), key = c.addr + '|' + c.sold + '|' + c.price, h = __held.get(key); if (!h || seen.has(key)) continue; seen.add(key);
       const want = sp(h.row.Address.split(',')[0]); b.click(); await __sleep(900); for (let k = 0; k < 80 && (__busy() || __panelAddr() !== want); k++) await __sleep(300); await __sleep(500);
-      const ad = __panelAddr() === want ? String(__advert() || '').trim().slice(0, 8000) : ''; if (ad) { __fill.ads.push({ address: h.lib.a, suburb: h.lib.s, sold_on: h.lib.d, price: h.lib.p, ad_text: ad }); __fill.done++; } else __fill.none++; } }
+      let ad = ''; try { if (__panelAddr() === want) ad = String(__advert() || '').trim().slice(0, 8000); } catch (_) { ad = ''; }   // one that can't be read is counted in `none`, and the rest go on
+      if (ad) { __fill.ads.push({ address: h.lib.a, suburb: h.lib.s, sold_on: h.lib.d, price: h.lib.p, ad_text: ad }); __fill.done++; } else __fill.none++; } }
   __fill.finished = true; })(); JSON.stringify({ rows: __rows.length, held: __held.size, notHeld })
 ```
 FILL SEND
@@ -333,7 +335,7 @@ const out = await new Promise(res => { const id = 'fill-' + Date.now(); __iwait[
 const d = out?.data || {}; JSON.stringify({ error: out?.error || null, sent: __fill.ads.length, adverts: d.adverts, unchanged: d.unchanged, added: d.added, unmatched: (d.unmatched || []).map(n => __fill.ads[n - 1].sold_on + ' ' + __fill.ads[n - 1].address).slice(0, 8), none: __fill.none, errs: __fill.err.slice(0, 5) })
 ```
 `added` must be 0. A sale in `unmatched` is one Tim has corrected (its date, price or address here is his, and the match goes by what REINZ
-gave) or one held twice: list them for him, change nothing. `notHeld` counts REINZ rows the library doesn't hold under that very address:
+gave), one held twice, or one whose listing number is on a different sale here: list them for him, change nothing. `notHeld` counts REINZ rows the library doesn't hold under that very address:
 the Saturday run's business, not this one's. Then tell Tim in one line: how many sales now carry their advert, and how many could not be matched.
 
 ## Not done yet (known gaps, recorded in the central plan)

@@ -124,6 +124,23 @@ begin
   j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'source', 'reinz', 'gathered_at', tN, 'sales', jsonb_build_array(
     jsonb_build_object('address', '5 Rbtwin Street', 'suburb', 'Rbvale', 'sold_on', td - 60, 'price', 480000, 'ad_text', 'RB which one.'))));
   out := out || case when j->'unmatched' = '[1]'::jsonb and not exists (select 1 from public.market_sales where ad_text = 'RB which one.') then 'two that fit: reported, neither touched; ' else 'TWINS WRONG; ' end;
+  -- the number on one sale, the address, date and price exactly another's: reported, neither touched (near the numbered one's date, and far
+  -- from it); an earlier sale of the same home under the same number is no clash: its advert goes on that one
+  insert into public.market_sales (suburb, sold_on, price, address, source, source_ref) values ('Rbvale', td - 300, 450000, '6 Rbfar Street', 'reinz', 'RB-FAR'), ('Rbvale', td - 400, 300000, '1 Rbadvert Street', 'reinz', 'RB-EARLIER');
+  select count(*) into n from public.market_sales; select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) into x from public.market_sales q where q.source_ref is distinct from 'RB-EARLIER';
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'source', 'reinz', 'gathered_at', tN + interval '1 hour', 'sales', jsonb_build_array(
+    jsonb_build_object('listing_id', 'RB-AD-1', 'address', '2 Rbadvert Street', 'suburb', 'Rbvale', 'sold_on', td - 41, 'price', 510000, 'ad_text', 'RB whose is it.'),
+    jsonb_build_object('listing_id', 'RB-AD-1', 'address', '6 Rbfar Street', 'suburb', 'Rbvale', 'sold_on', td - 300, 'price', 450000, 'ad_text', 'RB whose is it.'),
+    jsonb_build_object('listing_id', 'RB-AD-1', 'address', '1 Rbadvert Street', 'suburb', 'Rbvale', 'sold_on', td - 400, 'price', 300000, 'ad_text', 'RB the earlier sale.'))));
+  out := out || case when j->'unmatched' = '[1, 2]'::jsonb and j->'skipped' @> '[{"why": "its listing number is on one stored sale and its address, date and price are another''s, so its advert was not filed"}]' and (j->>'updated')::int = 1
+      and x = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.market_sales q where q.source_ref is distinct from 'RB-EARLIER') and (select ad_text = 'RB the earlier sale.' from public.market_sales where source_ref = 'RB-EARLIER')
+    then 'a number and an address that name two sales: reported, neither touched; an earlier sale of the same home is told apart; ' else 'A CLASH WAS FILED: ' || j::text || '; ' end;
+  -- keys that hold nothing don't make an advert a sale: it is reported, never added
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'source', 'reinz', 'gathered_at', tN, 'sales', jsonb_build_array(
+    jsonb_build_object('address', '77 Rbempty Street', 'suburb', 'Rbvale', 'sold_on', td - 41, 'price', 520000, 'bedrooms', null, 'method', ' ', 'property_type', '', 'photos', '[]'::jsonb, 'ad_text', 'RB nothing else.'),
+    jsonb_build_object('listing_id', 'RB-AD-3', 'floor_m2', null, 'photos', '[]'::jsonb, 'ad_text', 'RB only an advert.'))));
+  out := out || case when (j->>'added')::int = 0 and j->'unmatched' = '[1]'::jsonb and (j->>'adverts')::int = 1 and (select count(*) from public.market_sales) = n and (select ad_text = 'RB only an advert.' from public.market_sales where id = s3)
+      and not public.sales_advert_only('{"listing_id": "RB", "bedrooms": 0, "ad_text": "RB"}') then 'empty keys never add a sale; ' else 'EMPTY KEYS ADDED A SALE: ' || j::text || '; ' end;
   perform public.sales_file_advert(jsonb_build_object('listing_id', 'RB-AD-3', 'ad_text', repeat('a', 9000)), 'reinz', tN);
   select length(ad_text) into n from public.market_sales where id = s3;
   out := out || case when n = 8000 then 'at most 8,000 characters; ' else 'LENGTH WRONG; ' end;
