@@ -2449,6 +2449,129 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .pt-pick .small { flex: none; }
 #ppTags h3 { margin: 16px 0 2px; }
 #piList li { flex-wrap: nowrap; }
+/* 082: the pipeline on Leads (Tim, 25 December 2026): the row of views and the colour key, the map with its cards, Suburbs, What's nearby and LockedOn.
+   The three kinds keep one colour each everywhere: Lead the accent, Appraisal amber, Coming to market green */
+.pl-lead { --pl: var(--accent); --pls: var(--accent-soft); --plt: var(--accent-fill); }
+.pl-appr { --pl: var(--warn); --pls: var(--warn-soft); --plt: var(--warn); }
+.pl-list { --pl: var(--ok); --pls: var(--ok-soft); --plt: var(--ok-text); }
+.pl-dot { flex: none; display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: var(--pl); }
+.pl-tag { display: inline-block; font-size: 12px; font-weight: 600; line-height: 1.3; border-radius: 999px; padding: 2px 8px; background: var(--pls); color: var(--plt); white-space: nowrap; }
+.lt-pic .pl-tag { position: absolute; z-index: 1; right: 8px; top: 8px; pointer-events: none; box-shadow: 0 0 0 1px var(--surface); }
+.lt-pic:has(> .pl-tag) .lt-kind { max-width: calc(100% - 100px); }
+.pv-views { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 12px 0 0; }
+.pv-views .lt-chip { justify-content: center; padding: 6px 4px; border-radius: 0; margin-left: -1px; }
+.pv-views .lt-chip:first-child { border-radius: 999px 0 0 999px; margin-left: 0; }
+.pv-views .lt-chip:last-child { border-radius: 0 999px 999px 0; }
+.pv-views .lt-chip[aria-pressed="true"] { position: relative; }
+.pv-key { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
+.pv-key .lt-chip { font-size: 14px; padding: 4px 11px; gap: 7px; background: var(--surface); border-color: var(--line); font-weight: 500; }
+.pv-key .lt-chip[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; background: transparent; }
+.pv-key .lt-chip[aria-pressed="false"] .pl-dot { background: transparent; box-shadow: inset 0 0 0 2px var(--pl); }
+.pm { margin: 10px 0 0; }
+.pm-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.pm-who { display: inline-flex; }
+.pm-who .lt-chip:first-child { border-radius: 999px 0 0 999px; }
+.pm-who .lt-chip:last-child { border-radius: 0 999px 999px 0; margin-left: -1px; }
+.pm-safe { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; margin-left: auto; padding: 4px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; }
+.pm-safe::before { content: ""; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--muted); }
+.pm-safe[aria-checked="true"] { border-color: var(--ok); background: var(--ok-soft); color: var(--ok-text); }
+.pm-safe[aria-checked="true"]::before { border-color: var(--ok); background: var(--ok); }
+.pm-safe:focus-visible, .pm-x:focus-visible, .ps-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pm-line { margin: 8px 2px; min-height: 1.4em; }
+.pm-wrap { position: relative; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; isolation: isolate; }
+.pm-map { height: clamp(340px, calc(100vh - 404px), 640px); height: clamp(340px, calc(100dvh - 404px), 640px); background: var(--bg); }
+.pm.near .pm-map { height: min(44vh, 460px); min-height: 280px; }
+.pm-map.leaflet-container { background: #E9E5DE; font: inherit; }
+.pm-map.plain.leaflet-container { background-image: linear-gradient(rgba(120, 112, 100, .13) 1px, transparent 1px), linear-gradient(90deg, rgba(120, 112, 100, .13) 1px, transparent 1px); background-size: 44px 44px; }
+.pm-map .leaflet-control-attribution { font-size: 11.5px; line-height: 1.5; padding: 1px 7px; background: rgba(255, 255, 255, .88); color: #2B2A28; }
+.pm-map .leaflet-control-attribution a { color: #2B2A28; text-decoration: underline; }
+.pm-map .leaflet-bar a { width: 40px; height: 40px; line-height: 40px; font-size: 20px; color: var(--ink); background: var(--surface); border-color: var(--line); }
+.pm-map .leaflet-bar a.leaflet-disabled { color: var(--muted); background: var(--bg); }
+.pm-map .leaflet-bar { border-color: var(--line); }
+.pm-wait { padding: 90px 20px 0; text-align: center; }
+.pm-hit { display: grid !important; place-items: center; cursor: pointer; }
+.pm-hit:focus-visible { outline: none; }
+.pm-dot { display: grid; place-items: center; width: 21px; height: 21px; border-radius: 50%; background: var(--pl); border: 2.5px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .45); color: var(--on-accent); font: 600 12.5px/1 var(--body); }
+.pm-dot.n { width: 28px; height: 28px; }
+.pm-dot.on { width: 32px; height: 32px; }
+.pm-hit:focus-visible .pm-dot { outline: 3px solid #2B2A28; outline-offset: 1px; }
+.pm-dot.pm-here { width: 26px; height: 26px; background: #2B2A28; }
+.pm-map .pm-ring { fill: var(--accent); fill-opacity: .1; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 5; }
+.pm-sub span { position: absolute; transform: translate(-50%, -34px); white-space: nowrap; font: 600 13px/1.2 var(--body); color: #5E5952; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
+.pm-focus { position: absolute; z-index: 900; left: 10px; top: 10px; max-width: calc(100% - 72px); display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 4px 4px 4px 14px; min-height: 40px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 3px 12px rgba(0, 0, 0, .18); }
+.pm-focus[hidden] { display: none; }
+.pinning .pm-focus { padding: 10px 14px; }
+.pm-focus p { margin: 0; font-size: 15px; }
+.pm-x { flex: none; width: 40px; height: 40px; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 24px; line-height: 1; cursor: pointer; }
+.pm-card { scroll-margin-bottom: 84px; position: absolute; z-index: 900; left: 10px; right: 10px; bottom: 30px; max-height: calc(100% - 44px); overflow-y: auto; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 6px 24px rgba(0, 0, 0, .25); }
+.pm-card[hidden] { display: none; }
+.pm-card > .pm-x { position: sticky; float: right; top: 0; margin: -6px -8px 0 6px; }
+.pm-card h3 { margin: 6px 0 0; font-family: var(--body); font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
+.pm-card p { margin: 2px 0 0; }
+.pm-many { font-weight: 600; }
+.pm-one + .pm-one { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.pm-card .pm-note { margin-top: 8px; }
+.pm-private { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--warn-soft); font-size: 14.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.pm-private strong, .pm-private span { display: block; }
+.pm-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 10px; }
+.pm-acts .btn { padding: 9px 14px; font-size: 15px; }
+.pm-acts .btn.link { padding: 9px 2px; }
+.pm-cross { position: absolute; z-index: 800; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; pointer-events: none; background: linear-gradient(#C23A25, #C23A25) center / 3px 100% no-repeat, linear-gradient(#C23A25, #C23A25) center / 100% 3px no-repeat; filter: drop-shadow(0 0 1.5px #fff); }
+.pm-cross[hidden] { display: none; }
+.pm-miss { margin-top: 12px; }
+.pm-miss > summary { cursor: pointer; font-weight: 600; min-height: 32px; }
+.pm-missn { margin: 10px 2px 0; }
+.pm-miss .chip, .lo .chip { font: inherit; font-size: 14.5px; min-height: 40px; color: var(--ink); text-align: left; }
+.pm-miss .what, .lo-list .what { flex: 1 1 auto; }
+.pm-miss .what .small, .lo-list .what .small, .lo-grp .what .small { display: block; }
+.ps { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.ps-row { display: block; width: 100%; padding: 11px 14px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; text-align: left; }
+button.ps-row { cursor: pointer; }
+button.ps-row:hover { border-color: var(--accent); }
+.ps-h { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.ps-n { font-family: var(--display); font-size: 26px; line-height: 1; }
+.ps-bar { display: flex; gap: 2px; height: 10px; margin: 7px 0 6px; border-radius: 5px; overflow: hidden; }
+.ps-bar i { display: block; flex: 1 1 0; background: var(--pl); }
+.pn h1 { margin-bottom: 2px; }
+.needs.pn-rows li { justify-content: flex-start; }
+.pn-rows .what { flex: 1 1 auto; }
+.pn-rows .what .small { display: block; }
+.pn-m { flex: none; }
+.pl-near { text-decoration: none; color: var(--ink); }
+.ld-lofoot { margin: 18px 2px 0; }
+.lo .card h2 { margin-top: 0; }
+.lo-list li { align-items: flex-start; }
+.lo-q { margin: 8px 0 0; }
+.lo-main { border-color: var(--accent) !important; }
+.lo-list label.f { display: block; }
+.lo-cols > summary, .lo-grp > summary { cursor: pointer; min-height: 40px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+.lo-grp { border-top: 1px solid var(--line); }
+.lo-grp > summary strong { font-size: 18px; }
+.lo-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 16px; margin: 6px 0 14px; }
+.lo-fields select { margin-top: 4px; font-size: 16px; padding: 9px 10px; }
+.lo-fields .small { display: block; font-weight: 400; overflow-wrap: anywhere; }
+.lo-words li { flex-wrap: nowrap; }
+.lo-words .what { flex: 1 1 auto; overflow-wrap: anywhere; }
+.lo-words .what .small { display: block; }
+.lo-words select { flex: none; width: 172px; font-size: 16px; padding: 9px 10px; }
+.lo-need { color: var(--accent); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .pm-map.leaflet-container { background-color: #24211E; } :root:not([data-theme="light"]) .pm-map .leaflet-tile-pane { filter: brightness(.62) contrast(1.05) saturate(.8); }
+  :root:not([data-theme="light"]) .pm-sub span { color: #CFC8BF; text-shadow: 0 0 3px #181716, 0 0 3px #181716; } :root:not([data-theme="light"]) .pm-dot.pm-here { background: #F2EEE9; border-color: #181716; }
+  :root:not([data-theme="light"]) .pm-map .leaflet-control-attribution { background: rgba(24, 23, 22, .88); color: #F2EEE9; } :root:not([data-theme="light"]) .pm-map .leaflet-control-attribution a { color: #F2EEE9; }
+  :root:not([data-theme="light"]) .pm-hit:focus-visible .pm-dot { outline-color: #F2EEE9; }
+}
+:root[data-theme="dark"] .pm-map.leaflet-container { background-color: #24211E; }
+:root[data-theme="dark"] .pm-map .leaflet-tile-pane { filter: brightness(.62) contrast(1.05) saturate(.8); }
+:root[data-theme="dark"] .pm-sub span { color: #CFC8BF; text-shadow: 0 0 3px #181716, 0 0 3px #181716; }
+:root[data-theme="dark"] .pm-dot.pm-here { background: #F2EEE9; border-color: #181716; }
+:root[data-theme="dark"] .pm-map .leaflet-control-attribution { background: rgba(24, 23, 22, .88); color: #F2EEE9; }
+:root[data-theme="dark"] .pm-map .leaflet-control-attribution a { color: #F2EEE9; }
+:root[data-theme="dark"] .pm-hit:focus-visible .pm-dot { outline-color: #F2EEE9; }
+@media (min-width: 700px) { .pv-views { max-width: 460px; } .pm-card { right: auto; width: 380px; } .ps { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; } .lo-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 900px) { body.pnav-on #ldPv { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; } body.pnav-on #ldPv .pv-views { flex: 0 0 460px; } body.pnav-on #ldPv .pv-key { margin-top: 12px; }
+  body.pnav-on main:has(> #pnPage) { max-width: 1180px; } body:has(main > #pnPage) .p-up-row { max-width: 1180px; }
+  body.pnav-on #pnPage { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 0 28px; align-items: start; } body.pnav-on #pnTop { grid-column: 1 / -1; } body.pnav-on #pnPage .pm-map { height: min(62vh, 620px); } body.pnav-on #pnList { margin-top: 52px; } }
 /* Wide layout, step 1 (Tim, 20 December 2026): the frame, Leads and Home. Only Tim's portal pages (body.pnav-on, the portal menu showing),
    only from 900 px up. Phones, tablets upright, vendor and buyer pages, signing, sealed and print pages are untouched. */
 @media (min-width: 900px) {
@@ -11697,10 +11820,10 @@ window.JOURNEY_MEDIA_HINTS = {
   const word = (list, k) => (list.find(x => x[0] === k) || ['', ''])[1];
 
   // what the filters say when nothing is chosen; view and by are how it is shown, the rest is what is kept
-  const leadNone = () => ({ view: 'tiles', src: '', tab: 'all', show: 'open', start: '', signs: [], todo: [], added: '', from: '', to: '', tags: [], home: '', suburb: '', by: 'due' });
+  const leadNone = () => ({ view: 'tiles', src: '', tab: 'all', show: 'open', start: '', signs: [], todo: [], added: '', from: '', to: '', tags: [], home: '', suburb: '', by: 'due', off: [] });
   const peopleNone = () => ({ who: 'all', how: '', added: '', from: '', to: '', tags: [], home: '', suburb: '', by: 'name' });
   // a stored choice read back: only what is known, so an older or damaged one never breaks the page
-  const KNOWN = { view: ['tiles', 'list'], src: SOURCES, how: SOURCES, tab: ['all', 'seller', 'buyer', 'report'], show: ['open', 'closed', 'all'], start: STARTS, signs: SIGNS, todo: TODO, added: ADDED, who: ['all', 'lead', 'contact', 'client'] };
+  const KNOWN = { view: ['tiles', 'list', 'map', 'suburbs'], off: ['lead', 'appr', 'list'], src: SOURCES, how: SOURCES, tab: ['all', 'seller', 'buyer', 'report'], show: ['open', 'closed', 'all'], start: STARTS, signs: SIGNS, todo: TODO, added: ADDED, who: ['all', 'lead', 'contact', 'client'] };
   const keyIn = (list, v) => list.some(x => (Array.isArray(x) ? x[0] : x) === v);
   const readBack = (none, raw) => { const out = none(), n0 = none(); let j = null; try { j = JSON.parse(raw || 'null'); } catch (_) { }
     if (j && typeof j === 'object') Object.keys(out).forEach(k => { const v = j[k]; if (Array.isArray(out[k])) { if (Array.isArray(v)) out[k] = v.filter(x => typeof x === 'string').slice(0, 40); } else if (typeof v === 'string') out[k] = v.slice(0, 120);
@@ -11708,11 +11831,11 @@ window.JOURNEY_MEDIA_HINTS = {
       if (Array.isArray(out[k])) out[k] = out[k].filter(x => keyIn(ok, x)); else if (out[k] && !keyIn(ok, out[k])) out[k] = n0[k]; });
     return out; };
   // the filters in the panel that are not as they start (the dot on the Filter button); the source row, chips and view are on the page itself
-  const panelOn = (st, none) => { const n = none(); return Object.keys(n).filter(k => !['view', 'src', 'tab', 'who', 'from', 'to'].includes(k)).filter(k => JSON.stringify(st[k]) !== JSON.stringify(n[k])); };
+  const panelOn = (st, none) => { const n = none(); return Object.keys(n).filter(k => !['view', 'src', 'tab', 'who', 'from', 'to', 'off'].includes(k)).filter(k => JSON.stringify(st[k]) !== JSON.stringify(n[k])); };
 
   // a goal starts from a person once there is one, else from its address, else it is only a description
   const hasAddress = l => !!String((l && l.address) || '').trim();
-  const startOf = l => l.contact_id ? 'person' : hasAddress(l) || (l.property_id && l.profile_only === false) ? 'property' : 'description';
+  const startOf = l => l.home ? 'property' : l.contact_id ? 'person' : hasAddress(l) || (l.property_id && l.profile_only === false) ? 'property' : 'description';
   const isReport = l => /^Dunedin sales report/.test(l.came_from || '');
   const sourceOf = l => l.source || (isReport(l) ? 'sales_report' : '');
   const isOpen = l => l.status === 'open' && !l.became_file_at;
@@ -11734,6 +11857,8 @@ window.JOURNEY_MEDIA_HINTS = {
   // does one goal stay? skip: leave one filter out (for the counts on that filter's own chips). ctx: { q, suburbs(l), photo(l), now }
   function leadFits(l, st, ctx, skip) { ctx = ctx || {}; const on = k => k !== skip;
     if (on('show') && !(st.show === 'all' || (st.show === 'closed' ? !isOpen(l) : isOpen(l)))) return false;
+    if (l.dup && st.show !== 'closed') return false;   // 082: its home is here as a property file, at a further stage (pipeline-ui.js, join)
+    if ((st.off || []).length && l.pk && st.off.includes(l.pk)) return false;   // the colour key: a kind he has tapped off. A buyer has none
     if (on('src') && st.src && sourceOf(l) !== st.src) return false;
     if (on('tab') && st.tab !== 'all' && !(st.tab === 'report' ? isReport(l) : l.kind === st.tab)) return false;
     if (st.start && startOf(l) !== st.start) return false;
@@ -11756,8 +11881,8 @@ window.JOURNEY_MEDIA_HINTS = {
 
   // one tile per person (Tim, 8 December 2026), under the person to connect with first; a goal with nobody on it is its own. all: every
   // goal the page has; keep: the ones that stay. A tile shows the first that stays, and counts the person's others in the same state
-  function leadTiles(all, keep, order, scope) { const by = new Map(), out = [], key = l => l.contact_id || 'lead:' + l.id;
-    keep.forEach(l => { const k = key(l); let c = by.get(k); if (!c) { c = { key: k, cid: l.contact_id || null, name: l.name, rel: l.relationship, goals: [], more: 0 }; by.set(k, c); out.push(c); } c.goals.push(l); });
+  function leadTiles(all, keep, order, scope) { const by = new Map(), out = [], key = l => l.home ? l.id : l.contact_id || 'lead:' + l.id;   // 082: a property file is a tile of its own, never folded into a person's
+    keep.forEach(l => { const k = key(l); let c = by.get(k); if (!c) { c = { key: k, cid: (!l.home && l.contact_id) || null, name: l.name, rel: l.relationship, goals: [], more: 0 }; by.set(k, c); out.push(c); } c.goals.push(l); });
     all.forEach(l => { const c = by.get(key(l)); if (c && (!scope || scope(l))) (c.all ||= []).push(l); });   // read once, however many tiles there are
     out.forEach(c => { c.goals.sort((a, b) => (isOpen(a) ? 0 : 1) - (isOpen(b) ? 0 : 1) || order(a, b)); c.main = c.goals[0]; c.all ||= []; c.more = Math.max(0, c.all.length - 1); });
     return out.sort((a, b) => order(a.main, b.main)); }
@@ -11808,6 +11933,400 @@ window.JOURNEY_MEDIA_HINTS = {
 
   window.TILES = { SOURCES, SIGNS, STARTS, HOWS, ADDED, TODO, LEAD_BY, PEOPLE_BY, word, leadNone, peopleNone, readBack, panelOn, hasAddress, startOf, isReport, sourceOf, isOpen, findIn, addedIn, homeIs, leadFits, leadOrder, leadTiles, tileTasks,
     peopleFits, peopleAll, interestOf, peopleOrder, initials, suggest, toSuggest, tagClean, tagFold };
+})();
+
+</script>
+<script>
+// The pipeline on a map, by suburb and nearby, and LockedOn's file (082; onboarding/PIPELINE-PLAN.md, part A2). Rules only: no page, no
+// database, no storage. Pages: pipeline-ui.js. The kinds, the never-a-lead words and the import's fields are the database's own
+// (migrations/082_pipeline_map.sql).
+(function () {
+  // the three kinds, furthest last; a buyer has none
+  const KINDS = [['lead', 'Lead'], ['appr', 'Appraisal'], ['list', 'Coming to market']];
+  const KIND_TAG = { lead: 'Lead', appr: 'Appraisal', list: 'Coming' };
+  const rank = k => ({ lead: 1, appr: 2, list: 3 }[k] || 0);
+
+  // ── what Buyer-safe may say ──
+  // an address taken apart into its street, with no number, unit, building or anything else, and its suburb. Anything it is not sure of is ''
+  const TYPES = ['street', 'st', 'road', 'rd', 'avenue', 'ave', 'av', 'crescent', 'cres', 'cr', 'place', 'pl', 'terrace', 'tce', 'ter', 'drive', 'dr', 'lane', 'ln', 'highway', 'hwy', 'court', 'ct', 'crt', 'grove', 'gr', 'parade', 'pde', 'square', 'sq', 'close', 'cl', 'esplanade', 'esp', 'boulevard', 'blvd', 'way', 'rise', 'heights', 'hts', 'track', 'mews', 'row', 'view', 'walk', 'quay', 'loop', 'glade', 'glen'];
+  const DIRS = ['north', 'south', 'east', 'west', 'upper', 'lower', 'extension'];
+  const LONG = { st: 'Street', rd: 'Road', ave: 'Avenue', av: 'Avenue', cres: 'Crescent', cr: 'Crescent', pl: 'Place', tce: 'Terrace', ter: 'Terrace', dr: 'Drive', ln: 'Lane', hwy: 'Highway', ct: 'Court', crt: 'Court', gr: 'Grove', pde: 'Parade', sq: 'Square', cl: 'Close', esp: 'Esplanade', blvd: 'Boulevard', hts: 'Heights' };
+  const CITY = /^(dunedin|dunedin city|otago|new zealand|nz|aotearoa|south island)$/i;
+  const WORD = /^\p{L}[\p{L}'’.-]*$/u;
+  const cap = w => /^[A-Z]{3,}$/.test(w) ? w[0] + w.slice(1).toLowerCase() : /^\p{Ll}/u.test(w) ? w[0].toUpperCase() + w.slice(1) : w;
+  function streetIn(part) {
+    const w = String(part || '').replace(/\//g, ' / ').split(/\s+/).filter(Boolean); let at = -1;
+    w.forEach((x, i) => { if (TYPES.includes(x.toLowerCase().replace(/\./g, ''))) at = i; });
+    if (at < 1) return '';
+    // only what is between the house number and the street's own word: a building's or a person's name before the number is left out
+    let from = -1; for (let i = 0; i < at; i++) if (/\d/.test(w[i])) from = i;
+    if (from < 0) return '';
+    const name = w.slice(from + 1, at); if (!name.length || name.length > 4 || !name.every(x => WORD.test(x) && x.length > 1)) return '';   // "14 A Example Street": the letter is part of the number
+    const ty = w[at].toLowerCase().replace(/\./g, ''), dir = w[at + 1] && DIRS.includes(w[at + 1].toLowerCase()) ? ' ' + cap(w[at + 1]) : '';
+    return name.map(cap).join(' ') + ' ' + (LONG[ty] || cap(ty)) + dir;
+  }
+  const cleanSub = s => { s = String(s || '').replace(/\b\d{4}\b/g, '').replace(/\s+/g, ' ').trim().replace(/\s+dunedin$/i, m => /^(north|south|east|west|central)\s+dunedin$/i.test(s) ? m : '').trim(); return s && s.length <= 40 && !CITY.test(s) && s.split(' ').every(x => WORD.test(x)) ? s.split(' ').map(cap).join(' ').replace(/^St\.? /, 'Saint ') : ''; };
+  function parts(address) {
+    const p = String(address || '').split(',').map(s => s.trim()).filter(Boolean); let street = '', suburb = '', i = 0;
+    for (; i < Math.min(p.length, 3); i++) { street = streetIn(p[i]); if (street) break; if (/\d/.test(p[i]) && !/^(flat|unit|apartment|apt|level|lot)?\.?\s*[\dA-Za-z]{1,5}$/i.test(p[i])) break; }
+    for (let j = (i < Math.min(p.length, 3) ? i : 0) + 1; j < p.length && !suburb; j++) if (!streetIn('1 ' + p[j])) suburb = cleanSub(p[j]);
+    return { street, suburb };
+  }
+  const streetOf = a => parts(a).street;
+  const suburbKey = s => String(s || '').toLowerCase().replace(/^(st\.?|saint) /, 'saint ').replace(/^(mt\.?|mount) /, 'mount ').replace(/[^\p{L}]+/gu, ' ').trim();
+  // the timing, in words chosen here: nothing he typed is ever repeated, only a season, a month, a holiday or a year found in it
+  const SEASON = '(spring|summer|autumn|winter|january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)';
+  const MONTH = { jan: 'January', feb: 'February', mar: 'March', apr: 'April', jun: 'June', jul: 'July', aug: 'August', sept: 'September', sep: 'September', oct: 'October', nov: 'November', dec: 'December' };
+  function roughWhen(typed, target, today) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(target || '') && target >= (today || '')) { const w = window.TLC ? window.TLC.around(target) : ''; if (w) return cap(w) + (target.slice(0, 4) !== String(today || '').slice(0, 4) ? ' ' + target.slice(0, 4) : ''); }
+    const t = String(typed || '').toLowerCase(); let m;
+    // "may" is a month only when it reads as one ("in May", "early May", "May 2027"), not "they may"
+    const re = new RegExp('(?:\\b(early|mid|late)[\\s-]+)?\\b' + SEASON + '\\b(?:\\s+(20\\d\\d))?', 'g');
+    while ((m = re.exec(t))) { if (m[2] === 'may' && !m[1] && !m[3] && !/\b(in|by|around|about|until|till|from|next|this)\s+$/.test(t.slice(0, m.index))) continue; if (m[2] === 'mar' && !m[1] && !m[3]) continue;
+      const w = MONTH[m[2]] || m[2][0].toUpperCase() + m[2].slice(1), yr = m[3] || (/\bnext year\b/.test(t) ? 'next year' : ''), s = ['spring', 'summer', 'autumn', 'winter'].includes(m[2]) ? w.toLowerCase() : w; return cap((m[1] ? m[1] + ' ' : '') + s) + (yr ? (yr === 'next year' ? ', next year' : ' ' + yr) : ''); }
+    if ((m = /\b(before|after|by) (christmas|easter|new year)\b/.exec(t))) return cap(m[1]) + ' ' + m[2].split(' ').map(cap).join(' ');
+    if (/\bnext year\b/.test(t)) return 'Next year'; if (/\bthis year\b/.test(t)) return 'This year';
+    if (/\b(asap|now|ready|straight ?away|immediately)\b/.test(t) && !/\bnot\b/.test(t)) return 'Soon';
+    return '';
+  }
+
+  // ── places ──
+  const R = 6371008.8, rad = d => d * Math.PI / 180;
+  const metres = (a, b) => { const p = rad(b.lat - a.lat), q = rad(b.lon - a.lon), h = Math.sin(p / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(q / 2) ** 2; return 2 * R * Math.asin(Math.min(1, Math.sqrt(h))); };
+  const spotKey = p => p.lon.toFixed(5) + ',' + p.lat.toFixed(5);
+  // the fixed spot near a home that Buyer-safe shows: always the same for the same place, 70 to 130 m away. Homes at one place move together
+  function near(p) { let h = 2166136261; for (const c of spotKey(p) + '|safe') { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } h ^= h >>> 15; h = Math.imul(h, 2246822507) >>> 0; h ^= h >>> 13;
+    const turn = (h & 0xffff) / 65536 * 2 * Math.PI, far = 70 + ((h >>> 16) & 0xffff) / 65536 * 60; return { lon: p.lon + far * Math.sin(turn) / (111320 * Math.cos(rad(p.lat))), lat: p.lat + far * Math.cos(turn) / 110574 }; }
+  const saidMetres = m => m < 950 ? Math.max(10, Math.round(m / 10) * 10) + ' m' : (m / 1000).toFixed(1) + ' km';
+  const roughMetres = m => 'about ' + (m < 950 ? Math.max(100, Math.round(m / 100) * 100) + ' m' : (Math.round(m / 500) / 2).toFixed(1).replace('.0', '') + ' km');
+
+  // ── one home once, at its furthest stage ──
+  // items: { key (the address key), pid, pk, ... }. Gives [{ key, main, all }], the furthest first in each
+  function homes(items) { const by = new Map(), pid = new Map(), out = [];
+    items.forEach(x => { let h = (x.key && by.get(x.key)) || (x.pid && pid.get(x.pid)); if (!h) out.push(h = { all: [] }); h.all.push(x); if (x.key) by.set(x.key, h); if (x.pid) pid.set(x.pid, h); });
+    out.forEach(h => { h.all.sort((a, b) => rank(b.pk) - rank(a.pk) || (a.created_at < b.created_at ? 1 : -1)); h.main = h.all[0]; h.key = (h.all.find(x => x.key) || {}).key || null; });
+    return out; }
+  // homes by suburb, biggest first: [{ key, name, n, lead, appr, list, buyers }], those with only buyers after, and the unknown last
+  function suburbs(list, buyers) { const m = new Map(), get = s => { const k = suburbKey(s); if (!m.has(k)) m.set(k, { key: k, name: s || '', n: 0, lead: 0, appr: 0, list: 0, who: new Set() }); return m.get(k); };
+    list.forEach(h => { const s = get(h.suburb || ''); s.n++; s[h.main.pk]++; });
+    buyers.forEach(b => (b.suburbs || []).forEach(s => { const c = cleanSub(s); if (c) get(c).who.add(b.id); }));
+    return [...m.values()].map(s => Object.assign(s, { buyers: s.who.size })).sort((a, b) => (a.key ? 0 : 1) - (b.key ? 0 : 1) || b.n - a.n || b.buyers - a.buyers || a.name.localeCompare(b.name, 'en-NZ')); }
+
+  // the background map's setting: only an https address with its three places in it, and the words it must always carry
+  function tileSetting(raw) { let t = raw; if (typeof t === 'string') { try { t = JSON.parse(t); } catch (_) { return null; } } if (!t || typeof t !== 'object' || typeof t.url !== 'string') return null;
+    if (!/^https:\/\/[^\s"'<>]+$/.test(t.url) || !['{z}', '{x}', '{y}'].every(x => t.url.includes(x)) || !String(t.attribution || '').trim()) return null;
+    return { url: t.url, attribution: String(t.attribution).slice(0, 200), attribution_url: /^https:\/\/[^\s"'<>]+$/.test(t.attribution_url || '') ? t.attribution_url : '', max_zoom: Math.min(20, Math.max(10, +t.max_zoom || 18)) }; }
+
+  // ── LockedOn's file ──
+  const NEVER = /\b(sold|settled|live|for sale|on the market|under offer|under contract|unconditional|conditional)\b/;
+  const never = s => NEVER.test(String(s || '').toLowerCase().replace(/(not yet|not|never|pre)[ -]+(sold|settled|live|on the market|for sale|unconditional)/g, ''));
+  // comma, semicolon or tab, quotes, line breaks inside quotes, and the mark some programs put first
+  function csv(text) { text = String(text || '').replace(/^\uFEFF/, ''); const first = text.slice(0, 5000).split(/\r?\n/)[0].replace(/"[^"]*"/g, ''), n = c => first.split(c).length, sep = [',', ';', '\t'].sort((a, b) => n(b) - n(a))[0];
+    const rows = []; let row = [], v = '', q = false;
+    for (let i = 0; i < text.length; i++) { const c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { v += '"'; i++; } else q = false; } else v += c; }
+      else if (c === '"' && !v.trim()) { q = true; v = ''; } else if (c === sep) { row.push(v.trim()); v = ''; }
+      else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(v.trim()); v = ''; rows.push(row); row = []; } else v += c; }
+    if (v || row.length) { row.push(v.trim()); rows.push(row); }
+    const full = rows.filter(r => r.some(x => x)); return { head: full[0] || [], rows: full.slice(1) }; }
+  // the fields used, with the headings each may be under. Nobody has seen a real export, so these are plain guesses, always shown to correct
+  const FIELDS = [['address', 'Address', [/^(property |full |display )?address$/, /^property$/, /address/]], ['unit', 'Unit or flat number', [/^(unit|flat)( (no|number))?$/]], ['number', 'Street number', [/^(street|house) (no|number)$/, /^number$/]], ['street', 'Street name', [/^street( name)?$/]], ['suburb', 'Suburb', [/^(property )?suburb$/, /suburb|locality/]],
+    ['status', 'Status', [/^(property |listing )?status$/, /status|stage/]], ['name', 'Person\'s name', [/^(vendor|owner|contact|client)s?( name)?$/, /^(full |display )?name$/, /(vendor|owner|contact|client).*name/]], ['first', 'First name', [/^first ?name$|^given name$/, /first ?name/]], ['last', 'Last name', [/^(last ?name|surname|family name)$/, /last ?name|surname/]],
+    ['email', 'Email', [/^e ?mail( address)?$/, /e ?mail/]], ['phone', 'Mobile or phone', [/^(mobile|cell)( phone| number)?$/, /mobile|cell/, /^phone( number)?$/, /phone/]], ['dnc', 'Do not contact', [/do ?not ?contact|^dnc$|opt(ed)? ?out|unsubscribed/]], ['id', 'LockedOn\'s number for the property', [/^(property )?(id|uuid)$/, /property.*(id|uuid)$/]], ['client_id', 'LockedOn\'s number for the person', [/(client|contact|vendor|owner) ?(id|uuid)$/]], ['appraisal_on', 'Appraisal date', [/apprais.*(date|on|appointment)|date.*apprais/]]];
+  const headKey = h => String(h || '').toLowerCase().replace(/[_\-./]+/g, ' ').replace(/[^a-z0-9 ]+/g, '').replace(/\s+/g, ' ').trim();
+  function columns(head) { const keys = head.map(headKey), used = new Set(), out = {}; for (let pass = 0; pass < 4; pass++) FIELDS.forEach(([f, , res]) => { if (f in out || !res[pass]) return; const i = keys.findIndex((k, j) => !used.has(j) && k && res[pass].test(k)); if (i >= 0) { out[f] = i; used.add(i); } });
+    if ('first' in out && 'last' in out && 'name' in out && out.name >= 0 && !/name|vendor|owner/.test(keys[out.name])) delete out.name; return out; }
+  const dayIn = v => { v = String(v || '').trim(); let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(v), y, mo, d; if (m) [, y, mo, d] = m; else if ((m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/.exec(v))) [, d, mo, y] = m; else return '';   // day first, as in New Zealand
+    const s = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`, t = new Date(s + 'T00:00:00Z'); return !isNaN(t) && t.toISOString().slice(0, 10) === s ? s : ''; };
+  // one line of the file as the database takes it
+  function rowOf(r, cols, n) { const g = f => cols[f] == null || cols[f] < 0 ? '' : String(r[cols[f]] || '').replace(/\s+/g, ' ').trim(), sub = g('suburb');
+    let ad = g('address'); if (!ad && g('street')) ad = [[g('unit') && g('number') ? g('unit').replace(/^(unit|flat|apt)\.?\s*/i, '') + '/' + g('number') : g('unit') || g('number'), g('street')].filter(Boolean).join(' ')].join('');
+    if (ad && sub && !ad.toLowerCase().includes(sub.toLowerCase())) ad = ad.replace(/,\s*$/, '') + ', ' + sub;
+    const o = { n, id: g('id'), status: g('status'), address: ad, name: g('name').replace(/^(\p{L}[\p{L}'’-]*(?: \p{L}[\p{L}'’-]*)?), ?(\p{L}[\p{L}'’ -]*)$/u, '$2 $1') || [g('first'), g('last')].filter(Boolean).join(' '), email: (g('email').split(/[;,\s]+/).find(x => x.includes('@')) || ''), phone: g('phone').split(/[;,/]| or /i)[0].trim(), dnc: /^(y|yes|true|1|x|do ?not ?contact|dnc|opted ?out)$/i.test(g('dnc')), client_id: g('client_id'), appraisal_on: dayIn(g('appraisal_on')) };
+    const max = { id: 200, status: 100, address: 300, name: 200, email: 200, phone: 40, client_id: 200 }; Object.keys(o).forEach(k => { if (max[k]) o[k] = o[k].slice(0, max[k]); if (o[k] === '' || o[k] === false) delete o[k]; }); return o; }
+  // each status word once, with how many, and what it is likely to mean: what he chose last time, else plain English, else he must say
+  const guess = w => { const s = String(w || '').toLowerCase(); return never(s) ? 'never' : /\b(prospect|lead|potential|nurture)/.test(s) ? 'lead' : /apprais|valuation/.test(s) ? 'appr' : /coming (soon|to market)|pre[ -]?(market|list|launch)/.test(s) ? 'list' : /withdrawn|archived|lost|expired|cancelled|deleted|current|active|listed/.test(s) ? 'out' : ''; };
+  function words(rows, before) { const m = new Map(); rows.forEach(r => { const w = r.status || '', k = w.toLowerCase(); if (!m.has(k)) m.set(k, { key: k, word: w, n: 0, stage: never(w) ? 'never' : before && k in before ? before[k] : guess(w) }); m.get(k).n++; }); return [...m.values()].sort((a, b) => b.n - a.n || (a.key < b.key ? -1 : 1)); }
+
+  window.PIPE = { KINDS, KIND_TAG, rank, parts, streetOf, suburbKey, cleanSub, roughWhen, metres, near, spotKey, saidMetres, roughMetres, homes, suburbs, tileSetting, never, csv, FIELDS, columns, rowOf, dayIn, words, guess };
+})();
+
+</script>
+<script>
+// The pipeline's pages (082; onboarding/PIPELINE-PLAN.md, part A2): Map and Suburbs on Leads, What's nearby, and LockedOn. The rules are in
+// pipeline-core.js; app.js hands in what it already has (H) and keeps the Leads page itself.
+//
+// Buyer-safe: on every time a map opens, and again whenever the app has been in the background. While it is on, nothing private is in the
+// page at all, not only out of sight: what the map needs stays in this script's memory, a dot carries only its place in the list, and it
+// stands near the home, not on it.
+(function () {
+  window.PIPEUI = function (H) {
+    const { $, $$, esc, sb, plink, atBtn, toast, okId } = H, P = window.PIPE, TL = window.TILES;
+    const LEAFLET = 'https://packages.dunnerstunner.co.nz/onboarding/assets/leaflet/';   // absolute: the portal is served from other addresses too
+    const DUNEDIN = [-45.874, 170.503];
+    const n_ = (n, one, many) => `${n} ${n === 1 ? one : many || one + 's'}`;
+    const dot = k => `<span class="pl-dot pl-${k}" aria-hidden="true"></span>`;
+    const tag = k => `<span class="pl-tag pl-${k}">${P.KIND_TAG[k]}</span>`;
+    const kindWord = k => (P.KINDS.find(x => x[0] === k) || ['', 'Lead'])[1];
+    const nap = ms => new Promise(r => setTimeout(r, ms));
+
+    // ── what was read ──
+    // null: a database without 082, or no answer. Leads is then as it was, with no Map or Suburbs
+    async function load(near) { try { const { data, error } = await sb.rpc('agent_pipeline', near ? { p_near: near } : {}); if (error || !data || !Array.isArray(data.homes)) return null; data.leads = data.leads || {}; data.points = data.points || {}; data.tried = new Set(); return data; } catch (_) { return null; } }
+    // the leads, with what 082 knows of each, and the property files at Appraisal or Coming to market beside them. An open lead at one of those
+    // homes gives way to its file (dup). One that became a file stays under Closed as before: "Now a property file"
+    function join(all, X) {
+      const hs = X.homes.filter(h => okId(h.property_id)), pids = new Set(hs.map(h => h.property_id)), by = new Map(all.map(l => [l.id, l]));
+      all.forEach(l => { const x = X.leads[l.id] || {}; l.key = x.key || null; l.memo = x.note || ''; l.timeframe = x.timeframe || ''; l.target = x.target || ''; l.wants = x.suburbs || [];
+        if (l.kind === 'seller') { l.pk = x.lo || 'lead'; l.dup = TL.isOpen(l) && pids.has(l.property_id); } });
+      return all.concat(hs.map(h => { const l = by.get(h.lead_id) || {}, who = (h.people || []).filter(p => okId(p.contact_id)), first = who[0] || {};
+        return { id: 'home:' + h.property_id, home: h.property_id, kind: 'seller', status: 'open', became_file_at: null, address: h.address || '', place: '', property_id: h.property_id, profile_only: false, pk: h.pk, stage: h.stage, key: h.key || null,
+          contact_id: first.contact_id || null, name: first.name || '', people: who, source: l.source || null, came_from: l.came_from || '', signs: l.signs || [], card_doc_id: l.card_doc_id || null, person_card_doc_id: l.person_card_doc_id || null,
+          lead: TL.isOpen(l) && l.id ? l.id : null, tags: h.tags || [], interests: h.interests || [], tasks_open: h.tasks_open, tasks_overdue: h.tasks_overdue, task_ids: h.task_ids, task_late_ids: h.task_late_ids, step: h.step || null, last_touch: h.last_touch || null,
+          created_at: h.created_at, find: [h.find, l.find].filter(Boolean).join(' '), memo: TL.isOpen(l) ? (X.leads[l.id] || {}).note || '' : '', timeframe: h.timeframe || '', target: h.target || '', wants: [] }; })); }
+    // the lead a file still has open: its next step and touches are kept there
+    const itsLead = (l, cls) => l.home && okId(l.lead) ? plink('leads/' + l.lead, 'Its lead', cls || 'btn ghost lt-file') : '';
+    // whose home it is, for a tile
+    const whose = l => (l.people || []).map(p => p.name).filter(Boolean).slice(0, 2).join(' and ') || 'Owner not known';
+
+    // the homes behind a list of leads and files: each once, at its furthest stage
+    function groups(list, X) { const today = H.nzDayOf(Date.now());
+      return P.homes(list.filter(l => l.pk && TL.isOpen(l)).map(l => ({ l, key: l.key, pid: l.property_id, pk: l.pk, created_at: l.created_at }))).map(h => { const ls = h.all.map(x => x.l), l = ls[0], withKey = ls.find(x => x.key) || l;
+        const addr = String(withKey.address || withKey.place || '').trim(), where = P.parts(addr), w = ls.find(x => x.timeframe || x.target) || {};
+        return { key: h.key, pk: h.main.pk, l, ls, addr, street: where.street, suburb: where.suburb, typed: w.timeframe || '', target: w.target || '', when: P.roughWhen(w.timeframe, w.target, today), get pt() { const p = h.key && X.points[h.key]; return p && p.state === 'found' && p.lon != null ? p : null; }, get look() { return h.key ? X.points[h.key] || null : null; } }; }); }
+    const safeName = g => [g.street, g.suburb].filter(Boolean).join(', ') || 'Street not certain';
+
+    // ── the row of views, the colour key ──
+    const viewsHTML = st => `<div class="pv-views" role="group" aria-label="How they show">${[['tiles', 'Tiles'], ['list', 'List'], ['map', 'Map'], ['suburbs', 'Suburbs']].map(([k, t]) => H.tfChip(st, 'view', k, t)).join('')}</div>
+      <div class="pv-key" role="group" aria-label="Tap a kind to hide it, and again to show it">${P.KINDS.map(([k, t]) => H.tfChip(st, 'off', k, dot(k) + t)).join('')}</div>`;
+
+    // takes parts of a page out of the page, and puts them back where they were
+    const veil = nodes => { let marks = null; return on => { if (on === !!marks) return; if (on) marks = nodes.map(x => { const c = document.createComment(''); x.replaceWith(c); return c; }); else { marks.forEach((c, i) => c.replaceWith(nodes[i])); marks = null; } }; };
+
+    // ── Suburbs ──
+    function suburbsHTML(gs, list) {
+      const rows = P.suburbs(gs.map(g => ({ main: { pk: g.pk }, suburb: g.suburb })), list.filter(l => l.kind === 'buyer' && TL.isOpen(l)).map(l => ({ id: l.contact_id || l.id, suburbs: l.wants || [] })));
+      if (!rows.length) return '<div class="card note tight"><p class="small" style="margin:0">No homes to count here.</p></div>';
+      return `<ul class="ps" id="psRows">${rows.map(s => { const says = [s.lead && n_(s.lead, 'lead'), s.appr && n_(s.appr, 'appraisal'), s.list && `${s.list} coming`, s.buyers && `${n_(s.buyers, 'buyer')} looking`].filter(Boolean).join(' · '), go = s.key && s.n;
+        const inner = `<span class="ps-h"><strong>${esc(s.name || 'Suburb not known')}</strong><span class="ps-n">${s.n}</span></span>${s.n ? `<span class="ps-bar" aria-hidden="true">${P.KINDS.map(([k]) => s[k] ? `<i class="pl-${k}" style="flex-grow:${s[k]}"></i>` : '').join('')}</span>` : ''}<span class="small">${says}</span>`;
+        return `<li>${go ? `<button type="button" class="ps-row" data-ps="${esc(s.key)}" aria-label="${esc(`${s.name}: ${says}. Open on the map`)}">${inner}</button>` : `<div class="ps-row">${inner}</div>`}</li>`; }).join('')}</ul>`; }
+
+    // ── the map ──
+    let LIB = null;   // Leaflet, fetched the first time a map opens and not before
+    const lib = () => window.L && window.L.map ? Promise.resolve(window.L) : LIB = LIB || Promise.all([['link', { rel: 'stylesheet', href: LEAFLET + 'leaflet.css' }], ['script', { src: LEAFLET + 'leaflet.js' }]].map(([t, a]) => new Promise((ok, no) => { const e = Object.assign(document.createElement(t), a); e.onload = ok; e.onerror = () => { e.remove(); no(new Error('no map')); }; document.head.appendChild(e); }))).then(() => window.L).catch(e => { LIB = null; throw e; });
+    let MAP = null, NEXT = null;   // the map on the page now; and What's nearby opened from a map, with Buyer-safe as it was there
+    const back = () => { if (!MAP) return; if (!MAP.host.isConnected) return MAP.end(); MAP.away(); };
+    document.addEventListener('visibilitychange', back); window.addEventListener('pagehide', back); window.addEventListener('pageshow', e => { if (e.persisted) back(); });
+
+    // o: { X, safe, onSafe(on), dots() the homes to draw, all() the homes it speaks for, line() a line to say, near, after(M), after a change }
+    function mount(host, o) {
+      if (MAP) MAP.end();
+      const X = o.X, set = P.tileSetting(X.tiles), M = { host, safe: o.safe !== false, who: 'homes' };
+      let map = null, marks = null, labels = null, ring = null, plain = false, open = null, pin = null, focus = o.focus || null, touched = false, busy = false, ended = false, L = null, spots = [];
+      host.innerHTML = `<div class="pm-bar no-print">${o.near ? o.near.bar() : `<div class="pm-who" role="group" aria-label="What the dots are"><button type="button" class="chip lt-chip" data-pmwho="homes">Property</button><button type="button" class="chip lt-chip" data-pmwho="people">People</button></div>`}<button type="button" class="pm-safe" data-pmsafe role="switch"></button></div>
+        <p class="small pm-line" data-pmline role="status"></p>
+        <div class="pm-wrap"><div class="pm-map" data-pmmap role="region" aria-label="Map"></div><div class="pm-focus" data-pmfocus hidden></div><div class="pm-cross" data-pmcross hidden aria-hidden="true"></div><div class="pm-card" data-pmcard hidden></div></div>
+        <div data-pmmiss></div>`;
+      const q = s => host.querySelector(s), live = () => !ended && host.isConnected && MAP === M, mapEl = q('[data-pmmap]');
+      const shown = () => o.dots().filter(g => !focus || P.suburbKey(g.suburb) === focus.key);
+      const at = g => M.safe ? P.near(g.pt) : g.pt, ll = p => [p.lat, p.lon];
+
+      // the homes at one place share a dot; the furthest stage gives its colour
+      function place() { const by = new Map(); shown().forEach(g => { if (!g.pt) return; const k = P.spotKey(g.pt); if (!by.has(k)) by.set(k, { k, gs: [] }); by.get(k).gs.push(g); });
+        spots = [...by.values()]; spots.forEach(s => { s.gs.sort((a, b) => P.rank(b.pk) - P.rank(a.pk)); s.pk = s.gs[0].pk; s.at = at(s.gs[0]); });
+        if (M.who === 'people') spots = M.safe ? [] : spots.map(s => { const who = new Map(); s.gs.forEach(g => g.ls.forEach(l => (l.people && l.people.length ? l.people : l.contact_id ? [{ contact_id: l.contact_id, name: l.name }] : []).forEach(p => { if (!okId(p.contact_id)) return; if (!who.has(p.contact_id)) who.set(p.contact_id, { id: p.contact_id, name: p.name, part: p.part, gs: [] }); const w = who.get(p.contact_id); if (!w.gs.includes(g)) w.gs.push(g); }))); return Object.assign(s, { who: [...who.values()] }); }).filter(s => s.who.length); }
+      function draw() { if (!map) return; place(); marks.clearLayers();
+        spots.forEach((s, i) => { const c = M.who === 'people' ? s.who.length : s.gs.length, txt = c > 1 ? c : M.who === 'people' ? TL.initials(s.who[0].name) || '?' : '', first = s.gs[0];
+          const say = M.who === 'people' ? s.who.map(w => w.name || 'Name not known').join(', ') : c > 1 ? `${c} homes here, ${M.safe ? safeName(first) : H.tileAddr(first.addr)}` : `${kindWord(s.pk)}: ${M.safe ? safeName(first) : H.tileAddr(first.addr)}`;
+          const m = L.marker(ll(s.at), { icon: L.divIcon({ className: 'pm-hit', iconSize: [36, 36], html: `<span class="pm-dot pl-${s.pk}${txt === '' ? '' : ' n'}${s.k === open ? ' on' : ''}">${esc(String(txt))}</span>` }), keyboard: true, riseOnHover: true, zIndexOffset: s.k === open ? 1000 : 0 }).addTo(marks), e = m.getElement();
+          e.setAttribute('aria-label', say); e.dataset.i = i; m.on('click', () => tap(i)); e.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); tap(i); } }); });
+        if (o.near) { const c = o.near.home(); if (ring) ring.remove(); if (o.near.here) o.near.here.remove(); ring = null;
+          if (c.pt) { ring = L.circle(ll(at(c)), { radius: o.near.far(), interactive: false, className: 'pm-ring' }).addTo(map); o.near.here = L.marker(ll(at(c)), { icon: L.divIcon({ className: 'pm-hit', iconSize: [36, 36], html: '<span class="pm-dot pm-here"></span>' }), interactive: false, keyboard: false }).addTo(map); } }
+        names(); }
+      // on a plain background, each suburb's name stands in the middle of its homes
+      function names() { labels.clearLayers(); if (!plain) return; const by = new Map(); o.all().forEach(g => { if (!g.pt || !g.suburb) return; const k = P.suburbKey(g.suburb); if (!by.has(k)) by.set(k, { name: g.suburb, ps: [] }); by.get(k).ps.push(at(g)); });
+        by.forEach(s => L.marker([Math.max(...s.ps.map(p => p.lat)), s.ps.reduce((t, p) => t + p.lon, 0) / s.ps.length], { icon: L.divIcon({ className: 'pm-sub', iconSize: [0, 0], html: `<span>${esc(s.name)}</span>` }), interactive: false, keyboard: false }).addTo(labels)); }
+      function fit() { if (!map) return; if (o.near) { const c = o.near.home(); if (c.pt) map.fitBounds(L.latLng(ll(at(c))).toBounds(o.near.far() * 2.1), { animate: false }); return; }
+        const ps = spots.length ? spots.map(s => ll(s.at)) : M.who === 'people' ? shown().filter(g => g.pt).map(g => ll(at(g))) : []; if (ps.length) map.fitBounds(ps, { padding: [34, 34], maxZoom: 15, animate: false }); else map.setView(DUNEDIN, 12, { animate: false }); }
+      function zoomTop() { if (map) map.setMaxZoom(M.safe ? Math.min(16, set ? set.max_zoom : 16) : set ? set.max_zoom : 18); }
+
+      const timing = g => [g.typed, g.target ? 'aiming for ' + H.around(g.target) : ''].filter(Boolean).join(' · ');
+      function card() { const c = q('[data-pmcard]'), s = spots.find(x => x.k === open); c.hidden = !s || !!pin; if (!s || pin) { c.innerHTML = ''; return; }
+        const x = '<button type="button" class="pm-x" data-pmclose aria-label="Close">×</button>';
+        if (M.safe) { c.innerHTML = `${x}${s.gs.length > 1 ? `<p class="small pm-many">${s.gs.length} homes here</p>` : ''}${s.gs.map(g => `<div class="pm-one">${tag(g.pk)}<h3>${esc(safeName(g))}</h3><p class="small">${esc(g.when || 'Timing not certain yet')}</p></div>`).join('')}<p class="small pm-note">Buyer-safe: no names, numbers or notes</p>`; return; }
+        if (M.who === 'people') { c.innerHTML = x + s.who.map(w => `<div class="pm-one"><h3>${plink('people/' + w.id, `<span translate="no">${esc(w.name || 'Name not known')}</span>`)}</h3>${w.gs.map(g => `<p class="small">${tag(g.pk)} <span translate="no">${esc(H.tileAddr(g.addr))}</span>${timing(g) ? ' · ' + esc(timing(g)) : ''}</p>`).join('')}</div>`).join(''); return; }
+        c.innerHTML = `${x}${s.gs.length > 1 ? `<p class="small pm-many">${s.gs.length} homes here</p>` : ''}${s.gs.map(g => { const l = g.l, memo = (g.ls.find(z => z.memo) || {}).memo || '', pid = (g.ls.find(z => okId(z.property_id)) || {}).property_id;
+          return `<div class="pm-one">${tag(g.pk)}<h3 translate="no">${esc(H.tileAddr(g.addr) || 'Address not known yet')}</h3><p class="small">${esc(timing(g) || 'No timing noted yet')}</p>
+            <div class="pm-private"><strong translate="no">${esc(whose({ people: g.ls.flatMap(z => z.people || (z.contact_id ? [z] : [])).filter((p, i, a) => a.findIndex(z => z.contact_id === p.contact_id) === i) }))}</strong>${memo ? `<span translate="no">${esc(memo)}</span>` : ''}</div>
+            <div class="pm-acts">${plink(l.home ? 'properties/' + l.home : 'leads/' + l.id, 'Open', 'btn primary')}${pid && !(o.near && o.near.home().pid === pid) ? `<button type="button" class="btn ghost" data-pmnear="${esc(pid)}">What's nearby</button>` : ''}${itsLead(l, 'btn ghost')}${g.ls.slice(1).filter(z => !z.home && z.id !== l.lead && okId(z.id)).map(z => plink('leads/' + z.id, 'The lead here too', 'btn ghost')).join('')}<button type="button" class="btn link" data-pmmove="${o.all().indexOf(g)}">Move the dot</button></div></div>`; }).join('')}`; }
+      function tap(i) { if (pin) return; const s = spots[i]; if (!s) return; open = open === s.k ? null : s.k; draw(); card(); if (open) { const b = q('[data-pmclose]'); if (b) b.focus({ preventScroll: true }); if (map) { const y = map.latLngToContainerPoint(ll(s.at)).y, h = q('[data-pmcard]').offsetHeight + 44, max = mapEl.clientHeight - h; if (y > max && max > 30) map.panBy([0, y - max + 20], { animate: false }); } q('[data-pmcard]').scrollIntoView({ block: 'nearest' }); } }
+
+      // ── homes with no place on the map yet ──
+      const misses = () => o.all().filter(g => !g.pt), pending = g => g.key && (!g.look || (g.look.state === 'none' && Date.now() - new Date(g.look.looked_at || 0) > 30 * 864e5)) && !X.tried.has(g.key);
+      function miss() { const box = q('[data-pmmiss]'), ms = misses(), was = $('details', box), wasOpen = !!was && was.open; if (!ms.length) { box.innerHTML = ''; return; }
+        if (M.safe) { box.innerHTML = `<p class="small pm-missn">${n_(ms.length, 'home is', 'homes are')} not on the map yet.</p>`; return; }
+        const all = o.all(); box.innerHTML = `<details class="card tight pm-miss" id="pmMiss"${wasOpen ? ' open' : ''}><summary>Not on the map yet <span class="small">${ms.length}</span></summary><ul class="needs">${ms.map(g => { const i = all.indexOf(g), k = g.look, own = g.l.home ? 'properties/' + g.l.home : 'leads/' + g.l.id;
+          const opts = k && k.state === 'check' ? k.options || [] : [];
+          return `<li data-pmm="${i}"><div class="what">${plink(own, `<strong translate="no">${esc(H.tileAddr(g.addr) || whose(g.l))}</strong>`)}<span class="small">${!g.key ? 'Needs a street address first. Open it to add one.' : opts.length ? 'Which one is it?' : k ? 'The address finder didn\'t find it for certain.' : 'Not looked for yet.'}</span>
+            ${g.key ? `<div class="chip-row">${opts.map((x, j) => `<button type="button" class="chip" data-pmopt="${j}"><span translate="no">${esc(x.label)}</span></button>`).join('')}<button type="button" class="chip" data-pmpin>Put it on the map myself</button>${k ? '<button type="button" class="chip" data-pmagain>Look again</button>' : ''}</div>` : ''}</div></li>`; }).join('')}</ul></details>`; }
+
+      function line() { const bits = [o.line(M)].filter(Boolean);
+        if (M.who === 'people' && M.safe) bits.push('People show only with Buyer-safe off, so nobody\'s name is ever on a screen a buyer can see.');
+        if (!set) bits.push('The street map is not set up yet, so the homes are on a plain background.'); else if (plain) bits.push('The street map isn\'t loading, so the homes are on a plain background.');
+        if (busy) bits.push('Finding the rest on the map…'); q('[data-pmline]').textContent = bits.join(' '); }
+      function bar() { const b = q('[data-pmsafe]'); b.setAttribute('aria-checked', String(M.safe)); b.textContent = M.safe ? 'Buyer-safe on' : 'Buyer-safe off'; $$('[data-pmwho]', host).forEach(x => x.setAttribute('aria-pressed', String(x.dataset.pmwho === M.who)));
+        const f = q('[data-pmfocus]'); f.hidden = !focus; f.innerHTML = focus ? `<strong>${esc(focus.name)}</strong> <span class="small">${n_(shown().length, 'home')}</span><button type="button" class="pm-x" data-pmwide aria-label="Show everywhere">×</button>` : ''; host.classList.toggle('safe', M.safe); }
+      function paint(refit) { if (!live()) return; bar(); line(); draw(); if (open && !spots.some(s => s.k === open)) open = null; if (refit) fit(); card(); miss(); if (o.after) o.after(M); }
+
+      // the ones with no place yet are looked for one at a time while the map is on the screen: 12 at most each time it opens, and it stops when the finder does not answer
+      async function ask(g, more) { try { const { data, error } = await sb.functions.invoke('property-lookup', { body: Object.assign({ mode: 'point', address: g.addr }, more) }); if (error || !data || data.ok !== true) return null; if (data.point) X.points[g.key] = data.point; return data; } catch (_) { return null; } }
+      async function fill() { if (busy || !map) return; let n = 0, bad = 0; const on = () => live() && document.visibilityState !== 'hidden' && navigator.onLine !== false && !pin; X.asked = X.asked || 0;
+        while (X.asked < 12 && bad < 2 && on()) { const g = misses().find(pending); if (!g) break; busy = true; n++; X.asked++; X.tried.add(g.key); line(); const d = await ask(g); if (!live()) return; bad = d ? 0 : bad + 1; if (d && g.pt) paint(!touched); else miss(); await nap(200); }
+        busy = false; if (n && live()) { line(); miss(); } }
+
+      // put by hand: the map moves under a cross
+      function pinStart(g) { pin = { g }; open = null; touched = true; if (g.pt) map.setView(ll(g.pt), Math.max(map.getZoom(), 17), { animate: false }); q('[data-pmcross]').hidden = false; draw(); card(); const f = q('[data-pmfocus]'); f.hidden = false; f.innerHTML = '';
+        f.insertAdjacentHTML('beforeend', `<p>Move the map until the cross is on <strong translate="no">${esc(H.tileAddr(g.addr))}</strong>.</p><div class="pm-acts"><button type="button" class="btn primary" data-pmput>Put it here</button><button type="button" class="btn ghost" data-pmstop>Cancel</button>${g.pt && g.pt.from === 'hand' ? '<button type="button" class="btn link" data-pmfind>Let the address finder place it</button>' : ''}</div>`); q('.pm-wrap').classList.add('pinning'); mapEl.scrollIntoView({ block: 'nearest' }); }
+      function pinEnd() { if (!pin) return; pin = null; q('[data-pmcross]').hidden = true; q('.pm-wrap').classList.remove('pinning'); }
+      async function pinPut(b) { const g = pin.g, c = map.getCenter(), r = await H.leadCall(b, 'agent_map_point', { p: { address: g.addr, state: 'found', from: 'hand', lon: +c.lng.toFixed(6), lat: +c.lat.toFixed(6) } }); if (!r) return; X.points[g.key] = r; if (!live()) return; pinEnd(); if (!M.safe) open = P.spotKey(r); paint(); toast('It\'s on the map.'); }
+      async function again(b, g) { const r = await H.leadCall(b, 'agent_map_point', { p: { address: g.addr, forget: true } }, 'Looking...'); if (!r) return; delete X.points[g.key]; X.tried.add(g.key); if (b.isConnected) { b.disabled = true; atBtn(b, 'Looking...', 'busy'); } const d = await ask(g); if (!live()) return; pinEnd(); paint(); toast(!d ? 'The address finder didn\'t answer. Try again soon.' : g.pt ? 'Found. It\'s on the map.' : 'Still not certain. You can put it on the map yourself.', d ? undefined : 'err'); }
+
+      function setSafe(on) { if (M.safe === on) return; const y = q('.pm-wrap').getBoundingClientRect().top; M.safe = on; if (on) { pinEnd(); if (M.who === 'people') open = null; } zoomTop(); if (o.onSafe) o.onSafe(on); paint(); if (o.near && !touched) fit();
+        const d = q('.pm-wrap').getBoundingClientRect().top - y; if (d) window.scrollBy(0, d); }   // what comes and goes above the map doesn't move it
+      host.onclick = async e => { const t = s => { const b = e.target.closest(s); return b && host.contains(b) ? b : null; }; let b;
+        if (t('[data-pmsafe]')) return setSafe(!M.safe);
+        if (t('[data-pmretry]')) return start();
+        if ((b = t('[data-pmwho]'))) { M.who = b.dataset.pmwho; open = null; pinEnd(); return paint(); }
+        if (t('[data-pmclose]')) { const i = spots.findIndex(s => s.k === open); open = null; draw(); card(); const m = host.querySelector(`.pm-hit[data-i="${i}"]`); if (m) m.focus({ preventScroll: true }); return; }
+        if (t('[data-pmwide]')) { focus = null; open = null; touched = false; return paint(true); }
+        if ((b = t('[data-pmnear]'))) { NEXT = { pid: b.dataset.pmnear, safe: M.safe, at: Date.now() }; return H.portalNav('leads/near/' + b.dataset.pmnear); }
+        if (t('[data-pmstop]')) { pinEnd(); return paint(); }
+        if ((b = t('[data-pmput]')) && pin) return pinPut(b);
+        if ((b = t('[data-pmfind]')) && pin) return again(b, pin.g);
+        if (!map || M.safe) return;
+        if ((b = t('[data-pmmove]'))) { const g = o.all()[+b.dataset.pmmove]; if (g && g.key) pinStart(g); return; }
+        const li = t('[data-pmm]'), g = li && o.all()[+li.dataset.pmm]; if (!g) return;
+        if (t('[data-pmpin]')) return pinStart(g);
+        if ((b = t('[data-pmagain]'))) return again(b, g);
+        if ((b = t('[data-pmopt]'))) { const x = (g.look && g.look.options || [])[+b.dataset.pmopt]; if (!x) return; b.disabled = true; atBtn(b, 'Looking...', 'busy'); const d = await ask(g, { candidate: x.index, finder: x.finder, expect: x.label }); if (!live()) return; if (g.pt) { paint(true); toast('It\'s on the map.'); } else { paint(); toast(d ? 'That one has changed. Look again, or put it on the map yourself.' : 'The address finder didn\'t answer. Try again soon.', 'err'); } }
+      };
+
+      async function start() { mapEl.innerHTML = '<p class="small pm-wait">Opening the map…</p>'; bar(); line(); miss();
+        try { L = await lib(); } catch (_) { if (live()) mapEl.innerHTML = '<div class="pm-wait"><p>The map couldn\'t open. Check you have signal.</p><button type="button" class="btn ghost" data-pmretry>Try again</button></div>'; return; }
+        if (!live() || map) return; mapEl.innerHTML = '';
+        map = L.map(mapEl, { zoomControl: false, minZoom: 5, maxZoom: 18, zoomSnap: 0.5, zoomAnimation: !matchMedia('(prefers-reduced-motion: reduce)').matches }); L.control.zoom({ position: 'topright' }).addTo(map); map.attributionControl.setPrefix(false); labels = L.layerGroup().addTo(map); marks = L.layerGroup().addTo(map); zoomTop(); map.setView(DUNEDIN, 12, { animate: false });
+        mapEl.addEventListener('pointerdown', () => { touched = true; }, true); mapEl.addEventListener('wheel', () => { touched = true; }, { passive: true, capture: true });
+        // the map's own words must always show, and link to their terms. Tiles that don't come leave a plain background, never an empty page
+        if (set) { let good = 0, bad = 0; const flat = on => { if (plain !== on && live()) { plain = on; mapEl.classList.toggle('plain', on); line(); names(); } };
+          const y = L.tileLayer(set.url, { attribution: set.attribution_url ? `<a href="${esc(set.attribution_url)}" target="_blank" rel="noopener">${esc(set.attribution)}</a>` : esc(set.attribution), maxNativeZoom: set.max_zoom, maxZoom: 18 });
+          y.on('loading', () => { good = bad = 0; }).on('tileload', () => { good++; flat(false); }).on('tileerror', () => { bad++; }).on('load', () => flat(!good && bad > 0)); y.addTo(map); setTimeout(() => { if (live() && !good) flat(true); }, 8000); }
+        else { plain = true; mapEl.classList.add('plain'); }
+        paint(true); fill(); }
+
+      Object.assign(M, { start, fill, redraw: refit => paint(refit), setFocus: f => { focus = f; open = null; touched = false; paint(true); }, setSafe,
+        away: () => { pinEnd(); open = null; if (M.safe) paint(); else setSafe(true); fill(); },
+        end: () => { if (ended) return; ended = true; if (map) try { map.remove(); } catch (_) { } map = null; if (MAP === M) MAP = null; } });
+      MAP = M; if (o.onSafe) o.onSafe(M.safe); start(); return M;
+    }
+    const stop = () => { if (MAP) MAP.end(); };
+
+    // ── What's nearby ── one home in the middle, a ring, and the other homes inside it, nearest first
+    const nearBtn = (pid, cls) => okId(pid) ? plink('leads/near/' + pid, 'What\'s nearby', cls || 'btn ghost') : '';
+    async function viewNear(pid) {
+      H.header('What\'s nearby', '', 0); H.actions(false); H.main().innerHTML = '<div class="loading">Loading...</div>';
+      const safe = !(NEXT && NEXT.pid === pid && NEXT.safe === false && Date.now() - NEXT.at < 10000); NEXT = null;
+      const [X, all0] = await Promise.all([load(pid), H.leadsLoad()]); if (H.at() !== 'leads/near/' + pid) return;
+      if (!X || !X.near) return H.missing('That home didn\'t open. Check you have signal, then try again.');
+      const all = join(all0, X), none = TL.leadNone(), here = groups([{ pk: 'lead', status: 'open', key: X.near.key, address: X.near.address, property_id: pid, id: pid, people: [] }], X)[0]; here.pid = pid; if (X.near.profile_only === false) here.l.home = pid; else { const l = all0.find(l => l.property_id === pid); if (l) here.l.id = l.id; }
+      const others = groups(all.filter(l => TL.leadFits(l, none, {})), X).filter(g => !(here.key && g.key === here.key) && !g.ls.some(l => l.property_id === pid)); let far = 1000;
+      const inside = () => !here.pt ? [] : others.filter(g => g.pt).map(g => ({ g, m: P.metres(here.pt, g.pt) })).filter(x => x.m <= far).sort((a, b) => a.m - b.m);
+      H.main().innerHTML = '<div class="view-pad pn" id="pnPage"><div id="pnTop"></div><div class="pm near" id="pnMap"></div><div id="pnList"></div></div>';
+      const after = M => { const l = inside(), km = far / 1000;
+        $('#pnTop').innerHTML = `${M.safe ? '' : '<span class="agent-flag af-plain">Only you see this</span>'}<h1>Near <span${M.safe ? '' : ' translate="no"'}>${esc(M.safe ? safeName(here) === 'Street not certain' ? 'this home' : safeName(here) : H.tileAddr(X.near.address) || 'this home')}</span></h1><p class="small">Within about ${km} km · ${n_(l.length, 'other home')}</p>`;
+        $('#pnList').innerHTML = `${l.length ? `<ul class="needs pn-rows">${l.map(({ g, m }) => `<li>${dot(g.pk)}<div class="what">${M.safe ? `<strong>${esc(safeName(g))}</strong><span class="small">${kindWord(g.pk)} · ${esc(g.when || 'timing not certain yet')}</span>` : `${plink(g.l.home ? 'properties/' + g.l.home : 'leads/' + g.l.id, `<strong translate="no">${esc(H.tileAddr(g.addr))}</strong>`)}<span class="small">${kindWord(g.pk)} · <span translate="no">${esc(whose({ people: g.l.people || [] }))}</span>${g.typed || g.when ? ' · ' + esc(g.typed || g.when) : ''}</span>`}</div><span class="small pn-m">${M.safe ? P.roughMetres(m) : P.saidMetres(m)}</span></li>`).join('')}</ul>` : `<div class="card note tight"><p class="small" style="margin:0">${here.pt ? `Nothing else of yours within about ${km} km.` : M.safe ? 'This home is not on the map yet.' : 'This home is not on the map yet. Place it under the map, then what is around it shows here.'}</p></div>`}
+          <div class="toolbar"><button type="button" class="btn ghost" id="pnFar">${far === 1000 ? 'Widen to 2 km' : 'Back to 1 km'}</button></div>`;
+        $('#pnFar').onclick = () => { far = far === 1000 ? 2000 : 1000; M.redraw(true); }; };
+      const M = mount($('#pnMap'), { X, safe, all: () => [here].concat(others), dots: () => inside().map(x => x.g), line: () => '', after, near: { home: () => here, far: () => far, bar: () => '<span></span>' } });
+      after(M); H.top(); }
+
+    // ── LockedOn ── what waits for him, the file, and what was brought in
+    const ISWORD = { here: 'Already here', new: 'New', check: 'To check', out: 'Left out' }, FACT = { address: 'Address', name: 'Name', email: 'Email', phone: 'Phone' };
+    const day = t => H.shortDay(t), PART = 250;
+    async function viewLockedOn() {
+      H.header('LockedOn', '', 0); H.actions(false); H.main().innerHTML = '<div class="loading">Loading...</div>';
+      const read = async () => { try { const { data, error } = await sb.rpc('agent_lockedon'); return error ? null : data; } catch (_) { return null; } };
+      let D = await read(); if (H.at() !== 'leads/lockedon') return;
+      if (!D) return H.missing('This page didn\'t open. Check you have signal, then try again.');
+      H.main().innerHTML = `<div class="view-pad lo" id="loPage"><span class="agent-flag af-plain">Only you see this</span><h1>LockedOn</h1><p class="small">What LockedOn says fills blanks here. It never changes what you have, and nothing is sent back to it.</p>
+        <div id="loWait"></div><section class="card tight" id="loFile"></section><div id="loRuns"></div></div>`;
+      const page = $('#loPage'), ok = () => page.isConnected;
+
+      // the ones only he can answer
+      const b = (body, text, main) => `<button type="button" class="chip${main ? ' lo-main' : ''}" data-loa="${esc(JSON.stringify(body))}">${text}</button>`;
+      const askHTML = (x, a) => { const name = v => `<span translate="no">${esc(v)}</span>`, o = a.options || [];
+        if (a.ask === 'address') return `<label class="f">The address<input type="text" data-nodirty data-load maxlength="300" value="${esc((x.fields || {}).address || '')}" placeholder="12 Example Street, Suburb"></label><div class="chip-row"><button type="button" class="chip" data-loadgo>Use this address</button></div>`;
+        if (a.ask === 'property') return `<p class="small lo-q">Is it one of these homes?</p><div class="chip-row">${o.map(p => b({ property: p.id }, 'Yes, ' + name(H.tileAddr(p.label)))).join('')}${b({ property: 'different' }, 'No, a different home')}</div>`;
+        if (a.ask === 'closed') return `<div class="chip-row">${b({ closed: 'new' }, 'Start a new lead there')}</div>`;
+        if (a.ask === 'stage') return `<p class="small lo-q">What does "${name(x.status || 'no status')}" mean?</p><div class="chip-row">${P.KINDS.map(([k, t]) => b({ stage: k }, t)).join('')}</div>`;
+        if (a.ask === 'person') return `<p class="small lo-q">Who is it?</p><div class="chip-row">${o.map(p => b({ person: p.id }, name(p.label || 'Name not known'))).join('')}${x.kind === 'property' ? b({ person: 'new' }, 'Someone new') + b({ person: 'none' }, 'Leave the person off') : ''}</div>`;
+        if (a.ask === 'other') return `<div class="chip-row">${b({ other: 'add' }, 'Add them to your lead')}${b({ other: 'skip' }, 'Keep just yours')}</div>`;
+        return ''; };
+      function wait() { $('#loWait').innerHTML = D.checks.length ? `<section class="card tight"><h2>To check <span class="small">${D.waiting}</span></h2><ul class="needs lo-list">${D.checks.map(x => { const f = x.fields || {}, asks = x.asks || [], seen = asks.some(a => ['seen', 'visit'].includes(a.ask));
+        return `<li data-lo="${esc(x.id)}"><div class="what"><strong translate="no">${esc(H.tileAddr(f.address) || f.name || 'No address')}</strong><span class="small">${esc(x.reason)}</span><span class="small" translate="no">${[f.address && f.name, f.email, f.phone, x.status && `"${x.status}"`].filter(Boolean).map(esc).join(' · ')}</span><span class="small">LockedOn, ${esc(day(x.said_at))}${x.lead_id ? ' · ' + plink('leads/' + x.lead_id, 'Your lead') : ''}${f.dnc ? ' · Do not contact' : ''}</span>
+          ${asks.map(a => askHTML(x, a)).join('')}<div class="chip-row">${seen ? b({ seen: true }, 'Seen, nothing to change', true) : ''}${b({ out: true }, 'Leave it out')}</div></div></li>`; }).join('')}</ul></section>` : ''; }
+      async function settle(btn, id, body) { const r = await H.leadCall(btn, 'agent_lockedon_settle', { p_id: id, p: body }); if (!r) return; toast(r.is === 'new' ? 'Brought in as a lead.' : r.is === 'out' ? 'Left out.' : r.is === 'check' ? 'Saved. One more question.' : 'Done.'); const d = await read(); if (!ok()) return; if (d) { D = d; wait(); runs(); } }
+      $('#loWait').addEventListener('click', e => { const li = e.target.closest('[data-lo]'), a = e.target.closest('[data-loa]'), g = e.target.closest('[data-loadgo]'); if (!li) return;
+        if (a) settle(a, li.dataset.lo, JSON.parse(a.dataset.loa)); else if (g) { const v = $('[data-load]', li).value.trim(); if (!v) return atBtn(g, 'Type the address first.', 'err'); settle(g, li.dataset.lo, { address: v }); } });
+
+      // the imports so far
+      function runs() { $('#loRuns').innerHTML = D.runs.length ? `<section class="card tight"><h2>Brought in</h2><ul class="needs">${D.runs.map(r => `<li><div class="what"><strong>${n_(r.rows, 'row')}</strong><span class="small">${esc(day(r.at))} · ${n_(r.made, 'new lead')}</span></div><button type="button" class="btn ghost" data-loundo="${esc(r.run)}">Undo</button></li>`).join('')}</ul><p class="small">Undo works while nothing else has been added to what an import made. A do-not-contact mark always stays.</p></section>` : ''; }
+      $('#loRuns').addEventListener('click', async e => { const u = e.target.closest('[data-loundo]'); if (!u) return; if (!confirm('Take this import back out? The leads, people and places it made go, and nothing else.')) return;
+        const r = await H.leadCall(u, 'agent_lockedon_undo', { p_run: u.dataset.loundo }, 'Undoing...'); if (!r) return; toast(`Undone. ${n_(r.leads, 'lead')} taken back out.`); const d = await read(); if (ok() && d) { D = d; wait(); runs(); } });
+
+      // the file: its columns, its status words, then the check list
+      let F = null; const box = $('#loFile');
+      const pick = msg => { F = null; box.innerHTML = `<h2>Bring in a file</h2><p class="small">Add the file you exported from LockedOn, saved as a CSV. If it is an Excel file, open it, choose Save As, then CSV. Nothing is saved until you have seen the check list.</p>
+        <label class="btn primary file-btn">Choose the file<input type="file" accept=".csv,text/csv,text/plain" data-nodirty id="loPick"></label>${msg ? `<p class="btn-note" data-kind="err" role="alert">${esc(msg)}</p>` : ''}`; };
+      const rowsNow = () => F.rows.map((r, i) => P.rowOf(r, F.cols, i + 1)), part = () => F.all.slice(F.at, F.at + PART);
+      function setup() { const all = F.all = rowsNow().filter(r => r.address || r.name || r.email || r.phone || r.status), before = Object.assign({}, D.words, F.chose); F.words = P.words(all, before);
+        const eg = i => { const r = F.rows.find(x => x[i]); return r ? String(r[i]).slice(0, 40) : ''; }, able = 'address' in F.cols || 'street' in F.cols;
+        box.innerHTML = `<h2>${esc(F.name)} <span class="small">${n_(F.all.length, 'row')}</span></h2><details class="lo-cols"${able && 'status' in F.cols ? '' : ' open'}><summary>Columns <span class="small">Check each is the right one</span></summary>
+          <div class="lo-fields">${P.FIELDS.map(([k, t]) => `<label class="f">${esc(t)}<select data-nodirty data-loc="${k}"><option value="">Not in the file</option>${F.head.map((h, i) => `<option value="${i}"${F.cols[k] === i ? ' selected' : ''}>${esc(h || 'Column ' + (i + 1))}</option>`).join('')}</select><span class="small" translate="no">${k in F.cols ? esc(eg(F.cols[k])) : ''}</span></label>`).join('')}</div></details>
+          <h3>What each status means</h3><p class="small">These are the words in your file. Choose what each one is here. Any you leave are put to you one by one.</p>
+          <ul class="needs lo-words">${F.words.map((w, i) => `<li><div class="what"><strong translate="no">${esc(w.word || 'No status')}</strong><span class="small">${n_(w.n, 'row')}</span></div>${w.stage === 'never' ? '<span class="small">Always left out</span>' : `<select data-nodirty data-low="${i}" aria-label="What ${esc(w.word || 'no status')} means"><option value="">Ask me</option>${P.KINDS.concat([['out', 'Leave out']]).map(([k, t]) => `<option value="${k}"${w.stage === k ? ' selected' : ''}>${t}</option>`).join('')}</select>`}</li>`).join('')}</ul>
+          ${able ? '' : '<p class="small lo-need">Choose which column has the address.</p>'}<div class="toolbar"><button type="button" class="btn primary" id="loCheck"${able && F.all.length ? '' : ' disabled'}>Show the check list</button><button type="button" class="btn link" data-loother>Choose another file</button></div>`; }
+      const body = () => ({ rows: part(), words: Object.fromEntries(F.words.filter(w => w.stage && w.stage !== 'never').map(w => [w.key, w.stage])), said_at: F.said });
+      function check(R) { F.R = R; const by = new Map(part().map(r => [r.n, r])), parts = Math.ceil(F.all.length / PART), now = F.at / PART + 1, more = F.at + PART < F.all.length;
+        box.innerHTML = `<h2>Check list${parts > 1 ? ` <span class="small">Part ${now} of ${parts}, ${PART} rows at a time</span>` : ''}</h2><p class="small">Nothing is saved yet.</p>
+          ${['new', 'check', 'here', 'out'].map(k => { const l = R.rows.filter(r => r.is === k), say = { new: 'become leads', check: 'one by one, after', here: 'only blanks are filled', out: 'no lead is made' }[k];
+            return `<details class="lo-grp" data-log="${k}"${k === 'new' && l.length && l.length <= 12 ? ' open' : ''}><summary>${ISWORD[k]} <strong>${R.counts[k]}</strong> <span class="small">${say}</span></summary>${l.length ? `<ul class="needs">${l.map(r => { const x = by.get(r.n) || {}; return `<li><div class="what"><strong translate="no">${esc(H.tileAddr(x.address) || x.name || 'Row ' + r.n)}</strong><span class="small" translate="no">${esc([x.address && x.name, x.status && `"${x.status}"`].filter(Boolean).join(' · '))}</span>${r.why ? `<span class="small">${esc(r.why)}</span>` : ''}</div></li>`; }).join('')}</ul>` : ''}</details>`; }).join('')}
+          <div class="toolbar"><button type="button" class="btn primary" id="loIn"${R.counts.new + R.counts.check + R.counts.here + R.counts.out ? '' : ' disabled'}>Bring them in</button><button type="button" class="btn link" data-loback>Change the columns or words</button></div>`;
+        box.dataset.more = more ? '1' : ''; box.scrollIntoView({ block: 'start' }); }
+      async function look(btn) { const R = await H.leadCall(btn, 'agent_lockedon_check', { p: body() }, 'Looking at each row...'); if (R && ok() && F) check(R); }
+      pick(); wait(); runs(); H.top();
+      box.addEventListener('change', async e => { const i = e.target;
+        if (i.id === 'loPick') { const f = i.files[0]; if (!f) return; if (f.size > 8e6) return pick('That file is too big to be a list of properties.');
+          const raw = new Uint8Array(await f.arrayBuffer()); if (!ok()) return; if ((raw[0] === 0x50 && raw[1] === 0x4B) || (raw[0] === 0xD0 && raw[1] === 0xCF)) return pick('That is an Excel file. Open it, choose Save As, then CSV, and add that one.');
+          let t; try { t = new TextDecoder('utf-8', { fatal: true }).decode(raw); } catch (_) { t = new TextDecoder('windows-1252').decode(raw); }
+          const c = P.csv(t); if (c.head.length < 2 || !c.rows.length) return pick('That file has no rows this can read. It needs a line of headings, then a line for each property.');
+          F = { name: f.name, head: c.head, rows: c.rows, cols: P.columns(c.head), chose: {}, at: 0, said: new Date(Math.min(f.lastModified || Date.now(), Date.now())).toISOString() }; return setup(); }
+        if (i.dataset.loc) { if (i.value === '') delete F.cols[i.dataset.loc]; else F.cols[i.dataset.loc] = +i.value; const k = i.dataset.loc; setup(); $('.lo-cols', box).open = true; const s = $(`[data-loc="${k}"]`, box); if (s) s.focus({ preventScroll: true }); }
+        if (i.dataset.low) { const w = F.words[+i.dataset.low]; w.stage = i.value; F.chose[w.key] = i.value; } });
+      box.addEventListener('click', async e => { const btn = e.target.closest('button'); if (!btn) return;
+        if (btn.hasAttribute('data-loother')) return pick();
+        if (btn.hasAttribute('data-loback')) return setup();
+        if (btn.id === 'loCheck' || btn.id === 'loNext') return look(btn);
+        if (btn.id !== 'loIn') return;
+        const r = await H.leadCall(btn, 'agent_lockedon_import', { p: Object.assign(body(), { mark: F.R.mark }) }, 'Bringing them in...'); if (!r || !ok()) return;
+        const c = r.counts; F.at += PART; const more = F.at < F.all.length; box.innerHTML = `<h2>Brought in</h2><p id="loDone">${n_(c.new, 'new lead')}, ${c.here} already here, ${c.check} to check, ${c.out} left out.</p><div class="toolbar">${more ? `<button type="button" class="btn primary" id="loNext">Check the next ${Math.min(PART, F.all.length - F.at)}</button>` : plink('leads', 'See them on Leads', 'btn primary')}<button type="button" class="btn link" data-loother>Bring in another file</button></div>`;
+        const d = await read(); if (ok() && d) { D = d; wait(); runs(); } });
+    }
+    // Home's Needs you: one line, however many wait
+    async function needs() { try { const { data, error } = await sb.from('lockedon_records').select('id').eq('state', 'check').limit(201); const n = !error && Array.isArray(data) ? data.length : 0;
+      return n ? [{ what: `LockedOn: ${n > 200 ? 'over 200' : n} to check`, where: 'LockedOn', sub: 'LockedOn said something the portal can\'t match for certain.', hot: false, go: () => H.portalNav('leads/lockedon') }] : []; } catch (_) { return []; } }
+
+    return { load, join, groups, whose, itsLead, tag, dot, viewsHTML, veil, suburbsHTML, mount, stop, nearBtn, viewNear, viewLockedOn, needs };
+  };
 })();
 
 </script>
@@ -13500,7 +14019,7 @@ function lawyerForm(id, title, blurb) {
       main().innerHTML = `<div class="view-pad pf-page">
       ${backBar}
       <h1>${esc(p.address || 'Address to come')}</h1>
-      <p class="pf-stage">${stagePill(p.stage)} <span class="small">since ${esc(fmtDT(p.stage_at))}</span>${moving ? ' <button class="chip" type="button" id="pfMove" aria-controls="pf-stage">Move to…</button>' : ''}</p>
+      <p class="pf-stage">${stagePill(p.stage)} <span class="small">since ${esc(fmtDT(p.stage_at))}</span>${moving ? ' <button class="chip" type="button" id="pfMove" aria-controls="pf-stage">Move to…</button>' : ''}${PORTAL && p.address ? ' ' + PUI.nearBtn(p.id, 'chip pl-near no-print') : ''}</p>
       ${reopen}
       <div class="pf-two">
       <div class="pf-top">
@@ -14628,6 +15147,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (!error) (ca || []).filter(x => okId(x.id)).forEach(x => needs.push({ what: x.kind === 'copy' ? "Last night's copy of the portal needs a look" : x.kind === 'test' ? "The test restore of the portal's copy needs a look" : 'The clean-up of the older copies has stopped', where: 'Nightly copy',
         sub: (x.last_good_at ? (x.kind === 'test' ? 'Last passed ' : 'Last good copy ') + fmtDT(x.last_good_at) : 'Not passed yet') + '. Older copies are kept. Tell Claude: "check the nightly copy".', hot: true,
         done: async () => { const { error: e } = await sb.rpc('agent_copy_alert_seen', { p_id: x.id }); if (e) throw e; } })); } catch (_) { }
+    // 082: what LockedOn said that only he can match, in one line
+    if (PORTAL) (await PUI.needs()).forEach(n => needs.push(n));
     // 062 SL2: the Sales library update run: a run failed, none finished in 10 days, or a month's count still differs from REINZ
     try { const { data: R, error } = await sb.rpc('agent_sales_runs'); if (!error && R) slrNeeds(R).forEach(n => needs.push(n)); } catch (_) { }
     // 067: a home for sale on a draft appraisal has sold (never a sent one: a sent copy never changes)
@@ -22990,6 +23511,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('processes', 'home', () => { setAddr('', 'replace'); return viewPortalHome(); }),
     R('leads', 'leads', () => viewLeads()),
     R('leads/new', 'leadNew', () => viewLeadNew()),   // before leads/:id, which would take "new" as an id
+    R('leads/lockedon', 'lockedon', () => PUI.viewLockedOn()),   // 082: both before leads/:id too
+    R('leads/near/:id', 'near', p => PUI.viewNear(p)),
     R('leads/:id', 'lead', l => viewLead(l)),
     R('processes/appraisal', 'viewPrelistingAgent', () => RAW.viewPrelistingAgent(null)),
     R('processes/agreement', 'viewTable', () => RAW.viewTable(null)),
@@ -23575,7 +24098,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // whether this database holds a lead's source and signs (081). Once it has said yes that is remembered here, so New lead asks for them with no signal
   let LEAD_TELLS = tileStore('mreLeadTells') === 'true';
   const leadTellsOn = () => { if (!LEAD_TELLS) { LEAD_TELLS = true; tileStore('mreLeadTells', true); } };
-  const tfOn = (st, k, v) => Array.isArray(st[k]) ? (v ? st[k].includes(v) : !st[k].length) : st[k] === v;
+  // 082: Map, Suburbs, What's nearby and LockedOn (pipeline-ui.js), with what this file already has for them
+  const PUI = window.PIPEUI({ $, $$, esc, sb, okId, atBtn, toast, main, top, header, actions, shortDay: t => shortDay(t), nzDayOf, around: d => window.TLC.around(d), at: () => CUR, plink: (p, t, c) => plink(p, t, c), portalNav: p => portalNav(p),
+    leadCall: (b, n, a, w) => leadCall(b, n, a, w), leadsLoad: () => leadsLoad(), tfChip: (...a) => tfChip(...a), tileAddr: a => tileAddr(a), missing: m => viewPortalMissing(m) });
+  // off (082) keeps the kinds tapped off, so its chips read the other way round
+  const tfOn = (st, k, v) => k === 'off' ? !st.off.includes(v) : Array.isArray(st[k]) ? (v ? st[k].includes(v) : !st[k].length) : st[k] === v;
   const tfChip = (st, k, v, text, n, more) => `<button class="chip lt-chip" type="button" data-tf="${k}" data-v="${esc(v)}" aria-pressed="${tfOn(st, k, v)}"${more || ''}>${text}${n == null ? '' : ` <span class="small">${n}</span>`}</button>`;
   const tfPick = (st, k, list) => list.map(([v, t]) => tfChip(st, k, v, esc(t))).join('');
   const tfRow = (label, inner) => `<div class="lt-frow" role="group" aria-label="${esc(label)}"><span class="lt-fk">${esc(label)}</span><div class="lt-fv">${inner}</div></div>`;
@@ -23599,7 +24126,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const box = P.box, set = (k, v) => { P.st[k] = v; };
     const done = whole => { tileStore(P.key, P.st); const a = document.activeElement, was = a && a.dataset && a.dataset.tf ? [a.dataset.tf, a.dataset.v] : null; P.draw(whole);
       $$('[data-tf]', box).forEach(b => b.setAttribute('aria-pressed', String(tfOn(P.st, b.dataset.tf, b.dataset.v)))); $$('[data-tfdates]', box).forEach(x => { x.hidden = P.st.added !== 'pick'; });
-      const f = $('[data-tffilter]', box), n = TL.panelOn(P.st, P.none).length; f.classList.toggle('on', n > 0); f.setAttribute('aria-label', n ? 'Filter, changed' : 'Filter');
+      const f = $('[data-tffilter]', box), n = TL.panelOn(P.st, P.none).length; if (f) { f.classList.toggle('on', n > 0); f.setAttribute('aria-label', n ? 'Filter, changed' : 'Filter'); }   // 082: not on the page while Buyer-safe is on
       if (was && !a.isConnected) { const b = $$('[data-tf]', box).find(x => x.dataset.tf === was[0] && x.dataset.v === was[1]); if (b) b.focus({ preventScroll: true }); } };
     box.addEventListener('click', e => { const t = s => { const b = e.target.closest(s); return b && box.contains(b) ? b : null; }; let b;
       if ((b = t('[data-tf]'))) { const k = b.dataset.tf, v = b.dataset.v, now = P.st[k];
@@ -23657,13 +24184,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function leadTileHTML(c) {
     const st = LEADS.st, l = c.main, own = leadOwnKey(l), d = leadTilePic(l, LEADS.docs), fr = LEADS.fresh.get(own), start = TL.startOf(l), src = TL.sourceOf(l), signs = (l.signs || []).map(k => TL.word(TL.SIGNS, k)).filter(Boolean);
     const place = tileAddr(l.address || l.place), kind =l.kind === 'buyer' ? 'Buying' : 'Selling';
-    const bits = c.cid ? [c.rel && c.rel !== 'lead' ? 'Connected' : '', kind + (c.more ? ` + ${c.more} more` : ''), place && place !== c.name ? place : l.kind === 'seller' ? 'Address not known yet' : '']
+    const bits = l.home ? [PUI.whose(l)] : c.cid ? [c.rel && c.rel !== 'lead' ? 'Connected' : '', kind + (c.more ? ` + ${c.more} more` : ''), place && place !== c.name ? place : l.kind === 'seller' ? 'Address not known yet' : '']
       : l.kind === 'buyer' ? ['Buying', 'Name not known'] : [signs.slice(0, 2).join(', '), 'Owner not known'];
     const f = TL.isReport(l) ? LEADS.rsBy.get(l.id) : null, lives = f ? rsLivesHTML(f.lives, f.looked_at) : '';
     const cam = !own ? '' : `<label class="lt-cam file-btn" data-ldpic="${esc(own)}" data-ldlead="${esc(l.id)}" title="Take a photo" aria-label="Take a photo for ${esc(c.cid ? c.name || 'this person' : leadPlace(l))}">${CAM_SVG}<input type="file" accept="image/*" capture="environment" data-ldcam="${esc(own)}"></label>`;
-    return `<li class="lt" data-lead="${esc(l.id)}"${c.cid ? ` data-person="${esc(c.cid)}"` : ''}><div class="lt-pic">${fr ? `<img class="lt-img" data-ldpic="${esc(own)}" src="${esc(fr)}" alt="">` : d ? picHTML(d, own) : LEADS.docs ? cam : ''}<span class="lt-kind">${TL.word(TL.STARTS, start)}</span>${src ? `<span class="lt-src">${esc(TL.word(TL.SOURCES, src))}</span>` : ''}</div>
-      <div class="lt-t">${plink('leads/' + l.id, `<strong translate="no">${esc(c.cid ? c.name || 'Name not known' : place || leadPlace(l))}</strong>`, 'lt-go')}<span class="lt-l" translate="no">${esc(bits.filter(Boolean).join(' · '))}</span>${lives ? `<span class="lt-l">${lives}</span>` : ''}${(l.doubts || []).length ? '<span class="lt-by late">Same person? Check on the lead</span>' : ''}${leadByHTML(c, st.by)}${l.became_file_at && okId(l.property_id) ? plink('properties/' + l.property_id, 'Property file', 'btn ghost lt-file') : ''}</div></li>`;
+    return `<li class="lt" data-lead="${esc(l.id)}"${c.cid ? ` data-person="${esc(c.cid)}"` : ''}><div class="lt-pic">${fr ? `<img class="lt-img" data-ldpic="${esc(own)}" src="${esc(fr)}" alt="">` : d ? picHTML(d, own) : LEADS.docs ? cam : ''}<span class="lt-kind">${TL.word(TL.STARTS, start)}</span>${l.pk && TL.isOpen(l) ? PUI.tag(l.pk) : ''}${src ? `<span class="lt-src">${esc(TL.word(TL.SOURCES, src))}</span>` : ''}</div>
+      <div class="lt-t">${plink(leadPath(l), `<strong translate="no">${esc(c.cid ? c.name || 'Name not known' : place || leadPlace(l))}</strong>`, 'lt-go')}<span class="lt-l" translate="no">${esc(bits.filter(Boolean).join(' · '))}</span>${lives ? `<span class="lt-l">${lives}</span>` : ''}${(l.doubts || []).length ? '<span class="lt-by late">Same person? Check on the lead</span>' : ''}${leadByHTML(c, st.by)}${l.became_file_at && okId(l.property_id) ? plink('properties/' + l.property_id, 'Property file', 'btn ghost lt-file') : ''}${PUI.itsLead(l)}</div></li>`;
   }
+  const leadPath = l => l.home ? 'properties/' + l.home : 'leads/' + l.id;   // 082: a home at Appraisal or Coming to market opens its property file
   // "Suggest sources": leads with a note and no source yet. Nothing is ticked until he ticks it, and nothing is saved until Save
   function leadSuggestHTML(all) {
     const l = TL.toSuggest(all).filter(x => 'source' in x); if (!l.length) return '';   // a database without 081 gives no source to fill
@@ -23688,14 +24216,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const head = `<span class="agent-flag af-plain">Only you see this</span>
       <div class="p-head"><h1>Leads ${qm('Each tile is a person, a property or only a description, with its photo. Tap a source to see only those; tap it again to go back. A person with several goals has one tile, and "+ 1 more" counts the others. A goal shared by several people shows once, under the person to connect with first. A lead becomes a property file when you start a First visit or an appraisal from it. Sellers who come to you go straight to People.')}</h1>${plink('leads/new', '+ New', 'btn primary')}</div>
       <div data-capbox></div>`;   // 060: quick captures kept on this phone, at the top
+    PUI.stop();   // 082: a map left open is put away before the page is read again
     if (OFF.on) { main().innerHTML = `<div class="view-pad" id="ldList">${head}<p class="small" id="ldListOff">Your leads need signal. They show here when it returns.</p></div>`; capPaint(); top(); return; }
     main().innerHTML = '<div class="loading">Loading...</div>';
     // 069: the sales report's follow-up beside the leads (Tim only): Lives in and looking at for each sales report lead, the sign-ups
     // waiting to open, and, on the Sales report chip, where people look from
     const rsGet = async (fn) => { try { const { data, error } = await sb.rpc(fn); return !error && Array.isArray(data) ? data : []; } catch (_) { return []; } };
     const st = TL.readBack(TL.leadNone, tileStore('mreLeadsView'));
-    const [all, rsFollow, rsWait] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting')]);
+    const [all0, rsFollow, rsWait, PX] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting'), PUI.load()]);
     if (!$('#main .loading')) return;
+    // 082: the property files at Appraisal or Coming to market sit with the leads. Without 082, Leads is only the leads
+    const all = PX ? PUI.join(all0, PX) : all0; if (!PX) { st.off = []; if (st.view === 'map' || st.view === 'suburbs') st.view = 'tiles'; }
     LEADS_BY = new Map(all.map(l => [l.id, l]));   // 063: each goal's people and picked card picture, for its picture
     const rsBy = new Map(rsFollow.filter(x => x && x.lead_id).map(x => [x.lead_id, x]));
     const isRS = TL.isReport, hasRS = all.some(isRS) || rsWait.length > 0;
@@ -23709,33 +24240,49 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const stepLine = l => `<span class="small ld-step${leadDue(l) ? ' due' : ''}">${leadStepTxt(l)}</span>`;
     const livesLine = l => { const f = rsBy.get(l.id), t = f ? rsLivesHTML(f.lives, f.looked_at) : ''; return t ? `<span class="small ld-lives">${t}</span>` : ''; };
     // Lead photos part 1: the picture slot first, then the goal's lines as they were
-    const goal = (c, l) => `<li data-lead="${esc(l.id)}"><div class="ld-grow">${leadPicSlot(l)}<div class="ld-gtxt"><span class="ld-g">${leadTag(l.kind)}${plink('leads/' + l.id, `<strong translate="no">${esc(c.cid ? leadPlace(l) : (l.contact_id || l.kind === 'buyer' ? 'Name not known' : 'Owner not known'))}</strong>`, 'ld-go')}</span>${stepLine(l)}${isRS(l) ? `${livesLine(l)}<span class="small ld-src">${esc(l.came_from)}</span>` : ''}${(l.doubts || []).length ? '<span class="small ld-doubtmark">Same person? Check on the lead</span>' : ''}${(l.people || []).length > 1 ? `<span class="small ld-with" translate="no">${esc(leadWith(l.people, l.contact_id))}${!l.connected_at && leadConnN(l.people) ? ' · ' + leadConnN(l.people) : ''}</span>` : ''}</div></div></li>`;
-    const card = c => { const g0 = c.goals[0], nm = c.cid ? `${plink('people/' + c.cid, `<strong translate="no">${esc(c.name || 'Name not known')}</strong>`, 'ld-who')}` : plink('leads/' + g0.id, `<strong translate="no">${esc(leadPlace(g0))}</strong>`, 'ld-who');
-      return `<li class="ld-card"${c.cid ? ` data-person="${esc(c.cid)}"` : ''}><div class="ld-head">${nm}<span class="ld-meta">${c.cid && c.rel && c.rel !== 'lead' ? '<span class="pill okp ld-conn">Connected</span>' : ''}${c.goals.length > 1 ? `<span class="small">${c.goals.length} goals</span>` : ''}</span></div><ul class="ld-goals">${c.goals.map(l => goal(c, l)).join('')}</ul></li>`; };
+    const goal = (c, l) => `<li data-lead="${esc(l.id)}"><div class="ld-grow">${leadPicSlot(l)}<div class="ld-gtxt"><span class="ld-g">${leadTag(l.kind)}${plink(leadPath(l), `<strong translate="no">${esc(l.home ? PUI.whose(l) : c.cid ? leadPlace(l) : (l.contact_id || l.kind === 'buyer' ? 'Name not known' : 'Owner not known'))}</strong>`, 'ld-go')}</span>${stepLine(l)}${isRS(l) ? `${livesLine(l)}<span class="small ld-src">${esc(l.came_from)}</span>` : ''}${(l.doubts || []).length ? '<span class="small ld-doubtmark">Same person? Check on the lead</span>' : ''}${(l.people || []).length > 1 ? `<span class="small ld-with" translate="no">${esc(leadWith(l.people, l.contact_id))}${!l.connected_at && leadConnN(l.people) ? ' · ' + leadConnN(l.people) : ''}</span>` : ''}</div></div></li>`;
+    const card = c => { const g0 = c.goals[0], nm = c.cid ? `${plink('people/' + c.cid, `<strong translate="no">${esc(c.name || 'Name not known')}</strong>`, 'ld-who')}` : plink(leadPath(g0), `<strong translate="no">${esc(leadPlace(g0))}</strong>`, 'ld-who');
+      return `<li class="ld-card"${c.cid ? ` data-person="${esc(c.cid)}"` : ''}><div class="ld-head">${nm}<span class="ld-meta">${PX && c.goals.some(l => l.pk) ? PUI.tag(c.goals.reduce((k, l) => window.PIPE.rank(l.pk) > window.PIPE.rank(k) ? l.pk : k, '')) : ''}${c.cid && c.rel && c.rel !== 'lead' ? '<span class="pill okp ld-conn">Connected</span>' : ''}${c.goals.length > 1 ? `<span class="small">${c.goals.length} goals</span>` : ''}</span></div><ul class="ld-goals">${c.goals.map(l => goal(c, l)).join('')}</ul></li>`; };
     // the closed ones, and those now property files, as their one-line rows (Show: Closed or All, in the List view)
     const closedRow = l => `<li data-lead="${esc(l.id)}"><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(leadPlace(l))}</strong>`)}<span class="small">${l.name ? `<span translate="no">${esc(l.name)}</span> · ` : ''}${l.became_file_at ? 'Now a property file' : esc(lbl(LEAD_CLOSE, l.closed_reason) || 'Closed')}</span></div>${l.became_file_at && okId(l.property_id) ? `<span class="needbtns">${plink('properties/' + l.property_id, 'Property file', 'btn ghost')}</span>` : ''}</li>`;
-    main().innerHTML = `<div class="view-pad" id="ldList">${head}${tileFindHTML('ld', 'Search names, places, notes', st, q0)}
-      <div id="ldTop"></div>${leadSuggestHTML(all)}<div id="ldOut"></div></div>`;
+    main().innerHTML = `<div class="view-pad" id="ldList"><div id="ldHd">${head}${tileFindHTML('ld', 'Search names, places, notes', st, q0)}</div>${PX ? '<div id="ldPv" class="no-print"></div>' : ''}
+      <div id="ldTop"></div><div id="ldSugAt">${leadSuggestHTML(all0)}</div><div id="ldOut"></div>${PX ? `<p class="small ld-lofoot" id="ldFoot">${plink('leads/lockedon', PX.waiting ? `LockedOn: ${+PX.waiting} to check` : 'LockedOn')}</p>` : ''}</div>`;
     const box = $('#ldList');
+    // 082: the map and the suburbs draw into the same place as the tiles. While Buyer-safe is on, all that could name anyone (the search and
+    // its words, the filters, the sources, the captures) is taken out of the page, and comes back as it was when it is off
+    const topAt = $('#ldTop'), panelAt = $('#ldFp'), suggestAt = $('#ldSugAt'), veil = PUI.veil([$('#ldHd'), topAt, suggestAt, $('#ldFoot')].filter(Boolean));
+    const inMap = () => !!PX && (st.view === 'map' || st.view === 'suburbs'); let map = null, homes = [], homesOf_ = 0, focus = null;
+    const narrowed = () => !!L.q.trim() || TL.panelOn(st, TL.leadNone).length > 0 || !!st.src || st.tab !== 'all';
+    const mapLine = M => [st.show === 'closed' ? 'Closed leads are not on the map.' : st.tab === 'buyer' ? 'Buyers are never on the map. Suburbs counts them.' : homes.length === homesOf_ && homes.length ? `${homes.length} home${homes.length === 1 ? '' : 's'}.` : `Showing ${homes.length} of ${homesOf_} homes.`, narrowed() && M.safe ? 'Your filters still apply.' : ''].filter(Boolean).join(' ');
+    const mapOut = shown => { homes = PUI.groups(shown.flatMap(c => c.goals), PX);
+      if (st.view === 'suburbs') { if (map) { PUI.stop(); map = null; veil(false); capPaint(); } $('#ldOut').innerHTML = PUI.suburbsHTML(homes, shown.flatMap(c => c.goals)); return; }
+      if (map && map.host.isConnected) return map.redraw(true);
+      $('#ldOut').innerHTML = '<div class="pm" id="ldMap"></div>';
+      map = PUI.mount($('#ldMap'), { X: PX, focus, all: () => homes, dots: () => homes, line: mapLine, onSafe: on => { veil(on); if (!on) { capPaint(); drawTop(); } } }); focus = null; };
+    box.addEventListener('click', e => { const b = e.target.closest('[data-ps]'); if (!b) return; focus = { key: b.dataset.ps, name: b.querySelector('strong').textContent }; const m = $('[data-tf="view"][data-v="map"]', box); if (m) m.click(); top(); });
     // the source row, the kind chips with the Tiles or List switch, and what is on. A source's count is its tiles under the kind chosen,
     // a kind's its tiles under the source chosen; search and the filters don't move them ("2 of 9 match")
     // typed: only the search words changed, so the filters, the counts and the tiles already made are kept
     const tiles = tileKeep(leadTileHTML, c => c.goals.map(g => g.id).join()), rows = tileKeep(card, c => c.goals.map(g => g.id).join()); let kept = [], base = 0;
-    const drawTyped = () => { const shown = tilesOf(st, L.q.trim() ? kept.filter(l => TL.leadFits(l, any, { q: L.q })) : kept), on = !!L.q.trim() || TL.panelOn(st, TL.leadNone).length > 0 || !!st.src || st.tab !== 'all';
-      $('#ldSaid').innerHTML = tileSaidHTML(shown.length, base, 'lead', 'leads', tfActive(st), on); return shown; };
-    const drawTop = () => { const row = $('#ldSrc'), left = row ? row.scrollLeft : 0, count = part => tilesOf(only(Object.assign({ show: st.show }, part))).length;
+    const drawTyped = () => { const shown = tilesOf(st, L.q.trim() ? kept.filter(l => TL.leadFits(l, any, { q: L.q })) : kept), on = narrowed() || st.off.length > 0;
+      if (PX) homesOf_ = PUI.groups(all.filter(l => TL.leadFits(l, only({}), L.ctx)), PX).length;
+      const nh = inMap() ? PUI.groups(shown.flatMap(c => c.goals), PX).length : 0;   // the map and the suburbs count homes
+      $('#ldSaid', topAt).innerHTML = inMap() ? tileSaidHTML(nh, homesOf_, 'home', 'homes', tfActive(st), on) : tileSaidHTML(shown.length, base, 'lead', 'leads', tfActive(st), on); return shown; };
+    const drawTop = () => { if (PX) $('#ldPv').innerHTML = PUI.viewsHTML(st);
+      const row = $('#ldSrc', topAt), left = row ? row.scrollLeft : 0, count = part => tilesOf(only(Object.assign({ show: st.show }, part))).length;
       const inSrc = k => count({ tab: st.tab, src: k }), inTab = k => count({ src: st.src, tab: k }) + (k === 'report' && (!st.src || st.src === 'sales_report') ? rsWait.length : 0);
       const used = TL.SOURCES.filter(([k]) => k === st.src || all.some(l => TL.sourceOf(l) === k && TL.leadFits(l, only({ show: st.show }), {})));
       const kinds = [['seller', 'Selling'], ['buyer', 'Buying']].concat(hasRS ? [['report', 'Sales report']] : []);
       kept = keepOf(st); base = count({ src: st.src, tab: st.tab }); tiles.clear(); rows.clear();
-      $('#ldTop').innerHTML = `${used.length ? `<p class="lt-k" id="ldSrcK">Where they came from</p><div class="lt-scroll" id="ldSrc" role="group" aria-labelledby="ldSrcK">${tfChip(st, 'src', '', 'All', inSrc(''))}${used.map(([k, t]) => tfChip(st, 'src', k, esc(t), inSrc(k))).join('')}</div>` : ''}
-        <div class="lt-tabs ld-tabs">${kinds.map(([k, t]) => tfChip(st, 'tab', k, t, inTab(k), ` data-ldtab="${k}"`)).join('')}<span class="lt-sw" role="group" aria-label="How they show">${tfChip(st, 'view', 'tiles', 'Tiles')}${tfChip(st, 'view', 'list', 'List')}</span></div><div id="ldSaid"></div>`;
-      const now = $('#ldSrc'); if (now) now.scrollLeft = left; return drawTyped(); };
-    const drawPanel = () => { $('#ldFp').innerHTML = `<div class="p-head"><h2>Filter</h2><button class="btn ghost" type="button" data-tfdone>Done</button></div>
+      topAt.innerHTML = `${used.length ? `<p class="lt-k" id="ldSrcK">Where they came from</p><div class="lt-scroll" id="ldSrc" role="group" aria-labelledby="ldSrcK">${tfChip(st, 'src', '', 'All', inSrc(''))}${used.map(([k, t]) => tfChip(st, 'src', k, esc(t), inSrc(k))).join('')}</div>` : ''}
+        <div class="lt-tabs ld-tabs">${kinds.map(([k, t]) => tfChip(st, 'tab', k, t, inTab(k), ` data-ldtab="${k}"`)).join('')}${PX ? '' : `<span class="lt-sw" role="group" aria-label="How they show">${tfChip(st, 'view', 'tiles', 'Tiles')}${tfChip(st, 'view', 'list', 'List')}</span>`}</div><div id="ldSaid"></div>`;
+      const now = $('#ldSrc', topAt); if (now) now.scrollLeft = left; return drawTyped(); };
+    const drawPanel = () => { panelAt.innerHTML = `<div class="p-head"><h2>Filter</h2><button class="btn ghost" type="button" data-tfdone>Done</button></div>
       ${tfRow('Show', tfPick(st, 'show', [['open', 'Open'], ['closed', 'Closed'], ['all', 'All']]))}${tfRow('Starts from', tfPick(st, 'start', [['', 'Any']].concat(TL.STARTS)))}${tfRow('Tipped off by', tfPick(st, 'signs', [['', 'Any sign']].concat(TL.SIGNS)))}
       ${tfRow('Still to find', tfPick(st, 'todo', TL.TODO))}${tfRow('Date added', tfPick(st, 'added', TL.ADDED))}${tfDates(st)}${tfRow('Tags', tfTags(st, all.flatMap(l => (l.tags || []).map(t => t.name))))}
       ${tfRow('Interested in', tfHome(st, homesOf(all), 'ldHome'))}${tfRow('Suburb', tfSuburb(st, subs))}${tfRow('Arrange by', tfPick(st, 'by', TL.LEAD_BY))}`; };
-    const drawOut = (shown, typed) => { const none = !all.length || (!L.q.trim() && !st.src && !TL.panelOn(st, TL.leadNone).length), out = [], pics = st.view === 'tiles';
+    const drawOut = (shown, typed) => { if (inMap()) return mapOut(shown); if (map) { PUI.stop(); map = null; veil(false); capPaint(); }
+      const none = !all.length || (!L.q.trim() && !st.src && !st.off.length && !TL.panelOn(st, TL.leadNone).length), out = [], pics = st.view === 'tiles';
       const open = pics ? shown : shown.map(c => Object.assign({}, c, { goals: c.goals.filter(TL.isOpen) })).filter(c => c.goals.length), done = pics ? [] : shown.flatMap(c => c.goals.filter(g => !TL.isOpen(g)));
       const fill = () => { if (open.length) (pics ? tiles : rows).put($('#ldRows'), open); if (pics) tileThumbs(); else leadPicsPaint(typed && L.docs); };
       if (typed && open.length && $('#ldRows') && !done.length && !$('#ldClosed')) return fill();
@@ -24717,7 +25264,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <input type="text" id="ldTouchSum" maxlength="2000" placeholder="Log a touch: a line about it (optional), then tap how" aria-label="A line about the touch">
         ${gp.length > 1 ? `<div class="ld-twho"><label class="small" for="ldTouchWho">With</label><select id="ldTouchWho">${gp.map(x => `<option value="${esc(x.id)}"${x.connect_first ? ' selected' : ''}>${esc(x.name || 'Name not known')}</option>`).join('')}</select></div>` : ''}
         <div class="chip-row ld-touch">${LEAD_CH.slice(0, 5).map(([k, t]) => `<button class="chip" type="button" data-touch="${k}">${t}</button>`).join('')}<details class="ld-more"><summary class="chip">More</summary>${LEAD_CH.slice(5).map(([k, t]) => `<button class="chip" type="button" data-touch="${k}">${t}</button>`).join('')}</details>${qm('One tap logs a touch now. Nothing is sent: this is your record. To a lead, email only if they started it or invited it; otherwise call, knock, write or message.')}</div>` : ''}
-        ${open ? `<div class="toolbar ld-start">${!file && d.kind === 'seller' && p ? `<button class="btn primary" type="button" data-ldstart="fv">First visit</button>${placeOk ? '<button class="btn ghost" type="button" data-ldstart="ap">Appraisal report</button>' : ''}` : ''}</div>
+        ${open ? `<div class="toolbar ld-start">${!file && d.kind === 'seller' && p ? `<button class="btn primary" type="button" data-ldstart="fv">First visit</button>${placeOk ? '<button class="btn ghost" type="button" data-ldstart="ap">Appraisal report</button>' : ''}` : ''}${d.kind === 'seller' && placeOk ? PUI.nearBtn(p.id, 'btn ghost') : ''}</div>
         ${!file && d.kind === 'seller' && p && !placeOk ? '<p class="small ld-line">An appraisal needs the street address.</p>' : ''}
         <div class="card note tight ld-ask" id="ldStartAsk" hidden><p class="small" style="margin:0 0 6px" id="ldStartQ"></p><div class="toolbar" style="margin:0"><button class="btn primary" type="button" id="ldStartGo">Start</button><button class="btn ghost" type="button" id="ldStartNo">Not yet</button></div></div>` : ''}
         <div class="toolbar ld-tail">${d.connected_at ? `<label class="chip ld-lo"><input type="checkbox" id="ldLocked" ${d.lockedon_added_at ? 'checked' : ''}>Added to LockedOn${d.lockedon_added_at ? ' <span class="small">' + esc(shortDay(d.lockedon_added_at)) + '</span>' : ''}</label>` : ''}${open ? '' : '<button class="btn ghost" type="button" id="ldReopen">Reopen</button>'}</div>

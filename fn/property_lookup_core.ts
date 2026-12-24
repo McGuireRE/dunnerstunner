@@ -29,7 +29,9 @@ export type Value = {
 };
 export type Source = { id: string; name: string; url: string; status: string; http?: number; ms?: number; note?: string };
 // finder: which address finder's list a candidate index belongs to ("orc" when not given); see lookup()
-export type LookupInput = { address: string; magicKey?: string; candidate?: number; unitRef?: string; finder?: "orc" | "dcc" };
+// pointOnly (the map on Leads, 25 Dec 2026): step 1 only, the address and its point, and none of the council records after it. There the
+// list Tim picks from may hold weak matches too, so expect (the words he picked) is checked against the match before it is used.
+export type LookupInput = { address: string; magicKey?: string; candidate?: number; unitRef?: string; finder?: "orc" | "dcc"; pointOnly?: boolean; expect?: string };
 
 export const ORC = "https://maps.orc.govt.nz/arcgis/rest/services";
 export const ORC_HZ = "https://services6.arcgis.com/ALxeDxaeNjQo1Mf0/arcgis/rest/services";
@@ -368,6 +370,12 @@ function councilLayer(council: string, matched: string, x: number, y: number, wk
 const sameRef = (a: unknown, b: unknown) => !!refKey(a) && refKey(a) === refKey(b);
 const orcAddr = (u: any) => [`${str(u?.HouseNumber)}${str(u?.HouseNumberExtension)}`, str(u?.StreetName)].filter(Boolean).join(" ");
 
+// the words Tim picked are this match's own (they may have more after them: the area, or the valuation reference)
+const wordsOf = (t: unknown) => str(t).toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
+const sameWords = (address: string, expect?: string) => !!expect && (" " + wordsOf(expect) + " ").startsWith(" " + wordsOf(address) + " ");
+// the house number typed ("12", "2/14" and "Flat 2, 14" as 14, "14A" as 14) is in the match as a whole word
+const sameNumber = (typed: string, matched: string) => { const n = /^\W*(?:(?:flat|unit|apartment|apt)\.?\s*)?(?:[0-9A-Za-z]{1,5}\s*[/,\s]\s*)*(\d+)/i.exec(typed); return !!n && new RegExp(`(^|[^0-9])${n[1]}([^0-9]|$)`).test(matched); };
+
 // ── the lookup ──
 export async function lookup(input: LookupInput, deps: Deps) {
   const asked = String(input.address || "").replace(/\s+/g, " ").trim().slice(0, 300);
@@ -424,12 +432,17 @@ export async function lookup(input: LookupInput, deps: Deps) {
   wkid = +(g.data?.spatialReference?.latestWkid || g.data?.spatialReference?.wkid || 4326);
   let best: any = null;
   if (input.candidate != null) {
-    best = strong.find((c: any) => c.index === input.candidate) || null;
-    if (!best) return { status: "choose", ...base, candidates: await labelled(strong.slice(0, 5)), sources, values, links, info };
+    best = (input.pointOnly ? list : strong).find((c: any) => c.index === input.candidate) || null;
+    if (best && input.pointOnly && !sameWords(best.address, input.expect)) best = null;
+    // the same words at two places: the area he picked too
+    if (best && input.pointOnly) { const same = list.filter((c: any) => c.address.toUpperCase() === best.address.toUpperCase()); if (same.length > 1 && wordsOf((await labelled(same)).find((c: any) => c.index === best.index)?.label) !== wordsOf(input.expect)) best = null; }
+    if (!best) return { status: "choose", ...base, candidates: await labelled((input.pointOnly ? list : strong).slice(0, 5)), sources, values, links, info };
   } else {
     if (!strong.length) return { status: "weak", ...base, candidates: list.slice(0, 5).map(({ x: _x, y: _y, ...c }: any) => c), sources, values, links, info };
     if (strong.length > 1 && !input.magicKey && strong[0].score - strong[1].score < 1) return { status: "choose", ...base, candidates: await labelled(strong.slice(0, 5)), sources, values, links, info };
     best = strong[0];
+    // a point is only placed on the same house number: a match on the street, or on the house next door, is one to look at
+    if (input.pointOnly && !sameNumber(asked, best.address)) return { status: "weak", ...base, candidates: list.slice(0, 5).map(({ x: _x, y: _y, ...c }: any) => c), sources, values, links, info };
   }
   x = best.x; y = best.y; matched = best.address; score = best.score;
   }
@@ -454,7 +467,7 @@ export async function lookup(input: LookupInput, deps: Deps) {
     };
     const none = () => fail(m.blank ? DCC_BLANK_INFO : DCC_NONE_INFO);
     let row: any = null;
-    if (input.candidate != null) { row = m.offer[input.candidate] || null; if (!row) return m.offer.length ? choose() : none(); }
+    if (input.candidate != null) { row = m.offer[input.candidate] || null; if (row && input.pointOnly && !sameWords(str(row.Formatted_address), input.expect)) row = null; if (!row) return m.offer.length ? choose() : none(); }
     // a unit reference (from a pick on either finder's list) is applied by reference only
     else if (input.unitRef) { row = m.offer.find((r) => sameRef(r.VGNumber, input.unitRef)) || null; if (!row) return m.offer.length ? choose() : none(); }
     else if (m.certain.length === 1) row = m.certain[0];
@@ -481,6 +494,8 @@ export async function lookup(input: LookupInput, deps: Deps) {
       return { index: c.index, address: c.address, label, score: c.score };
     }));
   }
+
+  if (input.pointOnly) return { status: "ok", ...base, matched_address: matched, score, point: { x, y, wkid }, sources, values, links, info };
 
   // 2. at the point, all at once: ORC Properties (every Otago council's roll), LINZ property boundaries, and the ORC hazard maps
   const orcUrl = pointQuery(ORC, "PropertyExternal/MapServer/0", x, y, wkid);

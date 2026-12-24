@@ -3,6 +3,10 @@
 //                       the councils); no property data, no database writes
 //   POST, agent only:  { mode: "suggest", text }
 //                       { mode: "lookup", address, magicKey?, candidate?, unit_ref?, finder?, property_id?, fresh? }
+//                       { mode: "point", address, candidate?, finder?, expect? }   only where an address is, for the map on Leads:
+//                       the same finders, nothing from the councils' records, nothing kept in council_lookups. The answer is kept by
+//                       agent_map_point (migration 082), as Tim: found, to pick from (weak or double), or none. A finder that did not
+//                       answer keeps nothing, so it is asked again another time.
 // A lookup reuses a stored one for the same address (and the same choice of address and unit) less than 30 days old, unless Tim
 // asks to look again (fresh). However asked, the same address is fetched from the councils at most once a minute: a repeat within
 // the minute gets the stored answer. Every fresh lookup is saved, so the page and agent_council_accept work from what was stored.
@@ -20,6 +24,7 @@ export type HandlerDeps = {
   save: (row: Record<string, unknown>) => Promise<{ id: string; created_at: string } | null>;
   fetch: (url: string, init?: any) => Promise<any>;
   routes?: Record<string, Route>;   // per host: another way in when a direct connection fails (maps.orc.govt.nz, by the database)
+  putPoint?: (authorization: string, p: Record<string, unknown>) => Promise<{ data: any; error: any }>;   // agent_map_point, with the caller's own sign-in
   finderMemo?: FinderMemo;          // for tests: the regional address finder's memo (otherwise the instance's own)
   now?: () => number;
 };
@@ -79,6 +84,21 @@ export function makeHandler(d: HandlerDeps) {
 
       const body: any = await req.json().catch(() => ({}));
       if (body.mode === "suggest") return json(await suggest(String(body.text || ""), { fetch: d.fetch, routes: d.routes, routeMemo }));
+      if (body.mode === "point" && d.putPoint) {
+        const address = String(body.address || "").replace(/\s+/g, " ").trim();
+        if (address.length < 3 || address.length > 300) return json({ error: "Add the address" }, 400);
+        const pick = Number.isInteger(body.candidate) && body.candidate >= 0 && body.candidate < 10 && !!body.expect;
+        const r: any = await lookup({ address, pointOnly: true, ...(pick ? { candidate: body.candidate, expect: String(body.expect).slice(0, 300), finder: body.finder === "dcc" ? "dcc" : "orc" } : {}) },
+          { fetch: d.fetch, routes: d.routes, routeMemo, finderMemo: d.finderMemo || finderMemo });
+        const f = r.finder || "orc", ok = r.status === "ok" && r.point?.wkid === 4326;
+        if (!ok && !["weak", "choose", "not_found"].includes(r.status)) return json({ ok: false, status: r.status === "ok" ? "unavailable" : r.status });
+        const kept = await d.putPoint(req.headers.get("Authorization") || "", ok
+          ? { address, state: "found", from: "finder", lon: r.point.x, lat: r.point.y, matched: r.matched_address }
+          : r.status === "not_found" ? { address, state: "none", from: "finder" }
+          : { address, state: "check", from: "finder", options: (r.candidates || []).map((c: any) => ({ index: c.index, label: c.label || c.address, finder: f })) });
+        if (kept.error || !kept.data) return json({ ok: false, status: "not_saved" });
+        return json({ ok: true, status: ok ? "found" : r.status === "not_found" ? "none" : "check", point: kept.data });
+      }
       if (body.mode !== "lookup") return json({ error: "Unknown request" }, 400);
 
       const address = String(body.address || "").replace(/\s+/g, " ").trim();

@@ -1889,3 +1889,33 @@ anyone's `how_met` is `letter`.
   on removed files, leads included. `agent_people()` is as it was.
 - `crm_contact_changes.what` gains tag_add, tag_remove, interest_add, interest_remove, picture, each with Undo.
 Tests: tests/leads-cards-rollback.js/.sql (the live practice run reads tests/leads-cards-practice.sql, built from it), tests/leads-cards-race.js.
+
+## 082_pipeline_map.sql (the pipeline on a map, suburbs, What's nearby and LockedOn, part A2, 25 December 2026; written and tested on the local stand-in only, NOT applied)
+Tim's go-ahead to build 25 December 2026, 9:56am. Needs 081. Replaces no existing function; adds one trigger to `council_lookups`.
+- `map_key(address)`: one home's key, from the portal's own address matching. The same words as `sales_prop_key` with a space for the bar,
+  and an address written without a comma has one too. Null with no number or no street. `map_key_street`: the number and street alone.
+- `map_points`: one row per address (`addr_key`): `lon`, `lat` (wkid 4326), `came_from` (lookup, finder, hand), `matched`, `state` (found,
+  check: `options` to pick from, none), `looked_at`. A pin by hand is never overwritten by anything but another by hand; an unsure or empty
+  answer never takes away a point kept. Filled first from `council_lookups` (ok, 4326), then by the trigger `map_point_from_lookup` on each
+  new lookup, which can never stop the lookup being kept. Tim's writes: `agent_map_point({address, state, lon, lat, from, matched, options}
+  | {address, forget})`. The finder's answers come through the edge function property-lookup in mode `point`, as him.
+- `lockedon_records`: one row per LockedOn id and `kind` (property, client, inspection): `fields` (the few used; a name, email, number or
+  address is here only while `state` is check), LockedOn's own `status` word, `stage` (Tim's choice for that word: lead, appr, list, out),
+  `said_at`, `state` (new is not used yet; matched, added, check, out), `asks` (what Tim must answer), the home, lead and person,
+  `run_id` and `made` (for Undo). A file with no id column uses `key:<map_key>`, which gives way to LockedOn's id when one comes.
+- `lockedon_property_put` is the one place a property row is worked out and done. `agent_lockedon_check` runs the import and undoes it, so
+  the check list is what will happen; `agent_lockedon_import` refuses unless its `mark` still matches; 250 rows at a time.
+  `agent_lockedon_undo(run)` refuses when anything at all has been added to what the run made (`lockedon_touched` reads every table that
+  points at it from the catalogue). `agent_lockedon_settle(id, answers)` answers a waiting row. `agent_lockedon()` lists them.
+- LockedOn fills blanks only. `lockedon_never(status)`: sold, settled, live, for sale, on the market, under offer or contract, conditional
+  or unconditional never makes a lead. A new prospect is a seller lead on a profile-only place, "LockedOn" in its note, `lockedon_added_at`
+  set; never a property file. `lockedon_person_is` decides the person: the LockedOn number, else the one holder of the email or number with
+  a name that fits; anything less is check. Details it adds are marked found, in LockedOn, so nothing is sent on the strength of them.
+- Do not contact: `lockedon_no_contact` sets `crm_contacts.status` do_not_contact, `marketing_consent` opted_out and every method opted out.
+  Nothing from LockedOn, and no Undo of an import, lifts it.
+- `lockedon_feed(secret, message)`: the service role only (edge function lockedon-feed). The secret is `app_secrets.lockedon_feed`, made by
+  this migration. The message's fields are listed in `fn/lockedon_feed_handler.ts`.
+- `agent_pipeline(near)`: the property files at Appraisal (no countersigned agreement) or Coming to market (countersigned, not live), with
+  each file's next step, its lead's tasks and its last touch, each open lead's key, timing, LockedOn stage and recorded suburbs, the points, and the background map's setting (`app_secrets.map_tiles`, JSON:
+  `{"url": "https://.../{z}/{x}/{y}...", "attribution": "...", "attribution_url": "https://...", "max_zoom": 18}`; none until the map goes live).
+Tests: tests/pipeline-map-rollback.js/.sql (the live practice run reads tests/pipeline-map-practice.sql, built from it), tests/pipeline-map-race.js.

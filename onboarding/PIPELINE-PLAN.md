@@ -144,3 +144,11 @@ answer is not placed: it goes in "Not on the map yet", where Tim picks one or dr
 ### Tests
 Browser tests with invented homes and local tiles (no call to LINZ), including a check that Buyer-safe leaves nothing private in the HTML;
 function tests for `lockedon-feed` and the point-only mode; a rollback test, race test and practice block as in part A1.
+
+### As built, where it differs or adds
+- "At Appraisal" is read from the file's own stage, so a file at Appraisal whose report is not started is on the map too.
+- A person LockedOn sends who is not in the portal is not brought in by the feed; only the LockedOn number is kept.
+- The import reads CSV only (an Excel file gets a line on saving it as CSV), 250 rows at a time, each part with its own check list.
+- What's nearby is on the property file (which covers its appraisal), on a seller lead and on the map's cards, not on the report page.
+- A Buyer-safe dot sits 70 to 130 m from the home, always the same spot, and the map stops at zoom 16 while it is on.
+- Without 082 the Leads page is exactly part A1's.
