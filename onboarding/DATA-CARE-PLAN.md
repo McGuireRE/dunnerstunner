@@ -183,3 +183,14 @@ Nothing is dropped and no table or column is added. `node onboarding/tests/data-
 migration: it drops the read policy and the four new functions and puts back 058's `property_remove_block`, `agent_property_removable` and
 `agent_property_shelve`. Files already in Removed stay there and still come back whole within 30 days. The page goes back by reverting its
 commit and rebuilding. `node onboarding/tests/data-care-2-undo-check.js` proves it on the local copy.
+
+### Migration 097 (the check for doubles)
+Take 097 away before 096. `node onboarding/tests/data-care-2-undo.js 097 > undo.sql`, then run `undo.sql` as one migration. It drops the new
+functions and puts back `lead_person_join` and the two document functions (063), `agent_lead_reopen` (061) and `agent_property_shelve` (096).
+- Undoing the migration does not un-join anything: what a join moved stays where it is, and the archived person, the file in Removed and the closed
+  goal still say what they were joined to. No signed record is touched either way.
+- The table of pairs left as two and the `joined` column go only while they are empty; once used they stay, with nothing reading them.
+- If photos have moved between homes, 097's document guard stays on, because 063's would refuse any later change to them.
+- After the undo a joined file could be brought back from Removed (empty of what moved), and a joined goal reopened.
+- To un-join one pair by hand: each join wrote down what it moved (`custom.joined`, `record_shelf.kept.joined`, `leads.joined`).
+The same check script proves the undo on the local copy, before and after 097 has been used.

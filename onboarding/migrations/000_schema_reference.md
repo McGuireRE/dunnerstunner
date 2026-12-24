@@ -1882,3 +1882,26 @@ No new table or column. `DATA-CARE-PLAN.md`, Part 3, is the brief. A removed fil
 Tests: tests/data-care-build.sh (the local copy, `dj_tpl`), data-care-2-rollback.js 096 (remove-file-rollback.sql; `--applied` for one that has it),
 remove-file-practice.sql (the run for live, built from it: rebuild it after any change to 096), data-care-2-undo.js and data-care-2-undo-check.js,
 remove-file.test.js, removals.test.js.
+
+## 097 The check for doubles (a holding number, settled at go-live; NOT applied yet)
+`DATA-CARE-PLAN.md`, Part 4, is the brief. The same person, home or goal on record twice: found, shown side by side, joined only when Tim says.
+- `doubles_told_apart` (new table: `kind` person, home or goal, `a` < `b`, `told_at`, `told_by`): pairs Tim said to leave as two. Agent read only;
+  written only by `agent_double_tell`. No keys to the three tables, so nothing about removing a record changes.
+- `leads.joined` (new column, jsonb `{to, at, by, moved}`), and `closed_reason` may now be `joined`. A joined goal can't be reopened.
+- `double_known(kind)`: EVERY column that names a person (24 keys), a home (46) or a goal (6), and what a join does with it: `moves`, `stays` or
+  `stops` (that record must be the one kept). A JOB THAT ADDS A KEY to `crm_contacts`, `properties` or `leads` adds its line here:
+  `double_strangers` finds any key not on the list and a record it names can't be the one that goes, so a new table is never lost by a join.
+- `doubles_pairs()`: people with the same number or email, or the same name at the same home; homes at the same address, or the same street and
+  number when one has no suburb (never two filed as different); open goals of one kind for one person at one home, or both looking to buy.
+- `agent_doubles()`: the list and those told apart. `agent_double_get(kind, a, b)`: what is on each, what a join would move, what stays, the emails
+  on the one kept, `stop` when neither may go, and `seen`, a mark of every row a join would touch.
+- `agent_person_double_join`, `agent_home_double_join`, `agent_goal_double_join (keep, go, seen)`: lock both, check the mark again, then join in one
+  go; `{state: joined | changed | gone}`. The person goes to the archive (`custom.joined_to`, 063's words), the home to Removed
+  (`record_shelf.kept.joined_to`, `joined_address`, `joined`), the goal closes. Nothing is wiped and nothing is sent.
+- Signed and sealed records are never written to: an agreement sent or signed, an ID check, a sign-in, an offer or anything a client was sent makes
+  that one the one to keep, and two such records can't be joined.
+- `guard_property_document` and `log_property_document` (from 063): a document may change home only inside a join (`app.home_join`, set only there), its
+  history line says from where to where, and a new one for a joined file is refused in words. `agent_property_shelve` (from 096) won't bring back a
+  joined file; `agent_lead_reopen` (from 061) won't reopen a joined goal; `lead_person_join` (from 063) shares its tail with the new join.
+Tests: data-care-2-rollback.js 097 (doubles-rollback.sql), doubles-practice.sql (the run for live, built from it; needs 096 on first), doubles-race.js,
+data-care-2-undo.js and data-care-2-undo-check.js, doubles.test.js.
