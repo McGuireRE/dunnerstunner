@@ -8,7 +8,9 @@
 // the tap, nothing kept, with the way to the emailed report; ?from= kept through a reload; a device that holds a report link is sent to
 // its report and never signs up twice; the panel (the suburb looked at chosen to start with, gone once the emailed form is sent, absent
 // while texts are off, on an older door, and on a device with a link); the report's market update hidden for someone with no email; the
-// forwarding page. The pages a text opens: one home with its price and photo, a text of several (the others by address only), "Your texts are
+// forwarding page. (079, onboarding/ADDRESS-QUESTIONS-PLAN.md) Between "see more" and the email: do they own a home here, their address, one
+// somewhere else; every path, back, reload, skip, a failed save, asked once, and old and new pages, door and database together.
+// The pages a text opens: one home with its price and photo, a text of several (the others by address only), "Your texts are
 // on" (change, stop, back on, paused, a number that stopped, a home gone since), "Would you like to see more?" straight to the report when the
 // email is proven, else the email step and "Check your email" (send again, a different email, refusals); a reload of each shows it again, Back
 // works, the code is never in the address; a kept link with no report behind it opens "Your texts are on"; an emailed link that is closed
@@ -33,9 +35,12 @@ const ETOK = 'E'.repeat(43), OTHER = 'O'.repeat(43), CODES = { several: 'Rb_code
 const HOME = [rows[0][0], '12 Sample Street', 'Rbvale', day(5), 685000, 3, 120, 506, 24, 2];
 const OTHERS = [{ address: '4 Sample Lane', suburb: 'Rbvale' }, { address: '9 Example Road', suburb: 'Rbvale' }];
 const PIC = 'https://rbpics.example.com/';
-let wall, mailed, busyOnce, mail, oldDoor, photoWait, own78, errOnce;
+let wall, mailed, busyOnce, mail, oldDoor, photoWait, own78, errOnce, oldMore, moreFail, moreWait, lands;
+const ASKS = () => { more = { call: false, off: false, email: false, own: null, away: null, address: false }; };
+const STREET = 'Please add your street address, for example 12 Sample Street, Mornington';   // the database's own words (068)
 let calls = [], texts, reply, tx, more, stampN = 0;
-const fresh = () => { own78 = errOnce = false; oldDoor = false; photoWait = 0; wall = true; mailed = false; busyOnce = false; mail = { ok: true }; calls = []; texts = { on: true, signup: true, ask: ASK }; reply = { ok: true, later: false }; more = { address: false, timing: null, call: false, email: false };
+const fresh = () => { own78 = errOnce = oldMore = moreFail = false; moreWait = 0; oldDoor = false; lands = 'Rbvale'; photoWait = 0; wall = true; mailed = false; busyOnce = false; mail = { ok: true }; calls = []; texts = { on: true, signup: true, ask: ASK }; reply = { ok: true, later: false }; more = { address: true, own: 'here', away: null, timing: null, call: false, email: false };   // 079: answered already, so "see more" is the email step; ASKS (below) starts with none
+ 
   tx = { on: true, ask: ASK, state: 'on', suburb: 'Rbvale', suburbs: ['Rbvale', 'Saint Rbclair'], mobile: '029 9999 0001', checked: true, call_checked: true }; };
 function fake(b) {
   calls.push(Object.assign({ at: Date.now() }, b));
@@ -49,7 +54,7 @@ function fake(b) {
     if (busyOnce) { busyOnce = busyOnce === 2 ? true : false; return { ok: false, reason: 'busy' }; }
     if (k === 'older') return { ok: true, token: TOK, suburb: 'Rbvale' };
     const view = k === 'first' || k === 'gone' || (k === 'call' && wall) ? 'on' : k === 'call' ? 'report' : 'home';
-    return Object.assign({ ok: true, token: TOK, suburb: 'Rbvale', view, open: !wall, gone: k === 'gone', home: view === 'home' ? k === 'nophoto' ? HOME.slice(0, 9).concat(0) : HOME : null, others: k === 'several' ? OTHERS : [] }, own);
+    return Object.assign({ ok: true, token: TOK, suburb: lands, view, open: !wall, gone: k === 'gone', home: view === 'home' ? k === 'nophoto' ? HOME.slice(0, 9).concat(0) : HOME : null, others: k === 'several' ? OTHERS : [] }, own);
   }
   if (b.action === 'text_email') return !wall ? { ok: true, open: true } : mail;
   // own78: as the database keeps the two codes of one sign-up apart: the phone's own (TOK) and the emailed link's (ETOK: no mobile, never on again)
@@ -61,7 +66,9 @@ function fake(b) {
   if (b.action === 'report' && b.token === TOK && wall) return Object.assign({ ok: true, limited: true, from: day(365), to: today }, own);
   if (b.action === 'report' && b.token === ETOK && !mailed) return { ok: false, reason: 'closed' };
   if (b.action === 'report') return b.token === TOK || b.token === ETOK || b.token === OTHER ? { ok: true, first_name: b.token === OTHER ? 'Otherby' : 'Robin', from: day(365), to: today, rows, groups, look, more, consent_ask: { button: 'Yes, send me the update', note: 'By email.' }, texts: tx } : { ok: false, reason: 'closed' };
-  if (b.action === 'more') { more = Object.assign({}, more, b.call ? { call: true } : {}); return { ok: true, more, mobile: { checked: true, mobile: '029 9999 0001' } }; }
+  if (b.action === 'more' && moreFail) return moreFail;
+  if (b.action === 'more' && b.address && !/\d/.test(b.address)) return { ok: false, error: STREET };
+  if (b.action === 'more') { more = Object.assign({}, more, b.call ? { call: true } : {}, b.address ? { address: true } : {}, oldMore ? {} : Object.assign({}, b.own ? { own: b.own } : {}, b.away ? { away: b.away } : {})); return { ok: true, more, mobile: { checked: true, mobile: '029 9999 0001' } }; }
   if (b.action === 'photos') return { ok: true, photos: Object.fromEntries((b.ids || []).filter(i => i === HOME[0]).map(i => [i, [PIC + 'a.svg', PIC + 'b.svg']])) };
   return { error: 'Bad request' };
 }
@@ -94,7 +101,7 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     const asked = []; ctx.on('request', r => asked.push(r.url()));
     await ctx.route('**/*', r => r.fulfill({ status: 404, body: '' }));
     await ctx.route(URLT + '**', r => r.fulfill({ contentType: 'text/html', body: pageT }));
-    await ctx.route(URLR + '**', r => r.fulfill({ contentType: 'text/html', body: pageR }));
+    await ctx.route(URLR + '**', r => r.fulfill({ contentType: 'text/html', body: o.page || pageR }));
     // the same two pages at packages, where links sent before 078 open
     await ctx.route(PACK + '/sale-texts/**', r => r.fulfill({ contentType: 'text/html', body: pageT })); await ctx.route(PACK + '/sales-report/**', r => r.fulfill({ contentType: 'text/html', body: pageR }));
     await ctx.route('https://dunnerstunner.co.nz/texts/**', r => r.fulfill({ contentType: 'text/html', body: pageF }));
@@ -104,6 +111,7 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
       const h = { 'Access-Control-Allow-Origin': r.request().headers().origin === PACK ? PACK : HOST, 'Access-Control-Allow-Headers': 'apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
       if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: h, body: 'ok' });
       if (o.down) return r.abort();
+      if (moreWait && /"more"/.test(r.request().postData() || '')) await new Promise(f => setTimeout(f, moreWait));
       if (photoWait && /"photos"/.test(r.request().postData() || '')) await new Promise(f => setTimeout(f, photoWait));
       return r.fulfill({ status: 200, headers: Object.assign({ 'Content-Type': 'application/json' }, h), body: JSON.stringify(fake(JSON.parse(r.request().postData() || '{}'))) });
     });
@@ -113,7 +121,7 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     await p.goto(url);
     return { ctx, p, perr, asked };
   }
-  const side = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
+  const side = p => p.evaluate(w => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > w, p.viewportSize().width);   // the phone's own width: a phone's view widens itself to a page too wide for it
   const words = p => p.evaluate(() => document.body.innerText);
   const picked = p => p.evaluate(() => [...document.querySelectorAll('#txGot button')].map(x => x.dataset.off));
   const err = p => p.evaluate(() => { const e = document.querySelector('#suErr'); return e && !e.hidden ? e.textContent : ''; });
@@ -294,10 +302,15 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
       home: [CODES.one, async () => { }], several: [CODES.several, async () => { }], on: [CODES.first, async () => { }], gone: [CODES.gone, async () => { }],
       change: [CODES.first, async p => { await p.click('#txChange'); await p.waitForSelector('#txSave'); }],
       email: [CODES.one, async p => { await p.click('#seeMore'); await p.waitForSelector('#mailForm'); await p.click('#mailGo'); }],
+      // 079, with a long suburb's name too
+      own: [CODES.one, async p => { await p.click('#seeMore'); await p.waitForSelector('[data-own]'); }, () => { ASKS(); }],
+      ownlong: [CODES.one, async p => { await p.click('#seeMore'); await p.waitForSelector('[data-own]'); }, () => { ASKS(); lands = 'Rbnorthumberland and Saint Rbclairville suburbs'; }],
+      address: [CODES.one, async p => { await p.click('#seeMore'); await p.click('[data-own="here"]'); await p.waitForSelector('#adForm'); await p.click('#adGo'); }, () => { ASKS(); }],
+      away: [CODES.one, async p => { await p.click('#seeMore'); await p.click('[data-own="no"]'); await p.waitForSelector('#skip'); }, () => { ASKS(); }],
       sent: [CODES.one, async p => { await p.click('#seeMore'); await p.fill('#mailEm', 'rb-robin@example.com'); await p.click('#mailGo'); await p.waitForSelector('#mailAgain'); }],
     };
-    for (const [n, [code, to]] of Object.entries(pages)) for (const [lk, scheme] of looks) for (const w of [390, 360, 1280]) {
-      ({ ctx, p, perr } = await go(code, { w, scheme, fun: lk === 'fun' })); const id = `${n}, ${lk} ${scheme} ${w}`;
+    for (const [n, [code, to, set]] of Object.entries(pages)) for (const [lk, scheme] of looks) for (const w of [390, 360, 1280]) {
+      ({ ctx, p, perr } = await go(code, { w, scheme, fun: lk === 'fun', set })); const id = `${n}, ${lk} ${scheme} ${w}`;
       await to(p); if (n === 'home' || n === 'several') await p.waitForSelector('#oneHome img'); await p.evaluate(() => document.fonts.ready);
       expect(await alone(p) && clean(p), id + ': only this page under the top bar, with the footer, and no code in the address');
       expect(!(await side(p)), id + ': no sideways scroll'); const lc = await lowContrast(p, '#own'); expect(!lc.length, id + ': readable: ' + lc.join(' | '));
@@ -400,6 +413,93 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
 
     // the new page and database with the door put back to the one before 078 (it names no page): someone with no email sees "Your texts are on", never the report and never a broken page
     fresh(); ({ ctx, p, perr } = await open(URLR + '?s=' + CODES.older)); await p.waitForSelector('#own'); expect(await view(p) === 'on' && clean(p) && await alone(p) && !(await p.$('.figs')) && !/\$\s?\d/.test(await words(p)) && !perr.length, 'an older door, no email behind the link: "Your texts are on": ' + perr.join(' | ')); await ctx.close();
+
+    // ═══ 079: the address questions, between "see more" and the email ═══
+    {
+      const head = p => p.textContent('#own h1'), btns = p => p.evaluate(() => [...document.querySelectorAll('#own [data-own]')].map(b => b.textContent)), txt = async p => (await p.evaluate(() => { const c = document.querySelector('#own').cloneNode(true); for (const e of c.querySelectorAll('button, h1, p, label, div')) e.after(' '); for (const e of c.querySelectorAll('[hidden]')) e.remove(); return c.textContent; })).replace(/\s+/g, ' ').trim();   // a space after each part
+      const OWN = 'Do you own a home in Rbvale?', ADDR = "What's your address?", AWAY = 'Do you own a home somewhere else?', MAIL = 'Where should we send your report?';
+      // each arrives with its heading in focus, at the top, and nothing else on the page
+      const onto = async (p, h, id) => { await p.waitForFunction(h => { const e = document.querySelector('#own h1'); return e && e.textContent === h; }, h).catch(() => {});
+        const at = await p.evaluate(() => [document.activeElement.textContent, scrollY, document.querySelectorAll('#own h1').length]); expect(at[0] === h && at[1] === 0 && at[2] === 1 && clean(p) && !/\$|\u2014|\u2013|null|undefined/.test(await p.innerText('#main')), id + ': "' + h + '" with the heading in focus: ' + JSON.stringify(at) + ' ' + await head(p)); };
+      const saved = () => of('more').map(c => { const o = Object.assign({}, c); delete o.at; delete o.action; delete o.token; return JSON.stringify(o); }).join(' '), begin = async (code, set, o) => { const r = await go(code, Object.assign({}, o, { set: () => { ASKS(); if (set) set(); } })); await r.p.click('#seeMore'); return r; };
+      const settle = p => p.waitForTimeout(150);
+
+      // yes, here: the words, then the address, then the email as it was
+      ({ ctx, p, perr } = await begin(CODES.one)); await onto(p, OWN, 'own');
+      expect(await txt(p) === OWN + " Tell us and we'll set your report up to suit. Yes, in Rbvale Yes, somewhere else in Dunedin I don't own a home in Dunedin" && !of('more').length, 'own: its words, one question, nothing sent yet: ' + await txt(p));
+      await p.reload(); await p.waitForSelector('[data-own]'); expect(await view(p) === 'own' && await head(p) === OWN && clean(p), 'own: a reload stays put');
+      await p.click('[data-own="here"]'); await onto(p, ADDR, 'address'); await settle(p);
+      expect(saved() === '{"own":"here","own_in":"Rbvale"}', 'own: saved as they go on, with the suburb asked about: ' + saved());
+      expect(await txt(p) === ADDR + ' Rb can pick out the sales most like your home. Your address Next Skip for now Want to know what it could sell for? Ask Rb for a free appraisal' && await p.getAttribute('#adIn', 'placeholder') === '12 Sample Street, Roslyn' && await p.getAttribute('#adIn', 'autocomplete') === 'street-address', 'address: its words, and the appraisal line\'s: ' + await txt(p));
+      await p.reload(); await p.waitForSelector('#adForm'); expect(await view(p) === 'addr', 'address: a reload stays put');
+      await p.goBack(); await onto(p, OWN, 'Back from the address'); await p.goBack(); await p.waitForSelector('#oneHome'); await p.goForward(); await onto(p, OWN, 'forward'); await p.goForward(); await onto(p, ADDR, 'forward again');
+      // what can't be taken: why, under the box, what they typed still there, and Skip
+      const bad = async (typed, want, sentToo) => { calls = []; await p.fill('#adIn', typed); await p.click('#adGo'); await p.waitForFunction(() => !document.querySelector('#adErr').hidden && !document.querySelector('#adGo').disabled);
+        const under = await p.evaluate(() => { const a = document.querySelector('#adIn').getBoundingClientRect(), e = document.querySelector('#adErr').getBoundingClientRect(), n = document.querySelector('#adGo').getBoundingClientRect(); return e.top >= a.bottom && e.bottom <= n.top; });
+        expect(await p.textContent('#adErr') === want && under && await p.inputValue('#adIn') === typed && await p.isVisible('#skip') && await p.textContent('#adGo') === 'Next' && of('more').length === (sentToo ? 1 : 0) && !(await side(p)), 'address, not taken: ' + JSON.stringify(typed) + ' ' + await p.textContent('#adErr')); };
+      await bad('', 'Add your address, or tap Skip for now.'); await bad('   ', 'Add your address, or tap Skip for now.'); await bad('Sample Street', STREET, true);
+      moreFail = { ok: false, reason: 'network' }; await bad('12 Sample Street, Rbvale', "We couldn't reach the report. Check your connection and try again.", true); moreFail = false;
+      calls = []; await p.click('#adGo'); await onto(p, MAIL, 'the email'); expect(saved() === '{"address":"12 Sample Street, Rbvale"}', 'address: saved: ' + saved());
+      expect(await txt(p) === MAIL + ' Every home sold in Rbvale and across Dunedin in the past year, with prices. Email Email me the report Your link arrives by email. We already have your name and mobile. Thinking about your own home? Ask Rb for a free appraisal', 'the email page as it was: ' + await txt(p));
+      await p.fill('#mailEm', 'rb-robin@example.com'); await p.click('#mailGo'); await p.waitForSelector('#mailAgain'); expect(await p.textContent('#own h1') === 'Check your email, Robin', 'and on from there as before');
+      // Back goes through each; everything answered, "see more" goes straight to the email, in this visit and on a new one
+      await p.goBack(); await onto(p, ADDR, 'Back from the email'); await p.goBack(); await onto(p, OWN, 'and again'); await p.goBack(); await p.waitForSelector('#oneHome'); await p.click('#seeMore'); await onto(p, MAIL, 'all answered');
+      expect(await p.evaluate(t => !JSON.stringify(Object.assign({}, sessionStorage)).includes(t), TOK), 'what this visit remembers doesn\'t hold their link'); expect(!perr.length, 'yes, here: no page errors: ' + perr.join(' | ')); await ctx.close();
+      const kept079 = more; ({ ctx, p } = await go(CODES.first, { set: () => { more = kept079; } })); await p.click('#seeMore'); await onto(p, MAIL, 'all answered, a new visit'); expect(!of('more').length, 'asked once'); await ctx.close();
+
+      // somewhere else in Dunedin, and the address skipped: for this visit only
+      ({ ctx, p, perr } = await begin(CODES.several)); await onto(p, OWN, '"See these and more"'); await p.click('[data-own="elsewhere"]'); await onto(p, ADDR, 'elsewhere'); await p.click('#skip'); await onto(p, MAIL, 'skipped'); expect(saved() === '{"own":"elsewhere"}', 'elsewhere, skipped: only the answer is sent: ' + saved());
+      await p.goBack(); await p.goBack(); await p.goBack(); await p.waitForSelector('#oneHome'); await p.click('#seeMore'); await onto(p, MAIL, 'skipped already, this visit'); await p.goBack(); await p.waitForSelector('#oneHome'); await p.reload(); await p.waitForSelector('#oneHome'); await p.click('#seeMore'); await onto(p, MAIL, 'skipped already, after a reload');
+      const p2 = await ctx.newPage(); await p2.goto(URLR + '?s=' + CODES.first); await p2.waitForSelector('#seeMore'); await p2.click('#seeMore'); await onto(p2, ADDR, 'another visit goes on from the address'); expect(!perr.length, 'elsewhere: no page errors: ' + perr.join(' | ')); await ctx.close();
+
+      // not in Dunedin: somewhere else, yes, no or skipped
+      for (const [tap, want] of [['yes', '{"own":"no"} {"away":"yes"}'], ['no', '{"own":"no"} {"away":"no"}'], ['skip', '{"own":"no"}']]) {
+        ({ ctx, p, perr } = await begin(CODES.one)); await onto(p, OWN, 'own'); await p.click('[data-own="no"]'); await onto(p, AWAY, 'away');
+        expect(await txt(p) === AWAY + ' Outside Dunedin, in New Zealand or overseas. Yes No Skip', 'away: its words: ' + await txt(p));
+        await p.reload(); await p.waitForSelector('#skip'); expect(await view(p) === 'away', 'away: a reload stays put');
+        await p.click(tap === 'skip' ? '#skip' : `[data-own="${tap}"]`); await onto(p, MAIL, 'away, ' + tap); await settle(p); expect(saved() === want, 'away, ' + tap + ': ' + saved());
+        await p.goBack(); await onto(p, AWAY, 'Back'); await p.goBack(); await onto(p, OWN, 'Back again');
+        // a changed answer: the other way on from there, and it replaces the last
+        await p.click('[data-own="here"]'); await onto(p, ADDR, 'changed'); await settle(p); expect(saved() === want + ' {"own":"here","own_in":"Rbvale"}' && more.own === 'here' && !perr.length, 'changed: ' + saved() + perr.join(' | ')); await ctx.close();
+        ({ ctx, p } = await go(CODES.one, { set: () => { ASKS(); Object.assign(more, { own: 'no', away: tap === 'skip' ? null : tap }); } })); await p.click('#seeMore'); await onto(p, tap === 'skip' ? AWAY : MAIL, 'a new visit, away ' + tap); await ctx.close();
+      }
+
+      // no suburb to ask about: Dunedin, and one Yes
+      ({ ctx, p } = await open(URLR, { token: (fresh(), ASKS(), tx.suburb = null, tx.suburbs = [], TOK) })); await p.waitForSelector('#seeMore'); await p.click('#seeMore'); await onto(p, 'Do you own a home in Dunedin?', 'no suburb');
+      expect((await btns(p)).join('|') === "Yes|I don't own a home in Dunedin", 'no suburb: ' + await btns(p)); await p.click('[data-own="here"]'); await onto(p, ADDR, 'no suburb, yes'); await settle(p); expect(saved() === '{"own":"here"}', 'no suburb: none sent: ' + saved()); await ctx.close();
+      // the first suburb they chose, for a text about none
+      ({ ctx, p } = await open(URLR, { token: (fresh(), ASKS(), tx.suburbs = ['Saint Rbclair', 'Rbvale'], TOK) })); await p.waitForSelector('#seeMore'); await p.click('#seeMore'); await onto(p, 'Do you own a home in Saint Rbclair?', 'their first suburb'); await ctx.close();
+      // a name is only ever words on the page
+      ({ ctx, p, perr } = await begin(CODES.one, () => { lands = '<img src=x onerror=alert(1)>"Rb'; })); expect((await btns(p))[0] === 'Yes, in <img src=x onerror=alert(1)>"Rb' && !(await p.$('#own img')) && !perr.length, 'a suburb\'s name is never markup'); await ctx.close();
+
+      // a save that fails, or is slow: they go on all the same, it is said to nobody, and it goes again with the next
+      ({ ctx, p, perr } = await begin(CODES.one, () => { moreFail = { ok: false, reason: 'error' }; })); await p.click('[data-own="here"]'); await onto(p, ADDR, 'not saved'); await settle(p); expect(await p.isHidden('#adErr') && more.own === null, 'own, not saved: nothing said');
+      moreFail = false; await bad('Sample Street', STREET, true); await p.fill('#adIn', '12 Sample Street, Rbvale'); calls = []; await p.click('#adGo'); await onto(p, MAIL, 'saved with the next'); expect(saved() === '{"own":"here","own_in":"Rbvale","address":"12 Sample Street, Rbvale"}' && more.own === 'here', 'own, not saved: it goes with the address: ' + saved()); await ctx.close();
+      ({ ctx, p, perr } = await begin(CODES.one, () => { moreFail = { ok: false, reason: 'error' }; })); await p.click('[data-own="no"]'); await onto(p, AWAY, 'not saved'); await p.click('[data-own="yes"]'); await onto(p, MAIL, 'neither saved'); await p.reload(); await p.waitForSelector('#mailForm'); expect(await view(p) === 'email' && !perr.length, 'neither saved: the email all the same, and a reload keeps it: ' + perr.join(' | '));
+      await p.goBack(); await p.goBack(); await p.goBack(); await p.waitForSelector('#oneHome'); await p.click('#seeMore'); await onto(p, MAIL, 'neither saved: not asked again this visit'); await ctx.close();
+      ({ ctx, p, perr } = await begin(CODES.one, () => { moreWait = 700; })); { const t0 = Date.now(); await p.click('[data-own="here"]'); await onto(p, ADDR, 'slow'); expect(Date.now() - t0 < 600, 'a slow save is not waited for: ' + (Date.now() - t0)); }
+      // the address waits for its own answer; skipped, or gone back from, meanwhile: the late answer moves nobody
+      await p.fill('#adIn', '12 Sample Street, Rbvale'); await p.click('#adGo'); expect(await p.textContent('#adGo') === 'Saving…' && await p.isEnabled('#skip'), 'address, slow: said so, with Skip still there'); await p.goBack(); await onto(p, OWN, 'Back while it saves'); await p.waitForTimeout(1600);
+      expect(await head(p) === OWN && saved() === '{"own":"here","own_in":"Rbvale"} {"address":"12 Sample Street, Rbvale"}' && !perr.length, 'address, slow: in order, and they stay where they went: ' + saved() + perr.join(' | ')); await ctx.close();
+
+      // the appraisal line on the address page: the same one tap
+      ({ ctx, p } = await begin(CODES.one)); await p.click('[data-own="here"]'); await p.waitForSelector('#invGo'); await p.click('#invGo'); await p.waitForFunction(() => /Thanks\. Rb will call you soon\./.test(document.querySelector('#own').textContent)); expect(saved() === '{"own":"here","own_in":"Rbvale"} {"call":true,"about":"appraisal"}' && await p.isVisible('#adForm'), 'the appraisal line there: ' + saved()); await ctx.close();
+      // their lead gone: nowhere to keep an answer, so straight to the email; a proven email: straight to the report, also from a question's reload
+      ({ ctx, p } = await begin(CODES.one, () => { more.off = true; })); await onto(p, MAIL, 'no lead left'); await ctx.close();
+      ({ ctx, p } = await begin(CODES.one)); await p.click('[data-own="here"]'); await p.waitForSelector('#adForm'); wall = false; await p.reload(); await p.waitForSelector('.figs'); expect(await p.isVisible('.hero') && !(await p.$('#own')), 'proven on another device meanwhile: a reload opens the report'); await ctx.close();
+
+      // ── old and new together ──
+      // the new page on today's door or database: both answers are dropped, the address is kept as ever, and the flow reaches the email
+      for (const tap of ['here', 'no']) { ({ ctx, p, perr } = await begin(CODES.one, () => { oldMore = true; more = { call: false, off: false, email: false }; })); await onto(p, OWN, 'an older door'); await p.click(`[data-own="${tap}"]`); await onto(p, tap === 'no' ? AWAY : ADDR, 'an older door, ' + tap);
+        if (tap === 'here') { await p.fill('#adIn', '12 Sample Street, Rbvale'); await p.click('#adGo'); } else await p.click('[data-own="yes"]'); await onto(p, MAIL, 'an older door, the email'); await p.reload(); await p.waitForSelector('#mailForm'); expect(more.own === undefined && !perr.length, 'an older door: ' + perr.join(' | ')); await ctx.close(); }
+      // today's page (main before this job) on the new door and database: "see more" is the email, and what they add to "more" is not noticed
+      const was = require('child_process').execFileSync('git', ['show', 'cb072b7:sales-report/index.html'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 });
+      ({ ctx, p, perr } = await begin(CODES.one, () => {}, { page: was })); await onto(p, MAIL, 'today\'s page'); expect(!of('more').length && !perr.length, 'today\'s page on the new door: as it is: ' + perr.join(' | ')); await ctx.close();
+      // (undo) that page put back while someone is on a question: a reload gives them a page of the text's own, and on from there as before
+      for (const [tap, sel] of [[null, '[data-own]'], ['here', '#adForm'], ['no', '#skip']]) { const back = { set: () => ASKS() }; ({ ctx, p, perr } = await go(CODES.one, back)); await p.click('#seeMore'); await p.waitForSelector('[data-own]'); if (tap) { await p.click(`[data-own="${tap}"]`); await p.waitForSelector(sel); }
+        back.page = was; await p.reload(); await p.waitForSelector('#own h1'); const v = await view(p); if (await p.$('#seeMore')) await p.click('#seeMore'); await onto(p, MAIL, 'the older page put back at ' + sel + ' (' + v + ')'); expect(!perr.length, 'the older page put back: ' + perr.join(' | ')); await ctx.close(); }
+      fresh(); ASKS(); wall = false; Object.assign(more, { own: 'no', away: 'yes', consent: false, wants: false, timing: null }); ({ ctx, p, perr } = await open(URLR, { token: TOK, page: was })); await p.waitForSelector('#moreForm'); expect(await p.isVisible('#ad') && !perr.length, 'today\'s report on the new door: ' + perr.join(' | ')); await ctx.close();
+    }
 
     // ── one text's link across the two addresses ──
     expect(LINK === HOST + '/sales-report/?s=', 'a text\'s link opens on the site the sign-up page is on: ' + LINK);
