@@ -2602,7 +2602,8 @@ body.tl-showing main { max-width: 760px; padding-top: 28px; padding-bottom: 48px
 /* 080: area reports (the report itself is drawn by area-report-core.js with its own styles, under .arp) */
 .ar-slot .needs li, #main #arRows li { align-items: flex-start; flex-wrap: nowrap; }
 .ar-slot .what .small, #arRows .what .small { display: block; }
-.ar-slot:not(.card) { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 4px; }
+.ar-slot:not(.card) { margin-top: 8px; }   /* on a lead: one more row under its start buttons */
+.ar-slot:not(.card) .toolbar { margin: 0 !important; }
 .ar-slot h2 { margin-top: 0; }
 .ar-r { flex: none; text-align: right; display: grid; gap: 2px; justify-items: end; max-width: 45%; }
 .ar-r .btn.link { padding: 6px 0; text-align: right; }
