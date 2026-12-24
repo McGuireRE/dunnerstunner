@@ -42,9 +42,9 @@ begin
   select bool_and(not has_function_privilege('anon', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute') and not has_function_privilege('service_role', p.oid, 'execute') and p.proconfig = array['search_path=public'])
     and count(*) = 22 into ok from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname ~ '^directory_';
   out := out || 'the twenty-two helpers are nobody''s to call: ' || ok || '; ';
-  select count(*) = 12 and bool_and(not has_sequence_privilege(q.r, c.oid, 'usage, select, update')) into ok from pg_class c cross join unnest(array['anon', 'authenticated', 'service_role']) q(r)
+  select count(*) = 15 and bool_and(not has_sequence_privilege(q.r, c.oid, 'usage, select, update')) into ok from pg_class c cross join unnest(array['anon', 'authenticated', 'service_role']) q(r)
    where c.relnamespace = 'public'::regnamespace and c.relkind = 'S' and c.relname in (select u || '_seq_seq' from unnest(tabs) u);
-  out := out || 'nor are the four filing order sequences: ' || ok || '; ';
+  out := out || 'nor are the five filing order sequences: ' || ok || '; ';
   foreach e in array array['', stranger] loop
     perform set_config('request.jwt.claims', e, true); n := 0;
     begin perform public.agent_directory('lawyers'); exception when others then if sqlerrm = 'Agent only' then n := n + 1; end if; end;
@@ -278,6 +278,11 @@ begin
   ok := (j2->>'same')::int + (j2->>'changed')::int = 3;
   b := b || '{"full":false}'; j := j || jsonb_build_object('late', public.agent_directory_refresh(b || '{"rows":[{"name":"Lee May Rb","firm":"RbA","email":"front@example.com"},{"name":"Kit Rb","firm":"RbB","email":"front@example.com"}]}')); b := b || '{"full":true}';
   out := out || 'an email several share tells nobody apart, and gives nobody a record under a longer name: ' || (ok and j->'late'->'outcomes'->0->>'outcome' = 'added' and j2->'outcomes'->0->'id' = j->'outcomes'->2->'id' and j2->'outcomes'->1->'id' = j->'outcomes'->1->'id' and j2->'outcomes'->2->'id' = j->'outcomes'->0->'id') || '; ';
+  -- people nothing tells apart (one with no firm given), the very same batch sent again: each row finds the record it was filed to
+  perform public.agent_directory_refresh(b || '{"rows":[{"name":"Pim Rb","firm":"RbC"},{"name":"Pim Rb","firm":"RbC","address":"1 Rbtest Street"}]}');
+  j := b || '{"rows":[{"name":"Pim Rb","firm":"RbC","address":"1 Rbtest Street"},{"name":"Pim Rb","phone":"03 999 9041","address":"1 Rbtest Street"}]}';
+  j2 := public.agent_directory_refresh(j); j := public.agent_directory_refresh(j);
+  out := out || 'people nothing tells apart, in the very same batch sent again: each row finds its own: ' || ((j->>'same')::int = 2 and (select bool_and(j2->'outcomes'->g->'id' = j->'outcomes'->g->'id') from generate_series(0, 1) g) and not j ?| array['batch_ids', 'batch_key', 'seq']) || '; ';
   -- the email, then the phone, still tell two at one firm apart when the email is at two firms and something else changed as well
   j := public.agent_directory_refresh(b || '{"rows":[{"name":"Mo Rb","firm":"RbA"},{"name":"Mo Rb","firm":"RbA","email":"mo@example.com"},{"name":"Mo Rb","firm":"RbB","email":"mo@example.com"}]}');
   j2 := public.agent_directory_refresh(b || '{"rows":[{"name":"Mo Rb","firm":"RbA","email":"mo@example.com","address":"2 Rbtest Street"},{"name":"Mo Rb","firm":"RbA","address":"3 Rbtest Street"},{"name":"Mo Rb","firm":"RbB","email":"mo@example.com"}]}');
@@ -290,7 +295,6 @@ begin
   j := public.agent_directory_refresh(b || '{"source":"tim","full":false,"allow_fewer":false,"rows":[{"name":"Oz Rbown","firm":"Rbown Law","phone":"03 999 9021"},{"name":"Ned Rb","firm":"RbA","phone":"03 999 9012","email":"ned@example.com"}]}');
   x := (j->'outcomes'->0->>'id')::uuid; lc := (j->'outcomes'->1->>'id')::uuid;
   out := out || 'someone Tim adds is his; one the register has stays the register''s: ' || ((select source = 'tim' from public.lawyers where id = x) and (select source = 'nzls' and email = 'ned@example.com' from public.lawyers where id = lc)) || '; ';
-  update public.directory_runs set run_at = now() + interval '1 minute' where id = (j->>'id')::uuid;   -- filed after the register (every run in here has one time)
   out := out || 'the heading''s run is the last whole register, not the part list after it: ' || ((select d.is_full and d.source = 'nzls' from public.directory_runs d where d.id = (public.agent_directory('lawyers')->'last'->>'id')::uuid)
     and (public.agent_directory('agents')->'last'->>'is_full')::boolean) || '; ';
   j := public.agent_directory_refresh(b || '{"allow_fewer":false,"rows":[{"name":"Ned Rb","firm":"RbA","phone":"03 999 9011"},{"name":"Ned Rb","firm":"RbA","phone":"03 999 9012"}]}');

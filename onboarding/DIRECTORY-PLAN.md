@@ -38,6 +38,7 @@ RLS on all: `is_agent()` reads, nobody writes directly, anon and vendors nothing
 - `agent_directory_refresh(p_batch jsonb)`: format `mre.directory/1`, `list` = `lawyers` or `agents`, `source`, `gathered_on`, `full`
   (true when it is the whole register for Dunedin), `rows`. Firms and agencies are made or updated from the same batch.
   - Idempotent: the same batch twice changes nothing but the last seen date and the run row.
+    The run keeps the batch's fingerprint and the record each row was filed to, so this holds even for people nothing tells apart.
   - An older batch than the last finished one for that list is refused.
   - Only a full batch marks rows gone, and a full batch holding under 80% of the rows now current is refused in plain words, so a half
     read register can't empty the list. `allow_fewer: true` overrides it.

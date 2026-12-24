@@ -135,6 +135,7 @@ create index directory_corrections_value_idx on public.directory_corrections (ki
 
 create table public.directory_runs (
   id uuid primary key default gen_random_uuid(),
+  seq bigint generated always as identity,
   list text not null check (list in ('lawyers', 'agents')),
   source text not null check (source in ('nzls', 'rea', 'tim')),
   gathered_on date not null,
@@ -146,6 +147,8 @@ create table public.directory_runs (
   added integer not null, changed integer not null, same integer not null, gone integer not null, back integer not null,   -- people
   places jsonb not null default '{}'::jsonb,         -- the same five counts for the firms or the agencies' offices
   skipped jsonb not null default '[]'::jsonb,        -- [{ n, name, why }]: rows not filed
+  batch_key text not null default '',                -- the rows as sent, and the record each was filed to (null: skipped), so the very same
+  batch_ids uuid[] not null default '{}',            --   batch sent again finds the very same people, however alike they are
   notes jsonb not null default '[]'::jsonb           -- [{ n, name, note }]: rows filed with something to say; an office, with no n
 );
 create index directory_runs_list_idx on public.directory_runs (list, gathered_on desc, run_at desc);
@@ -157,7 +160,7 @@ do $$ declare t text; begin
     execute format('revoke all on public.%I from public, anon, authenticated, service_role', t);
     execute format('grant select on public.%I to authenticated', t);
   end loop;
-  foreach t in array array['law_firms', 'lawyers', 'agencies', 'licensees'] loop
+  foreach t in array array['law_firms', 'lawyers', 'agencies', 'licensees', 'directory_runs'] loop
     execute format('revoke all on sequence %s from public, anon, authenticated, service_role', pg_get_serial_sequence('public.' || t, 'seq'));
   end loop;
 end $$;
@@ -235,7 +238,7 @@ begin
     select jsonb_build_object('people', (select count(*) from public.licensees where gone_at is null), 'gone', (select count(*) from public.licensees where gone_at is not null),
       'places', (select count(distinct agency_id) from public.licensees where gone_at is null)) into st;
   end if;
-  select to_jsonb(d) into lst from public.directory_runs d where d.list = p_list order by (d.is_full and d.source <> 'tim') desc, d.gathered_on desc, d.run_at desc limit 1;
+  select to_jsonb(d) - array['seq', 'batch_key', 'batch_ids'] into lst from public.directory_runs d where d.list = p_list order by (d.is_full and d.source <> 'tim') desc, d.gathered_on desc, d.seq desc limit 1;
   return jsonb_build_object('list', p_list, 'total', tot, 'limit', lim, 'offset', off, 'stored', st, 'last', lst, 'rows', res);
 end $$;
 
@@ -373,12 +376,13 @@ create function public.directory_email_clash(a public.lawyers, p_name text, p_em
     from (select array[p_name, a.name_key] || array(select d.value_key from public.directory_corrections d where d.kind = 'lawyer' and d.record_id = a.id and d.field = 'name' and d.cleared_at is null) k) q
 $$;
 
-create function public.directory_refresh_lawyers(p_rows jsonb[], p_on date, p_source text, p_full boolean, p_fewer boolean) returns jsonb
+create function public.directory_refresh_lawyers(p_rows jsonb[], p_on date, p_source text, p_full boolean, p_fewer boolean, p_ids uuid[]) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare n integer := coalesce(cardinality(p_rows), 0); i integer; ps integer; sb integer; ord integer[]; v jsonb; clr jsonb; k text; x uuid; rid uuid[]; fid uuid[]; nk text[]; oc text[]; nt text[]; l public.lawyers; o public.lawyers; f public.law_firms; f2 public.law_firms;
   fk text[]; fids uuid[]; fnew boolean[]; j integer; nc integer; nr integer; c jsonb := '{"added":0,"changed":0,"same":0,"back":0,"gone":0}'; p jsonb := '{"added":0,"changed":0,"same":0,"back":0,"gone":0}'; w text; fv jsonb; fclr text[]; g integer;
 begin
   rid := array_fill(null::uuid, array[greatest(n, 1)]); fid := rid; oc := array_fill(null::text, array[greatest(n, 1)]); nt := oc; nk := oc;
+  if p_ids is not null then rid := p_ids; end if;   -- the last batch, sent again
   for i in 1..n loop if p_rows[i] ? 'v' then nk[i] := public.directory_fold(p_rows[i]->'v'->>'name'); end if; end loop;
   select array_agg(q.k order by q.i) into fk from (select public.directory_fold(r->'v'->>'firm') k, min(o_) i from unnest(p_rows) with ordinality u(r, o_) where r->'v' ? 'firm' group by 1) q;
   fk := coalesce(fk, '{}'); fids := array_fill(null::uuid, array[greatest(cardinality(fk), 1)]);
@@ -397,7 +401,7 @@ begin
     pr as (select rw.i, rc.id, rw.e, rw.k = rc.k or coalesce(rw.k = rc.ck, false) same, count(*) over (partition by rw.i) a, count(*) over (partition by rc.id) b
         from rw join rc on rc.e = rw.e and (public.directory_name_fits(rc.k, rw.k) or coalesce(public.directory_name_fits(rc.ck, rw.k), false)))
     select pr.i, pr.id from pr where pr.a = 1 and pr.b = 1 and (pr.same or ((select count(*) from rw where rw.e = pr.e) = 1 and (select count(*) from rc where rc.e = pr.e) = 1))
-  loop rid[i] := x; end loop;
+  loop continue when p_ids is not null; rid[i] := x; end loop;
   select array_agg(q.i::integer order by q.k desc, q.i) into ord from (select z.i, (select count(*) from jsonb_object_keys(z.r->'v')) + jsonb_array_length(z.r->'clear') k from unnest(p_rows) with ordinality z(r, i) where z.r ? 'v') q;
   for ps in 1..4 loop for sb in 1..2 loop foreach i in array case when sb = 1 then ord else array(select generate_series(1, n)) end loop
     continue when nk[i] is null or rid[i] is not null or (p_rows[i]->'v' ? 'firm' and fid[i] is null);
@@ -495,12 +499,13 @@ begin
   return jsonb_build_object('people', c, 'places', p, 'ids', to_jsonb(rid), 'outcomes', to_jsonb(oc), 'notes', to_jsonb(nt));
 end $$;
 
-create function public.directory_refresh_licensees(p_rows jsonb[], p_on date, p_source text, p_full boolean, p_fewer boolean) returns jsonb
+create function public.directory_refresh_licensees(p_rows jsonb[], p_on date, p_source text, p_full boolean, p_fewer boolean, p_ids uuid[]) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare n integer := coalesce(cardinality(p_rows), 0); i integer; ps integer; sb integer; ord integer[]; v jsonb; clr jsonb; x uuid; rid uuid[]; aid uuid[]; nk text[]; lk text[]; pk text[]; ok_ text[]; oc text[]; nt text[]; l public.licensees; o public.licensees;
   a public.agencies; a2 public.agencies; ak text[]; ka text[]; ko text[]; ids uuid[]; j integer; cos jsonb; pn jsonb := '[]'; g integer; nr integer; c jsonb := '{"added":0,"changed":0,"same":0,"back":0,"gone":0}'; p jsonb := '{"added":0,"changed":0,"same":0,"back":0,"gone":0}'; w text; av jsonb; clrc boolean;
 begin
   rid := array_fill(null::uuid, array[greatest(n, 1)]); aid := rid; oc := array_fill(null::text, array[greatest(n, 1)]); nt := oc; nk := oc; lk := oc; pk := oc; ok_ := oc;
+  if p_ids is not null then rid := p_ids; end if;   -- the last batch, sent again
   for i in 1..n loop if p_rows[i] ? 'v' then
     v := p_rows[i]->'v'; nk[i] := public.directory_fold(v->>'name'); lk[i] := replace(public.directory_fold(v->>'licence_number'), ' ', '');
     if v ? 'agency' then pk[i] := public.directory_fold(v->>'agency'); ok_[i] := jsonb_build_array(pk[i], public.directory_fold(v->>'office'))::text; end if; end if; end loop;
@@ -644,7 +649,7 @@ end $$;
 create function public.agent_directory_refresh(p_batch jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare lst text; src text; d date; td date := (now() at time zone 'Pacific/Auckland')::date; n integer; rows_ jsonb[]; e jsonb; r jsonb; i integer := 0; res jsonb; run public.directory_runs; last_on date;
-  full_ boolean; fewer boolean; skipped jsonb := '[]'::jsonb; notes jsonb := '[]'::jsonb; outs jsonb; good integer := 0;
+  full_ boolean; fewer boolean; skipped jsonb := '[]'::jsonb; notes jsonb := '[]'::jsonb; outs jsonb; good integer := 0; bkey text; ids uuid[];
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if p_batch is null or jsonb_typeof(p_batch) <> 'object' or p_batch->>'format' is distinct from 'mre.directory/1' then raise exception 'That isn''t a directory batch (format mre.directory/1)'; end if;
@@ -665,6 +670,8 @@ begin
 
   perform pg_advisory_xact_lock(hashtext('public.directory'));
   select max(x.gathered_on) into last_on from public.directory_runs x where x.list = lst;
+  bkey := md5((p_batch->'rows')::text);
+  select case when x.batch_key = bkey then x.batch_ids end into ids from public.directory_runs x where x.list = lst order by x.seq desc limit 1;
   if d < last_on then raise exception 'That batch was read on %, before the last one filed (%). Nothing was changed.', d, last_on; end if;
 
   for e in select q.x from jsonb_array_elements(p_batch->'rows') with ordinality q(x, o) order by q.o loop
@@ -679,7 +686,7 @@ begin
   if good = 0 then raise exception 'None of the rows has a name, so nothing was changed'; end if;
 
   begin
-    if lst = 'lawyers' then res := public.directory_refresh_lawyers(rows_, d, src, full_, fewer); else res := public.directory_refresh_licensees(rows_, d, src, full_, fewer); end if;
+    if lst = 'lawyers' then res := public.directory_refresh_lawyers(rows_, d, src, full_, fewer, ids); else res := public.directory_refresh_licensees(rows_, d, src, full_, fewer, ids); end if;
   exception when raise_exception then raise;
     when others then raise exception 'That batch couldn''t be filed (the database said %). Nothing was changed. Send nothing more, and tell Claude.', sqlstate;
   end;
@@ -690,17 +697,17 @@ begin
   notes := notes || coalesce(res->'place_notes', '[]'::jsonb);   -- about an office, not a row, so with no n
   select jsonb_agg(case when rows_[z.i] ? 'v' then jsonb_build_object('n', z.i, 'id', res->'ids'->(z.i::integer - 1), 'outcome', res->'outcomes'->(z.i::integer - 1)) else jsonb_build_object('n', z.i, 'outcome', 'skipped') end order by z.i)
     into outs from generate_series(1, n) z(i);
-  insert into public.directory_runs (list, source, gathered_on, is_full, allowed_fewer, run_by, rows, added, changed, same, gone, back, places, skipped, notes)
+  insert into public.directory_runs (list, source, gathered_on, is_full, allowed_fewer, run_by, rows, added, changed, same, gone, back, places, batch_key, batch_ids, skipped, notes)
     values (lst, src, d, full_, fewer, left(coalesce(auth.jwt()->>'email', 'agent'), 254), n, (res->'people'->>'added')::integer, (res->'people'->>'changed')::integer, (res->'people'->>'same')::integer,
-      (res->'people'->>'gone')::integer, (res->'people'->>'back')::integer, res->'places', skipped, notes) returning * into run;
-  return to_jsonb(run) || jsonb_build_object('outcomes', outs);
+      (res->'people'->>'gone')::integer, (res->'people'->>'back')::integer, res->'places', bkey, array(select (q.x #>> '{}')::uuid from jsonb_array_elements(res->'ids') with ordinality q(x, o) order by q.o), skipped, notes) returning * into run;
+  return to_jsonb(run) - array['seq', 'batch_key', 'batch_ids'] || jsonb_build_object('outcomes', outs);
 end $$;
 
 revoke all on function public.directory_fold(text), public.directory_company(text), public.directory_own(text), public.directory_name_fits(text, text), public.directory_property(text[], boolean, boolean), public.directory_same(text, jsonb, jsonb),
   public.directory_shown(text, uuid, jsonb), public.directory_raw(public.law_firms), public.directory_raw(public.lawyers), public.directory_raw(public.agencies), public.directory_raw(public.licensees),
   public.directory_lawyers_read(boolean), public.directory_licensees_read(boolean), public.directory_record(text, uuid), public.directory_areas(jsonb), public.directory_email_ok(text), public.directory_row(text, jsonb),
   public.directory_says(jsonb, jsonb, jsonb), public.directory_enough(text, integer, integer), public.directory_email_clash(public.lawyers, text, text, text[]),
-  public.directory_refresh_lawyers(jsonb[], date, text, boolean, boolean), public.directory_refresh_licensees(jsonb[], date, text, boolean, boolean)
+  public.directory_refresh_lawyers(jsonb[], date, text, boolean, boolean, uuid[]), public.directory_refresh_licensees(jsonb[], date, text, boolean, boolean, uuid[])
   from public, anon, authenticated, service_role;
 revoke all on function public.agent_directory(text, text, jsonb), public.agent_directory_correct(text, uuid, text, jsonb), public.agent_directory_uncorrect(text, uuid, text), public.agent_directory_refresh(jsonb) from public, anon;
 grant execute on function public.agent_directory(text, text, jsonb), public.agent_directory_correct(text, uuid, text, jsonb), public.agent_directory_uncorrect(text, uuid, text), public.agent_directory_refresh(jsonb) to authenticated;
@@ -723,9 +730,9 @@ grant execute on function public.agent_directory(text, text, jsonb), public.agen
   select bool_and(not has_function_privilege('anon', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute') and not has_function_privilege('service_role', p.oid, 'execute') and p.proconfig = array['search_path=public'])
     and count(*) = 22 into ok from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname ~ '^directory_';
   out := out || 'the twenty-two helpers are nobody''s to call: ' || ok || '; ';
-  select count(*) = 12 and bool_and(not has_sequence_privilege(q.r, c.oid, 'usage, select, update')) into ok from pg_class c cross join unnest(array['anon', 'authenticated', 'service_role']) q(r)
+  select count(*) = 15 and bool_and(not has_sequence_privilege(q.r, c.oid, 'usage, select, update')) into ok from pg_class c cross join unnest(array['anon', 'authenticated', 'service_role']) q(r)
    where c.relnamespace = 'public'::regnamespace and c.relkind = 'S' and c.relname in (select u || '_seq_seq' from unnest(tabs) u);
-  out := out || 'nor are the four filing order sequences: ' || ok || '; ';
+  out := out || 'nor are the five filing order sequences: ' || ok || '; ';
   foreach e in array array['', stranger] loop
     perform set_config('request.jwt.claims', e, true); n := 0;
     begin perform public.agent_directory('lawyers'); exception when others then if sqlerrm = 'Agent only' then n := n + 1; end if; end;
@@ -959,6 +966,11 @@ grant execute on function public.agent_directory(text, text, jsonb), public.agen
   ok := (j2->>'same')::int + (j2->>'changed')::int = 3;
   b := b || '{"full":false}'; j := j || jsonb_build_object('late', public.agent_directory_refresh(b || '{"rows":[{"name":"Lee May Rb","firm":"RbA","email":"front@example.com"},{"name":"Kit Rb","firm":"RbB","email":"front@example.com"}]}')); b := b || '{"full":true}';
   out := out || 'an email several share tells nobody apart, and gives nobody a record under a longer name: ' || (ok and j->'late'->'outcomes'->0->>'outcome' = 'added' and j2->'outcomes'->0->'id' = j->'outcomes'->2->'id' and j2->'outcomes'->1->'id' = j->'outcomes'->1->'id' and j2->'outcomes'->2->'id' = j->'outcomes'->0->'id') || '; ';
+  -- people nothing tells apart (one with no firm given), the very same batch sent again: each row finds the record it was filed to
+  perform public.agent_directory_refresh(b || '{"rows":[{"name":"Pim Rb","firm":"RbC"},{"name":"Pim Rb","firm":"RbC","address":"1 Rbtest Street"}]}');
+  j := b || '{"rows":[{"name":"Pim Rb","firm":"RbC","address":"1 Rbtest Street"},{"name":"Pim Rb","phone":"03 999 9041","address":"1 Rbtest Street"}]}';
+  j2 := public.agent_directory_refresh(j); j := public.agent_directory_refresh(j);
+  out := out || 'people nothing tells apart, in the very same batch sent again: each row finds its own: ' || ((j->>'same')::int = 2 and (select bool_and(j2->'outcomes'->g->'id' = j->'outcomes'->g->'id') from generate_series(0, 1) g) and not j ?| array['batch_ids', 'batch_key', 'seq']) || '; ';
   -- the email, then the phone, still tell two at one firm apart when the email is at two firms and something else changed as well
   j := public.agent_directory_refresh(b || '{"rows":[{"name":"Mo Rb","firm":"RbA"},{"name":"Mo Rb","firm":"RbA","email":"mo@example.com"},{"name":"Mo Rb","firm":"RbB","email":"mo@example.com"}]}');
   j2 := public.agent_directory_refresh(b || '{"rows":[{"name":"Mo Rb","firm":"RbA","email":"mo@example.com","address":"2 Rbtest Street"},{"name":"Mo Rb","firm":"RbA","address":"3 Rbtest Street"},{"name":"Mo Rb","firm":"RbB","email":"mo@example.com"}]}');
@@ -971,7 +983,6 @@ grant execute on function public.agent_directory(text, text, jsonb), public.agen
   j := public.agent_directory_refresh(b || '{"source":"tim","full":false,"allow_fewer":false,"rows":[{"name":"Oz Rbown","firm":"Rbown Law","phone":"03 999 9021"},{"name":"Ned Rb","firm":"RbA","phone":"03 999 9012","email":"ned@example.com"}]}');
   x := (j->'outcomes'->0->>'id')::uuid; lc := (j->'outcomes'->1->>'id')::uuid;
   out := out || 'someone Tim adds is his; one the register has stays the register''s: ' || ((select source = 'tim' from public.lawyers where id = x) and (select source = 'nzls' and email = 'ned@example.com' from public.lawyers where id = lc)) || '; ';
-  update public.directory_runs set run_at = now() + interval '1 minute' where id = (j->>'id')::uuid;   -- filed after the register (every run in here has one time)
   out := out || 'the heading''s run is the last whole register, not the part list after it: ' || ((select d.is_full and d.source = 'nzls' from public.directory_runs d where d.id = (public.agent_directory('lawyers')->'last'->>'id')::uuid)
     and (public.agent_directory('agents')->'last'->>'is_full')::boolean) || '; ';
   j := public.agent_directory_refresh(b || '{"allow_fewer":false,"rows":[{"name":"Ned Rb","firm":"RbA","phone":"03 999 9011"},{"name":"Ned Rb","firm":"RbA","phone":"03 999 9012"}]}');
