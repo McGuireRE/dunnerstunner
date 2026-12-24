@@ -16,7 +16,8 @@
 --                           may call returns any of it.
 --   person_join_carry       new, internal: "Same person" carries tags, interests and the picture to the person kept, whatever kind of question
 --                           it was. Called once, by agent_person_link_resolve; lead_person_join (063) is not replaced.
---   crm_tag_clean           new: every kind of space in a tag is one ordinary space. crm_tag_fold is that in lower case.
+--   crm_tag_clean           new: every kind of space in a tag is one ordinary space, the characters nobody can see are gone, and an accent is
+--                           stored one way. crm_tag_fold is that in lower case.
 -- Replaced from their LIVE definitions with only the lines marked 081 changed or added (same signature, security, search_path, grants);
 -- md5 of each live body before:
 --   contact_how_word 9c57ca1b157e19de94d93156d25e34ac, agent_contact_save f53ede07cdf1be3649aadfabf574bc63, agent_lead_create
@@ -38,8 +39,12 @@
 --
 -- Locks: one lead, then its people. agent_lead_sources locks its leads in id order and touches nobody. The person functions settle the
 -- place first (its address lock, held with nothing else), then take the person's rows without waiting (072's contact_take).
--- agent_person_link_resolve: the question's row, then both people in id order, then the rest, for every kind of question now
--- (tests/sales-report-race.js, tests/leads-cards-race.js).
+-- agent_person_link_resolve: the question's row, then the row it is about (a file's, an agreement's), then both people in id order, just
+-- before it reads what they have left. The file's row first because a save of a file takes its row and then the person (person_link_pp).
+-- A lead's question takes both people in lead_person_join, as before (tests/sales-report-race.js, tests/leads-cards-race.js).
+-- Their numbers and emails are still copied before that, as on live: a save of an agreement's row reads the copied email to keep the file's
+-- name on the person kept. So one saved for the duplicate at that very moment stays on the archived record (as on live), and the very same
+-- number typed onto the one kept at that moment can end in a deadlock: one of the two taps is refused with nothing kept, and works again.
 
 -- ── 1. One source list ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 do $$ begin
@@ -87,9 +92,12 @@ $$;
 
 -- ── 3. Tags ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 -- every space, tab, line break and Unicode space (non-breaking, thin, ideographic and the rest) is one ordinary space, none at either end. Named
--- one by one because which of them "\s" finds depends on the database's locale (live reads a non-breaking space as one, plain C does not)
+-- one by one because which of them "\s" finds depends on the database's locale (live reads a non-breaking space as one, plain C does not).
+-- First the characters with no width go (U+200B to U+200D, U+2060, U+FEFF: pasted words carry them), then an accent is one character with its
+-- letter (NFC), so two tags that look the same are one. Everything here is immutable: crm_tags_fold is an index on it. The page and the mock
+-- fold the same way (tagClean and tagFold in src/tiles-core.js, lcClean and lcFold in tests/mock.js)
 create function public.crm_tag_clean(t text) returns text language sql immutable set search_path = public as $$
-  select btrim(regexp_replace(translate(coalesce(t, ''), E'\t\n\x0b\f\r\u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff', repeat(' ', 25)), ' +', ' ', 'g'), ' ')
+  select btrim(regexp_replace(translate(normalize(translate(coalesce(t, ''), E'\u200b\u200c\u200d\u2060\ufeff', ''), NFC), E'\t\n\x0b\f\r\u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000', repeat(' ', 24)), ' +', ' ', 'g'), ' ')
 $$;
 create function public.crm_tag_fold(t text) returns text language sql immutable set search_path = public as $$
   select lower(public.crm_tag_clean(t))
@@ -638,10 +646,6 @@ begin
   if p_same then
     target := l.doubt_contact_id;
     if target is null then raise exception 'There is no other person to join this to'; end if;
-    -- 081: both people held before anything of theirs changes, after this row and in id order: a tag or an interest being saved for either is in
-    -- before the carry reads them, or waits. No key update: a row that only points at them never waits. A lead's question is left as it was:
-    -- lead_person_join takes both itself, in the same order
-    if l.source not in ('lead', 'lead_person') then perform 1 from public.crm_contacts where id in (l.contact_id, target) order by id for no key update; end if;   -- 081
     update public.person_links set contact_id = target, matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where id = l.id;
     insert into public.crm_contact_methods (contact_id, kind, label, value, value_norm, is_primary, opted_out_at, bounced_at, source, got, found_where, found_on)
       select target, m.kind, m.label, m.value, m.value_norm, false, m.opted_out_at, m.bounced_at, m.source, m.got, m.found_where, m.found_on from public.crm_contact_methods m where m.contact_id = l.contact_id
@@ -660,6 +664,10 @@ begin
         update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where contact_id = l.contact_id and property_id = l.property_id and role = l.role;
       end if;
     end if;
+    -- 081: both people held, in id order, before the carry reads what they have: a tag or an interest being saved for either is in by then, or
+    -- waits. After the file's row above, never before it: a save of that file holds its row and then takes the person. No key update: a row
+    -- that only points at them never waits. For a lead's question lead_person_join has taken both already, in the same order
+    if l.source not in ('lead', 'lead_person') then perform 1 from public.crm_contacts where id in (l.contact_id, target) order by id for no key update; end if;   -- 081
     if not exists (select 1 from public.person_links where contact_id = l.contact_id) and not exists (select 1 from public.aml_files where contact_id = l.contact_id) then
       perform public.person_join_carry(l.contact_id, target);   -- 081: before their links end, whatever the question came from
       update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where contact_id = l.contact_id;
@@ -832,9 +840,10 @@ begin
   -- (review 4) the other person archived since
   if ch.what = 'around_remove' and exists (select 1 from public.crm_contacts o where o.archived_at is not null and o.id <> ch.contact_id
        and o.id::text in (ch.before->>'from_contact_id', ch.before->>'to_contact_id')) then return false; end if;
-  -- 081: the tag has gone; the home has gone, or is in Removed, or they have the same interest there again; the picture is not theirs now
+  -- 081: the tag has gone; the home has gone, or has no address now (its lead moved to another record), or is in Removed, or they have the
+  -- same interest there again; the picture is not theirs now
   if ch.what = 'tag_remove' and not exists (select 1 from public.crm_tags t where t.id = ch.target) then return false; end if;   -- 081
-  if ch.what = 'interest_remove' and (not exists (select 1 from public.properties pr where pr.id::text = ch.before->>'property_id') or public.property_is_removed((ch.before->>'property_id')::uuid)   -- 081
+  if ch.what = 'interest_remove' and (not exists (select 1 from public.properties pr where pr.id::text = ch.before->>'property_id' and btrim(pr.address) <> '') or public.property_is_removed((ch.before->>'property_id')::uuid)   -- 081
        or exists (select 1 from public.crm_property_links y where y.contact_id = ch.contact_id and y.property_id::text = ch.before->>'property_id' and y.role = ch.before->>'role')) then return false; end if;   -- 081
   if ch.what = 'picture' and ch.before->>'card_doc_id' is not null and not public.person_card_fits(ch.contact_id, (ch.before->>'card_doc_id')::uuid) then return false; end if;   -- 081
   return true;
@@ -959,6 +968,7 @@ begin
   elsif ch.what = 'interest_remove' then   -- 081
     if exists (select 1 from public.crm_property_links y where y.id = ch.target or (y.contact_id = c.id and y.property_id::text = b->>'property_id' and y.role = b->>'role')) then raise exception 'They already have this'; end if;   -- 081
     if not exists (select 1 from public.properties pr where pr.id::text = b->>'property_id') then raise exception 'That home is not on record now'; end if;   -- 081
+    if not exists (select 1 from public.properties pr where pr.id::text = b->>'property_id' and btrim(pr.address) <> '') then raise exception 'That home has no address on record now. Add it again under Interested in'; end if;   -- 081
     if public.property_is_removed((b->>'property_id')::uuid) then raise exception 'That address is a property file in Removed'; end if;   -- 081
     insert into public.crm_property_links select * from jsonb_populate_record(null::public.crm_property_links, b || jsonb_build_object('updated_at', now()));   -- 081
   elsif ch.what = 'picture' then   -- 081

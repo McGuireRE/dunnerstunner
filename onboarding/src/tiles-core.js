@@ -119,6 +119,11 @@
   // the leads still to be given a source: a note, no source, and not one the sales report made (those say so already)
   const toSuggest = leads => leads.filter(l => !sourceOf(l) && String(l.came_from || '').trim());
 
+  // a tag as the database keeps it, and as it compares two (crm_tag_clean and crm_tag_fold in 081): nothing unseen, accents one way, any space
+  // is one space; then in lower case
+  const tagClean = v => String(v || '').replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').normalize('NFC').replace(/[\s\u0085]+/g, ' ').trim();
+  const tagFold = v => tagClean(v).toLowerCase();
+
   window.TILES = { SOURCES, SIGNS, STARTS, HOWS, ADDED, TODO, LEAD_BY, PEOPLE_BY, word, leadNone, peopleNone, readBack, panelOn, hasAddress, startOf, isReport, sourceOf, isOpen, findIn, addedIn, homeIs, leadFits, leadOrder, leadTiles, tileTasks,
-    peopleFits, peopleAll, interestOf, peopleOrder, initials, suggest, toSuggest };
+    peopleFits, peopleAll, interestOf, peopleOrder, initials, suggest, toSuggest, tagClean, tagFold };
 })();

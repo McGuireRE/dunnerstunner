@@ -887,7 +887,7 @@ function ccCanUndo(id){ if(!ccOpen(id)) return false; const ch=CCH().find(x=>x.i
   if(ch.what==='names'&&b.legal==null&&a.legal!=null&&ccLegalOnFile(ch.contact_id,ch.copies)) return false;
   if(ch.what==='around_remove'&&CT().some(o=>o.archived_at&&o.id!==ch.contact_id&&(o.id===b.from_contact_id||o.id===b.to_contact_id))) return false;
   if(ch.what==='tag_remove'&&!LCT().some(t=>t.id===ch.target)) return false;   // 081
-  if(ch.what==='interest_remove'&&(!PT().some(p=>p.id===b.property_id)||propRemoved(b.property_id)||CPL().some(y=>y.contact_id===ch.contact_id&&y.property_id===b.property_id&&y.role===b.role))) return false;   // 081
+  if(ch.what==='interest_remove'&&(!PT().some(p=>p.id===b.property_id&&String(p.address||'').trim())||propRemoved(b.property_id)||CPL().some(y=>y.contact_id===ch.contact_id&&y.property_id===b.property_id&&y.role===b.role))) return false;   // 081
   if(ch.what==='picture'&&b.card_doc_id&&!lcCardFits(ch.contact_id,b.card_doc_id)) return false;   // 081
   return true; }
 // agent_contact_save: name, notes and want as before; names, temperature, how_met and consent new; each change kept
@@ -1023,7 +1023,7 @@ function ccChangeUndo(a,me){ const ch=CCH().find(x=>x.id===a.p_change); if(!ch) 
   else if(ch.what==='tag_add') DB.crm_contact_tags=(DB.crm_contact_tags||[]).filter(x=>!(x.contact_id===c.id&&x.tag_id===ch.target));
   else if(ch.what==='tag_remove'){ if(!LCT().some(t=>t.id===ch.target)) throw new Error('That tag is not there now'); (DB.crm_contact_tags||=[]).push({contact_id:c.id,tag_id:ch.target,created_at:now()}); }
   else if(ch.what==='interest_add'){ if(!Object.keys(b).length) DB.crm_property_links=CPL().filter(x=>!(x.id===ch.target&&x.contact_id===c.id&&LC_HOW[x.role])); else { const lk=CPL().find(x=>x.id===ch.target&&x.contact_id===c.id&&LC_HOW[x.role]); if(lk) Object.assign(lk,{started_on:b.started_on??null,ended_on:b.ended_on??null,is_current:b.is_current,updated_at:now()}); } }
-  else if(ch.what==='interest_remove'){ if(CPL().some(y=>y.id===ch.target||(y.contact_id===c.id&&y.property_id===b.property_id&&y.role===b.role))) throw new Error('They already have this'); if(!PT().some(p=>p.id===b.property_id)) throw new Error('That home is not on record now'); if(propRemoved(b.property_id)) throw new Error('That address is a property file in Removed'); CPL().push(Object.assign(ccRow(b),{updated_at:now()})); }
+  else if(ch.what==='interest_remove'){ if(CPL().some(y=>y.id===ch.target||(y.contact_id===c.id&&y.property_id===b.property_id&&y.role===b.role))) throw new Error('They already have this'); if(!PT().some(p=>p.id===b.property_id)) throw new Error('That home is not on record now'); if(!String(PT().find(p=>p.id===b.property_id).address||'').trim()) throw new Error('That home has no address on record now. Add it again under Interested in'); if(propRemoved(b.property_id)) throw new Error('That address is a property file in Removed'); CPL().push(Object.assign(ccRow(b),{updated_at:now()})); }
   else if(ch.what==='picture'){ if(b.card_doc_id&&!lcCardFits(c.id,b.card_doc_id)) throw new Error('That picture is not with them now'); c.card_doc_id=b.card_doc_id??null; }
   else if(ch.what==='around_add') DB.crm_relationships=CRR().filter(x=>x.id!==ch.target);
   else if(ch.what==='around_remove'){ const oth=[b.from_contact_id,b.to_contact_id].find(x=>x&&x!==c.id);   // (review 2) the other person archived since
@@ -1033,7 +1033,7 @@ function ccChangeUndo(a,me){ const ch=CCH().find(x=>x.id===a.p_change); if(!ch) 
   return {ok:true,id:nid,copied_back:[...new Set(back.map(e=>e.address))]}; }
 // ── 081: Leads and People as picture tiles (mirrors migrations/081_leads_cards.sql) ──
 const LCT=()=>(DB.crm_tags||=[]), LC_HOW={enquirer:'enquired',open_home_attendee:'open_home',viewing:'viewing'}, LC_ROLE={enquired:'enquirer',open_home:'open_home_attendee',viewing:'viewing'};
-const lcFold=t=>String(t||'').replace(/[\s\u0085]+/g,' ').trim().toLowerCase();   // every Unicode space is one (crm_tag_clean)
+const lcClean=t=>String(t||'').replace(/[\u200B-\u200D\u2060\uFEFF]/g,'').normalize('NFC').replace(/[\s\u0085]+/g,' ').trim(), lcFold=t=>lcClean(t).toLowerCase();   // every Unicode space is one, nothing unseen, accents one way (crm_tag_clean, crm_tag_fold)
 const lcSource=v=>{ v=String(v??'').trim()||null; if(v&&!(v in CC_HOW)) throw new Error('Choose where it came from'); return v; };
 const lcSigns=j=>{ if(j==null) return []; if(!Array.isArray(j)||j.some(x=>!LC_SIGNS.includes(x))) throw new Error('Choose what tipped you off from the list'); return LC_SIGNS.filter(k=>j.includes(k)); };
 const lcSourceRead=l=>l.source||(/^Dunedin sales report/.test(l.came_from||'')?'sales_report':null);
@@ -1049,7 +1049,7 @@ function lcTile(l){ const ids=[...new Set(LPP().filter(x=>x.lead_id===l.id).map(
   return {source:lcSourceRead(l),signs:l.signs||[],last_touch:touch,tasks_open:tk.length,tasks_overdue:late.length,task_ids:tk.map(t=>t.id),task_late_ids:late.map(t=>t.id),tags:lcTags(ids),
     interests:ids.flatMap(c=>lcInterests(c).map(i=>Object.assign(i,{contact_id:c}))),person_card_doc_id:l.contact_id?lcCard(l.contact_id):null,
     find:[l.place,(PT().find(p=>p.id===l.property_id)||{}).address,l.came_from,l.notes,l.said,l.told_by,l.link].filter(Boolean).join(' ').toLowerCase()+' '+[...new Set(ids.concat(l.told_by_contact_id?[l.told_by_contact_id]:[]))].map(lcFind).join(' ')}; }
-function lcPersonTag(a,me){ const nm=String(a.p_name??'').replace(/[\u0000-\u001F\u007F-\u009F]/g,' ').replace(/\s+/g,' ').trim(), on=a.p_on!==false; if(!nm) throw new Error('Type the tag'); if(nm.length>40) throw new Error('That is too long (40 characters at most)');
+function lcPersonTag(a,me){ const nm=lcClean(String(a.p_name??'').replace(/[\u0000-\u001F\u007F-\u009F]/g,' ')), on=a.p_on!==false; if(!nm) throw new Error('Type the tag'); if(nm.length>40) throw new Error('That is too long (40 characters at most)');
   const c=CT().find(x=>x.id===a.p_contact&&!x.archived_at); if(!c) throw new Error('Person not found'); let t=LCT().find(x=>lcFold(x.name)===lcFold(nm)), changed=false; const X=(DB.crm_contact_tags||=[]);
   if(on){ if(!t) LCT().push(t={id:uid(),name:nm,colour:null,created_at:now()}); if(!X.some(x=>x.contact_id===c.id&&x.tag_id===t.id)){ X.push({contact_id:c.id,tag_id:t.id,created_at:now()}); changed=true; ccPut(c.id,'tag_add',t.id,'Tag added: '+t.name,{},{tag_id:t.id,name:t.name},[],null,me.email); } }
   else if(t&&X.some(x=>x.contact_id===c.id&&x.tag_id===t.id)){ DB.crm_contact_tags=X.filter(x=>!(x.contact_id===c.id&&x.tag_id===t.id)); changed=true; ccPut(c.id,'tag_remove',t.id,'Tag taken off: '+t.name,{tag_id:t.id,name:t.name},{},[],null,me.email); }

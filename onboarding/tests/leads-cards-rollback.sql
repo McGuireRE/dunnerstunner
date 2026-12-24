@@ -143,6 +143,19 @@ begin
   begin perform public.agent_person_tag(c1, E'\u00a0\u2003'); ok := false; exception when others then ok := ok and sqlerrm = 'Type the tag'; end;
   j := public.agent_person_tag(c2, E'Rb\u00a0Brass \u2003band', true); ok := ok and j->'tag'->>'name' = 'Rb Brass band'; perform public.agent_person_tag(c2, E'RB brass\u00a0band', false);
   out := out || 'any kind of space is one space, so the tag is the same one: ' || (ok and not exists (select 1 from public.crm_contact_tags y where y.contact_id = c2 and y.tag_id = (j->'tag'->>'id')::uuid)) || '; ';
+  -- what nobody can see: a character with no width, an accent typed as its own character, or both
+  ok := true; foreach x in array array[E'Choir\u200b friend', E'\u200bCho\u200cir\u200d fri\u2060end', E'\ufeffchoir friend\ufeff'] loop
+    j := public.agent_person_tag(c2, x); ok := ok and (j->'tag'->>'id')::uuid = tg and not (j->>'changed')::boolean; end loop;
+  j := public.agent_person_tag(c2, E'Rb Cafe\u0301 crowd'); ok := ok and (j->>'changed')::boolean and j->'tag'->>'name' = E'Rb Caf\u00e9 crowd';
+  j2 := public.agent_person_tag(c2, E'RB CAF\u00c9 crowd'); ok := ok and j2->'tag'->>'id' = j->'tag'->>'id' and not (j2->>'changed')::boolean;
+  j2 := public.agent_person_tag(c2, E'rb cafe\u200b\u0301 Crowd'); ok := ok and j2->'tag'->>'id' = j->'tag'->>'id';
+  j2 := public.agent_person_tag(c2, 'Rb Cafe crowd'); ok := ok and j2->'tag'->>'id' <> j->'tag'->>'id';   -- without its accent it is another word
+  begin insert into public.crm_tags (name) values (E'Rb Cafe\u0301 crowd'); ok := false; exception when unique_violation then null; end;
+  begin insert into public.crm_tags (name) values (E'Choir\u200bfriend'); exception when unique_violation then ok := false; end;   -- no space there, so not that tag
+  begin perform public.agent_person_tag(c1, E'\u200b\u2060'); ok := false; exception when others then ok := ok and sqlerrm = 'Type the tag'; end;
+  out := out || 'two tags that look the same are one: ' || coalesce(ok, false) || '; ';
+  out := out || 'the fold can stand in an index: ' || ((select bool_and(p.provolatile = 'i') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('crm_tag_clean', 'crm_tag_fold')) and exists (select 1 from pg_index i where i.indexrelid = 'public.crm_tags_fold'::regclass and i.indisunique and i.indisvalid)) || '; ';
+  perform public.agent_person_tag(c2, E'Rb Caf\u00e9 crowd', false); perform public.agent_person_tag(c2, 'Rb Cafe crowd', false);
   out := out || 'the list says how many people: ' || ((select e->>'people' from jsonb_array_elements(public.agent_tags()) e where e->>'id' = tg::text) = '2') || '; ';
   select count(*) into n from public.crm_contact_changes where contact_id = c1;
   j := public.agent_person_tag(c1, 'Choir friend'); j2 := public.agent_person_tag(c1, 'RB never had');
@@ -265,9 +278,13 @@ begin
   j := public.agent_lead_create('{"kind":"seller","place":"RB brick place","address":"9008 Rbtile Street, Rbvale","name":"Una Rbuse"}'); l7 := (j->>'id')::uuid; old_ := (j->>'property_id')::uuid;
   perform public.agent_person_interest(c2, jsonb_build_object('how', 'enquired', 'on', '2026-12-02', 'property_id', old_));
   perform public.agent_person_interest(c2, jsonb_build_object('how', 'enquired', 'on', '2026-11-02', 'address', '9009 Rbtile Street, Rbvale')); select property_id into pl from public.crm_property_links where contact_id = c2 and role = 'enquirer' and started_on = '2026-11-02';
+  j := public.agent_person_interest(c2, jsonb_build_object('how', 'viewing', 'on', '2026-12-03', 'property_id', old_)); lk := (j->>'id')::uuid; perform public.agent_person_interest(c2, jsonb_build_object('remove', true, 'id', lk));
+  select id into ch from public.crm_contact_changes where contact_id = c2 and what = 'interest_remove' and target = lk; ok := public.contact_change_can_undo(ch);
   perform public.agent_lead_use_record(l7, pl, '9009 Rbtile Street, Rbvale');
   out := out || 'the interest moves to the record used, the later date kept: ' || ((select started_on = '2026-12-02' and is_current from public.crm_property_links where contact_id = c2 and property_id = pl and role = 'enquirer') and not exists (select 1 from jsonb_array_elements(public.person_interests_json(c2)) i where i->>'property_id' = old_::text)) || '; ';
   out := out || 'and the old place lets go of its address: ' || ((select address = '' from public.properties where id = old_)) || '; ';
+  ok := ok and not public.contact_change_can_undo(ch); begin perform public.agent_person_change_undo(ch); ok := false; exception when others then ok := ok and sqlerrm = 'That home has no address on record now. Add it again under Interested in'; end;
+  out := out || 'an interest removed there before is not offered back, or put back, on a place with no address: ' || (coalesce(ok, false) and not exists (select 1 from public.crm_property_links where id = lk)) || '; ';
 
   -- ── "Same person": tags, interest and picture come across ──
   insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, relationship) values ('person', 'Kit Rbkept', 'lead', 'unknown', 'contact') returning id into c5;

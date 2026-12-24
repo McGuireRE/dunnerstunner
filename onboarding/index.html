@@ -11801,8 +11801,13 @@ window.JOURNEY_MEDIA_HINTS = {
   // the leads still to be given a source: a note, no source, and not one the sales report made (those say so already)
   const toSuggest = leads => leads.filter(l => !sourceOf(l) && String(l.came_from || '').trim());
 
+  // a tag as the database keeps it, and as it compares two (crm_tag_clean and crm_tag_fold in 081): nothing unseen, accents one way, any space
+  // is one space; then in lower case
+  const tagClean = v => String(v || '').replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').normalize('NFC').replace(/[\s\u0085]+/g, ' ').trim();
+  const tagFold = v => tagClean(v).toLowerCase();
+
   window.TILES = { SOURCES, SIGNS, STARTS, HOWS, ADDED, TODO, LEAD_BY, PEOPLE_BY, word, leadNone, peopleNone, readBack, panelOn, hasAddress, startOf, isReport, sourceOf, isOpen, findIn, addedIn, homeIs, leadFits, leadOrder, leadTiles, tileTasks,
-    peopleFits, peopleAll, interestOf, peopleOrder, initials, suggest, toSuggest };
+    peopleFits, peopleAll, interestOf, peopleOrder, initials, suggest, toSuggest, tagClean, tagFold };
 })();
 
 </script>
@@ -24931,15 +24936,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   let PT_OPEN = '';   // whose tag box stays open while he adds several in a row
   function personTagsWire(c, redraw) {
     const box = $('#ppTags'); if (!box) return;
-    const add = $('#ptAdd'), tb = $('#ptBox'), q = $('#ptQ'), ul = $('#ptList'), norm = v => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase(), has = new Set(c.tags.map(t => norm(t.name))); let known = null, busy = false;
-    const draw = () => { const t = norm(q.value), hits = (known || []).filter(x => !has.has(norm(x.name)) && norm(x.name).includes(t)).sort((a, b) => (norm(b.name).startsWith(t) ? 1 : 0) - (norm(a.name).startsWith(t) ? 1 : 0) || (b.people || 0) - (a.people || 0)).slice(0, 8), same = has.has(t) || (known || []).some(x => norm(x.name) === t);
-      ul.innerHTML = hits.map(x => `<li><button class="pt-pick" type="button" data-tagon="${esc(x.name)}"><span translate="no">${esc(x.name)}</span><span class="small">${x.people || 0} ${x.people === 1 ? 'person' : 'people'}</span></button></li>`).join('')
-        + (t && !same ? `<li><button class="pt-pick" type="button" data-tagon="${esc(q.value.replace(/\s+/g, ' ').trim())}"><span>New tag "<span translate="no">${esc(q.value.replace(/\s+/g, ' ').trim())}</span>"</span><span aria-hidden="true">+</span></button></li>` : t && has.has(t) ? '<li class="small">They have that tag.</li>' : !hits.length && !t ? '<li class="small">Type the first one.</li>' : ''); };
+    const add = $('#ptAdd'), tb = $('#ptBox'), q = $('#ptQ'), ul = $('#ptList'), norm = TL.tagFold, has = new Set(c.tags.map(t => norm(t.name))); let known = null, busy = false;
+    // the tag typed in full comes first, whatever else has it inside; data-tagenter: what Enter takes, that tag or the new one, never a longer one
+    const draw = () => { const t = norm(q.value), isIt = x => norm(x.name) === t, hits = (known || []).filter(x => !has.has(norm(x.name)) && norm(x.name).includes(t)).sort((a, b) => (isIt(b) ? 1 : 0) - (isIt(a) ? 1 : 0) || (norm(b.name).startsWith(t) ? 1 : 0) - (norm(a.name).startsWith(t) ? 1 : 0) || (b.people || 0) - (a.people || 0)).slice(0, 8), same = has.has(t) || (known || []).some(isIt), typed = esc(TL.tagClean(q.value));
+      ul.innerHTML = hits.map(x => `<li><button class="pt-pick" type="button" data-tagon="${esc(x.name)}"${isIt(x) ? ' data-tagenter' : ''}><span translate="no">${esc(x.name)}</span><span class="small">${x.people || 0} ${x.people === 1 ? 'person' : 'people'}</span></button></li>`).join('')
+        + (t && !same ? `<li><button class="pt-pick" type="button" data-tagon="${typed}" data-tagenter><span>New tag "<span translate="no">${typed}</span>"</span><span aria-hidden="true">+</span></button></li>` : t && has.has(t) ? '<li class="small">They have that tag.</li>' : !hits.length && !t ? '<li class="small">Type the first one.</li>' : ''); };
     const open = async () => { tb.hidden = false; add.setAttribute('aria-expanded', 'true'); q.focus({ preventScroll: true }); if (!known) { try { const { data, error } = await sb.rpc('agent_tags'); known = !error && Array.isArray(data) ? data : []; } catch (_) { known = []; } if (!q.isConnected) return; } draw(); };
     const set = async (btn, name, on) => { if (busy) return; busy = true; const r = await leadCall(btn, 'agent_person_tag', { p_contact: c.id, p_name: name, p_on: on }); busy = false; if (!r) return; PT_OPEN = on ? c.id : ''; redraw(); };
     add.addEventListener('click', () => { if (tb.hidden) return open(); tb.hidden = true; PT_OPEN = ''; add.setAttribute('aria-expanded', 'false'); });
     q.addEventListener('input', draw);
-    q.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); add.click(); return add.focus(); } if (e.key === 'Enter') { e.preventDefault(); if (!norm(q.value)) return; const b = $('[data-tagon]', ul); if (b) b.click(); } });
+    q.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); add.click(); return add.focus(); } if (e.key === 'Enter') { e.preventDefault(); const b = $('[data-tagenter]', ul); if (b) b.click(); } });
     box.addEventListener('click', e => { const on = e.target.closest('[data-tagon]'), off = e.target.closest('[data-tagoff]'); if (on) set(on, on.dataset.tagon, true); if (off) set(off, off.dataset.tagoff, false); });
     if (PT_OPEN === c.id) open();
     // Interested in: the same matching as a new lead, so a place already on record is chosen, never made twice
