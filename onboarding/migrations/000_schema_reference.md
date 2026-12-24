@@ -1824,7 +1824,7 @@ Tests: tests/text-signup-rollback.js/.sql (the live practice run reads tests/tex
 `--all-of-077`, `--since-068` and `--since-069` run the older jobs' own tests with 078 on top, local only), tests/text-signup-race.js,
 tests/text-signup.test.js, text-signup-fn.test.js.
 
-## 079_address_questions.sql (The address questions for text sign-ups; 25 December 2026; written and tested on the local stand-in only, NOT applied)
+## 079_address_questions.sql (The address questions for text sign-ups; 25 December 2026; applied to live 25 December 2026, 8:19am NZDT, version 20261224191925)
 From onboarding/ADDRESS-QUESTIONS-PLAN.md. Someone behind 078's wall is asked, before the email, whether they own a home. Additive.
 - `report_signups.own_home`: empty until answered, then `in <suburb>` (the one they were asked about, by the Sales library's own name; `in Dunedin`
   when there was none or it isn't one of the library's), `elsewhere` (in Dunedin) or `no`. `own_away`: `yes` or `no`, a home outside Dunedin,
