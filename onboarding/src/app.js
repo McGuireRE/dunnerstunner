@@ -3639,7 +3639,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     window.addEventListener('storage', e => { const V = BUY.cur; if (!V || e.key !== buyKey(V.pid)) return; if (buyTyping(V)) buyPaint(); else buyDraw(); }); }
   function buyState(pid) {
     const r = buyRead(pid), V = BUY.cur; if (!r) return ['ok', ''];
-    if (r.stale || Object.values(r.words).some(w => w.other !== undefined)) return ['err', 'Not saved: this was changed on another device. See below.'];
+    if (r.stale || Object.values(r.words).some(w => w.other !== undefined)) return ['err', !r.stale && Object.values(r.words).every(w => w.gone || w.other === undefined) ? 'Not saved: some words need your say. See below.' : 'Not saved: this was changed on another device. See below.'];
     if (r.err) return ['err', 'Not saved: ' + r.err];
     const noSig = BUY.off[pid] || fvOffline();
     if (BUYD.pending(r)) return noSig && !BUY.running[pid] ? ['wait', BUY.mem[buyKey(pid)] ? 'Not saved yet: no signal, and this browser can\'t keep a copy. Leave this page open until it saves.' : 'Not saved yet: no signal. It is kept on this device and saves by itself when the signal returns.'] : ['busy', 'Saving...'];
@@ -3696,7 +3696,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function buyDraw(focus) {
     const V = BUY.cur; if (!V || !V.host.isConnected) return; const pid = V.pid, r = V.r = buyRead(pid) || BUYD.recNew(pid), d = V.d = BUYD.doc(r), p = d.plan, s = r.server || {}, pr = V.present, f = buyFacts(d), y = V.o.over ? V.host.parentElement.scrollTop : window.scrollY;
     // redrawn while he types (a clash has come up): the cursor stays in the same field, at the same place on the screen
-    const was = !focus && buyTyping(V) && document.activeElement.id ? { id: document.activeElement.id, top: document.activeElement.getBoundingClientRect().top, a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
+    const was = !focus && buyTyping(V) && document.activeElement.id ? { id: document.activeElement.id, top: document.activeElement.getBoundingClientRect().top, a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd, v: document.activeElement.value } : null;
     const step = (k, n, title, html) => `<details class="pfold bd-step" id="bd-${k}" data-bdstep="${k}"${V.open.has(k) ? ' open' : ''}><summary><span class="bd-n" aria-hidden="true">${n}</span><span class="pfold-t">${title}</span><small class="pfold-f" data-bdfact="${k}">${esc(f[k])}</small></summary><div class="pfold-b">${html}</div></details>`;
     const sum = (r.sug && r.sug.sum) || {}, people = s.people || [], who = V.who || '', word = (d.words.find(w => (w.person || '') === who) || {}).text || '', ans = s.answers || [], val = v => Array.isArray(v) ? v.join(', ') : typeof v === 'object' && v ? JSON.stringify(v) : String(v == null ? '' : v);
     const qa = L => `<dl class="bd-qa">${L.map(a => `<div><dt>${esc(a.text)}${a.who ? ` <span class="small">${esc(a.who)}</span>` : ''}</dt><dd translate="no">${esc(val(a.value))}</dd></div>`).join('')}</dl>`, story = ans.filter(a => a.grp === 'story'), ideal = ans.filter(a => a.grp !== 'story');
@@ -3739,8 +3739,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       </div>`;
     V.drawn = true; buyPaint();
     if (V.o.over) V.host.parentElement.scrollTop = y; else window.scrollTo(0, y);
-    if (was) { const e = document.getElementById(was.id); if (e && V.host.contains(e) && e.getClientRects().length) { e.focus({ preventScroll: true }); try { if (was.a != null) e.setSelectionRange(was.a, was.b); } catch (_) { }
-      const by = e.getBoundingClientRect().top - was.top; if (V.o.over) V.host.parentElement.scrollTop += by; else window.scrollBy(0, by); if (V.host.querySelector('#bdClash, [data-bdwclash]')) toast('Changed on another device too. See the top of this page when you\'re ready.'); } }
+    if (was) { const e = document.getElementById(was.id); if (e && V.host.contains(e) && e.getClientRects().length) { const flat1 = x => String(x || '').replace(/\s+/g, ' ').trim(); if (was.id === 'bdSpace' || flat1(e.value) === flat1(was.v)) e.value = was.v;   // half a word, or the space after one
+      e.focus({ preventScroll: true }); try { if (was.a != null) e.setSelectionRange(was.a, was.b); } catch (_) { }
+      const by = e.getBoundingClientRect().top - was.top; if (V.o.over) V.host.parentElement.scrollTop += by; else window.scrollBy(0, by); if (V.host.querySelector('#bdClash, [data-bdwclash]')) toastOnly('There\'s something to settle at the top of this page, when you\'re ready.'); } }
     const order = (box, set) => { if (box && box.children.length > 1) DRAGORD.attach(box, { item: '[data-ord]', onPreview: els => els.forEach((e, i) => { const n = e.querySelector('.ord-n'); if (n) n.textContent = i + 1; }), onOrder: ids => { buyEdit(pid, set(ids)); buyDraw(); } }); };
     order(V.host.querySelector('#bdCards'), ids => x => ids.forEach((id, i) => BUYD.setBuyer(x, id, { position: i }))); order(V.host.querySelector('#bdPrem'), ids => x => ids.forEach((id, i) => BUYD.setBuyer(x, id, { premium: i + 1 })));
     if (focus) { const e = V.host.querySelector(focus); if (e && !e.disabled) e.focus({ preventScroll: true }); }
@@ -3845,7 +3846,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const finish = async () => { shut = true; window.removeEventListener('popstate', back); W.remove(); kids.forEach(x => { x.inert = false; }); document.documentElement.classList.remove('bd-lock'); if (BUY.cur && BUY.cur.host === W.firstElementChild) BUY.cur = null; if (from && from.isConnected) from.focus({ preventScroll: true }); await buyFlush(pid, true); if (o.onClose) o.onClose(); };
     try { history.pushState({ portal: CUR, bd: 1 }, '', location.href); } catch (_) { } window.addEventListener('popstate', back);
     const close = () => { if (shut) return; if (history.state && history.state.bd) history.back(); else finish(); };
-    W.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('.ord-float')) { e.preventDefault(); close(); } });
+    W.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented && !DRAGORD.dragging()) { e.preventDefault(); close(); } });
     const host = W.firstElementChild; buyMount(host, pid, { over: true, present: !!o.present, close }).then(() => { const h = host.querySelector('h1'); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } });
   }
   const buyRead1 = async pid => { const { data, error } = await bgRpc('agent_buyers_get', { p_property: pid }); if (error || !data) throw error || new Error('Not read'); return data; };
