@@ -24,7 +24,8 @@
 //     address         the whole address on one line: number, street, suburb (addresses/display-address)
 //     name            the first vendor's name (names/display-name); one person only
 //     email, phone    that person's
-//     do_not_contact  true when LockedOn marks that person do not contact (donotcontact)
+//     do_not_contact  what LockedOn holds for that person (donotcontact), just as it is. Empty, no, false and 0 are no; anything else is a
+//                     mark. A mark is carried onto the person here and never lifted by a later message: Tim lifts one himself, in the portal.
 //     client_id       that person's own LockedOn id, when there is one
 //     appraisal_on, listed_on    the appraisal's day and the listing's start day, as 2026-12-25
 //   client (New Client)
@@ -35,9 +36,14 @@
 //     name, email, phone, client_id, do_not_contact    who came
 //
 //   What comes back: 200 {"ok": true, "result": ...}: new (a lead was made), here (matched), check (waits in the portal's To check), out (left
-//   out) or dropped (a visit by someone the portal is not certain of: nothing of it is kept). 400: a field is missing, wrong or not on the
-//   list, and which. 401: the secret. 500: not saved; Zapier may send it again, and a repeat is harmless.
-export type FeedDeps = { save: (secret: string, message: Record<string, unknown>) => Promise<{ data: any; error: any }>; now?: () => number };
+//   out) or dropped (a visit by someone the portal is not certain of). What is kept: a home's id, status and dates; a name, email and number
+//   only on a person made or filled here, or on a row waiting in To check until Tim answers it. Nothing is kept of a dropped visit or of a
+//   client who is not in the portal, except a do-not-contact mark: that waits in To check when the portal can't be sure whose it is, and is
+//   otherwise kept as only a mark against that person's LockedOn id.
+//   Until the secret is known to be right every answer is 401, whatever else is wrong, and the message is not read; that is also the answer
+//   when the database can't be reached to ask. After that, 405: not a POST. 413: more than 8,000 bytes, and it stops reading there. 400: a
+//   field is missing, wrong or not on the list, and which. 500: not saved; it can be sent again, and a repeat is harmless.
+export type FeedDeps = { known: (secret: string) => Promise<boolean>; save: (secret: string, message: Record<string, unknown>) => Promise<{ data: any; error: any }>; now?: () => number };
 
 export const MAX_BYTES = 8000;
 const TEXT: Record<string, number> = { type: 20, id: 200, status: 100, sub_status: 100, address: 300, name: 200, email: 200, phone: 40, client_id: 200, property_id: 200, said_at: 40, on: 40, appraisal_on: 40, listed_on: 40 };
@@ -48,6 +54,8 @@ export const FIELDS: Record<string, string[]> = {
   inspection: [...EVERY, "on", "address", "property_id", "name", "email", "phone", "client_id", "do_not_contact"],
 };
 const YES = ["true", "yes", "y", "1"], NO = ["false", "no", "n", "0", ""];
+// anything but a plain no is a mark: the same rule as lockedon_marked in the database, and the file's own reading (pipeline-core.js)
+const marked = (s: string) => !["", "no", "n", "false", "f", "0"].includes(s.toLowerCase().replace(/^[\s.\-\u2013\u2014]+|[\s.\-\u2013\u2014]+$/g, ""));
 const ZONED = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i, DAY = /^\d{4}-\d{2}-\d{2}$/;
 const nzDay = (t: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Auckland", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(t));
 const realDay = (d: string) => DAY.test(d) && new Date(d + "T00:00:00Z").toISOString().slice(0, 10) === d;
@@ -65,7 +73,8 @@ export function readMessage(body: any, now = Date.now()): { message: Record<stri
     if (v === null || v === undefined) continue;
     if (typeof v === "object") return { wrong: "Send one value, not a list", field: k };
     const s = String(v).replace(/[\u0000-\u001F\u007F]+/g, " ").replace(/\s+/g, " ").trim();
-    if (k === "do_not_contact" || k === "deleted") { const w = s.toLowerCase(); if (!YES.includes(w) && !NO.includes(w)) return { wrong: "Say true or false", field: k }; flags[k] = YES.includes(w); continue; }
+    if (k === "do_not_contact") { flags[k] = marked(s); continue; }
+    if (k === "deleted") { const w = s.toLowerCase(); if (!YES.includes(w) && !NO.includes(w)) return { wrong: "Say true or false", field: k }; flags[k] = YES.includes(w); continue; }
     if (s.length > TEXT[k]) return { wrong: "That is too long", field: k };
     if (s) m[k] = s;
   }
@@ -81,15 +90,26 @@ export function readMessage(body: any, now = Date.now()): { message: Record<stri
   return { message: out };
 }
 
+// the message's text, or null once it is over the limit: it stops reading there, whatever length was claimed
+async function readUpTo(req: Request, max: number): Promise<string | null> {
+  if (Number(req.headers.get("content-length") || 0) > max) { await req.body?.cancel().catch(() => {}); return null; }
+  if (!req.body) return "";
+  const rd = req.body.getReader(), parts: Uint8Array[] = []; let n = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; n += value.length; if (n > max) { await rd.cancel().catch(() => {}); return null; } parts.push(value); }
+  const all = new Uint8Array(n); let at = 0; for (const p of parts) { all.set(p, at); at += p.length; }
+  return new TextDecoder().decode(all);
+}
+
 export function makeHandler(d: FeedDeps) {
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
   return async (req: Request): Promise<Response> => {
+    // the secret first, and nothing else is looked at or said until it is known to be right
+    let good = false; const secret = (req.headers.get("x-lockedon-secret") || "").trim();
+    if (secret.length >= 32 && secret.length <= 200) try { good = (await d.known(secret)) === true; } catch { good = false; }
+    if (!good) return json({ ok: false, error: "Not allowed" }, 401);
     try {
       if (req.method !== "POST") return json({ ok: false, error: "Not allowed" }, 405);
-      const secret = (req.headers.get("x-lockedon-secret") || "").trim();
-      if (secret.length < 32 || secret.length > 200) return json({ ok: false, error: "Not allowed" }, 401);
-      if (Number(req.headers.get("content-length") || 0) > MAX_BYTES) return json({ ok: false, error: "That is too long" }, 413);
-      const raw = await req.text(); if (new TextEncoder().encode(raw).length > MAX_BYTES) return json({ ok: false, error: "That is too long" }, 413);
+      const raw = await readUpTo(req, MAX_BYTES); if (raw === null) return json({ ok: false, error: "That is too long" }, 413);
       let body: any; try { body = JSON.parse(raw); } catch { body = null; }
       const r = readMessage(body, d.now ? d.now() : Date.now());
       if ("wrong" in r) return json({ ok: false, error: r.wrong, field: r.field }, 400);

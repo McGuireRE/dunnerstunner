@@ -373,8 +373,8 @@ const orcAddr = (u: any) => [`${str(u?.HouseNumber)}${str(u?.HouseNumberExtensio
 // the words Tim picked are this match's own (they may have more after them: the area, or the valuation reference)
 const wordsOf = (t: unknown) => str(t).toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
 const sameWords = (address: string, expect?: string) => !!expect && (" " + wordsOf(expect) + " ").startsWith(" " + wordsOf(address) + " ");
-// the house number typed ("12", "2/14" and "Flat 2, 14" as 14, "14A" as 14) is in the match as a whole word
-const sameNumber = (typed: string, matched: string) => { const n = /^\W*(?:(?:flat|unit|apartment|apt)\.?\s*)?(?:[0-9A-Za-z]{1,5}\s*[/,\s]\s*)*(\d+)/i.exec(typed); return !!n && new RegExp(`(^|[^0-9])${n[1]}([^0-9]|$)`).test(matched); };
+// the house number typed ("12", "2/14" and "Flat 2, 14" as 14, "14A" as 14A) is in the match as a whole word, letter and all: 14A is not 14 or 14B
+const sameNumber = (typed: string, matched: string) => { const n = /^\W*(?:(?:flat|unit|apartment|apt)\.?\s*)?(?:[0-9A-Za-z]{1,5}\s*[/,\s]\s*)*(\d+[a-z]?)\b/i.exec(typed); return !!n && new RegExp(`(^|[^0-9A-Z])${n[1]}([^0-9A-Z]|$)`, "i").test(matched); };
 
 // ── the lookup ──
 export async function lookup(input: LookupInput, deps: Deps) {
