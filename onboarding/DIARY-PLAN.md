@@ -28,6 +28,8 @@ An entry: id, channel, direction, words, happened_at, day_only, recorded_at, pho
 label, removed}], corrections, files [{key, id, ...}, id null while still on the phone], step {title, due_on, id, done_at, changed}, clock_off,
 to_approve, approved_at, approved_stale; and basis; and in full: answers
 [{question, answer, at}], versions [{id, version, made_by, body, gaps, flags, made_at, approved_at, stale}] newest first, personal, tag_changes.
+`flags` are [{kind, text, find}]. A time he typed is refused when it is more than two minutes ahead, never moved. `properties.replaced_by` (new) says
+which home a joined one became, so a note written with no signal lands on the right one.
 
 ## AI: doc-prefill modes (fn/diary_ai_handler.ts)
 `{mode: 'diary_questions', entry_id}` answers {ok, questions: [text]}. `{mode: 'diary_account', entry_id}` saves a version and answers {ok,
@@ -63,7 +65,8 @@ refused stays, with the reason, and can be opened, put right and sent again; it 
 uploader after the entry, under the keys the entry already lists. Signing out must not send one person's queue as another.
 
 ## Tests
-`diary-core.test.js`, `diary.test.js`, `diary-no-signal.test.js`, `diary-account.test.js`, `diary-fn.test.js`; the mock answers the functions above
+`diary-core.test.js`, `diary.test.js`, `diary-no-signal.test.js`, `diary-account.test.js`, `diary-two-tabs.test.js`
+(a slow photo, two tabs, a line carried from a lead), `diary-fn.test.js`; the mock answers the functions above
 with the same rules (locked words, same key twice, refusals in the same words). Existing tests that check touches or the footer are updated, never
 weakened. Local database: `diary-rollback.js` (practice run) and `diary-race.js`.
 

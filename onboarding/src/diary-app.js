@@ -57,6 +57,7 @@
   async function dyShotsGo(c) {
     if (!(c.shots || []).length) return;
     for (const s of c.shots) { const it = await dyShot(s.key); if (!it || it.hold !== 'diary:' + c.key || !okId(s.id)) continue;
+      if (!it.memOnly) { let r = it; try { r = await rqStore('readonly', x => x.get(s.key)); } catch (_) { } if (!r || r.hold !== it.hold) { RQ.items.delete(s.key); continue; } }   // another tab has sent it on already
       if (s.to === 'property') await rqRehome(it, s.id); else await rqRehomePerson(it, s.id); }
     rqPaint(); rqPump();
   }
@@ -111,22 +112,32 @@
   let DY_OPEN = null, DY_SEED = null, DY_LIVE = null;   // DY_LIVE: the note on the page now, { d, draw }
   const DY_PREP = new Map();   // photos still being got ready: the note's key -> { n, done }
   // a photo ready now goes on its note as it stands: he may have moved on, or closed it and come back, while the phone was shrinking it
-  function dyShotOn(d, key) { const kept = dyDraftGet(d.origin), t = DY_LIVE && DY_LIVE.d.key === d.key ? DY_LIVE.d : kept && kept.key === d.key ? kept : d; t.photos.push({ key }); dyTouched(t); dyDraftPut(t); if (DY_LIVE && DY_LIVE.d === t) DY_LIVE.draw(); }
+  function dyShotOn(d, key) { const t = DY_LIVE && DY_LIVE.d.key === d.key ? DY_LIVE.d : dyDrafts().find(x => x.key === d.key) || d; t.photos.push({ key }); dyTouched(t); dyDraftPut(t); if (DY_LIVE && DY_LIVE.d === t) DY_LIVE.draw(); }
   const DY_MEM = new Map();   // where the browser won't keep it, at least while this page is open
   const dyDraftK = o => 'mreDiaryDraft:' + capMe() + ':' + (o || 'blank');
   const dyEmpty = d => !DY.clean(d.words) && !d.photos.length && !(d.step && String(d.step.title || '').trim());
-  function dyDraftGet(o) { const k = dyDraftK(o), d = dyLS.get(k) || DY_MEM.get(k); return d && d.key && Array.isArray(d.photos) && Array.isArray(d.tags) ? d : null; }
+  function dyDraftGet(o) { const k = dyDraftK(o), d = DY_MEM.get(k) || dyLS.get(k); return d && d.key && Array.isArray(d.photos) && Array.isArray(d.tags) ? d : null; }
   // another note may be in this place already, begun in another tab: that one is never written over or taken away, this one is kept beside it
   const dyTheirs = d => { const x = dyDraftGet(d.origin); return !!x && x.key !== d.key; };
+  // an unfinished note moved out of its place, still under "Not finished" with the time he last typed in it
+  function dyAside(d) { dyDraftDrop(d); d.origin = 'aside-' + d.key; dyDraftWrite(d); }
+  // the same note was written to in another tab since this one last did: its words are kept as a note of their own
+  const dyMoved = (d, x) => !!x && x.key === d.key && x.saved !== d.saved;
+  function dyKeepTheirs(d, x) { if (!DY.clean(x.words) || String(d.words || '').includes(DY.clean(x.words))) return; const n = crypto.randomUUID(); dyDraftWrite(Object.assign({}, x, { key: n, origin: 'aside-' + n, photos: [], replaces: undefined })); }
   function dyDraftPut(d) {
-    if (dyEmpty(d)) return dyDraftDrop(d); if (dyTheirs(d)) d.origin = 'aside-' + d.key;
-    const k = dyDraftK(d.origin); d.saved = new Date().toISOString(); d.noStore = !dyLS.put(k, d); if (d.noStore) DY_MEM.set(k, JSON.parse(JSON.stringify(d))); else DY_MEM.delete(k);
+    const x = dyDraftGet(d.origin); if (dyEmpty(d)) return dyMoved(d, x) ? undefined : dyDraftDrop(d);
+    if (dyTheirs(d)) d.origin = 'aside-' + d.key;
+    else if (dyMoved(d, x)) { dyKeepTheirs(d, x); x.photos.forEach(p => { if (!d.photos.some(q => q.key === p.key)) d.photos.push(p); }); }   // its photos stay with this one
+    d.saved = new Date().toISOString(); dyDraftWrite(d);
   }
-  function dyDraftDrop(d) { if (dyTheirs(d)) return; const k = dyDraftK(d.origin); dyLS.del(k); DY_MEM.delete(k); }
+  function dyDraftWrite(d) {
+    const k = dyDraftK(d.origin); d.noStore = !dyLS.put(k, d); if (d.noStore) DY_MEM.set(k, JSON.parse(JSON.stringify(d))); else DY_MEM.delete(k);
+  }
+  function dyDraftDrop(d) { const x = dyDraftGet(d.origin); if (dyTheirs(d)) return; if (dyMoved(d, x)) dyKeepTheirs(d, x); const k = dyDraftK(d.origin); dyLS.del(k); DY_MEM.delete(k); }
   function dyDrafts() {
     const pre = dyDraftK('').replace(/blank$/, ''), ks = new Set([...DY_MEM.keys()].filter(k => k.startsWith(pre)));
     try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(pre)) ks.add(k); } } catch (_) { }
-    return [...ks].map(k => dyLS.get(k) || DY_MEM.get(k)).filter(d => d && d.key && Array.isArray(d.photos) && !dyEmpty(d)).sort((a, b) => (a.saved || '') < (b.saved || '') ? 1 : -1);
+    return [...ks].map(k => DY_MEM.get(k) || dyLS.get(k)).filter(d => d && d.key && Array.isArray(d.photos) && !dyEmpty(d)).sort((a, b) => (a.saved || '') < (b.saved || '') ? 1 : -1);
   }
   const dyDraftPath = d => { const m = /^(person|property|lead|corrects):([A-Za-z0-9_-]{1,64})$/.exec(d.origin || ''); return m ? `diary/new?${m[1]}=${m[2]}` : 'diary/new'; };
   // an entry his records refused, opened to be put right: the same key, so it is still the one entry
@@ -153,11 +164,12 @@
     const origin = DY_OPEN || (kind && okId(id) ? kind + ':' + id : ''), here = CUR; DY_OPEN = null;
     const seed = DY_SEED && DY_SEED.origin === origin ? DY_SEED : null; DY_SEED = null;
     header('Diary', '', 0); actions(false);
-    let d = dyDraftGet(origin);
+    // a line he had typed on the page he came from starts a note of its own, now: one left unfinished there is put beside it, never added to
+    let d = dyDraftGet(origin); const line = DY.clean(seed && seed.words); if (d && line) { dyAside(d); d = null; }
     if (!d) d = { key: crypto.randomUUID(), origin, source: ['person', 'property', 'lead'].includes(kind) ? kind : 'diary', words: '', how: '', when: { mode: 'now', day: '', time: '' }, step: null, photos: [], began: null, corrects: kind === 'corrects' ? id : null,
       tags: (seed ? seed.tags : ['person', 'property', 'lead'].includes(kind) ? [{ kind, id, label: '' }] : []).filter(t => okId(t.id)).map(t => Object.assign({ on: true }, t)) };
     if (d.corrects) return dyCorrectShow(d, seed && seed.entry);
-    const line = DY.clean(seed && seed.words); if (line && !d.words.includes(line)) { d.words = d.words ? d.words + '\n' + line : line; dyTouched(d); dyDraftPut(d); }   // what he had typed on the page he came from
+    if (line) { d.words = line; dyTouched(d); dyDraftPut(d); }
     const back = kind === 'person' ? 'people/' + id : kind === 'property' ? 'properties/' + id : kind === 'lead' ? 'leads/' + id : 'diary';
     const st = { d, back, here, old: d.saved && Date.now() - Date.parse(d.saved) > 600000 && !d.replaces ? d.saved : '' }; await rqLoad(); for (const x of d.photos) await dyShot(x.key); if (CUR !== here) return;
     dyWriteShow(st);
@@ -202,8 +214,10 @@
       const pr = DY_PREP.get(d.key) || { n: 0, done: Promise.resolve() }; pr.n += fs.length; DY_PREP.set(d.key, pr);
       pr.done = pr.done.then(async () => { for (const f of fs) {
         try {
-          if (((DY_LIVE && DY_LIVE.d.key === d.key ? DY_LIVE.d : dyDraftGet(d.origin)) || d).photos.length >= 20) { bad('Up to 20 photos on one entry.'); continue; }
-          const r = await rqAdd([f], { pid: null, kind: /png$/i.test(f.type) ? 'Other' : 'Photo', caption: 'From the diary', hold }), k = (r.keys || [])[0], it = k && RQ.items.get(k);
+          if (((DY_LIVE && DY_LIVE.d.key === d.key ? DY_LIVE.d : dyDrafts().find(x => x.key === d.key)) || d).photos.length >= 20) { bad('Up to 20 photos on one entry.'); continue; }
+          const job = rqAdd([f], { pid: null, kind: /png$/i.test(f.type) ? 'Other' : 'Photo', caption: 'From the diary', hold }), r = await within(job, 30000, null);
+          if (!r) { job.then(x => (x.keys || []).forEach(k => dyShotDrop(k, hold))).catch(() => { }); bad('That picture took too long to get ready. Try it again.'); continue; }   // never left holding him up
+          const k = (r.keys || [])[0], it = k && RQ.items.get(k);
           if (it && !it.thumb) { await dyShotDrop(k, hold); bad('Only a photo or a screenshot can go on an entry.'); } else if (!k) bad((r.refused || [])[0] || 'That picture couldn\'t be added.'); else dyShotOn(d, k);
         } catch (_) { bad('That picture couldn\'t be added. Try it again.'); }
         finally { pr.n--; if (!pr.n) DY_PREP.delete(d.key); if (DY_LIVE && DY_LIVE.d.key === d.key) DY_LIVE.draw(); }
@@ -211,7 +225,7 @@
       shots(); });
     $('#dyClose').addEventListener('click', () => portalNav(st.back));
     // the old one stays under "Not finished" in the Diary
-    const fresh = $('#dyFresh'); if (fresh) fresh.addEventListener('click', () => { const o = d.origin; dyDraftDrop(d); d.origin = 'aside-' + d.key; dyDraftPut(d);
+    const fresh = $('#dyFresh'); if (fresh) fresh.addEventListener('click', () => { const o = d.origin; dyAside(d);
       DY_SEED = { origin: o, tags: d.tags.map(t => ({ kind: t.kind, id: t.id, label: t.label, sub: t.sub })) }; const m = /^(person|property|lead):(.+)$/.exec(o); if (!m) DY_SEED = null; viewDiaryNew(m && m[1], m && m[2]); });
     $('#dyNext').addEventListener('click', async () => { const b = $('#dyNext');
       if (DY_PREP.has(d.key)) { b.disabled = true; atBtn(b, 'Getting the photo ready...', 'busy'); while (DY_PREP.has(d.key)) await DY_PREP.get(d.key).done; if (!b.isConnected) return; b.disabled = false; atBtn(b, '', 'ok'); if ($('#dyShotErr').textContent) return; }   // never on without it
@@ -273,7 +287,7 @@
       <p class="small">Start from someone's page, or a property's, and it's already ticked.</p>
       <div class="err" id="dyErr" role="alert"></div>
       <button class="btn primary dy-go" type="button" id="dySave">Save and lock</button><p class="small dy-mid">Your words can't be changed after this.</p></div>`;
-    const changed = () => { dyDraftPut(d); $('#dyErr').textContent = ''; const s = $('#dyPhotoSay'), h = dyPhotoHome(d.tags), n = d.photos.length; if (s) s.hidden = !n; if (s) s.textContent = !n ? '' : h ? `${n === 1 ? 'The photo goes' : 'The photos go'} with ${dyLbl(h)}.` : `Tick a person or a property for the photo${n === 1 ? '' : 's'} to sit with.`; };
+    const changed = () => { if (st.done) return; dyDraftPut(d); $('#dyErr').textContent = ''; const s = $('#dyPhotoSay'), h = dyPhotoHome(d.tags), n = d.photos.length; if (s) s.hidden = !n; if (s) s.textContent = !n ? '' : h ? `${n === 1 ? 'The photo goes' : 'The photos go'} with ${dyLbl(h)}.` : `Tick a person or a property for the photo${n === 1 ? '' : 's'} to sit with.`; };
     DY_LIVE = { d, draw: changed }; dyPicker($('#dyPick'), d, changed); changed();
     $('#dyBack').addEventListener('click', () => dyWriteShow(st));
     $('#dySave').addEventListener('click', () => {
@@ -341,7 +355,8 @@
     await dyAll(); const box = $('#dyDrafts'); if (!box) return; const L = dyDrafts().filter(d => !(d.replaces && CAP.mem.has(d.replaces)));   // one being put right shows with its entry above
     box.innerHTML = L.length ? `<section class="card tight" aria-label="Not finished"><h2>Not finished</h2><ul class="dy-rows">${L.map((d, i) => `<li>${d.corrects ? '<strong>Correction</strong>' : d.how ? `<strong>${esc(DY.how(d.how))}</strong>` : '<strong>Note</strong>'}${dyWordsHTML(DY.clean(d.words))}<span class="small">Last typed ${esc(DY.when(d.saved))}${d.photos.length ? ` · ${d.photos.length} photo${d.photos.length === 1 ? '' : 's'}` : ''}</span><div class="toolbar"><button class="btn ghost" type="button" id="dyCarry${i}" data-dycarry="${i}">Carry on</button><button class="btn link" type="button" id="dyBin${i}" data-dybin="${i}">Don't keep</button></div></li>`).join('')}</ul></section>` : '';
     $$('[data-dycarry]', box).forEach(b => b.addEventListener('click', () => { const d = L[+b.dataset.dycarry]; DY_OPEN = d.origin; portalNav(dyDraftPath(d)); }));
-    $$('[data-dybin]', box).forEach(b => b.addEventListener('click', async () => { const d = L[+b.dataset.dybin]; if (!window.confirm('Don\'t keep this note? Its words are taken off this phone and are not saved anywhere.')) return; while (DY_PREP.has(d.key)) await DY_PREP.get(d.key).done; const x0 = dyDraftGet(d.origin) || d; dyDraftDrop(d); for (const x of x0.photos) await dyShotDrop(x.key, 'diary:' + d.key); dyDraftsDraw(); }));
+    $$('[data-dybin]', box).forEach(b => b.addEventListener('click', async () => { const d = L[+b.dataset.dybin]; if (!window.confirm('Don\'t keep this note? Its words are taken off this phone and are not saved anywhere.')) return; while (DY_PREP.has(d.key)) await DY_PREP.get(d.key).done; const x0 = dyDrafts().find(x => x.key === d.key) || d; dyDraftDrop(x0); await dyAll(); if (!CAP.mem.has(d.key)) for (const x of x0.photos) await dyShotDrop(x.key, 'diary:' + d.key);   // never a photo an entry still waiting to go is holding
+      dyDraftsDraw(); }));
   }
   const dyListArgs = x => ({ p: Object.assign({ limit: 40 }, DYL.filter ? { filter: DYL.filter } : {}, DYL.q ? { q: DYL.q } : {}, x) });
   async function dyListLoad(quiet) {
@@ -417,6 +432,8 @@
     $$('[data-dyphoto]', box).forEach(b => b.addEventListener('click', () => repoOpen({ bucket: RBUCKET, path: e.files[+b.dataset.dyphoto].path })));
     repoThumbs();
   }
+  // what he types on an entry's own pages is kept on the phone as he goes; where the browser won't keep it, leaving the page asks first
+  const dyHold = (k, v) => { if (!dyLS.put(k, v)) JDIRTY = true; }, dyLet = k => { dyLS.del(k); JDIRTY = false; };
   // ── personal: kept apart. Shown only on the entry's own pages, folded; never in a list, a search or the account, and never read by the AI
   const dyPersK = id => `mreDiaryPers:${capMe()}:${id}`;
   function dyPersonalHTML(e) {
@@ -427,13 +444,13 @@
   }
   function dyPersonalWire(e, redraw) {
     const t = $('#dyPersT'), b = $('#dyPersGo'), k = dyPersK(e.id); if (!t) return; let dr = dyLS.get(k) || { key: crypto.randomUUID(), body: '' };
-    t.addEventListener('input', () => { dr.body = t.value; if (DY.clean(dr.body)) dyLS.put(k, dr); else dyLS.del(k); });
+    t.addEventListener('input', () => { dr.body = t.value; if (DY.clean(dr.body)) dyHold(k, dr); else dyLet(k); });
     b.addEventListener('click', async () => {
       const w = DY.clean(t.value); if (!w) return atBtn(b, 'Write a few words first.', 'err'); if (DY.len(w) > 10000) return atBtn(b, 'That is too long (10,000 characters at most).', 'err');
       b.disabled = true; atBtn(b, 'Saving...', 'busy'); let r;
-      for (let i = 0; i < 2; i++) { r = await dyAsk('agent_diary_personal', { p_id: e.id, p_key: dr.key, p_body: w }); if (r.error || (r.data.personal || []).some(p => p.body === w)) break; dr.key = crypto.randomUUID(); dyLS.put(k, dr); }   // that key was used for other words, whose answer never came back
+      for (let i = 0; i < 2; i++) { r = await dyAsk('agent_diary_personal', { p_id: e.id, p_key: dr.key, p_body: w }); if (r.error || (r.data.personal || []).some(p => p.body === w)) break; dr.key = crypto.randomUUID(); dyHold(k, dr); }   // that key was used for other words, whose answer never came back
       b.disabled = false; if (r.error) return atBtn(b, dySaid(r.error) + ' Your words are still here.', 'err');
-      dyLS.del(k); await redraw(); const p = $('#dyPers'); if (p) p.open = true; toastOnly('Kept apart.');
+      dyLet(k); await redraw(); const p = $('#dyPers'); if (p) p.open = true; toastOnly('Kept apart.');
     });
   }
   // ── Fix the tags: the words never change; what the tags were is kept
@@ -463,7 +480,7 @@
       if (!qs.length) return out(r.ok ? (auto ? 'Saved and locked. ' : '') + 'Nothing stood out as missing.' : (auto ? 'Saved and locked. ' : '') + (r.message || r.error || 'The AI didn\'t answer this time. Your words are safe.'));
       g = { batch: crypto.randomUUID(), items: qs.map(q => ({ q, a: '', skip: false })) };
     }
-    const keep = () => dyLS.put(k, g);
+    const keep = () => dyHold(k, g);
     const draw = () => {
       main().innerHTML = `<div class="view-pad dy-pad" id="dyGaps" data-nodirty><div class="p-head dy-top"><h1>A few gaps</h1><button class="btn link" type="button" id="dySkipAll">Skip all</button></div><p>Your words are saved and locked. These weren't covered:</p>
         ${g.items.map((x, i) => `<section class="card tight dy-gap" data-dygap="${i}"><label class="f" for="dyA${i}">${esc(x.q)}</label>${x.skip ? `<p class="small">Skipped. <button class="btn link" type="button" data-dyunskip="${i}">Answer it</button></p>` : `<textarea id="dyA${i}" rows="2" autocapitalize="sentences" placeholder="Type or talk">${esc(x.a)}</textarea><button class="btn link" type="button" data-dyskip="${i}">Skip this one</button>`}</section>`).join('')}
@@ -477,7 +494,7 @@
         for (let i = 0; i < 2 && items.length; i++) { r = await dyAsk('agent_diary_answer', { p_id: id, p_batch: g.batch, p_items: items }); if (r.error) break;
           items = items.filter(x => x.answer && !(r.data.answers || []).some(a => a.question === x.question && a.answer === x.answer)); if (items.length) { g.batch = crypto.randomUUID(); keep(); } }   // sent once already, then added to: only what is missing goes again
         b.disabled = false; if (r.error) return atBtn(b, dySaid(r.error) + ' Your answers are still here.', 'err');
-        dyLS.del(k); out(all || g.items.every(x => !val(x)) ? 'Skipped. Your words stand as they are.' : 'Your answers are saved in your words.');
+        dyLet(k); out(all || g.items.every(x => !val(x)) ? 'Skipped. Your words stand as they are.' : 'Your answers are saved in your words.');
       };
       $('#dyDone').addEventListener('click', ev => send(ev.currentTarget));
       $('#dySkipAll').addEventListener('click', ev => { if (g.items.some(x => DY.clean(x.a)) && !window.confirm('Skip them all? What you typed on this page isn\'t kept.')) return; send(ev.currentTarget, true); });
@@ -515,13 +532,13 @@
     const basis = () => dr && dr.from === v.id && dr.basis || e.basis, stands = $('#dyStands');
     if (stands) stands.addEventListener('click', async () => { stands.disabled = true; atBtn(stands, 'Saving...', 'busy'); const r = await dyAsk('agent_diary_account_edit', { p_id: id, p_from: v.id, p_body: v.body, p_basis: e.basis }); stands.disabled = false;
       if (r.error) return atBtn(stands, dySaid(r.error), 'err'); await viewDiaryAccount(id); toastOnly('Kept as it was. Approve it when you are ready.'); });
-    const t = $('#dyBody'); if (t) { const was = v.body; t.addEventListener('input', () => { if (t.value === was) dyLS.del(k); else dyLS.put(k, { from: v.id, basis: basis(), body: t.value }); });
-      $('#dyEditNo').addEventListener('click', () => { if (t.value !== was && !window.confirm('Leave it as it was? What you changed isn\'t kept.')) return; dyLS.del(k); viewDiaryAccount(id); });
+    const t = $('#dyBody'); if (t) { const was = v.body; t.addEventListener('input', () => { if (t.value === was) dyLet(k); else dyHold(k, { from: v.id, basis: basis(), body: t.value }); });
+      $('#dyEditNo').addEventListener('click', () => { if (t.value !== was && !window.confirm('Leave it as it was? What you changed isn\'t kept.')) return; dyLet(k); viewDiaryAccount(id); });
       $('#dyEditSave').addEventListener('click', async ev => { const b = ev.currentTarget, x = DY.clean(t.value); if (!x) return atBtn(b, 'Write a few words first.', 'err'); if (DY.len(x) > DY.MAX) return atBtn(b, 'That is too long (20,000 characters at most).', 'err');
         if (x.replace(/^[ \n\t]+|[ \n\t]+$/g, '') === v.body) return atBtn(b, 'Nothing has changed yet.', 'err');
         b.disabled = true; atBtn(b, 'Saving...', 'busy'); const r = await dyAsk('agent_diary_account_edit', { p_id: id, p_from: v.id, p_body: x, p_basis: basis() }); b.disabled = false;
-        if (r.error && /newer version/i.test(r.error.message || '')) { dyLS.put(k, { from: v.id, basis: basis(), body: t.value }); return viewDiaryAccount(id, true); }
-        if (r.error) return atBtn(b, dySaid(r.error) + ' Your version is still here.', 'err'); dyLS.del(k); await viewDiaryAccount(id); toastOnly('Your version is saved. Approve it when it is right.'); }); }
+        if (r.error && /newer version/i.test(r.error.message || '')) { dyHold(k, { from: v.id, basis: basis(), body: t.value }); return viewDiaryAccount(id, true); }
+        if (r.error) return atBtn(b, dySaid(r.error) + ' Your version is still here.', 'err'); dyLet(k); await viewDiaryAccount(id); toastOnly('Your version is saved. Approve it when it is right.'); }); }
     const a = $('#dyApprove'); if (a) a.addEventListener('click', async () => { a.disabled = true; atBtn(a, 'Approving...', 'busy'); const r = await dyAsk('agent_diary_account_approve', { p_account: v.id }); a.disabled = false;
       if (r.error) { if (/newer version|added to this entry/i.test(r.error.message || '')) { await viewDiaryAccount(id); toastOnly(r.error.message + '.'); return; } return atBtn(a, dySaid(r.error), 'err'); } await viewDiaryAccount(id); toastOnly('Approved.'); });
     dyPersonalWire(e, () => viewDiaryAccount(id)); if (!edit) top();
@@ -566,7 +583,7 @@
     atBtn(b, r.refused ? 'It didn\'t save. The reason is with it below.' : 'Kept on this phone. It sends by itself when you have signal.', r.refused ? 'err' : 'ok');
   }
   // "Write a note" from a page: who or where he came from is ticked already
-  function dyNoteFrom(kind, id, tags, words) { DY_SEED = { origin: `${kind}:${id}`, tags, words }; portalNav(`diary/new?${kind}=${id}`); }
+  function dyNoteFrom(kind, id, tags, words) { DY_SEED = { origin: `${kind}:${id}`, tags, words }; const s = DY_SEED; Promise.resolve(portalNav(`diary/new?${kind}=${id}`)).then(() => { if (DY_SEED === s) DY_SEED = null; }); }   // he may choose to stay: then it is not kept for later
   function dyPageWire(kind, id, tags, redraw) {
     $$('[data-dytap]').forEach(b => b.addEventListener('click', () => dyTap(b, b.dataset.dytap, { source: kind, tags, words: '', sent: redraw })));
     $$('[data-dynote]').forEach(b => b.addEventListener('click', () => dyNoteFrom(kind, id, tags)));

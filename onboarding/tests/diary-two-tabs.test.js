@@ -2,7 +2,9 @@
 // Covers: a photo still being got ready holds Next, then goes on by itself, and is on the entry; several, one of them no good; a page closed
 // and opened again while a photo is being got ready keeps the photo and the newer words; an entry sent by another tab still sends its photo;
 // two new notes in two tabs are both kept, whichever is saved first; a second copy opened as a correction says what goes in, and its photo is
-// still filed; an account approved and then added to doesn't read as plainly approved; a line typed on a lead goes into the note.
+// still filed; an account approved and then added to doesn't read as plainly approved; a line typed on a lead starts a note of its own, today,
+// with the person chosen, whatever was left unfinished there; a saved note never comes back as "Not finished" when the suggestions arrive late;
+// the same unfinished note open in two tabs keeps both tabs' words and the photo; a picture that never gets ready lets him go on after 30 s.
 const K = require('./diary-kit.js'), { ID } = K;
 const out = {}, errs = []; const expect = (c, m) => { if (!c) errs.push(m); };
 const PB = 'https://packages.dunnerstunner.co.nz/portal/', pic = n => ({ name: n + '.png', mimeType: 'image/png', buffer: K.png });
@@ -59,6 +61,36 @@ const mine = async k => (await k.db()).crm_communications.filter(m => !m.pre_dia
     await go('people/' + ID.JO, 1800); expect(/Account approved(?!,)/.test(await text('#ppDiary')), '5: approved'); await go('diary/new?corrects=' + id); await p.fill('#dyWords', 'No, wrong'); await p.click('#dySave'); await wait(1200); await go('people/' + ID.JO, 1800); expect(/Account approved, added to since/.test(await text('#ppDiary')), '5: her page says it was added to');
     await go(`diary/${id}/account`); expect(/since you approved this/.test(await text('#dyStale')) && !/can't be approved/.test(await text('#dyStale')), '5: the account page too: ' + await text('#dyStale'));
     await go('leads/' + ID.LEAD, 1800); k.asked.length = 0; await p.fill('#ldTouchSum', 'He likes the bay'); await p.click('main [data-dynote]'); await wait(); expect(!k.asked.length && await k.where() === 'diary/new?lead=' + ID.LEAD && await p.inputValue('#dyWords') === 'He likes the bay', '5: the line goes with him, and nothing is asked: ' + k.asked.join()); await k.ctx.close();
+  });
+
+  // ── 6. a line on a lead with a note already left unfinished there ──
+  await part('6', async () => {
+    const k = await K.kit(b, errs), { p, wait, text, go } = k; await k.signIn(); await go('diary/new?lead=' + ID.LEAD); await p.fill('#dyWords', 'Never sold it, he says'); await wait(300);
+    await p.evaluate(() => { const i = Object.keys(localStorage).find(x => /^mreDiaryDraft:/.test(x)), d = JSON.parse(localStorage.getItem(i)), t = new Date(Date.now() - 3 * 864e5).toISOString(); d.saved = d.began = t; localStorage.setItem(i, JSON.stringify(d)); });
+    await go('leads/' + ID.LEAD, 1800); await p.fill('#ldTouchSum', 'sold it'); await p.click('main [data-dynote]'); await wait(); expect(await p.inputValue('#dyWords') === 'sold it' && !(await p.$('#dyOldSay')), '6: the line is a note of its own: ' + await p.inputValue('#dyWords'));
+    await k.how('call'); await p.click('#dyNext'); await wait(900); expect(/Ari/.test(await text('#dyOn')), '6: with the lead\'s person ticked: ' + await text('#dyOn')); await p.click('#dySave'); await wait(1300); const m = (await mine(k))[0]; expect(m.summary === 'sold it' && Date.now() - Date.parse(m.occurred_at) < 6e5, '6: dated today'); await go('diary'); out.six = await text('#dyDrafts'); expect(/Never sold it, he says/.test(out.six) && !/today/i.test(out.six), '6: the old one waits, with its own date: ' + out.six);
+    // staying on the page forgets the line for later
+    await go('leads/' + ID.LEAD, 1800); await p.fill('#ldTouchSum', 'Only once'); await p.evaluate(() => { const i = document.createElement('input'); i.id = 'zz'; document.querySelector('#main').appendChild(i); }); await p.fill('#zz', 'x'); k.answer = false; await p.click('main [data-dynote]'); await wait(400); k.answer = true; expect(await k.where() === 'leads/' + ID.LEAD, '6: he can stay'); await p.fill('#ldTouchSum', ''); await p.fill('#zz', ''); await p.evaluate(() => { document.querySelector('#zz').remove(); });
+    await p.click('#pNav a[data-plink="diary"]'); await wait(); await p.evaluate(id => { history.pushState({ portal: 'diary/new?lead=' + id }, '', '/portal/diary/new?lead=' + id); dispatchEvent(new PopStateEvent('popstate', { state: { portal: 'diary/new?lead=' + id } })); }, ID.LEAD); await p.waitForSelector('#dyWords'); expect(await p.inputValue('#dyWords') === '', '6: and the line isn\'t kept for later: ' + await p.inputValue('#dyWords')); await k.ctx.close();
+  });
+
+  // ── 7. the suggestions arrive after "Save and lock" ──
+  await part('7', async () => {
+    const k = await K.kit(b, errs), { p, wait, text, go } = k; await k.signIn(); await k.set({ mockSlowRpc: { agent_people: 1500 } }); await go('diary/new?property=' + ID.P12); await p.fill('#dyWords', 'Quick one'); await k.how('open_home'); await p.setInputFiles('#dyPhoto', pic('q')); await wait(900); await p.click('#dyNext'); await p.waitForSelector('#dyWho'); await k.set({ mockSlowRpc: { agent_people: 1500, agent_diary_add: 2500 } }); await p.click('#dySave'); await wait(5000);
+    await go('diary', 1500); const d = await k.db(); expect((await mine(k)).length === 1 && d.property_documents.length === 1 && !(await text('#dyDrafts')), '7: saved once, its photo filed, and nothing under Not finished: ' + await text('#dyDrafts')); await k.ctx.close();
+  });
+
+  // ── 8. the same unfinished note in two tabs ──
+  await part('8', async () => {
+    const k = await K.kit(b, errs), { p, text, go } = k; await k.signIn(); await go('diary/new'); await p.fill('#dyWords', 'Start'); const t2 = await k.ctx.newPage(), k2 = K.helpers(t2, errs, PB, {}); await k2.go('diary/new'); expect(await t2.inputValue('#dyWords') === 'Start', '8: both have it');
+    await p.fill('#dyWords', 'Start, then a long paragraph'); await p.setInputFiles('#dyPhoto', pic('two')); await k.wait(1000); await t2.fill('#dyWords', 'Start!'); await k2.wait(400); await p.close(); await k2.go('diary'); out.eight = await k2.text('#dyDrafts');
+    expect(/Start, then a long paragraph/.test(out.eight) && /Start!/.test(out.eight) && /1 photo/.test(out.eight), '8: both tabs\' words are kept, and the photo: ' + out.eight); expect((await repo(t2)).length === 1, '8: one photo'); await k.ctx.close();
+  });
+
+  // ── 9. a picture that never gets ready ──
+  await part('9', async () => {
+    const k = await slow(), { p, wait, text, go } = k; await k.set({ slowPhoto: '34000' }); await go('diary/new?person=' + ID.JO); await p.fill('#dyWords', 'Never mind the picture'); await k.how('call'); await p.setInputFiles('#dyPhoto', pic('stuck')); await wait(300); await p.click('#dyNext'); await wait(31000);
+    expect(/took too long/.test(await text('#dyShotErr')) && !(await p.$eval('#dyNext', x => x.disabled)), '9: said, and he can go on: ' + await text('#dyShotErr')); await wait(5000); expect(!(await repo(p)).length && !(await p.$('#dyShots img')), '9: the late picture isn\'t left behind'); await p.click('#dyNext'); await wait(); await p.click('#dySave'); await wait(1300); expect((await mine(k)).length === 1, '9: and it saves'); await k.ctx.close();
   });
 
   await b.close();
