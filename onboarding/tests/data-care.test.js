@@ -2,6 +2,7 @@
 // 1a: one spelling per suburb: the library's search and suburb groups, a draft's past year and its comparables, a group saved, and the
 // names an update says. The page's own copy of the rule (APPR.oneSuburb) runs the same list as data-care-rollback.sql.
 // 1b, 1f: the import given a sale's id, the dry run, a date REINZ moved, and an update after failures.
+// 1c, 1d: what held sales are still missing, and a sale looked at once.
 // The database side is proved in data-care-rollback.sql; this file proves the page and that the mock answers as the database does.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
@@ -124,6 +125,17 @@ const SEED = () => ({ properties: [
   out.f1 = await start([run('a', 'finished', '2026-11-01', '2026-12-01', '2026-12-12T06:00:00Z')]); out.f2 = await start([run('a', 'finished', '2026-08-01', '2026-09-01', '2026-09-26T06:00:00Z'), run('b', 'failed', '2026-09-01', '2026-10-01', '2026-10-10T06:00:00Z'), run('c', 'failed', '2026-10-01', '2026-11-01', '2026-11-14T06:00:00Z')]);
   expect(out.f1.from_month === '2026-11-01' && out.f1.to_month === '2026-12-01' && out.f2.from_month === '2026-09-01' && out.f2.to_month === '2026-12-01', 'an update after failures starts from the month the last finished one reached: ' + JSON.stringify([out.f1.from_month, out.f2.from_month]));
   await p.evaluate(() => localStorage.removeItem('mockSalesNow'));
+  // ═══ 1c, 1d: what held sales are missing (homes for bathrooms), and a sale looked at once ═══
+  const S1 = SEED(); S1.market_sales = [sale(1, 'Rbvale', 1, 600000, '1 Rbdc Street', 'House', { bathrooms: null }), sale(2, 'Rbvale', 2, 610000, '2 Rbdc Street', 'House', { bathrooms: null, photos: S1.market_sales[0].photos }), sale(3, 'Rbvale', 3, 620000, '3 Rbdc Street', 'Section', { bathrooms: null }), sale(4, 'Rbvale', 4, 630000, '4 Rbdc Street', 'House', { bathrooms: null, from_comps: true }), sale(5, 'Rbvale', 5, 640000, '5 Rbdc Street', 'House', { photos: S1.market_sales[0].photos })];
+  await signIn(p, TIM, S1); await p.goto(PB + 'appraisals/sales'); await wait(p, 900);
+  const gaps = async n => (await rpc(p, 'agent_sales_gaps', n ? { p_limit: n } : {})).data, brief = g => g.sales.map(x => x.id + ':' + x.needs.join('+')).join('|');
+  out.gaps = await gaps(); expect(brief(out.gaps) === 'MS1:bathrooms+photos|MS2:bathrooms|MS3:photos' && out.gaps.left.sales === 3 && out.gaps.left.bathrooms === 2 && out.gaps.left.photos === 2, 'the list: ' + JSON.stringify(out.gaps));
+  expect(brief(await gaps(1)) === 'MS1:bathrooms+photos', 'at most so many');
+  out.fill = (await imp([{ sale_id: 'MS1', blanks_only: true, bathrooms: 2, price: 5, sold_on: day(30), looked: ['bathrooms', 'photos'] }, { sale_id: 'MS2', blanks_only: true, looked: ['bathrooms'] }, { sale_id: 'MS3', blanks_only: true, photos: [{ path: 'sales/reinz/990001/ab01.jpg' }], looked: ['photos'] }, { address: '6 Rbdc Street', suburb: 'Rbvale', sold_on: day(1), price: 5, blanks_only: true }])).data;
+  D = await db(p); const G = id => D.market_sales.find(s => s.id === id);
+  expect(G('MS1').bathrooms === 2 && G('MS1').price === 600000 && G('MS1').sold_on === day(1) && G('MS1').gathered_at === weekAgo && !G('MS1').field_sources.looked.bathrooms && !!G('MS1').field_sources.looked.photos, 'a blank is filled and nothing else: ' + JSON.stringify(G('MS1')));
+  expect(G('MS2').bathrooms === null && !!G('MS2').field_sources.looked.bathrooms && G('MS3').photos.length === 1 && !G('MS3').field_sources.looked && D.market_sales.length === 5 && out.fill.skipped.length === 1, 'looked at, filled, or refused: ' + JSON.stringify(out.fill));
+  expect((await gaps()).sales.length === 0, 'nothing is asked for twice');
   await b.close();
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 2));
 })().catch(e => { console.log(JSON.stringify({ crash: String(e && e.stack || e), errs: ['crash: ' + e] }, null, 2)); process.exit(1); });

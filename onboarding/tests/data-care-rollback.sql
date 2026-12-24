@@ -14,7 +14,7 @@ declare n int := 0; bad text := ''; x text; j jsonb; j2 jsonb; f jsonb; r record
   was jsonb; med jsonb; key_before text; old_at timestamptz := now() - interval '200 days'; mid_at timestamptz := now() - interval '20 days'; guards text; others text;
   touched text[] := array['appraisal_joined_suburbs', 'appraisal_suburb_sales', 'agent_market_sales_review', 'sales_medians', 'agent_sales_medians', 'agent_sales_library', 'sales_correct_set', 'appraisal_comp_library',
     'for_sale_homes_rules', 'agent_for_sale_near', 'agent_for_sale_list', 'sales_file', 'agent_sales_import', 'agent_sales_run_start'];
-  fresh text[] := array['suburb_one_spelling', 'agent_sales_suburb_names'];
+  fresh text[] := array['suburb_one_spelling', 'agent_sales_suburb_names', 'agent_sales_gaps'];
 begin
   perform set_config('lock_timeout', '5s', true);   -- a row somebody holds stops the test, never the portal
   tm := date_trunc('month', td)::date; lm := (tm - interval '1 month')::date;
@@ -70,8 +70,8 @@ begin
   n := n + 1; if x is distinct from guards then bad := bad || 'A REPLACED FUNCTION LOST ITS GRANTS OR SHAPE; '; end if;
   select md5(string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid)) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (touched) and p.proname <> all (fresh);
   n := n + 1; if x is distinct from others then bad := bad || 'ANOTHER FUNCTION CHANGED; '; end if;
-  n := n + 1; if has_function_privilege('anon', 'public.agent_sales_suburb_names(timestamptz)', 'execute')
-    or has_function_privilege('authenticated', 'public.suburb_one_spelling()', 'execute') then bad := bad || 'GRANTS OF THE NEW FUNCTIONS; '; end if;
+  n := n + 1; if has_function_privilege('anon', 'public.agent_sales_gaps(integer)', 'execute') or has_function_privilege('anon', 'public.agent_sales_suburb_names(timestamptz)', 'execute')
+    or has_function_privilege('authenticated', 'public.suburb_one_spelling()', 'execute') or not has_function_privilege('authenticated', 'public.agent_sales_gaps(integer)', 'execute') then bad := bad || 'GRANTS OF THE NEW FUNCTIONS; '; end if;
   -- ═══ 1a: the rows held ═══
   select md5(string_agg(concat_ws('~', m.id, m.addr_key, m.gathered_at, m.created_at), '|' order by m.id)) into x from public.market_sales m;
   n := n + 1; if x is distinct from key_before then bad := bad || 'A HOME KEY, GATHERED OR FILED TIME CHANGED; '; end if;
@@ -251,9 +251,44 @@ begin
   n := n + 1; if (j->>'from_month')::date <> (tm - interval '4 months')::date or (j->>'to_month')::date <> tm then bad := bad || 'AFTER FAILURES IT STARTS FROM ' || (j->>'from_month') || '; '; end if;
   j2 := public.agent_sales_run_finish((j->>'id')::uuid, jsonb_build_object('months', jsonb_build_array(jsonb_build_object('month', to_char(tm - interval '4 months', 'YYYY-MM'), 'reinz_total', 5))));
   n := n + 1; if j2->>'status' <> 'finished' then bad := bad || 'IT COULD NOT FINISH; '; end if;
+  -- ═══ 1c, 1d: what held sales are missing ═══
+  insert into public.market_sales (suburb, sold_on, price, address, property_type, source, bathrooms, photos, from_comps, gathered_at, created_at) values
+    ('Rbvale', td + 400, 700001, '21 Rbdc Street', 'House', 'reinz', null, '[]', false, old_at, old_at), ('Rbvale', td + 399, 700002, '22 Rbdc Street', 'House', 'reinz', 2, '[]', false, old_at, old_at),
+    ('Rbvale', td + 398, 700003, '23 Rbdc Street', 'Section', 'reinz', null, '[]', false, old_at, old_at), ('Rbvale', td + 397, 700004, '24 Rbdc Street', 'House', 'reinz', null, '[{"path":"sales/reinz/1/a.jpg","position":1}]', false, old_at, old_at),
+    ('Rbvale', td + 396, 700005, '25 Rbdc Street', 'House', 'reinz', null, '[]', true, old_at, old_at), ('Rbvale', td + 395, 700006, '26 Rbdc Street', 'House', 'reinz', null, '[{"path":"sales/reinz/1/a.jpg","position":1}]', false, old_at, old_at);
+  s1 := (select id from public.market_sales where price = 700001 and address = '21 Rbdc Street'); s2 := (select id from public.market_sales where price = 700004 and address = '24 Rbdc Street');
+  s6 := (select id from public.market_sales where price = 700006 and address = '26 Rbdc Street'); perform public.agent_sale_correct(s6, 'bathrooms', '1', 'RB');
+  j := public.agent_sales_gaps(4);
+  n := n + 1; if (select string_agg((e->>'address') || ':' || (e->>'needs'), '|') from jsonb_array_elements(j->'sales') with ordinality q(e, o) where e->>'address' like '2_ Rbdc%') is distinct from '21 Rbdc Street:["bathrooms", "photos"]|22 Rbdc Street:["photos"]|23 Rbdc Street:["photos"]|24 Rbdc Street:["bathrooms"]' then bad := bad || 'GAPS ' || (j->'sales')::text || '; '; end if;
+  n := n + 1; if jsonb_array_length(j->'sales') <> 4 or (j->'left'->>'sales')::int < 4 or j->'months'->>0 <> to_char(td + 400, 'YYYY-MM') then bad := bad || 'GAPS COUNTS; '; end if;
+  -- blanks only: a blank filled, a figure held left alone, its date and reading time too
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(
+    jsonb_build_object('sale_id', s1, 'blanks_only', true, 'sold_on', td, 'price', 5, 'bathrooms', 2, 'looked', jsonb_build_array('bathrooms', 'photos')),
+    jsonb_build_object('sale_id', s2, 'blanks_only', true, 'photos', jsonb_build_array(jsonb_build_object('path', 'sales/reinz/990001/ab01.jpg')), 'looked', jsonb_build_array('bathrooms', 'other')))));
+  select * into r from public.market_sales where id = s1;
+  n := n + 1; if (r.price, r.bathrooms, r.sold_on, r.gathered_at) is distinct from (700001, 2::numeric, td + 400, old_at) or r.field_sources->'looked' ? 'bathrooms' or not (r.field_sources->'looked' ? 'photos') then bad := bad || 'BLANKS ONLY ' || to_jsonb(r)::text || '; '; end if;
+  n := n + 1; if j->'outcomes'->0->'fields' is distinct from '[{"to":2,"from":null,"field":"bathrooms","corrected":false}]' or (j->'outcomes'->1->>'changed')::boolean then bad := bad || 'BLANKS ONLY SAID ' || j::text || '; '; end if;
+  select * into r from public.market_sales where id = s2;
+  n := n + 1; if r.photos->0->>'path' <> 'sales/reinz/1/a.jpg' or not (r.field_sources->'looked' ? 'bathrooms') or r.field_sources->'looked' ? 'other' or r.gathered_at <> old_at then bad := bad || 'LOOKED ' || to_jsonb(r)::text || '; '; end if;
+  j := public.agent_sales_gaps(4);
+  n := n + 1; if exists (select 1 from jsonb_array_elements(j->'sales') e where e->>'id' in (s1::text, s2::text)) then bad := bad || 'ASKED FOR AGAIN; '; end if;
+  -- a photo for one that has none
+  s2 := (select id from public.market_sales where price = 700002 and address = '22 Rbdc Street');
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(jsonb_build_object('sale_id', s2, 'blanks_only', true, 'looked', jsonb_build_array('photos'), 'photos_earlier', true,
+    'photos', jsonb_build_array(jsonb_build_object('path', 'sales/reinz/990001/ab01.jpg'), jsonb_build_object('path', 'sales/reinz/990001/ab02.jpg'))))));
+  select * into r from public.market_sales where id = s2;
+  n := n + 1; if jsonb_array_length(r.photos) <> 2 or not r.photos_earlier or r.field_sources ? 'looked' then bad := bad || 'PHOTOS FOR ONE WITH NONE; '; end if;
+  -- the two flags need the id, or the row could be filed as a new sale
+  b := (select count(*) from public.market_sales);
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(jsonb_build_object('address', '27 Rbdc Street', 'suburb', 'Rbvale', 'sold_on', td, 'price', 5, 'blanks_only', true),
+    jsonb_build_object('address', '27 Rbdc Street', 'suburb', 'Rbvale', 'sold_on', td, 'price', 5, 'looked', jsonb_build_array('photos')), jsonb_build_object('sale_id', s2, 'blanks_only', 'true', 'price', 5))));
+  n := n + 1; if jsonb_array_length(j->'skipped') <> 3 or (select count(*) from public.market_sales) <> b then bad := bad || 'FLAGS WITH NO ID ' || j::text || '; '; end if;
+  foreach x in array array['null', '0', '501'] loop
+    n := n + 1; begin execute 'select public.agent_sales_gaps(' || x || ')'; bad := bad || 'GAPS TOOK ' || x || '; '; exception when others then if sqlerrm not like 'Ask for%' then bad := bad || sqlerrm || '; '; end if; end;
+  end loop;
   -- ═══ who may ask ═══
   perform set_config('request.jwt.claims', other, true);
-  foreach x in array array['agent_sales_suburb_names()', 'agent_sales_import(''{"format":"mre.sales/1","sales":[],"dry_run":true}'')'] loop
+  foreach x in array array['agent_sales_suburb_names()', 'agent_sales_gaps()', 'agent_sales_import(''{"format":"mre.sales/1","sales":[],"dry_run":true}'')'] loop
     n := n + 1; begin execute 'select public.' || x; bad := bad || 'ANSWERED A STRANGER: ' || x || '; '; exception when others then if sqlerrm <> 'Agent only' then bad := bad || 'STRANGER ' || sqlerrm || '; '; end if; end;
   end loop;
   perform set_config('request.jwt.claims', '', true);

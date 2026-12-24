@@ -671,3 +671,31 @@ begin
   end if;
   return to_jsonb(r);
 end $$;
+
+-- ═══════════════ 1c, 1d. what held sales are still missing ═══════════════
+-- the update's list for bathrooms and photos: the newest held sales first, at most p_limit in all. Bathrooms: homes only, none held, none
+-- of Tim's. Photos: any sale with none. A sale REINZ was looked at for and had none (field_sources.looked) isn't asked for again, nor is
+-- one filed only from a comparable. Each comes as REINZ wrote it (the library's own values), so its row there can be found; months are
+-- the months to search; left counts what still waits, these included.
+create function public.agent_sales_gaps(p_limit integer default 200) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare res jsonb;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  if p_limit is null or p_limit < 1 or p_limit > 500 then raise exception 'Ask for 1 to 500 sales'; end if;
+  with c as materialized (select m.id, m.address, m.suburb, m.sold_on, m.price, m.bathrooms, jsonb_array_length(m.photos) photos_n, m.field_sources->'looked' lk
+      from public.market_sales m where not m.from_comps and (m.bathrooms is null or jsonb_array_length(m.photos) = 0)),
+  r as materialized (select x.id, x.home, x.corrections ? 'bathrooms' cor from public.sales_library_read('tim', (select array_agg(c.id) from c)) x),
+  g as (select c.*, (c.bathrooms is null and r.home and not r.cor and not coalesce(c.lk ? 'bathrooms', false)) need_b, (c.photos_n = 0 and not coalesce(c.lk ? 'photos', false)) need_p
+      from c join r on r.id = c.id),
+  o as (select g.*, row_number() over (order by g.sold_on desc, g.address collate "C", g.id) n from g where g.need_b or g.need_p),
+  t as (select * from o where o.n <= p_limit)
+  select jsonb_build_object('left', (select jsonb_build_object('sales', count(*), 'bathrooms', count(*) filter (where o.need_b), 'photos', count(*) filter (where o.need_p)) from o),
+      'months', (select coalesce(jsonb_agg(q.m order by q.m desc), '[]'::jsonb) from (select distinct to_char(t.sold_on, 'YYYY-MM') m from t) q),
+      'sales', (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'address', t.address, 'suburb', t.suburb, 'sold_on', t.sold_on, 'price', t.price,
+          'needs', case when t.need_b and t.need_p then '["bathrooms","photos"]'::jsonb when t.need_b then '["bathrooms"]'::jsonb else '["photos"]'::jsonb end) order by t.n), '[]'::jsonb) from t))
+    into res;
+  return res;
+end $$;
+revoke all on function public.agent_sales_gaps(integer) from public, anon;
+grant execute on function public.agent_sales_gaps(integer) to authenticated;

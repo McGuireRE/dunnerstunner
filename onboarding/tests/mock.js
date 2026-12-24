@@ -2399,7 +2399,7 @@ function slrRpc(name,a,who){ const C=x=>JSON.parse(JSON.stringify(x));
     const ff=fin.map(r=>r.finished_at).sort()[0]||null;
     return C({last,open,failed,closed,first_finished_at:ff}); }
   throw new Error('unknown'); }
-const SL_RPCS=['agent_sales_suburb_names','agent_sales_removed','agent_sale_restore','agent_sales_medians','agent_sale_past_year','agent_sales_import','agent_sales_library','agent_sale_get','agent_sale_correct','agent_property_note_add','agent_property_note_set','agent_property_note_remove','agent_comp_from_sale','agent_storage_watch','agent_storage_alert_seen','agent_storage_settings_save'].concat(SLR_RPCS);
+const SL_RPCS=['agent_sales_suburb_names','agent_sales_gaps','agent_sales_removed','agent_sale_restore','agent_sales_medians','agent_sale_past_year','agent_sales_import','agent_sales_library','agent_sale_get','agent_sale_correct','agent_property_note_add','agent_property_note_set','agent_property_note_remove','agent_comp_from_sale','agent_storage_watch','agent_storage_alert_seen','agent_storage_settings_save'].concat(SLR_RPCS);
 function slRpc(name,a,me){ if(offline()) return netFail(); if(!isAgentMe()) return bad('Agent only');
   const who=me.email;
   if(name==='agent_sales_import'){ const B=a.p_batch; if(!B||typeof B!=='object'||Array.isArray(B)||B.format!=='mre.sales/1') return bad("That isn't a sales batch (format mre.sales/1)"); if(!Array.isArray(B.sales)) return bad('The batch has no list of sales'); if(B.sales.length>5000) return bad('At most 5,000 sales in one batch');
@@ -2421,6 +2421,12 @@ function slRpc(name,a,me){ if(offline()) return netFail(); if(!isAgentMe()) retu
     const L=Object.values(by), ks=[...new Set(L.map(o=>o.k))].sort(), out=o=>({name:o.name,sales:o.sales});
     return ok({since,lookalikes:ks.map(k=>L.filter(o=>o.k===k)).filter(g=>g.length>1).map(g=>g.sort((x,y)=>(y.sales-x.sales)||cmp(x.name,y.name)).map(out)),
       new_names:L.filter(o=>o.upd&&o.first>=since&&!(DB.sale_removals||[]).some(x=>x.removed_at<since&&apOne(x.suburb).toLowerCase()===apOne(o.name).toLowerCase())).sort((x,y)=>cmp(x.name,y.name)).map(out)}); }
+  // 095 agent_sales_gaps: the held sales with no bathroom count (homes) or no photos, newest first, not looked at already
+  if(name==='agent_sales_gaps'){ const lim=a.p_limit===undefined?200:a.p_limit; if(!Number.isInteger(lim)||lim<1||lim>500) return bad('Ask for 1 to 500 sales'); const cmp=(x,y)=>x<y?-1:x>y?1:0;
+    const L=slRead('tim').map(r=>{ const m=MSL().find(x=>x.id===r.id), lk=(m.field_sources||{}).looked||{}; return {m,b:m.bathrooms==null&&r.home&&!r.corrections.bathrooms&&!lk.bathrooms,p:!(m.photos||[]).length&&!lk.photos}; }).filter(x=>!x.m.from_comps&&(x.b||x.p))
+      .sort((x,y)=>-cmp(x.m.sold_on,y.m.sold_on)||cmp(x.m.address,y.m.address)||cmp(x.m.id,y.m.id)), T=L.slice(0,lim);
+    return ok({left:{sales:L.length,bathrooms:L.filter(x=>x.b).length,photos:L.filter(x=>x.p).length},months:[...new Set(T.map(x=>x.m.sold_on.slice(0,7)))],
+      sales:T.map(x=>({id:x.m.id,address:x.m.address,suburb:x.m.suburb,sold_on:x.m.sold_on,price:x.m.price,needs:[x.b&&'bathrooms',x.p&&'photos'].filter(Boolean)}))}); }
   // 062 SL2: the update run's record (sales_runs); localStorage mockSalesNow stands in for the clock (the date in New Zealand decides the months)
   if(SLR_RPCS.includes(name)){ try{ return ok(slrRpc(name,a,who)); }catch(e){ return bad(e.message); } }
   if(name==='agent_sales_library'){ const f=a.p_filter&&typeof a.p_filter==='object'?a.p_filter:{}, q=String(f.q||'').trim().toLowerCase(); let subs=null;
