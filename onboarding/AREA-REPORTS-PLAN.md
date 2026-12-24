@@ -99,3 +99,53 @@ on an own listing (also not in the data sent to the page) and no private field; 
 ## Not in this job
 
 The public Dunedin sales report, a report that builds itself from a typed address, the quarterly seller update, buyer matching.
+
+## As built (25 December 2026; branch claude/project-thread-j3vxx8; 080 NOT applied, nothing deployed)
+
+- Database: `migrations/080_area_reports.sql` (see 000_schema_reference.md).
+- The door: `fn/area_report_handler.ts`, `fn/area_report.ts` (deploy as `area-report`). From the sales report's door it takes the CORS, network
+  key, body bounds and times; that file only gained the word `export` on four names. Tim's email is kind `area_report_visit`.
+- The report is drawn once, in `src/area-report-core.js`, for both the link's page and Tim's preview. The page: `src/area-report.html` and
+  `area-report.js`, built to `area-report/index.html`. The shell (404.html) sends any /area/... address there; `portal/sw.js` leaves it alone.
+- The portal: its own block in `src/app.js` ("080: Area reports"): the list, set up, sales, preview, send. Hooks: two routes, one part on a
+  seller's lead, one card on a person, one fold on a property, one line on Appraisals. Styles are one block at the end of `styles.html`.
+
+### Choices made where the brief is silent
+
+1. Tim's booking link is not in this repository. He types it once, on a seller's report ("Your booking link"); until then a seller's report
+   has no booking button. It is kept in `site_profile.booking_url`.
+2. "Invited email" is read as: an email they gave (not one found), not opted out, not bounced, on an active person who has not opted out of
+   marketing. Otherwise the email button isn't shown.
+3. His own listing is found by the property's stage (signed, live, under offer), or Tim ticks it. Either forces floor area, and clears any
+   range from the row and the page. If a buyer's home becomes his listing after a price copy was sent, the portal warns him; the copy on
+   the link stays until he taps "Update it" or turns it off.
+4. A lead's or property's report is a seller's. A person's asks seller or buyer.
+5. Up to 16 suburbs and 100 photo tiles a report. A new report starts with the suburbs he last chose for that main suburb.
+6. Sales left out in the Sales library are out here too. Unticking here only takes the photo tile away.
+7. The rate limits are counted together with the sales report's.
+8. "Prospective seller" counts from the earliest send still standing. "Not sent after all" takes away the touch, and puts the last contact
+   back only when nothing has happened since. The mark shows on the lead's own page, not in the Leads list.
+9. "Update it" in the list, "Turn the link off" and "Throw away" each ask first.
+10. A person joined to another by "Same person" is followed to the one that was kept.
+11. A visit email that fails is tried again by the next open, a minute or more later. Visits have no line in Home's "Needs you".
+12. "Have a look:" stands where the storyboard used "worth"; the step "Check the sales" is shortened to "Sales" on the chips.
+
+### Going live, in this order
+
+1. Take a fresh number if 080 is taken. Run `tests/area-reports-practice.sql` on live (it ends in ROLLBACK with "93 of 93 checks as expected;
+   none failed", and leaves nothing).
+2. Apply `080_area_reports.sql`.
+3. Deploy `area-report`, pinned to the pushed commit, with the sign-in check off, like `sales-report`. Nothing opens it yet.
+4. Merge (rebuild after the merge: the built files hold every branch's work).
+5. Copy 404.html, portal/index.html, portal/sw.js and the folder area-report/ to the portal repository. Until then a link made
+   in the portal opens nothing.
+6. Tim types his booking link on his first seller's report, then opens his own link on his phone once before sending one.
+
+### Undo
+
+- Screens: put the previous build back, there and in the portal repository. Links already sent then show the portal's own page; the
+  reports, copies and visits stay in the database and work again when the pages return.
+- One report: "Turn this link off". All of them: `update public.area_reports set status = 'off' where status in ('ready', 'sent')`, or take
+  the `area-report` function away.
+- Database: leave 080 in place; nothing else reads it. The three tables, two columns and `area_report*` / `agent_area_*` functions can be
+  dropped only while there is no real report in them, and only on Tim's say-so.

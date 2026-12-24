@@ -1823,3 +1823,37 @@ Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/t
 Tests: tests/text-signup-rollback.js/.sql (the live practice run reads tests/text-signup-practice.sql, built from it; `--all-of-071`,
 `--all-of-077`, `--since-068` and `--since-069` run the older jobs' own tests with 078 on top, local only), tests/text-signup-race.js,
 tests/text-signup.test.js, text-signup-fn.test.js.
+
+## 080_area_reports.sql (Area reports, made from a lead, a person or a property, 25 December 2026; written and tested on the local stand-in to 078 only, NOT applied; the number is settled at go-live)
+
+Brief: AREA-REPORTS-PLAN.md. Additive: three tables, two columns, new functions. No existing function, trigger, policy or stored row
+changes. Needs 068, 070 and 077 (all live). Nothing here sends anything.
+
+- `area_reports`: one row a report. `kind` seller | buyer, `contact_id`, `lead_id`, `property_id` (each optional, at least one to make it),
+  `for_name`, `subject` (address, bedrooms, floor_m2, land_m2), `own_listing`, `suburbs` (the main one first, at most 16), `choose_by`
+  price | floor, `price_low`/`price_high` (Tim types them, never suggested), `floor_tol` 10 | 20 | 30 | 40, `left_out` (sale ids with no photo
+  tile), `clip_id`, `review_id`, `status` draft | ready | sent | off, `slug`, `token_hash`, `sent_at`, `sent_how`, `sent_touch`, `sent_prev`,
+  `changed_at`. A check refuses a price range on a row with `own_listing`.
+- `area_report_copies`: one sealed copy a "Make the report" or "Update it": `version`, `content` (exactly what the page is given), `media` (the
+  clip's path), `photos` ({row: [paths]}), `sale_ids`, `sha256` of the content. `no_change()` trigger: never changed, never deleted.
+- `area_report_visits`: one row a visit (070's rule: opens within an hour of the last recorded one are one), `told_at`, `tell_error`.
+- `leads.prospective_seller_at`: the first send still standing of the lead's seller reports (`area_report_mark`). `site_profile.booking_url`:
+  Tim's booking link (https only, '' for none), put on sellers' reports made from then on, never on a buyer's.
+- RLS on all three tables: agents read, nobody writes; the service role has no table rights either, only the three door functions.
+- The link: https://portal.dunnerstunner.co.nz/area/<words>-<code>. `area_report_code(id)`: 14 letters and numbers of an hmac of the row's id with
+  `offer_settings.net_salt`; only its hash is kept. Changing `net_salt` would stop every area link (as it does the sales report's).
+- `area_report_sales` reads sales only through `sales_library_read('prospects', ...)`; `area_report_lines` says which are ticked, sections and
+  acreage labelled; `area_report_units` groups suburbs by `report_groups`; medians need three homes on residential sections.
+- `area_report_build` is the only maker of a copy and names every field it takes.
+- For Tim (is_agent): `agent_area_report_new(p)`, `_get(id)`, `_save(id, p)`, `_preview(id)`, `_copy(id, version)`, `_make(id)`,
+  `_sent(id, how, on)`, `_link(id, on)`, `_discard(id)` (drafts only), `agent_area_reports(contact, lead, property)`, `agent_area_suburbs()`,
+  `agent_area_booking_save(url)`. A home's fact he fills where the profile had none goes to the profile by `agent_profile_set`.
+- `agent_area_report_sent` writes a `crm_communications` row (`source` 'area_report') with its link to the person, place and lead, moves the
+  person's `last_contacted_at`, and marks a seller's lead. With `on` false it takes back all three (the last contact only if nothing came after).
+- The door's (service role only): `area_report_public_open(code, net)` (records the visit, answers the newest copy or `{ok: false}`),
+  `area_report_public_photos(code, net, tiles)`, `area_report_public_told(visit, error)`. Limits: 068's `report_hit`, kinds report_view,
+  report_bad and report_photos, counted together with the sales report's.
+- LOCK ORDER: the report's row, then lead, person and place together with nowait (8 tries, then "Busy, try again"). A visit's advisory
+  lock (`area_report_visit:<id>`) is taken alone.
+Tests: tests/area-reports-rollback.js/.sql (the live practice run reads tests/area-reports-practice.sql, built from it: rebuild after any change to
+080), tests/area-reports-race.js, tests/area-reports.test.js, area-report-page.test.js, area-report-fn.test.js.
