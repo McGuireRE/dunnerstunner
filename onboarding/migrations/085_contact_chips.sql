@@ -22,12 +22,16 @@
 --   New, Tim's (security definer, is_agent first, closed to PUBLIC and anon): agent_tap_hide, agent_tap_rename, agent_met_save,
 --     agent_met_add, agent_met_tidy, agent_met_tidied, agent_met_doubts, agent_met_about.
 --   New, internal (nobody may call them): met_no, met_name_here, met_join_take, met_person_join, met_carry, met_consent, met_answer,
---     met_lives_end.
+--     met_lives_end, met_file_ended.
 -- Review 1 (25 December 2026, onboarding/CONTACT-CHIPS-PLAN.md): anyone with no name is findable; a first name with a number that is not
 -- theirs is asked about, never joined silently; "Same person" on a meeting joins all of it or nothing; nobody archived is asked about or
 -- joined onto; a yes to updates is never recorded over a no; one Done clears every meeting of that person.
 -- Part 2 (25 December 2026): someone met living at a home who owns it now is its owner only (met_lives_end). "Edit these chips" on
 -- Comparables and the First visit needs nothing more here: agent_tap_hide and agent_tap_rename take any list.
+-- Review 2 (25 December 2026): "Same person" never leaves a home with no owner (met_person_join opens the kept record's ended link again,
+-- unless a property file ended it: then that stays, a "Potential seller" from the meeting alone goes, and the answer says so); a question
+-- from a file about someone also met joins all of them, or is refused and stays; People names a nameless person by a home they own or live
+-- in; a no to emails at an address turns a yes on the kept record into a no.
 -- Nothing here sends anything, and nothing goes to LockedOn or ActivePipe. No trigger, guard or policy on signed records is touched.
 --
 -- Locks (as 072): rows of a person already on record are taken without waiting (contact_take: 8 tries, about 2.4 s, then "Busy, try
@@ -146,12 +150,22 @@ language sql security definer set search_path = public as $$
      and exists (select 1 from public.crm_property_links w where w.contact_id = o.contact_id and w.property_id = o.property_id and w.role = 'owner' and w.is_current);
 $$;
 
+-- a property file says they no longer own this home: their ended owner link came from a file (a file's links are ended only by the file, never
+-- by Tim or a lead), or he or a lead made it and the file lists them as a former owner. Tim's own and a lead's ended links are neither
+create function public.met_file_ended(p_contact uuid, p_property uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.crm_property_links x where x.contact_id = p_contact and x.property_id = p_property and x.role = 'owner' and not x.is_current
+    and (x.source in ('property_people', 'agreement_people', 'prelisting', 'offer_signer', 'lawyer_link', 'ql_listing', 'ql_seller_lead')
+      or exists (select 1 from public.person_links f join public.property_people pp on pp.id = f.source_id where f.source = 'property_people' and f.contact_id = x.contact_id and pp.property_id = x.property_id and pp.role = 'former')));
+$$;
+
 -- how they met and their yes or no to emails, from a record being joined to the one Tim already had, before it is archived. Only what is
 -- missing there: how they met when it has none; a yes only when it was never asked and nothing on it says no. A no always, in each way
--- it can be marked: it is never lost by joining two records.
+-- it can be marked: it is never lost by joining two records. A no at an email address, or do not contact, that comes across to a record
+-- whose own answer was yes makes that answer no (review 2), so "Emails from you" never says yes beside it.
 create function public.met_carry(p_dup uuid, p_target uuid) returns void
 language plpgsql security definer set search_path = public as $$
-declare d public.crm_contacts; t public.crm_contacts;
+declare d public.crm_contacts; t public.crm_contacts; em public.crm_contact_methods;
 begin
   select * into d from public.crm_contacts where id = p_dup; select * into t from public.crm_contacts where id = p_target;
   if d.id is null or t.id is null or d.id = t.id then return; end if;
@@ -166,6 +180,15 @@ begin
   if (d.marketing_consent = 'opted_out' and t.marketing_consent <> 'opted_out') or (d.marketing_consent = 'opted_in' and t.marketing_consent = 'unknown' and not public.met_no(t.id)) then
     perform public.agent_contact_save(t.id, jsonb_build_object('consent', jsonb_build_object('state', d.marketing_consent, 'how', coalesce(d.consent_source, ''),
       'on', coalesce((d.consent_at at time zone 'Pacific/Auckland')::date::text, ''))));
+  end if;
+  select * into t from public.crm_contacts where id = p_target;
+  if t.marketing_consent = 'opted_in' then
+    select * into em from public.crm_contact_methods x where x.contact_id = d.id and x.kind = 'email' and x.opted_out_at is not null order by x.opted_out_at limit 1;
+    if em.id is not null or d.status = 'do_not_contact' then
+      perform public.agent_contact_save(t.id, jsonb_build_object('consent', jsonb_build_object('state', 'opted_out',
+        'how', left('From the record joined on ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY') || ': ' || case when em.id is not null then 'no to emails at ' || em.value else 'do not contact' end, 200),
+        'on', coalesce((em.opted_out_at at time zone 'Pacific/Auckland')::date::text, ''))));
+    end if;
   end if;
   if d.last_contacted_at is not null then update public.crm_contacts set last_contacted_at = greatest(coalesce(last_contacted_at, d.last_contacted_at), d.last_contacted_at) where id = t.id; end if;
 end $$;
@@ -281,6 +304,10 @@ begin
       perform 1 from public.crm_communication_links where contact_id = p_dup for no key update nowait;
       perform 1 from public.crm_property_links where contact_id in (p_dup, p_target) for no key update nowait;
       perform 1 from public.crm_tasks where contact_id = p_dup for no key update nowait;
+      perform 1 from public.property_people where contact_id = p_dup for no key update nowait;   -- a question from a file: the file's own rows too
+      perform 1 from public.agreement_people where contact_id = p_dup and signed_at is null for no key update nowait;
+      perform 1 from public.qa_answers where contact_id = p_dup for no key update nowait;
+      perform 1 from public.ql_listings where vendor_contact_id = p_dup for no key update nowait;
       exit;
     exception when lock_not_available then
       if i = 8 then raise exception 'Busy, try again'; end if;
@@ -295,17 +322,38 @@ end $$;
 -- each lead by lead_person_join (the one join), which brings the rest across once nothing else names the newer record: tags, notes, touches,
 -- places they own, wants, files. A question of theirs about somebody else goes too, and still waits. All of it or nothing: when something
 -- has to stay on the newer record (a property file, an agreement, an AML file) it stops, says why, and the whole answer is undone.
-create function public.met_person_join(p_dup uuid, p_target uuid) returns void
+-- p_file: the question itself came from a file, whose row has moved already, so what is left here is another one.
+-- A home the newer record owns now is theirs on the kept one too, even where that link had ended (Tim marked it no longer owned, or its lead
+-- went to someone else). Only a link a property file ended stays ended.
+-- Answers what Tim is told: file_ended (those homes), tag_off (their "Potential seller", which only meetings about those homes gave them, was
+-- not carried across) and emails_no (their yes to emails became a no).
+create function public.met_person_join(p_dup uuid, p_target uuid, p_file boolean default false) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare lid uuid; src text; pid uuid;
+declare lid uuid; src text; pid uuid; own public.crm_property_links[]; shut public.crm_property_links[]; h public.crm_property_links; k public.crm_property_links;
+  ob jsonb; ended text[] := '{}'; tg boolean := false; yes boolean; files text[] := array['property_people', 'agreement_people', 'prelisting', 'offer_signer', 'lawyer_link', 'ql_listing', 'ql_seller_lead'];
 begin
-  if p_dup is null or p_target is null or p_dup = p_target then return; end if;
+  if p_dup is null or p_target is null or p_dup = p_target then return '{}'::jsonb; end if;
   select x.source into src from public.person_links x where x.contact_id = p_dup and x.source not in ('met', 'lead', 'lead_person') order by x.created_at limit 1;
   if src is null and exists (select 1 from public.property_people x where x.contact_id = p_dup) then src := 'property_people'; end if;
   if src is null and exists (select 1 from public.aml_files x where x.contact_id = p_dup) then src := 'aml'; end if;
   if src is not null then raise exception 'The newer record %, so the two can''t be joined. Nothing has changed, and the question stays',
-    case src when 'property_people' then 'is on a property file' when 'agreement_people' then 'is on an agreement' when 'offer_signer' then 'is on an offer' when 'prelisting' then 'is on a Questions before we meet'
-      when 'lawyer_link' then 'is a lawyer on a file' when 'aml' then 'has an AML file' else 'is on The Quiet List' end; end if;
+    case when p_file and src not in ('lawyer_link', 'aml') then 'is also ' when src <> 'aml' then 'is ' else '' end || case src when 'property_people' then 'on a property file' when 'agreement_people' then 'on an agreement'
+      when 'offer_signer' then 'on an offer' when 'prelisting' then 'on a Questions before we meet' when 'lawyer_link' then 'a lawyer on a file' when 'aml' then 'has an AML file' else 'on The Quiet List' end; end if;
+  -- the homes the newer record owns now, and which of them a property file says the kept one no longer does: read before anything moves
+  own := array(select x from public.crm_property_links x where x.contact_id = p_dup and x.role = 'owner' and x.is_current order by x.created_at, x.id);
+  shut := array(select x from public.crm_property_links x where x.contact_id = p_target and x.role = 'owner' and public.met_file_ended(p_target, x.property_id)
+    and exists (select 1 from unnest(own) y where y.property_id = x.property_id and not coalesce(y.source, '') = any (files)));
+  select c.marketing_consent = 'opted_in' into yes from public.crm_contacts c where c.id = p_target;
+  if cardinality(shut) > 0 then
+    -- "Potential seller" is left behind when the kept record hasn't got it, no meeting of theirs was about any other home, and it isn't older
+    -- than those meetings (one Tim added by hand first)
+    tg := exists (select 1 from public.crm_contact_tags ct join public.crm_tags g on g.id = ct.tag_id where ct.contact_id = p_dup and lower(btrim(g.name)) = 'potential seller' and ct.created_at >=
+          (select min(m.created_at) from public.crm_communications m join public.crm_communication_links x on x.communication_id = m.id where x.contact_id = p_dup and m.met_said->>'potential_seller' = 'true'))
+      and not exists (select 1 from public.crm_contact_tags ct join public.crm_tags g on g.id = ct.tag_id where ct.contact_id = p_target and lower(btrim(g.name)) = 'potential seller')
+      and not exists (select 1 from public.crm_communications m join public.crm_communication_links x on x.communication_id = m.id where x.contact_id = p_dup and m.met_said->>'potential_seller' = 'true'
+        and not exists (select 1 from unnest(shut) y where y.property_id = x.property_id));
+    if tg then perform public.agent_person_tag(p_dup, 'Potential seller', false); end if;
+  end if;
   update public.person_links set contact_id = p_target, updated_at = now() where source = 'met' and contact_id = p_dup;
   for pid in select o.property_id from public.crm_property_links o where o.contact_id = p_dup and o.role = 'occupier' and o.is_current and o.source = 'met' loop
     if not exists (select 1 from public.crm_property_links o where o.contact_id = p_target and o.property_id = pid and o.role = 'owner' and o.is_current) then
@@ -323,12 +371,30 @@ begin
   end if;
   if (select custom->>'joined_to' from public.crm_contacts where id = p_dup) is distinct from p_target::text then
     raise exception 'Something still names the newer record, so the two can''t be joined. Nothing has changed, and the question stays'; end if;
+  foreach h in array own loop
+    select * into k from unnest(shut) y where y.property_id = h.property_id;
+    if k.id is not null then   -- a property file ended it: it stays ended, as it was, and the answer says so
+      update public.crm_property_links set is_current = false, ended_on = k.ended_on where id = k.id and is_current;
+      ended := ended || coalesce((select nullif(btrim(p.address), '') from public.properties p where p.id = h.property_id), 'that home');
+      continue;
+    end if;
+    select * into k from public.crm_property_links x where x.contact_id = p_target and x.property_id = h.property_id and x.role = 'owner';
+    if k.id is null then
+      insert into public.crm_property_links (contact_id, property_id, role, is_current, started_on, notes, source) values (p_target, h.property_id, 'owner', true, h.started_on, h.notes, h.source);
+    elsif not k.is_current then
+      -- a lead's old link becomes the one Tim was told about, so it is his to change and never reads as being on that lead again
+      ob := public.contact_own_state(k.id);
+      update public.crm_property_links set is_current = true, ended_on = null, notes = coalesce(notes, h.notes), source = case when source = 'lead' and h.source = 'relab_tim' then h.source else source end where id = k.id;
+      perform public.contact_change_put(p_target, 'owns_add', k.id, 'What they own changed: ' || public.contact_lbl((select p.address from public.properties p where p.id = h.property_id)), ob, public.contact_own_state(k.id));
+    end if;
+  end loop;
   perform public.met_lives_end(p_target);   -- living there on one record, owning it on the other: the owner
   -- the questions left: one between these two is answered; one that asked about the newer record asks about the kept one now
   update public.person_links set matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now()
    where contact_id = p_target and doubt is not null and doubt_contact_id in (p_dup, p_target);
   update public.person_links set doubt_contact_id = p_target, updated_at = now() where doubt_contact_id = p_dup and doubt is not null and contact_id <> p_target;
   perform public.met_carry(p_dup, p_target);
+  return jsonb_build_object('file_ended', to_jsonb(ended), 'tag_off', tg, 'emails_no', yes and (select c.marketing_consent = 'opted_out' from public.crm_contacts c where c.id = p_target));
 end $$;
 
 CREATE OR REPLACE FUNCTION public.agent_person_link_resolve(p_link uuid, p_same boolean)
@@ -338,7 +404,7 @@ CREATE OR REPLACE FUNCTION public.agent_person_link_resolve(p_link uuid, p_same 
  SET search_path TO 'public'
 AS $function$
 declare l public.person_links; target uuid;
-  mt boolean := false;   -- 085
+  mt boolean := false; said jsonb;   -- 085
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   select * into l from public.person_links where id = p_link for update;
@@ -347,7 +413,7 @@ begin
   if p_same then
     target := l.doubt_contact_id;
     if target is null then raise exception 'There is no other person to join this to'; end if;
-    mt := l.source = 'met' or (l.source in ('lead', 'lead_person') and exists (select 1 from public.crm_communication_links x join public.crm_communications m on m.id = x.communication_id where x.contact_id = l.contact_id and m.met is not null));   -- 085: about someone saved from a meeting: all of them is joined, or nothing is
+    mt := l.source = 'met' or exists (select 1 from public.crm_communication_links x join public.crm_communications m on m.id = x.communication_id where x.contact_id = l.contact_id and m.met is not null);   -- 085: about someone saved from a meeting, wherever the question came from: all of them is joined, or nothing is
     if mt then perform public.met_join_take(l.contact_id, target); end if;   -- 085: taken without waiting; an archived record is refused
     update public.person_links set contact_id = target, matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where id = l.id;
     insert into public.crm_contact_methods (contact_id, kind, label, value, value_norm, is_primary, opted_out_at, bounced_at, source, got, found_where, found_on)
@@ -359,9 +425,10 @@ begin
     elsif l.source = 'prelisting' then update public.qa_answers set contact_id = target where source = 'questionnaire' and source_ref = l.source_id and contact_id is not distinct from l.contact_id;
     elsif l.source = 'ql_seller_lead' then update public.qa_answers set contact_id = target where source = 'quiet_list_seller_form' and source_ref = l.source_id and contact_id is not distinct from l.contact_id;
     elsif l.source in ('lead', 'lead_person') and not mt then perform public.lead_person_join(case when l.source = 'lead' then l.source_id else (select x.lead_id from public.lead_people x where x.id = l.source_id) end, l.contact_id, target);   -- 061, 085: not mt
-    elsif mt then perform public.met_person_join(l.contact_id, target);   -- 085
     end if;
-    if l.property_id is not null and l.role is not null then
+    if mt then said := public.met_person_join(l.contact_id, target, l.source not in ('met', 'lead', 'lead_person')); end if;   -- 085
+    if l.property_id is not null and l.role is not null   -- 085: the line below
+      and not (mt and l.source in ('lead', 'lead_person') and l.role = 'owner') then   -- 085: met_person_join has done their homes, and never opens a link a file ended
       insert into public.crm_property_links (contact_id, property_id, role, is_current, started_on, source) values (target, l.property_id, l.role, true, current_date, l.source)
       on conflict (contact_id, property_id, role) do update set is_current = true, ended_on = null;
       if not exists (select 1 from public.person_links x where x.contact_id = l.contact_id and x.property_id = l.property_id and x.role = l.role) then
@@ -376,6 +443,7 @@ begin
   else
     update public.person_links set matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where id = l.id;
   end if;
+  if mt then return (select to_jsonb(x) from public.person_links x where x.id = l.id) || jsonb_build_object('said', said); end if;   -- 085: with what the join has to tell him
   return (select to_jsonb(x) from public.person_links x where x.id = l.id);
 end $function$;
 
@@ -406,7 +474,7 @@ begin
   return (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'name', coalesce(nullif(c.display_name, ''), c.legal_name, c.preferred_name, ''), 'legal_name', c.legal_name, 'preferred_name', c.preferred_name,
       'relationship', c.relationship, 'temperature', c.temperature)   -- 085
       || case when coalesce(nullif(btrim(c.display_name), ''), nullif(btrim(c.legal_name), ''), nullif(btrim(c.preferred_name), '')) is null then jsonb_build_object('how', c.how_met, 'met_on', c.met_on,   -- 085: with no name, what he can know them by
-           'place', coalesce((select p.address from public.crm_property_links x join public.properties p on p.id = x.property_id where x.contact_id = c.id and x.is_current and p.address <> '' and not public.property_is_removed(p.id) order by x.created_at desc limit 1),   -- 085
+           'place', coalesce((select p.address from public.crm_property_links x join public.properties p on p.id = x.property_id where x.contact_id = c.id and x.is_current and x.role in ('owner', 'occupier') and p.address <> '' and not public.property_is_removed(p.id) order by x.created_at desc limit 1),   -- 085
              (select m.met->>'place' from public.crm_communication_links x join public.crm_communications m on m.id = x.communication_id where x.contact_id = c.id and m.met->>'place' <> '' order by m.occurred_at desc limit 1)),   -- 085
            'number', (select m.value from public.crm_contact_methods m where m.contact_id = c.id order by (m.kind in ('mobile', 'phone')) desc, m.is_primary desc, m.created_at limit 1)) else '{}'::jsonb end   -- 085
       order by lower(c.display_name), c.id), '[]'::jsonb)   -- 085
@@ -499,7 +567,7 @@ language plpgsql security definer set search_path = public as $$
 declare ck text := nullif(btrim(coalesce(p->>'client_key', '')), ''); tid uuid; ts timestamptz := now(); d date;
   how text; who text; nm text; ph text; nt text; ad text; pl text; rk text; rn text; sit text[] := '{}'; t text; v text; hk text; ch text; dir text;
   might boolean; owns boolean; pid uuid; lid uuid; cid uuid; mb text; dbt text; dc uuid; r jsonb; isnew boolean := false; c public.crm_contacts; ex public.crm_property_links; lk uuid; ob jsonb;
-  hn text; cons text; pot boolean := false; kf boolean := false; clash text; oth uuid; said jsonb;
+  hn text; cons text; pot boolean := false; kf boolean := false; clash text; oth uuid; said jsonb; shut boolean := false;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if jsonb_typeof(p) is distinct from 'object' then raise exception 'Nothing to save'; end if;
@@ -630,16 +698,18 @@ begin
   -- ── where they live: they own it (a potential seller, not a lead), or they only live there. Never a timeline, a lead or a file ──
   -- a home they said they own, known only by its suburb, makes them a potential seller all the same (Tim, 17 December: "if they own a
   -- property, one day they will sell"), with no property made
-  pot := owns and not might and (pid is not null or pl <> '');
+  -- (review 2) unless a property file says they no longer own it: that stays, and the answer says so
+  shut := owns and not might and pid is not null and public.met_file_ended(cid, pid);
+  pot := owns and not might and (pid is not null or pl <> '') and not shut;
   if pid is not null and not might then
     select * into ex from public.crm_property_links z where z.contact_id = cid and z.property_id = pid and z.role = 'owner';
     if owns then
-      if ex.id is null or not ex.is_current then
+      if (ex.id is null or not ex.is_current) and not shut then
         ob := case when ex.id is null then '{}'::jsonb else public.contact_own_state(ex.id) end;
-        -- as agent_contact_owns: only a link he typed himself is opened again; one a property file ended stays ended
+        -- one he ended himself, or a lead's from when the lead was theirs, is opened again as his; one a property file ended stays ended
         insert into public.crm_property_links as y (contact_id, property_id, role, is_current, notes, source)
         values (cid, pid, 'owner', true, 'Told you when you met, ' || to_char(d, 'FMDD Mon YYYY'), 'relab_tim')
-        on conflict (contact_id, property_id, role) do update set is_current = case when y.source = 'relab_tim' then true else y.is_current end, ended_on = case when y.source = 'relab_tim' then null else y.ended_on end
+        on conflict (contact_id, property_id, role) do update set is_current = true, ended_on = null, notes = coalesce(y.notes, excluded.notes), source = case when y.source = 'lead' then excluded.source else y.source end
         returning id into lk;
         if public.contact_own_state(lk) is distinct from ob then
           perform public.contact_change_put(cid, 'owns_add', lk, case when ex.id is null then 'Owns: ' else 'What they own changed: ' end || public.contact_lbl((select address from public.properties where id = pid)), ob, public.contact_own_state(lk));
@@ -665,7 +735,7 @@ begin
   if exists (select 1 from unnest(sit) z where lower(z) = 'happy to get updates') then cons := public.met_consent(cid, dc, how, d); end if;
 
   -- what the save has to tell him, kept with the touch so the same meeting sent again says the same. onto: the record he already had
-  said := jsonb_build_object('consent', cons, 'potential_seller', pot, 'kept_found', kf, 'new_person', isnew, 'onto', case when not isnew then (select coalesce(nullif(btrim(x.legal_name), ''), nullif(btrim(x.display_name), ''), x.preferred_name, '') from public.crm_contacts x where x.id = cid) end);
+  said := jsonb_build_object('consent', cons, 'potential_seller', pot, 'kept_found', kf, 'new_person', isnew, 'file_ended', case when shut then (select jsonb_build_array(q.address) from public.properties q where q.id = pid) else '[]'::jsonb end, 'onto', case when not isnew then (select coalesce(nullif(btrim(x.legal_name), ''), nullif(btrim(x.display_name), ''), x.preferred_name, '') from public.crm_contacts x where x.id = cid) end);
   update public.crm_communications set met_said = said where id = tid;
   return public.met_answer(tid) || jsonb_build_object('already_saved', false);
   exception when unique_violation then
@@ -781,4 +851,4 @@ revoke all on function public.agent_tap_hide(text, text, boolean), public.agent_
   public.agent_met_tidied(uuid, boolean), public.agent_met_doubts(uuid), public.agent_met_about(uuid) from public, anon;
 grant execute on function public.agent_tap_hide(text, text, boolean), public.agent_tap_rename(text, text, text), public.agent_met_save(jsonb), public.agent_met_add(uuid, jsonb), public.agent_met_tidy(),
   public.agent_met_tidied(uuid, boolean), public.agent_met_doubts(uuid), public.agent_met_about(uuid) to authenticated;
-revoke all on function public.met_no(uuid), public.met_name_here(text, uuid, text), public.met_carry(uuid, uuid), public.met_join_take(uuid, uuid), public.met_person_join(uuid, uuid), public.met_consent(uuid, uuid, text, date), public.met_answer(uuid), public.met_lives_end(uuid) from public, anon, authenticated;
+revoke all on function public.met_no(uuid), public.met_name_here(text, uuid, text), public.met_carry(uuid, uuid), public.met_join_take(uuid, uuid), public.met_person_join(uuid, uuid, boolean), public.met_file_ended(uuid, uuid), public.met_consent(uuid, uuid, text, date), public.met_answer(uuid), public.met_lives_end(uuid) from public, anon, authenticated;

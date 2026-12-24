@@ -11,7 +11,10 @@
 //            deadlock; the meeting says "Busy, try again" with nothing kept, the other lands, and the meeting then lands with the same key.
 //   two      (review 1) one name at one address with two different numbers at once: two people, and the second asks.
 //   join     (review 1) "Same person" while a session holds the newer record's lead and then wants the person: no deadlock, both land.
-// Control: "join" with met_join_take put back to waiting locks deadlocks.
+//   file     (review 2) "Same person" on a property file's question about someone also met, while the file is saving that person's row (it
+//            holds the row, then its trigger wants the question): no deadlock; the file saves, the answer says "Busy, try again" with nothing moved
+//            and the question still there, and the next tap joins them.
+// Controls: "join" and "file" with met_join_take put back to waiting locks deadlock.
 // Control (to show the test sees a deadlock when there is one): "order" with contact_take put back to a plain waiting lock deadlocks.
 // Makes a scratch database from the stand-in (SR_TEMPLATE, default cc078: tests/contact-chips-standin.sql says how it is built), applies
 // 085, then invented rows (Rcbrace names, 021 000 08xx numbers). Nothing is sent.
@@ -46,7 +49,7 @@ const J = r => { try { return JSON.parse(last(r)); } catch (_) { return {}; } };
     const END = "  return public.met_answer(tid) || jsonb_build_object('already_saved', false);";
     await copyFn('public.agent_met_save(jsonb)', 'rc_met_slow', [[END, '  perform pg_sleep(0.8);\n' + END]]);
     await copyFn('public.agent_met_save(jsonb)', 'rc_met_ctl', [['perform public.contact_take(cid, false);', 'perform 1 from public.crm_contacts where id = cid for update;']]);
-    await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rc_resolve_slow', [['  return (select to_jsonb(x) from public.person_links x where x.id = l.id);', '  perform pg_sleep(0.8);\n  return (select to_jsonb(x) from public.person_links x where x.id = l.id);']]);
+    await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rc_resolve_slow', [['  if mt then return (select', '  perform pg_sleep(0.8);\n  if mt then return (select']]);
 
     // ── one key, twice at once ──
     let p = { client_key: 'rc-race-key-1', how: 'Door knock', who: 'Neighbour', name: 'Rcbrace One', address: '1 Rcbrace Street, Rbvale', phone: '021 000 0801' };
@@ -94,6 +97,21 @@ const J = r => { try { return JSON.parse(last(r)); } catch (_) { return {}; } };
       if (fn === 'rc_resolve_ctl') { ok(dl(rs), 'control join: the deadlock is seen: ' + JSON.stringify(rec)); out.controls.push(rec); continue; }
       rec.after = await q1(`select (select archived_at is not null from public.crm_contacts where id = '${b.contact_id}') || '|' || (select contact_id = '${a.contact_id}' from public.leads where id = '${lead}')`);
       ok(!dl(rs) && !rs[0].c && !rs[1].c && rec.after === 'true|true', 'join against a lead screen: ' + JSON.stringify(rec)); out.cases.push(rec);
+    }
+
+    // ── "Same person" on a file's question about someone also met, while the file saves their row (review 2) ──
+    for (const [fn, k] of [['agent_person_link_resolve', '1'], ['rc_resolve_ctl', '2']]) {
+      const pids = (await q1(`insert into public.properties (address) values ('${k}0 Rcbrace Road, Rbvale'), ('${k}1 Rcbrace Road, Rbvale') returning id`)).split('\n');
+      const pp = (pid, name) => q1(`insert into public.property_people (property_id, legal_name, email, role, position) values ('${pid}', '${name}', 'rcbfile${k}@example.test', 'owner', 1) returning id || ' ' || contact_id`);
+      const [, a] = (await pp(pids[0], 'Rcbfile Rbkept' + k)).split(' '), [row, b] = (await pp(pids[1], 'Rcbnewer Rbmet' + k)).split(' ');
+      const link = await q1(`select id from public.person_links where source = 'property_people' and source_id = '${row}' and doubt_contact_id = '${a}'`), m1 = J(await psql(met('agent_met_save', { how: 'Door knock', who: 'Neighbour', name: 'Rcbnewer Rbmet' + k, property_id: pids[1] })));
+      const other = `begin; select 1 from public.property_people where id = '${row}' for update; select pg_sleep(0.8); update public.property_people set phone = '03 000 084${k}' where id = '${row}'; commit; select 'other saved';`;
+      rs = await race(other, `${AGENT} select public.${fn}('${link}', true)->>'contact_id';`);
+      rec = { case: 'join against the file', fn, met_on_it: m1.contact_id === b, other: res(rs[0]), mine: res(rs[1]) };
+      if (fn === 'rc_resolve_ctl') { ok(dl(rs), 'control file: the deadlock is seen: ' + JSON.stringify(rec)); out.controls.push(rec); continue; }
+      const after = () => q1(`select (select archived_at is not null from public.crm_contacts where id = '${b}') || '|' || (select contact_id = '${a}' and phone = '03 000 084${k}' from public.property_people where id = '${row}') || '|' || (select count(*) from public.person_links where contact_id = '${b}')`);
+      rec.after = [await after()]; const again = await psql(`${AGENT} select public.${fn}('${link}', true)->>'contact_id';`); rec.after.push(await after());
+      ok(!dl(rs) && !rs[0].c && /Busy, try again/.test(rs[1].e) && !again.c && rec.met_on_it && rec.after[0] === 'false|false|2' && rec.after[1] === 'true|true|0', 'join against the file: ' + JSON.stringify(rec)); out.cases.push(rec);
     }
 
     // ── the person first, then the address, against a meeting that has the address first ──
