@@ -1,0 +1,68 @@
+// Race test for migration 100 (the Diary), on a LOCAL PostgreSQL stand-in only (never the live project). Real sessions at the same moment.
+//   a   the phone sends one note twice at once: one entry, the same answer to both.
+//   b   a note about a person while Tim is saying "Same person" and joining them to another: no deadlock, and the note is on the kept person.
+//   c   a note with a next step while Tim changes that lead's next step: no deadlock, neither step written over the other.
+//   d   two notes about the same two people and place, tagged in opposite orders: no deadlock, both kept.
+//   e   the AI's version saved while Tim adds an answer: it is refused, never kept as if it knew.
+//   f   a person deleted while a note about them is being saved: the note is kept, and says the file was removed.
+//   g   Tim fixes an entry's tags while the person on it is being joined: no deadlock.
+// Control: a without the key's lock must fail, so the test sees it when there is one.
+// Makes a scratch database from the stand-in (SR_TEMPLATE, default tx078: the chain to 078), applies 100, then invented people (Rbd names).
+// Run: node onboarding/tests/diary-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js). Named .js, not .test.js, so
+// run-all.js doesn't run it (it needs PostgreSQL).
+const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
+const T = process.env.SR_TEMPLATE || 'tx078', DB = 'diaryrace_' + process.pid;
+const cmd = (v, d) => (process.env[v] || d).split(' ');
+const [P0, ...PA] = cmd('SR_PSQL', 'sudo -u postgres psql'), [C0, ...CA] = cmd('SR_CREATEDB', 'sudo -u postgres createdb'), [D0, ...DA] = cmd('SR_DROPDB', 'sudo -u postgres dropdb');
+const psql = sql => new Promise(res => { const p = spawn(P0, [...PA, '-d', DB, '-Atq', '-v', 'ON_ERROR_STOP=1', '-f', '-'], { cwd: '/tmp' }); let o = '', e = ''; p.stdout.on('data', d => o += d); p.stderr.on('data', d => e += d); p.on('close', c => res({ c, o: o.trim(), e: e.trim() })); p.stdin.end(sql); });
+const errs = [], out = {}, ok = (c, m) => { if (!c) errs.push(m); };
+const race = async (...sqls) => { const ps = []; for (const s of sqls) { ps.push(psql(s)); await new Promise(r => setTimeout(r, 250)); } return Promise.all(ps); };
+const one = async sql => { const r = await psql(sql); if (r.c) throw new Error(sql.slice(0, 200) + ': ' + r.e); return r.o; };
+const ME = `select set_config('request.jwt.claims', json_build_object('email', (select email from public.agents order by created_at limit 1), 'role', 'authenticated')::text, true) \\g /dev/null\n`;
+const tx = (...s) => 'begin;\n' + ME + s.join('\n') + '\ncommit;\n';
+const add = (key, words, tags, more, fn) => `select public.${fn || 'agent_diary_add'}(jsonb_build_object('client_key', '${key}', 'channel', 'call', 'words', '${words}', 'tags', '${JSON.stringify(tags)}'::jsonb) || '${JSON.stringify(more || {})}'::jsonb)->>'id';`;
+const id = () => require('crypto').randomUUID(), person = async n => one(`insert into public.crm_contacts (kind, display_name, legal_name) values ('person', '${n}', '${n}') returning id;`);
+const clean = (rs, m) => { rs.forEach((r, i) => ok(!r.c, `${m}: session ${i + 1} failed: ${r.e.slice(0, 300)}`)); };
+const HOLD = 'select pg_sleep(0.8) \\g /dev/null';
+
+(async () => {
+  execFileSync(C0, [...CA, '-T', T, DB], { cwd: '/tmp' });
+  try {
+    const m = await psql('begin;' + fs.readFileSync(path.join(__dirname, '..', 'migrations', '100_diary.sql'), 'utf8') + ';commit;');
+    if (m.c) throw new Error('100 did not apply: ' + m.e);
+    const mary = await person('Rbd Mary'), dup = await person('Rbd Mary S'), ned = await person('Rbd Ned'), pid = await one(`insert into public.properties (address) values ('1 Rbd Road') returning id;`);
+    const lead = await one(`insert into public.leads (kind, place, property_id, contact_id) values ('seller', '1 Rbd Road', '${pid}', '${mary}') returning id;`);
+    const P = i => ({ kind: 'person', id: i }), pl = { kind: 'property', id: pid }, L = { kind: 'lead', id: lead };
+    // a
+    let k = id(), r = await race(tx(add(k, 'Rbd a', [P(mary)]), HOLD), tx(add(k, 'Rbd a', [P(mary)])));
+    clean(r, 'a'); ok(r[0].o && r[0].o === r[1].o && await one(`select count(*) from public.crm_communications where client_key = '${k}';`) === '1', 'a: one entry, one answer: ' + JSON.stringify(r)); out.a = 'one entry';
+    let def = await one(`select pg_get_functiondef('public.agent_diary_add(jsonb)'::regprocedure);`); const lock = "perform pg_advisory_xact_lock(hashtext('diary:' || k));";
+    if (def.split(lock).length !== 2) throw new Error('the lock was not found once');
+    await one(def.replace('public.agent_diary_add(', 'public.rbd_add_nolock(').replace(lock, '') + ';');
+    k = id(); r = await race(tx(add(k, 'Rbd a2', [], {}, 'rbd_add_nolock'), HOLD), tx(add(k, 'Rbd a2', [], {}, 'rbd_add_nolock')));
+    ok(r.some(x => x.c), 'control a: without the lock it should fail'); out.control = r.some(x => x.c) ? 'seen' : 'NOT SEEN';
+    // b
+    r = await race(tx(`select public.lead_person_join('${lead}', '${dup}', '${mary}') \\g /dev/null`, HOLD, `update public.crm_contacts set archived_at = now() where id = '${dup}';`), tx(add(id(), 'Rbd b', [P(dup)])));
+    clean(r, 'b'); ok(await one(`select string_agg(x.contact_id::text, ',') from public.crm_communications m join public.crm_communication_links x on x.communication_id = m.id where m.summary = 'Rbd b';`) === mary, 'b: the note is on the kept person'); out.b = 'on the kept person';
+    // c
+    r = await race(tx(`select public.agent_lead_step('${lead}', '{"title":"Rbd his step","due_on":"2027-01-05"}') \\g /dev/null`, HOLD), tx(add(id(), 'Rbd c', [L, P(mary)], { step: { title: 'Rbd note step', due_on: '2027-01-06' } })));
+    clean(r, 'c'); ok(await one(`select string_agg(title || ':' || (lead_id is not null), ',' order by title) from public.crm_tasks where done_at is null and title like 'Rbd%';`) === 'Rbd his step:true,Rbd note step:false', 'c: both steps kept'); out.c = 'both steps kept';
+    // d
+    r = await race(tx(add(id(), 'Rbd d1', [P(mary), P(ned), pl, L]), HOLD), tx(add(id(), 'Rbd d2', [L, pl, P(ned), P(mary)]), HOLD));
+    clean(r, 'd'); ok(await one(`select count(*) from public.crm_communications where summary like 'Rbd d%';`) === '2', 'd: both kept'); out.d = 'both kept';
+    // e
+    const e1 = await one(tx(add(id(), 'Rbd e', [P(mary)]))), basis = await one(`select public.diary_basis('${e1}');`);
+    r = await race(tx(`select public.agent_diary_answer('${e1}', '${id()}', '[{"question":"Q","answer":"Rbd more"}]') \\g /dev/null`, HOLD), tx(`select public.diary_account_save('${e1}', '${basis}', 'Old', '[]', '[]', 'm');`));
+    ok(!r[0].c && r[1].c && /changed while this was being written/.test(r[1].e) && await one('select count(*) from public.diary_accounts;') === '0', 'e: refused: ' + r[1].e); out.e = 'refused';
+    // f
+    const gone = await person('Rbd Gone');
+    r = await race(tx(`delete from public.crm_contacts where id = '${gone}';`, HOLD), tx(add(id(), 'Rbd f', [{ ...P(gone), label: 'Rbd Gone' }])));
+    clean(r, 'f'); ok(/Rbd Gone/.test(await one(`select string_agg(x.gone::text, ',') from public.crm_communications m join public.crm_communication_links x on x.communication_id = m.id where m.summary = 'Rbd f';`)), 'f: kept, and says removed'); out.f = 'kept, says removed';
+    // g
+    const dup2 = await person('Rbd Ned S'), e2 = await one(tx(add(id(), 'Rbd g', [P(dup2), pl])));
+    r = await race(tx(`select public.lead_person_join('${lead}', '${dup2}', '${ned}') \\g /dev/null`, HOLD, `update public.crm_contacts set archived_at = now() where id = '${dup2}';`), tx(`select public.agent_diary_tags('${e2}', '${JSON.stringify([P(dup2), P(mary)])}') \\g /dev/null`));
+    clean(r, 'g'); const g = await one(`select string_agg(contact_id::text, ',' order by contact_id::text) from public.crm_communication_links where communication_id = '${e2}';`);
+    ok(g === [mary, ned].sort().join(), 'g: the fixed tags name the kept person: ' + g); out.g = 'names the kept person';
+  } finally { execFileSync(D0, [...DA, '--force', DB], { cwd: '/tmp' }); }
+  console.log(JSON.stringify({ ...out, errs }, null, 1)); process.exit(errs.length ? 1 : 0);
+})().catch(e => { console.log(String(e && e.stack || e)); process.exit(1); });

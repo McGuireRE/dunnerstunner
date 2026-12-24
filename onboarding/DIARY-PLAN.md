@@ -1,0 +1,67 @@
+# The Diary, passes 1 and 2: build brief
+
+Technical notes only. The plan is Tim's central build plan (its "Diary" section). Tim, 25 December 2026, 7:58am: "Yes to 1 2 3 4 6. No to 5."
+That approves the look, a Diary tab beside Home with "Write a note" on every person, property and lead, talking through the phone keyboard's
+own microphone (no recording is made or kept), entries that stay when a person or place is removed, and passes 1 and 2 built together.
+Not in this build: reports, the seal and sharing (pass 3), and a first visit filing an entry by itself.
+
+## Rules that never bend
+- His original words are locked, with when it happened and when it was recorded. Nobody can change them. A correction is a new entry.
+- The AI never adds a fact. A gap is a question or a line that says it isn't recorded. Nothing the AI writes counts until he approves it.
+- Short notes file as written: never make him answer anything. Every question can be skipped.
+- Personal matters sit apart, never mentioned in the account, the list or the search.
+- Tim only. Nothing is shared, emailed, or sent to LockedOn or ActivePipe.
+
+## Database: migrations/100_diary.sql (a holding number)
+An entry is a `crm_communications` row; its tags are `crm_communication_links`. The header of the migration says the rest. The page calls:
+- `agent_diary_add(p)`: client_key, channel, direction, `at` (a time) or `on` (YYYY-MM-DD, a day with no time), phone_at, words, source
+  (diary, person, property, lead), corrects, tags [{kind, id, label}], files [the client keys its photos are filed under], step {title, due_on}.
+  Safe to send twice. Answers the full entry.
+- `agent_diary_get(p_id)`, `agent_diary_list(p)`: q, filter (calls, in_person, to_approve), person, property, lead, before {at, id}, limit.
+  The list answers {entries, more, to_approve}.
+- `agent_diary_tags(p_id, p_tags)`, `agent_diary_answer(p_id, p_batch, p_items)`, `agent_diary_personal(p_id, p_key, p_body)`.
+- `agent_diary_account_edit(p_id, p_from, p_body)`, `agent_diary_account_approve(p_account)`.
+- `agent_diary_steps()`, `agent_diary_step_done(p_task)`: next steps from the diary that no lead is carrying.
+An entry: id, channel, direction, words, happened_at, day_only, recorded_at, phone_at, days_late, pre_diary, corrects, source, tags [{kind, id,
+label, removed}], corrections, files [{key, id, ...}, id null while still on the phone], step, to_approve, approved_at; and in full: answers
+[{question, answer, at}], versions [{id, version, made_by, body, gaps, flags, made_at, approved_at, stale}] newest first, personal, tag_changes.
+
+## AI: doc-prefill modes (fn/diary_ai_handler.ts)
+`{mode: 'diary_questions', entry_id}` answers {ok, questions: [text]}. `{mode: 'diary_account', entry_id}` saves a version and answers {ok,
+account_id}; read the entry again to show it. Not ok: {ok: false, reason, message}, and the message is shown as it is.
+
+## Screens (the approved drawings: project files diary/storyboard.html and diary/pictures)
+New engine `onboarding/src/diary-core.js`, pure functions (no page, no network), added to build.py like the other *-core.js files:
+chips and labels, happened and recorded wording, days-late wording, tag suggestions from his words, when to offer the questions.
+1. Diary tab (`/diary`): footer order Home, Diary, Properties, People, Leads, Appraisals. The list by day, newest first; search; filters
+   Everything, Calls, In person, To approve (with its count); "+ New entry"; more on scrolling or a button. Entries still on the phone show on
+   top, marked "On this phone, not sent yet".
+2. Add a note (`/diary/new`, with ?person=, ?property=, ?lead= or ?corrects=): the words box first; How chips Call, In person, Text, Email, Open
+   home, Door knock, Letter, Note to self; When chips Just now, Earlier today, Another day; a photo; a next step with its day. "Just now" is a
+   time. "Earlier today" and "Another day" are a day with an optional time: with no time given, none is ever shown or guessed.
+3. Who and where: suggested tags from his words (people, properties and leads already loaded, matched by name or address), each to be tapped on;
+   the ones he came from are on already; search for others. One button, "Save and lock". A photo needs a person or a property to sit with.
+4. Saved entry (`/diary/<id>`): the locked words exactly as typed (line breaks kept, escaped), Happened, Recorded, "Recorded N days later",
+   and when the phone saved it if that was over ten minutes before it arrived. "Add a correction", "Fix the tags". Corrections listed under it. A
+   removed record's tag is not a link and says "file removed".
+5. Person, property and lead pages: the Diary takes the place of Touches: the one-tap chips stay, plus "Write a note". Old touches say "From before
+   the diary". The portal's own logs (emails, opens, signings) stay in their own lists.
+6. Longer talks: 40 words or more, or he taps "Fill the gaps": "A few gaps", one question at a time or all on one page as drawn, each with a
+   Skip, and "Skip all". Never opens by itself in front of a short note.
+7. Account to approve: "Write it up", the tidied text, "Not recorded: ..." lines, what to check beside it, his locked words under it, "Personal,
+   kept apart", Edit and Approve. Earlier versions can be opened. Stale (he added words since): say so, offer "Write it up again".
+8. Home, Needs you: accounts to approve (one line with the count) and diary steps due, each ticked off there.
+
+No signal: extend quick capture's queue (the `mre-capture` store), never a second one. An entry is put in the queue first, then sent, so words
+are never lost: the box is cleared only once the queue has it. The draft being typed is kept on the phone too. Sent oldest first; one that is
+refused stays, with the reason, and can be opened, put right and sent again; it is never dropped by itself. Photos go through the existing
+uploader after the entry, under the keys the entry already lists. Signing out must not send one person's queue as another.
+
+## Tests
+`diary-core.test.js`, `diary.test.js`, `diary-no-signal.test.js`, `diary-account.test.js`, `diary-fn.test.js`; the mock answers the functions above
+with the same rules (locked words, same key twice, refusals in the same words). Existing tests that check touches or the footer are updated, never
+weakened. Local database: `diary-rollback.js` (practice run) and `diary-race.js`.
+
+## Go-live
+Not before portal security is live. Migration first, then the page, then doc-prefill (verify_jwt true, as now). Undo: put the page and
+doc-prefill back; leave the tables (entries stay readable as touches on the person and lead pages).
