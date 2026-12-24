@@ -91,12 +91,8 @@ begin
     where kind = p_kind and run_id = p_run and attempt = p_attempt and finished_at is null;
   if not found then raise exception 'No such run is open'; end if;
   -- a good run settles its own alert, so Needs you never shows a problem that has passed
-  if p_ok then
-    update public.copy_alerts set seen_at = now(), seen_by = 'a later run worked' where kind = p_kind and seen_at is null;
-    if p_kind = 'copy' and p_keeper_ok then
-      update public.copy_alerts set seen_at = now(), seen_by = 'a later run worked' where kind = 'keeper' and seen_at is null;
-    end if;
-  end if;
+  if p_ok then update public.copy_alerts set seen_at = now(), seen_by = 'a later run worked' where kind = p_kind and seen_at is null; end if;
+  if p_kind = 'copy' and p_keeper_ok then update public.copy_alerts set seen_at = now(), seen_by = 'a later run worked' where kind = 'keeper' and seen_at is null; end if;
 end $$;
 
 -- ═══════════════ the morning check ═══════════════
@@ -113,7 +109,7 @@ begin
   if nz::time < '09:00' or nz::time >= '20:00' then return false; end if;
   select min(finished_at), max(finished_at) into first_good, last_good from public.copy_runs where kind = 'copy' and ok;
   if first_good is null then return false; end if;
-  select keeper_ok into keeper from public.copy_runs where kind = 'copy' and ok order by finished_at desc limit 1;
+  select keeper_ok into keeper from public.copy_runs where kind = 'copy' and keeper_ok is not null order by finished_at desc limit 1;   -- said on a night with a problem file too
   select max(finished_at) into last_test from public.copy_runs where kind = 'test' and ok;
   select not ok into test_failed from public.copy_runs where kind = 'test' and ok is not null order by finished_at desc limit 1;
   if last_good < midnight then wrong := wrong || 'copy'::text; end if;

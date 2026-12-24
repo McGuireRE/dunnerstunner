@@ -108,6 +108,8 @@ begin
   update public.copy_runs set finished_at = midnight + interval '26 hours' where run_id = 2;
   perform public.copy_watch_check(morning + interval '1 day');
   out := out || 'the clean-up in Auckland has stopped: ' || exists (select 1 from public.copy_alerts where seen_at is null and kind = 'keeper') || '; ';
+  perform public.copy_open('copy', 4, 1, ver); perform public.copy_finish('copy', 4, 1, false, true, '{}');
+  out := out || 'it is settled once it reports again, even on a night with a problem file: ' || (not exists (select 1 from public.copy_alerts where seen_at is null and kind = 'keeper')) || '; ';
   delete from public.copy_alerts where true;
   update public.copy_runs set keeper_ok = true, finished_at = morning + interval '36 days' - interval '7 hours' where run_id = 2 and attempt = 2;
   perform public.copy_watch_check(morning + interval '36 days');

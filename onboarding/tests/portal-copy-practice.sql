@@ -95,12 +95,8 @@ begin
   update public.copy_runs set finished_at = now(), ok = p_ok, keeper_ok = p_keeper_ok, detail = coalesce(p_detail, '{}'::jsonb)
     where kind = p_kind and run_id = p_run and attempt = p_attempt and finished_at is null;
   if not found then raise exception 'No such run is open'; end if;
-  if p_ok then
-    update public.copy_alerts set seen_at = now(), seen_by = 'a later run worked' where kind = p_kind and seen_at is null;
-    if p_kind = 'copy' and p_keeper_ok then
-      update public.copy_alerts set seen_at = now(), seen_by = 'a later run worked' where kind = 'keeper' and seen_at is null;
-    end if;
-  end if;
+  if p_ok then update public.copy_alerts set seen_at = now(), seen_by = 'a later run worked' where kind = p_kind and seen_at is null; end if;
+  if p_kind = 'copy' and p_keeper_ok then update public.copy_alerts set seen_at = now(), seen_by = 'a later run worked' where kind = 'keeper' and seen_at is null; end if;
 end $$;
 
 create function public.copy_watch_check(p_now timestamptz default now()) returns boolean
@@ -114,7 +110,7 @@ begin
   if nz::time < '09:00' or nz::time >= '20:00' then return false; end if;
   select min(finished_at), max(finished_at) into first_good, last_good from public.copy_runs where kind = 'copy' and ok;
   if first_good is null then return false; end if;
-  select keeper_ok into keeper from public.copy_runs where kind = 'copy' and ok order by finished_at desc limit 1;
+  select keeper_ok into keeper from public.copy_runs where kind = 'copy' and keeper_ok is not null order by finished_at desc limit 1;   -- said on a night with a problem file too
   select max(finished_at) into last_test from public.copy_runs where kind = 'test' and ok;
   select not ok into test_failed from public.copy_runs where kind = 'test' and ok is not null order by finished_at desc limit 1;
   if last_good < midnight then wrong := wrong || 'copy'::text; end if;
@@ -255,6 +251,8 @@ perform cron.schedule('portal-copy-watch', '7,37 * * * *', $cron$select net.http
   update public.copy_runs set finished_at = midnight + interval '26 hours' where run_id = 2;
   perform public.copy_watch_check(morning + interval '1 day');
   out := out || 'the clean-up in Auckland has stopped: ' || exists (select 1 from public.copy_alerts where seen_at is null and kind = 'keeper') || '; ';
+  perform public.copy_open('copy', 4, 1, ver); perform public.copy_finish('copy', 4, 1, false, true, '{}');
+  out := out || 'it is settled once it reports again, even on a night with a problem file: ' || (not exists (select 1 from public.copy_alerts where seen_at is null and kind = 'keeper')) || '; ';
   delete from public.copy_alerts where true;
   update public.copy_runs set keeper_ok = true, finished_at = morning + interval '36 days' - interval '7 hours' where run_id = 2 and attempt = 2;
   perform public.copy_watch_check(morning + interval '36 days');

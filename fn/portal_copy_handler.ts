@@ -100,7 +100,7 @@ export function makeHandler(d: Deps) {
   const LINES: Record<string, (at: string) => string> = {
     copy: (at) => `Last night's copy of the portal didn't finish, or had a problem with some files. The last good copy is from ${at}.`,
     test: (at) => at ? `The monthly test restore of the portal's copy didn't pass, or is overdue. The last one that passed was ${at}.` : "The monthly test restore of the portal's copy hasn't passed yet.",
-    keeper: (at) => `Last night's copy worked (${at}), but the clean-up that keeps the older copies locked in Auckland has stopped.`,
+    keeper: (at) => `The clean-up that keeps the older copies locked in Auckland has stopped. The last good copy is from ${at}.`,
   };
   const watch = async () => {
     const due = await d.rpc("copy_mail_claim") as { id: string; kind: string; last_good_at: string | null }[];

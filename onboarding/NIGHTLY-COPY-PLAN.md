@@ -37,7 +37,8 @@ DwellHub in again. The steps are in the private repository's RESTORE.md.
    off, as its header says.
 4. The private repository: the variable AWS_ACCOUNT, then its own pull request to main. That starts the timed job.
 5. The job tries both of Supabase's pooler addresses and drops the wrong one; its log says which, so leave only that one in
-   `nightly.yml`. Run the copy by hand once, then the test restore. Both must pass.
+   `nightly.yml`. Run the copy by hand once, then the test restore. Both must pass. (If the
+   portal lists even one file its storage doesn't have, the first night says so and doesn't count as good. A run the next night does.)
 6. Record it on the state page, with the undo.
 
 ## Undo
