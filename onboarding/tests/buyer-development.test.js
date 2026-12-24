@@ -123,6 +123,8 @@ let B = null;
   expect((await p.evaluate(() => document.activeElement.id)) === 'bdN', 'Change opens the card with the focus in its name');
   await p.fill('#bdN', 'The kitchen gardener'); await p.fill('#bdW', 'Someone who wants beds in the sun.'); await p.fill('#bdP', 'Steep at the back'); await p.click('[data-bda="edit"][aria-expanded="true"]'); await saved(); L = await buyers();
   expect(L.some(x => x.name === 'The kitchen gardener' && x.who === 'Someone who wants beds in the sun.' && x.note === 'Steep at the back'), 'edited and saved');
+  await p.click('[data-bda="edit"][aria-label="Change: The kitchen gardener"]'); await p.fill('#bdN', 'The retired gardener'); await wait(150); { const n = await txt(`[data-bdnote="buyer:${L.find(x => x.name === 'The kitchen gardener').id}"]`); expect(/"retired" describes people by age/.test(n), 'a card is checked too: ' + n); await full('card_flag'); }
+  await p.fill('#bdN', ''); await wait(150); expect(/left off the appraisal/.test(await txt('#bdCards')), 'a chosen buyer with no name says where that leaves them'); await p.fill('#bdN', 'The kitchen gardener'); await p.click('[data-bda="edit"][aria-expanded="true"]'); await saved();
   await p.click('[data-bda="up"][aria-label="Move up: The city commuter"]'); await wait(150);
   expect((await names()).join() === 'The hands-on maker,The city commuter,The kitchen gardener', 'the arrow moves it: ' + (await names()).join());
   await saved(); expect((await buyers()).filter(x => x.kind !== 'mirror').map(x => x.name).join() === 'The hands-on maker,The city commuter,The kitchen gardener', 'and the order is saved');
@@ -182,6 +184,7 @@ let B = null;
   // ── 8. for the campaign ──
   await open('camp'); expect((await val('#bdLshots')) === 'The garage doors open, a project on the bench', 'the shot list, one on each line');
   await p.fill('#bdLtips', 'Clear the bench\nRetired couples love the light'); await wait(150); expect(/"Retired" says who/.test(await txt('[data-bdnote="tips"]')), 'the lists are checked line by line: ' + await txt('[data-bdnote="tips"]'));
+  await p.fill('#bdLtips', Array.from({ length: 22 }, (_, i) => 'Tip ' + i).join('\n')); await wait(150); expect(/This holds 20 lines\. The last 2 aren't saved/.test(await txt('[data-bdnote="tips"]')), 'more than it holds is said, never dropped quietly: ' + await txt('[data-bdnote="tips"]'));
   await p.fill('#bdLtips', 'Clear the bench\n\nOpen the big doors\n'); await saved(); expect(JSON.stringify((await plan()).tips) === JSON.stringify(['Clear the bench', 'Open the big doors']), 'blank lines are left out');
   await full('page_all'); expect(!(await side()), 'the whole page open: no sideways scroll');
 
@@ -212,8 +215,18 @@ let B = null;
   expect(d.summary === 'Mine, typed here.' && d.headline === 'To build it all at home', 'keeping his keeps the other device\'s other changes: ' + d.summary + ' / ' + d.headline);
   await other({ summary: 'From the other device.' }); await p.fill('#bdSum', 'Mine again.'); await p.locator('#bdSum').blur(); await p.waitForSelector('#bdClash'); await p.click('[data-bda="theirs"]'); await saved();
   expect((await plan()).summary === 'From the other device.' && (await val('#bdSum')) === 'From the other device.', 'or he takes theirs');
+  { // the same buyer on both: each device's space is kept, and the one thing both changed is named first
+    const g = await rpc('agent_buyers_get', { p_property: P1 }), bm = g.data.buyers.find(x => x.id === maker), uses = bm.uses.filter(u => u.space !== 'Kitchen').concat([{ space: 'Kitchen', use: 'From the other device.' }]);
+    await rpc('agent_buyers_save', { p_property: P1, p_version: g.data.version, p_save: null, p_plan: { headline: 'To mend it all at home' }, p_buyers: [{ id: maker, uses }] });
+    await open('uses'); await p.evaluate(m => { const f = document.querySelector(`[data-bddo="${m}"]`); if (!f.open) f.querySelector('summary').click(); }, maker); await wait(150);
+    await p.fill(`[data-bddo="${maker}"] [data-bduse="Garden"]`, 'Mine in the garden.'); await p.locator(`[data-bddo="${maker}"] [data-bduse="Garden"]`).blur(); await p.waitForSelector('#bdClash'); await wait(200);
+    expect(!(await p.$('#bdBoth')), 'nothing was changed on both, so nothing is named'); await open('sum'); await p.fill('#bdHead', 'Mine to make at home here'); await wait(200);
+    expect(/The headline\. There it says: "To mend it all at home"/.test(await txt('#bdBoth')), 'what both changed is named as he types, with the other\'s words: ' + await txt('#bdClash')); await shot('.bd-top', 'clash_both');
+    await p.click('[data-bda="mine"]'); await saved(); const u = (await buyers()).find(x => x.id === maker).uses, of = k => (u.find(x => x.space === k) || {}).use;
+    expect(of('Kitchen') === 'From the other device.' && of('Garden') === 'Mine in the garden.' && of('Garage') && (await plan()).headline === 'Mine to make at home here', 'both devices\' spaces are kept: ' + JSON.stringify(u)); }
   await rpc('agent_buyers_words', { p_property: P1, p_person: null, p_value: 'Changed elsewhere.' }); await open('story'); await p.fill('#bdWords', 'Changed here.'); await p.locator('#bdWords').blur(); await p.waitForSelector('[data-bdwclash]');
   expect(/Changed elsewhere\./.test(await txt('[data-bdwclash]')) && (await db()).qa_answers.find(x => x.question_key === 'wd_in_mind').value === 'Changed elsewhere.', 'their words are never written over unseen either');
+  await open('sum'); await p.click('#bdAiSum'); await wait(500); expect(/haven't saved yet/.test(await txt('#bd-sum')) && !(await p.$('[data-bdsug="summary"]')), 'and until he settles it, nothing is drafted from the wrong words: ' + (await txt('#bd-sum')).slice(0, 200));
   await p.click('[data-bda="wmine"]'); await saved(); expect((await db()).qa_answers.find(x => x.question_key === 'wd_in_mind').value === 'Changed here.', 'kept on his say');
 
   // ── 12. the AI off, failing, and with nothing to work from ──

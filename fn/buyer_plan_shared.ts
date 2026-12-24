@@ -21,11 +21,17 @@ const clean = (s: unknown, max: number) => String(s ?? "").replace(/\s*[\u2014\u
 const one = (s: unknown, max: number) => clean(s, max * 2).replace(/\s+/g, " ").slice(0, max);
 
 export type Who = { address?: string | null; people?: { legal_name?: string | null; pref_name?: string | null }[] };
-// words of a name that are also everyday words are taken out only when capitalised, like the rest
+// words of a name that are also everyday words are taken out only when capitalised
+const JOINING = new Set("and the of or for in at to de la le van von der den ltd limited trust trustees trustee estate as".split(" "));
+const NOT_NAMES = new Set(("will mark rose grace hope may june april august summer autumn dawn joy faith art rob sue pat bill grant drew frank ernest rich chase penny robin iris daisy lily olive holly ivy heather violet jasmine poppy ruby pearl amber sandy sunny rusty dusty jack ray dean guy gene norm miles skip rusty buddy sky star ocean "
+  + "hill hills wood woods young long king knight brown green white black grey gray gold silver baker cook potter gardener gardiner carpenter mason smith taylor tailor farmer fisher hunter shepherd walker field fields park parks banks bank rivers river stone stones price bell miller reed lane street house church garden bush moss day winter west north south east love best good small little short sharp strong new cross marsh lake brook brooks bridge ford wells well pool pond rock cliff glen forest ash birch berry flowers beach bay hall chambers castle tower towers barn mills power light bright sweet savage wild wise noble major sargent page book booth case close cash bond may gates gate wall walls post ward read").split(" "));
 export function scrubWords(text: unknown, who: Who): string {
   let t = scrubAd(text, { address: who.address });
-  const names = new Set<string>();
-  (who.people || []).forEach((p) => [p && p.legal_name, p && p.pref_name].forEach((n) => String(n || "").split(/[^\p{L}'-]+/u).forEach((w) => { if (w.length >= 2 && /^\p{Lu}/u.test(w)) names.add(w); })));
+  const names = new Set<string>(), cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+  // as it is on file, Capitalised and ALL CAPITALS; in small letters too, unless it is also an everyday word
+  (who.people || []).forEach((p) => [p && p.legal_name, p && p.pref_name].forEach((n) => String(n || "").split(/[^\p{L}'-]+/u).forEach((w) => {
+    if (w.length < 2 || NOT_NAMES.has(w.toLowerCase()) && !/^\p{Lu}/u.test(w) || JOINING.has(w.toLowerCase())) return;
+    names.add(cap(w)); names.add(w); if (w.length >= 3) names.add(w.toUpperCase()); if (w.length >= 3 && !NOT_NAMES.has(w.toLowerCase())) names.add(w.toLowerCase()); })));
   names.forEach((n) => { t = t.replace(new RegExp("(?<![\\p{L}'-])" + n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\p{L}-])", "gu"), "[name]"); });
   return t.replace(/\[name\](\s+\[name\])+/g, "[name]");
 }
@@ -127,13 +133,14 @@ export function readBuyerPlanResult(part: string, out: any, inp: PlanInputs) {
   if (part === "summary") {
     const list = (v: unknown) => (Array.isArray(v) ? v : []).map((x) => line(x, L.line)).filter(Boolean).slice(0, 8);
     const result = { summary: txt(r.summary, L.summary), headline: line(r.headline, L.headline), ad_line: line(r.ad_line, L.ad_line), shots: list(r.shots), tips: list(r.tips), targets: list(r.targets), private_note: note, problems: [] as string[] };
-    result.problems = problems([["The headline", result.headline], ["The ad line", result.ad_line], ["The photo shot list", result.shots.join("\n")], ["The presentation tips", result.tips.join("\n")], ["Who to target", result.targets.join("\n")]]);
+    result.problems = BUYD.peopleFlags(result.summary).map((f: any) => "The summary: " + f.text).concat(problems([["The headline", result.headline], ["The ad line", result.ad_line], ["The photo shot list", result.shots.join("\n")], ["The presentation tips", result.tips.join("\n")], ["Who to target", result.targets.join("\n")]]));
     return { result, noTool: !use, blank: !(result.summary || result.headline || result.ad_line) };
   }
   const uses = (v: unknown) => { const seen = new Set<string>(); return (Array.isArray(v) ? v : []).map((u: any) => ({ space: inp.spaces[one(u && u.space, 60).toLowerCase()] || "", use: line(u && u.use, L.use) })).filter((u) => u.space && u.use && !seen.has(u.space) && !!seen.add(u.space)).slice(0, 30); };
   const buyers = (Array.isArray(r.buyers) ? r.buyers : []).map((b: any) => ({ name: line(b && b.name, L.name), who: txt(b && b.who, L.who), why: txt(b && b.why, L.why), uses: uses(b && b.uses), note: "" })).filter((b: any) => b.name && b.who).slice(0, inp.data.new_buyers_wanted as number);
   const fill = (Array.isArray(r.uses_for) ? r.uses_for : []).map((f: any) => ({ id: inp.keys[String((f && f.key) || "")] || "", uses: uses(f && f.uses) })).filter((f: any) => f.id && f.uses.length);
-  return { result: { buyers, fill, private_note: note, problems: [] as string[] }, noTool: !use, blank: !buyers.length && !fill.length };
+  const named: string[] = buyers.flatMap((b: any) => BUYD.cardFlags(b).map((f: any) => b.name + ": " + f.text)).concat(fill.flatMap((f: any) => BUYD.cardFlags({ uses: f.uses }).map((x: any) => "A suggested use: " + x.text)));
+  return { result: { buyers, fill, private_note: note, problems: named }, noTool: !use, blank: !buyers.length && !fill.length };
 }
 
 // the plan as the advertisement's draft reads it (fn/doc_prefill.ts passes it on as raw.plan): the chosen buyers, how they'd use the

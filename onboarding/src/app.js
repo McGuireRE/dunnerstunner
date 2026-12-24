@@ -830,6 +830,8 @@
     // 060: quick captures kept on this phone stay there (as photos waiting do) and save next time he signs in here
     const caps = IS_AGENT ? (await capAll()).filter(c => c.state !== 'file').length : 0;
     if (caps && !window.confirm(`${caps} ${caps === 1 ? 'capture is' : 'captures are'} kept on this phone and not saved yet. ${caps === 1 ? 'It stays' : 'They stay'} on this phone and ${caps === 1 ? 'saves' : 'save'} next time you sign in. Sign out now?`)) return;
+    const bds = IS_AGENT ? buyWaiting() : 0;   // 085: the same for buyer development
+    if (bds && !window.confirm(`Buyer development for ${bds === 1 ? 'a home isn\'t' : bds + ' homes isn\'t'} saved yet. Your changes stay on this device and save next time you sign in. Sign out now?`)) return;
     INS_EPOCH++;   // a save still on its way finishes without writing anything back to the phone
     try { inspIds().forEach(id => localStorage.removeItem('inspQ:' + id)); localStorage.removeItem('inspOpen'); localStorage.removeItem(AGENT_MARK); } catch (_) { }
     INS = null; Object.keys(INS_STATE).forEach(k => { delete INS_STATE[k]; });
@@ -3599,7 +3601,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (BUY.running[pid]) { await BUY.running[pid]; if (!manual) return 'busy'; }
     let r = buyRead(pid); if (!r || !BUYD.pending(r)) return 'ok';
     if (r.stale) return 'stale'; if (r.err && !manual) return 'err'; if (fvOffline()) { BUY.off[pid] = true; buyPaint(); return 'offline'; }
-    let done; BUY.running[pid] = new Promise(x => { done = x; }); buyPaint(); let state = 'ok';
+    let done; BUY.running[pid] = new Promise(x => { done = x; }); buyPaint(); let state = 'ok', ask = false;
     const fail = (e, undo) => { if (netErr(e)) { BUY.off[pid] = true; state = 'offline'; return; } const x = buyRead(pid); if (undo) BUYD.unsend(x); x.err = String((e && e.message) || 'try again.'); buyWrite(x); state = 'err'; };
     try {
       if (r.err) { r.err = ''; buyWrite(r); }
@@ -3611,7 +3613,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           if (q.error || !q.data) { fail(q.error, true); break; }
           r = buyRead(pid); BUYD.sent(r, s.id, q.data); buyWrite(r); BUY.off[pid] = false; if (r.stale) state = 'stale'; continue;
         }
-        const k = Object.keys(r.words).find(x => r.words[x].other === undefined); if (k === undefined) break;
+        const k = Object.keys(r.words).find(x => r.words[x].other === undefined); if (k === undefined) { if (Object.keys(r.words).length) ask = true; break; }   // their words still to settle: not saved, whatever else is
         const w = Object.assign({}, r.words[k]); let q; try { q = await bgRpc('agent_buyers_words', { p_property: pid, p_person: k || null, p_value: w.v, p_was: w.was }); } catch (e) { q = { error: e }; }
         if (q.error || !q.data) { fail(q.error, false); break; }
         r = buyRead(pid); BUYD.wordsSent(r, k, w.v, q.data); buyWrite(r); BUY.off[pid] = false; if (r.words[k] && r.words[k].other !== undefined) state = 'stale';
@@ -3619,13 +3621,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (state === 'ok' && BUY.cur && BUY.cur.pid === pid) BUY.cur.old = false;
     } finally { delete BUY.running[pid]; done(); }
     if (state === 'stale' && BUY.cur && BUY.cur.pid === pid) buyDraw(); else buyPaint();
-    return state;
+    return state === 'ok' && ask ? 'stale' : state;
   }
   // everything of his still waiting on this device, for any home (the portal opening, the signal returning, and every 20 seconds)
+  function buyIds() { const pre = buyKey(''), ids = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(pre)) ids.push(k.slice(pre.length)); } } catch (_) { } return ids; }
+  const buyWaiting = () => buyIds().filter(pid => okId(pid) && BUYD.pending(buyRead(pid))).length;
   function buySyncAll() {
-    if (!IS_AGENT) return; const pre = buyKey(''), ids = [];
-    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(pre)) ids.push(k.slice(pre.length)); } } catch (_) { }
-    ids.forEach(pid => { const r = okId(pid) && buyRead(pid); if (r && BUYD.pending(r) && !r.err && !r.stale) buyFlush(pid); });
+    if (!IS_AGENT) return;
+    buyIds().forEach(pid => { const r = okId(pid) && buyRead(pid); if (r && BUYD.pending(r) && !r.err && !r.stale) buyFlush(pid); });
     // the page opened from the copy kept here: read again once there is signal (never while he is typing)
     const V = BUY.cur; if (V && V.old && V.drawn && !fvOffline() && !buyTyping(V)) bgRpc('agent_buyers_get', { p_property: V.pid }).then(({ data }) => { if (!data || BUY.cur !== V || buyTyping(V)) return; buyWrite(BUYD.read(buyRead(V.pid) || BUYD.recNew(V.pid), data)); V.old = false; BUY.off[V.pid] = false; buyDraw(); }, () => { });
   }
@@ -3645,6 +3648,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function buyPaint() {
     const V = BUY.cur; if (!V || !V.host.isConnected || !V.drawn) return; const q = s => V.host.querySelector(s), d = buyDoc(V.pid);
     const [k, t] = buyState(V.pid), st = q('#bdState'); if (st) { st.dataset.kind = k; if (st.textContent !== t) st.textContent = t; } const re = q('#bdRetry'); if (re) re.hidden = k !== 'err' || !(buyRead(V.pid) || {}).err;
+    const bx = q('#bdBothBox'), rx = bx && buyRead(V.pid); if (rx && rx.stale) { const h = buyClashes(rx, V.present); if (V.both !== h) { V.both = h; bx.innerHTML = h; } }
     const f = buyFacts(d); Object.keys(f).forEach(x => { const e = q(`[data-bdfact="${x}"]`); if (e && e.textContent !== f[x]) e.textContent = f[x]; });
     V.host.querySelectorAll('[data-bdnote]').forEach(e => { const h = buyNote(e.dataset.bdnote, d); if (e.innerHTML !== h) e.innerHTML = h; });
     // the open card's own name follows his typing (its buttons say it too), and the first card carries the seller's words
@@ -3661,13 +3665,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // the note beside a field: words advertising can't use (headline, ad line, the campaign lists), or what the appraisal would refuse
   function buyNote(k, d) {
-    const V = BUY.cur; if (V.present) return ''; const p = d.plan, [kind, id] = k.split(':'), say = L => L.filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
+    const V = BUY.cur, p = d.plan, [kind, id] = k.split(':'), say = L => L.filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
+    // more than a list holds is never dropped without a word
+    const raw = ['shots', 'tips', 'targets'].includes(kind) && V.raw[kind] != null ? V.raw[kind].split('\n').map(x => x.trim()).filter(Boolean) : [], over = [raw.length > 20 ? `This holds 20 lines. The last ${raw.length - 20 === 1 ? 'one isn\'t' : raw.length - 20 + ' aren\'t'} saved.` : '', raw.slice(0, 20).some(x => x.length > BUYD.LIMITS.line) ? `A line holds ${BUYD.LIMITS.line} letters. The rest of the long one isn't saved: split it in two.` : ''];
+    if (V.present) return say(over);
     if (kind === 'headline') return say(BUYD.flags(p.headline).map(x => x.text).concat(BUYD.headlineHint(p.headline)));
     if (kind === 'ad_line') return say(BUYD.flags(p.ad_line).map(x => x.text));
-    if (['shots', 'tips', 'targets'].includes(kind)) return say([].concat(...p[kind].map(l => BUYD.flags(l).map(x => x.text))));
+    if (['shots', 'tips', 'targets'].includes(kind)) return say(over.concat(...p[kind].map(l => BUYD.flags(l).map(x => x.text))));
     const read = t => APPR.wordingProblem(t) || (APPR.contactProblem ? APPR.contactProblem(t) : '');
-    if (kind === 'summary' || kind === 'vision') return say([read(p[kind])]);
-    const b = d.buyers.find(x => x.id === id); if (!b) return ''; return say([read([b.name, b.who].join('\n')) || (b.uses || []).map(u => read(u.space + ': ' + u.use)).find(Boolean)]);
+    if (kind === 'summary' || kind === 'vision') return say([read(p[kind])].concat(BUYD.peopleFlags(p[kind]).map(x => x.text)));
+    const b = d.buyers.find(x => x.id === id); if (!b) return '';
+    const left = !b.chosen ? '' : b.kind !== 'mirror' ? (String(b.name || '').trim() ? '' : 'Give them a name. Without one they\'re left off the appraisal and the agreement.')
+      : b.name || b.who || BUYD.wordsText(d) || (b.uses || []).some(u => String(u.use || '').trim()) ? '' : 'Nothing is written about them yet, so they\'re left off the appraisal and the agreement.';
+    return say([left].concat(BUYD.cardFlags(b).map(x => x.text), [read([b.name, b.who].join('\n')) || (b.uses || []).map(u => read(u.space + ': ' + u.use)).find(Boolean)]));
   }
   const buyArea = (id, label, val, o) => `<label class="f" for="${id}">${label}${o.opt ? ` <span class="opt">${o.opt}</span>` : ''}</label><textarea id="${id}" class="bd-grow" rows="${o.rows || 2}" maxlength="${o.max}"${o.ph ? ` placeholder="${esc(o.ph)}"` : ''} ${o.attr}>${esc(val || '')}</textarea>${o.note ? `<div class="bd-note" data-bdnote="${o.note}" role="status"></div>` : ''}`;
   const buySug = (key, label, val) => `<div class="bd-sug" data-bdsug="${key}"><p><strong>${label}</strong> ${Array.isArray(val) ? '' : esc(val)}</p>${Array.isArray(val) ? `<ul>${val.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}<button class="btn link" type="button" data-bda="usesum" data-k="${key}" aria-label="Use the suggested ${label.toLowerCase()}">Use this</button></div>`;
@@ -3689,20 +3699,20 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const qa = L => `<dl class="bd-qa">${L.map(a => `<div><dt>${esc(a.text)}${a.who ? ` <span class="small">${esc(a.who)}</span>` : ''}</dt><dd translate="no">${esc(val(a.value))}</dd></div>`).join('')}</dl>`, story = ans.filter(a => a.grp === 'story'), ideal = ans.filter(a => a.grp !== 'story');
     const mirror = BUYD.mirrorOf(d), others = d.buyers.filter(b => b.kind !== 'mirror'), chosen = d.buyers.filter(b => b.chosen), full = others.length >= BUYD.MAX, sugN = (r.sug && r.sug.buyers || []).filter(x => others.some(b => b.id === x && !b.chosen)).length;
     const visitLink = s.visit && PORTAL && !V.o.over ? plink(`properties/${pid}/first-visit/${s.visit}/buyers`, 'Change these on the first visit', 'btn link') : '';
-    const clash = r.stale ? `<div class="card warnc tight" id="bdClash"><h2>Changed on another device</h2><p>This plan was saved somewhere else after you opened it here, so your changes haven't been saved over it. They are still here, on this device.</p><p class="small">What you changed here: ${esc(buyMine(r).join(', ') || 'nothing')}.</p><div class="toolbar"><button class="btn primary" type="button" data-bda="mine">Keep my changes as well</button><button class="btn ghost" type="button" data-bda="theirs">Use the other device's</button></div></div>` : '';
+    const clash = r.stale ? `<div class="card warnc tight" id="bdClash"><h2>Changed on another device</h2><p>This plan was saved somewhere else after you opened it here, so your changes haven't been saved over it. They are still here, on this device.</p><p class="small">What you changed here: ${esc(buyMine(r, pr).join(', ') || 'nothing')}.</p><div id="bdBothBox">${buyClashes(r, pr)}</div><div class="toolbar"><button class="btn primary" type="button" data-bda="mine">Keep my changes as well</button><button class="btn ghost" type="button" data-bda="theirs">Use the other device's</button></div></div>` : '';
     const wclash = Object.keys(r.words).filter(k => r.words[k].other !== undefined).map(k => `<div class="card warnc tight" data-bdwclash="${esc(k)}"><p>Their words were changed on another device to:</p><blockquote class="bd-quote" translate="no">${esc(r.words[k].other || '(nothing)')}</blockquote><p>Yours here:</p><blockquote class="bd-quote" translate="no">${esc(r.words[k].v || '(nothing)')}</blockquote><div class="toolbar"><button class="btn primary" type="button" data-bda="wmine" data-k="${esc(k)}">Keep mine</button><button class="btn ghost" type="button" data-bda="wtheirs" data-k="${esc(k)}">Use the other</button></div></div>`).join('');
     const spaces = BUYD.spaces(s.rooms, r.facts, p.spaces, []), fill = (r.sug && r.sug.fill) || {};
     const doOf = b => { const L = BUYD.spaces(s.rooms, r.facts, p.spaces, b.uses), fs = fill[b.id] || [], left = fs.filter(u => !((b.uses || []).find(x => x.space.toLowerCase() === u.space.toLowerCase()) || {}).use), done = (b.uses || []).filter(u => String(u.use || '').trim()).length, nm = b.name || BUYD.MIRROR;
       return `<details class="bd-do" data-bddo="${esc(b.id)}"${V.open.has('do:' + b.id) || chosen.length === 1 ? ' open' : ''}><summary><strong translate="no">${esc(nm)}</strong> <span class="small">${done ? done + ' written' : 'none yet'}</span></summary>${left.length && !pr ? `<button class="btn ghost" type="button" data-bda="fillall" data-id="${esc(b.id)}">Use all ${left.length} suggested</button>` : ''}
         ${L.map((x, i) => { const u = (b.uses || []).find(z => z.space.toLowerCase() === x.toLowerCase()), g = !pr && left.find(z => z.space.toLowerCase() === x.toLowerCase()); return `<label class="f" for="bdU${esc(b.id.slice(0, 8))}${i}">${esc(x)}<span class="ord-vh"> for ${esc(nm)}</span></label><textarea id="bdU${esc(b.id.slice(0, 8))}${i}" class="bd-grow" rows="1" maxlength="${BUYD.LIMITS.use}" data-bduse="${esc(x)}" data-id="${esc(b.id)}">${esc(u ? u.use : '')}</textarea>${g ? `<div class="bd-sug"><p>${esc(g.use)}</p><button class="btn link" type="button" data-bda="fill" data-id="${esc(b.id)}" data-space="${esc(g.space)}" aria-label="Use the suggestion for ${esc(x)}">Use this</button></div>` : ''}`; }).join('')}</details>`; };
-    const ranked = buyRanked(d), hd = V.o.over ? 'h2' : 'h2';
+    const ranked = buyRanked(d);
     V.host.innerHTML = `${pr ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}
       <div class="bd-top"><h1 tabindex="-1" id="bdH1">Buyer development</h1>${V.o.over ? '<button class="btn primary" type="button" data-bda="close" id="bdClose">Done</button>' : ''}</div>
       <p class="lede" translate="no">${esc(s.address || '')}</p>
       <div class="bd-bar no-print"><span id="bdState" class="bd-state" role="status" aria-live="polite"></span><button class="btn link" type="button" id="bdRetry" data-bda="retry" hidden>Try again</button><button class="btn ghost" type="button" data-bda="present" id="bdPresent" aria-pressed="${pr}">${pr ? 'Back to my view' : 'Show it to the seller'}</button></div>
       ${clash}${wclash}
       <div class="pfolds bd-steps">
-      ${step('why', 1, 'Why we do this', `<${hd} class="bd-story-h">${esc(BUYD.STORY_TITLE)}</${hd}><p id="bdStory">${esc(BUYD.STORY)}</p><p class="small" id="bdStoryNote">${esc(BUYD.STORY_NOTE)}</p>`)}
+      ${step('why', 1, 'Why we do this', `<h2 class="bd-story-h">${esc(BUYD.STORY_TITLE)}</h2><p id="bdStory">${esc(BUYD.STORY)}</p><p class="small" id="bdStoryNote">${esc(BUYD.STORY_NOTE)}</p>`)}
       ${step('story', 2, "The home's story", `${people.length ? `<label class="f" for="bdWho">Whose words?</label><select id="bdWho"><option value="">${people.length > 1 ? 'All of them' : 'The home\'s'}</option>${people.map(x => `<option value="${esc(x.id)}"${x.id === who ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
         ${buyArea('bdWords', esc(BUYD.ASK), word, { rows: 3, max: BUYD.LIMITS.words, attr: `data-bdwords="${esc(who)}" aria-describedby="bdHelp"` })}<p class="small" id="bdHelp">${esc(BUYD.ASK_HELP)}</p>
         ${d.words.filter(w => (w.person || '') !== who && String(w.text || '').trim()).map(w => `<blockquote class="bd-quote" translate="no">${esc(w.text)}<cite>${esc((people.find(x => x.id === w.person) || {}).name || 'The home\'s')}</cite></blockquote>`).join('')}
@@ -3731,8 +3741,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (focus) { const e = V.host.querySelector(focus); if (e && !e.disabled) e.focus({ preventScroll: true }); }
   }
   // the parts he changed here, named, for the clash note
-  function buyMine(r) { const N = { summary: 'the summary', headline: 'the headline', ad_line: 'the ad line', vision: 'the shared vision', shots: 'the shot list', tips: 'the tips', targets: 'who to target', spaces: 'the spaces', private_note: 'your private note' }, d = BUYD.doc(r);
-    return Object.keys(r.plan).filter(k => N[k]).map(k => N[k]).concat(Object.keys(r.buyers).map(id => (d.buyers.find(b => b.id === id) || {}).name || 'a buyer')); }
+  const BUY_PARTS = { summary: 'the summary', headline: 'the headline', ad_line: 'the ad line', vision: 'the shared vision', shots: 'the shot list', tips: 'the tips', targets: 'who to target', spaces: 'the spaces', private_note: 'your private note' };
+  // what both devices changed: his would replace the other's, so it is named here with the other's words, before he chooses
+  function buyClashes(r, pr) {
+    const C = { name: 'name', who: 'who they are', why: 'why this home', note: 'private note', premium_why: 'why they\'d pay more' }, L = BUYD.mergeOf(r).clashes.filter(c => !pr || !['private_note', 'buyer_note'].includes(c.part));
+    const line = c => { if (c.part === 'back') return `${c.name} was taken off there. Keeping your changes puts them back.`; if (c.part === 'off') return `You took ${c.name} off here, and they were changed there. Keeping your changes leaves them off.`;
+      const what = BUY_PARTS[c.part] || `${c.name}, ${c.part.startsWith('use:') ? c.part.slice(4) : C[c.part.slice(6)]}`; return `${what.charAt(0).toUpperCase() + what.slice(1)}. ${c.text ? `There it says: "${c.text}"` : 'There it was cleared.'}`; };
+    return L.length ? `<p class="small">Changed on both. Keeping your changes replaces the other device's here:</p><ul class="small" id="bdBoth">${L.map(c => `<li translate="no">${esc(line(c))}</li>`).join('')}</ul>` : '';
+  }
+  function buyMine(r, pr) { const N = BUY_PARTS, d = BUYD.doc(r);
+    return Object.keys(r.plan).filter(k => N[k] && !(pr && k === 'private_note')).map(k => N[k]).concat(Object.keys(r.buyers).map(id => (d.buyers.find(b => b.id === id) || {}).name || 'a buyer')); }
   // one tap on any tick settles the suggestion too: what is ticked on screen is what is chosen
   function buyPick(pid, id, on) { buyEdit(pid, r => { const sug = (r.sug && r.sug.buyers) || [], d = BUYD.doc(r); d.buyers.forEach(b => { if (b.id !== id && sug.includes(b.id) && !b.chosen) BUYD.setBuyer(r, b.id, { chosen: true }); }); if (id) BUYD.setBuyer(r, id, { chosen: on }); if (r.sug) r.sug.buyers = []; }); }
   function buyUse(r, id, space, use) { const b = BUYD.doc(r).buyers.find(x => x.id === id); if (!b) return; const L = (b.uses || []).map(u => ({ space: u.space, use: u.use })), u = L.find(x => x.space.toLowerCase() === space.toLowerCase()); if (u) u.use = use; else L.push({ space, use }); BUYD.setBuyer(r, id, { uses: L.filter(x => x.use !== '') }); }
@@ -3818,7 +3836,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if ($('#bdOver') || !okId(pid)) return; const from = document.activeElement, W = document.createElement('div'); W.id = 'bdOver'; W.className = 'bd-over'; W.setAttribute('role', 'dialog'); W.setAttribute('aria-modal', 'true'); W.setAttribute('aria-label', 'Buyer development');
     W.innerHTML = '<div class="view-pad bd-page" id="bdPage"></div>'; const kids = [...document.body.children].filter(x => !['SCRIPT', 'STYLE'].includes(x.tagName) && !x.inert && x.id !== 'toast'); kids.forEach(x => { x.inert = true; }); document.body.appendChild(W); document.documentElement.classList.add('bd-lock');
     let shut = false; const back = () => { if (!shut) finish(); };
-    const finish = async () => { shut = true; window.removeEventListener('popstate', back); W.remove(); kids.forEach(x => { x.inert = false; }); document.documentElement.classList.remove('bd-lock'); if (BUY.cur && BUY.cur.host === W.firstElementChild) BUY.cur = null; if (from && from.isConnected) from.focus({ preventScroll: true }); await buyFlush(pid); if (o.onClose) o.onClose(); };
+    const finish = async () => { shut = true; window.removeEventListener('popstate', back); W.remove(); kids.forEach(x => { x.inert = false; }); document.documentElement.classList.remove('bd-lock'); if (BUY.cur && BUY.cur.host === W.firstElementChild) BUY.cur = null; if (from && from.isConnected) from.focus({ preventScroll: true }); await buyFlush(pid, true); if (o.onClose) o.onClose(); };
     try { history.pushState({ portal: CUR, bd: 1 }, '', location.href); } catch (_) { } window.addEventListener('popstate', back);
     const close = () => { if (shut) return; if (history.state && history.state.bd) history.back(); else finish(); };
     W.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('.ord-float')) { e.preventDefault(); close(); } });
@@ -4543,6 +4561,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function tMdev(said) {
     const box = $('#mdevBox'), t = T; if (!box) return; const pid = T.ag.property_id;
     if (T.locked) { box.innerHTML = BUYD.has8(T.c.mdev) ? `${MDEV_H}<div class="card">${BUYD.schedule8HTML(T.c.mdev, { esc })}</div>` : ''; return; }
+    if (okId(pid) && !box.innerHTML) box.innerHTML = '<p class="small" role="status">Checking buyer development...</p>';
     let d = null, bad = false; if (okId(pid)) try { d = await buyRead1(pid); } catch (_) { bad = true; }
     if (T !== t || T.locked || !box.isConnected) return;
     const now = BUYD.agreed(d) ? BUYD.schedule8(d) : null; if (BUYD.has8(T.c.mdev)) T.mdevWas = T.c.mdev;   // unticked by mistake, a tick brings the same copy back
