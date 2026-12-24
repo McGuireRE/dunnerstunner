@@ -29,8 +29,9 @@ begin
 -- 2. property_remove_block (replaced; last file 058, the same as live): the document check now asks (1), and history keeps a file unless
 --    every line is of a kind named here as Tim's own. Every other check is word for word as strict as 058, and only its reason now names
 --    the thing. New since 058 and checked too: a client's comment on the timeline (073), their answers (028, 050), and what they did on
---    an appraisal (037, 049, 050, 070). Rooms (031), the timeline and its steps (073, 075) and public records looked up are Tim's own and
---    seen by nobody else without a sign-in, which keeps the file. Homes for sale (065, 067) aren't on a property file.
+--    an appraisal (037, 049, 050, 070). Rooms (031), the timeline and its steps (073, 075) and public records looked up are Tim's own. A
+--    client who has signed in and been linked to the file keeps it (058's check, as strict as before). Someone only named on it with an email
+--    could open it too and leaves no trace of having done so: they don't keep it, and property_goes_with names them with that email. Homes for sale (065, 067) aren't on a property file.
 -- 3. property_goes_with(property): what goes with it, counted and named, and what stays. No touch is on that list, ever: Tim's notes of
 --    calls and visits (crm_communications and their tags) stay where they are.
 -- 4. agent_property_removable (replaced; last file 058): also gives that list, and a mark of what it was made from (seen).
@@ -63,7 +64,7 @@ begin
   words := lower(concat_ws(' ', d.kind, d.title, d.name));
   if d.kind in ('Agency agreement', 'Variation', 'Notice', 'Vendor Declaration', 'Healthy Homes checklist and statement', 'Offer', 'Identity document', 'AML record',
                 'REINZ agreement blank', 'Sale and purchase agreement', 'Tenancy agreement', 'Property management agreement')
-     or words ~ '(agreement|contract|signed|signature|identity|passport|licen[cs]e|power of attorney|statutory declaration|vendor declaration|\maml\M|\mdeed\M)' then
+     or words ~ '(agreement|contract|signed|signature|identity|passport|licen[cs]e|power of attorney|statutory declaration|vendor declaration|authority to list|appraisal given|\maml\M|\mcdd\M|\ms ?& ?p\M|(^|[^a-z])deed([^a-z]|$))' then
     return nm || ' is a formal paper';
   end if;
   mine := exists (select 1 from public.agents a where lower(a.email) = lower(btrim(coalesce(d.created_by, ''))))
@@ -164,7 +165,7 @@ revoke all on function public.property_remove_block(uuid) from public, anon, aut
 -- What goes with a file: [{key, n, text, short, names}], what stays (touches, goals), and seen: a mark of exactly which records that was
 create function public.property_goes_with(p_id uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
-declare o jsonb := '[]'::jsonb; ids text := ''; n int; s text; nms jsonb; k int; g int;
+declare o jsonb := '[]'::jsonb; ids text := ''; n int; s text; nms jsonb; k int; g int; p public.properties;
 begin
   select count(*), string_agg(f.id::text, ',' order by f.id) into n, s from public.first_visits f where f.property_id = p_id;
   if n > 0 then o := o || jsonb_build_object('key', 'visits', 'n', n, 'text', n || case when n = 1 then ' First visit' else ' First visits' end); end if; ids := ids || '|v' || coalesce(s, '');
@@ -189,6 +190,17 @@ begin
   select count(*) filter (where d.archived_at is null), string_agg(d.id::text || coalesce(d.archived_at::text, ''), ',' order by d.id)
     into n, s from public.property_documents d where d.property_id = p_id and d.kind = 'Photo';
   if n > 0 then o := o || jsonb_build_object('key', 'photos', 'n', n, 'text', n || case when n = 1 then ' photo' else ' photos' end); end if; ids := ids || '|f' || coalesce(s, '');
+  -- the people named on it, with the email each could open it with, and what is recorded about the home
+  select count(*), string_agg(md5(concat_ws('~', y.id, y.role, y.legal_name, y.pref_name, y.email, y.phone)), ',' order by y.id),
+         coalesce(jsonb_agg(left(coalesce(nullif(btrim(y.legal_name), ''), nullif(btrim(y.pref_name), ''), 'No name') || case when btrim(y.email) <> '' then ' (' || btrim(y.email) || ')' else '' end, 160) order by y.position, y.id), '[]'::jsonb)
+    into n, s, nms from public.property_people y where y.property_id = p_id and y.role <> 'former';
+  if n > 0 then o := o || jsonb_build_object('key', 'people', 'n', n, 'text', n || case when n = 1 then ' person named on it' else ' people named on it' end, 'short', n || case when n = 1 then ' person' else ' people' end, 'names', nms); end if;
+  ids := ids || '|n' || coalesce(s, '');
+  select * into p from public.properties where id = p_id;
+  select count(*), string_agg(y.id::text, ',' order by y.id) into n, s from public.property_fact_values y where y.property_id = p_id;
+  if n > 0 or p.description <> '{}'::jsonb or p.found <> '{}'::jsonb or btrim(coalesce(p.title_ref, '')) <> '' then
+    o := o || jsonb_build_object('key', 'facts', 'n', 1, 'text', 'What is recorded about the home', 'short', 'facts about the home'); end if;
+  ids := ids || '|h' || md5(concat_ws('~', s, p.description, p.found, p.disclosures, p.title_ref)) || '|l' || coalesce((select string_agg(l.id::text || l.status, ',' order by l.id) from public.leads l where l.property_id = p_id), '');
   -- what stays: touches are never on the list (Tim's diary rule), and a goal keeps its own page
   select count(distinct x.communication_id) into k from public.crm_communication_links x where x.property_id = p_id or x.lead_id in (select l.id from public.leads l where l.property_id = p_id);
   select count(*) into g from public.leads l where l.property_id = p_id and l.status = 'open';
@@ -318,6 +330,29 @@ create policy pd_agent_not_removed on public.property_documents as restrictive f
   n := n + 1; if not coalesce(((j->>'touches')::int = 2 and (j->>'goals')::int = 1), false) then bad := bad || 'the notes of calls and visits and the goal are told as staying; '; end if;
   n := n + 1; if not coalesce((not exists (select 1 from jsonb_array_elements(j->'goes') e where e->>'key' not in ('visits', 'rooms', 'appraisals', 'agreements', 'appointments', 'checks', 'steps', 'documents', 'photos'))), false) then bad := bad || 'nothing else is on the list; '; end if;
 
+  -- a person named on it, a fact, or a goal added since: each is on the list or in the mark, and an old list removes nothing
+  begin
+    insert into public.property_people (property_id, position, legal_name, email) values (p1, 1, 'Pat Rbrf', 'rb-rf-pat@example.com');
+    j2 := public.agent_property_remove(p1, j->>'seen'); it := (j2->>'state') || '|' || coalesce((select (e->>'text') || (e->'names')::text from jsonb_array_elements(j2->'now'->'goes') e where e->>'key' = 'people'), '');
+    raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;
+  n := n + 1; if not coalesce((it = 'changed|1 person named on it["Pat Rbrf (rb-rf-pat@example.com)"]'), false) then bad := bad || 'a person on the file is told, with the email that opens it: ' || coalesce((it)::text, '') || '; '; end if;
+  begin
+    update public.properties set title_ref = 'RB1/1' where id = p1;
+    j2 := public.agent_property_remove(p1, j->>'seen'); it := (j2->>'state') || '|' || (j2->'now'->'goes' @> '[{"key": "facts"}]'::jsonb)::text;
+    raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;
+  n := n + 1; if not coalesce((it = 'changed|true'), false) then bad := bad || 'and what is recorded about the home: ' || coalesce((it)::text, '') || '; '; end if;
+  begin
+    insert into public.leads (kind, place, property_id) values ('seller', '14 Rbrf Street', p1);
+    it := public.agent_property_remove(p1, j->>'seen')->>'state';
+    raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;
+  n := n + 1; if not coalesce((it = 'changed'), false) then bad := bad || 'and a goal: ' || coalesce((it)::text, '') || '; '; end if;
+  -- a formal paper by its name, whoever filed it
+  foreach it in array array['Written appraisal given to owner', 'Authority to list', 'S&P', 'CDD form', 'trust_deed', 'deed of family trust'] loop
+    begin
+      update public.property_documents set title = it where id = d1; x := public.property_doc_block(d1);
+      raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;
+    n := n + 1; if not coalesce((x like '%is a formal paper'), false) then bad := bad || 'a formal paper by its name: ' || coalesce((it)::text, '') || '; '; end if;
+  end loop;
   -- something is added between looking and tapping: refused, nothing changes, the list comes back
   insert into public.property_documents (property_id, kind, name, path, bucket, source, created_by, mime_type) values
     (p1, 'LIM report', 'rb-lim.pdf', 'properties/' || p1 || '/docs/rb-lim.pdf', 'property-files', 'uploaded', 'rb-rf-agent@example.com', 'application/pdf') returning id into d2;

@@ -61,15 +61,15 @@ const seed = extra => Object.assign({
     await p.click('#pNeeds button:has-text("Have a look")'); await wait(p, 900);
     // ── picture 5: the list, with the reason for each ──
     expect(await p.evaluate(() => location.pathname) === '/portal/doubles', scheme + ' it opens the list');
-    expect(JSON.stringify(await lines(p, '#dblList h2, #dblList .dbl-row')) === JSON.stringify(['People 1', 'Sam and Sam Sample Same mobile number Compare', 'Homes 1', '14 Sample Street, twice Same street and number, one with no suburb Compare', 'Goals 1', 'Pat Example, selling, twice Same person, same home Compare']), scheme + ' the list, in the drawing\'s order: ' + JSON.stringify(await lines(p, '#dblList h2, #dblList .dbl-row')));
+    expect(JSON.stringify(await lines(p, '#dblList h2, #dblList .dbl-row')) === JSON.stringify(['People 1', 'Sam and Sam Sample Same phone number Compare', 'Homes 1', '14 Sample Street, twice Same street and number, one with no suburb Compare', 'Goals 1', 'Pat Example, selling, twice Same person, same home Compare']), scheme + ' the list, in the drawing\'s order: ' + JSON.stringify(await lines(p, '#dblList h2, #dblList .dbl-row')));
     expect(!(await side(p)), scheme + ' the list: no sideways scroll'); await shot(p, '5-possible-doubles', scheme);
     // ── picture 6: two people ──
     await p.click('.dbl-row[data-dbl="person"] a'); await wait(p, 900);
-    expect(/^Same person\? 1 of 3 Same mobile number\. Tap the one to keep\./.test(await text(p, '#dblOne')), scheme + ' the question: ' + await text(p, '#dblOne'));
+    expect(/^Same person\? 1 of 3 Same phone number\. Tap the one to keep\./.test(await text(p, '#dblOne')), scheme + ' the question: ' + await text(p, '#dblOne'));
     expect(JSON.stringify(await lines(p, '.dbl-side')) === JSON.stringify(['Sam 021 000 000 No email 1 note', 'Sam Sample 021 000 000 sam@example.com Owns 14 Sample Street More on this one']), scheme + ' side by side: ' + JSON.stringify(await lines(p, '.dbl-side')));
     expect(!(await p.$('.dbl-side input:checked')) && await p.$eval('#dblJoin', x => x.disabled) && !(await text(p, '#dblPlan')), scheme + ' neither is chosen for him, and Join them is off'); await shot(p, '6a-same-person-before-a-tap', scheme);
     await pick(p, 'C2');
-    expect(/^The note moves across to Sam Sample\. The other record goes to the archive\. Emails on the one you keep: sam@example\.com\. Anything signed or sent keeps the name it was signed with\. Joining can't be undone with a tap\.$/.test(await text(p, '#dblPlan')) && !(await p.$eval('#dblJoin', x => x.disabled)), scheme + ' what will move, said first: ' + await text(p, '#dblPlan'));
+    expect(/^The note moves across to Sam Sample\. The other record goes to the archive\. Anyone signing in with this email can open what is shared with the person you keep: sam@example\.com\. Anything signed or sent keeps the name it was signed with\. Joining can't be undone with a tap\.$/.test(await text(p, '#dblPlan')) && !(await p.$eval('#dblJoin', x => x.disabled)), scheme + ' what will move, said first: ' + await text(p, '#dblPlan'));
     expect((await lines(p, '.dbl-side:has(input:checked)')).join() === 'Sam Sample 021 000 000 sam@example.com Owns 14 Sample Street Keep this one More on this one', scheme + ' the one to keep is marked');
     expect(!(await side(p)), scheme + ' compare: no sideways scroll'); await shot(p, '6-same-person', scheme);
     // no signal: nothing joined, said, and it can be tapped again
@@ -85,7 +85,7 @@ const seed = extra => Object.assign({
     // ── picture 7: two homes ──
     await go(p, 'doubles/home/H1/H2', 1100);
     expect(/Same home\? 1 of 2/.test(await text(p, '#dblOne')) && JSON.stringify(await lines(p, '.dbl-side')) === JSON.stringify(['14 Sample Street 27 photos 1 open goal More on this one', '14 Sample Street, Sampleton No photos 1 closed goal']), scheme + ' two homes: ' + JSON.stringify(await lines(p, '.dbl-side')));
-    await pick(p, 'H1'); expect(/^1 goal moves to the one you keep\. The other goes to Removed for 30 days\. Anything signed or sent keeps the address it was signed with\. Joining can't be undone with a tap\.$/.test(await text(p, '#dblPlan')), scheme + ' what moves: ' + await text(p, '#dblPlan')); expect(!(await side(p)), scheme + ' homes: no sideways scroll'); await shot(p, '7-same-home', scheme);
+    await pick(p, 'H1'); expect(/^1 goal moves to the one you keep\. The other goes to Removed, marked as joined\. Anything signed or sent keeps the address it was signed with\. Joining can't be undone with a tap\.$/.test(await text(p, '#dblPlan')), scheme + ' what moves: ' + await text(p, '#dblPlan')); expect(!(await side(p)), scheme + ' homes: no sideways scroll'); await shot(p, '7-same-home', scheme);
     await pick(p, 'H2'); expect(/^27 photos and 1 goal move to the one you keep\./.test(await text(p, '#dblPlan')), scheme + ' the other way round: ' + await text(p, '#dblPlan')); await p.click('#dblJoin'); await wait(p, 1300); d = await db(p);
     expect(d.property_documents.length === 27 && d.property_documents.every(x => x.property_id === 'H2') && d.leads.filter(l => l.property_id === 'H2').length === 2, scheme + ' the photos and goals moved');
     await go(p, 'properties', 1300); await p.click('#main [data-filter="removed"]'); await wait(p); let rem = await text(p, '#pOffList > .card');

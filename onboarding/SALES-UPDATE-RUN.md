@@ -185,8 +185,8 @@ MATCH pairs each REINZ row with a held sale three ways, each on its own pass ove
 same date and price, when the house number is the same too; then the same address and price within 90 days (REINZ moved the date). The
 address passes need the same suburb as well (St and Saint are one), so the same street name in another suburb is never taken for it. A
 pair is made only when there is exactly one it could be. `todo` is then the new sales, without the re-dated ones. `unsure` is a row
-with a held sale's price, and either its date (but another house number) or its street address within 90 days (but another suburb): it is
-neither filed nor changed; say it in the message. The same street address in another suburb at another price is simply a new sale.
+that shares two of a held sale's date, price and street address (within 90 days when the date is the one that differs) and still isn't
+surely it, such as a suburb now written another way: it is neither filed nor changed; say it in the message.
 
 HELD DRY RUN sends the held sales with `dry_run`: nothing is kept. It answers with each sale REINZ has changed (`changes`: field, from,
 to) and anything refused with its reason. `corrected` true means Tim's own correction stands over that figure, so what he sees stays.
@@ -209,7 +209,7 @@ const pass = (how, f) => all.filter(x => !x.hit).forEach(x => { const c = held.f
 pass('address', (l, x) => l.d === x.d && nrm(l.a) === nrm(x.a) && sub(l.s) === sub(x.s));
 pass('price', (l, x) => l.d === x.d && l.p === x.p && hn(l.a) === hn(x.a));
 pass('moved', (l, x) => l.p === x.p && nrm(l.a) === nrm(x.a) && sub(l.s) === sub(x.s) && gap(l.d, x.d) <= 90);
-window.__unsure = all.filter(x => !x.hit && held.some(l => !l.used && l.p === x.p && (l.d === x.d || (nrm(l.a) === nrm(x.a) && gap(l.d, x.d) <= 90)))); const keep = new Set([...all.filter(x => x.hit), ...__unsure].map(x => x.r));
+window.__unsure = all.filter(x => !x.hit && held.some(l => !l.used && ((l.d === x.d && (l.p === x.p || nrm(l.a) === nrm(x.a))) || (l.p === x.p && nrm(l.a) === nrm(x.a) && gap(l.d, x.d) <= 90)))); const keep = new Set([...all.filter(x => x.hit), ...__unsure].map(x => x.r));
 window.__heldRows = all.filter(x => x.hit); window.__todo = __todo.filter(r => !keep.has(r));
 JSON.stringify({ lib: held.length, withIds: held.every(l => l.id), byAddress: all.filter(x => x.how === 'address').length, byPrice: all.filter(x => x.how === 'price').length, moved: all.filter(x => x.how === 'moved').map(x => x.a + ' ' + x.hit.d + ' > ' + x.d), unsure: __unsure.map(x => x.a + ' ' + x.d), todo: __todo.length })
 ```

@@ -198,6 +198,7 @@ functions and puts back `lead_person_join` and the two document functions (063),
 - Undoing the migration does not un-join anything: what a join moved stays where it is, and the archived person, the file in Removed and the closed
   goal still say what they were joined to. No signed record is touched either way.
 - The table of pairs left as two and the `joined` column go only while they are empty; once used they stay, with nothing reading them.
+- 097 can be put on again after an undo, used or not: the table and the column are only made when they aren't there.
 - If photos have moved between homes, 097's document guard stays on, because 063's would refuse any later change to them.
 - After the undo a joined file could be brought back from Removed (empty of what moved), and a joined goal reopened.
 - To un-join one pair by hand: each join wrote down what it moved (`custom.joined`, `record_shelf.kept.joined`, `leads.joined`).

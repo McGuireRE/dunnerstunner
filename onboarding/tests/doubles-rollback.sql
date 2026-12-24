@@ -39,7 +39,7 @@ __MIGRATION__
   insert into public.crm_contacts (display_name, legal_name, relationship, notes, marketing_consent, consent_source, how_met, temperature) values ('Sam Rbdb-Test', 'Samuel Rbdb', 'contact', 'Likes the sun.', 'opted_out', 'Said so by phone', 'open_home', 'timeframe') returning id into go;
   insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source) values (ka, 'mobile', '021 000 0101', true, 'lead'), (ka, 'email', 'rb-db-a@example.com', true, 'lead'), (go, 'phone', '021 0000101', true, 'lead'), (go, 'email', 'rb-db-b@example.com', true, 'lead');
   update public.crm_contact_methods set opted_out_at = now() where contact_id = go and kind = 'phone';
-  CHECK((select d.why from public.doubles_pairs() d where d.kind = 'person' and d.a = least(ka, go) and d.b = greatest(ka, go)) = 'Same mobile number', 'the same mobile, one kept as a phone');
+  CHECK((select d.why from public.doubles_pairs() d where d.kind = 'person' and d.a = least(ka, go) and d.b = greatest(ka, go)) = 'Same phone number', 'the same mobile, one kept as a phone');
   insert into public.crm_contacts (display_name) values ('Robin Rbdb') returning id into c3; insert into public.crm_contacts (display_name) values ('Robin  RBDB') returning id into c4;
   insert into public.crm_contacts (display_name) values ('Robin') returning id into u;
   CHECK(public.person_join_words(u, c3) = '' and public.person_join_words(c3, u) = 'saved as Robin Rbdb', 'a name already inside the one kept is no difference, and a fuller one is: ' || public.person_join_words(c3, u));
@@ -243,6 +243,36 @@ __MIGRATION__
   j := public.agent_double_get('home', f1, f2); j2 := (case when j->'a'->>'id' = f1::text then j->'a' else j->'b' end)->'keep';
   CHECK(exists (select 1 from jsonb_array_elements_text(j2->'stays') s where s like 'Both have a First visit or rooms.%'), 'two First visits: said first');
   j2 := public.agent_home_double_join(f1, f2, j->>'seen'); CHECK(j2->>'state' = 'joined' and (select property_id from public.first_visits where id = v2) = f2 and (select property_id from public.first_visits where id = v1) = f1, 'and each stays where it was');
+  declare f1 uuid; f2 uuid; u uuid; ag uuid; c3 uuid; c4 uuid; x text; begin
+  -- who could open the one he keeps: an appointment's email opens its file too, so it is said, even with nobody to add
+  insert into public.properties (address, title_ref) values ('24 Rbdb Road, Rbvale, Dunedin', 'RB24/1') returning id into f1; insert into public.properties (address) values ('24 Rbdb Rd, Rbvale, Dunedin') returning id into f2;
+  insert into public.property_people (property_id, position, legal_name) values (f1, 1, 'Pat Rbdb');
+  insert into public.property_people (property_id, position, legal_name, email, phone) values (f2, 1, 'Pat Rbdb', 'rb-db-pat2@example.com', '021 000 0777');
+  insert into public.prelistings (address, contact_name, contact_email, property_id, status) values ('24 Rbdb Rd, Rbvale, Dunedin', 'Pat Rbdb', 'RB-db-pat2@example.com', f2, 'appraisal') returning id into u;
+  j := public.agent_double_get('home', f1, f2); j2 := (case when j->'a'->>'id' = f1::text then j->'a' else j->'b' end)->'keep';
+  CHECK(j2->'emails' = '["rb-db-pat2@example.com"]'::jsonb and j2->'moves' @> '["the appointment"]'::jsonb, 'the email that comes with an appointment is told: ' || j2::text);
+  CHECK(j2->'stays' @> '["For Pat Rbdb, the one you keep has no email or phone number. The other one has rb-db-pat2@example.com and 021 000 0777: add it yourself if you want it there."]'::jsonb, 'a way to reach them left behind is told: ' || (j2->'stays')::text);
+  -- the same, but Tim took that person off the one he keeps: the appointment stays behind, and says why
+  update public.property_people set role = 'former', email = 'rb-db-pat2@example.com' where property_id = f1;
+  j := public.agent_double_get('home', f1, f2); j2 := (case when j->'a'->>'id' = f1::text then j->'a' else j->'b' end)->'keep';
+  CHECK(j2->'emails' = '[]'::jsonb and not j2->'moves' @> '["the appointment"]'::jsonb and j2->'stays' @> '["Pat Rbdb was taken off the one you keep, so is not added again.", "The other one''s appointment is with Pat Rbdb, who was taken off the one you keep, so it stays on the file in Removed."]'::jsonb, 'someone taken off is told truly: ' || j2::text);
+  -- and the draft agreement moves without touching a fact on the one he keeps
+  insert into public.agreements (address, property_id, answers) values ('24 Rbdb Rd, Rbvale, Dunedin', f2, '{"pBed": "5", "pBath": "9"}') returning id into ag;
+  perform public.profile_record(f1, 'pBed', '"3"', 'tim', null, 'today', 'Typed', null, null, 'rb-db-agent@example.com', 'tim');
+  x := (select md5(concat_ws('~', p.description, p.found, p.title_ref, p.disclosures, (select string_agg(q::text, '|' order by q.key) from public.property_profile q where q.property_id = f1), (select count(*) from public.property_fact_values v where v.property_id = f1))) from public.properties p where p.id = f1);
+  j := public.agent_double_get('home', f1, f2); j2 := (case when j->'a'->>'id' = f1::text then j->'a' else j->'b' end)->'keep';
+  CHECK(j2->'moves' @> '["the draft agreement"]'::jsonb and exists (select 1 from jsonb_array_elements_text(j2->'stays') s where s like 'What the draft agreement says about the home stays in the draft.%'), 'the draft moves, its answers stay in it: ' || j2::text);
+  j2 := public.agent_home_double_join(f1, f2, j->>'seen');
+  CHECK(j2->>'state' = 'joined' and (select property_id from public.prelistings where id = u) = f2 and (select property_id from public.agreements where id = ag) = f1, 'the appointment stayed and the draft moved: ' || j2::text);
+  CHECK((select md5(concat_ws('~', p.description, p.found, p.title_ref, p.disclosures, (select string_agg(q::text, '|' order by q.key) from public.property_profile q where q.property_id = f1), (select count(*) from public.property_fact_values v where v.property_id = f1))) from public.properties p where p.id = f1) = x
+    and (select description->>'pBed' from public.properties where id = f1) = '3', 'no fact on the one kept changed');
+  update public.agreements set answers = answers || '{"pBath": "2"}' where id = ag; CHECK(exists (select 1 from public.property_fact_values v where v.property_id = f1 and v.source = 'agreement' and v.key = 'pBath'), 'and what is typed in the draft later is recorded as always');
+  -- the kept person's own stop covers the same number arriving under another kind
+  insert into public.crm_contacts (display_name) values ('Lee Rbdb') returning id into c3; insert into public.crm_contacts (display_name) values ('Lee Rbdb') returning id into c4;
+  insert into public.crm_contact_methods (contact_id, kind, value, opted_out_at) values (c3, 'phone', '021 000 0888', now()); insert into public.crm_contact_methods (contact_id, kind, value) values (c4, 'mobile', '021 000 0888');
+  j := public.agent_double_get('person', c3, c4); j2 := public.agent_person_double_join(c3, c4, j->>'seen');
+  CHECK(j2->>'state' = 'joined' and (select count(*) = 2 and bool_and(m.opted_out_at is not null) from public.crm_contact_methods m where m.contact_id = c3), 'a stop on the one kept covers the number both ways it is written');
+  end;
   -- formal: the one that goes must be one he could remove
   insert into public.properties (address, stage) values ('20 Rbdb Road, Rbvale, Dunedin', 'signed') returning id into f1; insert into public.properties (address) values ('20 Rbdb Rd, Rbvale, Dunedin') returning id into f2;
   insert into public.property_people (property_id, position, legal_name, email) values (f2, 1, 'Kim Rbdb', 'rb-db-kim@example.com') returning id into pp;

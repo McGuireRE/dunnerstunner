@@ -54,6 +54,29 @@ __MIGRATION__
   CHECK((j->>'touches')::int = 2 and (j->>'goals')::int = 1, 'the notes of calls and visits and the goal are told as staying');
   CHECK(not exists (select 1 from jsonb_array_elements(j->'goes') e where e->>'key' not in ('visits', 'rooms', 'appraisals', 'agreements', 'appointments', 'checks', 'steps', 'documents', 'photos')), 'nothing else is on the list');
 
+  -- a person named on it, a fact, or a goal added since: each is on the list or in the mark, and an old list removes nothing
+  begin
+    insert into public.property_people (property_id, position, legal_name, email) values (p1, 1, 'Pat Rbrf', 'rb-rf-pat@example.com');
+    j2 := public.agent_property_remove(p1, j->>'seen'); it := (j2->>'state') || '|' || coalesce((select (e->>'text') || (e->'names')::text from jsonb_array_elements(j2->'now'->'goes') e where e->>'key' = 'people'), '');
+    raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;
+  CHECK(it = 'changed|1 person named on it["Pat Rbrf (rb-rf-pat@example.com)"]', 'a person on the file is told, with the email that opens it: ' || it);
+  begin
+    update public.properties set title_ref = 'RB1/1' where id = p1;
+    j2 := public.agent_property_remove(p1, j->>'seen'); it := (j2->>'state') || '|' || (j2->'now'->'goes' @> '[{"key": "facts"}]'::jsonb)::text;
+    raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;
+  CHECK(it = 'changed|true', 'and what is recorded about the home: ' || it);
+  begin
+    insert into public.leads (kind, place, property_id) values ('seller', '14 Rbrf Street', p1);
+    it := public.agent_property_remove(p1, j->>'seen')->>'state';
+    raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;
+  CHECK(it = 'changed', 'and a goal: ' || it);
+  -- a formal paper by its name, whoever filed it
+  foreach it in array array['Written appraisal given to owner', 'Authority to list', 'S&P', 'CDD form', 'trust_deed', 'deed of family trust'] loop
+    begin
+      update public.property_documents set title = it where id = d1; x := public.property_doc_block(d1);
+      raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;
+    CHECK(x like '%is a formal paper', 'a formal paper by its name: ' || it);
+  end loop;
   -- something is added between looking and tapping: refused, nothing changes, the list comes back
   insert into public.property_documents (property_id, kind, name, path, bucket, source, created_by, mime_type) values
     (p1, 'LIM report', 'rb-lim.pdf', 'properties/' || p1 || '/docs/rb-lim.pdf', 'property-files', 'uploaded', 'rb-rf-agent@example.com', 'application/pdf') returning id into d2;
