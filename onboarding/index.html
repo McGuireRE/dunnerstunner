@@ -11857,7 +11857,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
 
   /* ───────── the sign-in code: one form, on a page of its own or on the cover ─────────
      ctx: { sb, session, factors, onOk, onOut }. Each of his devices has its own code, so what he types is tried against each in turn. */
-  const boxes = id => `<div class="lk-code" translate="no">${[0, 1, 2, 3, 4, 5].map(i => `<span aria-hidden="true" class="${i ? '' : 'at'}"></span>`).join('')}<input id="${id}" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" aria-label="Six-number code" data-nodirty></div>`;
+  const boxes = id => `<div class="lk-code" translate="no">${[0, 1, 2, 3, 4, 5].map(i => `<span aria-hidden="true" class="${i ? '' : 'at'}"></span>`).join('')}<input id="${id}" type="text" inputmode="numeric" autocomplete="one-time-code" aria-label="Six-number code" data-nodirty></div>`;
   function paint(inp) { const v = inp.value.replace(/\D/g, '').slice(0, 6); if (v !== inp.value) inp.value = v; const sp = inp.parentNode.querySelectorAll('span'); sp.forEach((x, i) => { x.textContent = v[i] || ''; x.className = i === Math.min(v.length, 5) ? 'at' : ''; }); return v; }
   const FORM = { ctx: null, el: null, busy: false };
   function formIn(el, ctx) {

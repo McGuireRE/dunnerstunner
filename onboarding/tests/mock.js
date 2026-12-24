@@ -519,6 +519,7 @@ function q(table){ logCall('from:'+table);
   return b;
 }
 const AGENTS=['hello@timmcguire.co.nz'].concat((()=>{ try{ return JSON.parse(localStorage.getItem('mockAgents')||'[]'); }catch(_){ return []; } })());   // mockAgents: more agent sign-ins for a test
+AGENTS.includes=e=>Array.prototype.includes.call(AGENTS,e)&&(!(S&&S.user&&S.user.email===e)||MFA.ok());   // 100: every check of "is this Tim" goes through is_agent(), so every one of them waits for the code
 const offline=()=>{ try{ return localStorage.getItem('mockOffline')==='1'||navigator.onLine===false; }catch(_){ return false; } };
 // property inspections (mirrors migrations/012_property_inspection.sql)
 const PI=()=>(DB.property_inspections||=[]);
@@ -3295,7 +3296,7 @@ function rpcInner(name,a){
   }
   if(name==='agent_reopen_property'){ const p=PT().find(x=>x.id===a.pid); if(!p||!['withdrawn','settled'].includes(p.stage)) return bad('Only a withdrawn or settled property can start again'); if(a.new_owners){ active(p.id).forEach(x=>x.role='former'); p.owners_on_title=null; p.ownership={}; p.disclosures={}; p.cycle_at=now(); /* 073's trigger fires here, before the stage goes back */ tlSync(); if(Object.keys(p.found||{}).length){ p.found={}; p.provenance={}; (DB.council_use_log||=[]).push({id:DB.council_use_log.length+1,property_id:p.id,kind:'cleared',detail:{reason:'new owners'},actor:me.email,at:now()}); }
       /* migration 016: new owners start with nothing shared */ (DB.property_documents||[]).filter(d=>d.property_id===p.id&&d.shared_at).forEach(d=>pdUpdate(d,{shared_at:null})); } p.stage='appraisal'; p.stage_at=now(); save(); return ok(null); }
-  if(name==='is_agent') return ok(AGENTS.includes(me.email)&&MFA.ok());
+  if(name==='is_agent') return ok(AGENTS.includes(me.email));
   if(name==='claim_my_agreements'){ DB.agreement_people.forEach(p=>{ if(p.email.toLowerCase()===me.email&&!p.user_id) p.user_id=me.id;}); save(); return ok([...new Set(DB.agreement_people.filter(p=>p.user_id===me.id).map(p=>p.agreement_id))].filter(id=>DB.agreements.find(x=>x.id===id).status!=='draft')); }
   if(['vendor_forward_to_lawyer','vendor_send_to_lawyer','agent_send_to_lawyer'].includes(name)&&a.l_phone&&String(a.l_phone).trim()&&!/^[0-9+()\-. ]{6,40}$/.test(String(a.l_phone).trim())) return bad("That phone number doesn't look right");   // 030
   if(name==='vendor_forward_to_lawyer'){ if(!mine()) return bad('Not your agreement'); if(!['signed','countersigned'].includes(ag.status)) return bad('not signed'); DB.lawyer_links.push({id:uid(),agreement_id:a.a,lawyer_name:a.l_name,firm:a.l_firm,email:a.l_email,phone:a.l_phone?String(a.l_phone).trim()||null:null,sent_by:mine().legal_name,sent_at:now(),open_count:0}); save(); return ok(null);}
@@ -3319,7 +3320,7 @@ function rpcInner(name,a){
 // never answers); councilDelay = ms (the function answers late).
 const CL=()=>(DB.council_lookups||=[]), CUL=()=>(DB.council_use_log||=[]);
 const cNorm=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-const isAgentMe=()=>!!(S&&S.user&&AGENTS.includes(S.user.email)&&MFA.ok());
+const isAgentMe=()=>!!(S&&S.user&&AGENTS.includes(S.user.email));
 function councilTable(op){ if(offline()) throw new Error('Failed to fetch'); if(op!=='select') throw new Error('permission denied for this table'); if(!isAgentMe()) return {data:[],error:null}; return null; }
 // ── the offer form (mirrors migrations/018_offer_form.sql and fn/offer_public_handler.ts) ──
 // Vendors and anyone not signed in get nothing from the offer tables. The public door is functions.invoke('offer-public') (info,
