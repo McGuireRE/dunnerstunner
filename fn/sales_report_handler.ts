@@ -26,6 +26,8 @@
 //            button on their report, with their token). The first call request emails Tim once. (071) A call from someone with no
 //            checked mobile carries the mobile they type: it is kept (report_public_texts, call), texted once with their report's
 //            code link (opening it checks the number), and Tim's email says "checked by text" or "not checked yet".
+//            (079, onboarding/ADDRESS-QUESTIONS-PLAN.md) And from the pages a text opens: do they own a home here, or somewhere else. The answer
+//            says which of these are answered, never the address or the suburb.
 //   texts:   (071, onboarding/SALES-TEXTS-PLAN.md) "Know the moment a home sells near you" on their report: ask (suburbs, mobile),
 //            change the suburbs (077: one or more), or stop. The first text goes at once through the Texting engine (fn/texts.ts). Off (texts_on false,
 //            or the texting secrets missing): only a stop is taken.
@@ -710,6 +712,10 @@ export function makeHandler(d: Deps) {
       const p: Record<string, string> = {};
       if (typeof body.address === "string" && body.address.trim()) p.address = body.address.slice(0, 400);
       if (typeof body.timing === "string" && body.timing) p.timing = body.timing.slice(0, 20);
+      // (079) do they own a home (here, in the suburb the page asked about; elsewhere; no), and one outside Dunedin. The database checks both,
+      // and names a suburb only when it is one of the Sales library's
+      if (typeof body.own === "string" && body.own) { p.own = body.own.slice(0, 20); if (typeof body.own_in === "string" && body.own_in) p.own_in = body.own_in.slice(0, 120); }
+      if (typeof body.away === "string" && body.away) p.away = body.away.slice(0, 20);
       if (body.call === true) p.call = "true";
       if (body.consent === true) p.consent = "true";   // the market update yes, from the button on their report
       // (071) a call: the mobile first (kept, and texted once with their code link when it isn't checked yet); none at all, refused
