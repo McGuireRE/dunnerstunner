@@ -119,6 +119,25 @@ Since review 1 (24 Dec 2026):
 - A question on a lead that is hidden because the other person is archived still holds back "Connect with them first" on that lead
   (`agent_lead_people_set` is not touched): bring them back and answer it.
 
+Part 2 (25 Dec 2026):
+- The link and panel are under 21 lists: the three contact chips; What lifted this home and What held this home back; a room's Features; Ideal for;
+  and the 14 First visit property lists (Property type, Tenure, Cladding, Roofing, Insulation, Flooring, Glazing, Levels, Extra spaces, Standard,
+  Featured and To be removed chattels, Outdoor features, Outlook). Each fact's line in CHIP_SETS is made from PLISTS.FACTS. A sent appraisal has none.
+- `chipsWith(list, tapped)` draws every chip list: the list on offer, then whatever is tapped and no longer offered, in its old words. Before this,
+  a First visit chip taken off his list was not drawn, and was dropped from the home at the next tap. Untapped, it goes: at once on Comparables
+  and chattels, at the next redraw elsewhere. A chip renamed on a contact capture follows its new name (nobody is saved yet); on a home or a visit
+  the old words stay tapped beside the new chip, untapped.
+- Property type goes by `property_type` in `tap_list_extras` (`PLISTS.listOf`): the table takes small letters only, so `pType` was always refused
+  and his own property types never joined the list. The profile key stays `pType`.
+- What depends on a list, each checked: the hints under a building or hazard reason (`APPR.heldKind`) and the drafting read the comparable's saved
+  chips; Extra spaces, the counts and "Extra spaces:" at the top come from the rooms; "On the agency agreement" reads the three saved chattels
+  lists. No list with this panel opens another field: the garage's cars and the bedroom call hang on the sort of room, which has no "Add your own".
+- Lists hide separately: a chattel hidden on Standard is still offered under To be removed.
+- The panel: Done and "+ Add a chip" stay at its foot. A message whose chip is off the screen is also said above Done, so the list never jumps.
+  With no signal it says changes need signal. Comparables' "Add your own" is now the "+ Add" chip of the picture he answered.
+- Item 6 is read as: whoever owns a home is not also listed as living there. `met_lives_end` ends the link (kept, dated) when a meeting, a Might
+  sell or a join makes them the owner; `agent_met_about` leaves the home out too, for one he marks owned on their page.
+
 To do when Pipeline views is on main: remove `tests/contact-chips-standin.sql` and `metTag` in the mock, chain its migration in, check the six
 md5 lines at the top of 085, and move "Out and about" into its new Leads head if the merge drops it.
 

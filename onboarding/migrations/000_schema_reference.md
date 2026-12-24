@@ -1849,6 +1849,8 @@ live text it was written from (md5 of `prosrc`); if another job has changed one 
   Readers leave out `archived_at` rows, then take hidden rows as "leave this standard chip off". `agent_tap_hide(list, item, on)`,
   `agent_tap_rename(list, from, to)` (his own only: the old row is set aside, the new one added or brought back; nothing deleted). The four
   `met_who` chips can't be hidden. Lists `met_how`, `met_who`, `met_sit` (property-lists.js).
+  Part 2: the same panel edits `comp_lifted`, `comp_held`, `room_features`, `ideal_for` and every First visit fact with chips, by its profile key,
+  but `property_type` for `pType` (list names are small letters only). Homes, rooms and visits keep the words tapped; no saved row is rewritten.
 - `crm_communications`: channel gains `event`; `client_key` (unique where set, as `leads.client_key`); `met` jsonb, the chips exactly as tapped at
   that meeting (`how`, `who`, `sit`, `run`, `run_kind`, `street`, `place`, `owns`), never changed after; `met_said` jsonb, what the save had to tell
   him (`consent`, `potential_seller`, `kept_found`, `new_person`, `onto`), so the same key sent again says the same; `met_tidied_at`. `source` is `met`.
@@ -1856,6 +1858,8 @@ live text it was written from (md5 of `prosrc`); if another job has changed one 
   Might sell keeps the lead's own row (`lead`) and question. A `met` row has no role: living somewhere is not a part on a property.
 - `crm_property_links`: `occupier` with source `met` is where they live (never an owner, never logged as a change, never stops an archive). "They own
   it" is `owner` with source `relab_tim` and the note "Told you when you met, ...", so he can remove it as any he typed.
+- `met_lives_end(contact)` (internal; called by `agent_met_save` and `met_person_join`): where they are the current owner, their `occupier` link from a
+  meeting is ended with today's date and kept. `agent_met_about`'s `lives` also leaves out any home they own now.
 - `agent_met_save(p)`: one meeting, one transaction. The same `client_key` again answers with the same meeting and `already_saved`. Might sell goes
   through `agent_lead_create`; everyone else through `person_find` and `lead_possible_same`. Saves the touch, the chips as tags, how they met (only
   when none), the home link, and "Happy to get updates" as a yes. Sends nothing. The answer's `onto` is the name of the record he already had
@@ -1874,7 +1878,7 @@ live text it was written from (md5 of `prosrc`); if another job has changed one 
   `met_carry` brings how they met (when the kept record has none) and a no in any of its three ways (a yes only when nothing there says no).
   A refusal undoes the whole answer, and its words say why. A question about someone archived is not listed (`agent_met_doubts`,
   `agent_met_about`, the save's answer, and `lead_doubts_json` for a lead from a meeting) but is kept, so it is asked again once they are back.
-- Internal: `met_no`, `met_name_here`, `met_consent`, `met_answer`, `met_join_take`, `met_person_join`, `met_carry`.
+- Internal: `met_no`, `met_name_here`, `met_consent`, `met_answer`, `met_join_take`, `met_person_join`, `met_carry`, `met_lives_end`.
 - Replaced from the live texts, each changed line marked 085: `agent_tap_extra` (adding a hidden chip shows it again), `agent_person_link_resolve`
   (someone saved from a meeting, above; every other question exactly as before), `lead_person_join` (`p_lead` null does nothing, as before, unless
   `met_person_join` has set `app.met_join`), `agent_people` (people saved from a meeting; one with no name also has `how`, `met_on`, `place` and
@@ -1882,4 +1886,4 @@ live text it was written from (md5 of `prosrc`); if another job has changed one 
 - LOCK ORDER: `met-key:<key>` first, then as quick capture and 072: people are taken with `contact_take` (nowait, 8 tries, then "Busy, try again").
 Tests: tests/contact-chips-rollback.js/.sql (local), contact-chips-practice.sql (built from them, for the live practice run), contact-chips-race.js,
 contact-chips-standin.sql (TEST ONLY; remove once Pipeline views' migration is on main), contact-chips.test.js, contact-chips-signal.test.js,
-contact-chips-edit.test.js, contact-chips-review.test.js (set-up shared in contact-chips-kit.js).
+contact-chips-edit.test.js, contact-chips-lists.test.js (part 2), contact-chips-review.test.js (set-up shared in contact-chips-kit.js).
