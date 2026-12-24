@@ -2559,9 +2559,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           ${c.where === 'signed_agreement' ? '' : `<label class="cr-ch"><input type="radio" name="crch_${esc(v.key)}" value="replace" data-cr-ch="${esc(v.key)}" ${ch === 'replace' ? 'checked' : ''}> Use the public record</label>`}</div>` : ''}
       </div>`; };
     const groups = CR_GROUPS.map(g => { const vs = vals.filter(v => v.group === g); return vs.length ? `<h4 class="cr-g">${esc(g)}</h4>${vs.map(row).join('')}` : ''; }).join('');
-    const down = (r.sources || []).filter(s => s.status === 'failed' || s.status === 'timeout');   // never "skipped" (not asked)
     // (15 Dec 2026) found the second way: what Tim typed beside the council's record, with the warning, right under the address
     const dccLine = r.finder === 'dcc' ? (r.info || []).find(i => /found by house number and street/.test(i)) : null;
+    // never "skipped" (not asked); and the regional address finder is left out when the warning above has already said it is not answering
+    const down = (r.sources || []).filter(s => (s.status === 'failed' || s.status === 'timeout') && !(dccLine && s.id === 'orc_locator'));
     const downNames = [...new Set(down.map(s => s.name.replace(/:.*$/, '').replace(/ \(.*\)$/, '')))];
     return shell(`<div class="cr-head"><h3>Found on public records</h3><span class="cr-flag">Not checked</span></div>
       <div class="cr-match"><span class="small">Rating unit</span><strong>${nt(r.unit_address || r.matched_address)}</strong><span class="small">${esc(r.council || '')}${r.valuation_ref ? ` · valuation <span class="cr-ref">${nt(r.valuation_ref)}</span>` : ''}${r.units_here > 1 ? ` · one of ${r.units_here} rating units here` : ''}</span>${r.unit_address && crNorm(r.unit_address) !== crNorm(r.matched_address) ? `<span class="small">The address finder matched ${nt(r.matched_address)}</span>` : ''}</div>
