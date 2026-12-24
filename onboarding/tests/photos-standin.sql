@@ -385,3 +385,96 @@ begin
   insert into public.appraisal_media (appraisal_id, comp_id, path, file_name) values (a, c, p, 'one.jpg');
   perform set_config('app.appraisal_send', 'on', true); update public.appraisal_views set status = 'sent' where id = a;
 end $s$;
+
+-- ── section 4: the site-wide settings row, its functions, and the policies on the two buckets it uses, word for word from live (24 December 2026) ──
+create function storage.foldername(name text) returns text[] language sql immutable as $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;
+grant usage on schema storage to anon, authenticated; grant execute on function storage.foldername(text) to anon, authenticated; grant select, insert, update, delete on storage.objects to anon, authenticated;
+alter table storage.objects enable row level security;
+create table public.site_profile (id boolean primary key default true check (id), name text not null default '' check (length(name) <= 80), licence text not null default '' check (length(licence) <= 160), phone text not null default '' check (length(phone) <= 30),
+  email text not null default '' check (length(email) <= 254), photo_path text check (photo_path is null or (photo_path ~ '^profile/[A-Za-z0-9._-]{1,80}$')), about jsonb not null default '{}'::jsonb check (jsonb_typeof(about) = 'object' and length(about::text) <= 20000),
+  channels jsonb not null default '[]'::jsonb check (jsonb_typeof(channels) = 'array' and jsonb_array_length(channels) <= 12), updated_by text, updated_at timestamptz not null default now());
+insert into public.site_profile (id, name, phone, channels) values (true, 'RB Agent', '000 000 0000', '[{"key":"call","on":true},{"key":"form","on":true}]');
+alter table public.site_profile enable row level security;
+create policy site_profile_agent_read on public.site_profile for select to authenticated using (public.is_agent());
+revoke all on public.site_profile from anon; revoke insert, update, delete, truncate, trigger, references on public.site_profile from authenticated;
+create table public.header_clips (id uuid primary key default gen_random_uuid(), path text not null, still_path text);   -- only what the policy below reads
+CREATE OR REPLACE FUNCTION public.site_channel_value_ok(p_key text, p_value text)
+ RETURNS boolean
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public'
+AS $function$
+  select case p_key
+    when 'whatsapp' then p_value ~ '^\+?[0-9 ]{8,20}$'
+    when 'signal' then p_value ~ '^\+?[0-9 ]{8,20}$'
+    when 'messenger' then p_value ~ '^[A-Za-z0-9.]{3,50}$'
+    when 'telegram' then p_value ~ '^[A-Za-z][A-Za-z0-9_]{4,31}$'
+    when 'discord' then p_value ~ '^[A-Za-z0-9-]{2,32}$'
+    else coalesce(p_value, '') = '' end
+$function$;
+CREATE OR REPLACE FUNCTION public.agent_site_profile_save(p jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare ch jsonb; seen text[] := '{}'; k text; v text; pic text := nullif(p->>'photo_path', ''); tab text; out_about jsonb := '{}'::jsonb; t jsonb;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  if p is null or jsonb_typeof(p) <> 'object' then raise exception 'Nothing to save'; end if;
+  if coalesce(p->>'email', '') <> '' and (p->>'email') !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'That email address does not look right'; end if;
+  if coalesce(p->>'phone', '') <> '' and (p->>'phone') !~ '^\+?[0-9 ()-]{6,30}$' then raise exception 'That phone number does not look right'; end if;
+  if jsonb_typeof(coalesce(p->'channels', '[]'::jsonb)) <> 'array' then raise exception 'Not a list of ways to reach you'; end if;
+  for ch in select value from jsonb_array_elements(coalesce(p->'channels', '[]'::jsonb)) loop
+    k := ch->>'key'; v := btrim(coalesce(ch->>'value', ''));
+    if k is null or k not in ('call', 'text', 'email', 'form', 'whatsapp', 'messenger', 'discord', 'telegram', 'signal') then raise exception 'Not a way to reach you: %', coalesce(k, ''); end if;
+    if k = any (seen) then raise exception 'Each way to reach you once'; end if;
+    seen := seen || k;
+    if k in ('whatsapp', 'messenger', 'discord', 'telegram', 'signal') and v <> '' and not public.site_channel_value_ok(k, v) then raise exception 'That % detail does not look right', k; end if;
+  end loop;
+  foreach tab in array array['tim', 'agency'] loop
+    t := coalesce(p->'about'->tab, '{}'::jsonb);
+    if jsonb_typeof(t) <> 'object' then raise exception 'Not an About section'; end if;
+    if coalesce(t->>'image_path', '') <> '' and (t->>'image_path') !~ '^about/[A-Za-z0-9._-]{1,80}$' then raise exception 'That About image is not in its folder'; end if;
+    out_about := out_about || jsonb_build_object(tab, jsonb_build_object('heading', left(btrim(coalesce(t->>'heading', '')), 120), 'body', left(btrim(coalesce(t->>'body', '')), 6000), 'image_path', nullif(t->>'image_path', '')));
+  end loop;
+  update public.site_profile set name = left(btrim(coalesce(p->>'name', '')), 80), licence = left(btrim(coalesce(p->>'licence', '')), 160), phone = left(btrim(coalesce(p->>'phone', '')), 30),
+    email = left(btrim(coalesce(p->>'email', '')), 254), photo_path = pic, about = out_about,
+    channels = (select coalesce(jsonb_agg(jsonb_build_object('key', e->>'key', 'on', coalesce((e->>'on')::boolean, false), 'value', btrim(coalesce(e->>'value', ''))) order by o), '[]'::jsonb)
+                from jsonb_array_elements(coalesce(p->'channels', '[]'::jsonb)) with ordinality as x(e, o)),
+    updated_by = coalesce(auth.jwt()->>'email', 'agent'), updated_at = now()
+  where id;
+  return (select to_jsonb(s) - 'updated_by' from public.site_profile s where id);
+end $function$;
+CREATE OR REPLACE FUNCTION public.site_profile_public()
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  -- off means off (Tim, 28 November 2026): the phone only while Call or Text is on, the email only while Email is on
+  select jsonb_build_object('name', s.name, 'licence', s.licence,
+    'phone', case when exists (select 1 from jsonb_array_elements(s.channels) c where c->>'key' in ('call', 'text') and coalesce((c->>'on')::boolean, false)) then s.phone else '' end,
+    'email', case when exists (select 1 from jsonb_array_elements(s.channels) c where c->>'key' = 'email' and coalesce((c->>'on')::boolean, false)) then s.email else '' end,
+    'photo_path', s.photo_path, 'about', s.about,
+    'channels', coalesce((select jsonb_agg(jsonb_build_object('key', e->>'key', 'value', coalesce(e->>'value', '')) order by o) from jsonb_array_elements(s.channels) with ordinality as x(e, o)
+      where coalesce((e->>'on')::boolean, false)
+        and case e->>'key' when 'call' then s.phone <> '' when 'text' then s.phone <> '' when 'email' then s.email <> '' when 'form' then true
+          else coalesce(e->>'value', '') <> '' and public.site_channel_value_ok(e->>'key', e->>'value') end), '[]'::jsonb))
+  from public.site_profile s where s.id
+$function$;
+revoke all on function public.site_channel_value_ok(text, text), public.agent_site_profile_save(jsonb), public.site_profile_public() from public, anon, authenticated;
+grant execute on function public.agent_site_profile_save(jsonb) to authenticated; grant execute on function public.site_profile_public() to anon, authenticated;
+create policy site_public_agent_add on storage.objects for insert to authenticated with check ((bucket_id = 'site-public'::text) and is_agent() and ((storage.foldername(name))[1] = any (array['profile'::text, 'about'::text])));
+create policy site_public_agent_update on storage.objects for update to authenticated using ((bucket_id = 'site-public'::text) and is_agent()) with check ((bucket_id = 'site-public'::text) and is_agent() and ((storage.foldername(name))[1] = any (array['profile'::text, 'about'::text])));
+create policy site_public_agent_remove on storage.objects for delete to authenticated using ((bucket_id = 'site-public'::text) and is_agent());
+create policy site_public_agent_read on storage.objects for select to authenticated using ((bucket_id = 'site-public'::text) and is_agent() and ((storage.foldername(name))[1] = any (array['profile'::text, 'about'::text])));
+create policy header_library_agent_read on storage.objects for select to authenticated using ((bucket_id = 'header-library'::text) and is_agent());
+create policy header_library_agent_add on storage.objects for insert to authenticated with check ((bucket_id = 'header-library'::text) and is_agent() and ((storage.foldername(name))[1] = any (array['clips'::text, 'stills'::text])) and (array_length(storage.foldername(name), 1) = 1));
+create policy header_library_agent_remove on storage.objects for delete to authenticated using ((bucket_id = 'header-library'::text) and is_agent() and (not (exists (select 1 from header_clips c where ((c.path = objects.name) or (c.still_path = objects.name))))));
+do $c$
+declare x text;
+begin
+  select string_agg(proname || '=' || md5(prosrc), ',' order by proname) into x from pg_proc where pronamespace = 'public'::regnamespace and proname in ('agent_site_profile_save', 'site_channel_value_ok', 'site_profile_public');
+  if x is distinct from 'agent_site_profile_save=541564306a7fadb0bf24b09f11c9ade7,site_channel_value_ok=888425be3e148059a9e6ade3fe77ab02,site_profile_public=f9fc89b473d1b9cfc92ae62f73109e1e' then raise exception 'stand-in differs from live: %', x; end if;
+end $c$;

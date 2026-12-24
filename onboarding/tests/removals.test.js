@@ -79,7 +79,7 @@ const seed = () => ({
     expect(await p.$$eval('#apvRows .apv-act', t => t.every(x => x.hidden)), scheme + ' the actions start folded');
     expect(!!(await p.$('#apvNewRow a[data-plink="appraisals/new"]')) && (await p.textContent('#apvNewRow a')) === '+ New', scheme + ' one + New at the top');
     const libs = await p.$$eval('#apvLibs a', a => a.map(x => x.textContent));
-    expect(libs.join('|') === 'Templates|Standard documents|Sales library|Market figures|Google reviews|About and contact' && !(await p.$eval('#apvLibs', d => d.open)), scheme + ' the libraries in one fold, closed: ' + libs.join('|'));
+    expect(libs.join('|') === 'Templates|Standard documents|Sales library|Market figures|Google reviews|About and contact|Sales report picture' && !(await p.$eval('#apvLibs', d => d.open)), scheme + ' the libraries in one fold, closed: ' + libs.join('|'));
     expect(!(await side(p)), scheme + ' Appraisals list: no sideways scroll at 390');
     const tap = await p.$eval('#apvList [data-apvmore="AV1"]', x => { const r = x.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; });
     expect(tap[0] >= 44 && tap[1] >= 44, scheme + ' the more button is a full tap target: ' + tap);

@@ -251,10 +251,63 @@ begin
   out := out || E'\n42 who may call them: ' || case when (select bool_and(has_function_privilege('authenticated', p.oid, 'execute') = (p.proname like 'agent%') and not has_function_privilege('anon', p.oid, 'execute')) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('home_photo_order', 'home_photos_sorted', 'appraisal_photos_sorted', 'appraisal_photo_order', 'agent_photo_order_save', 'agent_photos_do', 'agent_appraisal_photo_order', 'agent_appraisal_photos_remove'))
     then 'a signed-in page the four of Tim''s, nobody the rest' else 'WRONG' end;
 
+  -- ── section 4: the sales report's link picture (one name in a public bucket, and Tim's list of photos on the site-wide row) ──
+  declare g1 uuid := gen_random_uuid(); g2 uuid := gen_random_uuid(); sp text := 'share/sales-report.jpg'; nm text; rest text; pub text; l jsonb; m int := 0; ok int := 0;
+  begin
+    select md5((to_jsonb(s) - 'site_photos')::text) into rest from public.site_profile s where s.id; pub := md5(public.site_profile_public()::text);
+    perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
+    begin perform public.agent_site_photo('used', '{}'); out := out || E'\n50 (a picture was already saved)'; exception when others then out := out || E'\n50 marked saved with nothing saved: refused (' || sqlerrm || ')'; end;
+    if not exists (select 1 from storage.objects o where o.bucket_id = 'site-public' and o.name = sp) then insert into storage.objects (bucket_id, name, metadata) values ('site-public', sp, '{"mimetype":"image/jpeg","size":"200000"}'); end if;
+    update storage.objects set metadata = '{"mimetype":"image/jpeg","size":"200001"}' where bucket_id = 'site-public' and name = sp; get diagnostics n = row_count;
+    out := out || E'\n51 Tim saves the picture at its address, then replaces it: ' || case when n = 1 then 'yes' else 'NO' end;
+    foreach nm in array array['share/other.jpg', 'share/sales-report.jpg.png', 'share/x/sales-report.jpg', 'sales-report.jpg'] loop
+      begin insert into storage.objects (bucket_id, name, metadata) values ('site-public', nm, '{"mimetype":"image/jpeg","size":"1"}'); out := out || ' TAKEN: ' || nm; exception when others then m := m + 1; end;
+    end loop;
+    begin update storage.objects set name = 'share/other.jpg' where bucket_id = 'site-public' and name = sp; out := out || ' MOVED'; exception when others then m := m + 1; end;
+    foreach nm in array array['photos/x.jpg', 'photos/' || g1 || '.png', 'photos/' || g1 || '/a.jpg', 'other/' || g1 || '.jpg'] loop
+      begin insert into storage.objects (bucket_id, name, metadata) values ('header-library', nm, '{"mimetype":"image/jpeg","size":"1"}'); out := out || ' TAKEN: ' || nm; exception when others then m := m + 1; end;
+    end loop;
+    out := out || '; any other name: refused ' || m || ' of 9 ways';
+    begin perform public.agent_site_photo('add', jsonb_build_object('key', g1, 'credit', 'RB Photos')); out := out || E'\n52 FILED WITH NO FILE'; exception when others then out := out || E'\n52 a photo not in storage yet: refused'; end;
+    insert into storage.objects (bucket_id, name, metadata) select 'header-library', 'photos/' || x || y, '{"mimetype":"image/jpeg","size":"300000"}'::jsonb from unnest(array[g1, g2]) x, unnest(array['.jpg', '.thumb.jpg']) y;
+    foreach nm in array array['', '   ', 'Photo: ', repeat('a', 61)] loop begin perform public.agent_site_photo('add', jsonb_build_object('key', g1, 'credit', nm)); out := out || ' CREDIT TAKEN'; exception when others then ok := ok + 1; end; end loop;
+    l := public.agent_site_photo('add', jsonb_build_object('key', g1, 'credit', '  photo:  Rb   Photos ', 'name', 'harbour.jpg', 'width', 1920, 'height', 1280));
+    l := public.agent_site_photo('add', jsonb_build_object('key', g2, 'credit', 'Rb Two')); l := public.agent_site_photo('add', jsonb_build_object('key', g1, 'credit', 'Rb again'));
+    out := out || ', a credit empty or too long: refused ' || ok || ' of 4; two added, one of them twice: ' || case when l->0->>'key' = g2::text and l->1->>'key' = g1::text and l->1->>'credit' = 'Rb Photos' and l->1->>'width' = '1920'
+      and (select count(*) from jsonb_array_elements(l) y where y->>'key' in (g1::text, g2::text)) = 2 then 'once each, the newest first' else 'NO ' || l::text end;
+    l := public.agent_site_photo('used', jsonb_build_object('key', g1)); ok := case when l->1->>'used_at' is not null and l->0->>'used_at' is null then 1 else 0 end;
+    l := public.agent_site_photo('used', jsonb_build_object('key', g2)); ok := ok + case when l->0->>'used_at' is not null and l->1->>'used_at' is null then 1 else 0 end;
+    l := public.agent_site_photo('credit', jsonb_build_object('key', g1, 'credit', 'Rb New')); ok := ok + case when l->1->>'credit' = 'Rb New' and l->1->>'name' = 'harbour.jpg' and l->0->>'credit' = 'Rb Two' then 1 else 0 end;
+    l := public.agent_site_photo('used', '{}'); ok := ok + case when not exists (select 1 from jsonb_array_elements(l) y where y->>'used_at' is not null) then 1 else 0 end;
+    l := public.agent_site_photo('remove', jsonb_build_object('key', g1)); l := public.agent_site_photo('remove', jsonb_build_object('key', g1)); ok := ok + case when l->0->>'key' = g2::text and not l @> jsonb_build_array(jsonb_build_object('key', g1)) then 1 else 0 end;
+    out := out || E'\n53 saved from one, then the other, a credit changed, the original put back, one removed twice: ' || case when ok = 5 then 'right each time' else 'NO, ' || ok || ' of 5' end; m := 0;
+    begin perform public.agent_site_photo('credit', jsonb_build_object('key', g1, 'credit', 'Rb')); exception when others then m := m + 1; end;
+    begin perform public.agent_site_photo('used', jsonb_build_object('key', g1)); exception when others then m := m + 1; end;
+    begin perform public.agent_site_photo('remove', '{}'); exception when others then m := m + 1; end;
+    begin perform public.agent_site_photo('remove', '{"key":"x"}'); exception when others then m := m + 1; end;
+    begin perform public.agent_site_photo('wipe', jsonb_build_object('key', g2)); exception when others then m := m + 1; end;
+    begin update public.site_profile set site_photos = '[]' where id; exception when others then m := m + 1; end;
+    out := out || '; refused ' || case when m = 6 then 'six wrong ones' else 'ONLY ' || m end;
+    execute 'reset role';
+    out := out || E'\n54 what the public reads, and the rest of the settings row, are as they were: ' || case when pub = md5(public.site_profile_public()::text) and public.site_profile_public()::text not like '%' || g2 || '%' and rest = (select md5((to_jsonb(s) - 'site_photos')::text) from public.site_profile s where s.id) then 'yes' else 'NO' end;
+    l := public.agent_site_profile_save((select to_jsonb(s) from public.site_profile s where s.id)); out := out || '; About and contact saved, the photos stay: ' || case when l->'site_photos'->0->>'key' = g2::text then 'yes' else 'NO' end;
+    foreach nm in array array['authenticated', 'anon'] loop
+      perform set_config('request.jwt.claims', '{"email":"rb-someone@example.com","sub":"00000000-0000-4000-8000-0000000000e5","role":"' || nm || '"}', true); execute 'set local role ' || nm; m := 0;
+      begin perform public.agent_site_photo('used', '{}'); exception when others then m := m + 1; end;
+      begin update storage.objects set metadata = '{"size":"1"}' where bucket_id = 'site-public' and name = sp; get diagnostics n = row_count; if n = 0 then m := m + 1; end if; exception when others then m := m + 1; end;
+      begin insert into storage.objects (bucket_id, name, metadata) values ('site-public', sp, '{"mimetype":"image/jpeg","size":"1"}'); exception when others then m := m + 1; end;
+      begin insert into storage.objects (bucket_id, name, metadata) values ('header-library', 'photos/' || gen_random_uuid() || '.jpg', '{"mimetype":"image/jpeg","size":"1"}'); exception when others then m := m + 1; end;
+      begin select count(*) into n from storage.objects where bucket_id = 'header-library' and name like 'photos/' || g2 || '%'; if n = 0 then m := m + 1; end if; exception when others then m := m + 1; end;
+      begin select count(*) into n from public.site_profile; if n = 0 then m := m + 1; end if; exception when others then m := m + 1; end;
+      out := out || case when m = 6 then ', ' || case nm when 'anon' then 'not signed in' else 'someone else signed in' end || ': nothing written, nothing seen' else ' LET IN ' || nm || ' ' || m end; execute 'reset role';
+    end loop;
+    perform set_config('request.jwt.claims', '', true);
+  end;
+
   -- ── what must not have changed ──
-  out := out || E'\n90 every other function as it was: ' || case when others_before = (select md5(coalesce(string_agg(p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)), ',' order by p.oid), '')) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('guard_appraisal_media', 'agent_appraisal_photo_add', 'guard_property_document', 'vendor_repo_list', 'home_photo_order', 'home_photos_sorted', 'appraisal_photos_sorted', 'appraisal_photo_order', 'agent_photo_order_save', 'agent_photos_do', 'agent_appraisal_photo_order', 'agent_appraisal_photos_remove')) then 'yes' else 'NO' end
+  out := out || E'\n90 every other function as it was: ' || case when others_before = (select md5(coalesce(string_agg(p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)), ',' order by p.oid), '')) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('guard_appraisal_media', 'agent_appraisal_photo_add', 'agent_site_photo', 'guard_property_document', 'vendor_repo_list', 'home_photo_order', 'home_photos_sorted', 'appraisal_photos_sorted', 'appraisal_photo_order', 'agent_photo_order_save', 'agent_photos_do', 'agent_appraisal_photo_order', 'agent_appraisal_photos_remove')) then 'yes' else 'NO' end
     || ', table grants ' || case when grants_before = (select md5(coalesce(string_agg(q.grantee || ':' || q.table_name || ':' || q.privilege_type, ',' order by q.grantee, q.table_name, q.privilege_type), '')) from information_schema.role_table_grants q where q.table_schema in ('public', 'storage')) then 'yes' else 'NO' end
-    || ', policies ' || case when pol_before = (select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.schemaname, q.tablename, q.policyname), '')) from pg_policies q) then 'yes' else 'NO' end
+    || ', policies ' || case when pol_before = (select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.schemaname, q.tablename, q.policyname), '')) from pg_policies q where q.policyname not in ('header_library_agent_add_photo', 'site_public_share_add', 'site_public_share_update', 'site_public_share_read')) then 'yes' else 'NO' end
     || ', triggers (but the one new one) ' || case when trg_before = (select md5(string_agg(tgrelid::regclass::text || tgname || pg_get_triggerdef(oid) || tgenabled::text, ',' order by tgrelid::regclass::text, tgname)) from pg_trigger where not tgisinternal and tgname <> 'appraisal_views_photo_order') then 'yes' else 'NO' end
     || ', the replaced functions'' owner, access and search path ' || case when acl_before = (select string_agg(coalesce(proacl::text, '') || prosecdef::text || provolatile::text || coalesce(proconfig::text, '') || proowner::text, '|' order by proname) from pg_proc where oid in ('public.guard_appraisal_media'::regproc, 'public.guard_property_document'::regproc, 'public.vendor_repo_list'::regproc)) then 'yes' else 'NO' end;
   bad := (select count(*) from regexp_matches(regexp_replace(out, '(JPEG|PNG|WebP|OTHER: |Rb)', '', 'g'), '\m[A-Z]{2,}\M', 'g'));

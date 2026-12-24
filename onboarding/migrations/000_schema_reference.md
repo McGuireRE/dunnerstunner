@@ -1881,5 +1881,13 @@ One migration for the bundle, in sections; each part adds its own here.
 - Internal (no one may call them): `home_photo_order`, `home_photos_sorted`, `appraisal_photos_sorted`.
 - Once, in the migration: each home's order is taken from its unsent appraisal saved last that has photos chosen, else its newest sent one (only read).
 - Locks, always in this order: the home's row, its unsent appraisals, its photos.
+- Section 4, the sales report's link picture. `site_profile.site_photos` (jsonb list, `[]` by default, 60 at most, newest first): Tim's small library of
+  Dunedin photos. Each entry: `key`, `credit`, `name`, `width`, `height`, `added_at`, `used_at` (on the one the saved picture was made from).
+  `site_profile_public` does not give it out. Written only by `agent_site_photo(p_op, p_item)` (Tim only, `authenticated`): `add` (once per key,
+  both files in storage and JPEG, a credit of 1 to 60 letters), `credit`, `remove`, `used` (no key: the original was put back). It answers with the list.
+  The photos: private bucket `header-library`, `photos/<key>.jpg` and `photos/<key>.thumb.jpg` (policy `header_library_agent_add_photo`).
+  The finished 1200 x 630 JPEG: public bucket `site-public`, the one name `share/sales-report.jpg` (policies `site_public_share_add`,
+  `site_public_share_update`, `site_public_share_read`), replaced where it stands, `max-age=60`. The report's page names it only when
+  `SHARE_PICTURE` in build.py is 1 or more; at 0 it names its own `sales-report/share.jpg`.
 Tests: tests/photos-rollback.js/.sql (built into tests/photos-practice.sql, the practice run) on tests/photos-standin.sql; tests/photos-race.js (two
-connections at once, on a local copy); tests/photos-previews.test.js, tests/photos-uploader.test.js, tests/photos-order.test.js, tests/photos-select.test.js (tests/photos-kit.js).
+connections at once, on a local copy); tests/photos-previews.test.js, tests/photos-uploader.test.js, tests/photos-order.test.js, tests/photos-select.test.js (tests/photos-kit.js), tests/share-picture.test.js; tests/share-picture-check.js says whether the public picture is really there.

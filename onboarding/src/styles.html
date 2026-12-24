@@ -1979,6 +1979,11 @@ html.qa-on { overflow: hidden; }
 .hl-item.out .hl-img { opacity: .6; }
 .hl-results li[data-kind="err"] .small { color: var(--warn); }
 @media (max-width: 480px) { .hl-item .hl-img { width: 100%; flex-basis: 100%; } }
+/* 080: the sales report's link picture, as wide as the page up to its own 1,200 px */
+.sh-fig { margin: 0 0 10px; max-width: 720px; }
+.sh-pic { display: block; width: 100%; height: auto; aspect-ratio: 1200 / 630; border: 1px solid var(--line); border-radius: 10px; background: var(--line); }
+.sh-pic[hidden] { display: none; }
+.sh-fig figcaption { margin-top: 6px; }
 /* the stored sales and Tim's "Leave out of appraisals" switch (040) */
 .mkt-sales .what { width: 100%; overflow-wrap: anywhere; }
 .mkt-sales .what > .small { display: block; }
