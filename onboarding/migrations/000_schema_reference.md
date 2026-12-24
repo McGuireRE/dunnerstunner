@@ -1859,3 +1859,22 @@ From onboarding/ADDRESS-QUESTIONS-PLAN.md. Someone behind 078's wall is asked, b
 Tests: tests/address-questions-rollback.js/.sql (the live practice run reads tests/address-questions-practice.sql, built from it; `--all-of-071`,
 `--all-of-077` and `--all-of-078` run the older jobs' own tests with 079 on top, local only), tests/text-signup-race.js (cases r and s),
 tests/text-signup.test.js, text-signup-fn.test.js, sales-report-leads.test.js.
+
+## 086 (provisional number, built 24 December 2026, NOT applied): Your campaign (CAMPAIGN-PAGE-PLAN.md, job 2c)
+
+No new table. Rollback test `tests/campaign-rollback.js` (+ `.sql`; output kept as `tests/campaign-practice.sql`), stand-in `tests/campaign-standin.sql`.
+
+- `qa_answers.value.comment` (source `appraisal_priorities`): a short comment beside an answer, up to 500 letters; a comment alone counts as an answer.
+- `property_timelines.campaign_package` (jsonb {pkg, band, items, extras [{name, price}], quoted, override}; the agreement's own campaign shape),
+  `campaign_shared_at`, `campaign_shared_by`: one set for each round of owners. `timeline_state` leaves them out, so an Undo isn't spoiled.
+- `timeline_templates.part`: prep, photos, market, settle or null: which picker on Your campaign offers it. Eleven segments added
+  (updated_by `your campaign`): light_tidy, declutter_style, repairs_first, day_shoot, twilight, drone_3d, deadline_4wk, negotiation,
+  section_campaign, settlement_4wk, settlement_long.
+- `appraisal_events.kind` gains `answer_changed`: actor the seller, detail {version, key, question}, never the answer. A first answer, or
+  finishing it off within ten minutes, is not a change. `notified_at` is set by `appraisal_changes_claim(p_snapshot, p_actor)` (service role
+  only), ten minutes after the first; `appraisal_doc_opens_due()` names those people too, so 052's job carries both.
+- Tim: `agent_campaign_part(p_timeline, p_part, p_key)`, `agent_campaign_package(p_timeline, p_package)`, `agent_campaign_share(p_timeline, p_on)`,
+  `agent_campaign_show(p_property)`, `agent_timeline_template_part(p_key, p_part)`. Sellers: `vendor_campaign_read(p_property)` (this round's
+  sellers, only while shared), `vendor_timelines_mine` (now with `campaign`), `vendor_priorities_read` (now with `places` and `shared`).
+  Both campaign reads answer from `campaign_seller_view`: the seller's timeline, the shot list and the package's items, never a price.
+- `appraisal_snapshot_build` seals look 13, and the closing panel's earlier standard button as "Let's plan your campaign".
