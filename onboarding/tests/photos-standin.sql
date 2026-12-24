@@ -1,6 +1,6 @@
--- A local PostgreSQL 16 stand-in for migration 080's rollback test. NEVER run on the live project.
+-- A local PostgreSQL 16 stand-in for migration 082's rollback test. NEVER run on the live project.
 -- On an empty database, each with psql -v ON_ERROR_STOP=1 -f: 1. tests/pg-standin.sql  2. this file  3. tests/photos-practice.sql
--- The tables 080 touches, cut down to the columns it reads (appraisal_media whole), and word for word from live (read with SELECTs only,
+-- The tables 082 touches, cut down to the columns it reads (appraisal_media whole), and word for word from live (read with SELECTs only,
 -- 24 December 2026): appraisal_media's columns, checks, indexes, policy, grants and triggers, guard_appraisal_media, guard_media_page_url,
 -- appraisal_media_for_sale and for_sale_photos; and for section 3 what is named there. The checks stop when a function differs from live.
 create table public.appraisal_views (id uuid primary key default gen_random_uuid(), property_id uuid references public.properties(id) on delete cascade, title text not null default '', address text not null default '', prepared_for text not null default '',
@@ -193,7 +193,7 @@ begin
   select string_agg(proname || '=' || md5(prosrc), ',' order by proname) into x from pg_proc where pronamespace = 'public'::regnamespace and proname in ('guard_appraisal_media', 'appraisal_media_for_sale', 'for_sale_photos');
   if x is distinct from 'appraisal_media_for_sale=ad46f0e05309b0a4a9bf6823e34b9f7f,for_sale_photos=e6a57dd30b27a5e2fa1fdb41b0b27362,guard_appraisal_media=1c297e9392025659553eb2f5e3f4d280' then raise exception 'stand-in differs from live: %', x; end if;
 end $c$;
--- Section 3: the property file's store (property_documents whole, its checks, indexes, triggers and events) and the functions 080 replaces or
+-- Section 3: the property file's store (property_documents whole, its checks, indexes, triggers and events) and the functions 082 replaces or
 -- calls, word for word from live (25 December 2026). Left out: profile_from_document, which only acts on a rates notice, title or LIM, never a photo.
 create table public.crm_contacts (id uuid primary key default gen_random_uuid(), display_name text not null);
 create table public.repo_kinds (kind text primary key, folder text not null, position integer not null, shareable boolean not null, exportable boolean not null);

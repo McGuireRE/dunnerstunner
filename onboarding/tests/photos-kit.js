@@ -1,4 +1,4 @@
-// Shared by the photo tests of part 3 of the photos bundle (080): photos-order.test.js and photos-select.test.js. One invented home with 11
+// Shared by the photo tests of part 3 of the photos bundle (082): photos-order.test.js and photos-select.test.js. One invented home with 11
 // photos in four rooms, its appraisals, a lead, a first visit and an owner; the page against the mock database; and drawn pictures (an SVG
 // for each photo, by its number), so the pictures for Tim show an invented home and nobody's real one.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');

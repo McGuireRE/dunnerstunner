@@ -1,4 +1,4 @@
-// Photos bundle, part 3 (080): choosing several photos at once ("I should be able to select multiple photos", Tim, 16 December 2026), one
+// Photos bundle, part 3 (082): choosing several photos at once ("I should be able to select multiple photos", Tim, 16 December 2026), one
 // engine for the property file, a comparable's photos and the mockup chooser, against the mock database with an invented home (photos-kit.js).
 // Checked: Select, ticks, Select all by room, the count, Done and Esc; the keyboard; no dragging while selecting; what is ticked outlives a
 // redraw, and a photo still on the phone can't be ticked; Use on the mockup with no, one and two unsent appraisals; Move to a room; Share asks

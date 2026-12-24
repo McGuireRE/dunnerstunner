@@ -218,7 +218,7 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     const dO = await docsP(pO1), oOld = dO[0], oNew = dO[1];
     expect((await strip()).tiles[0].doc === oNew.id, 'seller: the newest photo on the card before a pick');
     await p.click('#ldRepo > summary'); await wait(p, 300);
-    const tag = id => p.$eval(`#repoPhotos [data-ord="${id}"] .ord-pic`, e => /On the card/.test(e.textContent));   // 080: a place's photos are tiles; the dots open one photo's own buttons
+    const tag = id => p.$eval(`#repoPhotos [data-ord="${id}"] .ord-pic`, e => /On the card/.test(e.textContent));   // 082: a place's photos are tiles; the dots open one photo's own buttons
     const tagNew = await tag(oNew.id); await p.click(`#repoPhotos [data-ord-more="${oNew.id}"]`); await wait(p, 200); const onNew = !!(await p.$('#repoOne .ld-oncard')) && !(await p.$('#repoOne [data-rp-card]'));
     await p.click(`#repoPhotos [data-ord-more="${oOld.id}"]`); await wait(p, 200);
     expect(tagNew && onNew && !(await tag(oOld.id)) && !!(await p.$(`#repoSaved .repo-item[data-doc="${oOld.id}"] [data-rp-card]`)) && !!(await p.$('#repoSaved [data-rp-share]')), 'seller: "On the card" and "Show on the card" in the fold; a place\'s photo can still be shared');

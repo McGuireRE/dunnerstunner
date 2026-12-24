@@ -97,7 +97,7 @@ expect(/<link rel="canonical" href="https:\/\/portal\.dunnerstunner\.co\.nz\/sal
 { const img = fs.readFileSync(path.join(ROOT, 'sales-report', 'share.jpg'));
   const sof = (() => { for (let i = 2; i < img.length - 9; i++) if (img[i] === 0xFF && (img[i + 1] === 0xC0 || img[i + 1] === 0xC2)) return { h: img.readUInt16BE(i + 5), w: img.readUInt16BE(i + 7) }; return {}; })();
   expect(img[0] === 0xFF && img[1] === 0xD8 && sof.w === 1200 && sof.h === 630 && img.length < 400000, 'the share picture is a 1200 x 630 JPEG under 400 KB: ' + JSON.stringify(sof) + ' ' + img.length);
-  // 080: or, once Tim has saved one and build.py's SHARE_PICTURE is on, the saved picture's one public address (tests/share-picture.test.js)
+  // 082: or, once Tim has saved one and build.py's SHARE_PICTURE is on, the saved picture's one public address (tests/share-picture.test.js)
   const saved = +/^SHARE_PICTURE = (\d+)$/m.exec(fs.readFileSync(path.join(ROOT, 'onboarding', 'src', 'build.py'), 'utf8'))[1], pic = saved ? SB + '/storage/v1/object/public/site-public/share/sales-report.jpg?v=' + saved : 'https://portal.dunnerstunner.co.nz/sales-report/share.jpg';
   expect(page0.includes('<meta property="og:image" content="' + pic + '">') && /og:image:width" content="1200"/.test(page0) && /og:image:height" content="630"/.test(page0) && /twitter:card" content="summary_large_image"/.test(page0), 'the link preview names the share picture by its full address, with its size'); }
 expect(!/[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[a-z]/.test(page0) && !/\u2014|\u2013/.test(page0), 'no email address written into the page, no dashes');

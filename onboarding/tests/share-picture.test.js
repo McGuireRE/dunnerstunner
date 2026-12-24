@@ -1,4 +1,4 @@
-// Photos bundle, part 4: the sales report's link picture (migration 080 section 4), against the mock database with invented data only.
+// Photos bundle, part 4: the sales report's link picture (migration 082 section 4), against the mock database with invented data only.
 // Checked: the finished picture is design C as it stands today (sales-report/share.jpg), its words, rule, logo, button and credit in the same
 // places; photos go in through the one shrinker and uploader, privately, once each even when an answer is lost, with their credit; picking shows
 // the new picture and changes nothing until Save; Save replaces one fixed public file; a save that fails, or whose answer is lost, says so and

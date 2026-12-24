@@ -13,7 +13,7 @@
 //        onRemove(id) }; how is { id, by } with by one of 'drag', 'earlier', 'later', 'first'. It saves nothing itself.
 //   DRAGORD.refocus(box, how)     after the page has redrawn the grid, puts focus back on the moved tile's same arrow.
 //
-// 080 (Tim, 15 and 16 December 2026: one order for a home's photos, and choosing several at once), the same tiles do more when asked:
+// 082 (Tim, 15 and 16 December 2026: one order for a home's photos, and choosing several at once), the same tiles do more when asked:
 //   items may also carry    n: the number shown (a photo's place in the whole home, where one grid is one room of it); th and bk: a stored
 //        preview the page opens itself (data-th, data-bk) instead of src, and full: the photo itself (data-full), shown when the preview won't open; tags: [{ t, ok }] small labels, green when ok; nosel: never ticked
 //   tilesHTML o may carry   main: the id of the main photo when it isn't simply the grid's first (it carries the "Main" label and the outline,
@@ -173,7 +173,7 @@
     const want = how.by === 'first' && !box.classList.contains('ord-mid') ? [box.querySelector('[data-ord]:first-child [data-ord-mv="1"]')] : how.by === 'earlier' ? [mv(-1), mv(1)] : [mv(1), mv(-1)];
     const b = want.find(x => x && !x.disabled); if (b) b.focus();
   }
-  // ── Select (080) ──
+  // ── Select (082) ──
   let ACTIVE = null;   // the one picker that is on by its Select button (a chooser that is always on is not this)
   function picker(o) {
     const S = new Set(), one = o.one || 'photo', many = o.many || 'photos', word = o.word || 'selected'; let on = !!o.always, root = null, slot = null, bar = null, line = null, timer = 0, asking = null, working = false, sig = '', lastT = null;

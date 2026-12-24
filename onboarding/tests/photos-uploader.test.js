@@ -1,4 +1,4 @@
-// Photos bundle, part 2: one uploader (migration 080), against the mock database with invented data only.
+// Photos bundle, part 2: one uploader (migration 082), against the mock database with invented data only.
 // Checked: a comparable's photos (one by one, from the download folder, the Sales library's) go through the store's own queue: the same words,
 // the order kept; with no signal they stay on the phone, outlive the page, and send themselves once when it returns, and the screen shows
 // them; an answer lost on the way back never files one twice; one refused says why, leaves no file and can be tried again or dropped; one

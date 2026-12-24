@@ -158,7 +158,7 @@ const COLS = ['#3f7d6b', '#c97b4a', '#5b74a8', '#a8566b', '#7e8a3f', '#8a6fb0', 
     expect((await order(p, CA)).join() === o.join() && JSON.stringify((await db(p)).appraisal_media) === snap, 'a failed save: the screen shows the database\'s order, nothing changed: ' + (await order(p, CA)).join());
     expect((await note(p, CA)) === 'Not saved. Check you have signal, then try again.|err', 'and says Not saved: ' + await note(p, CA)); }
 
-  // ── 8b. a save that fails with an old print mark in place (found in review). Since 080 the whole move is one all-or-nothing step, so no
+  // ── 8b. a save that fails with an old print mark in place (found in review). Since 082 the whole move is one all-or-nothing step, so no
   //        part of it can save alone: it all saved, or nothing did, and the screen shows which ──
   { const CAID = '33333333-cccc-4ccc-8ccc-0000000000a1';
     const reset = async mark => { await p.evaluate(([cid, mk]) => { const d = JSON.parse(localStorage.getItem('mockdb')); const L = d.appraisal_media.filter(m => m.comp_id === cid).sort((a, b) => a.id < b.id ? -1 : 1); L.forEach((m, i) => { m.cover = m.id === mk; m.position = i + 1; }); localStorage.setItem('mockdb', JSON.stringify(d)); }, [CAID, mark]); await p.goto(comps()); await wait(p, 1300); };
@@ -248,7 +248,7 @@ const COLS = ['#3f7d6b', '#c97b4a', '#5b74a8', '#a8566b', '#7e8a3f', '#8a6fb0', 
     const named = files.filter(f => /ord-float/.test(read(f))).sort().join();
     expect(named === 'drag-order-core.js,styles.html', 'only the engine and its look name ord-float: ' + named);
     expect(files.filter(f => /window\.DRAGORD\s*=/.test(read(f))).join() === 'drag-order-core.js', 'DRAGORD is defined in one file only');
-    const app = read('app.js'); expect((app.match(/DRAGORD\.wireTiles\(/g) || []).length === 4 && !/class="abs-order|class="cmp-photos">\$\{ph\.map|data-med-cover/.test(app), 'the four picture places (080: the property file too) draw and wire through the shared helpers');
+    const app = read('app.js'); expect((app.match(/DRAGORD\.wireTiles\(/g) || []).length === 4 && !/class="abs-order|class="cmp-photos">\$\{ph\.map|data-med-cover/.test(app), 'the four picture places (082: the property file too) draw and wire through the shared helpers');
     // timeline-core.js may listen for pointermove (the Gantt's bar drag moves dates, not tiles) only while it holds no reorder at all
     const tl = files.includes('timeline-core.js') ? read('timeline-core.js') : '';
     expect(!/(\.before\(|\.after\(|insertBefore|ord-)/.test(tl), 'the Gantt\'s drag (timeline-core.js) holds no reorder');

@@ -18,7 +18,7 @@ stp = read('step-scale-core.js')   # the shared step scale (066, Tim, 16 Decembe
 qa = read('qa-core.js')   # the question engine (050): Your priorities, and later presentation mode and appointment confirmations   # the shared photo viewer (Tim, 30 November 2026): any page's photos open full screen
 mkt = read('market-core.js')   # LW3 phase C (034): the price dots and the market charts, shared with the Quarterly market update
 plists, fvcore = read('property-lists.js'), read('fv-core.js')
-shp = read('share-core.js')   # 080: the sales report's link picture, the screen Tim picks its photo on
+shp = read('share-core.js')   # 082: the sales report's link picture, the screen Tim picks its photo on
 tlc = read('timeline-core.js')   # 073: the shared timeline engine (stages, dates, plan from a date, the one-home Gantt, the seller's words)
 for k, f in [('__LOGO_LIGHT__', 'logo-light.png'), ('__LOGO_DARK__', 'logo-dark.png')]:
     body = body.replace(k, 'data:image/png;base64,' + base64.b64encode(open(os.path.join(here, f), 'rb').read()).decode())
@@ -239,9 +239,9 @@ def shared_css(src):
         assert need in css_out, 'sales report: the shared styles lost ' + need
     return css_out
 PERMALINK = 'https://portal.dunnerstunner.co.nz/sales-report/'
-# The picture a shared link shows (080, PHOTOS-PLAN part 4). 0: the page's own share.jpg, as it always was. 1 or more: the picture Tim saves in
+# The picture a shared link shows (082, PHOTOS-PLAN part 4). 0: the page's own share.jpg, as it always was. 1 or more: the picture Tim saves in
 # the portal, at its one fixed public address. A link preview can't run a script or try a second picture, so the page may name that address only
-# once a picture is really there: apply 080, put the portal live, Tim saves one, `node onboarding/tests/share-picture-check.js` says yes, and only
+# once a picture is really there: apply 082, put the portal live, Tim saves one, `node onboarding/tests/share-picture-check.js` says yes, and only
 # then set this to 1, build, and publish sales-report/index.html (here and in McGuireRE/portal). To go back: 0, build, publish.
 # The number goes on the end of the address. Facebook keeps a picture by its address, so if it holds on to an old photo, add 1, build, publish.
 SHARE_PICTURE = 0

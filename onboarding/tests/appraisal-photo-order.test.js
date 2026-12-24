@@ -90,7 +90,7 @@ const SEED = () => ({ properties: [prop('P1', 'RB 3 Home Road, Rbvale'), prop('P
   const fingerDrag = async (p, from, to, holdMs) => { const a = await centre(p, from), z = await centre(p, to); await touch(p, 'pointerdown', a.x, a.y, 7); await wait(p, holdMs == null ? 500 : holdMs);
     const mid = await p.evaluate(() => !!document.querySelector('.ord-float')); for (let i = 1; i <= 8; i++) await touch(p, 'pointermove', a.x + (z.x - a.x) * i / 8, a.y + (z.y - a.y) * i / 8, 7); await touch(p, 'pointerup', z.x, z.y, 7); await wait(p, 300); return mid; };
   const ids = n => PH.slice(0, n).map(x => x[0]);
-  // 080: the chooser: tick the tiles, then one button adds them
+  // 082: the chooser: tick the tiles, then one button adds them
   const choose = async (p, n) => { for (const id of ids(n)) await p.click(`#absPhotos [data-ord-tick="${id}"]`); await p.click('.ord-selbar [data-ord-act="add"]'); await wait(p, 300); };
   const shotOrder = async (p, name, live) => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true });
     // mid-drag, the picture is of the screen as it is (a full-page picture would resize the window and move the photos under the pointer)

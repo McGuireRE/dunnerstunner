@@ -1,4 +1,4 @@
-// The Dunedin Sales Report's link picture (080 section 4; Tim, 18 December 2026: design C, "the photo only: the words don't change"). Tim
+// The Dunedin Sales Report's link picture (082 section 4; Tim, 18 December 2026: design C, "the photo only: the words don't change"). Tim
 // picks one of his Dunedin photos, sees the finished 1200 x 630 picture, and saves it to one fixed public address, which the report's link
 // preview names once build.py's SHARE_PICTURE says so (its note there says when). The words, logo, rule and button are one ready-drawn
 // picture with the photo's place left clear (onboarding/assets/share/sales-report-frame.png, drawn by share-frame.js), so no phone draws

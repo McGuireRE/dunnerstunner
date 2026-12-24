@@ -1,4 +1,4 @@
-// The photos bundle's second review (080), each finding with its own check. Invented home, comparables and photos (photos-kit.js).
+// The photos bundle's second review (082), each finding with its own check. Invented home, comparables and photos (photos-kit.js).
 // 1 someone else signed in in another tab: a waiting photo is kept, never taken for one whose comparable has gone. 2 a comparable that couldn't
 // be removed keeps its waiting photos. 3 two tabs: one filed or taken off in one is never sent again from the other, and none is lost when the
 // phone's store can't be read or written. 4 typing and moves on Sections while it saves. 5 typing in a photo's Details, and 9 in a

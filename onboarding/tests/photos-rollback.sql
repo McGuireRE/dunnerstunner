@@ -1,4 +1,4 @@
--- Rollback test for migration 080 (photos on the appraisal). tests/photos-rollback.js puts the whole migration inside the block and writes
+-- Rollback test for migration 082 (photos on the appraisal). tests/photos-rollback.js puts the whole migration inside the block and writes
 -- tests/photos-practice.sql: one statement applies it, runs the checks and then raises, which undoes it all. Nothing is kept: no column,
 -- function or row. Lower case reads as expected; CAPITALS mean something was wrong; the first line counts them.
 -- Written to run as the practice run on LIVE (whoever runs it there once Tim says so, never the builder) as well as on the local stand-in
@@ -15,11 +15,11 @@ declare out text := ''; r text; n int; bad int; t0 timestamptz := clock_timestam
   hq uuid; h2 uuid; h3 uuid; h4 uuid; qq uuid[] := '{}'; w uuid[] := '{}'; z uuid[] := '{}'; oq uuid; np uuid; gp uuid; prv uuid; pp uuid; d1 uuid; d2 uuid; d3 uuid; dsn uuid; cm uuid; cc uuid; mm uuid[] := '{}'; i int; t timestamptz; ev_n int; ids uuid[]; stamps text; sent3 text; owner text;   -- section 3
 begin
   if (select md5(prosrc) from pg_proc where oid = 'public.guard_appraisal_media'::regproc) <> '1c297e9392025659553eb2f5e3f4d280' then
-    raise exception 'STOPPED: guard_appraisal_media is not the body 080 was written from, so nothing was run'; end if;
+    raise exception 'STOPPED: guard_appraisal_media is not the body 082 was written from, so nothing was run'; end if;
   if (select string_agg(md5(prosrc), ',' order by proname) from pg_proc where oid in ('public.guard_property_document'::regproc, 'public.vendor_repo_list'::regproc)) <> 'ba368aabe8b16edf04bc3c0fe4b3575a,f73da76afe3d7781ca14953581c7d65b' then
-    raise exception 'STOPPED: guard_property_document or vendor_repo_list is not the body 080 was written from, so nothing was run'; end if;
+    raise exception 'STOPPED: guard_property_document or vendor_repo_list is not the body 082 was written from, so nothing was run'; end if;
 
-  -- ── before 080: photos filed the old way, on drafts and on a sent appraisal ──
+  -- ── before 082: photos filed the old way, on drafts and on a sent appraisal ──
   insert into public.properties (address) values ('9 Rbhome Street, Rbvale') returning id into p1;
   insert into public.properties (address) values ('11 Rbhome Street, Rbvale') returning id into p2;
   insert into public.appraisal_views (property_id, title, address, status) values (p1, 'RB draft', '9 Rbhome Street, Rbvale', 'draft') returning id into ad;
@@ -47,7 +47,7 @@ begin
   insert into public.appraisal_media (appraisal_id, comp_id, path, file_name, position) values (asn, cs, ps || '.jpg', hexname, 1) returning id into msn;
   perform set_config('app.appraisal_send', 'on', true); update public.appraisal_views set status = 'sent' where id = asn; perform set_config('app.appraisal_send', '', true);
 
-  -- section 3: homes with their photos as before 080. hq: five photos, two drafts with orders of their own (d2 saved last); h2: photos chosen on a
+  -- section 3: homes with their photos as before 082. hq: five photos, two drafts with orders of their own (d2 saved last); h2: photos chosen on a
   -- sent appraisal only; h3: three photos, never ordered; h4: another home
   insert into public.properties (address) values ('21 Rbhome Street, Rbvale') returning id into hq; insert into public.properties (address) values ('23 Rbhome Street, Rbvale') returning id into h2;
   insert into public.properties (address) values ('25 Rbhome Street, Rbvale') returning id into h3; insert into public.properties (address) values ('27 Rbhome Street, Rbvale') returning id into h4;
@@ -313,5 +313,5 @@ begin
     || ', triggers (but the one new one) ' || case when trg_before = (select md5(string_agg(tgrelid::regclass::text || tgname || pg_get_triggerdef(oid) || tgenabled::text, ',' order by tgrelid::regclass::text, tgname)) from pg_trigger where not tgisinternal and tgname <> 'appraisal_views_photo_order') then 'yes' else 'NO' end
     || ', the replaced functions'' owner, access and search path ' || case when acl_before = (select string_agg(coalesce(proacl::text, '') || prosecdef::text || provolatile::text || coalesce(proconfig::text, '') || proowner::text, '|' order by proname) from pg_proc where oid in ('public.guard_appraisal_media'::regproc, 'public.guard_property_document'::regproc, 'public.vendor_repo_list'::regproc)) then 'yes' else 'NO' end;
   bad := (select count(*) from regexp_matches(regexp_replace(out, '(JPEG|PNG|WebP|OTHER: |Rb)', '', 'g'), '\m[A-Z]{2,}\M', 'g'));
-  raise exception 'ROLLBACK 080: % wrong, % seconds%', bad, round(extract(epoch from clock_timestamp() - t0)::numeric, 2), out;
+  raise exception 'ROLLBACK 082: % wrong, % seconds%', bad, round(extract(epoch from clock_timestamp() - t0)::numeric, 2), out;
 end $t$;

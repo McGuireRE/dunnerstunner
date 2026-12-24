@@ -1,4 +1,4 @@
--- Rollback test for migration 080 (photos on the appraisal). tests/photos-rollback.js puts the whole migration inside the block and writes
+-- Rollback test for migration 082 (photos on the appraisal). tests/photos-rollback.js puts the whole migration inside the block and writes
 -- tests/photos-practice.sql: one statement applies it, runs the checks and then raises, which undoes it all. Nothing is kept: no column,
 -- function or row. Lower case reads as expected; CAPITALS mean something was wrong; the first line counts them.
 -- Written to run as the practice run on LIVE (whoever runs it there once Tim says so, never the builder) as well as on the local stand-in
@@ -15,11 +15,11 @@ declare out text := ''; r text; n int; bad int; t0 timestamptz := clock_timestam
   hq uuid; h2 uuid; h3 uuid; h4 uuid; qq uuid[] := '{}'; w uuid[] := '{}'; z uuid[] := '{}'; oq uuid; np uuid; gp uuid; prv uuid; pp uuid; d1 uuid; d2 uuid; d3 uuid; dsn uuid; cm uuid; cc uuid; mm uuid[] := '{}'; i int; t timestamptz; ev_n int; ids uuid[]; stamps text; sent3 text; owner text;   -- section 3
 begin
   if (select md5(prosrc) from pg_proc where oid = 'public.guard_appraisal_media'::regproc) <> '1c297e9392025659553eb2f5e3f4d280' then
-    raise exception 'STOPPED: guard_appraisal_media is not the body 080 was written from, so nothing was run'; end if;
+    raise exception 'STOPPED: guard_appraisal_media is not the body 082 was written from, so nothing was run'; end if;
   if (select string_agg(md5(prosrc), ',' order by proname) from pg_proc where oid in ('public.guard_property_document'::regproc, 'public.vendor_repo_list'::regproc)) <> 'ba368aabe8b16edf04bc3c0fe4b3575a,f73da76afe3d7781ca14953581c7d65b' then
-    raise exception 'STOPPED: guard_property_document or vendor_repo_list is not the body 080 was written from, so nothing was run'; end if;
+    raise exception 'STOPPED: guard_property_document or vendor_repo_list is not the body 082 was written from, so nothing was run'; end if;
 
-  -- ── before 080: photos filed the old way, on drafts and on a sent appraisal ──
+  -- ── before 082: photos filed the old way, on drafts and on a sent appraisal ──
   insert into public.properties (address) values ('9 Rbhome Street, Rbvale') returning id into p1;
   insert into public.properties (address) values ('11 Rbhome Street, Rbvale') returning id into p2;
   insert into public.appraisal_views (property_id, title, address, status) values (p1, 'RB draft', '9 Rbhome Street, Rbvale', 'draft') returning id into ad;
@@ -47,7 +47,7 @@ begin
   insert into public.appraisal_media (appraisal_id, comp_id, path, file_name, position) values (asn, cs, ps || '.jpg', hexname, 1) returning id into msn;
   perform set_config('app.appraisal_send', 'on', true); update public.appraisal_views set status = 'sent' where id = asn; perform set_config('app.appraisal_send', '', true);
 
-  -- section 3: homes with their photos as before 080. hq: five photos, two drafts with orders of their own (d2 saved last); h2: photos chosen on a
+  -- section 3: homes with their photos as before 082. hq: five photos, two drafts with orders of their own (d2 saved last); h2: photos chosen on a
   -- sent appraisal only; h3: three photos, never ordered; h4: another home
   insert into public.properties (address) values ('21 Rbhome Street, Rbvale') returning id into hq; insert into public.properties (address) values ('23 Rbhome Street, Rbvale') returning id into h2;
   insert into public.properties (address) values ('25 Rbhome Street, Rbvale') returning id into h3; insert into public.properties (address) values ('27 Rbhome Street, Rbvale') returning id into h4;
@@ -98,15 +98,15 @@ begin
   if tg_op = 'UPDATE' then
     if new.appraisal_id is distinct from old.appraisal_id or new.path is distinct from old.path or new.mime_type is distinct from old.mime_type
        or new.size_bytes is distinct from old.size_bytes or new.created_at is distinct from old.created_at
-       or (new.source is distinct from old.source and not (new.source = 'library' and old.source in ('upload', 'folder'))) then   -- 080: one way only
+       or (new.source is distinct from old.source and not (new.source = 'library' and old.source in ('upload', 'folder'))) then   -- 082: one way only
       raise exception 'Where a photo is kept, and what it is, can''t change';
     end if;
-    if old.thumb_path is not null and new.thumb_path is distinct from old.thumb_path then raise exception 'Where a photo''s preview is kept can''t change'; end if;   -- 080
+    if old.thumb_path is not null and new.thumb_path is distinct from old.thumb_path then raise exception 'Where a photo''s preview is kept can''t change'; end if;   -- 082
   else
     if new.path not like 'appraisals/' || new.appraisal_id::text || '/comps/%' or new.path like '%..%' then
       raise exception 'A photo must sit in its own appraisal''s folder';
     end if;
-    if new.path like '%.thumb.jpg' then raise exception 'A preview isn''t a photo of its own'; end if;   -- 080
+    if new.path like '%.thumb.jpg' then raise exception 'A preview isn''t a photo of its own'; end if;   -- 082
     select o.metadata into m from storage.objects o where o.bucket_id = 'appraisal-media' and o.name = new.path limit 1;
     if not found then raise exception 'The photo isn''t in storage yet. Try again'; end if;
     new.mime_type := m->>'mimetype';
@@ -197,7 +197,7 @@ begin
     raise exception 'A preview must sit in its own property''s folder';
   end if;
   end if;   -- 063
-  if new.position is distinct from (case when tg_op = 'UPDATE' then old.position end) and (new.contact_id is not null or new.kind is distinct from 'Photo' or coalesce(current_setting('app.photo_order', true), '') <> 'on') then raise exception 'A home''s photos are put in order together'; end if;   -- 080: only agent_photo_order_save
+  if new.position is distinct from (case when tg_op = 'UPDATE' then old.position end) and (new.contact_id is not null or new.kind is distinct from 'Photo' or coalesce(current_setting('app.photo_order', true), '') <> 'on') then raise exception 'A home''s photos are put in order together'; end if;   -- 082: only agent_photo_order_save
   if tg_op = 'INSERT' then
     if new.shared_at is not null or new.archived_at is not null then raise exception 'Share or remove an item after it is filed'; end if;
     new.shared_by := null; new.archived_by := null; new.updated_at := now();
@@ -229,7 +229,7 @@ begin
     if not public.repo_shareable(new.kind, new.source) then raise exception 'This kind of item is never shared with the vendors'; end if;
     if old.shared_at is null then new.shared_by := who; else new.shared_at := old.shared_at; new.shared_by := old.shared_by; end if;
   else new.shared_by := null; end if;
-  if new.position is distinct from old.position and (to_jsonb(new) - 'position') = (to_jsonb(old) - 'position') then return new; end if;   -- 080: only its place moved, so when it was last changed stays
+  if new.position is distinct from old.position and (to_jsonb(new) - 'position') = (to_jsonb(old) - 'position') then return new; end if;   -- 082: only its place moved, so when it was last changed stays
   new.updated_at := now();
   return new;
 end $$;
@@ -364,7 +364,7 @@ create or replace function public.vendor_repo_list(p_property uuid) returns tabl
   where d.property_id = p_property and public.repo_party(p_property) and d.bucket = 'property-files'
     and d.shared_at is not null and d.shared_at >= coalesce(p.cycle_at, '-infinity'::timestamptz)
     and d.archived_at is null and public.repo_shareable(d.kind, d.source)
-  order by d.folder, case when d.kind = 'Photo' then d.position end nulls last, case when d.kind = 'Photo' then coalesce(d.taken_at, d.created_at) end, case when d.kind = 'Photo' then d.created_at end, d.created_at desc, d.id;   -- 080: photos in the home's one order, the rest newest first as before
+  order by d.folder, case when d.kind = 'Photo' then d.position end nulls last, case when d.kind = 'Photo' then coalesce(d.taken_at, d.created_at) end, case when d.kind = 'Photo' then d.created_at end, d.created_at desc, d.id;   -- 082: photos in the home's one order, the rest newest first as before
 $$;
 
 revoke all on function public.home_photo_order(uuid), public.home_photos_sorted(uuid, jsonb), public.appraisal_photos_sorted(uuid, jsonb, jsonb), public.appraisal_photo_order() from public, anon, authenticated;
@@ -676,5 +676,5 @@ create policy site_public_share_read on storage.objects for select to authentica
     || ', triggers (but the one new one) ' || case when trg_before = (select md5(string_agg(tgrelid::regclass::text || tgname || pg_get_triggerdef(oid) || tgenabled::text, ',' order by tgrelid::regclass::text, tgname)) from pg_trigger where not tgisinternal and tgname <> 'appraisal_views_photo_order') then 'yes' else 'NO' end
     || ', the replaced functions'' owner, access and search path ' || case when acl_before = (select string_agg(coalesce(proacl::text, '') || prosecdef::text || provolatile::text || coalesce(proconfig::text, '') || proowner::text, '|' order by proname) from pg_proc where oid in ('public.guard_appraisal_media'::regproc, 'public.guard_property_document'::regproc, 'public.vendor_repo_list'::regproc)) then 'yes' else 'NO' end;
   bad := (select count(*) from regexp_matches(regexp_replace(out, '(JPEG|PNG|WebP|OTHER: |Rb)', '', 'g'), '\m[A-Z]{2,}\M', 'g'));
-  raise exception 'ROLLBACK 080: % wrong, % seconds%', bad, round(extract(epoch from clock_timestamp() - t0)::numeric, 2), out;
+  raise exception 'ROLLBACK 082: % wrong, % seconds%', bad, round(extract(epoch from clock_timestamp() - t0)::numeric, 2), out;
 end $t$;

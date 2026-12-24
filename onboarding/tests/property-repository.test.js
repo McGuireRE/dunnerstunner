@@ -60,7 +60,7 @@ function validate(s, v, at, errs, root) {
     const go = async () => { await p.goto('https://packages.dunnerstunner.co.nz/onboarding/'); await p.waitForTimeout(600); };
     const as = async (id, email) => { await p.evaluate(([id, email]) => localStorage.setItem('mocksession', JSON.stringify({ user: { id, email } })), [id, email]); await go(); };
     const db = () => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
-    // 080: a photo is a tile; the dots on it open its own Open, Details, Share and Remove (once open it stays open through a redraw)
+    // 082: a photo is a tile; the dots on it open its own Open, Details, Share and Remove (once open it stays open through a redraw)
     const dots = async id => { if (!(await p.$(`#repoOne [data-doc="${id}"]`))) { await p.click(`#repoPhotos [data-ord-more="${id}"]`); await p.waitForTimeout(150); } };
     const sideways = () => p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     const calls = () => p.evaluate(() => JSON.parse(localStorage.getItem('callLog') || '[]'));

@@ -1,4 +1,4 @@
--- 080: photos on the appraisal: small previews, and where a photo came from (Tim, December 2026). The brief: onboarding/PHOTOS-PLAN.md.
+-- 082: photos on the appraisal: small previews, and where a photo came from (Tim, December 2026). The brief: onboarding/PHOTOS-PLAN.md.
 -- NOT applied. Written and tested on the local stand-in only (tests/photos-rollback.js; the practice run is tests/photos-practice.sql).
 -- One migration for the whole photos bundle, in sections: a later part adds its own section at the end, and its own checks to the tests.
 --
@@ -42,22 +42,22 @@ begin
   if tg_op = 'UPDATE' then
     if new.appraisal_id is distinct from old.appraisal_id or new.path is distinct from old.path or new.mime_type is distinct from old.mime_type
        or new.size_bytes is distinct from old.size_bytes or new.created_at is distinct from old.created_at
-       or (new.source is distinct from old.source and not (new.source = 'library' and old.source in ('upload', 'folder'))) then   -- 080: one way only
+       or (new.source is distinct from old.source and not (new.source = 'library' and old.source in ('upload', 'folder'))) then   -- 082: one way only
       raise exception 'Where a photo is kept, and what it is, can''t change';
     end if;
-    if old.thumb_path is not null and new.thumb_path is distinct from old.thumb_path then raise exception 'Where a photo''s preview is kept can''t change'; end if;   -- 080
+    if old.thumb_path is not null and new.thumb_path is distinct from old.thumb_path then raise exception 'Where a photo''s preview is kept can''t change'; end if;   -- 082
   else
     if new.path not like 'appraisals/' || new.appraisal_id::text || '/comps/%' or new.path like '%..%' then
       raise exception 'A photo must sit in its own appraisal''s folder';
     end if;
-    if new.path like '%.thumb.jpg' then raise exception 'A preview isn''t a photo of its own'; end if;   -- 080
+    if new.path like '%.thumb.jpg' then raise exception 'A preview isn''t a photo of its own'; end if;   -- 082
     select o.metadata into m from storage.objects o where o.bucket_id = 'appraisal-media' and o.name = new.path limit 1;
     if not found then raise exception 'The photo isn''t in storage yet. Try again'; end if;
     new.mime_type := m->>'mimetype';
     new.size_bytes := nullif(m->>'size', '')::bigint;
     if new.mime_type is null or new.mime_type not in ('image/jpeg', 'image/png', 'image/webp') then raise exception 'Photos must be JPEG, PNG or WebP'; end if;
   end if;
-  -- 080: the preview, when one is filed (with the photo, or later on a draft): beside its photo, under the photo's own name
+  -- 082: the preview, when one is filed (with the photo, or later on a draft): beside its photo, under the photo's own name
   if new.thumb_path is not null and (tg_op = 'INSERT' or old.thumb_path is null) then
     if new.thumb_path is distinct from regexp_replace(new.path, '\.[^./]*$', '') || '.thumb.jpg' then raise exception 'A preview is stored beside its photo'; end if;
     if not exists (select 1 from storage.objects o where o.bucket_id = 'appraisal-media' and o.name = new.thumb_path and o.metadata->>'mimetype' = 'image/jpeg') then
@@ -179,7 +179,7 @@ begin
     raise exception 'A preview must sit in its own property''s folder';
   end if;
   end if;   -- 063
-  if new.position is distinct from (case when tg_op = 'UPDATE' then old.position end) and (new.contact_id is not null or new.kind is distinct from 'Photo' or coalesce(current_setting('app.photo_order', true), '') <> 'on') then raise exception 'A home''s photos are put in order together'; end if;   -- 080: only agent_photo_order_save
+  if new.position is distinct from (case when tg_op = 'UPDATE' then old.position end) and (new.contact_id is not null or new.kind is distinct from 'Photo' or coalesce(current_setting('app.photo_order', true), '') <> 'on') then raise exception 'A home''s photos are put in order together'; end if;   -- 082: only agent_photo_order_save
   if tg_op = 'INSERT' then
     if new.shared_at is not null or new.archived_at is not null then raise exception 'Share or remove an item after it is filed'; end if;
     new.shared_by := null; new.archived_by := null; new.updated_at := now();
@@ -213,7 +213,7 @@ begin
     if not public.repo_shareable(new.kind, new.source) then raise exception 'This kind of item is never shared with the vendors'; end if;
     if old.shared_at is null then new.shared_by := who; else new.shared_at := old.shared_at; new.shared_by := old.shared_by; end if;
   else new.shared_by := null; end if;
-  if new.position is distinct from old.position and (to_jsonb(new) - 'position') = (to_jsonb(old) - 'position') then return new; end if;   -- 080: only its place moved, so when it was last changed stays
+  if new.position is distinct from old.position and (to_jsonb(new) - 'position') = (to_jsonb(old) - 'position') then return new; end if;   -- 082: only its place moved, so when it was last changed stays
   new.updated_at := now();
   return new;
 end $$;
@@ -355,7 +355,7 @@ create or replace function public.vendor_repo_list(p_property uuid) returns tabl
   where d.property_id = p_property and public.repo_party(p_property) and d.bucket = 'property-files'
     and d.shared_at is not null and d.shared_at >= coalesce(p.cycle_at, '-infinity'::timestamptz)
     and d.archived_at is null and public.repo_shareable(d.kind, d.source)
-  order by d.folder, case when d.kind = 'Photo' then d.position end nulls last, case when d.kind = 'Photo' then coalesce(d.taken_at, d.created_at) end, case when d.kind = 'Photo' then d.created_at end, d.created_at desc, d.id;   -- 080: photos in the home's one order, the rest newest first as before
+  order by d.folder, case when d.kind = 'Photo' then d.position end nulls last, case when d.kind = 'Photo' then coalesce(d.taken_at, d.created_at) end, case when d.kind = 'Photo' then d.created_at end, d.created_at desc, d.id;   -- 082: photos in the home's one order, the rest newest first as before
 $$;
 
 revoke all on function public.home_photo_order(uuid), public.home_photos_sorted(uuid, jsonb), public.appraisal_photos_sorted(uuid, jsonb, jsonb), public.appraisal_photo_order() from public, anon, authenticated;

@@ -1,4 +1,4 @@
-// Race test for migration 080, section 3 (one order per home), on a LOCAL PostgreSQL stand-in only (never the live project). Real sessions at
+// Race test for migration 082, section 3 (one order per home), on a LOCAL PostgreSQL stand-in only (never the live project). Real sessions at
 // the same moment; each pair is run with the first one holding its locks for 0.8 s.
 //   a   an order saved while an appraisal of that home is being sent: it waits, the sent copy keeps the order it was sealed with.
 //   b   an appraisal sent while an order is being saved: it waits, and what is sealed is the new order.
@@ -10,7 +10,7 @@
 //       phone while the order is being saved: last.
 //   h   a draft whose wording no longer passes the wording check: the home's order is saved, that draft keeps its list and says so.
 // Control: c without the trigger must leave the older order on the draft, so the test sees it when it happens.
-// Makes a scratch database from a template holding tests/pg-standin.sql, tests/photos-standin.sql and migration 080, with invented rows (Rbrace).
+// Makes a scratch database from a template holding tests/pg-standin.sql, tests/photos-standin.sql and migration 082, with invented rows (Rbrace).
 // Run: PH_TEMPLATE=<that database> node onboarding/tests/photos-race.js   (PGHOST, PGPORT and PGUSER say where; PH_BIN the PostgreSQL programs).
 // Named .js, not .test.js, so run-all.js doesn't run it (it needs PostgreSQL).
 const { spawn, execFileSync } = require('child_process'), path = require('path');

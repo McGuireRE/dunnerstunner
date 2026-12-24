@@ -1,4 +1,4 @@
-// Photos bundle, part 1: previews on the appraisal's photo tiles (migration 080), against the mock database with invented data only.
+// Photos bundle, part 1: previews on the appraisal's photo tiles (migration 082), against the mock database with invented data only.
 // Checked: a new comparable photo (JPEG, PNG, WebP) is made ready on the phone (1,920 px at most, a JPEG) with a 400 px preview filed beside
 // it; the tiles show the preview, a tap opens the photo itself, a drag never does; a preview that won't open falls back to the photo; the
 // appraisal itself shows the photos themselves, never a preview; a draft's older photos get their previews quietly, one at a time, the

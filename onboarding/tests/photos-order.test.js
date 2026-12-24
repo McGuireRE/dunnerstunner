@@ -1,4 +1,4 @@
-// Photos bundle, part 3 (080): one order for a home's photos, "set uniformly and updated everywhere, from wherever the selection is found"
+// Photos bundle, part 3 (082): one order for a home's photos, "set uniformly and updated everywhere, from wherever the selection is found"
 // (Tim, 15 December 2026), against the mock database with an invented home (photos-kit.js).
 // Checked: the property file's photos as numbered tiles by room; a drag, the arrows and Main each save one order for the whole home in one
 // all-or-nothing step; a tap opens a photo and a drag never does; moves made while one is saving; a save that fails, is refused, or saves but

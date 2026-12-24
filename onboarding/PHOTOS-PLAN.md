@@ -8,7 +8,7 @@ Drawings: https://claude.ai/artifact/KMyU3Vfaj4jUatEsLPYuxk (select several, pre
 https://claude.ai/artifact/A9gDHq2hJwiA4SQCJS3Kjn (step 1, one uploader).
 
 Live is READ ONLY for this build: no migration applied, no rollback block run on live, no function deployed, until Tim's own
-"ready" and then "put it live". The migration is `080_photos.sql` for now; the number is settled at go-live, as other threads are
+"ready" and then "put it live". The migration is `082_photos.sql` for now; the number is settled at go-live, as other threads are
 building too. One migration for the whole bundle, additive. Stay inside photos: other threads are changing Leads, the Send
 function and the sales report at the same time, so keep every edit there as small as it can be.
 
@@ -75,7 +75,7 @@ function and the sales report at the same time, so keep every edit there as smal
 - As built: the list of photos sits on `site_profile` (a photo in Photos and documents must belong to a property or a person, and that rule is not
   loosened); the photos are private, in `header-library` under `photos/`; the finished picture is `site-public/share/sales-report.jpg`.
 - Go-live order for this part (a link preview can't try a second picture, so the page must never name an address with nothing at it):
-  1. Apply 080. Nothing changes for the public. 2. Put the portal live with `SHARE_PICTURE = 0` (as committed): the report still names its own
+  1. Apply 082. Nothing changes for the public. 2. Put the portal live with `SHARE_PICTURE = 0` (as committed): the report still names its own
   picture, and the new screen says so. 3. Tim opens Appraisals, Libraries and settings, Sales report picture, and saves one (or the original).
   4. `node onboarding/tests/share-picture-check.js` must say YES. 5. Only then set `SHARE_PICTURE = 1` in build.py, build, test, and publish
   `sales-report/index.html` here and in McGuireRE/portal. 6. Open the report in Facebook's checker and press Scrape Again.

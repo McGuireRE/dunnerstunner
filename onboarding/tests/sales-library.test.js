@@ -410,10 +410,10 @@ const SEED = () => ({ properties: [
     expect(out.bl.b1 === 'Bring the photos from the Sales library' && !out.bl.b3 && out.bl.n === 1, 'a photo-less comparable from the library offers the button, a typed one does not: ' + JSON.stringify(out.bl));
     expect(!(await side(p)), 'the bring button: no sideways scroll at 390');
     await p.evaluate(() => localStorage.removeItem('mockSlDownLog'));
-    await p.click('#cmpBringBtn-CL1'); await wait(p, 1800); for (let i = 0; i < 40 && ((await bring('CL1')) || {}).state !== 'done'; i++) await wait(p, 200);   // 080: each is made ready (redrawn, with its preview) before it is filed
+    await p.click('#cmpBringBtn-CL1'); await wait(p, 1800); for (let i = 0; i < 40 && ((await bring('CL1')) || {}).state !== 'done'; i++) await wait(p, 200);   // 082: each is made ready (redrawn, with its preview) before it is filed
     let m1 = await mediaOf('CL1');
     out.cl1 = { names: m1.map(m => m.file_name), pos: m1.map(m => m.position), cover: m1.map(m => m.cover), src: m1.map(m => m.source), row: await rowOf('25 Rbzed'), line: await bring('CL1') };
-    expect(out.cl1.names.join() === 'RB-D_d1.jpg,RB-D_d2.jpg,RB-D_d3.jpg' && out.cl1.pos.join() === '1,2,3' && out.cl1.cover.every(c => !c) && out.cl1.src.every(s => s === 'library'), 'three photos in the library\'s order, none the print photo, marked as the library\'s (080): ' + JSON.stringify(out.cl1));
+    expect(out.cl1.names.join() === 'RB-D_d1.jpg,RB-D_d2.jpg,RB-D_d3.jpg' && out.cl1.pos.join() === '1,2,3' && out.cl1.cover.every(c => !c) && out.cl1.src.every(s => s === 'library'), 'three photos in the library\'s order, none the print photo, marked as the library\'s (082): ' + JSON.stringify(out.cl1));
     expect(out.cl1.row.photos === 3 && out.cl1.line.text === '3 photos brought across' && !out.cl1.line.retry && out.cl1.row.note === '' && !(await p.$('#cmpBringBtn-CL1')), 'shown on the Comparables screen, with "3 photos brought across", no button, no note (the sale is not from an earlier listing): ' + JSON.stringify([out.cl1.row, out.cl1.line]));
     // 1. picking a library sale: the comparable is added at once, its photos follow with progress, the screen stays free, a failed photo is skipped
     await p.evaluate(() => { localStorage.setItem('mockSlDownDelay', '250'); localStorage.setItem('mockSlDownFail', JSON.stringify(['sales/RB-A/a2.jpg', 'sales/RB-A/a5.jpg', 'sales/RB-A/a9.jpg'])); localStorage.removeItem('mockSlDownLog'); });
