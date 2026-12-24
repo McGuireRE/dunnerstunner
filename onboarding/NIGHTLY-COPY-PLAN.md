@@ -9,14 +9,15 @@ repository McGuireRE/dunnerstunner-copy.
 2. It proves who it is with GitHub's own signed identity token, to `portal-copy` (this repository) and to AWS. No key is stored anywhere.
 3. `portal-copy` opens the read-only role `portal_copy` with a one-time password for at most three hours (migration 080).
 4. The job copies the database (public, auth, storage, supabase_migrations) in one snapshot, then every uploaded file not copied before.
-5. Everything lands in one private AWS bucket in Auckland, locked for 35 days in compliance mode: nobody can change or delete it, the
-   account's owner included.
+5. Everything lands in one private AWS bucket in Auckland, locked on arrival for 35 days in compliance mode: nobody can change or delete it,
+   the account's owner included. A keeper inside AWS renews the locks of what is still kept.
+   A file that can't be copied never costs the database's copy: that night is kept, but reported and not counted as good.
 6. The job says how it went, and the role is shut again.
 
 Kept: every night for 35 days, and each month's end for a year. A file deleted from the portal stays about a year in the copy.
 
 ## How Tim hears
-`copy_watch_check` runs in the database at :07 and :37, from 9am to 8pm NZ, separate from the job. No finished copy since midnight, a test
+`copy_watch_check` runs in the database at :07 and :37, from 9am to 8pm NZ, separate from the job. No good copy since midnight, a test
 restore that failed or is over 35 days old, or a clean-up in AWS that stopped: one line in Needs you (`copy_alerts`) and one email, again
 after three days while it stays open. The next good run settles it. Nothing is raised before the first good copy.
 
@@ -31,11 +32,12 @@ DwellHub in again. The steps are in the private repository's RESTORE.md.
 ## Going live (each step only after Tim's "ready", then "put it live")
 1. Practice run on live: `node onboarding/tests/portal-copy-rollback.js`, sent with a 20 second statement timeout. It raises, so nothing stays.
 2. Tim opens the AWS account (Paid plan: the Free plan closes itself after six months), turns on two-step sign-in and the Auckland region
-   (ap-southeast-6), and uploads `aws/setup.yaml` in CloudFormation. He sends the 12-digit account number, which is not a key.
+   (ap-southeast-6), and uploads `aws/setup.yaml` in CloudFormation with that region chosen (it refuses any other). If it fails, he stops and says so. He sends the 12-digit account number, which is not a key.
 3. The migration (check its number against main first), then merge to main, then deploy `portal-copy` pinned to the merge commit, JWT check
    off, as its header says.
 4. The private repository: the variable AWS_ACCOUNT, then its own pull request to main. That starts the timed job.
-5. Check the pooler's address against the Connect page in Supabase. Run the copy by hand once, then the test restore. Both must pass.
+5. The job tries both of Supabase's pooler addresses and drops the wrong one; its log says which, so leave only that one in
+   `nightly.yml`. Run the copy by hand once, then the test restore. Both must pass.
 6. Record it on the state page, with the undo.
 
 ## Undo

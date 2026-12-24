@@ -14380,7 +14380,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 080: the nightly copy kept in Auckland: a night, the monthly test restore or the clean-up there needs a look. The next good run ticks it
     // off by itself. There is nothing to open in the portal, so the line has no Open button
     try { const { data: ca, error } = await sb.from('copy_alerts').select('id,kind,last_good_at,raised_at,seen_at').is('seen_at', null).order('raised_at');
-      if (!error) (ca || []).filter(x => okId(x.id)).forEach(x => needs.push({ what: x.kind === 'copy' ? "Last night's copy of the portal didn't finish" : x.kind === 'test' ? "The test restore of the portal's copy needs a look" : 'The clean-up of the older copies has stopped', where: 'Nightly copy',
+      if (!error) (ca || []).filter(x => okId(x.id)).forEach(x => needs.push({ what: x.kind === 'copy' ? "Last night's copy of the portal needs a look" : x.kind === 'test' ? "The test restore of the portal's copy needs a look" : 'The clean-up of the older copies has stopped', where: 'Nightly copy',
         sub: (x.last_good_at ? (x.kind === 'test' ? 'Last passed ' : 'Last good copy ') + fmtDT(x.last_good_at) : 'Not passed yet') + '. Older copies are kept. Tell Claude: "check the nightly copy".', hot: true,
         done: async () => { const { error: e } = await sb.rpc('agent_copy_alert_seen', { p_id: x.id }); if (e) throw e; } })); } catch (_) { }
     // 062 SL2: the Sales library update run: a run failed, none finished in 10 days, or a month's count still differs from REINZ

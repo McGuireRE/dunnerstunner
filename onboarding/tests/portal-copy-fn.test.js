@@ -68,7 +68,7 @@ const path = require('path'), crypto = require('crypto');
     for (const s of [undefined, '', 'x', SECRET.slice(1) + 'x', 5]) expect((await post({ action: 'watch', secret: s })).s === 403, 'the watch needs its secret');
     expect((await post({ action: 'watch', token: token() })).s === 403 && !W.calls.length, 'and a copy\'s token is not it');
     const r = await post({ action: 'watch', secret: SECRET });
-    expect(r.j.sent === 2 && W.mails.length === 1 && W.mails[0][0] === "The portal's nightly copy didn't finish", 'one email for both');
+    expect(r.j.sent === 2 && W.mails.length === 1 && W.mails[0][0] === "Last night's copy of the portal needs a look", 'one email for both');
     out.mail = W.mails[0][1]; expect(/last good copy is from at 2026-12-26/.test(out.mail) && /hasn't passed yet/.test(out.mail) && /check the nightly copy/.test(out.mail) && !/\u2014/.test(out.mail), 'in plain words: ' + out.mail); }
   { const { W, post } = mk(); expect((await post({ action: 'watch', secret: SECRET })).j.sent === 0 && !W.mails.length, 'nothing due, no email'); }
   { const { W, post } = mk({ due: DUE, mailFail: true }); expect((await post({ action: 'watch', secret: SECRET })).s === 500 && JSON.stringify(W.calls[1]) === '["copy_mail_undo",{"p_ids":["a","b"]}]', 'an email that did not go is tried again later'); }

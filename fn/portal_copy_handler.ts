@@ -98,7 +98,7 @@ export function makeHandler(d: Deps) {
   };
 
   const LINES: Record<string, (at: string) => string> = {
-    copy: (at) => `Last night's copy of the portal didn't finish. The last good copy is from ${at}.`,
+    copy: (at) => `Last night's copy of the portal didn't finish, or had a problem with some files. The last good copy is from ${at}.`,
     test: (at) => at ? `The monthly test restore of the portal's copy didn't pass, or is overdue. The last one that passed was ${at}.` : "The monthly test restore of the portal's copy hasn't passed yet.",
     keeper: (at) => `Last night's copy worked (${at}), but the clean-up that keeps the older copies locked in Auckland has stopped.`,
   };
@@ -107,7 +107,7 @@ export function makeHandler(d: Deps) {
     if (!due.length) return json({ ok: true, sent: 0 });
     const lines = due.map((a) => `<p>${LINES[a.kind](a.last_good_at ? d.when(a.last_good_at) : "")}</p>`).join("");
     try {
-      await d.mail(due.some((a) => a.kind === "copy") ? "The portal's nightly copy didn't finish" : "The portal's nightly copy needs a look",
+      await d.mail(due.some((a) => a.kind === "copy") ? "Last night's copy of the portal needs a look" : "The portal's nightly copy needs a look",
         `<p>Hi Tim</p>${lines}<p>Older copies are kept until it is fixed. Tell Claude: "check the nightly copy".</p>`);
     } catch (e) { await d.rpc("copy_mail_undo", { p_ids: due.map((a) => a.id) }); throw e; }
     return json({ ok: true, sent: due.length });

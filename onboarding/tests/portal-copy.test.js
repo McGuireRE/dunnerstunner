@@ -36,7 +36,7 @@ const SEED = x => Object.assign({ properties: [], property_people: [], agreement
   for (const scheme of ['light', 'dark']) {
     const p = await open(scheme, three), l = await lines(p), of = re => (l.find(x => re.test(x.text)) || { text: '' }).text; out[scheme] = l;
     expect(l.length === 3, scheme + ': the three open ones, never the settled one: ' + l.length);
-    expect(/Last good copy 26 Dec 2026.*check the nightly copy/.test(of(/^Last night's copy of the portal didn't finish/)), 'a night that failed, in plain words: ' + JSON.stringify(l));
+    expect(/Last good copy 26 Dec 2026.*check the nightly copy/.test(of(/^Last night's copy of the portal needs a look/)), 'a night that failed, in plain words: ' + JSON.stringify(l));
     expect(/Not passed yet/.test(of(/^The test restore/)) && of(/^The clean-up of the older copies has stopped/), 'the other two: ' + JSON.stringify(l));
     expect(l.every(x => x.btns.join() === 'Done'), 'Done only, nothing to open: ' + JSON.stringify(l.map(x => x.btns)));
     expect(!(await side(p)), scheme + ': no sideways scroll at 390');
