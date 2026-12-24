@@ -22203,12 +22203,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const map = new Map(), d = document.createElement('div'); d.className = 'tl-sheet chip-sheet'; d.id = 'chipSheet'; d.dataset.nodirty = '1';
     let ren = null;   // the one of his being renamed
     const mine = () => ((FVS.extras || {})[name] || []).filter(x => !lowIn(S.base, x)), hid = () => S.base.filter(b => lowIn((FVS.hid || {})[name], b));
-    const li = (x, cls, btns) => `<li data-chip="${esc(x)}"${cls ? ` class="${cls}"` : ''}><span class="t" translate="no">${esc(x)}</span>${btns}</li>`;
+    const li = (x, cls, btns) => `<li data-chip="${esc(x)}"${cls ? ` class="${cls}"` : ''}><span class="t"><span translate="no">${esc(x)}</span>${cls === 'mine' ? ' <span class="chip-yours">yours</span>' : ''}</span>${btns}</li>`;
     const draw = () => {
       const M = mine(), H = hid(), St = S.base.filter(b => !lowIn(H, b));
       $('.tl-sheet-b', d).innerHTML = `<p class="small chip-for">${esc(S.title)}</p>
         <h3>Your chips</h3>${M.length ? `<ul class="chip-eds" id="chipMine">${M.map(x => ren === x ? `<li data-chip="${esc(x)}" class="ren"><label class="f" for="chipRen">New name for "${esc(x)}"</label><input type="text" id="chipRen" maxlength="${S.max}" value="${esc(x)}" autocomplete="off"><span class="needbtns"><button class="btn primary" type="button" data-chipren>Save</button><button class="btn link" type="button" data-chiprenx>Cancel</button></span></li>`
-          : li(x, '', `<span class="chip-yours">yours</span><span class="needbtns">${mayRename(false) ? '<button class="btn ghost" type="button" data-chiprengo>Rename</button>' : ''}<button class="btn ghost" type="button" data-chiprm>Remove</button></span>`)).join('')}</ul>` : '<p class="small" id="chipNone">None of your own yet.</p>'}<p class="btn-note" id="chipSaid" role="status" data-kind="ok" hidden></p>
+          : li(x, 'mine', `<span class="needbtns">${mayRename(false) ? '<button class="btn ghost" type="button" data-chiprengo>Rename</button>' : ''}<button class="btn ghost" type="button" data-chiprm>Remove</button></span>`)).join('')}</ul>` : '<p class="small" id="chipNone">None of your own yet.</p>'}<p class="btn-note" id="chipSaid" role="status" data-kind="ok" hidden></p>
         <h3>Standard chips</h3>${S.why ? `<p class="small">${esc(S.why)}</p>` : ''}<ul class="chip-eds" id="chipStd">${St.map(x => li(x, '', lowIn(S.stay, x) ? '<span class="small">Always shown</span>' : '<span class="needbtns"><button class="btn ghost" type="button" data-chiphide>Hide</button></span>')).join('')}</ul>
         ${H.length ? `<h3>Hidden</h3><ul class="chip-eds" id="chipHid">${H.map(x => li(x, 'off', '<span class="needbtns"><button class="btn ghost" type="button" data-chipshow>Show again</button></span>')).join('')}</ul>` : ''}
         <p class="small">${esc(S.marked)} you've already marked keep the chips you tapped.</p>

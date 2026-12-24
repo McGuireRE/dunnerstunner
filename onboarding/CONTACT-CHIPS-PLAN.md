@@ -82,3 +82,29 @@ contact-profiles-race.js; Tim's own taps lock in opposite orders, so take rows w
 ## Tests
 Browser tests against the mock (the mock's rpc has .then only), a rollback block on the local stand-in, a two-session race test, and a
 practice block for live. Invented people and streets only. Test set-up: TZ=Pacific/Auckland.
+
+## As built (25 Dec 2026; not applied, not pushed)
+Files: `migrations/085_contact_chips.sql` (its section in `000_schema_reference.md` has the details), `src/app.js` (search "085"),
+`src/property-lists.js`, `src/styles.html`, the mock, and the tests named in the schema reference.
+
+Choices the brief left open:
+- Addresses in the portal: `leads/met` (the run, or the three starts), `leads/met/door`, `/event`, `/one`.
+- Home: the "Out and about?" card sits under Needs you and To tidy; while a run is on, a slim run line sits at the very top instead (Carry on, Just
+  one person, End run). Leads: "Out and about" beside + New.
+- "Save, done" ends the run and opens Home. "Save" for one person opens their page, or the lead. After "Save, next" the who and where things stand
+  chips clear, how you met goes back to the run's own, and what was saved is said at the button and at the top.
+- 12 hours count from the start of the run. The run is kept per sign-in on that phone. "Change street" keeps the same run and count.
+- The number box opens the number keys; "A/b" beside it gives letters, for 14A or 2/14.
+- "They own it" is not shown for Might sell: a lead already lists them as the owner. With only a suburb it still marks a potential seller.
+- An address already on record is used by itself, with a line saying so (quick capture asks for a tap); one that only looks the same waits
+  for a tap, as quick capture does. A house number left empty keeps the street as where they were met.
+- The panel is a sheet over the page. A chip hidden, renamed or removed while it is tapped stays tapped for the person being saved. `mayRename` in
+  app.js is the one place that says which chips can be renamed. To give another list the panel: one line in CHIP_SETS, and
+  `chipEditLink('<list>')` under its chips. A contact chip is 40 characters at most, because a tag is.
+- "Same person?" is on Needs you with both answers, and on both people's pages. "Someone told me" and "Spotted online" are kept as touches but
+  don't count as having talked to them.
+- To tidy shows three people, then "Show the other N". A person who gets a name or a chip that fills the last gap leaves the list by itself.
+- The person's page adds only: a "Same person?" waiting, where they live, and the "Happy to get updates" line. The tags are for Pipeline views to draw.
+
+To do when Pipeline views is on main: remove `tests/contact-chips-standin.sql` and `metTag` in the mock, chain its migration in, check the five
+md5 lines at the top of 085, and move "Out and about" into its new Leads head if the merge drops it.

@@ -1453,7 +1453,8 @@ async function metRpc(name,a,me){ const snap=JSON.stringify(DB);
     else { const doubts=cid=>PLK().filter(x=>x.source==='met'&&x.doubt&&(!cid||cid===x.contact_id||cid===x.doubt_contact_id)).map(x=>{ const m=CCM().find(y=>y.id===x.source_id), c=CT().find(y=>y.id===x.contact_id&&!y.archived_at); return m&&c?{link_id:x.id,contact_id:c.id,name:ctName(c),doubt:x.doubt,other_id:x.doubt_contact_id||null,other_name:ctName(CT().find(y=>y.id===x.doubt_contact_id)),touch:m.id,at:m.occurred_at,how:m.met.how,place:(PT().find(y=>y.id===x.property_id)||{}).address||m.met.place||''}:null; }).filter(Boolean).sort((x,y)=>x.at<y.at?1:-1);
       r=name==='agent_met_doubts'?doubts(a.p_contact||null):{doubts:doubts(a.p_contact),lives:CPL().filter(x=>x.contact_id===a.p_contact&&x.role==='occupier'&&x.source==='met'&&x.is_current&&!propRemoved(x.property_id)).map(x=>{ const p=PT().find(y=>y.id===x.property_id)||{}; return {property_id:p.id,address:p.address,file:!p.profile_only}; }),
         met:CCM().filter(m=>m.met&&CCL().some(x=>x.communication_id===m.id&&x.contact_id===a.p_contact)).sort((x,y)=>x.occurred_at<y.occurred_at?1:-1).map(m=>({id:m.id,at:m.occurred_at,how:m.met.how,run:m.met.run||null,place:m.met.place||null,sit:m.met.sit}))}; }
-    save(); return {data:r,error:null}; }
+    if(!/_(tidy|doubts|about)$/.test(name)) save();   // the three that only read store nothing
+    return {data:r,error:null}; }
   catch(e){ Object.keys(DB).forEach(k=>delete DB[k]); Object.assign(DB,JSON.parse(snap)); save(); return {data:null,error:{message:e.message}}; } }
 // agent_lead_person, as a plain call (agent_lead_create calls it inside its own work)
 function leadRpcSync(name,a,me){ try{
