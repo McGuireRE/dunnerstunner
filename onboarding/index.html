@@ -2242,6 +2242,9 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 #ldTouches h2 { font-size: 17px; margin: 8px 0 0; }
 /* 060: works with no signal. The one line at the top while the portal is open with no signal; quick captures kept on this phone */
 .off-bar { max-width: 640px; margin: 8px auto 0; padding: 6px max(16px, env(safe-area-inset-right, 0px)) 6px max(16px, env(safe-area-inset-left, 0px)); font-size: 14px; font-weight: 600; color: var(--warn); background: var(--warn-soft); box-sizing: border-box; overflow-wrap: anywhere; }
+/* a kept capture that has just sent itself, said where he is */
+.cap-sent { max-width: 640px; margin: 8px auto 0; padding: 4px max(16px, env(safe-area-inset-right, 0px)) 4px max(16px, env(safe-area-inset-left, 0px)); font-size: 14px; font-weight: 600; color: var(--ok-text); box-sizing: border-box; overflow-wrap: anywhere; }
+.cap-sent p { margin: 4px 0; }
 .cap-box { margin: 0 0 12px; overflow-wrap: anywhere; }
 .cap-box .cap-sum { margin: 0; }
 .cap-card { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 6px; }
@@ -12392,7 +12395,11 @@ window.JOURNEY_MEDIA_HINTS = {
     if (IS_AGENT) { const io = inspOpenGet(); if (io) { const [iid, sec] = io.split(':'); if (sec !== 'finish') return viewInspection(iid, +sec || 0); await viewInspection(iid); return INS && INS.id === iid ? viewInspectionFinish() : undefined; } inspSyncAll(); return viewAgentHome(); }
     return viewVendorHome();
   }
-  sb.auth.onAuthStateChange((ev, s) => { if (ev === 'SIGNED_IN' && !SESSION) { SESSION = s; boot(); } if (ev === 'SIGNED_OUT') { SESSION = null; boot(); } });
+  sb.auth.onAuthStateChange((ev, s) => { if (ev === 'SIGNED_IN' && !SESSION) { SESSION = s; boot(); } if (ev === 'SIGNED_OUT') {
+    SESSION = null;
+    // a real sign-out reached while opened with no signal: that state is over, and its "No signal" bar goes with it
+    if (OFF.on) { OFF.on = false; OFF.needed = false; clearInterval(OFF.t); offBar(); IS_AGENT = false; }
+    boot(); } });
   $('#signOut').addEventListener('click', async () => {
     const waiting = pendingAll();
     if (waiting && !window.confirm(`${waiting} inspection ${waiting === 1 ? 'answer hasn\'t' : 'answers haven\'t'} been saved yet. If you sign out now, ${waiting === 1 ? 'it is' : 'they are'} lost. Sign out anyway?`)) return;
@@ -12409,7 +12416,7 @@ window.JOURNEY_MEDIA_HINTS = {
     IS_AGENT = false; setAgentNav(); await (wasOff ? sb.auth.signOut({ scope: 'local' }) : sb.auth.signOut()); location.hash = ''; });
 
   function viewLogin() {
-    header('', '', 0); actions(false);
+    header('', '', 0); actions(false); const cs = $('#capSent'); if (cs) cs.remove();
     main().innerHTML = `
       <div class="login-card">
         ${PORTAL ? '<h1>Your portal</h1><p class="lede">Sign in with your email address. We\'ll email you a link. No password needed. After signing in you come back to the page you asked for.</p>' : apOpenPeek() ? `<h1>Your appraisal</h1>
@@ -13633,10 +13640,15 @@ function lawyerForm(id, title, blurb) {
   }
   async function repoRefresh(pid) {
     const box = document.getElementById('repoSaved'); if (!box || !REPO_VIEW || REPO_VIEW.pid !== pid) return;
-    try { const q = sb.from('property_documents').select('*'), { data, error } = await (REPO_VIEW.cids ? q.in('contact_id', REPO_VIEW.cids) : q.eq('property_id', pid)).order('created_at', { ascending: false }); if (error) return; REPO_VIEW.docs = data || []; }   // 063: everyone on a buyer's goal
+    const view = REPO_VIEW;
+    let docs; try { const q = sb.from('property_documents').select('*'), { data, error } = await (view.cids ? q.in('contact_id', view.cids) : q.eq('property_id', pid)).order('created_at', { ascending: false }); if (error) return; docs = data || []; }   // 063: everyone on a buyer's goal
     catch (_) { return; }
-    box.innerHTML = repoSavedHTML(REPO_VIEW.docs, REPO_VIEW); repoThumbs();   // REPO_VIEW is this page's own here (its pid matched above, set by repoWire)
-    const fn =document.getElementById('ldRepoN'); if (fn) fn.textContent = String(REPO_VIEW.docs.filter(x => !x.archived_at).length);   // 063: the fold's count (a person's page has no strip)
+    // he may have moved on while this was read: another page's count, strip and pictures are never touched. The same place drawn
+    // afresh meanwhile is read again, under its own view
+    if (REPO_VIEW !== view || !box.isConnected) return REPO_VIEW !== view && REPO_VIEW && REPO_VIEW.pid === pid ? repoRefresh(pid) : undefined;
+    view.docs = docs;
+    box.innerHTML = repoSavedHTML(view.docs, view); repoThumbs();
+    const fn = document.getElementById('ldRepoN'); if (fn) fn.textContent = String(view.docs.filter(x => !x.archived_at).length);   // 063: the fold's count (a person's page has no strip)
     leadStripPaint();   // a lead's picture strip shows the same records
   }
   // 063: on a person's view a new file goes with REPO_VIEW.cid (the person to connect with first, on a buyer's goal); a document is
@@ -18803,7 +18815,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     c.classList.remove('flash'); void c.offsetWidth; c.classList.add('flash'); c.focus({ preventScroll: true });
   }
   const jActivate = k => JLINKS[k] ? jGo(k) : jReveal(k);
-  document.addEventListener('input', e => { if (PORTAL && (e.target.type === 'file' || (e.target.closest && e.target.closest('[data-nodirty]')))) return; if (e.target.closest && e.target.closest('#main')) JDIRTY = true; });
+  // an Accept tick box (the council values, the public records card) is a choice of what to use, not typing: nothing is lost by leaving
+  document.addEventListener('input', e => { if (PORTAL && (e.target.type === 'file' || (e.target.closest && e.target.closest('[data-nodirty]')))) return; if (e.target.matches && e.target.matches('[data-pfct], [data-cr-tick]')) return; if (e.target.closest && e.target.closest('#main')) JDIRTY = true; });
   $('#journeyBtn').addEventListener('click', openJourney);
   $('#journey').addEventListener('click', async e => {
     if (e.target.closest('#jClose')) return closeJourney();
@@ -22783,6 +22796,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     tlShowEnd();   // Show the campaign ends when an address opens, and only then
     const hit = ROUTES.map(([re, view, open]) => [re.exec(path), view, open]).find(x => x[0]);
     NAV_SEQ++; NAV_FRESH = null; CUR = path; PAD_STARTED = padStartedKept(path); portalView(hit ? hit[1] : '');
+    { const cs = $('#capSent'); if (cs && cs.dataset.at !== path) cs.remove(); }   // "Saved to Leads" belonged to the page he was on
     if (!hit) { portalChrome(); return viewPortalMissing(); }
     // 060: opened with no signal: a page that needs the records says so in one line, and opens by itself when the signal returns
     OFF.needed = OFF.on && !offOk(path);
@@ -23026,6 +23040,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     } finally { OFF.resuming = false; }
   }
   ['online', 'offline'].forEach(t => window.addEventListener(t, () => { const l = $('#loginOff'); if (l) l.hidden = navigator.onLine !== false; if (t === 'online' && OFF.on) portalResume(); }));
+  // a start that failed for want of signal says so in red under its button (or under the sign-in button): when the signal returns
+  // the line goes. A failed start never leaves its button off, so it is there to press again
+  const NO_SIG_START = /^No signal\. (Starting needs a connection|Try again when you have signal; nothing was made|Signing in needs signal)/;
+  window.addEventListener('online', () => {
+    $$('.btn-note[data-kind="err"]').forEach(n => { if (NO_SIG_START.test(n._msg || '')) { n.hidden = true; n._msg = ''; n.textContent = ''; } });
+    const le = $('#loginErr'); if (le && NO_SIG_START.test(le.textContent)) le.textContent = '';
+  });
 
   // Home: what needs Tim, and today's shortcuts
   async function viewPortalHome() {
@@ -23185,8 +23206,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function leadCardPick(btn, docId) {
     if (!REPO_VIEW || !REPO_VIEW.lead) return;
     if (navigator.onLine === false || OFF.on) return atBtn(btn, 'This needs signal. Nothing has changed.', 'err');
-    const r = await leadCall(btn, 'agent_lead_card', { p_id: REPO_VIEW.lead.id, p_doc: docId }, 'Changing...');
-    if (!r || !REPO_VIEW || !REPO_VIEW.lead) return;
+    const goal = REPO_VIEW.lead.id;
+    const r = await leadCall(btn, 'agent_lead_card', { p_id: goal, p_doc: docId }, 'Changing...');
+    if (!r || !REPO_VIEW || !REPO_VIEW.lead || REPO_VIEW.lead.id !== goal) return;   // he has moved to another goal: that page is left as it is
     REPO_VIEW.lead.card_doc_id = okId(r.card_doc_id) ? r.card_doc_id : docId;
     const box = document.getElementById('repoSaved'); if (box) { box.innerHTML = repoSavedHTML(REPO_VIEW.docs, REPO_VIEW); repoThumbs(); }
     leadStripPaint(); toast('This picture shows on the card now.');
@@ -23435,7 +23457,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         catch (e) { b.disabled = false; return atBtn(b, 'Not kept: ' + ((e && e.message) || 'something went wrong') + '. Everything you typed is still here.', 'err'); }
         if (fromCap) { if (old && old.shot && old.shot !== c.shot) capShotGone(old.shot, fromCap); fromCap = null; const fc = $('#ldFromCap'); if (fc) fc.remove(); }
         b.disabled = false; JDIRTY = false; clearForm(); capPaint();
-        atBtn(b, 'Kept on this phone. It saves by itself when the signal returns. Ready for the next one.', 'ok'); $('#ldPlace').focus();
+        const said = atBtn(b, 'Kept on this phone. It saves by itself when the signal returns. Ready for the next one.', 'ok'); if (said) said.dataset.cap = c.key; $('#ldPlace').focus();   // the line goes once that one has sent
       };
       if (navigator.onLine === false || OFF.on) return keepIt();
       const r = await leadCall(b, 'agent_lead_create', { p });
@@ -23451,7 +23473,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (shot && r.file && okId(r.property_id)) {
         JDIRTY = false; b.disabled = true; atBtn(b, ''); $('#ldRefDiffRow').style.display = 'none'; keptView = true;
         const box = document.createElement('div'); box.className = 'card okc tight'; box.id = 'ldShotKept';
-        box.innerHTML = `<p class="small" style="margin:0 0 6px">Lead saved. This address is a property file, so the screenshot stays here: add it on the file if you want it kept. ${plink('properties/' + r.property_id, 'Open the property file')} · ${plink('leads/' + r.id, 'Open the lead')}</p><img alt="Your screenshot" style="max-width:100%;max-height:240px;border-radius:8px" src="${URL.createObjectURL(shot)}"><div id="ldCapDoubt"></div>`;
+        box.innerHTML = `${r.already_saved ? '<p class="small" id="ldCapAgain" style="margin:0 0 6px">This capture had already saved, so this is that lead. Any change you made just now is not on it: open the lead to change it.</p>' : ''}<p class="small" style="margin:0 0 6px">Lead saved. This address is a property file, so the screenshot stays here: add it on the file if you want it kept. ${plink('properties/' + r.property_id, 'Open the property file')} · ${plink('leads/' + r.id, 'Open the lead')}</p><img alt="Your screenshot" style="max-width:100%;max-height:240px;border-radius:8px" src="${URL.createObjectURL(shot)}"><div id="ldCapDoubt"></div>`;
         // 061: the "Same person?" row here too, when the new person may be someone already on record
         if (r.person && r.person.doubt_contact) (async () => { try { const { data } = await sb.rpc('agent_lead_get', { p_id: r.id }); const q = (data && data.doubts) || [], el = $('#ldCapDoubt'); if (!el || !q.length) return; el.innerHTML = q.map(doubtRowHTML).join(''); doubtWire(el, m => { el.innerHTML = `<p class="small">${esc(m)}</p>`; }); } catch (_) { } })();
         b.closest('.toolbar').after(box); clearForm(); $('#ldPlace').focus(); return;
@@ -23529,10 +23551,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const lm = /looks like one on record as "(.*)"\. Choose it/i.exec(m);
       if (lm && !c.p.different && !c.p.property_id) { c.state = 'tap'; c.match = lm[1]; }
       else { c.state = 'refused'; c.reason = m || 'Something went wrong'; }
+      capLineDown(c.key);   // it won't save by itself now: its card says what it needs
       await capPut(c); capPaint(); return 'fail';
     }
     const d = r.data || {};
-    if (!okId(d.id)) { c.state = 'refused'; c.reason = 'The answer from your records wasn\'t right. Open it and save it again.'; await capPut(c); capPaint(); return 'fail'; }
+    if (!okId(d.id)) { c.state = 'refused'; c.reason = 'The answer from your records wasn\'t right. Open it and save it again.'; capLineDown(c.key); await capPut(c); capPaint(); return 'fail'; }
     await rqLoad();
     const it = c.shot ? RQ.items.get(c.shot) : null, held = it && it.hold === 'cap:' + c.key;
     if (held && d.file && okId(d.property_id)) {   // never onto a property file: the screenshot stays here until he taps Done
@@ -23542,7 +23565,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       else if (held) { RQ.items.delete(it.key); try { await rqDel(it.key); } catch (_) { } }      // a buyer has no property to hold it
       await capDel(c.key);
     }
+    capLineDown(c.key); capSaid(c, d.id);
     capPaint(); capSavedOne(); return 'ok';
+  }
+  // the "Kept on this phone" line under Save, taken down once the capture it speaks of is no longer waiting
+  function capLineDown(key) { const n = btnNote($('#ldSave')); if (n && n.dataset.cap === key && /^Kept on this phone/.test(n._msg || '')) { n.hidden = true; n._msg = ''; n.textContent = ''; } }
+  // a kept capture that has just sent itself: said where he is, with the way to the lead. It stays while he stays on that page
+  function capSaid(c, leadId) {
+    if (!PORTAL) return;
+    let box = $('#capSent');
+    if (!box) { box = document.createElement('div'); box.id = 'capSent'; box.className = 'cap-sent no-print'; box.setAttribute('role', 'status'); main().parentNode.insertBefore(box, main()); }
+    box.dataset.at = CUR || '';
+    box.insertAdjacentHTML('beforeend', `<p>Saved to Leads: ${plink('leads/' + leadId, `<span translate="no">${esc(c.place || (c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Place not noted'))}</span>`)}</p>`);
   }
   // a capture saved while the Leads list is on screen: the list is read again
   function capSavedOne() { clearTimeout(capSavedOne.t); capSavedOne.t = setTimeout(() => { if (CUR === 'leads' && $('#ldList') && !OFF.on) viewLeads(); }, 400); }

@@ -78,7 +78,12 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
     // the screenshot is held in the upload queue, not sent
     expect(!(await p.evaluate(() => JSON.parse(localStorage.getItem('callLog') || '[]'))).some(x => /^up:/.test(x)), '1: nothing uploaded with no signal');
     await p.evaluate(() => localStorage.setItem('callLog', '[]'));
-    await noSignal(ctx, p, false); await wait(p, 3500);
+    // a slow line, and every way of sending set off while the first is still out: never two sends in flight at once
+    await p.evaluate(() => localStorage.setItem('mockSlowRpc', JSON.stringify({ agent_lead_create: 1200 })));
+    await noSignal(ctx, p, false);
+    await p.evaluate(() => { window.dispatchEvent(new Event('online')); window.dispatchEvent(new Event('online')); const x = document.querySelector('[data-capbox] [data-cap-send]'); if (x) x.click(); });
+    await wait(p, 4500);
+    await p.evaluate(() => localStorage.removeItem('mockSlowRpc'));
     d = await db(p); const L = (d.leads || []).filter(l => l.notes === 'Signal test one');
     expect(L.length === 1 && L[0].client_key === key1, '1: back online it saved once, with the key: ' + L.length);
     k = await kept(p); expect(k && k.length === 0, '1: the phone\'s copy is gone once saved');
@@ -86,7 +91,9 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
     const docs = (d.property_documents || []).filter(x => x.kind === SHOT);
     expect(docs.length === 1 && docs[0].property_id === L[0].property_id, '1: the screenshot uploaded to the lead\'s property: ' + JSON.stringify(docs.map(x => x.property_id)));
     const log = await p.evaluate(() => JSON.parse(localStorage.getItem('callLog') || '[]'));
-    expect(log.indexOf('rpc:agent_lead_create') >= 0 && log.indexOf('rpc:agent_lead_create') < log.findIndex(x => /^up:/.test(x)) && log.filter(x => x === 'rpc:agent_lead_create').length === 1, '1: sent once, and the screenshot only after its lead existed: ' + log.join(','));
+    out.flight = await p.evaluate(() => (window.__flight || {}).agent_lead_create || null);
+    expect(out.flight && out.flight.max === 1, '1: never two sends in flight at once: ' + JSON.stringify(out.flight));
+    expect((d.leads || []).length === 1 && log.indexOf('rpc:agent_lead_create') >= 0 && log.findIndex(x => /^up:/.test(x)) > log.indexOf('rpc:agent_lead_create'), '1: one lead, and the screenshot uploaded only after it: ' + log.join(','));
     expect(!(await side(p)), '1: no sideways scroll');
     await ctx.close();
   } catch (e) { errs.push('1 crashed: ' + e.message); }
@@ -205,6 +212,27 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
     expect(out.gateway.leads === 1 && out.gateway.sameKey === 1 && out.gateway.people === 1 && out.gateway.page && (await kept(p)).length === 0, '5b: Open it and Save gave the same lead, not two: ' + JSON.stringify(out.gateway));
     await ctx.close();
   } catch (e) { errs.push('5b crashed: ' + e.message); }
+
+  // ── 5c. the same, with a screenshot, at a property file's address: the form stays ("Lead saved ... the screenshot stays here"), so
+  // it says there that the capture had already saved and his change is not on it ──
+  try {
+    const { ctx, p } = await mk(); await signIn(p); await go(p, 'leads', 1500);
+    await noSignal(ctx, p, true); await p.click('#ldList a[data-plink="leads/new"]'); await wait(p, 1200);
+    await fillCapture(p, { place: '3 Example Road, Pine Hill, Dunedin', notes: 'File gateway', shot: 'file-gate.png' }); await p.click('#ldSave'); await wait(p, 1200);
+    await p.evaluate(() => { localStorage.setItem('mockLoseReply', 'agent_lead_create'); localStorage.setItem('mockLoseReplyMsg', 'Bad gateway (502)'); });
+    await noSignal(ctx, p, false); await wait(p, 3000);
+    await p.click('[data-capbox] [data-cap-open]'); await wait(p, 1500);
+    // the records are read now, so the address is offered as the file it is: chosen, as he has to before Save
+    await p.click('#ldMatches [data-ld-prop]'); await wait(p, 300);
+    await p.fill('#ldNotes', 'File gateway, changed'); await p.click('#ldSave'); await wait(p, 2200);
+    out.again = await text(p, '#ldShotKept');
+    const d = await db(p), L = (d.leads || []).filter(l => /File gateway/.test(l.notes));
+    expect(L.length === 1 && L[0].notes === 'File gateway', '5c: the same lead, as first saved: ' + JSON.stringify(L.map(l => l.notes)));
+    expect(/already saved/.test(out.again) && /change you made just now is not on it/.test(out.again) && /the screenshot stays here/.test(out.again), '5c: said on the page that his change is not on it: ' + out.again);
+    expect(!(await side(p)), '5c: no sideways scroll');
+    if (process.env.DC_SHOTS) { fs.mkdirSync(process.env.DC_SHOTS, { recursive: true }); await p.screenshot({ path: path.join(process.env.DC_SHOTS, 'item7-already-saved-light.png') }); }
+    await ctx.close();
+  } catch (e) { errs.push('5c crashed: ' + e.message); }
 
   // ── 3b. (after the review) "Same place" chooses the record the database named: the oldest of two at that address ──
   try {
