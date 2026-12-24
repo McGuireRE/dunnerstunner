@@ -1867,3 +1867,31 @@ Tests: tests/comparable-adverts-rollback.js/.sql (the live practice run reads te
 tests/comparable-adverts.test.js.
 - The monthly Dunedin figures (Part 4 of the appraisals bundle) needed no database change: the run files them through `agent_market_import` (054), which
   already lets a newer gathering replace a month and never an older one. Home's Needs you reads `market_months`. Test: tests/market-behind.test.js.
+
+## 092_appraisal_sharing.sql (Share, update and withdraw a sent appraisal, 24 December 2026; written and tested on the local stand-in only, NOT applied)
+Plan, and the table of who gets what: onboarding/APPRAISAL-SHARING-PLAN.md. Needs 074 (and goes on after 090 and 091). Additive: three
+tables, new event kinds and one new `person_links` source; no stored appraisal, seal, agreement or signature is changed by it. It does not
+replace `appraisal_snapshot_build`.
+- `named_shares`: one person given one thing to read, by name. `kind` ('appraisal'), `subject_id` (the appraisal's chain), `copies` (the exact
+  sealed copies), who they are, `shared_by_email`/`_name` (the seller whose access it follows), `made_by`, `expires_at` (midnight here after the
+  30th day), `stopped_at`/`_by`, `filed_at` (in People). Tim reads; only functions write; never deleted.
+- `appraisal_withdrawals`: `chain_id`, `up_to_version`, `reason`, `message` (what they read), `private_note` (Tim only), `agreements` (taken
+  back), `held` (the figures taken out of Questions before we meet). Never changed or deleted.
+- `appraisal_share_mail`: one email to one person (`share`, `share_note`, `updated`, `change`, `withdrawn`): queued, sending, sent or failed.
+- `appraisal_events.kind` adds shared, share_stopped, change_asked, withdrawn; a shared person's opened, change_asked and update_asked rows
+  carry `share_id`, `name`, `as`, `by` in `detail`. `person_links.source` adds named_share.
+- Internal, callable by nobody: `appraisal_owner_ok(snapshot, email)` (037's rule for any email), `appraisal_withdrawn`, `appraisal_signed_ok`
+  (the one exception after a withdrawal: their own signature on this property's agreement whose config.apprUrl is that version's permanent
+  link), `appraisal_share_of`, `appraisal_reader_ok` (seller, exception or live share: reading only), `share_until`, `share_hold`,
+  `named_share_file`, `named_share_make`. `appraisal_vendor_ok` stays the one gate for everything a seller can do, and is closed by a withdrawal.
+- Sellers and shared persons: `vendor_appraisal_share`, `vendor_appraisal_shares`, `appraisal_share_stop` (Tim too),
+  `vendor_appraisal_change_ask`, `share_mail_mine`. Tim: `agent_appraisal_share`, `agent_appraisal_withdraw`, `agent_named_shares_file`,
+  `agent_share_mail_unstick`. The notify function (service role): `share_mail_take`, `share_mail_done`.
+- Replaced, same arguments and grants, lines marked 092: `appraisal_vendor_ok` (037), `agreement_appr_link_ok` (037: never a withdrawn
+  version), `vendor_appraisals_mine` (037), `vendor_appraisal_read` (074: `role`, `earlier`, `shared`, or the withdrawn notice),
+  `appraisal_vendor_can_read` (037), `vendor_appraisal_doc_open` (049), `vendor_doc_opens_mine` and `appraisal_doc_opens_claim` (051),
+  `vendor_appraisal_ask_update` (074), `agent_appraisal_send` (074: `whatChanged`, sealed as `content.whats_changed`; `shares`).
+- Edge functions: notify (`ap_share_mail`, and `ap_event` for the new kinds). repo-link asks `appraisal_vendor_can_read`, so it needs no change.
+Tests: tests/appraisal-sharing-rollback.js/.sql (the live practice run reads tests/appraisal-sharing-practice.sql, built from it),
+tests/appraisal-sharing-chain.sh and -standin.sql (local only), tests/appraisal-sharing-race.js, tests/appraisal-sharing.test.js,
+tests/appraisal-share-notify-fn.test.js.
