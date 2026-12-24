@@ -1823,3 +1823,27 @@ Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/t
 Tests: tests/text-signup-rollback.js/.sql (the live practice run reads tests/text-signup-practice.sql, built from it; `--all-of-071`,
 `--all-of-077`, `--since-068` and `--since-069` run the older jobs' own tests with 078 on top, local only), tests/text-signup-race.js,
 tests/text-signup.test.js, text-signup-fn.test.js.
+
+## 095 Data care, bundle A (a holding number, settled at go-live; NOT applied yet)
+No new table or column. `DATA-CARE-PLAN.md` is the brief, with how to undo it.
+- ONE SPELLING PER SUBURB: `report_suburb` (068) is the only rule ("St Clair", "St. Clair" and "Saint Clair" are all "Saint Clair"). Triggers
+  `market_sales_one_spelling` and `suburb_groups_one_spelling` store it so, whoever writes. Any new function that finds a sale by its
+  suburb compares `lower(report_suburb(...))` on both sides. `ap_suburb_name` is not that rule (it only tidies spaces) and stays as it is:
+  the generated `addr_key` leans on it. "Mount" and "Mt" are not folded, only reported.
+- `agent_sales_suburb_names(p_since)` (is_agent): `{since, lookalikes: [[{name, sales}]], new_names: [{name, sales}]}`, for the update's message.
+- `agent_sales_import`: a sale may carry `sale_id` (which stored sale it is: REINZ may then move its date), `blanks_only` (fill what is empty,
+  change nothing) and `looked` (`bathrooms`, `photos`: REINZ has none, kept in `field_sources.looked`). The batch may carry `dry_run: true`: the same
+  work, undone before it answers. Each outcome has `fields` (`[{field, from, to, corrected}]`) and, when skipped, `why`. A held sale's address
+  and suburb never change here, its id and `created_at` stay when its date moves (so a sale text never counts it as new), and Tim's
+  corrections move with it. Skipped, never filed as new: "That sale isn't stored", "The sale_id isn't a stored sale's id", "That sale is in this
+  batch twice", "Another sale of that home is already held on that date, so nothing was changed on this one", "Two sales of that home are held on
+  the old date, with your corrections on it, so nothing was changed on this one".
+- `agent_sales_gaps(p_limit default 200)` (is_agent): `{left: {sales, bathrooms, photos}, months, sales: [{id, address, suburb, sold_on, price, needs}]}`,
+  newest first: homes with no bathroom count, any sale with no photos, less what was looked at.
+- `agent_sales_run_start`: `from_month` is the earlier of last month and the last month a finished update reached, so failed updates leave no gap.
+- `agent_appraisal_send` refuses an advertisement (the sealed `home` section's `ad`) that holds `{{reach}}`, in the page's own words.
+- `appraisal_media_library_once`: a unique index on (`comp_id`, `file_name`) for a Sales library photo's name (`reinz_<number>_<hex>.jpg`) only. The
+  refusal is code 23505, `duplicate key value violates unique constraint "appraisal_media_library_once"`; the page reads the index's name
+  (`cmpThere`) as "already there".
+Tests: tests/data-care-build.sh (makes the local copy), data-care-rollback.js/.sql (the practice run on live reads data-care-practice.sql, built
+from it: rebuild it after any change to 095), data-care-race.js, data-care-undo.js and data-care-undo-check.js, data-care.test.js.

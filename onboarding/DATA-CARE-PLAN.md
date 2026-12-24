@@ -96,4 +96,21 @@ Database:
 - Every change adds or extends a test. NZ English, no em dashes, no sideways scroll at 390 px, light and dark.
 
 ## To undo
-Written by the builder at the end: the bodies to put back, and the suburb spellings changed (kept in the project's private files).
+Migration 095 (a holding number) only adds and replaces; nothing is dropped, so it can be taken away again.
+
+1. Just before it goes live, keep the old spellings. This only reads; its answer goes in the project's private files, never in this
+   repository. On 24 December 2026 it gave 269 sales (69 St Clair, 182 St Kilda, 18 St Leonards) of 2,921, and nothing else changes spelling
+   (no removed sale, home for sale, suburb group, correction or comparable):
+   `select json_agg(json_build_object('id', id, 'suburb', suburb)) from public.market_sales where suburb is distinct from public.report_suburb(suburb);`
+2. To undo: `node onboarding/tests/data-care-undo.js <that file> > undo.sql`, then run `undo.sql` as one migration. It drops the two
+   triggers, the index and the three new functions, and puts back the bodies from the files that held them: 040 (`appraisal_joined_suburbs`),
+   054 (`appraisal_suburb_sales`, `agent_market_sales_review`, `sales_medians`, `agent_sales_medians`, `agent_sales_library`,
+   `sales_correct_set`, `appraisal_comp_library`), 062 (`sales_file`, `agent_sales_import`, `agent_sales_run_start`), 067
+   (`for_sale_homes_rules`, `agent_for_sale_near`, `agent_for_sale_list`) and 074 (`agent_appraisal_send`), then the old spellings.
+   Put the spellings back with the bodies: the old functions compare spellings as written, so an appraisal set up as "St Clair" would find
+   none of the sales left under "Saint Clair". Sales filed since stay as "Saint".
+3. The page and `SALES-UPDATE-RUN.md` go back by reverting this branch's commits and rebuilding. The run's new steps need 095, so they go
+   back with it.
+
+What an update filed meanwhile (a figure REINZ changed, a date moved, bathrooms and photos filled in, the "looked at" marks) stays: those are
+the sales' own facts. `node onboarding/tests/data-care-undo-check.js` proves the undo on the local copy.
