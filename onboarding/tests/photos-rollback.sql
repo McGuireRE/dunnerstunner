@@ -12,9 +12,12 @@ declare out text := ''; r text; n int; bad int; t0 timestamptz := clock_timestam
   p1 uuid; p2 uuid; ad uuid; ab uuid; asn uuid; av uuid; c1 uuid; c2 uuid; cb uuid; cs uuid; cv uuid; sale uuid; home uuid; base text; pb text; ps text; m1 uuid; m2 uuid; mlib uuid; mown uuid; mfs uuid; mver uuid; msn uuid; mfirst uuid;
   sent_before text; draft_n int; lib_n int; others_before text; grants_before text; pol_before text; trg_before text; acl_before text;
   hexname text := 'reinz_10000001_' || md5('rb-photo') || '.jpg';
+  hq uuid; h2 uuid; h3 uuid; h4 uuid; qq uuid[] := '{}'; w uuid[] := '{}'; z uuid[] := '{}'; oq uuid; np uuid; gp uuid; prv uuid; pp uuid; d1 uuid; d2 uuid; d3 uuid; dsn uuid; cm uuid; cc uuid; mm uuid[] := '{}'; i int; t timestamptz; ev_n int; ids uuid[]; stamps text; sent3 text; owner text;   -- section 3
 begin
   if (select md5(prosrc) from pg_proc where oid = 'public.guard_appraisal_media'::regproc) <> '1c297e9392025659553eb2f5e3f4d280' then
     raise exception 'STOPPED: guard_appraisal_media is not the body 080 was written from, so nothing was run'; end if;
+  if (select string_agg(md5(prosrc), ',' order by proname) from pg_proc where oid in ('public.guard_property_document'::regproc, 'public.vendor_repo_list'::regproc)) <> 'ba368aabe8b16edf04bc3c0fe4b3575a,f73da76afe3d7781ca14953581c7d65b' then
+    raise exception 'STOPPED: guard_property_document or vendor_repo_list is not the body 080 was written from, so nothing was run'; end if;
 
   -- ── before 080: photos filed the old way, on drafts and on a sent appraisal ──
   insert into public.properties (address) values ('9 Rbhome Street, Rbvale') returning id into p1;
@@ -44,12 +47,32 @@ begin
   insert into public.appraisal_media (appraisal_id, comp_id, path, file_name, position) values (asn, cs, ps || '.jpg', hexname, 1) returning id into msn;
   perform set_config('app.appraisal_send', 'on', true); update public.appraisal_views set status = 'sent' where id = asn; perform set_config('app.appraisal_send', '', true);
 
+  -- section 3: homes with their photos as before 080. hq: five photos, two drafts with orders of their own (d2 saved last); h2: photos chosen on a
+  -- sent appraisal only; h3: three photos, never ordered; h4: another home
+  insert into public.properties (address) values ('21 Rbhome Street, Rbvale') returning id into hq; insert into public.properties (address) values ('23 Rbhome Street, Rbvale') returning id into h2;
+  insert into public.properties (address) values ('25 Rbhome Street, Rbvale') returning id into h3; insert into public.properties (address) values ('27 Rbhome Street, Rbvale') returning id into h4;
+  for i in 1..5 loop
+    insert into public.property_documents (property_id, kind, name, path, bucket, source, mime_type, taken_at, room) values (hq, 'Photo', 'rb' || i || '.jpg', 'properties/' || hq || '/photos/rb' || i || '.jpg', 'property-files', 'uploaded', 'image/jpeg', now() - (10 - i) * interval '1 day', 'Kitchen') returning id into pp; qq := qq || pp;
+    if i < 4 then insert into public.property_documents (property_id, kind, name, path, bucket, source, mime_type, taken_at) values (h2, 'Photo', 'rb' || i || '.jpg', 'properties/' || h2 || '/photos/rb' || i || '.jpg', 'property-files', 'uploaded', 'image/jpeg', now() - (10 - i) * interval '1 day') returning id into pp; w := w || pp;
+      insert into public.property_documents (property_id, kind, name, path, bucket, source, mime_type, taken_at) values (h3, 'Photo', 'rb' || i || '.jpg', 'properties/' || h3 || '/photos/rb' || i || '.jpg', 'property-files', 'uploaded', 'image/jpeg', now() - (10 - i) * interval '1 day') returning id into pp; z := z || pp; end if;
+  end loop;
+  insert into public.property_documents (property_id, kind, name, path, bucket, source, mime_type) values (h4, 'Photo', 'rb.jpg', 'properties/' || h4 || '/photos/rb.jpg', 'property-files', 'uploaded', 'image/jpeg') returning id into oq;
+  insert into public.appraisal_views (property_id, title, address, status, setup, sections, updated_at) values (hq, 'RB older draft', '21 Rbhome Street, Rbvale', 'draft', jsonb_build_object('v', 1, 'home', jsonb_build_object('on', true, 'photos', jsonb_build_array(qq[3], qq[1]))), '[]', now() - interval '3 days') returning id into d1;
+  insert into public.appraisal_views (property_id, title, address, status, setup, sections, updated_at) values (hq, 'RB newer draft', '21 Rbhome Street, Rbvale', 'ready', jsonb_build_object('v', 1, 'home', jsonb_build_object('on', true, 'photos', jsonb_build_array(qq[4], qq[2], qq[1]))),
+    jsonb_build_array(jsonb_build_object('type', 'heading', 'text', 'Rb'), jsonb_build_object('type', 'home', 'label', 'x', 'photos', jsonb_build_array(qq[4], qq[2], qq[1]))), now() - interval '1 day') returning id into d2;
+  insert into public.appraisal_views (property_id, title, address, status, setup, sections) values (h2, 'RB sent with photos', '23 Rbhome Street, Rbvale', 'draft', jsonb_build_object('v', 1, 'home', jsonb_build_object('photos', jsonb_build_array(w[2], w[1]))),
+    jsonb_build_array(jsonb_build_object('type', 'home', 'photos', jsonb_build_array(w[2], w[1])))) returning id into dsn;
+  insert into public.appraisal_views (property_id, title, address, status, setup) values (h3, 'RB draft, no order', '25 Rbhome Street, Rbvale', 'draft', jsonb_build_object('v', 1, 'home', jsonb_build_object('photos', '[]'::jsonb))) returning id into d3;
+  perform set_config('app.appraisal_send', 'on', true); update public.appraisal_views set status = 'sent' where id = dsn; perform set_config('app.appraisal_send', '', true);
+  select md5(string_agg(to_jsonb(v)::text, '|' order by v.id)) into sent3 from public.appraisal_views v where v.status = 'sent';
+  select md5(string_agg(d.updated_at::text, '|' order by d.id)) into stamps from public.property_documents d; select count(*) into ev_n from public.property_document_events;
+
   select md5(coalesce(string_agg((to_jsonb(m) - 'thumb_path')::text, '|' order by m.id), '')) into sent_before from public.appraisal_media m join public.appraisal_views v on v.id = m.appraisal_id where v.status = 'sent';
-  select md5(coalesce(string_agg(p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)), ',' order by p.oid), '')) into others_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> 'guard_appraisal_media';
+  select md5(coalesce(string_agg(p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)), ',' order by p.oid), '')) into others_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('guard_appraisal_media', 'guard_property_document', 'vendor_repo_list');
   select md5(coalesce(string_agg(q.grantee || ':' || q.table_name || ':' || q.privilege_type, ',' order by q.grantee, q.table_name, q.privilege_type), '')) into grants_before from information_schema.role_table_grants q where q.table_schema in ('public', 'storage');
   select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.schemaname, q.tablename, q.policyname), '')) into pol_before from pg_policies q;
   select md5(string_agg(tgrelid::regclass::text || tgname || pg_get_triggerdef(oid) || tgenabled::text, ',' order by tgrelid::regclass::text, tgname)) into trg_before from pg_trigger where not tgisinternal;
-  select coalesce(proacl::text, '') || prosecdef::text || coalesce(proconfig::text, '') || proowner::text into acl_before from pg_proc where oid = 'public.guard_appraisal_media'::regproc;
+  select string_agg(coalesce(proacl::text, '') || prosecdef::text || provolatile::text || coalesce(proconfig::text, '') || proowner::text, '|' order by proname) into acl_before from pg_proc where oid in ('public.guard_appraisal_media'::regproc, 'public.guard_property_document'::regproc, 'public.vendor_repo_list'::regproc);
 
   $mig$__MIGRATION__$mig$;
 
@@ -126,12 +149,114 @@ begin
   execute 'reset role'; perform set_config('request.jwt.claims', '', true);
   out := out || ', and anon can''t call it: ' || case when not has_function_privilege('anon', 'public.agent_appraisal_photo_add(uuid,uuid,jsonb)', 'execute') and has_function_privilege('authenticated', 'public.agent_appraisal_photo_add(uuid,uuid,jsonb)', 'execute') then 'yes' else 'NO' end;
 
+  -- ── section 3: one order per home, a comparable's order, several at once ──
+  select array_agg(h.id order by h.n) into ids from public.home_photo_order(hq) h;
+  out := out || E'\n30 carried across once: the draft saved last wins ' || case when ids = array[qq[4], qq[2], qq[1], qq[3], qq[5]] and (select count(position) = 3 from public.property_documents where property_id = hq) then 'yes, the rest in the order taken' else 'NO' end
+    || '; the older draft follows ' || case when (select setup->'home'->'photos' = jsonb_build_array(qq[1], qq[3]) from public.appraisal_views where id = d1) then 'yes' else 'NO' end
+    || '; a home with only a sent one takes its order ' || case when (select array_agg(h.id order by h.n) from public.home_photo_order(h2) h) = array[w[2], w[1], w[3]] then 'yes' else 'NO' end
+    || '; a home never ordered is left so ' || case when not exists (select 1 from public.property_documents where property_id = h3 and position is not null) then 'yes' else 'NO' end;
+  out := out || E'\n31 no event written ' || case when ev_n = (select count(*) from public.property_document_events) then 'yes' else 'NO' end || ', no file''s last change moved ' || case when stamps = (select md5(string_agg(d.updated_at::text, '|' order by d.id)) from public.property_documents d) then 'yes' else 'NO' end;
+  perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
+  -- a page out of date: a photo named twice, one of another home, one that isn't there, and two it doesn't know of
+  j := public.agent_photo_order_save(hq, array[qq[5], oq, qq[1], qq[5], gen_random_uuid(), qq[4]]);
+  out := out || E'\n32 an order from a page out of date: ' || case when j->'ids' = to_jsonb(array[qq[5], qq[1], qq[4], qq[2], qq[3]]) then 'as sent, then the rest as they were' else 'WRONG ' || (j->'ids')::text end
+    || '; drafts re-ordered ' || case when (j->>'appraisals')::int = 1 and (select setup->'home'->'photos' = jsonb_build_array(qq[1], qq[4], qq[2]) and sections->1->'photos' = jsonb_build_array(qq[1], qq[4], qq[2]) and sections->0->>'text' = 'Rb' and sections->1->>'label' = 'x' and setup->'home'->'on' = 'true' from public.appraisal_views where id = d2)
+      and (select setup->'home'->'photos' = jsonb_build_array(qq[1], qq[3]) from public.appraisal_views where id = d1) then 'yes, the same photos on each' else 'NO' end
+    || '; the other home left alone ' || case when (select position is null from public.property_documents where id = oq) then 'yes' else 'NO' end;
+  -- a Sections screen open elsewhere saves the order it knew, with a removed photo, one that never was, a mark that isn't an id, and a photo twice
+  np := gen_random_uuid();
+  perform public.agent_repo_archive(qq[4], true);
+  perform public.agent_appraisal_save(d2, jsonb_build_object('v', 1, 'home', jsonb_build_object('on', true, 'photos', jsonb_build_array(np, qq[2], qq[4], 7, qq[1], qq[2]))), null, jsonb_build_array(jsonb_build_object('type', 'home', 'photos', jsonb_build_array(qq[2], qq[4], qq[1]))), null, null, null, null);
+  out := out || E'\n33 an older order saved after it: ' || case when (select setup->'home'->'photos' = jsonb_build_array(qq[1], qq[4], qq[2], qq[2], np, 7) and sections->0->'photos' = jsonb_build_array(qq[1], qq[4], qq[2]) from public.appraisal_views where id = d2) then 'put back in the home''s order, nothing lost or added' else 'NOT PUT RIGHT ' || (select (setup->'home'->'photos')::text from public.appraisal_views where id = d2) end;
+  perform public.agent_appraisal_save(d3, jsonb_build_object('v', 1, 'home', jsonb_build_object('photos', jsonb_build_array(z[3], z[1]))), null, null, null, null, null, null);
+  out := out || '; on a home with no order set a list stays as saved ' || case when (select setup->'home'->'photos' = jsonb_build_array(z[3], z[1]) from public.appraisal_views where id = d3) then 'yes' else 'NO' end;
+  -- the place number can't be set any other way
+  n := 0;
+  begin update public.property_documents set position = 1 where id = qq[2]; out := out || E'\n34 A PLACE WAS SET BY HAND'; exception when others then n := n + 1; end;
+  begin update public.property_documents set position = null where id = qq[2]; out := out || E'\n34 A PLACE WAS CLEARED BY HAND'; exception when others then n := n + 1; end;
+  begin insert into public.property_documents (property_id, kind, name, path, bucket, source, position) values (hq, 'Photo', 'x', 'properties/' || hq || '/photos/x.jpg', 'property-files', 'uploaded', 1); out := out || E'\n34 A PHOTO CAME WITH A PLACE'; exception when others then n := n + 1; end;
+  out := out || E'\n34 a place set, cleared, or brought in by hand, though signed in as Tim: refused ' || n || ' of 3';
+  execute 'reset role'; perform set_config('app.photo_order', 'on', true);
+  insert into public.property_documents (property_id, kind, name, path, bucket, source) values (hq, 'Agency agreement', 'rb signed', 'agreements/rb.pdf', 'private', 'generated') returning id into gp;
+  insert into public.crm_contacts (display_name) values ('Rb Person') returning id into cc;
+  insert into public.property_documents (contact_id, kind, name, path, bucket, source) values (cc, 'Photo', 'rb', 'people/' || cc || '/photos/rb.jpg', 'property-files', 'uploaded') returning id into pp;
+  n := 0; begin update public.property_documents set position = 1 where id = gp; out := out || ', A SIGNED RECORD TOOK A PLACE'; exception when others then n := n + 1; end;
+  begin update public.property_documents set position = 1 where id = pp; out := out || ', A PERSON''S FILE TOOK A PLACE'; exception when others then n := n + 1; end;
+  perform set_config('app.photo_order', '', true); out := out || '; a signed record and a person''s file never: refused ' || n || ' of 2';
+  execute 'set local role authenticated';
+  -- order now: 5, 1, (4 removed), 2, 3. Remove 1 and 2, order the rest, bring them back
+  j := public.agent_photos_do(hq, array[qq[1], qq[2]], 'remove'); j := public.agent_photo_order_save(hq, array[qq[3], qq[5]]);
+  e := public.agent_photos_do(hq, array[qq[2], qq[1]], 'restore');
+  execute 'reset role'; select array_agg(h.id order by h.n) filter (where h.live) into ids from public.home_photo_order(hq) h; execute 'set local role authenticated';
+  out := out || E'\n35 removed, the rest moved, then back: ' || case when ids = array[qq[3], qq[5], qq[1], qq[2]] and (e->>'n')::int = 2 then 'each after the photo it followed' else 'WRONG ' || ids::text end;
+  j := public.agent_photos_do(hq, array[qq[1], qq[3]], 'remove'); j := public.agent_photos_do(hq, array[qq[1], qq[3]], 'restore');
+  execute 'reset role'; 
+  out := out || '; removed and undone straight away: ' || case when ids = (select array_agg(h.id order by h.n) filter (where h.live) from public.home_photo_order(hq) h) then 'the places they had' else 'MOVED' end; execute 'set local role authenticated';
+  -- several at once: one that can't be, and nothing is done to any
+  execute 'reset role'; insert into public.property_documents (property_id, kind, name, path, bucket, source) values (hq, 'Photo', 'rb dropped.jpg', 'dropped/rb.jpg', 'private', 'dropped') returning id into prv; select count(*) into ev_n from public.property_document_events; execute 'set local role authenticated';
+  out := out || E'\n36 sharing three with one that can''t be: ';
+  begin j := public.agent_photos_do(hq, array[qq[1], prv, qq[2]], 'share'); out := out || 'SHARED'; exception when others then out := out || 'refused (' || replace(sqlerrm, 'rb dropped.jpg', 'its name') || ')'; end;
+  out := out || ', none shared ' || case when not exists (select 1 from public.property_documents where property_id = hq and shared_at is not null) and ev_n = (select count(*) from public.property_document_events) then 'yes' else 'NO' end;
+  n := 0;
+  begin j := public.agent_photos_do(hq, array[qq[1], oq], 'room', 'Garage'); out := out || ' ANOTHER HOME''S TAKEN'; exception when others then n := n + 1; end;
+  begin j := public.agent_photos_do(hq, array[qq[1], gp], 'remove'); out := out || ' A SIGNED RECORD TAKEN'; exception when others then n := n + 1; end;
+  begin j := public.agent_photos_do(hq, array[qq[1], qq[4]], 'share'); out := out || ' A REMOVED ONE TAKEN'; exception when others then n := n + 1; end;
+  begin j := public.agent_photos_do(hq, '{}', 'remove'); out := out || ' NONE TAKEN'; exception when others then n := n + 1; end;
+  begin j := public.agent_photos_do(hq, array[qq[1]], 'delete'); out := out || ' ANY WORD TAKEN'; exception when others then n := n + 1; end;
+  out := out || '; another home''s, a signed record, a removed one, none, an unknown word: refused ' || n || ' of 5, room kept ' || case when (select room = 'Kitchen' and archived_at is null from public.property_documents where id = qq[1]) then 'yes' else 'NO' end;
+  j := public.agent_photos_do(hq, array[qq[1], qq[2]], 'room', 'Garage'); e := public.agent_photos_do(hq, array[qq[1], qq[2]], 'share');
+  execute 'reset role'; 
+  out := out || E'\n37 moved to a room and shared, two at once: ' || case when (select count(*) from public.property_documents where property_id = hq and room = 'Garage' and shared_at is not null) = 2 and (select array_agg(h.id order by h.n) filter (where h.live and h.id <> prv) from public.home_photo_order(hq) h) = ids then 'yes, their places kept' else 'NO' end
+    || ', one event each ' || case when (select count(*) from public.property_document_events) - ev_n = 4 then 'yes' else 'NO' end; execute 'set local role authenticated';
+  j := public.agent_photos_do(hq, array[qq[1]], 'remove'); out := out || ', a shared one removed is counted ' || case when (j->>'were_shared')::int = 1 then 'yes' else 'NO' end;
+  j := public.agent_photos_do(hq, array[qq[1]], 'restore'); out := out || ', and comes back unshared ' || case when (select shared_at is null from public.property_documents where id = qq[1]) then 'yes' else 'NO' end;
+  -- a new photo lands last, though taken before them all
+  j := public.agent_photo_order_save(hq, ids); execute 'reset role';
+  insert into public.property_documents (property_id, kind, name, path, bucket, source, mime_type, taken_at) values (hq, 'Photo', 'rbnew.jpg', 'properties/' || hq || '/photos/rbnew.jpg', 'property-files', 'uploaded', 'image/jpeg', now() - interval '90 days') returning id into np;
+  out := out || E'\n38 a new photo lands last: ' || case when (select h.id = np from public.home_photo_order(hq) h where h.live order by h.n desc limit 1) then 'yes' else 'NO' end;
+  -- what the vendor sees, in that order
+  owner := json_build_object('email', 'rb-owner@example.com', 'sub', '00000000-0000-4000-8000-0000000000e7', 'role', 'authenticated')::text;
+  insert into public.property_people (property_id, legal_name, email, role) values (hq, 'Rb Owner', 'rb-owner@example.com', 'owner');
+  insert into public.property_documents (property_id, kind, name, path, bucket, source, mime_type) values (hq, 'LIM report', 'rb1.pdf', 'properties/' || hq || '/docs/rb1.pdf', 'property-files', 'uploaded', 'application/pdf'), (hq, 'Floor plan', 'rb2.pdf', 'properties/' || hq || '/docs/rb2.pdf', 'property-files', 'uploaded', 'application/pdf');
+  update public.property_documents set shared_at = now() where property_id = hq and name in ('rb1.pdf', 'rb2.pdf');
+  perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated'; j := public.agent_photos_do(hq, array[qq[5], qq[1], np, qq[3], qq[2]], 'share');
+  perform set_config('request.jwt.claims', owner, true);
+  out := out || E'\n39 the vendor''s list: ' || case when (select string_agg(v.name, ',' order by v.o) from public.vendor_repo_list(hq) with ordinality as v(id, kind, folder, title, name, issued_on, mime_type, size_bytes, path, thumb_path, room, caption, taken_at, created_at, o)) = 'rb1.pdf,rb3.jpg,rb5.jpg,rb1.jpg,rb2.jpg,rbnew.jpg,rb2.pdf' then 'the documents where they were, the photos in the home''s order' else 'WRONG' end;
+  n := 0;
+  begin j := public.agent_photo_order_save(hq, qq); out := out || ' A VENDOR ORDERED THEM'; exception when others then n := n + 1; end;
+  begin j := public.agent_photos_do(hq, qq, 'remove'); out := out || ' A VENDOR REMOVED SOME'; exception when others then n := n + 1; end;
+  begin j := public.agent_appraisal_photo_order(ad, c2, array[m1]); out := out || ' A VENDOR ORDERED A COMPARABLE'; exception when others then n := n + 1; end;
+  begin j := public.agent_appraisal_photos_remove(ad, c2, array[m1]); out := out || ' A VENDOR CLEARED A COMPARABLE'; exception when others then n := n + 1; end;
+  begin perform public.home_photo_order(hq); out := out || ' A VENDOR READ THE ORDER'; exception when others then n := n + 1; end;
+  begin update public.property_documents set position = 1 where id = qq[2]; if found then out := out || ' A VENDOR SET A PLACE'; else n := n + 1; end if; exception when others then n := n + 1; end;
+  out := out || ', and nothing else is theirs: refused ' || n || ' of 6';
+  -- a comparable: its order and the print mark in one step, from a page that doesn't know of one of its photos
+  execute 'reset role'; perform set_config('request.jwt.claims', '', true);
+  insert into public.appraisal_comps (appraisal_id, position, address, suburb) values (ad, 9, '30 Rbsample Street', 'Rbvale') returning id into cm;
+  for i in 1..4 loop insert into storage.objects (bucket_id, name, metadata) values ('appraisal-media', 'appraisals/' || ad || '/comps/' || cm || '/rb' || i || '.jpg', '{"mimetype":"image/jpeg","size":"1000"}');
+    insert into public.appraisal_media (appraisal_id, comp_id, path, file_name, position, cover) values (ad, cm, 'appraisals/' || ad || '/comps/' || cm || '/rb' || i || '.jpg', 'rb' || i || '.jpg', i, i = 3) returning id into pp; mm := mm || pp; end loop;
+  perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
+  j := public.agent_appraisal_photo_order(ad, cm, array[mm[4], mfirst, mm[1], mm[4]]);
+  out := out || E'\n40 a comparable''s order: ' || case when j->'ids' = to_jsonb(array[mm[4], mm[1], mm[3], mm[2]]) and (select array_agg(id order by position) = array[mm[4], mm[1], mm[3], mm[2]] and not bool_or(cover) from public.appraisal_media where comp_id = cm) then 'as sent, then the rest, the old print mark gone' else 'WRONG ' || j::text end;
+  j := public.agent_appraisal_photos_remove(ad, cm, array[mm[1], mm[2], mfirst, gen_random_uuid()]);
+  out := out || '; two removed ' || case when (j->>'n')::int = 2 and jsonb_array_length(j->'paths') = 2 and exists (select 1 from public.appraisal_media where id = mfirst) and (select count(*) from public.appraisal_media where comp_id = cm) = 2 then 'and their files named, another comparable''s left' else 'WRONG ' || j::text end;
+  n := 0;
+  begin j := public.agent_appraisal_photo_order(asn, cs, array[msn]); out := out || ' A SENT ONE ORDERED'; exception when others then n := n + 1; end;
+  begin j := public.agent_appraisal_photos_remove(asn, cs, array[msn]); out := out || ' A SENT ONE TAKEN'; exception when others then n := n + 1; end;
+  begin j := public.agent_appraisal_photo_order(ab, cm, array[mm[3]]); out := out || ' ANOTHER APPRAISAL''S TAKEN'; exception when others then n := n + 1; end;
+  begin j := public.agent_appraisal_photo_order(ad, cm, array[mm[1]]); out := out || ' ONLY GONE ONES TAKEN'; exception when others then n := n + 1; end;
+  out := out || '; a sent one twice, another appraisal''s, only photos gone: refused ' || n || ' of 4';
+  j := public.agent_photo_order_save(h2, array[w[3], w[1], w[2]]); execute 'reset role'; perform set_config('request.jwt.claims', '', true);
+  out := out || E'\n41 the sent appraisals after all that, the home re-ordered under one: ' || case when sent3 = (select md5(string_agg(to_jsonb(v)::text, '|' order by v.id)) from public.appraisal_views v where v.status = 'sent') and (j->>'appraisals')::int = 0 then 'as they were' else 'CHANGED' end;
+  out := out || E'\n42 who may call them: ' || case when (select bool_and(has_function_privilege('authenticated', p.oid, 'execute') = (p.proname like 'agent%') and not has_function_privilege('anon', p.oid, 'execute')) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('home_photo_order', 'home_photos_sorted', 'appraisal_photos_sorted', 'appraisal_photo_order', 'agent_photo_order_save', 'agent_photos_do', 'agent_appraisal_photo_order', 'agent_appraisal_photos_remove'))
+    then 'a signed-in page the four of Tim''s, nobody the rest' else 'WRONG' end;
+
   -- ── what must not have changed ──
-  out := out || E'\n90 every other function as it was: ' || case when others_before = (select md5(coalesce(string_agg(p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)), ',' order by p.oid), '')) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('guard_appraisal_media', 'agent_appraisal_photo_add')) then 'yes' else 'NO' end
+  out := out || E'\n90 every other function as it was: ' || case when others_before = (select md5(coalesce(string_agg(p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)), ',' order by p.oid), '')) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('guard_appraisal_media', 'agent_appraisal_photo_add', 'guard_property_document', 'vendor_repo_list', 'home_photo_order', 'home_photos_sorted', 'appraisal_photos_sorted', 'appraisal_photo_order', 'agent_photo_order_save', 'agent_photos_do', 'agent_appraisal_photo_order', 'agent_appraisal_photos_remove')) then 'yes' else 'NO' end
     || ', table grants ' || case when grants_before = (select md5(coalesce(string_agg(q.grantee || ':' || q.table_name || ':' || q.privilege_type, ',' order by q.grantee, q.table_name, q.privilege_type), '')) from information_schema.role_table_grants q where q.table_schema in ('public', 'storage')) then 'yes' else 'NO' end
     || ', policies ' || case when pol_before = (select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.schemaname, q.tablename, q.policyname), '')) from pg_policies q) then 'yes' else 'NO' end
-    || ', triggers ' || case when trg_before = (select md5(string_agg(tgrelid::regclass::text || tgname || pg_get_triggerdef(oid) || tgenabled::text, ',' order by tgrelid::regclass::text, tgname)) from pg_trigger where not tgisinternal) then 'yes' else 'NO' end
-    || ', the guard''s owner, access and search path ' || case when acl_before = (select coalesce(proacl::text, '') || prosecdef::text || coalesce(proconfig::text, '') || proowner::text from pg_proc where oid = 'public.guard_appraisal_media'::regproc) then 'yes' else 'NO' end;
+    || ', triggers (but the one new one) ' || case when trg_before = (select md5(string_agg(tgrelid::regclass::text || tgname || pg_get_triggerdef(oid) || tgenabled::text, ',' order by tgrelid::regclass::text, tgname)) from pg_trigger where not tgisinternal and tgname <> 'appraisal_views_photo_order') then 'yes' else 'NO' end
+    || ', the replaced functions'' owner, access and search path ' || case when acl_before = (select string_agg(coalesce(proacl::text, '') || prosecdef::text || provolatile::text || coalesce(proconfig::text, '') || proowner::text, '|' order by proname) from pg_proc where oid in ('public.guard_appraisal_media'::regproc, 'public.guard_property_document'::regproc, 'public.vendor_repo_list'::regproc)) then 'yes' else 'NO' end;
   bad := (select count(*) from regexp_matches(regexp_replace(out, '(JPEG|PNG|WebP|OTHER: |Rb)', '', 'g'), '\m[A-Z]{2,}\M', 'g'));
   raise exception 'ROLLBACK 080: % wrong, % seconds%', bad, round(extract(epoch from clock_timestamp() - t0)::numeric, 2), out;
 end $t$;
