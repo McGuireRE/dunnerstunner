@@ -1859,3 +1859,15 @@ From onboarding/ADDRESS-QUESTIONS-PLAN.md. Someone behind 078's wall is asked, b
 Tests: tests/address-questions-rollback.js/.sql (the live practice run reads tests/address-questions-practice.sql, built from it; `--all-of-071`,
 `--all-of-077` and `--all-of-078` run the older jobs' own tests with 079 on top, local only), tests/text-signup-race.js (cases r and s),
 tests/text-signup.test.js, text-signup-fn.test.js, sales-report-leads.test.js.
+
+## The nightly portal copy (080)
+The job is in the private repository McGuireRE/dunnerstunner-copy; this is the portal's side. Notes: onboarding/NIGHTLY-COPY-PLAN.md.
+- Role `portal_copy`: reads everything (`pg_read_all_data`, bypassrls), changes nothing, and can't sign in except while a copy runs.
+  `copy_open` gives it a one-time password's SCRAM verifier for three hours; `copy_finish`, or the morning check, shuts it again.
+- `copy_runs`: one row per run (`kind` copy or test, GitHub's `run_id` and `attempt`), `ok`, `keeper_ok` (the clean-up in Auckland is
+  reporting), `detail` (counts only, never a name or an address). `copy_alerts`: one open row a kind (copy, test, keeper) until `seen_at`.
+  Tim reads both; only the functions write.
+- `copy_open`, `copy_running`, `copy_finish`, `copy_mail_claim`, `copy_mail_undo`, `copy_cron_secret`: service role only (the `portal-copy`
+  function). `agent_copy_alert_seen(id)`: Tim's Done. `copy_role_close` and `copy_watch_check` are nobody's (cron runs the check as owner).
+- Cron `portal-copy-watch` (:07 and :37) calls `portal-copy` only when an email is due; its secret is `app_secrets.portal_copy_cron`.
+Tests: tests/portal-copy-rollback.js/.sql (builds portal-copy-practice.sql), tests/portal-copy-fn.test.js, tests/portal-copy.test.js.
