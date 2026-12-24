@@ -70,7 +70,7 @@ const out = {}; const errs = [];
     await shot(p, `home_${scheme}`);
     expect(o.homeFlags === 0, scheme + ' Home: the plain label is gone: ' + o.homeFlags);
     expect(JSON.stringify(o.start) === JSON.stringify([['First visit', 'processes/first-visit'], ['Appraisal report', 'appraisals/new'], ['Questions before we meet', 'processes/appraisal'], ['Disclosures check', 'processes/inspection'], ["Let's agree", 'processes/agreement'], ['Forms', 'processes/forms'], ['Draft an offer', 'processes/offer']]), scheme + ' Home: seven Start links: ' + JSON.stringify(o.start));
-    expect(JSON.stringify(o.lookUp) === JSON.stringify([['Sales library', 'appraisals/sales'], ['Lawyers and agents', 'directory']]), scheme + ' Home: two Look up links under Start, the Sales library and Lawyers and agents: ' + JSON.stringify(o.lookUp));
+    expect(JSON.stringify(o.lookUp) === JSON.stringify([['Sales library', 'appraisals/sales'], ['Lawyers and agents', 'directory'], ['Someone replied', 'prospecting/reply']]), scheme + ' Home: three Look up links under Start, the Sales library, Lawyers and agents and Someone replied: ' + JSON.stringify(o.lookUp));
     expect(o.needs.length >= 2 && o.needs.every(n => n.go && n.name === 'Open' && n.fs === '0px'), scheme + ' Home: each item keeps its Open button for screen readers, shown as a chevron: ' + JSON.stringify(o.needs));
     expect(!o.homeSide, scheme + ' Home: no sideways scroll');
     // a tap on the words of a row (not on the chevron) opens it
