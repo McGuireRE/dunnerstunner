@@ -1,4 +1,4 @@
-// Race test for migration 078 (the sale texts' own sign-up), on a LOCAL PostgreSQL stand-in only (never the live project). Real sessions
+// Race test for migrations 078 (the sale texts' own sign-up) and 079 (its address questions), on a LOCAL PostgreSQL stand-in only (never the live project). Real sessions
 // at the same moment. 078's lock order: the number's advisory lock, the sign-up row, the advisory lock report-texts:<id>, the request
 // rows, the log rows, and the day's limit (report-text-cap) last; the form never waits for a sign-up or request row.
 //   a   two sends at once for one number (the first held 0.8 s just after it makes the sign-up): one sign-up, one text, the same answer.
@@ -24,10 +24,15 @@
 //   o   his page opened, then a STOP (the first, or one more while stopped already), then his tap: refused, and the next run texts nobody.
 //   p   his tap waits for the sign-up's row while a STOP comes in and is kept: refused.
 //   q   a STOP whose transaction began before his tap and got the number's lock after it: the number stays stopped.
+//   r   (079) two answers at once: the same one tapped twice (kept once, one line), two different ones (the later kept, a line each), and an
+//       answer beside the address (both kept): no deadlock.
+//   s   (079) an answer while Tim has their lead, or them, and then changes both: no deadlock, his change and the answer both kept; and while he
+//       keeps them longer than the tries last: told "busy", nothing kept, and the next try does it.
 // Controls: a without the number's lock must fail (the table's own rule refuses the second), and b with the form waiting for the row and
 // asking for the limit first must deadlock, and g with waits instead of tries must deadlock, so the test sees each when there is one; and
-// o and p with the stop his page showed not compared, and q with the lift dated now, must lose the STOP, as they did before.
-// Makes a scratch database from the stand-in (SR_TEMPLATE, default tx077: the chain with 068, 069, 071, 072, 076 and 077), applies 078,
+// o and p with the stop his page showed not compared, and q with the lift dated now, must lose the STOP, as they did before; and r without the sign-up's row held must write the line twice.
+// Before 079 goes on: 078's own function given 079's answers takes the call and drops them (a new page and door on an older database).
+// Makes a scratch database from the stand-in (SR_TEMPLATE, default tx077: the chain with 068, 069, 071, 072, 076 and 077), applies 078 and 079,
 // then invented sign-ups (Rbrace names, 029 9999 0xxx mobiles). Nothing is texted or emailed.
 // Run: TZ=Pacific/Auckland node onboarding/tests/text-signup-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js).
 // Named .js, not .test.js, so run-all.js doesn't run it (it needs PostgreSQL).
@@ -58,9 +63,19 @@ const counts = async num => (await one(`select (select count(*) from public.repo
   try {
     const m = await psql(fs.readFileSync(path.join(__dirname, '..', 'migrations', '078_text_signup.sql'), 'utf8'));
     if (m.c) throw new Error('078 did not apply: ' + m.e);
+    const onto079 = async () => { const m9 = await psql(fs.readFileSync(path.join(__dirname, '..', 'migrations', '079_address_questions.sql'), 'utf8')); if (m9.c) throw new Error('079 did not apply: ' + m9.e); };
     await one(`update public.offer_settings set texts_on = true, texts_replies_clean_at = now() where id;
       insert into public.market_sales (suburb, sold_on, price, source, address, days_to_sell, created_at) values ('Rbvale', (now() at time zone 'Pacific/Auckland')::date - 3, 612000, 'other', '21 Rbrace Street', 24, now() - interval '3 hours');
       select public.report_cache_fresh();`);
+    // 078 alone, given 079's answers; then 079 on top, and every case below is with it
+    {
+      const s0 = JSON.parse(await one(form('report_public_text_signup', '029 9999 0100', 'rb-su-0', 'Casebefore'))), r0 = JSON.parse(await one(`select public.report_public_text_open('${/\?s=([A-Za-z0-9_-]{12}) /.exec(s0.send.body)[1]}', 'rb-su-0');`));
+      const said0 = "select l.said || l.kind || l.status from public.leads l join public.report_signups s on s.lead_id = l.id where s.mobile_norm = '02999990100'", was = await one(said0);
+      const got = JSON.parse(await one(`select public.report_public_more('${r0.token}', 'rb-su-0', '{"own": "here", "own_in": "Rbvale", "away": "yes"}');`));
+      out.cases.before = { ok: got.ok, more: got.more, same: await one(said0) === was };
+      ok(got.ok === true && !('own' in got.more) && !('own' in r0.more) && out.cases.before.same, 'before 079: its answers are dropped and nothing else happens: ' + JSON.stringify(out.cases.before));
+      await onto079();
+    }
     const NUMLOCK = "perform pg_advisory_xact_lock(hashtext('report-text-signup:' || e164));";
     const MADE = "act := 'first';\n        end if;\n      end if;\n";
     const SLOW = MADE.replace(';', '; perform pg_sleep(0.8);');
@@ -286,6 +301,32 @@ const counts = async num => (await one(`select (select count(*) from public.repo
       out.controls['q ' + k] = await now_();
       ok(out.controls['q ' + k] === 'stopped,false', 'control q: with the lift dated now, the number is no longer stopped (' + k + '): ' + out.controls['q ' + k]);
     }
+
+    // r: two answers at once on the address questions
+    const MORE = 'public.report_public_more(text,text,jsonb)', ROW = 'select * into s from public.report_signups where id = s.id for update;';
+    await copyFn(MORE, 'rbrace_more_slow', [[ROW, ROW + ' perform pg_sleep(0.8);']]);
+    await copyFn(MORE, 'rbrace_more_nolock', [[ROW, ROW.replace(' for update', '') + ' perform pg_sleep(0.8);']]);
+    const say = (p, a, fn = 'report_public_more') => `select j->>'ok' || ',' || coalesce(j->>'reason', '-') from public.${fn}('${p.phone}', 'rb-r', '${JSON.stringify(a)}') j;`;
+    const kept_ = p => one(`select coalesce(s.own_home, '-') || '|' || coalesce(s.own_away, '-') || '|' || s.address || '|' || (select count(*) from regexp_matches(l.said, 'wn a home|wns a home', 'g')) || '|' || l.status || '|' || l.notes || '|' || (select count(*) from public.crm_tasks t where t.lead_id = l.id) from public.report_signups s join public.leads l on l.id = s.lead_id where s.id = '${p.id}'`);
+    const here = { own: 'here', own_in: 'Rbvale' }; out.cases.r = {};
+    for (const [k, a1, a2, want] of [['same', here, here, 'in Rbvale|-||1|open||1'], ['different', here, { own: 'no' }, 'no|-||2|open||1'], ['two', { own: 'no' }, { away: 'yes' }, 'no|yes||2|open||1'], ['address', here, { address: '12 Rbrace Street, Rbvale' }, 'in Rbvale|-|12 Rbrace Street, Rbvale|1|open||1']]) {
+      p = await reader('Caser' + k); rs = await race(say(p, a1, 'rbrace_more_slow'), say(p, a2));
+      out.cases.r[k] = [dl(rs), rs.map(r => r.o).join(' '), await kept_(p)];
+      ok(!dl(rs) && out.cases.r[k][1] === 'true,- true,-' && out.cases.r[k][2] === want, 'r: two answers at once (' + k + '): ' + JSON.stringify(out.cases.r[k]) + rs.map(r => r.e).join(' '));
+    }
+    p = await reader('Caserctl'); rs = await race(say(p, here, 'rbrace_more_nolock'), say(p, here, 'rbrace_more_nolock')); out.controls.r = await kept_(p);
+    ok(out.controls.r === 'in Rbvale|-||2|open||1', 'control r: without the row held the line is written twice: ' + out.controls.r + rs.map(r => r.e).join(' '));
+
+    // s: an answer while Tim is on their lead
+    out.cases.s = {};
+    for (const [k, first] of [['lead', lead], ['person', person]]) {
+      p = await reader('Cases' + k); rs = await race(`begin; ${first(p)} select pg_sleep(1); ${change(p)} commit;`, say(p, here));
+      out.cases.s[k] = [dl(rs), rs.map(r => r.c).join(), rs[1].o, await kept_(p)];
+      ok(out.cases.s[k].join() === 'false,0,0,true,-,in Rbvale|-||1|open|Rb changed|1', 's: an answer while Tim has the ' + k + ': ' + JSON.stringify(out.cases.s[k]) + rs.map(r => r.e).join(' '));
+    }
+    p = await reader('Caseslong'); rs = await race(`begin; ${lead(p)} select pg_sleep(4.5); ${change(p)} commit;`, say(p, here));
+    out.cases.s.long = [dl(rs), rs[1].o, rs[1].ms < 4000, await kept_(p), await one(say(p, here)), await kept_(p)];
+    ok(out.cases.s.long.join() === 'false,false,busy,true,-|-||0|open|Rb changed|1,true,-,in Rbvale|-||1|open|Rb changed|1', 's: kept longer than the tries: ' + JSON.stringify(out.cases.s.long) + rs.map(r => r.e).join(' '));
   } catch (e) { errs.push('threw: ' + String(e && e.stack || e)); }
   finally { try { execFileSync(D0, [...DA, '--if-exists', '--force', DB], { cwd: '/tmp' }); } catch (e) { errs.push('drop: ' + e.message); } }
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));

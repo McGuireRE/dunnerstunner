@@ -65,30 +65,24 @@
 
 </script>
 <style>
-/* The Dunedin Sales Report (068): one small page of its own, never the portal. Built by onboarding/src/build.py from
-   onboarding/src/sales-report.html and sales-report.js, with the portal's own colours, fonts, photo viewer and chart styles taken
-   from styles.html, so they stay one. Do not edit sales-report/index.html by hand.
-   The look switch (Tim, 19 Dec 2026): this page is elegant (as it always was) until a visitor taps "More fun please", then fun: the poster look of
-   the front page. The one switch script is front/look.js, built in by build.py (so it stays one); the three scenes and the Powered by McGuire mark
-   are taken from front/index.html by build.py too. The fun fonts are the front page's own, loaded from its folder, and only when fun is used. */
 :root {
-  --bg: #F7F5F2;          /* page */
-  --surface: #FFFFFF;     /* cards */
-  --ink: #2B2A28;         /* text */
-  --muted: #6E6A65;       /* secondary text */
-  --line: #E4E0DA;        /* rules */
-  --accent: #D9432C;      /* McGuire tomato, darkened for AA contrast on white */
-  --accent-soft: #FBEDEA; /* accent tint */
-  --ok: #2F7D4F;          /* confirmed */
+  --bg: #F7F5F2;
+  --surface: #FFFFFF;
+  --ink: #2B2A28;
+  --muted: #6E6A65;
+  --line: #E4E0DA;
+  --accent: #D9432C;
+  --accent-soft: #FBEDEA;
+  --ok: #2F7D4F;
   --ok-soft: #E8F3EC;
   --warn: #9A5B00;
   --warn-soft: #FFF4E0;
   --banner: #2B2A28;
   --banner-ink: #F7F5F2;
-  --on-accent: #FFFFFF;   /* text and ticks drawn on --accent-fill or --ok fills */
-  --accent-fill: #C23A25; /* the accent as a solid fill under white text (AA) */
+  --on-accent: #FFFFFF;
+  --accent-fill: #C23A25;
   --on-ok: #FFFFFF;
-  --ok-text: #25683F;     /* the confirmed green as text on its soft tint (AA) */
+  --ok-text: #25683F;
   --display: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
   --body: 'Barlow', 'Helvetica Neue', Arial, sans-serif;
 }
@@ -219,7 +213,6 @@ p { margin: 0 0 12px; }
 .linkbtn { font: inherit; color: var(--ink); background: none; border: 0; padding: 6px 2px; min-height: 44px; text-decoration: underline; cursor: pointer; }
 .forget { margin: 4px 0 0; grid-column: 1 / -1; }
 .btn:focus-visible, .chips button:focus-visible, .subs a:focus-visible, input:focus-visible, select:focus-visible, .tile .ph:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* the top bar */
 header.top { border-bottom: 1px solid var(--line); background: var(--bg); }
 header.top .wrap { display: flex; justify-content: space-between; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
 .logo { height: 30px; width: auto; display: block; }
@@ -228,7 +221,6 @@ header.top .wrap { display: flex; justify-content: space-between; align-items: c
 :root[data-theme="dark"] .logo.lt { display: none; } :root[data-theme="dark"] .logo.dk { display: block; }
 .who { display: flex; align-items: center; gap: 8px; font-size: 14.5px; color: var(--muted); }
 .who select { font: 500 15px var(--body); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; max-width: 13em; min-height: 40px; }
-/* the header */
 .hero { position: relative; overflow: hidden; background: #1d2a33; color: #fff; min-height: clamp(240px, 40vw, 420px); display: flex; align-items: flex-end; }
 .hero video, .hero img.poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; max-width: none; }
 .hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.05) 35%, rgba(0,0,0,.62)); }
@@ -237,18 +229,15 @@ header.top .wrap { display: flex; justify-content: space-between; align-items: c
 .hero .kick { font-size: 12.5px; letter-spacing: .09em; text-transform: uppercase; font-weight: 600; color: rgba(255,255,255,.88); margin: 0 0 6px; }
 .hero .credit { position: absolute; z-index: 1; right: 10px; top: 8px; font-size: 11.5px; color: rgba(255,255,255,.85); }
 .hero .vbtn { position: absolute; z-index: 1; right: 10px; bottom: 10px; font: inherit; font-size: 12.5px; background: rgba(0,0,0,.45); color: #fff; border: 1px solid rgba(255,255,255,.4); border-radius: 999px; padding: 6px 12px; cursor: pointer; min-height: 36px; }
-/* the review */
 .tq { margin: 0; max-width: 46em; border-left: 3px solid var(--accent); padding-left: clamp(14px, 2vw, 22px); }
 .tq .stars { color: var(--accent); font-size: 17px; letter-spacing: 3px; }
 .tq blockquote { margin: 4px 0 10px; font-family: var(--display); font-weight: 500; font-size: clamp(21px, 3vw, 27px); line-height: 1.3; text-wrap: pretty; }
 .tq figcaption { font-size: 14.5px; color: var(--muted); }
-/* figures */
 .lede { font-size: 18px; color: var(--muted); max-width: 38em; }
 .figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5em, 1fr)); gap: 14px; margin: 18px 0 0; }
 .fg { border-top: 2px solid var(--ink); padding-top: 8px; }
 .fg .v { font-family: var(--display); font-size: clamp(30px, 5vw, 38px); line-height: 1.05; white-space: nowrap; }
 .fg .k { font-size: 14.5px; color: var(--muted); }
-/* the suburbs */
 .find { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 22px 0 12px; }
 .find input { font: 17px var(--body); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; width: min(100%, 22em); min-height: 44px; }
 .subs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
@@ -256,7 +245,6 @@ header.top .wrap { display: flex; justify-content: space-between; align-items: c
 .subs a:hover { border-color: var(--accent); }
 .subs a b { font-weight: 600; display: block; }
 .subs a span { font-size: 13.5px; color: var(--muted); }
-/* the wall */
 .wall { max-width: 34em; border: 1px solid var(--line); border-radius: 14px; padding: clamp(16px, 3vw, 24px); background: var(--surface); }
 .wall .lockline { border: 1px dashed var(--accent); background: var(--accent-soft); border-radius: 10px; padding: 12px; margin: 0 0 14px; }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
@@ -272,11 +260,10 @@ legend { font-size: 14.5px; padding: 0; margin: 0 0 6px; }
 .chk { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; margin: 14px 0; }
 .chk input { width: 22px; height: 22px; margin: 2px 0 0; flex: none; accent-color: var(--accent); }
 .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
-.err { color: var(--accent-fill); font-weight: 600; }   /* (second review) the darker red in light (AA on white); the same red in dark */
+.err { color: var(--accent-fill); font-weight: 600; }
 [data-look="fun"] .err { color: var(--accent); }
 .ok { color: var(--ok-text); font-weight: 600; }
 .sent { max-width: 34em; }
-/* the report */
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
 .chips button { font: 500 14.5px var(--body); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 7px 13px; cursor: pointer; min-height: 40px; }
 .chips button small { color: var(--muted); font-size: 12.5px; margin-left: 4px; }
@@ -308,7 +295,6 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 0 4px; min-hei
 .card { border: 1px solid var(--line); border-radius: 12px; padding: 16px; background: var(--bg); }
 .card.soft { border: 1px dashed var(--accent); background: var(--accent-soft); }
 .upd-first { grid-column: 1 / -1; }
-/* (078, second part) the pages a text opens: the top bar, then these alone (no header picture, review, about, suburb list or pinned bar) */
 .early .hero, .early #reviewBand, .early #aboutBand, .early #whoBox, .early #moreBand, .early .pin { display: none !important; }
 .own { padding-top: 26px; }
 .own .page { max-width: 34em; }
@@ -323,25 +309,25 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 0 4px; min-hei
 [data-look="fun"] .own h2.h3 { font-size: 20px; }
 .own .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .own .wide { width: 100%; margin-top: 12px; }
+.own h1 { overflow-wrap: break-word; }
+.own .skip { margin: 6px 0 0; text-align: center; }
 .own .fine { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
 .tile h1 { font-family: var(--body); font-size: 17px !important; font-weight: 600 !important; font-stretch: normal !important; letter-spacing: 0 !important; line-height: 1.3 !important; }
 .inv { margin: 22px 0 0; padding-top: 14px; border-top: 1px solid var(--line); }
-.inv a, .inv .linkbtn { font-weight: 600; color: var(--accent-fill); }   /* as .err: the darker red in light */
+.inv a, .inv .linkbtn { font-weight: 600; color: var(--accent-fill); }
 .inv .linkbtn { text-align: left; padding: 6px 0; }
 .inv .ok, .inv .err { margin: 0; }
 [data-look="fun"] .own.band { background: #8ADBE6; }
 [data-look="fun"] .own .page > .small, [data-look="fun"] .own .page > .lede, [data-look="fun"] .own .page > .fine { color: var(--ink); }
 [data-look="fun"] .own .inv a, [data-look="fun"] .own .inv .linkbtn { color: var(--ink); }
-/* (071) the texts card and the name question */
 .txt { margin: 22px 0 0; max-width: 40em; }
 .txt .row, .ask .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .txt .fine { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
 #callWords { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
 .txt .ok { margin: 0 0 4px; }
-/* (077) several suburbs: the chosen ones as buttons that take them off, then a find box and a list to tick */
 .tx-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .tx-top .f { font-size: 14.5px; }
-.tx-got { margin: 6px 0 0; max-height: 158px; overflow-y: auto; }   /* three lines and a bit of the next, so it is plain there is more */
+.tx-got { margin: 6px 0 0; max-height: 158px; overflow-y: auto; }
 .tx-list + .small { margin: 6px 0 0; }
 #txFind { margin-top: 8px; }
 .tx-got button { display: inline-flex; align-items: center; gap: 8px; }
@@ -359,7 +345,6 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 0 4px; min-hei
 footer { font-size: 14.5px; color: var(--muted); }
 footer.band { padding-top: 0; }
 .busy { padding: 40px 0; color: var(--muted); }
-/* ===== the look switch: elegant (everything above, as ever) and fun (below) ===== */
 @font-face { font-family: 'Anybody'; font-style: normal; font-display: swap; font-weight: 100 900; font-stretch: 50% 150%;
   src: url('https://packages.dunnerstunner.co.nz/front/fonts/anybody-latin-wdth-normal.woff2') format('woff2'); }
 @font-face { font-family: 'Hanken Grotesk'; font-style: normal; font-display: swap; font-weight: 100 900;
@@ -375,8 +360,6 @@ html:not([data-look="fun"]) .lk-fun, html[data-look="fun"] .lk-el { display: non
 .mood-btn:hover { background: var(--line); }
 .mood-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .wmk, .pw, #heroScene { display: none; }
-/* fun: the poster look of the front page. The colours are the poster's, the same in light and dark. "only light" also asks phones that darken pages
-   themselves to leave it be, so the McGuire logo keeps its contrast (Tim, 20 Dec 2026: "Keep the cream poster colours"). */
 :root[data-look="fun"]:not([data-fun]) { --bg: #FFF6E0; --surface: #FFFFFF; --ink: #0B2A3A; --muted: #33525F; --line: #0B2A3A; --accent: #C23A25; --accent-soft: #FFE7AE;
   --ok: #2F7D4F; --ok-soft: #E8F3EC; --warn: #9A5B00; --warn-soft: #FFF4E0; --banner: #0B2A3A; --banner-ink: #FFF6E0; --on-accent: #FFFFFF; --accent-fill: #EB4A33;
   --on-ok: #FFFFFF; --ok-text: #25683F; --display: 'Anybody', 'Arial Black', sans-serif; --body: 'Hanken Grotesk', system-ui, sans-serif; color-scheme: only light; }
@@ -399,16 +382,11 @@ html:not([data-look="fun"]) .lk-fun, html[data-look="fun"] .lk-el { display: non
 [data-look="fun"] .hero .kick { font: 700 15px 'Hanken Grotesk', system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
 [data-look="fun"] #heroScene { display: block; }
 .hs { display: block; width: min(100%, 860px); aspect-ratio: 800 / 430; margin: 12px auto 0; }
-/* Riviera weather in the header (Tim, 20 Dec 2026, 7:48am: "Any way the same animations and changing scenes can be incorporated into the
-   header too?"). The front page's weather layer (front/weather.js, built in, never copied) runs over the band: the whole drawing of the hour
-   sits exactly over the crop that #heroScene keeps room for, the weather falls behind the words, and a soft glow in the sky's own colour
-   keeps the heading readable when a cloud passes. In elegant none of it shows and the weather stands still. */
 #poster { position: absolute; inset: 0; z-index: 1; pointer-events: none; visibility: hidden; }
 [data-look="fun"] #poster { visibility: visible; }
 [data-look="elegant"] #poster .wxs, [data-look="elegant"] #poster .wxc, [data-look="elegant"] #poster .wxpause, [data-look="elegant"] #poster .wxfx { display: none !important; }
 [data-look="fun"] .hero { position: relative; overflow: hidden; }
 [data-look="fun"] .hero .in { position: relative; z-index: 2; }
-/* laid out in elegant too (hidden), so the weather layer always has a drawing to measure */
 #poster .scene { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; display: none; overflow: visible; }
 #poster .scene.on { display: block; }
 #poster .grow { position: absolute !important; inset: 0; }
@@ -435,7 +413,7 @@ html:not([data-look="fun"]) .lk-fun, html[data-look="fun"] .lk-el { display: non
 [data-look="fun"] .btn, [data-look="fun"] .wall, [data-look="fun"] .card, [data-look="fun"] .tile, [data-look="fun"] .subs a, [data-look="fun"] .find input,
 [data-look="fun"] input.t, [data-look="fun"] select.t, [data-look="fun"] .who select, [data-look="fun"] .seg label, [data-look="fun"] .chips button,
 [data-look="fun"] .wall .lockline { border-radius: 0; }
-[data-look="fun"] .btn { font-weight: 700; font-size: 19px; }   /* (second review) as the front page's red buttons: large text, so white on the poster red reads (AA) */
+[data-look="fun"] .btn { font-weight: 700; font-size: 19px; }
 [data-look="fun"] .btn.ghost { border: 2px solid var(--ink); }
 [data-look="fun"] .wall, [data-look="fun"] .card, [data-look="fun"] .subs a, [data-look="fun"] .seg label, [data-look="fun"] .chips button { border: 2px solid var(--ink); }
 [data-look="fun"] .card.soft, [data-look="fun"] .wall .lockline { border: 2px dashed var(--ink); }
@@ -1086,7 +1064,7 @@ window.TXF = (function () {
   if (window.ResizeObserver) { const heroRO = new ResizeObserver(() => { placeScene(); window.dispatchEvent(new Event('resize')); }); heroRO.observe($('hero')); }
   let wxAsked = false;
   function wxLoad() {
-    if (wxAsked || !isFun() || !C.wx || document.body.classList.contains('early')) return;   // 078: the pages a text opens have no header
+    if (wxAsked || !isFun() || !C.wx || document.body.classList.contains('early')) return;
     wxAsked = true;
     const sc = document.createElement('script'); sc.src = C.wx; sc.async = true;
     sc.onload = () => {
@@ -1115,7 +1093,7 @@ window.TXF = (function () {
     }
   }
   document.addEventListener('ds-look', () => { heroMedia(); heroScene(); wxLoad(); });
-  if (here().s) document.body.classList.add('early');   // 078: no header to flash by while a text's link is opened
+  if (here().s) document.body.classList.add('early');
   heroScene(); wxLoad();
   function look(l) {
     l = l || {};
@@ -1145,7 +1123,7 @@ window.TXF = (function () {
     const list = X.entries(D.groups, names).map(e => rows ? Object.assign(e, { R: rows.filter(x => e.subs.includes(x.s)) }) : Object.assign(e, { n: e.subs.reduce((a, s) => a + (+counts[s] || 0), 0) }));
     bySlug = new Map(list.map(e => [e.slug, e]));
     groups.forEach(g => { const e = bySlug.get(slug(g.name)); if (e) g.suburbs.forEach(s => bySlug.set(slug(s), e)); });
-    list.forEach(e => { if (e.slug.startsWith('saint-')) bySlug.set('st-' + e.slug.slice(6), e); });   // "st-clair" opens Saint Clair too
+    list.forEach(e => { if (e.slug.startsWith('saint-')) bySlug.set('st-' + e.slug.slice(6), e); });
     $('pick').innerHTML = '<option value="">All suburbs</option>' + list.map(e => `<option value="${esc(e.slug)}">${esc(e.name)}</option>`).join('');
     $('whoBox').hidden = false;
     return list;
@@ -1188,7 +1166,7 @@ window.TXF = (function () {
         <div><label class="f" for="ln">Last name</label><input class="t" id="ln" name="last_name" autocomplete="family-name" required maxlength="60"></div></div>
         <label class="f" for="em">Email</label><input class="t" id="em" name="email" type="email" autocomplete="email" inputmode="email" required maxlength="254">
         <fieldset><legend>I'm mainly (optional)</legend><div class="seg">${[['buying', 'Buying'], ['selling', 'Selling'], ['curious', 'Just curious']].map(([v, t]) => `<label><input type="radio" name="mainly" value="${v}">${t}</label>`).join('')}</div></fieldset>
-        <div class="chk"><input type="checkbox" id="ok" name="wants"><label for="ok" id="okWords">I'd also like ${esc(privacyName.split(' ')[0])}'s monthly Dunedin market update. You can say yes to it on your report.</label></div>
+        <div class="chk"><input type="checkbox" id="ok" name="wants"><label for="ok" id="okWords">I'd also like ${tim1()}'s monthly Dunedin market update. You can say yes to it on your report.</label></div>
         <div class="hp" aria-hidden="true"><label for="website">Leave this empty</label><input type="text" id="website" name="website" tabindex="-1" autocomplete="off"></div>
         <p class="err" id="wallErr" role="alert" hidden></p>
         <div class="ask" id="nameAsk" hidden><p id="nameQ"></p><div class="row"><button class="btn ghost" type="button" id="nameFix">Fix my name</button><button class="btn" type="button" id="nameYes">Yes, that's my name</button></div></div>
@@ -1224,7 +1202,7 @@ window.TXF = (function () {
     if (focus) { $('wallBand').scrollIntoView({ block: 'start' }); }
   }
   function sent(v) {
-    $('txPanel').hidden = true;   // (078) one way in at a time: their own report has the texts card
+    $('txPanel').hidden = true;
     $('wall').innerHTML = `<div class="sent" role="status"><h2 tabindex="-1" id="sentH">Check your email, ${esc(v.first_name)}</h2>
       <p>We've sent your link to <b>${esc(v.email)}</b>. It opens the full report on any device, and it keeps working, so you can come back any time.</p>
       <p class="small">It can take a minute or two. If it isn't there, check your spam or promotions folder.</p>
@@ -1367,7 +1345,7 @@ window.TXF = (function () {
     if (!T.ask || !T.ask.button) { box.innerHTML = ''; return; }
     const A = T.ask, failed = st === 'waiting' && T.texted === false;
     if (failed && !msg) msg = TX_RETRY;
-    const had = txHas(T);   // (second review) one with no sale left in the year stays chosen until they take it off
+    const had = txHas(T);
     const pick = txPick || (had.length ? had : cur ? [cur.name] : []), PK = X.picker(E, pick, txList), select = PK.html;
     const own = T.hidden === true, ask = (more) => `${select}
       ${own ? '<p class="small" id="txOwn">Texts go to the mobile that signed up. To change it, open the link in one of our texts on that phone.</p>' : `<label class="f" for="txMo">Your mobile</label><input class="t" id="txMo" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="021 123 4567" value="${esc(txMob != null ? txMob : T.mobile || '')}">`}
@@ -1400,7 +1378,7 @@ window.TXF = (function () {
       txDone(); textsCard();
       const h = $('txBox'); if (h) h.querySelector('[role="status"]')?.setAttribute('tabindex', '-1');
     };
-    if ($('txMo')) $('txMo').addEventListener('input', () => { txMob = $('txMo').value; });   // (review) kept when they open another suburb too
+    if ($('txMo')) $('txMo').addEventListener('input', () => { txMob = $('txMo').value; });
     const keepMo = () => { if ($('txMo')) txMob = $('txMo').value; };
     PK.wire((next, open) => { txPick = next; txList = open; textsCard(); }, keepMo);
     const some = () => { if (pick.length) return true; const e = $('txErr'); e.textContent = 'Please choose at least one suburb.'; e.hidden = false; return false; };
@@ -1425,18 +1403,18 @@ window.TXF = (function () {
     const m = D.more || {};
     const forget = `<p class="small forget">Not ${esc(D.first_name || 'you')}? <button class="linkbtn" type="button" id="forget">Forget this link on this device</button></p>`;
     if (m.off) { $('moreSteps').innerHTML = forget; wireForget(); return; }
-    const ask = D.consent_ask || {}, tim = esc(privacyName.split(' ')[0]);
+    const ask = D.consent_ask || {}, tim = tim1();
     const upd = m.consent ? `<div class="card" id="updCard"><h3>${tim}'s monthly market update</h3><p class="ok" role="status">Thanks. ${tim} has your yes to the monthly Dunedin market update.</p></div>`
       : ask.button && m.email !== false ? `<div class="card${m.wants ? ' soft upd-first' : ''}" id="updCard"><h3>Would you like ${tim}'s monthly Dunedin market update?</h3>
         <button class="btn" type="button" id="updYes">${esc(ask.button)}</button><p class="small" id="updNote" style="margin-top:8px">${esc(ask.note || '')}</p><p class="err" id="updErr" role="alert" hidden></p></div>` : '';
     $('moreSteps').innerHTML = (m.wants && !m.consent ? upd : '') + `<div class="card soft"><h3>Want it about your own street?</h3>
-      ${m.address ? `<p class="ok" role="status">Thanks. ${esc(privacyName)} has your address.</p>` : `<p>Add your address and when you might move, and ${esc(privacyName.split(' ')[0])} can pick out the sales most like your home for you.</p>`}
+      ${m.address ? `<p class="ok" role="status">Thanks. ${esc(privacyName)} has your address.</p>` : `<p>Add your address and when you might move, and ${tim1()} can pick out the sales most like your home for you.</p>`}
       <form id="moreForm" novalidate>${m.address ? '' : '<label class="f" for="ad">Your address</label><input class="t" id="ad" autocomplete="street-address" maxlength="300" placeholder="12 Sample Street, Mornington">'}
       <label class="f" for="wh">Thinking of moving?</label><select class="t" id="wh"><option value="">Choose one</option>${[['soon', 'In the next 6 months'], ['year', 'In 6 to 12 months'], ['watching', 'Just keeping an eye on things']].map(([v, t]) => `<option value="${v}"${m.timing === v ? ' selected' : ''}>${t}</option>`).join('')}</select>
       <p class="err" id="moreErr" role="alert" hidden></p><p class="ok" id="moreOk" role="status" hidden></p>
       <button class="btn" type="submit" id="moreGo" style="margin-top:12px">Save</button></form></div>
-      <div class="card"><h3>Prefer a proper written appraisal?</h3><p>${esc(privacyName.split(' ')[0])} will come and see the home. No cost.</p>
-      ${m.call ? `<p class="ok" role="status">Thanks. ${esc(privacyName.split(' ')[0])} will call you soon.</p>` : `<button class="btn ghost" type="button" id="callMe">Ask ${esc(privacyName.split(' ')[0])} to call me</button><p class="err" id="callErr" role="alert" hidden></p>`}</div>${m.wants && !m.consent ? '' : upd}${forget}`;
+      <div class="card"><h3>Prefer a proper written appraisal?</h3><p>${tim1()} will come and see the home. No cost.</p>
+      ${m.call ? `<p class="ok" role="status">Thanks. ${tim1()} will call you soon.</p>` : `<button class="btn ghost" type="button" id="callMe">Ask ${tim1()} to call me</button><p class="err" id="callErr" role="alert" hidden></p>`}</div>${m.wants && !m.consent ? '' : upd}${forget}`;
     wireForget();
     $('moreForm').addEventListener('submit', async ev => {
       ev.preventDefault();
@@ -1462,11 +1440,11 @@ window.TXF = (function () {
     };
     if ($('callMe')) $('callMe').addEventListener('click', () => {
       const T = D.texts || {};
-      if (T.call_checked === true || T.hidden === true) return callGo();   // 078: hidden, a mobile typed here is not looked at
-      $('callMe').outerHTML = `<label class="f" for="callMo">Your mobile, so ${esc(privacyName.split(' ')[0])} can call you</label>
+      if (T.call_checked === true || T.hidden === true) return callGo();
+      $('callMe').outerHTML = `<label class="f" for="callMo">Your mobile, so ${tim1()} can call you</label>
         <input class="t" id="callMo" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="021 123 4567" value="${esc(T.call_mobile || T.mobile || '')}">
         ${T.on === true && T.ask && T.ask.call_words ? `<p class="fine" id="callWords">${esc(T.ask.call_words)}</p>` : ''}
-        <button class="btn" type="button" id="callGo" style="margin-top:12px">Ask ${esc(privacyName.split(' ')[0])} to call me</button>`;
+        <button class="btn" type="button" id="callGo" style="margin-top:12px">Ask ${tim1()} to call me</button>`;
       $('callMo').focus();
       $('callGo').addEventListener('click', () => {
         const mo = $('callMo').value.trim();
@@ -1490,14 +1468,32 @@ window.TXF = (function () {
   /* ───────── (078, second part) the pages a text opens ───────── */
   let Y = null, chEdit = false, chPick = null, chList = false;
   const tim1 = () => esc(privacyName.split(' ')[0]);
+  const step = (v, em, push) => { place({ s: here().s || undefined, v, em }, push); early(v, { em, focus: true }); };
+  const STEP = /^(own|addr|away|email|sent)$/;
+  let A = {}, unsaved = {}, saving = Promise.resolve(), drawn = 0;
+  const soon = () => performance.now() - drawn < 500;
+  const askKey = () => 'mreAsk' + token.slice(0, 8);
+  const mark = (k, v) => { A[k] = v; try { sessionStorage.setItem(askKey(), JSON.stringify(A)); } catch (e) { } };
+  function nextQ() {
+    const m = Y.more || {}, own = A.own || m.own;
+    step(m.off ? 'email' : !own ? 'own' : own === 'no' ? (A.away || m.away ? 'email' : 'away') : A.addr || m.address ? 'email' : 'addr', undefined, true);
+  }
+  const keep = (p, aside) => saving = saving.then(async () => {
+    const b = Object.assign({}, unsaved, p);
+    if (!Object.keys(b).length) return;
+    const j = await more(b), ok = !!j && j.ok === true;
+    if (ok) { unsaved = {}; if (Y) Y.more = Object.assign({}, Y.more, j.more); } else if (aside) Object.assign(unsaved, p);
+    return j;
+  });
+  const again = () => keep({}, true);
   const orList = a => a.length < 2 ? a.join('') : a.length > 5 ? a.slice(0, 4).join(', ') + ' and ' + (a.length - 4) + ' more suburbs' : a.slice(0, -1).join(', ') + ' or ' + a[a.length - 1];
   const inSub = () => Y.suburb || txHas(Y.texts || {})[0] || '';
   function leaveEarly() { document.body.classList.remove('early'); document.title = TITLE; heroMedia(); heroScene(); wxLoad(); }
   const TITLE = document.title;
-  function invite() {
+  function invite(ask) {
     const m = Y.more || {}, c = (Y.look || {}).contact || {};
     if (m.off) { const r = X.reach(c); return r ? `<p class="small inv">Thinking about your own home? Ask ${tim1()} for a free appraisal: ${r}.</p>` : ''; }
-    return `<div class="small inv" id="inv">${m.call ? `<p class="ok" role="status">Thanks. ${tim1()} will call you soon.</p>` : `Thinking about your own home? <button class="linkbtn" type="button" id="invGo">Ask ${tim1()} for a free appraisal</button><p class="err" id="invErr" role="alert" hidden></p>`}</div>`;
+    return `<div class="small inv" id="inv">${m.call ? `<p class="ok" role="status">Thanks. ${tim1()} will call you soon.</p>` : `${ask || 'Thinking about your own home?'} <button class="linkbtn" type="button" id="invGo">Ask ${tim1()} for a free appraisal</button><p class="err" id="invErr" role="alert" hidden></p>`}</div>`;
   }
   function wireInvite() {
     if ($('invGo')) $('invGo').addEventListener('click', async () => {
@@ -1519,11 +1515,18 @@ window.TXF = (function () {
       html = `<p class="small" style="margin:0 0 4px">Just sold in ${esc(h.s)}</p>${homeTile(h)}`
         + (n ? `<div class="card" id="others"><h2 class="h3">${n} more sold${same ? ' in ' + esc(h.s) : ''}</h2><p>${show.map(x => esc(x.address + (same || !x.suburb ? '' : ', ' + x.suburb))).join('<br>')}${n > show.length ? '<br>and ' + (n - show.length) + ' more' : ''}</p><button class="btn wide" type="button" id="seeMore">See these and more</button></div>` : card);
       document.title = h.a + ', ' + h.s + ' · McGuire Real Estate';
+    } else if (view === 'own' || view === 'away') {
+      const mine = view === 'own', at = 'in ' + (esc(sub) || 'Dunedin'), b = (v, t) => `<button class="btn ghost wide" type="button" data-own="${v}">${t}</button>`;
+      html = mine ? `<h1 tabindex="-1">Do you own a home ${at}?</h1><p class="lede">Tell us and we'll set your report up to suit.</p>` + (sub ? b('here', 'Yes, ' + at) + b('elsewhere', 'Yes, somewhere else in Dunedin') : b('here', 'Yes')) + b('no', 'I don\'t own a home in Dunedin')
+        : `<h1 tabindex="-1">Do you own a home somewhere else?</h1><p class="lede">Outside Dunedin, in New Zealand or overseas.</p>${b('yes', 'Yes') + b('no', 'No')}<p class="skip"><button class="linkbtn" type="button" id="skip">Skip</button></p>`;
+    } else if (view === 'addr') {
+      html = `<h1 tabindex="-1">What's your address?</h1>` + ((Y.more || {}).address ? `<p class="ok" role="status">Thanks. ${esc(privacyName)} has your address.</p><button class="btn wide" type="button" id="skip">Next</button>`
+        : `<p class="lede">${tim1()} can pick out the sales most like your home.</p><form class="card" id="adForm" novalidate><label class="f" for="adIn" style="margin-top:0">Your address</label><input class="t" id="adIn" autocomplete="street-address" maxlength="300" placeholder="12 Sample Street, Roslyn">
+        <p class="err" id="adErr" role="alert" style="margin-top:10px" hidden></p><button class="btn wide" type="submit" id="adGo">Next</button><p class="skip"><button class="linkbtn" type="button" id="skip">Skip for now</button></p></form>`);
     } else if (view === 'email') {
       html = `<h1 tabindex="-1">Where should we send your report?</h1><p class="lede">Every home sold ${sub ? `in ${esc(sub)} and across Dunedin` : 'across Dunedin'} in the past year, with prices.</p>${note}
         <form class="card" id="mailForm" novalidate><label class="f" for="mailEm" style="margin-top:0">Email</label><input class="t" id="mailEm" type="email" autocomplete="email" inputmode="email" required maxlength="254" value="${esc(o.em || '')}">
         <p class="err" id="mailErr" role="alert" style="margin-top:10px" hidden></p><button class="btn wide" type="submit" id="mailGo">Email me the report</button><p class="fine">Your link arrives by email. We already have your name and mobile.</p></form>`;
-      document.title = 'Your Dunedin Sales Report · McGuire Real Estate';
     } else if (view === 'sent') {
       html = `<div role="status"><h1 tabindex="-1">Check your email${name}</h1><p class="lede">Your link is on its way${o.em ? ` to <b>${esc(o.em)}</b>` : ''}. It opens the full report on any device, and it keeps working, so you can come back any time.</p></div>
         <p class="small" style="margin:12px 0 0">It can take a minute or two. If it isn't there, check your spam or promotions folder.</p>
@@ -1547,8 +1550,10 @@ window.TXF = (function () {
       }
       document.title = 'Your home sale texts · McGuire Real Estate';
     }
+    if (/^(own|addr|away|email)$/.test(view)) document.title = 'Your Dunedin Sales Report · McGuire Real Estate';
     const away = view === 'on' && !here().s && !chEdit ? `<p class="small forget" style="margin-top:14px">Not ${esc(Y.first_name || 'you')}? <button class="linkbtn" type="button" id="forget">Forget this link on this device</button></p>` : '';
-    main.innerHTML = `<section class="band own"><div class="wrap"><div class="page" id="own" data-view="${view}">${html}${invite()}${away}</div></div></section>`;
+    drawn = performance.now();
+    main.innerHTML = `<section class="band own"><div class="wrap"><div class="page" id="own" data-view="${view}">${html}${view === 'own' || view === 'away' ? '' : invite(view === 'addr' && 'Want to know what it could sell for?')}${away}</div></div></section>`;
     wireInvite(); wireForget(); if (o.wire) o.wire();
     if ($('seeMore')) $('seeMore').addEventListener('click', seeMore);
     const texts = async (body, btn) => {
@@ -1566,16 +1571,30 @@ window.TXF = (function () {
       if (!o.pick.length) { $('txErr').textContent = 'Please choose at least one suburb.'; $('txErr').hidden = false; return; }
       chPick = o.pick; texts({ suburb: o.pick[0], suburbs: o.pick, mobile: '' }, $('txSave'));
     });
+    main.querySelectorAll('[data-own]').forEach(b => b.addEventListener('click', () => { if (soon()) return; const v = b.dataset.own; mark(view, v); keep(view === 'away' ? { away: v } : { own: v, own_in: v === 'here' && sub || undefined }, true); nextQ(); }));
+    if ($('skip')) $('skip').addEventListener('click', () => { if (soon()) return; again(); mark(view, 1); nextQ(); });
+    if ($('adForm')) $('adForm').addEventListener('submit', async ev => {
+      ev.preventDefault();
+      const ad = $('adIn').value.trim(), err = $('adErr'), go = $('adGo'), bad = m => { err.textContent = m; err.hidden = false; };
+      if (!ad) { bad('Add your address, or tap Skip for now.'); $('adIn').focus(); return; }
+      err.hidden = true; go.disabled = true; go.textContent = 'Saving…';
+      const j = await keep({ address: ad });
+      if ($('adGo') !== go) return;
+      if (!j || j.ok !== true) { go.disabled = false; go.textContent = 'Next'; return bad(sorry(j)); }
+      mark(view, 1); nextQ();
+    });
     if ($('mailForm')) $('mailForm').addEventListener('submit', async ev => {
       ev.preventDefault();
+      if (soon()) return;
       const em = $('mailEm').value.trim(), err = $('mailErr'), go = $('mailGo');
       if (em.length > 254 || !EMAIL_OK.test(em.toLowerCase())) { err.textContent = 'Please check your email address'; err.hidden = false; $('mailEm').focus(); return; }
       err.hidden = true; go.disabled = true; go.textContent = 'Sending…';
+      again();
       const j = await call({ action: 'text_email', token, email: em });
-      if (mode !== 'early' || !$('mailGo')) return;   // they went back meanwhile
+      if (mode !== 'early' || !$('mailGo')) return;
       if (j && j.ok === true && j.open === true) { Y.open = true; return showReport(); }
       if (!j || j.ok !== true) { go.disabled = false; go.textContent = 'Email me the report'; err.textContent = sorry(j); err.hidden = false; return; }
-      place({ s: here().s || undefined, v: 'sent', em }); early('sent', { em, focus: true });
+      step('sent', em);
     });
     if ($('mailAgain')) $('mailAgain').addEventListener('click', async () => {
       $('mailAgain').disabled = true;
@@ -1583,7 +1602,7 @@ window.TXF = (function () {
       if (j && j.ok === true && j.open === true) { Y.open = true; return showReport(); }
       if ($('mailMsg')) $('mailMsg').textContent = j && j.ok === true ? 'On its way again.' : sorry(j);
     });
-    if ($('mailOther')) $('mailOther').addEventListener('click', () => { place({ s: here().s || undefined, v: 'email' }); early('email', { em: o.em, focus: true }); });
+    if ($('mailOther')) $('mailOther').addEventListener('click', () => { step('email', o.em); });
     if (o.focus) { window.scrollTo(0, 0); const h = $('own').querySelector('h1[tabindex]'); if (h) h.focus({ preventScroll: true }); }
     if (view === 'home') homePhoto();
   }
@@ -1605,7 +1624,7 @@ window.TXF = (function () {
   }
   function seeMore() {
     if (Y.open) { showReport(true); return; }
-    place({ s: here().s || undefined, v: 'email' }, true); early('email', { focus: true });
+    nextQ();
   }
   async function showReport(push) {
     const was = Y.suburb || '';
@@ -1627,7 +1646,7 @@ window.TXF = (function () {
     const b = ev.target.closest('#chips button');
     if (b) { showAll = false; sel = b.dataset.k === 'recent' ? { type: 'recent', key: 'recent' } : Object.assign({ type: 'band', key: b.dataset.k }, bands[+b.dataset.k]); feature(); return; }
     if (ev.target.closest('#moreTiles')) { showAll = true; feature(); return; }
-    const ph = ev.target.closest('#tiles .ph[data-id], #oneHome .ph[data-id]');   // 078: also the one home a text opens
+    const ph = ev.target.closest('#tiles .ph[data-id], #oneHome .ph[data-id]');
     if (ph && P[ph.dataset.id] && P[ph.dataset.id].length && LB) {
       const x = ph.closest('#oneHome') ? Y && Y.home : cur.R.find(r => r.id === ph.dataset.id);
       if (x) LB.open({ items: P[ph.dataset.id].map((src, i) => ({ src, alt: x.a + ', photo ' + (i + 1), caption: x.a + ', ' + money(x.p) + ', sold ' + date(x.d) })), start: 0, label: 'Photos of ' + x.a, opener: ph });
@@ -1656,7 +1675,7 @@ window.TXF = (function () {
         if (j.view === 'home' || j.view === 'on') { showEarly(j, st); return; }
         landOn = typeof j.suburb === 'string' ? j.suburb : ''; place(null);
       } else if (j && j.reason === 'closed') { place(null); if (!token) note = TX_OLD; }
-      else return failed(j);   // the code stays with this tab, so "Try again" tries the same text
+      else return failed(j);
     }
     if (token) return load();
     document.body.classList.remove('early'); wxLoad();
@@ -1667,9 +1686,9 @@ window.TXF = (function () {
     const st = here();
     const ask = { action: 'report', token, mine: before };
     let j = await call(ask);
-    if (j && j.reason === 'busy') { await pause(1500); j = await call(ask); }   // (seventh review) as the steps do
+    if (j && j.reason === 'busy') { await pause(1500); j = await call(ask); }
     if (j && j.mine === true) { token = before; kept.set(token); }
-    if (j && j.ok === true && j.limited === true) { showEarly(Object.assign({ view: 'on', open: false }, j), st, BEFORE); return; }   // (078) texts only, so far
+    if (j && j.ok === true && j.limited === true) { showEarly(Object.assign({ view: 'on', open: false }, j), st, BEFORE); return; }
     if (j && j.ok === true) { D = j; Y = null; look(j.look); leaveEarly(); report(); return; }
     if (j && j.reason === 'closed' && before) { token = before; before = ''; kept.set(token); BEFORE = 'That emailed link isn\'t working any more. You can ask for a new one below.'; return load(); }
     document.body.classList.remove('early'); wxLoad();
@@ -1678,26 +1697,26 @@ window.TXF = (function () {
   }
   let BEFORE = '';
   function showEarly(j, st, note) {
-    Y = j; const h = j.home;
+    Y = j; const h = j.home; A = {}; try { A = JSON.parse(sessionStorage.getItem(askKey())) || {}; } catch (e) { }
     Y.home = Array.isArray(h) && h.length >= 10 && +h[4] > 0 ? { id: String(h[0]), a: String(h[1] || ''), s: String(h[2] || ''), d: String(h[3] || '').slice(0, 10), p: +h[4], b: h[5] == null ? null : +h[5], f: h[6] == null ? null : +h[6], l: h[7] == null ? null : +h[7], t: h[8] == null ? null : +h[8], ph: +h[9] || 0 } : null;
     Y.others = Array.isArray(j.others) ? j.others.filter(x => x && x.address) : [];
     const n = j.suburbs || {}; E = X.entries(j.groups, Object.keys(n).filter(k => +n[k] > 0));
     D = { texts: j.texts, more: j.more, first_name: j.first_name, to: j.to }; look(j.look);
-    if (Y.open && (st.v === 'email' || st.v === 'sent')) return showReport();   // opened on another device since
-    const v = !Y.open && (st.v === 'email' || st.v === 'sent') ? st.v : Y.home ? 'home' : 'on';
+    if (Y.open && STEP.test(st.v)) return showReport();
+    const v = STEP.test(st.v) ? st.v : Y.home ? 'home' : 'on';
     place({ s: st.s || undefined, v, em: st.em || undefined }); early(v, { em: st.em, note });
   }
   addEventListener('popstate', () => {
     const st = here();
     if (st.s || st.v) {
       if (!Y) { document.body.classList.add('early'); main.innerHTML = '<div class="band"><div class="wrap busy">Loading…</div></div>'; start(); return; }
-      chEdit = false; early(st.v === 'email' || st.v === 'sent' ? st.v : Y.home ? 'home' : 'on', { em: st.em, focus: true });
-    } else if (mode === 'early') location.reload();   // forward to the report again
+      chEdit = false; early(STEP.test(st.v) ? st.v : Y.home ? 'home' : 'on', { em: st.em, focus: true });
+    } else if (mode === 'early') location.reload();
   });
   const TX_OLD = 'That text link has expired or been turned off. Ask for your report below and it comes straight to your email.';
   async function open(note) {
     const j = await call({ action: 'open' });
-    if (!j || j.ok !== true) { main.innerHTML = `<div class="band"><div class="wrap"><p class="err" role="alert">${esc(sorry(j))}</p><p><button class="btn" type="button" onclick="location.reload()">Try again</button></p></div></div>`; return; }
+    if (!j || j.ok !== true) return failed(j);
     D = j; X.setStamp(j.stamp); look(j.look);
     if (note === TX_OLD && D.texts && D.texts.on === true) {
       const c = (D.look || {}).contact || {}, nm = String(c.name || 'Tim').split(' ')[0];

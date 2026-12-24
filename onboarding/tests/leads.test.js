@@ -660,7 +660,8 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   // Contact profiles (072, 21 December 2026): the person panel now shows every fact with its pen (likes to be called, legal name,
   // temperature, how you met, emails from you, "+ Add what they want" and "Every change is kept on their page"), about a third of a
   // screen more even with the new facts paired two to a row, so this page's limit moves from 3.4 to 3.8
-  expect(out.heights.lead <= 3.8, '(review) the lead page (one photo, one person, two touches, with its picture strip) is at most about 3.8 phone screens: ' + out.heights.lead);
+  // The Diary (100, 25 December 2026): "Write a note" on every lead (Tim's answer 2) takes one more row of chips, so 3.8 to 3.9
+  expect(out.heights.lead <= 3.9, '(review) the lead page (one photo, one person, two touches, with its picture strip) is at most about 3.9 phone screens: ' + out.heights.lead);
   await p.emulateMedia({ colorScheme: 'dark' }); out.heights.leadDark = await pic('lead_dark', 'leads/' + S1.id, 'dark', 2500);
   expect(!(await side(p)), 'dark lead page: no sideways scroll');
   await A.ctx.close();
