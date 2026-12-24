@@ -57,7 +57,8 @@ to see it. the user should be able to select text notifications for multiple sub
 - Text wording (keep to two SMS parts at most, GSM characters only, no curly quotes):
   "Just sold in Mornington: 21 Example Street, $612,000, 24 days on the market. Details: <link> Tim McGuire,
   McGuire Real Estate. Reply STOP to end."
-- The link: `https://packages.dunnerstunner.co.nz/sales-report/?s=<code>` where code is 12 random URL-safe characters
+- The link: `https://packages.dunnerstunner.co.nz/sales-report/?s=<code>` (from 078
+  `https://portal.dunnerstunner.co.nz/sales-report/?s=<code>`; the older ones keep working) where code is 12 random URL-safe characters
   made per text, stored only as its SHA-256 (like the report token). Opening it: the page calls the door
   ("text_open") with the code; the door returns the person's report token, the page keeps it as the emailed link does
   (kept.set), and the request becomes "checked" (checked_at). A code works for 30 days, and only while its number is the
@@ -153,7 +154,8 @@ to see it. the user should be able to select text notifications for multiple sub
   texts or a LockedOn campaign too, so he stops that number there as well. A stop stops that number for good: a 'stop' note in text_log, every
   request with it stopped, and no first, call or daily text to it again from any sign-up (the card says "That number has
   asked us to stop texting it."). Tim's "Stop texts to this number" on the lead does the same, for every number of that
-  sign-up. Only Tim lifts it, by a database note ('stop_lifted'). A stop that holds anything more than the bare word
+  sign-up. Only Tim lifts it, by a database note ('stop_lifted') or, from 078, "Turn texts
+  back on" on the lead (which writes that note). A stop that holds anything more than the bare word
   ("Please stop texting me thanks") is also emailed to Tim with the words, once. A reply with no usable sender is logged
   with the number we texted. Any other reply is emailed to Tim once (from the one email sender), with the number and the
   words, and logged. A STOP is always honoured even when the off switch is on.
@@ -243,6 +245,8 @@ the reviewer's two deadlocks (the card against an opened link; the daily run aga
 a text against an opened link) no longer happen, and that the old order deadlocks.
 
 ## 8. Go-live steps (texting)
+
+Done: texts are on. The sale texts' own sign-up (078) has its own order: TEXT-SIGNUP-PLAN.md, "Go-live".
 
 1. The MessageNet sub-account just for the portal, its key and secret in the function's secrets (MESSAGENET_API_KEY,
    MESSAGENET_API_SECRET).

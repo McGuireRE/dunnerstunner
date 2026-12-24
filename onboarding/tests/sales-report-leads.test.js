@@ -3,7 +3,7 @@
 // Needs you; the lead's page has "From the sales report" with what they gave and did there (where they came in, the tick with its
 // date and words, the suburbs looked at, the address and timing, the call and its email); a lead from anywhere else shows none of it;
 // a sign-up that shares a mobile and name with someone on record is a NEW person with the ordinary "Same person?" question (second
-// review: no join by mobile, no "Is this them?"), joined by Tim's one tap; no sideways scroll at 390 px in light and dark. Screenshots: tests/out/sales_report_lead_*.
+// review: no join by mobile, no "Is this them?"), joined by Tim's one tap; (078) "Turn texts back on" for a stopped, checked number; no sideways scroll at 390 px in light and dark. Screenshots: tests/out/sales_report_lead_*.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const bundle = fs.readFileSync(path.join(__dirname, '..', 'portal.js'), 'utf8');
@@ -192,6 +192,58 @@ const seed = () => ({
           && db.text_log.filter(g => g.to_norm === '+642999999911' && g.purpose === 'stop' && g.status === 'note').length === 1 && db.report_texts.find(x => x.id === 'RT1C').stop_how === 'tim'
           && fs2.includes('stopped (you stopped texts to this number ') && !(await p.$('#ldReport [data-rstxstop]')), '(review) Tim\'s stop: noted for each number, the requests stopped, the fold says so: ' + fs2);
         await p.screenshot({ path: 'sales_report_lead_texts_stopped_light.png', fullPage: true });
+        // 078: "Turn texts back on" for a stopped request whose number was checked: asked once on the button (only if they've asked him), then
+        // on again, with who and when noted and nothing sent. After Tim's own stop, a STOP reply and a stop on the page
+        const dbOf = () => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
+        for (const how of ['tim', 'reply', 'page']) {
+          if (how !== 'tim') { await p.evaluate(([h, a]) => { const d = JSON.parse(localStorage.getItem('mockdb')); Object.assign(d.report_texts.find(x => x.id === 'RT1'), { status: 'stopped', stop_how: h, stopped_at: a });
+              if (h === 'reply') d.text_log.push({ id: 'TLR', to_norm: '+642999999901', body: 'Replied: STOP', purpose: 'stop', status: 'note', ref_kind: null, ref_id: null, error: null, created_at: a }); localStorage.setItem('mockdb', JSON.stringify(d)); }, [how, new Date().toISOString()]);
+            await p.goto(PB + 'leads/L1'); await p.waitForSelector('#ldReport [data-rstxstart]'); }
+          const was = await dbOf(), notes = d => d.text_log.filter(g => g.purpose === 'stop_lifted' && g.to_norm === '+642999999901');
+          expect(await p.textContent('#ldReport [data-rstxstart]') === 'Turn texts back on', '078 stopped (' + how + '): the button to turn them back on');
+          await p.click('#ldReport [data-rstxstart]');
+          expect(await p.textContent('#ldReport [data-rstxstart]') === "Only if they've asked you to. Tap again to turn their texts back on" && notes(await dbOf()).length === notes(was).length && !(await side(p)), '078 (' + how + '): asked once, only if they have asked him, nothing done yet');
+          if (how === 'reply') await p.locator('#ldReport').screenshot({ path: 'sales_report_lead_texts_start_light.png' });
+          await p.click('#ldReport [data-rstxstart]'); await p.waitForFunction(() => /Rbvale, on since /.test((document.querySelector('#ldReport') || {}).innerText || ''));
+          const d = await dbOf(), t1 = d.report_texts.find(x => x.id === 'RT1'), f = await txt(p, '#ldReport');
+          expect(t1.status === 'checked' && t1.checked_at && !t1.stopped_at && !t1.stop_how && notes(d).length === notes(was).length + 1 && notes(d).pop().body.includes(AGENT) && d.text_log.filter(g => g.status !== 'note').length === was.text_log.filter(g => g.status !== 'note').length
+            && !(await p.$('#ldReport [data-rstxstart]')) && !!(await p.$('#ldReport [data-rstxstop]')) && !/asked us to stop/.test(f), '078 (' + how + '): on again, noted with who, nothing sent: ' + f);
+        }
+        // 078: they stop again after his page was opened (it shows the stop on their report): his tap on that page is refused at the button, and
+        // nothing is lifted. The page opened again shows it, and then he can
+        const RSTXT = '#ldReport [data-rstxstart]', body = () => p.evaluate(() => document.body.innerText + '\n' + (document.querySelector('#toast') || {}).textContent);
+        const pageStop = async set => { await p.evaluate(([a, s]) => { const d = JSON.parse(localStorage.getItem('mockdb')); Object.assign(d.report_texts.find(x => x.id === 'RT1'), { status: 'stopped', stop_how: 'page', stopped_at: a }); Object.assign(d.offer_settings[0], s); localStorage.setItem('mockdb', JSON.stringify(d)); }, [new Date().toISOString(), set || {}]);
+          await p.goto(PB + 'leads/L1'); await p.waitForSelector(RSTXT); };
+        const rpc = (name, args) => p.evaluate(async ([n, a]) => { const sb = window.supabase.createClient('x', 'y'); return sb.rpc(n, a); }, [name, args]);
+        await pageStop();
+        const mark1 = await p.getAttribute(RSTXT, 'data-rstxmark'), lifts = d => d.text_log.filter(g => g.purpose === 'stop_lifted').length, n0 = lifts(await dbOf());
+        await rpc('agent_report_text_stop', { p_signup: 'S1' });   // (a stop of the number, kept while his page is open)
+        await p.click(RSTXT); await p.click(RSTXT); await p.waitForFunction(() => /They've stopped again since you opened this\. Reload the page to see it\./.test(document.querySelector('#ldReport').innerText));
+        { const d = await dbOf(); expect(mark1 && lifts(d) === n0 && d.report_texts.find(x => x.id === 'RT1').status === 'stopped' && !(await side(p)), '078: a stop since his page was opened: refused at the button, nothing lifted'); }
+        await p.locator('#ldReport').screenshot({ path: 'sales_report_lead_texts_again_light.png' });
+        for (const v of [undefined, null, '', mark1]) { const x = await rpc('agent_report_text_start', { p_signup: 'S1', p_stop: v }); expect(x && x.error && (v ? /stopped again since you opened this/ : /^This page is out of date\. Reload it, then try again\.$/).test(x.error.message), '078: no value, or an older one, is refused: ' + JSON.stringify([v, x])); }
+        await p.goto(PB + 'leads/L1'); await p.waitForSelector(RSTXT); const mark2 = await p.getAttribute(RSTXT, 'data-rstxmark');
+        // one more STOP reply while it is stopped already: no new note, only the reply, and the page's value is another
+        // (its time is on the page too, else he'd see the older stop's date and nothing new)
+        const again = new Date(Date.now() + 3 * 3600e3).toISOString(), seen2 = await p.textContent('#ldReport [data-rslast]');
+        await p.evaluate(a => { const d = JSON.parse(localStorage.getItem('mockdb')); d.text_log.push({ id: 'TLR2', to_norm: '+642999999901', body: 'Stop.', purpose: 'reply', status: 'reply', reply_to: null, ref_kind: null, ref_id: null, error: null, created_at: a }); localStorage.setItem('mockdb', JSON.stringify(d)); }, again);
+        await p.goto(PB + 'leads/L1'); await p.waitForSelector(RSTXT); const mark3 = await p.getAttribute(RSTXT, 'data-rstxmark');
+        { const seen3 = await p.textContent('#ldReport [data-rslast]'), z = { timeZone: 'Pacific/Auckland' }, want = 'Last stopped ' + new Date(again).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', ...z }) + ', ' + new Date(again).toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit', hour12: true, ...z }).replace(/\s/g, '').toLowerCase() + '.';
+          expect(seen3 === want && seen2 !== seen3 && /^Last stopped \d+ \w+, \d+:\d\d[ap]m\.$/.test(seen2) && !(await side(p)), '078: the page says when they last asked to stop: ' + JSON.stringify([seen2, seen3, want])); }
+        { const x = await rpc('agent_report_text_start', { p_signup: 'S1', p_stop: mark2 }); expect(mark2 !== mark1 && mark3 !== mark2 && x.error && /stopped again/.test(x.error.message), '078: one more STOP while stopped already is one he had not seen: ' + JSON.stringify([mark1, mark2, mark3, x])); }
+        await p.click(RSTXT); await p.click(RSTXT); await p.waitForFunction(() => /Rbvale, on since /.test((document.querySelector('#ldReport') || {}).innerText || '')); await p.waitForTimeout(2900);
+        expect(lifts(await dbOf()) === n0 + 1 && /Texts are back on\. They get one when a home next sells in their suburbs\./.test(await body()), '078: the page opened again: on, and they get the next one');
+        // while texting is switched off, or held, no text is promised
+        for (const set of [{ texts_on: false }, { texts_on: true, texts_replies_starved_at: new Date().toISOString() }]) {
+          await pageStop(set); await p.click(RSTXT); await p.click(RSTXT); await p.waitForFunction(() => /Rbvale, on \(texting is /.test((document.querySelector('#ldReport') || {}).innerText || '')); await p.waitForTimeout(2900);
+          const w = await body(); expect(/Their texts are back on, but none go to anyone while texting is switched off or paused\./.test(w) && !/They get one when/.test(w) && !(await side(p)), '078: turned back on while texts are ' + (set.texts_on ? 'held' : 'off') + ': none promised');
+        }
+        await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); Object.assign(d.offer_settings[0], { texts_on: true, texts_replies_starved_at: null }); localStorage.setItem('mockdb', JSON.stringify(d)); });
+        // never checked: no button, and the database refuses it too
+        expect((await dbOf()).report_texts.find(x => x.id === 'RT2').checked_at === null, '078: the stopped one that was never checked');
+        await p.goto(PB + 'leads/L3'); await p.waitForSelector('#ldReport'); await p.waitForTimeout(400);
+        expect(/Rbhill, stopped/.test(await txt(p, '#ldReport')) && !(await p.$('[data-rstxstart]')), '078: a number never checked: no button');
+        const no = await p.evaluate(async () => { const sb = window.supabase.createClient('x', 'y'); return sb.rpc('agent_report_text_start', { p_signup: 'S2' }); }); expect(no && no.error && /never checked/.test(no.error.message), '078: and it is refused: ' + JSON.stringify(no && no.error));
       }
       // Tim changes the person's name from the panel (072: the pen on Name opens the name editor in place): the person record takes it,
       // the report's own words stay as typed, and the editor says so
@@ -228,12 +280,38 @@ const seed = () => ({
         expect(/Robyn Rbchanged/.test(await txt(p, '#ppCard')) && !!(await p.$('#ppCard [data-pen="names"]')), scheme + ': name: the person page shows the new name and the same pen');
         expect(!(await side(p)), scheme + ': name: the person page, no sideways scroll at 390');
       }
+      // 078: a sign-up from the sale texts' own page: no email, where it came in, its texts named; and one not opened yet, among Waiting to open
+      await p.evaluate(at => { const d = JSON.parse(localStorage.getItem('mockdb')); Object.assign(d.report_signups.find(x => x.id === 'S2'), { email: null, way_in: 'texts_page', tag: 'facebook', wants_update: false, email_ask: 'rbasked@example.com', email_asked_at: at, email_proven_at: null });
+        d.report_signups.push({ id: 'S9', first_name: 'Morgan', last_name: 'Rbtexter', email: null, mobile: '029 9999 9919', way_in: 'texts_panel', via: 'print', tag: 'sign', created_at: at, last_sent_at: at, opened_at: null, open_count: 0, suburbs_viewed: [], wants_update: false, consent: false });
+        d.text_log.push({ id: 'TL78', to_norm: '+642999999903', body: 'You\'re already getting home sale texts in Rbhill.', purpose: 'report_again', ref_kind: 'report_texts', ref_id: 'RT2', status: 'sent', error: null, created_at: at }); localStorage.setItem('mockdb', JSON.stringify(d)); }, ago(1));
+      await p.goto(PB + 'leads/L3'); await p.waitForSelector('#ldReport'); await p.waitForTimeout(400);
+      const f78 = await txt(p, '#ldReport');
+      expect(/Sale texts page \(facebook\)/.test(f78) && /Not given: they signed up for the sale texts with a mobile only/.test(f78) && !/mailto:|null/.test(await p.innerHTML('#ldReport')) && /Signed up again · sent/.test(f78), scheme + ': 078 a sign-up with no email: ' + f78);
+      expect(/Asked for the full report by email \d+ \w+( \d{4})?, not opened yet/.test(f78) && !/rbasked/.test(await p.innerHTML('#ldReport')) && /Opened their link/.test(f78), scheme + ': 078 the full report asked for by email, not opened yet: said, without the email itself: ' + f78);
+      expect(!(await side(p)), scheme + ': 078 no sideways scroll'); await p.locator('#ldReport').screenshot({ path: 'sales_report_lead_texts_page_' + scheme + '.png' });
+      await p.goto(PB + 'leads'); await p.waitForTimeout(800); await p.click('[data-ldtab="report"]'); await p.waitForSelector('#ldWaits');
+      const w78 = await txt(p, '#ldWaits');
+      expect(/Morgan Rbtexter/.test(w78) && /Sale texts panel on the report, printed QR code \(sign\)/.test(w78) && /anyone can type a mobile\./.test(w78), scheme + ': 078 waiting to open, from the panel: ' + w78);
+      // a first text that has not gone: said, with what happens next; one that went: nothing said
+      const RT = { id: 'RT9', signup_id: 'S9', kind: 'sold', suburb: 'Rbhill', suburbs: ['Rbhill'], mobile: '029 9999 9919', mobile_e164: '+642999999919', status: 'waiting' }, G = (id, status, error) => ({ id, to_norm: '+642999999919', body: 'Rb', purpose: 'report_first', ref_kind: 'report_texts', ref_id: 'RT9', status, error, created_at: ago(1) });
+      const NO = 'MessageMedia said 403: rb';
+      for (const [logs, want] of [[[], /First text not sent yet: it should go in the morning\./], [[G('a', 'failed', 'Not sent: rb')], /First text not sent yet/], [[G('a', 'failed', NO)], /First text not sent: the texting company refused it\. It is tried again in the morning\./],
+        [[G('a', 'failed', NO), G('b', 'failed', NO), G('c', 'failed', NO)], /refused it 3 times, so it is not tried again\./], [[G('a', 'failed', NO), G('b', 'sent', null)], null], [[G('a', 'unknown', 'Rb')], null],
+        // stopped since: no morning text is promised
+        [[G('a', 'failed', NO), Object.assign(G('s', 'note', null), { purpose: 'stop', ref_kind: null })], /First text not sent: this number has stopped our texts, so none goes\./]]) {
+        await p.evaluate(([t, l]) => { const d = JSON.parse(localStorage.getItem('mockdb')); d.report_texts = d.report_texts.filter(x => x.id !== t.id).concat(t); d.text_log = d.text_log.filter(x => x.ref_id !== 'RT9').concat(l); localStorage.setItem('mockdb', JSON.stringify(d)); }, [RT, logs]);
+        await p.goto(PB + 'leads'); await p.waitForTimeout(600); await p.click('[data-ldtab="report"]'); await p.waitForSelector('#ldWaits [data-rswait="S9"]'); const w = await txt(p, '#ldWaits [data-rswait="S9"]');
+        expect(want ? want.test(w) : !/First text/.test(w), scheme + ': 078 waiting to open, its first text ' + JSON.stringify(logs.map(x => x.status)) + ': ' + w); expect(!(await side(p)), scheme + ': 078 waiting to open: no sideways scroll');
+        if (logs.length === 3) await p.locator('#ldWaits').screenshot({ path: 'sales_report_waiting_unsent_' + scheme + '.png' });
+      }
       // nobody but Tim reads the sign-ups
       await p.evaluate(() => localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'v-1', email: 'rb-vendor@example.com' } }))); await p.goto(PB); await p.waitForTimeout(600);
       const r = await p.evaluate(async () => { const sb = window.supabase.createClient('x', 'y'); return sb.rpc('agent_report_signups', { p_lead: 'L1' }); });
       expect(r && r.error, scheme + ': a vendor is refused the sign-ups');
       const r2 = await p.evaluate(async () => { const sb = window.supabase.createClient('x', 'y'); return sb.rpc('agent_report_text_stop', { p_signup: 'S2' }); });
       expect(r2 && r2.error, scheme + ': (review) a vendor is refused Tim\'s stop');
+      const r3 = await p.evaluate(async () => { const sb = window.supabase.createClient('x', 'y'); return sb.rpc('agent_report_text_start', { p_signup: 'S1' }); });
+      expect(r3 && r3.error && /Agent only/.test(r3.error.message), scheme + ': 078 a vendor is refused turning texts back on: ' + JSON.stringify(r3));
       await ctx.close();
     }
   } catch (e) { errs.push('crashed: ' + e.stack); }

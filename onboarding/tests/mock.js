@@ -620,12 +620,18 @@ const LEAD_RPCS=['agent_lead_create','agent_lead_save','agent_lead_person','agen
   // 069
   'agent_report_waiting','agent_report_relab_waiting','agent_report_relab_fill','agent_report_relab_tick','agent_report_follow','agent_report_moves',
   // 071 (review)
-  'agent_report_text_stop',
+  'agent_report_text_stop','agent_report_text_start',
   // 072
   'agent_person_around','agent_person_change_undo','agent_person_pick'];
 // 071 (review) text_stopped: the newest stop or lift note for the number decides (a stop wins a tie)
 function textStopped(to){ const n=(DB.text_log||[]).filter(g=>g.to_norm===to&&g.status==='note'&&(g.purpose==='stop'||g.purpose==='stop_lifted'))
   .sort((x,y)=>x.created_at<y.created_at?1:x.created_at>y.created_at?-1:(x.purpose==='stop'?-1:1))[0]; return !!n&&n.purpose==='stop'; }
+// 078 report_text_stop_mark: which stops stand behind a request (the number's stop notes and STOP replies, and when it was stopped), as one value
+function textStops(to){ const L=DB.text_log||[], w=b=>{ const s=String(b||'').trim().toLowerCase(); return /^(stop|stop all|unsubscribe|end|cancel|quit|opt[ -]?out)[^a-z0-9]*$/.test(s)||(s.length<=40&&/\b(stop|unsubscribe)\b/.test(s))||/stop texting|stop sending|no more texts/.test(s); };
+  return L.filter(g=>(g.status==='note'&&g.purpose==='stop'&&g.to_norm===to)||(g.status==='reply'&&w(g.body)&&(g.to_norm===to||L.some(o=>o.id===g.reply_to&&o.to_norm===to)))); }
+function textStopMark(to,at){ return 'mark:'+[at||'',...textStops(to).map(g=>g.id).sort()].join('|'); }
+// 078 report_text_last_stop: when the newest of them came
+function textLastStop(to,at){ return [at,...textStops(to).map(g=>g.created_at)].filter(Boolean).sort((x,y)=>new Date(y)-new Date(x))[0]||null; }
 // 069 report_trail_stop (the trigger on leads): a lead closed, made a file or connected has its open trail step ticked done
 function reportTrailStop(){ (DB.crm_tasks||[]).forEach(t=>{ if(t.done_at||!/^report_trail:/.test(t.source||'')) return; const l=(DB.leads||[]).find(x=>x.id===t.lead_id);
   if(l&&(l.status!=='open'||l.became_file_at||l.connected_at)){ t.done_at=new Date().toISOString(); t.updated_at=t.done_at; } }); }
@@ -1238,9 +1244,9 @@ function leadRpc(name,a,me){
       relationship:c?ctRel(c):null,people:leadPeopleJson(l.id),doubts:leadDoubtsJson(l.id),card_doc_id:l.card_doc_id&&leadCardFits(l,l.card_doc_id)?l.card_doc_id:null,came_from:l.came_from||''}; }));   // 061; 063: card_doc_id while the pick still fits (lead_card_doc); 068: came_from
   // 068 agent_report_signups: the Dunedin Sales Report sign-ups behind a lead (report_signups, written only by the sales-report door), oldest first
   if(name==='agent_report_signups') return ok((DB.report_signups||[]).filter(s=>s.lead_id===a.p_lead).sort((x,y)=>x.created_at<y.created_at?-1:1).map(s=>({id:s.id,first_name:s.first_name,last_name:s.last_name,email:s.email,mobile:s.mobile,mainly:s.mainly||null,
-    wants_update:!!s.wants_update,consent:!!s.consent,consent_at:s.consent_at||null,consent_words:s.consent_words||null,via:s.via,tag:s.tag||'',created_at:s.created_at,opened_at:s.opened_at||null,last_opened_at:s.last_opened_at||null,open_count:s.open_count||0,
+    wants_update:!!s.wants_update,consent:!!s.consent,consent_at:s.consent_at||null,consent_words:s.consent_words||null,via:s.via,way_in:s.way_in||'report',tag:s.tag||'',created_at:s.created_at,opened_at:s.opened_at||null,last_opened_at:s.last_opened_at||null,open_count:s.open_count||0,
     suburbs_viewed:s.suburbs_viewed||[],address:s.address||'',timing:s.timing||null,call_asked_at:s.call_asked_at||null,call_mailed_at:s.call_mailed_at||null,call_mail_error:s.call_mail_error||null,
-    dismissed_at:s.dismissed_at||null,
+    dismissed_at:s.dismissed_at||null,email_asked_at:s.email_proven_at?null:(s.email_asked_at||null),   // 078: asked for the full report by email, not opened yet
     // 069: Relab's finds and Tim's tick, and Lives in
     relab_state:s.relab_state||null,relab_finds:s.relab_finds||[],relab_looked_at:s.relab_looked_at||null,relab_pick:s.relab_pick??null,relab_ticked_at:s.relab_ticked_at||null,lives:reportLivesIn(s),
     // 071 (mirrors migrations/071_sales_texts.sql): the sold-near-me request (report_texts, one a sign-up) and its 5 newest texts (text_log), newest first
@@ -1248,6 +1254,8 @@ function leadRpc(name,a,me){
     texts:(()=>{ const rs=(DB.report_texts||[]).filter(x=>x.signup_id===s.id), t=rs.find(x=>(x.kind||'sold')==='sold')||{}, c=rs.find(x=>x.kind==='call'); if(!t.id&&!c) return null;
       return {suburb:t.suburb||null,suburbs:t.suburbs||(t.suburb?[t.suburb]:null),status:t.status||null,mobile:t.mobile||null,asked_at:t.asked_at||null,checked_at:t.checked_at||null,stopped_at:t.stopped_at||null,stop_how:t.stop_how||null,consent_at:t.consent_at||null,consent_words:t.consent_words||null,
         number_stopped:t.id?textStopped(t.mobile_e164):null,   // 071 (review)
+        stop_mark:t.status==='stopped'?textStopMark(t.mobile_e164,t.stopped_at):null,   // 078: the stop shown, for "Turn texts back on"
+        last_stop_at:t.status==='stopped'?textLastStop(t.mobile_e164,t.stopped_at):null,   // 078: and when they last asked
         texts_on:(()=>{ const os=Array.isArray(DB.offer_settings)?DB.offer_settings[0]:DB.offer_settings; return !!(os&&os.texts_on); })(),   // 071 (third review): the off switch (offer_settings.texts_on, default off)
         // 071 (fourth review) report_texts_held: the replies read last were starved, or texting is on and no clean read of the replies in 2 hours (or none yet)
         held:(()=>{ const os=(Array.isArray(DB.offer_settings)?DB.offer_settings[0]:DB.offer_settings)||{}; return !!os.texts_replies_starved_at
@@ -1261,10 +1269,24 @@ function leadRpc(name,a,me){
     let n=0; nums.forEach(v=>{ (DB.text_log||=[]).push({id:uid(),to_norm:v,body:'Tim stopped texts to this number on the lead ('+me.email+')',purpose:'stop',status:'note',ref_kind:null,ref_id:null,error:null,created_at:now()});
       (DB.report_texts||[]).forEach(x=>{ if(x.mobile_e164===v&&x.status!=='stopped'){ x.status='stopped'; x.stopped_at=now(); x.stop_how='tim'; x.pending_to=null; n++; } }); });
     save(); return ok({ok:true,stopped:n}); }
+  // 078 agent_report_text_start: Tim's "Turn texts back on": the sold request with a checked number, a 'stop_lifted' note just after the stop it lifts, nothing sent.
+  // Only the stop his page was showing (p_stop, the stop_mark above); going: false while texting is off or held
+  if(name==='agent_report_text_start'){ const t=(DB.report_texts||[]).find(x=>x.signup_id===a.p_signup&&(x.kind||'sold')==='sold');
+    if(!t||!t.checked_at) return bad('Their number was never checked, so there are no texts to turn back on');
+    const os=(Array.isArray(DB.offer_settings)?DB.offer_settings[0]:DB.offer_settings)||{}, going=!!os.texts_on&&!os.texts_replies_starved_at&&!!os.texts_replies_clean_at&&Date.now()-Date.parse(os.texts_replies_clean_at)<=2*3600e3;
+    if(t.status!=='stopped') return ok({ok:true,again:true,going});
+    if(!a.p_stop) return bad('This page is out of date. Reload it, then try again.');
+    if(a.p_stop!==textStopMark(t.mobile_e164,t.stopped_at)) return bad("They've stopped again since you opened this. Reload the page to see it.");
+    const last=Math.max(Date.parse(t.stopped_at),...(DB.text_log||[]).filter(g=>g.to_norm===t.mobile_e164&&g.status==='note'&&g.purpose==='stop').map(g=>Date.parse(g.created_at)));
+    (DB.text_log||=[]).push({id:uid(),to_norm:t.mobile_e164,body:'Tim turned texts back on for this number on the lead at '+new Date().toLocaleString('en-NZ',{timeZone:'Pacific/Auckland'})+', as they asked him to ('+me.email+')',purpose:'stop_lifted',status:'note',ref_kind:null,ref_id:null,error:null,created_at:new Date(last+1).toISOString()});
+    t.status='checked'; t.stopped_at=null; t.stop_how=null; t.seen_to=now(); t.pending_to=null; save(); return ok({ok:true,going}); }
   // 069 (mirrors migrations/069_report_follow_up.sql): Waiting to open, Relab once per person, Lives in, where people look from
   const RSU=()=>(DB.report_signups||=[]);
   if(name==='agent_report_waiting') return ok(RSU().filter(s=>!s.opened_at&&Date.parse(s.last_sent_at||s.created_at)>=Date.now()-30*864e5).sort((x,y)=>x.created_at<y.created_at?1:-1)
-    .map(s=>({id:s.id,first_name:s.first_name,last_name:s.last_name,created_at:s.created_at,last_sent_at:s.last_sent_at||null,via:s.via,tag:s.tag||'',goes_at:new Date(Date.parse(s.last_sent_at||s.created_at)+30*864e5).toISOString()})));
+    .map(s=>({id:s.id,first_name:s.first_name,last_name:s.last_name,created_at:s.created_at,last_sent_at:s.last_sent_at||null,via:s.via,way_in:s.way_in||'report',tag:s.tag||'',goes_at:new Date(Date.parse(s.last_sent_at||s.created_at)+30*864e5).toISOString(),
+      // 078: no first text of theirs has gone, and why (owed, refused, gave_up, stopped)
+      first_text:s.email?null:(()=>{ const t=(DB.report_texts||[]).find(x=>x.signup_id===s.id&&x.kind==='sold')||{}, g=(DB.text_log||[]).filter(x=>x.ref_kind==='report_texts'&&x.ref_id===t.id&&x.purpose==='report_first'), n=g.filter(x=>x.status==='failed'&&!/^Not sent:/.test(x.error||'')).length;
+        return g.some(x=>x.status!=='failed')?null:textStopped(t.mobile_e164)||(DB.report_texts||[]).some(x=>x.kind==='sold'&&x.mobile_e164===t.mobile_e164&&x.status==='stopped'&&x.checked_at)?'stopped':n>=3?'gave_up':n?'refused':'owed'; })()})));
   if(name==='agent_report_relab_waiting') return ok(RSU().filter(s=>!s.relab_state&&s.opened_at&&!s.dismissed_at&&LD().some(l=>l.id===s.lead_id&&l.status==='open'&&!l.became_file_at))
     .sort((x,y)=>x.opened_at<y.opened_at?-1:1).slice(0,20).map(s=>({id:s.id,first_name:s.first_name,last_name:s.last_name,address:s.address||'',suburb:reportAddrSuburb(s.address),looked_at:s.suburbs_viewed||[]})));
   if(name==='agent_report_relab_fill'){ const f=a.p_finds; if(!Array.isArray(f)) return bad('The finds must be a list (an empty list for none found)'); if(f.length>5) return bad('At most 5 homes: if more owners have this name, send the 5 that fit best');

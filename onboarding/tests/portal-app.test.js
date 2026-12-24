@@ -73,7 +73,8 @@ function sandbox(scope, origin) {
     for (const u of [PK + '/onboarding/', PK + '/quiet/', PK + '/wellbeing/', 'https://fonts.googleapis.com/css2?x', PK + '/onboarding/assets/journey/x.jpg', 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js'])
       expect(!(await S.ask(u, { mode: /onboarding\/$|quiet\/$|wellbeing\/$/.test(u) ? 'navigate' : 'no-cors' })).answered, tag + ': leaves alone ' + u);
     // 068: the public sales report's page is never answered with the portal's shell
-    for (const u of [scope + 'sales-report/', scope + 'sales-report/?from=print', origin + '/sales-report/#r=x'])
+    for (const u of [scope + 'sales-report/', scope + 'sales-report/?from=print', scope + 'sales-report/?s=Rb_code-0001', origin + '/sales-report/#r=x',
+      scope + 'sale-texts/', scope + 'sale-texts/?from=facebook'])   // 078: and the sale texts' own page
       expect(!(await S.ask(u, { mode: 'navigate' })).answered, tag + ': leaves the sales report alone ' + u);
     // with signal: the newest, always checked against the server
     S.setBody('v2'); S.fetched.length = 0;

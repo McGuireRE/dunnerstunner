@@ -29,8 +29,10 @@
   var host = location.hostname, path = location.pathname;
   // 068: the Dunedin Sales Report is its own small page (sales-report/), never the portal. An address under it that isn't the page
   // itself (/portal/sales-report/, or the portal's address before the page is copied there) goes to the page, with its tag and link.
-  if (/^\/(portal\/)?sales-report(\/|$)/.test(path)) {
-    location.replace((host.indexOf('portal.') === 0 ? 'https://packages.dunnerstunner.co.nz' : '') + '/sales-report/' + location.search + location.hash);
+  // 078: and the sale texts' own page (sale-texts/), the same way.
+  var own = /^\/(?:portal\/)?(sales-report|sale-texts)(?:\/|$)/.exec(path);
+  if (own) {
+    location.replace((host.indexOf('portal.') === 0 ? 'https://packages.dunnerstunner.co.nz' : '') + '/' + own[1] + '/' + location.search + location.hash);
     return;
   }
   var portal = host.indexOf('portal.') === 0 || /^\/portal(\/|$)/.test(path);

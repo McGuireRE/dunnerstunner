@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Know the moment a home sells near you · McGuire Real Estate</title>
+<meta name="description" content="A short text when a home sells in the Dunedin suburbs you choose, with a link to see the home and its price. Free, from Tim McGuire, McGuire Real Estate.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Know the moment a home sells near you">
+<meta property="og:description" content="A short text when a home sells in the Dunedin suburbs you choose, with a link to see the home and its price. Free, from Tim McGuire.">
+<meta property="og:url" content="https://portal.dunnerstunner.co.nz/sale-texts/">
+<meta property="og:image" content="https://portal.dunnerstunner.co.nz/sale-texts/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Know the moment a home sells near you: an example text over an aerial photo of Dunedin city and harbour">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://portal.dunnerstunner.co.nz/sale-texts/">
+<link rel="preconnect" href="https://hwpwyjxhdvlqrjwzxzqz.supabase.co" crossorigin>
+<script>try{var mt=localStorage.getItem('mreTheme');if(mt==='dark'||mt==='light')document.documentElement.setAttribute('data-theme',mt)}catch(e){}</script>
+<script data-default="elegant">
+/* The look switch (Tim, 19 Dec 2026: "Less fun please", "More fun please"). One small script, one source, used by the front page
+   (front/look.js, in the head) and built into the Dunedin Sales Report by onboarding/src/build.py.
+   The look is an attribute on <html>: data-look="fun" or data-look="elegant". Each page names its own starting look in the script
+   tag (data-default). A visitor's own choice wins and is remembered on their device only (localStorage "ds-look"; nothing is sent
+   anywhere). The two pages are on different addresses, so storage does not cross: ?look=fun or ?look=elegant on arrival also wins
+   (and is saved), and a link marked data-look-link carries the visitor's choice to the other page, once they have made one.
+   Set in the head, before the first paint, so there is no flash of the wrong look. */
+(function () {
+  'use strict';
+  var KEY = 'ds-look', LOOKS = ['fun', 'elegant'];
+  var root = document.documentElement, me = document.currentScript;
+  var base = me && me.getAttribute('data-default') === 'elegant' ? 'elegant' : 'fun';
+  function ok(v) { v = String(v || '').toLowerCase(); return LOOKS.indexOf(v) >= 0 ? v : null; }
+  function read() { try { return ok(localStorage.getItem(KEY)); } catch (e) { return null; } }
+  function save(v) { try { localStorage.setItem(KEY, v); } catch (e) { } }
+  var chosen = null;
+  try { chosen = ok(new URLSearchParams(location.search).get('look')); } catch (e) { }
+  if (chosen) save(chosen); else chosen = read();
+  var look = chosen || base;
+  root.setAttribute('data-look', look);
+
+  function links() {
+    var a = document.querySelectorAll('a[data-look-link]');
+    for (var i = 0; i < a.length; i++) {
+      if (!a[i].hasAttribute('data-look-href')) a[i].setAttribute('data-look-href', a[i].getAttribute('href'));
+      var h = a[i].getAttribute('data-look-href');
+      if (chosen) { try { var u = new URL(h, location.href); u.searchParams.set('look', chosen); h = u.href; } catch (e) { } }
+      a[i].setAttribute('href', h);
+    }
+  }
+  function apply(v) {
+    look = v; chosen = v; save(v);
+    root.setAttribute('data-look', v);
+    links();
+    try { document.dispatchEvent(new CustomEvent('ds-look', { detail: v })); } catch (e) { }
+  }
+  function wire() {
+    var b = document.querySelectorAll('[data-look-btn]');
+    for (var i = 0; i < b.length; i++) b[i].addEventListener('click', function () { apply(look === 'fun' ? 'elegant' : 'fun'); });
+    links();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire); else wire();
+  window.DS_LOOK = { get: function () { return look; }, chosen: function () { return chosen; }, set: function (v) { if (ok(v)) apply(ok(v)); } };
+})();
+
+</script>
+<style>
+/* The sale texts' own page (078): built by onboarding/src/build.py from sale-texts.html, sale-texts-form.js and sale-texts.js. The styles below,
+   down to "this page", are the Dunedin Sales Report's own (sales-report.html), taken in by build.py so the two stay one look. Do not edit
+   sale-texts/index.html by hand. */
+:root {
+  --bg: #F7F5F2;          /* page */
+  --surface: #FFFFFF;     /* cards */
+  --ink: #2B2A28;         /* text */
+  --muted: #6E6A65;       /* secondary text */
+  --line: #E4E0DA;        /* rules */
+  --accent: #D9432C;      /* McGuire tomato, darkened for AA contrast on white */
+  --accent-soft: #FBEDEA; /* accent tint */
+  --ok: #2F7D4F;          /* confirmed */
+  --ok-soft: #E8F3EC;
+  --warn: #9A5B00;
+  --warn-soft: #FFF4E0;
+  --banner: #2B2A28;
+  --banner-ink: #F7F5F2;
+  --on-accent: #FFFFFF;   /* text and ticks drawn on --accent-fill or --ok fills */
+  --accent-fill: #C23A25; /* the accent as a solid fill under white text (AA) */
+  --on-ok: #FFFFFF;
+  --ok-text: #25683F;     /* the confirmed green as text on its soft tint (AA) */
+  --display: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+  --body: 'Barlow', 'Helvetica Neue', Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #181716; --surface: #222120; --ink: #F2EEE9; --muted: #A8A29B; --line: #3A3835;
+    --accent: #F0644C; --accent-soft: #3A2420; --ok: #6CC490; --ok-soft: #1E3326;
+    --warn: #F0B45A; --warn-soft: #3A2E1A; --banner: #0F0E0D; --banner-ink: #F2EEE9;
+    --on-accent: #181716; --on-ok: #181716; --accent-fill: #F0644C; --ok-text: #6CC490;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #181716; --surface: #222120; --ink: #F2EEE9; --muted: #A8A29B; --line: #3A3835;
+  --accent: #F0644C; --accent-soft: #3A2420; --ok: #6CC490; --ok-soft: #1E3326;
+  --warn: #F0B45A; --warn-soft: #3A2E1A; --banner: #0F0E0D; --banner-ink: #F2EEE9;
+  --on-accent: #181716; --on-ok: #181716; --accent-fill: #F0644C; --ok-text: #6CC490;
+  color-scheme: dark;
+}
+.lbx { position: fixed; inset: 0; z-index: 1000; background: rgba(12, 11, 10, .97); color: #F2EEE9; display: flex; align-items: center; justify-content: center;
+  padding: calc(56px + env(safe-area-inset-top, 0px)) 8px calc(16px + env(safe-area-inset-bottom, 0px)); box-sizing: border-box; touch-action: pan-y; overscroll-behavior: contain; }
+.lbx[hidden] { display: none; }
+.lbx-fig { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 100%; max-height: 100%; min-width: 0; }
+.lbx-stage { display: flex; align-items: center; justify-content: center; min-height: 0; max-width: 100%; }
+.lbx-img { display: block; max-width: min(100%, 1400px); max-height: calc(100vh - 150px); max-height: calc(100dvh - 150px); width: auto; height: auto; object-fit: contain; border-radius: 6px; user-select: none; -webkit-user-drag: none; }
+.lbx-cap { font-size: 15px; line-height: 1.4; text-align: center; color: #F2EEE9; max-width: 60ch; padding: 0 8px; overflow-wrap: anywhere; }
+.lbx-top { position: absolute; top: env(safe-area-inset-top, 0px); left: 0; right: 0; height: 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 16px; }
+.lbx-at { font-size: 15px; color: #D8D2CB; }
+.lbx-btn { font: inherit; line-height: 1; color: #FFFFFF; background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .35); border-radius: 999px; width: 44px; height: 44px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.lbx-btn:hover { background: rgba(255, 255, 255, .24); }
+.lbx-btn:focus-visible { outline: 3px solid #FFFFFF; outline-offset: 2px; }
+.lbx-btn[hidden] { display: none; }
+.lbx-x { font-size: 28px; }
+.lbx-prev, .lbx-next { position: absolute; top: 50%; transform: translateY(-50%); font-size: 30px; }
+.lbx-prev { left: 8px; } .lbx-next { right: 8px; }
+@media (max-width: 600px) { .lbx-prev, .lbx-next { top: auto; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); transform: none; } .lbx { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); } }
+@media print { .lbx { display: none !important; } }
+.mk-fig { margin: 12px 0 18px; padding: 14px 14px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; break-inside: avoid; }
+.mk-fig figcaption strong { display: block; font-size: 16.5px; }
+.mk-fig figcaption span { display: block; font-size: 14px; color: var(--muted); margin-bottom: 6px; }
+.mk-fig svg { display: block; width: 100%; height: auto; overflow: visible; }
+.mk-tick { font-size: 12px; fill: var(--muted); font-family: var(--body); }
+.mk-val { font-size: 12.5px; font-weight: 600; fill: var(--ink); font-family: var(--body); }
+.mk-axis { stroke: var(--muted); stroke-width: 1; }
+.mk-grid { stroke: var(--line); stroke-width: 1; }
+.mk-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.mk-spread { fill: var(--accent); opacity: .16; }
+.mk-pt { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+.mk-bar { fill: var(--muted); opacity: .55; }
+.mk-bar.last { fill: var(--accent); opacity: 1; }
+.mk-range rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1; stroke-dasharray: 4 3; }
+.mk-range-lab { font-size: 11px; font-weight: 600; fill: var(--accent); font-family: var(--body); }
+.mk-dot circle { stroke: var(--surface); stroke-width: 2; }
+.mk-dot.sold circle { fill: var(--accent-fill); }
+.mk-dot.listed circle { fill: var(--surface); stroke: var(--accent); stroke-width: 2.5; }
+.mk-dot.context circle { fill: var(--line); }
+.mk-dot text { font-size: 10.5px; font-weight: 700; font-family: var(--body); pointer-events: none; fill: var(--on-accent); }
+.mk-dot.listed text, .mk-dot.context text { fill: var(--ink); }
+.mk-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); margin: 6px 0 0; }
+.mk-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.mk-key { display: inline-block; width: 12px; height: 12px; border-radius: 50%; }
+.mk-key.sold { background: var(--accent-fill); }
+.mk-key.listed { border: 2.5px solid var(--accent); box-sizing: border-box; }
+.mk-key.context { background: var(--line); }
+.mk-key.range { border-radius: 3px; background: var(--accent-soft); border: 1px dashed var(--accent); }
+.mk-table { margin-top: 6px; font-size: 14px; }
+.mk-table summary { cursor: pointer; color: var(--muted); }
+.mk-table .apv-tbl { font-size: 14px; margin: 8px 0 4px; }
+.mk-lede { font-size: 17px; }
+.mk-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 0 14px; }
+.mk-bands { display: grid; gap: 6px; margin-top: 4px; }
+.mk-band { display: grid; grid-template-columns: minmax(0, 7.5em) minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: 13.5px; }
+.mk-band-lab { color: var(--muted); font-variant-numeric: tabular-nums; }
+.mk-band-bar { display: block; height: 14px; }
+.mk-band-bar i { display: block; height: 100%; background: var(--muted); opacity: .5; border-radius: 0 4px 4px 0; }
+.mk-band.on .mk-band-bar i { background: var(--accent); opacity: 1; }
+.mk-band-n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mk-band-n em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--accent); margin-left: 4px; }
+.mk-src { margin-top: 0; }
+@font-face { font-family: 'Cormorant Garamond'; font-style: normal; font-weight: 400; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/cormorant-garamond-latin-400-normal.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Cormorant Garamond'; font-style: normal; font-weight: 400; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/cormorant-garamond-latin-ext-400-normal.woff2') format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: 'Cormorant Garamond'; font-style: normal; font-weight: 500; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/cormorant-garamond-latin-500-normal.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Cormorant Garamond'; font-style: normal; font-weight: 500; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/cormorant-garamond-latin-ext-500-normal.woff2') format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 400; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/barlow-latin-400-normal.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 400; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/barlow-latin-ext-400-normal.woff2') format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 500; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/barlow-latin-500-normal.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 500; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/barlow-latin-ext-500-normal.woff2') format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 600; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/barlow-latin-600-normal.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 600; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/barlow-latin-ext-600-normal.woff2') format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: 'Cormorant Garamond'; font-style: italic; font-weight: 400; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/cormorant-garamond-latin-400-italic.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Cormorant Garamond'; font-style: italic; font-weight: 400; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/cormorant-garamond-latin-ext-400-italic.woff2') format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+.mk-dots .mk-v.w { display: none; }
+@media (min-width: 700px) { .mk-dots .mk-v.n { display: none; } .mk-dots .mk-v.w { display: block; } }
+@media print { .mk-dots .mk-v.n { display: none !important; } .mk-dots .mk-v.w { display: block !important; } }
+.mk-year .mk-sale { fill: var(--muted); fill-opacity: .55; stroke: var(--surface); stroke-width: 1; cursor: pointer; }
+.mk-year .mk-sale.on { fill: var(--accent-fill); fill-opacity: 1; }
+.mk-year .mk-sale:focus, .mk-year .mk-sale.at { stroke: var(--ink); stroke-width: 2.5; outline: none; }
+.mk-year .mk-shade { fill: var(--accent-soft); }
+.mk-key.on { background: var(--accent-fill); }
+.mk-key.dot { background: var(--muted); opacity: .55; }
+.mk-scatter .mk-dot .mk-shape { stroke: var(--surface); stroke-width: 2; }
+.mk-scatter .mk-dot.sold .mk-shape { fill: var(--accent-fill); }
+.mk-scatter .mk-dot.listed .mk-shape { fill: var(--surface); stroke: var(--accent); stroke-width: 2.5; }
+.mk-scatter .mk-dot.sold text { fill: var(--on-accent); }
+.mk-scatter .mk-key.listed { border-radius: 2px; background: var(--surface); }
+* { box-sizing: border-box; min-width: 0; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 var(--body); overflow-x: clip; -webkit-font-smoothing: antialiased; }
+img { max-width: 100%; }
+[hidden] { display: none !important; }
+a { color: var(--accent); }
+#suDone a { color: var(--ink); }
+h1, h2, h3 { font-family: var(--display); font-weight: 500; text-wrap: balance; }
+h1 { font-size: clamp(34px, 7vw, 50px); line-height: 1.06; margin: 0; }
+h2 { font-size: clamp(26px, 4.5vw, 32px); line-height: 1.12; margin: 0 0 8px; }
+h3 { font-size: 22px; line-height: 1.15; margin: 0 0 6px; }
+p { margin: 0 0 12px; }
+.small { font-size: 14.5px; color: var(--muted); }
+.band { padding: clamp(22px, 4vw, 44px) max(16px, 5vw, env(safe-area-inset-right, 0px)) clamp(22px, 4vw, 44px) max(16px, 5vw, env(safe-area-inset-left, 0px)); }
+.alt { background: var(--surface); }
+.wrap { max-width: 1040px; margin: 0 auto; }
+@media (max-width: 700px) { .two { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+.btn { font: 600 16px var(--body); min-height: 46px; padding: 10px 18px; border-radius: 10px; border: 0; background: var(--accent-fill); color: var(--on-accent); cursor: pointer; }
+.btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+.btn:disabled { opacity: .6; cursor: default; }
+.linkbtn { font: inherit; color: var(--ink); background: none; border: 0; padding: 6px 2px; min-height: 44px; text-decoration: underline; cursor: pointer; }
+.forget { margin: 4px 0 0; grid-column: 1 / -1; }
+.btn:focus-visible, .chips button:focus-visible, .subs a:focus-visible, input:focus-visible, select:focus-visible, .tile .ph:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* the top bar */
+header.top { border-bottom: 1px solid var(--line); background: var(--bg); }
+header.top .wrap { display: flex; justify-content: space-between; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
+.logo { height: 30px; width: auto; display: block; }
+.logo.dk { display: none; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .logo.lt { display: none; } :root:not([data-theme="light"]) .logo.dk { display: block; } }
+:root[data-theme="dark"] .logo.lt { display: none; } :root[data-theme="dark"] .logo.dk { display: block; }
+/* the header */
+.hero video, .hero img.poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; max-width: none; }
+/* the review */
+/* figures */
+.lede { font-size: 18px; color: var(--muted); max-width: 38em; }
+/* the suburbs */
+/* the wall */
+.wall { max-width: 34em; border: 1px solid var(--line); border-radius: 14px; padding: clamp(16px, 3vw, 24px); background: var(--surface); }
+.wall .lockline { border: 1px dashed var(--accent); background: var(--accent-soft); border-radius: 10px; padding: 12px; margin: 0 0 14px; }
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+@media (max-width: 380px) { .split { grid-template-columns: minmax(0, 1fr); } }
+label.f { display: block; font-size: 14.5px; margin: 10px 0 4px; }
+input.t, select.t { font: 17px var(--body); width: 100%; min-height: 46px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); }
+.hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.err { color: var(--accent-fill); font-weight: 600; }   /* (second review) the darker red in light (AA on white); the same red in dark */
+[data-look="fun"] .err { color: var(--accent); }
+.ok { color: var(--ok-text); font-weight: 600; }
+.sent { max-width: 34em; }
+/* the report */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.chips button { font: 500 14.5px var(--body); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 7px 13px; cursor: pointer; min-height: 40px; }
+.chips button small { color: var(--muted); font-size: 12.5px; margin-left: 4px; }
+.chips button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.chips button[aria-pressed="true"] small { color: inherit; opacity: .75; }
+table.t th, table.t td { text-align: left; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.t td.n, table.t th.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) { table.t { font-size: 13.5px; } table.t th, table.t td { padding: 6px 6px 6px 0; } .hide-s { display: none; } }
+.card { border: 1px solid var(--line); border-radius: 12px; padding: 16px; background: var(--bg); }
+.card.soft { border: 1px dashed var(--accent); background: var(--accent-soft); }
+/* (078, second part) the pages a text opens: the top bar, then these alone (no header picture, review, about, suburb list or pinned bar) */
+.early .hero, .early #reviewBand, .early #aboutBand, .early #whoBox, .early #moreBand, .early .pin { display: none !important; }
+.inv { margin: 22px 0 0; padding-top: 14px; border-top: 1px solid var(--line); }
+.inv a, .inv .linkbtn { font-weight: 600; color: var(--accent-fill); }   /* as .err: the darker red in light */
+.inv .linkbtn { text-align: left; padding: 6px 0; }
+.inv .ok, .inv .err { margin: 0; }
+[data-look="fun"] .own .page > .small, [data-look="fun"] .own .page > .lede, [data-look="fun"] .own .page > .fine { color: var(--ink); }
+[data-look="fun"] .own .inv a, [data-look="fun"] .own .inv .linkbtn { color: var(--ink); }
+/* (071) the texts card and the name question */
+.txt { margin: 22px 0 0; max-width: 40em; }
+.txt .row, .ask .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.txt .fine { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
+.txt .ok { margin: 0 0 4px; }
+/* (077) several suburbs: the chosen ones as buttons that take them off, then a find box and a list to tick */
+.tx-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.tx-top .f { font-size: 14.5px; }
+.tx-got { margin: 6px 0 0; max-height: 158px; overflow-y: auto; }   /* three lines and a bit of the next, so it is plain there is more */
+.tx-list + .small { margin: 6px 0 0; }
+#txFind { margin-top: 8px; }
+.tx-got button { display: inline-flex; align-items: center; gap: 8px; }
+.tx-got .x { font-size: 17px; line-height: 1; color: var(--muted); }
+.tx-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 236px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.tx-list label { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 12px; font-size: 16px; cursor: pointer; }
+.tx-list li + li { border-top: 1px solid var(--line); }
+.tx-list input { width: 22px; height: 22px; margin: 0; flex: none; accent-color: var(--accent); }
+[data-look="fun"] .tx-list { background: #FFFFFF; border: 2px solid var(--ink); }
+.ask { border: 1px solid var(--accent); border-radius: 10px; padding: 12px; margin: 12px 0; background: var(--accent-soft); }
+.ask p { margin: 0; }
+[data-look="fun"] .ask { border: 2px solid var(--ink); }
+footer { font-size: 14.5px; color: var(--muted); }
+footer.band { padding-top: 0; }
+.busy { padding: 40px 0; color: var(--muted); }
+/* ===== the look switch: elegant (everything above, as ever) and fun (below) ===== */
+@font-face { font-family: 'Anybody'; font-style: normal; font-display: swap; font-weight: 100 900; font-stretch: 50% 150%;
+  src: url('https://packages.dunnerstunner.co.nz/front/fonts/anybody-latin-wdth-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Hanken Grotesk'; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url('https://packages.dunnerstunner.co.nz/front/fonts/hanken-grotesk-latin-wght-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Hanken Grotesk'; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url('https://packages.dunnerstunner.co.nz/front/fonts/hanken-grotesk-latin-ext-wght-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+html:not([data-look="fun"]) .lk-fun, html[data-look="fun"] .lk-el { display: none; }
+.bar-r { display: flex; align-items: center; justify-content: flex-end; gap: 8px 12px; flex-wrap: wrap; }
+.mood-btn { white-space: nowrap; min-height: 40px; padding: 0 14px; border: 1px solid var(--ink); border-radius: 6px; background: var(--surface); color: var(--ink);
+  font: 600 15px 'Barlow', 'Helvetica Neue', Arial, sans-serif; cursor: pointer; }
+.mood-btn:hover { background: var(--line); }
+.mood-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wmk, .pw, #heroScene { display: none; }
+/* fun: the poster look of the front page. The colours are the poster's, the same in light and dark. "only light" also asks phones that darken pages
+   themselves to leave it be, so the McGuire logo keeps its contrast (Tim, 20 Dec 2026: "Keep the cream poster colours"). */
+:root[data-look="fun"]:not([data-fun]) { --bg: #FFF6E0; --surface: #FFFFFF; --ink: #0B2A3A; --muted: #33525F; --line: #0B2A3A; --accent: #C23A25; --accent-soft: #FFE7AE;
+  --ok: #2F7D4F; --ok-soft: #E8F3EC; --warn: #9A5B00; --warn-soft: #FFF4E0; --banner: #0B2A3A; --banner-ink: #FFF6E0; --on-accent: #FFFFFF; --accent-fill: #EB4A33;
+  --on-ok: #FFFFFF; --ok-text: #25683F; --display: 'Anybody', 'Arial Black', sans-serif; --body: 'Hanken Grotesk', system-ui, sans-serif; color-scheme: only light; }
+[data-look="fun"] h1, [data-look="fun"] h2, [data-look="fun"] h3 { font-weight: 900; font-stretch: 115%; letter-spacing: -0.01em; }
+[data-look="fun"] h1 { font-size: clamp(30px, 6.4vw, 52px); line-height: 1.02; }
+[data-look="fun"] h2 { font-size: clamp(24px, 4.2vw, 30px); line-height: 1.1; }
+[data-look="fun"] h3 { font-size: 20px; }
+[data-look="fun"] .logo, [data-look="fun"] .logo.lt, [data-look="fun"] .logo.dk { display: none !important; }
+[data-look="fun"] header.top a { text-decoration: none; }
+[data-look="fun"] .wmk { display: block; font: 900 clamp(16px, 4.2vw, 28px)/1 'Anybody', sans-serif; font-stretch: 125%; letter-spacing: -0.02em; color: var(--ink); }
+[data-look="fun"] header.top { border-bottom: 0; }
+[data-look="fun"] .mood-btn { border: 2px solid #0B2A3A; border-radius: 0; background: #FFF6E0; color: #0B2A3A; font: 700 15px 'Hanken Grotesk', system-ui, sans-serif; }
+[data-look="fun"] .mood-btn:hover { background: #FFE7AE; }
+[data-look="fun"] .hero h1, [data-look="fun"] .hero .kick { color: inherit; }
+/* Riviera weather in the header (Tim, 20 Dec 2026, 7:48am: "Any way the same animations and changing scenes can be incorporated into the
+   header too?"). The front page's weather layer (front/weather.js, built in, never copied) runs over the band: the whole drawing of the hour
+   sits exactly over the crop that #heroScene keeps room for, the weather falls behind the words, and a soft glow in the sky's own colour
+   keeps the heading readable when a cloud passes. In elegant none of it shows and the weather stands still. */
+[data-look="elegant"] #poster .wxs, [data-look="elegant"] #poster .wxc, [data-look="elegant"] #poster .wxpause, [data-look="elegant"] #poster .wxfx { display: none !important; }
+/* laid out in elegant too (hidden), so the weather layer always has a drawing to measure */
+@media (max-width: 700px) { #poster .wxpause { top: auto; bottom: 8px; } }
+[data-look="fun"] .lede { color: var(--ink); }
+[data-look="fun"] .btn, [data-look="fun"] .wall, [data-look="fun"] .card, [data-look="fun"] .tile, [data-look="fun"] .subs a, [data-look="fun"] .find input,
+[data-look="fun"] input.t, [data-look="fun"] select.t, [data-look="fun"] .who select, [data-look="fun"] .seg label, [data-look="fun"] .chips button,
+[data-look="fun"] .wall .lockline { border-radius: 0; }
+[data-look="fun"] .btn { font-weight: 700; font-size: 19px; }   /* (second review) as the front page's red buttons: large text, so white on the poster red reads (AA) */
+[data-look="fun"] .btn.ghost { border: 2px solid var(--ink); }
+[data-look="fun"] .wall, [data-look="fun"] .card, [data-look="fun"] .subs a, [data-look="fun"] .seg label, [data-look="fun"] .chips button { border: 2px solid var(--ink); }
+[data-look="fun"] .card.soft, [data-look="fun"] .wall .lockline { border: 2px dashed var(--ink); }
+[data-look="fun"] .subs a, [data-look="fun"] .card, [data-look="fun"] .tile { background: #FFFFFF; }
+[data-look="fun"] .find input, [data-look="fun"] input.t, [data-look="fun"] select.t, [data-look="fun"] .who select { background: #FFFFFF; color: var(--ink); border: 2px solid var(--ink); }
+[data-look="fun"] .seg label, [data-look="fun"] .chips button { background: #FFFFFF; }
+[data-look="fun"] .chips button[aria-pressed="true"] { background: var(--ink); color: #FFF6E0; }
+[data-look="fun"] table.t th, [data-look="fun"] table.t td { border-bottom-color: #E3D7B5; }
+[data-look="fun"] footer.band { background: #0B2A3A; color: #FFF6E0; padding-top: clamp(22px, 4vw, 44px); margin-top: 24px; }
+[data-look="fun"] footer.band a { color: inherit; }
+[data-look="fun"] .pw { display: block; height: 30px; width: auto; margin: 0 0 10px; }
+.pw-a { display: none; }
+.mg-a { display: block; }
+[data-look="fun"] .mg-a { display: none; }
+html { scroll-padding-top: 56px; }
+@media print { .pin { display: none !important; } }
+[data-look="fun"] .pw-a { display: block; width: max-content; }
+
+/* this page */
+.page { max-width: 34em; margin: 0; }
+#intro { margin: 0 0 20px; }
+#intro .lede, #suDone .lede { margin: 10px 0 0; }
+#suDone .lede { margin-bottom: 20px; }
+#suDone h1:focus { outline: none; }
+.wall h2 { margin-bottom: 8px; }
+a.btn { display: inline-flex; align-items: center; text-decoration: none; }
+.fine { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
+.bub { max-width: 21em; margin: 6px 0 0; padding: 12px 16px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); font: 16px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+.bub u { color: inherit; }
+#sample { margin: 26px 0 0; }
+[data-look="fun"] .band.top-band { background: #8ADBE6; }
+[data-look="fun"] .top-band .small, [data-look="fun"] .top-band .inv a { color: var(--ink); }
+[data-look="fun"] .bub { border: 2px solid var(--ink); }
+[data-look="fun"] .top-band .lede { color: var(--ink); }
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap band" style="padding-top:12px;padding-bottom:12px">
+  <div class="hd-brand"><a class="mg-a" href="https://mcguire.co.nz/" target="_blank" rel="noopener" aria-label="McGuire Real Estate (opens in a new tab)"><img class="logo lt" src="https://packages.dunnerstunner.co.nz/onboarding/src/logo-light.png" alt="" width="150" height="30"><img class="logo dk" src="https://packages.dunnerstunner.co.nz/onboarding/src/logo-dark.png" alt="" width="150" height="30"></a><a class="wmk" href="https://dunnerstunner.co.nz/" target="_blank" rel="noopener" data-look-link aria-label="dunnerstunner (opens in a new tab)">dunnerstunner</a></div>
+  <div class="bar-r">
+    <button type="button" class="mood-btn" data-look-btn><span class="lk-fun">Less fun please</span><span class="lk-el">More fun please</span></button>
+  </div>
+</div></header>
+<main class="band top-band" id="main"><div class="wrap"><div class="page">
+  <div id="intro"><h1 id="h1">Know the moment a home sells near you</h1>
+  <p class="lede" id="line">A short text when a home sells in the suburbs you choose, with a link to see the home and its price.</p></div>
+  <div class="wall" id="box"><p class="busy" style="padding:0">Loading the suburbs…</p><noscript><p>This page needs JavaScript turned on to work.</p></noscript></div>
+  <div id="sample"><p class="small" style="margin:0">What a text looks like</p>
+    <p class="bub">Just sold in <span id="eg">Roslyn</span>: 12 Sample Street. See the home and its price: <u>(your link)</u> Tim McGuire, McGuire Real Estate. Reply STOP to end.</p></div>
+  <p class="small inv" id="askTim" hidden></p>
+</div></div></main>
+<footer class="band" style="padding-top:22px"><div class="wrap"><a class="pw-a" href="https://mcguire.co.nz/" target="_blank" rel="noopener" aria-label="Powered by McGuire Real Estate (opens in a new tab)"><svg class="pw" aria-label="Powered by McGuire Real Estate" viewBox="0 0 106.67 19.66" role="img"><path transform="translate(-0.47 11.4)" d="M0.465 0.000V-4.321H1.800Q2.511 -4.321 2.881 -4.011Q3.251 -3.700 3.251 -3.090Q3.251 -2.480 2.877 -2.158Q2.504 -1.835 1.800 -1.835H1.090V0.000ZM1.090 -2.396H1.736Q2.153 -2.396 2.386 -2.559Q2.620 -2.723 2.620 -3.083Q2.620 -3.435 2.394 -3.595Q2.168 -3.756 1.736 -3.756H1.090ZM5.240 0.053Q4.807 0.053 4.466 -0.149Q4.124 -0.352 3.930 -0.712Q3.735 -1.072 3.735 -1.532Q3.735 -1.991 3.927 -2.349Q4.119 -2.706 4.461 -2.908Q4.803 -3.110 5.240 -3.110Q5.678 -3.110 6.014 -2.908Q6.350 -2.706 6.545 -2.349Q6.739 -1.991 6.739 -1.531Q6.739 -1.073 6.545 -0.715Q6.351 -0.357 6.012 -0.152Q5.673 0.053 5.240 0.053ZM5.241 -0.482Q5.514 -0.482 5.714 -0.612Q5.914 -0.742 6.022 -0.978Q6.131 -1.214 6.131 -1.532Q6.131 -1.855 6.022 -2.090Q5.914 -2.325 5.714 -2.452Q5.514 -2.579 5.241 -2.579Q4.961 -2.579 4.759 -2.450Q4.557 -2.320 4.448 -2.088Q4.339 -1.855 4.339 -1.532Q4.339 -1.214 4.448 -0.978Q4.557 -0.742 4.759 -0.612Q4.961 -0.482 5.241 -0.482ZM8.091 0.000 7.173 -3.057H7.818L8.402 -0.923L9.076 -3.057H9.605L10.278 -0.935L10.869 -3.057H11.515L10.591 0.000H10.039L9.343 -2.205L8.650 0.000ZM13.407 0.053Q13.035 0.053 12.760 -0.070Q12.484 -0.193 12.306 -0.412Q12.127 -0.631 12.039 -0.913Q11.950 -1.195 11.950 -1.508Q11.950 -1.818 12.036 -2.106Q12.122 -2.393 12.294 -2.619Q12.466 -2.845 12.732 -2.977Q12.998 -3.110 13.357 -3.110Q13.712 -3.110 13.972 -2.989Q14.233 -2.868 14.401 -2.656Q14.569 -2.444 14.652 -2.176Q14.735 -1.908 14.735 -1.614Q14.735 -1.582 14.732 -1.497Q14.729 -1.411 14.716 -1.337H12.554Q12.576 -0.930 12.809 -0.709Q13.041 -0.489 13.424 -0.489Q13.682 -0.489 13.888 -0.574Q14.094 -0.658 14.267 -0.839L14.639 -0.450Q14.457 -0.274 14.269 -0.163Q14.080 -0.052 13.873 0.001Q13.665 0.053 13.407 0.053ZM14.135 -1.643Q14.147 -1.693 14.151 -1.742Q14.156 -1.792 14.156 -1.840Q14.156 -1.983 14.105 -2.120Q14.054 -2.257 13.957 -2.366Q13.859 -2.475 13.713 -2.539Q13.567 -2.603 13.371 -2.603Q13.117 -2.603 12.938 -2.489Q12.758 -2.375 12.662 -2.190Q12.565 -2.005 12.546 -1.787H14.336ZM15.440 0.000V-3.057H16.051V-2.234L15.919 -2.210Q15.955 -2.480 16.112 -2.682Q16.269 -2.884 16.485 -2.997Q16.702 -3.110 16.914 -3.110Q17.060 -3.110 17.193 -3.076Q17.327 -3.042 17.468 -2.961L17.170 -2.416Q17.098 -2.454 16.994 -2.481Q16.890 -2.507 16.793 -2.507Q16.653 -2.507 16.517 -2.455Q16.382 -2.403 16.273 -2.293Q16.165 -2.184 16.106 -2.001Q16.080 -1.915 16.065 -1.776Q16.049 -1.638 16.049 -1.393V0.000ZM19.315 0.053Q18.943 0.053 18.668 -0.070Q18.393 -0.193 18.214 -0.412Q18.036 -0.631 17.947 -0.913Q17.858 -1.195 17.858 -1.508Q17.858 -1.818 17.945 -2.106Q18.031 -2.393 18.203 -2.619Q18.374 -2.845 18.640 -2.977Q18.906 -3.110 19.266 -3.110Q19.621 -3.110 19.881 -2.989Q20.141 -2.868 20.309 -2.656Q20.477 -2.444 20.560 -2.176Q20.644 -1.908 20.644 -1.614Q20.644 -1.582 20.640 -1.497Q20.637 -1.411 20.625 -1.337H18.462Q18.485 -0.930 18.717 -0.709Q18.950 -0.489 19.333 -0.489Q19.591 -0.489 19.797 -0.574Q20.002 -0.658 20.176 -0.839L20.548 -0.450Q20.366 -0.274 20.177 -0.163Q19.989 -0.052 19.781 0.001Q19.573 0.053 19.315 0.053ZM20.043 -1.643Q20.056 -1.693 20.060 -1.742Q20.064 -1.792 20.064 -1.840Q20.064 -1.983 20.014 -2.120Q19.963 -2.257 19.865 -2.366Q19.768 -2.475 19.622 -2.539Q19.475 -2.603 19.280 -2.603Q19.025 -2.603 18.846 -2.489Q18.667 -2.375 18.570 -2.190Q18.474 -2.005 18.455 -1.787H20.244ZM22.567 0.053Q22.155 0.053 21.849 -0.154Q21.543 -0.362 21.374 -0.722Q21.206 -1.083 21.206 -1.531Q21.206 -2.021 21.389 -2.375Q21.571 -2.728 21.881 -2.919Q22.191 -3.110 22.567 -3.110Q22.843 -3.110 23.068 -3.000Q23.292 -2.889 23.448 -2.691Q23.605 -2.492 23.664 -2.226L23.512 -2.174V-4.321H24.114V0.000H23.512V-0.880L23.689 -0.873Q23.610 -0.574 23.447 -0.367Q23.285 -0.160 23.061 -0.053Q22.837 0.053 22.567 0.053ZM22.694 -0.505Q22.956 -0.505 23.151 -0.634Q23.347 -0.764 23.455 -0.996Q23.564 -1.228 23.564 -1.531Q23.564 -1.835 23.455 -2.066Q23.347 -2.298 23.151 -2.427Q22.956 -2.557 22.694 -2.557Q22.434 -2.557 22.236 -2.428Q22.037 -2.299 21.926 -2.068Q21.815 -1.836 21.815 -1.531Q21.815 -1.226 21.926 -0.994Q22.037 -0.763 22.236 -0.634Q22.434 -0.505 22.694 -0.505ZM28.123 0.053Q27.853 0.053 27.627 -0.053Q27.400 -0.160 27.241 -0.367Q27.082 -0.574 27.001 -0.873L27.178 -0.880V0.000H26.576V-4.321H27.178V-2.174L27.026 -2.216Q27.090 -2.482 27.244 -2.683Q27.398 -2.884 27.623 -2.997Q27.848 -3.110 28.123 -3.110Q28.500 -3.110 28.810 -2.919Q29.119 -2.728 29.301 -2.375Q29.483 -2.021 29.483 -1.531Q29.483 -1.083 29.315 -0.722Q29.147 -0.362 28.841 -0.154Q28.535 0.053 28.123 0.053ZM27.995 -0.505Q28.257 -0.505 28.455 -0.634Q28.653 -0.763 28.764 -0.994Q28.875 -1.226 28.875 -1.531Q28.875 -1.836 28.764 -2.068Q28.653 -2.299 28.455 -2.428Q28.257 -2.557 27.995 -2.557Q27.735 -2.557 27.539 -2.427Q27.343 -2.298 27.235 -2.066Q27.126 -1.835 27.126 -1.531Q27.126 -1.228 27.235 -0.996Q27.343 -0.764 27.539 -0.634Q27.735 -0.505 27.995 -0.505ZM30.475 1.260 31.071 -0.177 29.893 -3.057H30.559L31.393 -0.785L32.236 -3.057H32.893L31.134 1.260Z" fill="#FFF6E0"/><g transform="translate(35.94 -1.60)"><circle cx="10.23" cy="11.43" r="9.45" fill="#fff"/><path d="M14.148 7.059C13.438 7.059 12.828 6.562 12.828 5.801C12.828 5.023 13.438 4.527 14.148 4.527C14.859 4.527 15.469 5.023 15.469 5.801C15.469 6.562 14.859 7.059 14.148 7.059ZM15.148 17.082H12.699V11.816L11.938 12.844L10.664 11.02L12.855 7.895H15.148V17.082ZM10.262 15.109H10.199L7.75 11.816V17.082H5.312V7.895H7.625L11.492 13.445L10.262 15.109ZM6.312 4.527C7.027 4.527 7.633 5.023 7.633 5.801C7.633 6.562 7.027 7.059 6.312 7.059C5.602 7.059 4.992 6.562 4.992 5.801C4.992 5.023 5.602 4.527 6.312 4.527ZM10.23 1.602C4.852 1.602 0.492 6.004 0.492 11.434C0.492 16.863 4.852 21.266 10.23 21.266C15.613 21.266 19.973 16.863 19.973 11.434C19.973 6.004 15.613 1.602 10.23 1.602" fill="#CA283C" fill-rule="evenodd"/><path d="M26.945 10.968 29.476 7.39V13.109H32.007V3.14H29.632L26.913 7.203L24.21 3.14H21.804V13.109H24.335V7.39L26.882 10.968H26.945ZM26.945 10.968M32.402 9.453C32.402 11.812 34.012 13.265 36.184 13.265C36.918 13.265 37.606 13.125 38.121 12.75V10.609C37.652 10.953 37.152 11.125 36.559 11.125C35.637 11.125 34.887 10.562 34.887 9.453C34.887 8.359 35.637 7.781 36.559 7.781C37.152 7.781 37.652 7.968 38.121 8.296V6.156C37.606 5.781 36.918 5.64 36.184 5.64C34.012 5.64 32.402 7.109 32.402 9.453ZM32.402 9.453M43.672 10.953C42.172 10.953 41.156 9.843 41.156 8.156C41.156 6.437 42.281 5.375 43.844 5.375C45.062 5.375 45.953 5.734 46.719 6.296V3.765C45.984 3.281 44.953 2.984 43.844 2.984C40.719 2.984 38.578 5.031 38.578 8.156C38.578 11.156 40.5 13.265 43.594 13.265C44.969 13.265 46.234 12.859 47.234 11.937V7.546H43.515V9.625H44.953V10.593C44.625 10.843 44.187 10.953 43.672 10.953ZM43.672 10.953M54.788 5.796H52.272V10.234C52.131 10.734 51.694 11.046 51.241 11.046C50.584 11.046 50.303 10.609 50.303 10V5.796H47.788V10.593C47.788 12.218 48.741 13.265 50.334 13.265C51.147 13.265 51.881 12.937 52.272 12.468V13.109H54.788V5.796ZM54.788 5.796M58.024 5.796H55.493V13.109H58.024V5.796ZM58.196 3.828C58.196 2.984 57.54 2.437 56.774 2.437C55.993 2.437 55.336 2.984 55.336 3.828C55.336 4.656 55.993 5.187 56.774 5.187C57.54 5.187 58.196 4.656 58.196 3.828ZM58.196 3.828M63.601 5.765C63.492 5.703 63.242 5.64 62.914 5.64C62.195 5.64 61.633 5.968 61.273 6.453V5.796H58.742V13.109H61.273V8.828C61.398 8.296 61.867 8 62.554 8C62.961 8 63.304 8.062 63.601 8.218V5.765ZM63.601 5.765M70.711 10.046V9.296C70.711 7.125 69.57 5.64 67.32 5.64C65.32 5.64 63.82 7.218 63.82 9.5C63.82 11.859 65.383 13.265 67.711 13.265C68.758 13.265 69.633 13.046 70.195 12.625V10.687C69.477 11.125 68.883 11.281 68.117 11.281C67.18 11.281 66.461 10.921 66.258 10.046H70.711ZM67.414 7.578C68.024 7.578 68.399 8 68.461 8.609H66.289C66.461 7.953 66.867 7.578 67.414 7.578ZM67.414 7.578M38.386 18.397 39.464 19.991H39.808L38.714 18.382C39.277 18.304 39.636 17.96 39.636 17.382C39.636 16.726 39.183 16.366 38.48 16.366H37.245V19.991H37.542V18.397H38.386ZM37.542 16.632H38.464C39.011 16.632 39.339 16.897 39.339 17.382C39.339 17.851 39.011 18.132 38.464 18.132H37.542V16.632ZM37.542 16.632M40.688 16.366V19.991H42.906V19.71H40.969V18.257H42.719V17.976H40.969V16.647H42.906V16.366H40.688ZM40.688 16.366M45.009 16.366 43.603 19.991H43.9L44.353 18.804H45.947L46.415 19.991H46.712L45.29 16.366H45.009ZM45.15 16.757 45.837 18.522H44.462L45.15 16.757ZM45.15 16.757M47.549 19.991H49.783V19.71H47.846V16.366H47.549V19.991ZM47.549 19.991M52.247 16.366V19.991H54.466V19.71H52.528V18.257H54.278V17.976H52.528V16.647H54.466V16.366H52.247ZM52.247 16.366M55.256 19.679C55.491 19.897 55.881 20.038 56.366 20.038C57.022 20.038 57.491 19.663 57.491 19.085C57.491 18.616 57.256 18.351 56.725 18.132L56.178 17.882C55.787 17.741 55.553 17.585 55.553 17.226C55.553 16.804 55.897 16.585 56.35 16.585C56.756 16.585 57.069 16.726 57.35 16.96V16.616C57.084 16.429 56.709 16.319 56.35 16.319C55.756 16.319 55.256 16.616 55.256 17.226C55.256 17.788 55.662 18.007 56.037 18.163L56.553 18.382C56.991 18.569 57.194 18.726 57.194 19.085C57.194 19.507 56.881 19.772 56.366 19.772C55.944 19.772 55.6 19.647 55.256 19.335V19.679ZM55.256 19.679M58.149 16.647H59.446V19.991H59.743V16.647H61.071V16.366H58.149V16.647ZM58.149 16.647M62.74 16.366 61.334 19.991H61.631L62.084 18.804H63.677L64.146 19.991H64.443L63.021 16.366H62.74ZM62.881 16.757 63.568 18.522H62.193L62.881 16.757ZM62.881 16.757M64.712 16.647H66.009V19.991H66.306V16.647H67.634V16.366H64.712V16.647ZM64.712 16.647M68.511 16.366V19.991H70.73V19.71H68.793V18.257H70.543V17.976H68.793V16.647H70.73V16.366H68.511ZM68.511 16.366" fill="#FFF6E0"/></g></svg></a><div id="foot">Free, from Tim McGuire, McGuire Real Estate Limited.</div></div></footer>
+<script>
+window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sales-report', key: 'sb_publishable_luFnpeEPhaXWotpQiwVcVw_Yhkii6-1' };
+// The sale texts' own form (078, onboarding/TEXT-SIGNUP-PLAN.md), built by build.py into the Dunedin Sales Report and the sale texts' page
+// (sale-texts/). window.TXF holds
+//   what both pages use: the calls to the sales-report edge function, where someone came in (?from=), the kept link, names and
+//     mobiles as the door reads them, what a refusal says, the suburbs, the form stamp;
+//   picker: 077's suburb picker, used by the report's card and by
+//   signup: the sign-up form and "Check your phone", used by the page and by the panel on the public report.
+window.TXF = (function () {
+  'use strict';
+  const C = window.SR_CONF || {}, $ = id => document.getElementById(id);
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const KEY = 'mreSalesReport';
+  const kept = { get() { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } }, set(v) { try { if (v) localStorage.setItem(KEY, v); else localStorage.removeItem(KEY); } catch (e) { } } };
+  // where they came in: the tag on the link, kept for this visit so a suburb link (or a reload) keeps it
+  let from = (new URLSearchParams(location.search).get('from') || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 30);
+  try { if (from) sessionStorage.setItem('mreSalesFrom', from); else from = sessionStorage.getItem('mreSalesFrom') || ''; } catch (e) { }
+  const via = /^print/.test(from) ? 'print' : 'online', tag = from === 'print' || from === 'online' ? '' : from;
+
+  async function call(body) {
+    try {
+      const r = await fetch(C.fn, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: C.key }, body: JSON.stringify(body) });
+      let j = null; try { j = await r.json(); } catch (_) { }
+      return j && typeof j === 'object' ? j : { ok: false, reason: 'network' };
+    } catch (_) { return { ok: false, reason: 'network' }; }
+  }
+  // a name as a phone types it: curly apostrophes, other hyphens and a non-breaking space made plain (the database does the same)
+  const cleanName = v => String(v || '').replace(/[\u2019\u2018\u02BC]/g, "'").replace(/[\u2010\u2011\u2013]/g, '-').replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim();
+  const NAME_OK = /^\p{L}[\p{L} .'-]{0,59}$/u;
+  // (071) each name at least 2 letters (letters counted, not characters), as the door and the database count them
+  const letters = v => (String(v).match(/\p{L}/gu) || []).length;
+  // what is wrong with these two names, or nothing
+  const nameMiss = (a, b) => !a || !b ? 'Please add your first and last name' : !NAME_OK.test(a) || !NAME_OK.test(b) ? 'Please check your name: letters only'
+    : letters(a) < 2 || letters(b) < 2 ? 'Please write your first and last name in full' : '';
+  // (071) looks like initials (a soft check, asked once a send): two or three capitals and no lower case ("TJ", "A J B"), or a full stop
+  const initials = v => /^\p{Lu}{2,3}$/u.test(String(v).replace(/ /g, '')) || String(v).includes('.');
+  // (071) a NZ mobile, as the door and the database read one: 02x with 7 to 9 more digits, or +642...
+  const nzMobile = v => { const d = String(v).replace(/[ ().-]/g, ''); return /^[0-9 +().-]{1,20}$/.test(String(v)) && (/^02[0-9]{7,9}$/.test(d) || /^\+642[0-9]{7,9}$/.test(d)); };
+  const MOBILE_BAD = 'Please check your mobile number (a New Zealand mobile, for example 021 123 4567)';
+  // (078) what a door that doesn't have an action yet answers (this page can be up before it): never said to anyone
+  const OLD_DOOR = 'Bad request';
+  const sorry = j => j && j.error && j.error !== OLD_DOOR ? j.error : ({ error: 'Something went wrong. Please try again.', busy_network: 'There have been a lot of requests from your network just now. Please try again in a few minutes.',
+    busy_site: 'The report is very busy just now. Please try again later today.',
+    off: 'Texts are not available just now.', too_many_emails: 'That\'s the most we send in a day. Check your inbox and your spam folder, or try again tomorrow.', too_many_texts: 'That is a lot of changes for one day. Please try again tomorrow.',
+    texted_today: 'We can only text a number once a day. Please try again tomorrow.', number_stopped: 'That number has asked us to stop texting it.', phone_only: 'This link can\'t turn texts back on.', busy_texts: 'Texts are very busy just now. Please try again tomorrow.', busy: 'That didn\'t go through because it was busy for a moment. Please try again.', network: 'We couldn\'t reach the report. Check your connection and try again.' }[j && j.reason] || 'Something went wrong. Please try again in a minute.');
+
+  // Tim's public phone and email, as he keeps them (About and contact: off means off), in one phrase; nothing when both are off
+  const reach = c => [c && c.phone ? `call or text <a href="tel:${esc(String(c.phone).replace(/[^0-9+]/g, ''))}">${esc(c.phone)}</a>` : '', c && c.email ? `email <a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : ''].filter(Boolean).join(', or ');
+
+  const PAUSED = 'Texts are paused just now, so nothing was sent and nothing was kept.';   // (078) the door said "off" when they tapped
+
+  // the form stamp from "open": a page left open more than 12 hours asks for a fresh one first (the door takes one up to a day old).
+  // The door also turns away a form sent under 3 seconds after its stamp was given out (a robot's speed), and a phone's autofill can
+  // be that quick, so the form always waits until at least 3.5 seconds have passed since its stamp arrived.
+  let stamp = '', stampAt = 0;
+  const setStamp = s => { if (s) { stamp = s; stampAt = Date.now(); } };
+  async function freshStamp() {
+    if (!(stamp && Date.now() - stampAt < 12 * 3600e3)) { const j = await call({ action: 'open' }); if (j && j.ok === true) setStamp(j.stamp); }
+    const wait = stampAt + 3500 - Date.now();
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
+    return stamp;
+  }
+
+  /* ───────── the suburbs (one entry per suburb, or per area that opens as one) ───────── */
+  // names: the suburbs with a sale; each entry has its name, the suburbs in it and the note that lists them
+  function entries(groups, names) {
+    groups = (groups || []).filter(g => g && g.name && Array.isArray(g.suburbs) && g.suburbs.length);
+    const inGroup = new Set(groups.flatMap(g => g.suburbs)), has = new Set(names);
+    return groups.filter(g => g.suburbs.some(s => has.has(s))).map(g => ({ name: g.name, note: g.suburbs.join(', '), subs: g.suburbs, slug: slug(g.name) }))
+      .concat(names.filter(n => !inGroup.has(n)).map(n => ({ name: n, subs: [n], slug: slug(n) }))).sort((a, b) => a.name.localeCompare(b.name));
+  }
+  const plainWords = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();   // "maori" finds a name with a macron
+  const findWords = e => plainWords(e.name + ' ' + e.subs.join(' ') + (e.name.startsWith('Saint ') ? ' st ' + e.name.slice(6) : ''));   // "st clair" finds Saint Clair
+  const andList = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+
+  /* ───────── (077) the picker ───────── */
+  // E: the entries; pick: the names chosen; open: the list is open (in the report's card it always is with none chosen). form: the sign-up
+  // form's way: with none chosen it says how many they may choose, the find box is always there, and the list opens when it is tapped, so
+  // the form stays short. It gives its html, and wire(set, keep): a tick or a chip changes only what is chosen here, by set(next, open),
+  // which draws the card or form again; keep() first keeps what is typed. Nothing is ever sent from here.
+  function picker(E, pick, open, form) {
+    const box = E.length > 15, tuck = !!form && box && !open, listOpen = open || !pick.length || !!form;
+    const html = `<div role="group" aria-labelledby="txSubH"><div class="tx-top"><span class="f" id="txSubH">Your suburbs</span><span class="small" id="txN">${pick.length || !form ? pick.length + ' chosen' : 'Choose as many as you like'}${pick.length > 1 ? ' <button class="linkbtn" type="button" id="txClear">Clear</button>' : ''}</span></div>
+      ${pick.length ? `<div class="chips tx-got" id="txGot">${pick.map(n => `<button type="button" data-off="${esc(n)}" aria-label="${esc('Take off ' + n)}">${esc(n)}<span class="x" aria-hidden="true">×</span></button>`).join('')}</div>` : ''}
+      ${listOpen ? `${box ? '<input class="t" id="txFind" type="search" aria-label="Find a suburb" placeholder="Find a suburb" autocomplete="off">' : ''}
+        <ul class="tx-list" id="txList"${tuck ? ' hidden' : ''}>${E.map(e => `<li data-n="${esc(findWords(e))}"><label><input type="checkbox" value="${esc(e.name)}"${pick.includes(e.name) ? ' checked' : ''}>${esc(e.name)}</label></li>`).join('')}</ul><p class="small" id="txNone" hidden>No suburb matches that.</p>`
+        : '<button class="linkbtn" type="button" id="txAdd">Add more suburbs</button>'}</div>`;
+    const wire = (set, keep) => {
+      const find = () => { const v = plainWords($('txFind').value.trim()); let n = 0; $('txList').querySelectorAll('li').forEach(li => { const ok = !v || li.dataset.n.includes(v); li.hidden = !ok; n += ok; }); $('txNone').hidden = n > 0; };
+      const redraw = (next, openNow, focus, ticked) => { keep(); const l = $('txList'), at = l ? l.scrollTop : 0, top = l ? l.getBoundingClientRect().top : null, q = $('txFind') ? $('txFind').value : '', got = $('txGot') ? $('txGot').scrollTop : 0, more = next.length > pick.length; set(next, openNow);
+        if ($('txGot')) $('txGot').scrollTop = more ? $('txGot').scrollHeight : got;   // (second review) one added is in view; one taken off leaves the rest where they were
+        if ($('txFind') && q) { $('txFind').value = q; find(); } if ($('txList')) { $('txList').scrollTop = at;
+          // (review) the chosen ones above it may take one more line or one less: the page moves with it, so the list stays under the thumb
+          if (top != null && ticked) window.scrollBy(0, $('txList').getBoundingClientRect().top - top); }
+        if (focus) { const f = focus(); if (f) f.focus({ preventScroll: true }); } };
+      if (tuck) $('txFind').addEventListener('focus', () => { open = true; $('txList').hidden = false; });
+      const first = () => $('txFind') || $('txList').querySelector('input');
+      if ($('txFind')) $('txFind').addEventListener('input', find);
+      if ($('txList')) $('txList').addEventListener('change', ev => { const n = ev.target.value;
+        redraw(ev.target.checked ? pick.concat(n) : pick.filter(x => x !== n), true, () => $('txList').querySelector(`input[value="${CSS.escape(n)}"]`), true); });
+      if ($('txGot')) $('txGot').addEventListener('click', ev => { const b = ev.target.closest('button[data-off]'); if (!b) return; const i = pick.indexOf(b.dataset.off); redraw(pick.filter(x => x !== b.dataset.off), open, () => { const bs = document.querySelectorAll('#txGot button'); return bs[Math.min(i, bs.length - 1)] || first(); }); });
+      if ($('txClear')) $('txClear').addEventListener('click', () => redraw([], open, first));
+      if ($('txAdd')) $('txAdd').addEventListener('click', () => redraw(pick, true, first));
+    };
+    return { html, wire };
+  }
+
+  /* ───────── (078) the sign-up form ───────── */
+  // box: where it goes. o: E the entries, ask the words, panel (the panel on the public report; the page has its own heading), contact
+  // (Tim's name and phone), off() the door says texts are paused, sent(yes) "Check your phone" is showing, or the form is back.
+  function signup(box, o) {
+    const S = { pick: [], open: false, first: '', last: '', mobile: '', touched: false, done: null };
+    const tim = (o.contact && o.contact.name) || 'Tim McGuire', tel = o.contact && o.contact.phone ? `call or text ${esc(tim.split(' ')[0])} on <a href="tel:${esc(String(o.contact.phone).replace(/[^0-9+]/g, ''))}">${esc(o.contact.phone)}</a>` : `get in touch with ${esc(tim.split(' ')[0])}`;
+    const keep = () => { if (!$('suForm')) return; S.first = $('suFn').value; S.last = $('suLn').value; S.mobile = $('txMo').value; };
+    let nameOk = '';
+    function form(msg) {
+      const p = picker(o.E, S.pick, S.open, true);
+      box.innerHTML = `${o.panel ? `<h2>${esc(o.ask.heading)}</h2><p>${esc(o.ask.line)}</p>` : ''}
+        <form id="suForm" novalidate>${p.html}
+        <div class="split"><div><label class="f" for="suFn">First name</label><input class="t" id="suFn" autocomplete="given-name" required maxlength="60" value="${esc(S.first)}"></div>
+        <div><label class="f" for="suLn">Last name</label><input class="t" id="suLn" autocomplete="family-name" required maxlength="60" value="${esc(S.last)}"></div></div>
+        <label class="f" for="txMo">Your mobile</label><input class="t" id="txMo" type="tel" autocomplete="tel" inputmode="tel" required maxlength="20" placeholder="021 123 4567" value="${esc(S.mobile)}">
+        <div class="hp" aria-hidden="true"><label for="suWeb">Leave this empty</label><input type="text" id="suWeb" tabindex="-1" autocomplete="off"></div>
+        <p class="err" id="suErr" role="alert"${msg ? '' : ' hidden'}>${esc(msg || '')}</p>
+        <div class="ask" id="suAsk" hidden><p id="suQ"></p><div class="row"><button class="btn ghost" type="button" id="suFix">Fix my name</button><button class="btn" type="button" id="suYes">Yes, that's my name</button></div></div>
+        <button class="btn" type="submit" id="suGo" style="width:100%;margin-top:14px">${esc(o.ask.button)}</button>
+        <p class="fine">${esc(o.ask.words)}</p>
+        <p class="fine">${esc(tim)} at McGuire Real Estate keeps your details to send you these texts, and may call you to follow up. Each text has a link to the home and its price.</p></form>`;
+      p.wire((next, open) => { S.pick = next; S.open = open; S.touched = true; form(); }, keep);
+      $('suForm').addEventListener('submit', ev => { ev.preventDefault(); send(); });
+      $('suFix').addEventListener('click', () => { $('suAsk').hidden = true; $('suFn').focus(); });
+      $('suYes').addEventListener('click', () => { nameOk = cleanName($('suFn').value) + '\n' + cleanName($('suLn').value); $('suAsk').hidden = true; send(); });
+    }
+    async function send() {
+      keep();
+      const v = { first: cleanName(S.first), last: cleanName(S.last), mobile: S.mobile.trim() }, err = $('suErr'), go = $('suGo');
+      const bad = (m, id) => { err.textContent = m; err.hidden = false; const f = id && $(id); if (f) f.focus(); };
+      $('suAsk').hidden = true;
+      if (!S.pick.length) return bad('Please choose at least one suburb.', $('txFind') ? 'txFind' : '');
+      const miss = nameMiss(v.first, v.last); if (miss) return bad(miss, letters(v.first) < 2 || !NAME_OK.test(v.first) ? 'suFn' : 'suLn');
+      if (!nzMobile(v.mobile)) return bad(MOBILE_BAD, 'txMo');
+      err.hidden = true;
+      if ((initials(v.first) || initials(v.last)) && nameOk !== v.first + '\n' + v.last) {
+        $('suQ').innerHTML = `<b>Just checking: is "${esc(v.first + ' ' + v.last)}" your full name?</b>`;
+        $('suAsk').hidden = false; $('suYes').focus(); return;
+      }
+      nameOk = '';
+      const web = $('suWeb').value, picked = S.pick.slice();
+      go.disabled = true; go.textContent = 'Sending…'; box.querySelectorAll('#suForm input, #suForm button').forEach(b => { b.disabled = true; });
+      const j = await call({ action: 'text_signup', first_name: v.first, last_name: v.last, mobile: v.mobile, suburbs: picked, via, tag, panel: !!o.panel, stamp: await freshStamp(), website: web });
+      if (j && j.ok === true) { S.done = { first: v.first, mobile: v.mobile, pick: picked, later: j.later === true }; done(); return; }
+      if (j && (j.reason === 'off' || j.error === OLD_DOOR) && o.off) return o.off();
+      form(j && j.reason === 'busy_site' ? 'We\'re very busy just now. Please try again later today.' : sorry(j));
+    }
+    // the same words whatever the number (new, waiting, on already, or stopped), so the page never says whether a number is known. The last
+    // line is there for everyone too: it helps someone whose number gets no new text (signed up lately: a first text's link works for 30 days,
+    // and another is not always sent; or stopped: none is ever sent, and no earlier link works), and tells a stranger nothing.
+    function done() {
+      const d = S.done, H = o.panel ? 'h2' : 'h1';
+      if (o.sent) o.sent(true);
+      box.innerHTML = `<div id="suDone" role="status"><${H} tabindex="-1" id="suDoneH">${d.later ? 'Your text is on its way, ' + esc(d.first) : 'Check your phone, ' + esc(d.first)}</${H}>
+        <p${o.panel ? '' : ' class="lede"'}>${d.later ? `Texts are very busy today, so yours should come to <b>${esc(d.mobile)}</b> in the morning. Tap the link in it to turn your texts on.` : `A text is on its way to <b>${esc(d.mobile)}</b>. Tap the link in it to turn your texts on.`}</p>
+        <div class="card"><p><b>Your suburbs:</b> ${esc(andList(d.pick))}</p><p class="small">Nothing more is sent until you tap it.${d.later ? '' : ' It can take a minute or two.'}</p>
+        <button class="btn ghost" type="button" id="suChange">Change my number</button></div>
+        <p class="small" style="margin:14px 0 0">Nothing there? Check the number is right. If you signed up in the last 30 days, the link in that text still works, and another may not come. If you've stopped our texts, none will come and that link is off: ${tel} to turn them back on.</p></div>`;
+      $('suChange').addEventListener('click', () => { S.done = null; form(); if (o.sent) o.sent(false); $('txMo').focus(); });
+      $('suDoneH').focus();
+    }
+    form();
+    // suggest: the suburb being looked at is chosen to start with, until they choose for themselves
+    return { suggest(name) { if (S.touched || S.done) return; const next = name ? [name] : []; if (next.join() === S.pick.join()) return; keep(); S.pick = next; form(); } };
+  }
+
+  return { esc, slug, kept, via, tag, from, call, cleanName, nameMiss, initials, nzMobile, MOBILE_BAD, PAUSED, sorry, reach, setStamp, freshStamp, entries, plainWords, findWords, andList, picker, signup };
+})();
+
+</script>
+<script>
+// The sale texts' own page (078, onboarding/TEXT-SIGNUP-PLAN.md): sale-texts/. Everything it shows and checks comes from the shared form
+// (sale-texts-form.js); the suburbs, the words, the stamp and whether texts are on come from the sales-report edge function ("open").
+// A device that already holds a link of ours is pointed to it (the texts are changed or stopped there), never a second sign-up. It may be a
+// sales report's or a sale texts' only: this page doesn't know, so it says nothing of either. Texts off or
+// held, or a door that doesn't take the sign-up yet (signup): it says so and points to the emailed report, and nothing is kept.
+(function () {
+  'use strict';
+  const X = window.TXF, esc = X.esc, $ = id => document.getElementById(id), box = $('box'), REPORT = '/sales-report/';
+  const tag = X.from ? '?from=' + encodeURIComponent(X.from) : '';   // the tag goes with them to the emailed report
+  const again = '<p><button class="btn" type="button" onclick="location.reload()">Try again</button></p>';
+  const report = words => `<p style="margin:0"><a class="btn" id="toReport" href="${esc(REPORT + tag)}" data-look-link>${esc(words)}</a></p>`;
+  const shown = html => { box.innerHTML = html; if (window.DS_LOOK && window.DS_LOOK.chosen()) { const a = $('toReport'); if (a) { const u = new URL(a.href); u.searchParams.set('look', window.DS_LOOK.chosen()); a.href = u.href; } } };
+  const paused = p => { $('sample').hidden = true; shown(`<h2>${p ? 'Texts are paused' : 'Texts are paused just now'}</h2><p>${esc(p || 'Please try again another day.')} You can still have the Dunedin Sales Report by email: every home sold in the past year, with prices.</p>${report('Email me the report')}`); };
+  async function start() {
+    if (X.kept.get()) {
+      $('sample').hidden = true;
+      shown(`<h2>You've signed up on this device already</h2><p>Open your link to turn your texts on or off, or to change your suburbs.</p>${report('Open my link')}
+        <p class="small" style="margin:12px 0 0">Not you? <button class="linkbtn" type="button" id="forget">Forget this link on this device</button></p>`);
+      $('forget').addEventListener('click', () => { X.kept.set(''); $('sample').hidden = false; box.innerHTML = '<p class="busy" style="padding:0">Loading the suburbs…</p>'; start(); });
+      return;
+    }
+    const j = await X.call({ action: 'open' });
+    if (!j || j.ok !== true) { box.innerHTML = `<p class="err" role="alert">${esc(j && j.reason === 'network' ? 'We couldn\'t load this page. Check your connection and try again.' : X.sorry(j))}</p>${again}`; return; }
+    X.setStamp(j.stamp);
+    const r = X.reach((j.look || {}).contact);   // the ways to reach Tim that are public now; none, no line
+    if (r) { $('askTim').innerHTML = `Thinking about your own home? Ask ${esc((((j.look || {}).contact || {}).name || 'Tim').split(' ')[0])} for a free appraisal: ${r}.`; $('askTim').hidden = false; }
+    const c = (j.look || {}).contact || {}, T = j.texts || {}, n = j.suburbs || {}, E = X.entries(j.groups, Object.keys(n).filter(k => +n[k] > 0));
+    $('foot').textContent = 'Free, from ' + (c.name || 'Tim McGuire') + ', McGuire Real Estate Limited' + (c.licence ? '. ' + c.licence.replace(/\.$/, '') : '') + '.';
+    if (T.on !== true || T.signup !== true || !T.ask || !T.ask.button || !E.length) return paused();
+    $('h1').textContent = T.ask.heading; $('line').textContent = T.ask.line;
+    // the example is in one of the suburbs on the list, never a real sale
+    $('eg').textContent = (E.find(e => e.name === 'Roslyn') || E[0]).name;
+    X.signup(box, { E, ask: T.ask, contact: c, off: () => paused(X.PAUSED), sent: yes => { $('intro').hidden = yes; $('sample').hidden = yes; box.classList.toggle('wall', !yes); if (yes) window.scrollTo(0, 0); } });
+  }
+  start();
+})();
+
+</script>
+</body>
+</html>

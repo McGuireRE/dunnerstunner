@@ -1375,7 +1375,7 @@ signed-record guard, trigger or existing policy changes (the rollback test check
   only), `token_hash` (SHA-256 of the link's token; the token itself is never stored: it is base64url(hmac(id, offer_settings.net_salt)),
   so the same link can be sent again), `sent_count`, `last_sent_at`, `send_error`, `opened_at`, `last_opened_at`, `open_count`,
   `contact_id`, `lead_id`, `suburbs_viewed`, the optional `address` and `timing` (soon | year | watching) with `more_at`, and
-  `call_asked_at`, `call_mailed_at`, `call_mail_error` (Tim is emailed once) and `dismissed_at` (its lead is gone; never made again).
+  `call_asked_at`, `call_mailed_at`, `call_mail_error` (Tim is emailed once for each ask; from 078 they can ask again once it is finished) and `dismissed_at` (its lead is gone; never made again).
   Names are stored plain (curly apostrophes and other hyphens made ' and -). A row never opened is deleted 30 days after its last email
   (in report_public_signup's cleanup).
 - `report_cache` (RLS on, no policies; anon and authenticated nothing): one row (id 1) with `to_on`, `built_at`, `teaser` (city figures
@@ -1397,7 +1397,7 @@ signed-record guard, trigger or existing policy changes (the rollback test check
   in the window from the cache, `consent_ask`, and `more` with address, timing, call, consent, wants and `off` when the lead is gone),
   `report_public_photos`, `report_public_more(token, net, p)` (address, timing, the market update yes (`consent`), "Ask Tim to call me":
   on an open lead that is not a file its step due now, named for the lead's `contact_id` (Tim's task on the lead, not data about the
-  sign-up's person); `call_new` once, Tim's email whatever the lead's state, with `person.step` (a step made or brought forward) and
+  sign-up's person); `call_new` once an ask (078: again once the last is finished), Tim's email whatever the lead's state, with `person.step` (a step made or brought forward) and
   `person.connected` (the lead's `connected_at` is set) so the email says which). The yes, the owner link and the goal's want go only
   to the sign-up's own person, never to the lead's person to connect with first: `report_signups.contact_id` while that record is not
   archived; when it is archived (Tim's "Same person" join archives the record it joins away), the record the join kept, found by
@@ -1731,7 +1731,7 @@ seven of 073's functions replaced with the same arguments and grants. `agent_set
 Tests: tests/timeline2-rollback.js/.sql (the live practice run reads tests/timeline2-practice.sql, built from it),
 tests/timeline-second.test.js (the functions against the mock), tests/timeline2-standin.sql (agent_set_stage, agent_end_agency, appraisal_expires_at and email_log for the stand-in).
 
-## 076_settings_where.sql (Five settings updates that now say which row, 23 December 2026; written and tested on the local stand-in to 071 only, NOT applied)
+## 076_settings_where.sql (Five settings updates that now say which row, 23 December 2026; applied to live 23 December 2026)
 Functions only, no table, column or stored row. 075 is another job's. Supabase loads the safeupdate extension for every call through the
 site's API: an UPDATE or DELETE with no WHERE is refused there ("UPDATE requires a WHERE clause"), inside a security definer function
 too, but not in the SQL editor, a migration or a practice run. `report_texts_replies_state` (071, 'clean' and 'starved'),
@@ -1741,7 +1741,7 @@ the three offer settings save. RULE: every UPDATE and DELETE in a function has a
 Tests: tests/sql-where.test.js (every function's newest body), tests/settings-where-rollback.js/.sql (the live practice run reads
 tests/settings-where-practice.sql, built from it).
 
-## 077_texts_suburbs.sql (Sale alert texts: a confirmation first, no price, several suburbs, 23 December 2026; written and tested on the local stand-in to 071 and 076 only, NOT applied)
+## 077_texts_suburbs.sql (Sale alert texts: a confirmation first, no price, several suburbs, 23 December 2026; applied to live 23 December 2026, 8:36pm NZDT, version 20261223073118)
 - `report_texts.suburbs text[]`: every suburb entry chosen, in order; `suburb` stays and is always the first (check `report_texts_suburbs_check`
   keeps them in step: write both). Both may hold an area's whole name (120). `text_log.lands`: the suburb a text's link opens the report on.
 - New, called only by other functions: `report_text_subs_all`, `report_text_hit`, `report_text_names`, `report_text_confirm` (the first text: the
@@ -1756,3 +1756,70 @@ tests/settings-where-practice.sql, built from it).
   second sign-up's mark moved on by the first one's text) is gone.
 Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/texts-suburbs-practice.sql, built from it; `--all-of-071` runs
 071's whole rollback test with 077 on top, local only), tests/sales-report.test.js, sales-report-texts-fn.test.js, sales-report-leads.test.js.
+
+## 078_text_signup.sql (The sale texts' own sign-up: a name and a mobile, no email; one home per link, and the full report by email; 23 December 2026; written and tested on the local stand-in to 077 only, NOT applied)
+- `report_signups.way_in`: `report` (the emailed report, every sign-up before 078), `texts_page` (/sale-texts/), `texts_panel` (the panel on
+  the public report). `via` (print, online) is as it was. `report_signups.email` MAY BE EMPTY, only with a mobile and one of the two new ways
+  in (check `report_signups_reach_check`): every reader must allow for none. One a mobile among those that have proven no email either
+  (`report_signups_mobile_no_email`). To ask "has this sign-up an email?", ask `report_signup_wall`, never `email is null`: one that proved an
+  email another sign-up holds has `email` empty.
+- `report_public_text_signup` (service role only; the door's `text_signup`): the guards, the sign-up, its 'sold' request (waiting) and the
+  first text (077's `report_text_confirm`), in one step. An anonymous form never changes anything on record and its answer is the same for
+  every number: the table at the top of the migration says what happens for a new, waiting, on or stopped number. A number still waiting gets
+  one more first text once the last is a day old, at most 3 in 30 days (`report_text_first_ok`, asked by the morning's run too). A number
+  already on gets at most one text in 7 days with its own link (`report_text_already`, purpose `report_again`; `text_log_result` leaves the
+  request alone for it).
+- `report_call_open` (078): `report_signups.call_asked_at` is the LAST ask to be called, and counts while the lead's step made no later than it
+  is open (on an open lead that is not a file), or for 14 days with no such step; ticked done, it is finished and they can ask again (a new
+  time, step and email; `call_mailed_at` and `call_mail_error` are about that last ask). `more.call` on every page is this, not the time.
+- The first open (`report_signup_join`) with no email always makes a NEW person with the checked mobile and asks "Same person?"
+  (`lead_possible_same`). The lead's `came_from` is `Dunedin sales report, sale texts page` or `..., sale texts panel` (then `, printed QR
+  code`, then the tag in brackets): it must keep starting `Dunedin sales report`, which agent_leads, the trail and the portal look for.
+  After a "Same person", the record kept is found by the proven email, or the proven mobile when there is none (`report_signup_reach`).
+- The day's limit: `report_texts_limit()` = 200 in 24 hours, the only place it is written. `report_text_cap(window)` asks it; the morning's
+  run asks over 23 and a half hours, so yesterday's run never counts against today's. `report_texts_tell` (service role only; the door asks
+  after it sends) tells Tim once a day at 160 (mark `report_text_warn`) and once at 200 (`report_text_cap`, shared with the first refusal).
+- A text the texting company refused (`text_log.status` failed): `report_texts_refused` (service role only) tells Tim once a day at most
+  (mark `report_text_refused`, read over 23 and a half hours, as the morning's run goes at the same minute; the count only). `agent_report_waiting`
+  gives `first_text`: null, `owed`, `refused`, `gave_up` (3 refusals) or `stopped` (the number has stopped since, so none goes).
+  A send lost midway is `unknown`, may have gone, and is never sent again by itself.
+- `report_text_link` (071's) gives https://portal.dunnerstunner.co.nz/sales-report/?s= from 078. Links sent to packages work as before.
+- `report_text_page_stopped(number)`: a stop on a page holds the number for everyone only when that request had checked it. A STOP reply
+  (`text_stopped`) always does. A waiting sign-up with an email is used again only when the name is the same; else they get their own.
+- Over the limit a sign-up is kept and `report_texts_run` sends its first text before that day's sale texts (`purpose: report_first` in its
+  answer). `report_text_first` starts its clocks (`asked_at` 7 days, `last_sent_at` 30 days) when the text is queued.
+- 068's, 071's and 077's checks are shared, moved out word for word: `report_signup_guard`, `report_names_check`, `report_tag_clean`,
+  `report_text_pick`. The site's 100 sign-ups a day (068) counts both ways in together.
+- THE WALL (second part): a sign-up with no email of theirs (`report_signup_wall`: `email` and `email_proven_at` both empty) never gets the
+  report. `report_public_report` answers it with `limited` and no sales, `report_public_photos` gives only the first home of a sale text
+  sent to it in the last 30 days, `report_public_more` keeps
+  their own answers and says nothing of any sale, and a call is asked for on the mobile their text proved. Every new door
+  action that takes a report link must ask `report_signup_wall`.
+- What a text's link opens (`report_texts_page`, in `report_public_text_open`'s answer, for every reader): the first home it names in full,
+  the others by address only, or "Your texts are on" when the text named no home or the home is gone. `text_log.sale_ids` keeps the text's
+  own order, so the first is the home.
+- "Email me the report": `email_ask`, `email_token_hash` (only the hash is kept), `email_asked_at`. `report_public_text_email` (service role
+  only; the door's `text_email`) gives the emailed link's own code (`report_email_token`), never the phone's. The last email asked for wins,
+  for 30 days. Its first open (`report_email_proven`, called by `report_public_report`) sets `email_proven_at` and, when no other sign-up
+  holds that email, `email`. When another does, it stays theirs and this one is only marked proven. The lead's person gets the email added
+  (`lead_method`) while they are still on the lead; a second person with the same email asks "Same person?", and nothing joins by itself.
+  `report_signup_email` is the one way to read "the email they have shown is theirs". With the emailed code no mobile is ever shown, and one typed is not looked at (no number change); a stop is honoured and never undone
+  with it (`report_public_texts` answers `phone_only`).
+- `report_public_report_kept` (service role only; the door's `report`, when the page sends `mine`, the code that browser kept before): the report
+  as `report_public_report` gives it, and `mine: true` with the phone's own texts when that code is this same sign-up's own. The page then goes
+  on with the phone's code. Any other code: nothing said, nothing changed.
+- `agent_report_text_start(signup, stop)` (is_agent): Tim's "Turn texts back on" on the lead, for a stopped 'sold' request whose number was checked. It
+  writes a `stop_lifted` note for the number (who and when), sets the request `checked` with `seen_to` now, and sends nothing. A number never
+  checked is refused. Other sign-ups stopped with that number stay stopped. `stop` is the `stop_mark` his page was given: compared once every
+  lock is held, and refused when it differs or is missing. The note's `created_at` is a microsecond after the stop it lifts, not the time of
+  the tap (that is in `body`), so a STOP begun before the tap and kept after it is still the newest. The answer's `going` is false while texts
+  are off or held.
+- `agent_report_signups` also gives `email_asked_at` while it waits to be opened (never the address), and `texts.stop_mark` while the sold
+  request is stopped (`report_text_stop_mark`: a hash of `stopped_at` and the ids of the number's stop notes and STOP replies)
+  and `texts.last_stop_at` (`report_text_last_stop`: when the newest of them came). A stop on their report while stopped already renews `stopped_at`.
+- LOCK ORDER: the number's advisory lock (`report-text-signup:<number>`), the sign-up row, `report-texts:<sign-up>`, the request rows, the log
+  rows, then `report-text-cap` last. The form never waits for a sign-up or request row. The two opened links (`report_public_text_open`,
+  `report_email_proven`) take leads, people and links with nowait inside a block, try again up to 8 times, then answer `busy`.
+Tests: tests/text-signup-rollback.js/.sql (the live practice run reads tests/text-signup-practice.sql, built from it; `--all-of-071`,
+`--all-of-077`, `--since-068` and `--since-069` run the older jobs' own tests with 078 on top, local only), tests/text-signup-race.js,
+tests/text-signup.test.js, text-signup-fn.test.js.

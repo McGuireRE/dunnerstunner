@@ -259,9 +259,9 @@ const path = require('path'), fs = require('fs');
     reset(); r = await post({ action: 'texts', token: TOK, suburb: 'Rbvale', mobile: '029 9999 9901' }); j = await r.json();
     expect(j.ok === false && j.reason === reason && !sent.length && !mails.length, 'texts: refused: ' + reason);
   }
-  answer.report_public_texts = { data: { ok: false, reason: 'busy_texts', tell_tim: true, tim_email: 'rb-agent@example.com' }, error: null };
+  answer.report_public_texts = { data: { ok: false, reason: 'busy_texts', tell_tim: true, tell: 'cap', limit: 200, used: 200, tim_email: 'rb-agent@example.com' }, error: null };
   reset(); r = await post({ action: 'texts', token: TOK, suburb: 'Rbvale', mobile: '029 9999 9901' }); j = await r.json();
-  expect(j.reason === 'busy_texts' && !('tim_email' in j) && mails.length === 1 && mails[0][0] === 'sales_report_texts_cap' && mails[0][1].to === 'rb-agent@example.com' && /50 texts/.test(mails[0][1].html), 'texts: the day\'s cap: Tim emailed once');
+  expect(j.reason === 'busy_texts' && !('tim_email' in j) && mails.length === 1 && mails[0][0] === 'sales_report_texts_cap' && mails[0][1].to === 'rb-agent@example.com' && /sent 200 texts/.test(mails[0][1].html), 'texts: the day\'s cap: Tim emailed once');
   answer.report_public_texts = { data: null, error: { message: 'Please check your mobile number (a New Zealand mobile, for example 021 123 4567)' } };
   r = await post({ action: 'texts', token: TOK, suburb: 'Rbvale', mobile: '9' }); j = await r.json();
   expect(r.status === 400 && /^Please check your mobile number/.test(j.error), 'texts: a refusal shown plainly');
@@ -371,10 +371,10 @@ const path = require('path'), fs = require('fs');
   const cm = mails.find(m => m[0] === 'sales_report_call');
   expect(cm && cm[1].html.includes('tel:02999999902') && cm[1].html.includes('(not checked yet)'), 'more: Tim\'s email gives the number, "not checked yet"');
   // (fifth review) the call's text refused by the site's cap: the call still goes to Tim, and the day's first refusal emails him the cap
-  answer.report_public_texts = { data: { ok: true, mobile: '029 9999 9902', checked: false, send: null, tell_tim: true, tim_email: 'rb-agent@example.com' }, error: null };
+  answer.report_public_texts = { data: { ok: true, mobile: '029 9999 9902', checked: false, send: null, tell_tim: true, tell: 'cap', limit: 200, used: 200, tim_email: 'rb-agent@example.com' }, error: null };
   reset(); r = await post({ action: 'more', token: TOK, call: true, mobile: '029 9999 9902' }); j = await r.json();
   { const cap = mails.filter(m => m[0] === 'sales_report_texts_cap');
-    expect(j.ok === true && j.mobile.mobile === '029 9999 9902' && !sent.length && cap.length === 1 && cap[0][1].to === 'rb-agent@example.com' && /50 texts/.test(cap[0][1].html)
+    expect(j.ok === true && j.mobile.mobile === '029 9999 9902' && !sent.length && cap.length === 1 && cap[0][1].to === 'rb-agent@example.com' && /sent 200 texts/.test(cap[0][1].html)
       && mails.some(m => m[0] === 'sales_report_call') && !('tell_tim' in j) && !('tim_email' in j),
       '(fifth review) more: the call\'s text refused by the cap: the call kept and Tim emailed, the cap email sent once: ' + JSON.stringify(mails.map(m => m[0]))); }
   answer.report_public_texts = { data: { ok: true, mobile: '029 9999 9902', checked: false, send: null, tell_tim: false }, error: null };

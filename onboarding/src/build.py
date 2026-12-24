@@ -155,8 +155,10 @@ __THEME_JS__
   var host = location.hostname, path = location.pathname;
   // 068: the Dunedin Sales Report is its own small page (sales-report/), never the portal. An address under it that isn't the page
   // itself (/portal/sales-report/, or the portal's address before the page is copied there) goes to the page, with its tag and link.
-  if (/^\\/(portal\\/)?sales-report(\\/|$)/.test(path)) {
-    location.replace((host.indexOf('portal.') === 0 ? 'https://packages.dunnerstunner.co.nz' : '') + '/sales-report/' + location.search + location.hash);
+  // 078: and the sale texts' own page (sale-texts/), the same way.
+  var own = /^\\/(?:portal\\/)?(sales-report|sale-texts)(?:\\/|$)/.exec(path);
+  if (own) {
+    location.replace((host.indexOf('portal.') === 0 ? 'https://packages.dunnerstunner.co.nz' : '') + '/' + own[1] + '/' + location.search + location.hash);
     return;
   }
   var portal = host.indexOf('portal.') === 0 || /^\\/portal(\\/|$)/.test(path);
@@ -271,13 +273,50 @@ assert pin_g and pin_g.group(0).count('fill="#FFF6E0"') == 1, 'sales report: the
 pin_logo = ('<svg class="pin-svg" viewBox="35.94 0 70.73 19.66" role="img" aria-hidden="true" focusable="false">'
             + pin_g.group(0).replace('fill="#FFF6E0"', 'fill="currentColor"') + '</svg>')
 assert 'look.js' in look_js or 'ds-look' in look_js
+# The builders' own notes (whole lines that start with //) stay in the source and are not sent to a reader's phone. The
+# sign-up form is left word for word, because this page and /sales/texts are checked to carry the very same one.
+def no_notes(js):
+    return '\n'.join(l for l in js.split('\n') if not l.lstrip().startswith('//'))
 for k, v in [('__SHARED_CSS__', shared_css(css)), ('__THEME_JS__', theme_js), ('__PERMALINK__', PERMALINK), ('__SB_URL__', sb_url), ('__SB_KEY__', sb_key),
              ('__LOGO_LIGHT__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-light.png'), ('__LOGO_DARK__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-dark.png'),
-             ('__LOOK_JS__', look_js), ('__SCENES__', scenes), ('__WX_CSS__', wx_css), ('__SUNDEFS__', sun_defs), ('__POWERED__', powered), ('__PIN_LOGO__', pin_logo), ('__LBX__', lbx), ('__MKT__', mkt), ('__PAGE_JS__', read('sales-report.js'))]:
+             ('__LOOK_JS__', look_js), ('__SCENES__', scenes), ('__WX_CSS__', wx_css), ('__SUNDEFS__', sun_defs), ('__POWERED__', powered), ('__PIN_LOGO__', pin_logo), ('__LBX__', lbx), ('__MKT__', mkt), ('__FORM_JS__', read('sale-texts-form.js')), ('__PAGE_JS__', read('sales-report.js'))]:
     assert k in srp, 'sales report: no ' + k
+    if k.endswith('JS__') and k != '__FORM_JS__' or k in ('__SCENES__', '__LBX__', '__MKT__'):
+        v = no_notes(v)
     srp = srp.replace(k, v)
 assert '__' + 'SB_' not in srp
 os.makedirs(os.path.join(root, 'sales-report'), exist_ok=True)
 sout = os.path.join(root, 'sales-report', 'index.html')
 open(sout, 'w').write(srp)
 print('built', os.path.normpath(sout), len(srp), 'bytes')
+
+# The sale texts' own page (078, onboarding/TEXT-SIGNUP-PLAN.md): sale-texts/index.html, a sign-up on its own (suburbs, a name and a mobile), in
+# the report's look. Its styles and its top bar's marks are the report's own, taken from sales-report.html, and its form is sale-texts-form.js,
+# the same file the report has, so there is one of each. dunnerstunner.co.nz/texts (front/texts/) forwards here.
+TX_PERMALINK = 'https://portal.dunnerstunner.co.nz/sale-texts/'
+src = read('sales-report.html')
+rcss = src[src.index('<style>') + 7:src.index('</style>')]
+brand = re.search(r'<div class="hd-brand">.*?</div>\n', src, re.S).group(0).rstrip('\n')
+assert 'wmk' in brand and '__LOGO_DARK__' in brand, 'sale texts: the top bar moved in sales-report.html'
+rcss = rcss[rcss.index('__SHARED_CSS__'):]
+# the parts only the report draws (its header picture and scenes, the weather, the pinned bar, tiles, tables, suburb list) are left out
+drop = re.compile(r'^(?:\[data-look="(?:fun|elegant)"\] )?(?:\.hero|\.own|\.early|#hero|#poster|\.hs|\.pin|\.tq|\.tile|\.subs|\.find|\.figs|\.fg|table\.t|\.who|\.scroll|\.saleat|\.me-pic|\.note|\.two|\.more-steps|\.upd-first|\.vbtn|details|\.seg|fieldset|legend|\.chk|#callWords)')
+keep, taking = [], True
+for line in rcss.split('\n'):
+    if line[:1] not in (' ', '\t'): taking = not (drop.match(line) and line.count('{') == line.count('}') and ',' not in line.split('{')[0]) if '{' in line else True
+    if taking and line.strip() != '__WX_CSS__': keep.append(line)
+rcss = '\n'.join(keep)
+for need in ['.tx-list', '.wall', '.split', '.hp', '.mood-btn', '.ask', 'input.t', '.wmk']:
+    assert need in rcss, 'sale texts: the report\'s styles lost ' + need
+txp = read('sale-texts.html')
+for k, v in [('__REPORT_CSS__', rcss), ('__BRAND__', brand), ('__SHARED_CSS__', shared_css(css)), ('__THEME_JS__', theme_js), ('__PERMALINK__', TX_PERMALINK),
+             ('__SB_URL__', sb_url), ('__SB_KEY__', sb_key), ('__LOGO_LIGHT__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-light.png'),
+             ('__LOGO_DARK__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-dark.png'), ('__LOOK_JS__', look_js), ('__POWERED__', powered),
+             ('__FORM_JS__', read('sale-texts-form.js')), ('__PAGE_JS__', read('sale-texts.js'))]:
+    assert k in txp, 'sale texts: no ' + k
+    txp = txp.replace(k, v)
+assert not re.search(r'__[A-Z_]{3,}__', txp), 'sale texts: a placeholder is left: ' + str(re.findall(r'__[A-Z_]{3,}__', txp))
+os.makedirs(os.path.join(root, 'sale-texts'), exist_ok=True)
+tout = os.path.join(root, 'sale-texts', 'index.html')
+open(tout, 'w').write(txp)
+print('built', os.path.normpath(tout), len(txp), 'bytes')
