@@ -13,7 +13,12 @@
 --                                once filed it can't change; a preview is never filed as a photo of its own; and where a photo came from may
 --                                change in one direction only, on an unsent appraisal: from 'upload' or 'folder' to 'library'.
 -- Additive: one new column (empty on every row), one more allowed value, one function replaced. No row on a sent appraisal is written to, no
--- policy, grant or trigger changes. Undo: the guard's old body, the old source check (once no row says 'library'), then drop the column.
+-- policy, grant or trigger changes. Undo: the old page goes back first (the new one reads and writes thumb_path), then the guard's old body, then
+-- drop the column. The wider source check stays for good: photos already say 'library', and one on a sent appraisal can never be changed.
+
+-- The changes to tables and triggers need a moment's lock on photos, appraisals and property files: give up after 5 seconds rather than let
+-- other work queue behind it.
+set local lock_timeout = '5s';
 
 alter table public.appraisal_media add column if not exists thumb_path text;
 alter table public.appraisal_media drop constraint if exists appraisal_media_thumb_path_check;
@@ -86,7 +91,7 @@ update public.appraisal_media m set source = 'library'
 --                               adds nothing (as agent_repo_add does for the property file). It goes after the comparable's other photos. A
 --                               Sales library photo already on the comparable under its library name (brought in another tab) is answered with
 --                               the one there. guard_appraisal_media still checks every row it files. Tim only.
--- Additive: one new function. Undo: drop it.
+-- Additive: one new function. Undo: the old page first (the new one calls it), then drop it.
 create or replace function public.agent_appraisal_photo_add(p_appraisal uuid, p_comp uuid, p_item jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare k uuid; ex record; pth text; tp text; nm text; src text; st text; obj jsonb; rid uuid;
 begin
@@ -141,8 +146,9 @@ grant execute on function public.agent_appraisal_photo_add(uuid, uuid, jsonb) to
 -- Locks, always in this order: the home's row (for no key update, so nothing that only points at it waits), its unsent appraisals, its photos, each by
 -- id. agent_appraisal_send holds its appraisal first and never waits for a home or a photo, so an order saved while one is being sent either goes in
 -- before it is sealed or waits, finds it sent and leaves it alone.
--- Additive: one new column (filled once, below), seven new functions, one new trigger, two functions replaced. Undo: drop the trigger and the new
--- functions, put the two old bodies back, then drop the column.
+-- Additive: one new column (filled once, below), seven new functions, one new trigger, two functions replaced. Undo: the old page goes back
+-- first (the new one reads the column and calls the functions), then drop the trigger and the new functions, put the two old bodies back, and drop the
+-- column last.
 
 alter table public.property_documents add column if not exists position integer;
 alter table public.property_documents drop constraint if exists property_documents_position_check;
@@ -271,7 +277,8 @@ begin
   update public.property_documents d set position = f.p from final f where d.id = f.id and d.position is distinct from f.p;
   perform set_config('app.photo_order', '', true);
   -- the chosen photo list on this home's unsent appraisals follows, with exactly the same members. One whose wording no longer passes the
-  -- wording check can't be written to here: it keeps its list, and follows when it is next saved (it can't be saved, or sent, until that is put right)
+  -- wording check can't be written to here: it keeps its list, and follows when it is next saved (it can't be saved until that is put
+  -- right; sending changes only its status, so it isn't stopped by this, and it goes with the list it has)
   for v in select a.id, a.setup, a.sections from public.appraisal_views a where a.property_id = p_property and a.status <> 'sent' order by a.id loop
     x := public.appraisal_photos_sorted(p_property, v.setup, v.sections);
     if x->'setup' = v.setup and x->'sections' = v.sections then continue; end if;

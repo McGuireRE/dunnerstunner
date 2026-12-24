@@ -1842,7 +1842,8 @@ Tests: tests/address-questions-rollback.js/.sql (the live practice run reads tes
 tests/text-signup.test.js, text-signup-fn.test.js, sales-report-leads.test.js.
 
 ## 080 Photos on the appraisal (the photos bundle, December 2026; tested on a local PostgreSQL stand-in, NOT yet on the live project. The migration goes in before the page that uses it)
-One migration for the bundle, in sections; each part adds its own here.
+One migration for the bundle, in sections; each part adds its own here. It gives up after 5 seconds if it can't have its locks (`lock_timeout`).
+Undoing any of it starts with the old page; the wider `source` check stays for good, as sent photos may say `library`.
 - Section 1, previews. `appraisal_media.thumb_path` (null allowed, up to 500): the photo's small copy (400 px, JPEG), always
   `<the photo's path without its ending>.thumb.jpg`. Null: the tile shows the photo itself. Only Tim's own tiles read it: the appraisal, print
   and `appraisal_snapshot_build` read `path`, so a preview is never sealed and no vendor can be given a link to one.
@@ -1890,4 +1891,4 @@ One migration for the bundle, in sections; each part adds its own here.
   `site_public_share_update`, `site_public_share_read`), replaced where it stands, `max-age=60`. The report's page names it only when
   `SHARE_PICTURE` in build.py is 1 or more; at 0 it names its own `sales-report/share.jpg`.
 Tests: tests/photos-rollback.js/.sql (built into tests/photos-practice.sql, the practice run) on tests/photos-standin.sql; tests/photos-race.js (two
-connections at once, on a local copy); tests/photos-previews.test.js, tests/photos-uploader.test.js, tests/photos-order.test.js, tests/photos-select.test.js (tests/photos-kit.js), tests/share-picture.test.js; tests/share-picture-check.js says whether the public picture is really there.
+connections at once, on a local copy); tests/photos-previews.test.js, tests/photos-uploader.test.js, tests/photos-order.test.js, tests/photos-select.test.js, tests/photos-review.test.js (tests/photos-kit.js), tests/share-picture.test.js; tests/share-picture-check.js says whether the public picture is really there.

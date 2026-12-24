@@ -76,6 +76,8 @@ begin
 
   $mig$__MIGRATION__$mig$;
 
+  out := out || E'\n0 it gives up after 5 seconds rather than hold up other work: ' || case when current_setting('lock_timeout') = '5s' then 'yes' else 'NO' end;
+
   -- ── section 1: previews, and where a photo came from ──
   out := out || E'\n1 the sent rows are as they were: ' || case when sent_before = (select md5(coalesce(string_agg((to_jsonb(m) - 'thumb_path')::text, '|' order by m.id), '')) from public.appraisal_media m join public.appraisal_views v on v.id = m.appraisal_id where v.status = 'sent') then 'yes' else 'NO' end
     || ', with no preview on any: ' || case when not exists (select 1 from public.appraisal_media m join public.appraisal_views v on v.id = m.appraisal_id where v.status = 'sent' and m.thumb_path is not null) then 'yes' else 'NO' end;

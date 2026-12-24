@@ -74,7 +74,9 @@ begin
   select md5(string_agg(tgrelid::regclass::text || tgname || pg_get_triggerdef(oid) || tgenabled::text, ',' order by tgrelid::regclass::text, tgname)) into trg_before from pg_trigger where not tgisinternal;
   select string_agg(coalesce(proacl::text, '') || prosecdef::text || provolatile::text || coalesce(proconfig::text, '') || proowner::text, '|' order by proname) into acl_before from pg_proc where oid in ('public.guard_appraisal_media'::regproc, 'public.guard_property_document'::regproc, 'public.vendor_repo_list'::regproc);
 
-  alter table public.appraisal_media add column if not exists thumb_path text;
+  set local lock_timeout = '5s';
+
+alter table public.appraisal_media add column if not exists thumb_path text;
 alter table public.appraisal_media drop constraint if exists appraisal_media_thumb_path_check;
 alter table public.appraisal_media add constraint appraisal_media_thumb_path_check check (thumb_path is null or length(thumb_path) <= 500);
 alter table public.appraisal_media drop constraint if exists appraisal_media_source_check;
@@ -436,6 +438,8 @@ create policy site_public_share_update on storage.objects for update to authenti
   with check (bucket_id = 'site-public' and name = 'share/sales-report.jpg' and public.is_agent());
 drop policy if exists site_public_share_read on storage.objects;
 create policy site_public_share_read on storage.objects for select to authenticated using (bucket_id = 'site-public' and name = 'share/sales-report.jpg' and public.is_agent());
+
+  out := out || E'\n0 it gives up after 5 seconds rather than hold up other work: ' || case when current_setting('lock_timeout') = '5s' then 'yes' else 'NO' end;
 
   -- ── section 1: previews, and where a photo came from ──
   out := out || E'\n1 the sent rows are as they were: ' || case when sent_before = (select md5(coalesce(string_agg((to_jsonb(m) - 'thumb_path')::text, '|' order by m.id), '')) from public.appraisal_media m join public.appraisal_views v on v.id = m.appraisal_id where v.status = 'sent') then 'yes' else 'NO' end
