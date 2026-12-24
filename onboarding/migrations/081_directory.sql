@@ -1,4 +1,4 @@
--- 080: Lawyers and Agents tables, part 1 (onboarding/DIRECTORY-PLAN.md; Tim, 10 December 2026: "The lawyers and competing agents
+-- 081: Lawyers and Agents tables, part 1 (onboarding/DIRECTORY-PLAN.md; Tim, 10 December 2026: "The lawyers and competing agents
 -- spreadsheets should be available site wide as tables that can be accessed for various tasks"). The number is provisional: nothing
 -- outside this header and the file's name depends on it. Written and tested on the local stand-in only (tests/directory-rollback.js,
 -- tests/directory-race.js); NOT applied.
