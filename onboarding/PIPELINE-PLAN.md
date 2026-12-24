@@ -83,3 +83,64 @@ New functions: security definer, `search_path = public`, `is_agent()` first, rev
 ### Tests
 A browser test per area against the mock (extend the mock to behave as the database does), a rollback test on the local stand-in in the
 style of `contact-profiles-rollback.js`, and a practice block for live (`leads-cards-practice.sql`). Invented people only.
+
+## Part A2: map, suburbs, What's nearby, LockedOn
+
+Tim's go-ahead: his tap, 9:56am NZDT 25 Dec 2026, "Yes, build all three parts". A build only.
+Goes live after part A1. Migration `082_pipeline_map.sql` (a holding number; needs 081).
+
+### Rules that hold
+- Buyer-safe is on every time the map opens, and after the app was in the background. While it is on, the page shows, and the page's own
+  HTML holds, no name, house number, price, note, tag or photo: only the kind, the street, the suburb and rough timing. The dot is moved
+  to a fixed spot near the home, so the map does not point at a house. People view shows no dots while it is on, and says why.
+- Leads, appraisals and coming listings sit in one list, map and count (his 17 Dec "that's all yes"). Buyers are counted by suburb and
+  are never on the map. A buyer lead's suburbs are read only from what is recorded; nothing is guessed.
+- One record per property and per person. Interest never reads as owning. Only Tim sees any of it. Nothing is sent to anyone, and nothing
+  is written back to LockedOn. Nothing is shared with DwellHub.
+- The portal's own values always win. LockedOn fills a blank; it never changes a filled one.
+
+### Records (rows in the plan's Records map before go-live)
+1. `map_points`: one row per address, keyed by the portal's own address key (the function the matching already uses): longitude, latitude,
+   where it came from (lookup, finder, by hand), what it matched, found or not found, when. Properties, leads, people and LockedOn records
+   all read it, so an address is looked up once. Filled first from the points already in `council_lookups.result.point` (wkid 4326 only).
+2. `lockedon_records`: one row per LockedOn id and kind (property, client, inspection): the few fields used (not the whole payload; never a
+   commission, sale advice or solicitor), when LockedOn said it, state (new, matched, added, to check, left out), and the property, person
+   or lead it belongs to. It makes a repeat harmless and an older message never overwrites a newer one.
+
+### Map points
+The property lookup function (`fn/property_lookup_core.ts`) already finds an address with the regional council, then the city council.
+Add a point-only mode there; no second geocoder. The page asks for missing points a few at a time while the map is open. A weak or double
+answer is not placed: it goes in "Not on the map yet", where Tim picks one or drops a pin.
+
+### Pages
+- Leads: a row Tiles | List | Map | Suburbs (Timeline joins it in part B). Search, source, chips and filters apply to all of them. The
+  colour key (Lead, Appraisal, Coming to market) hides and shows each kind. Work out each kind from what the portal already holds: an open
+  seller lead; a property with an appraisal and no countersigned agreement; a countersigned agreement not yet live. One home shows once,
+  at its furthest stage.
+- Map: Leaflet, kept in the repository and loaded only when the map opens. Property | People switch. Tap a dot for its card; with
+  Buyer-safe off: house number, owner, note, Open and What's nearby. Homes at one spot share a dot with a count.
+- Background: LINZ Basemaps. Terms read 25 Dec 2026: attribution always visible and linked; the open key runs out after 90 days, a site
+  key does not. The tile address and key are a setting in the database, never in this repository. With none set, or when tiles fail, the
+  map still works on a plain background with suburb names, and says so in one line.
+- Suburbs: biggest first, a bar of the three kinds, buyers counted under it; a tap opens the map there.
+- What's nearby: a button on a lead, an appraisal and a property file: 1 km, a button for 2 km, nearest first.
+
+### LockedOn
+- One-off import: a page where Tim adds the file LockedOn exports (CSV; Excel if the portal already reads it). The columns are matched by
+  their headings, shown for him to correct. Nobody has seen a real export yet, so no fixed layout is assumed. Then a check list before
+  anything is saved: already here, new, to check, left out, with counts. Statuses are LockedOn's own words from the file, each with his
+  choice of Lead, Appraisal, Coming to market or Leave out. Nothing is saved until he taps Bring them in. A run can be undone while
+  nothing else has been added to what it made.
+- Matching: a property by its address key. A person by email or mobile with a name that fits, through the portal's own matching. A name on
+  its own, or a number shared by two people, is "to check", never joined. A do-not-contact mark is carried across and never lifted.
+- A new prospect becomes a seller lead with "LockedOn" in its note and the "Added to LockedOn" date set. A sold, settled or live LockedOn
+  listing never makes a lead.
+- Feed: edge function `lockedon-feed`, called by Zapier with a secret kept in the database's app secrets. It takes the property status
+  change, new client and new inspection messages. Same matching. Doubtful ones wait in "To check", with one line on Home's Needs you.
+- Open home visits: only when the person is already in the portal and matched for certain. Saved as Interested in, Open home, with its
+  date. Anyone else's visit is dropped, not kept.
+- The Zaps are made at go-live, in Tim's own Zapier account, on his "put it live".
+
+### Tests
+Browser tests with invented homes and local tiles (no call to LINZ), including a check that Buyer-safe leaves nothing private in the HTML;
+function tests for `lockedon-feed` and the point-only mode; a rollback test, race test and practice block as in part A1.
