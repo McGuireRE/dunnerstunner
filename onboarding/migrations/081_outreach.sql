@@ -425,16 +425,18 @@ $$;
 -- p_opts: { limit (60, at most 200) }. With words: every letter that matches them all, any order, by the start of a word, across every
 -- batch (a phone number by its digits). "4 samp" is number 4 before number 40.
 create function public.agent_outreach(p_q text default '', p_opts jsonb default '{}'::jsonb) returns jsonb language plpgsql stable security definer set search_path = public as $$
-declare words text[]; dig text := regexp_replace(coalesce(p_q, ''), '[^0-9]', '', 'g'); lim int := 60; o jsonb := case when jsonb_typeof(p_opts) = 'object' then p_opts else '{}'::jsonb end; res jsonb := '[]'::jsonb; tot int := 0; phone boolean;
+declare words text[]; dig text := regexp_replace(coalesce(p_q, ''), '[^0-9]', '', 'g'); lim int := 60; o jsonb := case when jsonb_typeof(p_opts) = 'object' then p_opts else '{}'::jsonb end; res jsonb := '[]'::jsonb; tot int := 0; num_ boolean;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if length(coalesce(p_q, '')) > 200 then raise exception 'That search is too long'; end if;
   if coalesce(o->>'limit', '') ~ '^[0-9]{1,4}$' then lim := greatest(1, least(200, (o->>'limit')::int)); end if;
   words := array_remove(string_to_array(public.directory_fold(p_q), ' '), '');
-  phone := length(dig) >= 5 and btrim(p_q) ~ '^[0-9+() -]+$';
+  num_ := length(dig) >= 5 and btrim(p_q) ~ '^[0-9+() -]+$';
   if cardinality(words) > 0 then
-    with hit as materialized (select r.id, coalesce(r.house_no::text = words[1], false) num from public.outreach_rows r
-        where (not phone and (select bool_and(position(' ' || w in r.hay) > 0) from unnest(words) w)) or (phone and position(dig in regexp_replace(r.phone, '[^0-9]', '', 'g')) > 0)),
+    -- "street" finds a letter filed as "St" and the other way round: the address matching's own short forms
+    with w as materialized (select t, split_part(public.appraisal_addr_parts('1 x ' || t)->>'street', ' ', 2) c from unnest(words) t),
+    hit as materialized (select r.id, coalesce(r.house_no::text = words[1], false) num from public.outreach_rows r
+        where (not num_ and (select bool_and(position(' ' || w.t in r.hay) > 0 or position(' ' || w.c || ' ' in r.hay || ' ') > 0) from w)) or (num_ and position(dig in regexp_replace(r.phone, '[^0-9]', '', 'g')) > 0)),
     pg as (select r.*, hit.num, b.name bn, b.kind bk, b.printed_on bp, b.created_at bc from hit join public.outreach_rows r on r.id = hit.id join public.outreach_batches b on b.id = r.batch_id
         order by hit.num desc, r.suburb, r.street, r.house_no nulls last, r.address, b.created_at desc, r.id limit lim)
     select (select count(*) from hit), coalesce((select jsonb_agg(public.outreach_row_json(r) || jsonb_build_object('batch', pg.bn, 'kind', pg.bk) order by pg.num desc, pg.suburb, pg.street, pg.house_no nulls last, pg.address, pg.bc desc, pg.id)
