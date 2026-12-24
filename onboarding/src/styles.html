@@ -2600,7 +2600,8 @@ body.tl-showing main { max-width: 760px; padding-top: 28px; padding-bottom: 48px
   .tl-sheet-in { border-radius: 12px; max-width: 760px; }
 }
 /* 080: area reports (the report itself is drawn by area-report-core.js with its own styles, under .arp) */
-.ar-slot .needs li, #arRows li { align-items: flex-start; }
+.ar-slot .needs li, #main #arRows li { align-items: flex-start; flex-wrap: nowrap; }
+.ar-slot .what .small, #arRows .what .small { display: block; }
 .ar-slot:not(.card) { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 4px; }
 .ar-slot h2 { margin-top: 0; }
 .ar-r { flex: none; text-align: right; display: grid; gap: 2px; justify-items: end; max-width: 45%; }

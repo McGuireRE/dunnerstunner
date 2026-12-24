@@ -2608,7 +2608,8 @@ body.tl-showing main { max-width: 760px; padding-top: 28px; padding-bottom: 48px
   .tl-sheet-in { border-radius: 12px; max-width: 760px; }
 }
 /* 080: area reports (the report itself is drawn by area-report-core.js with its own styles, under .arp) */
-.ar-slot .needs li, #arRows li { align-items: flex-start; }
+.ar-slot .needs li, #main #arRows li { align-items: flex-start; flex-wrap: nowrap; }
+.ar-slot .what .small, #arRows .what .small { display: block; }
 .ar-slot:not(.card) { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 4px; }
 .ar-slot h2 { margin-top: 0; }
 .ar-r { flex: none; text-align: right; display: grid; gap: 2px; justify-items: end; max-width: 45%; }
@@ -11665,7 +11666,7 @@ window.JOURNEY_MEDIA_HINTS = {
 .arp .atq figcaption strong { color: var(--ink); font-weight: 600; }
 .arp .alede { font-size: 18.5px; color: var(--muted); max-width: 38em; }
 .arp .aact { border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; padding: 12px 14px; max-width: 44em; margin: 16px 0 0; }
-.arp .afigs { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5em, 1fr)); gap: 14px; margin: 22px 0 0; }
+.arp .afigs { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5em, 1fr)); gap: 14px; margin: 22px 0 0; }
 .arp .afg { border-top: 2px solid var(--ink); padding-top: 8px; }
 .arp .afg .v { font-family: var(--display); font-size: clamp(30px, 4vw, 38px); line-height: 1.05; white-space: nowrap; }
 .arp .afg .k { font-size: 14.5px; color: var(--muted); }
