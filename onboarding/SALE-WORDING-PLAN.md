@@ -42,6 +42,6 @@ with live-like numbers). No sideways scroll at 390 px, light, dark and fun. A ch
 sells" or "just sold". 071's, 077's, 078's and 079's own rollback tests still pass with 090 on top.
 
 ## Go-live (each step on Tim's own words)
-"Ready": the practice run. "Put it live": 090; merge to main; then McGuireRE/portal (sale-texts/, sales-report/index.html) and
+LIVE 25 December 2026 ("Put it live", 12:57pm NZDT; 090 = 20261224235918). The order: 090; merge to main; then McGuireRE/portal (sale-texts/, sales-report/index.html) and
 McGuireRE/dunnerstunner-home (index.html, texts/). The door is unchanged unless the build finds otherwise.
 Undo: the pages back first, then the two functions again from 078.

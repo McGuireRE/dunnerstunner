@@ -1853,7 +1853,7 @@ The job is in the private repository McGuireRE/dunnerstunner-copy; this is the p
 - Cron `portal-copy-watch` (:07 and :37) calls `portal-copy` only when an email is due; its secret is `app_secrets.portal_copy_cron`.
 Tests: tests/portal-copy-rollback.js/.sql (builds portal-copy-practice.sql), tests/portal-copy-fn.test.js, tests/portal-copy.test.js.
 
-## 090_sale_wording.sql (Honest wording for sale texts; 25 December 2026; NOT applied; 090 is a holding number)
+## 090_sale_wording.sql (Honest wording for sale texts; applied 25 December 2026 as 20261224235918, from commit 6a06e0f)
 From onboarding/SALE-WORDING-PLAN.md. A sale is known once it is published, not the moment it sells, so no text or page says otherwise. Two
 functions, each word for word from 078 but for the lines marked `-- 090`; no table, column, trigger, policy or grant.
 - `report_text_sales`: "Sale published in Roslyn: 12 Sample Street, sold 14 December." or "3 sales published in Roslyn: 12 Sample Street, sold 14
