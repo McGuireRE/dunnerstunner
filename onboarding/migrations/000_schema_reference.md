@@ -1757,7 +1757,7 @@ tests/settings-where-practice.sql, built from it).
 Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/texts-suburbs-practice.sql, built from it; `--all-of-071` runs
 071's whole rollback test with 077 on top, local only), tests/sales-report.test.js, sales-report-texts-fn.test.js, sales-report-leads.test.js.
 
-## 078_text_signup.sql (The sale texts' own sign-up: a name and a mobile, no email; one home per link, and the full report by email; 23 December 2026; written and tested on the local stand-in to 077 only, NOT applied)
+## 078_text_signup.sql (The sale texts' own sign-up: a name and a mobile, no email; one home per link, and the full report by email; 23 December 2026; applied to live 24 December 2026, 9:32pm NZDT, version 20261224083158)
 - `report_signups.way_in`: `report` (the emailed report, every sign-up before 078), `texts_page` (/sale-texts/), `texts_panel` (the panel on
   the public report). `via` (print, online) is as it was. `report_signups.email` MAY BE EMPTY, only with a mobile and one of the two new ways
   in (check `report_signups_reach_check`): every reader must allow for none. One a mobile among those that have proven no email either
@@ -1823,6 +1823,23 @@ Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/t
 Tests: tests/text-signup-rollback.js/.sql (the live practice run reads tests/text-signup-practice.sql, built from it; `--all-of-071`,
 `--all-of-077`, `--since-068` and `--since-069` run the older jobs' own tests with 078 on top, local only), tests/text-signup-race.js,
 tests/text-signup.test.js, text-signup-fn.test.js.
+
+## 079_address_questions.sql (The address questions for text sign-ups; 25 December 2026; applied to live 25 December 2026, 8:19am NZDT, version 20261224191925)
+From onboarding/ADDRESS-QUESTIONS-PLAN.md. Someone behind 078's wall is asked, before the email, whether they own a home. Additive.
+- `report_signups.own_home`: empty until answered, then `in <suburb>` (the one they were asked about, by the Sales library's own name; `in Dunedin`
+  when there was none or it isn't one of the library's), `elsewhere` (in Dunedin) or `no`. `own_away`: `yes` or `no`, a home outside Dunedin,
+  asked only after `no`. Each has a check. A changed answer replaces the last, and an older `own_away` stays when `own_home` becomes a yes (the lead
+  page then shows only the home here).
+- `report_public_more` also takes `own` (here, elsewhere, no), `own_in` (the suburb asked about) and `away` (yes, no). The suburb is looked for in
+  `report_text_entries` of the report's copy as it stands, and in the suburbs they chose; it is never kept as typed. A new or changed answer adds one line to the
+  lead's `said`. Nothing else about the lead changes for either: not its kind, status, step or order. The address keeps 068's path (that does make
+  the lead a seller's, as it always has). Locks as in 078, none added.
+- What the page is told, `more` in both `report_public_more` and `report_texts_page`: `own` (here, elsewhere, no, null) and `away`, and from
+  `report_texts_page` `address` (true or false). Never the suburb or the address.
+- `agent_report_signups` also gives `own_home` and `own_away`.
+Tests: tests/address-questions-rollback.js/.sql (the live practice run reads tests/address-questions-practice.sql, built from it; `--all-of-071`,
+`--all-of-077` and `--all-of-078` run the older jobs' own tests with 079 on top, local only), tests/text-signup-race.js (cases r and s),
+tests/text-signup.test.js, text-signup-fn.test.js, sales-report-leads.test.js.
 
 ## 080_leads_cards.sql (Leads and People as picture tiles, part A1, 25 December 2026; written and tested on the local stand-in to 078 only, NOT applied)
 Tim approved the storyboard 22 December 2026. 079 is another thread's; 080 neither needs it nor touches its functions. Refuses to run if
