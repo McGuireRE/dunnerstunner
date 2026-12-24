@@ -134,7 +134,7 @@ const seed = () => ({
 
       // ── how you met: a chip is needed; a date and a note; Clear ──
       await pen('Change how you met');
-      expect((await p.$$('#ppEd input[name="ppHowV"]')).length === 9 && (await txt('#ppEd')).includes('Phone call'), S + 'how you met: nine chips');
+      expect((await p.$$('#ppEd input[name="ppHowV"]')).length === 12 && (await txt('#ppEd')).includes('Phoned in'), S + 'how you met: the twelve sources a lead has (080)');
       await p.click('#ppHSave'); await p.waitForTimeout(200);
       expect(/Choose how you met/.test(await txt('#ppEd')), S + 'how you met: a chip first');
       await p.click('#ppEd label.chip:has(input[value="open_home"])'); await p.fill('#ppHowOn', '2026-12-05'); await p.fill('#ppHowNote', 'Rbvale open home'); await p.click('#ppHSave');
