@@ -1864,3 +1864,21 @@ No new table or column. `DATA-CARE-PLAN.md` is the brief, with how to undo it.
   (`cmpThere`) as "already there".
 Tests: tests/data-care-build.sh (makes the local copy), data-care-rollback.js/.sql (the practice run on live reads data-care-practice.sql, built
 from it: rebuild it after any change to 095), data-care-race.js, data-care-undo.js and data-care-undo-check.js, data-care.test.js.
+
+## 096 Removing a property file that has guff on it (a holding number, settled at go-live; NOT applied yet)
+No new table or column. `DATA-CARE-PLAN.md`, Part 3, is the brief. A removed file is hidden, never wiped (058's `record_shelf`, 30 days).
+- `property_doc_block(document)`: '' when a document or photo is Tim's own and nobody else has seen it, or why it keeps the file. His own:
+  `created_by` is one of `agents` and so is the "added" line of its history. Never shared (now or ever), never exported since, not `generated`,
+  not a formal paper by kind or by name, not used by a form, an offer, a sent appraisal or a listing. If it can't be told, it keeps the file.
+- `property_remove_block(property)` (replaced, from 058): documents ask the function above, and only the kinds of history named in it
+  (`filed_as_different`; `timeline_stage` by an agent with no agreement) are let go. Any other kind, or a new one, keeps the file. Also checked now: a
+  client's timeline comment, a client's answers, and what a client did on an appraisal. Every reason names the thing, with its date. A
+  JOB THAT ADDS A TABLE a client can write to, or a new kind of history that is only Tim's own, adds its line here.
+- `property_goes_with(property)`: `{goes: [{key, n, text, short, names}], touches, goals, seen}`. Touches are never in `goes`.
+- `agent_property_removable(property)` (is_agent): `{ok, removed, why}`, and the list when ok.
+- `agent_property_remove(property, seen)` (is_agent): what the page calls. If anything was added or taken away since `seen`, nothing changes and it
+  answers `{state: 'changed', now}`. `agent_property_shelve(property, 'remove')` still works for a page left open and keeps the list as `kept.went`.
+- `pd_agent_not_removed`: a restrictive read policy on `property_documents`, so a removed file's documents and photos are off every page.
+Tests: tests/data-care-build.sh (the local copy, `dj_tpl`), data-care-2-rollback.js 096 (remove-file-rollback.sql; `--applied` for one that has it),
+remove-file-practice.sql (the run for live, built from it: rebuild it after any change to 096), data-care-2-undo.js and data-care-2-undo-check.js,
+remove-file.test.js, removals.test.js.

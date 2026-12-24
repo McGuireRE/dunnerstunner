@@ -177,3 +177,9 @@ Migration 095 (a holding number) only adds and replaces; nothing is dropped, so 
 
 What an update filed meanwhile (a figure REINZ changed, a date moved, bathrooms and photos filled in, the "looked at" marks) stays: those are
 the sales' own facts. `node onboarding/tests/data-care-undo-check.js` proves the undo on the local copy.
+
+### Migration 096 (removing a file)
+Nothing is dropped and no table or column is added. `node onboarding/tests/data-care-2-undo.js 096 > undo.sql`, then run `undo.sql` as one
+migration: it drops the read policy and the four new functions and puts back 058's `property_remove_block`, `agent_property_removable` and
+`agent_property_shelve`. Files already in Removed stay there and still come back whole within 30 days. The page goes back by reverting its
+commit and rebuilding. `node onboarding/tests/data-care-2-undo-check.js` proves it on the local copy.

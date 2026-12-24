@@ -1,9 +1,11 @@
 #!/bin/bash
 # Makes the local copies tests/data-care-rollback.js and tests/data-care-race.js run on (a LOCAL PostgreSQL only, never the live project).
-# Three databases, dropped and made again each time:
+# Four databases, dropped and made again each time:
 #   dca     the appraisal and sales side: its stand-ins and migrations, in order, up to 074
 #   dcb     the reports and texts side, up to 078
 #   dc_tpl  dca with dcb's report and text tables and functions added: the one the tests use, without 095
+#   dj_tpl  dcb with the timeline (073, 075), 079, and data-care-2-standin.sql (what a removal or a join looks at and dcb lacks, with every
+#           live guard trigger on the tables a join writes to): the one the tests of 096 and 097 use, without them
 # Run from anywhere, as a user who may "sudo -u postgres":  bash onboarding/tests/data-care-build.sh
 # then: node onboarding/tests/data-care-rollback.js > /tmp/r.sql, and run /tmp/r.sql inside begin; ... rollback; on dc_tpl.
 # Only the schema and the invented rows of the stand-ins are in it.
@@ -39,3 +41,7 @@ $S psql -d dcb -At -c "select 'set check_function_bodies = off;' union all selec
 for f in fns tabs fns tabs set; do $S psql -d dc_tpl -q -f - < "$W/$f.sql" >"$W/$f.log" 2>&1; done
 grep ERROR "$W/fns.log" "$W/tabs.log" "$W/set.log" | grep -v 'already exists\|multiple primary keys' | sed "s#$W/##"
 $S psql -d dc_tpl -Atc "select 'dc_tpl ready: ' || count(*) || ' functions' from pg_proc where pronamespace = 'public'::regnamespace"
+
+DB=dj_tpl; fresh dj_tpl dcb
+t timeline-standin.sql; m 073; t timeline2-standin.sql; m 075; t data-care-2-standin.sql; m 079
+$S psql -d dj_tpl -Atc "select 'dj_tpl ready: ' || count(*) || ' functions' from pg_proc where pronamespace = 'public'::regnamespace"
