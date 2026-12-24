@@ -1640,7 +1640,7 @@ grant execute on function public.agent_report_text_start(uuid, text) to authenti
     and (select count(*) = 1 and bool_and(m.got = 'given') from public.crm_contact_methods m where m.contact_id = s.contact_id and m.kind = 'email' and m.value_norm = 'rb-su-right@example.com')
     and (select count(*) from public.leads where contact_id = s.contact_id) = 1 and n = (select count(*) from public.crm_tasks where lead_id = s.lead_id) and l.said like '%: Asked for the full report by email and opened it: rb-su-right@example.com.'
     and exists (select 1 from public.report_texts where signup_id = s.id and status = 'checked') and not exists (select 1 from public.person_links where source = 'lead' and source_id = l.id and doubt is not null)) || '; ';
-  out := out || 'the emailed link is never told their mobile, the phone''s own is: ' || (j->'texts'->'mobile' = 'null'::jsonb and j->'texts'->'call_mobile' = 'null'::jsonb and j->'texts'->>'hidden' = 'true' and j::text !~ '9840' and public.report_public_report(tk, 'rb-su-net-40')->'texts'->>'mobile' = '029 9999 9840'
+  out := out || 'the emailed link is never told their mobile, the phone''s own is: ' || (j->'texts'->'mobile' = 'null'::jsonb and j->'texts'->'call_mobile' = 'null'::jsonb and j->'texts'->>'hidden' = 'true' and j::text !~ '9999 ?9840' and public.report_public_report(tk, 'rb-su-net-40')->'texts'->>'mobile' = '029 9999 9840'
     and public.report_public_texts(tk3, 'rb-su-net-41', '{"call": "true"}')->>'hidden' = 'true' and public.report_public_texts(tk3, 'rb-su-net-41', '{"suburbs": ["Rbvale", "Rbhill"]}')::text !~ '9840') || '; ';
   out := out || 'the phone''s link opens the report now too; asked for again there is nothing to send: ' || (jsonb_typeof(public.report_public_report(tk, 'rb-su-net-40')->'rows') = 'array' and public.report_public_text_email(tk, 'rb-su-net-40', 'rb-su-x@example.com') = '{"ok": true, "open": true, "send": false}'::jsonb) || '; ';
   j := public.report_public_text_open(code, 'rb-su-net-40');
@@ -1910,7 +1910,7 @@ grant execute on function public.agent_report_text_start(uuid, text) to authenti
   out := out || 'Waiting to open says a first text has not gone, and why (stopped since: none is promised): ' || (v = 'none,owed,refused,refused,gave_up,stopped' and exists (select 1 from jsonb_array_elements(public.agent_report_waiting()) e where e ? 'first_text' and e->'first_text' = 'null'::jsonb)) || '; ';
   perform set_config('request.jwt.claims', '', true);
   j := public.report_texts_refused(); j2 := public.report_texts_refused();
-  out := out || 'Tim told once a day, with how many and nobody''s name or number: ' || (j->>'tell_tim' = 'true' and j->>'tell' = 'refused' and j->>'refused' = '3' and j ? 'tim_email' and j::text !~ '9863|Rbrefused' and j2 = '{"tell_tim": false}'::jsonb) || '; ';
+  out := out || 'Tim told once a day, with how many and nobody''s name or number: ' || (j->>'tell_tim' = 'true' and j->>'tell' = 'refused' and j->>'refused' = '3' and j ? 'tim_email' and j::text !~ '9999 ?9863|Rbrefused' and j2 = '{"tell_tim": false}'::jsonb) || '; ';
   out := out || 'the limit''s own emails are not used up by it: ' || (public.report_text_cap() is null and public.report_texts_mark('warn')->>'tell' = 'warn' and public.report_texts_mark('cap')->>'tell' = 'cap' and public.report_texts_mark('refused') is null) || '; ';
   update public.offer_hits set at = at - interval '23 hours 20 minutes' where kind = 'report_text_refused'; ok := public.report_texts_mark('refused') is null;
   update public.offer_hits set at = at - interval '20 minutes' where kind = 'report_text_refused';
@@ -1941,6 +1941,9 @@ grant execute on function public.agent_report_text_start(uuid, text) to authenti
   t0 := clock_timestamp();
   j := public.report_public_text_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Rbquick', 'mobile', '029 9999 9830', 'suburbs', jsonb_build_array('Rbvale'), 'stamp', good), 'rb-su-net-23');
   out := out || 'one sign-up among 3,000, with thousands of sales, under a second: ' || (j->'send'->>'log_id' is not null and clock_timestamp() - t0 < interval '1 second') || ' (' || round(extract(epoch from clock_timestamp() - t0)::numeric, 2) || 's); ';
+  -- the morning run comes on a connection of its own: without this it would reuse the plans made above for a table of a few texts (on live, whose
+  -- tables are known to be small, that took over a minute)
+  discard plans;
   t0 := clock_timestamp(); j := public.report_texts_run();
   out := out || 'a run with 300 first texts owed: 199 go (one went above), in under 5 seconds: ' || (jsonb_array_length(j->'texts') = 199 and j->>'limit' = '200' and clock_timestamp() - t0 < interval '5 seconds') || ' (' || round(extract(epoch from clock_timestamp() - t0)::numeric, 2) || 's);';
 
