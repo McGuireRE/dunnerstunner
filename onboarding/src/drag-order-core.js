@@ -15,7 +15,7 @@
 //
 // 080 (Tim, 15 and 16 December 2026: one order for a home's photos, and choosing several at once), the same tiles do more when asked:
 //   items may also carry    n: the number shown (a photo's place in the whole home, where one grid is one room of it); th and bk: a stored
-//        preview the page opens itself (data-th, data-bk) instead of src; tags: [{ t, ok }] small labels, green when ok; nosel: never ticked
+//        preview the page opens itself (data-th, data-bk) instead of src, and full: the photo itself (data-full), shown when the preview won't open; tags: [{ t, ok }] small labels, green when ok; nosel: never ticked
 //   tilesHTML o may carry   main: the id of the main photo when it isn't simply the grid's first (it carries the "Main" label and the outline,
 //        and every other tile the make-first button); more: the text of a "more" button on each tile (data-ord-more); see: the text of an
 //        "open" button (data-ord-see); sel: the name of the picker its tiles are ticked by; picking: true draws it already being ticked
@@ -131,7 +131,7 @@
       const who = esc(x.who != null && x.who !== '' ? x.who : 'photo ' + (i + 1)), cap = esc(x.caption), first = mid ? x.id === o.main : !i;
       return '<li class="ord-tile' + (mid && first ? ' ord-main' : '') + '" data-ord="' + esc(x.id) + '"><div class="ord-pic"><span class="ord-n">' + (x.n || i + 1) + '</span>'
         + (o.rm && !ro ? '<button class="ord-x" type="button" data-ord-rm="' + esc(x.id) + '" aria-label="' + esc(o.rm) + ': ' + who + '" title="Remove"></button>' : '')
-        + (x.src ? '<img src="' + esc(x.src) + '" alt="' + esc(x.alt) + '" draggable="false">' : x.th ? '<img data-th="' + esc(x.th) + '" data-bk="' + esc(x.bk) + '" alt="' + esc(x.alt) + '" draggable="false">' : '<span class="ord-nopic">No picture</span>')
+        + (x.src ? '<img src="' + esc(x.src) + '" alt="' + esc(x.alt) + '" draggable="false">' : x.th ? '<img data-th="' + esc(x.th) + '" data-bk="' + esc(x.bk) + '"' + (x.full ? ' data-full="' + esc(x.full) + '"' : '') + ' alt="' + esc(x.alt) + '" draggable="false">' : '<span class="ord-nopic">No picture</span>')
         + (x.badge ? '<span class="ord-badge">' + esc(x.badge) + '</span>' : '')
         + (x.tags && x.tags.length ? '<span class="ord-tags">' + x.tags.map(t => '<span class="ord-badge' + (t.ok ? ' ord-ok' : '') + '">' + esc(t.t) + '</span>').join('') + '</span>' : '')
         + (o.firstBadge ? '<span class="ord-badge ord-badge-first">' + esc(o.firstBadge) + '</span>' : '')

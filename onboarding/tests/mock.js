@@ -411,8 +411,10 @@ function q(table){ logCall('from:'+table);
     // localStorage mockFailWriteCol = "table.column": only an update that sets that column fails (a save that fails part way)
     if(op==='update'&&payload){ const fc=String(localStorage.getItem('mockFailWriteCol')||'').split('.'); if(fc[0]===table&&fc[1]&&(fc[1] in payload)) throw new Error('Failed to fetch'); }
     // 026: the views of what stands (read only; security invoker, so the same rules as the tables they read)
-    // migration 032: appraisal views are Tim's alone (is_agent() select, insert and update); nobody deletes a row
-    if(table==='appraisal_views'&&(!isAgentMe()||op==='delete')) throw new Error('permission denied for table appraisal_views');
+    // migration 032: appraisal views are Tim's alone (is_agent() select, insert and update); nobody deletes a row. Row level security answers
+    // someone signed in who isn't Tim with nothing and no error (a read, a change), and refuses only what they add; signed out is refused
+    if(table==='appraisal_views'&&(op==='delete'||!(S&&S.user))) throw new Error('permission denied for table appraisal_views');
+    if(table==='appraisal_views'&&!isAgentMe()){ if(offline()) throw new Error('Failed to fetch'); if(op==='insert') throw new Error('new row violates row-level security policy for table "appraisal_views"'); return {data:single?undefined:[],error:single?{message:'not found'}:null}; }
     // 058: record_shelf: Tim reads it; only the agent_*_shelve functions write it; a vendor sees none of it
     // 058 removed_file_guard: a file in Removed takes no new first visit, check, appraisal, agreement or Questions before we meet
     if(op==='insert'&&['first_visits','property_inspections','appraisal_views','agreements','prelistings'].includes(table)&&(Array.isArray(payload)?payload:[payload]).some(x=>x&&x.property_id&&propRemoved(x.property_id))) throw new Error('This property file is in Removed. Bring it back first');
@@ -476,7 +478,7 @@ function q(table){ logCall('from:'+table);
     if(table==='translations') out=out.filter(trVisible); if(table==='translation_log') out=[]; if(table==='user_language') out=out.filter(r=>r.user_id===S.user.id); }   // row level security for vendors (migrations 001, 002 and 008)
     if(op==='select'&&!(S&&S.user)){ if(table==='translations') out=out.filter(trVisible); else if(['user_language','translation_log'].includes(table)) out=[]; }
     if(op==='update'){ out.forEach(r=>{ if(table==='aml_files'&&r.locked_at&&payload.data) throw new Error('locked'); guard(table,r,payload); const old=JSON.parse(JSON.stringify(r)); Object.assign(r,payload,{updated_at:now()}); if(table==='appraisal_comps') slCompHook(r,old); if(table==='market_sales'&&['listing_id','address','suburb','sold_on'].some(k=>k in payload)) fsSoldHook(r,true); if(table==='agreements') syncAgreement(r,old); if(table==='prelistings') syncPrelisting(r,old); if(table==='agreement_people') personSync(r,old); if(table==='aml_files'&&payload.locked_at){ const p=DB.agreement_people.find(x=>x.id===r.person_id); if(p)p.id_verified_at=payload.locked_at; } }); save(); return {data:out,error:null}; }
-    if(op==='delete'){ if(['form_signatures','guide_receipts','signatures'].includes(table)&&out.length) return {data:null,error:{message:'Records in '+table+' cannot be changed or deleted'}}; if(table==='property_forms'&&out.some(r=>(DB.form_signatures||[]).some(x=>x.form_id===r.id))) return {data:null,error:{message:"This document has been signed, so it can't be removed"}}; if(table==='agreement_people') out.forEach(personGone); DB[table]=(DB[table]||[]).filter(r=>!out.includes(r)); save(); return {data:null,error:null}; }
+    if(op==='delete'){ if(['form_signatures','guide_receipts','signatures'].includes(table)&&out.length) return {data:null,error:{message:'Records in '+table+' cannot be changed or deleted'}}; if(table==='property_forms'&&out.some(r=>(DB.form_signatures||[]).some(x=>x.form_id===r.id))) return {data:null,error:{message:"This document has been signed, so it can't be removed"}}; if(table==='agreement_people') out.forEach(personGone); DB[table]=(DB[table]||[]).filter(r=>!out.includes(r)); save(); return {data:wantSel?JSON.parse(JSON.stringify(out)):null,error:null}; }   // .select() after a delete: the rows that really went
     out=out.map(r=>{ const c=Object.assign({},r); if(table==='appraisal_snapshots'&&sel!=='*'){ if(sel.includes('valid_until:content->>valid_until')) c.valid_until=(r.content||{}).valid_until??null; if(!sel.split(',').includes('content')) delete c.content; }   // 074: the date read out of the sealed content; the content itself only when asked for
       if(sel.includes('agreement_people(')) c.agreement_people=DB.agreement_people.filter(p=>p.agreement_id===r.id); if(table==='properties'){ if(sel.includes('property_people(')) c.property_people=PP().filter(x=>x.property_id===r.id); if(sel.includes('agreements(')) c.agreements=(DB.agreements||[]).filter(x=>x.property_id===r.id); if(sel.includes('prelistings(')) c.prelistings=(DB.prelistings||[]).filter(x=>x.property_id===r.id); } return c;});
     if(orders&&orders.length>1) out.sort((a,b)=>{ for(const [k,d] of orders){ if(a[k]===b[k]||(a[k]==null&&b[k]==null)) continue; return (a[k]>b[k]?1:-1)*d; } return 0; });   // .order('a').order('b') sorts by a, then b, as the database does
@@ -1642,14 +1644,18 @@ function compCheck(n){ const ck=c=>{ throw new Error('new row for relation "appr
     if(!Array.isArray(v)||v.some(x=>typeof x!=='string')) throw new Error('malformed array literal'); if(v.length>24||v.join('').length>2000) ck(k); });
   if(String(n.compare_text||'').length>4000) ck('compare_text'); if(String(n.ad_text||'').length>8000) ck('ad_text'); if(String(n.private_note||'').length>4000) ck('private_note');
   const w=apprWording([n.compare_text||'',n.method||'']); if(w) throw new Error(w); }
+// localStorage mockNoLink = part of a path: no link is given for a file whose path holds it, as when it isn't in storage any more.
+// mockLinkAt = '1': each link carries the time it was made (#at=), for a test of how old the links a page uses are
+const noLink=p=>{ const x=localStorage.getItem('mockNoLink'); return !!x&&String(p).includes(x); };
+const linkOf=p=>{ const bl=(window.__repoBlobs||{})[p]; return (bl?URL.createObjectURL(bl):PNG1)+(localStorage.getItem('mockLinkAt')==='1'?'#at='+Date.now():''); };
 function apprBucket(){ return {
   upload:(p,blob,o)=>{ logCall('up:'+AMB+':'+p); if(offline()) return netFail(); if(!isAgentMe()) return bad('new row violates row-level security policy');
     const f=String(p).split('/'); if(f[0]!=='appraisals'||!((f[2]==='comps'&&f.length>=5)||(['header','intro','site'].includes(f[2])&&f.length>=4&&(DB.appraisal_views||[]).some(v=>v.id===f[1]&&v.status!=='sent')))) return bad('new row violates row-level security policy');   // 036: header/ and intro/ too, of an appraisal that exists and isn't sent; 037: site/ (Tim's picture as it was at Send)
     if(SO()[p]) return Promise.resolve({data:null,error:{message:'The resource already exists',statusCode:'409'}});
     const mime=(o&&o.contentType)||blob.type; if(!AM_MIME.includes(mime)) return bad('mime type '+mime+' is not supported'); if(blob.size>15728640) return bad('The object exceeded the maximum allowed size');
     SO()[p]={size:blob.size,mime,bucket:AMB}; (window.__repoBlobs||={})[p]=blob; save(); return ok({path:p}); },
-  createSignedUrl:p=>{ if(offline()) return netFail(); if(!isAgentMe()||!SO()[p]) return bad('Object not found'); const bl=(window.__repoBlobs||{})[p]; return ok({signedUrl:bl?URL.createObjectURL(bl):PNG1}); },
-  createSignedUrls:(ps)=>{ if(offline()) return netFail(); if(!isAgentMe()) return ok((ps||[]).map(p=>({path:p,signedUrl:null,error:'Object not found'}))); return ok((ps||[]).map(p=>{ const bl=(window.__repoBlobs||{})[p]; return SO()[p]?{path:p,signedUrl:bl?URL.createObjectURL(bl):PNG1,error:null}:{path:p,signedUrl:null,error:'Object not found'}; })); },
+  createSignedUrl:p=>{ if(offline()) return netFail(); if(!isAgentMe()||!SO()[p]||noLink(p)) return bad('Object not found'); return ok({signedUrl:linkOf(p)}); },
+  createSignedUrls:(ps)=>{ if(offline()) return netFail(); if(!isAgentMe()) return ok((ps||[]).map(p=>({path:p,signedUrl:null,error:'Object not found'}))); return ok((ps||[]).map(p=>SO()[p]&&!noLink(p)?{path:p,signedUrl:linkOf(p),error:null}:{path:p,signedUrl:null,error:'Object not found'})); },
   // 080: a photo read back to make its preview. The bytes are held on this page only: a photo a test only listed in storage has none
   download:p=>{ logCall('down:'+AMB+':'+p); if(offline()) return netFail(); const bl=(window.__repoBlobs||{})[p]; return isAgentMe()&&SO()[p]&&bl?ok(bl):bad('Object not found'); },
   remove:(ps)=>{ if(offline()) return netFail(); if(!isAgentMe()) return ok([]); const gone=(ps||[]).filter(p=>{ const f=String(p).split('/'); return SO()[p]&&SO()[p].bucket===AMB&&!avSent(f[1]); }); gone.forEach(p=>{ delete SO()[p]; }); save(); return ok(gone.map(name=>({name}))); },
@@ -2636,7 +2642,7 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
       const media=(DB.appraisal_media||[]).filter(m=>m.appraisal_id===r.id&&m.comp_id).sort((a,b)=>(a.position||0)-(b.position||0)).map(m=>({from:m.path,comp:(map.find(z=>z.from===m.comp_id)||{}).to}));
       const hs=(r.setup||{}).headerOpt||{}, is=(r.setup||{}).intro||{};
       const assets=(DB.appraisal_assets||[]).filter(x=>x.appraisal_id===r.id&&((x.role==='header'&&hs.asset===x.id)||(x.role==='intro'&&is.asset===x.id))).map(x=>({id:x.id,role:x.role}));
-      su.copyPending={media,assets,intro:introWas===undefined?null:introWas};
+      n.setup.copyPending={media,assets,intro:introWas===undefined?null:introWas};
       save(); return ok({appraisal_id:n.id,existing:false,comps:map,media,assets}); }
     if(name==='agent_appraisal_seal_check'){ const s=APS().find(x=>x.id===a.p_snapshot); if(!s) return bad('Not found'); const txt=apSealText(s.version,s.sealed_at,s.content,s.files,s.recipients,s.sent_by), nowSha=window.SIGN.sha256Hex(txt);
       const chg=(s.files||[]).filter(f=>{ const o=SO()[f.path]; return !o||(o.size??null)!==(f.size??null); }).map(f=>({bucket:f.bucket,path:f.path,status:SO()[f.path]?'changed':'gone'}));
@@ -3326,7 +3332,8 @@ function rpcInner(name,a){
 // never answers); councilDelay = ms (the function answers late).
 const CL=()=>(DB.council_lookups||=[]), CUL=()=>(DB.council_use_log||=[]);
 const cNorm=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-const isAgentMe=()=>!!(S&&S.user&&AGENTS.includes(S.user.email));
+// localStorage mockOtherSignIn = '1': someone else has signed in in another tab since this page opened, so the database no longer sees Tim
+const isAgentMe=()=>!!(S&&S.user&&AGENTS.includes(S.user.email)&&localStorage.getItem('mockOtherSignIn')!=='1');
 function councilTable(op){ if(offline()) throw new Error('Failed to fetch'); if(op!=='select') throw new Error('permission denied for this table'); if(!isAgentMe()) return {data:[],error:null}; return null; }
 // ── the offer form (mirrors migrations/018_offer_form.sql and fn/offer_public_handler.ts) ──
 // Vendors and anyone not signed in get nothing from the offer tables. The public door is functions.invoke('offer-public') (info,
@@ -3677,10 +3684,10 @@ function repoBucket(){ return {
     if(!SO()[from]) return bad('Object not found'); if(f[0]!=='properties'||!['docs','photos'].includes(f[2])) return bad('new row violates row-level security policy');
     if(SO()[to]) return Promise.resolve({data:null,error:{message:'The resource already exists',statusCode:'409'}}); SO()[to]=Object.assign({},SO()[from]); const bl=(window.__repoBlobs||{})[from]; if(bl) window.__repoBlobs[to]=bl; save(); return ok({path:to}); },
   createSignedUrl:(p)=>{ if(offline()) return netFail(); if(!isAgentMe()) return bad('Object not found');   // vendors have no storage policy: they use repo-link if(!SO()[p]) return bad('Object not found');
-    const bl=(window.__repoBlobs||{})[p]; return ok({signedUrl:bl?URL.createObjectURL(bl):PNG1}); },
+    return noLink(p)?bad('Object not found'):ok({signedUrl:linkOf(p)}); },
   // 036: several at once, as the mockup listing's photos are read (Tim only; a missing one comes back with its error)
   createSignedUrls:(ps)=>{ if(offline()) return netFail(); if(!isAgentMe()) return ok((ps||[]).map(p=>({path:p,signedUrl:null,error:'Object not found'})));
-    return ok((ps||[]).map(p=>{ const bl=(window.__repoBlobs||{})[p]; return SO()[p]||(DB.property_documents||[]).some(d=>d.path===p||d.thumb_path===p)?{path:p,signedUrl:bl?URL.createObjectURL(bl):PNG1,error:null}:{path:p,signedUrl:null,error:'Object not found'}; })); } }; }
+    return ok((ps||[]).map(p=>!noLink(p)&&(SO()[p]||(DB.property_documents||[]).some(d=>d.path===p||d.thumb_path===p))?{path:p,signedUrl:linkOf(p),error:null}:{path:p,signedUrl:null,error:'Object not found'})); } }; }
 function repoRpc(name,a){
   if(offline()) return netFail();
   const me=S&&S.user;
@@ -4635,7 +4642,8 @@ function contactNotify(b){ const me=S&&S.user; if(!(me&&me.email)) return fnErr(
 // bucket (SHARE_P: added, then replaced; its real address, which a test serves from localStorage mockBlobs). mockShareFail: a save refused
 // with these words. mockShareOpts: how the last one was sent.
 const SHARE_P='share/sales-report.jpg';
-function sitePhotoRpc(a){ if(offline()) return netFail(); if(!isAgentMe()) return bad('Agent only'); const op=a.p_op, it=a.p_item||{}, k=it.key||null, r=siteRow(); let l=r.site_photos||=[];
+function sitePhotoRpc(a){ if(offline()) return netFail(); if(!isAgentMe()) return bad('Agent only'); const op=a.p_op, it=a.p_item||{}, k=it.key||null, r=siteRow(); let l=r.site_photos=JSON.parse(JSON.stringify(r.site_photos||[]));   // its own list: a page holding the one it read before isn't changed by this
+
   if(!['add','credit','remove','used'].includes(op)) return bad('Not something a photo can do'); if(k?!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(k):op!=='used') return bad('Which photo?');
   const cr=String(it.credit||'').replace(/\s+/g,' ').replace(/^ *photo *: */i,'').trim(); if(['add','credit'].includes(op)&&(!cr||cr.length>60)) return bad('Say who took the photo, in up to 60 letters');
   const has=l.some(x=>x.key===k), up=(b,p)=>SO()[p]&&SO()[p].bucket===b&&SO()[p].mime==='image/jpeg';
@@ -4643,7 +4651,8 @@ function sitePhotoRpc(a){ if(offline()) return netFail(); if(!isAgentMe()) retur
     l.unshift({key:k,credit:cr,name:String(it.name||'').slice(0,200),width:it.width||null,height:it.height||null,added_at:now(),used_at:null}); } }
   else { if(op!=='remove'&&k&&!has) return bad("That photo isn't in your library"); if(op==='used'&&!up(SPB,SHARE_P)) return bad("The picture isn't saved yet. Try again");
     if(op==='remove') l=r.site_photos=l.filter(x=>x.key!==k); else if(op==='credit') l.find(x=>x.key===k).credit=cr; else l.forEach(x=>{ x.used_at=x.key===k?now():null; }); }
-  save(); if(localStorage.getItem('mockLoseReply')==='agent_site_photo'){ localStorage.removeItem('mockLoseReply'); return netFail(); } return ok(JSON.parse(JSON.stringify(l))); }
+  // mockLoseReply = its name (or its name and ':<n>': the next n answers are lost)
+  save(); const lo=String(localStorage.getItem('mockLoseReply')||'').split(':'); if(lo[0]==='agent_site_photo'){ if(+lo[1]>1) localStorage.setItem('mockLoseReply',lo[0]+':'+(lo[1]-1)); else localStorage.removeItem('mockLoseReply'); return netFail(); } return ok(JSON.parse(JSON.stringify(l))); }
 const SPB='site-public', SP_MIME=['image/jpeg','image/png','image/webp'];
 function sitePublicBucket(){ return {
   upload:(p,blob,o)=>{ logCall('up:'+SPB+':'+p); if(offline()) return netFail(); if(!isAgentMe()) return bad('new row violates row-level security policy');

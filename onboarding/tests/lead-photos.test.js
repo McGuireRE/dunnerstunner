@@ -112,6 +112,10 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     await p.click('#ldPics .ld-ptile.first'); await wait(p, 700);
     expect(await p.evaluate(() => { const l = document.querySelector('.lbx'); return !!l && !l.hidden && /1 of 2/.test(l.querySelector('.lbx-at').textContent); }), 'strip: a picture opens in the photo viewer with the lead\'s pictures');
     await p.keyboard.press('Escape'); await wait(p, 300);
+    // opened again 7 minutes later, it asks for new links (one lasts 10): mockLinkAt says when each was made
+    const clock = await p.evaluate(() => { localStorage.setItem('mockLinkAt', '1'); window.__now = Date.now; Date.now = () => window.__now() + 420000; return true; }); await p.click('#ldPics .ld-ptile.first'); await wait(p, 700);
+    expect(clock && await p.evaluate(() => Date.now() - +(document.querySelector('.lbx-img').getAttribute('src').split('#at=')[1] || 0) < 60000), 'strip: the viewer opened again later uses new links');
+    await p.keyboard.press('Escape'); await wait(p, 300); await p.evaluate(() => { localStorage.removeItem('mockLinkAt'); Date.now = window.__now; });
     expect(await p.evaluate(() => !document.querySelector('#ldRepo').open), 'lead: the fold starts closed');
     await p.click('#ldStripN [data-strip-more]'); await wait(p, 400);
     expect(await p.evaluate(() => document.querySelector('#ldRepo').open), 'strip: See all opens the fold');

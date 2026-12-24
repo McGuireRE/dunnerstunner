@@ -40,7 +40,7 @@
     main.innerHTML = '<div class="loading">Loading...</div>';
     // names: whether the report's page, as it is served now, gives the saved picture's address (null: couldn't tell)
     const names = async () => { const a = new AbortController(), t = setTimeout(() => a.abort(), 4000); try { return (await (await get(k.page, { cache: 'no-store', signal: a.signal })).text()).includes(PATH); } catch (_) { return null; } finally { clearTimeout(t); } };
-    const read = async () => { try { const { data, error } = await k.sb.from('site_profile').select('site_photos'); if (error) return null; const r = Array.isArray(data) ? data[0] : data; return (r && r.site_photos) || []; } catch (_) { return null; } };
+    const read = async () => { try { const { data, error } = await k.sb.from('site_profile').select('site_photos'); if (error) return null; const r = Array.isArray(data) ? data[0] : data; return r ? r.site_photos || [] : null; } catch (_) { return null; } };
     let [list, live] = await Promise.all([read(), names()]);
     if (!$('.loading')) return;
     let urls = {}, sel = '', shown = null, turn = 0, busy = false, orig = null;
@@ -116,25 +116,29 @@
       say(b, (live === false ? 'Saved. It takes over once the report page has been updated.' : 'Saved. It shows on new shares within a few minutes. For Facebook, tap Refresh on Facebook.') + (noted ? '' : ' Your library didn\'t mark which photo it was. Press Save again to mark it.'), 'ok');
     }
     async function add(files) {
-      const b = $('#shAdd'), cr = credit($('#shCredit').value); let n = 0, small = 0, bad = ''; $('#shCredit').value = cr;
+      const b = $('#shAdd'), cr = credit($('#shCredit').value); let n = 0, small = 0, bad = '', lost = 0; $('#shCredit').value = cr;
       for (const f of files) {
         if (!here()) return;
         say(b, files.length > 1 ? `Adding ${n + 1} of ${files.length}...` : 'Adding...', 'busy');
         if (!['image/jpeg', 'image/png', 'image/webp'].includes(f.type)) { bad = 'choose JPEG, PNG or WebP photos.'; continue; }
         if ((list || []).length >= MAX) { bad = 'your library holds ' + MAX + ' photos. Remove one first.'; break; }
         let r = null; try { r = await k.image(f, k.edge); } catch (_) { } if (!r) { bad = 'a photo couldn\'t be read. Try another.'; continue; }
-        const key = k.uuid(), p = 'photos/' + key, item = { key, credit: cr, name: String(f.name || '').slice(0, 200), width: r.width, height: r.height };
+        const key = k.uuid(), p = 'photos/' + key, item = { key, credit: cr, name: String(f.name || '').slice(0, 200), width: r.width, height: r.height }; let asked = false;
         try {
           await k.upload(p + '.jpg', r.blob, 'image/jpeg', k.lib); await k.upload(p + '.thumb.jpg', r.thumb, 'image/jpeg', k.lib);
           // an answer lost on the way back: asked once more, and the photo's own key means it is never there twice
-          try { await call('add', item); } catch (e) { if (!k.netErr(e)) throw e; await call('add', item); }
-          n++; if (Math.min(r.w0 / 600, r.h0 / H) < 1) small++;
+          asked = true; try { await call('add', item); } catch (e) { if (!k.netErr(e)) throw e; await call('add', item); }
         } catch (e) {
-          if (k.netErr(e)) { bad = 'check you have signal, then try again.'; break; }
-          bad = String((e && e.message) || 'try again.'); try { await k.sb.storage.from(k.lib).remove([p + '.jpg', p + '.thumb.jpg']); } catch (_) { } }
+          // what the library itself holds decides: only a photo that isn't there is said not to be added (or a second try would file it twice)
+          const back = asked ? await read() : null; if (back) list = back;
+          if (!of(key)) {
+            if (asked && !back) { lost = 1; bad = 'check you have signal, then try again.'; break; }
+            if (k.netErr(e)) { bad = 'check you have signal, then try again.'; break; }
+            bad = String((e && e.message) || 'try again.'); try { await k.sb.storage.from(k.lib).remove([p + '.jpg', p + '.thumb.jpg']); } catch (_) { } continue; } }
+        n++; if (Math.min(r.w0 / 600, r.h0 / H) < 1) small++;
       }
       await previews(); if (!here()) return; library();
-      const left = files.length - n; say(b, ((n ? `${n} photo${n > 1 ? 's' : ''} added.` : '') + (small ? ` ${small === 1 ? 'One is' : small + ' are'} small, so ${small === 1 ? 'it' : 'they'} may look soft.` : '') + (left ? ` ${left} not added: ${bad}` : '')).trim(), left ? 'err' : 'ok');
+      const left = files.length - n - lost; say(b, ((n ? `${n} photo${n > 1 ? 's' : ''} added.` : '') + (small ? ` ${small === 1 ? 'One is' : small + ' are'} small, so ${small === 1 ? 'it' : 'they'} may look soft.` : '') + (lost ? ` We couldn't tell if ${files.length > 1 ? 'the last photo sent' : 'it'} was added. Check you have signal, then open this page again and look for it first.` : '') + (left ? ` ${left} not added: ${bad}` : '')).trim(), left || lost ? 'err' : 'ok');
     }
     async function previews() {
       const need = (list || []).filter(x => !urls[x.key]).map(x => 'photos/' + x.key + '.thumb.jpg'); if (!need.length) return;
