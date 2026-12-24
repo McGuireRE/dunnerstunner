@@ -3,7 +3,7 @@
 //   diary_questions: Haiku reads one entry and answers the few questions it leaves open. Nothing is saved: a question is kept only with
 //                    Tim's answer, or his skip (agent_diary_answer).
 //   diary_account:   Sonnet writes the entry up. Saved as a version that is not approved (diary_account_save); it counts only once Tim
-//                    approves it. If he adds to the entry while it is being written, it is not kept.
+//                    approves it. If he adds to the entry, or writes his own version, while it is being written, it is not kept.
 // Both read the entry from the database only (diary_ai_inputs, the service role), never from what the page sends. Every call is logged in ai_calls.
 import { DIARY_ACCOUNT_PURPOSE, DIARY_QUESTIONS_PURPOSE, type DiaryInputs, MODEL_DRAFT, MODEL_READ, buildDiaryAccountRequest, buildDiaryQuestionsRequest, noToolError, readDiaryAccount, readDiaryQuestions } from "./prefill_shared.ts";
 
@@ -41,9 +41,10 @@ export async function diaryAi(d: DiaryDeps, body: any, agent: string): Promise<O
     return { status: 200, body: { ok: true, questions: q.questions } };
   }
   const a = readDiaryAccount(r.body, inp);
+  if (a.tooLong) return await failed("too long");   // never cut to fit
   if (a.noTool || !a.body) return await failed(a.noTool ? noToolError(r.body) : "nothing usable");
   await d.logAi({ ...base, ok: true, error: null }, agent);
-  const saved = await d.rpc("diary_account_save", { p_id: id, p_basis: inp.basis, p_body: a.body, p_gaps: a.gaps, p_flags: a.flags, p_model: model });
+  const saved = await d.rpc("diary_account_save", { p_id: id, p_basis: inp.basis, p_version: inp.version, p_body: a.body, p_gaps: a.gaps, p_flags: a.flags, p_model: model });
   if (saved.error) return soft("changed", /changed while/.test(saved.error.message) ? "You added to this entry while it was being written up. Try again." : "The account couldn't be kept. Try again in a minute.");
   return { status: 200, body: { ok: true, account_id: saved.data } };
 }

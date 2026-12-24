@@ -10,10 +10,22 @@
 --                            the tag keeps the name and says the file was removed (Tim's answer 4).
 --   diary_tag_changes, diary_answers, diary_accounts, diary_personal: new (Records map rows added first). Tim reads them; only the functions
 --                            below write; rows never change, except that an account is approved once.
--- Tim could write both touch tables directly until now. Nothing in the portal did (the portal logs a touch with agent_lead_touch), so that is closed.
--- No function is replaced and no stored row changes. agent_lead_touch, lead_person_join and agent_lead_use_record work as before.
+-- Tim, and the service role, could write both touch tables directly until now. Nothing did (the portal logs a touch with agent_lead_touch), so
+-- that is closed: only the functions below write any of the six.
+-- No stored row changes. Three functions are replaced from their LIVE definitions (their fingerprints are checked first, and the migration
+-- stops if another job has changed one): agent_lead_touch now files a diary entry and answers as before; agent_lead_use_record moves every
+-- entry about the old place, not only the lead's; lead_person_join moves the person on every entry about that lead. Changed lines say 100.
 -- Never shared: nothing here is reachable by a vendor, a buyer or a signed-out visitor, and no function sends anything.
+-- Review of 25 December 2026, round 1: fixes marked (R1).
 -- Locks (portal-db-locking): the rows an entry touches are taken together without waiting, and tried again (diary_take).
+
+do $x$ begin
+  if md5(pg_get_functiondef('public.agent_lead_touch(uuid,jsonb)'::regprocedure)) <> '694eb2142ef4154f1edf354fb45cc157'
+     or md5(pg_get_functiondef('public.agent_lead_use_record(uuid,uuid,text)'::regprocedure)) <> 'a204043d9af1a74d38818f7a8c4abd40'
+     or md5(pg_get_functiondef('public.lead_person_join(uuid,uuid,uuid)'::regprocedure)) <> 'f115de52c4dfc404b553eb0e830b9bb1' then
+    raise exception 'A function this migration replaces has changed since it was written. Bring its new lines in first';
+  end if;
+end $x$;
 
 -- ── 1. The entry ──────────────────────────────────────────────────────────────────────────────────
 -- true for the touches logged before the diary (the default at the moment the column is made), false for everything after
@@ -23,11 +35,17 @@ alter table public.crm_communications
   add column day_only boolean not null default false,          -- he gave the day and no time: never shown with one
   add column phone_at timestamptz,                             -- written with no signal: when the phone says he saved it (created_at is when it reached here)
   add column client_key uuid,                                  -- the phone's own key: the same note sent twice is one entry
-  add column corrects uuid references public.crm_communications(id);
+  add column corrects uuid references public.crm_communications(id),
+  add column step jsonb check (jsonb_typeof(step) = 'object'),  -- (R1) {title, due_on}: the next step as he wrote it. The reminder is a crm_tasks row, which can change or go
+  add column clock_off int;                                    -- (R1) seconds the phone's clock was out when it sent this (minus: fast); null when it was right
 create unique index crm_comm_client_key on public.crm_communications (client_key) where client_key is not null;
 create index crm_comm_corrects on public.crm_communications (corrects) where corrects is not null;
 comment on column public.crm_communications.summary is '100: his original words, exactly as he wrote or spoke them. Never changed.';
 create trigger crm_communications_immutable before update or delete on public.crm_communications for each row execute function public.no_change();
+-- (R1) recorded means when it reached here, whoever writes it
+create function public.diary_recorded() returns trigger language plpgsql set search_path = public as $$
+begin new.created_at := now(); new.pre_diary := false; return new; end $$;
+create trigger crm_communications_recorded before insert on public.crm_communications for each row execute function public.diary_recorded();
 create trigger crm_communications_no_truncate before truncate on public.crm_communications for each statement execute function public.no_change();
 
 -- ── 2. The tags ───────────────────────────────────────────────────────────────────────────────────
@@ -74,8 +92,8 @@ drop policy crm_communications_agent on public.crm_communications;
 drop policy crm_communication_links_agent on public.crm_communication_links;
 create policy crm_communications_agent_read on public.crm_communications for select to authenticated using (public.is_agent());
 create policy crm_communication_links_agent_read on public.crm_communication_links for select to authenticated using (public.is_agent());
-revoke all on public.crm_communications, public.crm_communication_links from anon;
-revoke insert, update, delete, truncate, trigger, references on public.crm_communications, public.crm_communication_links from authenticated;
+revoke all on public.crm_communications, public.crm_communication_links from anon, authenticated, service_role;   -- (R1) the service role too
+grant select on public.crm_communications, public.crm_communication_links to authenticated, service_role;
 
 -- ── 3. What sits beside an entry ──────────────────────────────────────────────────────────────────
 create table public.diary_tag_changes (
@@ -83,7 +101,7 @@ create table public.diary_tag_changes (
   communication_id uuid not null references public.crm_communications(id),
   at timestamptz not null default now(),
   by text not null check (length(by) <= 254),
-  before jsonb not null check (jsonb_typeof(before) = 'array'),   -- [{kind, id}]
+  before jsonb not null check (jsonb_typeof(before) = 'array'),   -- [{kind, id, label}]
   after jsonb not null check (jsonb_typeof(after) = 'array')
 );
 -- the guiding questions he was asked, and his answer in his own words, or that he skipped it
@@ -130,11 +148,15 @@ create index diary_personal_entry on public.diary_personal (communication_id, at
 
 create function public.guard_diary_account() returns trigger language plpgsql set search_path = public as $$
 begin
+  if tg_op = 'INSERT' then   -- (R1) nothing starts approved
+    if new.approved_at is not null or new.approved_by is not null then raise exception 'A diary account can only be approved, once. A change is a new version'; end if;
+    new.made_at := now(); return new;
+  end if;
   if tg_op = 'UPDATE' and old.approved_at is null and new.approved_at is not null
      and (to_jsonb(new) - 'approved_at' - 'approved_by') = (to_jsonb(old) - 'approved_at' - 'approved_by') then return new; end if;
   raise exception 'A diary account can only be approved, once. A change is a new version';
 end $$;
-create trigger diary_accounts_guard before update or delete on public.diary_accounts for each row execute function public.guard_diary_account();
+create trigger diary_accounts_guard before insert or update or delete on public.diary_accounts for each row execute function public.guard_diary_account();
 create trigger diary_tag_changes_immutable before update or delete on public.diary_tag_changes for each row execute function public.no_change();
 create trigger diary_answers_immutable before update or delete on public.diary_answers for each row execute function public.no_change();
 create trigger diary_personal_immutable before update or delete on public.diary_personal for each row execute function public.no_change();
@@ -142,9 +164,8 @@ do $x$ declare t text; begin
   foreach t in array array['diary_tag_changes', 'diary_answers', 'diary_accounts', 'diary_personal'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('create policy %I on public.%I for select to authenticated using (public.is_agent())', t || '_agent_read', t);
-    execute format('revoke all on public.%I from anon', t);
-    execute format('revoke insert, update, delete, truncate, trigger, references on public.%I from authenticated', t);
-    execute format('grant select on public.%I to authenticated', t);
+    execute format('revoke all on public.%I from anon, authenticated, service_role', t);
+    execute format('grant select on public.%I to authenticated, service_role', t);
     execute format('create trigger %I before truncate on public.%I for each statement execute function public.no_change()', t || '_no_truncate', t);
   end loop;
 end $x$;
@@ -166,7 +187,7 @@ create function public.diary_tags_json(p_entry uuid) returns jsonb language sql 
   with k as (select * from public.crm_communication_links where communication_id = p_entry),
   t as (
     select 1 o, 'person' kind, c.id, coalesce(nullif(btrim(c.display_name), ''), nullif(btrim(c.legal_name), ''), nullif(btrim(c.preferred_name), ''), 'Someone') as label, c.archived_at is not null removed
-      from public.crm_contacts c where c.id in (select contact_id from k)
+      from public.crm_contacts c where c.id in (select public.person_kept(contact_id) from k where contact_id is not null)   -- (R1) a joined person is the one they were joined to
     union all
     select 2, 'property', p.id, coalesce(nullif(btrim(p.address), ''), 'A place with no address now'), public.property_is_removed(p.id) from public.properties p where p.id in (select property_id from k)
     union all
@@ -174,14 +195,18 @@ create function public.diary_tags_json(p_entry uuid) returns jsonb language sql 
     union all
     select 4, 'offer', f.id, 'Offer, ' || to_char(f.received_at at time zone 'Pacific/Auckland', 'FMDD Mon YYYY'), false from public.property_offers f where f.id in (select offer_id from k)
     union all
-    select distinct 5, g.key, null::uuid, g.value, true from k, jsonb_each_text(k.gone) g)
+    -- (R1) two removed people of one name are two people; a place or lead can be on several rows
+    select 5, 'person', null::uuid, k.gone->>'person', true from k where k.gone ? 'person'
+    union all
+    select distinct 5, g.key, null::uuid, g.value, true from k, jsonb_each_text(k.gone) g where g.key <> 'person')
   select coalesce(jsonb_agg(jsonb_build_object('kind', t.kind, 'id', t.id, 'label', t.label, 'removed', t.removed) order by t.o, t.label, t.id), '[]'::jsonb) from t
 $$;
 
 -- the fingerprint of everything an account is written from
 create function public.diary_basis(p_entry uuid) returns text language sql stable security definer set search_path = public as $$
   select md5(coalesce((select summary from public.crm_communications where id = p_entry), '')
-    || '|' || coalesce((select string_agg(a.id::text, ',' order by a.id) from public.diary_answers a where a.communication_id = p_entry and a.answer <> ''), '')
+    || '|' || coalesce((select string_agg(a.id::text, ',' order by a.id) from public.diary_answers a where a.answer <> ''
+         and (a.communication_id = p_entry or a.communication_id in (select c.id from public.crm_communications c where c.corrects = p_entry))), '')   -- (R1) an answer on a correction counts
     || '|' || coalesce((select string_agg(c.id::text, ',' order by c.id) from public.crm_communications c where c.corrects = p_entry), ''))
 $$;
 
@@ -200,16 +225,20 @@ begin
     'corrections', (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'words', coalesce(c.summary, ''), 'recorded_at', c.created_at) order by c.created_at, c.id), '[]'::jsonb) from public.crm_communications c where c.corrects = m.id),
     'files', (select coalesce(jsonb_agg(jsonb_build_object('key', f.k, 'id', d.id, 'kind', d.kind, 'name', d.name, 'path', d.path, 'thumb_path', d.thumb_path, 'mime_type', d.mime_type, 'removed', d.archived_at is not null) order by f.o), '[]'::jsonb)
         from jsonb_array_elements_text(case when m.pre_diary or m.client_key is null then '[]'::jsonb else m.attachments end) with ordinality f(k, o) left join public.property_documents d on d.client_key = public.diary_uuid(f.k)),
-    'step', (select jsonb_build_object('id', t.id, 'title', t.title, 'due_at', t.due_at, 'done_at', t.done_at) from public.crm_tasks t where t.communication_id = m.id order by t.created_at limit 1),
-    'to_approve', a.id is not null and a.approved_at is null, 'approved_at', ap.approved_at);
+    -- (R1) the step as he wrote it; the reminder beside it may since have been ticked off, changed on its lead, or gone with a removed person
+    'step', case when m.step is not null then m.step || coalesce((select jsonb_build_object('id', t.id, 'done_at', t.done_at,
+        'changed', t.title <> m.step->>'title' or (t.due_at at time zone 'Pacific/Auckland')::date <> (m.step->>'due_on')::date) from public.crm_tasks t where t.communication_id = m.id order by t.created_at limit 1),
+        jsonb_build_object('id', null, 'done_at', null, 'changed', true)) end,
+    'clock_off', m.clock_off, 'to_approve', a.id is not null and a.approved_at is null, 'approved_at', ap.approved_at,
+    'approved_stale', ap.id is not null and ap.basis <> public.diary_basis(m.id));   -- (R1) approved, and words were added since
   if not p_full then return o; end if;
   b := public.diary_basis(m.id);
-  return o || jsonb_build_object(
+  return o || jsonb_build_object('basis', b,
     'answers', (select coalesce(jsonb_agg(jsonb_build_object('question', x.question, 'answer', x.answer, 'at', x.at) order by x.at, x.batch, x.n), '[]'::jsonb) from public.diary_answers x where x.communication_id = m.id),
     'versions', (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'version', x.version, 'made_by', x.made_by, 'body', x.body, 'gaps', x.gaps, 'flags', x.flags, 'made_at', x.made_at,
         'approved_at', x.approved_at, 'stale', x.basis <> b) order by x.version desc), '[]'::jsonb) from public.diary_accounts x where x.communication_id = m.id),
     'personal', (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'body', x.body, 'at', x.at) order by x.at, x.id), '[]'::jsonb) from public.diary_personal x where x.communication_id = m.id),
-    'tag_changes', (select coalesce(jsonb_agg(jsonb_build_object('at', x.at, 'before', jsonb_array_length(x.before), 'after', jsonb_array_length(x.after)) order by x.at), '[]'::jsonb) from public.diary_tag_changes x where x.communication_id = m.id));
+    'tag_changes', (select coalesce(jsonb_agg(jsonb_build_object('at', x.at, 'before', x.before, 'after', x.after) order by x.at), '[]'::jsonb) from public.diary_tag_changes x where x.communication_id = m.id));
 end $$;
 
 -- the tags asked for, checked: [{kind, id, label}] in, the same with each person followed to the record they were joined to. A record that
@@ -275,38 +304,55 @@ begin
 end $$;
 
 -- ── 5. Tim's functions ────────────────────────────────────────────────────────────────────────────
--- Saves and locks an entry. p: client_key, channel, direction, at (a time) or on (a day, with no time), phone_at, words, source, corrects,
+-- Saves and locks an entry. p: client_key, channel, direction, at (a time, with its offset) or on (YYYY-MM-DD, a day with no time), at_clock (true
+-- when `at` came from the phone's clock, not typed), phone_at (when the phone saved it), sent_at (the phone's clock now), words, source, corrects,
 -- tags [{kind, id, label}], files [the keys its photos are filed under], step {title, due_on}. The same client_key again answers the entry
--- already kept. A correction with no tags takes the first entry's.
+-- already kept, with differs: true when what was sent isn't what is kept (R1): the phone then keeps the new words, to save as an entry of their own. A correction with no tags takes the first entry's.
 create function public.agent_diary_add(p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare k uuid := public.diary_uuid(p->>'client_key'); ch text := coalesce(p->>'channel', ''); w text := public.diary_words(p->>'words', 20000); at timestamptz; d date; dayonly boolean := false;
-  ph timestamptz; ex uuid; cor public.crm_communications; tags jsonb; tags2 jsonb; files jsonb := '[]'::jsonb; ti text; due date; ld uuid; cid uuid; dirn text; src text; nz date := (now() at time zone 'Pacific/Auckland')::date;
+  ph timestamptz; ex uuid; cor public.crm_communications; tags jsonb; tags2 jsonb; files jsonb := '[]'::jsonb; ti text; due date; ld uuid; cid uuid; dirn text; off int; kept public.crm_communications; src text; nz date := (now() at time zone 'Pacific/Auckland')::date;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if k is null then raise exception 'The entry needs its own key'; end if;
   perform pg_advisory_xact_lock(hashtext('diary:' || k));
   select id into ex from public.crm_communications where client_key = k;
-  if ex is not null then return public.diary_json(ex, true) || jsonb_build_object('existing', true); end if;
+  if ex is not null then
+    select * into kept from public.crm_communications where id = ex;
+    return public.diary_json(ex, true) || jsonb_build_object('existing', true, 'differs', coalesce(kept.summary, '') <> w or kept.channel <> ch
+      or (coalesce(p->>'on', '') <> '') <> kept.day_only or (kept.day_only and to_char(kept.occurred_at at time zone 'Pacific/Auckland', 'YYYY-MM-DD') <> p->>'on'));
+  end if;
   if ch not in ('call', 'meeting', 'sms', 'email', 'open_home', 'door_knock', 'letter', 'note', 'direct_message', 'sighting', 'other') then raise exception 'Choose how'; end if;
   if coalesce(p->>'corrects', '') <> '' then
     select * into cor from public.crm_communications where id = public.diary_uuid(p->>'corrects');
     if cor.id is null then raise exception 'The entry to correct is not there'; end if;
     if cor.corrects is not null then select * into cor from public.crm_communications where id = cor.corrects; end if;   -- always linked to the first
+    perform pg_advisory_xact_lock(hashtext('diary-entry:' || cor.id));   -- (R1) its account can't be approved while this is on its way in
   end if;
   if w = '' and (ch in ('note', 'other') or cor.id is not null) then raise exception 'Write a few words first'; end if;
-  -- when it happened: a time, or a day with no time, never a guess
+  -- (R1) how far out the phone's clock is, from what it says the time is now. Two minutes either way is only the trip here.
+  if coalesce(p->>'sent_at', '') ~ '^\d{4}-\d{2}-\d{2}T.*(Z|[+-]\d{2}:?\d{2})$' then
+    begin off := round(extract(epoch from now() - (p->>'sent_at')::timestamptz)); exception when others then off := null; end;
+    if abs(off) <= 120 then off := null; end if;
+  end if;
+  if coalesce(p->>'phone_at', '') ~ '^\d{4}-\d{2}-\d{2}T.*(Z|[+-]\d{2}:?\d{2})$' then
+    begin ph := (p->>'phone_at')::timestamptz + make_interval(secs => coalesce(off, 0)); exception when others then ph := null; end;
+    if ph > now() then ph := now(); end if;
+    if ph < timestamptz '2020-01-01' then ph := null; end if;
+  end if;
+  -- when it happened: a time, or a day with no time, never a guess. A date is read one way only, and a time must say its offset (R1)
   if coalesce(p->>'on', '') <> '' then
+    if p->>'on' !~ '^\d{4}-\d{2}-\d{2}$' then raise exception 'Check the date'; end if;
     begin d := (p->>'on')::date; exception when others then raise exception 'Check the date'; end;
     if d > nz then raise exception 'That date is in the future'; end if;
     dayonly := true; at := least((d + time '12:00') at time zone 'Pacific/Auckland', now());
   elsif coalesce(p->>'at', '') <> '' then
+    if p->>'at' !~ '^\d{4}-\d{2}-\d{2}T.*(Z|[+-]\d{2}:?\d{2})$' then raise exception 'Check the date'; end if;
     begin at := (p->>'at')::timestamptz; exception when others then raise exception 'Check the date'; end;
+    if (p->>'at_clock') = 'true' then at := at + make_interval(secs => coalesce(off, 0)); end if;
     if at > now() + interval '1 hour' then raise exception 'That date is in the future'; end if;
-    at := least(at, now());   -- a phone clock running a little fast
-  else at := now(); end if;
+    at := least(at, now());
+  else at := coalesce(ph, now()); end if;
   if at < timestamptz '1990-01-01' then raise exception 'Check the date'; end if;
-  begin ph := (p->>'phone_at')::timestamptz; exception when others then ph := null; end;
-  if ph > now() + interval '1 hour' or ph < now() - interval '1 year' then ph := null; end if;
   if jsonb_typeof(p->'files') = 'array' then
     if jsonb_array_length(p->'files') > 20 then raise exception 'Up to 20 photos on one entry'; end if;
     if exists (select 1 from jsonb_array_elements_text(p->'files') f where public.diary_uuid(f) is null) then raise exception 'Each photo needs its own key'; end if;
@@ -329,9 +375,12 @@ begin
     exit when public.diary_tags_clean(tags) = tags2;
     if i = 4 then raise exception 'Busy, try again'; end if;
   end loop;
-  insert into public.crm_communications (channel, direction, occurred_at, day_only, phone_at, summary, source, client_key, corrects, attachments)
-  values (ch, dirn, at, dayonly, ph, nullif(w, ''), src, k, cor.id, files) returning id into cid;
+  insert into public.crm_communications (channel, direction, occurred_at, day_only, phone_at, summary, source, client_key, corrects, attachments, step, clock_off)
+  values (ch, dirn, at, dayonly, ph, nullif(w, ''), src, k, cor.id, files, case when ti <> '' then jsonb_build_object('title', ti, 'due_on', to_char(due, 'YYYY-MM-DD')) end, off) returning id into cid;
   perform public.diary_tags_put(cid, tags2);
+  if cor.id is not null and p->'tags' is null then   -- (R1) and the names of anyone removed since
+    insert into public.crm_communication_links (communication_id, role, matched_by, gone) select cid, 'about', 'manual', x.gone from public.crm_communication_links x where x.communication_id = cor.id and x.gone <> '{}'::jsonb;
+  end if;
   if ch not in ('sighting', 'note') and cor.id is null then
     update public.crm_contacts set last_contacted_at = greatest(coalesce(last_contacted_at, at), at) where id in (select (x->>'id')::uuid from jsonb_array_elements(tags2) x where x->>'kind' = 'person');
   end if;
@@ -342,7 +391,7 @@ begin
     values (ti, (due + time '09:00') at time zone 'Pacific/Auckland', (select (x->>'id')::uuid from jsonb_array_elements(tags2) x where x->>'kind' = 'person' and x->>'id' is not null limit 1),
       (select (x->>'id')::uuid from jsonb_array_elements(tags2) x where x->>'kind' = 'property' and x->>'id' is not null limit 1), 'diary', ld, cid);
   end if;
-  return public.diary_json(cid, true) || jsonb_build_object('existing', false);
+  return public.diary_json(cid, true) || jsonb_build_object('existing', false, 'differs', false);
 end $$;
 
 create function public.agent_diary_get(p_id uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
@@ -361,6 +410,9 @@ declare n int := 40; f text := coalesce(p->>'filter', ''); per uuid := public.di
   bat timestamptz; bid uuid := public.diary_uuid(p->'before'->>'id'); ws text[]; ids uuid[];
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
+  if (coalesce(p->>'person', '') <> '' and per is null) or (coalesce(p->>'property', '') <> '' and pro is null) or (coalesce(p->>'lead', '') <> '' and led is null) then   -- (R1) never everyone's by mistake
+    raise exception 'Choose who or where from the list';
+  end if;
   if coalesce(p->>'limit', '') ~ '^\d{1,3}$' then n := greatest(1, least(100, (p->>'limit')::int)); end if;
   begin bat := (p->'before'->>'at')::timestamptz; exception when others then bat := null; end;
   ws := array(select '%' || replace(replace(replace(x, '\', '\\'), '%', '\%'), '_', '\_') || '%' from regexp_split_to_table(btrim(left(coalesce(p->>'q', ''), 200)), '\s+') x where x <> '');
@@ -385,10 +437,11 @@ end $$;
 -- Puts the tags right. p_tags is the whole new list. The words and times never change, and what the tags were is kept.
 -- A tag whose record was removed stays: it is part of the history.
 create function public.agent_diary_tags(p_id uuid, p_tags jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
-declare was jsonb; tags jsonb; now_ jsonb;
+declare was jsonb; tags jsonb; had jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if not exists (select 1 from public.crm_communications where id = p_id) then raise exception 'Entry not found'; end if;
+  if p_tags is null or jsonb_typeof(p_tags) <> 'array' then raise exception 'Nothing to save'; end if;   -- (R1) an empty list takes them all off; nothing at all doesn't
   perform pg_advisory_xact_lock(hashtext('diary-entry:' || p_id));
   for i in 1 .. 4 loop
     tags := public.diary_tags_clean(p_tags);
@@ -398,12 +451,14 @@ begin
     if i = 4 then raise exception 'Busy, try again'; end if;
   end loop;
   perform 1 from public.crm_communication_links where communication_id = p_id order by id for update;
-  was := (select coalesce(jsonb_agg(jsonb_build_object('kind', x->'kind', 'id', x->'id')), '[]'::jsonb) from jsonb_array_elements(public.diary_tags_json(p_id)) x where x->>'id' is not null);
+  had := public.diary_tags_json(p_id);
+  was := (select coalesce(jsonb_agg(jsonb_build_object('kind', x->'kind', 'id', x->'id')), '[]'::jsonb) from jsonb_array_elements(had) x where x->>'id' is not null);
   if was @> tags and tags @> was then return public.diary_json(p_id, true); end if;
   update public.crm_communication_links set contact_id = null, property_id = null, lead_id = null, offer_id = null where communication_id = p_id and gone <> '{}'::jsonb;
   delete from public.crm_communication_links where communication_id = p_id and gone = '{}'::jsonb;
   perform public.diary_tags_put(p_id, tags);
-  insert into public.diary_tag_changes (communication_id, by, before, after) values (p_id, coalesce(auth.jwt()->>'email', 'agent'), was, tags);
+  insert into public.diary_tag_changes (communication_id, by, before, after) values (p_id, coalesce(auth.jwt()->>'email', 'agent'),
+    (select coalesce(jsonb_agg(x - 'removed'), '[]'::jsonb) from jsonb_array_elements(had) x), (select coalesce(jsonb_agg(x - 'removed'), '[]'::jsonb) from jsonb_array_elements(public.diary_tags_json(p_id)) x));   -- (R1) with the names
   return public.diary_json(p_id, true);
 end $$;
 
@@ -417,7 +472,9 @@ begin
   perform pg_advisory_xact_lock(hashtext('diary-entry:' || p_id));
   if exists (select 1 from public.diary_answers where batch = p_batch) then
     if exists (select 1 from public.diary_answers where batch = p_batch and communication_id <> p_id) then raise exception 'Those answers are on another entry'; end if;
-    return public.diary_json(p_id, true);
+    -- (R1) the same Save again: says so when these aren't the answers kept
+    return public.diary_json(p_id, true) || jsonb_build_object('differs', (select jsonb_agg(jsonb_build_array(a.question, a.answer) order by a.n) from public.diary_answers a where a.batch = p_batch)
+      is distinct from (select jsonb_agg(jsonb_build_array(btrim(public.diary_words(z.x->>'question', 400)), public.diary_words(z.x->>'answer', 5000)) order by z.o) from jsonb_array_elements(p_items) with ordinality z(x, o)));
   end if;
   for x in select * from jsonb_array_elements(p_items) loop
     i := i + 1; q := btrim(public.diary_words(x->>'question', 400));
@@ -429,30 +486,34 @@ end $$;
 
 -- A personal note, kept apart from the account
 create function public.agent_diary_personal(p_id uuid, p_key uuid, p_body text) returns jsonb language plpgsql security definer set search_path = public as $$
-declare w text := public.diary_words(p_body, 10000); ex uuid;
+declare w text := public.diary_words(p_body, 10000); ex uuid; old text;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if not exists (select 1 from public.crm_communications where id = p_id) then raise exception 'Entry not found'; end if;
   if p_key is null or w = '' then raise exception 'Write a few words first'; end if;
   perform pg_advisory_xact_lock(hashtext('diary:' || p_key));
-  select communication_id into ex from public.diary_personal where client_key = p_key;
+  select communication_id, body into ex, old from public.diary_personal where client_key = p_key;
   if ex is distinct from p_id and ex is not null then raise exception 'That note is on another entry'; end if;
   if ex is null then insert into public.diary_personal (communication_id, client_key, body, by) values (p_id, p_key, w, coalesce(auth.jwt()->>'email', 'agent')); end if;
-  return public.diary_json(p_id, true);
+  return public.diary_json(p_id, true) || jsonb_build_object('differs', ex is not null and old <> w);   -- (R1)
 end $$;
 
--- His own version of the account. p_from: the version he had open (null if there was none); a newer one means he looks again first.
-create function public.agent_diary_account_edit(p_id uuid, p_from uuid, p_body text) returns jsonb language plpgsql security definer set search_path = public as $$
+-- His own version of the account. p_from: the version he had open (null if there was none); a newer one means he looks again first. p_basis: the
+-- entry's fingerprint as he saw it (R1), so words that came in while he wrote leave it out of date rather than looking covered. The same text
+-- again, once he has seen what was added, is a new version: his word that it still stands. What the AI's version had to check stays with it.
+create function public.agent_diary_account_edit(p_id uuid, p_from uuid, p_body text, p_basis text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare w text := btrim(public.diary_words(p_body, 20000), E' \n\t'); a public.diary_accounts;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if not exists (select 1 from public.crm_communications where id = p_id) then raise exception 'Entry not found'; end if;
   if w = '' then raise exception 'Write a few words first'; end if;
+  if coalesce(p_basis, '') !~ '^[0-9a-f]{32}$' then raise exception 'Open the entry again, then save'; end if;
   perform pg_advisory_xact_lock(hashtext('diary-entry:' || p_id));
   select * into a from public.diary_accounts where communication_id = p_id order by version desc limit 1;
   if a.id is distinct from p_from then raise exception 'There is a newer version. Open it and try again'; end if;
-  if a.id is not null and a.body = w then return public.diary_json(p_id, true); end if;
-  insert into public.diary_accounts (communication_id, version, made_by, body, gaps, basis) values (p_id, coalesce(a.version, 0) + 1, 'tim', w, coalesce(a.gaps, '[]'::jsonb), public.diary_basis(p_id));
+  if a.id is not null and a.body = w and a.basis = p_basis then return public.diary_json(p_id, true); end if;
+  insert into public.diary_accounts (communication_id, version, made_by, body, gaps, flags, basis) values (p_id, coalesce(a.version, 0) + 1, 'tim', w, coalesce(a.gaps, '[]'::jsonb),
+    (select coalesce(jsonb_agg(f order by o), '[]'::jsonb) from jsonb_array_elements_text(coalesce(a.flags, '[]'::jsonb)) with ordinality z(f, o) where substring(f from '"(.+)"') is null or position(substring(f from '"(.+)"') in w) > 0), p_basis);
   return public.diary_json(p_id, true);
 end $$;
 
@@ -486,6 +547,168 @@ begin
   return public.agent_diary_steps();
 end $$;
 
+-- ── 5b. The three functions replaced (from their live definitions) ─────────────────────────────────────────────
+-- (R1) A touch from the lead page is a diary entry in every way: locked, never dated ahead, sent twice kept once when it carries a client_key.
+-- Asks and answers as before (the crm_communications row).
+create or replace function public.agent_lead_touch(p_id uuid, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare l public.leads; ch text := coalesce(p->>'channel', ''); who uuid; r jsonb; q jsonb; at timestamptz;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  select * into l from public.leads where id = p_id;
+  if l.id is null then raise exception 'Lead not found'; end if;
+  if nullif(p->>'contact_id', '') is not null then begin who := (p->>'contact_id')::uuid; exception when others then raise exception 'That person is not on this goal'; end; end if;
+  if who is not null and who is distinct from l.contact_id and not exists (select 1 from public.lead_people x where x.lead_id = l.id and x.contact_id = who) then raise exception 'That person is not on this goal'; end if;
+  who := coalesce(who, l.contact_id);
+  if ch not in ('call', 'letter', 'door_knock', 'direct_message', 'sighting', 'meeting', 'email', 'sms', 'note', 'other') then raise exception 'Choose how'; end if;
+  if who is null and l.property_id is null then raise exception 'Add the person first, then log the touch'; end if;
+  q := jsonb_build_object('client_key', coalesce(public.diary_uuid(p->>'client_key'), gen_random_uuid()), 'channel', ch, 'direction', p->>'direction', 'words', public.diary_words(p->>'summary', 2000), 'source', 'lead',
+    'tags', (select jsonb_agg(z) from (values (jsonb_build_object('kind', 'lead', 'id', l.id), true), (jsonb_build_object('kind', 'person', 'id', who), who is not null), (jsonb_build_object('kind', 'property', 'id', l.property_id), l.property_id is not null)) v(z, has) where has));
+  if coalesce(p->>'at', '') ~ '^\d{4}-\d{2}-\d{2}$' then q := q || jsonb_build_object('on', p->>'at');
+  elsif coalesce(p->>'at', '') <> '' then
+    begin at := (p->>'at')::timestamptz; exception when others then raise exception 'Check the date'; end;
+    q := q || jsonb_build_object('at', at);
+  end if;
+  r := public.agent_diary_add(q);
+  return (select to_jsonb(x) from public.crm_communications x where x.id = (r->>'id')::uuid);
+end $$;
+
+CREATE OR REPLACE FUNCTION public.agent_lead_use_record(p_id uuid, p_property uuid, p_address text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare l public.leads; old public.properties; tg public.properties; a text := public.lead_addr(p_address); k0 text; k1 text;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  select * into l from public.leads where id = p_id for update;
+  if l.id is null then raise exception 'Lead not found'; end if;
+  if l.property_id is null then raise exception 'A buyer lead has no property address'; end if;
+  select * into old from public.properties where id = l.property_id for update;
+  if not old.profile_only then raise exception 'This property is a file now. Change its address on the property file'; end if;
+  select * into tg from public.properties where id = p_property for update;
+  if tg.id is null or tg.id = old.id then raise exception 'That record is not there now'; end if;
+  if not tg.profile_only then raise exception 'That address is a property file. Close this lead and capture it again from that address, so the place keeps one record'; end if;
+  if public.property_is_removed(tg.id) then raise exception 'That address is a property file in Removed'; end if;
+  if length(a) < 3 or not (lower(public.lead_addr(tg.address)) = lower(a) or public.appraisal_addr_same(tg.address, a)) then raise exception 'That record is for another address'; end if;
+  if exists (select 1 from public.property_documents d where d.property_id = old.id) then raise exception 'This lead''s place has its own photos or documents, so it keeps its own record. Close this lead and capture it again from that address'; end if;
+  if exists (select 1 from public.property_fact_values f where f.property_id = old.id) then raise exception 'This lead''s place has its own profile, so it keeps its own record. Close this lead and capture it again from that address'; end if;
+  if exists (select 1 from public.leads o where o.property_id = old.id and o.id <> l.id) then raise exception 'Another lead shares this place, so it keeps its own record'; end if;
+  update public.leads set property_id = tg.id, place = case when place = '' or place = old.address then left(tg.address, 300) else place end where id = l.id;
+  update public.person_links set property_id = tg.id, updated_at = now() where property_id = old.id and ((source = 'lead' and source_id = l.id) or (source = 'lead_person' and source_id in (select id from public.lead_people where lead_id = l.id)));
+  -- the owner links this lead made go with it (a link a file ended stays ended)
+  insert into public.crm_property_links as x (contact_id, property_id, role, is_current, started_on, source)
+  select o.contact_id, tg.id, 'owner', true, current_date, 'lead' from public.crm_property_links o
+   where o.property_id = old.id and o.role = 'owner' and o.is_current and o.source = 'lead'
+  on conflict (contact_id, property_id, role) do update set
+    is_current = case when x.source = 'lead' then true else x.is_current end,
+    ended_on = case when x.source = 'lead' then null else x.ended_on end;
+  update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where property_id = old.id and source = 'lead';
+  update public.crm_tasks set property_id = tg.id where lead_id = l.id and property_id = old.id;
+  -- 100: every entry about the old place goes with it, whichever lead or none it names (no other lead shares the place, checked above); one already about both keeps one tag
+  delete from public.crm_communication_links x where x.property_id = old.id and x.gone = '{}'::jsonb and exists (select 1 from public.crm_communication_links y where y.communication_id = x.communication_id and y.property_id = tg.id   -- 100
+     and y.contact_id is not distinct from x.contact_id and y.lead_id is not distinct from x.lead_id and y.offer_id is not distinct from x.offer_id and y.role = x.role and y.gone = '{}'::jsonb);   -- 100
+  update public.crm_communication_links set property_id = tg.id where property_id = old.id;   -- 100
+  k0 := public.sales_prop_key(old.address); k1 := public.sales_prop_key(tg.address);
+  if k0 is not null and k1 is not null and k0 <> k1 then update public.property_notes set prop_key = k1, updated_at = now() where lead_id = l.id and prop_key = k0; end if;
+  if old.address <> '' and not exists (select 1 from public.crm_property_links x where x.property_id = old.id and x.is_current) then update public.properties set address = '' where id = old.id; end if;
+  return (select to_jsonb(x) from public.leads x where x.id = l.id);
+end $function$;
+
+CREATE OR REPLACE FUNCTION public.lead_person_join(p_lead uuid, p_dup uuid, p_target uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare d public.lead_people; t public.lead_people; l public.leads; w public.crm_profiles; gone boolean; said text; dt text := to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY');
+begin
+  if p_lead is null or p_dup is null or p_target is null or p_dup = p_target then return; end if;
+  perform 1 from public.crm_contacts where id in (p_dup, p_target) order by id for update;   -- 063: a file being filed with either waits for the join, and the join for it
+  select * into l from public.leads where id = p_lead;
+  select * into d from public.lead_people where lead_id = p_lead and contact_id = p_dup for update;
+  select * into t from public.lead_people where lead_id = p_lead and contact_id = p_target for update;
+  if d.id is not null and t.id is not null then
+    -- both are on this lead: the duplicate's row (and its person_links row, which may be the doubt being resolved) becomes the
+    -- target's; the target's own second row goes
+    delete from public.person_links where source = 'lead_person' and source_id = t.id;
+    delete from public.lead_people where id = t.id;
+    update public.lead_people set contact_id = p_target, part = t.part, connect_first = d.connect_first or t.connect_first where id = d.id;
+  elsif d.id is not null then
+    update public.lead_people set contact_id = p_target where id = d.id;
+  end if;
+  update public.person_links set contact_id = p_target, updated_at = now() where source = 'lead_person' and source_id = d.id and contact_id = p_dup;
+  update public.person_links set contact_id = p_target, updated_at = now() where source = 'lead' and source_id = p_lead and contact_id = p_dup;
+  update public.leads set contact_id = p_target where id = p_lead and contact_id = p_dup;
+  perform public.lead_stamp_connected(p_lead);   -- (R2) joined onto a contact: the goal is connected
+  update public.leads set told_by_contact_id = p_target where id = p_lead and told_by_contact_id = p_dup;
+  update public.crm_tasks set contact_id = p_target where lead_id = p_lead and contact_id = p_dup;
+  update public.crm_communication_links x set contact_id = p_target where x.contact_id = p_dup and (x.lead_id = p_lead or exists (select 1 from public.crm_communication_links z where z.communication_id = x.communication_id and z.lead_id = p_lead))   -- 100: a diary entry tags the person and the lead apart
+     and not exists (select 1 from public.crm_communication_links y where y.communication_id = x.communication_id and y.contact_id = p_target
+                      and coalesce(y.property_id, '00000000-0000-0000-0000-000000000000') = coalesce(x.property_id, '00000000-0000-0000-0000-000000000000') and y.role = x.role);
+  -- this goal's own "what they want" belongs to the goal
+  update public.crm_profiles set contact_id = p_target where lead_id = p_lead and contact_id = p_dup;
+  -- an owner link the duplicate had from this lead's place goes to the target (never reviving a link a file ended)
+  if l.property_id is not null and exists (select 1 from public.crm_property_links o where o.contact_id = p_dup and o.property_id = l.property_id and o.role = 'owner' and o.is_current and o.source = 'lead') then
+    insert into public.crm_property_links as x (contact_id, property_id, role, is_current, started_on, source) values (p_target, l.property_id, 'owner', true, current_date, 'lead')
+    on conflict (contact_id, property_id, role) do update set
+      is_current = case when x.source = 'lead' then true else x.is_current end,
+      ended_on = case when x.source = 'lead' then null else x.ended_on end;
+    -- (F3) and the duplicate's own ends, unless another goal of theirs is at the same place
+    if not exists (select 1 from public.lead_people x join public.leads o on o.id = x.lead_id where x.contact_id = p_dup and o.property_id = l.property_id) then
+      update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where contact_id = p_dup and property_id = l.property_id and role = 'owner' and source = 'lead';
+    end if;
+  end if;
+  -- (F1) the same test the resolve uses to archive the duplicate: nothing left that names them
+  gone := not exists (select 1 from public.person_links x where x.contact_id = p_dup) and not exists (select 1 from public.aml_files x where x.contact_id = p_dup);
+  if not gone then return; end if;
+  -- what they want: a person-level want moves to the target when the target has none of that kind; otherwise it goes onto this goal if
+  -- the goal has none; otherwise every filled field is written into the kept person's notes under a dated line, and the row stays on the
+  -- archived record (two records can share a name, so the words never name them: "the record joined on <date>")
+  for w in select * from public.crm_profiles where contact_id = p_dup and lead_id is null loop
+    if not exists (select 1 from public.crm_profiles x where x.contact_id = p_target and x.lead_id is null and x.profile_type = w.profile_type) then
+      update public.crm_profiles set contact_id = p_target where id = w.id;
+    elsif not exists (select 1 from public.crm_profiles x where x.lead_id = p_lead) and w.profile_type = (case when l.kind = 'seller' then 'seller' else 'buyer' end) then
+      update public.crm_profiles set contact_id = p_target, lead_id = p_lead where id = w.id;
+    else
+      -- (T2) each appended line reads on its own even once a save turns the line breaks into spaces: a dated label, a full stop at the end
+      said := concat_ws('; ', 'motivation ' || nullif(btrim(w.motivation), ''), 'timeframe ' || nullif(btrim(w.timeframe), ''), 'price hopes $' || to_char(w.price_expectation, 'FM999,999,999'),
+        'price from $' || to_char(w.price_min, 'FM999,999,999'), 'price to $' || to_char(w.price_max, 'FM999,999,999'), 'areas ' || nullif(array_to_string(w.suburbs, ', '), ''),
+        'bedrooms at least ' || w.bedrooms_min, 'note ' || nullif(btrim(coalesce(nullif(w.criteria->>'note', ''), w.notes, '')), ''));
+      if coalesce(said, '') <> '' then
+        update public.crm_contacts set notes = concat_ws(E'\n', nullif(notes, ''), 'From the record joined on ' || dt || ', what they want as a ' || w.profile_type || ': ' || rtrim(said, '. ') || '.') where id = p_target;
+      end if;
+    end if;
+  end loop;
+  -- the goal-level wants of goals no longer theirs are already the goal's (moved above with each goal)
+  -- the people around them, both ways (never pointing at the kept person themself, never repeating one already there)
+  update public.crm_relationships r set from_contact_id = p_target where r.from_contact_id = p_dup and r.to_contact_id <> p_target
+     and not exists (select 1 from public.crm_relationships x where x.from_contact_id = p_target and x.to_contact_id = r.to_contact_id and x.relationship = r.relationship);
+  update public.crm_relationships r set to_contact_id = p_target where r.to_contact_id = p_dup and r.from_contact_id <> p_target
+     and not exists (select 1 from public.crm_relationships x where x.to_contact_id = p_target and x.from_contact_id = r.from_contact_id and x.relationship = r.relationship);
+  -- notes: appended under a dated line, never overwritten
+  update public.crm_contacts t2 set notes = concat_ws(E'\n', nullif(t2.notes, ''), 'From the record joined on ' || dt || ', their notes: ' || rtrim(btrim(d2.notes), '. ') || '.')
+    from public.crm_contacts d2 where t2.id = p_target and d2.id = p_dup and coalesce(btrim(d2.notes), '') <> '';
+  -- tags: the union
+  insert into public.crm_contact_tags (contact_id, tag_id) select p_target, x.tag_id from public.crm_contact_tags x where x.contact_id = p_dup on conflict do nothing;
+  -- places they own that Tim typed from Relab (the resolve then ends the duplicate's links)
+  insert into public.crm_property_links (contact_id, property_id, role, is_current, started_on, ended_on, notes, source)
+  select p_target, x.property_id, x.role, x.is_current, x.started_on, x.ended_on, x.notes, x.source from public.crm_property_links x where x.contact_id = p_dup and x.source = 'relab_tim'
+  on conflict (contact_id, property_id, role) do nothing;
+  -- touches, steps and "told you about it" anywhere else
+  update public.crm_communication_links x set contact_id = p_target where x.contact_id = p_dup
+     and not exists (select 1 from public.crm_communication_links y where y.communication_id = x.communication_id and y.contact_id = p_target
+                      and coalesce(y.property_id, '00000000-0000-0000-0000-000000000000') = coalesce(x.property_id, '00000000-0000-0000-0000-000000000000') and y.role = x.role);
+  update public.crm_tasks set contact_id = p_target where contact_id = p_dup;
+  update public.leads set told_by_contact_id = p_target where told_by_contact_id = p_dup;
+  -- 063: their photos and documents come across too (the records; where each file is kept never changes)
+  perform set_config('app.person_join', 'on', true);   -- 063
+  update public.property_documents set contact_id = p_target where contact_id = p_dup;   -- 063
+  perform set_config('app.person_join', 'off', true);   -- 063
+  -- the archived record says who it was joined to (its page links there)
+  update public.crm_contacts set custom = coalesce(custom, '{}'::jsonb) || jsonb_build_object('joined_to', p_target) where id = p_dup;
+end $function$;
+
 -- ── 6. For the AI (the service role only, from the doc-prefill function, which checks it is Tim first) ────────────────
 -- What it may read: his words, his answers and his corrections, how it was and when. Never the names on the tags, and never the personal notes.
 create function public.diary_ai_inputs(p_id uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
@@ -493,17 +716,20 @@ declare m public.crm_communications;
 begin
   select * into m from public.crm_communications where id = p_id;
   if m.id is null then raise exception 'Entry not found'; end if;
-  return jsonb_build_object('channel', m.channel, 'happened', to_char(m.occurred_at at time zone 'Pacific/Auckland', case when m.day_only then 'FMDay FMDD FMMonth YYYY' else 'FMDay FMDD FMMonth YYYY, FMHH12:MIam' end),
+  return jsonb_build_object('channel', m.channel, 'recorded', to_char(m.created_at at time zone 'Pacific/Auckland', 'FMDay FMDD FMMonth YYYY, FMHH12:MIam'),   -- (R1) so a late note is never called one made at the time
+    'days_late', greatest(0, (m.created_at at time zone 'Pacific/Auckland')::date - (m.occurred_at at time zone 'Pacific/Auckland')::date),
+    'version', coalesce((select max(version) from public.diary_accounts where communication_id = m.id), 0), 'happened', to_char(m.occurred_at at time zone 'Pacific/Auckland', case when m.day_only then 'FMDay FMDD FMMonth YYYY' else 'FMDay FMDD FMMonth YYYY, FMHH12:MIam' end),
     'words', coalesce(m.summary, ''), 'basis', public.diary_basis(m.id),
-    'answers', (select coalesce(jsonb_agg(jsonb_build_object('question', a.question, 'answer', a.answer) order by a.at, a.batch, a.n), '[]'::jsonb) from public.diary_answers a where a.communication_id = m.id),
+    'answers', (select coalesce(jsonb_agg(jsonb_build_object('question', a.question, 'answer', a.answer) order by a.at, a.batch, a.n), '[]'::jsonb) from public.diary_answers a
+        where a.communication_id = m.id or a.communication_id in (select c.id from public.crm_communications c where c.corrects = m.id)),   -- (R1)
     'corrections', (select coalesce(jsonb_agg(coalesce(c.summary, '') order by c.created_at, c.id), '[]'::jsonb) from public.crm_communications c where c.corrects = m.id));
 end $$;
--- Keeps the AI's version, not approved. Refused if he added words while it was writing.
-create function public.diary_account_save(p_id uuid, p_basis text, p_body text, p_gaps jsonb, p_flags jsonb, p_model text) returns uuid language plpgsql security definer set search_path = public as $$
+-- Keeps the AI's version, not approved. Refused if he added words, or wrote his own version (p_version, R1), while it was writing.
+create function public.diary_account_save(p_id uuid, p_basis text, p_version int, p_body text, p_gaps jsonb, p_flags jsonb, p_model text) returns uuid language plpgsql security definer set search_path = public as $$
 declare r uuid;
 begin
   perform pg_advisory_xact_lock(hashtext('diary-entry:' || p_id));
-  if p_basis is distinct from public.diary_basis(p_id) then raise exception 'The entry changed while this was being written'; end if;
+  if p_basis is distinct from public.diary_basis(p_id) or p_version is distinct from coalesce((select max(version) from public.diary_accounts where communication_id = p_id), 0) then raise exception 'The entry changed while this was being written'; end if;
   insert into public.diary_accounts (communication_id, version, made_by, model, body, gaps, flags, basis)
   values (p_id, coalesce((select max(version) from public.diary_accounts where communication_id = p_id), 0) + 1, 'ai', p_model, public.diary_words(p_body, 20000), coalesce(p_gaps, '[]'::jsonb), coalesce(p_flags, '[]'::jsonb), p_basis)
   returning id into r;
@@ -511,11 +737,11 @@ begin
 end $$;
 
 -- ── 7. Who may call what ──────────────────────────────────────────────────────────────────────────
-revoke all on function public.diary_tag_gone(), public.guard_diary_account(), public.diary_words(text, int), public.diary_uuid(text), public.diary_tags_json(uuid), public.diary_basis(uuid),
+revoke all on function public.diary_tag_gone(), public.diary_recorded(), public.guard_diary_account(), public.diary_words(text, int), public.diary_uuid(text), public.diary_tags_json(uuid), public.diary_basis(uuid),
   public.diary_json(uuid, boolean), public.diary_tags_clean(jsonb), public.diary_tags_put(uuid, jsonb), public.diary_take(jsonb, uuid), public.diary_ai_inputs(uuid),
-  public.diary_account_save(uuid, text, text, jsonb, jsonb, text) from public, anon, authenticated;
-grant execute on function public.diary_ai_inputs(uuid), public.diary_account_save(uuid, text, text, jsonb, jsonb, text) to service_role;
+  public.diary_account_save(uuid, text, int, text, jsonb, jsonb, text) from public, anon, authenticated;
+grant execute on function public.diary_ai_inputs(uuid), public.diary_account_save(uuid, text, int, text, jsonb, jsonb, text) to service_role;
 revoke all on function public.agent_diary_add(jsonb), public.agent_diary_get(uuid), public.agent_diary_list(jsonb), public.agent_diary_tags(uuid, jsonb), public.agent_diary_answer(uuid, uuid, jsonb),
-  public.agent_diary_personal(uuid, uuid, text), public.agent_diary_account_edit(uuid, uuid, text), public.agent_diary_account_approve(uuid), public.agent_diary_steps(), public.agent_diary_step_done(uuid) from public, anon;
+  public.agent_diary_personal(uuid, uuid, text), public.agent_diary_account_edit(uuid, uuid, text, text), public.agent_diary_account_approve(uuid), public.agent_diary_steps(), public.agent_diary_step_done(uuid) from public, anon;
 grant execute on function public.agent_diary_add(jsonb), public.agent_diary_get(uuid), public.agent_diary_list(jsonb), public.agent_diary_tags(uuid, jsonb), public.agent_diary_answer(uuid, uuid, jsonb),
-  public.agent_diary_personal(uuid, uuid, text), public.agent_diary_account_edit(uuid, uuid, text), public.agent_diary_account_approve(uuid), public.agent_diary_steps(), public.agent_diary_step_done(uuid) to authenticated;
+  public.agent_diary_personal(uuid, uuid, text), public.agent_diary_account_edit(uuid, uuid, text, text), public.agent_diary_account_approve(uuid), public.agent_diary_steps(), public.agent_diary_step_done(uuid) to authenticated;

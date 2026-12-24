@@ -6,6 +6,7 @@
 //   e   the AI's version saved while Tim adds an answer: it is refused, never kept as if it knew.
 //   f   a person deleted while a note about them is being saved: the note is kept, and says the file was removed.
 //   g   Tim fixes an entry's tags while the person on it is being joined: no deadlock.
+//   h   an account approved while a correction to its entry is on its way in: refused.
 // Control: a without the key's lock must fail, so the test sees it when there is one.
 // Makes a scratch database from the stand-in (SR_TEMPLATE, default tx078: the chain to 078), applies 100, then invented people (Rbd names).
 // Run: node onboarding/tests/diary-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js). Named .js, not .test.js, so
@@ -52,8 +53,12 @@ const HOLD = 'select pg_sleep(0.8) \\g /dev/null';
     clean(r, 'd'); ok(await one(`select count(*) from public.crm_communications where summary like 'Rbd d%';`) === '2', 'd: both kept'); out.d = 'both kept';
     // e
     const e1 = await one(tx(add(id(), 'Rbd e', [P(mary)]))), basis = await one(`select public.diary_basis('${e1}');`);
-    r = await race(tx(`select public.agent_diary_answer('${e1}', '${id()}', '[{"question":"Q","answer":"Rbd more"}]') \\g /dev/null`, HOLD), tx(`select public.diary_account_save('${e1}', '${basis}', 'Old', '[]', '[]', 'm');`));
+    r = await race(tx(`select public.agent_diary_answer('${e1}', '${id()}', '[{"question":"Q","answer":"Rbd more"}]') \\g /dev/null`, HOLD), tx(`select public.diary_account_save('${e1}', '${basis}', 0, 'Old', '[]', '[]', 'm');`));
     ok(!r[0].c && r[1].c && /changed while this was being written/.test(r[1].e) && await one('select count(*) from public.diary_accounts;') === '0', 'e: refused: ' + r[1].e); out.e = 'refused';
+    // h
+    const acc = await one(`select public.diary_account_save('${e1}', public.diary_basis('${e1}'), 0, 'Rbd account', '[]', '[]', 'm');`);
+    r = await race(tx(add(id(), 'Rbd h', [], { corrects: e1 }).replace("'channel', 'call'", "'channel', 'note'"), HOLD), tx(`select public.agent_diary_account_approve('${acc}');`));
+    ok(!r[0].c && r[1].c && /You have added to this entry/.test(r[1].e), 'h: not approved past a correction on its way in: ' + r[1].e); out.h = 'refused';
     // f
     const gone = await person('Rbd Gone');
     r = await race(tx(`delete from public.crm_contacts where id = '${gone}';`, HOLD), tx(add(id(), 'Rbd f', [{ ...P(gone), label: 'Rbd Gone' }])));

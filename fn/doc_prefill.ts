@@ -27,8 +27,6 @@ Deno.serve(async (req) => {
     const userClient = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: req.headers.get("Authorization") || "" } } });
     if (!(await userClient.rpc("is_agent")).data) return json({ error: "Not allowed" }, 403);
     const key = (Deno.env.get("ANTHROPIC_API_KEY") || "").trim();
-    if (!key) return json({ error: "not_set_up", message: "Document reading isn't switched on yet." }, 503);
-
     const body = await req.json();
 
     // 100 (diary_ai_handler.ts): the Diary's guiding questions and tidied account. The entry is read by the database, never from the request.
@@ -40,6 +38,8 @@ Deno.serve(async (req) => {
       }, body, String(who?.user?.email || "agent"));
       return json(out.body, out.status);
     }
+
+    if (!key) return json({ error: "not_set_up", message: "Document reading isn't switched on yet." }, 503);
 
     // LW3 phase C2 (appraisal_ai_handler.ts): reading a comparables or market report, and who a sale appealed to in suburbs Tim checks
     // case by case. Same agent-only check above, same key, every call logged in ai_calls with the appraisal's id.
