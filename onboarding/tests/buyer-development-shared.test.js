@@ -37,6 +37,8 @@ let B = null;
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock })); await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
     await ctx.route('**/functions/v1/lawyer-view**', r => r.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: J(LAW) }));
     await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell })); await ctx.route(PK + '/portal**', r => r.fulfill({ contentType: 'text/html', body: shell })); await ctx.route(OB + '**', r => r.fulfill({ contentType: 'text/html', body: html }));
+    // a page with nothing on it, to put the data in: the app still opening there could save its old data over the new
+    await ctx.route(OB + '?blank=1', r => r.fulfill({ contentType: 'text/html', body: '<!DOCTYPE html><title>.</title>' }));
     await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle })); await ctx.route(PK + '/onboarding/assets/**', r => r.fulfill({ status: 404, body: '' })); await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
     const p = await ctx.newPage(); p.on('pageerror', e => errs.push('page (' + scheme + '): ' + e.message)); p.on('dialog', d => d.accept()); await p.clock.setFixedTime(new Date(T0));
     p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|permission denied|Failed to fetch|net::ERR|row-level security|Agent only|Not found/.test(m.text())) errs.push('console: ' + m.text().slice(0, 300)); });
