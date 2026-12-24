@@ -110,10 +110,17 @@
   const COMP_HELD = ['Access', 'Steep driveway', 'Dilapidation (kitchen, bathroom)', 'Dated or original', 'Unusual spaces or rooms', 'Too little living for the bedrooms',
     'Parking', 'Building issues', 'Consenting issues', 'Drainage issues'];
 
+  // 085: the contact chips (Tim, 17 December 2026, storyboard answered "yes"): how he met someone, who they are, and where things stand.
+  // Saved as tags. The four "who" chips decide where the person is saved ("Might sell" is a lead; Tim, 21 December: "Buyer" is a person,
+  // never a lead), so they can't be hidden; a "who" chip of his own saves a person, as "Just met" does.
+  const MET_HOW = ['Door knock', 'Open home', 'Event', 'Phone call', 'Portal enquiry', 'Someone told me', 'Spotted online'];
+  const MET_WHO = ['Might sell', 'Buyer', 'Neighbour', 'Just met'];
+  const MET_SIT = ['Not selling now', 'In a year or two', 'Downsizing', 'Renting it out', 'Wants an appraisal', 'Watching the market', 'Happy to get updates', 'Call back'];
+
   // every list that Tim can add his own items to, by name (tap_list_extras.list)
-  const LISTS = { room_features: ROOM_FEATURES, ideal_for: IDEAL_FOR, comp_lifted: COMP_LIFTED, comp_held: COMP_HELD };
+  const LISTS = { room_features: ROOM_FEATURES, ideal_for: IDEAL_FOR, comp_lifted: COMP_LIFTED, comp_held: COMP_HELD, met_how: MET_HOW, met_who: MET_WHO, met_sit: MET_SIT };
   FACTS.forEach(f => { if (f[3]) LISTS[f[0]] = f[3]; });
 
   root.PLISTS = { ROOMS, EXTRA_ROOMS, ROOM_SORTS, roomSort, ROOM_COUNTS, ROOM_EXTRAS, ROOM_DERIVED, ROOM_CLASSES, ROOM_FEATURES, FACTS, FACT_GROUPS, STORY, IDEAL_BUYER, IDEAL_FOR, LISTS,
-    COMP_LIFTED, COMP_HELD, PROPERTY_TYPES, TENURE, STANDARD_CHATTELS, FEATURED_CHATTELS, OUTDOOR, OUTLOOK };
+    COMP_LIFTED, COMP_HELD, MET_HOW, MET_WHO, MET_SIT, PROPERTY_TYPES, TENURE, STANDARD_CHATTELS, FEATURED_CHATTELS, OUTDOOR, OUTLOOK };
 })(typeof window !== 'undefined' ? window : globalThis);
