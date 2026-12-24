@@ -143,7 +143,7 @@ The public Dunedin sales report, a report that builds itself from a typed addres
 
 ### Undo
 
-- Screens: put the previous build back, there and in the portal repository. Links already sent then show the portal's own page; the
+- Screens: put the previous build back, there and in the portal repository. Links already sent then no longer show the report; the
   reports, copies and visits stay in the database and work again when the pages return.
 - One report: "Turn this link off". All of them: `update public.area_reports set status = 'off' where status in ('ready', 'sent')`, or take
   the `area-report` function away.
