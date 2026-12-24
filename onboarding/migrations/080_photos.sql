@@ -120,3 +120,69 @@ begin
 end $$;
 revoke all on function public.agent_appraisal_photo_add(uuid, uuid, jsonb) from public, anon;
 grant execute on function public.agent_appraisal_photo_add(uuid, uuid, jsonb) to authenticated;
+
+-- SECTION 3 (one order per home, and select several) is added separately, by its own builder.
+
+-- SECTION 4. The sales report's link picture.
+--   site_profile.site_photos   Tim's small library of Dunedin photos: a list on the one site-wide settings row (no new table). Each entry: key, credit,
+--                              name, width, height, added_at, and used_at on the one the saved picture was made from. Newest first, 60 at
+--                              most. Tim reads it through the row's own policy (site_profile_agent_read); site_profile_public names each thing it
+--                              gives out, so this list is not among them. property_documents was not used: every row there must belong to a
+--                              property or a person, and that check, its guard and its history would all have had to be loosened.
+--   agent_site_photo           the only way the list is written, Tim only: add (once per key), credit, remove, used.
+--   header-library, photos/    the photos themselves, in Tim's private library of Dunedin stock: only he can open them. One more folder he
+--                              may add to; reading and removing there are his already (041).
+--   site-public, share/sales-report.jpg   the finished picture, at one fixed public address. Three policies for that ONE name, because a
+--                              replace in storage needs to add, find and change the file. No other new name can be written there.
+-- Additive: one new column (an empty list), one new function, four new policies; no function, policy or grant that exists is changed. Undo:
+-- point the report's page back at its own share.jpg first (build.py, SHARE_PICTURE = 0), then drop the function, the policies and the column.
+alter table public.site_profile add column if not exists site_photos jsonb not null default '[]'::jsonb;
+alter table public.site_profile drop constraint if exists site_profile_site_photos_check;
+alter table public.site_profile add constraint site_profile_site_photos_check check (jsonb_typeof(site_photos) = 'array' and jsonb_array_length(site_photos) <= 60 and length(site_photos::text) <= 60000);
+
+create or replace function public.agent_site_photo(p_op text, p_item jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare l jsonb; k uuid; cr text;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  if p_op is null or p_op not in ('add', 'credit', 'remove', 'used') then raise exception 'Not something a photo can do'; end if;
+  begin k := nullif(p_item->>'key', '')::uuid; exception when others then raise exception 'Which photo?'; end;
+  if k is null and p_op <> 'used' then raise exception 'Which photo?'; end if;   -- used with no key: the original picture was put back
+  if p_op in ('add', 'credit') then
+    cr := btrim(regexp_replace(regexp_replace(coalesce(p_item->>'credit', ''), '[[:cntrl:][:space:]]+', ' ', 'g'), '^ *photo *: *', '', 'i'));
+    if cr = '' or length(cr) > 60 then raise exception 'Say who took the photo, in up to 60 letters'; end if;
+  end if;
+  select s.site_photos into l from public.site_profile s where s.id for update;
+  if not found then raise exception 'The site settings aren''t there yet'; end if;
+  if p_op = 'add' then
+    if l @> jsonb_build_array(jsonb_build_object('key', k)) then return l; end if;   -- sent again after a lost answer: already there
+    if jsonb_array_length(l) >= 60 then raise exception 'Your library holds 60 photos. Remove one first'; end if;
+    if (select count(*) from storage.objects o where o.bucket_id = 'header-library' and o.name in ('photos/' || k || '.jpg', 'photos/' || k || '.thumb.jpg') and o.metadata->>'mimetype' = 'image/jpeg') <> 2 then
+      raise exception 'The photo isn''t in storage yet. Try again';
+    end if;
+    l := jsonb_build_array(jsonb_build_object('key', k, 'credit', cr, 'name', left(regexp_replace(coalesce(p_item->>'name', ''), '[[:cntrl:]]', '', 'g'), 200),
+      'width', case when coalesce(p_item->>'width', '') ~ '^[1-9]\d{0,4}$' then (p_item->>'width')::int end, 'height', case when coalesce(p_item->>'height', '') ~ '^[1-9]\d{0,4}$' then (p_item->>'height')::int end,
+      'added_at', now(), 'used_at', null)) || l;
+  else
+    if p_op <> 'remove' and k is not null and not l @> jsonb_build_array(jsonb_build_object('key', k)) then raise exception 'That photo isn''t in your library'; end if;
+    if p_op = 'used' and not exists (select 1 from storage.objects o where o.bucket_id = 'site-public' and o.name = 'share/sales-report.jpg' and o.metadata->>'mimetype' = 'image/jpeg') then
+      raise exception 'The picture isn''t saved yet. Try again';
+    end if;
+    select coalesce(jsonb_agg(case when p_op = 'credit' and e->>'key' = k::text then e || jsonb_build_object('credit', cr)
+        when p_op = 'used' then e || jsonb_build_object('used_at', case when e->>'key' = k::text then now() end) else e end order by n), '[]'::jsonb)
+      into l from jsonb_array_elements(l) with ordinality as x(e, n) where not (p_op = 'remove' and e->>'key' = k::text);
+  end if;
+  update public.site_profile set site_photos = l where id;
+  return l;
+end $$;
+revoke all on function public.agent_site_photo(text, jsonb) from public, anon;
+grant execute on function public.agent_site_photo(text, jsonb) to authenticated;
+
+drop policy if exists header_library_agent_add_photo on storage.objects;
+create policy header_library_agent_add_photo on storage.objects for insert to authenticated with check (bucket_id = 'header-library' and public.is_agent() and name ~ '^photos/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(\.thumb)?\.jpg$');
+drop policy if exists site_public_share_add on storage.objects;
+create policy site_public_share_add on storage.objects for insert to authenticated with check (bucket_id = 'site-public' and name = 'share/sales-report.jpg' and public.is_agent());
+drop policy if exists site_public_share_update on storage.objects;
+create policy site_public_share_update on storage.objects for update to authenticated using (bucket_id = 'site-public' and name = 'share/sales-report.jpg' and public.is_agent())
+  with check (bucket_id = 'site-public' and name = 'share/sales-report.jpg' and public.is_agent());
+drop policy if exists site_public_share_read on storage.objects;
+create policy site_public_share_read on storage.objects for select to authenticated using (bucket_id = 'site-public' and name = 'share/sales-report.jpg' and public.is_agent());

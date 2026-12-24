@@ -72,6 +72,16 @@ function and the sales report at the same time, so keep every edit there as smal
 - Until he saves one, the preview stays exactly as it is now (`sales-report/share.jpg`). Changing the page's preview address must not
   leave a moment with a broken picture. Only Tim can write there; the public can only read that one picture.
 - The photo credit is typed with each library photo and drawn on the picture.
+- As built: the list of photos sits on `site_profile` (a photo in Photos and documents must belong to a property or a person, and that rule is not
+  loosened); the photos are private, in `header-library` under `photos/`; the finished picture is `site-public/share/sales-report.jpg`.
+- Go-live order for this part (a link preview can't try a second picture, so the page must never name an address with nothing at it):
+  1. Apply 080. Nothing changes for the public. 2. Put the portal live with `SHARE_PICTURE = 0` (as committed): the report still names its own
+  picture, and the new screen says so. 3. Tim opens Appraisals, Libraries and settings, Sales report picture, and saves one (or the original).
+  4. `node onboarding/tests/share-picture-check.js` must say YES. 5. Only then set `SHARE_PICTURE = 1` in build.py, build, test, and publish
+  `sales-report/index.html` here and in McGuireRE/portal. 6. Open the report in Facebook's checker and press Scrape Again.
+- Facebook says it keeps a picture by its address and won't update one replaced at the same address. If it holds on to an old photo: add 1
+  to `SHARE_PICTURE`, build, and publish the page in both places again. The picture's own address stays the same.
+- Undo: `SHARE_PICTURE = 0`, build, publish the page in both places first; the database part can then come out, or stay unused.
 
 ## Every part
 - Phone first: nothing scrolls sideways at 390 px; light and dark; laptop width too. Plain NZ English, no em dashes. Tests for each part,

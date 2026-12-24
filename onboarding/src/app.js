@@ -1894,8 +1894,10 @@ function lawyerForm(id, title, blurb) {
   }
   // the one way a picture or a video Tim adds is sent to storage (080): the queue's photos and documents, a comparable's photo, the
   // appraisal's header photo and videos, the Header library's clips, About Tim's pictures. It throws when the file didn't arrive
-  async function rqUpload(path, blob, mime, bucket) {
-    const { error } = await sb.storage.from(bucket || RBUCKET).upload(path, blob, { contentType: mime, upsert: false, cacheControl: '3600' });
+  // o: { upsert: true, cacheControl } replaces the file at a fixed address (080: the sales report's link picture, the only one)
+  async function rqUpload(path, blob, mime, bucket, o) {
+    const { error } = await sb.storage.from(bucket || RBUCKET).upload(path, blob, Object.assign({ contentType: mime, upsert: false, cacheControl: '3600' }, o));
+    if (error && o && o.upsert) throw error;
     // already there: the same key is the same item, sent before the answer was lost; filing checks its size and type
     if (error && !/already exists|duplicate/i.test(String(error.message || '')) && String(error.statusCode || '') !== '409') throw error;
   }
@@ -11245,7 +11247,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('appraisals/:id/present', 'appraisal', a => apvGate(a, () => viewAppraisalView(a, true))),
     R('translations', 'viewTranslations', () => APP_TRANSLATION ? RAW.viewTranslations() : viewPortalMissing()),
     R('settings/about', 'siteSettings', () => viewSiteSettings()),   // 038: Tim's About and contact, for every page
-    R('messages/:id', 'contactMessage', m => viewContactMessage(m)),   // 038: a message sent through "Send a message"
+    R('settings/report-picture', 'reportPicture', () => viewReportPicture()),   // 080: the sales report's link picture
+    R('messages/:id', 'contactMessage',m => viewContactMessage(m)),   // 038: a message sent through "Send a message"
     R('settings/dwellhub', 'dwellhub', () => viewDwellhub()),   // 056: the DwellHub connection
     R('settings/timeline', 'timelineTemplates', () => viewTimelineTemplates()),   // 073: Tim's timeline templates
     R('dwellhub/callback', 'dwellhub', () => viewDwellhubBack()),   // 056: back from DwellHub's approval page (the exact return address)
@@ -11307,7 +11310,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (/^people\/.+/.test(path)) return ['people', 'People'];
     if (/^leads\/.+/.test(path)) return ['leads', 'Leads'];
     if (path === 'translations' || path === 'settings/about' || path === 'settings/timeline' || /^messages\//.test(path)) return ['', 'Home'];
-    if (path === 'settings/dwellhub' || path === 'dwellhub/callback') return ['appraisals/sales', 'Sales library'];
+    if (path === 'settings/report-picture') return ['appraisals', 'Appraisals'];
+    if (path === 'settings/dwellhub' ||path === 'dwellhub/callback') return ['appraisals/sales', 'Sales library'];
     return null;
   }
   // in person: a signing pad, or a page done together with the vendors, is on screen. A vendor may be holding the tablet, so
@@ -13132,7 +13136,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         : `<div class="card note tight" style="margin-top:10px"><p class="small" style="margin:0">${rows.length || shelf.length ? 'None here.' : 'No appraisals here yet. Start one from + New.'}</p></div>`}
       ${APV_TAB === 'removed' ? `<p class="small" style="margin-top:10px">Removed appraisals wait here for ${SHELF_DAYS} days, then they are deleted for good.</p>` : ''}
       <details class="pfold no-print" id="apvLibs" style="margin-top:10px"><summary><span class="pfold-t">Libraries and settings</span><small class="pfold-f">Templates, sales, market, reviews</small></summary>
-        <div class="pfold-b"><div class="toolbar">${plink('appraisals/templates', 'Templates', 'btn ghost')}${plink('appraisals/documents', 'Standard documents', 'btn ghost')}${plink('appraisals/sales', 'Sales library', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}${plink('appraisals/reviews', 'Google reviews', 'btn ghost')}${plink('settings/about', 'About and contact', 'btn ghost')}</div></div></details>
+        <div class="pfold-b"><div class="toolbar">${plink('appraisals/templates', 'Templates', 'btn ghost')}${plink('appraisals/documents', 'Standard documents', 'btn ghost')}${plink('appraisals/sales', 'Sales library', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}${plink('appraisals/reviews', 'Google reviews', 'btn ghost')}${plink('settings/about', 'About and contact', 'btn ghost')}${plink('settings/report-picture', 'Sales report picture', 'btn ghost')}</div></div></details>
     </div>`;
     $$('[data-apvtab]').forEach(b => b.addEventListener('click', () => { APV_TAB = b.dataset.apvtab; viewPortalAppraisals(true); }));
     // a row opens its appraisal; its "more" button opens the row's own actions (one row's at a time)
@@ -15116,6 +15120,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $$('[data-ch-up]').forEach(b => b.addEventListener('click', () => mv(+b.dataset.chUp, -1))); $$('[data-ch-dn]').forEach(b => b.addEventListener('click', () => mv(+b.dataset.chDn, 1)));
     };
     draw();
+  }
+  // 080: the picture the Dunedin Sales Report shows when it is shared (Tim only). The screen is share-core.js; this hands it what the page has
+  function viewReportPicture() {
+    header('Sales report picture', '', 0); actions(false); document.body.classList.remove('apv-present');
+    if (!IS_AGENT) return viewPortalMissing();
+    return SHAREPIC.view({ main: main(), sb, esc, atBtn, netErr, uuid: ngUuid, image: rqImage, upload: rqUpload, edge: CMP_EDGE, lib: HLB, pub: SITE_BUCKET, site: ONBOARDING_URL.replace(/onboarding\/$/, ''), page: AP_SALES_REPORT });
   }
   // one message sent through "Send a message", for Tim: shown escaped, as written
   async function viewContactMessage(id) {
