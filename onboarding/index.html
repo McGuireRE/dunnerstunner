@@ -14624,6 +14624,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     try { const sa = (await must(sb.from('storage_alerts').select('id,kind,used_bytes,limit_bytes,pct,raised_at,seen_at').is('seen_at', null).order('raised_at'))) || [];
       sa.filter(x => okId(x.id)).forEach(x => needs.push({ what: (x.kind === 'database' ? 'The database' : 'Photos and files') + ' at ' + (+x.pct) + '% of your plan', where: 'Space used', sub: slGB(x.used_bytes) + ' of ' + slGB(x.limit_bytes) + ', ' + fmtDT(x.raised_at) + '. Time to look at the plan or tidy up.', hot: true,
         go: () => PORTAL ? portalNav('appraisals/sales') : null, done: async () => { const { error } = await sb.rpc('agent_storage_alert_seen', { p_id: x.id }); if (error) throw error; } })); } catch (_) { }
+    // 080: the nightly copy kept in Auckland: a night, the monthly test restore or the clean-up there needs a look. The next good run ticks it
+    // off by itself. There is nothing to open in the portal, so the line has no Open button
+    try { const { data: ca, error } = await sb.from('copy_alerts').select('id,kind,last_good_at,raised_at,seen_at').is('seen_at', null).order('raised_at');
+      if (!error) (ca || []).filter(x => okId(x.id)).forEach(x => needs.push({ what: x.kind === 'copy' ? "Last night's copy of the portal needs a look" : x.kind === 'test' ? "The test restore of the portal's copy needs a look" : 'The clean-up of the older copies has stopped', where: 'Nightly copy',
+        sub: (x.last_good_at ? (x.kind === 'test' ? 'Last passed ' : 'Last good copy ') + fmtDT(x.last_good_at) : 'Not passed yet') + '. Older copies are kept. Tell Claude: "check the nightly copy".', hot: true,
+        done: async () => { const { error: e } = await sb.rpc('agent_copy_alert_seen', { p_id: x.id }); if (e) throw e; } })); } catch (_) { }
     // 062 SL2: the Sales library update run: a run failed, none finished in 10 days, or a month's count still differs from REINZ
     try { const { data: R, error } = await sb.rpc('agent_sales_runs'); if (!error && R) slrNeeds(R).forEach(n => needs.push(n)); } catch (_) { }
     // 067: a home for sale on a draft appraisal has sold (never a sent one: a sent copy never changes)
@@ -15491,7 +15497,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
 
   // the "Needs you" list: on the Dashboard, and on the portal's Home
-  const needsHTML = needs => needs.length ? `<div class="card tight"><ul class="needs">${needs.map((n, i) => `<li><div class="what"><strong>${esc(n.what)}</strong><span class="small">${n.where ? esc(n.where) + ' · ' : ''}${esc(n.sub)}</span></div><span class="needbtns">${(n.acts || []).map((x, j) => `<button class="btn ${x.primary ? 'primary' : 'ghost'}" type="button" data-needact="${i}:${j}">${esc(x.label)}</button>`).join('')}<button class="btn ${n.hot ? 'primary' : 'ghost'} rowgo" type="button" data-need="${i}">Open</button>${n.done ? `<button class="btn ghost" type="button" data-needdone="${i}">Done</button>` : ''}${n.give ? `<input type="date" data-needdate="${i}" value="${esc(new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }))}" aria-label="Date the written appraisal was given"><button class="btn primary" type="button" data-needgive="${i}">Written appraisal given</button>` : ''}</span></li>`).join('')}</ul></div>` : '<div class="card okc tight"><p class="small" style="margin:0">Nothing waiting on you.</p></div>';
+  const needsHTML = needs => needs.length ? `<div class="card tight"><ul class="needs">${needs.map((n, i) => `<li><div class="what"><strong>${esc(n.what)}</strong><span class="small">${n.where ? esc(n.where) + ' · ' : ''}${esc(n.sub)}</span></div><span class="needbtns">${(n.acts || []).map((x, j) => `<button class="btn ${x.primary ? 'primary' : 'ghost'}" type="button" data-needact="${i}:${j}">${esc(x.label)}</button>`).join('')}${n.go ? `<button class="btn ${n.hot ? 'primary' : 'ghost'} rowgo" type="button" data-need="${i}">Open</button>` : ''}${n.done ? `<button class="btn ghost" type="button" data-needdone="${i}">Done</button>` : ''}${n.give ? `<input type="date" data-needdate="${i}" value="${esc(new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }))}" aria-label="Date the written appraisal was given"><button class="btn primary" type="button" data-needgive="${i}">Written appraisal given</button>` : ''}</span></li>`).join('')}</ul></div>` : '<div class="card okc tight"><p class="small" style="margin:0">Nothing waiting on you.</p></div>';
   function needsWire(needs, redraw) {
     $$('[data-need]').forEach(b => b.addEventListener('click', () => needs[+b.dataset.need].go()));
     $$('[data-needgive]').forEach(b => b.addEventListener('click', async () => {
@@ -23990,7 +23996,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const t = e.target.closest && e.target.closest('[data-dy-sendnow],[data-dy-open],[data-dy-try],[data-dy-drop]'); if (!t || !IS_AGENT) return;
     if (t.dataset.dySendnow !== undefined) return capSendAll();
     const key = t.dataset.dyOpen || t.dataset.dyTry || t.dataset.dyDrop, c = CAP.mem.get(key); if (!c || c.by !== dyMe() || c.state !== 'refused') return;
-    if (t.dataset.dyOpen) { DY_OPEN = 'kept-' + c.key; if (!dyDraftGet(DY_OPEN)) dyDraftPut(dyFromKept(c)); if (CUR === 'diary/new') return viewDiaryNew(); return portalNav('diary/new'); }
+    if (t.dataset.dyOpen) { DY_OPEN = 'kept-' + c.key; if (!dyDraftGet(DY_OPEN)) { const n = dyFromKept(c); dyDraftPut(n); DY_OPEN = n.origin; } if (CUR === 'diary/new') return viewDiaryNew(); return portalNav('diary/new'); }
     if (t.dataset.dyDrop) {
       if (!window.confirm('Don\'t keep this entry? Its words are taken off this phone and are not saved anywhere.')) return;
       await capDel(key); const dr = dyDraftGet('kept-' + key); if (dr) dyLS.del(dyDraftK(dr.origin)), DY_MEM.delete(dyDraftK(dr.origin));
@@ -24225,7 +24231,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // "Save and lock": the phone has it first, then the box is cleared, then it is sent
   async function dyPress(btn, st, shots) {
     if (st.done) return; st.done = true; btn.disabled = true; atBtn(btn, 'Saving...', 'busy');
-    const d = st.d, c = await dyQueue(dyBuild(d), d.tags.filter(t => t.on), shots);
+    const d = st.d, held = []; await dyAll();
+    if (CAP.mem.has(d.key) && d.replaces !== d.key) { st.done = false; btn.disabled = false; return atBtn(btn, 'This note is already saved in another tab, and waiting to send. What you have here is kept under "Not finished".', 'err'); }   // never written over
+    for (const x of d.photos) if (await dyShotHeld(x.key, 'diary:' + d.key)) held.push(x); d.photos = held; shots = shots.filter(s => held.some(x => x.key === s.key));   // one taken off in another tab isn't promised
+    const c = await dyQueue(dyBuild(d), d.tags.filter(t => t.on), shots);
     if (!c.memOnly) { dyDraftDrop(d); if (d.replaces && d.replaces !== d.key) { await dyReplaced(d); dyPaint(); } }
     const r = await dySendNow(c);
     if (c.memOnly && !r.id) {   // this browser can't keep it: his words stay in the box until his records have them
@@ -24290,7 +24299,6 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   let DY_AUTO = null;  // the entry whose questions opened by themselves (40 words or more)
   // an entry for a page; null when it isn't there or there is no signal (the page then says so itself)
   async function dyEntry(id, here) {
-    DY_UNKEPT.clear();
     const r = await dyAsk('agent_diary_get', { p_id: id }); if (CUR !== here) return null;
     if (r.data && okId(r.data.id)) return r.data;
     if (r.error && /entry not found|invalid input syntax/i.test(r.error.message || '')) { viewPortalMissing(); return null; }
@@ -24335,18 +24343,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-dyphoto]', box).forEach(b => b.addEventListener('click', () => repoOpen({ bucket: RBUCKET, path: e.files[+b.dataset.dyphoto].path })));
     repoThumbs();
   }
-  // what he types on an entry's own pages is kept on the phone as he goes; where the browser won't keep it, leaving the page asks first
-  const DY_UNKEPT = new Set(), dyHold = (k, v) => { DY_UNKEPT[dyLS.put(k, v) ? 'delete' : 'add'](k); JDIRTY = DY_UNKEPT.size > 0; }, dyLet = k => { dyLS.del(k); DY_UNKEPT.delete(k); JDIRTY = DY_UNKEPT.size > 0; };
+  // what he types on an entry's own pages is kept on the phone as he goes; where the browser won't keep it, in this page's memory, and it says so
+  const DY_BOX = new Map(), dyGot = k => DY_BOX.get(k) || dyLS.get(k), dyLet = k => { dyLS.del(k); DY_BOX.delete(k); };
+  const dyHold = (k, v) => { if (dyLS.put(k, v)) return DY_BOX.delete(k); if (!DY_BOX.size) toastOnly('This browser can\'t keep what you type here, so save it before you close the page.'); DY_BOX.set(k, v); };
   // ── personal: kept apart. Shown only on the entry's own pages, folded; never in a list, a search or the account, and never read by the AI
   const dyPersK = id => `mreDiaryPers:${capMe()}:${id}`;
   function dyPersonalHTML(e) {
-    const L = e.personal || [], dr = dyLS.get(dyPersK(e.id)) || {};
+    const L = e.personal || [], dr = dyGot(dyPersK(e.id)) || {};
     return `<details class="card tight dy-pers" id="dyPers"${dr.body ? ' open' : ''}><summary>Personal, kept apart${L.length ? ` <span class="small">${L.length}</span>` : ''}</summary><p class="small">Family, health, money worries. Only here: never in the account, the list or the search.</p>
       ${L.map(p => `<div class="dy-qa"><div class="dy-full" translate="no">${esc(p.body)}</div><span class="small">${esc(DY.when(p.at))}</span></div>`).join('')}
       <label class="f" for="dyPersT">Add a personal note</label><textarea id="dyPersT" rows="3">${esc(dr.body || '')}</textarea><div class="toolbar"><button class="btn ghost" type="button" id="dyPersGo">Keep it apart</button></div></details>`;
   }
   function dyPersonalWire(e, redraw) {
-    const t = $('#dyPersT'), b = $('#dyPersGo'), k = dyPersK(e.id); if (!t) return; let dr = dyLS.get(k) || { key: crypto.randomUUID(), body: '' };
+    const t = $('#dyPersT'), b = $('#dyPersGo'), k = dyPersK(e.id); if (!t) return; let dr = dyGot(k) || { key: crypto.randomUUID(), body: '' };
     t.addEventListener('input', () => { dr.body = t.value; if (DY.clean(dr.body)) dyHold(k, dr); else dyLet(k); });
     b.addEventListener('click', async () => {
       const w = DY.clean(t.value); if (!w) return atBtn(b, 'Write a few words first.', 'err'); if (DY.len(w) > 10000) return atBtn(b, 'That is too long (10,000 characters at most).', 'err');
@@ -24372,11 +24381,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const dyGapK = id => `mreDiaryGaps:${capMe()}:${id}`;
   async function dyAI(mode, id) { let r; try { r = await sb.functions.invoke('doc-prefill', { body: { mode, entry_id: id } }); } catch (x) { r = { error: x }; } const o = await fnJson(r.data, r.error); return o && typeof o === 'object' ? o : { ok: false, message: netErr(r.error) || !r.error ? 'The AI needs signal. Your words are safe. Try again when you have it.' : 'The AI didn\'t answer this time. Your words are safe. Try again in a minute.' }; }
   async function viewDiaryGaps(id) {
-    const here = `diary/${id}/gaps`, auto = DY_AUTO === id; DY_AUTO = null; DY_UNKEPT.clear(); header('Diary', '', 0); actions(false);
+    const here = `diary/${id}/gaps`, auto = DY_AUTO === id; DY_AUTO = null; header('Diary', '', 0); actions(false);
     main().innerHTML = `<div class="view-pad dy-pad" id="dyGapWait"><h1>A few gaps</h1><p class="small" role="status">Your words are saved and locked. Reading them for anything not covered...</p><div class="toolbar"><button class="btn ghost" type="button" id="dyGapOut">Leave it there</button></div></div>`;
     const out = m => { if (m) DY_SAY[id] = m; try { history.replaceState({ portal: 'diary/' + id }, '', PORTAL_BASE + 'diary/' + id); } catch (_) { } return portalOpen('diary/' + id); };
     $('#dyGapOut').addEventListener('click', () => out(auto ? 'Saved and locked.' : ''));
-    const k = dyGapK(id); let g = dyLS.get(k);
+    const k = dyGapK(id); let g = dyGot(k);
     if (!g || !Array.isArray(g.items) || !g.items.length) {
       const r = await dyAI('diary_questions', id); if (CUR !== here || !$('#dyGapWait')) return;
       const qs = (r.ok && Array.isArray(r.questions) ? r.questions : []).map(q => String((q && q.question) || q || '').trim()).filter(q => q && DY.len(q) <= 400).slice(0, 20);
@@ -24415,7 +24424,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const dyBy = v => v.made_by === 'tim' ? 'Your own version' : 'Tidied from your words only';
   async function viewDiaryAccount(id, edit) {
     const here = `diary/${id}/account`; header('Diary', '', 0); actions(false); if (!edit) main().innerHTML = '<div class="loading">Loading...</div>';
-    const e = await dyEntry(id, here); if (!e) return; const V = e.versions || [], v = V[0], k = dyAccK(id); let dr = dyLS.get(k); if (dr && !DY.clean(dr.body)) dr = null;
+    const e = await dyEntry(id, here); if (!e) return; const V = e.versions || [], v = V[0], k = dyAccK(id); let dr = dyGot(k); if (dr && !DY.clean(dr.body)) dr = null;
     const ans = (e.answers || []).filter(a => a.answer), open = !!v && (edit || !!dr), moved = open && dr && dr.from !== v.id;
     main().innerHTML = `<div class="view-pad dy-pad" id="dyAcc" data-nodirty><div class="p-head dy-top"><h1>${v && v.approved_at ? 'The account' : 'Check this account'}</h1>${v ? `<span class="pill ${v.approved_at ? 'okp' : 'lead-pill'}">${v.approved_at ? 'Approved' : 'Not approved'}</span>` : ''}</div>
       ${v ? `${v.stale ? `<div class="card warnc tight" id="dyStale"><p class="small" style="margin:0">${v.approved_at ? 'You have added to this entry since you approved this.' : 'You have added to this entry since this was written, so it can\'t be approved as it is.'} Write it up again, edit it, or if it still stands, say so.</p><div class="toolbar"><button class="btn ghost" type="button" id="dyStands">It still stands</button></div></div>` : ''}
