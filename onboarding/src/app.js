@@ -16625,9 +16625,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // page asks APPR.sendAdProblem, the same rule). The hint says before what can't go in; when a save or a draft meets something
     // refused, a note at the box names it. Nothing is ever cut: the box keeps what is typed or drafted.
     const adHint = () => 'Can\'t go in the advertisement: a phone number, email, web link or your contact line, the words "as is", or fee or commission wording. The advertisement doesn\'t say how to reach you. End with a call to action, such as "' + APPR.adCta('today') + '" or "' + APPR.adCta('now') + '"';
-    let adNoteOn = null;   // null, 'save' or 'draft': why the note is up (it follows the box while Tim fixes the wording, and clears when it is right)
+    // null, 'open', 'save' or 'draft': why the note is up (it follows the box while Tim fixes the wording, and clears when it is right).
+    // 'open': wording already held that can't go in is named as soon as the page is first shown, not only after a save
+    let adNoteOn = APPR.adRefusals(S.home.ad.title, S.home.ad.body).length ? 'open' : null;
     const adNoteHTML = () => { if (!adNoteOn || sent) return ''; const r = APPR.adRefusals(S.home.ad.title, S.home.ad.body); if (!r.length) return '';
-      return r.map(x => `<p class="small">${esc(x.text)}</p>`).join('') + `<p class="small">Nothing was cut: ${adNoteOn === 'draft' ? 'the draft' : 'your wording'} is still in the box. Change it, then save.</p>`; };
+      return r.map(x => `<p class="small">${esc(x.text)}</p>`).join('') + `<p class="small">${adNoteOn === 'open' ? '' : `Nothing was cut: ${adNoteOn === 'draft' ? 'the draft' : 'your wording'} is still in the box. `}Change it, then save.</p>`; };
     const refreshAdNote = scroll => { const n = $('#absAdNote'); if (!n) return; n.innerHTML = adNoteHTML();
       if (scroll && n.firstChild) { const rc = n.getBoundingClientRect(); if (rc.top < 70 || rc.bottom > window.innerHeight) n.scrollIntoView({ block: 'center' }); } };
     const byRoom = {}; photos.slice().sort((a, b) => (a.created_at < b.created_at ? -1 : 1)).forEach(d => { (byRoom[d.room || 'Other photos'] ||= []).push(d); });
