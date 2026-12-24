@@ -2,7 +2,7 @@
 // the whole migration goes inside the test's DO block. Run:
 //   node onboarding/tests/leads-cards-rollback.js > <file>.sql
 // and execute the output on the local stand-in (tests/contact-profiles-standin.sql's chain to 072, then tests/timeline-standin.sql, 073,
-// tests/timeline2-standin.sql, 074 to 078) or, once Tim says "ready", as the practice run on live. It raises at the end, so nothing is
+// tests/timeline2-standin.sql, 074 to 079) or, once Tim says "ready", as the practice run on live. It raises at the end, so nothing is
 // kept. (Named .js, not .test.js, so run-all.js doesn't run it.) The live practice run reads tests/leads-cards-practice.sql, this output
 // kept in the repository: rebuild it after any change to 080 or the rollback test
 // (node onboarding/tests/leads-cards-rollback.js > onboarding/tests/leads-cards-practice.sql).

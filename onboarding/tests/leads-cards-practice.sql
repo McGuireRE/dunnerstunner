@@ -12,13 +12,13 @@ do $t$
 declare out text := ''; j jsonb; j2 jsonb; ok boolean; x text; y text; n int; fnn text; b0 text;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   stranger text := '{"email":"rb-lc-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
-  was jsonb := '{"contact_how_word":"9c57ca1b157e19de94d93156d25e34ac","agent_contact_save":"f53ede07cdf1be3649aadfabf574bc63","agent_lead_create":"c801a33c2398f894aaf899cf268d1eae","agent_lead_save":"e21127acedcc5f5e1b93acfd60c37bdd","agent_lead_person":"5f8e7d706550b3d9b28186c055897be1","agent_leads":"6539dcf97328d2d7981ea055b412f557","agent_lead_get":"4a5577a249e10b888a048b9368b8843c","agent_lead_use_record":"6d5f14841e167080de2ed29b35a55461","lead_person_join":"4e7abe2bf7289e581e7ca83c1ce9ad3e","agent_person_archive":"c7cef193fa13420bbb3bdc8367c47fe6","agent_person_get":"41c7ebec3fb6504f598d6644a0163beb","contact_change_group":"8e19d17d90a4370ad06d0fe490dab13c","contact_change_state":"01f60f0e8eff318185c15e8e92f04cd3","contact_change_fits":"0025f2c285a6e5e7bdb1148bebb84c1d","contact_change_can_undo":"84a429e7f505be894678413be94dd137","agent_person_change_undo":"d56a82bd5781ec1a5f284c0ee1b85bd9"}';
-  replaced text[] := array['contact_how_word', 'agent_contact_save', 'agent_lead_create', 'agent_lead_save', 'agent_lead_person', 'agent_leads', 'agent_lead_get', 'agent_lead_use_record', 'lead_person_join', 'agent_person_archive', 'agent_person_get', 'contact_change_group', 'contact_change_state', 'contact_change_fits', 'contact_change_can_undo', 'agent_person_change_undo'];
+  was jsonb := '{"contact_how_word":"9c57ca1b157e19de94d93156d25e34ac","agent_contact_save":"f53ede07cdf1be3649aadfabf574bc63","agent_lead_create":"c801a33c2398f894aaf899cf268d1eae","agent_lead_save":"e21127acedcc5f5e1b93acfd60c37bdd","agent_lead_person":"5f8e7d706550b3d9b28186c055897be1","agent_leads":"6539dcf97328d2d7981ea055b412f557","agent_lead_get":"4a5577a249e10b888a048b9368b8843c","agent_lead_use_record":"6d5f14841e167080de2ed29b35a55461","agent_person_link_resolve":"2e06cd85272d11d6391d5f917f541a03","agent_person_archive":"c7cef193fa13420bbb3bdc8367c47fe6","agent_person_get":"41c7ebec3fb6504f598d6644a0163beb","contact_change_group":"8e19d17d90a4370ad06d0fe490dab13c","contact_change_state":"01f60f0e8eff318185c15e8e92f04cd3","contact_change_fits":"0025f2c285a6e5e7bdb1148bebb84c1d","contact_change_can_undo":"84a429e7f505be894678413be94dd137","agent_person_change_undo":"d56a82bd5781ec1a5f284c0ee1b85bd9"}';
+  replaced text[] := array['contact_how_word', 'agent_contact_save', 'agent_lead_create', 'agent_lead_save', 'agent_lead_person', 'agent_leads', 'agent_lead_get', 'agent_lead_use_record', 'agent_person_link_resolve', 'agent_person_archive', 'agent_person_get', 'contact_change_group', 'contact_change_state', 'contact_change_fits', 'contact_change_can_undo', 'agent_person_change_undo'];
   tims text[] := array['agent_lead_sources', 'agent_tags', 'agent_person_tag', 'agent_person_interest', 'agent_person_card', 'agent_people_cards'];
-  lists text[] := array['crm_sources', 'lead_sign_keys', 'lead_signs_ok', 'crm_tag_fold'];
-  inner_ text[] := array['lead_source_in', 'lead_signs_in', 'lead_source_read', 'person_card_fits', 'person_card_doc', 'person_tags_json', 'person_interests_json', 'person_find_text', 'lead_tile_json'];
+  lists text[] := array['crm_sources', 'lead_sign_keys', 'lead_signs_ok', 'crm_tag_clean', 'crm_tag_fold'];
+  inner_ text[] := array['lead_source_in', 'lead_signs_in', 'lead_source_read', 'person_card_fits', 'person_card_doc', 'person_tags_json', 'person_interests_json', 'person_find_text', 'lead_tile_json', 'person_join_carry'];
   acl_before jsonb := '{}'; fns_before text; trg_before text; pol_before text; leads_before text; people_before text; links_before text; sig_before text; guard_before text; props_n int;
-  l1 uuid; l2 uuid; l3 uuid; l4 uuid; l5 uuid; l6 uuid; l7 uuid; c1 uuid; c2 uuid; c3 uuid; c4 uuid; c5 uuid; c6 uuid; c7 uuid; pf uuid; pr1 uuid; pr2 uuid; hs uuid; doc uuid; doc2 uuid; doc3 uuid; lk uuid; lk2 uuid; ch uuid; tg uuid; pl uuid; old_ uuid;
+  l1 uuid; l2 uuid; l3 uuid; l4 uuid; l5 uuid; l6 uuid; l7 uuid; c1 uuid; c2 uuid; c3 uuid; c4 uuid; c5 uuid; c6 uuid; c7 uuid; pf uuid; pr1 uuid; pr2 uuid; hs uuid; doc uuid; doc2 uuid; doc3 uuid; doc4 uuid; doc5 uuid; pp uuid; ll uuid; ag uuid; lk uuid; lk2 uuid; ch uuid; tg uuid; pl uuid; old_ uuid;
   today date := (now() at time zone 'Pacific/Auckland')::date; tl_before int;
 begin
   if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) is distinct from '760e3d102c39745128881f89f0bf8534' then
@@ -83,8 +83,11 @@ create function public.lead_source_read(p_source text, p_came_from text) returns
   select coalesce(p_source, case when p_came_from like 'Dunedin sales report%' then 'sales_report' end)
 $$;
 
+create function public.crm_tag_clean(t text) returns text language sql immutable set search_path = public as $$
+  select btrim(regexp_replace(translate(coalesce(t, ''), E'\t\n\x0b\f\r\u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff', repeat(' ', 25)), ' +', ' ', 'g'), ' ')
+$$;
 create function public.crm_tag_fold(t text) returns text language sql immutable set search_path = public as $$
-  select lower(btrim(regexp_replace(coalesce(t, ''), '\s+', ' ', 'g')))
+  select lower(public.crm_tag_clean(t))
 $$;
 create unique index crm_tags_fold on public.crm_tags (public.crm_tag_fold(name));
 alter table public.crm_tags add constraint crm_tags_name_length check (length(btrim(name)) between 1 and 40);
@@ -560,84 +563,59 @@ begin
   return (select to_jsonb(x) from public.leads x where x.id = l.id);
 end $$;
 
-CREATE OR REPLACE FUNCTION public.lead_person_join(p_lead uuid, p_dup uuid, p_target uuid)
- RETURNS void
+create function public.person_join_carry(p_dup uuid, p_target uuid) returns void language plpgsql set search_path = public as $$
+begin
+  if p_dup is null or p_target is null or p_dup = p_target then return; end if;
+  insert into public.crm_contact_tags (contact_id, tag_id) select p_target, x.tag_id from public.crm_contact_tags x where x.contact_id = p_dup on conflict do nothing;
+  insert into public.crm_property_links as y (contact_id, property_id, role, is_current, started_on, notes, source)
+  select p_target, x.property_id, x.role, true, x.started_on, x.notes, x.source from public.crm_property_links x where x.contact_id = p_dup and x.role in ('enquirer', 'open_home_attendee', 'viewing') and x.is_current
+  on conflict (contact_id, property_id, role) do update set started_on = case when y.is_current then greatest(y.started_on, excluded.started_on) else excluded.started_on end, is_current = true, ended_on = null;
+  update public.crm_contacts t set card_doc_id = d.card_doc_id from public.crm_contacts d where t.id = p_target and d.id = p_dup and t.card_doc_id is null and public.person_card_fits(p_target, d.card_doc_id);
+end $$;
+
+CREATE OR REPLACE FUNCTION public.agent_person_link_resolve(p_link uuid, p_same boolean)
+ RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $$
-declare d public.lead_people; t public.lead_people; l public.leads; w public.crm_profiles; gone boolean; said text; dt text := to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY');
+declare l public.person_links; target uuid;
 begin
-  if p_lead is null or p_dup is null or p_target is null or p_dup = p_target then return; end if;
-  perform 1 from public.crm_contacts where id in (p_dup, p_target) order by id for update;   -- 063: a file being filed with either waits for the join, and the join for it
-  select * into l from public.leads where id = p_lead;
-  select * into d from public.lead_people where lead_id = p_lead and contact_id = p_dup for update;
-  select * into t from public.lead_people where lead_id = p_lead and contact_id = p_target for update;
-  if d.id is not null and t.id is not null then
-    delete from public.person_links where source = 'lead_person' and source_id = t.id;
-    delete from public.lead_people where id = t.id;
-    update public.lead_people set contact_id = p_target, part = t.part, connect_first = d.connect_first or t.connect_first where id = d.id;
-  elsif d.id is not null then
-    update public.lead_people set contact_id = p_target where id = d.id;
-  end if;
-  update public.person_links set contact_id = p_target, updated_at = now() where source = 'lead_person' and source_id = d.id and contact_id = p_dup;
-  update public.person_links set contact_id = p_target, updated_at = now() where source = 'lead' and source_id = p_lead and contact_id = p_dup;
-  update public.leads set contact_id = p_target where id = p_lead and contact_id = p_dup;
-  perform public.lead_stamp_connected(p_lead);   -- (R2) joined onto a contact: the goal is connected
-  update public.leads set told_by_contact_id = p_target where id = p_lead and told_by_contact_id = p_dup;
-  update public.crm_tasks set contact_id = p_target where lead_id = p_lead and contact_id = p_dup;
-  update public.crm_communication_links x set contact_id = p_target where x.lead_id = p_lead and x.contact_id = p_dup
-     and not exists (select 1 from public.crm_communication_links y where y.communication_id = x.communication_id and y.contact_id = p_target
-                      and coalesce(y.property_id, '00000000-0000-0000-0000-000000000000') = coalesce(x.property_id, '00000000-0000-0000-0000-000000000000') and y.role = x.role);
-  update public.crm_profiles set contact_id = p_target where lead_id = p_lead and contact_id = p_dup;
-  if l.property_id is not null and exists (select 1 from public.crm_property_links o where o.contact_id = p_dup and o.property_id = l.property_id and o.role = 'owner' and o.is_current and o.source = 'lead') then
-    insert into public.crm_property_links as x (contact_id, property_id, role, is_current, started_on, source) values (p_target, l.property_id, 'owner', true, current_date, 'lead')
-    on conflict (contact_id, property_id, role) do update set
-      is_current = case when x.source = 'lead' then true else x.is_current end,
-      ended_on = case when x.source = 'lead' then null else x.ended_on end;
-    if not exists (select 1 from public.lead_people x join public.leads o on o.id = x.lead_id where x.contact_id = p_dup and o.property_id = l.property_id) then
-      update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where contact_id = p_dup and property_id = l.property_id and role = 'owner' and source = 'lead';
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  select * into l from public.person_links where id = p_link for update;
+  if l.id is null then raise exception 'Not found'; end if;
+  if l.doubt is null then raise exception 'Nothing to check here'; end if;
+  if p_same then
+    target := l.doubt_contact_id;
+    if target is null then raise exception 'There is no other person to join this to'; end if;
+    if l.source not in ('lead', 'lead_person') then perform 1 from public.crm_contacts where id in (l.contact_id, target) order by id for no key update; end if;   -- 080
+    update public.person_links set contact_id = target, matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where id = l.id;
+    insert into public.crm_contact_methods (contact_id, kind, label, value, value_norm, is_primary, opted_out_at, bounced_at, source, got, found_where, found_on)
+      select target, m.kind, m.label, m.value, m.value_norm, false, m.opted_out_at, m.bounced_at, m.source, m.got, m.found_where, m.found_on from public.crm_contact_methods m where m.contact_id = l.contact_id
+      on conflict (contact_id, kind, value_norm) do nothing;
+    if l.source = 'property_people' then update public.property_people set contact_id = target where id = l.source_id and contact_id is not distinct from l.contact_id;
+    elsif l.source = 'agreement_people' then update public.agreement_people set contact_id = target where id = l.source_id and signed_at is null and contact_id is not distinct from l.contact_id;
+    elsif l.source = 'ql_listing' then update public.ql_listings set vendor_contact_id = target where id = l.source_id and vendor_contact_id is not distinct from l.contact_id;
+    elsif l.source = 'prelisting' then update public.qa_answers set contact_id = target where source = 'questionnaire' and source_ref = l.source_id and contact_id is not distinct from l.contact_id;
+    elsif l.source = 'ql_seller_lead' then update public.qa_answers set contact_id = target where source = 'quiet_list_seller_form' and source_ref = l.source_id and contact_id is not distinct from l.contact_id;
+    elsif l.source in ('lead', 'lead_person') then perform public.lead_person_join(case when l.source = 'lead' then l.source_id else (select x.lead_id from public.lead_people x where x.id = l.source_id) end, l.contact_id, target);   -- 061
     end if;
-  end if;
-  gone := not exists (select 1 from public.person_links x where x.contact_id = p_dup) and not exists (select 1 from public.aml_files x where x.contact_id = p_dup);
-  if not gone then return; end if;
-  for w in select * from public.crm_profiles where contact_id = p_dup and lead_id is null loop
-    if not exists (select 1 from public.crm_profiles x where x.contact_id = p_target and x.lead_id is null and x.profile_type = w.profile_type) then
-      update public.crm_profiles set contact_id = p_target where id = w.id;
-    elsif not exists (select 1 from public.crm_profiles x where x.lead_id = p_lead) and w.profile_type = (case when l.kind = 'seller' then 'seller' else 'buyer' end) then
-      update public.crm_profiles set contact_id = p_target, lead_id = p_lead where id = w.id;
-    else
-      said := concat_ws('; ', 'motivation ' || nullif(btrim(w.motivation), ''), 'timeframe ' || nullif(btrim(w.timeframe), ''), 'price hopes $' || to_char(w.price_expectation, 'FM999,999,999'),
-        'price from $' || to_char(w.price_min, 'FM999,999,999'), 'price to $' || to_char(w.price_max, 'FM999,999,999'), 'areas ' || nullif(array_to_string(w.suburbs, ', '), ''),
-        'bedrooms at least ' || w.bedrooms_min, 'note ' || nullif(btrim(coalesce(nullif(w.criteria->>'note', ''), w.notes, '')), ''));
-      if coalesce(said, '') <> '' then
-        update public.crm_contacts set notes = concat_ws(E'\n', nullif(notes, ''), 'From the record joined on ' || dt || ', what they want as a ' || w.profile_type || ': ' || rtrim(said, '. ') || '.') where id = p_target;
+    if l.property_id is not null and l.role is not null then
+      insert into public.crm_property_links (contact_id, property_id, role, is_current, started_on, source) values (target, l.property_id, l.role, true, current_date, l.source)
+      on conflict (contact_id, property_id, role) do update set is_current = true, ended_on = null;
+      if not exists (select 1 from public.person_links x where x.contact_id = l.contact_id and x.property_id = l.property_id and x.role = l.role) then
+        update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where contact_id = l.contact_id and property_id = l.property_id and role = l.role;
       end if;
     end if;
-  end loop;
-  update public.crm_relationships r set from_contact_id = p_target where r.from_contact_id = p_dup and r.to_contact_id <> p_target
-     and not exists (select 1 from public.crm_relationships x where x.from_contact_id = p_target and x.to_contact_id = r.to_contact_id and x.relationship = r.relationship);
-  update public.crm_relationships r set to_contact_id = p_target where r.to_contact_id = p_dup and r.from_contact_id <> p_target
-     and not exists (select 1 from public.crm_relationships x where x.to_contact_id = p_target and x.from_contact_id = r.from_contact_id and x.relationship = r.relationship);
-  update public.crm_contacts t2 set notes = concat_ws(E'\n', nullif(t2.notes, ''), 'From the record joined on ' || dt || ', their notes: ' || rtrim(btrim(d2.notes), '. ') || '.')
-    from public.crm_contacts d2 where t2.id = p_target and d2.id = p_dup and coalesce(btrim(d2.notes), '') <> '';
-  insert into public.crm_contact_tags (contact_id, tag_id) select p_target, x.tag_id from public.crm_contact_tags x where x.contact_id = p_dup on conflict do nothing;
-  insert into public.crm_property_links (contact_id, property_id, role, is_current, started_on, ended_on, notes, source)
-  select p_target, x.property_id, x.role, x.is_current, x.started_on, x.ended_on, x.notes, x.source from public.crm_property_links x where x.contact_id = p_dup and x.source = 'relab_tim'
-  on conflict (contact_id, property_id, role) do nothing;
-  insert into public.crm_property_links as y (contact_id, property_id, role, is_current, started_on, notes, source)   -- 080
-  select p_target, x.property_id, x.role, true, x.started_on, x.notes, x.source from public.crm_property_links x where x.contact_id = p_dup and x.role in ('enquirer', 'open_home_attendee', 'viewing') and x.is_current   -- 080
-  on conflict (contact_id, property_id, role) do update set is_current = true, ended_on = null, started_on = greatest(y.started_on, excluded.started_on);   -- 080
-  update public.crm_communication_links x set contact_id = p_target where x.contact_id = p_dup
-     and not exists (select 1 from public.crm_communication_links y where y.communication_id = x.communication_id and y.contact_id = p_target
-                      and coalesce(y.property_id, '00000000-0000-0000-0000-000000000000') = coalesce(x.property_id, '00000000-0000-0000-0000-000000000000') and y.role = x.role);
-  update public.crm_tasks set contact_id = p_target where contact_id = p_dup;
-  update public.leads set told_by_contact_id = p_target where told_by_contact_id = p_dup;
-  perform set_config('app.person_join', 'on', true);   -- 063
-  update public.property_documents set contact_id = p_target where contact_id = p_dup;   -- 063
-  perform set_config('app.person_join', 'off', true);   -- 063
-  update public.crm_contacts t3 set card_doc_id = d3.card_doc_id from public.crm_contacts d3 where t3.id = p_target and d3.id = p_dup and t3.card_doc_id is null and d3.card_doc_id is not null;   -- 080: their picked picture, when the kept person has none
-  update public.crm_contacts set custom = coalesce(custom, '{}'::jsonb) || jsonb_build_object('joined_to', p_target) where id = p_dup;
+    if not exists (select 1 from public.person_links where contact_id = l.contact_id) and not exists (select 1 from public.aml_files where contact_id = l.contact_id) then
+      perform public.person_join_carry(l.contact_id, target);   -- 080: before their links end, whatever the question came from
+      update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where contact_id = l.contact_id;
+      update public.crm_contacts set archived_at = now(), status = 'archived', notes = concat_ws(E'\n', notes, 'Joined to another record by Tim on ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY')) where id = l.contact_id;
+    end if;
+  else
+    update public.person_links set matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where id = l.id;
+  end if;
+  return (select to_jsonb(x) from public.person_links x where x.id = l.id);
 end $$;
 
 CREATE OR REPLACE FUNCTION public.agent_person_archive(p_contact uuid)
@@ -965,7 +943,7 @@ create function public.agent_person_tag(p_contact uuid, p_name text, p_on boolea
 declare nm text; fo text; t public.crm_tags; n int; j jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
-  nm := btrim(regexp_replace(regexp_replace(coalesce(p_name, ''), '[[:cntrl:]]', ' ', 'g'), '\s+', ' ', 'g')); fo := public.crm_tag_fold(nm);
+  nm := public.crm_tag_clean(regexp_replace(coalesce(p_name, ''), '[[:cntrl:]]', ' ', 'g')); fo := public.crm_tag_fold(nm);
   if nm = '' then raise exception 'Type the tag'; end if;
   if length(nm) > 40 then raise exception 'That is too long (40 characters at most)'; end if;
   perform public.contact_take(p_contact, false, '{}', '{}', 'crm-tag:' || fo);
@@ -1088,10 +1066,11 @@ revoke all on function public.agent_lead_sources(jsonb), public.agent_tags(), pu
   public.agent_person_card(uuid, uuid), public.agent_people_cards() from public, anon;
 grant execute on function public.agent_lead_sources(jsonb), public.agent_tags(), public.agent_person_tag(uuid, text, boolean), public.agent_person_interest(uuid, jsonb),
   public.agent_person_card(uuid, uuid), public.agent_people_cards() to authenticated;
-revoke all on function public.crm_sources(), public.lead_sign_keys(), public.lead_signs_ok(text[]), public.crm_tag_fold(text) from public, anon;
-grant execute on function public.crm_sources(), public.lead_sign_keys(), public.lead_signs_ok(text[]), public.crm_tag_fold(text) to authenticated, service_role;
+revoke all on function public.crm_sources(), public.lead_sign_keys(), public.lead_signs_ok(text[]), public.crm_tag_clean(text), public.crm_tag_fold(text) from public, anon;
+grant execute on function public.crm_sources(), public.lead_sign_keys(), public.lead_signs_ok(text[]), public.crm_tag_clean(text), public.crm_tag_fold(text) to authenticated, service_role;
 revoke all on function public.lead_source_in(text), public.lead_signs_in(jsonb), public.lead_source_read(text, text), public.person_card_fits(uuid, uuid), public.person_card_doc(uuid),
-  public.person_tags_json(uuid), public.person_interests_json(uuid), public.person_find_text(uuid), public.lead_tile_json(uuid) from public, anon, authenticated;$mig$;
+  public.person_tags_json(uuid), public.person_interests_json(uuid), public.person_find_text(uuid), public.lead_tile_json(uuid),
+  public.person_join_carry(uuid, uuid) from public, anon, authenticated;$mig$;
 
   -- ── applying 080 changes nothing stored, and no other function, trigger or policy ──
   select md5(coalesce(string_agg((to_jsonb(q) - 'source' - 'signs')::text, '|' order by q.id), '')) into x from public.leads q;
@@ -1184,7 +1163,14 @@ revoke all on function public.lead_source_in(text), public.lead_signs_in(jsonb),
   begin insert into public.crm_tags (name) values ('  '); ok := false; exception when check_violation then null; end;
   begin perform public.agent_person_tag(c1, repeat('a', 41)); ok := false; exception when others then ok := ok and sqlerrm = 'That is too long (40 characters at most)'; end;
   begin perform public.agent_person_tag(c1, '   '); ok := false; exception when others then ok := ok and sqlerrm = 'Type the tag'; end;
+  begin insert into public.crm_tags (name) values (E'Choir\u00a0friend'); ok := false; exception when unique_violation then null; end;
   out := out || 'no near-duplicate, no empty and no long tag: ' || coalesce(ok, false) || '; ';
+  -- any kind of space is a space, whatever this database's locale says of them: non-breaking, narrow, ideographic, a tab, a line break
+  ok := true; foreach x in array array[E'Choir\u00a0friend', E'\u00a0choir\u202ffriend\u00a0', E'\u3000Choir\u2009\u00a0friend', E'Choir\tfriend', E'choir\nfriend\u2028', E'Choir\u0085FRIEND'] loop
+    j := public.agent_person_tag(c2, x); ok := ok and (j->'tag'->>'id')::uuid = tg and not (j->>'changed')::boolean; end loop;
+  begin perform public.agent_person_tag(c1, E'\u00a0\u2003'); ok := false; exception when others then ok := ok and sqlerrm = 'Type the tag'; end;
+  j := public.agent_person_tag(c2, E'Rb\u00a0Brass \u2003band', true); ok := ok and j->'tag'->>'name' = 'Rb Brass band'; perform public.agent_person_tag(c2, E'RB brass\u00a0band', false);
+  out := out || 'any kind of space is one space, so the tag is the same one: ' || (ok and not exists (select 1 from public.crm_contact_tags y where y.contact_id = c2 and y.tag_id = (j->'tag'->>'id')::uuid)) || '; ';
   out := out || 'the list says how many people: ' || ((select e->>'people' from jsonb_array_elements(public.agent_tags()) e where e->>'id' = tg::text) = '2') || '; ';
   select count(*) into n from public.crm_contact_changes where contact_id = c1;
   j := public.agent_person_tag(c1, 'Choir friend'); j2 := public.agent_person_tag(c1, 'RB never had');
@@ -1325,6 +1311,55 @@ revoke all on function public.lead_source_in(text), public.lead_signs_in(jsonb),
     out := out || 'joined: tag, interests with the later date, and picture on the one kept: ' || ((select archived_at is not null from public.crm_contacts where id = c6) and exists (select 1 from jsonb_array_elements(public.person_tags_json(c5)) t where t->>'name' = 'RB club')
       and (select started_on = '2026-12-18' and is_current from public.crm_property_links where contact_id = c5 and property_id = pf and role = 'enquirer') and (select is_current from public.crm_property_links where contact_id = c5 and property_id = pf and role = 'viewing')
       and public.person_card_doc(c5) = doc3 and (select how_met is null from public.crm_contacts where id = c5)) || '; ';
+  end if;
+
+  -- the same, whatever raised the question: here a name on a property file. Both have a tag of their own and one the same; the later date is
+  -- once the duplicate's, once the kept person's; one interest only the duplicate has; the kept person's own had been ended. Neither photo
+  -- moves on this path, so the kept person, with no picture picked, still has none, and the duplicate's stays with the archived record
+  insert into public.crm_contacts (kind, display_name, legal_name, lead_source, marketing_consent, relationship) values ('person', 'Moa Rbkeep', 'Moa Rbkeep', 'lead', 'unknown', 'contact') returning id into c5;
+  perform public.lead_method(c5, 'email', 'rb-lc-moa@example.com', null, 'given', null, null);
+  insert into public.property_people (property_id, legal_name, email) values (pf, 'Nia Rbdouble', 'rb-lc-moa@example.com') returning id, contact_id into pp, c6;
+  select id into lk from public.person_links where source = 'property_people' and source_id = pp and contact_id = c6 and doubt is not null and doubt_contact_id = c5;
+  if lk is null or c6 = c5 then out := out || 'THE FILE DOUBT WAS NOT MADE; '; else
+    perform public.agent_person_tag(c5, 'RB club'); perform public.agent_person_tag(c5, 'RB keeper'); perform public.agent_person_tag(c6, 'RB club'); perform public.agent_person_tag(c6, 'RB double');
+    perform public.agent_person_interest(c5, jsonb_build_object('how', 'enquired', 'on', '2026-12-01', 'property_id', pr2)); perform public.agent_person_interest(c6, jsonb_build_object('how', 'enquired', 'on', '2026-12-18', 'property_id', pr2));
+    perform public.agent_person_interest(c5, jsonb_build_object('how', 'open_home', 'on', '2026-12-20', 'property_id', pr2)); perform public.agent_person_interest(c6, jsonb_build_object('how', 'open_home', 'on', '2026-12-05', 'property_id', pr2));
+    perform public.agent_person_interest(c6, jsonb_build_object('how', 'viewing', 'on', '2026-12-19', 'property_id', pr2));
+    perform public.agent_person_interest(c6, jsonb_build_object('how', 'viewing', 'on', '2026-12-08', 'property_id', pl)); insert into public.crm_property_links (contact_id, property_id, role, is_current, started_on, ended_on, source) values (c5, pl, 'viewing', false, '2026-12-22', '2026-12-23', 'tim');
+    insert into public.property_documents (contact_id, kind, name, path, thumb_path, bucket, mime_type, source) values (c6, 'Photo', 'rb-nia.jpg', 'people/' || c6 || '/photos/rb-nia.jpg', 'people/' || c6 || '/photos/rb-nia-t.jpg', 'property-files', 'image/jpeg', 'uploaded') returning id into doc4;
+    perform public.agent_person_card(c6, doc4);
+    perform public.agent_person_link_resolve(lk, true);
+    out := out || 'joined from a property file: both people''s tags, each once: ' || ((select archived_at is not null from public.crm_contacts where id = c6) and (select string_agg(t->>'name', ', ' order by t->>'name') = 'RB club, RB double, RB keeper' from jsonb_array_elements(public.person_tags_json(c5)) t)) || '; ';
+    out := out || 'both people''s interests, the later date whichever had it, none ended: ' || ((select string_agg(x0.role || ' ' || x0.started_on || ' ' || x0.is_current || ' ' || coalesce(x0.ended_on::text, '-'), ', ' order by x0.role)
+        = 'enquirer 2026-12-18 true -, open_home_attendee 2026-12-20 true -, viewing 2026-12-19 true -' from public.crm_property_links x0 where x0.contact_id = c5 and x0.property_id = pr2)
+      and (select is_current and ended_on is null and started_on = '2026-12-08' from public.crm_property_links where contact_id = c5 and property_id = pl and role = 'viewing')
+      and not exists (select 1 from public.crm_property_links d where d.contact_id = c6 and d.role in ('enquirer', 'open_home_attendee', 'viewing') and not exists (select 1 from public.crm_property_links k where k.contact_id = c5 and k.property_id = d.property_id and k.role = d.role and k.is_current and k.started_on >= d.started_on))) || '; ';
+    out := out || 'they are the owner on the file now, and the list on the page reads one of each: ' || ((select contact_id = c5 from public.property_people where id = pp) and exists (select 1 from public.crm_property_links where contact_id = c5 and property_id = pf and role = 'owner' and is_current)
+      and jsonb_array_length(public.agent_person_get(c5)->'interests') = 4) || '; ';
+    out := out || 'their photos stay where they were, so no picture comes across: ' || ((select contact_id = c6 from public.property_documents where id = doc4) and (select card_doc_id is null from public.crm_contacts where id = c5) and public.person_card_doc(c5) is null) || '; ';
+  end if;
+  -- and a lawyer's link, on two files: the first answer leaves the duplicate on the other file, so nothing moves yet; the second carries. The kept
+  -- person has a picture of their own picked, which stays theirs
+  insert into public.crm_contacts (kind, display_name, legal_name, lead_source, marketing_consent, relationship) values ('person', 'Lana Rblaw', 'Lana Rblaw', 'lead', 'unknown', 'contact') returning id into c5;
+  perform public.lead_method(c5, 'email', 'rb-lc-law@example.com', null, 'given', null, null);
+  insert into public.property_documents (contact_id, kind, name, path, thumb_path, bucket, mime_type, source) values (c5, 'Photo', 'rb-lana.jpg', 'people/' || c5 || '/photos/rb-lana.jpg', 'people/' || c5 || '/photos/rb-lana-t.jpg', 'property-files', 'image/jpeg', 'uploaded') returning id into doc5;
+  perform public.agent_person_card(c5, doc5);
+  insert into public.agreements (property_id) values (pf) returning id into ag;
+  insert into public.lawyer_links (agreement_id, lawyer_name, firm, email) values (ag, 'Otto Rbpartner', 'Rbfirm Law', 'rb-lc-law@example.com') returning id into ll;
+  select id, contact_id into lk, c6 from public.person_links where source = 'lawyer_link' and source_id = ll and doubt is not null and doubt_contact_id = c5;
+  insert into public.lawyer_links (agreement_id, lawyer_name, firm, email) values (ag, 'Otto Rbpartner', 'Rbfirm Law', 'rb-lc-law@example.com') returning id into ll;
+  select id into lk2 from public.person_links where source = 'lawyer_link' and source_id = ll and contact_id = c6;
+  if lk is null or lk2 is null or c6 = c5 then out := out || 'THE LAWYER DOUBT WAS NOT MADE; '; else
+    update public.person_links set doubt = 'RB check', doubt_contact_id = c5 where id = lk2 and doubt is null;
+    perform public.agent_person_tag(c6, 'RB lawyers'); perform public.agent_person_interest(c6, jsonb_build_object('how', 'enquired', 'on', '2026-12-11', 'property_id', pr2));
+    insert into public.property_documents (contact_id, kind, name, path, thumb_path, bucket, mime_type, source) values (c6, 'Photo', 'rb-otto.jpg', 'people/' || c6 || '/photos/rb-otto.jpg', 'people/' || c6 || '/photos/rb-otto-t.jpg', 'property-files', 'image/jpeg', 'uploaded') returning id into doc4;
+    perform public.agent_person_card(c6, doc4);
+    perform public.agent_person_link_resolve(lk, true);
+    out := out || 'a lawyer still on another link keeps their own record as it is: ' || ((select archived_at is null from public.crm_contacts where id = c6) and jsonb_array_length(public.person_tags_json(c6)) = 1 and jsonb_array_length(public.person_interests_json(c6)) = 1 and public.person_card_doc(c6) = doc4) || '; ';
+    perform public.agent_person_link_resolve(lk2, true);
+    out := out || 'joined from a lawyer''s link: the tag and the interest come across: ' || ((select archived_at is not null from public.crm_contacts where id = c6) and exists (select 1 from jsonb_array_elements(public.person_tags_json(c5)) t where t->>'name' = 'RB lawyers')
+      and (select is_current and started_on = '2026-12-11' from public.crm_property_links where contact_id = c5 and property_id = pr2 and role = 'enquirer') and exists (select 1 from public.crm_property_links where contact_id = c5 and property_id = pf and role = 'solicitor' and is_current)) || '; ';
+    out := out || 'and the kept person''s own picture stays: ' || ((select card_doc_id = doc5 from public.crm_contacts where id = c5) and public.person_card_doc(c5) = doc5) || '; ';
   end if;
 
   -- ── How you met: the wider list on the person page ──

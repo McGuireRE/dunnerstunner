@@ -1841,8 +1841,8 @@ Tests: tests/address-questions-rollback.js/.sql (the live practice run reads tes
 `--all-of-077` and `--all-of-078` run the older jobs' own tests with 079 on top, local only), tests/text-signup-race.js (cases r and s),
 tests/text-signup.test.js, text-signup-fn.test.js, sales-report-leads.test.js.
 
-## 080_leads_cards.sql (Leads and People as picture tiles, part A1, 25 December 2026; written and tested on the local stand-in to 078 only, NOT applied)
-Tim approved the storyboard 22 December 2026. 079 is another thread's; 080 neither needs it nor touches its functions. Refuses to run if
+## 080_leads_cards.sql (Leads and People as picture tiles, part A1, 25 December 2026; written and tested on the local stand-in to 079 only, NOT applied)
+Tim approved the storyboard 22 December 2026. 079 (live) is another thread's; 080 neither needs it nor touches its functions. Refuses to run if
 anyone's `how_met` is `letter`.
 - `crm_sources()` is the one source list (spotted, letter, door_knocking, event, community_group, referral, relationship, online,
   sales_report, phone, open_home, other): `leads.source` and `crm_contacts.how_met` both check against it. Words: `contact_how_word`
@@ -1853,13 +1853,19 @@ anyone's `how_met` is `letter`.
   `agent_leads` and `agent_lead_get`): the report's own functions are unchanged. Someone made NEW on a lead as the person to connect with or
   an owner takes its source as `how_met`; anyone already on record, and people around them (a lawyer, who told you), never do.
 - `agent_lead_sources([{id, source}])`: the suggested sources Tim ticks, all or nothing, only onto leads with none.
-- Tags: `crm_tags` is unique on `crm_tag_fold(name)` (lower, trimmed, single spaces), 1 to 40 characters. `agent_tags()` lists them with how
+- Tags: `crm_tags` is unique on `crm_tag_fold(name)` (lower case of `crm_tag_clean`: every Unicode space, the non-breaking one included, is
+  one ordinary space, whatever the database's locale), 1 to 40 characters. `agent_tags()` lists them with how
   many people; `agent_person_tag(contact, name, on)` is the ONE way to tag a person (Contact chips saves through it too).
 - Interested in: `crm_property_links` with role enquirer (Enquired), open_home_attendee (Open home) or viewing (Private viewing, new), the
   date in `started_on`, source `tim`. `agent_person_interest(contact, {how: enquired|open_home|viewing, on, property_id|address|for_sale_id,
   different} | {remove, id})`. One record per place: a loose match is refused with detail `property:<id>` until Tim chooses it or says it is
   different. INTEREST IS NOT OWNING: any new reader of `crm_property_links` must name the roles it means. `agent_person_archive` leaves
-  these roles out; `lead_person_join` and `agent_lead_use_record` carry them (the later date kept).
+  these roles out; `agent_lead_use_record` carries them (the later date kept).
+- "Same person": `person_join_carry(dup, target)` (internal) carries tags, interests (the later date for the same how and home) and the
+  picked picture to the person kept. `agent_person_link_resolve` calls it once for EVERY kind of question (a file, an agreement, an offer,
+  a lawyer's link, a lead), when the duplicate has nothing left and is archived, before its links end; it holds both people in id order
+  first. `lead_person_join` is unchanged from 063. Photos are moved only by `lead_person_join`: on the other kinds they stay with the
+  archived record, as before 080, so the kept person's picture is left alone there.
 - `crm_contacts.card_doc_id`: the picture picked for them (`agent_person_card`), read through `person_card_doc` only while it is still a
   picture filed with them.
 - `agent_leads()` also gives source, signs, last_touch, tasks_open, tasks_overdue, task_ids, task_late_ids, tags, interests,

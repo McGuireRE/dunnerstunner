@@ -5,8 +5,13 @@
 //   page      Tim's own lead page adding an owner at a place (agent_lead_person: the lead, then the person) against an interest added to the
 //             same person: both land, no deadlock.
 //   ticks     the suggested sources saved twice at once with the leads the other way round: no deadlock, each lead set once.
+//   join      "Same person" on a name on a property file (agent_person_link_resolve) against a tag and an interest being saved for the
+//             duplicate, each way round: saved first, both come across to the one kept; joined first, the tag is refused (that record is
+//             gone) and nothing is left behind on it. No deadlock.
+//   joins     the duplicate on two files, both questions answered at once: no deadlock, and the one kept has the tag; and a file's question
+//             answered against a lead's for the same two people, each way round.
 //   busy      a person held 3.5 s (longer than the tries): "Busy, try again", with no tag, no place and nothing kept.
-// Makes a scratch database from the stand-in (SR_TEMPLATE, default a1chain: tests/leads-cards-rollback.js says how it is built to 078),
+// Makes a scratch database from the stand-in (SR_TEMPLATE, default a1chain: tests/leads-cards-rollback.js says how it is built, 079 on top),
 // applies 080, then invented rows. Nothing is emailed or texted.
 // Run: TZ=Pacific/Auckland node onboarding/tests/leads-cards-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js).
 // Named .js, not .test.js, so run-all.js doesn't run it (it needs PostgreSQL).
@@ -43,6 +48,21 @@ const fine = (rs, what) => ok(rs.every(r => r.c === 0), what + ': ' + rs.map(r =
     const S = (x, y, s) => `select public.agent_lead_sources('[{"id":"${x}","source":"${s}"},{"id":"${y}","source":"${s}"}]');`;
     const rs = await race(S(l1, l2, 'event'), S(l2, l1, 'online')); fine(rs, 'ticks');
     out.ticks = await one(`select string_agg(distinct source, ',') from public.leads where id in ('${l1}', '${l2}')`); ok(out.ticks === 'event' && /"saved": 0/.test(rs[1].o), 'ticks: ' + out.ticks + ' ' + rs[1].o);
+    // "Same person", the question raised by a name on a property file
+    const twins = async (tag, files) => { const k = await person('Kay Rbkeep' + tag), em = `rb-race-${tag}@example.com`; await one(`insert into public.crm_contact_methods (contact_id, kind, value, source) values ('${k}', 'email', '${em}', 'tim') returning id`);
+      const links = []; for (let i = 0; i < files; i++) links.push(await one(`with p as (insert into public.properties (address) values ('90${20 + i} Rbrace ${tag} Street, Rbvale') returning id), pp as (insert into public.property_people (property_id, legal_name, email) select id, 'Dot Rbdouble${tag}', '${em}' from p returning id) select id from pp`));
+      const ls = []; for (const x of links) ls.push(await one(`select id from public.person_links where source = 'property_people' and source_id = '${x}'`));
+      const d = await one(`select contact_id from public.person_links where id = '${ls[0]}'`); await one(`update public.person_links set doubt = coalesce(doubt, 'Rb check'), doubt_contact_id = '${k}' where id in (${ls.map(x => `'${x}'`).join(',')}) returning id`); return { k, d, ls }; };
+    const J = l => `select public.agent_person_link_resolve('${l}', true);`, tagsOf = c => one(`select coalesce(string_agg(t.name, ',' order by t.name), '') from public.crm_contact_tags x join public.crm_tags t on t.id = x.tag_id where x.contact_id = '${c}'`), gone = c => one(`select archived_at is not null from public.crm_contacts where id = '${c}'`);
+    const homeId = await one(`insert into public.properties (address) values ('9040 Rbrace Street, Rbvale') returning id`), IN = (c, on) => `select public.agent_person_interest('${c}', '{"how":"enquired","on":"${on}","property_id":"${homeId}"}');`;
+    let w = await twins('a', 1); fine(await race(`select public.agent_person_tag('${w.d}', 'Rb Late');` + IN(w.d, '2026-12-10'), J(w.ls[0])), 'join, the tag first');
+    out.join = `${await tagsOf(w.k)}, ${await one(`select started_on || ' ' || is_current from public.crm_property_links where contact_id = '${w.k}' and property_id = '${homeId}'`)}, ${await gone(w.d)}`; ok(out.join === 'Rb Late, 2026-12-10 true, t', 'join, the tag first: ' + out.join);
+    w = await twins('b', 1); await one(`begin; ${AGENT} select public.agent_person_tag('${w.d}', 'Rb Early'); commit;`); const jr = await race(J(w.ls[0]), `select public.agent_person_tag('${w.d}', 'Rb Lost');`);
+    ok(jr[0].c === 0 && jr[1].c && /Person not found/.test(jr[1].e), 'join first: the tag is refused: ' + jr.map(r => r.e.slice(0, 160)).join(' | ')); out.join2 = `${await tagsOf(w.k)}; ${await tagsOf(w.d)}`; ok(out.join2 === 'Rb Early; Rb Early' && await gone(w.d) === 't', 'join first: ' + out.join2);
+    w = await twins('c', 2); await one(`begin; ${AGENT} select public.agent_person_tag('${w.d}', 'Rb Two'); commit;`); fine(await race(J(w.ls[0]), J(w.ls[1])), 'joins at once'); out.joins = `${await tagsOf(w.k)} ${await gone(w.d)}`; ok(out.joins === 'Rb Two t', 'joins at once: ' + out.joins);
+    for (const flip of [false, true]) { w = await twins(flip ? 'e' : 'd', 1); await one(`begin; ${AGENT} select public.agent_person_tag('${w.d}', 'Rb Both'); commit;`);
+      const lead = await one(`begin; ${AGENT} select public.agent_lead_create('{"kind":"buyer","place":"Rb both","contact_id":"${w.d}"}')->>'id'; commit;`), ll = (await psql(`update public.person_links set doubt = 'Rb check', doubt_contact_id = '${w.k}' where id = (select x.id from public.person_links x where x.contact_id = '${w.d}' and (x.source_id = '${lead}' or x.source_id in (select id from public.lead_people where lead_id = '${lead}')) order by x.source desc limit 1) returning id`)).o;
+      const A = J(w.ls[0]), B = J(ll); fine(await race(flip ? B : A, flip ? A : B), 'a file and a lead' + (flip ? ', the lead first' : '')); const r = `${await tagsOf(w.k)} ${await gone(w.d)} ${await one(`select contact_id = '${w.k}' from public.leads where id = '${lead}'`)}`; ok(r === 'Rb Both t t', 'a file and a lead: ' + r); out['both' + (flip ? 2 : '')] = r; }
     const hold = psql(`begin; select 1 from public.crm_contacts where id = '${a}' for update; select pg_sleep(3.5); commit;`); await wait(200);
     const bs = await Promise.all([psql(tx(`select public.agent_person_tag('${a}', 'Rb Never');`)), psql(tx(I(a, '9014 Rbrace Street, Rbvale')))]); await hold;
     ok(bs.every(r => r.c && /Busy, try again/.test(r.e)), 'busy: ' + bs.map(r => r.e.slice(0, 120)).join(' | '));

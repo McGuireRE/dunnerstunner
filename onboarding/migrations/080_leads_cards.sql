@@ -14,12 +14,15 @@
 --   agent_lead_sources, agent_tags, agent_person_tag, agent_person_interest, agent_person_card, agent_people_cards: new, Tim's (security
 --                           definer, is_agent first, closed to PUBLIC and anon). Nothing here sends anything, and no function a vendor
 --                           may call returns any of it.
+--   person_join_carry       new, internal: "Same person" carries tags, interests and the picture to the person kept, whatever kind of question
+--                           it was. Called once, by agent_person_link_resolve; lead_person_join (063) is not replaced.
+--   crm_tag_clean           new: every kind of space in a tag is one ordinary space. crm_tag_fold is that in lower case.
 -- Replaced from their LIVE definitions with only the lines marked 080 changed or added (same signature, security, search_path, grants);
 -- md5 of each live body before:
 --   contact_how_word 9c57ca1b157e19de94d93156d25e34ac, agent_contact_save f53ede07cdf1be3649aadfabf574bc63, agent_lead_create
 --   c801a33c2398f894aaf899cf268d1eae, agent_lead_save e21127acedcc5f5e1b93acfd60c37bdd, agent_lead_person
 --   5f8e7d706550b3d9b28186c055897be1, agent_leads 6539dcf97328d2d7981ea055b412f557, agent_lead_get 4a5577a249e10b888a048b9368b8843c,
---   agent_lead_use_record 6d5f14841e167080de2ed29b35a55461, lead_person_join 4e7abe2bf7289e581e7ca83c1ce9ad3e, agent_person_archive
+--   agent_lead_use_record 6d5f14841e167080de2ed29b35a55461, agent_person_link_resolve 2e06cd85272d11d6391d5f917f541a03, agent_person_archive
 --   c7cef193fa13420bbb3bdc8367c47fe6, agent_person_get 41c7ebec3fb6504f598d6644a0163beb, contact_change_group
 --   8e19d17d90a4370ad06d0fe490dab13c, contact_change_state 01f60f0e8eff318185c15e8e92f04cd3, contact_change_fits
 --   0025f2c285a6e5e7bdb1148bebb84c1d, contact_change_can_undo 84a429e7f505be894678413be94dd137, agent_person_change_undo
@@ -35,6 +38,8 @@
 --
 -- Locks: one lead, then its people. agent_lead_sources locks its leads in id order and touches nobody. The person functions settle the
 -- place first (its address lock, held with nothing else), then take the person's rows without waiting (072's contact_take).
+-- agent_person_link_resolve: the question's row, then both people in id order, then the rest, for every kind of question now
+-- (tests/sales-report-race.js, tests/leads-cards-race.js).
 
 -- ── 1. One source list ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 do $$ begin
@@ -81,8 +86,13 @@ create function public.lead_source_read(p_source text, p_came_from text) returns
 $$;
 
 -- ── 3. Tags ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+-- every space, tab, line break and Unicode space (non-breaking, thin, ideographic and the rest) is one ordinary space, none at either end. Named
+-- one by one because which of them "\s" finds depends on the database's locale (live reads a non-breaking space as one, plain C does not)
+create function public.crm_tag_clean(t text) returns text language sql immutable set search_path = public as $$
+  select btrim(regexp_replace(translate(coalesce(t, ''), E'\t\n\x0b\f\r\u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff', repeat(' ', 25)), ' +', ' ', 'g'), ' ')
+$$;
 create function public.crm_tag_fold(t text) returns text language sql immutable set search_path = public as $$
-  select lower(btrim(regexp_replace(coalesce(t, ''), '\s+', ' ', 'g')))
+  select lower(public.crm_tag_clean(t))
 $$;
 create unique index crm_tags_fold on public.crm_tags (public.crm_tag_fold(name));
 alter table public.crm_tags add constraint crm_tags_name_length check (length(btrim(name)) between 1 and 40);
@@ -598,103 +608,67 @@ begin
   return (select to_jsonb(x) from public.leads x where x.id = l.id);
 end $$;
 
-CREATE OR REPLACE FUNCTION public.lead_person_join(p_lead uuid, p_dup uuid, p_target uuid)
- RETURNS void
+-- "Same person", when the record joined away has nothing left and is archived: its tags, the homes it was interested in (the later date for the
+-- same how and home) and its picked picture come across to the one kept. The one place this is done, for every kind of question (a lead's,
+-- a property file's, an agreement's, an offer's, a lawyer's link, Questions before we meet, The Quiet List). The picture only when the kept
+-- person has none picked and the photo is filed with them now: lead_person_join moves the duplicate's photos (063), the other kinds leave
+-- them with the archived record, so there the kept person's picture stays as it is.
+create function public.person_join_carry(p_dup uuid, p_target uuid) returns void language plpgsql set search_path = public as $$
+begin
+  if p_dup is null or p_target is null or p_dup = p_target then return; end if;
+  insert into public.crm_contact_tags (contact_id, tag_id) select p_target, x.tag_id from public.crm_contact_tags x where x.contact_id = p_dup on conflict do nothing;
+  insert into public.crm_property_links as y (contact_id, property_id, role, is_current, started_on, notes, source)
+  select p_target, x.property_id, x.role, true, x.started_on, x.notes, x.source from public.crm_property_links x where x.contact_id = p_dup and x.role in ('enquirer', 'open_home_attendee', 'viewing') and x.is_current
+  on conflict (contact_id, property_id, role) do update set started_on = case when y.is_current then greatest(y.started_on, excluded.started_on) else excluded.started_on end, is_current = true, ended_on = null;
+  update public.crm_contacts t set card_doc_id = d.card_doc_id from public.crm_contacts d where t.id = p_target and d.id = p_dup and t.card_doc_id is null and public.person_card_fits(p_target, d.card_doc_id);
+end $$;
+
+CREATE OR REPLACE FUNCTION public.agent_person_link_resolve(p_link uuid, p_same boolean)
+ RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $$
-declare d public.lead_people; t public.lead_people; l public.leads; w public.crm_profiles; gone boolean; said text; dt text := to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY');
+declare l public.person_links; target uuid;
 begin
-  if p_lead is null or p_dup is null or p_target is null or p_dup = p_target then return; end if;
-  perform 1 from public.crm_contacts where id in (p_dup, p_target) order by id for update;   -- 063: a file being filed with either waits for the join, and the join for it
-  select * into l from public.leads where id = p_lead;
-  select * into d from public.lead_people where lead_id = p_lead and contact_id = p_dup for update;
-  select * into t from public.lead_people where lead_id = p_lead and contact_id = p_target for update;
-  if d.id is not null and t.id is not null then
-    -- both are on this lead: the duplicate's row (and its person_links row, which may be the doubt being resolved) becomes the
-    -- target's; the target's own second row goes
-    delete from public.person_links where source = 'lead_person' and source_id = t.id;
-    delete from public.lead_people where id = t.id;
-    update public.lead_people set contact_id = p_target, part = t.part, connect_first = d.connect_first or t.connect_first where id = d.id;
-  elsif d.id is not null then
-    update public.lead_people set contact_id = p_target where id = d.id;
-  end if;
-  update public.person_links set contact_id = p_target, updated_at = now() where source = 'lead_person' and source_id = d.id and contact_id = p_dup;
-  update public.person_links set contact_id = p_target, updated_at = now() where source = 'lead' and source_id = p_lead and contact_id = p_dup;
-  update public.leads set contact_id = p_target where id = p_lead and contact_id = p_dup;
-  perform public.lead_stamp_connected(p_lead);   -- (R2) joined onto a contact: the goal is connected
-  update public.leads set told_by_contact_id = p_target where id = p_lead and told_by_contact_id = p_dup;
-  update public.crm_tasks set contact_id = p_target where lead_id = p_lead and contact_id = p_dup;
-  update public.crm_communication_links x set contact_id = p_target where x.lead_id = p_lead and x.contact_id = p_dup
-     and not exists (select 1 from public.crm_communication_links y where y.communication_id = x.communication_id and y.contact_id = p_target
-                      and coalesce(y.property_id, '00000000-0000-0000-0000-000000000000') = coalesce(x.property_id, '00000000-0000-0000-0000-000000000000') and y.role = x.role);
-  -- this goal's own "what they want" belongs to the goal
-  update public.crm_profiles set contact_id = p_target where lead_id = p_lead and contact_id = p_dup;
-  -- an owner link the duplicate had from this lead's place goes to the target (never reviving a link a file ended)
-  if l.property_id is not null and exists (select 1 from public.crm_property_links o where o.contact_id = p_dup and o.property_id = l.property_id and o.role = 'owner' and o.is_current and o.source = 'lead') then
-    insert into public.crm_property_links as x (contact_id, property_id, role, is_current, started_on, source) values (p_target, l.property_id, 'owner', true, current_date, 'lead')
-    on conflict (contact_id, property_id, role) do update set
-      is_current = case when x.source = 'lead' then true else x.is_current end,
-      ended_on = case when x.source = 'lead' then null else x.ended_on end;
-    -- (F3) and the duplicate's own ends, unless another goal of theirs is at the same place
-    if not exists (select 1 from public.lead_people x join public.leads o on o.id = x.lead_id where x.contact_id = p_dup and o.property_id = l.property_id) then
-      update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where contact_id = p_dup and property_id = l.property_id and role = 'owner' and source = 'lead';
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  select * into l from public.person_links where id = p_link for update;
+  if l.id is null then raise exception 'Not found'; end if;
+  if l.doubt is null then raise exception 'Nothing to check here'; end if;
+  if p_same then
+    target := l.doubt_contact_id;
+    if target is null then raise exception 'There is no other person to join this to'; end if;
+    -- 080: both people held before anything of theirs changes, after this row and in id order: a tag or an interest being saved for either is in
+    -- before the carry reads them, or waits. No key update: a row that only points at them never waits. A lead's question is left as it was:
+    -- lead_person_join takes both itself, in the same order
+    if l.source not in ('lead', 'lead_person') then perform 1 from public.crm_contacts where id in (l.contact_id, target) order by id for no key update; end if;   -- 080
+    update public.person_links set contact_id = target, matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where id = l.id;
+    insert into public.crm_contact_methods (contact_id, kind, label, value, value_norm, is_primary, opted_out_at, bounced_at, source, got, found_where, found_on)
+      select target, m.kind, m.label, m.value, m.value_norm, false, m.opted_out_at, m.bounced_at, m.source, m.got, m.found_where, m.found_on from public.crm_contact_methods m where m.contact_id = l.contact_id
+      on conflict (contact_id, kind, value_norm) do nothing;
+    if l.source = 'property_people' then update public.property_people set contact_id = target where id = l.source_id and contact_id is not distinct from l.contact_id;
+    elsif l.source = 'agreement_people' then update public.agreement_people set contact_id = target where id = l.source_id and signed_at is null and contact_id is not distinct from l.contact_id;
+    elsif l.source = 'ql_listing' then update public.ql_listings set vendor_contact_id = target where id = l.source_id and vendor_contact_id is not distinct from l.contact_id;
+    elsif l.source = 'prelisting' then update public.qa_answers set contact_id = target where source = 'questionnaire' and source_ref = l.source_id and contact_id is not distinct from l.contact_id;
+    elsif l.source = 'ql_seller_lead' then update public.qa_answers set contact_id = target where source = 'quiet_list_seller_form' and source_ref = l.source_id and contact_id is not distinct from l.contact_id;
+    elsif l.source in ('lead', 'lead_person') then perform public.lead_person_join(case when l.source = 'lead' then l.source_id else (select x.lead_id from public.lead_people x where x.id = l.source_id) end, l.contact_id, target);   -- 061
     end if;
-  end if;
-  -- (F1) the same test the resolve uses to archive the duplicate: nothing left that names them
-  gone := not exists (select 1 from public.person_links x where x.contact_id = p_dup) and not exists (select 1 from public.aml_files x where x.contact_id = p_dup);
-  if not gone then return; end if;
-  -- what they want: a person-level want moves to the target when the target has none of that kind; otherwise it goes onto this goal if
-  -- the goal has none; otherwise every filled field is written into the kept person's notes under a dated line, and the row stays on the
-  -- archived record (two records can share a name, so the words never name them: "the record joined on <date>")
-  for w in select * from public.crm_profiles where contact_id = p_dup and lead_id is null loop
-    if not exists (select 1 from public.crm_profiles x where x.contact_id = p_target and x.lead_id is null and x.profile_type = w.profile_type) then
-      update public.crm_profiles set contact_id = p_target where id = w.id;
-    elsif not exists (select 1 from public.crm_profiles x where x.lead_id = p_lead) and w.profile_type = (case when l.kind = 'seller' then 'seller' else 'buyer' end) then
-      update public.crm_profiles set contact_id = p_target, lead_id = p_lead where id = w.id;
-    else
-      -- (T2) each appended line reads on its own even once a save turns the line breaks into spaces: a dated label, a full stop at the end
-      said := concat_ws('; ', 'motivation ' || nullif(btrim(w.motivation), ''), 'timeframe ' || nullif(btrim(w.timeframe), ''), 'price hopes $' || to_char(w.price_expectation, 'FM999,999,999'),
-        'price from $' || to_char(w.price_min, 'FM999,999,999'), 'price to $' || to_char(w.price_max, 'FM999,999,999'), 'areas ' || nullif(array_to_string(w.suburbs, ', '), ''),
-        'bedrooms at least ' || w.bedrooms_min, 'note ' || nullif(btrim(coalesce(nullif(w.criteria->>'note', ''), w.notes, '')), ''));
-      if coalesce(said, '') <> '' then
-        update public.crm_contacts set notes = concat_ws(E'\n', nullif(notes, ''), 'From the record joined on ' || dt || ', what they want as a ' || w.profile_type || ': ' || rtrim(said, '. ') || '.') where id = p_target;
+    if l.property_id is not null and l.role is not null then
+      insert into public.crm_property_links (contact_id, property_id, role, is_current, started_on, source) values (target, l.property_id, l.role, true, current_date, l.source)
+      on conflict (contact_id, property_id, role) do update set is_current = true, ended_on = null;
+      if not exists (select 1 from public.person_links x where x.contact_id = l.contact_id and x.property_id = l.property_id and x.role = l.role) then
+        update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where contact_id = l.contact_id and property_id = l.property_id and role = l.role;
       end if;
     end if;
-  end loop;
-  -- the goal-level wants of goals no longer theirs are already the goal's (moved above with each goal)
-  -- the people around them, both ways (never pointing at the kept person themself, never repeating one already there)
-  update public.crm_relationships r set from_contact_id = p_target where r.from_contact_id = p_dup and r.to_contact_id <> p_target
-     and not exists (select 1 from public.crm_relationships x where x.from_contact_id = p_target and x.to_contact_id = r.to_contact_id and x.relationship = r.relationship);
-  update public.crm_relationships r set to_contact_id = p_target where r.to_contact_id = p_dup and r.from_contact_id <> p_target
-     and not exists (select 1 from public.crm_relationships x where x.to_contact_id = p_target and x.from_contact_id = r.from_contact_id and x.relationship = r.relationship);
-  -- notes: appended under a dated line, never overwritten
-  update public.crm_contacts t2 set notes = concat_ws(E'\n', nullif(t2.notes, ''), 'From the record joined on ' || dt || ', their notes: ' || rtrim(btrim(d2.notes), '. ') || '.')
-    from public.crm_contacts d2 where t2.id = p_target and d2.id = p_dup and coalesce(btrim(d2.notes), '') <> '';
-  -- tags: the union
-  insert into public.crm_contact_tags (contact_id, tag_id) select p_target, x.tag_id from public.crm_contact_tags x where x.contact_id = p_dup on conflict do nothing;
-  -- places they own that Tim typed from Relab (the resolve then ends the duplicate's links)
-  insert into public.crm_property_links (contact_id, property_id, role, is_current, started_on, ended_on, notes, source)
-  select p_target, x.property_id, x.role, x.is_current, x.started_on, x.ended_on, x.notes, x.source from public.crm_property_links x where x.contact_id = p_dup and x.source = 'relab_tim'
-  on conflict (contact_id, property_id, role) do nothing;
-  -- 080: homes they were interested in come across too, the later date kept
-  insert into public.crm_property_links as y (contact_id, property_id, role, is_current, started_on, notes, source)   -- 080
-  select p_target, x.property_id, x.role, true, x.started_on, x.notes, x.source from public.crm_property_links x where x.contact_id = p_dup and x.role in ('enquirer', 'open_home_attendee', 'viewing') and x.is_current   -- 080
-  on conflict (contact_id, property_id, role) do update set is_current = true, ended_on = null, started_on = greatest(y.started_on, excluded.started_on);   -- 080
-  -- touches, steps and "told you about it" anywhere else
-  update public.crm_communication_links x set contact_id = p_target where x.contact_id = p_dup
-     and not exists (select 1 from public.crm_communication_links y where y.communication_id = x.communication_id and y.contact_id = p_target
-                      and coalesce(y.property_id, '00000000-0000-0000-0000-000000000000') = coalesce(x.property_id, '00000000-0000-0000-0000-000000000000') and y.role = x.role);
-  update public.crm_tasks set contact_id = p_target where contact_id = p_dup;
-  update public.leads set told_by_contact_id = p_target where told_by_contact_id = p_dup;
-  -- 063: their photos and documents come across too (the records; where each file is kept never changes)
-  perform set_config('app.person_join', 'on', true);   -- 063
-  update public.property_documents set contact_id = p_target where contact_id = p_dup;   -- 063
-  perform set_config('app.person_join', 'off', true);   -- 063
-  update public.crm_contacts t3 set card_doc_id = d3.card_doc_id from public.crm_contacts d3 where t3.id = p_target and d3.id = p_dup and t3.card_doc_id is null and d3.card_doc_id is not null;   -- 080: their picked picture, when the kept person has none
-  -- the archived record says who it was joined to (its page links there)
-  update public.crm_contacts set custom = coalesce(custom, '{}'::jsonb) || jsonb_build_object('joined_to', p_target) where id = p_dup;
+    if not exists (select 1 from public.person_links where contact_id = l.contact_id) and not exists (select 1 from public.aml_files where contact_id = l.contact_id) then
+      perform public.person_join_carry(l.contact_id, target);   -- 080: before their links end, whatever the question came from
+      update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where contact_id = l.contact_id;
+      update public.crm_contacts set archived_at = now(), status = 'archived', notes = concat_ws(E'\n', notes, 'Joined to another record by Tim on ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY')) where id = l.contact_id;
+    end if;
+  else
+    update public.person_links set matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where id = l.id;
+  end if;
+  return (select to_jsonb(x) from public.person_links x where x.id = l.id);
 end $$;
 
 CREATE OR REPLACE FUNCTION public.agent_person_archive(p_contact uuid)
@@ -1043,7 +1017,7 @@ create function public.agent_person_tag(p_contact uuid, p_name text, p_on boolea
 declare nm text; fo text; t public.crm_tags; n int; j jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
-  nm := btrim(regexp_replace(regexp_replace(coalesce(p_name, ''), '[[:cntrl:]]', ' ', 'g'), '\s+', ' ', 'g')); fo := public.crm_tag_fold(nm);
+  nm := public.crm_tag_clean(regexp_replace(coalesce(p_name, ''), '[[:cntrl:]]', ' ', 'g')); fo := public.crm_tag_fold(nm);
   if nm = '' then raise exception 'Type the tag'; end if;
   if length(nm) > 40 then raise exception 'That is too long (40 characters at most)'; end if;
   perform public.contact_take(p_contact, false, '{}', '{}', 'crm-tag:' || fo);
@@ -1178,8 +1152,9 @@ revoke all on function public.agent_lead_sources(jsonb), public.agent_tags(), pu
 grant execute on function public.agent_lead_sources(jsonb), public.agent_tags(), public.agent_person_tag(uuid, text, boolean), public.agent_person_interest(uuid, jsonb),
   public.agent_person_card(uuid, uuid), public.agent_people_cards() to authenticated;
 -- the lists the checks and the tag index use: fixed words only, and whoever may write those tables must be able to run them
-revoke all on function public.crm_sources(), public.lead_sign_keys(), public.lead_signs_ok(text[]), public.crm_tag_fold(text) from public, anon;
-grant execute on function public.crm_sources(), public.lead_sign_keys(), public.lead_signs_ok(text[]), public.crm_tag_fold(text) to authenticated, service_role;
+revoke all on function public.crm_sources(), public.lead_sign_keys(), public.lead_signs_ok(text[]), public.crm_tag_clean(text), public.crm_tag_fold(text) from public, anon;
+grant execute on function public.crm_sources(), public.lead_sign_keys(), public.lead_signs_ok(text[]), public.crm_tag_clean(text), public.crm_tag_fold(text) to authenticated, service_role;
 -- internal: nobody calls these directly
 revoke all on function public.lead_source_in(text), public.lead_signs_in(jsonb), public.lead_source_read(text, text), public.person_card_fits(uuid, uuid), public.person_card_doc(uuid),
-  public.person_tags_json(uuid), public.person_interests_json(uuid), public.person_find_text(uuid), public.lead_tile_json(uuid) from public, anon, authenticated;
+  public.person_tags_json(uuid), public.person_interests_json(uuid), public.person_find_text(uuid), public.lead_tile_json(uuid),
+  public.person_join_carry(uuid, uuid) from public, anon, authenticated;
