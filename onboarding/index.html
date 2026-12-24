@@ -10096,8 +10096,8 @@ window.JOURNEY_MEDIA_HINTS = {
   const subKey = x => String(x || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
   // the template suggested for a suburb: one that lists it, else the fallback default, else the first (archived ones never)
   function suggestTemplate(list, suburb) {
-    const live = (list || []).filter(t => t && !t.archived_at), k = subKey(suburb);
-    return (k && live.find(t => (t.suburbs || []).some(x => subKey(x) === k))) || live.find(t => t.is_default) || live[0] || null;
+    const live = (list || []).filter(t => t && !t.archived_at), k = subKey(oneSuburb(suburb));
+    return (k && live.find(t => (t.suburbs || []).some(x => subKey(oneSuburb(x)) === k))) || live.find(t => t.is_default) || live[0] || null;
   }
   // an appraisal's set-up with a template applied (switching): the template's wording, sections, plans offered, header clip and switches
   // replace this appraisal's. Kept (the review of dd83f29): everything belonging to this property (who it is for, the suburb, the range,
@@ -10827,13 +10827,17 @@ window.JOURNEY_MEDIA_HINTS = {
   const suburbName = x => String(x == null ? '' : x).replace(/[ \t\n\r\f\v\u00a0]+/g, ' ').replace(/^ | $/g, '');
   // the appraisal's suburb and every suburb joined with it in a one-suburb group: its own spelling first, the rest alphabetical (case
   // ignored), each once, as migration 039 appraisal_suburb_sales lists them (the database does this for the page; kept here for tests)
+  // 095: one spelling per suburb, exactly as 068 report_suburb: "St Clair", "St. Clair" and "Saint Clair" are all "Saint Clair". The database
+  // files and finds sales by it; this is the page's own copy, for the few places that compare suburb names here (one list of cases runs
+  // through both: tests/data-care.test.js and data-care-rollback.sql). Never used on what a sealed copy shows.
+  const oneSuburb = x => suburbName(x).replace(/^(st\.?|saint)\s+/i, 'Saint ');
   function joinedSuburbs(suburb, groups) {
-    const low = x => suburbName(x).toLowerCase(), own = suburbName(suburb); if (!own) return [];
+    const low = x => oneSuburb(x).toLowerCase(), own = oneSuburb(suburb); if (!own) return [];
     const seen = new Set([low(own)]), rest = [];
     const by = (a, b) => (String(a || '') < String(b || '') ? -1 : String(a || '') > String(b || '') ? 1 : 0);
     // groups by name, then id (a suburb in two groups takes the first group's spelling, as 039's distinct on)
     (groups || []).filter(g => g && g.mode === 'one_suburb' && (g.suburbs || []).some(x => low(x) === low(own))).sort((a, b) => by(a.name, b.name) || by(a.id, b.id))
-      .forEach(g => (g.suburbs || []).forEach(x => { const k = low(x); if (k && !seen.has(k)) { seen.add(k); rest.push(suburbName(x)); } }));
+      .forEach(g => (g.suburbs || []).forEach(x => { const k = low(x); if (k && !seen.has(k)) { seen.add(k); rest.push(oneSuburb(x)); } }));
     return [own].concat(rest.sort((a, b) => (low(a) < low(b) ? -1 : low(a) > low(b) ? 1 : 0)));
   }
   // "A", "A and B", "A, B and C"
@@ -10942,7 +10946,7 @@ window.JOURNEY_MEDIA_HINTS = {
   const COMPS_RULE_LINE = 'At least five nearby sales of sold homes, ideally from the last three months, going back as far as it takes to find three true comparables that have sold. Homes for sale now are never counted: they show the vendor the competition.';
   function compsRule(comps, o) {
     o = o || {}; const today = o.today || new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
-    const low = s => String(s || '').trim().toLowerCase();
+    const low = s => oneSuburb(s).toLowerCase();   // 095: a group's "St Clair" takes in a "Saint Clair" comparable
     // never-mix groups keep their sales apart; case-by-case groups (035) are counted, and only a mismatch the AI suggests is flagged
     const inG = (g, s) => (g.suburbs || []).some(x => low(x) === low(s)) && low(s);
     // one-suburb groups (039) are counted together, like any sale: neither never-mix nor checked case by case
@@ -11085,7 +11089,7 @@ window.JOURNEY_MEDIA_HINTS = {
   // a sealed copy's look: 4 from 045 (the price scatter), 3 from 044, 2 from 043 (the headings about the seller), else 1 (drawn as it was sealed)
   const sealedLook = c => { const n = Math.floor(+((c || {}).look)); return n >= 1 && n <= LOOK ? n : 1; };
   window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
-    vendorComp, VENDOR_COMP, EDGE_TAGS, edgeTag, edgeStep, NEVER_NAMED, NEVER_HELD, neverHeld, HELD_OUT, heldKind, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence,
+    oneSuburb, vendorComp, VENDOR_COMP, EDGE_TAGS, edgeTag, edgeStep, NEVER_NAMED, NEVER_HELD, neverHeld, HELD_OUT, heldKind, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     CLOSER, CLOSER_BLURB_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
     DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt,
