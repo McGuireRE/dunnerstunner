@@ -60,9 +60,12 @@ write only through security-definer functions that check who they are. Nothing h
 corner, no comment between Tim and someone else, and no fee.
 
 ## 5. The dates in their own calendar
-Waiting on Tim: a calendar link they add once (recommended), or a real shared Google calendar. Build everything else first. If the link: one
-long random address per property, off until shared, that Tim can switch off or replace; only what the seller's timeline shows; the street
-address and step names but no names, prices or comments; read only, never indexed, and it tells nobody whether a wrong address exists.
+Tim tapped "A link they add once" (10:37am NZDT, 25 December 2026). One tap adds the campaign to their Google, Apple or Outlook calendar and it
+follows his changes by itself; the page says Google can take up to a day. One long random address per property (at least 128 bits), made when
+the campaign is shared and off when sharing stops; Tim can replace it, and the old one stops at once. It gives only what the seller's own
+timeline shows, as whole-day entries: the street address and the step names, and no names, prices, notes or comments. Read only, never
+indexed or listed, and a wrong, old or switched-off address gets the same plain "not found". The address is a key: it is never written to a
+log, an email or the history. The one-off "Add to my calendar" download on the timeline page stays.
 
 ## Records
 Reuse qa_answers, appraisal_priorities, property_timelines and its tables, buyer_plans, and the agreement's package config. New, additive,
