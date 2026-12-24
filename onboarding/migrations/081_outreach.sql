@@ -645,7 +645,7 @@ begin
     select l.contact_id into cid from public.leads l where l.id = lid;
   else
     people := array(select x.t from unnest(r.people) with ordinality x(t, o) where not public.outreach_body(x.t)
-      and not (r.name_choice = 'off' and exists (select 1 from jsonb_array_elements(r.flags) f, jsonb_array_elements_text(f->'who') w(t) where f->>'code' = 'trustee' and public.directory_fold(w.t) = public.directory_fold(x.t))) order by x.o);
+      and not (coalesce(r.name_choice, '') = 'off' and exists (select 1 from jsonb_array_elements(r.flags) f, jsonb_array_elements_text(f->'who') w(t) where f->>'code' = 'trustee' and public.directory_fold(w.t) = public.directory_fold(x.t))) order by x.o);
     nm := public.lead_text(p, 'name', 200); if nm = '' then nm := coalesce(people[1], ''); end if;
     if nullif(p->>'contact_id', '') is not null then
       cid := public.outreach_uuid(p->>'contact_id');

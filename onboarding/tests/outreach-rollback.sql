@@ -270,6 +270,11 @@ begin
   out := out || 'flyer drops apart: ' || (jsonb_array_length(public.agent_outreach_results('flyer')->'batches') = 2) || '; ';
   ms := extract(epoch from clock_timestamp() - t0) * 1000; out := out || 'all of it well inside 20 seconds: ' || (ms < 10000) || '; ';
 
+  -- a lawyer he hasn't decided about yet stays an owner like the others when it becomes a lead (never dropped without his word)
+  j := public.agent_outreach_file(jsonb_build_object('format', 'mre.outreach/1', 'batch', 'rb-undecided', 'name', 'Rb undecided', 'kind', 'letter', 'suburb', 'Rbvale', 'rows', jsonb_build_array(jsonb_build_object('address', '77 Rbundecided Street', 'names', 'Kim Rblawyer, Rbr Rbother and Rbs Rbthird'))));
+  select id into x from public.outreach_rows where batch_id = (j->>'batch_id')::uuid; j := public.agent_outreach_next(x, '{"do": "lead", "someone_else": true}');
+  out := out || 'a lawyer not decided about yet is kept on the lead: ' || ((select send = 'check' and name_choice is null from public.outreach_rows where id = x) and (select count(*) = 3 from public.lead_people where lead_id = (j->>'lead_id')::uuid) and j->'contact'->>'name' = 'Kim Rblawyer') || '; ';
+
   -- ── as each role ──
   set local role authenticated;
   select count(*) into n from public.outreach_rows; out := out || 'Tim, signed in, can read the rows: ' || (n > 20) || '; '; ok := true;

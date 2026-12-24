@@ -2599,6 +2599,108 @@ body.tl-showing main { max-width: 760px; padding-top: 28px; padding-bottom: 48px
   .tl-sheet { align-items: center; }
   .tl-sheet-in { border-radius: 12px; max-width: 760px; }
 }
+/* Prospecting: the frame (title, one search, two tabs) above Outreach and Leads; the batches; walking one; an address; what's working */
+.pr-title { font-family: var(--display); font-weight: 400; font-size: clamp(34px, 7vw, 44px); line-height: 1.08; margin: 0; }
+.pr-find { display: flex; gap: 8px; margin: 10px 0; }
+.pr-find[hidden] { display: none; }
+.pr-find input { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-height: 48px; }
+.pr-find .btn { flex: 0 0 auto; }
+.pr-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+.pr-tabs button { font: inherit; font-weight: 600; min-height: 44px; border: 0; border-radius: 9px; background: none; color: var(--muted); cursor: pointer; }
+.pr-tabs button[aria-selected="true"] { background: var(--surface); color: var(--accent); box-shadow: 0 1px 3px rgb(0 0 0 / .14); }
+.pr-tabs button:focus-visible, .pr-tick:focus-visible, .pr-go:focus-visible, .pr-pick:focus-visible, .pr-batch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pr-top:not([hidden]) ~ main { padding-top: 14px; }
+.pr-top:has(#prFound > *) { padding-bottom: 180px; }
+body.pr-finding:not(.pr-b) main { display: none; }
+body.pr-b .pr-top { display: none; }
+.pr-lab { font-family: var(--body); font-size: 15px; font-weight: 600; color: var(--muted); margin: 16px 0 6px; }
+.pr-cards { gap: 8px; }
+.pr-cards .fs-row { text-decoration: none; }
+.pr-cards .fs-row .pill, .pr-bh .pill, #prRow .p-head .pill { white-space: nowrap; flex: 0 0 auto; }
+body.portal .pr-full { display: block; width: 100%; min-height: 48px; margin: 8px 0; text-align: center; }
+.pr-l > .pr-full { margin: 0 0 12px; }
+.pr .card p { margin: 0; }
+.pr .card .toolbar { margin: 8px 0 0; }
+.pr-next a { overflow-wrap: anywhere; }
+.pr-next ul { margin: 6px 0 0; padding-left: 18px; }
+.pr .ld-tabs .chip[aria-pressed="true"], #prLater .chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.pr .ld-tabs { margin: 0 0 12px; }
+#prLater .chip, .pr-why .chip { font: inherit; font-size: 15px; color: var(--ink); min-height: 44px; }
+.pr-batches { gap: 8px; }
+.pr-batch { display: block; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); text-decoration: none; }
+.pr-batch:hover { border-color: var(--accent); }
+.pr-bh { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.pr-bh strong { min-width: 0; overflow-wrap: anywhere; }
+.pr-bar { display: block; height: 8px; border-radius: 9px; background: var(--line); margin: 9px 0 7px; overflow: hidden; }
+.pr-bar i { display: block; height: 100%; background: var(--ok); }
+.pr-count { white-space: nowrap; }
+/* walking: the whole line is the tick, big enough for a thumb; the address's own page is the arrow at its end */
+.pr-walk { list-style: none; margin: 0; padding: 0; }
+.pr-walk li { display: flex; flex-wrap: wrap; align-items: stretch; border-bottom: 1px solid var(--line); }
+.pr-tick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 2px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; box-sizing: border-box; }
+button.pr-tick { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.pr-box { flex: none; width: 30px; height: 30px; border-radius: 9px; border: 2px solid var(--muted); display: grid; place-items: center; color: transparent; font-weight: 700; line-height: 1; }
+.pr-tick[aria-pressed="true"] .pr-box, .pr-tick.on .pr-box { background: var(--ok); border-color: var(--ok); color: var(--on-ok); }
+.pr-tick.cant .pr-box { border-color: var(--warn); color: var(--warn); }
+.pr-tick.off { opacity: .72; }
+.pr-tick.off .pr-box { border-style: dashed; }
+.pr-canton button.pr-tick .pr-box { border-color: var(--accent); }
+.pr-wt { min-width: 0; overflow-wrap: anywhere; }
+.pr-wt strong { font-weight: 600; }
+.pr-wt .small { display: block; line-height: 1.35; }
+.pr-go { flex: 0 0 44px; display: grid; place-items: center; color: var(--muted); font-size: 26px; text-decoration: none; }
+.pr-why { flex: 1 1 100%; padding: 0 0 10px; }
+.pr-why p { margin: 0; }
+.pr-pair { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.pr-pair .btn { flex: 1 1 130px; padding: 9px 10px; min-height: 44px; }
+.pr-chk h3, .pr-chk p { overflow-wrap: anywhere; }
+.pr .pr-chkgo { margin-top: 8px; }
+.pr-set { border: 0; margin: 12px 0 0; padding: 0; min-width: 0; }
+.pr-set legend { padding: 0; font-size: 15px; font-weight: 600; color: var(--muted); }
+.pr-set .chip, #prRow .chip { min-height: 44px; }
+#prRepForm > input, #prRepForm > textarea { margin: 0 0 8px; }
+.pr-picked { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.pr-picked > div { min-width: 0; overflow-wrap: anywhere; }
+.pr-picked .small { display: block; }
+.pr-picked .btn { flex: 0 0 auto; }
+.pr-rsub, .pr-reach { margin: 4px 0 0; overflow-wrap: anywhere; }
+.pr-tl { list-style: none; margin: 14px 0 14px 6px; padding: 0 0 0 14px; border-left: 2px solid var(--line); }
+.pr-tl li { padding: 4px 0; overflow-wrap: anywhere; }
+.pr-tl li > strong, .pr-tl li > span { display: block; }
+.pr-tl li > strong { font-size: 15px; font-weight: 600; }
+.pr-pick { display: block; width: 100%; margin: 8px 0 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.pr-pick.rec { border-color: var(--accent); background: var(--accent-soft); }
+.pr-pick strong, .pr-pick .small { display: block; }
+.pr-step { margin: 6px 2px 0; }
+.pr-step summary { cursor: pointer; font-size: 15px; min-height: 36px; display: flex; align-items: center; color: var(--muted); }
+.pr-stop { margin: 0 0 10px; }
+.pr-res { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.pr-res th, .pr-res td { padding: 8px 0 8px 8px; border-bottom: 1px solid var(--line); text-align: right; font-weight: 400; }
+.pr-res th:first-child { text-align: left; padding-left: 0; overflow-wrap: anywhere; }
+.pr-res thead th { font-size: 14px; color: var(--muted); }
+.pr-res .btn.link { padding: 6px 0; min-height: 40px; text-align: left; }
+.pr-res .pr-all > * { font-weight: 700; }
+.pr-res .pr-resmore td { text-align: left; padding-left: 0; }
+@media (max-width: 899px) { #prPage[data-open]:not([data-open=""]) .pr-l, #prPage[data-open=""] .pr-r { display: none; } }
+@media (min-width: 900px) {
+  body.pnav-on main:has(> .pr), body:has(main > .pr) .p-up-row, body:has(main > .pr) .off-bar { max-width: 1180px; }
+  body.pr-b .pr-top { display: block; }
+  body.pr-b #pUpRow { display: none; }
+  body.pr-finding.pr-b main { display: none; }
+  .pr-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; align-items: center; }
+  .pr-top[hidden] { display: none; }
+  body.pr-b .pr-top { display: grid; }
+  .pr-top .pr-headrow, .pr-top #prFound { grid-column: 1 / -1; }
+  #prFound .pr-cards { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  #prPage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); column-gap: 28px; align-items: start; }
+  #prPage > * { min-width: 0; }
+  .pr-batch.on { border-color: var(--accent); background: var(--accent-soft); }
+  .pr-r { padding: 14px 18px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  .pr-r:empty { display: none; }
+  .pr-rowtwo { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); column-gap: 28px; align-items: start; }
+  .pr-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; align-items: start; }
+  #prReply, #prRes { max-width: 720px; }
+}
 /* The directory (Lawyers and Agents): the For-sale list's rows, the open row's facts under it; the whole frame on a laptop, one line a row */
 .dir-tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; flex: 0 0 auto; max-width: 45%; }
 .dir-tags .pill { white-space: nowrap; }

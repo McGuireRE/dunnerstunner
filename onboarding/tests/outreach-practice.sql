@@ -592,7 +592,7 @@ begin
     select l.contact_id into cid from public.leads l where l.id = lid;
   else
     people := array(select x.t from unnest(r.people) with ordinality x(t, o) where not public.outreach_body(x.t)
-      and not (r.name_choice = 'off' and exists (select 1 from jsonb_array_elements(r.flags) f, jsonb_array_elements_text(f->'who') w(t) where f->>'code' = 'trustee' and public.directory_fold(w.t) = public.directory_fold(x.t))) order by x.o);
+      and not (coalesce(r.name_choice, '') = 'off' and exists (select 1 from jsonb_array_elements(r.flags) f, jsonb_array_elements_text(f->'who') w(t) where f->>'code' = 'trustee' and public.directory_fold(w.t) = public.directory_fold(x.t))) order by x.o);
     nm := public.lead_text(p, 'name', 200); if nm = '' then nm := coalesce(people[1], ''); end if;
     if nullif(p->>'contact_id', '') is not null then
       cid := public.outreach_uuid(p->>'contact_id');
@@ -957,6 +957,11 @@ end $$;
      and (j->'all'->>'delivered')::int = (select sum((v->>'delivered')::int) from jsonb_array_elements(j->'batches') v) and (j->'all'->>'leads')::int = 4) || '; ';
   out := out || 'flyer drops apart: ' || (jsonb_array_length(public.agent_outreach_results('flyer')->'batches') = 2) || '; ';
   ms := extract(epoch from clock_timestamp() - t0) * 1000; out := out || 'all of it well inside 20 seconds: ' || (ms < 10000) || '; ';
+
+  -- a lawyer he hasn't decided about yet stays an owner like the others when it becomes a lead (never dropped without his word)
+  j := public.agent_outreach_file(jsonb_build_object('format', 'mre.outreach/1', 'batch', 'rb-undecided', 'name', 'Rb undecided', 'kind', 'letter', 'suburb', 'Rbvale', 'rows', jsonb_build_array(jsonb_build_object('address', '77 Rbundecided Street', 'names', 'Kim Rblawyer, Rbr Rbother and Rbs Rbthird'))));
+  select id into x from public.outreach_rows where batch_id = (j->>'batch_id')::uuid; j := public.agent_outreach_next(x, '{"do": "lead", "someone_else": true}');
+  out := out || 'a lawyer not decided about yet is kept on the lead: ' || ((select send = 'check' and name_choice is null from public.outreach_rows where id = x) and (select count(*) = 3 from public.lead_people where lead_id = (j->>'lead_id')::uuid) and j->'contact'->>'name' = 'Kim Rblawyer') || '; ';
 
   -- ── as each role ──
   set local role authenticated;
