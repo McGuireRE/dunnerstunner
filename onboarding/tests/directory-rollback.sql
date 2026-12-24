@@ -40,8 +40,11 @@ begin
       and p.prosrc ~ '^[^;]*(;[^;]*)*?begin\s+if not public\.is_agent\(\) then raise') into ok from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (tims);
   out := out || 'Tim''s four functions: security definer, is_agent checked first, closed to anon: ' || ok || '; ';
   select bool_and(not has_function_privilege('anon', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute') and not has_function_privilege('service_role', p.oid, 'execute') and p.proconfig = array['search_path=public'])
-    and count(*) = 20 into ok from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname ~ '^directory_';
-  out := out || 'the twenty helpers are nobody''s to call: ' || ok || '; ';
+    and count(*) = 24 into ok from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname ~ '^directory_';
+  out := out || 'the twenty-four helpers are nobody''s to call: ' || ok || '; ';
+  select count(*) = 15 and bool_and(not has_sequence_privilege(q.r, c.oid, 'usage, select, update')) into ok from pg_class c cross join unnest(array['anon', 'authenticated', 'service_role']) q(r)
+   where c.relnamespace = 'public'::regnamespace and c.relkind = 'S' and c.relname in (select u || '_seq_seq' from unnest(tabs) u);
+  out := out || 'nor are the five filing order sequences: ' || ok || '; ';
   foreach e in array array['', stranger] loop
     perform set_config('request.jwt.claims', e, true); n := 0;
     begin perform public.agent_directory('lawyers'); exception when others then if sqlerrm = 'Agent only' then n := n + 1; end if; end;
@@ -243,6 +246,158 @@ begin
     and (select bool_and((g.gone_at is null) = exists (select 1 from public.licensees p where p.agency_id = g.id and p.gone_at is null)) from public.agencies g)) || '; ';
   select bool_and(p.prosrc !~* '\m(delete\s+from|truncate)\M') into ok from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname ~ '^(agent_)?directory(_|$)';
   out := out || 'no function deletes anything: ' || ok || '; ';
+
+  -- ── one name, two people: the email goes with the person ──
+  b := jsonb_build_object('format', 'mre.directory/1', 'list', 'lawyers', 'source', 'nzls', 'gathered_on', td, 'full', true, 'allow_fewer', true);
+  j := public.agent_directory_refresh(b || '{"rows":[{"name":"Sam Rb","firm":"RbA","email":"one@example.com"},{"name":"Sam Rb","firm":"RbB","email":"two@example.com"}]}');
+  la := (j->'outcomes'->0->>'id')::uuid; lb := (j->'outcomes'->1->>'id')::uuid;
+  perform public.agent_directory_correct('lawyer', la, 'phone', '"03 999 9001"'); perform public.agent_directory_correct('lawyer', lb, 'phone', '"03 999 9002"');
+  j := public.agent_directory_refresh(b || '{"rows":[{"name":"Sam Rb","firm":"RbA","email":"TWO@example.com"}]}');
+  out := out || 'the first Sam retired and the second moved to that firm: the second keeps their record and Tim''s correction, the first is gone: ' || ((j->'outcomes'->0->>'id')::uuid = lb and (j->>'added')::int = 0 and (select gone_at is not null and email = 'one@example.com' from public.lawyers where id = la)
+    and (select count(*) = 1 and bool_and(id = lb and phone = '03 999 9002' and firm = 'RbA') from public.directory_lawyers_read() where name = 'Sam Rb')) || '; ';
+  j := public.agent_directory_refresh(b || '{"rows":[{"name":"Sam Rb","firm":"RbA","email":"one@example.com"},{"name":"Sam Rb","firm":"RbB","email":"two@example.com"}]}');
+  ok := (j->'outcomes'->0->>'id')::uuid = la and (j->'outcomes'->1->>'id')::uuid = lb;
+  j := public.agent_directory_refresh(b || '{"rows":[{"name":"Sam Rb","firm":"RbA","email":"two@example.com"},{"name":"Sam Rb","firm":"RbB","email":"one@example.com"}]}');
+  out := out || 'the two swap firms, keeping their emails: each keeps their own record: ' || (ok and (j->'outcomes'->0->>'id')::uuid = lb and (j->'outcomes'->1->>'id')::uuid = la and (j->>'added')::int = 0 and (select phone = '03 999 9001' and firm = 'RbB' from public.directory_lawyers_read() where id = la)) || '; ';
+  j := public.agent_directory_refresh(b || '{"rows":[{"name":"Sam Jo Rb","firm":"RbC","email":"one@example.com"},{"name":"Sam Rb","firm":"RbB","email":"two@example.com"}]}');
+  out := out || 'a middle name gained and a new firm at once, by the email: ' || ((j->'outcomes'->0->>'id')::uuid = la and (j->'outcomes'->1->>'id')::uuid = lb and (j->>'added')::int = 0 and (select name = 'Sam Jo Rb' from public.lawyers where id = la)) || '; ';
+  j := public.agent_directory_refresh(b || '{"rows":[{"name":"Sam Rb","firm":"RbB","email":"one@example.com"},{"name":"Sam Rb","firm":"RbA","email":"two@example.com"}]}');
+  j := public.agent_directory_refresh(b || '{"rows":[{"name":"Sam Rb","firm":"RbB","email":"three@example.com"},{"name":"Sam Rb","firm":"RbA","email":"two@example.com"}]}');
+  out := out || 'a new email at a firm where one of two Sams was: never handed that record: added, and said: ' || ((j->>'added')::int = 1 and (j->'outcomes'->0->>'id')::uuid not in (la, lb) and (j->'outcomes'->1->>'id')::uuid = lb and (select gone_at is not null and email = 'one@example.com' from public.lawyers where id = la)
+    and jsonb_array_length(j->'notes') = 1 and j->'notes'->0->>'note' ~ 'this email is new here, so it couldn''t tell which: added') || '; ';
+  x := (j->'outcomes'->0->>'id')::uuid; j := public.agent_directory_refresh(b || '{"rows":[{"name":"Sam Rb","firm":"RbA","email":"two@example.com"},{"name":"Sam Rb","firm":"RbB","email":"three@example.com"}]}');
+  out := out || 'and the next time the same two are the same: ' || ((j->>'same')::int = 2 and (j->'outcomes'->1->>'id')::uuid = x and jsonb_array_length(j->'notes') = 0) || '; ';
+  perform public.agent_directory_correct('lawyer', x, 'email', '"four@example.com"');
+  j := public.agent_directory_refresh(b || '{"rows":[{"name":"Sam Rb","firm":"RbA","email":"four@example.com"},{"name":"Sam Rb","firm":"RbB","email":"two@example.com"}]}');
+  out := out || 'the email Tim corrected theirs to is theirs too: ' || ((j->'outcomes'->0->>'id')::uuid = x and (j->'outcomes'->1->>'id')::uuid = lb and (j->>'added')::int = 0) || '; ';
+  j := public.agent_directory_refresh(b || '{"rows":[{"name":"Lone Rb","firm":"RbA","email":"lone@example.com"}]}'); x := (j->'outcomes'->0->>'id')::uuid;
+  j := public.agent_directory_refresh(b || '{"rows":[{"name":"Lone Rb","firm":"RbA","email":"lone2@example.com"}]}');
+  out := out || 'the only one of a name, at the same firm with a new email, is the same person: ' || ((j->'outcomes'->0->>'id')::uuid = x and (j->>'changed')::int = 1) || '; ';
+  -- a lawyer off the register, then someone of that name with another email: never handed the old record, at any firm
+  j := public.agent_directory_refresh(b || '{"rows":[{"name":"Una Rb","firm":"RbA","email":"una@example.com"},{"name":"Vic Rb","firm":"RbA","email":"vic@example.com"},{"name":"Wes Rb","firm":"RbA"},{"name":"Lone Rb","firm":"RbA","email":"lone2@example.com"}]}');
+  la := (j->'outcomes'->0->>'id')::uuid; lb := (j->'outcomes'->1->>'id')::uuid; lc := (j->'outcomes'->2->>'id')::uuid; perform public.agent_directory_correct('lawyer', la, 'phone', '"03 999 9051"'); perform public.agent_directory_correct('lawyer', lb, 'email', '"vic.rb@example.com"');
+  perform public.agent_directory_refresh(b || '{"rows":[{"name":"Lone Rb","firm":"RbA","email":"lone2@example.com"}]}');
+  j2 := b || '{"rows":[{"name":"Una Rb","firm":"RbB","email":"una.new@example.com"},{"name":"Vic Rb","firm":"RbB","email":"vic.rb@example.com"},{"name":"Wes Rb","firm":"RbB","email":"wes@example.com"},{"name":"Lone Rb","firm":"RbB","email":"lone3@example.com"}]}';
+  j := public.agent_directory_refresh(j2); x := (j->'outcomes'->0->>'id')::uuid;
+  out := out || 'someone new with the name of a lawyer off the register, and another email, is added, and said; Tim''s correction stays with the old record: ' || (x <> la and (j->>'added')::int = 1 and (select gone_at is not null and email = 'una@example.com' from public.lawyers where id = la)
+    and (select phone = '' from public.directory_lawyers_read() where id = x) and (select phone = '03 999 9051' from public.directory_lawyers_read(true) where id = la) and jsonb_array_length(j->'notes') = 1 and (j->'notes'->0->>'n')::int = 1 and j->'notes'->0->>'note' = 'someone with this name was here before with another email and is off the register, so it couldn''t tell if it is them: added') || '; ';
+  out := out || 'but the same person comes back when the email is one Tim corrected theirs to, or they never had one, and one still current with a new email is the same: ' || ((j->'outcomes'->1->>'id')::uuid = lb and (j->'outcomes'->2->>'id')::uuid = lc and (j->>'back')::int = 2 and (j->>'changed')::int = 1) || '; ';
+  j := public.agent_directory_refresh(j2); out := out || 'and the same again changes nobody: ' || ((j->>'same')::int = 4) || '; ';
+  j := public.agent_directory_refresh(b || '{"rows":[{"name":"Kit Rb","firm":"RbA","email":"front@example.com"},{"name":"Kit Rb","firm":"RbB","email":"front@example.com"},{"name":"Lee Rb","firm":"RbA","email":"front@example.com"}]}');
+  j2 := public.agent_directory_refresh(b || '{"rows":[{"name":"Lee Rb","firm":"RbB","email":"front@example.com"},{"name":"Kit Rb","firm":"RbB","email":"front@example.com"},{"name":"Kit Rb","firm":"RbA","email":"front@example.com"}]}');
+  ok := (j2->>'same')::int + (j2->>'changed')::int = 3;
+  b := b || '{"full":false}'; j := j || jsonb_build_object('late', public.agent_directory_refresh(b || '{"rows":[{"name":"Lee May Rb","firm":"RbA","email":"front@example.com"},{"name":"Kit Rb","firm":"RbB","email":"front@example.com"}]}')); b := b || '{"full":true}';
+  out := out || 'an email several share tells nobody apart, and gives nobody a record under a longer name: ' || (ok and j->'late'->'outcomes'->0->>'outcome' = 'added' and j2->'outcomes'->0->'id' = j->'outcomes'->2->'id' and j2->'outcomes'->1->'id' = j->'outcomes'->1->'id' and j2->'outcomes'->2->'id' = j->'outcomes'->0->'id') || '; ';
+  -- people nothing tells apart (one with no firm given), the very same batch sent again: each row finds the record it was filed to
+  perform public.agent_directory_refresh(b || '{"rows":[{"name":"Pim Rb","firm":"RbC"},{"name":"Pim Rb","firm":"RbC","address":"1 Rbtest Street"}]}');
+  j := b || '{"rows":[{"name":"Pim Rb","firm":"RbC","address":"1 Rbtest Street"},{"name":"Pim Rb","phone":"03 999 9041","address":"1 Rbtest Street"}]}';
+  j2 := public.agent_directory_refresh(j); j := public.agent_directory_refresh(j);
+  out := out || 'people nothing tells apart, in the very same batch sent again: each row finds its own: ' || ((j->>'same')::int = 2 and (select bool_and(j2->'outcomes'->g->'id' = j->'outcomes'->g->'id') from generate_series(0, 1) g) and not j ?| array['batch_ids', 'batch_key', 'seq']) || '; ';
+  -- the email, then the phone, still tell two at one firm apart when the email is at two firms and something else changed as well
+  j := public.agent_directory_refresh(b || '{"rows":[{"name":"Mo Rb","firm":"RbA"},{"name":"Mo Rb","firm":"RbA","email":"mo@example.com"},{"name":"Mo Rb","firm":"RbB","email":"mo@example.com"}]}');
+  j2 := public.agent_directory_refresh(b || '{"rows":[{"name":"Mo Rb","firm":"RbA","email":"mo@example.com","address":"2 Rbtest Street"},{"name":"Mo Rb","firm":"RbA","address":"3 Rbtest Street"},{"name":"Mo Rb","firm":"RbB","email":"mo@example.com"}]}');
+  out := out || 'at one firm the email tells two of a name apart: ' || (j2->'outcomes'->0->'id' = j->'outcomes'->1->'id' and j2->'outcomes'->1->'id' = j->'outcomes'->0->'id' and (j2->>'added')::int = 0) || '; ';
+  j := public.agent_directory_refresh(b || '{"rows":[{"name":"Ned Rb","firm":"RbA","phone":"03 999 9011"},{"name":"Ned Rb","firm":"RbA","phone":"03 999 9012"}]}');
+  j2 := public.agent_directory_refresh(b || '{"rows":[{"name":"Ned Rb","firm":"RbA","phone":"(03) 999 9012","address":"2 Rbtest Street"},{"name":"Ned Rb","firm":"RbA","phone":"(03) 999 9011","address":"3 Rbtest Street"}]}');
+  out := out || 'and so does the phone: ' || (j2->'outcomes'->0->'id' = j->'outcomes'->1->'id' and j2->'outcomes'->1->'id' = j->'outcomes'->0->'id' and (j2->>'added')::int = 0) || '; ';
+
+  -- ── Tim's own people, and the day in the heading ──
+  j := public.agent_directory_refresh(b || '{"source":"tim","full":false,"allow_fewer":false,"rows":[{"name":"Oz Rbown","firm":"Rbown Law","phone":"03 999 9021"},{"name":"Ned Rb","firm":"RbA","phone":"03 999 9012","email":"ned@example.com"}]}');
+  x := (j->'outcomes'->0->>'id')::uuid; lc := (j->'outcomes'->1->>'id')::uuid;
+  out := out || 'someone Tim adds is his; one the register has stays the register''s: ' || ((select source = 'tim' from public.lawyers where id = x) and (select source = 'nzls' and email = 'ned@example.com' from public.lawyers where id = lc)) || '; ';
+  out := out || 'the heading''s run is the last whole register, not the part list after it: ' || ((select d.is_full and d.source = 'nzls' from public.directory_runs d where d.id = (public.agent_directory('lawyers')->'last'->>'id')::uuid)
+    and (public.agent_directory('agents')->'last'->>'is_full')::boolean) || '; ';
+  j := public.agent_directory_refresh(b || '{"allow_fewer":false,"rows":[{"name":"Ned Rb","firm":"RbA","phone":"03 999 9011"},{"name":"Ned Rb","firm":"RbA","phone":"03 999 9012"}]}');
+  out := out || 'a whole register that doesn''t list him leaves him be, and he isn''t counted as missing: ' || ((j->>'gone')::int = 0 and (select gone_at is null and source = 'tim' from public.lawyers where id = x)) || '; ';
+  select updated_at into t0 from public.lawyers where id = x;
+  j := public.agent_directory_refresh(b || '{"rows":[{"name":"Oz Rbown","firm":"Rbown Law","phone":"03 999 9021"},{"name":"Ned Rb","firm":"RbA","phone":"03 999 9011"},{"name":"Ned Rb","firm":"RbA","phone":"03 999 9012"}]}');
+  out := out || 'once the register lists him, just as he was, he is the register''s, and his firm: ' || ((j->>'same')::int = 3 and (select l.source = 'nzls' and f.source = 'nzls' from public.lawyers l join public.law_firms f on f.id = l.firm_id where l.id = x)) || '; ';
+  j := public.agent_directory_refresh(b || '{"rows":[{"name":"Ned Rb","firm":"RbA","phone":"03 999 9011"},{"name":"Ned Rb","firm":"RbA","phone":"03 999 9012"}]}');
+  ok := (j->>'gone')::int = 1 and (select gone_at is not null from public.lawyers where id = x);
+  j := public.agent_directory_refresh(b || '{"source":"tim","full":false,"rows":[{"name":"Oz Rbown"}]}');
+  out := out || 'and can go off it like anyone; brought back by Tim he is Tim''s again: ' || (ok and (j->>'back')::int = 1 and (select source = 'tim' and gone_at is null from public.lawyers where id = x)) || '; ';
+
+  -- ── offices: a corrected one, and two companies for one ──
+  b := jsonb_build_object('format', 'mre.directory/1', 'list', 'agents', 'source', 'rea', 'gathered_on', td, 'full', true, 'allow_fewer', true);
+  perform public.agent_directory_refresh(b || '{"source":"tim","full":false,"rows":[{"name":"Una Rbown","agency":"Rbown Realty","office":"Rbhill"}]}');
+  j := public.agent_directory_refresh(b || '{"rows":[{"name":"Jo Rbjo","agency":"Rb","office":"Hill"},{"name":"K Rbk","agency":"Rc","office":"Hill"}]}');
+  pa := (j->'outcomes'->0->>'id')::uuid; pb := (j->'outcomes'->1->>'id')::uuid; select p.agency_id into ag from public.licensees p where p.id = pa; select p.agency_id into fa from public.licensees p where p.id = pb;
+  ok := (select gone_at is null and source = 'tim' from public.licensees where name = 'Una Rbown');
+  j := public.agent_directory_refresh(b || '{"rows":[{"name":"Jo Rbjo","agency":"Rb","office":"Hill"},{"name":"K Rbk","agency":"Rc","office":"Hill"},{"name":"Una Rbown","agency":"Rbown Realty","office":"Rbhill"}]}');
+  out := out || 'an agent Tim adds is his until the register lists them: ' || (ok and (j->>'same')::int = 3 and (select p.source = 'rea' and a.source = 'rea' from public.licensees p join public.agencies a on a.id = p.agency_id where p.name = 'Una Rbown')) || '; ';
+  perform public.agent_directory_correct('agency', ag, 'agency', '"Rc"'); perform public.agent_directory_correct('agency', ag, 'office', '""');
+  begin j := public.agent_directory_refresh(b || '{"rows":[{"name":"Jo Rbjo","agency":"Rc"},{"name":"K Rbk","agency":"Rc","office":"Hill"}]}'); e := ''; exception when others then e := sqlerrm; j := '{}'; end;
+  out := out || 'an office Tim corrected to one that is there already is never made into it: Jo, sent as Rc with no office, stays where he is, and the office keeps the register''s own name: ' || (e = '' and coalesce((j->'outcomes'->0->>'id')::uuid = pa and (j->'outcomes'->1->>'id')::uuid = pb, false)
+    and (select agency_id = ag from public.licensees where id = pa) and (select agency_id = fa from public.licensees where id = pb) and (select agency = 'Rb' and office = 'Hill' and gone_at is null from public.agencies where id = ag)) || '; ';
+  -- the same, when the office it would become isn't in the batch
+  j := public.agent_directory_refresh(b || '{"full":false,"rows":[{"name":"Jo Rbjo","agency":"Rf","office":"Hill"}]}'); select p.agency_id into ag from public.licensees p where p.id = pa;
+  perform public.agent_directory_correct('agency', ag, 'agency', '"Rc"'); perform public.agent_directory_correct('agency', ag, 'office', '""');
+  begin j := public.agent_directory_refresh(b || '{"full":false,"rows":[{"name":"Jo Rbjo","agency":"Rc"}]}'); e := ''; exception when others then e := sqlerrm; end;
+  out := out || 'nor when only Jo is in the batch: ' || (e = '' and (select agency_id = ag from public.licensees where id = pa) and (select agency = 'Rf' and office = 'Hill' from public.agencies where id = ag)) || '; ';
+  -- the same, with the other office new in the very same batch
+  j := public.agent_directory_refresh(b || '{"rows":[{"name":"Jo Rbjo","agency":"Rd","office":"Hill"}]}'); select p.agency_id into ag from public.licensees p where p.id = pa;
+  perform public.agent_directory_correct('agency', ag, 'agency', '"Re"'); perform public.agent_directory_correct('agency', ag, 'office', '""');
+  begin j := public.agent_directory_refresh(b || '{"rows":[{"name":"Jo Rbjo","agency":"Re"},{"name":"K Rbk","agency":"Re","office":"Hill"}]}'); e := ''; exception when others then e := sqlerrm; j := '{}'; end;
+  j2 := public.agent_directory_refresh(b || '{"rows":[{"name":"K Rbk","agency":"Re","office":"Hill"},{"name":"Jo Rbjo","agency":"Re"}]}');
+  out := out || 'nor into one new in the same batch; and again, the other way round, nothing moves: ' || (e = '' and (j2->>'same')::int = 2 and (j2->'places'->>'added')::int + (j2->'places'->>'changed')::int = 0) || '; ';
+  -- an office's agency and office names come only from the rows that name it, never from a row with no office
+  j := public.agent_directory_refresh(b || '{"rows":[{"name":"Ann Rbn","agency":"Rb Realty","office":"Vale"},{"name":"Bea Rbn","agency":"Rb Realty","office":"Vale"},{"name":"Cy Rbn","agency":"Rb Realty","office":"Hill"}]}');
+  pa := (j->'outcomes'->0->>'id')::uuid; pb := (j->'outcomes'->1->>'id')::uuid; x := (j->'outcomes'->2->>'id')::uuid; select p.agency_id into ag from public.licensees p where p.id = pa; select p.agency_id into fa from public.licensees p where p.id = x;
+  perform public.agent_directory_correct('agency', ag, 'agency', '"Rb Homes"'); perform public.agent_directory_correct('agency', ag, 'office', '"Hill"');
+  rows_ := '[{"name":"Ann Rbn","agency":"Rb Realty","company":"Rbco Limited"},{"name":"Bea Rbn","agency":"Rb Homes","office":"Hill"},{"name":"Cy Rbn","agency":"Rb Realty","office":"Hill"}]';
+  begin j := public.agent_directory_refresh(b || jsonb_build_object('rows', rows_)); e := ''; exception when others then e := sqlerrm; j := '{}'; end;
+  out := out || 'agency and office corrected together, and a row with no office: each office keeps its own name, and the row counts for the company only: ' || (e = '' and (select agency_id = ag from public.licensees where id = pa) and (select agency_id = ag from public.licensees where id = pb) and (select agency_id = fa from public.licensees where id = x)
+    and (select agency = 'Rb Homes' and office = 'Hill' and company = 'Rbco Limited' from public.agencies where id = ag) and (select agency = 'Rb Realty' and office = 'Hill' and company = '' from public.agencies where id = fa)) || '; ';
+  j := public.agent_directory_refresh(b || jsonb_build_object('rows', jsonb_build_array(rows_->2, rows_->0, rows_->1)));
+  out := out || 'and again, in another order, nobody and no office moves: ' || ((j->>'same')::int = 3 and (j->'places'->>'same')::int = 2 and (j->'places'->>'gone')::int + (j->'places'->>'added')::int = 0) || '; ';
+  -- someone with no office given stays where they are while the office is that agency's by either name, whatever the order of the rows
+  ok := true;
+  for n in 0..1 loop
+    j := public.agent_directory_refresh(b || jsonb_build_object('rows', jsonb_build_array(jsonb_build_object('name', 'Ann Rbn' || n, 'agency', 'Rbs Realty' || n, 'office', 'Vale'), jsonb_build_object('name', 'Bea Rbn' || n, 'agency', 'Rbs Realty' || n, 'office', 'Vale'))));
+    pa := (j->'outcomes'->0->>'id')::uuid; select p.agency_id into ag from public.licensees p where p.id = pa; perform public.agent_directory_correct('agency', ag, 'agency', to_jsonb('Rbs Homes' || n));
+    rows_ := jsonb_build_array(jsonb_build_object('name', 'Bea Rbn' || n, 'agency', 'Rbs Homes' || n, 'office', 'Vale'), jsonb_build_object('name', 'Ann Rbn' || n, 'agency', 'Rbs Realty' || n));
+    j := public.agent_directory_refresh(b || jsonb_build_object('rows', case n when 0 then rows_ else jsonb_build_array(rows_->1, rows_->0) end));
+    ok := ok and (j->>'added')::int = 0 and (j->'places'->>'added')::int = 0 and (select agency_id = ag from public.licensees where id = pa) and (select agency = 'Rbs Homes' || n from public.agencies where id = ag);
+    foreach j2 in array array[rows_, rows_, jsonb_build_array(rows_->1, rows_->0)] loop
+      j := public.agent_directory_refresh(b || jsonb_build_object('rows', j2)); ok := ok and (j->>'same')::int = 2 and (j->'places'->>'same')::int = 1 and (j->'places'->>'added')::int + (j->'places'->>'gone')::int = 0 and (select agency_id = ag from public.licensees where id = pa);
+    end loop;
+  end loop;
+  out := out || 'a row with no office leaves them at the office now under Tim''s name for it, in either order, and the same batch again moves nobody: ' || ok || '; ';
+  -- someone new with no office: that agency's one office, by either name; with two, an office with no name; never one just renamed away from it
+  j := public.agent_directory_refresh(b || '{"full":false,"rows":[{"name":"Deb Rbn","agency":"Rbs Homes1"},{"name":"Eli Rbn","agency":"Rbnone"},{"name":"Fay Rbn","agency":"RBNONE"}]}');
+  ok := (j->>'added')::int = 3 and (j->'places'->>'added')::int = 1 and (select agency_id = ag from public.licensees where name = 'Deb Rbn') and (select count(distinct agency_id) = 1 from public.licensees where name in ('Eli Rbn', 'Fay Rbn'));
+  j := public.agent_directory_refresh(b || '{"full":false,"rows":[{"name":"Gus Rbn","agency":"Rbn","office":"Hill"},{"name":"Hal Rbn","agency":"Rbn","office":"Vale"}]}'); select agency_id into ag from public.licensees where name = 'Gus Rbn';
+  perform public.agent_directory_correct('agency', ag, 'agency', '"Rbnn"');
+  j := public.agent_directory_refresh(b || '{"full":false,"rows":[{"name":"Gus Rbn","agency":"Rbnn","office":"Hill"},{"name":"Ida Rbn","agency":"Rbn"},{"name":"Jan Rbn","agency":"Rbn"}]}');
+  out := out || 'someone new with no office joins that agency''s one office, else one with no name: ' || (ok and (j->'places'->>'added')::int = 0 and (select bool_and(a.agency = 'Rbn' and a.office = 'Vale') and count(*) = 2 from public.licensees p join public.agencies a on a.id = p.agency_id where p.name in ('Ida Rbn', 'Jan Rbn'))) || '; ';
+  -- the last batch again, when a record it filed is no longer there: nothing is said of a record that isn't
+  j := public.agent_directory_refresh(b || '{"full":false,"rows":[{"name":"Kay Rbn","agency":"Rbk","office":"Hill"},{"name":"Lil Rbn","agency":"Rbk","office":"Hill"}]}'); x := (j->'outcomes'->0->>'id')::uuid; pb := (j->'outcomes'->1->>'id')::uuid;
+  delete from public.licensees where id = x;
+  j := public.agent_directory_refresh(b || '{"full":false,"rows":[{"name":"Kay Rbn","agency":"Rbk","office":"Hill"},{"name":"Lil Rbn","agency":"Rbk","office":"Hill"}]}');
+  ok := (j->>'added')::int = 1 and (j->>'same')::int = 1 and (j->>'changed')::int = 0 and j->'outcomes'->0->>'outcome' = 'added' and (select count(*) = 1 from public.licensees where id = (j->'outcomes'->0->>'id')::uuid and name = 'Kay Rbn') and (j->'outcomes'->1->>'id')::uuid = pb;
+  j2 := b || '{"list":"lawyers","source":"nzls","full":false,"rows":[{"name":"Kay Rblaw","firm":"Rbk Law","email":"kay@example.com"}]}'; j := public.agent_directory_refresh(j2); x := (j->'outcomes'->0->>'id')::uuid; update public.lawyers set name = 'Kay Rbold' where id = x;
+  delete from public.lawyers where id = x; insert into public.lawyers (name, email, source, first_seen, last_seen) values ('Kay Rblaw', 'kay@example.com', 'nzls', td, td) returning id into x;
+  j := public.agent_directory_refresh(j2);
+  out := out || 'the last batch again, a record it filed gone from the tables: that row is matched afresh, and says what it did: ' || (ok and (j->'outcomes'->0->>'id')::uuid = x and j->'outcomes'->0->>'outcome' = 'changed' and (select count(*) = 1 from public.lawyers where name = 'Kay Rblaw')) || '; ';
+  -- an agency of signs only, with a bar in it, is one office however often it is read
+  begin perform public.agent_directory_refresh(b || '{"rows":[{"name":"Vi Rbv","agency":"|","office":"|"}]}'); j := public.agent_directory_refresh(b || '{"rows":[{"name":"Vi Rbv","agency":"|","office":"|"}]}'); e := ''; exception when others then e := sqlerrm; end;
+  out := out || 'an agency named only in signs is one office: ' || (e = '' and (j->>'same')::int = 1 and (j->'places'->>'same')::int = 1) || '; ';
+  rows_ := '[{"name":"Wa Rbw","agency":"Rbw","office":"Hill","company":"Rbzed Limited"},{"name":"Wb Rbw","agency":"Rbw","office":"Hill","company":"Rbacme Limited"},{"name":"Wc Rbw","agency":"Rbw","office":"Hill","company":"RBZED Ltd"},
+    {"name":"Wd Rbw","agency":"Rbw","office":"Vale","company":"Rbb Limited"},{"name":"We Rbw","agency":"Rbw","office":"Vale","company":"Rba Limited"},{"name":"Wf Rbw","agency":"Rbw","office":"Rise","company":"Rba Limited"},{"name":"Wg Rbw","agency":"Rbw","office":"Rise","company":"RBA LTD"}]';
+  j := public.agent_directory_refresh(b || jsonb_build_object('rows', rows_));
+  j2 := public.agent_directory_refresh(b || jsonb_build_object('rows', (select jsonb_agg(q.x order by q.o desc) from jsonb_array_elements(rows_) with ordinality q(x, o))));
+  out := out || 'two companies for one office: the one most rows name, then the first by name, whatever the order: ' || ((select string_agg(office || '=' || company, ',' order by office) = 'Hill=RBZED Ltd,Rise=RBA LTD,Vale=Rba Limited' from public.agencies where agency = 'Rbw')
+    and (j2->>'same')::int = 7 and (j2->'places'->>'same')::int = 3) || '; and the run names the office, "Ltd" and "Limited" being one: ' || (jsonb_array_length(j->'notes') = 2 and j->'notes'->0->>'name' = 'Rbw, Hill' and j->'notes'->0->'n' = 'null'
+    and j->'notes'->0->>'note' = 'the rows for this office name 2 licensed companies (RBZED Ltd; Rbacme Limited): "RBZED Ltd" was used' and j->'notes'->1->>'name' = 'Rbw, Vale' and jsonb_array_length(j2->'notes') = 2) || '; ';
+  j := public.agent_directory_refresh(b || '{"rows":[{"name":"Xi Rbx","agency":"Rbx","office":"Hill","licence_number":"99900051"}]}');
+  j2 := public.agent_directory_refresh(b || '{"rows":[{"name":"Xi Rbx","agency":"Rbx","office":"Hill","licence_number":"99900052"}]}');
+  ok := (j2->'outcomes'->0->'id' = j->'outcomes'->0->'id') and jsonb_array_length(j2->'notes') = 1 and j2->'notes'->0->>'note' = 'the same name at the same office, now with another licence number: taken as the same person';
+  j2 := public.agent_directory_refresh(b || '{"rows":[{"name":"Xi Rbx","agency":"Rbx","office":"Hill","licence_number":"99900052"}]}');
+  out := out || 'the same name at the same office with another licence number is said, once: ' || (ok and jsonb_array_length(j2->'notes') = 0) || '; ';
+  n := 0;
+  foreach e in array array['agents', 'lawyers'] loop begin perform public.agent_directory_refresh(b || jsonb_build_object('list', e, 'source', 'tim', 'full', false, 'rows', (select jsonb_agg(jsonb_build_object('name', 'Rbover ' || g)) from generate_series(1, 2001) g)));
+    exception when others then if sqlerrm = 'At most 2,000 rows in one batch' then n := n + 1; end if; end; end loop;
+  out := out || 'two thousand rows at most: ' || (n = 2) || '; ';
 
   -- ── a register's worth, and its time ──
   t0 := clock_timestamp();

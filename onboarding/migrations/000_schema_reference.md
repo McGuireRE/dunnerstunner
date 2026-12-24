@@ -1832,10 +1832,14 @@ Migration `*_directory.sql`. Additive: no existing object is touched. `agents` (
 - `directory_corrections`: Tim's values, one open per (kind, record_id, field), with what the register said then. `directory_runs`: one row a refresh.
 - RLS on all six: `is_agent()` reads; nobody, the service role included, writes a table directly.
 - `agent_directory_refresh(p_batch)`: files one register (`mre.directory/1`, see DIRECTORY-RUN.md). One advisory lock, `public.directory`, for
-  refreshes and corrections. Everything is matched before anything is written: lawyers by name at the firm (email, then phone, telling two
-  apart), then a sole name anywhere; licensees by licence number with a name that fits, then name at the agency, then a sole name with no other licence
-  number. In each step the record that already says what the row says is tried first, so the same batch again changes nobody.
-- `agent_directory(p_list, p_q, p_opts)`: the one reader for pages. `agent_directory_correct` / `agent_directory_uncorrect`.
+  refreshes and corrections. Everything is matched before anything is written: lawyers by the same email with a name that fits, at any firm, when one
+  record and one row have it; then by name at the firm (email, then phone, telling two apart), then a sole name anywhere, never a record with another
+  email while someone else of that name is about, or once that record is off the register; licensees by licence number with a name that fits, then name at the agency, then a sole name with no other licence
+  number. In each step the record that already says what the row says is tried first, and the very same rows as the last
+  batch for that list go to the records they were filed to (`directory_runs.batch_key`, `batch_ids`), so the same batch again changes nobody, in any order (the rows are
+  taken in one fixed order). An agent's row with no office never names one: `directory_at_agency` says whether they stay where they are.
+  At most 2,000 rows. A full batch marks gone only people from its own source, so never those Tim added (`tim`); one the register lists becomes the register's.
+- `agent_directory(p_list, p_q, p_opts)`: the one reader for pages; `last` is the last whole register filed, else the last run of any kind. `agent_directory_correct` / `agent_directory_uncorrect`.
 - Everything else that needs a lawyer or an agent reads `directory_lawyers_read()` or `directory_licensees_read()` (internal, corrections applied, gone
   left out unless asked), never the tables.
 Tests: tests/directory-rollback.js/.sql (the live practice block, tests/directory-practice.sql, is made from them: make it again after any change to
@@ -1880,3 +1884,14 @@ Migration `*_outreach.sql`, after `*_directory.sql`. Additive: no existing objec
   A stop takes the asking row and every row it matches first, in id order (`outreach_stop_hold`). A tick takes no advisory lock.
 Tests: tests/outreach-rollback.js/.sql (the live practice block, tests/outreach-practice.sql, is made from them: make it again after any change to either),
 tests/outreach-race.js, tests/outreach-parity.js (the mock held to the real functions; both local only), tests/prospecting.test.js.
+## The nightly portal copy (080)
+The job is in the private repository McGuireRE/dunnerstunner-copy; this is the portal's side. Notes: onboarding/NIGHTLY-COPY-PLAN.md.
+- Role `portal_copy`: reads everything (`pg_read_all_data`, bypassrls), changes nothing, and can't sign in except while a copy runs.
+  `copy_open` gives it a one-time password's SCRAM verifier for three hours; `copy_finish`, or the morning check, shuts it again.
+- `copy_runs`: one row per run (`kind` copy or test, GitHub's `run_id` and `attempt`), `ok`, `keeper_ok` (the clean-up in Auckland is
+  reporting), `detail` (counts only, never a name or an address). `copy_alerts`: one open row a kind (copy, test, keeper) until `seen_at`.
+  Tim reads both; only the functions write.
+- `copy_open`, `copy_running`, `copy_finish`, `copy_mail_claim`, `copy_mail_undo`, `copy_cron_secret`: service role only (the `portal-copy`
+  function). `agent_copy_alert_seen(id)`: Tim's Done. `copy_role_close` and `copy_watch_check` are nobody's (cron runs the check as owner).
+- Cron `portal-copy-watch` (:07 and :37) calls `portal-copy` only when an email is due; its secret is `app_secrets.portal_copy_cron`.
+Tests: tests/portal-copy-rollback.js/.sql (builds portal-copy-practice.sql), tests/portal-copy-fn.test.js, tests/portal-copy.test.js.
