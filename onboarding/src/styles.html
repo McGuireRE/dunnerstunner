@@ -945,7 +945,7 @@ body.portal .tbl tr:last-child td { border-bottom: 0; }
 .apv-act .toolbar { flex-wrap: wrap; }
 .btn.btn-danger { color: var(--accent-fill); border-color: var(--accent-fill); }
 #apvRows td strong, #pOffList td strong { display: block; }
-#apvRows .p-sub, #pOffList .p-sub { display: block; }
+#apvRows .p-sub, #pOffList .p-sub { display: block; overflow-wrap: anywhere; }
 /* empty facts named once, on one line */
 .sum tr.not-given td { color: var(--muted); }
 /* one bar at the foot: the step bar's Home button (the footer menu steps aside on step-by-step pages) */
@@ -992,6 +992,10 @@ h1 .qm { margin-left: 6px; }
 .pfold.keep-h > .card + .card { border-top: 1px solid var(--line); }
 .pfold > .repo, .pfold-b { padding: 4px 14px 12px; }
 .pfold-b > .card:first-child { margin-top: 8px; }
+.rm-goes { list-style: none; margin: 0; padding: 0; }   /* 096: what goes with a removed file */
+.rm-goes li { padding: 7px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.rm-goes li:last-child { border-bottom: 0; }
+.rm-goes .small { display: block; }
 .pf-facts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; }
 .pf-fact { display: flex; flex-direction: column; padding: 6px 0; border-bottom: 1px solid var(--line); min-width: 0; overflow-wrap: anywhere; }
 .pf-fact.w { grid-column: 1 / -1; }

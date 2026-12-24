@@ -471,6 +471,7 @@ function q(table){ logCall('from:'+table);
       if(table==='agreements') apprLinkGuard(null,r);
       if(table==='property_forms'&&(r.status==='signed'||r.signed_at||r.countersigned_at||r.document_id||r.filing_at)) throw new Error('A document is only signed or filed by signing it'); if(table==='property_forms'&&r.kind==='vendor_declaration') r.data=inspPrefill(r.property_id,r.data||{}); if(table==='property_people'){ r.role=r.role||'owner'; r.name_from=r.name_from||r.source; } if(table==='properties'){ r.ownership=r.ownership||{}; r.description=r.description||{}; r.disclosures=r.disclosures||{}; r.stage=r.stage||'appraisal'; r.stage_at=now(); } if(table==='appraisal_comps') slCompHook(r,null); T.push(r); if(table==='appraisal_media') fsMediaHook(r); if(table==='market_sales') fsSoldHook(r); if(table==='agreements') syncAgreement(r); if(table==='prelistings') syncPrelisting(r); if(table==='agreement_people') personSync(r); return r;}); save(); return {data: single?arr[0]:arr, error:null}; }
     let out=T.filter(r=>filters.every(f=>f(r)));
+    if(table==='property_documents'&&op==='select'&&isAgentMe()) out=out.filter(r=>!r.property_id||!propRemoved(r.property_id));   // 096 pd_agent_not_removed
     if(table==='properties'&&isAgentMe()) out=out.filter(r=>!propRemoved(r.id));   // 058 prop_agent_not_removed: a file in Removed is out of Tim's own reads (so he can't change it directly either)
     if(op==='select'&&S&&S.user&&!AGENTS.includes(S.user.email)){ if(table==='properties') out=out.filter(r=>propParty(r.id)); if(table==='property_people') out=out.filter(r=>(r.role||'owner')!=='former'&&propParty(r.property_id));
     if(table==='agreements') out=out.filter(r=>partyOf(r.id)); if(AG_TABLES.includes(table)) out=out.filter(r=>partyOf(r.agreement_id));
@@ -547,7 +548,7 @@ function ownEmailErr(agreementId,person){ const em=String((person||{}).email||''
 // ── 058: removals and the Healthy Homes start (mirrors migrations/058_removals_hh_start.sql) ──
 // record_shelf says where a record sits (an archived appraisal; an appraisal or a property file in Removed). Only these functions write
 // it. A removed property file is hidden from Tim's own reads of properties (the restrictive policy) and its address is released.
-const SHELF=()=>(DB.record_shelf||=[]), SHELF_RPCS=['agent_appraisal_shelve','agent_appraisal_purge','agent_property_removable','agent_property_shelve','agent_form_start'];
+const SHELF=()=>(DB.record_shelf||=[]), SHELF_RPCS=['agent_appraisal_shelve','agent_appraisal_purge','agent_property_removable','agent_property_remove','agent_property_shelve','agent_form_start'];
 function propRemoved(id){ return (DB.record_shelf||[]).some(s=>s.kind==='property'&&s.record_id===id&&s.state==='removed'); }   // a declaration: the backfill as the mock loads reaches it through syncAgreement
 const shelfOld=s=>Date.parse(s.at)<Date.now()-30*864e5;
 function apDeleteBlock(id){ const r=(DB.appraisal_views||[]).find(v=>v.id===id); if(!r) return 'Appraisal not found';
@@ -556,18 +557,44 @@ function apDeleteBlock(id){ const r=(DB.appraisal_views||[]).find(v=>v.id===id);
   if(['appraisal_events','appraisal_priorities','appraisal_vendor_plans','appraisal_doc_opens'].some(t=>(DB[t]||[]).some(x=>x.chain_id===id))) return "A vendor has answered or opened something on this appraisal, so it can't be deleted. Archive it instead";
   if((DB.prelistings||[]).some(l=>l.appraisal_id===id)) return "Questions before we meet were started from this appraisal, so it can't be deleted. Archive it instead";
   return ''; }
-function propRemoveBlock(id){ const p=PT().find(x=>x.id===id); if(!p) return 'Property not found'; const has=(t,f)=>(DB[t]||[]).some(x=>x.property_id===id&&(!f||f(x)));
-  if(['signed','live','under_offer','sold','settled','withdrawn'].includes(p.stage)) return 'This file has been through signing, so it is kept';
-  if((DB.agreements||[]).some(g=>g.property_id===id&&((g.status||'draft')!=='draft'||g.sent_at||g.signed_at||g.countersigned_at||(DB.agreement_people||[]).some(x=>x.agreement_id===g.id&&(x.signed_at||x.id_verified_at||x.user_id))||['signatures','aml_files','lawyer_links','email_log'].some(t=>(DB[t]||[]).some(x=>x.agreement_id===g.id))))) return 'An agreement on this file has been sent, signed or had an ID check, so the file is kept';
-  if(has('prelistings',l=>(l.status||'appraisal')!=='appraisal'||l.invited_at||l.proceeded_at||l.submitted_at||l.user_id)) return 'Questions before we meet have been sent for this file, so it is kept';
-  if(has('property_people',x=>x.user_id)) return "A client's sign-in is linked to this file, so it is kept";
-  if(has('appraisal_snapshots')||has('appraisal_views',v=>v.status==='sent')) return 'An appraisal has been sent for this file, so it is kept';
-  if(['property_offers','offer_requests','offer_links','offer_drafts','offer_blanks','offer_documents','offer_signings','offer_agreements','offer_rounds','offer_holds','offer_confirm_holds','offer_events','offer_mail_drafts','offer_mail_log','offer_deposit_holders'].some(t=>has(t))) return 'This file has an offer, or its offer form has been set up, so it is kept';
-  if(has('property_forms')) return 'A document after signing is on this file, so it is kept';
-  if(has('property_documents',d=>(d.folder||'')!=='photos'||d.shared_at)) return 'A document is filed on this file, so it is kept';
-  if(has('property_inspections',i=>i.sent_at)) return 'A disclosures check on this file went to the vendors, so it is kept';
-  if(has('property_events',e=>e.kind!=='filed_as_different')) return 'This file has a recorded history, so it is kept';
-  if(has('ql_listings')||has('campaign_stats')||has('buyer_feedback')) return 'Marketing has started for this file, so it is kept';
+// 096 (mirrors migrations/096_remove_file.sql): the day a thing was sent; why a document keeps its file ('' when it is Tim's own and
+// nobody else has seen it); what goes with a file, and seen, a mark of exactly which records that was
+const shelfDay=t=>new Date(t).toLocaleDateString('en-NZ',Object.assign({day:'numeric',month:'long',timeZone:'Pacific/Auckland'},new Date(t).getFullYear()===new Date().getFullYear()?{}:{year:'numeric'}));
+const isAg=e=>AGENTS.some(x=>x.toLowerCase()===String(e||'').trim().toLowerCase());
+function propDocBlock(d){ const nm=d.kind==='Photo'?'A photo':'"'+String((d.title||'').trim()||(d.kind||'').trim()||d.name||'').slice(0,80)+'"', ev=(DB.property_document_events||[]).filter(e=>e.document_id===d.id);
+  if(d.source==='generated') return nm+' came from a signing';
+  if(d.shared_at||ev.some(e=>e.kind==='shared')) return nm+' has been shared with the owner';
+  if(['Agency agreement','Variation','Notice','Vendor Declaration','Healthy Homes checklist and statement','Offer','Identity document','AML record','REINZ agreement blank','Sale and purchase agreement','Tenancy agreement','Property management agreement'].includes(d.kind)
+    ||/(agreement|contract|signed|signature|identity|passport|licen[cs]e|power of attorney|statutory declaration|vendor declaration|\baml\b|\bdeed\b)/.test([d.kind,d.title,d.name].filter(Boolean).join(' ').toLowerCase())) return nm+' is a formal paper';
+  const add=ev.filter(e=>e.kind==='added'); if(!isAg(d.created_by)||!add.length||!add.every(e=>isAg(e.actor))) return "It can't be told who filed "+(d.kind==='Photo'?'a photo':nm);
+  if((DB.property_forms||[]).some(f=>f.document_id===d.id)||(DB.offer_blanks||[]).some(x=>x.document_id===d.id)||(DB.appraisal_reports||[]).some(r=>r.document_id===d.id&&(DB.appraisal_views||[]).some(v=>v.id===r.appraisal_id&&v.status==='sent'))
+    ||(DB.ql_listings||[]).some(q=>(q.photo_doc_ids||[]).includes(d.id))||(DB.property_document_events||[]).some(e=>e.property_id===d.property_id&&e.kind==='exported'&&e.at>=(d.created_at||''))) return nm+' has been used or sent';
+  return ''; }
+function propGoesWith(id){ const o=[],ids=[], rows=(t,f)=>(DB[t]||[]).filter(x=>x.property_id===id&&(!f||f(x))), add=(key,list,one,many,extra)=>{ ids.push(key+list.map(x=>x.id+(x.archived_at||'')).sort().join(',')); const n=list.filter(x=>!(['documents','photos'].includes(key)&&x.archived_at)).length; if(n) o.push(Object.assign({key,n,text:n+' '+(n===1?one:many)},extra?extra(list.filter(x=>!x.archived_at),n):{})); };
+  add('visits',rows('first_visits'),'First visit','First visits'); add('rooms',rows('property_rooms',r=>!r.archived_at&&!r.first_visit_id),'room','rooms');
+  add('appraisals',rows('appraisal_views',v=>v.status!=='sent'&&!SHELF().some(s=>s.kind==='appraisal'&&s.record_id===v.id&&s.state==='removed')),'draft appraisal','draft appraisals');
+  add('agreements',rows('agreements'),'draft agreement','draft agreements'); add('appointments',rows('prelistings'),'appointment','appointments'); add('checks',rows('property_inspections'),'disclosures check','disclosures checks');
+  add('steps',(DB.timeline_steps||[]).filter(s=>(DB.property_timelines||[]).some(t=>t.id===s.timeline_id&&t.property_id===id)),'timeline step','timeline steps');
+  add('documents',rows('property_documents',d=>d.kind!=='Photo'),'document you filed','documents you filed',(l,n)=>({short:n+(n===1?' document':' documents'),names:l.map(d=>(d.title||'').trim()||(d.kind||'').trim()||d.name)}));
+  add('photos',rows('property_documents',d=>d.kind==='Photo'),'photo','photos');
+  const goals=(DB.leads||[]).filter(l=>l.property_id===id);
+  return {goes:o,touches:new Set((DB.crm_communication_links||[]).filter(x=>x.property_id===id||goals.some(l=>l.id===x.lead_id)).map(x=>x.communication_id)).size,goals:goals.filter(l=>l.status==='open').length,seen:'m'+ids.join('|')}; }
+function propRemoveBlock(id){ const p=PT().find(x=>x.id===id); if(!p) return 'Property not found'; const has=(t,f)=>(DB[t]||[]).some(x=>x.property_id===id&&(!f||f(x))), so=", so this file can't be removed", first=(t,k)=>{ const l=(DB[t]||[]).filter(x=>x.property_id===id&&x[k]).map(x=>x[k]).sort(); return l.length?' on '+shelfDay(l[0]):''; };
+  if(['signed','live','under_offer','sold','settled','withdrawn'].includes(p.stage)) return "This file has been through signing, so it can't be removed";
+  if((DB.agreements||[]).some(g=>g.property_id===id&&((g.status||'draft')!=='draft'||g.sent_at||g.signed_at||g.countersigned_at||(DB.agreement_people||[]).some(x=>x.agreement_id===g.id&&(x.signed_at||x.id_verified_at||x.user_id))||['signatures','aml_files','lawyer_links','email_log'].some(t=>(DB[t]||[]).some(x=>x.agreement_id===g.id))))) return first('agreements','sent_at')?'An agreement was sent for this file'+first('agreements','sent_at')+so:'An agreement on this file has been sent, signed or had an ID check'+so;
+  if(has('prelistings',l=>(l.status||'appraisal')!=='appraisal'||l.invited_at||l.proceeded_at||l.submitted_at||l.user_id)) return 'Questions before we meet were sent for this file'+first('prelistings','invited_at')+so;
+  if(has('property_people',x=>x.user_id)) return "A client's sign-in is linked to this file"+so;
+  if(has('appraisal_snapshots')||has('appraisal_views',v=>v.status==='sent')) return 'An appraisal was sent to the owner'+first('appraisal_snapshots','sent_at')+so;
+  if(['property_offers','offer_requests','offer_links','offer_drafts','offer_blanks','offer_documents','offer_signings','offer_agreements','offer_rounds','offer_holds','offer_confirm_holds','offer_events','offer_mail_drafts','offer_mail_log','offer_deposit_holders'].some(t=>has(t))) return 'This file has an offer, or its offer form has been set up'+so;
+  if(has('property_forms')) return 'A document after signing is on this file'+so;
+  const dw=(DB.property_documents||[]).filter(d=>d.property_id===id).map(propDocBlock).find(Boolean); if(dw) return dw+so;   // 096
+  if(has('property_inspections',i=>i.sent_at)) return 'A disclosures check went to the owners'+first('property_inspections','sent_at')+so;
+  if((DB.timeline_comments||[]).some(c=>(DB.property_timelines||[]).some(t=>t.id===c.timeline_id&&t.property_id===id))) return "The owner has written on this file's timeline"+so;
+  if(has('qa_answers',q=>q.by_vendor)||has('appraisal_priorities')) return 'The owner has answered questions on this file'+so;
+  if(has('appraisal_doc_opens')||has('appraisal_events')||has('appraisal_vendor_plans')) return 'The owner has opened an appraisal on this file'+so;
+  const evs=(DB.property_events||[]).filter(e=>e.property_id===id&&!(e.kind==='filed_as_different'||(e.kind==='timeline_stage'&&!e.agreement_id&&isAg(e.actor))));
+  if(evs.length){ const l=evs.filter(e=>e.kind!=='timeline_stage'&&e.at).map(e=>e.at).sort(); return 'This file has a recorded history'+(l.length?' from '+shelfDay(l[l.length-1]):'')+so; }
+  if(has('ql_listings')||has('campaign_stats')||has('buyer_feedback')) return 'Marketing has started for this file'+so;
   return ''; }
 function shelfRpc(name,a,me){
   if(!me||!AGENTS.includes(me.email)) return bad('Agent only');
@@ -588,11 +615,12 @@ function shelfRpc(name,a,me){
       DB.appraisal_views=DB.appraisal_views.filter(v=>v.id!==a.p_id); ['appraisal_comps','appraisal_media','appraisal_assets','appraisal_drafts','appraisal_reports','appraisal_buyer_checks'].forEach(t=>{ if(DB[t]) DB[t]=DB[t].filter(x=>x.appraisal_id!==a.p_id); }); }
     else if(a.p_dry) return ok({purged:false,ready:true});
     drop('appraisal',a.p_id); save(); return ok({purged:true,ready:false}); }
-  if(name==='agent_property_removable'){ if(propRemoved(a.p_id)) return ok({ok:false,removed:true,why:'This file is in Removed'}); const why=propRemoveBlock(a.p_id); return ok({ok:why==='',removed:false,why}); }
+  if(name==='agent_property_removable'){ if(propRemoved(a.p_id)) return ok({ok:false,removed:true,why:'This file is in Removed'}); const why=propRemoveBlock(a.p_id); return ok(Object.assign({ok:why==='',removed:false,why},why?{}:propGoesWith(a.p_id))); }
+  if(name==='agent_property_remove'){ if(!PT().some(x=>x.id===a.p_id)) return bad('Property not found'); if(propRemoved(a.p_id)) return ok({id:a.p_id,state:'removed'}); const why=propRemoveBlock(a.p_id), w=Object.assign({ok:why==='',removed:false,why},why?{}:propGoesWith(a.p_id)); if(!w.ok||w.seen!==a.p_seen) return ok({id:a.p_id,state:'changed',now:w}); return shelfRpc('agent_property_shelve',{p_id:a.p_id,p_action:'remove'},me); }   // 096
   if(name==='agent_property_shelve'){ if(!['remove','restore'].includes(a.p_action)) return bad('Unknown action'); const p=PT().find(x=>x.id===a.p_id); if(!p) return bad('Property not found'); const s=row('property',a.p_id);
-    if(a.p_action==='remove'){ if(s) return ok({id:a.p_id,state:'removed',appraisals:0}); const why=propRemoveBlock(a.p_id); if(why) return bad(why); if(p.profile_only) return bad("This is a lead's property, not a property file, so it isn't removed here"); let n=0;   // 059 record_shelf_profile_only
+    if(a.p_action==='remove'){ if(s) return ok({id:a.p_id,state:'removed',appraisals:0}); const why=propRemoveBlock(a.p_id); if(why) return bad(why); if(p.profile_only) return bad("This is a lead's property, not a property file, so it isn't removed here"); const went=propGoesWith(a.p_id).goes; let n=0;   // 059 record_shelf_profile_only; 096 went
       (DB.appraisal_views||[]).filter(v=>v.property_id===a.p_id).forEach(v=>{ const x=row('appraisal',v.id); if(x&&x.state==='removed') return; const was=!!x&&x.state==='archived'; drop('appraisal',v.id); SHELF().push({kind:'appraisal',record_id:v.id,state:'removed',at:now(),by:me.email,label:lblA(v),kept:{with_property:a.p_id,archived:was}}); n++; });
-      SHELF().push({kind:'property',record_id:a.p_id,state:'removed',at:now(),by:me.email,label:((p.address||'').trim()||'No address yet').slice(0,400),kept:{address:p.address||''}}); p.address=''; p.updated_at=now(); save(); return ok({id:a.p_id,state:'removed',appraisals:n}); }
+      SHELF().push({kind:'property',record_id:a.p_id,state:'removed',at:now(),by:me.email,label:((p.address||'').trim()||'No address yet').slice(0,400),kept:{address:p.address||'',went}}); p.address=''; p.updated_at=now(); save(); return ok({id:a.p_id,state:'removed',appraisals:n}); }
     if(!s) return bad("This file isn't in Removed"); if(shelfOld(s)) return bad('It has been more than 30 days, so this file can no longer be brought back here');
     const addr=(s.kept||{}).address||'', nm=x=>String(x||'').replace(/\s+/g,' ').trim().toLowerCase();
     if(addr.trim().length>=3&&PT().some(o=>o.id!==a.p_id&&nm(o.address)===nm(addr))) return bad('Another property file now has this address ('+addr.trim()+'). Use that file, or remove it first');
