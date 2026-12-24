@@ -78,3 +78,9 @@ Per appraisal: 6 live shares, 20 ever. Per seller: 5 in 24 hours. Per shared per
 2. The notify function (it knows the new emails; the old page never asks for them).
 3. The page. An older page still open keeps working: it sends no `whatChanged` or `shares`, and shows "This appraisal isn't here" for a notice
    it can't draw. So publish the page before Tim first withdraws anything.
+
+## Notes on the withdrawal
+- Questions before we meet: the price, method and campaign come out of every set tied to the appraisal: from "I'd like to proceed", linked to
+  it, or made by Tim with its link in the link box. A set Tim typed with no link and no tie to the appraisal is left alone: the database can't
+  know where its figures came from. What was taken out is kept in `appraisal_withdrawals.held` and shown on Tim's card.
+- The screens are in app.js, in one block marked 092. Tim's: the Sent to the vendor card, Send, and appraisals/<id>/withdraw.
