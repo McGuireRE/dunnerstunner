@@ -1,6 +1,7 @@
 // Data care (migration 095, DATA-CARE-PLAN.md bundle A), against the mock database, with invented data only (every address and suburb RB).
 // 1a: one spelling per suburb: the library's search and suburb groups, a draft's past year and its comparables, a group saved, and the
 // names an update says. The page's own copy of the rule (APPR.oneSuburb) runs the same list as data-care-rollback.sql.
+// 1b, 1f: the import given a sale's id, the dry run, a date REINZ moved, and an update after failures.
 // The database side is proved in data-care-rollback.sql; this file proves the page and that the mock answers as the database does.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
@@ -99,6 +100,30 @@ const SEED = () => ({ properties: [
   expect(D.sale_corrections.find(c => c.field === 'suburb' && !c.cleared_at).value === 'Saint Rbton', 'his correction as Saint');
   out.names = (await rpc(p, 'agent_sales_suburb_names', { p_since: new Date(Date.now() - 36e5).toISOString() })).data;
   expect(JSON.stringify(out.names.lookalikes.map(g => g.map(x => x.name))) === '[["Mount Rbpeak","Mt Rbpeak"]]' && out.names.new_names.map(x => x.name).join('|') === 'Mount Rbpeak|Mt Rbpeak', 'the names to say: ' + JSON.stringify(out.names));
+  // ═══ 1b: a sale named by its id, a dry run, and what changed ═══
+  await signIn(p, TIM, SEED()); await p.goto(PB + 'appraisals/sales/MS1'); await wait(p, 900);
+  await rpc(p, 'agent_sale_correct', { p_id: 'MS1', p_field: 'bedrooms', p_value: 4, p_note: '' });
+  const drop = d => { const o = JSON.parse(JSON.stringify(d)); return JSON.stringify([o.market_sales, o.sale_corrections, o.appraisal_comps, o.property_notes]); };
+  const was = drop(await db(p)), batch = [{ sale_id: 'MS1', address: '1 Rbdc Street', suburb: 'St Rbton', sold_on: day(8), price: 610000, bedrooms: 2, method: '', days_to_sell: null }, { sale_id: '00000000-0000-4000-8000-000000000001', address: '9 Rbdc Street', suburb: 'Rbvale', sold_on: day(2), price: 1 }, { sale_id: null, address: '9 Rbdc Street', suburb: 'Rbvale', sold_on: day(2), price: 1 }, { sale_id: 'MS1', price: 2 }, { address: '10 Rbdc Street', suburb: 'Rbvale', sold_on: day(2), price: 500000, property_type: 'House' }];
+  out.dry = (await imp(batch, { dry_run: true })).data;
+  expect(drop(await db(p)) === was, 'a dry run leaves nothing behind');
+  expect(out.dry.dry_run === true && out.dry.added === 1 && out.dry.updated === 1 && out.dry.ids.length === 1 && out.dry.outcomes[4].id === null && out.dry.skipped.map(x => x.why).join('|') === "That sale isn't stored|The sale_id isn't a stored sale's id|That sale is in this batch twice", 'the dry run\'s answer: ' + JSON.stringify(out.dry.skipped));
+  expect(JSON.stringify(out.dry.outcomes[0].fields) === JSON.stringify([{ field: 'sold_on', from: day(10), to: day(8), corrected: false }, { field: 'price', from: 600000, to: 610000, corrected: false }, { field: 'bedrooms', from: 3, to: 2, corrected: true }]), 'what would change: ' + JSON.stringify(out.dry.outcomes[0].fields));
+  out.real = (await imp(batch)).data; D = await db(p);
+  expect(out.real.dry_run === false && out.real.added === 1 && JSON.stringify(out.real.outcomes[0]) === JSON.stringify(out.dry.outcomes[0]) && D.market_sales.length === 5, 'the real one does the same: ' + JSON.stringify(out.real));
+  const m1 = D.market_sales.find(s => s.id === 'MS1'), c1 = D.sale_corrections.find(c => c.field === 'bedrooms' && !c.cleared_at), k1 = D.appraisal_comps.find(c => c.id === 'C1'), ks = D.appraisal_comps.find(c => c.id === 'CS1');
+  expect(m1.sold_on === day(8) && m1.price === 610000 && m1.method === '' && m1.days_to_sell === 20 && m1.created_at === weekAgo && c1.sold_on === day(8) && k1.sold_on === day(8) && k1.bedrooms === 4 && k1.price === 610000 && ks.price === 600000 && ks.sold_on === day(10), 'the date, his correction and the draft moved; the sent one, the blanks and the filed time stayed: ' + JSON.stringify([m1, c1, k1]));
+  // the sale's page shows the new date and price, and his bedrooms
+  await p.goto(PB + 'appraisals/sales/MS1'); await wait(p, 1000); out.page = await p.textContent('#slSale');
+  expect(/\$610,000/.test(out.page) && /REINZ said 2, you said 4/.test(out.page) && !(await side(p)), 'the sale\'s page'); await shot(p, 'redated_390_light');
+  out.bad = [(await imp([], { dry_run: 'true' })).error, (await imp([{ sale_id: 'MS2', sold_on: day(8), address: '2 Rbdc Street' }, { sale_id: 'MS3', land_m2: 700 }])).data.updated];
+  expect(out.bad[0] && out.bad[0].message === 'dry_run must be true or false' && out.bad[1] === 2, 'a dry run is asked for in so many words: ' + JSON.stringify(out.bad));
+  // ═══ 1f: after updates that failed ═══
+  const start = async runs => { await p.evaluate(r => { localStorage.setItem('mockSalesNow', '2026-12-19T06:00:00Z'); const d = JSON.parse(localStorage.getItem('mockdb')); d.sales_runs = r; localStorage.setItem('mockdb', JSON.stringify(d)); }, runs); await p.reload(); await wait(p, 700); return (await rpc(p, 'agent_sales_run_start', { p_trigger: 'hand' })).data; };
+  const run = (id, status, from, to, at) => ({ id, trigger: 'saturday', status, started_at: at, finished_at: at, from_month: from, to_month: to, months: [], error: status === 'failed' ? 'RB' : '', created_at: at });
+  out.f1 = await start([run('a', 'finished', '2026-11-01', '2026-12-01', '2026-12-12T06:00:00Z')]); out.f2 = await start([run('a', 'finished', '2026-08-01', '2026-09-01', '2026-09-26T06:00:00Z'), run('b', 'failed', '2026-09-01', '2026-10-01', '2026-10-10T06:00:00Z'), run('c', 'failed', '2026-10-01', '2026-11-01', '2026-11-14T06:00:00Z')]);
+  expect(out.f1.from_month === '2026-11-01' && out.f1.to_month === '2026-12-01' && out.f2.from_month === '2026-09-01' && out.f2.to_month === '2026-12-01', 'an update after failures starts from the month the last finished one reached: ' + JSON.stringify([out.f1.from_month, out.f2.from_month]));
+  await p.evaluate(() => localStorage.removeItem('mockSalesNow'));
   await b.close();
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 2));
 })().catch(e => { console.log(JSON.stringify({ crash: String(e && e.stack || e), errs: ['crash: ' + e] }, null, 2)); process.exit(1); });

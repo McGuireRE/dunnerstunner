@@ -1930,7 +1930,7 @@ function slFile(p,src0,at0,id,mode){ mode=mode||'import'; if(!p||typeof p!=='obj
     const ob=SO()[pth]; if(!ob||ob.bucket!==SLB){ notes.push("a photo isn't in storage: "+pth); return false; } if(!AM_MIME.includes(ob.mime)){ notes.push("a photo isn't JPEG, PNG or WebP: "+pth); return false; }
     if(ph.some(y=>y.path===pth)) return false; if(ph.length>=10){ notes.push('at most 10 photos: the rest were left out'); return true; } ph.push({path:pth,position:ph.length+1}); return false; });
   const earlier=String(p.photos_earlier).toLowerCase()==='true';
-  let r=null;
+  let r=null, dn=null, moved=false; const bo=!!id&&mode==='import'&&p.blanks_only===true;   // 095: blanks_only fills what is blank and nothing else
   if(id){ r=MSL().find(x=>x.id===id); if(!r) throw new Error("That sale isn't stored"); }
   // 062 SL2: a listing number matches only with no date given or dates within SL_SAME_DAYS (a resale under it is a new sale)
   if(!r&&lid){ r=MSL().find(x=>x.listing_id===lid)||null; if(r&&dt&&!slSameSale(r,dt,pr)) r=null; }
@@ -1952,22 +1952,41 @@ function slFile(p,src0,at0,id,mode){ mode=mode||'import'; if(!p||typeof p!=='obj
     added=true; ch=true; }
   else if(mode==='backfill') return {id:r.id,added:false,changed:false,corrected:false,notes};
   else { const fs=Object.assign({},r.field_sources||{}); let rekey=null; const blank=k=>r[k]==null||(['method','property_type'].includes(k)&&r[k]==='');
+    dn=JSON.parse(JSON.stringify(r)); const pk0=slPk(r);
+    if(mode==='import'&&id){   // 095 1b: the sale the run names: its date may move, never onto another stored sale of that home
+      const mv=!bo&&dt&&dt!==r.sold_on&&at>=((fs.sold_on&&fs.sold_on.at)||r.gathered_at||''), tk=!r.address&&addr?slAddrKey(addr,r.suburb):slAddrKey(r.address,r.suburb), to=mv?dt:r.sold_on, live=c=>!c.cleared_at;
+      if((mv||tk!==slAddrKey(r.address,r.suburb))&&MSL().some(x=>{ if(x.id===r.id) return false; const xk=slAddrKey(x.address,x.suburb); return (tk?xk===tk:!xk&&apOne(x.suburb).toLowerCase()===apOne(r.suburb).toLowerCase()&&+x.price===+r.price)&&(x.sold_on===to||SCR().some(c=>live(c)&&c.sale_id===x.id&&c.field==='sold_on'&&c.value===to)); }))
+        throw new Error("Another sale of that home is already held on that date, so nothing was changed on this one");
+      if(mv){ const mine=c=>live(c)&&!c.sale_id&&c.prop_key===pk0&&c.sold_on===r.sold_on;
+        if(SCR().some(mine)&&MSL().some(x=>x.id!==r.id&&slPk(x)===pk0&&x.sold_on===r.sold_on)) throw new Error("Two sales of that home are held on the old date, with your corrections on it, so nothing was changed on this one");
+        moved=true; ch=true; r.sold_on=dt; fs.sold_on=mark(); } }
     Object.keys(inc).filter(k=>k!=='sold_on').forEach(k=>{
-      if(mode==='import'){ const prev=(fs[k]&&fs[k].at)||r.gathered_at; if(at>=prev){ if(!same(r[k]??null,inc[k])){ r[k]=inc[k]; ch=true; } fs[k]=mark(); } }
+      // 095: land of a hectare or more is rounded in REINZ's table: the exact figure held stays when the two agree
+      if(mode==='import'&&k==='land_m2'&&r.land_m2!=null&&inc.land_m2>=10000&&inc.land_m2%100===0&&Math.round(r.land_m2/100)*100===inc.land_m2) return;
+      if(mode==='import'&&!bo){ const prev=(fs[k]&&fs[k].at)||r.gathered_at; if(at>=prev){ if(!same(r[k]??null,inc[k])){ r[k]=inc[k]; ch=true; } fs[k]=mark(); } }
       else if(blank(k)){ r[k]=inc[k]; fs[k]=mark(); ch=true; } });
     if(!r.address&&addr){ rekey='sale:'+r.id; r.address=addr; fs.address=mark(); ch=true; }
     if(mode==='import'){
       if(!r.listing_id&&lid&&!MSL().some(x=>x.listing_id===lid)){ r.listing_id=lid; fs.listing_id=mark(); ch=true; }
       if(!r.source_ref&&ref&&(r.source||'reinz')===src&&!MSL().some(x=>(x.source||'reinz')===src&&x.source_ref===ref)){ r.source_ref=ref; ch=true; }
-      if(ph.length&&at>=((fs.photos&&fs.photos.at)||r.gathered_at)){ if(!same(r.photos||[],ph)||!!r.photos_earlier!==earlier){ r.photos=ph; r.photos_earlier=earlier; ch=true; } fs.photos=mark(); }
-      if(r.from_comps&&src==='reinz'){ r.from_comps=false; ch=true; } }
-    if(ch||!same(fs,r.field_sources||{})){ touched=true; r.field_sources=fs; if(mode==='import'&&at>(r.gathered_at||'')) r.gathered_at=at; r.updated_at=now(); }
-    if(rekey){ const nk=slPk(r); PNT().forEach(n=>{ if(n.prop_key===rekey) n.prop_key=nk; }); SCR().forEach(c=>{ if(c.prop_key===rekey) c.prop_key=nk; }); } }
+      if(ph.length&&(bo?!(r.photos||[]).length:at>=((fs.photos&&fs.photos.at)||r.gathered_at))){ if(!same(r.photos||[],ph)||!!r.photos_earlier!==earlier){ r.photos=ph; r.photos_earlier=earlier; ch=true; } fs.photos=mark(); }
+      if(r.from_comps&&src==='reinz'&&!bo){ r.from_comps=false; ch=true; }
+      if(id&&Array.isArray(p.looked)) ['bathrooms','photos'].filter(k=>p.looked.includes(k)&&(k==='photos'?!(r.photos||[]).length:r[k]==null)).forEach(k=>{ fs.looked=Object.assign({},fs.looked||{},{[k]:at}); }); }   // 095: looked at, and REINZ has none
+    if(ch||!same(fs,r.field_sources||{})){ touched=true; r.field_sources=fs; if(mode==='import'&&!bo&&at>(r.gathered_at||'')) r.gathered_at=at; r.updated_at=now(); }
+    if(rekey){ const nk=slPk(r); PNT().forEach(n=>{ if(n.prop_key===rekey) n.prop_key=nk; }); SCR().forEach(c=>{ if(c.prop_key===rekey) c.prop_key=nk; }); }
+    // 095 1b: his corrections made on this sale go with it to its new date; one left there by a sale since removed gives way to them
+    if(moved){ const nk=slPk(r), live=c=>!c.cleared_at&&c.prop_key===nk, own=SCR().filter(c=>live(c)&&c.sold_on===dn.sold_on&&(c.sale_id===r.id||!c.sale_id));
+      SCR().filter(c=>live(c)&&!c.sale_id&&c.sold_on===dt&&own.some(o=>!o.sale_id&&o.field===c.field)).forEach(c=>{ c.cleared_at=now(); c.cleared_by='REINZ moved the date'; c.updated_at=now(); });
+      own.forEach(c=>{ c.sold_on=dt; c.updated_at=now(); }); }
+    const nk=slPk(r), ik=slAddrKey(addr,sub); if(mode==='import'&&id&&slAddrKey(dn.address,dn.suburb)&&sub&&ik&&ik!==slAddrKey(dn.address,dn.suburb)) notes.push("REINZ now writes this sale's address or suburb another way: it was kept as held");
+    if(mode==='import'){ const v=(o,k)=>o[k]==null?(['address','method','property_type'].includes(k)?'':null):o[k];
+      dn=['address','sold_on','price','method','property_type','bedrooms','bathrooms','living_areas','floor_m2','land_m2','days_to_sell','listing_id'].filter(k=>!same(v(dn,k),v(r,k))).map(k=>({field:k,from:v(dn,k),to:v(r,k),corrected:SCR().some(c=>!c.cleared_at&&c.field===k&&(c.sale_id===r.id||(!c.sale_id&&c.prop_key===nk&&c.sold_on<=r.sold_on)))}))
+        .concat(same(dn.photos||[],r.photos||[])?[]:[{field:'photos',from:(dn.photos||[]).length,to:(r.photos||[]).length,corrected:false}]); } else dn=[]; }
   if(mode==='tim'){ const cur=slRead('tim',[r.id])[0]; Object.keys(inc).filter(k=>k!=='sold_on'&&(added||!Array.isArray(p.correct)||p.correct.includes(k))).forEach(k=>{ if(added||!same(cur[k]??null,inc[k])){ slCorrSet(r.id,k,inc[k],'Typed on a comparable',meEmail()); fixed=true; } }); }
   // 067 market_sales_for_sale: it fires on every write sales_file makes to the row (an insert, or its update, whose SET names the address
   // and listing number), as the database's trigger does: a filed sale marks its home on the For-sale list sold
   if(added) fsSoldHook(r,false); else if(touched) fsSoldHook(r,true);
-  return {id:r.id,added,changed:ch,corrected:fixed,notes}; }
+  return {id:r.id,added,changed:ch,corrected:fixed,notes,fields:dn||[]}; }
 // appraisal_comps_a_library: a sold comparable that isn't linked is filed into the library (never linked; it never changes itself); a
 // linked one (picked from the library) takes the library's figures; never on a sent appraisal; a removed sale leaves its own figures
 let SL_SYNC=false;
@@ -2354,7 +2373,8 @@ function slrRpc(name,a,who){ const C=x=>JSON.parse(JSON.stringify(x));
   if(name==='agent_sales_run_cancel'){ const r=SLR().find(x=>x.id===a.p_id&&x.status==='requested'); if(!r) throw new Error("Only a request that hasn't started can be cancelled"); r.status='cancelled'; r.finished_at=slrIso(); save(); return C(r); }
   if(name==='agent_sales_run_start'){ if(!['saturday','request','hand'].includes(a.p_trigger)) throw new Error('Say how the update started: saturday, request or hand'); slrSweep();
     if(SLR().some(r=>r.status==='running')){ save(); throw new Error('An update is already running. Let it finish first (one left running for 3 hours is stopped by itself).'); }
-    const tm=slrMonth(slrToday()), lm=slrMonth(slrToday(),1); let r=SLR().filter(x=>x.status==='requested').sort((x,y)=>x.created_at<y.created_at?-1:1)[0];
+    // 095: from last month, or from the month the last finished update reached when that is longer ago
+    const tm=slrMonth(slrToday()), lm=[slrMonth(slrToday(),1),SLR().filter(x=>x.status==='finished'&&x.to_month).map(x=>x.to_month).sort().pop()||'9'].sort()[0]; let r=SLR().filter(x=>x.status==='requested').sort((x,y)=>x.created_at<y.created_at?-1:1)[0];
     if(r) Object.assign(r,{status:'running',started_at:slrIso(),from_month:lm,to_month:tm}); else { r=slrNew({trigger:a.p_trigger,status:'running',started_at:slrIso(),from_month:lm,to_month:tm}); SLR().push(r); }
     save(); return C(r); }
   if(name==='agent_sales_run_finish'){ const r=SLR().find(x=>x.id===a.p_id); if(!r) throw new Error("That update isn't on record"); if(!(r.status==='running'||(r.status==='failed'&&r.swept&&!r.seen_at&&!SLR().some(o=>o.id!==r.id&&o.started_at&&o.started_at>r.started_at)))) throw new Error("That update isn't running, so it can't be finished");   // a swept run may still finish
@@ -2384,9 +2404,17 @@ function slRpc(name,a,me){ if(offline()) return netFail(); if(!isAgentMe()) retu
   const who=me.email;
   if(name==='agent_sales_import'){ const B=a.p_batch; if(!B||typeof B!=='object'||Array.isArray(B)||B.format!=='mre.sales/1') return bad("That isn't a sales batch (format mre.sales/1)"); if(!Array.isArray(B.sales)) return bad('The batch has no list of sales'); if(B.sales.length>5000) return bad('At most 5,000 sales in one batch');
     const dSrc=(pkText(B.source,20)||'reinz').toLowerCase(); if(!SL_SRCS.includes(dSrc)) return bad('Unknown source '+dSrc); let dAt; try{ dAt=pkTs(B.gathered_at)||now(); }catch(e){ return bad(e.message); }
+    // 095: dry_run does all of it, then puts everything back as it was (the database undoes its own step); sale_id says which stored sale it is
+    if('dry_run' in B&&typeof B.dry_run!=='boolean') return bad('dry_run must be true or false'); const dry=B.dry_run===true, was=dry?JSON.stringify(DB):null, seen=[], UU=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     let added=0, updated=0, unchanged=0; const skipped=[], notes=[], ids=[], ch=[], outcomes=[];   // 062: each sale's outcome, in batch order
-    B.sales.forEach((s,i)=>{ try{ const r=slFile(s,dSrc,dAt); if(r.added) added++; else if(r.changed){ updated++; ch.push(r.id); } else unchanged++; ids.push(r.id); if(r.notes.length) notes.push({n:i+1,notes:r.notes}); outcomes.push({n:i+1,id:r.id,added:r.added,changed:r.changed}); }catch(e){ skipped.push({n:i+1,why:e.message}); outcomes.push({n:i+1,skipped:true}); } });
-    const k=ch.length?slSync(ch):0; save(); return ok({added,updated,unchanged,skipped,notes,ids,comps_updated:k,outcomes}); }
+    B.sales.forEach((s,i)=>{ const part=JSON.stringify([MSL(),SCR(),PNT(),DB.for_sale_homes||[]]); try{ let sid=null; const ob=s&&typeof s==='object'&&!Array.isArray(s);
+        // (the mock's own seeded sales have short ids, taken as ids too)
+        if(ob&&'sale_id' in s){ if(typeof s.sale_id!=='string'||!(UU.test(s.sale_id)||MSL().some(x=>x.id===s.sale_id))) throw new Error("The sale_id isn't a stored sale's id"); sid=s.sale_id; if(seen.includes(sid)) throw new Error('That sale is in this batch twice'); seen.push(sid); }
+        else if(ob&&('blanks_only' in s||'looked' in s)) throw new Error('blanks_only and looked need the sale_id of a stored sale');
+        if(ob&&'blanks_only' in s&&typeof s.blanks_only!=='boolean') throw new Error('blanks_only must be true or false');
+        const r=slFile(s,dSrc,dAt,sid,'import'); if(r.added) added++; else if(r.changed){ updated++; ch.push(r.id); } else unchanged++; if(!(dry&&r.added)) ids.push(r.id); if(r.notes.length) notes.push({n:i+1,notes:r.notes}); outcomes.push({n:i+1,id:dry&&r.added?null:r.id,added:r.added,changed:r.changed,fields:r.fields}); }
+      catch(e){ [DB.market_sales,DB.sale_corrections,DB.property_notes,DB.for_sale_homes]=JSON.parse(part); skipped.push({n:i+1,why:e.message}); outcomes.push({n:i+1,skipped:true,why:e.message}); } });
+    const k=ch.length?slSync(ch):0; if(dry){ const o=JSON.parse(was); Object.keys(DB).forEach(x=>{ if(!(x in o)) delete DB[x]; }); Object.assign(DB,o); } save(); return ok({dry_run:dry,added,updated,unchanged,skipped,notes,ids,comps_updated:k,outcomes}); }
   // 095 agent_sales_suburb_names: names that differ only by case, spaces, punctuation, St or Saint, Mount or Mt; and names first filed since
   if(name==='agent_sales_suburb_names'){ const since=a.p_since||SLR().map(r=>r.started_at).filter(Boolean).sort().pop()||new Date(Date.now()-7*864e5).toISOString(), by={}, cmp=(x,y)=>x<y?-1:x>y?1:0;
     slRead('export').forEach(r=>{ const nm=String(r.suburb||'').trim(), m=MSL().find(x=>x.id===r.id)||{}, o=by[nm]||(by[nm]={name:nm,k:rsKey(rsSub(nm)).replace(/ /g,''),sales:0,first:'9',upd:false}), c=m.created_at||''; o.sales++; if(c<o.first) o.first=c; if(!r.from_comps&&c>=since) o.upd=true; });

@@ -13,7 +13,7 @@ declare n int := 0; bad text := ''; x text; j jsonb; j2 jsonb; f jsonb; r record
   s1 uuid; s2 uuid; s3 uuid; s4 uuid; s5 uuid; s6 uuid; g1 uuid; h1 uuid; pid uuid; a1 uuid; a2 uuid; c1 uuid; c2 uuid; c3 uuid; run uuid;
   was jsonb; med jsonb; key_before text; old_at timestamptz := now() - interval '200 days'; mid_at timestamptz := now() - interval '20 days'; guards text; others text;
   touched text[] := array['appraisal_joined_suburbs', 'appraisal_suburb_sales', 'agent_market_sales_review', 'sales_medians', 'agent_sales_medians', 'agent_sales_library', 'sales_correct_set', 'appraisal_comp_library',
-    'for_sale_homes_rules', 'agent_for_sale_near', 'agent_for_sale_list', 'sales_file'];
+    'for_sale_homes_rules', 'agent_for_sale_near', 'agent_for_sale_list', 'sales_file', 'agent_sales_import', 'agent_sales_run_start'];
   fresh text[] := array['suburb_one_spelling', 'agent_sales_suburb_names'];
 begin
   perform set_config('lock_timeout', '5s', true);   -- a row somebody holds stops the test, never the portal
@@ -131,9 +131,129 @@ begin
     or exists (select 1 from jsonb_array_elements(j->'lookalikes') l where l @> '[{"name":"Saint Rbton"}]') then bad := bad || 'LOOKALIKES; '; end if;
   n := n + 1; if not (j->'new_names' @> '[{"name":"Mount Rbpeak"},{"name":"Mt Rbpeak"},{"name":"Rb-Vale"}]') or j->'new_names' @> '[{"name":"Rbvale"}]' or j->'new_names' @> '[{"name":"Saint Rbton"}]' then bad := bad || 'NEW NAMES ' || (j->'new_names')::text || '; '; end if;
   n := n + 1; if jsonb_array_length(public.agent_sales_suburb_names(now() + interval '1 hour')->'new_names') <> 0 then bad := bad || 'NEW NAMES AFTER NOW; '; end if;
+  -- ═══ 1b: a sale named by its id ═══
+  -- a figure Tim corrected, a note, a photo in storage, and an older reading that must not win
+  insert into storage.objects (bucket_id, name, metadata) values ('sales-library', 'sales/reinz/990001/ab01.jpg', '{"mimetype":"image/jpeg","size":"1000"}'), ('sales-library', 'sales/reinz/990001/ab02.jpg', '{"mimetype":"image/jpeg","size":"1000"}');
+  update public.market_sales set land_m2 = 12345, days_to_sell = 30, method = 'Auction', gathered_at = mid_at where id = s1;
+  perform public.agent_sale_correct(s1, 'bedrooms', '4', 'RB four');
+  perform public.agent_sale_correct(s1, 'price', '505000', 'RB price');
+  perform public.agent_property_note_add(s1, 'RB note.', 'private');
+  j := public.agent_comp_from_sale(a1, s1); c3 := (select id from public.appraisal_comps where appraisal_id = a1 and sale_id = s1);
+  -- the dry run: everything said, nothing left
+  select md5(string_agg(to_jsonb(m)::text, '|' order by m.id)) || (select md5(coalesce(string_agg(to_jsonb(c)::text, '|' order by c.id), '')) from public.sale_corrections c) || (select md5(string_agg(to_jsonb(c)::text, '|' order by c.id)) from public.appraisal_comps c)
+     || (select md5(string_agg(to_jsonb(h)::text, '|' order by h.id)) from public.for_sale_homes h) || (select count(*)::text from public.text_log) || (select md5(coalesce(string_agg(built_at::text, ''), '')) from public.report_cache) into x from public.market_sales m;
+  f := jsonb_build_object('format', 'mre.sales/1', 'source', 'reinz', 'sales', jsonb_build_array(
+    jsonb_build_object('sale_id', s1, 'address', '1 Rbdc Street', 'suburb', 'St Rbton', 'sold_on', td - 38, 'price', 510000, 'bedrooms', 2, 'land_m2', 12300, 'days_to_sell', null, 'method', ''),
+    jsonb_build_object('sale_id', gen_random_uuid(), 'address', '11 Rbdc Street', 'suburb', 'St Rbton', 'sold_on', td - 3, 'price', 610000),
+    jsonb_build_object('sale_id', null, 'address', '12 Rbdc Street', 'suburb', 'St Rbton', 'sold_on', td - 3, 'price', 620000),
+    jsonb_build_object('sale_id', 'not an id', 'address', '13 Rbdc Street', 'suburb', 'St Rbton', 'sold_on', td - 3, 'price', 630000),
+    jsonb_build_object('sale_id', s1, 'price', 1),
+    jsonb_build_object('address', '14 Rbdc Street', 'suburb', 'St Rbton', 'sold_on', td - 3, 'price', 640000)));
+  j := public.agent_sales_import(f || '{"dry_run":true}');
+  n := n + 1; if (select md5(string_agg(to_jsonb(m)::text, '|' order by m.id)) || (select md5(coalesce(string_agg(to_jsonb(c)::text, '|' order by c.id), '')) from public.sale_corrections c) || (select md5(string_agg(to_jsonb(c)::text, '|' order by c.id)) from public.appraisal_comps c)
+     || (select md5(string_agg(to_jsonb(h)::text, '|' order by h.id)) from public.for_sale_homes h) || (select count(*)::text from public.text_log) || (select md5(coalesce(string_agg(built_at::text, ''), '')) from public.report_cache) from public.market_sales m) is distinct from x then bad := bad || 'THE DRY RUN LEFT SOMETHING; '; end if;
+  n := n + 1; if not (j @> '{"dry_run":true,"added":1,"updated":1,"unchanged":0}') or jsonb_array_length(j->'skipped') <> 4 or jsonb_array_length(j->'ids') <> 1 or j->'outcomes'->5->'id' <> 'null'::jsonb then bad := bad || 'DRY RUN ANSWER ' || j::text || '; '; end if;
+  n := n + 1; if (select string_agg(e->>'why', '|' order by (e->>'n')::int) from jsonb_array_elements(j->'skipped') e) is distinct from 'That sale isn''t stored|The sale_id isn''t a stored sale''s id|The sale_id isn''t a stored sale''s id|That sale is in this batch twice' then bad := bad || 'REASONS ' || (j->'skipped')::text || '; '; end if;
+  n := n + 1; if j->'outcomes'->0->'fields' is distinct from jsonb_build_array(jsonb_build_object('field', 'sold_on', 'from', td - 40, 'to', td - 38, 'corrected', false),
+    jsonb_build_object('field', 'price', 'from', 500000, 'to', 510000, 'corrected', true), jsonb_build_object('field', 'bedrooms', 'from', 3, 'to', 2, 'corrected', true)) then bad := bad || 'DRY RUN FIELDS ' || (j->'outcomes'->0)::text || '; '; end if;
+  -- the real one says the same, and does it
+  b := (select count(*) from public.market_sales); b2 := (select count(*) from public.text_log);
+  j2 := public.agent_sales_import(f || '{"dry_run":false}');
+  n := n + 1; if j2 - 'ids' - 'outcomes' - 'dry_run' is distinct from j - 'ids' - 'outcomes' - 'dry_run' or j2->'outcomes'->0 is distinct from j->'outcomes'->0 or (j2->>'dry_run')::boolean then bad := bad || 'REAL AND DRY DIFFER; '; end if;
+  n := n + 1; if (select count(*) from public.market_sales) <> b + 1 or (select count(*) from public.text_log) <> b2 then bad := bad || 'FILED AS NEW; '; end if;
+  select * into r from public.market_sales where id = s1;
+  n := n + 1; if (r.sold_on, r.price, r.bedrooms, r.land_m2, r.days_to_sell, r.method, r.suburb, r.address) is distinct from (td - 38, 510000, 2, 12345::numeric, 30, 'Auction'::text, 'Saint Rbton'::text, '1 Rbdc Street'::text) then bad := bad || 'THE HELD SALE ' || to_jsonb(r)::text || '; '; end if;
+  n := n + 1; if r.created_at <> old_at or r.addr_key <> '1 rbdc st|st rbton' or r.gathered_at < now() - interval '1 minute' then bad := bad || 'ID OR FILED TIME MOVED; '; end if;
+  select * into r from public.sales_library_read('tim', array[s1]);
+  n := n + 1; if (r.price, r.bedrooms, jsonb_array_length(r.notes)) is distinct from (505000, 4, 1) then bad := bad || 'HIS CORRECTIONS OR NOTE DID NOT COME ACROSS; '; end if;
+  n := n + 1; if exists (select 1 from public.sale_corrections where cleared_at is null and prop_key = '1 rbdc st|st rbton' and sold_on <> td - 38) then bad := bad || 'A CORRECTION STAYED ON THE OLD DATE; '; end if;
+  n := n + 1; if (select (price, bedrooms, sold_on) from public.appraisal_comps where id = c3) is distinct from (505000, 4, td - 38) then bad := bad || 'THE DRAFT DID NOT FOLLOW; '; end if;
+  n := n + 1; if (select md5(string_agg(to_jsonb(c)::text, '|' order by c.id)) from public.appraisal_comps c join public.appraisal_views v on v.id = c.appraisal_id where v.status = 'sent') is distinct from was->>'sent_comps' then bad := bad || 'THE SENT ONE FOLLOWED; '; end if;
+  -- the same again: nothing to change
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(f->'sales'->0)));
+  n := n + 1; if (j->>'unchanged')::int <> 1 or j->'outcomes'->0->'fields' <> '[]'::jsonb then bad := bad || 'THE SAME AGAIN ' || j::text || '; '; end if;
+  -- an older reading changes nothing, its date included
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'gathered_at', now() - interval '3 days', 'sales', jsonb_build_array(jsonb_build_object('sale_id', s1, 'sold_on', td - 20, 'price', 1000))));
+  n := n + 1; if (j->>'unchanged')::int <> 1 then bad := bad || 'AN OLDER READING WON; '; end if;
+  -- without the id the date never moves (the same price within 90 days, by its listing number, as before)
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(jsonb_build_object('listing_id', 'RBDC-1', 'address', '1 Rbdc Street', 'suburb', 'St Rbton', 'sold_on', td - 30, 'price', 510000))));
+  n := n + 1; if (j->>'added')::int <> 0 or (select sold_on from public.market_sales where id = s1) <> td - 38 then bad := bad || 'THE DATE MOVED WITH NO ID; '; end if;
+  -- land: a figure that no longer agrees is taken, and one under a hectare is exact
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(jsonb_build_object('sale_id', s1, 'land_m2', 12400))));
+  n := n + 1; if (select land_m2 from public.market_sales where id = s1) <> 12400 then bad := bad || 'A NEW LAND FIGURE WAS NOT TAKEN; '; end if;
+  update public.market_sales set land_m2 = 712 where id = s1;
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(jsonb_build_object('sale_id', s1, 'land_m2', 700))));
+  n := n + 1; if (select land_m2 from public.market_sales where id = s1) <> 700 then bad := bad || 'A SMALL SECTION WAS HELD BACK; '; end if;
+  -- another stored sale already has that home and date: refused, and nothing on this one changes
+  insert into public.market_sales (suburb, sold_on, price, address, bedrooms, property_type, source, gathered_at, created_at) values ('Saint Rbton', td - 300, 300000, '1 Rbdc Street', 3, 'House', 'reinz', old_at, old_at) returning id into s6;
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(jsonb_build_object('sale_id', s6, 'sold_on', td - 38, 'price', 301000))));
+  n := n + 1; if j->'skipped'->0->>'why' not like 'Another sale of that home%' or (select price from public.market_sales where id = s6) <> 300000 then bad := bad || 'A DOUBLE WAS MADE ' || j::text || '; '; end if;
+  -- nor the date Tim gave the other one
+  perform public.agent_sale_correct(s1, 'sold_on', to_jsonb(td - 35), 'RB date');
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(jsonb_build_object('sale_id', s6, 'sold_on', td - 35))));
+  n := n + 1; if j->'skipped'->0->>'why' not like 'Another sale of that home%' then bad := bad || 'HIS DATE WAS DOUBLED; '; end if;
+  perform public.agent_sale_correct(s1, 'sold_on', null);
+  -- a correction left on the new date by a sale since removed gives way to this sale's own, and is kept as cleared
+  insert into public.sale_corrections (prop_key, sold_on, field, value, set_by) values ('1 rbdc st|st rbton', td - 31, 'bedrooms', '9', 'rb'), ('1 rbdc st|st rbton', td - 31, 'floor_m2', '99', 'rb');
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(jsonb_build_object('sale_id', s1, 'sold_on', td - 31))));
+  select * into r from public.sales_library_read('tim', array[s1]);
+  n := n + 1; if (r.bedrooms, r.floor_m2, r.sold_on) is distinct from (4, 99::numeric, td - 31) or not exists (select 1 from public.sale_corrections where value = '9' and cleared_by = 'REINZ moved the date') then bad := bad || 'THE LEFT CORRECTION; '; end if;
+  -- the earlier sale of the same home (s6) still shows its own figures
+  select * into r from public.sales_library_read('tim', array[s6]);
+  n := n + 1; if r.bedrooms <> 3 then bad := bad || 'AN EARLIER SALE TOOK THE CORRECTION; '; end if;
+  -- REINZ writes the address another way: kept as held, and said
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(jsonb_build_object('sale_id', s1, 'address', '1A Rbdc Street', 'suburb', 'Rbvale'))));
+  n := n + 1; if j->'notes'->0->'notes'->>0 not like 'REINZ now writes%' or (select address || suburb from public.market_sales where id = s1) <> '1 Rbdc StreetSaint Rbton' then bad := bad || 'ADDRESS ' || j::text || '; '; end if;
+  -- a batch meant as a dry run is never filed for the way it was written
+  foreach x in array array['"true"', '1', 'null'] loop
+    n := n + 1; begin perform public.agent_sales_import(('{"format":"mre.sales/1","sales":[],"dry_run":' || x || '}')::jsonb); bad := bad || 'DRY_RUN ' || x || ' TAKEN; '; exception when others then if sqlerrm <> 'dry_run must be true or false' then bad := bad || sqlerrm || '; '; end if; end;
+  end loop;
+  -- a home for sale: the moved date marks it sold when it now fits, as any date change does
+  update public.for_sale_homes set address = '3 Rbdc Street', listed_on = td - 59 where id = h1;
+  n := n + 1; if (select status from public.for_sale_homes where id = h1) <> 'for_sale' then bad := bad || 'SOLD TOO SOON; '; end if;
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'dry_run', true, 'sales', jsonb_build_array(jsonb_build_object('sale_id', s3, 'sold_on', td - 20))));
+  n := n + 1; if (select status from public.for_sale_homes where id = h1) <> 'for_sale' then bad := bad || 'A DRY RUN MARKED A HOME SOLD; '; end if;
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(jsonb_build_object('sale_id', s3, 'sold_on', td - 20))));
+  n := n + 1; if (select status || (sale_id = s3)::text from public.for_sale_homes where id = h1) is distinct from 'soldtrue' then bad := bad || 'THE HOME DID NOT SELL; '; end if;
+  -- the sale texts (only where nobody real is waiting for one, so never on live's own numbers): a sale whose date moved is never texted
+  if not exists (select 1 from public.report_texts) then
+    update public.offer_settings set texts_on = true, texts_replies_clean_at = now(), texts_replies_starved_at = null where id;
+    insert into public.report_signups (first_name, last_name, email, token_hash, via, net_hash) values ('Robin', 'Reader', 'rb-care-reader@example.com', repeat('a', 64), 'online', repeat('b', 64)) returning id into run;
+    insert into public.report_texts (signup_id, kind, status, mobile, mobile_e164, suburb, suburbs, consent_words, consent_at, seen_to, checked_at, proven_at)
+      values (run, 'sold', 'checked', '021 000 0099', '+64210000099', 'Saint Rbton', array['Saint Rbton'], 'RB', now(), now() - interval '1 day', now() - interval '2 days', now());
+    delete from public.report_cache where true;
+    update public.market_sales set created_at = old_at where suburb = 'Saint Rbton';
+    insert into public.market_sales (suburb, sold_on, price, address, bedrooms, property_type, source, created_at) values ('Saint Rbton', td - 2, 910000, '15 Rbdc Street', 3, 'House', 'reinz', now() - interval '1 hour') returning id into s6;
+    k := (select count(*) from public.text_log);
+    j := public.report_texts_run();
+    n := n + 1; if jsonb_array_length(j->'texts') <> 1 or (select sale_ids from public.text_log order by created_at desc limit 1) is distinct from array[s6] then bad := bad || 'THE FIRST TEXT ' || j::text || '; '; end if;
+    -- the text went; REINZ then moves that sale's date, and another's, and the next day's run comes round
+    update public.text_log set status = 'sent', sent_at = now() - interval '21 hours', created_at = created_at - interval '21 hours' where ref_kind = 'report_texts';
+    update public.report_texts set seen_to = pending_to, pending_to = null, last_text_at = now() - interval '21 hours' where id = (select id from public.report_texts limit 1);
+    j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(jsonb_build_object('sale_id', s6, 'sold_on', td - 1), jsonb_build_object('sale_id', s1, 'sold_on', td - 1, 'price', 520000))));
+    n := n + 1; if (j->>'updated')::int <> 2 then bad := bad || 'TWO DATES ' || j::text || '; '; end if;
+    delete from public.report_cache where true;
+    j := public.report_texts_run();
+    n := n + 1; if jsonb_array_length(j->'texts') <> 0 or (select count(*) from public.text_log) <> k + 1 then bad := bad || 'TEXTED AGAIN, OR ABOUT AN OLD SALE ' || j::text || '; '; end if;
+    n := n + 1; if (select string_agg(e->>3, ',') from public.report_cache c, jsonb_array_elements(c.rows) e where e->>0 in (s1::text, s6::text)) is distinct from (td - 1) || ',' || (td - 1) then bad := bad || 'THE REPORT DOES NOT SHOW THE NEW DATES; '; end if;
+  end if;
+  -- ═══ 1f: after updates that failed ═══
+  -- (a plain update first: last month and this one; then the last to finish reached four months back, with failures since)
+  update public.sales_runs set status = 'failed', finished_at = now() where status in ('running', 'requested');
+  k := (select count(*) from public.sales_runs where status = 'finished');
+  if k = 0 then insert into public.sales_runs (trigger, status, started_at, finished_at, from_month, to_month) values ('saturday', 'finished', now() - interval '7 days', now() - interval '7 days', lm, tm); end if;
+  update public.sales_runs set from_month = lm, to_month = tm where id = (select id from public.sales_runs where status = 'finished' order by finished_at desc limit 1);
+  j := public.agent_sales_run_start('hand');
+  n := n + 1; if (j->>'from_month')::date <> lm or (j->>'to_month')::date <> tm then bad := bad || 'A PLAIN UPDATE STARTS FROM ' || (j->>'from_month') || '; '; end if;
+  perform public.agent_sales_run_fail((j->>'id')::uuid, 'RB failed');
+  update public.sales_runs set from_month = (tm - interval '5 months')::date, to_month = (tm - interval '4 months')::date where status = 'finished';
+  j := public.agent_sales_run_start('hand');
+  n := n + 1; if (j->>'from_month')::date <> (tm - interval '4 months')::date or (j->>'to_month')::date <> tm then bad := bad || 'AFTER FAILURES IT STARTS FROM ' || (j->>'from_month') || '; '; end if;
+  j2 := public.agent_sales_run_finish((j->>'id')::uuid, jsonb_build_object('months', jsonb_build_array(jsonb_build_object('month', to_char(tm - interval '4 months', 'YYYY-MM'), 'reinz_total', 5))));
+  n := n + 1; if j2->>'status' <> 'finished' then bad := bad || 'IT COULD NOT FINISH; '; end if;
   -- ═══ who may ask ═══
   perform set_config('request.jwt.claims', other, true);
-  foreach x in array array['agent_sales_suburb_names()'] loop
+  foreach x in array array['agent_sales_suburb_names()', 'agent_sales_import(''{"format":"mre.sales/1","sales":[],"dry_run":true}'')'] loop
     n := n + 1; begin execute 'select public.' || x; bad := bad || 'ANSWERED A STRANGER: ' || x || '; '; exception when others then if sqlerrm <> 'Agent only' then bad := bad || 'STRANGER ' || sqlerrm || '; '; end if; end;
   end loop;
   perform set_config('request.jwt.claims', '', true);

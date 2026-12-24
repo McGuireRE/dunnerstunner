@@ -360,7 +360,9 @@ end $$;
 revoke all on function public.agent_sales_suburb_names(timestamptz) from public, anon;
 grant execute on function public.agent_sales_suburb_names(timestamptz) to authenticated;
 
--- sales_file (062_sales_runs.sql, as live), storing and matching on the one spelling (095 1a)
+-- sales_file (062_sales_runs.sql, as live), with the lines marked 095. Besides the one spelling: a sale the update names (p_id) may have its date moved;
+-- blanks_only fills what is blank and nothing else; looked remembers that REINZ had none; an exact land figure is never replaced by the
+-- same figure rounded; and the answer says each field that changed
 create or replace function public.sales_file(p jsonb, p_source text, p_at timestamptz, p_id uuid default null, p_mode text default 'import') returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare r public.market_sales; n public.market_sales; hit boolean := false; sub text; dt date; pr integer; addr text; lid text; ref text; src text; at_ timestamptz;
@@ -368,6 +370,8 @@ declare r public.market_sales; n public.market_sales; hit boolean := false; sub 
   earlier boolean; la numeric; added boolean := false; cur jsonb; newkey text; fixed boolean := false; who text := left(coalesce(auth.jwt()->>'email', 'agent'), 254);
   same_sale_days constant integer := 7;   -- SL2 (062): a listing number names the same sale only within this many days of its date,
   same_price_days constant integer := 90; -- or, at the same price, within this many (REINZ moved the date)
+  bo boolean := p_id is not null and p_mode = 'import' and coalesce(p->>'blanks_only', '') = 'true';   -- 095 1c, 1d: only fills what is blank
+  redate boolean := false; flds jsonb := '[]'::jsonb; skey text; tkey text; lk text;                             -- 095 1b
 begin
   if coalesce(p_mode, '') not in ('import', 'comp', 'tim', 'backfill') then raise exception 'unknown way of filing'; end if;
   if p is null or jsonb_typeof(p) <> 'object' then raise exception 'not a sale'; end if;
@@ -402,7 +406,10 @@ begin
   end if;
   earlier := lower(coalesce(p->>'photos_earlier', '')) = 'true';
   -- the match: the sale named, else by listing id, else by source reference, else by property key and date, else (no address) suburb, date and price
-  if p_id is not null then select * into r from public.market_sales where id = p_id; hit := found; if not hit then raise exception 'That sale isn''t stored'; end if; end if;
+  if p_id is not null then
+    if p_mode = 'import' then select * into r from public.market_sales where id = p_id for update; else select * into r from public.market_sales where id = p_id; end if;
+    hit := found; if not hit then raise exception 'That sale isn''t stored'; end if;
+  end if;
   -- SL2 (062): a listing number matches only when no date is given, the dates are within same_sale_days, or the price is the same and
   -- the dates are within same_price_days (a resale under the same listing number is a new sale, never an update of the earlier one):
   -- otherwise the source reference, then the address and date
@@ -447,8 +454,32 @@ begin
     return jsonb_build_object('id', r.id, 'added', false, 'changed', false, 'corrected', false, 'notes', notes);   -- nothing on a stored sale changes
   else
     fs := r.field_sources; rj := to_jsonb(r);
-    for k in select q.key from jsonb_each(inc) q where q.key <> 'sold_on' loop   -- the date never changes once set (Tim corrects it)
-      if p_mode = 'import' then
+    skey := coalesce(r.addr_key, 'sale:' || r.id::text);
+    -- 095 1b: a sale the run names never becomes a double of another stored sale (its new date, or an address filled in)
+    redate := p_mode = 'import' and p_id is not null and not bo and dt is not null and dt <> r.sold_on and at_ >= coalesce((fs->'sold_on'->>'at')::timestamptz, r.gathered_at);
+    tkey := case when r.address = '' and addr <> '' then public.sales_addr_key(addr, r.suburb) else r.addr_key end;
+    if p_mode = 'import' and p_id is not null and (redate or tkey is distinct from r.addr_key)
+       and exists (select 1 from public.market_sales x where x.id <> r.id
+         and ((tkey is not null and x.addr_key = tkey) or (tkey is null and x.addr_key is null and lower(public.report_suburb(x.suburb)) = lower(public.report_suburb(r.suburb)) and x.price = r.price))
+         and (x.sold_on = case when redate then dt else r.sold_on end or exists (select 1 from public.sale_corrections sc where sc.cleared_at is null and sc.sale_id = x.id and sc.field = 'sold_on'
+           and sc.value #>> '{}' = to_char(case when redate then dt else r.sold_on end, 'YYYY-MM-DD')))) then
+      raise exception 'Another sale of that home is already held on that date, so nothing was changed on this one';
+    end if;
+    -- 095 1b: the date moves only when the run says which stored sale this is (p_id) and REINZ's date for it is a newer reading. Its id and
+    -- the day it was filed (created_at) stay, so a sale text, which goes by when a sale was filed, never counts it as a new sale.
+    if redate then
+      if exists (select 1 from public.market_sales x where x.id <> r.id and x.addr_key = r.addr_key and x.sold_on = r.sold_on)
+         and exists (select 1 from public.sale_corrections sc where sc.cleared_at is null and sc.sale_id is null and sc.prop_key = skey and sc.sold_on = r.sold_on) then
+        raise exception 'Two sales of that home are held on the old date, with your corrections on it, so nothing was changed on this one';
+      end if;
+      ch := true; rj := jsonb_set(rj, '{sold_on}', to_jsonb(dt)); fs := fs || jsonb_build_object('sold_on', jsonb_build_object('source', src, 'at', at_));
+    end if;
+    for k in select q.key from jsonb_each(inc) q where q.key <> 'sold_on' loop   -- the date never changes here (Tim corrects it; 095: or the block above)
+      -- 095 1b: REINZ's table shows land of a hectare or more in hectares to two places (so to the nearest 100 m2): a figure held that says the
+      -- same once rounded is the exact one, and stays
+      if p_mode = 'import' and k = 'land_m2' and r.land_m2 is not null and (inc->>'land_m2')::numeric >= 10000 and (inc->>'land_m2')::numeric % 100 = 0
+         and round(r.land_m2, -2) = (inc->>'land_m2')::numeric then continue; end if;
+      if p_mode = 'import' and not bo then
         prev := coalesce((fs->k->>'at')::timestamptz, r.gathered_at);
         if at_ >= prev then
           if rj->k is distinct from inc->k then rj := jsonb_set(rj, array[k], inc->k); ch := true; end if;
@@ -472,24 +503,55 @@ begin
       if r.source_ref is null and ref is not null and r.source = src and not exists (select 1 from public.market_sales x where x.source = src and x.source_ref = ref) then
         rj := jsonb_set(rj, '{source_ref}', to_jsonb(ref)); ch := true;
       end if;
-      if jsonb_array_length(ph) > 0 and at_ >= coalesce((fs->'photos'->>'at')::timestamptz, r.gathered_at) then
+      if jsonb_array_length(ph) > 0 and (case when bo then jsonb_array_length(r.photos) = 0 else at_ >= coalesce((fs->'photos'->>'at')::timestamptz, r.gathered_at) end) then
         if r.photos is distinct from ph or r.photos_earlier is distinct from earlier then rj := jsonb_set(jsonb_set(rj, '{photos}', ph), '{photos_earlier}', to_jsonb(earlier)); ch := true; end if;
         fs := fs || jsonb_build_object('photos', jsonb_build_object('source', src, 'at', at_));
       end if;
       -- REINZ's own record of a sale first filed from a comparable: it is a market sale now
-      if r.from_comps and src = 'reinz' then rj := jsonb_set(rj, '{from_comps}', 'false'::jsonb); ch := true; end if;
+      if r.from_comps and src = 'reinz' and not bo then rj := jsonb_set(rj, '{from_comps}', 'false'::jsonb); ch := true; end if;
+    end if;
+    -- 095 1c, 1d: looked at, and REINZ has none: remembered on the sale (field_sources.looked), so it is not asked for again every week
+    if p_mode = 'import' and p_id is not null and jsonb_typeof(p->'looked') = 'array' then
+      for lk in select x from jsonb_array_elements_text(p->'looked') x where x in ('bathrooms', 'photos') loop
+        if (lk = 'bathrooms' and coalesce(rj->'bathrooms', 'null'::jsonb) = 'null'::jsonb) or (lk = 'photos' and jsonb_array_length(rj->'photos') = 0) then
+          fs := fs || jsonb_build_object('looked', coalesce(fs->'looked', '{}'::jsonb) || jsonb_build_object(lk, at_));
+        end if;
+      end loop;
     end if;
     n := jsonb_populate_record(null::public.market_sales, rj);
     if ch or fs is distinct from r.field_sources then
-      update public.market_sales set address = n.address, price = n.price, method = n.method, bedrooms = n.bedrooms, bathrooms = n.bathrooms,
+      update public.market_sales set address = n.address, sold_on = n.sold_on, price = n.price, method = n.method, bedrooms = n.bedrooms, bathrooms = n.bathrooms,
           living_areas = n.living_areas, floor_m2 = n.floor_m2, land_m2 = n.land_m2, days_to_sell = n.days_to_sell, property_type = n.property_type, listing_id = n.listing_id,
           source_ref = n.source_ref, photos = n.photos, photos_earlier = n.photos_earlier, from_comps = n.from_comps, field_sources = fs,
-          gathered_at = case when p_mode = 'import' then greatest(r.gathered_at, at_) else r.gathered_at end
+          gathered_at = case when p_mode = 'import' and not bo then greatest(r.gathered_at, at_) else r.gathered_at end
         where id = r.id;
     end if;
     if newkey is not null then
       update public.property_notes set prop_key = newkey where prop_key = 'sale:' || r.id::text;
       update public.sale_corrections set prop_key = newkey where prop_key = 'sale:' || r.id::text;
+    end if;
+    -- 095 1b: Tim's corrections made on this sale go with it to its new date (his notes are on the home, so they need nothing). One left on
+    -- that date by a sale since removed gives way to this sale's own, and is kept, marked cleared.
+    if redate then
+      skey := coalesce(newkey, skey);
+      update public.sale_corrections sc set cleared_at = now(), cleared_by = 'REINZ moved the date'
+       where sc.cleared_at is null and sc.sale_id is null and sc.prop_key = skey and sc.sold_on = dt
+         and exists (select 1 from public.sale_corrections o where o.cleared_at is null and o.sale_id is null and o.prop_key = skey and o.sold_on = r.sold_on and o.field = sc.field);
+      update public.sale_corrections sc set sold_on = dt
+       where sc.cleared_at is null and sc.prop_key = skey and sc.sold_on = r.sold_on and (sc.sale_id = r.id or sc.sale_id is null);
+    end if;
+    -- 095 1b: what changed, for the update's message: the library's own value before and after. corrected: Tim's correction stands over it,
+    -- so what he and his vendors see has not changed.
+    if p_mode = 'import' then
+      foreach k in array array['address', 'sold_on', 'price', 'method', 'property_type', 'bedrooms', 'bathrooms', 'living_areas', 'floor_m2', 'land_m2', 'days_to_sell', 'listing_id'] loop
+        if to_jsonb(r)->k is distinct from to_jsonb(n)->k then
+          flds := flds || jsonb_build_object('field', k, 'from', to_jsonb(r)->k, 'to', to_jsonb(n)->k, 'corrected', exists (select 1 from public.sale_corrections sc where sc.cleared_at is null
+            and sc.field = k and (sc.sale_id = r.id or (sc.sale_id is null and sc.prop_key = coalesce(newkey, skey) and sc.sold_on <= n.sold_on))));
+        end if;
+      end loop;
+      if r.photos is distinct from n.photos then flds := flds || jsonb_build_object('field', 'photos', 'from', jsonb_array_length(r.photos), 'to', jsonb_array_length(n.photos), 'corrected', false); end if;
+      -- the run named this sale, and REINZ now writes its address or suburb another way: said, never changed (Tim corrects either)
+      if p_id is not null and r.addr_key is not null and key is not null and key <> r.addr_key then notes := notes || to_jsonb('REINZ now writes this sale''s address or suburb another way: it was kept as held'::text); end if;
     end if;
   end if;
   -- figures Tim typed on a comparable are his corrections: they win, with the library's own value kept beside them
@@ -500,7 +562,7 @@ begin
       if added or cur->k is distinct from inc->k then perform public.sales_correct_set(r.id, k, inc->k, 'Typed on a comparable', who); fixed := true; end if;
     end loop;
   end if;
-  return jsonb_build_object('id', r.id, 'added', added, 'changed', ch, 'corrected', fixed, 'notes', notes);
+  return jsonb_build_object('id', r.id, 'added', added, 'changed', ch, 'corrected', fixed, 'notes', notes, 'fields', flds);
 end $$;
 
 -- the rows already stored, brought into line. Only the spelling changes: addr_key (the home) and gathered_at stay on every row, no text is
@@ -532,3 +594,80 @@ begin
   if t1 is distinct from t2 then raise exception '095 stopped: a text would be queued'; end if;
   raise notice '095 one spelling: % sales, % removed sales, % homes for sale, % suburb groups, % corrections, % comparables on drafts', n1, n2, n3, n4, n5, n6;
 end $tidy$;
+
+-- ═══════════════ 1b. the import: a sale named by its id, a dry run, and what changed ═══════════════
+
+-- agent_sales_import (062_sales_runs.sql, as live), with the lines marked 095. Each sale may carry sale_id, blanks_only and looked; the batch may carry
+-- dry_run. Each outcome also has fields ([{ field, from, to, corrected }], the library's own values) and, when skipped, why.
+create or replace function public.agent_sales_import(p_batch jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare s jsonb; i int := 0; d_src text; d_at timestamptz; res jsonb; added int := 0; updated int := 0; same_ int := 0; skipped jsonb := '[]'::jsonb; notes jsonb := '[]'::jsonb;
+  ids uuid[] := '{}'; ch uuid[] := '{}'; synced int; outcomes jsonb := '[]'::jsonb;   -- SL2 (062): each sale's outcome, in batch order
+  dry boolean := false; sid uuid; seen uuid[] := '{}'; answer jsonb;   -- 095 1b
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  if p_batch is null or jsonb_typeof(p_batch) <> 'object' or p_batch->>'format' is distinct from 'mre.sales/1' then raise exception 'That isn''t a sales batch (format mre.sales/1)'; end if;
+  if jsonb_typeof(p_batch->'sales') is distinct from 'array' then raise exception 'The batch has no list of sales'; end if;
+  if jsonb_array_length(p_batch->'sales') > 5000 then raise exception 'At most 5,000 sales in one batch'; end if;
+  d_src := coalesce(lower(public.appraisal_pack_text(p_batch->'source', 20)), 'reinz');
+  if d_src not in ('reinz', 'relab', 'listing', 'tim', 'other') then raise exception 'Unknown source %', d_src; end if;
+  d_at := coalesce(public.appraisal_pack_ts(p_batch->'gathered_at'), now());
+  -- 095: a dry run is asked for in so many words, or refused: a batch meant as one is never filed because of how it was written
+  if p_batch ? 'dry_run' then
+    if jsonb_typeof(p_batch->'dry_run') <> 'boolean' then raise exception 'dry_run must be true or false'; end if;
+    dry := (p_batch->>'dry_run')::boolean;
+  end if;
+  begin   -- 095: the one path for both. A dry run does all of it, keeps the answer, then undoes everything back to here.
+  for s in select value from jsonb_array_elements(p_batch->'sales') loop
+    i := i + 1;
+    begin
+      -- 095: sale_id says which stored sale this is. Not stored, not an id, or given twice: skipped with its reason, never filed as a new sale
+      sid := null;
+      if jsonb_typeof(s) = 'object' and s ? 'sale_id' then
+        if jsonb_typeof(s->'sale_id') <> 'string' or (s->>'sale_id') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then raise exception 'The sale_id isn''t a stored sale''s id'; end if;
+        sid := (s->>'sale_id')::uuid;
+        if sid = any (seen) then raise exception 'That sale is in this batch twice'; end if;
+        seen := seen || sid;
+      elsif jsonb_typeof(s) = 'object' and (s ? 'blanks_only' or s ? 'looked') then raise exception 'blanks_only and looked need the sale_id of a stored sale';
+      end if;
+      if jsonb_typeof(s) = 'object' and s ? 'blanks_only' and jsonb_typeof(s->'blanks_only') <> 'boolean' then raise exception 'blanks_only must be true or false'; end if;
+      res := public.sales_file(s, d_src, d_at, sid, 'import');
+      if (res->>'added')::boolean then added := added + 1; elsif (res->>'changed')::boolean then updated := updated + 1; ch := ch || (res->>'id')::uuid; else same_ := same_ + 1; end if;
+      if not (dry and (res->>'added')::boolean) then ids := ids || (res->>'id')::uuid; end if;   -- 095: a dry run's new sale has no id to keep
+      if jsonb_array_length(res->'notes') > 0 then notes := notes || jsonb_build_object('n', i, 'notes', res->'notes'); end if;
+      outcomes := outcomes || jsonb_build_object('n', i, 'id', case when dry and (res->>'added')::boolean then 'null'::jsonb else res->'id' end, 'added', (res->>'added')::boolean, 'changed', (res->>'changed')::boolean, 'fields', res->'fields');
+    exception when others then skipped := skipped || jsonb_build_object('n', i, 'why', sqlerrm); outcomes := outcomes || jsonb_build_object('n', i, 'skipped', true, 'why', sqlerrm);
+    end;
+  end loop;
+  synced := case when cardinality(ch) > 0 then public.sales_sync_comps(ch) else 0 end;
+  answer := jsonb_build_object('dry_run', dry, 'added', added, 'updated', updated, 'unchanged', same_, 'skipped', skipped, 'notes', notes, 'ids', to_jsonb(ids), 'comps_updated', synced, 'outcomes', outcomes);
+    if dry then raise exception using errcode = 'DRY95', message = 'a dry run keeps nothing'; end if;
+  exception when sqlstate 'DRY95' then null;   -- everything written since the begin above is undone; the answer is kept
+  end;
+  return answer;
+end $$;
+
+-- ═══════════════ 1f. after updates that failed ═══════════════
+
+-- agent_sales_run_start (062_sales_runs.sql, as live), with the line marked 095. An update re-reads this month and last month; when none has finished for
+-- longer than that, it starts from the month the last finished one reached, so no month is missed.
+create or replace function public.agent_sales_run_start(p_trigger text) returns jsonb
+language plpgsql security definer set search_path to 'public' as $$
+declare r public.sales_runs; td date := (now() at time zone 'Pacific/Auckland')::date; tm date; lm date;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  if coalesce(p_trigger, '') not in ('saturday', 'request', 'hand') then raise exception 'Say how the update started: saturday, request or hand'; end if;
+  perform pg_advisory_xact_lock(hashtext('public.sales_runs'));
+  perform public.sales_runs_sweep();
+  if exists (select 1 from public.sales_runs where status = 'running') then
+    raise exception 'An update is already running. Let it finish first (one left running for 3 hours is stopped by itself).';
+  end if;
+  tm := date_trunc('month', td)::date; lm := (tm - interval '1 month')::date;
+  lm := least(lm, coalesce((select max(o.to_month) from public.sales_runs o where o.status = 'finished'), lm));   -- 095
+  update public.sales_runs set status = 'running', started_at = now(), from_month = lm, to_month = tm
+   where id = (select id from public.sales_runs where status = 'requested' order by created_at limit 1) returning * into r;
+  if not found then
+    insert into public.sales_runs (trigger, status, started_at, from_month, to_month) values (p_trigger, 'running', now(), lm, tm) returning * into r;
+  end if;
+  return to_jsonb(r);
+end $$;
