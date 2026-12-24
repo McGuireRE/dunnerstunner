@@ -108,3 +108,20 @@ Choices the brief left open:
 
 To do when Pipeline views is on main: remove `tests/contact-chips-standin.sql` and `metTag` in the mock, chain its migration in, check the five
 md5 lines at the top of 085, and move "Out and about" into its new Leads head if the merge drops it.
+
+## Review 1 (25 Dec 2026, of f75b88a): what to fix
+1. Anyone saved with no name stays findable: People lists them as "Name not known" with their address, number or how they met. Same in
+   the lead picker, and opening an address says whose it is. (Keep the People change small: Pipeline views is rebuilding that screen.)
+2. A first name matched to someone already on record is never joined silently when the number typed is not one of theirs: a new person,
+   with "Same person?". This is agent_met_save's own rule; person_find and quick capture stay as they are. On any match the screen says
+   they went onto the record he already had, by name.
+3. "Same person" on a meeting never says joined while two people stay. Their leads go across too, and a no to emails always does; if a
+   join can't be finished, nothing changes, the question stays and the screen says why.
+4. A question about someone archived is not asked, and a join onto an archived record is refused. A question whose other person was
+   archived comes back if they are brought back.
+5. "Happy to get updates" is never recorded over a no: marketing_consent opted_out, a way to reach them ticked opted out, status
+   do_not_contact, on them, on anyone they may be (every possible match, not only the first), or on anyone with the same number. The
+   same rule as report_public_more.
+6. Done on To tidy clears every meeting of that person.
+7. A meeting kept with no signal that saves later with something to say (a no before, joined to a record) says it once.
+8. Tests for each of these, at the database and on the screen, with first names only.
