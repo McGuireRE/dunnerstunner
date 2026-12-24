@@ -532,6 +532,7 @@ begin
   if n.id is null then raise exception 'Not found'; end if;
   if t = '' then raise exception 'Type what you''d like changed first'; end if;
   if length(t) > 1500 then raise exception 'Keep it under 1,500 characters'; end if;
+  if t ~* '(https?://|www\.)' then raise exception 'Leave web links out. You can reply to the email with them'; end if;
   if (select count(*) from public.appraisal_events e where e.chain_id = n.subject_id and e.kind = 'change_asked' and e.actor = em and e.at > now() - interval '24 hours') >= 3
      or (select count(*) from public.appraisal_events e where e.chain_id = n.subject_id and e.kind = 'change_asked' and e.actor = em) >= 10 then
     raise exception 'Tim has your earlier messages. Reply to the email to add to them'; end if;
