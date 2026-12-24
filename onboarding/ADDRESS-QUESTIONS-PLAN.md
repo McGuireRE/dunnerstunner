@@ -51,4 +51,37 @@ town, a referral, any other question, and any change to the emailed sign-up or t
 - 071's, 077's and 078's own rollback tests still pass with 079 on top. The race test covers two answers at once.
 
 ## Go-live
-Pages first (McGuireRE/portal, then main), then 079, then the door, as for 078. To be written out here before review.
+Texts are ON on live. Only on Tim's "ready", then "put it live", each step checked before the next. First, on its own, the practice run
+(tests/address-questions-practice.sql, which undoes itself; about 1 to 2 seconds on a live-like copy, run with
+`set local statement_timeout = '20s'` in the same call): five to eight minutes past an hour, never between 9:45 and 10:30am.
+
+Nothing here can break in any order: each new part works with each older one, both ways (tests below). Pages first, as for 078. The cost of
+that order is small: until step 4 the questions are asked but the two own-a-home answers are not kept (an address is, as ever). Whoever
+answers then is asked again on their next visit, unless they have opened their emailed report by then. So do steps 1 to 4 in one go.
+
+| Step | What is done | Until the next step, with texts on |
+|---|---|---|
+| 1 | Push the branch. McGuireRE/portal, from that commit: sales-report/index.html (the only page of the two sites' that changed; sale-texts/, the shell and sw.js are as they are) | A text's link opens the new page. After "Yes, show me more" the questions are asked. Today's door drops the two answers and says ok; an address is kept and goes to the lead as from the report; a refused address says why. Everyone reaches the email. |
+| 2 | Merge to main: packages gets the same page (older links), and Tim's portal screens | The same on both sites. Tim's lead page shows no "Owns a home", as the database gives none yet. Wait 10 minutes for the site cache, then check both addresses show the new page. |
+| 3 | Database: 079 (after "ready" and a clean practice run). Two minutes past a quarter hour is a good time: it holds the sign-ups' table for an instant | The page is now told when an address is already given, so it isn't asked twice. The door still drops the two answers. Nothing else differs. If 10am came round here, the texts go as usual: 079 touches nothing that sends. |
+| 4 | Door: sales-report deployed at the merged commit (JWT check off, as now) | Done. The answers are kept, the lead's words gain their line, and the lead page says "Owns a home". Check with Tim's own mobile and a sale text's link. That adds a line and perhaps an address to his own test lead. |
+
+If a step fails, stay at the one before: every state above can stand for days.
+
+The other order (079, the door, then the pages) is just as safe and loses no answer, as today's page asks nothing and works on the new door
+and database as it is. Worth choosing if the pages can't follow straight on.
+
+Undo, only as far as needed, with texts left on throughout:
+
+| Step | What is undone | Then, with texts on |
+|---|---|---|
+| 1 | Pages: sales-report/index.html as in cb072b7, on McGuireRE/portal and on main | No one is asked. "Yes, show me more" goes to the email, as before. Someone on a question who reloads gets a page of their text's own, and goes on from there. This alone is usually enough. Answers kept so far stay on Tim's lead page. |
+| 2 | Door: sales-report back at cb072b7 | The two answers are dropped again. With the new pages still up, they are asked for nothing, so undo the pages first. |
+| 3 | Database: the three functions again from 078_text_signup.sql (the notes at the top of 079). Leave the two columns | As before 079. Tim's lead page no longer shows the answers; the lines in the leads' words stay. The new page and door work on it too. |
+
+Never drop the two columns: they are people's own answers.
+
+Proven by tests: the new page on an older door or database, today's page (cb072b7) on the new ones, and that page put back while someone is on
+a question (tests/text-signup.test.js); 078's own function given 079's answers (tests/text-signup-race.js, first case); the new door on
+an older database (tests/text-signup-fn.test.js); 078's three functions put back over 079 and 079 again, by hand on the stand-in. By reading only:
+today's door (cb072b7) with the new database: its `more` passes on the address, timing, call and consent alone.
