@@ -9,9 +9,9 @@ declare out text := ''; good int := 0; bad int := 0; j jsonb; j2 jsonb; r jsonb;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   stranger text := '{"email":"rb-chip-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
   mine text[] := array['agent_tap_extra', 'agent_person_link_resolve', 'lead_person_join', 'agent_people', 'agent_person_archive', 'agent_tap_hide', 'agent_tap_rename', 'agent_met_save', 'agent_met_add',
-    'agent_met_tidy', 'agent_met_tidied', 'agent_met_doubts', 'agent_met_about', 'met_person_join', 'met_carry', 'met_consent', 'met_answer'];
+    'agent_met_tidy', 'agent_met_tidied', 'agent_met_doubts', 'agent_met_about', 'met_no', 'met_name_here', 'met_join_take', 'met_person_join', 'met_carry', 'met_consent', 'met_answer'];
   fns_before text; trg_before text; pol_before text; acl_before text; comm_before text; tap_before text; con_before text; link_before text;
-  pat uuid; pat2 uuid; jo uuid; own uuid; ll uuid; nb uuid; sam uuid; c1 uuid; c2 uuid; c3 uuid; t1 uuid; t2 uuid; lk uuid; pid uuid; fpid uuid; lid uuid; tl int; pr_n int; ld_n int; today date := (now() at time zone 'Pacific/Auckland')::date;
+  pat uuid; pat2 uuid; jo uuid; own uuid; ll uuid; nb uuid; sam uuid; a1 uuid; a2 uuid; a3 uuid; c1 uuid; c2 uuid; c3 uuid; t1 uuid; t2 uuid; lk uuid; pid uuid; fpid uuid; lid uuid; tl int; pr_n int; ld_n int; today date := (now() at time zone 'Pacific/Auckland')::date;
 begin
   if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) is distinct from '760e3d102c39745128881f89f0bf8534' then raise exception 'STOPPED: the signing guard is not the one expected, so nothing was run'; end if;
   if to_regprocedure('public.agent_met_save(jsonb)') is not null then raise exception 'STOPPED: 085 is already applied here'; end if;
@@ -27,7 +27,7 @@ begin
   execute $mig$__MIGRATION__$mig$;
 
   -- ── applying it changes nothing stored, and no other function, trigger or policy ──
-  CHECK((select md5(coalesce(string_agg((to_jsonb(q) - 'client_key' - 'met' - 'met_tidied_at')::text, '|' order by q.id), '')) from public.crm_communications q) = comm_before, 'no touch changed');
+  CHECK((select md5(coalesce(string_agg((to_jsonb(q) - 'client_key' - 'met' - 'met_said' - 'met_tidied_at')::text, '|' order by q.id), '')) from public.crm_communications q) = comm_before, 'no touch changed');
   CHECK((select md5(coalesce(string_agg((to_jsonb(q) - 'hidden')::text, '|' order by q.id), '')) from public.tap_list_extras q) = tap_before and not exists (select 1 from public.tap_list_extras where hidden), 'no chip changed, none hidden');
   CHECK((select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) from public.crm_contacts q) = con_before, 'no person changed');
   CHECK((select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) from public.person_links q) = link_before, 'no person link changed');
@@ -119,8 +119,8 @@ begin
   r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rbdiff","address":"14 Rbchip St, Rbvale","different":true}');
   CHECK((select count(*) from public.properties) = pr_n + 2, 'a different property when he says so');
   -- the same name at the same address is the same person, and nothing about them is changed but what is new
-  r := public.agent_met_save(jsonb_build_object('how', 'Phone call', 'who', 'Just met', 'name', 'rbpat', 'phone', '03 000 0702', 'address', '14 Rbchip Street, Rbvale'));
-  CHECK(r->>'contact_id' = pat::text and not (r->>'new_person')::boolean and (select count(*) = 2 from public.crm_contact_methods where contact_id = pat), 'met again at the same address: the same person, the new number added');
+  r := public.agent_met_save(jsonb_build_object('how', 'Phone call', 'who', 'Just met', 'name', 'rbpat', 'phone', '+64 21 000 0701', 'address', '14 Rbchip Street, Rbvale'));
+  CHECK(r->>'contact_id' = pat::text and not (r->>'new_person')::boolean and r->>'onto' = 'Rbpat' and (select count(*) = 1 from public.crm_contact_methods where contact_id = pat), 'met again at the same address with their own number: the same person');
   CHECK((select how_met = 'door_knocking' from public.crm_contacts where id = pat) and (select channel = 'call' from public.crm_communications where id = (r->>'id')::uuid), 'how they met stays the first');
   CHECK((select is_current from public.crm_property_links where contact_id = pat and role = 'owner') and not exists (select 1 from public.crm_property_links where contact_id = pat and role = 'occupier'), 'still the owner, not turned into someone living there');
 
@@ -186,7 +186,7 @@ begin
   CHECK((select archived_at is not null from public.crm_contacts where id = pat2) and (select contact_id = c1 from public.leads where id = (r->>'lead_id')::uuid) and (select contact_id = c1 from public.crm_communication_links where communication_id = (r->>'id')::uuid) and exists (select 1 from public.crm_contact_tags c join public.crm_tags k on k.id = c.tag_id where c.contact_id = c1 and k.name = 'Downsizing'), 'its lead, touch and chips joined');
 
   -- ── 8. an earlier no is never overwritten ──
-  perform public.agent_contact_save(jo, '{"consent":{"state":"opted_out","how":"Rb asked to stop"}}');
+  perform public.lead_method(jo, 'phone', '021 000 0704', null, 'given', null, null); perform public.agent_contact_save(jo, '{"consent":{"state":"opted_out","how":"Rb asked to stop"}}');
   r := public.agent_met_save(jsonb_build_object('how', 'Door knock', 'who', 'Neighbour', 'sit', jsonb_build_array('Happy to get updates'), 'name', 'Rbjo', 'property_id', pid, 'phone', '021 000 0704'));
   CHECK(r->>'contact_id' = jo::text and r->>'consent' = 'kept_out' and (select marketing_consent = 'opted_out' from public.crm_contacts where id = jo), 'their own no stands, and the answer says so');
   r := public.agent_met_save('{"how":"Event","who":"Just met","sit":["Happy to get updates"],"name":"Rbother","phone":"021 000 0704"}');
@@ -225,6 +225,160 @@ begin
   CHECK((r->>'file')::boolean and (select not profile_only from public.properties where id = fpid) and not exists (select 1 from public.property_people where property_id = fpid), 'met at a property file: the file is left as it is');
   perform public.agent_person_archive(c3);
   CHECK((select archived_at is not null from public.crm_contacts where id = c3), 'living at a file''s address doesn''t stop archiving');
+
+  -- ══ review 1 (25 December 2026): first names only, as he types them at a door ══
+  -- ── R1. saved with no name: People knows them by their address, their number or how they met ──
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","sit":["Call back"],"address":"30 Rbchip Street, Rbvale","phone":"021 000 0730"}'); a1 := (r->>'contact_id')::uuid;
+  select q into j from jsonb_array_elements(public.agent_people()) q where q->>'id' = a1::text;
+  CHECK(j->>'name' = '' and j->>'place' = '30 Rbchip Street, Rbvale' and j->>'number' = '021 000 0730' and j->>'how' = 'door_knocking' and j->>'met_on' = today::text, 'r1 no name: on people with the address, the number and how they met');
+  r := public.agent_met_save('{"how":"Event","who":"Just met","note":"Rb red hat"}');
+  select q into j from jsonb_array_elements(public.agent_people()) q where q->>'id' = r->>'contact_id';
+  CHECK(j ? 'place' and j->>'place' is null and j->>'number' is null and j->>'how' = 'event', 'r1 no name, address or number: how they met');
+  r := public.agent_met_save('{"how":"Event","who":"Just met","place":"Rbvale"}');
+  CHECK((select q->>'place' = 'Rbvale' from jsonb_array_elements(public.agent_people()) q where q->>'id' = r->>'contact_id'), 'r1 only a suburb: the suburb');
+  CHECK((select not (q ? 'place') and not (q ? 'number') from jsonb_array_elements(public.agent_people()) q where q->>'id' = pat::text), 'r1 anyone with a name is listed as before');
+
+  -- ── R2. a first name already at that address, with a number that is not theirs ──
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rvsam","phone":"021 000 0731","address":"31 Rbchip Street, Rbvale"}'); a1 := (r->>'contact_id')::uuid;
+  CHECK((r->>'new_person')::boolean and r->>'onto' is null, 'r2 the first rvsam is new');
+  r := public.agent_met_save('{"client_key":"rb-r2-key-0001","how":"Door knock","who":"Buyer","name":"Rvsam","phone":"027 000 0732","address":"31 Rbchip Street, Rbvale"}'); a2 := (r->>'contact_id')::uuid;
+  CHECK(a2 <> a1 and (r->>'new_person')::boolean and r->>'doubt_contact' = a1::text and r->>'doubt' like 'Same name at the same address as Rvsam%this number is not one of theirs%', 'r2 another number: a new person, and a question');
+  CHECK((select count(*) = 1 and min(value) = '021 000 0731' from public.crm_contact_methods where contact_id = a1) and exists (select 1 from jsonb_array_elements(public.agent_met_doubts()) q where q->>'contact_id' = a2::text and q->>'other_id' = a1::text), 'r2 the record he had is untouched, and home asks');
+  r := public.agent_met_save('{"client_key":"rb-r2-key-0002","how":"Phone call","who":"Neighbour","name":"rvsam","phone":"+64 27 000 0732","address":"31 Rbchip Street, Rbvale"}');
+  CHECK(r->>'contact_id' = a2::text and not (r->>'new_person')::boolean and r->>'onto' = 'Rvsam', 'r2 the number says which of the two, and the answer names the record');
+  r := public.agent_met_save('{"client_key":"rb-r2-key-0002"}');
+  CHECK((r->>'already_saved')::boolean and r->>'onto' = 'Rvsam' and not (r->>'new_person')::boolean, 'r2 sent again: the same things said');
+  -- one who had no number at all: his typed number is not one of theirs either
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rvlou","address":"32 Rbchip Street, Rbvale"}'); a1 := (r->>'contact_id')::uuid;
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rvlou","address":"32 Rbchip Street, Rbvale"}');
+  CHECK(r->>'contact_id' = a1::text and r->>'onto' = 'Rvlou', 'r2 no number typed: the same person, by name');
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rvlou","phone":"021 000 0733","address":"32 Rbchip Street, Rbvale"}');
+  CHECK(r->>'contact_id' <> a1::text and r->>'doubt_contact' = a1::text, 'r2 they had no number: asked, not joined');
+  -- the same for Might sell, by agent_met_save's own rule; quick capture itself stays as it is
+  r := public.agent_met_save('{"how":"Door knock","who":"Might sell","name":"Rvsam","phone":"022 000 0734","address":"31 Rbchip Street, Rbvale"}'); a3 := (r->>'contact_id')::uuid;
+  CHECK(a3 not in (a1, a2) and (r->>'new_person')::boolean and r->>'doubt' like 'Same name at the same address as Rvsam%' and (select contact_id = a3 and doubt is not null and role = 'owner' from public.person_links where source = 'lead' and source_id = (r->>'lead_id')::uuid)
+    and (select display_name = 'Rvsam' and relationship = 'lead' from public.crm_contacts where id = a3) and (select count(*) = 1 and min(value) = '022 000 0734' from public.crm_contact_methods where contact_id = a3), 'r2 might sell: a new person on the lead, with the question on the lead');
+  r := public.agent_met_save('{"how":"Phone call","who":"Might sell","name":"Rvsam","phone":"027 000 0732","address":"31 Rbchip Street, Rbvale"}');
+  CHECK(r->>'contact_id' = a2::text and r->>'onto' = 'Rvsam' and (select contact_id = a2 from public.leads where id = (r->>'lead_id')::uuid), 'r2 might sell with their own number: on their record');
+  j := public.agent_lead_create('{"kind":"seller","address":"32 Rbchip Street, Rbvale","name":"Rvlou","phone":"021 000 0735"}');
+  CHECK(j->'person'->>'matched_by' = 'name', 'r2 quick capture joins by name as it always has');
+
+  -- ── R3. same person: all of them, or nothing ──
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvlead","phone":"021 000 0736"}'); a1 := (r->>'contact_id')::uuid;
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvlead","phone":"021 000 0736"}'); a2 := (r->>'contact_id')::uuid;
+  select id into lk from public.person_links where source = 'met' and source_id = (r->>'id')::uuid;
+  j := public.agent_lead_create(jsonb_build_object('kind', 'seller', 'contact_id', a2, 'place', 'Rbvale one')); j2 := public.agent_lead_create(jsonb_build_object('kind', 'buyer', 'contact_id', a2, 'place', 'Rbvale two'));
+  perform public.agent_contact_save(a1, '{"consent":{"state":"opted_in","how":"Rb asked"}}'); perform public.agent_contact_save(a2, '{"consent":{"state":"opted_out","how":"Rb asked to stop"},"notes":"Rb said once"}');
+  perform public.agent_person_link_resolve(lk, true);
+  CHECK((select archived_at is not null and custom->>'joined_to' = a1::text from public.crm_contacts where id = a2) and not exists (select 1 from public.person_links where contact_id = a2) and not exists (select 1 from public.lead_people where contact_id = a2), 'r3 joined after two leads were started: one person');
+  CHECK((select count(*) = 2 from public.leads where id in ((j->>'id')::uuid, (j2->>'id')::uuid) and contact_id = a1) and (select count(*) = 2 from public.lead_people where contact_id = a1), 'r3 both leads went across');
+  CHECK((select marketing_consent = 'opted_out' and (length(notes) - length(replace(notes, 'Rb said once', ''))) = length('Rb said once') from public.crm_contacts where id = a1), 'r3 their no went across, over a yes, and their notes once');
+  -- another meeting's question about somebody else, and a way to reach them ticked opted out, and do not contact
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvkit","phone":"021 000 0737"}'); a1 := (r->>'contact_id')::uuid;
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvnel","phone":"021 000 0738"}'); a3 := (r->>'contact_id')::uuid;
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rvkit","phone":"021 000 0737","address":"33 Rbchip Street, Rbvale"}'); a2 := (r->>'contact_id')::uuid;
+  select id into lk from public.person_links where source = 'met' and source_id = (r->>'id')::uuid;
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rvkit","address":"33 Rbchip Street, Rbvale"}');
+  update public.person_links set doubt = 'Rb same number', doubt_contact_id = a3 where source = 'met' and source_id = (r->>'id')::uuid;
+  update public.crm_contact_methods set opted_out_at = now() where contact_id = a2; update public.crm_contacts set status = 'do_not_contact' where id = a2;
+  perform public.agent_person_link_resolve(lk, true);
+  CHECK((select archived_at is not null from public.crm_contacts where id = a2) and (select contact_id = a1 and doubt_contact_id = a3 and doubt is not null from public.person_links where source = 'met' and source_id = (r->>'id')::uuid), 'r3 a question about somebody else goes with them, and still waits');
+  CHECK((select status = 'do_not_contact' from public.crm_contacts where id = a1) and (select count(*) = 1 and bool_and(opted_out_at is not null) from public.crm_contact_methods where contact_id = a1), 'r3 a number opted out and do not contact go across');
+  -- something that has to stay on the newer record: nothing changes, and it says why
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvfil","phone":"021 000 0739"}'); a1 := (r->>'contact_id')::uuid;
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvfil","phone":"021 000 0739"}'); a2 := (r->>'contact_id')::uuid;
+  select id into lk from public.person_links where source = 'met' and source_id = (r->>'id')::uuid;
+  j := public.agent_lead_create(jsonb_build_object('kind', 'buyer', 'contact_id', a2, 'place', 'Rbvale three'));
+  insert into public.person_links (contact_id, source, source_id, property_id, role, matched_by) values (a2, 'property_people', gen_random_uuid(), fpid, 'owner', 'new');
+  REFUSED(perform public.agent_person_link_resolve(lk, true), 'on a property file, so the two can''t be joined', 'r3 the newer record on a property file');
+  CHECK((select doubt is not null and contact_id = a2 and doubt_contact_id = a1 from public.person_links where id = lk) and (select contact_id = a2 from public.leads where id = (j->>'id')::uuid) and (select archived_at is null from public.crm_contacts where id = a2)
+    and (select count(*) = 1 from public.crm_contact_methods where contact_id = a1), 'r3 nothing moved, and the question stays');
+  -- a Might sell's own question, with a second meeting on the new record: finished too
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvmia","phone":"021 000 0740"}'); a1 := (r->>'contact_id')::uuid;
+  r := public.agent_met_save('{"how":"Door knock","who":"Might sell","name":"Rvmia","phone":"021 000 0740","address":"34 Rbchip Street, Rbvale"}'); a2 := (r->>'contact_id')::uuid;
+  perform public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rvmia","address":"34 Rbchip Street, Rbvale"}');
+  select id into lk from public.person_links where source = 'lead' and source_id = (r->>'lead_id')::uuid; perform public.agent_person_link_resolve(lk, true);
+  CHECK(a1 <> a2 and (select archived_at is not null from public.crm_contacts where id = a2) and (select contact_id = a1 from public.leads where id = (r->>'lead_id')::uuid) and (select count(*) = 3 from public.crm_communication_links where contact_id = a1), 'r3 a might sell question with another meeting: one person');
+  -- quick capture's own question, with no meeting anywhere: exactly as today (their other lead stays, and so does its yes or no)
+  j := public.agent_lead_create('{"kind":"seller","place":"Rbvale","name":"Rvold","phone":"021 000 0741"}'); a1 := (j->'person'->>'contact_id')::uuid;
+  j := public.agent_lead_create('{"kind":"seller","place":"Rbvale","name":"Rvold","phone":"021 000 0741"}'); a2 := (j->'person'->>'contact_id')::uuid;
+  perform public.agent_contact_save(a2, '{"how_met":{"how":"letter"},"consent":{"state":"opted_in","how":"Rb"}}');
+  j2 := public.agent_lead_create(jsonb_build_object('kind', 'buyer', 'contact_id', a2, 'place', 'Rbvale'));
+  perform public.agent_person_link_resolve((select id from public.person_links where source = 'lead' and source_id = (j->>'id')::uuid), true);
+  CHECK((select archived_at is null from public.crm_contacts where id = a2) and (select contact_id = a2 from public.leads where id = (j2->>'id')::uuid), 'r3 quick capture''s own question: as today');
+  j := public.agent_lead_create('{"kind":"seller","place":"Rbvale","name":"Rvone","phone":"021 000 0742"}'); a1 := (j->'person'->>'contact_id')::uuid;
+  j := public.agent_lead_create('{"kind":"seller","place":"Rbvale","name":"Rvone","phone":"021 000 0742"}'); a2 := (j->'person'->>'contact_id')::uuid;
+  perform public.agent_contact_save(a2, '{"how_met":{"how":"letter"},"consent":{"state":"opted_in","how":"Rb"}}');
+  perform public.agent_person_link_resolve((select id from public.person_links where source = 'lead' and source_id = (j->>'id')::uuid), true);
+  CHECK((select archived_at is not null from public.crm_contacts where id = a2) and (select how_met is null and marketing_consent = 'unknown' from public.crm_contacts where id = a1), 'r3 and nothing more is carried across there than today');
+
+  insert into public.crm_contacts (kind, display_name, lead_source, notes) values ('person', 'Rvnul', 'lead', 'Rb nul') returning id into a1; insert into public.crm_contacts (kind, display_name, lead_source) values ('person', 'Rvnul', 'lead') returning id into a2;
+  perform public.lead_person_join(null, a1, a2);
+  CHECK((select notes is null from public.crm_contacts where id = a2) and (select not (custom ? 'joined_to') from public.crm_contacts where id = a1), 'r3 a join with no lead does nothing for anyone but a meeting, as today');
+
+  -- ── R4. someone archived is not asked about, and nothing is joined onto them ──
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvarc","phone":"021 000 0743"}'); a1 := (r->>'contact_id')::uuid;
+  r := public.agent_met_save('{"client_key":"rb-r4-key-0001","how":"Event","who":"Just met","name":"Rvarc","phone":"021 000 0743"}'); a2 := (r->>'contact_id')::uuid;
+  select id into lk from public.person_links where source = 'met' and source_id = (r->>'id')::uuid; perform public.agent_person_archive(a1);
+  CHECK(jsonb_array_length(public.agent_met_doubts(a2)) = 0 and jsonb_array_length(public.agent_met_about(a2)->'doubts') = 0 and not exists (select 1 from jsonb_array_elements(public.agent_met_doubts()) q where q->>'link_id' = lk::text)
+    and public.agent_met_save('{"client_key":"rb-r4-key-0001"}')->>'doubt' is null, 'r4 the other one archived: not asked');
+  REFUSED(perform public.agent_person_link_resolve(lk, true), 'is archived, so the two can''t be joined', 'r4 joining onto an archived record');
+  CHECK((select archived_at is null from public.crm_contacts where id = a2) and (select doubt is not null and contact_id = a2 from public.person_links where id = lk), 'r4 and nothing changed');
+  perform public.agent_person_restore(a1);
+  CHECK(jsonb_array_length(public.agent_met_doubts(a2)) = 1, 'r4 brought back: asked again');
+  perform public.agent_person_archive(a2);
+  CHECK(jsonb_array_length(public.agent_met_doubts(a1)) = 0, 'r4 the newer one archived: not asked');
+  REFUSED(perform public.agent_person_link_resolve(lk, true), 'is archived, so the two can''t be joined', 'r4 joining an archived newer record');
+  perform public.agent_person_restore(a2); perform public.agent_person_link_resolve(lk, true);
+  CHECK((select archived_at is not null from public.crm_contacts where id = a2) and (select archived_at is null from public.crm_contacts where id = a1), 'r4 both back: joined');
+  -- the one asked about is itself joined to a third (quick capture's own question): the meeting asks about the one kept
+  j := public.agent_lead_create('{"kind":"seller","place":"Rbvale","name":"Rvtri","phone":"021 000 0744"}'); a1 := (j->'person'->>'contact_id')::uuid;
+  j := public.agent_lead_create('{"kind":"seller","place":"Rbvale","name":"Rvtri","phone":"021 000 0744"}'); a2 := (j->'person'->>'contact_id')::uuid;
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvtri","phone":"021 000 0744"}'); a3 := (r->>'contact_id')::uuid; update public.person_links set doubt_contact_id = a2 where source = 'met' and source_id = (r->>'id')::uuid;
+  perform public.agent_person_link_resolve((select id from public.person_links where source = 'lead' and source_id = (j->>'id')::uuid), true);
+  CHECK((select q->>'other_id' = a1::text from jsonb_array_elements(public.agent_met_doubts(a3)) q), 'r4 the one asked about was joined: it asks about the one kept');
+
+  -- ── R5. a yes is never recorded over a no ──
+  -- marked do not contact, the same number under another name
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, status) values ('person', 'Rvdnc', 'lead', 'unknown', 'do_not_contact') returning id into a1;
+  insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source, got) values (a1, 'mobile', '021 000 0745', true, 'lead', 'given');
+  r := public.agent_met_save('{"how":"Event","who":"Just met","sit":["Happy to get updates"],"name":"Rvann","phone":"021 000 0745"}');
+  CHECK(r->>'consent' = 'kept_out' and (select marketing_consent = 'unknown' from public.crm_contacts where id = (r->>'contact_id')::uuid), 'r5 do not contact on the same number');
+  -- themselves: a way to reach them ticked opted out
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rvout","address":"35 Rbchip Street, Rbvale"}'); a1 := (r->>'contact_id')::uuid;
+  insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source, got) values (a1, 'email', 'rvout@example.test', true, 'lead', 'given') returning id into lk; perform public.contact_method_optout(a1, lk, true);
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","sit":["Happy to get updates"],"name":"Rvout","address":"35 Rbchip Street, Rbvale"}');
+  CHECK(r->>'contact_id' = a1::text and r->>'consent' = 'kept_out' and (select marketing_consent = 'unknown' from public.crm_contacts where id = a1), 'r5 their own email ticked opted out');
+  update public.crm_contact_methods set opted_out_at = null where id = lk; update public.crm_contacts set status = 'do_not_contact' where id = a1;
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","sit":["Happy to get updates"],"name":"Rvout","address":"35 Rbchip Street, Rbvale"}');
+  CHECK(r->>'consent' = 'kept_out' and (select marketing_consent = 'unknown' from public.crm_contacts where id = a1), 'r5 marked do not contact themselves');
+  -- two others with that first name: the second one said no, by each of the three ways
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, created_at) values ('person', 'Rvtwin', 'lead', 'unknown', now() - interval '2 days'); insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, created_at) values ('person', 'Rvtwin', 'lead', 'opted_out', now() - interval '1 day') returning id into a2;
+  r := public.agent_met_save('{"how":"Event","who":"Just met","sit":["Happy to get updates"],"name":"Rvtwin"}');
+  CHECK(r->>'doubt_contact' is distinct from a2::text and r->>'consent' = 'kept_out' and (select marketing_consent = 'unknown' from public.crm_contacts where id = (r->>'contact_id')::uuid), 'r5 the second of two with that name said no');
+  update public.crm_contacts set marketing_consent = 'unknown', status = 'do_not_contact' where id = a2;
+  CHECK(public.agent_met_save('{"how":"Event","who":"Just met","sit":["Happy to get updates"],"name":"Rvtwin"}')->>'consent' = 'kept_out', 'r5 the second is do not contact');
+  update public.crm_contacts set status = 'active' where id = a2; insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source, got, opted_out_at) values (a2, 'email', 'rvtwin@example.test', true, 'lead', 'given', now());
+  r := public.agent_met_save('{"how":"Event","who":"Just met","sit":["Happy to get updates"],"name":"Rvtwin"}');
+  CHECK(r->>'consent' = 'kept_out', 'r5 the second has an email opted out');
+  update public.crm_contact_methods set opted_out_at = null where contact_id = a2;
+  r := public.agent_met_save('{"how":"Event","who":"Just met","sit":["Happy to get updates"],"name":"Rvtwin"}');
+  CHECK(r->>'consent' = 'yes' and (select marketing_consent = 'opted_in' from public.crm_contacts where id = (r->>'contact_id')::uuid), 'r5 nobody said no: the yes is recorded');
+  -- the same number on a record he archived: their no still counts; and the same rule at his desk
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvold2","phone":"021 000 0746"}'); a1 := (r->>'contact_id')::uuid; perform public.agent_contact_save(a1, '{"consent":{"state":"opted_out","how":"Rb"}}'); perform public.agent_person_archive(a1);
+  r := public.agent_met_save('{"how":"Event","who":"Just met","sit":["Happy to get updates"],"name":"Rvnew2","phone":"021 000 0746"}');
+  CHECK(r->>'consent' = 'kept_out', 'r5 a no on an archived record with that number');
+  update public.crm_contacts set marketing_consent = 'opted_out' where id = a2;
+  r := public.agent_met_save('{"how":"Door knock","who":"Just met","phone":"021 000 0747"}'); r := public.agent_met_add((r->>'id')::uuid, '{"name":"Rvtwin","sit":["Happy to get updates"]}');
+  CHECK(r->>'consent' = 'kept_out', 'r5 to tidy keeps the same rule');
+
+  -- ── R6. done clears every meeting of that person ──
+  r := public.agent_met_save(jsonb_build_object('how', 'Door knock', 'who', 'Neighbour', 'name', 'Rvdon', 'address', '36 Rbchip Street, Rbvale', 'at', now() - interval '3 days')); a1 := (r->>'contact_id')::uuid; t1 := (r->>'id')::uuid;
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rvdon","address":"36 Rbchip Street, Rbvale"}'); t2 := (r->>'id')::uuid;
+  perform public.agent_met_tidied((select (q->>'id')::uuid from jsonb_array_elements(public.agent_met_tidy()) q where q->>'contact_id' = a1::text), true);
+  CHECK(r->>'contact_id' = a1::text and not exists (select 1 from jsonb_array_elements(public.agent_met_tidy()) q where q->>'contact_id' = a1::text) and (select count(*) = 2 from public.crm_communications where id in (t1, t2) and met_tidied_at is not null), 'r6 one done clears both meetings');
+  perform public.agent_met_tidied(t2, false);
+  CHECK((select count(*) = 2 from public.crm_communications where id in (t1, t2) and met_tidied_at is null), 'r6 undone: both back');
 
   perform set_config('request.jwt.claims', '', true);
   CHECK(md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = '760e3d102c39745128881f89f0bf8534', 'the signing guard unchanged');

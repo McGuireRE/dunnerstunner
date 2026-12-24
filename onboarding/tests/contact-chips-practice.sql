@@ -9,9 +9,9 @@ declare out text := ''; good int := 0; bad int := 0; j jsonb; j2 jsonb; r jsonb;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   stranger text := '{"email":"rb-chip-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
   mine text[] := array['agent_tap_extra', 'agent_person_link_resolve', 'lead_person_join', 'agent_people', 'agent_person_archive', 'agent_tap_hide', 'agent_tap_rename', 'agent_met_save', 'agent_met_add',
-    'agent_met_tidy', 'agent_met_tidied', 'agent_met_doubts', 'agent_met_about', 'met_person_join', 'met_carry', 'met_consent', 'met_answer'];
+    'agent_met_tidy', 'agent_met_tidied', 'agent_met_doubts', 'agent_met_about', 'met_no', 'met_name_here', 'met_join_take', 'met_person_join', 'met_carry', 'met_consent', 'met_answer'];
   fns_before text; trg_before text; pol_before text; acl_before text; comm_before text; tap_before text; con_before text; link_before text;
-  pat uuid; pat2 uuid; jo uuid; own uuid; ll uuid; nb uuid; sam uuid; c1 uuid; c2 uuid; c3 uuid; t1 uuid; t2 uuid; lk uuid; pid uuid; fpid uuid; lid uuid; tl int; pr_n int; ld_n int; today date := (now() at time zone 'Pacific/Auckland')::date;
+  pat uuid; pat2 uuid; jo uuid; own uuid; ll uuid; nb uuid; sam uuid; a1 uuid; a2 uuid; a3 uuid; c1 uuid; c2 uuid; c3 uuid; t1 uuid; t2 uuid; lk uuid; pid uuid; fpid uuid; lid uuid; tl int; pr_n int; ld_n int; today date := (now() at time zone 'Pacific/Auckland')::date;
 begin
   if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) is distinct from '760e3d102c39745128881f89f0bf8534' then raise exception 'STOPPED: the signing guard is not the one expected, so nothing was run'; end if;
   if to_regprocedure('public.agent_met_save(jsonb)') is not null then raise exception 'STOPPED: 085 is already applied here'; end if;
@@ -103,9 +103,9 @@ end $$;
 alter table public.crm_communications drop constraint crm_communications_channel_check;
 alter table public.crm_communications add constraint crm_communications_channel_check
   check (channel in ('email', 'sms', 'call', 'meeting', 'note', 'letter', 'open_home', 'other', 'door_knock', 'direct_message', 'sighting', 'event'));
-alter table public.crm_communications add column client_key text, add column met jsonb, add column met_tidied_at timestamptz;
+alter table public.crm_communications add column client_key text, add column met jsonb, add column met_said jsonb, add column met_tidied_at timestamptz;
 alter table public.crm_communications add constraint crm_communications_client_key_check check (client_key is null or client_key ~ '^[A-Za-z0-9_-]{8,64}$');
-alter table public.crm_communications add constraint crm_communications_met_check check (met is null or jsonb_typeof(met) = 'object');
+alter table public.crm_communications add constraint crm_communications_met_check check ((met is null or jsonb_typeof(met) = 'object') and (met_said is null or jsonb_typeof(met_said) = 'object'));
 create unique index crm_communications_client_key on public.crm_communications (client_key) where client_key is not null;
 create index crm_communications_met on public.crm_communications (occurred_at desc) where met is not null;
 
@@ -113,21 +113,30 @@ alter table public.person_links drop constraint person_links_source_check;
 alter table public.person_links add constraint person_links_source_check
   check (source in ('property_people', 'agreement_people', 'prelisting', 'offer_signer', 'lawyer_link', 'ql_listing', 'ql_seller_lead', 'lead', 'lead_person', 'met'));
 
+create function public.met_no(p_contact uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.crm_contacts c where c.id = p_contact and (c.marketing_consent = 'opted_out' or c.status = 'do_not_contact'
+    or exists (select 1 from public.crm_contact_methods m where m.contact_id = c.id and m.opted_out_at is not null)));
+$$;
+
 create function public.met_carry(p_dup uuid, p_target uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare d public.crm_contacts; t public.crm_contacts;
 begin
   select * into d from public.crm_contacts where id = p_dup; select * into t from public.crm_contacts where id = p_target;
-  if d.id is null or t.id is null or d.id = t.id or t.archived_at is not null then return; end if;
+  if d.id is null or t.id is null or d.id = t.id then return; end if;
   if t.how_met is null and d.how_met is not null then
     perform public.agent_contact_save(t.id, jsonb_build_object('how_met', jsonb_build_object('how', d.how_met, 'on', coalesce(d.met_on::text, ''), 'note', coalesce(d.how_met_note, ''))));
   end if;
-  if (d.marketing_consent = 'opted_out' and t.marketing_consent <> 'opted_out') or (d.marketing_consent = 'opted_in' and t.marketing_consent = 'unknown') then
+  update public.crm_contact_methods m set opted_out_at = q.at from (select x.kind, x.value_norm, min(x.opted_out_at) as at from public.crm_contact_methods x
+      where x.contact_id = d.id and x.opted_out_at is not null and x.value_norm <> '' group by x.kind, x.value_norm) q
+   where m.contact_id = t.id and m.opted_out_at is null and m.value_norm = q.value_norm and (m.kind = q.kind or (m.kind in ('mobile', 'phone') and q.kind in ('mobile', 'phone')));
+  if d.status = 'do_not_contact' then update public.crm_contacts set status = 'do_not_contact' where id = t.id and status <> 'do_not_contact'; end if;
+  if (d.marketing_consent = 'opted_out' and t.marketing_consent <> 'opted_out') or (d.marketing_consent = 'opted_in' and t.marketing_consent = 'unknown' and not public.met_no(t.id)) then
     perform public.agent_contact_save(t.id, jsonb_build_object('consent', jsonb_build_object('state', d.marketing_consent, 'how', coalesce(d.consent_source, ''),
       'on', coalesce((d.consent_at at time zone 'Pacific/Auckland')::date::text, ''))));
   end if;
   if d.last_contacted_at is not null then update public.crm_contacts set last_contacted_at = greatest(coalesce(last_contacted_at, d.last_contacted_at), d.last_contacted_at) where id = t.id; end if;
-  update public.person_links set doubt_contact_id = t.id, updated_at = now() where doubt_contact_id = d.id and doubt is not null and contact_id <> t.id;
 end $$;
 
 CREATE OR REPLACE FUNCTION public.lead_person_join(p_lead uuid, p_dup uuid, p_target uuid)
@@ -138,7 +147,7 @@ CREATE OR REPLACE FUNCTION public.lead_person_join(p_lead uuid, p_dup uuid, p_ta
 AS $function$
 declare d public.lead_people; t public.lead_people; l public.leads; w public.crm_profiles; gone boolean; said text; dt text := to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY');
 begin
-  if p_dup is null or p_target is null or p_dup = p_target then return; end if;   -- 085: p_lead is null for a meeting with no lead (met_person_join): only the part from (F1) down does anything
+  if (p_lead is null and coalesce(current_setting('app.met_join', true), '') <> 'on') or p_dup is null or p_target is null or p_dup = p_target then return; end if;   -- 085: no lead only from met_person_join, where only the part from (F1) down does anything
   perform 1 from public.crm_contacts where id in (p_dup, p_target) order by id for update;   -- 063: a file being filed with either waits for the join, and the join for it
   select * into l from public.leads where id = p_lead;
   select * into d from public.lead_people where lead_id = p_lead and contact_id = p_dup for update;
@@ -175,7 +184,7 @@ begin
     if not exists (select 1 from public.crm_profiles x where x.contact_id = p_target and x.lead_id is null and x.profile_type = w.profile_type) then
       update public.crm_profiles set contact_id = p_target where id = w.id;
     elsif p_lead is not null and   -- 085: with no lead there is no goal to put it on
-      not exists (select 1 from public.crm_profiles x where x.lead_id = p_lead) and w.profile_type = (case when l.kind = 'seller' then 'seller' else 'buyer' end) then
+      not exists (select 1 from public.crm_profiles x where x.lead_id = p_lead) and w.profile_type = (case when l.kind = 'seller' then 'seller' else 'buyer' end) then   -- 085: the line above
       update public.crm_profiles set contact_id = p_target, lead_id = p_lead where id = w.id;
     else
       said := concat_ws('; ', 'motivation ' || nullif(btrim(w.motivation), ''), 'timeframe ' || nullif(btrim(w.timeframe), ''), 'price hopes $' || to_char(w.price_expectation, 'FM999,999,999'),
@@ -207,28 +216,61 @@ begin
   update public.crm_contacts set custom = coalesce(custom, '{}'::jsonb) || jsonb_build_object('joined_to', p_target) where id = p_dup;
 end $function$;
 
-create function public.met_person_join(p_touch uuid, p_dup uuid, p_target uuid) returns void
+create function public.met_join_take(p_dup uuid, p_target uuid) returns void
 language plpgsql security definer set search_path = public as $$
-declare tch uuid; pid uuid;
+declare w text;
 begin
-  if p_touch is null or p_dup is null or p_target is null or p_dup = p_target then return; end if;
-  perform 1 from public.crm_contacts where id in (p_dup, p_target) order by id for update;
-  for tch in select p_touch union select x.source_id from public.person_links x where x.source = 'met' and x.contact_id = p_dup and (x.doubt is null or x.doubt_contact_id = p_target) loop
-    update public.person_links set contact_id = p_target, doubt = null, doubt_contact_id = null, updated_at = now() where source = 'met' and source_id = tch and contact_id = p_dup;
-    select x.property_id into pid from public.crm_communication_links x where x.communication_id = tch and x.contact_id = p_dup and x.property_id is not null limit 1;
-    update public.crm_communication_links x set contact_id = p_target where x.communication_id = tch and x.contact_id = p_dup
-       and not exists (select 1 from public.crm_communication_links y where y.communication_id = tch and y.contact_id = p_target);
-    if pid is not null and exists (select 1 from public.crm_property_links o where o.contact_id = p_dup and o.property_id = pid and o.role = 'occupier' and o.is_current and o.source = 'met') then
-      if not exists (select 1 from public.crm_property_links o where o.contact_id = p_target and o.property_id = pid and o.role = 'owner' and o.is_current) then
-        insert into public.crm_property_links as x (contact_id, property_id, role, is_current, source) values (p_target, pid, 'occupier', true, 'met')
-        on conflict (contact_id, property_id, role) do update set is_current = case when x.source = 'met' then true else x.is_current end, ended_on = case when x.source = 'met' then null else x.ended_on end;
-      end if;
-      if not exists (select 1 from public.person_links y where y.contact_id = p_dup and y.source = 'met' and y.property_id = pid) then
-        update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, (now() at time zone 'Pacific/Auckland')::date) where contact_id = p_dup and property_id = pid and role = 'occupier' and source = 'met';
-      end if;
+  for i in 1 .. 8 loop
+    begin
+      perform 1 from public.crm_contacts where id in (p_dup, p_target) order by id for update nowait;   -- nothing new can point at either from here
+      perform 1 from public.person_links where contact_id in (p_dup, p_target) or doubt_contact_id = p_dup for update nowait;
+      perform 1 from public.leads where contact_id = p_dup or told_by_contact_id = p_dup or id in (select x.lead_id from public.lead_people x where x.contact_id = p_dup) for no key update nowait;
+      perform 1 from public.lead_people where lead_id in (select x.lead_id from public.lead_people x where x.contact_id = p_dup) for update nowait;
+      perform 1 from public.crm_contact_methods where contact_id in (p_dup, p_target) for update nowait;
+      perform 1 from public.crm_communication_links where contact_id = p_dup for no key update nowait;
+      perform 1 from public.crm_property_links where contact_id in (p_dup, p_target) for no key update nowait;
+      perform 1 from public.crm_tasks where contact_id = p_dup for no key update nowait;
+      exit;
+    exception when lock_not_available then
+      if i = 8 then raise exception 'Busy, try again'; end if;
+    end;
+    perform pg_sleep(least(0.05 * 2 ^ (i - 1), 0.4) * (0.8 + random() * 0.4));
+  end loop;
+  select case when id = p_target then 'The record you already had' else 'The newer record' end into w from public.crm_contacts where id in (p_dup, p_target) and archived_at is not null order by (id = p_target) desc limit 1;
+  if w is not null then raise exception '% is archived, so the two can''t be joined. Nothing has changed. Bring them back from the foot of People first', w; end if;
+end $$;
+
+create function public.met_person_join(p_dup uuid, p_target uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare lid uuid; src text; pid uuid;
+begin
+  if p_dup is null or p_target is null or p_dup = p_target then return; end if;
+  select x.source into src from public.person_links x where x.contact_id = p_dup and x.source not in ('met', 'lead', 'lead_person') order by x.created_at limit 1;
+  if src is null and exists (select 1 from public.property_people x where x.contact_id = p_dup) then src := 'property_people'; end if;
+  if src is null and exists (select 1 from public.aml_files x where x.contact_id = p_dup) then src := 'aml'; end if;
+  if src is not null then raise exception 'The newer record %, so the two can''t be joined. Nothing has changed, and the question stays',
+    case src when 'property_people' then 'is on a property file' when 'agreement_people' then 'is on an agreement' when 'offer_signer' then 'is on an offer' when 'prelisting' then 'is on a Questions before we meet'
+      when 'lawyer_link' then 'is a lawyer on a file' when 'aml' then 'has an AML file' else 'is on The Quiet List' end; end if;
+  update public.person_links set contact_id = p_target, updated_at = now() where source = 'met' and contact_id = p_dup;
+  for pid in select o.property_id from public.crm_property_links o where o.contact_id = p_dup and o.role = 'occupier' and o.is_current and o.source = 'met' loop
+    if not exists (select 1 from public.crm_property_links o where o.contact_id = p_target and o.property_id = pid and o.role = 'owner' and o.is_current) then
+      insert into public.crm_property_links as x (contact_id, property_id, role, is_current, source) values (p_target, pid, 'occupier', true, 'met')
+      on conflict (contact_id, property_id, role) do update set is_current = case when x.source = 'met' then true else x.is_current end, ended_on = case when x.source = 'met' then null else x.ended_on end;
     end if;
   end loop;
-  perform public.lead_person_join(null, p_dup, p_target);
+  update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, (now() at time zone 'Pacific/Auckland')::date) where contact_id = p_dup and role = 'occupier' and source = 'met' and is_current;
+  for lid in select y.id from public.leads y where y.contact_id = p_dup or y.id in (select x.lead_id from public.lead_people x where x.contact_id = p_dup) order by y.created_at, y.id loop
+    perform public.lead_person_join(lid, p_dup, p_target);
+  end loop;
+  if (select custom->>'joined_to' from public.crm_contacts where id = p_dup) is distinct from p_target::text then
+    perform set_config('app.met_join', 'on', true); perform public.lead_person_join(null, p_dup, p_target); perform set_config('app.met_join', 'off', true);
+  end if;
+  if (select custom->>'joined_to' from public.crm_contacts where id = p_dup) is distinct from p_target::text then
+    raise exception 'Something still names the newer record, so the two can''t be joined. Nothing has changed, and the question stays'; end if;
+  update public.person_links set matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now()
+   where contact_id = p_target and doubt is not null and doubt_contact_id in (p_dup, p_target);
+  update public.person_links set doubt_contact_id = p_target, updated_at = now() where doubt_contact_id = p_dup and doubt is not null and contact_id <> p_target;
+  perform public.met_carry(p_dup, p_target);
 end $$;
 
 CREATE OR REPLACE FUNCTION public.agent_person_link_resolve(p_link uuid, p_same boolean)
@@ -238,6 +280,7 @@ CREATE OR REPLACE FUNCTION public.agent_person_link_resolve(p_link uuid, p_same 
  SET search_path TO 'public'
 AS $function$
 declare l public.person_links; target uuid;
+  mt boolean := false;   -- 085
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   select * into l from public.person_links where id = p_link for update;
@@ -246,6 +289,8 @@ begin
   if p_same then
     target := l.doubt_contact_id;
     if target is null then raise exception 'There is no other person to join this to'; end if;
+    mt := l.source = 'met' or (l.source in ('lead', 'lead_person') and exists (select 1 from public.crm_communication_links x join public.crm_communications m on m.id = x.communication_id where x.contact_id = l.contact_id and m.met is not null));   -- 085: about someone saved from a meeting: all of them is joined, or nothing is
+    if mt then perform public.met_join_take(l.contact_id, target); end if;   -- 085: taken without waiting; an archived record is refused
     update public.person_links set contact_id = target, matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where id = l.id;
     insert into public.crm_contact_methods (contact_id, kind, label, value, value_norm, is_primary, opted_out_at, bounced_at, source, got, found_where, found_on)
       select target, m.kind, m.label, m.value, m.value_norm, false, m.opted_out_at, m.bounced_at, m.source, m.got, m.found_where, m.found_on from public.crm_contact_methods m where m.contact_id = l.contact_id
@@ -255,8 +300,8 @@ begin
     elsif l.source = 'ql_listing' then update public.ql_listings set vendor_contact_id = target where id = l.source_id and vendor_contact_id is not distinct from l.contact_id;
     elsif l.source = 'prelisting' then update public.qa_answers set contact_id = target where source = 'questionnaire' and source_ref = l.source_id and contact_id is not distinct from l.contact_id;
     elsif l.source = 'ql_seller_lead' then update public.qa_answers set contact_id = target where source = 'quiet_list_seller_form' and source_ref = l.source_id and contact_id is not distinct from l.contact_id;
-    elsif l.source in ('lead', 'lead_person') then perform public.lead_person_join(case when l.source = 'lead' then l.source_id else (select x.lead_id from public.lead_people x where x.id = l.source_id) end, l.contact_id, target);   -- 061
-    elsif l.source = 'met' then perform public.met_person_join(l.source_id, l.contact_id, target);   -- 085
+    elsif l.source in ('lead', 'lead_person') and not mt then perform public.lead_person_join(case when l.source = 'lead' then l.source_id else (select x.lead_id from public.lead_people x where x.id = l.source_id) end, l.contact_id, target);   -- 061, 085: not mt
+    elsif mt then perform public.met_person_join(l.contact_id, target);   -- 085
     end if;
     if l.property_id is not null and l.role is not null then
       insert into public.crm_property_links (contact_id, property_id, role, is_current, started_on, source) values (target, l.property_id, l.role, true, current_date, l.source)
@@ -268,7 +313,7 @@ begin
     if not exists (select 1 from public.person_links where contact_id = l.contact_id) and not exists (select 1 from public.aml_files where contact_id = l.contact_id) then
       update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where contact_id = l.contact_id;
       update public.crm_contacts set archived_at = now(), status = 'archived', notes = concat_ws(E'\n', notes, 'Joined to another record by Tim on ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY')) where id = l.contact_id;
-      if l.source in ('met', 'lead', 'lead_person') then perform public.met_carry(l.contact_id, target); end if;   -- 085: how they met and their yes or no to emails, where the kept record has none
+      update public.person_links set doubt = case when contact_id <> target then doubt end, doubt_contact_id = case when contact_id <> target then target end, updated_at = now() where source = 'met' and doubt is not null and doubt_contact_id = l.contact_id;   -- 085: a meeting's question about the joined record asks about the kept one
     end if;
   else
     update public.person_links set matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where id = l.id;
@@ -285,11 +330,16 @@ AS $function$
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   return (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'name', coalesce(nullif(c.display_name, ''), c.legal_name, c.preferred_name, ''), 'legal_name', c.legal_name, 'preferred_name', c.preferred_name,
-      'relationship', c.relationship, 'temperature', c.temperature) order by lower(c.display_name), c.id), '[]'::jsonb)
+      'relationship', c.relationship, 'temperature', c.temperature)   -- 085
+      || case when coalesce(nullif(btrim(c.display_name), ''), nullif(btrim(c.legal_name), ''), nullif(btrim(c.preferred_name), '')) is null then jsonb_build_object('how', c.how_met, 'met_on', c.met_on,   -- 085: with no name, what he can know them by
+           'place', coalesce((select p.address from public.crm_property_links x join public.properties p on p.id = x.property_id where x.contact_id = c.id and x.is_current and p.address <> '' and not public.property_is_removed(p.id) order by x.created_at desc limit 1),   -- 085
+             (select m.met->>'place' from public.crm_communication_links x join public.crm_communications m on m.id = x.communication_id where x.contact_id = c.id and m.met->>'place' <> '' order by m.occurred_at desc limit 1)),   -- 085
+           'number', (select m.value from public.crm_contact_methods m where m.contact_id = c.id order by (m.kind in ('mobile', 'phone')) desc, m.is_primary desc, m.created_at limit 1)) else '{}'::jsonb end   -- 085
+      order by lower(c.display_name), c.id), '[]'::jsonb)   -- 085
     from public.crm_contacts c
    where c.archived_at is null and c.relationship <> 'lead'
      and (c.lead_source = 'lead' or exists (select 1 from public.leads l where l.contact_id = c.id)
-          or exists (select 1 from public.crm_property_links x where x.contact_id = c.id and x.source = 'lead')
+          or exists (select 1 from public.crm_property_links x where x.contact_id = c.id and x.source = 'lead')   -- 085
           or exists (select 1 from public.person_links x where x.contact_id = c.id and x.source = 'met'))   -- 085: saved from a meeting
      and not (exists (select 1 from public.person_links x where x.contact_id = c.id)
               and not exists (select 1 from public.person_links x where x.contact_id = c.id and (x.property_id is null or not public.property_is_removed(x.property_id)))));
@@ -312,7 +362,7 @@ begin
     when 'offer_signer' then 'They are on an offer, so they stay' when 'prelisting' then 'They are on a Questions before we meet, so they stay' when 'lawyer_link' then 'They are a lawyer on a file, so they stay'
     else 'They are on The Quiet List, so they stay' end; end if;
   if exists (select 1 from public.property_people x where x.contact_id = c.id) then raise exception 'They are on a property file, so they stay'; end if;
-  if exists (select 1 from public.crm_property_links x join public.properties pr on pr.id = x.property_id where x.contact_id = c.id and x.is_current and not pr.profile_only
+  if exists (select 1 from public.crm_property_links x join public.properties pr on pr.id = x.property_id where x.contact_id = c.id and x.is_current and not pr.profile_only   -- 085
     and not (x.role = 'occupier' and x.source = 'met')) then raise exception 'They are on a property file, so they stay'; end if;   -- 085: living at an address is not being on its file
   if exists (select 1 from public.aml_files x where x.contact_id = c.id) then raise exception 'They have an AML file, so they stay'; end if;
   if exists (select 1 from public.leads l where l.status = 'open' and l.became_file_at is null and (l.contact_id = c.id or l.id in (select lp.lead_id from public.lead_people lp where lp.contact_id = c.id))) then
@@ -324,28 +374,41 @@ end $function$;
 
 create function public.met_consent(p_contact uuid, p_other uuid, p_how text, p_on date) returns text
 language plpgsql security definer set search_path = public as $$
-declare cur text;
+declare cur text; nm text;
 begin
-  select marketing_consent into cur from public.crm_contacts where id = p_contact;
-  if cur = 'opted_out' or exists (select 1 from public.crm_contacts c where c.id = p_other and c.marketing_consent = 'opted_out')
-     or exists (select 1 from public.crm_contact_methods a join public.crm_contact_methods b on b.value_norm = a.value_norm and b.contact_id <> a.contact_id and b.kind in ('mobile', 'phone')
-                  join public.crm_contacts c on c.id = b.contact_id and c.marketing_consent = 'opted_out'
-                 where a.contact_id = p_contact and a.kind in ('mobile', 'phone') and coalesce(a.value_norm, '') <> '') then return 'kept_out'; end if;
+  if public.met_no(p_contact) then return 'kept_out'; end if;
+  select marketing_consent, public.norm_name(coalesce(nullif(display_name, ''), legal_name, preferred_name, '')) into cur, nm from public.crm_contacts where id = p_contact;
   if cur = 'opted_in' then return 'already'; end if;
+  if exists (select 1 from public.crm_contacts c where c.id <> p_contact and public.met_no(c.id) and (c.id = p_other
+       or (c.archived_at is null and nm <> '' and nm in (public.norm_name(c.display_name), public.norm_name(c.legal_name), public.norm_name(c.preferred_name)))
+       or exists (select 1 from public.crm_contact_methods a join public.crm_contact_methods b on b.contact_id = c.id and b.value_norm = a.value_norm and (b.kind = a.kind or (a.kind in ('mobile', 'phone') and b.kind in ('mobile', 'phone')))
+                   where a.contact_id = p_contact and a.kind in ('mobile', 'phone', 'email', 'social') and a.value_norm <> ''))) then return 'kept_out'; end if;
   perform public.agent_contact_save(p_contact, jsonb_build_object('consent', jsonb_build_object('state', 'opted_in',
     'how', case when lower(p_how) in ('door knock', 'open home', 'event') then 'Said yes in person' else left('Said yes: ' || p_how, 200) end, 'on', p_on::text)));
   return 'yes';
+end $$;
+
+create function public.met_name_here(p_name text, p_property uuid, p_phone text, out holder uuid, out other uuid)
+language plpgsql security definer set search_path = public as $$
+declare nm text := public.norm_name(p_name); ph text := public.crm_norm_value('phone', p_phone); c record;
+begin
+  if nm = '' or p_property is null or ph = '' or public.person_joint(p_name) then return; end if;
+  perform pg_advisory_xact_lock(hashtext('lw0-person:' || p_property::text || ':' || nm));
+  select ct.id, exists (select 1 from public.crm_contact_methods m where m.contact_id = ct.id and m.kind in ('mobile', 'phone') and m.value_norm = ph) as has into c
+    from public.crm_contacts ct where ct.archived_at is null and nm in (public.norm_name(ct.legal_name), public.norm_name(ct.display_name))
+     and exists (select 1 from public.person_links l where l.contact_id = ct.id and l.property_id = p_property) order by 2 desc, ct.created_at, ct.id limit 1;
+  if c.has then holder := c.id; else other := c.id; end if;
 end $$;
 
 create function public.met_answer(p_touch uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('id', m.id, 'contact_id', x.contact_id, 'lead_id', x.lead_id, 'property_id', x.property_id, 'address', nullif(p.address, ''),
       'file', p.id is not null and not coalesce(p.profile_only, false), 'name', coalesce(nullif(c.display_name, ''), c.legal_name, c.preferred_name, ''), 'met', m.met,
-      'doubt', d.doubt, 'doubt_contact', d.doubt_contact_id)
+      'doubt', d.doubt, 'doubt_contact', d.doubt_contact_id) || coalesce(m.met_said, '{}'::jsonb)
     from public.crm_communications m
     left join lateral (select y.* from public.crm_communication_links y where y.communication_id = m.id order by (y.contact_id is not null) desc, y.created_at limit 1) x on true
     left join public.crm_contacts c on c.id = x.contact_id left join public.properties p on p.id = x.property_id
-    left join lateral (select z.doubt, z.doubt_contact_id from public.person_links z where z.doubt is not null and ((z.source = 'met' and z.source_id = m.id) or (z.source = 'lead' and z.source_id = x.lead_id)) limit 1) d on true
+    left join lateral (select z.doubt, z.doubt_contact_id from public.person_links z where z.doubt is not null and not exists (select 1 from public.crm_contacts o where o.id = z.doubt_contact_id and o.archived_at is not null) and ((z.source = 'met' and z.source_id = m.id) or (z.source = 'lead' and z.source_id = x.lead_id)) limit 1) d on true
    where m.id = p_touch;
 $$;
 
@@ -354,7 +417,7 @@ language plpgsql security definer set search_path = public as $$
 declare ck text := nullif(btrim(coalesce(p->>'client_key', '')), ''); tid uuid; ts timestamptz := now(); d date;
   how text; who text; nm text; ph text; nt text; ad text; pl text; rk text; rn text; sit text[] := '{}'; t text; v text; hk text; ch text; dir text;
   might boolean; owns boolean; pid uuid; lid uuid; cid uuid; mb text; dbt text; dc uuid; r jsonb; isnew boolean := false; c public.crm_contacts; ex public.crm_property_links; lk uuid; ob jsonb;
-  hn text; cons text; pot boolean := false; kf boolean := false; clash text;
+  hn text; cons text; pot boolean := false; kf boolean := false; clash text; oth uuid; said jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if jsonb_typeof(p) is distinct from 'object' then raise exception 'Nothing to save'; end if;
@@ -401,12 +464,27 @@ begin
   hn := left(concat_ws(', ', case when lower(how) in ('portal enquiry', 'someone told me') or hk = 'other' then how end, nullif(rn, '')), 200);
 
   if might then
+    if nm <> '' and ph <> '' then
+      if pid is null and length(ad) >= 3 then
+        perform pg_advisory_xact_lock(hashtext('lw1-address:' || lower(ad)));   -- the address, then the name: the order everyone else's save takes them
+        select o.id into pid from public.properties o where lower(public.lead_addr(o.address)) = lower(ad) order by o.created_at limit 1;
+      end if;
+      select x.holder, x.other into cid, oth from public.met_name_here(nm, pid, ph) x;
+      if cid is not null then kf := exists (select 1 from public.crm_contact_methods x where x.contact_id = cid and x.got = 'found' and x.kind in ('mobile', 'phone') and x.value_norm = public.crm_norm_value('phone', ph)); end if;
+    end if;
     r := public.agent_lead_create(jsonb_strip_nulls(jsonb_build_object('kind', 'seller', 'place', pl, 'address', ad, 'property_id', p->>'property_id', 'different', p->'different',
-      'came_from', left(concat_ws(', ', how, nullif(rn, '')), 200), 'source', hk, 'notes', nt, 'name', nm, 'phone', ph, 'phone_got', 'given', 'client_key', ck)));
-    lid := (r->>'id')::uuid; pid := (r->>'property_id')::uuid; kf := coalesce((r->'person'->>'kept_found')::boolean, false);
+      'came_from', left(concat_ws(', ', how, nullif(rn, '')), 200), 'source', hk, 'notes', nt, 'contact_id', cid, 'name', case when oth is null then nm end, 'phone', case when oth is null then ph end, 'phone_got', 'given', 'client_key', ck)));
+    lid := (r->>'id')::uuid; pid := (r->>'property_id')::uuid; kf := kf or coalesce((r->'person'->>'kept_found')::boolean, false);
     if r->'person'->>'contact_id' is null then
-      insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, relationship) values ('person', '', 'lead', 'unknown', 'lead') returning id into cid;
+      insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, relationship) values ('person', case when oth is null then '' else nm end, 'lead', 'unknown', 'lead') returning id into cid;
       perform public.agent_lead_person(lid, jsonb_build_object('as', 'main', 'contact_id', cid)); isnew := true;
+      if oth is not null then
+        perform public.lead_method(cid, 'phone', ph, null, 'given', null, null);
+        select x.contact_id, x.words into dc, dbt from public.lead_possible_same(cid) x;
+        if dbt is null or dbt not like 'Same name and the same %' then dc := oth; dbt := null; end if;
+        dbt := coalesce(dbt, 'Same name at the same address as ' || (select coalesce(nullif(display_name, ''), legal_name, preferred_name, '') from public.crm_contacts where id = oth) || ', already on record, but this number is not one of theirs. Check whether they are the same person.');
+        update public.person_links set matched_by = 'new', doubt = dbt, doubt_contact_id = dc, updated_at = now() where source = 'lead' and source_id = lid;
+      end if;
     else
       cid := (r->'person'->>'contact_id')::uuid; isnew := r->'person'->>'matched_by' = 'new'; dbt := r->'person'->>'doubt'; dc := (r->'person'->>'doubt_contact')::uuid;
     end if;
@@ -422,7 +500,12 @@ begin
     if pid is not null and public.property_is_removed(pid) then raise exception 'That address is a property file in Removed. Bring it back first'; end if;
     if nm <> '' then
       for i in 1 .. 2 loop
-        select x.contact_id, x.matched_by, x.doubt, x.doubt_contact into cid, mb, dbt, dc from public.person_find(nm, null, null, pid, true, 'met') x;
+        select x.holder, x.other into cid, oth from public.met_name_here(nm, pid, ph) x; mb := 'name'; dbt := null; dc := null;
+        if cid is null and oth is not null then   -- the number typed is not one of theirs: someone new, and a question below
+          insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', nm, 'met', 'unknown') returning id into cid; mb := 'new';
+        elsif cid is null then
+          select x.contact_id, x.matched_by, x.doubt, x.doubt_contact into cid, mb, dbt, dc from public.person_find(nm, null, null, pid, true, 'met') x;
+        end if;
         isnew := mb = 'new';
         perform public.contact_take(cid, false);
         exit when exists (select 1 from public.crm_contacts where id = cid and archived_at is null);
@@ -436,6 +519,9 @@ begin
       perform public.lead_method(cid, 'phone', ph, null, 'given', null, null);
     end if;
     if isnew and dbt is null then select x.contact_id, x.words into dc, dbt from public.lead_possible_same(cid) x; end if;
+    if oth is not null and isnew and (dbt is null or dbt not like 'Same name and the same %') then
+      dc := oth; dbt := 'Same name at the same address as ' || (select coalesce(nullif(display_name, ''), legal_name, preferred_name, '') from public.crm_contacts where id = oth) || ', already on record, but this number is not one of theirs. Check whether they are the same person.';
+    end if;
   end if;
 
   insert into public.crm_communications (channel, direction, occurred_at, summary, source, client_key, met)
@@ -479,7 +565,9 @@ begin
   if pot then perform public.agent_person_tag(cid, 'Potential seller', true); end if;
   if exists (select 1 from unnest(sit) z where lower(z) = 'happy to get updates') then cons := public.met_consent(cid, dc, how, d); end if;
 
-  return public.met_answer(tid) || jsonb_build_object('already_saved', false, 'consent', cons, 'potential_seller', pot, 'kept_found', kf, 'new_person', isnew);
+  said := jsonb_build_object('consent', cons, 'potential_seller', pot, 'kept_found', kf, 'new_person', isnew, 'onto', case when not isnew then (select coalesce(nullif(btrim(x.legal_name), ''), nullif(btrim(x.display_name), ''), x.preferred_name, '') from public.crm_contacts x where x.id = cid) end);
+  update public.crm_communications set met_said = said where id = tid;
+  return public.met_answer(tid) || jsonb_build_object('already_saved', false);
   exception when unique_violation then
     if ck is not null then select id into tid from public.crm_communications where client_key = ck; end if;
     if ck is null or tid is null then raise; end if;
@@ -512,8 +600,12 @@ language plpgsql security definer set search_path = public as $$
 declare m public.crm_communications;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
-  update public.crm_communications set met_tidied_at = case when coalesce(p_on, true) then coalesce(met_tidied_at, now()) end where id = p_touch and met is not null returning * into m;
+  select * into m from public.crm_communications where id = p_touch and met is not null;
   if m.id is null then raise exception 'Not found'; end if;
+  update public.crm_communications c set met_tidied_at = case when coalesce(p_on, true) then now() end
+   where c.met is not null and (c.id = m.id or exists (select 1 from public.crm_communication_links x join public.crm_communication_links y on y.contact_id = x.contact_id where x.communication_id = m.id and y.communication_id = c.id))
+     and case when coalesce(p_on, true) then c.met_tidied_at is null else c.id = m.id or c.met_tidied_at = m.met_tidied_at end;
+  select * into m from public.crm_communications where id = p_touch;
   return jsonb_build_object('id', m.id, 'tidied_at', m.met_tidied_at);
 end $$;
 
@@ -558,7 +650,7 @@ begin
       'place', coalesce(nullif(p.address, ''), m.met->>'place', '')) order by m.occurred_at desc), '[]'::jsonb)
     from public.person_links x join public.crm_communications m on m.id = x.source_id join public.crm_contacts c on c.id = x.contact_id and c.archived_at is null
     left join public.crm_contacts o on o.id = x.doubt_contact_id left join public.properties p on p.id = x.property_id
-   where x.source = 'met' and x.doubt is not null and (p_contact is null or p_contact in (x.contact_id, x.doubt_contact_id)));
+   where x.source = 'met' and x.doubt is not null and o.archived_at is null and (p_contact is null or p_contact in (x.contact_id, x.doubt_contact_id)));
 end $$;
 
 create function public.agent_met_about(p_contact uuid) returns jsonb
@@ -576,10 +668,10 @@ revoke all on function public.agent_tap_hide(text, text, boolean), public.agent_
   public.agent_met_tidied(uuid, boolean), public.agent_met_doubts(uuid), public.agent_met_about(uuid) from public, anon;
 grant execute on function public.agent_tap_hide(text, text, boolean), public.agent_tap_rename(text, text, text), public.agent_met_save(jsonb), public.agent_met_add(uuid, jsonb), public.agent_met_tidy(),
   public.agent_met_tidied(uuid, boolean), public.agent_met_doubts(uuid), public.agent_met_about(uuid) to authenticated;
-revoke all on function public.met_carry(uuid, uuid), public.met_person_join(uuid, uuid, uuid), public.met_consent(uuid, uuid, text, date), public.met_answer(uuid) from public, anon, authenticated;$mig$;
+revoke all on function public.met_no(uuid), public.met_name_here(text, uuid, text), public.met_carry(uuid, uuid), public.met_join_take(uuid, uuid), public.met_person_join(uuid, uuid), public.met_consent(uuid, uuid, text, date), public.met_answer(uuid) from public, anon, authenticated;$mig$;
 
   -- ── applying it changes nothing stored, and no other function, trigger or policy ──
-  if coalesce(((select md5(coalesce(string_agg((to_jsonb(q) - 'client_key' - 'met' - 'met_tidied_at')::text, '|' order by q.id), '')) from public.crm_communications q) = comm_before), false) then out := out || 'no touch changed; '; good := good + 1; else bad := bad + 1; out := out || 'NO TOUCH CHANGED IS WRONG; '; end if;
+  if coalesce(((select md5(coalesce(string_agg((to_jsonb(q) - 'client_key' - 'met' - 'met_said' - 'met_tidied_at')::text, '|' order by q.id), '')) from public.crm_communications q) = comm_before), false) then out := out || 'no touch changed; '; good := good + 1; else bad := bad + 1; out := out || 'NO TOUCH CHANGED IS WRONG; '; end if;
   if coalesce(((select md5(coalesce(string_agg((to_jsonb(q) - 'hidden')::text, '|' order by q.id), '')) from public.tap_list_extras q) = tap_before and not exists (select 1 from public.tap_list_extras where hidden)), false) then out := out || 'no chip changed, none hidden; '; good := good + 1; else bad := bad + 1; out := out || 'NO CHIP CHANGED, NONE HIDDEN IS WRONG; '; end if;
   if coalesce(((select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) from public.crm_contacts q) = con_before), false) then out := out || 'no person changed; '; good := good + 1; else bad := bad + 1; out := out || 'NO PERSON CHANGED IS WRONG; '; end if;
   if coalesce(((select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) from public.person_links q) = link_before), false) then out := out || 'no person link changed; '; good := good + 1; else bad := bad + 1; out := out || 'NO PERSON LINK CHANGED IS WRONG; '; end if;
@@ -671,8 +763,8 @@ revoke all on function public.met_carry(uuid, uuid), public.met_person_join(uuid
   r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rbdiff","address":"14 Rbchip St, Rbvale","different":true}');
   if coalesce(((select count(*) from public.properties) = pr_n + 2), false) then out := out || 'a different property when he says so; '; good := good + 1; else bad := bad + 1; out := out || 'A DIFFERENT PROPERTY WHEN HE SAYS SO IS WRONG; '; end if;
   -- the same name at the same address is the same person, and nothing about them is changed but what is new
-  r := public.agent_met_save(jsonb_build_object('how', 'Phone call', 'who', 'Just met', 'name', 'rbpat', 'phone', '03 000 0702', 'address', '14 Rbchip Street, Rbvale'));
-  if coalesce((r->>'contact_id' = pat::text and not (r->>'new_person')::boolean and (select count(*) = 2 from public.crm_contact_methods where contact_id = pat)), false) then out := out || 'met again at the same address: the same person, the new number added; '; good := good + 1; else bad := bad + 1; out := out || 'MET AGAIN AT THE SAME ADDRESS: THE SAME PERSON, THE NEW NUMBER ADDED IS WRONG; '; end if;
+  r := public.agent_met_save(jsonb_build_object('how', 'Phone call', 'who', 'Just met', 'name', 'rbpat', 'phone', '+64 21 000 0701', 'address', '14 Rbchip Street, Rbvale'));
+  if coalesce((r->>'contact_id' = pat::text and not (r->>'new_person')::boolean and r->>'onto' = 'Rbpat' and (select count(*) = 1 from public.crm_contact_methods where contact_id = pat)), false) then out := out || 'met again at the same address with their own number: the same person; '; good := good + 1; else bad := bad + 1; out := out || 'MET AGAIN AT THE SAME ADDRESS WITH THEIR OWN NUMBER: THE SAME PERSON IS WRONG; '; end if;
   if coalesce(((select how_met = 'door_knocking' from public.crm_contacts where id = pat) and (select channel = 'call' from public.crm_communications where id = (r->>'id')::uuid)), false) then out := out || 'how they met stays the first; '; good := good + 1; else bad := bad + 1; out := out || 'HOW THEY MET STAYS THE FIRST IS WRONG; '; end if;
   if coalesce(((select is_current from public.crm_property_links where contact_id = pat and role = 'owner') and not exists (select 1 from public.crm_property_links where contact_id = pat and role = 'occupier')), false) then out := out || 'still the owner, not turned into someone living there; '; good := good + 1; else bad := bad + 1; out := out || 'STILL THE OWNER, NOT TURNED INTO SOMEONE LIVING THERE IS WRONG; '; end if;
 
@@ -738,7 +830,7 @@ revoke all on function public.met_carry(uuid, uuid), public.met_person_join(uuid
   if coalesce(((select archived_at is not null from public.crm_contacts where id = pat2) and (select contact_id = c1 from public.leads where id = (r->>'lead_id')::uuid) and (select contact_id = c1 from public.crm_communication_links where communication_id = (r->>'id')::uuid) and exists (select 1 from public.crm_contact_tags c join public.crm_tags k on k.id = c.tag_id where c.contact_id = c1 and k.name = 'Downsizing')), false) then out := out || 'its lead, touch and chips joined; '; good := good + 1; else bad := bad + 1; out := out || 'ITS LEAD, TOUCH AND CHIPS JOINED IS WRONG; '; end if;
 
   -- ── 8. an earlier no is never overwritten ──
-  perform public.agent_contact_save(jo, '{"consent":{"state":"opted_out","how":"Rb asked to stop"}}');
+  perform public.lead_method(jo, 'phone', '021 000 0704', null, 'given', null, null); perform public.agent_contact_save(jo, '{"consent":{"state":"opted_out","how":"Rb asked to stop"}}');
   r := public.agent_met_save(jsonb_build_object('how', 'Door knock', 'who', 'Neighbour', 'sit', jsonb_build_array('Happy to get updates'), 'name', 'Rbjo', 'property_id', pid, 'phone', '021 000 0704'));
   if coalesce((r->>'contact_id' = jo::text and r->>'consent' = 'kept_out' and (select marketing_consent = 'opted_out' from public.crm_contacts where id = jo)), false) then out := out || 'their own no stands, and the answer says so; '; good := good + 1; else bad := bad + 1; out := out || 'THEIR OWN NO STANDS, AND THE ANSWER SAYS SO IS WRONG; '; end if;
   r := public.agent_met_save('{"how":"Event","who":"Just met","sit":["Happy to get updates"],"name":"Rbother","phone":"021 000 0704"}');
@@ -777,6 +869,160 @@ revoke all on function public.met_carry(uuid, uuid), public.met_person_join(uuid
   if coalesce(((r->>'file')::boolean and (select not profile_only from public.properties where id = fpid) and not exists (select 1 from public.property_people where property_id = fpid)), false) then out := out || 'met at a property file: the file is left as it is; '; good := good + 1; else bad := bad + 1; out := out || 'MET AT A PROPERTY FILE: THE FILE IS LEFT AS IT IS IS WRONG; '; end if;
   perform public.agent_person_archive(c3);
   if coalesce(((select archived_at is not null from public.crm_contacts where id = c3)), false) then out := out || 'living at a file''s address doesn''t stop archiving; '; good := good + 1; else bad := bad + 1; out := out || 'LIVING AT A FILE''S ADDRESS DOESN''T STOP ARCHIVING IS WRONG; '; end if;
+
+  -- ══ review 1 (25 December 2026): first names only, as he types them at a door ══
+  -- ── R1. saved with no name: People knows them by their address, their number or how they met ──
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","sit":["Call back"],"address":"30 Rbchip Street, Rbvale","phone":"021 000 0730"}'); a1 := (r->>'contact_id')::uuid;
+  select q into j from jsonb_array_elements(public.agent_people()) q where q->>'id' = a1::text;
+  if coalesce((j->>'name' = '' and j->>'place' = '30 Rbchip Street, Rbvale' and j->>'number' = '021 000 0730' and j->>'how' = 'door_knocking' and j->>'met_on' = today::text), false) then out := out || 'r1 no name: on people with the address, the number and how they met; '; good := good + 1; else bad := bad + 1; out := out || 'R1 NO NAME: ON PEOPLE WITH THE ADDRESS, THE NUMBER AND HOW THEY MET IS WRONG; '; end if;
+  r := public.agent_met_save('{"how":"Event","who":"Just met","note":"Rb red hat"}');
+  select q into j from jsonb_array_elements(public.agent_people()) q where q->>'id' = r->>'contact_id';
+  if coalesce((j ? 'place' and j->>'place' is null and j->>'number' is null and j->>'how' = 'event'), false) then out := out || 'r1 no name, address or number: how they met; '; good := good + 1; else bad := bad + 1; out := out || 'R1 NO NAME, ADDRESS OR NUMBER: HOW THEY MET IS WRONG; '; end if;
+  r := public.agent_met_save('{"how":"Event","who":"Just met","place":"Rbvale"}');
+  if coalesce(((select q->>'place' = 'Rbvale' from jsonb_array_elements(public.agent_people()) q where q->>'id' = r->>'contact_id')), false) then out := out || 'r1 only a suburb: the suburb; '; good := good + 1; else bad := bad + 1; out := out || 'R1 ONLY A SUBURB: THE SUBURB IS WRONG; '; end if;
+  if coalesce(((select not (q ? 'place') and not (q ? 'number') from jsonb_array_elements(public.agent_people()) q where q->>'id' = pat::text)), false) then out := out || 'r1 anyone with a name is listed as before; '; good := good + 1; else bad := bad + 1; out := out || 'R1 ANYONE WITH A NAME IS LISTED AS BEFORE IS WRONG; '; end if;
+
+  -- ── R2. a first name already at that address, with a number that is not theirs ──
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rvsam","phone":"021 000 0731","address":"31 Rbchip Street, Rbvale"}'); a1 := (r->>'contact_id')::uuid;
+  if coalesce(((r->>'new_person')::boolean and r->>'onto' is null), false) then out := out || 'r2 the first rvsam is new; '; good := good + 1; else bad := bad + 1; out := out || 'R2 THE FIRST RVSAM IS NEW IS WRONG; '; end if;
+  r := public.agent_met_save('{"client_key":"rb-r2-key-0001","how":"Door knock","who":"Buyer","name":"Rvsam","phone":"027 000 0732","address":"31 Rbchip Street, Rbvale"}'); a2 := (r->>'contact_id')::uuid;
+  if coalesce((a2 <> a1 and (r->>'new_person')::boolean and r->>'doubt_contact' = a1::text and r->>'doubt' like 'Same name at the same address as Rvsam%this number is not one of theirs%'), false) then out := out || 'r2 another number: a new person, and a question; '; good := good + 1; else bad := bad + 1; out := out || 'R2 ANOTHER NUMBER: A NEW PERSON, AND A QUESTION IS WRONG; '; end if;
+  if coalesce(((select count(*) = 1 and min(value) = '021 000 0731' from public.crm_contact_methods where contact_id = a1) and exists (select 1 from jsonb_array_elements(public.agent_met_doubts()) q where q->>'contact_id' = a2::text and q->>'other_id' = a1::text)), false) then out := out || 'r2 the record he had is untouched, and home asks; '; good := good + 1; else bad := bad + 1; out := out || 'R2 THE RECORD HE HAD IS UNTOUCHED, AND HOME ASKS IS WRONG; '; end if;
+  r := public.agent_met_save('{"client_key":"rb-r2-key-0002","how":"Phone call","who":"Neighbour","name":"rvsam","phone":"+64 27 000 0732","address":"31 Rbchip Street, Rbvale"}');
+  if coalesce((r->>'contact_id' = a2::text and not (r->>'new_person')::boolean and r->>'onto' = 'Rvsam'), false) then out := out || 'r2 the number says which of the two, and the answer names the record; '; good := good + 1; else bad := bad + 1; out := out || 'R2 THE NUMBER SAYS WHICH OF THE TWO, AND THE ANSWER NAMES THE RECORD IS WRONG; '; end if;
+  r := public.agent_met_save('{"client_key":"rb-r2-key-0002"}');
+  if coalesce(((r->>'already_saved')::boolean and r->>'onto' = 'Rvsam' and not (r->>'new_person')::boolean), false) then out := out || 'r2 sent again: the same things said; '; good := good + 1; else bad := bad + 1; out := out || 'R2 SENT AGAIN: THE SAME THINGS SAID IS WRONG; '; end if;
+  -- one who had no number at all: his typed number is not one of theirs either
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rvlou","address":"32 Rbchip Street, Rbvale"}'); a1 := (r->>'contact_id')::uuid;
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rvlou","address":"32 Rbchip Street, Rbvale"}');
+  if coalesce((r->>'contact_id' = a1::text and r->>'onto' = 'Rvlou'), false) then out := out || 'r2 no number typed: the same person, by name; '; good := good + 1; else bad := bad + 1; out := out || 'R2 NO NUMBER TYPED: THE SAME PERSON, BY NAME IS WRONG; '; end if;
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rvlou","phone":"021 000 0733","address":"32 Rbchip Street, Rbvale"}');
+  if coalesce((r->>'contact_id' <> a1::text and r->>'doubt_contact' = a1::text), false) then out := out || 'r2 they had no number: asked, not joined; '; good := good + 1; else bad := bad + 1; out := out || 'R2 THEY HAD NO NUMBER: ASKED, NOT JOINED IS WRONG; '; end if;
+  -- the same for Might sell, by agent_met_save's own rule; quick capture itself stays as it is
+  r := public.agent_met_save('{"how":"Door knock","who":"Might sell","name":"Rvsam","phone":"022 000 0734","address":"31 Rbchip Street, Rbvale"}'); a3 := (r->>'contact_id')::uuid;
+  if coalesce((a3 not in (a1, a2) and (r->>'new_person')::boolean and r->>'doubt' like 'Same name at the same address as Rvsam%' and (select contact_id = a3 and doubt is not null and role = 'owner' from public.person_links where source = 'lead' and source_id = (r->>'lead_id')::uuid)
+    and (select display_name = 'Rvsam' and relationship = 'lead' from public.crm_contacts where id = a3) and (select count(*) = 1 and min(value) = '022 000 0734' from public.crm_contact_methods where contact_id = a3)), false) then out := out || 'r2 might sell: a new person on the lead, with the question on the lead; '; good := good + 1; else bad := bad + 1; out := out || 'R2 MIGHT SELL: A NEW PERSON ON THE LEAD, WITH THE QUESTION ON THE LEAD IS WRONG; '; end if;
+  r := public.agent_met_save('{"how":"Phone call","who":"Might sell","name":"Rvsam","phone":"027 000 0732","address":"31 Rbchip Street, Rbvale"}');
+  if coalesce((r->>'contact_id' = a2::text and r->>'onto' = 'Rvsam' and (select contact_id = a2 from public.leads where id = (r->>'lead_id')::uuid)), false) then out := out || 'r2 might sell with their own number: on their record; '; good := good + 1; else bad := bad + 1; out := out || 'R2 MIGHT SELL WITH THEIR OWN NUMBER: ON THEIR RECORD IS WRONG; '; end if;
+  j := public.agent_lead_create('{"kind":"seller","address":"32 Rbchip Street, Rbvale","name":"Rvlou","phone":"021 000 0735"}');
+  if coalesce((j->'person'->>'matched_by' = 'name'), false) then out := out || 'r2 quick capture joins by name as it always has; '; good := good + 1; else bad := bad + 1; out := out || 'R2 QUICK CAPTURE JOINS BY NAME AS IT ALWAYS HAS IS WRONG; '; end if;
+
+  -- ── R3. same person: all of them, or nothing ──
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvlead","phone":"021 000 0736"}'); a1 := (r->>'contact_id')::uuid;
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvlead","phone":"021 000 0736"}'); a2 := (r->>'contact_id')::uuid;
+  select id into lk from public.person_links where source = 'met' and source_id = (r->>'id')::uuid;
+  j := public.agent_lead_create(jsonb_build_object('kind', 'seller', 'contact_id', a2, 'place', 'Rbvale one')); j2 := public.agent_lead_create(jsonb_build_object('kind', 'buyer', 'contact_id', a2, 'place', 'Rbvale two'));
+  perform public.agent_contact_save(a1, '{"consent":{"state":"opted_in","how":"Rb asked"}}'); perform public.agent_contact_save(a2, '{"consent":{"state":"opted_out","how":"Rb asked to stop"},"notes":"Rb said once"}');
+  perform public.agent_person_link_resolve(lk, true);
+  if coalesce(((select archived_at is not null and custom->>'joined_to' = a1::text from public.crm_contacts where id = a2) and not exists (select 1 from public.person_links where contact_id = a2) and not exists (select 1 from public.lead_people where contact_id = a2)), false) then out := out || 'r3 joined after two leads were started: one person; '; good := good + 1; else bad := bad + 1; out := out || 'R3 JOINED AFTER TWO LEADS WERE STARTED: ONE PERSON IS WRONG; '; end if;
+  if coalesce(((select count(*) = 2 from public.leads where id in ((j->>'id')::uuid, (j2->>'id')::uuid) and contact_id = a1) and (select count(*) = 2 from public.lead_people where contact_id = a1)), false) then out := out || 'r3 both leads went across; '; good := good + 1; else bad := bad + 1; out := out || 'R3 BOTH LEADS WENT ACROSS IS WRONG; '; end if;
+  if coalesce(((select marketing_consent = 'opted_out' and (length(notes) - length(replace(notes, 'Rb said once', ''))) = length('Rb said once') from public.crm_contacts where id = a1)), false) then out := out || 'r3 their no went across, over a yes, and their notes once; '; good := good + 1; else bad := bad + 1; out := out || 'R3 THEIR NO WENT ACROSS, OVER A YES, AND THEIR NOTES ONCE IS WRONG; '; end if;
+  -- another meeting's question about somebody else, and a way to reach them ticked opted out, and do not contact
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvkit","phone":"021 000 0737"}'); a1 := (r->>'contact_id')::uuid;
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvnel","phone":"021 000 0738"}'); a3 := (r->>'contact_id')::uuid;
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rvkit","phone":"021 000 0737","address":"33 Rbchip Street, Rbvale"}'); a2 := (r->>'contact_id')::uuid;
+  select id into lk from public.person_links where source = 'met' and source_id = (r->>'id')::uuid;
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rvkit","address":"33 Rbchip Street, Rbvale"}');
+  update public.person_links set doubt = 'Rb same number', doubt_contact_id = a3 where source = 'met' and source_id = (r->>'id')::uuid;
+  update public.crm_contact_methods set opted_out_at = now() where contact_id = a2; update public.crm_contacts set status = 'do_not_contact' where id = a2;
+  perform public.agent_person_link_resolve(lk, true);
+  if coalesce(((select archived_at is not null from public.crm_contacts where id = a2) and (select contact_id = a1 and doubt_contact_id = a3 and doubt is not null from public.person_links where source = 'met' and source_id = (r->>'id')::uuid)), false) then out := out || 'r3 a question about somebody else goes with them, and still waits; '; good := good + 1; else bad := bad + 1; out := out || 'R3 A QUESTION ABOUT SOMEBODY ELSE GOES WITH THEM, AND STILL WAITS IS WRONG; '; end if;
+  if coalesce(((select status = 'do_not_contact' from public.crm_contacts where id = a1) and (select count(*) = 1 and bool_and(opted_out_at is not null) from public.crm_contact_methods where contact_id = a1)), false) then out := out || 'r3 a number opted out and do not contact go across; '; good := good + 1; else bad := bad + 1; out := out || 'R3 A NUMBER OPTED OUT AND DO NOT CONTACT GO ACROSS IS WRONG; '; end if;
+  -- something that has to stay on the newer record: nothing changes, and it says why
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvfil","phone":"021 000 0739"}'); a1 := (r->>'contact_id')::uuid;
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvfil","phone":"021 000 0739"}'); a2 := (r->>'contact_id')::uuid;
+  select id into lk from public.person_links where source = 'met' and source_id = (r->>'id')::uuid;
+  j := public.agent_lead_create(jsonb_build_object('kind', 'buyer', 'contact_id', a2, 'place', 'Rbvale three'));
+  insert into public.person_links (contact_id, source, source_id, property_id, role, matched_by) values (a2, 'property_people', gen_random_uuid(), fpid, 'owner', 'new');
+  begin perform public.agent_person_link_resolve(lk, true); bad := bad + 1; out := out || 'R3 THE NEWER RECORD ON A PROPERTY FILE WAS ALLOWED; '; exception when others then if position('on a property file, so the two can''t be joined' in sqlerrm) > 0 then out := out || 'r3 the newer record on a property file: refused; '; good := good + 1; else bad := bad + 1; out := out || 'R3 THE NEWER RECORD ON A PROPERTY FILE FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
+  if coalesce(((select doubt is not null and contact_id = a2 and doubt_contact_id = a1 from public.person_links where id = lk) and (select contact_id = a2 from public.leads where id = (j->>'id')::uuid) and (select archived_at is null from public.crm_contacts where id = a2)
+    and (select count(*) = 1 from public.crm_contact_methods where contact_id = a1)), false) then out := out || 'r3 nothing moved, and the question stays; '; good := good + 1; else bad := bad + 1; out := out || 'R3 NOTHING MOVED, AND THE QUESTION STAYS IS WRONG; '; end if;
+  -- a Might sell's own question, with a second meeting on the new record: finished too
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvmia","phone":"021 000 0740"}'); a1 := (r->>'contact_id')::uuid;
+  r := public.agent_met_save('{"how":"Door knock","who":"Might sell","name":"Rvmia","phone":"021 000 0740","address":"34 Rbchip Street, Rbvale"}'); a2 := (r->>'contact_id')::uuid;
+  perform public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rvmia","address":"34 Rbchip Street, Rbvale"}');
+  select id into lk from public.person_links where source = 'lead' and source_id = (r->>'lead_id')::uuid; perform public.agent_person_link_resolve(lk, true);
+  if coalesce((a1 <> a2 and (select archived_at is not null from public.crm_contacts where id = a2) and (select contact_id = a1 from public.leads where id = (r->>'lead_id')::uuid) and (select count(*) = 3 from public.crm_communication_links where contact_id = a1)), false) then out := out || 'r3 a might sell question with another meeting: one person; '; good := good + 1; else bad := bad + 1; out := out || 'R3 A MIGHT SELL QUESTION WITH ANOTHER MEETING: ONE PERSON IS WRONG; '; end if;
+  -- quick capture's own question, with no meeting anywhere: exactly as today (their other lead stays, and so does its yes or no)
+  j := public.agent_lead_create('{"kind":"seller","place":"Rbvale","name":"Rvold","phone":"021 000 0741"}'); a1 := (j->'person'->>'contact_id')::uuid;
+  j := public.agent_lead_create('{"kind":"seller","place":"Rbvale","name":"Rvold","phone":"021 000 0741"}'); a2 := (j->'person'->>'contact_id')::uuid;
+  perform public.agent_contact_save(a2, '{"how_met":{"how":"letter"},"consent":{"state":"opted_in","how":"Rb"}}');
+  j2 := public.agent_lead_create(jsonb_build_object('kind', 'buyer', 'contact_id', a2, 'place', 'Rbvale'));
+  perform public.agent_person_link_resolve((select id from public.person_links where source = 'lead' and source_id = (j->>'id')::uuid), true);
+  if coalesce(((select archived_at is null from public.crm_contacts where id = a2) and (select contact_id = a2 from public.leads where id = (j2->>'id')::uuid)), false) then out := out || 'r3 quick capture''s own question: as today; '; good := good + 1; else bad := bad + 1; out := out || 'R3 QUICK CAPTURE''S OWN QUESTION: AS TODAY IS WRONG; '; end if;
+  j := public.agent_lead_create('{"kind":"seller","place":"Rbvale","name":"Rvone","phone":"021 000 0742"}'); a1 := (j->'person'->>'contact_id')::uuid;
+  j := public.agent_lead_create('{"kind":"seller","place":"Rbvale","name":"Rvone","phone":"021 000 0742"}'); a2 := (j->'person'->>'contact_id')::uuid;
+  perform public.agent_contact_save(a2, '{"how_met":{"how":"letter"},"consent":{"state":"opted_in","how":"Rb"}}');
+  perform public.agent_person_link_resolve((select id from public.person_links where source = 'lead' and source_id = (j->>'id')::uuid), true);
+  if coalesce(((select archived_at is not null from public.crm_contacts where id = a2) and (select how_met is null and marketing_consent = 'unknown' from public.crm_contacts where id = a1)), false) then out := out || 'r3 and nothing more is carried across there than today; '; good := good + 1; else bad := bad + 1; out := out || 'R3 AND NOTHING MORE IS CARRIED ACROSS THERE THAN TODAY IS WRONG; '; end if;
+
+  insert into public.crm_contacts (kind, display_name, lead_source, notes) values ('person', 'Rvnul', 'lead', 'Rb nul') returning id into a1; insert into public.crm_contacts (kind, display_name, lead_source) values ('person', 'Rvnul', 'lead') returning id into a2;
+  perform public.lead_person_join(null, a1, a2);
+  if coalesce(((select notes is null from public.crm_contacts where id = a2) and (select not (custom ? 'joined_to') from public.crm_contacts where id = a1)), false) then out := out || 'r3 a join with no lead does nothing for anyone but a meeting, as today; '; good := good + 1; else bad := bad + 1; out := out || 'R3 A JOIN WITH NO LEAD DOES NOTHING FOR ANYONE BUT A MEETING, AS TODAY IS WRONG; '; end if;
+
+  -- ── R4. someone archived is not asked about, and nothing is joined onto them ──
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvarc","phone":"021 000 0743"}'); a1 := (r->>'contact_id')::uuid;
+  r := public.agent_met_save('{"client_key":"rb-r4-key-0001","how":"Event","who":"Just met","name":"Rvarc","phone":"021 000 0743"}'); a2 := (r->>'contact_id')::uuid;
+  select id into lk from public.person_links where source = 'met' and source_id = (r->>'id')::uuid; perform public.agent_person_archive(a1);
+  if coalesce((jsonb_array_length(public.agent_met_doubts(a2)) = 0 and jsonb_array_length(public.agent_met_about(a2)->'doubts') = 0 and not exists (select 1 from jsonb_array_elements(public.agent_met_doubts()) q where q->>'link_id' = lk::text)
+    and public.agent_met_save('{"client_key":"rb-r4-key-0001"}')->>'doubt' is null), false) then out := out || 'r4 the other one archived: not asked; '; good := good + 1; else bad := bad + 1; out := out || 'R4 THE OTHER ONE ARCHIVED: NOT ASKED IS WRONG; '; end if;
+  begin perform public.agent_person_link_resolve(lk, true); bad := bad + 1; out := out || 'R4 JOINING ONTO AN ARCHIVED RECORD WAS ALLOWED; '; exception when others then if position('is archived, so the two can''t be joined' in sqlerrm) > 0 then out := out || 'r4 joining onto an archived record: refused; '; good := good + 1; else bad := bad + 1; out := out || 'R4 JOINING ONTO AN ARCHIVED RECORD FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
+  if coalesce(((select archived_at is null from public.crm_contacts where id = a2) and (select doubt is not null and contact_id = a2 from public.person_links where id = lk)), false) then out := out || 'r4 and nothing changed; '; good := good + 1; else bad := bad + 1; out := out || 'R4 AND NOTHING CHANGED IS WRONG; '; end if;
+  perform public.agent_person_restore(a1);
+  if coalesce((jsonb_array_length(public.agent_met_doubts(a2)) = 1), false) then out := out || 'r4 brought back: asked again; '; good := good + 1; else bad := bad + 1; out := out || 'R4 BROUGHT BACK: ASKED AGAIN IS WRONG; '; end if;
+  perform public.agent_person_archive(a2);
+  if coalesce((jsonb_array_length(public.agent_met_doubts(a1)) = 0), false) then out := out || 'r4 the newer one archived: not asked; '; good := good + 1; else bad := bad + 1; out := out || 'R4 THE NEWER ONE ARCHIVED: NOT ASKED IS WRONG; '; end if;
+  begin perform public.agent_person_link_resolve(lk, true); bad := bad + 1; out := out || 'R4 JOINING AN ARCHIVED NEWER RECORD WAS ALLOWED; '; exception when others then if position('is archived, so the two can''t be joined' in sqlerrm) > 0 then out := out || 'r4 joining an archived newer record: refused; '; good := good + 1; else bad := bad + 1; out := out || 'R4 JOINING AN ARCHIVED NEWER RECORD FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
+  perform public.agent_person_restore(a2); perform public.agent_person_link_resolve(lk, true);
+  if coalesce(((select archived_at is not null from public.crm_contacts where id = a2) and (select archived_at is null from public.crm_contacts where id = a1)), false) then out := out || 'r4 both back: joined; '; good := good + 1; else bad := bad + 1; out := out || 'R4 BOTH BACK: JOINED IS WRONG; '; end if;
+  -- the one asked about is itself joined to a third (quick capture's own question): the meeting asks about the one kept
+  j := public.agent_lead_create('{"kind":"seller","place":"Rbvale","name":"Rvtri","phone":"021 000 0744"}'); a1 := (j->'person'->>'contact_id')::uuid;
+  j := public.agent_lead_create('{"kind":"seller","place":"Rbvale","name":"Rvtri","phone":"021 000 0744"}'); a2 := (j->'person'->>'contact_id')::uuid;
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvtri","phone":"021 000 0744"}'); a3 := (r->>'contact_id')::uuid; update public.person_links set doubt_contact_id = a2 where source = 'met' and source_id = (r->>'id')::uuid;
+  perform public.agent_person_link_resolve((select id from public.person_links where source = 'lead' and source_id = (j->>'id')::uuid), true);
+  if coalesce(((select q->>'other_id' = a1::text from jsonb_array_elements(public.agent_met_doubts(a3)) q)), false) then out := out || 'r4 the one asked about was joined: it asks about the one kept; '; good := good + 1; else bad := bad + 1; out := out || 'R4 THE ONE ASKED ABOUT WAS JOINED: IT ASKS ABOUT THE ONE KEPT IS WRONG; '; end if;
+
+  -- ── R5. a yes is never recorded over a no ──
+  -- marked do not contact, the same number under another name
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, status) values ('person', 'Rvdnc', 'lead', 'unknown', 'do_not_contact') returning id into a1;
+  insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source, got) values (a1, 'mobile', '021 000 0745', true, 'lead', 'given');
+  r := public.agent_met_save('{"how":"Event","who":"Just met","sit":["Happy to get updates"],"name":"Rvann","phone":"021 000 0745"}');
+  if coalesce((r->>'consent' = 'kept_out' and (select marketing_consent = 'unknown' from public.crm_contacts where id = (r->>'contact_id')::uuid)), false) then out := out || 'r5 do not contact on the same number; '; good := good + 1; else bad := bad + 1; out := out || 'R5 DO NOT CONTACT ON THE SAME NUMBER IS WRONG; '; end if;
+  -- themselves: a way to reach them ticked opted out
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rvout","address":"35 Rbchip Street, Rbvale"}'); a1 := (r->>'contact_id')::uuid;
+  insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source, got) values (a1, 'email', 'rvout@example.test', true, 'lead', 'given') returning id into lk; perform public.contact_method_optout(a1, lk, true);
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","sit":["Happy to get updates"],"name":"Rvout","address":"35 Rbchip Street, Rbvale"}');
+  if coalesce((r->>'contact_id' = a1::text and r->>'consent' = 'kept_out' and (select marketing_consent = 'unknown' from public.crm_contacts where id = a1)), false) then out := out || 'r5 their own email ticked opted out; '; good := good + 1; else bad := bad + 1; out := out || 'R5 THEIR OWN EMAIL TICKED OPTED OUT IS WRONG; '; end if;
+  update public.crm_contact_methods set opted_out_at = null where id = lk; update public.crm_contacts set status = 'do_not_contact' where id = a1;
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","sit":["Happy to get updates"],"name":"Rvout","address":"35 Rbchip Street, Rbvale"}');
+  if coalesce((r->>'consent' = 'kept_out' and (select marketing_consent = 'unknown' from public.crm_contacts where id = a1)), false) then out := out || 'r5 marked do not contact themselves; '; good := good + 1; else bad := bad + 1; out := out || 'R5 MARKED DO NOT CONTACT THEMSELVES IS WRONG; '; end if;
+  -- two others with that first name: the second one said no, by each of the three ways
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, created_at) values ('person', 'Rvtwin', 'lead', 'unknown', now() - interval '2 days'); insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, created_at) values ('person', 'Rvtwin', 'lead', 'opted_out', now() - interval '1 day') returning id into a2;
+  r := public.agent_met_save('{"how":"Event","who":"Just met","sit":["Happy to get updates"],"name":"Rvtwin"}');
+  if coalesce((r->>'doubt_contact' is distinct from a2::text and r->>'consent' = 'kept_out' and (select marketing_consent = 'unknown' from public.crm_contacts where id = (r->>'contact_id')::uuid)), false) then out := out || 'r5 the second of two with that name said no; '; good := good + 1; else bad := bad + 1; out := out || 'R5 THE SECOND OF TWO WITH THAT NAME SAID NO IS WRONG; '; end if;
+  update public.crm_contacts set marketing_consent = 'unknown', status = 'do_not_contact' where id = a2;
+  if coalesce((public.agent_met_save('{"how":"Event","who":"Just met","sit":["Happy to get updates"],"name":"Rvtwin"}')->>'consent' = 'kept_out'), false) then out := out || 'r5 the second is do not contact; '; good := good + 1; else bad := bad + 1; out := out || 'R5 THE SECOND IS DO NOT CONTACT IS WRONG; '; end if;
+  update public.crm_contacts set status = 'active' where id = a2; insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source, got, opted_out_at) values (a2, 'email', 'rvtwin@example.test', true, 'lead', 'given', now());
+  r := public.agent_met_save('{"how":"Event","who":"Just met","sit":["Happy to get updates"],"name":"Rvtwin"}');
+  if coalesce((r->>'consent' = 'kept_out'), false) then out := out || 'r5 the second has an email opted out; '; good := good + 1; else bad := bad + 1; out := out || 'R5 THE SECOND HAS AN EMAIL OPTED OUT IS WRONG; '; end if;
+  update public.crm_contact_methods set opted_out_at = null where contact_id = a2;
+  r := public.agent_met_save('{"how":"Event","who":"Just met","sit":["Happy to get updates"],"name":"Rvtwin"}');
+  if coalesce((r->>'consent' = 'yes' and (select marketing_consent = 'opted_in' from public.crm_contacts where id = (r->>'contact_id')::uuid)), false) then out := out || 'r5 nobody said no: the yes is recorded; '; good := good + 1; else bad := bad + 1; out := out || 'R5 NOBODY SAID NO: THE YES IS RECORDED IS WRONG; '; end if;
+  -- the same number on a record he archived: their no still counts; and the same rule at his desk
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvold2","phone":"021 000 0746"}'); a1 := (r->>'contact_id')::uuid; perform public.agent_contact_save(a1, '{"consent":{"state":"opted_out","how":"Rb"}}'); perform public.agent_person_archive(a1);
+  r := public.agent_met_save('{"how":"Event","who":"Just met","sit":["Happy to get updates"],"name":"Rvnew2","phone":"021 000 0746"}');
+  if coalesce((r->>'consent' = 'kept_out'), false) then out := out || 'r5 a no on an archived record with that number; '; good := good + 1; else bad := bad + 1; out := out || 'R5 A NO ON AN ARCHIVED RECORD WITH THAT NUMBER IS WRONG; '; end if;
+  update public.crm_contacts set marketing_consent = 'opted_out' where id = a2;
+  r := public.agent_met_save('{"how":"Door knock","who":"Just met","phone":"021 000 0747"}'); r := public.agent_met_add((r->>'id')::uuid, '{"name":"Rvtwin","sit":["Happy to get updates"]}');
+  if coalesce((r->>'consent' = 'kept_out'), false) then out := out || 'r5 to tidy keeps the same rule; '; good := good + 1; else bad := bad + 1; out := out || 'R5 TO TIDY KEEPS THE SAME RULE IS WRONG; '; end if;
+
+  -- ── R6. done clears every meeting of that person ──
+  r := public.agent_met_save(jsonb_build_object('how', 'Door knock', 'who', 'Neighbour', 'name', 'Rvdon', 'address', '36 Rbchip Street, Rbvale', 'at', now() - interval '3 days')); a1 := (r->>'contact_id')::uuid; t1 := (r->>'id')::uuid;
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rvdon","address":"36 Rbchip Street, Rbvale"}'); t2 := (r->>'id')::uuid;
+  perform public.agent_met_tidied((select (q->>'id')::uuid from jsonb_array_elements(public.agent_met_tidy()) q where q->>'contact_id' = a1::text), true);
+  if coalesce((r->>'contact_id' = a1::text and not exists (select 1 from jsonb_array_elements(public.agent_met_tidy()) q where q->>'contact_id' = a1::text) and (select count(*) = 2 from public.crm_communications where id in (t1, t2) and met_tidied_at is not null)), false) then out := out || 'r6 one done clears both meetings; '; good := good + 1; else bad := bad + 1; out := out || 'R6 ONE DONE CLEARS BOTH MEETINGS IS WRONG; '; end if;
+  perform public.agent_met_tidied(t2, false);
+  if coalesce(((select count(*) = 2 from public.crm_communications where id in (t1, t2) and met_tidied_at is null)), false) then out := out || 'r6 undone: both back; '; good := good + 1; else bad := bad + 1; out := out || 'R6 UNDONE: BOTH BACK IS WRONG; '; end if;
 
   perform set_config('request.jwt.claims', '', true);
   if coalesce((md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = '760e3d102c39745128881f89f0bf8534'), false) then out := out || 'the signing guard unchanged; '; good := good + 1; else bad := bad + 1; out := out || 'THE SIGNING GUARD UNCHANGED IS WRONG; '; end if;

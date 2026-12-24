@@ -9,6 +9,9 @@
 //            record that is not archived, and one record of them is left.
 //   order    a session that holds the person and then wants the address, while a meeting holds the address and wants the person: no
 //            deadlock; the meeting says "Busy, try again" with nothing kept, the other lands, and the meeting then lands with the same key.
+//   two      (review 1) one name at one address with two different numbers at once: two people, and the second asks.
+//   join     (review 1) "Same person" while a session holds the newer record's lead and then wants the person: no deadlock, both land.
+// Control: "join" with met_join_take put back to waiting locks deadlocks.
 // Control (to show the test sees a deadlock when there is one): "order" with contact_take put back to a plain waiting lock deadlocks.
 // Makes a scratch database from the stand-in (SR_TEMPLATE, default cc078: tests/contact-chips-standin.sql says how it is built), applies
 // 085, then invented rows (Rcbrace names, 021 000 08xx numbers). Nothing is sent.
@@ -40,7 +43,7 @@ const J = r => { try { return JSON.parse(last(r)); } catch (_) { return {}; } };
     const m = await psql(fs.readFileSync(path.join(__dirname, '..', 'migrations', '085_contact_chips.sql'), 'utf8'));
     if (m.c) throw new Error('085 did not apply: ' + m.e);
     const q1 = async s => { const r = await psql(s); if (r.c) throw new Error(r.e); return r.o; };
-    const END = "  return public.met_answer(tid) || jsonb_build_object('already_saved', false,";
+    const END = "  return public.met_answer(tid) || jsonb_build_object('already_saved', false);";
     await copyFn('public.agent_met_save(jsonb)', 'rc_met_slow', [[END, '  perform pg_sleep(0.8);\n' + END]]);
     await copyFn('public.agent_met_save(jsonb)', 'rc_met_ctl', [['perform public.contact_take(cid, false);', 'perform 1 from public.crm_contacts where id = cid for update;']]);
     await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rc_resolve_slow', [['  return (select to_jsonb(x) from public.person_links x where x.id = l.id);', '  perform pg_sleep(0.8);\n  return (select to_jsonb(x) from public.person_links x where x.id = l.id);']]);
@@ -71,6 +74,26 @@ const J = r => { try { return JSON.parse(last(r)); } catch (_) { return {}; } };
       rs = way === 'answer first' ? await race(ans('rc_resolve_slow'), met('agent_met_save', again)) : await race(met('rc_met_slow', again), ans('agent_person_link_resolve'));
       rec = { case: 'same, ' + way, first: res(rs[0]), second: res(rs[1]), after: await q1(`select coalesce((select c.archived_at is null from public.crm_communications m join public.crm_communication_links x on x.communication_id = m.id join public.crm_contacts c on c.id = x.contact_id where m.client_key = 'rc-race-same-${k}')::text, 'none') || '|' || (select count(*) from public.crm_contacts where display_name = 'Rcbrace ${k}' and archived_at is null)`) };
       ok(!dl(rs) && !rs[0].c && !rs[1].c && rec.after === 'true|1' && a.contact_id !== b.contact_id, 'same, ' + way + ': ' + JSON.stringify(rec)); out.cases.push(rec);
+    }
+
+    // ── one name at one address with two different numbers, at once: two people, and a question (review 1) ──
+    const two = (k, ph, who) => ({ client_key: k, how: 'Door knock', who, name: 'Rcbtwo', address: '8 Rcbrace Street, Rbvale', phone: ph });
+    rs = await race(met('rc_met_slow', two('rc-race-two-a', '021 000 0821', 'Neighbour')), met('agent_met_save', two('rc-race-two-b', '021 000 0822', 'Might sell')));
+    rec = { case: 'two numbers', first: res(rs[0]), second: res(rs[1]), after: await q1(`select (select count(*) from public.crm_contacts where display_name = 'Rcbtwo') || '|' || (select count(*) from public.properties where address = '8 Rcbrace Street, Rbvale')`) };
+    ok(!dl(rs) && !rs[0].c && !rs[1].c && J(rs[1]).doubt_contact === J(rs[0]).contact_id && J(rs[1]).new_person === true && rec.after === '2|1', 'two numbers: ' + JSON.stringify(rec)); out.cases.push(rec);
+
+    // ── "Same person", while a lead screen holds the newer record's lead and then wants the person (review 1: their leads go across too) ──
+    await copyFn('public.met_join_take(uuid,uuid)', 'rc_take_ctl', [[' nowait', '']]);
+    await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rc_resolve_ctl', [['public.met_join_take(', 'public.rc_take_ctl(']]);
+    for (const [fn, k] of [['agent_person_link_resolve', '9'], ['rc_resolve_ctl', '0']]) {
+      const a = J(await psql(met('agent_met_save', { how: 'Event', who: 'Just met', name: 'Rcblead' + k, phone: '021 000 083' + k }))), b = J(await psql(met('agent_met_save', { how: 'Event', who: 'Just met', name: 'Rcblead' + k, phone: '021 000 083' + k })));
+      const link = await q1(`select id from public.person_links where source = 'met' and source_id = '${b.id}'`), lead = J(await psql(met('agent_lead_create', { kind: 'buyer', contact_id: b.contact_id, place: 'Rbvale' }))).id;
+      const other = `begin; ${AGENT.replace(', false)', ', true)')} update public.leads set notes = 'rc' where id = '${lead}'; select pg_sleep(0.8); update public.crm_contacts set notes = 'rc' where id = '${b.contact_id}'; commit; select 'other saved';`;
+      rs = await race(other, `${AGENT} select public.${fn}('${link}', true)->>'contact_id';`);
+      rec = { case: 'join against a lead screen', fn, other: res(rs[0]), mine: res(rs[1]) };
+      if (fn === 'rc_resolve_ctl') { ok(dl(rs), 'control join: the deadlock is seen: ' + JSON.stringify(rec)); out.controls.push(rec); continue; }
+      rec.after = await q1(`select (select archived_at is not null from public.crm_contacts where id = '${b.contact_id}') || '|' || (select contact_id = '${a.contact_id}' from public.leads where id = '${lead}')`);
+      ok(!dl(rs) && !rs[0].c && !rs[1].c && rec.after === 'true|true', 'join against a lead screen: ' + JSON.stringify(rec)); out.cases.push(rec);
     }
 
     // ── the person first, then the address, against a meeting that has the address first ──
