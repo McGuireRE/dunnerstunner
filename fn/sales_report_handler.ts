@@ -110,7 +110,7 @@ export const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 export const SITES = APP_ORIGINS;   // our own two sites (cors_app.ts): the link in the email is always on one of them
 export const REPORT_PATH = "/sales-report/";
 export const PORTAL_URL = "https://portal.dunnerstunner.co.nz/";
-const HEADER_SECONDS = 3600, PHOTO_SECONDS = 3600;
+export const HEADER_SECONDS = 3600, PHOTO_SECONDS = 3600;   // (080) these, str and box are shared with the area reports' door
 
 type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: any; error: { message: string } | null }>;
 export type Deps = {
@@ -165,7 +165,7 @@ export function linkFor(req: Request, token: string): string {
 }
 
 export const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
-const str = (v: unknown, max: number) => (typeof v === "string" ? v : "").slice(0, max);
+export const str = (v: unknown, max: number) => (typeof v === "string" ? v : "").slice(0, max);
 
 // the sign-off under every email to the public: Tim's public contact as he keeps it in the portal (site_profile_public: off means off)
 function signOff(c: any): string {
@@ -173,7 +173,7 @@ function signOff(c: any): string {
   const lines = [esc(c.name || ""), esc(c.licence || ""), [c.phone ? esc(c.phone) : "", c.email ? esc(c.email) : ""].filter(Boolean).join(" · ")].filter(Boolean);
   return lines.length ? `<p style="margin-top:28px">${lines.join("<br>")}</p>` : "";
 }
-const box = (inner: string) => `<div style="font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.55;color:#2B2A28;max-width:600px">\n${inner}\n</div>`;
+export const box = (inner: string) => `<div style="font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.55;color:#2B2A28;max-width:600px">\n${inner}\n</div>`;
 
 // the greeting: their first name, or "there" when the name could read as a web address (a dot followed by a letter, "Visit.example")
 // or is longer than 20 characters (third review: the name is typed by whoever fills in the form)
