@@ -1884,6 +1884,7 @@ Migration `*_outreach.sql`, after `*_directory.sql`. Additive: no existing objec
   A stop takes the asking row and every row it matches first, in id order (`outreach_stop_hold`). A tick takes no advisory lock.
 Tests: tests/outreach-rollback.js/.sql (the live practice block, tests/outreach-practice.sql, is made from them: make it again after any change to either),
 tests/outreach-race.js, tests/outreach-parity.js (the mock held to the real functions; both local only), tests/prospecting.test.js.
+
 ## The nightly portal copy (080)
 The job is in the private repository McGuireRE/dunnerstunner-copy; this is the portal's side. Notes: onboarding/NIGHTLY-COPY-PLAN.md.
 - Role `portal_copy`: reads everything (`pg_read_all_data`, bypassrls), changes nothing, and can't sign in except while a copy runs.
