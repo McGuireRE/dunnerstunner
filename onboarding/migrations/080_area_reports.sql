@@ -322,7 +322,7 @@ begin
       'land_m2', l.land_m2, 'kind', l.kind, 'photos', jsonb_array_length(l.photos), 'first', l.photos->>0, 'earlier', l.earlier, 'ticked', l.ticked)) filter (where l.picked), '[]'::jsonb) into n, ls from public.area_report_lines(r) l;
   return public.area_report_brief(r, public.area_report_since(r)) || jsonb_build_object(
     'subject', r.subject, 'own_found', r.kind = 'buyer' and public.area_report_own(r.property_id, r.subject->>'address'), 'suburbs', to_jsonb(r.suburbs), 'units', public.area_report_units(r.suburbs), 'choose_by', r.choose_by,
-    'price_low', r.price_low, 'price_high', r.price_high, 'floor_tol', r.floor_tol, 'clip_id', r.clip_id, 'review_id', r.review_id, 'total', n, 'lines', ls,
+    'price_low', r.price_low, 'price_high', r.price_high, 'floor_tol', r.floor_tol, 'clip_id', r.clip_id, 'review_id', r.review_id, 'left_out', to_jsonb(r.left_out), 'total', n, 'lines', ls,
     'booking_url', (select s.booking_url from public.site_profile s where s.id),
     'link', case when r.slug is not null then 'https://portal.dunnerstunner.co.nz/area/' || r.slug || '-' || public.area_report_code(r.id) end,
     'copies', (select coalesce(jsonb_agg(jsonb_build_object('version', c.version, 'made_at', c.made_at) order by c.version desc), '[]'::jsonb) from public.area_report_copies c where c.report_id = r.id),
