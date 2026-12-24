@@ -2945,7 +2945,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       LS.filter(l => l.status === 'open' && !l.became_file_at && leadDue(l)).forEach(l => needs.push({
       what: l.step.title, where: leadPlace(l), sub: 'Lead, ' + (nzDayOf(l.step.due_at) < nzDayOf(Date.now()) ? 'was due ' : 'due ') + shortDay(l.step.due_at), leadStep: l.id,
       go: () => portalNav('leads/' + l.id), done: async () => { await must(sb.rpc('agent_lead_step', { p_id: l.id, p: { done: true } })); } }));
-      (await capNeeds()).forEach(n => needs.push(n)); }   // 060: kept quick captures that need his tap (they live on this phone)
+      (await capNeeds()).forEach(n => needs.push(n));   // 060: kept quick captures that need his tap (they live on this phone)
+      const dn = dblNeed(((await dblList()) || {}).pairs || []); if (dn) needs.push(dn); }   // 097: possible doubles, one line, only while there are some
     return { props, rows, pls: pls.filter(p => p.status !== 'closed'), needs };
   }
 
@@ -3701,7 +3702,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
 
   // the "Needs you" list: on the Dashboard, and on the portal's Home
-  const needsHTML = needs => needs.length ? `<div class="card tight"><ul class="needs">${needs.map((n, i) => `<li><div class="what"><strong>${esc(n.what)}</strong><span class="small">${n.where ? esc(n.where) + ' · ' : ''}${esc(n.sub)}</span></div><span class="needbtns">${(n.acts || []).map((x, j) => `<button class="btn ${x.primary ? 'primary' : 'ghost'}" type="button" data-needact="${i}:${j}">${esc(x.label)}</button>`).join('')}<button class="btn ${n.hot ? 'primary' : 'ghost'} rowgo" type="button" data-need="${i}">Open</button>${n.done ? `<button class="btn ghost" type="button" data-needdone="${i}">Done</button>` : ''}${n.give ? `<input type="date" data-needdate="${i}" value="${esc(new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }))}" aria-label="Date the written appraisal was given"><button class="btn primary" type="button" data-needgive="${i}">Written appraisal given</button>` : ''}</span></li>`).join('')}</ul></div>` : '<div class="card okc tight"><p class="small" style="margin:0">Nothing waiting on you.</p></div>';
+  const needsHTML = needs => needs.length ? `<div class="card tight"><ul class="needs">${needs.map((n, i) => `<li><div class="what"><strong>${esc(n.what)}</strong><span class="small">${n.where ? esc(n.where) + ' · ' : ''}${esc(n.sub)}</span></div><span class="needbtns">${(n.acts || []).map((x, j) => `<button class="btn ${x.primary ? 'primary' : 'ghost'}" type="button" data-needact="${i}:${j}">${esc(x.label)}</button>`).join('')}<button class="btn ${n.hot ? 'primary' : 'ghost'}${n.goText ? '' : ' rowgo'}" type="button" data-need="${i}">${esc(n.goText || 'Open')}</button>${n.done ? `<button class="btn ghost" type="button" data-needdone="${i}">Done</button>` : ''}${n.give ? `<input type="date" data-needdate="${i}" value="${esc(new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }))}" aria-label="Date the written appraisal was given"><button class="btn primary" type="button" data-needgive="${i}">Written appraisal given</button>` : ''}</span></li>`).join('')}</ul></div>` : '<div class="card okc tight"><p class="small" style="margin:0">Nothing waiting on you.</p></div>';
   function needsWire(needs, redraw) {
     $$('[data-need]').forEach(b => b.addEventListener('click', () => needs[+b.dataset.need].go()));
     $$('[data-needgive]').forEach(b => b.addEventListener('click', async () => {
@@ -3742,8 +3743,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${needsHTML(needs)}
       <h2 id="d-props">Properties</h2>`}
       <div class="chip-row" role="tablist">${STAGE_GROUPS.map(([k, l]) => `<button class="chip" type="button" role="tab" aria-selected="${DASH_FILTER === k}" data-filter="${k}" style="${DASH_FILTER === k ? 'border-color:var(--accent);background:var(--accent-soft)' : ''}">${l} <span class="small">${count(k)}</span></button>`).join('')}${offs.length ? `<button class="chip" type="button" role="tab" aria-selected="${inRemoved}" data-filter="removed" style="${inRemoved ? 'border-color:var(--accent);background:var(--accent-soft)' : ''}">Removed <span class="small">${offs.length}</span></button>` : ''}</div>
-      ${inRemoved ? `<div style="margin-top:10px" id="pOffList">${offs.map(s => `<div class="card tight"><strong translate="no">${esc(s.label || 'No address yet')}</strong><span class="small p-sub">Removed ${esc(shortDay(s.at))}. ${esc(shelfLeft(s.at))}</span>${shelfWith(s) ? `<span class="small p-sub">${esc(shelfWith(s))}</span>` : ''}
-        <div class="toolbar" style="margin:8px 0 0"><button class="btn ghost" type="button" data-pback="${esc(s.record_id)}">Bring it back</button></div></div>`).join('')}</div>
+      ${inRemoved ? `<div style="margin-top:10px" id="pOffList">${offs.map(s => `<div class="card tight"><strong translate="no">${esc(s.label || 'No address yet')}</strong><span class="small p-sub">${shelfJoined(s) ? shelfJoined(s) + ' ' + esc(shortDay(s.at)) + '.' : `Removed ${esc(shortDay(s.at))}. ${esc(shelfLeft(s.at))}`}</span>${shelfWith(s) ? `<span class="small p-sub">${esc(shelfWith(s))}</span>` : ''}${shelfJoined(s) ? '' : `
+        <div class="toolbar" style="margin:8px 0 0"><button class="btn ghost" type="button" data-pback="${esc(s.record_id)}">Bring it back</button></div>`}</div>`).join('')}</div>
       <p class="small" style="margin-top:10px">A removed file waits here for ${SHELF_DAYS} days. After that it stays hidden for good. Nothing in it is wiped.</p>` : ''}
       ${inRemoved ? '' : shown.length ? `<div class="card tight" style="overflow-x:auto;margin-top:10px"><table class="tbl"><thead><tr><th>Property</th><th>Owners</th><th>Where it's up to</th><th class="hide-sm">Updated</th></tr></thead><tbody>
       ${shown.map(r => { const la = latestAg(r);
@@ -3770,6 +3771,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#newPl').addEventListener('click', () => viewPrelistingAgent(null));
     $('#newInsp').addEventListener('click', viewInspectStart);
     $$('tr[data-prop]').forEach(tr => tr.addEventListener('click', () => viewProperty(tr.dataset.prop)));
+    // (097: a file joined to another has no button: it says where its things are now)
     $$('[data-pback]').forEach(b => b.addEventListener('click', async () => {
       b.disabled = true; let r; try { r = await sb.rpc('agent_property_shelve', { p_id: b.dataset.pback, p_action: 'restore' }); } catch (e) { r = { error: e }; }
       if (r.error) { b.disabled = false; await backRefused(b, r.error, ((offs.find(x => x.record_id === b.dataset.pback) || {}).kept || {}).address); return; }
@@ -11195,6 +11197,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 059: Leads takes the Processes place in the menu. The old Processes address opens Home (its steps are on Home's Start);
     // every process page keeps its own address.
     R('processes', 'home', () => { setAddr('', 'replace'); return viewPortalHome(); }),
+    // 097: the check for doubles: the list, and one pair side by side
+    R('doubles', 'doubles', () => viewDoubles()),
+    R('doubles/(person|home|goal)/:id/:id', 'double', (k, a, b) => viewDouble(k, a, b)),
     R('leads', 'leads', () => viewLeads()),
     R('leads/new', 'leadNew', () => viewLeadNew()),   // before leads/:id, which would take "new" as an id
     R('leads/:id', 'lead', l => viewLead(l)),
@@ -11294,6 +11299,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (/^processes\/.+/.test(path)) return ['', 'Home'];   // 059: the process pages go up to Home, where their steps now are
     if (/^people\/.+/.test(path)) return ['people', 'People'];
     if (/^leads\/.+/.test(path)) return ['leads', 'Leads'];
+    if (path === 'doubles') return ['', 'Home'];
+    if (/^doubles\/.+/.test(path)) return ['doubles', 'Possible doubles'];
     if (path === 'translations' || path === 'settings/about' || path === 'settings/timeline' || /^messages\//.test(path)) return ['', 'Home'];
     if (path === 'settings/dwellhub' || path === 'dwellhub/callback') return ['appraisals/sales', 'Sales library'];
     return null;
@@ -11592,6 +11599,95 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const qb = $('#pPeopleQ'); if (qb) qb.addEventListener('input', () => { const v = qb.value.trim().toLowerCase(); let n = 0; $$('#pPeopleList li').forEach(li => { const show = !v || li.dataset.q.includes(v); li.hidden = !show; if (show) n++; }); $('#pPeopleNone').hidden = n > 0; });
     top();
   }
+  /* ───────── 097: the check for doubles (DATA-CARE-PLAN.md, Part 4; the drawing's pictures 4 to 7, Tim said yes) ─────────
+     The same person, home or goal on record twice. The database finds the pairs, says what is on each and what a join would move, and
+     does the joining; these pages only show its words and pass his tap on. Nothing joins by itself and neither side is chosen for him:
+     Join them stays off until he taps the one to keep. Each join carries the mark of what he was looking at (seen), so if anything on
+     either one has changed since, nothing is joined and the page shows them again. "Not the same" is remembered, and can be put back. */
+  const DBL = { person: { h: 'People', q: 'Same person?', n: ['person', 'people'], join: 'agent_person_double_join' }, home: { h: 'Homes', q: 'Same home?', n: ['home', 'homes'], join: 'agent_home_double_join' }, goal: { h: 'Goals', q: 'Same goal?', n: ['goal', 'goals'], join: 'agent_goal_double_join' } };
+  const DBL_KINDS = ['person', 'home', 'goal'];
+  async function dblList() { try { const { data, error } = await sb.rpc('agent_doubles'); const ok = x => x && DBL[x.kind] && okId(x.a) && okId(x.b); return error || !data ? null : { pairs: (data.pairs || []).filter(ok), told: (data.told || []).filter(ok) }; } catch (_) { return null; } }
+  function dblNeed(pairs) {   // the one line on Home, and nothing at all when there is nothing to check
+    if (!pairs.length) return null;
+    return { what: pairs.length === 1 ? '1 possible double to check' : pairs.length + ' possible doubles to check', where: '', sub: DBL_KINDS.map(k => [k, pairs.filter(p => p.kind === k).length]).filter(x => x[1]).map(([k, n]) => `${n} ${DBL[k].n[n === 1 ? 0 : 1]}`).join(', '), goText: 'Have a look', go: () => portalNav('doubles') };
+  }
+  const dblStreet = a => String(a || '').split(',')[0].trim();
+  function dblTitle(p) {   // "Sam and Sam Sample", "14 Sample Street, twice", "Pat Example, selling, twice"
+    const a = String(p.a_name || 'Name not known'), b = String(p.b_name || 'Name not known');
+    if (p.kind === 'home') return (dblStreet(a) || a) + ', twice';
+    if (p.kind === 'goal') return `${a}, ${p.goal === 'buyer' ? 'buying' : 'selling'}, twice`;
+    if (a.toLowerCase() === b.toLowerCase()) return a + ', twice';
+    const [s, l] = a.length <= b.length ? [a, b] : [b, a], sw = s.split(/\s+/), lw = l.split(/\s+/);
+    return (sw.length > 1 && sw[sw.length - 1].toLowerCase() === lw[lw.length - 1].toLowerCase() ? sw.slice(0, -1).join(' ') : s) + ' and ' + l;
+  }
+  const dblBusy = e => netErr(e) ? 'check you have signal, then try again.' : /deadlock|lock|busy|could not serialize/i.test(String((e && e.message) || '')) ? 'something else is being saved on it. Try again in a moment.' : ((e && e.message) || 'try again') + (/[.!?]$/.test((e && e.message) || '') ? '' : '.');
+  const dblFail = what => `<div class="card note tight" id="dblFail"><p class="small" style="margin:0 0 8px">${what} Check you have signal, then try again.</p><div class="toolbar" style="margin:0"><button class="btn ghost" type="button" id="dblAgain">Try again</button></div></div>`;
+  async function viewDoubles() {
+    header('Possible doubles', '', 0); actions(false);
+    main().innerHTML = '<div class="loading">Loading...</div>';
+    const d = await dblList(); if (CUR !== 'doubles') return;
+    if (!d) { main().innerHTML = `<div class="view-pad" id="dblList"><h1>Possible doubles</h1>${dblFail('This list didn\'t load.')}</div>`; $('#dblAgain').addEventListener('click', viewDoubles); return; }
+    const row = p => `<div class="card tight dbl-row" data-dbl="${esc(p.kind)}"><div class="what"><strong translate="no">${esc(dblTitle(p))}</strong><span class="small">${esc(p.why || '')}</span></div>${plink(`doubles/${p.kind}/${p.a}/${p.b}`, 'Compare', 'btn ghost')}</div>`;
+    main().innerHTML = `<div class="view-pad" id="dblList"><span class="agent-flag af-plain">Only you see this</span>
+      <div class="p-head"><h1>Possible doubles ${qm('The same person, home or goal, on record twice. Each one says why it is here. Nothing is joined until you say so, one pair at a time.')}</h1><span class="small">${d.pairs.length || ''}</span></div>
+      ${d.pairs.length ? DBL_KINDS.map(k => { const l = d.pairs.filter(p => p.kind === k); return l.length ? `<h2>${DBL[k].h} <span class="small">${l.length}</span></h2>${l.map(row).join('')}` : ''; }).join('') : '<div class="card okc tight"><p class="small" style="margin:0">Nothing to check. No person, home or goal looks to be on record twice.</p></div>'}
+      ${d.told.length ? `<details class="card tight" id="dblTold"><summary>Left as two <span class="small">${d.told.length}</span></summary><ul class="needs">${d.told.map((p, i) => `<li><div class="what"><strong translate="no">${esc(dblTitle(p))}</strong><span class="small">Left as two ${esc(shortDay(p.at))}</span></div><span class="needbtns"><button class="btn ghost" type="button" data-dblback="${i}">Check again</button></span></li>`).join('')}</ul></details>` : ''}
+    </div>`;
+    $$('[data-dblback]').forEach(b => b.addEventListener('click', async () => { const p = d.told[+b.dataset.dblback]; b.disabled = true;
+      let r; try { r = await sb.rpc('agent_double_tell', { p_kind: p.kind, p_a: p.a, p_b: p.b, p_on: false }); } catch (e) { r = { error: e }; }
+      if (r.error) { b.disabled = false; return atBtn(b, 'Not changed: ' + dblBusy(r.error), 'err'); }
+      if (CUR === 'doubles') { toast('Back to checking, if they still match.'); viewDoubles(); } }));
+    top();
+  }
+  // "The note moves across to Sam Sample." in the words the database gave
+  const dblMoves = (list, to) => { const t = andList(list), one = list.length === 1 && (/^(1 |what )/.test(t) || (/^the /.test(t) && !/^the notes\b/.test(t))); return `${t.charAt(0).toUpperCase() + t.slice(1)} ${one ? 'moves' : 'move'} ${to}.`; };
+  async function viewDouble(kind, a, b, msg) {
+    const K = DBL[kind], path = `doubles/${kind}/${a}/${b}`, here = () => CUR === path;
+    header(K.q, '', 0); actions(false);
+    if (!msg) main().innerHTML = '<div class="loading">Loading...</div>';
+    const [r, list] = await Promise.all([(async () => { try { return await sb.rpc('agent_double_get', { p_kind: kind, p_a: a, p_b: b }); } catch (e) { return { error: e }; } })(), dblList()]);
+    if (!here()) return;
+    const d = r.data; let keep = null;
+    if (r.error || !d) { main().innerHTML = `<div class="view-pad" id="dblOne"><h1>${K.q}</h1>${dblFail('This didn\'t load.')}</div>`; $('#dblAgain').addEventListener('click', () => viewDouble(kind, a, b)); return; }
+    if (d.state !== 'ready') { main().innerHTML = `<div class="view-pad" id="dblOne"><h1>${K.q}</h1><div class="card note tight" id="dblGone"><p class="small" style="margin:0 0 8px">These two are not a pair to check any more. They may have been joined, changed or left as two already.</p><div class="toolbar" style="margin:0">${plink('doubles', 'Back to the list', 'btn ghost')}</div></div></div>`; top(); return; }
+    const pairs = (list || {}).pairs || [], at = pairs.findIndex(p => p.kind === kind && [p.a, p.b].includes(a) && [p.a, p.b].includes(b)), S = [d.a, d.b];
+    const goal = kind === 'goal', name = s => goal ? (s.lines || [])[0] || 'Goal' : s.name || (kind === 'home' ? 'No address yet' : 'Name not known');
+    const more = d.a.weight === d.b.weight ? null : d.a.weight > d.b.weight ? d.a.id : d.b.id;
+    const side = s => { const can = !d.stop && s.keep.ok, lines = goal ? (s.lines || []).slice(1) : s.lines || [];
+      return `<label class="card tight dbl-side${can ? '' : ' off'}">${d.stop ? '' : `<input type="radio" name="dblKeep" value="${esc(s.id)}"${can ? '' : ' disabled'}>`}<strong${goal ? '' : ' translate="no"'}>${esc(name(s))}</strong>${lines.map(l => `<span class="small">${esc(l)}</span>`).join('')}${can ? '<span class="dbl-tag dbl-keep">Keep this one</span>' : ''}${s.id === more ? '<span class="dbl-tag dbl-more">More on this one</span>' : ''}${d.stop || can ? '' : `<span class="small dbl-why">${esc(s.keep.why)}.</span>`}</label>`; };
+    const page = s => kind === 'person' ? 'people/' + s.id : kind === 'goal' ? 'leads/' + s.id : s.file ? 'properties/' + s.id : '', seeN = S.filter(page).length;
+    main().innerHTML = `<div class="view-pad" id="dblOne" data-nodirty><span class="agent-flag af-plain">Only you see this</span>
+      <div class="p-head"><h1>${K.q}</h1>${at >= 0 ? `<span class="small" id="dblAt">${at + 1} of ${pairs.length}</span>` : ''}</div>
+      ${msg ? `<div class="card warnc tight" id="dblMsg" role="status"><p class="small" style="margin:0">${esc(msg)}</p></div>` : ''}
+      <p class="small" style="margin:0 0 8px">${goal ? `<span translate="no">${esc(d.a.name || 'Name not known')}</span>, ${d.a.goal === 'buyer' ? 'buying' : 'selling'}${d.a.place ? ` <span translate="no">${esc(d.a.place)}</span>` : ''}. ` : ''}${esc(d.why || '')}.${d.stop ? '' : ' Tap the one to keep.'}</p>
+      <div class="dbl-pair"${d.stop ? '' : ' role="radiogroup" aria-label="Which one to keep"'}>${S.map(side).join('')}</div>
+      ${seeN ? `<p class="small dbl-see">${seeN === 2 ? 'Open the ' + S.map((s, i) => plink(page(s), i ? 'second' : 'first')).join(' or the ') + ' to check.' : 'Open ' + S.filter(page).map(s => plink(page(s), kind === 'home' ? 'the property file' : 'it')).join('') + ' to check.'}</p>` : ''}
+      ${d.stop ? `<div class="card note tight" id="dblStop"><p class="small" style="margin:0">${esc(d.stop)}</p></div>` : '<div id="dblPlan" aria-live="polite"></div>'}
+      <div class="toolbar">${d.stop ? '' : '<button class="btn primary" type="button" id="dblJoin" disabled>Join them</button>'}<button class="btn ghost" type="button" id="dblNot">${d.stop ? 'Leave them as two' : 'Not the same'}</button></div>
+    </div>`;
+    const plan = () => { const s = S.find(x => x.id === keep), k = s.keep, mail = k.emails || [];
+      const to = kind === 'person' ? 'across to ' + (s.name || 'the one you keep') : kind === 'home' ? 'to the one you keep' : 'to the goal you keep';
+      const then = kind === 'person' ? 'The other record goes to the archive.' : kind === 'home' ? 'The other goes to Removed for 30 days.' : 'The other closes as joined.';
+      return `<div class="card okc tight"><p class="small" style="margin:0" translate="no">${k.moves.length ? esc(dblMoves(k.moves, to)) : 'There is nothing else to move.'} ${then}</p>${k.stays.map(x => `<p class="small" style="margin:6px 0 0">${esc(x)}</p>`).join('')}${mail.length ? `<p class="small" style="margin:6px 0 0" id="dblMail">${kind === 'home' ? 'Emails on the file you keep' : 'Emails on the one you keep'}: <span translate="no">${esc(andList(mail))}</span>.</p>` : ''}</div>
+      <p class="small" style="margin:0 0 8px">${goal ? '' : `Anything signed or sent keeps the ${kind === 'home' ? 'address' : 'name'} it was signed with. `}Joining can't be undone with a tap.</p>`; };
+    $$('input[name="dblKeep"]').forEach(i => i.addEventListener('change', () => { keep = i.value; $('#dblPlan').innerHTML = plan(); $('#dblJoin').disabled = false; atBtn($('#dblJoin'), ''); }));
+    const stop = on => { $$('#dblOne input, #dblJoin, #dblNot').forEach(x => { x.disabled = on || (x.name === 'dblKeep' && !(S.find(s => s.id === x.value) || { keep: {} }).keep.ok) || (x.id === 'dblJoin' && !keep); }); };
+    const j = $('#dblJoin'); if (j) j.addEventListener('click', async () => {
+      if (!keep) return; const go = S.find(s => s.id !== keep).id; stop(true); atBtn(j, 'Joining...', 'busy');
+      let r; try { r = await sb.rpc(K.join, { p_keep: keep, p_go: go, p_seen: d.seen }); } catch (e) { r = { error: e }; }
+      if (!r.error && r.data && r.data.state === 'joined') GONE_CACHE = null;
+      if (!here()) return;
+      if (r.error || !r.data) { stop(false); return atBtn(j, 'Not joined: ' + dblBusy(r.error), 'err'); }
+      if (r.data.state === 'joined') { toast('Joined.'); return portalNav('doubles'); }
+      return viewDouble(kind, a, b, r.data.state === 'gone' ? '' : 'Something on these changed since you looked, so nothing was joined. Have another look.'); });
+    $('#dblNot').addEventListener('click', async () => { const n = $('#dblNot'); stop(true); atBtn(n, 'Saving...', 'busy');
+      let r; try { r = await sb.rpc('agent_double_tell', { p_kind: kind, p_a: a, p_b: b, p_on: true }); } catch (e) { r = { error: e }; }
+      if (!here()) return;
+      if (r.error) { stop(false); return atBtn(n, 'Not saved: ' + dblBusy(r.error), 'err'); }
+      toast('Left as two.'); portalNav('doubles'); });
+    top();
+  }
+
   /* ───────── 059: Leads pass 1, and the one shared profile page (Tim, 4 to 6 December 2026; technical notes: onboarding/LEADS-PLAN.md) ─────────
      A lead is a seller Tim spots or a buyer looking, before they are in his CRM. Quick capture on the phone, enrich at the desk, work it
      (touches, one next step, close or reopen), "lead to contact" when he connects, and a First visit or appraisal from it makes the
@@ -11603,6 +11699,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const LEAD_AROUND = [['partner', 'Partner'], ['family', 'Family'], ['referred_by', 'Referred them'], ['lawyer', 'Lawyer'], ['neighbour', 'Neighbour'], ['friend', 'Friend'], ['other', 'Other']];
   const LEAD_CH = [['call', 'Call'], ['letter', 'Letter'], ['door_knock', 'Door knock'], ['direct_message', 'Message'], ['sighting', 'Sighting'], ['meeting', 'Met'], ['email', 'Email'], ['sms', 'Text'], ['note', 'Note'], ['other', 'Other']];
   const LEAD_CLOSE = [['sold_other', 'Sold through another agent'], ['not_selling', 'Not selling'], ['no_reply', 'No reply'], ['other', 'Other']];
+  const LEAD_CLOSED = LEAD_CLOSE.concat([['joined', 'Joined to another goal']]);   // 097: how a goal can have closed; joining is done on the doubles page, never picked here
   const LEAD_MKIND = [['email', 'Email'], ['mobile', 'Mobile'], ['phone', 'Phone'], ['address', 'Postal address'], ['website', 'Website'], ['social', 'Social or message app']];
   const LEAD_SOCIAL = ['Facebook', 'Messenger', 'WhatsApp', 'Instagram', 'Trade Me', 'LinkedIn'];
   const LEAD_SHOT = 'Post or listing screenshot';
@@ -11781,7 +11878,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="chip-row ld-tabs" role="tablist">${[['all', 'All'], ['seller', 'Selling'], ['buyer', 'Buying']].concat(all.some(isRS) || rsWait.length ? [['report', 'Sales report']] : []).map(([k, t]) => `<button class="chip" type="button" role="tab" data-ldtab="${k}" aria-selected="${LEADS_TAB === k}">${t} <span class="small">${n(k) + (k === 'report' ? rsWait.length : 0)}</span></button>`).join('')}</div>
       ${shown.length ? `<div class="card tight"><ul class="needs ld-rows" id="ldRows">${shown.map(card).join('')}</ul></div>` : LEADS_TAB === 'report' ? '' : `<div class="card note tight"><p class="small" style="margin:0">${LEADS_TAB === 'buyer' ? 'No buyers yet.' : LEADS_TAB === 'seller' ? 'No sellers yet.' : 'No leads yet.'} Capture one with + New.</p></div>`}
       ${LEADS_TAB === 'report' ? rsReportPartHTML(rsWait, rsMoves) : ''}
-      ${done.length ? `<details class="card tight" id="ldClosed"><summary>Closed, and now property files <span class="small">${done.length}</span></summary><ul class="needs">${done.map(l => `<li data-lead="${esc(l.id)}"><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(leadPlace(l))}</strong>`)}<span class="small">${l.name ? `<span translate="no">${esc(l.name)}</span> · ` : ''}${l.became_file_at ? 'Now a property file' : esc(lbl(LEAD_CLOSE, l.closed_reason) || 'Closed')}</span></div>${l.became_file_at && okId(l.property_id) ? `<span class="needbtns">${plink('properties/' + l.property_id, 'Property file', 'btn ghost')}</span>` : ''}</li>`).join('')}</ul></details>` : ''}
+      ${done.length ? `<details class="card tight" id="ldClosed"><summary>Closed, and now property files <span class="small">${done.length}</span></summary><ul class="needs">${done.map(l => `<li data-lead="${esc(l.id)}"><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(leadPlace(l))}</strong>`)}<span class="small">${l.name ? `<span translate="no">${esc(l.name)}</span> · ` : ''}${l.became_file_at ? 'Now a property file' : esc(lbl(LEAD_CLOSED, l.closed_reason) || 'Closed')}</span></div>${l.became_file_at && okId(l.property_id) ? `<span class="needbtns">${plink('properties/' + l.property_id, 'Property file', 'btn ghost')}</span>` : ''}</li>`).join('')}</ul></details>` : ''}
     </div>`;
     $$('[data-ldtab]').forEach(b => b.addEventListener('click', () => { LEADS_TAB = b.dataset.ldtab; viewLeads(); }));
     // 069: where people look from: a tap on a line shows who
@@ -12647,7 +12744,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     REPO_VIEW = p && !pFile ? Object.assign({ pid: p.id, docs }, repoX) : bc ? Object.assign({ pid: 'c:' + bc, docs }, repoX) : null;
     main().innerHTML = `<div class="view-pad ld-page" id="ldPage" data-lead="${esc(d.id)}"><span class="agent-flag af-plain">Only you see this</span>
       <h1 translate="no">${esc(leadPlace(d))}</h1>
-      <p class="small ld-sub">${d.kind === 'buyer' ? 'A buyer looking' : 'A seller you spotted'} · ${gp.length > 1 ? `${gp.length} people working together${!d.connected_at && leadConnN(gp) ? ' · ' + leadConnN(gp) : ''}` : 'captured ' + esc(shortDay(d.created_at))}${d.connected_at ? ' · <span class="pill okp">Connected</span>' : ''}${!open ? ' · <span class="pill">Closed: ' + esc(lbl(LEAD_CLOSE, d.closed_reason)) + '</span>' : ''}${d.became_file_at ? ' · <span class="pill okp">Now a property file</span>' : ''}</p>
+      <p class="small ld-sub">${d.kind === 'buyer' ? 'A buyer looking' : 'A seller you spotted'} · ${gp.length > 1 ? `${gp.length} people working together${!d.connected_at && leadConnN(gp) ? ' · ' + leadConnN(gp) : ''}` : 'captured ' + esc(shortDay(d.created_at))}${d.connected_at ? ' · <span class="pill okp">Connected</span>' : ''}${!open ? ' · <span class="pill">Closed: ' + esc(lbl(LEAD_CLOSED, d.closed_reason)) + '</span>' : ''}${d.became_file_at ? ' · <span class="pill okp">Now a property file</span>' : ''}</p>
       <div class="ld-two"><div class="ld-l">
       ${(p && !pFile) || bc ? leadStripHTML() : d.kind === 'buyer' && !p ? '<p class="small ld-nowho" id="ldNoWho"><button class="btn link" type="button" id="ldNoWhoGo">Add who this is to file photos and documents here</button></p>' : ''}
       ${pFile ? `<div class="card okc tight" id="ldFileCard"><p class="small" style="margin:0">${d.became_file_at ? `This lead became a property file ${(() => { const s = shortDay(d.became_file_at), nz = x => new Date(x).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }); return s === 'today' ? 'today' : nz(d.became_file_at) === nz(Date.now() - 864e5) ? 'yesterday' : 'on ' + esc(s); })()}.` : 'This place is a property file.'} Its photos, documents, notes and profile are kept on the file.</p><div class="toolbar" style="margin:6px 0 0">${plink('properties/' + p.id, 'Open the property file', 'btn ghost')}</div></div>` : ''}
@@ -12663,7 +12760,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${open ? `<div class="toolbar ld-start">${!file && d.kind === 'seller' && p ? `<button class="btn primary" type="button" data-ldstart="fv">First visit</button>${placeOk ? '<button class="btn ghost" type="button" data-ldstart="ap">Appraisal report</button>' : ''}` : ''}</div>
         ${!file && d.kind === 'seller' && p && !placeOk ? '<p class="small ld-line">An appraisal needs the street address.</p>' : ''}
         <div class="card note tight ld-ask" id="ldStartAsk" hidden><p class="small" style="margin:0 0 6px" id="ldStartQ"></p><div class="toolbar" style="margin:0"><button class="btn primary" type="button" id="ldStartGo">Start</button><button class="btn ghost" type="button" id="ldStartNo">Not yet</button></div></div>` : ''}
-        <div class="toolbar ld-tail">${d.connected_at ? `<label class="chip ld-lo"><input type="checkbox" id="ldLocked" ${d.lockedon_added_at ? 'checked' : ''}>Added to LockedOn${d.lockedon_added_at ? ' <span class="small">' + esc(shortDay(d.lockedon_added_at)) + '</span>' : ''}</label>` : ''}${open ? '' : '<button class="btn ghost" type="button" id="ldReopen">Reopen</button>'}</div>
+        <div class="toolbar ld-tail">${d.connected_at ? `<label class="chip ld-lo"><input type="checkbox" id="ldLocked" ${d.lockedon_added_at ? 'checked' : ''}>Added to LockedOn${d.lockedon_added_at ? ' <span class="small">' + esc(shortDay(d.lockedon_added_at)) + '</span>' : ''}</label>` : ''}${open ? '' : d.closed_reason === 'joined' ? (okId((d.joined || {}).to) ? plink('leads/' + d.joined.to, 'Open the goal you kept', 'btn ghost') : '') : '<button class="btn ghost" type="button" id="ldReopen">Reopen</button>'}</div>
         ${open ? `<details class="pf-edit" id="ldCloseFold"><summary>Close this lead</summary><div class="chip-row" role="radiogroup" aria-label="Why">${LEAD_CLOSE.map(([k, t]) => `<label class="chip"><input type="radio" name="ldWhy" value="${k}">${t}</label>`).join('')}</div>
           <label class="f" for="ldWhyNote">A note <span class="opt">(optional)</span></label><input type="text" id="ldWhyNote" maxlength="1000"><div class="toolbar"><button class="btn primary" type="button" id="ldCloseGo">Close it</button></div></details>` : ''}
         ${p && okId(p.id) && d.kind === 'seller' ? tlCardSlot(p.id, true) : ''}
@@ -12804,7 +12901,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // address is not known yet; or buy, with what they want. Their details are already here, so nothing is typed twice.
   function personGoalsHTML(c) {
     const goals = c.goals || [], ws = (c.wants || []).find(w => w.type === 'buyer') || {};
-    const state = g => g.became_file_at ? 'Now a property file' : g.status === 'closed' ? 'Closed' + (g.closed_reason ? ': ' + lbl(LEAD_CLOSE, g.closed_reason) : '') : 'Open';
+    const state = g => g.became_file_at ? 'Now a property file' : g.status === 'closed' ? 'Closed' + (g.closed_reason ? ': ' + lbl(LEAD_CLOSED, g.closed_reason) : '') : 'Open';
     const free = (c.owns || []).filter(x => x.is_current && x.profile_only && !okId(x.goal_id) && String(x.address || '').trim());
     const row = g => { const due = g.status === 'open' && leadDue(g); const others = (g.others || []).map(o => o.name || 'Name not known');
       return `<li data-goal="${esc(g.id)}"><div class="what ld-gl">${leadTag(g.kind)}${plink('leads/' + g.id, `<strong translate="no">${esc(leadPlace(g))}</strong>`)}<span class="small${due ? ' due' : ''}">${esc(state(g))}${g.status === 'open' && !g.became_file_at ? ' · ' + leadStepTxt(g) : ''}</span>${others.length ? `<span class="small" translate="no">With ${esc(andList(others))}</span>` : ''}${g.want && wantWords(g.want) ? `<span class="small pp-gwant">Wants: ${esc(wantWords(g.want))}</span>` : ''}</div></li>`; };
@@ -12864,7 +12961,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let c = null; try { const { data, error } = await sb.rpc('agent_person_get', { p_contact: cid }); if (!error && data) c = data; } catch (_) { }
     // (review F1) a record joined to another person says so and links there, in place of opening as missing
     if (c && c.archived && c.joined_to && okId(c.joined_to.id) && CUR === 'people/' + cid) { main().innerHTML = `<div class="view-pad ld-page" id="ppPage"><span class="agent-flag af-plain">Only you see this</span><h1 translate="no">${esc(c.name || 'Name not known')}</h1>
-      <div class="card note tight" id="ppJoined"><p class="small" style="margin:0">This record, saved on a lead, was joined to ${plink('people/' + c.joined_to.id, `<span translate="no">${esc(c.joined_to.name || 'the person')}</span>`)}, the record you already had, when you said they were the same person. Everything on it is there now.</p></div></div>`; top(); return; }
+      <div class="card note tight" id="ppJoined"><p class="small" style="margin:0">This record was joined to ${plink('people/' + c.joined_to.id, `<span translate="no">${esc(c.joined_to.name || 'the person')}</span>`)} when you said they were the same person. Everything on it is there now.</p></div></div>`; top(); return; }
     if (!c || c.archived) return viewPortalMissing();
     if (CUR !== 'people/' + cid) return;
     // 063: the photos and documents that sit with them (a buyer's), in one compact fold; no goal here, so no "Show on the card"
@@ -13040,15 +13137,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return d.toLocaleDateString('en-NZ', Object.assign({ day: 'numeric', month: 'short' }, day(d).slice(0, 4) === day(now).slice(0, 4) ? {} : { year: 'numeric' }, z)); };
   // 096: "30 days left to bring it back." and what went with it ("With 1 First visit, 6 photos"), as the database kept it
   const shelfLeft = at => { const n = Math.max(1, Math.ceil((shelfGoneOn(at).getTime() - Date.now()) / 864e5)); return `${n} ${n === 1 ? 'day' : 'days'} left to bring it back.`; };
-  const shelfWith = s => { const w = (s.kept || {}).went; return Array.isArray(w) && w.length ? 'With ' + w.map(x => x.short || x.text).join(', ') : ''; };
+  const shelfWith = s => { const w = (s.kept || {}).went; return Array.isArray(w) && w.length ? (shelfJoined(s) ? 'Still on this one: ' : 'With ') + w.map(x => x.short || x.text).join(', ') : ''; };
+  // 097: a file joined to another one when Tim said they were the same home: where its things are now (HTML; nothing for any other file)
+  const shelfJoined = s => { const k = s.kept || {}; return okId(k.joined_to) ? 'Joined to ' + plink('properties/' + k.joined_to, `<span translate="no">${esc(k.joined_address || 'the one you kept')}</span>`) : ''; };
   const shelfErr = (e, what) => netErr(e) ? `${what} Check you have signal, then try again.` : ((e && e.message) || `${what} Try again.`);
   // a property file in Removed, opened from an old link: what happened to it, and Bring back while it can be
   async function propGoneShow(id) {
     const s = (await shelfRows('property')).find(x => x.record_id === id && x.state === 'removed'); if (!s) return false;
     header('Property file', '', 0); actions(false);
-    const late = shelfDue(s);
+    const joined = shelfJoined(s), late = shelfDue(s) || !!joined;
     main().innerHTML = `<div class="view-pad" id="pfGone"><h1 translate="no">${esc(s.label || 'Property file')}</h1>
-      <div class="card note tight"><p class="small" style="margin:0 0 8px">${late ? `This file was removed more than ${SHELF_DAYS} days ago, so it can no longer be brought back here.` : `This file is in Removed. You can bring it back until ${esc(shortDay(shelfGoneOn(s.at)))}.`}${shelfWith(s) ? `<br>${esc(shelfWith(s))}` : ''}</p>
+      <div class="card note tight"><p class="small" style="margin:0 0 8px">${joined ? `${joined} ${esc(shortDay(s.at))}, when you said they were the same home.` : late ? `This file was removed more than ${SHELF_DAYS} days ago, so it can no longer be brought back here.` : `This file is in Removed. You can bring it back until ${esc(shortDay(shelfGoneOn(s.at)))}.`}${shelfWith(s) ? `<br>${esc(shelfWith(s))}` : ''}</p>
       <div class="toolbar" style="margin:0">${late ? '' : '<button class="btn primary" type="button" id="pfBringBack">Bring it back</button>'}${plink('properties', 'Properties', 'btn ghost')}</div></div></div>`;
     const b = $('#pfBringBack'); if (b) b.addEventListener('click', async () => {
       b.disabled = true; let r; try { r = await sb.rpc('agent_property_shelve', { p_id: id, p_action: 'restore' }); } catch (e) { r = { error: e }; }
