@@ -1519,6 +1519,9 @@ function avGuard(op,payload,rows){ const list=Array.isArray(payload)?payload:[pa
     if(n.status==='sent'&&localStorage.getItem('mockSendFlag')!=='1') throw new Error('An appraisal is marked sent only by sending it');
     if(['title','sections','fields','setup','prepared_for','address'].some(k=>k in payload&&!same(payload[k],r[k]))){ const w=apprWording([n.title,n.sections,n.fields,n.setup,n.prepared_for||'',n.address||'']); if(w) throw new Error(w); } }); return; }
   list.forEach(n=>{ if(n.status==='sent'&&localStorage.getItem('mockSendFlag')!=='1') throw new Error('An appraisal is marked sent only by sending it'); const w=apprWording([n.title||'',n.sections||[],n.fields||{},n.setup||{},n.prepared_for||'',n.address||'']); if(w) throw new Error(w); }); }
+// 080 (guard_appraisal_media): a photo's preview sits beside it under the photo's own name, is in storage and is a JPEG
+function amThumb(n){ if(!n.thumb_path) return; if(n.thumb_path!==String(n.path).replace(/\.[^./]*$/,'')+'.thumb.jpg') throw new Error('A preview is stored beside its photo');
+  const o=SO()[n.thumb_path]; if(!o||o.bucket!==AMB||o.mime!=='image/jpeg') throw new Error("The preview isn't in storage yet. Try again"); }
 function lw3cTable(table,op,payload,rows,single){
   if(offline()) throw new Error('Failed to fetch');
   if(!isAgentMe()){ if(op==='select') return {data:single?undefined:[],error:single?{message:'not found'}:null}; if(!(S&&S.user)) throw new Error('permission denied for table '+table); if(op==='insert') throw new Error('new row violates row-level security policy for table "'+table+'"'); return {data:[],error:null}; }
@@ -1553,9 +1556,16 @@ function lw3cTable(table,op,payload,rows,single){
     if(op==='insert') list.forEach(n=>{ if(avSent(n.appraisal_id)) throw new Error(SENT_MSG); if(n.comp_id&&!(DB.appraisal_comps||[]).some(c=>c.id===n.comp_id&&c.appraisal_id===n.appraisal_id)) throw new Error("That comparable isn't on this appraisal");
       if(!String(n.path||'').startsWith('appraisals/'+n.appraisal_id+'/comps/')||String(n.path).includes('..')) throw new Error("A photo must sit in its own appraisal's folder");
       if((DB.appraisal_media||[]).some(m=>m.path===n.path)) throw new Error('duplicate key value violates unique constraint "appraisal_media_path_key"');
+      if(/\.thumb\.jpg$/.test(n.path)) throw new Error("A preview isn't a photo of its own");   // 080
       const o=SO()[n.path]; if(!o||o.bucket!==AMB) throw new Error("The photo isn't in storage yet. Try again"); n.mime_type=o.mime; n.size_bytes=o.size; if(!AM_MIME.includes(n.mime_type)) throw new Error('Photos must be JPEG, PNG or WebP');
-      n.position=n.position||0; n.cover=!!n.cover; n.source=n.source||'upload'; n.file_name=n.file_name||''; n.created_by=meEmail(); });
-    if(op==='update') rows.forEach(r=>{ if(avSent(r.appraisal_id)) throw new Error(SENT_MSG); if(['appraisal_id','path','mime_type','size_bytes','source','created_at','page_url'].some(k=>k in payload&&!same(payload[k]??null,r[k]??null))) throw new Error("Where a photo is kept, and what it is, can't change");
+      n.thumb_path=n.thumb_path||null; amThumb(n);
+      n.position=n.position||0; n.cover=!!n.cover; n.source=n.source||'upload'; n.file_name=n.file_name||''; n.created_by=meEmail();
+      if(!['upload','folder','url','library'].includes(n.source)) throw new Error('new row for relation "appraisal_media" violates check constraint "appraisal_media_source_check"'); });
+    if(op==='update') rows.forEach(r=>{ if(avSent(r.appraisal_id)) throw new Error(SENT_MSG); if(['appraisal_id','path','mime_type','size_bytes','created_at','page_url'].some(k=>k in payload&&!same(payload[k]??null,r[k]??null))) throw new Error("Where a photo is kept, and what it is, can't change");
+      // 080: where a photo came from changes one way only (upload or folder to library); a preview, once filed, stays
+      if('source' in payload&&payload.source!==r.source&&!(payload.source==='library'&&['upload','folder'].includes(r.source))) throw new Error("Where a photo is kept, and what it is, can't change");
+      if(r.thumb_path&&'thumb_path' in payload&&payload.thumb_path!==r.thumb_path) throw new Error("Where a photo's preview is kept can't change");
+      if(!r.thumb_path&&payload.thumb_path) amThumb(Object.assign({},r,payload));
       if(payload.comp_id&&!(DB.appraisal_comps||[]).some(c=>c.id===payload.comp_id&&c.appraisal_id===r.appraisal_id)) throw new Error("That comparable isn't on this appraisal"); });
   }
   // 041 header_clips (guard_header_clip): the file and still in storage (type and size from there), an MP4 and a photo; files never
@@ -1613,6 +1623,8 @@ function apprBucket(){ return {
     SO()[p]={size:blob.size,mime,bucket:AMB}; (window.__repoBlobs||={})[p]=blob; save(); return ok({path:p}); },
   createSignedUrl:p=>{ if(offline()) return netFail(); if(!isAgentMe()||!SO()[p]) return bad('Object not found'); const bl=(window.__repoBlobs||{})[p]; return ok({signedUrl:bl?URL.createObjectURL(bl):PNG1}); },
   createSignedUrls:(ps)=>{ if(offline()) return netFail(); if(!isAgentMe()) return ok((ps||[]).map(p=>({path:p,signedUrl:null,error:'Object not found'}))); return ok((ps||[]).map(p=>{ const bl=(window.__repoBlobs||{})[p]; return SO()[p]?{path:p,signedUrl:bl?URL.createObjectURL(bl):PNG1,error:null}:{path:p,signedUrl:null,error:'Object not found'}; })); },
+  // 080: a photo read back to make its preview. The bytes are held on this page only: a photo a test only listed in storage has none
+  download:p=>{ logCall('down:'+AMB+':'+p); if(offline()) return netFail(); const bl=(window.__repoBlobs||{})[p]; return isAgentMe()&&SO()[p]&&bl?ok(bl):bad('Object not found'); },
   remove:(ps)=>{ if(offline()) return netFail(); if(!isAgentMe()) return ok([]); const gone=(ps||[]).filter(p=>{ const f=String(p).split('/'); return SO()[p]&&SO()[p].bucket===AMB&&!avSent(f[1]); }); gone.forEach(p=>{ delete SO()[p]; }); save(); return ok(gone.map(name=>({name}))); },
   // 037: Storage's copy (read the source, add the destination, under the same policies as an upload)
   copy:(from,to)=>apCopy(AMB,from,to) }; }

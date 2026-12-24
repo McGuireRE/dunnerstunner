@@ -1,0 +1,81 @@
+-- 080: photos on the appraisal: small previews, and where a photo came from (Tim, December 2026). The brief: onboarding/PHOTOS-PLAN.md.
+-- NOT applied. Written and tested on the local stand-in only (tests/photos-rollback.js; the practice run is tests/photos-practice.sql).
+-- One migration for the whole photos bundle, in sections: a later part adds its own section at the end, and its own checks to the tests.
+--
+-- SECTION 1. Previews.
+--   appraisal_media.thumb_path   the small copy (400 px, JPEG) a photo's tile shows. Empty: the tile shows the full photo, as before. The
+--                                appraisal itself, print and a sealed copy read `path` only (appraisal_snapshot_build is not touched).
+--   source 'library'             a photo brought from the Sales library or from another appraisal through the For-sale list, told apart from
+--                                one Tim added himself ('upload', 'folder') and one fetched from a listing page ('url').
+--   guard_appraisal_media        started from live's own body (md5 of prosrc 1c297e9392025659553eb2f5e3f4d280). Every refusal it had stays,
+--                                in the same order: a sent appraisal is refused first, so its rows, and their previews, can never change. Added:
+--                                a preview sits beside its photo under the photo's own name (<photo>.thumb.jpg), is in storage and is a JPEG;
+--                                once filed it can't change; a preview is never filed as a photo of its own; and where a photo came from may
+--                                change in one direction only, on an unsent appraisal: from 'upload' or 'folder' to 'library'.
+-- Additive: one new column (empty on every row), one more allowed value, one function replaced. No row on a sent appraisal is written to, no
+-- policy, grant or trigger changes. Undo: the guard's old body, the old source check (once no row says 'library'), then drop the column.
+
+alter table public.appraisal_media add column if not exists thumb_path text;
+alter table public.appraisal_media drop constraint if exists appraisal_media_thumb_path_check;
+alter table public.appraisal_media add constraint appraisal_media_thumb_path_check check (thumb_path is null or length(thumb_path) <= 500);
+alter table public.appraisal_media drop constraint if exists appraisal_media_source_check;
+alter table public.appraisal_media add constraint appraisal_media_source_check check (source in ('upload', 'folder', 'url', 'library'));
+
+create or replace function public.guard_appraisal_media() returns trigger language plpgsql security definer set search_path = public as $$
+declare m jsonb;
+begin
+  if tg_op in ('UPDATE', 'DELETE') and exists (select 1 from public.appraisal_views v where v.id = old.appraisal_id and v.status = 'sent') then
+    raise exception 'This appraisal has been sent, and a sent copy never changes';
+  end if;
+  if tg_op = 'DELETE' then return old; end if;
+  if exists (select 1 from public.appraisal_views v where v.id = new.appraisal_id and v.status = 'sent') then
+    raise exception 'This appraisal has been sent, and a sent copy never changes';
+  end if;
+  if new.comp_id is not null and not exists (select 1 from public.appraisal_comps c where c.id = new.comp_id and c.appraisal_id = new.appraisal_id) then
+    raise exception 'That comparable isn''t on this appraisal';
+  end if;
+  if tg_op = 'UPDATE' then
+    if new.appraisal_id is distinct from old.appraisal_id or new.path is distinct from old.path or new.mime_type is distinct from old.mime_type
+       or new.size_bytes is distinct from old.size_bytes or new.created_at is distinct from old.created_at
+       or (new.source is distinct from old.source and not (new.source = 'library' and old.source in ('upload', 'folder'))) then   -- 080: one way only
+      raise exception 'Where a photo is kept, and what it is, can''t change';
+    end if;
+    if old.thumb_path is not null and new.thumb_path is distinct from old.thumb_path then raise exception 'Where a photo''s preview is kept can''t change'; end if;   -- 080
+  else
+    if new.path not like 'appraisals/' || new.appraisal_id::text || '/comps/%' or new.path like '%..%' then
+      raise exception 'A photo must sit in its own appraisal''s folder';
+    end if;
+    if new.path like '%.thumb.jpg' then raise exception 'A preview isn''t a photo of its own'; end if;   -- 080
+    select o.metadata into m from storage.objects o where o.bucket_id = 'appraisal-media' and o.name = new.path limit 1;
+    if not found then raise exception 'The photo isn''t in storage yet. Try again'; end if;
+    new.mime_type := m->>'mimetype';
+    new.size_bytes := nullif(m->>'size', '')::bigint;
+    if new.mime_type is null or new.mime_type not in ('image/jpeg', 'image/png', 'image/webp') then raise exception 'Photos must be JPEG, PNG or WebP'; end if;
+  end if;
+  -- 080: the preview, when one is filed (with the photo, or later on a draft): beside its photo, under the photo's own name
+  if new.thumb_path is not null and (tg_op = 'INSERT' or old.thumb_path is null) then
+    if new.thumb_path is distinct from regexp_replace(new.path, '\.[^./]*$', '') || '.thumb.jpg' then raise exception 'A preview is stored beside its photo'; end if;
+    if not exists (select 1 from storage.objects o where o.bucket_id = 'appraisal-media' and o.name = new.thumb_path and o.metadata->>'mimetype' = 'image/jpeg') then
+      raise exception 'The preview isn''t in storage yet. Try again';
+    end if;
+  end if;
+  return new;
+end $$;
+
+-- Photos already on a draft that certainly came from the Sales library or through the For-sale list. Certain means:
+--   the photo's own name is the library's name for one of that comparable's own sale's photos (reinz_<sale>_<32 characters>, which only
+--   "Bring the photos from the Sales library" writes), or
+--   the comparable is a home on the For-sale list, the same file (a copy keeps its random name) was filed first on another appraisal for
+--   that home, and this appraisal isn't an updated version of one sent (whose photos are copied with their own source kept).
+-- Any other older photo says 'upload', 'folder' or 'url' as before. Sent appraisals are never touched.
+update public.appraisal_media m set source = 'library'
+  from public.appraisal_comps c
+ where c.id = m.comp_id and m.source in ('upload', 'folder')
+   and exists (select 1 from public.appraisal_views v where v.id = m.appraisal_id and v.status <> 'sent')
+   and ((m.file_name ~ '^reinz_[0-9]+_[0-9a-f]{32}\.[a-z]+$'
+         and exists (select 1 from public.market_sales s, jsonb_array_elements(s.photos) e where s.id = c.sale_id
+                      and right(replace(regexp_replace(e.value->>'path', '^sales/', ''), '/', '_'), 200) = m.file_name))
+     or (c.for_sale_id is not null and not exists (select 1 from public.appraisal_versions av where av.appraisal_id = m.appraisal_id)
+         and exists (select 1 from public.appraisal_media o join public.appraisal_comps oc on oc.id = o.comp_id
+                      where oc.for_sale_id = c.for_sale_id and o.appraisal_id <> m.appraisal_id and o.created_at < m.created_at
+                        and regexp_replace(o.path, '^.*/', '') = regexp_replace(m.path, '^.*/', ''))));

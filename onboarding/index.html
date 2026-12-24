@@ -2005,7 +2005,7 @@ html.qa-on { overflow: hidden; }
 .abs .abs-ph { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr)); gap: 10px; }
 .abs .abs-ph figure { margin: 0; border: 1px solid var(--line); border-radius: 10px; padding: 6px; min-width: 0; }
 .abs .abs-ph figure.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
-.abs .abs-ph img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; display: block; }
+.abs .abs-ph img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; display: block; cursor: zoom-in; }
 .abs .abs-ph figcaption { font-size: 13px; overflow-wrap: anywhere; }
 .abs .abs-ph .choice { margin: 4px 0 0; padding: 2px 4px; min-height: 0; }
 /* the chosen photos in order, dragged to a new place (the shared engine DRAGORD, drag-order-core.js) */
@@ -13379,8 +13379,10 @@ function lawyerForm(id, title, blurb) {
   const rqWaiting = () => [...RQ.items.values()].filter(x => x.state !== 'saved').length;
   const rqRead = async (file, a, b) => new Uint8Array(await file.slice(a, b).arrayBuffer());
   // a picture redrawn: the browser turns it the right way up from its EXIF orientation as it decodes it; the redrawn copy has
-  // none of the original's hidden data (location, camera, times)
-  async function rqImage(file, edge, png) {
+  // none of the original's hidden data (location, camera, times). The one shrinker (080): every picture Tim adds goes through it.
+  // o: { png } keeps a PNG a PNG; { thumbOnly } makes the small preview alone (for a photo already stored)
+  async function rqImage(file, edge, o) {
+    const { png, thumbOnly } = o || {};
     let src;
     try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
     catch (_) { src = await new Promise((res, rej) => { const u = URL.createObjectURL(file), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); res(im); }; im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('decode')); }; im.src = u; }); }
@@ -13394,7 +13396,7 @@ function lawyerForm(id, title, blurb) {
       const blob = await new Promise(r => c.toBlob(r, mime, q)); if (!blob) throw new Error('encode');
       return { blob, w, h };
     };
-    const big = await draw(edge, png ? 'image/png' : 'image/jpeg', 0.85), small = await draw(REPO.THUMB_EDGE, 'image/jpeg', 0.72);
+    const big = thumbOnly ? {} : await draw(edge, png ? 'image/png' : 'image/jpeg', 0.85), small = await draw(REPO.THUMB_EDGE, 'image/jpeg', 0.72);
     if (src.close) src.close();
     return { blob: big.blob, mime: png ? 'image/png' : 'image/jpeg', width: big.w, height: big.h, thumb: small.blob };
   }
@@ -13411,7 +13413,7 @@ function lawyerForm(id, title, blurb) {
     if (s.image && file.size > 4 * REPO.MAX_BYTES) throw new Error('This picture is too large to add.');
     let blob = file, mime = s.mime, thumb = null, width = null, height = null, name = file.name || 'file';
     if (s.image) {
-      let r; try { r = await rqImage(file, kind === 'Photo' ? REPO.PHOTO_EDGE : REPO.DOC_IMAGE_EDGE, kind !== 'Photo' && s.mime === 'image/png'); }
+      let r; try { r = await rqImage(file, kind === 'Photo' ? REPO.PHOTO_EDGE : REPO.DOC_IMAGE_EDGE, { png: kind !== 'Photo' && s.mime === 'image/png' }); }
       catch (_) { throw new Error(s.mime === REPO.MIME.heic ? 'This phone can\'t read this HEIC photo. Set the camera to Most Compatible, or share it as a JPEG.' : 'This picture couldn\'t be read.'); }
       ({ blob, mime, thumb, width, height } = r);
       name = name.replace(/\.[^.]*$/, '') + (mime === 'image/png' ? '.png' : '.jpg');
@@ -24604,7 +24606,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const dry = await sb.rpc('agent_appraisal_purge', { p_id: id, p_dry: true }); if (dry.error || !dry.data || dry.data.ready !== true) continue;
       const m = await sb.from('appraisal_media').select('path').eq('appraisal_id', id), a = await sb.from('appraisal_assets').select('bucket,path,still_path').eq('appraisal_id', id);
       if (m.error || a.error) continue;
-      const assets = a.data || [], inMedia = (m.data || []).map(x => x.path).concat(assets.filter(x => x.bucket === AMB).map(x => x.path), assets.map(x => x.still_path)).filter(Boolean), inVideo = assets.filter(x => x.bucket === AVB).map(x => x.path).filter(Boolean);
+      const assets = a.data || [], inMedia = cmpFiles((m.data || []).map(x => x.path)).concat(assets.filter(x => x.bucket === AMB).map(x => x.path), assets.map(x => x.still_path)).filter(Boolean), inVideo = assets.filter(x => x.bucket === AVB).map(x => x.path).filter(Boolean);
       if (inMedia.length) { const r = await sb.storage.from(AMB).remove(inMedia); if (r && r.error) continue; }
       if (inVideo.length) { const r = await sb.storage.from(AVB).remove(inVideo); if (r && r.error) continue; }
       await sb.rpc('agent_appraisal_purge', { p_id: id, p_dry: false });
@@ -25398,14 +25400,22 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // is copied into this appraisal's own folder and filed with the photo's own details; one already there is counted, never copied twice.
   // src: the filed photos (appraisal_media rows) copied from; mine: this appraisal's own photo paths. Used by an updated version
   // (apFinishCopy) and by "Use these" from the For-sale list (067). Returns { done, still: the items not copied }.
-  async function apCopyMedia(nid, items, src, mine) {
+  // 080: a photo's preview is copied with it. borrowed (the For-sale list): the copy is marked as brought from the library, and one with no
+  // preview yet (from before 080) is made ready as a new photo is, under the same file name (the list tells its photos apart by it). An
+  // updated version's photos are the sent version's own files, byte for byte, with where each came from kept.
+  async function apCopyMedia(nid, items, src, mine, borrowed) {
     const base = p => String(p).split('/').pop(), still = []; let done = 0;
+    const cp = async (from, to) => { const c = await sb.storage.from(AMB).copy(from, to); if (c.error && !/exist/i.test(c.error.message || '')) throw c.error; };
     for (const p of items || []) {
       const m = (src || []).find(x => x.path === p.from), to = `appraisals/${nid}/comps/${p.comp}/${base(p.from)}`;
       if (!m || !okId(p.comp)) { still.push(p); continue; }
       if ((mine || []).some(x => x.path === to)) { done++; continue; }
-      try { const c = await sb.storage.from(AMB).copy(m.path, to); if (c.error && !/exist/i.test(c.error.message || '')) throw c.error;
-        const ins = await sb.from('appraisal_media').insert({ appraisal_id: nid, comp_id: p.comp, path: to, file_name: m.file_name || '', width: m.width || null, height: m.height || null, position: m.position || 0, cover: !!m.cover, source: m.source || 'upload', source_url: m.source_url || null, page_url: m.page_url || null });
+      try { let thumb = null, size = m, r = null;
+        if (borrowed && !m.thumb_path && /\.jpe?g$/i.test(to)) { try { const d = await sb.storage.from(AMB).download(m.path); if (d.data && !d.error) r = await rqImage(d.data, CMP_EDGE); } catch (_) { r = null; } }
+        if (r) { thumb = cmpThumbPath(to); size = r;
+          for (const [path, blob] of [[to, r.blob], [thumb, r.thumb]]) { const { error } = await sb.storage.from(AMB).upload(path, blob, { contentType: 'image/jpeg', upsert: false, cacheControl: '3600' }); if (error && !/exist/i.test(error.message || '')) throw error; } }
+        else { await cp(m.path, to); if (m.thumb_path) { try { await cp(m.thumb_path, cmpThumbPath(to)); thumb = cmpThumbPath(to); } catch (_) { thumb = null; } } }   // no preview copied: one is made on the Comparables screen
+        const ins = await sb.from('appraisal_media').insert({ appraisal_id: nid, comp_id: p.comp, path: to, thumb_path: thumb, file_name: m.file_name || '', width: size.width || null, height: size.height || null, position: m.position || 0, cover: !!m.cover, source: borrowed ? 'library' : m.source || 'upload', source_url: m.source_url || null, page_url: m.page_url || null });
         if (ins.error) throw ins.error; done++; } catch (_) { still.push(p); }
     }
     return { done, still };
@@ -26292,15 +26302,29 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (c.still_path) await put(AMB, c.still_path, base + '.jpg');
     } catch (_) { }
   }
+  // 080: a tile shows a photo's small preview and falls back to the photo itself when the preview won't open. PV_FULL: a preview's link to
+  // its photo's link. A tap on a tile's picture opens the photo itself, full size, in the shared viewer. The appraisal, print, the preview
+  // of the vendor's page and a sealed copy never ask for previews (cmpPhotoUrls and abHomePhotoUrls give them only when asked: thumbs).
+  const PV_FULL = new Map();
+  const pvSrc = u => { if (!u) return ''; if (!u.thumb) return u.url; if (PV_FULL.size > 3000) PV_FULL.clear(); PV_FULL.set(u.thumb, u.url); return u.thumb; };
+  document.addEventListener('error', e => { const i = e.target, f = i && i.tagName === 'IMG' && PV_FULL.get(i.getAttribute('src')); if (f && f !== i.getAttribute('src')) i.src = f; }, true);
+  // where the last press began, so letting go after a drag (or after holding to drag) is never taken for a tap
+  let PV_PRESS = null; document.addEventListener('pointerdown', e => { PV_PRESS = { x: e.clientX, y: e.clientY, t: e.pointerType === 'mouse' ? Infinity : Date.now() }; }, true);
+  if (window.LBX) LBX.attach('.cmp-ord .ord-pic, #absOrder .ord-pic, .abs-ph img', (el, e) => {
+    if (e.target.closest('button') || (PV_PRESS && (Math.hypot(e.clientX - PV_PRESS.x, e.clientY - PV_PRESS.y) > 4 || Date.now() - PV_PRESS.t > 340))) return null;
+    const imgs = $$('img', el.closest('.cmp-ord, #absOrder, .abs-ph')), at = imgs.indexOf(el.tagName === 'IMG' ? el : $('img', el)); if (at < 0) return null;
+    return { items: imgs.map(i => ({ src: PV_FULL.get(i.getAttribute('src')) || i.src, alt: i.alt, caption: '' })), start: at, label: 'Photos', opener: el };
+  });
   // phase B: the mockup's photos, from the one store (property_documents on this property, photos only, not removed): { id: { url, room } }
-  async function abHomePhotoUrls(pid, ids) {
-    const out = {}; if (!okId(pid)) return out;
+  // o.thumbs (080, Tim's own tiles only): each also has thumb, its preview's link, when it has a preview
+  async function abHomePhotoUrls(pid, ids, o) {
+    const out = {}, thumbs = !!(o && o.thumbs); if (!okId(pid)) return out;
     try {
-      const { data, error } = await sb.from('property_documents').select('id,property_id,kind,path,bucket,room,mime_type,archived_at').eq('property_id', pid); if (error) return out;
+      const { data, error } = await sb.from('property_documents').select('id,property_id,kind,path,thumb_path,bucket,room,mime_type,archived_at').eq('property_id', pid); if (error) return out;
       const ps = (data || []).filter(d => ids.includes(d.id) && d.kind === 'Photo' && !d.archived_at && /^image\//.test(d.mime_type || '') && d.path);
       if (!ps.length) return out;
-      const { data: urls } = await sb.storage.from(RBUCKET).createSignedUrls(ps.map(d => d.path), 3600);
-      ps.forEach(d => { const u = (urls || []).find(x => x.path === d.path); if (u && u.signedUrl) out[d.id] = { url: u.signedUrl, room: d.room || '' }; });
+      const { data: urls } = await sb.storage.from(RBUCKET).createSignedUrls(ps.map(d => d.path).concat(thumbs ? ps.map(d => d.thumb_path).filter(Boolean) : []), 3600), urlOf = p => { const u = p && (urls || []).find(x => x.path === p); return (u && u.signedUrl) || ''; };
+      ps.forEach(d => { const url = urlOf(d.path); if (url) out[d.id] = Object.assign({ url, room: d.room || '' }, thumbs ? { thumb: urlOf(d.thumb_path) } : {}); });
     } catch (_) { }
     return out;
   }
@@ -26361,16 +26385,45 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // a comparable's photos in the order the sealing function reads them (appraisal_snapshot_build: cover desc, position, created_at, id):
   // an old print mark first, then each photo's place, then the older, then the id, so the screen and a sealed copy never disagree on a tie
   const cmpMediaSort = (a, b) => (+!!b.cover - +!!a.cover) || ((a.position || 0) - (b.position || 0)) || (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0);
+  // 080: a comparable's photo is kept at most CMP_EDGE px on its long side, with a preview beside it under the photo's own name (the
+  // database allows no other place). cmpFiles: every file of these photos, each with its preview, for whatever removes them: a preview is
+  // never left behind, also one whose filing never finished (removing a file that isn't there does nothing)
+  const CMP_EDGE = 1920;
+  const cmpThumbPath = p => String(p || '').replace(/\.[^./]*$/, '') + '.thumb.jpg';
+  const cmpFiles = paths => [...new Set((paths || []).filter(Boolean).flatMap(p => [p, cmpThumbPath(p)]))];
+  // the photos already on a draft get their previews quietly, one at a time, when its Comparables screen opens (the ones fetched from a
+  // listing page too, which arrive without one). The stored photo is only read. One that can't be made is left: its tile shows the photo.
+  const CMP_PV = { aid: null, running: false, again: false, skip: new Set() };
+  async function cmpMakePreviews(aid) {
+    CMP_PV.aid = aid; if (CMP_PV.running) { CMP_PV.again = true; return; } CMP_PV.running = true;
+    const open = a => { const pg = document.getElementById('cmpPage'); return !!pg && pg.dataset.aid === String(a) && CMP_PV.aid === a && navigator.onLine; };
+    try { do { CMP_PV.again = false; const a = CMP_PV.aid; if (!open(a)) break;
+      const { data, error } = await sb.from('appraisal_media').select('id,path,thumb_path').eq('appraisal_id', a); if (error) break;
+      for (const m of (data || []).filter(x => !x.thumb_path && !CMP_PV.skip.has(x.id))) { if (!open(a)) break;
+        const tp = cmpThumbPath(m.path), drop = () => sb.storage.from(AMB).remove([tp]);
+        try {
+          const { data: blob, error: e1 } = await sb.storage.from(AMB).download(m.path); if (e1 || !blob) throw e1 || new Error('No photo');
+          const r = await rqImage(blob, 0, { thumbOnly: true }); if (!open(a)) break;
+          const { error: e2 } = await sb.storage.from(AMB).upload(tp, r.thumb, { contentType: 'image/jpeg', upsert: false, cacheControl: '3600' });
+          if (e2 && !/already exists|duplicate/i.test(String(e2.message || ''))) throw e2;
+          const { data: up, error: e3 } = await sb.from('appraisal_media').update({ thumb_path: tp }).eq('id', m.id).select('id');
+          if (e3) { if (!netErr(e3)) await drop(); throw e3; }
+          if (!(up || []).length) await drop();   // the photo was removed while its preview was being made
+        } catch (e) { if (netErr(e)) return; CMP_PV.skip.add(m.id); }
+      }
+    } while (CMP_PV.again); } catch (_) { } finally { CMP_PV.running = false; }
+  }
   // photos by comparable: { compId: [{ id, url, path, cover }] }, the print photo (cover) first, then in Tim's order
-  async function cmpPhotoUrls(aid, compIds) {
-    const out = {};
+  // o.thumbs (080, Tim's own tiles only): each also has thumb, its preview's link ('' when it has none), and filed, whether one is filed
+  async function cmpPhotoUrls(aid, compIds, o) {
+    const out = {}, thumbs = !!(o && o.thumbs);
     try {
       const { data, error } = await sb.from('appraisal_media').select('*').eq('appraisal_id', aid);
       if (error) return out;
       const ms = (data || []).filter(m => compIds.includes(m.comp_id)).sort(cmpMediaSort);
       if (!ms.length) return out;
-      const { data: urls } = await sb.storage.from(AMB).createSignedUrls(ms.map(m => m.path), 3600);
-      ms.forEach(m => { const u = (urls || []).find(x => x.path === m.path); if (u && u.signedUrl) (out[m.comp_id] ||= []).push({ id: m.id, url: u.signedUrl, path: m.path, cover: !!m.cover, position: m.position || 0 }); });
+      const { data: urls } = await sb.storage.from(AMB).createSignedUrls(ms.map(m => m.path).concat(thumbs ? ms.map(m => m.thumb_path).filter(Boolean) : []), 3600), urlOf = p => { const u = p && (urls || []).find(x => x.path === p); return (u && u.signedUrl) || ''; };
+      ms.forEach(m => { const url = urlOf(m.path); if (url) (out[m.comp_id] ||= []).push(Object.assign({ id: m.id, url, path: m.path, cover: !!m.cover, position: m.position || 0 }, thumbs ? { thumb: urlOf(m.thumb_path), filed: !!m.thumb_path } : {})); });
     } catch (_) { }
     return out;
   }
@@ -26719,7 +26772,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let comps = [], groups = [], photos = {}, failed = false;
     // 065: listed as the vendor sees them: sold and for-context homes first, then the homes for sale now, each in Tim's order
     try { comps = APPR.grouped(APPR.compsInOrder((await must(sb.from('appraisal_comps').select('*').eq('appraisal_id', id).order('position'))) || [])).filter(c => okId(c.id)); groups = (await must(sb.from('suburb_groups').select('*').order('name'))) || []; } catch (_) { failed = true; }
-    if (!failed) photos = await cmpPhotoUrls(id, comps.map(c => c.id));
+    if (!failed) photos = await cmpPhotoUrls(id, comps.map(c => c.id), { thumbs: true });
     // a comparable from the Sales library with no photos of its own: has its sale photos to bring? (never on a sent appraisal)
     const slInfo = {};
     if (!failed && rec.status !== 'sent') await Promise.all(comps.filter(c => c.sale_id && !(photos[c.id] || []).length && !CMP_BRING[c.id]).map(async c => {
@@ -26867,7 +26920,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${inp('cfUrl', 'Link to it <span class="opt">(optional)</span>', v.source_url, { ph: 'https://' })}
         <div class="toolbar"><button class="btn primary" type="button" id="cfSave">${isNew ? 'Add this comparable' : 'Save changes'}</button><button class="btn ghost" type="button" id="cfCancel">Cancel</button></div></div>`; };
     // a comparable's photos as the shared tiles (DRAGORD): the first is the one in print
-    const ordGrid = (cid, ph) => DRAGORD.tilesHTML(ph.map((m, k) => ({ id: m.id, src: m.url, alt: 'Photo ' + (k + 1), caption: '', who: 'photo ' + (k + 1) })), { id: 'cmpOrd-' + cid, label: 'This comparable\'s photos, in order. The first is in print.', cls: 'cmp-ord', ro, rm: 'Remove this photo', firstBadge: 'In print' });
+    const ordGrid = (cid, ph) => DRAGORD.tilesHTML(ph.map((m, k) => ({ id: m.id, src: pvSrc(m), alt: 'Photo ' + (k + 1), caption: '', who: 'photo ' + (k + 1) })), { id: 'cmpOrd-' + cid, label: 'This comparable\'s photos, in order. The first is in print.', cls: 'cmp-ord', ro, rm: 'Remove this photo', firstBadge: 'In print' });
     // 065: a home moves up and down within its own group (sold and for-context, or for sale now); its status decides the group
     const grpOf = c => c && c.status === 'listed' ? 'listed' : 'sold';
     const anyLs = comps.some(c => c.status === 'listed');
@@ -26991,6 +27044,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="toolbar"><button class="btn ghost" type="button" id="grpAdd">Add to the list</button></div></div>
     </div>`;
     if (!keep) top();
+    if (!ro && Object.values(photos).some(l => l.some(m => !m.filed && !CMP_PV.skip.has(m.id)))) cmpMakePreviews(id);   // 080: quietly, after the screen is drawn
     // a redraw only onto this appraisal's own Comparables screen: if Tim has gone to another appraisal's while something finished, nothing is drawn
     const here = () => { const pg = document.getElementById('cmpPage'); return !!pg && pg.dataset.aid === String(id); };
     // redraws from the database; answers whether this redraw was the one that drew (false: its reading failed, or a newer redraw has been asked for)
@@ -27245,7 +27299,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // their photos: each copied into this appraisal's own folder by the one copier (apCopyMedia), never shared between appraisals
       const d = r.data, media = d.media || []; let ph = { done: 0, still: [] };
       if (media.length) { try { const src = (await must(sb.from('appraisal_media').select('*').in('path', [...new Set(media.map(m => m.from))]))) || [];
-        const mine = (await must(sb.from('appraisal_media').select('path').eq('appraisal_id', rec.id))) || []; ph = await apCopyMedia(rec.id, media, src, mine); } catch (_) { ph = { done: 0, still: media }; } }
+        const mine = (await must(sb.from('appraisal_media').select('path').eq('appraisal_id', rec.id))) || []; ph = await apCopyMedia(rec.id, media, src, mine, true); } catch (_) { ph = { done: 0, still: media }; } }
       const n = (d.comps || []).length;
       const msg = [n ? `Added ${n} under "For sale now"${ph.done ? ', with ' + cmpPlural(ph.done) : ''}.` : 'Nothing added.',
         ph.still.length ? `${cmpPlural(ph.still.length)} didn't copy: add ${ph.still.length === 1 ? 'it' : 'them'} on the comparable.` : '',
@@ -27385,7 +27439,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (CMP_RUN[c.id]) { CMP_STOP[c.id] = true; try { await CMP_RUN[c.id].p; } catch (_) { } }
       let paths = (photos[c.id] || []).map(m => m.path); try { paths = ((await must(sb.from('appraisal_media').select('path').eq('comp_id', c.id))) || []).map(m => m.path); } catch (_) { }
       try { await must(sb.from('appraisal_comps').delete().eq('id', c.id)); } catch (e) { return fail(b, e, 'Not removed'); }
-      if (paths.length) { try { await sb.storage.from(AMB).remove(paths); } catch (_) { } }
+      if (paths.length) { try { await sb.storage.from(AMB).remove(cmpFiles(paths)); } catch (_) { } }
       again('cmpAdd', 'Removed ' + c.address + '.', 'ok'); }));
     // photos: Tim's own, per comparable
     // hands: the photos chosen. The Sales library's photos come through here too (bring, below), one file at a time, with `have` set
@@ -27395,11 +27449,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       for (const f of files) {
         if (!CMP_PHOTO_TYPES.includes(f.type)) { why.push(f.name + ' is not a JPEG, PNG or WebP photo'); continue; }
         if (f.size > CMP_PHOTO_MAX) { why.push(f.name + ' is over 15 MB'); continue; }
-        const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[f.type], path = `appraisals/${rec.id}/comps/${cid}/${ngUuid()}.${ext}`;
-        const { error } = await sb.storage.from(AMB).upload(path, f, { contentType: f.type, upsert: false, cacheControl: '3600' });
+        // 080: made ready on this device (the store's shrinker), with its preview; one the browser can't open is kept as it was chosen
+        let r = null; try { r = await rqImage(f, CMP_EDGE); } catch (_) { r = null; }
+        const type = r ? r.mime : f.type, ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[type], path = `appraisals/${rec.id}/comps/${cid}/${ngUuid()}.${ext}`;
+        const { error } = await sb.storage.from(AMB).upload(path, r ? r.blob : f, { contentType: type, upsert: false, cacheControl: '3600' });
         if (error) { why.push(f.name + (netErr(error) ? ': no signal' : ': ' + error.message)); continue; }
-        const { error: e2 } = await sb.from('appraisal_media').insert({ appraisal_id: rec.id, comp_id: cid, path, file_name: String(f.name || '').slice(0, 200), position: have + n + 1, source });
-        if (e2) { why.push(f.name + ': ' + e2.message); try { await sb.storage.from(AMB).remove([path]); } catch (_) { } continue; }
+        let thumb = null; if (r) { const t = await sb.storage.from(AMB).upload(cmpThumbPath(path), r.thumb, { contentType: 'image/jpeg', upsert: false, cacheControl: '3600' }); if (!t.error) thumb = cmpThumbPath(path); }
+        const { error: e2 } = await sb.from('appraisal_media').insert({ appraisal_id: rec.id, comp_id: cid, path, thumb_path: thumb, file_name: String(f.name || '').slice(0, 200), width: r ? r.width : null, height: r ? r.height : null, position: have + n + 1, source });
+        if (e2) { why.push(f.name + ': ' + e2.message); try { await sb.storage.from(AMB).remove(cmpFiles([path])); } catch (_) { } continue; }
         n++; }
       return { n, why }; };
     // the Sales library's photos for one comparable, in the library's order. Only the ones not already there are brought (told by file
@@ -27442,7 +27499,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
             if (blob.size > CMP_PHOTO_MAX) { bad.big++; continue; } if (!CMP_PHOTO_TYPES.includes(t)) { bad.type++; continue; }
             rows = await names(); if (CMP_STOP[cid]) { delete CMP_BRING[cid]; return; }
             if (rows.some(m => m.file_name === cmpLibName(p.path))) { got++; continue; }   // already there (another tab brought it)
-            const r = await upload(cid, [new File([blob], cmpLibName(p.path), { type: t })], 'upload', rows.reduce((mx, m) => Math.max(mx, m.position || 0), 0));   // after everything there now
+            const r = await upload(cid, [new File([blob], cmpLibName(p.path), { type: t })], 'library', rows.reduce((mx, m) => Math.max(mx, m.position || 0), 0));   // after everything there now
             if (r.n) { got++; if (todo.length > 1) say('Bringing ' + cmpPlural(todo.length) + ' from the Sales library... ' + (got - (lib.length - todo.length)) + ' done'); }
             else if (r.why.some(w => /\bsent\b|can't be changed|cannot be changed|never changes/i.test(w))) { delete CMP_BRING[cid]; return; }   // sent meanwhile: stop quietly
             else bad.net++;
@@ -27463,7 +27520,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const removePhoto = async (cid, mid, b) => { if (CMP_ORD_BUSY) return; CMP_ORD_BUSY = true;
       try { const m = (photos[cid] || []).find(x => x.id === mid); if (b) atBtn(b, 'Removing...', 'busy');
         try { await must(sb.from('appraisal_media').delete().eq('id', mid)); } catch (e) { return fail(b, e, 'Not removed'); }
-        try { if (m) await sb.storage.from(AMB).remove([m.path]); } catch (_) { }
+        try { if (m) await sb.storage.from(AMB).remove(cmpFiles([m.path])); } catch (_) { }
         await again('cmpPh-' + cid, 'Photo removed.', 'ok');
       } finally { CMP_ORD_BUSY = false; } };
     // one request to the database, with no pop-up of its own: the move says in one place what happened
@@ -28127,7 +28184,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!tpl) try { assets = ((await must(sb.from('appraisal_assets').select('*').eq('appraisal_id', rec.id))) || []).filter(a => okId(a.id)); } catch (_) { assets = []; }
     try { nTicked = ((await must(sb.from('tim_reviews').select('id').eq('ticked', true))) || []).length; } catch (_) { nTicked = 0; }
     const urls = assets.length ? await abAssetUrls(rec.id, assets.map(a => a.id)) : {};
-    const phUrls = photos.length ? await abHomePhotoUrls(pid, photos.map(d => d.id)) : {};
+    const phUrls = photos.length ? await abHomePhotoUrls(pid, photos.map(d => d.id), { thumbs: true }) : {};
     // 041: the header library (clips not archived, and the one this appraisal uses even if archived since), with their stills
     const libAll = (await hlList(true)) || [], lib = libAll.filter(c => !c.archived_at || c.id === ((rec.setup || {}).headerOpt || {}).clip);
     if (lib.length) Object.assign(urls, await hlClipUrls(lib.map(c => c.id)));
@@ -28210,9 +28267,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h2 id="absHomeH">Their home as a mockup listing</h2>
       <div class="card tight" id="absHome"><div class="choices"><label class="choice cb"><input type="checkbox" id="absHomeOn"${S.home.on ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Show the mockup listing</span><span class="cd">Labelled on their page as a mockup, not live. It shows once it has a photo or a ticked advertisement.</span></span></label></div>
         ${tpl ? '</div>' : `
-        <h3>Photos</h3>${photos.length ? Object.keys(byRoom).map(rm => `<p class="small" style="margin:10px 0 4px"><strong>${esc(rm)}</strong></p><div class="abs-ph">${byRoom[rm].map(d => `<figure class="${S.home.photos.includes(d.id) ? 'on' : ''}">${phUrls[d.id] ? `<img src="${esc(phUrls[d.id].url)}" alt="${esc(rm)}">` : ''}<figcaption>${esc(d.caption || '')}</figcaption><label class="choice cb"><input type="checkbox" data-abp="${esc(d.id)}"${S.home.photos.includes(d.id) ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Use</span></span></label></figure>`).join('')}</div>`).join('')
+        <h3>Photos</h3>${photos.length ? Object.keys(byRoom).map(rm => `<p class="small" style="margin:10px 0 4px"><strong>${esc(rm)}</strong></p><div class="abs-ph">${byRoom[rm].map(d => `<figure class="${S.home.photos.includes(d.id) ? 'on' : ''}">${phUrls[d.id] ? `<img src="${esc(pvSrc(phUrls[d.id]))}" alt="${esc(rm)}">` : ''}<figcaption>${esc(d.caption || '')}</figcaption><label class="choice cb"><input type="checkbox" data-abp="${esc(d.id)}"${S.home.photos.includes(d.id) ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Use</span></span></label></figure>`).join('')}</div>`).join('')
           : '<p class="small" style="margin:0">No photos on the property file yet. Photos taken at the first visit, filed by room, appear here.</p>'}
-        ${chosen().length ? `<p class="small" style="margin:12px 0 4px">In this order, the first is the main photo.${sent ? '' : ' Drag a photo to move it (on a phone, press and hold it first), or use the arrows.'}</p>${DRAGORD.tilesHTML(chosen().map((x, i) => { const d = photos.find(p => p.id === x) || {}, nm = [d.room, d.caption].filter(Boolean).join(', '); return { id: x, src: phUrls[x] ? phUrls[x].url : '', alt: nm || 'Photo ' + (i + 1), caption: nm, who: nm || 'photo ' + (i + 1) }; }),
+        ${chosen().length ? `<p class="small" style="margin:12px 0 4px">In this order, the first is the main photo.${sent ? '' : ' Drag a photo to move it (on a phone, press and hold it first), or use the arrows.'}</p>${DRAGORD.tilesHTML(chosen().map((x, i) => { const d = photos.find(p => p.id === x) || {}, nm = [d.room, d.caption].filter(Boolean).join(', '); return { id: x, src: pvSrc(phUrls[x]), alt: nm || 'Photo ' + (i + 1), caption: nm, who: nm || 'photo ' + (i + 1) }; }),
           { id: 'absOrder', label: 'The chosen photos, in order', ro: sent, rm: 'Remove from the mockup', first: { tag: 'Main', more: ' photo', title: 'Main photo', btn: 'Main', make: 'Make main photo' } })}` : ''}
         <h3>Key details</h3><p class="small" style="margin:0 0 6px">From the property profile. The rooms read as you called each room at the first visit. Never the owners or anything from Relab.</p>
         ${offer.length ? `<div class="choices">${offer.map(x => `<label class="choice cb"><input type="checkbox" data-abf="${esc(x.key)}"${factOn(x.key) ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">${esc(x.label)}</span><span class="cd">${esc(x.value)}</span></span></label>`).join('')}</div>` : '<p class="small" style="margin:0">No facts on the profile yet.</p>'}

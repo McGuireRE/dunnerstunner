@@ -596,7 +596,7 @@ references revoked from authenticated.
   and method (ad_text is a quote: stored as given, shown only if it passes the guard).
 - `appraisal_media`: appraisal_id (cascade), comp_id (cascade), path (unique, under appraisals/<appraisal>/comps/), file_name, mime_type
   and size_bytes (read from storage by the guard, never from the page), width, height, position, cover (the print photo), source
-  upload|folder|url, source_url. `guard_appraisal_media`: not on a sent appraisal; the comparable belongs to the appraisal; the file is in
+  upload|folder|url (and library, 080), source_url, thumb_path (080). `guard_appraisal_media`: not on a sent appraisal; the comparable belongs to the appraisal; the file is in
   storage already and is a JPEG, PNG or WebP; path, type, size and source never change.
 - `suburb_groups` (Tim's never-mix list): name, kind never_mix, suburbs text[] (1 to 40), note.
 - `market_months` (shared store): area, month (first of the month), median, lower_quartile, upper_quartile, sales, days_to_sell, bands
@@ -1823,3 +1823,18 @@ Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/t
 Tests: tests/text-signup-rollback.js/.sql (the live practice run reads tests/text-signup-practice.sql, built from it; `--all-of-071`,
 `--all-of-077`, `--since-068` and `--since-069` run the older jobs' own tests with 078 on top, local only), tests/text-signup-race.js,
 tests/text-signup.test.js, text-signup-fn.test.js.
+
+## 080 Photos on the appraisal (the photos bundle, December 2026; tested on a local PostgreSQL stand-in, NOT yet on the live project. The migration goes in before the page that uses it)
+One migration for the bundle, in sections; each part adds its own here.
+- Section 1, previews. `appraisal_media.thumb_path` (null allowed, up to 500): the photo's small copy (400 px, JPEG), always
+  `<the photo's path without its ending>.thumb.jpg`. Null: the tile shows the photo itself. Only Tim's own tiles read it: the appraisal, print
+  and `appraisal_snapshot_build` read `path`, so a preview is never sealed and no vendor can be given a link to one.
+- `appraisal_media.source` gains `library`: brought from the Sales library, or from another appraisal through the For-sale list. `upload` and
+  `folder` are Tim's own, `url` a listing page's. `library` photos are never to be read by AI.
+- `guard_appraisal_media` (from live's own body; every refusal kept, a sent appraisal first): also refuses a preview anywhere but beside its
+  photo, not in storage or not a JPEG; a preview changed once filed; a preview filed as a photo; and any change of `source` except `upload` or
+  `folder` to `library`, on an unsent appraisal.
+- Once, in the migration: photos on drafts that certainly came from the library are marked (by the library's own file name on that sale, or the same
+  file filed earlier on another appraisal for that home on the For-sale list). Sent rows are never written to.
+- Whatever removes a photo's file removes `<photo>.thumb.jpg` with it (`cmpFiles` in app.js), whether or not a preview was ever filed.
+Tests: tests/photos-rollback.js/.sql (built into tests/photos-practice.sql, the practice run) on tests/photos-standin.sql; tests/photos-previews.test.js.
