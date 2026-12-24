@@ -1862,4 +1862,24 @@ One migration for the bundle, in sections; each part adds its own here.
   not the size and type the phone sent; `guard_appraisal_media` checks the row as for any insert. Answers `{ id, path, existing }`.
 - One shrinker (`rqImage`, with `rqDraw` and `rqFrame`) and one uploader (`rqUpload`) in app.js for every picture or video Tim adds. A
   comparable's photos wait on the phone with no signal; videos are sent straight away.
-Tests: tests/photos-rollback.js/.sql (built into tests/photos-practice.sql, the practice run) on tests/photos-standin.sql; tests/photos-previews.test.js, tests/photos-uploader.test.js.
+- Section 3, one order per home. `property_documents.position` (empty, or 1 and up): a home's photo's place, removed photos among them so a restored one
+  goes back to its place. Empty: never moved, and it follows the moved ones in the order taken (`taken_at`, else `created_at`). The page's
+  `homePhotoSort` is the same rule. Set only by `agent_photo_order_save`: `guard_property_document` (from live's own body, two lines added)
+  refuses it from anything else, on a person's file, on anything but a Photo and on a signed record. A move alone writes no
+  `property_document_events` row and leaves `updated_at`.
+- `agent_photo_order_save(p_property, p_ids)` (Tim only): the photos sent, in that order, then any the page didn't know of in the order they are in now;
+  an id that isn't a live photo of the home is passed over. In the same step the chosen photos on the home's unsent appraisals (`setup.home.photos`
+  and the mockup section's `photos`) take the order with exactly the same members. Never a sent one. A draft whose wording no longer passes
+  the wording check keeps its list until it is next saved. Answers `{ ids, appraisals, not_followed }`.
+- Trigger `appraisal_views_photo_order` (before insert, or update of `setup` or `sections`; `appraisal_photo_order()`): whatever saves an unsent appraisal
+  keeps those lists in the home's order, so a screen left open can't put an older one back. A home with no order set leaves lists as they are.
+- `agent_photos_do(p_property, p_ids, p_do, p_room)` (Tim only; `room`, `share`, `remove`, `restore`): several photos through `agent_repo_set`,
+  `agent_repo_share` and `agent_repo_archive`, all of them or none. Answers `{ n, were_shared }`. Each photo gets its own event row; nothing is emailed.
+- `agent_appraisal_photo_order(p_appraisal, p_comp, p_ids)` (every place, and the old `cover` mark cleared) and `agent_appraisal_photos_remove(p_appraisal,
+  p_comp, p_ids)` (answers `{ n, paths }`; the page removes the files): one step each, Tim only, drafts only.
+- `vendor_repo_list`: photos in the home's order, everything else newest first as before; the same columns and the same rows.
+- Internal (no one may call them): `home_photo_order`, `home_photos_sorted`, `appraisal_photos_sorted`.
+- Once, in the migration: each home's order is taken from its unsent appraisal saved last that has photos chosen, else its newest sent one (only read).
+- Locks, always in this order: the home's row, its unsent appraisals, its photos.
+Tests: tests/photos-rollback.js/.sql (built into tests/photos-practice.sql, the practice run) on tests/photos-standin.sql; tests/photos-race.js (two
+connections at once, on a local copy); tests/photos-previews.test.js, tests/photos-uploader.test.js, tests/photos-order.test.js, tests/photos-select.test.js (tests/photos-kit.js).
