@@ -3,6 +3,7 @@
 // names an update says. The page's own copy of the rule (APPR.oneSuburb) runs the same list as data-care-rollback.sql.
 // 1b, 1f: the import given a sale's id, the dry run, a date REINZ moved, and an update after failures.
 // 1c, 1d: what held sales are still missing, and a sale looked at once.
+// 1e: the update's new steps, taken from SALES-UPDATE-RUN.md and run on invented rows.
 // The database side is proved in data-care-rollback.sql; this file proves the page and that the mock answers as the database does.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
@@ -136,6 +137,34 @@ const SEED = () => ({ properties: [
   expect(G('MS1').bathrooms === 2 && G('MS1').price === 600000 && G('MS1').sold_on === day(1) && G('MS1').gathered_at === weekAgo && !G('MS1').field_sources.looked.bathrooms && !!G('MS1').field_sources.looked.photos, 'a blank is filled and nothing else: ' + JSON.stringify(G('MS1')));
   expect(G('MS2').bathrooms === null && !!G('MS2').field_sources.looked.bathrooms && G('MS3').photos.length === 1 && !G('MS3').field_sources.looked && D.market_sales.length === 5 && out.fill.skipped.length === 1, 'looked at, filled, or refused: ' + JSON.stringify(out.fill));
   expect((await gaps()).sales.length === 0, 'nothing is asked for twice');
+  // ═══ 1e: the run's own steps, taken from SALES-UPDATE-RUN.md word for word and run on invented rows ═══
+  const RUN_MD = fs.readFileSync(path.join(__dirname, '..', 'SALES-UPDATE-RUN.md'), 'utf8');
+  const step = name => { const m = new RegExp('^' + name + '[^\\n]*\\n(?:[^`\\n][^\\n]*\\n)*```js\\n([\\s\\S]*?)```', 'm').exec(RUN_MD); if (!m) throw new Error('no step ' + name); return m[1].trim(); };
+  // as the browser tool runs one: the last line's value is the answer
+  const go = (name, edit) => { let c = step(name); if (edit) c = edit(c); const at = Math.max(c.lastIndexOf('\nJSON.stringify('), c.lastIndexOf('; JSON.stringify(') + 1); if (at > 0) c = c.slice(0, at) + '\nreturn ' + c.slice(at).trim(); return p.evaluate(code => (new Function('return (async () => {' + code + '\n})()'))(), c).then(r => r && JSON.parse(r)); };
+  const S2 = SEED(); S2.market_sales = [sale(1, 'Saint Rbton', 40, 600000, '1 Rbdc Street', 'House', { land_m2: 12345 }), sale(2, 'Rbvale', 20, 610000, '2 Rbdc Street', 'House', { bathrooms: null }), sale(3, 'Rbvale', 20, 620000, '2/3 Rbdc Street', 'House', { bathrooms: null }), sale(4, 'Rbvale', 15, 630000, '4 Rbdc Street', 'House', { bathrooms: null }), sale(5, 'Rbvale', 12, 640000, '5 Rbdc Street', 'House', { method: 'Private treaty' })];
+  S2.appraisal_comps = [];
+  await signIn(p, TIM, S2); await p.goto(PB + 'appraisals/sales'); await wait(p, 900);
+  const nz = d => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).replace('Sept', 'Sep');
+  const reinz = (a, sb, ago, price, x) => Object.assign({ Address: a + ', Rbtown', Suburb: sb, 'Sale Price': '$' + price.toLocaleString('en-NZ'), 'Sale Date': nz(day(ago)), 'Sale Category': 'House', 'Sale Method': 'Private Treaty', Organisation: 'RB', Bedrooms: '3', 'Floor Area': '110 m2', 'Land Area': '600 m2', 'Days To Sell': '20' }, x || {});
+  await p.evaluate(rows => { const mon = { Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06', Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12' };
+    window.__iso = s => { const m = (s || '').match(/(\d{1,2}) ([A-Za-z]{3}) (\d{4})/); return m ? `${m[3]}-${mon[m[2]]}-${m[1].padStart(2, '0')}` : null; };
+    window.__c = window.supabase.createClient(); window.__renew = async () => true; window.__iwait = {}; window.opener = { postMessage: m => { window.__lib = m.rows; } };
+    window.__mw = { postMessage: async m => { const r = await window.__c.rpc('agent_sales_import', { p_batch: m.batch }); const w = window.__iwait[m.id]; delete window.__iwait[m.id]; w({ data: r.data, error: r.error && r.error.message }); } };
+    window.__rows = rows; window.__todo = rows.slice(); window.__pipe = { on: true }; window.__path = u => u; }, [
+    reinz('1 Rbdc Street', 'St Rbton', 30, 600000, { 'Land Area': '1.23 ha' }), reinz('2 Rbdc Street', 'Rbvale', 20, 615000), reinz('Unit 2, 3 Rbdc Street', 'Rbvale', 20, 620000, { Bedrooms: '' }), reinz('77 Rbdc Street', 'Rbvale', 15, 630000), reinz('6 Rbdc Street', 'St Rbton', 5, 700000), reinz('5 Rbdc Street', 'Rbvale', 12, 640000)]);
+  out.lst = await go('HELD LIST', c => c.replace(/'2026-11-01'/, `'${day(31)}'`).replace(/'2026-12-31'/, `'${day(0)}'`)); out.match = await go('MATCH');
+  expect(out.lst.rows === 5 && out.match.withIds && out.match.byAddress === 2 && out.match.byPrice === 1 && out.match.moved.length === 1 && out.match.unsure.length === 1 && out.match.todo === 1, 'who is who (a unit written another way is matched; another house at the same price that day is said, never guessed): ' + JSON.stringify([out.lst, out.match]));
+  const snap = async () => JSON.stringify((await db(p)).market_sales), s0 = await snap();
+  out.hd = await go('HELD DRY RUN'); expect((await snap()) === s0 && out.hd.dry === true && out.hd.added === 0 && out.hd.updated === 3 && out.hd.refused.length === 0, 'the dry run keeps nothing: ' + JSON.stringify(out.hd));
+  out.hr = await go('HELD DRY RUN', c => c.replace('const DRY = true', 'const DRY = false')); D = await db(p); const H = id => D.market_sales.find(s => s.id === id);
+  expect(out.hr.dry === false && out.hr.updated === 3 && JSON.stringify(out.hr.first) === JSON.stringify(out.hd.first) && H('MS1').sold_on === day(30) && H('MS1').land_m2 === 12345 && H('MS2').price === 615000 && H('MS2').method === 'Private treaty' && D.market_sales.length === 5, 'then the real one: ' + JSON.stringify([out.hr, H('MS1'), H('MS2')]));
+  await go('GAPS LIST'); await p.evaluate(() => { window.__gaps = window.__lib; const by = a => window.__gaps.find(g => g.address === a); by('2 Rbdc Street').r = { panelOk: true, baths: '2', u: [], paths: [] }; by('4 Rbdc Street').r = { panelOk: false, baths: '', u: [], paths: [] };
+    by('2/3 Rbdc Street').none = true; by('5 Rbdc Street').r = { panelOk: true, baths: '', u: ['sales/reinz/990001/ab01.jpg'], paths: ['sales/reinz/990001/ab01.jpg'] }; by('1 Rbdc Street').r = { panelOk: true, baths: '', u: ['sales/reinz/990001/ab02.jpg'], paths: [] }; });
+  out.gf = await go('GAPS FILE'); D = await db(p);
+  expect(out.gf.added === 0 && out.gf.sent === 4 && H('MS2').bathrooms === 2 && !!H('MS2').field_sources.looked.photos && H('MS5').photos.length === 1 && !(H('MS1').field_sources.looked || {}).photos && !!H('MS3').field_sources.looked.bathrooms && !H('MS4').field_sources.looked, 'the gaps filed, or remembered as looked at: ' + JSON.stringify(out.gf));
+  expect(!step('GAPS').includes("'Owners'") && !/Owners/.test(step('GAPS') + step('GAPS FILE') + step('MATCH')), 'no step reads the owners');
+  for (const nm of ['GAPS', 'NEW SALES', 'COMPARE']) { try { new Function('return (async () => {' + step(nm) + '\n})'); } catch (e) { errs.push('the step ' + nm + ' does not read as script: ' + e.message); } }
   await b.close();
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 2));
 })().catch(e => { console.log(JSON.stringify({ crash: String(e && e.stack || e), errs: ['crash: ' + e] }, null, 2)); process.exit(1); });

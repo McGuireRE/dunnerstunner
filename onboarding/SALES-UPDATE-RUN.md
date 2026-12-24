@@ -12,7 +12,9 @@ Technical notes only. The portal's side is migration 062 (see BUILD-PLAN.md, "SL
 - Read REINZ only from what the page shows. Reading its data behind the page was blocked on 2 December 2026 and is not to be worked
   around. No export files (a download needs Tim's yes each session).
 - Never read, keep or repeat owners' names. Take no screenshot while a property panel is open (it shows them).
-- Nothing is removed or corrected by a run. Tim's corrections, notes and removed sales are never touched (the importer sees to it).
+- Nothing is removed by a run. A held sale is changed only where REINZ has changed it (steps 4a and 5a, migration 095) or where it was
+  blank (step 6a). Tim's corrections, notes and removed sales are never touched (the importer sees to it).
+- Steps 4a, 5a, 6a and 6b need migration 095. If `agent_sales_suburb_names` is not there yet, leave those steps out and say nothing of them.
 - Farm sales are kept and filed like any other sale (Tim, 10 December 2026, 9:23pm: "Keep farms in"). Nothing is left out by rule,
   so every month's `left_out` is 0. (Until then farms were left out: 36 from the 2 December load and 4 on 10 December, which is
   why the first two run records say "farm sales left out".)
@@ -143,9 +145,9 @@ if (window.opener) window.opener.postMessage({ kind: 'keys', rows: keys }, M); J
 
 ## 4. Compare, in the REINZ tab
 COMPARE matches each REINZ row to a library sale by date and address, then by date and price. Expect `libUnused` empty (every
-library sale has a REINZ row; anything left is a sale REINZ has removed or re-dated: report it, change nothing). `todo` holds the
-new sales; `months` goes to the finish call; `priceDiff` lists held sales whose REINZ price now differs (report them; the run does
-not change a held sale, see "Not done yet").
+library sale has a REINZ row; anything left is a sale REINZ has removed or re-dated: step 4a finds the re-dated ones, the rest are
+reported and nothing is changed). `todo` holds the new sales; `months` goes to the finish call; `priceDiff` lists held sales whose
+REINZ price now differs (step 4a takes them in).
 
 COMPARE
 ```js
@@ -162,6 +164,58 @@ window.__months = Object.values(per).sort((a, b) => a.month < b.month ? -1 : 1);
 JSON.stringify({ lib: lib.length, byAddr: m1, byPrice: m2, libUnused: lib.filter(l => !l.used).map(l => l.d + ' ' + l.a).slice(0, 6), farms: __farms.length, todo: __todo.length, priceDiff: __priceDiff.slice(0, 6), months: __months })
 ```
 If `lib` is 0 the list never arrived: run PORTAL LINK again. Do not go on without it (every sale would look new).
+
+## 4a. Held sales: which is which, and a dry run
+Do this before step 5: a sale REINZ has re-dated looks new until it is matched here. In the portal helper tab (the one PORTAL LINK runs
+in) run HELD LIST, giving it the run's months: it sends the library's sales again with their ids, from 90 days before the first month.
+Then in the REINZ tab run MATCH, then HELD DRY RUN. (With one month read at a time, do step 4 and this step for each.)
+
+MATCH pairs each REINZ row with a held sale three ways, each on its own pass over all the rows: the same date and address; then the
+same date and price, when the house number is the same too; then the same address and price within 90 days (REINZ moved the date). A
+pair is made only when there is exactly one it could be. `todo` is then the new sales, without the re-dated ones. `unsure` is a row
+with a held sale's date and price but another house number: it is neither filed nor changed; say it in the message.
+
+HELD DRY RUN sends the held sales with `dry_run`: nothing is kept. It answers with each sale REINZ has changed (`changes`: field, from,
+to) and anything refused with its reason. `corrected` true means Tim's own correction stands over that figure, so what he sees stays.
+Read it before going on. If more than 30 held sales would change, or a figure looks wrong all the way down (every land area, say),
+leave out step 5a, tell Tim what it said, and wait for his word: the new sales still go in.
+
+HELD LIST (set FROM and TO first, as in PORTAL LINK)
+```js
+const FROM = '2026-11-01', TO = '2026-12-31', M = 'https://media-archive.realestate.co.nz', F90 = new Date(Date.parse(FROM) - 90 * 864e5).toISOString().slice(0, 10);
+let rows = [], total = null, err = null; await __renew();
+for (let pg = 0; pg < 80; pg++) { const r = await __c.rpc('agent_sales_library', { p_filter: { from: F90, to: TO, page: pg } }); if (r.error) { err = r.error.message; break; } total = r.data.total; rows.push(...r.data.rows.map(x => ({ id: x.id, d: x.sold_on, p: x.price, a: x.address, s: x.suburb }))); if (rows.length >= total || !r.data.rows.length) break; }
+if (!err && window.opener) window.opener.postMessage({ kind: 'keys', rows }, M); JSON.stringify({ err, rows: rows.length, total })
+```
+MATCH
+```js
+const street = s => { const q = s.split(',').map(t => t.trim()); return /^(lot|unit|flat)\s*\S+$/i.test(q[0]) && q[1] ? q[0] + ' ' + q[1] : q[0]; };   // as FILE writes it
+const nrm = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, ''), hn = s => ((s || '').match(/\d+/g) || []).join('/'), pr = r => +r['Sale Price'].replace(/[^0-9]/g, ''), gap = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
+const held = (window.__lib || []).map(k => ({ ...k, used: false })), all = __rows.map(r => ({ r, d: __iso(r['Sale Date']), p: pr(r), a: street(r.Address), hit: null, how: '' }));
+const pass = (how, f) => all.filter(x => !x.hit).forEach(x => { const c = held.filter(l => !l.used && f(l, x)); if (c.length === 1) { c[0].used = true; x.hit = c[0]; x.how = how; } });
+pass('address', (l, x) => l.d === x.d && nrm(l.a) === nrm(x.a));
+pass('price', (l, x) => l.d === x.d && l.p === x.p && hn(l.a) === hn(x.a));
+pass('moved', (l, x) => l.p === x.p && nrm(l.a) === nrm(x.a) && gap(l.d, x.d) <= 90);
+window.__unsure = all.filter(x => !x.hit && held.some(l => !l.used && l.d === x.d && l.p === x.p)); const keep = new Set([...all.filter(x => x.hit), ...__unsure].map(x => x.r));
+window.__heldRows = all.filter(x => x.hit); window.__todo = __todo.filter(r => !keep.has(r));
+JSON.stringify({ lib: held.length, withIds: held.every(l => l.id), byAddress: all.filter(x => x.how === 'address').length, byPrice: all.filter(x => x.how === 'price').length, moved: all.filter(x => x.how === 'moved').map(x => x.a + ' ' + x.hit.d + ' > ' + x.d), unsure: __unsure.map(x => x.a + ' ' + x.d), todo: __todo.length })
+```
+`withIds` must be true (if not, HELD LIST hasn't arrived: run it again) and `lib` must not be 0.
+
+HELD DRY RUN (step 5a runs it again with `DRY` set to false)
+```js
+const DRY = true, sp = s => (s || '').replace(/\s+/g, ' ').trim(), num = s => { const v = parseFloat((s || '').replace(/[,$]/g, '')); return isNaN(v) ? null : v; }, area = s => { const v = num(s); return v == null ? null : /ha/i.test(s) ? Math.round(v * 100000) / 10 : v; };
+const heldEntry = x => { const w = x.r, d = { sale_id: x.hit.id, address: sp(x.a), suburb: sp((w.Suburb || '').split(',')[0]), sold_on: x.d, price: x.p, property_type: sp(w['Sale Category']) };   // no photos and no bathrooms here: the table has neither
+  const m = w.Organisation === 'Council Provided Sale' ? 'Council record (no agent)' : ({ P: 'Private treaty', A: 'Auction', T: 'Tender' }[sp(w['Sale Method'])[0]] || sp(w['Sale Method']) || null); if (m) d.method = m;
+  const b = num(w.Bedrooms); if (b > 0 && b < 30) d.bedrooms = Math.round(b); const fl = area(w['Floor Area']); if (fl > 0) d.floor_m2 = fl; const la = area(w['Land Area']); if (la > 0) d.land_m2 = la;
+  const ds = num(w['Days To Sell']); if (sp(w['Days To Sell']) !== '' && ds >= 0 && ds <= 3650) d.days_to_sell = Math.round(ds); return d; };
+window.__heldSales = __heldRows.map(heldEntry);
+const send = batch => new Promise(res => { const id = 'held-' + Date.now(); __iwait[id] = res; __mw.postMessage({ kind: 'import', id, batch }, 'https://media-archive.realestate.co.nz'); setTimeout(() => { if (__iwait[id]) { delete __iwait[id]; res({ error: 'timeout' }); } }, 120000); });
+const o = __heldSales.length ? await send({ format: 'mre.sales/1', source: 'reinz', dry_run: DRY, sales: __heldSales }) : { data: { dry_run: DRY, added: 0, updated: 0, unchanged: 0, skipped: [], outcomes: [] } }, dd = o?.data || {};
+window.__heldOut = { error: o?.error || null, dry: dd.dry_run, added: dd.added, updated: dd.updated, unchanged: dd.unchanged, changes: (dd.outcomes || []).filter(y => (y.fields || []).length).map(y => ({ a: __heldRows[y.n - 1].a, f: y.fields })), refused: (dd.outcomes || []).filter(y => y.skipped).map(y => __heldRows[y.n - 1].a + ': ' + y.why) };
+JSON.stringify({ ...__heldOut, changes: __heldOut.changes.length, first: __heldOut.changes.slice(0, 5) })
+```
+`dry` must read true here and `added` must be 0 (both times). `__heldOut.changes` holds them all: read the rest a few at a time.
 
 ## 5. New sales only: their pages, photos and filing
 Skip this step when todo is 0. Otherwise click any table row's "View" (the page turns into a list of cards beside a property panel;
@@ -216,6 +270,14 @@ Expect added to equal todo. A sale with `updated` and not `added` was already he
 `skipped` with "You removed this sale" is Tim's removal standing (fine). A note "that listing number is already on another sale"
 is a resale (fine). Any other error: fail the run with it.
 
+## 5a. File REINZ's changes to the held sales
+After the new sales are in. Run HELD DRY RUN's script again in the REINZ tab with `DRY = false`. It should say the same `updated` as
+the dry run; keep `__heldOut.changes` for the message. A blank on REINZ never wipes a figure held; land that REINZ rounds to hectares
+never replaces an exact figure that agrees with it; a date moves only here, where the sale is named by its id, and nobody is texted
+about a sale whose date moved. "Another sale of that home is already held on that date" means REINZ now shows one sale where the library
+holds two: change nothing, say it in the message, and Tim decides. Add its `updated` and `unchanged` to FILE's for step 6. If this
+step fails, carry on to step 6 and say so: the new sales are in.
+
 ## 6. Finish, in the first portal tab
 ```js
 const r = await __c.rpc('agent_sales_run_finish', { p_id: __run.id, p_result: { added: 0, updated: 0, unchanged: 0, skipped: 0, photos: 0, months: [ /* __months from COMPARE, typed in */ ] } });
@@ -225,15 +287,67 @@ added, updated, unchanged and photos come from FILE (skipped is the number of sk
 counts the library itself: each month's `agrees` says whether its count equals REINZ's total less anything left out by rule (nothing
 now) less the sales Tim removed. After the 7th of a month the first finished run closes off the month before.
 
+## 6a. Bathrooms and photos for sales already held
+Last, once the run is finished, so nothing waits for it and nothing is lost if it stops. About 200 sales a run, newest first: the
+homes held with no bathroom count, and any sale held with no photos. Take no screenshot while a panel is open, and read only the
+Bathrooms pair and the photo addresses: never the owners.
+1. Portal helper tab: GAPS LIST (it sends the list to the REINZ tab in place of `__lib`).
+2. REINZ tab: `window.__gaps = __lib; window.__todo = [];` then NEW SALES from step 5 (with no new sales it only sets up its helpers and
+   the photo workers again). Then for each month in the list, newest first: set the range to that one month (step 2), run SEARCH AND
+   READ, click any row's "View", and run GAPS. Wait until `__gapState.finished` before the next month.
+3. When every month is read and `Object.values(__ph).every(r => r.tried >= r.u.length)`: GAPS FILE.
+A sale REINZ has no count or no photo for, or no row for once its month has been read, is filed as looked at, so it isn't asked for again.
+One whose panel didn't open, whose photo didn't arrive, or that has a row with its date and price under another house number, is not: the
+next run asks again.
+
+GAPS LIST
+```js
+await __renew(); const r = await __c.rpc('agent_sales_gaps', { p_limit: 200 }); if (r.data && window.opener) window.opener.postMessage({ kind: 'keys', rows: r.data.sales }, 'https://media-archive.realestate.co.nz');
+JSON.stringify({ err: r.error?.message || null, sales: r.data?.sales.length, months: r.data?.months, left: r.data?.left })
+```
+GAPS (once for each month read; set MONTH first)
+```js
+const MONTH = '2026-12', nrm = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, ''), hn = s => ((s || '').match(/\d+/g) || []).join('/'), seen = new Set();
+const street = s => { const q = s.split(',').map(t => t.trim()); return /^(lot|unit|flat)\s*\S+$/i.test(q[0]) && q[1] ? q[0] + ' ' + q[1] : q[0]; }; window.__gapState = { month: MONTH, done: 0, err: [], finished: false };
+(async () => { const mine = __gaps.filter(g => g.sold_on.slice(0, 7) === MONTH && !g.r), pages = Math.ceil((__count()[0] || 0) / 100); let read = true;
+  for (let p = 1; p <= pages; p++) { const go = await __goPageC(p); if (go !== 'ok') { __gapState.err.push('page ' + p + ' ' + go); read = false; break; } await __sleep(800);
+    for (let i = 0; i < __views().length; i++) { const b = __views()[i], c = __cardInfo(b), d = __iso(c.sold), pc = +c.price.replace(/[^0-9]/g, ''), a = street(c.addr); seen.add(d + pc);
+      const g = mine.find(x => !x.r && x.sold_on === d && nrm(x.address) === nrm(a)) || mine.find(x => !x.r && x.sold_on === d && x.price === pc && (!x.address || hn(x.address) === hn(a))); if (!g) continue;
+      try { g.r = await __one(b, { Address: c.addr, 'Sale Date': c.sold, 'Sale Price': c.price }); if (!g.needs.includes('photos')) g.r.u = []; __gapState.done++; } catch (e) { __gapState.err.push(String(e)); } } }
+  if (read) mine.filter(g => !g.r && !seen.has(g.sold_on + g.price)).forEach(g => { g.none = true; }); __gapState.finished = true; })(); 'started'
+```
+GAPS FILE
+```js
+__pipe.on = false; const num = s => { const v = parseFloat(s || ''); return isNaN(v) ? null : v; };
+const sales = __gaps.filter(g => g.none || (g.r && g.r.panelOk)).map(g => { const d = { sale_id: g.id, blanks_only: true, looked: [] }; if (g.none) { d.looked = g.needs; return d; }
+  if (g.needs.includes('bathrooms')) { const ba = num(g.r.baths); if (ba > 0 && ba <= 20) d.bathrooms = ba; else d.looked.push('bathrooms'); }
+  if (g.needs.includes('photos')) { const ph = g.r.u.map(__path).filter(p => g.r.paths.includes(p)).map(path => ({ path })); if (ph.length) { d.photos = ph; d.photos_earlier = !!g.r.earlier; } else if (!g.r.u.length) d.looked.push('photos'); } return d; });
+const o = await new Promise(res => { const id = 'gaps-' + Date.now(); __iwait[id] = res; __mw.postMessage({ kind: 'import', id, batch: { format: 'mre.sales/1', source: 'reinz', sales } }, 'https://media-archive.realestate.co.nz'); setTimeout(() => { if (__iwait[id]) { delete __iwait[id]; res({ error: 'timeout' }); } }, 120000); });
+const d = o?.data || {}; JSON.stringify({ error: o?.error || null, sent: sales.length, added: d.added, updated: d.updated, skipped: d.skipped, bathrooms: sales.filter(s => s.bathrooms).length, photos: sales.filter(s => s.photos).length })
+```
+`added` must be 0. If this step stops part way, the run stands: say how far it got.
+
+## 6b. Suburb names to say
+In the first portal tab: `const r = await __c.rpc('agent_sales_suburb_names', { p_since: __run.started_at }); JSON.stringify(r.data || r.error?.message)`.
+`lookalikes` are names in the library that differ only by case, spaces, punctuation, St or Saint, or Mount or Mt; `new_names` are suburb
+names filed for the first time by this run. Say them in the message. Change nothing: Tim decides whether one is a slip.
+
 ## 7. Tell Tim and tidy up
 Close every tab this session opened. One message, for example: "Sales library update, Sat 12 Dec: 23 new, with 190 photos. November:
 197 here, 197 on REINZ, agrees. December: ..." Then up to 10 of the new sales (address, suburb, price), any
-month that does not agree, any held sale whose REINZ price differs, anything in `libUnused`, and "November closed off" when it was.
-With no new sales, one line is enough.
+month that does not agree, anything in `libUnused` that step 4a didn't match, and "November closed off" when it was.
+Then, from the steps with a letter, a line each and only when there is something to say:
+- What REINZ changed on sales already held (4a, 5a): how many, then up to 10, each as the address and what changed ("12 Example Street:
+  price $600,000, was $590,000"). Where `corrected` is true add "your own figure still stands". Then anything refused or unsure, with why.
+- New suburb names, and names that look alike (6b): "New suburb name: ... Is it right?"
+- Bathrooms and photos (6a): "Bathrooms for 140 more homes and photos for 25; about 2,300 still to do."
+With nothing new and nothing changed, one line is enough.
 
 ## Not done yet (known gaps, recorded in the central plan)
-- A change REINZ makes to a sale already held (a corrected price, say) is reported in the run's message but not applied. Filing held
-  sales again from the table view is not safe yet: six of 260 held sales in the first two months have an address REINZ's table
-  writes differently, and they would be filed twice; the table also rounds big land areas to hectares.
-- If REINZ moves a held sale's date, the next run files it as a new sale and the month reads one over (it then shows in Needs you).
-- Photos are fetched only for new sales, never again for a held sale that had none.
+- Steps 4a, 5a, 6a and 6b are written against migration 095 and have not been run against REINZ yet: watch the first one, and read the
+  dry run with Tim before the first real 5a.
+- A sale REINZ removes altogether is reported (`libUnused`) and stays in the library until Tim removes it.
+- REINZ's address or suburb for a held sale is never taken in (the importer says when it differs): Tim corrects either on the sale's page.
+- A sale REINZ moves by more than 90 days, or moves and re-prices at once, is not matched: it is filed as a new sale, and the month's count or
+  `libUnused` shows it.
+- After an update that failed, the next one reads from the month the last finished one reached; only last month is ever closed off.
