@@ -1372,7 +1372,10 @@ body.apv-present main { max-width: 760px; padding-bottom: 48px; }
 .cmp-pills .pill { white-space: normal; }
 #dhState .choice { margin-top: 10px; }
 .cmp-adflag { margin: 6px 0 8px; padding: 8px 10px; border-left: 3px solid var(--warn, #b7791f); background: var(--warn-soft, transparent); overflow-wrap: anywhere; }
-.sl-adedit summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.sl-adedit > summary { list-style: none; min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; color: var(--accent); }   /* the folds' own + and minus, as .pfold has them */
+.sl-adedit > summary::-webkit-details-marker { display: none; }
+.sl-adedit > summary::after { content: "+"; font-size: 22px; line-height: 1; font-weight: 400; color: var(--muted); flex: none; width: 14px; text-align: center; }
+.sl-adedit[open] > summary::after { content: "\2212"; }
 .sl-adtext { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .pill.warnp { background: var(--warn-soft); color: var(--warn); }
 .cmp-priv { margin: 8px 0 0; padding: 6px 10px; background: var(--warn-soft); border-radius: 6px; overflow-wrap: anywhere; }
@@ -1676,6 +1679,7 @@ body:has(#apvPage .apv-doc) { overflow-x: clip; }
 /* 090 (look 13): every other home sold in the suburb, a small pale dot behind the numbered ones */
 .mk-other { fill: var(--muted); fill-opacity: .4; stroke: var(--surface); stroke-width: 1; cursor: pointer; }
 .mk-other.on { fill-opacity: 1; stroke: var(--ink); stroke-width: 2; }
+@media print { .mk-other.on { fill-opacity: .4; stroke: var(--surface); stroke-width: 1; } }   /* on paper the one tapped is a dot like the rest: its words aren't printed */
 .mk-key.other { flex: none; width: 10px; height: 10px; background: var(--muted); opacity: .45; }
 .mk-tip { min-height: 1.55em; margin: 8px 0 0; }
 .mk-scatter .mk-dot.sold .mk-shape { fill: var(--accent-fill); }

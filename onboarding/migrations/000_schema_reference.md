@@ -26,7 +26,7 @@ FUNCTIONS (security definer unless marked)
 agent_end_agency(a uuid, reason text) · agent_issue_variation(v, p_mode, p_image_path, p_snapshot, p_user_agent) · agent_new_variation(a) → uuid
 agent_process_cancellation(rid, p_outcome, p_notes) · agent_send_to_lawyer(a, l_name, l_firm, l_email) → uuid · agent_set_legal(a, choice)
 agent_sign_in_person(a, pid, p_image_path, p_snapshot, p_user_agent) → jsonb · agent_sign_variation_in_person(v, pid, ...) → jsonb · agent_withdraw_variation(v)
-claim_my_agreements() → setof uuid · cooling_off_deadline(copy_given, unsolicited) [invoker] · is_agent() · is_party(a) · is_working_day(d) [invoker]
+claim_my_agreements() → setof uuid (092: never a draft) · cooling_off_deadline(copy_given, unsolicited) [invoker] · is_agent() · is_party(a) · is_working_day(d) [invoker]
 log_event(a, actor, kind, detail) · make_prior_notices(a) [internal] · on_agreement_signed() [trigger] · require_open(a)
 pl_accept(p) → uuid · pl_mine(p) [internal] · pl_question(p, q) · pl_save(p, patch) · pl_signing_ready(p) → boolean · pl_submit(p, patch)
 variation_after_sign(v) [internal] · vendor_forward_to_lawyer(a, l_name, l_firm, l_email) · vendor_request_cancellation(a, p_reasons, p_phone, p_acks, p_user_agent)
@@ -1855,9 +1855,11 @@ tests/appraisal-pale-dots.test.js (the mock seals look 13).
   changes nothing; an older gathering never wins). Read it with `sale_advert(id)` (internal): Tim's correction first. A correction is about
   the sale (`sale_corrections`, both checks widened; `agent_sale_correct` takes `ad_text`). `sales_library_read` is unchanged and does not return it;
   `agent_sale_get` adds `ad_text` and `raw.ad_text`.
-- `agent_sales_import`: an entry holding an advert and otherwise only what names the sale (`sales_advert_only`), or any entry of a batch with
+- `agent_sales_import`: an entry holding an advert and otherwise only what names the sale (`sales_advert_only`; a key that is null, empty text or an
+  empty list doesn't count), or any entry of a batch with
   `adverts_only: true`, goes through `sales_file_advert`: matched by listing number (062's same-sale rule), else exactly address key, date and
-  price as REINZ gave them, one sale only. Never adds a sale, touches nothing else. Its answer adds `adverts` (how many were put on) and `unmatched` (their
+  price as REINZ gave them, one sale only. A number on one sale with exactly another's address, date and price is unmatched and touches neither (an
+  earlier sale of the same home apart). Never adds a sale, touches nothing else. Its answer adds `adverts` (how many were put on) and `unmatched` (their
   places in the batch, with the reason in `skipped`).
 - `appraisal_comps.ad_hidden` (default false): Tim's tick. `appraisal_snapshot_build` (090's text) never seals a hidden advert and does not
   list it as left out; `agent_appraisal_new_version` (067's text) copies the tick. `agent_comp_from_sale` copies the sale's advert once.
@@ -1874,23 +1876,28 @@ tables, new event kinds and one new `person_links` source; no stored appraisal, 
 replace `appraisal_snapshot_build`.
 - `named_shares`: one person given one thing to read, by name. `kind` ('appraisal'), `subject_id` (the appraisal's chain), `copies` (the exact
   sealed copies), who they are, `shared_by_email`/`_name` (the seller whose access it follows), `made_by`, `expires_at` (midnight here after the
-  30th day), `stopped_at`/`_by`, `filed_at` (in People). Tim reads; only functions write; never deleted.
+  30th day; moves later only when a newer copy is added to a live share), `stopped_at`/`_by`, `filed_at` (in People). Tim reads; only functions write; never deleted.
 - `appraisal_withdrawals`: `chain_id`, `up_to_version`, `reason`, `message` (what they read), `private_note` (Tim only), `agreements` (taken
   back), `held` (the figures taken out of Questions before we meet). Never changed or deleted.
 - `appraisal_share_mail`: one email to one person (`share`, `share_note`, `updated`, `change`, `withdrawn`): queued, sending, sent or failed.
+  `body` is what was typed (the note, or the changes asked for), `by_name` who shared it this time.
 - `appraisal_events.kind` adds shared, share_stopped, change_asked, withdrawn; a shared person's opened, change_asked and update_asked rows
   carry `share_id`, `name`, `as`, `by` in `detail`. `person_links.source` adds named_share.
 - Internal, callable by nobody: `appraisal_owner_ok(snapshot, email)` (037's rule for any email), `appraisal_withdrawn`, `appraisal_signed_ok`
   (the one exception after a withdrawal: their own signature on this property's agreement whose config.apprUrl is that version's permanent
-  link), `appraisal_share_of`, `appraisal_reader_ok` (seller, exception or live share: reading only), `share_until`, `share_hold`,
+  link, made before that version was withdrawn), `appraisal_share_of`, `named_share_opens` (the newest version a person can open now, and until when), `appraisal_reader_ok` (seller, exception or live share: reading only), `share_until`, `share_hold`,
   `named_share_file`, `named_share_make`. `appraisal_vendor_ok` stays the one gate for everything a seller can do, and is closed by a withdrawal.
 - Sellers and shared persons: `vendor_appraisal_share`, `vendor_appraisal_shares`, `appraisal_share_stop` (Tim too),
   `vendor_appraisal_change_ask`, `share_mail_mine`. Tim: `agent_appraisal_share`, `agent_appraisal_withdraw`, `agent_named_shares_file`,
-  `agent_share_mail_unstick`. The notify function (service role): `share_mail_take`, `share_mail_done`.
+  `agent_appraisal_shares_open` (what each live share opens now), `agent_share_mail_unstick`. The notify function (service role): `share_mail_take`, `share_mail_done`.
 - Replaced, same arguments and grants, lines marked 092: `appraisal_vendor_ok` (037), `agreement_appr_link_ok` (037: never a withdrawn
   version), `vendor_appraisals_mine` (037), `vendor_appraisal_read` (074: `role`, `earlier`, `shared`, or the withdrawn notice),
   `appraisal_vendor_can_read` (037), `vendor_appraisal_doc_open` (049), `vendor_doc_opens_mine` and `appraisal_doc_opens_claim` (051),
   `vendor_appraisal_ask_update` (074), `agent_appraisal_send` (074: `whatChanged`, sealed as `content.whats_changed`; `shares`).
+- Replaced too: `claim_my_agreements` (never claims a draft), `require_open` (now volatile: holds the agreement's row and looks at its status
+  again; everything a seller changes on an agreement starts with it), `vendor_sign` (006), `agent_sign_in_person` (007: refused if it was taken
+  back while waiting) and `vendor_appraisal_proceed` (037: takes `share_hold`, then checks access again). Lock order: `share_hold` of the
+  appraisal, the seller's own hold, then rows; an agreement before its people.
 - Edge functions: notify (`ap_share_mail`, and `ap_event` for the new kinds). repo-link asks `appraisal_vendor_can_read`, so it needs no change.
 Tests: tests/appraisal-sharing-rollback.js/.sql (the live practice run reads tests/appraisal-sharing-practice.sql, built from it),
 tests/appraisal-sharing-chain.sh and -standin.sql (local only), tests/appraisal-sharing-race.js, tests/appraisal-sharing.test.js,

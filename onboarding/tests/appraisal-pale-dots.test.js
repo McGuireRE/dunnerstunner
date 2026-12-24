@@ -83,7 +83,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Pale Road, Rbvale', 
   await p.click('#apvDoc .apv-card .mk-open'); t = await tapPale(p, '.lbx-panel', 6); out.full = await p.evaluate(() => { const b = document.querySelector('.lbx'); return { open: !b.hidden, n: b.querySelectorAll('svg.mk-v.n .mk-other').length, tip: (b.querySelector('.mk-tip') || {}).textContent }; });
   expect(out.full.open && out.full.n === N && t && out.full.tip === t, 'full size: the same dots, a tap says the sale there too: ' + JSON.stringify([out.full, t])); await shot(p, 'pale-dots-full-phone-light');
   await p.keyboard.press('Escape');
-  await p.emulateMedia({ media: 'print' }); out.print = await p.evaluate(() => ({ dots: [...document.querySelectorAll('#apvDoc .mk-scatter svg.mk-v.w .mk-other')].filter(x => x.getBoundingClientRect().width > 0).length, tip: getComputedStyle(document.querySelector('#apvDoc .mk-tip')).display })); await p.emulateMedia({ media: 'screen' });
+  await p.emulateMedia({ media: 'print' }); out.print = await p.evaluate(() => ({ dots: [...document.querySelectorAll('#apvDoc .mk-scatter svg.mk-v.w .mk-other')].filter(x => x.getBoundingClientRect().width > 0).length, tip: getComputedStyle(document.querySelector('#apvDoc .mk-tip')).display, looks: [...new Set([...document.querySelectorAll('#apvDoc .mk-scatter svg .mk-other')].map(x => { const c = getComputedStyle(x); return [c.fill, c.fillOpacity, c.stroke, c.strokeWidth].join(' '); }))].length, on: document.querySelectorAll('#apvDoc .mk-other.on').length })); await p.emulateMedia({ media: 'screen' });
+  expect(out.print.on === 1 && out.print.looks === 1, 'on paper the dot he tapped looks like the rest: ' + JSON.stringify(out.print));
   expect(out.print.dots === N && out.print.tip === 'none', 'on paper: the dots, not the words to tap: ' + JSON.stringify(out.print));
 
   // ── dark, and a laptop ──

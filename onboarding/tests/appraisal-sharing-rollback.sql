@@ -11,7 +11,11 @@ do $t$
 declare out text := ''; bad text := ''; x text; j jsonb; e jsonb; n int; r record; k int := 0;
   was jsonb := jsonb_build_object('agent_appraisal_send', 'b73e166e10b181f6ffa57767c0a57706', 'agreement_appr_link_ok', '6fb9b74ad87c6dbc5f8970f82622e35e', 'appraisal_doc_opens_claim', 'f951dfe4cb78853c110e89a259c745ad',
     'appraisal_vendor_can_read', 'a6c8a87dc92a085e8d006cc1615af730', 'appraisal_vendor_ok', '5370c51d0d703b10aa6e5fc536e21651', 'vendor_appraisal_ask_update', '79a507a1e64400f6fdba2ad6110a3aac',
-    'vendor_appraisal_doc_open', '4aa26bf9e4c74a79289e3bf24f791a28', 'vendor_appraisal_read', '6dbd55222ba9b134ace6ee6f46af484d', 'vendor_appraisals_mine', 'dfb4ffecfda058461dc3bc1919459dcf', 'vendor_doc_opens_mine', '86ebebe95af9b3250a28fe917111494f');
+    'vendor_appraisal_doc_open', '4aa26bf9e4c74a79289e3bf24f791a28', 'vendor_appraisal_read', '6dbd55222ba9b134ace6ee6f46af484d', 'vendor_appraisals_mine', 'dfb4ffecfda058461dc3bc1919459dcf', 'vendor_doc_opens_mine', '86ebebe95af9b3250a28fe917111494f',
+    'vendor_appraisal_proceed', '9b833f9f2687b63d31d881aae2650edb', 'vendor_sign', 'c238e913a2afd8069d44712dc00b8867', 'agent_sign_in_person', 'e12f8712a6efa5a26a5162303fbe2e4a', 'require_open', '8a9610389f64bd443d5510b4de353bdb');
+  claim_was text := 'fac87d7a188eeae732dac60f381c5026';   -- claim_my_agreements: its body only (it is in no migration); its kind and grants are compared before and after
+  full_an jsonb := jsonb_build_object('guide', '["0","1","2","3","4","5","6","7"]'::jsonb, 'acks', '["0","1","2","3","4","5","6","7","8","9","10"]'::jsonb);
+  ag4 uuid; ag5 uuid; ag6 uuid; sh_old uuid; ask text;
   names text[]; others text; acl text; trg text; snaps text; snap_ids uuid[]; guard text;
   pid uuid; doc uuid; ph text; v1 uuid; v2 uuid; v3 uuid; s1 uuid; s2 uuid; s3 uuid; chain uuid; ag uuid; ag2 uuid; ag3 uuid; sh_sam uuid; sh_una uuid; sh_eve uuid; sh_pat uuid; pl uuid; plb uuid; plc uuid; wid uuid; m1 uuid; m2 uuid; c0 int; c1 int;
   mail text := E'Hello,\n\nYour appraisal is ready.\n\n[the appraisal link]\n\nTim'; seal1 text; cfg text; perma text;
@@ -26,9 +30,11 @@ begin
     select md5(pg_get_functiondef(p.oid)) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = r.key;
     if x is distinct from r.value then raise exception 'STOPPED: % here is not the one 092 was written from (md5 %), so nothing was run', r.key, coalesce(x, 'none'); end if;
   end loop;
-  names := array(select key from jsonb_each_text(was));
+  select string_agg(md5(prosrc), ',') into x from pg_proc where pronamespace = 'public'::regnamespace and proname = 'claim_my_agreements';
+  if x is distinct from claim_was then raise exception 'STOPPED: claim_my_agreements here is not the one 092 was written from (md5 %), so nothing was run', coalesce(x, 'none'); end if;
+  names := array(select key from jsonb_each_text(was)) || 'claim_my_agreements'::text;
   select string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid) into others from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (names);
-  select string_agg(p.proname || coalesce(p.proacl::text, '') || p.proowner || p.prosecdef || p.provolatile::text || coalesce(p.proconfig::text, ''), ',' order by p.proname) into acl from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (names);
+  select string_agg(p.proname || coalesce(p.proacl::text, '') || p.proowner || p.prosecdef || p.prorettype::text || case when p.proname = 'require_open' then '' else p.provolatile::text end || coalesce(p.proconfig::text, ''), ',' order by p.proname) into acl from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (names);
   select md5(string_agg(tgrelid::regclass::text || tgname || tgenabled::text || pg_get_triggerdef(oid), ',' order by tgrelid::regclass::text, tgname)) into trg from pg_trigger where not tgisinternal;
   select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')), coalesce(array_agg(q.id), '{}') into snaps, snap_ids from public.appraisal_snapshots q;
   guard := md5(pg_get_functiondef('public.guard_signed_agreement'::regproc));
@@ -36,19 +42,19 @@ begin
   $mig$__MIGRATION__$mig$;
 
   select string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (names)
-     and p.proname not in ('guard_named_share', 'guard_share_mail', 'appraisal_owner_ok', 'appraisal_withdrawn', 'appraisal_signed_ok', 'appraisal_share_of', 'appraisal_reader_ok', 'share_until', 'share_hold', 'named_share_file', 'named_share_make',
+     and p.proname not in ('guard_named_share', 'guard_share_mail', 'appraisal_owner_ok', 'appraisal_withdrawn', 'appraisal_signed_ok', 'appraisal_share_of', 'appraisal_reader_ok', 'share_until', 'share_hold', 'named_share_file', 'named_share_make', 'named_share_opens', 'agent_appraisal_shares_open',
        'vendor_appraisal_share', 'agent_appraisal_share', 'vendor_appraisal_shares', 'appraisal_share_stop', 'vendor_appraisal_change_ask', 'agent_named_shares_file', 'share_mail_mine', 'share_mail_take', 'share_mail_done', 'agent_share_mail_unstick', 'agent_appraisal_withdraw');
   if x is distinct from others then bad := bad || 'another function changed; '; end if;
-  select string_agg(p.proname || coalesce(p.proacl::text, '') || p.proowner || p.prosecdef || p.provolatile::text || coalesce(p.proconfig::text, ''), ',' order by p.proname) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (names);
+  select string_agg(p.proname || coalesce(p.proacl::text, '') || p.proowner || p.prosecdef || p.prorettype::text || case when p.proname = 'require_open' then '' else p.provolatile::text end || coalesce(p.proconfig::text, ''), ',' order by p.proname) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (names);
   if x is distinct from acl then bad := bad || 'a replaced function''s grants or kind changed; '; end if;
   select md5(string_agg(tgrelid::regclass::text || tgname || tgenabled::text || pg_get_triggerdef(oid), ',' order by tgrelid::regclass::text, tgname)) into x from pg_trigger where not tgisinternal and tgrelid not in ('public.named_shares'::regclass, 'public.appraisal_withdrawals'::regclass, 'public.appraisal_share_mail'::regclass);
   if x is distinct from trg then bad := bad || 'an existing trigger changed; '; end if;
   for r in select p.proname, p.oid from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('guard_named_share', 'guard_share_mail', 'appraisal_owner_ok', 'appraisal_withdrawn', 'appraisal_vendor_ok', 'appraisal_signed_ok',
-      'appraisal_share_of', 'appraisal_reader_ok', 'share_until', 'share_hold', 'named_share_file', 'named_share_make', 'share_mail_take', 'share_mail_done') loop
+      'appraisal_share_of', 'appraisal_reader_ok', 'share_until', 'share_hold', 'named_share_file', 'named_share_make', 'named_share_opens', 'share_mail_take', 'share_mail_done') loop
     if has_function_privilege('anon', r.oid, 'execute') or has_function_privilege('authenticated', r.oid, 'execute') then bad := bad || r.proname || ' can be called from outside; '; end if;
   end loop;
   for r in select p.proname, p.oid from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('vendor_appraisal_share', 'agent_appraisal_share', 'vendor_appraisal_shares', 'appraisal_share_stop', 'vendor_appraisal_change_ask',
-      'agent_named_shares_file', 'share_mail_mine', 'agent_share_mail_unstick', 'agent_appraisal_withdraw') loop
+      'agent_named_shares_file', 'agent_appraisal_shares_open', 'share_mail_mine', 'agent_share_mail_unstick', 'agent_appraisal_withdraw') loop
     if has_function_privilege('anon', r.oid, 'execute') or not has_function_privilege('authenticated', r.oid, 'execute') then bad := bad || r.proname || ' grants; '; end if;
   end loop;
   select count(*) into n from pg_class c where c.oid in ('public.named_shares'::regclass, 'public.appraisal_withdrawals'::regclass, 'public.appraisal_share_mail'::regclass) and c.relrowsecurity
@@ -97,7 +103,7 @@ begin
         + (select count(*) from public.appraisal_share_mail) + (select count(*) from storage.objects so where so.bucket_id in ('appraisal-media', 'appraisal-video', 'property-files', 'header-library')) into m;
       n := 0;
       for q in select * from (values ('select public.agent_appraisal_withdraw($1, 1, ''market'', ''RB'')::text'), ('select public.agent_appraisal_share($2, ''rb-ann@example.com'', ''Rob Rbnew'', ''rb-new@example.com'', ''Family'')::text'),
-          ('select public.agent_appraisal_seal_check($2)::text'), ('select public.agent_named_shares_file()::text'), ('select public.agent_share_mail_unstick($1)::text'), ('select public.agent_appraisal_new_version($1)::text')) v(s) loop
+          ('select public.agent_appraisal_seal_check($2)::text'), ('select public.agent_named_shares_file()::text'), ('select public.agent_appraisal_shares_open($1)::text'), ('select public.agent_share_mail_unstick($1)::text'), ('select public.agent_appraisal_new_version($1)::text')) v(s) loop
         begin execute q.s using p_chain, p_snap; n := n + 1; exception when others then if sqlerrm <> 'Agent only' then n := n + 1; end if; end;
       end loop;
       o := o || ' tables=' || m || ' agent=' || n;
@@ -244,6 +250,44 @@ begin
   begin perform public.vendor_appraisal_share(s1, 'Old Rbold', 'rb-old@example.com', 'Family'); bad := bad || 'an old version was shared; '; exception when others then if sqlerrm !~ 'newer version' then bad := bad || sqlerrm || '; '; end if; end;
   out := out || 'version 2 to those ticked only, both seals match; ';
 
+  -- ── someone holding only the old version, shared with again: the same share, this copy too, 30 days from today, and emailed (all undone after) ──
+  begin
+    insert into public.named_shares (kind, subject_id, copies, property_id, person_name, person_email, person_as, note, shared_by_email, shared_by_name, made_by, created_at, expires_at)
+      values ('appraisal', chain, array[s1], pid, 'Old Rbolder', 'rb-older@example.com', 'Lawyer', 'RB first note', 'rb-ann@example.com', 'Ann', 'rb-ann@example.com', now() - interval '20 days', now() + interval '10 days') returning id into sh_old;
+    perform pg_temp.rb_as('ann'); j := public.vendor_appraisal_shares(s2);
+    if not exists (select 1 from jsonb_array_elements(j->'people') p where p->>'id' = sh_old::text and p->>'state' = 'live' and p->>'current' = 'false' and p->>'version' = '1')
+       or not exists (select 1 from jsonb_array_elements(j->'people') p where p->>'id' = sh_sam::text and p->>'current' = 'true' and p->>'version' = '2')
+       or exists (select 1 from jsonb_array_elements(j->'people') p where p->>'state' <> 'live' and (p->>'current' = 'true' or p->>'version' is not null)) then bad := bad || 'the list doesn''t say who can open the current copy: ' || j::text || '; '; end if;
+    perform pg_temp.rb_as('gus'); j := public.agent_appraisal_shares_open(chain);
+    if j->sh_old::text->>'version' <> '1' or j->sh_sam::text->>'version' <> '2' or j ? sh_una::text or j ? sh_eve::text then bad := bad || 'Tim''s list of what each can open: ' || j::text || '; '; end if;
+    -- six people hold a live share already: the seventh is refused, but someone counted once already is not
+    select count(distinct person_email) into n from public.named_shares where subject_id = chain and stopped_at is null and expires_at > now();
+    for n in n + 1 .. 6 loop insert into public.named_shares (kind, subject_id, copies, property_id, person_name, person_email, person_as, shared_by_email, made_by, expires_at) values ('appraisal', chain, array[s2], pid, 'Six Rbsix', 'rb-six' || n || '@example.com', 'Family', 'rb-ann@example.com', 'rb-gus@example.com', now() + interval '9 days'); end loop;
+    perform pg_temp.rb_as('ann');
+    begin perform public.vendor_appraisal_share(s2, 'Sev Rbseven', 'rb-seven@example.com', 'Family'); bad := bad || 'a seventh person; '; exception when others then if sqlerrm !~ '6 people' then bad := bad || sqlerrm || '; '; end if; end;
+    perform pg_temp.rb_as('bob'); select count(*) into c0 from public.named_shares;   -- by the other owner: the person keeps the one share
+    e := public.vendor_appraisal_share(s2, 'Old Rbolder', 'rb-older@example.com', 'Lawyer', '', 'RB second note');
+    select * into r from public.named_shares where id = sh_old;
+    if (e->>'share_id')::uuid <> sh_old or (select count(*) from public.named_shares) <> c0 or r.copies <> array[s1, s2] or r.expires_at <> ((now() at time zone 'Pacific/Auckland')::date + 31)::timestamp at time zone 'Pacific/Auckland'
+       or (e->>'until')::date <> (now() at time zone 'Pacific/Auckland')::date + 30 or r.stopped_at is not null then bad := bad || 'shared again with a newer version: ' || to_jsonb(r)::text || '; '; end if;
+    if not exists (select 1 from public.appraisal_events where id = (e->>'event_id')::bigint and kind = 'shared' and actor = 'rb-bob@example.com' and detail->>'version' = '2' and detail->>'by' = 'Bob') then bad := bad || 'Tim isn''t told it was shared again; '; end if;
+    j := public.share_mail_take((e->'mail_ids'->>0)::uuid);
+    if j->>'to' <> 'rb-older@example.com' or j->>'version' <> '2' or j->>'by' <> 'Bob' or j->>'note' <> 'RB second note' or (select to_email from public.appraisal_share_mail where id = (e->'mail_ids'->>1)::uuid) <> 'rb-bob@example.com' then bad := bad || 'the email when shared again: ' || coalesce(j::text, 'none') || '; '; end if;
+    begin perform public.vendor_appraisal_share(s2, 'Old Rbolder', 'rb-older@example.com', 'Lawyer'); bad := bad || 'the same copy twice; '; exception when others then if sqlerrm !~ 'can already open this' then bad := bad || sqlerrm || '; '; end if; end;
+    perform pg_temp.rb_as('older'); if public.vendor_appraisal_read(chain)->>'version' <> '2' or public.vendor_appraisal_read(chain, 1)->>'role' <> 'shared' then bad := bad || 'they can''t open both; '; end if;
+    perform pg_temp.rb_as('ann'); if not exists (select 1 from jsonb_array_elements(public.vendor_appraisal_shares(s2)->'people') p where p->>'id' = sh_old::text and p->>'current' = 'true') then bad := bad || 'the list after sharing again; '; end if;
+    -- its last day never moves alone, nor earlier
+    begin update public.named_shares set expires_at = expires_at + interval '1 day' where id = sh_old; bad := bad || 'a share made longer by itself; '; exception when others then null; end;
+    -- a second live share of the same person (one whose seller wasn't sent this copy): stopping either closes everything
+    insert into public.named_shares (kind, subject_id, copies, property_id, person_name, person_email, person_as, shared_by_email, made_by, expires_at) values ('appraisal', chain, array[s1], pid, 'Old Rbolder', 'rb-older@example.com', 'Lawyer', 'rb-bob@example.com', 'rb-bob@example.com', now() + interval '9 days');
+    perform public.appraisal_share_stop(sh_old);
+    perform pg_temp.rb_as('older'); begin perform public.vendor_appraisal_read(chain); bad := bad || 'stopped, but another share still opened it; '; exception when others then null; end;
+    raise exception using errcode = 'RB094';
+  exception when sqlstate 'RB094' then null; end;
+  if exists (select 1 from public.named_shares where person_email = 'rb-older@example.com') then bad := bad || 'the shared-again check left something; '; end if;
+  out := out || 'shared again: the same share gets the newer version, 30 days from today; ';
+  perform pg_temp.rb_as('ann');
+
   -- ── the agreements before the withdrawal: Bob signed one naming version 1; Ann hasn't signed hers, already sent and with her lawyer ──
   perform public.vendor_appraisal_proceed(s2);
   select id, appraisal into pl, e from public.prelistings where property_id = pid and contact_email = 'rb-ann@example.com';
@@ -262,6 +306,17 @@ begin
   perform pg_temp.rb_as('ann'); execute 'set local role authenticated'; select count(*) into n from public.agreements where id = ag2; execute 'reset role'; if n <> 1 then bad := bad || 'the fixture''s agreement isn''t Ann''s to read; '; end if;
   if public.vendor_appraisal_shares(s2)->>'agreement_id' is distinct from ag2::text then bad := bad || 'the share screen doesn''t offer her agreement; '; end if;
   perform pg_temp.rb_as('gus');
+  -- one Tim leaves out of the withdrawal, naming version 1, which Ann signs only afterwards; and a draft an earlier sign-in had already tied to her
+  insert into public.agreements (address, property_id, status, config, answers, legal) values ('RB 22 Sharing Street, Rbvale', pid, 'draft', jsonb_build_object('appr', 'done', 'apprUrl', perma || '1'), full_an, '{"choice":"waive"}') returning id into ag4;
+  insert into public.agreement_people (agreement_id, position, legal_name, email) values (ag4, 1, 'Ann Rbshare', 'rb-ann@example.com');
+  insert into public.agreements (address, property_id, status, config) values ('RB 22 Sharing Street, Rbvale', pid, 'draft', jsonb_build_object('appr', 'done', 'ask', '575000', 'apprUrl', perma || '2')) returning id into ag5;
+  insert into public.agreement_people (agreement_id, position, legal_name, email, user_id) values (ag5, 1, 'Ann Rbshare', 'rb-ann@example.com', md5('rb092ann')::uuid);
+  -- claiming: never a draft; one that has gone out, yes
+  perform pg_temp.rb_as('ann'); execute 'set local role authenticated'; perform public.claim_my_agreements(); select count(*) into n from public.agreements where id = ag4; execute 'reset role';
+  if n <> 0 or (select user_id from public.agreement_people where agreement_id = ag4) is not null then bad := bad || 'a draft never sent was claimed; '; end if;
+  update public.agreements set status = 'sent' where id = ag4;
+  execute 'set local role authenticated'; select count(*) into n from public.claim_my_agreements() c where c = ag4; if n <> 1 or not exists (select 1 from public.agreements where id = ag4) then bad := bad || 'one sent isn''t claimed; '; end if; execute 'reset role';
+  perform pg_temp.rb_as('gus');
   select to_jsonb(a)::text || (select to_jsonb(p)::text from public.agreement_people p where p.agreement_id = a.id) into cfg from public.agreements a where a.id = ag;
 
   if pg_temp.rb_probe('ann', chain, s2, 2, ph, sh_sam) !~ 'price=y' then bad := bad || 'the probe can''t see the figures before they go; '; end if;
@@ -276,12 +331,25 @@ begin
   begin perform public.agent_appraisal_withdraw(chain, 2, 'market', '  '); bad := bad || 'nothing to tell them; '; exception when others then null; end;
   begin perform public.agent_appraisal_withdraw(chain, 2, 'market', 'RB', '', array[ag]); bad := bad || 'took back a signed agreement; '; exception when others then if sqlerrm !~ 'has been signed' then bad := bad || sqlerrm || '; '; end if; end;
   if exists (select 1 from public.appraisal_withdrawals where chain_id = chain) then bad := bad || 'a refused withdrawal left something; '; end if;
-  j := public.agent_appraisal_withdraw(chain, 2, 'market', 'RB the market has moved.', 'rbprivate reason', array[ag2]); wid := (j->>'withdrawal_id')::uuid;
+  j := public.agent_appraisal_withdraw(chain, 2, 'market', 'RB the market has moved.', 'rbprivate reason', array[ag2, ag5]); wid := (j->>'withdrawal_id')::uuid;
   if (select string_agg(to_email, ',' order by to_email) from public.appraisal_share_mail where withdrawal_id = wid) is distinct from 'rb-ann@example.com,rb-bob@example.com,rb-kim@example.com,rb-sam@example.com' then bad := bad || 'who was told: ' || (select string_agg(to_email, ',' order by to_email) from public.appraisal_share_mail where withdrawal_id = wid) || '; '; end if;
   e := public.share_mail_take((j->'mail_ids'->>0)::uuid); if e->>'message' <> 'RB the market has moved.' or e::text like '%rbprivate%' then bad := bad || 'the withdrawal''s email; '; end if;
   begin perform public.agent_appraisal_withdraw(chain, 2, 'market', 'RB'); bad := bad || 'withdrawn twice; '; exception when others then null; end;
   begin update public.appraisal_withdrawals set message = 'x' where id = wid; bad := bad || 'a withdrawal was changed; '; exception when others then null; end;
   begin delete from public.appraisal_withdrawals where id = wid; bad := bad || 'a withdrawal was undone; '; exception when others then null; end;
+  -- Ann signs, after the withdrawal, the agreement he left as it was: properly signed, every check still made, and it opens nothing (every cell below)
+  perform pg_temp.rb_as('ann');
+  for r in select * from (values ('{"guide":["0"],"acks":[]}'::jsonb, 'waive', 'each part'), (full_an - 'acks', 'waive', 'each part'), (full_an || '{"acks":["0"]}'::jsonb, 'waive', 'tick each item'), (full_an, '', 'Legal advice')) v(an, lg, want) loop
+    begin
+      update public.agreements set answers = r.an, legal = jsonb_build_object('choice', r.lg) where id = ag4;
+      begin perform public.vendor_sign(ag4, 'agreements/' || ag4 || '/signatures/rb.png', '{"rb":1}', 'RB'); ask := 'signed'; exception when others then ask := sqlerrm; end;
+      raise exception using errcode = 'RB095', message = ask;
+    exception when sqlstate 'RB095' then if position(r.want in sqlerrm) = 0 then bad := bad || 'signing without ' || r.want || ': ' || sqlerrm || '; '; end if; end;
+  end loop;
+  execute 'set local role authenticated'; j := public.vendor_sign(ag4, 'agreements/' || ag4 || '/signatures/rb.png', '{"rb":1}', 'RB'); execute 'reset role';
+  if (j->>'remaining')::int <> 0 or (select status from public.agreements where id = ag4) <> 'signed' or not exists (select 1 from public.signatures where agreement_id = ag4 and snapshot_sha256 = encode(extensions.digest('{"rb": 1}'::jsonb::text, 'sha256'), 'hex')) then bad := bad || 'signing as before: ' || j::text || '; '; end if;
+  update public.agreement_people set signed_at = clock_timestamp() where agreement_id = ag4;   -- the whole block is one moment to now(), so the real time is put on it
+  begin perform public.vendor_sign(ag4, 'x', '{"rb":1}', 'RB'); bad := bad || 'signed twice; '; exception when others then null; end;
   -- every cell again, for version 1 (which Bob's signed agreement names) and version 2
   for n in 1 .. 2 loop
     x := pg_temp.rb_probe('ann', chain, case n when 1 then s1 else s2 end, n, ph, sh_sam); if x <> a_wd then bad := bad || 'WITHDRAWN SELLER v' || n || ': ' || x || '; '; end if; k := k + 1;
@@ -312,7 +380,29 @@ begin
      or not exists (select 1 from public.agreement_events where agreement_id = ag2 and kind = 'taken_back') then bad := bad || 'the draft agreement taken back; '; end if;
   if (select to_jsonb(a)::text || (select to_jsonb(p)::text from public.agreement_people p where p.agreement_id = a.id) from public.agreements a where a.id = ag) is distinct from cfg then bad := bad || 'the signed agreement changed; '; end if;
   begin update public.agreements set config = config || jsonb_build_object('apprUrl', perma || '2') where id = ag2; bad := bad || 'a withdrawn version''s link went on an agreement; '; exception when others then null; end;
-  perform pg_temp.rb_as('ann'); execute 'set local role authenticated'; select count(*) into n from public.agreements where id = ag2; execute 'reset role'; if n <> 0 then bad := bad || 'Ann still reads the agreement taken back; '; end if;
+  -- closed to Ann by every route: she signs in again (which claims), then asks the tables and the functions directly
+  perform pg_temp.rb_as('ann'); execute 'set local role authenticated';
+  if exists (select 1 from public.claim_my_agreements() c where c in (ag2, ag5)) then bad := bad || 'the agreement taken back was claimed again; '; end if;
+  select (select count(*) from public.agreements where id in (ag2, ag5)) + (select count(*) from public.agreement_people where agreement_id in (ag2, ag5)) + (select count(*) from public.lawyer_links where agreement_id in (ag2, ag5)) into n;
+  if n <> 0 or public.is_party(ag2) or public.is_party(ag5) then bad := bad || 'Ann still reads the agreement taken back (' || n || ' rows); '; end if;
+  execute 'reset role';
+  for r in select * from (values ('select public.vendor_sign($1, ''x'', ''{}'', ''RB'')::text'), ('select public.vendor_send_to_lawyer($1, ''Lou'', '''', ''rb-lou@example.com'')::text'), ('select public.require_open($1)::text')) v(s) loop
+    begin execute r.s using ag2; bad := bad || 'Ann could still: ' || r.s || '; '; exception when others then if sqlerrm <> 'Not your agreement' then bad := bad || r.s || ': ' || sqlerrm || '; '; end if; end;
+  end loop;
+  -- sent again, she claims it and reads it as any other
+  perform pg_temp.rb_as('gus'); update public.agreements set status = 'sent' where id = ag2;
+  perform pg_temp.rb_as('ann'); execute 'set local role authenticated';
+  select count(*) into n from public.claim_my_agreements() c where c = ag2;
+  if n <> 1 or not exists (select 1 from public.agreements where id = ag2) then bad := bad || 'sent again, but she can''t claim it; '; end if;
+  execute 'reset role';
+  -- in person, on Tim's device: a draft is signed as before, each check still made
+  perform pg_temp.rb_as('gus');
+  insert into public.agreements (address, property_id, status, config, answers, legal) values ('RB 22 Sharing Street, Rbvale', pid, 'draft', '{"appr":"done"}', '{}', '{"choice":"waive"}') returning id into ag6;
+  insert into public.agreement_people (agreement_id, position, legal_name, email) values (ag6, 1, 'Bob Rbshare', 'rb-bob@example.com') returning id into sh_old;
+  begin perform public.agent_sign_in_person(ag6, sh_old, 'agreements/' || ag6 || '/signatures/rb.png', '{"rb":1}', 'RB'); bad := bad || 'signed in person with nothing read; '; exception when others then if sqlerrm !~ 'plain-English guide' then bad := bad || sqlerrm || '; '; end if; end;
+  update public.agreements set answers = full_an where id = ag6;
+  j := public.agent_sign_in_person(ag6, sh_old, 'agreements/' || ag6 || '/signatures/rb.png', '{"rb":1}', 'RB');
+  if (j->>'remaining')::int <> 0 or (select status from public.agreements where id = ag6) <> 'signed' then bad := bad || 'signing in person as before: ' || j::text || '; '; end if;
   if not exists (select 1 from public.appraisal_withdrawals w where w.id = wid and exists (select 1 from jsonb_array_elements(w.held) h where h->'appraisal'->>'price' is not null and h->>'prelisting_id' = pl::text) and exists (select 1 from jsonb_array_elements(w.held) h where h->'appraisal'->>'price' = '$1 to $2' and h->>'prelisting_id' = plb::text)) then bad := bad || 'the held figures; '; end if;
   if (select appraisal - 'link' from public.prelistings where id = plb) is distinct from '{"note":"RB kept","withdrawn":true}'::jsonb or (select appraisal->>'price' from public.prelistings where id = plc) is distinct from 'RB other' then bad := bad || 'the figures Tim put in Questions before we meet; '; end if;
   -- Tim keeps the sealed copy, and its fingerprint still matches
@@ -328,7 +418,13 @@ begin
   x := pg_temp.rb_probe('sam', chain, s3, 3, ph, sh_sam); if x <> a_sh then bad := bad || 'VERSION 3 SHARED: ' || x || '; '; end if; k := k + 1;
   perform pg_temp.rb_as('ann'); j := public.vendor_appraisal_read(chain, 2); if j->>'withdrawn' <> 'true' or j->'newest'->>'version' <> '3' then bad := bad || 'version 2 after version 3; '; end if;
   if public.vendor_appraisal_read(chain)->'earlier' <> '[]' then bad := bad || 'a withdrawn version is listed as an earlier one; '; end if;
-  out := out || 'version 3 opens normally; ';
+  -- Kim holds only a withdrawn version: said so, and given version 3 on the same share
+  perform pg_temp.rb_as('gus');
+  if public.agent_appraisal_shares_open(chain)->sh_pat::text is distinct from 'null'::jsonb then bad := bad || 'Tim''s list says Kim can open something; '; end if;
+  e := public.agent_appraisal_share(s3, 'rb-ann@example.com', 'Kim Rbkept', 'rb-kim@example.com', 'Family');
+  if (e->>'share_id')::uuid <> sh_pat or (select copies from public.named_shares where id = sh_pat) <> array[s1, s3] or (public.share_mail_take((e->'mail_ids'->>1)::uuid)->>'by_tim')::boolean is distinct from true then bad := bad || 'Kim given version 3; '; end if;
+  x := pg_temp.rb_probe('kim', chain, s3, 3, ph, sh_sam); if x <> a_sh then bad := bad || 'VERSION 3 KIM: ' || x || '; '; end if; k := k + 1;
+  out := out || 'version 3 opens normally, for one who held a withdrawn version too; ';
 
   if (select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) from public.appraisal_snapshots q where q.id = any (snap_ids)) <> snaps then bad := bad || 'a sealed copy already there changed; '; end if;
   if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) <> guard then bad := bad || 'the signing guard changed; '; end if;

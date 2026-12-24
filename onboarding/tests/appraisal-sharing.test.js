@@ -1,7 +1,7 @@
 // Share, update and withdraw a sent appraisal (Tim, December 2026; onboarding/APPRAISAL-SHARING-PLAN.md; migration 092).
 //   Checked here, on the pages themselves, with the database's rules in the mock (every cell of the plan's table is checked against the
 //   real functions by tests/appraisal-sharing-rollback.sql):
-//   1. a seller shares with one named person: the card, the form, the refusals in plain words, the emails, "Who can see this" for every
+//   1. a seller shares with one named person: the card, the form, the refusals in plain words, the emails, "Who it has been shared with" for every
 //      owner, stopping; the draft agreement offered to a lawyer; nothing shared twice.
 //   2. the shared person: the sealed copy, whose it is, their name on every printed page, and none of the seller's things; anyone else
 //      with the link; "Anything you'd like changed?"; Tim's Needs you, his card, sharing for a seller, stopping, an email that failed.
@@ -101,7 +101,7 @@ const SEED = () => ({ properties: [{ id: P1, address: ADDR, ownership: {}, descr
   let d = await db(), n = d.named_shares[0];
   expect(d.named_shares.length === 1 && n.copies.length === 1 && n.copies[0] === S1 && n.person_email === SAM && n.shared_by_email === JO, 'one share, of this copy: ' + JSON.stringify(n));
   expect(/Shared\. We've emailed Sam a link\. It stays open until 14 February\./.test(await txt('#apvShareSaid')), 'what it said: ' + await txt('#apvShareSaid'));
-  expect(/Who can see this Sam Taylor Your lawyer, Sample Law Shared today, 9:00am Not opened yet Open until 14 February Stop sharing/.test(await txt('#apvShare')), 'the list: ' + await txt('#apvShare'));
+  expect(/Who it has been shared with Sam Taylor Your lawyer, Sample Law Shared today, 9:00am Not opened yet Open until 14 February Stop sharing/.test(await txt('#apvShare')), 'the list: ' + await txt('#apvShare'));
   let m = await mails();
   expect(m.length === 3 && m[0].to === 'tim' && /Jo Bennett shared the appraisal with Sam Taylor/.test(m[0].subject) && m.find(x => x.to === SAM).label === 'Open the appraisal' && /"Could you look over the marketing costs\?"/.test(m.find(x => x.to === SAM).body) && !!m.find(x => x.to === JO), 'three emails: ' + JSON.stringify(m.map(x => [x.to, x.subject])));
   expect(!/760|720|dollars|\$/.test(JSON.stringify(m)), 'no price in any of them');
@@ -180,6 +180,14 @@ const SEED = () => ({ properties: [{ id: P1, address: ADDR, ownership: {}, descr
   await p.click('[data-apearlier="1"]'); await wait(900); expect(/Version 1/.test(await txt('.apv-seal')) && !(await has('#apvChanged')) && await has('#apvNewer') && await has('#apvSharedTop'), 'version 1 as it was, with the way to the newest');
   await seller('lee@example.com'); expect(/Version 1/.test(await txt('.apv-seal')) && !(await has('#apvNewer')) && !/version 2/i.test(await txt('#main')), 'Lee keeps version 1, and isn\'t told of another'); await seller('lee@example.com', '&v=2'); expect(/^This appraisal isn't here/.test(await txt('#main')), 'nor can Lee open it by its number');
   await seller(JO, '&v=1'); expect(!(await has('#apvShare')) && await has('#apvNewer'), 'an old version isn\'t the one to share');
+  // Lee, left on version 1: both lists say so; shared again, this copy goes on the share they have, for another 30 days, and they are emailed
+  const row = (l, who) => p.$$eval(l, (x, w) => (x.map(e => e.innerText.replace(/\s+/g, ' ').trim()).find(s => s.includes(w)) || ''), who), dayOff = async () => (await db()).named_shares.find(x => x.person_email === 'lee@example.com');
+  await seller(JO); expect(/Can open version 1 until 15 February, not this one\. To give Lee this one, share it with them again\./.test(await row('#apvShares li', 'Lee Kin')) && /Open until 14 February/.test(await row('#apvShares li', 'Sam Taylor')), 'the list is honest about Lee: ' + await txt('#apvShares')); await look('10c-older-version-only', '#apvShare');
+  await portal('appraisals/' + s2.appraisal_id, 1500); expect(/Can open version 1 until 15 February, not version 2\. To give Lee the newest, share it with them again\./.test(await row('[data-apshare]', 'Lee Kin')) && /Open until 14 February/.test(await row('[data-apshare]', 'Sam Taylor')), 'and Tim\'s: ' + await row('[data-apshare]', 'Lee Kin')); await look('10d-tim-older-version-only', '#apSent');
+  await p.evaluate(() => localStorage.setItem('mockSharesOpenFail', '1')); await portal('appraisals/' + s2.appraisal_id, 1500); expect(/couldn't be checked/.test(await row('[data-apshare]', 'Lee Kin')), 'said when it can\'t be checked: ' + await row('[data-apshare]', 'Lee Kin')); await p.evaluate(() => localStorage.removeItem('mockSharesOpenFail'));
+  const leeWas = await dayOff(), nShares = (await db()).named_shares.length; await at('2027-01-20T20:00:00Z'); await seller(KIT); await clearMails(); await p.click('#apvShareGo'); await wait(300); await p.fill('#apsName', 'Lee Kin'); await pickAs('Family'); await p.fill('#apsEmail', 'lee@example.com'); await press(); await wait(700);
+  const leeNow = await dayOff(); m = await mails(); expect(/Shared\. We've emailed Lee a link\. It stays open until 20 February\./.test(await txt('#apvShareSaid')) && leeNow.id === leeWas.id && (await db()).named_shares.length === nShares && leeNow.copies.join() === s1.id + ',' + s2.id && leeNow.expires_at > leeWas.expires_at && m.some(x => x.to === 'lee@example.com'), 'shared again: ' + await txt('#apvShareSaid') + JSON.stringify(m.map(x => x.to)));
+  expect(/Open until 20 February/.test(await row('#apvShares li', 'Lee Kin')), 'and the list says so: ' + await row('#apvShares li', 'Lee Kin')); await seller('lee@example.com'); expect(/Version 2\./.test(await txt('#apvSentLine')) && /Open until 20 February/.test(await txt('#apvSharedTop')), 'Lee opens version 2: ' + await txt('#apvSharedTop')); await at('2027-01-15T20:00:00Z');
   await portal('appraisals/' + s2.appraisal_id + '/copy', 1300); expect(/What's changed/.test(await txt('#apvChanged')), 'Tim\'s look at it has it too');
 
   // the draft agreement, offered on the share screen to a lawyer only, by its own link
@@ -214,6 +222,12 @@ const SEED = () => ({ properties: [{ id: P1, address: ADDR, ownership: {}, descr
   expect(/Tim has withdrawn this appraisal/.test(await txt('#apvSignedNote')) && /\$720,000/.test(await txt('#apvDoc')) && !(await has('#apvProceed')) && !(await has('#apvShare')) && !(await has('[data-pri-open]')), 'version 1, to read only'); await look('14c-signed-version', 'main', { at: '#apvSignedNote' });
   await seller(KIT, '&v=2'); expect(await has('#apvWithdrawn'), 'never version 2');
   await edit(`d.agreements[0].config.apprUrl='See the appraisal I was given'`); await seller(KIT, '&v=1'); expect(await has('#apvWithdrawn'), 'named any other way: closed');
+  // Kit's exception is for an agreement signed before the withdrawal: one signed since opens nothing
+  await edit(`d.agreements[0].config.apprUrl='${perma(1)}'; d.agreement_people.find(x=>x.agreement_id==='${AG1}').signed_at='2027-02-03T00:00:00Z'`); await seller(KIT); expect(await has('#apvWithdrawn') && !(await has('#apvSignedWay')), 'signed after it was withdrawn: no way in'); await seller(KIT, '&v=1'); expect(await has('#apvWithdrawn'), 'nor by the version\'s own link');
+  await edit(`d.agreements[0].config.apprUrl='See the appraisal I was given'; d.agreement_people.find(x=>x.agreement_id==='${AG1}').signed_at='${at0}'`);
+  // the agreement taken back: signing in again (which claims a seller's agreements) doesn't bring it back; sent again, it does
+  const jo2 = async () => (await db()).agreement_people.find(x => x.agreement_id === AG2).user_id; await as(JO); await p.goto(OB); await wait(1200); expect(!((await rpc('claim_my_agreements')).data || []).includes(AG2) && !(await jo2()), 'a draft isn\'t claimed: ' + await jo2());
+  await edit(`d.agreements[1].status='sent'`); await p.goto(OB); await wait(1200); expect(((await rpc('claim_my_agreements')).data || []).includes(AG2) && await jo2() === 'u-' + JO, 'sent again, it is'); await edit(`d.agreements[1].status='draft'; d.agreement_people.find(x=>x.agreement_id==='${AG2}').user_id=null`);
   // his other pages leave it alone
   await portal('', 1700); nd = await txt('#pNeeds'); expect(/Jo Bennett asked for an updated appraisal/.test(nd) && !/expires|expired/.test(nd), 'Needs you after: ' + nd);
   await edit(`d.agreements[0].config.apprUrl='${perma(1)}'`); await portal('appraisals/' + s2.appraisal_id + '/withdraw', 1000); expect(/Already withdrawn/.test(await txt('#main')), 'not twice');

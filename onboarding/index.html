@@ -1380,7 +1380,10 @@ body.apv-present main { max-width: 760px; padding-bottom: 48px; }
 .cmp-pills .pill { white-space: normal; }
 #dhState .choice { margin-top: 10px; }
 .cmp-adflag { margin: 6px 0 8px; padding: 8px 10px; border-left: 3px solid var(--warn, #b7791f); background: var(--warn-soft, transparent); overflow-wrap: anywhere; }
-.sl-adedit summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.sl-adedit > summary { list-style: none; min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; color: var(--accent); }   /* the folds' own + and minus, as .pfold has them */
+.sl-adedit > summary::-webkit-details-marker { display: none; }
+.sl-adedit > summary::after { content: "+"; font-size: 22px; line-height: 1; font-weight: 400; color: var(--muted); flex: none; width: 14px; text-align: center; }
+.sl-adedit[open] > summary::after { content: "\2212"; }
 .sl-adtext { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .pill.warnp { background: var(--warn-soft); color: var(--warn); }
 .cmp-priv { margin: 8px 0 0; padding: 6px 10px; background: var(--warn-soft); border-radius: 6px; overflow-wrap: anywhere; }
@@ -1684,6 +1687,7 @@ body:has(#apvPage .apv-doc) { overflow-x: clip; }
 /* 090 (look 13): every other home sold in the suburb, a small pale dot behind the numbered ones */
 .mk-other { fill: var(--muted); fill-opacity: .4; stroke: var(--surface); stroke-width: 1; cursor: pointer; }
 .mk-other.on { fill-opacity: 1; stroke: var(--ink); stroke-width: 2; }
+@media print { .mk-other.on { fill-opacity: .4; stroke: var(--surface); stroke-width: 1; } }   /* on paper the one tapped is a dot like the rest: its words aren't printed */
 .mk-key.other { flex: none; width: 10px; height: 10px; background: var(--muted); opacity: .45; }
 .mk-tip { min-height: 1.55em; margin: 8px 0 0; }
 .mk-scatter .mk-dot.sold .mk-shape { fill: var(--accent-fill); }
@@ -25550,11 +25554,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // 092: who it is shared with, and whether he withdrew it
       safe(sb.from('named_shares').select('id,copies,person_name,person_email,person_as,person_firm,shared_by_email,shared_by_name,created_at,expires_at,stopped_at').eq('subject_id', chain).order('created_at', { ascending: false })),
       safe(sb.from('appraisal_withdrawals').select('id,snapshot_id,up_to_version,reason,message,private_note,held,withdrawn_at').eq('chain_id', chain))]);
+    // which copy each of them can open now ({share id: {version, until} or null}), as the database works it out; null: it couldn't be asked
+    let opens = {}; if (shares.some(apShareLive)) { try { const { data, error } = await sb.rpc('agent_appraisal_shares_open', { p_chain: chain }); opens = !error && data && typeof data === 'object' ? data : null; } catch (_) { opens = null; } }
     const smails = snaps.length ? await safe(sb.from('appraisal_share_mail').select('id,kind,share_id,withdrawal_id,to_email,to_name,status,error,made_at').in('snapshot_id', snaps.map(s => s.id))) : [];
     const mails = snaps.length ? await safe(sb.from('appraisal_mail').select('id,snapshot_id,to_addr,subject,status,sent_at,error').in('snapshot_id', snaps.map(s => s.id))) : [];
     const views = vers.length ? await safe(sb.from('appraisal_views').select('id,status').in('id', vers.map(v => v.appraisal_id))) : [];
     const draft = vers.map(v => views.find(x => x.id === v.appraisal_id)).find(x => x && x.status !== 'sent') || null;
-    return { chain, snaps, evs, plans, mails, draft, shares, wds, smails };
+    return { chain, snaps, evs, plans, mails, draft, shares, opens, wds, smails };
   }
   const apWho = (snap, email) => { const r = ((snap && snap.recipients) || []).find(x => String(x.email || '').toLowerCase() === String(email || '').toLowerCase()); return (r && r.name) || email; };
   // what was left out of a sent copy, in words: a review, another agency's advertisement, or Tim's picture that couldn't be copied
@@ -26172,11 +26178,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function apShareLoad(d, said) {
     let R = null; try { const { data, error } = await sb.rpc('vendor_appraisal_shares', { p_snapshot: d.snapshot_id }); if (!error && data && Array.isArray(data.people)) R = data; } catch (_) { }
     const box = $('#apvShare'); if (!box) return; const ppl = (R ? R.people : []).filter(x => x && okId(x.id));
-    const line = x => x.state === 'live' ? `Open until ${apDayMonth(x.until)}` : x.state === 'stopped' ? `Stopped by ${x.stopped_by}, ${shortDay(x.stopped_at)}` : 'No longer open';
+    const first = x => apFirst(x.name), line = x => x.state === 'live' ? x.current ? `Open until ${apDayMonth(x.until)}` : x.version ? `Can open version ${x.version} until ${apDayMonth(x.until)}, not this one. To give ${first(x)} this one, share it with them again.` : `Can't open any version now. To give ${first(x)} this one, share it with them again.` : x.state === 'stopped' ? `Stopped by ${x.stopped_by}, ${shortDay(x.stopped_at)}` : 'No longer open';
     box.innerHTML = `<h2>Want advice from someone you trust?</h2><p>Share this appraisal with your lawyer, accountant or a family member. Only the person you name can open it.</p>
       ${said ? `<div class="card ${said.ok ? 'okc' : 'warnc'} tight" id="apvShareSaid" role="status" tabindex="-1"><p style="margin:0">${esc(said.text)}</p></div>` : ''}
       <div class="toolbar"><button class="btn ghost" type="button" id="apvShareGo">${ppl.some(x => x.state === 'live') ? 'Share with someone else' : 'Share with one person'}</button></div>
-      ${ppl.length ? `<h3 style="margin-top:14px">Who can see this</h3><ul class="needs" id="apvShares">${ppl.map(x => `<li data-share="${esc(x.id)}"><div class="what"><strong translate="no">${esc(x.name)}</strong><span class="small">${esc(x.by === 'you' ? 'Your ' + apAsWord(x.as) : apAsOf(x.by, x.as))}${x.firm ? `, <span translate="no">${esc(x.firm)}</span>` : ''}<br>Shared ${esc(apDT(x.at))}<br>${x.opened_at ? 'Opened ' + esc(apDT(x.opened_at)) : 'Not opened yet'}<br>${esc(line(x))}</span></div>${x.state === 'live' ? `<button class="btn ghost" type="button" data-sharestop="${esc(x.id)}">Stop sharing</button>` : ''}</li>`).join('')}</ul>
+      ${ppl.length ? `<h3 style="margin-top:14px">Who it has been shared with</h3><ul class="needs" id="apvShares">${ppl.map(x => `<li data-share="${esc(x.id)}"><div class="what"><strong translate="no">${esc(x.name)}</strong><span class="small">${esc(x.by === 'you' ? 'Your ' + apAsWord(x.as) : apAsOf(x.by, x.as))}${x.firm ? `, <span translate="no">${esc(x.firm)}</span>` : ''}<br>Shared ${esc(apDT(x.at))}<br>${x.opened_at ? 'Opened ' + esc(apDT(x.opened_at)) : 'Not opened yet'}<br>${esc(line(x))}</span></div>${x.state === 'live' ? `<button class="btn ghost" type="button" data-sharestop="${esc(x.id)}">Stop sharing</button>` : ''}</li>`).join('')}</ul>
         <p class="small" style="margin:10px 0 0">Every owner Tim sent this to can see this list.</p>` : ''}`;
     $('#apvShareGo').addEventListener('click', () => { const o = { snapshot: d.snapshot_id, sent: d.sent_at, agreement: R && okId(R.agreement_id) ? R.agreement_id : null }; box.innerHTML = apShareFormHTML(o); apShareFormWire(box, o, async s => { await apShareLoad(d, s); const f = $('#apvShareSaid') || $('#apvShareGo'); if (f) { f.scrollIntoView({ block: 'center' }); f.focus({ preventScroll: true }); } }); });
     $$('[data-sharestop]', box).forEach(b => b.addEventListener('click', () => { const x = ppl.find(y => y.id === b.dataset.sharestop); apShareStop(b, x.id, x.name, () => apShareLoad(d, { ok: true, text: `Stopped. ${apFirst(x.name)} can't open it any more.` })); }));
@@ -26240,8 +26246,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const apEvDid = (s, e) => { const x = e.detail || {}; return e.kind === 'shared' ? `shared the appraisal with ${x.name} (${[apAsWord(x.as), x.firm].filter(Boolean).join(', ')})${apEvTim(s, e) ? ' for ' + apFirst(x.by) : ''}` : e.kind === 'share_stopped' ? `stopped ${apFirst(x.name)}'s access` : e.kind === 'change_asked' ? `asked for changes: "${x.text || ''}"` : AP_EV[e.kind] || e.kind; };
   function apSharesHTML(sd, newest) {
     const gone = !!apWithdrawalOf(sd, newest);
+    // what each of them can open now, in words: the newest copy, an older one only, or nothing
+    const can = n => { const o = sd.opens && sd.opens[n.id], first = apFirst(n.person_name); if (!sd.opens) return `Access until ${apDayMonth(apShareUntil(n))}. Which version they can open couldn't be checked: reload this page`;
+      return !o ? `Can't open any version now. To give ${first} version ${newest.version}, share it with them again` : o.version < newest.version ? `Can open version ${o.version} until ${apDayMonth(o.until)}, not version ${newest.version}. To give ${first} the newest, share it with them again` : `Open until ${apDayMonth(o.until)}`; };
     return (sd.shares || []).map(n => { const vs = sd.evs.filter(e => e.kind === 'opened' && (e.detail || {}).share_id === n.id), live = apShareLive(n);
-      return `<div data-apshare="${esc(n.id)}" style="margin:8px 0"><p class="small" style="margin:0"><strong translate="no">${esc(n.person_name)}</strong>, ${esc(apAsOf(n.shared_by_name, n.person_as))}${n.person_firm ? ` (<span translate="no">${esc(n.person_firm)}</span>)` : ''}: ${vs.length ? `opened ${vs.length === 1 ? 'once' : vs.length + ' times'}, last ${esc(fmtDT(vs[0].at))}` : 'Not opened yet'}. ${esc(n.stopped_at ? `Stopped ${shortDay(n.stopped_at)}` : gone ? 'Closed when you withdrew it' : live ? `Open until ${apDayMonth(apShareUntil(n))}` : `Ended ${apDayMonth(apShareUntil(n))}`)}.</p>
+      return `<div data-apshare="${esc(n.id)}" style="margin:8px 0"><p class="small" style="margin:0"><strong translate="no">${esc(n.person_name)}</strong>, ${esc(apAsOf(n.shared_by_name, n.person_as))}${n.person_firm ? ` (<span translate="no">${esc(n.person_firm)}</span>)` : ''}: ${vs.length ? `opened ${vs.length === 1 ? 'once' : vs.length + ' times'}, last ${esc(fmtDT(vs[0].at))}` : 'Not opened yet'}. ${esc(n.stopped_at ? `Stopped ${shortDay(n.stopped_at)}` : gone ? 'Closed when you withdrew it' : live ? can(n) : `Ended ${apDayMonth(apShareUntil(n))}`)}.</p>
         ${live && !gone ? `<div class="toolbar"><button class="btn ghost" type="button" data-apsharestop="${esc(n.id)}">Stop ${esc(apFirst(n.person_name))}'s access</button></div>` : ''}</div>`; }).join('');
   }
   const AP_SMAIL = { share: 'The email to {n} with their link', share_note: 'The email telling {n} it is shared', updated: 'The email to {n} about the updated version', change: 'The email to {n} about the changes asked for', withdrawn: 'The email telling {n} you withdrew it' };
