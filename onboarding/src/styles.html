@@ -1669,6 +1669,11 @@ body:has(#apvPage .apv-doc) { overflow-x: clip; }
 /* the price evidence as a scatter (look 4, Tim 30 November 2026): sold a round dot, on the market a square, for context only a diamond;
    the range shaded across the full width, see-through so two ranges show where they overlap */
 .mk-scatter .mk-dot .mk-shape { stroke: var(--surface); stroke-width: 2; }
+/* 090 (look 13): every other home sold in the suburb, a small pale dot behind the numbered ones */
+.mk-other { fill: var(--muted); fill-opacity: .4; stroke: var(--surface); stroke-width: 1; cursor: pointer; }
+.mk-other.on { fill-opacity: 1; stroke: var(--ink); stroke-width: 2; }
+.mk-key.other { flex: none; width: 10px; height: 10px; background: var(--muted); opacity: .45; }
+.mk-tip { min-height: 1.55em; margin: 8px 0 0; }
 .mk-scatter .mk-dot.sold .mk-shape { fill: var(--accent-fill); }
 .mk-scatter .mk-dot.listed .mk-shape { fill: var(--surface); stroke: var(--accent); stroke-width: 2.5; }
 /* on the appraisal, the sample's colours, as the dots had them: a sale an ink mark, a listing outlined in the warm colour */

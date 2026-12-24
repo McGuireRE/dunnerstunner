@@ -91,14 +91,20 @@
   // o.big: the same chart taller, with more price lines, for the viewer (lightbox-core.js); o.open: its figures table starts open.
   // o (065, appraisal look 11): { listed: 'For sale now' }, the words for a listed home in the key, the table and the descriptions. With
   // no o, every word is as before (a copy sealed at look 10 or below draws exactly as it did).
+  // o (090, appraisal look 13): others { rows: [{ price, date, label }], area }: every other home sold in the suburb in the past year, each a
+  // small pale dot with no number, behind the numbered ones, the scale widened to hold them all; the figures under the chart stay the
+  // comparables' (the pale dots' own are the "Every home sold in" table). o.near: a numbered dot is never moved more than MAX_OFF days from
+  // its true date to clear another; it overlaps by up to a third instead (and by more only when no place that near is any clearer).
+  const MAX_OFF = 37;
   function scatter(points, ranges, o) {
     const pts = (points || []).filter(p => p && +p.price > 0 && dayMs(p.date) != null), rs = (ranges || []).filter(r => r && +r.low > 0 && +r.high > +r.low);
     if (!pts.length) return '';
     const STATUS = o && o.listed ? Object.assign({}, STATUS_W, { listed: o.listed }) : STATUS_W;
     const stOf = p => STATUS[p.status] ? p.status : 'sold', big = !!(o && o.big);
-    const vals = pts.map(p => +p.price).concat(...rs.map(r => [+r.low, +r.high]));
+    const ot = ((o && o.others && o.others.rows) || []).filter(p => p && +p.price > 0 && dayMs(p.date) != null), otWords = 'Every other home sold in ' + ((o && o.others && o.others.area) || 'the suburb') + ' in the past year';
+    const vals = pts.concat(ot).map(p => +p.price).concat(...rs.map(r => [+r.low, +r.high]));
     let lo = Math.min(...vals), hi = Math.max(...vals); const pad = Math.max((hi - lo) * 0.1, hi * 0.03); lo = Math.max(0, lo - pad); hi += pad;
-    const ds = pts.map(p => dayMs(p.date)); let d0 = Math.min(...ds), d1 = Math.max(...ds);
+    const ds = pts.concat(ot).map(p => dayMs(p.date)); let d0 = Math.min(...ds), d1 = Math.max(...ds);
     const dpad = Math.max((d1 - d0) * 0.06, 20 * 864e5); d0 -= dpad; d1 += dpad;
     const draw = (Wd, cls) => {
       const wide = Wd > 500, L = wide ? 58 : 50, R = Wd - 14, T = 12, H = big ? (wide ? 440 : 420) : wide ? 300 : 236, B = H - 30, rad = wide ? 11 : 10;
@@ -113,30 +119,44 @@
       const xlab = xt.map(i => { const t = Date.UTC(Math.floor(i / 12), i % 12, 1); return '<line class="mk-axis" x1="' + x(t).toFixed(1) + '" x2="' + x(t).toFixed(1) + '" y1="' + B + '" y2="' + (B + 4) + '"/><text class="mk-tick" x="' + x(t).toFixed(1) + '" y="' + (B + 18) + '" text-anchor="middle">' + esc(MONTHS[i % 12].slice(0, 3) + ' ' + Math.floor(i / 12)) + '</text>'; }).join('');
       const axis = '<line class="mk-axis" x1="' + L + '" x2="' + R + '" y1="' + B + '" y2="' + B + '"/>' + xlab;
       // the range across the full width, labelled inside its top left corner (above it when the band is too thin to hold the words)
+      const over = [];   // with pale dots, the range's label is drawn over them, so its words stay clear
       const bands = rs.map((r, i) => { const yt0 = y(+r.high), yb0 = y(+r.low), lab = rs.length > 1 ? (r.option || 'Range ' + (i + 1)) : 'The range';
-        const ly = yb0 - yt0 >= 17 ? yt0 + 13 : yt0 - 4;
+        const ly = yb0 - yt0 >= 17 ? yt0 + 13 : yt0 - 4, words = '<text class="mk-range-lab" x="' + (L + 6) + '" y="' + ly.toFixed(1) + '">' + esc(lab) + '</text>'; if (ot.length) over.push(words);
         return '<g class="mk-range" data-range="' + esc(r.key || i) + '" data-low="' + esc(r.low) + '" data-high="' + esc(r.high) + '"><rect x="' + L + '" y="' + yt0.toFixed(1) + '" width="' + (R - L) + '" height="' + Math.max(2, yb0 - yt0).toFixed(1) + '"><title>' + esc(lab + ': ' + dollars(r.low) + ' to ' + dollars(r.high)) + '</title></rect>'
-          + '<text class="mk-range-lab" x="' + (L + 6) + '" y="' + ly.toFixed(1) + '">' + esc(lab) + '</text></g>'; }).join('');
+          + (ot.length ? '' : words) + '</g>'; }).join('');
       // dots that would sit on top of each other are nudged sideways, never up or down (the price stays exact)
-      const placed = [];
+      const placed = [], cap = MAX_OFF * 864e5 / (d1 - d0) * (R - L);
+      // look 13: the nearest place to its true date that clears the dots already there, else the nearest that overlaps them by a third at
+      // most, else the clearest there is, all within the cap
+      const nearest = (x0, cy) => {
+        const spots = [0]; for (let s = 1; s <= cap; s++) spots.push(s, -s);
+        const xs = spots.map(s => x0 + s).filter(v => v >= L + rad && v <= R - rad), room = v => Math.min(...placed.map(q => Math.max(Math.abs(q.cx - v), Math.abs(q.cy - cy))));
+        if (!xs.length || !placed.length) return x0;
+        for (const gap of [rad * 2, rad * 4 / 3]) { const v = xs.find(c => room(c) >= gap - 1e-9); if (v != null) return v; }
+        return xs.reduce((a, c) => (room(c) > room(a) + 1e-9 ? c : a));
+      };
+      const pale = ot.length ? '<g class="mk-others">' + ot.map(p => '<circle class="mk-other" cx="' + x(dayMs(p.date)).toFixed(1) + '" cy="' + y(+p.price).toFixed(1) + '" r="' + (wide ? 5 : 4) + '"><title>' + esc((p.label ? p.label + ': ' : '') + dollars(p.price) + ', sold ' + longDate(p.date)) + '</title></circle>').join('') + '</g>' : '';
       const marks = pts.slice().sort((p, q) => dayMs(p.date) - dayMs(q.date) || p.price - q.price).map(p => {
         const cy = y(+p.price), x0 = x(dayMs(p.date)); let cx = x0;
-        for (let k = 1; k < 12 && placed.some(o => Math.abs(o.cx - cx) < rad * 2 && Math.abs(o.cy - cy) < rad * 2); k++) cx = Math.max(L + rad, Math.min(R - rad, x0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (rad * 2 + 1)));
+        if (o && o.near) cx = nearest(x0, cy);
+        else for (let k = 1; k < 12 && placed.some(o => Math.abs(o.cx - cx) < rad * 2 && Math.abs(o.cy - cy) < rad * 2); k++) cx = Math.max(L + rad, Math.min(R - rad, x0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (rad * 2 + 1)));
         placed.push({ cx, cy }); const st = stOf(p), X = cx.toFixed(1), Y = cy.toFixed(1), s = rad - 1;
         const shape = st === 'listed' ? '<rect class="mk-shape" x="' + (cx - s).toFixed(1) + '" y="' + (cy - s).toFixed(1) + '" width="' + 2 * s + '" height="' + 2 * s + '" rx="2"/>'
           : st === 'context' ? '<path class="mk-shape" d="M' + X + ',' + (cy - rad - 2).toFixed(1) + 'L' + (cx + rad + 2).toFixed(1) + ',' + Y + 'L' + X + ',' + (cy + rad + 2).toFixed(1) + 'L' + (cx - rad - 2).toFixed(1) + ',' + Y + 'Z"/>'
           : '<circle class="mk-shape" cx="' + X + '" cy="' + Y + '" r="' + rad + '"/>';
         return '<g class="mk-dot ' + st + '" data-n="' + esc(p.n) + '" data-price="' + esc(p.price) + '" data-date="' + esc(String(p.date).slice(0, 10)) + '" data-shape="' + (st === 'listed' ? 'square' : st === 'context' ? 'diamond' : 'circle') + '">' + shape
           + '<text x="' + X + '" y="' + (cy + 3.5).toFixed(1) + '" text-anchor="middle">' + esc(p.n) + '</text><title>' + esc(p.n + '. ' + (p.label || '') + ': ' + dollars(p.price) + ', ' + STATUS[st].toLowerCase() + (p.when ? ' (' + p.when + ')' : '')) + '</title></g>'; }).join('');
-      return '<svg class="mk-v ' + cls + '" viewBox="0 0 ' + Wd + ' ' + H + '" width="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="' + esc(desc) + '">' + bands + grid + axis + marks + '</svg>';
+      return '<svg class="mk-v ' + cls + '" viewBox="0 0 ' + Wd + ' ' + H + '" width="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="' + esc(desc) + '">' + bands + grid + axis + pale + over.join('') + marks + '</svg>';
     };
     const used = ['sold', 'listed', 'context'].filter(s => pts.some(p => stOf(p) === s));
     // the words a screen reader gives for the chart
     const desc = 'Price evidence: ' + (pts.length === 1 ? 'one comparable' : pts.length + ' comparables') + ', each placed by its price, up the side, and its date, along the bottom, and numbered as on its card. '
       + used.map((s, i) => { const w = (s === 'sold' ? 'sold homes' : s === 'listed' ? (o && o.listed ? 'homes ' + o.listed.toLowerCase() : 'homes on the market') : 'homes for context only') + ' are ' + SHAPE[s]; return i ? w : w.charAt(0).toUpperCase() + w.slice(1); }).join(', ') + '.'
-      + (rs.length === 1 ? ' The range, ' + dollars(rs[0].low) + ' to ' + dollars(rs[0].high) + ', is shaded across the chart.' : rs.length ? ' The ranges are shaded across the chart: ' + rs.map((r, i) => (r.option || 'Range ' + (i + 1)) + ', ' + dollars(r.low) + ' to ' + dollars(r.high)).join('; ') + '.' : '');
-    const legend = '<p class="mk-legend">' + used.map(s => '<span><i class="mk-key ' + s + ' mk-shape-key"></i>' + esc(STATUS[s]) + '</span>').join('') + (rs.length ? '<span><i class="mk-key range"></i>' + (rs.length > 1 ? 'The ranges' : 'The range') + '</span>' : '') + '</p>';
+      + (rs.length === 1 ? ' The range, ' + dollars(rs[0].low) + ' to ' + dollars(rs[0].high) + ', is shaded across the chart.' : rs.length ? ' The ranges are shaded across the chart: ' + rs.map((r, i) => (r.option || 'Range ' + (i + 1)) + ', ' + dollars(r.low) + ' to ' + dollars(r.high)).join('; ') + '.' : '')
+      + (ot.length ? ' ' + otWords + ', ' + (ot.length === 1 ? 'one sale, is a small pale dot' : ot.length + ' sales, is a small pale dot each') + ', listed in the table of every home sold.' : '');
+    const legend = '<p class="mk-legend">' + used.map(s => '<span><i class="mk-key ' + s + ' mk-shape-key"></i>' + esc(STATUS[s]) + '</span>').join('') + (ot.length ? '<span><i class="mk-key other"></i>' + esc(otWords) + '</span>' : '') + (rs.length ? '<span><i class="mk-key range"></i>' + (rs.length > 1 ? 'The ranges' : 'The range') + '</span>' : '') + '</p>';
     return '<figure class="mk-fig mk-dots mk-scatter">' + draw(W, 'n') + draw(760, 'w') + legend
+      + (ot.length ? '<p class="apv-note mk-tip no-print" role="status">Tap a pale dot to see that sale.</p>' : '')
       + table(['No.', 'Comparable', 'Price', 'Date', 'Status'], pts.slice().sort((p, q) => (+p.n || 0) - (+q.n || 0)).map(p => [String(p.n), p.label || '', dollars(p.price), p.when || longDate(p.date), STATUS[stOf(p)]]), o && o.open) + '</figure>';
   }
 

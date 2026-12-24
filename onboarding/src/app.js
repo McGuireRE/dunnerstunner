@@ -14127,7 +14127,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       try { im.setAttribute('href', await toData(u)); } catch (_) { const f = im.closest('.apv-cher'); if (f) f.classList.add('failed'); im.remove(); } }
     $$('video', doc).forEach(v => { const p = v.getAttribute('poster'); v.replaceWith(Object.assign(document.createElement('p'), { className: 'small', textContent: p ? '(A video. Its still frame is shown below.)' : '(A video, not included in this file.)' })); });
     $$('.apv-suburb', doc).forEach(x => x.classList.add('all'));   // the file keeps every sale on show: it has no "Show all" button
-    $$('.no-print, button', doc).forEach(x => x.remove()); $$('.mk-canopen', doc).forEach(x => x.classList.remove('mk-canopen'));
+    $$('.no-print, button', doc).forEach(x => x.remove()); $$('.mk-other.on', doc).forEach(x => x.classList.remove('on')); $$('.mk-canopen', doc).forEach(x => x.classList.remove('mk-canopen'));
     const styles = $$('style').map(x => x.textContent).join('\n');
     const rec = { format: 'mre.appraisal-seal/1', version: s.version, sealed_at: s.sealed_at, seal_sha256: s.seal_sha256, permanent_link: apVersionUrl(s.chain_id, s.version), files: s.files, content: s.content };
     return `<!doctype html><html lang="en-NZ"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(s.content.title || 'Appraisal')} (sealed copy, version ${esc(s.version)})</title><style>${styles}</style></head>
@@ -14843,7 +14843,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const c = APV_CHARTS; if (!c || !c.doc.contains(el) || e.target.closest('details')) return null;   // "See the figures" opens as ever
     const fig = el.closest('.mk-fig'), box = el.closest('.mk-canopen');
     if (!fig) return { panelClass: 'apv-doc', label: 'The price evidence, full size', opener: el,
-      items: [{ title: 'The price evidence at a glance', sub: 'Tap a numbered mark to see that home.', html: open => APPR.evidenceFull(c.rec, c.ev, { open }) }] };
+      items: [{ title: 'The price evidence at a glance', sub: 'Each numbered mark is a comparable. Tap one to see that home.', html: open => APPR.evidenceFull(c.rec, c.ev, { open }) }] };
     const figs = $$('.mk-report .mk-fig.mk-canopen', c.doc);
     return { panelClass: 'apv-doc', label: 'Market charts, full size', start: figs.indexOf(fig), opener: $('.mk-open', box),
       items: figs.map(f => ({ title: ($('figcaption strong', f) || {}).textContent || '', sub: (($('figcaption span', f) || {}).textContent || '') + (f.dataset.chart === 'median' ? ' The price scale starts at $0, so you can see the whole picture.' : ''),
@@ -15059,12 +15059,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const d = $('#cmDone'); if (d) d.addEventListener('click', async () => { d.disabled = true; const { error } = await sb.rpc('agent_contact_done', { p_id: m.id }); d.disabled = false; if (error) return atBtn(d, 'Not saved. Try again.', 'err'); atBtn(d, 'Done. It has left Needs you.', 'ok'); });
     top();
   }
+  // a tap on or near a pale dot (another home sold in the suburb) says what it was, under the graph: its address, price and date. The dots
+  // are small, so the nearest one within a finger's width (22 px) is the one meant.
+  function apvPaleTap(e) {
+    const sv = e.target && e.target.closest ? e.target.closest('.apv-doc .mk-scatter svg.mk-v') : null, tip = sv && $('.mk-tip', sv.closest('.mk-scatter')); if (!tip) return;
+    let hit = null, best = 22; $$('.mk-other', sv).forEach(c => { const r = c.getBoundingClientRect(), d = Math.hypot(r.left + r.width / 2 - e.clientX, r.top + r.height / 2 - e.clientY); if (d <= best) { best = d; hit = c; } });
+    if (!hit) return;
+    $$('.mk-other.on', sv.closest('.mk-scatter')).forEach(c => c.classList.remove('on')); hit.classList.add('on');
+    tip.textContent = ($('title', hit) || {}).textContent || '';
+  }
   // which plan card is in view in its strip
   function apvPlanAt(s) { const cards = $$('.apv-plan', s); let b = 0, d = 1e9; cards.forEach((c, i) => { const x = Math.abs(c.offsetLeft - s.offsetLeft - s.scrollLeft); if (x < d) { d = x; b = i; } }); return b; }
   // the appraisal's own controls: the jump chips, All / Sold / On the market, the plans' arrows and dots, a tap on a price dot, and the
   // header video's Pause and Play. None of them changes anything saved.
   document.addEventListener('click', e => {
-    const t = e.target && e.target.closest ? e.target.closest('[data-apv-go],[data-apv-f],[data-apv-plan],[data-apv-plan-i],[data-apv-vid],[data-apv-suball],.apv-doc .mk-dot') : null; if (!t) return;
+    const t = e.target && e.target.closest ? e.target.closest('[data-apv-go],[data-apv-f],[data-apv-plan],[data-apv-plan-i],[data-apv-vid],[data-apv-suball],.apv-doc .mk-dot') : null; if (!t) return apvPaleTap(e);
     let doc = t.closest('.apv-doc'); if (!doc) return;
     // a numbered dot in the full-size graph: the viewer closes, and the page goes to that home
     if (t.closest('.lbx')) { if (!APV_CHARTS || !document.contains(APV_CHARTS.doc)) return; LBX.close(); doc = APV_CHARTS.doc; }

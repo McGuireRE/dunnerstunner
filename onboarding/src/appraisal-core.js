@@ -353,7 +353,9 @@
   // marketing method and days on the market, fixed at sealing (a copy sealed at 11 has no tag of where their home sits)
   // 12 (066, the comparison scale, December 2026): a comparable whose comparison is shown and that carries Tim's step (compare_step)
   // has one more pill, from "This home has a clear edge" to "Yours has a clear edge" (EDGE_TAGS)
-  const LOOK = 12;
+  // 13 (090, December 2026): the price evidence graph draws every other home sold in the suburb in the past year as a small pale dot, and
+  // keeps a numbered dot within 37 days of its true date
+  const LOOK = 13;
   let OLD_LOOK = LOOK;
   const SELL_HEADING = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property', PRICE_HEADING = 'The price opinion';
   const RENAMED = { 'how i would sell it': SELL_HEADING };
@@ -1407,6 +1409,12 @@
   }
   // "A", "A and B", "A, B and C"
   const areaName = list => { const l = (list || []).filter(Boolean); return l.length < 2 ? (l[0] || '') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1]; };
+  // the sales the "Every home sold in" table draws, in any order; none when the table is off or empty
+  const suburbRows = s => (String((s && s.suburb) || '').trim() ? s.rows || [] : []).filter(r => r && +r.price > 0 && r.sold_on);
+  // is this suburb sale the comparable's own sale? The same address, and the same price or a date within three months (a home that sold
+  // twice in the year, or sold and is for sale again, keeps its other sale)
+  const ownSale = (c, r) => c.status !== 'listed' && +c.price > 0 && !!isoDay(c.sold_on) && !!c.address && (String(c.address).replace(/\s+/g, ' ').trim().toLowerCase() === String(r.address || '').replace(/\s+/g, ' ').trim().toLowerCase() || addrSame(c.address, r.address))
+    && (+c.price === +r.price || Math.abs(Date.parse(isoDay(c.sold_on)) - Date.parse(isoDay(r.sold_on))) <= 92 * 864e5);
   function suburbSales(s, comps) {
     const old = !(s && s.to);
     const byDate = (a, b) => (a.sold_on < b.sold_on ? -1 : a.sold_on > b.sold_on ? 1 : 0);
@@ -1448,6 +1456,10 @@
     const two = OLD_LOOK >= 11;
     const comps = (two ? grouped : x => x)(shownComps(ev.comps).map(vendorComp));
     const scat = OLD_LOOK >= 4;
+    // 090 (look 13): the suburb's other sales, the same rows as the "Every home sold in" table, each a pale dot; a sale that is also a
+    // comparable on the graph is drawn once, as its numbered dot
+    const ss = ev.suburbSales, others = OLD_LOOK >= 13 && ss && ss.to ? suburbRows(ss).filter(r => !comps.some(c => ownSale(c, r))).map(r => ({ price: r.price, date: isoDay(r.sold_on), label: r.address || '' })) : [];
+    const pale = OLD_LOOK >= 13 ? { near: true, others: { rows: others, area: String((ss && (ss.area || ss.suburb)) || '').trim() } } : {};
     const today = isoDay(rec && rec.prepared_on) || new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
     const dateOf = c => c.status === 'listed' ? isoDay(c.listed_on) || today : isoDay(c.sold_on);
     const whenOf = c => c.status === 'listed' ? (c.listed_on ? 'listed ' + longDate(c.listed_on) : two ? 'for sale now' : 'on the market now') : (c.sold_on ? longDate(c.sold_on) : '');
@@ -1455,7 +1467,7 @@
     const priceOf = c => two && c.status === 'listed' && noPrice(c.method) ? null : c.price;
     const pts = comps.map((c, i) => ({ n: i + 1, price: priceOf(c), status: c.status, label: c.address, when: scat ? whenOf(c) : c.status === 'listed' ? (c.listed_on ? 'listed ' + longDate(c.listed_on) : '') : (c.sold_on ? longDate(c.sold_on) : ''), date: dateOf(c) }));
     const sr = ((f && f.ranges) || []).filter(r => r && +r.low > 0 && +r.high > +r.low);
-    const dots = !window.MKT || !comps.length ? '' : scat ? window.MKT.scatter(pts, sr, Object.assign(two ? { listed: FOR_SALE } : {}, full ? { big: true, open: full.open } : {})) : window.MKT.dots(pts, chartRanges, { oldWords: OLD_LOOK < 2, open: !!(full && full.open) });
+    const dots = !window.MKT || !comps.length ? '' : scat ? window.MKT.scatter(pts, sr, Object.assign(two ? { listed: FOR_SALE } : {}, pale, full ? { big: true, open: full.open } : {})) : window.MKT.dots(pts, chartRanges, { oldWords: OLD_LOOK < 2, open: !!(full && full.open) });
     if (full) return dots;
     const sold = comps.filter(c => c.status !== 'listed'), listed = comps.filter(c => c.status === 'listed');
     const nPrice = comps.filter(c => !(priceOf(c) > 0) || (scat && !dateOf(c))).length;
@@ -1466,7 +1478,7 @@
       // the price dots only when at least one comparable has a price to plot (Tim, 28 November 2026: nothing to show, no section)
       if (dots) h += '<h2>The price evidence at a glance</h2>' + evLede(sold, listed, two) + '<div class="apv-card">' + dots
         + (nPrice ? '<p class="apv-note">' + (nPrice === 1 ? 'One comparable has' : nPrice + ' comparables have') + (scat ? ' no price or date to show, so ' : ' no price to show, so ') + (nPrice === 1 ? 'it isn\'t' : 'they aren\'t') + ' on the chart.</p>' : '')
-        + '<p class="apv-note no-print">Tap a dot to see the home.</p></div>';
+        + '<p class="apv-note no-print">Tap a ' + (others.length ? 'numbered ' : '') + 'dot to see the home.</p></div>';
       // the sample's line: on a phone you swipe, on a bigger screen you use the arrows; with no photos at all, nothing about photos
       const anyPh = comps.some(c => ((ev.photos || {})[c.id] || []).some(x => x && x.url));
       if (two) {
