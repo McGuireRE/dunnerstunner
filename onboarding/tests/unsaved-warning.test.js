@@ -15,20 +15,20 @@ const out = {}, errs = [], expect = (c, m) => { if (!c) errs.push(m); };
   { const p = await b.newPage(); p.on('pageerror', e => errs.push('core page: ' + e.message));
     await p.setContent(`<div id="main"><div class="card" id="c1"><textarea id="note"></textarea><input type="checkbox" id="tick"><button id="add">Add</button><button id="rm">Remove</button></div>
       <div class="card" id="c2"><input id="name"><input id="fig"><select id="sel"><option>a</option><option>b</option></select><button id="b2">Save</button></div>
-      <input type="radio" name="r" value="1"><input type="radio" name="r" value="2"><button id="all">Save this picture</button></div>`);
+      <input type="radio" name="r" value="1"><input type="radio" name="r" value="2"><button id="all">Save this picture</button><ul id="list"><li><input type="checkbox"></li></ul></div><button id="over">Send</button>`);
     await p.addScriptTag({ content: core });
     await p.evaluate(() => { const main = document.getElementById('main'); window.K = UNSAVED.make({ root: () => main });
       document.addEventListener('beforeinput', e => K.before(e), true); document.addEventListener('input', e => K.typed(e), true); document.addEventListener('change', e => K.changed(e), true);
       document.addEventListener('click', e => { const x = e.target.closest('button'); if (x) K.pressed(x); }, true);
-      window.send = (sent, res, name) => K.watch({ then: (f, r) => Promise.resolve(res || { data: 1, error: null }).then(f, r) }, sent, name || 'agent_x_save'); });
-    const any = () => p.evaluate(() => K.any()), send = (s, r, n) => p.evaluate(async ([s, r, n]) => { await send(s, r || undefined, n); }, [s, r, n]);
+      window.send = (sent, res, name, quiet) => K.watch({ then: (f, r) => Promise.resolve(res || { data: 1, error: null }).then(f, r) }, sent, name || 'agent_x_save', quiet); });
+    const quiet = s => p.evaluate(async s => { await send(s, undefined, 'agent_repo_add', true); }, s), any = () => p.evaluate(() => K.any()), send = (s, r, n) => p.evaluate(async ([s, r, n]) => { await send(s, r || undefined, n); }, [s, r, n]);
     const type = async (id, t) => { await p.click(id); await p.keyboard.type(t); }, fresh = () => p.evaluate(() => { document.querySelectorAll('input,textarea').forEach(x => { if (/radio|checkbox/.test(x.type)) x.checked = false; else x.value = ''; }); K.clear(); });
     await type('#note', 'Rang about the roof'); expect(await any(), 'typed: unsaved');
     await send({ p: { deep: ['He said: rang about the ROOF.'] } }, { data: null, error: { message: 'Failed to fetch' } }); expect(await any(), 'a call that fails saves nothing');
     await send({ q: 'Rang about the roof' }, null, 'agent_lead_get'); await send({ q: 'Rang about the roof' }, null, 'doc-prefill'); expect(await any(), 'nor one that only reads or drafts');
     await send({ p: 'something else' }); expect(await any(), 'nor one that sent something else');
     await send({ p: { deep: ['He said: rang about the ROOF.'] } }); expect(!(await any()), 'the words went: saved');
-    await fresh(); await type('#note', 'one'); await p.keyboard.press('Enter'); await p.keyboard.type('two'); await send({ tips: ['one', 'two'] }); expect(!(await any()), 'sent line by line: saved');
+    await fresh(); await type('#note', 'first line'); await p.keyboard.press('Enter'); await p.keyboard.type('the second'); await send({ tips: ['first line', 'the second'] }); expect(!(await any()), 'sent line by line: saved');
     await fresh(); await type('#note', 'abc'); for (let i = 0; i < 3; i++) await p.keyboard.press('Backspace'); expect(!(await any()), 'typed and taken out again: nothing to lose');
     await fresh(); await type('#note', 'abc'); await p.evaluate(() => { document.getElementById('note').value = ''; }); expect(!(await any()), 'emptied by the page: nothing to lose');
     await fresh(); await type('#fig', '1.25m'); await p.click('#b2'); await send({ price: 1250000 }); expect(!(await any()), 'its own card\'s Save, whatever it was sent as');
@@ -43,6 +43,18 @@ const out = {}, errs = [], expect = (c, m) => { if (!c) errs.push(m); };
     await fresh(); await p.click('input[value="2"]'); expect(await any(), 'a choice counts'); await p.click('#all'); await send({ key: 'x' }); expect(!(await any()), 'and is saved by the page\'s Save');
     await fresh(); await p.click('input[value="2"]'); await p.evaluate(() => { document.querySelectorAll('[name=r]').forEach(x => { x.checked = false; }); }); expect(!(await any()), 'cancelled: nothing chosen, nothing to lose');
     await fresh(); await type('#note', 'Kept'); await p.evaluate(() => { const o = document.getElementById('note'), n = o.cloneNode(); n.value = o.value; o.replaceWith(n); }); expect(await any(), 'drawn again with his words in it: still unsaved'); await p.evaluate(() => { document.getElementById('note').remove(); }); 
+    // from the review: what must still ask
+    await fresh(); await type('#name', 'Owner Sample'); await p.click('#main', { position: { x: 1, y: 1 } }); await quiet({ path: 'x.jpg' }); expect(await any(), 'a photo going up in the background doesn\'t save the box just left'); await send({ other: 'x' }); expect(await any(), 'nor does another call straight after, without the words');
+    await quiet({ owners: 'Owner Sample' }); expect(!(await any()), 'but one that took the words does');
+    await fresh(); await type('#fig', '3'); await send({ position: 3 }); expect(!(await any()) === false, 'a figure still being typed isn\'t taken as sent by another 3');
+    await fresh(); await type('#name', 'Kenmure'); await send({ address: '12 Sample Place, Kenmure' }); expect(await any(), 'a word found inside something else isn\'t taken as sent');
+    await fresh(); await type('#name', 'Sample'); await p.click('#b2'); await p.evaluate(() => K.refused(document.getElementById('b2'))); await send({ other: 1 }); expect(await any(), 'a Save the page turned down saves nothing, whatever is sent next');
+    await fresh(); await type('#name', 'Sample'); await p.click('#b2'); await p.waitForTimeout(3300); await send({ other: 1 }); expect(await any(), 'nor does one that sent nothing');
+    await fresh(); await type('#name', 'Sample'); await p.click('#b2'); await p.evaluate(async () => { await send({ a: 1 }, new Promise(r => setTimeout(() => r({ data: 1, error: null }), 3400)), 'agent_x_get'); await send({ b: 1 }); }); expect(!(await any()), 'a slow Save in two calls still counts');
+    await fresh(); await type('#name', 'Sample'); await p.click('#over'); await send({ message: 1 }); expect(await any(), 'Send in a panel over the page leaves the page');
+    await fresh(); await type('#name', 'Sample'); await p.click('#b2'); await send({ p: 'Sample' }, { data: { stale: true }, error: null }); expect(await any(), 'changed on another device: not saved');
+    await fresh(); await p.click('#list input'); await p.evaluate(() => { const l = document.getElementById('list'); l.innerHTML = '<li><input type="checkbox" checked></li>'; }); expect(await any(), 'a tick drawn again: still unsaved'); await p.click('#all'); await send({ list: [1] }); expect(!(await any()), 'until the page\'s Save');
+    await fresh(); expect(await p.evaluate(async () => { const f = await K.watch({ then: (a, b) => Promise.reject(new Error('down')).then(a, b) }, {}, 'agent_x_save').then(() => 'no', e => e.message), c = {}; c.me = c; return f + '|' + (await K.watch({ then: (a, b) => Promise.resolve(7).then(a, b) }, c, 'x')); }) === 'down|7', 'a call\'s own answer and error come through untouched');
     await p.close(); }
 
   // ── 2. the portal ──

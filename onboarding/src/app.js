@@ -40,7 +40,7 @@
   // TYPED: what is typed on the page and not saved yet (unsaved-core.js). Every call that may save something is watched, so a box that has
   // been saved never brings up "not saved yet" when he leaves (Tim, 26 December 2026)
   const TYPED = UNSAVED.make({ root: () => document.getElementById('main') });
-  const bgRpc = (r => (...a) => TYPED.watch(r(...a), a[1], a[0]))(sb.rpc.bind(sb));
+  const rpc0 = sb.rpc.bind(sb), bgRpc = (...a) => TYPED.watch(rpc0(...a), a[1], a[0], true);   // background work: only words that went with it are taken as saved
   // 060: the portal opened from closed with no signal, on a phone that already holds Tim's sign-in (portalOffline). While on, nothing is
   // read from the database: every call the pages make answers at once as "no signal" (it would otherwise wait on the sign-in refresh),
   // and pages work from the phone's own stores or say they need signal. bgRpc is left as it is: only the return of the signal
@@ -54,7 +54,7 @@
   (() => { const wrap = r => { if (!r || typeof r.then !== 'function') return r;
       if (r instanceof Promise) { const c = busyTrack(true); return r.finally(() => busyTrack(false, c)); }
       const t = r.then.bind(r); r.then = (ok, no) => { const c = busyTrack(true); return t(v => { busyTrack(false, c); return ok ? ok(v) : v; }, e => { busyTrack(false, c); if (no) return no(e); throw e; }); }; return r; };
-    sb.rpc = (...a) => OFF.on ? Promise.resolve(offAns()) : wrap(bgRpc(...a));
+    sb.rpc = (...a) => OFF.on ? Promise.resolve(offAns()) : wrap(TYPED.watch(rpc0(...a), a[1], a[0]));
     if (sb.functions && sb.functions.invoke) { const inv = sb.functions.invoke.bind(sb.functions); sb.functions.invoke = (...a) => OFF.on ? Promise.resolve(offAns()) : wrap(TYPED.watch(inv(...a), a[1] && a[1].body, a[0])); } })();
 
   /* ───────── helpers ───────── */
@@ -135,6 +135,7 @@
   // the problem, so it is never somewhere else on the page. kind: 'busy', 'ok' or 'err'. Under the button's row of buttons if it has one.
   function atBtn(btn, msg, kind) {
     if (!btn) { if (msg) toast(msg, kind === 'err' ? 'err' : 'ok'); return null; }
+    if (kind === 'err') TYPED.refused(btn);
     // one note per button: found by the button's id, or kept with a button that has none (so two buttons never share a note)
     atBtn.notes ||= new WeakMap();
     let n = btn.id ? document.getElementById('bn-' + btn.id) : atBtn.notes.get(btn), fresh = false;
@@ -16862,7 +16863,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function viewReportPicture() {
     header('Sales report picture', '', 0); actions(false); document.body.classList.remove('apv-present');
     if (!IS_AGENT) return viewPortalMissing();
-    return SHAREPIC.view({ main: main(), sb, esc, atBtn, netErr, uuid: ngUuid, image: rqImage, upload: rqUpload, edge: CMP_EDGE, lib: HLB, pub: SITE_BUCKET, site: ONBOARDING_URL.replace(/onboarding\/$/, ''), page: AP_SALES_REPORT });
+    return SHAREPIC.view({ main: main(), sb, esc, atBtn, netErr, uuid: ngUuid, image: rqImage, upload: rqUpload, edge: CMP_EDGE, lib: HLB, pub: SITE_BUCKET, site: ONBOARDING_URL.replace(/onboarding\/$/, ''), page: AP_SALES_REPORT, saved: () => { JDIRTY = false; } });
   }
   // one message sent through "Send a message", for Tim: shown escaped, as written
   async function viewContactMessage(id) {
