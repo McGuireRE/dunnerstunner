@@ -2025,6 +2025,74 @@ Tests: tests/appraisal-sharing-rollback.js/.sql (the live practice run reads tes
 tests/appraisal-sharing-chain.sh and -standin.sql (local only), tests/appraisal-sharing-race.js, tests/appraisal-sharing.test.js,
 tests/appraisal-share-notify-fn.test.js.
 
+## 095 Data care, bundle A (APPLIED as 20261225090414)
+No new table or column. `DATA-CARE-PLAN.md` is the brief, with how to undo it.
+- ONE SPELLING PER SUBURB: `report_suburb` (068) is the only rule ("St Clair", "St. Clair" and "Saint Clair" are all "Saint Clair"). Triggers
+  `market_sales_one_spelling` and `suburb_groups_one_spelling` store it so, whoever writes. Any new function that finds a sale by its
+  suburb compares `lower(report_suburb(...))` on both sides. `ap_suburb_name` is not that rule (it only tidies spaces) and stays as it is:
+  the generated `addr_key` leans on it. "Mount" and "Mt" are not folded, only reported.
+- `agent_sales_suburb_names(p_since)` (is_agent): `{since, lookalikes: [[{name, sales}]], new_names: [{name, sales}]}`, for the update's message.
+- `agent_sales_import`: a sale may carry `sale_id` (which stored sale it is: REINZ may then move its date), `blanks_only` (fill what is empty,
+  change nothing) and `looked` (`bathrooms`, `photos`: REINZ has none, kept in `field_sources.looked`). The batch may carry `dry_run: true`: the same
+  work, undone before it answers. Each outcome has `fields` (`[{field, from, to, corrected}]`) and, when skipped, `why`. A held sale's address
+  and suburb never change here, its id and `created_at` stay when its date moves (so a sale text never counts it as new), and Tim's
+  corrections move with it. Skipped, never filed as new: "That sale isn't stored", "The sale_id isn't a stored sale's id", "That sale is in this
+  batch twice", "Another sale of that home is already held on that date, so nothing was changed on this one", "Two sales of that home are held on
+  the old date, with your corrections on it, so nothing was changed on this one".
+- `agent_sales_gaps(p_limit default 200)` (is_agent): `{left: {sales, bathrooms, photos}, months, sales: [{id, address, suburb, sold_on, price, needs}]}`,
+  newest first: homes with no bathroom count, any sale with no photos, less what was looked at.
+- `agent_sales_run_start`: `from_month` is the earlier of last month and the last month a finished update reached, so failed updates leave no gap.
+- `agent_appraisal_send` refuses an advertisement (the sealed `home` section's `ad`) that holds `{{reach}}`, in the page's own words.
+- `appraisal_media_library_once`: a unique index on (`comp_id`, `file_name`) for a Sales library photo's name (`reinz_<number>_<hex>.jpg`) only. The
+  refusal is code 23505, `duplicate key value violates unique constraint "appraisal_media_library_once"`; the page reads the index's name
+  (`cmpThere`) as "already there".
+Tests: tests/data-care-build.sh (makes the local copy), data-care-rollback.js/.sql (the practice run on live reads data-care-practice.sql, built
+from it: rebuild it after any change to 095), data-care-race.js, data-care-undo.js and data-care-undo-check.js, data-care.test.js.
+
+## 096 Removing a property file that has guff on it (APPLIED as 20261225090425)
+No new table or column. `DATA-CARE-PLAN.md`, Part 3, is the brief. A removed file is hidden, never wiped (058's `record_shelf`, 30 days).
+- `property_doc_block(document)`: '' when a document or photo is Tim's own and nobody else has seen it, or why it keeps the file. His own:
+  `created_by` is one of `agents` and so is the "added" line of its history. Never shared (now or ever), never exported since, not `generated`,
+  not a formal paper by kind or by name, not used by a form, an offer, a sent appraisal or a listing. If it can't be told, it keeps the file.
+- `property_remove_block(property)` (replaced, from 058): documents ask the function above, and only the kinds of history named in it
+  (`filed_as_different`; `timeline_stage` by an agent with no agreement) are let go. Any other kind, or a new one, keeps the file. Also checked now: a
+  client's timeline comment, a client's answers, and what a client did on an appraisal. Every reason names the thing, with its date. A
+  JOB THAT ADDS A TABLE a client can write to, or a new kind of history that is only Tim's own, adds its line here.
+- `property_goes_with(property)`: `{goes: [{key, n, text, short, names}], touches, goals, reports, seen}`. Touches are never in `goes`. `buyer_plan_there(property)`: a
+  buyer plan (085) with something in it, counted here and held to its home by a join (097). `reports`: its area reports (086) with a link, which stay.
+- `agent_property_removable(property)` (is_agent): `{ok, removed, why}`, and the list when ok.
+- `agent_property_remove(property, seen)` (is_agent): what the page calls. If anything was added or taken away since `seen`, nothing changes and it
+  answers `{state: 'changed', now}`. `agent_property_shelve(property, 'remove')` still works for a page left open and keeps the list as `kept.went`.
+- `pd_agent_not_removed`: a restrictive read policy on `property_documents`, so a removed file's documents and photos are off every page.
+Tests: tests/data-care-build.sh (the local copy, `dj_tpl`), data-care-2-rollback.js 096 (remove-file-rollback.sql; `--applied` for one that has it),
+remove-file-practice.sql (the run for live, built from it: rebuild it after any change to 096), data-care-2-undo.js and data-care-2-undo-check.js,
+remove-file.test.js, removals.test.js.
+
+## 097 The check for doubles (APPLIED as 20261225090434)
+`DATA-CARE-PLAN.md`, Part 4, is the brief. The same person, home or goal on record twice: found, shown side by side, joined only when Tim says.
+- `doubles_told_apart` (new table: `kind` person, home or goal, `a` < `b`, `told_at`, `told_by`): pairs Tim said to leave as two. Agent read only;
+  written only by `agent_double_tell`. No keys to the three tables, so nothing about removing a record changes.
+- `leads.joined` (new column, jsonb `{to, at, by, moved}`), and `closed_reason` may now be `joined`. A joined goal can't be reopened.
+- `double_known(kind)`: EVERY column that names a person (25 keys), a home (51) or a goal (7), and what a join does with it: `moves`, `stays` or
+  `stops` (that record must be the one kept). A JOB THAT ADDS A KEY to `crm_contacts`, `properties` or `leads` adds its line here:
+  `double_strangers` finds any key not on the list and a record it names can't be the one that goes, so a new table is never lost by a join.
+- `doubles_pairs()`: people with the same number or email, or the same name at the same home; homes at the same address, or the same street and
+  number when one has no suburb (never two filed as different); open goals of one kind for one person at one home, or both looking to buy.
+- `agent_doubles()`: the list and those told apart. `agent_double_get(kind, a, b)`: what is on each, what a join would move, what stays, the emails
+  on the one kept, `stop` when neither may go, and `seen`, a mark of every row a join would touch.
+- `agent_person_double_join`, `agent_home_double_join`, `agent_goal_double_join (keep, go, seen)`: lock both, check the mark again, then join in one
+  go; `{state: joined | changed | gone}`. The person goes to the archive (`custom.joined_to`, 063's words), the home to Removed
+  (`record_shelf.kept.joined_to`, `joined_address`, `joined`), the goal closes. Nothing is wiped and nothing is sent.
+- Signed and sealed records are never written to: an agreement sent or signed, an ID check, a sign-in, an offer or anything a client was sent makes
+  that one the one to keep, and two such records can't be joined.
+- `guard_property_document` and `log_property_document` (from 063): a document may change home only inside a join (`app.home_join`, set only there), its
+  history line says from where to where, and a new one for a joined file is refused in words. `agent_property_shelve` (from 096) won't bring back a
+  joined file; `agent_lead_reopen` (from 061) won't reopen a joined goal; `lead_person_join` (from 063) shares its tail with the new join.
+- Needs 083: `agent_person_double_join` takes its `person-same` lock before any row and calls `person_carry_no` once, so a no to emails follows the
+  one rule, linked or not. A "This name looks like more than one person" question stays open on the person kept, asking about nobody else.
+Tests: data-care-2-rollback.js 097 (doubles-rollback.sql), doubles-practice.sql (the run for live, built from it; needs 096 on first), doubles-race.js,
+data-care-2-undo.js and data-care-2-undo-check.js, doubles.test.js.
+
 ## Portal security (P3; migration 100_portal_security.sql, a provisional number, built 25 December 2026, NOT applied to live yet)
 Undo: 100_portal_security_undo.sql (is_agent() word for word as before, and the grants). No new table, column, policy or trigger.
 - `is_agent()`: the token's email is in `agents` AND (the token's `aal` is `aal2` OR this user has no verified row in `auth.mfa_factors`).
