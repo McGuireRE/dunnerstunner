@@ -2187,7 +2187,7 @@ an email or a phone number.
 | The same | A marked email or phone, under another name, or a person here with no name | They come in closed, and To check asks if it is them | `lockedon_flag`, `lockedon_ask` |
 | The same | A mark Tim took off this very person | Nothing: it stays off | `lockedon_not_for`, `lockedon_off_them` |
 | A row naming somebody else | A marked row that waited there | The mark finds its own place first | `lockedon_mark_move` |
-| A LockedOn number now under another name | It held a mark | The mark goes to the email or phone it came with; it stays on the number as well when nothing else says whose it was (`num`) | `lockedon_feed`, `lockedon_client_put` |
+| A LockedOn number now under another name | It held a mark | The mark goes to the email or phone it came with; it stays on the number as well when it was given for somebody else too (`gave`) | `lockedon_number_moved`, from `lockedon_feed` and `lockedon_client_put` |
 | Tim says who a row is, or Keep just yours | The row, or something kept, is a mark for them | He is told before (`says`, `dnc`) and after (`marked`, `asking`) | `agent_lockedon`, `agent_lockedon_settle` |
 | Tim takes it off | Other rows wait that say the same | Refused until he has been told of them; then off all, or he keeps all | `lockedon_waiting`, `agent_lockedon_lift` |
 | The same | It is somebody else's too | It stays for them, and is not this person's any more (`not:` rows, `who`) | `agent_lockedon_lift` |
@@ -2195,7 +2195,7 @@ an email or a phone number.
 | Undo, a delete in LockedOn, or a join | A mark on what goes | It finds its place first, or the Undo is refused; a join carries it to the one kept | `agent_lockedon_undo`, `lockedon_feed`, `lockedon_carry` |
 
 Fields that hold it: `dnc`; `nm` (whose name, as codes), `any` (it came with none), `m` (which mark brought which name), `by` (what said it, on the person's
-own mark row; and what he left out), `left`, `num` (the number was held for someone before this name came with it), and on `not:` rows `nm` (names it is
+own mark row; and what he left out), `left`, `gave` (on a LockedOn number: the names its mark was given for, as codes; `lockedon_gave_rest` is what is left of them without one person, so lifting for one keeps another's), and on `not:` rows `nm` (names it is
 not) or `who` (people it is not).
 
 **A smaller shape, proposed and not built.** Most of the faults found came from one mark being kept in several rows (number, email, phone, details, the
