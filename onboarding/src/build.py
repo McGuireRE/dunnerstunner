@@ -18,6 +18,8 @@ stp = read('step-scale-core.js')   # the shared step scale (066, Tim, 16 Decembe
 qa = read('qa-core.js')   # the question engine (050): Your priorities, and later presentation mode and appointment confirmations   # the shared photo viewer (Tim, 30 November 2026): any page's photos open full screen
 mkt = read('market-core.js')   # LW3 phase C (034): the price dots and the market charts, shared with the Quarterly market update
 plists, fvcore = read('property-lists.js'), read('fv-core.js')
+byd = read('buyers-core.js')   # 085: Buyer development (the story, the words that can't go in advertising, what an appraisal or agreement carries)
+arc = read('area-report-core.js')   # 086: the area report's one drawing, for Tim's preview and for the public page (area-report/index.html)
 tlc = read('timeline-core.js')   # 073: the shared timeline engine (stages, dates, plan from a date, the one-home Gantt, the seller's words)
 for k, f in [('__LOGO_LIGHT__', 'logo-light.png'), ('__LOGO_DARK__', 'logo-dark.png')]:
     body = body.replace(k, 'data:image/png;base64,' + base64.b64encode(open(os.path.join(here, f), 'rb').read()).decode())
@@ -94,6 +96,12 @@ html = f'''<!doctype html>
 {tlc}
 </script>
 <script>
+{byd}
+</script>
+<script>
+{arc}
+</script>
+<script>
 {js}
 </script>
 </body>
@@ -106,7 +114,7 @@ print('built', os.path.normpath(out), len(html), 'bytes')
 
 # The portal bundle: the styles and page markup go in first, then each script runs as its own script element, in the same
 # order as index.html, so the app behaves the same. It runs only after the shell has said it is the portal (window.MRE_PORTAL).
-parts = [strings, i18n, repo, offers, qr, draft, sign, nego, mail, lbx, drg, stp, qa, mkt, appr, plists, fvcore, tlc, js]   # every script of index.html, in its order (the signing and negotiation cores too)
+parts = [strings, i18n, repo, offers, qr, draft, sign, nego, mail, lbx, drg, stp, qa, mkt, appr, plists, fvcore, tlc, byd, arc, js]   # every script of index.html, in its order (the signing and negotiation cores too)
 bundle = ('/* McGuire Real Estate portal: built by onboarding/src/build.py from onboarding/src. Do not edit by hand. */\n'
           '(function () {\n'
           '  if (!window.MRE_PORTAL) return;\n'
@@ -156,7 +164,12 @@ __THEME_JS__
   // 068: the Dunedin Sales Report is its own small page (sales-report/), never the portal. An address under it that isn't the page
   // itself (/portal/sales-report/, or the portal's address before the page is copied there) goes to the page, with its tag and link.
   // 078: and the sale texts' own page (sale-texts/), the same way.
-  var own = /^\\/(?:portal\\/)?(sales-report|sale-texts)(?:\\/|$)/.exec(path);
+  // 086: an area report's link, /area/<words>-<code>, opens the area report's own page (area-report/) with its last part after the #,
+  // which no server is ever sent; the page then puts the link's own address back. Its page is its own too, like the two above.
+  // Any address under /area/ goes there, badly typed ones too: that page says "This link isn't working", never the portal's sign-in.
+  var area = /^\\/(?:portal\\/)?area(?:\\/([^\\/]*).*)?$/.exec(path);
+  if (area) { location.replace('/area-report/#' + (area[1] || '').slice(0, 200)); return; }
+  var own = /^\\/(?:portal\\/)?(sales-report|sale-texts|area-report)(?:\\/|$)/.exec(path);
   if (own) {
     location.replace((host.indexOf('portal.') === 0 ? 'https://packages.dunnerstunner.co.nz' : '') + '/' + own[1] + '/' + location.search + location.hash);
     return;
@@ -227,8 +240,10 @@ def shared_css(src):
     take = False
     for line in src.split('\n'):
         if line[:1] not in (' ', '\t'):
-            take = line.startswith('@font-face') or line.startswith('.lbx') or (line.startswith('.mk-') and '.apv-doc' not in line) \
-                or (line.startswith('@media') and ('.lbx' in line or '.mk-' in line) and '.apv-doc' not in line)
+            # a chart opened full size (.lbx.chart, .lbx-panel, .mk-big) and the pale dots (.mk-other) are the appraisal's alone
+            only = any(x in line for x in ('.lbx.chart', '.lbx-panel', '.lbx-chart', '.lbx-sub', '.mk-big', '.mk-other', '.mk-tip', '.mk-key.other'))
+            take = not only and (line.startswith('@font-face') or line.startswith('.lbx') or (line.startswith('.mk-') and '.apv-doc' not in line) \
+                or (line.startswith('@media') and ('.lbx' in line or '.mk-' in line) and '.apv-doc' not in line))
         if take: out.append(line)
     css_out = '\n'.join(out)
     for need in ['--accent-fill', '.lbx-img', '.mk-year .mk-sale', '.mk-dots .mk-v.w', "font-family: 'Barlow'", '.mk-legend']:
@@ -275,12 +290,15 @@ pin_logo = ('<svg class="pin-svg" viewBox="35.94 0 70.73 19.66" role="img" aria-
 assert 'look.js' in look_js or 'ds-look' in look_js
 # The builders' own notes (whole lines that start with //) stay in the source and are not sent to a reader's phone. The
 # sign-up form is left word for word, because this page and /sales/texts are checked to carry the very same one.
+# market-core.js marks the part only an appraisal draws (the price evidence and the market report): it stays out of this light page
+mkt_sr, cut_n = re.subn(r'  // <appraisal only>.*?// </appraisal only>\n', '', mkt, flags=re.S)
+assert cut_n == 2 and 'function yearSales' in mkt_sr and 'const dayMs' in mkt_sr and 'function scatter' not in mkt_sr, 'sales report: the appraisal only part of market-core.js moved'
 def no_notes(js):
     js = re.sub(r'<!--.*?-->', '', js) if js.startswith('<svg') else js   # (090) and the notes inside the drawings
     return '\n'.join(l for l in js.split('\n') if not re.match(r'\s*(?://|/\* ─.*\*/\s*$)', l))   # (090) and the headings of its parts
 for k, v in [('__SHARED_CSS__', shared_css(css)), ('__THEME_JS__', theme_js), ('__PERMALINK__', PERMALINK), ('__SB_URL__', sb_url), ('__SB_KEY__', sb_key),
              ('__LOGO_LIGHT__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-light.png'), ('__LOGO_DARK__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-dark.png'),
-             ('__LOOK_JS__', look_js), ('__SCENES__', scenes), ('__WX_CSS__', wx_css), ('__SUNDEFS__', sun_defs), ('__POWERED__', powered), ('__PIN_LOGO__', pin_logo), ('__LBX__', lbx), ('__MKT__', mkt), ('__FORM_JS__', read('sale-texts-form.js')), ('__PAGE_JS__', read('sales-report.js'))]:
+             ('__LOOK_JS__', look_js), ('__SCENES__', scenes), ('__WX_CSS__', wx_css), ('__SUNDEFS__', sun_defs), ('__POWERED__', powered), ('__PIN_LOGO__', pin_logo), ('__LBX__', lbx), ('__MKT__', mkt_sr), ('__FORM_JS__', read('sale-texts-form.js')), ('__PAGE_JS__', read('sales-report.js'))]:
     assert k in srp, 'sales report: no ' + k
     if k.endswith('JS__') and k != '__FORM_JS__' or k in ('__SCENES__', '__LBX__', '__MKT__'):
         v = no_notes(v)
@@ -324,3 +342,17 @@ os.makedirs(os.path.join(root, 'sale-texts'), exist_ok=True)
 tout = os.path.join(root, 'sale-texts', 'index.html')
 open(tout, 'w').write(txp)
 print('built', os.path.normpath(tout), len(txp), 'bytes')
+
+# An area report's page (086, onboarding/AREA-REPORTS-PLAN.md): area-report/index.html, one small page for every link Tim sends, opened by the
+# shell's /area/ rule above. It holds nobody's name and no address: it asks the area-report edge function for the one sealed copy its link opens.
+arp = read('area-report.html')
+for k, v in [('__SHARED_CSS__', shared_css(css)), ('__THEME_JS__', theme_js), ('__SB_URL__', sb_url), ('__SB_KEY__', sb_key),
+             ('__LOGO_LIGHT__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-light.png'), ('__LOGO_DARK__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-dark.png'),
+             ('__LBX__', no_notes(lbx)), ('__MKT__', no_notes(mkt)), ('__CORE_JS__', no_notes(arc)), ('__PAGE_JS__', no_notes(read('area-report.js')))]:
+    assert k in arp, 'area report: no ' + k
+    arp = arp.replace(k, v)
+assert not re.search(r'__[A-Z_]{3,}__', arp), 'area report: a placeholder is left'
+os.makedirs(os.path.join(root, 'area-report'), exist_ok=True)
+aout = os.path.join(root, 'area-report', 'index.html')
+open(aout, 'w').write(arp)
+print('built', os.path.normpath(aout), len(arp), 'bytes')
