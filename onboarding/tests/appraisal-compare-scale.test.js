@@ -210,7 +210,7 @@ const CHIPS = ['Renovated kitchen', 'Views', 'Superior presentation', 'Drainage 
   d = await db(p); const SN = (d.appraisal_snapshots || [])[0];
   const sc = SN && Object.fromEntries(SN.content.comps.map(c => [c.address.split(',')[0], c.compare_step === undefined ? 'none' : c.compare_step]));
   out.sealed = sc;
-  expect(SN && SN.content.look === 12 && sc['12 Sample Street'] === -1 && sc['5 Example Terrace'] === 'none' && sc['20 Model Road'] === -3 && sc['8 Placeholder Place'] === 'none', 'sealed at look 12, the step only beside ticked wording: ' + JSON.stringify(sc));
+  expect(SN && SN.content.look === 13 && sc['12 Sample Street'] === -1 && sc['5 Example Terrace'] === 'none' && sc['20 Model Road'] === -3 && sc['8 Placeholder Place'] === 'none', 'sealed at the current look (13), the step only beside ticked wording: ' + JSON.stringify(sc));
   const sj = SN ? JSON.stringify(SN.content) : ''; out.leakSealed = CHIPS.filter(x => sj.includes(x));
   expect(!out.leakSealed.length && !/compare_lifted|compare_held/.test(sj), 'no chip anywhere in the sealed content: ' + out.leakSealed);
   await p.goto(PB + 'appraisals/' + AV + '/copy'); await wait(p, 1800);

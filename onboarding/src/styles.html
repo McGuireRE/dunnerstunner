@@ -1291,6 +1291,28 @@ body.apv-present main { max-width: 760px; padding-bottom: 48px; }
 .lbx-prev { left: 8px; } .lbx-next { right: 8px; }
 @media (max-width: 600px) { .lbx-prev, .lbx-next { top: auto; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); transform: none; } .lbx { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); } }
 @media print { .lbx { display: none !important; } }
+/* a chart in the viewer (December 2026): on a panel in the page's own colours, the whole screen on a phone, a large panel on a laptop */
+.lbx-panel[hidden], .lbx-fig[hidden] { display: none; }
+.lbx-panel { background: var(--bg); color: var(--ink); overflow-y: auto; overscroll-behavior: contain; box-sizing: border-box; }
+.lbx-panel:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.lbx.chart { padding: 0; background: rgba(12, 11, 10, .8); }
+.lbx.chart .lbx-top { background: var(--bg); box-sizing: border-box; top: 0; height: calc(56px + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px); }
+.lbx.chart .lbx-at { color: var(--ink); }
+.lbx.chart .lbx-btn { color: var(--ink); background: var(--surface); border-color: var(--muted); }
+.lbx.chart .lbx-btn:focus-visible { outline-color: var(--accent); }
+.lbx.chart .lbx-prev, .lbx.chart .lbx-next { top: auto; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); transform: none; }
+.lbx.chart .lbx-panel { position: absolute; top: calc(56px + env(safe-area-inset-top, 0px)); bottom: 0; left: 0; right: 0; padding: 0 16px calc(76px + env(safe-area-inset-bottom, 0px)); }
+.lbx.chart .lbx-panel h2 { font-size: 26px; margin: 0 0 4px; }
+.lbx-sub { font-size: 15px; color: var(--muted); max-width: 44em; }
+.lbx-chart .mk-fig { border: 0 !important; padding: 0 !important; margin: 0 !important; background: none !important; }
+.lbx-chart .mk-fig figcaption { display: none; }
+.lbx-chart .mk-bands { gap: 12px; margin-top: 12px; }
+.lbx-chart .mk-band { font-size: 16px; grid-template-columns: minmax(0, 9em) minmax(0, 1fr) auto; }
+.lbx-chart .mk-band-bar { height: 26px; }
+.mk-big .mk-v.w { display: none; }
+@media (min-width: 700px) { .mk-big .mk-v.n { display: none; } .mk-big .mk-v.w { display: block; } }
+@media (min-width: 700px) { .lbx.chart .lbx-top { background: none; } .lbx.chart .lbx-at { color: #FFFFFF; } .lbx.chart .lbx-prev, .lbx.chart .lbx-next { top: 50%; bottom: auto; transform: translateY(-50%); } }
+@media (min-width: 700px) { .lbx.chart .lbx-panel { position: static; width: min(1100px, calc(100vw - 144px)); max-height: calc(100vh - 80px); margin-top: 32px; padding: 24px 32px 28px; border-radius: 14px; } .lbx.chart .lbx-panel h2 { font-size: 30px; } }
 /* the charts (market-core.js): marks wear the page's colours, text wears text colours */
 .mk-fig { margin: 12px 0 18px; padding: 14px 14px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; break-inside: avoid; }
 .mk-fig figcaption strong { display: block; font-size: 16.5px; }
@@ -1352,6 +1374,13 @@ body.apv-present main { max-width: 760px; padding-bottom: 48px; }
 .cmp-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .cmp-pills { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .cmp-pills .pill { white-space: normal; }
+#dhState .choice { margin-top: 10px; }
+.cmp-adflag { margin: 6px 0 8px; padding: 8px 10px; border-left: 3px solid var(--warn, #b7791f); background: var(--warn-soft, transparent); overflow-wrap: anywhere; }
+.sl-adedit > summary { list-style: none; min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; color: var(--accent); }   /* the folds' own + and minus, as .pfold has them */
+.sl-adedit > summary::-webkit-details-marker { display: none; }
+.sl-adedit > summary::after { content: "+"; font-size: 22px; line-height: 1; font-weight: 400; color: var(--muted); flex: none; width: 14px; text-align: center; }
+.sl-adedit[open] > summary::after { content: "\2212"; }
+.sl-adtext { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .pill.warnp { background: var(--warn-soft); color: var(--warn); }
 .cmp-priv { margin: 8px 0 0; padding: 6px 10px; background: var(--warn-soft); border-radius: 6px; overflow-wrap: anywhere; }
 .cmp-bring { margin: 8px 0 0; }
@@ -1612,6 +1641,18 @@ body:has(#apvPage .apv-doc) { overflow-x: clip; }
 /* the charts: each its own card, the sample's colours (sales in ink, the asking price an open dot, the range a soft band) */
 .apv-doc .mk-fig { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin: 14px 0; }
 .apv-doc .apv-card .mk-fig { border: 0; padding: 0; margin: 0; background: none; }
+/* a chart that opens full size: its corner button (never on paper, nor in the saved sealed copy) */
+@media screen {
+  .apv-doc .mk-canopen { position: relative; }
+  .apv-doc .mk-report .mk-canopen { cursor: zoom-in; }
+  .apv-doc .mk-report .mk-canopen .mk-table { cursor: auto; }
+  .apv-doc .mk-canopen figcaption { padding-right: 40px; }
+  .apv-doc .apv-card.mk-canopen { padding-top: 54px; }
+  .apv-doc .mk-open { position: absolute; top: 6px; right: 6px; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+  .apv-doc .mk-open svg { width: 18px; height: 18px; }
+  .apv-doc .mk-open:hover { border-color: var(--muted); }
+  .apv-doc .mk-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+}
 .apv-doc .mk-fig figcaption strong { font-size: 17px; font-weight: 600; margin-bottom: 4px; }
 .apv-doc .mk-fig figcaption span { font-size: 14.5px; margin-bottom: 8px; }
 .mk-dots .mk-v.w { display: none; }
@@ -1639,6 +1680,12 @@ body:has(#apvPage .apv-doc) { overflow-x: clip; }
 /* the price evidence as a scatter (look 4, Tim 30 November 2026): sold a round dot, on the market a square, for context only a diamond;
    the range shaded across the full width, see-through so two ranges show where they overlap */
 .mk-scatter .mk-dot .mk-shape { stroke: var(--surface); stroke-width: 2; }
+/* 089 (look 13): every other home sold in the suburb, a small pale dot behind the numbered ones */
+.mk-other { fill: var(--muted); fill-opacity: .4; stroke: var(--surface); stroke-width: 1; cursor: pointer; }
+.mk-other.on { fill-opacity: 1; stroke: var(--ink); stroke-width: 2; }
+@media print { .mk-other.on { fill-opacity: .4; stroke: var(--surface); stroke-width: 1; } }   /* on paper the one tapped is a dot like the rest: its words aren't printed */
+.mk-key.other { flex: none; width: 10px; height: 10px; background: var(--muted); opacity: .45; }
+.mk-tip { min-height: 1.55em; margin: 8px 0 0; }
 .mk-scatter .mk-dot.sold .mk-shape { fill: var(--accent-fill); }
 .mk-scatter .mk-dot.listed .mk-shape { fill: var(--surface); stroke: var(--accent); stroke-width: 2.5; }
 /* on the appraisal, the sample's colours, as the dots had them: a sale an ink mark, a listing outlined in the warm colour */
@@ -2619,5 +2666,24 @@ body.tl-showing main { max-width: 760px; padding-top: 28px; padding-bottom: 48px
   .tl-show .tlg-row { grid-template-columns: 140px minmax(0, 1fr); }
   .tl-sheet { align-items: center; }
   .tl-sheet-in { border-radius: 12px; max-width: 760px; }
+}
+/* 092: sharing, updating and withdrawing a sent appraisal */
+.apv-changed p, .ap-quote { white-space: pre-wrap; overflow-wrap: anywhere; }
+.apv-changed h2, #apvShare h2, #apvChange h2, #apvEarlier h2 { margin-top: 0; }
+.apv-changed p { margin: 0; }
+p.f.aps-l { font-weight: 600; font-size: 15px; margin: 18px 0 6px; }
+#apsAsL + .ipick, #apsForL + .ipick { margin-bottom: 14px; }
+.ap-quote { margin: 8px 0; padding-left: 12px; border-left: 3px solid var(--line); }
+#apvShare .needs .what, #apvEarlier .needs .what { overflow-wrap: anywhere; }
+/* a person it is shared with: on screen the table is only a box; printed, its heading row is their name at the top of every page */
+.ap-conf, .ap-conf > tbody, .ap-conf > tbody > tr, .ap-conf > tbody > tr > td { display: block; width: 100%; padding: 0; border: 0; }
+.ap-conf > thead { display: none; }
+@media print {
+  .ap-conf { display: table; table-layout: fixed; border-collapse: collapse; }
+  .ap-conf > thead { display: table-header-group; }
+  .ap-conf > thead td { padding: 0 0 3mm; font-size: 10pt; font-weight: 600; color: #000; }
+  .ap-conf > tbody { display: table-row-group; }
+  .ap-conf > tbody > tr { display: table-row; }
+  .ap-conf > tbody > tr > td { display: table-cell; }
 }
 </style>

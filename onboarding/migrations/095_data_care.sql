@@ -168,10 +168,10 @@ begin
   return jsonb_build_object('stored', stored, 'total', tot, 'page', pg, 'size', sz, 'rows', rows_, 'groups', groups_, 'types', types_);
 end $$;
 
--- sales_correct_set (054_sales_library.sql, as live): Tim's own correction of a suburb is kept in the one spelling
+-- sales_correct_set (091_comparable_adverts.sql, live just before this): Tim's own correction of a suburb is kept in the one spelling
 create or replace function public.sales_correct_set(p_sale uuid, p_field text, p_value jsonb, p_note text, p_who text) returns void
 language plpgsql security definer set search_path = public as $$
-declare r public.market_sales; k text; v jsonb := p_value; ps boolean := p_field in ('sold_on', 'price', 'method', 'days_to_sell', 'listing_id');
+declare r public.market_sales; k text; v jsonb := p_value; ps boolean := p_field in ('sold_on', 'price', 'method', 'days_to_sell', 'listing_id', 'ad_text');
 begin
   -- 095: a suburb Tim corrects is kept in the one spelling
   if p_field = 'suburb' and jsonb_typeof(v) = 'string' then v := to_jsonb(left(public.report_suburb(v #>> '{}'), 100)); end if;
@@ -360,7 +360,7 @@ end $$;
 revoke all on function public.agent_sales_suburb_names(timestamptz) from public, anon;
 grant execute on function public.agent_sales_suburb_names(timestamptz) to authenticated;
 
--- sales_file (062_sales_runs.sql, as live), with the lines marked 095. Besides the one spelling: a sale the update names (p_id) may have its date moved;
+-- sales_file (091_comparable_adverts.sql, live just before this), with the lines marked 095. Besides the one spelling: a sale the update names (p_id) may have its date moved;
 -- blanks_only fills what is blank and nothing else; looked remembers that REINZ had none; an exact land figure is never replaced by the
 -- same figure rounded; and the answer says each field that changed
 create or replace function public.sales_file(p jsonb, p_source text, p_at timestamptz, p_id uuid default null, p_mode text default 'import') returns jsonb
@@ -390,7 +390,8 @@ begin
     'bedrooms', public.appraisal_pack_num(p->'bedrooms', 0, 50, 'bedrooms')::integer, 'bathrooms', round(public.appraisal_pack_num(p->'bathrooms', 0, 50, 'bathrooms'), 1),
     'living_areas', la::smallint, 'floor_m2', round(public.appraisal_pack_num(p->'floor_m2', 0.1, 99999, 'floor_m2'), 1),
     'land_m2', round(public.appraisal_pack_num(p->'land_m2', 0.1, 99999999, 'land_m2'), 1),
-    'days_to_sell', public.appraisal_pack_num(p->'days_to_sell', 0, 3650, 'days_to_sell')::integer, 'property_type', public.appraisal_pack_text(p->'property_type', 60)));
+    'days_to_sell', public.appraisal_pack_num(p->'days_to_sell', 0, 3650, 'days_to_sell')::integer, 'property_type', public.appraisal_pack_text(p->'property_type', 60),
+    'ad_text', public.appraisal_pack_text(p->'ad_text', 8000)));   -- 091: how it was advertised
   -- photos already uploaded to sales-library under sales/: each checked in storage, in order, at most 10
   if jsonb_typeof(p->'photos') = 'array' then
     for e in select x from jsonb_array_elements(p->'photos') with ordinality as q(x, o) order by case when jsonb_typeof(x) = 'object' and (x->>'position') ~ '^[0-9]{1,3}$' then (x->>'position')::int else 1000 end, o loop
@@ -446,9 +447,9 @@ begin
     fs := fs || jsonb_build_object('suburb', jsonb_build_object('source', src, 'at', at_));
     if lid is not null then fs := fs || jsonb_build_object('listing_id', jsonb_build_object('source', src, 'at', at_)); end if;
     insert into public.market_sales (suburb, sold_on, price, address, bedrooms, bathrooms, living_areas, floor_m2, land_m2, property_type, days_to_sell, method,
-        source, source_ref, listing_id, gathered_at, photos, photos_earlier, field_sources, from_comps)
+        source, source_ref, listing_id, gathered_at, photos, photos_earlier, field_sources, from_comps, ad_text)
       values (sub, dt, pr, addr, (inc->>'bedrooms')::integer, (inc->>'bathrooms')::numeric, (inc->>'living_areas')::smallint, (inc->>'floor_m2')::numeric, (inc->>'land_m2')::numeric,
-        coalesce(inc->>'property_type', ''), (inc->>'days_to_sell')::integer, coalesce(inc->>'method', ''), src, ref, lid, at_, ph, earlier and jsonb_array_length(ph) > 0, fs, p_mode <> 'import')
+        coalesce(inc->>'property_type', ''), (inc->>'days_to_sell')::integer, coalesce(inc->>'method', ''), src, ref, lid, at_, ph, earlier and jsonb_array_length(ph) > 0, fs, p_mode <> 'import', coalesce(inc->>'ad_text', ''))
       returning * into r;
     -- the same sale filed again after Tim removed it takes up his corrections of that sale again
     update public.sale_corrections sc set sale_id = r.id where sc.cleared_at is null and sc.sale_id is not null and sc.prop_key = coalesce(r.addr_key, '-')
@@ -489,7 +490,7 @@ begin
           if rj->k is distinct from inc->k then rj := jsonb_set(rj, array[k], inc->k); ch := true; end if;
           fs := fs || jsonb_build_object(k, jsonb_build_object('source', src, 'at', at_));
         end if;
-      elsif rj->k is null or rj->k = 'null'::jsonb or (k in ('method', 'property_type') and rj->>k = '') then
+      elsif rj->k is null or rj->k = 'null'::jsonb or (k in ('method', 'property_type', 'ad_text') and rj->>k = '') then
         -- a comparable's lookup never replaces a figure already there: it only fills a blank
         rj := jsonb_set(rj, array[k], inc->k); fs := fs || jsonb_build_object(k, jsonb_build_object('source', src, 'at', at_)); ch := true;
       end if;
@@ -526,7 +527,7 @@ begin
     if ch or fs is distinct from r.field_sources then
       update public.market_sales set address = n.address, sold_on = n.sold_on, price = n.price, method = n.method, bedrooms = n.bedrooms, bathrooms = n.bathrooms,
           living_areas = n.living_areas, floor_m2 = n.floor_m2, land_m2 = n.land_m2, days_to_sell = n.days_to_sell, property_type = n.property_type, listing_id = n.listing_id,
-          source_ref = n.source_ref, photos = n.photos, photos_earlier = n.photos_earlier, from_comps = n.from_comps, field_sources = fs,
+          source_ref = n.source_ref, photos = n.photos, photos_earlier = n.photos_earlier, from_comps = n.from_comps, ad_text = n.ad_text, field_sources = fs,
           gathered_at = case when p_mode = 'import' and not bo then greatest(r.gathered_at, at_) else r.gathered_at end
         where id = r.id;
     end if;
@@ -601,13 +602,58 @@ end $tidy$;
 
 -- ═══════════════ 1b. the import: a sale named by its id, a dry run, and what changed ═══════════════
 
--- agent_sales_import (062_sales_runs.sql, as live), with the lines marked 095. Each sale may carry sale_id, blanks_only and looked; the batch may carry
+-- sales_file_advert (091, as it goes live just before this), on the one spelling: an advert for "St Clair" finds the sale stored as "Saint Clair"
+create or replace function public.sales_file_advert(p jsonb, p_source text, p_at timestamptz) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r public.market_sales; hit boolean := false; ad text; sub text; addr text; dt date; pr integer; lid text; src text; at_ timestamptz; prev timestamptz; key text;
+  exact uuid[] := '{}'; b public.market_sales;
+begin
+  if p is null or jsonb_typeof(p) <> 'object' then raise exception 'not a sale'; end if;
+  ad := public.appraisal_pack_text(p->'ad_text', 8000);
+  if ad is null then raise exception 'there is no advert in it'; end if;
+  sub := btrim(regexp_replace(coalesce(public.appraisal_pack_text(p->'suburb', 100), ''), '\s+', ' ', 'g'));
+  addr := btrim(regexp_replace(coalesce(public.appraisal_pack_text(p->'address', 300), ''), '\s+', ' ', 'g'));
+  dt := public.appraisal_pack_date(p->'sold_on', 'sold_on'); pr := public.appraisal_pack_num(p->'price', 1, 999999999, 'price')::integer;
+  lid := public.appraisal_pack_text(p->'listing_id', 200);
+  src := coalesce(lower(public.appraisal_pack_text(p->'source', 20)), p_source, 'reinz');
+  if src not in ('reinz', 'relab', 'listing', 'tim', 'other') then raise exception 'unknown source %', src; end if;
+  at_ := coalesce(public.appraisal_pack_ts(p->'gathered_at'), p_at, now());
+  -- by listing number, the same sale only (062's rule: a resale under the same number is another sale)
+  if lid is not null then select * into r from public.market_sales where listing_id = lid;
+    hit := found and (dt is null or abs(r.sold_on - dt) <= 7 or (pr is not null and r.price = pr and abs(r.sold_on - dt) <= 90)); end if;
+  -- the sales with exactly this address, date and price
+  if addr <> '' and sub <> '' and dt is not null and pr is not null then
+    key := public.sales_addr_key(addr, sub);
+    select coalesce(array_agg(ms.id), '{}') into exact from public.market_sales ms where ms.sold_on = dt and ms.price = pr and (case when key is not null then ms.addr_key = key
+      else ms.addr_key is null and lower(ms.address) = lower(addr) and lower(public.report_suburb(ms.suburb)) = lower(public.report_suburb(sub)) end);
+  end if;
+  -- the number names one sale and the rest exactly names another: which it belongs to can't be told, so neither is touched. An earlier sale
+  -- of the same home under the same number is not a second answer (062's rule again)
+  if r.id is not null and cardinality(exact) > 0 and not (r.id = any (exact)) then
+    select * into b from public.market_sales where id = exact[1];
+    if hit or (r.addr_key is distinct from b.addr_key) or (r.addr_key is null and lower(r.address) is distinct from lower(b.address)) then
+      return jsonb_build_object('id', null, 'changed', false, 'why', 'its listing number is on one stored sale and its address, date and price are another''s, so its advert was not filed'); end if;
+  end if;
+  -- without its number, by those three, and only when one sale fits
+  if not hit and cardinality(exact) > 1 then return jsonb_build_object('id', null, 'changed', false, 'why', 'more than one stored sale has that address, date and price, so its advert was not filed'); end if;
+  if not hit and cardinality(exact) = 1 then select * into r from public.market_sales where id = exact[1]; hit := true; end if;
+  if not hit then return jsonb_build_object('id', null, 'changed', false, 'why', 'no stored sale has that listing number, or that address, date and price, so its advert was not filed'); end if;
+  prev := coalesce((r.field_sources->'ad_text'->>'at')::timestamptz, case when r.ad_text <> '' then r.gathered_at end);
+  if prev is not null and at_ < prev then return jsonb_build_object('id', r.id, 'changed', false); end if;   -- a newer reading is already there
+  if r.ad_text is distinct from ad or r.field_sources->'ad_text' is distinct from jsonb_build_object('source', src, 'at', at_) then
+    update public.market_sales set ad_text = ad, field_sources = field_sources || jsonb_build_object('ad_text', jsonb_build_object('source', src, 'at', at_)) where id = r.id;
+  end if;
+  return jsonb_build_object('id', r.id, 'changed', r.ad_text is distinct from ad);
+end $$;
+
+-- agent_sales_import (091_comparable_adverts.sql, live just before this), with the lines marked 095. Each sale may carry sale_id, blanks_only and looked; the batch may carry
 -- dry_run. Each outcome also has fields ([{ field, from, to, corrected }], the library's own values) and, when skipped, why.
 create or replace function public.agent_sales_import(p_batch jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare s jsonb; i int := 0; d_src text; d_at timestamptz; res jsonb; added int := 0; updated int := 0; same_ int := 0; skipped jsonb := '[]'::jsonb; notes jsonb := '[]'::jsonb;
   ids uuid[] := '{}'; ch uuid[] := '{}'; synced int; outcomes jsonb := '[]'::jsonb;   -- SL2 (062): each sale's outcome, in batch order
   dry boolean := false; sid uuid; seen uuid[] := '{}'; answer jsonb;   -- 095 1b
+  only_ads boolean := false; ads int := 0; unmatched jsonb := '[]'::jsonb;   -- 091: entries that carry only an advert
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if p_batch is null or jsonb_typeof(p_batch) <> 'object' or p_batch->>'format' is distinct from 'mre.sales/1' then raise exception 'That isn''t a sales batch (format mre.sales/1)'; end if;
@@ -621,6 +667,7 @@ begin
     if jsonb_typeof(p_batch->'dry_run') <> 'boolean' then raise exception 'dry_run must be true or false'; end if;
     dry := (p_batch->>'dry_run')::boolean;
   end if;
+  only_ads := coalesce(lower(p_batch->>'adverts_only'), '') = 'true';
   begin   -- 095: the one path for both. A dry run does all of it, keeps the answer, then undoes everything back to here.
   for s in select value from jsonb_array_elements(p_batch->'sales') loop
     i := i + 1;
@@ -635,7 +682,22 @@ begin
       elsif jsonb_typeof(s) = 'object' and (s ? 'blanks_only' or s ? 'looked') then raise exception 'blanks_only and looked need the sale_id of a stored sale';
       end if;
       if jsonb_typeof(s) = 'object' and s ? 'blanks_only' and jsonb_typeof(s->'blanks_only') <> 'boolean' then raise exception 'blanks_only must be true or false'; end if;
+      -- 091: only an advert (the batch says so, or the entry holds nothing else but what names the sale): it goes onto a stored sale,
+      -- and one that matches none is reported, never filed as a new sale
+      if only_ads and sid is not null then   -- 095: the sale is named, so there is nothing to match: its advert and nothing else
+        if public.appraisal_pack_text(s->'ad_text', 8000) is null then raise exception 'there is no advert in it'; end if;
+        s := jsonb_build_object('ad_text', s->'ad_text', 'source', s->'source', 'gathered_at', s->'gathered_at');
+      elsif only_ads or public.sales_advert_only(s) then
+        res := public.sales_file_advert(s, d_src, d_at);
+        if res->'id' = 'null'::jsonb then
+          skipped := skipped || jsonb_build_object('n', i, 'why', res->>'why'); unmatched := unmatched || to_jsonb(i);
+          outcomes := outcomes || jsonb_build_object('n', i, 'skipped', true, 'why', res->>'why'); continue;
+        end if;
+        if (res->>'changed')::boolean then updated := updated + 1; ads := ads + 1; else same_ := same_ + 1; end if;
+        ids := ids || (res->>'id')::uuid; outcomes := outcomes || jsonb_build_object('n', i, 'id', res->'id', 'added', false, 'changed', (res->>'changed')::boolean, 'fields', '[]'::jsonb); continue;
+      end if;
       res := public.sales_file(s, d_src, d_at, sid, 'import');
+      if only_ads and (res->>'changed')::boolean then ads := ads + 1; end if;
       if (res->>'added')::boolean then added := added + 1; elsif (res->>'changed')::boolean then updated := updated + 1; ch := ch || (res->>'id')::uuid; else same_ := same_ + 1; end if;
       if not (dry and (res->>'added')::boolean) then ids := ids || (res->>'id')::uuid; end if;   -- 095: a dry run's new sale has no id to keep
       if jsonb_array_length(res->'notes') > 0 then notes := notes || jsonb_build_object('n', i, 'notes', res->'notes'); end if;
@@ -644,7 +706,8 @@ begin
     end;
   end loop;
   synced := case when cardinality(ch) > 0 then public.sales_sync_comps(ch) else 0 end;
-  answer := jsonb_build_object('dry_run', dry, 'added', added, 'updated', updated, 'unchanged', same_, 'skipped', skipped, 'notes', notes, 'ids', to_jsonb(ids), 'comps_updated', synced, 'outcomes', outcomes);
+  answer := jsonb_build_object('dry_run', dry, 'added', added, 'updated', updated, 'unchanged', same_, 'skipped', skipped, 'notes', notes, 'ids', to_jsonb(ids), 'comps_updated', synced, 'outcomes', outcomes,
+    'adverts', ads, 'unmatched', unmatched);
     if dry then raise exception using errcode = 'DRY95', message = 'a dry run keeps nothing'; end if;
   exception when sqlstate 'DRY95' then null;   -- everything written since the begin above is undone; the answer is kept
   end;
@@ -706,13 +769,14 @@ grant execute on function public.agent_sales_gaps(integer) to authenticated;
 
 -- ═══════════════ 13. the advertisement never says how to reach Tim ═══════════════
 
--- agent_appraisal_send (074_appraisal_validity.sql, as live), with the lines marked 095. The Send page already refuses this (appraisal-core.js adReachProblem, whose
+-- agent_appraisal_send (092_appraisal_sharing.sql, live just before this), with the lines marked 095. The Send page already refuses this (appraisal-core.js adReachProblem, whose
 -- words these are); now the send itself does, on what would be sealed, so a page loaded before that check can't send one either
 create or replace function public.agent_appraisal_send(p_id uuid, p_recipients text[], p_subject text, p_body text, p_extras jsonb default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare r public.appraisal_views; built jsonb; chain uuid; ver int; sid uuid; mid uuid; em text; nm text; rec jsonb := '[]'::jsonb; ems text[] := '{}'; prob text;
   sealed timestamptz; files jsonb; pths jsonb; missing text;
   nzd date; vd date;   -- 074: today in New Zealand, and the last day this copy is valid
+  chg text; sv jsonb; shr public.named_shares; smid uuid; smids uuid[] := '{}'; schg uuid[] := '{}'; sh_id uuid;   -- 092
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   select * into r from public.appraisal_views where id = p_id for update;
@@ -758,8 +822,31 @@ begin
     if vd > (nzd + interval '12 months')::date then raise exception 'The valid until date can be at most 12 months away. Choose an earlier date'; end if;
   end if;
 
+  -- 092: what has changed since the version they have, in Tim's words, checked as the rest of the appraisal's wording is
+  if jsonb_typeof(p_extras) = 'object' and p_extras ? 'whatChanged' then
+    if jsonb_typeof(p_extras->'whatChanged') is distinct from 'string' then raise exception 'What''s changed couldn''t be read. Type it again'; end if;
+    chg := btrim(p_extras->>'whatChanged');
+    if length(chg) > 1500 then raise exception 'Keep "What''s changed" under 1,500 characters'; end if;
+    prob := public.appraisal_wording_problem(to_jsonb(chg));
+    if prob <> '' then raise exception 'What''s changed: %', prob; end if;
+    if public.appraisal_contact_problem(chg) then raise exception 'What''s changed holds a link, a phone number or an email, which don''t belong on an appraisal'; end if;
+  end if;
+  if jsonb_typeof(p_extras) = 'object' and jsonb_typeof(p_extras->'shares') = 'array' then
+    if jsonb_array_length(p_extras->'shares') > 20 then raise exception 'That''s too many people at once'; end if;
+    for sv in select x from jsonb_array_elements(p_extras->'shares') x loop
+      if jsonb_typeof(sv) is distinct from 'string' or not pg_input_is_valid(sv #>> '{}', 'uuid') then raise exception 'Choose again who it is shared with'; end if;
+      sh_id := (sv #>> '{}')::uuid;
+      if not (sh_id = any (schg)) then schg := schg || sh_id; end if;
+    end loop;
+  end if;
+  perform public.share_hold(public.appraisal_chain_of(r.id));
+
   built := public.appraisal_snapshot_build(r.id, p_extras);
   built := jsonb_set(built, '{content,valid_until}', to_jsonb(to_char(vd, 'YYYY-MM-DD')));   -- 074: sealed inside the copy; set here and nowhere else
+  built := built #- '{content,whats_changed}';   -- 092: likewise
+  if coalesce(chg, '') <> '' and exists (select 1 from public.appraisal_snapshots x where x.chain_id = public.appraisal_chain_of(r.id)) then
+    built := jsonb_set(built, '{content,whats_changed}', to_jsonb(chg));
+  end if;
   -- 095: the contact line in the advertisement being sealed (its title or wording): one switched off or blank isn't in the copy
   if exists (select 1 from jsonb_array_elements(case when jsonb_typeof(built->'content'->'sections') = 'array' then built->'content'->'sections' else '[]'::jsonb end) x
       where x->>'type' = 'home' and position('{{reach}}' in coalesce((x->'ad')::text, '')) > 0) then
@@ -800,12 +887,23 @@ begin
     values (sid, ems, btrim(p_subject), p_body, coalesce(auth.jwt()->>'email', 'agent')) returning id into mid;
   insert into public.appraisal_events (snapshot_id, chain_id, property_id, kind, actor, detail, notified_at, seen_at, seen_by)
     values (sid, chain, r.property_id, 'sent', coalesce(auth.jwt()->>'email', 'agent'), jsonb_build_object('version', ver, 'to', jsonb_array_length(rec)), now(), now(), coalesce(auth.jwt()->>'email', 'agent'));
+  -- 092: the live shares ticked: this copy added to what they may open, and an email of their own. One that has stopped, run out, or
+  -- belongs to a seller this version wasn't sent to is left as it was. Someone two owners share with gets one email.
+  foreach sh_id in array schg loop
+    select * into shr from public.named_shares where id = sh_id and kind = 'appraisal' and subject_id = chain and stopped_at is null and expires_at > now() for update;
+    if shr.id is null or not public.appraisal_owner_ok(sid, shr.shared_by_email) then continue; end if;
+    update public.named_shares set copies = copies || sid where id = shr.id;
+    if exists (select 1 from public.appraisal_share_mail m where m.snapshot_id = sid and m.kind = 'updated' and m.to_email = shr.person_email) then continue; end if;
+    insert into public.appraisal_share_mail (kind, snapshot_id, share_id, to_email, to_name, made_by)
+      values ('updated', sid, shr.id, shr.person_email, shr.person_name, lower(coalesce(auth.jwt()->>'email', 'agent'))) returning id into smid;
+    smids := smids || smid;
+  end loop;
   -- 'sent' only here, and only for this statement: the setting is put back before anything else in the transaction runs
   perform set_config('app.appraisal_send', 'on', true);
   update public.appraisal_views set status = 'sent' where id = r.id;
   perform set_config('app.appraisal_send', '', true);
   return jsonb_build_object('snapshot_id', sid, 'chain_id', chain, 'version', ver, 'mail_id', mid, 'recipients', rec, 'left_out', built->'left_out',
-    'sealed_at', sealed, 'seal_sha256', (select seal_sha256 from public.appraisal_snapshots where id = sid));
+    'sealed_at', sealed, 'seal_sha256', (select seal_sha256 from public.appraisal_snapshots where id = sid), 'share_mail_ids', to_jsonb(smids));   -- 092
 end $$;
 
 -- ═══════════════ 14. a library photo once on a comparable ═══════════════
