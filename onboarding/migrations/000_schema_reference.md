@@ -1894,12 +1894,13 @@ The job is in the private repository McGuireRE/dunnerstunner-copy; this is the p
 Tests: tests/portal-copy-rollback.js/.sql (builds portal-copy-practice.sql), tests/portal-copy-fn.test.js, tests/portal-copy.test.js.
 
 ## 099_leads_cards.sql (Leads and People as picture tiles, part A1, 25 December 2026; written and tested on a local stand-in with every job that goes live before it, NOT applied)
-GOES ON AFTER 083 AND 097, though its number sorts before theirs. The go-live order is 085, 086, 089, 091, 092, 083, 095, 096, 097, 082 (photos), then
-099 (numbers are settled at go-live). Its `agent_person_link_resolve` is 083's text (body md5 `501e2fee05ad478c982b1d7bc99fd665`) with two lines
+GOES ON LAST. 085, 086, 089, 091, 092, 083, 095, 096 and 097 are live; still to go before it are 082 (photos), 098 (Your campaign) and
+081_directory (Lawyers and Agents), then 099. It needs 083 and 097; the other three it neither needs nor touches. Its `agent_person_link_resolve` is 083's text (body md5 `501e2fee05ad478c982b1d7bc99fd665`) with two lines
 marked 099, and its three joins of doubles are 097's (`agent_person_double_join` `06f44a8468555540368ac159210fdee7`, `agent_home_double_join`
-`dc94219d4841d5512f27982ec17e6874`, `agent_goal_double_join` `7b5664891f554a8f5b9885aadea9adb4`) with two lines each. It stops by itself, in words,
-when 083 or 097 is not there or one of the four has changed since. None of those jobs replaces another function of 099's. Tim approved the
-storyboard 22 December 2026. Refuses to run if
+`dc94219d4841d5512f27982ec17e6874`, `agent_goal_double_join` `7b5664891f554a8f5b9885aadea9adb4`) with two or three lines each. It stops by itself, in
+words, when 083 or 097 is not there or one of the four has changed since. None of those jobs replaces another function of 099's (098 replaces 097's
+`double_side` and `double_plan`, which 099 leaves alone). No key 098, 081_directory or 099 adds points at a person, home or goal that `double_known`
+doesn't know, so none of the three adds a line there; a job that adds such a key adds its own line. Tim approved the storyboard 22 December 2026. Refuses to run if
 anyone's `how_met` is `letter`.
 - `crm_sources()` is the one source list (spotted, letter, door_knocking, event, community_group, referral, relationship, online,
   sales_report, phone, open_home, other): `leads.source` and `crm_contacts.how_met` both check against it. Words: `contact_how_word`
@@ -1917,7 +1918,9 @@ anyone's `how_met` is `letter`.
   ONE way to tag a person (Contact chips saves through it too).
 - Interested in: `crm_property_links` with role enquirer (Enquired), open_home_attendee (Open home) or viewing (Private viewing, new), the
   date in `started_on`, source `tim`. `agent_person_interest(contact, {how: enquired|open_home|viewing, on, property_id|address|for_sale_id,
-  different} | {remove, id})`. One record per place: a loose match is refused with detail `property:<id>` until Tim chooses it or says it is
+  different} | {remove, id})`. It holds the home's own row (for key share) before it reads whether the home is in Removed and before the person's rows,
+  and so does the Undo of an interest or an owner taken off: one saved or put back while its home is being joined into another (097) waits, then is
+  refused, instead of landing on the home that went. One record per place: a loose match is refused with detail `property:<id>` until Tim chooses it or says it is
   different. INTEREST IS NOT OWNING: any new reader of `crm_property_links` must name the roles it means. `agent_person_archive` leaves
   these roles out; `agent_lead_use_record` carries them (the later date kept). A removed interest can't be undone once its place
   is gone, in Removed, or has no address (`agent_lead_use_record` empties the old place's).
@@ -1929,14 +1932,15 @@ anyone's `how_met` is `letter`.
   (2) `person_join_take(link)` (internal) takes every row the join is about to write or point at, for each kind of question, in one block that
   never waits: the question's row; both people FOR UPDATE; their links and the open questions naming the newer one; ways to reach them,
   property links, wants and answers; the newer one's rows on files and Questions before we meet; the row the question is about; for an
-  agreement the file's rows, whoever those are linked to and their property links; for a goal the leads, their people, who it is connected
+  agreement the file's rows, whoever those are linked to, their property links and the home's open timeline (098's `campaign_person_off` notes there); for a goal the leads, their people, who it is connected
   with, and what goes with the duplicate; and `person_find`'s lock for their emails. If any is held elsewhere it lets go of all of it and tries
   again, about 2 s, then "Busy, try again" with nothing kept. (3) The join: every lock it asks for is one it holds already, 083's own takes
   (the questions, `contact_take` on both) included. Those are left in on purpose: they protect the no by themselves if (2) is ever changed.
   Anything new the join writes must be taken in (2) too. With 099 on, some of what 083's section lists as left is closed: a save that has written
   a question naming the newer record is waited for, a file save of both people can't deadlock with a join, and answers to Questions before
   we meet sent during a join wait for it. 083's undo steps are for before 099 goes on: after it they would take 099's two lines out of the
-  join as well (097's undo can go on after 099: tried, and 099's join is left as it is). `lead_person_join` is 097's, not touched by 099; its last part,
+  join as well. 097's undo can go on after 099 (tried: 099's own join is left as it is), but PUTTING 097 BACK afterwards needs four more things, or later
+  jobs are undone without a word: see 097's section. `lead_person_join` is 097's, not touched by 099; its last part,
   `person_join_rest`, now moves area reports, so (2) takes those too. Photos are moved only by
   `lead_person_join` and the check for doubles: on the other kinds of question they stay with the archived record, as before 099, so the kept person's picture is left alone there.
   A save that waited for a join: most land on the person kept. Some are refused: one made on the newer record's own page (a tag, an interest, a
@@ -1946,8 +1950,10 @@ anyone's `how_met` is `letter`.
   same how, keeps the later date (097 alone kept the earlier), and the picked picture comes across even when no question links the two.
   Tags came across already. `agent_home_double_join`: someone interested in both homes the same way has one interest on the home kept, with the
   later date. `agent_goal_double_join`: the kept goal's empty source is filled, the signs of both are kept once each, and a source that differs goes in its
-  notes as "source: ...", beside the other goal's note. Not said on the page that compares the two: tags, picked picture, source and signs (`double_plan` is
-  097's, unchanged). Removing a file (096) deletes no row 099 adds: an interest in a removed home is hidden until the home is put back.
+  notes as "source: ...", beside the other goal's note. All three go by what the goal READS as (`lead_source_read`): one that is the sales report's only by its
+  words leaves the kept goal's source empty when those words come across too (they read by themselves), and sets `sales_report` when the kept goal has
+  words of its own, which stay. `double_plan` doesn't count tags, the picked picture, source and signs, so with nothing else to move the page that
+  compares two people or two goals says "Only small details are left" and which, never that nothing moves. Removing a file (096) deletes no row 099 adds: an interest in a removed home is hidden until the home is put back.
 - `crm_contacts.card_doc_id`: the picture picked for them (`agent_person_card`), read through `person_card_doc` only while it is still a
   picture filed with them.
 - `agent_leads()` also gives source, signs, last_touch, tasks_open, tasks_overdue, task_ids, task_late_ids, tags, interests,
@@ -2228,6 +2234,9 @@ remove-file.test.js, removals.test.js.
   joined file; `agent_lead_reopen` (from 061) won't reopen a joined goal; `lead_person_join` (from 063) shares its tail with the new join.
 - Needs 083: `agent_person_double_join` takes its `person-same` lock before any row and calls `person_carry_no` once, so a no to emails follows the
   one rule, linked or not. A "This name looks like more than one person" question stays open on the person kept, asking about nobody else.
+- PUTTING 097 BACK after an undo, once later jobs are live, brings back its own text of six functions they changed. Straight after it, in this order:
+  082's `guard_property_document`, 098's `double_side` and `double_plan`, and 099's section 7b (the three joins). Tried locally: then every
+  function, trigger, check and policy is as it was. The undo steps are in DATA-CARE-PLAN.md, "Migration 097".
 Tests: data-care-2-rollback.js 097 (doubles-rollback.sql), doubles-practice.sql (the run for live, built from it; needs 096 on first), doubles-race.js,
 data-care-2-undo.js and data-care-2-undo-check.js, doubles.test.js.
 

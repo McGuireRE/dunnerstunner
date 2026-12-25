@@ -28,7 +28,7 @@ numbers are provisional until go-live.
 - The free note `came_from` stays beside the source. Sales report leads are still recognised by `came_from`.
 
 ### Database: `099_leads_cards.sql` (additive; NOT applied)
-Goes on last: after 085, 086, 089, 091, 092, 083, 095, 096, 097 and 082 (photos). It carries tags, interests, pictures, sources and signs through
+Goes on last: 085, 086, 089, 091, 092, 083, 095, 096 and 097 are live; then 082 (photos), 098 (Your campaign), 081_directory, and this. It carries tags, interests, pictures, sources and signs through
 both roads to a join: "Same person" (083) and the check for doubles (097).
 Read each live function body first (`pg_get_functiondef`, read only) and replace from it, changing only what is needed.
 1. One source list, keys and labels: spotted "Spotted it", letter "Golden Letters", door_knocking "Door knocking", event "Event",
