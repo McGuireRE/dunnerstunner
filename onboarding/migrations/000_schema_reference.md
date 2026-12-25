@@ -1924,7 +1924,7 @@ Undoing any of it starts with the old page; the wider `source` check stays for g
 Tests: tests/photos-rollback.js/.sql (built into tests/photos-practice.sql, the practice run) on tests/photos-standin.sql; tests/photos-race.js (two
 connections at once, on a local copy); tests/photos-previews.test.js, tests/photos-uploader.test.js, tests/photos-order.test.js, tests/photos-select.test.js, tests/photos-review.test.js (tests/photos-kit.js), tests/share-picture.test.js; tests/share-picture-check.js says whether the public picture is really there.
 
-## 083_same_person_no.sql ("Same person" never loses a no; 25 December 2026; written and tested on the local stand-in only, NOT applied; number provisional)
+## 083_same_person_no.sql ("Same person" never loses a no; 25 December 2026; APPLIED to live 25 December 2026, 9:27pm NZDT, as 20261225082712)
 The fault: `agent_person_link_resolve` archived the newer record with its no to emails still on it, and the record Tim already had could go on
 saying Yes. No table, trigger or policy changes, and nothing stored changes when it is applied. A join made before it is not looked at again.
 - `person_carry_no(newer, kept)` (internal, nobody may call it): run on every "Same person", whatever the question's source, just before the
@@ -2015,7 +2015,7 @@ Undo: the pages back first, then the two functions again from 078_text_signup.sq
 Tests: tests/sale-wording-rollback.js/.sql (the live practice run reads tests/sale-wording-practice.sql, built from it; `--all-of-071`, `--all-of-077`,
 `--all-of-078` and `--all-of-079` run the older jobs' own tests with 090 on top, local only), tests/text-signup.test.js, sales-report.test.js.
 
-## 089_pale_dots.sql (Pale dots for every suburb sale on the price evidence graph, look 13, December 2026; written and tested on the local stand-in chain to 074 only, NOT applied)
+## 089_pale_dots.sql (Pale dots for every suburb sale on the price evidence graph, look 13, December 2026; APPLIED to live 25 December 2026 as 20261225080057)
 - `appraisal_snapshot_build` (066's text, body md5 43372a2ceff559e1019a6612ae256cd0) replaced: seals look 13, nothing else. No table, column
   or row changes: the dots are the `suburbSales` rows every copy already holds (`appraisal_suburb_sales`, 039 and 040).
 - From look 13 the page draws every other home sold in the suburb in the past year as a small pale dot (a comparable's own sale once, as its
@@ -2024,7 +2024,7 @@ Tests: tests/sale-wording-rollback.js/.sql (the live practice run reads tests/sa
 Tests: tests/pale-dots-rollback.js/.sql (the live practice run reads tests/pale-dots-practice.sql, built from it), tests/appraisal-pale-dots-core.test.js,
 tests/appraisal-pale-dots.test.js (the mock seals look 13).
 
-## 091_comparable_adverts.sql (How a comparable was advertised, 24 December 2026; written and tested on the local stand-in only, NOT applied; needs 089 first)
+## 091_comparable_adverts.sql (How a comparable was advertised, 24 December 2026; APPLIED to live 25 December 2026 as 20261225080103)
 - `market_sales.ad_text` (at most 8,000, '' when none): filed by `sales_file` like the other fields (`field_sources.ad_text`; a batch without it
   changes nothing; an older gathering never wins). Read it with `sale_advert(id)` (internal): Tim's correction first. A correction is about
   the sale (`sale_corrections`, both checks widened; `agent_sale_correct` takes `ad_text`). `sales_library_read` is unchanged and does not return it;
@@ -2044,7 +2044,7 @@ tests/comparable-adverts.test.js.
 - The monthly Dunedin figures (Part 4 of the appraisals bundle) needed no database change: the run files them through `agent_market_import` (054), which
   already lets a newer gathering replace a month and never an older one. Home's Needs you reads `market_months`. Test: tests/market-behind.test.js.
 
-## 092_appraisal_sharing.sql (Share, update and withdraw a sent appraisal, 24 December 2026; written and tested on the local stand-in only, NOT applied)
+## 092_appraisal_sharing.sql (Share, update and withdraw a sent appraisal, 24 December 2026; APPLIED to live 25 December 2026 as 20261225080110)
 Plan, and the table of who gets what: onboarding/APPRAISAL-SHARING-PLAN.md. Needs 074 (and goes on after 089 and 091). Additive: three
 tables, new event kinds and one new `person_links` source; no stored appraisal, seal, agreement or signature is changed by it. It does not
 replace `appraisal_snapshot_build`.
