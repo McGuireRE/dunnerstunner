@@ -86,7 +86,37 @@ let B = null;
   // ── 3. a home with nothing worked out: Sections as before, one way in ──
   await as(TIM, SEED({ buyer_plans: [], buyer_profiles: [] })); await go(PB + `appraisals/${AV}/sections`); expect(!(await p.$('#absBuyPlan')) && await on('#absBuyTick') && /Work it out in buyer development/.test(await txt('#absBuyOpen')), 'no plan: the old boxes and a way in');
   const s0 = J((await ap()).setup.buyers); await p.click('#absSave'); await wait(1200); a = await ap(); expect(J(a.setup.buyers) === s0 && J(a.sections.find(s => s.type === 'buyers')).includes('OLD-TAG') && !('people' in a.sections.find(s => s.type === 'buyers')), 'and it saves exactly as before');
+  // closed, then straight on to another appraisal's Sections before the plan has been read again: the first is never drawn over the second
+  const AV2 = id('a', 77); await put(`const x = JSON.parse(JSON.stringify(d.appraisal_views[0])); x.id = '${AV2}'; x.private_notes = 'SECOND notes'; d.appraisal_views[0].private_notes = 'FIRST notes'; d.appraisal_views.push(x);`);
+  await p.addInitScript(() => { let real; Object.defineProperty(window, 'supabase', { configurable: true, get: () => real, set: v => { const make = v.createClient; v.createClient = (...x) => { const c = make(...x), rpc = c.rpc.bind(c); c.rpc = (n, ...y) => { const d = n === 'agent_buyers_get' && (window.__slow || []).shift(); if (!d) return rpc(n, ...y); return new Promise(r => setTimeout(r, d)).then(() => { window.__slowDone = 1; return rpc(n, ...y); }); };
+    const from = c.storage.from.bind(c.storage); c.storage.from = b => { const o = from(b), up = o.upload; o.upload = async (...x) => { if (!window.__upFail) return up.apply(o, x); await new Promise(r => setTimeout(r, window.__upFail)); return { data: null, error: { message: 'Failed to fetch' } }; }; return o; }; return c; }; real = v; } }); });
+  await go(PB + `appraisals/${AV}/sections`); await tap('#absBuyOpen'); await p.waitForSelector('#bdOver #bdState'); await p.evaluate(() => { window.__slow = [3000]; }); await p.keyboard.press('Escape'); await wait(700);
+  await p.evaluate(u => { history.pushState({}, '', u); window.dispatchEvent(new PopStateEvent('popstate', { state: {} })); }, PB + `appraisals/${AV2}/sections`); await wait(1200);
+  const n1 = await p.inputValue('#absPrivate'), early = await p.evaluate(() => !window.__slowDone); await wait(2500); const n2 = await p.inputValue('#absPrivate');
+  expect(early && n1 === 'SECOND notes' && await p.evaluate(() => !!window.__slowDone) && n2 === 'SECOND notes', 'closing it late never draws the first appraisal over the second: ' + [early, n1, n2].join('|'));
+  // Sections still loading when he opens another's, itself still loading: the first is never drawn at the second's address
+  const nav = u => p.evaluate(x => { history.pushState({}, '', x); window.dispatchEvent(new PopStateEvent('popstate', { state: {} })); }, PB + u);
+  await p.evaluate(() => { window.__slow = [1300, 2200]; }); await nav(`appraisals/${AV}/sections`); await wait(400); await nav(`appraisals/${AV2}/sections`); await wait(3600);
+  expect(p.url().includes(AV2) && await p.inputValue('#absPrivate') === 'SECOND notes', 'a slow first page never draws at the second\'s address: ' + await p.inputValue('#absPrivate').catch(() => 'no page'));
+  // closing it while the plan is read again: what he is typing carries on in its own box
+  await put(`d.appraisal_views[0].setup.header = 'own';`); await go(PB + `appraisals/${AV}/sections`); const over = async () => { await tap('#absBuyOpen'); await p.waitForSelector('#bdOver #bdState'); }, note = i => p.evaluate(x => { const n = document.getElementById('bn-' + x); return n && !n.hidden ? n.textContent : ''; }, i);
+  await over(); await p.evaluate(() => { window.__slow = [1300]; }); await p.keyboard.press('Escape'); await p.waitForSelector('#bdOver', { state: 'detached' }); await p.fill('#absPrivate', ''); await p.type('#absPrivate', 'one two three four five six', { delay: 90 }); await wait(300);
+  const typed = await p.evaluate(() => [document.querySelector('#absPrivate').value, document.activeElement.id, !!document.querySelector('#bdOver')].join('|')); expect(typed === 'one two three four five six|absPrivate|false', 'closing it never takes the cursor from him: ' + typed);
+  // what went wrong underneath while it was open is still said when he is back: a photo, and a save
+  await p.evaluate(() => { window.__upFail = 1500; localStorage.setItem('mockFailRpc', 'agent_appraisal_save'); }); await p.click('#absSave'); await wait(700); const s1 = await note('absSave');
+  const jpg = Buffer.from(await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 1600; c.height = 900; c.getContext('2d').fillRect(0, 0, 1600, 900); return c.toDataURL('image/jpeg').split(',')[1]; }), 'base64');
+  await p.setInputFiles('#absHeaderFile', [{ name: 'x.jpg', mimeType: 'image/jpeg', buffer: jpg }]); await wait(300); const u0 = await note('absHeaderFile'); await over(); await wait(2200); await p.keyboard.press('Escape'); await wait(900);
+  const u1 = await note('absHeaderFile'), s2 = await note('absSave'); expect(/Uploading|Getting/.test(u0) && /^Not uploaded/.test(u1), 'a photo that failed under it still says so: ' + u0 + '|' + u1); expect(/^Not saved/.test(s1) && s2 === s1, 'and so does a save: ' + s1 + '|' + s2);
+  await p.evaluate(() => { window.__upFail = 0; localStorage.removeItem('mockFailRpc'); });
+  // a second tap on the way out goes back no further
+  await over(); await p.evaluate(() => { for (let i = 0; i < 2; i++) document.querySelector('#bdOver').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); }); await wait(900);
+  expect(p.url().endsWith(`${AV}/sections`) && await p.$('#absPage') && !(await p.$('#bdOver')), 'closed twice: still on Sections: ' + p.url());
   await go(edit()); expect((await txt('#mdevBox')) === '', 'no plan: nothing about Schedule 8 on the agreement');
+  // the appraisal's own page: the plan changed, and he is on another appraisal before the first is drawn again
+  await put(`const [a, b] = d.appraisal_views; a.setup.buyers = { text: '', tags: [], ticked: true, plan: true }; a.sections = [{ type: 'para', text: 'FIRST page' }]; b.sections = [{ type: 'para', text: 'SECOND page' }];`); await go(PB + `appraisals/${AV}`);
+  await tap('#apvTools [data-bdopen]'); await p.waitForSelector('#bdOver #bdState'); const chg = await p.evaluate(async ([pid, sid]) => { const c = window.supabase.createClient('x', 'y'), g = await c.rpc('agent_buyers_get', { p_property: pid }), r = await c.rpc('agent_buyers_save', { p_property: pid, p_version: g.data.version, p_save: sid, p_plan: { summary: 'Changed elsewhere.' }, p_buyers: [] }); return r.error ? r.error.message : r.data.ok; }, [P1, id('9', 7)]);
+  await p.evaluate(() => { window.__slow = [2500]; }); await p.keyboard.press('Escape'); await wait(500); await nav(`appraisals/${AV2}`); await wait(1300); const d1 = await txt('#apvDoc'); await wait(2300); const d2 = await txt('#apvDoc');
+  expect(chg === true && d1.length > 20 && d1 === d2 && ((await ap()).setup.buyers.copy || {}).summary === 'Changed elsewhere.', 'the first appraisal is never drawn on the second\'s page: ' + [chg, d1.slice(0, 80), d2.slice(0, 80), J((await ap()).setup.buyers)].join('|'));
 
   // ── 4. the agreement's set-up ──
   const fill = async () => { await p.fill('#t_flat', '12000'); await p.$eval('#t_pct', e => { e.value = '2.95'; e.dispatchEvent(new Event('input', { bubbles: true })); }); };
