@@ -28,7 +28,7 @@ const pale = s => [...s.matchAll(/<circle class="mk-other" cx="([\d.-]+)" cy="([
 for (let look = 1; look <= 12; look++) for (const [k, ss] of [['sales', SS], ['none', undefined], ['empty', Object.assign({}, SS, { rows: [] })]]) {
   const a = OLD.APPR.render(rec(look), ev(ss)), b = A.render(rec(look), ev(ss)); expect(a === b, 'look ' + look + ' (' + k + ') draws exactly as before');
 }
-expect(A.LOOK === 13 && A.sealedLook({ look: 13 }) === 13 && A.sealedLook({ look: 12 }) === 12, 'the look is 13');
+expect(A.LOOK === 14 && A.sealedLook({ look: 14 }) === 14 && A.sealedLook({ look: 13 }) === 13 && A.sealedLook({ look: 12 }) === 12, 'the look is 14, and a copy sealed at 13 stays at 13');
 
 // ── 2. look 13 and live ──
 for (const look of [0, 13]) {

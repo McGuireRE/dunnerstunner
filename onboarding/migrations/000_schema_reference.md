@@ -1824,7 +1824,28 @@ Tests: tests/text-signup-rollback.js/.sql (the live practice run reads tests/tex
 `--all-of-077`, `--since-068` and `--since-069` run the older jobs' own tests with 078 on top, local only), tests/text-signup-race.js,
 tests/text-signup.test.js, text-signup-fn.test.js.
 
-## 085_buyer_development.sql (Buyer development, first pass, 24 December 2026; 085 is a holding number; written and tested on the local stand-in to 075 only, NOT applied)
+## Directory: lawyers and agents (part 1, DIRECTORY-PLAN.md; written and tested on the local stand-in only, NOT yet on the live project)
+Migration `*_directory.sql`. Additive: no existing object is touched. `agents` (who may sign in) is a different thing and is not used here.
+- `law_firms` (one per folded name) and `lawyers` (firm_id, areas, property_section, accredited, phone, email, addresses); `agencies` (one per
+  folded agency + office, with `company`; `own` marks McGuire Real Estate Limited) and `licensees` (agency_id, licence_number). Each row: `source`
+  (nzls, rea, tim), `first_seen`, `last_seen`, `gone_at`. The columns hold the REGISTER's values. Nothing is ever deleted.
+- `directory_corrections`: Tim's values, one open per (kind, record_id, field), with what the register said then. `directory_runs`: one row a refresh.
+- RLS on all six: `is_agent()` reads; nobody, the service role included, writes a table directly.
+- `agent_directory_refresh(p_batch)`: files one register (`mre.directory/1`, see DIRECTORY-RUN.md). One advisory lock, `public.directory`, for
+  refreshes and corrections. Everything is matched before anything is written: lawyers by the same email with a name that fits, at any firm, when one
+  record and one row have it; then by name at the firm (email, then phone, telling two apart), then a sole name anywhere, never a record with another
+  email while someone else of that name is about, or once that record is off the register; licensees by licence number with a name that fits, then name at the agency, then a sole name with no other licence
+  number. In each step the record that already says what the row says is tried first, and the very same rows as the last
+  batch for that list go to the records they were filed to (`directory_runs.batch_key`, `batch_ids`), so the same batch again changes nobody, in any order (the rows are
+  taken in one fixed order). An agent's row with no office never names one: `directory_at_agency` says whether they stay where they are.
+  At most 2,000 rows. A full batch marks gone only people from its own source, so never those Tim added (`tim`); one the register lists becomes the register's.
+- `agent_directory(p_list, p_q, p_opts)`: the one reader for pages; `last` is the last whole register filed, else the last run of any kind. `agent_directory_correct` / `agent_directory_uncorrect`.
+- Everything else that needs a lawyer or an agent reads `directory_lawyers_read()` or `directory_licensees_read()` (internal, corrections applied, gone
+  left out unless asked), never the tables.
+Tests: tests/directory-rollback.js/.sql (the live practice block, tests/directory-practice.sql, is made from them: make it again after any change to
+either), tests/directory-race.js, tests/directory-parity.js (the mock held to the real functions; both local only), tests/directory.test.js.
+
+## 085_buyer_development.sql (Buyer development, first pass, 24 December 2026; APPLIED as 20261225051012)
 Who is likely to buy a home and how they'd use it, entered once and read by the appraisal, the advertisement draft and the agency agreement.
 - `buyer_plans` (one row per property): `summary`, `headline`, `ad_line`, `vision`, `agreed_at`/`agreed_by` ("Agreed together", never a
   signature), the campaign lists `shots`, `tips`, `targets`, `spaces` (what Tim added to the home's rooms), `private_note`, `version`, `last_save`.
@@ -1989,7 +2010,7 @@ Undoing any of it starts with the old page; the wider `source` check stays for g
 Tests: tests/photos-rollback.js/.sql (built into tests/photos-practice.sql, the practice run) on tests/photos-standin.sql; tests/photos-race.js (two
 connections at once, on a local copy); tests/photos-previews.test.js, tests/photos-uploader.test.js, tests/photos-order.test.js, tests/photos-select.test.js, tests/photos-review.test.js (tests/photos-kit.js), tests/share-picture.test.js; tests/share-picture-check.js says whether the public picture is really there.
 
-## 083_same_person_no.sql ("Same person" never loses a no; 25 December 2026; written and tested on the local stand-in only, NOT applied; number provisional)
+## 083_same_person_no.sql ("Same person" never loses a no; 25 December 2026; APPLIED to live 25 December 2026, 9:27pm NZDT, as 20261225082712)
 The fault: `agent_person_link_resolve` archived the newer record with its no to emails still on it, and the record Tim already had could go on
 saying Yes. No table, trigger or policy changes, and nothing stored changes when it is applied. A join made before it is not looked at again.
 - `person_carry_no(newer, kept)` (internal, nobody may call it): run on every "Same person", whatever the question's source, just before the
@@ -2027,7 +2048,7 @@ saying Yes. No table, trigger or policy changes, and nothing stored changes when
 Tests: tests/same-person-no-rollback.js/.sql (`--without-083` runs the same checks on the function as it was; the practice run reads
 tests/same-person-no-practice.sql, built from it), tests/same-person-no-race.js, tests/same-person-no.test.js.
 
-## 086_area_reports.sql (Area reports, made from a lead, a person or a property, 25 December 2026; written and tested on the local stand-in to 079 only, NOT applied; the number is settled at go-live)
+## 086_area_reports.sql (Area reports, made from a lead, a person or a property, 25 December 2026; APPLIED as 20261225073920)
 
 Brief: AREA-REPORTS-PLAN.md. Additive: three tables, two columns, new functions. No existing function, trigger, policy or stored row
 changes. Needs 068, 070 and 077 (all live). Nothing here sends anything.
@@ -2080,7 +2101,7 @@ Undo: the pages back first, then the two functions again from 078_text_signup.sq
 Tests: tests/sale-wording-rollback.js/.sql (the live practice run reads tests/sale-wording-practice.sql, built from it; `--all-of-071`, `--all-of-077`,
 `--all-of-078` and `--all-of-079` run the older jobs' own tests with 090 on top, local only), tests/text-signup.test.js, sales-report.test.js.
 
-## 090_pale_dots.sql (Pale dots for every suburb sale on the price evidence graph, look 13, December 2026; the number is PROVISIONAL; written and tested on the local stand-in chain to 074 only, NOT applied)
+## 089_pale_dots.sql (Pale dots for every suburb sale on the price evidence graph, look 13, December 2026; APPLIED to live 25 December 2026 as 20261225080057)
 - `appraisal_snapshot_build` (066's text, body md5 43372a2ceff559e1019a6612ae256cd0) replaced: seals look 13, nothing else. No table, column
   or row changes: the dots are the `suburbSales` rows every copy already holds (`appraisal_suburb_sales`, 039 and 040).
 - From look 13 the page draws every other home sold in the suburb in the past year as a small pale dot (a comparable's own sale once, as its
@@ -2089,7 +2110,7 @@ Tests: tests/sale-wording-rollback.js/.sql (the live practice run reads tests/sa
 Tests: tests/pale-dots-rollback.js/.sql (the live practice run reads tests/pale-dots-practice.sql, built from it), tests/appraisal-pale-dots-core.test.js,
 tests/appraisal-pale-dots.test.js (the mock seals look 13).
 
-## 091_comparable_adverts.sql (How a comparable was advertised, 24 December 2026; written and tested on the local stand-in only, NOT applied; needs 089 first)
+## 091_comparable_adverts.sql (How a comparable was advertised, 24 December 2026; APPLIED to live 25 December 2026 as 20261225080103)
 - `market_sales.ad_text` (at most 8,000, '' when none): filed by `sales_file` like the other fields (`field_sources.ad_text`; a batch without it
   changes nothing; an older gathering never wins). Read it with `sale_advert(id)` (internal): Tim's correction first. A correction is about
   the sale (`sale_corrections`, both checks widened; `agent_sale_correct` takes `ad_text`). `sales_library_read` is unchanged and does not return it;
@@ -2109,7 +2130,7 @@ tests/comparable-adverts.test.js.
 - The monthly Dunedin figures (Part 4 of the appraisals bundle) needed no database change: the run files them through `agent_market_import` (054), which
   already lets a newer gathering replace a month and never an older one. Home's Needs you reads `market_months`. Test: tests/market-behind.test.js.
 
-## 092_appraisal_sharing.sql (Share, update and withdraw a sent appraisal, 24 December 2026; written and tested on the local stand-in only, NOT applied)
+## 092_appraisal_sharing.sql (Share, update and withdraw a sent appraisal, 24 December 2026; APPLIED to live 25 December 2026 as 20261225080110)
 Plan, and the table of who gets what: onboarding/APPRAISAL-SHARING-PLAN.md. Needs 074 (and goes on after 089 and 091). Additive: three
 tables, new event kinds and one new `person_links` source; no stored appraisal, seal, agreement or signature is changed by it. It does not
 replace `appraisal_snapshot_build`.
@@ -2142,7 +2163,7 @@ Tests: tests/appraisal-sharing-rollback.js/.sql (the live practice run reads tes
 tests/appraisal-sharing-chain.sh and -standin.sql (local only), tests/appraisal-sharing-race.js, tests/appraisal-sharing.test.js,
 tests/appraisal-share-notify-fn.test.js.
 
-## 095 Data care, bundle A (a holding number, settled at go-live; NOT applied yet)
+## 095 Data care, bundle A (APPLIED as 20261225090414)
 No new table or column. `DATA-CARE-PLAN.md` is the brief, with how to undo it.
 - ONE SPELLING PER SUBURB: `report_suburb` (068) is the only rule ("St Clair", "St. Clair" and "Saint Clair" are all "Saint Clair"). Triggers
   `market_sales_one_spelling` and `suburb_groups_one_spelling` store it so, whoever writes. Any new function that finds a sale by its
@@ -2166,7 +2187,7 @@ No new table or column. `DATA-CARE-PLAN.md` is the brief, with how to undo it.
 Tests: tests/data-care-build.sh (makes the local copy), data-care-rollback.js/.sql (the practice run on live reads data-care-practice.sql, built
 from it: rebuild it after any change to 095), data-care-race.js, data-care-undo.js and data-care-undo-check.js, data-care.test.js.
 
-## 096 Removing a property file that has guff on it (a holding number, settled at go-live; NOT applied yet)
+## 096 Removing a property file that has guff on it (APPLIED as 20261225090425)
 No new table or column. `DATA-CARE-PLAN.md`, Part 3, is the brief. A removed file is hidden, never wiped (058's `record_shelf`, 30 days).
 - `property_doc_block(document)`: '' when a document or photo is Tim's own and nobody else has seen it, or why it keeps the file. His own:
   `created_by` is one of `agents` and so is the "added" line of its history. Never shared (now or ever), never exported since, not `generated`,
@@ -2185,7 +2206,7 @@ Tests: tests/data-care-build.sh (the local copy, `dj_tpl`), data-care-2-rollback
 remove-file-practice.sql (the run for live, built from it: rebuild it after any change to 096), data-care-2-undo.js and data-care-2-undo-check.js,
 remove-file.test.js, removals.test.js.
 
-## 097 The check for doubles (a holding number, settled at go-live; NOT applied yet)
+## 097 The check for doubles (APPLIED as 20261225090434)
 `DATA-CARE-PLAN.md`, Part 4, is the brief. The same person, home or goal on record twice: found, shown side by side, joined only when Tim says.
 - `doubles_told_apart` (new table: `kind` person, home or goal, `a` < `b`, `told_at`, `told_by`): pairs Tim said to leave as two. Agent read only;
   written only by `agent_double_tell`. No keys to the three tables, so nothing about removing a record changes.
@@ -2209,3 +2230,61 @@ remove-file.test.js, removals.test.js.
   one rule, linked or not. A "This name looks like more than one person" question stays open on the person kept, asking about nobody else.
 Tests: data-care-2-rollback.js 097 (doubles-rollback.sql), doubles-practice.sql (the run for live, built from it; needs 096 on first), doubles-race.js,
 data-care-2-undo.js and data-care-2-undo-check.js, doubles.test.js.
+
+## 098 (provisional number, built 24 December 2026, NOT applied): Your campaign (CAMPAIGN-PAGE-PLAN.md, job 2c)
+
+One new table, for the calendar link's key. Goes on after 092, 095, 096 and 097. Rollback test `tests/campaign-rollback.js` (+ `.sql`; output kept as `tests/campaign-practice.sql`), on the local copy `tests/campaign-build.sh` makes. `property_goes_with` (096) names a marketing package too, and so do 097's `double_side` and `double_plan`, through `campaign_package_there(property)`. When 097's join brings a person to a home, `campaign_person_off` notes the arrival on that home's open timeline, so an earlier owner's shot list stays held from them.
+
+- `qa_answers.value.comment` (source `appraisal_priorities`): a short comment beside an answer, up to 500 letters; a comment alone counts as an answer.
+- `property_timelines.campaign_package` (jsonb {pkg, band, items, extras [{name, price}], quoted, override}; the agreement's own campaign shape),
+  `campaign_shared_at`, `campaign_shared_by`, `campaign_buyers_ok_at`, `campaign_undo` (jsonb {id, part, before, after}: the timeline before the last
+  pick, for `agent_campaign_part_undo`) and `campaign_owner_new` (jsonb {property_people id: {name, email, owner, came}}, times only; `came` is when 097's join brought them here: when that row's name
+  and its email were each given to someone else, and when a helper was made an owner): one set for each round of owners. `timeline_state` leaves
+  all six out, so an Undo isn't spoiled; `timeline_json` leaves `campaign_undo` and `campaign_owner_new` out. The campaign's functions never touch `removed_batch`.
+- `qa_answers.first_at`: when an answer was first given (default now(); null on answers from before 098). The ten minutes run from it.
+- `timeline_segment_put` (075) now puts its steps in by `timeline_segment_steps`: a template gives this time round all its steps, once
+  each, for the timeline's Templates sheet, whole-home templates and Clear all steps too. A step is here already when it carries its stage's `time_round`
+  and is the same one (stage, words and day; or, changed since, its place in the template; or left ticked, changed or hidden by a template that has come
+  off). A step he hid never comes back. The pages say how many were there already. No date is compared. A template that is on already gives a stage that has started again its steps; otherwise 0, as before.
+- `timeline_stages.time_round`, `timeline_steps.time_round` (smallint, null: the first): which time round of the stage. Not the round of owners (`cycle`).
+  It goes up for a whole group: 1 and 2; 3; 4, 5 and 6 (a campaign); 7 and 8 (an offer); 9. Trigger `timeline_round_moved` (`property_timelines`,
+  after a move back): what it goes back over that it had been in before today; back to 5 or 6 is the same campaign; 7 and 8 always when the offer fell
+  over. `timeline_round_open` (as a template goes on): the campaign's end gone by with the home still at 5, or a stage's new start after `ran_to`.
+  Steps not ticked and not changed go along. Trigger `timeline_round_day` (`timeline_steps`): so does one given a new day.
+  `timeline_stages.ran_to` (date): the last day the bar had been running to before its dates moved (trigger `timeline_round_dates`; not for one that only
+  started today); `infinity`: the next campaign has its steps and waits for its dates (moved back, it has run once one of its steps On the market is ticked). `round_was` (jsonb array, both tables): what these were before the dates last moved, so dates put back by
+  the page's Undo leave no trace. `timeline_state` has them only where set, so an "Offer fell over" kept from before 098 still matches; `timeline_json`
+  leaves them out. Homes that moved back before 098 are read from `property_events` (`timeline_stage`), once, by the migration.
+- `timeline_templates.part`: prep, photos, market, settle or null: which picker on Your campaign offers it. Eleven segments added
+  (updated_by `your campaign`): light_tidy, declutter_style, repairs_first, day_shoot, twilight, drone_3d, deadline_4wk, negotiation,
+  section_campaign, settlement_4wk, settlement_long.
+- `appraisal_events.kind` gains `answer_changed`: actor the seller, detail {version, key, question}, never the answer. A first answer, or
+  finishing it off within ten minutes of first giving it, is not a change. `appraisal_event_mine` refuses this kind. `notified_at` is set by `appraisal_changes_claim(p_snapshot, p_actor)` (service role
+  only), ten minutes after the first; `appraisal_doc_opens_due()` names those people too, so 052's job carries both.
+- Tim: `agent_campaign_part(p_timeline, p_part, p_key)`, `agent_campaign_part_undo(p_timeline, p_pick)` (p_pick: `undo` from the
+  pick's own answer, so one device never takes back another's; exact, or refused once anything has changed),
+  `agent_campaign_package(p_timeline, p_package, p_was)` (p_was: the package as the screen last had it; `{ok:false, stale:true, package}` when another
+  device has saved a different one since), `agent_campaign_buyers_ok(p_timeline, p_on)`, `agent_campaign_calendar_told(p_timeline)`, `agent_campaign_share(p_timeline, p_on)`,
+  `agent_campaign_show(p_property)`, `agent_timeline_template_part(p_key, p_part)`. Sellers: `vendor_campaign_read(p_property)` (this round's
+  sellers, only while shared), `vendor_timelines_mine` (now with `campaign`), `vendor_priorities_read` (now with `places`, `shared` and `campaign`).
+  Both campaign reads answer from `campaign_seller_view`: the seller's timeline, the shot list and the package's items, never a price, the band,
+  a Trade Me line's own id (it comes as `tm`) or an extra whose name reads like a price (`campaign_extra_priced`: a money sign or word, or any number that isn't
+  plainly a count, size, length of time or date; a year only straight after its month or season; the names it is tested on are in `tests/campaign-extras-cases.js`). The shot list is empty while
+  `campaign_buyers_before` says the buyer plan (085, one for each property) was started with earlier owners and Tim hasn't said it is right for
+  these: before this round began, or none of today's owners (role owner, never a contact) was an owner then. A row whose name and email have both
+  been given to someone else since is a new owner; a slip put right (`campaign_same_or_slip`), or a middle name added or left out, is not (`campaign_same_owner`: in a trust's or company's name every word has to match, and any numbers always do). `agent_campaign_show` adds `tim` (buyers_before, buyers_ok, shots_held, extras_held, link_off_at), for his own page only.
+- `campaign_calendars` (timeline_id key, key unique, made_at, off_at): the calendar link's key (plan section 5), 43 URL-safe characters from 256 random
+  bits (`offer_token`). The key itself, not its hash, because Tim and the sellers must be able to copy the link again. RLS on, no policies,
+  nothing granted to anyone, the service role included. `agent_campaign_share` makes it on sharing and deletes it when sharing stops;
+  `agent_campaign_calendar_new(p_timeline)` replaces it (event `campaign_calendar_new`, never the key). Both campaign reads give it as `calendar`, null
+  unless shared. `campaign_calendar_read(p_key)` (service role only) gives exactly `timeline_seller_view`, or null for anything that isn't the
+  live key of an open, shared timeline.
+- Trigger `campaign_person_off` on `property_people` (after delete, or update of role, email, legal_name, property_id): someone set aside, deleted or
+  replaced changes the key at once and sets `off_at` (event `campaign_calendar_new` with why `owner_off`), and clears `campaign_buyers_ok_at`. It also keeps
+  `campaign_owner_new`. Its own
+  errors go to `shared_record_log`, so it never stops a countersigning. `agent_timelines_brief` gives `link_off_at` for Tim's Home.
+  Our code never logs the key; Supabase's own request logs may hold the address asked for.
+- Edge function `campaign-calendar` (`fn/campaign_calendar.ts`, handler and `tests/campaign-calendar-fn.test.js`): GET or HEAD
+  `/campaign-calendar/<key>.ics`, deployed with the gateway's sign-in check OFF. The calendar is written by `TLC.calItems` and `TLC.ics` (`src/timeline-core.js`).
+- `appraisal_snapshot_build` (091's text) seals look 14, and the closing panel's earlier standard button as "Let's plan your campaign".
+- Email: `fn/notify.ts` (`appraisal_notify_handler.ts`) claims changed answers in the same five-minute sweep (`appraisal_changes_claim`): deploy it after the migration.

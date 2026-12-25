@@ -816,6 +816,7 @@
     // LW3 phase E (037): a vendor's appraisal link (?appraisal=<id>), remembered on this device across the sign-in email
     { const apo = apOpenTake(); if (apo && !IS_AGENT) return viewVendorAppraisal(apo.id, { version: apo.v }); }
     // 073: a seller's timeline link
+    { const cpo = cpOpenTake(); if (cpo) return IS_AGENT ? viewCampaign(cpo, 'programme') : viewVendorCampaign(cpo); }   // 098
     { const tlo = tlOpenTake(); if (tlo && !IS_AGENT) return viewVendorTimeline(tlo); if (tlo && IS_AGENT) return viewTimeline(tlo); }
     if (pitchRoute()) return viewPitch();
     if (IS_AGENT) { const io = inspOpenGet(); if (io) { const [iid, sec] = io.split(':'); if (sec !== 'finish') return viewInspection(iid, +sec || 0); await viewInspection(iid); return INS && INS.id === iid ? viewInspectionFinish() : undefined; } inspSyncAll(); return viewAgentHome(); }
@@ -848,7 +849,8 @@
     main().innerHTML = `
       <div class="login-card">
         ${PORTAL ? '<h1>Your portal</h1><p class="lede">Sign in with your email address. We\'ll email you a link. No password needed. After signing in you come back to the page you asked for.</p>' : apOpenPeek() ? `<h1>Your appraisal</h1>
-        <p class="lede">Your appraisal is private to you. Enter the email address Tim sent it to, and we'll email you a link to sign in. No password needed.</p>` : tlOpenPeek() ? `<h1>Your timeline</h1>
+        <p class="lede">Your appraisal is private to you. Enter the email address Tim sent it to, and we'll email you a link to sign in. No password needed.</p>` : cpOpenPeek() ? `<h1>Your campaign</h1>
+        <p class="lede">Your campaign is private to you. Enter the email address Tim has for you, and we'll email you a link to sign in. No password needed.</p>` : tlOpenPeek() ? `<h1>Your timeline</h1>
         <p class="lede">Your timeline is private to you. Enter the email address Tim has for you, and we'll email you a link to sign in. No password needed.</p>` : `<h1>Your agency agreement</h1>
         <p class="lede">Enter the email address Tim has for you. We'll email you a link to sign in. No password needed.</p>`}
         ${(() => { try { return localStorage.getItem('pendingCampaign') ? '<div class="card note tight"><p class="small" style="margin:0">Campaign ready. Sign in as Tim to start a listing with it.</p></div>' : ''; } catch (_) { return ''; } })()}
@@ -885,11 +887,14 @@
     let pls = []; try { pls = (await must(sb.from('prelistings').select('id,address,status,agreement_id').order('created_at', { ascending: false }))).filter(p => p.status !== 'closed' && !(p.status === 'accepted' && ids.includes(p.agreement_id))); } catch (_) { }
     // LW3 phase E (037): the appraisals Tim has sent them (the newest version of each); never in the way of anything to sign
     let aps = []; try { const { data, error } = await sb.rpc('vendor_appraisals_mine'); if (!error && Array.isArray(data)) aps = data.filter(x => x && okId(x.chain_id)); } catch (_) { }
-    if (aps.length === 1 && !ids.length && !pls.length) return viewVendorAppraisal(aps[0].chain_id);
-    if (pls.length && !ids.length && pls.length === 1 && !aps.length) return viewPrelisting(pls[0].id);
-    if ((pls.length || aps.length) && ids.length + pls.length + aps.length > 1) {
+    // 098: the homes whose campaign Tim has shared with them. Not asked when there is only an agreement: that opens as it always has
+    let tls = []; if (!ids.length || pls.length || aps.length) try { const { data, error } = await sb.rpc('vendor_timelines_mine'); if (!error && Array.isArray(data)) tls = data.filter(x => x && okId(x.property_id)); } catch (_) { }
+    const cps = tls.filter(x => x.campaign === true), cpRow = r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${nt(r.address || 'Your home')}</div><span class="small">Your campaign</span></div><button class="btn ghost" type="button" data-opencp="${esc(r.property_id)}">Open</button></div>`, cpWire = () => $$('[data-opencp]').forEach(b => b.addEventListener('click', () => viewVendorCampaign(b.dataset.opencp)));
+    if (aps.length === 1 && !ids.length && !pls.length && !cps.length) return viewVendorAppraisal(aps[0].chain_id);
+    if (pls.length && !ids.length && pls.length === 1 && !aps.length && !cps.length) return viewPrelisting(pls[0].id);
+    if ((pls.length || aps.length) && ids.length + pls.length + aps.length + cps.length > 1) {
       const rows = ids.length ? await must(sb.from('agreements').select('id,ref,address,status').in('id', ids)) : [];
-      main().innerHTML = `<h1>Your properties</h1>${aps.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${nt(r.address || 'Your property')}</div><span class="small">${r.withdrawn ? 'Appraisal, no longer available' : r.shared_by ? `Appraisal shared by <span translate="no">${esc(r.shared_by)}</span>` : `Your appraisal${r.version > 1 ? ', updated' : ''}`}</span></div><button class="btn ghost" data-openap="${esc(r.chain_id)}">Open</button></div>`).join('')}${pls.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${nt(r.address)}</div><span class="small">Your appraisal and plan</span></div><button class="btn ghost" data-openpl="${r.id}">Open</button></div>`).join('')}${rows.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${esc(r.address || r.ref)}</div><span class="small">Agency agreement</span></div><button class="btn ghost" data-open="${r.id}">Open</button></div>`).join('')}`;
+      main().innerHTML = `<h1>Your properties</h1>${aps.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${nt(r.address || 'Your property')}</div><span class="small">${r.withdrawn ? 'Appraisal, no longer available' : r.shared_by ? `Appraisal shared by <span translate="no">${esc(r.shared_by)}</span>` : `Your appraisal${r.version > 1 ? ', updated' : ''}`}</span></div><button class="btn ghost" data-openap="${esc(r.chain_id)}">Open</button></div>`).join('')}${pls.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${nt(r.address)}</div><span class="small">Your appraisal and plan</span></div><button class="btn ghost" data-openpl="${r.id}">Open</button></div>`).join('')}${rows.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${esc(r.address || r.ref)}</div><span class="small">Agency agreement</span></div><button class="btn ghost" data-open="${r.id}">Open</button></div>`).join('')}${cps.map(cpRow).join('')}`; cpWire();
       $$('[data-openap]').forEach(b => b.addEventListener('click', () => viewVendorAppraisal(b.dataset.openap)));
       $$('[data-openpl]').forEach(b => b.addEventListener('click', () => viewPrelisting(b.dataset.openpl)));
       $$('[data-open]').forEach(b => b.addEventListener('click', () => loadVendor(b.dataset.open)));
@@ -897,10 +902,9 @@
     }
     if (!ids || !ids.length) {
       // 073: their home's timeline, when Tim has one for a home they are a party to
-      let tls = []; try { const { data, error } = await sb.rpc('vendor_timelines_mine'); if (!error && Array.isArray(data)) tls = data.filter(x => x && okId(x.property_id)); } catch (_) { }
       main().innerHTML = `<div class="login-card"><h1>Nothing to sign yet</h1><p class="lede">There's no agreement waiting for ${esc(SESSION.user.email)}. If Tim has sent you a link, check he has the right email address for you.</p><p class="small">Call or text Tim on <strong>027 562 7207</strong>.</p></div>
-        ${tls.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${nt(r.address || 'Your home')}</div><span class="small">Your timeline</span></div><button class="btn ghost" type="button" data-opentl="${esc(r.property_id)}">Open</button></div>`).join('')}`;
-      $$('[data-opentl]').forEach(b => b.addEventListener('click', () => viewVendorTimeline(b.dataset.opentl)));
+        ${cps.map(cpRow).join('')}${tls.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${nt(r.address || 'Your home')}</div><span class="small">Your timeline</span></div><button class="btn ghost" type="button" data-opentl="${esc(r.property_id)}">Open</button></div>`).join('')}`;
+      cpWire(); $$('[data-opentl]').forEach(b => b.addEventListener('click', () => viewVendorTimeline(b.dataset.opentl)));
       return;
     }
     if (ids.length > 1) {
@@ -1719,6 +1723,7 @@ function lawyerForm(id, title, blurb) {
         ${fold('fv','First visit', pfv.length ? `${n(pfv.length, 'visit', 'visits')} · last ${fmtDate(pfv[0].started_at)}` : 'None yet', fvTile)}
         ${fold('apr', 'Appraisal report', papr.length ? `${n(papr.length, 'report', 'reports')} · updated ${fmtDate(papr[0].updated_at)}` : 'None yet', aprTile)}
         ${PORTAL ? fold('buy', 'Buyer development', 'Loading...', buyTileHTML(id)) : ''}
+        ${PORTAL ? fold('cp', 'Your campaign', 'Loading...', `<div class="card tight" id="cpTile"><p class="small" style="margin:0 0 8px">Their dates, the likely buyers, the marketing package and a week by week programme, planned together and shared when you say so.</p><div class="toolbar" style="margin:0">${plink(`properties/${id}/campaign`, 'Open your campaign', 'btn primary')}</div></div>`) : ''}
         ${fold('area', 'Area reports', 'None yet', `<div class="pfold-b">${arSlot('property', id, true)}</div>`, 'no-print')}
         ${fold('off', 'Offers', offFact, offTile)}
         ${fold('forms', 'Documents after signing', pforms.length ? `${pforms.filter(x => x.status === 'signed').length} of ${pforms.length} signed` : 'None yet', formsTile)}
@@ -3125,6 +3130,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           sub: g.length > 1 ? `${g.length} visits since you last looked, latest ${fmtDT(e.at)}` : again ? `Visit ${n}, ${fmtDT(e.at)}` : 'Their appraisal, ' + fmtDT(e.at), apEvent: e.id, apVisits: g.map(x => x.id),
           go: apOpenPage(s.appraisal_id), done: async () => { await must(sb.rpc('agent_appraisal_events_seen', { p_ids: g.map(x => x.id) })); } });
         return; }
+      // 098: a seller changed answers he already had: one line for each person, naming the questions and never the answers
+      if (e.kind === 'answer_changed') { const g = aevs.filter(x => x.kind === e.kind && x.chain_id === e.chain_id && x.actor === e.actor); if (g[0] !== e) return;
+        const qs = [...new Set(g.map(x => String((x.detail || {}).question || '')).filter(Boolean))];
+        needs.push({ what: (apWho(s, e.actor) || 'A seller') + ' changed ' + (qs.length > 1 ? qs.length + ' answers' : 'an answer'), where: (pr && pr.address) || 'Appraisal', sub: `${qs.join(' ')}${qs.length ? ' ' : ''}What they say now is on the appraisal, ${fmtDT(e.at)}`, apEvent: e.id,
+          go: apOpenPage(s.appraisal_id), done: async () => { await must(sb.rpc('agent_appraisal_events_seen', { p_ids: g.map(x => x.id) })); } });
+        return; }
       if (e.kind === 'change_asked') { const x = e.detail || {}, t = String(x.text || '').replace(/\s+/g, ' ').trim();   // 092
         needs.push({ what: `${x.name || 'A person it is shared with'} asked for changes`, where: (pr && pr.address) || 'Appraisal', sub: `"${t.length > 160 ? t.slice(0, 157) + '...' : t}" ${fmtDT(e.at)}`, hot: true, apEvent: e.id, go: apOpenPage(s.appraisal_id),
           goes: [{ label: 'Make an updated version', go: b => apNewVersion({ id: s.appraisal_id }, b) }, { label: 'Reply by email', go: () => { location.href = apReplyUrl(e, { address: pr && pr.address }); } }],
@@ -3305,8 +3316,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!el || !okId(pid)) return;
     let T = null; try { const { data, error } = await sb.rpc('agent_timeline_get', { p_property: pid }); if (!error && data) T = data; } catch (_) { }
     if (!el.isConnected) return;
-    if (!T) { el.innerHTML = '<h3>Timeline</h3><p class="small" style="margin:0">No timeline yet. One starts by itself when this place is a lead, an appraisal or a property file.</p>'; return; }
+    if (!T) { const cf = $('#pf-cp .pfold-f'); if (cf) cf.textContent = 'No timeline yet'; el.innerHTML = '<h3>Timeline</h3><p class="small" style="margin:0">No timeline yet. One starts by itself when this place is a lead, an appraisal or a property file.</p>'; return; }
     el.innerHTML = tlCardHTML(T, pid, el.dataset.tlcompact === '1', el.dataset.tlbar === '1'); barSet(pid, T);
+    { const cf = $('#pf-cp .pfold-f'), t = T.timeline; if (cf) cf.textContent = [t.target_kind !== 'none' && t.target_date ? tlTargetWords(t) : 'No date yet', t.campaign_shared_at ? 'shared with them' : ''].filter(Boolean).join(' · '); }   // 098
     $$('[data-tlshow]', el).forEach(b => b.addEventListener('click', () => tlShowGo(pid, b)));
     const f = el.closest('.pfold'); if (f) { const ff = f.querySelector(':scope > summary .pfold-f'); if (ff) ff.textContent = `Stage ${T.timeline.stage} of 9: ${TLC.name(+T.timeline.stage)}${T.suggestion ? ' · a move to confirm' : ''}`; }
     tlSugWire(el, T, m => { toast(m); return tlMount(el, pid); });
@@ -3486,6 +3498,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       TLV.fileNote = !!r.file; await tlRefresh(`All back as it was, at ${TLC.name(+r.stage)}.`, r.file ? '#tlFileNote a' : null); }));
   }
   const tlTpl = key => (TLV && TLV.tpls || []).find(g => g.key === key) || null;
+  // templates just put on, and how many steps went in: says how many didn't because they were there already (098 timeline_segment_steps), or ''.
+  // An archived one isn't put on, so its steps aren't counted
+  const tlHere = (tpls, put) => { const all = tpls.reduce((n, g) => n + ((g && !g.archived_at && g.steps) || []).length, 0), k = all - (+put || 0);
+    return k > 0 ? ` ${k} of its ${all} steps ${k === 1 ? 'was here already, ticked or changed, so it stays as it is.' : 'were here already, ticked or changed, so they stay as they are.'}` : ''; };
   const tlLengths = () => { const w = tlTpl(TLV.T.timeline.template_key); return (w && w.lengths) || {}; };
   // the running method's finish day when it falls outside Campaign (a deadline, auction, tender or timed sale): after its end, before its
   // start, or Campaign has no end at all. { fd, kind: 'after' | 'before' | 'noend', start, end }, or null when it sits inside. Once the
@@ -3528,7 +3544,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${ro ? tlAtHTML(T) : tlFellHTML(T) + tlRoadHTML(T) + tlSugHTML(T) + tlSchedHTML(T) + '<span class="tl-sr" id="tlLive" role="status"></span>'}
       <section class="card tight tl-gcard" id="tlGantt">
         <div class="tl-ghead"><h2>Their date</h2><span class="small" id="tlTarget">${esc(tlTargetWords(tl))}</span></div>
-        ${ro ? '' : `<div class="toolbar tl-gbtns"><button class="btn ghost" type="button" data-tlplan>Plan from a date</button><button class="btn ghost" type="button" data-tltpl>Templates</button></div>
+        ${ro ? '' : `<div class="toolbar tl-gbtns"><button class="btn ghost" type="button" data-tlplan>Plan from a date</button><button class="btn ghost" type="button" data-tltpl>Templates</button>${PORTAL ? plink(`properties/${pid}/campaign`, 'Your campaign', 'btn ghost') : ''}</div>
         <div class="chip-row tl-gtools" role="radiogroup" aria-label="When you drag a bar"><label class="chip"><input type="radio" name="tlFollow" value="1"${TLV.follow ? ' checked' : ''}>Later bars move with it</label><label class="chip"><input type="radio" name="tlFollow" value="0"${TLV.follow ? '' : ' checked'}>Move this bar only</label><button class="btn ghost" type="button" id="tlUndo"${TLV.undo.length ? '' : ' disabled'}>Undo</button></div>`}
         <div id="tlG">${tlGanttHTML(T, !ro)}</div>
         <p class="small tl-over${ov ? ' bad' : ''}" id="tlOver" role="status">${ov ? `${ov} day${ov === 1 ? '' : 's'} past their date. Shorten a stage or move it earlier.` : ''}</p>
@@ -3602,13 +3618,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // not put it all back: the two "Confirmed" ticks, the template steps' days (after the home has left Campaign they no longer sit on its
   // end), the running method (its proposed finish follows Campaign's end), and when the home got to its stage (after a move: refused).
   // A drag made while another was still saving started from dates already out of date, so nothing is offered then
+  // what Undo puts back: these stages exactly as they are now, with their template steps' days and the running method
+  const tlBefore = (T, ch) => { const run = TLC.method(T); return ch.map(c => { const r = TLC.row(T, c.stage); return Object.assign({ stage: c.stage, starts_on: r.starts_on || null, ends_on: r.ends_on || null, shift: c.shift ? -c.shift : 0,
+    start_confirmed: !!r.start_confirmed, end_confirmed: !!r.end_confirmed, stage_at: T.timeline.stage_at,
+    steps: (T.steps || []).filter(x => +x.stage === +c.stage && x.tpl_day != null && !x.edited && !x.done_at).map(x => ({ id: x.id, on_date: x.on_date || null })) },
+    +c.stage === 5 && run ? { method: { id: run.id, starts_on: run.starts_on || null, finish_at: run.finish_at || null } } : {}); }); };
   async function tlApplyDrag(ch) {
     if (!ch || !ch.length) { const g = $('#tlG'); if (g) { g.innerHTML = tlGanttHTML(TLV.T, true); tlPageWireGantt(); } return; }
-    const run = TLC.method(TLV.T), list = TLV.undo, alone = !TL_SAVING && !TLV.stale;
-    const before = ch.map(c => { const r = TLC.row(TLV.T, c.stage); return Object.assign({ stage: c.stage, starts_on: r.starts_on || null, ends_on: r.ends_on || null, shift: c.shift ? -c.shift : 0,
-      start_confirmed: !!r.start_confirmed, end_confirmed: !!r.end_confirmed, stage_at: TLV.T.timeline.stage_at,
-      steps: (TLV.T.steps || []).filter(x => +x.stage === +c.stage && x.tpl_day != null && !x.edited && !x.done_at).map(x => ({ id: x.id, on_date: x.on_date || null })) },
-      +c.stage === 5 && run ? { method: { id: run.id, starts_on: run.starts_on || null, finish_at: run.finish_at || null } } : {}); });
+    const list = TLV.undo, alone = !TL_SAVING && !TLV.stale, before = tlBefore(TLV.T, ch);
     if (!(await tlDates(ch.map(c => ({ stage: c.stage, starts_on: c.starts_on || null, ends_on: c.ends_on || null, shift: c.shift || 0 }))))) return;
     if (!TLV || TLV.undo !== list) return;   // another change was made while this one was saving
     if (!alone) return tlUndoOff();
@@ -3762,7 +3779,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $$('[data-segoff]', d).forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; return; }
         const r = await tlCall(b, 'agent_timeline_segment', { p_timeline: tid, p_key: b.dataset.segoff, p_on: false }); if (r) tlRefresh(`Removed, with ${+(r.steps || 0)} of its steps. Your own and ticked steps stay.`); }));
       const sg = d.querySelector('#tlSegGo'); if (sg) sg.addEventListener('click', async () => { const k = d.querySelector('#tlSegAdd').value;
-        const r = await tlCall(sg, 'agent_timeline_segment', { p_timeline: tid, p_key: k, p_on: true }); if (r) tlRefresh(`Added, with ${+(r.steps || 0)} steps.`); });
+        const r = await tlCall(sg, 'agent_timeline_segment', { p_timeline: tid, p_key: k, p_on: true }); if (r) tlRefresh(`Added, with ${+(r.steps || 0)} steps.${tlHere([tlTpl(k)], r.steps)}`); });
       const cg = d.querySelector('#tlClearGo'); cg.addEventListener('click', async () => { if (cg.dataset.sure !== '1') { cg.dataset.sure = '1'; cg.textContent = 'Tap again to clear them'; return; }
         const r = await tlCall(cg, 'agent_timeline_clear_steps', { p_timeline: tid }); if (r) tlRefresh(`Cleared ${+(r.steps || 0)} template steps. Yours stay.`); });
     });
@@ -3800,11 +3817,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $$('input[name="tpK"], #tpDate, #tpTpl', d).forEach(x => x.addEventListener('change', () => calc(d))); d.querySelector('#tpDate').addEventListener('input', () => calc(d)); calc(d);
       const go = d.querySelector('#tpGo'); go.addEventListener('click', async () => { calc(d);
         if (st.kind !== 'none' && !TLC.ok(st.date)) return atBtn(go, 'Pick their date.', 'err');
-        if (st.key !== 'keep' && st.key !== tl.template_key) { if (!(await tlCall(go, 'agent_timeline_whole', { p_timeline: tl.id, p_key: st.key }, 'Applying...'))) return; }
+        let here = ''; if (st.key !== 'keep' && st.key !== tl.template_key) { const w = await tlCall(go, 'agent_timeline_whole', { p_timeline: tl.id, p_key: st.key }, 'Applying...'); if (!w) return;
+          here = tlHere(((tlTpl(st.key) || {}).parts || []).filter(k => !(tl.segments || []).includes(k)).map(tlTpl), w.steps); }
+        // Apply tapped on the one already on: a home back on the market gets the steps this campaign hasn't got (none otherwise)
+        else if (key && st.key === key) { let n = 0; for (const k of ((tlTpl(key) || {}).parts || []).filter(x => (tl.segments || []).includes(x) && !(tlTpl(x) || { archived_at: 1 }).archived_at)) {
+            const w = await tlCall(go, 'agent_timeline_segment', { p_timeline: tl.id, p_key: k, p_on: true }, 'Applying...'); if (!w) return; n += +w.steps || 0; }
+          if (n) here = ` ${TL_NTH(n, 'step')} added for this campaign.`; }
         go.disabled = true; let r; try { r = await sb.rpc('agent_timeline_dates', { p_timeline: tl.id, p_stages: rows, p_target: { kind: st.kind, date: st.kind === 'none' ? null : st.date, open_ended: st.kind === 'none' } }); } catch (e) { r = { error: e }; } go.disabled = false;
         if (!r.error || netErr(r.error)) tlUndoOff(true);
         if (r.error) return atBtn(go, tlErr(r.error), 'err');
-        tlSheetClose(); tlRefresh(st.kind === 'none' ? 'Set to no date yet.' : 'Planned back from their date.'); });
+        tlSheetClose(); tlRefresh((st.kind === 'none' ? 'Set to no date yet.' : 'Planned back from their date.') + here); });
     });
   }
   /* screen 7: no sale by the finish date: the next method, straight away or after a pause */
@@ -3832,7 +3854,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       return `<details class="card tight tl-tpl" data-tpl="${esc(g.key)}" data-kind="${g.kind}"><summary><strong>${esc(g.name)}</strong> <span class="small">${esc(g.blurb || '')}</span>${g.archived_at ? ' <span class="pill">Archived</span>' : ''}</summary>
         <label class="f" for="tn-${esc(g.key)}">Name</label><input type="text" id="tn-${esc(g.key)}" data-tn maxlength="80" value="${esc(g.name)}">
         <label class="f" for="tb-${esc(g.key)}">What it is <span class="opt">(a line)</span></label><input type="text" id="tb-${esc(g.key)}" data-tb maxlength="200" value="${esc(g.blurb || '')}">
-        ${g.kind === 'segment' ? `<h3>Steps</h3><p class="small" style="margin:0">Day: days from the stage's start (or end); minus is before it. Empty: no date. Negotiate's steps never have a date.</p><ol class="tl-trows">${(g.steps || []).map(s => stepRow(s, rowN++)).join('')}</ol><button class="btn ghost" type="button" data-tradd>Add a step</button>
+        ${g.kind === 'segment' ? `<label class="f" for="tpt-${esc(g.key)}">Offered in Your campaign under</label><select id="tpt-${esc(g.key)}" data-tpart><option value="">Not offered there</option>${CPN.PARTS.map(x => `<option value="${x.key}"${g.part === x.key ? ' selected' : ''}>${x.name}</option>`).join('')}</select><h3>Steps</h3><p class="small" style="margin:0">Day: days from the stage's start (or end); minus is before it. Empty: no date. Negotiate's steps never have a date.</p><ol class="tl-trows">${(g.steps || []).map(s => stepRow(s, rowN++)).join('')}</ol><button class="btn ghost" type="button" data-tradd>Add a step</button>
           ${segStages.length ? `<h3>Length</h3><div class="row2 stack">${segStages.map(n => lenIn(g, n)).join('')}</div>` : ''}
           ${(g.stages || []).includes(5) || (g.steps || []).some(s => +s.stage === 5) ? `<h3>Sale method</h3><div class="row2 stack"><div><label class="f" for="tm-${esc(g.key)}">Method</label><select id="tm-${esc(g.key)}" data-tm><option value="">None</option>${Object.entries(TLC.METHODS).map(([k, x]) => `<option value="${k}"${mm.method === k ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
             <div><label class="f" for="tmd-${esc(g.key)}">Finish: days from the campaign's end</label><input type="number" id="tmd-${esc(g.key)}" data-tmd step="1" inputmode="numeric" value="${mm.day != null ? +mm.day : 0}"></div><div><label class="f" for="tmt-${esc(g.key)}">Finish time</label><input type="time" id="tmt-${esc(g.key)}" data-tmt value="${esc(mm.time || '16:00')}"></div></div><p class="small" style="margin:4px 0 0">A priced sale or one by negotiation has no finish date.</p>` : ''}`
@@ -3864,7 +3886,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (t.closest('[data-trrm]')) { t.closest('[data-trow]').remove(); JDIRTY = true; } });
       f.querySelector('[data-tsave]').addEventListener('click', async e => { const b = e.currentTarget, p = collect(f); if (!p.name) return atBtn(b, 'Give it a name.', 'err');
         if (f.dataset.kind === 'whole' && !p.parts.length) return atBtn(b, 'Choose at least one segment.', 'err');
-        if (await tlCall(b, 'agent_timeline_template_save', { p_key: f.dataset.tpl, p }, 'Saving...')) { JDIRTY = false; atBtn(b, 'Saved. It is used the next time you apply it.', 'ok'); } });
+        const g = L.find(x => x.key === f.dataset.tpl), pt = f.querySelector('[data-tpart]'), ok = await tlCall(b, 'agent_timeline_template_save', { p_key: f.dataset.tpl, p }, 'Saving...');
+        if (ok && pt && (pt.value || null) !== (g.part || null)) { if (!(await tlCall(b, 'agent_timeline_template_part', { p_key: g.key, p_part: pt.value || null }, 'Saving...'))) return; g.part = pt.value || null; }
+        if (ok) { JDIRTY = false; atBtn(b, 'Saved. It is used the next time you apply it.', 'ok'); } });
       f.querySelector('[data-tarch]').addEventListener('click', async e => { const b = e.currentTarget, on = b.dataset.tarch === '1';
         if (await tlCall(b, 'agent_timeline_template_archive', { p_key: f.dataset.tpl, p_on: on })) { toast(on ? 'Archived. It is off the list on every timeline.' : 'Back on your list.'); viewTimelineTemplates(); } });
     });
@@ -3985,14 +4009,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="bd-note" data-bdnote="buyer:${id}" role="status"></div></li>`;
   }
   function buyDraw(focus) {
-    const V = BUY.cur; if (!V || !V.host.isConnected) return; const pid = V.pid, r = V.r = buyRead(pid) || BUYD.recNew(pid), d = V.d = BUYD.doc(r), p = d.plan, s = r.server || {}, pr = V.present, f = buyFacts(d), y = V.o.over ? V.host.parentElement.scrollTop : window.scrollY;
+    const V = BUY.cur; if (!V || !V.host.isConnected) return; const pid = V.pid, r = V.r = buyRead(pid) || BUYD.recNew(pid), d = V.d = BUYD.doc(r), p = d.plan, s = r.server || {}, pr = V.present, f = buyFacts(d), W = V.o.over ? V.o.scroll || V.host.parentElement : null, y = W ? W.scrollTop : window.scrollY;
     // redrawn while he types (a clash has come up): the cursor stays in the same field, at the same place on the screen
     const was = !focus && buyTyping(V) && document.activeElement.id ? { id: document.activeElement.id, top: document.activeElement.getBoundingClientRect().top, a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd, v: document.activeElement.value } : null;
     const step = (k, n, title, html) => `<details class="pfold bd-step" id="bd-${k}" data-bdstep="${k}"${V.open.has(k) ? ' open' : ''}><summary><span class="bd-n" aria-hidden="true">${n}</span><span class="pfold-t">${title}</span><small class="pfold-f" data-bdfact="${k}">${esc(f[k])}</small></summary><div class="pfold-b">${html}</div></details>`;
     const sum = (r.sug && r.sug.sum) || {}, people = s.people || [], who = V.who || '', word = (d.words.find(w => (w.person || '') === who) || {}).text || '', ans = s.answers || [], val = v => Array.isArray(v) ? v.join(', ') : typeof v === 'object' && v ? JSON.stringify(v) : String(v == null ? '' : v);
     const qa = L => `<dl class="bd-qa">${L.map(a => `<div><dt>${esc(a.text)}${a.who ? ` <span class="small">${esc(a.who)}</span>` : ''}</dt><dd translate="no">${esc(val(a.value))}</dd></div>`).join('')}</dl>`, story = ans.filter(a => a.grp === 'story'), ideal = ans.filter(a => a.grp !== 'story');
     const mirror = BUYD.mirrorOf(d), others = d.buyers.filter(b => b.kind !== 'mirror'), chosen = d.buyers.filter(b => b.chosen), full = others.length >= BUYD.MAX, sugN = (r.sug && r.sug.buyers || []).filter(x => others.some(b => b.id === x && !b.chosen)).length;
-    const visitLink = s.visit && PORTAL && !V.o.over ? plink(`properties/${pid}/first-visit/${s.visit}/buyers`, 'Change these on the first visit', 'btn link') : '';
+    const visitLink = s.visit && PORTAL && !V.o.over && !V.o.inline ? plink(`properties/${pid}/first-visit/${s.visit}/buyers`, 'Change these on the first visit', 'btn link') : '';
     const clash = r.stale ? `<div class="card warnc tight" id="bdClash"><h2>Changed on another device</h2><p>This plan was saved somewhere else after you opened it here, so your changes haven't been saved over it. They are still here, on this device.</p><p class="small">What you changed here: ${esc(buyMine(r, pr).join(', ') || 'nothing')}.</p><div id="bdBothBox">${buyClashes(r, pr)}</div><div class="toolbar"><button class="btn primary" type="button" data-bda="mine">Keep my changes as well</button><button class="btn ghost" type="button" data-bda="theirs">Use the other device's</button></div></div>` : '';
     const wclash = Object.keys(r.words).filter(k => r.words[k].other !== undefined).map(k => r.words[k].gone ? `<div class="card warnc tight" data-bdwclash="${esc(k)}"><p>These words were for someone who isn't on this property file any more, so they can't be saved as theirs:</p><blockquote class="bd-quote" translate="no">${esc(r.words[k].v || '(nothing)')}</blockquote><div class="toolbar"><button class="btn primary" type="button" data-bda="wmine" data-k="${esc(k)}">Keep them as the home's</button><button class="btn ghost" type="button" data-bda="wtheirs" data-k="${esc(k)}">Let them go</button></div></div>` : `<div class="card warnc tight" data-bdwclash="${esc(k)}"><p>Their words were changed on another device to:</p><blockquote class="bd-quote" translate="no">${esc(r.words[k].other || '(nothing)')}</blockquote><p>Yours here:</p><blockquote class="bd-quote" translate="no">${esc(r.words[k].v || '(nothing)')}</blockquote><div class="toolbar"><button class="btn primary" type="button" data-bda="wmine" data-k="${esc(k)}">Keep mine</button><button class="btn ghost" type="button" data-bda="wtheirs" data-k="${esc(k)}">Use the other</button></div></div>`).join('');
     const spaces = BUYD.spaces(s.rooms, r.facts, p.spaces, []), fill = (r.sug && r.sug.fill) || {};
@@ -4000,10 +4024,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       return `<details class="bd-do" data-bddo="${esc(b.id)}"${V.open.has('do:' + b.id) || chosen.length === 1 ? ' open' : ''}><summary><strong translate="no">${esc(nm)}</strong> <span class="small">${done ? done + ' written' : 'none yet'}</span></summary>${left.length && !pr ? `<button class="btn ghost" type="button" data-bda="fillall" data-id="${esc(b.id)}">Use all ${left.length} suggested</button>` : ''}
         ${L.map((x, i) => { const u = (b.uses || []).find(z => z.space.toLowerCase() === x.toLowerCase()), g = !pr && left.find(z => z.space.toLowerCase() === x.toLowerCase()); return `<label class="f" for="bdU${esc(b.id.slice(0, 8))}${i}">${esc(x)}<span class="ord-vh"> for ${esc(nm)}</span></label><textarea id="bdU${esc(b.id.slice(0, 8))}${i}" class="bd-grow" rows="1" maxlength="${BUYD.LIMITS.use}" data-bduse="${esc(x)}" data-id="${esc(b.id)}">${esc(u ? u.use : '')}</textarea>${g ? `<div class="bd-sug"><p>${esc(g.use)}</p><button class="btn link" type="button" data-bda="fill" data-id="${esc(b.id)}" data-space="${esc(g.space)}" aria-label="Use the suggestion for ${esc(x)}">Use this</button></div>` : ''}`; }).join('')}</details>`; };
     const ranked = buyRanked(d);
-    V.host.innerHTML = `${pr ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}
+    const head = V.o.inline ? '<h2 tabindex="-1" id="bdH1">Buyers</h2>' : `${pr ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}
       <div class="bd-top"><h1 tabindex="-1" id="bdH1">Buyer development</h1>${V.o.over ? '<button class="btn primary" type="button" data-bda="close" id="bdClose">Done</button>' : ''}</div>
-      <p class="lede" translate="no">${esc(s.address || '')}</p>
-      <div class="bd-bar no-print"><span id="bdState" class="bd-state" role="status" aria-live="polite"></span><button class="btn link" type="button" id="bdRetry" data-bda="retry" hidden>Try again</button><button class="btn ghost" type="button" data-bda="present" id="bdPresent" aria-pressed="${pr}">${pr ? 'Back to my view' : 'Show it to the seller'}</button></div>
+      <p class="lede" translate="no">${esc(s.address || '')}</p>`;
+    V.host.innerHTML = `${head}
+      <div class="bd-bar no-print"><span id="bdState" class="bd-state" role="status" aria-live="polite"></span><button class="btn link" type="button" id="bdRetry" data-bda="retry" hidden>Try again</button>${V.o.inline ? '' : `<button class="btn ghost" type="button" data-bda="present" id="bdPresent" aria-pressed="${pr}">${pr ? 'Back to my view' : 'Show it to the seller'}</button>`}</div>
       ${clash}${wclash}
       <div class="pfolds bd-steps">
       ${step('why', 1, 'Why we do this', `<h2 class="bd-story-h">${esc(BUYD.STORY_TITLE)}</h2><p id="bdStory">${esc(BUYD.STORY)}</p><p class="small" id="bdStoryNote">${esc(BUYD.STORY_NOTE)}</p>`)}
@@ -4029,10 +4054,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${step('camp', 8, 'For the campaign', `${!pr && !BUY_LISTS.some(([k]) => (sum[k] || []).length) ? '<p class="small">"Draft from the above" in the summary fills these too.</p>' : ''}${BUY_LISTS.map(([k, l, h]) => buyArea('bdL' + k, l, V.raw[k] != null ? V.raw[k] : p[k].join('\n'), { rows: 3, max: 6000, attr: `data-bdl="${k}"`, note: k, opt: `(${h.charAt(0).toLowerCase() + h.slice(1)})` }) + (!pr && (sum[k] || []).length ? buySug(k, l, sum[k]) : '')).join('')}`)}
       </div>`;
     V.drawn = true; buyPaint();
-    if (V.o.over) V.host.parentElement.scrollTop = y; else window.scrollTo(0, y);
+    if (W) W.scrollTop = y; else window.scrollTo(0, y);
     if (was) { const e = document.getElementById(was.id); if (e && V.host.contains(e) && e.getClientRects().length) { const flat1 = x => String(x || '').replace(/\s+/g, ' ').trim(); if (was.id === 'bdSpace' || flat1(e.value) === flat1(was.v)) e.value = was.v;   // half a word, or the space after one
       e.focus({ preventScroll: true }); try { if (was.a != null) e.setSelectionRange(was.a, was.b); } catch (_) { }
-      const by = e.getBoundingClientRect().top - was.top; if (V.o.over) V.host.parentElement.scrollTop += by; else window.scrollBy(0, by); if (V.host.querySelector('#bdClash, [data-bdwclash]')) toastOnly('There\'s something to settle at the top of this page, when you\'re ready.'); } }
+      const by = e.getBoundingClientRect().top - was.top; if (W) W.scrollTop += by; else window.scrollBy(0, by); if (V.host.querySelector('#bdClash, [data-bdwclash]')) toastOnly('There\'s something to settle at the top of this page, when you\'re ready.'); } }
     const order = (box, set) => { if (box && box.children.length > 1) DRAGORD.attach(box, { item: '[data-ord]', onPreview: els => els.forEach((e, i) => { const n = e.querySelector('.ord-n'); if (n) n.textContent = i + 1; }), onOrder: ids => { buyEdit(pid, set(ids)); buyDraw(); } }); };
     order(V.host.querySelector('#bdCards'), ids => x => ids.forEach((id, i) => BUYD.setBuyer(x, id, { position: i }))); order(V.host.querySelector('#bdPrem'), ids => x => ids.forEach((id, i) => BUYD.setBuyer(x, id, { premium: i + 1 })));
     if (focus) { const e = V.host.querySelector(focus); if (e && !e.disabled) e.focus({ preventScroll: true }); }
@@ -4041,7 +4066,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const BUY_PARTS = { summary: 'the summary', headline: 'the headline', ad_line: 'the ad line', vision: 'the shared vision', shots: 'the shot list', tips: 'the tips', targets: 'who to target', spaces: 'the spaces', private_note: 'your private note' };
   // what both devices changed: his would replace the other's, so it is named here with the other's words, before he chooses
   function buyClashes(r, pr) {
-    const C = { name: 'name', who: 'who they are', why: 'why this home', note: 'private note', premium_why: 'why they\'d pay more' }, all = BUYD.mergeOf(r).clashes, L = all.filter(c => !pr || !['private_note', 'buyer_note'].includes(c.part)), more = all.length > L.length ? '<p class="small">Something else changed on both too. Tap "Back to my view" to see it before you choose.</p>' : '';
+    const C = { name: 'name', who: 'who they are', why: 'why this home', note: 'private note', premium_why: 'why they\'d pay more' }, all = BUYD.mergeOf(r).clashes, L = all.filter(c => !pr || !['private_note', 'buyer_note'].includes(c.part)), more = all.length > L.length ? `<p class="small">Something else changed on both too. ${BUY.cur && BUY.cur.o.inline ? 'Open buyer development from the property file' : 'Tap "Back to my view"'} to see it before you choose.</p>` : '';
     const line = c => { if (c.part === 'back') return `${c.name} was taken off there. Keeping your changes puts them back.`; if (c.part === 'off') return `You took ${c.name} off here, and they were changed there. Keeping your changes leaves them off.`;
       if (c.part === 'agreed_mine') return `The shared vision you ticked as agreed was changed there${c.text ? ` to: "${c.text}"` : ''}. Your tick was for the old line, so it won't count for this one.`; if (c.part === 'agreed_there') return `"Agreed together" was ticked there${c.text ? ` for: "${c.text}"` : ''}. Keeping your changes takes that tick off.`;
       const what = BUY_PARTS[c.part] || `${c.name}, ${c.part.startsWith('use:') ? c.part.slice(4) : C[c.part.slice(6)]}`; return `${what.charAt(0).toUpperCase() + what.slice(1)}. ${c.text ? `There it says: "${c.text}"` : 'There it was cleared.'}`; };
@@ -4129,16 +4154,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!okId(pid)) return PORTAL ? viewPortalMissing() : viewAgentHome();
     main().innerHTML = '<div class="view-pad bd-page" id="bdPage"></div>'; top(); await buyMount($('#bdPage'), pid, {});
   }
-  // the same thing full screen over the page he is on (the appraisal), closing back to the same place. Back closes it too
-  function buyOver(pid, o) {
-    if ($('#bdOver') || !okId(pid)) return; const from = document.activeElement, W = document.createElement('div'); W.id = 'bdOver'; W.className = 'bd-over'; W.setAttribute('role', 'dialog'); W.setAttribute('aria-modal', 'true'); W.setAttribute('aria-label', 'Buyer development');
-    W.innerHTML = '<div class="view-pad bd-page" id="bdPage"></div>'; const kids = [...document.body.children].filter(x => !['SCRIPT', 'STYLE'].includes(x.tagName) && !x.inert && x.id !== 'toast'); kids.forEach(x => { x.inert = true; }); document.body.appendChild(W); document.documentElement.classList.add('bd-lock');
+  // a page full screen over the one he is on, closing back to the same place. Back and Escape close it too. o: { id, label, html, mount(host, close, W),
+  // shut() } (085 for buyer development; 098 for Your campaign and his read while presenting: one at a time)
+  function pageOver(o) {
+    if ($('.bd-over')) return; const from = document.activeElement, W = document.createElement('div'); W.id = o.id; W.className = 'bd-over'; W.setAttribute('role', 'dialog'); W.setAttribute('aria-modal', 'true'); W.setAttribute('aria-label', o.label);
+    W.innerHTML = o.html; const kids = [...document.body.children].filter(x => !['SCRIPT', 'STYLE'].includes(x.tagName) && !x.inert && x.id !== 'toast'); kids.forEach(x => { x.inert = true; }); document.body.appendChild(W); document.documentElement.classList.add('bd-lock');
     let shut = false; const back = () => { if (!shut) finish(); };
-    const finish = async () => { shut = true; window.removeEventListener('popstate', back); W.remove(); kids.forEach(x => { x.inert = false; }); document.documentElement.classList.remove('bd-lock'); if (BUY.cur && BUY.cur.host === W.firstElementChild) BUY.cur = null; if (from && from.isConnected) from.focus({ preventScroll: true }); await buyFlush(pid, true); if (o.onClose) o.onClose(); };
+    const finish = async () => { shut = true; window.removeEventListener('popstate', back); W.remove(); kids.forEach(x => { x.inert = false; }); document.documentElement.classList.remove('bd-lock'); if (from && from.isConnected) from.focus({ preventScroll: true }); if (o.shut) await o.shut(); };
     try { history.pushState({ portal: CUR, bd: 1 }, '', location.href); } catch (_) { } window.addEventListener('popstate', back);
     let going = false; const close = () => { if (shut || going) return; if (history.state && history.state.bd) { going = true; history.back(); } else finish(); };   // a second tap on Done goes back no further
     W.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented && !DRAGORD.dragging()) { e.preventDefault(); close(); } });
-    const host = W.firstElementChild; buyMount(host, pid, { over: true, present: !!o.present, close }).then(() => { const h = host.querySelector('h1'); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } });
+    const host = W.firstElementChild; Promise.resolve(o.mount(host, close, W)).then(() => { const h = host.querySelector('h1'); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } });
+  }
+  function buyOver(pid, o) {
+    if (!okId(pid)) return; pageOver({ id: 'bdOver', label: 'Buyer development', html: '<div class="view-pad bd-page" id="bdPage"></div>', mount: (host, close) => buyMount(host, pid, { over: true, present: !!o.present, close }),
+      shut: async () => { BUY.cur = null; await buyFlush(pid, true); if (o.onClose) o.onClose(); } });
   }
   const buyRead1 = async pid => { const { data, error } = await bgRpc('agent_buyers_get', { p_property: pid }); if (error || !data) throw error || new Error('Not read'); return data; };
   // one line for the property file: what the plan says so far
@@ -4174,6 +4204,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (g) out.push({ what: `${g.back ? 'Back to' : 'Move to'} ${TLC.name(g.to)}?`, where: b.address || 'Property', sub: g.words || '', tlSug: b.timeline_id, go,
         acts: [{ label: g.back ? 'Move back' : 'Move', primary: true, said: `Moved to ${TLC.name(g.to)}.`, run: async () => { const { error } = await sb.rpc('agent_timeline_move', { p_timeline: b.timeline_id, p_to: g.to, p_reason: g.back ? (g.reason || 'withdrawn') : null, p_sign: g.sign }); if (error) throw error; } },
           { label: 'Not yet', said: 'Hidden until something new happens.', run: async () => { const { error } = await sb.rpc('agent_timeline_snooze', { p_timeline: b.timeline_id, p_sign: g.sign }); if (error) throw error; } }] });
+      // 098: someone was taken off the file, so the calendar link everyone had was changed
+      if (b.link_off_at) out.push({ what: 'Give the sellers the new calendar link', where: b.address || 'Property', sub: 'Someone was taken off the file, so the old link was stopped.', hot: true, tlLink: b.timeline_id, go: () => cpGo(b.property_id, 'programme'),
+        done: async () => { const { error } = await sb.rpc('agent_campaign_calendar_told', { p_timeline: b.timeline_id }); if (error) throw error; } });
       (b.comments || []).filter(c => okId(c.id)).forEach(c => out.push({ what: `Comment from ${c.name}`, where: b.address || 'Property', sub: `${c.stage ? 'About ' + (TLC.SELLER_NAMES[c.stage] || '') + ': ' : ''}${String(c.words || '').slice(0, 140)}${String(c.words || '').length > 140 ? '...' : ''}`, hot: true, tlComment: c.id, go,
         done: async () => { const { error } = await sb.rpc('agent_timeline_comments_seen', { p_ids: [c.id] }); if (error) throw error; } }));
     });
@@ -4195,7 +4228,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const TL_VSAYS = 'Dates that say "around" are our best guess for now, and firm up as we go. Offers can\'t be promised, so they never have a date.';
   const tlSellerGantt = v => TLC.gantt.html({ stages: v.stages.map(s => ({ stage: s.stage, starts_on: s.starts_on, ends_on: s.ends_on, start_confirmed: s.start_confirmed, end_confirmed: s.end_confirmed })), current: tlSellerAt(v), today: v.today, target_kind: 'none', target_date: null, open_ended: false, editable: false, labels: Object.assign({}, TLC.SELLER_NAMES, { 5: 'Campaign' }), only: v.stages.map(s => +s.stage), quiet: true });   // a short label that fits at 390 px; no month axis when all are ghosts
   const tlMethodLine = m => { const M = TLC.METHODS[m.method] || { name: m.method }; if (M.ult && m.finish_at) return `${M.finish}: ${TLC.fmt(TLC.dayOf(m.finish_at))}, ${TLC.timeOf(m.finish_at)}`; return M.long || M.name; };
-  const tlSellerMethods = v => (v.methods || []).map(m => (m.ended_on && !(m.finish_at && TLC.dayOf(m.finish_at) <= m.ended_on) ? esc((TLC.METHODS[m.method] || { name: m.method }).name) + ' (ended ' + esc(TLC.short(m.ended_on)) + ')' : esc(tlMethodLine(m)) + (m.ended_on ? ' (ended)' : '')) + (m.pause_until ? ', back on the market ' + esc(TLC.fmt(m.pause_until)) : '')).join('<br>');
+  // once: a step in the list already says the finish and its time, so only the method's name
+  const tlSellerMethods = (v, once) => (v.methods || []).map(m => (once && (TLC.finishStep(v, m) || {}).at_time ? 'Sale method: ' + esc(TLC.METHODS[m.method].name) : m.ended_on && !(m.finish_at && TLC.dayOf(m.finish_at) <= m.ended_on) ? esc((TLC.METHODS[m.method] || { name: m.method }).name) + ' (ended ' + esc(TLC.short(m.ended_on)) + ')' : esc(tlMethodLine(m)) + (m.ended_on ? ' (ended)' : '')) + (m.pause_until ? ', back on the market ' + esc(TLC.fmt(m.pause_until)) : '')).join('<br>');
   const tlSellerSteps = steps => steps.length ? `<ul class="tl-vsteps">${steps.map(x => `<li class="${x.done ? 'done' : ''}"><span>${x.done ? '✓ ' : ''}${esc(x.title)}</span>${x.on_date ? ` <span class="small">${esc(TLC.fmt(x.on_date))}${x.at_time ? ', ' + esc(x.at_time) : ''}</span>` : ''}</li>`).join('')}</ul>` : '<p class="small">Nothing listed for this part yet.</p>';
   /* 075: Show the campaign (properties/<id>/timeline/show): a clean page for Tim to go through with the sellers in the room. Drawn only from
      agent_timeline_show, the answer the sellers' own page reads, so there is nothing private in it. Done goes back to the page it came from */
@@ -4228,14 +4262,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#twDone').addEventListener('click', done);
     window.scrollTo({ top: 0 }); $('h1', host).focus({ preventScroll: true });
   }
+  // a seller's comment, on their timeline or their campaign, and the email that tells Tim. Returns why it wasn't sent, or ''
+  async function tlSay(pid, stage, words) {
+    let r; try { r = await sb.rpc('vendor_timeline_comment', { p_property: pid, p_stage: stage, p_words: words }); } catch (x) { r = { error: x }; }
+    if (r.error || !r.data) return netErr(r.error) ? 'Not sent. Check you have signal, then try again.' : 'Not sent: ' + ((r.error && r.error.message) || 'try again.');
+    if (okId(r.data.message_id)) { try { await sb.functions.invoke('notify', { body: { type: 'contact', message_id: r.data.message_id } }); } catch (_) { } } return '';
+  }
   async function viewVendorTimeline(pid) {
     JCTX.pid = null; JVIEW = {}; header('Your timeline', '', 0); actions(false);
     main().innerHTML = '<div class="loading">Loading...</div>';
     let v = null; try { const { data, error } = await sb.rpc('vendor_timeline_read', { p_property: pid }); if (!error && data) v = data; } catch (_) { }
     if (!v) { main().innerHTML = `<div class="login-card" id="tvMissing"><h1>Your timeline</h1><p class="lede">There's no timeline here for ${esc(SESSION.user.email)}. If Tim sent you the link, check he has the right email address for you.</p><p class="small">Call or text Tim on <strong>027 562 7207</strong>.</p></div>`; return; }
     const names = TLC.SELLER_NAMES, runs = v.methods || [];
-    const items = []; v.stages.forEach(s => (s.steps || []).forEach(x => { if (x.on_date) items.push({ title: x.title, on_date: x.on_date, at_time: x.at_time }); }));
-    runs.forEach(m => { const M = TLC.METHODS[m.method] || {}; if (M.ult && m.finish_at && !m.ended_on) items.push({ title: M.finish, on_date: TLC.dayOf(m.finish_at), at_time: TLC.timeOf(m.finish_at) }); });
+    const items = TLC.calItems(v);
     main().innerHTML = `<div class="view-pad tl-vpage" id="tvPage"><h1>Your timeline</h1><p class="lede">${nt(v.address || 'Your home')}</p>
       <p class="small">${TL_VSAYS}</p>
       <div class="card tight tl-vg">${tlSellerGantt(v)}</div>
@@ -4252,10 +4291,290 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#tvIcs').addEventListener('click', () => { const txt = TLC.ics({ address: v.address, uid: 'timeline-' + pid, items }); const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([txt], { type: 'text/calendar' })); a.download = 'your-timeline.ics'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); });
     $('#tvSend').addEventListener('click', async e => { const b = e.currentTarget, w = $('#tvWords').value.trim(); if (!w) return atBtn(b, 'Write your comment first.', 'err');
-      b.disabled = true; let r; try { r = await sb.rpc('vendor_timeline_comment', { p_property: pid, p_stage: $('#tvStage').value ? +$('#tvStage').value : null, p_words: w }); } catch (x) { r = { error: x }; } b.disabled = false;
-      if (r.error || !r.data) return atBtn(b, netErr(r.error) ? 'Not sent. Check you have signal, then try again.' : 'Not sent: ' + ((r.error && r.error.message) || 'try again.'), 'err');
-      if (okId(r.data.message_id)) { try { await sb.functions.invoke('notify', { body: { type: 'contact', message_id: r.data.message_id } }); } catch (_) { } }
+      b.disabled = true; const m = await tlSay(pid, $('#tvStage').value ? +$('#tvStage').value : null, w); b.disabled = false; if (m) return atBtn(b, m, 'err');
       $('#tvWords').value = ''; atBtn(b, 'Sent. Tim will see it.', 'ok'); });
+    top();
+  }
+
+  /* ── 098: Your campaign (CAMPAIGN-PAGE-PLAN.md section 3): one page for one property, in four parts. It keeps no dates, buyers or prices of its
+     own: the Calendar and the Programme are the timeline's, Buyers is buyer development, and the package has the agreement's own shape. With
+     o.present the sellers are beside him, over the page he was on: nothing that is only his is drawn at all, and there is no way to it from there.
+     Presenting, only the answers of whoever is answering (o.who), or ones they gave together, are used: never what one owner said alone */
+  const CP_STEPS = [['calendar', 'Calendar'], ['buyers', 'Buyers'], ['package', 'Marketing package'], ['programme', 'Programme']];
+  let CP = null;   // the one open: { pid, host, o, at, T, L, V, said, ap, ags, plan, undo }
+  const CP_PK = {};   // the package being chosen, by property, held until it is saved whatever page he is on: { tid, pkg, was, wait, bad, stale, held, run, again }
+  const cpGo = (pid, step) => PORTAL ? portalNav(`properties/${pid}/campaign${step ? '/' + step : ''}`) : viewCampaign(pid, step);
+  async function viewCampaign(pid, step) {
+    header('Your campaign', '', 0); actions(false); document.body.classList.remove('apv-present');
+    if (!IS_AGENT || !okId(pid)) return PORTAL ? viewPortalMissing() : viewVendorHome();
+    main().innerHTML = '<div class="view-pad cp-page" id="cpPage"></div>'; top(); await cpMount($('#cpPage'), pid, { step });
+  }
+  // the same page over another, with the sellers beside him
+  const cpOver = (pid, step, shut, who) => pageOver({ id: 'cpOver', label: 'Your campaign', html: '<div class="view-pad cp-page" id="cpPage"></div>',
+    mount: (host, close, W) => cpMount(host, pid, { over: true, present: true, who, step, close, scroll: W }), shut: async () => { const C = CP; CP = null; cpLeaveBuyers(pid);
+      if (!(await cpSaved(pid))) toast('The marketing package hasn\'t saved. Open Your campaign to save it.', 'err'); if (shut) await shut(C); } });
+  // everything chosen for the package is saved: waits for one on its way, and tries again one that didn't go
+  const cpSaved = async pid => { const K = CP_PK[pid]; return !K || !K.wait || (await cpSave(K)); };
+  async function cpRead(C) {
+    const q = async p => { const { data, error } = await p; if (error) throw error; return data; }, pid = C.pid;
+    const [T, L, ps, said, avs, ags, V, pri, pp] = await Promise.all([q(sb.rpc('agent_timeline_get', { p_property: pid })), q(sb.from('timeline_templates').select('*').order('position')),
+      q(sb.from('properties').select('id,address,cycle_at').eq('id', pid)), q(sb.from('qa_answers').select('question_key,value,answered_at,source_ref').eq('source', 'appraisal_priorities').eq('property_id', pid).in('question_key', ['pri_date', 'pri_ready'])),
+      q(sb.from('appraisal_views').select('id,setup,fields,updated_at').eq('property_id', pid).order('updated_at', { ascending: false })), q(sb.from('agreements').select('id,status,created_at').eq('property_id', pid)),
+      q(sb.rpc('agent_campaign_show', { p_property: pid })), q(sb.from('appraisal_priorities').select('id,email,together,members').eq('property_id', pid)), q(sb.from('property_people').select('email,legal_name,pref_name,role').eq('property_id', pid).order('position'))]);
+    const cy = ((ps || [])[0] || {}).cycle_at || '', round = (x, k) => !cy || String(x[k] || '') >= cy;   // this round of owners only
+    C.T = T; C.L = L || []; C.V = V || {}; C.said = cpWhose(C, (said || []).filter(x => round(x, 'answered_at')), pri || [], pp || []); C.ap = (avs || []).filter(x => round(x, 'updated_at'))[0] || null; C.ags = (ags || []).filter(x => round(x, 'created_at') && !['ended', 'cancelled'].includes(x.status));
+  }
+  // each answer with whose it is, for his own page to name. Presenting: only the ones whoever is answering gave, or gave with the others; with
+  // nobody chosen (or all of them together), only what every owner on the file gave together, or the one owner's own when there is only one
+  function cpWhose(C, said, pri, pp) {
+    const lc = x => String(x || '').trim().toLowerCase(), own = pp.filter(x => (x.role || 'owner') !== 'former'), ems = [...new Set(own.map(x => lc(x.email)).filter(Boolean))], gone = pp.filter(x => x.role === 'former' && !ems.includes(lc(x.email))).map(x => lc(x.email));
+    const all0 = pp.map(x => lc(x.email)), name = em => { const x = pp.find(y => lc(y.email) === em); return x ? String(x.pref_name || '').trim() || String(x.legal_name || '').trim() || em : em; };
+    const all = said.map(x => { const r = pri.find(y => y.id === x.source_ref); return r ? Object.assign({}, x, { by: r.together ? null : lc(r.email), with: r.together ? (r.members || []).map(lc) : [], who: r.together ? andList((r.members || []).map(lc).sort((a, b) => all0.indexOf(a) - all0.indexOf(b)).map(name)) : name(lc(r.email)) }) : null; }).filter(x => x && !gone.includes(x.by));
+    if (!C.o.present) return all; const w = lc(C.o.who), one = w && w !== 'together' ? w : own.length === 1 ? ems[0] : null;
+    return all.filter(x => x.by ? x.by === one : one ? x.with.includes(one) : ems.length > 0 && ems.every(e => x.with.includes(e)));
+  }
+  async function cpMount(host, pid, o) {
+    const C = CP = { pid, host, o, at: CP_STEPS.some(s => s[0] === o.step) ? o.step : 'calendar', undo: null, plan: null };
+    host.dataset.nodirty = '1'; host.innerHTML = '<div class="loading">Loading...</div>'; let bad = null; const K0 = CP_PK[pid]; if (K0 && K0.run) await K0.run;
+    try { await cpRead(C); } catch (e) { bad = e || new Error(''); }
+    if (CP !== C || !host.isConnected) return;
+    if (bad || !C.T) { host.innerHTML = `<div id="cpMissing"><h1 tabindex="-1">Your campaign</h1><p class="lede">${bad ? (netErr(bad) ? 'This needs signal. Try again when you have it.' : 'This didn\'t open: ' + esc(bad.message || 'try again.')) : 'This home has no timeline yet. One starts by itself when it is a lead, an appraisal or a property file.'}</p><div class="toolbar">${bad ? '<button class="btn primary" type="button" id="cpAgain">Try again</button>' : ''}${o.over ? '<button class="btn ghost" type="button" id="cpShut">Close</button>' : ''}</div></div>`;
+      const a = host.querySelector('#cpAgain'), s = host.querySelector('#cpShut'); if (a) a.addEventListener('click', () => cpMount(host, pid, o)); if (s) s.addEventListener('click', () => o.close()); return; }
+    { const K = CP_PK[pid]; if (K && (!K.wait || K.tid !== C.T.timeline.id)) delete CP_PK[pid]; }   // read again from what is saved, unless something chosen here hasn't been
+    barSet(pid, C.T); cpDraw(); if (o.over) { const h = host.querySelector('#cpH1'); if (h) h.focus({ preventScroll: true }); }
+  }
+  function cpDraw(focus) {
+    const C = CP; if (!C || !C.host.isConnected) return; const pr = C.o.present, i = CP_STEPS.findIndex(s => s[0] === C.at), next = CP_STEPS[i + 1];
+    C.host.innerHTML = `${pr ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}
+      <div class="bd-top no-print"><h1 tabindex="-1" id="cpH1">Your campaign</h1>${C.o.over ? '<button class="btn primary" type="button" id="cpDone">Done</button>' : ''}</div>
+      <p class="lede no-print">${nt(C.T.address || 'Your home')}</p>
+      <nav class="cp-nav no-print" aria-label="The parts of your campaign">${CP_STEPS.map(([k, t]) => `<button type="button" data-cpstep="${k}"${k === C.at ? ' aria-current="step"' : ''}>${t}</button>`).join('')}</nav>
+      ${pr ? '' : cpLinkHTML(C)}<div id="cpBody"></div>
+      <div class="toolbar cp-foot no-print">${next ? `<button class="btn primary" type="button" data-cpstep="${next[0]}">Next: ${next[1]}</button>` : ''}${pr ? '' : '<button class="btn ghost" type="button" id="cpShow">Show it to the sellers</button>'}</div>`;
+    const q = s => C.host.querySelector(s), d = q('#cpDone'), sh = q('#cpShow');
+    C.host.querySelectorAll('[data-cpstep]').forEach(b => b.addEventListener('click', () => cpStep(b.dataset.cpstep)));
+    if (d) d.addEventListener('click', () => C.o.close());
+    // over this page, which is emptied meanwhile: nothing of his is anywhere behind it
+    // with what he has chosen saved first: what they are shown is read from what is saved
+    if (sh) sh.addEventListener('click', () => tlOnce(sh, async () => { const pid = C.pid, host = C.host, K = CP_PK[pid];
+      if (K && K.wait) { atBtn(sh, 'Saving the package first...', 'busy'); const good = await cpSaved(pid); if (CP !== C || !host.isConnected) return;
+        if (!good) { if (C.at !== 'package') cpStep('package'); const b = host.querySelector('#cpShow'); return atBtn(b, K.stale !== undefined ? 'Choose which package to keep first. It\'s at the top.' : 'Not shown: your last change to the package hasn\'t saved. ' + (K.bad || '').replace(/^Not saved: /, ''), 'err'); } }
+      await cpLeaveBuyers(pid); if (CP !== C || !host.isConnected) return;
+      host.replaceChildren(); cpOver(pid, C.at, X => { if (host.isConnected) return cpMount(host, pid, { step: (X || C).at }).then(() => { const b = host.querySelector('#cpShow'); if (b) b.focus({ preventScroll: true }); }); }); }));
+    const told = q('#cpTold'), lk = q('#cpLinkGo'); if (lk) lk.addEventListener('click', () => cpStep('programme'));
+    if (told) told.addEventListener('click', () => tlOnce(told, async () => { if (!(await tlCall(told, 'agent_campaign_calendar_told', { p_timeline: C.T.timeline.id }))) return; C.V.tim.link_off_at = null; const n = C.host.querySelector('#cpLinkOff'); if (n) n.remove(); }));
+    ({ calendar: cpCalendar, buyers: cpBuyers, package: cpPackage, programme: cpProgramme })[C.at](C, q('#cpBody'));
+    if (focus) { const e = q(focus); if (e) e.focus({ preventScroll: true }); }
+  }
+  // only on his own page: the link changed because someone was taken off the file (098 campaign_person_off)
+  const cpTim = C => (C.V && C.V.tim) || {};
+  const cpLinkHTML = C => cpTim(C).link_off_at ? `<section class="card cp-warn no-print" id="cpLinkOff"><p><strong>Give the sellers the new calendar link.</strong> Someone was taken off this file on ${esc(fmtDT(cpTim(C).link_off_at))}, so the link everyone had was stopped. The others can add the new one from their page, or you can copy it from the Programme.</p><div class="toolbar">${C.at === 'programme' ? '' : '<button class="btn ghost" type="button" id="cpLinkGo">Open the Programme</button>'}<button class="btn ghost" type="button" id="cpTold">I've told them</button></div></section>` : '';
+  const cpLeaveBuyers = pid => { if (BUY.cur && BUY.cur.o.inline) BUY.cur = null; return buyFlush(pid, true); };
+  function cpStep(k) {
+    const C = CP; if (!C || C.at === k) return; const was = C.at; C.at = k; C.undo = null; if (was === 'buyers') cpLeaveBuyers(C.pid);
+    if (!C.o.over && PORTAL) setAddr(`properties/${C.pid}/campaign/${k}`, 'replace');
+    cpDraw(); if (C.o.scroll) C.o.scroll.scrollTop = 0; else window.scrollTo(0, 0); const h = C.host.querySelector('#cpBody h2'); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
+  }
+
+  /* Calendar: works back from the date they gave (TLC.planBack), with one picker for each part from his own templates */
+  const CP_METHOD = { deadline: 'deadline', tender: 'tender', auction: 'auction', negotiation: 'negotiation' };   // the appraisal's method, by the timeline's names
+  function cpMethod(C) { const run = TLC.method(C.T), k = run ? run.method : CP_METHOD[((C.ap || {}).setup || {}).method] || null; return k ? { key: k, from: run ? 'timeline' : 'appraisal', name: (TLC.METHODS[k] || {}).name || k } : null; }
+  function cpPlan(C) {   // what the timeline would become: { rows, listBy, spare, past, same }
+    const T = C.T, tl = T.timeline, theirs = CPN.theirDates(C.said.filter(x => x.question_key === 'pri_date').map(x => ({ value: x.value, at: x.answered_at, who: x.who, with: x.with }))), set = tl.target_kind !== 'none' && tl.target_date;
+    const p = C.plan ||= { kind: set ? tl.target_kind : 'settled', date: set ? tl.target_date : theirs.length ? theirs[0].date : '' }; p.theirs = theirs;
+    if (!TLC.ok(p.date)) return null; if (p.date < T.today) return { past: true, rows: [] };
+    const P = TLC.planBack({ kind: p.kind, date: p.date, lengths: CPN.lengths(T, C.L), stages: T.stages, current: +tl.stage, today: T.today });
+    return Object.assign(P, { same: tl.target_kind === p.kind && tl.target_date === p.date && P.rows.every(r => { const w = TLC.row(T, r.stage); return (w.starts_on || null) === (r.starts_on || null) && (w.ends_on || null) === (r.ends_on || null); }) });
+  }
+  function cpCalendar(C, body) {
+    const T = C.T, cur = +T.timeline.stage, pr = C.o.present; cpPlan(C); const p = C.plan, m = cpMethod(C), gone = { prep: cur > 4, photos: cur > 4, market: cur > 5, settle: cur > 8 };
+    const mkt = CPN.templates(C.L, 'market'), sug = m && !CPN.on(T, C.L, 'market') && !gone.market ? mkt.find(g => (g.method || {}).method === m.key) : null;
+    body.innerHTML = `<section class="card"><h2>Calendar</h2>
+        <fieldset class="cp-when"><legend>Working back from</legend><div class="chip-row">${[['settled', 'Settled and moved'], ['sold', 'Sold']].map(([k, t]) => `<label class="chip"><input type="radio" name="cpK" value="${k}"${p.kind === k ? ' checked' : ''}>${t}</label>`).join('')}</div>
+          <label class="f" for="cpDate">${pr ? 'Your date' : 'Their date'}</label><input type="date" id="cpDate" value="${esc(p.date)}"></fieldset><div id="cpTheir"></div>
+        <div class="cp-picks">${CPN.PARTS.map(x => { const L = CPN.templates(C.L, x.key), on = CPN.on(T, C.L, x.key), all = on && !L.includes(on) ? [on].concat(L) : L;
+          return `<div><label class="f" for="cpP-${x.key}">${x.name}</label><select id="cpP-${x.key}" data-cppart="${x.key}"${gone[x.key] ? ' disabled' : ''}><option value="">${on ? 'None' : 'Choose one'}</option>${all.map(g => `<option value="${esc(g.key)}"${on === g ? ' selected' : ''}>${esc(CPN.label(g))}</option>`).join('')}</select>${gone[x.key] ? '<p class="small">This part is behind you now.</p>' : on && on.blurb ? `<p class="small">${esc(on.blurb)}</p>` : ''}</div>`; }).join('')}</div>
+        ${sug ? `<p class="small" id="cpSug">${m.from === 'appraisal' ? 'The appraisal recommends' : 'The timeline has'} ${esc(m.name.toLowerCase())}. <button class="btn link" type="button" data-cpuse="${esc(sug.key)}">Use ${esc(CPN.label(sug))}</button></p>` : ''}
+        <p class="small" id="cpUndoP"${C.undo ? '' : ' hidden'}>${C.undo ? esc(C.undo.said) : ''} <button class="btn link" type="button" id="cpUndo">Undo</button></p></section>
+      <section class="card" id="cpPlan" aria-live="polite"></section>
+      ${pr ? '' : `<p class="small no-print">${tlLink(C.pid, '', 'Change a date or a step for this home', 'btn link')}${PORTAL ? ' · ' + plink('settings/timeline', 'Your templates', 'btn link') : ''}</p>`}`;
+    const q = s => body.querySelector(s), again = () => { p.kind = (q('input[name="cpK"]:checked') || {}).value || 'settled'; p.date = q('#cpDate').value; cpPlanDraw(C); };
+    body.querySelectorAll('input[name="cpK"], #cpDate').forEach(x => x.addEventListener('change', again));
+    body.querySelectorAll('[data-cppart]').forEach(s => s.addEventListener('change', () => tlOnce(s, () => cpPart(C, s, s.dataset.cppart, s.value || null, `#cpP-${s.dataset.cppart}`))));
+    const u = q('[data-cpuse]'); if (u) u.addEventListener('click', () => tlOnce(u, () => cpPart(C, u, 'market', u.dataset.cpuse, '#cpP-market')));
+    q('#cpUndo').addEventListener('click', e => { const b = e.currentTarget; tlOnce(b, async () => { const un = C.undo; if (!un) return; if (await un.run(b)) { C.undo = null; if (CP === C && C.at === 'calendar') { cpDraw('#cpDate'); toast('Undone.'); } } }); });
+    cpPlanDraw(C);
+  }
+  function cpPlanDraw(C) {
+    const T = C.T, tl = T.timeline, cur = +tl.stage, p = C.plan, P = cpPlan(C), box = C.host.querySelector('#cpPlan'), th = C.host.querySelector('#cpTheir'), pr = C.o.present; if (!box) return;
+    // his own page names whose date each is; presenting, only their own or a shared one is here at all (cpWhose)
+    th.innerHTML = p.theirs.map((x, i) => x.date === p.date ? `<p class="small">${pr ? 'The date you gave us.' : `The date ${esc(x.who)} gave you${x.together ? ' together' : ''}.`}</p>` : `<p class="small">${pr ? 'You' : esc(x.who)} gave ${pr ? 'us' : 'you'} ${esc(QA.longDay(x.date))}${x.together && !pr ? ' together' : ''}. <button class="btn link" type="button" data-cptheirs="${i}">Work back from that</button></p>`).join('');
+    th.querySelectorAll('[data-cptheirs]').forEach(t => t.addEventListener('click', () => { p.date = p.theirs[+t.dataset.cptheirs].date; const d = C.host.querySelector('#cpDate'); d.value = p.date; cpPlanDraw(C); d.focus({ preventScroll: true }); }));
+    if (!P) { box.innerHTML = `<h2>The plan</h2><p class="small">${pr ? 'Pick your date and we\'ll work back from it.' : 'Pick their date to work back from it.'}</p>`; return; }
+    if (P.past) { box.innerHTML = `<h2>The plan</h2><p id="cpWarn">${esc(QA.longDay(p.date))} has already gone by, so nothing has moved. Pick a date still to come.</p>`; return; }
+    const rows = T.stages.map(s => Object.assign({}, s, P.rows.find(r => r.stage === +s.stage) || {})), tight = P.spare != null && P.spare < 0, need = { 4: 'Preparation', 5: 'On the market', 7: 'Conditions', 8: 'Settlement' };
+    box.innerHTML = `<h2>Working back from ${esc(QA.longDay(p.date))}</h2>
+      ${tight ? `<p id="cpWarn" class="cp-warn"><strong>There isn't enough time.</strong> That is ${-P.spare} day${P.spare === -1 ? '' : 's'} too tight${P.listBy && cur < 4 ? `: preparation would have had to start on ${esc(TLC.fmt(P.listBy))}` : ''}. Pick a later date, or a shorter template.</p>` : P.spare != null ? `<p class="small" id="cpSpare">${P.listBy && cur < 4 ? `Preparation starts on ${esc(TLC.fmt(P.listBy))}. ` : ''}${P.spare === 0 ? 'There are no days to spare.' : `There ${P.spare === 1 ? 'is a day' : `are ${P.spare} days`} to spare before the first part starts.`}</p>` : ''}
+      <ul class="cp-dates">${rows.filter(s => need[s.stage] && s.stage >= cur && (s.starts_on || s.ends_on)).map(s => `<li><strong>${need[s.stage]}</strong><span>${s.starts_on ? esc(TLC.fmt(s.starts_on)) : ''}${s.ends_on ? ` to ${esc(TLC.fmt(s.ends_on))}` : ''}</span></li>`).join('')}</ul>
+      <div class="tl-pv">${TLC.gantt.html({ stages: rows.filter(s => +s.stage >= 3 && +s.stage <= 8), current: cur, today: T.today, target_kind: p.kind, target_date: p.date, open_ended: false, lengths: CPN.lengths(T, C.L), editable: false, only: [3, 4, 5, 6, 7, 8], quiet: true, labels: TLC.SELLER_NAMES })}</div>
+      ${!P.rows.length ? '<p class="small">Everything before that date has already happened.</p>' : P.same ? '<p class="small" id="cpSame">These are the dates on the timeline now.</p>' : `<div class="toolbar"><button class="btn primary" type="button" id="cpUse">Use these dates${tight ? ' anyway' : ''}</button></div><p class="small">Nothing moves until you tap it.</p>`}`;
+    const b = box.querySelector('#cpUse'); if (b) b.addEventListener('click', () => tlOnce(b, () => cpDates(C, b, P)));
+  }
+  // the whole timeline as saved, read again; with no signal just then, what was on the page stays and says so
+  async function cpAgain(C) { try { const { data, error } = await sb.rpc('agent_timeline_get', { p_property: C.pid }); if (error || !data) throw error; C.T = data; barSet(C.pid, data); return true; } catch (_) { toast('Saved, but the page didn\'t read again. Open it again to see the change.', 'err'); return false; } }
+  async function cpPart(C, el, part, key, focus) {
+    const was = CPN.on(C.T, C.L, part), name = CPN.PARTS.find(x => x.key === part).name;
+    const r = await tlCall(el, 'agent_campaign_part', { p_timeline: C.T.timeline.id, p_part: part, p_key: key }); if (!r) { if (el.tagName === 'SELECT') el.value = was ? was.key : ''; return; }
+    await cpAgain(C); if (CP !== C) return; const now = CPN.on(C.T, C.L, part);
+    // the database keeps the timeline as it was before the pick, and puts exactly that back (or nothing, once something else has changed)
+    // of this pick only: one made since on another device is never taken back from here
+    C.undo = !r.undo ? null : { said: `${name}: ${now ? CPN.label(now) : 'none'}.${key && !C.o.present ? tlHere([C.L.find(g => g.key === key)], r.steps) : ''}`, run: async b => { if (!(await tlCall(b, 'agent_campaign_part_undo', { p_timeline: C.T.timeline.id, p_pick: r.undo }))) return false; await cpAgain(C); return true; } }; if (C.at === 'calendar') cpDraw(focus);
+  }
+  async function cpDates(C, b, P) {
+    const tl = C.T.timeline, before = tlBefore(C.T, P.rows), old = { kind: tl.target_kind, date: tl.target_date || null, open_ended: !!tl.open_ended }, p = C.plan, id = tl.id;
+    const put = async (btn, rows, target) => { const r = await tlCall(btn, 'agent_timeline_dates', { p_timeline: id, p_stages: rows, p_target: target }); if (!r) return false; if (r.timeline) { C.T = r; barSet(C.pid, r); } else await cpAgain(C); return true; };
+    if (!(await put(b, P.rows.map(r => ({ stage: r.stage, starts_on: r.starts_on || null, ends_on: r.ends_on || null, shift: r.shift || 0 })), { kind: p.kind, date: p.date, open_ended: false })) || CP !== C) return;
+    C.undo = { said: 'The dates are on the timeline.', run: btn => put(btn, before, old) }; if (C.at === 'calendar') { cpDraw('#cpUndo'); toast('The dates are on the timeline.'); }
+  }
+
+  /* Buyers: buyer development as it is, once the start is within a month or they said they are ready now */
+  function cpBuyers(C, body) {
+    const tim = cpTim(C), pr = C.o.present;
+    // the plan belongs to the home, so an earlier round of owners can have started it: their words are never put in front of these ones
+    if (tim.buyers_before && pr) { body.innerHTML = '<section class="card" id="cpWait"><h2>Buyers</h2><p>We work out together who is likely to buy your home, and how they\'d use it. We haven\'t started that yet.</p></section>'; return; }
+    if (!pr && (tim.buyers_before || tim.buyers_ok)) {
+      body.innerHTML = `<section class="card${tim.buyers_before ? ' cp-warn' : ''}" id="cpBefore"><p>${tim.buyers_before ? `<strong>This buyer plan was started with earlier owners.</strong> It stays with the home, so check it before you use it. These sellers aren't shown it here${tim.shots_held ? `, or its photo shot list (${tim.shots_held} ${tim.shots_held === 1 ? 'shot' : 'shots'}) in the Programme,` : ''} until you say it's right for them. If you present it from Buyer development itself, it is all there.` : 'You said this buyer plan, started with earlier owners, is right for these ones.'}</p><div class="toolbar"><button class="btn ghost" type="button" id="cpBefOk">${tim.buyers_before ? 'It\'s right for these owners' : 'Take that back'}</button></div></section><div id="cpBuyIn"></div>`;
+      const b = body.querySelector('#cpBefOk'), on = !!tim.buyers_before; b.addEventListener('click', () => tlOnce(b, async () => { await cpLeaveBuyers(C.pid); if (!(await tlCall(b, 'agent_campaign_buyers_ok', { p_timeline: C.T.timeline.id, p_on: on }))) return;
+        try { const { data, error } = await sb.rpc('agent_campaign_show', { p_property: C.pid }); if (error || !data) throw error; C.V = data; } catch (_) { Object.assign(tim, { buyers_before: !on, buyers_ok: on }); } if (CP === C && C.at === 'buyers') cpDraw('#cpBefOk'); }));
+      body = body.querySelector('#cpBuyIn');
+    }
+    const T = C.T, P = cpPlan(C), ready = C.said.filter(x => x.question_key === 'pri_ready').sort((a, b) => a.answered_at < b.answered_at ? 1 : -1)[0], start = TLC.row(T, 4).starts_on || (P && P.listBy) || null;
+    const open = () => { body.innerHTML = '<div class="bd-page cp-buy"></div>'; buyMount(body.firstElementChild, C.pid, { inline: true, over: !!C.o.over, present: !!C.o.present, scroll: C.o.scroll, close: C.o.close });
+      if (!pr && isReady && !C.anyway) body.insertAdjacentHTML('afterbegin', `<p class="small no-print" id="cpReady">${esc(ready.who)} told you they're ready now, so this is open.</p>`); };
+    const isReady = !!ready && (ready.value || {}).choice === 'Yes', g = CPN.gate({ start, today: T.today, stage: +T.timeline.stage, ready: isReady, begun: C.anyway || (!tim.buyers_before && buyHasPlan(C.pid)) }); if (g.ok) return open();
+    body.innerHTML = '<div class="loading">Loading...</div>';
+    // begun already, here or on another device (one begun with earlier owners is his to look at, on his own page)
+    buyRead1(C.pid).then(d => !!(d && (d.version || (d.buyers || []).length)), () => false).then(begun => { if (CP !== C || C.at !== 'buyers' || !body.isConnected) return; if (begun) return open();
+      body.innerHTML = `<section class="card" id="cpWait"><h2>Buyers</h2><p>${start ? `Preparation starts on ${esc(TLC.fmt(start))}. We work out who is likely to buy about a month before that, so it's fresh.` : 'We work out who is likely to buy about a month before preparation starts. There\'s no start date yet: the Calendar sets one.'}</p>${C.o.present ? '' : '<div class="toolbar"><button class="btn ghost" type="button" id="cpAnyway">Do it anyway</button></div>'}</section>`;
+      const a = body.querySelector('#cpAnyway'); if (a) a.addEventListener('click', () => { C.anyway = true; open(); }); });
+  }
+  const buyHasPlan = pid => { const r = buyRead(pid); return !!r && (BUYD.pending(r) || !!(r.server && r.server.version)); };
+
+  /* Marketing package: the agreement's own builder and price list, kept once for this home. A new agreement starts from it */
+  function cpPackage(C, body) {
+    const sent = C.ags.some(a => a.status !== 'draft'), r = (((C.ap || {}).fields || {}).ranges || [])[0], k0 = C.T.timeline.campaign_package;
+    const fresh = k => Object.assign({ pkg: null, band: bandFor(r && r.high ? (num(r.low) + num(r.high)) / 2 || num(r.high) : ''), items: {}, extras: [], quoted: {}, override: '' }, JSON.parse(JSON.stringify(k || {})));
+    const K = CP_PK[C.pid] ||= { pid: C.pid, tid: C.T.timeline.id, pkg: fresh(k0), was: k0 || null, wait: false, bad: '', held: cpTim(C).extras_held || [] };
+    body.innerHTML = `<section class="card"><h2>Marketing package</h2><p class="small" id="cpPkgState" role="status"></p><div id="cpPkg"></div></section>${C.o.present ? '' : '<div id="cpHeld"></div>'}
+      ${C.o.present ? '' : `<p class="small" id="cpPkgNote">${sent ? 'An agreement has already been sent or signed. It doesn\'t change with this.' : 'A new agreement for this home starts from this package, and you can still change it there.'}</p>`}`;
+    const ed = () => campaignEditor(body.querySelector('#cpPkg'), K.pkg, () => cpSave(K)); K.take = k => { K.pkg = fresh(k); if (body.isConnected) ed(); }; ed(); cpSay(K); if (K.wait && !K.run && K.stale === undefined) cpSave(K);
+  }
+  const cpHeldHTML = held => held.length ? `<div class="card cp-warn no-print" id="cpHeldX"><p><strong>Held back from the sellers:</strong> ${held.map(x => `"${esc(x)}"`).join(', ')}. ${held.length === 1 ? 'The name reads' : 'The names read'} like a price or a fee, and they never see those here. Change the name in Marketing package and they'll see it.</p></div>` : '';
+  // where the package has got to, on the page if it is open there
+  function cpSay(K) {
+    const C = CP, e = C && C.pid === K.pid && C.host.isConnected && C.at === 'package' ? C.host.querySelector('#cpPkgState') : null; if (!e) return; const btn = (id, t) => ` <button class="btn link" type="button" id="${id}">${t}</button>`, q = i => e.querySelector(i), h = C.host.querySelector('#cpHeld'); if (h) h.innerHTML = cpHeldHTML(K.held || []);
+    e.dataset.kind = K.wait && (K.bad || K.stale !== undefined) ? 'err' : '';
+    if (K.wait && K.stale !== undefined) { e.innerHTML = 'Not saved: this package was changed on another device since you opened it here.' + btn('cpNewer', 'Use the newer one') + btn('cpMine', 'Keep this one');
+      q('#cpNewer').addEventListener('click', () => { const n = K.stale; K.stale = undefined; Object.assign(K, { was: n, wait: false, bad: '' }); if (CP === C) C.T.timeline.campaign_package = n; K.held = []; K.take(n); cpSay(K); cpStill(K); });
+      q('#cpMine').addEventListener('click', () => { K.was = K.stale; K.stale = undefined; cpSave(K); }); return; }
+    e.textContent = K.wait ? K.bad || 'Saving...' : K.was ? 'Saved.' : 'Nothing chosen yet.'; if (K.wait && K.bad) { e.insertAdjacentHTML('beforeend', btn('cpAgainP', 'Try again')); q('#cpAgainP').addEventListener('click', () => cpSave(K)); }
+  }
+  // which of its extras are held back, read again after taking another device's package
+  async function cpStill(K) { try { const { data } = await sb.rpc('agent_campaign_show', { p_property: K.pid }); if (data && data.tim) { K.held = data.tim.extras_held || []; cpSay(K); } } catch (_) { } }
+  // one save at a time; changed again while one was on its way, it goes again after it. Each carries the package as this page last had it
+  // (was), so one saved on another device since is never quietly replaced: he chooses. Gives whether everything is saved
+  function cpSave(K) {
+    K.wait = true; if (K.stale !== undefined) { cpSay(K); return Promise.resolve(false); } K.bad = ''; K.again = true; cpSay(K); if (K.run) return K.run;
+    // sent the way the database keeps it, so one of his own can be known again
+    const shape = P => ({ pkg: P.pkg || null, band: P.band || null, items: P.items || {}, extras: (P.extras || []).map(x => ({ name: (x.name || '').trim(), price: (x.price || '').trim() })), quoted: P.quoted || {}, override: (P.override || '').trim() });
+    const known = P => !P || (!Object.keys(P.items || {}).length && !(P.extras || []).length) ? 'cleared' : SIGN.canon(shape(P));   // one with nothing in it is kept as none
+    return K.run = (async () => { try { while (K.again) { K.again = false; let r; const P = shape(K.pkg), mine = known(P);
+      try { r = await sb.rpc('agent_campaign_package', { p_timeline: K.tid, p_package: P, p_was: K.was }); } catch (e) { r = { error: e }; }
+      if (r.error || !r.data) K.lost = (K.lost || []).concat(mine); else if (!r.data.stale) K.lost = [];
+      // a save of his own that did land, though the answer was lost on the way back: not another device's, so this one goes again on top of it
+      if (!r.error && r.data && r.data.stale && (K.lost || []).includes(known(r.data.package))) { K.was = r.data.package; K.again = true; }
+      else if (!r.error && r.data && r.data.stale) { K.again = false; K.stale = r.data.package; }
+      else if (r.error || !r.data) { if (!K.again) K.bad = netErr(r.error) ? 'Not saved: there\'s no signal. Keep this page open, and try again when you have it.' : 'Not saved: ' + ((r.error && r.error.message) || 'try again.').replace(/\.?$/, '.'); }
+      else { K.was = r.data.package; K.held = r.data.held || []; if (CP && CP.pid === K.pid && CP.T && CP.T.timeline.id === K.tid) CP.T.timeline.campaign_package = r.data.package; if (!K.again) K.wait = false; } }
+    } finally { K.run = null; cpSay(K); } return !K.wait; })();
+  }
+
+  /* Programme: one list by week, drawn from the one answer a seller's own page reads (campaign_seller_view), so nothing hidden, no note and no
+     price can be in it. say(title, stage, id): what a line carries beside it (their comment button), or nothing */
+  // the answer names a Trade Me line only as "tm", so it can't say what the home is thought to be worth; any band's line has the same name
+  const cpPack = p => { if (!p || !HAS_CAT) return null; const items = Object.fromEntries(Object.entries(p.items || {}).map(([k, q]) => [k === 'tm' ? 'tm_mid' : k, q])), cc = computeCampaign({ pkg: p.pkg, band: 'tm_mid', items, extras: (p.extras || []).map(x => ({ name: x.name, price: '' })), quoted: {}, override: '' }); return cc.lines.length ? { title: cc.title, names: cc.lines.map(l => l.name) } : null; };
+  function cpProgHTML(v, say) {
+    const W = CPN.weeks(v, v.shots), first = (W.weeks.find(w => w.week) || {}).week, pk = cpPack(v.package), m = tlSellerMethods(v, true); let n = 0;
+    const shots = L => `<p class="cp-sh">Shot list, from your buyers</p><ul class="cp-shots">${L.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    const line = x => `<li class="${x.done ? 'done' : ''}"><span class="cp-d">${x.on_date ? esc(TLC.fmt(x.on_date)) + (x.at_time ? `<small>${esc(x.at_time)}</small>` : '') : ''}</span><span class="cp-w">${x.done ? '✓ ' : ''}${esc(x.title)}${x.shots ? shots(x.shots) : ''}</span>${say ? say(x.title, x.stage, 'l' + n++) : ''}</li>`;
+    return `${m ? `<p class="cp-m">${m}</p>` : ''}
+      ${W.weeks.map(w => `<section class="card cp-wk"><h3>${w.week ? `Week ${TLC.diff(first, w.week) / 7 + 1} <span class="small">from ${esc(TLC.fmt(w.week))}</span>` : 'As it happens <span class="small">no date yet</span>'}</h3><ul class="cp-lines">${w.items.map(line).join('')}</ul></section>`).join('') || `<p id="cpNone">Nothing is planned yet.</p>`}
+      ${W.shots.length ? `<section class="card cp-wk">${shots(W.shots)}</section>` : ''}
+      ${pk ? `<section class="card cp-wk"><h3>${esc(pk.title)}</h3><ul class="cp-shots">${pk.names.map(x => `<li>${esc(x)}</li>`).join('')}</ul>${say ? say('Your marketing package', null, 'pk') : ''}</section>` : ''}
+      ${W.weeks.length ? `<p class="small">${TL_VSAYS}</p>` : ''}`;
+  }
+  /* the calendar link (section 5): added once, and it follows the timeline by itself. The same button on the sellers' page and on his; only his
+     has "Make a new link". Anyone holding the link sees the dates, so it is on these two pages and nowhere else */
+  const CAL_FN = SB_URL + '/functions/v1/campaign-calendar';
+  function cpCalHTML(v, tim) {
+    const L = CPN.calLinks(CAL_FN, v.calendar, 'Your campaign: ' + (v.address || 'your home')); if (!L) return '';
+    const b = (k, h, t) => `<a class="btn ghost" data-cal="${k}" href="${esc(h)}"${k === 'apple' ? '' : ' target="_blank"'} rel="noopener noreferrer">${t}</a>`;
+    return `<div class="cp-addcal no-print" id="calAdd"><button class="btn ${tim ? 'ghost' : 'primary'}" type="button" id="calGo" aria-expanded="false" aria-controls="calBox">Add to my calendar</button>
+      <section class="card tight" id="calBox" hidden><p id="calHow">Pick your calendar. You only do this once: when a date changes here, it changes in your calendar by itself. Google can take up to a day.</p>
+        <div class="toolbar">${b('google', L.google, 'Google')}${b('apple', L.apple, 'Apple')}${b('outlook', L.outlook, 'Outlook')}<button class="btn ghost" type="button" id="calCopy">Copy the link</button></div>
+        <input type="text" id="calUrl" readonly value="${esc(L.link)}" aria-label="The calendar link" hidden>
+        <p class="small">Apple is for an iPhone, iPad or Mac. For Google, do this on a computer, and it shows on your phone too. For any other calendar, copy the link and choose "add a calendar from a link".</p>
+        <p class="small">${tim ? 'These are the dates the sellers see, and they have this same link on their page. Anyone who has the link can see the dates.' : 'Anyone who has this link can see these dates, so keep it to yourselves.'}</p>
+        ${tim ? '<div class="toolbar"><button class="btn link" type="button" id="calNew">Make a new link</button></div><p class="small">Do this if someone who shouldn\'t have the link has it. The old one stops working straight away, and each seller adds the new one from their page.</p>' : ''}</section></div>`;
+  }
+  function cpCalWire(host, made) {
+    const q = s => host.querySelector(s), go = q('#calGo'), box = q('#calBox'), cp = q('#calCopy'), nw = q('#calNew'); if (!go) return;
+    go.addEventListener('click', () => { box.hidden = !box.hidden; go.setAttribute('aria-expanded', String(!box.hidden)); });
+    cp.addEventListener('click', async () => { const u = q('#calUrl'); try { await navigator.clipboard.writeText(u.value); atBtn(cp, 'Copied.', 'ok'); } catch (_) { u.hidden = false; u.select(); atBtn(cp, 'Press and hold the link to copy it.', 'busy'); } });
+    if (nw) nw.addEventListener('click', () => { if (confirm('Make a new calendar link? The old one stops working straight away, and the sellers must add the new one to their calendars again.')) tlOnce(nw, () => made(nw)); });
+  }
+  const cpPrintHead = (a, t) => `${pHead()}<div class="print-only"><h1>${t}</h1><p>${nt(a || '')}</p></div>`;
+  async function cpProgramme(C, body) {
+    body.innerHTML = '<div class="loading">Loading...</div>'; let v = null, bad = null;
+    try { const { data, error } = await sb.rpc('agent_campaign_show', { p_property: C.pid }); if (error || !data) throw error || new Error('try again.'); v = data; } catch (e) { bad = e; }
+    if (CP !== C || C.at !== 'programme' || !body.isConnected) return;
+    if (bad) { body.innerHTML = `<section class="card"><h2>Programme</h2><p>${netErr(bad) ? 'This needs signal. Try again when you have it.' : 'This didn\'t open: ' + esc(bad.message || 'try again.')}</p><div class="toolbar"><button class="btn primary" type="button" id="cpAgain">Try again</button></div></section>`; body.querySelector('#cpAgain').addEventListener('click', () => cpProgramme(C, body)); return; }
+    C.V = v; const pr = C.o.present, tim = v.tim || {}, cms = C.T.comments || [], url = ONBOARDING_URL + '?campaign=' + C.pid, tl = C.T.timeline, ag = C.ags.length;
+    body.innerHTML = `${cpPrintHead(C.T.address, 'Your campaign')}<h2 class="no-print">Programme</h2>${pr ? '' : cpHeldHTML(tim.extras_held || []) + (tim.buyers_before && tim.shots_held ? `<div class="card cp-warn no-print" id="cpShotsHeld"><p><strong>The photo shot list isn't shown to these sellers.</strong> The buyer plan was started with earlier owners, so its ${tim.shots_held} ${tim.shots_held === 1 ? 'shot stays' : 'shots stay'} back until you check it in Buyers and say it's right for them.</p></div>` : '')}${cpProgHTML(v)}
+      <div class="toolbar no-print"><button class="btn ghost" type="button" id="cpPrint"${v.stages.some(s => (s.steps || []).length) ? '' : ' disabled'}>Print</button></div>${pr ? '' : cpCalHTML(v, true)}
+      ${pr ? '' : `<section class="card no-print" id="cpShare"><h2>${tl.campaign_shared_at ? 'Shared with them' : 'Share the campaign with them'}</h2><p class="small">${tl.campaign_shared_at ? `Since ${esc(fmtDT(tl.campaign_shared_at))}. Each seller opens it with this link and the email you have for them, or from their appraisal.` : 'They see the Programme, and the Calendar with its dates, and can comment on any line. Never a price, a note, or anything you hide.'}</p>
+        ${tl.campaign_shared_at ? `<input type="text" id="cpUrl" readonly value="${esc(url)}" aria-label="The sellers' link">` : ''}<div class="toolbar">${tl.campaign_shared_at ? '<button class="btn primary" type="button" id="cpCopy">Copy the link</button><button class="btn ghost" type="button" id="cpShareGo" data-on="0">Stop sharing</button>' : '<button class="btn primary" type="button" id="cpShareGo" data-on="1">Share the campaign with them</button>'}</div>${tl.campaign_shared_at ? '<p class="small">If you stop, their calendar link stops for good. What it already put in their calendar can stay there until they take it off. Share again, and they add a new link.</p>' : ''}</section>
+      <section class="card no-print" id="cpSaid"><h2>What they've said</h2>${cms.length ? `<ul class="needs">${cms.map(c => `<li data-cpcm="${esc(c.id)}"><div class="what"><strong translate="no">${esc(c.name)}</strong><span class="small">${c.stage ? 'About ' + esc(TLC.SELLER_NAMES[c.stage] || TLC.name(c.stage)) + ' · ' : ''}${esc(fmtDT(c.at))}${c.seen_at ? ' · seen' : ''}</span><span class="tl-cmw">${esc(c.words)}</span></div>${c.seen_at ? '' : `<button class="btn ghost" type="button" data-cpseen="${esc(c.id)}">Seen</button>`}</li>`).join('')}</ul>` : '<p class="small">No comments yet.</p>'}</section>
+      ${PORTAL ? `<p class="cp-fees no-print">${plink(`properties/${C.pid}/agreement${ag ? '' : '/new'}`, 'Fees and agreement', 'btn link')} <span class="small">Only you see this</span></p>` : ''}`}`;
+    const q = s => body.querySelector(s); q('#cpPrint').addEventListener('click', () => window.print()); if (pr) return;
+    const made = async b => { const r = await tlCall(b, 'agent_campaign_calendar_new', { p_timeline: tl.id }); if (!r || !b.isConnected) return;
+      q('#calAdd').outerHTML = cpCalHTML(Object.assign(v, { calendar: r.calendar }), true); cpCalWire(body, made); q('#calGo').click(); atBtn(q('#calNew'), 'This is the new link. The old one has stopped.', 'ok'); q('#calNew').focus({ preventScroll: true }); };
+    cpCalWire(body, made);
+    const cp = q('#cpCopy'); if (cp) cp.addEventListener('click', async () => { try { await navigator.clipboard.writeText(url); atBtn(cp, 'Copied.', 'ok'); } catch (_) { q('#cpUrl').select(); atBtn(cp, 'Press and hold the link to copy it.', 'busy'); } });
+    q('#cpShareGo').addEventListener('click', e => { const b = e.currentTarget; tlOnce(b, async () => { const on = b.dataset.on === '1', r = await tlCall(b, 'agent_campaign_share', { p_timeline: tl.id, p_on: on }); if (!r) return; tl.campaign_shared_at = r.shared_at; if (CP !== C || C.at !== 'programme') return; toast(on ? 'Shared. They can open it now.' : 'Not shared any more.'); await cpProgramme(C, body); const f = body.querySelector(on ? '#cpCopy' : '#cpShareGo'); if (f) f.focus({ preventScroll: true }); }); });
+    body.querySelectorAll('[data-cpseen]').forEach(b => b.addEventListener('click', () => tlOnce(b, async () => { if (!(await tlCall(b, 'agent_timeline_comments_seen', { p_ids: [b.dataset.cpseen] }))) return; const c = cms.find(x => x.id === b.dataset.cpseen); if (c) c.seen_at = new Date().toISOString(); b.remove(); })));
+  }
+
+  /* the seller's own page (?campaign=<property>), once he has shared it: the Programme and the Calendar, to read, print and comment on. */
+  const cpOpenPeek = () => { try { const v = localStorage.getItem('cpOpen'); return v && /^[0-9a-f-]{36}$/.test(v) ? v : null; } catch (_) { return null; } };
+  const cpOpenTake = () => { const v = cpOpenPeek(); try { localStorage.removeItem('cpOpen'); } catch (_) { } return v; };
+  async function viewVendorCampaign(pid) {
+    JCTX.pid = null; JVIEW = {}; header('Your campaign', '', 0); actions(false);
+    main().innerHTML = '<div class="loading">Loading...</div>'; let v = null, off = false;
+    try { const { data, error } = await sb.rpc('vendor_campaign_read', { p_property: pid }); if (error) throw error; v = data; } catch (e) { off = netErr(e); }
+    if (!$('#main .loading')) return;
+    if (!v) { main().innerHTML = `<div class="login-card" id="cvMissing"><h1>Your campaign</h1><p class="lede">${off ? 'This didn\'t open: there\'s no signal. Try again when you have it.' : `There's no campaign here for ${esc(SESSION.user.email)}. If Tim sent you the link, check he has the right email address for you.`}</p>${off ? '<div class="toolbar"><button class="btn primary" type="button" id="cvAgain">Try again</button></div>' : ''}<p class="small">Call or text Tim on <strong>027 562 7207</strong>.</p></div>`; const a = $('#cvAgain'); if (a) a.addEventListener('click', () => viewVendorCampaign(pid)); return; }
+    const say = (title, stage, id) => `<button class="btn link cp-say no-print" type="button" data-cpsay="${id}" data-title="${esc(title)}" data-stage="${stage == null ? '' : +stage}" aria-expanded="false" aria-label="Comment on: ${esc(title)}">Comment</button>`;
+    main().innerHTML = `<div class="view-pad cp-page" id="cvPage">${cpPrintHead(v.address, 'Your campaign')}<h1 class="no-print">Your campaign</h1><p class="lede no-print">${nt(v.address || 'Your home')}</p>
+      <p class="no-print">This is the plan for your home. Tap Comment beside anything you'd like to ask about or change, and Tim gets it straight away.</p>${cpCalHTML(v)}
+      <h2>Programme</h2>${cpProgHTML(v, say)}
+      <section class="card cp-cal" id="cvCal"><h2>Calendar</h2><div class="tl-vg">${tlSellerGantt(v)}</div><ul class="cp-lines">${v.stages.map((s, i) => { const w = TLC.sellerWhen(v, s), t = TLC.SELLER_NAMES[s.stage]; return `<li><span class="cp-w"><strong>${esc(t)}</strong><br><span class="small">${w.est ? `<em>${esc(w.text)}</em>` : esc(w.text)}</span></span>${say(t, s.stage, 's' + i)}</li>`; }).join('')}</ul></section>
+      <div class="toolbar no-print"><button class="btn ghost" type="button" id="cvPrint">Print</button></div></div>`;
+    $('#cvPrint').addEventListener('click', () => window.print()); cpCalWire($('#cvPage'));
+    $$('[data-cpsay]').forEach(b => b.addEventListener('click', () => { const row = b.parentElement, was = row.querySelector('.cp-form'); if (was) { was.hidden = !was.hidden; b.setAttribute('aria-expanded', String(!was.hidden)); if (!was.hidden) was.querySelector('textarea').focus(); return; }
+      const id = 'cv-' + b.dataset.cpsay, t = b.dataset.title, f = document.createElement('div'); f.className = 'cp-form no-print'; f.innerHTML = `<label class="f" for="${id}">Your comment about "${esc(t)}"</label><textarea id="${id}" rows="2" maxlength="800"></textarea><div class="toolbar"><button class="btn primary" type="button" id="${id}-go">Send to Tim</button></div>`; row.appendChild(f); b.setAttribute('aria-expanded', 'true'); f.querySelector('textarea').focus();
+      f.querySelector('button').addEventListener('click', e => { const g = e.currentTarget, x = f.querySelector('textarea'), w = x.value.trim(); if (!w) return atBtn(g, 'Write your comment first.', 'err');
+        tlOnce(g, async () => { g.disabled = true; const m = await tlSay(pid, b.dataset.stage ? +b.dataset.stage : null, CPN.about(t, w)); g.disabled = false; if (m) return atBtn(g, m, 'err'); x.value = ''; atBtn(g, 'Sent. Tim will see it.', 'ok'); }); }); }));
     top();
   }
 
@@ -4386,10 +4705,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (tp.length) people = tp.map(x => ({ legal_name: x.legal_name || '', pref_name: x.pref_name || '', email: x.email || '', phone: x.phone || '' }));
     }
     const c = Object.assign({}, ag.config || {}), an = Object.assign({}, ag.answers || {});
-    let CAMP = c.campaign ? JSON.parse(JSON.stringify(c.campaign)) : null;
+    let CAMP = c.campaign ? JSON.parse(JSON.stringify(c.campaign)) : null, fromCamp = false;
     if (CAMP) delete CAMP.snapshot;
     if (!CAMP && HAS_CAT) {
+      // 098: a new agreement starts from the package chosen in Your campaign, when there is one. A choice only: he can change it here
+      let kept = null; if (!preset && !id && okId(ag.property_id)) { try { const { data } = await sb.from('property_timelines').select('campaign_package').eq('property_id', ag.property_id).is('closed_at', null); kept = ((data || [])[0] || {}).campaign_package || null; } catch (_) { } }
       if (preset) CAMP = campaignFromPending(preset);
+      else if (kept) { CAMP = Object.assign({ pkg: null, band: 'tm_mid', items: {}, extras: [], quoted: {}, override: '' }, JSON.parse(JSON.stringify(kept))); fromCamp = true; }
       else { const [n] = String(c.pkg || 'Premium|6000').split('|'); const key = n.toLowerCase(); const band = bandFor(c.ask); CAMP = { pkg: PACKAGES[key] ? key : 'premium', band, items: pkgItems(PACKAGES[key] ? key : 'premium', band), extras: [], quoted: {}, override: '' }; }
     }
     CAMP ||= { items: {}, extras: [] };
@@ -4399,7 +4721,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // started without a property file (Processes, or the home page): the files on record, for the shared "Already on file" picker
     let props = null;
     if (!id && !ag.property_id) { try { const { data, error } = await sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }); props = await markLeadProps(!error && Array.isArray(data) ? data : []); } catch (_) { props = []; } }   // 059: a lead's property is offered as "On your leads"
-    T = { id, ag, c, an, people, CAMP, SCH, del: [], pads: {}, props, pick: null, preset: preset || null, locked: !!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at) };
+    T = { id, ag, c, an, people, CAMP, fromCamp, SCH, del: [], pads: {}, props, pick: null, preset: preset || null, locked: !!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at) };
     tShow(page || 0);
   }
 
@@ -4852,7 +5174,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div id="tBuyers"></div><button class="btn link" type="button" id="tAddB">Add someone</button>
       <h2>Marketing</h2><p class="small">Paid through List Now; the vendor chooses how to settle. <span class="clause">Page 1, section E and clause 6</span></p>
       <div class="choices two">${TF.radio('c', 'mktMode', 'build', 'Agree the campaign now', '', 'build')}${TF.radio('c', 'mktMode', 'later', 'Agree marketing later', 'Nothing is booked or spent until they approve it in writing', 'build')}</div>
-      <div data-treveal="c:mktMode:build"><div id="campBox"></div><h2>Campaign schedule</h2><div id="schedBox"></div></div><div id="mdevBox"></div>`;
+      <div data-treveal="c:mktMode:build">${T.fromCamp ? '<p class="small" id="tFromCamp">Started from the package you chose in Your campaign. Change anything here: it only changes this agreement.</p>' : ''}<div id="campBox"></div><h2>Campaign schedule</h2><div id="schedBox"></div></div><div id="mdevBox"></div>`;
   }
   /* 085: Schedule 8, Marketing Development: the buyers, summary and shared vision agreed in buyer development, copied into the agreement's
      set-up (config.mdev) so it is sealed at signing exactly as the campaign and its schedule are. An agreement without it has no such key at
@@ -11762,6 +12084,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('properties/:id/timeline/show', 'timelineShow', p => viewTimelineShow(p)),   // 075: Show the campaign, for the sellers in the room
     R('properties/:id/timeline/(templates|plan)','timeline', (p, s) => viewTimeline(p, s)),
     R('properties/:id/buyers', 'buyers', p => viewBuyers(p)),   // 085: Buyer development
+    R('properties/:id/campaign(?:/(calendar|buyers|package|programme))?', 'campaign', (p, s) => viewCampaign(p, s)),   // 098: Your campaign
     R('properties/:id/agreement', 'viewAgentDetail', async p => {
       const ags = await must(sb.from('agreements').select('id,status,created_at,property_id').eq('property_id', p).order('created_at', { ascending: false }));
       const a = ags.find(x => !['ended', 'cancelled'].includes(x.status)) || ags[0];
@@ -11842,6 +12165,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('appraisals/:id/withdraw', 'appraisal', a => viewAppraisalWithdraw(a)),   // 092
     R('appraisals/:id', 'appraisal', a => apvGate(a, () => viewAppraisalView(a, false))),
     R('appraisals/:id/present', 'appraisal', a => apvGate(a, () => viewAppraisalView(a, true))),
+    R('directory(?:/(agents))?', 'directory', k => viewDirectory(k || 'lawyers')),   // the directory: Lawyers and Agents
     R('area-reports', 'areaReports', () => viewAreaReports()),   // 086: area reports, made for one person
     R('area-reports/:id(?:/(setup|sales|preview|copy))?', 'areaReport', (a, s) => viewAreaReport(a, s)),
     R('translations', 'viewTranslations', () => APP_TRANSLATION ? RAW.viewTranslations() : viewPortalMissing()),
@@ -11913,6 +12237,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (path === 'doubles') return ['', 'Home'];
     if (/^doubles\/.+/.test(path)) return ['doubles', 'Possible doubles'];
     if (path === 'translations' || path === 'settings/about' || path === 'settings/timeline' || /^messages\//.test(path)) return ['', 'Home'];
+    if (/^directory(\/|$)/.test(path)) return ['', 'Home'];
     if (path === 'settings/report-picture') return ['appraisals', 'Appraisals'];
     if (path === 'settings/dwellhub' || path === 'dwellhub/callback') return ['appraisals/sales', 'Sales library'];
     if (path === 'area-reports') return ['appraisals', 'Appraisals'];
@@ -11934,7 +12259,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   /* 075: the progress bar (TIMELINE-2-PLAN.md section 4): the nine stages at the top of each of Tim's pages about one property, drawn here once
      for all of them, above the page itself (never inside it, so never in print, a presentation or a sealed record). BAR_PAGES lists the pages.
      One light read each time a page opens; a page never waits for it, and with no timeline, or no answer, there is simply no bar */
-  const BAR_PAGES = [/^properties\/([^/]+)(?:\/(?:offers|documents|records|agreement|buyers|timeline(?:\/(?:templates|plan))?))?$/,
+  const BAR_PAGES = [/^properties\/([^/]+)(?:\/(?:offers|documents|records|agreement|buyers|campaign(?:\/[a-z]+)?|timeline(?:\/(?:templates|plan))?))?$/,
     /^properties\/([^/]+)\/(?:agreement\/(?!new$)[^/]+|appraisal\/[^/]+|aml\/[^/]+|variations\/[^/]+(?:\/issue)?|forms\/[^/]+)$/,
     /^properties\/([^/]+)\/offers\/(?:new|clauses|blank\/[^/]+|[^/]+(?:\/(?:correct|draft\/[^/]+(?:\/sign)?|signing\/[^/]+))?)$/, /^appraisals\/new\/([^/]+)$/];
   const BAR_APPR = /^appraisals\/(?!(?:new|headers|documents|market|sales|for-sale|reviews|templates)(?:\/|$))([^/]+)(\/(?:setup|sections|comps|send))?$/;
@@ -12131,7 +12456,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="p-short" id="pStart">${PROC_STEPS.map(([id, path, tile], i) => { const s = procStepText(tile); return `<span class="p-step" data-step="${id}">${plink(path, `<b class="n" aria-hidden="true">${i + 1}</b>${esc(s.name)}`)}${qm(s.desc)}</span>`; }).join('')}</div>
       <details class="p-soon" id="pSoon"><summary>Coming soon</summary>${PROC_SOON.map(([id, name, desc]) => `<p class="small" id="${id}"><strong>${esc(name)}</strong>. ${esc(desc)}</p>`).join('')}</details>
       ${/* Tim, 8 Dec 2026: "make the sales library accessible via a button under the dashboard. I regularly need to check when i am chatting with people." One compact row of look-ups (room for more later), the Start pills' style; with no signal the page says it needs signal, as every page that reads records does */ ''}
-      <div class="p-lookup" id="pLookUp"><span class="p-lookk">Look up</span><div class="p-short"><span class="p-step" data-look="sales">${plink('appraisals/sales', 'Sales library')}${qm('Every sale on record, with your corrections and notes. Handy while you are talking with someone.')}</span></div></div></div>
+      <div class="p-lookup" id="pLookUp"><span class="p-lookk">Look up</span><div class="p-short"><span class="p-step" data-look="sales">${plink('appraisals/sales', 'Sales library')}${qm('Every sale on record, with your corrections and notes. Handy while you are talking with someone.')}</span><span class="p-step" data-look="directory">${plink('directory', 'Lawyers and agents')}${qm('Every Dunedin lawyer and real estate agent on the registers, with your corrections.')}</span></div></div></div>
     </div>`;
     top();
     if (OFF.on) {   // 060: opened with no signal: only what this phone holds (kept captures that need his tap), and the rest says so
@@ -15178,20 +15503,22 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${present ? '' : '<section class="card no-print" id="apPri"><h2>Your priorities</h2><p class="small">Loading...</p></section>'}
       ${String(rec.private_notes || '').trim() ? `<details class="acc no-print" id="apsNotes"><summary>Your private notes</summary><div class="in"><p class="small" style="white-space:pre-wrap;margin:0">${esc(rec.private_notes)}</p></div></details>` : ''}`;
     main().innerHTML = `<div class="view-pad apv${present ? ' apv-show' : ''}" id="apvPage">${present ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}${tools}<div id="apvDoc"></div>
-      ${present ? `<p class="apv-exit no-print">${plink(`appraisals/${rec.id}`, 'Finish presenting')}</p>${themeFloat()}` : ''}</div>`;
+      ${present ? `<p class="apv-exit no-print">${plink(`appraisals/${rec.id}`, 'Finish presenting')}<button class="btn link" type="button" id="apReadGo">Tim's read</button></p>${themeFloat()}` : '<section class="card no-print" id="apTimRead"><h2>Your read</h2><p class="small">Loading...</p></section>'}</div>`;
+    { const g = $('#apReadGo'); if (g) g.addEventListener('click', () => pageOver({ id: 'apReadOver', label: 'Your read', html: '<div class="view-pad"></div>', mount: async (host, close) => { if (AP_BOX) await AP_BOX.flush();   // his own say, never unasked
+      host.innerHTML = '<div class="bd-top"><h1>Your read</h1><button class="btn primary" type="button" id="apReadDone">Done</button></div><div id="apTimRead"><p class="small">Loading...</p></div>'; host.querySelector('#apReadDone').addEventListener('click', close); await apRead(host.querySelector('#apTimRead'), rec, null); } })); }
     $$('[data-abs-go]').forEach(a => a.addEventListener('click', () => { ABS_GO = a.dataset.absGo; }));
     const doc = $('#apvDoc');   // only ever this page's own: he may be on another appraisal by the time it is drawn, or drawn again
     if (sd && sd.snaps.length) { ev.docOpens = await apDocOpens(sd.chain, sd.snaps); if (!doc.isConnected) return; }
     AP_DOCS = { mode: 'agent', files: Object.fromEntries(Object.entries(ev.docFiles || {}).map(([k, v]) => ['d-' + k, v.path]).concat(Object.entries(ev.libFiles || {}).map(([k, v]) => ['g-' + k, v.path]))) };
-    const paint = () => { doc.innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos(doc); apvCharts(rec, ev); }; paint();
+    const paint = () => { doc.innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos(doc); apvCharts(rec, ev); if (AP_PRI && AP_PRI.mode === 'present' && AP_PRI.aid === rec.id) apPriBoxes(AP_PRI); };
+    // 050: the closing panel's button, and 098 the question boxes. Presenting, he says once who is answering and every box saves for them, as
+    // answered with Tim in person; on his own page there are no boxes (the set-up previews the questions)
+    AP_PRI = present ? { mode: 'present', aid: rec.id, pid: rec.property_id, set: (rec.setup || {}).priorities, boxes: true } : { mode: 'own', pid: rec.property_id, set: (rec.setup || {}).priorities }; paint();
     // 085: buyer development opens over this page and closes back to the same place; a draft that uses it shows the change at once
     $$('#apvPage [data-bdopen]').forEach(b => b.addEventListener('click', () => buyOver(rec.property_id, { onClose: async () => { const f = await buyFollow(rec); if (doc.isConnected && f.changed) { const y = window.scrollY; paint(); window.scrollTo(0, y); } if (!f.ok) toast('The appraisal keeps the buyers it had: ' + f.why, 'err'); } })));
     const pb = $('#apvPrint'); if (pb) pb.addEventListener('click', () => { apsOpenAll(); window.print(); });
     if (sd) { apSentWire(rec, sd); apPendingWire(rec, () => viewAppraisalView(rec.id, false)); }
-    // 050: the closing panel's button: on Tim's own page it opens Your priorities as a preview that saves nothing. 053: presenting, it
-    // asks who is answering and saves their answers as answered with Tim in person
-    AP_PRI = present ? { mode: 'present', aid: rec.id, set: (rec.setup || {}).priorities } : { mode: 'preview', set: (rec.setup || {}).priorities };
-    if (!present) apPriCard(rec, sd);
+    if (!present) { apPriCard(rec, sd); apRead($('#apTimRead'), rec, sd); }
     top();
   }
   // in print every sale method is open (a vendor must see them all, whatever Tim recommends)
@@ -15234,7 +15561,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const apWho = (snap, email) => { const r = ((snap && snap.recipients) || []).find(x => String(x.email || '').toLowerCase() === String(email || '').toLowerCase()); return (r && r.name) || email; };
   // what was left out of a sent copy, in words: a review, another agency's advertisement, or Tim's picture that couldn't be copied
   const apLeftWhat = x => x.what === 'review' ? 'a review by ' + (x.reviewer || 'someone') : x.what === 'picture' ? (x.which || 'a picture') : x.what === 'header' ? 'the header video' : x.what === 'document' ? 'the document "' + (x.title || '') + '"' : 'the advertisement wording for ' + (x.comp || 'a comparable');
-  const AP_EV = { opened: 'opened it', proceeded: 'pressed "I\'d like to proceed"', plan_built: 'built their own marketing plan', update_asked: 'asked for an updated appraisal', shared: 'shared it', share_stopped: 'stopped a share', change_asked: 'asked for changes', withdrawn: 'withdrew it' };   // the last four: 092 (apEvDid says them in full)
+  const AP_EV = { opened: 'opened it', proceeded: 'pressed "I\'d like to proceed"', plan_built: 'built their own marketing plan', update_asked: 'asked for an updated appraisal', answer_changed: 'changed an answer', shared: 'shared it', share_stopped: 'stopped a share', change_asked: 'asked for changes', withdrawn: 'withdrew it' };   // the last four: 092 (apEvDid says them in full)
   const AP_MAIL = { queued: 'Waiting to go', sending: 'May have gone: not confirmed', sent: 'Email sent', failed: 'The email didn\'t go' };
   // a plan the vendor built: its items from the shared catalogue (catalogue.js), and its total
   function apPlanLines(plan) {
@@ -15605,6 +15932,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="toolbar no-print">${plink(`appraisals/${id}`, 'Back to the appraisal', 'btn ghost')}<button class="btn ghost" type="button" id="apvSealCheck">Check the seal</button><button class="btn ghost" type="button" id="apvSealDown">Download the sealed copy</button></div>
       ${apExpiryBar(s, { button: false })}${apExpired(s) ? '' : apValidLine(s)}${apSealLine(s)}${apChangedHTML(s.content)}<div id="apvDoc"></div></div>`;
     AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(s.content, ev); abWireVideos($('#apvDoc')); apvCharts(apCopyRec(s.content), ev);
+    if (APPR.sealedLook(s.content) >= 14) { AP_PRI.boxes = true; apPriBoxes(AP_PRI); }   // 098: with the questions as they see them, saving nothing
     const ck = $('#apvSealCheck');
     ck.addEventListener('click', async () => { ck.disabled = true; atBtn(ck, 'Checking...', 'busy');
       const { data, error } = await sb.rpc('agent_appraisal_seal_check', { p_snapshot: s.id }); ck.disabled = false;
@@ -15795,6 +16123,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     AP_PRI = seller ? { mode: 'vendor', sid: d.snapshot_id } : null;   // 050: their own answers, saved as they go
     apDocMail(d.snapshot_id);   // 051: anything of theirs still to tell Tim
     AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(c, ev); abWireVideos($('#apvDoc')); apvCharts(apCopyRec(c), ev);
+    if (AP_PRI && APPR.sealedLook(c) >= 14) { AP_PRI.boxes = true; apPriBoxes(AP_PRI); }   // 098: the questions beside the part each is about; a person it is shared with (092) reads only
     apVendorExtrasWire(d, ps, c, id, rsite);
     const pb = $('#apvProceed');
     if (pb) pb.addEventListener('click', async () => {
@@ -16072,57 +16401,101 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
      saved as they go through vendor_priorities_save; on Tim's pages a preview that saves nothing. Tim's card (agent only): each person's
      answers with the wording they saw, when, and whether it was a confirmed suggestion; his triangle (the portal suggests, he ticks);
      the AI suggestions to tick; and what else they said. The portal takes no action toward the vendor. ── */
-  let AP_PRI = null;   // { mode: 'vendor' | 'preview', sid, set }
-  document.addEventListener('click', e => { const b = e.target && e.target.closest ? e.target.closest('.apv-doc [data-pri-open]') : null; if (!b || !AP_PRI) return; e.preventDefault(); apPriOpen(b, AP_PRI); });
+  let AP_PRI = null;   // { mode: 'vendor' | 'present' | 'preview' (a copy as they see it) | 'own' (his own page), sid, aid, pid, set, boxes }
+  document.addEventListener('click', e => { const b = e.target && e.target.closest ? e.target.closest('.apv-doc [data-pri-open]') : null; if (!b || !AP_PRI) return; e.preventDefault(); (AP_PRI.boxes || AP_PRI.mode === 'own' ? apPlan : apPriOpen)(b, AP_PRI); });
+  /* 098: "Let's plan your campaign". Anything typed in a box is saved first. Presenting, and on his own page, it opens Your campaign; on the
+     seller's own link it does once he has shared it, and until then they get his thank-you (a copy he looks at says which) */
+  async function apPlan(btn, c) {
+    if (btn._busy) return; btn._busy = true; try {
+      if (c.mode === 'own') return okId(c.pid) ? cpGo(c.pid) : apPriOpen(btn, c);
+      const X = AP_BOX, set = QA.priSet((X && X.set) || c.set);
+      if (c.mode === 'preview') return atBtn(btn, `They see "${set.thanks}" here, or Your campaign once you've shared it with them.`, 'ok');
+      if (X && !(await X.flush())) { const f = $('.qa-box .qb-s[data-kind="err"]'); if (f) f.closest('[data-qb]').scrollIntoView({ block: 'center' }); return atBtn(btn, 'An answer above hasn\'t saved yet. Check it, then tap here again.', 'err'); }
+      if (c.mode === 'present') { if (X && X.whoId) await apPriThem(c).finish(X.whoId); return okId(c.pid) ? cpOver(c.pid, null, null, (X && X.whoId) || '') : atBtn(btn, set.thanks, 'ok'); }
+      await apPriMine(c).finish(); const pid = X && X.data && X.data.campaign; if (okId(pid)) return viewVendorCampaign(pid); atBtn(btn, set.thanks, 'ok');
+    } finally { btn._busy = false; }
+  }
   function apPriOpen(opener, c) {
-    if (c.mode === 'present') return apPriPresent(opener, c);
     if (c.mode !== 'vendor') return QA.open({ set: c.set, preview: true, opener });
-    return QA.open({ opener, set: null,
-      load: async () => { const { data, error } = await sb.rpc('vendor_priorities_read', { p_snapshot: c.sid }); if (error || !data) throw new Error(netErr(error) ? 'This didn\'t open: there\'s no signal. Try again when you have signal.' : 'This didn\'t open. Please try again.'); return data; },
-      save: async (k, v) => { let e = null; try { const r = await sb.rpc('vendor_priorities_save', { p_snapshot: c.sid, p_key: k, p_value: v }); e = r.error; } catch (x) { e = x; }
-        return e ? { ok: false, message: netErr(e) ? 'That didn\'t save: there\'s no signal. Your answer is still here, so try again when you have signal.' : 'That didn\'t save: ' + String(e.message || 'please try again.').replace(/\.?$/, '.') } : { ok: true }; },
-      finish: async () => { try { await sb.rpc('vendor_priorities_finish', { p_snapshot: c.sid }); } catch (_) { } return { ok: true }; } });
+    return QA.open(Object.assign({ opener, set: null }, apPriMine(c)));
   }
-  // 053: presenting mode: "Who's answering?" (each owner on the property file with an email, or all of them together), then each answer is
-  // saved for that person as answered with Tim in person (agent_priorities_in_person_save: Tim only)
-  function apPriPresent(opener, c) {
-    const fail = (e, what) => new Error(netErr(e) ? 'This didn\'t ' + what + ': there\'s no signal. Try again when you have signal.' : 'This didn\'t ' + what + '. Please try again.');
-    return QA.open({ opener, set: c.set,
-      who: { load: async () => { const { data, error } = await sb.rpc('agent_priorities_people', { p_appraisal: c.aid }); if (error || !data) throw fail(error, 'open');
-          return { people: (data.people || []).map(p => ({ id: p.email, name: p.name, started: !!p.started })), together_started: !!data.together_started }; },
-        pick: async w => { const { data, error } = await sb.rpc('agent_priorities_together_read', { p_appraisal: c.aid, p_who: w }); if (error || !data) throw fail(error, 'open'); return data; } },
-      save: async (k, v, w) => { let e = null; try { const r = await sb.rpc('agent_priorities_in_person_save', { p_appraisal: c.aid, p_who: w, p_key: k, p_value: v }); e = r.error; } catch (x) { e = x; }
-        return e ? { ok: false, message: netErr(e) ? 'That didn\'t save: there\'s no signal. The answer is still here, so try again when you have signal.' : 'That didn\'t save: ' + String(e.message || 'please try again.').replace(/\.?$/, '.') } : { ok: true }; },
-      finish: async w => { try { await sb.rpc('agent_priorities_in_person_finish', { p_appraisal: c.aid, p_who: w }); } catch (_) { } return { ok: true }; } });
+  const priFail = (e, what) => new Error(netErr(e) ? 'This didn\'t ' + what + ': there\'s no signal. Try again when you have signal.' : 'This didn\'t ' + what + '. Please try again.');
+  const priSaid = (e, whose) => e ? { ok: false, offline: netErr(e), message: netErr(e) ? 'That didn\'t save: there\'s no signal. ' + whose + ' answer is still here, so try again when you have signal.' : 'That didn\'t save: ' + String(e.message || 'please try again.').replace(/\.?$/, '.') } : { ok: true };
+  // the seller's own answers on a copy sent to them: the one-at-a-time screen (a copy sealed at look 13 or below) and the boxes share it
+  const apPriMine = c => ({
+    load: async () => { const { data, error } = await sb.rpc('vendor_priorities_read', { p_snapshot: c.sid }); if (error || !data) throw priFail(error, 'open'); return data; },
+    save: async (k, v) => { let e = null; try { const r = await sb.rpc('vendor_priorities_save', { p_snapshot: c.sid, p_key: k, p_value: v }); e = r.error; } catch (x) { e = x; } return priSaid(e, 'Your'); },   // a changed answer's email goes ten minutes on, from the five-minute job
+    finish: async () => { try { await sb.rpc('vendor_priorities_finish', { p_snapshot: c.sid }); } catch (_) { } return { ok: true }; } });
+  /* 098: the same questions, each in a box beside the part of the appraisal it is about. Put on the page around the drawing, never in it: not
+     in the sealed copy, not in its fingerprint, not in print. A copy sealed at look 13 or below has none, and keeps its button. */
+  let AP_BOX = null;
+  function apPriBoxes(c) {
+    if (AP_BOX) { AP_BOX.flush(); AP_BOX.stop(); AP_BOX = null; }
+    const doc = $('#apvDoc .apv-doc') || $('#apvDoc'), cp = doc && $('.apv-cp', doc); if (!cp) return;
+    const last = q => { const a = $$(q, doc); return a[a.length - 1] || null; }, wave = last('.apv-wave'), way = last('.apv-mcard, .apv-mcs'), hosts = {};
+    const put = (p, el, where) => { if (!el) return; const h = document.createElement('aside'); h.className = 'qa-box no-print'; h.dataset.qaBox = p; h.dataset.nodirty = '1'; h.hidden = true; h.setAttribute('aria-label', 'A question for you'); el.insertAdjacentElement(where, h); hosts[p] = h; };
+    put('heard', $('.apv-heard', doc), 'afterend'); put('price', $('.apv-opinion', doc), 'afterend');
+    put('campaign', wave && way ? (wave.compareDocumentPosition(way) & Node.DOCUMENT_POSITION_FOLLOWING ? way : wave) : way || wave, 'afterend'); put('close', cp, 'beforebegin');
+    const me = c.mode === 'vendor' ? apPriMine(c) : c.mode === 'present' ? apPriThem(c) : { preview: true };
+    AP_BOX = QA.boxes(Object.assign({ set: c.set, hosts, keep: c.mode === 'vendor' ? c.sid + '|' + String((SESSION && SESSION.user && SESSION.user.email) || '') : c.mode === 'present' ? 'p|' + c.aid : '', whoId: c.who || '', onWho: w => { c.who = w; } }, me));
   }
+  // 053, 098: presenting: "Who's answering?" is asked once, in the first box touched (each owner on the property file with an email, or all of
+  // them together), then each answer is saved for that person as answered with Tim in person (agent_priorities_in_person_save: Tim only)
+  const apPriThem = c => ({
+    who: { load: async () => { const { data, error } = await sb.rpc('agent_priorities_people', { p_appraisal: c.aid }); if (error || !data) throw priFail(error, 'open');
+        return { people: (data.people || []).map(p => ({ id: p.email, name: p.name, started: !!p.started })), together_started: !!data.together_started }; },
+      pick: async w => { const { data, error } = await sb.rpc('agent_priorities_together_read', { p_appraisal: c.aid, p_who: w }); if (error || !data) throw priFail(error, 'open'); return data; } },
+    save: async (k, v, w) => { let e = null; try { const r = await sb.rpc('agent_priorities_in_person_save', { p_appraisal: c.aid, p_who: w, p_key: k, p_value: v }); e = r.error; } catch (x) { e = x; } return priSaid(e, 'The'); },
+    finish: async w => { try { await sb.rpc('agent_priorities_in_person_finish', { p_appraisal: c.aid, p_who: w }); } catch (_) { } return { ok: true }; } });
   const PRI_QUIET = [['pri_met_all', 'Met everyone they planned to'], ['pri_deciders', 'Anyone else deciding'], ['pri_preferred', 'Who they\'d most like to work with'], ['pri_other_props', 'Other properties to sell']];
   const PRI_SRC = { questionnaire: 'Their answer before you met', appointment_confirmation: 'Their appointment confirmation', quiet_list_seller_form: 'Their Quiet List form', heard: 'What I heard from you (ticked)', in_person: 'What they told you in person' };
-  async function apPriCard(rec, sd) {
-    const box = $('#apPri'); if (!box) return;
+  // everyone's answers on this appraisal: { chain, rows, ans, who(email, row) }, or null when they couldn't be read
+  async function apPriLoad(rec, sd) {
     const chain = (sd && sd.chain) || await apChainOf(rec.id);
     let rows = [], ans = [];
     try { rows = (await must(sb.from('appraisal_priorities').select('*').eq('chain_id', chain))) || []; } catch (_) { rows = []; }
     if (rows.length) { try { ans = (await must(sb.from('qa_answers').select('question_key,value,answered_at,source_ref').eq('source', 'appraisal_priorities').in('source_ref', rows.map(r => r.id)))) || []; } catch (_) { ans = []; } }
     // 053: the owners' names from the property file, for answers given in person before anything was sent
     let pp = []; if (rows.length && okId(rec.property_id)) { try { pp = (await must(sb.from('property_people').select('email,legal_name,pref_name,role').eq('property_id', rec.property_id))) || []; } catch (_) { pp = []; } }
-    if (!$('#apPri')) return;
     const snaps = (sd && sd.snaps) || [], ppName = em => { const x = pp.find(y => String(y.email || '').toLowerCase() === em); return x ? (String(x.pref_name || '').trim() || String(x.legal_name || '').trim()) : ''; };
     const who0 = em => { const w = apWho(snaps.find(x => (x.recipients || []).some(r => String(r.email).toLowerCase() === em)) || snaps[0], em); return w === em ? ppName(em) || em : w; };
     // 053: each shared set with exactly its owners and when it was started (a different group of owners is a different set)
     const who = (em, r) => r && r.together ? 'All of you together' + ((r.members || []).length ? ' (' + (r.members || []).map(who0).join(', ') + ')' : '') + (r.started_at ? ', ' + fmtDT(r.started_at) : '') : who0(em);
-    const ranges = (rec.fields || {}).ranges || [];
+    return { chain, rows, ans, who };
+  }
+  // one person's answers, and his three corners: the portal suggests from what they said, he ticks
+  const apPriSet = (rec, r) => QA.priSet(r.qset && r.qset.qs ? r.qset : (rec.setup || {}).priorities);
+  const apPriTri = (rec, r, set, A) => { const sug = QA.triangle(set, A, (rec.fields || {}).ranges || []), C = r.corners || {}, ticks = { time: !!(C.time && C.time.on), motivation: !!(C.motivation && C.motivation.on), price: !!(C.price && C.price.on) };
+    const n = ['time', 'motivation', 'price'].filter(k => ticks[k]).length;
+    return `<div class="ap-tri">${QA.triangleSvg(ticks)}<div class="ap-tri-c">${['time', 'motivation', 'price'].map(k => `<label class="ap-tri-k"><input type="checkbox" data-pri-corner="${k}" data-pri-id="${esc(r.id)}"${ticks[k] ? ' checked' : ''}> <strong>${QA.COUNT_NAMES[k]}</strong></label>
+          <p class="small ap-tri-s" data-pri-sug="${k}">Suggested: ${sug[k].met === true ? 'met' : sug[k].met === false ? 'not met' : 'not enough to go on'}. ${esc(sug[k].why)}</p>`).join('')}
+          <p class="ap-tri-line" data-pri-line>${esc(QA.triangleLine(n))}</p><p class="small" style="margin:0">You decide the next step. Nothing is sent to them from here.</p></div></div>`; };
+  const apPriTicks = (box, again) => $$('[data-pri-corner]', box).forEach(c => c.addEventListener('change', async () => { c.disabled = true; let error = null;
+    try { ({ error } = await sb.rpc('agent_priorities_corner', { p_id: c.dataset.priId, p_corner: c.dataset.priCorner, p_on: c.checked })); } catch (x) { error = x; } c.disabled = false;
+    if (error) { c.checked = !c.checked; return toast(netErr(error) ? 'Not saved: no signal.' : error.message, 'err'); } again(); }));
+  /* 098: his read of where they're at, under the closing panel on his own page only (presenting, on his own say, over the page): the three
+     corners, who else decides and whether they've met everyone. The same records and ticks as the Your priorities card. */
+  async function apRead(host, rec, sd) {
+    const P = await apPriLoad(rec, sd); if (!host.isConnected) return;
+    const said = (A, k, l) => `<li><strong>${l}:</strong> ${A[k] ? esc(QA.answerWords(A[k])) : 'not said yet'}</li>`;
+    const f = host.contains(document.activeElement) && document.activeElement.dataset.priCorner ? `[data-pri-corner="${document.activeElement.dataset.priCorner}"][data-pri-id="${CSS.escape(document.activeElement.dataset.priId)}"]` : '';
+    host.innerHTML = `${host.tagName === 'SECTION' ? '<h2>Your read</h2>' : ''}<p class="small">Only you see this. ${P.rows.length ? 'Tick a corner when you\'re satisfied it\'s there.' : 'Nothing answered yet: this fills in as they answer.'}</p>${P.rows.map(r => { const A = {}; P.ans.filter(a => a.source_ref === r.id).forEach(a => { A[a.question_key] = a.value; });
+      return `<div data-read-row="${esc(r.id)}"><h3 style="margin:12px 0 2px" translate="no">${esc(P.who(r.email, r))}</h3><ul class="ap-pri-quiet small">${said(A, 'pri_deciders', 'Anyone else deciding')}${said(A, 'pri_met_all', 'Met everyone they planned to')}</ul>${apPriTri(rec, r, apPriSet(rec, r), A)}</div>`; }).join('<hr class="soft" style="margin:12px 0">')}`;
+    if (f && host.querySelector(f)) host.querySelector(f).focus({ preventScroll: true }); apPriTicks(host, () => { apRead(host, rec, sd); if ($('#apPri')) apPriCard(rec, sd); });
+  }
+  async function apPriCard(rec, sd) {
+    const box = $('#apPri'); if (!box) return;
+    const { chain, rows, ans, who } = await apPriLoad(rec, sd);
+    if (!$('#apPri')) return;
     const person = r => {
-      const set = QA.priSet(r.qset && r.qset.qs ? r.qset : (rec.setup || {}).priorities), mine = ans.filter(a => a.source_ref === r.id), A = {}; mine.forEach(a => { A[a.question_key] = a.value; });
-      const sug = QA.triangle(set, A, ranges), C = r.corners || {}, ticks = { time: !!(C.time && C.time.on), motivation: !!(C.motivation && C.motivation.on), price: !!(C.price && C.price.on) };
-      const n = ['time', 'motivation', 'price'].filter(k => ticks[k]).length, at = t => t ? fmtDT(t) : '';
+      const set = apPriSet(rec, r), mine = ans.filter(a => a.source_ref === r.id), A = {}; mine.forEach(a => { A[a.question_key] = a.value; });
+      const at = t => t ? fmtDT(t) : '';
       const status = r.finished_at ? 'Finished ' + at(r.finished_at) : r.started_at ? 'Started ' + at(r.started_at) + ', not finished yet' : 'Not started';
       const qtext = k => (set.qs.find(q => q.key === k) || {}).text || k;
       const answered = set.qs.map(q => q.key).concat(mine.map(a => a.question_key).filter(k => !set.qs.some(q => q.key === k))).map(k => mine.find(a => a.question_key === k)).filter(Boolean);
       const sugs = Object.entries(r.suggestions || {});
       return `<div class="ap-pri-p" data-pri-row="${esc(r.id)}"${r.together ? ' data-pri-together' : ''}><h3 style="margin:10px 0 2px" translate="no">${esc(who(r.email, r))}</h3><p class="small" style="margin:0 0 8px">${esc(status)}${r.with_tim_at ? ' · <span class="pill" data-pri-inperson>Answered with you in person</span>' : ''}${r.finished_at && !r.seen_at ? ` <button class="btn link" type="button" data-pri-seen="${esc(r.id)}">Done: take it off Needs you</button>` : ''}</p>
-        <div class="ap-tri">${QA.triangleSvg(ticks)}<div class="ap-tri-c">${['time', 'motivation', 'price'].map(k => `<label class="ap-tri-k"><input type="checkbox" data-pri-corner="${k}" data-pri-id="${esc(r.id)}"${ticks[k] ? ' checked' : ''}> <strong>${QA.COUNT_NAMES[k]}</strong></label>
-          <p class="small ap-tri-s" data-pri-sug="${k}">Suggested: ${sug[k].met === true ? 'met' : sug[k].met === false ? 'not met' : 'not enough to go on'}. ${esc(sug[k].why)}</p>`).join('')}
-          <p class="ap-tri-line" data-pri-line>${esc(QA.triangleLine(n))}</p><p class="small" style="margin:0">You decide the next step. Nothing is sent to them from here.</p></div></div>
+        ${apPriTri(rec, r, set, A)}
         ${PRI_QUIET.some(([k]) => A[k]) ? `<ul class="ap-pri-quiet small">${PRI_QUIET.filter(([k]) => A[k]).map(([k, l]) => `<li><strong>${esc(l)}:</strong> ${esc(QA.answerWords(A[k]))}</li>`).join('')}</ul>` : ''}
         ${answered.length ? `<details class="acc"><summary>Their answers (${answered.length})</summary><div class="in"><ol class="ap-pri-ans">${answered.map(a => `<li data-pri-ans="${esc(a.question_key)}"><p class="small" style="margin:0"><strong>${esc((a.value && a.value.q) || qtext(a.question_key))}</strong></p>
           <p style="margin:2px 0">${esc(QA.answerWords(Object.assign({}, a.value, { tickLabel: (set.qs.find(q => q.key === a.question_key) || {}).tick })))}</p><p class="small" style="margin:0">${esc(fmtDT(a.answered_at))}${a.value && a.value.with_tim ? ' · <span data-pri-withtim>Answered with Tim in person</span>' : ''}${a.value && a.value.confirmed ? ' · Confirmed your suggestion' : a.value && a.value.from_suggestion ? ' · Changed your suggestion' : ''}</p></li>`).join('')}</ol></div></details>` : ''}
@@ -16133,9 +16506,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     box.innerHTML = `<h2>Your priorities</h2><p class="small" style="margin:0 0 6px">Only you see this. Each person who opens the questions from their appraisal shows here, with the wording they saw, and anyone who answered with you while you presented.</p>
       ${rows.length ? rows.map(person).join('<hr class="soft" style="margin:12px 0">') : '<p class="small" id="apPriNone">No answers yet.</p>'}
       <div class="toolbar"><button class="btn ghost" type="button" id="apPriSuggest">Suggest answers from what they've told you</button></div><p class="small" style="margin:0">Drafted only from what they've told you in writing and the What I heard lines you ticked for them. Nothing shows to them until you tick it.</p>`;
-    $$('[data-pri-corner]', box).forEach(c => c.addEventListener('change', async () => { c.disabled = true;
-      const { error } = await sb.rpc('agent_priorities_corner', { p_id: c.dataset.priId, p_corner: c.dataset.priCorner, p_on: c.checked }); c.disabled = false;
-      if (error) { c.checked = !c.checked; return toast(netErr(error) ? 'Not saved: no signal.' : error.message, 'err'); } apPriCard(rec, sd); }));
+    apPriTicks(box, () => { apPriCard(rec, sd); if ($('#apTimRead')) apRead($('#apTimRead'), rec, sd); });
     $$('[data-pri-show]', box).forEach(c => c.addEventListener('change', async () => { c.disabled = true;
       const { error } = await sb.rpc('agent_priorities_show', { p_id: c.dataset.priId, p_key: c.dataset.priShow, p_on: c.checked }); c.disabled = false;
       if (error) { c.checked = !c.checked; toast(netErr(error) ? 'Not saved: no signal.' : error.message, 'err'); } }));
@@ -17889,6 +18260,136 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (CMP_EDIT && $('#cmpEditor')) { const f = $('#cfAddr'); if (f) f.focus({ preventScroll: true }); $('#cmpEditor').scrollIntoView({ block: 'nearest' }); cmpTypedBack(typed); }
   }
 
+  /* ───────── The directory: Lawyers and Agents, part 1 (onboarding/DIRECTORY-PLAN.md) ─────────
+     Tim, 10 December 2026: "The lawyers and competing agents spreadsheets should be available site wide as tables". The records come from the
+     two registers through agent_directory_refresh (DIRECTORY-RUN.md); this page looks them up and corrects them. Everything is read
+     through agent_directory (Tim's corrections applied, the register's value beside each), never the tables. Tim only. */
+  const DIR_SIZE = 50;
+  const DIR_SRC = { nzls: 'the NZ Law Society register', rea: 'the Real Estate Authority register', tim: 'your own list' };
+  // what each record shows and what of it can be corrected, in this order: [field, label, input]
+  const DIR_F = {
+    lawyer: [['name', 'Name'], ['phone', 'Phone', 'tel'], ['email', 'Email', 'email'], ['address', 'Address'], ['postal_address', 'Postal address'], ['areas', 'Areas of practice', 'list'], ['property_section', 'Property Law Section member', 'flag'], ['accredited', 'Accredited property specialist', 'flag']],
+    firm: [['name', 'Firm'], ['phone', 'Firm\'s phone', 'tel'], ['address', 'Firm\'s address'], ['postal_address', 'Firm\'s postal address']],
+    licensee: [['name', 'Name'], ['licence_number', 'Licence number']],
+    agency: [['agency', 'Agency'], ['office', 'Office'], ['company', 'Licensed company']] };
+  const dirNew = () => ({ q: '', prop: false, gone: false, page: 0 });
+  let DIR_FILTER = { lawyers: dirNew(), agents: dirNew() }, DIR_OPEN = null, DIR_EDIT = null, DIR_SEQ = 0, DIR_WAIT = null;   // DIR_WAIT: the search he is still typing
+  // the person (0) and their firm or agency (1): what it is called in the database, its id, its values as shown, and its corrections
+  const dirPart = (law, r, k) => law ? (k ? { kind: 'firm', id: r.firm_id, v: { name: r.firm, phone: r.firm_phone, address: r.firm_address, postal_address: r.firm_postal_address }, c: r.firm_corrected || {}, n: +r.firm_people || 0 } : { kind: 'lawyer', id: r.id, v: r, c: r.corrected || {} })
+    : (k ? { kind: 'agency', id: r.agency_id, v: { agency: r.agency, office: r.office, company: r.company }, c: r.agency_corrected || {}, n: +r.agency_people || 0 } : { kind: 'licensee', id: r.id, v: r, c: r.corrected || {} });
+  const dirBlank = v => v == null || v === '' || v === false || (Array.isArray(v) && !v.length);
+  const dirText = v => v === true ? 'Yes' : v === false ? 'No' : Array.isArray(v) ? v.join(', ') : String(v == null ? '' : v);
+  // a phone as the register writes it: a link to tap only for what is plainly a New Zealand number, so a tap never rings a stranger. Two
+  // numbers, each plain, are a link each; an extension, a number with no area code, or anything else in the way is left as words
+  const DIR_NZ = /^0(?:[34679][2-9]\d{6}|21\d{6,8}|2[02-9]\d{7,8}|(?:800|508)\d{6,7})$/;
+  const dirDial = t => { if (!/^\s*\+?[\d\s().\u2010-\u2013-]+$/.test(t)) return ''; let d = t.replace(/[^\d+]/g, ''); d = d.replace(/^(?:\+|00)?64(?=0?[2-9]\d{7})0?/, '0'); return DIR_NZ.test(d) ? '+64' + d.slice(1) : ''; };
+  const dirTel = t => { const bits = t.split(/(\s*(?:[\/,;|&]|\bor\b|\band\b)\s*)/i), nums = bits.map((x, i) => i % 2 ? '' : dirDial(x));
+    return nums.every((x, i) => i % 2 || x) ? bits.map((x, i) => i % 2 ? esc(x) : `<a href="tel:${nums[i]}" translate="no">${esc(x)}</a>`).join('') : `<span translate="no">${esc(t)}</span>`; };
+  // the whole of it is the address: a "?" in one never starts a subject or a hidden copy
+  const dirMailto = t => 'mailto:' + encodeURIComponent(t).replace(/%40/g, '@');
+  // one value: a phone to tap, an email to write to; a corrected one reads as Tim's, with the register's under it while they differ. The
+  // name, the firm and the agency's office are on the row itself, so they are here only when they differ
+  function dirFactHTML(P, [f, label, type]) {
+    const v = P.v[f], c = P.c[f], differs = !!(c && c.differs); if (!differs && (dirBlank(v) || ['name', 'agency', 'office'].includes(f))) return '';
+    const t = dirText(v), shown = dirBlank(v) && type !== 'flag' ? 'None' : type === 'tel' ? dirTel(t) : type === 'email' ? `<a href="${esc(dirMailto(t))}" translate="no">${esc(t)}</a>` : `<span${type ? '' : ' translate="no"'}>${esc(t)}</span>`;
+    return `<div class="pf-fact${type === 'list' || type === 'email' || /address/.test(f) ? ' w' : ''}" data-dirf="${esc(P.kind + '.' + f)}"><span class="k">${esc(label)}</span><span class="v">${shown}${differs ? ' <span class="pill okp">Yours</span>' : ''}</span>
+      ${differs ? `<span class="small dir-reg">${dirBlank(c.register) && type !== 'flag' ? 'The register has none.' : `The register says ${esc(dirText(c.register))}`}</span><button class="btn link" type="button" data-dir-un="${esc(f)}" data-kind="${esc(P.kind)}" data-id="${esc(P.id)}" id="dirUn-${esc(P.kind + '-' + f)}">Use the register's</button>` : ''}</div>`;
+  }
+  function dirFormHTML(P) {
+    return `<div class="card tight fs-ed" id="dirForm" data-kind="${esc(P.kind)}">${P.n > 1 ? `<p class="small" id="dirAll" style="margin:0 0 6px">This changes the ${P.kind} for all ${P.n} of its people.</p>` : ''}
+      ${DIR_F[P.kind].map(([f, label, type]) => { const id = 'dirI-' + f, v = P.v[f];
+        return type === 'flag' ? `<div class="chip-row"><label class="chip"><input type="checkbox" id="${id}" data-nodirty${v ? ' checked' : ''}>${esc(label)}</label></div>`
+          : type === 'list' ? `<label class="f" for="${id}">${esc(label)} <span class="opt">(one on each line)</span></label><textarea id="${id}" rows="4" data-nodirty>${esc((v || []).join('\n'))}</textarea>`
+          : `<label class="f" for="${id}">${esc(label)}</label><input type="${type || 'text'}" id="${id}" data-nodirty autocomplete="off" value="${esc(v || '')}">`; }).join('')}
+      <p class="small" style="margin:8px 0 0">What you change here is kept as yours: a register update never changes it.</p>
+      <div class="card warnc tight" id="dirUnsaved" role="alert" tabindex="-1" hidden><p class="small" style="margin:0">What you typed here isn't saved yet.</p><div class="toolbar"><button class="btn ghost" type="button" id="dirStay">Keep typing</button><button class="btn ghost" type="button" id="dirLeave">Leave without saving</button></div></div>
+      <div class="toolbar"><button class="btn primary" type="button" id="dirSave">Save</button><button class="btn ghost" type="button" id="dirCancel">Cancel</button></div></div>`;
+  }
+  function dirOpenHTML(law, r) {
+    const A = dirPart(law, r, 0), B = dirPart(law, r, 1), facts = P => DIR_F[P.kind].map(x => dirFactHTML(P, x)).join('');
+    const edit = DIR_EDIT === 'one' ? A : DIR_EDIT === 'place' && B.id ? B : null, all = facts(A) + (B.id ? facts(B) : '');
+    return `<div class="dir-more" id="dirMore">${r.gone_at ? `<p class="small" id="dirGone" style="margin:8px 0 0">Not on the register now. Last seen on it ${esc(slShort(r.last_seen))}.</p>` : ''}
+      ${all ? `<div class="pf-facts">${all}</div>` : '<p class="small" style="margin:8px 0 0">Nothing more is given.</p>'}
+      ${edit ? dirFormHTML(edit) : `<div class="toolbar"><button class="btn ghost" type="button" id="dirCorrect">Correct</button>${B.id ? `<button class="btn ghost" type="button" id="dirCorrectPlace">Correct the ${B.kind}</button>` : ''}</div>`}</div>`;
+  }
+  async function viewDirectory(list) {
+    clearTimeout(DIR_WAIT);   // a search typed on the other tab never runs on this one
+    const law = list === 'lawyers', F = DIR_FILTER[list], n = (x, one, many) => `${(+x || 0).toLocaleString('en-NZ')} ${+x === 1 ? one : many}`;
+    header('Lawyers and agents', '', 0); actions(false); document.body.classList.remove('apv-present'); DIR_OPEN = null; DIR_EDIT = null;
+    main().innerHTML = `<div class="view-pad sl dir" id="dirPage"><span class="agent-flag af-plain">Only you see this</span><h1>Lawyers and agents</h1>
+      <p class="small" id="dirLine" role="status">Loading...</p>
+      <div class="chip-row ld-tabs" role="tablist" aria-label="Which list">${[['lawyers', 'Lawyers', 'directory'], ['agents', 'Agents', 'directory/agents']].map(([k, t, to]) => `<button class="chip" type="button" role="tab" id="dirTab-${k}" data-dirtab="${to}" aria-selected="${k === list}">${t}</button>`).join('')}</div>
+      <form class="sl-find" id="dirFind" role="search"><label class="f" for="dirQ">${law ? 'Name or firm' : 'Name, agency or office'}</label>
+        <div class="sl-qrow"><input type="search" id="dirQ" data-nodirty maxlength="200" autocomplete="off" value="${esc(F.q)}"><button class="btn ghost" type="submit" id="dirGo">Search</button></div></form>
+      <div class="chip-row" id="dirChips">${law ? `<label class="chip"><input type="checkbox" id="dirProp" data-nodirty${F.prop ? ' checked' : ''}>Property lawyers</label>` : ''}<label class="chip" id="dirGoneChip" hidden><input type="checkbox" id="dirShowGone" data-nodirty${F.gone ? ' checked' : ''}><span></span></label></div>
+      <div id="dirBody"></div></div>`;
+    top();
+    let res = null, half = false;   // half: a Save stopped part way, so what is on screen is behind
+    const item = r => { const open = DIR_OPEN === r.id;
+      return `<li class="fs-item" data-dir="${esc(r.id)}"><button type="button" class="fs-row" data-dir-open="${esc(r.id)}" id="dirOpen-${esc(r.id)}" aria-expanded="${open}"><span class="fs-what"><strong translate="no">${esc(r.name)}</strong>${(law ? r.firm : r.agency) ? `<span class="small" translate="no">${esc(law ? r.firm : [r.agency, r.office].filter(Boolean).join(', '))}</span>` : ''}</span>
+        <span class="dir-tags">${r.gone_at ? '<span class="pill warnp">Off the register</span>' : ''}${law && r.property ? '<span class="pill">Property</span>' : ''}${!law && r.own ? '<span class="pill okp">Your agency</span>' : ''}</span></button>${open ? dirOpenHTML(law, r) : ''}</li>`; };
+    const draw = flash => {
+      const box = $('#dirBody'); if (!box || !res) return;
+      const S = res.stored || {}, L = res.last, total = +res.total || 0, off = +res.offset || 0, rows = res.rows || [], none = !S.people && !S.gone, narrowed = !!(F.q || F.prop || F.gone);
+      $('#dirLine').textContent = L && !none ? `From ${DIR_SRC[L.source] || 'the register'}, ${slShort(L.gathered_on)}. ${law ? `${n(S.people, 'lawyer', 'lawyers')} at ${n(S.places, 'firm', 'firms')}` : `${n(S.people, 'agent', 'agents')} at ${n(S.places, 'agency office', 'agency offices')}`}.` : `No ${list} loaded yet.`;
+      $('#dirFind').hidden = none; $('#dirChips').hidden = none || (!law && !S.gone); const gc = $('#dirGoneChip'); gc.hidden = !S.gone; gc.querySelector('span').textContent = `Show ${n(S.gone, 'other', 'others')} no longer on the register`;
+      box.innerHTML = `${flash ? `<p class="small fs-flash" id="dirFlash" role="status">${esc(flash)}</p>` : ''}${none ? '' : `${narrowed ? `<p class="small" id="dirCount" role="status">${total ? n(total, 'match', 'matches') + '.' : 'No one matches.'}</p>` : ''}
+        ${rows.length ? `<ul class="fs-list" id="dirList">${rows.map(item).join('')}</ul>` : ''}
+        ${total > DIR_SIZE ? `<div class="toolbar sl-pager" id="dirPager"><button class="btn ghost" type="button" id="dirPrev"${off ? '' : ' disabled'}>Previous</button><span class="small">${off + 1} to ${Math.min(total, off + DIR_SIZE)} of ${total.toLocaleString('en-NZ')}</span><button class="btn ghost" type="button" id="dirNext"${off + DIR_SIZE >= total ? ' disabled' : ''}>Next</button></div>` : ''}`}`;
+      JDIRTY = false; wire();
+    };
+    // the form on screen: what he has changed on it and not saved, as [field, label, value]
+    const typed = () => { const r = $('#dirForm') && DIR_EDIT && res && (res.rows || []).find(x => x.id === DIR_OPEN); if (!r) return [];
+      const P = dirPart(law, r, DIR_EDIT === 'place' ? 1 : 0), L = [];
+      DIR_F[P.kind].forEach(([f, label, type]) => { const el = $('#dirI-' + f), was = P.v[f], v = type === 'flag' ? el.checked : type === 'list' ? el.value.split('\n').map(t => t.replace(/\s+/g, ' ').trim()).filter(Boolean) : el.value.replace(/\s+/g, ' ').trim();
+        if (JSON.stringify(v) !== JSON.stringify(type === 'list' ? was || [] : type === 'flag' ? !!was : was || '')) L.push([f, label, v]); });
+      return L; };
+    // anything on this page that would take the form away asks first, in the form itself; leaving the page asks as every page does (JDIRTY)
+    const leaving = (go, stay) => { if (!typed().length) return go(); const w = $('#dirUnsaved'); w.hidden = false; w.scrollIntoView({ block: 'nearest' }); w.focus({ preventScroll: true });
+      $('#dirStay').onclick = () => { w.hidden = true; if (stay) stay(); const i = $('#dirForm input, #dirForm textarea'); if (i) i.focus({ preventScroll: true }); };
+      $('#dirLeave').onclick = async () => { DIR_EDIT = null; if (half) await load(); else draw(); go(); }; };
+    const load = async (flash, back) => {
+      const s = ++DIR_SEQ; let err = null, d = null;
+      try { const r = await sb.rpc('agent_directory', { p_list: list, p_q: F.q, p_opts: { property_only: F.prop, include_gone: F.gone, limit: DIR_SIZE, offset: F.page * DIR_SIZE } }); d = r.data; err = r.error; } catch (e) { err = e; }
+      if (s !== DIR_SEQ || !$('#dirBody') || !$(`#dirTab-${list}[aria-selected="true"]`)) return;   // a newer search, or he has moved on
+      if (typed().length) { half = true; return; }   // he opened a form and typed while this was coming: it waits until the form is done with
+      if (err || !d) { res = null; $('#dirLine').textContent = ''; $('#dirBody').innerHTML = `<div class="card warnc tight" id="dirErr">${flash ? `<p class="small" id="dirFlash" role="status" style="margin:0 0 4px"><strong>${esc(flash)}</strong> Only the list didn't come back.</p>` : ''}<p class="small" style="margin:0">${netErr(err) ? 'The list didn\'t load. Check you have signal, then open this page again.' : 'The list didn\'t load: ' + esc((err && err.message) || 'try again.')}</p></div>`; JDIRTY = false; return; }
+      if (!(d.rows || []).length && +d.total && F.page) { F.page = 0; return load(flash, back); }   // the page he was on is no longer there
+      res = d; half = false; draw(flash); if (back) { const b = $('#' + back); if (b) b.focus({ preventScroll: true }); }
+    };
+    const look = () => { const q = $('#dirQ').value.trim(), g = $('#dirShowGone').checked, p = law && $('#dirProp').checked; if (q === F.q && g === F.gone && p === F.prop && res) return;
+      leaving(() => { Object.assign(F, { q, gone: g, prop: p, page: 0 }); DIR_OPEN = null; DIR_EDIT = null; load(); }, () => { $('#dirQ').value = F.q; $('#dirShowGone').checked = F.gone; if (law) $('#dirProp').checked = F.prop; }); };
+    function wire() {
+      const at = (id, f) => { const b = $('#' + id); if (b) b.addEventListener('click', () => f(b)); }, page = k => leaving(() => { F.page = Math.max(0, F.page + k); DIR_OPEN = null; DIR_EDIT = null; load().then(() => top()); });
+      at('dirPrev', () => page(-1)); at('dirNext', () => page(1));
+      $$('[data-dir-open]').forEach(b => b.addEventListener('click', () => { const id = b.dataset.dirOpen; leaving(() => { const b1 = $('#dirOpen-' + id), y = b1 ? b1.getBoundingClientRect().top : 0; DIR_OPEN = DIR_OPEN === id ? null : id; DIR_EDIT = null;
+        draw(); const nb = $('#dirOpen-' + id); if (nb) { window.scrollBy(0, nb.getBoundingClientRect().top - y); nb.focus({ preventScroll: true }); } }); }));   // the row he tapped stays under his finger
+      const r = (res.rows || []).find(x => x.id === DIR_OPEN); if (!r) return;
+      const form = $('#dirForm'); if (form) ['input', 'change'].forEach(k => form.addEventListener(k, () => { JDIRTY = typed().length > 0; if (!JDIRTY) $('#dirUnsaved').hidden = true; }));
+      const edit = to => { DIR_EDIT = to; draw(); const i = $('#dirForm input, #dirForm textarea'); if (i) i.focus({ preventScroll: true }); };
+      at('dirCorrect', () => edit('one')); at('dirCorrectPlace', () => edit('place')); at('dirCancel', () => { DIR_EDIT = null; if (half) load(); else draw(); });
+      const saved = new Map();   // each field this form has saved, and whether that took a correction off
+      const said = e => netErr(e) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((e && e.message) || 'try again.');
+      const send = async (fn, args) => { try { const x = await sb.rpc(fn, args); return x.error ? { e: x.error } : x.data ? { d: x.data } : { e: { message: 'try again.' } }; } catch (e) { return { e: e || { message: 'try again.' } }; } };
+      $$('[data-dir-un]').forEach(b0 => b0.addEventListener('click', () => leaving(async () => { const b = $('#' + b0.id); if (!b) return; b.disabled = true; const { e } = await send('agent_directory_uncorrect', { p_kind: b.dataset.kind, p_id: b.dataset.id, p_field: b.dataset.dirUn });
+        if (e) { b.disabled = false; return atBtn(b, said(e), 'err'); } DIR_EDIT = null; load('The register\'s value is back.', 'dirOpen-' + r.id); })));
+      at('dirSave', async b => {
+        const P = dirPart(law, r, DIR_EDIT === 'place' ? 1 : 0), todo = typed();
+        if (!todo.length) return atBtn(b, 'Nothing changed.', 'ok');
+        $('#dirUnsaved').hidden = true; b.disabled = true; atBtn(b, 'Saving...', 'busy');
+        for (const [f, label, v] of todo) { const { e, d } = await send('agent_directory_correct', { p_kind: P.kind, p_id: P.id, p_field: f, p_value: v });
+          if (e) { b.disabled = false; return atBtn(b, `${label}: ${said(e)}`, 'err'); } half = true; saved.set(f, !(d.c && d.c[f])); }   // what saved before it is kept; Save sends the rest again
+        // the register's own value typed back takes his correction off, so it isn't said to be his
+        const off = [...saved.values()].filter(Boolean).length, all = off === saved.size;
+        DIR_EDIT = null; load(!off ? 'Saved as yours.' : `${all ? '' : 'Saved as yours. '}${off === 1 ? 'One value is' : off + ' values are'} the register's own, so your correction${off === 1 ? '' : 's'} there ${off === 1 ? 'was' : 'were'} taken off.`, 'dirOpen-' + r.id); });
+    }
+    $$('[data-dirtab]').forEach(b => b.addEventListener('click', () => { if (b.getAttribute('aria-selected') !== 'true') portalNav(b.dataset.dirtab); }));
+    const soon = () => { clearTimeout(DIR_WAIT); DIR_WAIT = setTimeout(() => { if ($('#dirQ')) look(); }, 300); };
+    $('#dirFind').addEventListener('submit', e => { e.preventDefault(); clearTimeout(DIR_WAIT); look(); });
+    $('#dirQ').addEventListener('input', soon); ['dirProp', 'dirShowGone'].forEach(id => { const c = $('#' + id); if (c) c.addEventListener('change', look); });
+    await load();
+  }
+
   /* ───────── 054 SL1: the Sales library (Tim, 2 December 2026: "the single source of truth for every Dunedin sale") ─────────
      One record per sale, kept at least two years and never removed by anything automatic. Every figure an appraisal draws comes through
      one reader in the database (sales_library_read): Tim's corrections applied (kept on the property, beside what REINZ said), notes for
@@ -19042,10 +19543,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     viewSignRelease = portalWrap('viewSignRelease', viewSignRelease); viewSigning = portalWrap('viewSigning', viewSigning); viewSignTurn = portalWrap('viewSignTurn', viewSignTurn); viewRoundPresent = portalWrap('viewRoundPresent', viewRoundPresent);
   }
   // the onboarding app's own links (an offer form, a signing link, a lawyer's link) always open there, never in the portal
-  if (PORTAL && /[?&](offer|sign|lawyer|appraisal|timeline)=/.test(location.search)) { location.replace(ONBOARDING_URL + location.search); return; }
+  if (PORTAL && /[?&](offer|sign|lawyer|appraisal|timeline|campaign)=/.test(location.search)) { location.replace(ONBOARDING_URL + location.search); return; }
   // 073: a seller's timeline link (?timeline=<property>), kept on this device across the sign-in email as the appraisal link is
   { const tl = new URLSearchParams(location.search).get('timeline');
-    if (tl && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tl)) { try { localStorage.setItem('tlOpen', tl.toLowerCase()); } catch (_) { } } }
+    if (tl && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tl)) { try { localStorage.setItem('tlOpen', tl.toLowerCase()); } catch (_) { } }
+    const cp = new URLSearchParams(location.search).get('campaign');   // 098: and their campaign's
+    if (cp && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cp)) { try { localStorage.setItem('cpOpen', cp.toLowerCase()); } catch (_) { } } }
   // LW3 phase E (037): a vendor's appraisal link; kept on this device so it opens again after the sign-in email brings them back
   { const ap = new URLSearchParams(location.search).get('appraisal');
     if (ap && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ap)) { try { localStorage.setItem('apOpen', ap.toLowerCase());
