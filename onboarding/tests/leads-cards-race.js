@@ -12,15 +12,26 @@
 //             answered against a lead's for the same two people, each way round.
 //   file      "Same person" on a name on an agreement (its save writes the property file's row too) against a save of that file's row, each
 //             way round: the save holds its row, then takes the person (person_link_pp). Both land, no deadlock. Run a third time with a copy of
-//             agent_person_link_resolve that takes both people before the row, as 081 first had it: that one must deadlock, or the case
-//             proves nothing.
-//   busy      a person held 3.5 s (longer than the tries): "Busy, try again", with no tag, no place and nothing kept.
+//             agent_person_link_resolve that takes both people before the row, as 081 first had it ("early", without person_join_take): that
+//             one must deadlock, or the case proves nothing.
+//   kept      "Same person" against a save of the kept person's OWN row on the same file, which gives them their first name (they had none on
+//             record): the person, then their link to the place. For a question about a file's row, an agreement's and a lead.
+//   own       "Same person" against a save of the very row the question is about: a file's row, an agreement's, a lead (its lead page), a
+//             Questions before we meet and a Quiet List listing.
+//   number    the duplicate's number typed onto the kept person, on their page or on their own row on the file, during the join.
+//             kept, own and number are run each way round, the first of the two paused in the middle of its own work (a pause trigger, in the
+//             scratch database only). Both must finish, both must land, and shared_record_log must have no new error: the person_link triggers
+//             swallow a deadlock and note it there. Then the ones in CONTROL again with a copy that takes both people just before it reads
+//             what is left, as 081 had it before person_join_take ("late"): each must deadlock.
+//   busy      a person held 3.5 s (longer than the tries): "Busy, try again", with no tag, no place and nothing kept; "Same person" the same, with
+//             the question still there, and the same tap works afterwards.
 // Makes a scratch database from the stand-in (SR_TEMPLATE, default a1chain: tests/leads-cards-rollback.js says how it is built, 079 on top),
 // applies 081, then invented rows. Nothing is emailed or texted.
-// Run: TZ=Pacific/Auckland node onboarding/tests/leads-cards-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js).
+// Run (about a minute and a half): TZ=Pacific/Auckland node onboarding/tests/leads-cards-race.js   (SR_PREFIX goes in front of the scratch
+// database's name; SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js).
 // Named .js, not .test.js, so run-all.js doesn't run it (it needs PostgreSQL).
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
-const T = process.env.SR_TEMPLATE || 'a1chain', DB = 'lcrace_' + process.pid;
+const T = process.env.SR_TEMPLATE || 'a1chain', DB = (process.env.SR_PREFIX || '') + 'lcrace_' + process.pid;
 const cmd = (v, d) => (process.env[v] || d).split(' ');
 const [P0, ...PA] = cmd('SR_PSQL', 'sudo -u postgres psql'), [C0, ...CA] = cmd('SR_CREATEDB', 'sudo -u postgres createdb'), [D0, ...DA] = cmd('SR_DROPDB', 'sudo -u postgres dropdb');
 const psql = sql => new Promise(res => { const p = spawn(P0, [...PA, '-d', DB, '-Atq', '-v', 'ON_ERROR_STOP=1', '-f', '-'], { cwd: '/tmp' }); let o = '', e = ''; p.stdout.on('data', d => o += d); p.stderr.on('data', d => e += d); p.on('close', c => res({ c, o: o.trim(), e: e.trim() })); p.stdin.end(sql); });
@@ -78,14 +89,61 @@ const fine = (rs, what) => ok(rs.every(r => r.c === 0), what + ': ' + rs.map(r =
       if (flip) rs = await race(J(w.l), s1 + s2); else { const s = slow(s1, s2); await wait(300); rs = await Promise.all([s, psql(tx(J(w.l)))]); }
       return { rs, said: `${await one(`select contact_id = '${w.k}' from public.agreement_people where id = '${w.ap}'`)} ${await one(`select preferred_name from public.crm_contacts where id = '${w.d}'`)}`, swallowed: await dead() !== n0 }; };
     for (const flip of [false, true]) { const f = await fileRace(flip ? 'g' : 'f', flip), what = 'file' + (flip ? ', the question first' : ', the save first'); fine(f.rs, what); ok(f.said === 't Dottie' && !f.swallowed, `${what}: ${f.said}${f.swallowed ? ', a deadlock swallowed' : ''}`); out['file' + (flip ? 2 : '')] = f.said; }
+    // the first session stops in the middle of its own work, once, where rb.pause says: after it writes a person, a number or a link to a place
+    const pm = await psql(`create function public.rb_pause() returns trigger language plpgsql as $$ begin if current_setting('rb.pause', true) = tg_argv[0] then perform set_config('rb.pause', '', true); perform pg_sleep(0.8); end if; return null; end $$;
+      create trigger zz_rb_pause after update on public.crm_contacts for each row execute function public.rb_pause('person'); create trigger zz_rb_pause after insert on public.crm_contact_methods for each row execute function public.rb_pause('number');
+      create trigger zz_rb_pause after insert or update on public.crm_property_links for each row execute function public.rb_pause('place');`); if (pm.c) throw new Error('the pauses: ' + pm.e);
+    // Kay (known by an email and a shown name only) and Dot, twice on record; the question about Dot's row of this kind; Kay's own row on the same file
+    let nth = 0; const N1 = '021 000 0081', N2 = '021 000 0082', KINDS = ['property_people', 'agreement_people', 'lead'];
+    const world = async kind => { const t = 'w' + (++nth), k = await person('Kay Rbw' + t), em = `rb-kay-${t}@example.com`, dm = `rb-dot-${t}@example.com`, ad = `90${60 + nth} Rbrace ${t} Street, Rbvale`; await one(`insert into public.crm_contact_methods (contact_id, kind, value, source) values ('${k}', 'email', '${em}', 'tim') returning id`);
+      const place = () => one(`insert into public.properties (address) values ('${ad}') returning id`); let P, src;
+      if (kind === 'lead') { src = await one(`begin; ${AGENT} select public.agent_lead_create('{"kind":"seller","address":"${ad}","name":"Dot Rbw${t}","email":"${dm}"}')->>'id'; commit;`); P = await one(`select property_id from public.leads where id = '${src}'`); }
+      else if (kind === 'prelisting') { src = await one(`insert into public.prelistings (address, contact_name, contact_email, answers) select '${ad}', 'Dot Rbw${t}', '${dm}', jsonb_build_object((select min(key) from jsonb_each_text(public.qa_prelisting_map())), 'Rb first') returning id`); P = await one(`select property_id from public.prelistings where id = '${src}'`); }
+      else { P = await place(); if (kind === 'property_people') src = await one(`insert into public.property_people (property_id, legal_name, email) values ('${P}', 'Dot Rbw${t}', '${dm}') returning id`);
+        else if (kind === 'agreement_people') src = await one(`with g as (insert into public.agreements (property_id) values ('${P}') returning id) insert into public.agreement_people (agreement_id, legal_name, email) select id, 'Dot Rbw${t}', '${dm}' from g returning id`);
+        else src = await one(`insert into public.ql_listings (property_id, headline, street, vendor_name, vendor_email, m_notes) values ('${P}', 'Rb ${t}', '${ad}', 'Dot Rbw${t}', '${dm}', 'Rb first') returning id`); }
+      const [l, d] = (await one(`select id || ' ' || contact_id from public.person_links where source = '${kind}' and source_id = '${src}'`)).split(' '), y = await one(`insert into public.property_people (property_id, email) values ('${P}', '${em}') returning id`);
+      if (!l || !d || d === k || await one(`select contact_id = '${k}' from public.property_people where id = '${y}'`) !== 't') throw new Error(`the world for ${kind} is not as this test reads it`);
+      await one(`insert into public.crm_contact_methods (contact_id, kind, value, source) values ('${d}', 'mobile', '${N1}', 'tim') returning id`); await one(`update public.person_links set doubt = 'Rb check', doubt_contact_id = '${k}' where id = '${l}' returning id`); return { kind, k, d, l, src, y }; };
+    const left = kind => /^(agreement_people|prelisting)$/.test(kind) ? 'f' : 't';   // an agreement's and a prelisting's duplicate is still on the file's own row (its own question), so they stay
+    const noted = () => one(`select count(*) from public.shared_record_log where detail ? 'error'`), has = (c, n) => one(`select count(*) from public.crm_contact_methods where contact_id = '${c}' and value = '${n}'`);
+    // first: what it stops at; or, for a save of two steps, between them
+    const meet = async (first, second) => { const n0 = await noted(), p = psql(first); await wait(300); const rs = await Promise.all([p, psql(tx(second))]), n1 = await noted(); return { rs, bad: rs.filter(r => r.c).map(r => r.e.slice(0, 200)).concat(n0 === n1 ? [] : ['swallowed: ' + await one(`select string_agg(what || ' ' || (detail->>'error'), '; ') from (select * from public.shared_record_log where detail ? 'error' order by at desc limit ${n1 - n0}) x`)]) }; };
+    const stop = (at, sql) => `begin; ${AGENT} select set_config('rb.pause', '${at}', true); ${sql} commit;`, two = ([s1, s2]) => `begin; ${AGENT} ${s1} select pg_sleep(0.8); ${s2} commit;`;
+    const kept = async (kind, flip) => { const w = await world(kind), S = `update public.property_people set pref_name = 'Kiri', phone = '${N2}' where id = '${w.y}';`, m = await meet(stop(flip ? 'place' : 'person', flip ? J(w.l) : S), flip ? S : J(w.l));
+      return { m, said: `${await one(`select preferred_name from public.crm_contacts where id = '${w.k}'`)} ${await has(w.k, N1)}${await has(w.k, N2)} ${await gone(w.d)}`, want: `Kiri 11 ${left(kind)}` }; };
+    const own = async (kind, flip) => { const w = await world(kind), row = (t, a, b) => [`update public.${t} set ${a} where id = '${w.src}';`, `update public.${t} set ${b} where id = '${w.src}';`];
+      const S = { property_people: () => row('property_people', 'position = position', `pref_name = 'Dottie', phone = '${N2}'`), agreement_people: () => row('agreement_people', 'position = position', `pref_name = 'Dottie', phone = '${N2}'`),
+        lead: () => [`select 1 from public.leads where id = '${w.src}' for update;`, `select public.agent_lead_person('${w.src}', '{"as":"told_by","contact_id":"${w.k}","phone":"${N2}"}');`],
+        prelisting: () => row('prelistings', `answers = jsonb_build_object((select min(key) from jsonb_each_text(public.qa_prelisting_map())), 'Rb second')`, 'contact_name = contact_name'), ql_listing: () => row('ql_listings', `m_notes = 'Rb second'`, `vendor_phone = '${N2}'`) }[kind]();
+      const m = await meet(flip ? tx(J(w.l), 0.8) : two(S), flip ? S.join(' ') : J(w.l)), who = await one({ property_people: `select contact_id from public.property_people where id = '${w.src}'`, agreement_people: `select contact_id from public.agreement_people where id = '${w.src}'`, lead: `select contact_id from public.leads where id = '${w.src}'`,
+        prelisting: `select contact_id from public.qa_answers where source = 'questionnaire' and source_ref = '${w.src}' and value = '"Rb second"'`, ql_listing: `select vendor_contact_id from public.ql_listings where id = '${w.src}' and m_notes = 'Rb second'` }[kind]);
+      // the new name is on the record the row was linked to at that moment: Dot's when the save is first (a join never carries names), Kay's after
+      const named = /_people$/.test(kind) ? await one(`select preferred_name from public.crm_contacts where id = '${flip ? w.k : w.d}'`) : 'Dottie';
+      // a gap that is on live too and no lock of the join's can close: qa_from_prelisting reads whose answers they are without waiting, so answers
+      // sent during the join stay on the duplicate's record. Shown, not required either way
+      const late = kind === 'prelisting' && flip; if (late) out.prelistingAnswersDuring = who === w.k ? 'on the person kept' : 'on the duplicate, as on live';
+      return { m, said: `${late || who === w.k} ${named} ${await has(w.k, N1)}${await has(w.k, N2)} ${await gone(w.d)}`, want: `true Dottie 1${kind === 'prelisting' ? 0 : 1} ${left(kind)}` }; };
+    const number = async (kind, flip, page) => { const w = await world(kind), S = page ? `select public.agent_contact_method('${w.k}', '{"kind":"phone","value":"${N1}","got":"given"}');` : `update public.property_people set pref_name = 'Kiri', phone = '${N1}' where id = '${w.y}';`, m = await meet(stop('number', flip ? J(w.l) : S), flip ? S : J(w.l));
+      return { m, said: `${await has(w.k, N1)} ${page ? 'Kiri' : await one(`select preferred_name from public.crm_contacts where id = '${w.k}'`)} ${await gone(w.d)}`, want: `1 Kiri ${left(kind)}` }; };
+    const cases = []; for (const flip of [false, true]) { for (const k of KINDS) cases.push([`kept ${k}`, flip, () => kept(k, flip)], [`number, their page, ${k}`, flip, () => number(k, flip, true)], [`number, their row, ${k}`, flip, () => number(k, flip, false)]); for (const k of KINDS.concat('prelisting', 'ql_listing')) cases.push([`own ${k}`, flip, () => own(k, flip)]); }
+    const named = ([n, flip]) => n + (flip ? ', the question first' : ', the save first');
+    for (const c of cases) { const x = await c[2](); ok(!x.m.bad.length && x.said === x.want, `${named(c)}: ${x.said}, not ${x.want}; ${x.m.bad.join(' | ')}`); } out.cases = cases.length;
+    // the controls: copies of agent_person_link_resolve without person_join_take, taking both people where 081 had it before
     const now = fs.readFileSync(path.join(__dirname, '..', 'migrations', '081_leads_cards.sql'), 'utf8').match(/CREATE OR REPLACE FUNCTION public\.agent_person_link_resolve[\s\S]*?\nend \$\$;/)[0];
-    const lock = now.split('\n').filter(x => /order by id for no key update/.test(x)), at = "    update public.person_links set contact_id = target, matched_by = 'tim'"; if (lock.length !== 1 || now.split(at).length !== 2) throw new Error('file: agent_person_link_resolve is not as this test reads it');
-    const early = await psql(now.replace(lock[0] + '\n', '').replace(at, () => lock[0] + '\n' + at)); if (early.c) throw new Error('file: the copy did not apply: ' + early.e);
-    const old = await fileRace('h', false), broke = old.swallowed || old.rs.some(r => /deadlock detected/.test(r.e)); out.fileEarlyLock = broke ? 'deadlock, as it should' : 'no deadlock'; ok(broke, 'file, with the people taken first: no deadlock, so this case shows nothing');
-    const back = await psql(now); if (back.c) throw new Error('file: 081\'s own did not go back: ' + back.e);
+    const take = now.split('\n').filter(x => /person_join_take/.test(x)), lock = "    if l.source not in ('lead', 'lead_person') then perform 1 from public.crm_contacts where id in (l.contact_id, target) order by id for no key update; end if;\n";
+    const at = { early: "    update public.person_links set contact_id = target, matched_by = 'tim'", late: '    if not exists (select 1 from public.person_links where contact_id = l.contact_id) and not exists' }; if (take.length !== 1 || /order by id for/.test(now) || Object.values(at).some(x => now.split(x).length !== 2)) throw new Error('agent_person_link_resolve is not as this test reads it');
+    const copy = async w => { const r = await psql(now.replace(take[0] + '\n', '').replace(at[w], () => lock + at[w])); if (r.c) throw new Error(`the ${w} copy did not apply: ` + r.e); };
+    await copy('early'); const old = await fileRace('h', false), broke = old.swallowed || old.rs.some(r => /deadlock detected/.test(r.e)); out.fileEarlyLock = broke ? 'deadlock, as it should' : 'no deadlock'; ok(broke, 'file, with the people taken first: no deadlock, so this case shows nothing');
+    await copy('late'); const CONTROL = ['kept property_people, the save first', 'kept property_people, the question first'].concat(KINDS.concat('prelisting', 'ql_listing').map(k => `own ${k}, the save first`), KINDS.map(k => `number, their page, ${k}, the question first`)); out.lateLock = 0;
+    for (const n of CONTROL) { const x = await cases.find(c => named(c) === n)[2](), d = /deadlock detected/.test(x.m.bad.join()); ok(d, `${n}, with the people taken late: no deadlock, so this case shows nothing: ${x.m.bad.join(' | ')}`); if (d) out.lateLock++; } out.lateLock += ` of ${CONTROL.length} deadlock, as they should`;
+    const back = await psql(now); if (back.c) throw new Error('081\'s own did not go back: ' + back.e);
     const hold = psql(`begin; select 1 from public.crm_contacts where id = '${a}' for update; select pg_sleep(3.5); commit;`); await wait(200);
     const bs = await Promise.all([psql(tx(`select public.agent_person_tag('${a}', 'Rb Never');`)), psql(tx(I(a, '9014 Rbrace Street, Rbvale')))]); await hold;
     ok(bs.every(r => r.c && /Busy, try again/.test(r.e)), 'busy: ' + bs.map(r => r.e.slice(0, 120)).join(' | '));
+    const bw = await world('property_people'), hold2 = psql(`begin; select 1 from public.crm_contacts where id = '${bw.k}' for update; select pg_sleep(3.5); commit;`); await wait(200); const bj = await psql(tx(J(bw.l))); await hold2;
+    ok(bj.c && /Busy, try again/.test(bj.e) && await one(`select contact_id = '${bw.d}' and doubt is not null from public.person_links where id = '${bw.l}'`) === 't' && await has(bw.k, N1) === '0' && await gone(bw.d) === 'f', 'busy, "Same person": ' + bj.e.slice(0, 160));
+    const again = await psql(tx(J(bw.l))); ok(!again.c && await gone(bw.d) === 't', 'and the same tap works once they are free: ' + again.e.slice(0, 160));
     out.busy = await one(`select (select count(*) from public.crm_tags where name = 'Rb Never') || ',' || (select count(*) from public.properties where address like '9014%')`); ok(out.busy === '0,0', 'busy kept: ' + out.busy);
   } catch (e) { errs.push(String(e.message || e)); } finally { execFileSync(D0, [...DA, DB], { cwd: '/tmp' }); }
   console.log(JSON.stringify({ out, errs }, null, 1)); process.exit(errs.length ? 1 : 0);

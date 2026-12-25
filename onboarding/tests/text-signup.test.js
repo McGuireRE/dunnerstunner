@@ -28,13 +28,16 @@ const NAMES = ['Rbvale', 'Saint Rbclair', 'Rbhill', 'Rbdale'].concat(Array.from(
 const counts = Object.fromEntries(NAMES.map((n, i) => [n, 3 + i])), groups = [{ name: 'Rbhill suburbs', suburbs: ['Rbdale', 'Rbhill'] }];
 const rows = NAMES.flatMap((n, k) => [0, 1, 2].map(i => [`00000000-0000-4000-8000-${String(k * 3 + i + 1).padStart(12, '0')}`, `${i + 1} Rb${k} Street`, n, day(5 + i * 20), 500000 + k * 9000 + i * 20000, 3, 110, 500, 20, 0]));
 const look = { header: null, review: null, contact: { name: 'Rb Agent', licence: 'Licensed under the REAA 2008 (RB)', phone: '021 000 0000', email: 'rb-agent@example.com', about: { heading: 'About Rb', body: 'Rb has sold homes for years.' } } };
-const ASK = { heading: 'Know the moment a home sells near you', line: 'A short text when a home sells in the suburbs you choose, with a link to see the home and its price.', button: 'Text me when a home sells',
+const ASK = { heading: 'Know what\'s sold near you', line: 'A short text when a sale is published in the suburbs you choose, with a link to see the home and its price.', note: 'Sales are published after the agent records them, so a text can come days or weeks after the sold sign.', button: 'Text me about sales near me',
   words: 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in the suburbs you choose. Reply STOP to end, free.', call_words: "We'll text you to confirm. Reply STOP to end." };
 // what a text's link gives (the fake door keeps the database's wall: nothing but this to someone with no proven email)
 const ETOK = 'E'.repeat(43), OTHER = 'O'.repeat(43), CODES = { several: 'Rb_code-0001', one: 'Rb_code-0002', first: 'Rb_code-0003', gone: 'Rb_code-0004', call: 'Rb_code-0005', older: 'Rb_code-0006', nophoto: 'Rb_code-0008' };
 const HOME = [rows[0][0], '12 Sample Street', 'Rbvale', day(5), 685000, 3, 120, 506, 24, 2];
 const OTHERS = [{ address: '4 Sample Lane', suburb: 'Rbvale' }, { address: '9 Example Road', suburb: 'Rbvale' }];
 const PIC = 'https://rbpics.example.com/';
+// a sold date as the text and the page say it: its year only when it isn't this year's
+const soldOn = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', timeZone: 'UTC' }) + (d.slice(0, 4) === today.slice(0, 4) ? '' : ' ' + d.slice(0, 4));
+const flat = s => s.replace(/\s+/g, ' ');
 let wall, mailed, busyOnce, mail, oldDoor, photoWait, own78, errOnce, oldMore, moreFail, moreWait, lands;
 const ASKS = () => { more = { call: false, off: false, email: false, own: null, away: null, address: false }; };
 const STREET = 'Please add your street address, for example 12 Sample Street, Mornington';   // the database's own words (068)
@@ -85,9 +88,13 @@ const rjs = read('onboarding/src/sales-report.js');
 expect(!/const redraw|tx-list|txFind"/.test(rjs), 'the report no longer has a picker of its own');
 for (const [n, h] of [['page', pageT], ['forwarding page', pageF]]) {
   expect(!/\u2014|\u2013/.test(h) && !/[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[a-z]/.test(h), n + ': no dashes, no email address');
-  expect(/og:title" content="Know the moment a home sells near you"/.test(h) && /og:image" content="https:\/\/portal\.dunnerstunner\.co\.nz\/sale-texts\/share\.jpg"/.test(h) && /og:image:width" content="1200"/.test(h) && /twitter:card" content="summary_large_image"/.test(h)
+  expect(/og:title" content="Know what's sold near you"/.test(h) && /<title>Know what's sold near you · McGuire Real Estate</.test(h) && /og:image:alt" content="Know what's sold near you: /.test(h) && (h.match(/content="A short text when a sale is published in the Dunedin suburbs you choose, /g) || []).length === 2 && /og:image" content="https:\/\/portal\.dunnerstunner\.co\.nz\/sale-texts\/share\.jpg"/.test(h) && /og:image:width" content="1200"/.test(h) && /twitter:card" content="summary_large_image"/.test(h)
     && /rel="canonical" href="https:\/\/portal\.dunnerstunner\.co\.nz\/sale-texts\/"/.test(h), n + ': the share preview, with its picture by its full address');
 }
+// (090, Tim, 25 December 2026: "not promise them the impossible") never again, anywhere public
+const OLD_WORDS = /the moment a home|just sold|when a home sells|home sells/i, bare = h => h.replace(/<!--[\s\S]*?-->/g, '').split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
+const M90 = read('onboarding/migrations/090_sale_wording.sql');
+for (const [n, h] of [['page', pageT], ['report', pageR], ['forwarding page', pageF], ['front page', read('front/index.html')], ['the text and the words to ask with (090)', M90.split('\n').filter(l => !/^\s*--/.test(l)).join('\n')]]) expect(!OLD_WORDS.test(bare(h)), n + ': never "the moment a home sells", "just sold" or news when a home sells: ' + (OLD_WORDS.exec(bare(h)) || [''])[0]);
 expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.length + ', ' + pageF.length);
 { const img = fs.readFileSync(path.join(ROOT, 'sale-texts', 'share.jpg'));
   const sof = (() => { for (let i = 2; i < img.length - 9; i++) if (img[i] === 0xFF && (img[i + 1] === 0xC0 || img[i + 1] === 0xC2)) return { h: img.readUInt16BE(i + 5), w: img.readUInt16BE(i + 7) }; return {}; })();
@@ -163,9 +170,9 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     let { ctx, p, perr, asked } = await open(URLT + '?from=Facebook');
     await p.waitForSelector('#suForm');
     let t = await words(p);
-    expect(t.includes(ASK.heading) && t.includes(ASK.line) && t.includes(ASK.words) && (await p.textContent('#suGo')) === ASK.button, 'page: the heading, the line, the button and the consent words are the database\'s own');
+    expect(t.includes(ASK.heading) && flat(t).includes(ASK.line + ' ' + ASK.note) && t.includes(ASK.words) && (await p.textContent('#suGo')) === ASK.button, 'page: the heading, the line, the small line, the button and the consent words are the database\'s own');
     expect(/Choose as many as you like/.test(t) && /What a text looks like/.test(t) && /Reply STOP to end\./.test(t) && !/\$\s?\d/.test(t), 'page: how many to choose, an example text, and no price anywhere');
-    expect(/Just sold in [A-Z][\w ]+: 12 Sample Street\. See the home and its price: \(your link\)/.test(t), 'page: the example text\'s new words');
+    expect(/Sale published in [A-Z][\w ]+: 12 Sample Street, sold 14 December\. See the home and its price: \(your link\)/.test(t), 'page: the example text\'s new words');
     expect(/Thinking about your own home\? Ask Rb for a free appraisal: call or text 021 000 0000, or email rb-agent@example\.com\./.test(t) && (await p.getAttribute('#askTim a', 'href')) === 'tel:0210000000', 'page: the free appraisal line, with the public ways to reach Tim');
     expect(/Each text has a link to the home and its price\./.test(t) && !/link to the Dunedin Sales Report|in your (sales )?report/.test(t), 'page: nothing promises the report with the text');
     expect(t.includes('Rb Agent at McGuire Real Estate keeps your details to send you these texts, and may call you to follow up.'), 'page: said plainly that Tim may call');
@@ -255,10 +262,16 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     expect(await p.evaluate(() => localStorage.getItem('mreSalesReport')) === null && await p.isVisible('#sample'), 'forget this link: the sign-up is there for someone else');
     expect(!perr.length, 'a device with a link: no page errors: ' + perr.join(' | ')); await ctx.close();
 
+    // (090) these pages up before the database's new words: the small line is there all the same, in the page's own words
+    { const { note, ...before } = ASK; for (const [n, u, sel] of [['page', URLT, '#suForm'], ['panel', URLR, '#txPanel #suForm']]) {
+      fresh(); texts = { on: true, signup: true, ask: before }; ({ ctx, p, perr } = await open(u)); await p.waitForSelector(sel);
+      t = flat(await words(p)); expect(t.split(note).length === 2 && t.includes(ASK.line + ' ' + note) && !/undefined/.test(t) && !(await side(p)), n + ', a database without the small line: it is still shown, once');
+      expect(!perr.length, n + ', a database without the small line: no page errors: ' + perr.join(' | ')); await ctx.close(); } }
+
     // ── the panel on the public report ──
     fresh(); ({ ctx, p, perr } = await open(URLR + '?from=qr-sign#saint-rbclair'));
     await p.waitForSelector('#txPanel #suForm');
-    expect(await p.evaluate(() => document.querySelector('#wall').getBoundingClientRect().bottom < document.querySelector('#txPanel').getBoundingClientRect().top) && (await p.textContent('#txPanel h2')) === ASK.heading, 'panel: under the emailed-report form, with its own heading');
+    expect(await p.evaluate(() => document.querySelector('#wall').getBoundingClientRect().bottom < document.querySelector('#txPanel').getBoundingClientRect().top) && (await p.textContent('#txPanel h2')) === ASK.heading && flat(await words(p)).includes(ASK.line + ' ' + ASK.note), 'panel: under the emailed-report form, with its own heading, line and small line');
     expect((await picked(p)).join() === 'Saint Rbclair', 'panel: the suburb looked at is chosen to start with');
     await p.fill('#suFn', 'Robin'); await p.fill('#fn', 'Robin');
     await p.evaluate(() => { location.hash = '#rbvale'; }); await p.waitForFunction(() => document.querySelector('#txGot button').dataset.off === 'Rbvale');
@@ -324,7 +337,7 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     // one home: what it says, its photos, a reload
     ({ ctx, p, perr } = await go(CODES.one)); await p.waitForSelector('#oneHome img');
     t = (await p.innerText('#own')).replace(/\s+/g, ' ');
-    expect(/^Just sold in Rbvale 12 Sample Street, Rbvale \$685,000 Sold /.test(t) && /Bedrooms 3 Floor 120 m² Land 506 m² Time to sell 24 days/.test(t) && /Would you like to see more\? Every home sold in Rbvale in the past year, with prices\. The rest of Dunedin too\. Yes, show me more/.test(t) && /Thinking about your own home\? Ask Rb for a free appraisal/.test(t), 'one home: its words: ' + t);
+    expect(t.startsWith('Sold in Rbvale on ' + soldOn(HOME[3]) + ' 12 Sample Street') && /12 Sample Street, Rbvale \$685,000 Sold /.test(t) && /Bedrooms 3 Floor 120 m² Land 506 m² Time to sell 24 days/.test(t) && /Would you like to see more\? Every home sold in Rbvale in the past year, with prices\. The rest of Dunedin too\. Yes, show me more/.test(t) && /Thinking about your own home\? Ask Rb for a free appraisal/.test(t), 'one home: its words: ' + t);
     expect(of('photos').length === 1 && of('photos')[0].ids.join() === HOME[0] && of('photos')[0].token === TOK && of('photos')[0].suburb === 'rbvale' && !of('report').length, 'one home: its own photo is asked for and the report is not');
     await p.click('#oneHome .ph'); await p.waitForFunction(() => { const l = document.querySelector('.lbx'); return l && !l.hidden && /12 Sample Street, \$685,000, sold/.test(l.textContent); }); await p.keyboard.press('Escape');
     await p.reload(); await p.waitForSelector('#oneHome img'); expect(await view(p) === 'home' && /12 Sample Street, Rbvale/.test(await p.textContent('#oneHome')) && clean(p) && of('text_open').length === 2, 'one home: a reload shows the same home');
@@ -400,6 +413,9 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     ({ ctx, p, perr } = await go(CODES.several)); t = (await p.innerText('#own')).replace(/\s+/g, ' ');
     expect(/12 Sample Street, Rbvale \$685,000/.test(t) && /2 more sold in Rbvale 4 Sample Lane 9 Example Road See these and more/.test(t) && !/Would you like to see more/.test(t) && (t.match(/\$/g) || []).length === 1, 'several homes: one price on the page: ' + t);
     await p.click('#seeMore'); await p.waitForSelector('#mailForm'); await ctx.close();
+    // (090) sold in the last calendar year: the year said too
+    { const was = HOME[3], y = +today.slice(0, 4) - 1; HOME[3] = y + '-12-14'; fresh(); ({ ctx, p } = await go(CODES.nophoto)); await p.waitForSelector('#oneHome'); t = flat(await words(p)); HOME[3] = was;
+      expect(t.includes(' Sold in Rbvale on 14 December ' + y + ' No photo 12 Sample Street'), 'a home sold last calendar year: its year too: ' + t.slice(0, 80)); await ctx.close(); }
     fresh(); OTHERS.push(...Array.from({ length: 7 }, (_, i) => ({ address: (i + 20) + ' Sample Street', suburb: i ? 'Rbhill' : 'Rbdale' })));
     ({ ctx, p } = await open(URLR + '?s=' + CODES.several)); await p.waitForSelector('#others'); t = await p.innerText('#others'); expect(/^9 more sold\n/.test(t) && /4 Sample Lane, Rbvale\n9 Example Road, Rbvale\n20 Sample Street, Rbdale/.test(t) && /and 3 more/.test(t) && !(await side(p)), 'many homes in several suburbs: each says which, six named: ' + t); OTHERS.length = 2; await ctx.close();
     ({ ctx, p } = await go(CODES.nophoto)); await p.waitForFunction(() => /No photo/.test(document.querySelector('#oneHome').textContent)); await ctx.close();
@@ -544,12 +560,12 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
 
     // "Your texts are on"
     ({ ctx, p, perr } = await go(CODES.first)); t = (await p.innerText('#own')).replace(/\s+/g, ' ');
-    expect(await view(p) === 'on' && /^Your texts are on, Robin We'll text you when a home sells in Rbvale or Saint Rbclair\. Each text opens that home, with its price\. Change suburbs Stop texts Would you like to see more\?/.test(t) && !/isn't on our list/.test(t) && !(await p.$('#forget')), 'texts on: ' + t);
+    expect(await view(p) === 'on' && /^Your texts are on, Robin We'll text you when a sale in Rbvale or Saint Rbclair is published\. Each text opens that home, with its price\. Change suburbs Stop texts Would you like to see more\?/.test(t) && !/isn't on our list/.test(t) && !(await p.$('#forget')), 'texts on: ' + t);
     await p.click('#txChange'); await p.waitForSelector('#txSave'); expect((await picked(p)).join() === 'Rbvale,Saint Rbclair', 'change suburbs: theirs are chosen');
     await p.click('#txClear'); await p.click('#txSave'); expect(/at least one suburb/.test(await p.textContent('#txErr')) && !of('texts').length, 'change suburbs: at least one');
-    await p.check('#txList input[value="Rbsub A"]'); await p.check('#txList input[value="Rbhill suburbs"]'); await p.click('#txSave'); await p.waitForFunction(() => /sells in Rbsub A or Rbhill suburbs\./.test(document.querySelector('#own').textContent));
+    await p.check('#txList input[value="Rbsub A"]'); await p.check('#txList input[value="Rbhill suburbs"]'); await p.click('#txSave'); await p.waitForFunction(() => /a sale in Rbsub A or Rbhill suburbs is published\./.test(document.querySelector('#own').textContent));
     expect(of('texts')[0].suburbs.join() === 'Rbsub A,Rbhill suburbs' && of('texts')[0].mobile === '' && of('texts')[0].token === TOK, 'change suburbs: saved');
-    await p.click('#txStop'); await p.waitForSelector('#txStart'); t = await p.innerText('#own'); expect(/Your texts are off, Robin/.test(t) && t.includes('For Rbsub A and Rbhill suburbs. ' + ASK.words) && await p.isVisible('#seeMore'), 'stopped: off, and how to turn them back on, with the consent words: ' + t);
+    await p.click('#txStop'); await p.waitForSelector('#txStart'); t = await p.innerText('#own'); expect(/Your texts are off, Robin\s+We won't text you about sales\./.test(t) && t.includes('For Rbsub A and Rbhill suburbs. ' + ASK.words) && await p.isVisible('#seeMore'), 'stopped: off, and how to turn them back on, with the consent words: ' + t);
     await shot(p, 'open_off_390'); await p.click('#txStart'); await p.waitForSelector('#txStop'); expect(of('texts').length === 3 && of('texts')[2].suburbs.join() === 'Rbsub A,Rbhill suburbs', 'and back on');
     await p.click('#txChange'); await p.click('#txCancel'); expect(await p.isVisible('#txStop') && of('texts').length === 3, 'cancel: nothing changed');
     // the free appraisal line: one tap, the same call

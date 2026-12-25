@@ -16,7 +16,7 @@ declare out text := ''; j jsonb; j2 jsonb; ok boolean; x text; y text; n int; fn
   replaced text[] := array['contact_how_word', 'agent_contact_save', 'agent_lead_create', 'agent_lead_save', 'agent_lead_person', 'agent_leads', 'agent_lead_get', 'agent_lead_use_record', 'agent_person_link_resolve', 'agent_person_archive', 'agent_person_get', 'contact_change_group', 'contact_change_state', 'contact_change_fits', 'contact_change_can_undo', 'agent_person_change_undo'];
   tims text[] := array['agent_lead_sources', 'agent_tags', 'agent_person_tag', 'agent_person_interest', 'agent_person_card', 'agent_people_cards'];
   lists text[] := array['crm_sources', 'lead_sign_keys', 'lead_signs_ok', 'crm_tag_clean', 'crm_tag_fold'];
-  inner_ text[] := array['lead_source_in', 'lead_signs_in', 'lead_source_read', 'person_card_fits', 'person_card_doc', 'person_tags_json', 'person_interests_json', 'person_find_text', 'lead_tile_json', 'person_join_carry'];
+  inner_ text[] := array['lead_source_in', 'lead_signs_in', 'lead_source_read', 'person_card_fits', 'person_card_doc', 'person_tags_json', 'person_interests_json', 'person_find_text', 'lead_tile_json', 'person_join_carry', 'person_join_take'];
   acl_before jsonb := '{}'; fns_before text; trg_before text; pol_before text; leads_before text; people_before text; links_before text; sig_before text; guard_before text; props_n int;
   l1 uuid; l2 uuid; l3 uuid; l4 uuid; l5 uuid; l6 uuid; l7 uuid; c1 uuid; c2 uuid; c3 uuid; c4 uuid; c5 uuid; c6 uuid; c7 uuid; pf uuid; pr1 uuid; pr2 uuid; hs uuid; doc uuid; doc2 uuid; doc3 uuid; doc4 uuid; doc5 uuid; pp uuid; ll uuid; ag uuid; lk uuid; lk2 uuid; ch uuid; tg uuid; pl uuid; old_ uuid;
   today date := (now() at time zone 'Pacific/Auckland')::date; tl_before int;
@@ -84,7 +84,7 @@ create function public.lead_source_read(p_source text, p_came_from text) returns
 $$;
 
 create function public.crm_tag_clean(t text) returns text language sql immutable set search_path = public as $$
-  select btrim(regexp_replace(translate(normalize(translate(coalesce(t, ''), E'\u200b\u200c\u200d\u2060\ufeff', ''), NFC), E'\t\n\x0b\f\r\u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000', repeat(' ', 24)), ' +', ' ', 'g'), ' ')
+  select btrim(regexp_replace(translate(normalize(translate(coalesce(t, ''), E'\u00ad\u200b\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2060\u2066\u2067\u2068\u2069\ufeff', ''), NFC), E'\t\n\x0b\f\r\u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000', repeat(' ', 24)), ' +', ' ', 'g'), ' ')
 $$;
 create function public.crm_tag_fold(t text) returns text language sql immutable set search_path = public as $$
   select lower(public.crm_tag_clean(t))
@@ -573,6 +573,50 @@ begin
   update public.crm_contacts t set card_doc_id = d.card_doc_id from public.crm_contacts d where t.id = p_target and d.id = p_dup and t.card_doc_id is null and public.person_card_fits(p_target, d.card_doc_id);
 end $$;
 
+create function public.person_join_take(p_link uuid) returns void language plpgsql set search_path = public as $$
+declare l public.person_links; who uuid[]; pps uuid[] := '{}'; pid uuid;
+begin
+  for i in 1 .. 8 loop
+    begin
+      select * into l from public.person_links where id = p_link for update nowait;
+      if l.id is null or l.doubt is null or l.doubt_contact_id is null then return; end if;   -- nothing to join: agent_person_link_resolve says why
+      who := array[l.contact_id, l.doubt_contact_id];
+      perform 1 from public.crm_contacts where id = any (who) for update nowait;
+      perform 1 from public.person_links where contact_id = any (who) for update nowait;
+      perform 1 from public.crm_contact_methods where contact_id = any (who) for update nowait;
+      perform 1 from public.crm_property_links where contact_id = any (who) for no key update nowait;
+      perform 1 from public.qa_answers where contact_id = any (who) for no key update nowait;
+      perform 1 from public.properties where id = l.property_id or id in (select x.property_id from public.crm_property_links x where x.contact_id = l.contact_id) for key share nowait;
+      if l.source = 'property_people' then pps := array[l.source_id];
+      elsif l.source = 'agreement_people' then
+        perform 1 from public.agreement_people where id = l.source_id for no key update nowait;
+        select a.property_id into pid from public.agreement_people y join public.agreements a on a.id = y.agreement_id where y.id = l.source_id;
+        pps := array(select x.id from public.property_people x where x.property_id = pid);
+      elsif l.source = 'ql_listing' then perform 1 from public.ql_listings where id = l.source_id for no key update nowait;
+      elsif l.source in ('lead', 'lead_person') then
+        perform 1 from public.leads x where x.contact_id = any (who) or x.told_by_contact_id = any (who) or (l.source = 'lead' and x.id = l.source_id)
+          or x.id in (select y.lead_id from public.lead_people y where y.contact_id = any (who) or y.id = l.source_id) for no key update nowait;
+        perform 1 from public.lead_people where contact_id = any (who) or id = l.source_id for update nowait;
+        perform 1 from public.crm_profiles where contact_id = any (who) for no key update nowait;
+        perform 1 from public.crm_relationships where from_contact_id = any (who) or to_contact_id = any (who) for no key update nowait;
+        perform 1 from public.crm_tasks where contact_id = l.contact_id for no key update nowait;
+        perform 1 from public.crm_communication_links where contact_id = l.contact_id for no key update nowait;
+        perform 1 from public.property_documents where contact_id = l.contact_id for no key update nowait;
+      end if;
+      perform 1 from public.property_people where id = any (pps) for no key update nowait;
+      perform 1 from public.person_links where source = 'property_people' and source_id = any (pps) for update nowait;
+      if exists (select 1 from (select pg_try_advisory_xact_lock(hashtext('lw0-person:' || m.value_norm)) as got from public.crm_contact_methods m
+                                 where m.contact_id = any (who) and m.kind = 'email' offset 0) q where not q.got) then
+        raise exception using errcode = 'lock_not_available', message = 'An email is busy';
+      end if;
+      return;
+    exception when lock_not_available then
+      if i = 8 then raise exception 'Busy, try again'; end if;
+    end;
+    perform pg_sleep(least(0.05 * 2 ^ (i - 1), 0.4) * (0.8 + random() * 0.4));
+  end loop;
+end $$;
+
 CREATE OR REPLACE FUNCTION public.agent_person_link_resolve(p_link uuid, p_same boolean)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -582,6 +626,7 @@ AS $$
 declare l public.person_links; target uuid;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
+  if p_same then perform public.person_join_take(p_link); end if;   -- 081: everything written below, taken first and without waiting
   select * into l from public.person_links where id = p_link for update;
   if l.id is null then raise exception 'Not found'; end if;
   if l.doubt is null then raise exception 'Nothing to check here'; end if;
@@ -606,7 +651,6 @@ begin
         update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where contact_id = l.contact_id and property_id = l.property_id and role = l.role;
       end if;
     end if;
-    if l.source not in ('lead', 'lead_person') then perform 1 from public.crm_contacts where id in (l.contact_id, target) order by id for no key update; end if;   -- 081
     if not exists (select 1 from public.person_links where contact_id = l.contact_id) and not exists (select 1 from public.aml_files where contact_id = l.contact_id) then
       perform public.person_join_carry(l.contact_id, target);   -- 081: before their links end, whatever the question came from
       update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where contact_id = l.contact_id;
@@ -1071,7 +1115,7 @@ revoke all on function public.crm_sources(), public.lead_sign_keys(), public.lea
 grant execute on function public.crm_sources(), public.lead_sign_keys(), public.lead_signs_ok(text[]), public.crm_tag_clean(text), public.crm_tag_fold(text) to authenticated, service_role;
 revoke all on function public.lead_source_in(text), public.lead_signs_in(jsonb), public.lead_source_read(text, text), public.person_card_fits(uuid, uuid), public.person_card_doc(uuid),
   public.person_tags_json(uuid), public.person_interests_json(uuid), public.person_find_text(uuid), public.lead_tile_json(uuid),
-  public.person_join_carry(uuid, uuid) from public, anon, authenticated;$mig$;
+  public.person_join_carry(uuid, uuid), public.person_join_take(uuid) from public, anon, authenticated;$mig$;
 
   -- ── applying 081 changes nothing stored, and no other function, trigger or policy ──
   select md5(coalesce(string_agg((to_jsonb(q) - 'source' - 'signs')::text, '|' order by q.id), '')) into x from public.leads q;
@@ -1173,7 +1217,7 @@ revoke all on function public.lead_source_in(text), public.lead_signs_in(jsonb),
   j := public.agent_person_tag(c2, E'Rb\u00a0Brass \u2003band', true); ok := ok and j->'tag'->>'name' = 'Rb Brass band'; perform public.agent_person_tag(c2, E'RB brass\u00a0band', false);
   out := out || 'any kind of space is one space, so the tag is the same one: ' || (ok and not exists (select 1 from public.crm_contact_tags y where y.contact_id = c2 and y.tag_id = (j->'tag'->>'id')::uuid)) || '; ';
   -- what nobody can see: a character with no width, an accent typed as its own character, or both
-  ok := true; foreach x in array array[E'Choir\u200b friend', E'\u200bCho\u200cir\u200d fri\u2060end', E'\ufeffchoir friend\ufeff'] loop
+  ok := true; foreach x in array array[E'Choir\u200b friend', E'\u200bCho\u200cir\u200d fri\u2060end', E'\ufeffchoir friend\ufeff', E'Cho\u00adir fri\u00adend', E'\u200eChoir\u200f friend', E'\u202aChoir\u202b fr\u202ciend\u202d\u202e', E'\u2066Choir \u2067fri\u2068end\u2069'] loop
     j := public.agent_person_tag(c2, x); ok := ok and (j->'tag'->>'id')::uuid = tg and not (j->>'changed')::boolean; end loop;
   j := public.agent_person_tag(c2, E'Rb Cafe\u0301 crowd'); ok := ok and (j->>'changed')::boolean and j->'tag'->>'name' = E'Rb Caf\u00e9 crowd';
   j2 := public.agent_person_tag(c2, E'RB CAF\u00c9 crowd'); ok := ok and j2->'tag'->>'id' = j->'tag'->>'id' and not (j2->>'changed')::boolean;
@@ -1181,7 +1225,7 @@ revoke all on function public.lead_source_in(text), public.lead_signs_in(jsonb),
   j2 := public.agent_person_tag(c2, 'Rb Cafe crowd'); ok := ok and j2->'tag'->>'id' <> j->'tag'->>'id';   -- without its accent it is another word
   begin insert into public.crm_tags (name) values (E'Rb Cafe\u0301 crowd'); ok := false; exception when unique_violation then null; end;
   begin insert into public.crm_tags (name) values (E'Choir\u200bfriend'); exception when unique_violation then ok := false; end;   -- no space there, so not that tag
-  begin perform public.agent_person_tag(c1, E'\u200b\u2060'); ok := false; exception when others then ok := ok and sqlerrm = 'Type the tag'; end;
+  begin perform public.agent_person_tag(c1, E'\u200b\u2060\u00ad\u200f\u2069'); ok := false; exception when others then ok := ok and sqlerrm = 'Type the tag'; end;
   out := out || 'two tags that look the same are one: ' || coalesce(ok, false) || '; ';
   out := out || 'the fold can stand in an index: ' || ((select bool_and(p.provolatile = 'i') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('crm_tag_clean', 'crm_tag_fold')) and exists (select 1 from pg_index i where i.indexrelid = 'public.crm_tags_fold'::regclass and i.indisunique and i.indisvalid)) || '; ';
   perform public.agent_person_tag(c2, E'Rb Caf\u00e9 crowd', false); perform public.agent_person_tag(c2, 'Rb Cafe crowd', false);

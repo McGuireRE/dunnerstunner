@@ -38,7 +38,7 @@ const look = { header: { video: SB + '/storage/v1/object/sign/header-library/cli
   review: { reviewer: 'Rb T.', rating: 5, on: day(30), body: 'Rb was a pleasure to deal with. Invented words for a test.' },
   contact: { name: 'Rb Agent', licence: 'Licensed under the REAA 2008 (RB)', phone: '021 000 0000', email: 'rb-agent@example.com', photo_path: 'profile/rb.jpg', about: { heading: 'About Rb', body: 'Rb has sold homes in Rbvale for years.\n\nA second paragraph.', image_path: null } } };
 // (071) the texts card: its words as the database gives them; tx is the request's state as the door answers it
-const ASK_T = { heading: 'Know the moment a home sells near you', line: 'A short text when a home sells in the suburbs you choose, with a link to see the home and its price.', button: 'Text me when a home sells',
+const ASK_T = { heading: 'Know what\'s sold near you', line: 'A short text when a sale is published in the suburbs you choose, with a link to see the home and its price.', note: 'Sales are published after the agent records them, so a text can come days or weeks after the sold sign.', button: 'Text me about sales near me',
   words: 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in the suburbs you choose. Reply STOP to end, free.', call_words: "We'll text you to confirm. Reply STOP to end." };
 let tx = { on: false, state: 'none', unchecked: false, suburb: null, mobile: null, checked: false }, txReply = null, landSub = 'Rbvale', rowsNow = null;   // rowsNow (077): other sales for one check
 const txOut = () => Object.assign({ ask: ASK_T }, tx);
@@ -308,14 +308,14 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     expect(!perr.length, '071 wall: no page errors: ' + perr.join(' | '));
     await ctx.close();
 
-    // ── (071) "Know the moment a home sells near you" ──
+    // ── (071) "Know what's sold near you" ──
     tx = { on: true, state: 'none', unchecked: false, suburb: null, mobile: null, checked: false }; calls = [];
     ({ ctx, p, perr } = await open({ token: TOK, url: URL0 + '#saint-rbclair' }));
     await p.waitForSelector('#txBox');
     expect(await p.evaluate(() => { const f = document.querySelector('main .figs'), c = document.querySelector('#txCard'); return f.nextElementSibling === c && c.compareDocumentPosition(document.querySelector('#chart')) & Node.DOCUMENT_POSITION_FOLLOWING; }),
       '071 card: under the headline figures, above the chart');
-    expect(await p.textContent('#txBox h3') === ASK_T.heading && (await p.textContent('#txBox')).includes(ASK_T.line) && await p.textContent('#txGo') === ASK_T.button && await p.textContent('#txBox .fine') === ASK_T.words,
-      '071 card: the heading, the line, the button and the consent words, exactly as the door gives them');
+    expect(await p.textContent('#txBox h3') === ASK_T.heading && (await p.textContent('#txBox')).includes(ASK_T.line + ASK_T.note) && await p.textContent('#txGo') === ASK_T.button && await p.textContent('#txBox .fine') === ASK_T.words,
+      '071 card: the heading, the line, the small line, the button and the consent words, exactly as the door gives them');
     expect(JSON.stringify(await picked(p)) === '["Saint Rbclair"]' && !(await p.$('#txList')) && /1 chosen/.test(await p.textContent('#txN')), '077 card: the suburb looked at chosen, the list folded away');
     await p.click('#txAdd'); await p.waitForSelector('#txList');
     expect(JSON.stringify(await p.$$eval('#txList input', o => o.map(x => [x.value, x.checked]))) === JSON.stringify([['Rbhill suburbs', false], ['Rbvale', false], ['Saint Rbclair', true]]) && !(await p.$('#txFind')),

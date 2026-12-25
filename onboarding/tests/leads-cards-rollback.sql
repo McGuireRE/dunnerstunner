@@ -16,7 +16,7 @@ declare out text := ''; j jsonb; j2 jsonb; ok boolean; x text; y text; n int; fn
   replaced text[] := array['contact_how_word', 'agent_contact_save', 'agent_lead_create', 'agent_lead_save', 'agent_lead_person', 'agent_leads', 'agent_lead_get', 'agent_lead_use_record', 'agent_person_link_resolve', 'agent_person_archive', 'agent_person_get', 'contact_change_group', 'contact_change_state', 'contact_change_fits', 'contact_change_can_undo', 'agent_person_change_undo'];
   tims text[] := array['agent_lead_sources', 'agent_tags', 'agent_person_tag', 'agent_person_interest', 'agent_person_card', 'agent_people_cards'];
   lists text[] := array['crm_sources', 'lead_sign_keys', 'lead_signs_ok', 'crm_tag_clean', 'crm_tag_fold'];
-  inner_ text[] := array['lead_source_in', 'lead_signs_in', 'lead_source_read', 'person_card_fits', 'person_card_doc', 'person_tags_json', 'person_interests_json', 'person_find_text', 'lead_tile_json', 'person_join_carry'];
+  inner_ text[] := array['lead_source_in', 'lead_signs_in', 'lead_source_read', 'person_card_fits', 'person_card_doc', 'person_tags_json', 'person_interests_json', 'person_find_text', 'lead_tile_json', 'person_join_carry', 'person_join_take'];
   acl_before jsonb := '{}'; fns_before text; trg_before text; pol_before text; leads_before text; people_before text; links_before text; sig_before text; guard_before text; props_n int;
   l1 uuid; l2 uuid; l3 uuid; l4 uuid; l5 uuid; l6 uuid; l7 uuid; c1 uuid; c2 uuid; c3 uuid; c4 uuid; c5 uuid; c6 uuid; c7 uuid; pf uuid; pr1 uuid; pr2 uuid; hs uuid; doc uuid; doc2 uuid; doc3 uuid; doc4 uuid; doc5 uuid; pp uuid; ll uuid; ag uuid; lk uuid; lk2 uuid; ch uuid; tg uuid; pl uuid; old_ uuid;
   today date := (now() at time zone 'Pacific/Auckland')::date; tl_before int;
@@ -144,7 +144,7 @@ begin
   j := public.agent_person_tag(c2, E'Rb\u00a0Brass \u2003band', true); ok := ok and j->'tag'->>'name' = 'Rb Brass band'; perform public.agent_person_tag(c2, E'RB brass\u00a0band', false);
   out := out || 'any kind of space is one space, so the tag is the same one: ' || (ok and not exists (select 1 from public.crm_contact_tags y where y.contact_id = c2 and y.tag_id = (j->'tag'->>'id')::uuid)) || '; ';
   -- what nobody can see: a character with no width, an accent typed as its own character, or both
-  ok := true; foreach x in array array[E'Choir\u200b friend', E'\u200bCho\u200cir\u200d fri\u2060end', E'\ufeffchoir friend\ufeff'] loop
+  ok := true; foreach x in array array[E'Choir\u200b friend', E'\u200bCho\u200cir\u200d fri\u2060end', E'\ufeffchoir friend\ufeff', E'Cho\u00adir fri\u00adend', E'\u200eChoir\u200f friend', E'\u202aChoir\u202b fr\u202ciend\u202d\u202e', E'\u2066Choir \u2067fri\u2068end\u2069'] loop
     j := public.agent_person_tag(c2, x); ok := ok and (j->'tag'->>'id')::uuid = tg and not (j->>'changed')::boolean; end loop;
   j := public.agent_person_tag(c2, E'Rb Cafe\u0301 crowd'); ok := ok and (j->>'changed')::boolean and j->'tag'->>'name' = E'Rb Caf\u00e9 crowd';
   j2 := public.agent_person_tag(c2, E'RB CAF\u00c9 crowd'); ok := ok and j2->'tag'->>'id' = j->'tag'->>'id' and not (j2->>'changed')::boolean;
@@ -152,7 +152,7 @@ begin
   j2 := public.agent_person_tag(c2, 'Rb Cafe crowd'); ok := ok and j2->'tag'->>'id' <> j->'tag'->>'id';   -- without its accent it is another word
   begin insert into public.crm_tags (name) values (E'Rb Cafe\u0301 crowd'); ok := false; exception when unique_violation then null; end;
   begin insert into public.crm_tags (name) values (E'Choir\u200bfriend'); exception when unique_violation then ok := false; end;   -- no space there, so not that tag
-  begin perform public.agent_person_tag(c1, E'\u200b\u2060'); ok := false; exception when others then ok := ok and sqlerrm = 'Type the tag'; end;
+  begin perform public.agent_person_tag(c1, E'\u200b\u2060\u00ad\u200f\u2069'); ok := false; exception when others then ok := ok and sqlerrm = 'Type the tag'; end;
   out := out || 'two tags that look the same are one: ' || coalesce(ok, false) || '; ';
   out := out || 'the fold can stand in an index: ' || ((select bool_and(p.provolatile = 'i') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('crm_tag_clean', 'crm_tag_fold')) and exists (select 1 from pg_index i where i.indexrelid = 'public.crm_tags_fold'::regclass and i.indisunique and i.indisvalid)) || '; ';
   perform public.agent_person_tag(c2, E'Rb Caf\u00e9 crowd', false); perform public.agent_person_tag(c2, 'Rb Cafe crowd', false);
