@@ -2829,6 +2829,27 @@ a.dy-row { color: inherit; text-decoration: none; }
 [data-dyblock^="lead:"] .dy-w { display: inline; margin: 0 0 0 6px; }
 .ld-touches li > .pill { margin-top: 4px; }
 .dy-list h2 { margin: 0; }
+/* The directory (Lawyers and Agents): the For-sale list's rows, the open row's facts under it; the whole frame on a laptop, one line a row */
+.dir-tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; flex: 0 0 auto; max-width: 45%; }
+.dir-tags .pill { white-space: nowrap; }
+.dir .chip-row[hidden], .dir .chip[hidden], .dir form[hidden] { display: none; }
+#dirChips { margin-bottom: 12px; }
+#dirChips[hidden] + #dirBody { margin-top: 12px; }
+#dirList { gap: 6px; }
+.dir-more { padding: 0 10px 6px; }
+.dir-more .fs-ed { margin-bottom: 8px; }
+.dir-reg { overflow-wrap: anywhere; }
+.dir-more .pf-fact .btn.link { align-self: flex-start; min-height: 40px; }
+.dir-more .pf-fact:has(.dir-reg) { grid-column: 1 / -1; }
+#dirQ { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-height: 48px; }
+@media (min-width: 900px) {
+  body.pnav-on main:has(> #dirPage), body:has(main > #dirPage) .p-up-row, body:has(main > #dirPage) .off-bar { max-width: 1180px; }
+  body.pnav-on #dirPage .fs-row { align-items: center; }
+  body.pnav-on #dirPage .dir-tags { min-width: 120px; }
+  body.pnav-on #dirPage .fs-what { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); column-gap: 20px; align-items: center; flex: 1 1 auto; }
+  body.pnav-on #dirPage .sl-find, body.pnav-on #dirPage .fs-ed { max-width: 720px; }
+}
+
 /* 092: sharing, updating and withdrawing a sent appraisal */
 .apv-changed p, .ap-quote { white-space: pre-wrap; overflow-wrap: anywhere; }
 .apv-changed h2, #apvShare h2, #apvChange h2, #apvEarlier h2 { margin-top: 0; }
