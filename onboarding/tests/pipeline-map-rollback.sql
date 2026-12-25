@@ -635,6 +635,15 @@ begin
     end loop;
     out := out || '3. two said not to be them, one after the other, are both remembered, and nothing breaks: ' || pg_temp.rb_ok(public.lockedon_flag('{"name":"Ida Rbuone","phone":"021 000 0620"}') is null and public.lockedon_flag('{"name":"Jo Rbutwo","phone":"021 000 0620"}') is null
       and public.lockedon_flag('{"name":"Kim Rbuthree","phone":"021 000 0620"}') = 'ask' and public.lockedon_flag('{"name":"Una Rbutwice","phone":"021 000 0620"}') = 'yes') || '; ';
+    -- a marked name under a home's number that he says is another home now: somebody of that name at the first home is asked about, never marked
+    perform pg_temp.rb_in('[{"n":1,"id":"RBU29","status":"Rb prospect","address":"9493 Rbmap Street, Rbvale","name":"Vic Rbumoved","email":"rb-pmu-vic@example.com"}]'::jsonb);
+    perform pg_temp.rb_in('[{"n":1,"id":"RBU29","status":"Rb prospect","address":"9494 Rbmap Street, Rbvale","name":"Vic Rbumoved","dnc":"Yes"}]'::jsonb);
+    c1 := pg_temp.rb_at('9493 Rbmap Street, Rbvale');
+    select id into rid from public.lockedon_records where kind = 'property' and lockedon_id = 'RBU29';
+    j := public.agent_lockedon_settle(rid, '{"property":"different"}');
+    out := out || '3. another home under the same number: somebody of just that name is asked about, not marked: ' || pg_temp.rb_ok(j->>'is' = 'check' and j->>'dnc' = 'waits' and pg_temp.rb_p(c1) not like 'do_not_contact%') || '; ';
+    j := public.agent_lockedon_settle(rid, '{"person":"new"}');
+    out := out || '3. and once he says it is somebody new, only they are marked: ' || pg_temp.rb_ok(j->>'dnc' = 'carried' and pg_temp.rb_p(c1) not like 'do_not_contact%' and pg_temp.rb_p(pg_temp.rb_at('9494 Rbmap Street, Rbvale')) like 'do_not_contact%') || '; ';
   exception when others then out := out || 'SOMEBODY ELSE WITH THEIR NUMBER WENT WRONG (' || sqlerrm || '); '; end;
   begin   -- 3. somebody here already, and a mark that waits
     c1 := pg_temp.rb_lead('9410 Rbmap Street, Rbvale', 'Xan Rbuthree', 'rb-pmu-xan@example.com', null);

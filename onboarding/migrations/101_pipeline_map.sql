@@ -710,7 +710,7 @@ end $$;
 create function public.lockedon_mark_move(x public.lockedon_records, p_else text) returns text language plpgsql security definer set search_path = public as $$
 begin
   if x.state <> 'check' or x.fields->>'dnc' is distinct from 'true' then return null; end if;
-  return public.lockedon_mark_put(x.fields - 'choices', public.lockedon_mark(x.fields, case when not x.asks @> '[{"ask":"property"}]' then x.lead_id end), x.said_at, x.came, p_else);
+  return public.lockedon_mark_put(x.fields - 'choices', public.lockedon_mark(x.fields, case when not x.asks @> '[{"ask":"property"}]' and x.fields->'choices'->>'property' is distinct from 'different' then x.lead_id end), x.said_at, x.came, p_else);
 end $$;
 -- would his answer take the mark with it: a waiting row's, with nothing but a name to know them by, and (a home's row) nobody here of that name to ask
 -- about. The page tells him before he taps
@@ -747,7 +747,7 @@ $$;
 create function public.lockedon_property_put(r jsonb, p_said timestamptz, p_homes jsonb, p_came text, p_run uuid, p_settling boolean) returns jsonb language plpgsql security definer set search_path = public as $$
 <<b>> declare lid text := public.lockedon_text(r, 'id', 200); st text := public.lockedon_text(r, 'status', 100); ch jsonb := coalesce(r->'choices', '{}'::jsonb); ad text; k text; ks text; sg text; never_ boolean;
   rec public.lockedon_records; dg text; pid uuid; pr public.properties; l public.leads; gone boolean; n int; ex uuid[]; nr uuid[]; w jsonb; who jsonb; cid uuid; made jsonb := '{}'::jsonb; f jsonb; res text; why text := ''; asks jsonb := '[]'::jsonb;
-  own_ boolean := public.lockedon_marked(r, 'dnc'); fl text := public.lockedon_flag_row(r); dnc boolean; mk jsonb; mark_ text; else_ text; has_person boolean; keep boolean := false; ak text; hk text; clash boolean := false; was jsonb; hl text; dp text; same boolean;
+  own_ boolean := public.lockedon_marked(r, 'dnc'); fl text := public.lockedon_flag_row(r); dnc boolean; mk jsonb; mark_ text; else_ text; has_person boolean; keep boolean := false; ak text; hk text; clash boolean := false; was jsonb; hl text; dp text; same boolean; old_ uuid;
 begin
   dnc := own_ or coalesce(fl = 'yes', false);
   ad := public.lead_addr(public.lockedon_text(case when ch ? 'address' then ch else r end, 'address', 300));
@@ -797,8 +797,10 @@ begin
     end if;
   end if;
 
-  -- the do-not-contact mark, before anything else can answer first
-  if dnc then mk := public.lockedon_mark(r || jsonb_build_object('choices', ch), coalesce(l.id, case when not clash then rec.lead_id end)); mark_ := case when mk ? 'carried' then 'carried' end; end if;
+  -- the do-not-contact mark, before anything else can answer first. (Somebody on the lead this row was about before is known by the name alone only
+  -- while the row is about that home: not while he is asked, nor once he has said it is another)
+  if not clash and ch->>'property' is distinct from 'different' then old_ := rec.lead_id; end if;
+  if dnc then mk := public.lockedon_mark(r || jsonb_build_object('choices', ch), coalesce(l.id, old_)); mark_ := case when mk ? 'carried' then 'carried' end; end if;
   if rec.id is not null and not p_settling then
     same := rec.digest = dp or (rec.digest = dg and (rec.state = 'out' or rec.fields->>'keep' = 'true' or public.lockedon_person_is(r, rec.lead_id)->>'is' <> 'known'));
     if rec.said_at > p_said or same then
@@ -815,7 +817,7 @@ begin
         dnc := true; r := r || '{"dnc":true}'; else_ := 'ask';
         -- (more is known of them now: it is still known by the name alone)
         if public.lockedon_nameless(rec.fields) and not public.lockedon_nameless(r) then perform public.lockedon_mark_own(rec.fields - 'choices', rec.said_at, rec.came, 'held'); end if;
-        if mk is null then mk := public.lockedon_mark(r || jsonb_build_object('choices', ch), coalesce(l.id, case when not clash then rec.lead_id end)); mark_ := case when mk ? 'carried' then 'carried' end; end if;
+        if mk is null then mk := public.lockedon_mark(r || jsonb_build_object('choices', ch), coalesce(l.id, old_)); mark_ := case when mk ? 'carried' then 'carried' end; end if;
       else perform public.lockedon_mark_move(rec, 'ask'); end if;
     end if;
   end if;
