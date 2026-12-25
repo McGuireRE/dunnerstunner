@@ -2,7 +2,7 @@
 // only. Covers: one line on Home and none when there is nothing; the list with the reason for each; two side by side, with neither side
 // chosen for him; what moves, what stays and the emails, before he taps; Join them for a person, a home and a goal; Not the same, and putting
 // it back; when only one side may be kept, and when neither may go; something changed since he looked; no signal; the joined record, file and
-// goal afterwards; a client reaching none of it; and no sideways scroll at 390 px, light and dark.
+// goal afterwards; letters and "do not contact" going with the one kept (103); a client reaching none of it; and no sideways scroll at 390 px, light and dark.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..'), SHOTS = process.env.DC_SHOTS;
 const read = (...f) => fs.readFileSync(path.join(...f), 'utf8');
@@ -138,6 +138,26 @@ const seed = extra => Object.assign({
     const shTl = (await rpc(p, 'agent_timeline_get', { p_property: 'H2' })).data.timeline.id; await rpc(p, 'agent_campaign_buyers_ok', { p_timeline: shTl, p_on: true }); await rpc(p, 'agent_campaign_share', { p_timeline: shTl, p_on: true });
     await go(p, 'doubles/home/H1/H2', 1200); await pick(p, 'H2'); await p.click('#dblJoin'); await wait(p, 1300); d = await db(p); r = await rpc(p, 'agent_campaign_show', { p_property: 'H2' });
     expect(d.property_people.find(x => x.id === 'PA').role === 'contact' && d.property_people.find(x => x.id === 'PA').property_id === 'H2' && r.data && r.data.shared && !r.data.shots.length, scheme + ' and when it is already shared: ' + JSON.stringify(r.data ? [r.data.shared, r.data.shots, r.data.tim] : r));
+    // ── 103: letters, flyers and "do not contact" go with the one kept, whichever it is, and it then holds for both names ──
+    const asked = new Date(Date.now() - 5 * 864e5).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }), letters = (k, rows) => rpc(p, 'agent_outreach_file', { p_batch: { format: 'mre.outreach/1', batch: k, name: k, kind: 'letter', suburb: 'Sampleton', rows: rows.map((names, i) => ({ address: `${i + 1} ${k} Street`, names })) } });
+    for (const [keep, gone] of [['C2', 'C1'], ['C1', 'C2']]) {
+      await signIn(p, AGENT, seed()); await go(p, '', 900); r = await letters('Madeup', ['Sam Sample', 'Sam Married', 'Bo Plain']); const bid = r.data.batch_id;
+      await rpc(p, 'agent_outreach_stop', { p: { names: 'Sam Married', contact_id: 'C1', on: asked } }); await setDb(p, "d.outreach_rows.find(r => r.names === 'Bo Plain').contact_id = 'C1';"); await go(p, 'doubles/person/C1/C2', 1200);
+      const say = await text(p, '.dbl-side:has(input[value="C1"])'); expect(/1 letter or flyer/.test(say + await p.$eval('.dbl-side:has(input[value="C1"])', x => x.textContent)) && /Asked not to be contacted, \d+ \w{3} \d{4}/.test(await p.$eval('.dbl-side:has(input[value="C1"])', x => x.textContent)), scheme + ' their letter, and that they asked: ' + say);
+      await pick(p, keep); const pl = await text(p, '#dblPlan'); expect((keep === 'C2' ? /1 letter or flyer and 1 request not to be contacted move across/ : /./).test(pl) && /They asked not to be contacted, so letters and flyers stay held back, under either name\./.test(pl) && !(await side(p)), scheme + ' said before he taps, keeping ' + keep + ': ' + pl); if (keep === 'C2') await shot(p, '14-asked-not-to-be-contacted', scheme);
+      await p.click('#dblJoin'); await wait(p, 1300); d = await db(p); const st = d.outreach_stops, of = n => d.outreach_rows.find(x => x.names === n);
+      expect(d.crm_contacts.find(x => x.id === gone).archived_at && st.length === 2 && st.every(x => x.contact_id === keep && !x.lifted_at && x.asked_on === asked) && st.some(x => x.names === 'Sam Sample'), scheme + ' every "do not contact" is on the one kept, for both names: ' + JSON.stringify(st.map(x => [x.contact_id, x.names, x.asked_on])));
+      expect(of('Sam Sample').send === 'left_out' && of('Sam Married').send === 'left_out' && of('Bo Plain').send === 'send' && of('Bo Plain').contact_id === keep && !d.outreach_rows.some(x => x.contact_id === gone), scheme + ' no letter goes to either name, and theirs went across: ' + JSON.stringify(d.outreach_rows.map(x => [x.names, x.send, x.contact_id])));
+      r = await letters('Invented', ['Sam Sample', 'Sam Married', 'Cy Plain']); d = await db(p); expect(d.outreach_rows.filter(x => x.batch_id === r.data.batch_id && x.send === 'left_out').map(x => x.names).sort().join() === 'Sam Married,Sam Sample', scheme + ' nor in a later batch');
+      await go(p, 'people/' + keep, 1300); expect(/^Do not contact, asked /.test(await text(p, '#ppStop')), scheme + ' their page says so: ' + await text(p, '#ppStop')); expect(bid, 'filed');
+    }
+    // "Same person", with the newer record staying on file for something else: each of the two pages has it
+    await signIn(p, AGENT, seed({ person_links: [{ id: 'K1', source: 'ql_listing', source_id: 'X1', contact_id: 'C1', matched_by: 'new', doubt: 'Same number', doubt_contact_id: 'C2' }, { id: 'K2', source: 'ql_listing', source_id: 'X2', contact_id: 'C1', matched_by: 'new' }] })); await go(p, '', 900);
+    await rpc(p, 'agent_outreach_stop', { p: { names: 'Sam Married', contact_id: 'C1', on: asked } }); r = await rpc(p, 'agent_person_link_resolve', { p_link: 'K1', p_same: true }); d = await db(p);
+    expect(!r.err && !d.crm_contacts.find(x => x.id === 'C1').archived_at && JSON.stringify(d.outreach_stops.map(x => [x.contact_id, x.names]).sort()) === '[["C1","Sam Married"],["C2","Sam Sample"]]', scheme + ' Same person, both staying: ' + JSON.stringify([r.err, d.outreach_stops.map(x => [x.contact_id, x.names])]));
+    // two goals, one made from a letter
+    await signIn(p, AGENT, seed()); await go(p, '', 900); await letters('Madeup', ['Pat Example']); await setDb(p, "Object.assign(d.outreach_rows[0], { lead_id: 'G3', contact_id: 'C3', outcome: 'lead' });"); await go(p, 'doubles/goal/G3/G4', 1200); await pick(p, 'G4');
+    expect(/letter or flyer/.test(await text(p, '#dblPlan')), scheme + ' the letter is said: ' + await text(p, '#dblPlan')); await p.click('#dblJoin'); await wait(p, 1300); d = await db(p); expect(d.leads.find(x => x.id === 'G3').closed_reason === 'joined' && d.outreach_rows[0].lead_id === 'G4', scheme + ' and opens the goal kept');
     // a client reaches none of it
     await signIn(p, 'owner.one@example.com', seed()); await go(p, '', 900);
     for (const [n, a] of [['agent_doubles', {}], ['agent_double_get', { p_kind: 'person', p_a: 'C1', p_b: 'C2' }], ['agent_double_tell', { p_kind: 'person', p_a: 'C1', p_b: 'C2', p_on: true }], ['agent_person_double_join', { p_keep: 'C1', p_go: 'C2', p_seen: '' }], ['agent_home_double_join', { p_keep: 'H1', p_go: 'H2', p_seen: '' }], ['agent_goal_double_join', { p_keep: 'G3', p_go: 'G4', p_seen: '' }]]) { r = await rpc(p, n, a); expect(/Agent only/.test(r.err || ''), scheme + ' a client is refused ' + n + ': ' + JSON.stringify(r)); }

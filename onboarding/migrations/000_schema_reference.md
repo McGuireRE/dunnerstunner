@@ -1882,7 +1882,8 @@ Tests: tests/address-questions-rollback.js/.sql (the live practice run reads tes
 tests/text-signup.test.js, text-signup-fn.test.js, sales-report-leads.test.js.
 
 ## Outreach: letters and flyer drops (Prospecting, PROSPECTING-PLAN.md; written and tested on the local stand-in only, NOT yet on the live project)
-Migration `*_outreach.sql`, after `*_directory.sql`. Additive: no existing object is touched. Nothing here emails, texts or leaves the portal.
+Migration `103_outreach.sql`, after `099_leads_cards.sql` (and so after 083, 097, 098 and the directory); it stops by itself when one is missing. New tables and
+functions, and eight functions that join two records replaced with only lines marked 103 added (JOINS, below). Nothing here emails, texts or leaves the portal.
 - `outreach_batches` (`batch_key` unique; kind letter or flyer; `finished_at` worked out by `outreach_settle`) and `outreach_rows` (one per address per
   batch, `addr_key` from `sales_addr_key`). A row makes no property, person, lead or timeline: `lead_id` and `contact_id` are filled only by
   `agent_outreach_next`. `send` (send, check, left_out) and `why` are worked out from `flags`, `send_choice` and `name_choice` by `outreach_send_set`; `names` is the
@@ -1908,8 +1909,25 @@ Migration `*_outreach.sql`, after `*_directory.sql`. Additive: no existing objec
   when the title names one ordinary person. Not when somebody else on the title has it already; then, and when nobody fits, it stays on the row.
 - LOCK ORDER: the advisory lock `public.outreach` (filing, a stop, lifting one, a reply that is a stop), rows by id, the leads side's own locks, batches by id.
   A stop takes the asking row and every row it matches first, in id order (`outreach_stop_hold`). A tick takes no advisory lock.
+  A join has the people or goals first and these after, the other way round, so it NEVER WAITS for them: `outreach_join_take` (called by `double_take` and
+  `person_join_take`) holds everything the join writes here or lets go of it all and tries again, then "Busy, try again".
+- JOINS (103). `double_known` has `outreach_rows.contact_id`, `outreach_stops.contact_id` (person) and `outreach_rows.lead_id` (goal), all "moves". Replaced, each from
+  its latest text: `double_known`, `double_take` (097), `double_side`, `double_plan` (098), `agent_person_double_join`, `agent_goal_double_join`, `person_join_take`,
+  `agent_person_link_resolve` (099). The migration stops when the body of one is not the text it was written from.
+  `outreach_person_join(go, keep, gone)` is the one place a join of people writes here, for the check for doubles and for EVERY kind of "Same person" question.
+  The newer record archived: its letters and every stop (lifted ones too) go to the one kept. Still needed by something else: its letters stay on it, but for one whose
+  lead moved, and each of the two pages has its own stop when either had one. No stop is changed, merged or lifted. A stop goes by names, so when neither
+  record's stops cover a name either goes by (a married name, a legal name) one more is put on for it, same day, "The same person as ..., who asked not
+  to be contacted". So lifting one person's request may take two taps. A stop with no `contact_id` holds by its names as before, and no join links it.
+  `custom.outreach_to` on a record "Same person" archived says where it went, when 063's `joined_to` doesn't. A letter or a stop saved while a join runs
+  follows it (`outreach_person_now`, `outreach_lead_now`). Events are never touched: `data.lead_id` and `data.contact_id` are the ids of the day.
+- UNDOING 103: put back `double_side` and `double_plan` from 098, `double_known` and `double_take` from 097, and the other four from 099, BEFORE dropping anything here.
+  Running 097, 098 or 099's own text of those eight again once 103 is live takes the 103 lines out without a word: run 103's "joining, replaced" part straight after.
+- A lead made from a flyer has `source` other (099's list has no flyer), and a letter's has letter; `came_from` says "Flyer drop" or "Golden Letter" and the batch.
 Tests: tests/outreach-rollback.js/.sql (the live practice block, tests/outreach-practice.sql, is made from them: make it again after any change to either),
-tests/outreach-race.js, tests/outreach-parity.js (the mock held to the real functions; both local only), tests/prospecting.test.js.
+tests/outreach-race.js, tests/outreach-parity.js (the mock held to the real functions, ten joins included; both local only), tests/prospecting.test.js,
+tests/doubles.test.js. All on tests/outreach-db.js (the stand-in of tests/leads-cards-build.sh with 099 and 103); `node tests/outreach-db.js 097` runs 097's own checks on
+top of 103, and `SR_ALSO=103_outreach.sql` runs 099's races on top of it. The practice run on live needs 099 live first; it tries a sample of the names.
 
 ## The nightly portal copy (080)
 The job is in the private repository McGuireRE/dunnerstunner-copy; this is the portal's side. Notes: onboarding/NIGHTLY-COPY-PLAN.md.
@@ -2265,7 +2283,8 @@ remove-file.test.js, removals.test.js.
 - Needs 083: `agent_person_double_join` takes its `person-same` lock before any row and calls `person_carry_no` once, so a no to emails follows the
   one rule, linked or not. A "This name looks like more than one person" question stays open on the person kept, asking about nobody else.
 - PUTTING 097 BACK after an undo, once later jobs are live, brings back its own text of six functions they changed. Straight after it, in this order:
-  082's `guard_property_document`, 098's `double_side` and `double_plan`, and 099's section 7b (the three joins). Tried locally: then every
+  082's `guard_property_document`, 098's `double_side` and `double_plan`, 099's section 7b (the three joins) and, once 103 is live, 103's "joining,
+  replaced" part (not tried). Tried locally, before 103: then every
   function, trigger, check and policy is as it was. The undo steps are in DATA-CARE-PLAN.md, "Migration 097".
 Tests: data-care-2-rollback.js 097 (doubles-rollback.sql), doubles-practice.sql (the run for live, built from it; needs 096 on first), doubles-race.js,
 data-care-2-undo.js and data-care-2-undo-check.js, doubles.test.js.

@@ -39,7 +39,7 @@
 // Makes a scratch database from the stand-in (SR_TEMPLATE, default lc_tpl: everything that goes on before 099, made by
 // tests/leads-cards-build.sh), applies 099, then invented rows. Nothing is emailed or texted.
 // Run (about four minutes): TZ=Pacific/Auckland node onboarding/tests/leads-cards-race.js   (SR_PREFIX goes in front of the scratch
-// database's name; SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js).
+// database's name; SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js; SR_ALSO=103_outreach.sql puts that on too, after 099).
 // Named .js, not .test.js, so run-all.js doesn't run it (it needs PostgreSQL).
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
 const T = process.env.SR_TEMPLATE || (process.env.SR_PREFIX || '') + 'lc_tpl', DB = (process.env.SR_PREFIX || '') + 'lcrace_' + process.pid;
@@ -58,6 +58,7 @@ const fine = (rs, what) => ok(rs.every(r => r.c === 0), what + ': ' + rs.map(r =
   try {
     const sqlOf = f => fs.readFileSync(path.join(__dirname, '..', 'migrations', f), 'utf8');
     const m = await psql(sqlOf('099_leads_cards.sql')); if (m.c) throw new Error('099 did not apply: ' + m.e);
+    if (process.env.SR_ALSO) { const x = await psql(sqlOf(process.env.SR_ALSO)); if (x.c) throw new Error(process.env.SR_ALSO + ' did not apply: ' + x.e); }   // a later job that replaces the join, such as 103_outreach.sql
     const person = n => one(`insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, relationship) values ('person', '${n}', 'lead', 'unknown', 'lead') returning id`);
     const a = await person('Ada Rbrace'), b = await person('Ben Rbrace');
     fine(await race(`select public.agent_person_tag('${a}', 'Rb Choir');`, `select public.agent_person_tag('${b}', 'rb  choir');`), 'tag');

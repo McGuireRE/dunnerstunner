@@ -2,20 +2,25 @@
 -- applies it, runs the checks and then raises, which undoes it all: nothing is kept. Each check ends "true"; "false" means something was
 -- wrong; the first line counts them. Everything in it is invented (people and streets named Rb..., emails at example.com, phones
 -- 021 000 9xxx). It reads the agents table (who may sign in) for one email. It prints true or false only. On live it waits at most 3
--- seconds for any lock, then stops with everything as it was. The directory (lawyers and agents) must be there already.
+-- seconds for any lock, then stops with everything as it was.
+-- LIVE BEFORE IT, or it stops in words with nothing run: 072, 083 ("Same person" never loses a no), 097 (the check for doubles), 082 (photos), 098
+-- (Your campaign), 081_directory (lawyers and agents) and 099 (Leads and People as picture tiles), each as it is in the repository: the migration
+-- itself stops when one of the eight functions it replaces isn't the text it was written from.
 do $t$
 declare out text := ''; j jsonb; j2 jsonb; b jsonb; ok boolean; n integer; m integer; e text; t0 timestamptz; ms integer; fast text;
   td date := (now() at time zone 'Pacific/Auckland')::date; ba uuid; bb uuid; bc uuid; bd uuid; r1 uuid; r2 uuid; r3 uuid; r4 uuid; r5 uuid; r6 uuid; r7 uuid; r8 uuid; x uuid; y uuid; c1 uuid; c2 uuid; l1 uuid; s1 uuid; p1 uuid; ag uuid; ag2 uuid;
   tabs text[] := array['outreach_batches', 'outreach_rows', 'outreach_events', 'outreach_stops'];
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   stranger text := '{"email":"rb-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
-  others_before text; others_after text; rels_before text; rels_after text; made_before text; made_after text; bad text; st text; wh text; ac text; a1 text; k text;
+  others_before text; others_after text; rels_before text; rels_after text; made_before text; made_after text; bad text; st text; wh text; ac text; a1 text; k text; fns0 jsonb; many boolean := __MANY__; joins text[] := array['double_known', 'double_take', 'double_side', 'double_plan', 'agent_person_double_join', 'agent_goal_double_join', 'person_join_take', 'agent_person_link_resolve'];
 begin
   perform set_config('lock_timeout', '3s', true);
   if to_regclass('public.licensees') is null or to_regclass('public.lawyers') is null then raise exception 'STOPPED: the lawyers and agents tables are not here yet, so nothing was run'; end if;
+  if to_regprocedure('public.person_join_take(uuid)') is null then raise exception 'STOPPED: 099 (Leads and People as picture tiles) goes live before this, so nothing was run'; end if;
   if to_regclass('public.outreach_rows') is not null then raise exception 'STOPPED: outreach is here already, so nothing was run'; end if;
   t0 := clock_timestamp();
-  select md5(string_agg(md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into others_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f';
+  select md5(string_agg(md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into others_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (joins);
+  select jsonb_object_agg(p.proname, jsonb_build_object('t', pg_get_functiondef(p.oid), 'a', p.proacl::text)) into fns0 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (joins);
   select md5(coalesce((select string_agg(c.oid::text || c.relname || coalesce(c.relacl::text, '') || c.relrowsecurity::text, ',' order by c.oid) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v', 'S')), '')
     || coalesce((select string_agg(to_jsonb(y1)::text, ',' order by y1.schemaname, y1.tablename, y1.policyname) from pg_policies y1), '')
     || coalesce((select string_agg(pg_get_constraintdef(k.oid), ',' order by k.oid) from pg_constraint k where k.connamespace = 'public'::regnamespace), '')
@@ -24,12 +29,15 @@ begin
   $mig$__MIGRATION__$mig$;
 
   -- ── additive, and who may do what ──
-  select md5(string_agg(md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into others_after from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname !~ '^(agent_)?outreach(_|$)';
+  select md5(string_agg(md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into others_after from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname !~ '^(agent_)?outreach(_|$)' and p.proname <> all (joins);
   select md5(coalesce((select string_agg(c.oid::text || c.relname || coalesce(c.relacl::text, '') || c.relrowsecurity::text, ',' order by c.oid) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v', 'S') and c.relname !~ '^outreach_'), '')
     || coalesce((select string_agg(to_jsonb(y1)::text, ',' order by y1.schemaname, y1.tablename, y1.policyname) from pg_policies y1 where not (y1.schemaname = 'public' and y1.tablename = any (tabs))), '')
     || coalesce((select string_agg(pg_get_constraintdef(k.oid), ',' order by k.oid) from pg_constraint k where k.connamespace = 'public'::regnamespace and k.conrelid::regclass::text !~ 'outreach_'), '')
     || coalesce((select string_agg(pg_get_triggerdef(t.oid), ',' order by t.oid) from pg_trigger t where not t.tgisinternal and t.tgrelid::regclass::text !~ 'outreach_'), '')) into rels_after;
   out := out || 'no other function, table, constraint, policy, trigger or grant changed: ' || (others_before = others_after and rels_before = rels_after) || '; ';
+  select count(*) = 8 and bool_and(p.proacl::text is not distinct from fns0->p.proname->>'a' and (select string_agg(ln, E'\n' order by no1) from regexp_split_to_table(pg_get_functiondef(p.oid), E'\n') with ordinality q1(ln, no1) where ln !~ '-- 103' and ln !~ '^\s*--')
+      = (select string_agg(ln, E'\n' order by no1) from regexp_split_to_table(fns0->p.proname->>'t', E'\n') with ordinality q1(ln, no1) where ln !~ '^\s*--')) into ok from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (joins);
+  out := out || 'the eight joining functions are as they were but for lines marked 103, who may call them too: ' || ok || '; ';
   select bool_and(c.relrowsecurity and has_table_privilege('authenticated', c.oid, 'select') and not has_table_privilege('authenticated', c.oid, 'insert, update, delete, truncate, references, trigger')
       and not has_table_privilege('anon', c.oid, 'select, insert, update, delete, truncate, references, trigger') and not has_table_privilege('service_role', c.oid, 'select, insert, update, delete, truncate')
       and (select count(*) = 1 and bool_and(y1.cmd = 'SELECT' and y1.qual ~ 'is_agent') from pg_policies y1 where y1.schemaname = 'public' and y1.tablename = c.relname)) and count(*) = 4
@@ -345,7 +353,7 @@ begin
   foreach st in array array['new', 'delivered', 'not_delivered', 'came_back', 'replied', 'closed', 'lead', 'left_out', 'sent_anyway', 'undone', 'tracker'] loop
     foreach wh in array array['own', 'other', 'hand'] loop
       foreach ac in array array['none', 'undo', 'reopen', 'reply', 'send', 'different', 'all', 'backwards'] loop
-        m := m + 1; k := lpad(m::text, 4, '0');
+        m := m + 1; k := lpad(m::text, 4, '0'); if not many and m % 5 <> 0 then continue; end if;   -- (one in five on live, to stay well inside its 20 seconds; every one locally)
         j := public.agent_outreach_file(jsonb_build_object('format', 'mre.outreach/1', 'batch', 'rb-t2-' || k, 'name', 'Rb t2', 'kind', 'letter', 'suburb', 'Rbvale', 'rows', jsonb_build_array(jsonb_build_object('address', m || ' Rbtable Street', 'names', 'Rbt' || k || ' Rbs' || k) || case when st = 'tracker' then jsonb_build_object('history', jsonb_build_object('delivered_on', td - 40)) else '{}'::jsonb end)));
         select id into r1 from public.outreach_rows where batch_id = (j->>'batch_id')::uuid; r2 := r1;
         if wh = 'other' then j := public.agent_outreach_file(jsonb_build_object('format', 'mre.outreach/1', 'batch', 'rb-t3-' || k, 'name', 'Rb t3', 'kind', 'letter', 'suburb', 'Rbhill', 'rows', jsonb_build_array(jsonb_build_object('address', m || ' Rbaway Street', 'names', 'Rbs' || k || ', Rbt' || k)))); select id into r2 from public.outreach_rows where batch_id = (j->>'batch_id')::uuid; end if;
@@ -476,7 +484,107 @@ begin
     if e <> wh or j->>'phone' <> '021 999 20' || n then bad := bad || n || ': ' || e || ' '; end if;
   end loop;
   out := out || 'not on a tenant''s record because a lead is with them, nor on the first owner''s when nobody said who rang: ' || (bad = '') || case when bad <> '' then ' [' || replace(bad, ';', ',') || ']' else '' end || '; ';
-  ms := extract(epoch from clock_timestamp() - t0) * 1000; out := out || 'with all of that, still inside 20 seconds: ' || (ms < 15000) || '; ';
+  -- ── two records that are one person (the check for doubles, "Same person"), and two goals: the letters and every "do not contact" go along ──
+  declare
+    a uuid; b uuid; keep uuid; go uuid; sa uuid; sb uuid; la uuid; lb uuid; lk uuid; lk2 uuid; g1 uuid; g2 uuid; ra uuid; i int := 0; s text; src text; side text; ev text; evs uuid[]; pl jsonb; bads text := ''; both text := ''; sames text := ''; stays text := ''; goals text := ''; lifts text := '';
+  begin
+    -- a batch with one letter to each name: what became of each, in order
+    create function pg_temp.rbj_send(p_key text, p_names text[]) returns text language plpgsql as $f$
+    declare v jsonb; begin
+      v := public.agent_outreach_file(jsonb_build_object('format', 'mre.outreach/1', 'batch', 'rbj-' || p_key, 'name', 'Rb join', 'kind', 'letter', 'suburb', 'Rbvale', 'rows', (select jsonb_agg(jsonb_build_object('address', x.o || ' Rbj' || p_key || ' Street', 'names', x.t) order by x.o) from unnest(p_names) with ordinality x(t, o))));
+      return (select string_agg(r.send || case when r.why <> '' then ' ' || r.why else '' end, ', ' order by r.walk) from public.outreach_rows r where r.batch_id = (v->>'batch_id')::uuid); end $f$;
+    -- someone in People with a number and, when p_letter, a letter they answered; p_stop: they then asked not to be contacted, on that letter
+    create function pg_temp.rbj_person(p_name text, p_phone text, p_key text, p_letter boolean, p_stop boolean) returns uuid language plpgsql as $f$
+    declare c uuid; r uuid; begin
+      insert into public.crm_contacts (kind, display_name, first_name, lead_source, relationship) values ('person', p_name, split_part(p_name, ' ', 1), 'other', 'contact') returning id into c;
+      insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source) values (c, 'mobile', p_phone, true, 'tim');
+      if p_letter then
+        perform pg_temp.rbj_send(p_key, array[p_name]); select x.id into r from public.outreach_rows x join public.outreach_batches y on y.id = x.batch_id where y.batch_key = 'rbj-' || p_key;
+        perform public.agent_outreach_reply(jsonb_build_object('row', r, 'how', 'called', 'said', 'offer', 'client_key', 'rbjreply-' || p_key)); perform public.agent_outreach_next(r, jsonb_build_object('do', 'contact', 'contact_id', c));
+        if p_stop then perform public.agent_outreach_reply(jsonb_build_object('row', r, 'how', 'called', 'said', 'stop', 'client_key', 'rbjstopit-' || p_key)); end if;
+      end if;
+      return c; end $f$;
+
+    -- the check for doubles, each way round. One was "Rbjo... Rbstop..." when they asked; the other record is under a married name, with a letter of its own
+    foreach side in array array['keep the one who asked', 'keep the other', 'both asked'] loop
+      i := i + 1; s := translate(i::text, '123456789', 'abcdefghi');
+      a := pg_temp.rbj_person('Rbjo' || s || ' Rbstop' || s, '021 000 95' || (10 + i), 'askd' || s, true, true); b := pg_temp.rbj_person('Rbjo' || s || ' Rbwed' || s, '021 000 95' || (10 + i), 'wedd' || s, true, side = 'both asked');
+      perform pg_temp.rbj_send('early' || s, array['Rbjo' || s || ' Rbwed' || s]);
+      select id into sa from public.outreach_stops where contact_id = a and lifted_at is null; select id into sb from public.outreach_stops where contact_id = b and lifted_at is null;
+      select md5(string_agg(e1::text, '|' order by e1.id)) into ev from public.outreach_events e1; select array_agg(id) into evs from public.outreach_events;
+      if side = 'keep the other' then keep := b; go := a; else keep := a; go := b; end if;
+      j := public.agent_double_get('person', keep, go); pl := case when (j->'a'->>'id')::uuid = keep then j->'a' else j->'b' end;
+      if not (pl->'keep'->>'ok' = 'true' and pl->'keep'->'moves' @> '["1 letter or flyer"]' and (pl->'keep'->'moves' @> '["1 request not to be contacted"]') = (side <> 'keep the one who asked')
+          and pl->'keep'->'stays' @> '["They asked not to be contacted, so letters and flyers stay held back, under either name."]' and pl->'lines' @> '["1 letter or flyer"]' and (pl->'lines')::text ~ 'Asked not to be contacted, [0-9]' = (side <> 'keep the other')) then bads := bads || side || ', what he is shown: ' || pl::text || ' '; end if;
+      if public.double_strangers('person', go) <> '' then bads := bads || side || ', a stranger: ' || public.double_strangers('person', go) || ' '; end if;
+      j2 := public.agent_person_double_join(keep, go, j->>'seen');
+      if j2->>'state' is distinct from 'joined' or exists (select 1 from public.outreach_rows where contact_id = go) or exists (select 1 from public.outreach_stops where contact_id = go) or (select count(*) from public.outreach_rows where contact_id = keep) <> 2
+        or not exists (select 1 from public.outreach_stops x1 where x1.id = sa and x1.contact_id = keep and x1.lifted_at is null and x1.row_id is not null and x1.names = 'Rbjo' || s || ' Rbstop' || s)
+        or (side = 'both asked' and (not exists (select 1 from public.outreach_stops x1 where x1.id = sb and x1.contact_id = keep and x1.lifted_at is null) or (select count(*) from public.outreach_stops where contact_id = keep) <> 2)) or (side <> 'both asked' and (select count(*) from public.outreach_stops where contact_id = keep and lifted_at is null) <> 2)
+        or (select custom->'joined'->'moved' ? 'outreach_rows.contact_id' and (custom->'joined'->'moved' ? 'outreach_stops.contact_id') = (side <> 'keep the one who asked') from public.crm_contacts where id = go) is not true
+        or (select md5(string_agg(e1::text, '|' order by e1.id)) from public.outreach_events e1 where e1.id = any (evs)) <> ev then bads := bads || side || ', where they went: ' || j2::text || ' '; end if;
+      st := pg_temp.rbj_send('late' || s, array['Rbjo' || s || ' Rbstop' || s, 'Rbjo' || s || ' Rbwed' || s, 'Rbzed Rbwed' || s, 'Ann Rbfree' || s || ' and Rbjo' || s || ' Rbwed' || s]);
+      if st <> 'left_out stop, left_out stop, send, left_out stop' or (select r.send || ' ' || r.why from public.outreach_rows r join public.outreach_batches y on y.id = r.batch_id where y.batch_key = 'rbj-early' || s) <> 'left_out stop' then bads := bads || side || ', letters after: ' || st || ' '; end if;
+      if side = 'both asked' then   -- one lifted: the other still holds the name it is for
+        perform public.agent_outreach_stop(jsonb_build_object('stop', sa, 'lift', true)); lifts := pg_temp.rbj_send('lift' || s, array['Rbjo' || s || ' Rbstop' || s, 'Rbjo' || s || ' Rbwed' || s]);
+        if (select lifted_at from public.outreach_stops where id = sb) is not null then lifts := lifts || ' (the other was lifted too)'; end if; end if;
+    end loop;
+    out := out || 'doubles joined, each way round and with both asking: the letters and every "do not contact" go to the one kept, no history changes, and both names are held back, filed before or after: ' || (bads = '') || case when bads <> '' then ' [' || replace(bads, ';', ',') || ']' else '' end || '; ';
+    out := out || 'both asked and one is lifted: the other stands: ' || (lifts = 'send, left_out stop') || case when lifts <> 'send, left_out stop' then ' [' || lifts || ']' else '' end || '; ';
+
+    -- "Same person", every kind of question, the newer one asking and the one kept asking
+    foreach src in array array['property_people', 'agreement_people', 'prelisting', 'offer_signer', 'lawyer_link', 'ql_listing', 'ql_seller_lead', 'lead', 'lead_person', 'named_share'] loop
+      foreach side in array array['newer', 'kept'] loop
+        i := i + 1; s := translate(i::text, '0123456789', 'jabcdefghi'); if not many and (i / 2) % 2 = 0 and side = 'newer' or not many and (i / 2) % 2 = 1 and side = 'kept' then continue; end if;
+        a := pg_temp.rbj_person('Rbjo' || s || ' Rbstop' || s, '021 000 96' || (10 + i), 'askd' || s, true, true); b := pg_temp.rbj_person('Rbjo' || s || ' Rbwed' || s, '021 000 97' || (10 + i), 'wedd' || s, true, false);
+        if side = 'newer' then keep := b; go := a; else keep := a; go := b; end if;
+        insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (go, src, gen_random_uuid(), 'new', 'Same number as Rb', keep) returning id into lk;
+        perform public.agent_person_link_resolve(lk, true);
+        st := pg_temp.rbj_send('late' || s, array['Rbjo' || s || ' Rbstop' || s, 'Rbjo' || s || ' Rbwed' || s]);
+        if st <> 'left_out stop, left_out stop' or (select archived_at from public.crm_contacts where id = go) is null or exists (select 1 from public.outreach_rows where contact_id = go) or exists (select 1 from public.outreach_stops where contact_id = go) or (select count(*) from public.outreach_rows where contact_id = keep) <> 2
+          or (select count(*) from public.outreach_stops where contact_id = keep and lifted_at is null) <> 2 or public.outreach_person_now(go) <> keep then sames := sames || src || ', ' || side || ': ' || st || ' '; end if;
+      end loop;
+    end loop;
+    out := out || '"Same person", all ten kinds of question, whichever of them asked: the same: ' || (sames = '') || case when sames <> '' then ' [' || replace(sames, ';', ',') || ']' else '' end || '; ';
+    -- a stop saved for the record that has gone (his page was open) goes on the one kept
+    j := public.agent_outreach_stop(jsonb_build_object('names', 'Rblate Rbwed' || s, 'contact_id', go)); out := out || 'one put on for a record already joined goes on the one kept: ' || ((j->>'contact_id')::uuid = keep) || '; ';
+
+    -- the newer record stays, as something else still names it: each page has its own, both names are held, nothing is put on twice; then the last question archives it
+    foreach side in array array['newer', 'kept'] loop
+      i := i + 1; s := translate(i::text, '0123456789', 'jabcdefghi');
+      a := pg_temp.rbj_person('Rbjo' || s || ' Rbstop' || s, '021 000 96' || (10 + i), 'askd' || s, true, true); b := pg_temp.rbj_person('Rbjo' || s || ' Rbwed' || s, '021 000 97' || (10 + i), 'wedd' || s, true, false);
+      if side = 'newer' then keep := b; go := a; else keep := a; go := b; end if;
+      insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (go, 'offer_signer', gen_random_uuid(), 'new', 'Same number as Rb', keep) returning id into lk; insert into public.person_links (contact_id, source, source_id, matched_by) values (go, 'lawyer_link', gen_random_uuid(), 'new') returning id into lk2;
+      perform public.agent_person_link_resolve(lk, true);
+      if (select archived_at from public.crm_contacts where id = go) is not null or (select count(*) from public.outreach_rows where contact_id = go) <> 1 or (select string_agg(q1.c, '|') from (select count(*)::text c from public.outreach_stops where contact_id in (keep, go) and lifted_at is null group by contact_id) q1) <> '1|1'
+        or pg_temp.rbj_send('stay' || s, array['Rbjo' || s || ' Rbstop' || s, 'Rbjo' || s || ' Rbwed' || s]) <> 'left_out stop, left_out stop' then stays := stays || side || ', while it stays '; end if;
+      update public.person_links set doubt = 'Same name', doubt_contact_id = keep where id = lk2; perform public.agent_person_link_resolve(lk2, true);
+      if (select archived_at from public.crm_contacts where id = go) is null or (select count(*) from public.outreach_stops where contact_id = keep and lifted_at is null) <> 2 or exists (select 1 from public.outreach_stops where contact_id = go) or exists (select 1 from public.outreach_rows where contact_id = go) then stays := stays || side || ', once it goes '; end if;
+    end loop;
+    out := out || 'when the newer record stays, "do not contact" is on both, and goes with it later: ' || (stays = '') || case when stays <> '' then ' [' || stays || ']' else '' end || '; ';
+    -- nobody asked: the letters go along, and no "do not contact" comes from nowhere
+    i := i + 1; s := translate(i::text, '0123456789', 'jabcdefghi'); a := pg_temp.rbj_person('Rbjo' || s || ' Rbstop' || s, '021 000 9601', 'askd' || s, true, false); b := pg_temp.rbj_person('Rbjo' || s || ' Rbwed' || s, '021 000 9601', 'wedd' || s, true, false);
+    j := public.agent_double_get('person', a, b); perform public.agent_person_double_join(a, b, j->>'seen');
+    out := out || 'nobody asked: the letters go, and nobody is held back: ' || ((select count(*) = 2 from public.outreach_rows where contact_id = a) and not exists (select 1 from public.outreach_stops where contact_id in (a, b)) and pg_temp.rbj_send('late' || s, array['Rbjo' || s || ' Rbstop' || s, 'Rbjo' || s || ' Rbwed' || s]) = 'send, send') || '; ';
+
+    -- two goals, one made from a letter, each way round
+    foreach side in array array['keep the letter''s', 'keep the other'] loop
+      i := i + 1; s := translate(i::text, '0123456789', 'jabcdefghi'); perform pg_temp.rbj_send('goal' || s, array['Rbjo' || s || ' Rbgoal' || s]); select r.id into ra from public.outreach_rows r join public.outreach_batches y on y.id = r.batch_id where y.batch_key = 'rbj-goal' || s;
+      perform public.agent_outreach_reply(jsonb_build_object('row', ra, 'how', 'called', 'said', 'offer', 'client_key', 'rbjgoal-' || s)); j := public.agent_outreach_next(ra, '{"do":"lead"}'); g1 := (j->>'lead_id')::uuid; a := (j->>'contact_id')::uuid;
+      insert into public.leads (kind, place, property_id, contact_id, came_from) select 'seller', l.place, l.property_id, l.contact_id, 'Rb rang' from public.leads l where l.id = g1 returning id into g2;
+      if side = 'keep the other' then keep := g2; go := g1; else keep := g1; go := g2; end if;
+      j := public.agent_double_get('goal', keep, go); pl := case when (j->'a'->>'id')::uuid = keep then j->'a' else j->'b' end;
+      if j->>'state' is distinct from 'ready' or (pl->'keep'->'moves' @> '["1 letter or flyer"]') is distinct from (side = 'keep the other') or (pl->'lines' @> '["1 letter or flyer"]') is distinct from (side <> 'keep the other') or public.double_strangers('goal', go) <> '' then goals := goals || side || ', shown: ' || j::text || ' '; end if;
+      j2 := public.agent_goal_double_join(keep, go, j->>'seen'); j := public.agent_outreach_row(ra);
+      if j2->>'state' is distinct from 'joined' or (j->>'lead_id')::uuid is distinct from keep or (j->'lead'->>'id')::uuid is distinct from keep or (j->>'contact_id')::uuid <> a or j->>'outcome' <> 'lead' or public.outreach_lead_now(go) <> keep then goals := goals || side || ', after: ' || j2::text || ' '; end if;
+    end loop;
+    out := out || 'two goals joined, one made from a letter, each way round: the letter is on the goal kept: ' || (goals = '') || case when goals <> '' then ' [' || replace(goals, ';', ',') || ']' else '' end || '; ';
+    -- the catalogue: every key and every bare id column of the outreach tables that could name a person, a home or a goal is on the list
+    out := out || 'no column of these tables names a person, a home or a goal without the joins knowing: ' || (not exists (select 1 from (values ('person'), ('home'), ('goal')) v(kd) join pg_attribute at1 on at1.attnum > 0 and not at1.attisdropped join pg_class c1 on c1.oid = at1.attrelid
+      where c1.relnamespace = 'public'::regnamespace and c1.relname like 'outreach\_%' and c1.relkind = 'r' and at1.attname <> 'id' and at1.atttypid in ('uuid'::regtype, 'uuid[]'::regtype) and not exists (select 1 from public.double_known(v.kd) n1 where n1.col = c1.relname || '.' || at1.attname)
+        and not exists (select 1 from pg_constraint k1 where k1.contype = 'f' and k1.conrelid = c1.oid and at1.attnum = any (k1.conkey) and k1.confrelid is distinct from public.double_table(v.kd)))) || '; ';
+  end;
+  ms := extract(epoch from clock_timestamp() - t0) * 1000; out := out || 'with all of that, still inside 20 seconds: ' || (many or ms < 15000) || '; ';
 
   -- ── as each role ──
   set local role authenticated;

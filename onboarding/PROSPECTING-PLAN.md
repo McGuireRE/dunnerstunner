@@ -105,11 +105,12 @@ where the menu's name changes. Pictures at 390 and 1280, light and dark.
 `onboarding/PROSPECTING-RUN.md`: how a new batch is filed from the prospect-area-search skill, and the one-off tracker load, through Tim's signed-in
 portal tab as in SALES-UPDATE-RUN.md. The skill and the Sheet are changed only once this is live.
 
-## To do at the join with Pipeline views and Contact chips (found 25 December 2026)
+## The join with Pipeline views and Contact chips (found 25 December 2026; built and tested on the local stand-in, not live)
 
-- Joining doubles (097) refuses while a record is named in a table it doesn't know (`double_strangers`), so once this is live two doubles that
-  an outreach row or a "do not contact" points at couldn't be joined. This migration must add `outreach_rows.contact_id`, `outreach_stops.contact_id`
-  (person) and `outreach_rows.lead_id` (goal) to `double_known` as "moves", and move them in the joins, from the text of those functions as they
-  are live on the day. Test: join two people, one with a stop, and two goals, one made from a letter; the stop and the letter follow the one kept.
-- "Same person" (083) and contact chips' own changes to people: the same question, checked the same way.
-- One last independent review covers this, the fourth review's fixes (58602f4) and the join.
+- [x] Joining doubles (097) refused while a record was named in a table it didn't know. `103_outreach.sql` now goes on after 099 and adds `outreach_rows.contact_id`,
+  `outreach_stops.contact_id` (person) and `outreach_rows.lead_id` (goal) to `double_known` as "moves"; the joins move them and the page says so first.
+- [x] "Same person" (083, 099): the same, for every kind of question. A "do not contact" is never lost, whichever record is kept, and then holds for both names.
+  The rules, the locks and how to undo it are in `migrations/000_schema_reference.md`, "Outreach", JOINS.
+- [x] The eight functions replaced are checked first: if one has changed since, 103 stops and nothing is changed. Before go-live, run it again on a copy.
+- [x] Found on the way: "Make a lead" from a flyer drop was refused once 099 is on (its source list has no flyer). It now saves as Other, and still says "Flyer drop".
+- [ ] One last independent review covers this, the fourth review's fixes (58602f4) and the join.
