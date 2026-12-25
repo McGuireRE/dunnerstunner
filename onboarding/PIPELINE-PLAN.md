@@ -172,9 +172,13 @@ function tests for `lockedon-feed` and the point-only mode; a rollback test, rac
   later in the same file he is asked.
 - "Same person" and the doubles page both carry LockedOn's mark, number and rows to the one kept. An import that only filled the one put away can still
   be undone; one that made the person or home joined stays.
-- He can take a mark off on the person's own page. Just what the mark closed opens again; a no of their own stays. It comes back only when LockedOn
-  says "do not contact" of them again.
-- First visit fills in no email for anyone who is do not contact or has said no to emails.
+- He can take a mark off on the person's own page. When another row in To check says the same of them it is named first, and he takes it off both or keeps
+  both. Just what the mark closed opens again; their own no to emails stays. It comes back only when LockedOn says "do not contact" of them again.
+- While the mark is on somebody it wins: a yes to emails he records is refused, and the message says how to take the mark off.
+- A row in To check says "LockedOn says do not contact" before he taps, beside each person it would mark, and the answer names whoever it marked or closed.
+- The whole rule for these marks is one table, in `migrations/000_schema_reference.md` under 101.
+- First visit still gives the email of somebody who said no to marketing emails or is do not contact, and says so beside it ("Said no to marketing
+  emails", "Do not contact"): an agreement is not marketing. An address closed any other way stays hidden.
 - The map's cards and What's nearby show the home's own tile picture, first in his order; none with Buyer-safe on.
 - Whose number a column holds is read from its heading: one that says property is never a person's. For a plain "ID" the columns step asks
   "is this the person's number, or the property's?", starting at "Don't use it". Two spellings of one address are one home, by the same key as the database.

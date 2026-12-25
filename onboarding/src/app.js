@@ -11623,6 +11623,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     a.value = value; fvTouch(v, a);
   }
   const fvName = p => p.name || p.email || p.phone || 'Someone';
+  // 101: a no is not a no to an agency agreement, so the address still comes; what they have said shows beside it
+  const FV_NO = { contact: 'Do not contact', ask: 'May be do not contact: see To check', emails: 'Said no to marketing emails' };
   function fvSecHTML(v, sec, nb) {
     if (sec === '') return `
       <h2>Start</h2>
@@ -11721,6 +11723,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="row2 stack"><div><label class="f" for="${id}n">Name</label><input type="text" id="${id}n" data-fvpf="name" maxlength="200" value="${esc(p.name || '')}" placeholder="As they introduce themselves"></div>
         <div><label class="f" for="${id}ph">Phone</label><input type="tel" id="${id}ph" data-fvpf="phone" maxlength="40" value="${esc(p.phone || '')}"></div></div>
       <label class="f" for="${id}e">Email <span class="opt">(optional)</span></label><input type="email" id="${id}e" data-fvpf="email" maxlength="200" value="${esc(p.email || '')}">
+      ${FV_NO[p.no] ? `<p class="small fv-no" data-fvno="${esc(p.no)}"><strong>${FV_NO[p.no]}</strong></p>` : ''}
       <div class="ipick fv-toggles"><label class="ichip"><input type="checkbox" data-fvpb="owner" ${p.owner !== false ? 'checked' : ''}><span>Owner</span></label><label class="ichip"><input type="checkbox" data-fvpb="dm" ${p.dm ? 'checked' : ''}><span>Decides</span></label></div>
       ${fvField(id + 'w', 'Why they want to talk <span class="opt">(only you see this)</span>', fvAns(v, p.key, 'why_talk'), { attrs: `data-fvpq="why_talk"`, rows: 2 })}
       ${fvField(id + 'h', 'Client heart: motivation, family, worries <span class="opt">(only you see this)</span>', fvAns(v, p.key, 'client_heart'), { attrs: `data-fvpq="client_heart"`, rows: 2 })}
@@ -11837,9 +11840,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         // 061: every person on the lead, each with their part; they are filed by their existing record (their person_links row on this
         // property), so nobody becomes a second record. Someone who is not an owner (a neighbour, a developer) is filed as in touch.
         const own = x => !x.part || ['owner', 'co_owner'].includes(x.part);
-        box.innerHTML = `<h3>From your lead</h3><p class="small">Tap anyone who is here. Their name and number come with them; an email only if they gave it to you.</p>${lp.map(x => `<div class="card tight fv-carry"><div><strong translate="no">${esc(x.name || 'Someone')}</strong><br><span class="small">${esc(x.part ? lbl(LEAD_PART, x.part) : 'Owner')}, from your lead</span></div><button class="btn ghost" type="button" data-fvlead="${esc(x.contact_id)}">Here</button></div>`).join('')}`;
+        box.innerHTML = `<h3>From your lead</h3><p class="small">Tap anyone who is here. Their name and number come with them; an email only if they gave it to you.</p>${lp.map(x => `<div class="card tight fv-carry"><div><strong translate="no">${esc(x.name || 'Someone')}</strong><br><span class="small">${esc(x.part ? lbl(LEAD_PART, x.part) : 'Owner')}, from your lead${x.email ? `<br><span translate="no">${esc(x.email)}</span>` : ''}</span>${FV_NO[x.no] ? `<br><span class="small fv-no" data-fvno="${esc(x.no)}"><strong>${FV_NO[x.no]}</strong></span>` : ''}</div><button class="btn ghost" type="button" data-fvlead="${esc(x.contact_id)}">Here</button></div>`).join('')}`;
         const here = (b, x, name) => {
-          v.people.push({ key: fvUid(), name, email: x.email || '', phone: x.phone || '', owner: own(x), dm: null, here: true, lead_contact: x.contact_id, rev: 1, srev: 0 });
+          v.people.push({ key: fvUid(), name, email: x.email || '', phone: x.phone || '', owner: own(x), dm: null, here: true, lead_contact: x.contact_id, no: x.no || '', rev: 1, srev: 0 });
           // Tim, 7 Dec 2026: "Here" marks them present only; a person stays a lead until he taps "I've connected".
           fvTouch(v, null, true); atBtn(b, 'Added as here.', 'ok'); setTimeout(() => fvDraw(v), 400); };
         $$('[data-fvlead]', box).forEach(b => b.addEventListener('click', () => { const x = lp.find(y => y.contact_id === b.dataset.fvlead);
@@ -13721,12 +13724,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // that; a no of their own stays. A database without 101 answers nothing, and nothing shows
     const mk = $('#ppMark', card); if (mk) (async () => {
       let m = null; try { const { data, error } = await sb.rpc('agent_lockedon_mark', { p_contact: c.id }); if (!error) m = data; } catch (_) { }
-      if (!m || !mk.isConnected) return; const n = +m.ways || 0, ways = `${n === 1 ? 'the one email or number' : `the ${n} emails and numbers`} it closed`;
+      if (!m || !mk.isConnected) return; const n = +m.ways || 0, wt = m.waits || [], offText = !wt.length ? 'Take the mark off' : wt.length === 1 ? 'Take it off both' : 'Take it off them all', ways = `${n === 1 ? 'the one email or number' : `the ${n} emails and numbers`} it closed`;
       mk.innerHTML = `<span class="k">LockedOn</span><span class="v" id="ppMarkSay">${m.ask ? 'Somebody LockedOn marks do not contact has the same email, number or name. Nothing goes to this person until you say if it is them.' : 'LockedOn says do not contact, so nothing goes to them.'}</span>
-        ${m.ask ? plink('leads/lockedon', 'Answer it in To check', 'btn ghost') : `<span class="small" id="ppMarkWhat">${m.own ? 'They have said no themselves too, and that stays: taking the mark off opens nothing.' : `Taking the mark off opens ${n ? ways + ', and nothing else' : 'emails from you to them again; it had closed no email or number'}.`} LockedOn itself isn't changed, and if it says do not contact about them again, the mark comes back.</span><button class="btn ghost" type="button" id="ppMarkOff">Take the mark off</button>`}`;
-      mk.hidden = false;
+        ${m.ask ? plink('leads/lockedon', 'Answer it in To check', 'btn ghost') : `<span class="small" id="ppMarkWhat">${m.own ? `They have said no to emails themselves too, and that stays.${n ? ` Taking the mark off opens ${ways}, so you can ring them or write to them yourself.` : ''}` : `Taking the mark off opens ${n ? ways + ', and nothing else' : 'emails from you to them again; it had closed no email or number'}.`} LockedOn itself isn't changed, and if it says do not contact about them again, the mark comes back.</span>${
+          // another row in To check says the same of them, and would put it back: he is told which before he takes it off, and it comes off all or none
+          wt.length ? `<span class="small" id="ppMarkWaits"><strong>${wt.length === 1 ? 'Another row from LockedOn says the same of them' : `${wt.length} more rows from LockedOn say the same of them`}</strong>, and waits in ${plink('leads/lockedon', 'To check')}: ${wt.map(w => `<span translate="no">${esc([w.name, w.address].filter(Boolean).join(', ') || 'a row with no name')}</span>`).join('; ')}. Left there, it would put the mark back.</span>` : ''}
+          <button class="btn ghost" type="button" id="ppMarkOff">${offText}</button>${wt.length ? '<button class="btn link" type="button" id="ppMarkKeep">Keep both</button>' : ''}`}`;
+      mk.hidden = false; const keep = $('#ppMarkKeep', mk); if (keep) keep.addEventListener('click', () => atBtn(keep, 'Nothing changed. They stay do not contact.', 'ok'));
       const b = $('#ppMarkOff', mk); if (b) b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to take it off'; return; }
-        const r = await leadCall(b, 'agent_lockedon_lift', { p_contact: c.id }); if (r) said('consent', r.own ? 'The mark is off. Their own no stays.' : 'The mark is off.'); }); })();
+        const r = await leadCall(b, 'agent_lockedon_lift', { p_contact: c.id, p_waiting: wt.length }); if (r) said('consent', (r.waiting ? 'The mark is off, there and in To check.' : 'The mark is off.') + (r.own ? ' Their own no to emails stays.' : '')); }); })();
     // a way to reach them: its value (and platform), Main, Opted out, Remove. A sign-in email says so first, and asks before it changes.
     (c.methods || []).forEach(m => { const pen = pen1('m:' + m.id); if (!pen) return;
       // (review) the note says what this email opens: their pages for the places, and their answers to Tim's questions
