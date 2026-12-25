@@ -80,9 +80,9 @@ Not before portal security is live. Migration first, then the page, then doc-pre
 doc-prefill back; leave the tables (entries stay readable as touches on the person and lead pages).
 
 097 (doubles) is live, and 100 is fitted onto it (25 December 2026):
-- 100 carries 097's `lead_person_join` and `agent_goal_double_join`, with their live fingerprints in the guard (six functions in all, with `double_plan` for one sentence).
+- 100 carries 097's `lead_person_join` and `agent_goal_double_join`, with their live fingerprints in the guard (six functions in all, checked against live 26 December with 098 on, with `double_plan` for one sentence).
 - Joined leads: an entry that names both keeps one tag. A diary step on the lead that goes stays beside its entry, in Needs you.
 - Joined homes: 097 sets `properties.replaced_by`, and the trigger `properties_diary_replaced` moves the tags.
 - "Use that record": the old place points on only when nobody else is there and it is let go. Otherwise it stays a place of its own, and only
   that lead's entries move.
-- The stand-in to test on is `dj_tpl` from tests/data-care-build.sh with 096 and 097 on it (called tx097 in the tests).
+- The stand-in to test on is `cp_tpl` from tests/campaign-build.sh with 098 on it (called tx098 in the tests).

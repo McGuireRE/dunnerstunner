@@ -16,7 +16,7 @@
 -- stops if another job has changed one): agent_lead_touch now files a diary entry and answers as before; agent_lead_use_record moves every
 -- entry about the old place when nobody else is there, not only the lead's; lead_person_join (097) moves the person on every entry about that lead; agent_area_report_sent (086)
 -- files "Not sent after all." as a correction instead of deleting the touch; agent_goal_double_join (097) joins two leads that one entry names,
--- and double_plan (097) says beforehand what happens to a diary step.
+-- and double_plan (098's) says beforehand what happens to a diary step.
 -- Two homes joined (097) need no change there: it sets properties.replaced_by, and a trigger here moves their tags. Changed lines say 100.
 -- Never shared: nothing here is reachable by a vendor, a buyer or a signed-out visitor, and no function sends anything.
 -- agent_lead_touch differs in two ways for a page opened before this: a "note" or "other" with no words, and a time ahead of now, are refused.
@@ -31,7 +31,7 @@ do $x$ begin
      or md5(pg_get_functiondef('public.lead_person_join(uuid,uuid,uuid)'::regprocedure)) <> '2e03713c463674a33048638efd546fd8'
      or md5(pg_get_functiondef('public.agent_area_report_sent(uuid,text,boolean)'::regprocedure)) <> '782db5cd7356f483ab555cf0f019162f'
      or md5(pg_get_functiondef('public.agent_goal_double_join(uuid,uuid,text)'::regprocedure)) <> 'aeccde2aac8be7af2deb336e5933b95b'
-     or md5(pg_get_functiondef('public.double_plan(text,uuid,uuid)'::regprocedure)) <> '25e0d72eac50a9ddf2cd0c59d021fb53' then
+     or md5(pg_get_functiondef('public.double_plan(text,uuid,uuid)'::regprocedure)) <> '63b82f1028650f5431ae399412377746' then
     raise exception 'A function this migration replaces has changed since it was written. Bring its new lines in first';
   end if;
 end $x$;
@@ -854,7 +854,7 @@ begin
 exception when lock_not_available or deadlock_detected then raise exception 'Busy, try again';
 end $function$;
 
--- what Tim is told before he joins two goals (097), the one sentence that a diary step changes. The rest of that function is as it was: its
+-- what Tim is told before he joins two goals (097, last changed by 098), the one sentence that a diary step changes. The rest of that function is as it was: its
 -- fingerprint is checked at the top
 do $x$ declare d text := pg_get_functiondef('public.double_plan(text,uuid,uuid)'::regprocedure); a text := $a$s := s || 'Both have a next step. The one you keep stays, and the other goes in the notes.'::text;$a$;
 begin

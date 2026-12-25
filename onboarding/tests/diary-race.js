@@ -16,11 +16,11 @@
 //   o   an entry's tags put right while a join holds them and then goes for the person he chose: no deadlock.
 //   p   an area report marked sent while its lead moves to the record already kept: its entry is about the place kept.
 // Control: a without the key's lock must fail, so the test sees it when there is one.
-// Makes a scratch database from the stand-in (SR_TEMPLATE, default tx097: dj_tpl from tests/data-care-build.sh with 096 and 097 on it), applies 100, then invented people (Rbd names).
+// Makes a scratch database from the stand-in (SR_TEMPLATE, default tx098: cp_tpl from tests/campaign-build.sh with 098 on it), applies 100, then invented people (Rbd names).
 // Run: node onboarding/tests/diary-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js). Named .js, not .test.js, so
 // run-all.js doesn't run it (it needs PostgreSQL).
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
-const T = process.env.SR_TEMPLATE || 'tx097', DB = 'diaryrace_' + process.pid;
+const T = process.env.SR_TEMPLATE || 'tx098', DB = 'diaryrace_' + process.pid;
 const cmd = (v, d) => (process.env[v] || d).split(' ');
 const [P0, ...PA] = cmd('SR_PSQL', 'sudo -u postgres psql'), [C0, ...CA] = cmd('SR_CREATEDB', 'sudo -u postgres createdb'), [D0, ...DA] = cmd('SR_DROPDB', 'sudo -u postgres dropdb');
 const psql = sql => new Promise(res => { const p = spawn(P0, [...PA, '-d', DB, '-Atq', '-v', 'ON_ERROR_STOP=1', '-f', '-'], { cwd: '/tmp' }); let o = '', e = ''; p.stdout.on('data', d => o += d); p.stderr.on('data', d => e += d); p.on('close', c => res({ c, o: o.trim(), e: e.trim() })); p.stdin.end(sql); });

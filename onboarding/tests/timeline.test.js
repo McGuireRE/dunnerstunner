@@ -291,7 +291,10 @@ let B = null;
   expect(left.length === 1 && left[0].id === nurt[0].id, 'Nurture off: only its ticked step stays: ' + left.length + ' of ' + nurt.length);
   expect(!TL(d).segments.includes('nurture'), 'Nurture is off the home');
   await p.selectOption('#tlSegAdd', 'nurture'); await tap('#tlSegGo'); await wait(700);
-  d = await db(); expect(TL(d).segments.includes('nurture') && d.timeline_steps.filter(x => x.timeline_id === TL(d).id && x.segment === 'nurture').length === nurt.length + 1, 'Nurture back on, with its steps');
+  // 098: the ticked step that stayed is not put in a second time beside itself (this line used to expect one more, the doubled step)
+  d = await db(); const nb = d.timeline_steps.filter(x => x.timeline_id === TL(d).id && x.segment === 'nurture');
+  expect(TL(d).segments.includes('nurture') && nb.length === nurt.length, 'Nurture back on, with its steps, none doubled: ' + nb.length + ' of ' + nurt.length);
+  expect(nb.filter(x => x.title === nurt[0].title && x.tpl_day === nurt[0].tpl_day).length === 1 && nb.some(x => x.id === nurt[0].id && x.done_at), 'the ticked step is the same one, still ticked');
   await p.click('#tlSheet #tlClear summary'); await tap('#tlClearGo'); await tap('#tlClearGo'); await wait(700);
   d = await db(); const kept = d.timeline_steps.filter(x => x.timeline_id === TL(d).id);
   expect(kept.some(x => x.id === own.id) && kept.some(x => x.id === sid) && kept.some(x => x.id === nurt[0].id), 'Clear: his own, the moved and the ticked steps stay');
