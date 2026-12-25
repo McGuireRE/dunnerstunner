@@ -1,4 +1,4 @@
-// 081, part 1 (Tim, 22 December 2026; storyboard screens 3c and 7): a person's page, against the mock database with the invented world in
+// 099, part 1 (Tim, 22 December 2026; storyboard screens 3c and 7): a person's page, against the mock database with the invented world in
 // tiles-help.js. Tags (what is already used first, then New tag, taken off, Undo), Interested in (a home on record, a new one, one that looks
 // like another, a date to come, removed, Undo), Enter in the tag box, tags that look the same, "Use as their picture" and what People and Leads then show, how he met them, an older database.
 const { chromium } = require('playwright'); const H = require('./tiles-help.js');
@@ -65,7 +65,7 @@ const errs = [], out = {};
   await E.rpc('agent_person_interest', { p_contact: 'C3', p: { remove: true, id: 'I3' } }); const offered = async () => { await E.go('people/C3', 1300); return q.$$eval('#ppChanges li', l => l.filter(e => /No longer listed/.test(e.textContent)).map(e => !!e.querySelector('[data-undo]')).join()); };
   ok(await offered() === 'true', 'with its address there, Undo is offered'); await q.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); d.properties.find(x => x.id === 'R5').address = ' '; localStorage.setItem('mockdb', JSON.stringify(d)); });
   ok(await offered() === 'false', 'with no address, Undo is not offered'); const nu = await E.rpc('agent_person_change_undo', { p_change: (await E.db()).crm_contact_changes.find(x => x.what === 'interest_remove').id }); ok(/no address on record now/.test(nu.err || '') && !(await E.db()).crm_property_links.some(x => x.id === 'I3'), 'or allowed: ' + nu.err); await E.ctx.close();
-  // ── "Same person" with 083 and 081 together: one join brings their no, their tag and their interest; their page shows all three. A question
+  // ── "Same person" with 083 and 099 together: one join brings their no, their tag and their interest; their page shows all three. A question
   // on the kept one that asks him to split a name stays, naming nobody ──
   const J = await H.open(b, { width: 390, scheme: 'light', errs }); await J.go('people', 1200);
   await J.p.evaluate(on => { const d = JSON.parse(localStorage.getItem('mockdb')), t = new Date().toISOString(), c = (id, name, mc) => d.crm_contacts.push({ id, kind: 'person', display_name: name, status: 'active', marketing_consent: mc, consent_source: 'Rb words', consent_at: t, aml_status: 'none', relationship: 'contact', temperature: 'warming', created_at: t, updated_at: t });

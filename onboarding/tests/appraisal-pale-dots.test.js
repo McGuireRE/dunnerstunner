@@ -98,7 +98,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Pale Road, Rbvale', 
   await p.goto(PB + 'appraisals/' + AV + '/send'); await wait(p, 1500);
   await p.evaluate(() => { document.querySelectorAll('[data-apto]').forEach(x => { if (!x.checked) x.click(); }); const r = document.querySelector('#apRead'); if (!r.checked) r.click(); });
   await p.click('#apSendBtn'); await wait(p, 2500); const S = ((await db(p)).appraisal_snapshots || [])[0];
-  expect(S && S.content.look === 13 && S.content.suburbSales.rows.length === N + 3, 'sealed at look 13 with the suburb\'s sales: ' + JSON.stringify(S && [S.content.look, S.content.suburbSales && S.content.suburbSales.rows.length]));
+  expect(S && S.content.look === 14 && S.content.suburbSales.rows.length === N + 3, 'sealed at the current look (14) with the suburb\'s sales: ' + JSON.stringify(S && [S.content.look, S.content.suburbSales && S.content.suburbSales.rows.length]));
   await p.goto(PB + 'appraisals/' + AV + '/copy'); await wait(p, 1500); expect((await drawn(p)) === live, 'Tim\'s look at the copy draws exactly as his draft did');
   const Y = await mk(390); await signIn(Y.p, OWNER, await db(p)); await Y.p.goto(OB + '?appraisal=' + AV); await wait(Y.p, 1800); expect((await drawn(Y.p)) === live, 'the vendor\'s page draws exactly the same');
   t = await tapPale(Y.p, '#apvDoc .mk-scatter', 6); s = await st(Y.p); expect(t && s.tip === t, 'the vendor can tap a pale dot too'); await Y.ctx.close();

@@ -1,4 +1,4 @@
-// 081, part 2 (Tim, 22 December 2026): New lead, the photo first, starting from a person, a property or a description, where it came from and
+// 099, part 2 (Tim, 22 December 2026): New lead, the photo first, starting from a person, a property or a description, where it came from and
 // what tipped him off, with and without signal; and the lead's page: what it starts from, source and signs changed with a tap, Find the
 // address and Add the owner. Against the mock database, invented people and places only (tiles-help.js).
 const { chromium } = require('playwright'); const H = require('./tiles-help.js');
@@ -60,7 +60,7 @@ const errs = [], out = {};
   l = (await T.db()).leads.filter(x => /invented hall/.test(x.place)); ok(l.length === 1 && l[0].source === 'spotted' && JSON.stringify(l[0].signs) === '["scaffolding"]', 'sent once, with its source and signs: ' + JSON.stringify(l)); const hall = l[0] && await filed('property_id', l[0].property_id); ok(hall && hall.kind === 'Photo', 'and its photo');
   await T.ctx.close();
 
-  // ── dark, and a lead page on a database without 081 ──
+  // ── dark, and a lead page on a database without 099 ──
   const D = await H.open(b, { width: 390, scheme: 'dark', errs }); await D.go('leads/new', 1000); ok(!(await D.side()), 'dark: no sideways scroll');
   await D.ctx.addInitScript(() => { const t = setInterval(() => { if (!window.supabase || window.supabase.__w) return; const c0 = window.supabase.createClient; window.supabase.__w = 1; clearInterval(t); window.supabase.createClient = (...a) => { const c = c0(...a), r0 = c.rpc.bind(c); c.rpc = async (n, x) => { const r = await r0(n, x); if (n === 'agent_lead_get' && r.data) { r.data = Object.assign({}, r.data); delete r.data.source; delete r.data.signs; } return r; }; return c; }; }, 1); });
   await D.go('leads/L8', 1500); ok(!(await D.has('#ldAbout')) && /Trade Me/.test(await D.txt('#ldSeen')), 'an older database: the lead page as it was'); await D.ctx.close(); await b.close();

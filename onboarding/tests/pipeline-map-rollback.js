@@ -1,7 +1,7 @@
 // Builds the rollback test for migration 101 (the pipeline on a map, suburbs, What's nearby, LockedOn): the whole migration goes inside the
 // test's DO block. Run:
 //   node onboarding/tests/pipeline-map-rollback.js > <file>.sql
-// and execute the output on the local stand-in (tests/leads-cards-build.sh makes it, then 081 on top) or, once Tim says "ready",
+// and execute the output on the local stand-in (tests/leads-cards-build.sh makes it, then 099 on top) or, once Tim says "ready",
 // as the practice run on live. It raises at the end, so nothing is kept. (Named .js, not .test.js, so run-all.js doesn't run it.) The live
 // practice run reads tests/pipeline-map-practice.sql, this output kept in the repository: rebuild it after any change to 101 or this test
 // (node onboarding/tests/pipeline-map-rollback.js > onboarding/tests/pipeline-map-practice.sql).

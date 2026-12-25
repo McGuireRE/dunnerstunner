@@ -36,6 +36,8 @@ const appraisalNotify = makeAppraisalNotify({
   },
   claimDocOpens: async (sid, email) => { const { data, error } = await admin().rpc("appraisal_doc_opens_claim", { p_snapshot: sid, p_actor: email }); return error ? null : data || null; },
   dueDocOpens: async () => { const { data, error } = await admin().rpc("appraisal_doc_opens_due"); return error || !Array.isArray(data) ? [] : data; },
+  // 098: a seller's changed answers, taken once when due
+  claimChanges: async (sid, email) => { const { data, error } = await admin().rpc("appraisal_changes_claim", { p_snapshot: sid, p_actor: email }); return error ? null : data || null; },
   // 092: the sharing emails: the person's own token says which are theirs; the service role claims one and records how it went
   shareMailMine: async (authorization, id) => {
     const uc = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: authorization } } });

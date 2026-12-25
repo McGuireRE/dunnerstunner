@@ -1,5 +1,5 @@
--- 083: "Same person" never loses a no (found in review, 25 December 2026). Number provisional. Written and tested on the local stand-in only
--- (tests/same-person-no-rollback.js, tests/same-person-no-race.js); NOT applied.
+-- 083: "Same person" never loses a no (found in review, 25 December 2026). Tested on the local stand-in
+-- (tests/same-person-no-rollback.js, tests/same-person-no-race.js) and practised on live; APPLIED to live 25 December 2026 as 20261225082712.
 --
 -- The fault: agent_person_link_resolve joins a newer record to the one Tim already had, then archives the newer one, and a no to emails
 -- on it was lost: their answer (marketing_consent opted_out), do not contact (status), and an opt-out on an address or number the kept

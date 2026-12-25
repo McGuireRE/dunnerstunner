@@ -1,18 +1,19 @@
 // How long migration 101's LockedOn page takes with a full portal, on a LOCAL PostgreSQL stand-in only (never the live project). A call has 8 seconds
-// before the database stops it, so each must be well inside that here: under 4 seconds (LIMIT), with 1,500 people, 1,000 homes with a lead at each, 200
-// questions waiting in To check, 300 do-not-contact marks held or on somebody, and a file part of 100 rows, the most the page sends.
+// before the database stops it, so each must be well inside that here: under 4 seconds (LIMIT), with 3,000 people, 2,000 homes with a lead at each, 200
+// questions waiting in To check, 300 do-not-contact marks held or on somebody, and a file part of 100 rows, the most the page sends, with 200 marks from
+// earlier parts that gave only a name, the most it sends too: every one of them somebody here, then nobody.
 //   the list      agent_lockedon, with all 200 waiting
 //   a check       agent_lockedon_check of a part: new homes, homes here, marks, people who share a marked person's number, and names alone
 //   an import     agent_lockedon_import of the same part, and of a second one
 //   Undo          agent_lockedon_undo of each, the newest first
-//   an answer     agent_lockedon_settle on one of the 200
+//   an answer     agent_lockedon_settle on one of the 200, and the mark on one person, looked at and taken off
 // Every person, home, email and number is invented. Makes one scratch database from a stand-in (SR_TEMPLATE, default lc_tpl: tests/leads-cards-build.sh
-// makes it), puts 081 and 101 on it (SR_101: another copy of 101, to see this fail on slower code), and drops it at the end.
-// Run (under a minute): TZ=Pacific/Auckland node onboarding/tests/pipeline-map-speed.js [people, 1500] [homes, 1000] [waiting, 200]
+// makes it), puts 099 and 101 on it (SR_101: another copy of 101, to see this fail on slower code), and drops it at the end.
+// Run (under a minute): TZ=Pacific/Auckland node onboarding/tests/pipeline-map-speed.js [people, 3000] [homes, 2000] [waiting, 200] [names, 200]
 // SR_PREFIX goes in front of the databases' names; SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js. Named .js, not .test.js, so
 // run-all.js doesn't run it (it needs PostgreSQL).
 const { spawnSync } = require('child_process'), fs = require('fs'), path = require('path');
-const [,, PEOPLE = '1500', HOMES = '1000', WAIT = '200'] = process.argv, PRE = process.env.SR_PREFIX || '', T = process.env.SR_TEMPLATE || PRE + 'lc_tpl', DB = PRE + 'speed_' + process.pid, LIMIT = 4000;
+const [,, PEOPLE = '3000', HOMES = '2000', WAIT = '200', NAMES = '200'] = process.argv, PRE = process.env.SR_PREFIX || '', T = process.env.SR_TEMPLATE || PRE + 'lc_tpl', DB = PRE + 'speed_' + process.pid, LIMIT = 4000;
 const cmd = (v, d) => (process.env[v] || d).split(' '), P = cmd('SR_PSQL', 'sudo -u postgres psql'), CR = cmd('SR_CREATEDB', 'sudo -u postgres createdb'), DR = cmd('SR_DROPDB', 'sudo -u postgres dropdb');
 const sh = (c, more, input) => { const r = spawnSync(c[0], c.slice(1).concat(more), { cwd: '/tmp', input, encoding: 'utf8', maxBuffer: 1 << 28 }); return { c: r.status, o: String(r.stdout || '').trim(), e: String(r.stderr || '').trim() }; };
 const psql = sql => { const r = sh(P, ['-d', DB, '-Atq', '-v', 'ON_ERROR_STOP=1', '-f', '-'], sql); if (r.c !== 0) throw new Error(r.e.slice(0, 600) || 'psql ended with ' + r.c); return r.o; };
@@ -28,7 +29,7 @@ const home = i => `${100 + i} Rbs${String.fromCharCode(97 + i % 20)}way Street, 
 let failed = '';
 try {
   let r = sh(CR, ['-T', T, DB]); if (r.c !== 0) throw new Error(r.e);
-  if (psql("select to_regclass('public.crm_sources') is null") === 't') psql(mig('081_leads_cards.sql'));
+  if (psql("select to_regclass('public.crm_sources') is null") === 't') psql(mig('099_leads_cards.sql'));
   psql(process.env.SR_101 ? fs.readFileSync(process.env.SR_101, 'utf8') : mig('101_pipeline_map.sql'));
   const ppl = Array.from({ length: +PEOPLE }, (_, i) => Object.assign({ i }, who(i))), hs = Array.from({ length: +HOMES }, (_, i) => ({ i, a: home(i) }));
   psql(`${me}insert into public.crm_contacts (kind, display_name, lead_source, relationship, marketing_consent) select 'person', x->>'name', 'rbs' || (x->>'i'), 'lead', 'unknown' from jsonb_array_elements(${J(ppl)}) x;
@@ -43,7 +44,7 @@ try {
   old.forEach((r, n) => { r.n = n + 1; r.id = 'RBSO' + n; });
   for (let i = 0; i < old.length; i += 100) psql(`${me}do $i$ declare b jsonb := ${J({ said_at: new Date(Date.now() - 36e5).toISOString(), words: { old: 'out' }, rows: old.slice(i, i + 100) })}; begin perform public.agent_lockedon_import(b || jsonb_build_object('mark', public.agent_lockedon_check(b)->>'mark')); end $i$; analyze;`);
   ok(psql("select count(*) from public.lockedon_records where state = 'check'") === String(+WAIT), 'the questions did not all wait: ' + psql("select count(*) from public.lockedon_records where state = 'check'"));
-  const part = p => ({ said_at: new Date(Date.now() - 6e4).toISOString(), words: { prospect: 'lead', appraised: 'appr' }, marks: ['Nobody Rbsatall', 'Zara Rbslast'], rows: Array.from({ length: 100 }, (_, n) => { const k = n + p * 100, i = 1000 + k, b = { n: k + 1, id: 'RBSP' + k, status: n % 9 === 8 ? 'Odd word' : n % 2 ? 'Prospect' : 'Appraised' };
+  const part = p => ({ said_at: new Date(Date.now() - 6e4).toISOString(), words: { prospect: 'lead', appraised: 'appr' }, marks: Array.from({ length: +NAMES }, (_, i) => p ? `Nobody Rbsatall${i}` : who(+PEOPLE - 1 - i).name), rows: Array.from({ length: 100 }, (_, n) => { const k = n + p * 100, i = 1000 + k, b = { n: k + 1, id: 'RBSP' + k, status: n % 9 === 8 ? 'Odd word' : n % 2 ? 'Prospect' : 'Appraised' };
     if (n < 40) return Object.assign(b, { address: `${5000 + k} Rbsnew Street, Rbvale`, name: `Nina Rbsnew${k}`, email: `rbsnew${k}@example.com`, phone: '021 6' + (100000 + k), client_id: 'RBSN' + k }, n % 5 ? {} : { dnc: 'Yes' });   // new
     if (n < 65) return Object.assign(b, { address: home(k), client_id: 'RBSK' + k }, who(k), n % 6 ? {} : { dnc: 'Yes' });   // here
     if (n < 80) return Object.assign(b, { address: `${6000 + k} Rbsnew Street, Rbvale` }, who(i));   // somebody here, at a new home
@@ -51,10 +52,11 @@ try {
     return Object.assign(b, { address: n % 2 ? `${8000 + k} Rbsnew Street, Rbvale` : home(k + 300), name: who(i + 60).name }, n % 3 ? {} : { dnc: 'Yes' }); }) });   // a name alone
   const L = call('the list, with ' + WAIT + ' waiting', 'public.agent_lockedon()'); ok(L.checks.length === Math.min(200, +WAIT) && L.checks.every(c => c.asks[0].options.length), 'the list is short, or a question offers nobody');
   const runs = []; for (const p of [0, 1]) { const b = part(p), c = call(`a check of part ${p + 1}, 100 rows`, `public.agent_lockedon_check(${J(b)})`); ok(c.counts.new > 40 && c.counts.here > 20 && c.counts.check > 5, `part ${p + 1} is not the mix it should be: ` + JSON.stringify(c.counts));
-    const i = call(`bringing part ${p + 1} in`, `public.agent_lockedon_import(${J(Object.assign({ mark: c.mark }, b))})`); ok(JSON.stringify(i.rows) === JSON.stringify(c.rows), 'the import did not do what the check list said'); runs.push(i.run); }
+    const i = call(`bringing part ${p + 1} in`, `public.agent_lockedon_import(${J(Object.assign({ mark: c.mark }, b))})`); ok(JSON.stringify(i.rows) === JSON.stringify(c.rows), 'the import did not do what the check list said'); ok(i.earlier.length === +NAMES && i.earlier.every(x => x.dnc === (p ? 'none' : 'asks')), 'the marks with only a name are not what they should be: ' + JSON.stringify(i.earlier.slice(0, 3))); runs.push(i.run); }
   ok(+psql("select count(*) from public.lockedon_records where kind = 'mark' and state = 'check'") === 16, 'the people who share a marked number are not all asked about: ' + psql("select count(*) from public.lockedon_records where kind = 'mark' and state = 'check'"));
   call('the list again, with more waiting', 'public.agent_lockedon()'); const x = L.checks[5]; call('an answer', `public.agent_lockedon_settle('${x.id}', ${J({ mark: [x.asks[0].options[0].id] })})`);
+  const c1 = x.asks[0].options[0].id, g = call('the mark on one person', `public.agent_lockedon_mark('${c1}')`); ok(g.on, 'the answer did not mark them'); call('taking it off', `public.agent_lockedon_lift('${c1}', ${g.waits.length})`);
   for (const p of [1, 0]) call(`Undo of part ${p + 1}`, `public.agent_lockedon_undo('${runs[p]}')`);
 } catch (e) { failed = String(e.message || e); } finally { const d = sh(DR, ['--if-exists', DB]); if (d.c !== 0 && !failed) failed = 'the scratch database was not dropped: ' + d.e; }
 took.forEach(([w, ms]) => { if (ms > LIMIT) bad.push(`${w} took ${ms} ms, more than ${LIMIT}`); });
-console.log(JSON.stringify({ people: +PEOPLE, homes: +HOMES, waiting: +WAIT, limit_ms: LIMIT, took_ms: Object.fromEntries(took), problems: bad.concat(failed ? [failed] : []) }, null, 1)); process.exit(bad.length || failed ? 1 : 0);
+console.log(JSON.stringify({ people: +PEOPLE, homes: +HOMES, waiting: +WAIT, names: +NAMES, limit_ms: LIMIT, took_ms: Object.fromEntries(took), problems: bad.concat(failed ? [failed] : []) }, null, 1)); process.exit(bad.length || failed ? 1 : 0);

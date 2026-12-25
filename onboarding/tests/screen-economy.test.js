@@ -70,7 +70,7 @@ const out = {}; const errs = [];
     await shot(p, `home_${scheme}`);
     expect(o.homeFlags === 0, scheme + ' Home: the plain label is gone: ' + o.homeFlags);
     expect(JSON.stringify(o.start) === JSON.stringify([['First visit', 'processes/first-visit'], ['Appraisal report', 'appraisals/new'], ['Questions before we meet', 'processes/appraisal'], ['Disclosures check', 'processes/inspection'], ["Let's agree", 'processes/agreement'], ['Forms', 'processes/forms'], ['Draft an offer', 'processes/offer']]), scheme + ' Home: seven Start links: ' + JSON.stringify(o.start));
-    expect(JSON.stringify(o.lookUp) === JSON.stringify([['Sales library', 'appraisals/sales']]), scheme + ' Home: one Look up link under Start, the Sales library: ' + JSON.stringify(o.lookUp));
+    expect(JSON.stringify(o.lookUp) === JSON.stringify([['Sales library', 'appraisals/sales'], ['Lawyers and agents', 'directory']]), scheme + ' Home: two Look up links under Start, the Sales library and Lawyers and agents: ' + JSON.stringify(o.lookUp));
     expect(o.needs.length >= 2 && o.needs.every(n => n.go && n.name === 'Open' && n.fs === '0px'), scheme + ' Home: each item keeps its Open button for screen readers, shown as a chevron: ' + JSON.stringify(o.needs));
     expect(!o.homeSide, scheme + ' Home: no sideways scroll');
     // a tap on the words of a row (not on the chevron) opens it
@@ -146,7 +146,7 @@ const out = {}; const errs = [];
     o.folds = await folds(); await shot(p, `property_${scheme}`);
     expect(!o.pf.strip && /^On the market since /.test(o.pf.stage) && o.pf.move && o.pf.next, scheme + ' property file: one stage line with Move to, and the next step open: ' + JSON.stringify(o.pf));
     expect(JSON.stringify(o.pf.chips) === JSON.stringify(['Selling', 'Property', 'Owners', 'Disclosures', 'Files']) && !o.pf.h2.length && !o.pf.limitsShown && o.pf.dwellhub, scheme + ' property file: jump chips, no long headings or explanations: ' + JSON.stringify(o.pf));
-    expect(JSON.stringify(o.folds.map(f => f[0])) === JSON.stringify(['tl', 'fv', 'apr', 'buy', 'area', 'off', 'forms', 'prop', 'own', 'insp', 'cr', 'files', 'stage', 'hist', 'rm']) && o.folds.every(f => f[3] === (f[0] === 'prop')), scheme + ' property file: every tile folds, only Property open: ' + JSON.stringify(o.folds));
+    expect(JSON.stringify(o.folds.map(f => f[0])) === JSON.stringify(['tl', 'fv', 'apr', 'buy', 'cp', 'area', 'off', 'forms', 'prop', 'own', 'insp', 'cr', 'files', 'stage', 'hist', 'rm']) && o.folds.every(f => f[3] === (f[0] === 'prop')), scheme + ' property file: every tile folds, only Property open: ' + JSON.stringify(o.folds));
     const ff = Object.fromEntries(o.folds.map(f => [f[0], f]));
     expect(ff.off[2] === 'Form off · no offers' && ff.own[2] === 'Onie' && ff.insp[2] === 'Started, not finished' && ff.cr[2] === 'Not looked up' && ff.files[2] === 'None yet' && ff.stage[1] === 'Stage' && ff.stage[2] === 'On the market' && ff.hist[2] === 'Agreement countersigned' && ff.forms[2] === '0 of 1 signed' && ff.rm[2] === 'Kept', scheme + ' property file: each folded line carries its key fact: ' + JSON.stringify(o.folds));
     expect(ff.prop[4] && ff.cr[4] && ff.files[4], scheme + ' property file: explanations sit on the folded lines: ' + JSON.stringify(o.folds));
