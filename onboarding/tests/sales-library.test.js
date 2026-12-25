@@ -285,9 +285,37 @@ const SEED = () => ({ properties: [
   expect(nw && nw.from_comps && !((await rpc(p, 'agent_appraisal_suburb_sales', { p_id: 'AVM' })).data.rows || []).some(r => /Rbnowhere/.test(r.address)), 'a lookup for a sale not in the store is filed from a comparable, and not counted');
   await p.goto(PB + 'appraisals/sales/' + nw.id); await wait(p, 1200);
   expect(!!(await p.$('#slFromComp')), 'its page says where it came from');
+  // Tim, 25 December 2026: "make sure that it is clear that this will be seen by public"
+  const pastWords = () => p.evaluate(() => ({ ct: document.querySelector('label:has(#slPast) .ct').textContent, pub: (document.querySelector('#slPastPub') || {}).textContent || null, seen: !!(document.querySelector('#slPastPub') || {}).offsetParent, note: document.querySelector('#slPastNote').textContent }));
+  let pw = await pastWords();
+  expect(pw.ct === 'Make it public and count it in the past year\'s sales' && pw.seen && /^The public will see this\. Its address, sold date and price go on the Dunedin Sales Report/.test(pw.pub) && pw.note === '', 'before the tick: the public will see its address, sold date and price: ' + JSON.stringify(pw));
   await p.click('label:has(#slPast) .ct'); await wait(p, 700);
+  pw = await pastWords();
+  expect(pw.note === 'Public now, and counted in the past year\'s sales. Copies already sent stay as they were.' && pw.seen, 'ticked: public now: ' + pw.note);
   expect(((await rpc(p, 'agent_appraisal_suburb_sales', { p_id: 'AVM' })).data.rows || []).some(r => /Rbnowhere/.test(r.address)), 'counted once Tim says so');
   expect(!(await side(p)), 'a sale from a comparable: no sideways scroll'); await shot(p, 'from_comp_390_light');
+  // left out: never "public"; and that tick says when the public sees it again
+  const outNote = () => p.textContent('#slOutNote'), tap = async id => { await p.click(`label:has(#${id}) .ct`); await wait(p, 700); };
+  await tap('slOut');
+  expect(await outNote() === 'Left out of appraisals and off the public report from now on. Copies already sent stay as they were.', 'left out: off the public report too: ' + await outNote());
+  await tap('slPast'); await tap('slPast'); pw = await pastWords();
+  expect(/^Saved, but not public or counted while the tick below leaves it out\./.test(pw.note), 'ticked while left out: not said to be public: ' + pw.note);
+  await tap('slOut');
+  expect(await outNote() === 'Counted on appraisals again, and the public can see it on the Dunedin Sales Report.', 'back in: the public can see it: ' + await outNote());
+  // sold more than a year ago: not on the public report, so nothing said of it
+  const soldOn = async d => { await p.evaluate(([id, v]) => window.supabase.createClient().from('market_sales').update({ sold_on: v }).eq('id', id).select(), [nw.id, d]); await p.reload(); await wait(p, 1200); };
+  await soldOn(day(400)); pw = await pastWords();
+  expect(pw.ct === 'Count it in the past year\'s sales' && pw.pub === null, 'sold over a year ago: nothing said of the public: ' + JSON.stringify(pw));
+  await soldOn(nw.sold_on);
+  // one that isn't a home never goes on the public report: the words as they were
+  const typed0 = (await db(p)).market_sales.find(s => s.id === nw.id).property_type, kindOf = async t => { await p.evaluate(([id, v]) => window.supabase.createClient().from('market_sales').update({ property_type: v }).eq('id', id).select(), [nw.id, t]); await p.reload(); await wait(p, 1200); };
+  await rpc(p, 'agent_sale_past_year', { p_id: nw.id, p_in: false }); await kindOf('Section');
+  pw = await pastWords();
+  expect(pw.ct === 'Count it in the past year\'s sales' && pw.pub === null, 'a sale that isn\'t a home: nothing said of the public: ' + JSON.stringify(pw));
+  await p.click('label:has(#slPast) .ct'); await wait(p, 700);
+  expect((await pastWords()).note === 'Counted in the past year\'s sales from now on. Copies already sent stay as they were.', 'and once ticked, the words as they were: ' + (await pastWords()).note);
+  await kindOf(typed0 === undefined ? null : typed0);
+  expect((await pastWords()).pub !== null, 'a home again: said again');
   // Tim removes a sale that is a linked comparable on a draft: it stays removed, and the comparable keeps its figures
   const before = (await db(p)).appraisal_comps.find(c => c.id === nc.id);
   await p.evaluate(id => window.supabase.createClient().from('market_sales').delete().eq('id', id), pickId);

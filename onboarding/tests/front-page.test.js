@@ -2,7 +2,7 @@
 // contact (site_profile_public) with invented details only. Checks: a page of its own (no portal script, offline helper, database
 // library or Google fonts; its own fonts; no email address or phone number written into it; no dashes); the name and no tab; his card on every scene (photo, name, phone); the
 // scene by the New Zealand clock at each edge (5am, noon, 9pm), wherever the visitor is; Show me another goes round all three and
-// stays put; the report button goes to the Dunedin Sales Report tagged as from the front page; "Text me when a home sells" (Tim, 23 Dec 2026) to the texts' own page the same way; "Who'd buy yours? Ask Tim" opens the
+// stays put; the report button goes to the Dunedin Sales Report tagged as from the front page; "Text me about sales near me" (Tim, 23 and 25 Dec 2026) to the texts' own page the same way; "Who'd buy yours? Ask Tim" opens the
 // ways to reach him in his order, built from About and contact only (Call, Text and Email with first words written, the others as
 // their services write links, the sign-in form and anything unknown or malformed left out), Esc and "Back to the stunners" close it;
 // with every way off it says so; when the details can't load it says so and Try again works; the footer's name and phone; Powered by
@@ -130,7 +130,7 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
       expect((await p.$$('.doors a, .doors button')).length === 3, 'three buttons');
       // Tim, 23 Dec 2026: the home sale texts' own button, between the two
       const tb = await p.evaluate(() => { const l = [...document.querySelectorAll('.doors a, .doors button')], e = l[1], c = getComputedStyle(e); return { t: l.map(x => x.textContent.trim()), href: e.getAttribute('href'), bg: c.backgroundColor, fg: c.color, sizes: l.map(x => { const r = x.getBoundingClientRect(); return [Math.round(r.top), r.height]; }), lines: Math.round(l.reduce((m, x) => Math.max(m, x.scrollHeight), 0)) }; });
-      expect(tb.t[1] === 'Text me when a home sells' && tb.href.split('&')[0] === 'https://portal.dunnerstunner.co.nz/sale-texts/?from=front' && tb.bg === 'rgb(138, 219, 230)' && tb.fg === 'rgb(11, 42, 58)', 'the texts button sits between the two, tagged as from the front page, in its own blue: ' + JSON.stringify(tb));
+      expect(tb.t[1] === 'Text me about sales near me' && tb.href.split('&')[0] === 'https://portal.dunnerstunner.co.nz/sale-texts/?from=front' && tb.bg === 'rgb(138, 219, 230)' && tb.fg === 'rgb(11, 42, 58)', 'the texts button sits between the two, tagged as from the front page, in its own blue: ' + JSON.stringify(tb));
       expect(tb.sizes.every(x => x[1] >= 44), 'every button is big enough to tap: ' + JSON.stringify(tb.sizes));
       expect(await p.$eval('.foot svg', e => e.getAttribute('aria-label')) === 'Powered by McGuire Real Estate', 'Powered by McGuire at the foot');
       // badge links (Tim, 20 Dec 2026): the McGuire badges go to mcguire.co.nz, in a new tab
