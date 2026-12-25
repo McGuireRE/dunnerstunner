@@ -24778,7 +24778,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const box = document.createElement('div'); box.className = 'card okc tight'; box.id = 'ldShotKept';
         box.innerHTML = `${r.already_saved ? '<p class="small" id="ldCapAgain" style="margin:0 0 6px">This capture had already saved, so this is that lead. Any change you made just now is not on it: open the lead to change it.</p>' : ''}<p class="small" style="margin:0 0 6px">Lead saved. This address is a property file, so the screenshot stays here: add it on the file if you want it kept. ${plink('properties/' + r.property_id, 'Open the property file')} · ${plink('leads/' + r.id, 'Open the lead')}</p><img alt="Your screenshot" style="max-width:100%;max-height:240px;border-radius:8px" src="${URL.createObjectURL(shot)}"><div id="ldCapDoubt"></div>`;
         // 061: the "Same person?" row here too, when the new person may be someone already on record
-        if (r.person && r.person.doubt_contact) (async () => { try { const { data } = await sb.rpc('agent_lead_get', { p_id: r.id }); const q = (data && data.doubts) || [], el = $('#ldCapDoubt'); if (!el || !q.length) return; el.innerHTML = q.map(doubtRowHTML).join(''); doubtWire(el, m => { el.innerHTML = `<p class="small">${esc(m)}</p>`; }); } catch (_) { } })();
+        if (r.person && r.person.doubt_contact) (async () => { try { const { data } = await sb.rpc('agent_lead_get', { p_id: r.id }); const q = (data && data.doubts) || [], el = $('#ldCapDoubt'); if (!el || !q.length) return; el.innerHTML = q.map(doubtRowHTML).join(''); doubtWire(el, (m, no) => { el.innerHTML = `<p class="small">${esc(m)}</p>${no}`; }); } catch (_) { } })();
         b.closest('.toolbar').after(box); clearForm(); $('#ldPlace').focus(); return;
       }
       if (shot && okId(r.property_id)) rqAdd([shot], { pid: r.property_id, kind: LEAD_SHOT });   // the one store, on the lead's property; it uploads by itself
@@ -25358,7 +25358,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     <div class="toolbar"><button class="btn ghost" type="button" data-dsame="${esc(x.link_id)}">Same person</button><button class="btn link" type="button" data-dother="${esc(x.link_id)}">Someone else</button></div></div>`;
   function doubtWire(box, after) {
     $$('[data-dsame],[data-dother]', box).forEach(b => b.addEventListener('click', async () => { const same = !!b.dataset.dsame;
-      if (await leadCall(b, 'agent_person_link_resolve', { p_link: b.dataset.dsame || b.dataset.dother, p_same: same })) after(same ? 'Joined: one person now, with their goals together.' : 'Kept as two people.'); }));
+      const r = await leadCall(b, 'agent_person_link_resolve', { p_link: b.dataset.dsame || b.dataset.dother, p_same: same }); if (!r) return;
+      // 083: the newer record had a no (their answer, an address opted out, or do not contact) and the one he had said yes: the no came across, and he is told in a line that stays on the page, true for each of those
+      after(same ? 'Joined: one person now, with their goals together.' : 'Kept as two people.', r.said && r.said.emails_no ? '<p class="small" role="status" data-nocame>The newer record had a no to emails or was marked do not contact, so Emails from you says No now.</p>' : ''); }));
   }
   // 068: one sign-up from the Dunedin Sales Report, as facts (the lead's page, "From the sales report")
   const RS_MAINLY = { buying: 'Mainly buying', selling: 'Mainly selling', curious: 'Just curious' };
@@ -25623,7 +25625,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-ppart]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_lead_people_set', { p_id: id, p_contact: b.dataset.ppart, p: { part: $('#gpPart-' + b.dataset.ppart).value } })) redraw('Part saved.'); }));
     $$('[data-pfirst]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_lead_people_set', { p_id: id, p_contact: b.dataset.pfirst, p: { connect_first: true } })) redraw('They are the one to connect with first now.'); }));
     $$('[data-poff]').forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to take them off'; return; } if (await leadCall(b, 'agent_lead_people_set', { p_id: id, p_contact: b.dataset.poff, p: { remove: true } })) redraw('Taken off this goal. Their record stays.'); }));
-    doubtWire($('#ldGoalPeople') || document, m => redraw(m));
+    doubtWire($('#ldGoalPeople') || document, (m, no) => redraw(m).then(() => { const g = $('#ldGoalPeople'); if (no && g) $('h2', g).insertAdjacentHTML('afterend', no); }));
     const lw = $('#lwSave'); if (lw) lw.addEventListener('click', async () => { const num = x => String(($('#' + x) || {}).value || '').replace(/[$,\s]/g, '');
       const q = d.kind === 'seller' ? { motivation: $('#lwMot').value.trim(), timeframe: $('#lwTime').value.trim(), price_expectation: num('lwHope'), note: $('#lwNote').value.trim() }
         : { price_min: num('lwMin'), price_max: num('lwMax'), suburbs: $('#lwAreas').value.split(',').map(x => x.trim()).filter(Boolean), bedrooms_min: num('lwBeds'), note: $('#lwNote').value.trim() };

@@ -1252,6 +1252,11 @@ create unique index appraisal_media_library_once on public.appraisal_media (comp
   n := n + 1; if r.ad_text <> 'RB named.' or r.price <> 610000 or r.bedrooms is not null or (j->>'adverts')::int <> 1 or jsonb_array_length(j->'skipped') <> 1 then bad := bad || 'ADVERT BY SALE_ID ' || j::text || '; '; end if;
   j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'gathered_at', mid_at, 'sales', jsonb_build_array(jsonb_build_object('sale_id', s4, 'ad_text', 'RB older.'))));
   n := n + 1; if (select ad_text from public.market_sales where id = s4) <> 'RB named.' then bad := bad || 'AN OLDER ADVERT WON; '; end if;
+  -- empty figures beside an advert are nothing: it is still an advert alone, and the sale keeps its own figures and dates
+  select * into r from public.market_sales where id = s4;
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(jsonb_build_object('sale_id', s4, 'price', null, 'suburb', null, 'ad_text', 'RB named again.'))));
+  n := n + 1; if (j->>'adverts')::int is distinct from 1 or (select m.ad_text <> 'RB named again.' or m.price <> r.price or m.gathered_at is distinct from r.gathered_at from public.market_sales m where m.id = s4) then bad := bad || 'ADVERT WITH EMPTY FIGURES ' || j::text || '; '; end if;
+  update public.market_sales set ad_text = r.ad_text, field_sources = r.field_sources where id = s4;
   -- nothing else about the sale moves (one from a comparable stays out of the figures), another home's advert is refused, and one filed before any advert was read still takes an older one
   update public.market_sales set from_comps = true, ad_text = '', field_sources = field_sources - 'ad_text' where id = s5 returning gathered_at into old_at;
   j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'adverts_only', true, 'gathered_at', mid_at - interval '9 days', 'sales', jsonb_build_array(jsonb_build_object('sale_id', s5, 'ad_text', 'RB read earlier.'),

@@ -1,4 +1,4 @@
--- 097: the check for doubles (DATA-CARE-PLAN.md, Part 4; Tim said yes to the drawing, pictures 4 to 7). A holding number. Needs 096.
+-- 097: the check for doubles (DATA-CARE-PLAN.md, Part 4; Tim said yes to the drawing, pictures 4 to 7). A holding number. Needs 096 and 083.
 --
 -- Tim's words: "a check for duplicate people, properties and goals, with a list for me to approve before anything is merged." Nothing here
 -- joins by itself, and neither side is chosen for him.
@@ -22,6 +22,7 @@
 -- 6. Reused, not copied: agent_person_link_resolve (061) and lead_person_join (063) for a person's links and goals; lead_stamp_connected (061);
 --    agent_property_shelve (096) for the home that goes. lead_person_join is replaced (last file 063, the same as live) only to give its last
 --    part a name, person_join_rest, word for word: a person with no goal needs it too.
+--    A no to emails follows one rule, 083's person_carry_no, called here too for a person no question links.
 -- 7. Replaced from 063 (the same as live): guard_property_document lets a file Tim added move to the home kept, only while a join does it; a
 --    signed document still never changes, and no path, fingerprint, size or date does. log_property_document writes that move in its history.
 --    Replaced from 096: agent_property_shelve refuses to bring a joined file back. Replaced from 061: agent_lead_reopen refuses a joined goal.
@@ -32,6 +33,7 @@
 do $$ begin
   if to_regclass('public.buyer_plans') is null or to_regclass('public.area_reports') is null or to_regclass('public.named_shares') is null then
     raise exception 'Buyer development (085), area reports (086) and appraisal sharing (092) go live before this one'; end if;
+  if to_regprocedure('public.person_carry_no(uuid,uuid)') is null then raise exception 'The "Same person" fix (083) goes live before this one'; end if;
 end $$;
 
 create table if not exists public.doubles_told_apart (   -- there already only when 097 was undone after it had been used
@@ -427,7 +429,7 @@ begin
     select count(*) into n from public.area_reports y where y.contact_id = p_go; if n > 0 then m := m || public.double_n(n, 'area report', 'area reports'); end if;
     if exists (select 1 from public.report_signups y where y.contact_id = p_go) then m := m || 'the sales report sign-up'::text; end if;
     if public.person_join_words(p_go, p_keep) <> '' then s := s || ('Where the two differ, ' || kn || ' keeps what is there and the other goes in the notes: ' || public.person_join_words(p_go, p_keep) || '.'); end if;
-    if gc.marketing_consent = 'opted_out' or kc.marketing_consent = 'opted_out' then s := s || 'One of them said no to emails from you, so that stays a no.'::text; end if;
+    if gc.marketing_consent = 'opted_out' or kc.marketing_consent = 'opted_out' or (kc.marketing_consent = 'opted_in' and (gc.status = 'do_not_contact' or exists (select 1 from public.crm_contact_methods y where y.contact_id = p_go and y.kind = 'email' and y.opted_out_at is not null))) or (gc.status = 'do_not_contact' and kc.status = 'deceased') then s := s || 'One of them said no to emails from you, so that stays a no.'::text; end if;
     if 'deceased' in (gc.status, kc.status) then s := s || 'Stays marked as having died.'::text; elsif 'do_not_contact' in (gc.status, kc.status) then s := s || 'Stays marked do not contact.'::text; end if;
     for r in select split_part(q.address, ',', 1) ad from public.property_people y join public.property_people z on z.property_id = y.property_id and z.contact_id = p_keep and z.role <> 'former' join public.properties q on q.id = y.property_id where y.contact_id = p_go and y.role <> 'former' group by q.address order by q.address loop
       s := s || ('Both are on the file for ' || coalesce(nullif(btrim(r.ad), ''), 'a home with no address yet') || ', so it lists the same person twice until you take one off there.'); end loop;
@@ -910,6 +912,7 @@ declare back jsonb; k public.crm_contacts; g public.crm_contacts; kept jsonb; mo
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if p_keep is null or p_go is null or p_keep = p_go then raise exception 'Choose the one to keep'; end if;
+  perform pg_advisory_xact_lock(hashtext('person-same'));   -- 083: one join of people at a time, taken before any row
   perform public.double_take('person', p_keep, p_go);
   back := public.double_ready('person', p_keep, p_go, p_seen); if back is not null then return back; end if;
   select * into k from public.crm_contacts where id = p_keep; select * into g from public.crm_contacts where id = p_go;
@@ -948,13 +951,13 @@ begin
     summary = coalesce(nullif(btrim(k.summary), ''), g.summary), lockedon_client_id = coalesce(nullif(btrim(k.lockedon_client_id), ''), g.lockedon_client_id),
     how_met = coalesce(k.how_met, g.how_met), met_on = case when k.how_met is null then g.met_on else k.met_on end, how_met_note = case when k.how_met is null then g.how_met_note else k.how_met_note end,
     last_contacted_at = greatest(k.last_contacted_at, g.last_contacted_at), contact_since = least(k.contact_since, g.contact_since), relationship = best,
-    marketing_consent = case when g.marketing_consent = 'opted_out' then 'opted_out' else k.marketing_consent end,
-    consent_source = case when g.marketing_consent = 'opted_out' and k.marketing_consent <> 'opted_out' then g.consent_source else k.consent_source end,
-    consent_at = case when g.marketing_consent = 'opted_out' and k.marketing_consent <> 'opted_out' then g.consent_at else k.consent_at end,
     status = case when 'deceased' in (g.status, k.status) then 'deceased' when 'do_not_contact' in (g.status, k.status) then 'do_not_contact' else k.status end,
     external_ids = coalesce(g.external_ids, '{}'::jsonb) || coalesce(k.external_ids, '{}'::jsonb),
     notes = case when words = '' then k.notes else concat_ws(E'\n', nullif(k.notes, ''), 'From the record joined on ' || dt || ': ' || rtrim(words, '. ') || '.') end
    where id = p_keep;
+
+  -- their no to emails, by 083's one rule: a no on the record that goes, or on an address of theirs, wins over a yes here, with its line in the history
+  perform public.person_carry_no(p_go, p_keep);
 
   -- everything of theirs that isn't one goal's (063's own lines)
   -- 086: "Not sent after all" puts back the last contact before that send. With two people's reports now one person's, each send remembers the
@@ -975,14 +978,15 @@ begin
     select * into l from public.person_links where contact_id = p_go order by case when source in ('lead', 'lead_person') then 1 else 0 end, created_at, id limit 1; exit when not found;
     update public.person_links set doubt = coalesce(doubt, 'Joined by Tim'), doubt_contact_id = p_keep where id = l.id;
     perform public.agent_person_link_resolve(l.id, true);
-    if l.doubt is not null and l.doubt_contact_id is not null and l.doubt_contact_id <> p_keep then
-      update public.person_links set matched_by = l.matched_by, doubt = l.doubt, doubt_contact_id = l.doubt_contact_id, resolved_at = null, resolved_by = null where id = l.id and contact_id = p_keep; end if;
+    if l.doubt is not null and (l.doubt_contact_id <> p_keep or l.doubt like 'This name looks like more than one person%') then   -- 083: one that asks him to split a name stays
+      update public.person_links set matched_by = l.matched_by, doubt = l.doubt, doubt_contact_id = nullif(l.doubt_contact_id, p_keep), resolved_at = null, resolved_by = null where id = l.id and contact_id = p_keep; end if;
   end loop;
   -- a goal that names them with no such row
   for ld in select x.lead_id from public.lead_people x where x.contact_id = p_go union select x.id from public.leads x where x.contact_id = p_go loop perform public.lead_person_join(ld, p_go, p_keep); end loop;
   for ld in select x.id from public.leads x where x.contact_id = p_keep loop perform public.lead_stamp_connected(ld); end loop;
-  -- a question that named the one that went: about the two of them it is answered; about anyone else it now names the one kept
-  update public.person_links set matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = me, updated_at = now() where contact_id = p_keep and doubt_contact_id = p_go;
+  -- a question that named the one that went: about the two of them it is answered (one that lead_person_join moved here with its goal names the one kept); about anyone else it now names the one kept
+  update public.person_links set matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = me, updated_at = now() where contact_id = p_keep and doubt_contact_id in (p_go, p_keep) and doubt not like 'This name looks like more than one person%';
+  update public.person_links set doubt_contact_id = null, updated_at = now() where contact_id = p_keep and doubt_contact_id in (p_go, p_keep);   -- 083: the one that asks him to split a name, asking about nobody else
   update public.person_links set doubt_contact_id = p_keep, updated_at = now() where doubt_contact_id = p_go;
   -- the rest of the list in double_known
   update public.first_visit_people x set contact_id = p_keep where x.contact_id = p_go and not exists (select 1 from public.first_visit_people y where y.first_visit_id = x.first_visit_id and y.contact_id = p_keep);
@@ -1066,7 +1070,7 @@ begin
       update public.qa_answers set property_id = p_go where id = r.id;
     else
       -- older words on the file that goes may still hold that place (an earlier join left them): they stay there without it
-      update public.qa_answers y set source_ref = null from public.qa_answers a where a.id = r.id and y.id <> r.id and y.question_key = a.question_key and y.source = a.source and y.source_ref = coalesce(lk, p_keep) and y.property_id = p_go;
+      update public.qa_answers y set source_ref = null from public.qa_answers a where a.id = r.id and y.id <> r.id and y.question_key = a.question_key and y.source = a.source and y.source_ref = coalesce(lk, p_keep) and y.property_id is distinct from p_keep;
       update public.qa_answers set source_ref = coalesce(lk, p_keep) where id = r.id;
     end if;
   end loop;

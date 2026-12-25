@@ -1,7 +1,7 @@
 #!/bin/bash
 # Makes the local copies tests/data-care-rollback.js and tests/data-care-race.js run on (a LOCAL PostgreSQL only, never the live project).
 # Three databases, dropped and made again each time:
-#   dcb     the reports and texts side, up to 078
+#   dcb     the reports and texts side, up to 078, and 083
 #   dc_tpl  the appraisal and sales side up to 092 (tests/appraisal-sharing-chain.sh): the one the tests of 095 use, without it
 #   dj_tpl  dcb with the timeline (073, 075), data-care-2-standin.sql (what a removal or a join looks at and dcb lacks, with every live
 #           guard trigger on the tables a join writes to), 079, 085, 086, 090 and 092: the one the tests of 096 and 097 use, without them
@@ -24,7 +24,7 @@ sql foldername <<'Q'
 create or replace function storage.foldername(name text) returns text[] language plpgsql as $$ declare p text[]; begin select string_to_array(name, '/') into p; return p[1:array_length(p,1)-1]; end $$;
 grant execute on function storage.foldername(text) to public;
 Q
-m 063; t sales-report-standin.sql; m 068 069; t sales-texts-standin.sql; m 071; t contact-profiles-standin.sql; m 072 076 077 078
+m 063; t sales-report-standin.sql; m 068 069; t sales-texts-standin.sql; m 071; t contact-profiles-standin.sql; m 072 076 077 078 083
 
 # the appraisal and sales side, as the jobs ahead of 095 leave it (089, 091, 092)
 chmod -R a+rX "$O/tests" "$O/migrations"
