@@ -414,7 +414,7 @@ begin
   begin   -- a name and nothing else
     j := pg_temp.rb_in('[{"n":1,"id":"RBS4","status":"Rb prospect","address":"9111 Rbmap Street, Rbvale","name":"Dot Rbsfour","dnc":"Yes"}]'::jsonb);
     begin perform public.agent_lockedon_undo((j->>'run')::uuid); out := out || 'A MARK WITH ONLY A NAME WAS LOST; ';
-    exception when others then out := out || '1. a mark that came with a name alone holds the import, and it says so: ' || (sqlerrm = 'Dot Rbsfour is marked do not contact, and LockedOn gave only their name. Taking this import out would lose the mark, so it stays' and exists (select 1 from public.leads where place = '9111 Rbmap Street, Rbvale')) || '; '; end;
+    exception when others then out := out || '1. a mark that came with a name alone holds the import, and it says so: ' || (sqlerrm = 'Dot Rbsfour is marked do not contact, with only their name to go by. Taking this import out would lose the mark, so it stays' and exists (select 1 from public.leads where place = '9111 Rbmap Street, Rbvale')) || '; '; end;
   exception when others then out := out || 'A NAME ALONE WENT WRONG (' || sqlerrm || '); '; end;
   begin   -- the runs themselves
     insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, relationship) values ('person', '', 'rb', 'unknown', 'contact') returning id into c1;
@@ -1103,6 +1103,15 @@ begin
     c2 := pg_temp.rb_lead('9718 Rbmap Street, Rbvale', 'Kim Rbxtwelve', 'rbx-kim12@example.com', null);
     j2 := '{"said_at":"2020-01-01T00:00:00Z","words":{"rb gone":"out"},"rows":[{"n":1,"id":"RBX13","status":"Rb gone","address":"9718 Rbmap Street, Rbvale","name":"Kim Rbxtwelve","email":"rbx-kim12@example.com","client_id":"RBXC13","dnc":"Yes"}]}'::jsonb; j := public.agent_lockedon_check(j2); perform public.agent_lockedon_import(j2 || jsonb_build_object('mark', j->>'mark'));
     out := out || 'M4. a mark on somebody else with the number does not answer for the ones whose question waits on it: ' || pg_temp.rb_ok(rid is not null and pg_temp.rb_p(c2) like 'do_not_contact%' and exists (select 1 from public.lockedon_records q where q.state = 'check' and q.fields->>'dnc' = 'true' and q.fields->>'name' = 'Jo and Lee Rbxeleven') and public.lockedon_flag('{"name":"Lee Rbxeleven","phone":"021 000 1711"}') = 'yes') || '; ';
+  exception when others then out := out || 'ONE ROW AND MORE THAN ONE PERSON WENT WRONG (' || sqlerrm || '); '; end;
+  begin
+    -- (found by the random test) a number marked for two people, taken off the one here, and then a row with the number, no name and no mark
+    c1 := pg_temp.rb_lead('9732 Rbmap Street, Rbvale', 'Rae Rbxnineteen', null, '021 000 1719');
+    perform pg_temp.rb_in('[{"n":1,"id":"RBX60","status":"Rb gone","address":"9733 Rbmap Street, Rbvale","name":"Sid Rbxtwenty","client_id":"RBXC60","dnc":"Yes"}]'::jsonb); perform pg_temp.rb_in('[{"n":1,"id":"RBX61","status":"Rb prospect","address":"9732 Rbmap Street, Rbvale","name":"Rae Rbxnineteen","phone":"021 000 1719","client_id":"RBXC60","dnc":"Yes"}]'::jsonb); x := pg_temp.rb_p(c1);
+    perform public.agent_lockedon_lift(c1, (select count(*)::int from public.lockedon_waiting(c1)));
+    perform pg_temp.rb_feed('{"id":"RBXC60","email":"rbx-rae19@example.com"}'); perform pg_temp.rb_in('[{"n":1,"id":"RBX62","status":"Rb prospect","address":"9734 Rbmap Street, Rbvale","email":"rbx-rae19@example.com","client_id":"RBXC60"}]'::jsonb);
+    out := out || 'M4. a mark on that number for somebody else does not come back on the one he took it off: ' || pg_temp.rb_ok(x like 'do_not_contact%' and (select k.status = 'active' and k.lockedon_client_id = 'RBXC60' from public.crm_contacts k where k.id = c1)) || '; ';
+    out := out || 'M4. and it still holds for them: ' || pg_temp.rb_ok(public.lockedon_flag('{"name":"Sid Rbxtwenty","client_id":"RBXC60"}') = 'yes') || '; ';
   exception when others then out := out || 'ONE ROW AND MORE THAN ONE PERSON WENT WRONG (' || sqlerrm || '); '; end;
   begin
     -- M5. a marked person archived and brought back

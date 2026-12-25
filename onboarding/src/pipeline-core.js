@@ -131,20 +131,66 @@
   const WHOSE = '(?:propert(?:y|ies)|listing|client|contact|vendor|owner|person|lockedon|record|unique)';
   const headKey = h => String(h || '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z]{2})/g, '$1 $2').toLowerCase().replace(/[_\-./]+/g, ' ').replace(/[^a-z0-9 ]+/g, '').replace(/\s+/g, ' ').trim()
     .replace(new RegExp(`(^| )(${WHOSE}+)(id|uuid)$`), (_, a, w, id) => a + w.replace(new RegExp(WHOSE, 'g'), '$& ') + id);
-  function columns(head) { const keys = head.map(headKey), used = new Set(), out = {}; for (let pass = 0; pass < 4; pass++) FIELDS.forEach(([f, , res]) => { if (f in out || !res[pass]) return; const i = keys.findIndex((k, j) => !used.has(j) && k && (f === 'dnc' || !NOT.test(k)) && (!['id', 'client_id'].includes(f) || idOf(k) === f) && res[pass].test(k)); if (i >= 0) { out[f] = i; used.add(i); } });
+  // the second person a heading is about ("Vendor 2 Phone", "Second Owner", "Partner Mobile", "Do Not Contact Vendor 2"), as '2', '3' and so on, or ''.
+  // "Phone 2" is the same person's second phone, unless the file names a second person the same way ("Name 2")
+  const PERSON = '(?:vendor|owner|client|contact|person|seller|name|surname)', NTH = { two: '2', second: '2', '2nd': '2', other: '2', co: '2', joint: '2', three: '3', third: '3', '3rd': '3' };
+  const personIn = k => { k = k.replace(NOT, ' '); let m = new RegExp(`\\b${PERSON}s? ?([2-9]|two|three)\\b`).exec(k) || /\b(second|2nd|third|3rd|other|co|joint) ?(?:vendor|owner|client|person|seller|contact(?! (?:no|number|phone|e ?mail|mobile)\b))/.exec(k); return m ? NTH[m[1]] || m[1] : /\b(partner|spouse|husband|wife)s?\b/.test(k) ? '2' : ''; };
+  const second = head => { const ks = head.map(headKey), two = ks.map(personIn), named = new Set(two.filter((n, i) => n && !/phone|mobile|mail/.test(ks[i].replace(NOT, ' ')) && !NOT.test(ks[i]))); return two.map((n, i) => { const m = n || !named.size ? null : /(?:^|[a-z ])([2-9])$/.exec(ks[i]); return m && named.has(m[1]) ? m[1] : n; }); };
+  function columns(head) { const keys = head.map(headKey), two = second(head), used = new Set(), out = {}; for (let pass = 0; pass < 4; pass++) FIELDS.forEach(([f, , res]) => { if (f in out || !res[pass]) return; const i = keys.findIndex((k, j) => !used.has(j) && k && !(two[j] && OWN.includes(f)) && (f === 'dnc' || !NOT.test(k)) && (!['phone', 'email'].includes(f) || ways(k) === f) && (!['id', 'client_id'].includes(f) || idOf(k) === f) && res[pass].test(k)); if (i >= 0) { out[f] = i; used.add(i); } });
+    if (!('phone' in out)) { const i = keys.findIndex((k, j) => !used.has(j) && !two[j] && ways(k) === 'phone'); if (i >= 0) out.phone = i; }
     if ('first' in out && 'last' in out && 'name' in out && out.name >= 0 && !/name|vendor|owner/.test(keys[out.name])) delete out.name; return out; }
-  // the other columns about not contacting someone: a mark in any of them counts. None when he has said the file has no such column
-  const alsoNot = (head, cols) => cols.dnc == null || cols.dnc < 0 ? [] : head.map((h, i) => i).filter(i => i !== cols.dnc && NOT.test(headKey(head[i])) && !FIELDS.some(([f]) => cols[f] === i));
+  // the other columns about not contacting someone: a mark in any of them counts. None when he has said the file has no such column. One about the
+  // second person is theirs, and never counts against the first
+  const alsoNot = (head, cols) => { if (cols.dnc == null || cols.dnc < 0) return []; const two = second(head); return head.map((h, i) => i).filter(i => i !== cols.dnc && !two[i] && NOT.test(headKey(head[i])) && !FIELDS.some(([f]) => cols[f] === i)); };
+  // the fields that are a person's, and so the second person's when a heading says so
+  const OWN = ['name', 'first', 'last', 'email', 'phone', 'dnc', 'client_id'];
+  // a phone or an email that is nobody's here: the agent's, the lawyer's, a tenant's
+  const THEIRS = /\b(agents?|sales ?(person|people)|solicitors?|lawyers?|conveyancers?|tenants?|buyers?|purchasers?|agency|branch|(property )?managers?|refer(rer|red|ral)|staff|accountants?|brokers?|fax|facsimile)\b/;
+  // a heading that is a phone number's or an email's, and not only about one ("Phone Type", "Email Opened")
+  const ABOUT = /\b(type|notes?|status|consent|dates?|preferred|preference|ext|extension|verified|valid|sent|opened|clicked|bounced?|country|code|subscribed|campaigns?|template|on|at)$/;
+  const ways = k => NOT.test(k) || THEIRS.test(k) || ABOUT.test(k) ? '' : /e ?mail/.test(k) ? 'email' : /phone|mobile|landline|\b(mob|cell|tel|ph|after ?hours|whats ?app)\b|\bcontact (no|number)s?\b|^(home|work)( (no|number))?$/.test(k) ? 'phone' : '';
+  // every column that is read, from the ones chosen: also (more about not contacting), more (their other phones and emails), two (the second person's,
+  // read only for a mark in one of theirs), left (columns not read that may still say how to reach them), and none (every column not read at all)
+  function reads(head, cols) { const c = {}; FIELDS.forEach(([f]) => { if (cols[f] != null) c[f] = cols[f]; }); const keys = head.map(headKey), who = second(head), used = new Set(Object.values(c)), free = i => !used.has(i), at = head.map((h, i) => i);
+    c.also = alsoNot(head, c); c.also.forEach(i => used.add(i));
+    c.more = { email: [], phone: [] }; ['email', 'phone'].forEach(f => { if (c[f] == null) return; c.more[f] = at.filter(i => free(i) && !who[i] && ways(keys[i]) === f); c.more[f].forEach(i => used.add(i)); });
+    c.two = [...new Set(who.filter(Boolean))].sort().map(n => { const mine = at.filter(i => free(i) && who[i] === n), dnc = mine.filter(i => NOT.test(keys[i])); if (!dnc.length) return null;
+      const g = { dnc, email: [], phone: [] }; mine.forEach(i => { const k = keys[i], w = ways(k); if (NOT.test(k) || THEIRS.test(k)) return; if (w) g[w].push(i); else if (idOf(k) === 'client_id') g.client_id = g.client_id == null ? i : g.client_id; else { const f = ABOUT.test(k) || /\bid$/.test(k) ? '' : /first ?name|given/.test(k) ? 'first' : /last ?name|surname|family/.test(k) ? 'last' : /name|^(second |2nd |other |co |joint )?(vendor|owner|client|contact|person|seller|partner|spouse|husband|wife)s?( ?([2-9]|two|three))?$/.test(k) ? 'name' : ''; if (f && g[f] == null) g[f] = i; else return; } used.add(i); });
+      dnc.forEach(i => used.add(i)); return g; }).filter(Boolean);
+    c.none = at.filter(i => free(i) && keys[i]); c.left = c.none.filter(i => !who[i] && (ways(keys[i]) || ['', 'client_id'].includes(idOf(keys[i])))); c.head = head; return c; }
   // anything but a plain no is a mark: the database's own rule (lockedon_marked)
   const marked = v => !['', 'no', 'n', 'false', 'f', '0'].includes(String(v == null ? '' : v).toLowerCase().replace(/^[\s.\-\u2013\u2014]+|[\s.\-\u2013\u2014]+$/g, ''));
   const dayIn = v => { v = String(v || '').trim(); let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(v), y, mo, d; if (m) [, y, mo, d] = m; else if ((m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/.exec(v))) [, d, mo, y] = m; else return '';   // day first, as in New Zealand
     const s = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`, t = new Date(s + 'T00:00:00Z'); return !isNaN(t) && t.toISOString().slice(0, 10) === s ? s : ''; };
+  // the numbers in what a phone column says, each as it is written there. A New Zealand number that Excel took the first nought from gets it back, by its
+  // length: a mobile (2x) or a landline (3, 4, 6, 7, 9). "+64 (0)21" and "0064 21" are "+64 21". A date, or a number Excel cut short (2.11E+08), is none
+  function phones(v) { return String(v || '').split(/[;,/|&\r\n]| or | and /i).map(x => x.trim().replace(/^(\d{7,})\.0+$/, '$1')).filter(x => !/^\d{4}-\d{1,2}-\d{1,2}\b|\dE\+?\d/i.test(x)).map(x => { let t = ((/(?:\+|\(\+?)?\(?\d[\d\s().\u2010-\u2015-]*\d/.exec(x) || [''])[0]).replace(/\s+/g, ' ').trim(); const d = () => t.replace(/\D/g, '');
+      if (/^\(?(00\s?64|\+\s?64[\s).-]*\(?0)/.test(t) || (/^64/.test(t) && (/^64[\s.-]*\(0\)/.test(t) || /^640\d{8,}$/.test(d())))) t = '+64 ' + t.replace(/^\(?(\+|00)?\s?64\)?[\s.-]*(\(0\)|0)?[\s.-]*/, '');
+      else if (/^[^0+]/.test(t) && (/^2\d{7,9}$/.test(d()) || /^[34679]\d{7}$/.test(d()))) t = /^\(/.test(t) ? '(0' + t.slice(1) : '0' + t;
+      return d().length >= 7 && d().length <= 15 ? t.slice(0, 40) : ''; }).filter(Boolean); }
+  const emails = v => String(v || '').split(/[;,\s|]+/).map(x => x.replace(/^mailto:/i, '').replace(/^[<("']+|[>)"'.]+$/g, '')).filter(x => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x) && x.length <= 200);
+  // all of them, over their columns: the first goes on the person, the rest count for a mark
+  const every = (r, cs, read, key) => { const seen = new Set(), out = []; cs.filter(i => i != null && i >= 0).forEach(i => read(r[i]).forEach(x => { const k = key(x); if (!seen.has(k)) { seen.add(k); out.push(x); } })); return out; };
+  const sameNo = x => x.replace(/[^0-9+]/g, '').replace(/^\+64/, '0'), sameMail = x => x.toLowerCase();
+  const fewer = (o, e, h) => { if (e.length) o.email = e[0]; if (h.length) o.phone = h[0]; const m = {}; if (e.length > 1) m.email = e.slice(1, 7); if (h.length > 1) m.phone = h.slice(1, 7); if (m.email || m.phone) o.more = m; };
+  const tidy = v => String(v || '').replace(/\s+/g, ' ').trim(), turned = v => tidy(v).replace(/^(\p{L}[\p{L}'’-]*(?: \p{L}[\p{L}'’-]*)?), ?(\p{L}[\p{L}'’ -]*)$/u, '$2 $1');
+  const had = (o, r, cols, at) => { if (o.email || o.phone || o.client_id) return; const l = at.filter((i, k) => i != null && i >= 0 && at.indexOf(i) === k && /\d|@/.test(r[i] || '')); if (l.length) o._had = l.map(i => cols.head[i]); };
+  // a line of the file as the rows the database takes: its own, and one for a second person it marks and can say something of (_of: the row they are on).
+  // What begins with _ is for the page only (sent takes it off). _two: the headings that mark a second person the row says nothing of. _had: the
+  // headings that hold something about how to reach a marked person that is not used or could not be read, so a name is not all LockedOn gave
+  function rowsOf(r, cols, n) { const o = rowOf(r, cols, n), l = [o], h = i => cols.head[i];
+    (cols.two || []).forEach(g => { const at = g.dnc.filter(i => marked(r[i])); if (!at.length) return; const p = { name: (turned(r[g.name]) || [tidy(r[g.first]), tidy(r[g.last])].filter(Boolean).join(' ')).slice(0, 200), dnc: true, _of: o }; if (g.client_id != null && tidy(r[g.client_id])) p.client_id = tidy(r[g.client_id]).slice(0, 200);
+      fewer(p, every(r, g.email, emails, sameMail), every(r, g.phone, phones, sameNo)); if (!p.name) delete p.name; had(p, r, cols, g.email.concat(g.phone)); if (p.name || p.email || p.phone || p.client_id) l.push(p); else o._two = (o._two || []).concat(at.map(h)); });
+    if (o.dnc) had(o, r, cols, [cols.email, cols.phone].concat(cols.more ? cols.more.email.concat(cols.more.phone) : [], cols.left || []));
+    return l; }
+  const sent = o => Object.fromEntries(Object.entries(o).filter(([k]) => k[0] !== '_'));
   // one line of the file as the database takes it
-  function rowOf(r, cols, n) { const g = f => cols[f] == null || cols[f] < 0 ? '' : String(r[cols[f]] || '').replace(/\s+/g, ' ').trim(), sub = g('suburb');
+  function rowOf(r, cols, n) { const g = f => cols[f] == null || cols[f] < 0 ? '' : tidy(r[cols[f]]), sub = g('suburb');
     let ad = g('address'); if (!ad && g('street')) ad = [[g('unit') && g('number') ? g('unit').replace(/^(unit|flat|apt)\.?\s*/i, '') + '/' + g('number') : g('unit') || g('number'), g('street')].filter(Boolean).join(' ')].join('');
     if (ad && sub && !ad.toLowerCase().includes(sub.toLowerCase())) ad = ad.replace(/,\s*$/, '') + ', ' + sub;
-    const o = { n, id: g('id'), status: g('status'), address: ad, name: g('name').replace(/^(\p{L}[\p{L}'’-]*(?: \p{L}[\p{L}'’-]*)?), ?(\p{L}[\p{L}'’ -]*)$/u, '$2 $1') || [g('first'), g('last')].filter(Boolean).join(' '), email: (g('email').split(/[;,\s]+/).find(x => x.includes('@')) || ''), phone: g('phone').split(/[;,/]| or /i)[0].trim(), dnc: [cols.dnc].concat(cols.also || []).some(i => i != null && i >= 0 && marked(r[i])), client_id: g('client_id'), appraisal_on: dayIn(g('appraisal_on')) };
-    const max = { id: 200, status: 100, address: 300, name: 200, email: 200, phone: 40, client_id: 200 }; Object.keys(o).forEach(k => { if (max[k]) o[k] = o[k].slice(0, max[k]); if (o[k] === '' || o[k] === false) delete o[k]; }); return o; }
+    const o = { n, id: g('id'), status: g('status'), address: ad, name: turned(g('name')) || [g('first'), g('last')].filter(Boolean).join(' '), email: '', phone: '', dnc: [cols.dnc].concat(cols.also || []).some(i => i != null && i >= 0 && marked(r[i])), client_id: g('client_id'), appraisal_on: dayIn(g('appraisal_on')) };
+    const m = cols.more || { email: [], phone: [] }; fewer(o, every(r, [cols.email].concat(m.email), emails, sameMail), every(r, [cols.phone].concat(m.phone), phones, sameNo));
+    const max = { id: 200, status: 100, address: 300, name: 200, client_id: 200 }; Object.keys(o).forEach(k => { if (max[k]) o[k] = o[k].slice(0, max[k]); if (o[k] === '' || o[k] === false) delete o[k]; }); return o; }
   // the column he has to be asked about, or -1: whose its number is can't be told from its heading. Until he says, it is not used
   const askId = head => head.findIndex(h => idOf(headKey(h)) === '');
   // a home as the database knows one (map_key: sales_addr_fold, then the portal's own reading of an address), so one written two ways is one home
@@ -159,5 +205,5 @@
   const guess = w => { const s = String(w || '').toLowerCase(); return never(s) ? 'never' : /\b(prospect|lead|potential|nurture)/.test(s) ? 'lead' : /apprais|valuation/.test(s) ? 'appr' : /coming (soon|to market)|pre[ -]?(market|list|launch)/.test(s) ? 'list' : /withdrawn|archived|lost|expired|cancelled|deleted|current|active|listed/.test(s) ? 'out' : ''; };
   function words(rows, before) { const m = new Map(); rows.forEach(r => { const w = r.status || '', k = w.toLowerCase(); if (!m.has(k)) m.set(k, { key: k, word: w, n: 0, stage: never(w) ? 'never' : before && k in before ? before[k] : guess(w) }); m.get(k).n++; }); return [...m.values()].sort((a, b) => b.n - a.n || (a.key < b.key ? -1 : 1)); }
 
-  window.PIPE = { KINDS, KIND_TAG, rank, parts, safeParts, streetOf, suburbKey, cleanSub, roughWhen, metres, near, spotKey, saidMetres, roughMetres, homes, suburbs, tileSetting, never, csv, wide, FIELDS, columns, alsoNot, marked, idOf, headKey, askId, homeAt, twoHomes, rowOf, dayIn, words, guess };
+  window.PIPE = { KINDS, KIND_TAG, rank, parts, safeParts, streetOf, suburbKey, cleanSub, roughWhen, metres, near, spotKey, saidMetres, roughMetres, homes, suburbs, tileSetting, never, csv, wide, FIELDS, columns, alsoNot, reads, phones, emails, rowsOf, sent, marked, idOf, headKey, askId, homeAt, twoHomes, rowOf, dayIn, words, guess };
 })();

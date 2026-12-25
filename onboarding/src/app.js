@@ -13237,7 +13237,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (lost) $('#ldPage .ld-sub').insertAdjacentHTML('afterend', `<div class="card warnc tight" id="ldPhotoLost" role="status"><p class="small" style="margin:0">Lead saved. ${esc(lostSay)} You can add another here.</p></div>`);
         if (again) toast('This capture had already saved, so this is that lead. Any change you made just now is not on it: change it here.');
         else if (kept) toast('You already have this as found. It stays found until you mark it given.');
-        else if (r.person && r.person.doubt_contact) toast('Saved. They may be someone you already had: answer "Same person?" on this lead.'); });
+        else if (r.person && r.person.doubt_contact) toast('Saved. They may be someone you already had: answer "Same person?" on this lead.');
+        if (r.person) dncTell(r.person.contact_id, p, r.person.matched_by !== 'new'); });
     });
     $('#ldRefDiff').addEventListener('click', () => { forceDiff = true; refRow.style.display = 'none'; $('#ldSave').click(); });
     capPaint(); top(); if (window.matchMedia('(min-width: 900px)').matches) $('#ldPlace').focus();   // 099: on a phone the photo comes first, so the keyboard waits
@@ -13627,6 +13628,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // 072: a refusal's "person:<id>" (an email on someone else's record, a doubt) and the link to their page it gives, under the refusal
   const ppPersonOf = e => { const m = e && /^person:([A-Za-z0-9_-]{1,64})$/.exec(String(e.details || '')); return m ? m[1] : null; };
   const ppWhoLink = el => { const id = ppPersonOf(leadCall.last); if (!el) return; el.hidden = !id; el.innerHTML = id ? plink('people/' + id, 'Open their page') : ''; };
+  // 101: somebody Tim has just added, or an email or number he put on somebody, that LockedOn's do-not-contact mark covers: one plain line, and '' when
+  // there is no mark, or no 101. typed: { email, phone } as he typed them; known: they were here already, so the mark may be theirs from before
+  const dncAdded = async (id, typed, known) => {
+    const e = !!(typed && typed.email), p = !!(typed && typed.phone); if (!okId(id) || !(e || p)) return '';
+    let m = null; try { const { data, error } = await sb.rpc('agent_lockedon_mark', { p_contact: id }); if (!error) m = data; } catch (_) { }
+    if (!m) return '';
+    if (m.ask) return 'You are being asked in To check if they are somebody LockedOn marks do not contact. Added with emails off until you say.';
+    return `LockedOn says do not contact for ${known ? 'this person' : e && p ? 'this email or phone number' : e ? 'this email' : 'this phone number'}. Added with emails off.`;
+  };
+  const dncTell = async (id, typed, known) => {
+    const say = await dncAdded(id, typed, known), at = $('#ldPage .ld-sub'); if (!say || !at) return; const old = $('#ldDnc'); if (old) old.remove();
+    at.insertAdjacentHTML('afterend', `<div class="card warnc tight" id="ldDnc" role="status"><p class="small" style="margin:0">${esc(say)} ${plink('people/' + id, 'Take the mark off on their page')}</p></div>`);
+  };
   function profPersonWire(c, redraw) {
     if (!c) return;
     const num = v => String(v || '').replace(/[$,\s]/g, '');
@@ -13635,7 +13649,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const got = ($('input[name="ppMGot"]:checked') || {}).value || 'given';
       const r = await leadCall(ms, 'agent_contact_method', { p_contact: c.id, p: { kind: $('#ppMKind').value, label: $('#ppMLabel').value.trim(), value: $('#ppMValue').value.trim(), got, where: got === 'found' ? $('#ppMWhere').value.trim() : '' } });
       ppWhoLink($('#ppMWho'));   // (review 2) an email on someone else's record: the link to them
-      if (r) redraw(r.kept_found ? 'You already have this as found. It stays found until you mark it given.' : 'Added.'); });
+      if (!r) return; const kd = $('#ppMKind').value, dnc = await dncAdded(c.id, { email: kd === 'email', phone: kd === 'mobile' || kd === 'phone' }, c.status === 'do_not_contact');
+      await redraw(r.kept_found ? 'You already have this as found. It stays found until you mark it given.' : 'Added.');
+      // (the note by the button is in a fold, closed again now: this one stays, above their details, where the mark comes off)
+      if (dnc && $('#ppCard')) $('#ppCard').insertAdjacentHTML('beforebegin', `<div class="card warnc tight" id="ppDnc" role="status"><p class="small" style="margin:0">${esc(dnc)}</p></div>`); });
     // (third review) the one way a found avenue becomes given: Tim says so, on that avenue
     $$('[data-mgiven]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_contact_method', { p_contact: c.id, p: { given_now: true, id: b.dataset.mgiven } })) redraw('Marked given.'); }));
     const sv = $('#ppSave'); if (sv) sv.addEventListener('click', async () => {
@@ -13729,7 +13746,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${m.ask ? plink('leads/lockedon', 'Answer it in To check', 'btn ghost') : `<span class="small" id="ppMarkWhat">${m.own ? `They have said no to emails themselves too, and that stays.${n ? ` Taking the mark off opens ${ways}, so you can ring them or write to them yourself.` : ''}` : `Taking the mark off opens ${n ? ways + ', and nothing else' : 'emails from you to them again; it had closed no email or number'}.`} LockedOn itself isn't changed, and if it says do not contact about them again, the mark comes back.</span>${
           // another row in To check says the same of them, and would put it back: he is told which before he takes it off, and it comes off all or none
           wt.length ? `<span class="small" id="ppMarkWaits"><strong>${wt.length === 1 ? 'Another row from LockedOn says the same of them' : `${wt.length} more rows from LockedOn say the same of them`}</strong>, and waits in ${plink('leads/lockedon', 'To check')}: ${wt.map(w => `<span translate="no">${esc([w.name, w.address].filter(Boolean).join(', ') || 'a row with no name')}</span>`).join('; ')}. Left there, it would put the mark back.</span>` : ''}
-          <button class="btn ghost" type="button" id="ppMarkOff">${offText}</button>${wt.length ? '<button class="btn link" type="button" id="ppMarkKeep">Keep both</button>' : ''}`}`;
+          <button class="btn ghost" type="button" id="ppMarkOff">${offText}</button>${wt.length ? '<button class="btn link" type="button" id="ppMarkKeep">Leave the mark on</button>' : ''}`}`;
       mk.hidden = false; const keep = $('#ppMarkKeep', mk); if (keep) keep.addEventListener('click', () => atBtn(keep, 'Nothing changed. They stay do not contact.', 'ok'));
       const b = $('#ppMarkOff', mk); if (b) b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to take it off'; return; }
         const r = await leadCall(b, 'agent_lockedon_lift', { p_contact: c.id, p_waiting: wt.length }); if (r) said('consent', (r.waiting ? 'The mark is off, there and in To check.' : 'The mark is off.') + (r.own ? ' Their own no to emails stays.' : '')); }); })();
@@ -13754,7 +13771,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           if (!r) return whoLink($('#ppMEWho', box));
           if (r.needs_confirm) { atBtn(btn, ''); ask.hidden = false; ask.innerHTML = askHTML(r, 'id="ppMEYes"');
             const y = $('#ppMEYes', box); y.addEventListener('click', () => go(y, true)); $('[data-askno]', ask).addEventListener('click', () => { ask.hidden = true; ask.innerHTML = ''; sv.focus(); }); y.focus(); return; }
-          said('m:' + m.id, copiedMsg(r.copied_to, 'Saved')); };
+          // 101: a new email or number that LockedOn marks do not contact closes them: it says so, and the mark's own lines are on this page
+          const dnc = val !== m.value && c.status !== 'do_not_contact' ? (await dncAdded(c.id, { email: m.kind === 'email', phone: m.kind === 'mobile' || m.kind === 'phone' }, false)).replace('Added with', 'Saved with') : '';
+          said('m:' + m.id, [copiedMsg(r.copied_to, 'Saved'), dnc].filter(Boolean).join(' ')); };
         sv.addEventListener('click', () => { $('#ppMEWho', box).hidden = true; go(sv, false); });
         rm.addEventListener('click', async () => { if (rm.dataset.sure !== '1') { rm.dataset.sure = '1'; rm.textContent = 'Tap again to remove'; return; }
           const r = await leadCall(rm, 'agent_contact_method', { p_contact: c.id, p: { remove: true, id: m.id } });
@@ -14164,7 +14183,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $('#lgpSave').addEventListener('click', async () => { const b = $('#lgpSave'), cid = $('#lgpWho').value, got = ($('input[name="lgpGot"]:checked') || {}).value || 'given', where = got === 'found' ? $('#lgpWhere').value.trim() : '';
         const q = okId(cid) ? { contact_id: cid, part: $('#lgpPart').value } : { part: $('#lgpPart').value, name: $('#lgpName').value.trim(), email: $('#lgpEmail').value.trim(), phone: $('#lgpPhone').value.trim(), email_got: got, phone_got: got, email_where: where, phone_where: where };
         const r = await leadCall(b, 'agent_lead_people_add', { p_id: id, p: q });
-        if (r) redraw(r.doubt ? 'Added. They may be someone you already had: answer "Same person?" on this goal.' : r.kept_found ? 'Added. You already have this as found. It stays found until you mark it given.' : r.matched_by && r.matched_by !== 'new' ? 'Added: already in your person record, so the same person.' : 'Added.'); });
+        if (!r) return; await redraw(r.doubt ? 'Added. They may be someone you already had: answer "Same person?" on this goal.' : r.kept_found ? 'Added. You already have this as found. It stays found until you mark it given.' : r.matched_by && r.matched_by !== 'new' ? 'Added: already in your person record, so the same person.' : 'Added.');
+        dncTell(r.contact_id, q, r.matched_by !== 'new'); });
     }
     const lo = $('#ldLocked'); if (lo) lo.addEventListener('change', async () => { if (await leadCall(lo, 'agent_lead_lockedon', { p_id: id, p_on: lo.checked })) redraw(lo.checked ? 'Ticked: added to LockedOn.' : 'Unticked.'); });
     const cg = $('#ldCloseGo'); if (cg) cg.addEventListener('click', async () => { const why = ($('input[name="ldWhy"]:checked') || {}).value; if (!why) return atBtn(cg, 'Choose why.', 'err'); if (await leadCall(cg, 'agent_lead_close', { p_id: id, p_reason: why, p_note: $('#ldWhyNote').value.trim() })) redraw('Closed. It is under Closed on Leads.'); });
@@ -14172,8 +14192,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const es = $('#ldESave'); if (es) es.addEventListener('click', async () => { const link = $('#ldELink').value.trim(); if (link && !/^https?:\/\//i.test(link)) return atBtn(es, 'A link starts with https://', 'err');
       if (await leadCall(es, 'agent_lead_save', { p_id: id, p: { place: $('#ldEPlace').value.trim(), came_from: $('#ldEFrom').value.trim(), told_by: $('#ldETold').value.trim(), link, said: $('#ldESaid').value.trim(), notes: $('#ldENotes').value.trim() } })) redraw('Saved.'); });
     const ps = $('#ldPSave'); if (ps) ps.addEventListener('click', async () => { const got = ($('input[name="ldPGot"]:checked') || {}).value || 'given', where = got === 'found' ? $('#ldPWhere').value.trim() : '';
-      const r = await leadCall(ps, 'agent_lead_person', { p_id: id, p: { as: $('#ldPAs').value, name: $('#ldPName').value.trim(), email: $('#ldPEmail').value.trim(), phone: $('#ldPPhone').value.trim(), email_got: got, phone_got: got, email_where: where, phone_where: where } });
-      if (r) redraw(r.kept_found ? 'Added. You already have this as found. It stays found until you mark it given.' : r.doubt ? 'Added. ' + r.doubt : r.matched_by && r.matched_by !== 'new' ? 'Added: already in your person record, so the same person.' : 'Added.'); });
+      const typed = { email: $('#ldPEmail').value.trim(), phone: $('#ldPPhone').value.trim() };
+      const r = await leadCall(ps, 'agent_lead_person', { p_id: id, p: { as: $('#ldPAs').value, name: $('#ldPName').value.trim(), ...typed, email_got: got, phone_got: got, email_where: where, phone_where: where } });
+      if (!r) return; await redraw(r.kept_found ? 'Added. You already have this as found. It stays found until you mark it given.' : r.doubt ? 'Added. ' + r.doubt : r.matched_by && r.matched_by !== 'new' ? 'Added: already in your person record, so the same person.' : 'Added.');
+      dncTell(r.contact_id, typed, r.matched_by !== 'new'); });
     if (p && !pFile) { leadStripWire(); await profPropWire(d, redraw, repoX); }   // the strip first, so repoWire wires its Add photo and Add document too
     else if (bc) { leadStripWire(); repoWire('c:' + bc, docs, repoX); }   // 063: a buyer's goal, filed with the person
     // 063: a buyer's goal with no person yet: the line opens "Add the person to connect with"
