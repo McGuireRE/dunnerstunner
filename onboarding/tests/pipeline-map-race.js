@@ -13,6 +13,7 @@
 //   runs      two imports undone at the same moment, each way round, and one undone twice: no deadlock, and nothing half undone.
 //   later     (not a race) Undo in a later moment, across real transactions: a person put on a lead that was already here comes off it again.
 //   second    (not a race) a second import over the first: refused with the reason while it stands, then each undone by itself, newest first.
+//   held      a marked person's two imports undone, the last against a message naming them at the same moment: the person it makes is marked.
 // Makes a scratch database from a stand-in with 081 (SR_TEMPLATE, default a1chain, 081 applied here), applies 082, then invented rows.
 // SR_PREFIX names the scratch database (default a2_race_). SR_082 is another copy of the migration to try, to see a check fail on older code.
 // Run: TZ=Pacific/Auckland node onboarding/tests/pipeline-map-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js).
@@ -88,12 +89,21 @@ const feed = (o) => `select public.lockedon_feed((select value from public.app_s
     const start = await one(snap), one_ = [row(1, 'R9140', 9140, { name: 'Ned Rbracetwice', email: 'rb-race-ned@example.com' }), row(2, 'R9141', 9141)], R1 = await bring(one_), mid = await one(snap); await wait(20);
     const R2 = await bring([Object.assign({}, one_[0], { phone: '021 000 0085', client_id: 'RCN1' }), Object.assign({}, one_[1], { name: 'Oli Rbracelate', email: 'rb-race-oli@example.com' }), row(3, 'R9142', 9142)]);
     ok(await one(`select count(*) from public.crm_contact_methods m join public.crm_contacts c on c.id = m.contact_id where c.display_name = 'Ned Rbracetwice'`) === '2' && await leadsAt(9142) === '1', 'second: it filled and made');
-    const first = await psql(tx(undo(R1))); out.second = (first.e.match(/ERROR: +([^\n]*)/) || [])[1]; ok(first.c && /^A later import has added at 9140 Rbrace Street, Rbvale too\. Undo that one first$|^A later import has added to Ned Rbracetwice too\. Undo that one first$|^A later import has added at 9141/.test(out.second), 'second: the first waits, and says why: ' + out.second); await wait(20);
+    const first = await psql(tx(undo(R1))); out.second = (first.e.match(/ERROR: +([^\n]*)/) || [])[1]; ok(first.c && /^A later import has 914[01] Rbrace Street, Rbvale in it too\. Undo that one first$/.test(out.second), 'second: the first waits, and says why: ' + out.second); await wait(20);
     await as(undo(R2)); out.second2 = (await one(snap)) === mid ? 'as the first left it' : 'NOT AS THE FIRST LEFT IT'; ok(out.second2 === 'as the first left it', 'second undone: ' + out.second2); ok(await one(`select string_agg(state, ',' order by lockedon_id) from public.lockedon_records where lockedon_id in ('R9140', 'R9141', 'R9142')`) === 'added,added', 'and LockedOn\'s rows are as the first left them'); await wait(20);
     await as(undo(R1)); out.first = (await one(snap)) === start ? 'every row as it was' : 'NOT AS IT WAS'; ok(out.first === 'every row as it was' && await one(`select count(*) from public.lockedon_records where lockedon_id in ('R9140', 'R9141', 'R9142')`) === '0', 'then the first: ' + out.first);
     // his own correction, across real transactions, still holds it
     const F = await bring([row(1, 'R9143', 9143, { name: 'Gil Rbracekept', email: 'rb-race-gil@example.com', phone: '021 000 0086' })]), [mid_, gil] = (await one(`select id || ' ' || contact_id from public.crm_contact_methods where value_norm = '0210000086'`)).split(' '); await as(`select public.agent_contact_method('${gil}', '{"edit":{"id":"${mid_}","value":"021 000 0087"}}');`);
     const f = await psql(tx(undo(F))); ok(f.c && /has been changed since, so this import stays/.test(f.e) && await one(`select value_norm from public.crm_contact_methods where id = '${mid_}'`) === '0210000087', 'a number he corrected holds the import: ' + f.e.slice(0, 200)); out.corrected = await one(`select value from public.crm_contact_methods where id = '${mid_}'`);
+    // held
+    { const mk = [row(1, 'R9150', 9150, { name: 'Jo Rbraceheld', email: 'rb-race-jo@example.com' })], A = await bring(mk); await wait(20);
+      const B = await bring([row(1, 'R9151', 9151, { name: 'Jo Rbraceheld', email: 'rb-race-jo@example.com', phone: '021 000 0089', client_id: 'RCJ1', dnc: 'Yes' })]); await wait(20);
+      ok(await one(`select status from public.crm_contacts where display_name = 'Jo Rbraceheld'`) === 'do_not_contact', 'held: marked by the second import');
+      const early = await psql(tx(undo(A))); ok(early.c && /Undo that one first/.test(early.e), 'held: the older one is refused: ' + early.e.slice(0, 200));
+      await as(undo(B)); await wait(20);
+      const M9 = feed({ type: 'property', id: 'F9152', said_at: AT, status: 'Prospect', address: '9152 Rbrace Street, Rbvale', name: 'Jo Rbraceheld', email: 'rb-race-jo@example.com' });
+      r = await race(undo(A), M9); fine(r, 'held'); out.held = await one(`select string_agg(status || ' ' || marketing_consent, ',') from public.crm_contacts where display_name = 'Jo Rbraceheld'`); ok(out.held === 'do_not_contact opted_out', 'held: the person the message makes is marked: ' + out.held);
+      const C = await bring([row(1, 'R9153', 9153, { name: 'Jo Newname', client_id: 'RCJ1' })]); ok(!!C && await one(`select status from public.crm_contacts where display_name = 'Jo Newname'`) === 'do_not_contact', 'held: by the LockedOn number too'); }
   } catch (e) { errs.push(String(e.message || e)); } finally { execFileSync(D0, [...DA, DB], { cwd: '/tmp' }); }
   console.log(JSON.stringify({ out, errs }, null, 1)); process.exit(errs.length ? 1 : 0);
 })();
