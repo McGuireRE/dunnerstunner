@@ -14,7 +14,7 @@
 -- that is closed: only the functions below write any of the six.
 -- No stored row changes. Five functions are replaced from their LIVE definitions (their fingerprints are checked first, and the migration
 -- stops if another job has changed one): agent_lead_touch now files a diary entry and answers as before; agent_lead_use_record moves every
--- entry about the old place, not only the lead's; lead_person_join (097) moves the person on every entry about that lead; agent_area_report_sent (086)
+-- entry about the old place when nobody else is there, not only the lead's; lead_person_join (097) moves the person on every entry about that lead; agent_area_report_sent (086)
 -- files "Not sent after all." as a correction instead of deleting the touch; agent_goal_double_join (097) joins two leads that one entry names.
 -- Two homes joined (097) need no change there: it sets properties.replaced_by, and a trigger here moves their tags. Changed lines say 100.
 -- Never shared: nothing here is reachable by a vendor, a buyer or a signed-out visitor, and no function sends anything.
@@ -268,6 +268,18 @@ begin
     'tag_changes', (select coalesce(jsonb_agg(jsonb_build_object('at', x.at, 'before', x.before, 'after', x.after) order by x.at), '[]'::jsonb) from public.diary_tag_changes x where x.communication_id = m.id));
 end $$;
 
+-- the home a place's notes belong to now: the one that took over, when the place itself is out of use (joined, or left with no address).
+-- One still in use is itself.
+create function public.diary_home_kept(p_id uuid) returns uuid language plpgsql stable security definer set search_path = public as $$
+declare i uuid := p_id; nx uuid;
+begin
+  for n in 1 .. 8 loop
+    select replaced_by into nx from public.properties where id = i and (btrim(coalesce(address, '')) = '' or public.property_is_removed(id));
+    exit when nx is null; i := nx;
+  end loop;
+  return i;
+end $$;
+
 -- the tags asked for, checked: [{kind, id, label}] in, the same with each person, home and lead followed to the one it was joined to. A record that
 -- is no longer there comes back with id null and the name the phone had, so a note written with no signal is never lost with it.
 create function public.diary_tags_clean(p_tags jsonb) returns jsonb language plpgsql stable security definer set search_path = public as $$
@@ -282,7 +294,7 @@ begin
       found_it := exists (select 1 from public.crm_contacts where id = i);
       if found_it then i := coalesce(public.person_kept(i), i); end if;
     elsif k = 'property' then
-      for n in 1 .. 8 loop select replaced_by into nx from public.properties where id = i; exit when nx is null; i := nx; end loop;   -- (R2)
+      i := public.diary_home_kept(i);   -- (R2)
       found_it := exists (select 1 from public.properties where id = i);
     elsif k = 'lead' then
       for n in 1 .. 8 loop select public.diary_uuid(joined->>'to') into nx from public.leads where id = i; exit when nx is null; i := nx; end loop;   -- the lead it was joined to (097)
@@ -474,14 +486,19 @@ begin
   if not exists (select 1 from public.crm_communications where id = p_id) then raise exception 'Entry not found'; end if;
   if p_tags is null or jsonb_typeof(p_tags) <> 'array' then raise exception 'Nothing to save'; end if;   -- (R1) an empty list takes them all off; nothing at all doesn't
   perform pg_advisory_xact_lock(hashtext('diary-entry:' || p_id));
-  for i in 1 .. 4 loop
+  -- the records and then this entry's own tags, never waited for: a join may hold the tags and want one of the records
+  for i in 1 .. 8 loop
     tags := public.diary_tags_clean(p_tags);
     if exists (select 1 from jsonb_array_elements(tags) x where x->>'id' is null) then raise exception 'One of those has been removed. Choose again'; end if;
-    perform public.diary_take(tags, null);
-    exit when public.diary_tags_clean(p_tags) = tags;
-    if i = 4 then raise exception 'Busy, try again'; end if;
+    begin
+      perform public.diary_take(tags, null);
+      perform 1 from public.crm_communication_links where communication_id = p_id order by id for update nowait;
+      exit when public.diary_tags_clean(p_tags) = tags;
+    exception when lock_not_available then null;   -- all let go, and tried again
+    end;
+    if i = 8 then raise exception 'Busy, try again'; end if;
+    perform pg_sleep(least(0.05 * 2 ^ (i - 1), 0.4) * (0.8 + random() * 0.4));
   end loop;
-  perform 1 from public.crm_communication_links where communication_id = p_id order by id for update;
   had := public.diary_tags_json(p_id);
   was := (select coalesce(jsonb_agg(jsonb_build_object('kind', x->'kind', 'id', x->'id')), '[]'::jsonb) from jsonb_array_elements(had) x where x->>'id' is not null);
   if was @> tags and tags @> was then return public.diary_json(p_id, true); end if;
@@ -638,19 +655,27 @@ begin
     ended_on = case when x.source = 'lead' then null else x.ended_on end;
   update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where property_id = old.id and source = 'lead';
   update public.crm_tasks set property_id = tg.id where lead_id = l.id and property_id = old.id;
-  update public.crm_tasks set property_id = tg.id where property_id = old.id and source = 'diary';   -- 100
-  -- 100: every entry about the old place goes with it, whichever lead or none it names (no other lead shares the place, checked above): the trigger properties_diary_replaced
-  update public.properties set replaced_by = tg.id where id = old.id;   -- 100
   k0 := public.sales_prop_key(old.address); k1 := public.sales_prop_key(tg.address);
   if k0 is not null and k1 is not null and k0 <> k1 then update public.property_notes set prop_key = k1, updated_at = now() where lead_id = l.id and prop_key = k0; end if;
   if old.address <> '' and not exists (select 1 from public.crm_property_links x where x.property_id = old.id and x.is_current) then update public.properties set address = '' where id = old.id; end if;
+  -- 100: the diary. The place kept is itself from here on. Where the old one is let go (no address now), every entry about it goes with it, whichever
+  -- lead or none it names (no other lead shares the place, checked above): the trigger properties_diary_replaced. Where somebody else is still
+  -- there, it stays a place of its own, and only this lead's entries and their steps go
+  update public.properties set replaced_by = null where id = tg.id and replaced_by is not null;   -- 100
+  if exists (select 1 from public.properties x where x.id = old.id and x.address = '') then   -- 100
+    update public.crm_tasks set property_id = tg.id where property_id = old.id and source = 'diary';   -- 100
+    update public.properties set replaced_by = tg.id where id = old.id;   -- 100
+  else   -- 100
+    update public.crm_tasks t set property_id = tg.id where t.property_id = old.id and t.source = 'diary' and exists (select 1 from public.crm_communication_links x where x.communication_id = t.communication_id and x.lead_id = l.id and x.property_id = old.id);   -- 100
+    update public.crm_communication_links set property_id = tg.id where lead_id = l.id and property_id = old.id;   -- as it was
+  end if;   -- 100
   return (select to_jsonb(x) from public.leads x where x.id = l.id);
 end $function$;
 
 -- 086's "I've sent it" and "Not sent after all": the send still files its touch, and taking it back used to delete that touch. Nothing in the
 -- diary is deleted, so now the entry stays with "Not sent after all." under it. The lead's mark and the last contact go back as before.
 create or replace function public.agent_area_report_sent(p_id uuid, p_how text, p_on boolean default true) returns jsonb language plpgsql security definer set search_path = public as $$
-declare r public.area_reports; cid uuid; t uuid; at_ timestamptz; wasc timestamptz; tg jsonb; tg2 jsonb;   -- 100: tg, tg2
+declare r public.area_reports; cid uuid; t uuid; at_ timestamptz; wasc timestamptz; tg jsonb; tg2 jsonb; hp uuid;   -- 100: tg, tg2, hp
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   -- one send or undo at a time for a person, before any row is held: an undo looks at all their other sends
@@ -662,13 +687,17 @@ begin
     if r.status = 'off' then raise exception 'The link is off. Turn it on first'; end if;
     if r.sent_at is not null then return public.area_report_state(r.id); end if;
     if p_how is null or p_how not in ('text', 'email', 'link') then raise exception 'Choose how it went'; end if;
-    perform public.area_report_take(r.lead_id, cid, r.property_id);
+    for i in 1 .. 4 loop   -- 100: a place its lead has since left for the record already kept: the entry is about the one kept
+      hp := public.diary_home_kept(r.property_id); perform public.area_report_take(r.lead_id, cid, hp);   -- 100
+      exit when public.diary_home_kept(r.property_id) is not distinct from hp;   -- 100
+      if i = 4 then raise exception 'Busy, try again'; end if;   -- 100
+    end loop;   -- 100
     at_ := clock_timestamp();   -- after the locks, so of two sends to one person the later always has the later time
     if cid is not null or r.property_id is not null then
       insert into public.crm_communications (channel, direction, occurred_at, summary, source)
       values (case p_how when 'text' then 'sms' when 'email' then 'email' else 'other' end, 'out', at_,
         'Sent an area report: ' || coalesce(public.area_report_units(r.suburbs)->0->>'name', 'Dunedin') || coalesce(', for ' || nullif(split_part(coalesce(r.subject->>'address', ''), ',', 1), ''), ''), 'area_report') returning id into t;
-      insert into public.crm_communication_links (communication_id, contact_id, property_id, role, matched_by, lead_id) values (t, cid, r.property_id, 'about', 'manual', r.lead_id);
+      insert into public.crm_communication_links (communication_id, contact_id, property_id, role, matched_by, lead_id) values (t, cid, hp, 'about', 'manual', r.lead_id);   -- 100: hp
     end if;
     if cid is not null then
       select c.last_contacted_at into wasc from public.crm_contacts c where c.id = cid;
@@ -780,7 +809,8 @@ begin
   if exists (select 1 from public.crm_tasks x where x.lead_id = p_keep and x.done_at is null) then
     select * into t from public.crm_tasks x where x.lead_id = p_go and x.done_at is null;
     if found then
-      if coalesce(t.source, '') not like 'report\_trail:%' then o := o || ('next step ' || rtrim(btrim(t.title), '. ') || coalesce(', due ' || public.contact_day((t.due_at at time zone 'Pacific/Auckland')::date), '') || coalesce(' (' || nullif(btrim(t.notes), '') || ')', '')); end if;
+      if t.source = 'diary' and t.communication_id is not null then update public.crm_tasks set lead_id = null where id = t.id;   -- 100: a diary entry's step stays beside its entry, in Needs you, as one written while the goal had a step does
+      elsif coalesce(t.source, '') not like 'report\_trail:%' then o := o || ('next step ' || rtrim(btrim(t.title), '. ') || coalesce(', due ' || public.contact_day((t.due_at at time zone 'Pacific/Auckland')::date), '') || coalesce(' (' || nullif(btrim(t.notes), '') || ')', '')); end if;
       update public.crm_tasks set lead_id = p_keep where lead_id = p_go and done_at is not null;
     else update public.crm_tasks set lead_id = p_keep where lead_id = p_go; end if;
   else update public.crm_tasks set lead_id = p_keep where lead_id = p_go; end if;

@@ -13,6 +13,7 @@
 //   l   the same on an entry that names both of two people since joined, while something holds the one that was joined.
 //   m   two goals joined (097) while a note about both arrives, the other way round, and while an entry's tags are put right to the one that goes.
 //   n   the same for two homes.
+//   o   an entry's tags put right while a join holds them and then goes for the person he chose: no deadlock.
 // Control: a without the key's lock must fail, so the test sees it when there is one.
 // Makes a scratch database from the stand-in (SR_TEMPLATE, default tx097: dj_tpl from tests/data-care-build.sh with 096 and 097 on it), applies 100, then invented people (Rbd names).
 // Run: node onboarding/tests/diary-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js). Named .js, not .test.js, so
@@ -112,6 +113,10 @@ const HOLD = 'select pg_sleep(0.8) \\g /dev/null';
       r = await race(tx(j, HOLD), tx(`select public.agent_diary_tags('${e}', '${JSON.stringify([G(b)])}') \\g /dev/null`)); clean(r, k + '3'); await on(`Rbd ${k}3`, a, b);
       out[k] = 'all on the one kept' + (left.length ? ' (join first said ' + left + ')' : '');
     }
+    // o
+    const e5 = await one(tx(add(id(), 'Rbd o', [P(ned)])));
+    r = await race(tx(`select 1 from public.crm_communication_links where communication_id = '${e5}' for update \\g /dev/null`, HOLD, `update public.crm_contacts set updated_at = now() where id = '${mary}';`), tx(`select public.agent_diary_tags('${e5}', '${JSON.stringify([P(mary)])}') \\g /dev/null`));
+    clean(r, 'o'); ok(await one(`select string_agg(contact_id::text, ',') from public.crm_communication_links where communication_id = '${e5}';`) === mary, 'o: the tags he put right'); out.o = 'put right, no deadlock';
   } finally { execFileSync(D0, [...DA, '--force', DB], { cwd: '/tmp' }); }
   console.log(JSON.stringify({ ...out, errs }, null, 1)); process.exit(errs.length ? 1 : 0);
 })().catch(e => { console.log(String(e && e.stack || e)); process.exit(1); });
