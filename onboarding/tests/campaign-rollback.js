@@ -1,4 +1,4 @@
-// Builds the rollback test for the Your campaign migration (086): the whole migration goes inside the test's DO block, and the two
+// Builds the rollback test for the Your campaign migration (098): the whole migration goes inside the test's DO block, and the two
 // shorthands are written out (CHECK (condition, label): lower case when true, CAPITALS and counted when not; REFUSED (statement,
 // 'label'): the statement must fail, inside its own block, so nothing it did is kept). Run:
 //   node onboarding/tests/campaign-rollback.js > <file>.sql
@@ -8,7 +8,7 @@
 // any change to the migration or the rollback test
 // (node onboarding/tests/campaign-rollback.js > onboarding/tests/campaign-practice.sql).
 const fs = require('fs'), path = require('path');
-const src = fs.readFileSync(path.join(__dirname, '..', 'migrations', '086_your_campaign.sql'), 'utf8');
+const src = fs.readFileSync(path.join(__dirname, '..', 'migrations', '098_your_campaign.sql'), 'utf8');
 // whole-line comments are left out to keep the statement small
 const mig = src.split('\n').filter(l => !/^\s*--/.test(l)).join('\n').trim();
 for (const tag of ['$mig$', '$t$']) if (mig.includes(tag)) throw new Error('tag clash ' + tag);

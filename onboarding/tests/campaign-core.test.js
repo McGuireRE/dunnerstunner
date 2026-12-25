@@ -1,9 +1,9 @@
-// Your campaign's plain rules (086), in Node with no browser: the four parts and their templates, the lengths to plan back with, when the buyers
+// Your campaign's plain rules (098), in Node with no browser: the four parts and their templates, the lengths to plan back with, when the buyers
 // step opens, the programme by week, a comment's words; and that the page and the database say the same (where each question sits, the button).
 const fs = require('fs'), path = require('path'), S = f => fs.readFileSync(path.join(__dirname, '..', ...f.split('/')), 'utf8');
 const errs = [], expect = (c, m) => { if (!c) errs.push(m); }, J = JSON.stringify;
 const W = { document: undefined }; const load = f => new Function('window', S('src/' + f))(W); load('qa-core.js'); load('campaign-core.js'); const { QA: Q, CPN: C } = W;
-const mig = S('migrations/086_your_campaign.sql'), core = S('src/appraisal-core.js');
+const mig = S('migrations/098_your_campaign.sql'), core = S('src/appraisal-core.js');
 
 // ── the page and the database ──
 const set = Q.priSet({ qs: Q.STANDARD().qs ? Q.STANDARD().qs : Q.STANDARD() }), sql = mig.slice(mig.indexOf('function public.ap_pri_places'), mig.indexOf('revoke all on function public.ap_pri_places'));
@@ -14,7 +14,7 @@ expect(pairs.length === 7 && all.every(q => sqlPlace(q) === Q.placeOf(q)), 'wher
 expect(set.qs.map(q => q.key + '=' + Q.placeOf(q)).join(' ') === 'pri_prompt=heard pri_date=campaign pri_price=price pri_most_or_sooner=price pri_other_props=close pri_ready=campaign pri_met_all=close pri_deciders=heard pri_preferred=close', 'motivation with what I heard, price with the price, timing with the campaign, the rest at the end: ' + set.qs.map(q => q.key + '=' + Q.placeOf(q)).join(' '));
 const words = n => { const m = new RegExp(n + "\\(\\)[\\s\\S]*?\\$\\$\\s*select '((?:[^']|'')*)'").exec(mig); return m && m[1].replace(/''/g, "'"); };
 expect(core.includes("CLOSER_BUTTON_OLD = '" + words('ap_closer_button_old').replace(/'/g, "\\'") + "'") && core.includes("button: '" + words('ap_closer_button_new').replace(/'/g, "\\'") + "'"), 'the two standard buttons are the same in both: ' + J([words('ap_closer_button_old'), words('ap_closer_button_new')]));
-expect(/'look', 13/.test(mig) && /const LOOK = 13/.test(core), 'and so is the look a copy is sealed at');
+expect(/'look', 14/.test(mig) && /const LOOK = 14/.test(core), 'and so is the look a copy is sealed at');
 // an answer's comment
 const q1 = set.qs.find(q => q.key === 'pri_ready'); expect(Q.answerOf(q1, { choice: 'Yes', comment: ' CM soon ' }).comment === 'CM soon' && Q.answerOf(q1, { comment: 'CM only' }).comment === 'CM only' && Q.answerOf(q1, { comment: '  ' }) === null && Q.answerOf(q1, { choice: 'Yes', comment: 'x'.repeat(600) }).comment.length === 500, 'a comment is kept trimmed, alone or with an answer, to 500 letters');
 expect(Q.answerWords({ choice: 'Yes', comment: 'CM soon' }) === 'Yes. CM soon', 'and read out with it');
@@ -41,6 +41,6 @@ expect(C.weeks({ stages: [] }, ['CM x']).shots.length === 1, 'with no photo step
 expect(C.about(' First  open home ', ' CM Can it be Sunday? ') === 'About "First open home": CM Can it be Sunday?' && C.about('x', 'y'.repeat(2000)).length === 1000, 'a comment says which line it is about, within the timeline\'s own limit');
 // ── page code and wording ──
 const src = ['src/campaign-core.js', 'src/qa-core.js', 'src/app.js'].map(S).join('\n'); expect(!/\(\?<[=!]/.test(src), 'no lookbehind in page code');
-expect(!/—/.test(S('src/campaign-core.js') + S('src/qa-core.js') + mig), 'no em dash'); expect(!/086/.test((/as \$\$[\s\S]*?\$\$/g[Symbol.match](mig) || []).join('').replace(/--.*$/gm, '')), 'the provisional number is in no function body');
+expect(!/—/.test(S('src/campaign-core.js') + S('src/qa-core.js') + mig), 'no em dash'); expect(!/098/.test((/as \$\$[\s\S]*?\$\$/g[Symbol.match](mig) || []).join('').replace(/--.*$/gm, '')), 'the provisional number is in no function body');
 expect(S('src/build.py').includes("read('campaign-core.js')"), 'the page is built with it');
 console.log(JSON.stringify({ checks: 'done', errs }, null, 1));

@@ -1,5 +1,5 @@
 // The names of extra items a seller may see (shown) and the ones held back because they read like a price, or can't be told apart from one
-// (held): 086 campaign_extra_priced. One list for the database's rule (campaign-rollback.js writes it into the block) and the mock's
+// (held): 098 campaign_extra_priced. One list for the database's rule (campaign-rollback.js writes it into the block) and the mock's
 // (campaign-extras.test.js). An amount that could be either is held back: Tim is told, and changing the name shows it. Invented items only.
 // The first list in each is what the reviews and the pages' own examples named; the rest are everyday ones, and the same words around a price.
 module.exports = {

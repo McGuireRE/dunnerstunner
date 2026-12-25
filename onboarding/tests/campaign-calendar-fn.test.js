@@ -1,4 +1,4 @@
-// The calendar link's edge function (fn/campaign_calendar_handler.ts, migration 086, CAMPAIGN-PAGE-PLAN.md section 5), with fakes for the
+// The calendar link's edge function (fn/campaign_calendar_handler.ts, migration 098, CAMPAIGN-PAGE-PLAN.md section 5), with fakes for the
 // database and the clock: no network. The door: the right key, and one identical "Not found" for a wrong, malformed, old or switched-off one; GET and
 // HEAD only; a database fault is never a dead link; hammering; what is logged. The calendar: whole days on New Zealand dates, RFC 5545 escaping and
 // folding, a moved step keeps its name, a hidden one goes, no dates yet, the size cap. And the links that open Google, Apple and Outlook. Made-up homes.

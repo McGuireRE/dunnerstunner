@@ -166,7 +166,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   expect(out.chips[out.chips.length - 1] === 'Next step', 'a jump chip: ' + out.chips.join('|'));
   expect(!(await side(p)), '390 light: no sideways scroll');
   await p.locator('#apvDoc .apv-cp').screenshot({ path: path.join(__dirname, 'out', 'appraisal_pri_panel_390_light.png') });
-  // 086: on Tim's own page the button opens Your campaign for the property (the set-up keeps the preview of the questions)
+  // 098: on Tim's own page the button opens Your campaign for the property (the set-up keeps the preview of the questions)
   await click(p, '#apvDoc [data-pri-open]'); await wait(p, 1500);
   expect(new URL(p.url()).pathname.endsWith('properties/' + P1 + '/campaign') && await p.evaluate(() => !!document.querySelector('#cpPage')), 'on Tim\'s page the button opens Your campaign: ' + p.url());
 
@@ -206,7 +206,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   d = await db(p);
   const rowO = (d.appraisal_priorities || []).find(r => r.email === OWNER);
   expect(rowO && rowO.suggestions.pri_prompt && rowO.suggestions.pri_prompt.shown === false && rowO.suggestions.pri_prompt.sources[0].kind === 'questionnaire' && (d.ai_calls || []).some(c => c.purpose === 'appraisal priorities prefill'), 'a suggestion with its source, unticked, the call logged');
-  // from here the copy they have is one sealed before the question boxes (086, look 13): its own button, and the questions one at a time
+  // from here the copy they have is one sealed before the question boxes (098, look 13): its own button, and the questions one at a time
   await edit(p, `const c = d.appraisal_snapshots[0].content; c.look = 12; delete c.sections.find(s => s.type === 'closer').button;`);
   // a vendor before Tim ticks: no suggestion
   const V = await mk(390); await signIn(V.p, OWNER, await db(p));

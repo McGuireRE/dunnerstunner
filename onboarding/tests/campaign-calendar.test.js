@@ -1,4 +1,4 @@
-// The calendar link on the pages (086, CAMPAIGN-PAGE-PLAN.md section 5), against the mock database, invented data only.
+// The calendar link on the pages (098, CAMPAIGN-PAGE-PLAN.md section 5), against the mock database, invented data only.
 // A. Tim's Programme: nothing until he shares, then one "Add to my calendar" with Google, Apple, Outlook and Copy the link. B. The sellers' page: the same
 //    link, no way to replace it, and the edge function's own handler turns it into exactly their dates. C. Make a new link: asked first, the old one stops.
 //    D. Nobody else gets the key: not beside him, not on paper, not in the history, a comment or an email. E. Stop sharing, and share again.

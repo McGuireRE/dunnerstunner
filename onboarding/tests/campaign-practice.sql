@@ -1,4 +1,4 @@
--- Rollback test for the Your campaign migration (086). Run with onboarding/tests/campaign-rollback.js, which puts the whole migration
+-- Rollback test for the Your campaign migration (098). Run with onboarding/tests/campaign-rollback.js, which puts the whole migration
 -- inside the block (so one statement applies it, runs the checks and then raises, which undoes it all) and expands the two shorthands:
 -- CHECK (condition, label) and REFUSED (statement, label). Nothing is kept.
 -- Lower case reads as expected; a line in CAPITALS means a value was wrong or something that should have been refused was allowed; the
@@ -13,7 +13,7 @@ declare out text := ''; bad int := 0; j jsonb; j2 jsonb; n int; x text; rid uuid
   ann text := '{"email":"rb-ann@example.com","sub":"44444444-4444-4444-4444-444444444411","role":"authenticated"}';
   bea text := '{"email":"rb-bea@example.com","sub":"44444444-4444-4444-4444-444444444412","role":"authenticated"}';
   stranger text := '{"email":"rb-cp-stranger@example.com","sub":"44444444-4444-4444-4444-444444444413","role":"authenticated"}';
-  replaced constant text[] := array['ap_pri_answer', 'vendor_priorities_read', 'vendor_priorities_save', 'appraisal_doc_opens_due', 'appraisal_snapshot_build', 'timeline_state', 'vendor_timelines_mine', 'appraisal_event_mine', 'timeline_json', 'timeline_segment_put', 'agent_timelines_brief'];
+  replaced constant text[] := array['ap_pri_answer', 'vendor_priorities_read', 'vendor_priorities_save', 'appraisal_doc_opens_due', 'appraisal_snapshot_build', 'timeline_state', 'vendor_timelines_mine', 'appraisal_event_mine', 'timeline_json', 'timeline_segment_put', 'agent_timelines_brief', 'property_goes_with'];
   added constant text[] := array['ap_closer_button_old', 'ap_closer_button_new', 'ap_pri_shared', 'ap_pri_places', 'appraisal_changes_claim', 'agent_timeline_template_part', 'agent_campaign_part', 'agent_campaign_package', 'agent_campaign_share', 'agent_campaign_show', 'campaign_seller_view', 'vendor_campaign_read', 'agent_campaign_calendar_new', 'campaign_calendar_read',
     'timeline_segment_steps', 'agent_campaign_part_undo', 'campaign_extra_priced', 'campaign_extras_held', 'agent_campaign_calendar_told', 'campaign_person_off', 'campaign_buyers_before', 'agent_campaign_buyers_ok', 'campaign_same_or_slip',
     'campaign_same_owner', 'timeline_on_market', 'timeline_round_moved', 'timeline_round_dates', 'timeline_round_day', 'timeline_round_open'];
@@ -36,7 +36,7 @@ begin
     (pb, 'Rb two', 'RB 2 Rbcampaign Street, Rbvale', 'draft', '{"v":1,"closer":{"button":"Rb my own words"}}', '[{"type":"closer","button":"Rb my own words"}]') returning id into a2;
   insert into public.appraisal_views (property_id, title, address, status, setup, sections) values
     (pa, 'Rb sent', 'RB 1 Rbcampaign Street, Rbvale', 'draft', jsonb_build_object('v', 1, 'closer', jsonb_build_object('button', old_btn)), jsonb_build_array(jsonb_build_object('type', 'closer', 'button', old_btn))) returning id into a3;
-  update public.appraisal_views set status = 'sent' where id = a3;
+  perform set_config('app.appraisal_send', 'on', true); update public.appraisal_views set status = 'sent' where id = a3; perform set_config('app.appraisal_send', '', true);   -- as Send does it (037's guard)
   insert into public.appraisal_templates (updated_at, name, setup) values (now() - interval '3 days', 'Rb template', jsonb_build_object('v', 1, 'closer', jsonb_build_object('button', old_btn)));
   create temp table rb_when on commit drop as select id, updated_at from public.appraisal_views; create temp table rb_when_t on commit drop as select id, updated_at from public.appraisal_templates;
   insert into public.appraisal_snapshots (appraisal_id, chain_id, property_id, version, content, recipients, sent_by, seal_sha256, sent_at, sealed_at)
@@ -46,13 +46,13 @@ begin
   select id into t from public.property_timelines where property_id = pa and closed_at is null;
   if t is null then t := public.timeline_start(pa, 'rb'); end if;
   build_before := public.appraisal_snapshot_build(a2, null);
-  -- two homes from before 086: one withdrawn twenty days ago, one tapped forward and put back the same day
+  -- two homes from before 098: one withdrawn twenty days ago, one tapped forward and put back the same day
   insert into public.properties (address) values ('RB 4 Rbcampaign Street, Rbvale') returning id into pc; tw := public.timeline_start(pc, 'rb');
   insert into public.property_events (property_id, at, actor, kind, detail) values (pc, now() - interval '30 days', 'rb', 'timeline_stage', jsonb_build_object('timeline', tw, 'from', 4, 'to', 5, 'direction', 'forward')), (pc, now() - interval '20 days', 'rb', 'timeline_stage', jsonb_build_object('timeline', tw, 'from', 5, 'to', 4, 'direction', 'back'));
   insert into public.timeline_steps (timeline_id, stage, title, segment, done_at, created_at) values (tw, 5, 'Rb live', 'rb_seg', now() - interval '29 days', now() - interval '40 days'), (tw, 5, 'Rb live', 'rb_seg', null, now() - interval '5 days'); update public.property_timelines set stage = 4 where id = tw;
   insert into public.properties (address) values ('RB 5 Rbcampaign Street, Rbvale') returning id into pc; tm := public.timeline_start(pc, 'rb');
   insert into public.property_events (property_id, at, actor, kind, detail) values (pc, now() - interval '20 days', 'rb', 'timeline_stage', jsonb_build_object('timeline', tm, 'from', 4, 'to', 5, 'direction', 'forward')), (pc, now() - interval '20 days' + interval '1 second', 'rb', 'timeline_stage', jsonb_build_object('timeline', tm, 'from', 5, 'to', 4, 'direction', 'back'));
-  -- and homes from before 086 with a template of theirs on. An offer that didn't go on, moved back the ordinary way (seven kinds); one withdrawn and relisted
+  -- and homes from before 098 with a template of theirs on. An offer that didn't go on, moved back the ordinary way (seven kinds); one withdrawn and relisted
   -- with its template left on and steps ticked since; and one where an offer fell over since the move back, by its own button. st: where it is now
   create temp table rb_old (what text, k text, st int, moves text, want text, id uuid) on commit drop;
   insert into rb_old values
@@ -85,17 +85,17 @@ begin
   select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into ev_before from public.appraisal_events q;
   select md5(coalesce(string_agg(public.timeline_state(q.id)::text, '|' order by q.id), '')) into st_before from public.property_timelines q;
 
-  -- ── apply 086 ──
+  -- ── apply 098 ──
   execute $mig$set local lock_timeout = '5s';
 
 do $$ declare r record; begin
   for r in select * from (values
       ('ap_pri_answer', 'd77108c9162e4a41ad4c054403804405'), ('vendor_priorities_read', 'db16824ad70e1cfe15d4eb8d77e91513'),
       ('vendor_priorities_save', '85489d214f034c283c3af68995abc715'), ('appraisal_doc_opens_due', '49cc44f078962ddb6e103c003193f8f5'),
-      ('appraisal_snapshot_build', 'bb41358252ce784cfe3170b08ba02de8'), ('timeline_state', 'd6b7e7f80c16469ded7cd24f2051c308'),
+      ('appraisal_snapshot_build', '566f250dd45488fbfbb34c81e824d853'), ('timeline_state', 'd6b7e7f80c16469ded7cd24f2051c308'),
       ('vendor_timelines_mine', '42921ff229b3a422f09ad5c99fa2bc17'), ('appraisal_event_mine', 'a48ba832eb6ea3c7731dbb4cc39ce033'),
       ('timeline_json', 'afb28db423391e5ea15fed232ab68042'), ('timeline_segment_put', '036a0e8fd90945366b7292f891d6d8cc'),
-      ('agent_timelines_brief', '2d953c4ea4ef07fbbe603beccd1405ef')) v(fn, want) loop
+      ('agent_timelines_brief', '2d953c4ea4ef07fbbe603beccd1405ef'), ('property_goes_with', 'a6685643fd6b529e3dfb3c8811c4970a')) v(fn, want) loop
     if md5(pg_get_functiondef(('public.' || r.fn)::regproc)) is distinct from r.want then raise exception '% has changed since this was written, so nothing was applied', r.fn; end if;
   end loop;
 end $$;
@@ -221,7 +221,7 @@ begin
       cmp := c.compare_text;
     end if;
     ad := null;
-    if btrim(c.ad_text) <> '' then
+    if not c.ad_hidden and btrim(c.ad_text) <> '' then   -- 091: a hidden advert is never sealed
       if public.appraisal_wording_problem(to_jsonb(c.ad_text)) <> '' then
         left_out := left_out || jsonb_build_object('what', 'advertisement', 'comp', c.address, 'why', public.appraisal_wording_problem(to_jsonb(c.ad_text)));
       elsif public.appraisal_contact_problem(c.ad_text) then
@@ -324,7 +324,7 @@ begin
     extras := extras || jsonb_build_object('site', site);
   end if;
 
-  return jsonb_build_object('content', jsonb_build_object('v', 1, 'look', 13, 'title', r.title, 'address', r.address, 'prepared_for', r.prepared_for, 'prepared_on', r.prepared_on,
+  return jsonb_build_object('content', jsonb_build_object('v', 1, 'look', 14, 'title', r.title, 'address', r.address, 'prepared_for', r.prepared_for, 'prepared_on', r.prepared_on,
       'kind', r.kind, 'sections', secs, 'fields', flds,
       'setup', jsonb_build_object('v', 1, 'market', coalesce(r.setup->>'market', '') = 'true', 'marketArea', coalesce(r.setup->>'marketArea', '')),
       'comps', comps, 'photos', photos, 'months', months, 'assets', assets, 'homePhotos', home, 'reviews', reviews) || extras,
@@ -345,7 +345,7 @@ begin
     begin perform (v->>'date')::date; o := o || jsonb_build_object('date', v->>'date'); exception when others then null; end;
   end if;
   if q->>'type' = 'tick' and v->'ticked' = 'true'::jsonb then o := o || jsonb_build_object('ticked', true); end if;
-  c := case when jsonb_typeof(v->'comment') = 'string' then btrim(v->>'comment') else '' end;   -- 086
+  c := case when jsonb_typeof(v->'comment') = 'string' then btrim(v->>'comment') else '' end;   -- 098
   if length(c) > 500 then raise exception 'Keep the comment under 500 characters'; end if;
   if c <> '' then o := o || jsonb_build_object('comment', c); end if;
   if not (o ? 'text' or o ? 'choice' or o ? 'date' or o ? 'ticked' or o ? 'comment') then return null; end if;
@@ -392,7 +392,8 @@ begin
 end $$;
 
 alter table public.appraisal_events drop constraint appraisal_events_kind_check;
-alter table public.appraisal_events add constraint appraisal_events_kind_check check (kind in ('sent', 'opened', 'proceeded', 'plan_built', 'update_asked', 'expiry_done', 'answer_changed'));
+alter table public.appraisal_events add constraint appraisal_events_kind_check check (kind in ('sent', 'opened', 'proceeded', 'plan_built', 'update_asked', 'expiry_done',
+  'shared', 'share_stopped', 'change_asked', 'withdrawn', 'answer_changed'));
 
 alter table public.qa_answers add column first_at timestamptz;
 alter table public.qa_answers alter column first_at set default now();
@@ -953,6 +954,57 @@ begin
   return jsonb_build_object('ok', true);
 end $$;
 
+create or replace function public.property_goes_with(p_id uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare o jsonb := '[]'::jsonb; ids text := ''; n int; s text; nms jsonb; k int; g int; p public.properties;
+begin
+  select count(*), string_agg(f.id::text, ',' order by f.id) into n, s from public.first_visits f where f.property_id = p_id;
+  if n > 0 then o := o || jsonb_build_object('key', 'visits', 'n', n, 'text', n || case when n = 1 then ' First visit' else ' First visits' end); end if; ids := ids || '|v' || coalesce(s, '');
+  select count(*), string_agg(r.id::text, ',' order by r.id) into n, s from public.property_rooms r where r.property_id = p_id and r.archived_at is null and r.first_visit_id is null;
+  if n > 0 then o := o || jsonb_build_object('key', 'rooms', 'n', n, 'text', n || case when n = 1 then ' room' else ' rooms' end); end if; ids := ids || '|r' || coalesce(s, '');
+  select count(*), string_agg(v.id::text, ',' order by v.id) into n, s from public.appraisal_views v where v.property_id = p_id and v.status <> 'sent'
+     and not exists (select 1 from public.record_shelf x where x.kind = 'appraisal' and x.record_id = v.id and x.state = 'removed');
+  if n > 0 then o := o || jsonb_build_object('key', 'appraisals', 'n', n, 'text', n || case when n = 1 then ' draft appraisal' else ' draft appraisals' end); end if; ids := ids || '|a' || coalesce(s, '');
+  select count(*), string_agg(a.id::text, ',' order by a.id) into n, s from public.agreements a where a.property_id = p_id;
+  if n > 0 then o := o || jsonb_build_object('key', 'agreements', 'n', n, 'text', n || case when n = 1 then ' draft agreement' else ' draft agreements' end); end if; ids := ids || '|g' || coalesce(s, '');
+  select count(*), string_agg(l.id::text, ',' order by l.id) into n, s from public.prelistings l where l.property_id = p_id;
+  if n > 0 then o := o || jsonb_build_object('key', 'appointments', 'n', n, 'text', n || case when n = 1 then ' appointment' else ' appointments' end); end if; ids := ids || '|p' || coalesce(s, '');
+  select count(*), string_agg(i.id::text, ',' order by i.id) into n, s from public.property_inspections i where i.property_id = p_id;
+  if n > 0 then o := o || jsonb_build_object('key', 'checks', 'n', n, 'text', n || case when n = 1 then ' disclosures check' else ' disclosures checks' end); end if; ids := ids || '|i' || coalesce(s, '');
+  select count(*) filter (where public.buyer_plan_there(p_id)), max(b.version::text) || coalesce((select string_agg(q.id::text || coalesce(q.removed_at::text, ''), ',' order by q.id) from public.buyer_profiles q where q.property_id = p_id), '') into n, s from public.buyer_plans b where b.property_id = p_id;   -- 085
+  if n > 0 then o := o || jsonb_build_object('key', 'buyers', 'n', 1, 'text', '1 buyer plan'); end if; ids := ids || '|b' || coalesce(s, '');
+  select count(*), string_agg(t.id::text, ',' order by t.id) into n, s from public.timeline_steps t join public.property_timelines tl on tl.id = t.timeline_id where tl.property_id = p_id;
+  if n > 0 then o := o || jsonb_build_object('key', 'steps', 'n', n, 'text', n || case when n = 1 then ' timeline step' else ' timeline steps' end); end if; ids := ids || '|t' || coalesce(s, '');
+  select count(*), string_agg(md5(tl.campaign_package::text), ',' order by tl.id) into n, s from public.property_timelines tl where tl.property_id = p_id and tl.campaign_package is not null;
+  if n > 0 then o := o || jsonb_build_object('key', 'package', 'n', 1, 'text', '1 marketing package'); end if; ids := ids || '|m' || coalesce(s, '');
+  select count(*) filter (where d.archived_at is null), string_agg(d.id::text || coalesce(d.archived_at::text, ''), ',' order by d.id),
+         coalesce(jsonb_agg(left(coalesce(nullif(btrim(d.title), ''), nullif(btrim(d.kind), ''), d.name), 120) order by d.created_at, d.id) filter (where d.archived_at is null), '[]'::jsonb)
+    into n, s, nms from public.property_documents d where d.property_id = p_id and d.kind is distinct from 'Photo';
+  if n > 0 then o := o || jsonb_build_object('key', 'documents', 'n', n, 'text', n || case when n = 1 then ' document you filed' else ' documents you filed' end, 'short', n || case when n = 1 then ' document' else ' documents' end, 'names', nms); end if;
+  ids := ids || '|d' || coalesce(s, '');
+  select count(*) filter (where d.archived_at is null), string_agg(d.id::text || coalesce(d.archived_at::text, ''), ',' order by d.id)
+    into n, s from public.property_documents d where d.property_id = p_id and d.kind = 'Photo';
+  if n > 0 then o := o || jsonb_build_object('key', 'photos', 'n', n, 'text', n || case when n = 1 then ' photo' else ' photos' end); end if; ids := ids || '|f' || coalesce(s, '');
+  select count(*), string_agg(md5(concat_ws('~', y.id, y.role, y.legal_name, y.pref_name, y.email, y.phone)), ',' order by y.id),
+         coalesce(jsonb_agg(left(coalesce(nullif(btrim(y.legal_name), ''), nullif(btrim(y.pref_name), ''), 'No name') || case when btrim(y.email) <> '' then ' (' || btrim(y.email) || ')' else '' end, 160) order by y.position, y.id), '[]'::jsonb)
+    into n, s, nms from public.property_people y where y.property_id = p_id and y.role <> 'former';
+  if n > 0 then o := o || jsonb_build_object('key', 'people', 'n', n, 'text', n || case when n = 1 then ' person named on it' else ' people named on it' end, 'short', n || case when n = 1 then ' person' else ' people' end, 'names', nms); end if;
+  ids := ids || '|n' || coalesce(s, '');
+  select count(*), string_agg(y.id::text, ',' order by y.id) into n, s from public.qa_answers y where y.property_id = p_id;
+  if n > 0 then o := o || jsonb_build_object('key', 'answers', 'n', n, 'text', n || case when n = 1 then ' answer you filled in' else ' answers you filled in' end, 'short', n || case when n = 1 then ' answer' else ' answers' end); end if;
+  ids := ids || '|q' || coalesce(s, '');
+  select * into p from public.properties where id = p_id;
+  select count(*), string_agg(y.id::text, ',' order by y.id) into n, s from public.property_fact_values y where y.property_id = p_id;
+  if n > 0 or p.description <> '{}'::jsonb or p.found <> '{}'::jsonb or p.disclosures <> '{}'::jsonb or p.ownership <> '{}'::jsonb or btrim(concat_ws('', p.title_ref, p.legal_description, p.owners_on_title)) <> '' then
+    o := o || jsonb_build_object('key', 'facts', 'n', 1, 'text', 'What is recorded about the home', 'short', 'facts about the home'); end if;
+  ids := ids || '|h' || md5(concat_ws('~', s, p.description, p.found, p.disclosures, p.ownership, p.title_ref, p.legal_description, p.owners_on_title)) || '|l' || coalesce((select string_agg(l.id::text || l.status, ',' order by l.id) from public.leads l where l.property_id = p_id), '');
+  select count(distinct x.communication_id) into k from public.crm_communication_links x where x.property_id = p_id or x.lead_id in (select l.id from public.leads l where l.property_id = p_id);
+  select count(*) into g from public.leads l where l.property_id = p_id and l.status = 'open';
+  select count(*) into n from public.area_reports r where r.property_id = p_id and r.status in ('ready', 'sent');   -- 086: made already, with a link that opens
+  return jsonb_build_object('goes', o, 'touches', k, 'goals', g, 'reports', n, 'seen', md5(ids));
+end $$;
+revoke all on function public.property_goes_with(uuid) from public, anon, authenticated;
+
 create function public.campaign_seller_view(t public.property_timelines) returns jsonb language sql stable security definer set search_path = public as $$
   select public.timeline_seller_view(t) || jsonb_build_object('shared', t.campaign_shared_at is not null,
     'calendar', (select k.key from public.campaign_calendars k where k.timeline_id = t.id and t.campaign_shared_at is not null),
@@ -1020,18 +1072,18 @@ grant execute on function public.appraisal_changes_claim(uuid, text), public.cam
       perform public.agent_timeline_segment(c.id, c.k, false); perform public.agent_timeline_segment(c.id, c.k, true); perform public.agent_timeline_segment(c.id, c.k, false); perform public.agent_timeline_segment(c.id, c.k, true);
       select 'ticked ' || string_agg(z.ct::text, ' ' order by z.position) into x from (select position, count(*) ct from public.timeline_steps where timeline_id = c.id group by position) z; raise exception 'undo';
     exception when others then if sqlerrm <> 'undo' then x := sqlerrm; end if; end;
-    if x = c.want then out := out || 'before 086, ' || c.what || ': ' || x || '; '; else bad := bad + 1; out := out || upper('before 086, ' || c.what) || ' IS WRONG (' || x || '); '; end if;
+    if x = c.want then out := out || 'before 098, ' || c.what || ': ' || x || '; '; else bad := bad + 1; out := out || upper('before 098, ' || c.what) || ' IS WRONG (' || x || '); '; end if;
   end loop;
   if coalesce(((select count(*) from public.property_timelines where campaign_shared_at is not null or campaign_package is not null) = 0), false) then out := out || 'nothing shared and no package made for any home; '; else bad := bad + 1; out := out || 'NOTHING SHARED AND NO PACKAGE MADE FOR ANY HOME IS WRONG; '; end if;
   if coalesce((not exists (select 1 from public.appraisal_views v join rb_when w using (id) where v.updated_at is distinct from w.updated_at) and not exists (select 1 from public.appraisal_templates v join rb_when_t w using (id) where v.updated_at is distinct from w.updated_at) and (select updated_at < now() - interval '2 days' from public.appraisal_views where id = a1) and (select updated_at < now() - interval '2 days' and setup->'closer'->>'button' = 'Let''s plan your campaign' from public.appraisal_templates where name = 'Rb template')), false) then out := out || 'when he last changed each appraisal and template stays; '; else bad := bad + 1; out := out || 'WHEN HE LAST CHANGED EACH APPRAISAL AND TEMPLATE STAYS IS WRONG; '; end if;
   if coalesce(((select count(*) from public.timeline_templates where updated_by = 'your campaign') = 11), false) then out := out || 'eleven templates added; '; else bad := bad + 1; out := out || 'ELEVEN TEMPLATES ADDED IS WRONG; '; end if;
   begin perform public.timeline_template_check('segment', to_jsonb(g)) from public.timeline_templates g where g.updated_by = 'your campaign'; exception when others then bad := bad + 1; out := out || 'A NEW TEMPLATE IS NOT RIGHT; '; end;
 
-  -- 2. the button: the standard words take the new ones, his own stay, and a new copy is sealed with look 13
+  -- 2. the button: the standard words take the new ones, his own stay, and a new copy is sealed with look 14
   if coalesce(((select setup->'closer'->>'button' = 'Let''s plan your campaign' and sections->1->>'button' = 'Let''s plan your campaign' and sections->1->>'heading' = 'Rb heading' from public.appraisal_views where id = a1)), false) then out := out || 'an unsent appraisal takes the new button; '; else bad := bad + 1; out := out || 'AN UNSENT APPRAISAL TAKES THE NEW BUTTON IS WRONG; '; end if;
   if coalesce(((select setup->'closer'->>'button' = 'Rb my own words' from public.appraisal_views where id = a2)), false) then out := out || 'his own button stays; '; else bad := bad + 1; out := out || 'HIS OWN BUTTON STAYS IS WRONG; '; end if;
   j := public.appraisal_snapshot_build(a2, null);
-  if coalesce(((build_before->'content'->>'look') = '12' and (j->'content'->>'look') = '13' and jsonb_set(j, '{content,look}', '12') = build_before), false) then out := out || 'only the look number changes on a copy with his own button; '; else bad := bad + 1; out := out || 'ONLY THE LOOK NUMBER CHANGES ON A COPY WITH HIS OWN BUTTON IS WRONG; '; end if;
+  if coalesce(((build_before->'content'->>'look') = '13' and (j->'content'->>'look') = '14' and jsonb_set(j, '{content,look}', '13') = build_before), false) then out := out || 'only the look number changes on a copy with his own button; '; else bad := bad + 1; out := out || 'ONLY THE LOOK NUMBER CHANGES ON A COPY WITH HIS OWN BUTTON IS WRONG; '; end if;
   update public.appraisal_views set sections = jsonb_build_array(jsonb_build_object('type', 'closer', 'button', '  You''re my preferred agent,  let''s talk ')) where id = a1;
   if coalesce(((select x1->>'button' from jsonb_array_elements(public.appraisal_snapshot_build(a1, null)->'content'->'sections') x1 where x1->>'type' = 'closer') = 'Let''s plan your campaign'), false) then out := out || 'the old standard button is sealed as the new one; '; else bad := bad + 1; out := out || 'THE OLD STANDARD BUTTON IS SEALED AS THE NEW ONE IS WRONG; '; end if;
   if coalesce((position('pri_' in public.appraisal_snapshot_build(a1, null)::text) = 0), false) then out := out || 'no question goes into a sealed copy; '; else bad := bad + 1; out := out || 'NO QUESTION GOES INTO A SEALED COPY IS WRONG; '; end if;
@@ -1666,6 +1718,18 @@ grant execute on function public.appraisal_changes_claim(uuid, text), public.cam
   perform set_config('request.jwt.claims', ann, true); execute 'set local role authenticated';
   begin perform public.vendor_campaign_read(pa); bad := bad + 1; out := out || 'A SELLER ONCE IT IS NO LONGER SHARED WAS ALLOWED; '; exception when others then out := out || 'a seller once it is no longer shared: refused; '; end;
   execute 'reset role';
+
+  -- with the jobs ahead of it: 092's kinds of event are still allowed, and 096's list of what goes with a removed file names a package
+  if coalesce(((select bool_and(position('''' || k || '''' in pg_get_constraintdef(kc.oid)) > 0) from pg_constraint kc, unnest(array['shared', 'share_stopped', 'change_asked', 'withdrawn', 'answer_changed', 'expiry_done']) k
+    where kc.conrelid = 'public.appraisal_events'::regclass and kc.conname = 'appraisal_events_kind_check')), false) then out := out || 'every kind of appraisal event is allowed, the sharing ones too; '; else bad := bad + 1; out := out || 'EVERY KIND OF APPRAISAL EVENT IS ALLOWED, THE SHARING ONES TOO IS WRONG; '; end if;
+  insert into public.properties (address) values ('RB 3 Rbcampaign Street, Rbvale') returning id into rid; perform public.timeline_start(rid, 'rb'); select id into tm from public.property_timelines where property_id = rid and closed_at is null;
+  j := public.property_goes_with(rid); if coalesce((position('marketing package' in j::text) = 0), false) then out := out || 'no package chosen: none on the list of what goes with a removed file; '; else bad := bad + 1; out := out || 'NO PACKAGE CHOSEN: NONE ON THE LIST OF WHAT GOES WITH A REMOVED FILE IS WRONG; '; end if;
+  perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
+  j2 := public.agent_campaign_package(tm, '{"pkg":"rb","items":{"rb_one":1}}', null);
+  execute 'reset role';
+  j2 := public.property_goes_with(rid); if coalesce((j2->'goes' @> '[{"key":"package","n":1,"text":"1 marketing package"}]' and j2->>'seen' <> j->>'seen' and public.property_remove_block(rid) = ''), false) then out := out || 'a chosen package is on the list, and the file can still be removed; '; else bad := bad + 1; out := out || 'A CHOSEN PACKAGE IS ON THE LIST, AND THE FILE CAN STILL BE REMOVED IS WRONG; '; end if;
+  perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated'; perform public.agent_campaign_share(tm, true); execute 'reset role';
+  if coalesce((public.property_remove_block(rid) <> ''), false) then out := out || 'a campaign that was shared keeps its file; '; else bad := bad + 1; out := out || 'A CAMPAIGN THAT WAS SHARED KEEPS ITS FILE IS WRONG; '; end if;
 
   raise exception 'ROLLBACK % wrong. %', bad, out;
 end $t$;

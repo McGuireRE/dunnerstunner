@@ -1,4 +1,4 @@
--- 086 (provisional number, not applied): "Your campaign" (CAMPAIGN-PAGE-PLAN.md, job 2c). Look 13.
+-- 098 (provisional number, not applied): "Your campaign" (CAMPAIGN-PAGE-PLAN.md, job 2c). Look 14. Goes on after 092, 095, 096 and 097.
 --
 -- One new table, and only for the calendar link (section 5 of the plan). Everything else is kept where the portal already keeps it:
 --   qa_answers.value.comment        a short comment beside an answer to a Your priorities question (up to 500 letters). ap_pri_answer
@@ -39,7 +39,7 @@
 --                               not a change.
 --   appraisal_event_mine (037)      a changed answer is not a vendor's own event to report either: the ten-minute email carries it.
 --   appraisal_doc_opens_due (051)   also names the people whose changed answers are due an email (same shape, so 052's job is untouched).
---   appraisal_snapshot_build (066)  seals look 13, and the closing panel's earlier standard button as the new one.
+--   appraisal_snapshot_build (091)  seals look 14, and the closing panel's earlier standard button as the new one.
 --   timeline_state (075)            leaves the six new columns of property_timelines out, so sharing or a package never spoils an Undo, and
 --                               names a step's or a stage's time round only where it has one, so what an "Offer fell over" kept before this
 --                               still matches.
@@ -50,6 +50,7 @@
 --                               for a new one. The timeline's Templates sheet uses it too and had the same fault.
 --   vendor_timelines_mine (073)     says whether the campaign is shared.
 --   agent_timelines_brief (073)     says when a calendar link changed because someone was taken off the file, for Tim's Home (Needs you).
+--   property_goes_with (096)        names a marketing package among what goes with a removed file.
 --
 -- Nothing signed or sealed changes: no agreement, signature, fingerprint or standing trigger, and no sent appraisal. Fees and prices: the
 -- seller's answer (campaign_seller_view) names what is in the package and never a price, a price band, or an extra whose name reads like one.
@@ -60,10 +61,10 @@ do $$ declare r record; begin
   for r in select * from (values
       ('ap_pri_answer', 'd77108c9162e4a41ad4c054403804405'), ('vendor_priorities_read', 'db16824ad70e1cfe15d4eb8d77e91513'),
       ('vendor_priorities_save', '85489d214f034c283c3af68995abc715'), ('appraisal_doc_opens_due', '49cc44f078962ddb6e103c003193f8f5'),
-      ('appraisal_snapshot_build', 'bb41358252ce784cfe3170b08ba02de8'), ('timeline_state', 'd6b7e7f80c16469ded7cd24f2051c308'),
+      ('appraisal_snapshot_build', '566f250dd45488fbfbb34c81e824d853'), ('timeline_state', 'd6b7e7f80c16469ded7cd24f2051c308'),
       ('vendor_timelines_mine', '42921ff229b3a422f09ad5c99fa2bc17'), ('appraisal_event_mine', 'a48ba832eb6ea3c7731dbb4cc39ce033'),
       ('timeline_json', 'afb28db423391e5ea15fed232ab68042'), ('timeline_segment_put', '036a0e8fd90945366b7292f891d6d8cc'),
-      ('agent_timelines_brief', '2d953c4ea4ef07fbbe603beccd1405ef')) v(fn, want) loop
+      ('agent_timelines_brief', '2d953c4ea4ef07fbbe603beccd1405ef'), ('property_goes_with', 'a6685643fd6b529e3dfb3c8811c4970a')) v(fn, want) loop
     if md5(pg_get_functiondef(('public.' || r.fn)::regproc)) is distinct from r.want then raise exception '% has changed since this was written, so nothing was applied', r.fn; end if;
   end loop;
 end $$;
@@ -91,7 +92,7 @@ drop trigger zz_campaign_keep_updated on public.appraisal_templates;
 drop trigger zz_campaign_keep_updated on public.appraisal_views;
 drop function public.zz_campaign_keep_updated();
 
--- 066's text, with the new look and the button
+-- 091's text, with the new look and the button
 create or replace function public.appraisal_snapshot_build(p_id uuid, p_extras jsonb default null) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare r public.appraisal_views; secs jsonb; flds jsonb; comps jsonb := '[]'::jsonb; photos jsonb := '{}'::jsonb; months jsonb := '[]'::jsonb;
@@ -153,8 +154,8 @@ begin
   select coalesce(jsonb_agg(case when s->>'type' = 'closer' and btrim(regexp_replace(coalesce(s->>'feeBlurb', ''), '\s+', ' ', 'g')) = public.ap_blurb_old()
       then jsonb_set(s, '{feeBlurb}', to_jsonb(public.ap_blurb_new())) else s end order by i), '[]'::jsonb) into secs
     from jsonb_array_elements(secs) with ordinality as e(s, i);
-  -- 086: the closing panel's button (Tim, 24 December 2026): one still holding the earlier standard words word for word takes the new ones;
-  -- Tim's own words are kept. A copy sealed before (look 12 or below) is never touched, and keeps its button and what it opens
+  -- 098: the closing panel's button (Tim, 24 December 2026): one still holding the earlier standard words word for word takes the new ones;
+  -- Tim's own words are kept. A copy sealed before (look 13 or below) is never touched, and keeps its button and what it opens
   select coalesce(jsonb_agg(case when s->>'type' = 'closer' and btrim(regexp_replace(coalesce(s->>'button', ''), '\s+', ' ', 'g')) = public.ap_closer_button_old()
       then jsonb_set(s, '{button}', to_jsonb(public.ap_closer_button_new())) else s end order by i), '[]'::jsonb) into secs
     from jsonb_array_elements(secs) with ordinality as e(s, i);
@@ -221,7 +222,7 @@ begin
     end if;
     -- another agency's advertisement is a quote: shown only when it passes both checks, otherwise left out and listed for Tim
     ad := null;
-    if btrim(c.ad_text) <> '' then
+    if not c.ad_hidden and btrim(c.ad_text) <> '' then   -- 091: a hidden advert is never sealed
       if public.appraisal_wording_problem(to_jsonb(c.ad_text)) <> '' then
         left_out := left_out || jsonb_build_object('what', 'advertisement', 'comp', c.address, 'why', public.appraisal_wording_problem(to_jsonb(c.ad_text)));
       elsif public.appraisal_contact_problem(c.ad_text) then
@@ -348,7 +349,7 @@ begin
     extras := extras || jsonb_build_object('site', site);
   end if;
 
-  return jsonb_build_object('content', jsonb_build_object('v', 1, 'look', 13, 'title', r.title, 'address', r.address, 'prepared_for', r.prepared_for, 'prepared_on', r.prepared_on,
+  return jsonb_build_object('content', jsonb_build_object('v', 1, 'look', 14, 'title', r.title, 'address', r.address, 'prepared_for', r.prepared_for, 'prepared_on', r.prepared_on,
       'kind', r.kind, 'sections', secs, 'fields', flds,
       'setup', jsonb_build_object('v', 1, 'market', coalesce(r.setup->>'market', '') = 'true', 'marketArea', coalesce(r.setup->>'marketArea', '')),
       'comps', comps, 'photos', photos, 'months', months, 'assets', assets, 'homePhotos', home, 'reviews', reviews) || extras,
@@ -370,7 +371,7 @@ begin
     begin perform (v->>'date')::date; o := o || jsonb_build_object('date', v->>'date'); exception when others then null; end;
   end if;
   if q->>'type' = 'tick' and v->'ticked' = 'true'::jsonb then o := o || jsonb_build_object('ticked', true); end if;
-  c := case when jsonb_typeof(v->'comment') = 'string' then btrim(v->>'comment') else '' end;   -- 086
+  c := case when jsonb_typeof(v->'comment') = 'string' then btrim(v->>'comment') else '' end;   -- 098
   if length(c) > 500 then raise exception 'Keep the comment under 500 characters'; end if;
   if c <> '' then o := o || jsonb_build_object('comment', c); end if;
   if not (o ? 'text' or o ? 'choice' or o ? 'date' or o ? 'ticked' or o ? 'comment') then return null; end if;
@@ -424,7 +425,8 @@ end $$;
 
 -- ── 3. A changed answer ────────────────────────────────────────────────────────
 alter table public.appraisal_events drop constraint appraisal_events_kind_check;
-alter table public.appraisal_events add constraint appraisal_events_kind_check check (kind in ('sent', 'opened', 'proceeded', 'plan_built', 'update_asked', 'expiry_done', 'answer_changed'));
+alter table public.appraisal_events add constraint appraisal_events_kind_check check (kind in ('sent', 'opened', 'proceeded', 'plan_built', 'update_asked', 'expiry_done',
+  'shared', 'share_stopped', 'change_asked', 'withdrawn', 'answer_changed'));
 
 -- when each answer was first given (the default is set after, so answers already there stay empty rather than read as new)
 alter table public.qa_answers add column first_at timestamptz;
@@ -1089,6 +1091,62 @@ begin
   update public.property_timelines set campaign_buyers_ok_at = case when p_on then clock_timestamp() end where id = t.id;
   return jsonb_build_object('ok', true);
 end $$;
+
+-- ── Removing a property file (096): its list of what goes names a marketing package too, and its mark notices one that changed. 096's text,
+-- with the three lines marked 098
+create or replace function public.property_goes_with(p_id uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare o jsonb := '[]'::jsonb; ids text := ''; n int; s text; nms jsonb; k int; g int; p public.properties;
+begin
+  select count(*), string_agg(f.id::text, ',' order by f.id) into n, s from public.first_visits f where f.property_id = p_id;
+  if n > 0 then o := o || jsonb_build_object('key', 'visits', 'n', n, 'text', n || case when n = 1 then ' First visit' else ' First visits' end); end if; ids := ids || '|v' || coalesce(s, '');
+  select count(*), string_agg(r.id::text, ',' order by r.id) into n, s from public.property_rooms r where r.property_id = p_id and r.archived_at is null and r.first_visit_id is null;
+  if n > 0 then o := o || jsonb_build_object('key', 'rooms', 'n', n, 'text', n || case when n = 1 then ' room' else ' rooms' end); end if; ids := ids || '|r' || coalesce(s, '');
+  select count(*), string_agg(v.id::text, ',' order by v.id) into n, s from public.appraisal_views v where v.property_id = p_id and v.status <> 'sent'
+     and not exists (select 1 from public.record_shelf x where x.kind = 'appraisal' and x.record_id = v.id and x.state = 'removed');
+  if n > 0 then o := o || jsonb_build_object('key', 'appraisals', 'n', n, 'text', n || case when n = 1 then ' draft appraisal' else ' draft appraisals' end); end if; ids := ids || '|a' || coalesce(s, '');
+  select count(*), string_agg(a.id::text, ',' order by a.id) into n, s from public.agreements a where a.property_id = p_id;
+  if n > 0 then o := o || jsonb_build_object('key', 'agreements', 'n', n, 'text', n || case when n = 1 then ' draft agreement' else ' draft agreements' end); end if; ids := ids || '|g' || coalesce(s, '');
+  select count(*), string_agg(l.id::text, ',' order by l.id) into n, s from public.prelistings l where l.property_id = p_id;
+  if n > 0 then o := o || jsonb_build_object('key', 'appointments', 'n', n, 'text', n || case when n = 1 then ' appointment' else ' appointments' end); end if; ids := ids || '|p' || coalesce(s, '');
+  select count(*), string_agg(i.id::text, ',' order by i.id) into n, s from public.property_inspections i where i.property_id = p_id;
+  if n > 0 then o := o || jsonb_build_object('key', 'checks', 'n', n, 'text', n || case when n = 1 then ' disclosures check' else ' disclosures checks' end); end if; ids := ids || '|i' || coalesce(s, '');
+  select count(*) filter (where public.buyer_plan_there(p_id)), max(b.version::text) || coalesce((select string_agg(q.id::text || coalesce(q.removed_at::text, ''), ',' order by q.id) from public.buyer_profiles q where q.property_id = p_id), '') into n, s from public.buyer_plans b where b.property_id = p_id;   -- 085
+  if n > 0 then o := o || jsonb_build_object('key', 'buyers', 'n', 1, 'text', '1 buyer plan'); end if; ids := ids || '|b' || coalesce(s, '');
+  select count(*), string_agg(t.id::text, ',' order by t.id) into n, s from public.timeline_steps t join public.property_timelines tl on tl.id = t.timeline_id where tl.property_id = p_id;
+  if n > 0 then o := o || jsonb_build_object('key', 'steps', 'n', n, 'text', n || case when n = 1 then ' timeline step' else ' timeline steps' end); end if; ids := ids || '|t' || coalesce(s, '');
+  -- 098: a marketing package chosen in Your campaign (once a campaign has been shared, its history keeps the file)
+  select count(*), string_agg(md5(tl.campaign_package::text), ',' order by tl.id) into n, s from public.property_timelines tl where tl.property_id = p_id and tl.campaign_package is not null;
+  if n > 0 then o := o || jsonb_build_object('key', 'package', 'n', 1, 'text', '1 marketing package'); end if; ids := ids || '|m' || coalesce(s, '');
+  select count(*) filter (where d.archived_at is null), string_agg(d.id::text || coalesce(d.archived_at::text, ''), ',' order by d.id),
+         coalesce(jsonb_agg(left(coalesce(nullif(btrim(d.title), ''), nullif(btrim(d.kind), ''), d.name), 120) order by d.created_at, d.id) filter (where d.archived_at is null), '[]'::jsonb)
+    into n, s, nms from public.property_documents d where d.property_id = p_id and d.kind is distinct from 'Photo';
+  if n > 0 then o := o || jsonb_build_object('key', 'documents', 'n', n, 'text', n || case when n = 1 then ' document you filed' else ' documents you filed' end, 'short', n || case when n = 1 then ' document' else ' documents' end, 'names', nms); end if;
+  ids := ids || '|d' || coalesce(s, '');
+  select count(*) filter (where d.archived_at is null), string_agg(d.id::text || coalesce(d.archived_at::text, ''), ',' order by d.id)
+    into n, s from public.property_documents d where d.property_id = p_id and d.kind = 'Photo';
+  if n > 0 then o := o || jsonb_build_object('key', 'photos', 'n', n, 'text', n || case when n = 1 then ' photo' else ' photos' end); end if; ids := ids || '|f' || coalesce(s, '');
+  -- the people named on it, with the email each could open it with, and what is recorded about the home
+  select count(*), string_agg(md5(concat_ws('~', y.id, y.role, y.legal_name, y.pref_name, y.email, y.phone)), ',' order by y.id),
+         coalesce(jsonb_agg(left(coalesce(nullif(btrim(y.legal_name), ''), nullif(btrim(y.pref_name), ''), 'No name') || case when btrim(y.email) <> '' then ' (' || btrim(y.email) || ')' else '' end, 160) order by y.position, y.id), '[]'::jsonb)
+    into n, s, nms from public.property_people y where y.property_id = p_id and y.role <> 'former';
+  if n > 0 then o := o || jsonb_build_object('key', 'people', 'n', n, 'text', n || case when n = 1 then ' person named on it' else ' people named on it' end, 'short', n || case when n = 1 then ' person' else ' people' end, 'names', nms); end if;
+  ids := ids || '|n' || coalesce(s, '');
+  select count(*), string_agg(y.id::text, ',' order by y.id) into n, s from public.qa_answers y where y.property_id = p_id;
+  if n > 0 then o := o || jsonb_build_object('key', 'answers', 'n', n, 'text', n || case when n = 1 then ' answer you filled in' else ' answers you filled in' end, 'short', n || case when n = 1 then ' answer' else ' answers' end); end if;
+  ids := ids || '|q' || coalesce(s, '');
+  select * into p from public.properties where id = p_id;
+  select count(*), string_agg(y.id::text, ',' order by y.id) into n, s from public.property_fact_values y where y.property_id = p_id;
+  if n > 0 or p.description <> '{}'::jsonb or p.found <> '{}'::jsonb or p.disclosures <> '{}'::jsonb or p.ownership <> '{}'::jsonb or btrim(concat_ws('', p.title_ref, p.legal_description, p.owners_on_title)) <> '' then
+    o := o || jsonb_build_object('key', 'facts', 'n', 1, 'text', 'What is recorded about the home', 'short', 'facts about the home'); end if;
+  ids := ids || '|h' || md5(concat_ws('~', s, p.description, p.found, p.disclosures, p.ownership, p.title_ref, p.legal_description, p.owners_on_title)) || '|l' || coalesce((select string_agg(l.id::text || l.status, ',' order by l.id) from public.leads l where l.property_id = p_id), '');
+  -- what stays: touches are never on the list (Tim's diary rule), and a goal keeps its own page
+  select count(distinct x.communication_id) into k from public.crm_communication_links x where x.property_id = p_id or x.lead_id in (select l.id from public.leads l where l.property_id = p_id);
+  select count(*) into g from public.leads l where l.property_id = p_id and l.status = 'open';
+  select count(*) into n from public.area_reports r where r.property_id = p_id and r.status in ('ready', 'sent');   -- 086: made already, with a link that opens
+  return jsonb_build_object('goes', o, 'touches', k, 'goals', g, 'reports', n, 'seen', md5(ids));
+end $$;
+revoke all on function public.property_goes_with(uuid) from public, anon, authenticated;
 
 -- what a seller may see of the campaign: the timeline's own answer (timeline_seller_view: nothing hidden, no note, no comment), the photo
 -- shot list from the buyers chosen in this round, and what is in the package: which one, how many of each item, and the extras by name.

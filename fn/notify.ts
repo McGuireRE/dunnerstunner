@@ -36,8 +36,15 @@ const appraisalNotify = makeAppraisalNotify({
   },
   claimDocOpens: async (sid, email) => { const { data, error } = await admin().rpc("appraisal_doc_opens_claim", { p_snapshot: sid, p_actor: email }); return error ? null : data || null; },
   dueDocOpens: async () => { const { data, error } = await admin().rpc("appraisal_doc_opens_due"); return error || !Array.isArray(data) ? [] : data; },
-  // 086: a seller's changed answers, taken once when due
+  // 098: a seller's changed answers, taken once when due
   claimChanges: async (sid, email) => { const { data, error } = await admin().rpc("appraisal_changes_claim", { p_snapshot: sid, p_actor: email }); return error ? null : data || null; },
+  // 092: the sharing emails: the person's own token says which are theirs; the service role claims one and records how it went
+  shareMailMine: async (authorization, id) => {
+    const uc = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: authorization } } });
+    const { data, error } = await uc.rpc("share_mail_mine", { p_id: id }); return !error && data === true;
+  },
+  takeShareMail: async (id) => { const { data, error } = await admin().rpc("share_mail_take", { p_id: id }); return error ? null : data || null; },
+  finishShareMail: async (id, ok, error) => { const r = await admin().rpc("share_mail_done", { p_id: id, p_ok: ok, p_error: error }); return !r.error && r.data === true; },
   // 052: the five-minute cron job's secret, read by the service role only
   cronSecret: async () => { const { data, error } = await admin().rpc("appraisal_cron_secret"); return error ? "" : String(data || ""); },
 });

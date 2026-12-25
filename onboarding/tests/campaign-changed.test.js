@@ -1,4 +1,4 @@
-// A seller changes answers Tim already had (086, CAMPAIGN-PAGE-PLAN.md section 1), against the mock database, invented data only: his Needs you
+// A seller changes answers Tim already had (098, CAMPAIGN-PAGE-PLAN.md section 1), against the mock database, invented data only: his Needs you
 // line names the questions and never the answers, one line for each person; the email goes once, ten minutes after the first change, to him only;
 // Done clears it; the appraisal's own history says it too. Nothing is sent: the mock writes what would have gone (localStorage apMail).
 const K = require('./campaign-seed.js'); const { AV, P1, TIM, OWNER, CO, PB, OB, wait, db, edit, signIn, has, text } = K; const out = {}; let X;

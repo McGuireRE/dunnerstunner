@@ -1,21 +1,20 @@
--- A local PostgreSQL stand-in addition for migration 086's rollback test (tests/campaign-rollback.js). LOCAL PostgreSQL ONLY, NEVER the live
--- project (live has all of this already). Chain: tests/buyer-development-standin.sql's (to 075, then that file), then 085 as a real
--- migration, then this file, then the block.
--- The chain leaves out the appraisal side that 086 reads or replaces. Every statement here is copied word for word from its migration (the
--- file is named above each): the appraisal's events, comparables, media and assets, Your priorities (050 and 053), the document-open emails
--- (051) and appraisal_snapshot_build (066). 086 checks each function it replaces against the live one's fingerprint (md5 of
--- pg_get_functiondef, read with a SELECT on 24 December 2026), and this file gives the same ones.
--- Build: psql -v ON_ERROR_STOP=1 -f this file.
+-- A local PostgreSQL stand-in addition for migration 098's rollback test (tests/campaign-rollback.js). LOCAL PostgreSQL ONLY, NEVER the live
+-- project (live has all of this already). tests/campaign-build.sh puts it in its place in the chain and builds the copy the test runs on.
+-- The people side of the chain leaves out the appraisal side that 098 reads or replaces. Every statement here is copied word for word from
+-- its migration (the file is named above each), but for "if not exists" and "or replace", because tests/data-care-2-standin.sql has some of
+-- it already: the appraisal's events, comparables, media and assets, Your priorities (050 and 053), the document-open emails (051) and
+-- appraisal_snapshot_build (066, which 089 and 091 then replace). 098 checks each function it replaces against its fingerprint (md5 of
+-- pg_get_functiondef: the live one's, read with a SELECT on 24 December 2026, or its newest migration's), and this chain gives the same ones.
 
 -- from 037_appraisal_send.sql
-create table public.appraisal_versions (
+create table if not exists public.appraisal_versions (
   appraisal_id uuid primary key references public.appraisal_views(id) on delete cascade,
   previous_id uuid not null references public.appraisal_views(id),
   chain_id uuid not null references public.appraisal_views(id),
   made_by text not null default coalesce(auth.jwt()->>'email', ''),
   made_at timestamptz not null default now()
 );
-create table public.appraisal_events (
+create table if not exists public.appraisal_events (
   id bigint generated always as identity primary key,
   snapshot_id uuid not null references public.appraisal_snapshots(id),
   chain_id uuid not null references public.appraisal_views(id),
@@ -30,13 +29,13 @@ create table public.appraisal_events (
 );
 
 -- from 037_appraisal_send.sql
-create index appraisal_events_chain_idx on public.appraisal_events (chain_id, at);
-create index appraisal_events_open_idx on public.appraisal_events (at) where seen_at is null;
-create unique index appraisal_events_opened_once on public.appraisal_events (snapshot_id, actor) where kind = 'opened';
-create unique index appraisal_events_plan_once on public.appraisal_events (snapshot_id, actor) where kind = 'plan_built';
-create unique index appraisal_events_proceeded_once on public.appraisal_events (chain_id, actor) where kind = 'proceeded';
-create unique index appraisal_events_update_once on public.appraisal_events (snapshot_id, actor) where kind = 'update_asked';
-create unique index appraisal_events_expiry_once on public.appraisal_events (snapshot_id) where kind = 'expiry_done';
+create index if not exists appraisal_events_chain_idx on public.appraisal_events (chain_id, at);
+create index if not exists appraisal_events_open_idx on public.appraisal_events (at) where seen_at is null;
+create unique index if not exists appraisal_events_opened_once on public.appraisal_events (snapshot_id, actor) where kind = 'opened';
+create unique index if not exists appraisal_events_plan_once on public.appraisal_events (snapshot_id, actor) where kind = 'plan_built';
+create unique index if not exists appraisal_events_proceeded_once on public.appraisal_events (chain_id, actor) where kind = 'proceeded';
+create unique index if not exists appraisal_events_update_once on public.appraisal_events (snapshot_id, actor) where kind = 'update_asked';
+create unique index if not exists appraisal_events_expiry_once on public.appraisal_events (snapshot_id) where kind = 'expiry_done';
 
 -- from 037_appraisal_send.sql
 create or replace function public.guard_appraisal_event() returns trigger
@@ -52,12 +51,13 @@ begin
 end $$;
 
 -- from 037_appraisal_send.sql
-create trigger appraisal_events_guard before update or delete on public.appraisal_events for each row execute function public.guard_appraisal_event();
+create or replace trigger appraisal_events_guard before update or delete on public.appraisal_events for each row execute function public.guard_appraisal_event();
 
 -- from 037_appraisal_send.sql
 alter table public.appraisal_events enable row level security;
 
 -- from 037_appraisal_send.sql
+drop policy if exists appraisal_events_agent_read on public.appraisal_events;
 create policy appraisal_events_agent_read on public.appraisal_events for select to authenticated using (public.is_agent());
 
 -- from 037_appraisal_send.sql
@@ -120,7 +120,7 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 -- from 034_appraisal_comps.sql
-create table public.appraisal_comps (
+create table if not exists public.appraisal_comps (
   id uuid primary key default gen_random_uuid(),
   appraisal_id uuid not null references public.appraisal_views(id) on delete cascade,
   position integer not null default 0,
@@ -155,7 +155,7 @@ create table public.appraisal_comps (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
-create table public.appraisal_media (
+create table if not exists public.appraisal_media (
   id uuid primary key default gen_random_uuid(),
   appraisal_id uuid not null references public.appraisal_views(id) on delete cascade,
   comp_id uuid references public.appraisal_comps(id) on delete cascade,
@@ -172,7 +172,7 @@ create table public.appraisal_media (
   created_by text not null default coalesce(auth.jwt()->>'email', ''),
   created_at timestamptz not null default now()
 );
-create table public.market_months (
+create table if not exists public.market_months (
   id uuid primary key default gen_random_uuid(),
   area text not null check (length(btrim(area)) between 1 and 100),
   month date not null check (extract(day from month) = 1),
@@ -192,7 +192,7 @@ create table public.market_months (
 );
 
 -- from 036_appraisal_home.sql
-create table public.appraisal_assets (
+create table if not exists public.appraisal_assets (
   id uuid primary key default gen_random_uuid(),
   appraisal_id uuid not null references public.appraisal_views(id) on delete cascade,
   role text not null check (role in ('header', 'intro')),
@@ -213,30 +213,30 @@ create table public.appraisal_assets (
 );
 
 -- from 035_appraisal_reports_photos.sql
-alter table public.appraisal_media add column page_url text check (page_url is null or (page_url ~ '^https?://[^[:space:]]+$' and length(page_url) <= 1000));
+alter table public.appraisal_media add column if not exists page_url text check (page_url is null or (page_url ~ '^https?://[^[:space:]]+$' and length(page_url) <= 1000));
 
 -- from 042_living_areas.sql
-alter table public.appraisal_comps add column living_areas smallint constraint appraisal_comps_living_areas_check check (living_areas between 0 and 9);
+alter table public.appraisal_comps add column if not exists living_areas smallint constraint appraisal_comps_living_areas_check check (living_areas between 0 and 9);
 
 -- from 054_sales_library.sql
-alter table public.appraisal_comps add column sale_id uuid references public.market_sales(id) on delete set null;
+alter table public.appraisal_comps add column if not exists sale_id uuid references public.market_sales(id) on delete set null;
 
 -- from 065_for_sale_homes.sql
-alter table public.appraisal_comps add column days_on_market integer check (days_on_market between 0 and 3650);
+alter table public.appraisal_comps add column if not exists days_on_market integer check (days_on_market between 0 and 3650);
 
 -- from 066_compare_scale.sql
-alter table public.appraisal_comps add column compare_step smallint constraint appraisal_comps_compare_step_check check (compare_step between -3 and 3);
-alter table public.appraisal_comps add column compare_lifted text[] not null default '{}'
+alter table public.appraisal_comps add column if not exists compare_step smallint constraint appraisal_comps_compare_step_check check (compare_step between -3 and 3);
+alter table public.appraisal_comps add column if not exists compare_lifted text[] not null default '{}'
   constraint appraisal_comps_compare_lifted_check check (cardinality(compare_lifted) <= 24 and length(array_to_string(compare_lifted, '')) <= 2000);
-alter table public.appraisal_comps add column compare_held text[] not null default '{}'
+alter table public.appraisal_comps add column if not exists compare_held text[] not null default '{}'
   constraint appraisal_comps_compare_held_check check (cardinality(compare_held) <= 24 and length(array_to_string(compare_held, '')) <= 2000);
 
 -- from 067_for_sale_library.sql
-alter table public.appraisal_comps add column for_sale_id uuid references public.for_sale_homes(id) on delete set null;
-alter table public.appraisal_comps add column sold_seen_at timestamptz;
+alter table public.appraisal_comps add column if not exists for_sale_id uuid references public.for_sale_homes(id) on delete set null;
+alter table public.appraisal_comps add column if not exists sold_seen_at timestamptz;
 
 -- from 048_appraisal_templates.sql
-create table public.appraisal_templates (
+create table if not exists public.appraisal_templates (
   id uuid primary key default gen_random_uuid(),
   name text not null check (length(btrim(name)) between 1 and 80),
   suburbs text[] not null default '{}'::text[] check (cardinality(suburbs) <= 40),
@@ -381,10 +381,11 @@ $$;
 
 -- from 050_your_priorities.sql
 alter table public.qa_answers drop constraint qa_answers_source_check;
+alter table public.qa_answers drop constraint if exists qa_answers_source_check;
 alter table public.qa_answers add constraint qa_answers_source_check check (source in ('appointment_confirmation', 'first_visit', 'questionnaire', 'quiet_list_seller_form', 'quiet_list_listing', 'seller_profile', 'tim', 'appraisal_priorities'));
 
 -- from 050_your_priorities.sql
-create table public.appraisal_priorities (
+create table if not exists public.appraisal_priorities (
   id uuid primary key default gen_random_uuid(),
   chain_id uuid not null references public.appraisal_views(id),
   property_id uuid not null references public.properties(id),
@@ -405,20 +406,22 @@ create table public.appraisal_priorities (
 );
 
 -- from 050_your_priorities.sql
-create index appraisal_priorities_property_idx on public.appraisal_priorities (property_id);
-create index appraisal_priorities_needs_idx on public.appraisal_priorities (finished_at) where seen_at is null;
+create index if not exists appraisal_priorities_property_idx on public.appraisal_priorities (property_id);
+create index if not exists appraisal_priorities_needs_idx on public.appraisal_priorities (finished_at) where seen_at is null;
 
 -- from 050_your_priorities.sql
 alter table public.appraisal_priorities enable row level security;
 
 -- from 050_your_priorities.sql
+drop policy if exists appraisal_priorities_agent_read on public.appraisal_priorities;
 create policy appraisal_priorities_agent_read on public.appraisal_priorities for select to authenticated using (public.is_agent());
 
 -- from 053_softer_blurb_in_person.sql
-alter table public.appraisal_priorities add column together boolean not null default false;
-alter table public.appraisal_priorities add column members text[] not null default '{}'::text[];
-alter table public.appraisal_priorities add column with_tim_at timestamptz;
-alter table public.appraisal_priorities add column with_tim_by text;
+alter table public.appraisal_priorities add column if not exists together boolean not null default false;
+alter table public.appraisal_priorities add column if not exists members text[] not null default '{}'::text[];
+alter table public.appraisal_priorities add column if not exists with_tim_at timestamptz;
+alter table public.appraisal_priorities add column if not exists with_tim_by text;
+alter table public.appraisal_priorities drop constraint if exists appraisal_priorities_together_ck;
 alter table public.appraisal_priorities add constraint appraisal_priorities_together_ck
   check (together = (email like 'together:%') and (together or cardinality(members) = 0) and (not together or cardinality(members) between 1 and 20) and cardinality(members) <= 20);
 
@@ -432,7 +435,7 @@ begin
 end $$;
 
 -- from 053_softer_blurb_in_person.sql
-create trigger appraisal_priorities_members_kept before update on public.appraisal_priorities for each row execute function public.guard_pri_members();
+create or replace trigger appraisal_priorities_members_kept before update on public.appraisal_priorities for each row execute function public.guard_pri_members();
 
 -- from 050_your_priorities.sql
 create or replace function public.ap_pri_for(p_appraisal uuid) returns jsonb
@@ -492,10 +495,12 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 -- from 050_your_priorities.sql
+drop policy if exists qa_answers_priorities_own on public.qa_answers;
 create policy qa_answers_priorities_own on public.qa_answers as restrictive for select to authenticated
   using (public.is_agent() or source <> 'appraisal_priorities' or public.qa_priorities_mine(source_ref));
 
 -- from 053_softer_blurb_in_person.sql
+drop policy if exists qa_answers_priorities_shared on public.qa_answers;
 create policy qa_answers_priorities_shared on public.qa_answers for select to authenticated
   using (source = 'appraisal_priorities' and by_vendor and public.qa_priorities_mine(source_ref));
 
@@ -712,7 +717,7 @@ begin
 end $$;
 
 -- from 049_key_documents.sql
-create table public.appraisal_doc_opens (
+create table if not exists public.appraisal_doc_opens (
   id bigint generated always as identity primary key,
   snapshot_id uuid not null references public.appraisal_snapshots(id),
   chain_id uuid not null references public.appraisal_views(id),
@@ -724,7 +729,7 @@ create table public.appraisal_doc_opens (
 );
 
 -- from 051_standard_documents.sql
-create table public.appraisal_doc_mail (
+create table if not exists public.appraisal_doc_mail (
   id bigint generated always as identity primary key,
   snapshot_id uuid not null references public.appraisal_snapshots(id),
   actor text not null check (length(actor) between 3 and 254),
@@ -1120,7 +1125,7 @@ grant execute on function public.appraisal_doc_opens_due() to service_role;
 
 -- 037's, copied word for word
 -- the notify function asks, with the caller's own token, whether this event is theirs to report (a vendor's own event, not yet told)
-create function public.appraisal_event_mine(p_event bigint) returns boolean
+create or replace function public.appraisal_event_mine(p_event bigint) returns boolean
 language sql stable security definer set search_path = public as $$
   select auth.uid() is not null and exists (select 1 from public.appraisal_events e where e.id = p_event and e.kind <> 'sent' and e.notified_at is null
     and e.actor = lower(coalesce(auth.jwt()->>'email', '')))
@@ -1129,5 +1134,8 @@ revoke all on function public.appraisal_event_mine(bigint) from public, anon;
 grant execute on function public.appraisal_event_mine(bigint) to authenticated;
 
 -- live's own (032, 048): every change moves updated_at
-create trigger appraisal_views_touch before update on public.appraisal_views for each row execute function public.touch_updated();
-create trigger appraisal_templates_touch before update on public.appraisal_templates for each row execute function public.touch_updated();
+create or replace trigger appraisal_views_touch before update on public.appraisal_views for each row execute function public.touch_updated();
+create or replace trigger appraisal_templates_touch before update on public.appraisal_templates for each row execute function public.touch_updated();
+
+-- from 037_appraisal_send.sql
+create or replace trigger appraisal_versions_kept before update or delete on public.appraisal_versions for each row execute function public.guard_appraisal_kept();

@@ -1,4 +1,4 @@
-// The campaign-calendar edge function's request handling (fn/campaign_calendar.ts is the deployed entry; migration 086). Tested by
+// The campaign-calendar edge function's request handling (fn/campaign_calendar.ts is the deployed entry; migration 098). Tested by
 // onboarding/tests/campaign-calendar-fn.test.js with fakes.
 //
 //   GET or HEAD /campaign-calendar/<key>.ics    the seller's own timeline as a calendar, to be added once by its link

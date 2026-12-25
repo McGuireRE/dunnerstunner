@@ -1,4 +1,4 @@
-// The seller's own view of Your campaign (086, CAMPAIGN-PAGE-PLAN.md section 4), against the mock database, invented data only.
+// The seller's own view of Your campaign (098, CAMPAIGN-PAGE-PLAN.md section 4), against the mock database, invented data only.
 // A. Not shared: their link says so and nothing leaks, not even from the function itself. B. Shared: the Programme and the Calendar, from the link,
 //    from their own list and from the appraisal's closing button. C. Never a price, a note, a hidden step or stage, a buyer, a reading, someone
 //    else's comment, or a fee, in the page or in what the function sends. D. A comment on any line reaches Tim. E. Print. F. Stop sharing.

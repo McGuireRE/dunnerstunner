@@ -1,4 +1,4 @@
--- Rollback test for the Your campaign migration (086). Run with onboarding/tests/campaign-rollback.js, which puts the whole migration
+-- Rollback test for the Your campaign migration (098). Run with onboarding/tests/campaign-rollback.js, which puts the whole migration
 -- inside the block (so one statement applies it, runs the checks and then raises, which undoes it all) and expands the two shorthands:
 -- CHECK (condition, label) and REFUSED (statement, label). Nothing is kept.
 -- Lower case reads as expected; a line in CAPITALS means a value was wrong or something that should have been refused was allowed; the
@@ -13,7 +13,7 @@ declare out text := ''; bad int := 0; j jsonb; j2 jsonb; n int; x text; rid uuid
   ann text := '{"email":"rb-ann@example.com","sub":"44444444-4444-4444-4444-444444444411","role":"authenticated"}';
   bea text := '{"email":"rb-bea@example.com","sub":"44444444-4444-4444-4444-444444444412","role":"authenticated"}';
   stranger text := '{"email":"rb-cp-stranger@example.com","sub":"44444444-4444-4444-4444-444444444413","role":"authenticated"}';
-  replaced constant text[] := array['ap_pri_answer', 'vendor_priorities_read', 'vendor_priorities_save', 'appraisal_doc_opens_due', 'appraisal_snapshot_build', 'timeline_state', 'vendor_timelines_mine', 'appraisal_event_mine', 'timeline_json', 'timeline_segment_put', 'agent_timelines_brief'];
+  replaced constant text[] := array['ap_pri_answer', 'vendor_priorities_read', 'vendor_priorities_save', 'appraisal_doc_opens_due', 'appraisal_snapshot_build', 'timeline_state', 'vendor_timelines_mine', 'appraisal_event_mine', 'timeline_json', 'timeline_segment_put', 'agent_timelines_brief', 'property_goes_with'];
   added constant text[] := array['ap_closer_button_old', 'ap_closer_button_new', 'ap_pri_shared', 'ap_pri_places', 'appraisal_changes_claim', 'agent_timeline_template_part', 'agent_campaign_part', 'agent_campaign_package', 'agent_campaign_share', 'agent_campaign_show', 'campaign_seller_view', 'vendor_campaign_read', 'agent_campaign_calendar_new', 'campaign_calendar_read',
     'timeline_segment_steps', 'agent_campaign_part_undo', 'campaign_extra_priced', 'campaign_extras_held', 'agent_campaign_calendar_told', 'campaign_person_off', 'campaign_buyers_before', 'agent_campaign_buyers_ok', 'campaign_same_or_slip',
     'campaign_same_owner', 'timeline_on_market', 'timeline_round_moved', 'timeline_round_dates', 'timeline_round_day', 'timeline_round_open'];
@@ -36,7 +36,7 @@ begin
     (pb, 'Rb two', 'RB 2 Rbcampaign Street, Rbvale', 'draft', '{"v":1,"closer":{"button":"Rb my own words"}}', '[{"type":"closer","button":"Rb my own words"}]') returning id into a2;
   insert into public.appraisal_views (property_id, title, address, status, setup, sections) values
     (pa, 'Rb sent', 'RB 1 Rbcampaign Street, Rbvale', 'draft', jsonb_build_object('v', 1, 'closer', jsonb_build_object('button', old_btn)), jsonb_build_array(jsonb_build_object('type', 'closer', 'button', old_btn))) returning id into a3;
-  update public.appraisal_views set status = 'sent' where id = a3;
+  perform set_config('app.appraisal_send', 'on', true); update public.appraisal_views set status = 'sent' where id = a3; perform set_config('app.appraisal_send', '', true);   -- as Send does it (037's guard)
   insert into public.appraisal_templates (updated_at, name, setup) values (now() - interval '3 days', 'Rb template', jsonb_build_object('v', 1, 'closer', jsonb_build_object('button', old_btn)));
   create temp table rb_when on commit drop as select id, updated_at from public.appraisal_views; create temp table rb_when_t on commit drop as select id, updated_at from public.appraisal_templates;
   insert into public.appraisal_snapshots (appraisal_id, chain_id, property_id, version, content, recipients, sent_by, seal_sha256, sent_at, sealed_at)
@@ -46,13 +46,13 @@ begin
   select id into t from public.property_timelines where property_id = pa and closed_at is null;
   if t is null then t := public.timeline_start(pa, 'rb'); end if;
   build_before := public.appraisal_snapshot_build(a2, null);
-  -- two homes from before 086: one withdrawn twenty days ago, one tapped forward and put back the same day
+  -- two homes from before 098: one withdrawn twenty days ago, one tapped forward and put back the same day
   insert into public.properties (address) values ('RB 4 Rbcampaign Street, Rbvale') returning id into pc; tw := public.timeline_start(pc, 'rb');
   insert into public.property_events (property_id, at, actor, kind, detail) values (pc, now() - interval '30 days', 'rb', 'timeline_stage', jsonb_build_object('timeline', tw, 'from', 4, 'to', 5, 'direction', 'forward')), (pc, now() - interval '20 days', 'rb', 'timeline_stage', jsonb_build_object('timeline', tw, 'from', 5, 'to', 4, 'direction', 'back'));
   insert into public.timeline_steps (timeline_id, stage, title, segment, done_at, created_at) values (tw, 5, 'Rb live', 'rb_seg', now() - interval '29 days', now() - interval '40 days'), (tw, 5, 'Rb live', 'rb_seg', null, now() - interval '5 days'); update public.property_timelines set stage = 4 where id = tw;
   insert into public.properties (address) values ('RB 5 Rbcampaign Street, Rbvale') returning id into pc; tm := public.timeline_start(pc, 'rb');
   insert into public.property_events (property_id, at, actor, kind, detail) values (pc, now() - interval '20 days', 'rb', 'timeline_stage', jsonb_build_object('timeline', tm, 'from', 4, 'to', 5, 'direction', 'forward')), (pc, now() - interval '20 days' + interval '1 second', 'rb', 'timeline_stage', jsonb_build_object('timeline', tm, 'from', 5, 'to', 4, 'direction', 'back'));
-  -- and homes from before 086 with a template of theirs on. An offer that didn't go on, moved back the ordinary way (seven kinds); one withdrawn and relisted
+  -- and homes from before 098 with a template of theirs on. An offer that didn't go on, moved back the ordinary way (seven kinds); one withdrawn and relisted
   -- with its template left on and steps ticked since; and one where an offer fell over since the move back, by its own button. st: where it is now
   create temp table rb_old (what text, k text, st int, moves text, want text, id uuid) on commit drop;
   insert into rb_old values
@@ -85,7 +85,7 @@ begin
   select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into ev_before from public.appraisal_events q;
   select md5(coalesce(string_agg(public.timeline_state(q.id)::text, '|' order by q.id), '')) into st_before from public.property_timelines q;
 
-  -- ── apply 086 ──
+  -- ── apply 098 ──
   execute $mig$__MIGRATION__$mig$;
 
   -- 1. nothing that was there changed
@@ -111,18 +111,18 @@ begin
       perform public.agent_timeline_segment(c.id, c.k, false); perform public.agent_timeline_segment(c.id, c.k, true); perform public.agent_timeline_segment(c.id, c.k, false); perform public.agent_timeline_segment(c.id, c.k, true);
       select 'ticked ' || string_agg(z.ct::text, ' ' order by z.position) into x from (select position, count(*) ct from public.timeline_steps where timeline_id = c.id group by position) z; raise exception 'undo';
     exception when others then if sqlerrm <> 'undo' then x := sqlerrm; end if; end;
-    if x = c.want then out := out || 'before 086, ' || c.what || ': ' || x || '; '; else bad := bad + 1; out := out || upper('before 086, ' || c.what) || ' IS WRONG (' || x || '); '; end if;
+    if x = c.want then out := out || 'before 098, ' || c.what || ': ' || x || '; '; else bad := bad + 1; out := out || upper('before 098, ' || c.what) || ' IS WRONG (' || x || '); '; end if;
   end loop;
   CHECK((select count(*) from public.property_timelines where campaign_shared_at is not null or campaign_package is not null) = 0, 'nothing shared and no package made for any home');
   CHECK(not exists (select 1 from public.appraisal_views v join rb_when w using (id) where v.updated_at is distinct from w.updated_at) and not exists (select 1 from public.appraisal_templates v join rb_when_t w using (id) where v.updated_at is distinct from w.updated_at) and (select updated_at < now() - interval '2 days' from public.appraisal_views where id = a1) and (select updated_at < now() - interval '2 days' and setup->'closer'->>'button' = 'Let''s plan your campaign' from public.appraisal_templates where name = 'Rb template'), 'when he last changed each appraisal and template stays');
   CHECK((select count(*) from public.timeline_templates where updated_by = 'your campaign') = 11, 'eleven templates added');
   begin perform public.timeline_template_check('segment', to_jsonb(g)) from public.timeline_templates g where g.updated_by = 'your campaign'; exception when others then bad := bad + 1; out := out || 'A NEW TEMPLATE IS NOT RIGHT; '; end;
 
-  -- 2. the button: the standard words take the new ones, his own stay, and a new copy is sealed with look 13
+  -- 2. the button: the standard words take the new ones, his own stay, and a new copy is sealed with look 14
   CHECK((select setup->'closer'->>'button' = 'Let''s plan your campaign' and sections->1->>'button' = 'Let''s plan your campaign' and sections->1->>'heading' = 'Rb heading' from public.appraisal_views where id = a1), 'an unsent appraisal takes the new button');
   CHECK((select setup->'closer'->>'button' = 'Rb my own words' from public.appraisal_views where id = a2), 'his own button stays');
   j := public.appraisal_snapshot_build(a2, null);
-  CHECK((build_before->'content'->>'look') = '12' and (j->'content'->>'look') = '13' and jsonb_set(j, '{content,look}', '12') = build_before, 'only the look number changes on a copy with his own button');
+  CHECK((build_before->'content'->>'look') = '13' and (j->'content'->>'look') = '14' and jsonb_set(j, '{content,look}', '13') = build_before, 'only the look number changes on a copy with his own button');
   update public.appraisal_views set sections = jsonb_build_array(jsonb_build_object('type', 'closer', 'button', '  You''re my preferred agent,  let''s talk ')) where id = a1;
   CHECK((select x1->>'button' from jsonb_array_elements(public.appraisal_snapshot_build(a1, null)->'content'->'sections') x1 where x1->>'type' = 'closer') = 'Let''s plan your campaign', 'the old standard button is sealed as the new one');
   CHECK(position('pri_' in public.appraisal_snapshot_build(a1, null)::text) = 0, 'no question goes into a sealed copy');
@@ -757,6 +757,18 @@ begin
   perform set_config('request.jwt.claims', ann, true); execute 'set local role authenticated';
   REFUSED(perform public.vendor_campaign_read(pa), 'a seller once it is no longer shared');
   execute 'reset role';
+
+  -- with the jobs ahead of it: 092's kinds of event are still allowed, and 096's list of what goes with a removed file names a package
+  CHECK((select bool_and(position('''' || k || '''' in pg_get_constraintdef(kc.oid)) > 0) from pg_constraint kc, unnest(array['shared', 'share_stopped', 'change_asked', 'withdrawn', 'answer_changed', 'expiry_done']) k
+    where kc.conrelid = 'public.appraisal_events'::regclass and kc.conname = 'appraisal_events_kind_check'), 'every kind of appraisal event is allowed, the sharing ones too');
+  insert into public.properties (address) values ('RB 3 Rbcampaign Street, Rbvale') returning id into rid; perform public.timeline_start(rid, 'rb'); select id into tm from public.property_timelines where property_id = rid and closed_at is null;
+  j := public.property_goes_with(rid); CHECK(position('marketing package' in j::text) = 0, 'no package chosen: none on the list of what goes with a removed file');
+  perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
+  j2 := public.agent_campaign_package(tm, '{"pkg":"rb","items":{"rb_one":1}}', null);
+  execute 'reset role';
+  j2 := public.property_goes_with(rid); CHECK(j2->'goes' @> '[{"key":"package","n":1,"text":"1 marketing package"}]' and j2->>'seen' <> j->>'seen' and public.property_remove_block(rid) = '', 'a chosen package is on the list, and the file can still be removed');
+  perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated'; perform public.agent_campaign_share(tm, true); execute 'reset role';
+  CHECK(public.property_remove_block(rid) <> '', 'a campaign that was shared keeps its file');
 
   raise exception 'ROLLBACK % wrong. %', bad, out;
 end $t$;

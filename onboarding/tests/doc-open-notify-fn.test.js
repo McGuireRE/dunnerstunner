@@ -60,7 +60,7 @@ const path = require('path');
   expect(r.status === 200 && r.body.sent === 1 && sent.length === before + 1 && sent[before].to === 'tim-test@example.com', 'cron with the secret sends the due batch to Tim: ' + JSON.stringify(r.body));
   r = await call({ type: 'ap_doc_sweep', mode: 'cron', secret: kept }); expect(r.body.sent === 0 && sent.length === before + 1, 'cron never sends a batch twice');
   r = await call({ type: 'ap_doc_sweep' }, 'Bearer tim'); expect(r.body.sent === 0 && sent.length === before + 1, 'nor does Tim\'s Home after the cron job sent it');
-  // 086: the same call carries a seller's changed answers: claimed once, one email to Tim, the questions and never an answer
+  // 098: the same call carries a seller's changed answers: claimed once, one email to Tim, the questions and never an answer
   { const n0 = sent.length, took = [], C = { questions: ['When would you like to be sold?', 'Are you ready to start now?'], address: 'RB 6 Library Lane, Rbvale', appraisal_id: AID, version: 1, who: 'Robin Rbowner', email: 'rb-owner@example.com' };
     deps.dueDocOpens = async () => [{ snapshot_id: SID3, actor: 'rb-owner@example.com' }]; deps.claimDocOpens = async () => null; deps.claimChanges = async (sid, em) => { if (took.length) return null; took.push([sid, em]); return C; };
     r = await call({ type: 'ap_doc_sweep' }, 'Bearer owner'); expect(r.status === 403 && !took.length, 'changed answers: never on a seller\'s own say');

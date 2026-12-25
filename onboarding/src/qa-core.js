@@ -8,7 +8,7 @@
      counts  which corner of Tim's triangle it can suggest: time, motivation, price or none. For a choice question that counts toward a
              corner, the first choice is the one that meets it.
      key     stable: an answer stays attached when the wording changes; Tim's own questions get pri_c_xxxxxxxx.
-   An answer: { q (the wording they saw), type, text, choice, date, ticked, comment (a short one beside it, 086), confirmed (a suggestion they confirmed as it was), from_suggestion
+   An answer: { q (the wording they saw), type, text, choice, date, ticked, comment (a short one beside it, 098), confirmed (a suggestion they confirmed as it was), from_suggestion
    (one they changed) }. Hard rules (Tim, 4 November 2026): never a preset name of an agent or agency, never a list of possible concerns,
    so "who would you most like to work with" is open text only; the wording is collaborative; nothing a vendor sees says or hints that
    their answers decide anything about fees. */
@@ -85,7 +85,7 @@
   const answerWords = a => !a ? '' : [a.choice, a.date ? longDay(a.date) : '', a.ticked ? (a.tickLabel || DEFAULT_TICK) : '', a.text, a.comment].filter(Boolean).join('. ');
   const longDay = d => { const x = new Date(String(d) + 'T12:00:00'); return isNaN(x) ? '' : x.toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Pacific/Auckland' }); };
 
-  /* where on the appraisal page a question's box sits (086, the database's ap_pri_places): heard (under What I heard from you), price (under
+  /* where on the appraisal page a question's box sits (098, the database's ap_pri_places): heard (under What I heard from you), price (under
      the price), campaign (under the campaign length and method) or close (the closing panel) */
   const PLACES = ['heard', 'price', 'campaign', 'close'];
   const PLACE_OF = { pri_deciders: 'heard', pri_most_or_sooner: 'price', pri_ready: 'campaign', pri_met_all: 'close' };
@@ -137,7 +137,7 @@
         + '<text class="qa-tri-l" x="' + P[k][0] + '" y="' + (k === 'time' ? 16 : 216) + '" text-anchor="middle">' + L[k] + '</text>').join('') + '</svg>';
   }
 
-  /* ── the boxes (086): the same questions, each beside the part of the page it is about. The page says where (o.hosts: { heard, price,
+  /* ── the boxes (098): the same questions, each beside the part of the page it is about. The page says where (o.hosts: { heard, price,
      campaign, close }: elements to fill; one that's missing sends its questions to close) and what to load and save, as the overlay
      below. Saved as they go, one at a time, in order; what hasn't saved is kept on the device (o.keep) until it has, says so, and
      goes again when the signal is back. Beside each kept answer is the saved one it was written over (was): if a different one has been saved
@@ -267,7 +267,7 @@
   /* ── the overlay: one question at a time, Back and Next, "3 of 9", a close button; Esc closes; focus stays inside and goes back to
      the button that opened it (the shared pattern of lightbox-core.js). o: { set, load: async () => ({ answers, suggestions }),
      save: async (key, value) => ({ ok, message }), finish: async () => ({ ok }), preview: bool, opener }
-     086: only for a copy sealed before the boxes (look 12 and below) and as Tim's preview; presenting, the boxes ask who is answering. ── */
+     098: only for a copy sealed before the boxes (look 12 and below) and as Tim's preview; presenting, the boxes ask who is answering. ── */
   let box = null, st = null;
   function build() {
     box = document.createElement('div'); box.className = 'qa-ov'; box.hidden = true;

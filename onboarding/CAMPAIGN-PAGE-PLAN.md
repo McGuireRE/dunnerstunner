@@ -91,7 +91,7 @@ changes at once, and Tim is told, on his Home and on the page, to give the other
 ## Records
 Reuse qa_answers, appraisal_priorities, property_timelines and its tables, buyer_plans, and the agreement's package config. New, additive,
 and only where nothing holds it today: an answer's comment, whether the campaign is shared, the package chosen before there is an agreement, and which time round a step and its stage belong to.
-Migration number provisional (086 while building), taken again at go-live. RLS on every table, writes through functions closed to PUBLIC and
+Migration number provisional (098 while building), taken again at go-live. RLS on every table, writes through functions closed to PUBLIC and
 anon, no signed-record trigger touched. Live is read only until Tim's "ready".
 
 ## Tests

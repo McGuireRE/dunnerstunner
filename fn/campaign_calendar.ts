@@ -1,4 +1,4 @@
-// The calendar link of Your campaign (migration 086, CAMPAIGN-PAGE-PLAN.md section 5). The deployed entry; the request handling is in
+// The calendar link of Your campaign (migration 098, CAMPAIGN-PAGE-PLAN.md section 5). The deployed entry; the request handling is in
 // campaign_calendar_handler.ts (tested without a network or database). Deployed like the others: a tiny index.ts imports this file's raw
 // GitHub URL pinned to a commit, as `campaign-calendar`. The gateway's JWT verification is OFF, because a calendar app (Google, Apple,
 // Outlook) fetches the address with no sign-in: the long random key in the address is what lets it in, and campaign_calendar_read, which

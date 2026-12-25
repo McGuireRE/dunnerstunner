@@ -1,4 +1,4 @@
-// Your campaign (086, CAMPAIGN-PAGE-PLAN.md section 3), against the mock database, invented data only.
+// Your campaign (098, CAMPAIGN-PAGE-PLAN.md section 3), against the mock database, invented data only.
 // A. The ways in: the property file, the timeline, the closing panel. B. Calendar: works back from the date they gave, one picker for each part,
 //    the method's template suggested, nothing moved until he taps, Undo, too tight and past dates said plainly. C. Buyers: only within a month or
 //    ready now, one line why, Do it anyway his only. D. Marketing package: the agreement's own builder, saved as he goes, a new agreement starts

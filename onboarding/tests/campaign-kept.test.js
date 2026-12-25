@@ -1,4 +1,4 @@
-// An answer kept on a device with no signal (086, qa-core.js boxes), against the mock database, invented data only. It is sent when the saved
+// An answer kept on a device with no signal (098, qa-core.js boxes), against the mock database, invented data only. It is sent when the saved
 // answer is still the one it was written over. When a newer one has been saved since, from another device or with Tim, the newer one stays and
 // what was kept is shown for the person to choose: on opening again, and on the same page when the signal comes back. Presenting too.
 // 390 light and dark. Screenshots: tests/out/campaign_kept_*.

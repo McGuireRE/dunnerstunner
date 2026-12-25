@@ -353,7 +353,7 @@ const base = () => ({
     ok(n3.subject === 'A vendor opened their appraisal: an appraisal', 'opened notice, nothing known: ' + n3.subject);
     const n4 = M.appraisalEventNotice({ kind: 'update_asked', who: 'Robin', address: '9 Example Road' });
     ok(n4.subject === 'Robin asked for an updated appraisal: 9 Example Road' && n4.body === 'Robin asked for an updated appraisal of 9 Example Road. The one they have is out of date, so its price estimate is no longer current.' && !/three months/.test(n4.body), 'asked for an update: ' + n4.subject);
-    // 086: a seller changed answers he had: the questions, never an answer
+    // 098: a seller changed answers he had: the questions, never an answer
     const c1 = M.appraisalChangesNotice({ who: 'Robin Lee', address: '9 Example Road', questions: ['When would you like to be sold?'], answers: ['SECRET'], portalUrl: 'https://portal.dunnerstunner.co.nz/appraisals/x' }), c0 = M.appraisalChangesNotice({ who: 'robin@example.com' });
     ok(c1.subject === 'Robin changed an answer: 9 Example Road' && /^Robin Lee changed their answer to this question on their appraisal for 9 Example Road:\n\n- When would you like to be sold\?/.test(c1.body) && /under Your priorities/.test(c1.body) && /appraisals\/x/.test(c1.body) && !/SECRET/.test(c1.body), 'changed answer: ' + c1.body);
     ok(c0.subject === 'robin changed an answer: their appraisal' && !/undefined|null/.test(c0.body), 'and with little known: ' + c0.subject); }

@@ -30,7 +30,7 @@
 //   TLC.month(iso)              a month as weeks of days (Monday first) for the stage calendar (screen 8).
 //   TLC.calItems(v)             the dated lines of a seller's view for a calendar: each dated step, and the running method's finish (once, where a step says the same); each with
 //                               an id that stays the same when its date moves.
-//   TLC.ics(o)                  an .ics calendar of those (RFC 5545): the one-off "Add to my calendar", and the calendar link (086,
+//   TLC.ics(o)                  an .ics calendar of those (RFC 5545): the one-off "Add to my calendar", and the calendar link (098,
 //                               fn/campaign_calendar_handler.ts), which also gives it a name and how often to look again.
 (function (root) {
   'use strict';
