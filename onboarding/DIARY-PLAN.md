@@ -78,3 +78,11 @@ weakened. Local database: `diary-rollback.js` (practice run) and `diary-race.js`
 ## Go-live
 Not before portal security is live. Migration first, then the page, then doc-prefill (verify_jwt true, as now). Undo: put the page and
 doc-prefill back; leave the tables (entries stay readable as touches on the person and lead pages).
+
+Once 097 (doubles) is live, before the practice run:
+- 100 carries 097's `lead_person_join`, with its new fingerprint in the guard.
+- 100 lets one entry name two leads. 097's join of those two leads (`update crm_communication_links set lead_id = ...`) then stops on
+  `crm_cl_unique` (tried on a practice copy), so 100 replaces that function too and moves a tag only where the lead kept isn't already on the
+  entry. Check the joins of two people and two homes the same way.
+- Run the doubles rollback and race tests with 100 on, then a fresh database review. That review also covers the last edit to
+  `agent_area_report_sent` (it takes the records its tags point at), which has tests but no second reader.
