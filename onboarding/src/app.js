@@ -11408,7 +11408,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // after sign-in: the address on screen, or the one asked for before the sign-in link, or an unfinished inspection, or Home
   async function portalBoot() {
-    inspSyncAll(); fvSyncAll(); capSendAll(); outSendAll();   // 060: quick captures kept on this phone send when the portal opens
+    inspSyncAll(); fvSyncAll(); capSendAll(); outSendAll().then(outFresh);   // 060: quick captures kept on this phone send when the portal opens
     let path = portalPath();
     const back = portalReturnTake();
     if (!path && back) { path = back; try { history.replaceState({ portal: path }, '', PORTAL_BASE + path); } catch (_) { } }
@@ -16194,8 +16194,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       } while (OUT.again && navigator.onLine !== false);
     } finally { OUT.running = false; outPaint(); }
   }
-  // the signal is back (portalResume): send what is kept, then read again what is on screen, in place
-  async function outBack() { await outSendAll(); if (OFF.on || !$('#prPage')) return; const id = $('#prPage').dataset.open; if (!id || prWide()) prListLoad(); if (id) prOpenLoad(id); }
+  // the signal is back: send what is kept, then read again what is on screen, in place, and what is kept on this phone
+  async function outBack() { if (!IS_AGENT) return; await outSendAll(); if (OFF.on) return; const pg = $('#prPage'), id = pg ? pg.dataset.open : ''; if (pg && (!id || prWide())) prListLoad(); else outFresh(); if (id) prOpenLoad(id); }
   // the line that says what is still on this phone, and anything the database refused
   function outPaint() {
     const boxes = $$('[data-prkept]'); if (!boxes.length || !IS_AGENT) return;
@@ -16210,7 +16210,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (t.dataset.outSend !== undefined) return outSendAll();
     await outDel([t.dataset.outOk]); outPaint(); prPaintTicks();
   });
-  window.addEventListener('online', () => { outPaint(); outSendAll(); }); window.addEventListener('offline', () => { outPaint(); prPaintTicks(); });
+  window.addEventListener('online', () => { outPaint(); outBack(); }); window.addEventListener('offline', () => { outPaint(); prPaintTicks(); });
   setInterval(() => { if (IS_AGENT && !OFF.on && navigator.onLine !== false && OUT.mem.size) outSendAll(); }, 30000);
 
   /* the batches (screen 1) and the batch being walked (screen 2): one page, side by side on a laptop; on a phone the address says which */
@@ -16240,15 +16240,25 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function outListRead(rpc) {
     const ep = OUT.epoch; let r, v; for (let i = 0; i < 4; i++) { v = OUT.ver; try { r = await rpc('agent_outreach', { p_q: '', p_opts: {} }); } catch (e) { r = { error: e }; } if (v === OUT.ver || r.error) break; }
     if (ep !== OUT.epoch) return null;
-    if (!r.error && r.data) { PR.list = r.data; PR.listAt = null; outKeep('list', r.data, ep); outAhead(); }
+    if (!r.error && r.data) { PR.list = r.data; PR.listAt = null; outKeep('list', r.data, ep); outDrop(ep); outAhead(); }
     return r;
   }
-  // batches still to walk are kept on the phone ahead of time, so one opens at the letterbox with no signal. Read again every time, however
-  // new the copy: somebody may have asked not to be contacted a minute ago, on the laptop
-  function outAhead() { clearTimeout(outAhead.t); outAhead.t = setTimeout(async () => { const ep = OUT.epoch;
-    for (const b of (PR.list && PR.list.batches || []).filter(x => x.to_walk).slice(0, 5)) { if (OFF.on || navigator.onLine === false || !IS_AGENT || ep !== OUT.epoch) return;
-      const v = OUT.ver; try { const { data, error } = await bgRpc('agent_outreach_batch', { p_id: b.id }); if (error) return; if (data && v === OUT.ver) await outKeep('batch:' + b.id, data, ep); } catch (_) { return; } }   // (a tick landed while it was read: this copy is older than the tick, so it isn't kept)
+  // batches still to walk are kept on the phone ahead of time, so one opens at the letterbox with no signal: the first five, and any other he
+  // has opened. Every copy that isn't about to be read again goes as soon as the list is read: somebody may have asked not to be contacted
+  // since, on the laptop, and their letter may have been the last one to walk. Ticks not sent yet are in their own store and stay
+  const outBatchKeys = async () => { const pre = capMe() + ':batch:'; return ((await outStore('kept', 'readonly', s => s.getAllKeys())) || []).filter(k => String(k).startsWith(pre)).map(k => k.slice(pre.length)); };
+  const outDrop = ep => outQueue(async () => { if (ep !== OUT.epoch) return; const had = await outBatchKeys(), me = capMe();
+    OUT.ahead = (PR.list && PR.list.batches || []).filter(b => b.to_walk).map(b => b.id).filter((id, i) => i < 5 || had.includes(id));
+    await outStore('kept', 'readwrite', s => { had.filter(id => !OUT.ahead.includes(id)).forEach(id => s.delete(me + ':batch:' + id)); }); });
+  // read again every time, however new the copy
+  function outAhead() { clearTimeout(outAhead.t); outAhead.t = setTimeout(async () => { const ep = OUT.epoch; await OUT.q;
+    for (const id of OUT.ahead || []) { if (OFF.on || navigator.onLine === false || !IS_AGENT || ep !== OUT.epoch) return;
+      const v = OUT.ver; try { const { data, error } = await bgRpc('agent_outreach_batch', { p_id: id }); if (error) return; if (v !== OUT.ver) return outAhead(); if (data) await outKeep('batch:' + id, data, ep); } catch (_) { return; } }   // (a tick landed while it was read: this copy is older than the tick, so they are read again)
   }, 1200); }
+  // the portal has just opened, or the signal is back, on whatever page: if letters are kept on this phone, the list is read quietly, which
+  // drops or replaces every copy, the one still in memory from a batch he has left too. Nothing kept, nothing read
+  async function outFresh() { if (!IS_AGENT || OFF.on) return; let kept = []; try { kept = await outBatchKeys(); } catch (_) { } if (!kept.length) return;
+    const r = await outListRead(bgRpc); if (r && !r.error && !$('#prPage, #prCheck')) PR.open = null; }
   const outState = b => b.to_check ? ['To check', 'warnp'] : b.finished_at && !b.total ? ['Not sent', 'of-off'] : b.finished_at || (!b.to_walk && b.delivered) ? ['Delivered', 'okp'] : b.delivered || b.undelivered ? ['Delivering', 'lead-pill'] : ['Ready to walk', 'of-off'];
   const outBar = b => `<span class="pr-bar" aria-hidden="true"><i style="width:${b.total ? Math.round(100 * b.delivered / b.total) : 0}%"></i></span>`;
   function prListPaint() {
@@ -16367,7 +16377,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div id="prRepForm" hidden>
         <fieldset class="pr-set"><legend>How</legend><div class="chip-row" role="radiogroup" aria-label="How they got in touch">${OUT_HOW.map(([k, t], i) => `<label class="chip"><input type="radio" name="prHow" value="${k}"${i ? '' : ' checked'}>${t}</label>`).join('')}</div></fieldset>
         <fieldset class="pr-set"><legend>What they said</legend><div class="chip-row" role="radiogroup" aria-label="What they said">${OUT_SAID.map(([k, t]) => `<label class="chip"><input type="radio" name="prSaid" value="${k}">${t}</label>`).join('')}</div></fieldset>
-        <div id="prWhoBox" hidden><fieldset class="pr-set"><legend>Who asked?</legend><div class="chip-row" id="prWho"></div></fieldset><p class="small">They are left out of every letter from now on, at any address.</p></div>
+        <div id="prWhoBox" hidden><fieldset class="pr-set"><legend>Who asked?</legend><div class="chip-row" id="prWho"></div><p class="small" id="prWhoNot" hidden></p></fieldset><p class="small">They are left out of every letter from now on, at any address.</p></div>
         <div id="prApptBox" hidden><label class="f" for="prAppt">Day of the appraisal <span class="opt">(if it's booked)</span></label><input type="date" id="prAppt"></div>
         <h2 class="pr-lab">Phone and a note</h2>
         <input type="tel" id="prPhone" maxlength="40" autocomplete="off" placeholder="Phone number" aria-label="Phone number">
@@ -16379,7 +16389,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $('#prRepFound').innerHTML = `<div class="card tight pr-picked" id="prPicked"><div><strong translate="no">${esc(outFull(r))}</strong><span class="small">${r.names ? `<span translate="no">${esc(r.names)}</span>. ` : ''}${r.delivered_on ? `${outThing(r.kind)} delivered ${esc(outDay(r.delivered_on))}` : `${esc(r.batch)}, not marked delivered`}</span></div><button class="btn link" type="button" id="prRepOther">Not this one</button></div>`;
       $('#prRepOther').addEventListener('click', () => { $('#prRepFind').hidden = false; $('#prRepForm').hidden = true; $('#prRepFound').innerHTML = ''; look(); $('#prRepQ').focus(); });
       if (!$('#prPhone').value) $('#prPhone').value = r.phone || ''; if (!$('#prEmail').value) $('#prEmail').value = r.email || '';
-      const P = r.people || [], ask = r.askers || P; $('#prWho').innerHTML = P.map(n => `<label class="chip"><input type="checkbox" value="${esc(n)}"${ask.includes(n) ? ' checked' : ''}><span translate="no">${esc(n)}</span></label>`).join(''); show(); };
+      const P = r.people || [], ask = r.askers || P; $('#prWho').innerHTML = P.map(n => `<label class="chip"><input type="checkbox" value="${esc(n)}"${ask.includes(n) ? ' checked' : ''}><span translate="no">${esc(n)}</span></label>`).join(''); whoNot(); show(); };
+    // the ones on the title he may want to tick, and why they aren't
+    const whoNot = () => { const A = R0.aside || {}, off = $$('#prWho input:not(:checked)').map(i => i.value).filter(n => A[n]), say = [['lawyer', 'on the lawyers list'], ['agent', 'on the agents list'], ['company', off.filter(n => A[n] === 'company').length > 1 ? 'companies or trusts' : 'a company or trust']].map(([k, t]) => { const L = off.filter(n => A[n] === k).map(n => `<span translate="no">${esc(n)}</span>`); return L.length ? `${andList(L)} ${L.length > 1 ? 'are' : 'is'} ${t}` : ''; }).filter(Boolean);
+      $('#prWhoNot').hidden = !off.length; $('#prWhoNot').innerHTML = off.length ? `Not ticked: ${andList(say)}. Tick them if they asked.` : ''; };
+    $('#prWho').addEventListener('change', whoNot);
     const show = () => { const s = said(), h = ($('input[name="prHow"]:checked') || {}).value; $('#prWhoBox').hidden = s !== 'stop'; $('#prWhoBox fieldset').hidden = (R0 && R0.people || []).length < 2; $('#prApptBox').hidden = s !== 'appraisal'; $('#prEmail').hidden = h !== 'emailed' && !$('#prEmail').value; };
     const look = async () => { const q = $('#prRepQ').value.trim(), s = ++seq; if (!q) { $('#prRepFound').innerHTML = '<p class="small">Type a bit of the address, their name or their number.</p>'; return; }
       let r; try { r = await sb.rpc('agent_outreach', { p_q: q, p_opts: { limit: 12 } }); } catch (e) { r = { error: e }; } if (s !== seq || !here() || $('#prRepFind').hidden) return;
@@ -16459,7 +16473,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       </div></div></div>`;
     const here = () => me === PR.page && !!$('#prRow'), val = n => { const i = $(`input[name="${n}"]:checked`); return i ? i.value : null; };
     const again = async (s2, note) => { let x; try { x = await sb.rpc('agent_outreach_row', { p_id: r.id }); } catch (_) { x = {}; } if (!x.data || !here()) return; outRowDraw(x.data, me, s2); if (note) atBtn(document.getElementById(note[0]), note[1], 'err'); };
-    const useLeadOn = () => { const v = val('prLead'); ['#prHasPerson', '#prHasHome', '#prWhichName'].forEach(q => { const x = $(q); if (x) x.hidden = !!v; }); }; $$('input[name="prLead"]').forEach(i => i.addEventListener('change', useLeadOn)); useLeadOn();
+    const useLeadOn = () => { const v = val('prLead'); ['#prHasPerson', '#prHasHome'].forEach(q => { const x = $(q); if (x) x.hidden = !!v; }); }; $$('input[name="prLead"]').forEach(i => i.addEventListener('change', useLeadOn)); useLeadOn();
     $('#prRow').addEventListener('click', async e => {
       const b = e.target.closest('button'); if (!b) return; const D = b.dataset;
       if (b.id === 'prTlAll') { $$('#prTl li[hidden]').forEach(x => { x.hidden = false; }); b.parentNode.remove(); return; }

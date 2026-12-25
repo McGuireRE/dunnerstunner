@@ -83,11 +83,12 @@ Each row is as in step 2 with `history`. Leave out whatever the tracker doesn't 
   trustee company, a lawyer named with two others or an agent on the title is left out of it, unless nobody else is named.
 - `not_sent: true`: the letter never went, or nobody knows that it did. The row is closed (on `closed_on`, or the day the batch was printed): it is
   never to walk or print, never counted as sent or delivered, never holds its batch open, and a later letter to that address isn't held for it. It
-  can't be with `delivered_on`, `came_back_on` or `not_delivered`. Tim can open one again on its own page.
+  can't be with `delivered_on`, `came_back_on`, `not_delivered` or a reply (`replied_on`, `how`, `said`): that row is skipped, and says so. Tim can open one again on its own page.
 - A row with no `delivered_on`, reply or `closed_on`, and no `not_sent`, is a letter STILL TO GO: it shows as "Ready to walk", and any later letter
   to that address is held to check. The tracker has about 400 letters never marked delivered, so ASK TIM FIRST, batch by batch: "These letters
   aren't marked delivered. Which are still to go?" The ones he names go in with no history. Every other one gets `not_sent: true`. If he knows a
   batch was delivered but not ticked, ask him the day and give it `delivered_on`. Never decide it for him, and load nothing until he has answered.
+- A row with a reply was delivered, ticked or not: ask Tim for the day and give it `delivered_on`, never `not_sent`.
 - A reply with no `closed_on` shows as "needs a next step". ASK TIM FIRST which old replies are finished; those get `closed_on`.
 - `batch` for each tracker batch: a key made from its name and month, such as `tracker-hilltop-1`. Keep the list of keys for a second send.
 
