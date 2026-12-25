@@ -1,0 +1,127 @@
+// What has been typed on the page and not saved yet (Tim, 26 December 2026: "Site wide, I get a notification that says that I have not saved
+// something ... even when I have"). The page used to remember only that something had been typed at some time since it was drawn, so any
+// screen that saved without being drawn afresh still asked. This keeps each box that was changed, and lets it go once it is saved.
+//
+//   UNSAVED.make({ root })   one keeper; root() is the element whose boxes count. It gives:
+//     .typed(e)           a box was changed (an input event)
+//     .before(e)          a box is about to be changed (a beforeinput event), so typing that is undone again is not counted
+//     .pressed(button)    a button was pressed
+//     .refused(button)    the page has said that press came to nothing (a detail to put right, no signal): what is sent later isn't its doing
+//     .changed(e)         a box was left, or a choice made (a change event): a box that saves by itself does so just after
+//     .watch(answer, sent, name, quiet)   a call to the database that may save something: sent is what went with it. Gives answer back as it
+//                         was. quiet: background work (the upload queue), which no press or box is behind: only the words that went count
+//     .last(), .box(id), .kept(box)   for a page that keeps each change itself: the box just changed, or one by its id, and that it has been kept
+//     .clear()            everything on the page is saved, or the page has gone
+//     .any()              whether anything typed is still on the page and not saved
+// A box is saved when a call succeeds and: what is in the box went with it, whole; or a Save (or Done, Send, Add) button for that part of the page,
+// or for the whole page, was pressed after it was changed, and the call is that press's; or it is a tick, a choice or a figure that saves by itself
+// and the call followed straight on. A call that fails under the same press puts back what an earlier one let go. In doubt the box stays, so
+// the page asks: nothing typed is lost without a word. Nothing here can stop or change a call: a fault in the keeper only leaves it asking.
+(function (root_) {
+  'use strict';
+  const BOXES = 'input:not([type="hidden"]):not([type="file"]), textarea, select, [contenteditable="true"]';
+  const PAGE_SAVE = /\b(save|done|send|confirm|finish|publish)\b/i, PART_SAVE = /\b(save|done|send|confirm|finish|publish|add|create|make|keep|use|record|update|mark|apply|approve|accept|ok|yes)\b/i;
+  const READS = /_(get|list|read|near|needs|status|usage|cached|library|medians|months|signups|runs|brief|doubles|reports|suburbs|for)$|^(is_agent|agent_leads|agent_people|agent_doubles)$/;
+  const READ_FNS = /^(doc-prefill|appraisal-fetch|property-lookup)$/;   // these read, look up or draft: nothing is saved by them
+  const DRAFTS = /^(write_clause|draft)$/;   // nor by these, asked of a function that does other things too
+  const TABLE = 'table';
+  const flat = s => String(s == null ? '' : s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const isChoice = el => el.type === 'checkbox' || el.type === 'radio' || el.tagName === 'SELECT';
+  const valueOf = el => el.type === 'checkbox' ? !!el.checked : el.isContentEditable ? el.textContent : el.value;
+  function leaves(x, out, depth) {
+    if (x == null || depth > 8) return out;
+    if (Array.isArray(x)) x.forEach(v => leaves(v, out, depth + 1));
+    else if (typeof x === 'object') { const p = Object.getPrototypeOf(x); if (p === Object.prototype || p === null) Object.values(x).forEach(v => leaves(v, out, depth + 1)); }
+    else if (typeof x !== 'boolean') { const f = flat(x); if (f) out.push(f); }
+    return out;
+  }
+  // whether these words went with a call: as one value, line by line, or (a longer piece of writing) inside one. A word or figure too short to
+  // be told from another is never taken as sent
+  function went(value, sent) {
+    if (typeof value !== 'string') return false;
+    const f = flat(value); if (f.length < 4) return false;
+    if (sent.some(s => s === f || (f.length > 11 && s.includes(f)))) return true;
+    const lines = value.split('\n').map(flat).filter(Boolean); return lines.length > 1 && lines.every(t => sent.includes(t));
+  }
+  function make(o) {
+    const recs = new Map(), pre = new WeakMap(); let n = 0, press = null;
+    const root = () => o.root();
+    const keyOf = el => el.type === 'radio' && el.name ? 'radio:' + el.name : el.id ? '#' + el.id : el;
+    // the box as it stands on the page now: itself, or the one drawn in its place. LOST: it was drawn again and can't be told which it is now.
+    // null: a choice that has been taken back
+    const LOST = {};
+    function now(r) {
+      const R = root(); if (!R) return LOST;
+      if (r.radio) { const all = Array.from(R.querySelectorAll('input[type="radio"]')).filter(x => x.name === r.radio); return all.length ? all.find(x => x.checked) || null : LOST; }
+      if (R.contains(r.el)) return r.el;
+      if (r.el.id) { const x = document.getElementById(r.el.id); return x && R.contains(x) ? x : LOST; }
+      return (!isChoice(r.el) && Array.from(R.querySelectorAll('input, textarea')).find(x => x.type === r.el.type && x.value === r.value)) || LOST;
+    }
+    // a box the page has emptied since (a note just added) holds nothing to lose, nor does one put away with Cancel
+    const live = r => { const el = now(r); if (!el) return false; if (r.cancelled && (el === LOST || !el.getClientRects().length)) return false; if (el === LOST) return true; const v = valueOf(el); return !(r.hasBase && v === r.base) && !(v === '' && r.value !== '' && !isChoice(el)); };
+    function typed(e) {
+      const el = e.target, key = keyOf(el), old = recs.get(key), r = { el, key, radio: el.type === 'radio' && el.name ? el.name : '', value: valueOf(el), at: ++n, when: Date.now(), left: 0, hasBase: false, base: null };
+      if (old) { r.hasBase = old.hasBase; r.base = old.base; }
+      else if (el.type === 'checkbox') { r.hasBase = true; r.base = !el.checked; }
+      else if (pre.has(el)) { r.hasBase = true; r.base = pre.get(el); }
+      pre.delete(el); recs.delete(key); recs.set(key, r);   // the newest last
+    }
+    function before(e) { const el = e.target; if (!recs.has(keyOf(el)) && !isChoice(el)) pre.set(el, valueOf(el)); }
+    function changed(e) { const r = recs.get(keyOf(e.target)); if (r) r.left = Date.now(); }
+    function pressed(b) {
+      const R = root(); if (!R || !R.contains(b)) { press = null; return; }   // a button over the page or in a bar is not the page's own Save
+      press = { el: b, at: ++n, seen: Date.now(), words: (b.textContent || '') + ' ' + (b.getAttribute('aria-label') || ''), part: b, gone: [], failed: false };
+      while (press.part !== R && !press.part.querySelector(BOXES)) press.part = press.part.parentElement;   // the smallest part of the page that holds the button and a box
+      press.whole = press.part === R || press.part.parentElement === R;
+      if (/^\s*(cancel|discard|never mind)\b/i.test(press.words)) recs.forEach(r => { if (press.part.contains(r.el)) r.cancelled = true; });
+    }
+    const refused = b => { if (press && b && (b === press.el || (b.id && b.id === press.el.id))) press.failed = true; };
+    // a press has 3 seconds to send something, and 3 more after each call of its own is answered: a Save the page turned down is soon over
+    // two forms can share one part of the page: a box with another Save button between it and the one pressed belongs to that other one
+    const own = (p, el) => { if (!el || !el.isConnected || !p.el.isConnected) return true; const F = Node.DOCUMENT_POSITION_FOLLOWING, after = (a, b) => !!(a.compareDocumentPosition(b) & F), [a, b] = after(el, p.el) ? [el, p.el] : [p.el, el];
+      return !Array.from(p.part.querySelectorAll('button')).some(x => x !== p.el && /\bsave\b/i.test(x.textContent || '') && after(a, x) && after(x, b)); };
+    const alive = p => !!p && !p.failed && Date.now() - p.seen < 3000;
+    // which boxes a call that starts now will have saved, if it succeeds
+    function covers(sent, p, quiet) {
+      const out = [], last = Math.max(0, ...Array.from(recs.values(), r => r.at)), page = p && PAGE_SAVE.test(p.words), inPart = p && PART_SAVE.test(p.words);
+      recs.forEach(r => {
+        const x = now(r), el = x && x !== LOST ? x : null, v = el ? valueOf(el) : r.value;
+        const mine = p && p.at > r.at && (p.whole ? page : inPart && p.part.contains(el || r.el) && own(p, el));
+        const itself = !quiet && r.at === last && !(press && press.at > r.at) && r.left && Date.now() - r.left < 2500 && (isChoice(r.el) || !/\p{L}{3}/u.test(String(v)));
+        if (mine || itself || went(v, sent)) out.push({ r, v });
+      });
+      return out;
+    }
+    function saved(list, p) {
+      list.forEach(({ r, v }) => {
+        if (recs.get(r.key) !== r) { const newer = recs.get(r.key); if (newer) { newer.hasBase = true; newer.base = v; } return; }   // changed again while it saved: only that is unsaved
+        const el = now(r); if (el && el !== LOST && valueOf(el) !== v) { r.hasBase = true; r.base = v; return; }
+        recs.delete(r.key); if (p) p.gone.push(r);
+      });
+    }
+    function failed(p) { if (!p) return; p.failed = true; p.gone.splice(0).forEach(r => { const newer = recs.get(r.key); if (newer) { newer.hasBase = r.hasBase; newer.base = r.base; } else recs.set(r.key, r); }); }
+    const safe = f => { try { return f(); } catch (_) { return undefined; } };
+    function watch(answer, sent, name, quiet) {
+      if (!answer || typeof answer.then !== 'function' || READ_FNS.test(name || '') || (sent && DRAFTS.test(sent.action || sent.mode || ''))) return answer;
+      const reads = READS.test(name || '');
+      const start = () => safe(() => { const p = !quiet && alive(press) ? press : null; if (p) p.seen = Infinity;   // its call is out: the press lasts until the answer
+        const list = !reads && recs.size ? covers(leaves(sent, [], 0), p, quiet) : [], out = p ? (p.out = (p.out || 0) + 1) : 0; let told = false;
+        return res => { if (told) return; told = true; if (out && !--p.out) p.seen = Date.now(); if (reads) return;
+          const d = res && res.data, bad = !res || res.error || (d && (d.ok === false || d.stale)) || (name === TABLE && Array.isArray(d) && !d.length);
+          if (bad) failed(p); else if (!(p && p.failed)) saved(list, p); }; }) || (() => { });
+      if (answer instanceof Promise) { const end = start(); answer.then(v => safe(() => end(v)), () => safe(() => end(null))); return answer; }
+      const then = answer.then.bind(answer);   // a query is sent when it is awaited
+      answer.then = (ok, no) => { const end = start(); return then(v => { safe(() => end(v)); return ok ? ok(v) : v; }, e => { safe(() => end(null)); if (no) return no(e); throw e; }); };
+      return answer;
+    }
+    // for a page that keeps each change itself, on the phone (the First visit): last() is the box changed just now, kept(it) lets it go once kept
+    const last = () => { const r = Array.from(recs.values()).pop(); return r && Date.now() - r.when < 100 ? r : null; };
+    const box = id => recs.get('#' + id) || null;
+    const kept = r => { if (r && recs.get(r.key) === r) recs.delete(r.key); };
+    // a table's insert, update and upsert, watched like a call
+    function table(q) { ['insert', 'update', 'upsert'].forEach(k => { if (q && typeof q[k] === 'function') { const f = q[k].bind(q); q[k] = (sent, ...x) => watch(f(sent, ...x), sent, TABLE); } }); return q; }
+    return { typed, before, changed, pressed, refused, last, box, kept, watch, table, clear: () => { recs.clear(); if (press) press.gone = []; }, any: () => Array.from(recs.values()).some(live) };
+  }
+  root_.UNSAVED = { make, went, leaves };
+  if (typeof module !== 'undefined' && module.exports) module.exports = root_.UNSAVED;
+})(typeof window !== 'undefined' ? window : globalThis);
