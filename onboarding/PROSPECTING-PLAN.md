@@ -104,3 +104,12 @@ where the menu's name changes. Pictures at 390 and 1280, light and dark.
 ## Run note
 `onboarding/PROSPECTING-RUN.md`: how a new batch is filed from the prospect-area-search skill, and the one-off tracker load, through Tim's signed-in
 portal tab as in SALES-UPDATE-RUN.md. The skill and the Sheet are changed only once this is live.
+
+## To do at the join with Pipeline views and Contact chips (found 25 December 2026)
+
+- Joining doubles (097) refuses while a record is named in a table it doesn't know (`double_strangers`), so once this is live two doubles that
+  an outreach row or a "do not contact" points at couldn't be joined. This migration must add `outreach_rows.contact_id`, `outreach_stops.contact_id`
+  (person) and `outreach_rows.lead_id` (goal) to `double_known` as "moves", and move them in the joins, from the text of those functions as they
+  are live on the day. Test: join two people, one with a stop, and two goals, one made from a letter; the stop and the letter follow the one kept.
+- "Same person" (083) and contact chips' own changes to people: the same question, checked the same way.
+- One last independent review covers this, the fourth review's fixes (58602f4) and the join.
