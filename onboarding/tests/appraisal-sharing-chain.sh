@@ -33,6 +33,10 @@ echo "create or replace function public.offer_nsn(t text) returns text language 
 awk '/^create or replace function public.offer_agent_own/{p=1} p{print} /\$\$;$/{if(p) exit}' migrations/025_offer_mail_agent_own.sql >> "$T/a.sql"
 run "$T/a.sql"
 run tests/appraisal-sharing-signing-standin.sql
+# 029's guard on an agreement's signature (the ID checked in person; each person their own email), word for word
+awk '/^create or replace function public.offer_photo_id_ok/{p=1} /^create or replace function public.guard_signature_identity/{p=1} p{print} p&&/\$\$;$/{p=0}' migrations/029_signing_places_marks.sql > "$T/id.sql"
+grep '^create trigger signatures_identity ' migrations/029_signing_places_marks.sql >> "$T/id.sql"
+run "$T/id.sql"
 # the leads tables the report's own tables and triggers hang off, word for word
 awk '/^create table public.leads \(/{p=1} p{print} /^\);$/{if(p) exit}' migrations/059_leads.sql > "$T/b.sql"
 awk '/^create table public.crm_communications \(/{p=1} p{print} /^\);$/{if(p) exit}' tests/leads-standin.sql >> "$T/b.sql"
@@ -46,7 +50,7 @@ for f in migrations/089_pale_dots.sql $AD ${EXTRA:-}; do run "$f"; done
 # the pieces really are there (awk copies some of them out of other files, and would copy nothing without a word)
 STEP="the last look"
 psql -X -d "$DB" -q -v ON_ERROR_STOP=1 -c "do \$c\$ declare m text; begin
-  select string_agg(n, ', ') into m from unnest(array['person_link', 'person_find', 'person_joint', 'crm_norm_value', 'offer_agent_own', 'vendor_sign', 'agent_sign_in_person', 'require_open', 'claim_my_agreements',
+  select string_agg(n, ', ') into m from unnest(array['person_link', 'person_find', 'person_joint', 'crm_norm_value', 'offer_agent_own', 'vendor_sign', 'agent_sign_in_person', 'require_open', 'claim_my_agreements', 'guard_signature_identity', 'offer_photo_id_ok',
     'dwellhub_current', 'report_texts_page', ${ADN}'appraisal_snapshot_build']) n where not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = n);
   if m is not null then raise exception 'missing: %', m; end if;
   if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'report_signups' and column_name = 'own_away') then raise exception '079 is not on'; end if;

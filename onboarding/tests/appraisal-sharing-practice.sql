@@ -1408,7 +1408,8 @@ end $function$;
   insert into public.agreement_people (agreement_id, position, legal_name, email) values (ag6, 1, 'Bob Rbshare', 'rb-bob@example.com') returning id into sh_old;
   begin perform public.agent_sign_in_person(ag6, sh_old, 'agreements/' || ag6 || '/signatures/rb.png', '{"rb":1}', 'RB'); bad := bad || 'signed in person with nothing read; '; exception when others then if sqlerrm !~ 'plain-English guide' then bad := bad || sqlerrm || '; '; end if; end;
   update public.agreements set answers = full_an where id = ag6;
-  j := public.agent_sign_in_person(ag6, sh_old, 'agreements/' || ag6 || '/signatures/rb.png', '{"rb":1}', 'RB');
+  -- (029's guard on every signature: in person, the ID Tim checked is kept in the signed record)
+  j := public.agent_sign_in_person(ag6, sh_old, 'agreements/' || ag6 || '/signatures/rb.png', jsonb_build_object('rb', 1, 'id_check', jsonb_build_object('type', 'passport', 'checked', true, 'by', 'RB Agent', 'at', now())), 'RB');
   if (j->>'remaining')::int <> 0 or (select status from public.agreements where id = ag6) <> 'signed' then bad := bad || 'signing in person as before: ' || j::text || '; '; end if;
   if not exists (select 1 from public.appraisal_withdrawals w where w.id = wid and exists (select 1 from jsonb_array_elements(w.held) h where h->'appraisal'->>'price' is not null and h->>'prelisting_id' = pl::text) and exists (select 1 from jsonb_array_elements(w.held) h where h->'appraisal'->>'price' = '$1 to $2' and h->>'prelisting_id' = plb::text)) then bad := bad || 'the held figures; '; end if;
   if (select appraisal - 'link' from public.prelistings where id = plb) is distinct from '{"note":"RB kept","withdrawn":true}'::jsonb or (select appraisal->>'price' from public.prelistings where id = plc) is distinct from 'RB other' then bad := bad || 'the figures Tim put in Questions before we meet; '; end if;
