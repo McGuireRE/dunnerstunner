@@ -9339,6 +9339,109 @@ window.JOURNEY_MEDIA_HINTS = {
 
 </script>
 <script>
+// What has been typed on the page and not saved yet (Tim, 26 December 2026: "Site wide, I get a notification that says that I have not saved
+// something ... even when I have"). The page used to remember only that something had been typed at some time since it was drawn, so any
+// screen that saved without being drawn afresh still asked. This keeps each box that was changed, and lets it go once it is saved.
+//
+//   UNSAVED.make({ root })   one keeper; root() is the element whose boxes count. It gives:
+//     .typed(e)           a box was changed (an input event)
+//     .before(e)          a box is about to be changed (a beforeinput event), so typing that is undone again is not counted
+//     .pressed(button)    a button was pressed
+//     .changed(e)         a box was left, or a choice made (a change event): a box that saves by itself does so just after
+//     .watch(answer, sent, name)   a call to the database that may save something: sent is what went with it. Gives answer back
+//     .clear()            everything on the page is saved, or the page has gone
+//     .any()              whether anything typed is still on the page and not saved
+// A box is saved when a call succeeds and: what is in the box went with it; or a Save (or Done, Send, Add) button in the same card, or one for
+// the whole page, was pressed after it was changed; or the box saves by itself and the call followed straight on. A call that fails under
+// the same press puts back what an earlier one let go. In doubt the box stays, so the page asks: nothing typed is lost without a word.
+(function (root_) {
+  'use strict';
+  const CARD = 'form, details, li, .card, dialog';
+  const PAGE_SAVE = /\b(save|done|send|confirm|finish|publish)\b/i, CARD_SAVE = /\b(save|done|send|confirm|finish|publish|add|create|make|keep|use|record|update|mark|ok|yes)\b/i;
+  const READS = /_(get|list|read|near|needs|status|usage|cached|library|medians|months|signups|runs|brief|doubles|reports|suburbs|for)$|^(is_agent|agent_leads|agent_people|agent_doubles)$/;
+  const READ_FNS = /^(doc-prefill|appraisal-fetch|property-lookup)$/;   // these read, look up or draft: nothing is saved by them
+  const flat = s => String(s == null ? '' : s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const isChoice = el => el.type === 'checkbox' || el.type === 'radio' || el.tagName === 'SELECT';
+  const valueOf = el => el.type === 'checkbox' ? !!el.checked : el.isContentEditable ? el.textContent : el.value;
+  function leaves(x, out, depth) {
+    if (x == null || depth > 8) return out;
+    if (Array.isArray(x)) x.forEach(v => leaves(v, out, depth + 1));
+    else if (typeof x === 'object') { const p = Object.getPrototypeOf(x); if (p === Object.prototype || p === null) Object.values(x).forEach(v => leaves(v, out, depth + 1)); }
+    else if (typeof x !== 'boolean') { const f = flat(x); if (f) out.push(f); }
+    return out;
+  }
+  // whether these words went with a call: as one value, inside a longer one, or line by line
+  function went(value, sent) {
+    if (typeof value !== 'string') return false;
+    const f = flat(value); if (!f) return false;
+    const has = t => sent.some(s => s === t || (t.length > 3 && s.includes(t)));
+    if (has(f)) return true;
+    const lines = value.split('\n').map(flat).filter(Boolean); return lines.length > 1 && lines.every(has);
+  }
+  function make(o) {
+    const recs = new Map(), pre = new WeakMap(); let n = 0, press = null;
+    const root = () => o.root();
+    const keyOf = el => el.type === 'radio' && el.name ? 'radio:' + el.name : el.id ? '#' + el.id : el;
+    // the box as it stands on the page now: itself, or the one drawn in its place. null: what was typed is no longer there to lose
+    function now(r) {
+      const R = root(); if (!R) return null;
+      if (r.radio) { const on = Array.from(R.querySelectorAll('input[type="radio"]')).filter(x => x.name === r.radio && x.checked); return on[0] || null; }
+      if (r.el.isConnected) return R.contains(r.el) ? r.el : null;
+      if (r.el.id) { const x = document.getElementById(r.el.id); return x && R.contains(x) && valueOf(x) === r.value ? x : null; }
+      if (isChoice(r.el)) return null;
+      return Array.from(R.querySelectorAll('input, textarea')).find(x => x.type === r.el.type && x.value === r.value) || null;
+    }
+    // a box the page has emptied since (a note just added, a form put away) holds nothing to lose
+    const live = r => { const el = now(r); if (!el) return false; const v = valueOf(el); return !(r.hasBase && v === r.base) && !(v === '' && r.value !== '' && !isChoice(el)); };
+    function typed(e) {
+      const el = e.target, key = keyOf(el), old = recs.get(key), r = { el, key, radio: el.type === 'radio' && el.name ? el.name : '', value: valueOf(el), at: ++n, when: Date.now(), left: 0, hasBase: false, base: null };
+      if (old) { r.hasBase = old.hasBase; r.base = old.base; }
+      else if (el.type === 'checkbox') { r.hasBase = true; r.base = !el.checked; }
+      else if (pre.has(el)) { r.hasBase = true; r.base = pre.get(el); }
+      pre.delete(el); recs.set(key, r);
+    }
+    function before(e) { const el = e.target; if (!recs.has(keyOf(el)) && !isChoice(el)) pre.set(el, valueOf(el)); }
+    function changed(e) { const r = recs.get(keyOf(e.target)); if (r) r.left = Date.now(); }
+    function pressed(b) { press = { at: ++n, words: (b.textContent || '') + ' ' + (b.getAttribute('aria-label') || ''), card: b.closest(CARD), gone: [], failed: false }; }
+    // which boxes a call that starts now will have saved, if it succeeds
+    function covers(sent) {
+      const out = [], p = press, last = Math.max(0, ...Array.from(recs.values(), r => r.at)), R = root(), card = p && p.card && R && R.contains(p.card) ? p.card : null;
+      recs.forEach(r => {
+        const el = now(r), v = el ? valueOf(el) : r.value;
+        const mine = p && p.at > r.at && (card ? CARD_SAVE.test(p.words) && (card.contains(el || r.el) || (isChoice(r.el) && PAGE_SAVE.test(p.words))) : PAGE_SAVE.test(p.words));
+        const itself = r.at === last && !(p && p.at > r.at) && r.left && Date.now() - r.left < 2500;
+        if (mine || itself || went(v, sent)) out.push({ r, v });
+      });
+      return out;
+    }
+    function saved(list, p) {
+      list.forEach(({ r, v }) => {
+        if (recs.get(r.key) !== r) { const newer = recs.get(r.key); if (newer) { newer.hasBase = true; newer.base = v; } return; }   // changed again while it saved: only that is unsaved
+        const el = now(r); if (el && valueOf(el) !== v) { r.hasBase = true; r.base = v; return; }
+        recs.delete(r.key); if (p) p.gone.push(r);
+      });
+    }
+    function failed(p) { if (!p) return; p.failed = true; p.gone.splice(0).forEach(r => { const newer = recs.get(r.key); if (newer) { newer.hasBase = r.hasBase; newer.base = r.base; } else recs.set(r.key, r); }); }
+    function watch(answer, sent, name) {
+      if (!answer || typeof answer.then !== 'function' || READS.test(name || '') || READ_FNS.test(name || '')) return answer;
+      const words = leaves(sent, [], 0);
+      const start = () => { const p = press, list = recs.size ? covers(words) : []; let told = false;
+        return res => { if (told) return; told = true; const bad = !res || res.error || (res.data && res.data.ok === false); if (bad) failed(p); else if (!(p && p.failed)) saved(list, p); }; };
+      if (answer instanceof Promise) { const end = start(); answer.then(end, () => end(null)); return answer; }
+      const then = answer.then.bind(answer);   // a query is sent when it is awaited
+      answer.then = (ok, no) => { const end = start(); return then(v => { end(v); return ok ? ok(v) : v; }, e => { end(null); if (no) return no(e); throw e; }); };
+      return answer;
+    }
+    // a table's insert, update and upsert, watched like a call
+    function table(q) { ['insert', 'update', 'upsert'].forEach(k => { if (q && typeof q[k] === 'function') { const f = q[k].bind(q); q[k] = (sent, ...x) => watch(f(sent, ...x), sent, ''); } }); return q; }
+    return { typed, before, changed, pressed, watch, table, clear: () => { recs.clear(); if (press) press.gone = []; }, any: () => Array.from(recs.values()).some(live) };
+  }
+  root_.UNSAVED = { make, went, leaves };
+  if (typeof module !== 'undefined' && module.exports) module.exports = root_.UNSAVED;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
 /* The question engine (migration 050, Tim, 1 December 2026): one place for a set of questions a vendor answers one at a time, so "Your
    priorities" on the appraisal, and later LW4's presentation mode and the appointment confirmations, share it. No database or page state
    here: the set's shape and its cleaning rule (the same as 050's ap_pri_set, which a test compares), what an answer may hold, the
@@ -12994,7 +13097,10 @@ window.JOURNEY_MEDIA_HINTS = {
   // LW0: calls started while a press is live are counted, so the button pressed can say it is working (see busyTrack). A plain promise is
   // counted from now until it settles; a query builder (the real client) from when it is awaited. bgRpc is the same call, never counted:
   // background work (the disclosures check saving, the upload queue) uses it and reports in its own place.
-  const bgRpc = sb.rpc.bind(sb);
+  // TYPED: what is typed on the page and not saved yet (unsaved-core.js). Every call that may save something is watched, so a box that has
+  // been saved never brings up "not saved yet" when he leaves (Tim, 26 December 2026)
+  const TYPED = UNSAVED.make({ root: () => document.getElementById('main') });
+  const bgRpc = (r => (...a) => TYPED.watch(r(...a), a[1], a[0]))(sb.rpc.bind(sb));
   // 060: the portal opened from closed with no signal, on a phone that already holds Tim's sign-in (portalOffline). While on, nothing is
   // read from the database: every call the pages make answers at once as "no signal" (it would otherwise wait on the sign-in refresh),
   // and pages work from the phone's own stores or say they need signal. bgRpc is left as it is: only the return of the signal
@@ -13004,12 +13110,12 @@ window.JOURNEY_MEDIA_HINTS = {
   const AGENT_MARK = 'mrePortalAgent';
   const offAns = () => ({ data: null, error: { message: 'Failed to fetch (no signal)' } });
   const offQuery = () => { const q = new Proxy(function () { }, { get: (t, k) => k === 'then' ? (ok, no) => Promise.resolve(offAns()).then(ok, no) : () => q, apply: () => q }); return q; };
-  { const from0 = sb.from.bind(sb); sb.from = (...a) => OFF.on ? offQuery() : from0(...a); }
+  { const from0 = sb.from.bind(sb); sb.from = (...a) => OFF.on ? offQuery() : TYPED.table(from0(...a)); }
   (() => { const wrap = r => { if (!r || typeof r.then !== 'function') return r;
       if (r instanceof Promise) { const c = busyTrack(true); return r.finally(() => busyTrack(false, c)); }
       const t = r.then.bind(r); r.then = (ok, no) => { const c = busyTrack(true); return t(v => { busyTrack(false, c); return ok ? ok(v) : v; }, e => { busyTrack(false, c); if (no) return no(e); throw e; }); }; return r; };
     sb.rpc = (...a) => OFF.on ? Promise.resolve(offAns()) : wrap(bgRpc(...a));
-    if (sb.functions && sb.functions.invoke) { const inv = sb.functions.invoke.bind(sb.functions); sb.functions.invoke = (...a) => OFF.on ? Promise.resolve(offAns()) : wrap(inv(...a)); } })();
+    if (sb.functions && sb.functions.invoke) { const inv = sb.functions.invoke.bind(sb.functions); sb.functions.invoke = (...a) => OFF.on ? Promise.resolve(offAns()) : wrap(TYPED.watch(inv(...a), a[1] && a[1].body, a[0])); } })();
 
   /* ───────── helpers ───────── */
   const $ = (s, el = document) => el.querySelector(s);
@@ -20893,7 +20999,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
 
   /* ═════════ JOURNEY MAP (phase 3): the nine-stop selling pathway. Vendors open it from the top bar (a panel over whatever they were doing, so nothing typed is lost); Tim sees it as a tile on each property ═════════ */
-  let JREADY = false, JOPENER = null, JVIEW = {}, JDIRTY = false;   // JVIEW: the vendor's current screen; JDIRTY: something typed on it since it was drawn
+  let JREADY = false, JOPENER = null, JVIEW = {}, JDIRTY = false;   // JVIEW: the vendor's current screen
+  // JDIRTY: false once a page is drawn or saves; true when a page itself says it holds a change to save; 'typed' when a box was changed, and
+  // then TYPED knows whether that box has been saved since. Everything that asks before leaving asks through unsavedNow().
+  const unsavedNow = () => { if (!JDIRTY) TYPED.clear(); return JDIRTY === true || (!!JDIRTY && TYPED.any()); };
+  const leaveTyped = () => !unsavedNow() || confirm(trs('You have typed something on this page that is not saved yet. If you go to another page it will be lost. Go anyway?'));
   const JCTX = { pid: null };   // the property the vendor is looking at right now, if a screen has said so
   const JSTOPS = [
     { t: 'Thinking of selling', say: 'This is where it starts: Tim gives you an appraisal of your property, and you tell him what matters to you about selling. Nothing is signed at this stage.' },
@@ -21122,7 +21232,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function jGo(k) {
     const l = JLINKS[k]; if (!l) return;
     if (l.same && l.same()) return closeJourney();   // already on that page: leave it exactly as it is
-    if (JDIRTY && !confirm(trs('You have typed something on this page that is not saved yet. If you go to another page it will be lost. Go anyway?'))) return;
+    if (!leaveTyped()) return;
     closeJourney();
     try { await l.go(); } catch (e) { console.error(e); }
   }
@@ -21133,7 +21243,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   const jActivate = k => JLINKS[k] ? jGo(k) : jReveal(k);
   // an Accept tick box (the council values, the public records card) is a choice of what to use, not typing: nothing is lost by leaving
-  document.addEventListener('input', e => { if (PORTAL && (e.target.type === 'file' || (e.target.closest && e.target.closest('[data-nodirty]')))) return; if (e.target.matches && e.target.matches('[data-pfct], [data-cr-tick]')) return; if (e.target.closest && e.target.closest('#main')) JDIRTY = true; });
+  // (nor is a search box: what was looked for is nothing to save)
+  const typedCounts = e => { const t = e.target; return !!(t && t.closest && t.closest('#main')) && !(PORTAL && (t.type === 'file' || t.type === 'search' || t.closest('[data-nodirty]'))) && !t.matches('[data-pfct], [data-cr-tick]'); };
+  // all in the first pass, before a page's own listener for the same change saves it or sets JDIRTY itself
+  document.addEventListener('beforeinput', e => { if (!typedCounts(e)) return; if (!JDIRTY) TYPED.clear(); TYPED.before(e); }, true);
+  document.addEventListener('input', e => { if (!typedCounts(e)) return; if (!JDIRTY) TYPED.clear(); TYPED.typed(e); if (!JDIRTY) JDIRTY = 'typed'; }, true);
+  document.addEventListener('change', e => { if (typedCounts(e)) TYPED.changed(e); }, true);
+  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('button, label.btn'); if (b) TYPED.pressed(b); }, true);
   $('#journeyBtn').addEventListener('click', openJourney);
   $('#journey').addEventListener('click', async e => {
     if (e.target.closest('#jClose')) return closeJourney();
@@ -21330,7 +21446,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     try { await l.go(); } catch (e) { console.error(e); }
   }
   function jMore(i) {   // "Read more" in the vendor's panel
-    if (JDIRTY && !confirm(trs('You have typed something on this page that is not saved yet. If you go to another page it will be lost. Go anyway?'))) return;
+    if (!leaveTyped()) return;
     closeJourney(); pNav(i);
   }
   $('#main').addEventListener('click', async e => {
@@ -25155,7 +25271,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (T && !T.locked && $('.ttabs') && T.ag && ($('#tAddr') ? $('#tAddr').value.trim() : T.ag.address)) { try { tCollect(); if (await tSave()) JDIRTY = false; } catch (_) { } }
     if ($('#main .insp')) { try { inspFlush(); } catch (_) { } JDIRTY = false; }
     const abs = ABS_OPEN && ABS_OPEN.here() ? ABS_OPEN : null; if (abs) await abs.settle();   // 082: a save already on its way there finishes first
-    if (JDIRTY && !confirm(trs('You have typed something on this page that is not saved yet. If you go to another page it will be lost. Go anyway?'))) return false;
+    if (!leaveTyped()) return false;
     return !abs || abs.stop();
   }
   // the menu, the up link and every portal link: a new history entry, then the page
@@ -25305,7 +25421,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     ['pointerdown', 'keydown', 'click'].forEach(t => document.addEventListener(t, e => { if (e.isTrusted) ROUTE_OPENING = null; }, true));   // a page Tim moves to himself is a new history entry, even while another is loading
     try { history.scrollRestoration = 'manual'; } catch (_) { }   // every page starts at the top, as it does when opened from a button
     // leaving the portal altogether (reload, closing the tab, back to a page opened separately): the browser's own question
-    window.addEventListener('beforeunload', e => { if (IS_AGENT && (JDIRTY || (ABS_OPEN && ABS_OPEN.going()) || $('#main .sig-wrap .unsaved') || Object.keys(ARQS).some(arLeft))) { e.preventDefault(); e.returnValue = ''; } });
+    window.addEventListener('beforeunload', e => { if (IS_AGENT && (unsavedNow() || (ABS_OPEN && ABS_OPEN.going()) || $('#main .sig-wrap .unsaved') || Object.keys(ARQS).some(arLeft))) { e.preventDefault(); e.returnValue = ''; } });
   }
   // after sign-in: the address on screen, or the one asked for before the sign-in link, or an unfinished inspection, or Home
   async function portalBoot() {
@@ -32046,7 +32162,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (PORTAL) return;   // the portal has no journey pages; its addresses are paths, not #
     if (pitchRoute()) {
       // the Back button into the journey page must not throw away what a vendor has typed: ask first, as Read more does, and if they say no stay put
-      if (!PITCH_ON && JDIRTY && !confirm(trs('You have typed something on this page that is not saved yet. If you go to another page it will be lost. Go anyway?'))) { try { history.replaceState(null, '', e.oldURL || (location.pathname + location.search)); } catch (_) { } return; }
+      if (!PITCH_ON && !leaveTyped()) { try { history.replaceState(null, '', e.oldURL || (location.pathname + location.search)); } catch (_) { } return; }
       viewPitch();
     } else if (PITCH_ON) boot().catch(console.error);
   });
