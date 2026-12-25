@@ -3,12 +3,14 @@
 -- One new table, and only for the calendar link (section 5 of the plan). Everything else is kept where the portal already keeps it:
 --   qa_answers.value.comment        a short comment beside an answer to a Your priorities question (up to 500 letters). ap_pri_answer
 --                               keeps it, so it is saved by the same functions as the answer (the seller's own, and Tim's in person).
---   property_timelines              five columns, one set for each round of owners: campaign_package (the marketing package chosen
+--   property_timelines              six columns, one set for each round of owners: campaign_package (the marketing package chosen
 --                               before an agreement: the same shape as the agreement's own campaign, prices never copied from the
 --                               price list), campaign_shared_at and campaign_shared_by ("Share the campaign with them"),
---                               campaign_buyers_ok_at (Tim said a buyer plan started with earlier owners is right for these ones), and
+--                               campaign_buyers_ok_at (Tim said a buyer plan started with earlier owners is right for these ones),
 --                               campaign_undo (the timeline as it was before the last pick on Your campaign, so Undo is exact. The
---                               timeline's own removed_batch, "Put them back" and "Offer fell over", is never touched from here).
+--                               timeline's own removed_batch, "Put them back" and "Offer fell over", is never touched from here), and
+--                               campaign_owner_new (for a person's row on the file: when its name and its email were each given to
+--                               someone else, and when a helper was made an owner. Times only, never a name or an email).
 --   qa_answers.first_at             when an answer was first given, so "still writing it" is counted from the first save and not the
 --                               last. Empty on answers from before this: those are never still being written.
 --   timeline_templates.part         which picker on Your campaign a template belongs to: prep, photos, market, settle, or none.
@@ -35,11 +37,11 @@
 --   appraisal_event_mine (037)      a changed answer is not a vendor's own event to report either: the ten-minute email carries it.
 --   appraisal_doc_opens_due (051)   also names the people whose changed answers are due an email (same shape, so 052's job is untouched).
 --   appraisal_snapshot_build (066)  seals look 13, and the closing panel's earlier standard button as the new one.
---   timeline_state (075)            leaves the five new columns out, so sharing or a package never spoils an Undo.
---   timeline_json (075)             leaves campaign_undo out of what Tim's screens read, as it does removed_batch.
---   timeline_segment_put (075)      a template put on again skips a step of its own that is still there (hidden, changed or ticked), so
---                               nothing hidden comes back and nothing is doubled. The timeline's Templates sheet uses it too and had the
---                               same fault. A Conditions or Settle step kept from an offer that fell over doesn't count: 075's rule.
+--   timeline_state (075)            leaves the six new columns out, so sharing or a package never spoils an Undo.
+--   timeline_json (075)             leaves campaign_undo and campaign_owner_new out of what Tim's screens read, as it does removed_batch.
+--   timeline_segment_put (075)      a template put on again skips a step of its own that is still there (hidden, changed, or ticked this
+--                               time round), so nothing hidden comes back and nothing is doubled. A step ticked for an earlier campaign
+--                               goes in again. The timeline's Templates sheet uses it too and had the same fault. A Conditions or Settle step kept from an offer that fell over doesn't count: 075's rule.
 --   vendor_timelines_mine (073)     says whether the campaign is shared.
 --   agent_timelines_brief (073)     says when a calendar link changed because someone was taken off the file, for Tim's Home (Needs you).
 --
@@ -552,20 +554,21 @@ end $$;
 
 -- ── 5. Your campaign, kept with the round of owners ────────────────────────────
 alter table public.property_timelines add column campaign_package jsonb constraint property_timelines_campaign_package_check check (campaign_package is null or (jsonb_typeof(campaign_package) = 'object' and length(campaign_package::text) <= 8000)),
-  add column campaign_shared_at timestamptz, add column campaign_shared_by text, add column campaign_buyers_ok_at timestamptz, add column campaign_undo jsonb;
+  add column campaign_shared_at timestamptz, add column campaign_shared_by text, add column campaign_buyers_ok_at timestamptz, add column campaign_undo jsonb,
+  add column campaign_owner_new jsonb not null default '{}'::jsonb constraint property_timelines_campaign_owner_new_check check (jsonb_typeof(campaign_owner_new) = 'object');
 
--- 075's, without the five new columns: choosing a package or sharing is not a change to the dates or steps
+-- 075's, without the six new columns: choosing a package or sharing is not a change to the dates or steps
 create or replace function public.timeline_state(p_timeline uuid) returns jsonb language sql stable security definer set search_path = public set timezone = 'UTC' as $$
-  select jsonb_build_object('timeline', to_jsonb(t) - '{removed_batch,updated_at,campaign_package,campaign_shared_at,campaign_shared_by,campaign_buyers_ok_at,campaign_undo}'::text[],
+  select jsonb_build_object('timeline', to_jsonb(t) - '{removed_batch,updated_at,campaign_package,campaign_shared_at,campaign_shared_by,campaign_buyers_ok_at,campaign_undo,campaign_owner_new}'::text[],
     'stages', (select jsonb_agg(to_jsonb(s) - 'updated_at' order by s.stage) from public.timeline_stages s where s.timeline_id = t.id),
     'steps', (select coalesce(jsonb_agg(to_jsonb(x) - 'updated_at' order by x.id), '[]'::jsonb) from public.timeline_steps x where x.timeline_id = t.id),
     'methods', (select coalesce(jsonb_agg(to_jsonb(m) order by m.position), '[]'::jsonb) from public.timeline_methods m where m.timeline_id = t.id))
   from public.property_timelines t where t.id = p_timeline $$;
 
--- 075's, with the last pick's Undo left out too: it is only for agent_campaign_part_undo
+-- 075's, with the last pick's Undo left out too (it is only for agent_campaign_part_undo), and when an owner's row was given to someone else
 create or replace function public.timeline_json(t public.property_timelines) returns jsonb language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
-    'timeline', to_jsonb(t) - '{removed_batch,campaign_undo}'::text[],
+    'timeline', to_jsonb(t) - '{removed_batch,campaign_undo,campaign_owner_new}'::text[],
     'address', p.address, 'profile_only', p.profile_only, 'property_stage', p.stage, 'today', timeline_today(),
     'stages', (select coalesce(jsonb_agg(to_jsonb(s) order by s.stage), '[]'::jsonb) from public.timeline_stages s where s.timeline_id = t.id),
     'steps', (select coalesce(jsonb_agg(to_jsonb(x) order by x.stage, x.on_date nulls last, x.position, x.created_at), '[]'::jsonb) from public.timeline_steps x where x.timeline_id = t.id),
@@ -588,27 +591,43 @@ create or replace function public.timeline_json(t public.property_timelines) ret
         and g.accepted_at > coalesce(t.offer_fell_at, '-infinity'::timestamptz) order by g.accepted_at desc limit 1))
   from public.properties p where p.id = t.property_id $$;
 
--- a template's steps put in place (075's own dates and rules), one by one. A step of this template that is still there (hidden, changed or
--- ticked, so it stayed when the template came off) is not put in again beside itself: the same place in the template, or the same words, with
--- the same day. A Conditions or Settle step kept from an offer that has since fallen over doesn't count: the template goes on afresh (075).
+-- a template's steps put in place (075's own dates and rules), one by one. A step of this template that is still there is not put in again
+-- beside itself: the same place in the template, or the same words, with the same day. Hidden or changed and not ticked, it is always still
+-- there. Ticked, it is only while it belongs to this time round, so a home that comes back gets its steps again:
+--   its day is the day the template gives now, or the two are within four weeks and either the template's has gone by too or neither has (a
+--   stage that ended a little early or late, or a day he moved himself). What that leaves out has gone by already, or was ticked ahead;
+--   with no day to go by (a Negotiate step, or a stage not dated yet), it was ticked in the last four weeks, or since a campaign already
+--   running started;
+--   never one from a stage that is over (its end gone by with the home before that stage again, or four weeks gone with the home still at
+--   it): he is putting the template on for the next time, and its dates often come after.
+-- A Conditions or Settle step kept from an offer that has since fallen over doesn't count: the template goes on afresh (075).
 -- p_title: only that step. Gives how many went in. Internal
 create function public.timeline_segment_steps(t public.property_timelines, g public.timeline_templates, p_by text, p_title text default null) returns int language plpgsql security definer set search_path = public as $$
-declare s jsonb; i int; st int; n int := 0; sr public.timeline_stages; sd int; fr text; ttl text; dy date; late boolean; used uuid[] := '{}'; twin uuid;
+declare s jsonb; i int; st int; n int := 0; sr public.timeline_stages; run public.timeline_stages; sd int; fr text; ttl text; dy date; late boolean; used uuid[] := '{}'; twin uuid; td date := public.timeline_today(); past boolean; since date;
 begin
   for s, i in select e.value, e.o - 1 from jsonb_array_elements(g.steps) with ordinality as e(value, o) order by e.o loop
     st := public.timeline_int(s->'stage', 1, 9, 'Each step sits in one of the nine stages');
     sd := public.timeline_int(s->'day', -400, 400, 'A step''s day is a whole number of days, up to 400');
     ttl := left(btrim(s->>'title'), 200); fr := coalesce(s->>'from', 'start');
     if p_title is not null and ttl <> p_title then continue; end if;
+    select * into sr from public.timeline_stages where timeline_id = t.id and stage = st;
+    dy := timeline_step_day(st, sr.starts_on, sr.ends_on, sd, s->>'from');
+    -- Negotiate has no dates of its own: the campaign's say which time round it is
+    select * into run from public.timeline_stages where timeline_id = t.id and stage = case when st = 6 then 5 else st end;
+    past := coalesce(run.ends_on < td and (t.stage < run.stage or (t.stage = run.stage and run.ends_on < td - 28)), false);
+    since := case when st = 6 and run.starts_on <= td then run.starts_on else td - 28 end;
     select x.id into twin from public.timeline_steps x where x.timeline_id = t.id and x.segment = g.key and x.id <> all (used)
        and not (x.stage in (7, 8) and coalesce(x.created_at <= t.offer_fell_at, false))
        and case when x.position = i then x.title = ttl or (x.tpl_day is not distinct from sd and x.tpl_from is not distinct from fr)
                 else x.title = ttl and x.tpl_day is not distinct from sd and x.tpl_from is not distinct from fr end
-     order by (x.position = i) desc, x.position, x.id limit 1;
+       and case when x.done_at is null then true
+                when past then false
+                when x.on_date is null or dy is null then timeline_nzday(x.done_at) >= since
+                else x.on_date = dy or (abs(x.on_date - dy) <= 28 and (dy < td or x.on_date >= td)) end
+     order by (x.position = i) desc, (x.done_at is null) desc, x.position, x.id limit 1;
     if found then used := used || twin; continue; end if;
-    select * into sr from public.timeline_stages where timeline_id = t.id and stage = st;
-    dy := timeline_step_day(st, sr.starts_on, sr.ends_on, sd, s->>'from'); late := st in (4, 5) and t.stage >= 6;
-    if late and dy <= timeline_today() then dy := null; end if;
+    late := st in (4, 5) and t.stage >= 6;
+    if late and dy <= td then dy := null; end if;
     insert into public.timeline_steps (timeline_id, stage, title, on_date, at_time, hidden, segment, tpl_day, tpl_from, after_campaign, position, created_by)
       values (t.id, st, ttl, dy,
         left(coalesce(s->>'time', ''), 20), coalesce(public.timeline_bool(s->'hidden', 'Hide from seller is on or off'), false) and st between 3 and 8,
@@ -650,9 +669,10 @@ end $$;
 
 -- one picker: the part's template swapped for another (null: none), by 073's own segment rules, so his own, changed and ticked steps stay
 -- and no date moves. The photos plan names the shoot itself, so the campaign's plain "Photos and media" step makes way for it, and comes back
--- when the photos plan comes off. All or nothing. The timeline as it was is kept for the Undo below; its own last batch is left alone
+-- when the photos plan comes off. All or nothing. The timeline as it was is kept for the Undo below, with an id for this pick (undo in the
+-- answer; null when nothing changed); its own last batch is left alone
 create function public.agent_campaign_part(p_timeline uuid, p_part text, p_key text) returns jsonb language plpgsql security definer set search_path = public as $$
-declare t public.property_timelines; k text; n int := 0; ph int := 0; off_photos boolean := false; me text := public.timeline_me(); was jsonb; now_is jsonb;
+declare t public.property_timelines; k text; n int := 0; ph int := 0; off_photos boolean := false; me text := public.timeline_me(); was jsonb; now_is jsonb; pick uuid := gen_random_uuid();
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if p_part is null or p_part not in ('prep', 'photos', 'market', 'settle') then raise exception 'Choose Preparation, Photos and media, On the market or Offers and settlement'; end if;
@@ -674,17 +694,19 @@ begin
   end if;
   now_is := public.timeline_state(t.id);
   if now_is is distinct from was then
-    update public.property_timelines set campaign_undo = jsonb_build_object('part', p_part, 'before', was, 'after', md5(now_is::text)) where id = t.id;
+    update public.property_timelines set campaign_undo = jsonb_build_object('id', pick, 'part', p_part, 'before', was, 'after', md5(now_is::text)) where id = t.id;
   end if;
-  return jsonb_build_object('ok', true, 'steps', n, 'photos', ph, 'undo', now_is is distinct from was);
+  return jsonb_build_object('ok', true, 'steps', n, 'photos', ph, 'undo', case when now_is is distinct from was then pick end);
 end $$;
--- Undo of the last pick: the steps, method and templates exactly as they were, or, once anything on the timeline has changed since, nothing
-create function public.agent_campaign_part_undo(p_timeline uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+-- Undo of the last pick: the steps, method and templates exactly as they were, or, once anything on the timeline has changed since, nothing.
+-- p_pick: which pick the screen means, so one device never takes back another's
+create function public.agent_campaign_part_undo(p_timeline uuid, p_pick uuid) returns jsonb language plpgsql security definer set search_path = public as $$
 declare t public.property_timelines; b jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   t := public.timeline_take(p_timeline); b := t.campaign_undo->'before';
   if b is null then raise exception 'There is nothing to undo here'; end if;
+  if t.campaign_undo->>'id' is distinct from p_pick::text then raise exception 'Another choice has been made since, perhaps on another device, so this one can''t be undone. Nothing was changed. Open this page again to see what is there now'; end if;
   if md5(public.timeline_state(t.id)::text) is distinct from t.campaign_undo->>'after' then raise exception 'The timeline has changed since, so it can''t all be put back as it was. Nothing was changed. You can choose the template again yourself'; end if;
   delete from public.timeline_steps x where x.timeline_id = t.id and not exists (select 1 from jsonb_array_elements(b->'steps') e where e->>'id' = x.id::text);
   insert into public.timeline_steps select (jsonb_populate_record(null::public.timeline_steps, e || jsonb_build_object('updated_at', now()))).* from jsonb_array_elements(b->'steps') e
@@ -696,14 +718,32 @@ begin
   return jsonb_build_object('ok', true, 'part', t.campaign_undo->'part');
 end $$;
 
--- does an extra item's name read like a price, a percentage or a fee? Such a name is held back from the sellers, and Tim is told. Plain
--- counts and sizes (300 flyers, 1200 x 900 mm, a 360 tour, 4K video) are not prices. Internal
-create function public.campaign_extra_priced(p_name text) returns boolean language sql immutable set search_path = public as $$
-  select z.x ~ '[$£€¥%@]' or z.x ~* '\m(per\s?cents?|percent(age)?s?|pct|gst|fees?|commissions?|costs?|costing|prices?|priced|pricing|discount(s|ed)?|dollars?|bucks|cents?|nzd|aud|charges?|charged|quoted?|rebates?|refunds?|deposits?|hundred|thousand)\M'
-      or z.x ~* '\d\s?k\M' or z.x ~ '\d[.,]\d' or z.x ~ '\d\s?\d\s?\d'
-    from (select regexp_replace(regexp_replace(regexp_replace(normalize(coalesce(p_name, ''), nfkc),
-      '\m\d{1,3}(,?\d{3})*\s?(x\s?\d{1,3}(,?\d{3})*\s?)?((letterbox|colour|printed|a[3-6]|dl)\s)?(mm|cm|metres?|m2|sqm|flyers?|brochures?|letters?|postcards?|cards?|leaflets?|booklets?|copies|homes|households|signs?|photos?|images?)\M', ' ', 'gi'),
-      '\m360\M', ' ', 'g'), '\m[48]\s?k\M(?=\s?(video|drone|film|footage|photo|tour|walk))', ' ', 'gi') as x) z $$;
+-- does an extra item's name read like a price, a percentage or a fee? Such a name is held back from the sellers, and Tim is told. A money sign or
+-- word does it; otherwise every number in the name has to be known for something else, and one that isn't is held back: 85 can't be told apart
+-- from a price. What is known is taken out in turn (a bar goes in its place, so two pieces never run together): the video, tour and paper
+-- names; dates and times; sizes; how long (95 an hour or a day is a price, not a length); how many of what (300 letterbox flyers, brochures x 200); and a lone 1 to 9. Internal
+create function public.campaign_extra_priced(p_name text) returns boolean language plpgsql immutable set search_path = public as $$
+declare x text := normalize(coalesce(p_name, ''), nfkc); r text;
+  big constant text := '(eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million)';
+  word constant text := '(one|two|three|four|five|six|seven|eight|nine|ten|' || big || ')';
+  num constant text := '(\d{1,3}(,\d{3})+|\d+|' || word || '([ -](and )?' || word || ')*)';
+  sort constant text := '((letterbox|colour|printed|glossy|a[0-6]|dl|3d|extra|large|small|professional|twilight|drone|aerial|social|street|corflute|sale|directional) ){0,3}';
+  thing constant text := '(flyers?|brochures?|letters?|postcards?|cards?|leaflets?|booklets?|magazines|posters|prints|copies|homes|households|letterboxes|signs|signboards|boards|photoboards|flags|banners|photos?|images?|videos|clips|reels|posts|stories|ads|emails|words|views|impressions)';
+begin
+  x := regexp_replace(x, '\s+', ' ', 'g');
+  if x ~ '[$£€¥¢%@]' or x ~* '\m(per\s?cents?|percent(age)?s?|pct|gst|fees?|commissions?|costs?|costing|prices?|priced|pricing|discount(s|ed)?|dollars?|bucks|cents?|nzd|aud|charges?|charged|surcharges?|quoted?|rebates?|refunds?|deposits?)\M'
+     or x ~* ('\m' || num || ' ?(each|ea|apiece|per|grand)\M')                      -- 95 each
+     or x ~* ('\m' || num || ' ?(x )?' || sort || thing || ' ?x ?\d') then return true; end if;   -- 2 signs x 95
+  foreach r in array array[
+    '\m360 ?(°|degrees?\M)', '\m360 (virtual )?(tours?|videos?|photos?|views?|walk)\M', '\m[48] ?k (video|drone|film|footage|photo|tour|walk)', '\m(video|film|footage|drone)s?,? (in )?[48] ?k\M',
+    '\m([12]?\d|3[01])(st|nd|rd|th)?( of)? (jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?)\M', '\m\d{1,2}(st|nd|rd|th)\M', '\m(1[0-2]|[1-9])([:.][0-5]\d)? ?(am|pm)\M',
+    '\m\d+(\.\d+)? ?(mm|cm|m)? ?x ?\d+(\.\d+)? ?(mm|cm|m|metres?)\M', '\m\d+ ?(mm|cm|m2|sqm)\M', '\m\d{1,2}[ -]?(m|km|metres?)\M', '\m1 ?[/⁄] ?[248]\M',
+    '\m\d{1,2}(\.\d)?[ -]?(seconds?|secs?|minutes?|mins?|sided)\M', '\m([1-9]|1\d|2[0-4])(\.\d)?[ -]?(hours?|hrs?)\M', '\m([1-9]|[12]\d|3[01]|60|90)[ -]?(days?|weeks?|months?)\M', '\m([1-9]|[1-3]\d|4[0-8])[ -]?pages?\M',
+    '\m' || num || ' ?(x )?' || sort || thing || '\M', '\m' || thing || ' ?x ?' || num || '\M', '\ma[0-6]\M', '\m[23]d\M', '\mmp4\M', '\m(720|1080)p\M', '(^|[^\d.,:/])[1-9]\M(?![.,:/]?[\d|]| k\M)'] loop
+    x := regexp_replace(x, r, '|', 'gi');
+  end loop;
+  return x ~ '\d' or x ~* ('\m' || big || '\M');
+end $$;
 
 create function public.campaign_extras_held(p_package jsonb) returns jsonb language sql immutable set search_path = public as $$
   select coalesce(jsonb_agg(e.v->>'name' order by e.i), '[]'::jsonb) from jsonb_array_elements(coalesce(p_package->'extras', '[]'::jsonb)) with ordinality e(v, i) where public.campaign_extra_priced(e.v->>'name') $$;
@@ -783,17 +823,51 @@ begin
   t := public.timeline_take(p_timeline);
   update public.campaign_calendars set off_at = null where timeline_id = t.id;
 end $$;
+-- is this the same name or email, or one with a small slip put right? One letter added, dropped or changed, or two next to each other the
+-- wrong way round: what is left once the start and the end they share are taken off. The first letter is never the slip. Internal
+create function public.campaign_same_or_slip(a text, b text) returns boolean language plpgsql immutable set search_path = public as $$
+declare x text := lower(regexp_replace(btrim(coalesce(a, '')), '\s+', ' ', 'g')); y text := lower(regexp_replace(btrim(coalesce(b, '')), '\s+', ' ', 'g'));
+begin
+  if x = y then return true; end if;
+  if x = '' or y = '' or left(x, 1) <> left(y, 1) then return false; end if;
+  while x <> '' and y <> '' and left(x, 1) = left(y, 1) loop x := substr(x, 2); y := substr(y, 2); end loop;
+  while x <> '' and y <> '' and right(x, 1) = right(y, 1) loop x := left(x, -1); y := left(y, -1); end loop;
+  return (length(x) <= 1 and length(y) <= 1) or (length(x) = 2 and x = reverse(y));
+end $$;
 -- an owner taken off the file (set aside as former, deleted, or the row given to someone else): their calendar link stops at once, because the
 -- one key everyone shares changes. An OK given for an earlier round's buyer plan is asked for again too. It never stops the change itself (an
--- agreement being countersigned can be what sets someone aside): a slip is kept in shared_record_log, as 073's triggers do, without the key
+-- agreement being countersigned can be what sets someone aside): a slip is kept in shared_record_log, as 073's triggers do, without the key.
+-- It also notes when a row's name and its email were each given to someone else (campaign_owner_new, for campaign_buyers_before below). A slip
+-- put right, a middle name added, or an email filled in is not that; where there was no email (or no name) to go by, the other says it alone
 create function public.campaign_person_off() returns trigger language plpgsql security definer set search_path = public as $$
-declare tid uuid; cyc int;
+declare tid uuid; cyc int; nn boolean := false; ne boolean := false; mk jsonb := '{}'::jsonb;
 begin
-  if old.role = 'former' or not exists (select 1 from public.properties where id = old.property_id) then return null; end if;
+  if not exists (select 1 from public.properties where id = old.property_id) then return null; end if;
+  if tg_op = 'UPDATE' and new.property_id is not distinct from old.property_id then
+    begin
+      nn := btrim(old.legal_name) <> '' and not public.campaign_same_or_slip(old.legal_name, new.legal_name) and not public.same_person_name(old.legal_name, new.legal_name);
+      ne := btrim(old.email) <> '' and not public.campaign_same_or_slip(old.email, new.email);
+      if btrim(old.email) = '' then ne := nn; elsif btrim(old.legal_name) = '' then nn := ne; end if;
+      if nn then mk := mk || jsonb_build_object('name', clock_timestamp()); end if;
+      if ne then mk := mk || jsonb_build_object('email', clock_timestamp()); end if;
+      if old.role = 'contact' and new.role = 'owner' then mk := mk || jsonb_build_object('owner', clock_timestamp()); end if;
+      if mk <> '{}'::jsonb then
+        update public.property_timelines set campaign_owner_new = campaign_owner_new || jsonb_build_object(old.id::text, coalesce(campaign_owner_new->(old.id::text), '{}'::jsonb) || mk)
+          where property_id = old.property_id and closed_at is null;
+        update public.property_timelines set campaign_buyers_ok_at = null
+          where property_id = old.property_id and closed_at is null and campaign_buyers_ok_at is not null and (nn or ne) and campaign_owner_new->(old.id::text) ?& array['name', 'email'];
+      end if;
+    exception when others then
+      insert into public.shared_record_log (what, detail) values ('campaign_person_off', jsonb_build_object('property', old.property_id, 'error', sqlerrm));
+    end;
+  end if;
+  if old.role = 'former' then return null; end if;
   if tg_op = 'UPDATE' and new.role <> 'former' and new.property_id is not distinct from old.property_id
      and (lower(btrim(new.email)) = lower(btrim(old.email)) or lower(btrim(new.legal_name)) = lower(btrim(old.legal_name))) then return null; end if;
   begin
-    update public.property_timelines set campaign_buyers_ok_at = null where property_id = old.property_id and closed_at is null and campaign_buyers_ok_at is not null;
+    if tg_op = 'DELETE' or new.role = 'former' or new.property_id is distinct from old.property_id then
+      update public.property_timelines set campaign_buyers_ok_at = null where property_id = old.property_id and closed_at is null and campaign_buyers_ok_at is not null;
+    end if;
     -- someone with no email or sign-in could never open it, and the same email still on the file is the same person entered twice
     if btrim(old.email) = '' and old.user_id is null then return null; end if;
     if btrim(old.email) <> '' and exists (select 1 from public.property_people pp where pp.property_id = old.property_id and pp.role <> 'former' and lower(btrim(pp.email)) = lower(btrim(old.email))) then return null; end if;
@@ -827,13 +901,18 @@ create function public.campaign_calendar_read(p_key text) returns jsonb language
    where k.key = p_key and t.closed_at is null and t.campaign_shared_at is not null $$;
 
 -- was the home's buyer plan (085: one for each property, so it stays when the owners change) started with earlier owners? Before this round
--- began; or while someone since taken off was on the file and none of today's owners were. Until Tim says it is right for these owners, its
--- shot list, which can be in the earlier owners' own words, goes to no seller. Internal
+-- began; or none of today's owners was an owner when it was started, though someone was on the file then. Added to the file later, a row whose
+-- name and email have both been given to someone else since, a helper (contact) and a helper made an owner since don't count as an owner then.
+-- Until Tim says it is right for these owners, its shot list, which can be in the earlier owners' own words, goes to no seller. Internal
 create function public.campaign_buyers_before(t public.property_timelines) returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.buyer_plans b join public.properties p on p.id = b.property_id where b.property_id = t.property_id
     and (coalesce(b.created_at <= p.cycle_at, false)
-      or exists (select 1 from public.property_people o where o.property_id = b.property_id and o.role = 'former' and o.created_at <= b.created_at)
-         and not exists (select 1 from public.property_people o where o.property_id = b.property_id and o.role <> 'former' and o.created_at <= b.created_at))
+      or exists (select 1 from public.property_people o where o.property_id = b.property_id and o.created_at <= b.created_at)
+         and exists (select 1 from public.property_people o where o.property_id = b.property_id and o.role <> 'contact')
+         and not exists (select 1 from public.property_people o cross join lateral (select t.campaign_owner_new->(o.id::text) as m) z
+           where o.property_id = b.property_id and o.role = 'owner' and o.created_at <= b.created_at
+             and not coalesce(least((z.m->>'name')::timestamptz, (z.m->>'email')::timestamptz) > b.created_at and z.m ?& array['name', 'email'], false)
+             and not coalesce((z.m->>'owner')::timestamptz > b.created_at, false)))
     and not coalesce(t.campaign_buyers_ok_at > coalesce(p.cycle_at, '-infinity'), false)) $$;
 -- Tim's own word for it, or taken back
 create function public.agent_campaign_buyers_ok(p_timeline uuid, p_on boolean) returns jsonb language plpgsql security definer set search_path = public as $$
@@ -886,12 +965,12 @@ create or replace function public.vendor_timelines_mine() returns jsonb language
   where auth.uid() is not null and public.timeline_party(p.id) $$;
 
 -- ── 6. Who may call what ───────────────────────────────────────────────────────
-revoke all on function public.agent_timeline_template_part(text, text), public.agent_campaign_part(uuid, text, text), public.agent_campaign_part_undo(uuid), public.agent_campaign_package(uuid, jsonb, jsonb), public.agent_campaign_share(uuid, boolean),
+revoke all on function public.agent_timeline_template_part(text, text), public.agent_campaign_part(uuid, text, text), public.agent_campaign_part_undo(uuid, uuid), public.agent_campaign_package(uuid, jsonb, jsonb), public.agent_campaign_share(uuid, boolean),
   public.agent_campaign_calendar_new(uuid), public.agent_campaign_calendar_told(uuid), public.agent_campaign_buyers_ok(uuid, boolean),
   public.agent_campaign_show(uuid), public.vendor_campaign_read(uuid) from public, anon;
-grant execute on function public.agent_timeline_template_part(text, text), public.agent_campaign_part(uuid, text, text), public.agent_campaign_part_undo(uuid), public.agent_campaign_package(uuid, jsonb, jsonb), public.agent_campaign_share(uuid, boolean),
+grant execute on function public.agent_timeline_template_part(text, text), public.agent_campaign_part(uuid, text, text), public.agent_campaign_part_undo(uuid, uuid), public.agent_campaign_package(uuid, jsonb, jsonb), public.agent_campaign_share(uuid, boolean),
   public.agent_campaign_calendar_new(uuid), public.agent_campaign_calendar_told(uuid), public.agent_campaign_buyers_ok(uuid, boolean),
   public.agent_campaign_show(uuid), public.vendor_campaign_read(uuid) to authenticated;
-revoke all on function public.campaign_seller_view(public.property_timelines), public.campaign_buyers_before(public.property_timelines), public.campaign_extra_priced(text), public.campaign_extras_held(jsonb), public.campaign_person_off(),
+revoke all on function public.campaign_seller_view(public.property_timelines), public.campaign_buyers_before(public.property_timelines), public.campaign_extra_priced(text), public.campaign_extras_held(jsonb), public.campaign_person_off(), public.campaign_same_or_slip(text, text),
   public.timeline_segment_steps(public.property_timelines, public.timeline_templates, text, text), public.appraisal_changes_claim(uuid, text), public.campaign_calendar_read(text) from public, anon, authenticated;
 grant execute on function public.appraisal_changes_claim(uuid, text), public.campaign_calendar_read(text) to service_role;

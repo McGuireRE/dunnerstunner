@@ -2927,10 +2927,10 @@ function tlSync(){ let ch=false; PT().forEach(p=>{ const open=TLT().find(x=>x.pr
 const tlAfterFall=(t,at)=>!t||!t.offer_fell_at||Date.parse(at)>Date.parse(t.offer_fell_at);
 // 075: everything on a timeline that a change can touch (timeline_state), and whether "Offer fell over" can still be put back exactly
 const tlState=t=>{ const cut=(o,...k)=>{ const c=JSON.parse(JSON.stringify(o)); k.concat(['updated_at','_old_day']).forEach(x=>delete c[x]); return c; }, by=k=>(a,b)=>a[k]<b[k]?-1:1, mine=x=>x.timeline_id===t.id;
-  return JSON.parse(JSON.stringify({timeline:Object.assign({offer_fell_at:null},cut(t,'removed_batch','campaign_package','campaign_shared_at','campaign_shared_by','campaign_buyers_ok_at','campaign_undo')),stages:TLS().filter(mine).sort(by('stage')).map(x=>cut(x)),steps:TLX().filter(mine).sort(by('id')).map(x=>Object.assign({old_offer:false},cut(x))).map(x=>Object.fromEntries(Object.entries(x).sort((a,b)=>a[0]<b[0]?-1:1))),methods:TLM().filter(mine).sort(by('position')).map(x=>cut(x))})); };
+  return JSON.parse(JSON.stringify({timeline:Object.assign({offer_fell_at:null},cut(t,'removed_batch','campaign_package','campaign_shared_at','campaign_shared_by','campaign_buyers_ok_at','campaign_undo','campaign_owner_new')),stages:TLS().filter(mine).sort(by('stage')).map(x=>cut(x)),steps:TLX().filter(mine).sort(by('id')).map(x=>Object.assign({old_offer:false},cut(x))).map(x=>Object.fromEntries(Object.entries(x).sort((a,b)=>a[0]<b[0]?-1:1))),methods:TLM().filter(mine).sort(by('position')).map(x=>cut(x))})); };
 const tlFellClean=t=>{ const f=(t.removed_batch||{}).fell; return !!f&&f.after===JSON.stringify(tlState(t))&&!(DB.offer_agreements||[]).some(g=>g.property_id===t.property_id&&Date.parse(g.accepted_at)>Date.parse(t.offer_fell_at)); };
 const tlTime=(a,b)=>(a.on_date||'9')<(b.on_date||'9')?-1:(a.on_date||'9')>(b.on_date||'9')?1:0;
-function tlJson(t){ const p=PT().find(x=>x.id===t.property_id)||{}; const clean=o=>{ const c=Object.assign({offer_fell_at:null,campaign_package:null,campaign_shared_at:null,campaign_shared_by:null,campaign_buyers_ok_at:null},o); delete c._cycle_at; delete c.removed_batch; delete c.campaign_undo; return c; };
+function tlJson(t){ const p=PT().find(x=>x.id===t.property_id)||{}; const clean=o=>{ const c=Object.assign({offer_fell_at:null,campaign_package:null,campaign_shared_at:null,campaign_shared_by:null,campaign_buyers_ok_at:null},o); delete c._cycle_at; delete c.removed_batch; delete c.campaign_undo; delete c.campaign_owner_new; return c; };
   const sch=(DB.agreements||[]).filter(a=>a.property_id===t.property_id&&a.status==='countersigned'&&tlInCycle(t.property_id,a.created_at)&&Array.isArray(((a.config||{}).schedule||{}).phases)&&a.config.schedule.phases.length>=3).sort((a,b)=>(a.countersigned_at||'')<(b.countersigned_at||'')?1:-1)[0];
   const acc=(DB.offer_agreements||[]).filter(g=>g.property_id===t.property_id&&tlInCycle(t.property_id,g.accepted_at)&&tlAfterFall(t,g.accepted_at)).sort((a,b)=>a.accepted_at<b.accepted_at?1:-1)[0];
   return {timeline:clean(t),address:p.address,profile_only:!!p.profile_only,property_stage:p.stage,today:tlToday(),
@@ -2970,15 +2970,22 @@ function tlFollowFinish(tid,oldEnd,ne,oldStart,to){ const td=tlToday(); const c=
 const tlBool=(v,w)=>{ if(v==null) return null; if(typeof v!=='boolean') throw new Error(w); return v; };
 const tlInt=(v,lo,hi,w)=>{ if(v==null) return null; if(typeof v!=='number'||Math.round(v)!==v||v<lo||v>hi) throw new Error(w); return v; };
 const tlFinish=(day,time)=>{ const [h,m]=(time||'16:00').split(':').map(Number); const guess=Date.parse(day+'T'+String(h).padStart(2,'0')+':'+String(m||0).padStart(2,'0')+':00Z'); for(const off of [13,12]){ const t=new Date(guess-off*36e5).toISOString(); if(nzDay(t)===day&&new Date(t).toLocaleTimeString('en-NZ',{timeZone:'Pacific/Auckland',hour:'2-digit',minute:'2-digit',hour12:false}).replace(/^24/,'00')===String(h).padStart(2,'0')+':'+String(m||0).padStart(2,'0')) return t; } return new Date(guess-13*36e5).toISOString(); };
-// 086 timeline_segment_steps: a template's steps, but for one of its own that is still there (hidden, changed or ticked). A Conditions or
+// 086 timeline_segment_steps: a template's steps, but for one of its own that is still there: hidden or changed, or ticked this time round (its
+// day the one the template gives now, or within four weeks of it with both gone by or both to come; with no day, ticked in the last four weeks
+// or since the running campaign started; never one from a stage that is over). A Conditions or
 // Settle step kept from an offer that fell over doesn't count. only: that one step. From Negotiate on the campaign has stopped: a Campaign
 // step put in now that would land today or earlier never happened, so no date
-function tlSegSteps(t,g,by,only){ let n=0; const used=[];
+function tlSegSteps(t,g,by,only){ let n=0; const used=[], td=tlToday();
+  const still=(x,n6,dy)=>{ if(!x.done_at) return true; const run=tlStage(t.id,n6===6?5:n6)||{}, m=run.stage, d4=tlAdd(td,-28), done=nzDay(x.done_at);
+    if(run.ends_on&&run.ends_on<td&&(t.stage<m||(t.stage===m&&run.ends_on<d4))) return false;
+    if(!x.on_date||!dy) return done>=(n6===6&&run.starts_on&&run.starts_on<=td?run.starts_on:d4);
+    return x.on_date===dy||(Math.abs(tlDiff(x.on_date,dy))<=28&&(dy<td||x.on_date>=td)); };
   g.steps.forEach((s,i)=>{ const ttl=String(s.title).trim().slice(0,200), sd=s.day==null?null:s.day, fr=s.from||'start'; if(only&&ttl!==only) return;
     const day=x=>(x.tpl_day==null?null:x.tpl_day)===sd&&x.tpl_from===fr;
-    const twin=TLX().filter(x=>x.timeline_id===t.id&&x.segment===g.key&&!used.includes(x.id)&&!((x.stage===7||x.stage===8)&&t.offer_fell_at&&Date.parse(x.created_at)<=Date.parse(t.offer_fell_at))&&(x.position===i?x.title===ttl||day(x):x.title===ttl&&day(x))).sort((x,y)=>(y.position===i)-(x.position===i)||x.position-y.position)[0];
+    const r=tlStage(t.id,s.stage), late=(s.stage===4||s.stage===5)&&t.stage>=6; let dy=tlStepDay(s.stage,r.starts_on,r.ends_on,s.day,s.from);
+    const twin=TLX().filter(x=>x.timeline_id===t.id&&x.segment===g.key&&!used.includes(x.id)&&!((x.stage===7||x.stage===8)&&t.offer_fell_at&&Date.parse(x.created_at)<=Date.parse(t.offer_fell_at))&&(x.position===i?x.title===ttl||day(x):x.title===ttl&&day(x))&&still(x,s.stage,dy)).sort((x,y)=>(y.position===i)-(x.position===i)||!!x.done_at-!!y.done_at||x.position-y.position)[0];
     if(twin){ used.push(twin.id); return; }
-    const r=tlStage(t.id,s.stage), late=(s.stage===4||s.stage===5)&&t.stage>=6; let dy=tlStepDay(s.stage,r.starts_on,r.ends_on,s.day,s.from); if(late&&dy&&dy<=tlToday()) dy=null;
+    if(late&&dy&&dy<=td) dy=null;
     TLX().push({id:uid(),timeline_id:t.id,stage:s.stage,title:ttl,on_date:dy,after_campaign:late,at_time:s.time||'',done_at:null,done_by:null,hidden:!!s.hidden&&s.stage>=3&&s.stage<=8,segment:g.key,tpl_day:sd,tpl_from:fr,edited:false,position:i,created_at:now(),updated_at:now(),created_by:by}); n++; });
   return n; }
 function tlSegPut(t,key,by){ const g=TLG().find(x=>x.key===key&&x.kind==='segment'&&!x.archived_at); if(!g) throw new Error("That template isn't on your list"); if(t.segments.includes(key)) return 0; let n=0; tlTplCheck({steps:g.steps,method:g.method});
@@ -3038,12 +3045,31 @@ function tlSellerView(t){ const td=tlToday(), pid=t.property_id, p=PT().find(x=>
 // 086 campaign_seller_view: the timeline's own answer, this round's shot list, and what is in the package: never a price, the band, the
 // Trade Me line that gives it away, or an extra whose name reads like a price (campaign_extra_priced)
 const CP_PARTS=['prep','photos','market','settle'], CP_WHICH='Choose Preparation, Photos and media, On the market or Offers and settlement';
-const cpPriced=n=>{ const x=String(n||'').normalize('NFKC').replace(/\b\d{1,3}(,?\d{3})*\s?(x\s?\d{1,3}(,?\d{3})*\s?)?((letterbox|colour|printed|a[3-6]|dl)\s)?(mm|cm|metres?|m2|sqm|flyers?|brochures?|letters?|postcards?|cards?|leaflets?|booklets?|copies|homes|households|signs?|photos?|images?)\b/gi,' ').replace(/\b360\b/g,' ').replace(/\b[48]\s?k\b(?=\s?(video|drone|film|footage|photo|tour|walk))/gi,' ');
-  return /[$£€¥%@]/.test(x)||/\b(per\s?cents?|percent(age)?s?|pct|gst|fees?|commissions?|costs?|costing|prices?|priced|pricing|discount(s|ed)?|dollars?|bucks|cents?|nzd|aud|charges?|charged|quoted?|rebates?|refunds?|deposits?|hundred|thousand)\b/i.test(x)||/\d\s?k\b/i.test(x)||/\d[.,]\d/.test(x)||/\d\s?\d\s?\d/.test(x); };
-// was the buyer plan started with earlier owners (campaign_buyers_before)?
-function cpBefore(t){ const b=(DB.buyer_plans||[]).find(x=>x.property_id===t.property_id), p=PT().find(x=>x.id===t.property_id)||{}; if(!b||!b.created_at) return false; const at=Date.parse(b.created_at), ppl=PP().filter(x=>x.property_id===t.property_id&&x.created_at&&Date.parse(x.created_at)<=at);
+// the database's own rule, piece for piece: every number has to be known for something else, or the name is held back. campaign-extras-cases.js
+// is the one list both are tested on
+const CP_BIG='(eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million)', CP_WORD=`(one|two|three|four|five|six|seven|eight|nine|ten|${CP_BIG})`, CP_NUM=`(\\d{1,3}(,\\d{3})+|\\d+|${CP_WORD}([ -](and )?${CP_WORD})*)`,
+  CP_SORT='((letterbox|colour|printed|glossy|a[0-6]|dl|3d|extra|large|small|professional|twilight|drone|aerial|social|street|corflute|sale|directional) ){0,3}',
+  CP_THING='(flyers?|brochures?|letters?|postcards?|cards?|leaflets?|booklets?|magazines|posters|prints|copies|homes|households|letterboxes|signs|signboards|boards|photoboards|flags|banners|photos?|images?|videos|clips|reels|posts|stories|ads|emails|words|views|impressions)';
+const CP_KNOWN=[String.raw`\b360 ?(°|degrees?\b)`,String.raw`\b360 (virtual )?(tours?|videos?|photos?|views?|walk)\b`,String.raw`\b[48] ?k (video|drone|film|footage|photo|tour|walk)`,String.raw`\b(video|film|footage|drone)s?,? (in )?[48] ?k\b`,
+  String.raw`\b([12]?\d|3[01])(st|nd|rd|th)?( of)? (jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?)\b`,String.raw`\b\d{1,2}(st|nd|rd|th)\b`,String.raw`\b(1[0-2]|[1-9])([:.][0-5]\d)? ?(am|pm)\b`,
+  String.raw`\b\d+(\.\d+)? ?(mm|cm|m)? ?x ?\d+(\.\d+)? ?(mm|cm|m|metres?)\b`,String.raw`\b\d+ ?(mm|cm|m2|sqm)\b`,String.raw`\b\d{1,2}[ -]?(m|km|metres?)\b`,String.raw`\b1 ?[/⁄] ?[248]\b`,
+  String.raw`\b\d{1,2}(\.\d)?[ -]?(seconds?|secs?|minutes?|mins?|sided)\b`,String.raw`\b([1-9]|1\d|2[0-4])(\.\d)?[ -]?(hours?|hrs?)\b`,String.raw`\b([1-9]|[12]\d|3[01]|60|90)[ -]?(days?|weeks?|months?)\b`,String.raw`\b([1-9]|[1-3]\d|4[0-8])[ -]?pages?\b`,
+  `\\b${CP_NUM} ?(x )?${CP_SORT}${CP_THING}\\b`,`\\b${CP_THING} ?x ?${CP_NUM}\\b`,String.raw`\ba[0-6]\b`,String.raw`\b[23]d\b`,String.raw`\bmp4\b`,String.raw`\b(720|1080)p\b`,String.raw`(^|[^\d.,:/])[1-9]\b(?![.,:/]?[\d|]| k\b)`].map(r=>new RegExp(r,'gi'));
+function cpPriced(n){ let x=String(n||'').normalize('NFKC').replace(/\s+/g,' ');
+  if(/[$£€¥¢%@]/.test(x)||/\b(per\s?cents?|percent(age)?s?|pct|gst|fees?|commissions?|costs?|costing|prices?|priced|pricing|discount(s|ed)?|dollars?|bucks|cents?|nzd|aud|charges?|charged|surcharges?|quoted?|rebates?|refunds?|deposits?)\b/i.test(x)
+    ||new RegExp(`\\b${CP_NUM} ?(each|ea|apiece|per|grand)\\b`,'i').test(x)||new RegExp(`\\b${CP_NUM} ?(x )?${CP_SORT}${CP_THING} ?x ?\\d`,'i').test(x)) return true;
+  CP_KNOWN.forEach(r=>{ x=x.replace(r,'|'); }); return /\d/.test(x)||new RegExp(`\\b${CP_BIG}\\b`,'i').test(x); }
+// was the buyer plan started with earlier owners (campaign_buyers_before)? Before this round; or none of today's owners was an owner then,
+// though someone was on the file. A row given to someone else since (its name and its email), and a helper made an owner since, don't count
+function cpBefore(t){ const b=(DB.buyer_plans||[]).find(x=>x.property_id===t.property_id), p=PT().find(x=>x.id===t.property_id)||{}; if(!b||!b.created_at) return false; const at=Date.parse(b.created_at), all=PP().filter(x=>x.property_id===t.property_id), ppl=all.filter(x=>x.created_at&&Date.parse(x.created_at)<=at);
   if(t.campaign_buyers_ok_at&&(!p.cycle_at||Date.parse(t.campaign_buyers_ok_at)>Date.parse(p.cycle_at))) return false;
-  return !!(p.cycle_at&&at<=Date.parse(p.cycle_at))||ppl.some(x=>x.role==='former')&&!ppl.some(x=>(x.role||'owner')!=='former'); }
+  const since=(x,k)=>{ const m=(t.campaign_owner_new||{})[x.id]||{}; return !!m[k]&&Date.parse(m[k])>at; }, then=x=>(x.role||'owner')==='owner'&&!(since(x,'name')&&since(x,'email'))&&!since(x,'owner');
+  return !!(p.cycle_at&&at<=Date.parse(p.cycle_at))||ppl.length>0&&all.some(x=>x.role!=='contact')&&!ppl.some(then); }
+// campaign_same_or_slip: the same words, or one letter added, dropped or changed, or two next to each other swapped; never the first letter
+function cpSlip(a,b){ const c=v=>String(v||'').trim().replace(/\s+/g,' ').toLowerCase(); let x=c(a), y=c(b); if(x===y) return true; if(!x||!y||x[0]!==y[0]) return false;
+  while(x&&y&&x[0]===y[0]){ x=x.slice(1); y=y.slice(1); } while(x&&y&&x[x.length-1]===y[y.length-1]){ x=x.slice(0,-1); y=y.slice(0,-1); }
+  return (x.length<=1&&y.length<=1)||(x.length===2&&x===y[1]+y[0]); }
+const cpSamePerson=(a,b)=>{ const c=v=>String(v||'').trim().replace(/\s+/g,' ').toLowerCase().split(' '), x=c(a), y=c(b); return cpSlip(a,b)||(x.length>1&&y.length>1&&x[0]===y[0]&&x[x.length-1]===y[y.length-1]); };
 function cpSellerView(t){ const p=t.campaign_package, b=(DB.buyer_plans||[]).find(x=>x.property_id===t.property_id);
   const cal=(DB.campaign_calendars||[]).find(k=>k.timeline_id===t.id);   // the calendar link's key, only while it is shared
   return Object.assign(tlSellerView(t),{shared:!!t.campaign_shared_at,calendar:t.campaign_shared_at&&cal?cal.key:null,shots:cpBefore(t)?[]:JSON.parse(JSON.stringify((b&&b.shots)||[])),
@@ -3051,10 +3077,14 @@ function cpSellerView(t){ const p=t.campaign_package, b=(DB.buyer_plans||[]).fin
 function cpShow(t){ const b=(DB.buyer_plans||[]).find(x=>x.property_id===t.property_id), bf=cpBefore(t), cal=(DB.campaign_calendars||[]).find(k=>k.timeline_id===t.id);
   return Object.assign(cpSellerView(t),{tim:{buyers_before:bf,buyers_ok:!!t.campaign_buyers_ok_at,shots_held:bf?((b&&b.shots)||[]).length:0,extras_held:(((t.campaign_package||{}).extras)||[]).map(e=>e.name).filter(cpPriced),link_off_at:(cal&&cal.off_at)||null}}); }
 // the database's trigger campaign_person_off, seen at the next call: someone on the file last time who has since been set aside, deleted or
-// replaced by someone else changes the shared calendar link's key, and an OK given for an earlier buyer plan is asked for again
+// replaced by someone else changes the shared calendar link's key, and an OK given for an earlier buyer plan is asked for again. It also notes
+// when a row's name and its email were each given to someone else, and when a helper was made an owner (campaign_owner_new: times only)
 function cpOffSeen(){ const was=(DB.campaign_ppl||={}); let ch=false;
-  TLT().filter(t=>!t.closed_at&&(t.campaign_shared_at||t.campaign_buyers_ok_at||was[t.property_id])).forEach(t=>{ const lc=v=>String(v||'').trim().toLowerCase(), cur=Object.fromEntries(PP().filter(x=>x.property_id===t.property_id&&(x.role||'owner')!=='former').map(x=>[x.id,[lc(x.email),lc(x.legal_name),!!x.user_id]])), old=was[t.property_id];
-    if(old) Object.keys(old).forEach(id=>{ const o=old[id], n=cur[id]; if(n&&(n[0]===o[0]||n[1]===o[1])) return; ch=true; t.campaign_buyers_ok_at=null; if(!o[0]&&!o[2]) return; if(o[0]&&Object.values(cur).some(v=>v[0]===o[0])) return;
+  TLT().filter(t=>!t.closed_at&&(t.campaign_shared_at||t.campaign_buyers_ok_at||was[t.property_id]||(DB.buyer_plans||[]).some(b=>b.property_id===t.property_id))).forEach(t=>{ const lc=v=>String(v||'').trim().toLowerCase(), cur=Object.fromEntries(PP().filter(x=>x.property_id===t.property_id&&(x.role||'owner')!=='former').map(x=>[x.id,[lc(x.email),lc(x.legal_name),!!x.user_id,x.role||'owner']])), old=was[t.property_id];
+    if(old) Object.keys(old).forEach(id=>{ const o=old[id], n=cur[id];
+      if(n){ let nn=!!o[1]&&!cpSamePerson(o[1],n[1]), ne=!!o[0]&&!cpSlip(o[0],n[0]); if(!o[0]) ne=nn; else if(!o[1]) nn=ne; const mk=Object.assign({},nn?{name:now()}:{},ne?{email:now()}:{},o[3]==='contact'&&n[3]==='owner'?{owner:now()}:{});
+        if(Object.keys(mk).length){ ch=true; const L=(t.campaign_owner_new||={}); L[id]=Object.assign({},L[id],mk); if((nn||ne)&&L[id].name&&L[id].email) t.campaign_buyers_ok_at=null; } }
+      if(n&&(n[0]===o[0]||n[1]===o[1])) return; ch=true; if(!n) t.campaign_buyers_ok_at=null; if(!o[0]&&!o[2]) return; if(o[0]&&Object.values(cur).some(v=>v[0]===o[0])) return;
       const k=(DB.campaign_calendars||[]).find(x=>x.timeline_id===t.id); if(!k) return; Object.assign(k,{key:offerToken(),made_at:now(),off_at:now()});
       (DB.property_events||=[]).push({id:(DB.property_events||[]).length+1,property_id:t.property_id,agreement_id:null,at:now(),actor:meEmail()||'agent',kind:'campaign_calendar_new',detail:{timeline:t.id,cycle:t.cycle,why:'owner_off'}}); });
     if(JSON.stringify(old)!==JSON.stringify(cur)){ was[t.property_id]=cur; ch=true; } });
@@ -3250,8 +3280,9 @@ async function tlRpc(name,a,me){
     // the photos plan names the shoot itself: the campaign's plain step makes way for it, and comes back when the photos plan comes off. The timeline's own last batch is left alone
     if(t.segments.some(x=>TLG().some(g=>g.key===x&&g.part==='photos'))){ const L=TLX().length; DB.timeline_steps=TLX().filter(x=>!(x.timeline_id===t.id&&x.title==='Photos and media'&&!x.done_at&&!x.edited&&TLG().some(g=>g.key===x.segment&&g.part==='market'))); ph=L-DB.timeline_steps.length; }
     else if(offPh) TLG().filter(g=>g.part==='market'&&t.segments.includes(g.key)).forEach(g=>tlSegSteps(t,g,by,'Photos and media'));
-    const is=tlState(t), ch=JSON.stringify(is)!==JSON.stringify(was); if(ch) t.campaign_undo={part:a.p_part,before:was,after:JSON.stringify(is)}; t.updated_at=now(); save(); return ok({ok:true,steps:n,photos:ph,undo:ch}); }
-  if(name==='agent_campaign_part_undo'){ const t=tlTake(a.p_timeline), u=t.campaign_undo; if(!u) return bad('There is nothing to undo here');
+    const is=tlState(t), ch=JSON.stringify(is)!==JSON.stringify(was); const pick=ch?uid():null; if(ch) t.campaign_undo={id:pick,part:a.p_part,before:was,after:JSON.stringify(is)}; t.updated_at=now(); save(); return ok({ok:true,steps:n,photos:ph,undo:pick}); }
+  if(name==='agent_campaign_part_undo'){ const t=tlTake(a.p_timeline), u=t.campaign_undo; if(!('p_pick' in a)) return bad('Could not find the function public.agent_campaign_part_undo'); if(!u) return bad('There is nothing to undo here');
+    if(u.id!==a.p_pick) return bad("Another choice has been made since, perhaps on another device, so this one can't be undone. Nothing was changed. Open this page again to see what is there now");
     if(JSON.stringify(tlState(t))!==u.after) return bad("The timeline has changed since, so it can't all be put back as it was. Nothing was changed. You can choose the template again yourself");
     const b=JSON.parse(JSON.stringify(u.before)), other=x=>x.timeline_id!==t.id, late=x=>Object.assign(x,{updated_at:now()},x.old_offer?{_old_day:x.on_date}:{});
     DB.timeline_steps=TLX().filter(other).concat(b.steps.map(late)); DB.timeline_methods=TLM().filter(other).concat(b.methods); Object.assign(t,{segments:b.timeline.segments,campaign_undo:null,updated_at:now()}); save(); return ok({ok:true,part:u.part}); }
@@ -3266,7 +3297,8 @@ async function tlRpc(name,a,me){
     // another device saved a different one since this screen read it (p_was): nothing is saved, and the newer one comes back
     if(!('p_was' in a)) return bad('Could not find the function public.agent_campaign_package'); const same=(x,y)=>apCanon(x||null)===apCanon(y||null), cur=t.campaign_package||null;
     if(!same(cur,a.p_was)&&!same(cur,o)) return ok({ok:false,stale:true,package:JSON.parse(JSON.stringify(cur))});
-    t.campaign_package=o; save(); return ok({ok:true,package:o?JSON.parse(JSON.stringify(o)):null,held:((o&&o.extras)||[]).map(e=>e.name).filter(cpPriced)}); }
+    t.campaign_package=o; save(); const drop=+localStorage.getItem('mockDropReply')||0; if(drop>0){ localStorage.setItem('mockDropReply',String(drop-1)); return netFail(); }   // saved, but the answer never comes back
+    return ok({ok:true,package:o?JSON.parse(JSON.stringify(o)):null,held:((o&&o.extras)||[]).map(e=>e.name).filter(cpPriced)}); }
   if(name==='agent_campaign_share'){ const t=tlTake(a.p_timeline), on=!!a.p_on; if(on!==!!t.campaign_shared_at){ Object.assign(t,{campaign_shared_at:on?now():null,campaign_shared_by:on?by:null});
       (DB.property_events||=[]).push({id:(DB.property_events||[]).length+1,property_id:t.property_id,agreement_id:null,at:now(),actor:by,kind:on?'campaign_shared':'campaign_unshared',detail:{timeline:t.id,cycle:t.cycle}});
       DB.campaign_calendars=(DB.campaign_calendars||[]).filter(k=>k.timeline_id!==t.id); if(on) DB.campaign_calendars.push({timeline_id:t.id,key:offerToken(),made_at:now()}); }

@@ -43,7 +43,9 @@ A page for one property. Tim opens it from the closing panel (presenting too), t
 or prices of its own: it reads and writes the stores that already have them.
 - **Calendar.** Works back from the date they gave (planBack in timeline-core.js), and the agreed method picks the campaign template. One
   picker each for Preparation, Photos and media, On the market, and Offers and settlement, from Tim's timeline templates (his list, edited in
-  Settings where it is now). Applying uses the existing timeline functions and their rules, Undo included. A date in the past or not enough
+  Settings where it is now). Applying uses the existing timeline functions and their rules, Undo included.
+  A template put on again never doubles a step that is still there, and a home that comes back gets its steps again; the page says how many were
+  there already. Undo takes back only the choice made on that page. A date in the past or not enough
   time says so plainly and never moves a date by itself.
 - **Buyers.** Buyer development as built. Shown when their date to start is within a month or they said they are ready now; otherwise one
   line says why, with a Tim-only "Do it anyway". The board's example buyer templates (family, downsizer, first home) are not built: they sort

@@ -15358,6 +15358,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       TLV.fileNote = !!r.file; await tlRefresh(`All back as it was, at ${TLC.name(+r.stage)}.`, r.file ? '#tlFileNote a' : null); }));
   }
   const tlTpl = key => (TLV && TLV.tpls || []).find(g => g.key === key) || null;
+  // templates just put on, and how many steps went in: says how many didn't because they were there already (086 timeline_segment_steps), or ''
+  const tlHere = (tpls, put) => { const all = tpls.reduce((n, g) => n + ((g && g.steps) || []).length, 0), k = all - (+put || 0);
+    return k > 0 ? ` ${k} of its ${all} steps ${k === 1 ? 'was here already, ticked or changed, so it stays as it is.' : 'were here already, ticked or changed, so they stay as they are.'}` : ''; };
   const tlLengths = () => { const w = tlTpl(TLV.T.timeline.template_key); return (w && w.lengths) || {}; };
   // the running method's finish day when it falls outside Campaign (a deadline, auction, tender or timed sale): after its end, before its
   // start, or Campaign has no end at all. { fd, kind: 'after' | 'before' | 'noend', start, end }, or null when it sits inside. Once the
@@ -15635,7 +15638,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $$('[data-segoff]', d).forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; return; }
         const r = await tlCall(b, 'agent_timeline_segment', { p_timeline: tid, p_key: b.dataset.segoff, p_on: false }); if (r) tlRefresh(`Removed, with ${+(r.steps || 0)} of its steps. Your own and ticked steps stay.`); }));
       const sg = d.querySelector('#tlSegGo'); if (sg) sg.addEventListener('click', async () => { const k = d.querySelector('#tlSegAdd').value;
-        const r = await tlCall(sg, 'agent_timeline_segment', { p_timeline: tid, p_key: k, p_on: true }); if (r) tlRefresh(`Added, with ${+(r.steps || 0)} steps.`); });
+        const r = await tlCall(sg, 'agent_timeline_segment', { p_timeline: tid, p_key: k, p_on: true }); if (r) tlRefresh(`Added, with ${+(r.steps || 0)} steps.${tlHere([tlTpl(k)], r.steps)}`); });
       const cg = d.querySelector('#tlClearGo'); cg.addEventListener('click', async () => { if (cg.dataset.sure !== '1') { cg.dataset.sure = '1'; cg.textContent = 'Tap again to clear them'; return; }
         const r = await tlCall(cg, 'agent_timeline_clear_steps', { p_timeline: tid }); if (r) tlRefresh(`Cleared ${+(r.steps || 0)} template steps. Yours stay.`); });
     });
@@ -15673,11 +15676,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $$('input[name="tpK"], #tpDate, #tpTpl', d).forEach(x => x.addEventListener('change', () => calc(d))); d.querySelector('#tpDate').addEventListener('input', () => calc(d)); calc(d);
       const go = d.querySelector('#tpGo'); go.addEventListener('click', async () => { calc(d);
         if (st.kind !== 'none' && !TLC.ok(st.date)) return atBtn(go, 'Pick their date.', 'err');
-        if (st.key !== 'keep' && st.key !== tl.template_key) { if (!(await tlCall(go, 'agent_timeline_whole', { p_timeline: tl.id, p_key: st.key }, 'Applying...'))) return; }
+        let here = ''; if (st.key !== 'keep' && st.key !== tl.template_key) { const w = await tlCall(go, 'agent_timeline_whole', { p_timeline: tl.id, p_key: st.key }, 'Applying...'); if (!w) return;
+          here = tlHere(((tlTpl(st.key) || {}).parts || []).filter(k => !(tl.segments || []).includes(k)).map(tlTpl), w.steps); }
         go.disabled = true; let r; try { r = await sb.rpc('agent_timeline_dates', { p_timeline: tl.id, p_stages: rows, p_target: { kind: st.kind, date: st.kind === 'none' ? null : st.date, open_ended: st.kind === 'none' } }); } catch (e) { r = { error: e }; } go.disabled = false;
         if (!r.error || netErr(r.error)) tlUndoOff(true);
         if (r.error) return atBtn(go, tlErr(r.error), 'err');
-        tlSheetClose(); tlRefresh(st.kind === 'none' ? 'Set to no date yet.' : 'Planned back from their date.'); });
+        tlSheetClose(); tlRefresh((st.kind === 'none' ? 'Set to no date yet.' : 'Planned back from their date.') + here); });
     });
   }
   /* screen 7: no sale by the finish date: the next method, straight away or after a pause */
@@ -16278,7 +16282,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const r = await tlCall(el, 'agent_campaign_part', { p_timeline: C.T.timeline.id, p_part: part, p_key: key }); if (!r) { if (el.tagName === 'SELECT') el.value = was ? was.key : ''; return; }
     await cpAgain(C); if (CP !== C) return; const now = CPN.on(C.T, C.L, part);
     // the database keeps the timeline as it was before the pick, and puts exactly that back (or nothing, once something else has changed)
-    C.undo = r.undo === false ? null : { said: `${name}: ${now ? CPN.label(now) : 'none'}.`, run: async b => { if (!(await tlCall(b, 'agent_campaign_part_undo', { p_timeline: C.T.timeline.id }))) return false; await cpAgain(C); return true; } }; if (C.at === 'calendar') cpDraw(focus);
+    // of this pick only: one made since on another device is never taken back from here
+    C.undo = !r.undo ? null : { said: `${name}: ${now ? CPN.label(now) : 'none'}.${key && !C.o.present ? tlHere([C.L.find(g => g.key === key)], r.steps) : ''}`, run: async b => { if (!(await tlCall(b, 'agent_campaign_part_undo', { p_timeline: C.T.timeline.id, p_pick: r.undo }))) return false; await cpAgain(C); return true; } }; if (C.at === 'calendar') cpDraw(focus);
   }
   async function cpDates(C, b, P) {
     const tl = C.T.timeline, before = tlBefore(C.T, P.rows), old = { kind: tl.target_kind, date: tl.target_date || null, open_ended: !!tl.open_ended }, p = C.plan, id = tl.id;
@@ -16335,9 +16340,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // (was), so one saved on another device since is never quietly replaced: he chooses. Gives whether everything is saved
   function cpSave(K) {
     K.wait = true; if (K.stale !== undefined) { cpSay(K); return Promise.resolve(false); } K.bad = ''; K.again = true; cpSay(K); if (K.run) return K.run;
-    return K.run = (async () => { try { while (K.again) { K.again = false; let r; const P = K.pkg;
-      try { r = await sb.rpc('agent_campaign_package', { p_timeline: K.tid, p_package: { pkg: P.pkg || null, band: P.band || null, items: P.items || {}, extras: (P.extras || []).map(x => ({ name: x.name || '', price: x.price || '' })), quoted: P.quoted || {}, override: P.override || '' }, p_was: K.was }); } catch (e) { r = { error: e }; }
-      if (!r.error && r.data && r.data.stale) { K.again = false; K.stale = r.data.package; }
+    // sent the way the database keeps it, so one of his own can be known again
+    const shape = P => ({ pkg: P.pkg || null, band: P.band || null, items: P.items || {}, extras: (P.extras || []).map(x => ({ name: (x.name || '').trim(), price: (x.price || '').trim() })), quoted: P.quoted || {}, override: (P.override || '').trim() });
+    return K.run = (async () => { try { while (K.again) { K.again = false; let r; const P = shape(K.pkg), mine = SIGN.canon(P);
+      try { r = await sb.rpc('agent_campaign_package', { p_timeline: K.tid, p_package: P, p_was: K.was }); } catch (e) { r = { error: e }; }
+      if (r.error || !r.data) K.lost = (K.lost || []).concat(mine); else if (!r.data.stale) K.lost = [];
+      // a save of his own that did land, though the answer was lost on the way back: not another device's, so this one goes again on top of it
+      if (!r.error && r.data && r.data.stale && r.data.package && (K.lost || []).includes(SIGN.canon(shape(r.data.package)))) { K.was = r.data.package; K.again = true; }
+      else if (!r.error && r.data && r.data.stale) { K.again = false; K.stale = r.data.package; }
       else if (r.error || !r.data) { if (!K.again) K.bad = netErr(r.error) ? 'Not saved: there\'s no signal. Keep this page open, and try again when you have it.' : 'Not saved: ' + ((r.error && r.error.message) || 'try again.').replace(/\.?$/, '.'); }
       else { K.was = r.data.package; K.held = r.data.held || []; if (CP && CP.pid === K.pid && CP.T && CP.T.timeline.id === K.tid) CP.T.timeline.campaign_package = r.data.package; if (!K.again) K.wait = false; } }
     } finally { K.run = null; cpSay(K); } return !K.wait; })();

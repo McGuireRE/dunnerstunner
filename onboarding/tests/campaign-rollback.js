@@ -30,4 +30,6 @@ let sql = fs.readFileSync(path.join(__dirname, 'campaign-rollback.sql'), 'utf8')
 sql = expand(sql, 'CHECK', (c, l) => `if coalesce((${c}), false) then out := out || '${l.toLowerCase()}; '; else bad := bad + 1; out := out || '${q(upper(l))} IS WRONG; '; end if;`);
 sql = expand(sql, 'REFUSED', (st, l) => `begin ${st}; bad := bad + 1; out := out || '${q(upper(l))} WAS ALLOWED; '; exception when others then out := out || '${l.toLowerCase()}: refused; '; end;`);
 function upper(l) { return l.replace(/''/g, "'").toUpperCase(); }
-process.stdout.write(sql.replace('__MIGRATION__', () => mig));
+// the extras' names, one list with the browser test's
+const cases = require('./campaign-extras-cases.js'), arr = L => `array[${L.map(x => `'${q(x)}'`).join(', ')}]`;
+process.stdout.write(sql.replace('__MIGRATION__', () => mig).replace('__HELD__', () => arr(cases.held)).replace('__SHOWN__', () => arr(cases.shown)));
