@@ -12331,6 +12331,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('appraisals/:id/withdraw', 'appraisal', a => viewAppraisalWithdraw(a)),   // 092
     R('appraisals/:id', 'appraisal', a => apvGate(a, () => viewAppraisalView(a, false))),
     R('appraisals/:id/present', 'appraisal', a => apvGate(a, () => viewAppraisalView(a, true))),
+    R('directory(?:/(agents))?', 'directory', k => viewDirectory(k || 'lawyers')),   // the directory: Lawyers and Agents
     R('area-reports', 'areaReports', () => viewAreaReports()),   // 086: area reports, made for one person
     R('area-reports/:id(?:/(setup|sales|preview|copy))?', 'areaReport', (a, s) => viewAreaReport(a, s)),
     R('translations', 'viewTranslations', () => APP_TRANSLATION ? RAW.viewTranslations() : viewPortalMissing()),
@@ -12403,6 +12404,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (path === 'doubles') return ['', 'Home'];
     if (/^doubles\/.+/.test(path)) return ['doubles', 'Possible doubles'];
     if (path === 'translations' || path === 'settings/about' || path === 'settings/security' || path === 'settings/timeline' || /^messages\//.test(path)) return ['', 'Home'];
+    if (/^directory(\/|$)/.test(path)) return ['', 'Home'];
     if (path === 'settings/report-picture') return ['appraisals', 'Appraisals'];
     if (path === 'settings/dwellhub' || path === 'dwellhub/callback') return ['appraisals/sales', 'Sales library'];
     if (path === 'area-reports') return ['appraisals', 'Appraisals'];
@@ -12623,7 +12625,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="p-short" id="pStart">${PROC_STEPS.map(([id, path, tile], i) => { const s = procStepText(tile); return `<span class="p-step" data-step="${id}">${plink(path, `<b class="n" aria-hidden="true">${i + 1}</b>${esc(s.name)}`)}${qm(s.desc)}</span>`; }).join('')}</div>
       <details class="p-soon" id="pSoon"><summary>Coming soon</summary>${PROC_SOON.map(([id, name, desc]) => `<p class="small" id="${id}"><strong>${esc(name)}</strong>. ${esc(desc)}</p>`).join('')}</details>
       ${/* Tim, 8 Dec 2026: "make the sales library accessible via a button under the dashboard. I regularly need to check when i am chatting with people." One compact row of look-ups (room for more later), the Start pills' style; with no signal the page says it needs signal, as every page that reads records does */ ''}
-      <div class="p-lookup" id="pLookUp"><span class="p-lookk">Look up</span><div class="p-short"><span class="p-step" data-look="sales">${plink('appraisals/sales', 'Sales library')}${qm('Every sale on record, with your corrections and notes. Handy while you are talking with someone.')}</span></div></div>
+      <div class="p-lookup" id="pLookUp"><span class="p-lookk">Look up</span><div class="p-short"><span class="p-step" data-look="sales">${plink('appraisals/sales', 'Sales library')}${qm('Every sale on record, with your corrections and notes. Handy while you are talking with someone.')}</span><span class="p-step" data-look="directory">${plink('directory', 'Lawyers and agents')}${qm('Every Dunedin lawyer and real estate agent on the registers, with your corrections.')}</span></div></div>
       <div class="p-lookup" id="pSetUp"><span class="p-lookk">Settings</span><div class="p-short"><span class="p-step" data-look="security">${plink('settings/security', 'Lock and sign-in code')}${qm('Cover this device after 20 minutes, and ask for a code from your phone when a device signs in.')}</span></div></div></div>
     </div>`;
     top();
@@ -18086,6 +18088,136 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       try { await must(sb.from('suburb_groups').delete().eq('id', g)); } catch (er) { return fail(b, er, 'Not removed'); }
       again('grpAdd', 'Removed from your suburb groups.', 'ok'); }));
     if (CMP_EDIT && $('#cmpEditor')) { const f = $('#cfAddr'); if (f) f.focus({ preventScroll: true }); $('#cmpEditor').scrollIntoView({ block: 'nearest' }); cmpTypedBack(typed); }
+  }
+
+  /* ───────── The directory: Lawyers and Agents, part 1 (onboarding/DIRECTORY-PLAN.md) ─────────
+     Tim, 10 December 2026: "The lawyers and competing agents spreadsheets should be available site wide as tables". The records come from the
+     two registers through agent_directory_refresh (DIRECTORY-RUN.md); this page looks them up and corrects them. Everything is read
+     through agent_directory (Tim's corrections applied, the register's value beside each), never the tables. Tim only. */
+  const DIR_SIZE = 50;
+  const DIR_SRC = { nzls: 'the NZ Law Society register', rea: 'the Real Estate Authority register', tim: 'your own list' };
+  // what each record shows and what of it can be corrected, in this order: [field, label, input]
+  const DIR_F = {
+    lawyer: [['name', 'Name'], ['phone', 'Phone', 'tel'], ['email', 'Email', 'email'], ['address', 'Address'], ['postal_address', 'Postal address'], ['areas', 'Areas of practice', 'list'], ['property_section', 'Property Law Section member', 'flag'], ['accredited', 'Accredited property specialist', 'flag']],
+    firm: [['name', 'Firm'], ['phone', 'Firm\'s phone', 'tel'], ['address', 'Firm\'s address'], ['postal_address', 'Firm\'s postal address']],
+    licensee: [['name', 'Name'], ['licence_number', 'Licence number']],
+    agency: [['agency', 'Agency'], ['office', 'Office'], ['company', 'Licensed company']] };
+  const dirNew = () => ({ q: '', prop: false, gone: false, page: 0 });
+  let DIR_FILTER = { lawyers: dirNew(), agents: dirNew() }, DIR_OPEN = null, DIR_EDIT = null, DIR_SEQ = 0, DIR_WAIT = null;   // DIR_WAIT: the search he is still typing
+  // the person (0) and their firm or agency (1): what it is called in the database, its id, its values as shown, and its corrections
+  const dirPart = (law, r, k) => law ? (k ? { kind: 'firm', id: r.firm_id, v: { name: r.firm, phone: r.firm_phone, address: r.firm_address, postal_address: r.firm_postal_address }, c: r.firm_corrected || {}, n: +r.firm_people || 0 } : { kind: 'lawyer', id: r.id, v: r, c: r.corrected || {} })
+    : (k ? { kind: 'agency', id: r.agency_id, v: { agency: r.agency, office: r.office, company: r.company }, c: r.agency_corrected || {}, n: +r.agency_people || 0 } : { kind: 'licensee', id: r.id, v: r, c: r.corrected || {} });
+  const dirBlank = v => v == null || v === '' || v === false || (Array.isArray(v) && !v.length);
+  const dirText = v => v === true ? 'Yes' : v === false ? 'No' : Array.isArray(v) ? v.join(', ') : String(v == null ? '' : v);
+  // a phone as the register writes it: a link to tap only for what is plainly a New Zealand number, so a tap never rings a stranger. Two
+  // numbers, each plain, are a link each; an extension, a number with no area code, or anything else in the way is left as words
+  const DIR_NZ = /^0(?:[34679][2-9]\d{6}|21\d{6,8}|2[02-9]\d{7,8}|(?:800|508)\d{6,7})$/;
+  const dirDial = t => { if (!/^\s*\+?[\d\s().\u2010-\u2013-]+$/.test(t)) return ''; let d = t.replace(/[^\d+]/g, ''); d = d.replace(/^(?:\+|00)?64(?=0?[2-9]\d{7})0?/, '0'); return DIR_NZ.test(d) ? '+64' + d.slice(1) : ''; };
+  const dirTel = t => { const bits = t.split(/(\s*(?:[\/,;|&]|\bor\b|\band\b)\s*)/i), nums = bits.map((x, i) => i % 2 ? '' : dirDial(x));
+    return nums.every((x, i) => i % 2 || x) ? bits.map((x, i) => i % 2 ? esc(x) : `<a href="tel:${nums[i]}" translate="no">${esc(x)}</a>`).join('') : `<span translate="no">${esc(t)}</span>`; };
+  // the whole of it is the address: a "?" in one never starts a subject or a hidden copy
+  const dirMailto = t => 'mailto:' + encodeURIComponent(t).replace(/%40/g, '@');
+  // one value: a phone to tap, an email to write to; a corrected one reads as Tim's, with the register's under it while they differ. The
+  // name, the firm and the agency's office are on the row itself, so they are here only when they differ
+  function dirFactHTML(P, [f, label, type]) {
+    const v = P.v[f], c = P.c[f], differs = !!(c && c.differs); if (!differs && (dirBlank(v) || ['name', 'agency', 'office'].includes(f))) return '';
+    const t = dirText(v), shown = dirBlank(v) && type !== 'flag' ? 'None' : type === 'tel' ? dirTel(t) : type === 'email' ? `<a href="${esc(dirMailto(t))}" translate="no">${esc(t)}</a>` : `<span${type ? '' : ' translate="no"'}>${esc(t)}</span>`;
+    return `<div class="pf-fact${type === 'list' || type === 'email' || /address/.test(f) ? ' w' : ''}" data-dirf="${esc(P.kind + '.' + f)}"><span class="k">${esc(label)}</span><span class="v">${shown}${differs ? ' <span class="pill okp">Yours</span>' : ''}</span>
+      ${differs ? `<span class="small dir-reg">${dirBlank(c.register) && type !== 'flag' ? 'The register has none.' : `The register says ${esc(dirText(c.register))}`}</span><button class="btn link" type="button" data-dir-un="${esc(f)}" data-kind="${esc(P.kind)}" data-id="${esc(P.id)}" id="dirUn-${esc(P.kind + '-' + f)}">Use the register's</button>` : ''}</div>`;
+  }
+  function dirFormHTML(P) {
+    return `<div class="card tight fs-ed" id="dirForm" data-kind="${esc(P.kind)}">${P.n > 1 ? `<p class="small" id="dirAll" style="margin:0 0 6px">This changes the ${P.kind} for all ${P.n} of its people.</p>` : ''}
+      ${DIR_F[P.kind].map(([f, label, type]) => { const id = 'dirI-' + f, v = P.v[f];
+        return type === 'flag' ? `<div class="chip-row"><label class="chip"><input type="checkbox" id="${id}" data-nodirty${v ? ' checked' : ''}>${esc(label)}</label></div>`
+          : type === 'list' ? `<label class="f" for="${id}">${esc(label)} <span class="opt">(one on each line)</span></label><textarea id="${id}" rows="4" data-nodirty>${esc((v || []).join('\n'))}</textarea>`
+          : `<label class="f" for="${id}">${esc(label)}</label><input type="${type || 'text'}" id="${id}" data-nodirty autocomplete="off" value="${esc(v || '')}">`; }).join('')}
+      <p class="small" style="margin:8px 0 0">What you change here is kept as yours: a register update never changes it.</p>
+      <div class="card warnc tight" id="dirUnsaved" role="alert" tabindex="-1" hidden><p class="small" style="margin:0">What you typed here isn't saved yet.</p><div class="toolbar"><button class="btn ghost" type="button" id="dirStay">Keep typing</button><button class="btn ghost" type="button" id="dirLeave">Leave without saving</button></div></div>
+      <div class="toolbar"><button class="btn primary" type="button" id="dirSave">Save</button><button class="btn ghost" type="button" id="dirCancel">Cancel</button></div></div>`;
+  }
+  function dirOpenHTML(law, r) {
+    const A = dirPart(law, r, 0), B = dirPart(law, r, 1), facts = P => DIR_F[P.kind].map(x => dirFactHTML(P, x)).join('');
+    const edit = DIR_EDIT === 'one' ? A : DIR_EDIT === 'place' && B.id ? B : null, all = facts(A) + (B.id ? facts(B) : '');
+    return `<div class="dir-more" id="dirMore">${r.gone_at ? `<p class="small" id="dirGone" style="margin:8px 0 0">Not on the register now. Last seen on it ${esc(slShort(r.last_seen))}.</p>` : ''}
+      ${all ? `<div class="pf-facts">${all}</div>` : '<p class="small" style="margin:8px 0 0">Nothing more is given.</p>'}
+      ${edit ? dirFormHTML(edit) : `<div class="toolbar"><button class="btn ghost" type="button" id="dirCorrect">Correct</button>${B.id ? `<button class="btn ghost" type="button" id="dirCorrectPlace">Correct the ${B.kind}</button>` : ''}</div>`}</div>`;
+  }
+  async function viewDirectory(list) {
+    clearTimeout(DIR_WAIT);   // a search typed on the other tab never runs on this one
+    const law = list === 'lawyers', F = DIR_FILTER[list], n = (x, one, many) => `${(+x || 0).toLocaleString('en-NZ')} ${+x === 1 ? one : many}`;
+    header('Lawyers and agents', '', 0); actions(false); document.body.classList.remove('apv-present'); DIR_OPEN = null; DIR_EDIT = null;
+    main().innerHTML = `<div class="view-pad sl dir" id="dirPage"><span class="agent-flag af-plain">Only you see this</span><h1>Lawyers and agents</h1>
+      <p class="small" id="dirLine" role="status">Loading...</p>
+      <div class="chip-row ld-tabs" role="tablist" aria-label="Which list">${[['lawyers', 'Lawyers', 'directory'], ['agents', 'Agents', 'directory/agents']].map(([k, t, to]) => `<button class="chip" type="button" role="tab" id="dirTab-${k}" data-dirtab="${to}" aria-selected="${k === list}">${t}</button>`).join('')}</div>
+      <form class="sl-find" id="dirFind" role="search"><label class="f" for="dirQ">${law ? 'Name or firm' : 'Name, agency or office'}</label>
+        <div class="sl-qrow"><input type="search" id="dirQ" data-nodirty maxlength="200" autocomplete="off" value="${esc(F.q)}"><button class="btn ghost" type="submit" id="dirGo">Search</button></div></form>
+      <div class="chip-row" id="dirChips">${law ? `<label class="chip"><input type="checkbox" id="dirProp" data-nodirty${F.prop ? ' checked' : ''}>Property lawyers</label>` : ''}<label class="chip" id="dirGoneChip" hidden><input type="checkbox" id="dirShowGone" data-nodirty${F.gone ? ' checked' : ''}><span></span></label></div>
+      <div id="dirBody"></div></div>`;
+    top();
+    let res = null, half = false;   // half: a Save stopped part way, so what is on screen is behind
+    const item = r => { const open = DIR_OPEN === r.id;
+      return `<li class="fs-item" data-dir="${esc(r.id)}"><button type="button" class="fs-row" data-dir-open="${esc(r.id)}" id="dirOpen-${esc(r.id)}" aria-expanded="${open}"><span class="fs-what"><strong translate="no">${esc(r.name)}</strong>${(law ? r.firm : r.agency) ? `<span class="small" translate="no">${esc(law ? r.firm : [r.agency, r.office].filter(Boolean).join(', '))}</span>` : ''}</span>
+        <span class="dir-tags">${r.gone_at ? '<span class="pill warnp">Off the register</span>' : ''}${law && r.property ? '<span class="pill">Property</span>' : ''}${!law && r.own ? '<span class="pill okp">Your agency</span>' : ''}</span></button>${open ? dirOpenHTML(law, r) : ''}</li>`; };
+    const draw = flash => {
+      const box = $('#dirBody'); if (!box || !res) return;
+      const S = res.stored || {}, L = res.last, total = +res.total || 0, off = +res.offset || 0, rows = res.rows || [], none = !S.people && !S.gone, narrowed = !!(F.q || F.prop || F.gone);
+      $('#dirLine').textContent = L && !none ? `From ${DIR_SRC[L.source] || 'the register'}, ${slShort(L.gathered_on)}. ${law ? `${n(S.people, 'lawyer', 'lawyers')} at ${n(S.places, 'firm', 'firms')}` : `${n(S.people, 'agent', 'agents')} at ${n(S.places, 'agency office', 'agency offices')}`}.` : `No ${list} loaded yet.`;
+      $('#dirFind').hidden = none; $('#dirChips').hidden = none || (!law && !S.gone); const gc = $('#dirGoneChip'); gc.hidden = !S.gone; gc.querySelector('span').textContent = `Show ${n(S.gone, 'other', 'others')} no longer on the register`;
+      box.innerHTML = `${flash ? `<p class="small fs-flash" id="dirFlash" role="status">${esc(flash)}</p>` : ''}${none ? '' : `${narrowed ? `<p class="small" id="dirCount" role="status">${total ? n(total, 'match', 'matches') + '.' : 'No one matches.'}</p>` : ''}
+        ${rows.length ? `<ul class="fs-list" id="dirList">${rows.map(item).join('')}</ul>` : ''}
+        ${total > DIR_SIZE ? `<div class="toolbar sl-pager" id="dirPager"><button class="btn ghost" type="button" id="dirPrev"${off ? '' : ' disabled'}>Previous</button><span class="small">${off + 1} to ${Math.min(total, off + DIR_SIZE)} of ${total.toLocaleString('en-NZ')}</span><button class="btn ghost" type="button" id="dirNext"${off + DIR_SIZE >= total ? ' disabled' : ''}>Next</button></div>` : ''}`}`;
+      JDIRTY = false; wire();
+    };
+    // the form on screen: what he has changed on it and not saved, as [field, label, value]
+    const typed = () => { const r = $('#dirForm') && DIR_EDIT && res && (res.rows || []).find(x => x.id === DIR_OPEN); if (!r) return [];
+      const P = dirPart(law, r, DIR_EDIT === 'place' ? 1 : 0), L = [];
+      DIR_F[P.kind].forEach(([f, label, type]) => { const el = $('#dirI-' + f), was = P.v[f], v = type === 'flag' ? el.checked : type === 'list' ? el.value.split('\n').map(t => t.replace(/\s+/g, ' ').trim()).filter(Boolean) : el.value.replace(/\s+/g, ' ').trim();
+        if (JSON.stringify(v) !== JSON.stringify(type === 'list' ? was || [] : type === 'flag' ? !!was : was || '')) L.push([f, label, v]); });
+      return L; };
+    // anything on this page that would take the form away asks first, in the form itself; leaving the page asks as every page does (JDIRTY)
+    const leaving = (go, stay) => { if (!typed().length) return go(); const w = $('#dirUnsaved'); w.hidden = false; w.scrollIntoView({ block: 'nearest' }); w.focus({ preventScroll: true });
+      $('#dirStay').onclick = () => { w.hidden = true; if (stay) stay(); const i = $('#dirForm input, #dirForm textarea'); if (i) i.focus({ preventScroll: true }); };
+      $('#dirLeave').onclick = async () => { DIR_EDIT = null; if (half) await load(); else draw(); go(); }; };
+    const load = async (flash, back) => {
+      const s = ++DIR_SEQ; let err = null, d = null;
+      try { const r = await sb.rpc('agent_directory', { p_list: list, p_q: F.q, p_opts: { property_only: F.prop, include_gone: F.gone, limit: DIR_SIZE, offset: F.page * DIR_SIZE } }); d = r.data; err = r.error; } catch (e) { err = e; }
+      if (s !== DIR_SEQ || !$('#dirBody') || !$(`#dirTab-${list}[aria-selected="true"]`)) return;   // a newer search, or he has moved on
+      if (typed().length) { half = true; return; }   // he opened a form and typed while this was coming: it waits until the form is done with
+      if (err || !d) { res = null; $('#dirLine').textContent = ''; $('#dirBody').innerHTML = `<div class="card warnc tight" id="dirErr">${flash ? `<p class="small" id="dirFlash" role="status" style="margin:0 0 4px"><strong>${esc(flash)}</strong> Only the list didn't come back.</p>` : ''}<p class="small" style="margin:0">${netErr(err) ? 'The list didn\'t load. Check you have signal, then open this page again.' : 'The list didn\'t load: ' + esc((err && err.message) || 'try again.')}</p></div>`; JDIRTY = false; return; }
+      if (!(d.rows || []).length && +d.total && F.page) { F.page = 0; return load(flash, back); }   // the page he was on is no longer there
+      res = d; half = false; draw(flash); if (back) { const b = $('#' + back); if (b) b.focus({ preventScroll: true }); }
+    };
+    const look = () => { const q = $('#dirQ').value.trim(), g = $('#dirShowGone').checked, p = law && $('#dirProp').checked; if (q === F.q && g === F.gone && p === F.prop && res) return;
+      leaving(() => { Object.assign(F, { q, gone: g, prop: p, page: 0 }); DIR_OPEN = null; DIR_EDIT = null; load(); }, () => { $('#dirQ').value = F.q; $('#dirShowGone').checked = F.gone; if (law) $('#dirProp').checked = F.prop; }); };
+    function wire() {
+      const at = (id, f) => { const b = $('#' + id); if (b) b.addEventListener('click', () => f(b)); }, page = k => leaving(() => { F.page = Math.max(0, F.page + k); DIR_OPEN = null; DIR_EDIT = null; load().then(() => top()); });
+      at('dirPrev', () => page(-1)); at('dirNext', () => page(1));
+      $$('[data-dir-open]').forEach(b => b.addEventListener('click', () => { const id = b.dataset.dirOpen; leaving(() => { const b1 = $('#dirOpen-' + id), y = b1 ? b1.getBoundingClientRect().top : 0; DIR_OPEN = DIR_OPEN === id ? null : id; DIR_EDIT = null;
+        draw(); const nb = $('#dirOpen-' + id); if (nb) { window.scrollBy(0, nb.getBoundingClientRect().top - y); nb.focus({ preventScroll: true }); } }); }));   // the row he tapped stays under his finger
+      const r = (res.rows || []).find(x => x.id === DIR_OPEN); if (!r) return;
+      const form = $('#dirForm'); if (form) ['input', 'change'].forEach(k => form.addEventListener(k, () => { JDIRTY = typed().length > 0; if (!JDIRTY) $('#dirUnsaved').hidden = true; }));
+      const edit = to => { DIR_EDIT = to; draw(); const i = $('#dirForm input, #dirForm textarea'); if (i) i.focus({ preventScroll: true }); };
+      at('dirCorrect', () => edit('one')); at('dirCorrectPlace', () => edit('place')); at('dirCancel', () => { DIR_EDIT = null; if (half) load(); else draw(); });
+      const saved = new Map();   // each field this form has saved, and whether that took a correction off
+      const said = e => netErr(e) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((e && e.message) || 'try again.');
+      const send = async (fn, args) => { try { const x = await sb.rpc(fn, args); return x.error ? { e: x.error } : x.data ? { d: x.data } : { e: { message: 'try again.' } }; } catch (e) { return { e: e || { message: 'try again.' } }; } };
+      $$('[data-dir-un]').forEach(b0 => b0.addEventListener('click', () => leaving(async () => { const b = $('#' + b0.id); if (!b) return; b.disabled = true; const { e } = await send('agent_directory_uncorrect', { p_kind: b.dataset.kind, p_id: b.dataset.id, p_field: b.dataset.dirUn });
+        if (e) { b.disabled = false; return atBtn(b, said(e), 'err'); } DIR_EDIT = null; load('The register\'s value is back.', 'dirOpen-' + r.id); })));
+      at('dirSave', async b => {
+        const P = dirPart(law, r, DIR_EDIT === 'place' ? 1 : 0), todo = typed();
+        if (!todo.length) return atBtn(b, 'Nothing changed.', 'ok');
+        $('#dirUnsaved').hidden = true; b.disabled = true; atBtn(b, 'Saving...', 'busy');
+        for (const [f, label, v] of todo) { const { e, d } = await send('agent_directory_correct', { p_kind: P.kind, p_id: P.id, p_field: f, p_value: v });
+          if (e) { b.disabled = false; return atBtn(b, `${label}: ${said(e)}`, 'err'); } half = true; saved.set(f, !(d.c && d.c[f])); }   // what saved before it is kept; Save sends the rest again
+        // the register's own value typed back takes his correction off, so it isn't said to be his
+        const off = [...saved.values()].filter(Boolean).length, all = off === saved.size;
+        DIR_EDIT = null; load(!off ? 'Saved as yours.' : `${all ? '' : 'Saved as yours. '}${off === 1 ? 'One value is' : off + ' values are'} the register's own, so your correction${off === 1 ? '' : 's'} there ${off === 1 ? 'was' : 'were'} taken off.`, 'dirOpen-' + r.id); });
+    }
+    $$('[data-dirtab]').forEach(b => b.addEventListener('click', () => { if (b.getAttribute('aria-selected') !== 'true') portalNav(b.dataset.dirtab); }));
+    const soon = () => { clearTimeout(DIR_WAIT); DIR_WAIT = setTimeout(() => { if ($('#dirQ')) look(); }, 300); };
+    $('#dirFind').addEventListener('submit', e => { e.preventDefault(); clearTimeout(DIR_WAIT); look(); });
+    $('#dirQ').addEventListener('input', soon); ['dirProp', 'dirShowGone'].forEach(id => { const c = $('#' + id); if (c) c.addEventListener('change', look); });
+    await load();
   }
 
   /* ───────── 054 SL1: the Sales library (Tim, 2 December 2026: "the single source of truth for every Dunedin sale") ─────────
