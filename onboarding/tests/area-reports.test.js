@@ -3,7 +3,7 @@
 // fills in, the price boxes start empty, the count as he types and never a suggestion, one-suburb areas together, a fact filled in saved to
 // the property when the report is made and never while he types, a draft that saves as he goes and opens again, thrown away with two taps); check the sales (all ticked, sections
 // labelled, leaving one out kept); the preview (the same drawing as the public page, no visit counted); making it, the link, his text, the
-// email only when invited; "I've sent it" marks the lead and logs a touch, "Not sent after all" takes both back; the link off and on;
+// email only when invited; "I've sent it" marks the lead and logs a touch, "Not sent after all" takes the mark back and is written under the touch (100); the link off and on;
 // "12 sales since" and Update it on the same link, the old copy unchanged; the list; a buyer from their person (20% to start, Widen, the
 // listing rule: never a price range); refusals said on the page. Then, once (the review of 25 December): numbers typed key by key with
 // pauses; one refused box never takes the good ones with it, stays marked and holds Next; a save with no signal goes again by itself and

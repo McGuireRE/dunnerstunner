@@ -127,7 +127,7 @@ The public Dunedin sales report, a report that builds itself from a typed addres
 5. Up to 16 suburbs and 100 photo tiles a report. A new report starts with the suburbs he last chose for that main suburb.
 6. Sales left out in the Sales library are out here too. Unticking here only takes the photo tile away.
 7. The rate limits are counted together with the sales report's.
-8. "Prospective seller" counts from the earliest send still standing. "Not sent after all" takes away the touch, and puts the last contact
+8. "Prospective seller" counts from the earliest send still standing. "Not sent after all" takes away the touch (from migration 100, the Diary, it stays with that written under it), and puts the last contact
    back only when nothing has happened since. The mark shows on the lead's own page, not in the Leads list.
 9. "Update it" in the list, "Turn the link off" and "Throw away" each ask first.
 10. A person joined to another by "Same person" is followed to the one that was kept.

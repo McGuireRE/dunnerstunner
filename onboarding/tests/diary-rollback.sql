@@ -7,7 +7,7 @@ do $t$
 declare q jsonb; n_ok int := 0; bad text := ''; r jsonb; r2 jsonb; x text; e1 uuid; e2 uuid; e3 uuid; e4 uuid; e5 uuid; e6 uuid; a1 uuid; a2 uuid; n int; fnn text;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   stranger text := '{"email":"rb-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
-  mary uuid; ned uuid; dup uuid; p1 uuid; p2 uuid; p3 uuid; p4 uuid; l1 uuid; l2 uuid; l3 uuid; l4 uuid; k1 uuid := gen_random_uuid(); k2 uuid := gen_random_uuid(); b1 uuid := gen_random_uuid(); pk uuid := gen_random_uuid(); g1 uuid;
+  mary uuid; ned uuid; dup uuid; p1 uuid; p2 uuid; p3 uuid; p4 uuid; l1 uuid; l2 uuid; l3 uuid; l4 uuid; k1 uuid := gen_random_uuid(); k2 uuid := gen_random_uuid(); b1 uuid := gen_random_uuid(); pk uuid := gen_random_uuid(); g1 uuid; g2 uuid;
   c0 text; k0 text; t0 int; w text := E'  Mary said:\r\n"I''d take 600"  \n\n  100% sure_she did\t.'; w2 text := E'  Mary said:\n"I''d take 600"  \n\n  100% sure_she did\t.'; nz date := (now() at time zone 'Pacific/Auckland')::date;
   sig0 text; f0 jsonb; f1 jsonb; other int;
 begin
@@ -292,6 +292,13 @@ __MIGRATION__
   CHECK(e6 <> e5 and (select count(*) from public.crm_communications) = n + 3 and jsonb_array_length(public.agent_diary_get(e6)->'corrections') = 0, 'sent for real later is an entry of its own');
   perform public.agent_diary_tags(e6, jsonb_build_array(jsonb_build_object('kind', 'property', 'id', p4))); perform public.agent_area_report_sent(g1, null, false);
   CHECK((select public.agent_diary_get((public.agent_diary_get(e6)->'corrections'->0->>'id')::uuid)->'tags') = public.agent_diary_get(e6)->'tags' and jsonb_array_length(public.agent_diary_get(e6)->'tags') = 1, 'tags he put right first are the ones it takes');
+  -- the correction also takes an offer's tag, and the names of anyone removed since
+  insert into public.crm_contacts (kind, display_name, legal_name) values ('person', 'Rb Olive Sample', 'Rb Olive Sample') returning id into dup;
+  insert into public.property_offers (property_id) values (p4) returning id into g2;
+  perform public.agent_area_report_sent(g1, 'text'); select sent_touch into e6 from public.area_reports where id = g1;
+  perform public.agent_diary_tags(e6, jsonb_build_array(jsonb_build_object('kind', 'offer', 'id', g2), jsonb_build_object('kind', 'person', 'id', dup))); delete from public.crm_contacts where id = dup;
+  perform public.agent_area_report_sent(g1, null, false); r := public.agent_diary_get(e6);
+  CHECK(public.agent_diary_get((r->'corrections'->0->>'id')::uuid)->'tags' = r->'tags' and r->'tags' @> jsonb_build_array(jsonb_build_object('kind', 'offer', 'id', g2), jsonb_build_object('kind', 'person', 'label', 'Rb Olive Sample', 'removed', true)), 'the correction carries an offer''s tag and the name of someone removed');
   perform set_config('request.jwt.claims', stranger, true); REFUSED(public.agent_area_report_sent(g1, 'text'), 'Agent only', 'a stranger marking a report sent'); perform set_config('request.jwt.claims', agent, true);
 
   -- 12. a person, lead or place is removed: every entry stays, and says so

@@ -637,7 +637,7 @@ end $function$;
 -- 086's "I've sent it" and "Not sent after all": the send still files its touch, and taking it back used to delete that touch. Nothing in the
 -- diary is deleted, so now the entry stays with "Not sent after all." under it. The lead's mark and the last contact go back as before.
 create or replace function public.agent_area_report_sent(p_id uuid, p_how text, p_on boolean default true) returns jsonb language plpgsql security definer set search_path = public as $$
-declare r public.area_reports; cid uuid; t uuid; at_ timestamptz; wasc timestamptz;
+declare r public.area_reports; cid uuid; t uuid; at_ timestamptz; wasc timestamptz; tg jsonb;   -- 100: tg
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   -- one send or undo at a time for a person, before any row is held: an undo looks at all their other sends
@@ -664,8 +664,15 @@ begin
     update public.area_reports set status = 'sent', sent_at = at_, sent_how = p_how, sent_touch = t, sent_prev = wasc where id = r.id;
   else
     if r.sent_at is null then return public.area_report_state(r.id); end if;
-    if r.sent_touch is not null then perform pg_advisory_xact_lock(hashtext('diary-entry:' || r.sent_touch)); end if;   -- 100: before any row, as every correction does
+    if r.sent_touch is not null then perform pg_advisory_xact_lock(hashtext('diary-entry:' || r.sent_touch)); end if;   -- 100: before any of his records, as every correction does
     perform public.area_report_take(r.lead_id, cid, r.property_id, r.sent_at);
+    if r.sent_touch is not null then   -- 100: and whoever its entry is about now, who may not be who the report was for (tags put right, a place swapped): never waited for
+      for i in 1 .. 4 loop   -- 100
+        tg := public.diary_tags_json(r.sent_touch); perform public.diary_take(tg, null);   -- 100
+        exit when public.diary_tags_json(r.sent_touch) = tg;   -- 100
+        if i = 4 then raise exception 'Busy, try again'; end if;   -- 100
+      end loop;   -- 100
+    end if;   -- 100
     update public.area_reports set status = case when status = 'sent' then 'ready' else status end, sent_at = null, sent_how = null, sent_touch = null, sent_prev = null where id = r.id;
     if r.sent_touch is not null then   -- 100: an entry is never taken away, so a correction goes under it, about the same people and places
       insert into public.crm_communications (channel, direction, occurred_at, summary, source, corrects)   -- 100

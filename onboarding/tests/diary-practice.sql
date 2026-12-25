@@ -7,7 +7,7 @@ do $t$
 declare q jsonb; n_ok int := 0; bad text := ''; r jsonb; r2 jsonb; x text; e1 uuid; e2 uuid; e3 uuid; e4 uuid; e5 uuid; e6 uuid; a1 uuid; a2 uuid; n int; fnn text;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   stranger text := '{"email":"rb-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
-  mary uuid; ned uuid; dup uuid; p1 uuid; p2 uuid; p3 uuid; p4 uuid; l1 uuid; l2 uuid; l3 uuid; l4 uuid; k1 uuid := gen_random_uuid(); k2 uuid := gen_random_uuid(); b1 uuid := gen_random_uuid(); pk uuid := gen_random_uuid(); g1 uuid;
+  mary uuid; ned uuid; dup uuid; p1 uuid; p2 uuid; p3 uuid; p4 uuid; l1 uuid; l2 uuid; l3 uuid; l4 uuid; k1 uuid := gen_random_uuid(); k2 uuid := gen_random_uuid(); b1 uuid := gen_random_uuid(); pk uuid := gen_random_uuid(); g1 uuid; g2 uuid;
   c0 text; k0 text; t0 int; w text := E'  Mary said:\r\n"I''d take 600"  \n\n  100% sure_she did\t.'; w2 text := E'  Mary said:\n"I''d take 600"  \n\n  100% sure_she did\t.'; nz date := (now() at time zone 'Pacific/Auckland')::date;
   sig0 text; f0 jsonb; f1 jsonb; other int;
 begin
@@ -580,7 +580,7 @@ begin
 end $function$;
 
 create or replace function public.agent_area_report_sent(p_id uuid, p_how text, p_on boolean default true) returns jsonb language plpgsql security definer set search_path = public as $$
-declare r public.area_reports; cid uuid; t uuid; at_ timestamptz; wasc timestamptz;
+declare r public.area_reports; cid uuid; t uuid; at_ timestamptz; wasc timestamptz; tg jsonb;   -- 100: tg
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   perform pg_advisory_xact_lock(hashtextextended('area_report_person:' || coalesce(public.person_kept((select z.contact_id from public.area_reports z where z.id = p_id))::text, p_id::text), 0));
@@ -606,8 +606,15 @@ begin
     update public.area_reports set status = 'sent', sent_at = at_, sent_how = p_how, sent_touch = t, sent_prev = wasc where id = r.id;
   else
     if r.sent_at is null then return public.area_report_state(r.id); end if;
-    if r.sent_touch is not null then perform pg_advisory_xact_lock(hashtext('diary-entry:' || r.sent_touch)); end if;   -- 100: before any row, as every correction does
+    if r.sent_touch is not null then perform pg_advisory_xact_lock(hashtext('diary-entry:' || r.sent_touch)); end if;   -- 100: before any of his records, as every correction does
     perform public.area_report_take(r.lead_id, cid, r.property_id, r.sent_at);
+    if r.sent_touch is not null then   -- 100: and whoever its entry is about now, who may not be who the report was for (tags put right, a place swapped): never waited for
+      for i in 1 .. 4 loop   -- 100
+        tg := public.diary_tags_json(r.sent_touch); perform public.diary_take(tg, null);   -- 100
+        exit when public.diary_tags_json(r.sent_touch) = tg;   -- 100
+        if i = 4 then raise exception 'Busy, try again'; end if;   -- 100
+      end loop;   -- 100
+    end if;   -- 100
     update public.area_reports set status = case when status = 'sent' then 'ready' else status end, sent_at = null, sent_how = null, sent_touch = null, sent_prev = null where id = r.id;
     if r.sent_touch is not null then   -- 100: an entry is never taken away, so a correction goes under it, about the same people and places
       insert into public.crm_communications (channel, direction, occurred_at, summary, source, corrects)   -- 100
@@ -1007,6 +1014,13 @@ end $x$;
   if coalesce((e6 <> e5 and (select count(*) from public.crm_communications) = n + 3 and jsonb_array_length(public.agent_diary_get(e6)->'corrections') = 0), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('sent for real later is an entry of its own'); end if;
   perform public.agent_diary_tags(e6, jsonb_build_array(jsonb_build_object('kind', 'property', 'id', p4))); perform public.agent_area_report_sent(g1, null, false);
   if coalesce(((select public.agent_diary_get((public.agent_diary_get(e6)->'corrections'->0->>'id')::uuid)->'tags') = public.agent_diary_get(e6)->'tags' and jsonb_array_length(public.agent_diary_get(e6)->'tags') = 1), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('tags he put right first are the ones it takes'); end if;
+  -- the correction also takes an offer's tag, and the names of anyone removed since
+  insert into public.crm_contacts (kind, display_name, legal_name) values ('person', 'Rb Olive Sample', 'Rb Olive Sample') returning id into dup;
+  insert into public.property_offers (property_id) values (p4) returning id into g2;
+  perform public.agent_area_report_sent(g1, 'text'); select sent_touch into e6 from public.area_reports where id = g1;
+  perform public.agent_diary_tags(e6, jsonb_build_array(jsonb_build_object('kind', 'offer', 'id', g2), jsonb_build_object('kind', 'person', 'id', dup))); delete from public.crm_contacts where id = dup;
+  perform public.agent_area_report_sent(g1, null, false); r := public.agent_diary_get(e6);
+  if coalesce((public.agent_diary_get((r->'corrections'->0->>'id')::uuid)->'tags' = r->'tags' and r->'tags' @> jsonb_build_array(jsonb_build_object('kind', 'offer', 'id', g2), jsonb_build_object('kind', 'person', 'label', 'Rb Olive Sample', 'removed', true))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the correction carries an offer''s tag and the name of someone removed'); end if;
   perform set_config('request.jwt.claims', stranger, true); begin perform public.agent_area_report_sent(g1, 'text'); bad := bad || E'\n' || upper('a stranger marking a report sent') || ' WAS ALLOWED'; exception when others then if position('Agent only' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a stranger marking a report sent') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end; perform set_config('request.jwt.claims', agent, true);
 
   -- 12. a person, lead or place is removed: every entry stays, and says so

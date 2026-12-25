@@ -8,12 +8,14 @@
 //   g   Tim fixes an entry's tags while the person on it is being joined: no deadlock.
 //   h   an account approved while a correction to its entry is on its way in: refused.
 //   i   the same, for an answer to a question on that correction.
+//   j   the account of an area report's entry approved while "Not sent after all" is on its way in: refused.
+//   k   "Not sent after all" on an entry whose tags he had put right, while something holding that person goes for the first: no deadlock.
 // Control: a without the key's lock must fail, so the test sees it when there is one.
-// Makes a scratch database from the stand-in (SR_TEMPLATE, default tx078: the chain to 078), applies 100, then invented people (Rbd names).
+// Makes a scratch database from the stand-in (SR_TEMPLATE, default tx086: the chain to 090, less 085, which needs the appraisal tables), applies 100, then invented people (Rbd names).
 // Run: node onboarding/tests/diary-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js). Named .js, not .test.js, so
 // run-all.js doesn't run it (it needs PostgreSQL).
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
-const T = process.env.SR_TEMPLATE || 'tx078', DB = 'diaryrace_' + process.pid;
+const T = process.env.SR_TEMPLATE || 'tx086', DB = 'diaryrace_' + process.pid;
 const cmd = (v, d) => (process.env[v] || d).split(' ');
 const [P0, ...PA] = cmd('SR_PSQL', 'sudo -u postgres psql'), [C0, ...CA] = cmd('SR_CREATEDB', 'sudo -u postgres createdb'), [D0, ...DA] = cmd('SR_DROPDB', 'sudo -u postgres dropdb');
 const psql = sql => new Promise(res => { const p = spawn(P0, [...PA, '-d', DB, '-Atq', '-v', 'ON_ERROR_STOP=1', '-f', '-'], { cwd: '/tmp' }); let o = '', e = ''; p.stdout.on('data', d => o += d); p.stderr.on('data', d => e += d); p.on('close', c => res({ c, o: o.trim(), e: e.trim() })); p.stdin.end(sql); });
@@ -73,6 +75,17 @@ const HOLD = 'select pg_sleep(0.8) \\g /dev/null';
     r = await race(tx(`select public.lead_person_join('${lead}', '${dup2}', '${ned}') \\g /dev/null`, HOLD, `update public.crm_contacts set archived_at = now() where id = '${dup2}';`), tx(`select public.agent_diary_tags('${e2}', '${JSON.stringify([P(dup2), P(mary)])}') \\g /dev/null`));
     clean(r, 'g'); const g = await one(`select string_agg(contact_id::text, ',' order by contact_id::text) from public.crm_communication_links where communication_id = '${e2}';`);
     ok(g === [mary, ned].sort().join(), 'g: the fixed tags name the kept person: ' + g); out.g = 'names the kept person';
+    // j
+    const report = h => one(`insert into public.area_reports (kind, contact_id, lead_id, property_id, started_from, own_listing, status, slug, token_hash) values ('seller', '${mary}', '${lead}', '${pid}', 'lead', false, 'ready', 'rbd', repeat('${h}', 32)) returning id;`);
+    const sent = (i, on) => `select public.agent_area_report_sent('${i}', 'text', ${on}) \\g /dev/null`, touchOf = i => one(`select sent_touch from public.area_reports where id = '${i}';`);
+    const r1 = await report('ab'); await one(tx(sent(r1, true))); const t1 = await touchOf(r1), acc4 = await one(`select public.diary_account_save('${t1}', public.diary_basis('${t1}'), 0, 'Rbd account', '[]', '[]', 'm');`);
+    r = await race(tx(sent(r1, false), HOLD), tx(`select public.agent_diary_account_approve('${acc4}');`));
+    ok(!r[0].c && r[1].c && /You have added to this entry/.test(r[1].e), 'j: not approved past "Not sent after all" on its way in: ' + r[0].e + r[1].e); out.j = 'refused';
+    // k
+    const r2 = await report('cd'); await one(tx(sent(r2, true))); const t2 = await touchOf(r2); await one(tx(`select public.agent_diary_tags('${t2}', '${JSON.stringify([P(ned)])}') \\g /dev/null`));
+    r = await race(tx(`select 1 from public.crm_contacts where id = '${ned}' for update \\g /dev/null`, HOLD, `update public.crm_contacts set updated_at = now() where id = '${mary}';`), tx(sent(r2, false)));
+    ok(!r[0].c && (!r[1].c || /Busy, try again/.test(r[1].e)), 'k: ' + r[0].e + r[1].e); if (r[1].c) await one(tx(sent(r2, false)));
+    ok(await one(`select count(*) from public.crm_communications where corrects = '${t2}';`) === '1', 'k: one correction in the end'); out.k = r[1].c ? 'Busy, then taken back' : 'taken back';
   } finally { execFileSync(D0, [...DA, '--force', DB], { cwd: '/tmp' }); }
   console.log(JSON.stringify({ ...out, errs }, null, 1)); process.exit(errs.length ? 1 : 0);
 })().catch(e => { console.log(String(e && e.stack || e)); process.exit(1); });
