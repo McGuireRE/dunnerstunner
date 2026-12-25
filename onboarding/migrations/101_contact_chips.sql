@@ -40,6 +40,8 @@
 -- Refitted (26 December 2026) on 083, 092, 097 and 099: agent_person_link_resolve and agent_person_archive are 099's text with the lines marked 101;
 -- lead_person_join is no longer replaced (097's person_join_rest does the part with no lead); two people joined by the check for doubles (097)
 -- answer each link by the plain way. No new table, so 097's double_known needs no line.
+-- Review 4 (26 December 2026, of the join): someone he met stays on People when the file at that address is removed; a tile says a home they own
+-- once; a lead he was only told about never reads as in touch (lead_tile_json, 099's text); a question about someone with no name says so.
 -- Nothing here sends anything, and nothing goes to LockedOn or ActivePipe. No trigger, guard or policy on signed records is touched.
 --
 -- Locks (as 072): rows of a person already on record are taken without waiting (contact_take: 8 tries, about 2.4 s, then "Busy, try
@@ -54,7 +56,8 @@ begin
   end if;
   for r in select * from (values ('agent_tap_extra', 'ef016201de2ecf974e3e1b3e3795e410'), ('agent_person_link_resolve', '216f36692096c162cb2ba66af9f94c81'),
       ('agent_people_cards', '97fa60788cc9cbf2b260dd68ecaba519'), ('agent_people', 'fb01deb5cd01d8d5a59876ede8a9a8ec'), ('agent_person_archive', '92547bbba0fd504254236d843663a942'),
-      ('lead_doubts_json', '429da250d8880c782112e8830530c773'), ('person_join_take', 'fe59af0a636379f81d952a000fa394bd')) v(fn, was) loop
+      ('lead_doubts_json', '429da250d8880c782112e8830530c773'), ('person_join_take', 'fe59af0a636379f81d952a000fa394bd'),
+      ('lead_tile_json', 'c10e752a4ee1665b6c02582c64432828'), ('lead_possible_same', '9e37938ed264efc077f4cf65725431e7')) v(fn, was) loop
     if (select md5(p.prosrc) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = r.fn) is distinct from r.was then
       raise exception 'STOPPED: % is not the function 101 was written from. Read it again and put 101''s marked lines into it', r.fn;
     end if;
@@ -469,6 +472,57 @@ AS $function$
      and not (o.archived_at is not null and exists (select 1 from public.crm_communication_links y join public.crm_communications m on m.id = y.communication_id where y.contact_id = x.contact_id and m.met is not null));   -- 101: about someone saved from a meeting
 $function$;
 
+-- a lead he was only told about, or saw online, has not been spoken to: its tile never says he was in touch (review 4)
+CREATE OR REPLACE FUNCTION public.lead_tile_json(p_lead uuid)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'public'
+AS $function$
+  select jsonb_build_object('source', public.lead_source_read(l.source, l.came_from), 'signs', to_jsonb(l.signs),
+      'last_touch', (select max(m.occurred_at) from public.crm_communications m where m.channel not in ('note', 'sighting') and m.direction is distinct from 'internal' /* 101 */ and m.id in (select x.communication_id from public.crm_communication_links x
+          where x.lead_id = l.id or x.contact_id = any (w.ids))),
+      'tasks_open', cardinality(k.ids), 'tasks_overdue', cardinality(k.late), 'task_ids', to_jsonb(k.ids), 'task_late_ids', to_jsonb(k.late),
+      'tags', (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name) order by lower(t.name), t.id), '[]'::jsonb) from public.crm_tags t
+          where t.id in (select x.tag_id from public.crm_contact_tags x where x.contact_id = any (w.ids))),
+      'interests', (select coalesce(jsonb_agg(i || jsonb_build_object('contact_id', u) order by i->>'on' desc nulls last), '[]'::jsonb) from unnest(w.ids) u cross join lateral jsonb_array_elements(public.person_interests_json(u)) i),
+      'person_card_doc_id', public.person_card_doc(l.contact_id),
+      'find', lower(concat_ws(' ', l.place, (select p.address from public.properties p where p.id = l.property_id), l.came_from, l.notes, l.said, l.told_by, l.link))
+        || coalesce((select ' ' || string_agg(public.person_find_text(u), ' ') from (select unnest(w.ids) u union select l.told_by_contact_id) q where u is not null), ''))
+    from public.leads l
+    cross join lateral (select array(select lp.contact_id from public.lead_people lp where lp.lead_id = l.id union select l.contact_id where l.contact_id is not null) ids) w
+    cross join lateral (select array(select t.id from public.crm_tasks t where t.done_at is null and (t.lead_id = l.id or (t.lead_id is null and t.contact_id = any (w.ids))) order by t.id) ids,
+      array(select t.id from public.crm_tasks t where t.done_at is null and (t.lead_id = l.id or (t.lead_id is null and t.contact_id = any (w.ids)))
+        and (t.due_at at time zone 'Pacific/Auckland')::date < (now() at time zone 'Pacific/Auckland')::date order by t.id) late) k
+   where l.id = p_lead
+$function$;
+
+-- people saved with no name are common now, so the question names them as that (review 4)
+CREATE OR REPLACE FUNCTION public.lead_possible_same(p_contact uuid, OUT contact_id uuid, OUT words text)
+ RETURNS record
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+#variable_conflict use_column
+declare nm text; o record; k text;
+begin
+  select public.norm_name(coalesce(nullif(c.display_name, ''), c.legal_name, c.preferred_name, '')) into nm from public.crm_contacts c where c.id = p_contact;
+  -- a shared way to reach them, with the kind that is shared (mobile and phone count as one)
+  for o in select x.id, coalesce(nullif(x.display_name, ''), x.legal_name, x.preferred_name, '') nm2,
+        coalesce(nm, '') <> '' and nm in (public.norm_name(x.display_name), public.norm_name(x.legal_name), public.norm_name(x.preferred_name)) same_name,
+        (select case when b.kind in ('mobile', 'phone') then 'number' when b.kind = 'email' then 'email' else 'message handle' end
+           from public.crm_contact_methods a join public.crm_contact_methods b on b.contact_id = x.id and b.value_norm = a.value_norm and coalesce(a.value_norm, '') <> ''
+            and (b.kind = a.kind or (a.kind in ('mobile', 'phone') and b.kind in ('mobile', 'phone')))
+          where a.contact_id = p_contact and a.kind in ('mobile', 'phone', 'email', 'social') limit 1) shared
+      from public.crm_contacts x where x.id <> p_contact and x.archived_at is null
+     order by x.created_at, x.id loop
+    if o.same_name and o.shared is not null then contact_id := o.id; words := 'Same name and the same ' || o.shared || ' as ' || o.nm2 || ', already on record. Check whether they are the same person.'; return; end if;
+    if contact_id is null and o.same_name then contact_id := o.id; k := 'name'; words := 'Same name as ' || o.nm2 || ', already on record. Check whether they are the same person.'; end if;
+    if contact_id is null and o.shared is not null then contact_id := o.id; k := 'value'; words := 'Same ' || o.shared || ' as ' || case when btrim(o.nm2) = '' then 'someone with no name, already on record' else o.nm2 || ', already on record with a different name' end || '. Check whether they are the same person.'; end if;   -- 101: no name
+  end loop;
+end $function$;
+
 -- with no name, what he can know them by: where, a number, how and when they met. {} for anyone with a name
 create function public.met_known(p_contact uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
@@ -498,7 +552,7 @@ begin
           or exists (select 1 from public.crm_property_links x where x.contact_id = c.id and x.source = 'lead')   -- 101
           or exists (select 1 from public.person_links x where x.contact_id = c.id and x.source = 'met'))   -- 101: saved from a meeting
      and not (exists (select 1 from public.person_links x where x.contact_id = c.id)
-              and not exists (select 1 from public.person_links x where x.contact_id = c.id and (x.property_id is null or not public.property_is_removed(x.property_id)))));
+              and not exists (select 1 from public.person_links x where x.contact_id = c.id and (x.source = 'met' or x.property_id is null or not public.property_is_removed(x.property_id)))));   -- 101: someone he met stays when the file at that address is removed
 end $function$;
 
 create or replace function public.agent_people_cards() returns jsonb language plpgsql stable security definer set search_path = public as $$
@@ -512,7 +566,8 @@ begin
     cross join lateral (select public.met_known(c.id) as j) k   -- 101: with no name, where they were met or a number, to show and to find them by
     cross join lateral (select coalesce(jsonb_agg(jsonb_build_object('property_id', p.id, 'address', p.address, 'role', x.role, 'is_current', x.is_current, 'profile_only', p.profile_only) order by x.is_current desc, x.created_at), '[]'::jsonb) j, string_agg(p.address, ' ') t
         from public.crm_property_links x join public.properties p on p.id = x.property_id
-       where x.contact_id = c.id and x.role in ('owner', 'vendor', 'purchaser', 'landlord', 'tenant', 'occupier', 'trustee', 'executor') and btrim(p.address) <> '' and not public.property_is_removed(p.id)) h
+       where x.contact_id = c.id and x.role in ('owner', 'vendor', 'purchaser', 'landlord', 'tenant', 'occupier', 'trustee', 'executor') and btrim(p.address) <> '' and not public.property_is_removed(p.id)
+         and not (x.role = 'occupier' and exists (select 1 from public.crm_property_links w where w.contact_id = c.id and w.property_id = x.property_id and w.role = 'owner' and w.is_current))) h   -- 101: a home they own now is said once
     cross join lateral (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'kind', l.kind, 'status', l.status, 'place', l.place, 'address', p.address, 'property_id', l.property_id, 'profile_only', p.profile_only,
           'became_file_at', l.became_file_at, 'contact_id', l.contact_id, 'people', public.lead_people_json(l.id), 'card_doc_id', public.lead_card_doc(l.id))
           order by (l.status = 'open' and l.became_file_at is null) desc, l.created_at), '[]'::jsonb) j, string_agg(concat_ws(' ', l.place, p.address, l.came_from), ' ') t
@@ -520,7 +575,7 @@ begin
        where l.contact_id = c.id or l.id in (select lp.lead_id from public.lead_people lp where lp.contact_id = c.id)) g
    where c.archived_at is null
      and not (exists (select 1 from public.person_links x where x.contact_id = c.id)
-              and not exists (select 1 from public.person_links x where x.contact_id = c.id and (x.property_id is null or not public.property_is_removed(x.property_id)))));
+              and not exists (select 1 from public.person_links x where x.contact_id = c.id and (x.source = 'met' or x.property_id is null or not public.property_is_removed(x.property_id)))));   -- 101: someone he met stays when the file at that address is removed
 end $$;
 
 CREATE OR REPLACE FUNCTION public.agent_person_archive(p_contact uuid)

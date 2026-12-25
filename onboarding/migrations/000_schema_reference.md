@@ -2097,8 +2097,8 @@ Tests: tests/area-reports-rollback.js/.sql (the live practice run reads tests/ar
 
 ## 101_contact_chips.sql (Contact chips: who he met, in a few taps, 25 December 2026; written and tested on a local copy holding everything to 099, NOT applied)
 It goes live AFTER 099 (Pipeline views): it calls `agent_person_tag(uuid, text, boolean)` and needs 099's wider `how_met` check. It opens with a guard that
-stops when that function is missing, or when any of the seven functions it replaces is not the text it was written from (md5 of `prosrc`); if another job
-has changed one of the seven, rebase 101 on the new text and change the md5. It makes no table and no key to people, homes or goals, so 097's `double_known` is as it was.
+stops when that function is missing, or when any of the nine functions it replaces is not the text it was written from (md5 of `prosrc`); if another job
+has changed one of the nine, rebase 101 on the new text and change the md5. It makes no table and no key to people, homes or goals, so 097's `double_known` is as it was.
 - `tap_list_extras.hidden` (default false): a STANDARD chip he has hidden is a row with hidden true. His own chips are rows with hidden false.
   Readers leave out `archived_at` rows, then take hidden rows as "leave this standard chip off". `agent_tap_hide(list, item, on)`,
   `agent_tap_rename(list, from, to)` (his own only: the old row is set aside, the new one added or brought back; nothing deleted). The four
@@ -2155,7 +2155,8 @@ has changed one of the seven, rebase 101 on the new text and change the md5. It 
   (anyone saved from a meeting, whatever the question's source, above; every other question exactly as before), `person_join_take` (a meeting's rows too),
   `agent_people` and `agent_people_cards` (people saved from a meeting; one with no name also has `met_known`'s `how`, `met_on`, `place` and `number`, and is
   found by the place and by "name not known"), `agent_person_archive` (`met` links don't hold them), `lead_doubts_json` (a lead from a meeting doesn't ask
-  about someone archived).
+  about someone archived), `lead_tile_json` (`last_touch` leaves out anything internal: only told about, or seen online), `lead_possible_same` (words for
+  someone with no name). Someone he met stays on People when the file at that address is removed.
 - A Might sell's lead has `source` (099) from how they met. Every tag goes through 099's `agent_person_tag`, so each is in the person's changes, with Undo.
 - LOCK ORDER: `met-key:<key>` first, then as quick capture and 072: people are taken with `contact_take` (nowait, 8 tries, then "Busy, try again").
 Tests: tests/contact-chips-rollback.js/.sql (local), contact-chips-practice.sql (built from them, for the live practice run), contact-chips-race.js

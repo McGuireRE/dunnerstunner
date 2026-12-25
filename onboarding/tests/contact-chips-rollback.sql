@@ -9,7 +9,7 @@ declare out text := ''; good int := 0; bad int := 0; j jsonb; j2 jsonb; r jsonb;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   stranger text := '{"email":"rb-chip-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
   mine text[] := array['agent_tap_extra', 'agent_person_link_resolve', 'agent_people_cards', 'agent_people', 'agent_person_archive', 'lead_doubts_json', 'agent_tap_hide', 'agent_tap_rename', 'agent_met_save', 'agent_met_add',
-    'agent_met_tidy', 'agent_met_tidied', 'agent_met_doubts', 'agent_met_about', 'met_no', 'met_name_here', 'person_join_take', 'met_person_join', 'met_carry', 'met_consent', 'met_answer', 'met_lives_end', 'met_file_ended', 'met_owned_at', 'met_ended_at', 'met_known'];
+    'agent_met_tidy', 'agent_met_tidied', 'agent_met_doubts', 'agent_met_about', 'met_no', 'met_name_here', 'person_join_take', 'met_person_join', 'met_carry', 'met_consent', 'met_answer', 'met_lives_end', 'met_file_ended', 'met_owned_at', 'met_ended_at', 'met_known', 'lead_tile_json', 'lead_possible_same'];
   fns_before text; trg_before text; pol_before text; acl_before text; comm_before text; tap_before text; con_before text; link_before text;
   pat uuid; pat2 uuid; jo uuid; own uuid; ll uuid; nb uuid; sam uuid; a1 uuid; a2 uuid; a3 uuid; c1 uuid; c2 uuid; c3 uuid; t1 uuid; t2 uuid; lk uuid; pid uuid; fpid uuid; lid uuid; tl int; pr_n int; ld_n int; today date := (now() at time zone 'Pacific/Auckland')::date;
 begin
@@ -671,6 +671,19 @@ begin
   -- a might sell met at the door is a lead whose source is door knocking, as his other leads are counted
   r := public.agent_met_save('{"how":"Door knock","who":"Might sell","name":"Ruthree","phone":"021 000 0844","address":"82 Rbchip Street, Rbvale"}');
   CHECK((select source = 'door_knocking' from public.leads where id = (r->>'lead_id')::uuid), 'u4 its lead came from door knocking');
+
+  -- ── V. review 4: what the join of the two jobs left ──
+  insert into public.properties (address, profile_only) values ('84 Rbchip Street, Rbvale', false) returning id into pid;
+  r := public.agent_met_save(jsonb_build_object('how', 'Door knock', 'who', 'Neighbour', 'name', 'Rvten Rbone', 'phone', '021 000 0845', 'property_id', pid)); a1 := (r->>'contact_id')::uuid;
+  perform public.agent_property_shelve(pid, 'remove');
+  CHECK(public.property_is_removed(pid) and exists (select 1 from jsonb_array_elements(public.agent_people_cards()) q where q->>'id' = a1::text) and exists (select 1 from jsonb_array_elements(public.agent_people()) q where q->>'id' = a1::text), 'v1 someone he met stays on People when the file at that address is removed');
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rvown Rbone","phone":"021 000 0846","address":"85 Rbchip Street, Rbvale"}'); a1 := (r->>'contact_id')::uuid; pid := (r->>'property_id')::uuid;
+  perform public.agent_contact_owns(a1, '{"address":"85 Rbchip Street, Rbvale"}');
+  CHECK((select jsonb_array_length(q->'homes') = 1 and q->'homes'->0->>'role' = 'owner' from jsonb_array_elements(public.agent_people_cards()) q where q->>'id' = a1::text), 'v2 a home they live in and own is on the tile once');
+  r := public.agent_met_save('{"how":"Someone told me","who":"Might sell","name":"Rvtold","place":"Rbvale"}'); r2 := public.agent_met_save('{"how":"Door knock","who":"Might sell","name":"Rvdoor","place":"Rbvale"}');
+  CHECK(public.lead_tile_json((r->>'lead_id')::uuid)->>'last_touch' is null and public.lead_tile_json((r2->>'lead_id')::uuid)->>'last_touch' is not null, 'v3 only told about them: never in touch; at the door: in touch');
+  r := public.agent_met_save('{"how":"Event","who":"Just met","phone":"021 000 0847"}'); r2 := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvnum","phone":"021 000 0847"}');
+  CHECK(r2->>'doubt' = 'Same number as someone with no name, already on record. Check whether they are the same person.', 'v4 the question about someone with no name says so');
 
   perform set_config('request.jwt.claims', '', true);
   CHECK(md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = '760e3d102c39745128881f89f0bf8534', 'the signing guard unchanged');

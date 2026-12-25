@@ -28,7 +28,9 @@ require('./contact-chips-kit.js')('contact-chips-review3', async T => {
     await says(p, 'agent_met_save', 'Busy, try again'); await noSignal(ctx, p, false); await wait(p, 600); await rpc(p, 'agent_contact_owns', { p_contact: 'C1', p: { address: P9.address, current: false, ended_on: '2026-01-05' } }); await says(p); await go(p, 'leads/met', 2000); const d = await db(p), t = await text(p, '#mtPage .cap-said'); expect(d.crm_communications.length === 1 && !own(d, 'C1').is_current && !tagsOf(d, 'C1').includes('Potential seller'), '1b: saved late, it stays sold');
     expect(/Their record already says they no longer own 14 Sample Street, Kenmure, so this didn't mark them as its owner or a potential seller\./.test(t) && !(await side(p)), '1b: and it says so: ' + t);
     // told him again since: they own it again, and nothing to say
-    const s = await door(p, '14', 'Pat', '021 000 0001', 'Neighbour', true); expect(own(await db(p), 'C1').is_current && !/no longer own/.test(s), '1b: met since, they own it: ' + s); await ctx.close();
+    const s = await door(p, '14', 'Pat', '021 000 0001', 'Neighbour', true); expect(own(await db(p), 'C1').is_current && !/no longer own/.test(s), '1b: met since, they own it: ' + s);
+    // review 4: it has saved, so signing out doesn't say it is waiting
+    expect((await kept(p)).some(c => c.state === 'said'), '1b: still there until Done'); const asked = []; p.on('dialog', d => asked.push(d.message())); await p.click('#signOut'); await wait(p, 900); expect(!asked.some(m => /not saved yet/.test(m)), '1b: signing out says nothing of a saved one: ' + asked.join('|')); await ctx.close();
   });
 
   // ── 2. only the record he already had was met; the newer one, from quick capture, said no ──
@@ -79,5 +81,13 @@ require('./contact-chips-kit.js')('contact-chips-review3', async T => {
     const { ctx, p } = await mk({ run, seed: pat({ properties: [Object.assign({}, P9, { profile_only: false }), prop('P8', '9 Other Street, Kenmure', { profile_only: true })], crm_property_links: [O('O1', 'C1', 'P9', { is_current: false, ended_on: '2026-02-01', source: 'property_people' }), O('O8', 'C1', 'P8')] }) });
     await go(p, 'leads/met', 900); await door(p, '14', 'Pat', '021 000 0002', 'Neighbour', true); const s = await join(p), d = await db(p);
     expect(!own(d, 'C1').is_current && tagsOf(d, 'C1').includes('Potential seller') && /A property file says they no longer own 14 Sample Street, Kenmure, so that stays\./.test(s) && !/left off/.test(s), '5: they own another home, so the chip stays: ' + s + ' ' + tagsOf(d, 'C1')); await ctx.close();
+  });
+  // review 4: someone he met at a file's address stays on People when that file is removed; a home they own is on their tile once
+  await part('6', async () => {
+    const { ctx, p } = await mk({ seed: seed({ properties: [prop('PF', '14 Sample Street, Kenmure', { profile_only: false })] }) }); await go(p, '', 800); const tile = async n => (await go(p, 'people', 1100), (await p.$$eval('#pPeopleList li', (l, n) => l.map(x => x.textContent).filter(t => t.includes(n)), n))[0] || '');
+    await rpc(p, 'agent_met_save', { p: { how: 'Door knock', who: 'Neighbour', name: 'Ivy', phone: '021 000 0009', property_id: 'PF' } }); expect(/14 Sample Street/.test(await tile('Ivy')), '6: there with the address');
+    const c = (await db(p)).crm_contacts.find(x => x.display_name === 'Ivy'); await rpc(p, 'agent_contact_owns', { p_contact: c.id, p: { address: '14 Sample Street, Kenmure' } }); const t = await tile('Ivy'); expect((t.match(/14 Sample Street/g) || []).length === 1, '6: the home once: ' + t);
+    await rpc(p, 'agent_property_shelve', { p_id: 'PF', p_action: 'remove' }); const u = await tile('Ivy'); expect(!!u && !/14 Sample Street/.test(u) && !(await side(p)), '6: still there when the file is removed: ' + u);
+    const l = await rpc(p, 'agent_met_save', { p: { how: 'Someone told me', who: 'Might sell', name: 'Ned', place: 'Kenmure' } }), g = await rpc(p, 'agent_leads', {}); expect((Array.isArray(g) ? g : []).some(x => x.id === l.lead_id && !x.last_touch), '6: only told about: never in touch'); await ctx.close();
   });
 });

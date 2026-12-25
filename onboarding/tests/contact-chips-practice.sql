@@ -10,7 +10,7 @@ declare out text := ''; good int := 0; bad int := 0; j jsonb; j2 jsonb; r jsonb;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   stranger text := '{"email":"rb-chip-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
   mine text[] := array['agent_tap_extra', 'agent_person_link_resolve', 'agent_people_cards', 'agent_people', 'agent_person_archive', 'lead_doubts_json', 'agent_tap_hide', 'agent_tap_rename', 'agent_met_save', 'agent_met_add',
-    'agent_met_tidy', 'agent_met_tidied', 'agent_met_doubts', 'agent_met_about', 'met_no', 'met_name_here', 'person_join_take', 'met_person_join', 'met_carry', 'met_consent', 'met_answer', 'met_lives_end', 'met_file_ended', 'met_owned_at', 'met_ended_at', 'met_known'];
+    'agent_met_tidy', 'agent_met_tidied', 'agent_met_doubts', 'agent_met_about', 'met_no', 'met_name_here', 'person_join_take', 'met_person_join', 'met_carry', 'met_consent', 'met_answer', 'met_lives_end', 'met_file_ended', 'met_owned_at', 'met_ended_at', 'met_known', 'lead_tile_json', 'lead_possible_same'];
   fns_before text; trg_before text; pol_before text; acl_before text; comm_before text; tap_before text; con_before text; link_before text;
   pat uuid; pat2 uuid; jo uuid; own uuid; ll uuid; nb uuid; sam uuid; a1 uuid; a2 uuid; a3 uuid; c1 uuid; c2 uuid; c3 uuid; t1 uuid; t2 uuid; lk uuid; pid uuid; fpid uuid; lid uuid; tl int; pr_n int; ld_n int; today date := (now() at time zone 'Pacific/Auckland')::date;
 begin
@@ -33,7 +33,8 @@ begin
   end if;
   for r in select * from (values ('agent_tap_extra', 'ef016201de2ecf974e3e1b3e3795e410'), ('agent_person_link_resolve', '216f36692096c162cb2ba66af9f94c81'),
       ('agent_people_cards', '97fa60788cc9cbf2b260dd68ecaba519'), ('agent_people', 'fb01deb5cd01d8d5a59876ede8a9a8ec'), ('agent_person_archive', '92547bbba0fd504254236d843663a942'),
-      ('lead_doubts_json', '429da250d8880c782112e8830530c773'), ('person_join_take', 'fe59af0a636379f81d952a000fa394bd')) v(fn, was) loop
+      ('lead_doubts_json', '429da250d8880c782112e8830530c773'), ('person_join_take', 'fe59af0a636379f81d952a000fa394bd'),
+      ('lead_tile_json', 'c10e752a4ee1665b6c02582c64432828'), ('lead_possible_same', '9e37938ed264efc077f4cf65725431e7')) v(fn, was) loop
     if (select md5(p.prosrc) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = r.fn) is distinct from r.was then
       raise exception 'STOPPED: % is not the function 101 was written from. Read it again and put 101''s marked lines into it', r.fn;
     end if;
@@ -393,6 +394,54 @@ AS $function$
      and not (o.archived_at is not null and exists (select 1 from public.crm_communication_links y join public.crm_communications m on m.id = y.communication_id where y.contact_id = x.contact_id and m.met is not null));   -- 101: about someone saved from a meeting
 $function$;
 
+CREATE OR REPLACE FUNCTION public.lead_tile_json(p_lead uuid)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'public'
+AS $function$
+  select jsonb_build_object('source', public.lead_source_read(l.source, l.came_from), 'signs', to_jsonb(l.signs),
+      'last_touch', (select max(m.occurred_at) from public.crm_communications m where m.channel not in ('note', 'sighting') and m.direction is distinct from 'internal' /* 101 */ and m.id in (select x.communication_id from public.crm_communication_links x
+          where x.lead_id = l.id or x.contact_id = any (w.ids))),
+      'tasks_open', cardinality(k.ids), 'tasks_overdue', cardinality(k.late), 'task_ids', to_jsonb(k.ids), 'task_late_ids', to_jsonb(k.late),
+      'tags', (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name) order by lower(t.name), t.id), '[]'::jsonb) from public.crm_tags t
+          where t.id in (select x.tag_id from public.crm_contact_tags x where x.contact_id = any (w.ids))),
+      'interests', (select coalesce(jsonb_agg(i || jsonb_build_object('contact_id', u) order by i->>'on' desc nulls last), '[]'::jsonb) from unnest(w.ids) u cross join lateral jsonb_array_elements(public.person_interests_json(u)) i),
+      'person_card_doc_id', public.person_card_doc(l.contact_id),
+      'find', lower(concat_ws(' ', l.place, (select p.address from public.properties p where p.id = l.property_id), l.came_from, l.notes, l.said, l.told_by, l.link))
+        || coalesce((select ' ' || string_agg(public.person_find_text(u), ' ') from (select unnest(w.ids) u union select l.told_by_contact_id) q where u is not null), ''))
+    from public.leads l
+    cross join lateral (select array(select lp.contact_id from public.lead_people lp where lp.lead_id = l.id union select l.contact_id where l.contact_id is not null) ids) w
+    cross join lateral (select array(select t.id from public.crm_tasks t where t.done_at is null and (t.lead_id = l.id or (t.lead_id is null and t.contact_id = any (w.ids))) order by t.id) ids,
+      array(select t.id from public.crm_tasks t where t.done_at is null and (t.lead_id = l.id or (t.lead_id is null and t.contact_id = any (w.ids)))
+        and (t.due_at at time zone 'Pacific/Auckland')::date < (now() at time zone 'Pacific/Auckland')::date order by t.id) late) k
+   where l.id = p_lead
+$function$;
+
+CREATE OR REPLACE FUNCTION public.lead_possible_same(p_contact uuid, OUT contact_id uuid, OUT words text)
+ RETURNS record
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+#variable_conflict use_column
+declare nm text; o record; k text;
+begin
+  select public.norm_name(coalesce(nullif(c.display_name, ''), c.legal_name, c.preferred_name, '')) into nm from public.crm_contacts c where c.id = p_contact;
+  for o in select x.id, coalesce(nullif(x.display_name, ''), x.legal_name, x.preferred_name, '') nm2,
+        coalesce(nm, '') <> '' and nm in (public.norm_name(x.display_name), public.norm_name(x.legal_name), public.norm_name(x.preferred_name)) same_name,
+        (select case when b.kind in ('mobile', 'phone') then 'number' when b.kind = 'email' then 'email' else 'message handle' end
+           from public.crm_contact_methods a join public.crm_contact_methods b on b.contact_id = x.id and b.value_norm = a.value_norm and coalesce(a.value_norm, '') <> ''
+            and (b.kind = a.kind or (a.kind in ('mobile', 'phone') and b.kind in ('mobile', 'phone')))
+          where a.contact_id = p_contact and a.kind in ('mobile', 'phone', 'email', 'social') limit 1) shared
+      from public.crm_contacts x where x.id <> p_contact and x.archived_at is null
+     order by x.created_at, x.id loop
+    if o.same_name and o.shared is not null then contact_id := o.id; words := 'Same name and the same ' || o.shared || ' as ' || o.nm2 || ', already on record. Check whether they are the same person.'; return; end if;
+    if contact_id is null and o.same_name then contact_id := o.id; k := 'name'; words := 'Same name as ' || o.nm2 || ', already on record. Check whether they are the same person.'; end if;
+    if contact_id is null and o.shared is not null then contact_id := o.id; k := 'value'; words := 'Same ' || o.shared || ' as ' || case when btrim(o.nm2) = '' then 'someone with no name, already on record' else o.nm2 || ', already on record with a different name' end || '. Check whether they are the same person.'; end if;   -- 101: no name
+  end loop;
+end $function$;
+
 create function public.met_known(p_contact uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
   select coalesce((select jsonb_build_object('how', c.how_met, 'met_on', c.met_on,
@@ -420,7 +469,7 @@ begin
           or exists (select 1 from public.crm_property_links x where x.contact_id = c.id and x.source = 'lead')   -- 101
           or exists (select 1 from public.person_links x where x.contact_id = c.id and x.source = 'met'))   -- 101: saved from a meeting
      and not (exists (select 1 from public.person_links x where x.contact_id = c.id)
-              and not exists (select 1 from public.person_links x where x.contact_id = c.id and (x.property_id is null or not public.property_is_removed(x.property_id)))));
+              and not exists (select 1 from public.person_links x where x.contact_id = c.id and (x.source = 'met' or x.property_id is null or not public.property_is_removed(x.property_id)))));   -- 101: someone he met stays when the file at that address is removed
 end $function$;
 
 create or replace function public.agent_people_cards() returns jsonb language plpgsql stable security definer set search_path = public as $$
@@ -434,7 +483,8 @@ begin
     cross join lateral (select public.met_known(c.id) as j) k   -- 101: with no name, where they were met or a number, to show and to find them by
     cross join lateral (select coalesce(jsonb_agg(jsonb_build_object('property_id', p.id, 'address', p.address, 'role', x.role, 'is_current', x.is_current, 'profile_only', p.profile_only) order by x.is_current desc, x.created_at), '[]'::jsonb) j, string_agg(p.address, ' ') t
         from public.crm_property_links x join public.properties p on p.id = x.property_id
-       where x.contact_id = c.id and x.role in ('owner', 'vendor', 'purchaser', 'landlord', 'tenant', 'occupier', 'trustee', 'executor') and btrim(p.address) <> '' and not public.property_is_removed(p.id)) h
+       where x.contact_id = c.id and x.role in ('owner', 'vendor', 'purchaser', 'landlord', 'tenant', 'occupier', 'trustee', 'executor') and btrim(p.address) <> '' and not public.property_is_removed(p.id)
+         and not (x.role = 'occupier' and exists (select 1 from public.crm_property_links w where w.contact_id = c.id and w.property_id = x.property_id and w.role = 'owner' and w.is_current))) h   -- 101: a home they own now is said once
     cross join lateral (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'kind', l.kind, 'status', l.status, 'place', l.place, 'address', p.address, 'property_id', l.property_id, 'profile_only', p.profile_only,
           'became_file_at', l.became_file_at, 'contact_id', l.contact_id, 'people', public.lead_people_json(l.id), 'card_doc_id', public.lead_card_doc(l.id))
           order by (l.status = 'open' and l.became_file_at is null) desc, l.created_at), '[]'::jsonb) j, string_agg(concat_ws(' ', l.place, p.address, l.came_from), ' ') t
@@ -442,7 +492,7 @@ begin
        where l.contact_id = c.id or l.id in (select lp.lead_id from public.lead_people lp where lp.contact_id = c.id)) g
    where c.archived_at is null
      and not (exists (select 1 from public.person_links x where x.contact_id = c.id)
-              and not exists (select 1 from public.person_links x where x.contact_id = c.id and (x.property_id is null or not public.property_is_removed(x.property_id)))));
+              and not exists (select 1 from public.person_links x where x.contact_id = c.id and (x.source = 'met' or x.property_id is null or not public.property_is_removed(x.property_id)))));   -- 101: someone he met stays when the file at that address is removed
 end $$;
 
 CREATE OR REPLACE FUNCTION public.agent_person_archive(p_contact uuid)
@@ -1422,6 +1472,19 @@ revoke all on function public.met_no(uuid), public.met_known(uuid), public.met_n
   -- a might sell met at the door is a lead whose source is door knocking, as his other leads are counted
   r := public.agent_met_save('{"how":"Door knock","who":"Might sell","name":"Ruthree","phone":"021 000 0844","address":"82 Rbchip Street, Rbvale"}');
   if coalesce(((select source = 'door_knocking' from public.leads where id = (r->>'lead_id')::uuid)), false) then out := out || 'u4 its lead came from door knocking; '; good := good + 1; else bad := bad + 1; out := out || 'U4 ITS LEAD CAME FROM DOOR KNOCKING IS WRONG; '; end if;
+
+  -- ── V. review 4: what the join of the two jobs left ──
+  insert into public.properties (address, profile_only) values ('84 Rbchip Street, Rbvale', false) returning id into pid;
+  r := public.agent_met_save(jsonb_build_object('how', 'Door knock', 'who', 'Neighbour', 'name', 'Rvten Rbone', 'phone', '021 000 0845', 'property_id', pid)); a1 := (r->>'contact_id')::uuid;
+  perform public.agent_property_shelve(pid, 'remove');
+  if coalesce((public.property_is_removed(pid) and exists (select 1 from jsonb_array_elements(public.agent_people_cards()) q where q->>'id' = a1::text) and exists (select 1 from jsonb_array_elements(public.agent_people()) q where q->>'id' = a1::text)), false) then out := out || 'v1 someone he met stays on people when the file at that address is removed; '; good := good + 1; else bad := bad + 1; out := out || 'V1 SOMEONE HE MET STAYS ON PEOPLE WHEN THE FILE AT THAT ADDRESS IS REMOVED IS WRONG; '; end if;
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rvown Rbone","phone":"021 000 0846","address":"85 Rbchip Street, Rbvale"}'); a1 := (r->>'contact_id')::uuid; pid := (r->>'property_id')::uuid;
+  perform public.agent_contact_owns(a1, '{"address":"85 Rbchip Street, Rbvale"}');
+  if coalesce(((select jsonb_array_length(q->'homes') = 1 and q->'homes'->0->>'role' = 'owner' from jsonb_array_elements(public.agent_people_cards()) q where q->>'id' = a1::text)), false) then out := out || 'v2 a home they live in and own is on the tile once; '; good := good + 1; else bad := bad + 1; out := out || 'V2 A HOME THEY LIVE IN AND OWN IS ON THE TILE ONCE IS WRONG; '; end if;
+  r := public.agent_met_save('{"how":"Someone told me","who":"Might sell","name":"Rvtold","place":"Rbvale"}'); r2 := public.agent_met_save('{"how":"Door knock","who":"Might sell","name":"Rvdoor","place":"Rbvale"}');
+  if coalesce((public.lead_tile_json((r->>'lead_id')::uuid)->>'last_touch' is null and public.lead_tile_json((r2->>'lead_id')::uuid)->>'last_touch' is not null), false) then out := out || 'v3 only told about them: never in touch; at the door: in touch; '; good := good + 1; else bad := bad + 1; out := out || 'V3 ONLY TOLD ABOUT THEM: NEVER IN TOUCH; AT THE DOOR: IN TOUCH IS WRONG; '; end if;
+  r := public.agent_met_save('{"how":"Event","who":"Just met","phone":"021 000 0847"}'); r2 := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvnum","phone":"021 000 0847"}');
+  if coalesce((r2->>'doubt' = 'Same number as someone with no name, already on record. Check whether they are the same person.'), false) then out := out || 'v4 the question about someone with no name says so; '; good := good + 1; else bad := bad + 1; out := out || 'V4 THE QUESTION ABOUT SOMEONE WITH NO NAME SAYS SO IS WRONG; '; end if;
 
   perform set_config('request.jwt.claims', '', true);
   if coalesce((md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = '760e3d102c39745128881f89f0bf8534'), false) then out := out || 'the signing guard unchanged; '; good := good + 1; else bad := bad + 1; out := out || 'THE SIGNING GUARD UNCHANGED IS WRONG; '; end if;

@@ -14134,7 +14134,7 @@ window.JOURNEY_MEDIA_HINTS = {
     const files = rqWaiting();
     if (files && !window.confirm(`${files} ${files === 1 ? 'photo or document is' : 'photos or documents are'} still to send. ${files === 1 ? 'It stays' : 'They stay'} on this phone and ${files === 1 ? 'sends' : 'send'} next time you sign in. Sign out now?`)) return;
     // 060: quick captures kept on this phone stay there (as photos waiting do) and save next time he signs in here
-    const caps = IS_AGENT ? (await capAll()).filter(c => c.state !== 'file').length : 0;
+    const caps = IS_AGENT ? (await capAll()).filter(c => !['file', 'said'].includes(c.state)).length : 0;   // 101: 'said' has saved
     if (caps && !window.confirm(`${caps} ${caps === 1 ? 'capture is' : 'captures are'} kept on this phone and not saved yet. ${caps === 1 ? 'It stays' : 'They stay'} on this phone and ${caps === 1 ? 'saves' : 'save'} next time you sign in. Sign out now?`)) return;
     const bds = IS_AGENT ? buyWaiting() : 0;   // 085: the same for buyer development
     if (bds && !window.confirm(`Buyer development for ${bds === 1 ? 'a home isn\'t' : bds + ' homes isn\'t'} saved yet. ${Object.keys(BUY.mem).length ? 'This browser can\'t keep a copy, so your changes are lost if you sign out now. Sign out anyway?' : 'Your changes stay on this device until you sign in here again. Sign out now?'}`)) return;
