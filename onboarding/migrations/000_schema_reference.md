@@ -1824,6 +1824,25 @@ Tests: tests/text-signup-rollback.js/.sql (the live practice run reads tests/tex
 `--all-of-077`, `--since-068` and `--since-069` run the older jobs' own tests with 078 on top, local only), tests/text-signup-race.js,
 tests/text-signup.test.js, text-signup-fn.test.js.
 
+## 085_buyer_development.sql (Buyer development, first pass, 24 December 2026; 085 is a holding number; written and tested on the local stand-in to 075 only, NOT applied)
+Who is likely to buy a home and how they'd use it, entered once and read by the appraisal, the advertisement draft and the agency agreement.
+- `buyer_plans` (one row per property): `summary`, `headline`, `ad_line`, `vision`, `agreed_at`/`agreed_by` ("Agreed together", never a
+  signature), the campaign lists `shots`, `tips`, `targets`, `spaces` (what Tim added to the home's rooms), `private_note`, `version`, `last_save`.
+- `buyer_profiles` (one row per buyer): `kind` mirror (the person the seller had in mind; one per home), ai or tim; `name`, `who`, `why`,
+  `uses` ([{space, use}]), `chosen`, `position`, `premium` and `premium_why`, `note` (private), `removed_at`. The mirror holds no copy of the
+  seller's words.
+- The seller's words: question `wd_in_mind` (group `story`) in `qa_answers`, filed with the latest first visit (and its person) as the story
+  answers are, or source `tim` with the person or the property as its ref when there is none. One answer for each person, changed where it is.
+- Tim only: `agent_buyers_get(property)`, `agent_buyers_save(property, version, save, plan, buyers)` (a stale version saves nothing and answers
+  `{ok: false, stale: true}` with what is on record; the same `save` id twice counts once; `agreed` holds the very line that was agreed, so
+  another line clears the tick), `agent_buyers_words(property, person, words, was)` (words another device changed since are not written over). RLS: is_agent() reads; nobody writes the tables directly.
+- No `property_events` row for the agreement: `property_remove_block` keeps a file with any recorded history.
+- `appraisal_section_clean` (050) replaced word for word but for its `buyers` line: `people` ([{name, who, uses}]), `summary` and `vision` may
+  now be sealed. A section without them comes out as before.
+- An agreement's Schedule 8 is `agreements.config.mdev` ({buyers: [{name, who, uses}], summary, vision, agreed_at}), a copy made by the
+  page when Tim ticks it. No column, function or guard changed: it is part of `config`, so it is in the signing snapshot and locked with it.
+Tests: tests/buyer-development-rollback.js/.sql (practice run: tests/buyer-development-practice.sql), tests/buyer-development*.test.js.
+
 ## 079_address_questions.sql (The address questions for text sign-ups; 25 December 2026; applied to live 25 December 2026, 8:19am NZDT, version 20261224191925)
 From onboarding/ADDRESS-QUESTIONS-PLAN.md. Someone behind 078's wall is asked, before the email, whether they own a home. Additive.
 - `report_signups.own_home`: empty until answered, then `in <suburb>` (the one they were asked about, by the Sales library's own name; `in Dunedin`
@@ -1852,6 +1871,47 @@ The job is in the private repository McGuireRE/dunnerstunner-copy; this is the p
   function). `agent_copy_alert_seen(id)`: Tim's Done. `copy_role_close` and `copy_watch_check` are nobody's (cron runs the check as owner).
 - Cron `portal-copy-watch` (:07 and :37) calls `portal-copy` only when an email is due; its secret is `app_secrets.portal_copy_cron`.
 Tests: tests/portal-copy-rollback.js/.sql (builds portal-copy-practice.sql), tests/portal-copy-fn.test.js, tests/portal-copy.test.js.
+
+## 086_area_reports.sql (Area reports, made from a lead, a person or a property, 25 December 2026; written and tested on the local stand-in to 079 only, NOT applied; the number is settled at go-live)
+
+Brief: AREA-REPORTS-PLAN.md. Additive: three tables, two columns, new functions. No existing function, trigger, policy or stored row
+changes. Needs 068, 070 and 077 (all live). Nothing here sends anything.
+
+- `area_reports`: one row a report. `kind` seller | buyer, `contact_id`, `lead_id`, `property_id` (each optional, at least one to make it),
+  `for_name`, `subject` (address, bedrooms, floor_m2, land_m2), `typed` (the facts Tim typed here that aren't on the property yet), `gave` (the ones this report put there), `own_listing`
+  (null until he answers; a seller's is false), `suburbs` (the main one first, at most 16), `choose_by`
+  price | floor, `price_low`/`price_high` (Tim types them, never suggested), `floor_tol` 10 | 20 | 30 | 40, `left_out` (sale ids with no photo
+  tile), `clip_id`, `review_id`, `status` draft | ready | sent | off, `slug`, `token_hash`, `sent_at`, `sent_how`, `sent_touch`, `sent_prev`,
+  `changed_at`. A check refuses a price range on a row with `own_listing`.
+- `area_report_copies`: one sealed copy a "Make the report" or "Update it": `version`, `content` (exactly what the page is given), `media` (the
+  clip's path), `photos` ({row: [paths]}), `sale_ids`, `sha256` of the content. `no_change()` trigger: never changed, never deleted.
+- `area_report_visits`: one row a visit (070's rule: opens within an hour of the last recorded one are one), `told_at`, `tell_error`.
+- `leads.prospective_seller_at`: the first send still standing of the lead's seller reports (`area_report_mark`). `site_profile.booking_url`:
+  Tim's booking link (https only, '' for none), put on sellers' reports made from then on, never on a buyer's.
+- RLS on all three tables: agents read, nobody writes; the service role has no table rights either, only the three door functions.
+- The link: https://portal.dunnerstunner.co.nz/area/<words>-<code>. `area_report_code(id)`: 14 letters and numbers of an hmac of the row's id with
+  `offer_settings.net_salt`; only its hash is kept. Changing `net_salt` would stop every area link (as it does the sales report's).
+- `area_report_sales` reads sales only through `sales_library_read('prospects', ...)`; `area_report_lines` says which are ticked, sections and
+  acreage labelled; `area_report_units` groups suburbs by `report_groups`; medians need three homes on residential sections.
+- `area_report_build` is the only maker of a copy and names every field it takes. The preview, a copy and the screens all read a report through
+  `area_report_settled` (a home found among his listings is one; his own listing is by floor area with no range), so a preview is exactly
+  what is sealed. `area_report_own` finds a listing by the property or its whole address, `area_report_like` names one with the same number
+  and street only, `area_report_ask` says the question is still open (the build refuses then).
+- For Tim (is_agent): `agent_area_report_new(p)`, `_get(id)`, `_save(id, p)`, `_preview(id)`, `_copy(id, version)`, `_make(id)`,
+  `_sent(id, how, on)`, `_link(id, on)`, `_discard(id)` (drafts only), `agent_area_reports(contact, lead, property)`, `agent_area_suburbs()`,
+  `agent_area_booking_save(url)`. `_make` puts the facts in `typed` that the
+  profile still lacks on it by `agent_profile_set`, once; `_save` never writes to the property.
+- `agent_area_report_sent` writes a `crm_communications` row (`source` 'area_report') with its link to the person, place and lead, moves the
+  person's `last_contacted_at`, and marks a seller's lead. With `on` false it takes back all three (the last contact only if nothing came after;
+  else its `sent_prev` goes to the later standing report of the same person that pointed at it). People are followed by `person_kept` (063).
+- The door's (service role only): `area_report_public_open(code, net)` (records the visit, answers the newest copy and its version, or `{ok: false}`),
+  `area_report_public_photos(code, net, version, tiles)` (that copy of that report only; no such version: closed), `area_report_public_told(visit, error)`. Limits: 068's `report_hit`, kinds report_view,
+  report_bad and report_photos, counted together with the sales report's.
+- LOCK ORDER: the report's row, then lead, person, the later report an undo changes, and place (for update when `_make` has a fact to put on
+  it), together with nowait (`area_report_take`: 8 tries, then "Busy, try again"). `_new` takes `area_report_new:<record it starts from>` before
+  anything else; a visit's advisory lock (`area_report_visit:<id>`) is taken alone.
+Tests: tests/area-reports-rollback.js/.sql (the live practice run reads tests/area-reports-practice.sql, built from it: rebuild after any change to
+086), tests/area-reports-race.js, tests/area-reports.test.js, area-report-page.test.js, area-report-fn.test.js.
 
 ## 090_sale_wording.sql (Honest wording for sale texts; applied 25 December 2026 as 20261224235918, from commit 6a06e0f)
 From onboarding/SALE-WORDING-PLAN.md. A sale is known once it is published, not the moment it sells, so no text or page says otherwise. Two
