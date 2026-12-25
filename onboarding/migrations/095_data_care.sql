@@ -710,7 +710,7 @@ begin
       if jsonb_typeof(s) = 'object' and s ? 'blanks_only' and jsonb_typeof(s->'blanks_only') <> 'boolean' then raise exception 'blanks_only must be true or false'; end if;
       -- 091: only an advert (the batch says so, or the entry holds nothing else but what names the sale): it goes onto a stored sale,
       -- and one that matches none is reported, never filed as a new sale
-      if sid is not null and (only_ads or (public.sales_advert_only(s - 'sale_id' - 'blanks_only') and not s ?| array['price', 'sold_on', 'listing_id', 'ref', 'address', 'suburb'])) then   -- 095: the sale is named, so there is nothing to match: its advert and nothing else
+      if sid is not null and (only_ads or (public.sales_advert_only(s - 'sale_id' - 'blanks_only') and not jsonb_strip_nulls(s) ?| array['price', 'sold_on', 'listing_id', 'ref', 'address', 'suburb'])) then   -- 095: the sale is named, so there is nothing to match: its advert and nothing else
         res := public.sales_advert_named(s, d_src, d_at, sid);
         if (res->>'changed')::boolean then updated := updated + 1; ads := ads + 1; else same_ := same_ + 1; end if;
         ids := ids || sid; outcomes := outcomes || jsonb_build_object('n', i, 'id', sid, 'added', false, 'changed', (res->>'changed')::boolean, 'fields', '[]'::jsonb); continue;

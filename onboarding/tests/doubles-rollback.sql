@@ -419,6 +419,22 @@ __MIGRATION__
   j := public.agent_double_get('home', h3, h4); j2 := public.agent_home_double_join(h3, h4, j->>'seen');
   CHECK(j2->>'state' = 'joined' and public.agent_buyers_get(h3)->'words'->0->>'text' = 'RB new words' and jsonb_array_length(public.agent_buyers_get(h3)->'words') = 1, 'older words won: ' || (public.agent_buyers_get(h3)->'words')::text);
 
+  -- joined, given newer words at its own First visit, then joined into a third home: the newer words show, and nothing clashes
+  select x.id into pp2 from public.property_people x where x.property_id = h3 and x.role <> 'former'; m2 := gen_random_uuid(); insert into public.first_visit_people (id, first_visit_id, property_person_id) values (m2, v2, pp2);
+  insert into public.qa_answers (question_key, property_id, value, source, source_ref, by_vendor, answered_at) values ('wd_in_mind', h3, '"RB newest words"', 'first_visit', m2, false, now() + interval '1 minute');
+  insert into public.properties (address) values ('70 Rbdb Road') returning id into h5; insert into public.first_visits (id, property_id, started_from, created_by) values (gen_random_uuid(), h5, 'address', 'rb-db-agent@example.com');
+  j := public.agent_double_get('home', h5, h3); j2 := public.agent_home_double_join(h5, h3, j->>'seen');
+  CHECK(j2->>'state' = 'joined' and public.agent_buyers_get(h5)->'words'->0->>'text' = 'RB newest words' and jsonb_array_length(public.agent_buyers_get(h5)->'words') = 1, 'words after a second join: ' || coalesce(public.agent_buyers_get(h5)->'words', '[]')::text);
+  -- three sends between two people, joined and all taken back: the first call is the last contact again
+  insert into public.crm_contacts (display_name, last_contacted_at) values ('Bay Rbdb', now() - interval '1 day') returning id into c4; insert into public.crm_contacts (display_name, last_contacted_at) values ('Bay Rbdb', now() - interval '2 days') returning id into u;
+  insert into public.crm_contact_methods (contact_id, kind, value) values (c4, 'mobile', '021 000 0953'), (u, 'mobile', '021 000 0953');
+  insert into public.area_reports (kind, own_listing, contact_id, started_from, status, slug, token_hash, sent_at, sent_how, sent_prev) values
+    ('buyer', false, c4, 'person', 'sent', 'rbton', repeat('03', 32), now() - interval '3 days', 'text', null), ('buyer', false, u, 'person', 'sent', 'rbton', repeat('04', 32), now() - interval '2 days', 'text', now() - interval '4 days'),
+    ('buyer', false, c4, 'person', 'sent', 'rbton', repeat('05', 32), now() - interval '1 day', 'text', now() - interval '3 days');
+  j := public.agent_double_get('person', c4, u); j2 := public.agent_person_double_join(c4, u, j->>'seen');
+  foreach x in array array['05', '03', '04'] loop perform public.agent_area_report_sent((select y.id from public.area_reports y where y.token_hash = repeat(x, 32)), 'text', false); end loop;
+  CHECK(j2->>'state' = 'joined' and (select last_contacted_at from public.crm_contacts where id = c4) = now() - interval '4 days', 'three sends taken back after a join lose the first call: ' || coalesce((select last_contacted_at from public.crm_contacts where id = c4)::text, 'blank'));
+
   -- ═══ the whole of it: nothing sealed changed, nothing was sent ═══
   CHECK((select md5(concat_ws('|', (select string_agg(md5(t::text), '' order by t.id) from public.agreements t where t.status <> 'draft' and t.id <> ag), (select string_agg(md5(t::text), '' order by t.id) from public.signatures t),
     (select string_agg(md5(t::text), '' order by t.id) from public.appraisal_snapshots t), (select string_agg(md5(t::text), '' order by t.id) from public.aml_files t), (select string_agg(md5(t::text), '' order by t.id) from public.property_forms t)))) = sealed0, 'a signed, sent or sealed row changed');
