@@ -4,13 +4,13 @@
 // is a home with no owner; Dev (C4) is a contact on a file.
 // The names the page must carry: [data-pf-head] the header, [data-pf-circle], [data-pf-name], [data-goal="<lead>"] (a details), #pfTexts, #pfConnect, #pfUndo,
 // [data-pf-pictures], [data-pf-people] on a home's page.
-const { open, PB, launch } = require('./tiles-help.js');
+const { open, seed, PB } = require('./tiles-help.js');
 const errs = [], out = { errs }, ok = (c, m) => { if (!c) errs.push(m); };
 (async () => {
-  const b = await (launch ? launch() : require('playwright').chromium.launch());
+  const b = await require('playwright').chromium.launch();
   try {
     for (const [width, scheme] of [[390, 'light'], [390, 'dark'], [1280, 'light']]) {
-      const o = await open(b, { width, scheme, errs }), p = o.page || o, at = () => new URL(p.url()).pathname.replace(/^.*?\/portal\//, '');
+      const T = await open(b, { width, scheme, errs, seed: seed() }), p = T.p, at = () => new URL(p.url()).pathname.replace(/^.*?\/portal\//, '');
       const to = async (h, wait) => { await p.goto(PB + h); await p.waitForSelector(wait || '[data-pf-name]', { timeout: 8000 }); };
       const name = () => p.textContent('[data-pf-name]').then(t => t.trim());
       const flat = async m => ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), m + ' scrolls sideways at ' + width);
@@ -37,7 +37,7 @@ const errs = [], out = { errs }, ok = (c, m) => { if (!c) errs.push(m); };
       await to('people/C2'); ok(/^[A-Z]{1,2}$/.test((await p.textContent('[data-pf-circle]')).trim()), 'no photo, and no initials');
       await p.evaluate(() => { const v = [...document.querySelectorAll('[data-pf-head] video, [data-pf-circle] video')]; window.__v = v.every(x => x.muted && x.loop && x.playsInline); }); ok(await p.evaluate(() => window.__v), 'a video with sound, or not looped');
       for (const list of ['leads', 'people', 'properties']) { await to(list, '.tile, [data-tile]'); ok(await p.locator('video').count() === 0, list + ' loads a video'); await flat(list); }
-      await (o.ctx || p.context()).close();
+      await T.ctx.close();
     }
   } catch (e) { errs.push(String(e.message || e).split('\n')[0]); }
   await b.close(); console.log(JSON.stringify(out, null, 1));
