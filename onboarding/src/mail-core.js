@@ -514,19 +514,48 @@
   }
   // Tim's own note when a vendor opens their appraisal, presses "I'd like to proceed" or saves a plan they built (the notify function).
   // i: { kind: 'opened' | 'proceeded' | 'plan_built', who (their name or email), address, version, total (a built plan's total), portalUrl,
-  // visit (070: their visit number on the appraisal, from the row's detail; a later visit reads "came back") }
+  // visit (070: their visit number on the appraisal, from the row's detail; a later visit reads "came back"),
+  // detail (092: the event's own detail: a person it was shared with is { share_id, name, as, firm, by }; a change asked for has its text) }
   function appraisalEventNotice(i) {
     const who = s_(i.who) || 'A vendor', addr = s_(i.address) || 'an appraisal', v = +i.version > 1 ? ` (version ${+i.version})` : '';
     // 070: a visit after their first (all of one person's opens of the appraisal within an hour is one visit); missing or 1: as before
     const visit = Number.isInteger(+i.visit) && +i.visit > 1 ? +i.visit : 0;
+    const note = (subject, line) => ({ subject, body: [line, i.portalUrl ? `Open the appraisal: ${s_(i.portalUrl)}` : ''].filter(Boolean).join('\n\n') });
     const nth = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'));
+    // 092: shared by a seller, a shared person's own opens, and what they or a seller asked for
+    const D = i.detail || {}, by = s_(D.by) || 'a seller', as = [s_(D.as).toLowerCase(), s_(D.firm)].filter(Boolean).join(', ');
+    const ap092 = i.kind === 'shared' ? [`${by} shared the appraisal with ${s_(D.name)}: ${addr}`, `${by} shared the appraisal of ${addr}${v} with ${s_(D.name)}${as ? ` (${as})` : ''}. They can read it for 30 days. You can stop their access from the appraisal's page.`]
+      : i.kind === 'change_asked' ? [`${s_(D.name) || who} asked for changes: ${addr}`, `${s_(D.name) || who}, who ${by} shared the appraisal of ${addr}${v} with, asked for changes:\n\n${plainText(D.text)}\n\nNothing on the appraisal has changed. You can make an updated version from its page.`] : null;
+    if (D.share_id && i.kind === 'opened') return note(visit ? `${s_(D.name)} came back to the appraisal ${by} shared: ${addr}` : `${s_(D.name)} opened the appraisal ${by} shared: ${addr}`,
+      `${s_(D.name)} opened the appraisal of ${addr}${v} that ${by} shared with them${visit ? ` again. That's their ${nth(visit)} visit` : ''}.`);
+    if (i.kind === 'update_asked' && (D.withdrawn || D.share_id)) return note(`${s_(D.name) || who} asked for an updated appraisal: ${addr}`,
+      `${s_(D.name) || who}${D.share_id ? `, who ${by} shared it with,` : ''} asked for an updated appraisal of ${addr}${v}. ${D.withdrawn ? 'You withdrew the one they had.' : 'The one they have is out of date, so its price estimate is no longer current.'}`);
     const t = { opened: visit ? [`${who} came back to their appraisal: ${addr}`, `${who} opened the appraisal you sent for ${addr}${v} again. That's their ${nth(visit)} visit.`]
         : [`${who} opened their appraisal: ${addr}`, `${who} has opened the appraisal you sent for ${addr}${v}.`],
       proceeded: [`${who} would like to proceed: ${addr}`, `${who} pressed "I'd like to proceed" on their appraisal for ${addr}${v}. Their Questions before we meet is open, linked to this appraisal, and you'll hear when they send their answers.`],
       update_asked: [`${who} asked for an updated appraisal: ${addr}`, `${who} asked for an updated appraisal of ${addr}${v}. The one they have is out of date, so its price estimate is no longer current.`],
       plan_built: [`${who} built their own marketing plan: ${addr}`, `${who} built their own marketing plan from their appraisal for ${addr}${v}${money(i.total) ? `, coming to ${money(i.total)} including GST` : ''}. It's saved to their appraisal.`] }[i.kind]
+      || ap092
       || [`About an appraisal: ${addr}`, `${who} did something on their appraisal for ${addr}.`];
-    return { subject: t[0], body: [t[1], i.portalUrl ? `Open the appraisal: ${s_(i.portalUrl)}` : ''].filter(Boolean).join('\n\n') };
+    return note(t[0], t[1]);
+  }
+
+  // 092: the emails about sharing a sent appraisal, one person each, from what the database gives for one (share_mail_take): { kind, name,
+  // address, version, by (the seller), by_tim (Tim shared it for them), person, as, note, until ('YYYY-MM-DD'), changed ("What's changed"),
+  // text (a change asked for), message (a withdrawal's words) } -> { subject, body, label }. [the appraisal link] becomes their button.
+  const plainText = t => String(t == null ? '' : t).replace(/\[the appraisal link\]/gi, '').replace(/\*\*/g, '*').replace(/\n{3,}/g, '\n\n').trim();
+  function appraisalShareMail(i) {
+    const first = n => { const t = s_(n).replace(/\*/g, ''); return t.includes('@') ? '' : t.split(/\s+/)[0]; };
+    const hi = `Hello ${first(i.name) || 'there'},`, addr = s_(i.address) || 'the property', by = s_(i.by) || 'The owner', byF = first(i.by) || by, per = s_(i.person), perF = first(i.person) || per;
+    const day = d => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s_(d)); return m ? `${+m[3]} ${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][+m[2] - 1]}` : ''; };
+    const until = day(i.until), open = until ? `It stays open until ${until}. ` : '', only = 'It is for you only. When you open it, we\'ll email you a sign-in link to check it\'s you.';
+    const note = plainText(i.note), out = (subject, parts, label) => ({ subject, body: parts.filter(Boolean).join('\n\n'), label: label || '' });
+    if (i.kind === 'share') return out(`${by} has shared an appraisal with you`, [hi, `${byF} has asked me to share the appraisal of ${addr} with you.`, note ? `"${note}"\n${byF}` : '', only, APPRAISAL_LINK, `${open}Any questions, just reply to this email.`, 'Tim'], 'Open the appraisal');
+    if (i.kind === 'updated') return out(`Updated appraisal: ${addr}`, [hi, `I've updated the appraisal of ${addr} that ${byF} shared with you.`, plainText(i.changed) ? `What's changed: ${plainText(i.changed)}` : '', APPRAISAL_LINK, `${open}Any questions, just reply to this email.`, 'Tim'], 'Open the appraisal');
+    if (i.kind === 'share_note') return out(`Your appraisal is shared with ${per}`, [hi, `${i.by_tim ? `As you asked, I've shared` : `You've shared`} my appraisal of ${addr} with ${per}. Only ${perF} can open it, with their own email address${until ? `, until ${until}` : ''}. They can read it and nothing else: not your answers to my questions, or anything else of yours.`,
+      `You can see when they open it, or stop sharing at any time, on your appraisal's page.`, APPRAISAL_LINK, 'Tim'], 'Open my appraisal');
+    if (i.kind === 'change') return out(`${per} asked for changes to your appraisal: ${addr}`, [hi, `${per}, who you shared my appraisal of ${addr} with, has asked for changes:`, `"${plainText(i.text)}"`, 'This has come to me as well. Nothing on the appraisal has changed. I\'ll reply, or send an updated version.', 'Tim']);
+    return out(`The appraisal of ${addr} is no longer available`, [hi, plainText(i.message), `The appraisal of ${addr} I sent has been withdrawn, so its price estimate no longer stands.`, 'You can ask for an updated report here:', APPRAISAL_LINK, 'Any questions, just reply to this email.', 'Tim'], 'Ask for an updated report');
   }
 
   // 051: Tim's note when a vendor opens or downloads documents on their appraisal, one email per batch (opens within ten minutes).
@@ -543,8 +572,17 @@
     return { subject, body: [`${who} opened ${docs.length > 1 ? 'these documents' : 'this document'} on their appraisal for ${addr}:`, lines.join('\n'),
       i.portalUrl ? `Open the appraisal: ${s_(i.portalUrl)}` : ''].filter(Boolean).join('\n\n') };
   }
+  // 098: Tim's note when a seller changes answers he already had on Your priorities, one email for a batch (changes within ten minutes).
+  // i: { who (their name or email), address, questions: [the question's own words], portalUrl }. Which questions and where to look, never an
+  // answer, so nothing they told him is ever in an email
+  function appraisalChangesNotice(i) {
+    const who = s_(i.who) || 'A vendor', first = who.includes('@') ? who.split('@')[0] : who.split(/\s+/)[0], addr = s_(i.address) || 'their appraisal';
+    const qs = (i.questions || []).map(s_).filter(Boolean), n = qs.length;
+    return { subject: `${first} changed ${n > 1 ? n + ' answers' : 'an answer'}: ${addr}`, body: [`${who} changed ${n > 1 ? 'their answers to these questions' : 'their answer to this question'} on their appraisal for ${addr}:`,
+      qs.map(q => `- ${q}`).join('\n'), 'What they say now is on the appraisal, under Your priorities. Your plan may need a small change.', i.portalUrl ? `Open the appraisal: ${s_(i.portalUrl)}` : ''].filter(Boolean).join('\n\n') };
+  }
   const MAIL = { LINK, BLANK_RE, get TIM_PHONE() { return TIM_PHONE; }, setAgent, allChanges, stillNeeded, signLinkDraft, reopenedDraft, finishAgainDraft, roundNotice, agreedDrafts, agreedPrice, agreedDates, agreedNotice, PRICE_BLANK, DEPOSIT_HOLDERS, depositRecommended, withdrawDrafts, requestNotice, firstWorkingDay, parseDate, longDate, toHtml, P_ACTION,
-    APPRAISAL_LINK, appraisalDraft, appraisalEventNotice, appraisalDocNotice };
+    APPRAISAL_LINK, appraisalDraft, appraisalEventNotice, appraisalDocNotice, appraisalChangesNotice, appraisalShareMail };
   // also on the global object everywhere (a bundler may wrap this file as CommonJS: the offer-sign entry reads the globals; offers hotfix 2)
   if (typeof module !== 'undefined' && module.exports) module.exports = MAIL; root.MAIL = MAIL;
 })(typeof window !== 'undefined' ? window : globalThis);

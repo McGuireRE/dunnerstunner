@@ -18,6 +18,8 @@ stp = read('step-scale-core.js')   # the shared step scale (066, Tim, 16 Decembe
 qa = read('qa-core.js')   # the question engine (050): Your priorities, and later presentation mode and appointment confirmations   # the shared photo viewer (Tim, 30 November 2026): any page's photos open full screen
 mkt = read('market-core.js')   # LW3 phase C (034): the price dots and the market charts, shared with the Quarterly market update
 plists, fvcore = read('property-lists.js'), read('fv-core.js')
+cpn = read('campaign-core.js')   # Your campaign: the four pickers, the lengths to plan back with, the programme by week
+shp = read('share-core.js')   # 082: the sales report's link picture, the screen Tim picks its photo on
 byd = read('buyers-core.js')   # 085: Buyer development (the story, the words that can't go in advertising, what an appraisal or agreement carries)
 arc = read('area-report-core.js')   # 086: the area report's one drawing, for Tim's preview and for the public page (area-report/index.html)
 tlc = read('timeline-core.js')   # 073: the shared timeline engine (stages, dates, plan from a date, the one-home Gantt, the seller's words)
@@ -96,7 +98,11 @@ html = f'''<!doctype html>
 {tlc}
 </script>
 <script>
+{shp}
+</script>
+<script>
 {byd}
+{cpn}
 </script>
 <script>
 {arc}
@@ -114,7 +120,7 @@ print('built', os.path.normpath(out), len(html), 'bytes')
 
 # The portal bundle: the styles and page markup go in first, then each script runs as its own script element, in the same
 # order as index.html, so the app behaves the same. It runs only after the shell has said it is the portal (window.MRE_PORTAL).
-parts = [strings, i18n, repo, offers, qr, draft, sign, nego, mail, lbx, drg, stp, qa, mkt, appr, plists, fvcore, tlc, byd, arc, js]   # every script of index.html, in its order (the signing and negotiation cores too)
+parts = [strings, i18n, repo, offers, qr, draft, sign, nego, mail, lbx, drg, stp, qa, mkt, appr, plists, fvcore, tlc, shp, byd, arc, cpn, js]   # every script of index.html, in its order (the signing and negotiation cores too)
 bundle = ('/* McGuire Real Estate portal: built by onboarding/src/build.py from onboarding/src. Do not edit by hand. */\n'
           '(function () {\n'
           '  if (!window.MRE_PORTAL) return;\n'
@@ -240,14 +246,24 @@ def shared_css(src):
     take = False
     for line in src.split('\n'):
         if line[:1] not in (' ', '\t'):
-            take = line.startswith('@font-face') or line.startswith('.lbx') or (line.startswith('.mk-') and '.apv-doc' not in line) \
-                or (line.startswith('@media') and ('.lbx' in line or '.mk-' in line) and '.apv-doc' not in line)
+            # a chart opened full size (.lbx.chart, .lbx-panel, .mk-big) and the pale dots (.mk-other) are the appraisal's alone
+            only = any(x in line for x in ('.lbx.chart', '.lbx-panel', '.lbx-chart', '.lbx-sub', '.mk-big', '.mk-other', '.mk-tip', '.mk-key.other'))
+            take = not only and (line.startswith('@font-face') or line.startswith('.lbx') or (line.startswith('.mk-') and '.apv-doc' not in line) \
+                or (line.startswith('@media') and ('.lbx' in line or '.mk-' in line) and '.apv-doc' not in line))
         if take: out.append(line)
     css_out = '\n'.join(out)
     for need in ['--accent-fill', '.lbx-img', '.mk-year .mk-sale', '.mk-dots .mk-v.w', "font-family: 'Barlow'", '.mk-legend']:
         assert need in css_out, 'sales report: the shared styles lost ' + need
     return css_out
 PERMALINK = 'https://portal.dunnerstunner.co.nz/sales-report/'
+# The picture a shared link shows (082, PHOTOS-PLAN part 4). 0: the page's own share.jpg, as it always was. 1 or more: the picture Tim saves in
+# the portal, at its one fixed public address. A link preview can't run a script or try a second picture, so the page may name that address only
+# once a picture is really there: apply 082, put the portal live, Tim saves one, `node onboarding/tests/share-picture-check.js` says yes, and only
+# then set this to 1, build, and publish sales-report/index.html (here and in McGuireRE/portal). To go back: 0, build, publish.
+# The number goes on the end of the address. Facebook keeps a picture by its address, so if it holds on to an old photo, add 1, build, publish.
+SHARE_PICTURE = 0
+SHARE_IMAGE = PERMALINK + 'share.jpg' if not SHARE_PICTURE else sb_url + '/storage/v1/object/public/site-public/share/sales-report.jpg?v=' + str(SHARE_PICTURE)
+SHARE_ALT = 'Dunedin Sales Report: every home sold in Dunedin, suburb by suburb, beside ' + ('an aerial photo of the city and harbour' if not SHARE_PICTURE else 'a photo of Dunedin')
 srp = read('sales-report.html')
 # The look switch (Tim, 19 Dec 2026): the one switch script (front/look.js) is built in, never copied; the three scenes of the hour (the fun
 # look's header) and the Powered by McGuire mark are taken from the front page, so they stay one.
@@ -288,12 +304,15 @@ pin_logo = ('<svg class="pin-svg" viewBox="35.94 0 70.73 19.66" role="img" aria-
 assert 'look.js' in look_js or 'ds-look' in look_js
 # The builders' own notes (whole lines that start with //) stay in the source and are not sent to a reader's phone. The
 # sign-up form is left word for word, because this page and /sales/texts are checked to carry the very same one.
+# market-core.js marks the part only an appraisal draws (the price evidence and the market report): it stays out of this light page
+mkt_sr, cut_n = re.subn(r'  // <appraisal only>.*?// </appraisal only>\n', '', mkt, flags=re.S)
+assert cut_n == 2 and 'function yearSales' in mkt_sr and 'const dayMs' in mkt_sr and 'function scatter' not in mkt_sr, 'sales report: the appraisal only part of market-core.js moved'
 def no_notes(js):
     js = re.sub(r'<!--.*?-->', '', js) if js.startswith('<svg') else js   # (090) and the notes inside the drawings
     return '\n'.join(l for l in js.split('\n') if not re.match(r'\s*(?://|/\* ─.*\*/\s*$)', l))   # (090) and the headings of its parts
-for k, v in [('__SHARED_CSS__', shared_css(css)), ('__THEME_JS__', theme_js), ('__PERMALINK__', PERMALINK), ('__SB_URL__', sb_url), ('__SB_KEY__', sb_key),
+for k, v in [('__SHARED_CSS__', shared_css(css)), ('__THEME_JS__', theme_js), ('__SHARE_IMAGE__', SHARE_IMAGE), ('__SHARE_ALT__', SHARE_ALT), ('__PERMALINK__', PERMALINK), ('__SB_URL__', sb_url), ('__SB_KEY__', sb_key),
              ('__LOGO_LIGHT__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-light.png'), ('__LOGO_DARK__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-dark.png'),
-             ('__LOOK_JS__', look_js), ('__SCENES__', scenes), ('__WX_CSS__', wx_css), ('__SUNDEFS__', sun_defs), ('__POWERED__', powered), ('__PIN_LOGO__', pin_logo), ('__LBX__', lbx), ('__MKT__', mkt), ('__FORM_JS__', read('sale-texts-form.js')), ('__PAGE_JS__', read('sales-report.js'))]:
+             ('__LOOK_JS__', look_js), ('__SCENES__', scenes), ('__WX_CSS__', wx_css), ('__SUNDEFS__', sun_defs), ('__POWERED__', powered), ('__PIN_LOGO__', pin_logo), ('__LBX__', lbx), ('__MKT__', mkt_sr), ('__FORM_JS__', read('sale-texts-form.js')), ('__PAGE_JS__', read('sales-report.js'))]:
     assert k in srp, 'sales report: no ' + k
     if k.endswith('JS__') and k != '__FORM_JS__' or k in ('__SCENES__', '__LBX__', '__MKT__'):
         v = no_notes(v)

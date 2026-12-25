@@ -82,7 +82,7 @@
   let LAST_BTN = null, LAST_AT = 0, INFLIGHT = 0;
   // left as they are: the top bar, the footer menu, the Back and Continue bar, and the signing viewer, signing places and marking
   // tools (another builder is changing those). A press there clears the remembered button, so its messages stay as they were.
-  const BTN_SKIP = 'header, .actions, #pNav, #pUpRow, #toast, #sgFlow, #sgHandback, #sgPlacesSum, #sgHeld, .dr-holder, .dv';   // .dv: the shared document viewer (signing viewer, live 27 November 2026)
+  const BTN_SKIP = 'header, .actions, #pNav, #pUpRow, #toast, #sgFlow, #sgHandback, #sgPlacesSum, #sgHeld, .dr-holder, .dv, .ord-selbar';   // .dv: the shared document viewer (signing viewer, live 27 November 2026); .ord-selbar: the bar for several photos at once says what it is doing itself (080)
   const btnNote = b => { const n = b && (b.id ? document.getElementById('bn-' + b.id) : atBtn.notes && atBtn.notes.get(b)); return n && n.isConnected ? n : null; };
   function btnKey(b) { if (!b) return null; if (b.id) return '#' + CSS.escape(b.id); const a = Array.from(b.attributes).find(x => /^data-/.test(x.name) && x.name !== 'data-busy'); return a ? `button[${a.name}="${CSS.escape(a.value)}"]` : null; }
   const busyWord = b => { const t = b.textContent || ''; return b.dataset.busy || (/signature|countersign/i.test(t) ? 'Saving the signature...' : /ready to sign|release/i.test(t) ? 'Getting it ready to sign...' : /send|email/i.test(t) ? 'Sending...' : /draft/i.test(t) ? 'Drafting...'
@@ -816,12 +816,17 @@
     // LW3 phase E (037): a vendor's appraisal link (?appraisal=<id>), remembered on this device across the sign-in email
     { const apo = apOpenTake(); if (apo && !IS_AGENT) return viewVendorAppraisal(apo.id, { version: apo.v }); }
     // 073: a seller's timeline link
+    { const cpo = cpOpenTake(); if (cpo) return IS_AGENT ? viewCampaign(cpo, 'programme') : viewVendorCampaign(cpo); }   // 098
     { const tlo = tlOpenTake(); if (tlo && !IS_AGENT) return viewVendorTimeline(tlo); if (tlo && IS_AGENT) return viewTimeline(tlo); }
     if (pitchRoute()) return viewPitch();
     if (IS_AGENT) { const io = inspOpenGet(); if (io) { const [iid, sec] = io.split(':'); if (sec !== 'finish') return viewInspection(iid, +sec || 0); await viewInspection(iid); return INS && INS.id === iid ? viewInspectionFinish() : undefined; } inspSyncAll(); return viewAgentHome(); }
     return viewVendorHome();
   }
-  sb.auth.onAuthStateChange((ev, s) => { if (ev === 'SIGNED_IN' && !SESSION) { SESSION = s; boot(); } if (ev === 'SIGNED_OUT') { SESSION = null; boot(); } });
+  sb.auth.onAuthStateChange((ev, s) => { if (ev === 'SIGNED_IN' && !SESSION) { SESSION = s; boot(); } if (ev === 'SIGNED_OUT') {
+    SESSION = null;
+    // a real sign-out reached while opened with no signal: that state is over, and its "No signal" bar goes with it
+    if (OFF.on) { OFF.on = false; OFF.needed = false; clearInterval(OFF.t); offBar(); IS_AGENT = false; }
+    boot(); } });
   $('#signOut').addEventListener('click', async () => {
     const waiting = pendingAll();
     if (waiting && !window.confirm(`${waiting} inspection ${waiting === 1 ? 'answer hasn\'t' : 'answers haven\'t'} been saved yet. If you sign out now, ${waiting === 1 ? 'it is' : 'they are'} lost. Sign out anyway?`)) return;
@@ -840,11 +845,12 @@
     IS_AGENT = false; setAgentNav(); await (wasOff ? sb.auth.signOut({ scope: 'local' }) : sb.auth.signOut()); location.hash = ''; });
 
   function viewLogin() {
-    header('', '', 0); actions(false);
+    header('', '', 0); actions(false); const cs = $('#capSent'); if (cs) cs.remove();
     main().innerHTML = `
       <div class="login-card">
         ${PORTAL ? '<h1>Your portal</h1><p class="lede">Sign in with your email address. We\'ll email you a link. No password needed. After signing in you come back to the page you asked for.</p>' : apOpenPeek() ? `<h1>Your appraisal</h1>
-        <p class="lede">Your appraisal is private to you. Enter the email address Tim sent it to, and we'll email you a link to sign in. No password needed.</p>` : tlOpenPeek() ? `<h1>Your timeline</h1>
+        <p class="lede">Your appraisal is private to you. Enter the email address Tim sent it to, and we'll email you a link to sign in. No password needed.</p>` : cpOpenPeek() ? `<h1>Your campaign</h1>
+        <p class="lede">Your campaign is private to you. Enter the email address Tim has for you, and we'll email you a link to sign in. No password needed.</p>` : tlOpenPeek() ? `<h1>Your timeline</h1>
         <p class="lede">Your timeline is private to you. Enter the email address Tim has for you, and we'll email you a link to sign in. No password needed.</p>` : `<h1>Your agency agreement</h1>
         <p class="lede">Enter the email address Tim has for you. We'll email you a link to sign in. No password needed.</p>`}
         ${(() => { try { return localStorage.getItem('pendingCampaign') ? '<div class="card note tight"><p class="small" style="margin:0">Campaign ready. Sign in as Tim to start a listing with it.</p></div>' : ''; } catch (_) { return ''; } })()}
@@ -881,11 +887,14 @@
     let pls = []; try { pls = (await must(sb.from('prelistings').select('id,address,status,agreement_id').order('created_at', { ascending: false }))).filter(p => p.status !== 'closed' && !(p.status === 'accepted' && ids.includes(p.agreement_id))); } catch (_) { }
     // LW3 phase E (037): the appraisals Tim has sent them (the newest version of each); never in the way of anything to sign
     let aps = []; try { const { data, error } = await sb.rpc('vendor_appraisals_mine'); if (!error && Array.isArray(data)) aps = data.filter(x => x && okId(x.chain_id)); } catch (_) { }
-    if (aps.length === 1 && !ids.length && !pls.length) return viewVendorAppraisal(aps[0].chain_id);
-    if (pls.length && !ids.length && pls.length === 1 && !aps.length) return viewPrelisting(pls[0].id);
-    if ((pls.length || aps.length) && ids.length + pls.length + aps.length > 1) {
+    // 098: the homes whose campaign Tim has shared with them. Not asked when there is only an agreement: that opens as it always has
+    let tls = []; if (!ids.length || pls.length || aps.length) try { const { data, error } = await sb.rpc('vendor_timelines_mine'); if (!error && Array.isArray(data)) tls = data.filter(x => x && okId(x.property_id)); } catch (_) { }
+    const cps = tls.filter(x => x.campaign === true), cpRow = r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${nt(r.address || 'Your home')}</div><span class="small">Your campaign</span></div><button class="btn ghost" type="button" data-opencp="${esc(r.property_id)}">Open</button></div>`, cpWire = () => $$('[data-opencp]').forEach(b => b.addEventListener('click', () => viewVendorCampaign(b.dataset.opencp)));
+    if (aps.length === 1 && !ids.length && !pls.length && !cps.length) return viewVendorAppraisal(aps[0].chain_id);
+    if (pls.length && !ids.length && pls.length === 1 && !aps.length && !cps.length) return viewPrelisting(pls[0].id);
+    if ((pls.length || aps.length) && ids.length + pls.length + aps.length + cps.length > 1) {
       const rows = ids.length ? await must(sb.from('agreements').select('id,ref,address,status').in('id', ids)) : [];
-      main().innerHTML = `<h1>Your properties</h1>${aps.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${nt(r.address || 'Your property')}</div><span class="small">Your appraisal${r.version > 1 ? ', updated' : ''}</span></div><button class="btn ghost" data-openap="${esc(r.chain_id)}">Open</button></div>`).join('')}${pls.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${nt(r.address)}</div><span class="small">Your appraisal and plan</span></div><button class="btn ghost" data-openpl="${r.id}">Open</button></div>`).join('')}${rows.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${esc(r.address || r.ref)}</div><span class="small">Agency agreement</span></div><button class="btn ghost" data-open="${r.id}">Open</button></div>`).join('')}`;
+      main().innerHTML = `<h1>Your properties</h1>${aps.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${nt(r.address || 'Your property')}</div><span class="small">${r.withdrawn ? 'Appraisal, no longer available' : r.shared_by ? `Appraisal shared by <span translate="no">${esc(r.shared_by)}</span>` : `Your appraisal${r.version > 1 ? ', updated' : ''}`}</span></div><button class="btn ghost" data-openap="${esc(r.chain_id)}">Open</button></div>`).join('')}${pls.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${nt(r.address)}</div><span class="small">Your appraisal and plan</span></div><button class="btn ghost" data-openpl="${r.id}">Open</button></div>`).join('')}${rows.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${esc(r.address || r.ref)}</div><span class="small">Agency agreement</span></div><button class="btn ghost" data-open="${r.id}">Open</button></div>`).join('')}${cps.map(cpRow).join('')}`; cpWire();
       $$('[data-openap]').forEach(b => b.addEventListener('click', () => viewVendorAppraisal(b.dataset.openap)));
       $$('[data-openpl]').forEach(b => b.addEventListener('click', () => viewPrelisting(b.dataset.openpl)));
       $$('[data-open]').forEach(b => b.addEventListener('click', () => loadVendor(b.dataset.open)));
@@ -893,10 +902,9 @@
     }
     if (!ids || !ids.length) {
       // 073: their home's timeline, when Tim has one for a home they are a party to
-      let tls = []; try { const { data, error } = await sb.rpc('vendor_timelines_mine'); if (!error && Array.isArray(data)) tls = data.filter(x => x && okId(x.property_id)); } catch (_) { }
       main().innerHTML = `<div class="login-card"><h1>Nothing to sign yet</h1><p class="lede">There's no agreement waiting for ${esc(SESSION.user.email)}. If Tim has sent you a link, check he has the right email address for you.</p><p class="small">Call or text Tim on <strong>027 562 7207</strong>.</p></div>
-        ${tls.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${nt(r.address || 'Your home')}</div><span class="small">Your timeline</span></div><button class="btn ghost" type="button" data-opentl="${esc(r.property_id)}">Open</button></div>`).join('')}`;
-      $$('[data-opentl]').forEach(b => b.addEventListener('click', () => viewVendorTimeline(b.dataset.opentl)));
+        ${cps.map(cpRow).join('')}${tls.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${nt(r.address || 'Your home')}</div><span class="small">Your timeline</span></div><button class="btn ghost" type="button" data-opentl="${esc(r.property_id)}">Open</button></div>`).join('')}`;
+      cpWire(); $$('[data-opentl]').forEach(b => b.addEventListener('click', () => viewVendorTimeline(b.dataset.opentl)));
       return;
     }
     if (ids.length > 1) {
@@ -1554,6 +1562,19 @@ function lawyerForm(id, title, blurb) {
   // bring a part of the page into view, opening any fold it sits in
   function pfReveal(el) { if (!el) return; for (let d = el.closest('details'); d; d = d.parentElement ? d.parentElement.closest('details') : null) d.open = true; el.scrollIntoView({ block: 'start' }); }
   window.addEventListener('beforeprint', () => $$('.pfold').forEach(d => { d.open = true; }));
+  // 096: the question before a file is removed (what goes with it, counted and named, and what stays), or why the file is kept
+  function pfRmHTML(o) {
+    if (!o.ok) return `<h3>This file is kept</h3><div class="card note tight" style="margin:6px 0 10px"><p style="margin:0">${esc(o.why)}.</p></div>
+      <p class="small" style="margin:0">Also always kept: anything signed, an offer, an ID check, questions or a document sent to someone, a client's sign-in, and marketing that has started.</p>`;
+    const goes = o.goes || [], stays = [o.touches ? 'Your notes of calls and visits stay in the history.' : '', o.goals ? (o.goals === 1 ? 'Its goal stays open.' : `Its ${o.goals} goals stay open.`) : '',
+      o.reports ? (o.reports === 1 ? 'Its area report is kept, and the link still opens.' : `Its ${o.reports} area reports are kept, and their links still open.`) : ''].filter(Boolean);
+    const names = x => x.length > 6 ? x.slice(0, 5).concat(`and ${x.length - 5} more`) : x;
+    return `<h3>Remove this file?</h3>
+      ${goes.length ? `<p class="small" style="margin:4px 0">These go with it:</p><ul class="rm-goes">${goes.map(g => `<li>${esc(g.text)}${g.names && g.names.length ? `<span class="small" translate="no">${esc(names(g.names).join(', '))}</span>` : ''}</li>`).join('')}</ul>` : '<p class="small" style="margin:4px 0">There is nothing to go with it.</p>'}
+      ${stays.length ? `<p class="small" style="margin:8px 0 0">${esc(stays.join(' '))}</p>` : ''}
+      <p class="small" style="margin:8px 0 0">It waits in Removed for ${SHELF_DAYS} days. You can bring it all back until then.</p>
+      <div class="toolbar" style="margin:12px 0 0"><button class="btn primary" type="button" id="pfRemove">Remove this file</button><button class="btn ghost" type="button" id="pfKeep">Keep it</button></div>`;
+  }
   async function viewProperty(id) {
     header('Property file', '', 0); actions(false);
     main().innerHTML = '<div class="loading">Loading...</div>';
@@ -1579,10 +1600,10 @@ function lawyerForm(id, title, blurb) {
     const OFX = await offersLoad(id);   // the Offers tile (offers phase 1): agent only
     // LW3 phase A: the property's appraisal reports (portal only, Tim only)
     let papr = []; if (PORTAL) { try { const { data, error } = await sb.from('appraisal_views').select('id,title,status,updated_at,setup').eq('property_id', id).order('updated_at', { ascending: false }); if (!error) papr = (data || []).filter(r => okId(r.id)); } catch (_) { } }
-    // 058: appraisals in Removed are off the tile; and whether this file can itself be removed (nothing on it signed, sent or filed)
-    let canRm = null;
+    // 058: appraisals in Removed are off the tile; and whether this file can itself be removed. 096: with what goes with it, or why it is kept
+    let rmo = null;
     if (PORTAL) { if (papr.length) { const off = new Set((await shelfRows('appraisal')).filter(s => s.state === 'removed').map(s => s.record_id)); papr = papr.filter(r => !off.has(r.id)); }
-      try { const { data, error } = await sb.rpc('agent_property_removable', { p_id: id }); if (!error && data && data.ok === true) canRm = data; } catch (_) { } }
+      try { const { data, error } = await sb.rpc('agent_property_removable', { p_id: id }); if (!error && data && (data.ok === true || data.why)) rmo = data; } catch (_) { } }
     const pl = pls.find(x => x.status !== 'closed' && (!p.cycle_at || x.created_at >= p.cycle_at)) || null;   // only this round's pre-listing
     const byRole = r => people.filter(x => (x.role || 'owner') === r).map(x => Object.assign({ _orig_name: x.legal_name }, x));
     PF = { p, people: byRole('owner'), contacts: byRole('contact'), formers: byRole('former'), docs, pls, ags, liveAgreement: live, removed: [], was: { description: Object.assign({}, p.description), title_ref: p.title_ref || '' } };
@@ -1702,6 +1723,7 @@ function lawyerForm(id, title, blurb) {
         ${fold('fv','First visit', pfv.length ? `${n(pfv.length, 'visit', 'visits')} · last ${fmtDate(pfv[0].started_at)}` : 'None yet', fvTile)}
         ${fold('apr', 'Appraisal report', papr.length ? `${n(papr.length, 'report', 'reports')} · updated ${fmtDate(papr[0].updated_at)}` : 'None yet', aprTile)}
         ${PORTAL ? fold('buy', 'Buyer development', 'Loading...', buyTileHTML(id)) : ''}
+        ${PORTAL ? fold('cp', 'Your campaign', 'Loading...', `<div class="card tight" id="cpTile"><p class="small" style="margin:0 0 8px">Their dates, the likely buyers, the marketing package and a week by week programme, planned together and shared when you say so.</p><div class="toolbar" style="margin:0">${plink(`properties/${id}/campaign`, 'Open your campaign', 'btn primary')}</div></div>`) : ''}
         ${fold('area', 'Area reports', 'None yet', `<div class="pfold-b">${arSlot('property', id, true)}</div>`, 'no-print')}
         ${fold('off', 'Offers', offFact, offTile)}
         ${fold('forms', 'Documents after signing', pforms.length ? `${pforms.filter(x => x.status === 'signed').length} of ${pforms.length} signed` : 'None yet', formsTile)}
@@ -1719,7 +1741,7 @@ function lawyerForm(id, title, blurb) {
         ${fold('imp', 'Drop in their documents', 'Read and suggest', impCard)}
         ${fold('stage', 'Stage', (STAGES[at] || [])[1] || '', stgTile, 'keep-h')}
         ${fold('hist', 'History', hist, histTile)}
-        ${canRm ? fold('rm', 'Remove this file', 'Started by mistake?', `<div class="pfold-b"><div class="card tight"><p class="small" style="margin:0 0 8px">Nothing here is signed, sent or filed, so this file can be removed. It waits in Properties, under Removed, for ${SHELF_DAYS} days, and you can bring it back.${papr.length ? ' Its appraisal drafts go with it, and come back with it.' : ''}</p><div class="toolbar" style="margin:0"><button class="btn ghost btn-danger" type="button" id="pfRemove">Remove this file</button></div></div></div>`, 'no-print') : ''}
+        ${rmo ? fold('rm', 'Remove this file', rmo.ok ? 'Started by mistake?' : 'Kept', `<div class="pfold-b" id="pfRmBox">${pfRmHTML(rmo)}</div>`, 'no-print') : ''}
       </div>
       </div>
     </div>`;
@@ -1728,11 +1750,18 @@ function lawyerForm(id, title, blurb) {
         f.addEventListener('toggle', () => { if (PF_FOLDS.id === id) PF_FOLDS.open[f.open ? 'add' : 'delete'](f.dataset.pfold); }); });
       $$('[data-pfjump]').forEach(b => b.addEventListener('click', () => pfReveal($('#pf-' + b.dataset.pfjump))));
       const mv = $('#pfMove'); if (mv) mv.addEventListener('click', () => pfReveal($('#stgTile')));
-      const rm = $('#pfRemove'); if (rm) rm.addEventListener('click', async () => {
-        rm.disabled = true; let r; try { r = await sb.rpc('agent_property_shelve', { p_id: id, p_action: 'remove' }); } catch (e) { r = { error: e }; }
-        if (r.error) { rm.disabled = false; atBtn(rm, netErr(r.error) ? 'Not removed. Check you have signal, then try again.' : (r.error.message || 'Not removed. Try again.'), 'err'); return; }
-        GONE_CACHE = null; JDIRTY = false; toast(`Removed. It waits in Properties, under Removed, for ${SHELF_DAYS} days.`); DASH_FILTER = 'all'; portalNav('properties');
-      });
+      const rmWire = () => {
+        const keep = $('#pfKeep'); if (keep) keep.addEventListener('click', () => { const d = $('#pf-rm'); if (d) { d.open = false; const s = $('summary', d); if (s) s.focus(); } });
+        const rm = $('#pfRemove'); if (rm) rm.addEventListener('click', async () => {
+          rm.disabled = true; let r; try { r = await sb.rpc('agent_property_remove', { p_id: id, p_seen: rmo.seen }); } catch (e) { r = { error: e }; }
+          if (r.error || !r.data) { rm.disabled = false; atBtn(rm, shelfErr(r.error, 'Not removed.'), 'err'); return; }
+          if (r.data.state === 'changed') {   // something was added since he looked: nothing is removed, and the list is shown again
+            rmo = r.data.now || { ok: false, why: 'This file has changed. Open it again' }; const box = $('#pfRmBox'), f = $('#pf-rm .pfold-f'); if (!box) return;
+            box.innerHTML = `<div class="card note tight" role="status" style="margin:8px 0 10px"><p class="small" style="margin:0">Not removed. This file has changed since you opened it.${rmo.ok ? ' Check the list again.' : ''}</p></div>${pfRmHTML(rmo)}`; if (f) f.textContent = rmo.ok ? 'Started by mistake?' : 'Kept'; rmWire(); return; }
+          GONE_CACHE = null; JDIRTY = false; toast(`Removed. It waits in Removed for ${SHELF_DAYS} days.`); DASH_FILTER = 'removed'; portalNav('properties');
+        });
+      };
+      rmWire();
     }
     // 058: Tim's own, optional start for the Healthy Homes checklist (only a rental needs one)
     const hs = $('#hhStart'); if (hs) hs.addEventListener('click', async () => {
@@ -1789,7 +1818,8 @@ function lawyerForm(id, title, blurb) {
   // or a reload) can never file it twice. Nothing is shared with the vendors until Tim marks it; appraisals, offers, identity
   // and AML papers, and the signed documents the system files, never can be.
   const RBUCKET = 'property-files';
-  const RQ = { items: new Map(), db: null, loaded: null, running: false, again: false, noStore: false };
+  // where a note in this file says 080 about photos, it means the photos bundle, migration 082_photos.sql (080 went to the nightly copy)
+  const RQ = { items: new Map(), db: null, loaded: null, running: false, again: false, noStore: false, hold: new Set() };   // hold (080): comparables being removed just now: none of their photos is sent meanwhile
   const RQ_SAY = { waiting: 'Waiting for signal', uploading: 'Uploading', saved: 'Saved', failed: 'Didn\'t save' };
   function rqDb() {
     if (!RQ.db) RQ.db = new Promise((res, rej) => {
@@ -1802,9 +1832,23 @@ function lawyerForm(id, title, blurb) {
     const db = await rqDb();
     return new Promise((res, rej) => { const tx = db.transaction('queue', mode); let out; const rq = fn(tx.objectStore('queue')); if (rq) rq.onsuccess = () => { out = rq.result; }; tx.oncomplete = () => res(out); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('aborted')); });
   }
-  const rqRecord = it => { const o = Object.assign({}, it); delete o.turl; return o; };   // a preview's address is only good on this page
-  const rqPut = it => rqStore('readwrite', s => s.put(rqRecord(it)));
+  const rqRecord = it => { const o = Object.assign({}, it); delete o.turl; delete o.watched; delete o.memOnly; return o; };   // a preview's address is only good on this page
+  // memOnly: held by this page alone (not stored yet, or the browser couldn't store it). One already stored is only changed where it is, never
+  // put back: another tab may have filed it, or taken it off the phone
+  async function rqPut(it) {
+    await rqStore('readwrite', s => { const put = () => s.put(rqRecord(it)); if (it.memOnly) return put(); const q = s.count(it.key); q.addEventListener('success', () => { if (q.result) put(); }); return q; });
+    it.memOnly = false;
+  }
   const rqDel = key => rqStore('readwrite', s => s.delete(key));
+  // 080: every tab holds the same stored list, read once. Before one is sent: is it still in it? When the store can't be read it is taken as
+  // still there: sending twice is harmless (its key files it once), losing it isn't
+  async function rqStill(it) { if (it.memOnly) return true; try { return !!(await rqStore('readonly', s => s.count(it.key))); } catch (_) { return true; } }
+  // no longer in it: another tab has filed it (then it shows as saved here too) or taken it off (then nothing of it is left in storage)
+  async function rqElsewhere(it) {
+    RQ.items.delete(it.key); it.state = 'gone';
+    if (it.ap) try { const { data, error } = await sb.from('appraisal_media').select('id').eq('path', it.path); if (!error && data && data.length) { it.state = 'saved'; it.media_id = data[0].id; } else if (!error) await sb.storage.from(AMB).remove(cmpFiles([it.path])); } catch (_) { }
+    it.blob = null; rqPaint(); rqSaved(it);
+  }
   function rqLoad() {
     if (!RQ.loaded) RQ.loaded = (async () => {
       try { ((await rqStore('readonly', s => s.getAll())) || []).forEach(r => { if (RQ.items.has(r.key)) return; if (r.state === 'uploading') r.state = 'waiting'; RQ.items.set(r.key, r); }); }
@@ -1815,27 +1859,43 @@ function lawyerForm(id, title, blurb) {
   const rqWaiting = () => [...RQ.items.values()].filter(x => x.state !== 'saved').length;
   const rqRead = async (file, a, b) => new Uint8Array(await file.slice(a, b).arrayBuffer());
   // a picture redrawn: the browser turns it the right way up from its EXIF orientation as it decodes it; the redrawn copy has
-  // none of the original's hidden data (location, camera, times)
-  async function rqImage(file, edge, png) {
+  // none of the original's hidden data (location, camera, times). The one shrinker (080): every picture Tim adds goes through it.
+  // o: { png } keeps a PNG a PNG; { thumbOnly } makes the small preview alone (for a photo already stored); { noThumb } makes none;
+  // { square } cuts the middle out square, edge px at most. It answers with the size it was too (w0, h0), for "this photo is small"
+  async function rqImage(file, edge, o) {
+    const { png, thumbOnly, noThumb, square } = o || {};
     let src;
     try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
     catch (_) { src = await new Promise((res, rej) => { const u = URL.createObjectURL(file), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); res(im); }; im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('decode')); }; im.src = u; }); }
     const w0 = src.naturalWidth || src.width, h0 = src.naturalHeight || src.height;
     if (!w0 || !h0) throw new Error('decode');
-    const draw = async (long, mime, q) => {
-      const s = Math.min(1, long / Math.max(w0, h0)), w = Math.max(1, Math.round(w0 * s)), h = Math.max(1, Math.round(h0 * s));
-      const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
-      if (mime === 'image/jpeg') { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); }
-      g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, w, h);
-      const blob = await new Promise(r => c.toBlob(r, mime, q)); if (!blob) throw new Error('encode');
-      return { blob, w, h };
-    };
-    const big = await draw(edge, png ? 'image/png' : 'image/jpeg', 0.85), small = await draw(REPO.THUMB_EDGE, 'image/jpeg', 0.72);
+    const big = thumbOnly ? {} : await rqDraw(src, w0, h0, edge, png ? 'image/png' : 'image/jpeg', 0.85, square), small = noThumb ? {} : await rqDraw(src, w0, h0, REPO.THUMB_EDGE, 'image/jpeg', 0.72, square);
     if (src.close) src.close();
-    return { blob: big.blob, mime: png ? 'image/png' : 'image/jpeg', width: big.w, height: big.h, thumb: small.blob };
+    return { blob: big.blob, mime: png ? 'image/png' : 'image/jpeg', width: big.w, height: big.h, thumb: small.blob || null, w0, h0 };
+  }
+  // draws a decoded picture, or a video's frame (rqFrame), no longer than `long` on its long side (never made bigger)
+  async function rqDraw(src, w0, h0, long, mime, q, square) {
+    const side = Math.min(w0, h0), sw = square ? side : w0, sh = square ? side : h0;
+    const s = Math.min(1, long / Math.max(sw, sh)), w = Math.max(1, Math.round(sw * s)), h = Math.max(1, Math.round(sh * s));
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+    if (mime === 'image/jpeg') { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); }
+    g.imageSmoothingQuality = 'high'; g.drawImage(src, (w0 - sw) / 2, (h0 - sh) / 2, sw, sh, 0, 0, w, h);
+    const blob = await new Promise(r => c.toBlob(r, mime, q)); if (!blob) throw new Error('encode');
+    return { blob, w, h };
+  }
+  // the still frame a video is showing now, as a JPEG at most 1,920 px; null when it can't be drawn
+  const rqFrame = async (v, w, h) => { try { return (await rqDraw(v, w, h, CMP_EDGE, 'image/jpeg', 0.85)).blob; } catch (_) { return null; } };
+  // 080: a comparable's photo, ready for the same queue (ctx.ap: { aid, comp }, ctx.source): at most 1,920 px, a JPEG, with its preview, under
+  // its own key in the comparable's folder. One this browser can't open is kept as it was chosen, with no preview
+  async function rqPrepareComp(file, ctx) {
+    let r = null; try { r = await rqImage(file, CMP_EDGE); } catch (_) { r = null; }
+    const key = ngUuid(), mime = r ? r.mime : file.type, blob = r ? r.blob : file, path = `appraisals/${ctx.ap.aid}/comps/${ctx.ap.comp}/${key}.${{ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[mime]}`;
+    return { key, ap: { aid: ctx.ap.aid, comp: ctx.ap.comp }, source: ctx.source || 'upload', bucket: AMB, pid: null, cid: null, kind: 'Photo', name: String(file.name || '').slice(0, 200), title: REPO.titleFrom(file.name) || 'Photo',
+      mime, size: blob.size, blob, thumb: r ? r.thumb : null, width: r ? r.width : null, height: r ? r.height : null, path, thumb_path: r ? cmpThumbPath(path) : null, state: 'waiting', error: '', added_at: new Date().toISOString(), tries: 0, by: rqMe() };
   }
   // ctx: pid, kind ('' to decide from the file), inspection_id, room
   async function rqPrepare(file, ctx) {
+    if (ctx.ap) return rqPrepareComp(file, ctx);
     if (!file.size) throw new Error('This file is empty.');
     const head = await rqRead(file, 0, 65536), tail = file.size > 65536 ? await rqRead(file, Math.max(65536, file.size - 65536), file.size) : new Uint8Array(0);
     const s = REPO.sniff(head, tail, file.name);
@@ -1847,7 +1907,7 @@ function lawyerForm(id, title, blurb) {
     if (s.image && file.size > 4 * REPO.MAX_BYTES) throw new Error('This picture is too large to add.');
     let blob = file, mime = s.mime, thumb = null, width = null, height = null, name = file.name || 'file';
     if (s.image) {
-      let r; try { r = await rqImage(file, kind === 'Photo' ? REPO.PHOTO_EDGE : REPO.DOC_IMAGE_EDGE, kind !== 'Photo' && s.mime === 'image/png'); }
+      let r; try { r = await rqImage(file, kind === 'Photo' ? REPO.PHOTO_EDGE : REPO.DOC_IMAGE_EDGE, { png: kind !== 'Photo' && s.mime === 'image/png' }); }
       catch (_) { throw new Error(s.mime === REPO.MIME.heic ? 'This phone can\'t read this HEIC photo. Set the camera to Most Compatible, or share it as a JPEG.' : 'This picture couldn\'t be read.'); }
       ({ blob, mime, thumb, width, height } = r);
       name = name.replace(/\.[^.]*$/, '') + (mime === 'image/png' ? '.png' : '.jpg');
@@ -1872,26 +1932,57 @@ function lawyerForm(id, title, blurb) {
   }
   async function rqAdd(files, ctx) {
     await rqLoad();
-    const refused = [], keys = []; let n = 0;
+    const refused = [], keys = [], items = []; let n = 0;
     for (const f of Array.from(files || [])) {
-      try { const it = await rqPrepare(f, ctx); RQ.items.set(it.key, it); try { await rqPut(it); } catch (e) { it.memOnly = true; RQ.noStore = true; } n++; keys.push(it.key); rqPaint(); }
+      try { const it = await rqPrepare(f, ctx); if (ctx.ap) it.watched = true; it.memOnly = true; RQ.items.set(it.key, it); try { await rqPut(it); } catch (e) { RQ.noStore = true; } n++; keys.push(it.key); items.push(it); rqPaint(); }
       catch (e) { refused.push(`${f.name}: ${e.message}`); }
     }
     try { if (n && navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (_) { }
     if (refused.length) { toast(refused.length === 1 ? refused[0] : `${refused.length} files couldn't be added. ${refused[0]}`, 'err'); $$('[data-rq-refused]').forEach(el => { el.textContent = refused.join(' '); }); }
     else $$('[data-rq-refused]').forEach(el => { el.textContent = ''; });
     rqPaint(); rqPump();
-    return { added: n, refused, keys };
+    return { added: n, refused, keys, items };
   }
-  async function rqUpload(path, blob, mime) {
-    const { error } = await sb.storage.from(RBUCKET).upload(path, blob, { contentType: mime, upsert: false, cacheControl: '3600' });
+  // the one way a picture or a video Tim adds is sent to storage (080): the queue's photos and documents, a comparable's photo, the
+  // appraisal's header photo and videos, the Header library's clips, About Tim's pictures. It throws when the file didn't arrive
+  // o: { upsert: true, cacheControl } replaces the file at a fixed address (080: the sales report's link picture, the only one)
+  async function rqUpload(path, blob, mime, bucket, o) {
+    const { error } = await sb.storage.from(bucket || RBUCKET).upload(path, blob, Object.assign({ contentType: mime, upsert: false, cacheControl: '3600' }, o));
+    if (error && o && o.upsert) throw error;
     // already there: the same key is the same item, sent before the answer was lost; filing checks its size and type
     if (error && !/already exists|duplicate/i.test(String(error.message || '')) && String(error.statusCode || '') !== '409') throw error;
+  }
+  // a video is sent straight away, never kept on the phone to send later (it can be 50 MB): said only when there is no signal
+  const RQ_VIDEO = 'A video is sent straight away. It isn\'t kept on this phone to send later.';
+  // waits until each of these items is filed, has stopped with a reason, or is left waiting for signal
+  async function rqSettled(items) {
+    await rqPump();
+    while (items.some(x => x.state === 'uploading' || (x.state === 'waiting' && !x.error && RQ.running && RQ.items.has(x.key)))) await new Promise(r => setTimeout(r, 50));
+  }
+  async function rqForget(it) { RQ.items.delete(it.key); try { await rqDel(it.key); } catch (_) { } }
+  const rqNotTim = e => /Only Tim can|row-level security/i.test(String((e && e.message) || e || ''));   // someone else has signed in (another tab's sign-in is this one's too)
+  // files one comparable's photo; answers false when its comparable has been removed meanwhile (nothing is filed, and nothing is left behind),
+  // and null when another tab dealt with it. Only the database's own answer to Tim says it was removed: someone who isn't Tim is given no rows
+  // and no error, so finding nothing proves nothing.
+  // A photo refused for good leaves no file in storage: checked first that it really isn't filed, never after an answer that was only lost
+  async function rqSendComp(it) {
+    const tidy = async () => { try { await sb.storage.from(AMB).remove(cmpFiles([it.path])); } catch (_) { } };
+    const read = async q => { const { data, error } = await q; if (error) throw error; return data || []; };
+    const [av, c] = await Promise.all([read(sb.from('appraisal_views').select('id,status').eq('id', it.ap.aid)), read(sb.from('appraisal_comps').select('id').eq('id', it.ap.comp))]);
+    if (av.length && c.length && av[0].status !== 'sent') { await rqUpload(it.path, it.blob, it.mime, AMB); if (it.thumb_path && it.thumb) await rqUpload(it.thumb_path, it.thumb, 'image/jpeg', AMB); }   // sent: only asked whether it was filed before
+    if (!(await rqStill(it))) { await rqElsewhere(it); return null; }   // while it uploaded
+    const { data, error } = await bgRpc('agent_appraisal_photo_add', { p_appraisal: it.ap.aid, p_comp: it.ap.comp, p_item: { key: it.key, path: it.path, thumb_path: it.thumb_path, name: it.name, mime_type: it.mime, size_bytes: it.size, width: it.width, height: it.height, source: it.source } });
+    if (error && /^(Appraisal not found|That comparable isn't on this appraisal)$/.test(String(error.message || '').trim())) { await tidy(); return false; }
+    if (error) { if (!netErr(error) && !authErr(error) && !rqNotTim(error)) { try { if (!(await read(sb.from('appraisal_media').select('id').eq('path', it.path))).length) await tidy(); } catch (_) { } } throw error; }
+    if (data && data.path && data.path !== it.path) { it.twin = true; await tidy(); }   // the same library photo was already there: this copy isn't needed
+    if (!RQ.items.has(it.key)) return false;
+    it.media_id = data && data.id; return true;
   }
   async function rqSend(it) {
     it.state = 'uploading'; it.error = ''; rqPaint();
     try {
       if (!it.blob) throw new Error('The file is no longer on this phone. Add it again.');
+      if (it.ap) { const done = await rqSendComp(it), there = RQ.items.has(it.key); if (done === null) return 'ok'; it.state = done ? 'saved' : 'gone'; it.blob = null; await rqForget(it); if (!done && there) toastOnly(`${it.name || 'A photo'} wasn't added: its comparable has been removed.`); rqPaint(); if (done) rqSaved(it); return 'ok'; }
       await rqUpload(it.path, it.blob, it.mime);
       if (it.thumb_path && it.thumb) await rqUpload(it.thumb_path, it.thumb, 'image/jpeg');
       const item = { key: it.key, kind: it.kind, title: it.title, name: it.name, path: it.path, thumb_path: it.thumb_path,
@@ -1905,9 +1996,10 @@ function lawyerForm(id, title, blurb) {
       rqPaint(); rqSaved(it);
       return 'ok';
     } catch (e) {
+      if (!RQ.items.has(it.key)) { it.state = 'gone'; rqPaint(); return netErr(e) ? 'net' : 'fail'; }   // taken off the phone while it was sending
       it.tries = (it.tries || 0) + 1;
       if (netErr(e)) { it.state = 'waiting'; it.error = ''; }
-      else if (authErr(e) && !/Only Tim/.test(String(e.message || ''))) { it.state = 'waiting'; it.auth = true; it.error = 'Sign in again to send it. It sends by itself once you have.'; }
+      else if ((authErr(e) && !/Only Tim/.test(String(e.message || ''))) || (it.ap && rqNotTim(e))) { it.state = 'waiting'; it.auth = true; it.error = 'Sign in again to send it. It sends by itself once you have.'; }
       else { it.state = 'failed'; it.error = String((e && e.message) || e || 'Something went wrong'); }
       try { await rqPut(it); } catch (_) { }
       rqPaint();
@@ -1924,15 +2016,17 @@ function lawyerForm(id, title, blurb) {
       do {
         RQ.again = false;
         for (const it of [...RQ.items.values()].sort((a, b) => a.added_at < b.added_at ? -1 : 1)) {
-          if (it.state !== 'waiting' || it.error || it.auth || it.hold || !rqMine(it)) continue;   // hold: a first visit's property isn't on file yet
+          if (it.state !== 'waiting' || it.error || it.auth || it.hold || !rqMine(it) || (it.ap && RQ.hold.has(it.ap.comp))) continue;   // hold: a first visit's property isn't on file yet
           if (!navigator.onLine) break;
+          if (!(await rqStill(it))) { await rqElsewhere(it); continue; }
           if ((await rqSend(it)) === 'net') break;
         }
       } while (RQ.again && navigator.onLine);
     } finally { RQ.running = false; rqPaint(); }
   }
-  // 063: whose an item is, as the page names it: a property's id, or 'c:<person>' for a file with a person (REPO_VIEW.pid, data-rq)
-  const rqOwner = it => it.cid ? 'c:' + it.cid : it.pid;
+  // 063: whose an item is, as the page names it: a property's id, 'c:<person>' for a file with a person (REPO_VIEW.pid, data-rq), or
+  // 'm:<comparable>' for a comparable's photo (080)
+  const rqOwner = it => it.ap ? 'm:' + it.ap.comp : it.cid ? 'c:' + it.cid : it.pid;
   function rqThumb(it) { if (!it.thumb) return ''; try { it.turl ||= URL.createObjectURL(it.thumb); } catch (_) { return ''; } return it.turl; }
   const repoIcon = mime => /pdf/.test(mime || '') ? 'PDF' : /word|msword/.test(mime || '') ? 'DOC' : /sheet|excel/.test(mime || '') ? 'XLS' : /csv/.test(mime || '') ? 'CSV' : /text/.test(mime || '') ? 'TXT' : /image/.test(mime || '') ? 'IMG' : 'FILE';
   function rqRowHTML(it) {
@@ -1972,8 +2066,9 @@ function lawyerForm(id, title, blurb) {
   window.addEventListener('offline', rqPaint);
   setInterval(async () => { if (!IS_AGENT) return; await rqLoad(); if ([...RQ.items.values()].some(x => x.state === 'waiting' && !x.error)) rqPump(); }, 15000);
   // a saved item: the property page shows it in its folder; an inspection counts it
-  let REPO_VIEW = null;
+  let REPO_VIEW = null, CMP_LATE = null;   // CMP_LATE (080): the Comparables screen on show: a photo that waited on this phone has just been filed
   function rqSaved(it) {
+    if (it.ap) { if (!it.watched && CMP_LATE) { clearTimeout(rqSaved.c); rqSaved.c = setTimeout(() => { if (CMP_LATE) CMP_LATE(it.ap.aid); }, 400); } return; }
     const ow = rqOwner(it);
     if (REPO_VIEW && REPO_VIEW.pid === ow && document.getElementById('repoSaved')) { clearTimeout(rqSaved.t); rqSaved.t = setTimeout(() => repoRefresh(ow), 300); }
     if (it.inspection_id) inspPhotoCount(it.inspection_id);
@@ -2015,13 +2110,44 @@ function lawyerForm(id, title, blurb) {
   const repoCardId = (docs, view) => view && view.lead && okId(view.lead.id) ? ((leadCardPic(docs, view.lead.card_doc_id) || {}).id || null) : undefined;
   // a person's files in three plain groups (they have no folders of a property file)
   const REPO_PERSON_GROUPS = [['Photo', 'Photos'], ['Post or listing screenshot', 'Screenshots of posts'], ['Other', 'Documents']];
+  // ── 080 (Tim, 15 December 2026: one order for a home's photos, "set uniformly and updated everywhere, from wherever the selection is
+  // found"). homePhotoSort is the database's home_photo_order: by place, then the never moved ones in the order taken. Every screen that
+  // shows a home's photos sorts by it: the property file, the mockup chooser, the first visit, a lead's strip and card.
+  const isHomePhoto = d => d.kind === 'Photo' && d.source !== 'generated' && !d.contact_id;
+  const photoTaken = d => Date.parse(d.taken_at || d.created_at) || 0;
+  const homePhotoSort = (a, b) => ((a.position || 1e9) - (b.position || 1e9)) || (photoTaken(a) - photoTaken(b)) || (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0);
+  const homePhotos = docs => (docs || []).filter(d => isHomePhoto(d) && !d.archived_at).sort(homePhotoSort);
+  // the whole home's order after a move in one grid: that grid's photos change places among themselves and every other photo stays where it
+  // is; "Main" puts one photo first of all
+  const homeOrderWith = (all, ids, how) => { if (how && how.by === 'first') return [how.id].concat(all.filter(x => x !== how.id)); const own = new Set(ids); let k = 0; return all.map(x => own.has(x) ? ids[k++] : x); };
+  const photoN = n => `${n} photo${n === 1 ? '' : 's'}`;
+  const photoName = d => String(d.caption || d.title || '').trim();
+  const LOOSE_ROOM = 'Other photos';
+  // a home's photos (in order) as the shared tiles, one grid a room, the rooms in the order of their first photo. tile(d, n): the tile's own
+  // extras; o: tilesHTML's own settings, with id the start of each grid's id
+  function photoRoomsHTML(list, o, tile) {
+    const by = new Map(); list.forEach((d, i) => { const k = d.room || LOOSE_ROOM; if (!by.has(k)) by.set(k, []); by.get(k).push([d, i + 1]); });
+    return [...by].map(([room, L], g) => { const id = o.id + g;
+      return `<div class="ord-room"><div class="ord-roomh"><span>${esc(room)}</span><button class="btn link" type="button" data-ord-all="${esc(id)}" data-name="${esc(room)}" hidden>Select all</button></div>${DRAGORD.tilesHTML(L.map(([d, n]) => { const nm = photoName(d);
+        return Object.assign({ id: d.id, n, alt: [room === LOOSE_ROOM ? '' : room, nm].filter(Boolean).join(', ') || 'Photo ' + n, caption: nm, who: [nm, room === LOOSE_ROOM ? '' : room].filter(Boolean).join(', ') || 'photo ' + n }, tile ? tile(d, n) : {}); }),
+      Object.assign({}, o, { id, label: room + ', photos in order' }))}</div>`; }).join('');
+  }
+  // the property file's photos (a seller lead's too: the same store). A tap opens one; the dots on a tile open its own Details, Share and
+  // Remove (repoOne); Select ticks several (homePicker)
+  function repoPhotosHTML(list, card) {
+    const can = list.length > 0;
+    return `<div class="repo-photos" id="repoPhotos"><div class="repo-phtop"><p class="small">Drag to set the order. Tap one to open it. ${qm('One order for this home, used everywhere: the mockup listing, the first visit, what you share with the vendors and a lead\'s card. The first is the main photo. On a phone, press and hold a photo, then drag it, or use the arrows. A photo you have never moved sits after the ones you have, in the order taken. An appraisal already sent keeps the order it was sent with. The three dots on a photo open its details, sharing and Remove.')}</p>${can ? '<button class="btn ghost" type="button" data-ord-start="home" id="repoSelect">Select</button>' : ''}</div>
+      <p class="small repo-ordnote" id="repoOrdNote" role="status" aria-live="polite">${esc(REPO_ORD.note || '')}</p>
+      ${photoRoomsHTML(list, { id: 'repoG', cls: 'repo-ord', sel: 'home', picking: !!(REPO_PK && REPO_PK.on), main: list[0].id, first: { tag: 'Main', more: ' photo', title: 'Main photo', btn: 'Main', make: 'Make main photo' }, more: 'Details, sharing and Remove' },
+        d => ({ th: d.thumb_path || d.path, full: d.thumb_path ? d.path : '', bk: d.bucket || 'private', tags: [card && d.id === card ? { t: 'On the card', ok: 1 } : null, d.shared_at ? { t: 'Shared' } : null].filter(Boolean) }))}</div>`;
+  }
   function repoSavedHTML(docs, view) {
-    const live = docs.filter(d => !d.archived_at), gone = docs.filter(d => d.archived_at), card = repoCardId(live, view), onGoal = card !== undefined;
+    const live = docs.filter(d => !d.archived_at), gone = docs.filter(d => d.archived_at), card = repoCardId(live, view), onGoal = card !== undefined, tiles = view && view.cid ? [] : homePhotos(live);
     const first = list => card ? list.filter(d => d.id === card).concat(list.filter(d => d.id !== card)) : list;   // the card's picture is listed first
     const groups = (view && view.cid ? REPO_PERSON_GROUPS.map(([k, name]) => [k === 'Photo' ? 'photos' : k === 'Other' ? 'other' : 'shots', name, live.filter(d => d.kind === k)])
       : REPO.FOLDERS.map(([f, name]) => [f, name, live.filter(d => (d.folder || REPO.folderOf(d.kind)) === f)]).concat([[null, 'Not sorted yet', live.filter(d => !(d.folder || REPO.folderOf(d.kind)))]])).filter(g => g[2].length)
       .sort((a, b) => (b[2].some(d => d.id === card) ? 1 : 0) - (a[2].some(d => d.id === card) ? 1 : 0));
-    return `${groups.map(([f, name, list]) => `<details class="card tight repo-folder" data-folder="${esc(f || 'none')}" open><summary><strong>${esc(name)}</strong> <span class="small">${list.length}</span>${f === 'agency' ? ' <span class="small">(never in the property file download)</span>' : ''}</summary>${first(list).map(d => onGoal ? repoItemHTML(d, { card }) : repoItemHTML(d)).join('')}</details>`).join('')}
+    return `${groups.map(([f, name, list]) => `<details class="card tight repo-folder" data-folder="${esc(f || 'none')}" open><summary><strong>${esc(name)}</strong> <span class="small">${list.length}</span>${f === 'agency' ? ' <span class="small">(never in the property file download)</span>' : ''}</summary>${f === 'photos' && tiles.length ? repoPhotosHTML(tiles, card) : ''}${first(list).filter(d => !tiles.includes(d)).map(d => onGoal ? repoItemHTML(d, { card }) : repoItemHTML(d)).join('')}</details>`).join('')}
       ${!live.length ? '<p class="small">Nothing filed yet.</p>' : ''}
       ${gone.length ? `<details class="card tight repo-gone"><summary class="small">Removed (${gone.length})</summary>${gone.map(d => `<div class="fact"><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span style="overflow-wrap:anywhere">${esc(d.title || d.name)} <span class="small">${esc(d.kind || '')}</span></span><button class="btn link" type="button" data-rp-restore="${esc(d.id)}">Restore</button></div></div>`).join('')}</details>` : ''}`;
   }
@@ -2046,7 +2172,7 @@ function lawyerForm(id, title, blurb) {
         <p class="small rq-err" data-rq-refused role="alert"></p>
         <div data-rq="${esc(pid)}"></div>
       </div>
-      <div id="repoSaved">${repoSavedHTML(docs, o && o.view)}</div>
+      <div id="repoSaved">${repoSavedHTML(docs, o && o.view)}</div><div id="repoSelBar"></div>
       ${lead ? '' : `<div class="card tight"><h3 style="margin:0 0 4px">Property file for DwellHub ${qm('One file with the property facts, the public record values with their source and date, and the list of photos and documents with their fingerprints. No files themselves, no owners\' names or contact details, and no agency papers. Nothing is sent anywhere.')}</h3>
         <div class="toolbar"><button class="btn ghost" type="button" id="repoExport">Download property file (JSON)</button></div></div>`}
     </section>`;
@@ -2059,21 +2185,162 @@ function lawyerForm(id, title, blurb) {
     if (error || !data || !data.url) throw error || new Error('no link');
     return data.url;
   }
+  // 080 (Tim's own screens): several 10-minute links asked for together, each kept for 8 so a redraw doesn't ask again.
+  // list: [{ b: bucket, p: path }]; answers a Map of path to link (one that can't be opened is left out). maxAge: how old, in ms, a link used
+  // again may be; the photo viewer asks for LINK_NEW, as he may look through the photos for minutes before he reaches the last
+  const LINKS = new Map(), LINK_NEW = 60000;
+  async function repoLinks(list, maxAge) {
+    const now = Date.now(), out = new Map(), want = new Map(); if (LINKS.size > 4000) LINKS.clear();
+    list.forEach(({ b, p }) => { if (!p) return; const c = LINKS.get(b + '/' + p); if (c && c.at > now - (maxAge || 480000)) out.set(p, c.u); else { if (!want.has(b)) want.set(b, new Set()); want.get(b).add(p); } });
+    const keep = (b, p, u) => { if (!u) return; out.set(p, u); LINKS.set(b + '/' + p, { u, at: now }); };
+    await Promise.all([...want].map(async ([b, ps]) => { const all = [...ps], st = sb.storage.from(b);
+      if (all.length === 1 || typeof st.createSignedUrls !== 'function') { for (const p of all) { try { keep(b, p, await repoLink(b, p)); } catch (e) { if (netErr(e)) throw e; } } return; }
+      for (let i = 0; i < all.length; i += 200) { const { data, error } = await st.createSignedUrls(all.slice(i, i + 200), 600); if (error) throw error; (data || []).forEach(x => keep(b, x.path, x.signedUrl)); } }));
+    return out;
+  }
   async function repoThumbs() {
-    for (const img of $$('img[data-th]')) { const p = img.dataset.th; img.removeAttribute('data-th'); try { img.src = await repoLink(img.dataset.bk || RBUCKET, p); } catch (_) { } }
+    const L = $$('img[data-th]').map(img => ({ img, p: img.dataset.th, b: img.dataset.bk || RBUCKET, full: img.dataset.full || '' })); L.forEach(x => x.img.removeAttribute('data-th'));
+    if (!IS_AGENT) { for (const x of L) { try { x.img.src = await repoLink(x.b, x.p); } catch (_) { } } return; }   // a vendor's links are made one at a time by the repo-link function
+    // a photo's tile (full: the photo itself) shows the photo when its preview can't be opened, as the other tiles do (pvSrc)
+    try { const u = await repoLinks(L.concat(L.filter(x => x.full).map(x => ({ b: x.b, p: x.full })))); L.forEach(x => { const s = x.full ? pvSrc({ url: u.get(x.full) || '', thumb: u.get(x.p) }) : u.get(x.p); if (s) x.img.src = s; }); } catch (_) { }
   }
   async function repoOpen(d) {
     const w = window.open('', '_blank');
     try { const u = await repoLink(d.bucket || 'private', d.path); if (w) w.location.href = u; }
     catch (e) { if (w) w.close(); toast(netErr(e) ? 'No signal. It opens once the signal returns.' : 'It couldn\'t be opened. Try again.', 'err'); }
   }
+  // 080: the Details forms open and not saved yet (REPO_VIEW.eds: whose, and the form itself): each is put back as it was, typing and all, into
+  // the item just drawn again, until he saves or cancels
+  function repoEds() {
+    if (!REPO_VIEW || !REPO_VIEW.eds) return;
+    REPO_VIEW.eds.forEach((ed, id) => { if (ed.hidden) return REPO_VIEW.eds.delete(id); if (ed.isConnected) return;
+      const at = $$('#repoSaved [data-doc]').find(x => x.dataset.doc === id), slot = at && $('.repo-edit', at); if (slot) slot.replaceWith(ed); });
+  }
+  // draws, then puts him back in the box he was typing in
+  function repoKeep(draw) {
+    const f = document.activeElement, mine = !!(f && f.closest && f.closest('.repo-edit')), at = mine ? [f.selectionStart, f.selectionEnd] : []; draw(); repoEds();
+    if (mine && f.isConnected && document.activeElement !== f) { f.focus({ preventScroll: true }); if (at[0] != null) try { f.setSelectionRange(at[0], at[1]); } catch (_) { } }
+  }
+  // 080: what is filed, drawn again: the previews, the tiles' dragging, the open photo's own panel, and what is ticked (kept by the picker)
+  function repoDraw() { repoKeep(repoDraw1); }
+  function repoDraw1() {
+    const box = document.getElementById('repoSaved'); if (!box || !REPO_VIEW) return;
+    // someone moving a photo with the keyboard keeps their place on it (a tick's place is kept by the picker)
+    const f = document.activeElement, ft = f && f !== document.body && box.contains(f) && f.closest('#repoPhotos [data-ord]'), had = ft && ['ordMv', 'ordFirst', 'ordMore'].find(k => f.dataset[k] !== undefined);
+    box.innerHTML = repoSavedHTML(REPO_VIEW.docs, REPO_VIEW); repoTiles(); leadStripPaint();
+    if (had) { const t = $$('#repoPhotos [data-ord]').find(x => x.dataset.ord === ft.dataset.ord), b = t && $$('button', t).find(x => x.dataset[had] !== undefined && (had !== 'ordMv' || x.dataset.ordMv === f.dataset.ordMv)); if (b && !b.disabled) b.focus({ preventScroll: true }); else if (t && had === 'ordMv') DRAGORD.refocus(t.parentNode, { id: ft.dataset.ord, by: 'later' }); }
+  }
+  function repoTiles() {
+    repoThumbs(); repoOne();
+    $$('#repoPhotos .ord-grid').forEach(g => DRAGORD.wireTiles(g, { onOrder: (ids, how) => repoOrder(ids, how) }));
+    if (REPO_PK) REPO_PK.mount($('#repo'), $('#repoSelBar'));
+  }
+  // one photo's own Open, Details, Share and Remove, under its room's tiles (REPO_VIEW.one: whose)
+  function repoOne(focus) {
+    const id = REPO_VIEW && REPO_VIEW.one, was = $('#repoOne'); if (was) was.remove();
+    $$('#repoPhotos [data-ord-more]').forEach(b => b.setAttribute('aria-expanded', String(b.dataset.ordMore === id)));
+    const b = id && $$('#repoPhotos [data-ord-more]').find(x => x.dataset.ordMore === id), d = id && REPO_VIEW.docs.find(x => x.id === id && !x.archived_at); if (id && !d) REPO_VIEW.one = null; if (!b || !d || (REPO_PK && REPO_PK.on)) return;
+    const card = repoCardId(REPO_VIEW.docs.filter(x => !x.archived_at), REPO_VIEW), p = document.createElement('div'); p.id = 'repoOne'; p.className = 'repo-one'; p.innerHTML = card !== undefined ? repoItemHTML(d, { card }) : repoItemHTML(d);
+    b.closest('.ord-grid').insertAdjacentElement('afterend', p); repoThumbs(); repoEds();
+    if (focus) { p.scrollIntoView({ block: 'nearest' }); const o = $('[data-rp-open]', p); if (o) o.focus({ preventScroll: true }); }
+  }
+  // a home's order, saved in one step (agent_photo_order_save), which also re-orders the chosen photos on its unsent appraisals. It shows at
+  // once; a move made while one is saving goes next. Not saved: the order goes back to what the database holds, and says so
+  const REPO_ORD = { next: null, running: false, gen: 0, note: '' };
+  const repoOrdNote = t => { REPO_ORD.note = t || ''; const n = document.getElementById('repoOrdNote'); if (n) n.textContent = REPO_ORD.note; };
+  const homeOrderCall = async (pid, ids) => { if (OFF.on) return offAns(); try { return await bgRpc('agent_photo_order_save', { p_property: pid, p_ids: ids }); } catch (e) { return { data: null, error: e }; } };
+  const orderFollow = r => r && r.not_followed ? ' One of your drafts has wording that needs putting right, so its photos follow when you next save it.' : '';
+  async function repoOrder(ids, how) {
+    const view = REPO_VIEW, pid = view.pid, list = homePhotos(view.docs), place = L => L.forEach((x, i) => { const d = view.docs.find(y => y.id === x); if (d) d.position = i + 1; });
+    const L = homeOrderWith(list.map(d => d.id), ids, how); if (L.join() === list.map(d => d.id).join()) return;
+    const was = new Map(view.docs.map(d => [d.id, d.position == null ? null : d.position]));
+    place(L); REPO_ORD.gen++; REPO_ORD.note = 'Saving the order...'; repoDraw();
+    const t = how.id && $$('#repoPhotos [data-ord]').find(x => x.dataset.ord === how.id); if (t) DRAGORD.refocus(t.parentNode, how);
+    REPO_ORD.next = L; if (REPO_ORD.running) return; REPO_ORD.running = true;
+    let back = was, bad = null, last = null, want = null;
+    try {
+      while (REPO_ORD.next) { want = REPO_ORD.next; REPO_ORD.next = null; const { data, error } = await homeOrderCall(pid, want); if (error || !data) { bad = error || new Error('no answer'); break; }
+        last = data; back = new Map(view.docs.map(d => [d.id, d.position == null ? null : d.position])); (data.ids || []).forEach((x, i) => back.set(x, i + 1)); }
+    } finally { REPO_ORD.running = false; REPO_ORD.next = null; }
+    if (REPO_VIEW !== view) { REPO_ORD.note = ''; if (bad) toastOnly('The photo order may not have saved. Check it on the property file.'); return; }
+    if (!bad) { REPO_ORD.note = 'Order saved.' + orderFollow(last); view.docs.forEach(d => { d.position = back.get(d.id); }); return repoRefresh(pid); }
+    view.docs.forEach(d => { d.position = back.get(d.id); });
+    REPO_ORD.note = netErr(bad) ? 'Not saved. Check you have signal, then move it again.' : 'Not saved: ' + ((bad && bad.message) || 'try again') + '.'; repoDraw();
+    // the answer may only have been lost on the way back: what the database holds decides
+    if (await repoRefresh(pid) && homePhotos(REPO_VIEW.docs).map(d => d.id).join() === (want || []).join()) repoOrdNote('Order saved.');
+  }
+  // the photo in the shared viewer, full size, with the home's others to swipe through
+  async function repoLook(id, opener) {
+    const list = homePhotos(REPO_VIEW.docs); if (!window.LBX) return;
+    try { const u = await repoLinks(list.map(d => ({ b: d.bucket || 'private', p: d.path })), LINK_NEW), L = list.filter(d => u.get(d.path)), at = L.findIndex(d => d.id === id); if (at < 0) throw new Error('no link');
+      LBX.open({ items: L.map(d => ({ src: u.get(d.path), alt: photoName(d) || 'Photo', caption: [photoName(d), d.room].filter(Boolean).join(' · ') })), start: at, label: 'This home\'s photos', opener }); }
+    catch (e) { toastOnly(netErr(e) ? 'No signal. It opens once the signal returns.' : 'It couldn\'t be opened. Try again.'); }
+  }
+  // several of a home's photos at once: each action is one call that does all of them or none (agent_photos_do, through the store's own
+  // functions), so what is ticked stays ticked when one is refused, and the bar says why
+  let REPO_PK = null;
+  // the home's appraisals not sent yet and not set aside, the last saved first
+  async function homeDrafts(pid) {
+    const { data, error } = await sb.from('appraisal_views').select('id,title,status,updated_at,setup').eq('property_id', pid).order('updated_at', { ascending: false }); if (error) throw error;
+    const L = (data || []).filter(r => okId(r.id) && !['sent', 'archived'].includes(r.status) && r.setup && r.setup.v); if (!L.length) return L;
+    const off = new Set((await shelfRows('appraisal')).filter(s => s.state === 'removed').map(s => s.record_id)); return L.filter(r => !off.has(r.id));
+  }
+  function homePicker(pid) {
+    let drafts = 0; const here = () => REPO_PK === pk && !!document.getElementById('repoSaved');
+    const lost = 'That may not have been done. Check you have signal and look at the photos, then try again.';
+    const run = async (what, ids, room) => { pk.busy(true); let r; try { r = await sb.rpc('agent_photos_do', { p_property: pid, p_ids: ids, p_do: what, p_room: room == null ? null : room }); } catch (e) { r = { error: e }; } pk.busy(false);
+      if (!r.error && r.data) return r.data; const msg = netErr(r.error) ? lost : (r.error && r.error.message) || 'Nothing was changed. Try again.'; if (netErr(r.error) && here()) await repoRefresh(pid); return { bad: msg }; };
+    const done = async (text, x) => { pk.stop(); await repoRefresh(pid); if (here()) pk.say(text, x); };
+    const undo = async (ids, shared) => { const r = await run('restore', ids); if (!here()) return; if (r.bad) return pk.say(r.bad, { label: 'Undo again', fn: () => undo(ids, shared), ms: 20000 });
+      await done(`${photoN(ids.length)} back in ${ids.length === 1 ? 'its place' : 'their places'}.` + (shared ? ` ${shared} had been shared with the vendors, and ${shared === 1 ? 'isn\'t' : 'aren\'t'} now: share ${shared === 1 ? 'it' : 'them'} again if you want to.` : '')); };
+    const DO = {
+      async mockup(ids) {
+        pk.busy(true); let L; try { L = await homeDrafts(pid); } catch (e) { pk.busy(false); return pk.err('Not added. Check you have signal, then try again.'); } pk.busy(false); drafts = L.length;
+        if (!L.length) return pk.err('This home has no unsent appraisal now, so there is no mockup to add to.');
+        const id = L.length === 1 ? L[0].id : await pk.ask({ title: `Add ${photoN(ids.length)} to which appraisal?`, options: L.map(r => ({ v: r.id, label: `${r.title || 'Appraisal'}, saved ${fmtDT(r.updated_at)}` })) }); if (!id) return;
+        pk.busy(true); const r = await abAddPhotos(id, ids); pk.busy(false); if (r.bad) return pk.err(r.bad);
+        await done(r.n ? `${photoN(r.n)} added to the mockup.` : `${ids.length === 1 ? 'That photo is' : 'Those photos are'} on the mockup already.`, PORTAL ? { label: 'Open the mockup', fn: () => { ABS_GO = 'absHomeH'; portalNav('appraisals/' + id + '/sections'); } } : {});
+      },
+      async room(ids) {
+        const docs = REPO_VIEW.docs.filter(d => ids.includes(d.id)), used = [...new Set(homePhotos(REPO_VIEW.docs).map(d => d.room).filter(Boolean))], now = docs.length && docs.every(d => (d.room || '') === (docs[0].room || '')) ? docs[0].room || '' : null;
+        const v = await pk.ask({ title: `Move ${photoN(ids.length)} to`, options: used.concat(REPO.ROOMS.filter(r => !used.includes(r))).map(r => ({ v: r, label: r, on: r === now })).concat([{ v: '', label: 'No room noted', on: now === '' }]) }); if (v == null) return;
+        const r = await run('room', ids, v); if (!here()) return; if (r.bad) return pk.err(r.bad);
+        // a Details form open on one of them: its room is the new one too, unless he had picked another there himself
+        docs.forEach(d => { const ed = REPO_VIEW.eds && REPO_VIEW.eds.get(d.id), s = ed && $('[data-re="room"]', ed); if (!s) return; if (s.value === (s.dataset.was ?? (d.room || ''))) s.innerHTML = roomOptions(v); s.dataset.was = v; });
+        await done(v ? `${photoN(ids.length)} moved to ${v}.` : `${photoN(ids.length)}: no room noted now.`, { ms: 5000 });
+      },
+      async share(ids) {
+        const L = REPO_VIEW.docs.filter(d => ids.includes(d.id) && !d.shared_at).map(d => d.id), n = L.length; if (!n) return pk.err(ids.length === 1 ? 'The vendors can see that one already.' : 'The vendors can see all of those already.');
+        if (!window.confirm(`Share ${photoN(n)} with the vendors? They can open ${n === 1 ? 'it' : 'them'} from their page. No email is sent.`)) return;
+        const r = await run('share', L); if (!here()) return; if (r.bad) return pk.err(r.bad);
+        await done(`${photoN(n)} shared. The vendors can open ${n === 1 ? 'it' : 'them'} from their page.`, { ms: 6000 });
+      },
+      async remove(ids) {
+        const r = await run('remove', ids); if (!here()) return; if (r.bad) return pk.err(r.bad);
+        await done(`${photoN(ids.length)} removed.${r.were_shared ? ` ${r.were_shared === 1 ? 'One' : r.were_shared} no longer shared with the vendors.` : ''}`, { label: 'Undo', fn: () => undo(ids, r.were_shared) });
+      }
+    };
+    const pk = DRAGORD.picker({ name: 'home', onStart: async () => { repoOne(); try { drafts = (await homeDrafts(pid)).length; } catch (_) { drafts = 0; } pk.paint(); }, onStop: () => { if (here()) repoOne(); },   // an open photo's panel goes while he ticks, and comes back after
+      actions: () => [drafts ? { key: 'mockup', label: 'Use on the mockup', primary: true } : null, { key: 'room', label: 'Move to a room' }, { key: 'share', label: 'Share with the vendors' }, { key: 'remove', label: 'Remove', danger: true }],
+      onAct: (k, ids) => DO[k](ids) });
+    return pk;
+  }
   async function repoRefresh(pid) {
     const box = document.getElementById('repoSaved'); if (!box || !REPO_VIEW || REPO_VIEW.pid !== pid) return;
-    try { const q = sb.from('property_documents').select('*'), { data, error } = await (REPO_VIEW.cids ? q.in('contact_id', REPO_VIEW.cids) : q.eq('property_id', pid)).order('created_at', { ascending: false }); if (error) return; REPO_VIEW.docs = data || []; }   // 063: everyone on a buyer's goal
+    // 080: never over a photo being dragged, or an order still on its way (what is read now would be the older one)
+    const later = () => { clearTimeout(repoRefresh.t); repoRefresh.t = setTimeout(() => repoRefresh(pid), 400); }, gen = REPO_ORD.gen; if (REPO_ORD.running || DRAGORD.dragging()) return later();
+    const view = REPO_VIEW;
+    let docs; try { const q = sb.from('property_documents').select('*'), { data, error } = await (view.cids ? q.in('contact_id', view.cids) : q.eq('property_id', pid)).order('created_at', { ascending: false }); if (error) return; docs = data || []; }   // 063: everyone on a buyer's goal
     catch (_) { return; }
-    box.innerHTML = repoSavedHTML(REPO_VIEW.docs, REPO_VIEW); repoThumbs();   // REPO_VIEW is this page's own here (its pid matched above, set by repoWire)
-    const fn =document.getElementById('ldRepoN'); if (fn) fn.textContent = String(REPO_VIEW.docs.filter(x => !x.archived_at).length);   // 063: the fold's count (a person's page has no strip)
+    // he may have moved on while this was read: another page's count, strip and pictures are never touched. The same place drawn
+    // afresh meanwhile is read again, under its own view
+    if (REPO_VIEW !== view || !box.isConnected) return REPO_VIEW !== view && REPO_VIEW && REPO_VIEW.pid === pid ? repoRefresh(pid) : undefined;
+    if (REPO_ORD.running || REPO_ORD.gen !== gen || DRAGORD.dragging()) return later();
+    view.docs = docs;
+    repoDraw();   // REPO_VIEW is this page's own here
+    const fn = document.getElementById('ldRepoN'); if (fn) fn.textContent = String(view.docs.filter(x => !x.archived_at).length);   // 063: the fold's count (a person's page has no strip)
     leadStripPaint();   // a lead's picture strip shows the same records
+    return true;
   }
   // 063: on a person's view a new file goes with REPO_VIEW.cid (the person to connect with first, on a buyer's goal); a document is
   // filed as a plain document
@@ -2081,7 +2348,8 @@ function lawyerForm(id, title, blurb) {
   // extra (063): the view's own extras: cid (a new file goes with this person), cids (the people whose files show), lead (a goal's
   // id and picked card picture: "Show on the card")
   function repoWire(pid, docs, extra) {
-    REPO_VIEW = Object.assign({ pid, docs }, extra || {});
+    REPO_VIEW = Object.assign({ pid, docs }, extra || {}); repoOrdNote('');
+    if (REPO_PK) REPO_PK.stop(); REPO_PK = REPO_VIEW.cid ? null : homePicker(pid);   // 080: a home's photos only (a person's files stay as rows)
     rqLoad().then(rqPaint); rqPump();
     $$('[data-repo-in]').forEach(inp => inp.addEventListener('change', () => { const files = Array.from(inp.files || []); inp.value = ''; if (files.length) repoFiles(files, inp.dataset.repoIn === 'shot' ? LEAD_SHOT : inp.dataset.repoIn === 'camera' ? ($('#repoKind').value || 'Photo') : $('#repoKind').value); }));
     const dz = $('#repoDrop');
@@ -2093,6 +2361,9 @@ function lawyerForm(id, title, blurb) {
     saved.addEventListener('click', async e => {
       const rs = e.target.closest('[data-rp-restore]');
       if (rs) { rs.disabled = true; try { await must(sb.rpc('agent_repo_archive', { p_id: rs.dataset.rpRestore, p_on: false })); toast('Restored'); } catch (_) { } return repoRefresh(pid); }
+      // 080: the dots on a photo's tile open its own panel; a tap on the picture opens it (never the end of a drag)
+      const more = e.target.closest('[data-ord-more]'); if (more) { REPO_VIEW.one = REPO_VIEW.one === more.dataset.ordMore ? null : more.dataset.ordMore; return repoOne(true); }
+      const pic = e.target.closest('#repoPhotos .ord-pic'); if (pic && !e.target.closest('button') && !(REPO_PK && REPO_PK.on) && !pressMoved(e)) return repoLook(pic.closest('[data-ord]').dataset.ord, $('[data-ord-more]', pic.closest('[data-ord]')));
       const card = e.target.closest('[data-doc]'); if (!card) return;
       const d = REPO_VIEW.docs.find(x => x.id === card.dataset.doc); if (!d) return;
       if (e.target.closest('[data-rp-open]')) return repoOpen(d);
@@ -2113,18 +2384,18 @@ function lawyerForm(id, title, blurb) {
           ${pk ? '' : `<div><label class="f">Room or area</label><select data-re="room">${roomOptions(d.room || '')}</select></div>`}</div>
           <label class="f">Note</label><input type="text" maxlength="1000" data-re="caption" value="${esc(d.caption || '')}">
           <div class="toolbar"><button class="btn primary" type="button" data-re-save>Save</button><button class="btn ghost" type="button" data-re-cancel>Cancel</button></div><div class="err" role="alert"></div>`;
-        ed.hidden = false;
+        ed.hidden = false; (REPO_VIEW.eds ||= new Map()).set(d.id, ed);
         $('[data-re-cancel]', ed).addEventListener('click', () => { ed.hidden = true; });
         $('[data-re-save]', ed).addEventListener('click', async () => {
-          const patch = {}; $$('[data-re]', ed).forEach(i => { const v = i.value.trim(); if (i.dataset.re === 'kind' && !v) return; if ((d[i.dataset.re] || '') !== v) patch[i.dataset.re] = v; });
+          const patch = {}; $$('[data-re]', ed).forEach(i => { const v = i.value.trim(); if (i.dataset.re === 'kind' && !v) return; if ((i.dataset.was ?? (d[i.dataset.re] || '')) !== v) patch[i.dataset.re] = v; });
           if (!Object.keys(patch).length) { ed.hidden = true; return; }
           const { error } = await sb.rpc('agent_repo_set', { p_id: d.id, p_patch: patch });
           if (error) { $('.err', ed).textContent = error.message; return; }
-          toast('Saved'); repoRefresh(pid);
+          ed.hidden = true; toast('Saved'); repoRefresh(pid);
         });
       }
     });
-    repoThumbs();
+    repoTiles();
   }
   async function repoExport() {
     const b = $('#repoExport'); if (b) b.disabled = true;
@@ -2566,9 +2837,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           ${c.where === 'signed_agreement' ? '' : `<label class="cr-ch"><input type="radio" name="crch_${esc(v.key)}" value="replace" data-cr-ch="${esc(v.key)}" ${ch === 'replace' ? 'checked' : ''}> Use the public record</label>`}</div>` : ''}
       </div>`; };
     const groups = CR_GROUPS.map(g => { const vs = vals.filter(v => v.group === g); return vs.length ? `<h4 class="cr-g">${esc(g)}</h4>${vs.map(row).join('')}` : ''; }).join('');
-    const down = (r.sources || []).filter(s => s.status === 'failed' || s.status === 'timeout');   // never "skipped" (not asked)
     // (15 Dec 2026) found the second way: what Tim typed beside the council's record, with the warning, right under the address
     const dccLine = r.finder === 'dcc' ? (r.info || []).find(i => /found by house number and street/.test(i)) : null;
+    // never "skipped" (not asked); and the regional address finder is left out when the warning above has already said it is not answering
+    const down = (r.sources || []).filter(s => (s.status === 'failed' || s.status === 'timeout') && !(dccLine && s.id === 'orc_locator'));
     const downNames = [...new Set(down.map(s => s.name.replace(/:.*$/, '').replace(/ \(.*\)$/, '')))];
     return shell(`<div class="cr-head"><h3>Found on public records</h3><span class="cr-flag">Not checked</span></div>
       <div class="cr-match"><span class="small">Rating unit</span><strong>${nt(r.unit_address || r.matched_address)}</strong><span class="small">${esc(r.council || '')}${r.valuation_ref ? ` · valuation <span class="cr-ref">${nt(r.valuation_ref)}</span>` : ''}${r.units_here > 1 ? ` · one of ${r.units_here} rating units here` : ''}</span>${r.unit_address && crNorm(r.unit_address) !== crNorm(r.matched_address) ? `<span class="small">The address finder matched ${nt(r.matched_address)}</span>` : ''}</div>
@@ -2821,6 +3093,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         done: async () => { const { error: e } = await sb.rpc('agent_copy_alert_seen', { p_id: x.id }); if (e) throw e; } })); } catch (_) { }
     // 062 SL2: the Sales library update run: a run failed, none finished in 10 days, or a month's count still differs from REINZ
     try { const { data: R, error } = await sb.rpc('agent_sales_runs'); if (!error && R) slrNeeds(R).forEach(n => needs.push(n)); } catch (_) { }
+    // the Dunedin market figures have fallen behind (the Saturday run brings them in): one line, gone as soon as a newer month is loaded
+    try { const mm = (await must(sb.from('market_months').select('area,month').order('month', { ascending: false }).limit(200))) || [], n = mktNeeds(mm, todayNZ()); if (n) needs.push(n); } catch (_) { }
     // 067: a home for sale on a draft appraisal has sold (never a sent one: a sent copy never changes)
     try { const { data: F, error } = await sb.rpc('agent_for_sale_needs'); if (!error && Array.isArray(F)) fsNeeds(F).forEach(n => needs.push(n)); } catch (_) { }
     // a party asked Tim to stop or withdraw: urgent, at the top
@@ -2840,17 +3114,32 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // a plan built: Tim is emailed once; later saves show here as the plan's newest save
     const aplans = aevs.some(e => e.kind === 'plan_built') ? await quiet(sb.from('appraisal_vendor_plans').select('chain_id,email,created_at,plan').is('superseded_at', null)) : [];
     const amails = await quiet(sb.from('appraisal_mail').select('id,snapshot_id,status').in('status', ['failed', 'sending', 'queued']));
-    const asnaps = aevs.length || amails.length ? await quiet(sb.from('appraisal_snapshots').select('id,appraisal_id,property_id,recipients').in('id', [...new Set(aevs.map(e => e.snapshot_id).concat(amails.map(m => m.snapshot_id)))])) : [];
+    // 092: the sharing emails to look at, the versions he has withdrawn, and anyone shared with who isn't in People yet (their record was
+    // in use at the time): put there now, without waiting
+    const smails = (await quiet(sb.from('appraisal_share_mail').select('id,snapshot_id,status,error,made_at').in('status', ['failed', 'sending', 'queued']))).filter(apMailStuck);
+    const wds = await quiet(sb.from('appraisal_withdrawals').select('chain_id,up_to_version')), isWd = s => wds.some(w => w.chain_id === s.chain_id && s.version <= w.up_to_version);
+    if ((await quiet(sb.from('named_shares').select('id').is('filed_at', null))).length) { try { const p = sb.rpc('agent_named_shares_file'); if (p && p.then) p.then(() => null, () => null); } catch (_) { } }
+    const asnaps = aevs.length || amails.length || smails.length ? await quiet(sb.from('appraisal_snapshots').select('id,appraisal_id,chain_id,version,property_id,recipients').in('id', [...new Set(aevs.map(e => e.snapshot_id).concat(amails.map(m => m.snapshot_id), smails.map(m => m.snapshot_id)))])) : [];
     const apOpenPage = aid => () => PORTAL ? portalNav('appraisals/' + aid) : viewAppraisalView(aid, false);
     aevs.forEach(e => { const s = asnaps.find(x => x.id === e.snapshot_id); if (!s) return; const pr = props.find(p => p.id === s.property_id);
       if (e.kind === 'opened') { const g = aVisits[e.chain_id + '|' + e.actor] || [e]; if (g[0] !== e) return;   // the newest visit stands for the group
         const n = +((e.detail || {}).visit) || 1, again = g.length > 1 || n > 1;
-        needs.push({ what: (apWho(s, e.actor) || 'A vendor') + ' ' + (again ? 'opened the appraisal again' : AP_EV.opened), where: (pr && pr.address) || 'Appraisal',
+        needs.push({ what: (apEvWho(s, e) || 'A vendor') + ' ' + (again ? 'opened the appraisal again' : AP_EV.opened), where: (pr && pr.address) || 'Appraisal',
           sub: g.length > 1 ? `${g.length} visits since you last looked, latest ${fmtDT(e.at)}` : again ? `Visit ${n}, ${fmtDT(e.at)}` : 'Their appraisal, ' + fmtDT(e.at), apEvent: e.id, apVisits: g.map(x => x.id),
           go: apOpenPage(s.appraisal_id), done: async () => { await must(sb.rpc('agent_appraisal_events_seen', { p_ids: g.map(x => x.id) })); } });
         return; }
+      // 098: a seller changed answers he already had: one line for each person, naming the questions and never the answers
+      if (e.kind === 'answer_changed') { const g = aevs.filter(x => x.kind === e.kind && x.chain_id === e.chain_id && x.actor === e.actor); if (g[0] !== e) return;
+        const qs = [...new Set(g.map(x => String((x.detail || {}).question || '')).filter(Boolean))];
+        needs.push({ what: (apWho(s, e.actor) || 'A seller') + ' changed ' + (qs.length > 1 ? qs.length + ' answers' : 'an answer'), where: (pr && pr.address) || 'Appraisal', sub: `${qs.join(' ')}${qs.length ? ' ' : ''}What they say now is on the appraisal, ${fmtDT(e.at)}`, apEvent: e.id,
+          go: apOpenPage(s.appraisal_id), done: async () => { await must(sb.rpc('agent_appraisal_events_seen', { p_ids: g.map(x => x.id) })); } });
+        return; }
+      if (e.kind === 'change_asked') { const x = e.detail || {}, t = String(x.text || '').replace(/\s+/g, ' ').trim();   // 092
+        needs.push({ what: `${x.name || 'A person it is shared with'} asked for changes`, where: (pr && pr.address) || 'Appraisal', sub: `"${t.length > 160 ? t.slice(0, 157) + '...' : t}" ${fmtDT(e.at)}`, hot: true, apEvent: e.id, go: apOpenPage(s.appraisal_id),
+          goes: [{ label: 'Make an updated version', go: b => apNewVersion({ id: s.appraisal_id }, b) }, { label: 'Reply by email', go: () => { location.href = apReplyUrl(e, { address: pr && pr.address }); } }],
+          done: async () => { await must(sb.rpc('agent_appraisal_events_seen', { p_ids: [e.id] })); } }); return; }
       const cur = e.kind === 'plan_built' ? aplans.find(p => p.chain_id === e.chain_id && p.email === e.actor) : null;
-      needs.push({ what: (apWho(s, e.actor) || 'A vendor') + ' ' + (AP_EV[e.kind] || e.kind) + (e.kind === 'update_asked' && pr && pr.address ? ': ' + pr.address : ''), where: (pr && pr.address) || 'Appraisal', sub: cur && cur.created_at > e.at ? `Plan last changed ${fmtDT(cur.created_at)}${(cur.plan || {}).total != null ? ', ' + money(+cur.plan.total) + ' incl. GST' : ''}` : 'Their appraisal, ' + fmtDT(e.at), hot: e.kind === 'proceeded', apEvent: e.id,
+      needs.push({ what: (apEvWho(s, e) || 'A vendor') + ' ' + apEvDid(s, e) + (e.kind === 'update_asked' && pr && pr.address ? ': ' + pr.address : ''), where: (pr && pr.address) || 'Appraisal', sub: cur && cur.created_at > e.at ? `Plan last changed ${fmtDT(cur.created_at)}${(cur.plan || {}).total != null ? ', ' + money(+cur.plan.total) + ' incl. GST' : ''}` : 'Their appraisal, ' + fmtDT(e.at), hot: e.kind === 'proceeded', apEvent: e.id,
         go: apOpenPage(s.appraisal_id), done: async () => { await must(sb.rpc('agent_appraisal_events_seen', { p_ids: [e.id] })); } }); });
     // 050: a vendor finished Your priorities (until Tim ticks it Done); the portal takes no action toward them
     // 051: any batch of vendors' document opens now due goes to Tim by email (asked only when there is one; fire and forget)
@@ -2869,11 +3158,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const expDone = allSnaps.length ? new Set((await quiet(sb.from('appraisal_events').select('snapshot_id').eq('kind', 'expiry_done'))).map(e => e.snapshot_id)) : new Set();
     const NOT_LISTED = ['appraisal', 'questionnaire', 'plan', 'accepted', 'agreement'];
     Object.values(allSnaps.reduce((m, s) => { if (!m[s.chain_id] || m[s.chain_id].version < s.version) m[s.chain_id] = s; return m; }, {})).forEach(s => {
-      const pr = props.find(p => p.id === s.property_id); if (!pr || !NOT_LISTED.includes(pr.stage) || !s.sealed_at || expDone.has(s.id)) return;
+      const pr = props.find(p => p.id === s.property_id); if (!pr || !NOT_LISTED.includes(pr.stage) || !s.sealed_at || expDone.has(s.id) || isWd(s)) return;
       const ex = apEndsAt(s), vd = apValidDay(s); if (AP_NOW() < Math.max(ex.getTime() - 14 * 864e5, (new Date(s.sealed_at).getTime() + ex.getTime()) / 2)) return;
       needs.push({ what: `Appraisal for ${pr.address || 'a property'} ${AP_NOW() >= ex.getTime() ? 'expired' : 'expires'} ${vd ? apValidWords(vd) : apDay(ex)}`, where: pr.address || 'Appraisal', sub: vd ? 'Its price estimate is out of date after that day. Send an updated version.' : 'Its price estimate is three months old then. Send an updated version.', apExpiry: s.id, go: apOpenPage(s.appraisal_id),
         done: async () => { await must(sb.rpc('agent_appraisal_expiry_done', { p_snapshot: s.id })); } }); });
-    amails.forEach(m => { const s = asnaps.find(x => x.id === m.snapshot_id); if (!s) return; const pr = props.find(p => p.id === s.property_id);
+    smails.forEach(m => { const s = asnaps.find(x => x.id === m.snapshot_id); if (!s) return; const pr = props.find(p => p.id === s.property_id);   // 092
+      needs.push({ what: m.status === 'sending' ? 'An email about sharing may have gone: check it' : 'An email about sharing didn\'t go', where: (pr && pr.address) || 'Appraisal', sub: 'Send it again from the appraisal', hot: true, go: apOpenPage(s.appraisal_id) }); });
+    amails.forEach(m => { const s = asnaps.find(x => x.id === m.snapshot_id); if (!s || isWd(s)) return; const pr = props.find(p => p.id === s.property_id);
       needs.push({ what: m.status === 'sending' ? 'An appraisal email may have gone: check it' : 'An appraisal email didn\'t go', where: (pr && pr.address) || 'Appraisal', sub: 'The appraisal is sent; the email needs you', hot: true, go: apOpenPage(s.appraisal_id) }); });
     // offers from the form that Tim hasn't opened yet (offers phase 1)
     const fresh = await safe(sb.from('property_offers').select('id,property_id,amount,received_at,related_party,source,suspected_spam').is('read_at', null).order('received_at', { ascending: false }));
@@ -2929,7 +3220,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       LS.filter(l => l.status === 'open' && !l.became_file_at && leadDue(l)).forEach(l => needs.push({
       what: l.step.title, where: leadPlace(l), sub: 'Lead, ' + (nzDayOf(l.step.due_at) < nzDayOf(Date.now()) ? 'was due ' : 'due ') + shortDay(l.step.due_at), leadStep: l.id,
       go: () => portalNav('leads/' + l.id), done: async () => { await must(sb.rpc('agent_lead_step', { p_id: l.id, p: { done: true } })); } }));
-      (await capNeeds()).forEach(n => needs.push(n)); }   // 060: kept quick captures that need his tap (they live on this phone)
+      (await capNeeds()).forEach(n => needs.push(n));   // 060: kept quick captures that need his tap (they live on this phone)
+      const dn = dblNeed(((await dblList()) || {}).pairs || []); if (dn) needs.push(dn); }   // 097: possible doubles, one line, only while there are some
     return { props, rows, pls: pls.filter(p => p.status !== 'closed'), needs };
   }
 
@@ -3022,8 +3314,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!el || !okId(pid)) return;
     let T = null; try { const { data, error } = await sb.rpc('agent_timeline_get', { p_property: pid }); if (!error && data) T = data; } catch (_) { }
     if (!el.isConnected) return;
-    if (!T) { el.innerHTML = '<h3>Timeline</h3><p class="small" style="margin:0">No timeline yet. One starts by itself when this place is a lead, an appraisal or a property file.</p>'; return; }
+    if (!T) { const cf = $('#pf-cp .pfold-f'); if (cf) cf.textContent = 'No timeline yet'; el.innerHTML = '<h3>Timeline</h3><p class="small" style="margin:0">No timeline yet. One starts by itself when this place is a lead, an appraisal or a property file.</p>'; return; }
     el.innerHTML = tlCardHTML(T, pid, el.dataset.tlcompact === '1', el.dataset.tlbar === '1'); barSet(pid, T);
+    { const cf = $('#pf-cp .pfold-f'), t = T.timeline; if (cf) cf.textContent = [t.target_kind !== 'none' && t.target_date ? tlTargetWords(t) : 'No date yet', t.campaign_shared_at ? 'shared with them' : ''].filter(Boolean).join(' · '); }   // 098
     $$('[data-tlshow]', el).forEach(b => b.addEventListener('click', () => tlShowGo(pid, b)));
     const f = el.closest('.pfold'); if (f) { const ff = f.querySelector(':scope > summary .pfold-f'); if (ff) ff.textContent = `Stage ${T.timeline.stage} of 9: ${TLC.name(+T.timeline.stage)}${T.suggestion ? ' · a move to confirm' : ''}`; }
     tlSugWire(el, T, m => { toast(m); return tlMount(el, pid); });
@@ -3203,6 +3496,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       TLV.fileNote = !!r.file; await tlRefresh(`All back as it was, at ${TLC.name(+r.stage)}.`, r.file ? '#tlFileNote a' : null); }));
   }
   const tlTpl = key => (TLV && TLV.tpls || []).find(g => g.key === key) || null;
+  // templates just put on, and how many steps went in: says how many didn't because they were there already (098 timeline_segment_steps), or ''.
+  // An archived one isn't put on, so its steps aren't counted
+  const tlHere = (tpls, put) => { const all = tpls.reduce((n, g) => n + ((g && !g.archived_at && g.steps) || []).length, 0), k = all - (+put || 0);
+    return k > 0 ? ` ${k} of its ${all} steps ${k === 1 ? 'was here already, ticked or changed, so it stays as it is.' : 'were here already, ticked or changed, so they stay as they are.'}` : ''; };
   const tlLengths = () => { const w = tlTpl(TLV.T.timeline.template_key); return (w && w.lengths) || {}; };
   // the running method's finish day when it falls outside Campaign (a deadline, auction, tender or timed sale): after its end, before its
   // start, or Campaign has no end at all. { fd, kind: 'after' | 'before' | 'noend', start, end }, or null when it sits inside. Once the
@@ -3245,7 +3542,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${ro ? tlAtHTML(T) : tlFellHTML(T) + tlRoadHTML(T) + tlSugHTML(T) + tlSchedHTML(T) + '<span class="tl-sr" id="tlLive" role="status"></span>'}
       <section class="card tight tl-gcard" id="tlGantt">
         <div class="tl-ghead"><h2>Their date</h2><span class="small" id="tlTarget">${esc(tlTargetWords(tl))}</span></div>
-        ${ro ? '' : `<div class="toolbar tl-gbtns"><button class="btn ghost" type="button" data-tlplan>Plan from a date</button><button class="btn ghost" type="button" data-tltpl>Templates</button></div>
+        ${ro ? '' : `<div class="toolbar tl-gbtns"><button class="btn ghost" type="button" data-tlplan>Plan from a date</button><button class="btn ghost" type="button" data-tltpl>Templates</button>${PORTAL ? plink(`properties/${pid}/campaign`, 'Your campaign', 'btn ghost') : ''}</div>
         <div class="chip-row tl-gtools" role="radiogroup" aria-label="When you drag a bar"><label class="chip"><input type="radio" name="tlFollow" value="1"${TLV.follow ? ' checked' : ''}>Later bars move with it</label><label class="chip"><input type="radio" name="tlFollow" value="0"${TLV.follow ? '' : ' checked'}>Move this bar only</label><button class="btn ghost" type="button" id="tlUndo"${TLV.undo.length ? '' : ' disabled'}>Undo</button></div>`}
         <div id="tlG">${tlGanttHTML(T, !ro)}</div>
         <p class="small tl-over${ov ? ' bad' : ''}" id="tlOver" role="status">${ov ? `${ov} day${ov === 1 ? '' : 's'} past their date. Shorten a stage or move it earlier.` : ''}</p>
@@ -3319,13 +3616,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // not put it all back: the two "Confirmed" ticks, the template steps' days (after the home has left Campaign they no longer sit on its
   // end), the running method (its proposed finish follows Campaign's end), and when the home got to its stage (after a move: refused).
   // A drag made while another was still saving started from dates already out of date, so nothing is offered then
+  // what Undo puts back: these stages exactly as they are now, with their template steps' days and the running method
+  const tlBefore = (T, ch) => { const run = TLC.method(T); return ch.map(c => { const r = TLC.row(T, c.stage); return Object.assign({ stage: c.stage, starts_on: r.starts_on || null, ends_on: r.ends_on || null, shift: c.shift ? -c.shift : 0,
+    start_confirmed: !!r.start_confirmed, end_confirmed: !!r.end_confirmed, stage_at: T.timeline.stage_at,
+    steps: (T.steps || []).filter(x => +x.stage === +c.stage && x.tpl_day != null && !x.edited && !x.done_at).map(x => ({ id: x.id, on_date: x.on_date || null })) },
+    +c.stage === 5 && run ? { method: { id: run.id, starts_on: run.starts_on || null, finish_at: run.finish_at || null } } : {}); }); };
   async function tlApplyDrag(ch) {
     if (!ch || !ch.length) { const g = $('#tlG'); if (g) { g.innerHTML = tlGanttHTML(TLV.T, true); tlPageWireGantt(); } return; }
-    const run = TLC.method(TLV.T), list = TLV.undo, alone = !TL_SAVING && !TLV.stale;
-    const before = ch.map(c => { const r = TLC.row(TLV.T, c.stage); return Object.assign({ stage: c.stage, starts_on: r.starts_on || null, ends_on: r.ends_on || null, shift: c.shift ? -c.shift : 0,
-      start_confirmed: !!r.start_confirmed, end_confirmed: !!r.end_confirmed, stage_at: TLV.T.timeline.stage_at,
-      steps: (TLV.T.steps || []).filter(x => +x.stage === +c.stage && x.tpl_day != null && !x.edited && !x.done_at).map(x => ({ id: x.id, on_date: x.on_date || null })) },
-      +c.stage === 5 && run ? { method: { id: run.id, starts_on: run.starts_on || null, finish_at: run.finish_at || null } } : {}); });
+    const list = TLV.undo, alone = !TL_SAVING && !TLV.stale, before = tlBefore(TLV.T, ch);
     if (!(await tlDates(ch.map(c => ({ stage: c.stage, starts_on: c.starts_on || null, ends_on: c.ends_on || null, shift: c.shift || 0 }))))) return;
     if (!TLV || TLV.undo !== list) return;   // another change was made while this one was saving
     if (!alone) return tlUndoOff();
@@ -3479,7 +3777,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $$('[data-segoff]', d).forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; return; }
         const r = await tlCall(b, 'agent_timeline_segment', { p_timeline: tid, p_key: b.dataset.segoff, p_on: false }); if (r) tlRefresh(`Removed, with ${+(r.steps || 0)} of its steps. Your own and ticked steps stay.`); }));
       const sg = d.querySelector('#tlSegGo'); if (sg) sg.addEventListener('click', async () => { const k = d.querySelector('#tlSegAdd').value;
-        const r = await tlCall(sg, 'agent_timeline_segment', { p_timeline: tid, p_key: k, p_on: true }); if (r) tlRefresh(`Added, with ${+(r.steps || 0)} steps.`); });
+        const r = await tlCall(sg, 'agent_timeline_segment', { p_timeline: tid, p_key: k, p_on: true }); if (r) tlRefresh(`Added, with ${+(r.steps || 0)} steps.${tlHere([tlTpl(k)], r.steps)}`); });
       const cg = d.querySelector('#tlClearGo'); cg.addEventListener('click', async () => { if (cg.dataset.sure !== '1') { cg.dataset.sure = '1'; cg.textContent = 'Tap again to clear them'; return; }
         const r = await tlCall(cg, 'agent_timeline_clear_steps', { p_timeline: tid }); if (r) tlRefresh(`Cleared ${+(r.steps || 0)} template steps. Yours stay.`); });
     });
@@ -3517,11 +3815,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $$('input[name="tpK"], #tpDate, #tpTpl', d).forEach(x => x.addEventListener('change', () => calc(d))); d.querySelector('#tpDate').addEventListener('input', () => calc(d)); calc(d);
       const go = d.querySelector('#tpGo'); go.addEventListener('click', async () => { calc(d);
         if (st.kind !== 'none' && !TLC.ok(st.date)) return atBtn(go, 'Pick their date.', 'err');
-        if (st.key !== 'keep' && st.key !== tl.template_key) { if (!(await tlCall(go, 'agent_timeline_whole', { p_timeline: tl.id, p_key: st.key }, 'Applying...'))) return; }
+        let here = ''; if (st.key !== 'keep' && st.key !== tl.template_key) { const w = await tlCall(go, 'agent_timeline_whole', { p_timeline: tl.id, p_key: st.key }, 'Applying...'); if (!w) return;
+          here = tlHere(((tlTpl(st.key) || {}).parts || []).filter(k => !(tl.segments || []).includes(k)).map(tlTpl), w.steps); }
+        // Apply tapped on the one already on: a home back on the market gets the steps this campaign hasn't got (none otherwise)
+        else if (key && st.key === key) { let n = 0; for (const k of ((tlTpl(key) || {}).parts || []).filter(x => (tl.segments || []).includes(x) && !(tlTpl(x) || { archived_at: 1 }).archived_at)) {
+            const w = await tlCall(go, 'agent_timeline_segment', { p_timeline: tl.id, p_key: k, p_on: true }, 'Applying...'); if (!w) return; n += +w.steps || 0; }
+          if (n) here = ` ${TL_NTH(n, 'step')} added for this campaign.`; }
         go.disabled = true; let r; try { r = await sb.rpc('agent_timeline_dates', { p_timeline: tl.id, p_stages: rows, p_target: { kind: st.kind, date: st.kind === 'none' ? null : st.date, open_ended: st.kind === 'none' } }); } catch (e) { r = { error: e }; } go.disabled = false;
         if (!r.error || netErr(r.error)) tlUndoOff(true);
         if (r.error) return atBtn(go, tlErr(r.error), 'err');
-        tlSheetClose(); tlRefresh(st.kind === 'none' ? 'Set to no date yet.' : 'Planned back from their date.'); });
+        tlSheetClose(); tlRefresh((st.kind === 'none' ? 'Set to no date yet.' : 'Planned back from their date.') + here); });
     });
   }
   /* screen 7: no sale by the finish date: the next method, straight away or after a pause */
@@ -3549,7 +3852,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       return `<details class="card tight tl-tpl" data-tpl="${esc(g.key)}" data-kind="${g.kind}"><summary><strong>${esc(g.name)}</strong> <span class="small">${esc(g.blurb || '')}</span>${g.archived_at ? ' <span class="pill">Archived</span>' : ''}</summary>
         <label class="f" for="tn-${esc(g.key)}">Name</label><input type="text" id="tn-${esc(g.key)}" data-tn maxlength="80" value="${esc(g.name)}">
         <label class="f" for="tb-${esc(g.key)}">What it is <span class="opt">(a line)</span></label><input type="text" id="tb-${esc(g.key)}" data-tb maxlength="200" value="${esc(g.blurb || '')}">
-        ${g.kind === 'segment' ? `<h3>Steps</h3><p class="small" style="margin:0">Day: days from the stage's start (or end); minus is before it. Empty: no date. Negotiate's steps never have a date.</p><ol class="tl-trows">${(g.steps || []).map(s => stepRow(s, rowN++)).join('')}</ol><button class="btn ghost" type="button" data-tradd>Add a step</button>
+        ${g.kind === 'segment' ? `<label class="f" for="tpt-${esc(g.key)}">Offered in Your campaign under</label><select id="tpt-${esc(g.key)}" data-tpart><option value="">Not offered there</option>${CPN.PARTS.map(x => `<option value="${x.key}"${g.part === x.key ? ' selected' : ''}>${x.name}</option>`).join('')}</select><h3>Steps</h3><p class="small" style="margin:0">Day: days from the stage's start (or end); minus is before it. Empty: no date. Negotiate's steps never have a date.</p><ol class="tl-trows">${(g.steps || []).map(s => stepRow(s, rowN++)).join('')}</ol><button class="btn ghost" type="button" data-tradd>Add a step</button>
           ${segStages.length ? `<h3>Length</h3><div class="row2 stack">${segStages.map(n => lenIn(g, n)).join('')}</div>` : ''}
           ${(g.stages || []).includes(5) || (g.steps || []).some(s => +s.stage === 5) ? `<h3>Sale method</h3><div class="row2 stack"><div><label class="f" for="tm-${esc(g.key)}">Method</label><select id="tm-${esc(g.key)}" data-tm><option value="">None</option>${Object.entries(TLC.METHODS).map(([k, x]) => `<option value="${k}"${mm.method === k ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
             <div><label class="f" for="tmd-${esc(g.key)}">Finish: days from the campaign's end</label><input type="number" id="tmd-${esc(g.key)}" data-tmd step="1" inputmode="numeric" value="${mm.day != null ? +mm.day : 0}"></div><div><label class="f" for="tmt-${esc(g.key)}">Finish time</label><input type="time" id="tmt-${esc(g.key)}" data-tmt value="${esc(mm.time || '16:00')}"></div></div><p class="small" style="margin:4px 0 0">A priced sale or one by negotiation has no finish date.</p>` : ''}`
@@ -3581,7 +3884,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (t.closest('[data-trrm]')) { t.closest('[data-trow]').remove(); JDIRTY = true; } });
       f.querySelector('[data-tsave]').addEventListener('click', async e => { const b = e.currentTarget, p = collect(f); if (!p.name) return atBtn(b, 'Give it a name.', 'err');
         if (f.dataset.kind === 'whole' && !p.parts.length) return atBtn(b, 'Choose at least one segment.', 'err');
-        if (await tlCall(b, 'agent_timeline_template_save', { p_key: f.dataset.tpl, p }, 'Saving...')) { JDIRTY = false; atBtn(b, 'Saved. It is used the next time you apply it.', 'ok'); } });
+        const g = L.find(x => x.key === f.dataset.tpl), pt = f.querySelector('[data-tpart]'), ok = await tlCall(b, 'agent_timeline_template_save', { p_key: f.dataset.tpl, p }, 'Saving...');
+        if (ok && pt && (pt.value || null) !== (g.part || null)) { if (!(await tlCall(b, 'agent_timeline_template_part', { p_key: g.key, p_part: pt.value || null }, 'Saving...'))) return; g.part = pt.value || null; }
+        if (ok) { JDIRTY = false; atBtn(b, 'Saved. It is used the next time you apply it.', 'ok'); } });
       f.querySelector('[data-tarch]').addEventListener('click', async e => { const b = e.currentTarget, on = b.dataset.tarch === '1';
         if (await tlCall(b, 'agent_timeline_template_archive', { p_key: f.dataset.tpl, p_on: on })) { toast(on ? 'Archived. It is off the list on every timeline.' : 'Back on your list.'); viewTimelineTemplates(); } });
     });
@@ -3702,14 +4007,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="bd-note" data-bdnote="buyer:${id}" role="status"></div></li>`;
   }
   function buyDraw(focus) {
-    const V = BUY.cur; if (!V || !V.host.isConnected) return; const pid = V.pid, r = V.r = buyRead(pid) || BUYD.recNew(pid), d = V.d = BUYD.doc(r), p = d.plan, s = r.server || {}, pr = V.present, f = buyFacts(d), y = V.o.over ? V.host.parentElement.scrollTop : window.scrollY;
+    const V = BUY.cur; if (!V || !V.host.isConnected) return; const pid = V.pid, r = V.r = buyRead(pid) || BUYD.recNew(pid), d = V.d = BUYD.doc(r), p = d.plan, s = r.server || {}, pr = V.present, f = buyFacts(d), W = V.o.over ? V.o.scroll || V.host.parentElement : null, y = W ? W.scrollTop : window.scrollY;
     // redrawn while he types (a clash has come up): the cursor stays in the same field, at the same place on the screen
     const was = !focus && buyTyping(V) && document.activeElement.id ? { id: document.activeElement.id, top: document.activeElement.getBoundingClientRect().top, a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd, v: document.activeElement.value } : null;
     const step = (k, n, title, html) => `<details class="pfold bd-step" id="bd-${k}" data-bdstep="${k}"${V.open.has(k) ? ' open' : ''}><summary><span class="bd-n" aria-hidden="true">${n}</span><span class="pfold-t">${title}</span><small class="pfold-f" data-bdfact="${k}">${esc(f[k])}</small></summary><div class="pfold-b">${html}</div></details>`;
     const sum = (r.sug && r.sug.sum) || {}, people = s.people || [], who = V.who || '', word = (d.words.find(w => (w.person || '') === who) || {}).text || '', ans = s.answers || [], val = v => Array.isArray(v) ? v.join(', ') : typeof v === 'object' && v ? JSON.stringify(v) : String(v == null ? '' : v);
     const qa = L => `<dl class="bd-qa">${L.map(a => `<div><dt>${esc(a.text)}${a.who ? ` <span class="small">${esc(a.who)}</span>` : ''}</dt><dd translate="no">${esc(val(a.value))}</dd></div>`).join('')}</dl>`, story = ans.filter(a => a.grp === 'story'), ideal = ans.filter(a => a.grp !== 'story');
     const mirror = BUYD.mirrorOf(d), others = d.buyers.filter(b => b.kind !== 'mirror'), chosen = d.buyers.filter(b => b.chosen), full = others.length >= BUYD.MAX, sugN = (r.sug && r.sug.buyers || []).filter(x => others.some(b => b.id === x && !b.chosen)).length;
-    const visitLink = s.visit && PORTAL && !V.o.over ? plink(`properties/${pid}/first-visit/${s.visit}/buyers`, 'Change these on the first visit', 'btn link') : '';
+    const visitLink = s.visit && PORTAL && !V.o.over && !V.o.inline ? plink(`properties/${pid}/first-visit/${s.visit}/buyers`, 'Change these on the first visit', 'btn link') : '';
     const clash = r.stale ? `<div class="card warnc tight" id="bdClash"><h2>Changed on another device</h2><p>This plan was saved somewhere else after you opened it here, so your changes haven't been saved over it. They are still here, on this device.</p><p class="small">What you changed here: ${esc(buyMine(r, pr).join(', ') || 'nothing')}.</p><div id="bdBothBox">${buyClashes(r, pr)}</div><div class="toolbar"><button class="btn primary" type="button" data-bda="mine">Keep my changes as well</button><button class="btn ghost" type="button" data-bda="theirs">Use the other device's</button></div></div>` : '';
     const wclash = Object.keys(r.words).filter(k => r.words[k].other !== undefined).map(k => r.words[k].gone ? `<div class="card warnc tight" data-bdwclash="${esc(k)}"><p>These words were for someone who isn't on this property file any more, so they can't be saved as theirs:</p><blockquote class="bd-quote" translate="no">${esc(r.words[k].v || '(nothing)')}</blockquote><div class="toolbar"><button class="btn primary" type="button" data-bda="wmine" data-k="${esc(k)}">Keep them as the home's</button><button class="btn ghost" type="button" data-bda="wtheirs" data-k="${esc(k)}">Let them go</button></div></div>` : `<div class="card warnc tight" data-bdwclash="${esc(k)}"><p>Their words were changed on another device to:</p><blockquote class="bd-quote" translate="no">${esc(r.words[k].other || '(nothing)')}</blockquote><p>Yours here:</p><blockquote class="bd-quote" translate="no">${esc(r.words[k].v || '(nothing)')}</blockquote><div class="toolbar"><button class="btn primary" type="button" data-bda="wmine" data-k="${esc(k)}">Keep mine</button><button class="btn ghost" type="button" data-bda="wtheirs" data-k="${esc(k)}">Use the other</button></div></div>`).join('');
     const spaces = BUYD.spaces(s.rooms, r.facts, p.spaces, []), fill = (r.sug && r.sug.fill) || {};
@@ -3717,10 +4022,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       return `<details class="bd-do" data-bddo="${esc(b.id)}"${V.open.has('do:' + b.id) || chosen.length === 1 ? ' open' : ''}><summary><strong translate="no">${esc(nm)}</strong> <span class="small">${done ? done + ' written' : 'none yet'}</span></summary>${left.length && !pr ? `<button class="btn ghost" type="button" data-bda="fillall" data-id="${esc(b.id)}">Use all ${left.length} suggested</button>` : ''}
         ${L.map((x, i) => { const u = (b.uses || []).find(z => z.space.toLowerCase() === x.toLowerCase()), g = !pr && left.find(z => z.space.toLowerCase() === x.toLowerCase()); return `<label class="f" for="bdU${esc(b.id.slice(0, 8))}${i}">${esc(x)}<span class="ord-vh"> for ${esc(nm)}</span></label><textarea id="bdU${esc(b.id.slice(0, 8))}${i}" class="bd-grow" rows="1" maxlength="${BUYD.LIMITS.use}" data-bduse="${esc(x)}" data-id="${esc(b.id)}">${esc(u ? u.use : '')}</textarea>${g ? `<div class="bd-sug"><p>${esc(g.use)}</p><button class="btn link" type="button" data-bda="fill" data-id="${esc(b.id)}" data-space="${esc(g.space)}" aria-label="Use the suggestion for ${esc(x)}">Use this</button></div>` : ''}`; }).join('')}</details>`; };
     const ranked = buyRanked(d);
-    V.host.innerHTML = `${pr ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}
+    const head = V.o.inline ? '<h2 tabindex="-1" id="bdH1">Buyers</h2>' : `${pr ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}
       <div class="bd-top"><h1 tabindex="-1" id="bdH1">Buyer development</h1>${V.o.over ? '<button class="btn primary" type="button" data-bda="close" id="bdClose">Done</button>' : ''}</div>
-      <p class="lede" translate="no">${esc(s.address || '')}</p>
-      <div class="bd-bar no-print"><span id="bdState" class="bd-state" role="status" aria-live="polite"></span><button class="btn link" type="button" id="bdRetry" data-bda="retry" hidden>Try again</button><button class="btn ghost" type="button" data-bda="present" id="bdPresent" aria-pressed="${pr}">${pr ? 'Back to my view' : 'Show it to the seller'}</button></div>
+      <p class="lede" translate="no">${esc(s.address || '')}</p>`;
+    V.host.innerHTML = `${head}
+      <div class="bd-bar no-print"><span id="bdState" class="bd-state" role="status" aria-live="polite"></span><button class="btn link" type="button" id="bdRetry" data-bda="retry" hidden>Try again</button>${V.o.inline ? '' : `<button class="btn ghost" type="button" data-bda="present" id="bdPresent" aria-pressed="${pr}">${pr ? 'Back to my view' : 'Show it to the seller'}</button>`}</div>
       ${clash}${wclash}
       <div class="pfolds bd-steps">
       ${step('why', 1, 'Why we do this', `<h2 class="bd-story-h">${esc(BUYD.STORY_TITLE)}</h2><p id="bdStory">${esc(BUYD.STORY)}</p><p class="small" id="bdStoryNote">${esc(BUYD.STORY_NOTE)}</p>`)}
@@ -3746,10 +4052,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${step('camp', 8, 'For the campaign', `${!pr && !BUY_LISTS.some(([k]) => (sum[k] || []).length) ? '<p class="small">"Draft from the above" in the summary fills these too.</p>' : ''}${BUY_LISTS.map(([k, l, h]) => buyArea('bdL' + k, l, V.raw[k] != null ? V.raw[k] : p[k].join('\n'), { rows: 3, max: 6000, attr: `data-bdl="${k}"`, note: k, opt: `(${h.charAt(0).toLowerCase() + h.slice(1)})` }) + (!pr && (sum[k] || []).length ? buySug(k, l, sum[k]) : '')).join('')}`)}
       </div>`;
     V.drawn = true; buyPaint();
-    if (V.o.over) V.host.parentElement.scrollTop = y; else window.scrollTo(0, y);
+    if (W) W.scrollTop = y; else window.scrollTo(0, y);
     if (was) { const e = document.getElementById(was.id); if (e && V.host.contains(e) && e.getClientRects().length) { const flat1 = x => String(x || '').replace(/\s+/g, ' ').trim(); if (was.id === 'bdSpace' || flat1(e.value) === flat1(was.v)) e.value = was.v;   // half a word, or the space after one
       e.focus({ preventScroll: true }); try { if (was.a != null) e.setSelectionRange(was.a, was.b); } catch (_) { }
-      const by = e.getBoundingClientRect().top - was.top; if (V.o.over) V.host.parentElement.scrollTop += by; else window.scrollBy(0, by); if (V.host.querySelector('#bdClash, [data-bdwclash]')) toastOnly('There\'s something to settle at the top of this page, when you\'re ready.'); } }
+      const by = e.getBoundingClientRect().top - was.top; if (W) W.scrollTop += by; else window.scrollBy(0, by); if (V.host.querySelector('#bdClash, [data-bdwclash]')) toastOnly('There\'s something to settle at the top of this page, when you\'re ready.'); } }
     const order = (box, set) => { if (box && box.children.length > 1) DRAGORD.attach(box, { item: '[data-ord]', onPreview: els => els.forEach((e, i) => { const n = e.querySelector('.ord-n'); if (n) n.textContent = i + 1; }), onOrder: ids => { buyEdit(pid, set(ids)); buyDraw(); } }); };
     order(V.host.querySelector('#bdCards'), ids => x => ids.forEach((id, i) => BUYD.setBuyer(x, id, { position: i }))); order(V.host.querySelector('#bdPrem'), ids => x => ids.forEach((id, i) => BUYD.setBuyer(x, id, { premium: i + 1 })));
     if (focus) { const e = V.host.querySelector(focus); if (e && !e.disabled) e.focus({ preventScroll: true }); }
@@ -3758,7 +4064,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const BUY_PARTS = { summary: 'the summary', headline: 'the headline', ad_line: 'the ad line', vision: 'the shared vision', shots: 'the shot list', tips: 'the tips', targets: 'who to target', spaces: 'the spaces', private_note: 'your private note' };
   // what both devices changed: his would replace the other's, so it is named here with the other's words, before he chooses
   function buyClashes(r, pr) {
-    const C = { name: 'name', who: 'who they are', why: 'why this home', note: 'private note', premium_why: 'why they\'d pay more' }, all = BUYD.mergeOf(r).clashes, L = all.filter(c => !pr || !['private_note', 'buyer_note'].includes(c.part)), more = all.length > L.length ? '<p class="small">Something else changed on both too. Tap "Back to my view" to see it before you choose.</p>' : '';
+    const C = { name: 'name', who: 'who they are', why: 'why this home', note: 'private note', premium_why: 'why they\'d pay more' }, all = BUYD.mergeOf(r).clashes, L = all.filter(c => !pr || !['private_note', 'buyer_note'].includes(c.part)), more = all.length > L.length ? `<p class="small">Something else changed on both too. ${BUY.cur && BUY.cur.o.inline ? 'Open buyer development from the property file' : 'Tap "Back to my view"'} to see it before you choose.</p>` : '';
     const line = c => { if (c.part === 'back') return `${c.name} was taken off there. Keeping your changes puts them back.`; if (c.part === 'off') return `You took ${c.name} off here, and they were changed there. Keeping your changes leaves them off.`;
       if (c.part === 'agreed_mine') return `The shared vision you ticked as agreed was changed there${c.text ? ` to: "${c.text}"` : ''}. Your tick was for the old line, so it won't count for this one.`; if (c.part === 'agreed_there') return `"Agreed together" was ticked there${c.text ? ` for: "${c.text}"` : ''}. Keeping your changes takes that tick off.`;
       const what = BUY_PARTS[c.part] || `${c.name}, ${c.part.startsWith('use:') ? c.part.slice(4) : C[c.part.slice(6)]}`; return `${what.charAt(0).toUpperCase() + what.slice(1)}. ${c.text ? `There it says: "${c.text}"` : 'There it was cleared.'}`; };
@@ -3846,16 +4152,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!okId(pid)) return PORTAL ? viewPortalMissing() : viewAgentHome();
     main().innerHTML = '<div class="view-pad bd-page" id="bdPage"></div>'; top(); await buyMount($('#bdPage'), pid, {});
   }
-  // the same thing full screen over the page he is on (the appraisal), closing back to the same place. Back closes it too
-  function buyOver(pid, o) {
-    if ($('#bdOver') || !okId(pid)) return; const from = document.activeElement, W = document.createElement('div'); W.id = 'bdOver'; W.className = 'bd-over'; W.setAttribute('role', 'dialog'); W.setAttribute('aria-modal', 'true'); W.setAttribute('aria-label', 'Buyer development');
-    W.innerHTML = '<div class="view-pad bd-page" id="bdPage"></div>'; const kids = [...document.body.children].filter(x => !['SCRIPT', 'STYLE'].includes(x.tagName) && !x.inert && x.id !== 'toast'); kids.forEach(x => { x.inert = true; }); document.body.appendChild(W); document.documentElement.classList.add('bd-lock');
+  // a page full screen over the one he is on, closing back to the same place. Back and Escape close it too. o: { id, label, html, mount(host, close, W),
+  // shut() } (085 for buyer development; 098 for Your campaign and his read while presenting: one at a time)
+  function pageOver(o) {
+    if ($('.bd-over')) return; const from = document.activeElement, W = document.createElement('div'); W.id = o.id; W.className = 'bd-over'; W.setAttribute('role', 'dialog'); W.setAttribute('aria-modal', 'true'); W.setAttribute('aria-label', o.label);
+    W.innerHTML = o.html; const kids = [...document.body.children].filter(x => !['SCRIPT', 'STYLE'].includes(x.tagName) && !x.inert && x.id !== 'toast'); kids.forEach(x => { x.inert = true; }); document.body.appendChild(W); document.documentElement.classList.add('bd-lock');
     let shut = false; const back = () => { if (!shut) finish(); };
-    const finish = async () => { shut = true; window.removeEventListener('popstate', back); W.remove(); kids.forEach(x => { x.inert = false; }); document.documentElement.classList.remove('bd-lock'); if (BUY.cur && BUY.cur.host === W.firstElementChild) BUY.cur = null; if (from && from.isConnected) from.focus({ preventScroll: true }); await buyFlush(pid, true); if (o.onClose) o.onClose(); };
+    const finish = async () => { shut = true; window.removeEventListener('popstate', back); W.remove(); kids.forEach(x => { x.inert = false; }); document.documentElement.classList.remove('bd-lock'); if (from && from.isConnected) from.focus({ preventScroll: true }); if (o.shut) await o.shut(); };
     try { history.pushState({ portal: CUR, bd: 1 }, '', location.href); } catch (_) { } window.addEventListener('popstate', back);
     let going = false; const close = () => { if (shut || going) return; if (history.state && history.state.bd) { going = true; history.back(); } else finish(); };   // a second tap on Done goes back no further
     W.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented && !DRAGORD.dragging()) { e.preventDefault(); close(); } });
-    const host = W.firstElementChild; buyMount(host, pid, { over: true, present: !!o.present, close }).then(() => { const h = host.querySelector('h1'); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } });
+    const host = W.firstElementChild; Promise.resolve(o.mount(host, close, W)).then(() => { const h = host.querySelector('h1'); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } });
+  }
+  function buyOver(pid, o) {
+    if (!okId(pid)) return; pageOver({ id: 'bdOver', label: 'Buyer development', html: '<div class="view-pad bd-page" id="bdPage"></div>', mount: (host, close) => buyMount(host, pid, { over: true, present: !!o.present, close }),
+      shut: async () => { BUY.cur = null; await buyFlush(pid, true); if (o.onClose) o.onClose(); } });
   }
   const buyRead1 = async pid => { const { data, error } = await bgRpc('agent_buyers_get', { p_property: pid }); if (error || !data) throw error || new Error('Not read'); return data; };
   // one line for the property file: what the plan says so far
@@ -3891,6 +4202,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (g) out.push({ what: `${g.back ? 'Back to' : 'Move to'} ${TLC.name(g.to)}?`, where: b.address || 'Property', sub: g.words || '', tlSug: b.timeline_id, go,
         acts: [{ label: g.back ? 'Move back' : 'Move', primary: true, said: `Moved to ${TLC.name(g.to)}.`, run: async () => { const { error } = await sb.rpc('agent_timeline_move', { p_timeline: b.timeline_id, p_to: g.to, p_reason: g.back ? (g.reason || 'withdrawn') : null, p_sign: g.sign }); if (error) throw error; } },
           { label: 'Not yet', said: 'Hidden until something new happens.', run: async () => { const { error } = await sb.rpc('agent_timeline_snooze', { p_timeline: b.timeline_id, p_sign: g.sign }); if (error) throw error; } }] });
+      // 098: someone was taken off the file, so the calendar link everyone had was changed
+      if (b.link_off_at) out.push({ what: 'Give the sellers the new calendar link', where: b.address || 'Property', sub: 'Someone was taken off the file, so the old link was stopped.', hot: true, tlLink: b.timeline_id, go: () => cpGo(b.property_id, 'programme'),
+        done: async () => { const { error } = await sb.rpc('agent_campaign_calendar_told', { p_timeline: b.timeline_id }); if (error) throw error; } });
       (b.comments || []).filter(c => okId(c.id)).forEach(c => out.push({ what: `Comment from ${c.name}`, where: b.address || 'Property', sub: `${c.stage ? 'About ' + (TLC.SELLER_NAMES[c.stage] || '') + ': ' : ''}${String(c.words || '').slice(0, 140)}${String(c.words || '').length > 140 ? '...' : ''}`, hot: true, tlComment: c.id, go,
         done: async () => { const { error } = await sb.rpc('agent_timeline_comments_seen', { p_ids: [c.id] }); if (error) throw error; } }));
     });
@@ -3912,7 +4226,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const TL_VSAYS = 'Dates that say "around" are our best guess for now, and firm up as we go. Offers can\'t be promised, so they never have a date.';
   const tlSellerGantt = v => TLC.gantt.html({ stages: v.stages.map(s => ({ stage: s.stage, starts_on: s.starts_on, ends_on: s.ends_on, start_confirmed: s.start_confirmed, end_confirmed: s.end_confirmed })), current: tlSellerAt(v), today: v.today, target_kind: 'none', target_date: null, open_ended: false, editable: false, labels: Object.assign({}, TLC.SELLER_NAMES, { 5: 'Campaign' }), only: v.stages.map(s => +s.stage), quiet: true });   // a short label that fits at 390 px; no month axis when all are ghosts
   const tlMethodLine = m => { const M = TLC.METHODS[m.method] || { name: m.method }; if (M.ult && m.finish_at) return `${M.finish}: ${TLC.fmt(TLC.dayOf(m.finish_at))}, ${TLC.timeOf(m.finish_at)}`; return M.long || M.name; };
-  const tlSellerMethods = v => (v.methods || []).map(m => (m.ended_on && !(m.finish_at && TLC.dayOf(m.finish_at) <= m.ended_on) ? esc((TLC.METHODS[m.method] || { name: m.method }).name) + ' (ended ' + esc(TLC.short(m.ended_on)) + ')' : esc(tlMethodLine(m)) + (m.ended_on ? ' (ended)' : '')) + (m.pause_until ? ', back on the market ' + esc(TLC.fmt(m.pause_until)) : '')).join('<br>');
+  // once: a step in the list already says the finish and its time, so only the method's name
+  const tlSellerMethods = (v, once) => (v.methods || []).map(m => (once && (TLC.finishStep(v, m) || {}).at_time ? 'Sale method: ' + esc(TLC.METHODS[m.method].name) : m.ended_on && !(m.finish_at && TLC.dayOf(m.finish_at) <= m.ended_on) ? esc((TLC.METHODS[m.method] || { name: m.method }).name) + ' (ended ' + esc(TLC.short(m.ended_on)) + ')' : esc(tlMethodLine(m)) + (m.ended_on ? ' (ended)' : '')) + (m.pause_until ? ', back on the market ' + esc(TLC.fmt(m.pause_until)) : '')).join('<br>');
   const tlSellerSteps = steps => steps.length ? `<ul class="tl-vsteps">${steps.map(x => `<li class="${x.done ? 'done' : ''}"><span>${x.done ? '✓ ' : ''}${esc(x.title)}</span>${x.on_date ? ` <span class="small">${esc(TLC.fmt(x.on_date))}${x.at_time ? ', ' + esc(x.at_time) : ''}</span>` : ''}</li>`).join('')}</ul>` : '<p class="small">Nothing listed for this part yet.</p>';
   /* 075: Show the campaign (properties/<id>/timeline/show): a clean page for Tim to go through with the sellers in the room. Drawn only from
      agent_timeline_show, the answer the sellers' own page reads, so there is nothing private in it. Done goes back to the page it came from */
@@ -3945,14 +4260,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#twDone').addEventListener('click', done);
     window.scrollTo({ top: 0 }); $('h1', host).focus({ preventScroll: true });
   }
+  // a seller's comment, on their timeline or their campaign, and the email that tells Tim. Returns why it wasn't sent, or ''
+  async function tlSay(pid, stage, words) {
+    let r; try { r = await sb.rpc('vendor_timeline_comment', { p_property: pid, p_stage: stage, p_words: words }); } catch (x) { r = { error: x }; }
+    if (r.error || !r.data) return netErr(r.error) ? 'Not sent. Check you have signal, then try again.' : 'Not sent: ' + ((r.error && r.error.message) || 'try again.');
+    if (okId(r.data.message_id)) { try { await sb.functions.invoke('notify', { body: { type: 'contact', message_id: r.data.message_id } }); } catch (_) { } } return '';
+  }
   async function viewVendorTimeline(pid) {
     JCTX.pid = null; JVIEW = {}; header('Your timeline', '', 0); actions(false);
     main().innerHTML = '<div class="loading">Loading...</div>';
     let v = null; try { const { data, error } = await sb.rpc('vendor_timeline_read', { p_property: pid }); if (!error && data) v = data; } catch (_) { }
     if (!v) { main().innerHTML = `<div class="login-card" id="tvMissing"><h1>Your timeline</h1><p class="lede">There's no timeline here for ${esc(SESSION.user.email)}. If Tim sent you the link, check he has the right email address for you.</p><p class="small">Call or text Tim on <strong>027 562 7207</strong>.</p></div>`; return; }
     const names = TLC.SELLER_NAMES, runs = v.methods || [];
-    const items = []; v.stages.forEach(s => (s.steps || []).forEach(x => { if (x.on_date) items.push({ title: x.title, on_date: x.on_date, at_time: x.at_time }); }));
-    runs.forEach(m => { const M = TLC.METHODS[m.method] || {}; if (M.ult && m.finish_at && !m.ended_on) items.push({ title: M.finish, on_date: TLC.dayOf(m.finish_at), at_time: TLC.timeOf(m.finish_at) }); });
+    const items = TLC.calItems(v);
     main().innerHTML = `<div class="view-pad tl-vpage" id="tvPage"><h1>Your timeline</h1><p class="lede">${nt(v.address || 'Your home')}</p>
       <p class="small">${TL_VSAYS}</p>
       <div class="card tight tl-vg">${tlSellerGantt(v)}</div>
@@ -3969,15 +4289,295 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#tvIcs').addEventListener('click', () => { const txt = TLC.ics({ address: v.address, uid: 'timeline-' + pid, items }); const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([txt], { type: 'text/calendar' })); a.download = 'your-timeline.ics'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); });
     $('#tvSend').addEventListener('click', async e => { const b = e.currentTarget, w = $('#tvWords').value.trim(); if (!w) return atBtn(b, 'Write your comment first.', 'err');
-      b.disabled = true; let r; try { r = await sb.rpc('vendor_timeline_comment', { p_property: pid, p_stage: $('#tvStage').value ? +$('#tvStage').value : null, p_words: w }); } catch (x) { r = { error: x }; } b.disabled = false;
-      if (r.error || !r.data) return atBtn(b, netErr(r.error) ? 'Not sent. Check you have signal, then try again.' : 'Not sent: ' + ((r.error && r.error.message) || 'try again.'), 'err');
-      if (okId(r.data.message_id)) { try { await sb.functions.invoke('notify', { body: { type: 'contact', message_id: r.data.message_id } }); } catch (_) { } }
+      b.disabled = true; const m = await tlSay(pid, $('#tvStage').value ? +$('#tvStage').value : null, w); b.disabled = false; if (m) return atBtn(b, m, 'err');
       $('#tvWords').value = ''; atBtn(b, 'Sent. Tim will see it.', 'ok'); });
     top();
   }
 
+  /* ── 098: Your campaign (CAMPAIGN-PAGE-PLAN.md section 3): one page for one property, in four parts. It keeps no dates, buyers or prices of its
+     own: the Calendar and the Programme are the timeline's, Buyers is buyer development, and the package has the agreement's own shape. With
+     o.present the sellers are beside him, over the page he was on: nothing that is only his is drawn at all, and there is no way to it from there.
+     Presenting, only the answers of whoever is answering (o.who), or ones they gave together, are used: never what one owner said alone */
+  const CP_STEPS = [['calendar', 'Calendar'], ['buyers', 'Buyers'], ['package', 'Marketing package'], ['programme', 'Programme']];
+  let CP = null;   // the one open: { pid, host, o, at, T, L, V, said, ap, ags, plan, undo }
+  const CP_PK = {};   // the package being chosen, by property, held until it is saved whatever page he is on: { tid, pkg, was, wait, bad, stale, held, run, again }
+  const cpGo = (pid, step) => PORTAL ? portalNav(`properties/${pid}/campaign${step ? '/' + step : ''}`) : viewCampaign(pid, step);
+  async function viewCampaign(pid, step) {
+    header('Your campaign', '', 0); actions(false); document.body.classList.remove('apv-present');
+    if (!IS_AGENT || !okId(pid)) return PORTAL ? viewPortalMissing() : viewVendorHome();
+    main().innerHTML = '<div class="view-pad cp-page" id="cpPage"></div>'; top(); await cpMount($('#cpPage'), pid, { step });
+  }
+  // the same page over another, with the sellers beside him
+  const cpOver = (pid, step, shut, who) => pageOver({ id: 'cpOver', label: 'Your campaign', html: '<div class="view-pad cp-page" id="cpPage"></div>',
+    mount: (host, close, W) => cpMount(host, pid, { over: true, present: true, who, step, close, scroll: W }), shut: async () => { const C = CP; CP = null; cpLeaveBuyers(pid);
+      if (!(await cpSaved(pid))) toast('The marketing package hasn\'t saved. Open Your campaign to save it.', 'err'); if (shut) await shut(C); } });
+  // everything chosen for the package is saved: waits for one on its way, and tries again one that didn't go
+  const cpSaved = async pid => { const K = CP_PK[pid]; return !K || !K.wait || (await cpSave(K)); };
+  async function cpRead(C) {
+    const q = async p => { const { data, error } = await p; if (error) throw error; return data; }, pid = C.pid;
+    const [T, L, ps, said, avs, ags, V, pri, pp] = await Promise.all([q(sb.rpc('agent_timeline_get', { p_property: pid })), q(sb.from('timeline_templates').select('*').order('position')),
+      q(sb.from('properties').select('id,address,cycle_at').eq('id', pid)), q(sb.from('qa_answers').select('question_key,value,answered_at,source_ref').eq('source', 'appraisal_priorities').eq('property_id', pid).in('question_key', ['pri_date', 'pri_ready'])),
+      q(sb.from('appraisal_views').select('id,setup,fields,updated_at').eq('property_id', pid).order('updated_at', { ascending: false })), q(sb.from('agreements').select('id,status,created_at').eq('property_id', pid)),
+      q(sb.rpc('agent_campaign_show', { p_property: pid })), q(sb.from('appraisal_priorities').select('id,email,together,members').eq('property_id', pid)), q(sb.from('property_people').select('email,legal_name,pref_name,role').eq('property_id', pid).order('position'))]);
+    const cy = ((ps || [])[0] || {}).cycle_at || '', round = (x, k) => !cy || String(x[k] || '') >= cy;   // this round of owners only
+    C.T = T; C.L = L || []; C.V = V || {}; C.said = cpWhose(C, (said || []).filter(x => round(x, 'answered_at')), pri || [], pp || []); C.ap = (avs || []).filter(x => round(x, 'updated_at'))[0] || null; C.ags = (ags || []).filter(x => round(x, 'created_at') && !['ended', 'cancelled'].includes(x.status));
+  }
+  // each answer with whose it is, for his own page to name. Presenting: only the ones whoever is answering gave, or gave with the others; with
+  // nobody chosen (or all of them together), only what every owner on the file gave together, or the one owner's own when there is only one
+  function cpWhose(C, said, pri, pp) {
+    const lc = x => String(x || '').trim().toLowerCase(), own = pp.filter(x => (x.role || 'owner') !== 'former'), ems = [...new Set(own.map(x => lc(x.email)).filter(Boolean))], gone = pp.filter(x => x.role === 'former' && !ems.includes(lc(x.email))).map(x => lc(x.email));
+    const all0 = pp.map(x => lc(x.email)), name = em => { const x = pp.find(y => lc(y.email) === em); return x ? String(x.pref_name || '').trim() || String(x.legal_name || '').trim() || em : em; };
+    const all = said.map(x => { const r = pri.find(y => y.id === x.source_ref); return r ? Object.assign({}, x, { by: r.together ? null : lc(r.email), with: r.together ? (r.members || []).map(lc) : [], who: r.together ? andList((r.members || []).map(lc).sort((a, b) => all0.indexOf(a) - all0.indexOf(b)).map(name)) : name(lc(r.email)) }) : null; }).filter(x => x && !gone.includes(x.by));
+    if (!C.o.present) return all; const w = lc(C.o.who), one = w && w !== 'together' ? w : own.length === 1 ? ems[0] : null;
+    return all.filter(x => x.by ? x.by === one : one ? x.with.includes(one) : ems.length > 0 && ems.every(e => x.with.includes(e)));
+  }
+  async function cpMount(host, pid, o) {
+    const C = CP = { pid, host, o, at: CP_STEPS.some(s => s[0] === o.step) ? o.step : 'calendar', undo: null, plan: null };
+    host.dataset.nodirty = '1'; host.innerHTML = '<div class="loading">Loading...</div>'; let bad = null; const K0 = CP_PK[pid]; if (K0 && K0.run) await K0.run;
+    try { await cpRead(C); } catch (e) { bad = e || new Error(''); }
+    if (CP !== C || !host.isConnected) return;
+    if (bad || !C.T) { host.innerHTML = `<div id="cpMissing"><h1 tabindex="-1">Your campaign</h1><p class="lede">${bad ? (netErr(bad) ? 'This needs signal. Try again when you have it.' : 'This didn\'t open: ' + esc(bad.message || 'try again.')) : 'This home has no timeline yet. One starts by itself when it is a lead, an appraisal or a property file.'}</p><div class="toolbar">${bad ? '<button class="btn primary" type="button" id="cpAgain">Try again</button>' : ''}${o.over ? '<button class="btn ghost" type="button" id="cpShut">Close</button>' : ''}</div></div>`;
+      const a = host.querySelector('#cpAgain'), s = host.querySelector('#cpShut'); if (a) a.addEventListener('click', () => cpMount(host, pid, o)); if (s) s.addEventListener('click', () => o.close()); return; }
+    { const K = CP_PK[pid]; if (K && (!K.wait || K.tid !== C.T.timeline.id)) delete CP_PK[pid]; }   // read again from what is saved, unless something chosen here hasn't been
+    barSet(pid, C.T); cpDraw(); if (o.over) { const h = host.querySelector('#cpH1'); if (h) h.focus({ preventScroll: true }); }
+  }
+  function cpDraw(focus) {
+    const C = CP; if (!C || !C.host.isConnected) return; const pr = C.o.present, i = CP_STEPS.findIndex(s => s[0] === C.at), next = CP_STEPS[i + 1];
+    C.host.innerHTML = `${pr ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}
+      <div class="bd-top no-print"><h1 tabindex="-1" id="cpH1">Your campaign</h1>${C.o.over ? '<button class="btn primary" type="button" id="cpDone">Done</button>' : ''}</div>
+      <p class="lede no-print">${nt(C.T.address || 'Your home')}</p>
+      <nav class="cp-nav no-print" aria-label="The parts of your campaign">${CP_STEPS.map(([k, t]) => `<button type="button" data-cpstep="${k}"${k === C.at ? ' aria-current="step"' : ''}>${t}</button>`).join('')}</nav>
+      ${pr ? '' : cpLinkHTML(C)}<div id="cpBody"></div>
+      <div class="toolbar cp-foot no-print">${next ? `<button class="btn primary" type="button" data-cpstep="${next[0]}">Next: ${next[1]}</button>` : ''}${pr ? '' : '<button class="btn ghost" type="button" id="cpShow">Show it to the sellers</button>'}</div>`;
+    const q = s => C.host.querySelector(s), d = q('#cpDone'), sh = q('#cpShow');
+    C.host.querySelectorAll('[data-cpstep]').forEach(b => b.addEventListener('click', () => cpStep(b.dataset.cpstep)));
+    if (d) d.addEventListener('click', () => C.o.close());
+    // over this page, which is emptied meanwhile: nothing of his is anywhere behind it
+    // with what he has chosen saved first: what they are shown is read from what is saved
+    if (sh) sh.addEventListener('click', () => tlOnce(sh, async () => { const pid = C.pid, host = C.host, K = CP_PK[pid];
+      if (K && K.wait) { atBtn(sh, 'Saving the package first...', 'busy'); const good = await cpSaved(pid); if (CP !== C || !host.isConnected) return;
+        if (!good) { if (C.at !== 'package') cpStep('package'); const b = host.querySelector('#cpShow'); return atBtn(b, K.stale !== undefined ? 'Choose which package to keep first. It\'s at the top.' : 'Not shown: your last change to the package hasn\'t saved. ' + (K.bad || '').replace(/^Not saved: /, ''), 'err'); } }
+      await cpLeaveBuyers(pid); if (CP !== C || !host.isConnected) return;
+      host.replaceChildren(); cpOver(pid, C.at, X => { if (host.isConnected) return cpMount(host, pid, { step: (X || C).at }).then(() => { const b = host.querySelector('#cpShow'); if (b) b.focus({ preventScroll: true }); }); }); }));
+    const told = q('#cpTold'), lk = q('#cpLinkGo'); if (lk) lk.addEventListener('click', () => cpStep('programme'));
+    if (told) told.addEventListener('click', () => tlOnce(told, async () => { if (!(await tlCall(told, 'agent_campaign_calendar_told', { p_timeline: C.T.timeline.id }))) return; C.V.tim.link_off_at = null; const n = C.host.querySelector('#cpLinkOff'); if (n) n.remove(); }));
+    ({ calendar: cpCalendar, buyers: cpBuyers, package: cpPackage, programme: cpProgramme })[C.at](C, q('#cpBody'));
+    if (focus) { const e = q(focus); if (e) e.focus({ preventScroll: true }); }
+  }
+  // only on his own page: the link changed because someone was taken off the file (098 campaign_person_off)
+  const cpTim = C => (C.V && C.V.tim) || {};
+  const cpLinkHTML = C => cpTim(C).link_off_at ? `<section class="card cp-warn no-print" id="cpLinkOff"><p><strong>Give the sellers the new calendar link.</strong> Someone was taken off this file on ${esc(fmtDT(cpTim(C).link_off_at))}, so the link everyone had was stopped. The others can add the new one from their page, or you can copy it from the Programme.</p><div class="toolbar">${C.at === 'programme' ? '' : '<button class="btn ghost" type="button" id="cpLinkGo">Open the Programme</button>'}<button class="btn ghost" type="button" id="cpTold">I've told them</button></div></section>` : '';
+  const cpLeaveBuyers = pid => { if (BUY.cur && BUY.cur.o.inline) BUY.cur = null; return buyFlush(pid, true); };
+  function cpStep(k) {
+    const C = CP; if (!C || C.at === k) return; const was = C.at; C.at = k; C.undo = null; if (was === 'buyers') cpLeaveBuyers(C.pid);
+    if (!C.o.over && PORTAL) setAddr(`properties/${C.pid}/campaign/${k}`, 'replace');
+    cpDraw(); if (C.o.scroll) C.o.scroll.scrollTop = 0; else window.scrollTo(0, 0); const h = C.host.querySelector('#cpBody h2'); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
+  }
+
+  /* Calendar: works back from the date they gave (TLC.planBack), with one picker for each part from his own templates */
+  const CP_METHOD = { deadline: 'deadline', tender: 'tender', auction: 'auction', negotiation: 'negotiation' };   // the appraisal's method, by the timeline's names
+  function cpMethod(C) { const run = TLC.method(C.T), k = run ? run.method : CP_METHOD[((C.ap || {}).setup || {}).method] || null; return k ? { key: k, from: run ? 'timeline' : 'appraisal', name: (TLC.METHODS[k] || {}).name || k } : null; }
+  function cpPlan(C) {   // what the timeline would become: { rows, listBy, spare, past, same }
+    const T = C.T, tl = T.timeline, theirs = CPN.theirDates(C.said.filter(x => x.question_key === 'pri_date').map(x => ({ value: x.value, at: x.answered_at, who: x.who, with: x.with }))), set = tl.target_kind !== 'none' && tl.target_date;
+    const p = C.plan ||= { kind: set ? tl.target_kind : 'settled', date: set ? tl.target_date : theirs.length ? theirs[0].date : '' }; p.theirs = theirs;
+    if (!TLC.ok(p.date)) return null; if (p.date < T.today) return { past: true, rows: [] };
+    const P = TLC.planBack({ kind: p.kind, date: p.date, lengths: CPN.lengths(T, C.L), stages: T.stages, current: +tl.stage, today: T.today });
+    return Object.assign(P, { same: tl.target_kind === p.kind && tl.target_date === p.date && P.rows.every(r => { const w = TLC.row(T, r.stage); return (w.starts_on || null) === (r.starts_on || null) && (w.ends_on || null) === (r.ends_on || null); }) });
+  }
+  function cpCalendar(C, body) {
+    const T = C.T, cur = +T.timeline.stage, pr = C.o.present; cpPlan(C); const p = C.plan, m = cpMethod(C), gone = { prep: cur > 4, photos: cur > 4, market: cur > 5, settle: cur > 8 };
+    const mkt = CPN.templates(C.L, 'market'), sug = m && !CPN.on(T, C.L, 'market') && !gone.market ? mkt.find(g => (g.method || {}).method === m.key) : null;
+    body.innerHTML = `<section class="card"><h2>Calendar</h2>
+        <fieldset class="cp-when"><legend>Working back from</legend><div class="chip-row">${[['settled', 'Settled and moved'], ['sold', 'Sold']].map(([k, t]) => `<label class="chip"><input type="radio" name="cpK" value="${k}"${p.kind === k ? ' checked' : ''}>${t}</label>`).join('')}</div>
+          <label class="f" for="cpDate">${pr ? 'Your date' : 'Their date'}</label><input type="date" id="cpDate" value="${esc(p.date)}"></fieldset><div id="cpTheir"></div>
+        <div class="cp-picks">${CPN.PARTS.map(x => { const L = CPN.templates(C.L, x.key), on = CPN.on(T, C.L, x.key), all = on && !L.includes(on) ? [on].concat(L) : L;
+          return `<div><label class="f" for="cpP-${x.key}">${x.name}</label><select id="cpP-${x.key}" data-cppart="${x.key}"${gone[x.key] ? ' disabled' : ''}><option value="">${on ? 'None' : 'Choose one'}</option>${all.map(g => `<option value="${esc(g.key)}"${on === g ? ' selected' : ''}>${esc(CPN.label(g))}</option>`).join('')}</select>${gone[x.key] ? '<p class="small">This part is behind you now.</p>' : on && on.blurb ? `<p class="small">${esc(on.blurb)}</p>` : ''}</div>`; }).join('')}</div>
+        ${sug ? `<p class="small" id="cpSug">${m.from === 'appraisal' ? 'The appraisal recommends' : 'The timeline has'} ${esc(m.name.toLowerCase())}. <button class="btn link" type="button" data-cpuse="${esc(sug.key)}">Use ${esc(CPN.label(sug))}</button></p>` : ''}
+        <p class="small" id="cpUndoP"${C.undo ? '' : ' hidden'}>${C.undo ? esc(C.undo.said) : ''} <button class="btn link" type="button" id="cpUndo">Undo</button></p></section>
+      <section class="card" id="cpPlan" aria-live="polite"></section>
+      ${pr ? '' : `<p class="small no-print">${tlLink(C.pid, '', 'Change a date or a step for this home', 'btn link')}${PORTAL ? ' · ' + plink('settings/timeline', 'Your templates', 'btn link') : ''}</p>`}`;
+    const q = s => body.querySelector(s), again = () => { p.kind = (q('input[name="cpK"]:checked') || {}).value || 'settled'; p.date = q('#cpDate').value; cpPlanDraw(C); };
+    body.querySelectorAll('input[name="cpK"], #cpDate').forEach(x => x.addEventListener('change', again));
+    body.querySelectorAll('[data-cppart]').forEach(s => s.addEventListener('change', () => tlOnce(s, () => cpPart(C, s, s.dataset.cppart, s.value || null, `#cpP-${s.dataset.cppart}`))));
+    const u = q('[data-cpuse]'); if (u) u.addEventListener('click', () => tlOnce(u, () => cpPart(C, u, 'market', u.dataset.cpuse, '#cpP-market')));
+    q('#cpUndo').addEventListener('click', e => { const b = e.currentTarget; tlOnce(b, async () => { const un = C.undo; if (!un) return; if (await un.run(b)) { C.undo = null; if (CP === C && C.at === 'calendar') { cpDraw('#cpDate'); toast('Undone.'); } } }); });
+    cpPlanDraw(C);
+  }
+  function cpPlanDraw(C) {
+    const T = C.T, tl = T.timeline, cur = +tl.stage, p = C.plan, P = cpPlan(C), box = C.host.querySelector('#cpPlan'), th = C.host.querySelector('#cpTheir'), pr = C.o.present; if (!box) return;
+    // his own page names whose date each is; presenting, only their own or a shared one is here at all (cpWhose)
+    th.innerHTML = p.theirs.map((x, i) => x.date === p.date ? `<p class="small">${pr ? 'The date you gave us.' : `The date ${esc(x.who)} gave you${x.together ? ' together' : ''}.`}</p>` : `<p class="small">${pr ? 'You' : esc(x.who)} gave ${pr ? 'us' : 'you'} ${esc(QA.longDay(x.date))}${x.together && !pr ? ' together' : ''}. <button class="btn link" type="button" data-cptheirs="${i}">Work back from that</button></p>`).join('');
+    th.querySelectorAll('[data-cptheirs]').forEach(t => t.addEventListener('click', () => { p.date = p.theirs[+t.dataset.cptheirs].date; const d = C.host.querySelector('#cpDate'); d.value = p.date; cpPlanDraw(C); d.focus({ preventScroll: true }); }));
+    if (!P) { box.innerHTML = `<h2>The plan</h2><p class="small">${pr ? 'Pick your date and we\'ll work back from it.' : 'Pick their date to work back from it.'}</p>`; return; }
+    if (P.past) { box.innerHTML = `<h2>The plan</h2><p id="cpWarn">${esc(QA.longDay(p.date))} has already gone by, so nothing has moved. Pick a date still to come.</p>`; return; }
+    const rows = T.stages.map(s => Object.assign({}, s, P.rows.find(r => r.stage === +s.stage) || {})), tight = P.spare != null && P.spare < 0, need = { 4: 'Preparation', 5: 'On the market', 7: 'Conditions', 8: 'Settlement' };
+    box.innerHTML = `<h2>Working back from ${esc(QA.longDay(p.date))}</h2>
+      ${tight ? `<p id="cpWarn" class="cp-warn"><strong>There isn't enough time.</strong> That is ${-P.spare} day${P.spare === -1 ? '' : 's'} too tight${P.listBy && cur < 4 ? `: preparation would have had to start on ${esc(TLC.fmt(P.listBy))}` : ''}. Pick a later date, or a shorter template.</p>` : P.spare != null ? `<p class="small" id="cpSpare">${P.listBy && cur < 4 ? `Preparation starts on ${esc(TLC.fmt(P.listBy))}. ` : ''}${P.spare === 0 ? 'There are no days to spare.' : `There ${P.spare === 1 ? 'is a day' : `are ${P.spare} days`} to spare before the first part starts.`}</p>` : ''}
+      <ul class="cp-dates">${rows.filter(s => need[s.stage] && s.stage >= cur && (s.starts_on || s.ends_on)).map(s => `<li><strong>${need[s.stage]}</strong><span>${s.starts_on ? esc(TLC.fmt(s.starts_on)) : ''}${s.ends_on ? ` to ${esc(TLC.fmt(s.ends_on))}` : ''}</span></li>`).join('')}</ul>
+      <div class="tl-pv">${TLC.gantt.html({ stages: rows.filter(s => +s.stage >= 3 && +s.stage <= 8), current: cur, today: T.today, target_kind: p.kind, target_date: p.date, open_ended: false, lengths: CPN.lengths(T, C.L), editable: false, only: [3, 4, 5, 6, 7, 8], quiet: true, labels: TLC.SELLER_NAMES })}</div>
+      ${!P.rows.length ? '<p class="small">Everything before that date has already happened.</p>' : P.same ? '<p class="small" id="cpSame">These are the dates on the timeline now.</p>' : `<div class="toolbar"><button class="btn primary" type="button" id="cpUse">Use these dates${tight ? ' anyway' : ''}</button></div><p class="small">Nothing moves until you tap it.</p>`}`;
+    const b = box.querySelector('#cpUse'); if (b) b.addEventListener('click', () => tlOnce(b, () => cpDates(C, b, P)));
+  }
+  // the whole timeline as saved, read again; with no signal just then, what was on the page stays and says so
+  async function cpAgain(C) { try { const { data, error } = await sb.rpc('agent_timeline_get', { p_property: C.pid }); if (error || !data) throw error; C.T = data; barSet(C.pid, data); return true; } catch (_) { toast('Saved, but the page didn\'t read again. Open it again to see the change.', 'err'); return false; } }
+  async function cpPart(C, el, part, key, focus) {
+    const was = CPN.on(C.T, C.L, part), name = CPN.PARTS.find(x => x.key === part).name;
+    const r = await tlCall(el, 'agent_campaign_part', { p_timeline: C.T.timeline.id, p_part: part, p_key: key }); if (!r) { if (el.tagName === 'SELECT') el.value = was ? was.key : ''; return; }
+    await cpAgain(C); if (CP !== C) return; const now = CPN.on(C.T, C.L, part);
+    // the database keeps the timeline as it was before the pick, and puts exactly that back (or nothing, once something else has changed)
+    // of this pick only: one made since on another device is never taken back from here
+    C.undo = !r.undo ? null : { said: `${name}: ${now ? CPN.label(now) : 'none'}.${key && !C.o.present ? tlHere([C.L.find(g => g.key === key)], r.steps) : ''}`, run: async b => { if (!(await tlCall(b, 'agent_campaign_part_undo', { p_timeline: C.T.timeline.id, p_pick: r.undo }))) return false; await cpAgain(C); return true; } }; if (C.at === 'calendar') cpDraw(focus);
+  }
+  async function cpDates(C, b, P) {
+    const tl = C.T.timeline, before = tlBefore(C.T, P.rows), old = { kind: tl.target_kind, date: tl.target_date || null, open_ended: !!tl.open_ended }, p = C.plan, id = tl.id;
+    const put = async (btn, rows, target) => { const r = await tlCall(btn, 'agent_timeline_dates', { p_timeline: id, p_stages: rows, p_target: target }); if (!r) return false; if (r.timeline) { C.T = r; barSet(C.pid, r); } else await cpAgain(C); return true; };
+    if (!(await put(b, P.rows.map(r => ({ stage: r.stage, starts_on: r.starts_on || null, ends_on: r.ends_on || null, shift: r.shift || 0 })), { kind: p.kind, date: p.date, open_ended: false })) || CP !== C) return;
+    C.undo = { said: 'The dates are on the timeline.', run: btn => put(btn, before, old) }; if (C.at === 'calendar') { cpDraw('#cpUndo'); toast('The dates are on the timeline.'); }
+  }
+
+  /* Buyers: buyer development as it is, once the start is within a month or they said they are ready now */
+  function cpBuyers(C, body) {
+    const tim = cpTim(C), pr = C.o.present;
+    // the plan belongs to the home, so an earlier round of owners can have started it: their words are never put in front of these ones
+    if (tim.buyers_before && pr) { body.innerHTML = '<section class="card" id="cpWait"><h2>Buyers</h2><p>We work out together who is likely to buy your home, and how they\'d use it. We haven\'t started that yet.</p></section>'; return; }
+    if (!pr && (tim.buyers_before || tim.buyers_ok)) {
+      body.innerHTML = `<section class="card${tim.buyers_before ? ' cp-warn' : ''}" id="cpBefore"><p>${tim.buyers_before ? `<strong>This buyer plan was started with earlier owners.</strong> It stays with the home, so check it before you use it. These sellers aren't shown it here${tim.shots_held ? `, or its photo shot list (${tim.shots_held} ${tim.shots_held === 1 ? 'shot' : 'shots'}) in the Programme,` : ''} until you say it's right for them. If you present it from Buyer development itself, it is all there.` : 'You said this buyer plan, started with earlier owners, is right for these ones.'}</p><div class="toolbar"><button class="btn ghost" type="button" id="cpBefOk">${tim.buyers_before ? 'It\'s right for these owners' : 'Take that back'}</button></div></section><div id="cpBuyIn"></div>`;
+      const b = body.querySelector('#cpBefOk'), on = !!tim.buyers_before; b.addEventListener('click', () => tlOnce(b, async () => { await cpLeaveBuyers(C.pid); if (!(await tlCall(b, 'agent_campaign_buyers_ok', { p_timeline: C.T.timeline.id, p_on: on }))) return;
+        try { const { data, error } = await sb.rpc('agent_campaign_show', { p_property: C.pid }); if (error || !data) throw error; C.V = data; } catch (_) { Object.assign(tim, { buyers_before: !on, buyers_ok: on }); } if (CP === C && C.at === 'buyers') cpDraw('#cpBefOk'); }));
+      body = body.querySelector('#cpBuyIn');
+    }
+    const T = C.T, P = cpPlan(C), ready = C.said.filter(x => x.question_key === 'pri_ready').sort((a, b) => a.answered_at < b.answered_at ? 1 : -1)[0], start = TLC.row(T, 4).starts_on || (P && P.listBy) || null;
+    const open = () => { body.innerHTML = '<div class="bd-page cp-buy"></div>'; buyMount(body.firstElementChild, C.pid, { inline: true, over: !!C.o.over, present: !!C.o.present, scroll: C.o.scroll, close: C.o.close });
+      if (!pr && isReady && !C.anyway) body.insertAdjacentHTML('afterbegin', `<p class="small no-print" id="cpReady">${esc(ready.who)} told you they're ready now, so this is open.</p>`); };
+    const isReady = !!ready && (ready.value || {}).choice === 'Yes', g = CPN.gate({ start, today: T.today, stage: +T.timeline.stage, ready: isReady, begun: C.anyway || (!tim.buyers_before && buyHasPlan(C.pid)) }); if (g.ok) return open();
+    body.innerHTML = '<div class="loading">Loading...</div>';
+    // begun already, here or on another device (one begun with earlier owners is his to look at, on his own page)
+    buyRead1(C.pid).then(d => !!(d && (d.version || (d.buyers || []).length)), () => false).then(begun => { if (CP !== C || C.at !== 'buyers' || !body.isConnected) return; if (begun) return open();
+      body.innerHTML = `<section class="card" id="cpWait"><h2>Buyers</h2><p>${start ? `Preparation starts on ${esc(TLC.fmt(start))}. We work out who is likely to buy about a month before that, so it's fresh.` : 'We work out who is likely to buy about a month before preparation starts. There\'s no start date yet: the Calendar sets one.'}</p>${C.o.present ? '' : '<div class="toolbar"><button class="btn ghost" type="button" id="cpAnyway">Do it anyway</button></div>'}</section>`;
+      const a = body.querySelector('#cpAnyway'); if (a) a.addEventListener('click', () => { C.anyway = true; open(); }); });
+  }
+  const buyHasPlan = pid => { const r = buyRead(pid); return !!r && (BUYD.pending(r) || !!(r.server && r.server.version)); };
+
+  /* Marketing package: the agreement's own builder and price list, kept once for this home. A new agreement starts from it */
+  function cpPackage(C, body) {
+    const sent = C.ags.some(a => a.status !== 'draft'), r = (((C.ap || {}).fields || {}).ranges || [])[0], k0 = C.T.timeline.campaign_package;
+    const fresh = k => Object.assign({ pkg: null, band: bandFor(r && r.high ? (num(r.low) + num(r.high)) / 2 || num(r.high) : ''), items: {}, extras: [], quoted: {}, override: '' }, JSON.parse(JSON.stringify(k || {})));
+    const K = CP_PK[C.pid] ||= { pid: C.pid, tid: C.T.timeline.id, pkg: fresh(k0), was: k0 || null, wait: false, bad: '', held: cpTim(C).extras_held || [] };
+    body.innerHTML = `<section class="card"><h2>Marketing package</h2><p class="small" id="cpPkgState" role="status"></p><div id="cpPkg"></div></section>${C.o.present ? '' : '<div id="cpHeld"></div>'}
+      ${C.o.present ? '' : `<p class="small" id="cpPkgNote">${sent ? 'An agreement has already been sent or signed. It doesn\'t change with this.' : 'A new agreement for this home starts from this package, and you can still change it there.'}</p>`}`;
+    const ed = () => campaignEditor(body.querySelector('#cpPkg'), K.pkg, () => cpSave(K)); K.take = k => { K.pkg = fresh(k); if (body.isConnected) ed(); }; ed(); cpSay(K); if (K.wait && !K.run && K.stale === undefined) cpSave(K);
+  }
+  const cpHeldHTML = held => held.length ? `<div class="card cp-warn no-print" id="cpHeldX"><p><strong>Held back from the sellers:</strong> ${held.map(x => `"${esc(x)}"`).join(', ')}. ${held.length === 1 ? 'The name reads' : 'The names read'} like a price or a fee, and they never see those here. Change the name in Marketing package and they'll see it.</p></div>` : '';
+  // where the package has got to, on the page if it is open there
+  function cpSay(K) {
+    const C = CP, e = C && C.pid === K.pid && C.host.isConnected && C.at === 'package' ? C.host.querySelector('#cpPkgState') : null; if (!e) return; const btn = (id, t) => ` <button class="btn link" type="button" id="${id}">${t}</button>`, q = i => e.querySelector(i), h = C.host.querySelector('#cpHeld'); if (h) h.innerHTML = cpHeldHTML(K.held || []);
+    e.dataset.kind = K.wait && (K.bad || K.stale !== undefined) ? 'err' : '';
+    if (K.wait && K.stale !== undefined) { e.innerHTML = 'Not saved: this package was changed on another device since you opened it here.' + btn('cpNewer', 'Use the newer one') + btn('cpMine', 'Keep this one');
+      q('#cpNewer').addEventListener('click', () => { const n = K.stale; K.stale = undefined; Object.assign(K, { was: n, wait: false, bad: '' }); if (CP === C) C.T.timeline.campaign_package = n; K.held = []; K.take(n); cpSay(K); cpStill(K); });
+      q('#cpMine').addEventListener('click', () => { K.was = K.stale; K.stale = undefined; cpSave(K); }); return; }
+    e.textContent = K.wait ? K.bad || 'Saving...' : K.was ? 'Saved.' : 'Nothing chosen yet.'; if (K.wait && K.bad) { e.insertAdjacentHTML('beforeend', btn('cpAgainP', 'Try again')); q('#cpAgainP').addEventListener('click', () => cpSave(K)); }
+  }
+  // which of its extras are held back, read again after taking another device's package
+  async function cpStill(K) { try { const { data } = await sb.rpc('agent_campaign_show', { p_property: K.pid }); if (data && data.tim) { K.held = data.tim.extras_held || []; cpSay(K); } } catch (_) { } }
+  // one save at a time; changed again while one was on its way, it goes again after it. Each carries the package as this page last had it
+  // (was), so one saved on another device since is never quietly replaced: he chooses. Gives whether everything is saved
+  function cpSave(K) {
+    K.wait = true; if (K.stale !== undefined) { cpSay(K); return Promise.resolve(false); } K.bad = ''; K.again = true; cpSay(K); if (K.run) return K.run;
+    // sent the way the database keeps it, so one of his own can be known again
+    const shape = P => ({ pkg: P.pkg || null, band: P.band || null, items: P.items || {}, extras: (P.extras || []).map(x => ({ name: (x.name || '').trim(), price: (x.price || '').trim() })), quoted: P.quoted || {}, override: (P.override || '').trim() });
+    const known = P => !P || (!Object.keys(P.items || {}).length && !(P.extras || []).length) ? 'cleared' : SIGN.canon(shape(P));   // one with nothing in it is kept as none
+    return K.run = (async () => { try { while (K.again) { K.again = false; let r; const P = shape(K.pkg), mine = known(P);
+      try { r = await sb.rpc('agent_campaign_package', { p_timeline: K.tid, p_package: P, p_was: K.was }); } catch (e) { r = { error: e }; }
+      if (r.error || !r.data) K.lost = (K.lost || []).concat(mine); else if (!r.data.stale) K.lost = [];
+      // a save of his own that did land, though the answer was lost on the way back: not another device's, so this one goes again on top of it
+      if (!r.error && r.data && r.data.stale && (K.lost || []).includes(known(r.data.package))) { K.was = r.data.package; K.again = true; }
+      else if (!r.error && r.data && r.data.stale) { K.again = false; K.stale = r.data.package; }
+      else if (r.error || !r.data) { if (!K.again) K.bad = netErr(r.error) ? 'Not saved: there\'s no signal. Keep this page open, and try again when you have it.' : 'Not saved: ' + ((r.error && r.error.message) || 'try again.').replace(/\.?$/, '.'); }
+      else { K.was = r.data.package; K.held = r.data.held || []; if (CP && CP.pid === K.pid && CP.T && CP.T.timeline.id === K.tid) CP.T.timeline.campaign_package = r.data.package; if (!K.again) K.wait = false; } }
+    } finally { K.run = null; cpSay(K); } return !K.wait; })();
+  }
+
+  /* Programme: one list by week, drawn from the one answer a seller's own page reads (campaign_seller_view), so nothing hidden, no note and no
+     price can be in it. say(title, stage, id): what a line carries beside it (their comment button), or nothing */
+  // the answer names a Trade Me line only as "tm", so it can't say what the home is thought to be worth; any band's line has the same name
+  const cpPack = p => { if (!p || !HAS_CAT) return null; const items = Object.fromEntries(Object.entries(p.items || {}).map(([k, q]) => [k === 'tm' ? 'tm_mid' : k, q])), cc = computeCampaign({ pkg: p.pkg, band: 'tm_mid', items, extras: (p.extras || []).map(x => ({ name: x.name, price: '' })), quoted: {}, override: '' }); return cc.lines.length ? { title: cc.title, names: cc.lines.map(l => l.name) } : null; };
+  function cpProgHTML(v, say) {
+    const W = CPN.weeks(v, v.shots), first = (W.weeks.find(w => w.week) || {}).week, pk = cpPack(v.package), m = tlSellerMethods(v, true); let n = 0;
+    const shots = L => `<p class="cp-sh">Shot list, from your buyers</p><ul class="cp-shots">${L.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    const line = x => `<li class="${x.done ? 'done' : ''}"><span class="cp-d">${x.on_date ? esc(TLC.fmt(x.on_date)) + (x.at_time ? `<small>${esc(x.at_time)}</small>` : '') : ''}</span><span class="cp-w">${x.done ? '✓ ' : ''}${esc(x.title)}${x.shots ? shots(x.shots) : ''}</span>${say ? say(x.title, x.stage, 'l' + n++) : ''}</li>`;
+    return `${m ? `<p class="cp-m">${m}</p>` : ''}
+      ${W.weeks.map(w => `<section class="card cp-wk"><h3>${w.week ? `Week ${TLC.diff(first, w.week) / 7 + 1} <span class="small">from ${esc(TLC.fmt(w.week))}</span>` : 'As it happens <span class="small">no date yet</span>'}</h3><ul class="cp-lines">${w.items.map(line).join('')}</ul></section>`).join('') || `<p id="cpNone">Nothing is planned yet.</p>`}
+      ${W.shots.length ? `<section class="card cp-wk">${shots(W.shots)}</section>` : ''}
+      ${pk ? `<section class="card cp-wk"><h3>${esc(pk.title)}</h3><ul class="cp-shots">${pk.names.map(x => `<li>${esc(x)}</li>`).join('')}</ul>${say ? say('Your marketing package', null, 'pk') : ''}</section>` : ''}
+      ${W.weeks.length ? `<p class="small">${TL_VSAYS}</p>` : ''}`;
+  }
+  /* the calendar link (section 5): added once, and it follows the timeline by itself. The same button on the sellers' page and on his; only his
+     has "Make a new link". Anyone holding the link sees the dates, so it is on these two pages and nowhere else */
+  const CAL_FN = SB_URL + '/functions/v1/campaign-calendar';
+  function cpCalHTML(v, tim) {
+    const L = CPN.calLinks(CAL_FN, v.calendar, 'Your campaign: ' + (v.address || 'your home')); if (!L) return '';
+    const b = (k, h, t) => `<a class="btn ghost" data-cal="${k}" href="${esc(h)}"${k === 'apple' ? '' : ' target="_blank"'} rel="noopener noreferrer">${t}</a>`;
+    return `<div class="cp-addcal no-print" id="calAdd"><button class="btn ${tim ? 'ghost' : 'primary'}" type="button" id="calGo" aria-expanded="false" aria-controls="calBox">Add to my calendar</button>
+      <section class="card tight" id="calBox" hidden><p id="calHow">Pick your calendar. You only do this once: when a date changes here, it changes in your calendar by itself. Google can take up to a day.</p>
+        <div class="toolbar">${b('google', L.google, 'Google')}${b('apple', L.apple, 'Apple')}${b('outlook', L.outlook, 'Outlook')}<button class="btn ghost" type="button" id="calCopy">Copy the link</button></div>
+        <input type="text" id="calUrl" readonly value="${esc(L.link)}" aria-label="The calendar link" hidden>
+        <p class="small">Apple is for an iPhone, iPad or Mac. For Google, do this on a computer, and it shows on your phone too. For any other calendar, copy the link and choose "add a calendar from a link".</p>
+        <p class="small">${tim ? 'These are the dates the sellers see, and they have this same link on their page. Anyone who has the link can see the dates.' : 'Anyone who has this link can see these dates, so keep it to yourselves.'}</p>
+        ${tim ? '<div class="toolbar"><button class="btn link" type="button" id="calNew">Make a new link</button></div><p class="small">Do this if someone who shouldn\'t have the link has it. The old one stops working straight away, and each seller adds the new one from their page.</p>' : ''}</section></div>`;
+  }
+  function cpCalWire(host, made) {
+    const q = s => host.querySelector(s), go = q('#calGo'), box = q('#calBox'), cp = q('#calCopy'), nw = q('#calNew'); if (!go) return;
+    go.addEventListener('click', () => { box.hidden = !box.hidden; go.setAttribute('aria-expanded', String(!box.hidden)); });
+    cp.addEventListener('click', async () => { const u = q('#calUrl'); try { await navigator.clipboard.writeText(u.value); atBtn(cp, 'Copied.', 'ok'); } catch (_) { u.hidden = false; u.select(); atBtn(cp, 'Press and hold the link to copy it.', 'busy'); } });
+    if (nw) nw.addEventListener('click', () => { if (confirm('Make a new calendar link? The old one stops working straight away, and the sellers must add the new one to their calendars again.')) tlOnce(nw, () => made(nw)); });
+  }
+  const cpPrintHead = (a, t) => `${pHead()}<div class="print-only"><h1>${t}</h1><p>${nt(a || '')}</p></div>`;
+  async function cpProgramme(C, body) {
+    body.innerHTML = '<div class="loading">Loading...</div>'; let v = null, bad = null;
+    try { const { data, error } = await sb.rpc('agent_campaign_show', { p_property: C.pid }); if (error || !data) throw error || new Error('try again.'); v = data; } catch (e) { bad = e; }
+    if (CP !== C || C.at !== 'programme' || !body.isConnected) return;
+    if (bad) { body.innerHTML = `<section class="card"><h2>Programme</h2><p>${netErr(bad) ? 'This needs signal. Try again when you have it.' : 'This didn\'t open: ' + esc(bad.message || 'try again.')}</p><div class="toolbar"><button class="btn primary" type="button" id="cpAgain">Try again</button></div></section>`; body.querySelector('#cpAgain').addEventListener('click', () => cpProgramme(C, body)); return; }
+    C.V = v; const pr = C.o.present, tim = v.tim || {}, cms = C.T.comments || [], url = ONBOARDING_URL + '?campaign=' + C.pid, tl = C.T.timeline, ag = C.ags.length;
+    body.innerHTML = `${cpPrintHead(C.T.address, 'Your campaign')}<h2 class="no-print">Programme</h2>${pr ? '' : cpHeldHTML(tim.extras_held || []) + (tim.buyers_before && tim.shots_held ? `<div class="card cp-warn no-print" id="cpShotsHeld"><p><strong>The photo shot list isn't shown to these sellers.</strong> The buyer plan was started with earlier owners, so its ${tim.shots_held} ${tim.shots_held === 1 ? 'shot stays' : 'shots stay'} back until you check it in Buyers and say it's right for them.</p></div>` : '')}${cpProgHTML(v)}
+      <div class="toolbar no-print"><button class="btn ghost" type="button" id="cpPrint"${v.stages.some(s => (s.steps || []).length) ? '' : ' disabled'}>Print</button></div>${pr ? '' : cpCalHTML(v, true)}
+      ${pr ? '' : `<section class="card no-print" id="cpShare"><h2>${tl.campaign_shared_at ? 'Shared with them' : 'Share the campaign with them'}</h2><p class="small">${tl.campaign_shared_at ? `Since ${esc(fmtDT(tl.campaign_shared_at))}. Each seller opens it with this link and the email you have for them, or from their appraisal.` : 'They see the Programme, and the Calendar with its dates, and can comment on any line. Never a price, a note, or anything you hide.'}</p>
+        ${tl.campaign_shared_at ? `<input type="text" id="cpUrl" readonly value="${esc(url)}" aria-label="The sellers' link">` : ''}<div class="toolbar">${tl.campaign_shared_at ? '<button class="btn primary" type="button" id="cpCopy">Copy the link</button><button class="btn ghost" type="button" id="cpShareGo" data-on="0">Stop sharing</button>' : '<button class="btn primary" type="button" id="cpShareGo" data-on="1">Share the campaign with them</button>'}</div>${tl.campaign_shared_at ? '<p class="small">If you stop, their calendar link stops for good. What it already put in their calendar can stay there until they take it off. Share again, and they add a new link.</p>' : ''}</section>
+      <section class="card no-print" id="cpSaid"><h2>What they've said</h2>${cms.length ? `<ul class="needs">${cms.map(c => `<li data-cpcm="${esc(c.id)}"><div class="what"><strong translate="no">${esc(c.name)}</strong><span class="small">${c.stage ? 'About ' + esc(TLC.SELLER_NAMES[c.stage] || TLC.name(c.stage)) + ' · ' : ''}${esc(fmtDT(c.at))}${c.seen_at ? ' · seen' : ''}</span><span class="tl-cmw">${esc(c.words)}</span></div>${c.seen_at ? '' : `<button class="btn ghost" type="button" data-cpseen="${esc(c.id)}">Seen</button>`}</li>`).join('')}</ul>` : '<p class="small">No comments yet.</p>'}</section>
+      ${PORTAL ? `<p class="cp-fees no-print">${plink(`properties/${C.pid}/agreement${ag ? '' : '/new'}`, 'Fees and agreement', 'btn link')} <span class="small">Only you see this</span></p>` : ''}`}`;
+    const q = s => body.querySelector(s); q('#cpPrint').addEventListener('click', () => window.print()); if (pr) return;
+    const made = async b => { const r = await tlCall(b, 'agent_campaign_calendar_new', { p_timeline: tl.id }); if (!r || !b.isConnected) return;
+      q('#calAdd').outerHTML = cpCalHTML(Object.assign(v, { calendar: r.calendar }), true); cpCalWire(body, made); q('#calGo').click(); atBtn(q('#calNew'), 'This is the new link. The old one has stopped.', 'ok'); q('#calNew').focus({ preventScroll: true }); };
+    cpCalWire(body, made);
+    const cp = q('#cpCopy'); if (cp) cp.addEventListener('click', async () => { try { await navigator.clipboard.writeText(url); atBtn(cp, 'Copied.', 'ok'); } catch (_) { q('#cpUrl').select(); atBtn(cp, 'Press and hold the link to copy it.', 'busy'); } });
+    q('#cpShareGo').addEventListener('click', e => { const b = e.currentTarget; tlOnce(b, async () => { const on = b.dataset.on === '1', r = await tlCall(b, 'agent_campaign_share', { p_timeline: tl.id, p_on: on }); if (!r) return; tl.campaign_shared_at = r.shared_at; if (CP !== C || C.at !== 'programme') return; toast(on ? 'Shared. They can open it now.' : 'Not shared any more.'); await cpProgramme(C, body); const f = body.querySelector(on ? '#cpCopy' : '#cpShareGo'); if (f) f.focus({ preventScroll: true }); }); });
+    body.querySelectorAll('[data-cpseen]').forEach(b => b.addEventListener('click', () => tlOnce(b, async () => { if (!(await tlCall(b, 'agent_timeline_comments_seen', { p_ids: [b.dataset.cpseen] }))) return; const c = cms.find(x => x.id === b.dataset.cpseen); if (c) c.seen_at = new Date().toISOString(); b.remove(); })));
+  }
+
+  /* the seller's own page (?campaign=<property>), once he has shared it: the Programme and the Calendar, to read, print and comment on. */
+  const cpOpenPeek = () => { try { const v = localStorage.getItem('cpOpen'); return v && /^[0-9a-f-]{36}$/.test(v) ? v : null; } catch (_) { return null; } };
+  const cpOpenTake = () => { const v = cpOpenPeek(); try { localStorage.removeItem('cpOpen'); } catch (_) { } return v; };
+  async function viewVendorCampaign(pid) {
+    JCTX.pid = null; JVIEW = {}; header('Your campaign', '', 0); actions(false);
+    main().innerHTML = '<div class="loading">Loading...</div>'; let v = null, off = false;
+    try { const { data, error } = await sb.rpc('vendor_campaign_read', { p_property: pid }); if (error) throw error; v = data; } catch (e) { off = netErr(e); }
+    if (!$('#main .loading')) return;
+    if (!v) { main().innerHTML = `<div class="login-card" id="cvMissing"><h1>Your campaign</h1><p class="lede">${off ? 'This didn\'t open: there\'s no signal. Try again when you have it.' : `There's no campaign here for ${esc(SESSION.user.email)}. If Tim sent you the link, check he has the right email address for you.`}</p>${off ? '<div class="toolbar"><button class="btn primary" type="button" id="cvAgain">Try again</button></div>' : ''}<p class="small">Call or text Tim on <strong>027 562 7207</strong>.</p></div>`; const a = $('#cvAgain'); if (a) a.addEventListener('click', () => viewVendorCampaign(pid)); return; }
+    const say = (title, stage, id) => `<button class="btn link cp-say no-print" type="button" data-cpsay="${id}" data-title="${esc(title)}" data-stage="${stage == null ? '' : +stage}" aria-expanded="false" aria-label="Comment on: ${esc(title)}">Comment</button>`;
+    main().innerHTML = `<div class="view-pad cp-page" id="cvPage">${cpPrintHead(v.address, 'Your campaign')}<h1 class="no-print">Your campaign</h1><p class="lede no-print">${nt(v.address || 'Your home')}</p>
+      <p class="no-print">This is the plan for your home. Tap Comment beside anything you'd like to ask about or change, and Tim gets it straight away.</p>${cpCalHTML(v)}
+      <h2>Programme</h2>${cpProgHTML(v, say)}
+      <section class="card cp-cal" id="cvCal"><h2>Calendar</h2><div class="tl-vg">${tlSellerGantt(v)}</div><ul class="cp-lines">${v.stages.map((s, i) => { const w = TLC.sellerWhen(v, s), t = TLC.SELLER_NAMES[s.stage]; return `<li><span class="cp-w"><strong>${esc(t)}</strong><br><span class="small">${w.est ? `<em>${esc(w.text)}</em>` : esc(w.text)}</span></span>${say(t, s.stage, 's' + i)}</li>`; }).join('')}</ul></section>
+      <div class="toolbar no-print"><button class="btn ghost" type="button" id="cvPrint">Print</button></div></div>`;
+    $('#cvPrint').addEventListener('click', () => window.print()); cpCalWire($('#cvPage'));
+    $$('[data-cpsay]').forEach(b => b.addEventListener('click', () => { const row = b.parentElement, was = row.querySelector('.cp-form'); if (was) { was.hidden = !was.hidden; b.setAttribute('aria-expanded', String(!was.hidden)); if (!was.hidden) was.querySelector('textarea').focus(); return; }
+      const id = 'cv-' + b.dataset.cpsay, t = b.dataset.title, f = document.createElement('div'); f.className = 'cp-form no-print'; f.innerHTML = `<label class="f" for="${id}">Your comment about "${esc(t)}"</label><textarea id="${id}" rows="2" maxlength="800"></textarea><div class="toolbar"><button class="btn primary" type="button" id="${id}-go">Send to Tim</button></div>`; row.appendChild(f); b.setAttribute('aria-expanded', 'true'); f.querySelector('textarea').focus();
+      f.querySelector('button').addEventListener('click', e => { const g = e.currentTarget, x = f.querySelector('textarea'), w = x.value.trim(); if (!w) return atBtn(g, 'Write your comment first.', 'err');
+        tlOnce(g, async () => { g.disabled = true; const m = await tlSay(pid, b.dataset.stage ? +b.dataset.stage : null, CPN.about(t, w)); g.disabled = false; if (m) return atBtn(g, m, 'err'); x.value = ''; atBtn(g, 'Sent. Tim will see it.', 'ok'); }); }); }));
+    top();
+  }
+
   // the "Needs you" list: on the Dashboard, and on the portal's Home
-  const needsHTML = needs => needs.length ? `<div class="card tight"><ul class="needs">${needs.map((n, i) => `<li><div class="what"><strong>${esc(n.what)}</strong><span class="small">${n.where ? esc(n.where) + ' · ' : ''}${esc(n.sub)}</span></div><span class="needbtns">${(n.acts || []).map((x, j) => `<button class="btn ${x.primary ? 'primary' : 'ghost'}" type="button" data-needact="${i}:${j}">${esc(x.label)}</button>`).join('')}${n.go ? `<button class="btn ${n.hot ? 'primary' : 'ghost'} rowgo" type="button" data-need="${i}">Open</button>` : ''}${n.done ? `<button class="btn ghost" type="button" data-needdone="${i}">Done</button>` : ''}${n.give ? `<input type="date" data-needdate="${i}" value="${esc(new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }))}" aria-label="Date the written appraisal was given"><button class="btn primary" type="button" data-needgive="${i}">Written appraisal given</button>` : ''}</span></li>`).join('')}</ul></div>` : '<div class="card okc tight"><p class="small" style="margin:0">Nothing waiting on you.</p></div>';
+  const needsHTML = needs => needs.length ? `<div class="card tight"><ul class="needs">${needs.map((n, i) => `<li><div class="what"><strong>${esc(n.what)}</strong><span class="small">${n.where ? esc(n.where) + ' · ' : ''}${esc(n.sub)}</span></div><span class="needbtns">${(n.goes || []).map((x, j) => `<button class="btn ghost" type="button" data-needgo="${i}:${j}">${esc(x.label)}</button>`).join('')}${(n.acts || []).map((x, j) =>`<button class="btn ${x.primary ? 'primary' : 'ghost'}" type="button" data-needact="${i}:${j}">${esc(x.label)}</button>`).join('')}${n.go ? `<button class="btn ${n.hot ? 'primary' : 'ghost'}${n.goText ? '' : ' rowgo'}" type="button" data-need="${i}">${esc(n.goText || 'Open')}</button>` : ''}${n.done ? `<button class="btn ghost" type="button" data-needdone="${i}">Done</button>` : ''}${n.give ? `<input type="date" data-needdate="${i}" value="${esc(new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }))}" aria-label="Date the written appraisal was given"><button class="btn primary" type="button" data-needgive="${i}">Written appraisal given</button>` : ''}</span></li>`).join('')}</ul></div>` : '<div class="card okc tight"><p class="small" style="margin:0">Nothing waiting on you.</p></div>';
   function needsWire(needs, redraw) {
     $$('[data-need]').forEach(b => b.addEventListener('click', () => needs[+b.dataset.need].go()));
     $$('[data-needgive]').forEach(b => b.addEventListener('click', async () => {
@@ -3989,6 +4589,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 067: an item's own buttons (the For-sale list's "Show it as a recent sale" and "Leave it"): each says what it did, or why not
     $$('[data-needact]').forEach(b => b.addEventListener('click', async () => { const [i, j] = b.dataset.needact.split(':').map(Number), x = ((needs[i] || {}).acts || [])[j]; if (!x) return;
       b.disabled = true; try { await x.run(); toast(x.said || 'Done'); redraw(); } catch (e) { b.disabled = false; atBtn(b, netErr(e) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((e && e.message) || 'try again.'), 'err'); } }));
+    $$('[data-needgo]').forEach(b => b.addEventListener('click', () => { const [i, j] = b.dataset.needgo.split(':').map(Number); needs[i].goes[j].go(b); }));   // 092: a button that opens something and leaves the item waiting
   }
   let DASH_FILTER = 'all';
   async function viewAgentDashboard() {
@@ -4018,8 +4619,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${needsHTML(needs)}
       <h2 id="d-props">Properties</h2>`}
       <div class="chip-row" role="tablist">${STAGE_GROUPS.map(([k, l]) => `<button class="chip" type="button" role="tab" aria-selected="${DASH_FILTER === k}" data-filter="${k}" style="${DASH_FILTER === k ? 'border-color:var(--accent);background:var(--accent-soft)' : ''}">${l} <span class="small">${count(k)}</span></button>`).join('')}${offs.length ? `<button class="chip" type="button" role="tab" aria-selected="${inRemoved}" data-filter="removed" style="${inRemoved ? 'border-color:var(--accent);background:var(--accent-soft)' : ''}">Removed <span class="small">${offs.length}</span></button>` : ''}</div>
-      ${inRemoved ? `<div class="card tight" style="margin-top:10px" id="pOffList"><table class="tbl" style="width:100%"><tbody>${offs.map(s => `<tr><td><strong translate="no">${esc(s.label || 'No address yet')}</strong><span class="small p-sub">Removed ${esc(shortDay(s.at))} · leaves this list on ${esc(shortDay(shelfGoneOn(s.at)))}</span></td><td style="text-align:right"><button class="btn ghost" type="button" style="white-space:nowrap" data-pback="${esc(s.record_id)}">Bring back</button></td></tr>`).join('')}</tbody></table></div>
-      <p class="small" style="margin-top:10px">A removed file waits here for ${SHELF_DAYS} days. After that it can no longer be brought back.</p>` : ''}
+      ${inRemoved ? `<div style="margin-top:10px" id="pOffList">${offs.map(s => `<div class="card tight"><strong translate="no">${esc(s.label || 'No address yet')}</strong><span class="small p-sub">${shelfJoined(s) ? shelfJoined(s) + ' ' + esc(shortDay(s.at)) + '.' : `Removed ${esc(shortDay(s.at))}. ${esc(shelfLeft(s.at))}`}</span>${shelfWith(s) ? `<span class="small p-sub">${esc(shelfWith(s))}</span>` : ''}${shelfJoined(s) ? '' : `
+        <div class="toolbar" style="margin:8px 0 0"><button class="btn ghost" type="button" data-pback="${esc(s.record_id)}">Bring it back</button></div>`}</div>`).join('')}</div>
+      <p class="small" style="margin-top:10px">A removed file waits here for ${SHELF_DAYS} days. After that it stays hidden for good. Nothing in it is wiped.</p>` : ''}
       ${inRemoved ? '' : shown.length ? `<div class="card tight" style="overflow-x:auto;margin-top:10px"><table class="tbl"><thead><tr><th>Property</th><th>Owners</th><th>Where it's up to</th><th class="hide-sm">Updated</th></tr></thead><tbody>
       ${shown.map(r => { const la = latestAg(r);
         // the portal: street in bold on one line, then the rest of the address, owners and reference; the stage on the right
@@ -4045,6 +4647,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#newPl').addEventListener('click', () => viewPrelistingAgent(null));
     $('#newInsp').addEventListener('click', viewInspectStart);
     $$('tr[data-prop]').forEach(tr => tr.addEventListener('click', () => viewProperty(tr.dataset.prop)));
+    // (097: a file joined to another has no button: it says where its things are now)
     $$('[data-pback]').forEach(b => b.addEventListener('click', async () => {
       b.disabled = true; let r; try { r = await sb.rpc('agent_property_shelve', { p_id: b.dataset.pback, p_action: 'restore' }); } catch (e) { r = { error: e }; }
       if (r.error) { b.disabled = false; await backRefused(b, r.error, ((offs.find(x => x.record_id === b.dataset.pback) || {}).kept || {}).address); return; }
@@ -4100,10 +4703,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (tp.length) people = tp.map(x => ({ legal_name: x.legal_name || '', pref_name: x.pref_name || '', email: x.email || '', phone: x.phone || '' }));
     }
     const c = Object.assign({}, ag.config || {}), an = Object.assign({}, ag.answers || {});
-    let CAMP = c.campaign ? JSON.parse(JSON.stringify(c.campaign)) : null;
+    let CAMP = c.campaign ? JSON.parse(JSON.stringify(c.campaign)) : null, fromCamp = false;
     if (CAMP) delete CAMP.snapshot;
     if (!CAMP && HAS_CAT) {
+      // 098: a new agreement starts from the package chosen in Your campaign, when there is one. A choice only: he can change it here
+      let kept = null; if (!preset && !id && okId(ag.property_id)) { try { const { data } = await sb.from('property_timelines').select('campaign_package').eq('property_id', ag.property_id).is('closed_at', null); kept = ((data || [])[0] || {}).campaign_package || null; } catch (_) { } }
       if (preset) CAMP = campaignFromPending(preset);
+      else if (kept) { CAMP = Object.assign({ pkg: null, band: 'tm_mid', items: {}, extras: [], quoted: {}, override: '' }, JSON.parse(JSON.stringify(kept))); fromCamp = true; }
       else { const [n] = String(c.pkg || 'Premium|6000').split('|'); const key = n.toLowerCase(); const band = bandFor(c.ask); CAMP = { pkg: PACKAGES[key] ? key : 'premium', band, items: pkgItems(PACKAGES[key] ? key : 'premium', band), extras: [], quoted: {}, override: '' }; }
     }
     CAMP ||= { items: {}, extras: [] };
@@ -4113,7 +4719,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // started without a property file (Processes, or the home page): the files on record, for the shared "Already on file" picker
     let props = null;
     if (!id && !ag.property_id) { try { const { data, error } = await sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }); props = await markLeadProps(!error && Array.isArray(data) ? data : []); } catch (_) { props = []; } }   // 059: a lead's property is offered as "On your leads"
-    T = { id, ag, c, an, people, CAMP, SCH, del: [], pads: {}, props, pick: null, preset: preset || null, locked: !!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at) };
+    T = { id, ag, c, an, people, CAMP, fromCamp, SCH, del: [], pads: {}, props, pick: null, preset: preset || null, locked: !!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at) };
     tShow(page || 0);
   }
 
@@ -4469,7 +5075,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // the one rule (apLatestSent, 4 December 2026): the newest sealed copy, never an archived or removed appraisal
       let s = null, bad = null; try { s = await apLatestSent(T.ag.property_id); } catch (e) { bad = e; }
       use.disabled = false;
-      if (!s || s.allArchived) { atBtn(use, bad ? 'Not found: check you have signal, then try again.' : s ? 'The appraisals sent for this property are all archived. Bring one back from Appraisals to use it here.' : 'No appraisal has been sent for this property yet.', 'err'); return; }
+      if (!s || s.allArchived) { atBtn(use, bad ? 'Not found: check you have signal, then try again.' : s && s.withdrawn ? 'You have withdrawn the appraisal you sent for this property. Send an updated version to use it here.' : s ? 'The appraisals sent for this property are all archived. Bring one back from Appraisals to use it here.' : 'No appraisal has been sent for this property yet.', 'err'); return; }
       tCollect(); T.c.apprUrl = apVersionUrl(s.chain_id, s.version); T.c.appr = 'done'; tShow(0);
       const u = $('#tApprUse'); if (u) atBtn(u, `Version ${s.version}, sent ${fmtDate(s.sent_at)}. It's kept when you save the agreement.`, 'ok');
     });
@@ -4566,7 +5172,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div id="tBuyers"></div><button class="btn link" type="button" id="tAddB">Add someone</button>
       <h2>Marketing</h2><p class="small">Paid through List Now; the vendor chooses how to settle. <span class="clause">Page 1, section E and clause 6</span></p>
       <div class="choices two">${TF.radio('c', 'mktMode', 'build', 'Agree the campaign now', '', 'build')}${TF.radio('c', 'mktMode', 'later', 'Agree marketing later', 'Nothing is booked or spent until they approve it in writing', 'build')}</div>
-      <div data-treveal="c:mktMode:build"><div id="campBox"></div><h2>Campaign schedule</h2><div id="schedBox"></div></div><div id="mdevBox"></div>`;
+      <div data-treveal="c:mktMode:build">${T.fromCamp ? '<p class="small" id="tFromCamp">Started from the package you chose in Your campaign. Change anything here: it only changes this agreement.</p>' : ''}<div id="campBox"></div><h2>Campaign schedule</h2><div id="schedBox"></div></div><div id="mdevBox"></div>`;
   }
   /* 085: Schedule 8, Marketing Development: the buyers, summary and shared vision agreed in buyer development, copied into the agreement's
      set-up (config.mdev) so it is sealed at signing exactly as the campaign and its schedule are. An agreement without it has no such key at
@@ -6850,7 +7456,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = `<section class="screen active">
       <h1>Your appraisal</h1>
       <p class="lede">${PL.contact_name ? `Hi ${esc(PL.contact_name.split(/\s+/)[0])}, here's` : 'Here\'s'} my plan for selling ${nt(PL.address)}.</p>
-      <div class="card">${plFacts(ap)}${ap.note ? `<p style="margin:14px 0 0">${esc(ap.note).replace(/\n/g, '<br>')}</p>` : ''}</div>
+      ${ap.withdrawn && !ap.price ? '<div class="card note tight" id="plWithdrawn"><p style="margin:0">Tim has withdrawn the appraisal this came from. He\'ll go through an up-to-date one with you.</p></div>' : ''}<div class="card">${plFacts(ap)}${ap.note ? `<p style="margin:14px 0 0">${esc(ap.note).replace(/\n/g, '<br>')}</p>` : ''}</div>
       ${ap.link ? `<div class="toolbar"><a class="btn ghost" href="${esc(ap.link)}" target="_blank" rel="noopener" style="text-decoration:none">Read the full appraisal</a></div>` : ''}
       ${okId(PL.appraisal_id) ? '<div class="toolbar"><button class="btn ghost" type="button" id="plBackAp">Read your full appraisal</button></div>' : ''}
       <p class="small">Questions at any stage? Call or text Tim on <strong>027 562 7207</strong>.</p></section>`;
@@ -7569,7 +8175,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     c.classList.remove('flash'); void c.offsetWidth; c.classList.add('flash'); c.focus({ preventScroll: true });
   }
   const jActivate = k => JLINKS[k] ? jGo(k) : jReveal(k);
-  document.addEventListener('input', e => { if (PORTAL && (e.target.type === 'file' || (e.target.closest && e.target.closest('[data-nodirty]')))) return; if (e.target.closest && e.target.closest('#main')) JDIRTY = true; });
+  // an Accept tick box (the council values, the public records card) is a choice of what to use, not typing: nothing is lost by leaving
+  document.addEventListener('input', e => { if (PORTAL && (e.target.type === 'file' || (e.target.closest && e.target.closest('[data-nodirty]')))) return; if (e.target.matches && e.target.matches('[data-pfct], [data-cr-tick]')) return; if (e.target.closest && e.target.closest('#main')) JDIRTY = true; });
   $('#journeyBtn').addEventListener('click', openJourney);
   $('#journey').addEventListener('click', async e => {
     if (e.target.closest('#jClose')) return closeJourney();
@@ -10961,9 +11568,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     await fvExtras();
     if (v.server && navigator.onLine && !OFF.on) await fvFromProfile(v);
     FVS.cur = v.id; FVS.sec = FV_SECS.some(s => s[0] === sec) ? sec : '';
-    fvDraw(v);
+    fvDraw(v); fvPhotoOrder(v);
     if (fvPending(v)) fvSync(v);
   }
+  // 080: a room's photos here show in the home's one order. Read after the page is drawn and never waited on; with no signal, or for a photo
+  // still on this phone, they stay in the order they were added
+  async function fvPhotoOrder(v) {
+    FVS.order = null; if (!okId(v.pid) || !navigator.onLine || OFF.on) return;
+    try { const { data, error } = await sb.from('property_documents').select('id,client_key,kind,position,taken_at,archived_at,created_at').eq('property_id', v.pid).eq('kind', 'Photo'); if (error || FVS.cur !== v.id) return;
+      FVS.order = new Map(homePhotos(data).map((d, i) => [d.client_key, i]));
+      $$('#fvPage .fv-thumbs').forEach(b => { const L = Array.from(b.children), S = fvByOrder(L, x => x.dataset.k); if (S.some((x, i) => x !== L[i])) b.append(...S); }); } catch (_) { }
+  }
+  const fvByOrder = (L, key) => { const at = x => { const n = FVS.order && FVS.order.get(key(x)); return n == null ? 1e9 : n; }; return L.map((x, i) => [x, i]).sort((a, b) => at(a[0]) - at(b[0]) || a[1] - b[1]).map(x => x[0]); };
   function fvDraw(v) {
     const sec = FVS.sec || '', i = FV_SECS.findIndex(s => s[0] === sec);
     header('First visit', '', Math.round(((i + 1) / FV_SECS.length) * 100)); actions(false); FVS.cur = v.id;
@@ -11135,7 +11751,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h3>Photos</h3>
       <label class="f" for="${id}c">Caption for the next photos <span class="opt">(optional)</span></label><input type="text" id="${id}c" maxlength="200" data-fvcap placeholder="For example the view from the window">
       <div class="toolbar"><label class="btn ghost fv-file" id="${id}p"><input type="file" accept="image/*" multiple data-fvphoto="${esc(r.id)}" hidden>Add photos</label></div>
-      ${local.length ? `<div class="fv-thumbs">${local.map(x => { const t = rqThumb(x); return t ? `<img src="${esc(t)}" alt="${esc(x.caption || r.label)}">` : ''; }).join('')}</div>` : ''}
+      ${local.length ? `<div class="fv-thumbs">${fvByOrder(local, x => x.key).map(x => { const t = rqThumb(x); return t ? `<img src="${esc(t)}" data-k="${esc(x.key)}" alt="${esc(x.caption || r.label)}">` : ''; }).join('')}</div>` : ''}
       <details class="fv-more" ${r.notes || r.measurements ? 'open' : ''}><summary>Name, notes and measurements</summary>
         <label class="f" for="${id}l">Name of the room</label><input type="text" id="${id}l" data-fvrf="label" maxlength="60" value="${esc(r.label)}">
         ${fvField(id + 'n', 'Notes', r.notes, { attrs: 'data-fvrf="notes"', rows: 3, max: 20000 })}
@@ -11464,6 +12080,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('properties/:id/timeline/show', 'timelineShow', p => viewTimelineShow(p)),   // 075: Show the campaign, for the sellers in the room
     R('properties/:id/timeline/(templates|plan)','timeline', (p, s) => viewTimeline(p, s)),
     R('properties/:id/buyers', 'buyers', p => viewBuyers(p)),   // 085: Buyer development
+    R('properties/:id/campaign(?:/(calendar|buyers|package|programme))?', 'campaign', (p, s) => viewCampaign(p, s)),   // 098: Your campaign
     R('properties/:id/agreement', 'viewAgentDetail', async p => {
       const ags = await must(sb.from('agreements').select('id,status,created_at,property_id').eq('property_id', p).order('created_at', { ascending: false }));
       const a = ags.find(x => !['ended', 'cancelled'].includes(x.status)) || ags[0];
@@ -11505,6 +12122,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 059: Leads takes the Processes place in the menu. The old Processes address opens Home (its steps are on Home's Start);
     // every process page keeps its own address.
     R('processes', 'home', () => { setAddr('', 'replace'); return viewPortalHome(); }),
+    // 097: the check for doubles: the list, and one pair side by side
+    R('doubles', 'doubles', () => viewDoubles()),
+    R('doubles/(person|home|goal)/:id/:id', 'double', (k, a, b) => viewDouble(k, a, b)),
     R('leads', 'leads', () => viewLeads()),
     R('leads/new', 'leadNew', () => viewLeadNew()),   // before leads/:id, which would take "new" as an id
     R('leads/:id', 'lead', l => viewLead(l)),
@@ -11538,6 +12158,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('appraisals/:id/comps', 'appraisal', a => apvGate(a, () => viewAppraisalComps(a))),
     R('appraisals/:id/send', 'appraisal', a => apvGate(a, () => viewAppraisalSend(a))),      // LW3 phase E (037): send it to the vendor
     R('appraisals/:id/copy', 'appraisal', a => viewAppraisalCopy(a)),      // LW3 phase E (037): the copy they were sent, as they see it (a sent one is never in Removed)
+    R('appraisals/:id/withdraw', 'appraisal', a => viewAppraisalWithdraw(a)),   // 092
     R('appraisals/:id', 'appraisal', a => apvGate(a, () => viewAppraisalView(a, false))),
     R('appraisals/:id/present', 'appraisal', a => apvGate(a, () => viewAppraisalView(a, true))),
     R('directory(?:/(agents))?', 'directory', k => viewDirectory(k || 'lawyers')),   // the directory: Lawyers and Agents
@@ -11545,6 +12166,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('area-reports/:id(?:/(setup|sales|preview|copy))?', 'areaReport', (a, s) => viewAreaReport(a, s)),
     R('translations', 'viewTranslations', () => APP_TRANSLATION ? RAW.viewTranslations() : viewPortalMissing()),
     R('settings/about', 'siteSettings', () => viewSiteSettings()),   // 038: Tim's About and contact, for every page
+    R('settings/report-picture', 'reportPicture', () => viewReportPicture()),   // 080: the sales report's link picture
     R('messages/:id', 'contactMessage', m => viewContactMessage(m)),   // 038: a message sent through "Send a message"
     R('settings/dwellhub', 'dwellhub', () => viewDwellhub()),   // 056: the DwellHub connection
     R('settings/timeline', 'timelineTemplates', () => viewTimelineTemplates()),   // 073: Tim's timeline templates
@@ -11555,6 +12177,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     tlShowEnd();   // Show the campaign ends when an address opens, and only then
     const hit = ROUTES.map(([re, view, open]) => [re.exec(path), view, open]).find(x => x[0]);
     NAV_SEQ++; NAV_FRESH = null; CUR = path; PAD_STARTED = padStartedKept(path); portalView(hit ? hit[1] : '');
+    { const cs = $('#capSent'); if (cs && cs.dataset.at !== path) cs.remove(); }   // "Saved to Leads" belonged to the page he was on
     if (!hit) { portalChrome(); return viewPortalMissing(); }
     // 060: opened with no signal: a page that needs the records says so in one line, and opens by itself when the signal returns
     OFF.needed = OFF.on && !offOk(path);
@@ -11575,7 +12198,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!sigAsked && $('#main .sig-wrap .unsaved') && !confirm(SIG_UNSAVED)) return false;
     if (T && !T.locked && $('.ttabs') && T.ag && ($('#tAddr') ? $('#tAddr').value.trim() : T.ag.address)) { try { tCollect(); if (await tSave()) JDIRTY = false; } catch (_) { } }
     if ($('#main .insp')) { try { inspFlush(); } catch (_) { } JDIRTY = false; }
-    const abs = ABS_OPEN && ABS_OPEN.here() ? ABS_OPEN : null; if (abs) await abs.settle();   // a save already on its way on the Sections screen finishes first
+    const abs = ABS_OPEN && ABS_OPEN.here() ? ABS_OPEN : null; if (abs) await abs.settle();   // 082: a save already on its way there finishes first
     if (JDIRTY && !confirm(trs('You have typed something on this page that is not saved yet. If you go to another page it will be lost. Go anyway?'))) return false;
     return !abs || abs.stop();
   }
@@ -11602,13 +12225,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (new RegExp(`^appraisals/sales/${id}$`).test(path) || path === 'appraisals/for-sale') return ['appraisals/sales', 'Sales library'];
     if ((m = new RegExp(`^appraisals/templates/${id}/sections$`).exec(path))) return [`appraisals/templates/${m[1]}`, 'Template'];
     if (new RegExp(`^appraisals/templates/${id}$`).test(path)) return ['appraisals/templates', 'Templates'];
-    if ((m = new RegExp(`^appraisals/${id}/(present|setup|comps|sections|send|copy)$`).exec(path))) return [`appraisals/${m[1]}`, 'Appraisal'];
+    if ((m = new RegExp(`^appraisals/${id}/(present|setup|comps|sections|send|copy|withdraw)$`).exec(path))) return [`appraisals/${m[1]}`, 'Appraisal'];
     if (new RegExp(`^appraisals/${id}$`).test(path)) return ['appraisals', 'Appraisals'];
     if (/^processes\/.+/.test(path)) return ['', 'Home'];   // 059: the process pages go up to Home, where their steps now are
     if (/^people\/.+/.test(path)) return ['people', 'People'];
     if (/^leads\/.+/.test(path)) return ['leads', 'Leads'];
+    if (path === 'doubles') return ['', 'Home'];
+    if (/^doubles\/.+/.test(path)) return ['doubles', 'Possible doubles'];
     if (path === 'translations' || path === 'settings/about' || path === 'settings/timeline' || /^messages\//.test(path)) return ['', 'Home'];
     if (/^directory(\/|$)/.test(path)) return ['', 'Home'];
+    if (path === 'settings/report-picture') return ['appraisals', 'Appraisals'];
     if (path === 'settings/dwellhub' || path === 'dwellhub/callback') return ['appraisals/sales', 'Sales library'];
     if (path === 'area-reports') return ['appraisals', 'Appraisals'];
     if (/^area-reports\/.+/.test(path)) return ['area-reports', 'Area reports'];
@@ -11629,7 +12255,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   /* 075: the progress bar (TIMELINE-2-PLAN.md section 4): the nine stages at the top of each of Tim's pages about one property, drawn here once
      for all of them, above the page itself (never inside it, so never in print, a presentation or a sealed record). BAR_PAGES lists the pages.
      One light read each time a page opens; a page never waits for it, and with no timeline, or no answer, there is simply no bar */
-  const BAR_PAGES = [/^properties\/([^/]+)(?:\/(?:offers|documents|records|agreement|buyers|timeline(?:\/(?:templates|plan))?))?$/,
+  const BAR_PAGES = [/^properties\/([^/]+)(?:\/(?:offers|documents|records|agreement|buyers|campaign(?:\/[a-z]+)?|timeline(?:\/(?:templates|plan))?))?$/,
     /^properties\/([^/]+)\/(?:agreement\/(?!new$)[^/]+|appraisal\/[^/]+|aml\/[^/]+|variations\/[^/]+(?:\/issue)?|forms\/[^/]+)$/,
     /^properties\/([^/]+)\/offers\/(?:new|clauses|blank\/[^/]+|[^/]+(?:\/(?:correct|draft\/[^/]+(?:\/sign)?|signing\/[^/]+))?)$/, /^appraisals\/new\/([^/]+)$/];
   const BAR_APPR = /^appraisals\/(?!(?:new|headers|documents|market|sales|for-sale|reviews|templates)(?:\/|$))([^/]+)(\/(?:setup|sections|comps|send))?$/;
@@ -11803,6 +12429,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     } finally { OFF.resuming = false; }
   }
   ['online', 'offline'].forEach(t => window.addEventListener(t, () => { const l = $('#loginOff'); if (l) l.hidden = navigator.onLine !== false; if (t === 'online' && OFF.on) portalResume(); }));
+  // a start that failed for want of signal says so in red under its button (or under the sign-in button): when the signal returns
+  // the line goes. A failed start never leaves its button off, so it is there to press again
+  const NO_SIG_START = /^No signal\. (Starting needs a connection|Try again when you have signal; nothing was made|Signing in needs signal)/;
+  window.addEventListener('online', () => {
+    $$('.btn-note[data-kind="err"]').forEach(n => { if (NO_SIG_START.test(n._msg || '')) { n.hidden = true; n._msg = ''; n.textContent = ''; } });
+    const le = $('#loginErr'); if (le && NO_SIG_START.test(le.textContent)) le.textContent = '';
+  });
 
   // Home: what needs Tim, and today's shortcuts
   async function viewPortalHome() {
@@ -11902,6 +12535,95 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const qb = $('#pPeopleQ'); if (qb) qb.addEventListener('input', () => { const v = qb.value.trim().toLowerCase(); let n = 0; $$('#pPeopleList li').forEach(li => { const show = !v || li.dataset.q.includes(v); li.hidden = !show; if (show) n++; }); $('#pPeopleNone').hidden = n > 0; });
     top();
   }
+  /* ───────── 097: the check for doubles (DATA-CARE-PLAN.md, Part 4; the drawing's pictures 4 to 7, Tim said yes) ─────────
+     The same person, home or goal on record twice. The database finds the pairs, says what is on each and what a join would move, and
+     does the joining; these pages only show its words and pass his tap on. Nothing joins by itself and neither side is chosen for him:
+     Join them stays off until he taps the one to keep. Each join carries the mark of what he was looking at (seen), so if anything on
+     either one has changed since, nothing is joined and the page shows them again. "Not the same" is remembered, and can be put back. */
+  const DBL = { person: { h: 'People', q: 'Same person?', n: ['person', 'people'], join: 'agent_person_double_join' }, home: { h: 'Homes', q: 'Same home?', n: ['home', 'homes'], join: 'agent_home_double_join' }, goal: { h: 'Goals', q: 'Same goal?', n: ['goal', 'goals'], join: 'agent_goal_double_join' } };
+  const DBL_KINDS = ['person', 'home', 'goal'];
+  async function dblList() { try { const { data, error } = await sb.rpc('agent_doubles'); const ok = x => x && DBL[x.kind] && okId(x.a) && okId(x.b); return error || !data ? null : { pairs: (data.pairs || []).filter(ok), told: (data.told || []).filter(ok) }; } catch (_) { return null; } }
+  function dblNeed(pairs) {   // the one line on Home, and nothing at all when there is nothing to check
+    if (!pairs.length) return null;
+    return { what: pairs.length === 1 ? '1 possible double to check' : pairs.length + ' possible doubles to check', where: '', sub: DBL_KINDS.map(k => [k, pairs.filter(p => p.kind === k).length]).filter(x => x[1]).map(([k, n]) => `${n} ${DBL[k].n[n === 1 ? 0 : 1]}`).join(', '), goText: 'Have a look', go: () => portalNav('doubles') };
+  }
+  const dblStreet = a => String(a || '').split(',')[0].trim();
+  function dblTitle(p) {   // "Sam and Sam Sample", "14 Sample Street, twice", "Pat Example, selling, twice"
+    const a = String(p.a_name || 'Name not known'), b = String(p.b_name || 'Name not known');
+    if (p.kind === 'home') return (dblStreet(a) || a) + ', twice';
+    if (p.kind === 'goal') return `${a}, ${p.goal === 'buyer' ? 'buying' : 'selling'}, twice`;
+    if (a.toLowerCase() === b.toLowerCase()) return a + ', twice';
+    const [s, l] = a.length <= b.length ? [a, b] : [b, a], sw = s.split(/\s+/), lw = l.split(/\s+/);
+    return (sw.length > 1 && sw[sw.length - 1].toLowerCase() === lw[lw.length - 1].toLowerCase() ? sw.slice(0, -1).join(' ') : s) + ' and ' + l;
+  }
+  const dblBusy = e => netErr(e) ? 'check you have signal, then try again.' : /deadlock|lock|busy|could not serialize/i.test(String((e && e.message) || '')) ? 'something else is being saved on it. Try again in a moment.' : ((e && e.message) || 'try again') + (/[.!?]$/.test((e && e.message) || '') ? '' : '.');
+  const dblFail = what => `<div class="card note tight" id="dblFail"><p class="small" style="margin:0 0 8px">${what} Check you have signal, then try again.</p><div class="toolbar" style="margin:0"><button class="btn ghost" type="button" id="dblAgain">Try again</button></div></div>`;
+  async function viewDoubles() {
+    header('Possible doubles', '', 0); actions(false);
+    main().innerHTML = '<div class="loading">Loading...</div>';
+    const d = await dblList(); if (CUR !== 'doubles') return;
+    if (!d) { main().innerHTML = `<div class="view-pad" id="dblList"><h1>Possible doubles</h1>${dblFail('This list didn\'t load.')}</div>`; $('#dblAgain').addEventListener('click', viewDoubles); return; }
+    const row = p => `<div class="card tight dbl-row" data-dbl="${esc(p.kind)}"><div class="what"><strong translate="no">${esc(dblTitle(p))}</strong><span class="small">${esc(p.why || '')}</span></div>${plink(`doubles/${p.kind}/${p.a}/${p.b}`, 'Compare', 'btn ghost')}</div>`;
+    main().innerHTML = `<div class="view-pad" id="dblList"><span class="agent-flag af-plain">Only you see this</span>
+      <div class="p-head"><h1>Possible doubles ${qm('The same person, home or goal, on record twice. Each one says why it is here. Nothing is joined until you say so, one pair at a time.')}</h1><span class="small">${d.pairs.length || ''}</span></div>
+      ${d.pairs.length ? DBL_KINDS.map(k => { const l = d.pairs.filter(p => p.kind === k); return l.length ? `<h2>${DBL[k].h} <span class="small">${l.length}</span></h2>${l.map(row).join('')}` : ''; }).join('') : '<div class="card okc tight"><p class="small" style="margin:0">Nothing to check. No person, home or goal looks to be on record twice.</p></div>'}
+      ${d.told.length ? `<details class="card tight" id="dblTold"><summary>Left as two <span class="small">${d.told.length}</span></summary><ul class="needs">${d.told.map((p, i) => `<li><div class="what"><strong translate="no">${esc(dblTitle(p))}</strong><span class="small">Left as two ${esc(shortDay(p.at))}</span></div><span class="needbtns"><button class="btn ghost" type="button" data-dblback="${i}">Check again</button></span></li>`).join('')}</ul></details>` : ''}
+    </div>`;
+    $$('[data-dblback]').forEach(b => b.addEventListener('click', async () => { const p = d.told[+b.dataset.dblback]; b.disabled = true;
+      let r; try { r = await sb.rpc('agent_double_tell', { p_kind: p.kind, p_a: p.a, p_b: p.b, p_on: false }); } catch (e) { r = { error: e }; }
+      if (r.error) { b.disabled = false; return atBtn(b, 'Not changed: ' + dblBusy(r.error), 'err'); }
+      if (CUR === 'doubles') { toast('Back to checking, if they still match.'); viewDoubles(); } }));
+    top();
+  }
+  // "The note moves across to Sam Sample." in the words the database gave
+  const dblMoves = (list, to) => { const t = andList(list), one = list.length === 1 && (/^(1 |what )/.test(t) || (/^the /.test(t) && !/^the notes\b/.test(t))); return `${t.charAt(0).toUpperCase() + t.slice(1)} ${one ? 'moves' : 'move'} ${to}.`; };
+  async function viewDouble(kind, a, b, msg) {
+    const K = DBL[kind], path = `doubles/${kind}/${a}/${b}`, here = () => CUR === path;
+    header(K.q, '', 0); actions(false);
+    if (!msg) main().innerHTML = '<div class="loading">Loading...</div>';
+    const [r, list] = await Promise.all([(async () => { try { return await sb.rpc('agent_double_get', { p_kind: kind, p_a: a, p_b: b }); } catch (e) { return { error: e }; } })(), dblList()]);
+    if (!here()) return;
+    const d = r.data; let keep = null;
+    if (r.error || !d) { main().innerHTML = `<div class="view-pad" id="dblOne"><h1>${K.q}</h1>${dblFail('This didn\'t load.')}</div>`; $('#dblAgain').addEventListener('click', () => viewDouble(kind, a, b)); return; }
+    if (d.state !== 'ready') { main().innerHTML = `<div class="view-pad" id="dblOne"><h1>${K.q}</h1><div class="card note tight" id="dblGone"><p class="small" style="margin:0 0 8px">These two are not a pair to check any more. They may have been joined, changed or left as two already.</p><div class="toolbar" style="margin:0">${plink('doubles', 'Back to the list', 'btn ghost')}</div></div></div>`; top(); return; }
+    const pairs = (list || {}).pairs || [], at = pairs.findIndex(p => p.kind === kind && [p.a, p.b].includes(a) && [p.a, p.b].includes(b)), S = [d.a, d.b];
+    const goal = kind === 'goal', name = s => goal ? (s.lines || [])[0] || 'Goal' : s.name || (kind === 'home' ? 'No address yet' : 'Name not known');
+    const more = d.a.weight === d.b.weight ? null : d.a.weight > d.b.weight ? d.a.id : d.b.id;
+    const side = s => { const can = !d.stop && s.keep.ok, lines = goal ? (s.lines || []).slice(1) : s.lines || [];
+      return `<label class="card tight dbl-side${can ? '' : ' off'}">${d.stop ? '' : `<input type="radio" name="dblKeep" value="${esc(s.id)}"${can ? '' : ' disabled'}>`}<strong${goal ? '' : ' translate="no"'}>${esc(name(s))}</strong>${lines.map(l => `<span class="small">${esc(l)}</span>`).join('')}${can ? '<span class="dbl-tag dbl-keep">Keep this one</span>' : ''}${s.id === more ? '<span class="dbl-tag dbl-more">More on this one</span>' : ''}${d.stop || can ? '' : `<span class="small dbl-why">${esc(s.keep.why)}.</span>`}</label>`; };
+    const page = s => kind === 'person' ? 'people/' + s.id : kind === 'goal' ? 'leads/' + s.id : s.file ? 'properties/' + s.id : '', seeN = S.filter(page).length;
+    main().innerHTML = `<div class="view-pad" id="dblOne" data-nodirty><span class="agent-flag af-plain">Only you see this</span>
+      <div class="p-head"><h1>${K.q}</h1>${at >= 0 ? `<span class="small" id="dblAt">${at + 1} of ${pairs.length}</span>` : ''}</div>
+      ${msg ? `<div class="card warnc tight" id="dblMsg" role="status"><p class="small" style="margin:0">${esc(msg)}</p></div>` : ''}
+      <p class="small" style="margin:0 0 8px">${goal ? `<span translate="no">${esc(d.a.name || 'Name not known')}</span>, ${d.a.goal === 'buyer' ? 'buying' : 'selling'}${d.a.place ? ` <span translate="no">${esc(d.a.place)}</span>` : ''}. ` : ''}${esc(d.why || '')}.${d.stop ? '' : ' Tap the one to keep.'}</p>
+      <div class="dbl-pair"${d.stop ? '' : ' role="radiogroup" aria-label="Which one to keep"'}>${S.map(side).join('')}</div>
+      ${seeN ? `<p class="small dbl-see">${seeN === 2 ? 'Open the ' + S.map((s, i) => plink(page(s), i ? 'second' : 'first')).join(' or the ') + ' to check.' : 'Open ' + S.filter(page).map(s => plink(page(s), kind === 'home' ? 'the property file' : 'it')).join('') + ' to check.'}</p>` : ''}
+      ${d.stop ? `<div class="card note tight" id="dblStop"><p class="small" style="margin:0">${esc(d.stop)}</p></div>` : '<div id="dblPlan" aria-live="polite"></div>'}
+      <div class="toolbar">${d.stop ? '' : '<button class="btn primary" type="button" id="dblJoin" disabled>Join them</button>'}<button class="btn ghost" type="button" id="dblNot">${d.stop ? 'Leave them as two' : 'Not the same'}</button></div>
+    </div>`;
+    const plan = () => { const s = S.find(x => x.id === keep), k = s.keep, mail = k.emails || [];
+      const to = kind === 'person' ? 'across to ' + (s.name || 'the one you keep') : kind === 'home' ? 'to the one you keep' : 'to the goal you keep';
+      const then = kind === 'person' ? 'The other record goes to the archive.' : kind === 'home' ? 'The other goes to Removed, marked as joined.' : 'The other closes as joined.';
+      return `<div class="card okc tight"><p class="small" style="margin:0" translate="no">${k.moves.length ? esc(dblMoves(k.moves, to)) : 'There is nothing else to move.'} ${then}</p>${k.stays.map(x => `<p class="small" style="margin:6px 0 0">${esc(x)}</p>`).join('')}${mail.length ? `<p class="small" style="margin:6px 0 0" id="dblMail">Anyone signing in with ${mail.length === 1 ? 'this email' : 'these emails'} can ${kind === 'home' ? 'open what is shared on the file you keep' : 'read the answers this person gave'}: <span translate="no">${esc(andList(mail))}</span>.</p>` : ''}</div>
+      <p class="small" style="margin:0 0 8px">${goal ? '' : `Anything signed or sent keeps the ${kind === 'home' ? 'address' : 'name'} it was signed with. `}Joining can't be undone with a tap.</p>`; };
+    $$('input[name="dblKeep"]').forEach(i => i.addEventListener('change', () => { keep = i.value; $('#dblPlan').innerHTML = plan(); $('#dblJoin').disabled = false; atBtn($('#dblJoin'), ''); }));
+    const stop = on => { $$('#dblOne input, #dblJoin, #dblNot').forEach(x => { x.disabled = on || (x.name === 'dblKeep' && !(S.find(s => s.id === x.value) || { keep: {} }).keep.ok) || (x.id === 'dblJoin' && !keep); }); };
+    const j = $('#dblJoin'); if (j) j.addEventListener('click', async () => {
+      if (!keep) return; const go = S.find(s => s.id !== keep).id; stop(true); atBtn(j, 'Joining...', 'busy');
+      let r; try { r = await sb.rpc(K.join, { p_keep: keep, p_go: go, p_seen: d.seen }); } catch (e) { r = { error: e }; }
+      if (!r.error && r.data && r.data.state === 'joined') GONE_CACHE = null;
+      if (!here()) return;
+      if (r.error || !r.data) { stop(false); return atBtn(j, 'Not joined: ' + dblBusy(r.error), 'err'); }
+      if (r.data.state === 'joined') { toast('Joined.'); return portalNav('doubles'); }
+      return viewDouble(kind, a, b, r.data.state === 'gone' ? '' : 'Something on these changed since you looked, so nothing was joined. Have another look.'); });
+    $('#dblNot').addEventListener('click', async () => { const n = $('#dblNot'); stop(true); atBtn(n, 'Saving...', 'busy');
+      let r; try { r = await sb.rpc('agent_double_tell', { p_kind: kind, p_a: a, p_b: b, p_on: true }); } catch (e) { r = { error: e }; }
+      if (!here()) return;
+      if (r.error) { stop(false); return atBtn(n, 'Not saved: ' + dblBusy(r.error), 'err'); }
+      toast('Left as two.'); portalNav('doubles'); });
+    top();
+  }
+
   /* ───────── 059: Leads pass 1, and the one shared profile page (Tim, 4 to 6 December 2026; technical notes: onboarding/LEADS-PLAN.md) ─────────
      A lead is a seller Tim spots or a buyer looking, before they are in his CRM. Quick capture on the phone, enrich at the desk, work it
      (touches, one next step, close or reopen), "lead to contact" when he connects, and a First visit or appraisal from it makes the
@@ -11913,6 +12635,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const LEAD_AROUND = [['partner', 'Partner'], ['family', 'Family'], ['referred_by', 'Referred them'], ['lawyer', 'Lawyer'], ['neighbour', 'Neighbour'], ['friend', 'Friend'], ['other', 'Other']];
   const LEAD_CH = [['call', 'Call'], ['letter', 'Letter'], ['door_knock', 'Door knock'], ['direct_message', 'Message'], ['sighting', 'Sighting'], ['meeting', 'Met'], ['email', 'Email'], ['sms', 'Text'], ['note', 'Note'], ['other', 'Other']];
   const LEAD_CLOSE = [['sold_other', 'Sold through another agent'], ['not_selling', 'Not selling'], ['no_reply', 'No reply'], ['other', 'Other']];
+  const LEAD_CLOSED = LEAD_CLOSE.concat([['joined', 'Joined to another goal']]);   // 097: how a goal can have closed; joining is done on the doubles page, never picked here
   const LEAD_MKIND = [['email', 'Email'], ['mobile', 'Mobile'], ['phone', 'Phone'], ['address', 'Postal address'], ['website', 'Website'], ['social', 'Social or message app']];
   const LEAD_SOCIAL = ['Facebook', 'Messenger', 'WhatsApp', 'Instagram', 'Trade Me', 'LinkedIn'];
   const LEAD_SHOT = 'Post or listing screenshot';
@@ -11956,30 +12679,31 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const CAM_SVG = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13.5" r="3.5"/></svg>';
   // Lead photos, part 2 (063; Tim, 10 December 2026: a buyer's files are filed "With the person"; 11 December: the card shows the newest
   // photo unless he picks one). picked: the goal's card_doc_id; a picked picture since removed falls back to the newest, as with none
-  const leadCardPic = (docs, picked) => { const live = (docs || []).filter(x => !x.archived_at && x.thumb_path && (x.kind === 'Photo' || x.kind === LEAD_SHOT));   // docs: newest first
-    return (picked && live.find(x => x.id === picked)) || live.find(x => x.kind === 'Photo') || live.find(x => x.kind === LEAD_SHOT) || null; };
+  // 080 (Tim, 16 December 2026: "5. yes"): once the home's photos have an order, the card shows its main photo (the first with a preview)
+  // unless he picked another; with no order set, the newest as before
+  const leadCardPic = (docs, picked) => { const live = (docs || []).filter(x => !x.archived_at && x.thumb_path && (x.kind === 'Photo' || x.kind === LEAD_SHOT)), home = homePhotos(live);   // docs: newest first
+    return (picked && live.find(x => x.id === picked)) || (home.some(x => x.position) && home[0]) || live.find(x => x.kind === 'Photo') || live.find(x => x.kind === LEAD_SHOT) || null; };
   // "Show on the card" (a seller or buyer goal's page): needs signal; with none it says so and nothing changes
   async function leadCardPick(btn, docId) {
     if (!REPO_VIEW || !REPO_VIEW.lead) return;
     if (navigator.onLine === false || OFF.on) return atBtn(btn, 'This needs signal. Nothing has changed.', 'err');
-    const r = await leadCall(btn, 'agent_lead_card', { p_id: REPO_VIEW.lead.id, p_doc: docId }, 'Changing...');
-    if (!r || !REPO_VIEW || !REPO_VIEW.lead) return;
+    const goal = REPO_VIEW.lead.id;
+    const r = await leadCall(btn, 'agent_lead_card', { p_id: goal, p_doc: docId }, 'Changing...');
+    if (!r || !REPO_VIEW || !REPO_VIEW.lead || REPO_VIEW.lead.id !== goal) return;   // he has moved to another goal: that page is left as it is
     REPO_VIEW.lead.card_doc_id = okId(r.card_doc_id) ? r.card_doc_id : docId;
-    const box = document.getElementById('repoSaved'); if (box) { box.innerHTML = repoSavedHTML(REPO_VIEW.docs, REPO_VIEW); repoThumbs(); }
-    leadStripPaint(); toast('This picture shows on the card now.');
+    repoDraw(); toast('This picture shows on the card now.');
   }
-  // a thumbnail's 10-minute link, kept for 8 so a repaint doesn't ask again; all of a page's thumbnails are asked for together
-  const LEAD_TH = new Map();
+  // all of a page's thumbnails are asked for together, their links kept a few minutes so a repaint doesn't ask again (repoLinks)
   async function leadThumbs() {
-    await Promise.all($$('img[data-lth]').map(async img => { const p = img.dataset.lth, bk = img.dataset.bk || RBUCKET, c = LEAD_TH.get(p); img.removeAttribute('data-lth');
-      try { const u = c && c.at > Date.now() - 480000 ? c.u : await repoLink(bk, p); if (!c || c.u !== u) LEAD_TH.set(p, { u, at: Date.now() }); img.src = u; } catch (_) { } }));
+    const L = $$('img[data-lth]').map(img => ({ img, p: img.dataset.lth, b: img.dataset.bk || RBUCKET })); L.forEach(x => x.img.removeAttribute('data-lth'));
+    try { const u = await repoLinks(L); L.forEach(x => { if (u.get(x.p)) x.img.src = u.get(x.p); }); } catch (_) { }
   }
   // col: 'property_id' (a seller's place) or (063) 'contact_id' (the people on a buyer's goal)
   async function leadPicsLoad(ids, col) {
     const by = new Map(); col = col || 'property_id'; if (!ids.length) return by;
     // 50 a read, so a long list of leads never makes an address too long to send
     await Promise.all(Array.from({ length: Math.ceil(ids.length / 50) }, (_, i) => ids.slice(i * 50, i * 50 + 50)).map(async part => {
-      try { const { data, error } = await sb.from('property_documents').select('id,property_id,contact_id,kind,thumb_path,bucket,archived_at,created_at').in(col, part).order('created_at', { ascending: false });
+      try { const { data, error } = await sb.from('property_documents').select('id,property_id,contact_id,kind,thumb_path,bucket,position,taken_at,archived_at,created_at').in(col, part).order('created_at', { ascending: false });
         if (!error) (data || []).forEach(x => { if (!by.has(x[col])) by.set(x[col], []); by.get(x[col]).push(x); }); } catch (_) { } }));
     return by;
   }
@@ -12003,8 +12727,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       s.outerHTML = `<img class="ld-pic" data-ldpic="${esc(k)}" data-lth="${esc(d.thumb_path)}" data-bk="${esc(d.bucket || RBUCKET)}" data-doc="${esc(d.id)}" alt="">`; });
     leadThumbs();
   }
-  // the picture strip at the top of a seller lead: what is filed on its place, the card's picture first and marked, then the rest
-  // newest first; a file still on this phone shows as waiting. Add photo and Add document are the one uploader's own inputs (repoWire
+  // the picture strip at the top of a seller lead: what is filed on its place, the card's picture first and marked, then the
+  // home's photos in its one order (080), then the rest newest first; a file still on this phone shows as waiting. Add photo and Add document are the one uploader's own inputs (repoWire
   // wires every [data-repo-in] on the page), so a file added here is the same record the Photos and documents fold lists below.
   const LEAD_STRIP_MAX = 4;
   function leadStripHTML() {
@@ -12018,11 +12742,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const pid = REPO_VIEW.pid, live = (REPO_VIEW.docs || []).filter(x => !x.archived_at), card = leadCardPic(live, REPO_VIEW.lead && REPO_VIEW.lead.card_doc_id), have = new Set((REPO_VIEW.docs || []).map(x => x.id));   // removed ones too: a file removed is not "still on this phone"
     // on this phone and not yet in the list above: waiting, sending, failed, or saved a moment ago
     const mine = [...RQ.items.values()].filter(x => rqOwner(x) === pid && !(x.doc_id && have.has(x.doc_id))).sort((a, b) => a.added_at < b.added_at ? 1 : -1);
-    const sig = JSON.stringify([mine.map(x => [x.key, x.state, navigator.onLine]), live.map(x => x.id), card && card.id]);
+    // 080: the home's photos in its one order, then its other pictures newest first (a buyer's files, with no home, newest first as before)
+    const home = homePhotos(live), pics = home.concat(live.filter(x => !home.includes(x)));
+    const sig = JSON.stringify([mine.map(x => [x.key, x.state, navigator.onLine]), pics.map(x => x.id), card && card.id]);
     if (box.dataset.sig === sig) return; box.dataset.sig = sig;
     const say = it => it.state === 'saved' ? '' : it.state === 'failed' ? 'Not saved' : it.state === 'uploading' ? 'Sending' : navigator.onLine === false ? 'Waiting for signal' : 'Sending';
     const tiles = mine.map(it => { const th = rqThumb(it), s = say(it); return `<span class="ld-ptile${th ? '' : ' doc'}" data-strip-wait="${esc(it.key)}">${th ? `<img src="${esc(th)}" alt="">` : `<span>${esc(repoIcon(it.mime))}</span>`}${s ? `<span class="ld-pwait">${s}</span>` : ''}</span>`; })
-      .concat((card ? [card] : []).concat(live.filter(x => x !== card && x.thumb_path), live.filter(x => x !== card && !x.thumb_path)).map(x => {   // pictures before documents
+      .concat((card ? [card] : []).concat(pics.filter(x => x !== card && x.thumb_path), pics.filter(x => x !== card && !x.thumb_path)).map(x => {   // pictures before documents
         const name = esc(x.title || x.name || 'file');
         return x.thumb_path ? `<button type="button" class="ld-ptile${x === card ? ' first' : ''}" data-strip-doc="${esc(x.id)}" aria-label="Open ${name}"><img data-lth="${esc(x.thumb_path)}" data-bk="${esc(x.bucket || 'private')}" alt="">${x === card ? '<span class="ld-pon">On the card</span>' : ''}</button>`
           : `<button type="button" class="ld-ptile doc" data-strip-doc="${esc(x.id)}" aria-label="Open ${name}"><span>${esc(repoIcon(x.mime_type || (/\.pdf$/i.test(x.name || '') ? 'application/pdf' : '')))}</span><span>${esc(String(x.kind && x.kind !== 'Other' ? x.kind : (x.title || x.name || '')).slice(0, 24))}</span></button>`; }));
@@ -12043,9 +12769,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const b = e.target.closest('[data-strip-doc]'); if (!b || !REPO_VIEW) return;
       const live = (REPO_VIEW.docs || []).filter(x => !x.archived_at), d = live.find(x => x.id === b.dataset.stripDoc); if (!d) return;
       if (!leadIsPic(d) || !window.LBX) return repoOpen(d);
-      // a picture opens in the shared photo viewer, with the lead's other pictures to swipe through
-      const pics = live.filter(leadIsPic); b.disabled = true;
-      try { const items = await Promise.all(pics.map(async x => ({ src: await repoLink(x.bucket || 'private', x.path), alt: x.title || x.name || '', caption: [x.title || x.name, x.kind].filter(Boolean).join(' · ') })));
+      // a picture opens in the shared photo viewer, with the lead's other pictures to swipe through, in the strip's own order
+      const home = homePhotos(live), card = leadCardPic(live, REPO_VIEW.lead && REPO_VIEW.lead.card_doc_id); let pics = [...new Set((card ? [card] : []).concat(home, live))].filter(leadIsPic); b.disabled = true;
+      try { const u = await repoLinks(pics.map(x => ({ b: x.bucket || 'private', p: x.path })), LINK_NEW); if (!u.get(d.path)) throw new Error('no link'); pics = pics.filter(x => u.get(x.path));
+        const items = pics.map(x => ({ src: u.get(x.path), alt: x.title || x.name || '', caption: [x.title || x.name, x.kind].filter(Boolean).join(' · ') }));
         LBX.open({ items, start: Math.max(0, pics.indexOf(d)), label: 'Photos and pictures on this lead', opener: b }); }
       catch (err) { toast(netErr(err) ? 'No signal. It opens once the signal returns.' : 'It couldn\'t be opened. Try again.', 'err'); }
       b.disabled = false;
@@ -12090,7 +12817,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="chip-row ld-tabs" role="tablist">${[['all', 'All'], ['seller', 'Selling'], ['buyer', 'Buying']].concat(all.some(isRS) || rsWait.length ? [['report', 'Sales report']] : []).map(([k, t]) => `<button class="chip" type="button" role="tab" data-ldtab="${k}" aria-selected="${LEADS_TAB === k}">${t} <span class="small">${n(k) + (k === 'report' ? rsWait.length : 0)}</span></button>`).join('')}</div>
       ${shown.length ? `<div class="card tight"><ul class="needs ld-rows" id="ldRows">${shown.map(card).join('')}</ul></div>` : LEADS_TAB === 'report' ? '' : `<div class="card note tight"><p class="small" style="margin:0">${LEADS_TAB === 'buyer' ? 'No buyers yet.' : LEADS_TAB === 'seller' ? 'No sellers yet.' : 'No leads yet.'} Capture one with + New.</p></div>`}
       ${LEADS_TAB === 'report' ? rsReportPartHTML(rsWait, rsMoves) : ''}
-      ${done.length ? `<details class="card tight" id="ldClosed"><summary>Closed, and now property files <span class="small">${done.length}</span></summary><ul class="needs">${done.map(l => `<li data-lead="${esc(l.id)}"><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(leadPlace(l))}</strong>`)}<span class="small">${l.name ? `<span translate="no">${esc(l.name)}</span> · ` : ''}${l.became_file_at ? 'Now a property file' : esc(lbl(LEAD_CLOSE, l.closed_reason) || 'Closed')}</span></div>${l.became_file_at && okId(l.property_id) ? `<span class="needbtns">${plink('properties/' + l.property_id, 'Property file', 'btn ghost')}</span>` : ''}</li>`).join('')}</ul></details>` : ''}
+      ${done.length ? `<details class="card tight" id="ldClosed"><summary>Closed, and now property files <span class="small">${done.length}</span></summary><ul class="needs">${done.map(l => `<li data-lead="${esc(l.id)}"><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(leadPlace(l))}</strong>`)}<span class="small">${l.name ? `<span translate="no">${esc(l.name)}</span> · ` : ''}${l.became_file_at ? 'Now a property file' : esc(lbl(LEAD_CLOSED, l.closed_reason) || 'Closed')}</span></div>${l.became_file_at && okId(l.property_id) ? `<span class="needbtns">${plink('properties/' + l.property_id, 'Property file', 'btn ghost')}</span>` : ''}</li>`).join('')}</ul></details>` : ''}
     </div>`;
     $$('[data-ldtab]').forEach(b => b.addEventListener('click', () => { LEADS_TAB = b.dataset.ldtab; viewLeads(); }));
     // 069: where people look from: a tap on a line shows who
@@ -12212,7 +12939,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         catch (e) { b.disabled = false; return atBtn(b, 'Not kept: ' + ((e && e.message) || 'something went wrong') + '. Everything you typed is still here.', 'err'); }
         if (fromCap) { if (old && old.shot && old.shot !== c.shot) capShotGone(old.shot, fromCap); fromCap = null; const fc = $('#ldFromCap'); if (fc) fc.remove(); }
         b.disabled = false; JDIRTY = false; clearForm(); capPaint();
-        atBtn(b, 'Kept on this phone. It saves by itself when the signal returns. Ready for the next one.', 'ok'); $('#ldPlace').focus();
+        const said = atBtn(b, 'Kept on this phone. It saves by itself when the signal returns. Ready for the next one.', 'ok'); if (said) said.dataset.cap = c.key; $('#ldPlace').focus();   // the line goes once that one has sent
       };
       if (navigator.onLine === false || OFF.on) return keepIt();
       const r = await leadCall(b, 'agent_lead_create', { p });
@@ -12228,9 +12955,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (shot && r.file && okId(r.property_id)) {
         JDIRTY = false; b.disabled = true; atBtn(b, ''); $('#ldRefDiffRow').style.display = 'none'; keptView = true;
         const box = document.createElement('div'); box.className = 'card okc tight'; box.id = 'ldShotKept';
-        box.innerHTML = `<p class="small" style="margin:0 0 6px">Lead saved. This address is a property file, so the screenshot stays here: add it on the file if you want it kept. ${plink('properties/' + r.property_id, 'Open the property file')} · ${plink('leads/' + r.id, 'Open the lead')}</p><img alt="Your screenshot" style="max-width:100%;max-height:240px;border-radius:8px" src="${URL.createObjectURL(shot)}"><div id="ldCapDoubt"></div>`;
+        box.innerHTML = `${r.already_saved ? '<p class="small" id="ldCapAgain" style="margin:0 0 6px">This capture had already saved, so this is that lead. Any change you made just now is not on it: open the lead to change it.</p>' : ''}<p class="small" style="margin:0 0 6px">Lead saved. This address is a property file, so the screenshot stays here: add it on the file if you want it kept. ${plink('properties/' + r.property_id, 'Open the property file')} · ${plink('leads/' + r.id, 'Open the lead')}</p><img alt="Your screenshot" style="max-width:100%;max-height:240px;border-radius:8px" src="${URL.createObjectURL(shot)}"><div id="ldCapDoubt"></div>`;
         // 061: the "Same person?" row here too, when the new person may be someone already on record
-        if (r.person && r.person.doubt_contact) (async () => { try { const { data } = await sb.rpc('agent_lead_get', { p_id: r.id }); const q = (data && data.doubts) || [], el = $('#ldCapDoubt'); if (!el || !q.length) return; el.innerHTML = q.map(doubtRowHTML).join(''); doubtWire(el, m => { el.innerHTML = `<p class="small">${esc(m)}</p>`; }); } catch (_) { } })();
+        if (r.person && r.person.doubt_contact) (async () => { try { const { data } = await sb.rpc('agent_lead_get', { p_id: r.id }); const q = (data && data.doubts) || [], el = $('#ldCapDoubt'); if (!el || !q.length) return; el.innerHTML = q.map(doubtRowHTML).join(''); doubtWire(el, (m, no) => { el.innerHTML = `<p class="small">${esc(m)}</p>${no}`; }); } catch (_) { } })();
         b.closest('.toolbar').after(box); clearForm(); $('#ldPlace').focus(); return;
       }
       if (shot && okId(r.property_id)) rqAdd([shot], { pid: r.property_id, kind: LEAD_SHOT });   // the one store, on the lead's property; it uploads by itself
@@ -12306,10 +13033,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const lm = /looks like one on record as "(.*)"\. Choose it/i.exec(m);
       if (lm && !c.p.different && !c.p.property_id) { c.state = 'tap'; c.match = lm[1]; }
       else { c.state = 'refused'; c.reason = m || 'Something went wrong'; }
+      capLineDown(c.key);   // it won't save by itself now: its card says what it needs
       await capPut(c); capPaint(); return 'fail';
     }
     const d = r.data || {};
-    if (!okId(d.id)) { c.state = 'refused'; c.reason = 'The answer from your records wasn\'t right. Open it and save it again.'; await capPut(c); capPaint(); return 'fail'; }
+    if (!okId(d.id)) { c.state = 'refused'; c.reason = 'The answer from your records wasn\'t right. Open it and save it again.'; capLineDown(c.key); await capPut(c); capPaint(); return 'fail'; }
     await rqLoad();
     const it = c.shot ? RQ.items.get(c.shot) : null, held = it && it.hold === 'cap:' + c.key;
     if (held && d.file && okId(d.property_id)) {   // never onto a property file: the screenshot stays here until he taps Done
@@ -12319,7 +13047,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       else if (held) { RQ.items.delete(it.key); try { await rqDel(it.key); } catch (_) { } }      // a buyer has no property to hold it
       await capDel(c.key);
     }
+    capLineDown(c.key); capSaid(c, d.id);
     capPaint(); capSavedOne(); return 'ok';
+  }
+  // the "Kept on this phone" line under Save, taken down once the capture it speaks of is no longer waiting
+  function capLineDown(key) { const n = btnNote($('#ldSave')); if (n && n.dataset.cap === key && /^Kept on this phone/.test(n._msg || '')) { n.hidden = true; n._msg = ''; n.textContent = ''; } }
+  // a kept capture that has just sent itself: said where he is, with the way to the lead. It stays while he stays on that page
+  function capSaid(c, leadId) {
+    if (!PORTAL) return;
+    let box = $('#capSent');
+    if (!box) { box = document.createElement('div'); box.id = 'capSent'; box.className = 'cap-sent no-print'; box.setAttribute('role', 'status'); main().parentNode.insertBefore(box, main()); }
+    box.dataset.at = CUR || '';
+    box.insertAdjacentHTML('beforeend', `<p>Saved to Leads: ${plink('leads/' + leadId, `<span translate="no">${esc(c.place || (c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Place not noted'))}</span>`)}</p>`);
   }
   // a capture saved while the Leads list is on screen: the list is read again
   function capSavedOne() { clearTimeout(capSavedOne.t); capSavedOne.t = setTimeout(() => { if (CUR === 'leads' && $('#ldList') && !OFF.on) viewLeads(); }, 400); }
@@ -12605,7 +13344,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const [snaps, props] = await Promise.all([must(sb.from('appraisal_snapshots').select('id,version,recipients').in('id', [...new Set(evs.map(e => e.snapshot_id))])),
         o.property ? [] : must(sb.from('properties').select('id,address').in('id', [...new Set(evs.map(e => e.property_id))]))]);
       return evs.map(e => { const s = (snaps || []).find(x => x.id === e.snapshot_id) || null, pr = (props || []).find(x => x.id === e.property_id);
-        return { id: e.id, at: e.at, version: +((e.detail || {}).version) || (s && s.version) || 1, who: apWho(s, e.actor), email: e.actor, address: (pr && pr.address) || '' }; });
+        return { id: e.id, at: e.at, version: +((e.detail || {}).version) || (s && s.version) || 1, who: apEvWho(s, e), email: e.actor, address: (pr && pr.address) || '' }; });
     } catch (_) { return []; }
   }
   // 072: a refusal's "person:<id>" (an email on someone else's record, a doubt) and the link to their page it gives, under the refusal
@@ -12798,7 +13537,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     <div class="toolbar"><button class="btn ghost" type="button" data-dsame="${esc(x.link_id)}">Same person</button><button class="btn link" type="button" data-dother="${esc(x.link_id)}">Someone else</button></div></div>`;
   function doubtWire(box, after) {
     $$('[data-dsame],[data-dother]', box).forEach(b => b.addEventListener('click', async () => { const same = !!b.dataset.dsame;
-      if (await leadCall(b, 'agent_person_link_resolve', { p_link: b.dataset.dsame || b.dataset.dother, p_same: same })) after(same ? 'Joined: one person now, with their goals together.' : 'Kept as two people.'); }));
+      const r = await leadCall(b, 'agent_person_link_resolve', { p_link: b.dataset.dsame || b.dataset.dother, p_same: same }); if (!r) return;
+      // 083: the newer record had a no (their answer, an address opted out, or do not contact) and the one he had said yes: the no came across, and he is told in a line that stays on the page, true for each of those
+      after(same ? 'Joined: one person now, with their goals together.' : 'Kept as two people.', r.said && r.said.emails_no ? '<p class="small" role="status" data-nocame>The newer record had a no to emails or was marked do not contact, so Emails from you says No now.</p>' : ''); }));
   }
   // 068: one sign-up from the Dunedin Sales Report, as facts (the lead's page, "From the sales report")
   const RS_MAINLY = { buying: 'Mainly buying', selling: 'Mainly selling', curious: 'Just curious' };
@@ -12944,7 +13685,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     REPO_VIEW = p && !pFile ? Object.assign({ pid: p.id, docs }, repoX) : bc ? Object.assign({ pid: 'c:' + bc, docs }, repoX) : null;
     main().innerHTML = `<div class="view-pad ld-page" id="ldPage" data-lead="${esc(d.id)}"><span class="agent-flag af-plain">Only you see this</span>
       <h1 translate="no">${esc(leadPlace(d))}</h1>
-      <p class="small ld-sub">${d.kind === 'buyer' ? 'A buyer looking' : 'A seller you spotted'} · ${gp.length > 1 ? `${gp.length} people working together${!d.connected_at && leadConnN(gp) ? ' · ' + leadConnN(gp) : ''}` : 'captured ' + esc(shortDay(d.created_at))}${d.connected_at ? ' · <span class="pill okp">Connected</span>' : ''}${!open ? ' · <span class="pill">Closed: ' + esc(lbl(LEAD_CLOSE, d.closed_reason)) + '</span>' : ''}${d.became_file_at ? ' · <span class="pill okp">Now a property file</span>' : ''}</p>
+      <p class="small ld-sub">${d.kind === 'buyer' ? 'A buyer looking' : 'A seller you spotted'} · ${gp.length > 1 ? `${gp.length} people working together${!d.connected_at && leadConnN(gp) ? ' · ' + leadConnN(gp) : ''}` : 'captured ' + esc(shortDay(d.created_at))}${d.connected_at ? ' · <span class="pill okp">Connected</span>' : ''}${!open ? ' · <span class="pill">Closed: ' + esc(lbl(LEAD_CLOSED, d.closed_reason)) + '</span>' : ''}${d.became_file_at ? ' · <span class="pill okp">Now a property file</span>' : ''}</p>
       <div class="ld-two"><div class="ld-l">
       ${(p && !pFile) || bc ? leadStripHTML() : d.kind === 'buyer' && !p ? '<p class="small ld-nowho" id="ldNoWho"><button class="btn link" type="button" id="ldNoWhoGo">Add who this is to file photos and documents here</button></p>' : ''}
       ${pFile ? `<div class="card okc tight" id="ldFileCard"><p class="small" style="margin:0">${d.became_file_at ? `This lead became a property file ${(() => { const s = shortDay(d.became_file_at), nz = x => new Date(x).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }); return s === 'today' ? 'today' : nz(d.became_file_at) === nz(Date.now() - 864e5) ? 'yesterday' : 'on ' + esc(s); })()}.` : 'This place is a property file.'} Its photos, documents, notes and profile are kept on the file.</p><div class="toolbar" style="margin:6px 0 0">${plink('properties/' + p.id, 'Open the property file', 'btn ghost')}</div></div>` : ''}
@@ -12961,7 +13702,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${!file && d.kind === 'seller' && p && !placeOk ? '<p class="small ld-line">An appraisal needs the street address.</p>' : ''}
         <div class="card note tight ld-ask" id="ldStartAsk" hidden><p class="small" style="margin:0 0 6px" id="ldStartQ"></p><div class="toolbar" style="margin:0"><button class="btn primary" type="button" id="ldStartGo">Start</button><button class="btn ghost" type="button" id="ldStartNo">Not yet</button></div></div>` : ''}
         ${d.kind === 'seller' ? arSlot('lead', d.id, open) : ''}
-        <div class="toolbar ld-tail">${d.connected_at ? `<label class="chip ld-lo"><input type="checkbox" id="ldLocked" ${d.lockedon_added_at ? 'checked' : ''}>Added to LockedOn${d.lockedon_added_at ? ' <span class="small">' + esc(shortDay(d.lockedon_added_at)) + '</span>' : ''}</label>` : ''}${open ? '' : '<button class="btn ghost" type="button" id="ldReopen">Reopen</button>'}</div>
+        <div class="toolbar ld-tail">${d.connected_at ? `<label class="chip ld-lo"><input type="checkbox" id="ldLocked" ${d.lockedon_added_at ? 'checked' : ''}>Added to LockedOn${d.lockedon_added_at ? ' <span class="small">' + esc(shortDay(d.lockedon_added_at)) + '</span>' : ''}</label>` : ''}${open ? '' : d.closed_reason === 'joined' ? (okId((d.joined || {}).to) ? plink('leads/' + d.joined.to, 'Open the goal you kept', 'btn ghost') : '') : '<button class="btn ghost" type="button" id="ldReopen">Reopen</button>'}</div>
         ${open ? `<details class="pf-edit" id="ldCloseFold"><summary>Close this lead</summary><div class="chip-row" role="radiogroup" aria-label="Why">${LEAD_CLOSE.map(([k, t]) => `<label class="chip"><input type="radio" name="ldWhy" value="${k}">${t}</label>`).join('')}</div>
           <label class="f" for="ldWhyNote">A note <span class="opt">(optional)</span></label><input type="text" id="ldWhyNote" maxlength="1000"><div class="toolbar"><button class="btn primary" type="button" id="ldCloseGo">Close it</button></div></details>` : ''}
         ${p && okId(p.id) && d.kind === 'seller' ? tlCardSlot(p.id, true) : ''}
@@ -13063,7 +13804,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-ppart]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_lead_people_set', { p_id: id, p_contact: b.dataset.ppart, p: { part: $('#gpPart-' + b.dataset.ppart).value } })) redraw('Part saved.'); }));
     $$('[data-pfirst]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_lead_people_set', { p_id: id, p_contact: b.dataset.pfirst, p: { connect_first: true } })) redraw('They are the one to connect with first now.'); }));
     $$('[data-poff]').forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to take them off'; return; } if (await leadCall(b, 'agent_lead_people_set', { p_id: id, p_contact: b.dataset.poff, p: { remove: true } })) redraw('Taken off this goal. Their record stays.'); }));
-    doubtWire($('#ldGoalPeople') || document, m => redraw(m));
+    doubtWire($('#ldGoalPeople') || document, (m, no) => redraw(m).then(() => { const g = $('#ldGoalPeople'); if (no && g) $('h2', g).insertAdjacentHTML('afterend', no); }));
     const lw = $('#lwSave'); if (lw) lw.addEventListener('click', async () => { const num = x => String(($('#' + x) || {}).value || '').replace(/[$,\s]/g, '');
       const q = d.kind === 'seller' ? { motivation: $('#lwMot').value.trim(), timeframe: $('#lwTime').value.trim(), price_expectation: num('lwHope'), note: $('#lwNote').value.trim() }
         : { price_min: num('lwMin'), price_max: num('lwMax'), suburbs: $('#lwAreas').value.split(',').map(x => x.trim()).filter(Boolean), bedrooms_min: num('lwBeds'), note: $('#lwNote').value.trim() };
@@ -13103,7 +13844,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // address is not known yet; or buy, with what they want. Their details are already here, so nothing is typed twice.
   function personGoalsHTML(c) {
     const goals = c.goals || [], ws = (c.wants || []).find(w => w.type === 'buyer') || {};
-    const state = g => g.became_file_at ? 'Now a property file' : g.status === 'closed' ? 'Closed' + (g.closed_reason ? ': ' + lbl(LEAD_CLOSE, g.closed_reason) : '') : 'Open';
+    const state = g => g.became_file_at ? 'Now a property file' : g.status === 'closed' ? 'Closed' + (g.closed_reason ? ': ' + lbl(LEAD_CLOSED, g.closed_reason) : '') : 'Open';
     const free = (c.owns || []).filter(x => x.is_current && x.profile_only && !okId(x.goal_id) && String(x.address || '').trim());
     const row = g => { const due = g.status === 'open' && leadDue(g); const others = (g.others || []).map(o => o.name || 'Name not known');
       return `<li data-goal="${esc(g.id)}"><div class="what ld-gl">${leadTag(g.kind)}${plink('leads/' + g.id, `<strong translate="no">${esc(leadPlace(g))}</strong>`)}<span class="small${due ? ' due' : ''}">${esc(state(g))}${g.status === 'open' && !g.became_file_at ? ' · ' + leadStepTxt(g) : ''}</span>${others.length ? `<span class="small" translate="no">With ${esc(andList(others))}</span>` : ''}${g.want && wantWords(g.want) ? `<span class="small pp-gwant">Wants: ${esc(wantWords(g.want))}</span>` : ''}</div></li>`; };
@@ -13163,7 +13904,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let c = null; try { const { data, error } = await sb.rpc('agent_person_get', { p_contact: cid }); if (!error && data) c = data; } catch (_) { }
     // (review F1) a record joined to another person says so and links there, in place of opening as missing
     if (c && c.archived && c.joined_to && okId(c.joined_to.id) && CUR === 'people/' + cid) { main().innerHTML = `<div class="view-pad ld-page" id="ppPage"><span class="agent-flag af-plain">Only you see this</span><h1 translate="no">${esc(c.name || 'Name not known')}</h1>
-      <div class="card note tight" id="ppJoined"><p class="small" style="margin:0">This record, saved on a lead, was joined to ${plink('people/' + c.joined_to.id, `<span translate="no">${esc(c.joined_to.name || 'the person')}</span>`)}, the record you already had, when you said they were the same person. Everything on it is there now.</p></div></div>`; top(); return; }
+      <div class="card note tight" id="ppJoined"><p class="small" style="margin:0">This record was joined to ${plink('people/' + c.joined_to.id, `<span translate="no">${esc(c.joined_to.name || 'the person')}</span>`)} when you said they were the same person. Everything on it is there now.</p></div></div>`; top(); return; }
     if (!c || c.archived) return viewPortalMissing();
     if (CUR !== 'people/' + cid) return;
     // 063: the photos and documents that sit with them (a buyer's), in one compact fold; no goal here, so no "Show on the card"
@@ -13564,7 +14305,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const sh = await sb.from('record_shelf').select('record_id').eq('kind', 'appraisal');
     if (sh.error) throw sh.error;
     const off = new Set((sh.data || []).map(x => x.record_id));
-    const pick = rows.find(s => !off.has(s.appraisal_id));
+    // 092: nor one Tim has withdrawn (not read: nothing is used, as with the shelf)
+    const wq = await sb.from('appraisal_withdrawals').select('chain_id,up_to_version').eq('property_id', pid); if (wq.error) throw wq.error;
+    const wd = s => (wq.data || []).some(w => w.chain_id === s.chain_id && s.version <= w.up_to_version);
+    const pick = rows.find(s => !off.has(s.appraisal_id) && !wd(s));
+    if (!pick && rows.some(wd)) return { allArchived: true, withdrawn: true };
     if (!pick) return { allArchived: true };   // sent copies exist, but every one is archived or removed
     const one = await sb.from('appraisal_snapshots').select('content').eq('id', pick.id);
     if (one.error) throw one.error;
@@ -13666,15 +14411,20 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const shortDay = t => { const z = { timeZone: 'Pacific/Auckland' }, d = new Date(t), day = x => x.toLocaleDateString('en-CA', z), now = new Date();
     if (day(d) === day(now)) return 'today';
     return d.toLocaleDateString('en-NZ', Object.assign({ day: 'numeric', month: 'short' }, day(d).slice(0, 4) === day(now).slice(0, 4) ? {} : { year: 'numeric' }, z)); };
+  // 096: "30 days left to bring it back." and what went with it ("With 1 First visit, 6 photos"), as the database kept it
+  const shelfLeft = at => { const n = Math.max(1, Math.ceil((shelfGoneOn(at).getTime() - Date.now()) / 864e5)); return `${n} ${n === 1 ? 'day' : 'days'} left to bring it back.`; };
+  const shelfWith = s => { const w = (s.kept || {}).went; return Array.isArray(w) && w.length ? (shelfJoined(s) ? 'Still on this one: ' : 'With ') + w.map(x => x.short || x.text).join(', ') : ''; };
+  // 097: a file joined to another one when Tim said they were the same home: where its things are now (HTML; nothing for any other file)
+  const shelfJoined = s => { const k = s.kept || {}; return okId(k.joined_to) ? 'Joined to ' + plink('properties/' + k.joined_to, `<span translate="no">${esc(k.joined_address || 'the one you kept')}</span>`) : ''; };
   const shelfErr = (e, what) => netErr(e) ? `${what} Check you have signal, then try again.` : ((e && e.message) || `${what} Try again.`);
   // a property file in Removed, opened from an old link: what happened to it, and Bring back while it can be
   async function propGoneShow(id) {
     const s = (await shelfRows('property')).find(x => x.record_id === id && x.state === 'removed'); if (!s) return false;
     header('Property file', '', 0); actions(false);
-    const late = shelfDue(s);
+    const joined = shelfJoined(s), late = shelfDue(s) || !!joined;
     main().innerHTML = `<div class="view-pad" id="pfGone"><h1 translate="no">${esc(s.label || 'Property file')}</h1>
-      <div class="card note tight"><p class="small" style="margin:0 0 8px">${late ? `This file was removed more than ${SHELF_DAYS} days ago, so it can no longer be brought back here.` : `This file is in Removed. You can bring it back until ${esc(shortDay(shelfGoneOn(s.at)))}.`}</p>
-      <div class="toolbar" style="margin:0">${late ? '' : '<button class="btn primary" type="button" id="pfBringBack">Bring back</button>'}${plink('properties', 'Properties', 'btn ghost')}</div></div></div>`;
+      <div class="card note tight"><p class="small" style="margin:0 0 8px">${joined ? `${joined} ${esc(shortDay(s.at))}, when you said they were the same home.` : late ? `This file was removed more than ${SHELF_DAYS} days ago, so it can no longer be brought back here.` : `This file is in Removed. You can bring it back until ${esc(shortDay(shelfGoneOn(s.at)))}.`}${shelfWith(s) ? `<br>${esc(shelfWith(s))}` : ''}</p>
+      <div class="toolbar" style="margin:0">${late ? '' : '<button class="btn primary" type="button" id="pfBringBack">Bring it back</button>'}${plink('properties', 'Properties', 'btn ghost')}</div></div></div>`;
     const b = $('#pfBringBack'); if (b) b.addEventListener('click', async () => {
       b.disabled = true; let r; try { r = await sb.rpc('agent_property_shelve', { p_id: id, p_action: 'restore' }); } catch (e) { r = { error: e }; }
       if (r.error) { b.disabled = false; await backRefused(b, r.error, (s.kept || {}).address); return; }
@@ -13693,7 +14443,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // an appraisal in Removed, opened from an old link: the same, before any of its pages draws
   async function apvGate(id, open) {
-    let s = null; try { const { data, error } = await sb.from('record_shelf').select('state,at,label,kept').eq('kind', 'appraisal').eq('record_id', id); if (!error && Array.isArray(data)) s = data[0] || null; } catch (_) { }
+    const nav = NAV_SEQ; let s = null; try { const { data, error } = await sb.from('record_shelf').select('state,at,label,kept').eq('kind', 'appraisal').eq('record_id', id); if (!error && Array.isArray(data)) s = data[0] || null; } catch (_) { }
+    if (nav !== NAV_SEQ) return;   // Tim has moved on
     if (!s || s.state !== 'removed') return open();
     header('Appraisal', '', 0); actions(false); document.body.classList.remove('apv-present');
     const late = shelfDue(s), withFile = !!(s.kept || {}).with_property;
@@ -13717,7 +14468,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const dry = await sb.rpc('agent_appraisal_purge', { p_id: id, p_dry: true }); if (dry.error || !dry.data || dry.data.ready !== true) continue;
       const m = await sb.from('appraisal_media').select('path').eq('appraisal_id', id), a = await sb.from('appraisal_assets').select('bucket,path,still_path').eq('appraisal_id', id);
       if (m.error || a.error) continue;
-      const assets = a.data || [], inMedia = (m.data || []).map(x => x.path).concat(assets.filter(x => x.bucket === AMB).map(x => x.path), assets.map(x => x.still_path)).filter(Boolean), inVideo = assets.filter(x => x.bucket === AVB).map(x => x.path).filter(Boolean);
+      const assets = a.data || [], inMedia = cmpFiles((m.data || []).map(x => x.path)).concat(assets.filter(x => x.bucket === AMB).map(x => x.path), assets.map(x => x.still_path)).filter(Boolean), inVideo = assets.filter(x => x.bucket === AVB).map(x => x.path).filter(Boolean);
       if (inMedia.length) { const r = await sb.storage.from(AMB).remove(inMedia); if (r && r.error) continue; }
       if (inVideo.length) { const r = await sb.storage.from(AVB).remove(inVideo); if (r && r.error) continue; }
       await sb.rpc('agent_appraisal_purge', { p_id: id, p_dry: false });
@@ -13769,7 +14520,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${APV_TAB === 'removed' ? `<p class="small" style="margin-top:10px">Removed appraisals wait here for ${SHELF_DAYS} days, then they are deleted for good.</p>` : ''}
       <p class="small no-print" style="margin-top:10px">${plink('area-reports', 'Area reports')}: a year of sales around a home, made for one person.</p>
       <details class="pfold no-print" id="apvLibs" style="margin-top:10px"><summary><span class="pfold-t">Libraries and settings</span><small class="pfold-f">Templates, sales, market, reviews</small></summary>
-        <div class="pfold-b"><div class="toolbar">${plink('appraisals/templates', 'Templates', 'btn ghost')}${plink('appraisals/documents', 'Standard documents', 'btn ghost')}${plink('appraisals/sales', 'Sales library', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}${plink('appraisals/reviews', 'Google reviews', 'btn ghost')}${plink('settings/about', 'About and contact', 'btn ghost')}</div></div></details>
+        <div class="pfold-b"><div class="toolbar">${plink('appraisals/templates', 'Templates', 'btn ghost')}${plink('appraisals/documents', 'Standard documents', 'btn ghost')}${plink('appraisals/sales', 'Sales library', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}${plink('appraisals/reviews', 'Google reviews', 'btn ghost')}${plink('settings/about', 'About and contact', 'btn ghost')}${plink('settings/report-picture', 'Sales report picture', 'btn ghost')}</div></div></details>
     </div>`;
     $$('[data-apvtab]').forEach(b => b.addEventListener('click', () => { APV_TAB = b.dataset.apvtab; viewPortalAppraisals(true); }));
     // a row opens its appraisal; its "more" button opens the row's own actions (one row's at a time)
@@ -14408,20 +15159,22 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${present ? '' : '<section class="card no-print" id="apPri"><h2>Your priorities</h2><p class="small">Loading...</p></section>'}
       ${String(rec.private_notes || '').trim() ? `<details class="acc no-print" id="apsNotes"><summary>Your private notes</summary><div class="in"><p class="small" style="white-space:pre-wrap;margin:0">${esc(rec.private_notes)}</p></div></details>` : ''}`;
     main().innerHTML = `<div class="view-pad apv${present ? ' apv-show' : ''}" id="apvPage">${present ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}${tools}<div id="apvDoc"></div>
-      ${present ? `<p class="apv-exit no-print">${plink(`appraisals/${rec.id}`, 'Finish presenting')}</p>${themeFloat()}` : ''}</div>`;
+      ${present ? `<p class="apv-exit no-print">${plink(`appraisals/${rec.id}`, 'Finish presenting')}<button class="btn link" type="button" id="apReadGo">Tim's read</button></p>${themeFloat()}` : '<section class="card no-print" id="apTimRead"><h2>Your read</h2><p class="small">Loading...</p></section>'}</div>`;
+    { const g = $('#apReadGo'); if (g) g.addEventListener('click', () => pageOver({ id: 'apReadOver', label: 'Your read', html: '<div class="view-pad"></div>', mount: async (host, close) => { if (AP_BOX) await AP_BOX.flush();   // his own say, never unasked
+      host.innerHTML = '<div class="bd-top"><h1>Your read</h1><button class="btn primary" type="button" id="apReadDone">Done</button></div><div id="apTimRead"><p class="small">Loading...</p></div>'; host.querySelector('#apReadDone').addEventListener('click', close); await apRead(host.querySelector('#apTimRead'), rec, null); } })); }
     $$('[data-abs-go]').forEach(a => a.addEventListener('click', () => { ABS_GO = a.dataset.absGo; }));
     const doc = $('#apvDoc');   // only ever this page's own: he may be on another appraisal by the time it is drawn, or drawn again
     if (sd && sd.snaps.length) { ev.docOpens = await apDocOpens(sd.chain, sd.snaps); if (!doc.isConnected) return; }
     AP_DOCS = { mode: 'agent', files: Object.fromEntries(Object.entries(ev.docFiles || {}).map(([k, v]) => ['d-' + k, v.path]).concat(Object.entries(ev.libFiles || {}).map(([k, v]) => ['g-' + k, v.path]))) };
-    const paint = () => { doc.innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos(doc); }; paint();
+    const paint = () => { doc.innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos(doc); apvCharts(rec, ev); if (AP_PRI && AP_PRI.mode === 'present' && AP_PRI.aid === rec.id) apPriBoxes(AP_PRI); };
+    // 050: the closing panel's button, and 098 the question boxes. Presenting, he says once who is answering and every box saves for them, as
+    // answered with Tim in person; on his own page there are no boxes (the set-up previews the questions)
+    AP_PRI = present ? { mode: 'present', aid: rec.id, pid: rec.property_id, set: (rec.setup || {}).priorities, boxes: true } : { mode: 'own', pid: rec.property_id, set: (rec.setup || {}).priorities }; paint();
     // 085: buyer development opens over this page and closes back to the same place; a draft that uses it shows the change at once
     $$('#apvPage [data-bdopen]').forEach(b => b.addEventListener('click', () => buyOver(rec.property_id, { onClose: async () => { const f = await buyFollow(rec); if (doc.isConnected && f.changed) { const y = window.scrollY; paint(); window.scrollTo(0, y); } if (!f.ok) toast('The appraisal keeps the buyers it had: ' + f.why, 'err'); } })));
     const pb = $('#apvPrint'); if (pb) pb.addEventListener('click', () => { apsOpenAll(); window.print(); });
     if (sd) { apSentWire(rec, sd); apPendingWire(rec, () => viewAppraisalView(rec.id, false)); }
-    // 050: the closing panel's button: on Tim's own page it opens Your priorities as a preview that saves nothing. 053: presenting, it
-    // asks who is answering and saves their answers as answered with Tim in person
-    AP_PRI = present ? { mode: 'present', aid: rec.id, set: (rec.setup || {}).priorities } : { mode: 'preview', set: (rec.setup || {}).priorities };
-    if (!present) apPriCard(rec, sd);
+    if (!present) { apPriCard(rec, sd); apRead($('#apTimRead'), rec, sd); }
     top();
   }
   // in print every sale method is open (a vendor must see them all, whatever Tim recommends)
@@ -14445,20 +15198,26 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function apSentData(aid) {
     const safe = async q => { try { const { data, error } = await q; return error ? [] : (data || []); } catch (_) { return []; } };
     const chain = await apChainOf(aid);
-    const [snaps, evs, plans, vers] = await Promise.all([
+    const [snaps, evs, plans, vers, shares, wds] = await Promise.all([
       safe(sb.from('appraisal_snapshots').select('id,appraisal_id,chain_id,version,recipients,left_out,sent_at,sent_by,sealed_at,seal_sha256,valid_until:content->>valid_until').eq('chain_id', chain).order('version', { ascending: false })),
       safe(sb.from('appraisal_events').select('id,snapshot_id,kind,actor,at,detail,seen_at').eq('chain_id', chain).order('at', { ascending: false })),
       safe(sb.from('appraisal_vendor_plans').select('id,snapshot_id,email,plan,created_at,superseded_at').eq('chain_id', chain).is('superseded_at', null).order('created_at', { ascending: false })),
-      safe(sb.from('appraisal_versions').select('appraisal_id,previous_id,chain_id,made_at').eq('chain_id', chain))]);
+      safe(sb.from('appraisal_versions').select('appraisal_id,previous_id,chain_id,made_at').eq('chain_id', chain)),
+      // 092: who it is shared with, and whether he withdrew it
+      safe(sb.from('named_shares').select('id,copies,person_name,person_email,person_as,person_firm,shared_by_email,shared_by_name,created_at,expires_at,stopped_at').eq('subject_id', chain).order('created_at', { ascending: false })),
+      safe(sb.from('appraisal_withdrawals').select('id,snapshot_id,up_to_version,reason,message,private_note,held,withdrawn_at').eq('chain_id', chain))]);
+    // which copy each of them can open now ({share id: {version, until} or null}), as the database works it out; null: it couldn't be asked
+    let opens = {}; if (shares.some(apShareLive)) { try { const { data, error } = await sb.rpc('agent_appraisal_shares_open', { p_chain: chain }); opens = !error && data && typeof data === 'object' ? data : null; } catch (_) { opens = null; } }
+    const smails = snaps.length ? await safe(sb.from('appraisal_share_mail').select('id,kind,share_id,withdrawal_id,to_email,to_name,status,error,made_at').in('snapshot_id', snaps.map(s => s.id))) : [];
     const mails = snaps.length ? await safe(sb.from('appraisal_mail').select('id,snapshot_id,to_addr,subject,status,sent_at,error').in('snapshot_id', snaps.map(s => s.id))) : [];
     const views = vers.length ? await safe(sb.from('appraisal_views').select('id,status').in('id', vers.map(v => v.appraisal_id))) : [];
     const draft = vers.map(v => views.find(x => x.id === v.appraisal_id)).find(x => x && x.status !== 'sent') || null;
-    return { chain, snaps, evs, plans, mails, draft };
+    return { chain, snaps, evs, plans, mails, draft, shares, opens, wds, smails };
   }
   const apWho = (snap, email) => { const r = ((snap && snap.recipients) || []).find(x => String(x.email || '').toLowerCase() === String(email || '').toLowerCase()); return (r && r.name) || email; };
   // what was left out of a sent copy, in words: a review, another agency's advertisement, or Tim's picture that couldn't be copied
   const apLeftWhat = x => x.what === 'review' ? 'a review by ' + (x.reviewer || 'someone') : x.what === 'picture' ? (x.which || 'a picture') : x.what === 'header' ? 'the header video' : x.what === 'document' ? 'the document "' + (x.title || '') + '"' : 'the advertisement wording for ' + (x.comp || 'a comparable');
-  const AP_EV = { opened: 'opened it', proceeded: 'pressed "I\'d like to proceed"', plan_built: 'built their own marketing plan', update_asked: 'asked for an updated appraisal' };
+  const AP_EV = { opened: 'opened it', proceeded: 'pressed "I\'d like to proceed"', plan_built: 'built their own marketing plan', update_asked: 'asked for an updated appraisal', answer_changed: 'changed an answer', shared: 'shared it', share_stopped: 'stopped a share', change_asked: 'asked for changes', withdrawn: 'withdrew it' };   // the last four: 092 (apEvDid says them in full)
   const AP_MAIL = { queued: 'Waiting to go', sending: 'May have gone: not confirmed', sent: 'Email sent', failed: 'The email didn\'t go' };
   // a plan the vendor built: its items from the shared catalogue (catalogue.js), and its total
   function apPlanLines(plan) {
@@ -14471,28 +15230,28 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const ppl = []; sd.snaps.forEach(s => (s.recipients || []).forEach(r => { const em = String(r.email || '').toLowerCase(); if (em && !ppl.some(x => x.em === em)) ppl.push({ em, name: r.name || r.email }); }));
     if (!ppl.length) return '';
     return `<h3 style="margin-top:14px">Their visits</h3><div id="apVisits">${ppl.map(p => { const vs = sd.evs.filter(e => e.kind === 'opened' && String(e.actor || '').toLowerCase() === p.em);
-      return `<p class="small" style="margin:4px 0" data-apvisits="${esc(p.em)}"><strong translate="no">${esc(p.name)}</strong>: ${vs.length ? `opened ${vs.length === 1 ? 'once' : vs.length + ' times'}, last ${esc(fmtDT(vs[0].at))}` : 'Not opened yet'}</p>`; }).join('')}</div>`;
+      return `<p class="small" style="margin:4px 0" data-apvisits="${esc(p.em)}"><strong translate="no">${esc(p.name)}</strong>: ${vs.length ? `opened ${vs.length === 1 ? 'once' : vs.length + ' times'}, last ${esc(fmtDT(vs[0].at))}` : 'Not opened yet'}</p>`; }).join('')}${apSharesHTML(sd, sd.snaps[0])}</div>`;   // 092: the people it is shared with, beside the sellers
   }
   function apSentHTML(rec, sd) {
     if (!sd.snaps.length) return '';
-    const newest = sd.snaps[0], mine = sd.snaps.find(s => s.appraisal_id === rec.id) || null;
-    return `${mine ? apExpiryBar(mine, { button: false }) : ''}<section class="card no-print" id="apSent"><h2>Sent to the vendor</h2>
+    const newest = sd.snaps[0], mine = sd.snaps.find(s => s.appraisal_id === rec.id) || null, wd = apWithdrawalOf(sd, newest);
+    return `${mine && !apWithdrawalOf(sd, mine) ? apExpiryBar(mine, { button: false }) : ''}<section class="card no-print" id="apSent"><h2>Sent to the vendor</h2>${wd ? apWithdrawnHTML(sd, wd) : ''}${apChangesHTML(sd, Object.assign({ address: rec.address }, newest))}${apShareMailHTML(sd)}
       ${sd.snaps.map(s => { const m = sd.mails.find(x => x.snapshot_id === s.id), who = (s.recipients || []).map(r => r.name ? `${r.name} (${r.email})` : r.email).join(', ');
-        return `<div class="ap-sent" data-snap="${esc(s.id)}"><p style="margin:0"><strong>Version ${s.version}</strong>${s.id === newest.id ? ' <span class="apv-tag">What they see now</span>' : ''}<br><span class="small">Sent ${esc(fmtDT(s.sent_at))} to <span translate="no">${esc(who)}</span></span></p>
+        return `<div class="ap-sent" data-snap="${esc(s.id)}"><p style="margin:0"><strong>Version ${s.version}</strong>${apWithdrawalOf(sd, s) ? ' <span class="apv-tag">Withdrawn</span>' : s.id === newest.id ? ' <span class="apv-tag">What they see now</span>' : ''}<br><span class="small">Sent ${esc(fmtDT(s.sent_at))} to <span translate="no">${esc(who)}</span></span></p>
           ${apValidLine(s)}${apSealLine(s)}<p class="small" style="margin:2px 0 0">Permanent link: <span translate="no" style="overflow-wrap:anywhere" data-aplink="${esc(s.version)}">${esc(apVersionUrl(s.chain_id, s.version))}</span></p>
           ${m ? `<p class="small" data-apmail="${esc(m.id)}" style="margin:4px 0 0">${esc(AP_MAIL[m.status] || m.status)}${m.status === 'sent' && m.sent_at ? ', ' + esc(fmtDT(m.sent_at)) : ''}${m.status === 'failed' && m.error ? ': ' + esc(m.error) : ''}</p>
-            ${m.status === 'failed' || m.status === 'queued' ? `<div class="toolbar"><button class="btn ghost" type="button" data-apresend="${esc(m.id)}">Send the email again</button></div>` : ''}
+            ${(m.status === 'failed' || m.status === 'queued') && !apWithdrawalOf(sd, s) ? `<div class="toolbar"><button class="btn ghost" type="button" data-apresend="${esc(m.id)}">Send the email again</button></div>` : ''}
             ${m.status === 'sending' ? `<div class="toolbar"><button class="btn ghost" type="button" data-apunstick="${esc(m.id)}">I've checked: it didn't arrive</button></div>` : ''}` : ''}
           ${(s.left_out || []).length ? `<p class="small" style="margin:6px 0 0">Left out of their copy: ${(s.left_out || []).map(x => esc(apLeftWhat(x)) + ' (' + esc(x.why || '') + ')').join('; ')}.</p>` : ''}</div>`; }).join('<hr class="soft" style="margin:12px 0">')}
       ${apVisitsHTML(sd)}
       ${(() => { const evs = sd.evs.filter(e => AP_EV[e.kind]); if (!evs.length) return '';   // each person reads "Not opened yet" under Their visits
         // 070: every event stays listed; past the newest 10, the rest fold away
         const li = e => { const s = sd.snaps.find(x => x.id === e.snapshot_id), n = e.kind === 'opened' ? +((e.detail || {}).visit) || 0 : 0;
-          return `<li><div class="what"><strong translate="no">${esc(apWho(s, e.actor))}</strong> <span>${esc(AP_EV[e.kind] || e.kind)}</span> <span class="small">${esc(fmtDT(e.at))}${s ? ', version ' + s.version : ''}${n > 1 ? ', visit ' + n : ''}</span></div></li>`; };
+          return `<li><div class="what"><strong translate="no">${esc(apEvWho(s, e))}</strong> <span>${esc(apEvDid(s, e))}</span> <span class="small">${esc(fmtDT(e.at))}${s ? ', version ' + s.version : ''}${n > 1 ? ', visit ' + n : ''}</span></div></li>`; };
         return `<h3 style="margin-top:14px">What they did</h3><ul class="needs" id="apEvents">${evs.slice(0, 10).map(li).join('')}</ul>${evs.length > 10 ? `<details class="pf-edit" id="apEventsMore"><summary>Show the other ${evs.length - 10}</summary><ul class="needs">${evs.slice(10).map(li).join('')}</ul></details>` : ''}`; })()}
       ${sd.plans.length ? `<h3 style="margin-top:14px">Plans they built</h3>${sd.plans.map(p => `<p class="small ap-plan" style="margin:4px 0"><strong translate="no">${esc(apWho(newest, p.email))}</strong>, ${esc(fmtDT(p.created_at))}: ${esc(apPlanText(p.plan))}${(p.plan || {}).total != null ? `, ${esc(money(+p.plan.total))} incl. GST` : ''}</p>`).join('')}` : ''}
-      <div class="toolbar">${mine ? plink(`appraisals/${rec.id}/copy`, 'See their copy', 'btn ghost') : ''}${sd.draft ? plink(`appraisals/${sd.draft.id}/setup`, 'Open the updated version', 'btn primary') : rec.status === 'sent' && newest.appraisal_id === rec.id ? '<button class="btn primary" type="button" id="apNewVer">Make an updated version</button>' : ''}</div>
-      ${rec.status === 'sent' && newest.appraisal_id !== rec.id ? '<p class="small">A newer version has been sent. They see that one.</p>' : ''}
+      <div class="toolbar">${mine ? plink(`appraisals/${rec.id}/copy`, 'See their copy', 'btn ghost') : ''}${sd.draft ? plink(`appraisals/${sd.draft.id}/setup`, 'Open the updated version', 'btn primary') : rec.status === 'sent' && newest.appraisal_id === rec.id ? '<button class="btn primary" type="button" id="apNewVer">Make an updated version</button>' : ''}${wd ? '' : `<button class="btn ghost" type="button" id="apShareFor">${(newest.recipients || []).length === 1 ? 'Share it for ' + esc(apFirst(newest.recipients[0].name || newest.recipients[0].email)) : 'Share it for a seller'}</button>${plink(`appraisals/${newest.appraisal_id}/withdraw`, 'Withdraw this appraisal', 'btn ghost')}`}</div><div id="apShareBox"></div>
+      ${rec.status === 'sent' && newest.appraisal_id !== rec.id && !wd ? '<p class="small">A newer version has been sent. They see that one.</p>' : ''}
     </section>`;
   }
   // an updated version's photos and files still to copy from the version sent (setup.copyPending, written by agent_appraisal_new_version)
@@ -14517,15 +15276,33 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // is copied into this appraisal's own folder and filed with the photo's own details; one already there is counted, never copied twice.
   // src: the filed photos (appraisal_media rows) copied from; mine: this appraisal's own photo paths. Used by an updated version
   // (apFinishCopy) and by "Use these" from the For-sale list (067). Returns { done, still: the items not copied }.
-  async function apCopyMedia(nid, items, src, mine) {
+  // 080: a photo's preview is copied with it. borrowed (the For-sale list): the copy is marked as brought from the library, and one with no
+  // preview yet (from before 080) is made ready as a new photo is, under the same file name (the list tells its photos apart by it). An
+  // updated version's photos are the sent version's own files, byte for byte, with where each came from kept; one brought from the Sales
+  // library before 080 was filed as 'upload', and is known by the library's own file name.
+  const CMP_LIB_NAME = /^reinz_[0-9]+_[0-9a-f]{32}\./;
+  async function apCopyMedia(nid, items, src, mine, borrowed) {
     const base = p => String(p).split('/').pop(), still = []; let done = 0;
+    const cp = async (from, to) => { const c = await sb.storage.from(AMB).copy(from, to); if (c.error && !/exist/i.test(c.error.message || '')) throw c.error; };
     for (const p of items || []) {
       const m = (src || []).find(x => x.path === p.from), to = `appraisals/${nid}/comps/${p.comp}/${base(p.from)}`;
       if (!m || !okId(p.comp)) { still.push(p); continue; }
       if ((mine || []).some(x => x.path === to)) { done++; continue; }
-      try { const c = await sb.storage.from(AMB).copy(m.path, to); if (c.error && !/exist/i.test(c.error.message || '')) throw c.error;
-        const ins = await sb.from('appraisal_media').insert({ appraisal_id: nid, comp_id: p.comp, path: to, file_name: m.file_name || '', width: m.width || null, height: m.height || null, position: m.position || 0, cover: !!m.cover, source: m.source || 'upload', source_url: m.source_url || null, page_url: m.page_url || null });
-        if (ins.error) throw ins.error; done++; } catch (_) { still.push(p); }
+      if (await cmpSentNow(nid)) { still.push(p); continue; }
+      try { let thumb = null, size = m, r = null;
+        if (borrowed && !m.thumb_path && /\.jpe?g$/i.test(to)) { try { const d = await sb.storage.from(AMB).download(m.path); if (d.data && !d.error) r = await rqImage(d.data, CMP_EDGE); } catch (_) { r = null; } }
+        if (r) { thumb = cmpThumbPath(to); size = r;
+          await rqUpload(to, r.blob, r.mime, AMB); await rqUpload(thumb, r.thumb, 'image/jpeg', AMB); }
+        else { await cp(m.path, to); if (m.thumb_path) { try { await cp(m.thumb_path, cmpThumbPath(to)); thumb = cmpThumbPath(to); } catch (_) { thumb = null; } } }   // no preview copied: one is made on the Comparables screen
+        const ins = await sb.from('appraisal_media').insert({ appraisal_id: nid, comp_id: p.comp, path: to, thumb_path: thumb, file_name: m.file_name || '', width: size.width || null, height: size.height || null, position: m.position || 0, cover: !!m.cover, source: borrowed || ((m.source || 'upload') === 'upload' && CMP_LIB_NAME.test(m.file_name || '')) ? 'library' : m.source || 'upload', source_url: m.source_url || null, page_url: m.page_url || null });
+        if (ins.error) {
+          // refused: the copy just made is cleared away, unless it is filed after all. The same photo already on the comparable (the
+          // library photo rule, 095: cmpThere; or the same name and size) counts as there
+          const q = await sb.from('appraisal_media').select('path,file_name,size_bytes').eq('comp_id', p.comp); if (q.error) throw q.error;
+          if ((q.data || []).some(x => x.path === to)) { done++; continue; }
+          await sb.storage.from(AMB).remove(cmpFiles([to]));   // its preview too
+          if (!cmpThere(ins.error) && (!m.file_name || !(q.data || []).some(x => x.file_name === m.file_name && (m.size_bytes == null || x.size_bytes === m.size_bytes)))) throw ins.error; }
+        done++; } catch (_) { still.push(p); }
     }
     return { done, still };
   }
@@ -14573,6 +15350,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       b.disabled = true; const { error } = await sb.rpc('agent_appraisal_mail_unstick', { p_mail: b.dataset.apunstick });
       if (error) { atBtn(b, error.message || 'Not changed. Try again.', 'err'); b.disabled = false; return; } atBtn(b, 'Ready to send again. Reload to see the button.', 'ok'); }));
     const nv = $('#apNewVer'); if (nv) nv.addEventListener('click', () => apNewVersion(rec, nv));
+    apSharesWire(rec, sd);   // 092
   }
   // the notify function sends the email Tim reviewed; { ok, maybe, msg } for the note under the button
   async function apSendMail(mailId) {
@@ -14609,7 +15387,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const safe = async q => { try { const { data, error } = await q; return error ? [] : (data || []); } catch (_) { return []; } };
     const [people, pls, sd, comps] = await Promise.all([okId(rec.property_id) ? safe(sb.from('property_people').select('id,legal_name,pref_name,email,role,position').eq('property_id', rec.property_id)) : [],
       okId(rec.property_id) ? safe(sb.from('prelistings').select('id,contact_name,contact_email,status,created_at').eq('property_id', rec.property_id)) : [], apSentData(rec.id),
-      safe(sb.from('appraisal_comps').select('id,shown,compare_text,compare_ticked,ad_text').eq('appraisal_id', rec.id))]);
+      safe(sb.from('appraisal_comps').select('id,shown,compare_text,compare_ticked,ad_text,ad_hidden,address,sale_id').eq('appraisal_id', rec.id))]);
     if (!$('#main .loading')) return;
     const cands = [], seenE = new Set(), add = (email, name, role) => { const e = String(email || '').trim().toLowerCase(); if (!EMAIL_RE.test(e) || seenE.has(e)) return; seenE.add(e); cands.push({ email: e, name: String(name || '').trim(), role }); };
     people.filter(p => p.role === 'owner').sort((a, b) => a.position - b.position).forEach(p => add(p.email, callName(p) || p.legal_name, 'Owner'));
@@ -14618,14 +15396,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const last = sd.snaps[0], before = new Set(last ? (last.recipients || []).map(r => String(r.email).toLowerCase()) : []);
     const isUpdate = !!last, firstOf = c => String(c.name || '').split(/\s+/)[0];
     const pre = c => isUpdate ? before.has(c.email) : c.role === 'Owner';
+    const liveShares = (sd.shares || []).filter(apShareLive), sdGone = !!apWithdrawalOf(sd, last);   // 092
     main().innerHTML = `<div class="view-pad" id="apSendPage"><span class="agent-flag af-plain">Only you see this</span>
       <h1>${isUpdate ? 'Send updated version' : 'Send to the vendor'}</h1>
       <p class="lede">For <strong translate="no">${esc(rec.address || rec.title)}</strong>. They sign in with their email and see a private copy. Once it's sent, this copy can't change: to change it later, you make an updated version.</p>
-      ${isUpdate ? `<div class="card note tight"><p class="small" style="margin:0">They were sent version ${last.version} on ${esc(fmtDT(last.sent_at))}. Once you send this, everyone you choose sees this version instead.</p></div>` : ''}
+      ${isUpdate ? `<div class="card note tight"><p class="small" style="margin:0">They were sent version ${last.version} on ${esc(fmtDT(last.sent_at))}${sdGone ? ', and you have withdrawn it since' : ''}. Once you send this, everyone you choose sees this version instead.</p></div>` : ''}
       ${apPendingHTML(rec)}
       <h2>Who it goes to</h2>
       ${cands.length ? `<div id="apTo">${cands.map((c, i) => `<label class="choice cb"><input type="checkbox" data-apto="${i}" ${pre(c) ? 'checked' : ''}><span class="mark"></span><span><span class="ct" translate="no">${esc(c.name || c.email)}</span><span class="cd"><span translate="no">${esc(c.email)}</span> · ${esc(c.role)}</span></span></label>`).join('')}</div>`
         : '<div class="card warnc tight" id="apTo"><p class="small" style="margin:0">No one on this property has an email address yet. Add the owners on the property file first.</p></div>'}
+      ${isUpdate && liveShares.length ? `<h3 style="margin-top:14px" id="apSharesH">Shared with</h3><p class="small">Ticked, they get this version too, until the day their access already ends. Unticked, they keep only the version they have${sdGone ? ', which you withdrew' : ''}.</p>
+        <div id="apSendShares">${liveShares.map(n => `<label class="choice cb"><input type="checkbox" data-apsendshare="${esc(n.id)}" data-by="${esc(n.shared_by_email)}" data-em="${esc(n.person_email)}" checked><span class="mark"></span><span><span class="ct" translate="no">${esc(n.person_name)}</span><span class="cd"><span translate="no">${esc(n.person_email)}</span> · ${esc(apAsOf(n.shared_by_name, n.person_as))} · until ${esc(apDayMonth(apShareUntil(n)))}</span></span></label>`).join('')}</div>` : ''}
+      ${isUpdate ? `<label class="f" for="apChanged" style="margin-top:18px">What's changed (they see this first)</label><textarea id="apChanged" rows="4" maxlength="1500" aria-describedby="apChangedNote"></textarea><p class="small" id="apChangedNote" style="margin:6px 0 0">In your words. It is sealed as part of this version. Leave it empty to show nothing.</p>` : ''}
       <h2 id="apValidH">Valid for</h2>
       <div class="ipick" id="apValid" role="radiogroup" aria-labelledby="apValidH">${AP_VALID_FOR.map(([v, l]) => `<label class="ichip"><input type="radio" name="apValid" value="${v}" ${v === '42' ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
       <div id="apValidPick" hidden><label class="f" for="apValidDate">The last day it is valid</label><input type="date" id="apValidDate"></div>
@@ -14634,10 +15416,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <p class="small">In your voice. Change anything you like. ${esc(AP_LINK)} becomes their own button when it goes, to their private page on packages.dunnerstunner.co.nz.</p>
       <label class="f" for="apSub">Subject</label><input type="text" id="apSub" maxlength="300">
       <label class="f" for="apBody">Email</label><textarea id="apBody" rows="16" style="width:100%;font-size:15px"></textarea>
+      <div id="apLibGap"></div>
       <label class="choice cb" style="margin-top:14px"><input type="checkbox" id="apRead"><span class="mark"></span><span><span class="ct">I've read the appraisal and this email</span><span class="cd">${plink(`appraisals/${rec.id}/present`, 'Read the appraisal as they will see it')}</span></span></label>
       <div class="toolbar"><button class="btn primary" type="button" id="apSendBtn" data-busy="Sending...">${isUpdate ? 'Send updated version' : 'Send it'}</button>${plink(`appraisals/${rec.id}`, 'Back to the appraisal', 'btn ghost')}</div>
       <div id="apSendDone"></div></div>`;
     apPendingWire(rec, () => viewAppraisalSend(rec.id));
+    // a note, never a block: a shown comparable with fewer photos than its sale has in the library (not counting any he took off).
+    // Photos still arriving in this tab are waited for first
+    (async () => { const box = $('#apLibGap'), shown = comps.filter(c => c.shown !== false && c.sale_id);
+      await Promise.allSettled(Object.values(CMP_RUN).filter(r => r.aid === rec.id).map(r => r.p));
+      const gaps = await cmpLibGaps(rec.id, shown), short = shown.filter(c => gaps[c.id] && gaps[c.id].ask > 0);
+      if (!box.isConnected || !short.length) return;
+      box.innerHTML = `<div class="card note tight"><p class="small" style="margin:0">${short.map(c => `<span translate="no">${esc(c.address)}</span> has ${gaps[c.id].have} of the ${cmpPlural(gaps[c.id].n)} in the Sales library.`).join(' ')} You can ${plink(`appraisals/${rec.id}/comps`, 'bring the rest on Comparables')}, or send it as it is.</p></div>`;
+    })().catch(() => { });
     let edited = false;
     const chosen = () => $$('[data-apto]').filter(x => x.checked).map(x => cands[+x.dataset.apto]);
     // the "any questions" line follows Tim's switches (off means off): today's public profile, which is what Send seals
@@ -14645,7 +15436,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     try { await mlAgentLoad(); } catch (_) { }
     await siteReady();
     draft();
-    $$('[data-apto]').forEach(x => x.addEventListener('change', draft));
+    // 092: a person follows the seller who shared it with them: not sent to that seller, not given to them
+    const shareFollow = () => { const to = chosen().map(c => c.email); $$('[data-apsendshare]').forEach(b => { const off = !to.includes(b.dataset.by); if (off && !b.disabled) { b.dataset.was = b.checked ? '1' : ''; b.checked = false; } if (!off && b.disabled) b.checked = b.dataset.was === '1'; b.disabled = off; b.closest('.choice').classList.toggle('off', off); }); };
+    shareFollow();
+    // someone two owners share with is one person: ticking or unticking either line does both
+    $$('[data-apsendshare]').forEach(x => x.addEventListener('change', () => $$('[data-apsendshare]').filter(b => b !== x && b.dataset.em === x.dataset.em).forEach(b => { if (b.disabled) b.dataset.was = x.checked ? '1' : ''; else b.checked = x.checked; })));
+    $$('[data-apto]').forEach(x => x.addEventListener('change', () => { draft(); shareFollow(); }));
     // 074: how long it is valid: six weeks to start with, every time (an updated version too). The date shown here is the date sent and sealed.
     let validDay = '';
     const showValid = () => { const k = ($('[name=apValid]:checked') || {}).value, today = nzDayOf(AP_NOW()), inp = $('#apValidDate');
@@ -14657,6 +15453,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     ['#apSub', '#apBody'].forEach(s => $(s).addEventListener('input', () => { edited = true; }));
     const sb_ = $('#apSendBtn');
     sb_.addEventListener('click', async () => {
+      await rqLoad(); { const n = [...RQ.items.values()].filter(x => x.ap && x.ap.aid === rec.id && rqMine(x)).length; if (n) return atBtn(sb_, `${n === 1 ? 'A comparable\'s photo is' : n + ' of the comparables\' photos are'} still on this phone, not on the appraisal yet. Open Comparables to see ${n === 1 ? 'it' : 'them'}, then send.`, 'err'); }   // 080: photos waiting for signal
       if (Object.values(CMP_RUN).some(r => r.aid === rec.id)) return atBtn(sb_, 'Photos are still coming across from the Sales library for a comparable. Wait for them to finish, then send.', 'err');   // photos still arriving in this tab
       const to = chosen().map(c => c.email), sub = $('#apSub').value.trim(), body = $('#apBody').value, day = validDay;
       if (!to.length) return atBtn(sb_, 'Choose who it goes to.', 'err');
@@ -14665,25 +15462,28 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (!body.includes(AP_LINK)) return atBtn(sb_, `Keep ${AP_LINK} in the email: it becomes their link when it goes.`, 'err');
       if ((body.match(MAIL.BLANK_RE) || []).length) return atBtn(sb_, 'Fill or delete the marked blanks first.', 'err');
       const w = APPR.wordingProblem(sub + '\n' + body); if (w) return atBtn(sb_, 'The email: ' + (w === APPR.FEE_WHERE ? 'fees and commission aren\'t mentioned in the appraisal email. Talk about them in person, or in the closing panel\'s blurb.' : w), 'err');
+      const chg = isUpdate ? $('#apChanged').value.trim() : '', shs = $$('[data-apsendshare]').filter(x => x.checked);
+      { const no = chg ? APPR.wordingProblem(chg) : ''; if (no) return atBtn(sb_, 'What\'s changed: ' + (no === APPR.FEE_WHERE ? 'fees and commission aren\'t mentioned in the appraisal. Talk about them in person, or in the closing panel\'s blurb.' : no), 'err'); }
       if (!$('#apRead').checked) return atBtn(sb_, 'Tick that you\'ve read the appraisal and the email first.', 'err');
       // 085: what is sent is what he read. If buyer development has moved on since, the draft takes it now and he reads it again
       { sb_.disabled = true; const bd = await buyFollow(rec); sb_.disabled = false; if (!bd.ok) return atBtn(sb_, 'Not sent. The appraisal uses buyer development, and ' + bd.why, 'err'); if (bd.changed) { $('#apRead').checked = false; return atBtn(sb_, 'Buyer development has changed, so the appraisal now shows the newest. Read it again, tick that you have, then send.', 'err'); } }
       // {{reach}} in the wording with Call, Text and Email all off: the contact line would come out as nothing (the database checks again
       // against the contact it seals, so a page loaded before a switch went off can't get round it). The shown comparables' wording a
       // vendor reads counts too: the ticked "how it compares" and the advertisement.
-      const compWords = (comps || []).filter(c => c.shown).map(c => [c.compare_ticked ? c.compare_text || '' : '', c.ad_text || '']);
+      const compWords = (comps || []).filter(c => c.shown).map(c => [c.compare_ticked ? c.compare_text || '' : '', APPR.adHidden(c) ? '' : c.ad_text || '']);
       // the mockup advertisement never carries the contact line (Tim, 16 December 2026): if it would be sent and holds {{reach}}, stop here
-      // (the same rule as the Sections save; the database's own check of it is a later job)
+      // (the same rule as the Sections save; the send itself refuses it too, in these words, on what would be sealed: 095)
       { const ar = APPR.sendAdProblem(rec.setup), dn = $('#apSendDone'); if (dn) dn.innerHTML = ar ? `<p class="small">${plink(`appraisals/${rec.id}/sections`, 'Open Sections', 'btn link')}</p>` : ''; if (ar) return atBtn(sb_, ar, 'err'); }
       await siteReady(); const off = APPR.reachOffProblem(rec.setup, [rec.sections, rec.fields, compWords]); if (off) return atBtn(sb_, off, 'err');
       const pq = apPending(rec);
       if (pq && !confirm(`${apPendingWords(pq).replace(/^./, c => c.toUpperCase())} from the version you sent didn't copy to this one, so ${pq.media + (pq.header ? 1 : 0) + (pq.intro ? 1 : 0) === 1 ? 'it isn\'t' : 'they aren\'t'} in what you are about to send. Send without ${pq.media + (pq.header ? 1 : 0) + (pq.intro ? 1 : 0) === 1 ? 'it' : 'them'}?`)) return;
-      if (!confirm(`Send it to ${to.join(', ')} now? ${apValidText(day)}. Once it's sent, this copy can't change.`)) return;
+      if (!confirm(`Send it to ${[...new Set(to.concat(shs.map(x => x.dataset.em)))].join(', ')} now? ${apValidText(day)}. Once it's sent, this copy can't change.`)) return;
       sb_.disabled = true; atBtn(sb_, 'Sending...', 'busy');
       // what the look draws beyond the appraisal's own record, frozen with it: their "Yours" figures (worked out as this page does) and
       // copies of Tim's picture and About images in the appraisal's own folder (the database adds the suburb's sales and his About and
       // contact as they are now, and seals the lot)
-      const extras = { validUntil: day }; try { if (okId(rec.property_id)) extras.subject = await apvSubject(rec); } catch (_) { }
+      const extras = { validUntil: day }; if (chg) extras.whatChanged = chg; if (shs.length) extras.shares = shs.map(x => x.dataset.apsendshare);   // 092
+      try { if (okId(rec.property_id)) extras.subject = await apvSubject(rec); } catch (_) { }
       extras.stdDocs = await apStdDocs();   // 049: the very REA guide files the live page offered
       await apCopySiteImages(rec);
       await hlCopyForSend(rec);   // 041: the header library clip, copied byte for byte into the appraisal's own header folder
@@ -14691,9 +15491,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const { data, error } = await sb.rpc('agent_appraisal_send', { p_id: rec.id, p_recipients: to, p_subject: sub, p_body: body, p_extras: extras });
       if (error || !data) { sb_.disabled = false; atBtn(sb_, netErr(error) ? 'Not sent: no signal. Nothing has changed. Try again when you have signal.' : 'Not sent: ' + ((error && error.message) || 'try again.'), 'err'); return; }
       JDIRTY = false;
-      const r = await apSendMail(data.mail_id);
+      const r = await apSendMail(data.mail_id), sm = data.share_mail_ids && data.share_mail_ids.length ? await apShareMail(data.share_mail_ids) : null;   // 092
       const lo = (data.left_out || []);
       $('#apSendDone').innerHTML = `<div class="card ${r.ok ? 'okc' : 'warnc'} tight" id="apSentNote"><p style="margin:0"><strong>${r.ok ? `Sent: version ${esc(data.version)}` : `Saved as sent (version ${esc(data.version)}), but the email didn't go`}</strong></p><p class="small" style="margin:6px 0 0">${esc(r.msg)}</p>
+        ${sm ? `<p class="small" style="margin:6px 0 0" id="apSentShares">${sm.ok ? `${data.share_mail_ids.length === 1 ? 'The person' : 'The people'} it is shared with can open it too, and ${data.share_mail_ids.length === 1 ? 'has' : 'have'} been emailed.` : 'The email to a person it is shared with didn\'t go. Send it again from the appraisal.'}</p>` : ''}
         ${lo.length ? `<p class="small" style="margin:6px 0 0">Left out of their copy: ${lo.map(x => esc(apLeftWhat(x)) + ' (' + esc(x.why || '') + ')').join('; ')}.</p>` : ''}
         <div class="toolbar">${r.ok ? '' : `<button class="btn primary" type="button" id="apSendAgain" ${r.maybe ? 'disabled' : ''}>Send the email again</button>`}${plink(`appraisals/${rec.id}`, 'Back to the appraisal', 'btn ghost')}</div></div>`;
       atBtn(sb_, r.ok ? 'Sent.' : 'Saved as sent. The email didn\'t go: see below.', r.ok ? 'ok' : 'err');
@@ -14776,16 +15577,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const ev = await apCopyEv(s.content, apAgentLink);
     if (!$('#main .loading')) return;
     const link = apVersionUrl(s.chain_id, s.version);
+    let wd = false; try { const { data } = await sb.from('appraisal_withdrawals').select('up_to_version').eq('chain_id', s.chain_id); wd = (data || []).some(w => s.version <= w.up_to_version); } catch (_) { }   // 092
     ev.docOpens = await apDocOpens(s.chain_id, [s]);
     if (!$('#main .loading')) return;
     AP_DOCS = { mode: 'agent', files: apSealedFiles(s.content) };
     // 050: on Tim's look at what was sent, the button previews the questions as they are on that appraisal (saving nothing)
     { let st = null; try { const d0 = await must(sb.from('appraisal_views').select('setup').eq('id', s.appraisal_id)); st = ((Array.isArray(d0) ? d0[0] : d0) || {}).setup || null; } catch (_) { st = null; } AP_PRI = { mode: 'preview', set: (st || {}).priorities }; }
-    main().innerHTML = `<div class="view-pad apv" id="apvCopy"><span class="agent-flag af-plain no-print">Only you see this</span><p class="small no-print">Version ${esc(s.version)}, sent ${esc(fmtDT(s.sent_at))}. This is exactly what they see, frozen when it was sent.</p>
+    main().innerHTML = `<div class="view-pad apv" id="apvCopy"><span class="agent-flag af-plain no-print">Only you see this</span><p class="small no-print">Version ${esc(s.version)}, sent ${esc(fmtDT(s.sent_at))}. ${wd ? '<strong>You have withdrawn it</strong>, so they no longer see it. This is what they saw, frozen when it was sent.' : 'This is exactly what they see, frozen when it was sent.'}</p>
       <p class="small no-print" id="apvPermLink">The permanent link to this version: <span translate="no" style="overflow-wrap:anywhere">${esc(link)}</span></p>
       <div class="toolbar no-print">${plink(`appraisals/${id}`, 'Back to the appraisal', 'btn ghost')}<button class="btn ghost" type="button" id="apvSealCheck">Check the seal</button><button class="btn ghost" type="button" id="apvSealDown">Download the sealed copy</button></div>
-      ${apExpiryBar(s, { button: false })}${apExpired(s) ? '' : apValidLine(s)}${apSealLine(s)}<div id="apvDoc"></div></div>`;
-    AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(s.content, ev); abWireVideos($('#apvDoc'));
+      ${apExpiryBar(s, { button: false })}${apExpired(s) ? '' : apValidLine(s)}${apSealLine(s)}${apChangedHTML(s.content)}<div id="apvDoc"></div></div>`;
+    AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(s.content, ev); abWireVideos($('#apvDoc')); apvCharts(apCopyRec(s.content), ev);
+    if (APPR.sealedLook(s.content) >= 14) { AP_PRI.boxes = true; apPriBoxes(AP_PRI); }   // 098: with the questions as they see them, saving nothing
     const ck = $('#apvSealCheck');
     ck.addEventListener('click', async () => { ck.disabled = true; atBtn(ck, 'Checking...', 'busy');
       const { data, error } = await sb.rpc('agent_appraisal_seal_check', { p_snapshot: s.id }); ck.disabled = false;
@@ -14820,11 +15623,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       try { im.setAttribute('href', await toData(u)); } catch (_) { const f = im.closest('.apv-cher'); if (f) f.classList.add('failed'); im.remove(); } }
     $$('video', doc).forEach(v => { const p = v.getAttribute('poster'); v.replaceWith(Object.assign(document.createElement('p'), { className: 'small', textContent: p ? '(A video. Its still frame is shown below.)' : '(A video, not included in this file.)' })); });
     $$('.apv-suburb', doc).forEach(x => x.classList.add('all'));   // the file keeps every sale on show: it has no "Show all" button
-    $$('.no-print, button', doc).forEach(x => x.remove());
+    $$('.no-print, button', doc).forEach(x => x.remove()); $$('.mk-other.on', doc).forEach(x => x.classList.remove('on')); $$('.mk-canopen', doc).forEach(x => x.classList.remove('mk-canopen'));
     const styles = $$('style').map(x => x.textContent).join('\n');
     const rec = { format: 'mre.appraisal-seal/1', version: s.version, sealed_at: s.sealed_at, seal_sha256: s.seal_sha256, permanent_link: apVersionUrl(s.chain_id, s.version), files: s.files, content: s.content };
     return `<!doctype html><html lang="en-NZ"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(s.content.title || 'Appraisal')} (sealed copy, version ${esc(s.version)})</title><style>${styles}</style></head>
-<body><main style="max-width:760px;margin:0 auto;padding:24px 16px"><div class="apv">${apValidLine(s)}${apSealLine(s)}<p class="small">Permanent link: ${esc(rec.permanent_link)}</p><p class="small">The price estimate was for the date it was sealed${apValidDay(s) ? '' : '; an appraisal is current for three months from then'}.</p>${missed.length ? `<p class="small" id="sealed-missed">${missed.length === 1 ? 'One photo' : missed.length + ' photos'} couldn't be fetched for this file, so ${missed.length === 1 ? 'it is' : 'they are'} named where ${missed.length === 1 ? 'it' : 'they'} would be: ${esc(missed.join(', '))}.</p>` : ''}${doc.innerHTML}
+<body><main style="max-width:760px;margin:0 auto;padding:24px 16px"><div class="apv">${apValidLine(s)}${apSealLine(s)}<p class="small">Permanent link: ${esc(rec.permanent_link)}</p><p class="small">The price estimate was for the date it was sealed${apValidDay(s) ? '' : '; an appraisal is current for three months from then'}.</p>${missed.length ? `<p class="small" id="sealed-missed">${missed.length === 1 ? 'One photo' : missed.length + ' photos'} couldn't be fetched for this file, so ${missed.length === 1 ? 'it is' : 'they are'} named where ${missed.length === 1 ? 'it' : 'they'} would be: ${esc(missed.join(', '))}.</p>` : ''}${apChangedHTML(s.content)}${doc.innerHTML}
 <hr><h2>The seal</h2><p class="small" id="seal-note">To check this copy, compute the SHA-256 of the seal text below; it should equal ${esc(s.seal_sha256)}.</p>
 <textarea readonly id="seal-text" rows="6" style="width:100%;font:12px monospace" aria-label="The seal text">${esc(sealText)}</textarea></div></main>
 <script type="application/json" id="sealed-record">${JSON.stringify(rec).replace(/</g, '\\u003c')}<\/script></body></html>`;   // <\/script>: this code sits inside a script tag on the page
@@ -14904,28 +15707,38 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const reach = apTimReach(site, true);
     const media = Object.keys(c.photos || {}).length + Object.keys(c.assets || {}).length + Object.keys(c.homePhotos || {}).length;
     const nw = d.newest && d.newest.version > d.version ? d.newest : null;
-    return { top: `${nw ? `<div class="card note tight no-print" id="apvNewer"><p style="margin:0">There's a newer version of this appraisal, dated ${esc(apDay(nw.sent_at))}. <a href="${esc(apVersionUrl(d.chain_id))}" id="apvNewerLink">Open the newest version</a></p></div>` : ''}
-      ${apExpiryBar(d, { asked: !!d.asked, button: true,
+    // 092: only a seller has the plan, the questions and sharing; a person it is shared with reads it and can ask for a change
+    const role = d.role || 'seller', shared = role === 'shared', seller = role === 'seller';
+    return { top: `${shared ? apSharedTopHTML(d) : ''}${role === 'signed' ? apSignedTopHTML(d) : ''}${nw ? `<div class="card note tight no-print" id="apvNewer"><p style="margin:0">There's a newer version of this appraisal, dated ${esc(apDay(nw.sent_at))}. <a href="${esc(apVersionUrl(d.chain_id))}" id="apvNewerLink">Open the newest version</a></p></div>` : ''}
+      ${role === 'signed' ? '' : apExpiryBar(d, { asked: !!d.asked, button: true,
         newer: nw && nw.expires_at && AP_NOW() < apEndsAt(nw).getTime() ? { chain: d.chain_id } : null })}
-      ${apExpired(d) ? '' : apValidLine(d)}
-      <p class="small no-print" id="apvSentLine">${d.version > 1 ? `Updated by Tim McGuire on ${esc(fmtDate(d.sent_at))}.${nw ? '' : ' This is the newest version.'}` : `From Tim McGuire, ${esc(fmtDate(d.sent_at))}.`} Private to you.</p>
-      ${apSealLine(d)}`,
-      bottom: `${apPlanCardHTML(d.plan, ps.saved)}
+      ${apExpired(d) || role === 'signed' ? '' : apValidLine(d)}
+      <p class="small no-print" id="apvSentLine">${d.version > 1 ? `<strong>Version ${esc(d.version)}.</strong> Updated by Tim McGuire on ${esc(fmtDate(d.sent_at))}.${nw ? '' : ' This is the newest version.'}` : `From Tim McGuire, ${esc(fmtDate(d.sent_at))}.`}${shared ? '' : ' Private to you.'}</p>
+      ${apSealLine(d)}${apChangedHTML(c)}`,
+      bottom: shared ? apSharedFootHTML(d, reach) + apEarlierHTML(d) : !seller ? (reach ? `<p class="small" id="apvReach">Questions at any stage? ${reach}.</p>` : '') : `${apPlanCardHTML(d.plan, ps.saved)}
+      ${nw ? '' : `<section class="card no-print" id="apvShare"><h2>Want advice from someone you trust?</h2><p class="small">Loading...</p></section>`}
       <section class="card no-print" id="apvNext"><h2>${d.prelisting_id ? 'Your questions' : 'Ready for the next step?'}</h2>
         <p>${d.prelisting_id ? 'Carry on with the few quick questions, so I can shape the plan around what matters most to you.' : 'Press below and answer a few quick questions, so I can shape the plan around what matters most to you. There\'s no obligation, and nothing to sign yet.'}</p>
         <div class="toolbar"><button class="btn primary" type="button" id="apvProceed">${d.prelisting_id ? 'Carry on with my questions' : 'I\'d like to proceed'}</button></div></section>
       ${media ? '<p class="small no-print" id="apvMediaNote">Photos and videos open for a short time each visit. If one stops showing, reload the page.</p>' : ''}
-      ${reach ? `<p class="small" id="apvReach">Questions at any stage? ${reach}.</p>` : ''}` };
+      ${apEarlierHTML(d)}${reach ? `<p class="small" id="apvReach">Questions at any stage? ${reach}.</p>` : ''}` };
   }
-  function apVendorExtrasWire(d, ps, c, id, site) {
-    // the newest version from an older version's page; asking for an updated appraisal (once per person per version; Tim told once)
-    ['#apvNewerLink', '#apvExpiredNewer'].forEach(q => { const nl = $(q); if (nl) nl.addEventListener('click', e => { e.preventDefault(); viewVendorAppraisal(d.chain_id); }); });
+  // asking for an updated appraisal: on one that is out of date, or withdrawn (092)
+  function apAskWire(d, site) {
     const ask = $('#apvAskUpdate'); if (ask && !d.asked) ask.addEventListener('click', async () => {
       ask.disabled = true; atBtn(ask, 'Asking Tim...', 'busy');
       let r = null, e = null; try { const x = await sb.rpc('vendor_appraisal_ask_update', { p_snapshot: d.snapshot_id }); r = x.data; e = x.error; } catch (err) { e = err; }
       if (e || !r) { ask.disabled = false; atBtn(ask, netErr(e) ? 'That didn\'t go: no signal. Try again when you have signal.' : apTryAgain(site, 'That didn\'t go.'), 'err'); return; }
       apNotify(r.event_id); d.asked = true; ask.textContent = 'Tim has been asked'; atBtn(ask, 'Tim has been asked. He\'ll be in touch.', 'ok');
     });
+  }
+  function apVendorExtrasWire(d, ps, c, id, site) {
+    // the newest version from an older version's page; asking for an updated appraisal (once per person per version; Tim told once)
+    ['#apvNewerLink', '#apvExpiredNewer'].forEach(q => { const nl = $(q); if (nl) nl.addEventListener('click', e => { e.preventDefault(); viewVendorAppraisal(d.chain_id); }); });
+    apAskWire(d, site);
+    $$('[data-apearlier]').forEach(b => b.addEventListener('click', () => viewVendorAppraisal(d.chain_id, { version: +b.dataset.apearlier })));   // 092
+    if ((d.role || 'seller') !== 'seller') return apSharedWire(d, site);   // 092: no plan of theirs, and none of the seller's questions
+    if ($('#apvShare')) apShareLoad(d);
     // the "Build your own" card opens the campaign builder, starting from the plan Tim recommends, with the way back here
     const rec = ((c.sections || []).find(s => s && s.type === 'plans') || { items: [] }).items.find(p => p && p.rec);
     const cust = $('#apvDoc .apv-plan[data-plan="custom"]'); if (!cust) return;
@@ -14942,6 +15755,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = '<div class="loading">Loading...</div>';
     let d = null, err = null;
     try { const { data, error } = await sb.rpc('vendor_appraisal_read', Object.assign({ p_id: id }, opt && opt.version ? { p_version: opt.version } : {})); if (error) err = error; else d = data; } catch (e) { err = e; }
+    if (d && d.withdrawn) { const site = await siteReady(); if ($('#main .loading')) apWithdrawnShow(d, site || {}); return; }   // 092
     if (!d || !d.content) {
       // no copy here, so today's public profile says how to reach Tim (nothing with every way off)
       const reach = apTimReach(await siteReady(), true);
@@ -14950,21 +15764,25 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       top(); return;
     }
     apNotify(d.event_id);
-    const ps = opt && opt.justSaved ? { saved: true } : await apSavePendingPlan(d);
+    const seller = (d.role || 'seller') === 'seller'; if (d.role === 'shared') header('Shared appraisal', '', 0);   // 092
+    const ps = opt && opt.justSaved ? { saved: true } : seller ? await apSavePendingPlan(d) : { saved: false };
     const c = d.content, ev = await apCopyEv(c, apVendorLink(d.snapshot_id));
     if (!$('#main .loading')) return;
     // how to reach Tim around the copy: its sealed contact, or today's public profile for a copy without one
     const rsite = ev.site || await siteReady() || {};
     if (!$('#main .loading')) return;
     const x = apVendorExtras(d, ps, c, rsite);
-    main().innerHTML = `<div class="view-pad apv apv-vendor" id="apvVendor">${x.top}<div id="apvDoc"></div>${x.bottom}</div>`;
+    const page = `<div class="view-pad apv apv-vendor" id="apvVendor">${x.top}<div id="apvDoc"></div>${x.bottom}</div>`;
+    // 092: a person it is shared with: whose it is on every printed page (a table's heading row repeats at the top of each)
+    main().innerHTML = d.role === 'shared' ? `<table class="ap-conf" role="presentation"><thead><tr><td>Confidential to <span translate="no">${esc((d.shared || {}).name)}</span>. Shared by <span translate="no">${esc((d.shared || {}).by)}</span>. Read only.</td></tr></thead><tbody><tr><td>${page}</td></tr></tbody></table>` : page;
     AP_DOCS = { mode: 'vendor', sid: d.snapshot_id, files: apSealedFiles(c) };
-    AP_PRI = { mode: 'vendor', sid: d.snapshot_id };   // 050: their own answers, saved as they go
+    AP_PRI = seller ? { mode: 'vendor', sid: d.snapshot_id } : null;   // 050: their own answers, saved as they go
     apDocMail(d.snapshot_id);   // 051: anything of theirs still to tell Tim
-    AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(c, ev); abWireVideos($('#apvDoc'));
+    AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(c, ev); abWireVideos($('#apvDoc')); apvCharts(apCopyRec(c), ev);
+    if (AP_PRI && APPR.sealedLook(c) >= 14) { AP_PRI.boxes = true; apPriBoxes(AP_PRI); }   // 098: the questions beside the part each is about; a person it is shared with (092) reads only
     apVendorExtrasWire(d, ps, c, id, rsite);
     const pb = $('#apvProceed');
-    pb.addEventListener('click', async () => {
+    if (pb) pb.addEventListener('click', async () => {
       if (d.prelisting_id) return viewPrelisting(d.prelisting_id, true);
       pb.disabled = true; atBtn(pb, 'Opening your questions...', 'busy');
       const { data: r, error: e } = await sb.rpc('vendor_appraisal_proceed', { p_snapshot: (d.newest && d.newest.snapshot_id) || d.snapshot_id });   // the appraisal as it stands now
@@ -14972,6 +15790,218 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       apNotify(r.event_id);
       return viewPrelisting(r.prelisting_id, true);
     });
+    top();
+  }
+
+  /* ───────── 092 (APPRAISAL-SHARING-PLAN.md): share, update and withdraw a sent appraisal ─────────
+     A seller shares the newest copy with one named person, who signs in with their own email and reads it, nothing else. The database
+     decides everything (vendor_appraisal_read says how this person may see it: role 'seller', 'shared' or 'signed', or only that it was
+     withdrawn). "What's changed" is sealed in the copy it belongs to. Tim withdraws from his own page (appraisals/<id>/withdraw). */
+  const AP_AS = ['Lawyer', 'Accountant', 'Family', 'Trustee', 'Other adviser'];
+  const apFirst = n => { const t = String(n || '').trim(); return t.includes('@') ? t : t.split(/\s+/)[0] || ''; };
+  const apAsWord = as => as === 'Other adviser' ? 'adviser' : String(as || '').toLowerCase();
+  const apAsOf = (by, as) => `${apFirst(by)}'s ${apAsWord(as)}`;   // "Jo's lawyer"
+  const apDayMonth = d => { const day = /^\d{4}-\d{2}-\d{2}$/.test(String(d)) ? String(d) : nzDayOf(d); return new Date(day + 'T00:00:00Z').toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', timeZone: 'UTC' }); };
+  const apDT = t => shortDay(t) + ', ' + apTime(t);
+  // the last day a share is open: it closes at midnight in New Zealand as the next day starts
+  const apShareUntil = n => nzDayOf(new Date(n.expires_at).getTime() - 1000), apShareLive = n => !n.stopped_at && new Date(n.expires_at).getTime() > AP_NOW();
+  const apSaid = e => String((e && e.message) || 'try again').replace(/\.?$/, '.');   // the database's own words are written for the person reading them
+  // the sharing emails (appraisal_share_mail), one person each, by the notify function: { ok, failed: how many }
+  async function apShareMail(ids) {
+    ids = (ids || []).filter(okId); let failed = 0;
+    for (let i = 0; i < ids.length; i += 30) { let data = null, error = null; const some = ids.slice(i, i + 30);
+      try { const r = await sb.functions.invoke('notify', { body: { type: 'ap_share_mail', ids: some } }); data = r.data; error = r.error; } catch (e) { error = e; }
+      const j = await fnJson(data, error); if (!(j && j.ok)) failed += j && Array.isArray(j.failed) ? j.failed.length : some.length; }
+    return { ok: !failed, failed };
+  }
+  const apChangedHTML = c => { const t = String((c && c.whats_changed) || '').trim(); return t ? `<section class="card apv-changed" id="apvChanged"><h2>What's changed</h2><p>${esc(t)}</p></section>` : ''; };
+
+  // the form, the same for a seller and for Tim sharing for one of them. o: { forWhom: [{email, name}] (Tim only), agreement (a draft agency
+  // agreement already sent to this seller, which their lawyer can be sent too), sent (the day this copy was sent) }
+  function apShareFormHTML(o) {
+    const tim = !!o.forWhom, many = tim && o.forWhom.length > 1;
+    return `<h2 id="apsH" tabindex="-1">${tim ? `Share it for ${many ? 'a seller' : esc(apFirst(o.forWhom[0].name || o.forWhom[0].email))}` : 'Share it with'}</h2>
+      ${many ? `<p class="f aps-l" id="apsForL">Who is it for?</p><div class="ipick" role="radiogroup" aria-labelledby="apsForL">${o.forWhom.map((r, i) => `<label class="ichip"><input type="radio" name="apsFor" value="${i}"><span translate="no">${esc(r.name || r.email)}</span></label>`).join('')}</div>` : ''}
+      <p class="small">One person at a time, and only that person can open it. ${tim ? '' : 'You can share it with anyone except another real estate agent.'}</p>
+      <label class="f" for="apsName">Their name</label><input type="text" id="apsName" maxlength="120" autocomplete="off">
+      <p class="f aps-l" id="apsAsL">Who are they?</p><div class="ipick" role="radiogroup" aria-labelledby="apsAsL">${AP_AS.map(a => `<label class="ichip"><input type="radio" name="apsAs" value="${a}"><span>${a}</span></label>`).join('')}</div>
+      <label class="f" for="apsFirm">Firm (optional)</label><input type="text" id="apsFirm" maxlength="120" autocomplete="off">
+      <label class="f" for="apsEmail">Their own email</label><input type="email" id="apsEmail" maxlength="254" autocomplete="off" inputmode="email" autocapitalize="off" aria-describedby="apsEmailNote">
+      <p class="small" id="apsEmailNote" style="margin:6px 0 0">Check it carefully. Whoever opens that inbox can open this.</p>
+      <label class="f" for="apsNote">A note to them (optional)</label><textarea id="apsNote" rows="3" maxlength="500"></textarea>
+      <div class="card note tight"><p class="small" style="margin:0 0 6px"><strong><span class="apsWho">They</span> will see:</strong> The appraisal, campaign plan and marketing costs, just as Tim sent them on ${esc(apDayMonth(o.sent))}.</p>
+        <p class="small" style="margin:0"><strong><span class="apsWho">They</span> won't see:</strong> ${tim ? 'Their answers to your questions, or anything else of theirs.' : 'Your answers to Tim\'s questions, or anything else of yours.'} It stays open for 30 days.</p></div>
+      ${o.agreement ? `<label class="choice cb" id="apsAgWrap" hidden><input type="checkbox" id="apsAg"><span class="mark"></span><span><span class="ct">Send them the draft agency agreement too</span><span class="cd">It goes to your lawyer by its own private link. Your agreement then waits for their advice before you sign.</span></span></label>` : ''}
+      <div class="toolbar"><button class="btn primary" type="button" id="apsGo">Share it</button><button class="btn ghost" type="button" id="apsCancel">Cancel</button></div>`;
+  }
+  function apShareFormWire(box, o, done) {
+    const who = () => { const n = apFirst($('#apsName').value); $$('.apsWho', box).forEach(x => { x.textContent = n || 'They'; }); $('#apsGo').textContent = n ? 'Share with ' + n : 'Share it'; };
+    $('#apsName').addEventListener('input', who);
+    $$('[name=apsAs]', box).forEach(r => r.addEventListener('change', () => { const w = $('#apsAgWrap'); if (w) { w.hidden = r.value !== 'Lawyer'; if (w.hidden) $('#apsAg').checked = false; } }));
+    $('#apsCancel').addEventListener('click', () => done(null));
+    const go = $('#apsGo');
+    go.addEventListener('click', async () => {
+      const name = $('#apsName').value.replace(/\s+/g, ' ').trim(), email = $('#apsEmail').value.trim(), as = ($('[name=apsAs]:checked', box) || {}).value || '', no = (t, el) => { atBtn(go, t, 'err'); if (el) el.focus(); };
+      const pick = o.forWhom ? (o.forWhom.length > 1 ? o.forWhom[+(($('[name=apsFor]:checked', box) || {}).value ?? -1)] : o.forWhom[0]) : null;
+      if (o.forWhom && !pick) return no('Choose who it is for.');
+      if (name.length < 2) return no('Add their full name.', $('#apsName'));
+      if (!as) return no('Choose who they are.');
+      if (!EMAIL_RE.test(email.toLowerCase())) return no('Check their email address.', $('#apsEmail'));
+      const args = { p_snapshot: o.snapshot, p_name: name, p_email: email, p_as: as, p_firm: $('#apsFirm').value.trim(), p_note: $('#apsNote').value.trim() }, ag = $('#apsAg'), withAg = !!(ag && ag.checked);
+      go.disabled = true; atBtn(go, 'Sharing...', 'busy');
+      let r = null, e = null; try { const x = await (pick ? sb.rpc('agent_appraisal_share', Object.assign({ p_for: pick.email }, args)) : sb.rpc('vendor_appraisal_share', args)); r = x.data; e = x.error; } catch (err) { e = err; }
+      if (e || !r) { go.disabled = false; return no(netErr(e) ? 'Not shared: no signal. Try again when you have signal.' : 'Not shared. ' + apSaid(e)); }
+      apNotify(r.event_id); const m = await apShareMail(r.mail_ids);
+      let agNote = '';
+      if (withAg) { try {   // the lawyer's own link, exactly as the agreement page sends it (they may not have opened the agreement yet)
+          await sb.rpc('claim_my_agreements'); const x = await sb.rpc('vendor_send_to_lawyer', { a: o.agreement, l_name: name, l_firm: args.p_firm, l_email: email }); if (x.error) throw x.error;
+          const f = await sb.functions.invoke('notify', { body: { type: 'lawyer', agreement_id: o.agreement } }); if (f.error) throw f.error; agNote = ' The draft agreement has gone to them too.'; }
+        catch (_) { agNote = ' The draft agreement didn\'t go. You can send it from the agreement itself.'; } }
+      done({ ok: m.ok, text: (m.ok ? `Shared. We've emailed ${apFirst(name)} a link. It stays open until ${apDayMonth(r.until)}.` : `${apFirst(name)} can open it now, until ${apDayMonth(r.until)}, but the email didn't go. ${pick ? 'Send it again below.' : 'Tim can see that, and will send it again.'}`) + agNote });
+    });
+    const h = $('#apsH'); if (h) { h.scrollIntoView({ block: 'start', behavior: 'instant' }); window.scrollBy(0, -110); h.focus({ preventScroll: true }); }
+  }
+  // the seller's card near the foot of their appraisal: share it, and who can see it. d: what vendor_appraisal_read gave
+  async function apShareLoad(d, said) {
+    let R = null; try { const { data, error } = await sb.rpc('vendor_appraisal_shares', { p_snapshot: d.snapshot_id }); if (!error && data && Array.isArray(data.people)) R = data; } catch (_) { }
+    const box = $('#apvShare'); if (!box) return; const ppl = (R ? R.people : []).filter(x => x && okId(x.id));
+    const first = x => apFirst(x.name), line = x => x.state === 'live' ? x.current ? `Open until ${apDayMonth(x.until)}` : x.version ? `Can open version ${x.version} until ${apDayMonth(x.until)}, not this one. To give ${first(x)} this one, share it with them again.` : `Can't open this version. To give it to ${first(x)}, share it with them again.` : x.state === 'stopped' ? `Stopped by ${x.stopped_by}, ${shortDay(x.stopped_at)}` : 'No longer open';
+    box.innerHTML = `<h2>Want advice from someone you trust?</h2><p>Share this appraisal with your lawyer, accountant or a family member. Only the person you name can open it.</p>
+      ${said ? `<div class="card ${said.ok ? 'okc' : 'warnc'} tight" id="apvShareSaid" role="status" tabindex="-1"><p style="margin:0">${esc(said.text)}</p></div>` : ''}
+      <div class="toolbar"><button class="btn ghost" type="button" id="apvShareGo">${ppl.some(x => x.state === 'live') ? 'Share with someone else' : 'Share with one person'}</button></div>
+      ${ppl.length ? `<h3 style="margin-top:14px">Who it has been shared with</h3><ul class="needs" id="apvShares">${ppl.map(x => `<li data-share="${esc(x.id)}"><div class="what"><strong translate="no">${esc(x.name)}</strong><span class="small">${esc(x.by === 'you' ? 'Your ' + apAsWord(x.as) : apAsOf(x.by, x.as))}${x.firm ? `, <span translate="no">${esc(x.firm)}</span>` : ''}<br>Shared ${esc(apDT(x.at))}<br>${x.opened_at ? 'Opened ' + esc(apDT(x.opened_at)) : 'Not opened yet'}<br>${esc(line(x))}</span></div>${x.state === 'live' ? `<button class="btn ghost" type="button" data-sharestop="${esc(x.id)}">Stop sharing</button>` : ''}</li>`).join('')}</ul>
+        <p class="small" style="margin:10px 0 0">Every owner Tim sent this to can see this list.</p>` : ''}`;
+    $('#apvShareGo').addEventListener('click', () => { const o = { snapshot: d.snapshot_id, sent: d.sent_at, agreement: R && okId(R.agreement_id) ? R.agreement_id : null }; box.innerHTML = apShareFormHTML(o); apShareFormWire(box, o, async s => { await apShareLoad(d, s); const f = $('#apvShareSaid') || $('#apvShareGo'); if (f) { f.scrollIntoView({ block: 'center' }); f.focus({ preventScroll: true }); } }); });
+    $$('[data-sharestop]', box).forEach(b => b.addEventListener('click', () => { const x = ppl.find(y => y.id === b.dataset.sharestop); apShareStop(b, x.id, x.name, () => apShareLoad(d, { ok: true, text: `Stopped. ${apFirst(x.name)} can't open it any more.` })); }));
+  }
+  async function apShareStop(b, id, name, after) {
+    if (!confirm(`Stop ${apFirst(name)} seeing this appraisal? It closes for them straight away.`)) return;
+    b.disabled = true; atBtn(b, 'Stopping...', 'busy'); let e = null, r = null; try { const x = await sb.rpc('appraisal_share_stop', { p_share: id }); e = x.error; r = x.data; } catch (err) { e = err; }
+    if (e || !r) { b.disabled = false; return atBtn(b, netErr(e) ? 'Not stopped: no signal. Try again when you have signal.' : 'Not stopped. ' + apSaid(e), 'err'); }
+    after();
+  }
+
+  // the person it was shared with: whose it is, read only, and until when; at the foot, one box to Tim and the seller
+  const apSharedTopHTML = d => { const x = d.shared || {}; return `<div class="card note tight" id="apvSharedTop"><p style="margin:0"><strong>Shared with <span translate="no">${esc(x.name)}</span> by <span translate="no">${esc(x.by || 'a client of Tim\'s')}</span>.</strong> Read only. Confidential to <span translate="no">${esc(apFirst(x.name))}</span>. Open until ${esc(apDayMonth(x.until))}.</p></div>`; };
+  const apAskedHTML = d => { const x = d.shared || {}, l = x.asked || []; return l.length ? `<div id="apvAskedList">${l.map(a => `<div class="card okc tight"><p class="small" style="margin:0 0 4px">Sent ${esc(apDT(a.at))}. Tim will reply, or send an updated appraisal.</p><p class="ap-quote" style="margin:0">${esc(a.text)}</p></div>`).join('')}</div>` : ''; };
+  function apSharedFootHTML(d, reach) {
+    const by = apFirst((d.shared || {}).by) || 'the owner';
+    return `<section class="card no-print" id="apvChange"><h2>Anything you'd like changed?</h2><p class="small">Goes to Tim and to <span translate="no">${esc(by)}</span>. It doesn't change the appraisal.</p>${apAskedHTML(d)}
+      <label class="f" for="apvChangeText">What you'd like changed</label><textarea id="apvChangeText" rows="4" maxlength="1500"></textarea>
+      <div class="toolbar"><button class="btn primary" type="button" id="apvChangeGo">Send to Tim and <span translate="no">${esc(by)}</span></button></div></section>
+      <p class="small" id="apvReach">Questions? ${reach ? reach + ', or reply to the email.' : 'Reply to the email.'}</p>`;
+  }
+  function apSharedWire(d, site) {
+    $$('#apvDoc [data-pri-open]').forEach(b => { const p = b.closest('.apv-cp-act') || b; p.remove(); });   // Tim's questions are the seller's own
+    const go = $('#apvChangeGo'); if (!go) return;
+    go.addEventListener('click', async () => {
+      const t = $('#apvChangeText').value.trim(); if (!t) return atBtn(go, 'Type what you\'d like changed first.', 'err');
+      go.disabled = true; atBtn(go, 'Sending...', 'busy'); let r = null, e = null; try { const x = await sb.rpc('vendor_appraisal_change_ask', { p_snapshot: d.snapshot_id, p_text: t }); r = x.data; e = x.error; } catch (err) { e = err; }
+      go.disabled = false;
+      if (e || !r) return atBtn(go, netErr(e) ? 'Not sent: no signal. Your words are still here. Try again when you have signal.' : /^Not found/.test((e && e.message) || '') ? apTryAgain(site, 'Not sent: this appraisal may have closed.') : 'Not sent. ' + apSaid(e), 'err');
+      apNotify(r.event_id); apShareMail(r.mail_ids);
+      (d.shared.asked ||= []).push({ at: r.at, text: t }); $('#apvChangeText').value = ''; const was = $('#apvAskedList'); if (was) was.remove(); $('#apvChange > .small').insertAdjacentHTML('afterend', apAskedHTML(d));
+      atBtn(go, 'Sent. Tim will reply, or send an updated appraisal.', 'ok');
+    });
+  }
+  // the version they had before, at the foot of a newer one
+  const apEarlierHTML = d => (d.earlier || []).length ? `<section class="card no-print" id="apvEarlier"><h2>Earlier version${d.earlier.length > 1 ? 's' : ''}</h2><ul class="needs">${d.earlier.map(v => `<li><div class="what"><strong>Version ${esc(v.version)}</strong><span class="small">Sealed ${esc(shortDay(v.sealed_at))}. Kept exactly as it was sent.</span></div><button class="btn ghost" type="button" data-apearlier="${esc(v.version)}" aria-label="Open version ${esc(v.version)}">Open</button></li>`).join('')}</ul></section>` : '';
+  // withdrawn: the notice only (nothing of the appraisal comes from the database), and for a seller whose own signed agreement names one of
+  // its versions, the way to that version
+  function apWithdrawnShow(d, site) {
+    header('Appraisal', '', 0); const reach = apTimReach(site, true), nw = d.newest;
+    main().innerHTML = `<div class="login-card" id="apvWithdrawn"><h1>This appraisal is no longer available</h1><p class="small" translate="no">${esc(d.address)}</p>
+      <div class="card"><p class="ap-quote">${esc(d.message)}</p><p class="small" style="margin:0">Tim, ${esc(apDayMonth(d.withdrawn_at))}</p></div>
+      ${nw ? '<p>Tim has sent an updated one since.</p>' : ''}
+      <div class="toolbar">${nw ? '<button class="btn primary" type="button" id="apvWdNewest">Open the updated appraisal</button>' : `<button class="btn primary" type="button" id="apvAskUpdate" ${d.asked ? 'disabled' : ''}>${d.asked ? 'Tim has been asked' : 'Ask for an updated report'}</button>`}<a class="btn ghost" href="${AP_SALES_REPORT}" target="_blank" rel="noopener" id="apvSalesReport" style="text-decoration:none">See the Dunedin sales report</a></div>
+      ${d.signed_version ? `<div class="card note tight" id="apvSignedWay"><p style="margin:0 0 8px">The agreement you signed names version ${esc(d.signed_version)} of this appraisal, so you can still open that one.</p><button class="btn ghost" type="button" id="apvSignedOpen">Open version ${esc(d.signed_version)}</button></div>` : ''}
+      ${reach ? `<p class="small" id="apvReach">Questions? ${reach}.</p>` : ''}</div>`;
+    apAskWire(d, site);
+    const n = $('#apvWdNewest'); if (n) n.addEventListener('click', () => viewVendorAppraisal(d.chain_id));
+    const s = $('#apvSignedOpen'); if (s) s.addEventListener('click', () => viewVendorAppraisal(d.chain_id, { version: d.signed_version }));
+    top();
+  }
+  const apSignedTopHTML = d => { const nw = d.newest && d.newest.version > d.version;
+    return `<div class="card warnc" id="apvSignedNote" role="status"><p style="margin:0"><strong>Tim has withdrawn this appraisal, so its price estimate is no longer current.</strong> You can still open version ${esc(d.version)} because the agreement you signed names it.</p>
+      ${nw ? '' : `<div class="toolbar no-print"><button class="btn primary" type="button" id="apvAskUpdate" ${d.asked ? 'disabled' : ''}>${d.asked ? 'Tim has been asked' : 'Ask for an updated report'}</button><a class="btn ghost" href="${AP_SALES_REPORT}" target="_blank" rel="noopener" id="apvSalesReport" style="text-decoration:none">See the Dunedin sales report</a></div>`}</div>`; };
+
+  // ── Tim's side: who it is shared with (beside the sellers' visits), what a shared person asked for, the sharing emails, and withdrawing ──
+  const apWithdrawalOf = (sd, s) => (sd.wds || []).filter(w => s && s.version <= w.up_to_version).sort((a, b) => a.up_to_version - b.up_to_version)[0] || null;
+  // who did it: a seller by the copy's own name for them; a person it was shared with, and whose
+  const apEvTim = (s, e) => ['shared', 'share_stopped', 'withdrawn'].includes(e.kind) && apWho(s, e.actor) === e.actor;   // Tim's own: he is never one of the people it was sent to
+  const apEvWho = (s, e) => { const x = (e && e.detail) || {}; return x.share_id && ['opened', 'change_asked', 'update_asked'].includes(e.kind) ? `${x.name}, ${apAsOf(x.by, x.as)}` : apEvTim(s, e) ? 'You' : apWho(s, e.actor); };
+  const apEvDid = (s, e) => { const x = e.detail || {}; return e.kind === 'shared' ? `shared the appraisal with ${x.name} (${[apAsWord(x.as), x.firm].filter(Boolean).join(', ')})${apEvTim(s, e) ? ' for ' + apFirst(x.by) : ''}` : e.kind === 'share_stopped' ? `stopped ${apFirst(x.name)}'s access` : e.kind === 'change_asked' ? `asked for changes: "${x.text || ''}"` : AP_EV[e.kind] || e.kind; };
+  function apSharesHTML(sd, newest) {
+    const gone = !!apWithdrawalOf(sd, newest);
+    // what each of them can open now, in words: the newest copy, an older one only, or nothing
+    const can = n => { const o = sd.opens && sd.opens[n.id], first = apFirst(n.person_name); if (!sd.opens) return `Access until ${apDayMonth(apShareUntil(n))}. Which version they can open couldn't be checked: reload this page`;
+      return !o ? `Can't open any version now. To give ${first} version ${newest.version}, share it with them again` : o.version < newest.version ? `Can open version ${o.version} until ${apDayMonth(o.until)}, not version ${newest.version}. To give ${first} the newest, share it with them again` : `Open until ${apDayMonth(o.until)}`; };
+    return (sd.shares || []).map(n => { const vs = sd.evs.filter(e => e.kind === 'opened' && (e.detail || {}).share_id && e.actor === n.person_email && (!n.stopped_at || new Date(e.at) <= new Date(n.stopped_at))), live = apShareLive(n);   // by person: two owners may share with one
+      return `<div data-apshare="${esc(n.id)}" style="margin:8px 0"><p class="small" style="margin:0"><strong translate="no">${esc(n.person_name)}</strong>, ${esc(apAsOf(n.shared_by_name, n.person_as))}${n.person_firm ? ` (<span translate="no">${esc(n.person_firm)}</span>)` : ''}: ${vs.length ? `opened ${vs.length === 1 ? 'once' : vs.length + ' times'}, last ${esc(fmtDT(vs[0].at))}` : 'Not opened yet'}. ${esc(n.stopped_at ? `Stopped ${shortDay(n.stopped_at)}` : gone ? 'Closed when you withdrew it' : live ? can(n) : `Ended ${apDayMonth(apShareUntil(n))}`)}.</p>
+        ${live && !gone ? `<div class="toolbar"><button class="btn ghost" type="button" data-apsharestop="${esc(n.id)}">Stop ${esc(apFirst(n.person_name))}'s access</button></div>` : ''}</div>`; }).join('');
+  }
+  const AP_SMAIL = { share: 'The email to {n} with their link', share_note: 'The email telling {n} it is shared', updated: 'The email to {n} about the updated version', change: 'The email to {n} about the changes asked for', withdrawn: 'The email telling {n} you withdrew it' };
+  // the ones to look at: failed, cut off part way, or never set going (their phone lost signal). One refused because the person's access had
+  // already stopped is right as it is, and stays quiet
+  const apMailStuck = m => m.status === 'failed' ? !/so nothing was sent$/.test(m.error || '') : m.status === 'sending' || (m.status === 'queued' && AP_NOW() - new Date(m.made_at).getTime() > 6e4);
+  const apShareMailHTML = sd => (sd.smails || []).filter(apMailStuck).map(m => `<div data-apsmail="${esc(m.id)}"><p class="small" style="margin:8px 0 0">${esc((AP_SMAIL[m.kind] || 'An email to {n}').replace('{n}', m.to_name || m.to_email))} ${m.status === 'sending' ? 'may have gone: not confirmed.' : `didn't go${m.error ? ': ' + esc(m.error) : ''}.`}</p>
+    <div class="toolbar">${m.status === 'sending' ? `<button class="btn ghost" type="button" data-apsmailstuck="${esc(m.id)}">I've checked: it didn't arrive</button>` : `<button class="btn ghost" type="button" data-apsmailgo="${esc(m.id)}">Send it again</button>`}</div></div>`).join('');
+  // what a shared person asked for, at the top of the card until it is answered: Done, or a newer version
+  const apChangesHTML = (sd, newest) => sd.evs.filter(e => e.kind === 'change_asked' && !e.seen_at).map(e => { const x = e.detail || {};
+    return `<div class="card warnc tight" data-apchange="${esc(e.id)}"><p style="margin:0"><strong><span translate="no">${esc(x.name)}</span> asked for changes</strong> <span class="small">${esc(apAsOf(x.by, x.as))}, ${esc(apDT(e.at))}</span></p><p class="ap-quote">${esc(x.text)}</p>
+      <div class="toolbar">${sd.draft ? plink(`appraisals/${sd.draft.id}/setup`, 'Open the updated version', 'btn primary') : `<button class="btn primary" type="button" data-apchnew="${esc(newest.appraisal_id)}">Make an updated version</button>`}<a class="btn ghost" style="text-decoration:none" href="${esc(apReplyUrl(e, newest))}">Reply by email</a><button class="btn ghost" type="button" data-apchdone="${esc(e.id)}">Done</button></div></div>`; }).join('');
+  const apReplyUrl = (e, s) => 'mailto:' + encodeURIComponent(e.actor) + '?subject=' + encodeURIComponent('The changes you asked for' + (s && s.address ? ': ' + s.address : ''));
+  const AP_WHY = [['market', 'The market'], ['property', 'The property'], ['sellers', 'The sellers'], ['business', 'My business'], ['other', 'Something else']];
+  function apWithdrawnHTML(sd, w) {
+    const told = (sd.smails || []).filter(m => m.withdrawal_id === w.id && m.status === 'sent').map(m => m.to_name || m.to_email), held = (Array.isArray(w.held) ? w.held : []).map(h => (h.appraisal || {}).price).filter(Boolean);
+    return `<div class="card warnc tight" id="apWithdrawnNote"><p style="margin:0"><strong>Withdrawn ${esc(apDayMonth(w.withdrawn_at))}: ${esc((AP_WHY.find(x => x[0] === w.reason) || [])[1] || '')}.</strong> They see only your message, and can ask for an updated one.</p><p class="ap-quote">${esc(w.message)}</p>
+      ${w.private_note ? `<p class="small" style="margin:0 0 6px"><strong>Your private note:</strong> ${esc(w.private_note)}</p>` : ''}${told.length ? `<p class="small" style="margin:0 0 6px">Told by email: <span translate="no">${esc(told.join(', '))}</span>.</p>` : ''}
+      ${held.length ? `<p class="small" style="margin:0">Taken out of their Questions before we meet: ${esc([...new Set(held)].join('; '))}. Put the new figures in there when you're ready.</p>` : ''}</div>`;
+  }
+  function apSharesWire(rec, sd) {
+    const again = () => viewAppraisalView(rec.id, false), newest = sd.snaps[0];
+    $$('[data-apsharestop]').forEach(b => b.addEventListener('click', () => { const n = sd.shares.find(x => x.id === b.dataset.apsharestop); apShareStop(b, n.id, n.person_name, again); }));
+    $$('[data-apsmailgo]').forEach(b => b.addEventListener('click', async () => { b.disabled = true; atBtn(b, 'Sending...', 'busy'); const r = await apShareMail([b.dataset.apsmailgo]); if (r.ok) return again(); b.disabled = false; atBtn(b, 'It didn\'t send. Check their email address and your signal, then try again.', 'err'); }));
+    $$('[data-apsmailstuck]').forEach(b => b.addEventListener('click', async () => { if (!confirm('Only do this once you have checked it did not arrive. Make it ready to send again?')) return; b.disabled = true; const { error } = await sb.rpc('agent_share_mail_unstick', { p_id: b.dataset.apsmailstuck }); if (error) { b.disabled = false; return atBtn(b, apSaid(error), 'err'); } again(); }));
+    $$('[data-apchnew]').forEach(b => b.addEventListener('click', () => apNewVersion({ id: b.dataset.apchnew }, b)));
+    $$('[data-apchdone]').forEach(b => b.addEventListener('click', async () => { b.disabled = true; const { error } = await sb.rpc('agent_appraisal_events_seen', { p_ids: [+b.dataset.apchdone] }); if (error) { b.disabled = false; return atBtn(b, 'Not saved. Try again.', 'err'); } again(); }));
+    const go = $('#apShareFor'), box = $('#apShareBox');
+    if (go) go.addEventListener('click', () => { const o = { snapshot: newest.id, sent: newest.sent_at, forWhom: newest.recipients || [] }; go.hidden = true; box.innerHTML = `<div class="card">${apShareFormHTML(o)}</div>`;
+      apShareFormWire(box, o, async s => { if (!s) { box.innerHTML = ''; go.hidden = false; return go.focus(); } await again(); const c = $('#apVisits'); if (c) { c.insertAdjacentHTML('beforebegin', `<div class="card ${s.ok ? 'okc' : 'warnc'} tight" id="apShareSaid" role="status"><p style="margin:0">${esc(s.text)}</p></div>`); c.scrollIntoView({ block: 'center' }); } }); });
+  }
+  // Withdraw this appraisal (Tim only): closes every version sent so far, tells everyone who could open it, and takes back an unsigned
+  // agreement he leaves ticked. One already signed is never touched, and the seller who signed it keeps the version it names.
+  async function viewAppraisalWithdraw(id) {
+    header('Withdraw the appraisal', '', 0); actions(false); document.body.classList.remove('apv-present'); main().innerHTML = '<div class="loading">Loading...</div>';
+    let rec = null; try { const d = await must(sb.from('appraisal_views').select('id,title,address,status,property_id').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
+    const sd = rec ? await apSentData(rec.id) : null, s = sd && sd.snaps[0];
+    if (!$('#main .loading')) return; if (!rec || !s) return viewPortalMissing(rec ? 'This appraisal hasn\'t been sent, so there is nothing to withdraw.' : undefined);
+    if (apWithdrawalOf(sd, s)) { main().innerHTML = `<div class="view-pad" id="apWdPage"><h1>Already withdrawn</h1><p class="lede">Nobody can open it. To give them a new one, make an updated version from the appraisal.</p><div class="toolbar">${plink(`appraisals/${s.appraisal_id}`, 'Back to the appraisal', 'btn primary')}</div></div>`; return top(); }
+    let ags = []; try { ags = (await must(sb.from('agreements').select('id,ref,status,config,agreement_people(legal_name,signed_at)').eq('property_id', rec.property_id))) || []; } catch (_) { return viewPortalMissing('The agreements on this property couldn\'t be read, so it can\'t be withdrawn safely yet. Check you have signal, then reload.'); }
+    if (!$('#main .loading')) return;
+    const names = g => String((g.config || {}).apprUrl || '').startsWith(apVersionUrl(s.chain_id) + '&v='), signed = g => (g.agreement_people || []).some(p => p.signed_at);
+    const back = ags.filter(g => !signed(g) && (['sent', 'parked'].includes(g.status) || (g.status === 'draft' && names(g)))), kept = ags.filter(g => signed(g) && g.status !== 'cancelled' && names(g));
+    const gen = 'Things have changed since I sent this, so I\'d like to give you an up-to-date one. I\'ll be in touch.', DEF = { market: 'The market has moved since I sent this, so I\'d like to give you an up-to-date one. I\'ll be in touch.', property: 'What I know about the property has changed since I sent this, so I\'d like to give you an up-to-date one. I\'ll be in touch.' };
+    main().innerHTML = `<div class="view-pad" id="apWdPage"><span class="agent-flag af-plain">Only you see this</span><h1>Withdraw this appraisal</h1>
+      <p class="lede"><span translate="no">${esc(rec.address || rec.title)}</span>, version ${esc(s.version)}, sent ${esc(apDayMonth(s.sent_at))}. Every version you've sent closes for everyone, straight away. It can't be undone: to give them a new one, you make an updated version.</p>
+      <h2 id="apWdWhyL">What has changed?</h2><div class="ipick" role="radiogroup" aria-labelledby="apWdWhyL">${AP_WHY.map(([k, l]) => `<label class="ichip"><input type="radio" name="apWdWhy" value="${k}"><span>${l}</span></label>`).join('')}</div>
+      <label class="f" for="apWdMsg">What to tell them</label><textarea id="apWdMsg" rows="4" maxlength="1500">${esc(DEF.market)}</textarea>
+      <label class="f" for="apWdPriv">Your private note (only you see it)</label><textarea id="apWdPriv" rows="3" maxlength="2000"></textarea>
+      ${back.map(g => `<label class="choice cb" style="margin-top:14px"><input type="checkbox" data-apwdag="${esc(g.id)}" checked><span class="mark"></span><span><span class="ct">${g.status === 'draft' ? 'Take its link off your draft agreement' : 'Also take back the draft agreement'}</span><span class="cd">${esc(g.ref || '')}${g.ref ? '. ' : ''}${g.status === 'draft' ? 'You haven\'t sent it to them yet.' : 'Not signed. Ticked for you, as it carries your fee. It goes back to being your own draft, and a link sent to a lawyer closes.'}</span></span></label>`).join('')}
+      ${kept.length ? `<div class="card note tight" id="apWdKept"><p class="small" style="margin:0">The signed agreement stays exactly as it is. It names version ${esc([...new Set(kept.map(g => /&v=(\d+)$/.exec(g.config.apprUrl)).filter(Boolean).map(m => m[1]))].join(' and '))} of this appraisal, so whoever signed it can still open that version.</p></div>` : ''}
+      <div class="toolbar"><button class="btn primary" type="button" id="apWdGo">Withdraw and tell them</button>${plink(`appraisals/${rec.id}`, 'Cancel', 'btn ghost')}</div></div>`;
+    let typed = false; $('#apWdMsg').addEventListener('input', () => { typed = true; }); $$('[name=apWdWhy]').forEach(r => r.addEventListener('change', () => { if (!typed) $('#apWdMsg').value = DEF[r.value] || gen; }));
+    const go = $('#apWdGo'); go.addEventListener('click', async () => {
+      const why = ($('[name=apWdWhy]:checked') || {}).value, msg = $('#apWdMsg').value.trim(); if (!why) return atBtn(go, 'Choose what has changed.', 'err'); if (!msg) return atBtn(go, 'Add what to tell them.', 'err');
+      const w = APPR.wordingProblem(msg); if (w) return atBtn(go, 'What to tell them: ' + (w === APPR.FEE_WHERE ? 'fees and commission aren\'t mentioned here. Talk about them in person.' : w), 'err');
+      if (!confirm('Withdraw it now? It closes for everyone straight away, they are emailed your message, and it can\'t be undone.')) return;
+      go.disabled = true; atBtn(go, 'Withdrawing...', 'busy'); let r = null, e = null;
+      try { const x = await sb.rpc('agent_appraisal_withdraw', { p_chain: s.chain_id, p_version: s.version, p_reason: why, p_message: msg, p_private: $('#apWdPriv').value.trim(), p_agreements: $$('[data-apwdag]').filter(x => x.checked).map(x => x.dataset.apwdag) }); r = x.data; e = x.error; } catch (err) { e = err; }
+      if (e || !r) { go.disabled = false; return atBtn(go, netErr(e) ? 'Not sure it went: no signal. Reload this page to see before you try again.' : 'Not withdrawn. ' + apSaid(e), 'err'); }
+      const m = await apShareMail(r.mail_ids), n = (r.mail_ids || []).length;
+      main().innerHTML = `<div class="view-pad" id="apWdDone"><h1>Withdrawn</h1><div class="card ${m.ok ? 'okc' : 'warnc'} tight"><p style="margin:0">Nobody can open it any more${kept.length ? ', except the version a signed agreement names' : ''}. ${!n ? 'There was no one to tell.' : m.ok ? `${n === 1 ? 'One person has' : n + ' people have'} been emailed your message.` : `${m.failed} of ${n} emails didn't go. Send them again from the appraisal.`}${(r.taken_back || []).length ? ' The unsigned agreement is your own draft again.' : ''}</p></div>
+        <div class="toolbar"><button class="btn primary" type="button" id="apNewVer">Make an updated version</button>${plink(`appraisals/${s.appraisal_id}`, 'Back to the appraisal', 'btn ghost')}</div></div>`;
+      $('#apNewVer').addEventListener('click', () => apNewVersion({ id: s.appraisal_id }, $('#apNewVer'))); top(); });
     top();
   }
 
@@ -15027,57 +16057,101 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
      saved as they go through vendor_priorities_save; on Tim's pages a preview that saves nothing. Tim's card (agent only): each person's
      answers with the wording they saw, when, and whether it was a confirmed suggestion; his triangle (the portal suggests, he ticks);
      the AI suggestions to tick; and what else they said. The portal takes no action toward the vendor. ── */
-  let AP_PRI = null;   // { mode: 'vendor' | 'preview', sid, set }
-  document.addEventListener('click', e => { const b = e.target && e.target.closest ? e.target.closest('.apv-doc [data-pri-open]') : null; if (!b || !AP_PRI) return; e.preventDefault(); apPriOpen(b, AP_PRI); });
+  let AP_PRI = null;   // { mode: 'vendor' | 'present' | 'preview' (a copy as they see it) | 'own' (his own page), sid, aid, pid, set, boxes }
+  document.addEventListener('click', e => { const b = e.target && e.target.closest ? e.target.closest('.apv-doc [data-pri-open]') : null; if (!b || !AP_PRI) return; e.preventDefault(); (AP_PRI.boxes || AP_PRI.mode === 'own' ? apPlan : apPriOpen)(b, AP_PRI); });
+  /* 098: "Let's plan your campaign". Anything typed in a box is saved first. Presenting, and on his own page, it opens Your campaign; on the
+     seller's own link it does once he has shared it, and until then they get his thank-you (a copy he looks at says which) */
+  async function apPlan(btn, c) {
+    if (btn._busy) return; btn._busy = true; try {
+      if (c.mode === 'own') return okId(c.pid) ? cpGo(c.pid) : apPriOpen(btn, c);
+      const X = AP_BOX, set = QA.priSet((X && X.set) || c.set);
+      if (c.mode === 'preview') return atBtn(btn, `They see "${set.thanks}" here, or Your campaign once you've shared it with them.`, 'ok');
+      if (X && !(await X.flush())) { const f = $('.qa-box .qb-s[data-kind="err"]'); if (f) f.closest('[data-qb]').scrollIntoView({ block: 'center' }); return atBtn(btn, 'An answer above hasn\'t saved yet. Check it, then tap here again.', 'err'); }
+      if (c.mode === 'present') { if (X && X.whoId) await apPriThem(c).finish(X.whoId); return okId(c.pid) ? cpOver(c.pid, null, null, (X && X.whoId) || '') : atBtn(btn, set.thanks, 'ok'); }
+      await apPriMine(c).finish(); const pid = X && X.data && X.data.campaign; if (okId(pid)) return viewVendorCampaign(pid); atBtn(btn, set.thanks, 'ok');
+    } finally { btn._busy = false; }
+  }
   function apPriOpen(opener, c) {
-    if (c.mode === 'present') return apPriPresent(opener, c);
     if (c.mode !== 'vendor') return QA.open({ set: c.set, preview: true, opener });
-    return QA.open({ opener, set: null,
-      load: async () => { const { data, error } = await sb.rpc('vendor_priorities_read', { p_snapshot: c.sid }); if (error || !data) throw new Error(netErr(error) ? 'This didn\'t open: there\'s no signal. Try again when you have signal.' : 'This didn\'t open. Please try again.'); return data; },
-      save: async (k, v) => { let e = null; try { const r = await sb.rpc('vendor_priorities_save', { p_snapshot: c.sid, p_key: k, p_value: v }); e = r.error; } catch (x) { e = x; }
-        return e ? { ok: false, message: netErr(e) ? 'That didn\'t save: there\'s no signal. Your answer is still here, so try again when you have signal.' : 'That didn\'t save: ' + String(e.message || 'please try again.').replace(/\.?$/, '.') } : { ok: true }; },
-      finish: async () => { try { await sb.rpc('vendor_priorities_finish', { p_snapshot: c.sid }); } catch (_) { } return { ok: true }; } });
+    return QA.open(Object.assign({ opener, set: null }, apPriMine(c)));
   }
-  // 053: presenting mode: "Who's answering?" (each owner on the property file with an email, or all of them together), then each answer is
-  // saved for that person as answered with Tim in person (agent_priorities_in_person_save: Tim only)
-  function apPriPresent(opener, c) {
-    const fail = (e, what) => new Error(netErr(e) ? 'This didn\'t ' + what + ': there\'s no signal. Try again when you have signal.' : 'This didn\'t ' + what + '. Please try again.');
-    return QA.open({ opener, set: c.set,
-      who: { load: async () => { const { data, error } = await sb.rpc('agent_priorities_people', { p_appraisal: c.aid }); if (error || !data) throw fail(error, 'open');
-          return { people: (data.people || []).map(p => ({ id: p.email, name: p.name, started: !!p.started })), together_started: !!data.together_started }; },
-        pick: async w => { const { data, error } = await sb.rpc('agent_priorities_together_read', { p_appraisal: c.aid, p_who: w }); if (error || !data) throw fail(error, 'open'); return data; } },
-      save: async (k, v, w) => { let e = null; try { const r = await sb.rpc('agent_priorities_in_person_save', { p_appraisal: c.aid, p_who: w, p_key: k, p_value: v }); e = r.error; } catch (x) { e = x; }
-        return e ? { ok: false, message: netErr(e) ? 'That didn\'t save: there\'s no signal. The answer is still here, so try again when you have signal.' : 'That didn\'t save: ' + String(e.message || 'please try again.').replace(/\.?$/, '.') } : { ok: true }; },
-      finish: async w => { try { await sb.rpc('agent_priorities_in_person_finish', { p_appraisal: c.aid, p_who: w }); } catch (_) { } return { ok: true }; } });
+  const priFail = (e, what) => new Error(netErr(e) ? 'This didn\'t ' + what + ': there\'s no signal. Try again when you have signal.' : 'This didn\'t ' + what + '. Please try again.');
+  const priSaid = (e, whose) => e ? { ok: false, offline: netErr(e), message: netErr(e) ? 'That didn\'t save: there\'s no signal. ' + whose + ' answer is still here, so try again when you have signal.' : 'That didn\'t save: ' + String(e.message || 'please try again.').replace(/\.?$/, '.') } : { ok: true };
+  // the seller's own answers on a copy sent to them: the one-at-a-time screen (a copy sealed at look 13 or below) and the boxes share it
+  const apPriMine = c => ({
+    load: async () => { const { data, error } = await sb.rpc('vendor_priorities_read', { p_snapshot: c.sid }); if (error || !data) throw priFail(error, 'open'); return data; },
+    save: async (k, v) => { let e = null; try { const r = await sb.rpc('vendor_priorities_save', { p_snapshot: c.sid, p_key: k, p_value: v }); e = r.error; } catch (x) { e = x; } return priSaid(e, 'Your'); },   // a changed answer's email goes ten minutes on, from the five-minute job
+    finish: async () => { try { await sb.rpc('vendor_priorities_finish', { p_snapshot: c.sid }); } catch (_) { } return { ok: true }; } });
+  /* 098: the same questions, each in a box beside the part of the appraisal it is about. Put on the page around the drawing, never in it: not
+     in the sealed copy, not in its fingerprint, not in print. A copy sealed at look 13 or below has none, and keeps its button. */
+  let AP_BOX = null;
+  function apPriBoxes(c) {
+    if (AP_BOX) { AP_BOX.flush(); AP_BOX.stop(); AP_BOX = null; }
+    const doc = $('#apvDoc .apv-doc') || $('#apvDoc'), cp = doc && $('.apv-cp', doc); if (!cp) return;
+    const last = q => { const a = $$(q, doc); return a[a.length - 1] || null; }, wave = last('.apv-wave'), way = last('.apv-mcard, .apv-mcs'), hosts = {};
+    const put = (p, el, where) => { if (!el) return; const h = document.createElement('aside'); h.className = 'qa-box no-print'; h.dataset.qaBox = p; h.dataset.nodirty = '1'; h.hidden = true; h.setAttribute('aria-label', 'A question for you'); el.insertAdjacentElement(where, h); hosts[p] = h; };
+    put('heard', $('.apv-heard', doc), 'afterend'); put('price', $('.apv-opinion', doc), 'afterend');
+    put('campaign', wave && way ? (wave.compareDocumentPosition(way) & Node.DOCUMENT_POSITION_FOLLOWING ? way : wave) : way || wave, 'afterend'); put('close', cp, 'beforebegin');
+    const me = c.mode === 'vendor' ? apPriMine(c) : c.mode === 'present' ? apPriThem(c) : { preview: true };
+    AP_BOX = QA.boxes(Object.assign({ set: c.set, hosts, keep: c.mode === 'vendor' ? c.sid + '|' + String((SESSION && SESSION.user && SESSION.user.email) || '') : c.mode === 'present' ? 'p|' + c.aid : '', whoId: c.who || '', onWho: w => { c.who = w; } }, me));
   }
+  // 053, 098: presenting: "Who's answering?" is asked once, in the first box touched (each owner on the property file with an email, or all of
+  // them together), then each answer is saved for that person as answered with Tim in person (agent_priorities_in_person_save: Tim only)
+  const apPriThem = c => ({
+    who: { load: async () => { const { data, error } = await sb.rpc('agent_priorities_people', { p_appraisal: c.aid }); if (error || !data) throw priFail(error, 'open');
+        return { people: (data.people || []).map(p => ({ id: p.email, name: p.name, started: !!p.started })), together_started: !!data.together_started }; },
+      pick: async w => { const { data, error } = await sb.rpc('agent_priorities_together_read', { p_appraisal: c.aid, p_who: w }); if (error || !data) throw priFail(error, 'open'); return data; } },
+    save: async (k, v, w) => { let e = null; try { const r = await sb.rpc('agent_priorities_in_person_save', { p_appraisal: c.aid, p_who: w, p_key: k, p_value: v }); e = r.error; } catch (x) { e = x; } return priSaid(e, 'The'); },
+    finish: async w => { try { await sb.rpc('agent_priorities_in_person_finish', { p_appraisal: c.aid, p_who: w }); } catch (_) { } return { ok: true }; } });
   const PRI_QUIET = [['pri_met_all', 'Met everyone they planned to'], ['pri_deciders', 'Anyone else deciding'], ['pri_preferred', 'Who they\'d most like to work with'], ['pri_other_props', 'Other properties to sell']];
   const PRI_SRC = { questionnaire: 'Their answer before you met', appointment_confirmation: 'Their appointment confirmation', quiet_list_seller_form: 'Their Quiet List form', heard: 'What I heard from you (ticked)', in_person: 'What they told you in person' };
-  async function apPriCard(rec, sd) {
-    const box = $('#apPri'); if (!box) return;
+  // everyone's answers on this appraisal: { chain, rows, ans, who(email, row) }, or null when they couldn't be read
+  async function apPriLoad(rec, sd) {
     const chain = (sd && sd.chain) || await apChainOf(rec.id);
     let rows = [], ans = [];
     try { rows = (await must(sb.from('appraisal_priorities').select('*').eq('chain_id', chain))) || []; } catch (_) { rows = []; }
     if (rows.length) { try { ans = (await must(sb.from('qa_answers').select('question_key,value,answered_at,source_ref').eq('source', 'appraisal_priorities').in('source_ref', rows.map(r => r.id)))) || []; } catch (_) { ans = []; } }
     // 053: the owners' names from the property file, for answers given in person before anything was sent
     let pp = []; if (rows.length && okId(rec.property_id)) { try { pp = (await must(sb.from('property_people').select('email,legal_name,pref_name,role').eq('property_id', rec.property_id))) || []; } catch (_) { pp = []; } }
-    if (!$('#apPri')) return;
     const snaps = (sd && sd.snaps) || [], ppName = em => { const x = pp.find(y => String(y.email || '').toLowerCase() === em); return x ? (String(x.pref_name || '').trim() || String(x.legal_name || '').trim()) : ''; };
     const who0 = em => { const w = apWho(snaps.find(x => (x.recipients || []).some(r => String(r.email).toLowerCase() === em)) || snaps[0], em); return w === em ? ppName(em) || em : w; };
     // 053: each shared set with exactly its owners and when it was started (a different group of owners is a different set)
     const who = (em, r) => r && r.together ? 'All of you together' + ((r.members || []).length ? ' (' + (r.members || []).map(who0).join(', ') + ')' : '') + (r.started_at ? ', ' + fmtDT(r.started_at) : '') : who0(em);
-    const ranges = (rec.fields || {}).ranges || [];
+    return { chain, rows, ans, who };
+  }
+  // one person's answers, and his three corners: the portal suggests from what they said, he ticks
+  const apPriSet = (rec, r) => QA.priSet(r.qset && r.qset.qs ? r.qset : (rec.setup || {}).priorities);
+  const apPriTri = (rec, r, set, A) => { const sug = QA.triangle(set, A, (rec.fields || {}).ranges || []), C = r.corners || {}, ticks = { time: !!(C.time && C.time.on), motivation: !!(C.motivation && C.motivation.on), price: !!(C.price && C.price.on) };
+    const n = ['time', 'motivation', 'price'].filter(k => ticks[k]).length;
+    return `<div class="ap-tri">${QA.triangleSvg(ticks)}<div class="ap-tri-c">${['time', 'motivation', 'price'].map(k => `<label class="ap-tri-k"><input type="checkbox" data-pri-corner="${k}" data-pri-id="${esc(r.id)}"${ticks[k] ? ' checked' : ''}> <strong>${QA.COUNT_NAMES[k]}</strong></label>
+          <p class="small ap-tri-s" data-pri-sug="${k}">Suggested: ${sug[k].met === true ? 'met' : sug[k].met === false ? 'not met' : 'not enough to go on'}. ${esc(sug[k].why)}</p>`).join('')}
+          <p class="ap-tri-line" data-pri-line>${esc(QA.triangleLine(n))}</p><p class="small" style="margin:0">You decide the next step. Nothing is sent to them from here.</p></div></div>`; };
+  const apPriTicks = (box, again) => $$('[data-pri-corner]', box).forEach(c => c.addEventListener('change', async () => { c.disabled = true; let error = null;
+    try { ({ error } = await sb.rpc('agent_priorities_corner', { p_id: c.dataset.priId, p_corner: c.dataset.priCorner, p_on: c.checked })); } catch (x) { error = x; } c.disabled = false;
+    if (error) { c.checked = !c.checked; return toast(netErr(error) ? 'Not saved: no signal.' : error.message, 'err'); } again(); }));
+  /* 098: his read of where they're at, under the closing panel on his own page only (presenting, on his own say, over the page): the three
+     corners, who else decides and whether they've met everyone. The same records and ticks as the Your priorities card. */
+  async function apRead(host, rec, sd) {
+    const P = await apPriLoad(rec, sd); if (!host.isConnected) return;
+    const said = (A, k, l) => `<li><strong>${l}:</strong> ${A[k] ? esc(QA.answerWords(A[k])) : 'not said yet'}</li>`;
+    const f = host.contains(document.activeElement) && document.activeElement.dataset.priCorner ? `[data-pri-corner="${document.activeElement.dataset.priCorner}"][data-pri-id="${CSS.escape(document.activeElement.dataset.priId)}"]` : '';
+    host.innerHTML = `${host.tagName === 'SECTION' ? '<h2>Your read</h2>' : ''}<p class="small">Only you see this. ${P.rows.length ? 'Tick a corner when you\'re satisfied it\'s there.' : 'Nothing answered yet: this fills in as they answer.'}</p>${P.rows.map(r => { const A = {}; P.ans.filter(a => a.source_ref === r.id).forEach(a => { A[a.question_key] = a.value; });
+      return `<div data-read-row="${esc(r.id)}"><h3 style="margin:12px 0 2px" translate="no">${esc(P.who(r.email, r))}</h3><ul class="ap-pri-quiet small">${said(A, 'pri_deciders', 'Anyone else deciding')}${said(A, 'pri_met_all', 'Met everyone they planned to')}</ul>${apPriTri(rec, r, apPriSet(rec, r), A)}</div>`; }).join('<hr class="soft" style="margin:12px 0">')}`;
+    if (f && host.querySelector(f)) host.querySelector(f).focus({ preventScroll: true }); apPriTicks(host, () => { apRead(host, rec, sd); if ($('#apPri')) apPriCard(rec, sd); });
+  }
+  async function apPriCard(rec, sd) {
+    const box = $('#apPri'); if (!box) return;
+    const { chain, rows, ans, who } = await apPriLoad(rec, sd);
+    if (!$('#apPri')) return;
     const person = r => {
-      const set = QA.priSet(r.qset && r.qset.qs ? r.qset : (rec.setup || {}).priorities), mine = ans.filter(a => a.source_ref === r.id), A = {}; mine.forEach(a => { A[a.question_key] = a.value; });
-      const sug = QA.triangle(set, A, ranges), C = r.corners || {}, ticks = { time: !!(C.time && C.time.on), motivation: !!(C.motivation && C.motivation.on), price: !!(C.price && C.price.on) };
-      const n = ['time', 'motivation', 'price'].filter(k => ticks[k]).length, at = t => t ? fmtDT(t) : '';
+      const set = apPriSet(rec, r), mine = ans.filter(a => a.source_ref === r.id), A = {}; mine.forEach(a => { A[a.question_key] = a.value; });
+      const at = t => t ? fmtDT(t) : '';
       const status = r.finished_at ? 'Finished ' + at(r.finished_at) : r.started_at ? 'Started ' + at(r.started_at) + ', not finished yet' : 'Not started';
       const qtext = k => (set.qs.find(q => q.key === k) || {}).text || k;
       const answered = set.qs.map(q => q.key).concat(mine.map(a => a.question_key).filter(k => !set.qs.some(q => q.key === k))).map(k => mine.find(a => a.question_key === k)).filter(Boolean);
       const sugs = Object.entries(r.suggestions || {});
       return `<div class="ap-pri-p" data-pri-row="${esc(r.id)}"${r.together ? ' data-pri-together' : ''}><h3 style="margin:10px 0 2px" translate="no">${esc(who(r.email, r))}</h3><p class="small" style="margin:0 0 8px">${esc(status)}${r.with_tim_at ? ' · <span class="pill" data-pri-inperson>Answered with you in person</span>' : ''}${r.finished_at && !r.seen_at ? ` <button class="btn link" type="button" data-pri-seen="${esc(r.id)}">Done: take it off Needs you</button>` : ''}</p>
-        <div class="ap-tri">${QA.triangleSvg(ticks)}<div class="ap-tri-c">${['time', 'motivation', 'price'].map(k => `<label class="ap-tri-k"><input type="checkbox" data-pri-corner="${k}" data-pri-id="${esc(r.id)}"${ticks[k] ? ' checked' : ''}> <strong>${QA.COUNT_NAMES[k]}</strong></label>
-          <p class="small ap-tri-s" data-pri-sug="${k}">Suggested: ${sug[k].met === true ? 'met' : sug[k].met === false ? 'not met' : 'not enough to go on'}. ${esc(sug[k].why)}</p>`).join('')}
-          <p class="ap-tri-line" data-pri-line>${esc(QA.triangleLine(n))}</p><p class="small" style="margin:0">You decide the next step. Nothing is sent to them from here.</p></div></div>
+        ${apPriTri(rec, r, set, A)}
         ${PRI_QUIET.some(([k]) => A[k]) ? `<ul class="ap-pri-quiet small">${PRI_QUIET.filter(([k]) => A[k]).map(([k, l]) => `<li><strong>${esc(l)}:</strong> ${esc(QA.answerWords(A[k]))}</li>`).join('')}</ul>` : ''}
         ${answered.length ? `<details class="acc"><summary>Their answers (${answered.length})</summary><div class="in"><ol class="ap-pri-ans">${answered.map(a => `<li data-pri-ans="${esc(a.question_key)}"><p class="small" style="margin:0"><strong>${esc((a.value && a.value.q) || qtext(a.question_key))}</strong></p>
           <p style="margin:2px 0">${esc(QA.answerWords(Object.assign({}, a.value, { tickLabel: (set.qs.find(q => q.key === a.question_key) || {}).tick })))}</p><p class="small" style="margin:0">${esc(fmtDT(a.answered_at))}${a.value && a.value.with_tim ? ' · <span data-pri-withtim>Answered with Tim in person</span>' : ''}${a.value && a.value.confirmed ? ' · Confirmed your suggestion' : a.value && a.value.from_suggestion ? ' · Changed your suggestion' : ''}</p></li>`).join('')}</ol></div></details>` : ''}
@@ -15088,9 +16162,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     box.innerHTML = `<h2>Your priorities</h2><p class="small" style="margin:0 0 6px">Only you see this. Each person who opens the questions from their appraisal shows here, with the wording they saw, and anyone who answered with you while you presented.</p>
       ${rows.length ? rows.map(person).join('<hr class="soft" style="margin:12px 0">') : '<p class="small" id="apPriNone">No answers yet.</p>'}
       <div class="toolbar"><button class="btn ghost" type="button" id="apPriSuggest">Suggest answers from what they've told you</button></div><p class="small" style="margin:0">Drafted only from what they've told you in writing and the What I heard lines you ticked for them. Nothing shows to them until you tick it.</p>`;
-    $$('[data-pri-corner]', box).forEach(c => c.addEventListener('change', async () => { c.disabled = true;
-      const { error } = await sb.rpc('agent_priorities_corner', { p_id: c.dataset.priId, p_corner: c.dataset.priCorner, p_on: c.checked }); c.disabled = false;
-      if (error) { c.checked = !c.checked; return toast(netErr(error) ? 'Not saved: no signal.' : error.message, 'err'); } apPriCard(rec, sd); }));
+    apPriTicks(box, () => { apPriCard(rec, sd); if ($('#apTimRead')) apRead($('#apTimRead'), rec, sd); });
     $$('[data-pri-show]', box).forEach(c => c.addEventListener('change', async () => { c.disabled = true;
       const { error } = await sb.rpc('agent_priorities_show', { p_id: c.dataset.priId, p_key: c.dataset.priShow, p_on: c.checked }); c.disabled = false;
       if (error) { c.checked = !c.checked; toast(netErr(error) ? 'Not saved: no signal.' : error.message, 'err'); } }));
@@ -15366,14 +16438,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const key = (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(16).slice(2)), path = 'clips/' + key + '.mp4';
       let stillPath = null;
       try {
-        const up = await sb.storage.from(HLB).upload(path, f, { contentType: 'video/mp4', upsert: false }); if (up.error) throw up.error;
+        await rqUpload(path, f, 'video/mp4', HLB);
         // the still: the clip's first frame, taken on this device (the clip itself is never changed)
         const st = await hlStillOf(f);
-        if (st && st.blob) { const sp = 'stills/' + key + '.jpg'; const u2 = await sb.storage.from(HLB).upload(sp, st.blob, { contentType: st.blob.type || 'image/jpeg', upsert: false }); if (!u2.error) stillPath = sp; }
+        if (st && st.blob) { const sp = 'stills/' + key + '.jpg'; try { await rqUpload(sp, st.blob, st.blob.type || 'image/jpeg', HLB); stillPath = sp; } catch (_) { } }
         await must(sb.from('header_clips').insert({ title, asset_ref: /^\d{1,20}$/.test(ref) ? ref : null, credit, path, still_path: stillPath, file_name: f.name.slice(0, 200), sort_order: Math.max(0, ...have.map(c => +c.sort_order || 0)) + added + 1 }).select());
         added++; if (ref) refs.add(ref); names.add(f.name);
         msg('Added as "' + title + '"' + (ref ? ' (library asset ' + ref + ')' : '') + (note ? ', with its licence note' : '') + (stillPath ? '' : '. No still frame could be taken on this device, so paper copies show no header with it') + '.', 'ok');
-      } catch (e) { msg('Not loaded: ' + (netErr(e) ? 'no signal. Try again.' : ((e && e.message) || 'try again.')), 'err');
+      } catch (e) { msg('Not loaded: ' + (netErr(e) ? 'no signal. Try again. ' + RQ_VIDEO : ((e && e.message) || 'try again.')), 'err');
         // nothing left behind: the clip and its still both go when the clip can't be filed
         try { await sb.storage.from(HLB).remove([path].concat(stillPath ? [stillPath] : [])); } catch (_) { } }
     }
@@ -15414,15 +16486,30 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (c.still_path) await put(AMB, c.still_path, base + '.jpg');
     } catch (_) { }
   }
+  // 080: a tile shows a photo's small preview and falls back to the photo itself when the preview won't open. PV_FULL: a preview's link to
+  // its photo's link. A tap on a tile's picture opens the photo itself, full size, in the shared viewer. The appraisal, print, the preview
+  // of the vendor's page and a sealed copy never ask for previews (cmpPhotoUrls and abHomePhotoUrls give them only when asked: thumbs).
+  const PV_FULL = new Map();
+  const pvSrc = u => { if (!u) return ''; if (!u.thumb) return u.url; if (PV_FULL.size > 3000) PV_FULL.clear(); PV_FULL.set(u.thumb, u.url); return u.thumb; };
+  document.addEventListener('error', e => { const i = e.target, f = i && i.tagName === 'IMG' && PV_FULL.get(i.getAttribute('src')); if (f && f !== i.getAttribute('src')) i.src = f; }, true);
+  // where the last press began, so letting go after a drag (or after holding to drag) is never taken for a tap
+  let PV_PRESS = null; document.addEventListener('pointerdown', e => { PV_PRESS = { x: e.clientX, y: e.clientY, t: e.pointerType === 'mouse' ? Infinity : Date.now() }; }, true);
+  const pressMoved = e => !!PV_PRESS && (Math.hypot(e.clientX - PV_PRESS.x, e.clientY - PV_PRESS.y) > 4 || Date.now() - PV_PRESS.t > 340);
+  if (window.LBX) LBX.attach('.cmp-ord .ord-pic, #absOrder .ord-pic', (el, e) => {
+    if (e.target.closest('button') || pressMoved(e)) return null;
+    const imgs = $$('img', el.closest('.cmp-ord, #absOrder')), at = imgs.indexOf(el.tagName === 'IMG' ? el : $('img', el)); if (at < 0) return null;
+    return { items: imgs.map(i => ({ src: PV_FULL.get(i.getAttribute('src')) || i.src, alt: i.alt, caption: '' })), start: at, label: 'Photos', opener: el };
+  });
   // phase B: the mockup's photos, from the one store (property_documents on this property, photos only, not removed): { id: { url, room } }
-  async function abHomePhotoUrls(pid, ids) {
-    const out = {}; if (!okId(pid)) return out;
+  // o.thumbs (080, Tim's own tiles only): each also has thumb, its preview's link, when it has a preview
+  async function abHomePhotoUrls(pid, ids, o) {
+    const out = {}, thumbs = !!(o && o.thumbs); if (!okId(pid)) return out;
     try {
-      const { data, error } = await sb.from('property_documents').select('id,property_id,kind,path,bucket,room,mime_type,archived_at').eq('property_id', pid); if (error) return out;
+      const { data, error } = await sb.from('property_documents').select('id,property_id,kind,path,thumb_path,bucket,room,mime_type,archived_at').eq('property_id', pid); if (error) return out;
       const ps = (data || []).filter(d => ids.includes(d.id) && d.kind === 'Photo' && !d.archived_at && /^image\//.test(d.mime_type || '') && d.path);
       if (!ps.length) return out;
-      const { data: urls } = await sb.storage.from(RBUCKET).createSignedUrls(ps.map(d => d.path), 3600);
-      ps.forEach(d => { const u = (urls || []).find(x => x.path === d.path); if (u && u.signedUrl) out[d.id] = { url: u.signedUrl, room: d.room || '' }; });
+      const { data: urls } = await sb.storage.from(RBUCKET).createSignedUrls(ps.map(d => d.path).concat(thumbs ? ps.map(d => d.thumb_path).filter(Boolean) : []), 3600), urlOf = p => { const u = p && (urls || []).find(x => x.path === p); return (u && u.signedUrl) || ''; };
+      ps.forEach(d => { const url = urlOf(d.path); if (url) out[d.id] = Object.assign({ url, room: d.room || '' }, thumbs ? { thumb: urlOf(d.thumb_path) } : {}); });
     } catch (_) { }
     return out;
   }
@@ -15458,7 +16545,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const g = c.getContext('2d'), s0 = isFinite(v.duration) ? Math.min(Math.max(0, start), Math.max(0, v.duration - 0.5)) : Math.max(0, start), end = s0 + len;
         v.onseeked = async () => {
           v.onseeked = null; g.drawImage(v, 0, 0, c.width, c.height);
-          still = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
+          still = await rqFrame(c, c.width, c.height);
           let stream; try { stream = c.captureStream(24); rec = new MR(stream, { mimeType: type, videoBitsPerSecond: 1200000 }); } catch (_) { return fin(null); }
           const parts = []; rec.ondataavailable = e => { if (e.data && e.data.size) parts.push(e.data); };
           rec.onstop = () => { const mime = type.split(';')[0], blob = new Blob(parts, { type: mime }); fin(blob.size ? { blob, mime, w: c.width, h: c.height, d: Math.min(len, Math.max(0, (v.currentTime || end) - s0)), still } : null); };
@@ -15483,16 +16570,44 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // a comparable's photos in the order the sealing function reads them (appraisal_snapshot_build: cover desc, position, created_at, id):
   // an old print mark first, then each photo's place, then the older, then the id, so the screen and a sealed copy never disagree on a tie
   const cmpMediaSort = (a, b) => (+!!b.cover - +!!a.cover) || ((a.position || 0) - (b.position || 0)) || (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0);
+  // 080: a comparable's photo is kept at most CMP_EDGE px on its long side, with a preview beside it under the photo's own name (the
+  // database allows no other place). cmpFiles: every file of these photos, each with its preview, for whatever removes them: a preview is
+  // never left behind, also one whose filing never finished (removing a file that isn't there does nothing)
+  const CMP_EDGE = 1920;
+  const cmpThumbPath = p => String(p || '').replace(/\.[^./]*$/, '') + '.thumb.jpg';
+  const cmpFiles = paths => [...new Set((paths || []).filter(Boolean).flatMap(p => [p, cmpThumbPath(p)]))];
+  // the photos already on a draft get their previews quietly, one at a time, when its Comparables screen opens (the ones fetched from a
+  // listing page too, which arrive without one). The stored photo is only read. One that can't be made is left: its tile shows the photo.
+  const CMP_PV = { aid: null, running: false, again: false, skip: new Set() };
+  async function cmpMakePreviews(aid) {
+    CMP_PV.aid = aid; if (CMP_PV.running) { CMP_PV.again = true; return; } CMP_PV.running = true;
+    const open = a => { const pg = document.getElementById('cmpPage'); return !!pg && pg.dataset.aid === String(a) && CMP_PV.aid === a && navigator.onLine; };
+    try { do { CMP_PV.again = false; const a = CMP_PV.aid; if (!open(a)) break;
+      const { data, error } = await sb.from('appraisal_media').select('id,path,thumb_path').eq('appraisal_id', a); if (error) break;
+      for (const m of (data || []).filter(x => !x.thumb_path && !CMP_PV.skip.has(x.id))) { if (!open(a)) break;
+        const tp = cmpThumbPath(m.path), drop = () => sb.storage.from(AMB).remove([tp]);
+        try {
+          const { data: blob, error: e1 } = await sb.storage.from(AMB).download(m.path); if (e1 || !blob) throw e1 || new Error('No photo');
+          const r = await rqImage(blob, 0, { thumbOnly: true }); if (!open(a)) break;
+          await rqUpload(tp, r.thumb, 'image/jpeg', AMB);
+          const { data: up, error: e3 } = await sb.from('appraisal_media').update({ thumb_path: tp }).eq('id', m.id).select('id');
+          if (e3) { if (!netErr(e3)) await drop(); throw e3; }
+          if (!(up || []).length) await drop();   // the photo was removed while its preview was being made
+        } catch (e) { if (netErr(e)) return; CMP_PV.skip.add(m.id); }
+      }
+    } while (CMP_PV.again); } catch (_) { } finally { CMP_PV.running = false; }
+  }
   // photos by comparable: { compId: [{ id, url, path, cover }] }, the print photo (cover) first, then in Tim's order
-  async function cmpPhotoUrls(aid, compIds) {
-    const out = {};
+  // o.thumbs (080, Tim's own tiles only): each also has thumb, its preview's link ('' when it has none), and filed, whether one is filed
+  async function cmpPhotoUrls(aid, compIds, o) {
+    const out = {}, thumbs = !!(o && o.thumbs);
     try {
       const { data, error } = await sb.from('appraisal_media').select('*').eq('appraisal_id', aid);
       if (error) return out;
       const ms = (data || []).filter(m => compIds.includes(m.comp_id)).sort(cmpMediaSort);
       if (!ms.length) return out;
-      const { data: urls } = await sb.storage.from(AMB).createSignedUrls(ms.map(m => m.path), 3600);
-      ms.forEach(m => { const u = (urls || []).find(x => x.path === m.path); if (u && u.signedUrl) (out[m.comp_id] ||= []).push({ id: m.id, url: u.signedUrl, path: m.path, cover: !!m.cover, position: m.position || 0 }); });
+      const { data: urls } = await sb.storage.from(AMB).createSignedUrls(ms.map(m => m.path).concat(thumbs ? ms.map(m => m.thumb_path).filter(Boolean) : []), 3600), urlOf = p => { const u = p && (urls || []).find(x => x.path === p); return (u && u.signedUrl) || ''; };
+      ms.forEach(m => { const url = urlOf(m.path); if (url) (out[m.comp_id] ||= []).push(Object.assign({ id: m.id, url, path: m.path, cover: !!m.cover, position: m.position || 0, file_name: m.file_name || '' }, thumbs ? { thumb: urlOf(m.thumb_path), filed: !!m.thumb_path } : {})); });
     } catch (_) { }
     return out;
   }
@@ -15520,6 +16635,27 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const at = el.tagName === 'IMG' ? imgs.indexOf(el) : Math.round(s.scrollLeft / Math.max(1, s.clientWidth));
     return { items: imgs.map(i => ({ src: i.currentSrc || i.src, alt: i.alt, caption: name })), start: Math.max(0, at), label: 'Photos of ' + (comp ? name : 'your home'), opener: s,
       onClose: i => { s.scrollTo({ left: i * s.clientWidth, behavior: 'auto' }); const car = s.closest('.apv-car'), t = car && $('.apv-car-at', car); if (t) t.textContent = (i + 1) + ' of ' + imgs.length; } };
+  });
+  // the charts open full size (Tim, December 2026), in the same viewer: each Dunedin market chart from a tap on it or its corner button,
+  // stepping through the four; the price evidence graph from its corner button only (a tap on a numbered dot still opens that home). The
+  // buttons are put on the page after it is drawn, so nothing drawn or sealed changes; they never print and are not in the saved file.
+  let APV_CHARTS = null;   // { doc, rec, ev } of the appraisal on screen
+  function apvCharts(rec, ev) {
+    const doc = $('#apvDoc'); if (!doc || !window.LBX) return; APV_CHARTS = { doc, rec, ev };
+    const add = (box, name) => { box.classList.add('mk-canopen'); const b = document.createElement('button'); b.type = 'button'; b.className = 'mk-open no-print'; b.setAttribute('aria-label', 'Open full size: ' + name);
+      b.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 3h5v5M17 3l-6 6M8 17H3v-5M3 17l6-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'; box.insertBefore(b, box.firstChild); };
+    $$('.mk-report .mk-fig[data-chart]', doc).forEach(f => add(f, ($('figcaption strong', f) || {}).textContent || 'this chart'));
+    const card = $('.apv-evidence > .apv-card', doc); if (card && $('.mk-dots', card)) add(card, 'the price evidence');
+  }
+  if (window.LBX) LBX.attach('.apv-doc .mk-open, .apv-doc .mk-report .mk-fig.mk-canopen', (el, e) => {
+    const c = APV_CHARTS; if (!c || !c.doc.contains(el) || e.target.closest('details')) return null;   // "See the figures" opens as ever
+    const fig = el.closest('.mk-fig'), box = el.closest('.mk-canopen');
+    if (!fig) return { panelClass: 'apv-doc', label: 'The price evidence, full size', opener: el,
+      items: [{ title: 'The price evidence at a glance', sub: 'Each numbered mark is a comparable. Tap one to see that home.', html: open => APPR.evidenceFull(c.rec, c.ev, { open }) }] };
+    const figs = $$('.mk-report .mk-fig.mk-canopen', c.doc);
+    return { panelClass: 'apv-doc', label: 'Market charts, full size', start: figs.indexOf(fig), opener: $('.mk-open', box),
+      items: figs.map(f => ({ title: ($('figcaption strong', f) || {}).textContent || '', sub: (($('figcaption span', f) || {}).textContent || '') + (f.dataset.chart === 'median' ? ' The price scale starts at $0, so you can see the whole picture.' : ''),
+        html: open => MKT.full(f.dataset.chart, c.ev.months || [], { area: c.ev.area, open }) })) };
   });
   // the appraisal's look (the approved sample of 24 November 2026): the logo files for its top bar, set once from the page's own logos
   function apvBrand() { if (!APPR.brand.light) { APPR.brand.light = ($('.logo-light') || {}).src || ''; APPR.brand.dark = ($('.logo-dark') || {}).src || ''; } APPR.brand.assets = ONBOARDING_URL + 'assets/'; }
@@ -15634,11 +16770,6 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
 
   // Tim's settings for all of it, at settings/about (Tim only)
   const SP_PHOTO_PX = 512;
-  // a picture made square (the middle of it) and about 512 px, as a JPEG, in the browser
-  function spSquare(file, px) { return new Promise(res => { const u = URL.createObjectURL(file), im = new Image();
-    im.onload = () => { const s = Math.min(im.naturalWidth, im.naturalHeight), out = Math.min(px, s), c = document.createElement('canvas'); c.width = out; c.height = out;
-      c.getContext('2d').drawImage(im, (im.naturalWidth - s) / 2, (im.naturalHeight - s) / 2, s, s, 0, 0, out, out); URL.revokeObjectURL(u); c.toBlob(b => res(b ? { blob: b, small: s < px } : null), 'image/jpeg', 0.86); };
-    im.onerror = () => { URL.revokeObjectURL(u); res(null); }; im.src = u; }); }
   async function viewSiteSettings() {
     header('About and contact', '', 0); actions(false); document.body.classList.remove('apv-present');
     if (!IS_AGENT) return viewPortalMissing();
@@ -15688,13 +16819,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const upload = async (file, folder, btn) => {
       if (!file) return null; if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) { atBtn(btn, 'Choose a JPEG, PNG or WebP picture.', 'err'); return null; }
       atBtn(btn, 'Getting it ready...', 'busy');
-      const r = folder === 'profile' ? await spSquare(file, SP_PHOTO_PX) : await abPhotoReady(file);
-      if (!r || !r.blob) { atBtn(btn, 'That picture couldn\'t be read. Try another.', 'err'); return null; }
+      // his picture: made square (the middle of it) and about 512 px; an About picture: as the appraisal's header photo
+      const face = folder === 'profile'; let r = null; try { r = await rqImage(file, face ? SP_PHOTO_PX : CMP_EDGE, { square: face, noThumb: true }); } catch (_) { r = null; }
+      if (!r) { atBtn(btn, 'That picture couldn\'t be read. Try another.', 'err'); return null; }
       if (r.blob.size > 2097152) { atBtn(btn, 'That picture is still over 2 MB once made smaller. Try another.', 'err'); return null; }
       const path = folder + '/' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8) + '.jpg';
-      const up = await sb.storage.from(SITE_BUCKET).upload(path, r.blob, { contentType: 'image/jpeg', upsert: false });
-      if (up.error) { atBtn(btn, netErr(up.error) ? 'Not uploaded. Check you have signal, then try again.' : 'Not uploaded: ' + up.error.message, 'err'); return null; }
-      return { path, small: r.small };
+      try { await rqUpload(path, r.blob, r.mime, SITE_BUCKET); } catch (e) { atBtn(btn, netErr(e) ? 'Not uploaded. Check you have signal, then try again.' : 'Not uploaded: ' + ((e && e.message) || 'try again.'), 'err'); return null; }
+      return { path, small: face ? Math.min(r.w0, r.h0) < SP_PHOTO_PX : Math.max(r.w0, r.h0) < 1200 };
     };
     // a remove gives back the files it really removed; anything short of that (no answer, an error, or fewer files) means the old
     // file is still in the public bucket, so say so plainly under the button rather than claim it is gone
@@ -15716,6 +16847,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     };
     draw();
   }
+  // 080: the picture the Dunedin Sales Report shows when it is shared (Tim only). The screen is share-core.js; this hands it what the page has
+  function viewReportPicture() {
+    header('Sales report picture', '', 0); actions(false); document.body.classList.remove('apv-present');
+    if (!IS_AGENT) return viewPortalMissing();
+    return SHAREPIC.view({ main: main(), sb, esc, atBtn, netErr, uuid: ngUuid, image: rqImage, upload: rqUpload, edge: CMP_EDGE, lib: HLB, pub: SITE_BUCKET, site: ONBOARDING_URL.replace(/onboarding\/$/, ''), page: AP_SALES_REPORT });
+  }
   // one message sent through "Send a message", for Tim: shown escaped, as written
   async function viewContactMessage(id) {
     header('Message', '', 0); actions(false);
@@ -15731,13 +16868,24 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const d = $('#cmDone'); if (d) d.addEventListener('click', async () => { d.disabled = true; const { error } = await sb.rpc('agent_contact_done', { p_id: m.id }); d.disabled = false; if (error) return atBtn(d, 'Not saved. Try again.', 'err'); atBtn(d, 'Done. It has left Needs you.', 'ok'); });
     top();
   }
+  // a tap on or near a pale dot (another home sold in the suburb) says what it was, under the graph: its address, price and date. The dots
+  // are small, so the nearest one within a finger's width (22 px) is the one meant.
+  function apvPaleTap(e) {
+    const sv = e.target && e.target.closest ? e.target.closest('.apv-doc .mk-scatter svg.mk-v') : null, tip = sv && $('.mk-tip', sv.closest('.mk-scatter')); if (!tip) return;
+    let hit = null, best = 22; $$('.mk-other', sv).forEach(c => { const r = c.getBoundingClientRect(), d = Math.hypot(r.left + r.width / 2 - e.clientX, r.top + r.height / 2 - e.clientY); if (d <= best) { best = d; hit = c; } });
+    if (!hit) return;
+    $$('.mk-other.on', sv.closest('.mk-scatter')).forEach(c => c.classList.remove('on')); hit.classList.add('on');
+    tip.textContent = ($('title', hit) || {}).textContent || '';
+  }
   // which plan card is in view in its strip
   function apvPlanAt(s) { const cards = $$('.apv-plan', s); let b = 0, d = 1e9; cards.forEach((c, i) => { const x = Math.abs(c.offsetLeft - s.offsetLeft - s.scrollLeft); if (x < d) { d = x; b = i; } }); return b; }
   // the appraisal's own controls: the jump chips, All / Sold / On the market, the plans' arrows and dots, a tap on a price dot, and the
   // header video's Pause and Play. None of them changes anything saved.
   document.addEventListener('click', e => {
-    const t = e.target && e.target.closest ? e.target.closest('[data-apv-go],[data-apv-f],[data-apv-plan],[data-apv-plan-i],[data-apv-vid],[data-apv-suball],.apv-doc .mk-dot') : null; if (!t) return;
-    const doc = t.closest('.apv-doc'); if (!doc) return;
+    const t = e.target && e.target.closest ? e.target.closest('[data-apv-go],[data-apv-f],[data-apv-plan],[data-apv-plan-i],[data-apv-vid],[data-apv-suball],.apv-doc .mk-dot') : null; if (!t) return apvPaleTap(e);
+    let doc = t.closest('.apv-doc'); if (!doc) return;
+    // a numbered dot in the full-size graph: the viewer closes, and the page goes to that home
+    if (t.closest('.lbx')) { if (!APV_CHARTS || !document.contains(APV_CHARTS.doc)) return; LBX.close(); doc = APV_CHARTS.doc; }
     // "Show all {n} sales" (Tim, 29 November 2026): the newest ten are on screen, the rest open here (print always shows every row)
     if (t.hasAttribute('data-apv-suball')) { const sec = t.closest('.apv-suburb'); if (sec) sec.classList.add('all'); t.remove(); return; }
     const smooth = !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'smooth' : 'auto';
@@ -15778,10 +16926,22 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const CMP_SRC = [['tim', 'Typed by you'], ['reinz', 'REINZ'], ['relab', 'Relab'], ['listing', 'A live listing'], ['other', 'Somewhere else']];
   const CMP_PHOTO_MAX = 15 * 1024 * 1024, CMP_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
   let CMP_EDIT = null;   // the comparable open for editing ('new' for a new one), kept while the page redraws
+  // 080: what has been typed in that editor and not saved, and where he was in it, put back after the rest of the screen is drawn again (a photo
+  // moved on another comparable, say). Only what differs from what the editor was drawn with, so a figure he hasn't touched is as it is saved
+  const cmpEdVal = x => x.type === 'checkbox' ? x.checked : x.value;
+  const cmpEdWas = x => x.type === 'checkbox' ? x.defaultChecked : x.tagName === 'SELECT' ? (Array.from(x.options).find(o => o.defaultSelected) || x.options[0] || { value: '' }).value : x.defaultValue;
+  const cmpTyped = () => { const ed = $('#cmpEditor'), f = document.activeElement; if (!ed) return null;
+    return { who: ed.dataset.for, vals: $$('input, select, textarea', ed).filter(x => x.id && cmpEdVal(x) !== cmpEdWas(x)).map(x => [x.id, cmpEdVal(x)]), at: ed.contains(f) && f.id ? [f.id, f.selectionStart, f.selectionEnd] : null }; };
+  const cmpTypedBack = t => { const ed = $('#cmpEditor'); if (!t || !ed || ed.dataset.for !== t.who) return;
+    t.vals.forEach(([k, v]) => { const x = document.getElementById(k); if (!x || cmpEdVal(x) === v) return; if (x.type === 'checkbox') x.checked = v; else x.value = v; ['input', 'change'].forEach(n => x.dispatchEvent(new Event(n, { bubbles: true }))); });
+    const f = t.at && document.getElementById(t.at[0]); if (f) { f.focus({ preventScroll: true }); if (t.at[1] != null) try { f.setSelectionRange(t.at[1], t.at[2]); } catch (_) { } } };
   // the Comparables screen can be asked to redraw twice at once (a photo move saving while photos arrive from the Sales library). Only
   // the redraw asked for last may draw: it read the database last, so an older reading never lands on top of a newer one
   let CMP_GEN = 0, CMP_DREW = 0;   // the redraw asked for last, and the one that last drew
   let CMP_ORD_BUSY = false;   // a photo move or removal is saving: the next one waits (kept here, not in the screen, so a redraw cannot forget it)
+  // 080: Select on each comparable's photos (DRAGORD.picker, by comparable, so what is ticked outlives a redraw), and what its bar does on the
+  // screen now drawn
+  let CMP_PK = new Map(), CMP_PKDO = null;
   // C2: photos from a listing page for one comparable ({ cid, res: the fetch's answer, page }), kept while the page redraws; and the
   // report last saved but not read (so Tim can try the reading again)
   let CMP_FETCH = null, CMP_REPORT_RETRY = null;
@@ -15810,7 +16970,46 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const cmpScSettled = ids => Promise.all((ids || Object.keys(CMP_SC)).map(id => CMP_SC[id] && CMP_SC[id].q).filter(Boolean));
   let ABS_GO = null;   // (b) the part of the Sections screen to scroll to, set by the line under the appraisal's buttons ('absHomeH' or 'absAdHead')
   const cmpLibName = p => String(p || '').replace(/^sales\//, '').replace(/\//g, '_').slice(-200);
+  // the database's refusal of the same Sales library photo twice on one comparable (095: unique index appraisal_media_library_once)
+  const cmpThere = e => /appraisal_media_library_once/.test(String((e && e.message) || ''));
   const cmpPlural = n => n + ' photo' + (n === 1 ? '' : 's');
+  // The photos of a comparable's sale that it doesn't hold. Ones Tim took off it (and ones that can never come across) are remembered
+  // on this device, by the same file name, so he isn't offered them again. Forgotten when he brings them onto an empty comparable.
+  const cmpOffAll = () => { try { const o = JSON.parse(localStorage.getItem('mreCmpOff') || '{}'); return o && typeof o === 'object' ? o : {}; } catch (_) { return {}; } };
+  const cmpOff = cid => { const l = cmpOffAll()[cid]; return Array.isArray(l) ? l : []; };
+  const cmpOffSet = (cid, list) => { try { const o = cmpOffAll(); if (list.length) o[cid] = Array.from(new Set(list)); else delete o[cid]; localStorage.setItem('mreCmpOff', JSON.stringify(o)); } catch (_) { } };
+  // { compId: { n: photos the library has, have: how many of those it holds, ask: how many it lacks and he didn't take off } }
+  async function cmpLibGaps(aid, comps, cache) {
+    const out = {}, linked = comps.filter(c => c.sale_id); if (!linked.length) return out;
+    let rows; try { const r = await sb.from('appraisal_media').select('comp_id,file_name').eq('appraisal_id', aid); if (r.error) return out; rows = r.data || []; } catch (_) { return out; }
+    await Promise.all(linked.map(async c => { try {
+      let names = cache && cache[c.sale_id];
+      if (!names) { const { data } = await sb.rpc('agent_sale_get', { p_id: c.sale_id }); if (!data) return;
+        names = (data.photos || []).filter(p => p && p.path).map(p => cmpLibName(p.path)); if (cache) cache[c.sale_id] = names; }
+      const held = new Set(rows.filter(m => m.comp_id === c.id).map(m => m.file_name)), off = new Set(cmpOff(c.id).concat([...RQ.items.values()].filter(x => x.ap && x.ap.comp === c.id).map(x => x.name)));   // nor ones on this phone, on their way (082)
+      out[c.id] = { n: names.length, have: names.filter(x => held.has(x)).length, ask: names.filter(x => !held.has(x) && !off.has(x)).length };
+    } catch (_) { } }));
+    return out;
+  }
+  let CMP_LIB = {};   // the library's photo names per sale, read once a visit to the Comparables screen
+  // the offer under a comparable from the library: all of them when it shows none, else the rest
+  const cmpOfferHTML = (cid, g, shown) => { if (!g || !g.n || (shown && !g.ask)) return '';
+    const btn = t => `<button class="btn ghost" type="button" data-cmp-bring="${esc(cid)}" id="cmpBringBtn-${esc(cid)}">${t}</button>`;
+    return `<p class="small cmp-bring" id="cmpBringOffer-${esc(cid)}">${!shown ? btn('Bring the photos from the Sales library') : `The Sales library has ${g.have ? g.ask + ' more photo' + (g.ask === 1 ? '' : 's') : cmpPlural(g.ask)} of this home. <br>${btn('Bring the rest')}`}</p>`; };
+  // a sent appraisal keeps every file in its folder, so a photo the database then refused could never be cleared away: ask first
+  async function cmpSentNow(aid) { try { const { data } = await sb.from('appraisal_views').select('status').eq('id', aid); const r = Array.isArray(data) ? data[0] : data; return !!r && r.status === 'sent'; } catch (_) { return false; } }
+  // The line about an earlier listing in Tim's private note. Writes of one comparable's note take turns, and an open editor is given
+  // the line whatever he has typed, so neither his typing nor his Save can drop it. Once his box has shown it, deleting it is his call.
+  const CMP_EARLIER = 'Photos from an earlier listing.';
+  const cmpHasEarlier = v => /Photos from an earlier listing/.test(String(v || ''));
+  const CMP_NOTE_Q = {};
+  const cmpNoteTurn = (cid, fn) => { const p = (CMP_NOTE_Q[cid] || Promise.resolve()).then(fn); CMP_NOTE_Q[cid] = p.catch(() => { }); return p; };
+  const cmpNoteRead = async cid => { const c = (await must(sb.from('appraisal_comps').select('private_note').eq('id', cid)))[0]; return c ? String(c.private_note || '') : null; };
+  const cmpBoxEarlier = box => { if (box.dataset.earlier) return; box.dataset.earlier = '1';
+    const v = box.value; if (cmpHasEarlier(v)) return;
+    const on = document.activeElement === box, from = box.selectionStart, to = box.selectionEnd;
+    box.value = !v.trim() ? (on ? '\n' : '') + CMP_EARLIER : v + (v.endsWith('\n') ? '' : '\n') + CMP_EARLIER;
+    if (on) box.setSelectionRange(from, to); };   // the caret stays where he was typing
   const cmpBringHTML = cid => { const b = CMP_BRING[cid]; if (!b || b.state === 'look') return '';
     const retry = b.state === 'partial' && b.retry !== false;   // no Try again when what failed can never work (too big, wrong type, gone from the library)
     return `<p class="small cmp-bring" id="cmpBring-${esc(cid)}" data-state="${b.state}" role="status"><span class="cmp-bring-t">${esc(b.text)}</span>${b.state === 'done' && b.earlier ? '<span class="cmp-bring-earlier">. Photos from an earlier listing.</span>' : ''}${retry ? ` <button class="btn link" type="button" data-cmp-bring="${esc(cid)}" id="cmpBringBtn-${esc(cid)}">Try again</button>` : ''}</p>`; };
@@ -15827,7 +17026,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function viewAppraisalComps(id, keep, opt) {
     const gen = ++CMP_GEN;
     header('Comparables', '', 0); actions(false); document.body.classList.remove('apv-present');
-    if (!keep) { CMP_ORD_BUSY = false; CMP_EDIT = null; CMP_PICK = null; CMP_FS = null; CMP_BRING = Object.fromEntries(Object.entries(CMP_BRING).filter(([, v]) => v.state === 'busy')); main().innerHTML = '<div class="loading">Loading...</div>'; }
+    if (!keep) { CMP_PK.forEach(p => p.stop()); CMP_PK = new Map(); CMP_ORD_BUSY = false; CMP_EDIT = null; CMP_PICK = null; CMP_FS = null; CMP_LIB = {}; CMP_BRING = Object.fromEntries(Object.entries(CMP_BRING).filter(([, v]) => v.state === 'busy')); main().innerHTML = '<div class="loading">Loading...</div>'; }
     let rec = null, readFailed = false; try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; readFailed = true; }
     await siteReady();   // the contact switches, for the {{reach}} check on save and draft
     if (!keep && !$('#main .loading')) return;
@@ -15841,11 +17040,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let comps = [], groups = [], photos = {}, failed = false;
     // 065: listed as the vendor sees them: sold and for-context homes first, then the homes for sale now, each in Tim's order
     try { comps = APPR.grouped(APPR.compsInOrder((await must(sb.from('appraisal_comps').select('*').eq('appraisal_id', id).order('position'))) || [])).filter(c => okId(c.id)); groups = (await must(sb.from('suburb_groups').select('*').order('name'))) || []; } catch (_) { failed = true; }
-    if (!failed) photos = await cmpPhotoUrls(id, comps.map(c => c.id));
-    // a comparable from the Sales library with no photos of its own: has its sale photos to bring? (never on a sent appraisal)
-    const slInfo = {};
-    if (!failed && rec.status !== 'sent') await Promise.all(comps.filter(c => c.sale_id && !(photos[c.id] || []).length && !CMP_BRING[c.id]).map(async c => {
-      try { const { data } = await sb.rpc('agent_sale_get', { p_id: c.sale_id }); if (data) slInfo[c.id] = { n: (data.photos || []).filter(p => p && p.path).length }; } catch (_) { } }));
+    if (!failed) photos = await cmpPhotoUrls(id, comps.map(c => c.id), { thumbs: true });
+    // a comparable from the Sales library holding fewer photos than its sale has: offer to bring them (never on a sent appraisal)
+    const slInfo = !failed && rec.status !== 'sent' ? await cmpLibGaps(id, comps.filter(c => !CMP_BRING[c.id]), CMP_LIB) : {};
     // C2 (035): readings of uploaded reports still to be ticked, and the latest case-by-case check (Tim's alone)
     let reports = [], buyers = null;
     if (!failed) {
@@ -15965,9 +17162,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
             <label class="f" for="cmpFsPack">The pack from Claude</label><textarea id="cmpFsPack" rows="3" data-nodirty spellcheck="false" placeholder='{"format":"mre.comps/1","comps":[...]}'>${esc(st.pack || '')}</textarea>
             <div class="toolbar"><button class="btn ghost" type="button" id="cmpFsBring">Bring them in</button></div></details></div></div>
         ${st.type || !rows.length ? saleForm() : ''}`; };
+    // 091: the flag on a comparable's advert (only Tim ever sees it): it names a building, consent, drainage or hazard matter. It still shows
+    // to the vendor unless he hides it. One line, the same in the form and on the row; '' when there is nothing to say
+    const adFlagWords = c => { const w = APPR.adFlag((c || {}).ad_text); return !w.length ? '' : 'Check this advert: it mentions ' + fsAnd(w.map(x => '"' + x + '"')) + '. ' + (APPR.adHidden(c) ? 'It is hidden from the vendor.' : 'It still shows to the vendor unless you hide it.'); };
     const editor = c => { const v = c || {}, isNew = !c, sel = (idn, opts, cur) => `<select id="${idn}">${opts.map(([k, t]) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
       const inp = (idn, label, val, o) => `<div><label class="f" for="${idn}">${label}</label><input type="${(o && o.type) || 'text'}" id="${idn}" value="${esc(val == null ? '' : val)}"${o && o.whole ? ' inputmode="numeric" pattern="[0-9]*"' : o && o.num ? ' inputmode="decimal"' : ''}${o && o.ph ? ` placeholder="${esc(o.ph)}"` : ''}></div>`;
-      return `<div class="card tight cmp-editor" id="cmpEditor"><h3 style="margin-top:0">${isNew ? 'A new comparable' : 'Edit this comparable'}</h3>
+      return `<div class="card tight cmp-editor" id="cmpEditor" data-for="${esc(isNew ? 'new' : v.id)}"><h3 style="margin-top:0">${isNew ? 'A new comparable' : 'Edit this comparable'}</h3>
         ${v.sale_id ? `<p class="small sl-linked" id="cfLinked">Its figures come from the ${plink('appraisals/sales/' + v.sale_id, 'Sales library', 'btn link')}. A figure you change here is saved there as your correction, and shows wherever this sale appears.</p>` : ''}
         ${inp('cfAddr', 'Address', v.address)}<div class="row2">${inp('cfSuburb', 'Suburb', v.suburb)}<div><label class="f" for="cfStatus">Status</label>${sel('cfStatus', CMP_ST, v.status || 'sold')}</div></div>
         <div id="cfSoldBox"${v.status === 'listed' ? ' hidden' : ''}><div class="row2">${inp('cfPrice', 'Price (sold, or asking)', v.price, { num: 1, ph: '$' })}${inp('cfMethod', 'Method', v.method, { ph: 'Deadline sale' })}</div>
@@ -15981,15 +17181,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="row2">${inp('cfDist', 'Distance (metres)', v.distance_m, { num: 1 })}<div></div></div>
         <label class="choice cb"><input type="checkbox" id="cfTim"${v.sold_by_tim ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Sold by Tim</span></span></label>
         <label class="f" for="cfAd">How it was advertised <span class="opt">(the listing's own words, quoted)</span></label><textarea id="cfAd" rows="4">${esc(v.ad_text || '')}</textarea>
+        <p class="small cmp-adflag" id="cfAdFlag" role="status"${adFlagWords(v) ? '' : ' hidden'}>${esc(adFlagWords(v))}</p>
+        <label class="choice cb"><input type="checkbox" id="cfAdHide"${APPR.adHidden(v) ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Hide this advert from the vendor</span><span class="cd">It stays here for you, and is left out of what you send.</span></span></label>
         <label class="f" for="cfCmp">How it compares with their home <span class="opt">(the vendor sees this once ticked)</span></label><textarea id="cfCmp" rows="3">${esc(v.compare_text || '')}</textarea>
         <p class="small" id="cfCmpHint" style="margin:4px 0 0">Compare and contrast: say something about this home and something about theirs ("this home" and "yours"), where they are alike and where they differ.</p>
         <label class="choice cb"><input type="checkbox" id="cfTick"${isNew || v.compare_ticked ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Ticked: show how it compares to the vendor</span></span></label>
-        <label class="f" for="cfPriv">Your private note <span class="opt">(only you see this: never on their page or in print)</span></label><textarea id="cfPriv" rows="2">${esc(v.private_note || '')}</textarea>
+        <label class="f" for="cfPriv">Your private note <span class="opt">(only you see this: never on their page or in print)</span></label><textarea id="cfPriv" rows="2"${cmpHasEarlier(v.private_note) ? ' data-earlier="1"' : ''}>${esc(v.private_note || '')}</textarea>
         <div class="row2"><div><label class="f" for="cfSrc">Source</label>${sel('cfSrc', CMP_SRC, v.source || 'tim')}</div>${inp('cfGot', 'Gathered on', v.gathered_at ? new Date(v.gathered_at).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }) : '', { type: 'date' })}</div>
         ${inp('cfUrl', 'Link to it <span class="opt">(optional)</span>', v.source_url, { ph: 'https://' })}
         <div class="toolbar"><button class="btn primary" type="button" id="cfSave">${isNew ? 'Add this comparable' : 'Save changes'}</button><button class="btn ghost" type="button" id="cfCancel">Cancel</button></div></div>`; };
     // a comparable's photos as the shared tiles (DRAGORD): the first is the one in print
-    const ordGrid = (cid, ph) => DRAGORD.tilesHTML(ph.map((m, k) => ({ id: m.id, src: m.url, alt: 'Photo ' + (k + 1), caption: '', who: 'photo ' + (k + 1) })), { id: 'cmpOrd-' + cid, label: 'This comparable\'s photos, in order. The first is in print.', cls: 'cmp-ord', ro, rm: 'Remove this photo', firstBadge: 'In print' });
+    const ordGrid = (cid, ph) => DRAGORD.tilesHTML(ph.map((m, k) => ({ id: m.id, src: pvSrc(m), alt: 'Photo ' + (k + 1), caption: '', who: 'photo ' + (k + 1) })), { id: 'cmpOrd-' + cid, label: 'This comparable\'s photos, in order. The first is in print.', cls: 'cmp-ord', ro, rm: 'Remove this photo', firstBadge: 'In print', sel: ro ? '' : 'cmp-' + cid, picking: !ro && !!(CMP_PK.get(cid) && CMP_PK.get(cid).on) });
     // 065: a home moves up and down within its own group (sold and for-context, or for sale now); its status decides the group
     const grpOf = c => c && c.status === 'listed' ? 'listed' : 'sold';
     const anyLs = comps.some(c => c.status === 'listed');
@@ -15999,7 +17201,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const cmpHasText = c => !!String(c.compare_text || '').trim();
     const isFig = v => v != null && v !== '' && typeof v !== 'boolean' && isFinite(+v);
     const smaller = c => !!subj && ['bedrooms', 'floor_m2'].some(k => isFig(c[k]) && isFig(subj[k]) && +c[k] < +subj[k]);
-    const pillsHTML = c => `<span class="cmp-pills" id="cmpPills-${esc(c.id)}"><span class="pill">${esc(stName(c.status))}</span>${c.sale_id ? `<a class="pill sl-pill" href="${esc(PORTAL_BASE + 'appraisals/sales/' + c.sale_id)}" data-plink="${esc('appraisals/sales/' + c.sale_id)}">From the Sales library</a>` : ''}${c.sold_by_tim ? '<span class="pill">Sold by Tim</span>' : ''}${c.shown === false ? '<span class="pill warnp">Hidden</span>' : ''}${APPR.cmpShown(c) ? '<span class="pill okp">Comparison ticked</span>' : ''}</span>`;
+    const pillsHTML = c => `<span class="cmp-pills" id="cmpPills-${esc(c.id)}"><span class="pill">${esc(stName(c.status))}</span>${c.sale_id ? `<a class="pill sl-pill" href="${esc(PORTAL_BASE + 'appraisals/sales/' + c.sale_id)}" data-plink="${esc('appraisals/sales/' + c.sale_id)}">From the Sales library</a>` : ''}${c.sold_by_tim ? '<span class="pill">Sold by Tim</span>' : ''}${c.shown === false ? '<span class="pill warnp">Hidden</span>' : ''}${APPR.cmpShown(c) ? '<span class="pill okp">Comparison ticked</span>' : ''}${APPR.adHidden(c) && String(c.ad_text || '').trim() ? '<span class="pill warnp cmp-adhid">Advert hidden</span>' : ''}</span>`;
     const scaleHTML = c => {
       const S = CMP_SC[c.id] || { want: cmpScOf(c) }, s = S.want, step = s.compare_step, cid = esc(c.id), listed = c.status === 'listed', hasT = cmpHasText(c);
       const withTapped = (list, on) => list.concat(on.filter(x => !list.some(y => y.toLowerCase() === x.toLowerCase())));   // a tapped chip no longer on his list still shows
@@ -16044,10 +17246,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${c.shown === false && !ro ? `<div class="cmp-hidden-strip" id="cmpHiddenStrip-${esc(c.id)}"><span>Hidden: not on the appraisal.</span><button class="btn primary" type="button" data-cmp-hide="${esc(c.id)}" id="cmpShowTop-${esc(c.id)}">Show it again</button></div>` : ''}
         ${String(c.private_note || '').trim() ? `<p class="small cmp-priv"><strong>Your note:</strong> ${esc(c.private_note)}</p>` : ''}
         ${buyers && buyers.comps && buyers.comps[c.id] ? `<p class="small cmp-priv cmp-buyer" data-verdict="${esc(buyers.comps[c.id].verdict)}"><strong>Who it likely appealed to (AI, only you see this):</strong> ${esc(BUYER_WORDS[buyers.comps[c.id].verdict] || BUYER_WORDS.unclear)}${buyers.comps[c.id].reason ? '. ' + esc(buyers.comps[c.id].reason) : ''}</p>` : ''}
+        ${!ro && !APPR.adHidden(c) && adFlagWords(c) ? `<p class="small cmp-adflag" id="cmpAdFlag-${esc(c.id)}">${esc(adFlagWords(c))}</p>` : ''}
         <p class="small cmp-src">Source: ${esc(srcName(c.source))}${c.gathered_at ? ', gathered ' + esc(fmtDate(new Date(c.gathered_at).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }))) : ''}${c.source_url ? ` · <a href="${esc(c.source_url)}" target="_blank" rel="noopener">open the link</a>` : ''}</p>
         ${scaleHTML(c)}
-        ${ph.length ? `${!ro && ph.length > 1 ? `<p class="small cmp-ordhint" id="cmpOrdHint-${esc(c.id)}" style="margin:10px 0 0">The first photo is the one in print. Drag a photo to move it (on a phone, press and hold it first), or use the arrows.</p>` : ''}${ordGrid(c.id, ph)}` : ''}
-        ${ro || !c.sale_id ? '' : cmpBringHTML(c.id) || (slInfo[c.id] && slInfo[c.id].n && !ph.length ? `<p class="small cmp-bring" id="cmpBringOffer-${esc(c.id)}"><button class="btn ghost" type="button" data-cmp-bring="${esc(c.id)}" id="cmpBringBtn-${esc(c.id)}">Bring the photos from the Sales library</button></p>` : '')}
+        ${ph.length ? `${!ro && ph.length > 1 ? `<div class="repo-phtop cmp-phtop"><p class="small cmp-ordhint" id="cmpOrdHint-${esc(c.id)}">The first photo is the one in print. Drag a photo to move it (on a phone, press and hold it first), or use the arrows.</p><button class="btn ghost" type="button" data-ord-start="cmp-${esc(c.id)}" id="cmpSel-${esc(c.id)}" aria-label="Select photos of ${esc(c.address)}">Select</button></div>` : ''}${ordGrid(c.id, ph)}` : ''}
+        <div class="cmp-rq" data-rq="m:${esc(c.id)}"></div>
+        ${ro || !c.sale_id ? '' : CMP_BRING[c.id] ? cmpBringHTML(c.id) : cmpOfferHTML(c.id, slInfo[c.id], ph.length)}
         ${ro ? '' : `<div class="toolbar cmp-tools"><button class="btn ghost" type="button" data-cmp-edit="${esc(c.id)}" id="cmpEdit-${esc(c.id)}">Edit</button><button class="btn ghost" type="button" data-cmp-hide="${esc(c.id)}" id="cmpHide-${esc(c.id)}">${c.shown === false ? 'Show' : 'Hide'}</button>
           <button class="btn ghost" type="button" data-cmp-move="-1" data-id="${esc(c.id)}" id="cmpUp-${esc(c.id)}"${i === 0 || grpOf(comps[i - 1]) !== grpOf(c) ? ' disabled' : ''} aria-label="Move up">Up</button><button class="btn ghost" type="button" data-cmp-move="1" data-id="${esc(c.id)}" id="cmpDown-${esc(c.id)}"${i === comps.length - 1 || grpOf(comps[i + 1]) !== grpOf(c) ? ' disabled' : ''} aria-label="Move down">Down</button>
           <label class="btn ghost cmp-addph" id="cmpPh-${esc(c.id)}">Add photos<input type="file" accept="image/jpeg,image/png,image/webp" multiple data-cmp-photos="${esc(c.id)}" hidden></label><button class="btn ghost" type="button" data-cmp-fetch="${esc(c.id)}" id="cmpFetch-${esc(c.id)}">Photos from a listing</button><button class="btn ghost" type="button" data-cmp-draft="${esc(c.id)}" id="cmpDraft-${esc(c.id)}">Draft the comparison</button><button class="btn link" type="button" data-cmp-rm="${esc(c.id)}" id="cmpRm-${esc(c.id)}">Remove</button></div>`}
@@ -16071,7 +17275,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${cs.length ? `<h4>Comparables</h4><ul class="cmp-files cmp-rv">${cs.map(c => `<li><label class="choice cb"><input type="checkbox" data-rv-c="${esc(c.id)}"><span class="mark"></span><span><span class="ct" translate="no">${esc(c.address)}</span><span class="cd">Page ${esc(c.page)}: ${esc(APPR.reportLine(c) || 'no figures printed')}</span></span></label></li>`).join('')}</ul>` : '<p class="small">No comparables found in it.</p>'}
         ${ms.length ? `<h4>Market figures</h4><ul class="cmp-files cmp-rv">${ms.map(m => `<li><label class="choice cb"><input type="checkbox" data-rv-m="${esc(m.id)}"><span class="mark"></span><span><span class="ct" translate="no">${esc(m.area)}, ${esc(MKT.monthName(m.month + '-01'))}</span><span class="cd">Page ${esc(m.page)}: ${esc(mline(m) || 'no figures printed')}</span></span></label></li>`).join('')}</ul>` : ''}
         <div class="toolbar"><button class="btn primary" type="button" data-rv-imp="${esc(rp.id)}" id="rvImp-${esc(rp.id)}">Bring in the ticked items</button><button class="btn link" type="button" data-rv-skip="${esc(rp.id)}" id="rvSkip-${esc(rp.id)}">Set this report aside</button></div></div>`; };
-    CMP_DREW = gen;
+    CMP_DREW = gen; const typed = keep && CMP_EDIT ? cmpTyped() : null;
     main().innerHTML = `<div class="view-pad cmp" id="cmpPage" data-aid="${esc(rec.id)}"><span class="agent-flag af-plain">Only you see this</span><h1>Comparables</h1>
       <p class="lede" translate="no">${esc(rec.address || rec.title || '')}</p>
       <div class="toolbar no-print">${plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn ghost')}${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}</div>
@@ -16111,12 +17315,20 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="row2"><div><label class="f" for="grpName">New group</label><input type="text" id="grpName" data-nodirty placeholder="Student and investor sales"></div><div><label class="f" for="grpSuburbs">Suburbs <span class="opt">(commas between)</span></label><input type="text" id="grpSuburbs" data-nodirty></div></div>
         <label class="f" for="grpMode">How their sales are used</label><select id="grpMode" data-nodirty>${GRP_MODES.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>
         <div class="toolbar"><button class="btn ghost" type="button" id="grpAdd">Add to the list</button></div></div>
+      <div id="cmpSelBar"></div>
     </div>`;
     if (!keep) top();
+    rqLoad().then(rqPaint);   // 080: photos still on this phone, shown under their comparable until they are filed
+    if (!ro && Object.values(photos).some(l => l.some(m => !m.filed && !CMP_PV.skip.has(m.id)))) cmpMakePreviews(id);   // 080: quietly, after the screen is drawn
     // a redraw only onto this appraisal's own Comparables screen: if Tim has gone to another appraisal's while something finished, nothing is drawn
     const here = () => { const pg = document.getElementById('cmpPage'); return !!pg && pg.dataset.aid === String(id); };
     // redraws from the database; answers whether this redraw was the one that drew (false: its reading failed, or a newer redraw has been asked for)
     const again = async (btnId, msg, kind, opt) => { if (!here()) return false; const y = window.scrollY; JDIRTY = false; await viewAppraisalComps(id, true, opt); const drew = CMP_DREW === CMP_GEN; window.scrollTo(0, y); if (btnId && msg) atBtn(document.getElementById(btnId), msg, kind || 'ok'); return drew; };
+    // 080: a photo that waited on this phone has been filed: drawn again, unless Tim is part way through something here (it shows next time)
+    CMP_LATE = aid => { const a = document.activeElement; if (String(aid) !== String(id) || !here() || CMP_ORD_BUSY || CMP_EDIT || CMP_FETCH || CMP_PICK || CMP_FS || JDIRTY || (a && a.closest('#cmpPage') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) || DRAGORD.dragging() || (window.LBX && LBX.isOpen)
+        || Object.values(CMP_RUN).some(r => r.aid === rec.id) || $('#cmpFolderList .cmp-files') || $$('#cmpPage textarea[data-nodirty], #cmpPage input[type="text"][data-nodirty]').some(x => x.value.trim())) return;
+      const still = new Set([...RQ.items.values()].filter(x => x.ap).map(x => x.ap.comp)); Object.keys(CMP_BRING).forEach(k => { if (CMP_BRING[k].way && !still.has(k)) delete CMP_BRING[k]; });
+      again(null, null, null, { stay: true }); };
     const fail = (b, e, what) => atBtn(b, netErr(e) ? 'Not saved. Check you have signal, then try again.' : (what || 'Not saved') + ': ' + ((e && e.message) || 'try again.'), 'err');
     $('#cmpCheck').addEventListener('click', e => { const r = APPR.compsRule(comps, { today: todayNZ(), suburb, groups, buyers }); $('#cmpRuleList').outerHTML = `<ul class="cmp-rule" id="cmpRuleList">${r.items.map(x => `<li data-kind="${x.kind}">${esc(x.text)}</li>`).join('')}</ul>`;
       atBtn(e.currentTarget, r.ok ? 'Meets the comparables rule. Check the points below before you present.' : 'Not yet: see what is still needed above.', r.ok ? 'ok' : 'err'); });
@@ -16211,7 +17423,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         delete CMP_OWN_OPEN[cid];
         (CMP_SC_UI ? CMP_SC_UI.comps : comps).filter(x => x.id !== cid).forEach(x => scDraw(x.id)); });
       const tk = $('[data-cmp-tick]', el); if (tk) tk.addEventListener('change', () => { const c2 = scComp(cid);
-        if (tk.checked) { const w = APPR.wordingProblem(c2.compare_text) || APPR.wordingProblem(c2.method) || APPR.reachOffProblem([c2.compare_text, c2.ad_text, c2.method]);
+        if (tk.checked) { const w = APPR.wordingProblem(c2.compare_text) || APPR.wordingProblem(c2.method) || APPR.reachOffProblem([c2.compare_text, APPR.adHidden(c2) ? '' : c2.ad_text, c2.method]);
           if (w) { tk.checked = false; scSay(cid, w, 'err'); return scDraw(cid); } }
         if (CMP_EDIT === cid && $('#cfTick')) $('#cfTick').checked = tk.checked;
         CMP_SC[cid].tickText = String(c2.compare_text || '');   // the words he is looking at as he ticks
@@ -16231,8 +17443,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const r = j.result || {}, note = String(r.private_note || '').trim();
       const off = APPR.reachOffProblem([r.text, r.private_note]); if (off) return { ok: false, msg: off };
       const upd = { compare_text: String(r.text || '').trim(), compare_ticked: false };
-      if (note) upd.private_note = (String(c.private_note || '').trim() ? c.private_note.trim() + '\n' : '') + 'AI: ' + note;
-      let rows; try { rows = await must(sb.from('appraisal_comps').update(upd).eq('id', c.id).eq('compare_ticked', false).eq('compare_text', String(c.compare_text || '')).select()); } catch (e) { return { ok: false, msg: 'Drafted, but not saved: ' + ((e && e.message) || 'try again.') }; }
+      let rows; try { rows = await cmpNoteTurn(c.id, async () => {
+        // added to the note as the database holds it now, not as this screen drew it (the earlier-listing line may have arrived since)
+        if (note) { const pn = String((await cmpNoteRead(c.id)) || '').trim(); upd.private_note = (pn ? pn + '\n' : '') + 'AI: ' + note; }
+        return must(sb.from('appraisal_comps').update(upd).eq('id', c.id).eq('compare_ticked', false).eq('compare_text', String(c.compare_text || '')).select()); }); } catch (e) { return { ok: false, msg: 'Drafted, but not saved: ' + ((e && e.message) || 'try again.') }; }
       if (!rows || !rows.length) return { ok: false, ticked: true, msg: 'Not changed: its wording was ticked or changed meanwhile, so it is kept.' };
       return { ok: true, problems: r.problems || [] };
     };
@@ -16367,7 +17581,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // their photos: each copied into this appraisal's own folder by the one copier (apCopyMedia), never shared between appraisals
       const d = r.data, media = d.media || []; let ph = { done: 0, still: [] };
       if (media.length) { try { const src = (await must(sb.from('appraisal_media').select('*').in('path', [...new Set(media.map(m => m.from))]))) || [];
-        const mine = (await must(sb.from('appraisal_media').select('path').eq('appraisal_id', rec.id))) || []; ph = await apCopyMedia(rec.id, media, src, mine); } catch (_) { ph = { done: 0, still: media }; } }
+        const mine = (await must(sb.from('appraisal_media').select('path').eq('appraisal_id', rec.id))) || []; ph = await apCopyMedia(rec.id, media, src, mine, true); } catch (_) { ph = { done: 0, still: media }; } }
       const n = (d.comps || []).length;
       const msg = [n ? `Added ${n} under "For sale now"${ph.done ? ', with ' + cmpPlural(ph.done) : ''}.` : 'Nothing added.',
         ph.still.length ? `${cmpPlural(ph.still.length)} didn't copy: add ${ph.still.length === 1 ? 'it' : 'them'} on the comparable.` : '',
@@ -16434,12 +17648,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (!CMP_RUN[c.id]) delete CMP_BRING[c.id]; bring(c.id, c.sale_id); }); });
     $$('[data-cmp-edit]').forEach(b => b.addEventListener('click', () => { CMP_EDIT = b.dataset.cmpEdit; again(); }));
     const ce = $('#cfCancel'); if (ce) ce.addEventListener('click', () => { CMP_EDIT = null; again(); });
+    // 091: the flag follows the words and the tick as he changes them
+    const cfA = $('#cfAd'), cfH = $('#cfAdHide'); if (cfA && cfH) { const say = () => { const t = adFlagWords({ ad_text: cfA.value, ad_hidden: cfH.checked }), f = $('#cfAdFlag'); if (f.textContent !== t) f.textContent = t; f.hidden = !t; };
+      cfA.addEventListener('input', say); cfH.addEventListener('change', say); }
     const cs = $('#cfSave'); if (cs) cs.addEventListener('click', async () => {
       const v = s => $('#' + s).value.trim(), n = (s, int) => { const t = v(s).replace(/[$,\s]/g, ''); if (!t) return null; if (!/^[0-9]+(\.[0-9]+)?$/.test(t)) return NaN; return int ? Math.round(+t) : Math.round(+t * 10) / 10; };
       const row_ = { address: v('cfAddr').replace(/\s+/g, ' '), suburb: v('cfSuburb'), status: v('cfStatus'), price: n('cfPrice', 1), method: v('cfMethod'), sold_on: v('cfSold') || null, listed_on: v('cfListed') || null,
         days_to_sell: n('cfDays', 1), agency: v('cfAgency'), bedrooms: n('cfBeds', 1), bathrooms: n('cfBaths'), living_areas: v('cfLiving') === '' ? null : /^[0-9]$/.test(v('cfLiving')) ? +v('cfLiving') : NaN, floor_m2: n('cfFloor'), land_m2: n('cfLand'), cv: n('cfCv', 1), ring: v('cfRing') || null, distance_m: n('cfDist', 1),
-        sold_by_tim: $('#cfTim').checked, ad_text: $('#cfAd').value.trim(), compare_text: $('#cfCmp').value.trim(), compare_ticked: $('#cfTick').checked, private_note: $('#cfPriv').value.trim(),
+        sold_by_tim: $('#cfTim').checked, ad_text: $('#cfAd').value.trim(), ad_hidden: $('#cfAdHide').checked, compare_text: $('#cfCmp').value.trim(), compare_ticked: $('#cfTick').checked, private_note: $('#cfPriv').value.trim(),
         source: v('cfSrc') || 'tim', source_url: v('cfUrl') || null, gathered_at: v('cfGot') ? new Date(v('cfGot') + 'T12:00:00').toISOString() : null };
+      const sawEarlier = !!$('#cfPriv').dataset.earlier;   // had the box shown the earlier-listing line when these words were read?
       // 065: a home for sale: the method, advertised price, date listed, days on market and agency from its own box (the sale fields kept)
       if (row_.status === 'listed') { const ls = lsRead('cfLs'); if (ls.err) return atBtn(cs, ls.err, 'err'); Object.assign(row_, ls, { agency: v('cfLsAgency') }); }
       if (row_.address.length < 3) return atBtn(cs, 'Add the address.', 'err');
@@ -16448,7 +17666,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (bad) return atBtn(cs, 'Use numbers only for the figures (' + { price: 'price', days_to_sell: 'days to sell', bedrooms: 'bedrooms', bathrooms: 'bathrooms', floor_m2: 'floor area', land_m2: 'land', cv: 'capital value', distance_m: 'distance' }[bad] + ').', 'err');
       if (row_.price === 0) row_.price = null;
       if (row_.source_url && !/^https:\/\/\S+$/.test(row_.source_url)) return atBtn(cs, 'The link needs to start with https://', 'err');
-      const w = APPR.wordingProblem(row_.compare_text) || APPR.wordingProblem(row_.method) || APPR.reachOffProblem([row_.compare_text, row_.ad_text, row_.method]); if (w) return atBtn(cs, w, 'err');
+      const w = APPR.wordingProblem(row_.compare_text) || APPR.wordingProblem(row_.method) || APPR.reachOffProblem([row_.compare_text, row_.ad_hidden ? '' : row_.ad_text, row_.method]); if (w) return atBtn(cs, w, 'err');
       cs.disabled = true; atBtn(cs, 'Saving...', 'busy');
       const isNew = CMP_EDIT === 'new';
       // 066: where the scale stood when the form (and its tick) was read, and whether the form asked for the tick
@@ -16470,13 +17688,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           // wording: the form's own tick, read before that move, must not put it back
           // A tick is only written beside the step he was looking at: when the scale was moved on another screen meanwhile (his phone,
           // say), the form's words are saved unticked and he is told.
-          const put = async () => { if (Sq && Sq.saved.compare_step !== step0) row_.compare_ticked = false;
+          const put = () => cmpNoteTurn(eid, async () => {
+            // the line written since the box was filled (photos arriving from the library): his words are saved with it
+            if (lc && !sawEarlier && !cmpHasEarlier(row_.private_note) && cmpHasEarlier(await cmpNoteRead(eid))) row_.private_note = (row_.private_note ? row_.private_note + '\n' : '') + CMP_EARLIER;
+            if (Sq && Sq.saved.compare_step !== step0) row_.compare_ticked = false;
             if (!row_.compare_ticked) return must(sb.from('appraisal_comps').update(row_).eq('id', eid).select());
             let qy = sb.from('appraisal_comps').update(row_).eq('id', eid); qy = step0 == null ? qy.is('compare_step', null) : qy.eq('compare_step', step0);
             const got = await must(qy.select()); if (got && got.length) return got;
             row_.compare_ticked = false; const g2 = await must(sb.from('appraisal_comps').update(row_).eq('id', eid).select());
             if (!g2 || !g2.length) throw { message: 'this comparable is no longer here. Open the page again.' };
-            stepElsewhere = true; return g2; };
+            stepElsewhere = true; return g2; });
           if (Sq) { Sq.busy++; const pr = Sq.q.then(put); Sq.q = pr.catch(() => { }).finally(() => { Sq.busy--; }); await pr;
             // the row now holds the form's own tick. A move of the scale tapped while the form was saving is still to be written, and
             // it unticks, as every move does; otherwise the form's tick is what this page knows from here on
@@ -16505,25 +17726,31 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       atBtn(b, 'Removing...', 'busy');
       // photos still arriving from the library: stop that run first, then take every file now on it (not only those drawn on screen)
       if (CMP_RUN[c.id]) { CMP_STOP[c.id] = true; try { await CMP_RUN[c.id].p; } catch (_) { } }
+      // 080: and any still on this phone for it: one just sending is let finish, no other is sent meanwhile, and they leave the phone only once
+      // the comparable has really gone (nothing given back: it wasn't removed, as when someone else has signed in)
+      const waiting = () => [...RQ.items.values()].filter(x => x.ap && x.ap.comp === c.id); RQ.hold.add(c.id);
+      for (let i = 0; i < 100 && waiting().some(x => x.state === 'uploading'); i++) await new Promise(r => setTimeout(r, 100));
       let paths = (photos[c.id] || []).map(m => m.path); try { paths = ((await must(sb.from('appraisal_media').select('path').eq('comp_id', c.id))) || []).map(m => m.path); } catch (_) { }
-      try { await must(sb.from('appraisal_comps').delete().eq('id', c.id)); } catch (e) { return fail(b, e, 'Not removed'); }
-      if (paths.length) { try { await sb.storage.from(AMB).remove(paths); } catch (_) { } }
+      try { const went = await must(sb.from('appraisal_comps').delete().eq('id', c.id).select('id')); if (!went || !went.length) throw { message: 'open this page again to see it as it is now.' }; }
+      catch (e) { RQ.hold.delete(c.id); rqPaint(); rqPump(); return fail(b, e, 'Not removed'); }
+      const held = waiting(); for (const x of held) await rqForget(x); RQ.hold.delete(c.id);
+      paths = paths.concat(held.map(x => x.path)); if (paths.length) { try { await sb.storage.from(AMB).remove(cmpFiles(paths)); } catch (_) { } }
       again('cmpAdd', 'Removed ' + c.address + '.', 'ok'); }));
     // photos: Tim's own, per comparable
-    // hands: the photos chosen. The Sales library's photos come through here too (bring, below), one file at a time, with `have` set
-    // to the slot each belongs in, so the checks, the filing and the defaults (none is the print photo, so the first shows as it) are the same
-    const upload = async (cid, files, source, have0) => { let n = 0; const why = [];
-      const have = have0 != null ? have0 : (photos[cid] || []).reduce((mx, m) => Math.max(mx, m.position || 0), 0);   // the largest place taken, never the count
+    // hands: the photos chosen, through the store's queue (080): each is made ready, kept on this phone and sent, or left waiting for signal
+    // (it then sends itself, once). The Sales library's photos come through here too (bring, below), one file at a time. The database
+    // gives each its place, after the last one there. n: filed now; waiting: kept on this phone; why: the ones refused, with the reason
+    // (they stay in the comparable's own list with "Try again", except the library's, which has its own)
+    const upload = async (cid, files, source) => { const why = [], ok = [];
       for (const f of files) {
         if (!CMP_PHOTO_TYPES.includes(f.type)) { why.push(f.name + ' is not a JPEG, PNG or WebP photo'); continue; }
         if (f.size > CMP_PHOTO_MAX) { why.push(f.name + ' is over 15 MB'); continue; }
-        const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[f.type], path = `appraisals/${rec.id}/comps/${cid}/${ngUuid()}.${ext}`;
-        const { error } = await sb.storage.from(AMB).upload(path, f, { contentType: f.type, upsert: false, cacheControl: '3600' });
-        if (error) { why.push(f.name + (netErr(error) ? ': no signal' : ': ' + error.message)); continue; }
-        const { error: e2 } = await sb.from('appraisal_media').insert({ appraisal_id: rec.id, comp_id: cid, path, file_name: String(f.name || '').slice(0, 200), position: have + n + 1, source });
-        if (e2) { why.push(f.name + ': ' + e2.message); try { await sb.storage.from(AMB).remove([path]); } catch (_) { } continue; }
-        n++; }
-      return { n, why }; };
+        ok.push(f); }
+      if (!ok.length) return { n: 0, why, waiting: 0 };
+      const r = await rqAdd(ok, { ap: { aid: rec.id, comp: cid }, source }); why.push(...r.refused); await rqSettled(r.items);
+      for (const it of r.items) { it.watched = false; if (it.state === 'failed') { why.push(it.name + ': ' + it.error); if (source === 'library') await rqForget(it); } else if (it.twin && source !== 'library') why.push(it.name + ' is already on this comparable'); }
+      return { n: r.items.filter(x => x.state === 'saved' && (!x.twin || source === 'library')).length, why, waiting: r.items.filter(x => x.state === 'waiting').length }; };
+    const keptWords = n => !n ? '' : ` ${n === 1 ? '1 photo is' : n + ' photos are'} kept on this phone and ${n === 1 ? 'sends itself' : 'send themselves'} ${[...RQ.items.values()].some(x => x.ap && x.auth) ? 'once you have signed in again' : 'when the signal returns'}.`;
     // the Sales library's photos for one comparable, in the library's order. Only the ones not already there are brought (told by file
     // name: cmpLibName of the library path), so a retry never doubles one. A photo that fails is skipped; the comparable is never lost.
     // One run at a time per comparable (a second tap, or Try again, joins the run going and adds nothing); two tabs are covered by reading
@@ -16542,18 +17769,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       try {
         const { data: s, error: e1 } = await sb.rpc('agent_sale_get', { p_id: saleId });
         if (e1 || !s) throw e1 || new Error('The sale could not be read');
-        const lib = (s.photos || []).filter(p => p && p.path).slice().sort((a, b2) => (a.position || 0) - (b2.position || 0));
-        if (!lib.length) { delete CMP_BRING[cid]; return redraw(); }
+        const all = (s.photos || []).filter(p => p && p.path).slice().sort((a, b2) => (a.position || 0) - (b2.position || 0));
+        if (!all.length) { delete CMP_BRING[cid]; return redraw(); }
         const names = async () => (await must(sb.from('appraisal_media').select('file_name,position').eq('comp_id', cid))) || [];
         let rows = await names();
-        const had = new Set(rows.map(m => m.file_name)), todo = lib.filter(p => !had.has(cmpLibName(p.path)));
-        st.earlier = !!s.photos_earlier; let got = lib.length - todo.length; const bad = { big: 0, type: 0, gone: 0, net: 0 };
-        // the earlier-listing note goes into Tim's own note FIRST, before any photo, so nothing after can lose it; an editor open on this
-        // comparable that still holds the note as last saved gets it too, so its Save cannot wipe it
-        if (s.photos_earlier) { try { const cur = (await must(sb.from('appraisal_comps').select('private_note').eq('id', cid)))[0], pn = String((cur || {}).private_note || '');
-          if (cur && !/Photos from an earlier listing/.test(pn)) { const next = (pn.trim() ? pn.trim() + '\n' : '') + 'Photos from an earlier listing.';
-            await must(sb.from('appraisal_comps').update({ private_note: next }).eq('id', cid));
-            const box = CMP_EDIT === cid && document.getElementById('cfPriv'); if (box && box.value.trim() === pn.trim()) box.value = next; } } catch (_) { } }
+        // 080: one still on this phone (brought with no signal) is on its way already: never brought twice
+        await rqLoad(); const onPhone = new Set([...RQ.items.values()].filter(x => x.ap && x.ap.comp === cid).map(x => x.name));
+        if (!rows.length && !onPhone.size) cmpOffSet(cid, []);   // an empty comparable: its button brings them all, whatever was taken off before
+        const had = new Set(rows.map(m => m.file_name)), off = new Set(cmpOff(cid));
+        const lib = all.filter(p => { const n = cmpLibName(p.path); return had.has(n) || onPhone.has(n) || !off.has(n); });   // what he took off stays off
+        const left = lib.filter(p => !had.has(cmpLibName(p.path))), todo = left.filter(p => !onPhone.has(cmpLibName(p.path)));
+        st.earlier = !!s.photos_earlier; let got = lib.length - left.length, way = left.length - todo.length; const bad = { big: 0, type: 0, gone: 0, net: 0 }, never = [];
+        // the earlier-listing note goes into Tim's own note FIRST, before any photo, so nothing after can lose it
+        if (s.photos_earlier) { try { await cmpNoteTurn(cid, async () => { const pn = await cmpNoteRead(cid); if (pn == null) return;
+          if (!cmpHasEarlier(pn)) await must(sb.from('appraisal_comps').update({ private_note: (pn.trim() ? pn.trim() + '\n' : '') + CMP_EARLIER }).eq('id', cid));
+          const box = CMP_EDIT === cid && document.getElementById('cfPriv'); if (box) cmpBoxEarlier(box); }); } catch (_) { } }
         if (todo.length) { st.state = 'busy'; st.text = 'Bringing ' + cmpPlural(todo.length) + ' from the Sales library...'; show(); }
         for (const p of todo) {
           if (CMP_STOP[cid]) { delete CMP_BRING[cid]; return; }   // the comparable was removed meanwhile
@@ -16561,65 +17791,87 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
             const { data: blob, error: e2 } = await sb.storage.from(SL_BUCKET).download(p.path);
             if (e2 || !blob) { if (/not found|no longer|does not exist|404/i.test(String((e2 || {}).message || ''))) bad.gone++; else bad.net++; continue; }
             const ext = (/\.(jpe?g|png|webp)$/i.exec(p.path) || [])[1], t = CMP_PHOTO_TYPES.includes(blob.type) ? blob.type : ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }[String(ext || '').toLowerCase()] || blob.type);
-            if (blob.size > CMP_PHOTO_MAX) { bad.big++; continue; } if (!CMP_PHOTO_TYPES.includes(t)) { bad.type++; continue; }
+            if (blob.size > CMP_PHOTO_MAX) { bad.big++; never.push(cmpLibName(p.path)); continue; } if (!CMP_PHOTO_TYPES.includes(t)) { bad.type++; never.push(cmpLibName(p.path)); continue; }
             rows = await names(); if (CMP_STOP[cid]) { delete CMP_BRING[cid]; return; }
             if (rows.some(m => m.file_name === cmpLibName(p.path))) { got++; continue; }   // already there (another tab brought it)
-            const r = await upload(cid, [new File([blob], cmpLibName(p.path), { type: t })], 'upload', rows.reduce((mx, m) => Math.max(mx, m.position || 0), 0));   // after everything there now
-            if (r.n) { got++; if (todo.length > 1) say('Bringing ' + cmpPlural(todo.length) + ' from the Sales library... ' + (got - (lib.length - todo.length)) + ' done'); }
+            const r = await upload(cid, [new File([blob], cmpLibName(p.path), { type: t })], 'library');   // its place is after everything there now
+            if (r.waiting) { way++; continue; }   // no signal: kept on this phone, it sends itself
+            if (r.n) { got++; if (todo.length > 1) say('Bringing ' + cmpPlural(todo.length) + ' from the Sales library... ' + (got - (lib.length - left.length)) + ' done'); }
+            // not filed: sent meanwhile, already there, or a real refusal
             else if (r.why.some(w => /\bsent\b|can't be changed|cannot be changed|never changes/i.test(w))) { delete CMP_BRING[cid]; return; }   // sent meanwhile: stop quietly
+            // refused, whatever the words (a second copy of a library photo is): if it is on the comparable, it is already there
+            else if ((await names()).some(m => m.file_name === cmpLibName(p.path))) got++;
             else bad.net++;
           } catch (_) { bad.net++; }
         }
         if (CMP_STOP[cid]) { delete CMP_BRING[cid]; return; }
+        if (never.length) cmpOffSet(cid, cmpOff(cid).concat(never));   // too big or the wrong kind: not offered again
         const perm = bad.big + bad.type + bad.gone, sayParts = [bad.big && bad.big + (bad.big === 1 ? ' is' : ' are') + ' over 15 MB', bad.type && bad.type + (bad.type === 1 ? ' is not a JPEG, PNG or WebP photo' : ' are not JPEG, PNG or WebP photos'), bad.gone && bad.gone + (bad.gone === 1 ? ' is' : ' are') + ' no longer in the Sales library'].filter(Boolean);
         const why = !sayParts.length ? '' : ' ' + (sayParts.length > 2 ? sayParts.slice(0, -1).join(', ') + ' and ' + sayParts[sayParts.length - 1] : sayParts.join(' and ')) + ', so ' + (perm === 1 ? 'it was' : 'they were') + ' left out.';
-        st.state = got >= lib.length ? 'done' : 'partial'; st.retry = bad.net > 0 || got + perm < lib.length;   // Try again only when something that failed could work next time
-        st.text = got >= lib.length ? cmpPlural(got) + ' brought across' : got + ' of ' + lib.length + ' photos brought across.' + why;
+        st.state = got >= lib.length ? 'done' : 'partial'; st.retry = bad.net > 0 || got + perm + way < lib.length;   // Try again only when something that failed could work next time
+        st.way = way > 0; st.text = got >= lib.length ? cmpPlural(got) + ' brought across' : got + ' of ' + lib.length + ' photos brought across.' + why + keptWords(way);
       } catch (e) { st.state = 'partial'; st.retry = true; st.text = 'The photos could not be brought across' + (netErr(e) ? ' (no signal).' : '.'); }
       redraw(); };
     $$('[data-cmp-photos]').forEach(inp => inp.addEventListener('change', async () => { const cid = inp.dataset.cmpPhotos, lab = $('#cmpPh-' + cid), files = Array.from(inp.files || []); if (!files.length) return;
       atBtn(lab, 'Adding ' + files.length + ' photo' + (files.length === 1 ? '' : 's') + '...', 'busy'); const r = await upload(cid, files, 'upload');
-      again('cmpPh-' + cid, (r.n ? 'Added ' + r.n + ' photo' + (r.n === 1 ? '' : 's') + '.' : 'No photos added.') + (r.why.length ? ' Not added: ' + r.why.join('; ') + '.' : ''), r.why.length ? 'err' : 'ok'); }));
-    // the photos of a comparable: the first is the one in print (it is also the first the sealed copy lists). A drag or an arrow saves at once:
-    // each photo's place is written 1 to n and any old print mark is cleared, so the order alone decides. The screen never shows an order that was not saved.
+      const msg = ((r.n ? 'Added ' + r.n + ' photo' + (r.n === 1 ? '' : 's') + '.' : r.waiting ? '' : 'No photos added.') + keptWords(r.waiting) + (r.why.length ? ' Not added: ' + r.why.join('; ') + '.' : '')).trim(), kind = r.why.length ? 'err' : 'ok';
+      // nothing filed because there is no signal: the screen can't be read again either, so it stays as it is
+      if (r.waiting && !r.n) { inp.value = ''; if (here()) atBtn(document.getElementById('cmpPh-' + cid), msg, kind); return; }
+      again('cmpPh-' + cid, msg, kind, { stay: true }); }));
+    // the photos of a comparable: the first is the one in print (it is also the first the sealed copy lists). A drag or an arrow saves at once,
+    // in one step that does all of it or none (080, agent_appraisal_photo_order: every photo's place, and any old print mark cleared, so the
+    // order alone decides). A photo this screen didn't draw keeps its turn after the ones just ordered. The screen never shows an order that was not saved.
+    // taken off on purpose, one or several: a library photo is not offered again, and the line about what was brought no longer holds
+    const tookOff = (cid, ms) => { const L = ms.map(m => m.file_name).filter(Boolean); if (L.length && comps.some(x => x.id === cid && x.sale_id)) cmpOffSet(cid, cmpOff(cid).concat(L)); if (CMP_BRING[cid] && !CMP_RUN[cid]) delete CMP_BRING[cid]; };
     const removePhoto = async (cid, mid, b) => { if (CMP_ORD_BUSY) return; CMP_ORD_BUSY = true;
       try { const m = (photos[cid] || []).find(x => x.id === mid); if (b) atBtn(b, 'Removing...', 'busy');
-        try { await must(sb.from('appraisal_media').delete().eq('id', mid)); } catch (e) { return fail(b, e, 'Not removed'); }
-        try { if (m) await sb.storage.from(AMB).remove([m.path]); } catch (_) { }
+        try { const { error } = await sb.from('appraisal_media').delete().eq('id', mid); if (error) throw error; }
+        catch (e) {   // only the answer may have been lost: removed after all, unless it is still there or that can't be read
+          let still = true; if (netErr(e)) try { const { data, error } = await sb.from('appraisal_media').select('id').eq('id', mid); still = !!error || !data || data.length > 0; } catch (_) { }
+          if (still) return fail(b, e, 'Not removed'); }
+        await unfile(m ? [m.path] : []); tookOff(cid, m ? [m] : []);
         await again('cmpPh-' + cid, 'Photo removed.', 'ok');
       } finally { CMP_ORD_BUSY = false; } };
-    // one request to the database, with no pop-up of its own: the move says in one place what happened
-    const quiet = async q => { const { data, error } = await q; if (error) throw error; return data; };
-    // every write is waited for, also after one has failed, so nothing is still on its way when the screen is drawn again
-    const allDone = async list => { const rs = await Promise.allSettled(list), bad = rs.find(r => r.status === 'rejected'); if (bad) throw bad.reason || new Error('Not saved'); };
+    // the files of photos taken off a comparable, and any copy on this phone whose answer was lost (080: it must not send itself again)
+    const unfile = async paths => { if (!paths.length) return; try { await sb.storage.from(AMB).remove(cmpFiles(paths)); } catch (_) { } for (const x of [...RQ.items.values()]) if (paths.includes(x.path)) await rqForget(x); };
+    // one all-or-nothing call, quietly (the page says in one place what happened)
+    const oneCall = async (fn, cid, ids) => { try { const { data, error } = await bgRpc(fn, { p_appraisal: rec.id, p_comp: cid, p_ids: ids }); return error || !data ? { bad: error || new Error('no answer') } : { data }; } catch (e) { return { bad: e }; } };
     const sayAt = (cid, msg) => { const at = document.getElementById('cmpPh-' + cid); if (at) atBtn(at, msg, 'err'); else toast(msg, 'err'); };
+    const CMP_SAVED = 'Saved. The first photo is the one in print.';
+    // answers why it wasn't saved (said by the photos too), or nothing when it was
+    const saveOrder = async (cid, ids, how) => { if (CMP_ORD_BUSY) return; CMP_ORD_BUSY = true; const box = document.getElementById('cmpOrd-' + cid), tell = m => { sayAt(cid, m); return m; };
+      try {
+        const { bad } = await oneCall('agent_appraisal_photo_order', cid, ids);
+        if (!bad) { await again('cmpPh-' + cid, CMP_SAVED, 'ok'); DRAGORD.refocus(document.getElementById('cmpOrd-' + cid), how); return; }
+        // not saved, or saved and only its answer lost: draw what the database holds, and say which
+        const drew = await again(null, null, null, { stay: true }); if (!here()) return;
+        if (!drew) {
+          // the database could not be read either (no signal), or a newer redraw is on its way: put this comparable's photos back as they
+          // were drawn, so the screen never shows the order that was not saved
+          const g = document.getElementById('cmpOrd-' + cid); if (g && g === box) { g.outerHTML = ordGrid(cid, photos[cid] || []); wireOrd(document.getElementById('cmpOrd-' + cid)); }
+          return tell('That move may not have saved. Check you have signal, then open this page again to see the photos as they are saved.');
+        }
+        const g = document.getElementById('cmpOrd-' + cid), now = g ? Array.from(g.querySelectorAll('[data-ord]')).map(x => x.dataset.ord).filter(x => ids.includes(x)) : [];
+        if (netErr(bad) && now.join() === ids.join()) atBtn(document.getElementById('cmpPh-' + cid), CMP_SAVED, 'ok');
+        else return tell(netErr(bad) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((bad && bad.message) || 'try again.'));
+      } finally { CMP_ORD_BUSY = false; } };
+    // 080: several of a comparable's photos at once (Select): to the front, in the order they are in now, or off this comparable for good
+    const pickDo = { front: async (cid, ids, pk) => { const L = (photos[cid] || []).map(m => m.id); if (CMP_ORD_BUSY) return; pk.busy(true); const why = await saveOrder(cid, ids.concat(L.filter(x => !ids.includes(x)))); pk.busy(false); if (why) pk.err(why); else pk.stop(); },
+      remove: async (cid, ids, pk) => { const n = cmpPlural(ids.length); if (CMP_ORD_BUSY || !window.confirm(`Remove ${n} from this comparable? ${ids.length === 1 ? 'It' : 'They'} can't be brought back.`)) return; CMP_ORD_BUSY = true; pk.busy(true);
+        const off = (photos[cid] || []).filter(m => ids.includes(m.id)), files = off.map(m => m.path);
+        try { const { data, bad } = await oneCall('agent_appraisal_photos_remove', cid, ids); pk.busy(false);
+          if (bad) { if (netErr(bad)) await again(null, null, null, { stay: true }); if (!here()) return;
+            // done after all, and only the answer was lost
+            if (!pk.ids().length) { pk.stop(); await unfile(files); tookOff(cid, off); return atBtn(document.getElementById('cmpPh-' + cid), n + ' removed.', 'ok'); }
+            return pk.err(netErr(bad) ? 'Not removed. Check you have signal, then try again.' : 'Not removed: ' + ((bad && bad.message) || 'try again.')); }
+          pk.stop(); await unfile(data.paths || []); tookOff(cid, off); await again('cmpPh-' + cid, n + ' removed.', 'ok');
+        } finally { CMP_ORD_BUSY = false; pk.busy(false); } } };
     const wireOrd = box => { if (ro || !box) return; const cid = box.id.replace(/^cmpOrd-/, '');
-      DRAGORD.wireTiles(box, { ro, busy: () => CMP_ORD_BUSY,
-        onOrder: async (ids, how) => { if (CMP_ORD_BUSY) return; CMP_ORD_BUSY = true; const was = (photos[cid] || []).map(m => m.id); let wrote = false, placed = false, err = null;
-          try {
-            try {
-              // the comparable's photos as the database holds them now. One this screen did not draw (its picture would not open, it was added
-              // in another tab, it is still arriving from the Sales library) keeps its turn after the ones just ordered, so no two share a place
-              const rows = (await quiet(sb.from('appraisal_media').select('id,position,cover,created_at').eq('comp_id', cid))) || [];
-              const next = ids.filter(x => rows.some(r => r.id === x)).concat(rows.filter(r => !ids.includes(r.id)).sort(cmpMediaSort).map(r => r.id));
-              // the places first, the old print mark last: if the signal drops part way, the photo in print is still the one it was
-              wrote = true; await allDone(next.map((mid, k) => quiet(sb.from('appraisal_media').update({ position: k + 1 }).eq('id', mid)))); placed = true;
-              if (rows.some(r => r.cover)) await quiet(sb.from('appraisal_media').update({ cover: false }).eq('comp_id', cid).eq('cover', true));
-            } catch (e) { err = e || new Error('Not saved'); }
-            if (!err) { await again('cmpPh-' + cid, 'Saved. The first photo is the one in print.', 'ok'); DRAGORD.refocus(document.getElementById('cmpOrd-' + cid), how); return; }
-            // not saved, or saved only in part: draw what the database really holds, and say which
-            const drew = await again(null, null, null, { stay: true }); if (!here()) return;
-            if (!drew) {
-              // the database could not be read either (no signal), or a newer redraw is on its way: put this comparable's photos back as they
-              // were drawn, so the screen never shows the order that was not saved
-              const g = document.getElementById('cmpOrd-' + cid); if (g && g === box) { g.outerHTML = ordGrid(cid, photos[cid] || []); wireOrd(document.getElementById('cmpOrd-' + cid)); }
-              return sayAt(cid, wrote ? 'That move may not have saved. Check you have signal, then open this page again to see the photos as they are saved.' : 'Not saved. Check you have signal, then try again.');
-            }
-            const g = document.getElementById('cmpOrd-' + cid), now = g ? Array.from(g.querySelectorAll('[data-ord]')).map(x => x.dataset.ord) : [], part = placed || (wrote && now.join('|') !== was.join('|'));
-            sayAt(cid, part ? 'Only part of that move was saved. The photos are shown as they are saved now: check the order, then move them again.' : netErr(err) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((err && err.message) || 'try again.'));
-          } finally { CMP_ORD_BUSY = false; } },
-        onRemove: mid => removePhoto(cid, mid, box.querySelector('[data-ord-rm="' + CSS.escape(mid) + '"]')) }); };
-    $$('.cmp-ord').forEach(wireOrd);
+      DRAGORD.wireTiles(box, { ro, busy: () => CMP_ORD_BUSY, onOrder: (ids, how) => saveOrder(cid, ids, how),
+        onRemove: mid => removePhoto(cid, mid, box.querySelector('[data-ord-rm="' + CSS.escape(mid) + '"]')) });
+      if (!CMP_PK.has(cid)) CMP_PK.set(cid, DRAGORD.picker({ name: 'cmp-' + cid, actions: () => [{ key: 'front', label: 'Move to the front', primary: true }, { key: 'remove', label: 'Remove', danger: true }], onAct: (k, ids, pk) => CMP_PKDO && CMP_PKDO[k](cid, ids, pk) }));
+      CMP_PK.get(cid).mount(box.closest('[data-cmp]'), $('#cmpSelBar')); };
+    CMP_PKDO = pickDo; $$('.cmp-ord').forEach(wireOrd);
     // photos from the download folder, matched by file name
     let dropped = [];
     const drawDrop = () => { const box = $('#cmpFolderList'); if (!dropped.length) { box.innerHTML = ''; return; }
@@ -16627,9 +17879,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="toolbar"><button class="btn primary" type="button" id="cmpFolderFile">File these photos</button></div>`;
       $$('[data-drop]').forEach(s => s.addEventListener('change', () => { dropped[+s.dataset.drop].cid = s.value; dropped[+s.dataset.drop].auto = false; }));
       $('#cmpFolderFile').addEventListener('click', async e => { const b = e.currentTarget, todo = dropped.filter(d => d.cid), skip = dropped.length - todo.length; if (!todo.length) return atBtn(b, 'Choose a comparable for each photo first.', 'err');
-        b.disabled = true; atBtn(b, 'Filing ' + todo.length + ' photo' + (todo.length === 1 ? '' : 's') + '...', 'busy'); let n = 0; const why = [];
-        for (const cid of Array.from(new Set(todo.map(d => d.cid)))) { const r = await upload(cid, todo.filter(d => d.cid === cid).map(d => d.f), 'folder'); n += r.n; why.push(...r.why); }
-        dropped = []; again('cmpFolderPick', 'Filed ' + n + ' photo' + (n === 1 ? '' : 's') + '.' + (skip ? ' ' + skip + ' left out: no comparable chosen.' : '') + (why.length ? ' Not filed: ' + why.join('; ') + '.' : ''), why.length ? 'err' : 'ok'); }); };
+        b.disabled = true; atBtn(b, 'Filing ' + todo.length + ' photo' + (todo.length === 1 ? '' : 's') + '...', 'busy'); let n = 0, wait = 0; const why = [];
+        for (const cid of Array.from(new Set(todo.map(d => d.cid)))) { const r = await upload(cid, todo.filter(d => d.cid === cid).map(d => d.f), 'folder'); n += r.n; wait += r.waiting; why.push(...r.why); }
+        const msg = ((n || !wait ? 'Filed ' + n + ' photo' + (n === 1 ? '' : 's') + '.' : '') + keptWords(wait) + (skip ? ' ' + skip + ' left out: no comparable chosen.' : '') + (why.length ? ' Not filed: ' + why.join('; ') + '.' : '')).trim(), kind = why.length ? 'err' : 'ok';
+        dropped = []; if (!here()) return; if (wait && !n) { drawDrop(); $('#cmpFolder').value = ''; return atBtn($('#cmpFolderPick'), msg, kind); }
+        again('cmpFolderPick', msg, kind, { stay: true }); }); };
     const take = files => { Array.from(files || []).forEach(f => { const cid = APPR.matchPhoto(f.name, comps); dropped.push({ f, cid, auto: !!cid }); }); drawDrop(); };
     $('#cmpFolder').addEventListener('change', e => take(e.target.files));
     const dz = $('#cmpDrop'); dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('on'); }); dz.addEventListener('dragleave', () => dz.classList.remove('on'));
@@ -16659,7 +17913,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-grp-rm]').forEach(b => b.addEventListener('click', async () => { const g = b.dataset.grpRm;
       try { await must(sb.from('suburb_groups').delete().eq('id', g)); } catch (er) { return fail(b, er, 'Not removed'); }
       again('grpAdd', 'Removed from your suburb groups.', 'ok'); }));
-    if (CMP_EDIT && $('#cmpEditor')) { const f = $('#cfAddr'); if (f) f.focus({ preventScroll: true }); $('#cmpEditor').scrollIntoView({ block: 'nearest' }); }
+    if (CMP_EDIT && $('#cmpEditor')) { const f = $('#cfAddr'); if (f) f.focus({ preventScroll: true }); $('#cmpEditor').scrollIntoView({ block: 'nearest' }); cmpTypedBack(typed); }
   }
 
   /* ───────── The directory: Lawyers and Agents, part 1 (onboarding/DIRECTORY-PLAN.md) ─────────
@@ -17173,6 +18427,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="card tight sl-where">${s.property_id ? `<p class="small" style="margin:0" id="slProp">On your property file: ${plink('properties/' + s.property_id, esc(s.property_address || 'open it'), 'btn link')}</p>` : '<p class="small" style="margin:0" id="slProp">Not on your property file.</p>'}
         ${(s.comps || []).length ? `<p class="small" style="margin:6px 0 0" id="slComps">A comparable on ${s.comps.map(c => plink('appraisals/' + c.appraisal_id + '/comps', esc(c.address || 'an appraisal') + (c.status === 'sent' ? ' (sent: its copy keeps the figures it was sent with)' : ''), 'btn link')).join(', ')}.</p>` : ''}</div>
       ${figsHTML}
+      <h2>How it was advertised</h2>
+      <div class="card tight" id="slAd">${String(s.ad_text || '').trim() ? `<p class="small sl-adtext" id="slAdText">${esc(s.ad_text)}</p>` : `<p class="small" id="slAdNone" style="margin:0">${cor.ad_text ? 'You cleared it.' : 'No advert read yet.'}</p>`}
+        <p class="small" id="slAdSrc" style="margin:6px 0 0">${cor.ad_text ? 'Your correction' + (cor.ad_text.at ? ', ' + esc(slShort(cor.ad_text.at)) : '') + ': this sale only.' : String(s.ad_text || '').trim() ? esc(srcStr('ad_text')) + '.' : ''} It is copied onto a comparable when you pick this sale.</p>
+        <details class="sl-adedit" id="slAdEdit"><summary>${String(s.ad_text || '').trim() ? 'Correct it' : 'Type it in'}</summary><label class="f" for="slAdIn">The listing's own words</label><textarea id="slAdIn" rows="6" maxlength="8000" data-nodirty>${esc(s.ad_text || '')}</textarea>
+          <div class="toolbar"><button class="btn primary" type="button" id="slAdSave">Save the advert</button>${cor.ad_text ? '<button class="btn link" type="button" data-sl-undo="ad_text" id="slUndo-ad_text">Use the original again</button>' : ''}</div></details></div>
       <h2>On appraisals</h2>
       ${s.from_comps ? `<div class="card tight" id="slFromComp"><p class="small" style="margin:0 0 6px">Filed from a comparable on one of your appraisals, not from REINZ, so it isn't counted in the past year's sales unless you say. When REINZ's own record of it comes in, it counts like any other sale.</p>
         <label class="choice cb"><input type="checkbox" id="slPast" data-nodirty${s.past_year_in ? ' checked' : ''}><span class="mark"></span><span><span class="ct">${canPub ? 'Make it public and count it in the past year\'s sales' : 'Count it in the past year\'s sales'}</span>${canPub ? '<span class="cd" id="slPastPub"><b>The public will see this.</b> Its address, sold date and price go on the Dunedin Sales Report, for anyone who signs up. People who get your sale texts for that suburb may be texted about it.</span>' : ''}</span></label><span class="small" id="slPastNote" role="status"></span></div>` : ''}
@@ -17210,6 +18469,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           return atBtn(es, (done ? done + ' saved. ' : '') + SL_LABEL[k] + ' not saved' + (netErr(r.error) ? '. Check you have signal, then try again.' : ': ' + ((r.error && r.error.message) || 'try again.')), 'err'); }
         i.dataset.was = v; done++; last = k; }
       dhNudge(); SL_EDIT = null; again(['slPen', done === 1 ? 'Saved. Your ' + SL_LABEL[last].toLowerCase() + ' shows wherever this sale appears.' : 'Saved ' + done + ' corrections. They show wherever this sale appears.', 'ok']); });
+    const as_ = $('#slAdSave'); if (as_) as_.addEventListener('click', async () => { const v = $('#slAdIn').value.trim(); if (v === String(s.ad_text || '').trim()) return atBtn(as_, 'Nothing changed, so nothing to save.', 'err');
+      as_.disabled = true; atBtn(as_, 'Saving...', 'busy'); let r; try { r = await sb.rpc('agent_sale_correct', { p_id: id, p_field: 'ad_text', p_value: v, p_note: '' }); } catch (e) { r = { error: e }; } as_.disabled = false;
+      if (r.error || !r.data) return fail(as_, r.error); dhNudge(); again(['slPen', 'Saved. A comparable already picked keeps the advert it has.', 'ok']); });
     $$('[data-sl-undo]').forEach(b => b.addEventListener('click', async () => { const k = b.dataset.slUndo; b.disabled = true; atBtn(b, 'Saving...', 'busy');
       const { data, error } = await sb.rpc('agent_sale_correct', { p_id: id, p_field: k, p_value: null, p_note: '' }); b.disabled = false;
       if (error || !data) return fail(b, error); dhNudge(); again(['slPen', 'Back to the library\'s own value. Your correction is kept on record.', 'ok']); }));
@@ -17273,6 +18535,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
             <span class="small" id="mktOutNote-${id}" role="status"></span>` : ''}</div></li>`; }).join('')}</ul></div>`;
   }
   let MKT_PREVIEW_TURN = 0;   // 064: counts the preview's redraws after a "Leave out" switch, so only the newest answer draws
+  // Needs you: the newest Dunedin month ended more than six weeks ago. Null when it has not, or when no Dunedin month is stored at all
+  const MKT_BEHIND_DAYS = 42;
+  function mktNeeds(months, today) {
+    const last = (months || []).filter(m => m && /^dunedin( city)?$/i.test(String(m.area || '').trim()) && /^\d{4}-\d{2}/.test(String(m.month || ''))).map(m => String(m.month).slice(0, 7)).sort().pop(); if (!last) return null;
+    const [y, m] = last.split('-').map(Number), end = Date.UTC(y, m, 0), now_ = Date.parse(today + 'T00:00:00Z'); if (!(now_ - end > MKT_BEHIND_DAYS * 864e5)) return null;
+    return { what: 'The Dunedin market figures stop at ' + MKT.monthName(last + '-01'), where: 'Market figures', sub: 'Newer ones from REINZ haven\'t come in. Ask for a Sales library update from a computer: it brings them too.', marketBehind: last, go: () => PORTAL ? portalNav('appraisals/market') : null };
+  }
   async function viewMarketFigures(keep) {
     header('Market figures', '', 0); actions(false); document.body.classList.remove('apv-present');
     if (!keep) main().innerHTML = '<div class="loading">Loading...</div>';
@@ -17335,15 +18604,6 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const AB_CLIP_NO = 'Choose a short clip of up to 12 seconds, or use a photo.';
   const AB_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'], AB_VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
   const AB_PART_WORDS = { heard: 'What I heard from you', ad: 'the advertisement', buyers: 'the ideal buyers' };
-  // a photo made ready for the web: longest side about 1,920 px, compressed, with a warning if the original is small
-  async function abPhotoReady(file) {
-    try {
-      const bmp = await createImageBitmap(file), long = Math.max(bmp.width, bmp.height), k = Math.min(1, 1920 / long);
-      const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
-      return blob ? { blob, w: c.width, h: c.height, small: long < 1200 } : null;
-    } catch (_) { return null; }
-  }
   // a video's still frame (for paper and for reduced motion), from where it starts; null if this browser can't read the video
   function abStill(file, at) {
     return new Promise(res => {
@@ -17353,12 +18613,37 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       v.muted = true; v.playsInline = true; v.preload = 'auto';
       v.onloadedmetadata = () => { meta = { w: v.videoWidth, h: v.videoHeight, d: isFinite(v.duration) ? v.duration : null };
         const s = Math.max(0, +at || 0), end = isFinite(v.duration) ? Math.max(0, v.duration - 0.05) : s; try { v.currentTime = Math.min(s, end) || 0.01; } catch (_) { fin({ meta }); } };
-      v.onseeked = () => { try { const w = v.videoWidth, h = v.videoHeight; if (!w || !h) return fin({ meta }); const k = Math.min(1, 1920 / Math.max(w, h)), c = document.createElement('canvas');
-        c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); c.toBlob(b => fin({ meta, blob: b || null }), 'image/jpeg', 0.85); } catch (_) { fin({ meta }); } };
+      v.onseeked = async () => { const w = v.videoWidth, h = v.videoHeight; if (!w || !h) return fin({ meta }); const blob = await rqFrame(v, w, h); fin(blob ? { meta, blob } : { meta }); };
       v.onerror = () => fin(null); v.src = u;
     });
   }
-  // the Sections screen now drawn: here (it is still the one shown), going (a header or introduction is going up or coming off), settle (waits
+  // 080: the mockup's key details as ticked (as Tim left each; the first time, as the profile has it ticked, the room wording always on), and
+  // a set-up made into what their page reads: the Sections screen and "Use on the mockup" (the property file) both save through these
+  const abFactOn = (S, facts) => k => k in (S.home.facts || {}) ? !!S.home.facts[k] : (k === 'rooms' || !!((facts || []).find(x => x.key === k) || {}).ticked);
+  const abRooms = async pid => ((await must(sb.from('property_rooms').select('id,base,label,position,tim_class,archived_at').eq('property_id', pid))) || []).map(r => ({ base: r.base, tim_class: r.tim_class || '', position: r.position, archived: !!r.archived_at }));
+  function abWrite(rec, S) {
+    const ranges = ((rec.fields || {}).ranges || []).map(r => ({ key: r.key, option: r.option, low: r.low, high: r.high })), ready = !APPR.checkSetup(S, ranges);
+    const w = ready ? APPR.writeStandard(S, ranges, { address: rec.address, preparedOn: rec.prepared_on, cat: { PACKAGES: typeof PACKAGES !== 'undefined' ? PACKAGES : {}, ITEMS: typeof ITEMS !== 'undefined' ? ITEMS : {}, CATALOGUE: typeof CATALOGUE !== 'undefined' ? CATALOGUE : [] } }) : null;
+    return { ready, bad: w ? APPR.sectionsProblem([w.sections, w.title]) : '', args: notes => ({ p_id: rec.id, p_setup: S, p_fields: w ? w.fields : null, p_sections: w ? w.sections : null, p_title: w ? w.title : null, p_prepared_for: null, p_private_notes: notes, p_status: null }) };
+  }
+  // photos ticked on the property file, onto an unsent appraisal's mockup: the draft as it is saved now, its photos and these, nothing else of
+  // Tim's changed. The database puts the list in the home's one order. Answers { n } (how many were not on it already) or { bad } (why not)
+  async function abAddPhotos(aid, ids) {
+    const no = e => ({ bad: netErr(e) ? 'Not added. Check you have signal, then try again.' : 'Not added: ' + ((e && e.message) || 'try again.') });
+    try {
+      const { data: d, error: e1 } = await sb.from('appraisal_views').select('*').eq('id', aid); if (e1) return no(e1); const rec = (d || [])[0];
+      if (!rec || !(rec.setup && rec.setup.v)) return { bad: 'That appraisal isn\'t there any more.' }; if (rec.status === 'sent') return { bad: 'That appraisal has been sent, and a sent copy never changes.' };
+      const S = JSON.parse(JSON.stringify(rec.setup)); S.home = Object.assign({ on: false, photos: [], facts: {}, ad: {} }, S.home || {}); if (!Array.isArray(S.home.photos)) S.home.photos = [];
+      const add = ids.filter(x => !S.home.photos.includes(x)); if (!add.length && S.home.on) return { n: 0 };
+      S.home.photos = S.home.photos.concat(add); S.home.on = true;
+      const facts = await profileLoad(rec.property_id), on = abFactOn(S, facts); let rooms = null; try { rooms = await abRooms(rec.property_id); } catch (_) { }
+      if (rooms && facts.length) S.home.details = APPR.homeFacts(facts, FVC.wording(rooms)).filter(x => on(x.key)).map(x => [x.label, x.value]);   // not read: the details stay as they were
+      const bad = APPR.checkSections(S), w = abWrite(rec, S); if (bad || w.bad) return { bad: 'Not added. This appraisal has something to put right first, on its Sections screen: ' + (bad || w.bad) };
+      const { data, error } = await sb.rpc('agent_appraisal_save', w.args(null)); return error || !data ? no(error) : { n: add.length };
+    } catch (e) { return no(e); }
+  }
+  let ABS_PK = null, ABS_ADD = null;   // 080: the mockup chooser's ticks (they outlive a redraw), and what its button does on the screen now drawn
+  // 082: the Sections screen now drawn: here (it is still the one shown), going (a header or introduction is going up or coming off), settle (waits
   // for a save on its way, a few seconds at most) and stop (asks, when a file is still going, as it stops when he leaves). For leaveOk
   let ABS_OPEN = null;
   const abSizeErr = e => /maximum allowed size|exceeded|too large|payload/i.test(String((e && e.message) || ''));
@@ -17368,10 +18653,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // still the address on screen: he may open another appraisal's Sections before this one has loaded, and it is loading too
     const mine = () => CUR === `appraisals/${tpl ? 'templates/' : ''}${id}/sections`; if (!mine()) return;
     header('Sections', '', 0); actions(false); document.body.classList.remove('apv-present');
-    if (!keep) main().innerHTML = '<div class="loading">Loading...</div>';
+    const nav = NAV_SEQ;   // another page opened while this one loads (another appraisal's Sections too): this one never draws under its address
+    if (!keep) { ABS_PK = null; ABS_ADD = null; } if (!keep) main().innerHTML = '<div class="loading">Loading...</div>';
     let rec = null; if (tpl) rec = await tplRec(id); else try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
     await siteReady();   // the contact switches, for the {{reach}} check on save
-    if (!mine() || (!keep && !$('#main .loading'))) return;
+    if (nav !== NAV_SEQ || !mine() || (!keep && !$('#main .loading'))) return;
     if (!rec) return viewPortalMissing();
     if (!(rec.setup && rec.setup.v)) {
       main().innerHTML = `<div class="view-pad" id="absHand"><span class="agent-flag af-plain">Only you see this</span><h1>Sections</h1><div class="card note tight"><p class="small" style="margin:0">This appraisal was loaded by hand, so its wording is its own. Change its figures on its own page.</p></div><div class="toolbar">${plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn primary')}</div></div>`;
@@ -17380,28 +18666,26 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const pid = !tpl && okId(rec.property_id) ? rec.property_id : null, sent = tpl ? !!rec.archived_at : rec.status === 'sent';
     let photos = [], facts = [], rooms = [], assets = [], nTicked = 0;
     if (pid) {
-      try { photos = ((await must(sb.from('property_documents').select('id,kind,path,bucket,room,caption,mime_type,archived_at,created_at').eq('property_id', pid))) || []).filter(d => d.kind === 'Photo' && !d.archived_at && /^image\//.test(d.mime_type || '') && okId(d.id)); } catch (_) { photos = []; }
+      try { photos = ((await must(sb.from('property_documents').select('id,kind,path,bucket,room,caption,title,mime_type,position,taken_at,archived_at,created_at').eq('property_id', pid))) || []).filter(d => d.kind === 'Photo' && !d.archived_at && /^image\//.test(d.mime_type || '') && okId(d.id)); } catch (_) { photos = []; }
       facts = await profileLoad(pid);
-      try { rooms = ((await must(sb.from('property_rooms').select('id,base,label,position,tim_class,archived_at').eq('property_id', pid))) || []).map(r => ({ base: r.base, tim_class: r.tim_class || '', position: r.position, archived: !!r.archived_at })); } catch (_) { rooms = []; }
+      try { rooms = await abRooms(pid); } catch (_) { rooms = []; }
     }
     if (!tpl) try { assets = ((await must(sb.from('appraisal_assets').select('*').eq('appraisal_id', rec.id))) || []).filter(a => okId(a.id)); } catch (_) { assets = []; }
     try { nTicked = ((await must(sb.from('tim_reviews').select('id').eq('ticked', true))) || []).length; } catch (_) { nTicked = 0; }
     const urls = assets.length ? await abAssetUrls(rec.id, assets.map(a => a.id)) : {};
-    const phUrls = photos.length ? await abHomePhotoUrls(pid, photos.map(d => d.id)) : {};
+    const phUrls = photos.length ? await abHomePhotoUrls(pid, photos.map(d => d.id), { thumbs: true }) : {};
     // 041: the header library (clips not archived, and the one this appraisal uses even if archived since), with their stills
     const libAll = (await hlList(true)) || [], lib = libAll.filter(c => !c.archived_at || c.id === ((rec.setup || {}).headerOpt || {}).clip);
     if (lib.length) Object.assign(urls, await hlClipUrls(lib.map(c => c.id)));
     const libDefault = (lib.find(c => c.is_default && !c.archived_at) || {}).id || '';
     let bdDoc = null; const bdFollow = tpl ? { ok: true } : await buyFollow(rec); if (pid && !sent) try { bdDoc = await buyRead1(pid); } catch (_) { }   // 085
-    if (!mine() || (!keep && !$('#main .loading'))) return;
+    if (nav !== NAV_SEQ || !mine() || (!keep && !$('#main .loading'))) return;
     if (keep && !$('#absPage')) return;
-    // the screen this drew, and whether it is still the one shown (another appraisal's Sections has the same boxes, so nothing here may read or
-    // save from them once he has left); live: the button there now, after a redraw
-    let page = null, gone = false, linksAt = Date.now(); const here = () => !gone && !!page && page.isConnected, live = b => (here() && b.id && document.getElementById(b.id)) || b;
+    let linksAt = Date.now();
     const S = JSON.parse(JSON.stringify(rec.setup));
-    let notes = null;   // his private notes as typed here (null until the screen is first read), so no redraw puts the saved ones back over them
     // the personal video kept as provider, id and hash (an older set-up's typed link is read once and not kept)
     { const pv0 = APPR.pvOf(S.pvideo); S.pvideo = pv0 ? Object.assign({ provider: pv0.provider, id: pv0.id }, pv0.hash ? { hash: pv0.hash } : {}) : null; }
+    let notes = null;   // his private notes as typed here (null until the screen is first read), so no redraw puts the saved ones back over them
     let pvTyped = null; const pvShown = () => pvTyped != null ? pvTyped : APPR.videoUrl(APPR.pvOf(S.pvideo));
     S.header = S.header === 'own' && !tpl ? 'own' : 'claude';
     S.headerOpt = Object.assign({ url: '', asset: '', clip: '', kind: 'image', credit: '', focus: { x: 50, y: 50 }, zoom: 1, bright: 1, speed: APPR.CLIP.speed }, S.headerOpt || {});
@@ -17414,8 +18698,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     S.buyers = Object.assign({ text: '', tags: [], ticked: false }, S.buyers || {}); S.reviews = Object.assign({ on: false }, S.reviews || {});
     const wording = FVC.wording(rooms);
     const offer = APPR.homeFacts(facts, wording);
-    // a key detail is ticked as Tim left it; the first time, as the profile has it ticked (the room wording always on)
-    const factOn = k => k in S.home.facts ? !!S.home.facts[k] : (k === 'rooms' || !!((facts || []).find(x => x.key === k) || {}).ticked);
+    const factOn = abFactOn(S, facts);
     const pending = {};   // what the AI flagged on its last draft for each part (problems and a private note), until the page is left
     const dis = sent ? ' disabled' : '';
     const header_ = asset => { const s = APPR.phaseB(Object.assign({}, S, { home: {}, heard: {}, buyers: {}, intro: {}, reviews: {} })).header; if (!s) return '';
@@ -17429,18 +18712,31 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // page asks APPR.sendAdProblem, the same rule). The hint says before what can't go in; when a save or a draft meets something
     // refused, a note at the box names it. Nothing is ever cut: the box keeps what is typed or drafted.
     const adHint = () => 'Can\'t go in the advertisement: a phone number, email, web link or your contact line, the words "as is", or fee or commission wording. The advertisement doesn\'t say how to reach you. End with a call to action, such as "' + APPR.adCta('today') + '" or "' + APPR.adCta('now') + '"';
-    let adNoteOn = null;   // null, 'save' or 'draft': why the note is up (it follows the box while Tim fixes the wording, and clears when it is right)
+    // null, 'open', 'save' or 'draft': why the note is up (it follows the box while Tim fixes the wording, and clears when it is right).
+    // 'open': wording already held that can't go in is named as soon as the page is first shown, not only after a save
+    let adNoteOn = APPR.adRefusals(S.home.ad.title, S.home.ad.body).length ? 'open' : null;
     const adNoteHTML = () => { if (!adNoteOn || sent) return ''; const r = APPR.adRefusals(S.home.ad.title, S.home.ad.body); if (!r.length) return '';
-      return r.map(x => `<p class="small">${esc(x.text)}</p>`).join('') + `<p class="small">Nothing was cut: ${adNoteOn === 'draft' ? 'the draft' : 'your wording'} is still in the box. Change it, then save.</p>`; };
+      return r.map(x => `<p class="small">${esc(x.text)}</p>`).join('') + `<p class="small">${adNoteOn === 'open' ? '' : `Nothing was cut: ${adNoteOn === 'draft' ? 'the draft' : 'your wording'} is still in the box. `}Change it, then save.</p>`; };
     const refreshAdNote = scroll => { const n = $('#absAdNote'); if (!n) return; n.innerHTML = adNoteHTML();
       if (scroll && n.firstChild) { const rc = n.getBoundingClientRect(); if (rc.top < 70 || rc.bottom > window.innerHeight) n.scrollIntoView({ block: 'center' }); } };
-    const byRoom = {}; photos.slice().sort((a, b) => (a.created_at < b.created_at ? -1 : 1)).forEach(d => { (byRoom[d.room || 'Other photos'] ||= []).push(d); });
-    const chosen = () => S.home.photos.filter(x => photos.some(d => d.id === x));
+    // 080: HO, every photo of the home in its one order; the mockup's photos follow it (a sent one shows the order it was sent with). Moving
+    // one here moves it for the whole home, saved with Save. A list chosen before the home had an order is the order
+    let HO = homePhotos(photos).map(d => d.id), hoMoved = false, hoFirst = false;   // hoFirst: the mockup's main photo was changed here
+    const chosen = () => { const L = S.home.photos.filter(x => HO.includes(x)); return sent ? L : HO.filter(x => L.includes(x)); };
+    { const L = S.home.photos.filter(x => HO.includes(x)); if (!sent && L.length > 1 && !photos.some(d => d.position) && L.join() !== chosen().join()) { HO = homeOrderWith(HO, L); hoMoved = 'list'; } }
+    const hoMove = (ids, how) => { const was = chosen(); HO = homeOrderWith(HO, ids, how); if (ids[0] && ids[0] !== was[0]) { HO = homeOrderWith(HO, ids, { by: 'first', id: ids[0] }); hoFirst = true; } hoMoved = true; };   // the mockup's first is the home's main photo
+    // the list as saved: in the home's order, then any that is no longer on the property file, so nothing Tim chose is dropped
+    const inOrder = () => { S.home.photos = chosen().concat(S.home.photos.filter(x => !HO.includes(x))); };
+    // the viewer's links are made new each time (this screen may have been open for hours); without signal, the ones it has
+    const phLook = async (ids, id, opener) => { if (!window.LBX) return; const u = Object.assign({}, phUrls, await abHomePhotoUrls(pid, ids)), L = ids.filter(x => u[x]), at = L.indexOf(id); if (at < 0 || !here()) return; LBX.open({ items: L.map(x => { const d = photos.find(p => p.id === x) || {}; return { src: u[x].url, alt: photoName(d) || d.room || 'Photo', caption: [photoName(d), d.room].filter(Boolean).join(' · ') }; }), start: at, label: 'This home\'s photos', opener }); };
     // the header's preview and its controls (redrawn on their own when the library link changes, so nothing else is redrawn mid-click)
     const previewHTML = hp => `${hp ? `<p class="small" style="margin:10px 0 4px">Drag on the picture to choose what stays in view.</p><div class="abs-frame" id="absFrame">${hp}</div>
           <div class="row2"><div><label class="f" for="absZoom">Zoom</label><input type="range" id="absZoom" min="1" max="3" step="0.05" value="${esc(S.headerOpt.zoom)}"${dis}></div><div><label class="f" for="absBright">Brightness</label><input type="range" id="absBright" min="0.5" max="1.5" step="0.05" value="${esc(S.headerOpt.bright)}"${dis}></div></div>
           ${S.header === 'own' ? `<label class="f" for="absCredit">Credit line <span class="opt">(optional)</span></label><input type="text" id="absCredit" maxlength="120" value="${esc(S.headerOpt.credit || '')}"${dis}>` : ''}
           ${(S.header === 'own' ? S.headerOpt.kind === 'video' : !!S.headerOpt.clip || APPR.VIDEO_URL.test(S.headerOpt.url || '')) ? `<p class="small" id="absPlayNote" style="margin:8px 0 0">It plays muted, at its own speed, as supplied, on a loop. A clip over ${esc(Math.round(APPR.CLIP.bulky / 1048576))} MB plays only its first ${esc(APPR.CLIP.trim)} seconds, so it loads quickly. Paper copies, and anyone who has reduced motion turned on, see the still frame.</p>` : ''}` : ''}`;
+    // page: this screen as last drawn. here: it is still the one being looked at. live: a button as it is now, when a redraw has replaced it
+    // gone: he has said yes to leaving, so nothing more is put on from here
+    let page = null, gone = false; const here = () => !gone && !!page && page.isConnected, live = b => (here() && b.id && document.getElementById(b.id)) || b;
     // 085: the plan made in buyer development, used in place of the summary and tags below it. The tick stays his: switching clears it
     const absPlanHTML = () => { if (!pid) return ''; const on = !!S.buyers.plan, has = on || (!sent && BUYD.hasPlan(bdDoc)), pv = on && S.buyers.copy ? APPR.planPreview(S.buyers.copy) : '';
       return `${has ? `<div class="choices"><label class="choice cb"><input type="checkbox" id="absBuyPlan"${on ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Use buyer development</span><span class="cd">The buyers you chose, how they'd use the home, the summary and your shared vision.${sent ? '' : ' It follows any change you make there until you send it.'}</span></span></label></div>` : ''}
@@ -17449,7 +18745,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const absPlanRead = async () => { try { bdDoc = await buyRead1(pid); const r = buyRead(pid); if (r && BUYD.pending(r) && r.server) bdDoc = BUYD.doc(r); } catch (_) { } };
     const draw = () => {
       const hA = assetOf('header'), iA = assetOf('intro'), hp = header_();
-      main().innerHTML = `<div class="view-pad abs${tpl ? ' abs-tpl' : ''}" id="absPage"><span class="agent-flag af-plain">Only you see this</span><h1>${tpl ? 'Template sections' : 'Sections'}</h1>
+      main().innerHTML = `<div class="view-pad abs${tpl ? ' abs-tpl' : ''}" id="absPage" data-aid="${esc(rec.id)}"><span class="agent-flag af-plain">Only you see this</span><h1>${tpl ? 'Template sections' : 'Sections'}</h1>
       <p class="lede" translate="no">${esc(tpl ? rec.name : rec.address || rec.title || '')}</p>
       <p class="small">${tpl ? 'What every appraisal from this template starts with. The photos, the advertisement, the lines you heard and the ideal buyers belong to each appraisal, so they are chosen there.' : 'Each section shows on their appraisal only once it has something in it: a photo or video chosen, or a line you have ticked. Nothing here is sent to anyone.'}</p>
       ${sent ? `<div class="card warnc tight"><p class="small" style="margin:0">${tpl ? 'This template is archived, so it can\'t be changed. Restore it on Templates to change it.' : 'This appraisal has been sent, so it can\'t be changed. A sent copy never changes.'}</p></div>` : ''}
@@ -17481,9 +18777,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h2 id="absHomeH">Their home as a mockup listing</h2>
       <div class="card tight" id="absHome"><div class="choices"><label class="choice cb"><input type="checkbox" id="absHomeOn"${S.home.on ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Show the mockup listing</span><span class="cd">Labelled on their page as a mockup, not live. It shows once it has a photo or a ticked advertisement.</span></span></label></div>
         ${tpl ? '</div>' : `
-        <h3>Photos</h3>${photos.length ? Object.keys(byRoom).map(rm => `<p class="small" style="margin:10px 0 4px"><strong>${esc(rm)}</strong></p><div class="abs-ph">${byRoom[rm].map(d => `<figure class="${S.home.photos.includes(d.id) ? 'on' : ''}">${phUrls[d.id] ? `<img src="${esc(phUrls[d.id].url)}" alt="${esc(rm)}">` : ''}<figcaption>${esc(d.caption || '')}</figcaption><label class="choice cb"><input type="checkbox" data-abp="${esc(d.id)}"${S.home.photos.includes(d.id) ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Use</span></span></label></figure>`).join('')}</div>`).join('')
-          : '<p class="small" style="margin:0">No photos on the property file yet. Photos taken at the first visit, filed by room, appear here.</p>'}
-        ${chosen().length ? `<p class="small" style="margin:12px 0 4px">In this order, the first is the main photo.${sent ? '' : ' Drag a photo to move it (on a phone, press and hold it first), or use the arrows.'}</p>${DRAGORD.tilesHTML(chosen().map((x, i) => { const d = photos.find(p => p.id === x) || {}, nm = [d.room, d.caption].filter(Boolean).join(', '); return { id: x, src: phUrls[x] ? phUrls[x].url : '', alt: nm || 'Photo ' + (i + 1), caption: nm, who: nm || 'photo ' + (i + 1) }; }),
+        <h3>Photos</h3>${!photos.length ? '<p class="small" style="margin:0">No photos on the property file yet. Photos taken at the first visit, filed by room, appear here.</p>' : sent ? ''
+          : `<p class="small" style="margin:0 0 4px">Tick photos, then add them. Ones on the mockup already carry a green label: take one off with its x, further down.</p><div id="absPhotos">${photoRoomsHTML(HO.map(x => photos.find(d => d.id === x)), { id: 'absG', ro: true, sel: 'abs', picking: true, see: 'Open' }, d => { const on = S.home.photos.includes(d.id);
+            return { src: pvSrc(phUrls[d.id]), nosel: on, tags: on ? [{ t: 'On the mockup', ok: 1 }] : [] }; })}</div>`}
+        ${chosen().length ? `<p class="small" style="margin:14px 0 4px"><strong>On the mockup.</strong> In this order, the first is the main photo.${sent ? '' : ' Drag a photo to move it (on a phone, press and hold it first), or use the arrows. It is the one order for this home, so it moves everywhere once you save.'}</p>${DRAGORD.tilesHTML(chosen().map((x, i) => { const d = photos.find(p => p.id === x) || {}, nm = [d.room, d.caption].filter(Boolean).join(', '); return { id: x, src: pvSrc(phUrls[x]), alt: nm || 'Photo ' + (i + 1), caption: nm, who: nm || 'photo ' + (i + 1) }; }),
           { id: 'absOrder', label: 'The chosen photos, in order', ro: sent, rm: 'Remove from the mockup', first: { tag: 'Main', more: ' photo', title: 'Main photo', btn: 'Main', make: 'Make main photo' } })}` : ''}
         <h3>Key details</h3><p class="small" style="margin:0 0 6px">From the property profile. The rooms read as you called each room at the first visit. Never the owners or anything from Relab.</p>
         ${offer.length ? `<div class="choices">${offer.map(x => `<label class="choice cb"><input type="checkbox" data-abf="${esc(x.key)}"${factOn(x.key) ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">${esc(x.label)}</span><span class="cd">${esc(x.value)}</span></span></label>`).join('')}</div>` : '<p class="small" style="margin:0">No facts on the profile yet.</p>'}
@@ -17511,12 +18808,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       </div></div>
       ${sent ? '' : `<div class="toolbar"><button class="btn primary" type="button" id="absSave">${tpl ? 'Save the template' : 'Save and write the appraisal'}</button></div>`}
       <div class="toolbar no-print">${tpl ? plink(`appraisals/templates/${rec.id}`, 'Template set-up', 'btn ghost') + plink('appraisals/templates', 'All templates', 'btn ghost')
-        : plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn ghost') + plink(`appraisals/${rec.id}/setup`, 'Set-up', 'btn ghost') + plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}</div></div>`;
+        : plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn ghost') + plink(`appraisals/${rec.id}/setup`, 'Set-up', 'btn ghost') + plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}</div><div id="absSelBar"></div></div>`;
       page = $('#absPage'); ABS_OPEN = VIEW; wire(); Object.keys(busy).forEach(r => tell(r, busy[r], 'busy'));
     };
     // what is on screen, into S (before any redraw and before saving)
     const read = () => {
-      if (!here() || sent) return;
+      if (!here() || sent) return;   // only ever this screen: another appraisal's Sections has the same boxes
       const v = q => { const e = $(q); return e ? e.value : null; };
       const r = $('input[name="absHeader"]:checked'); if (r) S.header = r.value;
       { const c = $('input[name="absClip"]:checked'); if (c) { S.headerOpt.clip = c.value; S.headerOpt.url = ''; } }   // 041: a library clip replaces a typed link
@@ -17555,21 +18852,29 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       }
       const bad = APPR.checkSections(S); if (bad) { if (APPR.adRefusals(S.home.ad.title, S.home.ad.body).length) { adNoteOn = 'save'; refreshAdNote(true); } atBtn(btn, bad, 'err'); return false; }
       if (pvTyped && !APPR.videoEmbed(pvTyped)) { atBtn(btn, 'The video link must be a YouTube or Vimeo video (youtube.com, youtu.be or vimeo.com), starting https://. Fix it or clear it, then save.', 'err'); return false; }
-      S.home.details =offer.filter(x => factOn(x.key)).map(x => [x.label, x.value]);
-      const ranges = ((rec.fields || {}).ranges || []).map(r => ({ key: r.key, option: r.option, low: r.low, high: r.high }));
-      const ready = !APPR.checkSetup(S, ranges);
-      const w = ready ? APPR.writeStandard(S, ranges, { address: rec.address, preparedOn: rec.prepared_on, cat: { PACKAGES: typeof PACKAGES !== 'undefined' ? PACKAGES : {}, ITEMS: typeof ITEMS !== 'undefined' ? ITEMS : {}, CATALOGUE: typeof CATALOGUE !== 'undefined' ? CATALOGUE : [] } }) : null;
-      if (w) { const b2 = APPR.sectionsProblem([w.sections, w.title]); if (b2) { atBtn(btn, b2, 'err'); return false; } }
-      // saved as it is on screen now: he may go on typing or ticking while it saves (now_ tells afterwards whether he did)
-      const now_ = () => JSON.stringify([S, notes, pvTyped]), asked = now_();
+      S.home.details = offer.filter(x => factOn(x.key)).map(x => [x.label, x.value]); inOrder();
+      // saved as it is on screen now: he may go on typing, ticking or moving photos while it saves (now_ tells afterwards whether he did)
+      const w = abWrite(rec, JSON.parse(JSON.stringify(S))), ready = w.ready; if (w.bad) { atBtn(btn, w.bad, 'err'); return false; }
+      const now_ = () => JSON.stringify([S, notes, pvTyped]), asked = now_(), args = w.args(notes != null ? notes.trim() : null), chose = chosen(), moved = hoMoved, first = hoFirst; let placed = !moved || !pid; hoMoved = hoFirst = false;
       btn.disabled = true; atBtn(btn, 'Saving...', 'busy');
-      const { data, error } = await sb.rpc('agent_appraisal_save', { p_id: rec.id, p_setup: JSON.parse(JSON.stringify(S)), p_fields: w ? w.fields : null, p_sections: w ? w.sections : null, p_title: w ? w.title : null, p_prepared_for: null, p_private_notes: notes != null ? notes.trim() : null, p_status: null });
-      btn = live(btn); btn.disabled = false;
-      if (error || !data) { atBtn(btn, netErr(error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((error && error.message) || 'try again.'), 'err'); return false; }
-      if (!here()) return true;   // gone to another screen meanwhile: saved, and nothing here to draw
+      const notSaved = e => { if (!placed) { hoMoved = hoMoved || moved; hoFirst = hoFirst || first; } btn = live(btn); btn.disabled = false; atBtn(btn, netErr(e) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((e && e.message) || 'try again.'), 'err'); return false; };
+      // 080: a photo moved here moves for the whole home: the home's order first, so this appraisal is saved in it
+      // (only the mockup's own photos change places: the home's order is read again, so one moved on another screen since keeps its place)
+      if (!placed) {
+        let L; try { L = await must(sb.from('property_documents').select('id,kind,source,contact_id,position,taken_at,archived_at,created_at').eq('property_id', pid).eq('kind', 'Photo')); } catch (e) { return notSaved(e); }
+        const at = homePhotos(L).map(d => d.id), mine = chose.filter(x => at.includes(x)); let want = homeOrderWith(at, mine); if (first && mine.length) want = homeOrderWith(want, mine, { by: 'first', id: mine[0] });
+        if (want.length && !(moved === 'list' && L.some(d => d.position))) { const o = await homeOrderCall(pid, want); if (o.error || !o.data) return notSaved(o.error); }
+        placed = want.length > 0; }
+      const { data, error } = await sb.rpc('agent_appraisal_save', args);
+      if (error || !data) return notSaved(error);
       // what he did while it saved stays on the screen, and stays unsaved
-      read(); const more = now_() !== asked; Object.assign(rec, data); JDIRTY = more;
-      atBtn(btn, (okMsg || (ready ? 'Saved. Only what you ticked or uploaded is on the appraisal: open it or present it below.' : 'Saved. Finish the set-up (your range, the campaign, the method and the plan) and the appraisal is written.')) + (more ? ' What you changed while it saved isn\'t saved yet: save again.' : ''), 'ok');
+      if (!here()) return true;   // gone to another screen meanwhile: saved, and nothing here to draw
+      btn = live(btn); read(); const more = !!hoMoved || now_() !== asked;
+      btn.disabled = false; Object.assign(rec, data); JDIRTY = more;
+      // the order the database holds (the home's photos may have been moved on another screen since this one was opened), unless he has just moved one here
+      { const L = (((data.setup || {}).home || {}).photos || []).filter(x => HO.includes(x)); if (!hoMoved && L.length > 1 && L.join() !== chosen().join()) { HO = homeOrderWith(HO, L); inOrder(); redrawKeep(); btn = live(btn); } }
+      const nT = ABS_PK ? ABS_PK.ids().length : 0, wait = (more ? ' What you changed while it saved isn\'t saved yet: save again.' : '') + (nT ? ` ${photoN(nT)} still ticked ${nT === 1 ? 'isn\'t' : 'aren\'t'} on the mockup: tap Add, then save again.` : '');
+      atBtn(btn, (okMsg || (ready ? 'Saved. Only what you ticked or uploaded is on the appraisal: open it or present it below.' : 'Saved. Finish the set-up (your range, the campaign, the method and the plan) and the appraisal is written.')) + wait, 'ok');
       return true;
     };
     // an upload: the file to storage (a photo made ready for the web first; a video with its still frame), filed in appraisal_assets,
@@ -17579,7 +18884,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const busy = {}, told = {};
     const tell = (role, msg, kind) => { if (kind === 'busy') busy[role] = msg; else told[role] = [msg, kind]; if (!here()) return; const b = $(role === 'header' ? '#absHeaderFile' : '#absIntroFile'); if (b) atBtn(b, msg, kind); else if (kind === 'err') toastOnly(msg); };
     const VIEW = { here, going: () => here() && Object.keys(busy).length > 0, settle: async () => { const wait = ms => new Promise(r => setTimeout(r, ms)); const end = Date.now() + 8000, t = setTimeout(() => toastOnly('Finishing the save first...'), 500); while (inSave && Date.now() < end) { await Promise.race([inSave, wait(end - Date.now())]); await wait(0); } clearTimeout(t); },
-      stop: () => { if (VIEW.going() && !confirm('A photo or video on this page is still going up. If you leave now it stops, and it won\'t be on the appraisal. Leave anyway?')) return false; gone = true; return true; } };
+      stop: () => { if (VIEW.going() && !confirm('A photo or video on this page is still going up. If you leave now it stops, and it won\'t be on the appraisal. Leave anyway?')) return false; gone = true;
+        // greyed and out of reach until the next page is drawn (slow signal): nothing typed or tapped here now would be kept
+        page.inert = true; page.style.opacity = '.45'; page.style.pointerEvents = 'none'; if (document.activeElement && page.contains(document.activeElement)) document.activeElement.blur(); return true; } };
     // the file the appraisal uses in the database ('' for none; null when that can't be read)
     const usedNow = async role => { try { const { data, error } = await sb.from('appraisal_views').select('id,setup').eq('id', id); if (error || !data || !data[0]) return null; const s = data[0].setup || {}; return ((role === 'header' ? s.headerOpt : s.intro) || {}).asset || ''; } catch (_) { return null; } };
     const unfile = async a => { try { await must(sb.from('appraisal_assets').delete().eq('id', a.id)); await sb.storage.from(a.bucket).remove([a.path]); if (a.still_path) await sb.storage.from(AMB).remove([a.still_path]); } catch (_) { } };
@@ -17594,7 +18901,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (here()) for (const a of old) await unfile(a);   // gone (a save too slow to wait for): another page may hold the old one, so it is kept
       if (made) Object.assign(urls, await abAssetUrls(id, [made.id]));
       assets = assets.filter(a => a.role !== role).concat(made || []);
-      if (Date.now() - linksAt > 2400000) { linksAt = Date.now(); Object.assign(urls, await abAssetUrls(id, assets.map(a => a.id)), lib.length ? await hlClipUrls(lib.map(c => c.id)) : {}); if (photos.length) Object.assign(phUrls, await abHomePhotoUrls(pid, photos.map(d => d.id))); }   // the links last an hour
+      if (Date.now() - linksAt > 2400000) { linksAt = Date.now(); Object.assign(urls, await abAssetUrls(id, assets.map(a => a.id)), lib.length ? await hlClipUrls(lib.map(c => c.id)) : {}); if (photos.length) Object.assign(phUrls, await abHomePhotoUrls(pid, photos.map(d => d.id), { thumbs: true })); }   // the links last an hour
       if (here()) { redrawKeep(); if (JDIRTY) atBtn($('#absSave'), 'What you changed while it saved isn\'t saved yet: save again.', 'ok'); }
       return 'on';
     }, 'left');
@@ -17637,18 +18944,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (!clipped) { say('Taking a still frame...', 'busy'); const s = await abStill(file, role === 'header' ? 0 : 1); if (s) { meta = s.meta || {}; stillBlob = s.blob || null; } }
         const ext = mime === 'video/webm' ? 'webm' : mime === 'video/quicktime' ? 'mov' : 'mp4'; path = base + '.' + ext;
         say('Uploading the video...', 'busy');
-        const up = await sb.storage.from(AVB).upload(path, body, { contentType: mime, upsert: false });
-        if (up.error) return say(abSizeErr(up.error) ? (role === 'header' ? AB_CLIP_NO : 'This video is bigger than your storage plan lets one file be. Keep it under about a minute, or record it at 720p on your phone.') : netErr(up.error) ? 'Not uploaded. Check you have signal, then try again.' : 'Not uploaded: ' + up.error.message, 'err');
-        if (stillBlob) { const sp = base + '-still.jpg'; const u2 = await sb.storage.from(AMB).upload(sp, stillBlob, { contentType: 'image/jpeg', upsert: false }); if (!u2.error) still = sp; }
+        try { await rqUpload(path, body, mime, AVB); }
+        catch (e) { return say(abSizeErr(e) ? (role === 'header' ? AB_CLIP_NO : 'This video is bigger than your storage plan lets one file be. Keep it under about a minute, or record it at 720p on your phone.') : netErr(e) ? 'Not uploaded. Check you have signal, then try again. ' + RQ_VIDEO : 'Not uploaded: ' + ((e && e.message) || 'try again.'), 'err'); }
+        if (stillBlob) { const sp = base + '-still.jpg'; try { await rqUpload(sp, stillBlob, 'image/jpeg', AMB); still = sp; } catch (_) { } }
         row = { appraisal_id: rec.id, role, kind: 'video', bucket: AVB, path, still_path: still, file_name: String(file.name || '').slice(0, 200), width: meta.w || null, height: meta.h || null, duration_s: meta.d != null ? Math.round(meta.d * 10) / 10 : null };
       } else {
-        const r = await abPhotoReady(file); if (!r) return say('That photo couldn\'t be read. Try another, or save it as a JPEG first.', 'err');
+        let r = null; try { r = await rqImage(file, CMP_EDGE, { noThumb: true }); } catch (_) { r = null; } if (!r) return say('That photo couldn\'t be read. Try another, or save it as a JPEG first.', 'err');
         if (r.blob.size > AB_PHOTO_MAX) return say('That photo is still over 15 MB once made smaller. Try another.', 'err');
         path = base + '.jpg'; say('Uploading the photo...', 'busy');
-        const up = await sb.storage.from(AMB).upload(path, r.blob, { contentType: 'image/jpeg', upsert: false });
-        if (up.error) return say(netErr(up.error) ? 'Not uploaded. Check you have signal, then try again.' : 'Not uploaded: ' + up.error.message, 'err');
-        row = { appraisal_id: rec.id, role, kind: 'image', bucket: AMB, path, file_name: String(file.name || '').slice(0, 200), width: r.w, height: r.h };
-        small = !!r.small;
+        try { await rqUpload(path, r.blob, r.mime, AMB); } catch (e) { return say(netErr(e) ? 'Not uploaded. Check you have signal, then try again.' : 'Not uploaded: ' + ((e && e.message) || 'try again.'), 'err'); }
+        row = { appraisal_id: rec.id, role, kind: 'image', bucket: AMB, path, file_name: String(file.name || '').slice(0, 200), width: r.width, height: r.height };
+        small = Math.max(r.w0, r.h0) < 1200;   // a warning when the photo chosen is small
       }
       // nothing is left behind if a later step fails: the files just uploaded, and the row once filed (best effort)
       const unstore = async () => { try { await sb.storage.from(row.bucket).remove([row.path]); if (row.still_path) await sb.storage.from(AMB).remove([row.still_path]); } catch (_) { } };
@@ -17687,7 +18993,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $$('input[name="absClip"]').forEach(i => i.addEventListener('change', () => { JDIRTY = true; read(); $$('#absHeader .hl-thumb').forEach(l => l.classList.toggle('on', !!$('input', l).checked)); $('#absPrev').innerHTML = previewHTML(header_()); wireFrame(); }));
       wireFrame();
       ['#absAdTitle', '#absAdBody'].forEach(q => { const e = $(q); if (e) e.addEventListener('input', () => { if (adNoteOn) { read(); refreshAdNote(false); } }); });   // the note follows the box until the wording is right
-      const hf = $('#absHeaderFile'); if (hf) hf.addEventListener('change', () => { const f = hf.files && hf.files[0]; hf.value = ''; upload('header', f, hf); });   // emptied, so the same file can be chosen again
+      const hf = $('#absHeaderFile'); if (hf) hf.addEventListener('change', () => { const f = hf.files && hf.files[0]; hf.value = ''; upload('header', f, hf); });   // emptied, so the same one can be chosen again
       const inf = $('#absIntroFile'); if (inf) inf.addEventListener('change', () => { const f = inf.files && inf.files[0]; inf.value = ''; upload('intro', f, inf); });
       wireRest();
     };
@@ -17715,12 +19021,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const b = $('#absBuyOpen'); if (b && still) b.focus({ preventScroll: true }); } }); });   // back on the button only if he hasn't moved on
       if ($('#absHeardAdd')) $('#absHeardAdd').addEventListener('click', () => { read(); S.heard.lines.push({ id: crypto.randomUUID(), text: '', ticked: false }); JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); const t = $('#absL' + (S.heard.lines.length - 1)); if (t) t.focus(); });
       $$('[data-abr]').forEach(b => b.addEventListener('click', () => { read(); S.heard.lines.splice(+b.dataset.abr, 1); JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); }));
-      $$('[data-abp]').forEach(c => c.addEventListener('change', () => { read(); const x = c.dataset.abp; S.home.photos = c.checked ? S.home.photos.filter(p => p !== x).concat([x]) : S.home.photos.filter(p => p !== x); JDIRTY = true; redraw(); }));
-      // the order: the arrows, "Make main" and dragging all end in the same S.home.photos the Up and Down links used to change
-      const setOrder = (L, focus) => { S.home.photos = L; JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); const b = (focus || []).map(q => $(q)).find(x => x && !x.disabled); if (b) b.focus(); };
-      // after a move, focus stays on the same photo's same arrow (or its other arrow when that one is now at the end)
+      // 080: the chooser: the same tiles, ticked, then added together ("Add 3 to the mockup"). What is ticked outlives a redraw of this screen
+      if ($('#absPhotos')) {
+        ABS_ADD = ids => { read(); S.home.photos = S.home.photos.concat(ids.filter(x => !S.home.photos.includes(x))); inOrder(); JDIRTY = true; ABS_PK.clear(); redraw(); ABS_PK.say(`${photoN(ids.length)} added to the mockup. Save to keep ${ids.length === 1 ? 'it' : 'them'}.`, { ms: 8000 }); };
+        if (!ABS_PK) ABS_PK = DRAGORD.picker({ name: 'abs', always: true, word: 'chosen', actions: ids => [{ key: 'add', label: `Add ${ids.length} to the mockup`, primary: true }], onAct: (k, ids) => ABS_ADD && ABS_ADD(ids) });
+        ABS_PK.mount($('#absPage'), $('#absSelBar'));
+        $('#absPhotos').addEventListener('click', e => { const b = e.target.closest('[data-ord-see]'); if (b) phLook(HO, b.dataset.ordSee, b); });
+      }
+      // the order: the arrows, "Make main" and dragging all move the photo in the home's one order (hoMove), kept with Save. After a move, focus
+      // stays on the same photo's same arrow (or its other arrow when that one is now at the end)
       { const box = $('#absOrder'); if (box) DRAGORD.wireTiles(box, { ro: sent,
-        onOrder: (ids, how) => { read(); setOrder(ids.concat(S.home.photos.filter(p => !ids.includes(p)))); DRAGORD.refocus($('#absOrder'), how); },
+        onOrder: (ids, how) => { read(); hoMove(ids, how); inOrder(); JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); DRAGORD.refocus($('#absOrder'), how); },
         onRemove: x => { read(); S.home.photos = S.home.photos.filter(p => p !== x); JDIRTY = true; redraw(); } }); }
       $$('[data-abnote]').forEach(b => b.addEventListener('click', () => { const p = pending[b.dataset.abnote]; const ta = $('#absPrivate'); if (!p || !ta) return; ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + p.private_note; p.private_note = ''; JDIRTY = true; atBtn(b, 'Added to your private notes. Save to keep it.', 'ok'); }));
       $('#absSave').addEventListener('click', e => save(e.currentTarget));
@@ -17812,11 +19123,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       : (full ? (due || s.status === 'waiting' ? '<button class="btn primary" type="button" id="dhSend" data-scope="changes">Send now</button>' : '')
         : `<button class="btn ${+s.held ? 'ghost' : 'primary'}" type="button" id="dhTrial" data-scope="trial">Send a trial of 5</button><button class="btn ${+s.held ? 'primary' : 'ghost'}" type="button" id="dhAll" data-scope="all">Send everything</button>${due ? '<button class="btn ghost" type="button" id="dhSend" data-scope="changes">Send my changes</button>' : ''}`)
         + '<button class="btn link" type="button" id="dhStop">Stop</button>';
-    main().innerHTML = `<div class="view-pad dh" id="dhPage"><h1>DwellHub ${qm('Your Sales library sends its sales to your DwellHub agent profile, so you no longer upload REINZ files there by hand. Sale facts only, with your corrections: no photos, notes or names. A sale you leave out of appraisals is not sent. What owners see is your own setting on DwellHub.')}</h1>
+    main().innerHTML = `<div class="view-pad dh" id="dhPage"><h1>DwellHub ${qm('Your Sales library sends its sales to your DwellHub agent profile, so you no longer upload REINZ files there by hand. Sale facts only, with your corrections: no photos, notes or names, and no adverts unless you switch them on below. A sale you leave out of appraisals is not sent. What owners see is your own setting on DwellHub.')}</h1>
       <div class="card tight" id="dhState" data-status="${esc(s.status)}"><p style="margin:0"><strong id="dhStatus">${esc(DH_STATE[s.status] || 'Not connected')}</strong>${live && s.connected_at ? ` <span class="small">since ${esc(dhWhen(s.connected_at))}</span>` : ''}</p>
         ${s.note ? `<p class="small" id="dhNote" style="margin:6px 0 0">${esc(s.note)}</p>` : ''}
         ${counts ? `<p class="small" id="dhCounts" style="margin:6px 0 0">${esc(counts)}${full ? '' : ' ' + qm('Start with the trial: five sales go across. Check them on DwellHub, correct one here, and tick "Leave out of appraisals" on another to see it removed there. Then send everything. After that, new sales and your corrections go by themselves.')}</p>` : ''}
         ${!live && s.status !== 'reconnect' ? `<p class="small" style="margin:6px 0 0">You approve the connection on DwellHub with your two-step sign-in, then come straight back here. Nothing to copy or paste.</p>` : ''}
+        <label class="choice cb"><input type="checkbox" id="dhAds" data-nodirty${s.send_adverts ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Send adverts to DwellHub too</span><span class="cd">Off unless you tick it. An advert is the listing's own words, which can hold the selling agent's name and number.</span></span></label>
         <div class="toolbar">${btns}</div><p class="small" id="dhMsg" role="status" style="margin:6px 0 0"></p></div>
       ${(s.rejected || []).length ? `<h2>Not taken by DwellHub ${qm('DwellHub would not take these, for the reason shown. Correct the sale in the Sales library and it goes again by itself.')}</h2><div class="card tight" id="dhRejected"><ul class="needs">${s.rejected.map(x => `<li><div class="what"><strong translate="no">${esc(x.address || 'A sale no longer in the library')}</strong><span class="small"><span translate="no">${esc(x.suburb || '')}</span>${x.suburb ? ' · ' : ''}${esc(x.reason || 'No reason given')}</span></div>${x.address ? `<span class="needbtns">${plink('appraisals/sales/' + x.id, 'Open', 'btn ghost')}</span>` : ''}</li>`).join('')}</ul></div>` : ''}
       ${(s.sends || []).length ? `<h2>Latest sends</h2><div class="card tight" id="dhSends"><ul class="needs">${s.sends.map(line).join('')}</ul></div>` : ''}
@@ -17825,6 +19137,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const msg = (t, kind) => { const m = $('#dhMsg'); if (m) { m.textContent = t; m.dataset.kind = kind || ''; } };
     if (flash) msg(flash[0], flash[1]);
     const busy = on => $$('#dhState button').forEach(b => { b.disabled = on; });
+    // 091: whether adverts go too (kept in the database, off by default); sales already there go again with the next send
+    const ads = $('#dhAds'); if (ads) ads.addEventListener('change', async () => { const on = ads.checked; ads.disabled = true; busy(true); msg('Saving...', 'busy');
+      let r; try { r = await sb.rpc('agent_dwellhub_adverts', { p_on: on }); } catch (e) { r = { error: e }; }
+      if (r.error || !r.data) { ads.checked = !on; ads.disabled = false; busy(false); return msg(netErr(r.error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((r.error && r.error.message) || 'try again.'), 'err'); }
+      viewDwellhub([(on ? 'Adverts go with your sales from the next send.' : 'Adverts are left out from the next send.'), 'ok']); });
     const c = $('#dhConnect'); if (c) c.addEventListener('click', async () => { busy(true); msg('Opening DwellHub...', 'busy');
       const j = await dhCall({ action: 'start' });
       // Tim's browser only ever goes to DwellHub itself
@@ -17882,10 +19199,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     viewSignRelease = portalWrap('viewSignRelease', viewSignRelease); viewSigning = portalWrap('viewSigning', viewSigning); viewSignTurn = portalWrap('viewSignTurn', viewSignTurn); viewRoundPresent = portalWrap('viewRoundPresent', viewRoundPresent);
   }
   // the onboarding app's own links (an offer form, a signing link, a lawyer's link) always open there, never in the portal
-  if (PORTAL && /[?&](offer|sign|lawyer|appraisal|timeline)=/.test(location.search)) { location.replace(ONBOARDING_URL + location.search); return; }
+  if (PORTAL && /[?&](offer|sign|lawyer|appraisal|timeline|campaign)=/.test(location.search)) { location.replace(ONBOARDING_URL + location.search); return; }
   // 073: a seller's timeline link (?timeline=<property>), kept on this device across the sign-in email as the appraisal link is
   { const tl = new URLSearchParams(location.search).get('timeline');
-    if (tl && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tl)) { try { localStorage.setItem('tlOpen', tl.toLowerCase()); } catch (_) { } } }
+    if (tl && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tl)) { try { localStorage.setItem('tlOpen', tl.toLowerCase()); } catch (_) { } }
+    const cp = new URLSearchParams(location.search).get('campaign');   // 098: and their campaign's
+    if (cp && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cp)) { try { localStorage.setItem('cpOpen', cp.toLowerCase()); } catch (_) { } } }
   // LW3 phase E (037): a vendor's appraisal link; kept on this device so it opens again after the sign-in email brings them back
   { const ap = new URLSearchParams(location.search).get('appraisal');
     if (ap && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ap)) { try { localStorage.setItem('apOpen', ap.toLowerCase());

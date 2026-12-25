@@ -74,7 +74,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Sale Road, Rbvale', 
   const side = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
   const note = (p, id) => p.evaluate(i => { const n = document.getElementById('bn-' + i); return n && !n.hidden ? n.textContent + '|' + n.dataset.kind : null; }, id);
   const signIn = async (p, email, seed) => { await p.goto(PB); await p.evaluate(([s, em, tim]) => { if (s) { localStorage.clear(); localStorage.setItem('mockdb', JSON.stringify(s)); } localStorage.setItem('mockAgents', JSON.stringify([tim])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: em === tim ? 'agent-1' : 'vendor-1', email: em } })); }, [seed || null, email, TIM]); };
-  const drawn = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); if (!d0) return ''; const d = d0.cloneNode(true); d.querySelectorAll('#apvBuild, #bn-apvBuild').forEach(x => x.remove()); return d.innerHTML.replace(/(src|href|poster)="(blob:|data:|https:\/\/[^"]*token)[^"]*"/g, '$1="LINK"'); });
+  const drawn = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); if (!d0) return ''; const d = d0.cloneNode(true); d.querySelectorAll('.qa-box, #apvBuild, #bn-apvBuild').forEach(x => x.remove()); return d.innerHTML.replace(/(src|href|poster)="(blob:|data:|https:\/\/[^"]*token)[^"]*"/g, '$1="LINK"'); });
   const read = p => p.evaluate(() => { const D = document.querySelector('#apvDoc');
     return { h2: [...D.querySelectorAll('h2')].map(x => x.textContent), cards: [...D.querySelectorAll('.apv-comp')].map(c => c.dataset.n + ':' + c.querySelector('h3').textContent),
       groups: [...D.querySelectorAll('.apv-comps')].map(g => (g.dataset.group || '-') + '=' + [...g.querySelectorAll('.apv-comp')].map(c => c.dataset.n).join(',')),
@@ -203,8 +203,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Sale Road, Rbvale', 
   await p.click('#apSendBtn'); await wait(p, 2500);
   d = await db(p); const S = (d.appraisal_snapshots || [])[0];
   out.sealed = S && S.content.comps.map(c => c.address.split(',')[0] + (c.days_on_market != null ? '=' + c.days_on_market + '@' + c.days_at : ''));
-  expect(S && S.content.look === 12 && out.sealed.join('|') === 'RB 12 Sample Street|RB 3 Context Crescent|RB 20 Model Road|RB 40 Read Road|29 Mock Avenue=5@' + day(0) + '|8 Placeholder Place=30@' + day(0) + '|RB 11 Listing Road=9@' + day(0),
-    'sealed at look 12, sold first, each home for sale with its days fixed: ' + JSON.stringify(out.sealed));
+  expect(S && S.content.look === 14 && out.sealed.join('|') === 'RB 12 Sample Street|RB 3 Context Crescent|RB 20 Model Road|RB 40 Read Road|29 Mock Avenue=5@' + day(0) + '|8 Placeholder Place=30@' + day(0) + '|RB 11 Listing Road=9@' + day(0),
+    'sealed at the current look (14), sold first, each home for sale with its days fixed: ' + JSON.stringify(out.sealed));
   await p.goto(PB + 'appraisals/' + AV + '/copy'); await wait(p, 1800); await shot(p, 'copy_390_light');
   const copy = await drawn(p); out.same = copy === live;
   if (!out.same) { let i = 0; while (i < copy.length && copy[i] === live[i]) i++; out.firstDiff = { at: i, live: live.slice(Math.max(0, i - 120), i + 200), copy: copy.slice(Math.max(0, i - 120), i + 200) }; }

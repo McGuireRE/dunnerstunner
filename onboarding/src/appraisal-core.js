@@ -353,7 +353,11 @@
   // marketing method and days on the market, fixed at sealing (a copy sealed at 11 has no tag of where their home sits)
   // 12 (066, the comparison scale, December 2026): a comparable whose comparison is shown and that carries Tim's step (compare_step)
   // has one more pill, from "This home has a clear edge" to "Yours has a clear edge" (EDGE_TAGS)
-  const LOOK = 12;
+  // 13 (089, December 2026): the price evidence graph draws every other home sold in the suburb in the past year as a small pale dot, and
+  // keeps a numbered dot within 37 days of its true date
+  // 14 (098, Your campaign, December 2026): the closing panel's standard button is "Let's plan your campaign", and the page puts the
+  // questions beside the part each is about. A copy sealed at 13 or below keeps its button, which opens the questions one at a time
+  const LOOK = 14;
   let OLD_LOOK = LOOK;
   const SELL_HEADING = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property', PRICE_HEADING = 'The price opinion';
   const RENAMED = { 'how i would sell it': SELL_HEADING };
@@ -444,13 +448,14 @@
   const CLOSER = {
     heading: 'When you\'re ready, so is Tim',
     feeBlurb: 'Until you\'ve decided who you\'d like to represent you, the fee can wait. The right agent is the one you trust to get you the best result, and that matters far more than who quotes the lowest number. When you\'re ready to list, we\'ll sit down together and talk it through properly. It\'s an important decision, so it\'s made with all owners present and confirmed in writing.',
-    button: 'You\'re my preferred agent, let\'s talk',
+    button: 'Let\'s plan your campaign',
     signoff: 'Looking forward to working with you',
   };
   // 053 (Tim, 2 December 2026): the softer standard blurb above is look 10. A copy sealed at look 8 or 9 draws the earlier standard blurb
   // where it holds none, and keeps whatever words it holds. A live set-up holding the earlier standard blurb word for word draws (and
   // seals, 053 appraisal_snapshot_build) the new one; Tim's own words are always kept. The database's ap_blurb_old/ap_blurb_new match.
   const CLOSER_BLURB_OLD = 'Until you\'ve decided who you want representing you, the fee can wait. The right agent is the one you feel confident will get you the best result, and that matters far more than who quotes the lowest number. The way an agent negotiates their own fee says a lot about how they\'ll negotiate your price. When you\'ve made your choice, we\'ll sit down together and agree on a fee that suits your situation. Because this is an important decision, it\'s made with all owners present and confirmed in writing.';
+  const CLOSER_BUTTON_OLD = 'You\'re my preferred agent, let\'s talk';   // 098: the standard button to look 13 (the database's ap_closer_button_old)
   const oneSp = t => String(t == null ? '' : t).replace(/\s+/g, ' ').trim();
   const CLOSER_LEN = { heading: 120, feeBlurb: 1500, button: 60, signoff: 120 };
   // the words to write: Tim's own, anything blank or too long as the standard words
@@ -461,6 +466,9 @@
     // softer one in place of the earlier standard words
     if (OLD_LOOK < 10) { if (!(typeof c.feeBlurb === 'string' && c.feeBlurb.trim() && c.feeBlurb.trim().length <= CLOSER_LEN.feeBlurb)) o.feeBlurb = CLOSER_BLURB_OLD; }
     else if (oneSp(o.feeBlurb) === CLOSER_BLURB_OLD) o.feeBlurb = CLOSER.feeBlurb;
+    // 098: the same for the button
+    if (OLD_LOOK < 14) { const t = oneSp(typeof c.button === 'string' ? c.button : ''); if (!t || t.length > CLOSER_LEN.button) o.button = CLOSER_BUTTON_OLD; }
+    else if (o.button === CLOSER_BUTTON_OLD) o.button = CLOSER.button;
     return o;
   }
   const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -665,8 +673,8 @@
   const subKey = x => String(x || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
   // the template suggested for a suburb: one that lists it, else the fallback default, else the first (archived ones never)
   function suggestTemplate(list, suburb) {
-    const live = (list || []).filter(t => t && !t.archived_at), k = subKey(suburb);
-    return (k && live.find(t => (t.suburbs || []).some(x => subKey(x) === k))) || live.find(t => t.is_default) || live[0] || null;
+    const live = (list || []).filter(t => t && !t.archived_at), k = subKey(oneSuburb(suburb));
+    return (k && live.find(t => (t.suburbs || []).some(x => subKey(oneSuburb(x)) === k))) || live.find(t => t.is_default) || live[0] || null;
   }
   // an appraisal's set-up with a template applied (switching): the template's wording, sections, plans offered, header clip and switches
   // replace this appraisal's. Kept (the review of dd83f29): everything belonging to this property (who it is for, the suburb, the range,
@@ -1234,7 +1242,7 @@
   const VENDOR_COMP = ['id', 'position', 'status', 'address', 'suburb', 'price', 'sold_on', 'listed_on', 'method', 'days_to_sell', 'days_on_market', 'days_at', 'bedrooms', 'bathrooms', 'living_areas', 'floor_m2', 'land_m2', 'cv', 'agency', 'sold_by_tim', 'ad_text', 'compare_text', 'compare_ticked', 'ring', 'distance_m', 'compare_step'];
   // 066: compare_step (where Tim set their home against this one) goes only with a comparison that is shown, as the sealing does; the
   // reason chips he tapped (compare_lifted, compare_held) are his alone and are never in this list
-  const vendorComp = c => { const o = {}; VENDOR_COMP.forEach(k => { if (c && c[k] !== undefined) o[k] = c[k]; }); if (!cmpShown(o)) delete o.compare_step; return o; };
+  const vendorComp = c => { const o = {}; VENDOR_COMP.forEach(k => { if (c && c[k] !== undefined) o[k] = c[k]; }); if (!cmpShown(o)) delete o.compare_step; if (adHidden(c)) delete o.ad_text; return o; };
   // 066: the vendor's tag for each step of the scale, -3 (this home well ahead) to 3 (theirs well ahead); Tim's screen shows the same words
   const EDGE_TAGS = { '-3': 'This home has a clear edge', '-2': 'This home has the edge', '-1': 'This home has a slight edge', '0': 'Much alike', '1': 'Yours has a slight edge', '2': 'Yours has the edge', '3': 'Yours has a clear edge' };
   const edgeStep = v => v != null && v !== '' && typeof v !== 'boolean' && Number.isInteger(+v) && +v >= -3 && +v <= 3 ? +v : null;
@@ -1313,7 +1321,13 @@
   // a quote from a listing: plain text, drawn escaped, with its line breaks. Never markup, never an instruction.
   const quote = t => esc(t).replace(/\n{2,}/g, '</p><p>').replace(/\n/g, '<br>');
   // what a vendor reads of the advertisement wording: only if it passes the wording rules (another agency's "as is" is never shown)
-  const adShown = c => !!String((c && c.ad_text) || '').trim() && !wordingProblem(c.ad_text);
+  // 091: and only while Tim hasn't hidden it (his tick on the comparable; a hidden one is never sealed either)
+  const adHidden = c => !!c && (c.ad_hidden === true || c.ad_hidden === 'true');
+  const adShown = c => !!String((c && c.ad_text) || '').trim() && !adHidden(c) && !wordingProblem(c.ad_text);
+  // 091: the words in an advertisement about building, consent, drainage or a hazard, for the flag on Tim's screen only (never a vendor's):
+  // the advertisement still shows. NEVER_NAMED, and these for hazards and council records. [] when there are none; at most five, as written.
+  const AD_FLAG = /(^|[^a-z])(hazards?|landslips?|land slips?|slip-prone|slippage|earthquakes?|eqc|seismic|liquefaction|erosion|inundation|tsunami|low[- ]?lying|water[- ]table|storm[- ]?surge|sea[- ]level|rock[- ]?fall|unstable|lim|code compliance|requisitions?|unauthori[sz]ed|re-?clad(ding)?|monolithic|re-?pil(ed|ing))(?![a-z])/i;
+  const adFlag = t => { const out = []; [NEVER_NAMED, AD_FLAG].forEach(re => { const g = new RegExp(re.source, 'gi'); let m; while ((m = g.exec(String(t || '')))) { const w = m[2].toLowerCase(); if (!out.includes(w)) out.push(w); } }); return out.slice(0, 5); };
   const cmpShown = c => !!(c && c.compare_ticked && String(c.compare_text || '').trim());
   // one comparable, laid out as in the sample: the photos on the left (above, on a phone), and beside them its status, the address, the
   // price in large type, how and when it sold, its figures as a table, and how near it is; then the advertisement and how it compares.
@@ -1412,17 +1426,27 @@
   const suburbName = x => String(x == null ? '' : x).replace(/[ \t\n\r\f\v\u00a0]+/g, ' ').replace(/^ | $/g, '');
   // the appraisal's suburb and every suburb joined with it in a one-suburb group: its own spelling first, the rest alphabetical (case
   // ignored), each once, as migration 039 appraisal_suburb_sales lists them (the database does this for the page; kept here for tests)
+  // 095: one spelling per suburb, exactly as 068 report_suburb: "St Clair", "St. Clair" and "Saint Clair" are all "Saint Clair". The database
+  // files and finds sales by it; this is the page's own copy, for the few places that compare suburb names here (one list of cases runs
+  // through both: tests/data-care.test.js and data-care-rollback.sql). Never used on what a sealed copy shows.
+  const oneSuburb = x => suburbName(x).replace(/^(st\.?|saint)\s+/i, 'Saint ');
   function joinedSuburbs(suburb, groups) {
-    const low = x => suburbName(x).toLowerCase(), own = suburbName(suburb); if (!own) return [];
+    const low = x => oneSuburb(x).toLowerCase(), own = oneSuburb(suburb); if (!own) return [];
     const seen = new Set([low(own)]), rest = [];
     const by = (a, b) => (String(a || '') < String(b || '') ? -1 : String(a || '') > String(b || '') ? 1 : 0);
     // groups by name, then id (a suburb in two groups takes the first group's spelling, as 039's distinct on)
     (groups || []).filter(g => g && g.mode === 'one_suburb' && (g.suburbs || []).some(x => low(x) === low(own))).sort((a, b) => by(a.name, b.name) || by(a.id, b.id))
-      .forEach(g => (g.suburbs || []).forEach(x => { const k = low(x); if (k && !seen.has(k)) { seen.add(k); rest.push(suburbName(x)); } }));
+      .forEach(g => (g.suburbs || []).forEach(x => { const k = low(x); if (k && !seen.has(k)) { seen.add(k); rest.push(oneSuburb(x)); } }));
     return [own].concat(rest.sort((a, b) => (low(a) < low(b) ? -1 : low(a) > low(b) ? 1 : 0)));
   }
   // "A", "A and B", "A, B and C"
   const areaName = list => { const l = (list || []).filter(Boolean); return l.length < 2 ? (l[0] || '') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1]; };
+  // the sales the "Every home sold in" table draws, in any order; none when the table is off or empty
+  const suburbRows = s => (String((s && s.suburb) || '').trim() ? s.rows || [] : []).filter(r => r && +r.price > 0 && r.sold_on);
+  // is this suburb sale the comparable's own sale? The same address, and the same price or a date within three months (a home that sold
+  // twice in the year, or sold and is for sale again, keeps its other sale)
+  const ownSale = (c, r) => c.status !== 'listed' && +c.price > 0 && !!isoDay(c.sold_on) && !!c.address && (String(c.address).replace(/\s+/g, ' ').trim().toLowerCase() === String(r.address || '').replace(/\s+/g, ' ').trim().toLowerCase() || addrSame(c.address, r.address))
+    && (+c.price === +r.price || Math.abs(Date.parse(isoDay(c.sold_on)) - Date.parse(isoDay(r.sold_on))) <= 92 * 864e5);
   function suburbSales(s, comps) {
     const old = !(s && s.to);
     const byDate = (a, b) => (a.sold_on < b.sold_on ? -1 : a.sold_on > b.sold_on ? 1 : 0);
@@ -1456,13 +1480,18 @@
   // copy sealed at look 3 or before keeps the numbered dots along one price line, with no range, exactly as it was sealed (MKT.dots).
   // An on-the-market home with no listing date sits at the appraisal's own date (sealed with it), so the sealed copy draws the same.
   const isoDay = d => { const m = /^(\d{4}-\d{2}-\d{2})/.exec(String(d || '')); return m ? m[1] : ''; };
-  function evidence(ev, f, rec) {
+  // full: { open } gives the price evidence graph alone, at full size, for the viewer (evidenceFull below)
+  function evidence(ev, f, rec, full) {
     const chartRanges = [];
     // 065 (look 11): sold and for-context homes first, then the homes for sale now, so every number below (cards, dots and squares, the
     // figures table, "Comparable N" in the suburb's sales) runs straight through in that order
     const two = OLD_LOOK >= 11;
     const comps = (two ? grouped : x => x)(shownComps(ev.comps).map(vendorComp));
     const scat = OLD_LOOK >= 4;
+    // 089 (look 13): the suburb's other sales, the same rows as the "Every home sold in" table, each a pale dot; a sale that is also a
+    // comparable on the graph is drawn once, as its numbered dot
+    const ss = ev.suburbSales, others = OLD_LOOK >= 13 && ss && ss.to ? suburbRows(ss).filter(r => !comps.some(c => ownSale(c, r))).map(r => ({ price: r.price, date: isoDay(r.sold_on), label: r.address || '' })) : [];
+    const pale = OLD_LOOK >= 13 ? { near: true, others: { rows: others, area: String((ss && (ss.area || ss.suburb)) || '').trim() } } : {};
     const today = isoDay(rec && rec.prepared_on) || new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
     const dateOf = c => c.status === 'listed' ? isoDay(c.listed_on) || today : isoDay(c.sold_on);
     const whenOf = c => c.status === 'listed' ? (c.listed_on ? 'listed ' + longDate(c.listed_on) : two ? 'for sale now' : 'on the market now') : (c.sold_on ? longDate(c.sold_on) : '');
@@ -1470,7 +1499,8 @@
     const priceOf = c => two && c.status === 'listed' && noPrice(c.method) ? null : c.price;
     const pts = comps.map((c, i) => ({ n: i + 1, price: priceOf(c), status: c.status, label: c.address, when: scat ? whenOf(c) : c.status === 'listed' ? (c.listed_on ? 'listed ' + longDate(c.listed_on) : '') : (c.sold_on ? longDate(c.sold_on) : ''), date: dateOf(c) }));
     const sr = ((f && f.ranges) || []).filter(r => r && +r.low > 0 && +r.high > +r.low);
-    const dots = !window.MKT || !comps.length ? '' : scat ? (two ? window.MKT.scatter(pts, sr, { listed: FOR_SALE }) : window.MKT.scatter(pts, sr)) : window.MKT.dots(pts, chartRanges, { oldWords: OLD_LOOK < 2 });
+    const dots = !window.MKT || !comps.length ? '' : scat ? window.MKT.scatter(pts, sr, Object.assign(two ? { listed: FOR_SALE } : {}, pale, full ? { big: true, open: full.open } : {})) : window.MKT.dots(pts, chartRanges, { oldWords: OLD_LOOK < 2, open: !!(full && full.open) });
+    if (full) return dots;
     const sold = comps.filter(c => c.status !== 'listed'), listed = comps.filter(c => c.status === 'listed');
     const nPrice = comps.filter(c => !(priceOf(c) > 0) || (scat && !dateOf(c))).length;
     const num = c => comps.indexOf(c);
@@ -1480,7 +1510,7 @@
       // the price dots only when at least one comparable has a price to plot (Tim, 28 November 2026: nothing to show, no section)
       if (dots) h += '<h2>The price evidence at a glance</h2>' + evLede(sold, listed, two) + '<div class="apv-card">' + dots
         + (nPrice ? '<p class="apv-note">' + (nPrice === 1 ? 'One comparable has' : nPrice + ' comparables have') + (scat ? ' no price or date to show, so ' : ' no price to show, so ') + (nPrice === 1 ? 'it isn\'t' : 'they aren\'t') + ' on the chart.</p>' : '')
-        + '<p class="apv-note no-print">Tap a dot to see the home.</p></div>';
+        + '<p class="apv-note no-print">Tap a ' + (others.length ? 'numbered ' : '') + 'dot to see the home.</p></div>';
       // the sample's line: on a phone you swipe, on a bigger screen you use the arrows; with no photos at all, nothing about photos
       const anyPh = comps.some(c => ((ev.photos || {})[c.id] || []).some(x => x && x.url));
       if (two) {
@@ -1506,6 +1536,11 @@
     h += sub;
     return h ? '<section class="apv-evidence">' + h + '</section>' : '';
   }
+  // the price evidence graph alone at full size, drawn in the copy's own look (every look, as render does); '' when there is none
+  function evidenceFull(rec, ev, o) {
+    const was = OLD_LOOK; OLD_LOOK = rec && rec.look >= 1 && rec.look < LOOK ? Math.floor(rec.look) : LOOK;
+    try { return evidence(ev, (rec && rec.fields) || {}, rec, o || {}); } finally { OLD_LOOK = was; }
+  }
   // the line under "The price evidence at a glance": how many sold, between which prices, since when, and how many are on the market.
   // Only figures the comparables hold; a sale with no price or date is simply not counted in that part.
   // look 11 (two): "and 2 homes are for sale now", to read with the new group names
@@ -1527,7 +1562,7 @@
   const COMPS_RULE_LINE = 'At least five nearby sales of sold homes, ideally from the last three months, going back as far as it takes to find three true comparables that have sold. Homes for sale now are never counted: they show the vendor the competition.';
   function compsRule(comps, o) {
     o = o || {}; const today = o.today || new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
-    const low = s => String(s || '').trim().toLowerCase();
+    const low = s => oneSuburb(s).toLowerCase();   // 095: a group's "St Clair" takes in a "Saint Clair" comparable
     // never-mix groups keep their sales apart; case-by-case groups (035) are counted, and only a mismatch the AI suggests is flagged
     const inG = (g, s) => (g.suburbs || []).some(x => low(x) === low(s)) && low(s);
     // one-suburb groups (039) are counted together, like any sale: neither never-mix nor checked case by case
@@ -1558,7 +1593,7 @@
     shown.filter(needsPrice).forEach(c => add('warn', 'Add the advertised price for ' + c.address + ', or choose a marketing method without one. Until then its card shows no price line.'));
     shown.filter(c => !c.ring).forEach(c => add('warn', 'Set how near ' + c.address + ' is: same suburb, within 750 m, within 1.5 km, or further.'));
     shown.filter(c => !cmpShown(c)).forEach(c => add('warn', 'How ' + c.address + ' compares ' + (String(c.compare_text || '').trim() ? 'isn\'t ticked yet' : 'isn\'t written yet') + ', so the vendor won\'t see a comparison.'));
-    shown.filter(c => String(c.ad_text || '').trim() && !adShown(c)).forEach(c => add('warn', 'The advertisement wording for ' + c.address + ' isn\'t shown to the vendor: ' + wordingProblem(c.ad_text).replace(/\.$/, '') + '.'));
+    shown.filter(c => String(c.ad_text || '').trim() && !adHidden(c) && !adShown(c)).forEach(c => add('warn', 'The advertisement wording for ' + c.address + ' isn\'t shown to the vendor: ' + wordingProblem(c.ad_text).replace(/\.$/, '') + '.'));
     return { ok: !items.some(x => x.kind === 'err'), items };
   }
   // case-by-case suburbs (Tim, 27 November 2026): the AI's verdict on each sale there and on the subject (b: the latest check,
@@ -1670,9 +1705,9 @@
   // a sealed copy's look: 4 from 045 (the price scatter), 3 from 044, 2 from 043 (the headings about the seller), else 1 (drawn as it was sealed)
   const sealedLook = c => { const n = Math.floor(+((c || {}).look)); return n >= 1 && n <= LOOK ? n : 1; };
   window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
-    vendorComp, VENDOR_COMP, EDGE_TAGS, edgeTag, edgeStep, NEVER_NAMED, NEVER_HELD, neverHeld, HELD_OUT, heldKind, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence,
+    oneSuburb, vendorComp, VENDOR_COMP, EDGE_TAGS, edgeTag, edgeStep, NEVER_NAMED, NEVER_HELD, neverHeld, HELD_OUT, heldKind, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence, evidenceFull, adHidden, adFlag,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
-    CLOSER, CLOSER_BLURB_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
+    CLOSER, CLOSER_BLURB_OLD, CLOSER_BUTTON_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
     DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt, contactProblem, planPreview: c => planBuyers(Object.assign({ stage: STAGES.buyers, people: [] }, c)),
     DEFAULT_NOTE, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
     TPL_ORDER, TPL_BLOCKS, TPL_OFFABLE, TPL_KEYS, DEFAULT_WORDS, WORD_LEN, wordsOf, orderOf, offOf, hillLine, templateClean, templateDefaults, TEMPLATE_SEEDS, suggestTemplate, applyTemplate, switchSummary, switchKeeps, setupFromTemplate, checkTemplate,
