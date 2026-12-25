@@ -73,7 +73,11 @@
   // Translations screen, and no automatic translating of plans and variations while this is false.
   const APP_TRANSLATION = false;
   const trs = (s, v) => I18N.tr(s, v);   // wording built in pieces (for example a spoken label) goes through the same approved translations
-  function toastOnly(msg) { if (document.body.classList.contains('tl-showing')) return; const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(() => t.hidden = true, 3200); }
+  // 082: over a page with Buyer-safe on, only a message known to name nobody shows (safe), and once the box hides nothing is left in it
+  function toastOnly(msg, safe) { if (document.body.classList.contains('tl-showing') || (!safe && PUI.quiet())) return; const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(toastOff, 3200); }
+  function toastOff() { const t = $('#toast'); clearTimeout(toast._t); t.hidden = true; t.textContent = ''; }
+  // all that sits over the page and can hold a name goes when Buyer-safe turns on: the message, and anything opened on top
+  function hushAll() { toastOff(); qmClose(); [window.LBX, window.QA].forEach(x => { if (x && x.isOpen) x.close(true); }); }
   // LW0, Tim's standing rule (26 November 2026): what a button is doing or has done shows at that button, never only in a toast or
   // elsewhere on the page. Every button Tim or a vendor presses (outside the top bar, the footer menu and the Back and Continue bar) is
   // remembered; while the database or a function is working for it, "Saving..." (or the button's data-busy) shows just under it; a
@@ -112,8 +116,8 @@
   // A message the page would have shown in a toast goes under the button just pressed. If the page redraws, it follows the button onto
   // the new page. It falls back to the toast if the button is gone for good, or if another button is pressed before it found a place.
   // kind: 'ok' (the default) or 'err', always given by the caller (never guessed from the words).
-  function toast(msg, kind) {
-    if (!msg || !pressLive()) return toastOnly(msg);
+  function toast(msg, kind, safe) {
+    if (!msg || !pressLive()) return toastOnly(msg, safe);
     const key = btnKey(LAST_BTN), at0 = LAST_AT, k = kind === 'err' ? 'err' : 'ok';
     let tgt = LAST_BTN, done = false;
     const place = () => { if (!tgt || !tgt.isConnected) tgt = key ? document.querySelector(key) : null; if (!tgt || !tgt.isConnected || tgt.closest(BTN_SKIP)) return false;
@@ -121,10 +125,10 @@
     done = place();
     const ticks = [80, 450, 1300, 2600];
     ticks.forEach((ms, i) => setTimeout(() => {
-      if (LAST_AT !== at0) { if (!done) { done = true; toastOnly(msg); } return; }   // a newer press: an unplaced message still shows
+      if (LAST_AT !== at0) { if (!done) { done = true; toastOnly(msg, safe); } return; }   // a newer press: an unplaced message still shows
       if (tgt && tgt.isConnected && btnNote(tgt)) { done = true; return; }          // still there, with this message or a newer one
       done = place();
-      if (!done && i === ticks.length - 1) { done = true; toastOnly(msg); }
+      if (!done && i === ticks.length - 1) { done = true; toastOnly(msg, safe); }
     }, ms));
   }
   window.__btnFeedback = { toast: (m, k) => toast(m, k) };   // for the tests: the same routing a page's own message takes
@@ -3629,7 +3633,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (PORTAL && CUR !== `properties/${pid}/timeline/show`) return;   // Tim has moved on while it was opening
     tlShowEnd(); header('', '', 0); actions(false);
     if (!IS_AGENT || !okId(pid)) return PORTAL ? viewPortalMissing() : viewVendorHome();
-    document.body.classList.add('tl-showing'); { const t = $('#toast'); t.hidden = true; t.textContent = ''; }   // (and none lands while it shows: toastOnly)
+    document.body.classList.add('tl-showing'); toastOff();   // (and none lands while it shows: toastOnly)
     if (PORTAL) portalChrome();
     // back to where it came from; but if a page finishing late has set its own address meanwhile, straight to the timeline
     const done = () => { const from = TL_SHOW_FROM; TL_SHOW_FROM = false;
@@ -11766,7 +11770,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   let LEAD_TELLS = tileStore('mreLeadTells') === 'true';
   const leadTellsOn = () => { if (!LEAD_TELLS) { LEAD_TELLS = true; tileStore('mreLeadTells', true); } };
   // 082: Map, Suburbs, What's nearby and LockedOn (pipeline-ui.js), with what this file already has for them
-  const PUI = window.PIPEUI({ $, $$, esc, sb, okId, atBtn, toast, main, top, header, actions, shortDay: t => shortDay(t), nzDayOf, around: d => window.TLC.around(d), at: () => CUR, plink: (p, t, c) => plink(p, t, c), portalNav: p => portalNav(p),
+  const PUI = window.PIPEUI({ $, $$, esc, sb, okId, atBtn, toast, hush: hushAll, main, top, header, actions, shortDay: t => shortDay(t), nzDayOf, around: d => window.TLC.around(d), at: () => CUR, plink: (p, t, c) => plink(p, t, c), portalNav: p => portalNav(p),
     leadCall: (b, n, a, w) => leadCall(b, n, a, w), leadsLoad: () => leadsLoad(), tfChip: (...a) => tfChip(...a), tileAddr: a => tileAddr(a), missing: m => viewPortalMissing(m) });
   // off (082) keeps the kinds tapped off, so its chips read the other way round
   const tfOn = (st, k, v) => k === 'off' ? !st.off.includes(v) : Array.isArray(st[k]) ? (v ? st[k].includes(v) : !st[k].length) : st[k] === v;
@@ -11889,7 +11893,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 069: the sales report's follow-up beside the leads (Tim only): Lives in and looking at for each sales report lead, the sign-ups
     // waiting to open, and, on the Sales report chip, where people look from
     const rsGet = async (fn) => { try { const { data, error } = await sb.rpc(fn); return !error && Array.isArray(data) ? data : []; } catch (_) { return []; } };
-    const st = TL.readBack(TL.leadNone, tileStore('mreLeadsView'));
+    const st = TL.readBack(TL.leadNone, tileStore('mreLeadsView')); if (st.view === 'map' || st.view === 'suburbs') hushAll();
     const [all0, rsFollow, rsWait, PX] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting'), PUI.load()]);
     if (!$('#main .loading')) return;
     // 082: the property files at Appraisal or Coming to market sit with the leads. Without 082, Leads is only the leads

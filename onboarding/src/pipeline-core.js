@@ -43,12 +43,15 @@
   // the timing, in words chosen here: nothing he typed is ever repeated, only a season, a month, a holiday or a year found in it
   const SEASON = '(spring|summer|autumn|winter|january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)';
   const MONTH = { jan: 'January', feb: 'February', mar: 'March', apr: 'April', jun: 'June', jul: 'July', aug: 'August', sept: 'September', sep: 'September', oct: 'October', nov: 'November', dec: 'December' };
+  const NAMES = ['spring', 'summer', 'autumn', 'winter', 'march', 'mar', 'april', 'may', 'june', 'jun', 'july', 'august', 'jan', 'dec'];
   function roughWhen(typed, target, today) {
     if (/^\d{4}-\d{2}-\d{2}$/.test(target || '') && target >= (today || '')) { const w = window.TLC ? window.TLC.around(target) : ''; if (w) return cap(w) + (target.slice(0, 4) !== String(today || '').slice(0, 4) ? ' ' + target.slice(0, 4) : ''); }
     const t = String(typed || '').toLowerCase(); let m;
-    // "may" is a month only when it reads as one ("in May", "early May", "May 2027"), not "they may"
+    // a month or season that is also a name or a word (April, June, Summer, "they may") only counts when it reads as a time: after in, by, early,
+    // late, maybe and the like, or with a year, and not when more of a name or what they want follows ("Maybe April Sample", "in April's view")
     const re = new RegExp('(?:\\b(early|mid|late)[\\s-]+)?\\b' + SEASON + '\\b(?:\\s+(20\\d\\d))?', 'g');
-    while ((m = re.exec(t))) { if (m[2] === 'may' && !m[1] && !m[3] && !/\b(in|by|around|about|until|till|from|next|this)\s+$/.test(t.slice(0, m.index))) continue; if (m[2] === 'mar' && !m[1] && !m[3]) continue;
+    while ((m = re.exec(t))) { const end = m.index + m[0].length, on = t.slice(end); if (NAMES.includes(m[2]) && !m[3] && !/^\s+next year\b/.test(on) && ((!m[1] && !/\b(in|by|maybe|next|this|(end|start|beginning|middle) of)\s+$/.test(t.slice(0, m.index)))
+        || /^['\u2019]|^\s+[A-Z][a-z]/.test(String(typed).slice(end)) || /^\s+(wants?|says?|said|is|has|will|would|thinks?|needs?|hopes?|rang|called|asked)\b/.test(on))) continue;
       const w = MONTH[m[2]] || m[2][0].toUpperCase() + m[2].slice(1), yr = m[3] || (/\bnext year\b/.test(t) ? 'next year' : ''), s = ['spring', 'summer', 'autumn', 'winter'].includes(m[2]) ? w.toLowerCase() : w; return cap((m[1] ? m[1] + ' ' : '') + s) + (yr ? (yr === 'next year' ? ', next year' : ' ' + yr) : ''); }
     if ((m = /\b(before|after|by) (christmas|easter|new year)\b/.exec(t))) return cap(m[1]) + ' ' + m[2].split(' ').map(cap).join(' ');
     if (/\bnext year\b/.test(t)) return 'Next year'; if (/\bthis year\b/.test(t)) return 'This year';
@@ -106,9 +109,12 @@
   // the fields used, with the headings each may be under. Nobody has seen a real export, so these are plain guesses, always shown to correct
   const FIELDS = [['address', 'Address', [/^(property |full |display )?address$/, /^property$/, /address/]], ['unit', 'Unit or flat number', [/^(unit|flat)( (no|number))?$/]], ['number', 'Street number', [/^(street|house) (no|number)$/, /^number$/]], ['street', 'Street name', [/^street( name)?$/]], ['suburb', 'Suburb', [/^(property )?suburb$/, /suburb|locality/]],
     ['status', 'Status', [/^(property |listing )?status$/, /status|stage/]], ['name', 'Person\'s name', [/^(vendor|owner|contact|client)s?( name)?$/, /^(full |display )?name$/, /(vendor|owner|contact|client).*name/]], ['first', 'First name', [/^first ?name$|^given name$/, /first ?name/]], ['last', 'Last name', [/^(last ?name|surname|family name)$/, /last ?name|surname/]],
-    ['email', 'Email', [/^e ?mail( address)?$/, /e ?mail/]], ['phone', 'Mobile or phone', [/^(mobile|cell)( phone| number)?$/, /mobile|cell/, /^phone( number)?$/, /phone/]], ['dnc', 'Do not contact', [/do ?not ?contact|^dnc$/, NOT]], ['id', 'LockedOn\'s number for the property', [/^(property )?(id|uuid)$/, /property.*(id|uuid)$/]], ['client_id', 'LockedOn\'s number for the person', [/(client|contact|vendor|owner) ?(id|uuid)$/]], ['appraisal_on', 'Appraisal date', [/apprais.*(date|on|appointment)|date.*apprais/]]];
+    ['email', 'Email', [/^e ?mail( address)?$/, /e ?mail/]], ['phone', 'Mobile or phone', [/^(mobile|cell)( phone| number)?$/, /mobile|cell/, /^phone( number)?$/, /phone/]], ['dnc', 'Do not contact', [/do ?not ?contact|^dnc$/, NOT]], ['id', 'LockedOn\'s number for the property', [/^property (id|uuid)$/, /(property|listing).*(id|uuid)$/]], ['client_id', 'LockedOn\'s number for the person', [/(client|contact|vendor|owner|person) ?(id|uuid)$/]], ['appraisal_on', 'Appraisal date', [/apprais.*(date|on|appointment)|date.*apprais/]]];
+  // whose number a heading says it is: a home's ('id'), a person's ('client_id'), '' when it is a plain "ID", or names both, so only Tim can say,
+  // and null when it is no number of LockedOn's. One that says property is never read as a person's
+  const idOf = k => { if (!/(^| )(id|uuid)$/.test(k)) return null; const h = /\b(property|properties|listing)\b/.test(k), p = /\b(client|contact|vendor|owner|person)\b/.test(k); return h && p ? '' : h ? 'id' : p ? 'client_id' : /^((lockedon|locked on|record|unique) )?(id|uuid)$/.test(k) ? '' : null; };
   const headKey = h => String(h || '').toLowerCase().replace(/[_\-./]+/g, ' ').replace(/[^a-z0-9 ]+/g, '').replace(/\s+/g, ' ').trim();
-  function columns(head) { const keys = head.map(headKey), used = new Set(), out = {}; for (let pass = 0; pass < 4; pass++) FIELDS.forEach(([f, , res]) => { if (f in out || !res[pass]) return; const i = keys.findIndex((k, j) => !used.has(j) && k && (f === 'dnc' || !NOT.test(k)) && res[pass].test(k)); if (i >= 0) { out[f] = i; used.add(i); } });
+  function columns(head) { const keys = head.map(headKey), used = new Set(), out = {}; for (let pass = 0; pass < 4; pass++) FIELDS.forEach(([f, , res]) => { if (f in out || !res[pass]) return; const i = keys.findIndex((k, j) => !used.has(j) && k && (f === 'dnc' || !NOT.test(k)) && (!['id', 'client_id'].includes(f) || idOf(k) === f) && res[pass].test(k)); if (i >= 0) { out[f] = i; used.add(i); } });
     if ('first' in out && 'last' in out && 'name' in out && out.name >= 0 && !/name|vendor|owner/.test(keys[out.name])) delete out.name; return out; }
   // the other columns about not contacting someone: a mark in any of them counts. None when he has said the file has no such column
   const alsoNot = (head, cols) => cols.dnc == null || cols.dnc < 0 ? [] : head.map((h, i) => i).filter(i => i !== cols.dnc && NOT.test(headKey(head[i])) && !FIELDS.some(([f]) => cols[f] === i));
@@ -122,20 +128,19 @@
     if (ad && sub && !ad.toLowerCase().includes(sub.toLowerCase())) ad = ad.replace(/,\s*$/, '') + ', ' + sub;
     const o = { n, id: g('id'), status: g('status'), address: ad, name: g('name').replace(/^(\p{L}[\p{L}'’-]*(?: \p{L}[\p{L}'’-]*)?), ?(\p{L}[\p{L}'’ -]*)$/u, '$2 $1') || [g('first'), g('last')].filter(Boolean).join(' '), email: (g('email').split(/[;,\s]+/).find(x => x.includes('@')) || ''), phone: g('phone').split(/[;,/]| or /i)[0].trim(), dnc: [cols.dnc].concat(cols.also || []).some(i => i != null && i >= 0 && marked(r[i])), client_id: g('client_id'), appraisal_on: dayIn(g('appraisal_on')) };
     const max = { id: 200, status: 100, address: 300, name: 200, email: 200, phone: 40, client_id: 200 }; Object.keys(o).forEach(k => { if (max[k]) o[k] = o[k].slice(0, max[k]); if (o[k] === '' || o[k] === false) delete o[k]; }); return o; }
-  // a home as its number and street, and its suburb, to tell two addresses apart: spelling, the city and the postcode aside
-  const homeOf = ad => { const w = String(ad || '').toLowerCase().replace(/\b(new zealand|nz|dunedin|otago|\d{4}$)/g, ' ').split(',').map(p => p.replace(/[^\p{L}\d/]+/gu, ' ').trim()).filter(Boolean).map(p => p.split(' ').map(x => (LONG[x] || x).toLowerCase()).join(' ')); let i = w.findIndex(p => /\d/.test(p) && /\p{L}{2}/u.test(p.replace(/^(flat|unit|apartment|apt|level|lot)\b/, ''))); if (i < 0) i = 0;
-    return { at: w.slice(0, i + 1).join(' '), sub: suburbKey(w[i + 1] || '') }; };
-  // a number that is not a home's: one of them stands beside two different addresses. It is then the person's, when each has one name throughout
-  // and the file has no column for that already, or it is not used at all. Never a home's. null when it is
-  function notHomes(rows, cols) { const by = new Map(); let bad = null;
-    rows.forEach(r => { if (!r.id) return; const h = homeOf(r.address), nm = String(r.name || '').toLowerCase().trim(); if (!by.has(r.id)) by.set(r.id, { hs: [], nm: new Set() }); const b = by.get(r.id); b.nm.add(nm);
-      if (h.at) { if (!bad && b.hs.some(x => x.at !== h.at || (x.sub && h.sub && x.sub !== h.sub))) bad = r.id; b.hs.push(h); } });
-    const names = [...by.values()].every(b => b.hs.length < 2 || (b.nm.size === 1 && !b.nm.has('')));
-    return bad ? { id: bad, as: names && (cols.client_id == null || cols.client_id < 0) ? 'client_id' : '' } : null; }
-  const useId = (r, not) => { if (not && r.id) { if (not.as) r.client_id = r.id; delete r.id; } return r; };
+  // the column he has to be asked about, or -1: whose its number is can't be told from its heading. Until he says, it is not used
+  const askId = head => head.findIndex(h => idOf(headKey(h)) === '');
+  // a home as the database knows one (map_key: sales_addr_fold, then the portal's own reading of an address), so one written two ways is one home
+  const fold = a => String(a || '').toLowerCase().replace(/^\s*(flat|unit|apartment|apt)\.?\s*(?=([0-9]+[a-z]?|[a-z])\s*\/)/, '').replace(/^\s*(flat|unit|apartment|apt)\.?\s*([0-9]+[a-z]?|[a-z])\s*,?\s+/, '$2/')
+    .replace(/(,|\s)\s*r\.?\s?d\.?\s*[0-9]{1,2}\s*(?=,|$)/g, '').replace(/^(\s*(?:[0-9]+[a-z]?\s*\/\s*)?[0-9]+)\s+([a-z])(?=\s+[a-z])/, '$1$2');
+  const homeAt = a => { const p = window.APPR.addrParts(fold(a)); return p.num && p.street ? { at: p.num + ' ' + p.street, sub: p.suburb || '', key: p.num + ' ' + p.toks } : null; };
+  // a number in a column that stands beside two different homes, or '': worth telling him, and never enough to say whose number it is
+  function twoHomes(rows, cols, col) { const by = new Map(); if (col == null || col < 0) return '';
+    for (const r of rows) { const id = String(r[col] || '').trim(), h = id && homeAt(rowOf(r, cols, 0).address); if (!h) continue; const l = by.get(id) || []; if (l.some(x => x.at !== h.at || (x.sub && h.sub && x.sub !== h.sub))) return id; l.push(h); by.set(id, l); }
+    return ''; }
   // each status word once, with how many, and what it is likely to mean: what he chose last time, else plain English, else he must say
   const guess = w => { const s = String(w || '').toLowerCase(); return never(s) ? 'never' : /\b(prospect|lead|potential|nurture)/.test(s) ? 'lead' : /apprais|valuation/.test(s) ? 'appr' : /coming (soon|to market)|pre[ -]?(market|list|launch)/.test(s) ? 'list' : /withdrawn|archived|lost|expired|cancelled|deleted|current|active|listed/.test(s) ? 'out' : ''; };
   function words(rows, before) { const m = new Map(); rows.forEach(r => { const w = r.status || '', k = w.toLowerCase(); if (!m.has(k)) m.set(k, { key: k, word: w, n: 0, stage: never(w) ? 'never' : before && k in before ? before[k] : guess(w) }); m.get(k).n++; }); return [...m.values()].sort((a, b) => b.n - a.n || (a.key < b.key ? -1 : 1)); }
 
-  window.PIPE = { KINDS, KIND_TAG, rank, parts, safeParts, streetOf, suburbKey, cleanSub, roughWhen, metres, near, spotKey, saidMetres, roughMetres, homes, suburbs, tileSetting, never, csv, wide, FIELDS, columns, alsoNot, marked, notHomes, useId, rowOf, dayIn, words, guess };
+  window.PIPE = { KINDS, KIND_TAG, rank, parts, safeParts, streetOf, suburbKey, cleanSub, roughWhen, metres, near, spotKey, saidMetres, roughMetres, homes, suburbs, tileSetting, never, csv, wide, FIELDS, columns, alsoNot, marked, idOf, headKey, askId, homeAt, twoHomes, rowOf, dayIn, words, guess };
 })();
