@@ -24,17 +24,21 @@
 //             swallow a deadlock and note it there. Then the ones in CONTROL again with a copy without person_join_take, which is the join as
 //             083 leaves it ("without"): each must deadlock or give up ("Busy"), so the case shows something.
 //   beside    "Same person" against a save that holds something else the join writes or points at, and then wants a row the join has: for an
-//             agreement someone else the file's row is linked to, their link to the place, and an email being looked up; for a goal the
+//             agreement someone else the file's row is linked to, their link to the place, and an email being looked up, and the home's timeline (098's campaign_person_off notes there when that save changes a row on the file); for a goal the
 //             person it is connected with, neither of the two; the picked picture; an area report made for the duplicate; and the duplicate's own
 //             row on another file (saved in two steps, each way round). Both land. Each again with a copy of person_join_take without the lines that take it: deadlock, or "Busy".
 //   doubles   the check for doubles joining two people (097) against a tag saved for the one that goes, and against "Same person" on the same
 //             two, each way round. No deadlock, nothing lost: what was saved first moves the pair on, so the join says so ("changed") and the
 //             next look joins them with it; joined first, the tag is refused, and the question is answered or has nothing left to check.
+//   homes     the check for doubles joining two homes (097) against an interest saved (by the home's own id), an interest put back and an owner put
+//             back on the home that goes: before the join, half way through it, and after it but before it is kept, for someone who is on its file and
+//             someone who isn't. Saved first, the join says so ("changed") and the next look joins them with it on the home kept; otherwise it is
+//             refused. No deadlock. Again without the line that takes the home's own row: each lands on the home that went.
 //   busy      a person held 3.5 s (longer than the tries): "Busy, try again", with no tag, no place and nothing kept; "Same person" the same, with
 //             the question still there, and the same tap works afterwards.
 // Makes a scratch database from the stand-in (SR_TEMPLATE, default lc_tpl: everything that goes on before 099, made by
 // tests/leads-cards-build.sh), applies 099, then invented rows. Nothing is emailed or texted.
-// Run (about three minutes): TZ=Pacific/Auckland node onboarding/tests/leads-cards-race.js   (SR_PREFIX goes in front of the scratch
+// Run (about four minutes): TZ=Pacific/Auckland node onboarding/tests/leads-cards-race.js   (SR_PREFIX goes in front of the scratch
 // database's name; SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js).
 // Named .js, not .test.js, so run-all.js doesn't run it (it needs PostgreSQL).
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
@@ -148,6 +152,8 @@ const fine = (rs, what) => ok(rs.every(r => r.c === 0), what + ': ' + rs.map(r =
       'their link to the place': async () => { const w = await besideRow('l'); return [w, `update public.crm_property_links set notes = 'rb' where contact_id = '${w.z}' and property_id = '${w.P}';`, w.wants]; },
       'an email being looked up': async () => { const w = await besideRow('e'), em = await one(`select email from public.property_people where id = '${w.y}'`); await one(`update public.person_links set matched_by = 'new' where source = 'property_people' and source_id = '${w.y}' returning id`); await one(`delete from public.crm_contact_methods where contact_id in ('${w.d}', '${w.z}') and kind = 'email' returning id`);
         return [w, `select pg_advisory_xact_lock(hashtext('lw0-person:${em}'));`, w.wants]; },
+      "the home's timeline": async () => { const w = await besideRow('t'); await one(`update public.property_people set role = 'contact' where id = '${w.y}' returning id`); const tl = await one(`select id from public.property_timelines where property_id = '${w.P}' and closed_at is null`) || await one(`insert into public.property_timelines (property_id, stage) values ('${w.P}', 1) returning id`);   // 098 notes there that a contact became an owner
+        return [w, `update public.property_timelines set updated_at = now() where id = '${tl}';`, w.wants]; },
       'who the goal is connected with': async () => { const w = await goalOf('b' + (++nth)); return [w, `update public.crm_contacts set notes = 'rb' where id = '${w.z}';`, `update public.leads set notes = 'rb' where id = '${w.g}';`]; },
       'the picture': async () => { const w = await world('property_people'), p = `people/${w.k}/photos/rb-${nth}`, doc = await one(`insert into public.property_documents (contact_id, kind, name, path, thumb_path, bucket, mime_type, source) values ('${w.k}', 'Photo', 'rb.jpg', '${p}.jpg', '${p}-t.jpg', 'property-files', 'image/jpeg', 'uploaded') returning id`); await one(`update public.crm_contacts set card_doc_id = '${doc}' where id = '${w.d}' returning id`);
         return [w, `select 1 from public.property_documents where id = '${doc}' for update;`, `update public.crm_contacts set notes = 'rb' where id = '${w.d}';`]; },
@@ -170,6 +176,7 @@ const fine = (rs, what) => ok(rs.every(r => r.c === 0), what + ': ' + rs.map(r =
     const cut = (...res) => { let q = takeSql; for (const [re, to] of res) { if (!re.test(q)) throw new Error('person_join_take is not as this test reads it: ' + re); q = q.replace(re, () => to || ''); } return q; };
     const CUT = { 'someone else on the file': [[/ *perform 1 from public\.crm_contacts where id = any \(them\)[^\n]*\n/]], 'their link to the place': [[/ *perform 1 from public\.crm_property_links where contact_id = any \(them\)[^\n]*\n/]],
       'an email being looked up': [[/ *union select lower\(trim\(y\.email\)\)[^\n]*\n/], [/ *union select lower\(trim\(x\.email\)\)[^\n]*\n/]], 'who the goal is connected with': [[/ *perform 1 from public\.crm_contacts where id = any \(them\)[^\n]*\n/]],
+      "the home's timeline": [[/ *perform 1 from public\.property_timelines where[^\n]*\n/]],
       'an area report of theirs': [[/ *perform 1 from public\.area_reports where[^\n]*\n/]],
       'the picture': [[/ *perform 1 from public\.property_documents d where d\.id = \(select[^\n]*\n/]], 'their row on another file': [[/pps := array\(select x\.source_id[^\n]*\n/, "pps := case when l.source = 'property_people' then array[l.source_id] else '{}' end;\n"]] }; out.cut = {};
     for (const n of Object.keys(CUT)) { await back(cut(...CUT[n]), 'the copy without ' + n); const x = await beside(n, false), d = broke(x.m.bad.join()); ok(d, `beside, ${n}, not taken: both landed, so this case shows nothing: ${x.m.bad.join(' | ')}`); out.cut[n] = d; }
@@ -184,13 +191,39 @@ const fine = (rs, what) => ok(rs.every(r => r.c === 0), what + ': ' + rs.map(r =
       out.doubles[what] = got; ok(!/deadlock/i.test(rs.map(r => r.e).join()), `doubles, ${what}: ${got}`); }
     const DBL = { 'a tag, the join second': 'saved, changed, then joined; Rb Doubles, 2026-12-02 true, 1, t', 'a tag, the join first': 'joined, Person not found; no tag, 2026-12-02 true, 1, t',
       '"Same person", the join second': 'saved, gone; no tag, 2026-12-02 true, 1, t', '"Same person", the join first': 'joined, Nothing to check here; no tag, 2026-12-02 true, 1, t' }; for (const n of Object.keys(DBL)) ok(out.doubles[n] === DBL[n], `doubles, ${n}: ${out.doubles[n]}`);
+    // two homes joined (097) against an interest saved, or an interest or an owner put back, on the home that goes. Ana is on its file; Bob, whose it
+    // is, is on it too or isn't
+    let hn = 0; const homes = async (what, onFile) => { const t = 'h' + (++hn), ad = `96${10 + hn} Rbrace`, [K, G] = [await one(`insert into public.properties (address) values ('${ad} Street, Rbvale') returning id`), await one(`insert into public.properties (address) values ('${ad} St, Rbvale') returning id`)];
+      const on = (n, i) => one(`insert into public.property_people (property_id, position, legal_name, email) values ('${G}', ${i}, '${n} Rb${t}', 'rb-${n}-${t}@example.com') returning contact_id`); await on('Ana', 1); const bob = onFile ? await on('Bob', 2) : await person('Bob Rb' + t);
+      const does = sql => one(`begin; ${AGENT} ${sql} commit;`), S = { 'an interest saved': () => `select public.agent_person_interest('${bob}', '{"how":"viewing","on":"2026-12-03","property_id":"${G}"}');` }[what]; let sql, role = 'viewing';
+      if (S) sql = S(); else { let lk; if (/interest/.test(what)) { lk = await one(`begin; ${AGENT} select 'id ' || (public.agent_person_interest('${bob}', '{"how":"viewing","on":"2026-12-03","property_id":"${G}"}')->>'id'); commit;`); await does(`select public.agent_person_interest('${bob}', '{"remove":true,"id":"${lk.slice(3)}"}');`); }
+        else { role = 'owner'; await one(`delete from public.crm_property_links where contact_id = '${bob}' returning id`); await does(`select public.agent_contact_owns('${bob}', '{"address":"${ad} St, Rbvale"}');`);
+          lk = 'id ' + await one(`select id from public.crm_property_links where contact_id = '${bob}' and property_id = '${G}' and role = 'owner'`); await does(`select public.agent_contact_owns('${bob}', '{"remove":true,"id":"${lk.slice(3)}"}');`); }
+        const ch = await one(`select id from public.crm_contact_changes where contact_id = '${bob}' and what = '${role === 'owner' ? 'owns' : 'interest'}_remove' order by at desc limit 1`); if (!ch) throw new Error('homes: nothing to put back, ' + what); sql = `select public.agent_person_change_undo('${ch}');`; }
+      const seen = () => one(`begin; ${AGENT} select 'seen ' || (public.agent_double_get('home', '${K}', '${G}')->>'seen'); commit;`), D = v => `select 'said ' || (public.agent_home_double_join('${K}', '${G}', '${v.replace(/^seen /, '')}')->>'state');`;
+      return { sql, seen, D, at: () => one(`select coalesce(string_agg(case property_id when '${K}' then 'kept' else 'gone' end, ',' order by property_id = '${K}'), 'nowhere') from public.crm_property_links where contact_id = '${bob}' and role = '${role}' and is_current`) }; };
+    const says = r => (/said (\w+)/.exec(r.o) || [])[1] || (/ERROR: +([^\n]*)/.exec(r.e) || ['', 'saved'])[1];
+    // the save second, after the whole join ("done") or half way through it, with Ana moved and the rest still to come ("half"); or the save first
+    const homeRace = async (what, way, onFile) => { const w = await homes(what, onFile), v = await w.seen(), n0 = await noted(); let rs, then = '';
+      if (way === 'first') { rs = (await race(w.sql, w.D(v))).reverse(); if (says(rs[0]) === 'changed') then = says(await psql(tx(w.D(await w.seen())))); }
+      else { const j = psql(way === 'half' ? stop('place', w.D(v)) : tx(w.D(v), 0.8)); await wait(300); rs = await Promise.all([j, psql(tx(w.sql))]); }
+      return `${says(rs[0])}${then && ', then ' + then}; ${says(rs[1])}; ${await w.at()}${n0 === await noted() ? '' : '; swallowed ' + await one(`select detail->>'error' from public.shared_record_log where detail ? 'error' order by at desc limit 1`)}`; };
+    const SAVES = ['an interest saved', 'an interest put back', 'an owner put back'], REFUSED = 'joined; That address is a property file in Removed; nowhere'; out.homes = {};
+    const WAY = { first: 'before the join', half: 'half way through the join', done: 'after the join' };
+    for (const onFile of [false, true]) for (const what of SAVES) for (const way of Object.keys(WAY)) { const n = `${what}, ${WAY[way]}${onFile ? ', on its file too' : ''}`, g = await homeRace(what, way, onFile); out.homes[g] = (out.homes[g] || 0) + 1; ok(g === (way === 'first' ? 'changed, then joined; saved; kept' : onFile && /owner/.test(what) ? REFUSED.replace('nowhere', 'kept') : REFUSED), `homes, ${n}: ${g}`); }   // an owner on its file is one on the file kept, by that row
+    // without the line that takes the home, each lands on the home that went
+    const bodyOf = f => { const m = new RegExp(`create (or replace )?function public\\.${f}\\([\\s\\S]*?\\nend (\\$\\w*\\$);`, 'i').exec(mig); if (!m) throw new Error(f + ' is not in 099'); return m[0].replace(/^create (or replace )?function/i, 'create or replace function'); };
+    const LINE = { agent_person_interest: /\n *perform 1 from public\.properties where id = pid for key share;[^\n]*/, agent_person_change_undo: /\n *if ch\.what in \('owns_remove', 'interest_remove'\) then perform 1 from public\.properties[^\n]*/ }; out.homesWithout = {};
+    for (const [f, re] of Object.entries(LINE)) { const mine = bodyOf(f); if (!re.test(mine)) throw new Error(f + ' is not as this test reads it'); await back(mine.replace(re, ''), f + ' without the home');
+      for (const what of SAVES.filter(x => /put back/.test(x) === (f === 'agent_person_change_undo'))) for (const way of ['done', 'half']) { const g = await homeRace(what, way, false); out.homesWithout[g] = (out.homesWithout[g] || 0) + 1; ok(g === 'joined; saved; gone', `homes, ${what}, ${WAY[way]}, the home not taken: ${g}, so this case shows nothing`); }
+      await back(mine, "099's own " + f); }
     const hold = psql(`begin; select 1 from public.crm_contacts where id = '${a}' for update; select pg_sleep(3.5); commit;`); await wait(200);
-    const bs = await Promise.all([psql(tx(`select public.agent_person_tag('${a}', 'Rb Never');`)), psql(tx(I(a, '9014 Rbrace Street, Rbvale')))]); await hold;
+    const bs = await Promise.all([psql(tx(`select public.agent_person_tag('${a}', 'Rb Never');`)), psql(tx(I(a, '9914 Rbrace Street, Rbvale')))]); await hold;
     ok(bs.every(r => r.c && /Busy, try again/.test(r.e)), 'busy: ' + bs.map(r => r.e.slice(0, 120)).join(' | '));
     const bw = await world('property_people'), hold2 = psql(`begin; select 1 from public.crm_contacts where id = '${bw.k}' for update; select pg_sleep(3.5); commit;`); await wait(200); const bj = await psql(tx(J(bw.l))); await hold2;
     ok(bj.c && /Busy, try again/.test(bj.e) && await one(`select contact_id = '${bw.d}' and doubt is not null from public.person_links where id = '${bw.l}'`) === 't' && await has(bw.k, N1) === '0' && await gone(bw.d) === 'f', 'busy, "Same person": ' + bj.e.slice(0, 160));
     const again = await psql(tx(J(bw.l))); ok(!again.c && await gone(bw.d) === 't', 'and the same tap works once they are free: ' + again.e.slice(0, 160));
-    out.busy = await one(`select (select count(*) from public.crm_tags where name = 'Rb Never') || ',' || (select count(*) from public.properties where address like '9014%')`); ok(out.busy === '0,0', 'busy kept: ' + out.busy);
+    out.busy = await one(`select (select count(*) from public.crm_tags where name = 'Rb Never') || ',' || (select count(*) from public.properties where address like '9914%')`); ok(out.busy === '0,0', 'busy kept: ' + out.busy);
   } catch (e) { errs.push(String(e.message || e)); } finally { execFileSync(D0, [...DA, DB], { cwd: '/tmp' }); }
   console.log(JSON.stringify({ out, errs }, null, 1)); process.exit(errs.length ? 1 : 0);
 })();

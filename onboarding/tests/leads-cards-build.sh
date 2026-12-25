@@ -2,7 +2,8 @@
 # Makes the local copies the database tests of 099 run on (a LOCAL PostgreSQL only, never the live project): the people and leads side with the
 # appraisal and sales side beside it, and every job that goes live before 099 put on in the order it goes live:
 #   085 buyer development, 086 area reports, 089 pale dots, 091 adverts, 092 appraisal sharing, 083 "Same person", 095 data care, 096 removing a
-#   file, 097 the check for doubles, 082 photos. (090, the sale wording, is live already.) Then 099, which the tests put on themselves.
+#   file, 097 the check for doubles, 082 photos, 098 Your campaign, 081 the directory. (090, the sale wording, is live already.) Then 099, which the
+#   tests put on themselves.
 # Two databases, dropped and made again each time (LC_PREFIX goes in front of their names):
 #   lc_pre   to 092, without 083: what tests/leads-cards-same-person.js starts from
 #   lc_tpl   all of them but 099: what tests/leads-cards-rollback.js and leads-cards-race.js run on
@@ -68,5 +69,5 @@ Q
 m 090_sale 085 086 089 091 092
 echo "$PRE ready: $(q "$PRE" "select count(*) || ' functions' from pg_proc where pronamespace = 'public'::regnamespace")"
 $S dropdb --if-exists "$TPL" 2>/dev/null; $S createdb -T "$PRE" "$TPL"; DB="$TPL"
-m 083 095 096 097 082_photos
+m 083 095 096 097 082_photos 098 081_directory
 echo "$TPL ready: $(q "$TPL" "select count(*) || ' functions' from pg_proc where pronamespace = 'public'::regnamespace")"

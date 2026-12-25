@@ -2,8 +2,8 @@
 // the whole migration goes inside the test's DO block. Run:
 //   node onboarding/tests/leads-cards-rollback.js > <file>.sql
 // and execute the output on the local stand-in lc_tpl, made by tests/leads-cards-build.sh (every job that goes live before 099, in that
-// order: 085, 086, 089, 091, 092, 083, 095, 096, 097, 082 photos), or, once Tim says "ready", as the practice run on live. 099 goes on after
-// 083 and 097, whatever its number, and stops without them. It raises at the end, so nothing is kept.
+// order: 085, 086, 089, 091, 092, 083, 095, 096, 097, 082_photos, 098, 081_directory), or, once Tim says "ready", as the practice run on live.
+// 099 goes on last and stops without 083 and 097. It raises at the end, so nothing is kept.
 // (Named .js, not .test.js, so run-all.js doesn't run it.) The live practice run reads tests/leads-cards-practice.sql, this output
 // kept in the repository: rebuild it after any change to 099 or the rollback test
 // (node onboarding/tests/leads-cards-rollback.js > onboarding/tests/leads-cards-practice.sql).

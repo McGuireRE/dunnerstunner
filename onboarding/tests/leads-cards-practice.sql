@@ -2,7 +2,7 @@
 -- Run with onboarding/tests/leads-cards-rollback.js, which puts the whole migration inside the block, so one statement applies it, runs
 -- the checks and then raises, which undoes it all. Nothing is kept: no column, check, index, function or row.
 -- Each check ends "true" when it is right; "false", or words in CAPITALS, mean something was wrong; the first line counts them.
--- Needs 078, and 083 and 097 applied first (099 stops without them; its number sorts before theirs, but it goes on after). Written to run as the practice run on LIVE (once Tim says "ready", by the thread, never the
+-- Needs 078, and 083 and 097 applied first (099 stops without them). Written to run as the practice run on LIVE (once Tim says "ready", by the thread, never the
 -- builder) as well as on the local stand-in. It only reads what is already there (to show nothing stored changes) and writes invented
 -- rows of its own inside the block (names Rbsomething, emails at example.com, addresses "900n Rbtile Street, Rbvale", numbers 021 000
 -- 00xx), all undone by the final raise. Nothing is emailed or texted. It prints true or false only: never a name, number, address or
@@ -618,6 +618,7 @@ begin
         perform 1 from public.agreement_people where id = l.source_id for no key update nowait;
         select a.property_id, y.legal_name into pid, nm from public.agreement_people y join public.agreements a on a.id = y.agreement_id where y.id = l.source_id;
         pps := pps || array(select x.id from public.property_people x where x.property_id = pid);
+        perform 1 from public.property_timelines where property_id = pid and closed_at is null for no key update nowait;   -- 098's campaign_person_off notes there when that save gives a row on the file another name
       elsif l.source = 'ql_listing' then perform 1 from public.ql_listings where id = l.source_id for no key update nowait;
       elsif l.source in ('lead', 'lead_person') then
         perform 1 from public.leads x where x.contact_id = any (who) or x.told_by_contact_id = any (who) or (l.source = 'lead' and x.id = l.source_id)
@@ -897,6 +898,7 @@ begin
     oth := array(select y from (select (coalesce(b, '{}'::jsonb) || ch.after)->>'from_contact_id' y union select (coalesce(b, '{}'::jsonb) || ch.after)->>'to_contact_id') q where y is not null and y <> c.id::text)::uuid[];
   end if;
   if ch.what in ('method_remove', 'method_edit') and coalesce(b->>'kind', '') = 'email' and btrim(coalesce(b->>'value', '')) <> '' then ky := 'lw0-person:' || lower(btrim(b->>'value')); end if;
+  if ch.what in ('owns_remove', 'interest_remove') then perform 1 from public.properties where id = (b->>'property_id')::uuid for key share; end if;   -- 099: the home a link goes back to: one being joined into another (097) finishes first, so the checks below read what it left. Before the person's rows
   perform public.contact_take(c.id, true, oth, rels, ky, pp, pl);
   if not public.contact_change_open(ch.id) then raise exception 'This was changed again since. Undo the newer change first.'; end if;
   s0 := public.contact_change_state(c.id, ch.what, ch.target);
@@ -982,8 +984,8 @@ begin
   elsif ch.what = 'interest_remove' then   -- 099
     if exists (select 1 from public.crm_property_links y where y.id = ch.target or (y.contact_id = c.id and y.property_id::text = b->>'property_id' and y.role = b->>'role')) then raise exception 'They already have this'; end if;   -- 099
     if not exists (select 1 from public.properties pr where pr.id::text = b->>'property_id') then raise exception 'That home is not on record now'; end if;   -- 099
+    if public.property_is_removed((b->>'property_id')::uuid) then raise exception 'That address is a property file in Removed'; end if;   -- 099: first, as a file in Removed has given its address up
     if not exists (select 1 from public.properties pr where pr.id::text = b->>'property_id' and btrim(pr.address) <> '') then raise exception 'That home has no address on record now. Add it again under Interested in'; end if;   -- 099
-    if public.property_is_removed((b->>'property_id')::uuid) then raise exception 'That address is a property file in Removed'; end if;   -- 099
     insert into public.crm_property_links select * from jsonb_populate_record(null::public.crm_property_links, b || jsonb_build_object('updated_at', now()));   -- 099
   elsif ch.what = 'picture' then   -- 099
     if b->>'card_doc_id' is not null and not public.person_card_fits(c.id, (b->>'card_doc_id')::uuid) then raise exception 'That picture is not with them now'; end if;   -- 099
@@ -1191,7 +1193,7 @@ begin
     elsif public.want_words(w) <> '' then o := o || ('what they want: ' || public.want_words(w)); end if;
   end if;
   if btrim(g.said) <> '' and btrim(k.said) <> '' and public.norm_name(g.said) <> public.norm_name(k.said) then o := o || ('what was said: ' || btrim(g.said)); end if;
-  if g.source is not null and public.lead_source_read(k.source, k.came_from) <> g.source then o := o || ('source: ' || public.contact_how_word(g.source)); end if;   -- 099
+  if public.lead_source_read(k.source, k.came_from) <> public.lead_source_read(g.source, g.came_from) then o := o || ('source: ' || public.contact_how_word(public.lead_source_read(g.source, g.came_from))); end if;   -- 099: as each one reads, a sales report goal by its words
   if btrim(g.came_from) <> '' and btrim(k.came_from) <> '' and public.norm_name(g.came_from) <> public.norm_name(k.came_from) then o := o || ('came from ' || btrim(g.came_from)); end if;
   if btrim(g.link) <> '' and btrim(k.link) <> '' and g.link <> k.link then o := o || ('link ' || btrim(g.link)); end if;
   if g.told_by_contact_id is not null and k.told_by_contact_id is not null and g.told_by_contact_id <> k.told_by_contact_id then o := o || ('told by ' || public.person_shown(g.told_by_contact_id));
@@ -1199,7 +1201,8 @@ begin
   if btrim(g.notes) <> '' then o := o || ('its notes: ' || btrim(g.notes)); end if;
   nt := btrim(k.notes); if array_length(o, 1) > 0 then nt := concat_ws(E'\n', nullif(nt, ''), 'From the goal joined on ' || dt || ', ' || rtrim(array_to_string(o, '; '), '. ') || '.'); end if;
   if length(nt) > 20000 then raise exception 'The notes on these two are too long to go together. Shorten one first'; end if;
-  update public.leads set source = case when public.lead_source_read(k.source, k.came_from) is null then g.source else k.source end, signs = public.lead_signs_in(to_jsonb(k.signs || g.signs)) where id = p_keep;   -- 099: a source it had none of is filled, and what tipped him off on either stays
+  update public.leads set source = case when public.lead_source_read(k.source, k.came_from) is not null then k.source when g.source is null and btrim(k.came_from) = '' then null else public.lead_source_read(g.source, g.came_from) end,   -- 099
+    signs = public.lead_signs_in(to_jsonb(k.signs || g.signs)) where id = p_keep;   -- 099
   update public.leads set notes = nt, said = case when btrim(k.said) = '' then g.said else k.said end, came_from = case when btrim(k.came_from) = '' then g.came_from else k.came_from end,
     link = case when btrim(k.link) = '' then g.link else k.link end, told_by = case when btrim(k.told_by) = '' and k.told_by_contact_id is null then g.told_by else k.told_by end,
     told_by_contact_id = case when btrim(k.told_by) = '' or k.told_by_contact_id is not null then coalesce(k.told_by_contact_id, g.told_by_contact_id) else null end,
@@ -1307,6 +1310,7 @@ begin
     end if;
     select q.property_id into pid from public.lead_property_for(ad) q;
   end if;
+  perform 1 from public.properties where id = pid for key share;   -- a home being joined into another (097) finishes first, so the check below reads what it left. Before the person's rows
   if public.property_is_removed(pid) then raise exception 'That address is a property file in Removed'; end if;
   perform public.contact_take(p_contact, true);
   if not exists (select 1 from public.crm_contacts where id = p_contact and archived_at is null) then raise exception 'Person not found'; end if;
@@ -1400,7 +1404,7 @@ revoke all on function public.lead_source_in(text), public.lead_signs_in(jsonb),
   -- the three joins of the check for doubles are 097's, line for line, but for the lines marked 099
   select string_agg(p.proname || ':' || md5((select string_agg(q.v, E'\n' order by q.i) from regexp_split_to_table(p.prosrc, E'\n') with ordinality q(v, i) where q.v !~ '^\s*--' and q.v !~ '-- 099')), ',' order by p.proname) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'agent\_%\_double\_join';
   select string_agg(p.proname || ' ' || (select count(*) from regexp_split_to_table(p.prosrc, E'\n') v where v ~ '-- 099'), ', ' order by p.proname) into y from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'agent\_%\_double\_join';
-  out := out || 'the three joins of doubles are as 097 left them, but for two lines each marked 099: ' || (x = dbl_before and y = 'agent_goal_double_join 2, agent_home_double_join 2, agent_person_double_join 2') || '; ';
+  out := out || 'the three joins of doubles are as 097 left them, but for the two or three lines each marked 099: ' || (x = dbl_before and y = 'agent_goal_double_join 3, agent_home_double_join 2, agent_person_double_join 2') || '; ';
   -- a second run, or a join changed since 083, stops in words
   ok := true; begin execute $m2$do $guard$ begin
   if to_regprocedure('public.person_carry_no(uuid,uuid)') is null then
@@ -1776,6 +1780,34 @@ end $guard$;$m2$; ok := false; exception when others then ok := sqlerrm like 'ST
   insert into public.leads (kind, place, contact_id, came_from) values ('buyer', 'RB reader', c5, 'Dunedin sales report, online') returning id into l1; insert into public.leads (kind, place, contact_id, source) values ('buyer', 'RB reader', c5, 'open_home') returning id into l2;
   j := public.agent_goal_double_join(l1, l2, public.agent_double_get('goal', l1, l2)->>'seen');
   out := out || 'doubles, two goals: a sales report lead goes on reading as one: ' || coalesce(j->>'state' = 'joined' and public.agent_lead_get(l1)->>'source' = 'sales_report' and (select source is null and notes like '%source: Open home.' from public.leads where id = l1), false) || '; ';
+  -- a goal that is the sales report's by its words alone, no source set. The kept one has no words: they come across and say so by themselves, so nothing is
+  -- set. It has words of its own: the source is set, or it would stop reading as one. It has a source: that stays, and the other is in the notes
+  insert into public.leads (kind, place, contact_id) values ('buyer', 'RB words one', c5) returning id into l1; insert into public.leads (kind, place, contact_id, came_from) values ('buyer', 'RB words one', c5, 'Dunedin sales report, Rbvale') returning id into l2;
+  j := public.agent_goal_double_join(l1, l2, public.agent_double_get('goal', l1, l2)->>'seen');
+  out := out || 'doubles, two goals: the sales report''s words come across and nothing is set for him: ' || coalesce(j->>'state' = 'joined' and public.agent_lead_get(l1)->>'source' = 'sales_report' and (select source is null and came_from = 'Dunedin sales report, Rbvale' and notes = '' from public.leads where id = l1), false) || '; ';
+  insert into public.leads (kind, place, contact_id, came_from) values ('buyer', 'RB words two', c5, 'Rang from a flyer') returning id into l1; insert into public.leads (kind, place, contact_id, came_from) values ('buyer', 'RB words two', c5, 'Dunedin sales report, Rbvale') returning id into l2;
+  j := public.agent_goal_double_join(l1, l2, public.agent_double_get('goal', l1, l2)->>'seen');
+  out := out || 'doubles, two goals: where the kept one has its own words it still reads as the sales report: ' || coalesce(j->>'state' = 'joined' and (select source = 'sales_report' and came_from = 'Rang from a flyer' and notes like 'From the goal joined on %, came from Dunedin sales report, Rbvale.' from public.leads where id = l1), false) || '; ';
+  insert into public.leads (kind, place, contact_id, source) values ('buyer', 'RB words three', c5, 'referral') returning id into l1; insert into public.leads (kind, place, contact_id, came_from) values ('buyer', 'RB words three', c5, 'Dunedin sales report, Rbvale') returning id into l2;
+  j := public.agent_goal_double_join(l1, l2, public.agent_double_get('goal', l1, l2)->>'seen');
+  out := out || 'doubles, two goals: a source known by its words is in the notes too, and the kept one stays: ' || coalesce(j->>'state' = 'joined' and (select source = 'referral' and notes like 'From the goal joined on %, source: Sales report.' from public.leads where id = l1), false) || '; ';
+  insert into public.leads (kind, place, contact_id, came_from) values ('buyer', 'RB words four', c5, 'Dunedin sales report, Rbvale') returning id into l1; insert into public.leads (kind, place, contact_id, source) values ('buyer', 'RB words four', c5, 'sales_report') returning id into l2;
+  j := public.agent_goal_double_join(l1, l2, public.agent_double_get('goal', l1, l2)->>'seen');
+  out := out || 'doubles, two goals: the sales report by words and by source is one source, nothing noted: ' || coalesce(j->>'state' = 'joined' and (select source is null and notes = '' from public.leads where id = l1), false) || '; ';
+  -- an interest and an owner taken off a home that is then joined into another: neither is put back on the one that went (caught in the act: leads-cards-race.js)
+  insert into public.properties (address) values ('9022 Rbtile Street, Rbvale') returning id into pr1; insert into public.properties (address) values ('9022 Rbtile St, Rbvale') returning id into old_;
+  j2 := public.agent_person_interest(c5, jsonb_build_object('how', 'enquired', 'property_id', old_)); perform public.agent_person_interest(c5, jsonb_build_object('remove', true, 'id', j2->>'id'));
+  perform public.agent_contact_owns(c5, '{"address":"9022 Rbtile St, Rbvale"}');
+  select x0.id into lk from public.crm_property_links x0 where x0.contact_id = c5 and x0.property_id = old_ and x0.role = 'owner'; perform public.agent_contact_owns(c5, jsonb_build_object('remove', true, 'id', lk));
+  j := public.agent_home_double_join(pr1, old_, public.agent_double_get('home', pr1, old_)->>'seen'); ok := j->>'state' = 'joined';
+  foreach x in array array['interest_remove', 'owns_remove'] loop select id into ch from public.crm_contact_changes where contact_id = c5 and what = x and before->>'property_id' = old_::text;
+    begin perform public.agent_person_change_undo(ch); ok := false; exception when others then ok := ok and sqlerrm = 'That address is a property file in Removed'; end; end loop;
+  out := out || 'an interest and an owner are not put back on a home joined into another: ' || coalesce(ok and not exists (select 1 from public.crm_property_links where contact_id = c5 and property_id = old_), false) || '; ';
+  -- every pointer at a person, a home or a goal that is here now (098's and the directory's tables too, where they are on) is on 097's list, so no join
+  -- is refused for one of ours; and nothing of ours points at one without a key
+  out := out || 'the check for doubles knows every pointer there is: ' || coalesce((select string_agg(v.k || ' ' || r.relname || '.' || a.attname, ', ') from (values ('person', 'public.crm_contacts'::regclass), ('home', 'public.properties'), ('goal', 'public.leads')) v(k, t)
+      join pg_constraint fk on fk.contype = 'f' and fk.confrelid = v.t join pg_class r on r.oid = fk.conrelid join pg_attribute a on a.attrelid = r.oid and a.attnum = any (fk.conkey)
+     where r.relnamespace = 'public'::regnamespace and not exists (select 1 from public.double_known(v.k) n where n.col = r.relname || '.' || a.attname)) || ' ARE NOT ON IT', 'true') || '; ';
 
   -- ── How you met: the wider list on the person page ──
   perform public.agent_contact_save(c3, '{"how_met":{"how":"community_group","note":"RB hall"}}');

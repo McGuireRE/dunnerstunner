@@ -1,10 +1,11 @@
 // 099 (Leads and People as picture tiles) on top of 083 ("Same person" never loses a no), on a LOCAL PostgreSQL stand-in only (never the live
 // project). 099 replaces the function 083 changed, so 083's own tests are run again, their files untouched, with what goes on after 083 put on
-// straight after it, in the order it goes on live: 095, 096, 097, 082 (photos), then 099.
+// straight after it, in the order it goes on live: 095, 096, 097, 082 (photos), 098 (Your campaign), 081_directory
+// (Lawyers and Agents), then 099.
 //   order     without 083, and again with 083 but without 097, 099 stops by itself, in words, and nothing of it is there.
 //   alone     083's rollback test and its kept practice run, as they are.
 //   on top    the same rollback test with all of them on straight after 083. Only the checks that say 083 is ALL that was applied may differ (EXPECT).
-//   099       099's own rollback test and its kept practice run (which must be the one built from it now), over 083 to 082.
+//   099       099's own rollback test and its kept practice run (which must be the one built from it now), over 083 to 081_directory.
 //   race      083's race test with all of them on top. Every case must read as it does without 099, but for one, "tap": something holds an address of the
 //             kept person and then wants the person. By itself 083 finds the address held only at the end, with the person already taken, so it
 //             says "Busy, try again" and the next tap lands; with 099 nothing is held while it tries, so the first tap waits its turn and lands,
@@ -21,7 +22,7 @@ const P = cmd('SR_PSQL', 'sudo -u postgres psql'), psql = (db, sql) => run(P, ['
 const make = db => { const r = run(cmd('SR_CREATEDB', 'sudo -u postgres createdb'), ['-T', T, db]); if (r.c) throw new Error(r.e); }, drop = db => run(cmd('SR_DROPDB', 'sudo -u postgres dropdb'), ['--if-exists', db]);
 const errs = [], out = {}, ok = (c, m) => { if (!c) errs.push(m); };
 const here = f => path.join(__dirname, f), mig = f => fs.readFileSync(here('../migrations/' + f), 'utf8'), M83 = '083_same_person_no.sql', m83 = mig(M83), m99 = mig('099_leads_cards.sql');
-const between = ['095', '096', '097', '082_photos'].map(n => { const f = fs.readdirSync(here('../migrations')).filter(x => x.startsWith(n)); if (f.length !== 1) throw new Error(`${f.length} migrations start with ${n}`); return mig(f[0]); }).join('\n');
+const between = ['095', '096', '097', '082_photos', '098', '081_directory'].map(n => { const f = fs.readdirSync(here('../migrations')).filter(x => x.startsWith(n)); if (f.length !== 1) throw new Error(`${f.length} migrations start with ${n}`); return mig(f[0]); }).join('\n');
 const build = f => { const r = run([process.execPath], [f]); if (r.c) throw new Error(r.e); return r.o; };
 // what 083's rollback test says: how many wrong, and which
 const read = r => { const m = /ROLLBACK (\d+) checks as expected, (\d+) wrong\./.exec(r.e); return m ? { good: +m[1], wrong: +m[2], which: r.e.split('; ').filter(x => / IS WRONG| WAS ALLOWED| FAILED IN OTHER WORDS/.test(x)).map(x => x.replace(/^[\s\S]* wrong\. /, '').trim()) } : { good: 0, wrong: -1, which: [r.e.slice(0, 400)] }; };
@@ -39,7 +40,7 @@ try {
   const REST = "select 'the rest goes here';";
   for (const f of ['same-person-no-rollback.js', 'same-person-no-rollback.sql']) fs.copyFileSync(here(f), path.join(dir, 'tests', f)); fs.writeFileSync(path.join(dir, 'migrations', M83), m83 + `\n${REST}\n`);
   const x = read(psql(DB, build(path.join(dir, 'tests', 'same-person-no-rollback.js')).split(REST).join(between + '\n' + m99))); out['083 with the rest on top'] = `${x.good} right, ${x.wrong} wrong, as expected: ${x.which.filter(w => EXPECT.includes(w)).length}`; out.differs = x.which; ok(x.good > 70 && x.wrong === x.which.length && EXPECT.slice(1).every(w => x.which.includes(w)) && x.which.every(w => EXPECT.includes(w)), '083 with the rest on top: ' + JSON.stringify(x));
-  const r83 = psql(DB, m83 + '\n' + between); ok(!r83.c, '083 to 082 did not apply: ' + r83.e);
+  const r83 = psql(DB, m83 + '\n' + between); ok(!r83.c, '083 to 081_directory did not apply: ' + r83.e);
   const fresh = build(here('leads-cards-rollback.js')), kept = fs.readFileSync(here('leads-cards-practice.sql'), 'utf8').trim(); ok(fresh === kept, 'leads-cards-practice.sql is not the one built from 099 now: build it again');
   for (const [n, sql] of [['rollback', fresh], ['practice', kept]]) { const r = psql(DB, sql), said = (/ROLLBACK [^\n]*/.exec(r.e) || [r.e.slice(0, 300)])[0]; out['099, ' + n] = said; ok(/ROLLBACK all checks passed/.test(r.e), `099, ${n}: ${r.e.slice(0, 600)}`); }
   fs.writeFileSync(path.join(dir, 'migrations', M83), [m83, between, m99].join('\n'));

@@ -2,7 +2,7 @@
 -- Run with onboarding/tests/leads-cards-rollback.js, which puts the whole migration inside the block, so one statement applies it, runs
 -- the checks and then raises, which undoes it all. Nothing is kept: no column, check, index, function or row.
 -- Each check ends "true" when it is right; "false", or words in CAPITALS, mean something was wrong; the first line counts them.
--- Needs 078, and 083 and 097 applied first (099 stops without them; its number sorts before theirs, but it goes on after). Written to run as the practice run on LIVE (once Tim says "ready", by the thread, never the
+-- Needs 078, and 083 and 097 applied first (099 stops without them). Written to run as the practice run on LIVE (once Tim says "ready", by the thread, never the
 -- builder) as well as on the local stand-in. It only reads what is already there (to show nothing stored changes) and writes invented
 -- rows of its own inside the block (names Rbsomething, emails at example.com, addresses "900n Rbtile Street, Rbvale", numbers 021 000
 -- 00xx), all undone by the final raise. Nothing is emailed or texted. It prints true or false only: never a name, number, address or
@@ -75,7 +75,7 @@ begin
   -- the three joins of the check for doubles are 097's, line for line, but for the lines marked 099
   select string_agg(p.proname || ':' || md5((select string_agg(q.v, E'\n' order by q.i) from regexp_split_to_table(p.prosrc, E'\n') with ordinality q(v, i) where q.v !~ '^\s*--' and q.v !~ '-- 099')), ',' order by p.proname) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'agent\_%\_double\_join';
   select string_agg(p.proname || ' ' || (select count(*) from regexp_split_to_table(p.prosrc, E'\n') v where v ~ '-- 099'), ', ' order by p.proname) into y from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'agent\_%\_double\_join';
-  out := out || 'the three joins of doubles are as 097 left them, but for two lines each marked 099: ' || (x = dbl_before and y = 'agent_goal_double_join 2, agent_home_double_join 2, agent_person_double_join 2') || '; ';
+  out := out || 'the three joins of doubles are as 097 left them, but for the two or three lines each marked 099: ' || (x = dbl_before and y = 'agent_goal_double_join 3, agent_home_double_join 2, agent_person_double_join 2') || '; ';
   -- a second run, or a join changed since 083, stops in words
   ok := true; begin execute $m2$__GUARD__$m2$; ok := false; exception when others then ok := sqlerrm like 'STOPPED: agent_person_link_resolve is not the one 083 left%Nothing was changed%'; end;
   out := out || 'over a changed join it stops by itself: ' || coalesce(ok, false) || '; ';
@@ -437,6 +437,34 @@ begin
   insert into public.leads (kind, place, contact_id, came_from) values ('buyer', 'RB reader', c5, 'Dunedin sales report, online') returning id into l1; insert into public.leads (kind, place, contact_id, source) values ('buyer', 'RB reader', c5, 'open_home') returning id into l2;
   j := public.agent_goal_double_join(l1, l2, public.agent_double_get('goal', l1, l2)->>'seen');
   out := out || 'doubles, two goals: a sales report lead goes on reading as one: ' || coalesce(j->>'state' = 'joined' and public.agent_lead_get(l1)->>'source' = 'sales_report' and (select source is null and notes like '%source: Open home.' from public.leads where id = l1), false) || '; ';
+  -- a goal that is the sales report's by its words alone, no source set. The kept one has no words: they come across and say so by themselves, so nothing is
+  -- set. It has words of its own: the source is set, or it would stop reading as one. It has a source: that stays, and the other is in the notes
+  insert into public.leads (kind, place, contact_id) values ('buyer', 'RB words one', c5) returning id into l1; insert into public.leads (kind, place, contact_id, came_from) values ('buyer', 'RB words one', c5, 'Dunedin sales report, Rbvale') returning id into l2;
+  j := public.agent_goal_double_join(l1, l2, public.agent_double_get('goal', l1, l2)->>'seen');
+  out := out || 'doubles, two goals: the sales report''s words come across and nothing is set for him: ' || coalesce(j->>'state' = 'joined' and public.agent_lead_get(l1)->>'source' = 'sales_report' and (select source is null and came_from = 'Dunedin sales report, Rbvale' and notes = '' from public.leads where id = l1), false) || '; ';
+  insert into public.leads (kind, place, contact_id, came_from) values ('buyer', 'RB words two', c5, 'Rang from a flyer') returning id into l1; insert into public.leads (kind, place, contact_id, came_from) values ('buyer', 'RB words two', c5, 'Dunedin sales report, Rbvale') returning id into l2;
+  j := public.agent_goal_double_join(l1, l2, public.agent_double_get('goal', l1, l2)->>'seen');
+  out := out || 'doubles, two goals: where the kept one has its own words it still reads as the sales report: ' || coalesce(j->>'state' = 'joined' and (select source = 'sales_report' and came_from = 'Rang from a flyer' and notes like 'From the goal joined on %, came from Dunedin sales report, Rbvale.' from public.leads where id = l1), false) || '; ';
+  insert into public.leads (kind, place, contact_id, source) values ('buyer', 'RB words three', c5, 'referral') returning id into l1; insert into public.leads (kind, place, contact_id, came_from) values ('buyer', 'RB words three', c5, 'Dunedin sales report, Rbvale') returning id into l2;
+  j := public.agent_goal_double_join(l1, l2, public.agent_double_get('goal', l1, l2)->>'seen');
+  out := out || 'doubles, two goals: a source known by its words is in the notes too, and the kept one stays: ' || coalesce(j->>'state' = 'joined' and (select source = 'referral' and notes like 'From the goal joined on %, source: Sales report.' from public.leads where id = l1), false) || '; ';
+  insert into public.leads (kind, place, contact_id, came_from) values ('buyer', 'RB words four', c5, 'Dunedin sales report, Rbvale') returning id into l1; insert into public.leads (kind, place, contact_id, source) values ('buyer', 'RB words four', c5, 'sales_report') returning id into l2;
+  j := public.agent_goal_double_join(l1, l2, public.agent_double_get('goal', l1, l2)->>'seen');
+  out := out || 'doubles, two goals: the sales report by words and by source is one source, nothing noted: ' || coalesce(j->>'state' = 'joined' and (select source is null and notes = '' from public.leads where id = l1), false) || '; ';
+  -- an interest and an owner taken off a home that is then joined into another: neither is put back on the one that went (caught in the act: leads-cards-race.js)
+  insert into public.properties (address) values ('9022 Rbtile Street, Rbvale') returning id into pr1; insert into public.properties (address) values ('9022 Rbtile St, Rbvale') returning id into old_;
+  j2 := public.agent_person_interest(c5, jsonb_build_object('how', 'enquired', 'property_id', old_)); perform public.agent_person_interest(c5, jsonb_build_object('remove', true, 'id', j2->>'id'));
+  perform public.agent_contact_owns(c5, '{"address":"9022 Rbtile St, Rbvale"}');
+  select x0.id into lk from public.crm_property_links x0 where x0.contact_id = c5 and x0.property_id = old_ and x0.role = 'owner'; perform public.agent_contact_owns(c5, jsonb_build_object('remove', true, 'id', lk));
+  j := public.agent_home_double_join(pr1, old_, public.agent_double_get('home', pr1, old_)->>'seen'); ok := j->>'state' = 'joined';
+  foreach x in array array['interest_remove', 'owns_remove'] loop select id into ch from public.crm_contact_changes where contact_id = c5 and what = x and before->>'property_id' = old_::text;
+    begin perform public.agent_person_change_undo(ch); ok := false; exception when others then ok := ok and sqlerrm = 'That address is a property file in Removed'; end; end loop;
+  out := out || 'an interest and an owner are not put back on a home joined into another: ' || coalesce(ok and not exists (select 1 from public.crm_property_links where contact_id = c5 and property_id = old_), false) || '; ';
+  -- every pointer at a person, a home or a goal that is here now (098's and the directory's tables too, where they are on) is on 097's list, so no join
+  -- is refused for one of ours; and nothing of ours points at one without a key
+  out := out || 'the check for doubles knows every pointer there is: ' || coalesce((select string_agg(v.k || ' ' || r.relname || '.' || a.attname, ', ') from (values ('person', 'public.crm_contacts'::regclass), ('home', 'public.properties'), ('goal', 'public.leads')) v(k, t)
+      join pg_constraint fk on fk.contype = 'f' and fk.confrelid = v.t join pg_class r on r.oid = fk.conrelid join pg_attribute a on a.attrelid = r.oid and a.attnum = any (fk.conkey)
+     where r.relnamespace = 'public'::regnamespace and not exists (select 1 from public.double_known(v.k) n where n.col = r.relname || '.' || a.attname)) || ' ARE NOT ON IT', 'true') || '; ';
 
   -- ── How you met: the wider list on the person page ──
   perform public.agent_contact_save(c3, '{"how_met":{"how":"community_group","note":"RB hall"}}');

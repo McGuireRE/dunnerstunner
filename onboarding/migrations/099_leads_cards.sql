@@ -2,11 +2,13 @@
 -- Tim, 22 December 2026: 7:24am "Yes to all. Storyboard nailed it"; 10:09am "9 yes 10 yes 11 yes 12 yes 13 ok 14 ok"; the go-ahead to
 -- build, 25 December 2026, 7:45am. Written and tested on the local stand-in only (tests/leads-cards-rollback.js); NOT applied.
 --
--- ORDER: it goes on AFTER 083 ("Same person" never loses a no) and 097 (the check for doubles), though its number sorts before them. The numbers
--- are provisional and are settled at go-live, which is in this order: 085, 086, 089, 091, 092, 083, 095, 096, 097, 082 (photos), then 099.
+-- ORDER: the last of its line. 085, 086, 089, 091, 092, 083 ("Same person" never loses a no), 095, 096 and 097 (the check for doubles) are live
+-- (25 December 2026); 082 (photos), 098 (Your campaign) and 081_directory (Lawyers and Agents) go on before it, then 099.
 -- agent_person_link_resolve below is 083's text, and the three joins of section 7b are 097's, each with lines marked 099 added, so this stops by
--- itself if either is not there, or if one of those four functions has changed since. None of those jobs replaces another function named here.
--- 082 it neither needs nor touches: the page reads a home's photo order itself.
+-- itself if either is not there, or if one of those four functions has changed since. None of those jobs replaces another function named here:
+-- 082's part in a join of two homes is in guard_property_document, and 098 replaces 097's double_side and double_plan, which this leaves alone.
+-- 082, 098 and 081_directory it neither needs nor touches: the page reads a home's photo order itself. No table of theirs or of this one adds a
+-- pointer at a person, home or goal that 097's double_known doesn't know (looked for in the catalogue by tests/leads-cards-rollback.sql).
 --
 -- Additive. Nothing is dropped and no stored row changes:
 --   crm_sources()           new: the one source list. leads.source and crm_contacts.how_met both check against it. how_met's check widens
@@ -47,7 +49,11 @@
 -- "Dunedin sales report" READS as source sales_report while its own source is empty (lead_source_read).
 --
 -- Locks: one lead, then its people. agent_lead_sources locks its leads in id order and touches nobody. The person functions settle the
--- place first (its address lock, held with nothing else), then take the person's rows without waiting (072's contact_take).
+-- place first (its address lock, held with nothing else, and the home's own row for key share), then take the person's rows without waiting
+-- (072's contact_take). The home's row is what a join of two homes (097) takes for itself: an interest saved, or put back, or an owner put back,
+-- while its home is being joined into another waits for the join, then reads that the home is in Removed and is refused. Without it the row
+-- landed on the home that had just gone, and was never seen again. In agent_person_change_undo it is taken before contact_take for the same reason
+-- as the place: the join writes the people on the file, so a save holding a person must never be the one that waits for the home.
 -- agent_person_link_resolve ("Same person"), one rule: ONE JOIN AT A TIME, THEN EVERYTHING AT ONCE OR NOTHING.
 --   1. 083's lock (person-same). It is waited for, which is safe because nothing is held yet: two taps never meet each other's rows, and the
 --      second reads what the first left.
@@ -709,6 +715,7 @@ begin
         perform 1 from public.agreement_people where id = l.source_id for no key update nowait;
         select a.property_id, y.legal_name into pid, nm from public.agreement_people y join public.agreements a on a.id = y.agreement_id where y.id = l.source_id;
         pps := pps || array(select x.id from public.property_people x where x.property_id = pid);
+        perform 1 from public.property_timelines where property_id = pid and closed_at is null for no key update nowait;   -- 098's campaign_person_off notes there when that save gives a row on the file another name
       elsif l.source = 'ql_listing' then perform 1 from public.ql_listings where id = l.source_id for no key update nowait;
       elsif l.source in ('lead', 'lead_person') then
         -- lead_person_join: this lead and any other either is on or told Tim about, and what goes with the duplicate
@@ -1003,6 +1010,7 @@ begin
   end if;
   -- (review 3) an email given back (the Undo of a removal or an edit) holds person_find's own lock for it too, as agent_contact_method does
   if ch.what in ('method_remove', 'method_edit') and coalesce(b->>'kind', '') = 'email' and btrim(coalesce(b->>'value', '')) <> '' then ky := 'lw0-person:' || lower(btrim(b->>'value')); end if;
+  if ch.what in ('owns_remove', 'interest_remove') then perform 1 from public.properties where id = (b->>'property_id')::uuid for key share; end if;   -- 099: the home a link goes back to: one being joined into another (097) finishes first, so the checks below read what it left. Before the person's rows
   perform public.contact_take(c.id, true, oth, rels, ky, pp, pl);
   -- (review 3) open (contact_change_open): an Undo refused for its own reason below says that reason, not "changed again since"
   if not public.contact_change_open(ch.id) then raise exception 'This was changed again since. Undo the newer change first.'; end if;
@@ -1095,8 +1103,8 @@ begin
   elsif ch.what = 'interest_remove' then   -- 099
     if exists (select 1 from public.crm_property_links y where y.id = ch.target or (y.contact_id = c.id and y.property_id::text = b->>'property_id' and y.role = b->>'role')) then raise exception 'They already have this'; end if;   -- 099
     if not exists (select 1 from public.properties pr where pr.id::text = b->>'property_id') then raise exception 'That home is not on record now'; end if;   -- 099
+    if public.property_is_removed((b->>'property_id')::uuid) then raise exception 'That address is a property file in Removed'; end if;   -- 099: first, as a file in Removed has given its address up
     if not exists (select 1 from public.properties pr where pr.id::text = b->>'property_id' and btrim(pr.address) <> '') then raise exception 'That home has no address on record now. Add it again under Interested in'; end if;   -- 099
-    if public.property_is_removed((b->>'property_id')::uuid) then raise exception 'That address is a property file in Removed'; end if;   -- 099
     insert into public.crm_property_links select * from jsonb_populate_record(null::public.crm_property_links, b || jsonb_build_object('updated_at', now()));   -- 099
   elsif ch.what = 'picture' then   -- 099
     if b->>'card_doc_id' is not null and not public.person_card_fits(c.id, (b->>'card_doc_id')::uuid) then raise exception 'That picture is not with them now'; end if;   -- 099
@@ -1342,7 +1350,7 @@ begin
   end if;
   -- blanks on the kept goal are filled; what differs goes into its notes under a dated line
   if btrim(g.said) <> '' and btrim(k.said) <> '' and public.norm_name(g.said) <> public.norm_name(k.said) then o := o || ('what was said: ' || btrim(g.said)); end if;
-  if g.source is not null and public.lead_source_read(k.source, k.came_from) <> g.source then o := o || ('source: ' || public.contact_how_word(g.source)); end if;   -- 099
+  if public.lead_source_read(k.source, k.came_from) <> public.lead_source_read(g.source, g.came_from) then o := o || ('source: ' || public.contact_how_word(public.lead_source_read(g.source, g.came_from))); end if;   -- 099: as each one reads, a sales report goal by its words
   if btrim(g.came_from) <> '' and btrim(k.came_from) <> '' and public.norm_name(g.came_from) <> public.norm_name(k.came_from) then o := o || ('came from ' || btrim(g.came_from)); end if;
   if btrim(g.link) <> '' and btrim(k.link) <> '' and g.link <> k.link then o := o || ('link ' || btrim(g.link)); end if;
   if g.told_by_contact_id is not null and k.told_by_contact_id is not null and g.told_by_contact_id <> k.told_by_contact_id then o := o || ('told by ' || public.person_shown(g.told_by_contact_id));
@@ -1350,7 +1358,11 @@ begin
   if btrim(g.notes) <> '' then o := o || ('its notes: ' || btrim(g.notes)); end if;
   nt := btrim(k.notes); if array_length(o, 1) > 0 then nt := concat_ws(E'\n', nullif(nt, ''), 'From the goal joined on ' || dt || ', ' || rtrim(array_to_string(o, '; '), '. ') || '.'); end if;
   if length(nt) > 20000 then raise exception 'The notes on these two are too long to go together. Shorten one first'; end if;
-  update public.leads set source = case when public.lead_source_read(k.source, k.came_from) is null then g.source else k.source end, signs = public.lead_signs_in(to_jsonb(k.signs || g.signs)) where id = p_keep;   -- 099: a source it had none of is filled, and what tipped him off on either stays
+  -- 099: a source it had none of is filled, and what tipped him off on either stays. A sales report goal with no source set is one by its words (came_from):
+  -- where those come across (next, the kept one having none) they say so by themselves and nothing is set; where the kept one has words of its own they
+  -- can't, so the source is set, or the goal would stop reading as the sales report everywhere it is shown
+  update public.leads set source = case when public.lead_source_read(k.source, k.came_from) is not null then k.source when g.source is null and btrim(k.came_from) = '' then null else public.lead_source_read(g.source, g.came_from) end,   -- 099
+    signs = public.lead_signs_in(to_jsonb(k.signs || g.signs)) where id = p_keep;   -- 099
   update public.leads set notes = nt, said = case when btrim(k.said) = '' then g.said else k.said end, came_from = case when btrim(k.came_from) = '' then g.came_from else k.came_from end,
     link = case when btrim(k.link) = '' then g.link else k.link end, told_by = case when btrim(k.told_by) = '' and k.told_by_contact_id is null then g.told_by else k.told_by end,
     told_by_contact_id = case when btrim(k.told_by) = '' or k.told_by_contact_id is not null then coalesce(k.told_by_contact_id, g.told_by_contact_id) else null end,
@@ -1467,6 +1479,7 @@ begin
     end if;
     select q.property_id into pid from public.lead_property_for(ad) q;
   end if;
+  perform 1 from public.properties where id = pid for key share;   -- a home being joined into another (097) finishes first, so the check below reads what it left. Before the person's rows
   if public.property_is_removed(pid) then raise exception 'That address is a property file in Removed'; end if;
   perform public.contact_take(p_contact, true);
   if not exists (select 1 from public.crm_contacts where id = p_contact and archived_at is null) then raise exception 'Person not found'; end if;

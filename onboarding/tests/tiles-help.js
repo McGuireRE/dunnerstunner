@@ -56,6 +56,8 @@ return {
 // a page on the portal: o { width, scheme, scale, seed, errs }
 async function open(b, o) {
   const phone = o.width < 700, ctx = await b.newContext({ viewport: { width: o.width || 390, height: phone ? 844 : 900 }, colorScheme: o.scheme || 'light', hasTouch: phone, isMobile: phone, deviceScaleFactor: o.scale || 1 }); ctx.setDefaultTimeout(8000);
+  // nothing leaves the test: an address not answered below (the live Supabase project, portal.dunnerstunner.co.nz) gets a plain 404, and is noted in T.out
+  const out = []; await ctx.route('**/*', r => { out.push(r.request().url()); return r.fulfill({ status: 404, body: '' }); });
   await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
   await ctx.route('https://cdn.jsdelivr.net/npm/pdf*/**', r => r.fulfill({ status: 404, body: '' }));
   await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
@@ -67,7 +69,7 @@ async function open(b, o) {
   const p = await ctx.newPage(), errs = o.errs, tag = (o.scheme || '') + (o.width || '');
   p.on('pageerror', e => errs.push(`${tag} page: ${e.message}`)); p.on('dialog', d => d.accept());
   p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|Failed to fetch|not found/.test(m.text())) errs.push(`${tag} console: ${m.text().slice(0, 300)}`); });
-  const T = { ctx, p, wait: ms => p.waitForTimeout(ms || 500) };
+  const T = { ctx, p, out, wait: ms => p.waitForTimeout(ms || 500) };
   T.go = async (a, ms) => { await p.goto(PB + a); await T.wait(ms || 900); };
   T.db = () => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
   T.rpc = (name, args) => p.evaluate(async ([n, a]) => { const r = await window.supabase.createClient('x', 'y').rpc(n, a); return { data: r.data, err: r.error ? r.error.message : null }; }, [name, args || {}]);
