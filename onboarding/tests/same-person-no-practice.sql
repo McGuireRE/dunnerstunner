@@ -73,7 +73,7 @@ begin
   if p_same then
     target := l.doubt_contact_id;
     if target is null then raise exception 'There is no other person to join this to'; end if;
-    if l.source in ('lead', 'lead_person') and exists (select 1 from public.person_links x where x.contact_id = target and x.doubt_contact_id = l.contact_id and x.doubt is not null) then perform public.contact_take(least(l.contact_id, target), false); perform public.contact_take(greatest(l.contact_id, target), false); end if;   -- 083: each asks about the other: both records first, or two taps at once deadlock in lead_person_join
+    if l.source in ('lead', 'lead_person') and exists (select 1 from public.person_links x where x.contact_id = target and x.doubt_contact_id = l.contact_id and x.doubt is not null) then perform 1 from public.crm_contacts where id in (l.contact_id, target) order by id for update; end if;   -- 083: each asks about the other: both records first, held as lead_person_join holds them, or two taps at once deadlock there
     update public.person_links set contact_id = target, matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where id = l.id;
     insert into public.crm_contact_methods (contact_id, kind, label, value, value_norm, is_primary, opted_out_at, bounced_at, source, got, found_where, found_on)
       select target, m.kind, m.label, m.value, m.value_norm, false, m.opted_out_at, m.bounced_at, m.source, m.got, m.found_where, m.found_on from public.crm_contact_methods m where m.contact_id = l.contact_id
@@ -101,7 +101,8 @@ begin
     if not exists (select 1 from public.person_links where contact_id = l.contact_id) and not exists (select 1 from public.aml_files where contact_id = l.contact_id) then
       update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where contact_id = l.contact_id;
       update public.crm_contacts set archived_at = now(), status = 'archived', notes = concat_ws(E'\n', notes, 'Joined to another record by Tim on ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY')) where id = l.contact_id;
-      update public.person_links set matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where doubt_contact_id = l.contact_id and doubt is not null and contact_id = target;   -- 083: the kept one's own question about the record now archived is the same pair, so it is answered
+      update public.person_links set matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where doubt_contact_id = l.contact_id and doubt is not null and contact_id = target and doubt not like 'This name looks like more than one person%';   -- 083: the kept one's own question about the record now archived is the same pair, so it is answered
+      update public.person_links set doubt_contact_id = null, updated_at = now() where doubt_contact_id = l.contact_id and doubt is not null and contact_id = target;   -- 083: but one that asks him to split a name stays, asking about nobody else
       update public.person_links set doubt_contact_id = target, updated_at = now() where doubt_contact_id = l.contact_id and doubt is not null;   -- 083: any other question about it asks about the kept one, so a later no lands there
     end if;
   else
@@ -252,6 +253,13 @@ end $function$;$mig$;
     if coalesce(((select archived_at is null and status = 'active' from public.crm_contacts where id = a) and (select archived_at is not null from public.crm_contacts where id = b)), false) then out := out || 'each asks about the other: the kept record is never archived; '; good := good + 1; else bad := bad + 1; out := out || 'EACH ASKS ABOUT THE OTHER: THE KEPT RECORD IS NEVER ARCHIVED IS WRONG; '; end if;
   end loop;
 
+  -- a question that asks him to split a name is not about the pair: it stays, and no longer names the archived record
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Rnsplit one', 'other', 'opted_in') returning id into a; insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Rnsplit two', 'other', 'unknown') returning id into b;
+  insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (b, 'offer_signer', gen_random_uuid(), 'new', 'Same name as Rnsplit', a) returning id into lk;
+  insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (a, 'offer_signer', gen_random_uuid(), 'new', 'This name looks like more than one person (Rnsplit one and two). Split it into one record each.', b) returning id into lk2;
+  perform public.agent_person_link_resolve(lk, true);
+  if coalesce(((select doubt like 'This name looks like more than one person%' and doubt_contact_id is null and matched_by = 'new' and resolved_at is null from public.person_links where id = lk2) and (select archived_at is not null from public.crm_contacts where id = b)), false) then out := out || 'a question that asks him to split a name stays open, and names nobody else; '; good := good + 1; else bad := bad + 1; out := out || 'A QUESTION THAT ASKS HIM TO SPLIT A NAME STAYS OPEN, AND NAMES NOBODY ELSE IS WRONG; '; end if;
+
   -- ── the kept record is an archived one: a question still names the record the join was made to, and a no still lands there ──
   insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, status, archived_at) values ('person', 'Rnaway one', 'other', 'opted_in', 'archived', now()) returning id into a;
   insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Rnaway two', 'other', 'unknown') returning id into b; insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Rnaway three', 'other', 'opted_out') returning id into c;
@@ -328,7 +336,7 @@ begin
   if p_same then
     target := l.doubt_contact_id;
     if target is null then raise exception 'There is no other person to join this to'; end if;
-    if l.source in ('lead', 'lead_person') and exists (select 1 from public.person_links x where x.contact_id = target and x.doubt_contact_id = l.contact_id and x.doubt is not null) then perform public.contact_take(least(l.contact_id, target), false); perform public.contact_take(greatest(l.contact_id, target), false); end if;   -- 083: each asks about the other: both records first, or two taps at once deadlock in lead_person_join
+    if l.source in ('lead', 'lead_person') and exists (select 1 from public.person_links x where x.contact_id = target and x.doubt_contact_id = l.contact_id and x.doubt is not null) then perform 1 from public.crm_contacts where id in (l.contact_id, target) order by id for update; end if;   -- 083: each asks about the other: both records first, held as lead_person_join holds them, or two taps at once deadlock there
     update public.person_links set contact_id = target, matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where id = l.id;
     insert into public.crm_contact_methods (contact_id, kind, label, value, value_norm, is_primary, opted_out_at, bounced_at, source, got, found_where, found_on)
       select target, m.kind, m.label, m.value, m.value_norm, false, m.opted_out_at, m.bounced_at, m.source, m.got, m.found_where, m.found_on from public.crm_contact_methods m where m.contact_id = l.contact_id
@@ -356,7 +364,8 @@ begin
     if not exists (select 1 from public.person_links where contact_id = l.contact_id) and not exists (select 1 from public.aml_files where contact_id = l.contact_id) then
       update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where contact_id = l.contact_id;
       update public.crm_contacts set archived_at = now(), status = 'archived', notes = concat_ws(E'\n', notes, 'Joined to another record by Tim on ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY')) where id = l.contact_id;
-      update public.person_links set matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where doubt_contact_id = l.contact_id and doubt is not null and contact_id = target;   -- 083: the kept one's own question about the record now archived is the same pair, so it is answered
+      update public.person_links set matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where doubt_contact_id = l.contact_id and doubt is not null and contact_id = target and doubt not like 'This name looks like more than one person%';   -- 083: the kept one's own question about the record now archived is the same pair, so it is answered
+      update public.person_links set doubt_contact_id = null, updated_at = now() where doubt_contact_id = l.contact_id and doubt is not null and contact_id = target;   -- 083: but one that asks him to split a name stays, asking about nobody else
       update public.person_links set doubt_contact_id = target, updated_at = now() where doubt_contact_id = l.contact_id and doubt is not null;   -- 083: any other question about it asks about the kept one, so a later no lands there
     end if;
   else

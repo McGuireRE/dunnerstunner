@@ -47,10 +47,11 @@ const join = (fn, link) => `${AGENT} select coalesce(public.${fn}('${link}', tru
     const src = (await q1(`select prosrc from pg_proc where oid = 'public.agent_person_link_resolve(uuid,boolean)'::regprocedure`)).split('\n'), i0 = src.findIndex(x => x.includes('for i in 1 .. 8 loop   -- 083')), i1 = src.findIndex(x => x.includes('end loop;   -- 083'));
     if (i0 < 0 || i1 < i0) throw new Error('the take of the questions was not found');
     await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rn_notake_ctl', [[src.slice(i0, i1 + 1).join('\n') + '\n', '']]);
-    const ups = src.filter(x => /^\s*update public\.person_links set .*where doubt_contact_id = l\.contact_id.*-- 083/.test(x)); if (ups.length !== 2) throw new Error('the two updates of the questions were not found');
+    const ups = src.filter(x => /^\s*update public\.person_links set .*where doubt_contact_id = l\.contact_id.*-- 083/.test(x)); if (ups.length !== 3) throw new Error('the three updates of the questions were not found');
     await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rn_noname_ctl', ups.map(x => [x + '\n', '']));
-    const pause = ['    insert into public.crm_contact_methods', "    perform pg_sleep(0.3);\n    insert into public.crm_contact_methods"], both = src.filter(x => /perform public\.contact_take\(least\(.*-- 083/.test(x)); if (both.length !== 1) throw new Error('the take of both records was not found');
+    const pause = ['    insert into public.crm_contact_methods', "    perform pg_sleep(0.3);\n    insert into public.crm_contact_methods"], both = src.filter(x => /perform 1 from public\.crm_contacts where id in \(l\.contact_id, target\).*-- 083/.test(x)); if (both.length !== 1) throw new Error('the take of both records was not found');
     await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rn_pair', [pause]); await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rn_pair_ctl', [pause, [both[0] + '\n', '']]);
+    await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rn_soft_ctl', [['perform 1 from public.crm_contacts where id in (l.contact_id, target) order by id for update;', 'perform public.contact_take(least(l.contact_id, target), false); perform public.contact_take(greatest(l.contact_id, target), false);']]);
     const person = (name, consent) => q1(`insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', '${name}', 'other', '${consent}') returning id`);
     const ask = (b, a) => q1(`insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values ('${b}', 'offer_signer', gen_random_uuid(), 'new', 'Same name', '${a}') returning id`);
 
@@ -131,6 +132,15 @@ const join = (fn, link) => `${AGENT} select coalesce(public.${fn}('${link}', tru
       const rs = await race(join(fn, l1), join(fn, l2), 20), rec = { case: 'pair', fn, one: res(rs[0]), two: res(rs[1]), archived: await q1(`select count(*) from public.crm_contacts where id in ('${a}', '${b}') and archived_at is not null`) };
       if (fn === 'rn_pair_ctl') { ok(dl(rs), 'control pair: the deadlock is seen: ' + JSON.stringify(rec)); out.controls.push(rec); continue; }
       ok(!dl(rs) && rs.filter(r => !r.c).length === 1 && rs.some(r => /Busy, try again|Nothing to check here/.test(r.e)) && rec.archived === '1', 'pair: ' + JSON.stringify(rec)); out.cases.push(rec);
+    }
+    // the same pair, while a save that already points at the kept person goes on to change them (a file being saved): both land
+    for (const fn of ['agent_person_link_resolve', 'rn_soft_ctl']) {
+      const la = JSON.parse(last(await psql(`${AGENT} select public.agent_lead_create('{"kind":"seller","place":"Rnvale","name":"Rnraa Save${++k}","email":"rnraces${k}@example.test"}');`))), a = la.person.contact_id, b = await lead('Rnrbb Saveb' + k, `rnraces${k}@example.test`);
+      const l1 = await q1(`select id from public.person_links where source = 'lead' and contact_id = '${b}' and doubt_contact_id = '${a}'`); await q1(`update public.person_links set doubt = 'Same name', doubt_contact_id = '${b}' where source = 'lead' and source_id = '${la.id}'`);
+      const save = `begin; insert into public.person_links (contact_id, source, source_id, matched_by) values ('${a}', 'offer_signer', gen_random_uuid(), 'new'); select pg_sleep(0.8); update public.crm_contacts set notes = 'rn saved' where id = '${a}'; commit; select 'saved';`;
+      const rs = await race(save, join(fn, l1)), rec = { case: 'pair, a save', fn, other: res(rs[0]), mine: res(rs[1]), after: await q1(`select (select notes like '%rn saved%' and archived_at is null from public.crm_contacts where id = '${a}') || '|' || (select archived_at is not null from public.crm_contacts where id = '${b}')`) };
+      if (fn === 'rn_soft_ctl') { ok(dl(rs), 'control pair, a save: the deadlock is seen: ' + JSON.stringify(rec)); out.controls.push(rec); continue; }
+      ok(!dl(rs) && !rs[0].c && !rs[1].c && rec.after === 'true|true', 'pair, a save: ' + JSON.stringify(rec)); out.cases.push(rec);
     }
   } catch (e) { errs.push('crashed: ' + (e.stack || e)); }
   finally { try { execFileSync(D0, [...DA, DB], { cwd: '/tmp' }); } catch (e) { errs.push('could not drop ' + DB); } }

@@ -163,6 +163,13 @@ begin
     CHECK((select archived_at is null and status = 'active' from public.crm_contacts where id = a) and (select archived_at is not null from public.crm_contacts where id = b), 'each asks about the other: the kept record is never archived');
   end loop;
 
+  -- a question that asks him to split a name is not about the pair: it stays, and no longer names the archived record
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Rnsplit one', 'other', 'opted_in') returning id into a; insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Rnsplit two', 'other', 'unknown') returning id into b;
+  insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (b, 'offer_signer', gen_random_uuid(), 'new', 'Same name as Rnsplit', a) returning id into lk;
+  insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (a, 'offer_signer', gen_random_uuid(), 'new', 'This name looks like more than one person (Rnsplit one and two). Split it into one record each.', b) returning id into lk2;
+  perform public.agent_person_link_resolve(lk, true);
+  CHECK((select doubt like 'This name looks like more than one person%' and doubt_contact_id is null and matched_by = 'new' and resolved_at is null from public.person_links where id = lk2) and (select archived_at is not null from public.crm_contacts where id = b), 'a question that asks him to split a name stays open, and names nobody else');
+
   -- ── the kept record is an archived one: a question still names the record the join was made to, and a no still lands there ──
   insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, status, archived_at) values ('person', 'Rnaway one', 'other', 'opted_in', 'archived', now()) returning id into a;
   insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Rnaway two', 'other', 'unknown') returning id into b; insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Rnaway three', 'other', 'opted_out') returning id into c;

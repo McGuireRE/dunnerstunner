@@ -1868,14 +1868,16 @@ saying Yes. No table, trigger or policy changes, and nothing stored changes when
   with the lines marked 083 added. The answer gains `said: {emails_no: true}` only when a yes became a no; otherwise it is as before.
 - Questions about the record just archived (`person_links` with `doubt` not null and `doubt_contact_id` naming it; only when the join archives
   it): each now names the kept record, so a no said later in a chain (C asks about B, B about A) lands there and Tim is told. One the kept
-  record itself had about it is the same pair, so it is marked answered as the function marks an answer (`matched_by` tim). When the newer
+  record itself had about it is the same pair, so it is marked answered as the function marks an answer (`matched_by` tim); but a "This name looks like more than one person" question stays open, naming nobody. When the newer
   record stays (something else names it, or it has an AML file), its questions are left alone. `person_links` has one unique rule, on
   (`source`, `source_id`), and no trigger, so a new name in `doubt_contact_id` breaks nothing, an archived kept record included.
 - Locks: the questions naming the newer record, then both records by `contact_take` (072), without waiting: 8 tries each, then "Busy, try again"
   and nothing kept. The records are taken before the newer one's answer is read, so a No being saved at that moment is waited for. The questions
   come after everything in the function that can wait, so holding them can't make a deadlock. Two leads that ask about each other, tapped at
-  once, deadlocked in `lead_person_join` before 083: only for such a pair, both records are taken before anything else.
-  Left: a question first written in the same instant as the join, by a save not finished when the join ends, can still name the archived record.
+  once, deadlocked in `lead_person_join` before 083: only for such a pair, both records are taken (`for update`, waited for) before anything else.
+  Left: a question written by a save that starts while a join is running can still name the archived record. And a chain is only followed through
+  a record the join archives: when the middle one stays, a later no reaches that one, not the first. A question keeps its old sentence, which can
+  name the archived record by name.
 - Not changed: a yes on a newer record that stays (not archived) is left as it is, though the kept one says no.
 - What it doesn't do: Undo on the person's page puts back the answer to emails only (its words and date with it), never do not contact or the
   address or number opted out, which stay. A no saved on a newer record that stayed, after the join, doesn't reach the kept one. A mobile opted
