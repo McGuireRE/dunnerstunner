@@ -81,7 +81,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   const db = p => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
   const edit = (p, fn) => p.evaluate(s => { const d = JSON.parse(localStorage.getItem('mockdb')); (new Function('d', s))(d); localStorage.setItem('mockdb', JSON.stringify(d)); }, fn);
   const signIn = async (p, email, seed) => { await p.goto(PB); await p.evaluate(([s, em, tim]) => { if (s) { localStorage.clear(); localStorage.setItem('mockdb', JSON.stringify(s)); } localStorage.setItem('mockAgents', JSON.stringify([tim])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: em === tim ? 'agent-1' : 'vendor-' + em.length, email: em } })); }, [seed || null, email, TIM]); };
-  const drawn = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); if (!d0) return ''; const d = d0.cloneNode(true); d.querySelectorAll('#apvBuild, #bn-apvBuild, .apv-doc-opened').forEach(x => x.remove()); return d.innerHTML.replace(/(src|href|poster)="(blob:|data:|https:\/\/[^"]*token)[^"]*"/g, '$1="LINK"'); });
+  const drawn = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); if (!d0) return ''; const d = d0.cloneNode(true); d.querySelectorAll('.qa-box, #apvBuild, #bn-apvBuild, .apv-doc-opened').forEach(x => x.remove()); return d.innerHTML.replace(/(src|href|poster)="(blob:|data:|https:\/\/[^"]*token)[^"]*"/g, '$1="LINK"'); });
   const side = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
   const click = (p, sel) => p.evaluate(s => document.querySelector(s).click(), sel);
   const panel = p => p.evaluate(() => { const c = document.querySelector('#apvDoc .apv-cp'); if (!c) return null;
@@ -101,7 +101,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
     blurb: document.querySelector('#apsCloseBlurb').value, title: document.querySelector('#apsPriTitle').value, pre: document.querySelector('#apsPriPre').value, thanks: document.querySelector('#apsPriThanks').value,
     qs: [...document.querySelectorAll('#apsPriList .aps-pri')].map(x => x.dataset.priKey) }));
   const S0 = out.setupDefaults;
-  expect(S0.heading === 'When you\'re ready, so is Tim' && S0.button === 'You\'re my preferred agent, let\'s talk' && S0.sign === 'Looking forward to working with you' && S0.blurb === "Until you've decided who you'd like to represent you, the fee can wait. The right agent is the one you trust to get you the best result, and that matters far more than who quotes the lowest number. When you're ready to list, we'll sit down together and talk it through properly. It's an important decision, so it's made with all owners present and confirmed in writing.",
+  expect(S0.heading === 'When you\'re ready, so is Tim' && S0.button === 'Let\'s plan your campaign' && S0.sign === 'Looking forward to working with you' && S0.blurb === "Until you've decided who you'd like to represent you, the fee can wait. The right agent is the one you trust to get you the best result, and that matters far more than who quotes the lowest number. When you're ready to list, we'll sit down together and talk it through properly. It's an important decision, so it's made with all owners present and confirmed in writing.",
     'the panel\'s standard words: ' + JSON.stringify([S0.heading, S0.button, S0.sign]));
   expect(S0.title === 'Your priorities' && S0.pre === Q.DEFAULT_PREAMBLE && S0.thanks === Q.DEFAULT_THANKS && S0.qs.length === 9, 'the standard set in the editor');
   expect(await p.evaluate(() => document.querySelector('#apsPriT8').disabled && /never offer names of agents/.test(document.querySelector('[data-pri-i="8"]').textContent)), 'the preferred-agent question is locked to open text, with the reason');
@@ -154,7 +154,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   out.panel = await panel(p);
   const P = out.panel;
   expect(P && P.order.join(',') === 'h2.,p.apv-cp-blurb,div.apv-cp-range,ul.apv-cp-tiles,p.apv-cp-act no-print,p.apv-cp-sign', 'the order: heading, blurb, range, tiles, button, sign-off: ' + JSON.stringify(P && P.order));
-  expect(P && P.heading === 'When you\'re ready, so is Tim' && P.button === 'You\'re my preferred agent, let\'s talk' && P.sign === 'RB Looking forward to working with you' && P.blurb === S0.blurb, 'Tim\'s words, the standard ones where he left them');
+  expect(P && P.heading === 'When you\'re ready, so is Tim' && P.button === 'Let\'s plan your campaign' && P.sign === 'RB Looking forward to working with you' && P.blurb === S0.blurb, 'Tim\'s words, the standard ones where he left them');
   expect(P && P.ranges.join('|') === 'As it is$520,000 to $560,000|With the work done$565,000 to $610,000', 'both ranges, named: ' + JSON.stringify(P && P.ranges));
   expect(P && P.tiles.length === 3 && /^Sale method/.test(P.tiles[0]) && P.tiles[1] === 'Proposed start15 February 2027' && /^Marketing expenses\$[\d,]+.*incl\. GST$/.test(P.tiles[2]), 'three tiles from the records: ' + JSON.stringify(P && P.tiles));
   expect(P && P.last, 'the panel ends the appraisal');
@@ -166,10 +166,9 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   expect(out.chips[out.chips.length - 1] === 'Next step', 'a jump chip: ' + out.chips.join('|'));
   expect(!(await side(p)), '390 light: no sideways scroll');
   await p.locator('#apvDoc .apv-cp').screenshot({ path: path.join(__dirname, 'out', 'appraisal_pri_panel_390_light.png') });
-  // on Tim's own page the button previews, saving nothing
-  await click(p, '#apvDoc [data-pri-open]'); await wait(p, 400);
-  expect((await ov(p) || {}).preview, 'on Tim\'s page the button opens a preview');
-  await p.keyboard.press('Escape'); await wait(p, 200);
+  // 098: on Tim's own page the button opens Your campaign for the property (the set-up keeps the preview of the questions)
+  await click(p, '#apvDoc [data-pri-open]'); await wait(p, 1500);
+  expect(new URL(p.url()).pathname.endsWith('properties/' + P1 + '/campaign') && await p.evaluate(() => !!document.querySelector('#cpPage')), 'on Tim\'s page the button opens Your campaign: ' + p.url());
 
   // ── B. a template: Tim's words and questions, copied to a new appraisal; later edits never reach it ──
   await p.goto(PB + 'appraisals/templates'); await wait(p, 1500);
@@ -207,6 +206,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   d = await db(p);
   const rowO = (d.appraisal_priorities || []).find(r => r.email === OWNER);
   expect(rowO && rowO.suggestions.pri_prompt && rowO.suggestions.pri_prompt.shown === false && rowO.suggestions.pri_prompt.sources[0].kind === 'questionnaire' && (d.ai_calls || []).some(c => c.purpose === 'appraisal priorities prefill'), 'a suggestion with its source, unticked, the call logged');
+  // from here the copy they have is one sealed before the question boxes (098, look 13): its own button, and the questions one at a time
+  await edit(p, `const c = d.appraisal_snapshots[0].content; c.look = 12; delete c.sections.find(s => s.type === 'closer').button;`);
   // a vendor before Tim ticks: no suggestion
   const V = await mk(390); await signIn(V.p, OWNER, await db(p));
   await V.p.goto(OB + '?appraisal=' + AV); await wait(V.p, 2500);

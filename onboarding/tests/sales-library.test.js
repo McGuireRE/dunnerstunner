@@ -51,7 +51,7 @@ const SEED = () => ({ properties: [
 (async () => {
   const b = await chromium.launch();
   const mk = async (w, scheme) => {
-    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(10000);
+    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500, deviceScaleFactor: process.env.DC_SHOTS ? 2 : 1 }); ctx.setDefaultTimeout(10000);
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
     await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
     await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
@@ -438,10 +438,10 @@ const SEED = () => ({ properties: [
     expect(out.bl.b1 === 'Bring the photos from the Sales library' && !out.bl.b3 && out.bl.n === 1, 'a photo-less comparable from the library offers the button, a typed one does not: ' + JSON.stringify(out.bl));
     expect(!(await side(p)), 'the bring button: no sideways scroll at 390');
     await p.evaluate(() => localStorage.removeItem('mockSlDownLog'));
-    await p.click('#cmpBringBtn-CL1'); await wait(p, 1800);
+    await p.click('#cmpBringBtn-CL1'); await wait(p, 1800); for (let i = 0; i < 40 && ((await bring('CL1')) || {}).state !== 'done'; i++) await wait(p, 200);   // 082: each is made ready (redrawn, with its preview) before it is filed
     let m1 = await mediaOf('CL1');
     out.cl1 = { names: m1.map(m => m.file_name), pos: m1.map(m => m.position), cover: m1.map(m => m.cover), src: m1.map(m => m.source), row: await rowOf('25 Rbzed'), line: await bring('CL1') };
-    expect(out.cl1.names.join() === 'RB-D_d1.jpg,RB-D_d2.jpg,RB-D_d3.jpg' && out.cl1.pos.join() === '1,2,3' && out.cl1.cover.every(c => !c) && out.cl1.src.every(s => s === 'upload'), 'three photos in the library\'s order, filed like a hand upload (none the print photo, source upload): ' + JSON.stringify(out.cl1));
+    expect(out.cl1.names.join() === 'RB-D_d1.jpg,RB-D_d2.jpg,RB-D_d3.jpg' && out.cl1.pos.join() === '1,2,3' && out.cl1.cover.every(c => !c) && out.cl1.src.every(s => s === 'library'), 'three photos in the library\'s order, none the print photo, marked as the library\'s (082): ' + JSON.stringify(out.cl1));
     expect(out.cl1.row.photos === 3 && out.cl1.line.text === '3 photos brought across' && !out.cl1.line.retry && out.cl1.row.note === '' && !(await p.$('#cmpBringBtn-CL1')), 'shown on the Comparables screen, with "3 photos brought across", no button, no note (the sale is not from an earlier listing): ' + JSON.stringify([out.cl1.row, out.cl1.line]));
     // 1. picking a library sale: the comparable is added at once, its photos follow with progress, the screen stays free, a failed photo is skipped
     await p.evaluate(() => { localStorage.setItem('mockSlDownDelay', '250'); localStorage.setItem('mockSlDownFail', JSON.stringify(['sales/RB-A/a2.jpg', 'sales/RB-A/a5.jpg', 'sales/RB-A/a9.jpg'])); localStorage.removeItem('mockSlDownLog'); });
@@ -578,6 +578,142 @@ const SEED = () => ({ properties: [
     out.sf5 = { comp: D.appraisal_comps.some(c => c.id === 'CM6'), media: D.appraisal_media.filter(m => m.comp_id === 'CM6').length, files: Object.keys(D.storage_objects).filter(k => /\/comps\/CM6\//.test(k)).length };
     expect(!out.sf5.comp && out.sf5.media === 0 && out.sf5.files === 0, 'removed while photos arrive: the run stops and no file is left behind: ' + JSON.stringify(out.sf5));
     expect(!(await side(p)), 'the comparables screen after the fix round: no sideways scroll');
+  }
+
+  // ── data care, part 2, items 1 to 3: Bring the rest; the earlier-listing line kept; no stray file after a refusal ──
+  {
+    const libPh = (n, tag) => Array.from({ length: n }, (_, i) => ({ path: `sales/RB-${tag}/${tag.toLowerCase()}${i + 1}.jpg`, position: i + 1 }));
+    const PK = libPh(5, 'K'), PM = libPh(3, 'M'), PN = libPh(3, 'N'), PQ = libPh(3, 'Q'), SOZ = {};
+    [...PK, ...PM, ...PN, ...PQ].forEach(x => { SOZ[x.path] = { size: 150000, mime: 'image/jpeg', bucket: 'sales-library', url: pic(1, '#456') }; });
+    const D2 = await db(p), L = (id, ph, x) => sale(id, 'Rbzed', 21, 500000, id + ' Rbrest Street', 'house', Object.assign({ listing_id: 'RB-' + id, photos: ph }, x || {}));
+    D2.market_sales.push(L('K', PK), L('M', PM), L('N', PN), L('Q', PQ, { photos_earlier: true }));
+    Object.assign(D2.storage_objects, SOZ);
+    const view = (id, address) => ({ id, property_id: 'P1', title: 'r', address, prepared_for: 'Robin', prepared_on: day(0), status: 'draft', created_by: TIM, created_at: now, updated_at: now, setup: SETUP, kind: 'standard', private_notes: '', fields: {}, sections: [] });
+    D2.appraisal_views.push(view('AVK', '5 Rbkeep Street, Rbvale'), view('AVK2', '7 Rbkeep Street, Rbvale'));
+    const ck = (aid, id, sid, n, x) => comp(id, aid, n, Object.assign({ sale_id: 'MS' + sid, address: id + ' Rbrest Street', suburb: 'Rbzed' }, x || {}));
+    D2.appraisal_comps.push(ck('AVK', 'CK1', 'K', 1), ck('AVK', 'CK2', 'M', 2), ck('AVK2', 'CK3', 'N', 1), ck('AVK2', 'CK4', 'N', 2), ck('AVK2', 'CK5', 'N', 3),
+      ck('AVK2', 'CK6', 'K', 4), ck('AVK2', 'CK7', 'Q', 5), ck('AVK2', 'CK8', 'Q', 6), ck('AVK2', 'CK9', 'M', 7));
+    // CK1 holds three of its sale's five library photos, CK2 one of his own only
+    D2.appraisal_media = D2.appraisal_media || [];
+    const hold = (cid, name, n) => { const path = `appraisals/AVK/comps/${cid}/held${n}-${cid}.jpg`; D2.storage_objects[path] = { size: 150000, mime: 'image/jpeg', bucket: 'appraisal-media', url: pic(1, '#456') };
+      D2.appraisal_media.push({ id: 'MD' + cid + n, appraisal_id: 'AVK', comp_id: cid, path, file_name: name, mime_type: 'image/jpeg', size_bytes: 150000, position: n, cover: false, source: 'upload', created_at: now }); };
+    [1, 2, 3].forEach(i => hold('CK1', 'RB-K_k' + i + '.jpg', i)); hold('CK2', 'mine.jpg', 1);
+    await p.evaluate(s => { localStorage.setItem('mockdb', s); ['mockSlDownDelay', 'mockSlDownFail', 'mockSlDownLog', 'mreCmpOff'].forEach(k => localStorage.removeItem(k)); }, JSON.stringify(D2));
+    const media = async cid => ((await db(p)).appraisal_media || []).filter(m => m.comp_id === cid).sort((x, y) => x.position - y.position);
+    const names = async cid => (await media(cid)).map(m => m.file_name).join();
+    const files = async cid => Object.keys((await db(p)).storage_objects).filter(k => k.includes('/comps/' + cid + '/')).sort();
+    const tidy = async cid => JSON.stringify(await files(cid)) === JSON.stringify((await media(cid)).map(m => m.path).sort());   // no file without a row, no row without its file
+    const under = cid => p.evaluate(i => { const e = document.querySelector('li[data-cmp="' + i + '"] .cmp-bring'); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; }, cid);
+    const comps = async aid => { await p.goto(PB + 'appraisals/' + aid + '/comps'); await wait(p, 1500); };
+    const send = async aid => { await p.goto(PB + 'appraisals/' + aid + '/send'); await wait(p, 1500); return p.evaluate(() => (document.getElementById('apLibGap') || {}).textContent || ''); };
+    const SHOTS = process.env.DC_SHOTS || '';
+    const pics = async (name, sel) => { if (!SHOTS) return; for (const scheme of ['light', 'dark']) { const s = await mk(390, scheme); await signIn(s.p, TIM, null);
+      await s.p.evaluate(([d2, off]) => { localStorage.setItem('mockdb', d2); localStorage.setItem('mreCmpOff', off || '{}'); }, [JSON.stringify(await db(p)), await p.evaluate(() => localStorage.getItem('mreCmpOff'))]);
+      await s.p.goto(PB + name.to); await wait(s.p, 1800);
+      await s.p.evaluate(() => Array.from(document.querySelectorAll('header, .top, .bar')).forEach(e => { if (['fixed', 'sticky'].includes(getComputedStyle(e).position)) e.style.visibility = 'hidden'; }));
+      await (await s.p.$(sel)).screenshot({ path: path.join(SHOTS, name.file + '-' + scheme + '.png') }); expect(!(await side(s.p)), name.file + ': no sideways scroll at 390'); await s.ctx.close(); } };
+
+    // item 1
+    await comps('AVK');
+    out.rest = { k1: await under('CK1'), k2: await under('CK2') };
+    expect(out.rest.k1 === 'The Sales library has 2 more photos of this home. Bring the rest' && out.rest.k2 === 'The Sales library has 3 photos of this home. Bring the rest', 'a comparable holding fewer than the library offers Bring the rest: ' + JSON.stringify(out.rest));
+    expect(!(await side(p)), 'Bring the rest: no sideways scroll at 390');
+    await pics({ to: 'appraisals/AVK/comps', file: 'item1-bring-the-rest' }, 'li[data-cmp="CK1"]');
+    await pics({ to: 'appraisals/AVK/send', file: 'item1-send-note' }, '#apSendPage');
+    out.sendGap = await send('AVK');
+    expect(/CK1 Rbrest Street has 3 of the 5 photos in the Sales library\./.test(out.sendGap) && /CK2 Rbrest Street has 0 of the 3 photos/.test(out.sendGap) && /or send it as it is/.test(out.sendGap), 'the Send screen says so: ' + out.sendGap);
+    expect(!(await side(p)), 'the Send note: no sideways scroll at 390');
+    out.sendTap = await p.evaluate(async () => { document.getElementById('apSendBtn').click(); await new Promise(r => setTimeout(r, 400)); return (document.getElementById('bn-apSendBtn') || {}).textContent || ''; });
+    expect(out.sendTap && !/photo|library/i.test(out.sendTap), 'the note never blocks Send (it goes on to its own checks): ' + out.sendTap);
+    await comps('AVK'); await p.click('#cmpBringBtn-CK1'); await wait(p, 2000);
+    out.rest2 = { names: await names('CK1'), line: await under('CK1') };
+    expect(out.rest2.names === [1, 2, 3, 4, 5].map(i => 'RB-K_k' + i + '.jpg').join() && out.rest2.line === '5 photos brought across', 'Bring the rest brings the two it lacks: ' + JSON.stringify(out.rest2));
+    // one he takes off on purpose is not offered again, on the Comparables screen or at Send, then or later
+    const takeOff = async (cid, name) => { const id = (await media(cid)).find(m => m.file_name === name).id; await p.click('[data-ord-rm="' + id + '"]'); await wait(p, 1200); };
+    await takeOff('CK1', 'RB-K_k2.jpg');
+    out.off = { line: await under('CK1'), n: (await media('CK1')).length };
+    await comps('AVK'); out.off.later = await under('CK1');
+    out.off.send = await send('AVK');
+    expect(out.off.n === 4 && out.off.line === null && out.off.later === null && !/CK1 /.test(out.off.send) && /CK2 /.test(out.off.send), 'a photo taken off on purpose is not nagged about: ' + JSON.stringify(out.off));
+    // and Bring the rest, when something else is missing too, leaves it off
+    await comps('AVK'); await p.evaluate(() => { const D = window.__mockDB; D.appraisal_media = D.appraisal_media.filter(m => !(m.comp_id === 'CK1' && m.file_name === 'RB-K_k4.jpg')); localStorage.setItem('mockdb', JSON.stringify(D)); });
+    await comps('AVK'); out.off2 = { line: await under('CK1') };
+    await p.click('#cmpBringBtn-CK1'); await wait(p, 2000); out.off2.names = await names('CK1');
+    expect(out.off2.line === 'The Sales library has 1 more photo of this home. Bring the rest' && out.off2.names === [1, 3, 5, 4].map(i => 'RB-K_k' + i + '.jpg').join(), 'the one taken off stays off: ' + JSON.stringify(out.off2));
+    // all taken off: the button for an empty comparable brings every one of them
+    await comps('AVK'); for (const n of [1, 3, 5, 4]) await takeOff('CK1', 'RB-K_k' + n + '.jpg');
+    out.empty = { line: await under('CK1') };
+    await p.click('#cmpBringBtn-CK1'); await wait(p, 2500); out.empty.n = (await media('CK1')).length;
+    expect(out.empty.line === 'Bring the photos from the Sales library' && out.empty.n === 5, 'an emptied comparable can have them all back: ' + JSON.stringify(out.empty));
+
+    // item 14 readiness: a refusal to file a copied photo, in any words
+    const refuse = (name, mode, msg) => p.evaluate(k => localStorage.setItem('mockMediaRefuse', JSON.stringify(k)), { name, mode, msg });
+    await comps('AVK2');
+    await refuse('RB-N_n2.jpg', 'twin', 'some words this page has never seen'); await p.click('#cmpBringBtn-CK3'); await wait(p, 2000);
+    out.twin = { line: await under('CK3'), names: (await names('CK3')).split(',').sort().join(), files: (await files('CK3')).length };
+    expect(out.twin.line === '3 photos brought across' && out.twin.names === 'RB-N_n1.jpg,RB-N_n2.jpg,RB-N_n3.jpg' && out.twin.files === 2 + 1 && (await files('CK3')).filter(f => /twin-/.test(f)).length === 1, 'a second copy refused counts as already there, and the refused upload is cleared away: ' + JSON.stringify([out.twin, await files('CK3')]));
+    expect(await tidy('CK3'), 'no file without a row after the twin');
+    await refuse('RB-N_n2.jpg', 'lost'); await p.click('#cmpBringBtn-CK4'); await wait(p, 2000);
+    out.lost = { line: await under('CK4'), n: (await media('CK4')).length };
+    expect(out.lost.line === '3 photos brought across' && out.lost.n === 3 && await tidy('CK4'), 'filed but the answer lost: the file is kept and counted: ' + JSON.stringify([out.lost, await files('CK4')]));
+    await refuse('RB-N_n2.jpg', 'plain', 'refused'); await p.click('#cmpBringBtn-CK5'); await wait(p, 2000);
+    out.plain = { line: await under('CK5'), n: (await media('CK5')).length };
+    expect(/^2 of 3 photos brought across\./.test(out.plain.line) && out.plain.n === 2 && await tidy('CK5'), 'any other refusal leaves no stray file and offers Try again: ' + JSON.stringify([out.plain, await files('CK5')]));
+
+    // item 2: the earlier-listing line stays, whatever he is typing
+    const note = async cid => ((await db(p)).appraisal_comps.find(c => c.id === cid) || {}).private_note;
+    await comps('AVK2'); await p.click('#cmpEdit-CK7'); await wait(p, 700);
+    await p.fill('#cfPriv', 'Ask about the roof'); await p.evaluate(() => { const t = document.getElementById('cfPriv'); t.focus(); t.setSelectionRange(3, 3); document.getElementById('cmpBringBtn-CK7').click(); });
+    await wait(p, 2000);
+    out.note = await p.evaluate(() => { const t = document.getElementById('cfPriv'); return { v: t.value, caret: t.selectionStart, on: document.activeElement === t }; });
+    expect(out.note.v === 'Ask about the roof\nPhotos from an earlier listing.' && out.note.caret === 3 && out.note.on, 'the line arrives under what he has typed, and the caret stays put: ' + JSON.stringify(out.note));
+    await p.click('#cfSave'); await wait(p, 1200);
+    out.note.saved = await note('CK7');
+    expect(out.note.saved === 'Ask about the roof\nPhotos from an earlier listing.', 'Save keeps both: ' + JSON.stringify(out.note.saved));
+    await p.click('#cmpEdit-CK8'); await wait(p, 700);
+    await p.evaluate(() => { const D = window.__mockDB; D.appraisal_comps.find(c => c.id === 'CK8').private_note = 'Photos from an earlier listing.'; localStorage.setItem('mockdb', JSON.stringify(D)); });   // written since the box was filled
+    await p.fill('#cfPriv', 'Call the agent'); await p.click('#cfSave'); await wait(p, 1200);
+    out.note2 = await note('CK8');
+    expect(out.note2 === 'Call the agent\nPhotos from an earlier listing.', 'a line written since the box was filled is not lost at Save: ' + JSON.stringify(out.note2));
+    await p.click('#cmpEdit-CK8'); await wait(p, 700); await p.fill('#cfPriv', 'Just this'); await p.click('#cfSave'); await wait(p, 1200);
+    out.note3 = await note('CK8');
+    expect(out.note3 === 'Just this', 'deleting the line from a box that showed it is his call: ' + JSON.stringify(out.note3));
+    // a draft adds to the note as it is now, not as the screen drew it
+    await comps('AVK2');
+    await p.evaluate(() => { const D = window.__mockDB; D.appraisal_comps.find(c => c.id === 'CK9').private_note = 'Photos from an earlier listing.'; localStorage.setItem('mockdb', JSON.stringify(D));
+      localStorage.setItem('draftResult_compare', JSON.stringify({ text: 'This home is like yours, on a smaller section than yours.', private_note: 'Their fence leans.', problems: [] })); });
+    await p.click('#cmpDraft-CK9'); await wait(p, 1500);
+    out.note4 = await note('CK9');
+    expect(out.note4 === 'Photos from an earlier listing.\nAI: Their fence leans.', 'a draft keeps the line: ' + JSON.stringify(out.note4));
+    await p.evaluate(() => localStorage.removeItem('draftResult_compare'));
+
+    // item 3: sent meanwhile (another tab, his phone): nothing is uploaded, so nothing is left behind
+    await comps('AVK2');
+    await p.evaluate(() => { const D = window.__mockDB; D.appraisal_views.find(v => v.id === 'AVK2').status = 'sent'; localStorage.setItem('mockdb', JSON.stringify(D)); });
+    await p.click('#cmpBringBtn-CK6'); await wait(p, 2000);
+    out.sentBring = { files: await files('CK6'), n: (await media('CK6')).length };
+    expect(out.sentBring.files.length === 0 && out.sentBring.n === 0, 'bringing after a send leaves no file in storage: ' + JSON.stringify(out.sentBring));
+    await p.setInputFiles('[data-cmp-photos="CK9"]', { name: 'late.png', mimeType: 'image/png', buffer: Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex') }); await wait(p, 3400);   // the message has no button left to sit under, so it shows as a toast a moment later
+    out.sentAdd = { files: await files('CK9'), said: await p.evaluate(() => document.body.innerText.includes('This appraisal has been sent, and a sent copy never changes')) };
+    expect(out.sentAdd.files.length === 0 && out.sentAdd.said, 'adding a photo after a send says so and leaves no file: ' + JSON.stringify(out.sentAdd));
+
+    // the other copier (an updated version's photos, the For-sale list): a second copy refused is "already there", any other leaves no file
+    const D3 = await db(p), src = i => `appraisals/AVOLD/comps/CO1/p${i}.jpg`;
+    D3.appraisal_views.push(Object.assign(view('AVOLD', '9 Rbkeep Street, Rbvale'), { status: 'sent' }), Object.assign(view('AVNEW', '9 Rbkeep Street, Rbvale'), { setup: Object.assign({}, SETUP, { copyPending: { media: [1, 2].map(i => ({ from: src(i), comp: 'CN1' })), assets: [] } }) }));
+    D3.appraisal_versions = (D3.appraisal_versions || []).concat({ appraisal_id: 'AVNEW', previous_id: 'AVOLD' });
+    D3.appraisal_comps.push(comp('CN1', 'AVNEW', 1, { address: '9 Rbcopy Street', suburb: 'Rbzed' }));
+    [1, 2].forEach(i => { D3.storage_objects[src(i)] = { size: 150000, mime: 'image/jpeg', bucket: 'appraisal-media', url: pic(1, '#456') };
+      D3.appraisal_media.push({ id: 'MDO' + i, appraisal_id: 'AVOLD', comp_id: 'CO1', path: src(i), file_name: `RB-N_n${i}.jpg`, mime_type: 'image/jpeg', size_bytes: 150000, position: i, cover: false, source: 'upload', created_at: now }); });
+    await p.evaluate(s => localStorage.setItem('mockdb', s), JSON.stringify(D3));
+    await send('AVNEW');
+    await refuse('RB-N_n1.jpg', 'twin', 'other words again'); await p.click('#apFinishCopy'); await wait(p, 2500);
+    out.copy = { names: (await names('CN1')).split(',').sort().join(), files: await files('CN1'), pending: !!((await db(p)).appraisal_views.find(v => v.id === 'AVNEW').setup || {}).copyPending };
+    expect(out.copy.names === 'RB-N_n1.jpg,RB-N_n2.jpg' && !out.copy.pending && await tidy('CN1'), 'the copier counts a refused second copy as there and clears its file: ' + JSON.stringify(out.copy));
+    await p.evaluate(() => { const D = window.__mockDB, a = D.appraisal_views.find(v => v.id === 'AVNEW'); D.appraisal_media.filter(m => m.comp_id === 'CN1').forEach(m => delete D.storage_objects[m.path]); D.appraisal_media = D.appraisal_media.filter(m => m.comp_id !== 'CN1');
+      a.setup = Object.assign({}, a.setup, { copyPending: { media: [{ from: 'appraisals/AVOLD/comps/CO1/p1.jpg', comp: 'CN1' }], assets: [] } }); localStorage.setItem('mockdb', JSON.stringify(D)); });
+    await send('AVNEW'); await refuse('RB-N_n1.jpg', 'plain', 'no'); await p.click('#apFinishCopy'); await wait(p, 2000);
+    out.copy2 = { files: await files('CN1'), pending: !!((await db(p)).appraisal_views.find(v => v.id === 'AVNEW').setup || {}).copyPending };
+    expect(out.copy2.files.length === 0 && out.copy2.pending, 'refused outright: still listed to copy, no file left: ' + JSON.stringify(out.copy2));
   }
 
   await b.close();
