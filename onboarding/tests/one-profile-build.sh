@@ -1,6 +1,6 @@
 #!/bin/bash
 # Makes op_tpl, the local copy tests/one-profile-rollback.js and one-profile-race.js run on (a LOCAL PostgreSQL only, never the live project): the
-# reports and texts side up to 079, then 081. While 081 is not on this branch it is read from Pipeline views' branch.
+# reports and texts side up to 079, then 081 and a stand-in for 082. While 081 is not on this branch it is read from Pipeline views' branch.
 # Run from anywhere, as a user who may "sudo -u postgres":  bash onboarding/tests/one-profile-build.sh
 set -u
 O="$(cd "$(dirname "$0")/.." && pwd)"; W="$(mktemp -d)"; chmod a+rx "$W"; S="sudo -u postgres"; trap 'rm -rf "$W"' EXIT
@@ -24,4 +24,9 @@ sql 067-marker <<'Q'
 create table if not exists public.for_sale_homes (id uuid primary key default gen_random_uuid());
 Q
 sql 081 < "$P81"
+# 082 (the photos bundle) needs the appraisal tables; 106 only needs its place number and its order, so a stand-in here is enough
+sql 082-marker <<'Q'
+alter table public.property_documents add column if not exists position integer;
+create table if not exists storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+Q
 $S psql -d "$DB" -Atc "select 'op_tpl ready: ' || count(*) || ' functions' from pg_proc where pronamespace = 'public'::regnamespace"
