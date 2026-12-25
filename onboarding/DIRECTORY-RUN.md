@@ -48,6 +48,9 @@ The lawyers Sheet was read from the NZ Law Society register and the agents Sheet
 `source: 'nzls'` for lawyers and `source: 'rea'` for agents, and `gathered_on` is the day that register was READ (as the Sheet, its name or its notes
 say), not the day of the load. If no day is written there, ask Tim; never guess, and never use `tim` to get round it. `full: true` only when the
 Sheet holds every Dunedin row that was on the register that day; if that isn't certain, ask Tim, or send `full: false`.
+Read each Sheet's Notes tab first. The agents Sheet says it is not complete for the online and national agencies, so it goes as `full: false`.
+In the lawyers Sheet "Not listed" and "Barrister (no areas listed)" under Areas of practice mean none were given: leave `areas` out for them. The
+firms' phone and addresses are on its Firms tab.
 
 The rows go from the Sheet to the portal tab by copy and paste, both tabs in Tim's own Chrome. They are never read out into the chat, saved as a
 file or put in a script. One Sheet at a time:
