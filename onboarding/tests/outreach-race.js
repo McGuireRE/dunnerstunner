@@ -4,13 +4,14 @@
 //   stopfile  someone asks not to be contacted while a batch with them in it is being filed, each way round: their letter is left out.
 //   ticks     the phone ticks a letterbox and the laptop takes an older tick off, each way round: the newest tap wins.
 //   rest      "mark the rest" and one of the same letters ticked as couldn't deliver a moment later: that one stays not delivered.
+//   resthold  "mark the rest" while one of its letters is being stopped, each way round: that one is delivered, or named as not marked. Never neither.
 //   lead      "Make a lead" tapped on both at once: one lead, one person, one next step.
 //   order     ticks of one list in opposite orders, a stop that touches the same rows, and a choice, all at once, many times: no deadlock.
 //   window    a "do not contact" and a list of ticks meet on the same two letters with the window held open: a third session holds the first
 //             letter, the ticks wait for it, then the stop comes. Every one holds its letters in id order, so nobody deadlocks; the same with the
 //             letter asked on held first, as it was, does (the control), and so does a filing whose load has two who asked.
 //   control   filing through a copy with no lock: the stop is missed (the test sees the fault when it is there).
-//   speed     5,000 rows in ten batches: how long each page's answer takes.
+//   speed     5,000 rows in ten batches: how long each page's answer takes, and a stop, and a batch filed with 60 more stops standing.
 // Run: node onboarding/tests/outreach-race.js. Named .js, not .test.js, so run-all.js doesn't run it (it needs PostgreSQL).
 const { make, drop, psql: run } = require('./outreach-db.js'), DB = 'outreachrace_' + process.pid, psql = s => run(DB, s);
 const errs = [], out = {}, ok = (c, m) => { if (!c) errs.push(m); }, wait = ms => new Promise(r => setTimeout(r, ms));
@@ -36,6 +37,10 @@ let k = 0; const key = () => 'rbracekey' + String(++k).padStart(5, '0'), ago = s
     await race(tick(a, 'delivered', 5), tick(a, 'undo', 60)); await race(tick(b, 'undo', 60), tick(b, 'delivered', 5)); out.ticks = await one(`select count(*) from public.outreach_rows where id in ('${a}', '${b}') and delivered_on is not null`); ok(out.ticks === '2', 'the newest tap wins, either way round: ' + out.ticks);
     const bid = await one(`select id from public.outreach_batches where batch_key = 'one'`); a = await idOf('12 Rbone Street');
     await race(`select public.agent_outreach_mark(${lit({ what: 'rest', batch: bid, at: ago(1), client_key: key() })})`, tick(a, 'not_delivered', 0)); out.rest = await one(`select undelivered, (select count(*) from public.outreach_rows where batch_id = '${bid}' and public.outreach_to_walk(outreach_rows)) from public.outreach_rows where id = '${a}'`); ok(out.rest === "Couldn't deliver|0", 'the rest, and one couldn\'t be: ' + out.rest);
+    // the rest, and one of them asking not to be contacted at the same moment
+    out.resthold = []; for (const first of ['stop', 'rest']) { const f = JSON.parse(await one(file('hold-' + first, rows(3, 'Rbhold' + first, 'Rbh' + first)))).batch_id, L = (await one(`select string_agg(id::text, ',' order by walk) from public.outreach_rows where batch_id = '${f}'`)).split(','), rest = `select public.agent_outreach_mark(${lit({ what: 'rest', batch: f, rows: L, client_key: key() })})`, st = await stopFor('1 Rbhold' + first + ' Street');
+      const x = await (first === 'stop' ? race(st, rest) : race(rest, st)), a2 = x[first === 'stop' ? 1 : 0].o; out.resthold.push([first, a2 ? (JSON.parse(a2).done[0].skipped || []).length : 'taken', await one(`select count(*) from public.outreach_rows where batch_id = '${f}' and delivered_on is not null`), await one(`select send from public.outreach_rows where id = '${L[0]}'`)].join()); }
+    ok(out.resthold[0] === 'stop,1,2,left_out' && /^rest,(taken|0),3,left_out$/.test(out.resthold[1]), 'the rest and a stop at once: ' + out.resthold);
     // a lead tapped twice at once
     await q(`select public.agent_outreach_reply(${lit({ row: a, how: 'called', said: 'offer', client_key: key() })})`); const next = `select public.agent_outreach_next('${a}', '{"do":"lead"}')`; r = await race(next, next);
     out.lead = [r[1].o ? JSON.parse(r[1].o).already : r[1].e, await one('select (select count(*) from public.leads), (select count(*) from public.crm_contacts), (select count(*) from public.crm_tasks)')]; ok(out.lead[0] === true && out.lead[1] === '1|1|1', 'one lead from two taps: ' + JSON.stringify(out.lead));
@@ -56,9 +61,12 @@ let k = 0; const key = () => 'rbracekey' + String(++k).padStart(5, '0'), ago = s
     await psql(`delete from public.outreach_stops where false; insert into public.licensees (name, source, first_seen, last_seen) select 'Rbf' || i || ' Rbl' || (i % 400), 'rea', '2026-12-01', '2026-12-01' from generate_series(1, 1500) i; insert into public.lawyers (name, source, first_seen, last_seen) select 'Rblw' || i || ' Rbl' || (i % 400), 'nzls', '2026-12-01', '2026-12-01' from generate_series(1, 900) i;
       insert into public.crm_contacts (kind, display_name) select 'person', 'Rbco' || i || ' Rbl' || (i % 300) from generate_series(1, 1500) i;`);
     const time = async s => { const t = Date.now(), x = await q(s); if (x.c) errs.push(x.e.slice(0, 300)); return Date.now() - t; }; let slow = 0;
-    for (let i = 0; i < 10; i++) slow = Math.max(slow, await time(file('speed' + i, Array.from({ length: 500 }, (_, j) => ({ address: `${j % 60 + 1} Rbst${Math.floor(j / 60)} Road`, suburb: 'Rbsub' + i, names: `Rbf${j} and Rbg Rbl${j % 400 + 7}` })))));
+    for (let i = 0; i < 10; i++) slow = Math.max(slow, await time(file('speed' + i, Array.from({ length: 500 }, (_, j) => ({ address: `${j % 60 + 1} Rbst${Math.floor(j / 60)} Road`, suburb: 'Rbsub' + i, names: `Rbf${j} and Rbg${j % 50} Rbl${j % 400 + 7}` })))));
     const sid = await one(`select id from public.outreach_batches where batch_key = 'speed3'`), rid = await one(`select id from public.outreach_rows where batch_id = '${sid}' limit 1`), base = await time('select 1');
     out.speed = { rows: +(await one('select count(*) from public.outreach_rows')), file_500: slow - base, list: await time('select public.agent_outreach()') - base, search: await time(`select public.agent_outreach('4 rbst3 rbsub')`) - base, batch_500: await time(`select public.agent_outreach_batch('${sid}')`) - base, address: await time(`select public.agent_outreach_row('${rid}')`) - base, results: await time('select public.agent_outreach_results()') - base };
+    const rj = (await one(`select string_agg(id::text, ',') from (select id from public.outreach_rows where batch_id = '${sid}' limit 61) q`)).split(','); await psql(`select set_config('request.jwt.claims', '{"email":"agent@example.test","role":"authenticated"}', false); ${rj.slice(1).map(x => `select public.agent_outreach_stop('{"row":"${x}"}');`).join('\n')}`);
+    out.speed.stop = await time(`select public.agent_outreach_stop('{"row":"${rj[0]}"}')`) - base; out.speed.stops = +(await one('select count(*) from public.outreach_stops where lifted_at is null')); out.speed.file_500_stops = await time(file('speed-stops', Array.from({ length: 500 }, (_, j) => ({ address: `${j % 60 + 1} Rblast${Math.floor(j / 60)} Road`, suburb: 'Rblast', names: `Rbf${j} and Rbg${j % 50} Rbl${j % 400 + 7}` })))) - base;
+    ok(out.speed.stop < 1500 && out.speed.file_500_stops < 8000, 'a stop, and a filing with 60 more standing, fast enough: ' + JSON.stringify(out.speed));
     ok(out.speed.file_500 < 4000 && ['list', 'search', 'batch_500', 'address', 'results'].every(x => out.speed[x] < 600), 'fast enough: ' + JSON.stringify(out.speed));
   } catch (e) { errs.push(String(e.stack || e)); } finally { drop(DB); }
   console.log(JSON.stringify({ out, errs }, null, 1)); process.exit(errs.length ? 1 : 0);
