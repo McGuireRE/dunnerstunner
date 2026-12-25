@@ -624,6 +624,17 @@ begin
     select (q->>'id')::uuid into rid from jsonb_array_elements(public.agent_lockedon()->'checks') q where q->>'kind' = 'mark' and q->'person'->>'id' = c2::text;
     perform public.agent_lockedon_settle(rid, '{"same":true}');
     out := out || '3. it is them: marked, everything closed: ' || pg_temp.rb_ok(pg_temp.rb_p(c2) = 'do_not_contact opted_out 0 matched') || '; ';
+    -- two people, one after the other, who both are not the marked one: both are remembered
+    perform pg_temp.rb_in('[{"n":1,"id":"RBU20","status":"Rb gone","address":"9490 Rbmap Street, Rbvale","name":"Una Rbutwice","phone":"021 000 0620","dnc":"Yes"}]'::jsonb);
+    foreach x in array array['Ida Rbuone', 'Jo Rbutwo'] loop
+      perform pg_temp.rb_in(jsonb_build_array(jsonb_build_object('n', 1, 'id', 'RBU21' || x, 'status', 'Rb prospect', 'address', case when x like 'Ida%' then '9491' else '9492' end || ' Rbmap Street, Rbvale', 'name', x, 'phone', '021 000 0620')));
+      c1 := pg_temp.rb_at(case when x like 'Ida%' then '9491' else '9492' end || ' Rbmap Street, Rbvale');
+      select (q->>'id')::uuid into rid from jsonb_array_elements(public.agent_lockedon()->'checks') q where q->>'kind' = 'mark' and q->'person'->>'id' = c1::text;
+      if rid is not null then perform public.agent_lockedon_settle(rid, '{"same":false}'); end if;
+      delete from public.crm_contact_methods where contact_id = c1;
+    end loop;
+    out := out || '3. two said not to be them, one after the other, are both remembered, and nothing breaks: ' || pg_temp.rb_ok(public.lockedon_flag('{"name":"Ida Rbuone","phone":"021 000 0620"}') is null and public.lockedon_flag('{"name":"Jo Rbutwo","phone":"021 000 0620"}') is null
+      and public.lockedon_flag('{"name":"Kim Rbuthree","phone":"021 000 0620"}') = 'ask' and public.lockedon_flag('{"name":"Una Rbutwice","phone":"021 000 0620"}') = 'yes') || '; ';
   exception when others then out := out || 'SOMEBODY ELSE WITH THEIR NUMBER WENT WRONG (' || sqlerrm || '); '; end;
   begin   -- 3. somebody here already, and a mark that waits
     c1 := pg_temp.rb_lead('9410 Rbmap Street, Rbvale', 'Xan Rbuthree', 'rb-pmu-xan@example.com', null);
@@ -750,6 +761,18 @@ begin
     j3 := public.agent_double_get('person', c3, c4); perform public.agent_person_double_join(c3, c4, j3->>'seen'); perform public.agent_lockedon_lift(c3);
     out := out || 'doubles: the no the newer one gave stays when the mark is taken off: ' || pg_temp.rb_ok(pg_temp.rb_p(c3) = 'active opted_out 0' and (select consent_source from public.crm_contacts where id = c3) = 'On the phone') || '; ';
   exception when others then out := out || 'DOUBLES OF A PERSON WENT WRONG (' || sqlerrm || '); '; end;
+  begin   -- the doubles page: somebody he is being asked about, joined with somebody nobody has marked
+    perform pg_temp.rb_in('[{"n":1,"id":"RBU50","status":"Rb gone","address":"9480 Rbmap Street, Rbvale","name":"Una Rbumarked","phone":"021 000 0650","dnc":"Yes"}]'::jsonb);
+    perform pg_temp.rb_in('[{"n":1,"id":"RBU51","status":"Rb prospect","address":"9481 Rbmap Street, Rbvale","name":"Val Rbuasked","phone":"021 000 0650"}]'::jsonb);
+    c1 := pg_temp.rb_at('9481 Rbmap Street, Rbvale'); c2 := pg_temp.rb_lead('9482 Rbmap Street, Rbvale', 'Val Rbuasked', 'rb-pmu-val@example.com', '021 000 0650');
+    if c2 = c1 then   -- (one record already: a second one, beside it)
+      insert into public.crm_contacts (kind, display_name, relationship) values ('person', 'Val Rbuasked', 'lead') returning id into c2; perform public.lead_method(c2, 'email', 'rb-pmu-val2@example.com', null, 'given', null, null);
+      insert into public.crm_property_links (contact_id, property_id, role, is_current) select c2, property_id, 'occupier', true from public.leads where place = '9481 Rbmap Street, Rbvale'; end if;
+    j3 := public.agent_double_get('person', c1, c2); j3 := public.agent_person_double_join(c1, c2, j3->>'seen');
+    out := out || 'doubles: what comes across to somebody he is being asked about is closed too: ' || pg_temp.rb_ok(j3->>'state' = 'joined' and pg_temp.rb_p(c1) = 'active opted_out 0 check') || '; ';
+    select (q->>'id')::uuid into rid from jsonb_array_elements(public.agent_lockedon()->'checks') q where q->>'kind' = 'mark' and q->'person'->>'id' = c1::text; perform public.agent_lockedon_settle(rid, '{"same":false}');
+    out := out || 'doubles: and opens again when he says it is not them: ' || pg_temp.rb_ok(pg_temp.rb_p(c1) like 'active unknown _' and pg_temp.rb_p(c1) <> 'active unknown 0' and not exists (select 1 from public.crm_contact_methods where contact_id = c1 and opted_out_at is not null)) || '; ';
+  exception when others then out := out || 'DOUBLES OF SOMEBODY HE IS ASKED ABOUT WENT WRONG (' || sqlerrm || '); '; end;
   begin   -- the doubles page: homes and goals
     j := pg_temp.rb_in('[{"n":1,"id":"RBU40","status":"Rb prospect","address":"9470 Rbmap Street, Rbvale","name":"Nat Rbuhome","email":"rb-pmu-natt@example.com"}]'::jsonb);
     l1 := (select id from public.leads where place = '9470 Rbmap Street, Rbvale'); p1 := (select property_id from public.leads where id = l1);

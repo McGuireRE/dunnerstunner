@@ -12515,7 +12515,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const leadTellsOn = () => { if (!LEAD_TELLS) { LEAD_TELLS = true; tileStore('mreLeadTells', true); } };
   // 101: Map, Suburbs, What's nearby and LockedOn (pipeline-ui.js), with what this file already has for them
   const PUI = window.PIPEUI({ $, $$, esc, sb, okId, atBtn, toast, hush: hushAll, main, top, header, actions, shortDay: t => shortDay(t), nzDayOf, around: d => window.TLC.around(d), at: () => CUR, plink: (p, t, c) => plink(p, t, c), portalNav: p => portalNav(p),
-    leadCall: (b, n, a, w) => leadCall(b, n, a, w), leadsLoad: () => leadsLoad(), tfChip: (...a) => tfChip(...a), tileAddr: a => tileAddr(a), missing: m => viewPortalMissing(m) });
+    leadCall: (b, n, a, w) => leadCall(b, n, a, w), lastErr: () => leadCall.last || null,
+    // a home's picture is the one its tile shows: the same rule, from the pictures read for the page he is on (D)
+    leadPic: (l, D) => { const fr = LEADS && LEADS.docs === D ? LEADS.fresh.get(leadOwnKey(l)) : '', d = fr ? null : leadTilePic(l, D); return fr ? `<img class="lt-img" src="${esc(fr)}" alt="">` : d ? picHTML(d, '') : ''; }, thumbs: () => tileThumbs(),
+    picsOf: async list => { const [by, byC] = await Promise.all([leadPicsLoad([...new Set(list.map(l => l.property_id).filter(okId))], 'property_id'), leadPicsLoad([...new Set(list.flatMap(leadCids))], 'contact_id')]); return { by, byC }; },
+    leadsLoad: () => leadsLoad(), tfChip: (...a) => tfChip(...a), tileAddr: a => tileAddr(a), missing: m => viewPortalMissing(m) });
   // off (101) keeps the kinds tapped off, so its chips read the other way round
   const tfOn = (st, k, v) => k === 'off' ? !st.off.includes(v) : Array.isArray(st[k]) ? (v ? st[k].includes(v) : !st[k].length) : st[k] === v;
   const tfChip = (st, k, v, text, n, more) => `<button class="chip lt-chip" type="button" data-tf="${k}" data-v="${esc(v)}" aria-pressed="${tfOn(st, k, v)}"${more || ''}>${text}${n == null ? '' : ` <span class="small">${n}</span>`}</button>`;
@@ -12672,7 +12676,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const mapLine = safe => { const onMap = st.view === 'map'; return [st.show === 'closed' ? (onMap ? 'Closed leads are not on the map.' : 'Closed leads are not counted here.') : st.tab === 'buyer' ? (onMap ? 'Buyers are never on the map. Suburbs counts them.' : 'Only buyers, by the suburbs they are looking in.') : homes.length === homesOf_ && homes.length ? `${homes.length} home${homes.length === 1 ? '' : 's'}.` : `Showing ${homes.length} of ${homesOf_} homes.`, narrowed() && safe ? 'Your filters still apply.' : ''].filter(Boolean).join(' '); };
     const mapOut = shown => { goals = shown.flatMap(c => c.goals); homes = PUI.groups(goals, PX);
       if (map && map.kind === st.view && map.host.isConnected) return map.redraw(true);
-      const o = { X: PX, all: () => homes, goals: () => goals, dots: () => homes, line: mapLine, onSafe: on => { veil(on); if (!on) { capPaint(); drawTop(); } } }, onMap = st.view === 'map';
+      const o = { X: PX, all: () => homes, goals: () => goals, dots: () => homes, docs: () => L.docs, line: mapLine, onSafe: on => { veil(on); if (!on) { capPaint(); drawTop(); } } }, onMap = st.view === 'map';
       $('#ldOut').innerHTML = `<div class="pm" id="${onMap ? 'ldMap' : 'ldSubs'}"></div>`; map = onMap ? PUI.mount($('#ldMap'), Object.assign(o, { focus })) : PUI.suburbs($('#ldSubs'), o); focus = null; };
     box.addEventListener('click', e => { const b = e.target.closest('[data-ps]'); if (!b) return; focus = { key: b.dataset.ps, name: b.querySelector('strong').textContent }; const m = $('[data-tf="view"][data-v="map"]', box); if (m) m.click(); top(); });
     // the source row, the kind chips with the Tiles or List switch, and what is on. A source's count is its tiles under the kind chosen,
@@ -12711,7 +12715,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $('#ldOut').innerHTML = out.join(''); fill(); };
     const draw = (panel, typed) => { if (panel) drawPanel(); drawOut(typed ? drawTyped() : drawTop(), typed); };
     const docsIn = async () => { const [by, byC] = await Promise.all([leadPicsLoad([...new Set(all.map(l => l.property_id).filter(okId))], 'property_id'), leadPicsLoad([...new Set(all.flatMap(leadCids))], 'contact_id')]);
-      if (LEADS !== L || !box.isConnected) return; L.docs = { by, byC }; if (st.view === 'tiles' || st.todo.length) draw(); };   // the List view reads its own small pictures
+      if (LEADS !== L || !box.isConnected) return; L.docs = { by, byC }; if (st.view === 'tiles' || st.todo.length) draw(); if (map && map.pics) map.pics(); };   // the List view reads its own small pictures
     tileWire({ box, st, none: TL.leadNone, key: 'mreLeadsView', q: v => { L.q = v; }, draw });
     leadSuggestWire(viewLeads);
     // 069: where people look from: a tap on a line shows who
@@ -13200,6 +13204,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${fact('temp', 'Temperature', esc(LEAD_TEMP[c.temperature] || 'Dormant'), ppPen('temp', 'temperature'), false, 'ppTemp')}
         ${fact('how', 'How you met', esc(ppHowTxt(c)), ppPen('how', 'how you met'), false, 'ppHow')}
         ${fact('consent', 'Emails from you', esc(ppConsentTxt(c)), ppPen('consent', 'emails from you'), false, 'ppConsent')}
+        ${o.page && c.marketing_consent === 'opted_out' ? '<div class="pf-fact w" id="ppMark" hidden></div>' : ''}
         ${(c.methods || []).map(m => `<div class="pf-fact w pp-f" data-method="${esc(m.id)}" data-fact="m:${esc(m.id)}"><span class="k">${esc(mkind(m))}${m.is_primary ? ' <span class="ld-tag pp-tag">Main</span>' : ''}${m.opted_out ? ' <span class="ld-tag pp-tag">Opted out</span>' : ''}</span><span class="v" translate="no">${esc(m.value)} <span class="small ld-how">${how(m)}</span></span>${o.lead && m.kind === 'email' && m.got === 'found' ? '<span class="small ld-hint">Found, not given. Call, letter or message first.</span>' : ''}${m.got === 'found' ? ` <button class="btn link ld-given" type="button" data-mgiven="${esc(m.id)}">They've given me this now</button>` : ''}${ppPen('m:' + m.id, mkind(m).toLowerCase() + ' ' + m.value)}</div>`).join('')}
         ${fact('notes', 'Notes', esc(c.notes || 'None yet'), ppPen('notes', 'notes', 'ppEdit') + (wantFacts.length ? '' : '<span class="small pp-addwant"><button class="btn link" type="button" id="ppAddWant" aria-controls="ppEdit">+ Add what they want</button></span>'), true, 'ppNotesV')}
         ${wantFacts.map(([k, v, t]) => fact('want:' + t, k, esc(v), ppPen('want:' + t, 'what they want', 'ppEdit'))).join('')}
@@ -13384,6 +13389,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         $$('input[name="ppConV"]', box).forEach(r => r.addEventListener('change', () => { $('#ppConMore', box).hidden = picked(box, 'ppConV') === 'unknown'; }));
         const sv = $('#ppCSave', box); sv.addEventListener('click', async () => { const st = picked(box, 'ppConV');
           if (await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { consent: st === 'unknown' ? { state: st } : { state: st, how: $('#ppConHow', box).value.trim(), on: $('#ppConOn', box).value } } })) said('consent', 'Saved.'); }); }); });
+    // 101: LockedOn's do-not-contact mark on them, or a question about one. He can take the mark off here: what it closed opens again, and only
+    // that; a no of their own stays. A database without 101 answers nothing, and nothing shows
+    const mk = $('#ppMark', card); if (mk) (async () => {
+      let m = null; try { const { data, error } = await sb.rpc('agent_lockedon_mark', { p_contact: c.id }); if (!error) m = data; } catch (_) { }
+      if (!m || !mk.isConnected) return; const n = +m.ways || 0, ways = `${n === 1 ? 'the one email or number' : `the ${n} emails and numbers`} it closed`;
+      mk.innerHTML = `<span class="k">LockedOn</span><span class="v" id="ppMarkSay">${m.ask ? 'Somebody LockedOn marks do not contact has the same email, number or name. Nothing goes to this person until you say if it is them.' : 'LockedOn says do not contact, so nothing goes to them.'}</span>
+        ${m.ask ? plink('leads/lockedon', 'Answer it in To check', 'btn ghost') : `<span class="small" id="ppMarkWhat">${m.own ? 'They have said no themselves too, and that stays: taking the mark off opens nothing.' : `Taking the mark off opens ${n ? ways + ', and nothing else' : 'emails from you to them again; it had closed no email or number'}.`} LockedOn itself isn't changed, and if it says do not contact about them again, the mark comes back.</span><button class="btn ghost" type="button" id="ppMarkOff">Take the mark off</button>`}`;
+      mk.hidden = false;
+      const b = $('#ppMarkOff', mk); if (b) b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to take it off'; return; }
+        const r = await leadCall(b, 'agent_lockedon_lift', { p_contact: c.id }); if (r) said('consent', r.own ? 'The mark is off. Their own no stays.' : 'The mark is off.'); }); })();
     // a way to reach them: its value (and platform), Main, Opted out, Remove. A sign-in email says so first, and asks before it changes.
     (c.methods || []).forEach(m => { const pen = pen1('m:' + m.id); if (!pen) return;
       // (review) the note says what this email opens: their pages for the places, and their answers to Tim's questions

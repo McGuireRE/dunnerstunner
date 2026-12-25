@@ -55,6 +55,11 @@
         // with Buyer-safe on, the street and suburb are only the known ones: every place that says either reads them here
         const said = () => SAFE ? P.safeParts(addr, (g.pt || {}).matched, { street: !!h.key && X.roads.has(h.key), suburbs: X.known }) : where;
         const g = { key: h.key, pk: h.main.pk, l, ls, addr, get street() { return said().street; }, get suburb() { return said().suburb; }, typed: w.timeframe || '', target: w.target || '', when: P.roughWhen(w.timeframe, w.target, today), get pt() { const p = h.key && X.points[h.key]; return p && p.state === 'found' && p.lon != null ? p : null; }, get look() { return h.key ? X.points[h.key] || null : null; } }; return g; }); }
+    // a home's picture, the very one its tile on Leads shows (H.leadPic): its place holds an empty box until the pictures are known, and nothing at all is
+    // there with Buyer-safe on, for a photo can say whose home it is. D: the pictures read so far, by place and by person, or null
+    const picFor = (g, D) => { if (!D) return ''; for (const l of g.ls) { const h = H.leadPic(l, D); if (h) return h; } return ''; };
+    const picBox = (g, i, D, cls) => { if (SAFE) return ''; const h = picFor(g, D); return `<span class="pm-pic ${cls}" data-pmpic="${i}"${h ? '' : ' hidden'}>${h}</span>`; };
+    const picFill = (root, gs, D) => { if (SAFE || !root) return; $$('[data-pmpic]', root).forEach(x => { const g = gs[+x.dataset.pmpic], h = x.hidden && g ? picFor(g, D) : ''; if (h) { x.innerHTML = h; x.hidden = false; } }); H.thumbs(); };
     // where a home is drawn
     const at = g => SAFE ? P.near(g.pt) : g.pt;
     const safeName = g => [g.street, g.suburb].filter(Boolean).join(', ') || 'Street not certain';
@@ -121,10 +126,12 @@
         const x = '<button type="button" class="pm-x" data-pmclose aria-label="Close">×</button>';
         if (SAFE) { c.innerHTML = `${x}${s.gs.length > 1 ? `<p class="small pm-many">${s.gs.length} homes here</p>` : ''}${s.gs.map(g => `<div class="pm-one">${tag(g.pk)}<h3>${esc(safeName(g))}</h3><p class="small">${esc(g.when || 'Timing not certain yet')}</p></div>`).join('')}<p class="small pm-note">Buyer-safe: no names, numbers or notes</p>`; return; }
         if (M.who === 'people') { c.innerHTML = x + s.who.map(w => `<div class="pm-one"><h3>${plink('people/' + w.id, `<span translate="no">${esc(w.name || 'Name not known')}</span>`)}</h3>${w.gs.map(g => `<p class="small">${tag(g.pk)} <span translate="no">${esc(H.tileAddr(g.addr))}</span>${timing(g) ? ' · ' + esc(timing(g)) : ''}</p>`).join('')}</div>`).join(''); return; }
-        c.innerHTML = `${x}${s.gs.length > 1 ? `<p class="small pm-many">${s.gs.length} homes here</p>` : ''}${s.gs.map(g => { const l = g.l, memo = (g.ls.find(z => z.memo) || {}).memo || '', pid = (g.ls.find(z => okId(z.property_id)) || {}).property_id;
-          return `<div class="pm-one">${tag(g.pk)}<h3 translate="no">${esc(H.tileAddr(g.addr) || 'Address not known yet')}</h3><p class="small">${esc(timing(g) || 'No timing noted yet')}</p>
+        c.innerHTML = `${x}${s.gs.length > 1 ? `<p class="small pm-many">${s.gs.length} homes here</p>` : ''}${s.gs.map((g, i) => { const l = g.l, memo =(g.ls.find(z => z.memo) || {}).memo || '', pid = (g.ls.find(z => okId(z.property_id)) || {}).property_id;
+          return `<div class="pm-one">${picBox(g, i, o.docs && o.docs(), 'pm-one-pic')}${tag(g.pk)}<h3 translate="no">${esc(H.tileAddr(g.addr) || 'Address not known yet')}</h3><p class="small">${esc(timing(g) || 'No timing noted yet')}</p>
             <div class="pm-private"><strong translate="no">${esc(whose({ people: g.ls.flatMap(z => z.people || (z.contact_id ? [z] : [])).filter((p, i, a) => a.findIndex(z => z.contact_id === p.contact_id) === i) }))}</strong>${memo ? `<span translate="no">${esc(memo)}</span>` : ''}</div>
-            <div class="pm-acts">${plink(l.home ? 'properties/' + l.home : 'leads/' + l.id, 'Open', 'btn primary')}${pid && !(o.near && o.near.home().pid === pid) ? `<button type="button" class="btn ghost" data-pmnear="${esc(pid)}">What's nearby</button>` : ''}${itsLead(l, 'btn ghost')}${g.ls.slice(1).filter(z => !z.home && z.id !== l.lead && okId(z.id)).map(z => plink('leads/' + z.id, 'The lead here too', 'btn ghost')).join('')}<button type="button" class="btn link" data-pmmove="${o.all().indexOf(g)}">Move the dot</button></div></div>`; }).join('')}`; }
+            <div class="pm-acts">${plink(l.home ? 'properties/' + l.home : 'leads/' + l.id, 'Open', 'btn primary')}${pid && !(o.near && o.near.home().pid === pid) ? `<button type="button" class="btn ghost" data-pmnear="${esc(pid)}">What's nearby</button>` : ''}${itsLead(l, 'btn ghost')}${g.ls.slice(1).filter(z => !z.home && z.id !== l.lead && okId(z.id)).map(z => plink('leads/' + z.id, 'The lead here too', 'btn ghost')).join('')}<button type="button" class="btn link" data-pmmove="${o.all().indexOf(g)}">Move the dot</button></div></div>`; }).join('')}`; H.thumbs(); }
+      // the pictures have come in since the card was opened
+      function pics() { const s = live() && !SAFE && !pin && M.who === 'homes' && spots.find(x => x.k === open); if (s) picFill(q('[data-pmcard]'), s.gs, o.docs && o.docs()); }
       function tap(i) { if (pin) return; const s = spots[i]; if (!s) return; open = open === s.k ? null : s.k; draw(); card(); if (open) { const b = q('[data-pmclose]'); if (b) b.focus({ preventScroll: true }); if (map) { const y = map.latLngToContainerPoint(ll(s.at)).y, h = q('[data-pmcard]').offsetHeight + 44, max = mapEl.clientHeight - h; if (y > max && max > 30) map.panBy([0, y - max + 20], { animate: false }); } q('[data-pmcard]').scrollIntoView({ block: 'nearest' }); } }
 
       // ── homes with no place on the map yet ──
@@ -192,7 +199,7 @@
         else { plain = true; mapEl.classList.add('plain'); }
         paint(true); fill(); }
 
-      Object.assign(M, { start, fill, redraw: refit => paint(refit), setFocus: f => { focus = f; open = null; touched = false; paint(true); }, setSafe,
+      Object.assign(M, { start, fill, pics, redraw:refit => paint(refit), setFocus: f => { focus = f; open = null; touched = false; paint(true); }, setSafe,
         away: () => { pinEnd(); open = null; zoomTop(); if (o.onSafe) o.onSafe(SAFE); paint(); fill(); },   // Buyer-safe is on by now (back)
         end: () => { if (ended) return; ended = true; if (map) try { map.remove(); } catch (_) { } map = null; if (MAP === M) MAP = null; } });
       MAP = M; if (SAFE) H.hush(); if (o.onSafe) o.onSafe(SAFE); start(); return M;
@@ -217,22 +224,29 @@
       const inside = () => !here.pt ? [] : others.filter(g => g.pt).map(g => ({ g, m: P.metres(at(here), at(g)) })).filter(x => x.m <= far).sort((a, b) => a.m - b.m);
       SAFE = !(n && n.away === AWAY && !hidden());
       H.main().innerHTML = '<div class="view-pad pn" id="pnPage"><div id="pnTop"></div><div class="pm near" id="pnMap"></div><div id="pnList"></div></div>';
+      // the pictures of the homes in the ring, read only once Buyer-safe is off, and each only once
+      const D = { by: new Map(), byC: new Map() }, asked = new Set();
+      const picsIn = async list => { const want = list.flatMap(g => g.ls).filter(l => !asked.has(l.id)); if (!want.length) return; want.forEach(l => asked.add(l.id));
+        const got = await H.picsOf(want); got.by.forEach((v, k) => D.by.set(k, v)); got.byC.forEach((v, k) => D.byC.set(k, v)); if (me !== NEARS || SAFE || !$('#pnList')) return; picFill($('#pnList'), inside().map(x => x.g), D); M.pics(); };
       const after = () => { const l = inside(), km = far / 1000;
         $('#pnTop').innerHTML = `${SAFE ? '' : '<span class="agent-flag af-plain">Only you see this</span>'}<h1>Near <span${SAFE ? '' : ' translate="no"'}>${esc(SAFE ? safeName(here) === 'Street not certain' ? 'this home' : safeName(here) : H.tileAddr(X.near.address) || 'this home')}</span></h1><p class="small">Within about ${km} km · ${n_(l.length, 'other home')}</p>`;
-        $('#pnList').innerHTML = `${l.length ? `<ul class="needs pn-rows">${l.map(({ g, m }) => `<li>${dot(g.pk)}<div class="what">${SAFE ? `<strong>${esc(safeName(g))}</strong><span class="small">${kindWord(g.pk)} · ${esc(g.when || 'timing not certain yet')}</span>` : `${plink(g.l.home ? 'properties/' + g.l.home : 'leads/' + g.l.id, `<strong translate="no">${esc(H.tileAddr(g.addr))}</strong>`)}<span class="small">${kindWord(g.pk)} · <span translate="no">${esc(whose({ people: g.l.people || [] }))}</span>${g.typed || g.when ? ' · ' + esc(g.typed || g.when) : ''}</span>`}</div><span class="small pn-m">${SAFE ? P.roughMetres(m) : P.saidMetres(m)}</span></li>`).join('')}</ul>` : `<div class="card note tight"><p class="small" style="margin:0">${here.pt ? `Nothing else of yours within about ${km} km.` : SAFE ? 'This home is not on the map yet.' : 'This home is not on the map yet. Place it under the map, then what is around it shows here.'}</p></div>`}
+        $('#pnList').innerHTML = `${l.length ? `<ul class="needs pn-rows">${l.map(({ g, m }, i) => `<li>${dot(g.pk)}${picBox(g, i, D, 'pn-pic')}<div class="what">${SAFE ? `<strong>${esc(safeName(g))}</strong><span class="small">${kindWord(g.pk)} · ${esc(g.when || 'timing not certain yet')}</span>` : `${plink(g.l.home ? 'properties/' + g.l.home : 'leads/' + g.l.id, `<strong translate="no">${esc(H.tileAddr(g.addr))}</strong>`)}<span class="small">${kindWord(g.pk)} · <span translate="no">${esc(whose({ people: g.l.people || [] }))}</span>${g.typed || g.when ? ' · ' + esc(g.typed || g.when) : ''}</span>`}</div><span class="small pn-m">${SAFE ? P.roughMetres(m) : P.saidMetres(m)}</span></li>`).join('')}</ul>` : `<div class="card note tight"><p class="small" style="margin:0">${here.pt ? `Nothing else of yours within about ${km} km.` : SAFE ? 'This home is not on the map yet.' : 'This home is not on the map yet. Place it under the map, then what is around it shows here.'}</p></div>`}
           <div class="toolbar"><button type="button" class="btn ghost" id="pnFar">${far === 1000 ? 'Widen to 2 km' : 'Back to 1 km'}</button></div>`;
-        $('#pnFar').onclick = () => { far = far === 1000 ? 2000 : 1000; M.redraw(true); }; };
-      const M = mount($('#pnMap'), { X, all: () => [here].concat(others), dots: () => inside().map(x => x.g), line: () => '', after, near: { home: () => here, far: () => far, bar: () => '<span></span>' } });
+        $('#pnFar').onclick = () => { far = far === 1000 ? 2000 : 1000; M.redraw(true); }; if (!SAFE) { H.thumbs(); picsIn(l.map(x => x.g)); } };
+      const M = mount($('#pnMap'), { X, all: () => [here].concat(others), dots: () => inside().map(x => x.g), line: () => '', after, docs: () => D, near: { home: () => here, far: () => far, bar: () => '<span></span>' } });
       after(); H.top(); }
 
     // ── LockedOn ── what waits for him, the file, and what was brought in
     const ISWORD = { here: 'Already here', new: 'New', check: 'To check', out: 'Left out' }, FACT = { address: 'Address', name: 'Name', email: 'Email', phone: 'Phone' };
-    const day = t => H.shortDay(t), PART = 250;
+    const day = t => H.shortDay(t), PART = 100;   // rows at a time: 101's lockedon_run takes no more, so a part is done well inside the time a call has
+    // the database stops a call that runs too long, and keeps nothing of it. Said in plain words, and the button is still there to try again
+    const tooLong = e => !!e && (e.code === '57014' || /statement timeout|canceling statement/i.test(e.message || ''));
+    async function call(btn, name, args, busy, undone) { const r = await H.leadCall(btn, name, args, busy); if (!r && tooLong(H.lastErr()) && btn.isConnected) atBtn(btn, `That took too long and was stopped, so ${undone || 'nothing was saved'}. Try it again.`, 'err'); return r; }
     async function viewLockedOn() {
       H.header('LockedOn', '', 0); H.actions(false); H.main().innerHTML = '<div class="loading">Loading...</div>';
-      const read = async () => { try { const { data, error } = await sb.rpc('agent_lockedon'); return error ? null : data; } catch (_) { return null; } };
+      let slow = false; const read = async () => { try { const { data, error } = await sb.rpc('agent_lockedon'); slow = tooLong(error); return error ? null : data; } catch (_) { return null; } };
       let D = await read(); if (H.at() !== 'leads/lockedon') return;
-      if (!D) return H.missing('This page didn\'t open. Check you have signal, then try again.');
+      if (!D) { H.main().innerHTML = `<div class="view-pad lo"><h1>LockedOn</h1><p id="loShut">${slow ? 'This page took too long to open.' : 'This page didn\'t open. Check you have signal.'}</p><button type="button" class="btn" id="loAgain">Try again</button></div>`; $('#loAgain').onclick = () => viewLockedOn(); return; }
       H.main().innerHTML = `<div class="view-pad lo" id="loPage"><span class="agent-flag af-plain">Only you see this</span><h1>LockedOn</h1><p class="small">What LockedOn says fills blanks here. It never changes what you have, and nothing is sent back to it.</p>
         <div id="loWait"></div><section class="card tight" id="loFile"></section><div id="loRuns"></div></div>`;
       const page = $('#loPage'), ok = () => page.isConnected;
@@ -240,6 +254,8 @@
       // the ones only he can answer
       const b = (body, text, main) => `<button type="button" class="chip${main ? ' lo-main' : ''}" data-loa="${esc(JSON.stringify(body))}">${text}</button>`;
       const askHTML = (x, a) => { const name = v => `<span translate="no">${esc(v)}</span>`, o = a.options || [];
+        // someone here with only the email, number or name of a person LockedOn marks: the mark is theirs only if he says so
+        if (a.ask === 'marked') return `<p class="small lo-q">Is this the person LockedOn means? Nothing goes to them until you say.</p><div class="chip-row">${b({ same: true }, 'Yes, it is them')}${b({ same: false }, 'No, not them')}</div>`;
         if (a.ask === 'address') return `<label class="f">The address<input type="text" data-nodirty data-load maxlength="300" value="${esc((x.fields || {}).address || '')}" placeholder="12 Example Street, Suburb"></label><div class="chip-row"><button type="button" class="chip" data-loadgo>Use this address</button></div>`;
         if (a.ask === 'property' && !o.length) return `<div class="chip-row">${b({ property: 'different' }, 'It is a home of its own')}</div>`;   // the home it was like has gone since
         if (a.ask === 'property') return `<p class="small lo-q">Is it one of these homes?</p><div class="chip-row">${o.map(p => b({ property: p.id }, 'Yes, ' + name(H.tileAddr(p.label)))).join('')}${b({ property: 'different' }, 'No, a different home')}</div>`;
@@ -252,9 +268,10 @@
         if (a.ask === 'other') return `<div class="chip-row">${b({ other: 'add' }, 'Add them to your lead')}${b({ other: 'skip' }, 'Keep just yours')}</div>`;
         return ''; };
       function wait() { $('#loWait').innerHTML = D.checks.length ? `<section class="card tight"><h2>To check <span class="small">${D.waiting}</span></h2><ul class="needs lo-list">${D.checks.map(x => { const f = x.fields || {}, asks = x.asks || [], seen = asks.some(a => ['seen', 'visit'].includes(a.ask));
+        if (x.kind === 'mark') { const w = x.person || {}, t = `<strong translate="no">${esc(w.label || 'Name not known')}</strong>`; return `<li data-lo="${esc(x.id)}"><div class="what">${okId(w.id) ? plink('people/' + w.id, t) : t}<span class="small">${esc(x.reason)}</span><span class="small">LockedOn, ${esc(day(x.said_at))}</span>${asks.map(a => askHTML(x, a)).join('')}</div></li>`; }
         return `<li data-lo="${esc(x.id)}"><div class="what"><strong translate="no">${esc(H.tileAddr(f.address) || f.name || 'No address')}</strong><span class="small">${esc(x.reason)}</span><span class="small" translate="no">${[f.address && f.name, f.email, f.phone, x.status && `"${x.status}"`].filter(Boolean).map(esc).join(' · ')}</span><span class="small">LockedOn, ${esc(day(x.said_at))}${x.lead_id ? ' · ' + plink('leads/' + x.lead_id, 'Your lead') : ''}${f.dnc ? ' · Do not contact' : ''}</span>
           ${asks.map(a => askHTML(x, a)).join('')}<div class="chip-row">${seen ? b({ seen: true }, 'Seen, nothing to change', true) : ''}${b({ out: true }, 'Leave it out')}</div></div></li>`; }).join('')}</ul></section>` : ''; }
-      async function settle(btn, id, body) { const r = await H.leadCall(btn, 'agent_lockedon_settle', { p_id: id, p: body }); if (!r) return; const d = await read(); if (!ok()) return; if (d) { D = d; wait(); runs(); } toast((r.is === 'new' ? 'Brought in as a lead.' : r.is === 'out' ? 'Left out.' : r.is === 'check' ? 'Saved. One more question.' : 'Done.') + (r.why && ['new', 'here'].includes(r.is) ? ` ${r.why}.` : '')); }
+      async function settle(btn, id, body) { const r = await call(btn, 'agent_lockedon_settle', { p_id: id, p: body }); if (!r) return; const d = await read(); if (!ok()) return; if (d) { D = d; wait(); runs(); } toast((body.same === true ? 'Marked do not contact.' : body.same === false ? 'Saved. What the mark had closed is open again.' : r.is === 'new' ? 'Brought in as a lead.' : r.is === 'out' ? 'Left out.' : r.is === 'check' ? 'Saved. One more question.' : 'Done.') + (r.why && ['new', 'here'].includes(r.is) ? ` ${r.why}.` : '')); }
       $('#loWait').addEventListener('click', e => { const li = e.target.closest('[data-lo]'), a = e.target.closest('[data-loa]'), g = e.target.closest('[data-loadgo]'), m = e.target.closest('[data-lomark]'); if (!li) return;
         if (m) { const ids = $$('[data-lowho]:checked', li).map(i => i.value); return ids.length ? settle(m, li.dataset.lo, { mark: ids }) : atBtn(m, 'Tick who it is first.', 'err'); }
         if (a) { const p = JSON.parse(a.dataset.loa), x = D.checks.find(c => c.id === li.dataset.lo) || {};
@@ -266,7 +283,7 @@
       function runs() { const li = r => `<li><div class="what"><strong>${n_(r.rows, 'row')}</strong><span class="small">${esc(day(r.at))} · ${n_(r.made, 'new lead')}</span></div><button type="button" class="btn ghost" data-loundo="${esc(r.run)}">Undo</button></li>`, top = D.runs.slice(0, 5), old = D.runs.slice(5);
         $('#loRuns').innerHTML = D.runs.length ? `<section class="card tight"><h2>Brought in</h2><ul class="needs">${top.map(li).join('')}</ul>${old.length ? `<details class="lo-old"><summary>Earlier ones <span class="small">${old.length}</span></summary><ul class="needs">${old.map(li).join('')}</ul></details>` : ''}<p class="small">Undo works while nothing has been added to what an import made, or changed on what it filled. When a later import has the same homes or people in it, undo that one first. An import that answered something waiting in To check stays. So does every do-not-contact mark.</p></section>` : ''; }
       $('#loRuns').addEventListener('click', async e => { const u = e.target.closest('[data-loundo]'); if (!u) return; if (!confirm('Take this import back out? The leads, people and places it made go, and the blanks it filled, and nothing else.')) return;
-        const r = await H.leadCall(u, 'agent_lockedon_undo', { p_run: u.dataset.loundo }, 'Undoing...'); if (!r) return; toast(`Undone. ${n_(r.leads, 'lead')} taken back out.`); const d = await read(); if (ok() && d) { D = d; wait(); runs(); } });
+        const r = await call(u, 'agent_lockedon_undo', { p_run: u.dataset.loundo }, 'Undoing...', 'nothing was taken out'); if (!r) return; toast(`Undone. ${n_(r.leads, 'lead')} taken back out.`); const d = await read(); if (ok() && d) { D = d; wait(); runs(); } });
 
       // the file: its columns, its status words, then the check list
       let F = null; const box = $('#loFile');
@@ -285,17 +302,22 @@
           <h3>What each status means</h3><p class="small">These are the words in your file. Choose what each one is here. Any you leave are put to you one by one.</p>
           <ul class="needs lo-words">${F.words.map((w, i) => `<li><div class="what"><strong translate="no">${esc(w.word || 'No status')}</strong><span class="small">${n_(w.n, 'row')}</span></div>${w.stage === 'never' ? '<span class="small">Always left out</span>' : `<select data-nodirty data-low="${i}" aria-label="What ${esc(w.word || 'no status')} means"><option value="">Ask me</option>${P.KINDS.concat([['out', 'Leave out']]).map(([k, t]) => `<option value="${k}"${w.stage === k ? ' selected' : ''}>${t}</option>`).join('')}</select>`}</li>`).join('')}</ul>
           ${able ? '' : '<p class="small lo-need">Choose which column has the address.</p>'}<div class="toolbar"><button type="button" class="btn primary" id="loCheck"${able && F.all.length ? '' : ' disabled'}>Show the check list</button><button type="button" class="btn link" data-loother>Choose another file</button></div>`; }
-      const body = () => ({ rows: part(), words: Object.fromEntries(F.words.filter(w => w.stage && w.stage !== 'never').map(w => [w.key, w.stage])), said_at: F.said });
+      // (names: the marks earlier parts of this file gave with only a name, that nobody here had. Whoever has come in since is asked about)
+      const body = () => Object.assign({ rows: part(), words: Object.fromEntries(F.words.filter(w => w.stage && w.stage !== 'never').map(w => [w.key, w.stage])), said_at: F.said }, F.names.length ? { marks: F.names } : {});
       // the marks in these rows, and what becomes of each
-      const markSay = { carried: 'carried onto the person here', waits: 'waiting with their row in To check', asks: 'waiting in To check, to say who it is', kept: 'not in the portal, kept for if they are ever brought in', none: 'not in the portal, with only a name, so nothing to keep it by' };
+      const markSay = { carried: 'carried onto the person here', waits: 'waiting with their row in To check', asks: 'waiting in To check, to say who it is', kept: 'not in the portal, kept for if they are ever brought in', none: 'nobody here has that name, and a name is all LockedOn gave, so the mark can\'t be kept' };
       const markLine = R => { const m = R.marks; if (!m) return ''; const p = Object.keys(markSay).filter(k => m[k]).map(k => `${m[k]} ${markSay[k]}`); return `<p class="small lo-marks" id="loMarks">${m.found ? `<strong>${n_(m.found, 'do-not-contact mark')} found.</strong> ${p.join('; ')}.` : 'No do-not-contact marks found.'}</p>`; };
+      // by name, right above the button: whose mark goes nowhere. And one from an earlier part whose person this part may have brought in
+      const named = l => [...new Set(l.filter(Boolean))].map(n => `<span translate="no">${esc(n)}</span>`).join(', ');
+      const lostHTML = (R, by) => { const none = R.rows.filter(r => r.dnc === 'none').map(r => (by.get(r.n) || {}).name), late = (R.earlier || []).filter(x => x.dnc && x.dnc !== 'none').map(x => x.name);
+        return `${late.length ? `<p class="small lo-late" id="loLate">Marked do not contact in an earlier part, with only a name: ${named(late)}. Somebody of that name is here now, so To check will ask if it is them.</p>` : ''}${none.length ? `<div class="card note tight lo-lost" id="loLost"><p class="small" style="margin:0"><strong>Marked do not contact, with only a name:</strong> ${named(none)}. Nobody here has that name, so the portal can't keep the mark. If they come in later, mark them yourself.</p></div>` : ''}`; };
       function check(R) { F.R = R; const by = new Map(part().map(r => [r.n, r])), parts = Math.ceil(F.all.length / PART), now = F.at / PART + 1, more = F.at + PART < F.all.length;
         box.innerHTML = `<h2>Check list${parts > 1 ? ` <span class="small">Part ${now} of ${parts}, ${PART} rows at a time</span>` : ''}</h2><p class="small">Nothing is saved yet.</p>${markLine(R)}
           ${['new', 'check', 'here', 'out'].map(k => { const l = R.rows.filter(r => r.is === k), say = { new: 'become leads', check: 'one by one, after', here: 'only blanks are filled', out: 'no lead is made' }[k];
             return `<details class="lo-grp" data-log="${k}"${k === 'new' && l.length && l.length <= 12 ? ' open' : ''}><summary>${ISWORD[k]} <strong>${R.counts[k]}</strong> <span class="small">${say}</span></summary>${l.length ? `<ul class="needs">${l.map(r => { const x = by.get(r.n) || {}; return `<li><div class="what"><strong translate="no">${esc(H.tileAddr(x.address) || x.name || 'Row ' + r.n)}</strong><span class="small" translate="no">${esc([x.address && x.name, x.status && `"${x.status}"`].filter(Boolean).join(' · '))}</span>${r.why ? `<span class="small">${esc(r.why)}</span>` : ''}${x.dnc ? `<span class="small lo-dnc">Do not contact${r.dnc ? ': ' + markSay[r.dnc] : ''}</span>` : ''}</div></li>`; }).join('')}</ul>` : ''}</details>`; }).join('')}
-          <div class="toolbar"><button type="button" class="btn primary" id="loIn"${R.counts.new + R.counts.check + R.counts.here + R.counts.out ? '' : ' disabled'}>Bring them in</button><button type="button" class="btn link" data-loback>Change the columns or words</button></div>`;
+          ${lostHTML(R, by)}<div class="toolbar"><button type="button" class="btn primary" id="loIn"${R.counts.new + R.counts.check + R.counts.here + R.counts.out ? '' : ' disabled'}>Bring them in</button><button type="button" class="btn link" data-loback>Change the columns or words</button></div>`;
         box.dataset.more = more ? '1' : ''; box.scrollIntoView({ block: 'start' }); }
-      async function look(btn) { const R = await H.leadCall(btn, 'agent_lockedon_check', { p: body() }, 'Looking at each row...'); if (R && ok() && F) check(R); }
+      async function look(btn) { const R = await call(btn, 'agent_lockedon_check', { p: body() }, 'Looking at each row...'); if (R && ok() && F) check(R); }
       pick(); wait(); runs(); H.top();
       box.addEventListener('change', async e => { const i = e.target;
         if (i.id === 'loPick') { const f = i.files[0]; if (!f) return; if (f.size > 8e6) return pick('That file is too big to be a list of properties.');
@@ -303,7 +325,7 @@
           if (P.wide(raw)) return pick('That file is saved as Unicode text (UTF-16), which this can\'t read. Open it in Excel, choose Save As, then CSV UTF-8, and add that one.');
           let t; try { t = new TextDecoder('utf-8', { fatal: true }).decode(raw); } catch (_) { t = new TextDecoder('windows-1252').decode(raw); }
           const c = P.csv(t); if (c.open) return pick(`That file is broken: a quotation mark on line ${c.open} is never closed, so its rows can't be told apart. Export it from LockedOn again, or mend that line, and add it again. Nothing was read from it.`); if (c.head.length < 2 || !c.rows.length) return pick('That file has no rows this can read. It needs a line of headings, then a line for each property.');
-          F = { name: f.name, head: c.head, rows: c.rows, cols: P.columns(c.head), ask: P.askId(c.head), chose: {}, at: 0, said: new Date(Math.min(f.lastModified || Date.now(), Date.now())).toISOString() }; return setup(); }
+          F = { name: f.name, head: c.head, rows: c.rows, cols: P.columns(c.head), ask: P.askId(c.head), chose: {}, at: 0, names: [], said: new Date(Math.min(f.lastModified || Date.now(), Date.now())).toISOString() }; return setup(); }
         if (i.dataset.loc) { if (i.value === '') delete F.cols[i.dataset.loc]; else F.cols[i.dataset.loc] = +i.value; const k = i.dataset.loc; setup(); $('.lo-cols', box).open = true; const s = $(`[data-loc="${k}"]`, box); if (s) s.focus({ preventScroll: true }); }
         if (i.hasAttribute('data-loid')) { ['id', 'client_id'].forEach(f => { if (F.cols[f] === F.ask) delete F.cols[f]; }); if (i.value) F.cols[i.value] = F.ask; const o = $('.lo-cols', box).open; setup(); $('.lo-cols', box).open = o; $('[data-loid]', box).focus({ preventScroll: true }); }
         if (i.dataset.low) { const w = F.words[+i.dataset.low]; w.stage = i.value; F.chose[w.key] = i.value; } });
@@ -312,8 +334,8 @@
         if (btn.hasAttribute('data-loback')) return setup();
         if (btn.id === 'loCheck' || btn.id === 'loNext') return look(btn);
         if (btn.id !== 'loIn') return;
-        const r = await H.leadCall(btn, 'agent_lockedon_import', { p: Object.assign(body(), { mark: F.R.mark }) }, 'Bringing them in...'); if (!r || !ok()) return;
-        const c = r.counts; F.at += PART; const more = F.at < F.all.length; box.innerHTML = `<h2>Brought in</h2><p id="loDone">${n_(c.new, 'new lead')}, ${c.here} already here, ${c.check} to check, ${c.out} left out.</p><div class="toolbar">${more ? `<button type="button" class="btn primary" id="loNext">Check the next ${Math.min(PART, F.all.length - F.at)}</button>` : plink('leads', 'See them on Leads', 'btn primary')}<button type="button" class="btn link" data-loother>Bring in another file</button></div>`;
+        const r = await call(btn, 'agent_lockedon_import', { p: Object.assign(body(), { mark: F.R.mark }) }, 'Bringing them in...', 'none of this part was brought in'); if (!r || !ok()) return;
+        const c = r.counts, rows = new Map(part().map(x => [x.n, x.name])); F.names = [...new Set((r.earlier || []).filter(x => x.dnc === 'none').map(x => x.name).concat((r.rows || []).filter(x => x.dnc === 'none').map(x => rows.get(x.n))).filter(Boolean))].slice(-200); F.at += PART; const more = F.at < F.all.length; box.innerHTML = `<h2>Brought in</h2><p id="loDone">${n_(c.new, 'new lead')}, ${c.here} already here, ${c.check} to check, ${c.out} left out.</p><div class="toolbar">${more ? `<button type="button" class="btn primary" id="loNext">Check the next ${Math.min(PART, F.all.length - F.at)}</button>` : plink('leads', 'See them on Leads', 'btn primary')}<button type="button" class="btn link" data-loother>Bring in another file</button></div>`;
         const d = await read(); if (ok() && d) { D = d; wait(); runs(); } });
     }
     // Home's Needs you: one line, however many wait

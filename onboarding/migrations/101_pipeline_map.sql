@@ -479,7 +479,7 @@ end $$;
 -- close every way to reach someone still open, and say no to emails, keeping what is needed to put just that back (lockedon_open). p_ways null: a mark.
 -- Else only until he says whether they are the marked one, and what he is asked about. True when it was new to them
 create function public.lockedon_close(p_contact uuid, p_ways text[]) returns boolean language plpgsql security definer set search_path = public as $$
-declare c public.crm_contacts; g public.lockedon_records; ask boolean := p_ways is not null; b jsonb; a jsonb; shut jsonb; ch uuid; same boolean; nm boolean := p_ways[1] like 'name:%';
+declare c public.crm_contacts; g public.lockedon_records; ask boolean := p_ways is not null; b jsonb; a jsonb; shut jsonb; ch uuid; same boolean; nm boolean := not exists (select 1 from unnest(p_ways) w where w not like 'name:%');
 begin
   g := public.lockedon_on(p_contact);
   if ask and g.state = 'matched' then ask := false; end if;   -- (marked already: there is nothing to ask)
@@ -545,7 +545,7 @@ begin
   if jsonb_array_length(coalesce(p_fit, '[]'::jsonb)) = 0 then return; end if;
   foreach k in array coalesce(p_ways, '{}') loop
     insert into public.lockedon_records as q (kind, lockedon_id, fields, said_at, state, came) values ('mark', 'not:' || k, jsonb_build_object('nm', p_fit), now(), 'out', 'file')
-    on conflict (kind, lockedon_id) do update set fields = jsonb_build_object('nm', (select jsonb_agg(z.x) from (select y.x from (select distinct x from jsonb_array_elements(q.fields->'nm' || excluded.fields->'nm') x) y limit 12) z));
+    on conflict (kind, lockedon_id) do update set fields = jsonb_build_object('nm', (select jsonb_agg(z.x) from (select y.x from (select distinct x from jsonb_array_elements((q.fields->'nm') || (excluded.fields->'nm')) x) y limit 12) z));
   end loop;
 end $$;
 
@@ -1312,7 +1312,8 @@ begin
   -- the newer one's own closed addresses, before anything below closes more
   own_ := (select jsonb_agg(m.value_norm) from public.crm_contact_methods m where m.contact_id = p_dup and m.opted_out_at is not null and not exists (select 1 from jsonb_to_recordset(gd.fields->'closed') z(id uuid) where z.id = m.id));
   if gd.state = 'matched' or gt.state = 'matched' then perform public.lockedon_no_contact(p_target, null);
-  elsif gd.state = 'check' then perform public.lockedon_close(p_target, array(select jsonb_array_elements_text(gd.fields->'ways'))); end if;
+  elsif 'check' in (gd.state, gt.state) then   -- (he is being asked about either: what came across just now closes too)
+    perform public.lockedon_close(p_target, array(select distinct w from jsonb_array_elements_text(coalesce(gd.fields->'ways', '[]'::jsonb) || coalesce(gt.fields->'ways', '[]'::jsonb)) w order by 1)); end if;
   -- (the doubles page has made them do not contact already, and copied their closed addresses here: what those were before is with the newer one)
   if gd.fields ? 'was' and gt.id is null and t.status = 'do_not_contact' then update public.lockedon_records set fields = fields || jsonb_build_object('was', gd.fields->'was') where kind = 'mark' and lockedon_id = p_target::text; end if;
   update public.lockedon_records g set fields = g.fields || jsonb_build_object('closed', (select coalesce(jsonb_agg(z), '[]'::jsonb) from (
