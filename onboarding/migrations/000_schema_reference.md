@@ -2025,7 +2025,7 @@ Tests: tests/appraisal-sharing-rollback.js/.sql (the live practice run reads tes
 tests/appraisal-sharing-chain.sh and -standin.sql (local only), tests/appraisal-sharing-race.js, tests/appraisal-sharing.test.js,
 tests/appraisal-share-notify-fn.test.js.
 
-## 095 Data care, bundle A (a holding number, settled at go-live; NOT applied yet)
+## 095 Data care, bundle A (APPLIED as 20261225090414)
 No new table or column. `DATA-CARE-PLAN.md` is the brief, with how to undo it.
 - ONE SPELLING PER SUBURB: `report_suburb` (068) is the only rule ("St Clair", "St. Clair" and "Saint Clair" are all "Saint Clair"). Triggers
   `market_sales_one_spelling` and `suburb_groups_one_spelling` store it so, whoever writes. Any new function that finds a sale by its
@@ -2049,7 +2049,7 @@ No new table or column. `DATA-CARE-PLAN.md` is the brief, with how to undo it.
 Tests: tests/data-care-build.sh (makes the local copy), data-care-rollback.js/.sql (the practice run on live reads data-care-practice.sql, built
 from it: rebuild it after any change to 095), data-care-race.js, data-care-undo.js and data-care-undo-check.js, data-care.test.js.
 
-## 096 Removing a property file that has guff on it (a holding number, settled at go-live; NOT applied yet)
+## 096 Removing a property file that has guff on it (APPLIED as 20261225090425)
 No new table or column. `DATA-CARE-PLAN.md`, Part 3, is the brief. A removed file is hidden, never wiped (058's `record_shelf`, 30 days).
 - `property_doc_block(document)`: '' when a document or photo is Tim's own and nobody else has seen it, or why it keeps the file. His own:
   `created_by` is one of `agents` and so is the "added" line of its history. Never shared (now or ever), never exported since, not `generated`,
@@ -2068,7 +2068,7 @@ Tests: tests/data-care-build.sh (the local copy, `dj_tpl`), data-care-2-rollback
 remove-file-practice.sql (the run for live, built from it: rebuild it after any change to 096), data-care-2-undo.js and data-care-2-undo-check.js,
 remove-file.test.js, removals.test.js.
 
-## 097 The check for doubles (a holding number, settled at go-live; NOT applied yet)
+## 097 The check for doubles (APPLIED as 20261225090434)
 `DATA-CARE-PLAN.md`, Part 4, is the brief. The same person, home or goal on record twice: found, shown side by side, joined only when Tim says.
 - `doubles_told_apart` (new table: `kind` person, home or goal, `a` < `b`, `told_at`, `told_by`): pairs Tim said to leave as two. Agent read only;
   written only by `agent_double_tell`. No keys to the three tables, so nothing about removing a record changes.
