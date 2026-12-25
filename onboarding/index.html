@@ -23463,8 +23463,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!sigAsked && $('#main .sig-wrap .unsaved') && !confirm(SIG_UNSAVED)) return false;
     if (T && !T.locked && $('.ttabs') && T.ag && ($('#tAddr') ? $('#tAddr').value.trim() : T.ag.address)) { try { tCollect(); if (await tSave()) JDIRTY = false; } catch (_) { } }
     if ($('#main .insp')) { try { inspFlush(); } catch (_) { } JDIRTY = false; }
+    const abs = ABS_OPEN && ABS_OPEN.here() ? ABS_OPEN : null; if (abs) await abs.settle();   // a save already on its way on the Sections screen finishes first
     if (JDIRTY && !confirm(trs('You have typed something on this page that is not saved yet. If you go to another page it will be lost. Go anyway?'))) return false;
-    return true;
+    return !abs || abs.stop();
   }
   // the menu, the up link and every portal link: a new history entry, then the page
   async function portalNav(path, sigAsked) {
@@ -23608,7 +23609,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     ['pointerdown', 'keydown', 'click'].forEach(t => document.addEventListener(t, e => { if (e.isTrusted) ROUTE_OPENING = null; }, true));   // a page Tim moves to himself is a new history entry, even while another is loading
     try { history.scrollRestoration = 'manual'; } catch (_) { }   // every page starts at the top, as it does when opened from a button
     // leaving the portal altogether (reload, closing the tab, back to a page opened separately): the browser's own question
-    window.addEventListener('beforeunload', e => { if (IS_AGENT && (JDIRTY || $('#main .sig-wrap .unsaved'))) { e.preventDefault(); e.returnValue = ''; } });
+    window.addEventListener('beforeunload', e => { if (IS_AGENT && (JDIRTY || (ABS_OPEN && ABS_OPEN.going()) || $('#main .sig-wrap .unsaved'))) { e.preventDefault(); e.returnValue = ''; } });
   }
   // after sign-in: the address on screen, or the one asked for before the sign-in link, or an unfinished inspection, or Home
   async function portalBoot() {
@@ -28779,6 +28780,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       v.onerror = () => fin(null); v.src = u;
     });
   }
+  // the Sections screen now drawn: here (it is still the one shown), going (a header or introduction is going up or coming off), settle (waits
+  // for a save on its way, a few seconds at most) and stop (asks, when a file is still going, as it stops when he leaves). For leaveOk
+  let ABS_OPEN = null;
   const abSizeErr = e => /maximum allowed size|exceeded|too large|payload/i.test(String((e && e.message) || ''));
   // tpl (048): a template's sections: the header clip, the mockup listing switched on or off, and the reviews; nothing belonging to one
   // appraisal (uploads, a video address, the lines heard, photos, the advertisement, the ideal buyers or private notes)
@@ -28811,7 +28815,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let bdDoc = null; const bdFollow = tpl ? { ok: true } : await buyFollow(rec); if (pid && !sent) try { bdDoc = await buyRead1(pid); } catch (_) { }   // 085
     if (!keep && !$('#main .loading')) return;
     if (keep && !$('#absPage')) return;
+    // the screen this drew, and whether it is still the one shown (another appraisal's Sections has the same boxes, so nothing here may read or
+    // save from them once he has left); live: the button there now, after a redraw
+    let page = null, gone = false, linksAt = Date.now(); const here = () => !gone && !!page && page.isConnected, live = b => (here() && b.id && document.getElementById(b.id)) || b;
     const S = JSON.parse(JSON.stringify(rec.setup));
+    let notes = null;   // his private notes as typed here (null until the screen is first read), so no redraw puts the saved ones back over them
     // the personal video kept as provider, id and hash (an older set-up's typed link is read once and not kept)
     { const pv0 = APPR.pvOf(S.pvideo); S.pvideo = pv0 ? Object.assign({ provider: pv0.provider, id: pv0.id }, pv0.hash ? { hash: pv0.hash } : {}) : null; }
     let pvTyped = null; const pvShown = () => pvTyped != null ? pvTyped : APPR.videoUrl(APPR.pvOf(S.pvideo));
@@ -28919,16 +28927,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="toolbar">${plink('appraisals/reviews', 'Choose which reviews show', 'btn link')}</div></div>
       </div><div class="abs-grp">
       ${tpl ? '' : `<h2>Private notes</h2>
-      <div class="card tight"><label class="f" for="absPrivate" style="margin-top:0">Only you see these <span class="opt">(weak points of the home go here, never on their page)</span></label><textarea id="absPrivate" rows="4"${dis}>${esc(rec.private_notes || '')}</textarea></div>`}
+      <div class="card tight"><label class="f" for="absPrivate" style="margin-top:0">Only you see these <span class="opt">(weak points of the home go here, never on their page)</span></label><textarea id="absPrivate" rows="4"${dis}>${esc(notes != null ? notes : rec.private_notes || '')}</textarea></div>`}
       </div></div>
       ${sent ? '' : `<div class="toolbar"><button class="btn primary" type="button" id="absSave">${tpl ? 'Save the template' : 'Save and write the appraisal'}</button></div>`}
       <div class="toolbar no-print">${tpl ? plink(`appraisals/templates/${rec.id}`, 'Template set-up', 'btn ghost') + plink('appraisals/templates', 'All templates', 'btn ghost')
         : plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn ghost') + plink(`appraisals/${rec.id}/setup`, 'Set-up', 'btn ghost') + plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}</div></div>`;
-      wire();
+      page = $('#absPage'); ABS_OPEN = VIEW; wire(); Object.keys(busy).forEach(r => tell(r, busy[r], 'busy'));
     };
     // what is on screen, into S (before any redraw and before saving)
     const read = () => {
-      if (!$('#absPage') || sent) return;
+      if (!here() || sent) return;
       const v = q => { const e = $(q); return e ? e.value : null; };
       const r = $('input[name="absHeader"]:checked'); if (r) S.header = r.value;
       { const c = $('input[name="absClip"]:checked'); if (c) { S.headerOpt.clip = c.value; S.headerOpt.url = ''; } }   // 041: a library clip replaces a typed link
@@ -28942,21 +28950,28 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       S.home.ad.title = v('#absAdTitle') || ''; S.home.ad.body = v('#absAdBody') || ''; S.home.ad.ticked = !!($('#absAdTick') || {}).checked;
       if (!S.buyers.plan) { S.buyers.text = v('#absBuyText') || ''; S.buyers.tags = (v('#absBuyTags') || '').split(',').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 20); }   // 085: using the plan, his own summary waits unchanged
       S.buyers.ticked = !!($('#absBuyTick') || {}).checked;
-      S.reviews.on = !!($('#absRevOn') || {}).checked;
+      S.reviews.on = !!($('#absRevOn') || {}).checked; if (v('#absPrivate') != null) notes = v('#absPrivate');
       // the personal video: the typed link stays on this screen only; the set-up keeps the provider, the id and Vimeo's hash
       // (APPR.videoEmbed), never the link itself. A link that isn't a video is refused on save, and nothing is kept.
       if (v('#absPvUrl') != null) { pvTyped = v('#absPvUrl').trim().slice(0, 500); const e = APPR.videoEmbed(pvTyped); if (e || !pvTyped) S.pvideo = e ? Object.assign({ provider: e.provider, id: e.id }, e.hash ? { hash: e.hash } : {}) : null; }
     };
     const redraw = () => { read(); const y = window.scrollY; draw(); window.scrollTo(0, y); };
-    // saves the set-up and, once the set-up is complete, writes the sections (only ticked and uploaded things reach them)
-    const save = async (btn, okMsg) => {
+    // a redraw he didn't ask for (a save or an upload has finished): he is put back in the box he was typing in
+    const redrawKeep = () => { const f = document.activeElement, at = f && f.id && f.closest('#absPage') ? [f.id, f.selectionStart, f.selectionEnd] : null; redraw(); Object.keys(told).forEach(r => { if (!busy[r]) tell(r, ...told[r]); });
+      const g = at && document.getElementById(at[0]); if (g) { g.focus({ preventScroll: true }); if (at[1] != null) try { g.setSelectionRange(at[1], at[2]); } catch (_) { } } };
+    // saves the set-up and, once the set-up is complete, writes the sections (only ticked and uploaded things reach them). One at a time, in the
+    // order asked for, so an older one never lands over a newer
+    let inSave = null;
+    const inTurn = async (job, left) => { while (inSave) await inSave; if (!here()) return left; const p = job(), q = inSave = p.then(() => { }, () => { }); try { return await p; } finally { if (inSave === q) inSave = null; } };
+    const save = (btn, okMsg) => inTurn(() => save1(live(btn), okMsg), false);
+    const save1 = async (btn, okMsg) => {
       read();
       if (tpl) {   // 048: the template's set-up (the database keeps set-up only)
         btn.disabled = true; atBtn(btn, 'Saving...', 'busy');
         const { data, error } = await sb.rpc('agent_appraisal_template_save', { p_id: rec.id, p_name: null, p_suburbs: null, p_setup: S });
         btn.disabled = false;
         if (error || !data) { atBtn(btn, netErr(error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((error && error.message) || 'try again.'), 'err'); return false; }
-        rec.setup = Object.assign({}, data.setup || {}, { v: 1 }); JDIRTY = false; atBtn(btn, okMsg || 'Saved. New appraisals from this template start with these.', 'ok'); return true;
+        rec.setup = Object.assign({}, data.setup || {}, { v: 1 }); if (!here()) return true; JDIRTY = false; atBtn(btn, okMsg || 'Saved. New appraisals from this template start with these.', 'ok'); return true;
       }
       const bad = APPR.checkSections(S); if (bad) { if (APPR.adRefusals(S.home.ad.title, S.home.ad.body).length) { adNoteOn = 'save'; refreshAdNote(true); } atBtn(btn, bad, 'err'); return false; }
       if (pvTyped && !APPR.videoEmbed(pvTyped)) { atBtn(btn, 'The video link must be a YouTube or Vimeo video (youtube.com, youtu.be or vimeo.com), starting https://. Fix it or clear it, then save.', 'err'); return false; }
@@ -28965,16 +28980,52 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const ready = !APPR.checkSetup(S, ranges);
       const w = ready ? APPR.writeStandard(S, ranges, { address: rec.address, preparedOn: rec.prepared_on, cat: { PACKAGES: typeof PACKAGES !== 'undefined' ? PACKAGES : {}, ITEMS: typeof ITEMS !== 'undefined' ? ITEMS : {}, CATALOGUE: typeof CATALOGUE !== 'undefined' ? CATALOGUE : [] } }) : null;
       if (w) { const b2 = APPR.sectionsProblem([w.sections, w.title]); if (b2) { atBtn(btn, b2, 'err'); return false; } }
+      // saved as it is on screen now: he may go on typing or ticking while it saves (now_ tells afterwards whether he did)
+      const now_ = () => JSON.stringify([S, notes, pvTyped]), asked = now_();
       btn.disabled = true; atBtn(btn, 'Saving...', 'busy');
-      const { data, error } = await sb.rpc('agent_appraisal_save', { p_id: rec.id, p_setup: S, p_fields: w ? w.fields : null, p_sections: w ? w.sections : null, p_title: w ? w.title : null, p_prepared_for: null, p_private_notes: ($('#absPrivate') || {}).value != null ? $('#absPrivate').value.trim() : null, p_status: null });
-      btn.disabled = false;
+      const { data, error } = await sb.rpc('agent_appraisal_save', { p_id: rec.id, p_setup: JSON.parse(JSON.stringify(S)), p_fields: w ? w.fields : null, p_sections: w ? w.sections : null, p_title: w ? w.title : null, p_prepared_for: null, p_private_notes: notes != null ? notes.trim() : null, p_status: null });
+      btn = live(btn); btn.disabled = false;
       if (error || !data) { atBtn(btn, netErr(error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((error && error.message) || 'try again.'), 'err'); return false; }
-      Object.assign(rec, data); JDIRTY = false;
-      atBtn(btn, okMsg || (ready ? 'Saved. Only what you ticked or uploaded is on the appraisal: open it or present it below.' : 'Saved. Finish the set-up (your range, the campaign, the method and the plan) and the appraisal is written.'), 'ok');
+      if (!here()) return true;   // gone to another screen meanwhile: saved, and nothing here to draw
+      // what he did while it saved stays on the screen, and stays unsaved
+      read(); const more = now_() !== asked; Object.assign(rec, data); JDIRTY = more;
+      atBtn(btn, (okMsg || (ready ? 'Saved. Only what you ticked or uploaded is on the appraisal: open it or present it below.' : 'Saved. Finish the set-up (your range, the campaign, the method and the plan) and the appraisal is written.')) + (more ? ' What you changed while it saved isn\'t saved yet: save again.' : ''), 'ok');
       return true;
     };
     // an upload: the file to storage (a photo made ready for the web first; a video with its still frame), filed in appraisal_assets,
     // the set-up saved to use it, then the one it replaces removed
+    // Leaving the screen stops one still going up (leaveOk asks first), so nothing is ever put on from a screen that isn't shown.
+    // busy: the ones going, by role, and what each says; told: how each last ended (shown again after a redraw he didn't ask for)
+    const busy = {}, told = {};
+    const tell = (role, msg, kind) => { if (kind === 'busy') busy[role] = msg; else told[role] = [msg, kind]; if (!here()) return; const b = $(role === 'header' ? '#absHeaderFile' : '#absIntroFile'); if (b) atBtn(b, msg, kind); else if (kind === 'err') toastOnly(msg); };
+    const VIEW = { here, going: () => here() && Object.keys(busy).length > 0, settle: async () => { const wait = ms => new Promise(r => setTimeout(r, ms)); const end = Date.now() + 8000, t = setTimeout(() => toastOnly('Finishing the save first...'), 500); while (inSave && Date.now() < end) { await Promise.race([inSave, wait(end - Date.now())]); await wait(0); } clearTimeout(t); },
+      stop: () => { if (VIEW.going() && !confirm('A photo or video on this page is still going up. If you leave now it stops, and it won\'t be on the appraisal. Leave anyway?')) return false; gone = true; return true; } };
+    // the file the appraisal uses in the database ('' for none; null when that can't be read)
+    const usedNow = async role => { try { const { data, error } = await sb.from('appraisal_views').select('id,setup').eq('id', id); if (error || !data || !data[0]) return null; const s = data[0].setup || {}; return ((role === 'header' ? s.headerOpt : s.intro) || {}).asset || ''; } catch (_) { return null; } };
+    const unfile = async a => { try { await must(sb.from('appraisal_assets').delete().eq('id', a.id)); await sb.storage.from(a.bucket).remove([a.path]); if (a.still_path) await sb.storage.from(AMB).remove([a.still_path]); } catch (_) { } };
+    // a file put on (made: its row) or taken off (null), saved with what is on the screen; then only the file shown changes, so what he types or
+    // ticks meanwhile stays, and stays unsaved. One turn of the saving, its undoing included. Answers 'on', 'no', 'unsure' (the answer was lost
+    // with the signal, so no file is deleted) or 'left'. The ones it replaces go only once it is on
+    const put = (role, made) => inTurn(async () => {
+      const o = role === 'header' ? S.headerOpt : S.intro, was = [o.asset, o.kind], want = made ? made.id : '', drawn = page, old = assets.filter(a => a.role === role); o.asset = want; if (made && role === 'header') o.kind = made.kind;
+      if (!(await save1($('#absSave'), made ? 'Uploaded and saved.' : 'Removed.'))) { const now = await usedNow(role); if (now !== want) { o.asset = was[0]; if (role === 'header') o.kind = was[1];
+        if (here() && page !== drawn) { const n = $('#bn-absSave'), say = n && n._msg; redrawKeep(); if (say) atBtn($('#absSave'), say, 'err'); }   // redrawn meanwhile: the one still in use is shown again
+        return now == null ? 'unsure' : 'no'; } }
+      if (here()) for (const a of old) await unfile(a);   // gone (a save too slow to wait for): another page may hold the old one, so it is kept
+      if (made) Object.assign(urls, await abAssetUrls(id, [made.id]));
+      assets = assets.filter(a => a.role !== role).concat(made || []);
+      if (Date.now() - linksAt > 2400000) { linksAt = Date.now(); Object.assign(urls, await abAssetUrls(id, assets.map(a => a.id)), lib.length ? await hlClipUrls(lib.map(c => c.id)) : {}); if (photos.length) Object.assign(phUrls, await abHomePhotoUrls(pid, photos.map(d => d.id))); }   // the links last an hour
+      if (here()) { redrawKeep(); if (JDIRTY) atBtn($('#absSave'), 'What you changed while it saved isn\'t saved yet: save again.', 'ok'); }
+      return 'on';
+    }, 'left');
+    // one file at a time, the next waiting its turn (work answers what to say at the end: [message, kind])
+    let line = Promise.resolve();
+    const fileJob = (role, btn, msg, work) => {
+      if (busy[role]) return atBtn(btn, 'The last one is still going. Wait until it\'s done, then try again.', 'err');
+      tell(role, Object.keys(busy).length ? 'Waiting for the other file...' : msg, 'busy');
+      line = line.then(async () => { let r = ['', '']; if (here()) { tell(role, msg, 'busy'); try { r = await work((m, k) => (k === 'busy' ? tell(role, m, k) : [m, k])); } catch (e) { r = ['Not done: ' + ((e && e.message) || 'try again.'), 'err']; } } delete busy[role]; tell(role, r[0], r[1]); });
+      return line;
+    };
     const upload = async (role, file, btn) => {
       if (!file) return;
       const isVid = AB_VIDEO_TYPES.includes(file.type) || (role === 'intro'), isPh = AB_PHOTO_TYPES.includes(file.type);
@@ -28984,68 +29035,63 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       read();
       const lenOk = APPR.clipLen(seg.len);
       if (role === 'header' && isVid && lenOk === '') return atBtn(btn, 'Choose a clip length from ' + APPR.CLIP.min + ' to ' + APPR.CLIP.max + ' seconds, then choose the video again.', 'err');
-      const key = crypto.randomUUID(), base = `appraisals/${rec.id}/${role}/${key}`;
-      let path, still = null, row, clipped = false;
+      return fileJob(role, btn, isVid ? 'Getting the video ready...' : 'Getting the photo ready...', say => uploadJob(role, file, isVid, lenOk, seg.start, say));
+    };
+    // say: how it is going ('busy'), or the answer it ends with. When he has left the page, what went up is taken off again
+    const uploadJob = async (role, file, isVid, lenOk, start, say) => {
+      const key = crypto.randomUUID(), base = `appraisals/${id}/${role}/${key}`;
+      let path, still = null, row, clipped = false, small = false;
       if (isVid) {
         // the header: the segment Tim picked, made into a short, small clip on this device; only the clip is uploaded. A browser that
         // can't make one may upload the file itself, but only a short one (12 seconds, 50 MB). The introduction is uploaded as it is.
         let body = file, mime = file.type, meta = {}, stillBlob = null;
         if (role === 'header') {
-          atBtn(btn, 'Making a ' + lenOk + ' second clip...', 'busy');
-          const c = await abClip(file, seg.start, lenOk);
+          say('Making a ' + lenOk + ' second clip...', 'busy');
+          const c = await abClip(file, start, lenOk);
           if (c && c.blob && c.blob.size <= AB_VIDEO_MAX) { body = c.blob; mime = c.mime; meta = { w: c.w, h: c.h, d: c.d }; stillBlob = c.still; clipped = true; }
           else {
             const d = file.size <= AB_VIDEO_MAX ? await abDuration(file) : null;
-            if (!(d != null && d <= APPR.CLIP.max + 0.25)) return atBtn(btn, AB_CLIP_NO, 'err');
+            if (!(d != null && d <= APPR.CLIP.max + 0.25)) return say(AB_CLIP_NO, 'err');
           }
         }
-        if (!clipped) { atBtn(btn, 'Taking a still frame...', 'busy'); const s = await abStill(file, role === 'header' ? 0 : 1); if (s) { meta = s.meta || {}; stillBlob = s.blob || null; } }
+        if (!clipped) { say('Taking a still frame...', 'busy'); const s = await abStill(file, role === 'header' ? 0 : 1); if (s) { meta = s.meta || {}; stillBlob = s.blob || null; } }
         const ext = mime === 'video/webm' ? 'webm' : mime === 'video/quicktime' ? 'mov' : 'mp4'; path = base + '.' + ext;
-        atBtn(btn, 'Uploading the video...', 'busy');
+        say('Uploading the video...', 'busy');
         const up = await sb.storage.from(AVB).upload(path, body, { contentType: mime, upsert: false });
-        if (up.error) return atBtn(btn, abSizeErr(up.error) ? (role === 'header' ? AB_CLIP_NO : 'This video is bigger than your storage plan lets one file be. Keep it under about a minute, or record it at 720p on your phone.') : netErr(up.error) ? 'Not uploaded. Check you have signal, then try again.' : 'Not uploaded: ' + up.error.message, 'err');
+        if (up.error) return say(abSizeErr(up.error) ? (role === 'header' ? AB_CLIP_NO : 'This video is bigger than your storage plan lets one file be. Keep it under about a minute, or record it at 720p on your phone.') : netErr(up.error) ? 'Not uploaded. Check you have signal, then try again.' : 'Not uploaded: ' + up.error.message, 'err');
         if (stillBlob) { const sp = base + '-still.jpg'; const u2 = await sb.storage.from(AMB).upload(sp, stillBlob, { contentType: 'image/jpeg', upsert: false }); if (!u2.error) still = sp; }
         row = { appraisal_id: rec.id, role, kind: 'video', bucket: AVB, path, still_path: still, file_name: String(file.name || '').slice(0, 200), width: meta.w || null, height: meta.h || null, duration_s: meta.d != null ? Math.round(meta.d * 10) / 10 : null };
       } else {
-        atBtn(btn, 'Getting the photo ready...', 'busy');
-        const r = await abPhotoReady(file); if (!r) return atBtn(btn, 'That photo couldn\'t be read. Try another, or save it as a JPEG first.', 'err');
-        if (r.blob.size > AB_PHOTO_MAX) return atBtn(btn, 'That photo is still over 15 MB once made smaller. Try another.', 'err');
-        path = base + '.jpg'; atBtn(btn, 'Uploading the photo...', 'busy');
+        const r = await abPhotoReady(file); if (!r) return say('That photo couldn\'t be read. Try another, or save it as a JPEG first.', 'err');
+        if (r.blob.size > AB_PHOTO_MAX) return say('That photo is still over 15 MB once made smaller. Try another.', 'err');
+        path = base + '.jpg'; say('Uploading the photo...', 'busy');
         const up = await sb.storage.from(AMB).upload(path, r.blob, { contentType: 'image/jpeg', upsert: false });
-        if (up.error) return atBtn(btn, netErr(up.error) ? 'Not uploaded. Check you have signal, then try again.' : 'Not uploaded: ' + up.error.message, 'err');
+        if (up.error) return say(netErr(up.error) ? 'Not uploaded. Check you have signal, then try again.' : 'Not uploaded: ' + up.error.message, 'err');
         row = { appraisal_id: rec.id, role, kind: 'image', bucket: AMB, path, file_name: String(file.name || '').slice(0, 200), width: r.w, height: r.h };
-        if (r.small) pending.small = true;
+        small = !!r.small;
       }
       // nothing is left behind if a later step fails: the files just uploaded, and the row once filed (best effort)
       const unstore = async () => { try { await sb.storage.from(row.bucket).remove([row.path]); if (row.still_path) await sb.storage.from(AMB).remove([row.still_path]); } catch (_) { } };
-      let made = null; try { const d = await must(sb.from('appraisal_assets').insert(row).select()); made = Array.isArray(d) ? d[0] : d; } catch (e) { await unstore(); return atBtn(btn, 'Not filed: ' + ((e && e.message) || 'try again.'), 'err'); }
-      const old = assets.filter(a => a.role === role), prevH = Object.assign({}, S.headerOpt), prevI = Object.assign({}, S.intro);
-      if (role === 'header') { S.headerOpt.asset = made.id; S.headerOpt.kind = made.kind; } else S.intro.asset = made.id;
-      const sv = $('#absSave') || btn;
-      if (!(await save(sv, 'Uploaded and saved.'))) {
-        S.headerOpt = prevH; S.intro = prevI;
-        try { await must(sb.from('appraisal_assets').delete().eq('id', made.id)); } catch (_) { } await unstore();
-        return atBtn(btn, 'Not saved, so the upload was taken off again. Check the note by Save, then try again.', 'err');
-      }
-      for (const a of old) { try { await must(sb.from('appraisal_assets').delete().eq('id', a.id)); await sb.storage.from(a.bucket).remove([a.path]); if (a.still_path) await sb.storage.from(AMB).remove([a.still_path]); } catch (_) { } }
-      await viewAppraisalSections(rec.id, true);
-      atBtn($(role === 'header' ? '#absHeaderFile' : '#absIntroFile'), (made.kind === 'video' ? (still ? (clipped ? 'Your ' + lenOk + ' second clip is uploaded, with a still frame for paper. The original stays on your device.' : 'Uploaded, with a still frame for paper.') : 'Uploaded. No still frame could be taken from this video in this browser, so paper copies leave it out.') : pending.small ? 'Uploaded. This photo is small, so it may look soft on a wide screen.' : 'Uploaded.'), made.kind === 'video' && !still ? 'err' : 'ok');
+      if (!here()) { await unstore(); return say('', ''); }
+      let made = null; try { const d = await must(sb.from('appraisal_assets').insert(row).select()); made = Array.isArray(d) ? d[0] : d; } catch (e) { await unstore(); return say('Not filed: ' + ((e && e.message) || 'try again.'), 'err'); }
+      const r = await put(role, made);
+      if (r === 'unsure') return say('The signal went before that could be checked. Open this page again once you have signal, to see if it is on.', 'err');
+      if (r !== 'on') { await unfile(made); return say('Not saved, so the upload was taken off again. Check the note by Save, then try again.', 'err'); }
+      return say((made.kind === 'video' ? (still ? (clipped ? 'Your ' + lenOk + ' second clip is uploaded, with a still frame for paper. The original stays on your device.' : 'Uploaded, with a still frame for paper.') : 'Uploaded. No still frame could be taken from this video in this browser, so paper copies leave it out.') : small ? 'Uploaded. This photo is small, so it may look soft on a wide screen.' : 'Uploaded.'), made.kind === 'video' && !still ? 'err' : 'ok');
     };
     const remove = async (role, btn) => {
-      const a = assetOf(role); if (!a) return; read();
-      if (role === 'header') S.headerOpt.asset = ''; else S.intro.asset = '';
-      if (!(await save($('#absSave') || btn, 'Removed.'))) return;
-      try { await must(sb.from('appraisal_assets').delete().eq('id', a.id)); await sb.storage.from(a.bucket).remove([a.path]); if (a.still_path) await sb.storage.from(AMB).remove([a.still_path]); } catch (_) { }
-      await viewAppraisalSections(rec.id, true); atBtn($(role === 'header' ? '#absHeaderFile' : '#absIntroFile'), 'Removed. Nothing shows in its place.', 'ok');
+      const a = assetOf(role); if (!a) return;
+      return fileJob(role, btn, 'Taking it off...', async say => { const r = await put(role, null);
+        return r === 'on' ? say('Removed. Nothing shows in its place.', 'ok') : say(r === 'unsure' ? 'The signal went before that could be checked. Open this page again once you have signal, to see if it has gone.' : 'Not removed. Check the note by Save, then try again.', 'err'); });
     };
     // the AI drafts one part (doc-prefill, Sonnet). Lines arrive unticked; a ticked line already there is kept.
     const draft = async (part, btn) => {
       read(); btn.disabled = true; atBtn(btn, 'Drafting...', 'busy');
       const tickedFacts = offer.filter(x => factOn(x.key) && x.key !== 'rooms').map(x => x.key);
       const { data, error } = await sb.functions.invoke('doc-prefill', { body: { mode: 'appraisal_draft', part, appraisal_id: rec.id, facts: part === 'ad' ? tickedFacts : [] } });
-      const d = await fnJson(data, error); btn.disabled = false;
+      const d = await fnJson(data, error); if (!here()) return; btn = live(btn); btn.disabled = false;
       if (!d || !d.ok) return atBtn(btn, (d && (d.message || d.error)) || (netErr(error) ? 'No signal. Try again when you have signal.' : 'The AI didn\'t answer. Try again in a minute.'), 'err');
-      const r = d.result || {};
+      const r = d.result || {}; read();   // what he typed while it drafted
       if (part === 'heard') { S.heard.lines = S.heard.lines.filter(l => l.ticked).concat((r.lines || []).map(l => ({ id: crypto.randomUUID(), text: l.text, ticked: false }))); pending.heard = { private_note: r.private_note || '', problems: (r.lines || []).filter(l => l.problem).map(l => l.problem) }; }
       if (part === 'ad') { S.home.ad = { title: r.title || '', body: (r.paras || []).join('\n\n'), ticked: false };
         const refused = APPR.adRefusals(S.home.ad.title, S.home.ad.body).length > 0; adNoteOn = refused ? 'draft' : null;   // named at the box; the draft is left whole
@@ -29060,8 +29106,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $$('input[name="absClip"]').forEach(i => i.addEventListener('change', () => { JDIRTY = true; read(); $$('#absHeader .hl-thumb').forEach(l => l.classList.toggle('on', !!$('input', l).checked)); $('#absPrev').innerHTML = previewHTML(header_()); wireFrame(); }));
       wireFrame();
       ['#absAdTitle', '#absAdBody'].forEach(q => { const e = $(q); if (e) e.addEventListener('input', () => { if (adNoteOn) { read(); refreshAdNote(false); } }); });   // the note follows the box until the wording is right
-      const hf = $('#absHeaderFile'); if (hf) hf.addEventListener('change', () => upload('header', hf.files && hf.files[0], hf));
-      const inf = $('#absIntroFile'); if (inf) inf.addEventListener('change', () => upload('intro', inf.files && inf.files[0], inf));
+      const hf = $('#absHeaderFile'); if (hf) hf.addEventListener('change', () => { const f = hf.files && hf.files[0]; hf.value = ''; upload('header', f, hf); });   // emptied, so the same file can be chosen again
+      const inf = $('#absIntroFile'); if (inf) inf.addEventListener('change', () => { const f = inf.files && inf.files[0]; inf.value = ''; upload('intro', f, inf); });
       wireRest();
     };
     // the drag to frame, zoom and brightness on the header's preview
@@ -29083,7 +29129,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const ir = $('#absIntroRm'); if (ir) ir.addEventListener('click', () => remove('intro', ir));
       ['heard', 'ad', 'buyers'].forEach(p => { const b = $('#abs' + p + 'Draft'); if (b) b.addEventListener('click', () => draft(p, b)); });
       const bp = $('#absBuyPlan'); if (bp) bp.addEventListener('change', () => { read(); S.buyers.ticked = false; if (bp.checked) { S.buyers.plan = true; S.buyers.copy = BUYD.copyOf(bdDoc); } else { delete S.buyers.plan; delete S.buyers.copy; } JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); const b = $('#absBuyPlan') || $('#absBuyOpen'); if (b) b.focus({ preventScroll: true }); });
-      const bo = $('#absBuyOpen'); if (bo) bo.addEventListener('click', () => { read(); buyOver(pid, { onClose: async () => { await absPlanRead(); if (!$('#absPage')) return; read(); if (S.buyers.plan) { const c = BUYD.copyOf(bdDoc); if (!BUYD.same(c, S.buyers.copy)) { S.buyers.copy = c; JDIRTY = true; } } const y = window.scrollY; draw(); window.scrollTo(0, y); const b = $('#absBuyOpen'); if (b) b.focus({ preventScroll: true }); } }); });
+      const bo = $('#absBuyOpen'); if (bo) bo.addEventListener('click', () => { read(); buyOver(pid, { onClose: async () => { await absPlanRead(); if (!here()) return; read(); if (S.buyers.plan) { const c = BUYD.copyOf(bdDoc); if (!BUYD.same(c, S.buyers.copy)) { S.buyers.copy = c; JDIRTY = true; } } const y = window.scrollY; draw(); window.scrollTo(0, y); const b = $('#absBuyOpen'); if (b) b.focus({ preventScroll: true }); } }); });
       if ($('#absHeardAdd')) $('#absHeardAdd').addEventListener('click', () => { read(); S.heard.lines.push({ id: crypto.randomUUID(), text: '', ticked: false }); JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); const t = $('#absL' + (S.heard.lines.length - 1)); if (t) t.focus(); });
       $$('[data-abr]').forEach(b => b.addEventListener('click', () => { read(); S.heard.lines.splice(+b.dataset.abr, 1); JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); }));
       $$('[data-abp]').forEach(c => c.addEventListener('change', () => { read(); const x = c.dataset.abp; S.home.photos = c.checked ? S.home.photos.filter(p => p !== x).concat([x]) : S.home.photos.filter(p => p !== x); JDIRTY = true; redraw(); }));
