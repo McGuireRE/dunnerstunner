@@ -9,6 +9,10 @@ import base64, json, os
 here = os.path.dirname(os.path.abspath(__file__))
 read = lambda f: open(os.path.join(here, f)).read()
 css, body, js = read('styles.html'), read('body.html'), read('app.js')
+# 100: the Diary's screens are kept in their own file and go into app.js where its marker is, so they share everything app.js has
+DIARY_MARK = '  /* __DIARY_APP__ */\n'
+assert js.count(DIARY_MARK) == 1, 'app.js: expected one __DIARY_APP__ marker, found ' + str(js.count(DIARY_MARK))
+js = js.replace(DIARY_MARK, read('diary-app.js'))
 strings, i18n, repo = read('strings.js'), read('i18n.js'), read('repo-core.js')
 offers, qr, draft, sign, nego, mail = read('offers-core.js'), read('qr.js'), read('draft-core.js'), read('sign-core.js'), read('nego-core.js'), read('mail-core.js')
 appr = read('appraisal-core.js')   # appraisal views (032): draws an appraisal record
@@ -24,6 +28,7 @@ shp = read('share-core.js')   # 082: the sales report's link picture, the screen
 byd = read('buyers-core.js')   # 085: Buyer development (the story, the words that can't go in advertising, what an appraisal or agreement carries)
 arc = read('area-report-core.js')   # 086: the area report's one drawing, for Tim's preview and for the public page (area-report/index.html)
 tlc = read('timeline-core.js')   # 073: the shared timeline engine (stages, dates, plan from a date, the one-home Gantt, the seller's words)
+dyc = read('diary-core.js')   # 100: the Diary's shared rules (days and times, headings, who and where from his words)
 for k, f in [('__LOGO_LIGHT__', 'logo-light.png'), ('__LOGO_DARK__', 'logo-dark.png')]:
     body = body.replace(k, 'data:image/png;base64,' + base64.b64encode(open(os.path.join(here, f), 'rb').read()).decode())
 # The light/dark switch (Tim, 30 November 2026, 1:53pm: "a sitewide light/darkmode switch please"): the choice remembered on this
@@ -112,6 +117,9 @@ html = f'''<!doctype html>
 {arc}
 </script>
 <script>
+{dyc}
+</script>
+<script>
 {js}
 </script>
 </body>
@@ -124,7 +132,7 @@ print('built', os.path.normpath(out), len(html), 'bytes')
 
 # The portal bundle: the styles and page markup go in first, then each script runs as its own script element, in the same
 # order as index.html, so the app behaves the same. It runs only after the shell has said it is the portal (window.MRE_PORTAL).
-parts = [strings, i18n, repo, offers, qr, draft, sign, nego, mail, lbx, drg, stp, uns, qa, mkt, appr, plists, fvcore, tlc, shp, byd, arc, cpn, js]   # every script of index.html, in its order (the signing and negotiation cores too)
+parts = [strings, i18n, repo, offers, qr, draft, sign, nego, mail, lbx, drg, stp, uns, qa, mkt, appr, plists, fvcore, tlc, shp, byd, arc, cpn, dyc, js]   # every script of index.html, in its order (the signing and negotiation cores too)
 bundle = ('/* McGuire Real Estate portal: built by onboarding/src/build.py from onboarding/src. Do not edit by hand. */\n'
           '(function () {\n'
           '  if (!window.MRE_PORTAL) return;\n'

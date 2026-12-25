@@ -914,7 +914,7 @@ table.sum.of-sum td:first-child, table.sum.of-dates td:first-child { width: 40%;
 /* the portal (PORTAL-PLAN.md P1): the footer menu and the up link. These elements exist only in the portal. */
 .pnav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 7; background: var(--surface); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); }
 .pnav[hidden] { display: none; }
-.pnav-in { max-width: 640px; margin: 0 auto; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding-left: max(4px, env(safe-area-inset-left, 0px)); padding-right: max(4px, env(safe-area-inset-right, 0px)); }
+.pnav-in { max-width: 640px; margin: 0 auto; display: grid; grid-template-columns: repeat(6, minmax(min-content, 1fr)); padding-left: max(4px, env(safe-area-inset-left, 0px)); padding-right: max(4px, env(safe-area-inset-right, 0px)); }
 .pnav a { display: flex; align-items: center; justify-content: center; min-height: 54px; padding: 0 4px; font-size: 15px; font-weight: 600; color: var(--muted); text-decoration: none; border-top: 3px solid transparent; text-align: center; }
 @media (max-width: 440px) { .pnav a { font-size: 13px; padding: 0 1px; letter-spacing: -0.1px; } }
 .pnav a[aria-current="page"] { color: var(--ink); border-top-color: var(--accent); }
@@ -2744,6 +2744,99 @@ body.tl-showing main { max-width: 760px; padding-top: 28px; padding-bottom: 48px
   .tl-sheet { align-items: center; }
   .tl-sheet-in { border-radius: 12px; max-width: 760px; }
 }
+/* 100: the Diary (src/diary-app.js). Phone first: one column, chips and buttons big enough for a thumb, his words as he typed them */
+.dy-pad { --dy-tint: #EEEAE4; }
+:root[data-theme="dark"] .dy-pad { --dy-tint: #2E2C2A; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .dy-pad { --dy-tint: #2E2C2A; } }
+.dy-pad [hidden] { display: none !important; }
+.dy-top { margin-bottom: 8px; }
+.dy-top .btn.link, .dy-rows .toolbar .btn.link { min-height: 44px; }
+.dy-top .btn.link { text-decoration: none; font-weight: 600; flex: none; display: inline-flex; align-items: center; }
+.dy-pad label.f, .dy-pad legend.f { font-size: 15px; font-weight: 400; color: var(--muted); }
+.dy-pad input[type=search], .dy-pad input[type=time] { width: 100%; min-width: 0; box-sizing: border-box; font: inherit; font-size: 17px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 11px 12px; }
+.dy-pad .toolbar .btn.link { text-decoration: underline; }
+.dy-taps .btn-note { flex: 1 0 100%; margin: 0; }
+.dy-set .chip input[type=radio] { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.dy-set .chip:has(input[type=radio]:checked), .dy-tabs .chip[aria-pressed="true"], .dy-taps .dy-write, .ld-touch .dy-write { color: var(--accent-fill); font-weight: 600; }
+.dy-pad .lead-pill, [data-dyblock] .lead-pill { color: var(--accent-fill); }
+.dy-pad .chip, .dy-taps .chip { font: inherit; font-size: 14.5px; color: var(--ink); min-height: 42px; }
+.dy-pad .chip:focus-within, .dy-taps .chip:focus-visible, .dy-tick:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dy-tabs .chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.dy-tabs { margin: 10px 0 14px; }
+.dy-n { font-weight: 700; }
+.dy-taps .dy-write { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.ld-touch .dy-write { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.dy-set { border: 0; margin: 14px 0 0; padding: 0; min-width: 0; }
+.dy-set legend { padding: 0; margin: 0; }
+.dy-set .chip-row { margin-top: 6px; }
+.dy-set .small { margin: 6px 0 0; }
+.dy-hint { margin: 4px 0 0; }
+.dy-when input, #dyStepBox input { width: 100%; min-width: 0; box-sizing: border-box; }
+.dy-pad textarea { width: 100%; box-sizing: border-box; }
+.dy-go { width: 100%; margin-top: 16px; min-height: 50px; }
+.dy-mid { text-align: center; margin: 8px 0 0; }
+.dy-day { font-size: 16px; font-family: inherit; font-weight: 600; color: var(--ink); margin: 16px 0 6px; }
+.dy-rows { list-style: none; margin: 0; padding: 0; }
+.dy-rows > li { position: relative; padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.dy-rows > li:first-child { border-top: 0; padding-top: 0; }
+.dy-rows > li:last-child { padding-bottom: 0; }
+.dy-rows > li > .small, .dy-rows .toolbar { display: block; }
+.dy-rows > li > .pill { margin-top: 4px; }
+.dy-rows .toolbar { display: flex; margin: 4px 0 0; }
+a.dy-row { color: inherit; text-decoration: none; }
+.dy-rows a.dy-row::after { content: ''; position: absolute; inset: 0; }
+.dy-rows a.dy-row:focus-visible { outline: none; }
+.dy-rows a.dy-row:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.dy-w { display: block; white-space: pre-wrap; overflow-wrap: anywhere; margin: 2px 0; font-size: 15.5px; }
+.dy-full { white-space: pre-wrap; overflow-wrap: anywhere; }
+.dy-all > summary { cursor: pointer; list-style: none; }
+.dy-all > summary::-webkit-details-marker { display: none; }
+.dy-all > summary .small { color: var(--accent); text-decoration: underline; }
+.dy-all[open] > summary { display: none; }
+.dy-kept.bad { border-left: 3px solid var(--warn); padding-left: 10px; }
+.dy-keptbox .btn.link { padding: 0; min-height: 0; }
+.dy-older { justify-content: center; }
+.dy-pick { padding-top: 10px; padding-bottom: 4px; }
+.dy-pick h2, .dy-pad .card > h2 { font-size: 15px; font-family: inherit; font-weight: 600; margin: 0 0 4px; }
+.dy-pad .dy-pick h2 { font-weight: 400; color: var(--muted); }
+.dy-pad .card .p-head h2 { font-size: 17px; margin: 0; }
+.dy-tick { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; min-height: 48px; border-top: 1px solid var(--line); cursor: pointer; box-sizing: border-box; }
+.dy-tick:first-of-type { border-top: 0; }
+.dy-tk { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.dy-tick input { flex: none; width: 26px; height: 26px; margin: 0; accent-color: var(--ok); }
+#dyFind { margin: 12px 0; width: 100%; box-sizing: border-box; }
+.dy-found { list-style: none; margin: -6px 0 12px; padding: 4px 12px; }
+.dy-found li + li { border-top: 1px solid var(--line); }
+.dy-found button { display: flex; flex-direction: column; width: 100%; min-height: 48px; padding: 8px 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; justify-content: center; }
+.dy-card .dy-h { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
+.dy-card .dy-places { margin: 2px 0 0; overflow-wrap: anywhere; }
+.dy-card > .pill { margin: 6px 6px 0 0; }
+.dy-said { margin: 10px 0; padding: 10px 12px; border-radius: 10px; background: var(--dy-tint); overflow-wrap: anywhere; }
+.dy-said .k { display: block; font-size: 14px; font-weight: 600; color: var(--ink); margin-bottom: 2px; }
+.dy-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; margin: 8px 0 0; font-size: 15px; }
+.dy-facts dt { color: var(--muted); }
+.dy-facts dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.dy-corr .dy-full { margin-top: 4px; }
+.dy-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 14px 0; }
+.dy-two .btn { padding: 12px 8px; text-align: center; }
+.dy-two .btn-note { grid-column: 1 / -1; margin: 0; }
+.dy-qa { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.dy-qa > .small { display: block; }
+.dy-pad .dy-gap label.f { margin-top: 0; font-size: 16px; font-weight: 600; color: var(--ink); }
+.dy-gap .btn.link { min-height: 44px; }
+.dy-gappill { display: block; width: fit-content; max-width: 100%; margin-top: 8px; border-radius: 12px; white-space: normal; box-sizing: border-box; }
+.dy-pers > summary, #dyOld > summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; gap: 8px; }
+.dy-shots { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px; }
+.dy-shots li { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; max-width: 150px; }
+.dy-shots img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.dy-ph { padding: 0; border: 0; background: none; cursor: pointer; }
+.ld-touches a.dy-row strong { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+[data-dyblock] .ld-touches > li { padding: 9px 0; border-top: 1px solid var(--line); margin: 0; }
+[data-dyblock] .ld-touches > li:first-child { border-top: 0; }
+[data-dyblock^="lead:"] .ld-touches > li { padding: 6px 0; }
+[data-dyblock^="lead:"] .dy-w { display: inline; margin: 0 0 0 6px; }
+.ld-touches li > .pill { margin-top: 4px; }
+.dy-list h2 { margin: 0; }
 /* The directory (Lawyers and Agents): the For-sale list's rows, the open row's facts under it; the whole frame on a laptop, one line a row */
 .dir-tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; flex: 0 0 auto; max-width: 45%; }
 .dir-tags .pill { white-space: nowrap; }
@@ -13106,6 +13199,152 @@ window.JOURNEY_MEDIA_HINTS = {
 
 </script>
 <script>
+// The Diary (100, onboarding/DIARY-PLAN.md): the rules its screens share. Plain logic, no page and no database, so the Diary, the person,
+// property and lead pages, Home and the tests all read the same ones. Every day and time is New Zealand's, wherever the phone is.
+//
+//   DY.CH / DY.HOW            how it happened, in plain words; HOW is the row of choices on the add screen
+//   DY.how(ch)                "In person" for meeting, and so on
+//   DY.head(entry, names)     the heading in two parts: { how: 'Call', rest: ' with Jo Sample' }
+//   DY.day / time / dayText   a stored time as New Zealand's day ('2027-01-24'), clock ('3:40pm') and words ('Sun 24 Jan')
+//   DY.happened(entry)        "Sun 24 Jan, 3:40pm"; an entry with a day and no time never shows a time
+//   DY.late(n)                "Recorded 2 days later"; nothing on the same day
+//   DY.clockOff(seconds)      how far out the phone's clock was when it sent an entry
+//   DY.phoneSaved(entry)      when the phone saved it, only when that was over ten minutes before it arrived
+//   DY.at(day, 'HH:MM')       a New Zealand day and clock time as an exact moment (daylight saving included)
+//   DY.clean(words)           what the database keeps: line endings made alike, characters no keyboard types taken out, nothing trimmed
+//   DY.isLong(words)          40 words or more: worth a few questions afterwards
+//   DY.suggest(words, pool, on)   the people and places his words seem to name, best first. A suggestion only: he taps each one
+(function (root) {
+  'use strict';
+  const TZ = 'Pacific/Auckland';
+  const CH = { call: 'Call', meeting: 'In person', sms: 'Text', email: 'Email', open_home: 'Open home', door_knock: 'Door knock', letter: 'Letter', note: 'Note to self',
+    direct_message: 'Message', sighting: 'Sighting', other: 'Other' };
+  const HOW = ['call', 'meeting', 'sms', 'email', 'open_home', 'door_knock', 'letter', 'note'];
+  const how = ch => Object.prototype.hasOwnProperty.call(CH, ch) ? CH[ch] : 'Other';
+  const MAX = 20000, LONG = 40;
+
+  const list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+  // the people an entry is about, by name; more than two: the first two and how many others
+  const names = tags => { const n = (tags || []).filter(t => t.kind === 'person').map(t => String(t.label || '').trim()).filter(Boolean);
+    return n.length > 3 ? list(n.slice(0, 2).concat([(n.length - 2) + ' others'])) : list(n); };
+  function head(e, who) {
+    e = e || {}; const w = who === undefined ? names(e.tags) : who, t = how(e.channel);
+    if (e.corrects) return { how: 'Correction', rest: w ? ', ' + w : '' };
+    if (!w) return { how: t, rest: '' };
+    if (e.channel === 'note') return { how: t, rest: ' about ' + w };
+    if (e.direction === 'in') return { how: t, rest: ' from ' + w };
+    if (e.channel === 'letter') return { how: t, rest: ' to ' + w };
+    if (['call', 'sms', 'email', 'direct_message'].includes(e.channel)) return { how: t, rest: ' with ' + w };
+    return { how: t, rest: ', ' + w };
+  }
+
+  // ── days and times
+  const PARTS = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+  const ms = t => t instanceof Date ? t.getTime() : typeof t === 'number' ? t : Date.parse(t);
+  function parts(t) { const o = {}; PARTS.formatToParts(new Date(ms(t))).forEach(p => { o[p.type] = p.value; }); return o; }
+  const okT = t => t != null && t !== '' && !isNaN(ms(t));
+  const okD = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(d + 'T12:00:00Z').toISOString().slice(0, 10) === d;
+  const day = t => { if (!okT(t)) return ''; const p = parts(t); return `${p.year}-${p.month}-${p.day}`; };
+  const clock = t => { if (!okT(t)) return ''; const p = parts(t); return `${p.hour}:${p.minute}`; };
+  const time = t => { if (!okT(t)) return ''; const p = parts(t), h = +p.hour; return `${h % 12 || 12}:${p.minute}${h < 12 ? 'am' : 'pm'}`; };
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const noon = d => new Date(d + 'T12:00:00Z');
+  const add = (d, n) => { const x = noon(d); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  // 'Sun 24 Jan', with the year when it is not this one
+  function dayText(d, today) { if (!okD(d)) return ''; const x = noon(d), y = String(x.getUTCFullYear()); today = today || day(Date.now());
+    return `${WD[x.getUTCDay()]} ${x.getUTCDate()} ${MON[x.getUTCMonth()]}${today.slice(0, 4) === y ? '' : ' ' + y}`; }
+  function dayHead(d, today) { today = today || day(Date.now()); return d === today ? 'Today' : d === add(today, -1) ? 'Yesterday' : dayText(d, today); }
+  const when = (t, today) => okT(t) ? `${dayText(day(t), today)}, ${time(t)}` : '';
+  const happened = (e, today) => e && e.day_only ? dayText(day(e.happened_at), today) : when(e && e.happened_at, today);
+  const late = n => { n = +n || 0; return n > 0 ? `Recorded ${n} day${n === 1 ? '' : 's'} later` : ''; };
+  // the phone's clock was out when it sent this (seconds; minus is fast): the times from its clock were put right
+  const clockOff = n => { const m = Math.round(Math.abs(+n || 0) / 60), h = Math.floor(m / 60), x = m % 60; if (!m) return '';
+    const t = [h ? h + (h === 1 ? ' hour' : ' hours') : '', x ? x + (x === 1 ? ' minute' : ' minutes') : ''].filter(Boolean).join(' '); return `This phone's clock was ${t} ${n < 0 ? 'fast' : 'slow'} when it sent this, so the times it gave were put right. Check the day and time.`; };
+  const phoneSaved = (e, today) => e && okT(e.phone_at) && okT(e.recorded_at) && ms(e.recorded_at) - ms(e.phone_at) > 10 * 60000 ? when(e.phone_at, today) : '';
+  // the exact moment of a New Zealand day and clock time: the offset is read at the answer itself, so daylight saving is right on both sides
+  function at(d, hm) {
+    if (!okD(d) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(hm || ''))) return null;
+    const want = Date.parse(d + 'T' + hm + ':00Z'); let t = want;
+    for (let i = 0; i < 3; i++) { const p = parts(t), shown = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute); if (shown === want) break; t += want - shown; }
+    return new Date(t).toISOString();
+  }
+
+  // ── his words
+  const clean = t => { const v = String(t == null ? '' : t).replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, ''); return v.replace(/[ \n\t]/g, '') === '' ? '' : v; };
+  // counted as the database counts them: a picture character is one, not two
+  const len = t => Array.from(String(t || '')).length;
+  const count = t => (String(t || '').match(/\S+/g) || []).length;
+  const isLong = t => count(t) >= LONG;
+  // the start of a long entry for a list, cut between words; more says there is more of it
+  function excerpt(t, n) { t = String(t || ''); n = n || 280; if (t.length <= n) return { text: t, more: false };
+    const s = t.slice(0, n + 1), i = Math.max(s.lastIndexOf(' '), s.lastIndexOf('\n')); return { text: t.slice(0, i > n * 0.6 ? i : n).replace(/[\uD800-\uDBFF]$/, '').replace(/\s+$/, ''), more: true }; }
+
+  // ── who and where, suggested from his words
+  const flat = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2018\u2019]/g, "'");
+  const tokens = s => (flat(s).replace(/'s\b/gi, '').replace(/'/g, '').match(/[A-Za-z0-9]+/g) || []).map(w => ({ t: w.toLowerCase(), cap: /^[A-Z]/.test(w) }));
+  // names that are also everyday words: only counted when written with a capital
+  const COMMON = new Set('will mark may grace rose bill sunny hope faith joy dawn june april august summer art rob pat sue drew chase guy rich frank earnest penny ruby pearl ivy olive robin jack don ray gene dean chance hunter mason carter miles max van so an my no to in on by do he me we us it is as at be go or up the and for but not you all can had her was one our out day get has him his how man new now old see two way who boy did its let put say she too use home house street road place call open young long short brown green white black gray grey king knight law little low moon page park price reed ross sharp stone strong swift walker wall waters west wood woods field fields bond banks bush church cook day english french golding hall hill land lane may north price west best love loan'.split(' '));
+  const TYPES = { street: 'st', st: 'st', road: 'rd', rd: 'rd', avenue: 'ave', ave: 'ave', av: 'ave', terrace: 'tce', tce: 'tce', ter: 'tce', place: 'pl', pl: 'pl', crescent: 'cres', cres: 'cres', cr: 'cres', drive: 'dr', dr: 'dr', lane: 'ln', ln: 'ln', court: 'ct', ct: 'ct', close: 'cl', cl: 'cl', way: 'way', grove: 'gr', gr: 'gr', highway: 'hwy', hwy: 'hwy', rise: 'rise', quay: 'quay', parade: 'pde', pde: 'pde', square: 'sq', sq: 'sq' };
+  const isNum = t => /^\d+[a-z]?$/.test(t);
+  function seqAt(W, S) { const out = []; if (!S.length) return out; for (let i = 0; i + S.length <= W.length; i++) { let y = true; for (let j = 0; j < S.length && y; j++) y = W[i + j].t === S[j]; if (y) out.push(i); } return out; }
+  function scoreName(W, nm) {
+    const N = tokens(nm).map(x => x.t); if (!N.length) return 0;
+    if (N.length > 1 && seqAt(W, N).length) return 100;
+    const hit = t => W.filter((x, i) => x.t === t && !(W[i + 1] && TYPES[W[i + 1].t])),   // "Example Street" is a street, not someone called Example
+      first = hit(N[0]), last = N.length > 1 ? hit(N[N.length - 1]) : [];
+    const cap = h => h.some(x => x.cap), plain = t => !COMMON.has(t);
+    if (first.length && last.length && (cap(first) || cap(last) || (plain(N[0]) && plain(N[N.length - 1])))) return 80;
+    if (first.length && N[0].length > 1) { if (cap(first)) return plain(N[0]) ? 50 : 20; if (plain(N[0])) return 35; }
+    if (last.length && N[N.length - 1].length > 2 && cap(last)) return plain(N[N.length - 1]) ? 40 : 15;
+    return 0;
+  }
+  // an address: the number must be right. "14 Example Street" never suggests number 12
+  function scoreAddress(W, ad) {
+    const A = tokens(String(ad || '').split(',')[0]).map(x => x.t); let i = A.findIndex(isNum); if (i < 0) i = -1;
+    let nums = []; while (i >= 0 && i < A.length && isNum(A[i])) nums.push(A[i++]);
+    let S = A.slice(i < 0 ? 0 : i), type = ''; if (S.length > 1 && TYPES[S[S.length - 1]]) type = TYPES[S.pop()];
+    if (!S.length || (S.length === 1 && S[0].length < 3)) return 0;
+    let best = 0;
+    seqAt(W, S).forEach(p => {
+      const after = W[p + S.length], at = after && TYPES[after.t]; if (type && at && at !== type) return;   // Example Road is not Example Street
+      const said = []; for (let j = p - 1; j >= 0 && isNum(W[j].t); j--) said.unshift(W[j].t);
+      if (said.length && nums.length) {
+        if (said[said.length - 1] !== nums[nums.length - 1]) return;
+        if (said.length > 1 && nums.length > 1 && said[said.length - 2] !== nums[nums.length - 2]) return;
+        best = Math.max(best, said.length === nums.length ? 100 : 70); return;
+      }
+      if (said.length) return;
+      if (at) best = Math.max(best, 45); else if (W[p].cap && !COMMON.has(S[0])) best = Math.max(best, 35);
+    });
+    return best;
+  }
+  const keyOf = t => t.kind + ':' + t.id;
+  // pool: [{ kind, id, label, sub, names: [], address, links: ['property:<id>'] }]. on: what is ticked already (tags), left out here
+  function suggest(words, pool, on, max) {
+    const W = tokens(words), have = new Set((on || []).map(keyOf)), own = new Map(), by = new Map();
+    if (!W.length) return [];
+    (pool || []).forEach(p => { by.set(keyOf(p), p); own.set(keyOf(p), Math.max(0, ...(p.names || []).map(n => scoreName(W, n)), p.address ? scoreAddress(W, p.address) : 0)); });
+    const scores = new Map(own);
+    // someone linked to a place he named (or a place whose owner he named): one step only, never from another suggestion
+    (pool || []).forEach(p => (p.links || []).forEach(l => { if (!by.has(l)) return; const a = own.get(l), b = own.get(keyOf(p)), k = keyOf(p);
+      if (a >= 50) scores.set(k, Math.max(scores.get(k), b ? b + 10 : 30)); if (b >= 50) scores.set(l, Math.max(scores.get(l), a ? a + 10 : 30)); }));
+    const O = { person: 0, property: 1, lead: 2, offer: 3 };
+    return [...scores].filter(([k, s]) => s > 0 && !have.has(k)).map(([k, s]) => ({ p: by.get(k), s }))
+      .sort((x, y) => y.s - x.s || O[x.p.kind] - O[y.p.kind] || String(x.p.label).localeCompare(String(y.p.label), 'en-NZ')).slice(0, max || 8).map(x => x.p);
+  }
+  // the search box on the same screen: every word he types must be in the name or the address
+  function find(q, pool, on, max) {
+    const T = tokens(q).map(x => x.t), have = new Set((on || []).map(keyOf)); if (!T.length) return [];
+    return (pool || []).filter(p => !have.has(keyOf(p))).map(p => { const s = tokens([p.label, p.sub, p.address].concat(p.names || []).join(' ')).map(x => x.t); return T.every(t => s.some(w => w.startsWith(t))) ? p : null; })
+      .filter(Boolean).slice(0, max || 12);
+  }
+
+  root.DY = { TZ, CH, HOW, MAX, LONG, how, names, head, day, clock, time, add, okDay: okD, dayText, dayHead, when, happened, late, phoneSaved, clockOff, at, clean, len, count, isLong, excerpt, tokens, suggest, find, keyOf };
+})(typeof window !== 'undefined' ? window : globalThis);
+if (typeof module !== 'undefined' && module.exports) module.exports = (typeof window !== 'undefined' ? window : globalThis).DY;
+
+</script>
+<script>
 (function () {
   'use strict';
   /* ───────── config ───────── */
@@ -13947,6 +14186,9 @@ window.JOURNEY_MEDIA_HINTS = {
     // 060: quick captures kept on this phone stay there (as photos waiting do) and save next time he signs in here
     const caps = IS_AGENT ? (await capAll()).filter(c => c.state !== 'file').length : 0;
     if (caps && !window.confirm(`${caps} ${caps === 1 ? 'capture is' : 'captures are'} kept on this phone and not saved yet. ${caps === 1 ? 'It stays' : 'They stay'} on this phone and ${caps === 1 ? 'saves' : 'save'} next time you sign in. Sign out now?`)) return;
+    // 100: diary entries not sent yet, and notes not finished: they stay on this phone, and only this sign-in ever sees or sends them
+    const dys = IS_AGENT && PORTAL ? (await dyAll()).length : 0, dfs = IS_AGENT && PORTAL ? dyDrafts().filter(d => !(d.replaces && CAP.mem.has(d.replaces))).length : 0;
+    if ((dys || dfs) && !window.confirm(`${[dys ? `${dys} diary ${dys === 1 ? 'entry' : 'entries'} not sent yet` : '', dfs ? `${dfs} diary ${dfs === 1 ? 'note' : 'notes'} not finished` : ''].filter(Boolean).join(' and ')} on this phone. ${dys + dfs === 1 ? 'It stays' : 'They stay'} here for next time you sign in, and nobody else's sign-in sends ${dys + dfs === 1 ? 'it' : 'them'}. Sign out now?`)) return;
     const bds = IS_AGENT ? buyWaiting() : 0;   // 085: the same for buyer development
     if (bds && !window.confirm(`Buyer development for ${bds === 1 ? 'a home isn\'t' : bds + ' homes isn\'t'} saved yet. ${Object.keys(BUY.mem).length ? 'This browser can\'t keep a copy, so your changes are lost if you sign out now. Sign out anyway?' : 'Your changes stay on this device until you sign in here again. Sign out now?'}`)) return;
     INS_EPOCH++;   // a save still on its way finishes without writing anything back to the phone
@@ -14832,6 +15074,7 @@ function lawyerForm(id, title, blurb) {
       </div>
       <div class="pfolds pf-l1">
         ${fold('tl', 'Timeline', 'Loading...', tlTile, 'keep-h')}
+        ${fold('dy', `Diary ${qm('What was said or done here, in your own words, with the leads and offers on this property. Only you see it. What the portal did by itself (offers, visits, emails, changes) stays in its own lists.')}`, 'Loading...', `<div class="card tight dy-list" id="pfDiary">${dyTapsHTML()}<div data-dykept="property:${esc(id)}"></div><div data-dyblock="property:${esc(id)}"><p class="small" role="status">Loading...</p></div></div>`)}
         ${fold('fv','First visit', pfv.length ? `${n(pfv.length, 'visit', 'visits')} · last ${fmtDate(pfv[0].started_at)}` : 'None yet', fvTile)}
         ${fold('apr', 'Appraisal report', papr.length ? `${n(papr.length, 'report', 'reports')} · updated ${fmtDate(papr[0].updated_at)}` : 'None yet', aprTile)}
         ${PORTAL ? fold('buy', 'Buyer development', 'Loading...', buyTileHTML(id)) : ''}
@@ -14885,6 +15128,10 @@ function lawyerForm(id, title, blurb) {
     $('#pfBack').addEventListener('click', viewAgentDashboard);
     $$('[data-agopen]').forEach(b => b.addEventListener('click', () => viewAgentDetail(b.dataset.agopen)));
     fvTileWire(id);
+    // 100: the property's diary, read after the page is drawn; its folded line says how many and when the last was
+    if ($('#pfDiary')) { const more = r => { const f = $('#pf-dy .pfold-f'); if (!f || !r) return; const E = r.entries; f.textContent = r.err && !E.length ? 'Didn\'t load' : !E.length ? 'Nothing yet' : `${E.length}${r.more ? '+' : ''} ${E.length === 1 ? 'entry' : 'entries'} · last ${DY.dayText(DY.day(E[0].happened_at))}`; };
+      dyBlockSet({ key: 'property:' + id, label: p.address || '', all: true, vo: {}, filters: [{ property: id }], visits: [], drawn: more });
+      dyPageWire('property', id, [{ kind: 'property', id, label: p.address || '', sub: 'Property file' }], m => { toastOnly(m); dyBlockLoad(); }); dyBlockLoad(); }
     tlMount($('#tlCard'), id);   // 073 (read after the page is drawn; never waited on)
     buyTileFact(id);   // 085, the same way
     arMount();   // 086: its area reports
@@ -16332,6 +16579,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       LS.filter(l => l.status === 'open' && !l.became_file_at && leadDue(l)).forEach(l => needs.push({
       what: l.step.title, where: leadPlace(l), sub: 'Lead, ' + (nzDayOf(l.step.due_at) < nzDayOf(Date.now()) ? 'was due ' : 'due ') + shortDay(l.step.due_at), leadStep: l.id,
       go: () => portalNav('leads/' + l.id), done: async () => { await must(sb.rpc('agent_lead_step', { p_id: l.id, p: { done: true } })); } }));
+      (await dyNeeds()).forEach(n => needs.push(n));    // 100: the diary's accounts to approve and its next steps due
       (await capNeeds()).forEach(n => needs.push(n));   // 060: kept quick captures that need his tap (they live on this phone)
       const dn = dblNeed(((await dblList()) || {}).pairs || []); if (dn) needs.push(dn); }   // 097: possible doubles, one line, only while there are some
     return { props, rows, pls: pls.filter(p => p.status !== 'closed'), needs };
@@ -24466,6 +24714,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (it.pid !== pid) { const p = REPO.paths(pid, it.key, it.kind, it.name, it.mime, !!it.thumb_path); it.pid = pid; it.path = p.path; it.thumb_path = p.thumb; }
     it.hold = null; try { await rqPut(it); } catch (_) { }
   }
+  // 100: the same for a diary photo that sits with a person
+  async function rqRehomePerson(it, cid) {
+    if (it.cid !== cid) { const p = REPO.paths(cid, it.key, it.kind, it.name, it.mime, !!it.thumb_path, 'people'); it.cid = cid; it.pid = null; it.path = p.path; it.thumb_path = p.thumb; }
+    it.hold = null; try { await rqPut(it); } catch (_) { }
+  }
   // send what has changed, one item at a time. A network failure stops it (it tries again when the signal returns); any other answer
   // is kept with that item, said on the page, and not tried again until Tim changes it or taps Try again.
   async function fvSync(v, manual) {
@@ -25119,21 +25372,24 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let p = location.pathname; try { p = decodeURI(p); } catch (_) { }
     if (p === PORTAL_BASE.replace(/\/$/, '')) return '';
     if (p.indexOf(PORTAL_BASE) !== 0) return '';
-    return p.slice(PORTAL_BASE.length).replace(/^index\.html$/, '').replace(/\/+$/, '');
+    p = p.slice(PORTAL_BASE.length).replace(/^index\.html$/, '').replace(/\/+$/, '');
+    // 100: the add screen says who or where it was opened from (diary/new?person=<id>); no other page has anything after a question mark
+    if (p === 'diary/new') { const m = /[?&](person|property|lead|corrects)=([A-Za-z0-9_-]{1,64})(?:&|$)/.exec(location.search); if (m) return `${p}?${m[1]}=${m[2]}`; }
+    return p;
   }
   // the page asked for before signing in, kept on this device for an hour, so the sign-in link brings Tim back to it
   function portalRemember() { const p = portalPath(); try { if (p) localStorage.setItem('portalReturn', JSON.stringify({ p, at: Date.now() })); else localStorage.removeItem('portalReturn'); } catch (_) { } }
-  function portalReturnTake() { try { const r = JSON.parse(localStorage.getItem('portalReturn') || 'null'); localStorage.removeItem('portalReturn'); if (r && typeof r.p === 'string' && Date.now() - r.at < 3600000 && /^[A-Za-z0-9_\/-]{1,300}$/.test(r.p)) return r.p; } catch (_) { } return ''; }
+  function portalReturnTake() { try { const r = JSON.parse(localStorage.getItem('portalReturn') || 'null'); localStorage.removeItem('portalReturn'); if (r && typeof r.p === 'string' && Date.now() - r.at < 3600000 && /^[A-Za-z0-9_\/-]{1,300}(\?(person|property|lead|corrects)=[A-Za-z0-9_-]{1,64})?$/.test(r.p)) return r.p; } catch (_) { } return ''; }
   function setAddr(path, mode) {
     const url = PORTAL_BASE + path;
-    if (location.pathname !== url || location.search || location.hash) { try { history[mode === 'push' && CUR !== null && CUR !== path ? 'pushState' : 'replaceState']({ portal: path }, '', url); } catch (_) { } }
+    if (location.pathname + location.search !== url || location.hash) { try { history[mode === 'push' && CUR !== null && CUR !== path ? 'pushState' : 'replaceState']({ portal: path }, '', url); } catch (_) { } }
     if (path !== CUR) padStartedSet(null);
     CUR = path; portalChrome();
   }
   // a page sets its own address: the first time after it opens it goes into the history as that opening said; after that it replaces
   function portalAt(path) { if (!PORTAL || path == null) return; const mode = NAV_FRESH || 'replace'; NAV_FRESH = null; setAddr(path, mode); }
   // set-up screens a page moves on from (an offer's signing set-up, presenting a round, a signer's turn): the next page takes their place
-  const isCreation = p => /\/new$/.test(p || '') || /^appraisals\/new\/[A-Za-z0-9_-]+$/.test(p || '') || p === 'processes/agreement' || p === 'processes/appraisal' || /\/offers\/[^/]+\/(draft\/[^/]+\/sign|present|signing\/[^/]+\/turn\/[^/]+)$/.test(p || '');
+  const isCreation = p => /\/new(\?|$)/.test(p || '') || /^appraisals\/new\/[A-Za-z0-9_-]+$/.test(p || '') || p === 'processes/agreement' || p === 'processes/appraisal' || /\/offers\/[^/]+\/(draft\/[^/]+\/sign|present|signing\/[^/]+\/turn\/[^/]+)$/.test(p || '');
   function portalView(name) { INPERSON_VIEW = IN_PERSON_VIEWS.includes(name); }
   // the property (and other ids) a page belongs to, looked up once and remembered
   const ROWS = {};
@@ -25241,6 +25497,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       return RAW.viewSignTurn(g, t); }),
     R('properties/:id/offers/:id/present', 'viewRoundPresent', async (p, o) => { const r = await rowOf('property_offers', o, 'id,property_id'); return r && r.property_id === p ? RAW.viewRoundPresent(o) : viewPortalMissing(); }),
     R('properties/:id/offers/:id', 'viewOfferAgent', (p, o) => RAW.viewOfferAgent(o)),
+    // 100: the Diary (src/diary-app.js). The add screen before diary/:id, which would take "new" as an id
+    R('diary', 'diary', () => viewDiary()),
+    R('diary/new(?:\\?(person|property|lead|corrects)=:id)?', 'diaryNew', (k, id) => viewDiaryNew(k, id)),
+    R('diary/:id', 'diaryEntry', e => viewDiaryEntry(e)),
+    R('diary/:id/tags', 'diaryTags', e => viewDiaryTags(e)),
+    R('diary/:id/gaps', 'diaryGaps', e => viewDiaryGaps(e)),
+    R('diary/:id/account', 'diaryAccount', e => viewDiaryAccount(e)),
     R('people', 'people', () => viewPortalPeople()),
     R('people/:id', 'person', c => viewPerson(c)),   // 059: the person half of the shared profile page
     // 059: Leads takes the Processes place in the menu. The old Processes address opens Home (its steps are on Home's Start);
@@ -25313,7 +25576,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (pm && !OFF.on && (await propsGoneQuick()).has(pm[1]) && await propGoneShow(pm[1])) return;   // (060: opened with no signal, a First visit on the phone opens as it is)
       await hit[2](...hit[0].slice(1)); }
     catch (e) { console.error(e); if (CUR === path) tlShowEnd(), viewPortalMissing('This page didn\'t open. Check you have signal, then try again.'); }
-    finally { if (ROUTE_OPENING === tok) ROUTE_OPENING = null; portalChrome(); }
+    finally { if (ROUTE_OPENING === tok) ROUTE_OPENING = null; dyMissing(); portalChrome(); }
   }
   // leaving a page: the appointment saves what's typed (as the old top bar did); inspection answers are saved as they're tapped;
   // anything else typed and not saved asks first (the same warning vendors see)
@@ -25352,6 +25615,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if ((m = new RegExp(`^appraisals/${id}/(present|setup|comps|sections|send|copy|withdraw)$`).exec(path))) return [`appraisals/${m[1]}`, 'Appraisal'];
     if (new RegExp(`^appraisals/${id}$`).test(path)) return ['appraisals', 'Appraisals'];
     if (/^processes\/.+/.test(path)) return ['', 'Home'];   // 059: the process pages go up to Home, where their steps now are
+    if ((m = new RegExp(`^diary/${id}/(tags|gaps|account)$`).exec(path))) return [`diary/${m[1]}`, 'Diary entry'];   // 100 (the add screen has its own Close)
+    if (new RegExp(`^diary/(?!new$)${id}$`).test(path)) return ['diary', 'Diary'];
     if (/^people\/.+/.test(path)) return ['people', 'People'];
     if (/^leads\/.+/.test(path)) return ['leads', 'Leads'];
     if (path === 'doubles') return ['', 'Home'];
@@ -25451,7 +25716,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     hb.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg>';
     $('#actions .actions-in').prepend(hb); hb.addEventListener('click', () => portalNav(''));
     const nav = document.createElement('nav'); nav.className = 'pnav no-print'; nav.id = 'pNav'; nav.setAttribute('aria-label', 'Portal menu'); nav.hidden = true;
-    nav.innerHTML = `<div class="pnav-in">${[['', 'Home'], ['properties', 'Properties'], ['people', 'People'], ['leads', 'Leads'], ['appraisals', 'Appraisals']].map(([p, t]) => plink(p, t)).join('')}</div>`;   // 059: Leads takes the Processes place
+    nav.innerHTML = `<div class="pnav-in">${[['', 'Home'], ['diary', 'Diary'], ['properties', 'Properties'], ['people', 'People'], ['leads', 'Leads'], ['appraisals', 'Appraisals']].map(([p, t]) => plink(p, t)).join('')}</div>`;   // 059: Leads takes the Processes place; 100: the Diary, next to Home
     document.body.appendChild(nav);
     // any portal link: a plain click moves within the portal (with the unsaved-work check); a new tab or window opens the address itself
     document.addEventListener('click', e => {
@@ -25504,20 +25769,20 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     } catch (_) { return null; }
   }
   // pages that work from the phone alone
-  const offOk = path => path === '' || path === 'leads' || path === 'leads/new' || /^processes\/first-visit(\/|$)/.test(path) || /^properties\/[A-Za-z0-9_-]{1,64}\/first-visit\/(?!new$)[A-Za-z0-9_-]{1,64}(\/|$)/.test(path)
+  const offOk = path => path === '' || path === 'leads' || path === 'leads/new' || path === 'diary' || /^diary\/new(\?|$)/.test(path) || /^processes\/first-visit(\/|$)/.test(path) || /^properties\/[A-Za-z0-9_-]{1,64}\/first-visit\/(?!new$)[A-Za-z0-9_-]{1,64}(\/|$)/.test(path)
     || buyHas((/^properties\/([A-Za-z0-9_-]{1,64})\/buyers$/.exec(path) || [])[1]);   // 085: Buyer development, once it has opened on this device
   // the one line at the top of every page while it is on
   function offBar() {
     let b = $('#offBar');
     if (!OFF.on) { if (b) b.remove(); return; }
     if (!b) { b = document.createElement('p'); b.id = 'offBar'; b.className = 'off-bar no-print'; b.setAttribute('role', 'status'); main().parentNode.insertBefore(b, main()); }
-    b.textContent = 'No signal. Quick capture and the First visit work; the rest opens when the signal returns.';
+    b.textContent = 'No signal. Quick capture, diary notes and the First visit work; the rest opens when the signal returns.';
   }
   function viewNeedsSignal() {
     header('', '', 0); actions(false);
     main().innerHTML = `<div class="view-pad" id="pNeedsSignal"><span class="agent-flag af-plain">Only you see this</span>
       <p class="lede">This needs signal. It opens by itself when the signal returns.</p>
-      <div class="toolbar">${plink('leads/new', '+ New lead', 'btn primary')}${plink('', 'Home', 'btn ghost')}</div></div>`;
+      <div class="toolbar">${plink('leads/new', '+ New lead', 'btn primary')}${plink('diary/new' + dyCtx(CUR), 'Write a note', 'btn ghost')}${plink('', 'Home', 'btn ghost')}</div></div>`;
     top();
   }
   async function portalOffline() {
@@ -25549,7 +25814,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       try { localStorage.setItem(AGENT_MARK, String(s.user.email || '').toLowerCase()); } catch (_) { }
       setAgentNav(); siteReady(); rqSignedIn(); fvSyncAll(); buySyncAll(); inspSyncAll(); capSendAll();
       // a page that needed signal, Home and the Leads list open again with the records; work on screen stays as it is
-      if (OFF.needed || CUR === '' || CUR === 'leads') { OFF.needed = false; portalOpen(CUR || ''); }
+      if (OFF.needed || CUR === '' || CUR === 'leads' || CUR === 'diary') { OFF.needed = false; portalOpen(CUR || ''); }
     } finally { OFF.resuming = false; }
   }
   ['online', 'offline'].forEach(t => window.addEventListener(t, () => { const l = $('#loginOff'); if (l) l.hidden = navigator.onLine !== false; if (t === 'online' && OFF.on) portalResume(); }));
@@ -25568,7 +25833,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = `<div class="view-pad" id="pHome">
       <span class="agent-flag af-plain">Only you see this</span>
       <h1>${h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening'}, Tim</h1>
-      ${OFF.on ? `<div class="toolbar" id="pOffNew">${plink('leads/new', '+ New lead', 'btn primary')}</div><div data-capbox="line"></div>` : ''}
+      ${OFF.on ? `<div class="toolbar" id="pOffNew">${plink('leads/new', '+ New lead', 'btn primary')}${plink('diary/new', 'Write a note', 'btn ghost')}</div><div data-capbox="line"></div><div data-dykept="line"></div>` : ''}
       <div class="ph-col ph-needs"><h2 id="d-needs">Needs you</h2>
       <div id="pNeeds"><div class="loading">Loading...</div></div></div>
       <div class="ph-col ph-start"><h2>Start</h2>
@@ -26122,10 +26387,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function capPut(c) { CAP.mem.set(c.key, c); try { await capStore('readwrite', s => s.put(JSON.parse(JSON.stringify(c)))); c.memOnly = false; } catch (_) { c.memOnly = true; CAP.noStore = true; } }
   async function capDel(key) { CAP.mem.delete(key); try { await capStore('readwrite', s => s.delete(key)); } catch (_) { CAP.noStore = true; } }
   // the phone's copy, read afresh (another tab may have sent one); one being sent here keeps its place
-  async function capAll() {
+  // capRead: everything on the phone, the diary's entries too (100: type 'diary', in the same store). capAll: the quick captures, this sign-in's
+  const capAll = async () => (await capRead()).filter(c => c.by && c.by === capMe() && c.type !== 'diary').sort((a, b) => a.at < b.at ? -1 : 1);
+  async function capRead() {
     let L = null; try { L = (await capStore('readonly', s => s.getAll())) || []; } catch (_) { CAP.noStore = true; }
     if (L) { const m = new Map(); L.forEach(c => { const here = CAP.mem.get(c.key); m.set(c.key, here || (c.state === 'sending' ? Object.assign(c, { state: 'waiting' }) : c)); }); CAP.mem.forEach((c, k) => { if (c.memOnly) m.set(k, c); }); CAP.mem = m; }
-    return [...CAP.mem.values()].filter(c => c.by && c.by === capMe()).sort((a, b) => a.at < b.at ? -1 : 1);
+    return [...CAP.mem.values()];
   }
   async function capKeep(p, shot, place) {
     const c = { key: p.client_key, by: capMe(), at: new Date().toISOString(), p: JSON.parse(JSON.stringify(p)), place: String(place || '').trim(), state: 'waiting', reason: '', match: '', shot: null };
@@ -26194,23 +26461,25 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     try {
       do {
         CAP.again = false;
-        for (const c of await capAll()) {
+        for (const c of (await capAll()).concat(await dyAll()).sort((a, b) => a.at < b.at ? -1 : 1)) {   // 100: the diary's entries go in the same round, oldest first
           if (c.state !== 'waiting') continue;
           if (navigator.onLine === false) break;
-          if ((await capSend(c)) === 'net') break;
+          if ((await (c.type === 'diary' ? dySend(c) : capSend(c))) === 'net') break;
         }
       } while (CAP.again && navigator.onLine !== false);
-    } finally { CAP.running = false; capPaint(); }
+    } finally { CAP.running = false; capPaint(); [...DY_WAIT.keys()].forEach(k => dyTell(k, { net: true })); }
   }
   // Home's Needs you: kept captures that need his tap (or didn't save), from this phone
   async function capNeeds() {
     if (!IS_AGENT) return [];
-    return (await capAll()).filter(c => c.state === 'tap' || c.state === 'refused').map(c => ({ what: c.state === 'tap' ? 'Kept capture: same place or a different property?' : 'Kept capture didn\'t save', where: c.place || 'Place not noted', sub: 'On this phone, ' + fmtDT(c.at), hot: true, capture: c.key, go: () => portalNav('leads') }));
+    return (await capAll()).filter(c => c.state === 'tap' || c.state === 'refused').map(c => ({ what: c.state === 'tap' ? 'Kept capture: same place or a different property?' : 'Kept capture didn\'t save', where: c.place || 'Place not noted', sub: 'On this phone, ' + fmtDT(c.at), hot: true, capture: c.key, go: () => portalNav('leads') }))
+      .concat((await dyAll()).filter(c => c.state === 'refused').map(c => ({ what: 'Diary entry didn\'t save', where: (c.tags || []).map(t => t.label).filter(Boolean).join(', '), sub: 'On this phone, ' + fmtDT(c.at), hot: true, diaryKept: c.key, go: () => portalNav('diary') })));
   }
   const capWhen = c => fmtDT(c.at);
   const capSay = c => c.state === 'sending' ? 'Saving' : c.state === 'tap' ? 'Needs your tap' : c.state === 'refused' ? 'Didn\'t save' : c.state === 'file' ? 'Saved' : navigator.onLine === false || OFF.on ? 'Waiting for signal' : 'Waiting';
   // the line, the fold of kept captures, and those that need him, shown open
   function capPaint() {
+    dyPaint();   // 100: the diary's own boxes
     const boxes = $$('[data-capbox]'); if (!boxes.length || !IS_AGENT) return;
     (async () => {
       const L = await capAll(); await rqLoad();
@@ -26259,6 +26528,626 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   window.addEventListener('online', () => { capPaint(); if (IS_AGENT && !OFF.on) capSendAll(); });
   window.addEventListener('offline', capPaint);
   setInterval(() => { if (IS_AGENT && !OFF.on && navigator.onLine !== false) capSendAll(); }, 30000);
+
+  /* ───────── 100: the Diary (onboarding/DIARY-PLAN.md; Tim, 25 December 2026: "Yes to 1 2 3 4 6. No to 5.") ─────────
+     What was said or done, in Tim's own words, locked with when it happened and when it was recorded. A diary entry IS a touch. The shared
+     rules (days and times, headings, who and where from his words) are in diary-core.js (window.DY).
+     His words are never lost: what he types is kept on this phone as he types it (a draft, one for each place he started from); "Save and
+     lock" puts the entry in the phone's one queue (IndexedDB 'mre-capture', beside the quick captures) before the box is cleared, then it
+     is sent, oldest first. Its key is made once, with the draft, and goes with every try, so a retry or a second tap is never a second
+     entry. A refused one stays with its reason until he opens it, sends it again or says not to keep it. A photo waits in the one uploader
+     ('mre-repo'), held ('diary:<key>') until its entry is saved, then files itself with the place, or the person, ticked.
+     by is 'diary:<email>': an entry belongs to the sign-in that wrote it, and is only ever sent by it.
+     Only Tim sees any of this, and nothing here sends anything to anyone. Nothing the AI writes counts until he approves it. */
+  const dyMe = () => 'diary:' + capMe();
+  const dyLS = { get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (_) { return null; } }, put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (_) { return false; } }, del(k) { try { localStorage.removeItem(k); } catch (_) { } } };
+  const dyOff = () => OFF.on || navigator.onLine === false;
+  const dyLbl = t => String((t && t.label) || '').trim() || { person: 'This person', property: 'This place', lead: 'This lead', offer: 'This offer' }[t && t.kind] || 'Someone';
+  const dyAsk = async (name, args) => { if (OFF.on) return offAns(); try { return await bgRpc(name, args); } catch (e) { return { data: null, error: e }; } };
+  const dySaid = e => { const m = String((e && e.message) || e || ''); return netErr(e) ? 'No signal just now. Try again when you have it.' : m || 'Something went wrong. Try again.'; };
+  const dyWordsHTML = t => { const x = DY.excerpt(t, 320); return x.more ? `<span class="dy-w" translate="no">${esc(x.text)}...</span>` : x.text ? `<span class="dy-w" translate="no">${esc(x.text)}</span>` : ''; };
+  const dyHeadHTML = (e, tags) => { const h = DY.head(Object.assign({}, e, { tags })); return `<strong>${esc(h.how)}</strong>${h.rest ? `<span translate="no">${esc(h.rest)}</span>` : ''}`; };
+  const dyPlaces = tags => { const p = (tags || []).filter(t => t.kind === 'property'), l = (tags || []).filter(t => t.kind === 'lead'); return (p.length ? p : l).map(dyLbl); };
+
+  // ── the queue: an entry kept on this phone and sent
+  async function dyAll() { return (await capRead()).filter(c => c.type === 'diary' && c.by === dyMe()).sort((a, b) => a.at < b.at ? -1 : 1); }
+  const DY_WAIT = new Map();   // someone on the page waiting to hear how a send went: key -> [tell]
+  function dyTell(key, r) { const L = DY_WAIT.get(key); if (!L) return; DY_WAIT.delete(key); L.forEach(f => f(r)); }
+  function dyHear(key, ms) { return new Promise(res => { const L = DY_WAIT.get(key) || []; L.push(res); DY_WAIT.set(key, L); setTimeout(() => res({ net: true }), ms); }); }
+  async function dySendNow(c) { if (dyOff()) return { net: true }; const w = dyHear(c.key, 12000); capSendAll(); return w; }
+  async function dyQueue(p, tags, shots) {
+    const c = { key: p.client_key, by: dyMe(), type: 'diary', at: new Date().toISOString(), p: JSON.parse(JSON.stringify(p)), tags: (tags || []).map(t => ({ kind: t.kind, id: t.id, label: t.label || '', sub: t.sub || '' })), shots: shots || [], state: 'waiting', reason: '' };
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { }); } catch (_) { }
+    await capPut(c); dyPaint(); return c;
+  }
+  // one send; 'net' stops the round. Only ever as the sign-in that wrote it: asked of the sign-in itself, just before it goes
+  async function dySend(c) {
+    const g = await within(sb.auth.getSession(), 8000, null), who = String((((g && g.data && g.data.session) || {}).user || {}).email || '').toLowerCase();
+    if (!who || c.by !== 'diary:' + who || c.by !== dyMe()) return 'net';
+    c.state = 'sending'; c.reason = ''; dyPaint();
+    const r = await dyAsk('agent_diary_add', { p: Object.assign({}, c.p, { sent_at: new Date().toISOString() }) }), d = r.data || {};   // sent_at: so a phone whose clock is out can be told, and put right
+    if (r.error) {
+      const m = String(r.error.message || r.error || '');
+      if (netErr(r.error) || authErr(r.error)) { c.state = 'waiting'; c.reason = netErr(r.error) ? '' : 'Sign in again to send it. It sends by itself once you have.'; await capPut(c); dyPaint(); return 'net'; }
+      // the records were busy, or the server stumbled: nothing is wrong with the entry, so it waits and goes again by itself
+      if (/busy, try again|bad gateway|service unavailable|gateway|\b50[0234]\b|too many (requests|connections)|statement timeout|deadlock/i.test(m)) { c.state = 'waiting'; c.reason = 'Your records were busy. It tries again by itself.'; await capPut(c); dyPaint(); dyTell(c.key, { net: true }); return 'fail'; }
+      c.state = 'refused'; c.reason = m || 'Something went wrong'; await capPut(c); dyPaint(); dyTell(c.key, { refused: c.reason }); return 'fail';
+    }
+    if (!okId(d.id)) { c.state = 'refused'; c.reason = 'The answer from your records wasn\'t right.'; await capPut(c); dyPaint(); dyTell(c.key, { refused: c.reason }); return 'fail'; }
+    // the same key already kept with other words (written again in a second tab): what is locked stays, and these words are not dropped
+    if (d.existing && (d.differs || String(d.words || '') !== String(c.p.words || ''))) { c.state = 'refused'; c.savedId = d.id; c.reason = 'This entry is already saved, and not quite as it is here. Open it to add this as a correction.'; await capPut(c); dyPaint(); dyTell(c.key, { refused: c.reason }); return 'fail'; }
+    await dyShotsGo(c);        // the photos first: the entry leaves the phone only once they can send by themselves
+    await capDel(c.key); dyPaint(); dyTell(c.key, { id: d.id, entry: d }); dySavedOne(c, d);
+    return 'ok';
+  }
+  // a photo waiting on this phone: this tab read the queue once, so one added in another tab is looked for in the phone's own store
+  async function dyShot(key) {
+    await rqLoad(); if (RQ.items.has(key)) return RQ.items.get(key); let r = null; try { r = await rqStore('readonly', x => x.get(key)); } catch (_) { }
+    if (r && !RQ.items.has(key)) { if (r.state === 'uploading') r.state = 'waiting'; RQ.items.set(key, r); } return RQ.items.get(key) || null;
+  }
+  // the photo, only if it is still held for this note: another tab may have sent it on since this one last looked
+  async function dyShotHeld(key, hold) {
+    const it = await dyShot(key); if (!it || it.hold !== hold) return null; if (it.memOnly) return it;
+    let r = it; try { r = await rqStore('readonly', x => x.get(key)); } catch (_) { } if (!r || r.hold !== hold) { RQ.items.delete(key); return null; } return it;
+  }
+  async function dyShotsGo(c) {
+    if (!(c.shots || []).length) return;
+    for (const s of c.shots) { const it = okId(s.id) && await dyShotHeld(s.key, 'diary:' + c.key); if (!it) continue;
+      if (s.to === 'property') await rqRehome(it, s.id); else await rqRehomePerson(it, s.id); }
+    rqPaint(); rqPump();
+  }
+  async function dyShotDrop(key, hold) { if (await dyShotHeld(key, hold)) { RQ.items.delete(key); try { await rqDel(key); } catch (_) { } } }
+  // an entry sent while a page that lists entries is open: the list is read again (never one with something being typed on it)
+  function dySavedOne(c) { clearTimeout(dySavedOne.t); dySavedOne.t = setTimeout(() => { if (OFF.on) return; if (CUR === 'diary' && $('#dyList')) return dyListLoad(true); if (DYB.key && $('[data-dyblock]')) dyBlockLoad(); if (c && c.p.corrects && CUR === 'diary/' + c.p.corrects && $('#dyEntry') && !(document.activeElement || {}).matches?.('#dyEntry textarea')) viewDiaryEntry(c.p.corrects, true); }, 350); }
+
+  // ── the ones still on this phone, wherever they belong: data-dykept = '' (all), 'person:<id>' and so on, 'corrects:<id>', or 'line'
+  const dyWhenOf = p => p.on ? DY.dayText(p.on) : p.at ? DY.when(p.at) : '';
+  function dyKeptHTML(c) {
+    const bad = c.state === 'refused', e = { channel: c.p.channel, corrects: c.p.corrects, direction: c.p.direction }, x = DY.excerpt(c.p.words, 320), n = (c.shots || []).length;
+    const where = [dyWhenOf(c.p)].concat(dyPlaces(c.tags)).filter(Boolean).join(', '), k = esc(c.key);
+    return `<li class="dy-kept${bad ? ' bad' : ''}" data-dykey="${k}"><div>${dyHeadHTML(e, c.tags)}</div>
+      ${x.more ? `<details class="dy-all"><summary>${dyWordsHTML(c.p.words)}<span class="small">Show all of it</span></summary><span class="dy-w" translate="no">${esc(c.p.words)}</span></details>` : dyWordsHTML(c.p.words)}
+      ${where || n ? `<span class="small" translate="no">${esc(where)}${n ? `${where ? ' · ' : ''}${n} photo${n === 1 ? '' : 's'}` : ''}</span>` : ''}
+      <span class="pill ${bad ? 'warnp' : ''}">${bad ? 'On this phone, didn\'t save' : c.state === 'sending' ? 'Sending' : 'On this phone, not sent yet'}</span>
+      ${c.reason ? `<span class="small${bad ? ' rq-err' : ''}">${esc(c.reason)}</span>` : ''}
+      ${bad ? `<div class="toolbar"><button class="btn primary" type="button" id="dyOpen_${k}" data-dy-open="${k}">Open it</button>${c.savedId ? '' : `<button class="btn ghost" type="button" id="dyTry_${k}" data-dy-try="${k}">Try again</button>`}<button class="btn link" type="button" id="dyDrop_${k}" data-dy-drop="${k}">Don't keep</button></div>` : ''}</li>`;
+  }
+  function dyPaint() {
+    const boxes = $$('[data-dykept]'); if (!boxes.length || !IS_AGENT) return;
+    (async () => {
+      const all = await dyAll();
+      boxes.forEach(box => {
+        const f = box.dataset.dykept, i = f.indexOf(':'), kind = f.slice(0, i), id = f.slice(i + 1);
+        const L = i < 0 ? all : all.filter(c => kind === 'corrects' ? c.p.corrects === id : (c.tags || []).some(t => t.kind === kind && t.id === id));
+        const wait = L.filter(c => c.state === 'waiting').length;
+        const line = `${L.length} ${L.length === 1 ? 'entry is' : 'entries are'} on this phone, not sent yet.${wait ? ` ${wait === 1 ? 'It sends' : 'They send'} by ${wait === 1 ? 'itself' : 'themselves'} when you have signal.` : ''}`;
+        const html = !L.length ? '' : f === 'line' ? `<p class="small dy-line" role="status">${esc(line)} ${plink('diary', 'Open the Diary')}</p>`
+          : `<section class="card tight dy-keptbox" aria-label="Entries on this phone"><p class="small" role="status" style="margin:0">${esc(line)}${wait && !dyOff() && !CAP.running ? ' <button class="btn link" type="button" data-dy-sendnow>Send now</button>' : ''}${CAP.noStore ? ' This browser can\'t keep them if the page closes, so keep it open until they are sent.' : ''}</p><ul class="dy-rows">${L.map(dyKeptHTML).join('')}</ul></section>`;
+        if (box._h !== html) { box._h = html; box.innerHTML = html; }
+      });
+    })();
+  }
+  document.addEventListener('click', async e => {
+    const t = e.target.closest && e.target.closest('[data-dy-sendnow],[data-dy-open],[data-dy-try],[data-dy-drop]'); if (!t || !IS_AGENT) return;
+    if (t.dataset.dySendnow !== undefined) return capSendAll();
+    const key = t.dataset.dyOpen || t.dataset.dyTry || t.dataset.dyDrop, c = CAP.mem.get(key); if (!c || c.by !== dyMe() || c.state !== 'refused') return;
+    if (t.dataset.dyOpen) { DY_OPEN = 'kept-' + c.key; if (!dyDraftGet(DY_OPEN)) { const n = dyFromKept(c); dyDraftPut(n); DY_OPEN = n.origin; } if (CUR === 'diary/new') return viewDiaryNew(); return portalNav('diary/new'); }
+    if (t.dataset.dyDrop) {
+      if (!window.confirm('Don\'t keep this entry? Its words are taken off this phone and are not saved anywhere.')) return;
+      await capDel(key); const dr = dyDraftGet('kept-' + key); if (dr) dyLS.del(dyDraftK(dr.origin)), DY_MEM.delete(dyDraftK(dr.origin));
+      for (const s of c.shots || []) await dyShotDrop(s.key, 'diary:' + key); return dyPaint(); }
+    if (dyOff()) return atBtn(t, 'This needs signal. It stays here until you have it.', 'err');
+    c.state = 'waiting'; c.reason = ''; await capPut(c); dyPaint(); capSendAll();
+  });
+
+  // the signal is back while the Diary is open and its list never came: read it now
+  window.addEventListener('online', () => setTimeout(() => { if (CUR === 'diary' && $('#dyListOff')) dyListLoad(); }, 1500));
+
+  // ── drafts: what he is typing, kept on this phone as he types. One for each place he starts from (origin: '', 'person:<id>', ...)
+  let DY_OPEN = null, DY_SEED = null, DY_LIVE = null;   // DY_LIVE: the note on the page now, { d, draw }
+  const DY_PREP = new Map();   // photos still being got ready: the note's key -> { n, done }
+  // a photo ready now goes on its note as it stands: he may have moved on, or closed it and come back, while the phone was shrinking it
+  function dyShotOn(d, key) { const t = DY_LIVE && DY_LIVE.d.key === d.key ? DY_LIVE.d : dyDrafts().find(x => x.key === d.key) || d; t.photos.push({ key }); dyTouched(t); dyDraftPut(t); if (DY_LIVE && DY_LIVE.d === t) DY_LIVE.draw(); }
+  const DY_MEM = new Map();   // where the browser won't keep it, at least while this page is open
+  const dyDraftK = o => 'mreDiaryDraft:' + capMe() + ':' + (o || 'blank');
+  const dyEmpty = d => !DY.clean(d.words) && !d.photos.length && !(d.step && String(d.step.title || '').trim());
+  function dyDraftGet(o) { const k = dyDraftK(o), d = DY_MEM.get(k) || dyLS.get(k); return d && d.key && Array.isArray(d.photos) && Array.isArray(d.tags) ? d : null; }
+  // another note may be in this place already, begun in another tab: that one is never written over or taken away, this one is kept beside it
+  const dyTheirs = d => { const x = dyDraftGet(d.origin); return !!x && x.key !== d.key; };
+  // an unfinished note moved out of its place, still under "Not finished" with the time he last typed in it
+  function dyAside(d) { dyMerge(d); if (!dyTheirs(d)) dyDraftGone(d.origin); d.origin = 'aside-' + d.key; dyMerge(d); dyDraftWrite(d); }
+  // the same note was written to in another tab since this one last did: what it holds there and not here is kept as a note of its own (the
+  // same one again while he goes back and forth), and its photos stay with this one
+  const dyMoved = (d, x) => !!x && x.key === d.key && x.saved !== d.saved, dyStepT = d => String((d.step || {}).title || '').trim(), DY_COPY = new Map();
+  const dyHolds = (d, x) => String(d.words || '').includes(DY.clean(x.words)) && (!dyStepT(x) || dyStepT(x) === dyStepT(d));   // d has all that x has
+  function dyKeepTheirs(d, x) {
+    if (dyHolds(d, x)) return; const was = DY_COPY.get(d.key), c = was && dyDraftGet(was.origin), again = c && c.key === was.key && c.saved === was.saved && dyHolds(x, c), n = again ? was.key : crypto.randomUUID();
+    const y = Object.assign({}, x, { key: n, origin: 'aside-' + n, photos: [], replaces: undefined }); dyDraftWrite(y); DY_COPY.set(d.key, y);
+  }
+  function dyMerge(d) { const x = dyDraftGet(d.origin); if (!dyMoved(d, x)) return; dyKeepTheirs(d, x); x.photos.forEach(p => { if (!d.photos.some(q => q.key === p.key)) d.photos.push(p); }); }
+  function dyDraftPut(d) {
+    let x = dyDraftGet(d.origin);
+    if (!x || x.key !== d.key) {   // not where this tab left it: another tab moved it (follow it), or has a note of its own there (sit beside it)
+      const y = dyDrafts().find(z => z.key === d.key); if (y) d.origin = y.origin; else if (x && !dyEmpty(d)) d.origin = 'aside-' + d.key; x = dyDraftGet(d.origin); }
+    if (dyEmpty(d)) return dyMoved(d, x) ? undefined : dyDraftDrop(d);
+    dyMerge(d); d.saved = new Date().toISOString(); dyDraftWrite(d);
+  }
+  function dyDraftWrite(d) {
+    const k = dyDraftK(d.origin); d.noStore = !dyLS.put(k, d); if (d.noStore) DY_MEM.set(k, JSON.parse(JSON.stringify(d))); else DY_MEM.delete(k);
+  }
+  function dyDraftGone(o) { const k = dyDraftK(o); dyLS.del(k); DY_MEM.delete(k); }
+  function dyDraftDrop(d) { if (dyTheirs(d)) return; dyMerge(d); dyDraftGone(d.origin); }
+  function dyDrafts() {
+    const pre = dyDraftK('').replace(/blank$/, ''), ks = new Set([...DY_MEM.keys()].filter(k => k.startsWith(pre)));
+    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(pre)) ks.add(k); } } catch (_) { }
+    return [...ks].map(k => DY_MEM.get(k) || dyLS.get(k)).filter(d => d && d.key && Array.isArray(d.photos) && !dyEmpty(d)).sort((a, b) => (a.saved || '') < (b.saved || '') ? 1 : -1);
+  }
+  const dyDraftPath = d => { const m = /^(person|property|lead|corrects):([A-Za-z0-9_-]{1,64})$/.exec(d.origin || ''); return m ? `diary/new?${m[1]}=${m[2]}` : 'diary/new'; };
+  // an entry his records refused, opened to be put right: the same key, so it is still the one entry
+  function dyFromKept(c) {
+    const p = c.p, day = p.on || (p.at ? DY.day(p.at) : ''), other = !!c.savedId;
+    return { key: other ? crypto.randomUUID() : c.key, origin: 'kept-' + c.key, replaces: c.key, left: other ? (c.shots || []).length : 0, source: p.source || 'diary', words: p.words || '', how: p.channel, corrects: other ? c.savedId : p.corrects || null,
+      when: { mode: day === DY.day(Date.now()) ? 'today' : 'day', day, time: p.on || !p.at ? '' : DY.clock(p.at) }, step: p.step ? { title: p.step.title, due: p.step.due_on } : null, photos: other ? [] : (c.shots || []).map(s => ({ key: s.key })), tags: (c.tags || []).map(t => Object.assign({ on: true }, t)), began: p.at || null };
+  }
+
+  // ── when it happened, from what he chose: { on: day } with no time, or { at: moment }, or { err }
+  function dyWhen(d) {
+    const w = d.when, now = Date.now(), today = DY.day(now);
+    if (w.mode === 'now') { const at = d.began || new Date(now).toISOString(); return { at, text: DY.when(at) }; }
+    if (!DY.okDay(w.day) || w.day < '1990-01-01') return { err: 'Choose the day.' };
+    if (w.day > today) return { err: 'That day is still to come.' };
+    if (!w.time) return { on: w.day, text: DY.dayText(w.day) + ', no time noted' };
+    const at = DY.at(w.day, w.time); if (!at) return { err: 'Check the time.' };
+    if (DY.clock(at) !== w.time) return { err: 'The clocks went forward that morning, so that time was skipped. Check the time.' };
+    if (Date.parse(at) > now + 60000) return { err: 'That time is still to come. Check the day and the time.' };
+    return { at, text: DY.when(at) };
+  }
+  // ── Add a note: his words first, then how and when; then who and where, and "Save and lock"
+  async function viewDiaryNew(kind, id) {
+    const origin = DY_OPEN || (kind && okId(id) ? kind + ':' + id : ''), here = CUR; DY_OPEN = null;
+    const seed = DY_SEED && DY_SEED.origin === origin ? DY_SEED : null; DY_SEED = null;
+    header('Diary', '', 0); actions(false);
+    // a line he had typed on the page he came from starts a note of its own, now: one left unfinished there is put beside it, never added to
+    let d = dyDraftGet(origin); const line = DY.clean(seed && seed.words); if (d && line) { dyAside(d); d = null; }
+    if (!d) d = { key: crypto.randomUUID(), origin, source: ['person', 'property', 'lead'].includes(kind) ? kind : 'diary', words: '', how: '', when: { mode: 'now', day: '', time: '' }, step: null, photos: [], began: null, corrects: kind === 'corrects' ? id : null,
+      tags: (seed ? seed.tags : ['person', 'property', 'lead'].includes(kind) ? [{ kind, id, label: '' }] : []).filter(t => okId(t.id)).map(t => Object.assign({ on: true }, t)) };
+    if (d.corrects) return dyCorrectShow(d, seed && seed.entry);
+    if (line) { d.words = line; dyTouched(d); dyDraftPut(d); }
+    const back = kind === 'person' ? 'people/' + id : kind === 'property' ? 'properties/' + id : kind === 'lead' ? 'leads/' + id : 'diary';
+    const st = { d, back, here, old: d.saved && Date.now() - Date.parse(d.saved) > 600000 && !d.replaces ? d.saved : '' }; await rqLoad(); for (const x of d.photos) await dyShot(x.key); if (CUR !== here) return;
+    dyWriteShow(st);
+  }
+  const dyTouched = d => { if (!d.began && !dyEmpty(d)) d.began = new Date().toISOString(); };
+  function dyWriteShow(st) {
+    const d = st.d, hold = 'diary:' + d.key;
+    // a page left open past midnight: "Earlier today" stays the day it was tapped on
+    const roll = () => { if (d.when.mode === 'today' && d.when.day && d.when.day !== DY.day(Date.now())) d.when.mode = 'day'; }; roll();
+    main().innerHTML = `<div class="view-pad dy-pad" id="dyNew" data-nodirty><div class="p-head dy-top"><h1>New entry</h1><button class="btn link" type="button" id="dyClose">Close</button></div>
+      ${st.old ? `<p class="small" id="dyOldSay">You started this ${esc(DY.when(st.old))}. <button class="btn link" type="button" id="dyFresh">Start a new one instead</button></p>` : ''}
+      <label class="f" for="dyWords">What was said or done</label>
+      <textarea id="dyWords" rows="6" autocapitalize="sentences" aria-describedby="dyHint">${esc(d.words)}</textarea>
+      <p class="small dy-hint" id="dyHint">Type it, or tap the microphone on your keyboard and talk.</p><p class="small rq-err" id="dyKeepErr" role="alert" hidden></p>
+      <fieldset class="dy-set"><legend class="f">How</legend><div class="chip-row">${DY.HOW.concat(d.how && !DY.HOW.includes(d.how) ? [d.how] : []).map(k => `<label class="chip"><input type="radio" name="dyHow" value="${k}"${d.how === k ? ' checked' : ''}>${esc(DY.how(k))}</label>`).join('')}</div></fieldset>
+      <fieldset class="dy-set"><legend class="f">When it happened</legend><div class="chip-row">${[['now', 'Just now'], ['today', 'Earlier today'], ['day', 'Another day']].map(([k, t]) => `<label class="chip"><input type="radio" name="dyWhen" value="${k}"${d.when.mode === k ? ' checked' : ''}>${t}</label>`).join('')}</div>
+        <div class="row2 dy-when" id="dyWhenBox"><div id="dyDayBox"><label class="f" for="dyDay">Day</label><input type="date" id="dyDay" min="1990-01-01" value="${esc(d.when.day)}"></div>
+        <div><label class="f" for="dyTime">Time <span class="opt">(if you know it)</span></label><input type="time" id="dyTime" value="${esc(d.when.time)}"></div></div>
+        <p class="small" id="dyWhenSay" role="status"></p></fieldset>
+      <fieldset class="dy-set"><legend class="f">Add if you want</legend><div class="chip-row"><label class="chip file-btn dy-file">Photo or screenshot<input type="file" id="dyPhoto" accept="image/*" multiple></label><button class="chip" type="button" id="dyStepGo" aria-expanded="${!!d.step}" aria-controls="dyStepBox">Next step</button></div>
+        <div id="dyShots"></div><p class="small rq-err" id="dyShotErr" role="alert"></p>
+        <div class="row2 stack" id="dyStepBox"${d.step ? '' : ' hidden'}><div><label class="f" for="dyStepT">What</label><input type="text" id="dyStepT" value="${esc((d.step || {}).title || '')}" placeholder="Send the market report"></div>
+        <div><label class="f" for="dyStepD">Which day</label><input type="date" id="dyStepD" min="${DY.day(Date.now())}" value="${esc((d.step || {}).due || '')}"></div></div></fieldset>
+      <div class="err" id="dyErr" role="alert"></div>
+      <button class="btn primary dy-go" type="button" id="dyNext">Next: who and where</button></div>`;
+    const keep = () => { dyTouched(d); dyDraftPut(d); const n = $('#dyKeepErr'); if (n) { n.hidden = !d.noStore; if (d.noStore) n.textContent = 'This browser can\'t keep a draft, so finish and save this before you close the page.'; } };
+    const say = () => { if (!$('#dyWhenBox')) return; roll(); const m = d.when.mode; $('#dyWhenBox').hidden = m === 'now'; $('#dyDayBox').hidden = m !== 'day'; $('#dyDay').max = DY.day(Date.now()); const c = $(`input[name="dyWhen"][value="${m}"]`); if (c) c.checked = true;
+      const w = dyWhen(d); $('#dyWhenSay').textContent = w.err ? '' : m === 'now' && dyEmpty(d) ? '' : 'Kept as ' + w.text + '.'; };
+    const shots = () => { const box = $('#dyShots'); if (!box) return; box.innerHTML = d.photos.length ? `<ul class="dy-shots">${d.photos.map((x, i) => { const it = RQ.items.get(x.key), th = it ? rqThumb(it) : ''; return `<li>${th ? `<img src="${esc(th)}" alt="Photo ${i + 1}">` : '<span class="small">No longer on this phone</span>'}<button class="btn link" type="button" data-dyshot="${esc(x.key)}" aria-label="Take photo ${i + 1} off">Take off</button></li>`; }).join('')}</ul>` : ''; const pr = DY_PREP.get(d.key); if (pr) box.insertAdjacentHTML('beforeend', `<p class="small" id="dyPrep" role="status">Getting ${pr.n === 1 ? 'the photo' : pr.n + ' photos'} ready...</p>`);
+      $$('[data-dyshot]', box).forEach(b => b.addEventListener('click', async () => { keep(); d.photos = d.photos.filter(x => x.key !== b.dataset.dyshot); keep(); await dyAll(); const c = CAP.mem.get(d.key); if (!c || c.state === 'refused') await dyShotDrop(b.dataset.dyshot, hold); shots(); })); };
+    $('#dyWords').addEventListener('input', () => { d.words = $('#dyWords').value; keep(); say(); });
+    $$('input[name="dyHow"]').forEach(r => r.addEventListener('change', () => { d.how = r.value; keep(); }));
+    $$('input[name="dyWhen"]').forEach(r => r.addEventListener('change', () => { d.when.mode = r.value; if (r.value === 'today') d.when.day = DY.day(Date.now()); if (r.value === 'day' && d.when.day === DY.day(Date.now())) d.when.day = ''; $('#dyDay').value = d.when.day; keep(); say(); }));
+    $('#dyDay').addEventListener('change', () => { d.when.day = $('#dyDay').value; keep(); say(); });
+    $('#dyTime').addEventListener('change', () => { d.when.time = $('#dyTime').value; keep(); say(); });
+    const okd = () => { $('#dyErr').textContent = ''; }; $('#dyNew').addEventListener('input', okd); $('#dyNew').addEventListener('change', okd);
+    const step = () => { d.step = { title: $('#dyStepT').value, due: $('#dyStepD').value }; keep(); };
+    $('#dyStepGo').addEventListener('click', () => { const b = $('#dyStepBox'); b.hidden = !b.hidden; $('#dyStepGo').setAttribute('aria-expanded', String(!b.hidden)); if (b.hidden) { d.step = null; keep(); } else { if ($('#dyStepT').value || $('#dyStepD').value) step(); $('#dyStepT').focus(); } });
+    ['dyStepT', 'dyStepD'].forEach(x => $('#' + x).addEventListener('input', step));
+    DY_LIVE = { d, draw: () => { shots(); say(); } };
+    $('#dyPhoto').addEventListener('change', () => { const inp = $('#dyPhoto'), fs = Array.from(inp.files || []); inp.value = ''; const bad = m => { const e = $('#dyShotErr'); if (e && DY_LIVE && DY_LIVE.d.key === d.key) e.textContent = m; }; bad(''); if (!fs.length) return;
+      const pr = DY_PREP.get(d.key) || { n: 0, done: Promise.resolve() }; pr.n += fs.length; DY_PREP.set(d.key, pr);
+      pr.done = pr.done.then(async () => { for (const f of fs) {
+        try {
+          if (((DY_LIVE && DY_LIVE.d.key === d.key ? DY_LIVE.d : dyDrafts().find(x => x.key === d.key)) || d).photos.length >= 20) { bad('Up to 20 photos on one entry.'); continue; }
+          const job = rqAdd([f], { pid: null, kind: /png$/i.test(f.type) ? 'Other' : 'Photo', caption: 'From the diary', hold }), r = await within(job, 30000, null);
+          if (!r) { job.then(x => (x.keys || []).forEach(k => dyShotDrop(k, hold))).catch(() => { }); bad('That picture took too long to get ready. Try it again.'); continue; }   // never left holding him up
+          const k = (r.keys || [])[0], it = k && RQ.items.get(k);
+          if (it && !it.thumb) { await dyShotDrop(k, hold); bad('Only a photo or a screenshot can go on an entry.'); } else if (!k) bad((r.refused || [])[0] || 'That picture couldn\'t be added.'); else dyShotOn(d, k);
+        } catch (_) { bad('That picture couldn\'t be added. Try it again.'); }
+        finally { pr.n--; if (!pr.n) DY_PREP.delete(d.key); if (DY_LIVE && DY_LIVE.d.key === d.key) DY_LIVE.draw(); }
+      } });
+      shots(); });
+    $('#dyClose').addEventListener('click', () => portalNav(st.back));
+    // the old one stays under "Not finished" in the Diary
+    const fresh = $('#dyFresh'); if (fresh) fresh.addEventListener('click', () => { const o = d.origin; dyAside(d);
+      DY_SEED = { origin: o, tags: d.tags.map(t => ({ kind: t.kind, id: t.id, label: t.label, sub: t.sub })) }; const m = /^(person|property|lead):(.+)$/.exec(o); if (!m) DY_SEED = null; viewDiaryNew(m && m[1], m && m[2]); });
+    $('#dyNext').addEventListener('click', async () => { const b = $('#dyNext');
+      if (DY_PREP.has(d.key)) { b.disabled = true; atBtn(b, 'Getting the photo ready...', 'busy'); while (DY_PREP.has(d.key)) await DY_PREP.get(d.key).done; if (!b.isConnected) return; b.disabled = false; atBtn(b, '', 'ok'); if ($('#dyShotErr').textContent) return; }   // never on without it
+      const bad = dyCheck(d); if (bad) { $('#dyErr').textContent = bad[0]; const f = $(bad[1]); if (f) f.focus(); return; } $('#dyErr').textContent = ''; keep(); dyWhoShow(st); });
+    shots(); say(); top(); if (!d.words) $('#dyWords').focus();
+  }
+  function dyCheck(d) {
+    if (DY.len(DY.clean(d.words)) > DY.MAX) return [`That is ${DY.len(DY.clean(d.words)).toLocaleString('en-NZ')} characters. One entry holds 20,000, so save it as two.`, '#dyWords'];
+    if (!d.how) return ['Choose how it happened.', 'input[name="dyHow"]'];
+    if (!DY.clean(d.words) && ['note', 'other'].includes(d.how)) return ['Write a few words first.', '#dyWords'];
+    const w = dyWhen(d); if (w.err) return [w.err, d.when.mode === 'day' && !/time/i.test(w.err) ? '#dyDay' : '#dyTime'];
+    if (d.step && (d.step.title.trim() || d.step.due)) { if (!d.step.title.trim()) return ['Say what the next step is, or take it off.', '#dyStepT']; if (DY.len(d.step.title.trim()) > 200) return ['Keep the next step under 200 characters.', '#dyStepT']; if (!DY.okDay(d.step.due)) return ['Choose the day for the next step.', '#dyStepD']; }
+    return null;
+  }
+  // the people and places on his records, to suggest from: what the People, Properties and Leads pages already read. Never kept on the phone
+  let DY_POOL = null;
+  async function dyPool() {
+    if (DY_POOL && DY_POOL.me === capMe() && (dyOff() || Date.now() - DY_POOL.at < 120000)) return DY_POOL.list;
+    if (dyOff()) return null;
+    const from = async q => { try { const { data, error } = await q; return error || !Array.isArray(data) ? null : data; } catch (_) { return null; } }, ask = async n => { const r = await dyAsk(n); return r.error || !Array.isArray(r.data) ? null : r.data; };
+    const [people, leads, props, pp, gone] = await Promise.all([ask('agent_people'), ask('agent_leads'), from(sb.from('properties').select('id,address,profile_only,stage')), from(sb.from('property_people').select('property_id,contact_id,legal_name,pref_name,role')), propsGone()]);
+    if (!people && !leads && !props) return null;
+    const M = new Map(), P = (id, label, names) => { if (!okId(id)) return null; const k = 'person:' + id; if (!M.has(k)) M.set(k, { kind: 'person', id, label: '', sub: '', names: [], links: [] }); const o = M.get(k); if (!o.label) o.label = String(label || '').trim(); names.forEach(n => { n = String(n || '').trim(); if (n && !o.names.includes(n)) o.names.push(n); }); return o; };
+    (people || []).forEach(x => { const o = P(x.id, x.name, [x.name, x.legal_name, x.preferred_name]); if (o) o.sub = LEAD_REL[x.relationship] || 'Contact'; });
+    (props || []).filter(p => okId(p.id) && !p.profile_only && !gone.has(p.id) && String(p.address || '').trim()).forEach(p => { const s = (STAGES.find(x => x[0] === p.stage) || [])[1]; M.set('property:' + p.id, { kind: 'property', id: p.id, label: String(p.address).trim(), address: p.address, sub: 'Property file' + (s ? ', ' + String(s).toLowerCase() : ''), names: [], links: [] }); });
+    (pp || []).filter(x => M.has('property:' + x.property_id)).forEach(x => { const nm = String(x.legal_name || '').trim() || String(x.pref_name || '').trim(); if (!nm) return; const o = P(x.contact_id, nm, [x.legal_name, x.pref_name]); if (!o) return; o.links.push('property:' + x.property_id); if (x.role !== 'former') o.sub = `${x.role === 'contact' ? 'Contact' : 'Owner'}, ${M.get('property:' + x.property_id).label}`; });
+    (leads || []).filter(l => okId(l.id) && l.status !== 'closed').forEach(l => { const pl = String(l.address || l.place || '').trim(), kd = l.kind === 'buyer' ? 'Buyer lead' : 'Seller lead', k = 'lead:' + l.id, who = (l.people || []).map(x => x.name).filter(Boolean), L = { kind: 'lead', id: l.id, label: pl || kd, address: pl, sub: [pl ? kd : ''].concat(who.length ? 'with ' + joinNames(who) : []).filter(Boolean).join(', '), names: pl && l.kind !== 'buyer' ? [pl] : [], links: [] }; M.set(k, L);
+      (l.people || (okId(l.contact_id) ? [{ contact_id: l.contact_id, name: l.name }] : [])).forEach(x => { const o = P(x.contact_id, x.name, [x.name]); if (!o) return; L.links.push('person:' + x.contact_id); if (!o.sub || o.sub === 'Lead') o.sub = kd + (pl ? ', ' + pl : ''); }); });
+    const list = [...M.values()].filter(x => x.label); DY_POOL = { me: capMe(), at: Date.now(), list }; return list;
+  }
+  // who and where: st { words, tags [{kind, id, label, sub, on}] }. What is on already comes first; the suggestions are never ticked for him
+  function dyPicker(host, st, changed) {
+    host.innerHTML = `<div id="dyOn"></div><section class="card tight dy-pick" id="dySug" aria-label="Suggested from your words"></section>
+      <label class="sr" for="dyFind">Search for another person or property</label><input type="search" id="dyFind" autocomplete="off" placeholder="Search for another person or property"><div id="dyFound" role="status"></div>`;
+    let pool = null, loading = true, sug = [], base = st.tags.slice(); const on = t => (st.tags.find(x => DY.keyOf(x) === DY.keyOf(t)) || {}).on;
+    const row = t => `<label class="dy-tick"><span class="dy-tk"><strong translate="no">${esc(dyLbl(t))}</strong>${t.sub ? `<span class="small" translate="no">${esc(t.sub)}</span>` : ''}</span><input type="checkbox" data-dytag="${esc(DY.keyOf(t))}"${on(t) ? ' checked' : ''}></label>`;
+    const flip = (t, v) => { const x = st.tags.find(y => DY.keyOf(y) === DY.keyOf(t)); if (x) x.on = v; else st.tags.push({ kind: t.kind, id: t.id, label: t.label, sub: t.sub || '', on: v }); changed(); };
+    const draw = () => {
+      $('#dyOn').innerHTML = base.length ? `<section class="card tight dy-pick" aria-label="Already ticked"><h2>Already ticked</h2>${base.map(row).join('')}</section>` : '';
+      const s = $('#dySug'); s.hidden = !!pool && !sug.length && !!base.length;
+      s.innerHTML = '<h2>Suggested from your words</h2>' + (sug.length ? sug.map(row).join('') : `<p class="small" role="status">${loading ? 'Looking through your people and places...' : pool ? 'Nobody and nowhere on your records matches your words. Search below, or save it as it is.' : 'Your people and places need signal. Save it now: you can add who and where later with "Fix the tags".'}</p>`);
+      $$('[data-dytag]', host).forEach(c => c.addEventListener('change', () => { const t = base.concat(sug).find(x => DY.keyOf(x) === c.dataset.dytag); if (t) flip(t, c.checked); }));
+    };
+    const find = () => { const q = $('#dyFind').value, F = $('#dyFound'), L = pool ? DY.find(q, pool, base) : []; if (!q.trim()) { F.innerHTML = ''; return; }
+      F.innerHTML = L.length ? `<ul class="card tight dy-found">${L.map(t => `<li><button type="button" data-dyfind="${esc(DY.keyOf(t))}"><strong translate="no">${esc(dyLbl(t))}</strong>${t.sub ? `<span class="small" translate="no">${esc(t.sub)}</span>` : ''}</button></li>`).join('')}</ul>` : `<p class="small">${pool ? 'No one and nowhere matches.' : 'The search needs signal.'}</p>`;
+      $$('[data-dyfind]', F).forEach(b => b.addEventListener('click', () => { const t = pool.find(x => DY.keyOf(x) === b.dataset.dyfind); if (!t) return; flip(t, true); base.push(st.tags.find(x => DY.keyOf(x) === DY.keyOf(t))); sug = sug.filter(x => DY.keyOf(x) !== DY.keyOf(t)); $('#dyFind').value = ''; find(); draw(); $('#dyFind').focus(); })); };
+    $('#dyFind').addEventListener('input', find);
+    draw();
+    dyPool().then(L => { if (!host.isConnected || !$('#dySug', host)) return; pool = L; loading = false;
+      if (L) st.tags.forEach(t => { const x = L.find(y => DY.keyOf(y) === DY.keyOf(t)); if (x) { if (!t.label) t.label = x.label; if (!t.sub) t.sub = x.sub; } });
+      sug = L ? DY.suggest(st.words, L, base) : []; draw(); find(); changed(); });
+  }
+  // a photo sits with the place it is of; with no place ticked, with the person
+  const dyPhotoHome = tags => tags.find(t => t.on && t.kind === 'property') || tags.find(t => t.on && t.kind === 'person') || null;
+  function dyWhoShow(st) {
+    const d = st.d;
+    main().innerHTML = `<div class="view-pad dy-pad" id="dyWho" data-nodirty><div class="p-head dy-top"><h1>Who is it about?</h1><button class="btn link" type="button" id="dyBack">Back</button></div>
+      <div id="dyPick"></div><p class="small" id="dyPhotoSay" role="status"></p>
+      <p class="small">Start from someone's page, or a property's, and it's already ticked.</p>
+      <div class="err" id="dyErr" role="alert"></div>
+      <button class="btn primary dy-go" type="button" id="dySave">Save and lock</button><p class="small dy-mid">Your words can't be changed after this.</p></div>`;
+    const changed = () => { if (st.done) return; dyDraftPut(d); $('#dyErr').textContent = ''; const s = $('#dyPhotoSay'), h = dyPhotoHome(d.tags), n = d.photos.length; if (s) s.hidden = !n; if (s) s.textContent = !n ? '' : h ? `${n === 1 ? 'The photo goes' : 'The photos go'} with ${dyLbl(h)}.` : `Tick a person or a property for the photo${n === 1 ? '' : 's'} to sit with.`; };
+    DY_LIVE = { d, draw: changed }; dyPicker($('#dyPick'), d, changed); changed();
+    $('#dyBack').addEventListener('click', () => { if (!st.done) dyWriteShow(st); });   // not while it is being saved
+    $('#dySave').addEventListener('click', () => { if (st.done) return; dyDraftPut(d);   // a photo added to it in another tab comes along
+      const h = dyPhotoHome(d.tags); if (d.photos.length && !h) { $('#dyErr').textContent = `Tick a person or a property first. A photo needs somewhere to sit.`; return; }
+      const bad = dyCheck(d); if (bad) { $('#dyErr').textContent = bad[0]; return; } $('#dyErr').textContent = '';
+      dyPress($('#dySave'), st, d.photos.map(x => ({ key: x.key, to: h.kind, id: h.id })));
+    });
+    top();
+  }
+  async function dyCorrectShow(d, entry) {
+    const here = CUR, st = { d, back: 'diary/' + d.corrects, here };
+    main().innerHTML = `<div class="view-pad dy-pad" id="dyFix" data-nodirty><div class="p-head dy-top"><h1>Add a correction</h1><button class="btn link" type="button" id="dyClose">Close</button></div>
+      <p class="small">Your first words stay as they are. This is kept under them, with today's date.</p>${d.replaces ? `<p class="small" id="dyLeft">Only these words go in. The day, the tags and any next step stay as they were first saved.${d.left ? ` ${d.left === 1 ? 'The photo is' : 'The photos are'} still filed with the property or person.` : ''}</p>` : ''}<div id="dyWas"></div>
+      <label class="f" for="dyWords">What is right</label><textarea id="dyWords" rows="5" autocapitalize="sentences">${esc(d.words)}</textarea><p class="small dy-hint">Type it, or tap the microphone on your keyboard and talk.</p>
+      <div class="err" id="dyErr" role="alert"></div><button class="btn primary dy-go" type="button" id="dySave">Save and lock</button><p class="small dy-mid">Your words can't be changed after this.</p></div>`;
+    const was = e => { if (e && $('#dyWas')) $('#dyWas').innerHTML = `<div class="dy-said"><span class="k">${dyWhose(e)}, locked</span><div class="dy-full" translate="no">${esc(e.words || 'No words were written.')}</div></div>`; };
+    if (entry) was(entry); else dyAsk('agent_diary_get', { p_id: d.corrects }).then(r => { if (CUR === here) was(r.data); });
+    $('#dyWords').addEventListener('input', () => { d.words = $('#dyWords').value; dyTouched(d); dyDraftPut(d); });
+    $('#dyClose').addEventListener('click', () => portalNav(st.back));
+    $('#dySave').addEventListener('click', () => { const w = DY.clean(d.words); if (!w) { $('#dyErr').textContent = 'Write a few words first.'; return $('#dyWords').focus(); } if (DY.len(w) > DY.MAX) { $('#dyErr').textContent = 'That is too long for one entry (20,000 characters). Save it as two.'; return; } $('#dyErr').textContent = ''; dyPress($('#dySave'), st, []); });
+    top(); $('#dyWords').focus();
+  }
+  function dyBuild(d) {
+    const saved = new Date().toISOString(), p = { client_key: d.key, channel: d.corrects ? 'note' : d.how, words: DY.clean(d.words), source: d.source || 'diary', phone_at: saved };
+    if (d.corrects) return Object.assign(p, { corrects: d.corrects, at: saved, at_clock: true });   // no tags: it takes the first entry's
+    const w = dyWhen(d); if (w.on) p.on = w.on; else p.at = w.at; if (d.when.mode === 'now') p.at_clock = true;
+    p.tags = d.tags.filter(t => t.on).map(t => ({ kind: t.kind, id: t.id, label: t.label || '' })); p.files = d.photos.map(x => x.key);
+    if (d.step && d.step.title.trim()) p.step = { title: d.step.title.trim(), due_on: d.step.due };
+    return p;
+  }
+  // a second copy put in as a correction: its photos still go to the property or person he ticked, then it leaves the phone
+  async function dyReplaced(d) { const o = CAP.mem.get(d.replaces); if (o) await dyShotsGo(o); await capDel(d.replaces); }
+  // "Save and lock": the phone has it first, then the box is cleared, then it is sent
+  async function dyPress(btn, st, shots) {
+    if (st.done) return; st.done = true; btn.disabled = true; atBtn(btn, 'Saving...', 'busy');
+    const d = st.d, held = []; await dyAll();
+    if (CAP.mem.has(d.key) && d.replaces !== d.key) { st.done = false; btn.disabled = false; return atBtn(btn, 'This note is already saved in another tab, and waiting to send. What you have here is kept under "Not finished".', 'err'); }   // never written over
+    for (const x of d.photos) if (await dyShotHeld(x.key, 'diary:' + d.key)) held.push(x); d.photos = held; shots = shots.filter(s => held.some(x => x.key === s.key));   // one taken off in another tab isn't promised
+    const c = await dyQueue(dyBuild(d), d.tags.filter(t => t.on), shots);
+    if (!c.memOnly) { dyDraftDrop(d); if (d.replaces && d.replaces !== d.key) { await dyReplaced(d); dyPaint(); } }
+    const r = await dySendNow(c);
+    if (c.memOnly && !r.id) {   // this browser can't keep it: his words stay in the box until his records have them
+      CAP.mem.delete(c.key); st.done = false; btn.disabled = false; dyDraftPut(d);
+      return atBtn(btn, r.refused ? r.refused : 'Not saved yet. This browser can\'t keep it without signal, so your words are still here. Try again when you have signal.', 'err'); }
+    if (c.memOnly) { dyDraftDrop(d); if (d.replaces && d.replaces !== d.key) await dyReplaced(d); }
+    if (CUR !== st.here) return;   // he has moved on
+    const go = p => { try { history.replaceState({ portal: p }, '', PORTAL_BASE + p); } catch (_) { } return portalOpen(p); };
+    if (r.id) { if (d.corrects) { await go('diary/' + ((r.entry || {}).corrects || d.corrects)); return toastOnly('Correction saved and locked.'); }
+      if (DY.isLong(d.words)) { DY_AUTO = r.id; return go(`diary/${r.id}/gaps`); }
+      await go('diary/' + r.id); return toastOnly('Saved and locked.'); }
+    await go('diary'); toastOnly(r.refused ? 'It didn\'t save. The reason is at the top, and your words are kept.' : 'Kept on this phone. It sends by itself when you have signal.');
+  }
+
+  // ── the Diary tab: by day, newest first
+  const DYL = { filter: '', q: '', entries: [], more: false, n: 0, seq: 0, busy: false };
+  const DY_FILTERS = [['', 'Everything'], ['calls', 'Calls'], ['in_person', 'In person'], ['to_approve', 'To approve']];
+  async function viewDiary() {
+    header('Diary', '', 0); actions(false);
+    main().innerHTML = `<div class="view-pad dy-pad" id="dyPage"><div class="p-head dy-top"><h1>Diary</h1>${plink('diary/new', '+ New entry', 'btn link')}</div>
+      <label class="sr" for="dyQ">Search words, people or properties</label><input type="search" id="dyQ" data-nodirty autocomplete="off" maxlength="200" placeholder="Search words, people or properties" value="${esc(DYL.q)}">
+      <div class="chip-row ld-tabs dy-tabs" role="group" aria-label="Show">${DY_FILTERS.map(([k, t]) => `<button class="chip" type="button" data-dyf="${k}" aria-pressed="${DYL.filter === k}">${t}</button>`).join('')}</div>
+      <div data-dykept=""></div><div id="dyDrafts"></div><div id="dyList"><div class="loading">Loading...</div></div><div id="dyMore"></div></div>`;
+    $('#dyQ').addEventListener('input', () => { clearTimeout(DYL.t); DYL.t = setTimeout(() => { const q = $('#dyQ'); if (q && CUR === 'diary') { DYL.q = q.value.trim(); dyListLoad(); } }, 350); });
+    $$('[data-dyf]').forEach(b => b.addEventListener('click', () => { DYL.filter = b.dataset.dyf; $$('[data-dyf]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); dyListLoad(); }));
+    dyPaint(); dyDraftsDraw(); top(); await dyListLoad();
+  }
+  async function dyDraftsDraw() {
+    await dyAll(); const box = $('#dyDrafts'); if (!box) return; const L = dyDrafts().filter(d => !(d.replaces && CAP.mem.has(d.replaces)));   // one being put right shows with its entry above
+    box.innerHTML = L.length ? `<section class="card tight" aria-label="Not finished"><h2>Not finished</h2><ul class="dy-rows">${L.map((d, i) => `<li>${d.corrects ? '<strong>Correction</strong>' : d.how ? `<strong>${esc(DY.how(d.how))}</strong>` : '<strong>Note</strong>'}${dyWordsHTML(DY.clean(d.words))}<span class="small">Last typed ${esc(DY.when(d.saved))}${d.photos.length ? ` · ${d.photos.length} photo${d.photos.length === 1 ? '' : 's'}` : ''}</span><div class="toolbar"><button class="btn ghost" type="button" id="dyCarry${i}" data-dycarry="${i}">Carry on</button><button class="btn link" type="button" id="dyBin${i}" data-dybin="${i}">Don't keep</button></div></li>`).join('')}</ul></section>` : '';
+    $$('[data-dycarry]', box).forEach(b => b.addEventListener('click', () => { const d = L[+b.dataset.dycarry]; DY_OPEN = d.origin; portalNav(dyDraftPath(d)); }));
+    $$('[data-dybin]', box).forEach(b => b.addEventListener('click', async () => { const d = L[+b.dataset.dybin]; if (!window.confirm('Don\'t keep this note? Its words are taken off this phone and are not saved anywhere.')) return; while (DY_PREP.has(d.key)) await DY_PREP.get(d.key).done; const at = dyDraftGet(d.origin), x0 = at && at.key === d.key ? at : dyDrafts().find(x => x.key === d.key) || d; dyDraftDrop(x0); await dyAll(); if (!CAP.mem.has(d.key)) for (const x of x0.photos) await dyShotDrop(x.key, 'diary:' + d.key);   // never a photo an entry still waiting to go is holding
+      dyDraftsDraw(); }));
+  }
+  const dyListArgs = x => ({ p: Object.assign({ limit: 40 }, DYL.filter ? { filter: DYL.filter } : {}, DYL.q ? { q: DYL.q } : {}, x) });
+  async function dyListLoad(quiet) {
+    const s = ++DYL.seq, box = $('#dyList'); if (!box) return; if (!quiet) { box.innerHTML = '<div class="loading">Loading...</div>'; $('#dyMore').innerHTML = ''; }
+    const r = await dyAsk('agent_diary_list', dyListArgs(quiet && DYL.entries.length > 40 ? { limit: Math.min(100, DYL.entries.length + 1) } : {})); if (s !== DYL.seq || !$('#dyList')) return;
+    if (r.error || !r.data) { if (quiet) return; DYL.entries = []; box.innerHTML = `<div class="card note tight" id="dyListOff"><p class="small" style="margin:0">${dyOff() || netErr(r.error) ? 'The entries already saved need signal to show. A new one can be written now.' : 'The entries didn\'t load: ' + esc(dySaid(r.error))}</p><div class="toolbar"><button class="btn ghost" type="button" id="dyAgain">Try again</button></div></div>`; $('#dyAgain').addEventListener('click', () => dyListLoad()); return; }
+    DYL.entries = r.data.entries || []; DYL.more = !!r.data.more; DYL.n = +r.data.to_approve || 0; dyListDraw();
+  }
+  async function dyListMore() {
+    if (DYL.busy || !DYL.more || !DYL.entries.length) return; DYL.busy = true; const s = DYL.seq, last = DYL.entries[DYL.entries.length - 1], b = $('#dyOlder'); if (b) b.disabled = true;
+    const r = await dyAsk('agent_diary_list', dyListArgs({ before: { at: last.happened_at, id: last.id } })); DYL.busy = false; if (s !== DYL.seq || !$('#dyList')) return;
+    if (r.error || !r.data) { if (b) { b.disabled = false; atBtn(b, dySaid(r.error), 'err'); } return; }
+    const have = new Set(DYL.entries.map(e => e.id)); DYL.entries = DYL.entries.concat((r.data.entries || []).filter(e => !have.has(e.id))); DYL.more = !!r.data.more; dyListDraw();
+  }
+  function dyListDraw() {
+    const box = $('#dyList'), today = DY.day(Date.now()), days = []; if (!box) return;
+    DYL.entries.forEach(e => { const k = DY.day(e.happened_at), g = days[days.length - 1]; if (g && g.k === k) g.L.push(e); else days.push({ k, L: [e] }); });
+    const ap = $('[data-dyf="to_approve"]'); if (ap) ap.innerHTML = 'To approve' + (DYL.n ? ` <span class="dy-n">${DYL.n}</span>` : '');
+    const row = e => { const meta = [e.day_only ? '' : DY.time(e.happened_at)].concat(dyPlaces(e.tags)).filter(Boolean).join(', '), n = (e.files || []).filter(f => !f.removed).length;
+      return `<li data-dy="${esc(e.id)}">${plink('diary/' + e.id, dyHeadHTML(e, e.tags), 'dy-row')}${dyWordsHTML(e.words)}<span class="small" translate="no">${esc(meta)}${n ? `${meta ? ' · ' : ''}${n} photo${n === 1 ? '' : 's'}` : ''}</span>${e.to_approve ? '<span class="pill lead-pill">Account to approve</span>' : ''}${e.pre_diary ? '<span class="pill">From before the diary</span>' : ''}</li>`; };
+    box.innerHTML = days.length ? days.map(g => `<h2 class="dy-day">${esc(DY.dayHead(g.k, today))}</h2><section class="card tight" aria-label="${esc(DY.dayHead(g.k, today))}"><ul class="dy-rows">${g.L.map(row).join('')}</ul></section>`).join('')
+      : `<div class="card note tight"><p class="small" style="margin:0">${DYL.q ? 'Nothing matches those words.' : DYL.filter === 'to_approve' ? 'No accounts to approve.' : DYL.filter ? 'Nothing here yet.' : 'Nothing in the diary yet. Tap "+ New entry" to write the first.'}</p></div>`;
+    $('#dyMore').innerHTML = DYL.more ? '<div class="toolbar dy-older"><button class="btn ghost" type="button" id="dyOlder">Show older entries</button></div>' : '';
+    const b = $('#dyOlder'); if (b) { b.addEventListener('click', dyListMore); if (window.IntersectionObserver) { const o = new IntersectionObserver(x => { if (x.some(y => y.isIntersecting) && window.scrollY > 0) { o.disconnect(); dyListMore(); } }, { rootMargin: '200px' }); o.observe(b); } }
+  }
+
+  // ── one entry
+  const DY_SAY = {};   // a line to say on an entry when its page opens (why there are no questions, for one)
+  let DY_AUTO = null;  // the entry whose questions opened by themselves (40 words or more)
+  // an entry for a page; null when it isn't there or there is no signal (the page then says so itself)
+  async function dyEntry(id, here) {
+    const r = await dyAsk('agent_diary_get', { p_id: id }); if (CUR !== here) return null;
+    if (r.data && okId(r.data.id)) return r.data;
+    if (r.error && /entry not found|invalid input syntax/i.test(r.error.message || '')) { viewPortalMissing(); return null; }
+    main().innerHTML = `<div class="view-pad dy-pad" id="dyNoGo"><h1>Diary entry</h1><div class="card note tight"><p class="small" style="margin:0">${esc(dySaid(r.error))}</p><div class="toolbar"><button class="btn primary" type="button" id="dyAgain">Try again</button>${plink('diary/new', 'Write a note', 'btn ghost')}</div></div></div>`;
+    $('#dyAgain').addEventListener('click', () => portalOpen(here)); top(); return null;
+  }
+  const dyTagHTML = t => { const n = `<span translate="no">${esc(dyLbl(t))}</span>`, to = { person: 'people/', property: 'properties/', lead: 'leads/' }[t.kind]; return t.removed || !okId(t.id) ? `${n} <span class="small">(file removed)</span>` : to ? plink(to + t.id, n) : n; };
+  // an area report marked sent files itself (086): those words are the portal's, not his
+  const dyWhose = e => e.source === 'area_report' ? 'Filed for you by the portal' : 'Your words';
+  const dySaidHTML = (title, words) => `<div class="dy-said"><span class="k">${title}</span><div class="dy-full" translate="no">${words ? esc(words) : '<span class="small">No words were written.</span>'}</div></div>`;
+  const dyApproved = e => (e.versions || []).find(v => v.approved_at) || null;
+  async function viewDiaryEntry(id, stay) {
+    const here = 'diary/' + id; header('Diary', '', 0); actions(false); if (!stay) main().innerHTML = '<div class="loading">Loading...</div>';
+    const e = await dyEntry(id, here); if (!e) return;
+    const T = e.tags || [], people = T.filter(t => t.kind === 'person'), rest = T.filter(t => t.kind !== 'person'), h = DY.head(e, people.length ? '\u0001' : ''), phone = DY.phoneSaved(e), late = DY.late(e.days_late), v = (e.versions || [])[0], ap = dyApproved(e);
+    const pj = people.map(dyTagHTML), who = pj.length < 2 ? pj.join('') : pj.slice(0, -1).join(', ') + ' and ' + pj[pj.length - 1], ans = (e.answers || []).filter(a => a.answer), skip = (e.answers || []).length - ans.length, say = DY_SAY[id]; delete DY_SAY[id];
+    main().innerHTML = `<div class="view-pad dy-pad" id="dyEntry" data-nodirty><div class="p-head dy-top"><h1>Diary entry</h1><span class="pill">Locked</span></div>
+      ${say ? `<div class="card note tight" id="dySayBox" role="status"><p class="small" style="margin:0">${esc(say)}</p></div>` : ''}
+      <section class="card tight dy-card"><p class="dy-h"><strong>${esc(h.how)}</strong>${h.rest ? h.rest.split('\u0001').map(esc).join(who) : ''}</p>
+        ${rest.length ? `<p class="small dy-places">${rest.map(dyTagHTML).join(' · ')}</p>` : ''}
+        ${e.corrects ? `<p class="small">This corrects an earlier entry. ${plink('diary/' + e.corrects, 'Open the first entry')}</p>` : ''}
+        ${dySaidHTML(dyWhose(e), e.words)}
+        <dl class="dy-facts"><dt>Happened</dt><dd>${esc(DY.happened(e))}</dd><dt>Recorded</dt><dd>${esc(DY.when(e.recorded_at))}</dd>${phone ? `<dt>Saved on your phone</dt><dd>${esc(phone)}</dd>` : ''}${e.step ? `<dt>Next step</dt><dd><span translate="no">${esc(e.step.title)}</span>, ${esc(DY.dayText(e.step.due_on))}${e.step.done_at ? ' <span class="pill okp">Done</span>' : e.step.changed ? ' <span class="small">(the reminder has changed since)</span>' : ''}</dd>` : ''}</dl>${e.clock_off ? `<p class="small" id="dyClock">${esc(DY.clockOff(e.clock_off))}</p>` : ''}
+        ${late ? `<span class="pill lead-pill">${esc(late)}</span>` : ''}${e.pre_diary ? '<span class="pill">From before the diary</span>' : ''}
+        ${(e.files || []).length ? '<ul class="dy-shots" id="dyFiles"></ul>' : ''}</section>
+      ${(e.corrections || []).map(c => `<section class="card tight dy-corr" data-dycorr="${esc(c.id)}"><strong>Correction added ${esc(DY.when(c.recorded_at))}</strong><div class="dy-full" translate="no">${esc(c.words)}</div></section>`).join('')}
+      <div data-dykept="corrects:${esc(id)}"></div>
+      ${(e.answers || []).length ? `<section class="card tight" id="dyAns"><h2>Your answers</h2>${ans.map(a => `<div class="dy-qa"><span class="small">${esc(a.question)}</span><div class="dy-full" translate="no">${esc(a.answer)}</div></div>`).join('')}${skip ? `<p class="small">${skip} question${skip === 1 ? '' : 's'} skipped.</p>` : ''}</section>` : ''}
+      ${v ? `<section class="card tight" id="dyAccCard"><div class="p-head"><h2>Account</h2><span class="pill ${v.approved_at ? 'okp' : 'lead-pill'}">${v.approved_at ? 'Approved' : 'Not approved'}</span></div>${!v.approved_at && ap ? '<p class="small">An earlier version is approved.</p>' : ''}${e.approved_stale ? '<p class="small" id="dyApStale">You have added to this entry since the account was approved.</p>' : ''}<div class="toolbar">${plink(`diary/${id}/account`, v.approved_at ? 'Open the account' : 'Check this account', 'btn ' + (v.approved_at ? 'ghost' : 'primary'))}</div></section>` : ''}
+      <div class="dy-two">${plink('diary/new?corrects=' + (e.corrects || id), 'Add a correction', 'btn ghost')}${plink(`diary/${id}/tags`, 'Fix the tags', 'btn ghost')}</div>
+      ${e.words && !e.corrects && e.source !== 'area_report' ? `<div class="toolbar">${plink(`diary/${id}/gaps`, 'Fill the gaps', 'btn link')}${v ? '' : '<button class="btn link" type="button" id="dyWrite" data-busy="Writing it up...">Write it up</button>'}</div>` : ''}
+      ${dyPersonalHTML(e)}
+      ${(e.tag_changes || []).length ? `<p class="small" id="dyTagLog">Tags fixed. ${esc(e.tag_changes.map(x => `Until ${DY.when(x.at)}: ${(x.before || []).map(t => t.label).filter(Boolean).join(', ') || 'none'}`).join('. '))}. The words never change.</p>` : ''}</div>`;
+    $$(`[data-plink="diary/new?corrects=${e.corrects || id}"]`).forEach(a => a.addEventListener('click', () => { if (!e.corrects) DY_SEED = { origin: 'corrects:' + id, tags: [], entry: e }; }));
+    const w = $('#dyWrite'); if (w) w.addEventListener('click', () => dyWriteUp(w, id));
+    dyFilesDraw(e); dyPersonalWire(e, () => viewDiaryEntry(id, true)); dyPaint(); if (!stay) top();
+  }
+  // its photos: filed ones, and any still on this phone (with Try again when one was refused)
+  async function dyFilesDraw(e) {
+    const box = $('#dyFiles'); if (!box) return; for (const f of e.files || []) if (!f.id) await dyShot(f.key); if (!box.isConnected) return;
+    box.innerHTML = (e.files || []).map((f, i) => { const it = RQ.items.get(f.key), th = it ? rqThumb(it) : '';
+      if (f.id) return f.removed ? '<li><span class="small">Photo removed</span></li>' : `<li><button type="button" class="dy-ph" data-dyphoto="${i}" aria-label="Open photo ${i + 1}"><img alt="" ${f.thumb_path ? `data-th="${esc(f.thumb_path)}" data-bk="${RBUCKET}"` : ''}></button></li>`;
+      return `<li>${th ? `<img src="${esc(th)}" alt="Photo ${i + 1}">` : ''}<span class="small${it && it.error ? ' rq-err' : ''}">${it ? esc(it.error || (it.state === 'uploading' ? 'Uploading' : it.state === 'saved' ? 'Saved' : 'On this phone, not sent yet')) : 'Still to come from the phone it was taken on'}</span>${it && (it.state === 'failed' || it.error) ? `<button class="btn link" type="button" data-rq-retry="${esc(f.key)}">Try again</button>` : ''}</li>`; }).join('');
+    $$('[data-dyphoto]', box).forEach(b => b.addEventListener('click', () => repoOpen({ bucket: RBUCKET, path: e.files[+b.dataset.dyphoto].path })));
+    repoThumbs();
+  }
+  // what he types on an entry's own pages is kept on the phone as he goes; where the browser won't keep it, in this page's memory, and it says so
+  const DY_BOX = new Map(), dyGot = k => DY_BOX.get(k) || dyLS.get(k), dyLet = k => { dyLS.del(k); DY_BOX.delete(k); };
+  const dyHold = (k, v) => { if (dyLS.put(k, v)) return DY_BOX.delete(k); if (!DY_BOX.size) toastOnly('This browser can\'t keep what you type here, so save it before you close the page.'); DY_BOX.set(k, v); };
+  // ── personal: kept apart. Shown only on the entry's own pages, folded; never in a list, a search or the account, and never read by the AI
+  const dyPersK = id => `mreDiaryPers:${capMe()}:${id}`;
+  function dyPersonalHTML(e) {
+    const L = e.personal || [], dr = dyGot(dyPersK(e.id)) || {};
+    return `<details class="card tight dy-pers" id="dyPers"${dr.body ? ' open' : ''}><summary>Personal, kept apart${L.length ? ` <span class="small">${L.length}</span>` : ''}</summary><p class="small">Family, health, money worries. Only here: never in the account, the list or the search.</p>
+      ${L.map(p => `<div class="dy-qa"><div class="dy-full" translate="no">${esc(p.body)}</div><span class="small">${esc(DY.when(p.at))}</span></div>`).join('')}
+      <label class="f" for="dyPersT">Add a personal note</label><textarea id="dyPersT" rows="3">${esc(dr.body || '')}</textarea><div class="toolbar"><button class="btn ghost" type="button" id="dyPersGo">Keep it apart</button></div></details>`;
+  }
+  function dyPersonalWire(e, redraw) {
+    const t = $('#dyPersT'), b = $('#dyPersGo'), k = dyPersK(e.id); if (!t) return; let dr = dyGot(k) || { key: crypto.randomUUID(), body: '' };
+    t.addEventListener('input', () => { dr.body = t.value; if (DY.clean(dr.body)) dyHold(k, dr); else dyLet(k); });
+    b.addEventListener('click', async () => {
+      const w = DY.clean(t.value); if (!w) return atBtn(b, 'Write a few words first.', 'err'); if (DY.len(w) > 10000) return atBtn(b, 'That is too long (10,000 characters at most).', 'err');
+      b.disabled = true; atBtn(b, 'Saving...', 'busy'); let r;
+      for (let i = 0; i < 2; i++) { r = await dyAsk('agent_diary_personal', { p_id: e.id, p_key: dr.key, p_body: w }); if (r.error || (r.data.personal || []).some(p => p.body === w)) break; dr.key = crypto.randomUUID(); dyHold(k, dr); }   // that key was used for other words, whose answer never came back
+      b.disabled = false; if (r.error) return atBtn(b, dySaid(r.error) + ' Your words are still here.', 'err');
+      dyLet(k); await redraw(); const p = $('#dyPers'); if (p) p.open = true; toastOnly('Kept apart.');
+    });
+  }
+  // ── Fix the tags: the words never change; what the tags were is kept
+  async function viewDiaryTags(id) {
+    const here = `diary/${id}/tags`; header('Diary', '', 0); actions(false); main().innerHTML = '<div class="loading">Loading...</div>';
+    const e = await dyEntry(id, here); if (!e) return; const gone = (e.tags || []).filter(t => !okId(t.id)), d = { words: e.words, tags: (e.tags || []).filter(t => okId(t.id)).map(t => ({ kind: t.kind, id: t.id, label: t.label, sub: t.removed ? 'File removed' : '', on: true })) };
+    main().innerHTML = `<div class="view-pad dy-pad" id="dyTags" data-nodirty><div class="p-head dy-top"><h1>Fix the tags</h1><button class="btn link" type="button" id="dyBack">Back</button></div><p class="small">Who and where can be put right. The words never change.</p><div id="dyPick"></div>
+      ${gone.length ? `<p class="small">${gone.map(dyTagHTML).join(', ')} stays: it is part of the history.</p>` : ''}<button class="btn primary dy-go" type="button" id="dyTagSave">Save the tags</button></div>`;
+    dyPicker($('#dyPick'), d, () => { }); $('#dyBack').addEventListener('click', () => portalNav('diary/' + id));
+    const b = $('#dyTagSave'); b.addEventListener('click', async () => { b.disabled = true; atBtn(b, 'Saving...', 'busy');
+      const r = await dyAsk('agent_diary_tags', { p_id: id, p_tags: d.tags.filter(t => t.on).map(t => ({ kind: t.kind, id: t.id })) }); b.disabled = false;
+      if (r.error) return atBtn(b, dySaid(r.error), 'err'); await portalNav('diary/' + id); toastOnly('Tags saved.'); });
+    top();
+  }
+  // ── A few gaps: questions about what he didn't cover. Every one can be skipped, and his answers are his own words
+  const dyGapK = id => `mreDiaryGaps:${capMe()}:${id}`;
+  async function dyAI(mode, id) { let r; try { r = await sb.functions.invoke('doc-prefill', { body: { mode, entry_id: id } }); } catch (x) { r = { error: x }; } const o = await fnJson(r.data, r.error); return o && typeof o === 'object' ? o : { ok: false, message: netErr(r.error) || !r.error ? 'The AI needs signal. Your words are safe. Try again when you have it.' : 'The AI didn\'t answer this time. Your words are safe. Try again in a minute.' }; }
+  async function viewDiaryGaps(id) {
+    const here = `diary/${id}/gaps`, auto = DY_AUTO === id; DY_AUTO = null; header('Diary', '', 0); actions(false);
+    main().innerHTML = `<div class="view-pad dy-pad" id="dyGapWait"><h1>A few gaps</h1><p class="small" role="status">Your words are saved and locked. Reading them for anything not covered...</p><div class="toolbar"><button class="btn ghost" type="button" id="dyGapOut">Leave it there</button></div></div>`;
+    const out = m => { if (m) DY_SAY[id] = m; try { history.replaceState({ portal: 'diary/' + id }, '', PORTAL_BASE + 'diary/' + id); } catch (_) { } return portalOpen('diary/' + id); };
+    $('#dyGapOut').addEventListener('click', () => out(auto ? 'Saved and locked.' : ''));
+    const k = dyGapK(id); let g = dyGot(k);
+    if (!g || !Array.isArray(g.items) || !g.items.length) {
+      const r = await dyAI('diary_questions', id); if (CUR !== here || !$('#dyGapWait')) return;
+      const qs = (r.ok && Array.isArray(r.questions) ? r.questions : []).map(q => String((q && q.question) || q || '').trim()).filter(q => q && DY.len(q) <= 400).slice(0, 20);
+      if (!qs.length) return out(r.ok ? (auto ? 'Saved and locked. ' : '') + 'Nothing stood out as missing.' : (auto ? 'Saved and locked. ' : '') + (r.message || r.error || 'The AI didn\'t answer this time. Your words are safe.'));
+      g = { batch: crypto.randomUUID(), items: qs.map(q => ({ q, a: '', skip: false })) };
+    }
+    const keep = () => dyHold(k, g);
+    const draw = () => {
+      main().innerHTML = `<div class="view-pad dy-pad" id="dyGaps" data-nodirty><div class="p-head dy-top"><h1>A few gaps</h1><button class="btn link" type="button" id="dySkipAll">Skip all</button></div><p>Your words are saved and locked. These weren't covered:</p>
+        ${g.items.map((x, i) => `<section class="card tight dy-gap" data-dygap="${i}"><label class="f" for="dyA${i}">${esc(x.q)}</label>${x.skip ? `<p class="small">Skipped. <button class="btn link" type="button" data-dyunskip="${i}">Answer it</button></p>` : `<textarea id="dyA${i}" rows="2" autocapitalize="sentences" placeholder="Type or talk">${esc(x.a)}</textarea><button class="btn link" type="button" data-dyskip="${i}">Skip this one</button>`}</section>`).join('')}
+        <p class="small">Answers are saved in your words.</p><button class="btn primary dy-go" type="button" id="dyDone">Done</button></div>`;
+      $$('textarea', main()).forEach(t => t.addEventListener('input', () => { g.items[+t.id.slice(3)].a = t.value; keep(); }));
+      $$('[data-dyskip]').forEach(b => b.addEventListener('click', () => { g.items[+b.dataset.dyskip].skip = true; keep(); draw(); const u = $(`[data-dyunskip="${b.dataset.dyskip}"]`); if (u) u.focus(); }));
+      $$('[data-dyunskip]').forEach(b => b.addEventListener('click', () => { g.items[+b.dataset.dyunskip].skip = false; keep(); draw(); const u = $('#dyA' + b.dataset.dyunskip); if (u) u.focus(); }));
+      const send = async (b, all) => {
+        const val = x => all || x.skip ? '' : DY.clean(x.a), long = g.items.find(x => DY.len(val(x)) > 5000); if (long) return atBtn(b, 'One answer is too long (5,000 characters at most).', 'err');
+        b.disabled = true; atBtn(b, 'Saving...', 'busy'); let items = g.items.map(x => ({ question: x.q, answer: val(x) })), r;
+        for (let i = 0; i < 2 && items.length; i++) { r = await dyAsk('agent_diary_answer', { p_id: id, p_batch: g.batch, p_items: items }); if (r.error) break;
+          items = items.filter(x => x.answer && !(r.data.answers || []).some(a => a.question === x.question && a.answer === x.answer)); if (items.length) { g.batch = crypto.randomUUID(); keep(); } }   // sent once already, then added to: only what is missing goes again
+        b.disabled = false; if (r.error) return atBtn(b, dySaid(r.error) + ' Your answers are still here.', 'err');
+        dyLet(k); out(all || g.items.every(x => !val(x)) ? 'Skipped. Your words stand as they are.' : 'Your answers are saved in your words.');
+      };
+      $('#dyDone').addEventListener('click', ev => send(ev.currentTarget));
+      $('#dySkipAll').addEventListener('click', ev => { if (g.items.some(x => DY.clean(x.a)) && !window.confirm('Skip them all? What you typed on this page isn\'t kept.')) return; send(ev.currentTarget, true); });
+    };
+    draw(); top();
+  }
+  // ── the account: his words, tidied. It counts only once he approves it
+  const dyAccK = id => `mreDiaryAcc:${capMe()}:${id}`;
+  async function dyWriteUp(b, id) {
+    b.disabled = true; atBtn(b, 'Writing it up. It can take half a minute...', 'busy'); const at = CUR, r = await dyAI('diary_account', id); b.disabled = false; if (CUR !== at) return;
+    if (!r.ok) return atBtn(b, r.message || r.error || 'The AI didn\'t answer this time. Your words are safe. Try again in a minute.', 'err');
+    if (CUR === `diary/${id}/account`) return viewDiaryAccount(id); return portalNav(`diary/${id}/account`);
+  }
+  const dyGapText = g => { const t = String((g && (g.text || g.what)) || g || '').trim().replace(/\.$/, ''); return /\bnot (recorded|noted|mentioned|said|covered)\b/i.test(t) ? t : 'Not recorded: ' + t; };
+  const dyBy = v => v.made_by === 'tim' ? 'Your own version' : 'Tidied from your words only';
+  async function viewDiaryAccount(id, edit) {
+    const here = `diary/${id}/account`; header('Diary', '', 0); actions(false); if (!edit) main().innerHTML = '<div class="loading">Loading...</div>';
+    const e = await dyEntry(id, here); if (!e) return; const V = e.versions || [], v = V[0], k = dyAccK(id); let dr = dyGot(k); if (dr && !DY.clean(dr.body)) dr = null;
+    const ans = (e.answers || []).filter(a => a.answer), open = !!v && (edit || !!dr), moved = open && dr && dr.from !== v.id;
+    main().innerHTML = `<div class="view-pad dy-pad" id="dyAcc" data-nodirty><div class="p-head dy-top"><h1>${v && v.approved_at ? 'The account' : 'Check this account'}</h1>${v ? `<span class="pill ${v.approved_at ? 'okp' : 'lead-pill'}">${v.approved_at ? 'Approved' : 'Not approved'}</span>` : ''}</div>
+      ${v ? `${v.stale ? `<div class="card warnc tight" id="dyStale"><p class="small" style="margin:0">${v.approved_at ? 'You have added to this entry since you approved this.' : 'You have added to this entry since this was written, so it can\'t be approved as it is.'} Write it up again, edit it, or if it still stands, say so.</p><div class="toolbar"><button class="btn ghost" type="button" id="dyStands">It still stands</button></div></div>` : ''}
+      ${open ? `<section class="card tight" id="dyEditBox">${moved ? '<p class="small" id="dyMoved">There is a newer version than the one you were editing. Yours is still here, and the newer one is below.</p>' : ''}<label class="f" for="dyBody">Your version</label><textarea id="dyBody" rows="10">${esc(dr ? dr.body : v.body)}</textarea><div class="toolbar"><button class="btn primary" type="button" id="dyEditSave">Save my version</button><button class="btn link" type="button" id="dyEditNo">Leave it as it was</button></div></section>` : ''}
+      ${!open || moved ? `<section class="card tight" id="dyBodyBox"><p class="small">${dyBy(v)}</p><div class="dy-full" translate="no">${esc(v.body)}</div>${(v.gaps || []).map(g => `<span class="pill lead-pill dy-gappill">${esc(dyGapText(g))}</span>`).join('')}</section>` : ''}
+      ${(v.flags || []).length ? `<section class="card warnc tight" id="dyFlags"><h2>Check against your words</h2><ul>${v.flags.map(f => `<li>${esc(String((f && f.text) || f || ''))}</li>`).join('')}</ul></section>` : ''}` : '<div class="card note tight"><p class="small" style="margin:0">Nothing written up yet. The AI tidies your own words and adds nothing. It counts only once you approve it.</p></div>'}
+      ${v && !v.approved_at ? '<p class="small" id="dyReadBoth">Read it beside your words before you approve it. The AI can muddle who said what, and not every slip can be spotted for you.</p>' : ''}
+      ${dySaidHTML(dyWhose(e) + ', locked', e.words)}
+      ${ans.map(a => dySaidHTML(esc(a.question), a.answer)).join('')}${(e.corrections || []).map(c => dySaidHTML('Correction added ' + esc(DY.when(c.recorded_at)), c.words)).join('')}
+      ${open ? '' : `<div class="dy-two">${v ? '<button class="btn ghost" type="button" id="dyEdit">Edit</button>' : ''}${!v || v.stale ? `<button class="btn primary" type="button" id="dyWrite" data-busy="Writing it up...">${v ? 'Write it up again' : 'Write it up'}</button>` : v.approved_at ? '' : '<button class="btn primary" type="button" id="dyApprove">Approve</button>'}</div>`}
+      ${v && !v.stale && !open ? '<div class="toolbar"><button class="btn link" type="button" id="dyWrite" data-busy="Writing it up...">Write it up again</button></div>' : ''}
+      ${dyPersonalHTML(e).replace('Only here: never in the account, the list or the search.', 'Not mentioned in the account above.')}
+      ${V.length > 1 ? `<details class="card tight" id="dyOld"><summary>Earlier versions <span class="small">${V.length - 1}</span></summary>${V.slice(1).map(x => `<div class="dy-qa"><span class="small">Version ${esc(x.version)}, ${x.made_by === 'tim' ? 'yours' : 'the AI\'s'}, ${esc(DY.when(x.made_at))}${x.approved_at ? ', approved ' + esc(DY.when(x.approved_at)) : ', not approved'}</span><div class="dy-full" translate="no">${esc(x.body)}</div></div>`).join('')}</details>` : ''}</div>`;
+    const w = $('#dyWrite'); if (w) w.addEventListener('click', () => dyWriteUp(w, id));
+    const ed = $('#dyEdit'); if (ed) ed.addEventListener('click', async () => { await viewDiaryAccount(id, true); const t = $('#dyBody'); if (t) t.focus(); });
+    // what the entry held when he began this version: words that come in while he writes leave it out of date, never looking covered
+    const basis = () => dr && dr.from === v.id && dr.basis || e.basis, stands = $('#dyStands');
+    if (stands) stands.addEventListener('click', async () => { stands.disabled = true; atBtn(stands, 'Saving...', 'busy'); const r = await dyAsk('agent_diary_account_edit', { p_id: id, p_from: v.id, p_body: v.body, p_basis: e.basis }); stands.disabled = false;
+      if (r.error) return atBtn(stands, dySaid(r.error), 'err'); await viewDiaryAccount(id); toastOnly('Kept as it was. Approve it when you are ready.'); });
+    const t = $('#dyBody'); if (t) { const was = v.body; t.addEventListener('input', () => { if (t.value === was) dyLet(k); else dyHold(k, { from: v.id, basis: basis(), body: t.value }); });
+      $('#dyEditNo').addEventListener('click', () => { if (t.value !== was && !window.confirm('Leave it as it was? What you changed isn\'t kept.')) return; dyLet(k); viewDiaryAccount(id); });
+      $('#dyEditSave').addEventListener('click', async ev => { const b = ev.currentTarget, x = DY.clean(t.value); if (!x) return atBtn(b, 'Write a few words first.', 'err'); if (DY.len(x) > DY.MAX) return atBtn(b, 'That is too long (20,000 characters at most).', 'err');
+        if (x.replace(/^[ \n\t]+|[ \n\t]+$/g, '') === v.body) return atBtn(b, 'Nothing has changed yet.', 'err');
+        b.disabled = true; atBtn(b, 'Saving...', 'busy'); const r = await dyAsk('agent_diary_account_edit', { p_id: id, p_from: v.id, p_body: x, p_basis: basis() }); b.disabled = false;
+        if (r.error && /newer version/i.test(r.error.message || '')) { dyHold(k, { from: v.id, basis: basis(), body: t.value }); return viewDiaryAccount(id, true); }
+        if (r.error) return atBtn(b, dySaid(r.error) + ' Your version is still here.', 'err'); dyLet(k); await viewDiaryAccount(id); toastOnly('Your version is saved. Approve it when it is right.'); }); }
+    const a = $('#dyApprove'); if (a) a.addEventListener('click', async () => { a.disabled = true; atBtn(a, 'Approving...', 'busy'); const r = await dyAsk('agent_diary_account_approve', { p_account: v.id }); a.disabled = false;
+      if (r.error) { if (/newer version|added to this entry/i.test(r.error.message || '')) { await viewDiaryAccount(id); toastOnly(r.error.message + '.'); return; } return atBtn(a, dySaid(r.error), 'err'); } await viewDiaryAccount(id); toastOnly('Approved.'); });
+    dyPersonalWire(e, () => viewDiaryAccount(id)); if (!edit) top();
+  }
+
+  // ── the Diary on a person's, a lead's and a property's page, where Touches were. One read for each (agent_diary_list), so nothing shows twice
+  const DYB = { key: null, o: null };
+  async function dyRead(filters) {
+    const rs = await Promise.all(filters.map(f => dyAsk('agent_diary_list', { p: Object.assign({ limit: 100 }, f) }))), M = new Map();
+    rs.forEach(r => ((r.data || {}).entries || []).forEach(e => M.set(e.id, e)));
+    return { err: (rs.find(r => r.error) || {}).error || null, more: rs.some(r => r.data && r.data.more), entries: [...M.values()].sort((a, b) => Date.parse(b.happened_at) - Date.parse(a.happened_at) || (a.id < b.id ? 1 : -1)) };
+  }
+  // o: { key 'person:<id>', filters, visits, vo (leadTouchesHTML's options), all (every name shown: a lead page) }
+  function dyListHTML(o) {
+    const D = o.res || { entries: [] }, me = o.key.slice(o.key.indexOf(':') + 1);
+    const line = e => { const T = (e.tags || []).filter(t => t.id !== me && !(o.known || []).includes(t.id)),   // known: what the page is about already says
+       h = o.all ? dyHeadHTML(e, T) : `<strong>${esc(e.corrects ? 'Correction' : DY.how(e.channel))}</strong>`, others = o.all ? [] : T.filter(t => t.kind === 'person').map(dyLbl), pl = dyPlaces(T);
+      return `<li data-dy="${esc(e.id)}">${plink('diary/' + e.id, h, 'dy-row')}<span class="small">, ${esc(o.known ? DY.dayText(DY.day(e.happened_at)) : DY.happened(e))}${others.length ? `, with <span translate="no">${esc(joinNames(others))}</span>` : ''}</span>${dyWordsHTML(e.words)}${pl.length ? `<span class="small" translate="no">${esc(pl.join(', '))}</span>` : ''}${e.to_approve ? '<span class="pill lead-pill">Account to approve</span>' : e.approved_at ? e.approved_stale ? '<span class="pill lead-pill">Account approved, added to since</span>' : '<span class="pill okp">Account approved</span>' : ''}${e.pre_diary ? '<span class="pill">From before the diary</span>' : ''}</li>`; };
+    const fail = !D.err ? '' : `<p class="small" data-dyfail>${netErr(D.err) ? 'The diary needs signal to show.' : 'The diary didn\'t load.'} <button class="btn link" type="button" data-dyreload>Try again</button></p>`;
+    if (!o.res) return '<p class="small" role="status">Loading...</p>'; if (fail && !D.entries.length && !(o.visits || []).length) return fail;
+    return fail + leadTouchesHTML(D.entries.map(e => ({ at: e.happened_at, h: line(e) })), o.visits || [], o.vo) + (D.more ? `<p class="small"><button class="btn link" type="button" data-dyolder>Older entries are in the Diary</button></p>` : '');
+  }
+  function dyBlockDraw() { const el = $('[data-dyblock]'), o = DYB.o; if (!el || !o || el.dataset.dyblock !== o.key) return; el.innerHTML = dyListHTML(o); if (o.drawn) o.drawn(o.res);
+    $$('[data-dyreload]', el).forEach(b => b.addEventListener('click', dyBlockLoad)); $$('[data-dyolder]', el).forEach(b => b.addEventListener('click', () => { DYL.filter = ''; DYL.q = o.label || ''; portalNav('diary'); })); }
+  async function dyBlockLoad() { const o = DYB.o; if (!o) return; const r = await dyRead(o.filters); if (DYB.o !== o) return; o.res = r; dyBlockDraw(); }
+  function dyBlockSet(o) { DYB.o = o; DYB.key = o.key; dyBlockDraw(); dyPaint(); }
+  // the one-tap chips. Each is an entry with no words needed; it is kept on the phone first, so a tap works with no signal
+  const DY_TAPS = [['call', 'Call'], ['letter', 'Letter'], ['door_knock', 'Door knock'], ['sms', 'Text']];
+  const dyTapsHTML = () => `<div class="chip-row ld-touch dy-taps">${DY_TAPS.map(([k, t]) => `<button class="chip" type="button" data-dytap="${k}">${t}</button>`).join('')}<button class="chip dy-write" type="button" data-dynote>Write a note</button></div>`;
+  const DY_TAPPED = new Map();
+  // ctx { source, tags, words, clear(), sent(name) }
+  async function dyTap(b, ch, ctx) {
+    const k = CUR + '|' + ch, now = Date.now(); if (now - (DY_TAPPED.get(k) || 0) < 2000) return; const w = DY.clean(ctx.words || ''), nm = b.textContent.trim();
+    if (!w && ['note', 'other'].includes(ch)) return atBtn(b, 'Write a few words first.', 'err'); if (DY.len(w) > DY.MAX) return atBtn(b, 'That is too long for one entry.', 'err');
+    DY_TAPPED.set(k, now); b.disabled = true; atBtn(b, 'Logging...', 'busy'); const at = new Date(now).toISOString(), here = CUR;
+    const c = await dyQueue({ client_key: crypto.randomUUID(), channel: ch, words: w, source: ctx.source, at, at_clock: true, phone_at: at, tags: ctx.tags.map(t => ({ kind: t.kind, id: t.id, label: t.label || '' })), files: [] }, ctx.tags, []);
+    if (!c.memOnly && ctx.clear) ctx.clear();
+    const r = await dySendNow(c); if (c.memOnly && !r.id) CAP.mem.delete(c.key); else if (c.memOnly && ctx.clear) ctx.clear();
+    DY_TAPPED.set(k, Date.now()); if (CUR !== here) return; b.disabled = false;
+    if (r.id) { atBtn(b, nm + ' logged.', 'ok'); return ctx.sent(nm + ' logged.'); }
+    if (c.memOnly) return atBtn(b, (r.refused || 'Not logged. This browser can\'t keep it without signal.') + ' Try again when you have signal.', 'err');
+    atBtn(b, r.refused ? 'It didn\'t save. The reason is with it below.' : 'Kept on this phone. It sends by itself when you have signal.', r.refused ? 'err' : 'ok');
+  }
+  // "Write a note" from a page: who or where he came from is ticked already
+  function dyNoteFrom(kind, id, tags, words) { DY_SEED = { origin: `${kind}:${id}`, tags, words }; const s = DY_SEED; Promise.resolve(portalNav(`diary/new?${kind}=${id}`)).then(() => { if (DY_SEED === s) DY_SEED = null; }); }   // he may choose to stay: then it is not kept for later
+  function dyPageWire(kind, id, tags, redraw) {
+    $$('[data-dytap]').forEach(b => b.addEventListener('click', () => dyTap(b, b.dataset.dytap, { source: kind, tags, words: '', sent: redraw })));
+    $$('[data-dynote]').forEach(b => b.addEventListener('click', () => dyNoteFrom(kind, id, tags)));
+  }
+  // a page that couldn't reach his records still lets him write: who or where, from its address
+  const dyCtx = path => { const m = /^(people|properties|leads)\/([A-Za-z0-9_-]{1,64})(?:\/|$)/.exec(path || ''); return m && m[2] !== 'new' ? `?${{ people: 'person', properties: 'property', leads: 'lead' }[m[1]]}=${m[2]}` : ''; };
+  function dyMissing() { const m = $('#pMissing'); if (!m || m.querySelector('[data-dymiss]') || navigator.onLine !== false && !OFF.on) return; m.insertAdjacentHTML('beforeend', `<p class="small" data-dymiss>You can still write a note. It waits on this phone and sends when the signal returns.</p><div class="toolbar">${plink('diary/new' + dyCtx(CUR), 'Write a note', 'btn ghost')}</div>`); }
+  // Home's Needs you: accounts to approve (one line), the diary's next steps due today or earlier, and an entry that didn't save
+  async function dyNeeds() {
+    const [a, s] = await Promise.all([dyAsk('agent_diary_list', { p: { limit: 1, filter: 'to_approve' } }), dyAsk('agent_diary_steps')]), out = [], n = +((a.data || {}).to_approve) || 0, today = DY.day(Date.now());
+    if (n) out.push({ what: n === 1 ? '1 diary account to approve' : `${n} diary accounts to approve`, where: '', sub: 'Tidied from your words. Nothing counts until you approve it', go: () => { DYL.filter = 'to_approve'; DYL.q = ''; portalNav('diary'); } });
+    (Array.isArray(s.data) ? s.data : []).filter(x => DY.day(x.due_at) <= today).forEach(x => out.push({ what: x.title, where: (x.tags || []).map(dyLbl).join(', '), sub: 'Diary, ' + (DY.day(x.due_at) < today ? 'was due ' : 'due ') + shortDay(x.due_at), diaryStep: x.id,
+      go: () => portalNav('diary/' + x.entry_id), done: async () => { await must(sb.rpc('agent_diary_step_done', { p_task: x.id })); } }));
+    return out;
+  }
 
   // the property half of the profile page (written so the property file can adopt it): the address, the property profile, public records
   // (the lookup runs by itself and its values land on the profile as council values; Tim's ticking is unchanged), past sales from the
@@ -26420,8 +27309,6 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return `<h3>People around them</h3>${(c.around || []).length ? `<ul class="needs" id="ppAround">${c.around.map(r => `<li data-around="${esc(r.id)}"><div class="what">${plink('people/' + r.other_id, `<strong translate="no">${esc(r.other_name || 'Someone')}</strong>`)}<span class="small">${esc(lbl(LEAD_AROUND, r.as))}${r.from_me ? '' : ' (of theirs)'}</span></div><span class="needbtns"><button class="btn link ld-rm" type="button" data-arrm="${esc(r.id)}">Remove</button></span></li>`).join('')}</ul>` : '<p class="small" id="ppAroundNone">None recorded yet.</p>'}
       <div class="small pp-argo"><button class="btn link" type="button" id="ppArGo" aria-expanded="false" aria-controls="ppArBox">+ Add someone around them</button></div>
       <div class="pf-edit pp-ar" id="ppArBox" hidden></div>
-      <h3>Touches${(c.apVisits || []).length ? ' and appraisal visits' : ''}</h3>${leadTouchesHTML(c.touches || [], c.apVisits || [], { addr: true })}
-      ${(c.goals || []).length > 1 && (c.touches || []).length ? `<p class="small pp-goalnote">Each touch is logged once and shows on all ${c.goals.length} goals.</p>` : ''}
       ${!('goals' in c) && (c.leads || []).length ? `<h3>Leads</h3><ul class="needs">${c.leads.map(l => `<li><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(l.place || (l.kind === 'buyer' ? 'Buyer' : 'Place not noted'))}</strong>`)}<span class="small">${l.became_file_at ? 'Now a property file' : l.status === 'closed' ? 'Closed' : l.connected_at ? 'Connected' : 'Open'}</span></div></li>`).join('')}</ul>` : ''}
       ${ppChangesHTML(c)}`;
   }
@@ -26447,12 +27334,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // theirs (o.who: their name, always on a lead page, so a co-owner's or a former owner's visit never reads as the lead's own person;
   // o.addr: the address, on the person page). A visit is never a touch.
   const leadTouchesHTML = (ts, vs, o) => { o = o || {}; vs = vs || [];
-    const rows = ts.map(t => ({ at: t.occurred_at, h: `<li><strong>${esc(lbl(LEAD_CH, t.channel))}</strong> <span class="small">${esc(shortDay(t.occurred_at))}${t.summary ? ' · ' + esc(t.summary) : ''}</span></li>` }))
+    const rows = ts.slice()   // 100: the diary's own lines ({ at, h }, from dyListHTML)
       .concat(vs.map(v => ({ at: v.at, h: `<li class="ld-visit" data-apvisit="${esc(v.id)}"><strong>Opened the appraisal (version ${esc(v.version)})</strong> <span class="small">${esc(shortDay(v.at) + ', ' + apTime(v.at))}${o.who ? ' · <span translate="no">' + esc(v.who) + '</span>' : ''}${o.addr && v.address ? ' · <span translate="no">' + esc(v.address) + '</span>' : ''}</span> <span class="pill">Their visit</span></li>` })));
     if (vs.length) rows.sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
-    if (!rows.length) return '<p class="small">No touches yet.</p>';
-    // 070 review: a keen vendor's many visits fold after the newest ten, as on the Sent card
-    const top = vs.length && rows.length > 10 ? rows.slice(0, 10) : rows, rest = rows.length > top.length ? rows.slice(top.length) : [];
+    if (!rows.length) return '<p class="small">Nothing in the diary yet.</p>';
+    // 070 review: a keen vendor's many visits fold after the newest ten, as on the Sent card (100: and so does a long diary)
+    const top = rows.length > 10 ? rows.slice(0, 10) : rows, rest = rows.length > top.length ? rows.slice(top.length) : [];
     return `<ul class="ld-touches">${top.map(r => r.h).join('')}</ul>${rest.length ? `<details class="pf-edit ld-fold"><summary>Show the other ${rest.length}</summary><ul class="ld-touches">${rest.map(r => r.h).join('')}</ul></details>` : ''}`; };
   const apTime = t => new Date(t).toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Pacific/Auckland' }).replace(/\s/g, '').toLowerCase();
   // 070: a vendor's visits to the appraisals Tim sent, read from appraisal_events (his own select) by the lead's property or by the
@@ -26792,9 +27679,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const bc = d.kind === 'buyer' && !p && okId(d.contact_id) ? d.contact_id : null;
     const bcids = bc ? [...new Set((Array.isArray(d.people) ? d.people.map(x => x.id) : []).concat([bc]).filter(okId))] : [];
     const docsOf = q => (async () => { try { return (await must(q.order('created_at', { ascending: false }))) || []; } catch (_) { return []; } })();
+    // 100: the Diary where Touches were: this lead's entries and every one with any of its people (logged once on a person, shown on all their
+    // goals), read here and nowhere else, so nothing shows twice
+    const dyB = { key: 'lead:' + d.id, label: leadPlace(d), all: true, vo: { who: true }, known: [p && p.id].concat((d.people || []).length > 1 ? [] : [d.contact_id]).filter(Boolean), filters: [{ lead: d.id }].concat([...new Set((Array.isArray(d.people) ? d.people : c ? [c] : []).map(x => x.id).filter(okId))].map(x => ({ person: x }))) };
+    const dyR = dyRead(dyB.filters);
     const [facts, docs, pc, apVis] = await Promise.all([p && !pFile ? profileLoad(p.id) : [], p && !pFile ? docsOf(sb.from('property_documents').select('*').eq('property_id', p.id)) : bc ? docsOf(sb.from('property_documents').select('*').in('contact_id', bcids)) : [],
       c ? (async () => { try { const { data, error } = await sb.rpc('agent_person_get', { p_contact: c.id }); return !error && data ? data : c; } catch (_) { return c; } })() : null,
       p && okId(p.id) ? apVisitsFor({ property: p.id }) : []]);   // 070: visits to the appraisals Tim sent for this place
+    dyB.res = await dyR; dyB.visits = apVis;
     if (CUR !== 'leads/' + id) return;   // Tim has moved on
     const open = d.status === 'open', file = !!d.became_file_at || (p && !p.profile_only), step = (d.steps || []).find(s => !s.done_at) || null;
     const placeOk = p && crAddrOk(String(p.address || ''));
@@ -26819,14 +27711,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <div class="row2 stack"><div><label class="f" for="ldStepT">What</label><input type="text" id="ldStepT" maxlength="200" value="${esc(step ? step.title : '')}" placeholder="Call after the weekend"></div>
           <div><label class="f" for="ldStepD">When</label><input type="date" id="ldStepD" value="${esc(step ? nzDayOf(step.due_at) : nzDayOf(Date.now()))}"></div></div>
           <div class="toolbar"><button class="btn primary" type="button" id="ldStepSave">Save the step</button></div></details>
-        <input type="text" id="ldTouchSum" maxlength="2000" placeholder="Log a touch: a line about it (optional), then tap how" aria-label="A line about the touch">
+        <input type="text" id="ldTouchSum" placeholder="Log a touch: a line about it (optional), then tap how" aria-label="A line about the touch">
         ${gp.length > 1 ? `<div class="ld-twho"><label class="small" for="ldTouchWho">With</label><select id="ldTouchWho">${gp.map(x => `<option value="${esc(x.id)}"${x.connect_first ? ' selected' : ''}>${esc(x.name || 'Name not known')}</option>`).join('')}</select></div>` : ''}
-        <div class="chip-row ld-touch">${LEAD_CH.slice(0, 5).map(([k, t]) => `<button class="chip" type="button" data-touch="${k}">${t}</button>`).join('')}<details class="ld-more"><summary class="chip">More</summary>${LEAD_CH.slice(5).map(([k, t]) => `<button class="chip" type="button" data-touch="${k}">${t}</button>`).join('')}</details>${qm('One tap logs a touch now. Nothing is sent: this is your record. To a lead, email only if they started it or invited it; otherwise call, knock, write or message.')}</div>` : ''}
+        <div class="chip-row ld-touch">${LEAD_CH.slice(0, 5).map(([k, t]) => `<button class="chip" type="button" data-touch="${k}">${t}</button>`).join('')}<details class="ld-more"><summary class="chip">More</summary>${LEAD_CH.slice(5).map(([k, t]) => `<button class="chip" type="button" data-touch="${k}">${t}</button>`).join('')}</details><button class="chip dy-write" type="button" data-dynote>Write a note</button>${qm('One tap puts it in the diary now, with or without a line. "Write a note" opens the diary for more: when it was, a photo, a next step. Nothing is sent: this is your record. To a lead, email only if they started it or invited it; otherwise call, knock, write or message.')}</div>` : ''}
         ${open ? `<div class="toolbar ld-start">${!file && d.kind === 'seller' && p ? `<button class="btn primary" type="button" data-ldstart="fv">First visit</button>${placeOk ? '<button class="btn ghost" type="button" data-ldstart="ap">Appraisal report</button>' : ''}` : ''}</div>
         ${!file && d.kind === 'seller' && p && !placeOk ? '<p class="small ld-line">An appraisal needs the street address.</p>' : ''}
         <div class="card note tight ld-ask" id="ldStartAsk" hidden><p class="small" style="margin:0 0 6px" id="ldStartQ"></p><div class="toolbar" style="margin:0"><button class="btn primary" type="button" id="ldStartGo">Start</button><button class="btn ghost" type="button" id="ldStartNo">Not yet</button></div></div>` : ''}
         ${d.kind === 'seller' ? arSlot('lead', d.id, open) : ''}
-        <div class="toolbar ld-tail">${d.connected_at ? `<label class="chip ld-lo"><input type="checkbox" id="ldLocked" ${d.lockedon_added_at ? 'checked' : ''}>Added to LockedOn${d.lockedon_added_at ? ' <span class="small">' + esc(shortDay(d.lockedon_added_at)) + '</span>' : ''}</label>` : ''}${open ? '' : d.closed_reason === 'joined' ? (okId((d.joined || {}).to) ? plink('leads/' + d.joined.to, 'Open the goal you kept', 'btn ghost') : '') : '<button class="btn ghost" type="button" id="ldReopen">Reopen</button>'}</div>
+        <div class="toolbar ld-tail">${d.connected_at ? `<label class="chip ld-lo"><input type="checkbox" id="ldLocked" ${d.lockedon_added_at ? 'checked' : ''}>Added to LockedOn${d.lockedon_added_at ? ' <span class="small">' + esc(shortDay(d.lockedon_added_at)) + '</span>' : ''}</label>` : ''}${open ? '' : d.closed_reason === 'joined' ? (okId((d.joined || {}).to) ? plink('leads/' + d.joined.to, 'Open the goal you kept', 'btn ghost') : '') : '<button class="btn ghost" type="button" id="ldReopen">Reopen</button><button class="btn ghost" type="button" data-dynote>Write a note</button>'}</div>
         ${open ? `<details class="pf-edit" id="ldCloseFold"><summary>Close this lead</summary><div class="chip-row" role="radiogroup" aria-label="Why">${LEAD_CLOSE.map(([k, t]) => `<label class="chip"><input type="radio" name="ldWhy" value="${k}">${t}</label>`).join('')}</div>
           <label class="f" for="ldWhyNote">A note <span class="opt">(optional)</span></label><input type="text" id="ldWhyNote" maxlength="1000"><div class="toolbar"><button class="btn primary" type="button" id="ldCloseGo">Close it</button></div></details>` : ''}
         ${p && okId(p.id) && d.kind === 'seller' ? tlCardSlot(p.id, true) : ''}
@@ -26893,7 +27785,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <div class="chip-row" role="radiogroup" aria-label="Given or found"><label class="chip"><input type="radio" name="ldPGot" value="given" checked>They gave these</label><label class="chip"><input type="radio" name="ldPGot" value="found">I found these</label></div>
           <label class="f" for="ldPWhere">Where you found them <span class="opt">(if found)</span></label><input type="text" id="ldPWhere" maxlength="200">
           <div class="toolbar"><button class="btn primary" type="button" id="ldPSave">Add</button></div></details>
-        <div id="ldTouches">${(d.touches || []).length || apVis.length ? `<h2>Touches${apVis.length ? ' and appraisal visits' : ''}</h2>${leadTouchesHTML(d.touches || [], apVis, { who: true })}` : '<p class="small ld-line"><strong>Touches:</strong> none yet</p>'}
+        <div id="ldTouches"><h2>Diary${apVis.length ? ' and appraisal visits' : ''}</h2><div data-dykept="${esc(dyB.key)}"></div><div data-dyblock="${esc(dyB.key)}"></div>
         ${(d.steps || []).some(s => s.done_at) ? `<details class="pf-edit"><summary>Steps done</summary><ul class="needs">${d.steps.filter(s => s.done_at).map(s => `<li><div class="what"><strong>${esc(s.title)}</strong><span class="small">Done ${esc(shortDay(s.done_at))}</span></div></li>`).join('')}</ul></details>` : ''}</div>`; }
     const redraw = m => viewLead(id, m || true).then(() => { if (typeof m === 'string' && $('#ldPage')) toast(m); });
     // the next step, a touch in one tap, connect, LockedOn, close and reopen
@@ -26914,7 +27806,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (r) redraw(r.going === false ? 'Their texts are back on, but none go to anyone while texting is switched off or paused.' : 'Texts are back on. They get one when a sale is next published in their suburbs.'); }));
     const sd = $('#ldStepDone'); if (sd) sd.addEventListener('click', async () => { if (await leadCall(sd, 'agent_lead_step', { p_id: id, p: { done: true } })) redraw('Ticked off.'); });
     const ss = $('#ldStepSave'); if (ss) ss.addEventListener('click', async () => { const t = $('#ldStepT').value.trim(); if (!t) return atBtn(ss, 'Say what the step is.', 'err'); if (await leadCall(ss, 'agent_lead_step', { p_id: id, p: { title: t, due_on: $('#ldStepD').value } })) redraw('Next step saved.'); });
-    $$('[data-touch]').forEach(b => b.addEventListener('click', async () => { const tw = $('#ldTouchWho'); if (await leadCall(b, 'agent_lead_touch', { p_id: id, p: Object.assign({ channel: b.dataset.touch, summary: $('#ldTouchSum').value.trim() }, tw && okId(tw.value) ? { contact_id: tw.value } : {}) }, 'Logging...')) redraw(lbl(LEAD_CH, b.dataset.touch) + ' logged.'); }));
+    // 100: a touch in one tap is a diary entry now (agent_diary_add), kept on the phone first, so it works with no signal. It carries this lead,
+    // whom it was with (as chosen; by default the person to connect with first) and the place, as agent_lead_touch did
+    const dyT = () => { const tw = $('#ldTouchWho'), w = tw && okId(tw.value) ? gp.find(x => x.id === tw.value) : gp.find(x => x.connect_first) || gp[0] || c;
+      return [{ kind: 'lead', id: d.id, label: String(d.place || '').trim() || (d.kind === 'buyer' ? 'Buyer lead' : 'Seller lead'), sub: d.kind === 'buyer' ? 'Buyer lead' : 'Seller lead' }].concat(w && okId(w.id) ? [{ kind: 'person', id: w.id, label: w.name || '', sub: LEAD_REL[w.relationship] || 'Contact' }] : [], p && okId(p.id) ? [{ kind: 'property', id: p.id, label: p.address || '', sub: pFile ? 'Property file' : 'Their place' }] : []); };
+    $$('[data-touch]').forEach(b => b.addEventListener('click', () => dyTap(b, b.dataset.touch, { source: 'lead', tags: dyT(), words: $('#ldTouchSum').value, clear: () => { const s = $('#ldTouchSum'); if (s) s.value = ''; JDIRTY = false; }, sent: redraw })));
+    $$('[data-dynote]').forEach(b => b.addEventListener('click', () => { const s = $('#ldTouchSum'), line = s ? s.value : '';   // a line he had begun goes with him; anything else typed on the page is still asked about
+      if (!$$('#main input, #main textarea').some(x => x !== s && !/^(checkbox|radio)$/.test(x.type) && x.value !== x.defaultValue)) JDIRTY = false; dyNoteFrom('lead', id, dyT(), line); }));
+    dyBlockSet(dyB);
     // starting a First visit or an appraisal makes this the property file: asked once, in the page, before it happens
     const ask = $('#ldStartAsk'); let goTo = null;
     $$('[data-ldstart]').forEach(b => b.addEventListener('click', () => { const fv = b.dataset.ldstart === 'fv';
@@ -27034,7 +27933,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 063: the photos and documents that sit with them (a buyer's), in one compact fold; no goal here, so no "Show on the card"
     let pdocs = []; try { pdocs = (await must(sb.from('property_documents').select('*').eq('contact_id', cid).order('created_at', { ascending: false }))) || []; } catch (_) { }
     // 070: their visits to appraisals Tim sent them, by their email addresses, shown among the touches (never a touch)
-    c.apVisits = await apVisitsFor({ emails: (c.methods || []).filter(m => m.kind === 'email').map(m => m.value) });
+    // 100: the Diary where Touches were, in a card of its own under their details
+    const dyB = { key: 'person:' + cid, label: c.name || '', vo: { addr: true }, filters: [{ person: cid }] };
+    [c.apVisits, dyB.res] = await Promise.all([apVisitsFor({ emails: (c.methods || []).filter(m => m.kind === 'email').map(m => m.value) }), dyRead(dyB.filters)]); dyB.visits = c.apVisits;
     if (CUR !== 'people/' + cid) return;   // the store's list is drawn with its own view below, and wired with it after
     // 061: their goals (each its own lead), open first; "Still a lead. 3 goals open." when there are several, a link when there is one
     const goals = c.goals || [], openG = goals.filter(g => g.status === 'open' && !g.became_file_at);
@@ -27048,10 +27949,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       </div><div class="pp-side">
       ${profPersonHTML(c, { page: true })}
       </div><div class="pp-l2">
+      <section class="card tight dy-list" id="ppDiary"><h2>Diary${c.apVisits.length ? ' and appraisal visits' : ''}</h2>${dyTapsHTML()}<div data-dykept="${esc(dyB.key)}"></div><div data-dyblock="${esc(dyB.key)}"></div>
+        ${goals.length > 1 ? `<p class="small pp-goalnote">Each entry with them is written once and shows on all ${goals.length} goals.</p>` : ''}</section>
       <details class="card tight ld-repo" id="ldRepo"><summary>Photos and documents <span class="small" id="ldRepoN">${pdocs.filter(x => !x.archived_at).length}</span></summary>${repoSectionHTML('c:' + cid, pdocs, { person: true, view: { cid, cids: [cid] } })}</details>
       ${'goals' in c ? `<details class="card tight pf-edit" id="ppArchive"><summary>Archive this person</summary><p class="small">For someone you no longer need on record. They go from People to its Archived fold, where you can bring them back. Nothing is deleted. Only for someone on no property file, agreement, offer or open goal.</p><div class="toolbar"><button class="btn ghost" type="button" id="ppArchiveGo">Archive them</button></div></details>` : ''}
       </div></div></div>`;
     const redrawP = m => viewPerson(cid, m || true).then(() => { if (typeof m === 'string' && $('#ppPage')) toast(m); });
+    dyBlockSet(dyB); dyPageWire('person', cid, [{ kind: 'person', id: cid, label: c.name || '', sub: LEAD_REL[c.relationship] || 'Contact' }], redrawP);
     profPersonWire(c, redrawP);
     personGoalsWire(c, redrawP);
     repoWire('c:' + cid, pdocs, { cid, cids: [cid] });   // 063

@@ -8,6 +8,7 @@ import * as XLSX from "npm:xlsx@0.18.5";
 
 import { FIELD_KEYS, MAX_TOTAL, MODEL, NO_TOOL_ERROR, NO_TOOL_MESSAGE, SYSTEM, TOOL, TRANSLATE_KINDS, answerByTool, buildTranslateRequest, callAnthropic, logAiCall, readTranslateResult, toolUseOf } from "./prefill_shared.ts";
 import { type AiDeps, buyerCheck, draftPart, prioritiesPrefill, readReport } from "./appraisal_ai_handler.ts";
+import { diaryAi } from "./diary_ai_handler.ts";
 import { buyerPlan } from "./buyer_plan_handler.ts";
 import { planForAd } from "./buyer_plan_shared.ts";
 import { buyerPlanInputs } from "./buyer_plan_inputs.ts";
@@ -29,9 +30,19 @@ Deno.serve(async (req) => {
     const userClient = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: req.headers.get("Authorization") || "" } } });
     if (!(await userClient.rpc("is_agent")).data) return json({ error: "Not allowed" }, 403);
     const key = (Deno.env.get("ANTHROPIC_API_KEY") || "").trim();
-    if (!key) return json({ error: "not_set_up", message: "Document reading isn't switched on yet." }, 503);
-
     const body = await req.json();
+
+    // 100 (diary_ai_handler.ts): the Diary's guiding questions and tidied account. The entry is read by the database, never from the request.
+    if (body.mode === "diary_questions" || body.mode === "diary_account") {
+      const { data: who } = await userClient.auth.getUser(); const dbD = admin();
+      const out = await diaryAi({
+        rpc: async (fn, args) => { const { data, error } = await dbD.rpc(fn, args); return { data, error: error ? { message: error.message } : null }; },
+        aiKey: () => key, callModel: (request, ms) => callAnthropic(key, request, ms), logAi: (row, by) => logAiCall(dbD, row, by),
+      }, body, String(who?.user?.email || "agent"));
+      return json(out.body, out.status);
+    }
+
+    if (!key) return json({ error: "not_set_up", message: "Document reading isn't switched on yet." }, 503);
 
     // LW3 phase C2 (appraisal_ai_handler.ts): reading a comparables or market report, and who a sale appealed to in suburbs Tim checks
     // case by case. Same agent-only check above, same key, every call logged in ai_calls with the appraisal's id.

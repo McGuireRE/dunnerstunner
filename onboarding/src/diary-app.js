@@ -1,0 +1,620 @@
+  /* ───────── 100: the Diary (onboarding/DIARY-PLAN.md; Tim, 25 December 2026: "Yes to 1 2 3 4 6. No to 5.") ─────────
+     What was said or done, in Tim's own words, locked with when it happened and when it was recorded. A diary entry IS a touch. The shared
+     rules (days and times, headings, who and where from his words) are in diary-core.js (window.DY).
+     His words are never lost: what he types is kept on this phone as he types it (a draft, one for each place he started from); "Save and
+     lock" puts the entry in the phone's one queue (IndexedDB 'mre-capture', beside the quick captures) before the box is cleared, then it
+     is sent, oldest first. Its key is made once, with the draft, and goes with every try, so a retry or a second tap is never a second
+     entry. A refused one stays with its reason until he opens it, sends it again or says not to keep it. A photo waits in the one uploader
+     ('mre-repo'), held ('diary:<key>') until its entry is saved, then files itself with the place, or the person, ticked.
+     by is 'diary:<email>': an entry belongs to the sign-in that wrote it, and is only ever sent by it.
+     Only Tim sees any of this, and nothing here sends anything to anyone. Nothing the AI writes counts until he approves it. */
+  const dyMe = () => 'diary:' + capMe();
+  const dyLS = { get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (_) { return null; } }, put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (_) { return false; } }, del(k) { try { localStorage.removeItem(k); } catch (_) { } } };
+  const dyOff = () => OFF.on || navigator.onLine === false;
+  const dyLbl = t => String((t && t.label) || '').trim() || { person: 'This person', property: 'This place', lead: 'This lead', offer: 'This offer' }[t && t.kind] || 'Someone';
+  const dyAsk = async (name, args) => { if (OFF.on) return offAns(); try { return await bgRpc(name, args); } catch (e) { return { data: null, error: e }; } };
+  const dySaid = e => { const m = String((e && e.message) || e || ''); return netErr(e) ? 'No signal just now. Try again when you have it.' : m || 'Something went wrong. Try again.'; };
+  const dyWordsHTML = t => { const x = DY.excerpt(t, 320); return x.more ? `<span class="dy-w" translate="no">${esc(x.text)}...</span>` : x.text ? `<span class="dy-w" translate="no">${esc(x.text)}</span>` : ''; };
+  const dyHeadHTML = (e, tags) => { const h = DY.head(Object.assign({}, e, { tags })); return `<strong>${esc(h.how)}</strong>${h.rest ? `<span translate="no">${esc(h.rest)}</span>` : ''}`; };
+  const dyPlaces = tags => { const p = (tags || []).filter(t => t.kind === 'property'), l = (tags || []).filter(t => t.kind === 'lead'); return (p.length ? p : l).map(dyLbl); };
+
+  // ── the queue: an entry kept on this phone and sent
+  async function dyAll() { return (await capRead()).filter(c => c.type === 'diary' && c.by === dyMe()).sort((a, b) => a.at < b.at ? -1 : 1); }
+  const DY_WAIT = new Map();   // someone on the page waiting to hear how a send went: key -> [tell]
+  function dyTell(key, r) { const L = DY_WAIT.get(key); if (!L) return; DY_WAIT.delete(key); L.forEach(f => f(r)); }
+  function dyHear(key, ms) { return new Promise(res => { const L = DY_WAIT.get(key) || []; L.push(res); DY_WAIT.set(key, L); setTimeout(() => res({ net: true }), ms); }); }
+  async function dySendNow(c) { if (dyOff()) return { net: true }; const w = dyHear(c.key, 12000); capSendAll(); return w; }
+  async function dyQueue(p, tags, shots) {
+    const c = { key: p.client_key, by: dyMe(), type: 'diary', at: new Date().toISOString(), p: JSON.parse(JSON.stringify(p)), tags: (tags || []).map(t => ({ kind: t.kind, id: t.id, label: t.label || '', sub: t.sub || '' })), shots: shots || [], state: 'waiting', reason: '' };
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { }); } catch (_) { }
+    await capPut(c); dyPaint(); return c;
+  }
+  // one send; 'net' stops the round. Only ever as the sign-in that wrote it: asked of the sign-in itself, just before it goes
+  async function dySend(c) {
+    const g = await within(sb.auth.getSession(), 8000, null), who = String((((g && g.data && g.data.session) || {}).user || {}).email || '').toLowerCase();
+    if (!who || c.by !== 'diary:' + who || c.by !== dyMe()) return 'net';
+    c.state = 'sending'; c.reason = ''; dyPaint();
+    const r = await dyAsk('agent_diary_add', { p: Object.assign({}, c.p, { sent_at: new Date().toISOString() }) }), d = r.data || {};   // sent_at: so a phone whose clock is out can be told, and put right
+    if (r.error) {
+      const m = String(r.error.message || r.error || '');
+      if (netErr(r.error) || authErr(r.error)) { c.state = 'waiting'; c.reason = netErr(r.error) ? '' : 'Sign in again to send it. It sends by itself once you have.'; await capPut(c); dyPaint(); return 'net'; }
+      // the records were busy, or the server stumbled: nothing is wrong with the entry, so it waits and goes again by itself
+      if (/busy, try again|bad gateway|service unavailable|gateway|\b50[0234]\b|too many (requests|connections)|statement timeout|deadlock/i.test(m)) { c.state = 'waiting'; c.reason = 'Your records were busy. It tries again by itself.'; await capPut(c); dyPaint(); dyTell(c.key, { net: true }); return 'fail'; }
+      c.state = 'refused'; c.reason = m || 'Something went wrong'; await capPut(c); dyPaint(); dyTell(c.key, { refused: c.reason }); return 'fail';
+    }
+    if (!okId(d.id)) { c.state = 'refused'; c.reason = 'The answer from your records wasn\'t right.'; await capPut(c); dyPaint(); dyTell(c.key, { refused: c.reason }); return 'fail'; }
+    // the same key already kept with other words (written again in a second tab): what is locked stays, and these words are not dropped
+    if (d.existing && (d.differs || String(d.words || '') !== String(c.p.words || ''))) { c.state = 'refused'; c.savedId = d.id; c.reason = 'This entry is already saved, and not quite as it is here. Open it to add this as a correction.'; await capPut(c); dyPaint(); dyTell(c.key, { refused: c.reason }); return 'fail'; }
+    await dyShotsGo(c);        // the photos first: the entry leaves the phone only once they can send by themselves
+    await capDel(c.key); dyPaint(); dyTell(c.key, { id: d.id, entry: d }); dySavedOne(c, d);
+    return 'ok';
+  }
+  // a photo waiting on this phone: this tab read the queue once, so one added in another tab is looked for in the phone's own store
+  async function dyShot(key) {
+    await rqLoad(); if (RQ.items.has(key)) return RQ.items.get(key); let r = null; try { r = await rqStore('readonly', x => x.get(key)); } catch (_) { }
+    if (r && !RQ.items.has(key)) { if (r.state === 'uploading') r.state = 'waiting'; RQ.items.set(key, r); } return RQ.items.get(key) || null;
+  }
+  // the photo, only if it is still held for this note: another tab may have sent it on since this one last looked
+  async function dyShotHeld(key, hold) {
+    const it = await dyShot(key); if (!it || it.hold !== hold) return null; if (it.memOnly) return it;
+    let r = it; try { r = await rqStore('readonly', x => x.get(key)); } catch (_) { } if (!r || r.hold !== hold) { RQ.items.delete(key); return null; } return it;
+  }
+  async function dyShotsGo(c) {
+    if (!(c.shots || []).length) return;
+    for (const s of c.shots) { const it = okId(s.id) && await dyShotHeld(s.key, 'diary:' + c.key); if (!it) continue;
+      if (s.to === 'property') await rqRehome(it, s.id); else await rqRehomePerson(it, s.id); }
+    rqPaint(); rqPump();
+  }
+  async function dyShotDrop(key, hold) { if (await dyShotHeld(key, hold)) { RQ.items.delete(key); try { await rqDel(key); } catch (_) { } } }
+  // an entry sent while a page that lists entries is open: the list is read again (never one with something being typed on it)
+  function dySavedOne(c) { clearTimeout(dySavedOne.t); dySavedOne.t = setTimeout(() => { if (OFF.on) return; if (CUR === 'diary' && $('#dyList')) return dyListLoad(true); if (DYB.key && $('[data-dyblock]')) dyBlockLoad(); if (c && c.p.corrects && CUR === 'diary/' + c.p.corrects && $('#dyEntry') && !(document.activeElement || {}).matches?.('#dyEntry textarea')) viewDiaryEntry(c.p.corrects, true); }, 350); }
+
+  // ── the ones still on this phone, wherever they belong: data-dykept = '' (all), 'person:<id>' and so on, 'corrects:<id>', or 'line'
+  const dyWhenOf = p => p.on ? DY.dayText(p.on) : p.at ? DY.when(p.at) : '';
+  function dyKeptHTML(c) {
+    const bad = c.state === 'refused', e = { channel: c.p.channel, corrects: c.p.corrects, direction: c.p.direction }, x = DY.excerpt(c.p.words, 320), n = (c.shots || []).length;
+    const where = [dyWhenOf(c.p)].concat(dyPlaces(c.tags)).filter(Boolean).join(', '), k = esc(c.key);
+    return `<li class="dy-kept${bad ? ' bad' : ''}" data-dykey="${k}"><div>${dyHeadHTML(e, c.tags)}</div>
+      ${x.more ? `<details class="dy-all"><summary>${dyWordsHTML(c.p.words)}<span class="small">Show all of it</span></summary><span class="dy-w" translate="no">${esc(c.p.words)}</span></details>` : dyWordsHTML(c.p.words)}
+      ${where || n ? `<span class="small" translate="no">${esc(where)}${n ? `${where ? ' · ' : ''}${n} photo${n === 1 ? '' : 's'}` : ''}</span>` : ''}
+      <span class="pill ${bad ? 'warnp' : ''}">${bad ? 'On this phone, didn\'t save' : c.state === 'sending' ? 'Sending' : 'On this phone, not sent yet'}</span>
+      ${c.reason ? `<span class="small${bad ? ' rq-err' : ''}">${esc(c.reason)}</span>` : ''}
+      ${bad ? `<div class="toolbar"><button class="btn primary" type="button" id="dyOpen_${k}" data-dy-open="${k}">Open it</button>${c.savedId ? '' : `<button class="btn ghost" type="button" id="dyTry_${k}" data-dy-try="${k}">Try again</button>`}<button class="btn link" type="button" id="dyDrop_${k}" data-dy-drop="${k}">Don't keep</button></div>` : ''}</li>`;
+  }
+  function dyPaint() {
+    const boxes = $$('[data-dykept]'); if (!boxes.length || !IS_AGENT) return;
+    (async () => {
+      const all = await dyAll();
+      boxes.forEach(box => {
+        const f = box.dataset.dykept, i = f.indexOf(':'), kind = f.slice(0, i), id = f.slice(i + 1);
+        const L = i < 0 ? all : all.filter(c => kind === 'corrects' ? c.p.corrects === id : (c.tags || []).some(t => t.kind === kind && t.id === id));
+        const wait = L.filter(c => c.state === 'waiting').length;
+        const line = `${L.length} ${L.length === 1 ? 'entry is' : 'entries are'} on this phone, not sent yet.${wait ? ` ${wait === 1 ? 'It sends' : 'They send'} by ${wait === 1 ? 'itself' : 'themselves'} when you have signal.` : ''}`;
+        const html = !L.length ? '' : f === 'line' ? `<p class="small dy-line" role="status">${esc(line)} ${plink('diary', 'Open the Diary')}</p>`
+          : `<section class="card tight dy-keptbox" aria-label="Entries on this phone"><p class="small" role="status" style="margin:0">${esc(line)}${wait && !dyOff() && !CAP.running ? ' <button class="btn link" type="button" data-dy-sendnow>Send now</button>' : ''}${CAP.noStore ? ' This browser can\'t keep them if the page closes, so keep it open until they are sent.' : ''}</p><ul class="dy-rows">${L.map(dyKeptHTML).join('')}</ul></section>`;
+        if (box._h !== html) { box._h = html; box.innerHTML = html; }
+      });
+    })();
+  }
+  document.addEventListener('click', async e => {
+    const t = e.target.closest && e.target.closest('[data-dy-sendnow],[data-dy-open],[data-dy-try],[data-dy-drop]'); if (!t || !IS_AGENT) return;
+    if (t.dataset.dySendnow !== undefined) return capSendAll();
+    const key = t.dataset.dyOpen || t.dataset.dyTry || t.dataset.dyDrop, c = CAP.mem.get(key); if (!c || c.by !== dyMe() || c.state !== 'refused') return;
+    if (t.dataset.dyOpen) { DY_OPEN = 'kept-' + c.key; if (!dyDraftGet(DY_OPEN)) { const n = dyFromKept(c); dyDraftPut(n); DY_OPEN = n.origin; } if (CUR === 'diary/new') return viewDiaryNew(); return portalNav('diary/new'); }
+    if (t.dataset.dyDrop) {
+      if (!window.confirm('Don\'t keep this entry? Its words are taken off this phone and are not saved anywhere.')) return;
+      await capDel(key); const dr = dyDraftGet('kept-' + key); if (dr) dyLS.del(dyDraftK(dr.origin)), DY_MEM.delete(dyDraftK(dr.origin));
+      for (const s of c.shots || []) await dyShotDrop(s.key, 'diary:' + key); return dyPaint(); }
+    if (dyOff()) return atBtn(t, 'This needs signal. It stays here until you have it.', 'err');
+    c.state = 'waiting'; c.reason = ''; await capPut(c); dyPaint(); capSendAll();
+  });
+
+  // the signal is back while the Diary is open and its list never came: read it now
+  window.addEventListener('online', () => setTimeout(() => { if (CUR === 'diary' && $('#dyListOff')) dyListLoad(); }, 1500));
+
+  // ── drafts: what he is typing, kept on this phone as he types. One for each place he starts from (origin: '', 'person:<id>', ...)
+  let DY_OPEN = null, DY_SEED = null, DY_LIVE = null;   // DY_LIVE: the note on the page now, { d, draw }
+  const DY_PREP = new Map();   // photos still being got ready: the note's key -> { n, done }
+  // a photo ready now goes on its note as it stands: he may have moved on, or closed it and come back, while the phone was shrinking it
+  function dyShotOn(d, key) { const t = DY_LIVE && DY_LIVE.d.key === d.key ? DY_LIVE.d : dyDrafts().find(x => x.key === d.key) || d; t.photos.push({ key }); dyTouched(t); dyDraftPut(t); if (DY_LIVE && DY_LIVE.d === t) DY_LIVE.draw(); }
+  const DY_MEM = new Map();   // where the browser won't keep it, at least while this page is open
+  const dyDraftK = o => 'mreDiaryDraft:' + capMe() + ':' + (o || 'blank');
+  const dyEmpty = d => !DY.clean(d.words) && !d.photos.length && !(d.step && String(d.step.title || '').trim());
+  function dyDraftGet(o) { const k = dyDraftK(o), d = DY_MEM.get(k) || dyLS.get(k); return d && d.key && Array.isArray(d.photos) && Array.isArray(d.tags) ? d : null; }
+  // another note may be in this place already, begun in another tab: that one is never written over or taken away, this one is kept beside it
+  const dyTheirs = d => { const x = dyDraftGet(d.origin); return !!x && x.key !== d.key; };
+  // an unfinished note moved out of its place, still under "Not finished" with the time he last typed in it
+  function dyAside(d) { dyMerge(d); if (!dyTheirs(d)) dyDraftGone(d.origin); d.origin = 'aside-' + d.key; dyMerge(d); dyDraftWrite(d); }
+  // the same note was written to in another tab since this one last did: what it holds there and not here is kept as a note of its own (the
+  // same one again while he goes back and forth), and its photos stay with this one
+  const dyMoved = (d, x) => !!x && x.key === d.key && x.saved !== d.saved, dyStepT = d => String((d.step || {}).title || '').trim(), DY_COPY = new Map();
+  const dyHolds = (d, x) => String(d.words || '').includes(DY.clean(x.words)) && (!dyStepT(x) || dyStepT(x) === dyStepT(d));   // d has all that x has
+  function dyKeepTheirs(d, x) {
+    if (dyHolds(d, x)) return; const was = DY_COPY.get(d.key), c = was && dyDraftGet(was.origin), again = c && c.key === was.key && c.saved === was.saved && dyHolds(x, c), n = again ? was.key : crypto.randomUUID();
+    const y = Object.assign({}, x, { key: n, origin: 'aside-' + n, photos: [], replaces: undefined }); dyDraftWrite(y); DY_COPY.set(d.key, y);
+  }
+  function dyMerge(d) { const x = dyDraftGet(d.origin); if (!dyMoved(d, x)) return; dyKeepTheirs(d, x); x.photos.forEach(p => { if (!d.photos.some(q => q.key === p.key)) d.photos.push(p); }); }
+  function dyDraftPut(d) {
+    let x = dyDraftGet(d.origin);
+    if (!x || x.key !== d.key) {   // not where this tab left it: another tab moved it (follow it), or has a note of its own there (sit beside it)
+      const y = dyDrafts().find(z => z.key === d.key); if (y) d.origin = y.origin; else if (x && !dyEmpty(d)) d.origin = 'aside-' + d.key; x = dyDraftGet(d.origin); }
+    if (dyEmpty(d)) return dyMoved(d, x) ? undefined : dyDraftDrop(d);
+    dyMerge(d); d.saved = new Date().toISOString(); dyDraftWrite(d);
+  }
+  function dyDraftWrite(d) {
+    const k = dyDraftK(d.origin); d.noStore = !dyLS.put(k, d); if (d.noStore) DY_MEM.set(k, JSON.parse(JSON.stringify(d))); else DY_MEM.delete(k);
+  }
+  function dyDraftGone(o) { const k = dyDraftK(o); dyLS.del(k); DY_MEM.delete(k); }
+  function dyDraftDrop(d) { if (dyTheirs(d)) return; dyMerge(d); dyDraftGone(d.origin); }
+  function dyDrafts() {
+    const pre = dyDraftK('').replace(/blank$/, ''), ks = new Set([...DY_MEM.keys()].filter(k => k.startsWith(pre)));
+    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(pre)) ks.add(k); } } catch (_) { }
+    return [...ks].map(k => DY_MEM.get(k) || dyLS.get(k)).filter(d => d && d.key && Array.isArray(d.photos) && !dyEmpty(d)).sort((a, b) => (a.saved || '') < (b.saved || '') ? 1 : -1);
+  }
+  const dyDraftPath = d => { const m = /^(person|property|lead|corrects):([A-Za-z0-9_-]{1,64})$/.exec(d.origin || ''); return m ? `diary/new?${m[1]}=${m[2]}` : 'diary/new'; };
+  // an entry his records refused, opened to be put right: the same key, so it is still the one entry
+  function dyFromKept(c) {
+    const p = c.p, day = p.on || (p.at ? DY.day(p.at) : ''), other = !!c.savedId;
+    return { key: other ? crypto.randomUUID() : c.key, origin: 'kept-' + c.key, replaces: c.key, left: other ? (c.shots || []).length : 0, source: p.source || 'diary', words: p.words || '', how: p.channel, corrects: other ? c.savedId : p.corrects || null,
+      when: { mode: day === DY.day(Date.now()) ? 'today' : 'day', day, time: p.on || !p.at ? '' : DY.clock(p.at) }, step: p.step ? { title: p.step.title, due: p.step.due_on } : null, photos: other ? [] : (c.shots || []).map(s => ({ key: s.key })), tags: (c.tags || []).map(t => Object.assign({ on: true }, t)), began: p.at || null };
+  }
+
+  // ── when it happened, from what he chose: { on: day } with no time, or { at: moment }, or { err }
+  function dyWhen(d) {
+    const w = d.when, now = Date.now(), today = DY.day(now);
+    if (w.mode === 'now') { const at = d.began || new Date(now).toISOString(); return { at, text: DY.when(at) }; }
+    if (!DY.okDay(w.day) || w.day < '1990-01-01') return { err: 'Choose the day.' };
+    if (w.day > today) return { err: 'That day is still to come.' };
+    if (!w.time) return { on: w.day, text: DY.dayText(w.day) + ', no time noted' };
+    const at = DY.at(w.day, w.time); if (!at) return { err: 'Check the time.' };
+    if (DY.clock(at) !== w.time) return { err: 'The clocks went forward that morning, so that time was skipped. Check the time.' };
+    if (Date.parse(at) > now + 60000) return { err: 'That time is still to come. Check the day and the time.' };
+    return { at, text: DY.when(at) };
+  }
+  // ── Add a note: his words first, then how and when; then who and where, and "Save and lock"
+  async function viewDiaryNew(kind, id) {
+    const origin = DY_OPEN || (kind && okId(id) ? kind + ':' + id : ''), here = CUR; DY_OPEN = null;
+    const seed = DY_SEED && DY_SEED.origin === origin ? DY_SEED : null; DY_SEED = null;
+    header('Diary', '', 0); actions(false);
+    // a line he had typed on the page he came from starts a note of its own, now: one left unfinished there is put beside it, never added to
+    let d = dyDraftGet(origin); const line = DY.clean(seed && seed.words); if (d && line) { dyAside(d); d = null; }
+    if (!d) d = { key: crypto.randomUUID(), origin, source: ['person', 'property', 'lead'].includes(kind) ? kind : 'diary', words: '', how: '', when: { mode: 'now', day: '', time: '' }, step: null, photos: [], began: null, corrects: kind === 'corrects' ? id : null,
+      tags: (seed ? seed.tags : ['person', 'property', 'lead'].includes(kind) ? [{ kind, id, label: '' }] : []).filter(t => okId(t.id)).map(t => Object.assign({ on: true }, t)) };
+    if (d.corrects) return dyCorrectShow(d, seed && seed.entry);
+    if (line) { d.words = line; dyTouched(d); dyDraftPut(d); }
+    const back = kind === 'person' ? 'people/' + id : kind === 'property' ? 'properties/' + id : kind === 'lead' ? 'leads/' + id : 'diary';
+    const st = { d, back, here, old: d.saved && Date.now() - Date.parse(d.saved) > 600000 && !d.replaces ? d.saved : '' }; await rqLoad(); for (const x of d.photos) await dyShot(x.key); if (CUR !== here) return;
+    dyWriteShow(st);
+  }
+  const dyTouched = d => { if (!d.began && !dyEmpty(d)) d.began = new Date().toISOString(); };
+  function dyWriteShow(st) {
+    const d = st.d, hold = 'diary:' + d.key;
+    // a page left open past midnight: "Earlier today" stays the day it was tapped on
+    const roll = () => { if (d.when.mode === 'today' && d.when.day && d.when.day !== DY.day(Date.now())) d.when.mode = 'day'; }; roll();
+    main().innerHTML = `<div class="view-pad dy-pad" id="dyNew" data-nodirty><div class="p-head dy-top"><h1>New entry</h1><button class="btn link" type="button" id="dyClose">Close</button></div>
+      ${st.old ? `<p class="small" id="dyOldSay">You started this ${esc(DY.when(st.old))}. <button class="btn link" type="button" id="dyFresh">Start a new one instead</button></p>` : ''}
+      <label class="f" for="dyWords">What was said or done</label>
+      <textarea id="dyWords" rows="6" autocapitalize="sentences" aria-describedby="dyHint">${esc(d.words)}</textarea>
+      <p class="small dy-hint" id="dyHint">Type it, or tap the microphone on your keyboard and talk.</p><p class="small rq-err" id="dyKeepErr" role="alert" hidden></p>
+      <fieldset class="dy-set"><legend class="f">How</legend><div class="chip-row">${DY.HOW.concat(d.how && !DY.HOW.includes(d.how) ? [d.how] : []).map(k => `<label class="chip"><input type="radio" name="dyHow" value="${k}"${d.how === k ? ' checked' : ''}>${esc(DY.how(k))}</label>`).join('')}</div></fieldset>
+      <fieldset class="dy-set"><legend class="f">When it happened</legend><div class="chip-row">${[['now', 'Just now'], ['today', 'Earlier today'], ['day', 'Another day']].map(([k, t]) => `<label class="chip"><input type="radio" name="dyWhen" value="${k}"${d.when.mode === k ? ' checked' : ''}>${t}</label>`).join('')}</div>
+        <div class="row2 dy-when" id="dyWhenBox"><div id="dyDayBox"><label class="f" for="dyDay">Day</label><input type="date" id="dyDay" min="1990-01-01" value="${esc(d.when.day)}"></div>
+        <div><label class="f" for="dyTime">Time <span class="opt">(if you know it)</span></label><input type="time" id="dyTime" value="${esc(d.when.time)}"></div></div>
+        <p class="small" id="dyWhenSay" role="status"></p></fieldset>
+      <fieldset class="dy-set"><legend class="f">Add if you want</legend><div class="chip-row"><label class="chip file-btn dy-file">Photo or screenshot<input type="file" id="dyPhoto" accept="image/*" multiple></label><button class="chip" type="button" id="dyStepGo" aria-expanded="${!!d.step}" aria-controls="dyStepBox">Next step</button></div>
+        <div id="dyShots"></div><p class="small rq-err" id="dyShotErr" role="alert"></p>
+        <div class="row2 stack" id="dyStepBox"${d.step ? '' : ' hidden'}><div><label class="f" for="dyStepT">What</label><input type="text" id="dyStepT" value="${esc((d.step || {}).title || '')}" placeholder="Send the market report"></div>
+        <div><label class="f" for="dyStepD">Which day</label><input type="date" id="dyStepD" min="${DY.day(Date.now())}" value="${esc((d.step || {}).due || '')}"></div></div></fieldset>
+      <div class="err" id="dyErr" role="alert"></div>
+      <button class="btn primary dy-go" type="button" id="dyNext">Next: who and where</button></div>`;
+    const keep = () => { dyTouched(d); dyDraftPut(d); const n = $('#dyKeepErr'); if (n) { n.hidden = !d.noStore; if (d.noStore) n.textContent = 'This browser can\'t keep a draft, so finish and save this before you close the page.'; } };
+    const say = () => { if (!$('#dyWhenBox')) return; roll(); const m = d.when.mode; $('#dyWhenBox').hidden = m === 'now'; $('#dyDayBox').hidden = m !== 'day'; $('#dyDay').max = DY.day(Date.now()); const c = $(`input[name="dyWhen"][value="${m}"]`); if (c) c.checked = true;
+      const w = dyWhen(d); $('#dyWhenSay').textContent = w.err ? '' : m === 'now' && dyEmpty(d) ? '' : 'Kept as ' + w.text + '.'; };
+    const shots = () => { const box = $('#dyShots'); if (!box) return; box.innerHTML = d.photos.length ? `<ul class="dy-shots">${d.photos.map((x, i) => { const it = RQ.items.get(x.key), th = it ? rqThumb(it) : ''; return `<li>${th ? `<img src="${esc(th)}" alt="Photo ${i + 1}">` : '<span class="small">No longer on this phone</span>'}<button class="btn link" type="button" data-dyshot="${esc(x.key)}" aria-label="Take photo ${i + 1} off">Take off</button></li>`; }).join('')}</ul>` : ''; const pr = DY_PREP.get(d.key); if (pr) box.insertAdjacentHTML('beforeend', `<p class="small" id="dyPrep" role="status">Getting ${pr.n === 1 ? 'the photo' : pr.n + ' photos'} ready...</p>`);
+      $$('[data-dyshot]', box).forEach(b => b.addEventListener('click', async () => { keep(); d.photos = d.photos.filter(x => x.key !== b.dataset.dyshot); keep(); await dyAll(); const c = CAP.mem.get(d.key); if (!c || c.state === 'refused') await dyShotDrop(b.dataset.dyshot, hold); shots(); })); };
+    $('#dyWords').addEventListener('input', () => { d.words = $('#dyWords').value; keep(); say(); });
+    $$('input[name="dyHow"]').forEach(r => r.addEventListener('change', () => { d.how = r.value; keep(); }));
+    $$('input[name="dyWhen"]').forEach(r => r.addEventListener('change', () => { d.when.mode = r.value; if (r.value === 'today') d.when.day = DY.day(Date.now()); if (r.value === 'day' && d.when.day === DY.day(Date.now())) d.when.day = ''; $('#dyDay').value = d.when.day; keep(); say(); }));
+    $('#dyDay').addEventListener('change', () => { d.when.day = $('#dyDay').value; keep(); say(); });
+    $('#dyTime').addEventListener('change', () => { d.when.time = $('#dyTime').value; keep(); say(); });
+    const okd = () => { $('#dyErr').textContent = ''; }; $('#dyNew').addEventListener('input', okd); $('#dyNew').addEventListener('change', okd);
+    const step = () => { d.step = { title: $('#dyStepT').value, due: $('#dyStepD').value }; keep(); };
+    $('#dyStepGo').addEventListener('click', () => { const b = $('#dyStepBox'); b.hidden = !b.hidden; $('#dyStepGo').setAttribute('aria-expanded', String(!b.hidden)); if (b.hidden) { d.step = null; keep(); } else { if ($('#dyStepT').value || $('#dyStepD').value) step(); $('#dyStepT').focus(); } });
+    ['dyStepT', 'dyStepD'].forEach(x => $('#' + x).addEventListener('input', step));
+    DY_LIVE = { d, draw: () => { shots(); say(); } };
+    $('#dyPhoto').addEventListener('change', () => { const inp = $('#dyPhoto'), fs = Array.from(inp.files || []); inp.value = ''; const bad = m => { const e = $('#dyShotErr'); if (e && DY_LIVE && DY_LIVE.d.key === d.key) e.textContent = m; }; bad(''); if (!fs.length) return;
+      const pr = DY_PREP.get(d.key) || { n: 0, done: Promise.resolve() }; pr.n += fs.length; DY_PREP.set(d.key, pr);
+      pr.done = pr.done.then(async () => { for (const f of fs) {
+        try {
+          if (((DY_LIVE && DY_LIVE.d.key === d.key ? DY_LIVE.d : dyDrafts().find(x => x.key === d.key)) || d).photos.length >= 20) { bad('Up to 20 photos on one entry.'); continue; }
+          const job = rqAdd([f], { pid: null, kind: /png$/i.test(f.type) ? 'Other' : 'Photo', caption: 'From the diary', hold }), r = await within(job, 30000, null);
+          if (!r) { job.then(x => (x.keys || []).forEach(k => dyShotDrop(k, hold))).catch(() => { }); bad('That picture took too long to get ready. Try it again.'); continue; }   // never left holding him up
+          const k = (r.keys || [])[0], it = k && RQ.items.get(k);
+          if (it && !it.thumb) { await dyShotDrop(k, hold); bad('Only a photo or a screenshot can go on an entry.'); } else if (!k) bad((r.refused || [])[0] || 'That picture couldn\'t be added.'); else dyShotOn(d, k);
+        } catch (_) { bad('That picture couldn\'t be added. Try it again.'); }
+        finally { pr.n--; if (!pr.n) DY_PREP.delete(d.key); if (DY_LIVE && DY_LIVE.d.key === d.key) DY_LIVE.draw(); }
+      } });
+      shots(); });
+    $('#dyClose').addEventListener('click', () => portalNav(st.back));
+    // the old one stays under "Not finished" in the Diary
+    const fresh = $('#dyFresh'); if (fresh) fresh.addEventListener('click', () => { const o = d.origin; dyAside(d);
+      DY_SEED = { origin: o, tags: d.tags.map(t => ({ kind: t.kind, id: t.id, label: t.label, sub: t.sub })) }; const m = /^(person|property|lead):(.+)$/.exec(o); if (!m) DY_SEED = null; viewDiaryNew(m && m[1], m && m[2]); });
+    $('#dyNext').addEventListener('click', async () => { const b = $('#dyNext');
+      if (DY_PREP.has(d.key)) { b.disabled = true; atBtn(b, 'Getting the photo ready...', 'busy'); while (DY_PREP.has(d.key)) await DY_PREP.get(d.key).done; if (!b.isConnected) return; b.disabled = false; atBtn(b, '', 'ok'); if ($('#dyShotErr').textContent) return; }   // never on without it
+      const bad = dyCheck(d); if (bad) { $('#dyErr').textContent = bad[0]; const f = $(bad[1]); if (f) f.focus(); return; } $('#dyErr').textContent = ''; keep(); dyWhoShow(st); });
+    shots(); say(); top(); if (!d.words) $('#dyWords').focus();
+  }
+  function dyCheck(d) {
+    if (DY.len(DY.clean(d.words)) > DY.MAX) return [`That is ${DY.len(DY.clean(d.words)).toLocaleString('en-NZ')} characters. One entry holds 20,000, so save it as two.`, '#dyWords'];
+    if (!d.how) return ['Choose how it happened.', 'input[name="dyHow"]'];
+    if (!DY.clean(d.words) && ['note', 'other'].includes(d.how)) return ['Write a few words first.', '#dyWords'];
+    const w = dyWhen(d); if (w.err) return [w.err, d.when.mode === 'day' && !/time/i.test(w.err) ? '#dyDay' : '#dyTime'];
+    if (d.step && (d.step.title.trim() || d.step.due)) { if (!d.step.title.trim()) return ['Say what the next step is, or take it off.', '#dyStepT']; if (DY.len(d.step.title.trim()) > 200) return ['Keep the next step under 200 characters.', '#dyStepT']; if (!DY.okDay(d.step.due)) return ['Choose the day for the next step.', '#dyStepD']; }
+    return null;
+  }
+  // the people and places on his records, to suggest from: what the People, Properties and Leads pages already read. Never kept on the phone
+  let DY_POOL = null;
+  async function dyPool() {
+    if (DY_POOL && DY_POOL.me === capMe() && (dyOff() || Date.now() - DY_POOL.at < 120000)) return DY_POOL.list;
+    if (dyOff()) return null;
+    const from = async q => { try { const { data, error } = await q; return error || !Array.isArray(data) ? null : data; } catch (_) { return null; } }, ask = async n => { const r = await dyAsk(n); return r.error || !Array.isArray(r.data) ? null : r.data; };
+    const [people, leads, props, pp, gone] = await Promise.all([ask('agent_people'), ask('agent_leads'), from(sb.from('properties').select('id,address,profile_only,stage')), from(sb.from('property_people').select('property_id,contact_id,legal_name,pref_name,role')), propsGone()]);
+    if (!people && !leads && !props) return null;
+    const M = new Map(), P = (id, label, names) => { if (!okId(id)) return null; const k = 'person:' + id; if (!M.has(k)) M.set(k, { kind: 'person', id, label: '', sub: '', names: [], links: [] }); const o = M.get(k); if (!o.label) o.label = String(label || '').trim(); names.forEach(n => { n = String(n || '').trim(); if (n && !o.names.includes(n)) o.names.push(n); }); return o; };
+    (people || []).forEach(x => { const o = P(x.id, x.name, [x.name, x.legal_name, x.preferred_name]); if (o) o.sub = LEAD_REL[x.relationship] || 'Contact'; });
+    (props || []).filter(p => okId(p.id) && !p.profile_only && !gone.has(p.id) && String(p.address || '').trim()).forEach(p => { const s = (STAGES.find(x => x[0] === p.stage) || [])[1]; M.set('property:' + p.id, { kind: 'property', id: p.id, label: String(p.address).trim(), address: p.address, sub: 'Property file' + (s ? ', ' + String(s).toLowerCase() : ''), names: [], links: [] }); });
+    (pp || []).filter(x => M.has('property:' + x.property_id)).forEach(x => { const nm = String(x.legal_name || '').trim() || String(x.pref_name || '').trim(); if (!nm) return; const o = P(x.contact_id, nm, [x.legal_name, x.pref_name]); if (!o) return; o.links.push('property:' + x.property_id); if (x.role !== 'former') o.sub = `${x.role === 'contact' ? 'Contact' : 'Owner'}, ${M.get('property:' + x.property_id).label}`; });
+    (leads || []).filter(l => okId(l.id) && l.status !== 'closed').forEach(l => { const pl = String(l.address || l.place || '').trim(), kd = l.kind === 'buyer' ? 'Buyer lead' : 'Seller lead', k = 'lead:' + l.id, who = (l.people || []).map(x => x.name).filter(Boolean), L = { kind: 'lead', id: l.id, label: pl || kd, address: pl, sub: [pl ? kd : ''].concat(who.length ? 'with ' + joinNames(who) : []).filter(Boolean).join(', '), names: pl && l.kind !== 'buyer' ? [pl] : [], links: [] }; M.set(k, L);
+      (l.people || (okId(l.contact_id) ? [{ contact_id: l.contact_id, name: l.name }] : [])).forEach(x => { const o = P(x.contact_id, x.name, [x.name]); if (!o) return; L.links.push('person:' + x.contact_id); if (!o.sub || o.sub === 'Lead') o.sub = kd + (pl ? ', ' + pl : ''); }); });
+    const list = [...M.values()].filter(x => x.label); DY_POOL = { me: capMe(), at: Date.now(), list }; return list;
+  }
+  // who and where: st { words, tags [{kind, id, label, sub, on}] }. What is on already comes first; the suggestions are never ticked for him
+  function dyPicker(host, st, changed) {
+    host.innerHTML = `<div id="dyOn"></div><section class="card tight dy-pick" id="dySug" aria-label="Suggested from your words"></section>
+      <label class="sr" for="dyFind">Search for another person or property</label><input type="search" id="dyFind" autocomplete="off" placeholder="Search for another person or property"><div id="dyFound" role="status"></div>`;
+    let pool = null, loading = true, sug = [], base = st.tags.slice(); const on = t => (st.tags.find(x => DY.keyOf(x) === DY.keyOf(t)) || {}).on;
+    const row = t => `<label class="dy-tick"><span class="dy-tk"><strong translate="no">${esc(dyLbl(t))}</strong>${t.sub ? `<span class="small" translate="no">${esc(t.sub)}</span>` : ''}</span><input type="checkbox" data-dytag="${esc(DY.keyOf(t))}"${on(t) ? ' checked' : ''}></label>`;
+    const flip = (t, v) => { const x = st.tags.find(y => DY.keyOf(y) === DY.keyOf(t)); if (x) x.on = v; else st.tags.push({ kind: t.kind, id: t.id, label: t.label, sub: t.sub || '', on: v }); changed(); };
+    const draw = () => {
+      $('#dyOn').innerHTML = base.length ? `<section class="card tight dy-pick" aria-label="Already ticked"><h2>Already ticked</h2>${base.map(row).join('')}</section>` : '';
+      const s = $('#dySug'); s.hidden = !!pool && !sug.length && !!base.length;
+      s.innerHTML = '<h2>Suggested from your words</h2>' + (sug.length ? sug.map(row).join('') : `<p class="small" role="status">${loading ? 'Looking through your people and places...' : pool ? 'Nobody and nowhere on your records matches your words. Search below, or save it as it is.' : 'Your people and places need signal. Save it now: you can add who and where later with "Fix the tags".'}</p>`);
+      $$('[data-dytag]', host).forEach(c => c.addEventListener('change', () => { const t = base.concat(sug).find(x => DY.keyOf(x) === c.dataset.dytag); if (t) flip(t, c.checked); }));
+    };
+    const find = () => { const q = $('#dyFind').value, F = $('#dyFound'), L = pool ? DY.find(q, pool, base) : []; if (!q.trim()) { F.innerHTML = ''; return; }
+      F.innerHTML = L.length ? `<ul class="card tight dy-found">${L.map(t => `<li><button type="button" data-dyfind="${esc(DY.keyOf(t))}"><strong translate="no">${esc(dyLbl(t))}</strong>${t.sub ? `<span class="small" translate="no">${esc(t.sub)}</span>` : ''}</button></li>`).join('')}</ul>` : `<p class="small">${pool ? 'No one and nowhere matches.' : 'The search needs signal.'}</p>`;
+      $$('[data-dyfind]', F).forEach(b => b.addEventListener('click', () => { const t = pool.find(x => DY.keyOf(x) === b.dataset.dyfind); if (!t) return; flip(t, true); base.push(st.tags.find(x => DY.keyOf(x) === DY.keyOf(t))); sug = sug.filter(x => DY.keyOf(x) !== DY.keyOf(t)); $('#dyFind').value = ''; find(); draw(); $('#dyFind').focus(); })); };
+    $('#dyFind').addEventListener('input', find);
+    draw();
+    dyPool().then(L => { if (!host.isConnected || !$('#dySug', host)) return; pool = L; loading = false;
+      if (L) st.tags.forEach(t => { const x = L.find(y => DY.keyOf(y) === DY.keyOf(t)); if (x) { if (!t.label) t.label = x.label; if (!t.sub) t.sub = x.sub; } });
+      sug = L ? DY.suggest(st.words, L, base) : []; draw(); find(); changed(); });
+  }
+  // a photo sits with the place it is of; with no place ticked, with the person
+  const dyPhotoHome = tags => tags.find(t => t.on && t.kind === 'property') || tags.find(t => t.on && t.kind === 'person') || null;
+  function dyWhoShow(st) {
+    const d = st.d;
+    main().innerHTML = `<div class="view-pad dy-pad" id="dyWho" data-nodirty><div class="p-head dy-top"><h1>Who is it about?</h1><button class="btn link" type="button" id="dyBack">Back</button></div>
+      <div id="dyPick"></div><p class="small" id="dyPhotoSay" role="status"></p>
+      <p class="small">Start from someone's page, or a property's, and it's already ticked.</p>
+      <div class="err" id="dyErr" role="alert"></div>
+      <button class="btn primary dy-go" type="button" id="dySave">Save and lock</button><p class="small dy-mid">Your words can't be changed after this.</p></div>`;
+    const changed = () => { if (st.done) return; dyDraftPut(d); $('#dyErr').textContent = ''; const s = $('#dyPhotoSay'), h = dyPhotoHome(d.tags), n = d.photos.length; if (s) s.hidden = !n; if (s) s.textContent = !n ? '' : h ? `${n === 1 ? 'The photo goes' : 'The photos go'} with ${dyLbl(h)}.` : `Tick a person or a property for the photo${n === 1 ? '' : 's'} to sit with.`; };
+    DY_LIVE = { d, draw: changed }; dyPicker($('#dyPick'), d, changed); changed();
+    $('#dyBack').addEventListener('click', () => { if (!st.done) dyWriteShow(st); });   // not while it is being saved
+    $('#dySave').addEventListener('click', () => { if (st.done) return; dyDraftPut(d);   // a photo added to it in another tab comes along
+      const h = dyPhotoHome(d.tags); if (d.photos.length && !h) { $('#dyErr').textContent = `Tick a person or a property first. A photo needs somewhere to sit.`; return; }
+      const bad = dyCheck(d); if (bad) { $('#dyErr').textContent = bad[0]; return; } $('#dyErr').textContent = '';
+      dyPress($('#dySave'), st, d.photos.map(x => ({ key: x.key, to: h.kind, id: h.id })));
+    });
+    top();
+  }
+  async function dyCorrectShow(d, entry) {
+    const here = CUR, st = { d, back: 'diary/' + d.corrects, here };
+    main().innerHTML = `<div class="view-pad dy-pad" id="dyFix" data-nodirty><div class="p-head dy-top"><h1>Add a correction</h1><button class="btn link" type="button" id="dyClose">Close</button></div>
+      <p class="small">Your first words stay as they are. This is kept under them, with today's date.</p>${d.replaces ? `<p class="small" id="dyLeft">Only these words go in. The day, the tags and any next step stay as they were first saved.${d.left ? ` ${d.left === 1 ? 'The photo is' : 'The photos are'} still filed with the property or person.` : ''}</p>` : ''}<div id="dyWas"></div>
+      <label class="f" for="dyWords">What is right</label><textarea id="dyWords" rows="5" autocapitalize="sentences">${esc(d.words)}</textarea><p class="small dy-hint">Type it, or tap the microphone on your keyboard and talk.</p>
+      <div class="err" id="dyErr" role="alert"></div><button class="btn primary dy-go" type="button" id="dySave">Save and lock</button><p class="small dy-mid">Your words can't be changed after this.</p></div>`;
+    const was = e => { if (e && $('#dyWas')) $('#dyWas').innerHTML = `<div class="dy-said"><span class="k">${dyWhose(e)}, locked</span><div class="dy-full" translate="no">${esc(e.words || 'No words were written.')}</div></div>`; };
+    if (entry) was(entry); else dyAsk('agent_diary_get', { p_id: d.corrects }).then(r => { if (CUR === here) was(r.data); });
+    $('#dyWords').addEventListener('input', () => { d.words = $('#dyWords').value; dyTouched(d); dyDraftPut(d); });
+    $('#dyClose').addEventListener('click', () => portalNav(st.back));
+    $('#dySave').addEventListener('click', () => { const w = DY.clean(d.words); if (!w) { $('#dyErr').textContent = 'Write a few words first.'; return $('#dyWords').focus(); } if (DY.len(w) > DY.MAX) { $('#dyErr').textContent = 'That is too long for one entry (20,000 characters). Save it as two.'; return; } $('#dyErr').textContent = ''; dyPress($('#dySave'), st, []); });
+    top(); $('#dyWords').focus();
+  }
+  function dyBuild(d) {
+    const saved = new Date().toISOString(), p = { client_key: d.key, channel: d.corrects ? 'note' : d.how, words: DY.clean(d.words), source: d.source || 'diary', phone_at: saved };
+    if (d.corrects) return Object.assign(p, { corrects: d.corrects, at: saved, at_clock: true });   // no tags: it takes the first entry's
+    const w = dyWhen(d); if (w.on) p.on = w.on; else p.at = w.at; if (d.when.mode === 'now') p.at_clock = true;
+    p.tags = d.tags.filter(t => t.on).map(t => ({ kind: t.kind, id: t.id, label: t.label || '' })); p.files = d.photos.map(x => x.key);
+    if (d.step && d.step.title.trim()) p.step = { title: d.step.title.trim(), due_on: d.step.due };
+    return p;
+  }
+  // a second copy put in as a correction: its photos still go to the property or person he ticked, then it leaves the phone
+  async function dyReplaced(d) { const o = CAP.mem.get(d.replaces); if (o) await dyShotsGo(o); await capDel(d.replaces); }
+  // "Save and lock": the phone has it first, then the box is cleared, then it is sent
+  async function dyPress(btn, st, shots) {
+    if (st.done) return; st.done = true; btn.disabled = true; atBtn(btn, 'Saving...', 'busy');
+    const d = st.d, held = []; await dyAll();
+    if (CAP.mem.has(d.key) && d.replaces !== d.key) { st.done = false; btn.disabled = false; return atBtn(btn, 'This note is already saved in another tab, and waiting to send. What you have here is kept under "Not finished".', 'err'); }   // never written over
+    for (const x of d.photos) if (await dyShotHeld(x.key, 'diary:' + d.key)) held.push(x); d.photos = held; shots = shots.filter(s => held.some(x => x.key === s.key));   // one taken off in another tab isn't promised
+    const c = await dyQueue(dyBuild(d), d.tags.filter(t => t.on), shots);
+    if (!c.memOnly) { dyDraftDrop(d); if (d.replaces && d.replaces !== d.key) { await dyReplaced(d); dyPaint(); } }
+    const r = await dySendNow(c);
+    if (c.memOnly && !r.id) {   // this browser can't keep it: his words stay in the box until his records have them
+      CAP.mem.delete(c.key); st.done = false; btn.disabled = false; dyDraftPut(d);
+      return atBtn(btn, r.refused ? r.refused : 'Not saved yet. This browser can\'t keep it without signal, so your words are still here. Try again when you have signal.', 'err'); }
+    if (c.memOnly) { dyDraftDrop(d); if (d.replaces && d.replaces !== d.key) await dyReplaced(d); }
+    if (CUR !== st.here) return;   // he has moved on
+    const go = p => { try { history.replaceState({ portal: p }, '', PORTAL_BASE + p); } catch (_) { } return portalOpen(p); };
+    if (r.id) { if (d.corrects) { await go('diary/' + ((r.entry || {}).corrects || d.corrects)); return toastOnly('Correction saved and locked.'); }
+      if (DY.isLong(d.words)) { DY_AUTO = r.id; return go(`diary/${r.id}/gaps`); }
+      await go('diary/' + r.id); return toastOnly('Saved and locked.'); }
+    await go('diary'); toastOnly(r.refused ? 'It didn\'t save. The reason is at the top, and your words are kept.' : 'Kept on this phone. It sends by itself when you have signal.');
+  }
+
+  // ── the Diary tab: by day, newest first
+  const DYL = { filter: '', q: '', entries: [], more: false, n: 0, seq: 0, busy: false };
+  const DY_FILTERS = [['', 'Everything'], ['calls', 'Calls'], ['in_person', 'In person'], ['to_approve', 'To approve']];
+  async function viewDiary() {
+    header('Diary', '', 0); actions(false);
+    main().innerHTML = `<div class="view-pad dy-pad" id="dyPage"><div class="p-head dy-top"><h1>Diary</h1>${plink('diary/new', '+ New entry', 'btn link')}</div>
+      <label class="sr" for="dyQ">Search words, people or properties</label><input type="search" id="dyQ" data-nodirty autocomplete="off" maxlength="200" placeholder="Search words, people or properties" value="${esc(DYL.q)}">
+      <div class="chip-row ld-tabs dy-tabs" role="group" aria-label="Show">${DY_FILTERS.map(([k, t]) => `<button class="chip" type="button" data-dyf="${k}" aria-pressed="${DYL.filter === k}">${t}</button>`).join('')}</div>
+      <div data-dykept=""></div><div id="dyDrafts"></div><div id="dyList"><div class="loading">Loading...</div></div><div id="dyMore"></div></div>`;
+    $('#dyQ').addEventListener('input', () => { clearTimeout(DYL.t); DYL.t = setTimeout(() => { const q = $('#dyQ'); if (q && CUR === 'diary') { DYL.q = q.value.trim(); dyListLoad(); } }, 350); });
+    $$('[data-dyf]').forEach(b => b.addEventListener('click', () => { DYL.filter = b.dataset.dyf; $$('[data-dyf]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); dyListLoad(); }));
+    dyPaint(); dyDraftsDraw(); top(); await dyListLoad();
+  }
+  async function dyDraftsDraw() {
+    await dyAll(); const box = $('#dyDrafts'); if (!box) return; const L = dyDrafts().filter(d => !(d.replaces && CAP.mem.has(d.replaces)));   // one being put right shows with its entry above
+    box.innerHTML = L.length ? `<section class="card tight" aria-label="Not finished"><h2>Not finished</h2><ul class="dy-rows">${L.map((d, i) => `<li>${d.corrects ? '<strong>Correction</strong>' : d.how ? `<strong>${esc(DY.how(d.how))}</strong>` : '<strong>Note</strong>'}${dyWordsHTML(DY.clean(d.words))}<span class="small">Last typed ${esc(DY.when(d.saved))}${d.photos.length ? ` · ${d.photos.length} photo${d.photos.length === 1 ? '' : 's'}` : ''}</span><div class="toolbar"><button class="btn ghost" type="button" id="dyCarry${i}" data-dycarry="${i}">Carry on</button><button class="btn link" type="button" id="dyBin${i}" data-dybin="${i}">Don't keep</button></div></li>`).join('')}</ul></section>` : '';
+    $$('[data-dycarry]', box).forEach(b => b.addEventListener('click', () => { const d = L[+b.dataset.dycarry]; DY_OPEN = d.origin; portalNav(dyDraftPath(d)); }));
+    $$('[data-dybin]', box).forEach(b => b.addEventListener('click', async () => { const d = L[+b.dataset.dybin]; if (!window.confirm('Don\'t keep this note? Its words are taken off this phone and are not saved anywhere.')) return; while (DY_PREP.has(d.key)) await DY_PREP.get(d.key).done; const at = dyDraftGet(d.origin), x0 = at && at.key === d.key ? at : dyDrafts().find(x => x.key === d.key) || d; dyDraftDrop(x0); await dyAll(); if (!CAP.mem.has(d.key)) for (const x of x0.photos) await dyShotDrop(x.key, 'diary:' + d.key);   // never a photo an entry still waiting to go is holding
+      dyDraftsDraw(); }));
+  }
+  const dyListArgs = x => ({ p: Object.assign({ limit: 40 }, DYL.filter ? { filter: DYL.filter } : {}, DYL.q ? { q: DYL.q } : {}, x) });
+  async function dyListLoad(quiet) {
+    const s = ++DYL.seq, box = $('#dyList'); if (!box) return; if (!quiet) { box.innerHTML = '<div class="loading">Loading...</div>'; $('#dyMore').innerHTML = ''; }
+    const r = await dyAsk('agent_diary_list', dyListArgs(quiet && DYL.entries.length > 40 ? { limit: Math.min(100, DYL.entries.length + 1) } : {})); if (s !== DYL.seq || !$('#dyList')) return;
+    if (r.error || !r.data) { if (quiet) return; DYL.entries = []; box.innerHTML = `<div class="card note tight" id="dyListOff"><p class="small" style="margin:0">${dyOff() || netErr(r.error) ? 'The entries already saved need signal to show. A new one can be written now.' : 'The entries didn\'t load: ' + esc(dySaid(r.error))}</p><div class="toolbar"><button class="btn ghost" type="button" id="dyAgain">Try again</button></div></div>`; $('#dyAgain').addEventListener('click', () => dyListLoad()); return; }
+    DYL.entries = r.data.entries || []; DYL.more = !!r.data.more; DYL.n = +r.data.to_approve || 0; dyListDraw();
+  }
+  async function dyListMore() {
+    if (DYL.busy || !DYL.more || !DYL.entries.length) return; DYL.busy = true; const s = DYL.seq, last = DYL.entries[DYL.entries.length - 1], b = $('#dyOlder'); if (b) b.disabled = true;
+    const r = await dyAsk('agent_diary_list', dyListArgs({ before: { at: last.happened_at, id: last.id } })); DYL.busy = false; if (s !== DYL.seq || !$('#dyList')) return;
+    if (r.error || !r.data) { if (b) { b.disabled = false; atBtn(b, dySaid(r.error), 'err'); } return; }
+    const have = new Set(DYL.entries.map(e => e.id)); DYL.entries = DYL.entries.concat((r.data.entries || []).filter(e => !have.has(e.id))); DYL.more = !!r.data.more; dyListDraw();
+  }
+  function dyListDraw() {
+    const box = $('#dyList'), today = DY.day(Date.now()), days = []; if (!box) return;
+    DYL.entries.forEach(e => { const k = DY.day(e.happened_at), g = days[days.length - 1]; if (g && g.k === k) g.L.push(e); else days.push({ k, L: [e] }); });
+    const ap = $('[data-dyf="to_approve"]'); if (ap) ap.innerHTML = 'To approve' + (DYL.n ? ` <span class="dy-n">${DYL.n}</span>` : '');
+    const row = e => { const meta = [e.day_only ? '' : DY.time(e.happened_at)].concat(dyPlaces(e.tags)).filter(Boolean).join(', '), n = (e.files || []).filter(f => !f.removed).length;
+      return `<li data-dy="${esc(e.id)}">${plink('diary/' + e.id, dyHeadHTML(e, e.tags), 'dy-row')}${dyWordsHTML(e.words)}<span class="small" translate="no">${esc(meta)}${n ? `${meta ? ' · ' : ''}${n} photo${n === 1 ? '' : 's'}` : ''}</span>${e.to_approve ? '<span class="pill lead-pill">Account to approve</span>' : ''}${e.pre_diary ? '<span class="pill">From before the diary</span>' : ''}</li>`; };
+    box.innerHTML = days.length ? days.map(g => `<h2 class="dy-day">${esc(DY.dayHead(g.k, today))}</h2><section class="card tight" aria-label="${esc(DY.dayHead(g.k, today))}"><ul class="dy-rows">${g.L.map(row).join('')}</ul></section>`).join('')
+      : `<div class="card note tight"><p class="small" style="margin:0">${DYL.q ? 'Nothing matches those words.' : DYL.filter === 'to_approve' ? 'No accounts to approve.' : DYL.filter ? 'Nothing here yet.' : 'Nothing in the diary yet. Tap "+ New entry" to write the first.'}</p></div>`;
+    $('#dyMore').innerHTML = DYL.more ? '<div class="toolbar dy-older"><button class="btn ghost" type="button" id="dyOlder">Show older entries</button></div>' : '';
+    const b = $('#dyOlder'); if (b) { b.addEventListener('click', dyListMore); if (window.IntersectionObserver) { const o = new IntersectionObserver(x => { if (x.some(y => y.isIntersecting) && window.scrollY > 0) { o.disconnect(); dyListMore(); } }, { rootMargin: '200px' }); o.observe(b); } }
+  }
+
+  // ── one entry
+  const DY_SAY = {};   // a line to say on an entry when its page opens (why there are no questions, for one)
+  let DY_AUTO = null;  // the entry whose questions opened by themselves (40 words or more)
+  // an entry for a page; null when it isn't there or there is no signal (the page then says so itself)
+  async function dyEntry(id, here) {
+    const r = await dyAsk('agent_diary_get', { p_id: id }); if (CUR !== here) return null;
+    if (r.data && okId(r.data.id)) return r.data;
+    if (r.error && /entry not found|invalid input syntax/i.test(r.error.message || '')) { viewPortalMissing(); return null; }
+    main().innerHTML = `<div class="view-pad dy-pad" id="dyNoGo"><h1>Diary entry</h1><div class="card note tight"><p class="small" style="margin:0">${esc(dySaid(r.error))}</p><div class="toolbar"><button class="btn primary" type="button" id="dyAgain">Try again</button>${plink('diary/new', 'Write a note', 'btn ghost')}</div></div></div>`;
+    $('#dyAgain').addEventListener('click', () => portalOpen(here)); top(); return null;
+  }
+  const dyTagHTML = t => { const n = `<span translate="no">${esc(dyLbl(t))}</span>`, to = { person: 'people/', property: 'properties/', lead: 'leads/' }[t.kind]; return t.removed || !okId(t.id) ? `${n} <span class="small">(file removed)</span>` : to ? plink(to + t.id, n) : n; };
+  // an area report marked sent files itself (086): those words are the portal's, not his
+  const dyWhose = e => e.source === 'area_report' ? 'Filed for you by the portal' : 'Your words';
+  const dySaidHTML = (title, words) => `<div class="dy-said"><span class="k">${title}</span><div class="dy-full" translate="no">${words ? esc(words) : '<span class="small">No words were written.</span>'}</div></div>`;
+  const dyApproved = e => (e.versions || []).find(v => v.approved_at) || null;
+  async function viewDiaryEntry(id, stay) {
+    const here = 'diary/' + id; header('Diary', '', 0); actions(false); if (!stay) main().innerHTML = '<div class="loading">Loading...</div>';
+    const e = await dyEntry(id, here); if (!e) return;
+    const T = e.tags || [], people = T.filter(t => t.kind === 'person'), rest = T.filter(t => t.kind !== 'person'), h = DY.head(e, people.length ? '\u0001' : ''), phone = DY.phoneSaved(e), late = DY.late(e.days_late), v = (e.versions || [])[0], ap = dyApproved(e);
+    const pj = people.map(dyTagHTML), who = pj.length < 2 ? pj.join('') : pj.slice(0, -1).join(', ') + ' and ' + pj[pj.length - 1], ans = (e.answers || []).filter(a => a.answer), skip = (e.answers || []).length - ans.length, say = DY_SAY[id]; delete DY_SAY[id];
+    main().innerHTML = `<div class="view-pad dy-pad" id="dyEntry" data-nodirty><div class="p-head dy-top"><h1>Diary entry</h1><span class="pill">Locked</span></div>
+      ${say ? `<div class="card note tight" id="dySayBox" role="status"><p class="small" style="margin:0">${esc(say)}</p></div>` : ''}
+      <section class="card tight dy-card"><p class="dy-h"><strong>${esc(h.how)}</strong>${h.rest ? h.rest.split('\u0001').map(esc).join(who) : ''}</p>
+        ${rest.length ? `<p class="small dy-places">${rest.map(dyTagHTML).join(' · ')}</p>` : ''}
+        ${e.corrects ? `<p class="small">This corrects an earlier entry. ${plink('diary/' + e.corrects, 'Open the first entry')}</p>` : ''}
+        ${dySaidHTML(dyWhose(e), e.words)}
+        <dl class="dy-facts"><dt>Happened</dt><dd>${esc(DY.happened(e))}</dd><dt>Recorded</dt><dd>${esc(DY.when(e.recorded_at))}</dd>${phone ? `<dt>Saved on your phone</dt><dd>${esc(phone)}</dd>` : ''}${e.step ? `<dt>Next step</dt><dd><span translate="no">${esc(e.step.title)}</span>, ${esc(DY.dayText(e.step.due_on))}${e.step.done_at ? ' <span class="pill okp">Done</span>' : e.step.changed ? ' <span class="small">(the reminder has changed since)</span>' : ''}</dd>` : ''}</dl>${e.clock_off ? `<p class="small" id="dyClock">${esc(DY.clockOff(e.clock_off))}</p>` : ''}
+        ${late ? `<span class="pill lead-pill">${esc(late)}</span>` : ''}${e.pre_diary ? '<span class="pill">From before the diary</span>' : ''}
+        ${(e.files || []).length ? '<ul class="dy-shots" id="dyFiles"></ul>' : ''}</section>
+      ${(e.corrections || []).map(c => `<section class="card tight dy-corr" data-dycorr="${esc(c.id)}"><strong>Correction added ${esc(DY.when(c.recorded_at))}</strong><div class="dy-full" translate="no">${esc(c.words)}</div></section>`).join('')}
+      <div data-dykept="corrects:${esc(id)}"></div>
+      ${(e.answers || []).length ? `<section class="card tight" id="dyAns"><h2>Your answers</h2>${ans.map(a => `<div class="dy-qa"><span class="small">${esc(a.question)}</span><div class="dy-full" translate="no">${esc(a.answer)}</div></div>`).join('')}${skip ? `<p class="small">${skip} question${skip === 1 ? '' : 's'} skipped.</p>` : ''}</section>` : ''}
+      ${v ? `<section class="card tight" id="dyAccCard"><div class="p-head"><h2>Account</h2><span class="pill ${v.approved_at ? 'okp' : 'lead-pill'}">${v.approved_at ? 'Approved' : 'Not approved'}</span></div>${!v.approved_at && ap ? '<p class="small">An earlier version is approved.</p>' : ''}${e.approved_stale ? '<p class="small" id="dyApStale">You have added to this entry since the account was approved.</p>' : ''}<div class="toolbar">${plink(`diary/${id}/account`, v.approved_at ? 'Open the account' : 'Check this account', 'btn ' + (v.approved_at ? 'ghost' : 'primary'))}</div></section>` : ''}
+      <div class="dy-two">${plink('diary/new?corrects=' + (e.corrects || id), 'Add a correction', 'btn ghost')}${plink(`diary/${id}/tags`, 'Fix the tags', 'btn ghost')}</div>
+      ${e.words && !e.corrects && e.source !== 'area_report' ? `<div class="toolbar">${plink(`diary/${id}/gaps`, 'Fill the gaps', 'btn link')}${v ? '' : '<button class="btn link" type="button" id="dyWrite" data-busy="Writing it up...">Write it up</button>'}</div>` : ''}
+      ${dyPersonalHTML(e)}
+      ${(e.tag_changes || []).length ? `<p class="small" id="dyTagLog">Tags fixed. ${esc(e.tag_changes.map(x => `Until ${DY.when(x.at)}: ${(x.before || []).map(t => t.label).filter(Boolean).join(', ') || 'none'}`).join('. '))}. The words never change.</p>` : ''}</div>`;
+    $$(`[data-plink="diary/new?corrects=${e.corrects || id}"]`).forEach(a => a.addEventListener('click', () => { if (!e.corrects) DY_SEED = { origin: 'corrects:' + id, tags: [], entry: e }; }));
+    const w = $('#dyWrite'); if (w) w.addEventListener('click', () => dyWriteUp(w, id));
+    dyFilesDraw(e); dyPersonalWire(e, () => viewDiaryEntry(id, true)); dyPaint(); if (!stay) top();
+  }
+  // its photos: filed ones, and any still on this phone (with Try again when one was refused)
+  async function dyFilesDraw(e) {
+    const box = $('#dyFiles'); if (!box) return; for (const f of e.files || []) if (!f.id) await dyShot(f.key); if (!box.isConnected) return;
+    box.innerHTML = (e.files || []).map((f, i) => { const it = RQ.items.get(f.key), th = it ? rqThumb(it) : '';
+      if (f.id) return f.removed ? '<li><span class="small">Photo removed</span></li>' : `<li><button type="button" class="dy-ph" data-dyphoto="${i}" aria-label="Open photo ${i + 1}"><img alt="" ${f.thumb_path ? `data-th="${esc(f.thumb_path)}" data-bk="${RBUCKET}"` : ''}></button></li>`;
+      return `<li>${th ? `<img src="${esc(th)}" alt="Photo ${i + 1}">` : ''}<span class="small${it && it.error ? ' rq-err' : ''}">${it ? esc(it.error || (it.state === 'uploading' ? 'Uploading' : it.state === 'saved' ? 'Saved' : 'On this phone, not sent yet')) : 'Still to come from the phone it was taken on'}</span>${it && (it.state === 'failed' || it.error) ? `<button class="btn link" type="button" data-rq-retry="${esc(f.key)}">Try again</button>` : ''}</li>`; }).join('');
+    $$('[data-dyphoto]', box).forEach(b => b.addEventListener('click', () => repoOpen({ bucket: RBUCKET, path: e.files[+b.dataset.dyphoto].path })));
+    repoThumbs();
+  }
+  // what he types on an entry's own pages is kept on the phone as he goes; where the browser won't keep it, in this page's memory, and it says so
+  const DY_BOX = new Map(), dyGot = k => DY_BOX.get(k) || dyLS.get(k), dyLet = k => { dyLS.del(k); DY_BOX.delete(k); };
+  const dyHold = (k, v) => { if (dyLS.put(k, v)) return DY_BOX.delete(k); if (!DY_BOX.size) toastOnly('This browser can\'t keep what you type here, so save it before you close the page.'); DY_BOX.set(k, v); };
+  // ── personal: kept apart. Shown only on the entry's own pages, folded; never in a list, a search or the account, and never read by the AI
+  const dyPersK = id => `mreDiaryPers:${capMe()}:${id}`;
+  function dyPersonalHTML(e) {
+    const L = e.personal || [], dr = dyGot(dyPersK(e.id)) || {};
+    return `<details class="card tight dy-pers" id="dyPers"${dr.body ? ' open' : ''}><summary>Personal, kept apart${L.length ? ` <span class="small">${L.length}</span>` : ''}</summary><p class="small">Family, health, money worries. Only here: never in the account, the list or the search.</p>
+      ${L.map(p => `<div class="dy-qa"><div class="dy-full" translate="no">${esc(p.body)}</div><span class="small">${esc(DY.when(p.at))}</span></div>`).join('')}
+      <label class="f" for="dyPersT">Add a personal note</label><textarea id="dyPersT" rows="3">${esc(dr.body || '')}</textarea><div class="toolbar"><button class="btn ghost" type="button" id="dyPersGo">Keep it apart</button></div></details>`;
+  }
+  function dyPersonalWire(e, redraw) {
+    const t = $('#dyPersT'), b = $('#dyPersGo'), k = dyPersK(e.id); if (!t) return; let dr = dyGot(k) || { key: crypto.randomUUID(), body: '' };
+    t.addEventListener('input', () => { dr.body = t.value; if (DY.clean(dr.body)) dyHold(k, dr); else dyLet(k); });
+    b.addEventListener('click', async () => {
+      const w = DY.clean(t.value); if (!w) return atBtn(b, 'Write a few words first.', 'err'); if (DY.len(w) > 10000) return atBtn(b, 'That is too long (10,000 characters at most).', 'err');
+      b.disabled = true; atBtn(b, 'Saving...', 'busy'); let r;
+      for (let i = 0; i < 2; i++) { r = await dyAsk('agent_diary_personal', { p_id: e.id, p_key: dr.key, p_body: w }); if (r.error || (r.data.personal || []).some(p => p.body === w)) break; dr.key = crypto.randomUUID(); dyHold(k, dr); }   // that key was used for other words, whose answer never came back
+      b.disabled = false; if (r.error) return atBtn(b, dySaid(r.error) + ' Your words are still here.', 'err');
+      dyLet(k); await redraw(); const p = $('#dyPers'); if (p) p.open = true; toastOnly('Kept apart.');
+    });
+  }
+  // ── Fix the tags: the words never change; what the tags were is kept
+  async function viewDiaryTags(id) {
+    const here = `diary/${id}/tags`; header('Diary', '', 0); actions(false); main().innerHTML = '<div class="loading">Loading...</div>';
+    const e = await dyEntry(id, here); if (!e) return; const gone = (e.tags || []).filter(t => !okId(t.id)), d = { words: e.words, tags: (e.tags || []).filter(t => okId(t.id)).map(t => ({ kind: t.kind, id: t.id, label: t.label, sub: t.removed ? 'File removed' : '', on: true })) };
+    main().innerHTML = `<div class="view-pad dy-pad" id="dyTags" data-nodirty><div class="p-head dy-top"><h1>Fix the tags</h1><button class="btn link" type="button" id="dyBack">Back</button></div><p class="small">Who and where can be put right. The words never change.</p><div id="dyPick"></div>
+      ${gone.length ? `<p class="small">${gone.map(dyTagHTML).join(', ')} stays: it is part of the history.</p>` : ''}<button class="btn primary dy-go" type="button" id="dyTagSave">Save the tags</button></div>`;
+    dyPicker($('#dyPick'), d, () => { }); $('#dyBack').addEventListener('click', () => portalNav('diary/' + id));
+    const b = $('#dyTagSave'); b.addEventListener('click', async () => { b.disabled = true; atBtn(b, 'Saving...', 'busy');
+      const r = await dyAsk('agent_diary_tags', { p_id: id, p_tags: d.tags.filter(t => t.on).map(t => ({ kind: t.kind, id: t.id })) }); b.disabled = false;
+      if (r.error) return atBtn(b, dySaid(r.error), 'err'); await portalNav('diary/' + id); toastOnly('Tags saved.'); });
+    top();
+  }
+  // ── A few gaps: questions about what he didn't cover. Every one can be skipped, and his answers are his own words
+  const dyGapK = id => `mreDiaryGaps:${capMe()}:${id}`;
+  async function dyAI(mode, id) { let r; try { r = await sb.functions.invoke('doc-prefill', { body: { mode, entry_id: id } }); } catch (x) { r = { error: x }; } const o = await fnJson(r.data, r.error); return o && typeof o === 'object' ? o : { ok: false, message: netErr(r.error) || !r.error ? 'The AI needs signal. Your words are safe. Try again when you have it.' : 'The AI didn\'t answer this time. Your words are safe. Try again in a minute.' }; }
+  async function viewDiaryGaps(id) {
+    const here = `diary/${id}/gaps`, auto = DY_AUTO === id; DY_AUTO = null; header('Diary', '', 0); actions(false);
+    main().innerHTML = `<div class="view-pad dy-pad" id="dyGapWait"><h1>A few gaps</h1><p class="small" role="status">Your words are saved and locked. Reading them for anything not covered...</p><div class="toolbar"><button class="btn ghost" type="button" id="dyGapOut">Leave it there</button></div></div>`;
+    const out = m => { if (m) DY_SAY[id] = m; try { history.replaceState({ portal: 'diary/' + id }, '', PORTAL_BASE + 'diary/' + id); } catch (_) { } return portalOpen('diary/' + id); };
+    $('#dyGapOut').addEventListener('click', () => out(auto ? 'Saved and locked.' : ''));
+    const k = dyGapK(id); let g = dyGot(k);
+    if (!g || !Array.isArray(g.items) || !g.items.length) {
+      const r = await dyAI('diary_questions', id); if (CUR !== here || !$('#dyGapWait')) return;
+      const qs = (r.ok && Array.isArray(r.questions) ? r.questions : []).map(q => String((q && q.question) || q || '').trim()).filter(q => q && DY.len(q) <= 400).slice(0, 20);
+      if (!qs.length) return out(r.ok ? (auto ? 'Saved and locked. ' : '') + 'Nothing stood out as missing.' : (auto ? 'Saved and locked. ' : '') + (r.message || r.error || 'The AI didn\'t answer this time. Your words are safe.'));
+      g = { batch: crypto.randomUUID(), items: qs.map(q => ({ q, a: '', skip: false })) };
+    }
+    const keep = () => dyHold(k, g);
+    const draw = () => {
+      main().innerHTML = `<div class="view-pad dy-pad" id="dyGaps" data-nodirty><div class="p-head dy-top"><h1>A few gaps</h1><button class="btn link" type="button" id="dySkipAll">Skip all</button></div><p>Your words are saved and locked. These weren't covered:</p>
+        ${g.items.map((x, i) => `<section class="card tight dy-gap" data-dygap="${i}"><label class="f" for="dyA${i}">${esc(x.q)}</label>${x.skip ? `<p class="small">Skipped. <button class="btn link" type="button" data-dyunskip="${i}">Answer it</button></p>` : `<textarea id="dyA${i}" rows="2" autocapitalize="sentences" placeholder="Type or talk">${esc(x.a)}</textarea><button class="btn link" type="button" data-dyskip="${i}">Skip this one</button>`}</section>`).join('')}
+        <p class="small">Answers are saved in your words.</p><button class="btn primary dy-go" type="button" id="dyDone">Done</button></div>`;
+      $$('textarea', main()).forEach(t => t.addEventListener('input', () => { g.items[+t.id.slice(3)].a = t.value; keep(); }));
+      $$('[data-dyskip]').forEach(b => b.addEventListener('click', () => { g.items[+b.dataset.dyskip].skip = true; keep(); draw(); const u = $(`[data-dyunskip="${b.dataset.dyskip}"]`); if (u) u.focus(); }));
+      $$('[data-dyunskip]').forEach(b => b.addEventListener('click', () => { g.items[+b.dataset.dyunskip].skip = false; keep(); draw(); const u = $('#dyA' + b.dataset.dyunskip); if (u) u.focus(); }));
+      const send = async (b, all) => {
+        const val = x => all || x.skip ? '' : DY.clean(x.a), long = g.items.find(x => DY.len(val(x)) > 5000); if (long) return atBtn(b, 'One answer is too long (5,000 characters at most).', 'err');
+        b.disabled = true; atBtn(b, 'Saving...', 'busy'); let items = g.items.map(x => ({ question: x.q, answer: val(x) })), r;
+        for (let i = 0; i < 2 && items.length; i++) { r = await dyAsk('agent_diary_answer', { p_id: id, p_batch: g.batch, p_items: items }); if (r.error) break;
+          items = items.filter(x => x.answer && !(r.data.answers || []).some(a => a.question === x.question && a.answer === x.answer)); if (items.length) { g.batch = crypto.randomUUID(); keep(); } }   // sent once already, then added to: only what is missing goes again
+        b.disabled = false; if (r.error) return atBtn(b, dySaid(r.error) + ' Your answers are still here.', 'err');
+        dyLet(k); out(all || g.items.every(x => !val(x)) ? 'Skipped. Your words stand as they are.' : 'Your answers are saved in your words.');
+      };
+      $('#dyDone').addEventListener('click', ev => send(ev.currentTarget));
+      $('#dySkipAll').addEventListener('click', ev => { if (g.items.some(x => DY.clean(x.a)) && !window.confirm('Skip them all? What you typed on this page isn\'t kept.')) return; send(ev.currentTarget, true); });
+    };
+    draw(); top();
+  }
+  // ── the account: his words, tidied. It counts only once he approves it
+  const dyAccK = id => `mreDiaryAcc:${capMe()}:${id}`;
+  async function dyWriteUp(b, id) {
+    b.disabled = true; atBtn(b, 'Writing it up. It can take half a minute...', 'busy'); const at = CUR, r = await dyAI('diary_account', id); b.disabled = false; if (CUR !== at) return;
+    if (!r.ok) return atBtn(b, r.message || r.error || 'The AI didn\'t answer this time. Your words are safe. Try again in a minute.', 'err');
+    if (CUR === `diary/${id}/account`) return viewDiaryAccount(id); return portalNav(`diary/${id}/account`);
+  }
+  const dyGapText = g => { const t = String((g && (g.text || g.what)) || g || '').trim().replace(/\.$/, ''); return /\bnot (recorded|noted|mentioned|said|covered)\b/i.test(t) ? t : 'Not recorded: ' + t; };
+  const dyBy = v => v.made_by === 'tim' ? 'Your own version' : 'Tidied from your words only';
+  async function viewDiaryAccount(id, edit) {
+    const here = `diary/${id}/account`; header('Diary', '', 0); actions(false); if (!edit) main().innerHTML = '<div class="loading">Loading...</div>';
+    const e = await dyEntry(id, here); if (!e) return; const V = e.versions || [], v = V[0], k = dyAccK(id); let dr = dyGot(k); if (dr && !DY.clean(dr.body)) dr = null;
+    const ans = (e.answers || []).filter(a => a.answer), open = !!v && (edit || !!dr), moved = open && dr && dr.from !== v.id;
+    main().innerHTML = `<div class="view-pad dy-pad" id="dyAcc" data-nodirty><div class="p-head dy-top"><h1>${v && v.approved_at ? 'The account' : 'Check this account'}</h1>${v ? `<span class="pill ${v.approved_at ? 'okp' : 'lead-pill'}">${v.approved_at ? 'Approved' : 'Not approved'}</span>` : ''}</div>
+      ${v ? `${v.stale ? `<div class="card warnc tight" id="dyStale"><p class="small" style="margin:0">${v.approved_at ? 'You have added to this entry since you approved this.' : 'You have added to this entry since this was written, so it can\'t be approved as it is.'} Write it up again, edit it, or if it still stands, say so.</p><div class="toolbar"><button class="btn ghost" type="button" id="dyStands">It still stands</button></div></div>` : ''}
+      ${open ? `<section class="card tight" id="dyEditBox">${moved ? '<p class="small" id="dyMoved">There is a newer version than the one you were editing. Yours is still here, and the newer one is below.</p>' : ''}<label class="f" for="dyBody">Your version</label><textarea id="dyBody" rows="10">${esc(dr ? dr.body : v.body)}</textarea><div class="toolbar"><button class="btn primary" type="button" id="dyEditSave">Save my version</button><button class="btn link" type="button" id="dyEditNo">Leave it as it was</button></div></section>` : ''}
+      ${!open || moved ? `<section class="card tight" id="dyBodyBox"><p class="small">${dyBy(v)}</p><div class="dy-full" translate="no">${esc(v.body)}</div>${(v.gaps || []).map(g => `<span class="pill lead-pill dy-gappill">${esc(dyGapText(g))}</span>`).join('')}</section>` : ''}
+      ${(v.flags || []).length ? `<section class="card warnc tight" id="dyFlags"><h2>Check against your words</h2><ul>${v.flags.map(f => `<li>${esc(String((f && f.text) || f || ''))}</li>`).join('')}</ul></section>` : ''}` : '<div class="card note tight"><p class="small" style="margin:0">Nothing written up yet. The AI tidies your own words and adds nothing. It counts only once you approve it.</p></div>'}
+      ${v && !v.approved_at ? '<p class="small" id="dyReadBoth">Read it beside your words before you approve it. The AI can muddle who said what, and not every slip can be spotted for you.</p>' : ''}
+      ${dySaidHTML(dyWhose(e) + ', locked', e.words)}
+      ${ans.map(a => dySaidHTML(esc(a.question), a.answer)).join('')}${(e.corrections || []).map(c => dySaidHTML('Correction added ' + esc(DY.when(c.recorded_at)), c.words)).join('')}
+      ${open ? '' : `<div class="dy-two">${v ? '<button class="btn ghost" type="button" id="dyEdit">Edit</button>' : ''}${!v || v.stale ? `<button class="btn primary" type="button" id="dyWrite" data-busy="Writing it up...">${v ? 'Write it up again' : 'Write it up'}</button>` : v.approved_at ? '' : '<button class="btn primary" type="button" id="dyApprove">Approve</button>'}</div>`}
+      ${v && !v.stale && !open ? '<div class="toolbar"><button class="btn link" type="button" id="dyWrite" data-busy="Writing it up...">Write it up again</button></div>' : ''}
+      ${dyPersonalHTML(e).replace('Only here: never in the account, the list or the search.', 'Not mentioned in the account above.')}
+      ${V.length > 1 ? `<details class="card tight" id="dyOld"><summary>Earlier versions <span class="small">${V.length - 1}</span></summary>${V.slice(1).map(x => `<div class="dy-qa"><span class="small">Version ${esc(x.version)}, ${x.made_by === 'tim' ? 'yours' : 'the AI\'s'}, ${esc(DY.when(x.made_at))}${x.approved_at ? ', approved ' + esc(DY.when(x.approved_at)) : ', not approved'}</span><div class="dy-full" translate="no">${esc(x.body)}</div></div>`).join('')}</details>` : ''}</div>`;
+    const w = $('#dyWrite'); if (w) w.addEventListener('click', () => dyWriteUp(w, id));
+    const ed = $('#dyEdit'); if (ed) ed.addEventListener('click', async () => { await viewDiaryAccount(id, true); const t = $('#dyBody'); if (t) t.focus(); });
+    // what the entry held when he began this version: words that come in while he writes leave it out of date, never looking covered
+    const basis = () => dr && dr.from === v.id && dr.basis || e.basis, stands = $('#dyStands');
+    if (stands) stands.addEventListener('click', async () => { stands.disabled = true; atBtn(stands, 'Saving...', 'busy'); const r = await dyAsk('agent_diary_account_edit', { p_id: id, p_from: v.id, p_body: v.body, p_basis: e.basis }); stands.disabled = false;
+      if (r.error) return atBtn(stands, dySaid(r.error), 'err'); await viewDiaryAccount(id); toastOnly('Kept as it was. Approve it when you are ready.'); });
+    const t = $('#dyBody'); if (t) { const was = v.body; t.addEventListener('input', () => { if (t.value === was) dyLet(k); else dyHold(k, { from: v.id, basis: basis(), body: t.value }); });
+      $('#dyEditNo').addEventListener('click', () => { if (t.value !== was && !window.confirm('Leave it as it was? What you changed isn\'t kept.')) return; dyLet(k); viewDiaryAccount(id); });
+      $('#dyEditSave').addEventListener('click', async ev => { const b = ev.currentTarget, x = DY.clean(t.value); if (!x) return atBtn(b, 'Write a few words first.', 'err'); if (DY.len(x) > DY.MAX) return atBtn(b, 'That is too long (20,000 characters at most).', 'err');
+        if (x.replace(/^[ \n\t]+|[ \n\t]+$/g, '') === v.body) return atBtn(b, 'Nothing has changed yet.', 'err');
+        b.disabled = true; atBtn(b, 'Saving...', 'busy'); const r = await dyAsk('agent_diary_account_edit', { p_id: id, p_from: v.id, p_body: x, p_basis: basis() }); b.disabled = false;
+        if (r.error && /newer version/i.test(r.error.message || '')) { dyHold(k, { from: v.id, basis: basis(), body: t.value }); return viewDiaryAccount(id, true); }
+        if (r.error) return atBtn(b, dySaid(r.error) + ' Your version is still here.', 'err'); dyLet(k); await viewDiaryAccount(id); toastOnly('Your version is saved. Approve it when it is right.'); }); }
+    const a = $('#dyApprove'); if (a) a.addEventListener('click', async () => { a.disabled = true; atBtn(a, 'Approving...', 'busy'); const r = await dyAsk('agent_diary_account_approve', { p_account: v.id }); a.disabled = false;
+      if (r.error) { if (/newer version|added to this entry/i.test(r.error.message || '')) { await viewDiaryAccount(id); toastOnly(r.error.message + '.'); return; } return atBtn(a, dySaid(r.error), 'err'); } await viewDiaryAccount(id); toastOnly('Approved.'); });
+    dyPersonalWire(e, () => viewDiaryAccount(id)); if (!edit) top();
+  }
+
+  // ── the Diary on a person's, a lead's and a property's page, where Touches were. One read for each (agent_diary_list), so nothing shows twice
+  const DYB = { key: null, o: null };
+  async function dyRead(filters) {
+    const rs = await Promise.all(filters.map(f => dyAsk('agent_diary_list', { p: Object.assign({ limit: 100 }, f) }))), M = new Map();
+    rs.forEach(r => ((r.data || {}).entries || []).forEach(e => M.set(e.id, e)));
+    return { err: (rs.find(r => r.error) || {}).error || null, more: rs.some(r => r.data && r.data.more), entries: [...M.values()].sort((a, b) => Date.parse(b.happened_at) - Date.parse(a.happened_at) || (a.id < b.id ? 1 : -1)) };
+  }
+  // o: { key 'person:<id>', filters, visits, vo (leadTouchesHTML's options), all (every name shown: a lead page) }
+  function dyListHTML(o) {
+    const D = o.res || { entries: [] }, me = o.key.slice(o.key.indexOf(':') + 1);
+    const line = e => { const T = (e.tags || []).filter(t => t.id !== me && !(o.known || []).includes(t.id)),   // known: what the page is about already says
+       h = o.all ? dyHeadHTML(e, T) : `<strong>${esc(e.corrects ? 'Correction' : DY.how(e.channel))}</strong>`, others = o.all ? [] : T.filter(t => t.kind === 'person').map(dyLbl), pl = dyPlaces(T);
+      return `<li data-dy="${esc(e.id)}">${plink('diary/' + e.id, h, 'dy-row')}<span class="small">, ${esc(o.known ? DY.dayText(DY.day(e.happened_at)) : DY.happened(e))}${others.length ? `, with <span translate="no">${esc(joinNames(others))}</span>` : ''}</span>${dyWordsHTML(e.words)}${pl.length ? `<span class="small" translate="no">${esc(pl.join(', '))}</span>` : ''}${e.to_approve ? '<span class="pill lead-pill">Account to approve</span>' : e.approved_at ? e.approved_stale ? '<span class="pill lead-pill">Account approved, added to since</span>' : '<span class="pill okp">Account approved</span>' : ''}${e.pre_diary ? '<span class="pill">From before the diary</span>' : ''}</li>`; };
+    const fail = !D.err ? '' : `<p class="small" data-dyfail>${netErr(D.err) ? 'The diary needs signal to show.' : 'The diary didn\'t load.'} <button class="btn link" type="button" data-dyreload>Try again</button></p>`;
+    if (!o.res) return '<p class="small" role="status">Loading...</p>'; if (fail && !D.entries.length && !(o.visits || []).length) return fail;
+    return fail + leadTouchesHTML(D.entries.map(e => ({ at: e.happened_at, h: line(e) })), o.visits || [], o.vo) + (D.more ? `<p class="small"><button class="btn link" type="button" data-dyolder>Older entries are in the Diary</button></p>` : '');
+  }
+  function dyBlockDraw() { const el = $('[data-dyblock]'), o = DYB.o; if (!el || !o || el.dataset.dyblock !== o.key) return; el.innerHTML = dyListHTML(o); if (o.drawn) o.drawn(o.res);
+    $$('[data-dyreload]', el).forEach(b => b.addEventListener('click', dyBlockLoad)); $$('[data-dyolder]', el).forEach(b => b.addEventListener('click', () => { DYL.filter = ''; DYL.q = o.label || ''; portalNav('diary'); })); }
+  async function dyBlockLoad() { const o = DYB.o; if (!o) return; const r = await dyRead(o.filters); if (DYB.o !== o) return; o.res = r; dyBlockDraw(); }
+  function dyBlockSet(o) { DYB.o = o; DYB.key = o.key; dyBlockDraw(); dyPaint(); }
+  // the one-tap chips. Each is an entry with no words needed; it is kept on the phone first, so a tap works with no signal
+  const DY_TAPS = [['call', 'Call'], ['letter', 'Letter'], ['door_knock', 'Door knock'], ['sms', 'Text']];
+  const dyTapsHTML = () => `<div class="chip-row ld-touch dy-taps">${DY_TAPS.map(([k, t]) => `<button class="chip" type="button" data-dytap="${k}">${t}</button>`).join('')}<button class="chip dy-write" type="button" data-dynote>Write a note</button></div>`;
+  const DY_TAPPED = new Map();
+  // ctx { source, tags, words, clear(), sent(name) }
+  async function dyTap(b, ch, ctx) {
+    const k = CUR + '|' + ch, now = Date.now(); if (now - (DY_TAPPED.get(k) || 0) < 2000) return; const w = DY.clean(ctx.words || ''), nm = b.textContent.trim();
+    if (!w && ['note', 'other'].includes(ch)) return atBtn(b, 'Write a few words first.', 'err'); if (DY.len(w) > DY.MAX) return atBtn(b, 'That is too long for one entry.', 'err');
+    DY_TAPPED.set(k, now); b.disabled = true; atBtn(b, 'Logging...', 'busy'); const at = new Date(now).toISOString(), here = CUR;
+    const c = await dyQueue({ client_key: crypto.randomUUID(), channel: ch, words: w, source: ctx.source, at, at_clock: true, phone_at: at, tags: ctx.tags.map(t => ({ kind: t.kind, id: t.id, label: t.label || '' })), files: [] }, ctx.tags, []);
+    if (!c.memOnly && ctx.clear) ctx.clear();
+    const r = await dySendNow(c); if (c.memOnly && !r.id) CAP.mem.delete(c.key); else if (c.memOnly && ctx.clear) ctx.clear();
+    DY_TAPPED.set(k, Date.now()); if (CUR !== here) return; b.disabled = false;
+    if (r.id) { atBtn(b, nm + ' logged.', 'ok'); return ctx.sent(nm + ' logged.'); }
+    if (c.memOnly) return atBtn(b, (r.refused || 'Not logged. This browser can\'t keep it without signal.') + ' Try again when you have signal.', 'err');
+    atBtn(b, r.refused ? 'It didn\'t save. The reason is with it below.' : 'Kept on this phone. It sends by itself when you have signal.', r.refused ? 'err' : 'ok');
+  }
+  // "Write a note" from a page: who or where he came from is ticked already
+  function dyNoteFrom(kind, id, tags, words) { DY_SEED = { origin: `${kind}:${id}`, tags, words }; const s = DY_SEED; Promise.resolve(portalNav(`diary/new?${kind}=${id}`)).then(() => { if (DY_SEED === s) DY_SEED = null; }); }   // he may choose to stay: then it is not kept for later
+  function dyPageWire(kind, id, tags, redraw) {
+    $$('[data-dytap]').forEach(b => b.addEventListener('click', () => dyTap(b, b.dataset.dytap, { source: kind, tags, words: '', sent: redraw })));
+    $$('[data-dynote]').forEach(b => b.addEventListener('click', () => dyNoteFrom(kind, id, tags)));
+  }
+  // a page that couldn't reach his records still lets him write: who or where, from its address
+  const dyCtx = path => { const m = /^(people|properties|leads)\/([A-Za-z0-9_-]{1,64})(?:\/|$)/.exec(path || ''); return m && m[2] !== 'new' ? `?${{ people: 'person', properties: 'property', leads: 'lead' }[m[1]]}=${m[2]}` : ''; };
+  function dyMissing() { const m = $('#pMissing'); if (!m || m.querySelector('[data-dymiss]') || navigator.onLine !== false && !OFF.on) return; m.insertAdjacentHTML('beforeend', `<p class="small" data-dymiss>You can still write a note. It waits on this phone and sends when the signal returns.</p><div class="toolbar">${plink('diary/new' + dyCtx(CUR), 'Write a note', 'btn ghost')}</div>`); }
+  // Home's Needs you: accounts to approve (one line), the diary's next steps due today or earlier, and an entry that didn't save
+  async function dyNeeds() {
+    const [a, s] = await Promise.all([dyAsk('agent_diary_list', { p: { limit: 1, filter: 'to_approve' } }), dyAsk('agent_diary_steps')]), out = [], n = +((a.data || {}).to_approve) || 0, today = DY.day(Date.now());
+    if (n) out.push({ what: n === 1 ? '1 diary account to approve' : `${n} diary accounts to approve`, where: '', sub: 'Tidied from your words. Nothing counts until you approve it', go: () => { DYL.filter = 'to_approve'; DYL.q = ''; portalNav('diary'); } });
+    (Array.isArray(s.data) ? s.data : []).filter(x => DY.day(x.due_at) <= today).forEach(x => out.push({ what: x.title, where: (x.tags || []).map(dyLbl).join(', '), sub: 'Diary, ' + (DY.day(x.due_at) < today ? 'was due ' : 'due ') + shortDay(x.due_at), diaryStep: x.id,
+      go: () => portalNav('diary/' + x.entry_id), done: async () => { await must(sb.rpc('agent_diary_step_done', { p_task: x.id })); } }));
+    return out;
+  }
+

@@ -2014,7 +2014,8 @@ changes. Needs 068, 070 and 077 (all live). Nothing here sends anything.
   profile still lacks on it by `agent_profile_set`, once; `_save` never writes to the property.
 - `agent_area_report_sent` writes a `crm_communications` row (`source` 'area_report') with its link to the person, place and lead, moves the
   person's `last_contacted_at`, and marks a seller's lead. With `on` false it takes back all three (the last contact only if nothing came after;
-  else its `sent_prev` goes to the later standing report of the same person that pointed at it). People are followed by `person_kept` (063).
+  else its `sent_prev` goes to the later standing report of the same person that pointed at it).
+  From migration 100 (the Diary, not applied yet) the touch is not deleted: a correction, "Not sent after all.", goes under it. People are followed by `person_kept` (063).
 - The door's (service role only): `area_report_public_open(code, net)` (records the visit, answers the newest copy and its version, or `{ok: false}`),
   `area_report_public_photos(code, net, version, tiles)` (that copy of that report only; no such version: closed), `area_report_public_told(visit, error)`. Limits: 068's `report_hit`, kinds report_view,
   report_bad and report_photos, counted together with the sales report's.

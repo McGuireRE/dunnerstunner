@@ -70,7 +70,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   let A = await mk(390, 'light'), p = A.p;
   await signIn(p, AGENT); await go(p, 'leads');
   expect((await txt(p, '#ldList h1')).startsWith('Leads') && !!(await p.$('#ldList a[data-plink="leads/new"]')), 'Leads has its page and + New');
-  expect(JSON.stringify(await p.$$eval('#pNav a', l => l.map(a => a.textContent.trim()))) === JSON.stringify(['Home', 'Properties', 'People', 'Leads', 'Appraisals']), 'the menu: Leads in the Processes place');
+  expect(JSON.stringify(await p.$$eval('#pNav a', l => l.map(a => a.textContent.trim()))) === JSON.stringify(['Home', 'Diary', 'Properties', 'People', 'Leads', 'Appraisals']), 'the menu: Leads in the Processes place, and the Diary after Home (100)');
   await p.click('#ldList a[data-plink="leads/new"]'); await wait(p);
   expect((await at(p)) === '/portal/leads/new', 'quick capture has its own address');
   await p.fill('#ldPlace', '12 Sample Place, Kenmure, Dunedin');
@@ -662,7 +662,8 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   // screen more even with the new facts paired two to a row, so this page's limit moves from 3.4 to 3.8
   // Area reports (086, 24 December 2026): the agreed storyboard puts "Make an area report" on a seller's lead. It is one more button row
   // (54 px) and nothing else until there is a report, so this page's limit moves from 3.8 to 3.9
-  expect(out.heights.lead <= 3.9, '(review) the lead page (one photo, one person, two touches, with its picture strip) is at most about 3.9 phone screens: ' + out.heights.lead);
+  // The Diary (100, 25 December 2026): "Write a note" on every lead (Tim's answer 2) takes one more row of chips. With area reports' own row, 3.9 to 4
+  expect(out.heights.lead <= 4, '(review) the lead page (one photo, one person, two touches, with its picture strip) is at most about 4 phone screens: ' + out.heights.lead);
   await p.emulateMedia({ colorScheme: 'dark' }); out.heights.leadDark = await pic('lead_dark', 'leads/' + S1.id, 'dark', 2500);
   expect(!(await side(p)), 'dark lead page: no sideways scroll');
   await A.ctx.close();
