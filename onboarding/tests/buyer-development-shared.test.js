@@ -86,6 +86,13 @@ let B = null;
   // ── 3. a home with nothing worked out: Sections as before, one way in ──
   await as(TIM, SEED({ buyer_plans: [], buyer_profiles: [] })); await go(PB + `appraisals/${AV}/sections`); expect(!(await p.$('#absBuyPlan')) && await on('#absBuyTick') && /Work it out in buyer development/.test(await txt('#absBuyOpen')), 'no plan: the old boxes and a way in');
   const s0 = J((await ap()).setup.buyers); await p.click('#absSave'); await wait(1200); a = await ap(); expect(J(a.setup.buyers) === s0 && J(a.sections.find(s => s.type === 'buyers')).includes('OLD-TAG') && !('people' in a.sections.find(s => s.type === 'buyers')), 'and it saves exactly as before');
+  // closed, then straight on to another appraisal's Sections before the plan has been read again: the first is never drawn over the second
+  const AV2 = id('a', 77); await put(`const x = JSON.parse(JSON.stringify(d.appraisal_views[0])); x.id = '${AV2}'; x.private_notes = 'SECOND notes'; d.appraisal_views[0].private_notes = 'FIRST notes'; d.appraisal_views.push(x);`);
+  await p.addInitScript(() => { let real; Object.defineProperty(window, 'supabase', { configurable: true, get: () => real, set: v => { const make = v.createClient; v.createClient = (...x) => { const c = make(...x), rpc = c.rpc.bind(c); c.rpc = (n, ...y) => { const d = n === 'agent_buyers_get' && window.__slowOnce; if (!d) return rpc(n, ...y); window.__slowOnce = 0; return new Promise(r => setTimeout(r, d)).then(() => { window.__slowDone = 1; return rpc(n, ...y); }); }; return c; }; real = v; } }); });
+  await go(PB + `appraisals/${AV}/sections`); await tap('#absBuyOpen'); await p.waitForSelector('#bdOver #bdState'); await p.evaluate(() => { window.__slowOnce = 3000; }); await p.keyboard.press('Escape'); await wait(700);
+  await p.evaluate(u => { history.pushState({}, '', u); window.dispatchEvent(new PopStateEvent('popstate', { state: {} })); }, PB + `appraisals/${AV2}/sections`); await wait(1200);
+  const n1 = await p.inputValue('#absPrivate'), early = await p.evaluate(() => !window.__slowDone); await wait(2500); const n2 = await p.inputValue('#absPrivate');
+  expect(early && n1 === 'SECOND notes' && await p.evaluate(() => !!window.__slowDone) && n2 === 'SECOND notes', 'closing it late never draws the first appraisal over the second: ' + [early, n1, n2].join('|'));
   await go(edit()); expect((await txt('#mdevBox')) === '', 'no plan: nothing about Schedule 8 on the agreement');
 
   // ── 4. the agreement's set-up ──
