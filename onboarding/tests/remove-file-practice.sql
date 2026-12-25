@@ -42,6 +42,10 @@ begin
 --    the same way 058 hides the file itself.
 -- Additive: no table, no column; nothing is dropped. No signed record, signature, fingerprint or guard changes.
 
+do $$ begin
+  if to_regclass('public.buyer_plans') is null then raise exception 'Buyer development (085) goes live before this one'; end if;
+end $$;
+
 create function public.shelf_day(p_at timestamptz) returns text language sql stable set search_path = public as $$
   select to_char(p_at at time zone 'Pacific/Auckland', 'FMDD FMMonth') || case when extract(year from p_at at time zone 'Pacific/Auckland') <> extract(year from now() at time zone 'Pacific/Auckland')
     then to_char(p_at at time zone 'Pacific/Auckland', ' YYYY') else '' end
@@ -180,6 +184,8 @@ begin
   if n > 0 then o := o || jsonb_build_object('key', 'appointments', 'n', n, 'text', n || case when n = 1 then ' appointment' else ' appointments' end); end if; ids := ids || '|p' || coalesce(s, '');
   select count(*), string_agg(i.id::text, ',' order by i.id) into n, s from public.property_inspections i where i.property_id = p_id;
   if n > 0 then o := o || jsonb_build_object('key', 'checks', 'n', n, 'text', n || case when n = 1 then ' disclosures check' else ' disclosures checks' end); end if; ids := ids || '|i' || coalesce(s, '');
+  select count(*), max(b.version::text) || coalesce((select string_agg(q.id::text || coalesce(q.removed_at::text, ''), ',' order by q.id) from public.buyer_profiles q where q.property_id = p_id), '') into n, s from public.buyer_plans b where b.property_id = p_id;   -- 085
+  if n > 0 then o := o || jsonb_build_object('key', 'buyers', 'n', 1, 'text', '1 buyer plan'); end if; ids := ids || '|b' || coalesce(s, '');
   select count(*), string_agg(t.id::text, ',' order by t.id) into n, s from public.timeline_steps t join public.property_timelines tl on tl.id = t.timeline_id where tl.property_id = p_id;
   if n > 0 then o := o || jsonb_build_object('key', 'steps', 'n', n, 'text', n || case when n = 1 then ' timeline step' else ' timeline steps' end); end if; ids := ids || '|t' || coalesce(s, '');
   select count(*) filter (where d.archived_at is null), string_agg(d.id::text || coalesce(d.archived_at::text, ''), ',' order by d.id),
@@ -470,6 +476,17 @@ create policy pd_agent_not_removed on public.property_documents as restrictive f
     it := public.property_remove_block(p3); raise exception 'undo_one';
   exception when others then if sqlerrm <> 'undo_one' then it := 'ERROR ' || sqlerrm; end if; end;
   n := n + 1; if not coalesce((it like 'An appraisal was sent to the owner%so this file can''t be removed'), false) then bad := bad || 'a sent appraisal keeps the file; '; end if;
+
+  -- ═══ a buyer plan (085) goes with its file, is counted, and a change to it is seen ═══
+  insert into public.properties (address) values ('40 Rbrf Street, Rbton') returning id into p3;
+  j2 := public.agent_buyers_save(p3, 0, gen_random_uuid(), '{"summary":"RB summary"}', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'kind', 'tim', 'name', 'RB family')));
+  j := public.agent_property_removable(p3);
+  n := n + 1; if not coalesce((j->>'ok' = 'true' and j->'goes' @> '[{"key":"buyers","n":1,"text":"1 buyer plan"}]'), false) then bad := bad || 'a buyer plan is not counted: ' || coalesce((j::text)::text, '') || '; '; end if;
+  perform public.agent_buyers_save(p3, 1, gen_random_uuid(), '{"summary":"RB changed"}', '[]');
+  n := n + 1; if not coalesce((public.agent_property_remove(p3, j->>'seen')->>'state' = 'changed'), false) then bad := bad || 'a buyer plan changed since he looked is not seen; '; end if;
+  n := n + 1; if not coalesce((public.agent_property_remove(p3, public.agent_property_removable(p3)->>'seen')->>'state' = 'removed' and exists (select 1 from public.buyer_plans where property_id = p3)), false) then bad := bad || 'a file with a buyer plan is not removed, or its plan is lost; '; end if;
+  n := n + 1; begin perform public.agent_buyers_save(p3, 2, gen_random_uuid(), '{"summary":"RB late"}', '[]'); bad := bad || 'a buyer plan saved on a removed file: WAS ALLOWED; '; exception when others then if position('in Removed' in sqlerrm) = 0 then bad := bad || 'a buyer plan saved on a removed file: refused in other words (' || sqlerrm || '); '; end if; end;
+  perform public.agent_property_shelve(p3, 'restore'); n := n + 1; if not coalesce(((select summary from public.buyer_plans where property_id = p3) = 'RB changed'), false) then bad := bad || 'brought back, its buyer plan is not as it was; '; end if;
 
   -- ═══ who may call it ═══
   perform set_config('request.jwt.claims', other, true);

@@ -30,7 +30,7 @@ begin
 -- 2. doubles_pairs(): the possible doubles now. People: two live people with the same phone number or email, or the same full name at the same
 --    home. Homes: two files whose addresses are the same by the portal's own address match (034) or key (054). Goals: two open goals of one
 --    kind, for the same person, at the same home. Never one in Removed, archived, closed or told apart.
--- 3. double_known(kind): EVERY foreign key to crm_contacts (24), properties (46) and leads (6), and the columns that point at one without a
+-- 3. double_known(kind): EVERY foreign key to crm_contacts (25), properties (51) and leads (7), and the columns that point at one without a
 --    key, each with what a join does: 'moves', 'stays' (with why) or 'stops' (a reason to refuse). It is data, so the join, the lock, the mark
 --    and the test all read the one list. double_strangers looks in the catalogue as he taps for any other key or id column holding the record
 --    that would go: the join is then refused in plain words and nothing is moved by guess. A JOB THAT ADDS A KEY TO ONE OF THE THREE ADDS ITS
@@ -49,6 +49,11 @@ begin
 -- 8. leads.joined (one new column) and one more closed_reason, 'joined'.
 -- Additive: nothing is dropped but the check on closed_reason, put straight back with the one more word. No signed, sent or sealed record,
 -- signature or fingerprint changes, and nothing on LockedOn is touched.
+
+do $$ begin
+  if to_regclass('public.buyer_plans') is null or to_regclass('public.area_reports') is null or to_regclass('public.named_shares') is null then
+    raise exception 'Buyer development (085), area reports (086) and appraisal sharing (092) go live before this one'; end if;
+end $$;
 
 create table if not exists public.doubles_told_apart (   -- there already only when 097 was undone after it had been used
   kind text not null check (kind in ('person', 'home', 'goal')),
@@ -78,6 +83,7 @@ language sql immutable set search_path = public as $$
     -- people: every foreign key to crm_contacts
     ('person', 'agreement_people.contact_id', 'moves', 'only on a draft nobody has signed; a sent or signed one makes that person the one to keep'),
     ('person', 'aml_files.contact_id', 'stops', 'an ID check'),
+    ('person', 'area_reports.contact_id', 'moves', 'area reports made for them; a copy already sent never changes'),
     ('person', 'appraisal_priorities.contact_id', 'stops', 'answers given while signed in'),
     ('person', 'crm_communication_links.contact_id', 'moves', 'calls and visits; one already on the person kept is not repeated'),
     ('person', 'crm_contact_changes.contact_id', 'stays', 'the change history of the record that went, and it never changes'),
@@ -108,7 +114,11 @@ language sql immutable set search_path = public as $$
     ('home', 'appraisal_snapshots.property_id', 'stops', 'a sent appraisal'),
     ('home', 'appraisal_vendor_plans.property_id', 'stops', 'what the owner planned on a sent appraisal'),
     ('home', 'appraisal_views.property_id', 'moves', 'draft appraisals; a sent one stops the join'),
+    ('home', 'appraisal_withdrawals.property_id', 'stops', 'a sent appraisal'),
+    ('home', 'area_reports.property_id', 'moves', 'area reports made for that home; a copy already sent never changes'),
     ('home', 'buyer_feedback.property_id', 'stops', 'marketing has started'),
+    ('home', 'buyer_plans.property_id', 'stays', 'a home holds one buyer plan: the home with one is kept, unless both have one'),
+    ('home', 'buyer_profiles.property_id', 'stays', 'with the buyer plan'),
     ('home', 'campaign_stats.property_id', 'stops', 'marketing has started'),
     ('home', 'council_lookups.property_id', 'stays', 'a public record looked up for that file; it can be looked up again'),
     ('home', 'council_use_log.property_id', 'stays', 'a history of lookups, and it never changes'),
@@ -118,6 +128,7 @@ language sql immutable set search_path = public as $$
     ('home', 'crm_tasks.property_id', 'moves', 'next steps'),
     ('home', 'first_visits.property_id', 'stays', 'a First visit writes its facts onto its own file at each save, so it never moves: the home with one is kept, unless both have one'),
     ('home', 'leads.property_id', 'moves', 'goals'),
+    ('home', 'named_shares.property_id', 'stops', 'a sent appraisal that was shared'),
     ('home', 'offer_agreements.property_id', 'stops', 'an offer'),
     ('home', 'offer_blanks.property_id', 'stops', 'an offer form'),
     ('home', 'offer_confirm_holds.property_id', 'stops', 'an offer'),
@@ -148,6 +159,7 @@ language sql immutable set search_path = public as $$
     ('home', 'qa_answers.property_id', 'moves', 'answers Tim filled in, where the home kept has none to that question'),
     ('home', 'ql_listings.property_id', 'stops', 'marketing has started'),
     -- goals: every foreign key to leads
+    ('goal', 'area_reports.lead_id', 'moves', 'area reports made for it; a copy already sent never changes'),
     ('goal', 'crm_communication_links.lead_id', 'moves', 'calls and visits'),
     ('goal', 'crm_profiles.lead_id', 'moves', 'what they want; where the goal kept already has it, it goes into the notes'),
     ('goal', 'crm_tasks.lead_id', 'moves', 'steps; a goal has one open step, so where both do, the second goes into the notes'),
@@ -156,6 +168,7 @@ language sql immutable set search_path = public as $$
     ('goal', 'report_signups.lead_id', 'moves', 'the sign-up the goal came from; nothing is sent'),
     -- columns that point at one of the three without a key
     ('home', 'record_shelf.record_id', 'stays', 'the shelf itself: the file that goes is put on it'),
+    ('home', 'qa_answers.source_ref', 'moves', 'who they had in mind for the home, kept under the home itself; it goes with its answer'),
     ('home', 'offer_hits.property_id', 'stops', 'an offer form that was opened'),
     ('goal', 'person_links.source_id', 'stays', 'the row that says whose goal it was; the closed goal keeps its person'),
     ('person', 'doubles_told_apart.a', 'stays', 'a pair already told apart'), ('person', 'doubles_told_apart.b', 'stays', 'a pair already told apart'),
@@ -374,6 +387,7 @@ begin
     if btrim(coalesce(c.notes, '')) <> '' then o := o || '1 note'::text; w := w + 1; end if;
     select count(*) into n from public.property_documents x where x.contact_id = p_id and x.archived_at is null; if n > 0 then o := o || public.double_n(n, 'photo or document', 'photos and documents'); w := w + n; end if;
     if exists (select 1 from public.report_signups x where x.contact_id = p_id) then o := o || 'Signed up on the sales report'::text; w := w + 1; end if;
+    select count(*) into n from public.area_reports x where x.contact_id = p_id; if n > 0 then o := o || public.double_n(n, 'area report', 'area reports'); w := w + n; end if;
     if c.marketing_consent = 'opted_out' then o := o || 'No emails from you'::text; end if;
     if c.status = 'do_not_contact' then o := o || 'Do not contact'::text; elsif c.status = 'deceased' then o := o || 'Has died'::text; end if;
     f := public.person_formal(p_id); if f <> '' then o := o || (upper(left(f, 1)) || substr(f, 2)); w := w + 5; end if;
@@ -389,6 +403,8 @@ begin
     select count(*) into n from public.first_visits x where x.property_id = p_id; if n > 0 then o := o || public.double_n(n, 'First visit', 'First visits'); w := w + n * 3; end if;
     select count(*) into n from public.appraisal_views x where x.property_id = p_id and x.status <> 'sent' and not exists (select 1 from public.record_shelf r where r.kind = 'appraisal' and r.record_id = x.id and r.state = 'removed'); if n > 0 then o := o || public.double_n(n, 'draft appraisal', 'draft appraisals'); w := w + n * 2; end if;
     select count(*) into n from public.agreements x where x.property_id = p_id and x.status = 'draft' and x.sent_at is null; if n > 0 then o := o || public.double_n(n, 'draft agreement', 'draft agreements'); w := w + n * 2; end if;
+    if public.home_holds(p_id, 'buyers') then o := o || 'Buyer plan'::text; w := w + 2; end if;
+    select count(*) into n from public.area_reports x where x.property_id = p_id; if n > 0 then o := o || public.double_n(n, 'area report', 'area reports'); w := w + n; end if;
     select count(distinct x.communication_id) into n from public.crm_communication_links x where x.property_id = p_id; if n > 0 then o := o || public.double_n(n, 'call or visit', 'calls and visits'); w := w + n; end if;
     f := public.home_block_short(p_id); if f <> '' then o := o || f; w := w + 20; end if;
     return jsonb_build_object('id', p_id, 'name', btrim(p.address), 'lines', to_jsonb(o), 'weight', w, 'formal', f, 'file', not p.profile_only);
@@ -402,6 +418,7 @@ begin
   select count(distinct x.communication_id) into n from public.crm_communication_links x where x.lead_id = p_id; if n > 0 then o := o || public.double_n(n, 'call or visit', 'calls and visits'); w := w + n; end if;
   select count(*) into n from public.crm_tasks x where x.lead_id = p_id and x.done_at is not null; if n > 0 then o := o || public.double_n(n, 'step done', 'steps done'); w := w + n; end if;
   select count(*) + case when btrim(l.notes) <> '' then 1 else 0 end into n from public.property_notes x where x.lead_id = p_id and x.removed_at is null; if n > 0 then o := o || public.double_n(n, 'note', 'notes'); w := w + n; end if;
+  select count(*) into n from public.area_reports x where x.lead_id = p_id; if n > 0 then o := o || public.double_n(n, 'area report', 'area reports'); w := w + n; end if;
   if exists (select 1 from public.crm_profiles x where x.lead_id = p_id and public.want_words(x) <> '') then o := o || 'What they want is filled in'::text; w := w + 2; end if;
   if l.lockedon_added_at is not null then o := o || 'Added to LockedOn'::text; w := w + 1; end if;
   return jsonb_build_object('id', p_id, 'name', public.person_shown(l.contact_id), 'goal', l.kind, 'place', coalesce(nullif(btrim((select q.address from public.properties q where q.id = l.property_id)), ''), btrim(l.place)), 'lines', to_jsonb(o), 'weight', w, 'formal', '');
@@ -428,6 +445,7 @@ begin
     select count(*) into n from public.property_documents y where y.contact_id = p_go; if n > 0 then m := m || public.double_n(n, 'photo or document', 'photos and documents'); end if;
     select count(distinct y.property_id) into n from public.crm_property_links y where y.contact_id = p_go and y.is_current; if n > 0 then m := m || public.double_n(n, 'home they are linked to', 'homes they are linked to'); end if;
     select count(*) into n from public.crm_relationships y where (y.from_contact_id = p_go and y.to_contact_id <> p_keep) or (y.to_contact_id = p_go and y.from_contact_id <> p_keep); if n > 0 then m := m || public.double_n(n, 'person around them', 'people around them'); end if;
+    select count(*) into n from public.area_reports y where y.contact_id = p_go; if n > 0 then m := m || public.double_n(n, 'area report', 'area reports'); end if;
     if exists (select 1 from public.report_signups y where y.contact_id = p_go) then m := m || 'the sales report sign-up'::text; end if;
     if public.person_join_words(p_go, p_keep) <> '' then s := s || ('Where the two differ, ' || kn || ' keeps what is there and the other goes in the notes: ' || public.person_join_words(p_go, p_keep) || '.'); end if;
     if gc.marketing_consent = 'opted_out' or kc.marketing_consent = 'opted_out' then s := s || 'One of them said no to emails from you, so that stays a no.'::text; end if;
@@ -442,7 +460,8 @@ begin
     elsif kp.profile_only and not gp.profile_only then no := 'The other one is a property file, so that one must be kept';
     elsif public.home_holds(p_go, 'agreement') and not public.home_holds(p_keep, 'agreement') then no := 'The other one has a draft agreement, so that one must be kept';   -- these three write onto their own file as they are saved
     elsif public.home_holds(p_go, 'visit') and not public.home_holds(p_keep, 'visit') then no := 'The other one has a First visit or rooms, so that one must be kept';
-    elsif public.home_holds(p_go, 'check') and not public.home_holds(p_keep, 'check') then no := 'The other one has a disclosures check, so that one must be kept'; end if;
+    elsif public.home_holds(p_go, 'check') and not public.home_holds(p_keep, 'check') then no := 'The other one has a disclosures check, so that one must be kept';
+    elsif public.home_holds(p_go, 'buyers') and not public.home_holds(p_keep, 'buyers') then no := 'The other one has a buyer plan, so that one must be kept'; end if;
     formal := public.property_remove_block(p_keep) <> '';
     select count(*) filter (where d.kind = 'Photo'), count(*) filter (where d.kind is distinct from 'Photo') into n, k from public.property_documents d where d.property_id = p_go;
     if n > 0 then m := m || public.double_n(n, 'photo', 'photos'); end if; if k > 0 then m := m || public.double_n(k, 'document', 'documents'); end if;
@@ -467,7 +486,9 @@ begin
     select count(*) into n from public.qa_answers x1 where x1.property_id = p_go and not exists (select 1 from public.qa_answers y where y.property_id = p_keep and y.question_key = x1.question_key and y.contact_id is not distinct from x1.contact_id);
     if n > 0 then m := m || public.double_n(n, 'answer you filled in', 'answers you filled in'); end if;
     select count(*) into n from public.appraisal_views y where y.property_id = p_go; if n > 0 then m := m || public.double_n(n, 'draft appraisal', 'draft appraisals'); end if;
+    select count(*) into n from public.area_reports y where y.property_id = p_go; if n > 0 then m := m || public.double_n(n, 'area report', 'area reports'); end if;
     -- only one of these to a home: the one kept keeps its own
+    if no = '' and public.home_holds(p_go, 'buyers') then s := s || 'Both have a buyer plan. The other one''s stays on the file in Removed.'::text; end if;
     if no = '' and public.home_holds(p_go, 'visit') then s := s || 'Both have a First visit or rooms. The other one''s stay on the file in Removed.'::text; end if;
     if no = '' and exists (select 1 from public.agreements y where y.property_id = p_go) then s := s || 'Both have an agreement started. The other one''s draft stays on the file in Removed.'::text; end if;
     if exists (select 1 from public.prelistings y where y.property_id = p_go) then
@@ -497,6 +518,7 @@ begin
     select count(*) into n from public.lead_people y where y.lead_id = p_go and not exists (select 1 from public.lead_people z where z.lead_id = p_keep and z.contact_id = y.contact_id); if n > 0 then m := m || public.double_n(n, 'more person', 'more people'); end if;
     if exists (select 1 from public.crm_profiles y where y.lead_id = p_go and public.want_words(y) <> '') then
       if exists (select 1 from public.crm_profiles y where y.lead_id = p_keep) then s := s || 'Both say what they want. The one you keep stays, and the other goes in the notes.'::text; else m := m || 'what they want'::text; end if; end if;
+    select count(*) into n from public.area_reports y where y.lead_id = p_go; if n > 0 then m := m || public.double_n(n, 'area report', 'area reports'); end if;
     if gl.lockedon_added_at is not null then s := s || 'Nothing on LockedOn changes.'::text; end if;
   end if;
   if no = '' then
@@ -506,11 +528,11 @@ begin
   return jsonb_build_object('ok', no = '', 'why', no, 'moves', to_jsonb(m), 'stays', to_jsonb(s), 'emails', to_jsonb(e));
 end $$;
 
--- a home holds one of these: a First visit with its rooms, an agreement, an appointment, a disclosures check
+-- a home holds one of these: a First visit with its rooms, an agreement, an appointment, a disclosures check, a buyer plan
 create function public.home_holds(p_id uuid, p_what text) returns boolean language sql stable security definer set search_path = public as $$
   select case p_what when 'visit' then exists (select 1 from public.first_visits x where x.property_id = p_id) or exists (select 1 from public.property_rooms x where x.property_id = p_id)
     when 'agreement' then exists (select 1 from public.agreements x where x.property_id = p_id) when 'appointment' then exists (select 1 from public.prelistings x where x.property_id = p_id)
-    when 'check' then exists (select 1 from public.property_inspections x where x.property_id = p_id) else true end
+    when 'check' then exists (select 1 from public.property_inspections x where x.property_id = p_id) when 'buyers' then exists (select 1 from public.buyer_plans x where x.property_id = p_id) else true end
 $$;
 revoke all on function public.double_plan(text, uuid, uuid), public.home_holds(uuid, text) from public, anon, authenticated;
 
@@ -627,6 +649,7 @@ begin
      and not exists (select 1 from public.crm_communication_links y where y.communication_id = x.communication_id and y.contact_id = p_target
                       and coalesce(y.property_id, '00000000-0000-0000-0000-000000000000') = coalesce(x.property_id, '00000000-0000-0000-0000-000000000000') and y.role = x.role);
   update public.crm_tasks set contact_id = p_target where contact_id = p_dup;
+  update public.area_reports set contact_id = p_target where contact_id = p_dup;   -- 097
   update public.leads set told_by_contact_id = p_target where told_by_contact_id = p_dup;
   -- 063: their photos and documents come across too (the records; where each file is kept never changes)
   perform set_config('app.person_join', 'on', true);   -- 063
@@ -860,6 +883,7 @@ begin
       for k in
         select 'lw0-person:' || q.value_norm from public.crm_contact_methods q where p_kind = 'person' and q.contact_id in (p_keep, p_go) and q.kind = 'email' and coalesce(q.value_norm, '') <> ''
         union select 'shelf:property:' || q.id from public.properties q where p_kind = 'home' and q.id in (p_keep, p_go)
+        union select 'buyers:' || q.id from public.properties q where p_kind = 'home' and q.id in (p_keep, p_go)   -- 085: a plan being saved finishes first
         union select 'lw1-address:' || lower(public.lead_addr(q.address)) from public.properties q where p_kind = 'home' and q.id in (p_keep, p_go) order by 1
       loop
         if not pg_try_advisory_xact_lock(hashtext(k)) then raise exception using errcode = 'lock_not_available', message = 'Being used'; end if;
@@ -1035,7 +1059,9 @@ begin
   update public.crm_communication_links x set property_id = p_keep where x.property_id = p_go
      and not exists (select 1 from public.crm_communication_links y where y.communication_id = x.communication_id and y.property_id = p_keep and y.contact_id is not distinct from x.contact_id and y.role = x.role);
   update public.crm_profiles set property_id = p_keep where property_id = p_go;
-  update public.qa_answers x set property_id = p_keep where x.property_id = p_go and not exists (select 1 from public.qa_answers y where y.property_id = p_keep and y.question_key = x.question_key and y.contact_id is not distinct from x.contact_id);
+  update public.qa_answers x set property_id = p_keep, source_ref = case when x.source_ref = p_go then p_keep else x.source_ref end where x.property_id = p_go and not exists (select 1 from public.qa_answers y where y.property_id = p_keep and y.question_key = x.question_key and y.contact_id is not distinct from x.contact_id);
+  -- area reports, as a save that points one at another home does it (086): what it gave the other profile is forgotten, so it only ever fills a blank here
+  update public.area_reports set property_id = p_keep, gave = '{}'::jsonb where property_id = p_go;
   -- notes about the home are kept by address: under the kept home's own when it has a whole one
   k0 := public.sales_prop_key(gp.address); k1 := public.sales_prop_key(kp.address);
   if k0 is not null and k1 is not null and k0 <> k1 and not exists (select 1 from public.properties o where o.id <> p_go and public.sales_prop_key(o.address) = k0) then update public.property_notes set prop_key = k1 where prop_key = k0; end if;
@@ -1078,6 +1104,7 @@ begin
   update public.crm_communication_links set lead_id = p_keep where lead_id = p_go;
   update public.property_notes set lead_id = p_keep where lead_id = p_go;
   update public.report_signups set lead_id = p_keep where lead_id = p_go;
+  update public.area_reports set lead_id = p_keep where lead_id = p_go;
   select * into w from public.crm_profiles x where x.lead_id = p_go;
   if found then
     if not exists (select 1 from public.crm_profiles x where x.lead_id = p_keep) then update public.crm_profiles set lead_id = p_keep where id = w.id;
@@ -1098,6 +1125,7 @@ begin
     place = case when btrim(k.place) = '' then g.place else k.place end, card_doc_id = coalesce(k.card_doc_id, g.card_doc_id),
     lockedon_added_at = least(k.lockedon_added_at, g.lockedon_added_at), became_file_at = least(k.became_file_at, g.became_file_at) where id = p_keep;
   perform public.lead_stamp_connected(p_keep);
+  perform public.area_report_mark(p_keep); perform public.area_report_mark(p_go);   -- 086: "Prospective seller" goes with the reports
   update public.leads set status = 'closed', closed_at = now(), closed_reason = 'joined', closed_note = 'Joined to the goal you kept, on ' || dt,
     joined = jsonb_build_object('to', p_keep, 'at', now(), 'by', me, 'moved', moved, 'kept_before', to_jsonb(k)) where id = p_go;
   return jsonb_build_object('state', 'joined', 'id', p_keep, 'name', public.person_shown(k.contact_id));
@@ -1433,6 +1461,46 @@ grant execute on function public.agent_goal_double_join(uuid, uuid, text) to aut
   insert into public.crm_contacts (display_name) values ('Pat Rbdb') returning id into u; insert into public.crm_property_links (contact_id, property_id, role) values (u, f1, 'owner'), (c3, f1, 'owner') on conflict do nothing;
   insert into public.leads (kind, place, property_id, contact_id) values ('seller', '30 Rbdb Road', f1, u) returning id into g4;
   j := public.agent_double_get('person', c3, u); j2 := public.agent_person_double_join(c3, u, j->>'seen'); n := n + 1; if not coalesce((j2->>'state' = 'joined' and exists (select 1 from public.doubles_pairs() d where d.kind = 'goal' and g1 in (d.a, d.b) and g4 in (d.a, d.b))), false) then bad := bad || 'joining two people brings their two goals up as a pair; '; end if;
+
+  -- ═══ what the jobs ahead of this one add: buyer plans (085), area reports (086), appraisals shared or withdrawn (092) ═══
+  insert into public.properties (address) values ('50 Rbdb Road, Rbton') returning id into h1; insert into public.properties (address) values ('50 Rbdb Rd, Rbton') returning id into h2;
+  insert into public.crm_contacts (display_name) values ('Kit Rbdb') returning id into c4; insert into public.crm_contacts (display_name) values ('Kit Rbdb') returning id into u;
+  insert into public.crm_contact_methods (contact_id, kind, value) values (c4, 'mobile', '021 000 0951'), (u, 'mobile', '021 000 0951');
+  insert into public.leads (kind, place, property_id, contact_id) values ('seller', '50 Rbdb Rd', h2, u) returning id into g1;
+  insert into public.leads (kind, place, property_id, contact_id) values ('seller', '50 Rbdb Road', h1, c4) returning id into g2;
+  insert into public.area_reports (kind, own_listing, contact_id, lead_id, property_id, started_from, for_name, typed, gave, subject, status, slug, token_hash, sent_at, sent_how)
+    values ('seller', false, u, g1, h2, 'lead', 'Kit', '{bedrooms}', '{"floor_m2": 90}', '{"address":"50 Rbdb Rd, Rbton","bedrooms":3,"floor_m2":90}', 'sent', 'rbton', repeat('ab', 32), now() - interval '2 days', 'text') returning id into d1;
+  perform public.area_report_mark(g1);
+  perform public.agent_buyers_save(h2, 0, gen_random_uuid(), '{"summary":"RB plan"}', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'kind', 'tim', 'name', 'RB family')));
+  perform public.agent_buyers_words(h2, null, 'RB a young family');
+  n := n + 1; if not coalesce((exists (select 1 from public.qa_answers where question_key = 'wd_in_mind' and property_id = h2 and source_ref = h2)), false) then bad := bad || 'the test has no words kept under the home itself; '; end if;
+  -- the person: their report comes with them
+  j := public.agent_double_get('person', c4, u); j2 := (case when j->'a'->>'id' = c4::text then j->'a' else j->'b' end)->'keep';
+  n := n + 1; if not coalesce((j2->>'ok' = 'true' and j2->'moves' @> '["1 area report"]'), false) then bad := bad || 'an area report is not said for a person: ' || coalesce((j2::text)::text, '') || '; '; end if;
+  j := public.agent_person_double_join(c4, u, j->>'seen'); n := n + 1; if not coalesce((j->>'state' = 'joined' and (select contact_id from public.area_reports where id = d1) = c4), false) then bad := bad || 'a person''s area report does not move: ' || coalesce((j::text)::text, '') || '; '; end if;
+  -- the home with the buyer plan is the one kept, unless both have one
+  j := public.agent_double_get('home', h1, h2); j2 := (case when j->'a'->>'id' = h1::text then j->'a' else j->'b' end)->'keep';
+  n := n + 1; if not coalesce((j->>'stop' = '' and j2->>'ok' = 'false' and j2->>'why' like 'The other one has a buyer plan%'), false) then bad := bad || 'a home with a buyer plan could go: ' || coalesce((j::text)::text, '') || '; '; end if;
+  j2 := public.agent_home_double_join(h1, h2, j->>'seen'); n := n + 1; if not coalesce((j2->>'state' = 'changed'), false) then bad := bad || 'a home with a buyer plan was joined away; '; end if;
+  perform public.agent_buyers_save(h1, 0, gen_random_uuid(), '{"summary":"RB kept plan"}', '[]');
+  j := public.agent_double_get('home', h1, h2); j2 := (case when j->'a'->>'id' = h1::text then j->'a' else j->'b' end)->'keep';
+  n := n + 1; if not coalesce((j2->>'ok' = 'true' and j2->'stays' @> '["Both have a buyer plan. The other one''s stays on the file in Removed."]' and j2->'moves' @> '["1 area report"]'), false) then bad := bad || 'both with a buyer plan: ' || coalesce((j2::text)::text, '') || '; '; end if;
+  perform public.agent_buyers_save(h2, 1, gen_random_uuid(), '{"summary":"RB plan again"}', '[]');
+  n := n + 1; if not coalesce((public.agent_home_double_join(h1, h2, j->>'seen')->>'state' = 'changed'), false) then bad := bad || 'a buyer plan changed since he looked is not seen; '; end if;
+  j := public.agent_double_get('home', h1, h2); j2 := public.agent_home_double_join(h1, h2, j->>'seen'); n := n + 1; if not coalesce((j2->>'state' = 'joined'), false) then bad := bad || 'two homes with buyer plans are not joined: ' || coalesce((j2::text)::text, '') || '; '; end if;
+  n := n + 1; if not coalesce(((select summary from public.buyer_plans where property_id = h1) = 'RB kept plan' and (select summary from public.buyer_plans where property_id = h2) = 'RB plan again' and (select count(*) from public.buyer_profiles where property_id = h2) = 1), false) then bad := bad || 'a buyer plan moved or was lost; '; end if;
+  select * into r from public.area_reports where id = d1;
+  n := n + 1; if not coalesce((r.property_id = h1 and r.gave = '{}'::jsonb and r.typed = '{bedrooms}' and r.subject->>'address' = '50 Rbdb Rd, Rbton' and r.status = 'sent'), false) then bad := bad || 'a home''s area report is not moved as a save would move it; '; end if;
+  n := n + 1; if not coalesce((public.agent_buyers_get(h1)->'words'->0->>'text' = 'RB a young family'), false) then bad := bad || 'who they had in mind is lost from the home kept: ' || coalesce(((public.agent_buyers_get(h1)->'words')::text)::text, '') || '; '; end if;
+  -- the goal: its report and "Prospective seller"
+  n := n + 1; if not coalesce(((select prospective_seller_at from public.leads where id = g1) is not null and (select prospective_seller_at from public.leads where id = g2) is null), false) then bad := bad || 'the test has no prospective seller; '; end if;
+  j := public.agent_double_get('goal', g2, g1); j2 := (case when j->'a'->>'id' = g2::text then j->'a' else j->'b' end)->'keep';
+  n := n + 1; if not coalesce((j2->'moves' @> '["1 area report"]'), false) then bad := bad || 'an area report is not said for a goal: ' || coalesce((j2::text)::text, '') || '; '; end if;
+  j2 := public.agent_goal_double_join(g2, g1, j->>'seen');
+  n := n + 1; if not coalesce((j2->>'state' = 'joined' and (select lead_id from public.area_reports where id = d1) = g2 and (select prospective_seller_at from public.leads where id = g2) = r.sent_at and (select prospective_seller_at from public.leads where id = g1) is null), false) then bad := bad || 'a goal''s area report, or its standing, does not move: ' || coalesce((j2::text)::text, '') || '; '; end if;
+  -- and Tim can still work it from where it landed
+  j := public.agent_area_report_sent(d1, 'text', false);
+  n := n + 1; if not coalesce(((select status from public.area_reports where id = d1) = 'ready' and (select prospective_seller_at from public.leads where id = g2) is null), false) then bad := bad || 'a moved report cannot be taken back as not sent: ' || coalesce((j::text)::text, '') || '; '; end if;
 
   -- ═══ the whole of it: nothing sealed changed, nothing was sent ═══
   n := n + 1; if not coalesce(((select md5(concat_ws('|', (select string_agg(md5(t::text), '' order by t.id) from public.agreements t where t.status <> 'draft' and t.id <> ag), (select string_agg(md5(t::text), '' order by t.id) from public.signatures t),

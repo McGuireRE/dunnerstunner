@@ -140,7 +140,8 @@ making it, check that nothing held today does the job.
 - HOMES: refuse when both have something formal; the one that goes must be one Part 3 would let him remove. Notes, photos, documents, people,
   goals, touches and draft appraisals move. A First visit with its rooms, a disclosures check and a draft agreement write onto their own file
   as they are saved, so they never move: the file with one must be the one kept. Where both have one, the kept one's stays; the other's stays on the
-  removed file and the screen says so before he taps. The removed file reads "Joined to <address>" in Removed, with no Bring it back.
+  removed file and the screen says so before he taps. A buyer plan (085) is held to its home the same way: a home holds one. An area report
+  (086) moves with its person, home or goal, as a save that points it at another home does it. The removed file reads "Joined to <address>" in Removed, with no Bring it back.
 - GOALS: steps, notes, people, touches and wants move to the kept goal; the other closes as joined. Nothing on LockedOn is touched.
 - Joining can't be undone with a tap: the screen says so. Keep on the record that went what moved and from where, enough to put it back
   by hand.
@@ -160,6 +161,8 @@ making it, check that nothing held today does the job.
 - Every change adds or extends a test. NZ English, no em dashes, no sideways scroll at 390 px, light and dark.
 
 ## The order to go live, and to come back
+After Buyer development (085), Area reports (086) and the Appraisals bundle (089, 091, 092): 095, 096 and 097 each stop with a plain
+message if those aren't there. 095 carries 091's and 092's changes to the functions it also replaces.
 Going live: the migrations first, in order (095, 096, 097), then the push to main. `SALES-UPDATE-RUN.md` is read from main, and an importer
 without 095 files a dry run for real; the run's READY CHECK is the second guard, not the first. No Sales library update may be running.
 Coming back: the page and the steps first (revert and push), then the database (097, 096, 095).
@@ -177,8 +180,8 @@ Migration 095 (a holding number) only adds and replaces; nothing is dropped, so 
 2. To undo: `node onboarding/tests/data-care-undo.js <that file> > undo.sql`, then run `undo.sql` as one migration. It drops the two
    triggers, the index and the three new functions, and puts back the bodies from the files that held them: 040 (`appraisal_joined_suburbs`),
    054 (`appraisal_suburb_sales`, `agent_market_sales_review`, `sales_medians`, `agent_sales_medians`, `agent_sales_library`,
-   `sales_correct_set`, `appraisal_comp_library`), 062 (`sales_file`, `agent_sales_import`, `agent_sales_run_start`), 067
-   (`for_sale_homes_rules`, `agent_for_sale_near`, `agent_for_sale_list`) and 074 (`agent_appraisal_send`), then the old spellings.
+   `appraisal_comp_library`), 062 (`agent_sales_run_start`), 067 (`for_sale_homes_rules`, `agent_for_sale_near`, `agent_for_sale_list`),
+   091 (`sales_file`, `sales_file_advert`, `agent_sales_import`, `sales_correct_set`) and 092 (`agent_appraisal_send`), then the old spellings.
    Put the spellings back with the bodies: the old functions compare spellings as written, so an appraisal set up as "St Clair" would find
    none of the sales left under "Saint Clair". Sales filed since stay as "Saint".
 3. The page and `SALES-UPDATE-RUN.md` go back by reverting this branch's commits and rebuilding. The run's new steps need 095, so they go

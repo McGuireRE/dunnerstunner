@@ -348,6 +348,46 @@ __MIGRATION__
   insert into public.leads (kind, place, property_id, contact_id) values ('seller', '30 Rbdb Road', f1, u) returning id into g4;
   j := public.agent_double_get('person', c3, u); j2 := public.agent_person_double_join(c3, u, j->>'seen'); CHECK(j2->>'state' = 'joined' and exists (select 1 from public.doubles_pairs() d where d.kind = 'goal' and g1 in (d.a, d.b) and g4 in (d.a, d.b)), 'joining two people brings their two goals up as a pair');
 
+  -- ═══ what the jobs ahead of this one add: buyer plans (085), area reports (086), appraisals shared or withdrawn (092) ═══
+  insert into public.properties (address) values ('50 Rbdb Road, Rbton') returning id into h1; insert into public.properties (address) values ('50 Rbdb Rd, Rbton') returning id into h2;
+  insert into public.crm_contacts (display_name) values ('Kit Rbdb') returning id into c4; insert into public.crm_contacts (display_name) values ('Kit Rbdb') returning id into u;
+  insert into public.crm_contact_methods (contact_id, kind, value) values (c4, 'mobile', '021 000 0951'), (u, 'mobile', '021 000 0951');
+  insert into public.leads (kind, place, property_id, contact_id) values ('seller', '50 Rbdb Rd', h2, u) returning id into g1;
+  insert into public.leads (kind, place, property_id, contact_id) values ('seller', '50 Rbdb Road', h1, c4) returning id into g2;
+  insert into public.area_reports (kind, own_listing, contact_id, lead_id, property_id, started_from, for_name, typed, gave, subject, status, slug, token_hash, sent_at, sent_how)
+    values ('seller', false, u, g1, h2, 'lead', 'Kit', '{bedrooms}', '{"floor_m2": 90}', '{"address":"50 Rbdb Rd, Rbton","bedrooms":3,"floor_m2":90}', 'sent', 'rbton', repeat('ab', 32), now() - interval '2 days', 'text') returning id into d1;
+  perform public.area_report_mark(g1);
+  perform public.agent_buyers_save(h2, 0, gen_random_uuid(), '{"summary":"RB plan"}', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'kind', 'tim', 'name', 'RB family')));
+  perform public.agent_buyers_words(h2, null, 'RB a young family');
+  CHECK(exists (select 1 from public.qa_answers where question_key = 'wd_in_mind' and property_id = h2 and source_ref = h2), 'the test has no words kept under the home itself');
+  -- the person: their report comes with them
+  j := public.agent_double_get('person', c4, u); j2 := (case when j->'a'->>'id' = c4::text then j->'a' else j->'b' end)->'keep';
+  CHECK(j2->>'ok' = 'true' and j2->'moves' @> '["1 area report"]', 'an area report is not said for a person: ' || j2::text);
+  j := public.agent_person_double_join(c4, u, j->>'seen'); CHECK(j->>'state' = 'joined' and (select contact_id from public.area_reports where id = d1) = c4, 'a person''s area report does not move: ' || j::text);
+  -- the home with the buyer plan is the one kept, unless both have one
+  j := public.agent_double_get('home', h1, h2); j2 := (case when j->'a'->>'id' = h1::text then j->'a' else j->'b' end)->'keep';
+  CHECK(j->>'stop' = '' and j2->>'ok' = 'false' and j2->>'why' like 'The other one has a buyer plan%', 'a home with a buyer plan could go: ' || j::text);
+  j2 := public.agent_home_double_join(h1, h2, j->>'seen'); CHECK(j2->>'state' = 'changed', 'a home with a buyer plan was joined away');
+  perform public.agent_buyers_save(h1, 0, gen_random_uuid(), '{"summary":"RB kept plan"}', '[]');
+  j := public.agent_double_get('home', h1, h2); j2 := (case when j->'a'->>'id' = h1::text then j->'a' else j->'b' end)->'keep';
+  CHECK(j2->>'ok' = 'true' and j2->'stays' @> '["Both have a buyer plan. The other one''s stays on the file in Removed."]' and j2->'moves' @> '["1 area report"]', 'both with a buyer plan: ' || j2::text);
+  perform public.agent_buyers_save(h2, 1, gen_random_uuid(), '{"summary":"RB plan again"}', '[]');
+  CHECK(public.agent_home_double_join(h1, h2, j->>'seen')->>'state' = 'changed', 'a buyer plan changed since he looked is not seen');
+  j := public.agent_double_get('home', h1, h2); j2 := public.agent_home_double_join(h1, h2, j->>'seen'); CHECK(j2->>'state' = 'joined', 'two homes with buyer plans are not joined: ' || j2::text);
+  CHECK((select summary from public.buyer_plans where property_id = h1) = 'RB kept plan' and (select summary from public.buyer_plans where property_id = h2) = 'RB plan again' and (select count(*) from public.buyer_profiles where property_id = h2) = 1, 'a buyer plan moved or was lost');
+  select * into r from public.area_reports where id = d1;
+  CHECK(r.property_id = h1 and r.gave = '{}'::jsonb and r.typed = '{bedrooms}' and r.subject->>'address' = '50 Rbdb Rd, Rbton' and r.status = 'sent', 'a home''s area report is not moved as a save would move it');
+  CHECK(public.agent_buyers_get(h1)->'words'->0->>'text' = 'RB a young family', 'who they had in mind is lost from the home kept: ' || (public.agent_buyers_get(h1)->'words')::text);
+  -- the goal: its report and "Prospective seller"
+  CHECK((select prospective_seller_at from public.leads where id = g1) is not null and (select prospective_seller_at from public.leads where id = g2) is null, 'the test has no prospective seller');
+  j := public.agent_double_get('goal', g2, g1); j2 := (case when j->'a'->>'id' = g2::text then j->'a' else j->'b' end)->'keep';
+  CHECK(j2->'moves' @> '["1 area report"]', 'an area report is not said for a goal: ' || j2::text);
+  j2 := public.agent_goal_double_join(g2, g1, j->>'seen');
+  CHECK(j2->>'state' = 'joined' and (select lead_id from public.area_reports where id = d1) = g2 and (select prospective_seller_at from public.leads where id = g2) = r.sent_at and (select prospective_seller_at from public.leads where id = g1) is null, 'a goal''s area report, or its standing, does not move: ' || j2::text);
+  -- and Tim can still work it from where it landed
+  j := public.agent_area_report_sent(d1, 'text', false);
+  CHECK((select status from public.area_reports where id = d1) = 'ready' and (select prospective_seller_at from public.leads where id = g2) is null, 'a moved report cannot be taken back as not sent: ' || j::text);
+
   -- ═══ the whole of it: nothing sealed changed, nothing was sent ═══
   CHECK((select md5(concat_ws('|', (select string_agg(md5(t::text), '' order by t.id) from public.agreements t where t.status <> 'draft' and t.id <> ag), (select string_agg(md5(t::text), '' order by t.id) from public.signatures t),
     (select string_agg(md5(t::text), '' order by t.id) from public.appraisal_snapshots t), (select string_agg(md5(t::text), '' order by t.id) from public.aml_files t), (select string_agg(md5(t::text), '' order by t.id) from public.property_forms t)))) = sealed0, 'a signed, sent or sealed row changed');

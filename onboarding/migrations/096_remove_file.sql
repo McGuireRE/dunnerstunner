@@ -23,6 +23,10 @@
 --    the same way 058 hides the file itself.
 -- Additive: no table, no column; nothing is dropped. No signed record, signature, fingerprint or guard changes.
 
+do $$ begin
+  if to_regclass('public.buyer_plans') is null then raise exception 'Buyer development (085) goes live before this one'; end if;
+end $$;
+
 create function public.shelf_day(p_at timestamptz) returns text language sql stable set search_path = public as $$
   select to_char(p_at at time zone 'Pacific/Auckland', 'FMDD FMMonth') || case when extract(year from p_at at time zone 'Pacific/Auckland') <> extract(year from now() at time zone 'Pacific/Auckland')
     then to_char(p_at at time zone 'Pacific/Auckland', ' YYYY') else '' end
@@ -161,6 +165,8 @@ begin
   if n > 0 then o := o || jsonb_build_object('key', 'appointments', 'n', n, 'text', n || case when n = 1 then ' appointment' else ' appointments' end); end if; ids := ids || '|p' || coalesce(s, '');
   select count(*), string_agg(i.id::text, ',' order by i.id) into n, s from public.property_inspections i where i.property_id = p_id;
   if n > 0 then o := o || jsonb_build_object('key', 'checks', 'n', n, 'text', n || case when n = 1 then ' disclosures check' else ' disclosures checks' end); end if; ids := ids || '|i' || coalesce(s, '');
+  select count(*), max(b.version::text) || coalesce((select string_agg(q.id::text || coalesce(q.removed_at::text, ''), ',' order by q.id) from public.buyer_profiles q where q.property_id = p_id), '') into n, s from public.buyer_plans b where b.property_id = p_id;   -- 085
+  if n > 0 then o := o || jsonb_build_object('key', 'buyers', 'n', 1, 'text', '1 buyer plan'); end if; ids := ids || '|b' || coalesce(s, '');
   select count(*), string_agg(t.id::text, ',' order by t.id) into n, s from public.timeline_steps t join public.property_timelines tl on tl.id = t.timeline_id where tl.property_id = p_id;
   if n > 0 then o := o || jsonb_build_object('key', 'steps', 'n', n, 'text', n || case when n = 1 then ' timeline step' else ' timeline steps' end); end if; ids := ids || '|t' || coalesce(s, '');
   select count(*) filter (where d.archived_at is null), string_agg(d.id::text || coalesce(d.archived_at::text, ''), ',' order by d.id),

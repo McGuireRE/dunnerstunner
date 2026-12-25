@@ -13,6 +13,11 @@
 --   13  agent_appraisal_send refuses an advertisement that holds the contact line.
 --   14  a library photo is filed once on a comparable.
 
+do $$ begin
+  if to_regprocedure('public.sales_file_advert(jsonb, text, timestamptz)') is null or to_regclass('public.named_shares') is null then
+    raise exception 'The adverts (091) and appraisal sharing (092) go live before this one'; end if;
+end $$;
+
 -- ═══════════════ 1a. one spelling per suburb ═══════════════
 -- report_suburb (068) is the one rule: "St Clair", "St. Clair" and "Saint Clair" are all "Saint Clair". ap_suburb_name (039) is left
 -- alone: sales_kind and the generated addr_key lean on it.

@@ -13,7 +13,7 @@ declare n int := 0; bad text := ''; x text; j jsonb; j2 jsonb; f jsonb; r record
   s1 uuid; s2 uuid; s3 uuid; s4 uuid; s5 uuid; s6 uuid; g1 uuid; h1 uuid; pid uuid; a1 uuid; a2 uuid; c1 uuid; c2 uuid; c3 uuid; run uuid;
   was jsonb; med jsonb; key_before text; old_at timestamptz := now() - interval '200 days'; mid_at timestamptz := now() - interval '20 days'; guards text; others text;
   touched text[] := array['appraisal_joined_suburbs', 'appraisal_suburb_sales', 'agent_market_sales_review', 'sales_medians', 'agent_sales_medians', 'agent_sales_library', 'sales_correct_set', 'appraisal_comp_library',
-    'for_sale_homes_rules', 'agent_for_sale_near', 'agent_for_sale_list', 'sales_file', 'agent_sales_import', 'agent_sales_run_start', 'agent_appraisal_send'];
+    'for_sale_homes_rules', 'agent_for_sale_near', 'agent_for_sale_list', 'sales_file', 'agent_sales_import', 'agent_sales_run_start', 'agent_appraisal_send', 'sales_file_advert'];
   fresh text[] := array['suburb_one_spelling', 'agent_sales_suburb_names', 'agent_sales_gaps'];
 begin
   perform set_config('lock_timeout', '5s', true);   -- a row somebody holds stops the test, never the portal
@@ -292,6 +292,31 @@ begin
   foreach x in array array['null', '0', '501'] loop
     n := n + 1; begin execute 'select public.agent_sales_gaps(' || x || ')'; bad := bad || 'GAPS TOOK ' || x || '; '; exception when others then if sqlerrm not like 'Ask for%' then bad := bad || sqlerrm || '; '; end if; end;
   end loop;
+  -- ═══ 12b: 091's adverts, on top of the one spelling, the named sale and the dry run ═══
+  perform public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'gathered_at', mid_at, 'sales', jsonb_build_array(
+    jsonb_build_object('address', '61 Rbdc Street', 'suburb', 'St Rbton', 'sold_on', td - 25, 'price', 610000), jsonb_build_object('address', 'Rbdc Farm', 'suburb', 'St Rbton', 'sold_on', td - 26, 'price', 620000))));
+  s4 := (select id from public.market_sales where address = '61 Rbdc Street'); s5 := (select id from public.market_sales where address = 'Rbdc Farm'); b := (select count(*) from public.market_sales);
+  f := jsonb_build_object('format', 'mre.sales/1', 'adverts_only', true, 'gathered_at', mid_at, 'sales', jsonb_build_array(
+    jsonb_build_object('address', '61 Rbdc Street', 'suburb', 'St. Rbton', 'sold_on', td - 25, 'price', 610000, 'bedrooms', 9, 'ad_text', 'RB sixty one.'),
+    jsonb_build_object('address', 'Rbdc Farm', 'suburb', 'St Rbton', 'sold_on', td - 26, 'price', 620000, 'ad_text', 'RB the farm.'),
+    jsonb_build_object('address', '62 Rbdc Street', 'suburb', 'St Rbton', 'sold_on', td - 25, 'price', 610000, 'ad_text', 'RB nobody''s.')));
+  j := public.agent_sales_import(f || '{"dry_run":true}');
+  n := n + 1; if (j->>'adverts')::int <> 2 or (j->>'updated')::int <> 2 or j->'unmatched' <> '[3]'::jsonb or exists (select 1 from public.market_sales where id in (s4, s5) and ad_text <> '') then bad := bad || 'ADVERTS DRY ' || j::text || '; '; end if;
+  j2 := public.agent_sales_import(f);
+  n := n + 1; if j2 - 'dry_run' <> j - 'dry_run' then bad := bad || 'ADVERTS DRY AND REAL DIFFER ' || j2::text || '; '; end if;
+  n := n + 1; if (select string_agg(m.ad_text || coalesce(m.bedrooms::text, '-') || m.suburb, ',' order by m.price) from public.market_sales m where m.id in (s4, s5)) <> 'RB sixty one.-Saint Rbton,RB the farm.-Saint Rbton' or (select count(*) from public.market_sales) <> b then bad := bad || 'ADVERTS ONLY; '; end if;
+  -- the sale named: marked adverts only it takes its advert and nothing else; an older reading never replaces a newer one
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'adverts_only', true, 'sales', jsonb_build_array(jsonb_build_object('sale_id', s4, 'price', 1, 'bedrooms', 9, 'ad_text', 'RB named.'), jsonb_build_object('sale_id', s5, 'price', 1))));
+  select * into r from public.market_sales where id = s4;
+  n := n + 1; if r.ad_text <> 'RB named.' or r.price <> 610000 or r.bedrooms is not null or (j->>'adverts')::int <> 1 or jsonb_array_length(j->'skipped') <> 1 then bad := bad || 'ADVERT BY SALE_ID ' || j::text || '; '; end if;
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'gathered_at', mid_at, 'sales', jsonb_build_array(jsonb_build_object('sale_id', s4, 'ad_text', 'RB older.'))));
+  n := n + 1; if (select ad_text from public.market_sales where id = s4) <> 'RB named.' then bad := bad || 'AN OLDER ADVERT WON; '; end if;
+  -- blanks only: an advert goes on where there is none, and never over one
+  update public.market_sales set ad_text = '', field_sources = field_sources - 'ad_text' where id = s5;
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(jsonb_build_object('sale_id', s4, 'blanks_only', true, 'ad_text', 'RB over it.', 'bedrooms', 4), jsonb_build_object('sale_id', s5, 'blanks_only', true, 'ad_text', 'RB a blank.'))));
+  n := n + 1; if (select ad_text || bedrooms from public.market_sales where id = s4) <> 'RB named.4' or (select ad_text from public.market_sales where id = s5) <> 'RB a blank.' then bad := bad || 'BLANKS ONLY AND ADVERTS ' || j::text || '; '; end if;
+  perform public.agent_sale_correct(s4, 'ad_text', '"RB as Tim has it."');
+  n := n + 1; if public.sale_advert(s4) <> 'RB as Tim has it.' then bad := bad || 'A CORRECTED ADVERT; '; end if;
   -- ═══ 13: the advertisement never says how to reach Tim ═══
   insert into public.appraisal_views (property_id, title, address, status, setup, fields, sections) values
     (pid, 'RB ad', 'RB 5 Rbdc Street, St Rbton', 'draft', '{"v":1}', '{"ranges":[{"key":"A","option":"Your home","low":520000,"high":575000}]}', '[]') returning id into a2;

@@ -2034,7 +2034,7 @@ remove-file.test.js, removals.test.js.
 - `doubles_told_apart` (new table: `kind` person, home or goal, `a` < `b`, `told_at`, `told_by`): pairs Tim said to leave as two. Agent read only;
   written only by `agent_double_tell`. No keys to the three tables, so nothing about removing a record changes.
 - `leads.joined` (new column, jsonb `{to, at, by, moved}`), and `closed_reason` may now be `joined`. A joined goal can't be reopened.
-- `double_known(kind)`: EVERY column that names a person (24 keys), a home (46) or a goal (6), and what a join does with it: `moves`, `stays` or
+- `double_known(kind)`: EVERY column that names a person (25 keys), a home (51) or a goal (7), and what a join does with it: `moves`, `stays` or
   `stops` (that record must be the one kept). A JOB THAT ADDS A KEY to `crm_contacts`, `properties` or `leads` adds its line here:
   `double_strangers` finds any key not on the list and a record it names can't be the one that goes, so a new table is never lost by a join.
 - `doubles_pairs()`: people with the same number or email, or the same name at the same home; homes at the same address, or the same street and

@@ -192,6 +192,17 @@ __MIGRATION__
   exception when others then if sqlerrm <> 'undo_one' then it := 'ERROR ' || sqlerrm; end if; end;
   CHECK(it like 'An appraisal was sent to the owner%so this file can''t be removed', 'a sent appraisal keeps the file');
 
+  -- ═══ a buyer plan (085) goes with its file, is counted, and a change to it is seen ═══
+  insert into public.properties (address) values ('40 Rbrf Street, Rbton') returning id into p3;
+  j2 := public.agent_buyers_save(p3, 0, gen_random_uuid(), '{"summary":"RB summary"}', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'kind', 'tim', 'name', 'RB family')));
+  j := public.agent_property_removable(p3);
+  CHECK(j->>'ok' = 'true' and j->'goes' @> '[{"key":"buyers","n":1,"text":"1 buyer plan"}]', 'a buyer plan is not counted: ' || j::text);
+  perform public.agent_buyers_save(p3, 1, gen_random_uuid(), '{"summary":"RB changed"}', '[]');
+  CHECK(public.agent_property_remove(p3, j->>'seen')->>'state' = 'changed', 'a buyer plan changed since he looked is not seen');
+  CHECK(public.agent_property_remove(p3, public.agent_property_removable(p3)->>'seen')->>'state' = 'removed' and exists (select 1 from public.buyer_plans where property_id = p3), 'a file with a buyer plan is not removed, or its plan is lost');
+  REFUSED(perform public.agent_buyers_save(p3, 2, gen_random_uuid(), '{"summary":"RB late"}', '[]'), 'in Removed', 'a buyer plan saved on a removed file');
+  perform public.agent_property_shelve(p3, 'restore'); CHECK((select summary from public.buyer_plans where property_id = p3) = 'RB changed', 'brought back, its buyer plan is not as it was');
+
   -- ═══ who may call it ═══
   perform set_config('request.jwt.claims', other, true);
   REFUSED(perform public.agent_property_removable(p1), 'Agent only', 'a client asking what can be removed');
