@@ -290,6 +290,12 @@ begin
       end loop;
       insert into public.appraisal_views (property_id, title, address, status, setup) values (h5, 'RB', '31 Rbhome Street, Rbvale', 'draft', jsonb_build_object('v', 1, 'home', jsonb_build_object('photos', jsonb_build_array(x[3], x[1])))) returning id into dx;
       insert into public.appraisal_views (property_id, title, address, status, setup) values (g3, 'RB', '37 Rbhome Street, Rbvale', 'draft', jsonb_build_object('v', 1, 'home', jsonb_build_object('photos', jsonb_build_array(v[2], v[1])))) returning id into dv;
+      -- passed over: a newer draft he has removed, and one whose list isn't a list; g2's choice is on a sent one only
+      insert into public.appraisal_views (property_id, title, address, status, setup, updated_at) values (h5, 'RB', '31 Rbhome Street, Rbvale', 'draft', '{"v":1,"home":{"photos":null}}', now() + interval '1 hour'), (h5, 'RB', '31 Rbhome Street, Rbvale', 'draft', '{"v":1,"home":{"photos":"x"}}', now() + interval '1 hour');
+      insert into public.appraisal_views (property_id, title, address, status, setup, updated_at) values (h5, 'RB', '31 Rbhome Street, Rbvale', 'draft', jsonb_build_object('v', 1, 'home', jsonb_build_object('photos', jsonb_build_array(x[1], x[3]))), now() + interval '2 hours') returning id into pp;
+      insert into public.record_shelf (kind, record_id, state) values ('appraisal', pp, 'removed');
+      insert into public.appraisal_views (property_id, title, address, status, setup) values (g2, 'RB', '35 Rbhome Street, Rbvale', 'draft', jsonb_build_object('v', 1, 'home', jsonb_build_object('photos', jsonb_build_array(z[2], z[1])))) returning id into pp;
+      perform set_config('app.appraisal_send', 'on', true); update public.appraisal_views set status = 'sent' where id = pp; perform set_config('app.appraisal_send', '', true);
       -- neither has an order: none is made, and each draft keeps its list
       perform set_config('app.home_join', 'on', true);
       begin update public.property_documents set property_id = h5 where property_id = g3; q := case when exists (select 1 from public.property_documents where property_id = h5 and position is not null) then 'AN ORDER WAS MADE' else 'none made' end; raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;
@@ -297,7 +303,7 @@ begin
       perform set_config('app.home_join', 'on', true); update public.property_documents set property_id = h5 where property_id = g1; update public.property_documents set property_id = h5 where property_id = g2;
       update public.property_documents set property_id = h5 where property_id = g3; update public.appraisal_views set property_id = h5 where id = dv; perform set_config('app.home_join', 'off', true);
       update public.appraisal_views set setup = setup || '{"rb":1}' where id in (dx, dv); select array_agg(h.id order by h.n) into l from public.home_photo_order(h5) h;
-      out := out || E'\n44 neither home ordered: ' || q || '; the kept one never ordered, three joined to it in turn: ' || case when l = array[x[3], x[1], x[2], y[3], y[1], y[2]] || z || array[v[2], v[1], v[3]] then 'its draft''s choice first, then each home''s in its own order' else 'WRONG ' || l::text end
+      out := out || E'\n44 neither home ordered: ' || q || '; the kept one never ordered, three joined to it in turn: ' || case when l = array[x[3], x[1], x[2], y[3], y[1], y[2]] || array[z[2], z[1], z[3], v[2], v[1], v[3]] then 'its draft''s choice first, then each home''s in its own order' else 'WRONG ' || l::text end
         || ', both drafts keep their lists ' || case when (select setup->'home'->'photos' = jsonb_build_array(x[3], x[1]) from public.appraisal_views where id = dx) and (select setup->'home'->'photos' = jsonb_build_array(v[2], v[1]) from public.appraisal_views where id = dv) then 'yes' else 'NO' end;
     end;
     perform set_config('request.jwt.claims', '', true);

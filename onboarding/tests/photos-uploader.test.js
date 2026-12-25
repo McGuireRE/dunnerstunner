@@ -103,6 +103,7 @@ const SEED = () => { const media = [med('OLD1', AD, C1, 'old1.jpg', 1), med('OLD
   // taken off, and only the answer lost: it says removed
   await set(p, { mockLoseReply: 'delete:appraisal_media' }); await p.click(`[data-ord-rm="${(await of(p, C1)).find(m => m.file_name === LIBN).id}"]`); await wait(p, 1500);
   out.lostRm = await note(p, 'cmpPh-' + C1); expect(out.lostRm === 'Photo removed.|ok' && (await of(p, C1)).length === n0, 'removed, its answer lost: ' + out.lostRm);
+  expect(!/Failed to fetch/.test(await p.textContent('#toast') || ''), 'and no red note first: ' + await p.textContent('#toast'));
 
   // ── 2. no signal: kept on the phone, kept over a reload, sent once when the signal returns, and shown ──
   await X.ctx.setOffline(true); await wait(p, 200); const four = await jpg(p, 'four.jpg'), five = await jpg(p, 'five.jpg');

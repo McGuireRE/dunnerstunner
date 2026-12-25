@@ -250,10 +250,13 @@ create or replace function public.home_photo_order(p_property uuid) returns tabl
 $$;
 
 create or replace function public.home_photo_list(p_property uuid) returns uuid[] language sql stable security definer set search_path = public as $$
-  select array_agg(h.id order by case when not o.has then s.i end nulls last, h.n)
-    from public.home_photo_order(p_property) h cross join (select exists (select 1 from public.home_photo_order(p_property) x where x.live and x.placed) has) o
-    left join (select e.x, min(e.i) i from (select v.setup from public.appraisal_views v where v.property_id = p_property and v.status <> 'sent' and jsonb_typeof(v.setup->'home'->'photos') = 'array'
-        and jsonb_array_length(v.setup->'home'->'photos') > 0 order by v.updated_at desc, v.id limit 1) v, jsonb_array_elements_text(v.setup->'home'->'photos') with ordinality as e(x, i) group by e.x) s on s.x = h.id::text;
+  with home as materialized (select h.* from public.home_photo_order(p_property) h),
+    lists as (select v.id, v.status, v.updated_at, e.i, h.id doc
+        from public.appraisal_views v cross join lateral jsonb_array_elements_text(case when jsonb_typeof(v.setup->'home'->'photos') = 'array' then v.setup->'home'->'photos' else '[]'::jsonb end) with ordinality as e(x, i)
+          join home h on h.id::text = e.x
+       where v.property_id = p_property and not exists (select 1 from home x where x.live and x.placed) and not exists (select 1 from public.record_shelf r where r.kind = 'appraisal' and r.record_id = v.id and r.state = 'removed')),
+    chosen as (select l.doc, min(l.i) i from lists l where l.id = (select q.id from lists q order by (q.status = 'sent'), q.updated_at desc, q.id limit 1) group by l.doc)
+  select array_agg(h.id order by c.i nulls last, h.n) from home h left join chosen c on c.doc = h.id;
 $$;
 
 create or replace function public.home_photo_join_place(p_go uuid, p_keep uuid, p_id uuid) returns integer language plpgsql volatile security definer set search_path = public as $$
@@ -410,7 +413,8 @@ begin
       select v.id, v.property_id, v.status, v.updated_at, e.i, d.id doc
         from public.appraisal_views v, jsonb_array_elements_text(case when jsonb_typeof(v.setup->'home'->'photos') = 'array' then v.setup->'home'->'photos' else '[]'::jsonb end) with ordinality as e(x, i),
           public.property_documents d
-       where d.id::text = e.x and d.property_id = v.property_id and d.kind = 'Photo' and d.source <> 'generated'),
+       where d.id::text = e.x and d.property_id = v.property_id and d.kind = 'Photo' and d.source <> 'generated'
+         and not exists (select 1 from public.record_shelf r where r.kind = 'appraisal' and r.record_id = v.id and r.state = 'removed')),   -- never one Tim has removed
     pick as (select distinct on (l.property_id) l.property_id, l.id from lists l order by l.property_id, (l.status = 'sent'), l.updated_at desc, l.id),
     places as (select l.doc, row_number() over (partition by l.property_id order by min(l.i)) p from lists l join pick k on k.id = l.id group by l.property_id, l.doc)
   update public.property_documents d set position = p.p from places p where d.id = p.doc and d.position is null;
@@ -685,6 +689,12 @@ create policy site_public_share_read on storage.objects for select to authentica
       end loop;
       insert into public.appraisal_views (property_id, title, address, status, setup) values (h5, 'RB', '31 Rbhome Street, Rbvale', 'draft', jsonb_build_object('v', 1, 'home', jsonb_build_object('photos', jsonb_build_array(x[3], x[1])))) returning id into dx;
       insert into public.appraisal_views (property_id, title, address, status, setup) values (g3, 'RB', '37 Rbhome Street, Rbvale', 'draft', jsonb_build_object('v', 1, 'home', jsonb_build_object('photos', jsonb_build_array(v[2], v[1])))) returning id into dv;
+      -- passed over: a newer draft he has removed, and one whose list isn't a list; g2's choice is on a sent one only
+      insert into public.appraisal_views (property_id, title, address, status, setup, updated_at) values (h5, 'RB', '31 Rbhome Street, Rbvale', 'draft', '{"v":1,"home":{"photos":null}}', now() + interval '1 hour'), (h5, 'RB', '31 Rbhome Street, Rbvale', 'draft', '{"v":1,"home":{"photos":"x"}}', now() + interval '1 hour');
+      insert into public.appraisal_views (property_id, title, address, status, setup, updated_at) values (h5, 'RB', '31 Rbhome Street, Rbvale', 'draft', jsonb_build_object('v', 1, 'home', jsonb_build_object('photos', jsonb_build_array(x[1], x[3]))), now() + interval '2 hours') returning id into pp;
+      insert into public.record_shelf (kind, record_id, state) values ('appraisal', pp, 'removed');
+      insert into public.appraisal_views (property_id, title, address, status, setup) values (g2, 'RB', '35 Rbhome Street, Rbvale', 'draft', jsonb_build_object('v', 1, 'home', jsonb_build_object('photos', jsonb_build_array(z[2], z[1])))) returning id into pp;
+      perform set_config('app.appraisal_send', 'on', true); update public.appraisal_views set status = 'sent' where id = pp; perform set_config('app.appraisal_send', '', true);
       -- neither has an order: none is made, and each draft keeps its list
       perform set_config('app.home_join', 'on', true);
       begin update public.property_documents set property_id = h5 where property_id = g3; q := case when exists (select 1 from public.property_documents where property_id = h5 and position is not null) then 'AN ORDER WAS MADE' else 'none made' end; raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;
@@ -692,7 +702,7 @@ create policy site_public_share_read on storage.objects for select to authentica
       perform set_config('app.home_join', 'on', true); update public.property_documents set property_id = h5 where property_id = g1; update public.property_documents set property_id = h5 where property_id = g2;
       update public.property_documents set property_id = h5 where property_id = g3; update public.appraisal_views set property_id = h5 where id = dv; perform set_config('app.home_join', 'off', true);
       update public.appraisal_views set setup = setup || '{"rb":1}' where id in (dx, dv); select array_agg(h.id order by h.n) into l from public.home_photo_order(h5) h;
-      out := out || E'\n44 neither home ordered: ' || q || '; the kept one never ordered, three joined to it in turn: ' || case when l = array[x[3], x[1], x[2], y[3], y[1], y[2]] || z || array[v[2], v[1], v[3]] then 'its draft''s choice first, then each home''s in its own order' else 'WRONG ' || l::text end
+      out := out || E'\n44 neither home ordered: ' || q || '; the kept one never ordered, three joined to it in turn: ' || case when l = array[x[3], x[1], x[2], y[3], y[1], y[2]] || array[z[2], z[1], z[3], v[2], v[1], v[3]] then 'its draft''s choice first, then each home''s in its own order' else 'WRONG ' || l::text end
         || ', both drafts keep their lists ' || case when (select setup->'home'->'photos' = jsonb_build_array(x[3], x[1]) from public.appraisal_views where id = dx) and (select setup->'home'->'photos' = jsonb_build_array(v[2], v[1]) from public.appraisal_views where id = dv) then 'yes' else 'NO' end;
     end;
     perform set_config('request.jwt.claims', '', true);

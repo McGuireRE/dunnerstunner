@@ -238,12 +238,16 @@ create or replace function public.home_photo_order(p_property uuid) returns tabl
   from public.property_documents d where d.property_id = p_property and d.kind = 'Photo' and d.source <> 'generated';
 $$;
 
--- a home's photos in their one order; where it has none set, the ones chosen on its unsent appraisal saved last come first (as in the carry below)
+-- a home's photos in their one order. Where it has none set, the ones chosen on its unsent appraisal saved last come first, or on its newest sent
+-- one where there is none (the same rule as the carry below; one Tim has removed is passed over)
 create or replace function public.home_photo_list(p_property uuid) returns uuid[] language sql stable security definer set search_path = public as $$
-  select array_agg(h.id order by case when not o.has then s.i end nulls last, h.n)
-    from public.home_photo_order(p_property) h cross join (select exists (select 1 from public.home_photo_order(p_property) x where x.live and x.placed) has) o
-    left join (select e.x, min(e.i) i from (select v.setup from public.appraisal_views v where v.property_id = p_property and v.status <> 'sent' and jsonb_typeof(v.setup->'home'->'photos') = 'array'
-        and jsonb_array_length(v.setup->'home'->'photos') > 0 order by v.updated_at desc, v.id limit 1) v, jsonb_array_elements_text(v.setup->'home'->'photos') with ordinality as e(x, i) group by e.x) s on s.x = h.id::text;
+  with home as materialized (select h.* from public.home_photo_order(p_property) h),
+    lists as (select v.id, v.status, v.updated_at, e.i, h.id doc
+        from public.appraisal_views v cross join lateral jsonb_array_elements_text(case when jsonb_typeof(v.setup->'home'->'photos') = 'array' then v.setup->'home'->'photos' else '[]'::jsonb end) with ordinality as e(x, i)
+          join home h on h.id::text = e.x
+       where v.property_id = p_property and not exists (select 1 from home x where x.live and x.placed) and not exists (select 1 from public.record_shelf r where r.kind = 'appraisal' and r.record_id = v.id and r.state = 'removed')),
+    chosen as (select l.doc, min(l.i) i from lists l where l.id = (select q.id from lists q order by (q.status = 'sent'), q.updated_at desc, q.id limit 1) group by l.doc)
+  select array_agg(h.id order by c.i nulls last, h.n) from home h left join chosen c on c.doc = h.id;
 $$;
 
 -- 097's join of two files for one home, asked by guard_property_document for each photo it moves: the photo's new place. At the first one, before
@@ -413,7 +417,8 @@ begin
       select v.id, v.property_id, v.status, v.updated_at, e.i, d.id doc
         from public.appraisal_views v, jsonb_array_elements_text(case when jsonb_typeof(v.setup->'home'->'photos') = 'array' then v.setup->'home'->'photos' else '[]'::jsonb end) with ordinality as e(x, i),
           public.property_documents d
-       where d.id::text = e.x and d.property_id = v.property_id and d.kind = 'Photo' and d.source <> 'generated'),
+       where d.id::text = e.x and d.property_id = v.property_id and d.kind = 'Photo' and d.source <> 'generated'
+         and not exists (select 1 from public.record_shelf r where r.kind = 'appraisal' and r.record_id = v.id and r.state = 'removed')),   -- never one Tim has removed
     pick as (select distinct on (l.property_id) l.property_id, l.id from lists l order by l.property_id, (l.status = 'sent'), l.updated_at desc, l.id),
     places as (select l.doc, row_number() over (partition by l.property_id order by min(l.i)) p from lists l join pick k on k.id = l.id group by l.property_id, l.doc)
   update public.property_documents d set position = p.p from places p where d.id = p.doc and d.position is null;

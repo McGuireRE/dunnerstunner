@@ -17453,9 +17453,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const tookOff = (cid, ms) => { const L = ms.map(m => m.file_name).filter(Boolean); if (L.length && comps.some(x => x.id === cid && x.sale_id)) cmpOffSet(cid, cmpOff(cid).concat(L)); if (CMP_BRING[cid] && !CMP_RUN[cid]) delete CMP_BRING[cid]; };
     const removePhoto = async (cid, mid, b) => { if (CMP_ORD_BUSY) return; CMP_ORD_BUSY = true;
       try { const m = (photos[cid] || []).find(x => x.id === mid); if (b) atBtn(b, 'Removing...', 'busy');
-        try { await must(sb.from('appraisal_media').delete().eq('id', mid)); }
+        try { const { error } = await sb.from('appraisal_media').delete().eq('id', mid); if (error) throw error; }
         catch (e) {   // only the answer may have been lost: removed after all, unless it is still there or that can't be read
-          let still = true; if (netErr(e)) try { still = (await must(sb.from('appraisal_media').select('id').eq('id', mid)) || []).length > 0; } catch (_) { }
+          let still = true; if (netErr(e)) try { const { data, error } = await sb.from('appraisal_media').select('id').eq('id', mid); still = !!error || !data || data.length > 0; } catch (_) { }
           if (still) return fail(b, e, 'Not removed'); }
         await unfile(m ? [m.path] : []); tookOff(cid, m ? [m] : []);
         await again('cmpPh-' + cid, 'Photo removed.', 'ok');
