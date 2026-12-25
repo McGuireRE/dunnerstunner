@@ -2080,7 +2080,7 @@ function lawyerForm(id, title, blurb) {
     const gen = d.source === 'generated', here = d.bucket === RBUCKET, can = here && REPO.shareable(d.kind, d.source), fo = d.folder || REPO.folderOf(d.kind);
     const onGoal = !!o && typeof o === 'object' && 'card' in o, card = onGoal ? o.card : null;
     const person = !!d.contact_id, pick = onGoal && repoCardable(d), on = pick && !!card && d.id === card;   // 063: a person's file is never shared
-    const me = !onGoal && !!o && typeof o === 'object' && o.me && repoCardable(d) ? o.me : null, mine = !!me && me.card_doc_id === d.id;   // 081: o.me, only on a person's page: "Use as their picture"
+    const me = !onGoal && !!o && typeof o === 'object' && o.me && repoCardable(d) ? o.me : null, mine = !!me && me.card_doc_id === d.id;   // 099: o.me, only on a person's page: "Use as their picture"
     return `<div class="repo-item${on ? ' on-card' : ''}" data-doc="${esc(d.id)}">
       <div class="repo-row">
         ${d.thumb_path ? `<img class="repo-th" data-th="${esc(d.thumb_path)}" data-bk="${esc(d.bucket || 'private')}" alt="">` : `<span class="repo-ic" aria-hidden="true">${repoIcon(d.mime_type || (/\.pdf$/i.test(d.name) ? 'application/pdf' : ''))}</span>`}
@@ -2364,7 +2364,7 @@ function lawyerForm(id, title, blurb) {
       const d = REPO_VIEW.docs.find(x => x.id === card.dataset.doc); if (!d) return;
       if (e.target.closest('[data-rp-open]')) return repoOpen(d);
       const pc = e.target.closest('[data-rp-card]'); if (pc) return leadCardPick(pc, d.id);   // 063
-      const pm = e.target.closest('[data-rp-me]'); if (pm) return personPicPick(pm, pm.dataset.rpMe || null);   // 081
+      const pm = e.target.closest('[data-rp-me]'); if (pm) return personPicPick(pm, pm.dataset.rpMe || null);   // 099
       const sh = e.target.closest('[data-rp-share]');
       if (sh) { sh.disabled = true; const on = sh.dataset.rpShare === 'on'; try { await must(sb.rpc('agent_repo_share', { p_id: d.id, p_on: on })); toast(on ? 'Shared. The vendors can open it from their page.' : 'No longer shared.'); } catch (_) { } return repoRefresh(pid); }
       if (e.target.closest('[data-rp-archive]')) {
@@ -11019,7 +11019,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // an item held on this phone goes to its property now on file: the property id and the paths corrected, then it may send (the First
   // visit's photos, and 060's quick capture screenshot)
-  // 081: cid, a buyer's kept photo goes with the person the capture made (063: a buyer's files are filed with the person)
+  // 099: cid, a buyer's kept photo goes with the person the capture made (063: a buyer's files are filed with the person)
   async function rqRehome(it, pid, cid) {
     if (cid) { const p = REPO.paths(cid, it.key, it.kind, it.name, it.mime, !!it.thumb_path, 'people'); it.pid = null; it.cid = cid; it.path = p.path; it.thumb_path = p.thumb; }
     else if (it.pid !== pid) { const p = REPO.paths(pid, it.key, it.kind, it.name, it.mime, !!it.thumb_path); it.pid = pid; it.path = p.path; it.thumb_path = p.thumb; }
@@ -12186,8 +12186,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const safe = async q => { try { return (await must(q)) || []; } catch (_) { return []; } };
     // 059: the person record too. A name opens their profile (people/<id>); contacts not on any file are listed as well. Never anyone
     // still a lead, never the people of a file in Removed, never a lead's property.
-    // 081 (Tim, 22 December 2026): picture tiles, one a person, with search and filters; leads show here too, under their own chip.
-    // cards null: a database before 081, so the page is made from the plain list and the files as before
+    // 099 (Tim, 22 December 2026): picture tiles, one a person, with search and filters; leads show here too, under their own chip.
+    // cards null: a database before 099, so the page is made from the plain list and the files as before
     const [props, people, gone, cts, arch, cards] = await Promise.all([safe(sb.from('properties').select('id,address,profile_only')), safe(sb.from('property_people').select('id,property_id,contact_id,legal_name,pref_name,role,position')), propsGone(),
       (async () => { try { const { data, error } = await sb.rpc('agent_people'); return !error && Array.isArray(data) ? data : []; } catch (_) { return []; } })(),
       // 061: the people Tim archived himself, in a fold at the foot with "Bring back" (a database without 061 answers nothing here)
@@ -12406,7 +12406,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const L = $$('img[data-lth]').map(img => ({ img, p: img.dataset.lth, b: img.dataset.bk || RBUCKET })); L.forEach(x => x.img.removeAttribute('data-lth'));
     try { const u = await repoLinks(L); L.forEach(x => { if (u.get(x.p)) x.img.src = u.get(x.p); }); } catch (_) { }
   }
-  // 081: a page of tiles asks for all its pictures' links at once (repoLinks, which keeps them), then the browser loads each as it comes into view
+  // 099: a page of tiles asks for all its pictures' links at once (repoLinks, which keeps them), then the browser loads each as it comes into view
   async function tileThumbs() {
     const left = () => $$('img.lt-img[data-lth]'), put = u => left().forEach(i => { const v = u.get(i.dataset.lth); if (v) { i.removeAttribute('data-lth'); i.src = v; } });
     const all = left().map(i => ({ p: i.dataset.lth, b: i.dataset.bk || RBUCKET })); if (!all.length) return;
@@ -12496,12 +12496,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     leadStripPaint();
   }
 
-  // 081 (Tim, 22 December 2026: "Storyboard nailed it"): Leads and People as picture tiles. The rules are in tiles-core.js (TILES); here,
+  // 099 (Tim, 22 December 2026: "Storyboard nailed it"): Leads and People as picture tiles. The rules are in tiles-core.js (TILES); here,
   // the pieces both pages draw with: the filter chips, the removable chips for what is on, and the one press handler. What he chooses is kept
   // on this phone (not the search words); a phone that keeps nothing starts as normal each time.
   const TL = window.TILES;
   const tileStore = (k, st) => { try { if (!st) return localStorage.getItem(k); localStorage.setItem(k, JSON.stringify(st)); } catch (_) { } return null; };
-  // whether this database holds a lead's source and signs (081). Once it has said yes that is remembered here, so New lead asks for them with no signal
+  // whether this database holds a lead's source and signs (099). Once it has said yes that is remembered here, so New lead asks for them with no signal
   let LEAD_TELLS = tileStore('mreLeadTells') === 'true';
   const leadTellsOn = () => { if (!LEAD_TELLS) { LEAD_TELLS = true; tileStore('mreLeadTells', true); } };
   const tfOn = (st, k, v) => Array.isArray(st[k]) ? (v ? st[k].includes(v) : !st[k].length) : st[k] === v;
@@ -12595,7 +12595,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // "Suggest sources": leads with a note and no source yet. Nothing is ticked until he ticks it, and nothing is saved until Save
   function leadSuggestHTML(all) {
-    const l = TL.toSuggest(all).filter(x => 'source' in x); if (!l.length) return '';   // a database without 081 gives no source to fill
+    const l = TL.toSuggest(all).filter(x => 'source' in x); if (!l.length) return '';   // a database without 099gives no source to fill
     return `<details class="card tight lt-sug" id="ldSug"><summary>Suggest sources <span class="small">${l.length} lead${l.length === 1 ? ' has' : 's have'} a note but no source</span></summary>
       <p class="small">Your note stays as it is. Tick the ones that are right, change any that aren't, then Save.</p>
       <label class="lt-tickall"><input type="checkbox" data-nodirty id="ldSugAll"> Tick all</label>
@@ -12710,7 +12710,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     header('New lead', '', 0); actions(false);
     let chosen = null, shot = null, fromCap = null;
     const from = CAP_OPEN; CAP_OPEN = null;   // 060: a kept capture the database refused, put back here to fix ("Open it")
-    // 081 (Tim, 22 December 2026): the photo first, then what he starts from (a person, a property or only a description), where it came
+    // 099 (Tim, 22 December 2026): the photo first, then what he starts from (a person, a property or only a description), where it came
     // from and what tipped him off. A place is always a seller's; Selling or Buying is asked only of a person
     let start = 'property', src = '', signs = [];
     const chips = (attr, list, name) => `<div class="lt-scroll" role="group" aria-label="${esc(name)}">${list.map(([k, t]) => `<button class="chip lt-chip" type="button" ${attr}="${k}" aria-pressed="false">${esc(t)}</button>`).join('')}</div>`;
@@ -12801,7 +12801,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const it = from.shot ? RQ.items.get(from.shot) : null;
       if (it && it.blob) { try { setShot(new File([it.blob], it.name || 'screenshot', { type: it.mime })); } catch (_) { } }
     } else setStart('property');
-    // a database without 081 has nowhere to keep a source or signs, so they are not asked for; until it has said yes once on this phone, it is asked
+    // a database without 099has nowhere to keep a source or signs, so they are not asked for; until it has said yes once on this phone, it is asked
     const askTells = async () => { if (LEAD_TELLS || OFF.on || navigator.onLine === false) return; try { const { data, error } = await sb.rpc('agent_tags'); if (!error && Array.isArray(data)) { leadTellsOn(); if ($('#ldSrcRow')) forKind(); } } catch (_) { } };
     askTells(); window.addEventListener('online', () => { if ($('#ldSrcRow')) askTells(); });
     (async () => {
@@ -12816,7 +12816,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const p = { kind: k, notes: $('#ldNotes').value.trim(), link: $('#ldLink').value.trim(), came_from: $('#ldFrom').value.trim(), told_by: $('#ldTold').value.trim(),
         name: $('#ldName').value.trim(), email: $('#ldEmail').value.trim(), phone: $('#ldPhone').value.trim(), social: $('#ldSocial').value.trim(), social_label: $('#ldSocialL').value.trim() };
       const got = ($('input[name="ldGot"]:checked') || {}).value || 'given'; p.email_got = p.phone_got = p.social_got = got; if (got === 'found') p.email_where = p.phone_where = p.social_where = $('#ldWhere').value.trim();
-      if (src) p.source = src; if (k === 'seller' && signs.length) p.signs = signs.slice();   // 081
+      if (src) p.source = src; if (k === 'seller' && signs.length) p.signs = signs.slice();   // 099
       if (k === 'seller' && chosen && start !== 'description') p.property_id = chosen;
       else if (k === 'seller' && start !== 'description' && looksLikeAddress(v)) { const st = pick.state(), blk = forceDiff && !st.exact ? null : addrPickerBlock(st); if (blk) return atBtn(b, blk, 'err'); p.address = v; if (st.differ || forceDiff) p.different = true; }
       else p.place = v;
@@ -12828,7 +12828,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (lost && !told) return atBtn(b, `Not saved. ${lost} Choose another photo, or type a line about it.`, 'err');
       const lostSay = lost ? `The photo was not kept. ${lost}` : '';
       if (k === 'buyer' && pic && ![p.name, p.email, p.phone, p.social].some(Boolean)) return atBtn(b, 'Add their name, so the photo can be filed with them, or take the photo off.', 'err');
-      // 081: a photo is enough to start with (Tim: "The image often forms the most identifiable part of the profile until I explore more")
+      // 099: a photo is enough to start with (Tim: "The image often forms the most identifiable part of the profile until I explore more")
       if (k === 'seller' && pic && !told) p.place = `Photo taken ${new Date().toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', timeZone: 'Pacific/Auckland' })}`;
       // 060: a fresh key made on this phone for every Save: sent again (after a lost reply, or kept and sent later) it is the same lead
       // (after the review) a capture back from the phone ("Open it") keeps ITS key: if its first send had in fact saved (an answer that
@@ -12863,7 +12863,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         b.closest('.toolbar').after(box); clearForm(); $('#ldPlace').focus(); return;
       }
       if (pic && okId(r.property_id)) rqAdd([pic], { pid: r.property_id, kind: leadShotKind(pic) });   // the one store, on the lead's property; it uploads by itself
-      else if (pic && k === 'buyer' && r.person && okId(r.person.contact_id)) rqAdd([pic], { cid: r.person.contact_id, kind: leadShotKind(pic) });   // 081: a buyer's goes with the person
+      else if (pic && k === 'buyer' && r.person && okId(r.person.contact_id)) rqAdd([pic], { cid: r.person.contact_id, kind: leadShotKind(pic) });   // 099: a buyer's goes with the person
       const kept = r.person && r.person.kept_found, again = !!r.already_saved;
       JDIRTY = false; setAddr('leads/' + r.id, 'replace'); viewLead(r.id).then(() => { if (!$('#ldPage')) return;
         if (lost) $('#ldPage .ld-sub').insertAdjacentHTML('afterend', `<div class="card warnc tight" id="ldPhotoLost" role="status"><p class="small" style="margin:0">Lead saved. ${esc(lostSay)} You can add another here.</p></div>`);
@@ -12872,9 +12872,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         else if (r.person && r.person.doubt_contact) toast('Saved. They may be someone you already had: answer "Same person?" on this lead.'); });
     });
     $('#ldRefDiff').addEventListener('click', () => { forceDiff = true; refRow.style.display = 'none'; $('#ldSave').click(); });
-    capPaint(); top(); if (window.matchMedia('(min-width: 900px)').matches) $('#ldPlace').focus();   // 081: on a phone the photo comes first, so the keyboard waits
+    capPaint(); top(); if (window.matchMedia('(min-width: 900px)').matches) $('#ldPlace').focus();   // 099: on a phone the photo comes first, so the keyboard waits
   }
-  // 081: what a picture on a new lead is filed as: a phone's screenshot is a PNG (or says so in its name), anything else is a photo
+  // 099: what a picture on a new lead is filed as: a phone's screenshot is a PNG (or says so in its name), anything else is a photo
   const leadShotKind = f => /png|webp/i.test((f && f.type) || '') || /screen ?shot/i.test((f && f.name) || '') ? LEAD_SHOT : 'Photo';
 
   /* ───────── 060: quick captures kept on this phone (Tim, 7 December 2026: "Yes. Save offline") ─────────
@@ -12910,7 +12910,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return [...CAP.mem.values()].filter(c => c.by && c.by === capMe()).sort((a, b) => a.at < b.at ? -1 : 1);
   }
   async function capKeep(p, shot, place, start) {
-    const c = { key: p.client_key, by: capMe(), at: new Date().toISOString(), p: JSON.parse(JSON.stringify(p)), place: String(place || '').trim(), start: start || '', state: 'waiting', reason: '', match: '', shot: null };   // 081: start, for the form if it comes back
+    const c = { key: p.client_key, by: capMe(), at: new Date().toISOString(), p: JSON.parse(JSON.stringify(p)), place: String(place || '').trim(), start: start || '', state: 'waiting', reason: '', match: '', shot: null };   // 099: start, for the form if it comes back
     if (shot) { const r = await rqAdd([shot], { pid: null, kind: leadShotKind(shot), hold: 'cap:' + c.key }); c.shot = (r.keys || [])[0] || null; }
     // (after the review) the browser is asked to keep this site's storage, so kept captures are less likely to be cleared when the phone
     // runs short of space (as the upload queue asks when a file is added)
@@ -12950,7 +12950,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       c.state = 'file'; c.lead = d.id; c.pid = d.property_id; c.reason = ''; await capPut(c);
     } else {
       if (held && okId(d.property_id)) { await rqRehome(it, d.property_id); rqPaint(); rqPump(); }   // to the lead's property; it uploads by itself
-      else if (held && d.person && okId(d.person.contact_id)) { await rqRehome(it, null, d.person.contact_id); rqPaint(); rqPump(); }   // 081: a buyer's goes with the person
+      else if (held && d.person && okId(d.person.contact_id)) { await rqRehome(it, null, d.person.contact_id); rqPaint(); rqPump(); }   // 099: a buyer's goes with the person
       else if (held) { RQ.items.delete(it.key); try { await rqDel(it.key); } catch (_) { } }      // a buyer with no name has nobody to hold it (the form asks for a name first)
       await capDel(c.key);
     }
@@ -12968,7 +12968,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     box.insertAdjacentHTML('beforeend', `<p>Saved to Leads: ${plink('leads/' + leadId, `<span translate="no">${esc(c.place || (c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Place not noted'))}</span>`)}</p>`);
   }
   // a capture saved while the Leads list is on screen: the list is read again
-  function capSavedOne() { clearTimeout(capSavedOne.t); capSavedOne.t = setTimeout(() => { if (CUR === 'leads' && $('#ldList') && !OFF.on) viewLeads(LEADS && LEADS.q); }, 400); }   // 081: a search being typed stays
+  function capSavedOne() { clearTimeout(capSavedOne.t); capSavedOne.t = setTimeout(() => { if (CUR === 'leads' && $('#ldList') && !OFF.on) viewLeads(LEADS && LEADS.q); }, 400); }   // 099: a search being typed stays
   // every kept capture waiting, one at a time; a second call while one runs makes it go round again
   async function capSendAll() {
     if (!IS_AGENT || OFF.on) return;
@@ -13003,7 +13003,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (n) parts.push(CAP.running && !off ? `Saving ${n} kept ${w1 ? 'capture' : 'captures'}...` : `${n} ${w1 ? 'capture' : 'captures'} kept on this phone. ${w1 ? 'It saves' : 'They save'} when the signal returns.`);
       if (tap.length) parts.push(`${tap.length} ${tap.length === 1 ? 'needs' : 'need'} your tap.`);
       if (bad.length) parts.push(`${bad.length} didn't save.`);
-      const said = c => (RQ.items.get(c.shot) || {}).kind === 'Photo' ? 'photo' : 'screenshot';   // 081: a quick capture carries either
+      const said = c => (RQ.items.get(c.shot) || {}).kind === 'Photo' ? 'photo' : 'screenshot';   // 099: a quick capture carries either
       if (file.length) parts.push(`${file.length} saved, with a ${file.every(c => said(c) === 'photo') ? 'photo' : 'screenshot'} to add on the file.`);
       if (CAP.noStore && L.length) parts.push('This browser can\'t keep them if the page closes, so keep it open until they are saved.');
       const pic = c => { const it = c.shot ? RQ.items.get(c.shot) : null; if (!it || !it.blob) return ''; let u = CAP.urls.get(c.shot); if (!u) { try { u = URL.createObjectURL(it.blob); CAP.urls.set(c.shot, u); } catch (_) { return ''; } } return `<img class="cap-shot" alt="Your ${said(c)}" src="${esc(u)}">`; };
@@ -13138,7 +13138,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // kept on their page (people/<id>), with Undo. Lead or contact still changes only by "I've connected". o: { lead, leadId } on a lead's
   // page (the found email hint), { page } on people/<id>
   const PP_PEN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
-  const PP_HOW = TL.SOURCES;   // 081: the one source list, for a lead's source and how he met someone
+  const PP_HOW = TL.SOURCES;   // 099: the one source list, for a lead's source and how he met someone
   const PP_YES = [['opted_in', 'Yes'], ['opted_out', 'No'], ['unknown', 'Not asked']];
   const ppPen = (key, what, ctl) => `<button class="pp-pen" type="button" data-pen="${esc(key)}" aria-label="${esc('Change ' + what)}" aria-expanded="false" aria-controls="${ctl || 'ppEd'}">${PP_PEN}</button>`;
   const ppConsentTxt = c => c.marketing_consent === 'opted_in' || c.marketing_consent === 'opted_out'
@@ -13557,9 +13557,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       + (s.dismissed_at ? f('This goal', esc('Gone since ' + rsDay(s.dismissed_at) + '. Their link still opens the report; nothing is made again.'), true) : '')
       + '</div>' + pick;
   }
-  // 081 (storyboard screen 5): what this lead starts from, where it came from and what tipped him off, and the two things still to find. A
+  // 099 (storyboard screen 5): what this lead starts from, where it came from and what tipped him off, and the two things still to find. A
   // tap on a chip saves it at once. What it starts from is read, never stored: add the owner and it is a person, find the address and it is
-  // a property. A database without 081 (no signs in the answer) shows the page as it was
+  // a property. A database without 099(no signs in the answer) shows the page as it was
   const leadKindOf = (d, c) => TL.startOf({ contact_id: c && c.id, address: (d.property || {}).address, property_id: (d.property || {}).id, profile_only: (d.property || {}).profile_only });
   function leadAboutHTML(d, c, pFile) {
     if (!('signs' in d)) return '';
@@ -13734,7 +13734,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div id="ldTouches">${(d.touches || []).length || apVis.length ? `<h2>Touches${apVis.length ? ' and appraisal visits' : ''}</h2>${leadTouchesHTML(d.touches || [], apVis, { who: true })}` : '<p class="small ld-line"><strong>Touches:</strong> none yet</p>'}
         ${(d.steps || []).some(s => s.done_at) ? `<details class="pf-edit"><summary>Steps done</summary><ul class="needs">${d.steps.filter(s => s.done_at).map(s => `<li><div class="what"><strong>${esc(s.title)}</strong><span class="small">Done ${esc(shortDay(s.done_at))}</span></div></li>`).join('')}</ul></details>` : ''}</div>`; }
     const redraw = m => viewLead(id, m || true).then(() => { if (typeof m === 'string' && $('#ldPage')) toast(m); });
-    leadAboutWire(d);   // 081
+    leadAboutWire(d);   // 099
     // the next step, a touch in one tap, connect, LockedOn, close and reopen
     // 069: Tim's tick on Relab's finds (once): a home, or None of these
     $$('[data-rstick]').forEach(b => b.addEventListener('click', async () => { const none = b.dataset.rsc === '-1';
@@ -13860,8 +13860,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-startlead]').forEach(b => b.addEventListener('click', async () => { const r = await leadCall(b, 'agent_lead_create', { p: { kind: 'seller', contact_id: c.id, property_id: b.dataset.startlead } });
       if (r && okId(r.id)) { toast('Lead started.'); portalNav('leads/' + r.id); } }));
   }
-  // 081 (storyboard screen 3c): their tags, and the homes they enquired about, came to an open home of or viewed. Every change is kept on
-  // their page with Undo, as the rest of their record is. A database without 081 gives no tags, and the card is not drawn
+  // 099 (storyboard screen 3c): their tags, and the homes they enquired about, came to an open home of or viewed. Every change is kept on
+  // their page with Undo, as the rest of their record is. A database without 099gives no tags, and the card is not drawn
   const PP_X = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg>';
   function personTagsHTML(c) {
     if (!Array.isArray(c.tags)) return '';
@@ -13928,7 +13928,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 070: their visits to appraisals Tim sent them, by their email addresses, shown among the touches (never a touch)
     c.apVisits = await apVisitsFor({ emails: (c.methods || []).filter(m => m.kind === 'email').map(m => m.value) });
     if (CUR !== 'people/' + cid) return;   // the store's list is drawn with its own view below, and wired with it after
-    const pview = Object.assign({ cid, cids: [cid] }, Array.isArray(c.tags) ? { me: { id: cid, card_doc_id: c.card_doc_id || null } } : {});   // 081: me, for "Use as their picture"
+    const pview = Object.assign({ cid, cids: [cid] }, Array.isArray(c.tags) ? { me: { id: cid, card_doc_id: c.card_doc_id || null } } : {});   // 099: me, for "Use as their picture"
     // 061: their goals (each its own lead), open first; "Still a lead. 3 goals open." when there are several, a link when there is one
     const goals = c.goals || [], openG = goals.filter(g => g.status === 'open' && !g.became_file_at);
     const banner = c.relationship !== 'lead' ? '' : !('goals' in c) ? `Still a lead. ${(c.leads || []).length ? plink('leads/' + c.leads[0].id, 'Open their lead') : ''}`
@@ -13948,7 +13948,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const redrawP = m => viewPerson(cid, m || true).then(() => { if (typeof m === 'string' && $('#ppPage')) toast(m); });
     profPersonWire(c, redrawP);
     personGoalsWire(c, redrawP);
-    personTagsWire(c, redrawP);   // 081
+    personTagsWire(c, redrawP);   // 099
     repoWire('c:' + cid, pdocs, pview);   // 063
     tlPersonStage(c);   // 073: the stage of the home they are selling (read, never waited on)
     arMount();   // 086: their area reports

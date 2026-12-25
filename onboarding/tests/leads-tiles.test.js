@@ -1,4 +1,4 @@
-// 081, part 1 (Tim, 22 December 2026: "Storyboard nailed it"): the Leads page as picture tiles, against the mock database with the invented
+// 099, part 1 (Tim, 22 December 2026: "Storyboard nailed it"): the Leads page as picture tiles, against the mock database with the invented
 // world in tiles-help.js. One tile a person ("+ 1 more"), a tile for a place with no owner and for a description; kind, source, name, one line;
 // the picture (picked for the lead, picked for the person, newest) and the camera square; search, the source row and its counts, Selling and
 // Buying, every filter in the panel, "2 of 7 match" and Clear all, the removable chips; Arrange by and the tile's line; Closed and "Now a
@@ -85,7 +85,7 @@ const errs = [], out = {};
   const d = await T.db(); ok(d.leads.find(l => l.id === 'L8').source === 'other' && d.leads.find(l => l.id === 'L8').came_from === 'Trade Me' && !d.leads.find(l => l.id === 'L7').source && /1 lead has a note/.test(await T.txt('#ldSug summary')), 'only the ticked one is saved, its note stays, and the card counts what is left');
   await T.ctx.close();
 
-  // ── an older database: agent_leads as before 081 (no sources, no words to search) still shows its leads ──
+  // ── an older database: agent_leads as before 099 (no sources, no words to search) still shows its leads ──
   const O = await H.open(b, { width: 390, scheme: 'dark', errs, seed: () => { const s = H.seed(); s.leads.forEach(l => { delete l.source; delete l.signs; }); return s; } });
   await O.p.evaluate(() => { window.__old = 1; }); await O.ctx.addInitScript(() => { const t = setInterval(() => { if (!window.supabase || window.supabase.__w) return; const c0 = window.supabase.createClient; window.supabase.__w = 1; clearInterval(t);
     window.supabase.createClient = (...a) => { const c = c0(...a), r0 = c.rpc.bind(c); c.rpc = async (n, x) => { const r = await r0(n, x); if (n === 'agent_leads' && Array.isArray(r.data)) r.data = r.data.map(l => { const o = Object.assign({}, l); ['source', 'signs', 'last_touch', 'tasks_open', 'tasks_overdue', 'task_ids', 'task_late_ids', 'tags', 'interests', 'person_card_doc_id', 'find'].forEach(k => delete o[k]); return o; }); return r; }; return c; }; }, 1); });

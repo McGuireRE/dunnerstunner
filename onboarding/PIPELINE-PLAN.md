@@ -27,7 +27,7 @@ numbers are provisional until go-live.
 - Every change to a person is logged in `crm_contact_changes`, with Undo (072's rule).
 - The free note `came_from` stays beside the source. Sales report leads are still recognised by `came_from`.
 
-### Database: `081_leads_cards.sql` (additive; NOT applied)
+### Database: `099_leads_cards.sql` (additive; NOT applied)
 Goes on last: after 085, 086, 089, 091, 092, 083, 095, 096, 097 and 082 (photos). It carries tags, interests, pictures, sources and signs through
 both roads to a join: "Same person" (083) and the check for doubles (097).
 Read each live function body first (`pg_get_functiondef`, read only) and replace from it, changing only what is needed.
@@ -89,7 +89,7 @@ style of `contact-profiles-rollback.js`, and a practice block for live (`leads-c
 ## Part A2: map, suburbs, What's nearby, LockedOn
 
 Tim's go-ahead: his tap, 9:56am NZDT 25 Dec 2026, "Yes, build all three parts". A build only.
-Goes live after part A1. Migration `082_pipeline_map.sql` (a holding number, and taken now by `082_photos.sql`: choose the next free one; needs 081).
+Goes live after part A1. Migration `082_pipeline_map.sql` (a holding number, and taken now by `082_photos.sql`: choose the next free one; needs 099).
 
 ### Rules that hold
 - Buyer-safe is on every time the map opens, and after the app was in the background. While it is on, the page shows, and the page's own

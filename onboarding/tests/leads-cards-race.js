@@ -1,4 +1,4 @@
-// Race test for migration 081 (Leads and People as picture tiles), on a LOCAL PostgreSQL stand-in only (never the live project). Two real
+// Race test for migration 099 (Leads and People as picture tiles), on a LOCAL PostgreSQL stand-in only (never the live project). Two real
 // sessions at the same moment; the first of each pair pauses 0.8 s with its work done but not kept, the second starts 0.3 s in.
 //   tag       the same new tag typed two ways on two people: the second waits its turn (tries again), and there is one tag on both.
 //   place     the same new address under Interested in for two people: the second waits on the address, and there is one place.
@@ -12,7 +12,7 @@
 //             answered against a lead's for the same two people, each way round.
 //   file      "Same person" on a name on an agreement (its save writes the property file's row too) against a save of that file's row, each
 //             way round: the save holds its row, then takes the person (person_link_pp). Both land, no deadlock. Run a third time with a copy of
-//             agent_person_link_resolve that takes both people before the row, as 081 first had it ("early", without person_join_take): that
+//             agent_person_link_resolve that takes both people before the row, as 099 first had it ("early", without person_join_take): that
 //             one must deadlock, or the case proves nothing.
 //   kept      "Same person" against a save of the kept person's OWN row on the same file, which gives them their first name (they had none on
 //             record): the person, then their link to the place. For a question about a file's row, an agreement's and a lead.
@@ -32,8 +32,8 @@
 //             next look joins them with it; joined first, the tag is refused, and the question is answered or has nothing left to check.
 //   busy      a person held 3.5 s (longer than the tries): "Busy, try again", with no tag, no place and nothing kept; "Same person" the same, with
 //             the question still there, and the same tap works afterwards.
-// Makes a scratch database from the stand-in (SR_TEMPLATE, default lc_tpl: everything that goes on before 081, made by
-// tests/leads-cards-build.sh), applies 081, then invented rows. Nothing is emailed or texted.
+// Makes a scratch database from the stand-in (SR_TEMPLATE, default lc_tpl: everything that goes on before 099, made by
+// tests/leads-cards-build.sh), applies 099, then invented rows. Nothing is emailed or texted.
 // Run (about three minutes): TZ=Pacific/Auckland node onboarding/tests/leads-cards-race.js   (SR_PREFIX goes in front of the scratch
 // database's name; SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js).
 // Named .js, not .test.js, so run-all.js doesn't run it (it needs PostgreSQL).
@@ -53,7 +53,7 @@ const fine = (rs, what) => ok(rs.every(r => r.c === 0), what + ': ' + rs.map(r =
   execFileSync(C0, [...CA, '-T', T, DB], { cwd: '/tmp' });
   try {
     const sqlOf = f => fs.readFileSync(path.join(__dirname, '..', 'migrations', f), 'utf8');
-    const m = await psql(sqlOf('081_leads_cards.sql')); if (m.c) throw new Error('081 did not apply: ' + m.e);
+    const m = await psql(sqlOf('099_leads_cards.sql')); if (m.c) throw new Error('099 did not apply: ' + m.e);
     const person = n => one(`insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, relationship) values ('person', '${n}', 'lead', 'unknown', 'lead') returning id`);
     const a = await person('Ada Rbrace'), b = await person('Ben Rbrace');
     fine(await race(`select public.agent_person_tag('${a}', 'Rb Choir');`, `select public.agent_person_tag('${b}', 'rb  choir');`), 'tag');
@@ -135,7 +135,7 @@ const fine = (rs, what) => ok(rs.every(r => r.c === 0), what + ': ' + rs.map(r =
     const named = ([n, flip]) => n + (flip ? ', the question first' : ', the save first');
     for (const c of cases) { const x = await c[2](); ok(!x.m.bad.length && x.said === x.want, `${named(c)}: ${x.said}, not ${x.want}; ${x.m.bad.join(' | ')}`); } out.cases = cases.length;
     // what else the join writes or points at: held elsewhere first, by a save that then wants a row the join has
-    const mig = sqlOf('081_leads_cards.sql'), takeSql = mig.match(/create function public\.person_join_take[\s\S]*?\nend \$\$;/)[0].replace('create function', 'create or replace function');
+    const mig = sqlOf('099_leads_cards.sql'), takeSql = mig.match(/create function public\.person_join_take[\s\S]*?\nend \$\$;/)[0].replace('create function', 'create or replace function');
     const goalOf = async t => { const k = await person('Kay Rbg' + t), z = await person('Zed Rbg' + t), em = `rb-goal-${t}@example.com`; await one(`insert into public.crm_contact_methods (contact_id, kind, value, source) values ('${k}', 'email', '${em}', 'tim') returning id`);
       const g = await one(`begin; ${AGENT} select public.agent_lead_create('{"kind":"buyer","place":"Rb ${t}","contact_id":"${z}"}')->>'id'; commit;`); await one(`begin; ${AGENT} select public.agent_lead_people_add('${g}', '{"name":"Dot Rbg${t}","part":"co_buyer","email":"${em}"}'); commit;`);
       const [l, d] = (await one(`select x.id || ' ' || x.contact_id from public.person_links x join public.lead_people p on p.id = x.source_id where x.source = 'lead_person' and p.lead_id = '${g}' and x.doubt_contact_id = '${k}'`)).split(' ');
@@ -165,7 +165,7 @@ const fine = (rs, what) => ok(rs.every(r => r.c === 0), what + ': ' + rs.map(r =
     await back(without.replace(row, () => lock + row), 'the early copy'); const old = await fileRace('h', false), od = old.swallowed || old.rs.some(r => /deadlock detected/.test(r.e)); out.fileEarlyLock = od ? 'deadlock, as it should' : 'no deadlock'; ok(od, 'file, with the people taken first: no deadlock, so this case shows nothing');
     await back(without, 'the copy without'); const CONTROL = ['kept property_people, the save first', 'kept property_people, the question first'].concat(KINDS.concat('prelisting', 'ql_listing').map(k => `own ${k}, the save first`), KINDS.map(k => `number, their page, ${k}, the question first`)); out.without = {};
     for (const n of CONTROL) { const x = await cases.find(c => named(c) === n)[2](), d = broke(x.m.bad.join()); ok(d, `${n}, without person_join_take: both landed, so this case shows nothing: ${x.m.bad.join(' | ')}`); out.without[d || 'nothing'] = (out.without[d || 'nothing'] || 0) + 1; }
-    await back(now, "081's own join");
+    await back(now, "099's own join");
     // then person_join_take without the lines each "beside" case needs
     const cut = (...res) => { let q = takeSql; for (const [re, to] of res) { if (!re.test(q)) throw new Error('person_join_take is not as this test reads it: ' + re); q = q.replace(re, () => to || ''); } return q; };
     const CUT = { 'someone else on the file': [[/ *perform 1 from public\.crm_contacts where id = any \(them\)[^\n]*\n/]], 'their link to the place': [[/ *perform 1 from public\.crm_property_links where contact_id = any \(them\)[^\n]*\n/]],
@@ -173,7 +173,7 @@ const fine = (rs, what) => ok(rs.every(r => r.c === 0), what + ': ' + rs.map(r =
       'an area report of theirs': [[/ *perform 1 from public\.area_reports where[^\n]*\n/]],
       'the picture': [[/ *perform 1 from public\.property_documents d where d\.id = \(select[^\n]*\n/]], 'their row on another file': [[/pps := array\(select x\.source_id[^\n]*\n/, "pps := case when l.source = 'property_people' then array[l.source_id] else '{}' end;\n"]] }; out.cut = {};
     for (const n of Object.keys(CUT)) { await back(cut(...CUT[n]), 'the copy without ' + n); const x = await beside(n, false), d = broke(x.m.bad.join()); ok(d, `beside, ${n}, not taken: both landed, so this case shows nothing: ${x.m.bad.join(' | ')}`); out.cut[n] = d; }
-    await back(takeSql, "081's own person_join_take");
+    await back(takeSql, "099's own person_join_take");
     // the second road to a join
     out.doubles = {}; for (const [n, other] of [['a tag', w => `select public.agent_person_tag('${w.d}', 'Rb Doubles');`], ['"Same person"', w => J(w.l)]]) for (const flip of [false, true]) {
       const w = await world('property_people'), home = await one(`insert into public.properties (address) values ('92${10 + nth} Rbrace Street, Rbvale') returning id`), int = (c, on) => one(`begin; ${AGENT} select public.agent_person_interest('${c}', '{"how":"viewing","on":"${on}","property_id":"${home}"}'); commit;`); await int(w.k, '2026-11-01'); await int(w.d, '2026-12-02');

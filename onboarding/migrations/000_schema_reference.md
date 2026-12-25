@@ -1872,12 +1872,12 @@ The job is in the private repository McGuireRE/dunnerstunner-copy; this is the p
 - Cron `portal-copy-watch` (:07 and :37) calls `portal-copy` only when an email is due; its secret is `app_secrets.portal_copy_cron`.
 Tests: tests/portal-copy-rollback.js/.sql (builds portal-copy-practice.sql), tests/portal-copy-fn.test.js, tests/portal-copy.test.js.
 
-## 081_leads_cards.sql (Leads and People as picture tiles, part A1, 25 December 2026; written and tested on a local stand-in with every job that goes live before it, NOT applied)
+## 099_leads_cards.sql (Leads and People as picture tiles, part A1, 25 December 2026; written and tested on a local stand-in with every job that goes live before it, NOT applied)
 GOES ON AFTER 083 AND 097, though its number sorts before theirs. The go-live order is 085, 086, 089, 091, 092, 083, 095, 096, 097, 082 (photos), then
-081 (numbers are settled at go-live). Its `agent_person_link_resolve` is 083's text (body md5 `501e2fee05ad478c982b1d7bc99fd665`) with two lines
-marked 081, and its three joins of doubles are 097's (`agent_person_double_join` `06f44a8468555540368ac159210fdee7`, `agent_home_double_join`
+099 (numbers are settled at go-live). Its `agent_person_link_resolve` is 083's text (body md5 `501e2fee05ad478c982b1d7bc99fd665`) with two lines
+marked 099, and its three joins of doubles are 097's (`agent_person_double_join` `06f44a8468555540368ac159210fdee7`, `agent_home_double_join`
 `dc94219d4841d5512f27982ec17e6874`, `agent_goal_double_join` `7b5664891f554a8f5b9885aadea9adb4`) with two lines each. It stops by itself, in words,
-when 083 or 097 is not there or one of the four has changed since. None of those jobs replaces another function of 081's. Tim approved the
+when 083 or 097 is not there or one of the four has changed since. None of those jobs replaces another function of 099's. Tim approved the
 storyboard 22 December 2026. Refuses to run if
 anyone's `how_met` is `letter`.
 - `crm_sources()` is the one source list (spotted, letter, door_knocking, event, community_group, referral, relationship, online,
@@ -1912,12 +1912,12 @@ anyone's `how_met` is `letter`.
   with, and what goes with the duplicate; and `person_find`'s lock for their emails. If any is held elsewhere it lets go of all of it and tries
   again, about 2 s, then "Busy, try again" with nothing kept. (3) The join: every lock it asks for is one it holds already, 083's own takes
   (the questions, `contact_take` on both) included. Those are left in on purpose: they protect the no by themselves if (2) is ever changed.
-  Anything new the join writes must be taken in (2) too. With 081 on, some of what 083's section lists as left is closed: a save that has written
+  Anything new the join writes must be taken in (2) too. With 099 on, some of what 083's section lists as left is closed: a save that has written
   a question naming the newer record is waited for, a file save of both people can't deadlock with a join, and answers to Questions before
-  we meet sent during a join wait for it. 083's undo steps are for before 081 goes on: after it they would take 081's two lines out of the
-  join as well (097's undo can go on after 081: tried, and 081's join is left as it is). `lead_person_join` is 097's, not touched by 081; its last part,
+  we meet sent during a join wait for it. 083's undo steps are for before 099 goes on: after it they would take 099's two lines out of the
+  join as well (097's undo can go on after 099: tried, and 099's join is left as it is). `lead_person_join` is 097's, not touched by 099; its last part,
   `person_join_rest`, now moves area reports, so (2) takes those too. Photos are moved only by
-  `lead_person_join` and the check for doubles: on the other kinds of question they stay with the archived record, as before 081, so the kept person's picture is left alone there.
+  `lead_person_join` and the check for doubles: on the other kinds of question they stay with the archived record, as before 099, so the kept person's picture is left alone there.
   A save that waited for a join: most land on the person kept. Some are refused: one made on the newer record's own page (a tag, an interest, a
   number) says "Person not found", as that record is archived. One matched only by a name, or saved against the newer record while the join
   runs, can still land on the archived one, as on live today.
@@ -1926,16 +1926,16 @@ anyone's `how_met` is `letter`.
   Tags came across already. `agent_home_double_join`: someone interested in both homes the same way has one interest on the home kept, with the
   later date. `agent_goal_double_join`: the kept goal's empty source is filled, the signs of both are kept once each, and a source that differs goes in its
   notes as "source: ...", beside the other goal's note. Not said on the page that compares the two: tags, picked picture, source and signs (`double_plan` is
-  097's, unchanged). Removing a file (096) deletes no row 081 adds: an interest in a removed home is hidden until the home is put back.
+  097's, unchanged). Removing a file (096) deletes no row 099 adds: an interest in a removed home is hidden until the home is put back.
 - `crm_contacts.card_doc_id`: the picture picked for them (`agent_person_card`), read through `person_card_doc` only while it is still a
   picture filed with them.
 - `agent_leads()` also gives source, signs, last_touch, tasks_open, tasks_overdue, task_ids, task_late_ids, tags, interests,
   person_card_doc_id and `find` (lower-case search text; numbers as digits only). `agent_people_cards()`: everyone not archived and not only
   on removed files, leads included. `agent_people()` is as it was.
 - `crm_contact_changes.what` gains tag_add, tag_remove, interest_add, interest_remove, picture, each with Undo.
-Tests: tests/leads-cards-build.sh makes the local copies (every job before 081, in go-live order). tests/leads-cards-rollback.js/.sql (the live
+Tests: tests/leads-cards-build.sh makes the local copies (every job before 099, in go-live order). tests/leads-cards-rollback.js/.sql (the live
 practice run reads tests/leads-cards-practice.sql, built from it), tests/leads-cards-race.js (both roads to a join),
-tests/leads-cards-same-person.js (083's own tests again with 095 to 097, 082 and 081 on top, and what may differ).
+tests/leads-cards-same-person.js (083's own tests again with 095 to 097, 082 and 099 on top, and what may differ).
 
 ## 082 Photos on the appraisal (the photos bundle, December 2026; tested on a local PostgreSQL stand-in, NOT yet on the live project. The migration goes in before the page that uses it)
 One migration for the bundle, in sections; each part adds its own here. It gives up after 5 seconds if it can't have its locks (`lock_timeout`).
@@ -2012,7 +2012,7 @@ saying Yes. No table, trigger or policy changes, and nothing stored changes when
   and nothing kept. The records are taken before the newer one's answer is read, so a No being saved at that moment is waited for. The questions
   come after everything in the function that can wait, so holding them can't make a deadlock.
   Left: a question written by a save that is still running when a join ends can name the archived record. A file save of both people at the same
-  moment as a join can still deadlock, as before 083 (081 closes that). A split question is deleted, as before 083, when
+  moment as a join can still deadlock, as before 083 (099 closes that). A split question is deleted, as before 083, when
   both people are on one goal and the kept one was added to it (`lead_person_join`). A join that waits holds up other joins, never anything else. And a chain is only followed through
   a record the join archives: when the middle one stays, a later no reaches that one, not the first. A question keeps its old sentence, which can
   name the archived record by name.

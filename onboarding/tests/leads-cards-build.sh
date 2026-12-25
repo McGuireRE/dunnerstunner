@@ -1,11 +1,11 @@
 #!/bin/bash
-# Makes the local copies the database tests of 081 run on (a LOCAL PostgreSQL only, never the live project): the people and leads side with the
-# appraisal and sales side beside it, and every job that goes live before 081 put on in the order it goes live:
+# Makes the local copies the database tests of 099 run on (a LOCAL PostgreSQL only, never the live project): the people and leads side with the
+# appraisal and sales side beside it, and every job that goes live before 099 put on in the order it goes live:
 #   085 buyer development, 086 area reports, 089 pale dots, 091 adverts, 092 appraisal sharing, 083 "Same person", 095 data care, 096 removing a
-#   file, 097 the check for doubles, 082 photos. (090, the sale wording, is live already.) Then 081, which the tests put on themselves.
+#   file, 097 the check for doubles, 082 photos. (090, the sale wording, is live already.) Then 099, which the tests put on themselves.
 # Two databases, dropped and made again each time (LC_PREFIX goes in front of their names):
 #   lc_pre   to 092, without 083: what tests/leads-cards-same-person.js starts from
-#   lc_tpl   all of them but 081: what tests/leads-cards-rollback.js and leads-cards-race.js run on
+#   lc_tpl   all of them but 099: what tests/leads-cards-rollback.js and leads-cards-race.js run on
 # The two sides are joined by copying the tables, columns and functions the people side lacks from the appraisal chain (schema only; no row).
 # Run from anywhere, as a user who may "sudo -u postgres":  bash onboarding/tests/leads-cards-build.sh        (about 15 seconds)
 set -u

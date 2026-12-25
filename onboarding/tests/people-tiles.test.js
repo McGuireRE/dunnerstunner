@@ -1,4 +1,4 @@
-// 081, part 1 (Tim, 22 December 2026): the People page as picture tiles, against the mock database with the invented world in tiles-help.js.
+// 099, part 1 (Tim, 22 December 2026): the People page as picture tiles, against the mock database with the invented world in tiles-help.js.
 // One tile a person (on two files, still one), a name on a file with no person record, the picture order and initials, the Everyone, Leads,
 // Contacts and Clients chips, search, every filter in the panel, Arrange by, Clear all, what stays on the phone, the Archived fold, the
 // links on a tile, an older database, no sideways scroll at 390 in light and dark, and more across on a laptop.

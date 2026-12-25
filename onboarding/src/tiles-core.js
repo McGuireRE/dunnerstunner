@@ -1,7 +1,7 @@
-// Leads and People as picture tiles (081; Tim, 22 December 2026: "Storyboard nailed it"): the one source list, the signs, what a search and
+// Leads and People as picture tiles (099; Tim, 22 December 2026: "Storyboard nailed it"): the one source list, the signs, what a search and
 // the filters keep, the order, one tile per person, and the source suggested from a note. Rules only: no page, no database, no storage.
 // Pages: viewLeads, viewLeadNew, viewLead, viewPortalPeople and the person page in app.js. The keys are the database's own
-// (crm_sources, lead_sign_keys in migrations/081_leads_cards.sql).
+// (crm_sources, lead_sign_keys in migrations/099_leads_cards.sql).
 (function () {
   const SOURCES = [['spotted', 'Spotted it'], ['letter', 'Golden Letters'], ['door_knocking', 'Door knocking'], ['event', 'Event'], ['community_group', 'Community group'], ['referral', 'Referral'],
     ['relationship', 'Relationship'], ['online', 'Online'], ['sales_report', 'Sales report'], ['phone', 'Phoned in'], ['open_home', 'Open home'], ['other', 'Other']];
@@ -89,7 +89,7 @@
     if (!addedIn(p.created_at, st, ctx.now) || !anyOf(st.tags, (p.tags || []).map(t => t.name)) || !homeIs(st.home, p.interests)) return false;
     if (st.suburb && !(ctx.suburbs && ctx.suburbs(p).includes(st.suburb))) return false;
     return findIn(ctx.q, p.find || String(p.name || '').toLowerCase()); }
-  // everyone on People, each once: the person records (agent_people_cards, or before 081 the plain list), and the names on property files.
+  // everyone on People, each once: the person records (agent_people_cards, or before 099 the plain list), and the names on property files.
   // files: [{ contact_id, name, pref, role, property_id, address }]. A name with no person record is its own tile, once however many files
   function peopleAll(cards, files) { const by = new Map(), out = cards.map(c => { const p = Object.assign({ tags: [], interests: [], leads: [] }, c, { homes: (c.homes || []).slice(), pref: '' }); by.set(p.id, p); return p; });
     const low = v => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -120,7 +120,7 @@
   // another goal (097), which took its note
   const toSuggest = leads => leads.filter(l => !sourceOf(l) && l.closed_reason !== 'joined' && String(l.came_from || '').trim());
 
-  // a tag as the database keeps it, and as it compares two (crm_tag_clean and crm_tag_fold in 081): nothing unseen, accents one way, any space
+  // a tag as the database keeps it, and as it compares two (crm_tag_clean and crm_tag_fold in 099): nothing unseen, accents one way, any space
   // is one space; then in lower case
   const tagClean = v => String(v || '').replace(/[\u00AD\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g, '').normalize('NFC').replace(/[\s\u0085]+/g, ' ').trim();
   const tagFold = v => tagClean(v).toLowerCase();

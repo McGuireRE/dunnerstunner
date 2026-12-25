@@ -1,5 +1,5 @@
-// 081 (review, 25 December 2026): New lead never drops what he chose or keeps an empty lead.
-//   1. a database without 081 has nowhere to keep a source or signs, so the chips are not shown; with 081 they are, and stay so on that phone.
+// 099 (review, 25 December 2026): New lead never drops what he chose or keeps an empty lead.
+//   1. a database without 099 has nowhere to keep a source or signs, so the chips are not shown; with 099 they are, and stay so on that phone.
 //   2. a photo that can't be read, with nothing else typed, saves nothing and the form stays; with something typed the lead saves and the page
 //      says plainly that the photo was not kept. The same with no signal, and for a buyer.
 //   3. "Same person" on a name on a file carries tags and interests to the person kept (the mock behaves as person_join_carry does).
@@ -12,17 +12,17 @@ const errs = [], out = {};
   const junk = name => ({ name, mimeType: 'image/jpeg', buffer: Buffer.from('this is not a picture at all, only words with a picture\'s name') });
   const shown = p => p.evaluate(() => ['#ldSrcRow', '#ldSignRow'].map(s => { const e = document.querySelector(s); return !!e && !!e.offsetParent; }).join());
 
-  // ── 1. before 081: agent_tags is not there ──
+  // ── 1. before 099: agent_tags is not there ──
   const O = await H.open(b, { width: 390, scheme: 'light', errs }); await O.ctx.addInitScript(() => { window.__sent = []; const t = setInterval(() => { if (!window.supabase || window.supabase.__w) return; const c0 = window.supabase.createClient; window.supabase.__w = 1; clearInterval(t);
     window.supabase.createClient = (...a) => { const c = c0(...a), r0 = c.rpc.bind(c); c.rpc = async (n, x) => { if (/^agent_(tags|people_cards|lead_sources|person_tag|person_interest|person_card)$/.test(n)) return { data: null, error: { code: 'PGRST202', message: 'Could not find the function public.' + n + ' in the schema cache' } };
       if (n === 'agent_lead_create') window.__sent.push(x.p); const r = await r0(n, x); if (n === 'agent_leads' && Array.isArray(r.data)) r.data = r.data.map(l => { const y = Object.assign({}, l); ['source', 'signs', 'last_touch', 'tasks_open', 'tasks_overdue', 'task_ids', 'task_late_ids', 'tags', 'interests', 'person_card_doc_id', 'find'].forEach(k => delete y[k]); return y; });
       if (n === 'agent_lead_get' && r.data && r.data.lead) { r.data = JSON.parse(JSON.stringify(r.data)); delete r.data.lead.source; delete r.data.lead.signs; } return r; }; return c; }; }, 1); });
-  await O.go('leads', 1200); await O.go('leads/new', 1500); ok((await shown(O.p)) === 'false,false', 'before 081: no source or sign chips are shown: ' + await shown(O.p)); ok(!(await O.side()), 'before 081: no sideways scroll');
+  await O.go('leads', 1200); await O.go('leads/new', 1500); ok((await shown(O.p)) === 'false,false', 'before 099: no source or sign chips are shown: ' + await shown(O.p)); ok(!(await O.side()), 'before 099: no sideways scroll');
   await O.p.click('[data-ldfrom="person"]'); ok((await shown(O.p)) === 'false,false', 'nor when starting from a person'); await O.p.click('[data-ldfrom="description"]'); ok((await shown(O.p)) === 'false,false', 'nor from a description');
   await O.p.fill('#ldPlace', 'Beside the invented wharf'); await O.p.fill('#ldNotes', 'Blue door'); await O.p.click('#ldSave'); await O.wait(1500); const sent = await O.p.evaluate(() => window.__sent); let l = (await O.db()).leads.slice(-1)[0];
   ok(sent.length === 1 && !('source' in sent[0]) && !('signs' in sent[0]) && l.place === 'Beside the invented wharf' && l.notes === 'Blue door', 'and a lead still saves, with nothing chosen that is then dropped: ' + JSON.stringify(sent)); await O.ctx.close();
-  // with 081: asked once, then known on that phone, even with no signal
-  const T = await H.open(b, { width: 390, scheme: 'light', errs }), p = T.p; await T.go('leads/new', 1200); ok((await shown(p)) === 'true,true', 'with 081 both rows are shown: ' + await shown(p)); ok((await p.evaluate(() => localStorage.getItem('mreLeadTells'))) !== null, 'and the phone remembers');
+  // with 099: asked once, then known on that phone, even with no signal
+  const T = await H.open(b, { width: 390, scheme: 'light', errs }), p = T.p; await T.go('leads/new', 1200); ok((await shown(p)) === 'true,true', 'with 099 both rows are shown: ' + await shown(p)); ok((await p.evaluate(() => localStorage.getItem('mreLeadTells'))) !== null, 'and the phone remembers');
   const signal = async on => { await T.ctx.setOffline(!on); await p.evaluate(on => { window.__offline = !on; Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => on }); window.dispatchEvent(new Event(on ? 'online' : 'offline')); }, on); await T.wait(200); };
 
   // ── 2. a photo that can't be read ──
