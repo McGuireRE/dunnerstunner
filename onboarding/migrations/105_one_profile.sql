@@ -1,6 +1,6 @@
 -- 105 (holding number: the next free one is taken at go-live). ONE PROFILE PER PERSON AND PER PROPERTY.
 -- Brief: onboarding/ONE-PROFILE-PLAN.md. Written ahead of the screens; NOT applied anywhere but a local copy.
--- Needs 081 (person_find_text, person_interests_json) live first. Additive: four new functions. No table, column, check, trigger, policy or
+-- Needs 081 (person_find_text, person_interests_json) live first. Additive: five new functions. No table, column, check, trigger, policy or
 -- existing function changes, and nothing stored changes when it is applied.
 --
 -- The Lead tag is not stored. A person carries it while crm_contacts.relationship is 'lead' and a goal of theirs is open; a home while it is
@@ -24,15 +24,18 @@ end $$;
 -- ── 2. Back to a lead: Undo on "I've connected", and Tim tagging a contact himself ───────────────────────────────────────────────────
 -- p: { temperature } puts back how warm they were (connecting makes them dormant). Connected within the last day is an undo: the day they
 -- became a contact goes too, and the sales report reminders that connecting ticked off come back. Longer ago, that day is kept.
+-- p: { tasks: [ids] } names the reminders that were open when he tapped "I've connected", so Undo brings them back for someone who was a contact
+-- long before too: only this person's sales report reminders, done within the last day.
 -- Never someone on an agreement, a customer or a client, and only with an open goal (without one there is nothing to put on Leads).
 -- Locks: every row it changes at once, without waiting, and tries again (the taps on leads and people lock in opposite orders).
 create function public.agent_person_lead(p_contact uuid, p jsonb default '{}') returns jsonb language plpgsql security definer set search_path = public as $$
-declare c public.crm_contacts; lids uuid[]; lid uuid; tmp text; undo boolean; n int := 0;
+declare c public.crm_contacts; lids uuid[]; lid uuid; tmp text; undo boolean; n int := 0; was uuid[];
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if jsonb_typeof(coalesce(p, '{}'::jsonb)) <> 'object' then raise exception 'Nothing to save'; end if;
   tmp := nullif(p->>'temperature', '');
   if tmp is not null and tmp not in ('dormant', 'warming', 'timeframe', 'in_transaction') then raise exception 'Choose how warm they are from the list'; end if;
+  begin was := array(select (e #>> '{}')::uuid from jsonb_array_elements(case when jsonb_typeof(p->'tasks') = 'array' then p->'tasks' else '[]'::jsonb end) e); exception when others then raise exception 'Reminder not found'; end;
   for i in 1 .. 8 loop
     begin
       select * into c from public.crm_contacts where id = p_contact for update nowait;
@@ -55,10 +58,9 @@ begin
   -- lead_stamp_connected (061) clears a goal's connected day while its person to connect with first is a lead
   foreach lid in array lids loop perform public.lead_stamp_connected(lid); n := n + 1; end loop;
   -- report_trail_stop (069) ticks a reminder off at the same instant the person became a contact, so that instant finds only those
-  if undo then
-    update public.crm_tasks t set done_at = null where t.lead_id = any (lids) and t.source like 'report\_trail:%' and t.done_at = c.contact_since
-      and not exists (select 1 from public.crm_tasks o where o.lead_id = t.lead_id and o.done_at is null);
-  end if;
+  update public.crm_tasks t set done_at = null where t.lead_id = any (lids) and t.source like 'report\_trail:%'
+    and ((undo and t.done_at = c.contact_since) or (t.id = any (was) and t.done_at > now() - interval '1 day'))
+    and not exists (select 1 from public.crm_tasks o where o.lead_id = t.lead_id and o.done_at is null);
   return jsonb_build_object('contact_id', p_contact, 'relationship', 'lead', 'temperature', coalesce(tmp, c.temperature), 'goals', n, 'undone', undo);
 end $$;
 
@@ -73,7 +75,7 @@ create function public.property_people_all(p_property uuid) returns jsonb langua
     select public.person_kept(x.contact_id), null, x.role, x.is_current, false, 2, x.created_at from public.crm_property_links x
      where x.property_id = p_property and x.role not in ('enquirer', 'open_home_attendee', 'viewing', 'prospective_buyer')
     union all
-    select public.person_kept(lp.contact_id), null, lp.part, l.status = 'open', lp.connect_first and l.status = 'open', 1, lp.created_at from public.leads l join public.lead_people lp on lp.lead_id = l.id where l.property_id = p_property),
+    select public.person_kept(lp.contact_id), null, lp.part, l.status = 'open', lp.connect_first and l.status = 'open', 1, lp.created_at from public.leads l join public.lead_people lp on lp.lead_id = l.id where l.property_id = p_property and l.closed_reason is distinct from 'joined'),
   one as (select cid, case when cid is null then lower(btrim(coalesce(nm, ''))) end k, min(nm) nm, array_agg(distinct how) hows, bool_or(cur) cur, bool_or(first) first, min(rk) rk, min(at) at from raw
      where cid is not null or btrim(coalesce(nm, '')) <> '' group by 1, 2)
   select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'name', coalesce(nullif(c.display_name, ''), c.legal_name, c.preferred_name, o.nm, ''), 'relationship', c.relationship, 'how', to_jsonb(o.hows), 'now', o.cur, 'connect_first', o.first)
@@ -91,29 +93,46 @@ begin
     'goals', (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'kind', l.kind, 'status', l.status, 'place', l.place, 'became_file_at', l.became_file_at, 'closed_at', l.closed_at, 'closed_reason', l.closed_reason,
         'contact_id', l.contact_id, 'profile_only', p.profile_only, 'property_id', p.id, 'people', public.lead_people_json(l.id),
         'step', (select jsonb_build_object('id', t.id, 'title', t.title, 'due_at', t.due_at) from public.crm_tasks t where t.lead_id = l.id and t.done_at is null order by t.due_at, t.id limit 1))
-        order by (l.status = 'open') desc, l.created_at desc, l.id), '[]'::jsonb) from public.leads l where l.property_id = p.id),
+        order by (l.status = 'open') desc, l.created_at desc, l.id), '[]'::jsonb) from public.leads l where l.property_id = p.id and l.closed_reason is distinct from 'joined'),
     'interested', (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'name', coalesce(nullif(c.display_name, ''), c.legal_name, c.preferred_name, ''), 'how', x.role, 'on', x.started_on) order by x.started_on desc nulls last, x.id), '[]'::jsonb)
         from public.crm_property_links x join public.crm_contacts c on c.id = x.contact_id and c.archived_at is null
        where x.property_id = p.id and x.is_current and x.role in ('enquirer', 'open_home_attendee', 'viewing', 'prospective_buyer')));
 end $$;
 
 -- ── 4. Properties: every home once, files and the ones from leads ────────────────────────────────────────────────────────────────────
--- listed: a file, a home with a goal (open or closed) or one someone owns. A home only looked at by someone is found by searching, so an
+-- A goal closed by joining it to another (097) is left out here and above: the one kept is there.
+-- listed: a file, a home with a goal (open or closed) or one someone owns now. A home only looked at by someone is found by searching, so an
 -- open home elsewhere never fills the list. find: the address, the lead's words, and each person's names, numbers and emails (081).
 create function public.agent_home_cards() returns jsonb language plpgsql stable security definer set search_path = public as $$
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   return (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'address', p.address, 'stage', p.stage, 'profile_only', p.profile_only, 'updated_at', p.updated_at, 'people', w.j, 'goals', g.j,
-      'listed', not p.profile_only or jsonb_array_length(g.j) > 0 or exists (select 1 from public.crm_property_links x where x.property_id = p.id and x.role = 'owner'),
+      'listed', not p.profile_only or jsonb_array_length(g.j) > 0 or exists (select 1 from public.crm_property_links x where x.property_id = p.id and x.role = 'owner' and x.is_current),
       'find', lower(concat_ws(' ', p.address, g.t, (select string_agg(coalesce(public.person_find_text((e->>'id')::uuid), e->>'name'), ' ') from jsonb_array_elements(w.j) e)))) order by p.updated_at desc, p.id), '[]'::jsonb)
     from public.properties p
     cross join lateral (select public.property_people_all(p.id) j) w
     cross join lateral (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'kind', l.kind, 'status', l.status, 'place', l.place, 'became_file_at', l.became_file_at, 'contact_id', l.contact_id, 'profile_only', p.profile_only,
           'property_id', p.id, 'people', public.lead_people_json(l.id)) order by (l.status = 'open') desc, l.created_at desc, l.id), '[]'::jsonb) j, string_agg(concat_ws(' ', l.place, l.came_from), ' ') t
-        from public.leads l where l.property_id = p.id) g
+        from public.leads l where l.property_id = p.id and l.closed_reason is distinct from 'joined') g
    where not public.property_is_removed(p.id));
 end $$;
 
-revoke all on function public.agent_person_signups(uuid), public.agent_person_lead(uuid, jsonb), public.agent_home_profile(uuid), public.agent_home_cards() from public, anon;
-grant execute on function public.agent_person_signups(uuid), public.agent_person_lead(uuid, jsonb), public.agent_home_profile(uuid), public.agent_home_cards() to authenticated;
+-- ── 5. Where an old address lands: the record kept, when the one named was joined to another (097; people from 063) ───────────────────
+-- p_kind: person, home or goal. The same id when it wasn't joined. Read through to_jsonb, so this also works before 097's column is there.
+create function public.agent_profile_kept(p_kind text, p_id uuid) returns uuid language plpgsql stable security definer set search_path = public as $$
+declare k uuid := p_id; nx uuid;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  if p_kind = 'person' then return public.person_kept(p_id); end if;
+  if p_kind is null or p_kind not in ('home', 'goal') then raise exception 'A person, a home or a goal'; end if;
+  for i in 1 .. 10 loop   -- joined more than once: follow it to the end
+    if p_kind = 'home' then select (s.kept->>'joined_to')::uuid into nx from public.record_shelf s where s.kind = 'property' and s.record_id = k and s.state = 'removed';
+    else select (to_jsonb(l)->'joined'->>'to')::uuid into nx from public.leads l where l.id = k; end if;
+    exit when nx is null or nx = k; k := nx; nx := null;
+  end loop;
+  return k;
+end $$;
+
+revoke all on function public.agent_profile_kept(text, uuid), public.agent_person_signups(uuid), public.agent_person_lead(uuid, jsonb), public.agent_home_profile(uuid), public.agent_home_cards() from public, anon;
+grant execute on function public.agent_profile_kept(text, uuid), public.agent_person_signups(uuid), public.agent_person_lead(uuid, jsonb), public.agent_home_profile(uuid), public.agent_home_cards() to authenticated;
 revoke all on function public.property_people_all(uuid) from public, anon, authenticated;

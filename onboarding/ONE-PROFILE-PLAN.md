@@ -34,8 +34,11 @@ who shows on Leads.
 
 To re-point, all through one helper each (`personUrl`, `goalUrl`, `homeUrl`): the Leads and People tiles, Needs you on Home, People around, the
 doubles page, Contact chips' "Save" for one person and its To tidy links, `leadPropShow`, `markLeadProps` and `propMark`, the Sales library and
-for-sale matches, and links in emails to Tim (these name `leads/<id>`: leave them, the redirect covers it). An archived record that was joined goes to the
-person kept.
+for-sale matches, and links in emails to Tim (these name `leads/<id>`: leave them, the redirect covers it).
+
+A record that was joined to another (Data care, 097) opens the one kept: before drawing any of these addresses the page asks `agent_profile_kept`
+(person, home or goal) and, when it answers a different id, replaces the address with that one. Only then may it say "not found". A joined goal
+(`closed_reason` 'joined') is on no list, tile or History count; LTAG and 105 already leave it out.
 
 ## 3. The person's page, top to bottom
 Header and circle, name, Lead or Contact, call and text and email and log, "I've connected" with Undo; What they get from you; Goals; Properties;
@@ -45,7 +48,8 @@ Contact; Notes; then folded: History, People around them, Photos and documents, 
   by two people changes the one goal.
 - What they get from you: the sale texts switch and the report, from `agent_person_signups` (their own only, never the co-owner's), with the engine there
   now (`agent_report_text_stop`, `agent_report_text_start`, its stop mark and its wording). Turning on is only offered when it is today. Emails: the consent editor.
-- "I've connected" is `agent_person_connect`. Undo is `agent_person_lead` with the warmth they had, shown until he leaves the page.
+- "I've connected" is `agent_person_connect`. Undo is `agent_person_lead` with the warmth they had and `tasks`, the ids of the sales report reminders that
+  were open on their goals when he tapped (each goal's `step`), so they come back for someone who was a contact long before too. Undo shows until he leaves the page.
 - Each fact shows once. Blank ones wait behind "Add a detail".
 
 ## 4. The property's page
@@ -62,13 +66,13 @@ is found by searching (`listed` is false). Search takes an owner's name, number 
   second player. `clipPlay` decides speed and the 8 second cut over 12 MB, as on an appraisal.
 - What shows when nothing is picked: `home_pics` and `person_pics` decide, never the page. A home: first photo in the circle, the next one across the top, one photo
   does both. A person: their latest photo in the circle, else initials; the header of the home they're selling, then one they own, marked "Their home".
-  (That last rule was asked at 2:45pm, recommended yes. If no: `person_pics` returns none there; nothing else changes.)
+  (Tim, 2:56pm: "Yes", to showing the home they own or are selling when he hasn't picked one.)
 - Picking: tap the circle or "Pictures". The shared numbered tiles and the store's one uploader (Photos bundle); Header library clips for the header;
   "Move it" is the Sections screen's focus and zoom controls. Saved by `agent_profile_picture`. A person's circle is 081's "Use as their picture", so
   tiles, page and history agree.
 - A video is a photo that moves. The page takes its first good frame as the still (as the header uploader does), files it as an ordinary photo through the
   uploader, then sends the video to `profile-video` under the same name and calls `agent_photo_video`. If the video fails the still stays, with "Send
-  the video again". Order, previews, joining and Remove need nothing new, and vendors, mockups and sent appraisals only ever see the still.
+  the video again". Storage never overwrites, so "already there" when sending again means it arrived: call `agent_photo_video` and carry on. Order, previews, joining and Remove need nothing new, and vendors, mockups and sent appraisals only ever see the still.
 - Both play muted and looped, one Pause for both, stopped when off screen or the page is hidden. Reduced motion: the still, no Pause. MOV from an iPhone may not
   play in every browser: the still shows instead, never a black box.
 - Tiles use `agent_profile_circles` (one call for the page) and never load a video.
@@ -79,19 +83,21 @@ Joining or changing any record. DwellHub. The client's pages. Pictures on client
 
 ## 7. The database part
 - 105: `agent_person_signups`, `agent_person_lead`, `agent_home_profile`, `agent_home_cards` (and `property_people_all`, internal). Functions only.
-- 106: `video_path`, `video_mime`, `video_bytes` on `property_documents` with their own guard; `picture_look` on `crm_contacts` and `properties`; the private
-  bucket `profile-video`; `agent_photo_video`, `agent_profile_pics`, `agent_profile_picture`, `agent_profile_circles`.
-- Neither replaces an existing function, so they don't clash with 081, 082, 085 or 097. No new column points at a person, home or goal, so 097's
-  `double_known` needs no line. When two homes or people are joined, the kept one's picks stay, and a pick that no longer fits falls back to "Choose for me".
-- A pick moves `updated_at` on that person or home, as every edit does.
-- The nightly copy must be told of the new bucket (`profile-video`), or it won't be in the backup.
+- 106: `video_path`, `video_mime`, `video_bytes` on `property_documents` with their own guard; `picture_look` on `crm_contacts`; `home_looks`, a home's picks
+  (a table of its own, closed to everyone but these functions, as a vendor can read their own property's whole row); the private bucket `profile-video`; `agent_photo_video`, `agent_profile_pics`, `agent_profile_picture`, `agent_profile_circles`.
+- 106 changes one existing function: it adds a line for `home_looks` to 097's `double_known`, or joining two homes would stop. If anything else has
+  changed that function's shape by go-live, 106 stops and says so. Nothing else is replaced. When two homes or people are joined, the kept one's picks stay, and a pick that no longer fits falls back to "Choose for me".
+- A pick moves `updated_at` on a person, as every edit does, and never on a home.
 - Tests: `bash tests/one-profile-build.sh` (makes `op_tpl`), `node tests/one-profile-rollback.js`, `node tests/one-profile-race.js`, `node tests/lead-tag-rules.test.js`.
 
 ## 8. Going live, and undo
 1. Everything in the start condition is live. Refit on that main, take the next free numbers, run every test, full review again after any change.
-2. The practice run on live, with Tim's "ready": one call, 20 second cut-off, leaves nothing behind. Compare live before and after.
+2. The practice run on live, with Tim's "ready": one call, 20 second cut-off, leaves nothing behind. It holds people, homes and photos until it
+   rolls back, so pick a quiet moment and not one when Tim is in the portal. Compare live before and after.
 3. Tim's "put it live". Migrations, then the page straight after (the old page doesn't mind them). No edge function.
-4. Check: the number tagged is the number Leads showed as open, less buyers and contacts explained by the rules in part 1; old links land; nothing sealed changed.
+4. Tell the nightly copy about the new bucket, `profile-video`, before the first video is added, or videos won't be in the backup.
+5. Check: the number tagged is the number Leads showed as open, less buyers and contacts explained by the rules in part 1; old links land; nothing sealed changed.
 
-Undo: the old page goes back first. Leave the columns, bucket and files; the functions can be dropped. No row needs putting back, except a person
-he tagged or untagged himself meanwhile, which is his own tap.
+Undo: the old page goes back first. Then `tests/one-profile-undo.sql` (the two triggers, then the functions). The columns, `home_looks`, its line in
+`double_known`, the bucket and the files stay, and both migrations can be applied again later. No row needs putting back, except a person he tagged or
+untagged himself meanwhile, which is his own tap.

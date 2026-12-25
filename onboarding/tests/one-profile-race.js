@@ -1,6 +1,7 @@
 // Race test for migrations 105 and 106, on a LOCAL PostgreSQL only (never the live project): two or more real sessions at the same moment.
 //   lead    "I've connected" undone (agent_person_lead) while another tap holds a goal and then writes its person (the order agent_lead_person and
 //           agent_lead_people_add take them in), each way round. Both must land, with no deadlock.
+//   ticked  the same with a reminder held first instead of the goal.
 //   busy    that tap holds the goal longer than the tries: agent_person_lead answers "That was busy for a moment" with nothing kept, then lands.
 //   picture agent_profile_picture on the person against the same tap.
 //   storm   60 taps at once on one person and home (connect, undo, a goal added to, both pictures): no deadlock, and one sensible state after.
@@ -30,6 +31,8 @@ const dead = rs => rs.some(r => /deadlock/i.test(r.e)), clean = rs => rs.every(r
     p = await make(3); await one(`select public.agent_person_connect('${p.who}');`);
     r = await race(tap(p, 4), `select public.agent_person_lead('${p.who}');`); ok(r[0].c === 0 && /That was busy for a moment/.test(r[1].e) && /^contact,Rbop note,false/.test(await state(p)), 'busy: ' + r[1].e + await state(p));
     await one(`select public.agent_person_lead('${p.who}');`); ok(/^lead/.test(await state(p)), 'busy, then again');
+    p = await make(7); await one(`select public.agent_person_connect('${p.who}');`); await one(`insert into public.crm_tasks (title, due_at, lead_id, contact_id, source) values ('Rbop reminder', now(), '${p.lead}', '${p.who}', 'report_trail:30');`);
+    r = await race(`begin; select 1 from public.crm_tasks where lead_id = '${p.lead}' for update; select pg_sleep(0.8); update public.crm_contacts set notes = 'Rbop note' where id = '${p.who}'; commit;`, `select public.agent_person_lead('${p.who}');`); ok(clean(r) && await state(p) === 'lead,Rbop note,true', 'a reminder being ticked: ' + r.map(x => x.e).join('') + await state(p));
     p = await make(4); r = await race(tap(p, 0.8), `select public.agent_profile_picture('${p.who}', null, 'header', '{"none":true}');`); ok(clean(r) && await one(`select picture_look->'header' ? 'none' from public.crm_contacts where id = '${p.who}';`) === 't', 'picture: ' + r.map(x => x.e).join(''));
     p = await make(5); const acts = [`select public.agent_person_connect('${p.who}');`, `select public.agent_person_lead('${p.who}');`, `select public.agent_lead_people_add('${p.lead}', '{"name":"Rbop Helper","part":"neighbour"}');`,
       `select public.agent_profile_picture('${p.who}', null, 'header', '{"none":true}');`, `select public.agent_profile_picture(null, '${p.home}', 'circle', '{"none":true}');`, `select public.agent_home_profile('${p.home}');`];

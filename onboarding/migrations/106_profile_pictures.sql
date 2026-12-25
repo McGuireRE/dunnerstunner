@@ -7,13 +7,19 @@
 --                              video sits beside it. So order, previews, tiles, lists, joins and Remove all work as for any photo, and whatever
 --                              doesn't play videos shows the still. Set once, by agent_photo_video. guard_property_document is not touched.
 --   profile-video              private bucket: MP4, WebM or MOV up to 50 MB (as the appraisal's). Tim only; nothing is overwritten or deleted.
---   crm_contacts.picture_look, properties.picture_look   what Tim picked: {circle: {...}, header: {...}}, each {doc} or {clip} (the Header
+--   crm_contacts.picture_look, home_looks.look   what Tim picked: {circle: {...}, header: {...}}, each {doc} or {clip} (the Header
 --                              library's, header only) or {none: true}, with where it sits: x, y, zoom, bright. Empty means "Choose for me".
 --                              A person's circle is still 081's card_doc_id ("Use as their picture"); picture_look only says where it sits.
---   person_pics, home_pics     (internal) what shows now. Read only while the picked file is still theirs and not removed; else as if not picked.
+--                              A home's sits in a table of its own, which only the functions here can read: a vendor can read the whole row of their
+--                              own property, so it can't be a column there.
+--   person_card_look           trigger: choosing a person's picture anywhere clears an older "Show none" or position for the circle.
+--   person_pics, home_pics     (internal) what shows now. Read only while the picked file is still theirs and not removed; else as if not picked. A
+--                              Header library clip already in use carries on if it is archived later, as on an appraisal.
 --   agent_profile_pics, agent_profile_picture, agent_profile_circles, agent_photo_video   Tim's.
--- Additive. No row is written when it is applied, and no existing function, policy or trigger changes. A pick is never sealed, sent or shown to a
--- client. Undo: the old page first, then the new functions; the columns, the bucket and its files can stay.
+-- Additive. No row is written when it is applied, and no existing policy or trigger changes. One function changes: 097's double_known gains a line for
+-- home_looks, or joining two homes would stop. A pick is never sealed, sent or shown to a client.
+-- Undo: the old page first; then drop the triggers guard_photo_video and person_card_look, then the new functions. The columns, home_looks, its line in
+-- double_known, the bucket, its policies and its files stay, and this file can be applied again after that.
 
 -- a moment's lock on photos, people and homes: give up after 5 seconds rather than let other work queue behind it
 set local lock_timeout = '5s';
@@ -21,11 +27,13 @@ set local lock_timeout = '5s';
 -- ── 1. A video beside its photo ──────────────────────────────────────────────────────────────────────────────────────────────────────
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('profile-video', 'profile-video', false, 52428800, array['video/mp4', 'video/webm', 'video/quicktime']) on conflict (id) do nothing;
+drop policy if exists profile_video_agent_read on storage.objects;
 create policy profile_video_agent_read on storage.objects for select to authenticated using (bucket_id = 'profile-video' and public.is_agent());
+drop policy if exists profile_video_agent_add on storage.objects;
 create policy profile_video_agent_add on storage.objects for insert to authenticated with check (bucket_id = 'profile-video' and public.is_agent()
   and name ~ '^(people|properties)/[0-9a-f-]{36}/photos/[0-9a-f-]{36}\.(mp4|webm|mov)$');
 
-alter table public.property_documents add column video_path text, add column video_mime text, add column video_bytes bigint;
+alter table public.property_documents add column if not exists video_path text, add column if not exists video_mime text, add column if not exists video_bytes bigint;
 comment on column public.property_documents.video_path is '106: the video this photo is the still of, in profile-video, under the photo''s own name. Set once (agent_photo_video).';
 
 -- its type and size are read from storage, never taken from the page
@@ -63,8 +71,27 @@ begin
 end $$;
 
 -- ── 2. What Tim picked ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
-alter table public.crm_contacts add column picture_look jsonb not null default '{}'::jsonb check (jsonb_typeof(picture_look) = 'object');
-alter table public.properties add column picture_look jsonb not null default '{}'::jsonb check (jsonb_typeof(picture_look) = 'object');
+alter table public.crm_contacts add column if not exists picture_look jsonb not null default '{}'::jsonb check (jsonb_typeof(picture_look) = 'object');
+create table if not exists public.home_looks (
+  property_id uuid primary key references public.properties(id),
+  look jsonb not null default '{}'::jsonb check (jsonb_typeof(look) = 'object')
+);
+alter table public.home_looks enable row level security;   -- no policy: only the functions below
+revoke all on public.home_looks from public, anon, authenticated;
+comment on table public.home_looks is '106: which pictures Tim picked for a home''s circle and header. Only agent_profile_picture writes it. A client never reads it.';
+-- 097's list of everything that points at a home: when two homes are joined, the kept home's picks stay and the other's stay on the one that went
+do $k$ declare def text; ln text := E'from (values\n    (''home'', ''home_looks.property_id'', ''stays'', ''which pictures head its page; the home kept keeps its own''),';
+begin
+  if to_regprocedure('public.double_known(text)') is null then return; end if;
+  def := pg_get_functiondef('public.double_known(text)'::regprocedure);
+  if def like '%home_looks.property_id%' then return; end if;
+  if (length(def) - length(replace(def, 'from (values', ''))) <> length('from (values') then raise exception '106: double_known isn''t the shape it was written for'; end if;
+  execute replace(def, 'from (values', ln);
+end $k$;
+
+create function public.person_card_look() returns trigger language plpgsql set search_path = public as $$
+begin new.picture_look := new.picture_look - 'circle'; return new; end $$;
+create trigger person_card_look before update of card_doc_id on public.crm_contacts for each row when (new.card_doc_id is not null and new.card_doc_id is distinct from old.card_doc_id) execute function public.person_card_look();
 
 -- ── 3. What shows now (internal) ─────────────────────────────────────────────────────────────────────────────────────────────────────
 -- one picture, as the page draws it: the file, its preview, its video if it has one, and where it sits. auto: Tim hasn't picked it
@@ -88,8 +115,8 @@ $$;
 create function public.home_pics(p_property uuid) returns jsonb language plpgsql stable set search_path = public as $$
 declare k jsonb; c jsonb; h jsonb; pics uuid[]; cd uuid; ca boolean := true; cj jsonb; hj jsonb; hd uuid;
 begin
-  select p.picture_look into k from public.properties p where p.id = p_property;
-  if k is null then return jsonb_build_object('circle', null, 'header', null); end if;
+  k := coalesce((select x.look from public.home_looks x where x.property_id = p_property), '{}'::jsonb);
+  if not exists (select 1 from public.properties p where p.id = p_property) then return jsonb_build_object('circle', null, 'header', null); end if;
   c := coalesce(k->'circle', '{}'::jsonb); h := coalesce(k->'header', '{}'::jsonb);
   pics := array(select d.id from public.property_documents d where d.property_id = p_property and d.kind = 'Photo' and d.source = 'uploaded' and d.archived_at is null and d.thumb_path is not null
     order by d.position nulls last, coalesce(d.taken_at, d.created_at), d.created_at, d.id);
@@ -113,7 +140,7 @@ end $$;
 create function public.person_pic_homes(p_contact uuid) returns uuid[] language sql stable set search_path = public as $$
   select coalesce(array_agg(z.pid order by z.r, z.at desc, z.pid), '{}'::uuid[]) from (select y.pid, min(y.r) r, max(y.at) at from (
       select l.property_id pid, 1 r, l.created_at at from public.leads l where l.kind = 'seller' and l.status = 'open' and l.property_id is not null
-        and (l.contact_id = p_contact or exists (select 1 from public.lead_people x where x.lead_id = l.id and x.contact_id = p_contact and x.part = 'owner'))
+        and exists (select 1 from public.lead_people x where x.lead_id = l.id and x.contact_id = p_contact and x.part in ('owner', 'co_owner'))
       union all select x.property_id, 2, x.created_at from public.crm_property_links x where x.contact_id = p_contact and x.role = 'owner' and x.is_current) y
     where not public.property_is_removed(y.pid) group by y.pid) z
 $$;
@@ -121,7 +148,7 @@ create function public.person_circle(p_contact uuid) returns jsonb language plpg
 declare c jsonb; d uuid;
 begin
   select coalesce(x.picture_look->'circle', '{}'::jsonb) into c from public.crm_contacts x where x.id = p_contact;
-  d := public.person_card_doc(p_contact);   -- 081. It wins over an older "Show none", so "Use as their picture" always shows
+  d := public.person_card_doc(p_contact);   -- 081
   if d is not null then return public.pic_json(d, case when c->>'doc' = d::text then c else '{}'::jsonb end, false); end if;
   if c ? 'none' then return null; end if;
   select x.id into d from public.property_documents x where x.contact_id = p_contact and x.kind = 'Photo' and x.archived_at is null and x.thumb_path is not null order by x.created_at desc, x.id limit 1;
@@ -153,10 +180,10 @@ begin
   if (p_contact is null) = (p_property is null) then raise exception 'One person or one property'; end if;
   if p_contact is not null then
     if not exists (select 1 from public.crm_contacts where id = p_contact and archived_at is null) then raise exception 'Person not found'; end if;
-    return public.person_pics(p_contact) || jsonb_build_object('homes', to_jsonb(public.person_pic_homes(p_contact)), 'none', (select jsonb_build_object('circle', c.picture_look->'circle' ? 'none' and public.person_card_doc(c.id) is null, 'header', c.picture_look->'header' ? 'none') from public.crm_contacts c where c.id = p_contact));
+    return public.person_pics(p_contact) || jsonb_build_object('homes', to_jsonb(public.person_pic_homes(p_contact)), 'none', (select jsonb_build_object('circle', coalesce(c.picture_look->'circle' ? 'none', false), 'header', coalesce(c.picture_look->'header' ? 'none', false)) from public.crm_contacts c where c.id = p_contact));
   end if;
   if not exists (select 1 from public.properties where id = p_property) or public.property_is_removed(p_property) then raise exception 'Property not found'; end if;
-  return public.home_pics(p_property) || jsonb_build_object('none', (select jsonb_build_object('circle', p.picture_look->'circle' ? 'none', 'header', p.picture_look->'header' ? 'none') from public.properties p where p.id = p_property));
+  return public.home_pics(p_property) || jsonb_build_object('none', (select jsonb_build_object('circle', coalesce(k->'circle' ? 'none', false), 'header', coalesce(k->'header' ? 'none', false)) from (select (select x.look from public.home_looks x where x.property_id = p_property) k) z));
 end $$;
 
 -- pick one. p: {} or null, "Choose for me"; { none: true }; { doc, x, y, zoom, bright }; { clip, x, y, zoom, bright } (header only)
@@ -207,8 +234,8 @@ begin
      where c.id = p_contact and coalesce(c.picture_look->p_slot, '{}'::jsonb) is distinct from v;
     return public.person_pics(p_contact);
   end if;
-  update public.properties x set picture_look = case when v = '{}'::jsonb then x.picture_look - p_slot else x.picture_look || jsonb_build_object(p_slot, v) end
-   where x.id = p_property and coalesce(x.picture_look->p_slot, '{}'::jsonb) is distinct from v;
+  insert into public.home_looks as x (property_id, look) values (p_property, case when v = '{}'::jsonb then v else jsonb_build_object(p_slot, v) end)
+    on conflict (property_id) do update set look = case when v = '{}'::jsonb then x.look - p_slot else x.look || jsonb_build_object(p_slot, v) end where coalesce(x.look->p_slot, '{}'::jsonb) is distinct from v;
   return public.home_pics(p_property);
 end $$;
 
@@ -223,7 +250,7 @@ begin
         where not public.property_is_removed(p.id) and exists (select 1 from public.property_documents d where d.property_id = p.id and d.archived_at is null)) q where q.j is not null));
 end $$;
 
-revoke all on function public.guard_photo_video(), public.pic_json(uuid, jsonb, boolean), public.pic_clip_json(uuid, jsonb), public.home_pic_fits(uuid, uuid), public.home_pics(uuid), public.person_pic_homes(uuid),
+revoke all on function public.guard_photo_video(), public.person_card_look(), public.pic_json(uuid, jsonb, boolean), public.pic_clip_json(uuid, jsonb), public.home_pic_fits(uuid, uuid), public.home_pics(uuid), public.person_pic_homes(uuid),
   public.person_circle(uuid), public.person_pics(uuid) from public, anon, authenticated;
 revoke all on function public.agent_photo_video(uuid, text), public.agent_profile_pics(uuid, uuid), public.agent_profile_picture(uuid, uuid, text, jsonb), public.agent_profile_circles() from public, anon;
 grant execute on function public.agent_photo_video(uuid, text), public.agent_profile_pics(uuid, uuid), public.agent_profile_picture(uuid, uuid, text, jsonb), public.agent_profile_circles() to authenticated;

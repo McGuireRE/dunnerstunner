@@ -1,7 +1,7 @@
 // The Lead tag (105; Tim, 25 December 2026: "Leads tab is just a filter for people or properties that have the lead tag"): who and what carries
 // it, the tiles on Leads, and where a goal's old address lands. Rules only: no page, no database, no storage. The tag is worked out each time
 // from what the database already keeps, never saved, so it can't disagree with it.
-//   a goal: { id, kind, status, became_file_at, property_id, profile_only, contact_id, name, relationship, people: [{ contact_id, name, relationship, connect_first, archived }] }
+//   a goal: { id, kind, status, became_file_at, closed_reason, property_id, profile_only, contact_id, name, relationship, people: [{ contact_id, name, relationship, connect_first, archived }] }
 (function () {
   const isOpen = l => !!l && l.status === 'open';
   // everyone on a goal, the one to connect with first in front; an answer without people has only its main person
@@ -20,7 +20,8 @@
   // Leads, one tile each. show 'open' (tagged now), 'closed' or 'all'. A goal is on its tagged person's tile; with none, on its home's; a buyer
   // nobody has named yet is kept as 'who', so Tim can say who it is. A known buyer, or a file whose owners are all contacts, is on no tile
   function tiles(leads, show) { const by = new Map(), put = (key, kind, id, name, l, tagged) => { let t = by.get(key); if (!t) { t = { key, kind, id, name: name || '', tagged, goals: [] }; by.set(key, t); } t.tagged = t.tagged || tagged; t.goals.push(l); };
-    (leads || []).forEach(l => { const open = isOpen(l); if (show !== 'all' && open !== (show !== 'closed')) return;
+    (leads || []).forEach(l => { if (l && l.closed_reason === 'joined') return;   // joined to another goal (097), which is here
+      const open = isOpen(l); if (show !== 'all' && open !== (show !== 'closed')) return;
       if (open) { const h = holder(l); if (h) return put('p:' + h.contact_id, 'person', h.contact_id, h.name, l, true); if (goalTagsHome(l)) return put('h:' + l.property_id, 'home', l.property_id, l.address || l.place, l, true);
         if (!peopleOf(l).length && !l.property_id) put('w:' + l.id, 'who', l.id, '', l, true); return; }
       const f = peopleOf(l)[0]; if (f) return put('p:' + f.contact_id, 'person', f.contact_id, f.name, l, false); if (l.property_id) return put('h:' + l.property_id, 'home', l.property_id, l.address || l.place, l, false); put('w:' + l.id, 'who', l.id, '', l, false); });

@@ -42,5 +42,6 @@ is(keys([goal('1', { people: undefined, contact_id: 'A', name: 'A', relationship
 // where they open
 is(T.tiles([goal('1', { people: [who('A')] }), goal('2'), goal('3', { kind: 'buyer', property_id: null })]).map(T.tileTo), ['people/A/goals/1', 'properties/H-2', 'leads/3'], 'a tile opens the person at the goal, the home, or the page that asks who');
 is([goal('1', { people: [who('A', 'contact')] }), goal('2', { status: 'closed', people: [who('A')] }), goal('3'), goal('4', { kind: 'buyer', property_id: null })].map(T.goalTo), ['people/A/goals/1', 'people/A/goals/2', 'properties/H-3', 'leads/4'], 'an old lead address lands on the right profile');
+is([keys([goal('1', { status: 'closed', closed_reason: 'joined' })], 'all'), keys([goal('1', { status: 'closed', closed_reason: 'joined' })], 'closed')], [[], []], 'a goal joined to another is on no tile');
 is([T.tiles(null), T.tiles([])], [[], []], 'nothing gives nothing');
 console.log(JSON.stringify({ checks: n, errs }, null, 1));

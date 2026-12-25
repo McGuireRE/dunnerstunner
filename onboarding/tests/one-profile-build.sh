@@ -29,4 +29,11 @@ sql 082-marker <<'Q'
 alter table public.property_documents add column if not exists position integer;
 create table if not exists storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
 Q
+# 097's list of what points at a home, which 106 adds a line to: that function alone, from Data care's branch while it isn't here
+P97="$(ls "$O"/migrations/097_doubles.sql 2>/dev/null)"; { [ -n "$P97" ] && cat "$P97" || git -C "$O" show origin/claude/project-thread-icdqfn:onboarding/migrations/097_doubles.sql; } > "$W/097.sql"
+sed -n '/^create function public.double_known(/,/^\$\$;/p' "$W/097.sql" | sql 'double_known, from 097'
+sql 'the joined goals of 097' <<'Q'
+alter table public.leads add column if not exists joined jsonb;
+alter table public.leads drop constraint if exists leads_closed_reason_check;
+Q
 $S psql -d "$DB" -Atc "select 'op_tpl ready: ' || count(*) || ' functions' from pg_proc where pronamespace = 'public'::regnamespace"
