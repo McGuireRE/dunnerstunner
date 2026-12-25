@@ -8,7 +8,7 @@ const fs = require('fs'), path = require('path'), M = path.join(__dirname, '..',
 const PLAN = {
   '096': { first: ['drop policy if exists pd_agent_not_removed on public.property_documents;'],
     from: { '058': ['property_remove_block', 'agent_property_removable', 'agent_property_shelve'] },
-    last: ['drop function if exists public.agent_property_remove(uuid, text);', 'drop function if exists public.property_goes_with(uuid);', 'drop function if exists public.property_doc_block(uuid);', 'drop function if exists public.shelf_day(timestamptz);'] },
+    last: ['drop function if exists public.agent_property_remove(uuid, text);', 'drop function if exists public.property_goes_with(uuid);', 'drop function if exists public.buyer_plan_there(uuid);', 'drop function if exists public.property_doc_block(uuid);', 'drop function if exists public.shelf_day(timestamptz);'] },
   // Pairs told apart and what a joined goal holds are Tim's: the table and the column go only when they are empty. A goal closed as joined reads
   // "other", its note still saying it was joined. A photo that moved with a home sits in the folder it was filed in, which 063's guard would
   // refuse to let him caption or share, so once a home with photos has been joined 097's guard stays (it is as strict about everything else).

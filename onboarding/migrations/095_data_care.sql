@@ -651,6 +651,27 @@ begin
   return jsonb_build_object('id', r.id, 'changed', r.ad_text is distinct from ad);
 end $$;
 
+-- an advert for the stored sale named by its id. As 091's sales_file_advert once it has found the sale: the advert, where it was read and when,
+-- and nothing else about the sale (not whether it came from a comparable, nor when its figures were gathered). blanks_only never replaces one
+create function public.sales_advert_named(p jsonb, p_source text, p_at timestamptz, p_sale uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r public.market_sales; ad text := public.appraisal_pack_text(p->'ad_text', 8000); src text := coalesce(lower(public.appraisal_pack_text(p->'source', 20)), p_source, 'reinz');
+  at_ timestamptz := coalesce(public.appraisal_pack_ts(p->'gathered_at'), p_at, now()); key text; pr integer := public.appraisal_pack_num(p->'price', 1, 999999999, 'price')::integer; prev timestamptz;
+begin
+  if ad is null then raise exception 'there is no advert in it'; end if;
+  if src not in ('reinz', 'relab', 'listing', 'tim', 'other') then raise exception 'unknown source %', src; end if;
+  select * into r from public.market_sales where id = p_sale for update;
+  if not found then raise exception 'That sale isn''t stored'; end if;
+  key := public.sales_addr_key(btrim(regexp_replace(coalesce(public.appraisal_pack_text(p->'address', 300), ''), '\s+', ' ', 'g')), nullif(btrim(regexp_replace(coalesce(public.appraisal_pack_text(p->'suburb', 100), ''), '\s+', ' ', 'g')), ''));
+  if r.addr_key is not null and key is not null and key <> r.addr_key and pr is not null and pr <> r.price then   -- as sales_file refuses it
+    raise exception 'The address and the price both differ from the sale named, so nothing was changed'; end if;
+  prev := coalesce((r.field_sources->'ad_text'->>'at')::timestamptz, case when r.ad_text <> '' then r.gathered_at end);
+  if (r.ad_text <> '' and coalesce(p->>'blanks_only', '') = 'true') or at_ < prev then return jsonb_build_object('id', r.id, 'changed', false); end if;
+  update public.market_sales set ad_text = ad, field_sources = field_sources || jsonb_build_object('ad_text', jsonb_build_object('source', src, 'at', at_)) where id = r.id;
+  return jsonb_build_object('id', r.id, 'changed', r.ad_text is distinct from ad);
+end $$;
+revoke all on function public.sales_advert_named(jsonb, text, timestamptz, uuid) from public, anon, authenticated;
+
 -- agent_sales_import (091_comparable_adverts.sql, live just before this), with the lines marked 095. Each sale may carry sale_id, blanks_only and looked; the batch may carry
 -- dry_run. Each outcome also has fields ([{ field, from, to, corrected }], the library's own values) and, when skipped, why.
 create or replace function public.agent_sales_import(p_batch jsonb) returns jsonb
@@ -689,9 +710,10 @@ begin
       if jsonb_typeof(s) = 'object' and s ? 'blanks_only' and jsonb_typeof(s->'blanks_only') <> 'boolean' then raise exception 'blanks_only must be true or false'; end if;
       -- 091: only an advert (the batch says so, or the entry holds nothing else but what names the sale): it goes onto a stored sale,
       -- and one that matches none is reported, never filed as a new sale
-      if only_ads and sid is not null then   -- 095: the sale is named, so there is nothing to match: its advert and nothing else
-        if public.appraisal_pack_text(s->'ad_text', 8000) is null then raise exception 'there is no advert in it'; end if;
-        s := jsonb_build_object('ad_text', s->'ad_text', 'source', s->'source', 'gathered_at', s->'gathered_at');
+      if sid is not null and (only_ads or public.sales_advert_only(s - 'sale_id' - 'blanks_only')) then   -- 095: the sale is named, so there is nothing to match: its advert and nothing else
+        res := public.sales_advert_named(s, d_src, d_at, sid);
+        if (res->>'changed')::boolean then updated := updated + 1; ads := ads + 1; else same_ := same_ + 1; end if;
+        ids := ids || sid; outcomes := outcomes || jsonb_build_object('n', i, 'id', sid, 'added', false, 'changed', (res->>'changed')::boolean, 'fields', '[]'::jsonb); continue;
       elsif only_ads or public.sales_advert_only(s) then
         res := public.sales_file_advert(s, d_src, d_at);
         if res->'id' = 'null'::jsonb then
@@ -702,7 +724,6 @@ begin
         ids := ids || (res->>'id')::uuid; outcomes := outcomes || jsonb_build_object('n', i, 'id', res->'id', 'added', false, 'changed', (res->>'changed')::boolean, 'fields', '[]'::jsonb); continue;
       end if;
       res := public.sales_file(s, d_src, d_at, sid, 'import');
-      if only_ads and (res->>'changed')::boolean then ads := ads + 1; end if;
       if (res->>'added')::boolean then added := added + 1; elsif (res->>'changed')::boolean then updated := updated + 1; ch := ch || (res->>'id')::uuid; else same_ := same_ + 1; end if;
       if not (dry and (res->>'added')::boolean) then ids := ids || (res->>'id')::uuid; end if;   -- 095: a dry run's new sale has no id to keep
       if jsonb_array_length(res->'notes') > 0 then notes := notes || jsonb_build_object('n', i, 'notes', res->'notes'); end if;

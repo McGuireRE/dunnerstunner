@@ -356,7 +356,7 @@ __MIGRATION__
   insert into public.leads (kind, place, property_id, contact_id) values ('seller', '50 Rbdb Road', h1, c4) returning id into g2;
   insert into public.area_reports (kind, own_listing, contact_id, lead_id, property_id, started_from, for_name, typed, gave, subject, status, slug, token_hash, sent_at, sent_how)
     values ('seller', false, u, g1, h2, 'lead', 'Kit', '{bedrooms}', '{"floor_m2": 90}', '{"address":"50 Rbdb Rd, Rbton","bedrooms":3,"floor_m2":90}', 'sent', 'rbton', repeat('ab', 32), now() - interval '2 days', 'text') returning id into d1;
-  perform public.area_report_mark(g1);
+  perform public.area_report_mark(g1); update public.crm_contacts set last_contacted_at = now() - interval '20 days' where id = c4; update public.crm_contacts set last_contacted_at = (select sent_at from public.area_reports where id = d1) where id = u;
   perform public.agent_buyers_save(h2, 0, gen_random_uuid(), '{"summary":"RB plan"}', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'kind', 'tim', 'name', 'RB family')));
   perform public.agent_buyers_words(h2, null, 'RB a young family');
   CHECK(exists (select 1 from public.qa_answers where question_key = 'wd_in_mind' and property_id = h2 and source_ref = h2), 'the test has no words kept under the home itself');
@@ -387,6 +387,19 @@ __MIGRATION__
   -- and Tim can still work it from where it landed
   j := public.agent_area_report_sent(d1, 'text', false);
   CHECK((select status from public.area_reports where id = d1) = 'ready' and (select prospective_seller_at from public.leads where id = g2) is null, 'a moved report cannot be taken back as not sent: ' || j::text);
+  CHECK((select last_contacted_at from public.crm_contacts where id = c4) = now() - interval '20 days', 'taking a send back after a join loses the last contact');
+  -- who they had in mind, written under a person on both files, a person who moves, and a First visit: seen on the home kept each time
+  insert into public.properties (address) values ('60 Rbdb Road, Rbton') returning id into h3; insert into public.properties (address) values ('60 Rbdb Rd, Rbton') returning id into h4;
+  insert into public.property_people (property_id, position, legal_name, email, role, source) values (h3, 1, 'Jo Rbdb', 'rb-db-jo@example.com', 'owner', 'agent') returning id into pp;
+  insert into public.property_people (property_id, position, legal_name, email, role, source) values (h4, 1, 'Jo Rbdb', 'rb-db-jo@example.com', 'owner', 'agent') returning id into pp2;
+  insert into public.property_people (property_id, position, legal_name, email, role, source) values (h4, 2, 'Lee Rbdb', '', 'contact', 'agent') returning id into pp3;
+  v1 := gen_random_uuid(); v2 := gen_random_uuid(); insert into public.first_visits (id, property_id, started_from, created_by) values (v1, h3, 'address', 'rb-db-agent@example.com'), (v2, h4, 'address', 'rb-db-agent@example.com');
+  insert into public.first_visit_people (id, first_visit_id, property_person_id) values (gen_random_uuid(), v2, pp3);
+  perform public.agent_buyers_words(h4, pp2, 'RB for Jo'); perform public.agent_buyers_words(h4, pp3, 'RB for Lee'); perform public.agent_buyers_words(h4, null, 'RB for the home');
+  CHECK((select count(distinct source_ref) from public.qa_answers where property_id = h4 and question_key = 'wd_in_mind' and source_ref not in (h4, pp3)) = 3, 'the test''s words are not where 085 keeps them');
+  j := public.agent_double_get('home', h3, h4); j2 := public.agent_home_double_join(h3, h4, j->>'seen');
+  select string_agg((e->>'text') || case when e->>'person' = pp::text then '=Jo' when e->>'person' = pp3::text then '=Lee' when e->>'person' is null then '=home' else '=?' end, ', ' order by e->>'text') into x from jsonb_array_elements(public.agent_buyers_get(h3)->'words') e;
+  CHECK(j2->>'state' = 'joined' and x = 'RB for Jo=Jo, RB for Lee=Lee, RB for the home=home', 'who they had in mind, after a join: ' || coalesce(x, 'nothing'));
 
   -- ═══ the whole of it: nothing sealed changed, nothing was sent ═══
   CHECK((select md5(concat_ws('|', (select string_agg(md5(t::text), '' order by t.id) from public.agreements t where t.status <> 'draft' and t.id <> ag), (select string_agg(md5(t::text), '' order by t.id) from public.signatures t),

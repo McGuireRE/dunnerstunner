@@ -15,7 +15,7 @@ for (const [n, fns] of Object.entries(FROM)) { const file = fs.readdirSync(M).fi
   for (const fn of fns) { const at = [...sql.matchAll(new RegExp('^create (or replace )?function public\\.' + fn + '\\(', 'gm'))].pop(); if (!at) throw new Error(fn + ' is not in ' + file);
     const rest = sql.slice(at.index), tag = /\bas (\$[a-z_]*\$)/.exec(rest), end = rest.indexOf(tag[1], tag.index + tag[0].length); 
     out.push('-- ' + fn + ' (' + file + ')', rest.slice(0, end + tag[1].length).replace(/^create function/, 'create or replace function') + rest.slice(end + tag[1].length).split('\n')[0]); } }
-out.push('drop function if exists public.agent_sales_gaps(integer);', 'drop function if exists public.agent_sales_suburb_names(timestamptz);', 'drop function if exists public.suburb_one_spelling();');
+out.push('drop function if exists public.sales_advert_named(jsonb, text, timestamptz, uuid);', 'drop function if exists public.agent_sales_gaps(integer);', 'drop function if exists public.agent_sales_suburb_names(timestamptz);', 'drop function if exists public.suburb_one_spelling();');
 if (process.argv[2]) { const rows = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')); for (const r of rows) if (!/^[0-9a-f-]{36}$/i.test(r.id) || typeof r.suburb !== 'string' || !r.suburb) throw new Error('not a list of { id, suburb }');
   if (rows.length) out.push('-- the old spellings, only where the suburb is still the one 095 wrote', "update public.market_sales m set suburb = q.suburb from (values\n" + rows.map(r => "  ('" + r.id + "'::uuid, '" + r.suburb.replace(/'/g, "''") + "')").join(',\n') + ") q(id, suburb)\n where m.id = q.id and m.suburb = public.report_suburb(q.suburb) and m.suburb is distinct from q.suburb;"); }
 process.stdout.write(out.join('\n') + '\n');

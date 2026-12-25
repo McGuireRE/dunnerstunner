@@ -1562,7 +1562,8 @@ function lawyerForm(id, title, blurb) {
   function pfRmHTML(o) {
     if (!o.ok) return `<h3>This file is kept</h3><div class="card note tight" style="margin:6px 0 10px"><p style="margin:0">${esc(o.why)}.</p></div>
       <p class="small" style="margin:0">Also always kept: anything signed, an offer, an ID check, questions or a document sent to someone, a client's sign-in, and marketing that has started.</p>`;
-    const goes = o.goes || [], stays = [o.touches ? 'Your notes of calls and visits stay in the history.' : '', o.goals ? (o.goals === 1 ? 'Its goal stays open.' : `Its ${o.goals} goals stay open.`) : ''].filter(Boolean);
+    const goes = o.goes || [], stays = [o.touches ? 'Your notes of calls and visits stay in the history.' : '', o.goals ? (o.goals === 1 ? 'Its goal stays open.' : `Its ${o.goals} goals stay open.`) : '',
+      o.reports ? (o.reports === 1 ? 'Its area report is kept, and the link still opens.' : `Its ${o.reports} area reports are kept, and their links still open.`) : ''].filter(Boolean);
     const names = x => x.length > 6 ? x.slice(0, 5).concat(`and ${x.length - 5} more`) : x;
     return `<h3>Remove this file?</h3>
       ${goes.length ? `<p class="small" style="margin:4px 0">These go with it:</p><ul class="rm-goes">${goes.map(g => `<li>${esc(g.text)}${g.names && g.names.length ? `<span class="small" translate="no">${esc(names(g.names).join(', '))}</span>` : ''}</li>`).join('')}</ul>` : '<p class="small" style="margin:4px 0">There is nothing to go with it.</p>'}

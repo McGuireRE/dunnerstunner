@@ -43,7 +43,7 @@ begin
 -- Additive: no table, no column; nothing is dropped. No signed record, signature, fingerprint or guard changes.
 
 do $$ begin
-  if to_regclass('public.buyer_plans') is null then raise exception 'Buyer development (085) goes live before this one'; end if;
+  if to_regclass('public.buyer_plans') is null or to_regclass('public.area_reports') is null then raise exception 'Buyer development (085) and area reports (086) go live before this one'; end if;
 end $$;
 
 create function public.shelf_day(p_at timestamptz) returns text language sql stable set search_path = public as $$
@@ -167,6 +167,13 @@ end $$;
 revoke all on function public.property_remove_block(uuid) from public, anon, authenticated;
 
 -- What goes with a file: [{key, n, text, short, names}], what stays (touches, goals), and seen: a mark of exactly which records that was
+-- a buyer plan (085) with something in it: one that was only opened, or emptied again, is not counted
+create function public.buyer_plan_there(p_id uuid) returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.buyer_plans b where b.property_id = p_id and (btrim(concat(b.summary, b.headline, b.ad_line, b.vision, b.private_note)) <> '' or jsonb_array_length(b.shots || b.tips || b.targets || b.spaces) > 0))
+      or exists (select 1 from public.buyer_profiles b where b.property_id = p_id and b.removed_at is null)
+$$;
+revoke all on function public.buyer_plan_there(uuid) from public, anon, authenticated;
+
 create function public.property_goes_with(p_id uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare o jsonb := '[]'::jsonb; ids text := ''; n int; s text; nms jsonb; k int; g int; p public.properties;
@@ -184,7 +191,7 @@ begin
   if n > 0 then o := o || jsonb_build_object('key', 'appointments', 'n', n, 'text', n || case when n = 1 then ' appointment' else ' appointments' end); end if; ids := ids || '|p' || coalesce(s, '');
   select count(*), string_agg(i.id::text, ',' order by i.id) into n, s from public.property_inspections i where i.property_id = p_id;
   if n > 0 then o := o || jsonb_build_object('key', 'checks', 'n', n, 'text', n || case when n = 1 then ' disclosures check' else ' disclosures checks' end); end if; ids := ids || '|i' || coalesce(s, '');
-  select count(*), max(b.version::text) || coalesce((select string_agg(q.id::text || coalesce(q.removed_at::text, ''), ',' order by q.id) from public.buyer_profiles q where q.property_id = p_id), '') into n, s from public.buyer_plans b where b.property_id = p_id;   -- 085
+  select count(*) filter (where public.buyer_plan_there(p_id)), max(b.version::text) || coalesce((select string_agg(q.id::text || coalesce(q.removed_at::text, ''), ',' order by q.id) from public.buyer_profiles q where q.property_id = p_id), '') into n, s from public.buyer_plans b where b.property_id = p_id;   -- 085
   if n > 0 then o := o || jsonb_build_object('key', 'buyers', 'n', 1, 'text', '1 buyer plan'); end if; ids := ids || '|b' || coalesce(s, '');
   select count(*), string_agg(t.id::text, ',' order by t.id) into n, s from public.timeline_steps t join public.property_timelines tl on tl.id = t.timeline_id where tl.property_id = p_id;
   if n > 0 then o := o || jsonb_build_object('key', 'steps', 'n', n, 'text', n || case when n = 1 then ' timeline step' else ' timeline steps' end); end if; ids := ids || '|t' || coalesce(s, '');
@@ -213,7 +220,8 @@ begin
   -- what stays: touches are never on the list (Tim's diary rule), and a goal keeps its own page
   select count(distinct x.communication_id) into k from public.crm_communication_links x where x.property_id = p_id or x.lead_id in (select l.id from public.leads l where l.property_id = p_id);
   select count(*) into g from public.leads l where l.property_id = p_id and l.status = 'open';
-  return jsonb_build_object('goes', o, 'touches', k, 'goals', g, 'seen', md5(ids));
+  select count(*) into n from public.area_reports r where r.property_id = p_id and r.status in ('ready', 'sent');   -- 086: made already, with a link that opens
+  return jsonb_build_object('goes', o, 'touches', k, 'goals', g, 'reports', n, 'seen', md5(ids));
 end $$;
 revoke all on function public.property_goes_with(uuid) from public, anon, authenticated;
 
@@ -485,7 +493,11 @@ create policy pd_agent_not_removed on public.property_documents as restrictive f
   perform public.agent_buyers_save(p3, 1, gen_random_uuid(), '{"summary":"RB changed"}', '[]');
   n := n + 1; if not coalesce((public.agent_property_remove(p3, j->>'seen')->>'state' = 'changed'), false) then bad := bad || 'a buyer plan changed since he looked is not seen; '; end if;
   n := n + 1; if not coalesce((public.agent_property_remove(p3, public.agent_property_removable(p3)->>'seen')->>'state' = 'removed' and exists (select 1 from public.buyer_plans where property_id = p3)), false) then bad := bad || 'a file with a buyer plan is not removed, or its plan is lost; '; end if;
+  n := n + 1; if not coalesce((j->>'reports' = '0'), false) then bad := bad || 'an area report is counted where there is none; '; end if;
   n := n + 1; begin perform public.agent_buyers_save(p3, 2, gen_random_uuid(), '{"summary":"RB late"}', '[]'); bad := bad || 'a buyer plan saved on a removed file: WAS ALLOWED; '; exception when others then if position('in Removed' in sqlerrm) = 0 then bad := bad || 'a buyer plan saved on a removed file: refused in other words (' || sqlerrm || '); '; end if; end;
+  insert into public.properties (address) values ('41 Rbrf Street, Rbton') returning id into p2; perform public.agent_buyers_save(p2, 0, gen_random_uuid(), '{}', '[]');
+  insert into public.area_reports (kind, own_listing, property_id, started_from, status, slug, token_hash) values ('seller', false, p2, 'property', 'ready', 'rbton', repeat('cd', 32));
+  j := public.agent_property_removable(p2); n := n + 1; if not coalesce((not j->'goes' @> '[{"key":"buyers"}]' and j->>'reports' = '1'), false) then bad := bad || 'an empty buyer plan is counted, or an area report is not said: ' || coalesce((j::text)::text, '') || '; '; end if;
   perform public.agent_property_shelve(p3, 'restore'); n := n + 1; if not coalesce(((select summary from public.buyer_plans where property_id = p3) = 'RB changed'), false) then bad := bad || 'brought back, its buyer plan is not as it was; '; end if;
 
   -- ═══ who may call it ═══
@@ -493,7 +505,7 @@ create policy pd_agent_not_removed on public.property_documents as restrictive f
   n := n + 1; begin perform public.agent_property_removable(p1); bad := bad || 'a client asking what can be removed: WAS ALLOWED; '; exception when others then if position('Agent only' in sqlerrm) = 0 then bad := bad || 'a client asking what can be removed: refused in other words (' || sqlerrm || '); '; end if; end;
   n := n + 1; begin perform public.agent_property_remove(p1, 'x'); bad := bad || 'a client removing a file: WAS ALLOWED; '; exception when others then if position('Agent only' in sqlerrm) = 0 then bad := bad || 'a client removing a file: refused in other words (' || sqlerrm || '); '; end if; end;
   perform set_config('request.jwt.claims', agent, true);
-  foreach x in array array['shelf_day(timestamptz)', 'property_doc_block(uuid)', 'property_goes_with(uuid)', 'property_remove_block(uuid)'] loop
+  foreach x in array array['shelf_day(timestamptz)', 'property_doc_block(uuid)', 'property_goes_with(uuid)', 'property_remove_block(uuid)', 'buyer_plan_there(uuid)'] loop
     n := n + 1; if not coalesce((not has_function_privilege('anon', ('public.' || x)::regprocedure, 'execute') and not has_function_privilege('authenticated', ('public.' || x)::regprocedure, 'execute')), false) then bad := bad || 'a helper can be called from outside; '; end if;
   end loop;
   foreach x in array array['agent_property_removable(uuid)', 'agent_property_remove(uuid, text)', 'agent_property_shelve(uuid, text)'] loop

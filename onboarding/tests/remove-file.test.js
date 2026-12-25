@@ -60,8 +60,9 @@ const seed = () => ({
     await p.click('#pf-rm > summary'); await wait(p, 250);
     const goes = await p.$$eval('#pfRmBox .rm-goes li', l => l.map(x => x.innerText.replace(/\s+/g, ' ').trim()));
     expect(goes.join('|') === '1 First visit|1 draft appraisal|1 document you filed Record of title|6 photos', scheme + ' what goes with it, counted and named: ' + goes.join('|'));
-    const plain = await db(p); await setDb(p, "d.buyer_plans=[{property_id:'P1',version:2,summary:'x'}];"); const withPlan = await rpc(p, 'agent_property_removable', { p_id: 'P1' });
-    expect(withPlan.data.goes.map(g => g.text).slice(0, 3).join('|') === '1 First visit|1 draft appraisal|1 buyer plan', scheme + ' a buyer plan is counted: ' + JSON.stringify(withPlan.data.goes.map(g => g.text))); await setDb(p, 'Object.keys(d).forEach(k => delete d[k]); Object.assign(d, a);', plain);
+    const plain = await db(p); await setDb(p, "d.buyer_plans=[{property_id:'P1',version:2,summary:'x'}]; d.area_reports=[{id:'AR',property_id:'P1',kind:'seller',status:'ready'}];"); const withPlan = await rpc(p, 'agent_property_removable', { p_id: 'P1' });
+    expect(withPlan.data.goes.map(g => g.text).slice(0, 3).join('|') === '1 First visit|1 draft appraisal|1 buyer plan', scheme + ' a buyer plan is counted: ' + JSON.stringify(withPlan.data.goes.map(g => g.text)));
+    await go(p, 'properties/P1', 1500); await p.click('#pf-rm > summary'); await wait(p, 250); expect(/Its goal stays open\. Its area report is kept, and the link still opens\. It waits in Removed/.test(await text(p, '#pfRmBox')), scheme + ' and an area report is said to stay: ' + await text(p, '#pfRmBox')); await setDb(p, 'Object.keys(d).forEach(k => delete d[k]); Object.assign(d, a);', plain); await go(p, 'properties/P1', 1500); await p.click('#pf-rm > summary'); await wait(p, 250);
     const box = await text(p, '#pfRmBox');
     expect(/^Remove this file\? These go with it: .* Your notes of calls and visits stay in the history\. Its goal stays open\. It waits in Removed for 30 days\. You can bring it all back until then\. Remove this file Keep it$/.test(box), scheme + ' the question in the drawing\'s order: ' + box);
     expect(!(await side(p)), scheme + ' no sideways scroll'); await p.$eval('#pf-rm', x => x.scrollIntoView({ block: 'center' })); await shot(p, '1-remove-this-file', scheme);

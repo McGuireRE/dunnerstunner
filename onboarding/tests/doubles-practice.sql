@@ -485,6 +485,8 @@ begin
     if exists (select 1 from public.crm_profiles y where y.property_id = p_go and public.want_words(y) <> '') then m := m || 'what they want'::text; end if;
     select count(*) into n from public.qa_answers x1 where x1.property_id = p_go and not exists (select 1 from public.qa_answers y where y.property_id = p_keep and y.question_key = x1.question_key and y.contact_id is not distinct from x1.contact_id);
     if n > 0 then m := m || public.double_n(n, 'answer you filled in', 'answers you filled in'); end if;
+    select count(*) into n from public.qa_answers x1 where x1.property_id = p_go and exists (select 1 from public.qa_answers y where y.property_id = p_keep and y.question_key = x1.question_key and y.contact_id is not distinct from x1.contact_id);
+    if n > 0 then s := s || (case when n = 1 then 'One answer is on both. The other one''s stays' else n || ' answers are on both. The other one''s stay' end || ' on the file in Removed.'); end if;
     select count(*) into n from public.appraisal_views y where y.property_id = p_go; if n > 0 then m := m || public.double_n(n, 'draft appraisal', 'draft appraisals'); end if;
     select count(*) into n from public.area_reports y where y.property_id = p_go; if n > 0 then m := m || public.double_n(n, 'area report', 'area reports'); end if;
     -- only one of these to a home: the one kept keeps its own
@@ -532,7 +534,7 @@ end $$;
 create function public.home_holds(p_id uuid, p_what text) returns boolean language sql stable security definer set search_path = public as $$
   select case p_what when 'visit' then exists (select 1 from public.first_visits x where x.property_id = p_id) or exists (select 1 from public.property_rooms x where x.property_id = p_id)
     when 'agreement' then exists (select 1 from public.agreements x where x.property_id = p_id) when 'appointment' then exists (select 1 from public.prelistings x where x.property_id = p_id)
-    when 'check' then exists (select 1 from public.property_inspections x where x.property_id = p_id) when 'buyers' then exists (select 1 from public.buyer_plans x where x.property_id = p_id) else true end
+    when 'check' then exists (select 1 from public.property_inspections x where x.property_id = p_id) when 'buyers' then public.buyer_plan_there(p_id) else true end
 $$;
 revoke all on function public.double_plan(text, uuid, uuid), public.home_holds(uuid, text) from public, anon, authenticated;
 
@@ -976,6 +978,9 @@ begin
    where id = p_keep;
 
   -- everything of theirs that isn't one goal's (063's own lines)
+  -- 086: "Not sent after all" puts back the last contact before that send: for either one's reports, that is now the later of the two
+  update public.area_reports x set sent_prev = greatest(x.sent_prev, case when x.contact_id = p_go then k.last_contacted_at else g.last_contacted_at end)
+   where x.contact_id in (p_go, p_keep) and x.sent_at > case when x.contact_id = p_go then k.last_contacted_at else g.last_contacted_at end;
   perform public.person_join_rest(null, p_go, p_keep);
   -- each row in the portal that is them, by the "Same person?" answer itself; a question about somebody else is asked again
   loop
@@ -1060,6 +1065,18 @@ begin
      and not exists (select 1 from public.crm_communication_links y where y.communication_id = x.communication_id and y.property_id = p_keep and y.contact_id is not distinct from x.contact_id and y.role = x.role);
   update public.crm_profiles set property_id = p_keep where property_id = p_go;
   update public.qa_answers x set property_id = p_keep, source_ref = case when x.source_ref = p_go then p_keep else x.source_ref end where x.property_id = p_go and not exists (select 1 from public.qa_answers y where y.property_id = p_keep and y.question_key = x.question_key and y.contact_id is not distinct from x.contact_id);
+  -- 085 finds who they had in mind through the person or the visit it was written under. Where that stays on the file that goes, it is kept
+  -- under the same person on the home kept, else under the home itself; if there are words there already, it stays with its file
+  for r in select a.id, vp.first_visit_id fv, g.id gid, g.property_id gp, g.role grole, g.contact_id gc, btrim(g.email) ge, public.norm_name(g.legal_name) gn from public.qa_answers a
+             left join public.first_visit_people vp on vp.id = a.source_ref left join public.property_people g on g.id = coalesce(vp.property_person_id, a.source_ref)
+            where a.property_id = p_keep and a.question_key = 'wd_in_mind' and not a.by_vendor
+              and (g.property_id = p_go or exists (select 1 from public.first_visits f where f.property_id = p_go and f.id in (vp.first_visit_id, a.source_ref))) order by a.answered_at desc, a.id loop
+    lk := case when r.gp = p_keep then r.gid else (select k.id from public.property_people k where k.property_id = p_keep and k.role <> 'former' and ((r.gc is not null and k.contact_id = r.gc) or (r.ge <> '' and lower(btrim(k.email)) = lower(r.ge))
+       or (r.gn <> '' and public.norm_name(k.legal_name) = r.gn and (r.ge = '' or btrim(k.email) = ''))) order by k.position, k.id limit 1) end;
+    if r.grole = 'former' or (public.buyers_words_row(p_keep, lk)).id is not null then
+      update public.qa_answers set property_id = p_go where id = r.id;
+    else update public.qa_answers set source = 'tim', source_ref = coalesce(lk, p_keep) where id = r.id; end if;
+  end loop;
   -- area reports, as a save that points one at another home does it (086): what it gave the other profile is forgotten, so it only ever fills a blank here
   update public.area_reports set property_id = p_keep, gave = '{}'::jsonb where property_id = p_go;
   -- notes about the home are kept by address: under the kept home's own when it has a whole one
@@ -1470,7 +1487,7 @@ grant execute on function public.agent_goal_double_join(uuid, uuid, text) to aut
   insert into public.leads (kind, place, property_id, contact_id) values ('seller', '50 Rbdb Road', h1, c4) returning id into g2;
   insert into public.area_reports (kind, own_listing, contact_id, lead_id, property_id, started_from, for_name, typed, gave, subject, status, slug, token_hash, sent_at, sent_how)
     values ('seller', false, u, g1, h2, 'lead', 'Kit', '{bedrooms}', '{"floor_m2": 90}', '{"address":"50 Rbdb Rd, Rbton","bedrooms":3,"floor_m2":90}', 'sent', 'rbton', repeat('ab', 32), now() - interval '2 days', 'text') returning id into d1;
-  perform public.area_report_mark(g1);
+  perform public.area_report_mark(g1); update public.crm_contacts set last_contacted_at = now() - interval '20 days' where id = c4; update public.crm_contacts set last_contacted_at = (select sent_at from public.area_reports where id = d1) where id = u;
   perform public.agent_buyers_save(h2, 0, gen_random_uuid(), '{"summary":"RB plan"}', jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'kind', 'tim', 'name', 'RB family')));
   perform public.agent_buyers_words(h2, null, 'RB a young family');
   n := n + 1; if not coalesce((exists (select 1 from public.qa_answers where question_key = 'wd_in_mind' and property_id = h2 and source_ref = h2)), false) then bad := bad || 'the test has no words kept under the home itself; '; end if;
@@ -1501,6 +1518,19 @@ grant execute on function public.agent_goal_double_join(uuid, uuid, text) to aut
   -- and Tim can still work it from where it landed
   j := public.agent_area_report_sent(d1, 'text', false);
   n := n + 1; if not coalesce(((select status from public.area_reports where id = d1) = 'ready' and (select prospective_seller_at from public.leads where id = g2) is null), false) then bad := bad || 'a moved report cannot be taken back as not sent: ' || coalesce((j::text)::text, '') || '; '; end if;
+  n := n + 1; if not coalesce(((select last_contacted_at from public.crm_contacts where id = c4) = now() - interval '20 days'), false) then bad := bad || 'taking a send back after a join loses the last contact; '; end if;
+  -- who they had in mind, written under a person on both files, a person who moves, and a First visit: seen on the home kept each time
+  insert into public.properties (address) values ('60 Rbdb Road, Rbton') returning id into h3; insert into public.properties (address) values ('60 Rbdb Rd, Rbton') returning id into h4;
+  insert into public.property_people (property_id, position, legal_name, email, role, source) values (h3, 1, 'Jo Rbdb', 'rb-db-jo@example.com', 'owner', 'agent') returning id into pp;
+  insert into public.property_people (property_id, position, legal_name, email, role, source) values (h4, 1, 'Jo Rbdb', 'rb-db-jo@example.com', 'owner', 'agent') returning id into pp2;
+  insert into public.property_people (property_id, position, legal_name, email, role, source) values (h4, 2, 'Lee Rbdb', '', 'contact', 'agent') returning id into pp3;
+  v1 := gen_random_uuid(); v2 := gen_random_uuid(); insert into public.first_visits (id, property_id, started_from, created_by) values (v1, h3, 'address', 'rb-db-agent@example.com'), (v2, h4, 'address', 'rb-db-agent@example.com');
+  insert into public.first_visit_people (id, first_visit_id, property_person_id) values (gen_random_uuid(), v2, pp3);
+  perform public.agent_buyers_words(h4, pp2, 'RB for Jo'); perform public.agent_buyers_words(h4, pp3, 'RB for Lee'); perform public.agent_buyers_words(h4, null, 'RB for the home');
+  n := n + 1; if not coalesce(((select count(distinct source_ref) from public.qa_answers where property_id = h4 and question_key = 'wd_in_mind' and source_ref not in (h4, pp3)) = 3), false) then bad := bad || 'the test''s words are not where 085 keeps them; '; end if;
+  j := public.agent_double_get('home', h3, h4); j2 := public.agent_home_double_join(h3, h4, j->>'seen');
+  select string_agg((e->>'text') || case when e->>'person' = pp::text then '=Jo' when e->>'person' = pp3::text then '=Lee' when e->>'person' is null then '=home' else '=?' end, ', ' order by e->>'text') into x from jsonb_array_elements(public.agent_buyers_get(h3)->'words') e;
+  n := n + 1; if not coalesce((j2->>'state' = 'joined' and x = 'RB for Jo=Jo, RB for Lee=Lee, RB for the home=home'), false) then bad := bad || 'who they had in mind, after a join: ' || coalesce((coalesce(x, 'nothing'))::text, '') || '; '; end if;
 
   -- ═══ the whole of it: nothing sealed changed, nothing was sent ═══
   n := n + 1; if not coalesce(((select md5(concat_ws('|', (select string_agg(md5(t::text), '' order by t.id) from public.agreements t where t.status <> 'draft' and t.id <> ag), (select string_agg(md5(t::text), '' order by t.id) from public.signatures t),

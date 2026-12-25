@@ -14,7 +14,7 @@ declare n int := 0; bad text := ''; x text; j jsonb; j2 jsonb; f jsonb; r record
   was jsonb; med jsonb; key_before text; old_at timestamptz := now() - interval '200 days'; mid_at timestamptz := now() - interval '20 days'; guards text; others text;
   touched text[] := array['appraisal_joined_suburbs', 'appraisal_suburb_sales', 'agent_market_sales_review', 'sales_medians', 'agent_sales_medians', 'agent_sales_library', 'sales_correct_set', 'appraisal_comp_library',
     'for_sale_homes_rules', 'agent_for_sale_near', 'agent_for_sale_list', 'sales_file', 'agent_sales_import', 'agent_sales_run_start', 'agent_appraisal_send', 'sales_file_advert'];
-  fresh text[] := array['suburb_one_spelling', 'agent_sales_suburb_names', 'agent_sales_gaps'];
+  fresh text[] := array['sales_advert_named', 'suburb_one_spelling', 'agent_sales_suburb_names', 'agent_sales_gaps'];
 begin
   perform set_config('lock_timeout', '5s', true);   -- a row somebody holds stops the test, never the portal
   tm := date_trunc('month', td)::date; lm := (tm - interval '1 month')::date;
@@ -311,6 +311,16 @@ begin
   n := n + 1; if r.ad_text <> 'RB named.' or r.price <> 610000 or r.bedrooms is not null or (j->>'adverts')::int <> 1 or jsonb_array_length(j->'skipped') <> 1 then bad := bad || 'ADVERT BY SALE_ID ' || j::text || '; '; end if;
   j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'gathered_at', mid_at, 'sales', jsonb_build_array(jsonb_build_object('sale_id', s4, 'ad_text', 'RB older.'))));
   n := n + 1; if (select ad_text from public.market_sales where id = s4) <> 'RB named.' then bad := bad || 'AN OLDER ADVERT WON; '; end if;
+  -- nothing else about the sale moves (one from a comparable stays out of the figures), another home's advert is refused, and one filed before any advert was read still takes an older one
+  update public.market_sales set from_comps = true, ad_text = '', field_sources = field_sources - 'ad_text' where id = s5 returning gathered_at into old_at;
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'adverts_only', true, 'gathered_at', mid_at - interval '9 days', 'sales', jsonb_build_array(jsonb_build_object('sale_id', s5, 'ad_text', 'RB read earlier.'),
+    jsonb_build_object('sale_id', s4, 'address', '99 Rbdc Street', 'suburb', 'St Rbton', 'price', 5, 'ad_text', 'RB another home.'))));
+  select * into r from public.market_sales where id = s5;
+  n := n + 1; if r.ad_text <> 'RB read earlier.' or not r.from_comps or r.gathered_at <> old_at or j->'skipped'->0->>'why' not like 'The address and the price both differ%' then bad := bad || 'A NAMED ADVERT DID MORE: ' || j::text || '; '; end if;
+  perform public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(jsonb_build_object('sale_id', s5, 'ad_text', 'RB by itself.'))));
+  select * into r from public.market_sales where id = s5; n := n + 1; if r.ad_text <> 'RB by itself.' or not r.from_comps or r.gathered_at <> old_at then bad := bad || 'AN ADVERT BY ITSELF DID MORE; '; end if;
+  perform public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'adverts_only', true, 'sales', jsonb_build_array(jsonb_build_object('sale_id', s5, 'blanks_only', true, 'ad_text', 'RB over it.'))));
+  n := n + 1; if (select ad_text from public.market_sales where id = s5) <> 'RB by itself.' then bad := bad || 'BLANKS ONLY REPLACED AN ADVERT; '; end if;
   -- blanks only: an advert goes on where there is none, and never over one
   update public.market_sales set ad_text = '', field_sources = field_sources - 'ad_text' where id = s5;
   j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(jsonb_build_object('sale_id', s4, 'blanks_only', true, 'ad_text', 'RB over it.', 'bedrooms', 4), jsonb_build_object('sale_id', s5, 'blanks_only', true, 'ad_text', 'RB a blank.'))));

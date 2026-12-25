@@ -2020,7 +2020,8 @@ No new table or column. `DATA-CARE-PLAN.md`, Part 3, is the brief. A removed fil
   (`filed_as_different`; `timeline_stage` by an agent with no agreement) are let go. Any other kind, or a new one, keeps the file. Also checked now: a
   client's timeline comment, a client's answers, and what a client did on an appraisal. Every reason names the thing, with its date. A
   JOB THAT ADDS A TABLE a client can write to, or a new kind of history that is only Tim's own, adds its line here.
-- `property_goes_with(property)`: `{goes: [{key, n, text, short, names}], touches, goals, seen}`. Touches are never in `goes`.
+- `property_goes_with(property)`: `{goes: [{key, n, text, short, names}], touches, goals, reports, seen}`. Touches are never in `goes`. `buyer_plan_there(property)`: a
+  buyer plan (085) with something in it, counted here and held to its home by a join (097). `reports`: its area reports (086) with a link, which stay.
 - `agent_property_removable(property)` (is_agent): `{ok, removed, why}`, and the list when ok.
 - `agent_property_remove(property, seen)` (is_agent): what the page calls. If anything was added or taken away since `seen`, nothing changes and it
   answers `{state: 'changed', now}`. `agent_property_shelve(property, 'remove')` still works for a page left open and keeps the list as `kept.went`.

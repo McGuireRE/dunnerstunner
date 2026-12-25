@@ -464,6 +464,8 @@ begin
     if exists (select 1 from public.crm_profiles y where y.property_id = p_go and public.want_words(y) <> '') then m := m || 'what they want'::text; end if;
     select count(*) into n from public.qa_answers x1 where x1.property_id = p_go and not exists (select 1 from public.qa_answers y where y.property_id = p_keep and y.question_key = x1.question_key and y.contact_id is not distinct from x1.contact_id);
     if n > 0 then m := m || public.double_n(n, 'answer you filled in', 'answers you filled in'); end if;
+    select count(*) into n from public.qa_answers x1 where x1.property_id = p_go and exists (select 1 from public.qa_answers y where y.property_id = p_keep and y.question_key = x1.question_key and y.contact_id is not distinct from x1.contact_id);
+    if n > 0 then s := s || (case when n = 1 then 'One answer is on both. The other one''s stays' else n || ' answers are on both. The other one''s stay' end || ' on the file in Removed.'); end if;
     select count(*) into n from public.appraisal_views y where y.property_id = p_go; if n > 0 then m := m || public.double_n(n, 'draft appraisal', 'draft appraisals'); end if;
     select count(*) into n from public.area_reports y where y.property_id = p_go; if n > 0 then m := m || public.double_n(n, 'area report', 'area reports'); end if;
     -- only one of these to a home: the one kept keeps its own
@@ -511,7 +513,7 @@ end $$;
 create function public.home_holds(p_id uuid, p_what text) returns boolean language sql stable security definer set search_path = public as $$
   select case p_what when 'visit' then exists (select 1 from public.first_visits x where x.property_id = p_id) or exists (select 1 from public.property_rooms x where x.property_id = p_id)
     when 'agreement' then exists (select 1 from public.agreements x where x.property_id = p_id) when 'appointment' then exists (select 1 from public.prelistings x where x.property_id = p_id)
-    when 'check' then exists (select 1 from public.property_inspections x where x.property_id = p_id) when 'buyers' then exists (select 1 from public.buyer_plans x where x.property_id = p_id) else true end
+    when 'check' then exists (select 1 from public.property_inspections x where x.property_id = p_id) when 'buyers' then public.buyer_plan_there(p_id) else true end
 $$;
 revoke all on function public.double_plan(text, uuid, uuid), public.home_holds(uuid, text) from public, anon, authenticated;
 
@@ -955,6 +957,9 @@ begin
    where id = p_keep;
 
   -- everything of theirs that isn't one goal's (063's own lines)
+  -- 086: "Not sent after all" puts back the last contact before that send: for either one's reports, that is now the later of the two
+  update public.area_reports x set sent_prev = greatest(x.sent_prev, case when x.contact_id = p_go then k.last_contacted_at else g.last_contacted_at end)
+   where x.contact_id in (p_go, p_keep) and x.sent_at > case when x.contact_id = p_go then k.last_contacted_at else g.last_contacted_at end;
   perform public.person_join_rest(null, p_go, p_keep);
   -- each row in the portal that is them, by the "Same person?" answer itself; a question about somebody else is asked again
   loop
@@ -1039,6 +1044,18 @@ begin
      and not exists (select 1 from public.crm_communication_links y where y.communication_id = x.communication_id and y.property_id = p_keep and y.contact_id is not distinct from x.contact_id and y.role = x.role);
   update public.crm_profiles set property_id = p_keep where property_id = p_go;
   update public.qa_answers x set property_id = p_keep, source_ref = case when x.source_ref = p_go then p_keep else x.source_ref end where x.property_id = p_go and not exists (select 1 from public.qa_answers y where y.property_id = p_keep and y.question_key = x.question_key and y.contact_id is not distinct from x.contact_id);
+  -- 085 finds who they had in mind through the person or the visit it was written under. Where that stays on the file that goes, it is kept
+  -- under the same person on the home kept, else under the home itself; if there are words there already, it stays with its file
+  for r in select a.id, vp.first_visit_id fv, g.id gid, g.property_id gp, g.role grole, g.contact_id gc, btrim(g.email) ge, public.norm_name(g.legal_name) gn from public.qa_answers a
+             left join public.first_visit_people vp on vp.id = a.source_ref left join public.property_people g on g.id = coalesce(vp.property_person_id, a.source_ref)
+            where a.property_id = p_keep and a.question_key = 'wd_in_mind' and not a.by_vendor
+              and (g.property_id = p_go or exists (select 1 from public.first_visits f where f.property_id = p_go and f.id in (vp.first_visit_id, a.source_ref))) order by a.answered_at desc, a.id loop
+    lk := case when r.gp = p_keep then r.gid else (select k.id from public.property_people k where k.property_id = p_keep and k.role <> 'former' and ((r.gc is not null and k.contact_id = r.gc) or (r.ge <> '' and lower(btrim(k.email)) = lower(r.ge))
+       or (r.gn <> '' and public.norm_name(k.legal_name) = r.gn and (r.ge = '' or btrim(k.email) = ''))) order by k.position, k.id limit 1) end;
+    if r.grole = 'former' or (public.buyers_words_row(p_keep, lk)).id is not null then
+      update public.qa_answers set property_id = p_go where id = r.id;
+    else update public.qa_answers set source = 'tim', source_ref = coalesce(lk, p_keep) where id = r.id; end if;
+  end loop;
   -- area reports, as a save that points one at another home does it (086): what it gave the other profile is forgotten, so it only ever fills a blank here
   update public.area_reports set property_id = p_keep, gave = '{}'::jsonb where property_id = p_go;
   -- notes about the home are kept by address: under the kept home's own when it has a whole one

@@ -200,7 +200,11 @@ __MIGRATION__
   perform public.agent_buyers_save(p3, 1, gen_random_uuid(), '{"summary":"RB changed"}', '[]');
   CHECK(public.agent_property_remove(p3, j->>'seen')->>'state' = 'changed', 'a buyer plan changed since he looked is not seen');
   CHECK(public.agent_property_remove(p3, public.agent_property_removable(p3)->>'seen')->>'state' = 'removed' and exists (select 1 from public.buyer_plans where property_id = p3), 'a file with a buyer plan is not removed, or its plan is lost');
+  CHECK(j->>'reports' = '0', 'an area report is counted where there is none');
   REFUSED(perform public.agent_buyers_save(p3, 2, gen_random_uuid(), '{"summary":"RB late"}', '[]'), 'in Removed', 'a buyer plan saved on a removed file');
+  insert into public.properties (address) values ('41 Rbrf Street, Rbton') returning id into p2; perform public.agent_buyers_save(p2, 0, gen_random_uuid(), '{}', '[]');
+  insert into public.area_reports (kind, own_listing, property_id, started_from, status, slug, token_hash) values ('seller', false, p2, 'property', 'ready', 'rbton', repeat('cd', 32));
+  j := public.agent_property_removable(p2); CHECK(not j->'goes' @> '[{"key":"buyers"}]' and j->>'reports' = '1', 'an empty buyer plan is counted, or an area report is not said: ' || j::text);
   perform public.agent_property_shelve(p3, 'restore'); CHECK((select summary from public.buyer_plans where property_id = p3) = 'RB changed', 'brought back, its buyer plan is not as it was');
 
   -- ═══ who may call it ═══
@@ -208,7 +212,7 @@ __MIGRATION__
   REFUSED(perform public.agent_property_removable(p1), 'Agent only', 'a client asking what can be removed');
   REFUSED(perform public.agent_property_remove(p1, 'x'), 'Agent only', 'a client removing a file');
   perform set_config('request.jwt.claims', agent, true);
-  foreach x in array array['shelf_day(timestamptz)', 'property_doc_block(uuid)', 'property_goes_with(uuid)', 'property_remove_block(uuid)'] loop
+  foreach x in array array['shelf_day(timestamptz)', 'property_doc_block(uuid)', 'property_goes_with(uuid)', 'property_remove_block(uuid)', 'buyer_plan_there(uuid)'] loop
     CHECK(not has_function_privilege('anon', ('public.' || x)::regprocedure, 'execute') and not has_function_privilege('authenticated', ('public.' || x)::regprocedure, 'execute'), 'a helper can be called from outside');
   end loop;
   foreach x in array array['agent_property_removable(uuid)', 'agent_property_remove(uuid, text)', 'agent_property_shelve(uuid, text)'] loop

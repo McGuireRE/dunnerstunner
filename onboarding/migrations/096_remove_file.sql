@@ -24,7 +24,7 @@
 -- Additive: no table, no column; nothing is dropped. No signed record, signature, fingerprint or guard changes.
 
 do $$ begin
-  if to_regclass('public.buyer_plans') is null then raise exception 'Buyer development (085) goes live before this one'; end if;
+  if to_regclass('public.buyer_plans') is null or to_regclass('public.area_reports') is null then raise exception 'Buyer development (085) and area reports (086) go live before this one'; end if;
 end $$;
 
 create function public.shelf_day(p_at timestamptz) returns text language sql stable set search_path = public as $$
@@ -148,6 +148,13 @@ end $$;
 revoke all on function public.property_remove_block(uuid) from public, anon, authenticated;
 
 -- What goes with a file: [{key, n, text, short, names}], what stays (touches, goals), and seen: a mark of exactly which records that was
+-- a buyer plan (085) with something in it: one that was only opened, or emptied again, is not counted
+create function public.buyer_plan_there(p_id uuid) returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.buyer_plans b where b.property_id = p_id and (btrim(concat(b.summary, b.headline, b.ad_line, b.vision, b.private_note)) <> '' or jsonb_array_length(b.shots || b.tips || b.targets || b.spaces) > 0))
+      or exists (select 1 from public.buyer_profiles b where b.property_id = p_id and b.removed_at is null)
+$$;
+revoke all on function public.buyer_plan_there(uuid) from public, anon, authenticated;
+
 create function public.property_goes_with(p_id uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare o jsonb := '[]'::jsonb; ids text := ''; n int; s text; nms jsonb; k int; g int; p public.properties;
@@ -165,7 +172,7 @@ begin
   if n > 0 then o := o || jsonb_build_object('key', 'appointments', 'n', n, 'text', n || case when n = 1 then ' appointment' else ' appointments' end); end if; ids := ids || '|p' || coalesce(s, '');
   select count(*), string_agg(i.id::text, ',' order by i.id) into n, s from public.property_inspections i where i.property_id = p_id;
   if n > 0 then o := o || jsonb_build_object('key', 'checks', 'n', n, 'text', n || case when n = 1 then ' disclosures check' else ' disclosures checks' end); end if; ids := ids || '|i' || coalesce(s, '');
-  select count(*), max(b.version::text) || coalesce((select string_agg(q.id::text || coalesce(q.removed_at::text, ''), ',' order by q.id) from public.buyer_profiles q where q.property_id = p_id), '') into n, s from public.buyer_plans b where b.property_id = p_id;   -- 085
+  select count(*) filter (where public.buyer_plan_there(p_id)), max(b.version::text) || coalesce((select string_agg(q.id::text || coalesce(q.removed_at::text, ''), ',' order by q.id) from public.buyer_profiles q where q.property_id = p_id), '') into n, s from public.buyer_plans b where b.property_id = p_id;   -- 085
   if n > 0 then o := o || jsonb_build_object('key', 'buyers', 'n', 1, 'text', '1 buyer plan'); end if; ids := ids || '|b' || coalesce(s, '');
   select count(*), string_agg(t.id::text, ',' order by t.id) into n, s from public.timeline_steps t join public.property_timelines tl on tl.id = t.timeline_id where tl.property_id = p_id;
   if n > 0 then o := o || jsonb_build_object('key', 'steps', 'n', n, 'text', n || case when n = 1 then ' timeline step' else ' timeline steps' end); end if; ids := ids || '|t' || coalesce(s, '');
@@ -194,7 +201,8 @@ begin
   -- what stays: touches are never on the list (Tim's diary rule), and a goal keeps its own page
   select count(distinct x.communication_id) into k from public.crm_communication_links x where x.property_id = p_id or x.lead_id in (select l.id from public.leads l where l.property_id = p_id);
   select count(*) into g from public.leads l where l.property_id = p_id and l.status = 'open';
-  return jsonb_build_object('goes', o, 'touches', k, 'goals', g, 'seen', md5(ids));
+  select count(*) into n from public.area_reports r where r.property_id = p_id and r.status in ('ready', 'sent');   -- 086: made already, with a link that opens
+  return jsonb_build_object('goes', o, 'touches', k, 'goals', g, 'reports', n, 'seen', md5(ids));
 end $$;
 revoke all on function public.property_goes_with(uuid) from public, anon, authenticated;
 
