@@ -1824,7 +1824,7 @@ Tests: tests/text-signup-rollback.js/.sql (the live practice run reads tests/tex
 `--all-of-077`, `--since-068` and `--since-069` run the older jobs' own tests with 078 on top, local only), tests/text-signup-race.js,
 tests/text-signup.test.js, text-signup-fn.test.js.
 
-## 085_buyer_development.sql (Buyer development, first pass, 24 December 2026; 085 is a holding number; written and tested on the local stand-in to 075 only, NOT applied)
+## 085_buyer_development.sql (Buyer development, first pass, 24 December 2026; APPLIED as 20261225051012)
 Who is likely to buy a home and how they'd use it, entered once and read by the appraisal, the advertisement draft and the agency agreement.
 - `buyer_plans` (one row per property): `summary`, `headline`, `ad_line`, `vision`, `agreed_at`/`agreed_by` ("Agreed together", never a
   signature), the campaign lists `shots`, `tips`, `targets`, `spaces` (what Tim added to the home's rooms), `private_note`, `version`, `last_save`.
@@ -1872,7 +1872,7 @@ The job is in the private repository McGuireRE/dunnerstunner-copy; this is the p
 - Cron `portal-copy-watch` (:07 and :37) calls `portal-copy` only when an email is due; its secret is `app_secrets.portal_copy_cron`.
 Tests: tests/portal-copy-rollback.js/.sql (builds portal-copy-practice.sql), tests/portal-copy-fn.test.js, tests/portal-copy.test.js.
 
-## 086_area_reports.sql (Area reports, made from a lead, a person or a property, 25 December 2026; written and tested on the local stand-in to 079 only, NOT applied; the number is settled at go-live)
+## 086_area_reports.sql (Area reports, made from a lead, a person or a property, 25 December 2026; APPLIED as 20261225073920)
 
 Brief: AREA-REPORTS-PLAN.md. Additive: three tables, two columns, new functions. No existing function, trigger, policy or stored row
 changes. Needs 068, 070 and 077 (all live). Nothing here sends anything.
@@ -1925,7 +1925,7 @@ Undo: the pages back first, then the two functions again from 078_text_signup.sq
 Tests: tests/sale-wording-rollback.js/.sql (the live practice run reads tests/sale-wording-practice.sql, built from it; `--all-of-071`, `--all-of-077`,
 `--all-of-078` and `--all-of-079` run the older jobs' own tests with 090 on top, local only), tests/text-signup.test.js, sales-report.test.js.
 
-## 090_pale_dots.sql (Pale dots for every suburb sale on the price evidence graph, look 13, December 2026; the number is PROVISIONAL; written and tested on the local stand-in chain to 074 only, NOT applied)
+## 089_pale_dots.sql (Pale dots for every suburb sale on the price evidence graph, look 13, December 2026; written and tested on the local stand-in chain to 074 only, NOT applied)
 - `appraisal_snapshot_build` (066's text, body md5 43372a2ceff559e1019a6612ae256cd0) replaced: seals look 13, nothing else. No table, column
   or row changes: the dots are the `suburbSales` rows every copy already holds (`appraisal_suburb_sales`, 039 and 040).
 - From look 13 the page draws every other home sold in the suburb in the past year as a small pale dot (a comparable's own sale once, as its
