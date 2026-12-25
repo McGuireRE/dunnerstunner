@@ -1868,7 +1868,8 @@ Migration `*_outreach.sql`, after `*_directory.sql`. Additive: no existing objec
   batch, `addr_key` from `sales_addr_key`). A row makes no property, person, lead or timeline: `lead_id` and `contact_id` are filled only by
   `agent_outreach_next`. `send` (send, check, left_out) and `why` are worked out from `flags`, `send_choice` and `name_choice` by `outreach_send_set`; `names` is the
   title, `names_on_letter` is what is printed. The delivered, came back and later-on dates are worked out from the events (`outreach_fold_row`).
-  `askers`: who on the title a "do not contact" is for (`outreach_askers`: not a body, a lawyer named with two others or an agent, unless nobody else is named).
+  `aside`: the names on the title a "do not contact" isn't for unless Tim ticks them, each with why (`outreach_aside`: company, a lawyer named with two others, agent).
+  `outreach_askers` works out the rest (everyone, when nobody else is named; the lawyer too once `name_choice` is all), given in every answer as `askers`.
   Still to walk is `outreach_to_walk` (a reply ends it, ticked or not). `outreach_not_sent`: closed without going (the tracker's `not_sent`), left out of every count.
 - `outreach_events`: append only (`no_change`). `at` is when it was tapped, so ticks may come late, twice or out of order; `client_key` unique.
   `device` and `tap_no` are the phone's own count of its taps: with the newest tap the page had seen, they set the order whatever its clock says (`outreach_tap_at`).
@@ -1884,7 +1885,8 @@ Migration `*_outreach.sql`, after `*_directory.sql`. Additive: no existing objec
 - `agent_outreach(p_q, p_opts)`, `agent_outreach_batch(p_id)`, `agent_outreach_row(p_id)`, `agent_outreach_results(p_kind)`: the readers.
 - `agent_outreach_mark(p)`: ticks and "mark the rest" (its answer's `skipped` names each letter it didn't mark, and why). `agent_outreach_reply(p)`, `agent_outreach_decide(p_row, p)`, `agent_outreach_stop(p)` (add or lift).
 - `agent_outreach_next(p_row, p)`: lead (through `agent_lead_create`), contact, or close. Twice does nothing. `outreach_reach` puts the reply's number and
-  email on the record of someone who was there already (through `agent_contact_method`).
+  email (through `agent_contact_method`) on the record of whoever got in touch (`name`): the person used or anyone on the lead whose name fits, or the person used
+  when the title names one ordinary person. Not when somebody else on the title has it already; then, and when nobody fits, it stays on the row.
 - LOCK ORDER: the advisory lock `public.outreach` (filing, a stop, lifting one, a reply that is a stop), rows by id, the leads side's own locks, batches by id.
   A stop takes the asking row and every row it matches first, in id order (`outreach_stop_hold`). A tick takes no advisory lock.
 Tests: tests/outreach-rollback.js/.sql (the live practice block, tests/outreach-practice.sql, is made from them: make it again after any change to either),
