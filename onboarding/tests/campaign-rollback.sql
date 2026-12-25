@@ -13,10 +13,10 @@ declare out text := ''; bad int := 0; j jsonb; j2 jsonb; n int; x text; rid uuid
   ann text := '{"email":"rb-ann@example.com","sub":"44444444-4444-4444-4444-444444444411","role":"authenticated"}';
   bea text := '{"email":"rb-bea@example.com","sub":"44444444-4444-4444-4444-444444444412","role":"authenticated"}';
   stranger text := '{"email":"rb-cp-stranger@example.com","sub":"44444444-4444-4444-4444-444444444413","role":"authenticated"}';
-  replaced constant text[] := array['ap_pri_answer', 'vendor_priorities_read', 'vendor_priorities_save', 'appraisal_doc_opens_due', 'appraisal_snapshot_build', 'timeline_state', 'vendor_timelines_mine', 'appraisal_event_mine', 'timeline_json', 'timeline_segment_put', 'agent_timelines_brief', 'property_goes_with'];
+  replaced constant text[] := array['ap_pri_answer', 'vendor_priorities_read', 'vendor_priorities_save', 'appraisal_doc_opens_due', 'appraisal_snapshot_build', 'timeline_state', 'vendor_timelines_mine', 'appraisal_event_mine', 'timeline_json', 'timeline_segment_put', 'agent_timelines_brief', 'property_goes_with', 'double_side', 'double_plan'];
   added constant text[] := array['ap_closer_button_old', 'ap_closer_button_new', 'ap_pri_shared', 'ap_pri_places', 'appraisal_changes_claim', 'agent_timeline_template_part', 'agent_campaign_part', 'agent_campaign_package', 'agent_campaign_share', 'agent_campaign_show', 'campaign_seller_view', 'vendor_campaign_read', 'agent_campaign_calendar_new', 'campaign_calendar_read',
     'timeline_segment_steps', 'agent_campaign_part_undo', 'campaign_extra_priced', 'campaign_extras_held', 'agent_campaign_calendar_told', 'campaign_person_off', 'campaign_buyers_before', 'agent_campaign_buyers_ok', 'campaign_same_or_slip',
-    'campaign_same_owner', 'timeline_on_market', 'timeline_round_moved', 'timeline_round_dates', 'timeline_round_day', 'timeline_round_open'];
+    'campaign_same_owner', 'timeline_on_market', 'timeline_round_moved', 'timeline_round_dates', 'timeline_round_day', 'timeline_round_open', 'campaign_package_there'];
   fns_before text; trg_before text; pol_before text; ags_before text; sig_before text; qa_before text; snap_before text; sent_before text; oth_before text; tpl_before text; ev_before text; st_before text; build_before jsonb; own_words text; upd_before text; snap jsonb; fell jsonb; ids uuid[]; pc uuid; tc uuid;
   pa uuid; pb uuid; t uuid; tb uuid; tw uuid; tm uuid; c record; a1 uuid; a2 uuid; a3 uuid; ch uuid; sn uuid; k1 text; k2 text; k3 text; old_btn constant text := 'You''re my preferred agent, let''s talk'; s8 text; td date; m int;
   idless constant text := '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|"calendar": "[^"]*"';   -- ids and keys are random, and can hold any digits
@@ -769,6 +769,25 @@ begin
   j2 := public.property_goes_with(rid); CHECK(j2->'goes' @> '[{"key":"package","n":1,"text":"1 marketing package"}]' and j2->>'seen' <> j->>'seen' and public.property_remove_block(rid) = '', 'a chosen package is on the list, and the file can still be removed');
   perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated'; perform public.agent_campaign_share(tm, true); execute 'reset role';
   CHECK(public.property_remove_block(rid) <> '', 'a campaign that was shared keeps its file');
+
+  -- 097: two doubled homes joined. The person who comes across keeps the day their row was made, and still never sees the shot list an earlier
+  -- owner of the home kept gave; and a package chosen on the one that goes is said on both sides before he taps
+  insert into public.properties (address) values ('14 Rbdouble Street, Rbvale') returning id into rid; perform public.timeline_start(rid, 'rb'); select id into tm from public.property_timelines where property_id = rid and closed_at is null;
+  insert into public.properties (address) values ('14 Rbdouble Street') returning id into pc; perform public.timeline_start(pc, 'rb'); select id into tw from public.property_timelines where property_id = pc and closed_at is null;
+  insert into public.property_people (property_id, legal_name, email, role, created_at) values (rid, 'Rb Earlier Rbowner', 'rb-earlier@example.com', 'owner', now() - interval '9 days');
+  insert into public.property_people (property_id, legal_name, email, role, created_at) values (pc, 'Rb Dee Rbowner', 'rb-dee@example.com', 'owner', now() - interval '9 days') returning id into tc;
+  insert into public.buyer_plans (property_id, shots, private_note, vision, created_at) values (rid, '["Rb earlier owner''s own words"]', '', 'Rb vision', now() - interval '3 days');
+  update public.property_people set role = 'former' where property_id = rid;
+  perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
+  perform public.agent_campaign_buyers_ok(tm, true); perform public.agent_campaign_package(tw, '{"pkg":"rb","items":{"rb_one":1}}', null);
+  j := public.agent_double_get('home', rid, pc); j2 := case when j->'a'->>'id' = rid::text then j->'a' else j->'b' end;
+  CHECK(j->>'state' = 'ready' and (case when j->'a'->>'id' = rid::text then j->'b' else j->'a' end)->'lines' ? 'Marketing package' and not (j2->'lines' ? 'Marketing package') and j2->'keep'->'stays' ? 'The marketing package chosen on the other one stays on the file in Removed. Choose it again on the one you keep.', 'a doubled home''s package is on its side, and he is told it stays behind');
+  j := public.agent_home_double_join(rid, pc, j->>'seen');
+  execute 'reset role';
+  CHECK(j->>'state' = 'joined' and (select property_id = rid and role = 'owner' and created_at < now() - interval '8 days' from public.property_people where id = tc), 'joined, and the person comes across as an owner with their old date');
+  j := public.agent_campaign_show(rid); CHECK(j->'shots' = '[]' and j->'tim'->>'buyers_before' = 'true' and j->'tim'->>'buyers_ok' = 'false', 'and the earlier owner''s shot list is held from them, whatever he had said before they came');
+  perform public.agent_campaign_buyers_ok(tm, true); CHECK(jsonb_array_length(public.agent_campaign_show(rid)->'shots') = 1, 'until he says it is right for them');
+  CHECK(not exists (select 1 from public.shared_record_log where what = 'campaign_person_off' and at >= now()), 'and nothing slipped on the way');
 
   raise exception 'ROLLBACK % wrong. %', bad, out;
 end $t$;

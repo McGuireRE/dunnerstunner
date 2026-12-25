@@ -16075,13 +16075,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   const priFail = (e, what) => new Error(netErr(e) ? 'This didn\'t ' + what + ': there\'s no signal. Try again when you have signal.' : 'This didn\'t ' + what + '. Please try again.');
   const priSaid = (e, whose) => e ? { ok: false, offline: netErr(e), message: netErr(e) ? 'That didn\'t save: there\'s no signal. ' + whose + ' answer is still here, so try again when you have signal.' : 'That didn\'t save: ' + String(e.message || 'please try again.').replace(/\.?$/, '.') } : { ok: true };
-  // the seller's own answers on a copy sent to them: the one-at-a-time screen (a copy sealed at look 12 or below) and the boxes share it
+  // the seller's own answers on a copy sent to them: the one-at-a-time screen (a copy sealed at look 13 or below) and the boxes share it
   const apPriMine = c => ({
     load: async () => { const { data, error } = await sb.rpc('vendor_priorities_read', { p_snapshot: c.sid }); if (error || !data) throw priFail(error, 'open'); return data; },
     save: async (k, v) => { let e = null; try { const r = await sb.rpc('vendor_priorities_save', { p_snapshot: c.sid, p_key: k, p_value: v }); e = r.error; } catch (x) { e = x; } return priSaid(e, 'Your'); },   // a changed answer's email goes ten minutes on, from the five-minute job
     finish: async () => { try { await sb.rpc('vendor_priorities_finish', { p_snapshot: c.sid }); } catch (_) { } return { ok: true }; } });
   /* 098: the same questions, each in a box beside the part of the appraisal it is about. Put on the page around the drawing, never in it: not
-     in the sealed copy, not in its fingerprint, not in print. A copy sealed at look 12 or below has none, and keeps its button. */
+     in the sealed copy, not in its fingerprint, not in print. A copy sealed at look 13 or below has none, and keeps its button. */
   let AP_BOX = null;
   function apPriBoxes(c) {
     if (AP_BOX) { AP_BOX.flush(); AP_BOX.stop(); AP_BOX = null; }

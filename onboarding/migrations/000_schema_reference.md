@@ -2147,7 +2147,7 @@ data-care-2-undo.js and data-care-2-undo-check.js, doubles.test.js.
 
 ## 098 (provisional number, built 24 December 2026, NOT applied): Your campaign (CAMPAIGN-PAGE-PLAN.md, job 2c)
 
-One new table, for the calendar link's key. Goes on after 092, 095, 096 and 097. Rollback test `tests/campaign-rollback.js` (+ `.sql`; output kept as `tests/campaign-practice.sql`), on the local copy `tests/campaign-build.sh` makes. `property_goes_with` (096) names a marketing package too.
+One new table, for the calendar link's key. Goes on after 092, 095, 096 and 097. Rollback test `tests/campaign-rollback.js` (+ `.sql`; output kept as `tests/campaign-practice.sql`), on the local copy `tests/campaign-build.sh` makes. `property_goes_with` (096) names a marketing package too, and so do 097's `double_side` and `double_plan`, through `campaign_package_there(property)`. When 097's join brings a person to a home, `campaign_person_off` notes the arrival on that home's open timeline, so an earlier owner's shot list stays held from them.
 
 - `qa_answers.value.comment` (source `appraisal_priorities`): a short comment beside an answer, up to 500 letters; a comment alone counts as an answer.
 - `property_timelines.campaign_package` (jsonb {pkg, band, items, extras [{name, price}], quoted, override}; the agreement's own campaign shape),

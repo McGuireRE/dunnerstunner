@@ -267,7 +267,7 @@
   /* ── the overlay: one question at a time, Back and Next, "3 of 9", a close button; Esc closes; focus stays inside and goes back to
      the button that opened it (the shared pattern of lightbox-core.js). o: { set, load: async () => ({ answers, suggestions }),
      save: async (key, value) => ({ ok, message }), finish: async () => ({ ok }), preview: bool, opener }
-     098: only for a copy sealed before the boxes (look 12 and below) and as Tim's preview; presenting, the boxes ask who is answering. ── */
+     098: only for a copy sealed before the boxes (look 13 and below) and as Tim's preview; presenting, the boxes ask who is answering. ── */
   let box = null, st = null;
   function build() {
     box = document.createElement('div'); box.className = 'qa-ov'; box.hidden = true;
