@@ -438,7 +438,7 @@ begin
      order by x.created_at, x.id loop
     if o.same_name and o.shared is not null then contact_id := o.id; words := 'Same name and the same ' || o.shared || ' as ' || o.nm2 || ', already on record. Check whether they are the same person.'; return; end if;
     if contact_id is null and o.same_name then contact_id := o.id; k := 'name'; words := 'Same name as ' || o.nm2 || ', already on record. Check whether they are the same person.'; end if;
-    if contact_id is null and o.shared is not null then contact_id := o.id; k := 'value'; words := 'Same ' || o.shared || ' as ' || case when btrim(o.nm2) = '' then 'someone with no name, already on record' else o.nm2 || ', already on record with a different name' end || '. Check whether they are the same person.'; end if;   -- 101: no name
+    if contact_id is null and o.shared is not null then contact_id := o.id; k := 'value'; words := 'Same ' || o.shared || ' as ' || case when btrim(o.nm2) = '' then 'someone with no name, already on record' when coalesce(nm, '') = '' then o.nm2 || ', already on record' else o.nm2 || ', already on record with a different name' end || '. Check whether they are the same person.'; end if;   -- 101: no name
   end loop;
 end $function$;
 
@@ -468,8 +468,9 @@ begin
      and (c.lead_source = 'lead' or exists (select 1 from public.leads l where l.contact_id = c.id)
           or exists (select 1 from public.crm_property_links x where x.contact_id = c.id and x.source = 'lead')   -- 101
           or exists (select 1 from public.person_links x where x.contact_id = c.id and x.source = 'met'))   -- 101: saved from a meeting
-     and not (exists (select 1 from public.person_links x where x.contact_id = c.id)
-              and not exists (select 1 from public.person_links x where x.contact_id = c.id and (x.source = 'met' or x.property_id is null or not public.property_is_removed(x.property_id)))));   -- 101: someone he met stays when the file at that address is removed
+     and not (not exists (select 1 from public.crm_communication_links y join public.crm_communications m on m.id = y.communication_id where y.contact_id = c.id and m.met is not null)   -- 101: someone he met stays when the file at that address is removed, a Might sell too
+              and exists (select 1 from public.person_links x where x.contact_id = c.id)
+              and not exists (select 1 from public.person_links x where x.contact_id = c.id and (x.property_id is null or not public.property_is_removed(x.property_id)))));
 end $function$;
 
 create or replace function public.agent_people_cards() returns jsonb language plpgsql stable security definer set search_path = public as $$
@@ -491,8 +492,9 @@ begin
         from public.leads l left join public.properties p on p.id = l.property_id
        where l.contact_id = c.id or l.id in (select lp.lead_id from public.lead_people lp where lp.contact_id = c.id)) g
    where c.archived_at is null
-     and not (exists (select 1 from public.person_links x where x.contact_id = c.id)
-              and not exists (select 1 from public.person_links x where x.contact_id = c.id and (x.source = 'met' or x.property_id is null or not public.property_is_removed(x.property_id)))));   -- 101: someone he met stays when the file at that address is removed
+     and not (not exists (select 1 from public.crm_communication_links y join public.crm_communications m on m.id = y.communication_id where y.contact_id = c.id and m.met is not null)   -- 101: someone he met stays when the file at that address is removed, a Might sell too
+              and exists (select 1 from public.person_links x where x.contact_id = c.id)
+              and not exists (select 1 from public.person_links x where x.contact_id = c.id and (x.property_id is null or not public.property_is_removed(x.property_id)))));
 end $$;
 
 CREATE OR REPLACE FUNCTION public.agent_person_archive(p_contact uuid)
@@ -512,7 +514,8 @@ begin
     when 'offer_signer' then 'They are on an offer, so they stay' when 'prelisting' then 'They are on a Questions before we meet, so they stay' when 'lawyer_link' then 'They are a lawyer on a file, so they stay'
     else 'They are on The Quiet List, so they stay' end; end if;
   if exists (select 1 from public.property_people x where x.contact_id = c.id) then raise exception 'They are on a property file, so they stay'; end if;
-  if exists (select 1 from public.crm_property_links x join public.properties pr on pr.id = x.property_id where x.contact_id = c.id and x.is_current and not pr.profile_only and x.role not in ('enquirer', 'open_home_attendee', 'viewing')   -- 101: the line below
+  if exists (select 1 from public.crm_property_links x join public.properties pr on pr.id = x.property_id where x.contact_id = c.id and x.is_current and not pr.profile_only and x.role not in ('enquirer', 'open_home_attendee', 'viewing')   -- 101: the lines below
+         and not public.property_is_removed(pr.id)
     and not (x.role = 'occupier' and x.source = 'met')) then   -- 101: living at an address is not being on its file
     raise exception 'They are on a property file, so they stay'; end if;
   if exists (select 1 from public.aml_files x where x.contact_id = c.id) then raise exception 'They have an AML file, so they stay'; end if;
@@ -1476,7 +1479,11 @@ revoke all on function public.met_no(uuid), public.met_known(uuid), public.met_n
   -- ── V. review 4: what the join of the two jobs left ──
   insert into public.properties (address, profile_only) values ('84 Rbchip Street, Rbvale', false) returning id into pid;
   r := public.agent_met_save(jsonb_build_object('how', 'Door knock', 'who', 'Neighbour', 'name', 'Rvten Rbone', 'phone', '021 000 0845', 'property_id', pid)); a1 := (r->>'contact_id')::uuid;
+  r2 := public.agent_met_save(jsonb_build_object('how', 'Door knock', 'who', 'Might sell', 'name', 'Rvsell Rbone', 'phone', '021 000 0848', 'property_id', pid)); a2 := (r2->>'contact_id')::uuid;
+  r2 := public.agent_met_save(jsonb_build_object('how', 'Door knock', 'who', 'Just met', 'name', 'Rvowns Rbone', 'phone', '021 000 0849', 'property_id', pid, 'owns', true)); a3 := (r2->>'contact_id')::uuid;
   perform public.agent_property_shelve(pid, 'remove');
+  if coalesce((exists (select 1 from jsonb_array_elements(public.agent_people_cards()) q where q->>'id' = a2::text)), false) then out := out || 'v1 and a might sell met there; '; good := good + 1; else bad := bad + 1; out := out || 'V1 AND A MIGHT SELL MET THERE IS WRONG; '; end if;
+  perform public.agent_person_archive(a3); if coalesce(((select archived_at is not null from public.crm_contacts where id = a3)), false) then out := out || 'v1 an owner met there can be archived once the file is removed; '; good := good + 1; else bad := bad + 1; out := out || 'V1 AN OWNER MET THERE CAN BE ARCHIVED ONCE THE FILE IS REMOVED IS WRONG; '; end if;
   if coalesce((public.property_is_removed(pid) and exists (select 1 from jsonb_array_elements(public.agent_people_cards()) q where q->>'id' = a1::text) and exists (select 1 from jsonb_array_elements(public.agent_people()) q where q->>'id' = a1::text)), false) then out := out || 'v1 someone he met stays on people when the file at that address is removed; '; good := good + 1; else bad := bad + 1; out := out || 'V1 SOMEONE HE MET STAYS ON PEOPLE WHEN THE FILE AT THAT ADDRESS IS REMOVED IS WRONG; '; end if;
   r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rvown Rbone","phone":"021 000 0846","address":"85 Rbchip Street, Rbvale"}'); a1 := (r->>'contact_id')::uuid; pid := (r->>'property_id')::uuid;
   perform public.agent_contact_owns(a1, '{"address":"85 Rbchip Street, Rbvale"}');
@@ -1485,6 +1492,8 @@ revoke all on function public.met_no(uuid), public.met_known(uuid), public.met_n
   if coalesce((public.lead_tile_json((r->>'lead_id')::uuid)->>'last_touch' is null and public.lead_tile_json((r2->>'lead_id')::uuid)->>'last_touch' is not null), false) then out := out || 'v3 only told about them: never in touch; at the door: in touch; '; good := good + 1; else bad := bad + 1; out := out || 'V3 ONLY TOLD ABOUT THEM: NEVER IN TOUCH; AT THE DOOR: IN TOUCH IS WRONG; '; end if;
   r := public.agent_met_save('{"how":"Event","who":"Just met","phone":"021 000 0847"}'); r2 := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvnum","phone":"021 000 0847"}');
   if coalesce((r2->>'doubt' = 'Same number as someone with no name, already on record. Check whether they are the same person.'), false) then out := out || 'v4 the question about someone with no name says so; '; good := good + 1; else bad := bad + 1; out := out || 'V4 THE QUESTION ABOUT SOMEONE WITH NO NAME SAYS SO IS WRONG; '; end if;
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvnamed Q","phone":"021 000 0850"}'); r2 := public.agent_met_save('{"how":"Event","who":"Just met","phone":"021 000 0850"}');
+  if coalesce((r2->>'doubt' = 'Same number as Rvnamed Q, already on record. Check whether they are the same person.'), false) then out := out || 'v4 and when it is the new one with no name; '; good := good + 1; else bad := bad + 1; out := out || 'V4 AND WHEN IT IS THE NEW ONE WITH NO NAME IS WRONG; '; end if;
 
   perform set_config('request.jwt.claims', '', true);
   if coalesce((md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = '760e3d102c39745128881f89f0bf8534'), false) then out := out || 'the signing guard unchanged; '; good := good + 1; else bad := bad + 1; out := out || 'THE SIGNING GUARD UNCHANGED IS WRONG; '; end if;

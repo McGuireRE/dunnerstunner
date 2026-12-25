@@ -519,7 +519,7 @@ begin
      order by x.created_at, x.id loop
     if o.same_name and o.shared is not null then contact_id := o.id; words := 'Same name and the same ' || o.shared || ' as ' || o.nm2 || ', already on record. Check whether they are the same person.'; return; end if;
     if contact_id is null and o.same_name then contact_id := o.id; k := 'name'; words := 'Same name as ' || o.nm2 || ', already on record. Check whether they are the same person.'; end if;
-    if contact_id is null and o.shared is not null then contact_id := o.id; k := 'value'; words := 'Same ' || o.shared || ' as ' || case when btrim(o.nm2) = '' then 'someone with no name, already on record' else o.nm2 || ', already on record with a different name' end || '. Check whether they are the same person.'; end if;   -- 101: no name
+    if contact_id is null and o.shared is not null then contact_id := o.id; k := 'value'; words := 'Same ' || o.shared || ' as ' || case when btrim(o.nm2) = '' then 'someone with no name, already on record' when coalesce(nm, '') = '' then o.nm2 || ', already on record' else o.nm2 || ', already on record with a different name' end || '. Check whether they are the same person.'; end if;   -- 101: no name
   end loop;
 end $function$;
 
@@ -551,8 +551,9 @@ begin
      and (c.lead_source = 'lead' or exists (select 1 from public.leads l where l.contact_id = c.id)
           or exists (select 1 from public.crm_property_links x where x.contact_id = c.id and x.source = 'lead')   -- 101
           or exists (select 1 from public.person_links x where x.contact_id = c.id and x.source = 'met'))   -- 101: saved from a meeting
-     and not (exists (select 1 from public.person_links x where x.contact_id = c.id)
-              and not exists (select 1 from public.person_links x where x.contact_id = c.id and (x.source = 'met' or x.property_id is null or not public.property_is_removed(x.property_id)))));   -- 101: someone he met stays when the file at that address is removed
+     and not (not exists (select 1 from public.crm_communication_links y join public.crm_communications m on m.id = y.communication_id where y.contact_id = c.id and m.met is not null)   -- 101: someone he met stays when the file at that address is removed, a Might sell too
+              and exists (select 1 from public.person_links x where x.contact_id = c.id)
+              and not exists (select 1 from public.person_links x where x.contact_id = c.id and (x.property_id is null or not public.property_is_removed(x.property_id)))));
 end $function$;
 
 create or replace function public.agent_people_cards() returns jsonb language plpgsql stable security definer set search_path = public as $$
@@ -574,8 +575,9 @@ begin
         from public.leads l left join public.properties p on p.id = l.property_id
        where l.contact_id = c.id or l.id in (select lp.lead_id from public.lead_people lp where lp.contact_id = c.id)) g
    where c.archived_at is null
-     and not (exists (select 1 from public.person_links x where x.contact_id = c.id)
-              and not exists (select 1 from public.person_links x where x.contact_id = c.id and (x.source = 'met' or x.property_id is null or not public.property_is_removed(x.property_id)))));   -- 101: someone he met stays when the file at that address is removed
+     and not (not exists (select 1 from public.crm_communication_links y join public.crm_communications m on m.id = y.communication_id where y.contact_id = c.id and m.met is not null)   -- 101: someone he met stays when the file at that address is removed, a Might sell too
+              and exists (select 1 from public.person_links x where x.contact_id = c.id)
+              and not exists (select 1 from public.person_links x where x.contact_id = c.id and (x.property_id is null or not public.property_is_removed(x.property_id)))));
 end $$;
 
 CREATE OR REPLACE FUNCTION public.agent_person_archive(p_contact uuid)
@@ -596,7 +598,8 @@ begin
     else 'They are on The Quiet List, so they stay' end; end if;
   if exists (select 1 from public.property_people x where x.contact_id = c.id) then raise exception 'They are on a property file, so they stay'; end if;
   -- 099: an interest in a home (enquired, open home, private viewing) is not being on its file
-  if exists (select 1 from public.crm_property_links x join public.properties pr on pr.id = x.property_id where x.contact_id = c.id and x.is_current and not pr.profile_only and x.role not in ('enquirer', 'open_home_attendee', 'viewing')   -- 101: the line below
+  if exists (select 1 from public.crm_property_links x join public.properties pr on pr.id = x.property_id where x.contact_id = c.id and x.is_current and not pr.profile_only and x.role not in ('enquirer', 'open_home_attendee', 'viewing')   -- 101: the lines below
+         and not public.property_is_removed(pr.id)
     and not (x.role = 'occupier' and x.source = 'met')) then   -- 101: living at an address is not being on its file
     raise exception 'They are on a property file, so they stay'; end if;
   if exists (select 1 from public.aml_files x where x.contact_id = c.id) then raise exception 'They have an AML file, so they stay'; end if;

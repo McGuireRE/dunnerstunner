@@ -675,7 +675,11 @@ begin
   -- ── V. review 4: what the join of the two jobs left ──
   insert into public.properties (address, profile_only) values ('84 Rbchip Street, Rbvale', false) returning id into pid;
   r := public.agent_met_save(jsonb_build_object('how', 'Door knock', 'who', 'Neighbour', 'name', 'Rvten Rbone', 'phone', '021 000 0845', 'property_id', pid)); a1 := (r->>'contact_id')::uuid;
+  r2 := public.agent_met_save(jsonb_build_object('how', 'Door knock', 'who', 'Might sell', 'name', 'Rvsell Rbone', 'phone', '021 000 0848', 'property_id', pid)); a2 := (r2->>'contact_id')::uuid;
+  r2 := public.agent_met_save(jsonb_build_object('how', 'Door knock', 'who', 'Just met', 'name', 'Rvowns Rbone', 'phone', '021 000 0849', 'property_id', pid, 'owns', true)); a3 := (r2->>'contact_id')::uuid;
   perform public.agent_property_shelve(pid, 'remove');
+  CHECK(exists (select 1 from jsonb_array_elements(public.agent_people_cards()) q where q->>'id' = a2::text), 'v1 and a might sell met there');
+  perform public.agent_person_archive(a3); CHECK((select archived_at is not null from public.crm_contacts where id = a3), 'v1 an owner met there can be archived once the file is removed');
   CHECK(public.property_is_removed(pid) and exists (select 1 from jsonb_array_elements(public.agent_people_cards()) q where q->>'id' = a1::text) and exists (select 1 from jsonb_array_elements(public.agent_people()) q where q->>'id' = a1::text), 'v1 someone he met stays on People when the file at that address is removed');
   r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rvown Rbone","phone":"021 000 0846","address":"85 Rbchip Street, Rbvale"}'); a1 := (r->>'contact_id')::uuid; pid := (r->>'property_id')::uuid;
   perform public.agent_contact_owns(a1, '{"address":"85 Rbchip Street, Rbvale"}');
@@ -684,6 +688,8 @@ begin
   CHECK(public.lead_tile_json((r->>'lead_id')::uuid)->>'last_touch' is null and public.lead_tile_json((r2->>'lead_id')::uuid)->>'last_touch' is not null, 'v3 only told about them: never in touch; at the door: in touch');
   r := public.agent_met_save('{"how":"Event","who":"Just met","phone":"021 000 0847"}'); r2 := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvnum","phone":"021 000 0847"}');
   CHECK(r2->>'doubt' = 'Same number as someone with no name, already on record. Check whether they are the same person.', 'v4 the question about someone with no name says so');
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvnamed Q","phone":"021 000 0850"}'); r2 := public.agent_met_save('{"how":"Event","who":"Just met","phone":"021 000 0850"}');
+  CHECK(r2->>'doubt' = 'Same number as Rvnamed Q, already on record. Check whether they are the same person.', 'v4 and when it is the new one with no name');
 
   perform set_config('request.jwt.claims', '', true);
   CHECK(md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = '760e3d102c39745128881f89f0bf8534', 'the signing guard unchanged');
