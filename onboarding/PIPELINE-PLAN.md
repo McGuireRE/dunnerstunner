@@ -90,9 +90,11 @@ Tim's go-ahead: his tap, 9:56am NZDT 25 Dec 2026, "Yes, build all three parts". 
 Goes live after part A1. Migration `082_pipeline_map.sql` (a holding number; needs 081).
 
 ### Rules that hold
-- Buyer-safe is on every time the map opens, and after the app was in the background. While it is on, the page shows, and the page's own
-  HTML holds, no name, house number, price, note, tag or photo: only the kind, the street, the suburb and rough timing. The dot is moved
-  to a fixed spot near the home, so the map does not point at a house. People view shows no dots while it is on, and says why.
+- Buyer-safe is one switch for the Map, Suburbs and What's nearby. It is on each time he comes to one of them from anywhere else, and after
+  the app was in the background, whatever was still being waited for. While it is on, the page shows, and the page's own HTML holds, no name,
+  house number, price, note, tag or photo: only the kind, the street, the suburb and rough timing, and a street or suburb only when it is
+  known to be one. The search box, source chips, filters and Suggest sources are out of the page. A dot stands in the middle of the home's
+  150 m square, so the map does not point at a house. Tiles and List are Tim's own pages and are not Buyer-safe. People view shows no dots while it is on, and says why.
 - Leads, appraisals and coming listings sit in one list, map and count (his 17 Dec "that's all yes"). Buyers are counted by suburb and
   are never on the map. A buyer lead's suburbs are read only from what is recorded; nothing is guessed.
 - One record per property and per person. Interest never reads as owning. Only Tim sees any of it. Nothing is sent to anyone, and nothing
@@ -106,6 +108,7 @@ Goes live after part A1. Migration `082_pipeline_map.sql` (a holding number; nee
 2. `lockedon_records`: one row per LockedOn id and kind (property, client, inspection): the few fields used (not the whole payload; never a
    commission, sale advice or solicitor), when LockedOn said it, state (new, matched, added, to check, left out), and the property, person
    or lead it belongs to. It makes a repeat harmless and an older message never overwrites a newer one.
+3. `lockedon_runs`: one row per import, with what it made and filled, so each can be undone by itself.
 
 ### Map points
 The property lookup function (`fn/property_lookup_core.ts`) already finds an address with the regional council, then the city council.
@@ -133,6 +136,7 @@ answer is not placed: it goes in "Not on the map yet", where Tim picks one or dr
   nothing else has been added to what it made.
 - Matching: a property by its address key. A person by email or mobile with a name that fits, through the portal's own matching. A name on
   its own, or a number shared by two people, is "to check", never joined. A do-not-contact mark is carried across and never lifted.
+  A LockedOn number with a different address is asked about, never trusted.
 - A new prospect becomes a seller lead with "LockedOn" in its note and the "Added to LockedOn" date set. A sold, settled or live LockedOn
   listing never makes a lead.
 - Feed: edge function `lockedon-feed`, called by Zapier with a secret kept in the database's app secrets. It takes the property status
@@ -150,5 +154,14 @@ function tests for `lockedon-feed` and the point-only mode; a rollback test, rac
 - A person LockedOn sends who is not in the portal is not brought in by the feed; only the LockedOn number is kept.
 - The import reads CSV only (an Excel file gets a line on saving it as CSV), 250 rows at a time, each part with its own check list.
 - What's nearby is on the property file (which covers its appraisal), on a seller lead and on the map's cards, not on the report page.
-- A Buyer-safe dot sits 70 to 130 m from the home, always the same spot, and the map stops at zoom 16 while it is on.
-- Without 082 the Leads page is exactly part A1's.
+- A Buyer-safe dot sits in the middle of a 150 m square that every home in it shares, so it is up to about 106 m from the home. The working
+  is public and gives away only the square. The map stops at zoom 16, and distances on What's nearby are between those spots.
+- Known streets and suburbs: those in the address the finder matched, the suburbs in his Sales library and suburb lists, and streets with a
+  sale in the library. Anything else says "Street not certain" or "Suburb not known" while Buyer-safe is on.
+- Do not contact: anything in such a column but a plain no is a mark, and every column about it is read. The page counts them and says what
+  became of each. A mark is carried first, to someone certain; someone unsure waits in To check.
+- A number column that has one number beside two addresses is read as the person's number, or not used; never as the home's.
+- An import is undone by itself, newest first when a later one added to the same people or homes. It stays when he has changed what it filled.
+- A file saved as UTF-16, or with a quotation mark never closed, is refused with the reason.
+- The feed answers 401 to everything until its secret is known good, the database being out of reach included, and stops reading at 8,000 bytes.
+- Without 082 the Leads page is exactly part A1's, and What's nearby shows nowhere.

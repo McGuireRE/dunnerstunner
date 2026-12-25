@@ -1896,26 +1896,39 @@ Tim's go-ahead to build 25 December 2026, 9:56am. Needs 081. Replaces no existin
   and an address written without a comma has one too. Null with no number or no street. `map_key_street`: the number and street alone.
 - `map_points`: one row per address (`addr_key`): `lon`, `lat` (wkid 4326), `came_from` (lookup, finder, hand), `matched`, `state` (found,
   check: `options` to pick from, none), `looked_at`. A pin by hand is never overwritten by anything but another by hand; an unsure or empty
-  answer never takes away a point kept. Filled first from `council_lookups` (ok, 4326), then by the trigger `map_point_from_lookup` on each
+  answer never takes away a point kept. A lookup is `found` only at the same house number (`map_same_house`; 14A is not 14), else `check`.
+  Filled first from `council_lookups` (ok, 4326), then by the trigger `map_point_from_lookup` on each
   new lookup, which can never stop the lookup being kept. Tim's writes: `agent_map_point({address, state, lon, lat, from, matched, options}
   | {address, forget})`. The finder's answers come through the edge function property-lookup in mode `point`, as him.
 - `lockedon_records`: one row per LockedOn id and `kind` (property, client, inspection): `fields` (the few used; a name, email, number or
   address is here only while `state` is check), LockedOn's own `status` word, `stage` (Tim's choice for that word: lead, appr, list, out),
   `said_at`, `state` (new is not used yet; matched, added, check, out), `asks` (what Tim must answer), the home, lead and person,
-  `run_id` and `made` (for Undo). A file with no id column uses `key:<map_key>`, which gives way to LockedOn's id when one comes.
+  `run_id` (the import that first made the row; null once Tim has settled it). A file with no id column uses `key:<map_key>`, which gives way to LockedOn's id when one comes.
+- `lockedon_runs`: one row per import that changed anything: `at`, `rows`, `leads`, `made` (what each row made or filled, each email or number
+  as it was left, and LockedOn's row as it was before), `undone_at`. A name, email or
+  number is in it only where the import filled one, until it is undone.
+- A LockedOn property id is trusted only with no address, with that home's own address, or with one Tim has said is that home. The same id
+  with another address waits in To check with the property question, and the home it was on is left as it was.
 - `lockedon_property_put` is the one place a property row is worked out and done. `agent_lockedon_check` runs the import and undoes it, so
   the check list is what will happen; `agent_lockedon_import` refuses unless its `mark` still matches; 250 rows at a time.
-  `agent_lockedon_undo(run)` refuses when anything at all has been added to what the run made (`lockedon_touched` reads every table that
-  points at it from the catalogue). `agent_lockedon_settle(id, answers)` answers a waiting row. `agent_lockedon()` lists them.
+  `agent_lockedon_undo(run)` takes out one run by itself. It refuses when anything has been added to what the run made (`lockedon_touched`
+  reads every table that points at it from the catalogue), when a later import has (that one is undone first), and when an email or number
+  it filled is not as it left it (value, label, main, opted out, found or given). `agent_lockedon_settle(id, answers)` answers a waiting row. `agent_lockedon()` lists them.
 - LockedOn fills blanks only. `lockedon_never(status)`: sold, settled, live, for sale, on the market, under offer or contract, conditional
   or unconditional never makes a lead. A new prospect is a seller lead on a profile-only place, "LockedOn" in its note, `lockedon_added_at`
   set; never a property file. `lockedon_person_is` decides the person: the LockedOn number, else the one holder of the email or number with
   a name that fits; anything less is check. Details it adds are marked found, in LockedOn, so nothing is sent on the strength of them.
 - Do not contact: `lockedon_no_contact` sets `crm_contacts.status` do_not_contact, `marketing_consent` opted_out and every method opted out.
-  Nothing from LockedOn, and no Undo of an import, lifts it.
+  Nothing from LockedOn, and no Undo of an import, lifts it. A mark is anything but a blank, a dash, no, n, false, f or 0 (`lockedon_marked`).
+  It is carried first, before any choice or early answer (`lockedon_mark`), to someone certain. Someone unsure waits in To check as a
+  `client` row of their own (id `mark:<code>` when LockedOn gave none). Someone not in the portal leaves only the flag against their LockedOn
+  id, read by `lockedon_person_fill` and `lockedon_person_make`; with no LockedOn id there is nothing to keep it by. The answer's `marks`
+  counts found, carried, waits, asks, kept and none.
+- Someone new is never given an email or number someone else has, an archived person included; `why` says whose it is.
 - `lockedon_feed(secret, message)`: the service role only (edge function lockedon-feed). The secret is `app_secrets.lockedon_feed`, made by
   this migration. The message's fields are listed in `fn/lockedon_feed_handler.ts`.
 - `agent_pipeline(near)`: the property files at Appraisal (no countersigned agreement) or Coming to market (countersigned, not live), with
-  each file's next step, its lead's tasks and its last touch, each open lead's key, timing, LockedOn stage and recorded suburbs, the points, and the background map's setting (`app_secrets.map_tiles`, JSON:
+  each file's next step, its lead's tasks and its last touch, each open lead's key, timing, LockedOn stage and recorded suburbs, the points, the suburbs (Sales library and `suburb_groups`)
+  and the address keys on streets (Sales library) that Buyer-safe may name, and the background map's setting (`app_secrets.map_tiles`, JSON:
   `{"url": "https://.../{z}/{x}/{y}...", "attribution": "...", "attribution_url": "https://...", "max_zoom": 18}`; none until the map goes live).
 Tests: tests/pipeline-map-rollback.js/.sql (the live practice run reads tests/pipeline-map-practice.sql, built from it), tests/pipeline-map-race.js.
