@@ -810,12 +810,14 @@ end $$;
 
 -- the number and email on a letter, put on the record in People (the one used, or someone on the lead) of whoever got in touch, through the
 -- person page's own function: never twice, and nothing there is changed. Nobody's record fits that name: the one used, when the title names
--- just one ordinary person; otherwise they stay on the letter, where they show. One that somebody else on the title has already is left too.
-create function public.outreach_reach(p_row public.outreach_rows, p_lead uuid, p_contact uuid, p_who text) returns void language plpgsql security definer set search_path = public as $$
+-- just one ordinary person and Tim picked that record himself (p_given), or its name could be theirs (a lead that was there already may be
+-- with a tenant or an earlier owner); otherwise they stay on the letter, where they show. One that somebody else on the title has already is left too.
+create function public.outreach_reach(p_row public.outreach_rows, p_lead uuid, p_contact uuid, p_who text, p_given boolean) returns void language plpgsql security definer set search_path = public as $$
 declare who text := public.directory_fold(p_who); ppl text[] := array(select x.t from unnest(p_row.people) x(t) where not public.outreach_body(x.t)); cid uuid; m record;
 begin
-  select c.id into cid from public.crm_contacts c, lateral (select coalesce(max(case when v.t = who then 2 when public.outreach_fits(v.t, who) then 1 end), 0) fit from unnest(public.outreach_folds(array[c.display_name, c.legal_name])) v(t)) f
-    where c.archived_at is null and (c.id = p_contact or c.id in (select l.contact_id from public.lead_people l where l.lead_id = p_lead)) and (f.fit > 0 or (c.id = p_contact and cardinality(ppl) = 1))
+  select c.id into cid from public.crm_contacts c, lateral (select coalesce(max(case when v.t = who then 2 when public.outreach_fits(v.t, who) then 1 end), 0) fit,
+      p_given or coalesce(bool_or(public.outreach_fits(v.t, public.directory_fold(ppl[1])) or public.outreach_maybe(v.t, public.directory_fold(ppl[1]))), false) sole from unnest(public.outreach_folds(array[c.display_name, c.legal_name])) v(t)) f
+    where c.archived_at is null and (c.id = p_contact or c.id in (select l.contact_id from public.lead_people l where l.lead_id = p_lead)) and (f.fit > 0 or (c.id = p_contact and cardinality(ppl) = 1 and f.sole))
     order by f.fit desc, (c.id = p_contact) desc, c.id limit 1;
   if cid is null then return; end if;
   if cardinality(ppl) = 1 then ppl := '{}'; end if;   -- nobody else to have it
@@ -828,7 +830,7 @@ begin
 end $$;
 
 -- ═══════════════ what happens next (Tim's choice, one at a time) ═══════════════
--- p.do lead: { name (which of them got in touch), contact_id or someone_else, property_id or different_home, lead_id (a lead that is there already), step, step_on }
+-- p.do lead: { name (which of them got in touch; none, with two or more owners: their number stays on the letter), contact_id or someone_else, property_id or different_home, lead_id (a lead that is there already), step, step_on }
 --      contact: { name, contact_id or someone_else }     close: {}     reopen: {}
 -- A lead goes through agent_lead_create: its matching, its refusals and its own key, so twice is once.
 create function public.agent_outreach_next(p_row uuid, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
@@ -874,6 +876,8 @@ begin
       select q.* into m from public.outreach_people_like(case when nm = '' then '{}' else array[nm] end, r.phone, r.email) q limit 1;
       if m.contact_id is not null then raise exception using message = format('%s is already in People. Use that record, or say it is someone else', coalesce(nullif(m.name, ''), 'Someone with that number or email')), detail = 'person:' || m.contact_id::text; end if;
     end if;
+    -- two or more owners and he didn't say which: the number and email aren't put on the first one's record. They stay on the letter
+    if public.lead_text(p, 'name', 200) = '' and (select count(*) from unnest(public.outreach_askers(r.people, r.aside, r.name_choice)) x(t) where not public.outreach_body(x.t)) > 1 then r.phone := ''; r.email := ''; end if;
     -- "someone else" is never quietly joined to the person who has that email (person_find would, when the names fit)
     if cid is null and r.email <> '' and exists (select 1 from public.crm_contact_methods x join public.crm_contacts c on c.id = x.contact_id where x.kind = 'email' and x.value_norm = r.email and c.archived_at is null and (nm = '' or public.person_name_fits(c.id, nm, true))) then
       raise exception 'That email is already on someone''s record in People. Use that record'; end if;
@@ -916,7 +920,7 @@ begin
       end if;
     end if;
   end if;
-  if lid is not null or given then perform public.outreach_reach(r, lid, cid, public.lead_text(p, 'name', 200)); end if;
+  if lid is not null or given then perform public.outreach_reach(r, lid, cid, public.lead_text(p, 'name', 200), given); end if;
   update public.outreach_rows set outcome = d, closed_at = null, lead_id = coalesce(lid, lead_id), contact_id = cid where id = r.id;
   perform public.outreach_event(r.id, d, now(), td, jsonb_strip_nulls(jsonb_build_object('lead_id', lid, 'contact_id', cid)), null);
   perform public.outreach_settle(array[r.batch_id]);

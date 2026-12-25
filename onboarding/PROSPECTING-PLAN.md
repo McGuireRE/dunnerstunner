@@ -70,7 +70,9 @@ RLS on all: is_agent() reads, nobody writes directly. Functions security definer
   ignored), what they said in `said`. Contact: through the portal's own person making and matching. Both record the id on the row; twice does nothing.
   With a person or a lead that is there already, "Who got in touch?" is still asked, and a number or email from the reply is added to that one's record (someone on
   the lead, the other owner made for it included), or to the record used when the title names just one ordinary person. Never twice, nothing overwritten, and
-  not if somebody else on the title has it. Otherwise it stays on the letter, where it shows.
+  not if somebody else on the title has it. Otherwise it stays on the letter, where it shows. A lead that was there already may be with a tenant or an
+  earlier owner: its contact gets the number only when the name could be the owner's. With two or more owners and a number or email given, "Who got in
+  touch?" starts with nobody ticked; left like that, the number stays on the letter, and a line says so.
 - `agent_outreach_stop(p jsonb)` / lifting it. A person's page shows "Do not contact, asked 3 Nov" when their record has one (contact_id only).
 - `agent_outreach_results(p_kind)`: each batch and all: letters, delivered, replies, leads, appointments set and run, listed, sold, replies per 100 delivered.
 Locks: read memory of the repo's lock order in 061 to 072 and `onboarding/tests/*race*`: one order everywhere; Tim's phone and laptop at once is normal.
@@ -87,6 +89,8 @@ Locks: read memory of the repo's lock order in 061 to 072 and `onboarding/tests/
   one hand. A tick can be taken off.
   A stop made on another device reaches the phone when the portal opens or the signal returns, on any page, if any batch is kept on it: the list is read, every
   kept batch not about to be read again goes, and the rest (the first five to walk, and any other he has opened) are read afresh. Ticks not sent yet stay.
+  The same when the portal, left open, is brought back to the front, at most about once a minute. What hasn't changed isn't drawn again, so a press or an
+  open "Why?" isn't lost.
   Once a "do not contact" is saved or lifted, or he says "Different person", every batch kept on the phone is dropped and read again. A tick that didn't go
   as he tapped it is said on the batch until he taps OK: refused, left by "the rest", or delivered to someone who has asked since.
 - Wide: the batch list left and the open batch right, on the portal's own wide pattern.

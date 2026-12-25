@@ -461,6 +461,21 @@ begin
     if e <> wh or j->>'phone' <> '021 999 ' || (1000 + m) then bad := bad || k || n || ' ' || b::text || ': ' || e || ' '; end if;
   end loop;
   out := out || 'a number goes to the one who got in touch, theirs or made for them, and otherwise stays on the letter: ' || (bad = '') || case when bad <> '' then ' [' || replace(bad, ';', ',') || ']' else '' end || '; ';
+  -- (the fourth review) one on the title, a lead there already: its contact gets the number only when it could be that owner, unless Tim picked
+  -- the record himself. Two owners, and nobody said who rang: the number stays on the letter, whatever is made. Each line: the home, the names on
+  -- the title, who the lead is with ('' = none there), what is sent, who has the number after
+  bad := '';
+  for n, st, k, b, wh in select * from (values (11, 'Rbeve Rbsole', 'Rbtim Rbtenant', '{}'::jsonb, ''), (12, 'Rbeve Rbsole', 'Rbeve Rbsole', '{}', 'Rbeve Rbsole'), (13, 'Rbeve Rbsole', 'Rbe Rbsole', '{}', 'Rbe Rbsole'), (14, 'Rbeve Rbsole', 'picked', '{}', 'Rbtim Rbtenant'),
+      (15, 'Rbeve Rbtwin and Rbflo Rbtwin', '', '{"someone_else":true}', ''), (16, 'Rbeve Rbtwin and Rbflo Rbtwin', '', '{"someone_else":true,"name":"Rbflo Rbtwin"}', 'Rbflo Rbtwin'), (17, 'Rbgus Rbtwin and Rbhal Rbtwin', 'contact', '{"someone_else":true}', '')) v(a, b, c, d, e) loop
+    if n = 14 then select id into c1 from public.crm_contacts where display_name = 'Rbtim Rbtenant'; b := jsonb_build_object('contact_id', c1);
+    elsif n < 14 then l1 := (public.agent_lead_create(jsonb_build_object('kind', 'seller', 'address', n || ' Rbsole Street, Rbvale', 'name', k, 'different', true, 'client_key', 'rbsole-lead-' || n))->>'id')::uuid; b := jsonb_build_object('lead_id', l1); end if;
+    j := public.agent_outreach_file(jsonb_build_object('format', 'mre.outreach/1', 'batch', 'rb-sole-' || n, 'name', 'Rb sole', 'kind', 'flyer', 'suburb', 'Rbvale', 'rows', jsonb_build_array(jsonb_build_object('address', n || ' Rbsole Street', 'names', st)))); select id into r1 from public.outreach_rows where batch_id = (j->>'batch_id')::uuid;
+    perform public.agent_outreach_reply(jsonb_build_object('row', r1, 'how', 'called', 'said', 'offer', 'phone', '021 999 20' || n, 'client_key', 'rbsole-00' || n));
+    j := public.agent_outreach_next(r1, b || jsonb_build_object('do', case k when 'contact' then k else 'lead' end) || case when n >= 14 and k <> 'contact' then '{"different_home":true}'::jsonb else '{}'::jsonb end);
+    e := coalesce((select string_agg(c.display_name, '+') from public.crm_contact_methods x2 join public.crm_contacts c on c.id = x2.contact_id where x2.value_norm = '02199920' || n), '');
+    if e <> wh or j->>'phone' <> '021 999 20' || n then bad := bad || n || ': ' || e || ' '; end if;
+  end loop;
+  out := out || 'not on a tenant''s record because a lead is with them, nor on the first owner''s when nobody said who rang: ' || (bad = '') || case when bad <> '' then ' [' || replace(bad, ';', ',') || ']' else '' end || '; ';
   ms := extract(epoch from clock_timestamp() - t0) * 1000; out := out || 'with all of that, still inside 20 seconds: ' || (ms < 15000) || '; ';
 
   -- ── as each role ──
