@@ -11,10 +11,11 @@ declare out text := ''; j jsonb; j2 jsonb; x text; n int; ok boolean; t text; td
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   stranger text := '{"email":"rb-pt-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
   tims text[] := array['agent_home_timelines', 'agent_home_ties', 'agent_home_tie'];
-  inner_ text[] := array['property_owners_now', 'property_homes_open', 'property_tie_rows', 'property_ties_follow'];
+  inner_ text[] := array['property_owners_now', 'property_touch_people', 'property_homes_open', 'property_place_key', 'property_tie_rows', 'property_ties_follow'];
   held text[] := array['properties', 'leads', 'crm_contacts', 'crm_property_links', 'crm_relationships', 'crm_tasks', 'crm_communications', 'property_timelines', 'timeline_steps', 'property_people', 'agreements', 'signatures'];
   fns_before text; trg_before text; pol_before text; before_ jsonb := '{}';
   a uuid; b uuid; c uuid; d uuid; f uuid; g uuid; la uuid; lb uuid; lc uuid; ld uuid; ca uuid; cb uuid; cc uuid; ta uuid; tie_ uuid; tie1 uuid; tie2 uuid; ev uuid; ld2 uuid; h1 uuid;
+  s1 uuid; n1 uuid; n2 uuid; l1 uuid; l2 uuid; ce uuid; cz uuid; cy uuid; w1 uuid;
 begin
   if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) is distinct from '760e3d102c39745128881f89f0bf8534' then
     raise exception 'STOPPED: the signing guard is not the one expected (md5 %), so nothing was run', md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)); end if;
@@ -120,6 +121,63 @@ begin
   update public.crm_contacts set archived_at = now() where id = cc;
   out := out || 'someone archived ties nothing: ' || (jsonb_array_length(public.agent_home_ties(f)->'ties') = 0) || '; ';
   update public.crm_contacts set archived_at = null where id = cc;
+
+  -- ── a home that has settled, and a seller with a new lead ──
+  begin
+    j := public.agent_lead_create('{"kind":"seller","address":"9021 Rbtime Street, Rbvale","name":"Eve Rbtimefive","email":"rb-pt-eve@example.com"}'); l1 := (j->>'id')::uuid; select property_id, contact_id into n1, ce from public.leads where id = l1;
+    insert into public.properties (address, stage, profile_only) values ('9022 Rbtime Street, Rbvale', 'sold', false) returning id into s1;
+    insert into public.crm_property_links (contact_id, property_id, role) values (ce, s1, 'vendor'); insert into public.property_people (property_id, contact_id, position, legal_name, role) values (s1, ce, 1, 'Eve Rbtimefive', 'owner');
+    insert into public.crm_property_links (contact_id, property_id, role) values (ce, b, 'enquirer');
+    out := out || 'sold but not settled is still the seller''s, so the two are tied: ' || (exists (select 1 from jsonb_array_elements(public.agent_home_ties(n1)->'ties') q, jsonb_array_elements(q->'why') w where q->>'property_id' = s1::text and w->>'kind' = 'owns')
+      and exists (select 1 from jsonb_array_elements(public.agent_home_ties(b)->'ties') q where q->>'property_id' = s1::text)) || '; ';
+    update public.properties set stage = 'settled' where id = s1;
+    out := out || 'once settled it is not theirs: not tied to their new lead, nor to a home they asked about: ' || (not exists (select 1 from jsonb_array_elements(public.agent_home_ties(n1)->'ties') q where q->>'property_id' = s1::text)
+      and jsonb_array_length(public.agent_home_ties(s1)->'ties') = 0 and not exists (select 1 from jsonb_array_elements(public.agent_home_ties(b)->'ties') q where q->>'property_id' = s1::text)
+      and exists (select 1 from jsonb_array_elements(public.agent_home_ties(b)->'ties') q where q->>'property_id' = n1::text)) || '; ';
+    update public.crm_property_links set is_current = false where contact_id = ce and property_id = b;
+  exception when others then out := out || 'A SETTLED HOME WENT WRONG (' || sqlerrm || '); '; end;
+
+  -- ── whose the touch points are: an adviser on two leads, and a call that names another home ──
+  begin
+    j := public.agent_lead_create('{"kind":"seller","address":"9023 Rbtime Street, Rbvale","name":"Fay Rbtimesix","email":"rb-pt-fay@example.com"}'); l2 := (j->>'id')::uuid; select property_id into n2 from public.leads where id = l2;
+    insert into public.crm_contacts (kind, display_name) values ('person', 'Zed Rbtimeadviser') returning id into cz; insert into public.crm_contacts (kind, display_name) values ('person', 'Yan Rbtimetogether') returning id into cy;
+    perform public.lead_people_put(l1, cz, 'adviser', false), public.lead_people_put(l2, cz, 'adviser', true), public.lead_people_put(l1, cy, 'co_owner', false); update public.leads set contact_id = cz where id = l2;
+    insert into public.crm_tasks (title, due_at, contact_id) values ('Rb ask the adviser', (td + 8)::timestamp at time zone 'Pacific/Auckland', cz), ('Rb ask the co-owner', (td + 9)::timestamp at time zone 'Pacific/Auckland', cy);
+    insert into public.crm_communications (channel, direction, occurred_at, summary) values ('call', 'out', now() - interval '3 days', 'Rb adviser rang') returning id into w1; insert into public.crm_communication_links (communication_id, contact_id, role) values (w1, cz, 'about');
+    insert into public.crm_communications (channel, direction, occurred_at, summary) values ('call', 'out', now() - interval '4 days', 'Rb co-owner rang') returning id into w1; insert into public.crm_communication_links (communication_id, contact_id, role) values (w1, cy, 'about');
+    insert into public.crm_communications (channel, direction, occurred_at, summary) values ('meeting', 'out', now() - interval '5 days', 'Rb met Eve at another home') returning id into w1; insert into public.crm_communication_links (communication_id, contact_id, role) values (w1, ce, 'about'); insert into public.crm_communication_links (communication_id, property_id, role) values (w1, c, 'about');
+    insert into public.crm_communications (channel, direction, occurred_at, summary) values ('call', 'out', now() - interval '6 days', 'Rb Eve about another lead') returning id into w1; insert into public.crm_communication_links (communication_id, contact_id, lead_id, role) values (w1, ce, lc, 'about');
+    insert into public.crm_communications (channel, direction, occurred_at, summary) values ('call', 'out', now() - interval '7 days', 'Rb Eve about her own') returning id into w1; insert into public.crm_communication_links (communication_id, contact_id, lead_id, role) values (w1, ce, l1, 'about');
+    j := public.agent_home_ties(n1); j2 := public.agent_home_ties(n2);
+    out := out || 'an adviser''s own task and call are at neither home they advise on: ' || (not exists (select 1 from jsonb_array_elements((j->'tasks') || (j2->'tasks')) q where q->>'title' = 'Rb ask the adviser') and not exists (select 1 from jsonb_array_elements((j->'made') || (j2->'made')) q where q->>'summary' = 'Rb adviser rang')) || '; ';
+    out := out || 'one selling together has theirs: ' || (exists (select 1 from jsonb_array_elements(j->'tasks') q where q->>'title' = 'Rb ask the co-owner') and exists (select 1 from jsonb_array_elements(j->'made') q where q->>'summary' = 'Rb co-owner rang')) || '; ';
+    out := out || 'a call or visit that names another home or lead is not here, one that names this one is: ' || (not exists (select 1 from jsonb_array_elements(j->'made') q where q->>'summary' in ('Rb met Eve at another home', 'Rb Eve about another lead')) and exists (select 1 from jsonb_array_elements(j->'made') q where q->>'summary' = 'Rb Eve about her own')
+      and exists (select 1 from jsonb_array_elements(public.agent_home_ties(c)->'made') q where q->>'summary' = 'Rb met Eve at another home') and exists (select 1 from jsonb_array_elements(public.agent_home_ties(c)->'made') q where q->>'summary' = 'Rb Eve about another lead')) || '; ';
+    select jsonb_agg(k) into j from jsonb_array_elements(public.agent_home_timelines()->'homes') q, jsonb_array_elements(q->'touches') k;
+    out := out || 'and the same on every home at once: ' || (not exists (select 1 from jsonb_array_elements(j) k where k->>'title' = 'Rb ask the adviser') and (select count(*) from jsonb_array_elements(j) k where k->>'title' = 'Rb ask the co-owner') = 1) || '; ';
+  exception when others then out := out || 'WHOSE TOUCH POINTS WENT WRONG (' || sqlerrm || '); '; end;
+
+  -- ── the colour: LockedOn's stage counts, as on the map ──
+  begin
+    insert into public.lockedon_records (kind, lockedon_id, status, stage, said_at, state, property_id, lead_id, came) values ('property', 'rb-pt-1', 'Rb appraised', 'appr', now() - interval '2 days', 'added', n1, l1, 'file'), ('property', 'rb-pt-2', 'Rb signed up', 'list', now() - interval '1 day', 'matched', n1, l1, 'file'), ('property', 'rb-pt-3', 'Rb appraised', 'appr', now(), 'added', n2, l2, 'file');
+    j := public.agent_home_timelines()->'homes'; j2 := public.agent_pipeline();
+    out := out || 'a lead LockedOn has further along has that stage''s colour: ' || ((select q->>'pk' from jsonb_array_elements(j) q where q->>'property_id' = n1::text) = 'list' and (select q->>'pk' from jsonb_array_elements(j) q where q->>'property_id' = n2::text) = 'appr' and (select q->>'pk' from jsonb_array_elements(j) q where q->>'property_id' = a::text) = 'lead') || '; ';
+    out := out || 'every home''s colour is the pipeline''s own: ' || (not exists (select 1 from jsonb_array_elements(j) q where q->>'pk' is distinct from coalesce((select h->>'pk' from jsonb_array_elements(j2->'homes') h where h->>'property_id' = q->>'property_id'),
+      (select coalesce(j2->'leads'->(l.id::text)->>'lo', 'lead') from public.leads l where l.property_id::text = q->>'property_id' and l.kind = 'seller' and l.status = 'open' and l.became_file_at is null order by array_position(array['list', 'appr', 'lead'], coalesce(j2->'leads'->(l.id::text)->>'lo', 'lead')) limit 1)))) || '; ';
+    perform public.agent_home_tie(jsonb_build_object('do', 'add', 'property', n1, 'other', n2, 'words', 'Rb colours'));
+    out := out || 'and so on a tie''s dot: ' || ((select q->>'pk' from jsonb_array_elements(public.agent_home_ties(n1)->'ties') q where q->>'property_id' = n2::text) = 'appr') || '; ';
+  exception when others then out := out || 'THE COLOURS WENT WRONG (' || sqlerrm || '); '; end;
+
+  -- ── two records at one address ──
+  begin
+    out := out || 'one record at an address names no other: ' || (public.agent_home_ties(n2)->'same' = '[]'::jsonb) || '; ';
+    insert into public.properties (address, stage, profile_only) values ('9023 Rbtime St, Rbvale', 'appraisal', false) returning id into h1;
+    insert into public.timeline_steps (timeline_id, stage, title, on_date) select t.id, 3, 'Rb second record''s step', td + 11 from public.property_timelines t where t.property_id = h1 and t.closed_at is null;
+    j := public.agent_home_ties(n2)->'same'; j2 := public.agent_home_ties(h1)->'same';
+    out := out || 'two at one address, each names the other with its dated steps: ' || (jsonb_array_length(j) = 1 and j->0->>'property_id' = h1::text and (select count(*) from jsonb_array_elements(j->0->'steps') q where q->>'title' = 'Rb second record''s step' and q->>'on_date' = (td + 11)::text) = 1 and jsonb_array_length(j2) = 1 and j2->0->>'property_id' = n2::text) || '; ';
+    update public.properties set stage = 'settled' where id = h1;
+    out := out || 'but not one that is not on Leads: ' || (public.agent_home_ties(n2)->'same' = '[]'::jsonb and public.agent_home_ties(h1)->'same' = '[]'::jsonb) || '; ';
+  exception when others then out := out || 'TWO RECORDS WENT WRONG (' || sqlerrm || '); '; end;
 
   -- ── a tie in Tim's words ──
   begin

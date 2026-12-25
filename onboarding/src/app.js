@@ -3091,7 +3091,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function tlRefresh(msg, foc) {
     if (!TLV) return; const V = TLV, got = await tlLoad(V.pid, V.tid); if (!$('#tlPage') || TLV !== V) return;
     if (!got) { if (msg) toast(`${msg} The page didn't read again: open it again to see the change.`); return; }
-    TLV.T = got.T; TLV.evs = got.evs; if (got.home) TLV.home = got.home; if (got.road) { TLV.road = got.road; TLV.signed = tlSignedAg(got.road); } TLV.stale = false; TLV.mv = null;
+    TLV.T = got.T; TLV.evs = got.evs; PT.took(TLV, got.home); if (got.road) { TLV.road = got.road; TLV.signed = tlSignedAg(got.road); } TLV.stale = false; TLV.mv = null;
     const was = document.activeElement, held = foc || tlSel(was) || (was === document.body ? TLV.foc : null), y = window.scrollY; tlDraw(); window.scrollTo(0, y);
     if (TLV.sheet) TLV.sheet(); else if (held && !tlFocus(held, !!foc)) { const h = $('#tlPage h1'); h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
     if (msg) toast(msg);
@@ -11255,8 +11255,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return !abs || abs.stop();
   }
   // the menu, the up link and every portal link: a new history entry, then the page
+  // 084: leaving Leads on Timeline, where he was on it is kept with that page's own entry in the history, so Back returns him to it (viewLeads).
+  // A menu tap or a link to Leads is a new visit, at the top
+  let NAV_AT = null;
   async function portalNav(path, sigAsked) {
     if (!(await leaveOk(sigAsked))) { ABS_GO = null; return; }   // he stayed: a way-in link tapped just now must not scroll a later visit
+    NAV_AT = null; try { const at = path !== CUR && CUR === 'leads' ? PT.place() : null; if (at) history.replaceState(Object.assign({}, history.state, { portal: CUR, at }), ''); } catch (_) { }
     try { if (path !== CUR) history.pushState({ portal: path }, '', PORTAL_BASE + path); } catch (_) { }
     return portalOpen(path);
   }
@@ -11381,14 +11385,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       e.preventDefault(); portalNav(a.dataset.plink);
     });
-    window.addEventListener('popstate', async () => {
+    window.addEventListener('popstate', async e => {
       if (!IS_AGENT || !SESSION) return;
       const path = portalPath(); if (path === CUR && !$('#tlShowHost')) return;   // (a page finishing late behind Show the campaign may have set its own address: Back still leaves)
       // in person (a vendor may be holding the tablet): back and forward never leave the page. Its own buttons are the way out.
       // (Show the campaign has its own Done, and a page that finished late behind it must not hold it open.)
       if (!$('#tlShowHost') && portalInPerson()) { try { history.pushState({ portal: CUR }, '', PORTAL_BASE + CUR); } catch (_) { } toast('Use the buttons on this page to finish or to save and close.'); return; }
       if (!(await leaveOk())) { try { history.pushState({ portal: CUR }, '', PORTAL_BASE + CUR); } catch (_) { } return; }   // stay put
-      portalOpen(path);
+      NAV_AT = path === 'leads' && e.state && e.state.at || null; portalOpen(path);
     });
     let q = false; const later = () => { if (q) return; q = true; Promise.resolve().then(() => { q = false; portalChrome(); }); };
     new MutationObserver(later).observe(main(), { childList: true, subtree: true });
@@ -11845,6 +11849,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return pick(own, l.card_doc_id) || pick(mine, l.person_card_doc_id) || leadCardPic(own) || leadCardPic(mine) || null;
   }
   const picHTML = (d, own) => `<img class="lt-img" data-ldpic="${esc(own || '')}" data-lth="${esc(d.thumb_path)}" data-bk="${esc(d.bucket || RBUCKET)}" data-doc="${esc(d.id)}" loading="lazy" decoding="async" alt="">`;
+  // 084: when a home may go live, in words. Leads doesn't wait for the timelines, so they can still be on their way, or not have loaded
+  const leadLiveSay = l => l.golive ? esc(l.golive.say) : !l.pk ? '' : LEADS.tl === false ? 'Go-live didn\'t load' : 'Go-live loading...';
   // the tile's last line says what the tiles are arranged by
   function leadByHTML(c, by) {
     const l = c.main, say = (t, cls) => `<span class="lt-by${cls ? ' ' + cls : ''}">${t}</span>`;
@@ -11853,7 +11859,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (by === 'tasks') { const t = TL.tileTasks(c.goals); return say(t.open ? `${t.open} task${t.open === 1 ? '' : 's'} to do${t.late ? `, ${t.late} overdue` : ''}` : 'No tasks to do', t.late ? 'late' : ''); }
     if (by === 'touch') return say(l.last_touch ? 'Last in touch ' + esc(shortDay(l.last_touch)) : 'Not in touch yet');
     if (by === 'new' || by === 'old') return say('Added ' + esc(shortDay(l.created_at)));
-    if (by === 'golive') return say(l.golive ? esc(l.golive.say) : 'Buying, so no go-live');
+    if (by === 'golive') return say(leadLiveSay(l) || 'Buying, so no go-live');
     if (by === 'suburb') return say(esc(LEADS.ctx.suburbs(l)[0] || 'Suburb not known'));
     const s = l.step, d = s && nzDayOf(s.due_at), t = nzDayOf(Date.now());
     return !s ? say('No next step') : d < t ? say(`Overdue: ${esc(s.title)}`, 'late') : say(`${esc(s.title)} · ${esc(shortDay(s.due_at))}`, d === t ? 'late' : '');
@@ -11889,6 +11895,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   async function viewLeads(q0) {
     q0 = typeof q0 === 'string' ? q0 : '';   // the search words, when the page is read again under him
+    let at = NAV_AT; NAV_AT = null;   // 084: where he was on the timelines, when he came Back to them
     header('Leads', '', 0); actions(false);
     const head = `<span class="agent-flag af-plain">Only you see this</span>
       <div class="p-head"><h1>Leads ${qm('Each tile is a person, a property or only a description, with its photo. Tap a source to see only those; tap it again to go back. A person with several goals has one tile, and "+ 1 more" counts the others. A goal shared by several people shows once, under the person to connect with first. A lead becomes a property file when you start a First visit or an appraisal from it. Sellers who come to you go straight to People.')}</h1>${plink('leads/new', '+ New', 'btn primary')}</div>
@@ -11900,12 +11907,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // waiting to open, and, on the Sales report chip, where people look from
     const rsGet = async (fn) => { try { const { data, error } = await sb.rpc(fn); return !error && Array.isArray(data) ? data : []; } catch (_) { return []; } };
     const st = TL.readBack(TL.leadNone, tileStore('mreLeadsView')); if (st.view === 'map' || st.view === 'suburbs') hushAll();
-    const [all0, rsFollow, rsWait, PX, TX] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting'), PUI.load(), PT.load()]);
+    // 084: the timelines are asked for now, but waited for only when what he looks at needs them. TX: undefined while they are on their way, null
+    // on a database without them, false when they didn't load
+    let TX; const wantsTime = () => st.view === 'timeline' || st.by === 'golive', timeP = PT.load();
+    const [all0, rsFollow, rsWait, PX, early] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting'), PUI.load(), wantsTime() ? timeP : undefined]); TX = early;
     if (!$('#main .loading')) return;
     // 082: the property files at Appraisal or Coming to market sit with the leads. Without 082, Leads is only the leads
     const all = PX ? PUI.join(all0, PX) : all0; if (!PX) { st.off = []; if (st.view === 'map' || st.view === 'suburbs') st.view = 'tiles'; }
-    // 084: the Timeline view, and Likely go-live to arrange by. Without it, neither is offered
-    const timed = !!PX && !!TX; if (timed) PT.goLives(all, TX); else { if (st.view === 'timeline') st.view = 'tiles'; if (st.by === 'golive') st.by = 'due'; }
+    // 084: the Timeline view, and Likely go-live to arrange by. Offered from the start, so nothing moves when the timelines arrive. On a database
+    // without them, neither is
+    let timed = !!PX; const timeIs = x => { TX = x; timed = !!PX && x !== null; if (x && timed) PT.goLives(all, x); if (!timed) { if (st.view === 'timeline') st.view = 'tiles'; if (st.by === 'golive') st.by = 'due'; } }; timeIs(TX);
     LEADS_BY = new Map(all.map(l => [l.id, l]));   // 063: each goal's people and picked card picture, for its picture
     const rsBy = new Map(rsFollow.filter(x => x && x.lead_id).map(x => [x.lead_id, x]));
     const isRS = TL.isReport, hasRS = all.some(isRS) || rsWait.length > 0;
@@ -11913,10 +11924,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // a place's suburb is in its address; a buyer or a description speaks of one when its words name a suburb the other leads are in
     const adSub = l => { const a = TL.hasAddress(l) ? l.address : looksLikeAddress(l.place) ? l.place : ''; return a ? String(APPR.suburbOf(a) || '').trim() : ''; };
     const subs = [...new Set(all.map(adSub).filter(Boolean))], subBy = new Map(all.map(l => { const s = adSub(l), f = ' ' + String(l.find || l.place || '').toLowerCase().replace(/[^\p{L}\d]+/gu, ' ') + ' '; return [l.id, s ? [s] : TL.hasAddress(l) ? [] : subs.filter(x => f.includes(' ' + x.toLowerCase() + ' '))]; }));
-    const L = LEADS = { st, all, rsBy, docs: null, fresh: new Map(), q: q0, moves: null, ctx: { q: '', suburbs: l => subBy.get(l.id) || [], photo: l => LEADS.fresh.has(leadOwnKey(l)) || !!leadTilePic(l, LEADS.docs) } };
+    const L = LEADS = { st, all, rsBy, tl: TX, docs: null, fresh: new Map(), q: q0, moves: null, ctx: { q: '', suburbs: l => subBy.get(l.id) || [], photo: l => LEADS.fresh.has(leadOwnKey(l)) || !!leadTilePic(l, LEADS.docs) } };
     const only = part => Object.assign(TL.leadNone(), part), any = only({ show: 'all' }), keepOf = s => all.filter(l => TL.leadFits(l, s, L.ctx));   // without the search words (L.ctx.q stays empty)
     const tilesOf = (s, keep) => { const shows = only({ show: s.show }); return TL.leadTiles(all, keep || keepOf(s), TL.leadOrder(s.by, L.ctx), l => TL.leadFits(l, shows, {})); };
-    const stepLine = l => `<span class="small ld-step${leadDue(l) ? ' due' : ''}">${leadStepTxt(l)}</span>${st.by === 'golive' && l.golive ? `<span class="small ld-live">${esc(l.golive.say)}</span>` : ''}`;
+    const stepLine = l => `<span class="small ld-step${leadDue(l) ? ' due' : ''}">${leadStepTxt(l)}</span>${st.by === 'golive' && l.pk ? `<span class="small ld-live">${leadLiveSay(l)}</span>` : ''}`;
     const livesLine = l => { const f = rsBy.get(l.id), t = f ? rsLivesHTML(f.lives, f.looked_at) : ''; return t ? `<span class="small ld-lives">${t}</span>` : ''; };
     // Lead photos part 1: the picture slot first, then the goal's lines as they were
     const goal = (c, l) => `<li data-lead="${esc(l.id)}"><div class="ld-grow">${leadPicSlot(l)}<div class="ld-gtxt"><span class="ld-g">${leadTag(l.kind)}${plink(leadPath(l), `<strong translate="no">${esc(l.home ? PUI.whose(l) : c.cid ? leadPlace(l) : (l.contact_id || l.kind === 'buyer' ? 'Name not known' : 'Owner not known'))}</strong>`, 'ld-go')}</span>${stepLine(l)}${isRS(l) ? `${livesLine(l)}<span class="small ld-src">${esc(l.came_from)}</span>` : ''}${(l.doubts || []).length ? '<span class="small ld-doubtmark">Same person? Check on the lead</span>' : ''}${(l.people || []).length > 1 ? `<span class="small ld-with" translate="no">${esc(leadWith(l.people, l.contact_id))}${!l.connected_at && leadConnN(l.people) ? ' · ' + leadConnN(l.people) : ''}</span>` : ''}</div></div></li>`;
@@ -11962,7 +11973,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${tfRow('Still to find', tfPick(st, 'todo', TL.TODO))}${tfRow('Date added', tfPick(st, 'added', TL.ADDED))}${tfDates(st)}${tfRow('Tags', tfTags(st, all.flatMap(l => (l.tags || []).map(t => t.name))))}
       ${tfRow('Interested in', tfHome(st, homesOf(all), 'ldHome'))}${tfRow('Suburb', tfSuburb(st, subs))}${tfRow('Arrange by', tfPick(st, 'by', TL.LEAD_BY.filter(x => timed || x[0] !== 'golive')))}`; };
     const drawOut = (shown, typed) => { if (inMap()) return mapOut(shown); if (map) { PUI.stop(); PUI.safeOn(); map = null; veil(false); capPaint(); }
-      if (inTime()) return PT.draw($('#ldOut'), { D: TX, homes: PUI.groups(shown.flatMap(c => c.goals), PX), empty: st.tab === 'buyer' ? 'Buyers have no timeline here.' : st.show === 'closed' ? 'Closed leads are not on the timeline.' : narrowed() || st.off.length ? 'No homes match.' : 'No homes yet. Capture a lead with + New.' });
+      if (inTime()) return PT.draw($('#ldOut'), { D: TX, place: at, homes: PUI.groups(shown.flatMap(c => c.goals), PX), empty: st.tab === 'buyer' ? 'Buyers have no timeline here.' : st.show === 'closed' ? 'Closed leads are not on the timeline.' : narrowed() || st.off.length ? 'No homes match.' : 'No homes yet. Capture a lead with + New.' });
       const none = !all.length || (!L.q.trim() && !st.src && !st.off.length && !TL.panelOn(st, TL.leadNone).length), out = [], pics = st.view === 'tiles';
       const open = pics ? shown : shown.map(c => Object.assign({}, c, { goals: c.goals.filter(TL.isOpen) })).filter(c => c.goals.length), done = pics ? [] : shown.flatMap(c => c.goals.filter(g => !TL.isOpen(g)));
       const fill = () => { if (open.length) (pics ? tiles : rows).put($('#ldRows'), open); if (pics) tileThumbs(); else leadPicsPaint(typed && L.docs); };
@@ -11975,11 +11986,20 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (st.tab === 'report') { out.push(rsReportPartHTML(rsWait, L.moves || []));
         if (!L.moves) { L.moves = []; rsGet('agent_report_moves').then(m => { L.moves = m; if (LEADS === L && st.tab === 'report' && box.isConnected) draw(); }); } }
       $('#ldOut').innerHTML = out.join(''); fill(); };
-    const draw = (panel, typed) => { if (panel) drawPanel(); drawOut(typed ? drawTyped() : drawTop(), typed); };
+    const draw = (panel, typed) => { if (!timed) timeIs(TX); if (panel) drawPanel(); drawOut(typed ? drawTyped() : drawTop(), typed); };
     const docsIn = async () => { const [by, byC] = await Promise.all([leadPicsLoad([...new Set(all.map(l => l.property_id).filter(okId))], 'property_id'), leadPicsLoad([...new Set(all.flatMap(leadCids))], 'contact_id')]);
       if (LEADS !== L || !box.isConnected) return; L.docs = { by, byC }; if (st.view === 'tiles' || st.todo.length) draw(); };   // the List view reads its own small pictures
     tileWire({ box, st, none: TL.leadNone, key: 'mreLeadsView', q: v => { L.q = v; }, draw });
     leadSuggestWire(viewLeads);
+    // 084: the timelines arriving after the page is drawn. Only a page showing them is drawn again: never the Map or Suburbs, so never one with
+    // Buyer-safe on, and never under a finger (it waits until the tap is over)
+    let down = false, held = null; const lift = () => { if (!down) return; down = false; setTimeout(() => { if (down || !held) return; const f = held; held = null; f(); }, 120); };
+    box.addEventListener('pointerdown', () => { down = true; }); ['pointerup', 'pointercancel'].forEach(k => box.addEventListener(k, lift)); box.addEventListener('pointerleave', lift);
+    const timeIn = x => { if (LEADS !== L || !box.isConnected) return; if (down) { held = () => timeIn(x); return; } const on = wantsTime() && !inMap(); timeIs(x); L.tl = TX;
+      if (!on) { if (PX && !timed && !inMap()) { if (panelAt.hidden) drawPanel(); if (!$('#ldPv').contains(document.activeElement)) drawViews(); } return; }   // a database without 084: neither is offered after all
+      const f = document.activeElement, to = f && f.closest('#ldOut a') && f.getAttribute('href'); draw(!timed); const b = to && $$('#ldOut a').find(a => a.getAttribute('href') === to); if (b) b.focus({ preventScroll: true }); };
+    if (TX === undefined) timeP.then(timeIn);
+    box.addEventListener('click', async e => { if (!e.target.closest('[data-htagain]')) return; TX = L.tl = undefined; draw(); timeIn(await PT.load()); const b = document.activeElement === document.body && $('#ldOut .ht-box, #ldOut [data-htagain]'); if (b) b.focus({ preventScroll: true }); });
     // 069: where people look from: a tap on a line shows who
     box.addEventListener('click', e => { const b = e.target.closest('[data-mv]'); if (!b) return; const w = b.nextElementSibling, on = b.getAttribute('aria-expanded') !== 'true'; b.setAttribute('aria-expanded', String(on)); if (w) w.hidden = !on; });
     // the camera square on a goal with no picture: the photo goes through the one uploader onto the lead's place (063: or with a buyer), and shows at once
@@ -11996,7 +12016,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (r && r.added && navigator.onLine === false) toast('Kept on this phone. It sends by itself when the signal returns.');
     });
     docsIn();
-    capPaint(); top();
+    capPaint(); if (!PT.back(at)) top(); at = null;
   }
 
   // Quick capture (Tim: "Quick capture, enrich later"): seller or buyer, a place or address, a line of notes, a link, a screenshot.

@@ -215,7 +215,7 @@ last. On a phone the names stay put and the chart moves sideways inside its own 
 wide frame (wide layout step 4), with a picked home's timeline beside the list. Weeks | Months | Year. Buyer-safe does not cover this
 view, so it is never shown while Buyer-safe is on.
 
-### Database: `084_pipeline_timelines.sql` (a holding number, needs 082)
+### Database: `084_pipeline_timelines.sql` (a holding number; the four go on in this order: 083, 081, 082, 084)
 `property_ties`; one function giving every open home's stages, target, touch points and ties in one call (never one call a home); one for a
 home's ties; one to add, remove and undo a tie.
 
@@ -226,6 +226,12 @@ Browser tests for both views against the mock, a rollback test, a race test if a
 - "The property's page" is the home's own timeline page, `properties/<id>/timeline`, where the Gantt already was. `.../timeline/chart` opens it at the
   chart. The code is `pipeline-time.js`; the drawing's additions (marks, one-row bars, the axis, go-live) are in `timeline-core.js`.
 - One person owning both homes is a tie too. Two linked people count only when each owns one of the homes.
+- A home whose file is at Settled is no longer its seller's, so it ties to nothing through them. Sold but not settled still is. His own ties stay.
+- Whose touch points count at a home: its owners now, and the owners and co-owners on its open seller lead. Never an adviser, neighbour, developer or
+  family there. A call or visit noted with a person only is at their home when it names no home and no lead, as tasks are.
+- Two records at one address (a lead beside its file): the touch points of both show on either one's page, on its chart and on the one row of the
+  all-homes view, each thing once, and the page says so with a way to the other. The ties stay each record's own.
+- What doesn't load says so: on the home's page, after a save whose list can't be read again, and on Timeline in Leads (with Try again).
 - "Already made" means calls, meetings, door knocks and open homes: not texts, emails, letters or notes. The newest 60 since the file was last reopened.
 - A touch point sits on the stage whose dates cover it, else on the stage the home is at; a step sits on its own stage. One more than a year ahead is
   in the list but not on the chart. An earlier round shows none.
@@ -235,4 +241,9 @@ Browser tests for both views against the mock, a rollback test, a race test if a
 - Touch points on the all-homes view are the ones ahead only, today included. An overdue one shows on the home's own page and in Leads' own lists.
 - Timeline is not offered at all while Buyer-safe is on over the map or Suburbs. Buyers and closed leads have no row, and it says so.
 - Likely go-live on tiles shows only when they are arranged by it; the List says it the same way.
+- Leads doesn't wait for the timelines unless it opens on Timeline or is arranged by Likely go-live. Timeline and Likely go-live are offered from the
+  start, so nothing moves when they arrive; the page is drawn again only when it shows them, never on the Map or Suburbs and never under a finger.
+- Going Back to Timeline on Leads puts him at the same row and the same days. The place is kept with that page's entry in the browser's history. From
+  the menu it is a new visit, at the top and at today. The words in the search box are not kept, as on the other views.
+- A likely go-live gone by with the home not yet at Campaign reads "Was to go live about 15 Dec".
 - Without 084 Leads is part A2's, and the timeline page is 075's.

@@ -6,7 +6,7 @@
 //   join      a tie being added at a place whose lead is being joined to the record already at its address, each way round: no deadlock, and
 //             the tie is on the joined record or was refused, never left on the empty place.
 // It also times the two readers with 300 open homes on the chart.
-// Makes a scratch database from a stand-in with 082 (SR_TEMPLATE, default b1_base), applies 084, then invented rows, and drops it after.
+// Makes a scratch database from a stand-in with 083, 081 and 082 on, in that order (SR_TEMPLATE, default b1_base), applies 084, then invented rows, and drops it after.
 // Run: TZ=Pacific/Auckland node onboarding/tests/pipeline-time-race.js   (SR_PREFIX, SR_PSQL, SR_CREATEDB, SR_DROPDB as in pipeline-map-race.js).
 // Named .js, not .test.js, so run-all.js doesn't run it (it needs PostgreSQL).
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path');

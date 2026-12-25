@@ -10,9 +10,15 @@
     const link = (pid, text, cls) => okId(pid) ? plink(`properties/${pid}/timeline/chart`, text || 'Its timeline', cls || 'btn ghost lt-file') : '';
     const wide = () => document.body.classList.contains('pnav-on') && matchMedia('(min-width: 900px)').matches;
 
-    // ── what was read. null: a database without 084, or no answer. Everything here is then left out and the pages are as they were ──
-    async function load() { try { const { data, error } = await sb.rpc('agent_home_timelines'); if (error || !data || !Array.isArray(data.homes)) return null; data.by = new Map(data.homes.map(h => [h.property_id, h])); return data; } catch (_) { return null; } }
-    async function home(pid) { try { const { data, error } = await sb.rpc('agent_home_ties', { p_property: pid }); return error || !data || !Array.isArray(data.ties) ? null : data; } catch (_) { return null; } }
+    // ── what was read. null: a database without 084. Everything here is then left out and the pages are as they were. false: it didn't load ──
+    const none = e => e && (e.code === 'PGRST202' || /could not find the function/i.test(e.message || '')) ? null : false;
+    async function load() { try { const { data, error } = await sb.rpc('agent_home_timelines'); if (error || !data || !Array.isArray(data.homes)) return none(error); data.by = new Map(data.homes.map(h => [h.property_id, h])); return data; } catch (e) { return none(e); } }
+    async function ask(pid) { try { const { data, error } = await sb.rpc('agent_home_ties', { p_property: pid }); return error || !data || !Array.isArray(data.ties) ? none(error) : data; } catch (e) { return none(e); } }
+    // one home. When another record is at the same address (a lead beside its file), what is noted on that one shows with it, each thing once. Its
+    // ties stay its own. part: what is on one of the others didn't load
+    async function home(pid) { const h = await ask(pid); if (!h) return h; const same = h.same = (h.same || []).filter(o => okId(o.property_id)); h.steps = same.flatMap(o => o.steps || []);
+      (await Promise.all(same.map(o => ask(o.property_id)))).forEach(o => { if (!o) { h.part = true; return; } ['tasks', 'made'].forEach(k => { const l = h[k] || [], has = new Set(l.map(x => x.id)); h[k] = l.concat((o[k] || []).filter(x => !has.has(x.id))); }); });
+      return h; }
     // Likely go-live for each lead and file: the start of Campaign. Only an open one has it
     const goLives = (all, D) => all.forEach(l => { const h = l.pk && TL.isOpen(l) ? D.by.get(l.property_id) : null; l.golive = l.pk ? C.goLive(h && h.stages, h && h.stage, D.today) : null; });
 
@@ -20,15 +26,16 @@
     const CH = { call: 'Call', meeting: 'Met', door_knock: 'Knocked on the door', open_home: 'Open home' };
     function touches(T, h) { const td = T.today;
       return (h.tasks || []).map(k => ({ day: k.day || null, kind: 'task', late: !!k.day && k.day < td, title: k.title, to: okId(k.lead_id) ? 'leads/' + k.lead_id : okId(k.contact_id) ? 'people/' + k.contact_id : '' }))
-        .concat((T.steps || []).filter(x => x.on_date).map(x => ({ day: x.on_date, kind: x.done_at ? 'made' : 'step', stage: +x.stage, late: !x.done_at && x.on_date < td, title: x.title, at: x.at_time || '', step: true })))
+        .concat((T.steps || []).concat(h.steps || []).filter(x => x.on_date).map(x => ({ day: x.on_date, kind: x.done_at ? 'made' : 'step', stage: +x.stage, late: !x.done_at && x.on_date < td, title: x.title, at: x.at_time || '', step: true })))
         .concat((h.made || []).map(m => ({ day: m.day, kind: 'made', title: CH[m.channel] || 'In touch', who: m.who || '', summary: m.summary || '' }))); }
     const marks = (T, h) => T && h && !T.timeline.closed_at ? touches(T, h).filter(k => k.day) : [];
     const keyHTML = '<p class="small ht-key" aria-hidden="true"><span><i class="tlg-mark task"></i>To do</span><span><i class="tlg-mark late"></i>Overdue</span><span><i class="tlg-mark step"></i>Step</span><span><i class="tlg-mark made"></i>Done</span></p>';
     const tpRow = k => `<li><span class="ht-day${k.late ? ' late' : ''}">${k.late ? 'Overdue<br>' : ''}${k.day ? esc(k.late || k.kind === 'made' ? C.short(k.day) : C.fmt(k.day)) : 'No day set'}</span><div class="what">${k.to ? plink(k.to, `<strong translate="no">${esc(k.title)}</strong>`) : `<strong translate="no">${esc(k.title)}</strong>`}<span class="small">${k.kind === 'task' ? 'To do' : k.step ? `${esc(C.name(k.stage))} step${k.at ? ', ' + esc(k.at) : ''}${k.kind === 'made' ? ', done' : ''}` : [k.who && no(k.who), k.summary && no(k.summary)].filter(Boolean).join(' · ')}</span></div></li>`;
     const rows = l => `<ul class="needs ht-tp">${l.map(tpRow).join('')}</ul>`;
+    const sameHTML = h => { const o = h.same || [], n = o.length; return !n ? '' : `<p class="small ht-same">${n > 1 ? `${n + 1} records are at this address. What is noted on any of them shows here.` : 'Two records are at this address. What is noted on either shows here.'}${h.part ? ' <strong>What is on the other one didn\'t load. Open this page again to see it.</strong>' : ''} ${o.map((x, i) => link(x.property_id, n > 1 ? `Open record ${i + 2}` : 'Open the other one', 'btn link')).join(' ')}</p>`; };
     function touchesHTML(T, h, most) { const l = touches(T, h), late = l.filter(k => k.late), ahead = l.filter(k => !k.late && k.kind !== 'made'), done = l.filter(k => k.kind === 'made').sort((a, b) => a.day < b.day ? 1 : -1);
       const by = (a, b) => (a.day || '9999') < (b.day || '9999') ? -1 : (a.day || '9999') > (b.day || '9999') ? 1 : 0, next = late.sort(by).concat(ahead.sort(by)), n = next.length <= most + 1 ? next.length : most;
-      return `<h2>Touch points</h2>${next.length ? rows(next.slice(0, n)) : '<p class="small">Nothing coming up. A task for this home or its people, or a step with a day, shows here.</p>'}
+      return `<h2>Touch points</h2>${sameHTML(h)}${next.length ? rows(next.slice(0, n)) : '<p class="small">Nothing coming up. A task for this home or its people, or a step with a day, shows here.</p>'}
         ${next.length > n ? `<details class="ht-fold"><summary>${next.length - n} more</summary>${rows(next.slice(n))}</details>` : ''}${done.length ? `<details class="ht-fold"><summary>Done <span class="small">${done.length}</span></summary>${rows(done)}</details>` : ''}`; }
 
     // ── tied in with ── each with the reason, in words: who, and what the records say, or his own
@@ -42,23 +49,27 @@
     const FILE = { live: 'On the market', under_offer: 'Under offer', sold: 'Sold', settled: 'Settled' };
     const nameOf = o => H.tileAddr(o.address) || o.place || 'Address not known yet';
     const whenOf = (o, td) => FILE[o.file_stage] || (o.pk ? C.goLive(o.go ? [{ stage: 5, starts_on: o.go, start_confirmed: o.go_confirmed }] : [], o.stage, td).say : 'Not a lead now');
-    function tiesHTML(h, td, edit, off) {
+    const OLD = '<p class="small card note tight ht-old" role="status">This list didn\'t load again just now, so it may have changed. Check you have signal, then open this page again.</p>';
+    function tiesHTML(h, td, edit, off, old) {
       const tie = o => { const mine = o.why.find(w => w.tie); return `<li data-tie="${esc(mine ? mine.tie : '')}">${dot(o.pk)}<div class="what">${link(o.property_id, `<strong translate="no">${esc(nameOf(o))}</strong>`, 'ht-tl')}${o.why.map(w => `<span class="small ht-why">${whyHTML(w)}</span>`).join('')}<span class="small">${esc(whenOf(o, td))}</span></div>${edit && mine ? `<span class="needbtns"><button type="button" class="btn ghost" data-tieoff="${esc(mine.tie)}" aria-label="Remove the tie to ${esc(nameOf(o))}">Remove</button></span>` : ''}</li>`; };
       const was = (h.ended || []).filter(e => e.id !== off), just = (h.ended || []).find(e => e.id === off), un = e => `<button type="button" class="btn link" data-tieundo="${esc(e.id)}" aria-label="Undo: tie in ${esc(nameOf(e))} again">Undo</button>`;
-      return `<h2>Tied in with</h2>${edit && just ? `<p class="small card note tight ht-off" role="status">${no(nameOf(just))} taken off. ${un(just)}</p>` : ''}
+      return `<h2>Tied in with</h2>${old ? OLD : ''}${edit && just ? `<p class="small card note tight ht-off" role="status">${no(nameOf(just))} taken off. ${un(just)}</p>` : ''}
         ${h.ties.length ? `<ul class="needs ht-ties">${h.ties.map(tie).join('')}</ul>` : '<p class="small">Nothing yet. Homes the same people own or want, and linked owners, show here by themselves.</p>'}
         ${edit && was.length ? `<details class="ht-fold" id="htOff"><summary>Taken off <span class="small">${was.length}</span></summary><ul class="needs">${was.map(e => `<li><div class="what"><strong translate="no">${esc(nameOf(e))}</strong><span class="small" translate="no">${esc(e.words)}</span></div>${un(e)}</li>`).join('')}</ul></details>` : ''}
-        ${edit ? '<div class="toolbar"><button type="button" class="btn ghost" data-tieadd>Tie in another home</button></div>' : ''}`; }
+        ${edit ? '<div class="toolbar"><button type="button" class="btn ghost" id="htTie" data-tieadd>Tie in another home</button></div>' : ''}`; }
 
-    // ── on the home's own page (under the chart). V: { pid, T, home }, the page's own state ──
-    const pageHTML = V => V.home && !V.T.timeline.closed_at ? `<div class="ht-two" id="htHome"><section class="card tight" id="htTp">${touchesHTML(V.T, V.home, 4)}</section><section class="card tight" id="htTies">${tiesHTML(V.home, V.T.today, true)}</section></div>` : '';
+    // ── on the home's own page (under the chart). V: { pid, T, home, homeOld }, the page's own state. homeOld: it was read before, but not this time ──
+    const pageHTML = V => V.T.timeline.closed_at || V.home == null ? '' : !V.home ? '<div class="card note tight" id="htGone"><p class="small" style="margin:0">Its touch points and what it is tied in with didn\'t load. Check you have signal, then open this page again.</p></div>'
+      : `<div class="ht-two" id="htHome"><section class="card tight" id="htTp">${touchesHTML(V.T, V.home, 4)}</section><section class="card tight" id="htTies">${tiesHTML(V.home, V.T.today, true, null, V.homeOld)}</section></div>`;
+    const took = (V, h) => { V.homeOld = !h && !!V.home; if (h) V.home = h; };
     function pageWire(V) { const box = $('#htTies'); if (!box) return;
-      const paint = (off, foc) => { if (!box.isConnected) return; box.innerHTML = tiesHTML(V.home, V.T.today, true, off); const f = foc && $(foc, box); if (f) f.focus({ preventScroll: true }); };
-      const again = async (off, foc) => { const h = await home(V.pid); if (h) V.home = h; paint(off, foc); };
+      const paint = (off, foc) => { if (!box.isConnected) return; box.innerHTML = tiesHTML(V.home, V.T.today, true, off, V.homeOld); const f = foc && ($(foc, box) || $('#htTie', box)); if (f) f.focus({ preventScroll: true }); };
+      const again = async (off, foc) => { took(V, await home(V.pid)); paint(off, foc); };
       box.onclick = async e => { const t = s => e.target.closest(s); let b;
         if ((b = t('[data-tieoff]'))) { const id = b.dataset.tieoff; if (await H.leadCall(b, 'agent_home_tie', { p: { do: 'remove', id } })) await again(id, `[data-tieundo="${CSS.escape(id)}"]`); return; }
         if ((b = t('[data-tieundo]'))) { const id = b.dataset.tieundo; if (await H.leadCall(b, 'agent_home_tie', { p: { do: 'undo', id } })) { await again(null, `[data-tieoff="${CSS.escape(id)}"]`); toast('Tied in again.'); } return; }
-        if ((b = t('[data-tieadd]'))) addSheet(V, async () => { await again(null, '[data-tieadd]'); toast('Tied in.'); }); }; }
+        // the button has the keyboard first (Safari doesn't give it on a tap), so closing the sheet gives it back
+        if ((b = t('[data-tieadd]'))) { b.focus({ preventScroll: true }); addSheet(V, async () => { await again(null, '[data-tieadd]'); toast('Tied in.'); }); } }; }
     // the homes he could mean: every one on record, those on the same street or in the same suburb first
     async function addSheet(V, done) {
       const d = H.sheet('Tie in another home', '<div id="htAdd"><p class="small">Loading...</p></div>'); if (!d) return; const box = $('#htAdd', d), all = async q => { const { data, error } = await q; if (error) throw error; return data || []; };
@@ -83,7 +94,7 @@
     const model = (h, D) => ({ stages: h.stages || [], current: +h.stage, today: D.today, target_kind: h.target_kind || 'none', target_date: h.target_date || null, open_ended: !!h.open_ended, lengths: (D.lengths || {})[h.template_key] || {} });
     // the days the chart covers: from the month the earliest of them began (three months back at most) to the last thing on it (three years at most)
     function span(rs, D) { const td = D.today; let a = td, b = C.add(td, 180);
-      rs.forEach(r => { if (!r.m) return; const o = C.range(r.m), end = [o.to].concat((r.h.touches || []).map(k => C.add(k.day, 14))); if (o.from < a) a = o.from; end.forEach(x => { if (x > b) b = x; }); });
+      rs.forEach(r => { if (!r.m) return; const o = C.range(r.m), end = [o.to].concat(r.tp.map(k => C.add(k.day, 14))); if (o.from < a) a = o.from; end.forEach(x => { if (x > b) b = x; }); });
       const lo = C.add(td, -92), hi = C.add(td, 1095); if (a < lo) a = lo; if (b > hi) b = hi; a = a.slice(0, 8) + '01'; return { from: a, to: b, days: C.diff(a, b) }; }
     // the ties between the rows shown: each group joined together takes a lane, so its line runs down the side past the rows between
     function lanes(rs, D) { const at = new Map(), up = rs.map((_, i) => i), top = i => { while (up[i] !== i) i = up[i]; return i; };
@@ -92,19 +103,30 @@
       const gs = new Map(); rs.forEach((r, i) => { if (!r.with.length) return; const t = top(i); if (!gs.has(t)) gs.set(t, []); gs.get(t).push(i); });
       const ends = []; [...gs.values()].forEach(g => { let n = ends.findIndex(e => e < g[0]); if (n < 0) n = ends.length; if (n >= LANES) { g.forEach(i => { rs[i].more = true; }); return; } ends[n] = g[g.length - 1]; for (let i = g[0]; i <= g[g.length - 1]; i++) rs[i].lane.push([n, g.includes(i), i === g[0], i === g[g.length - 1]]); });
       return ends.length; }
+    // what is ahead on every record of a home, soonest first, each thing once
+    const ahead = (pids, D) => { const has = new Set(); return pids.flatMap(p => (D.by.get(p) || {}).touches || []).filter(k => { const s = [k.day, k.kind, k.title].join('|'); return !has.has(s) && has.add(s); }).sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0); };
+    // a go-live gone by with the home not yet at Campaign was only ever meant
+    const gone = g => g.words.startsWith('was '), liveWords = g => !g.day ? 'No date yet' : gone(g) ? 'Was to go live ' + g.words.slice(4) : 'Live ' + g.words;
     const legend = '<p class="small ht-key" aria-hidden="true"><span><i class="ht-b"></i>Confirmed</span><span><i class="ht-b est"></i>Estimate</span><span><i class="ht-b gh"></i>No date yet</span><span><i class="tlg-mark task"></i>Touch point</span><span><i class="ht-now"></i>Today</span></p>';
 
-    // o: { homes (PUI.groups), D (load), empty }
+    // where he is on it: the first row in sight and how high it stands, and the day at the chart's left edge. Back puts them back (app.js, portalNav)
+    function place() { const a = $('#htAll'), b = a && $('.ht-box', a), W = a && a.parentNode._ht, l = a ? $$('.ht-row', a) : []; if (!W || !l.length) return null;
+      const ax = $('.ht-axis', a), hd = (parseFloat(getComputedStyle(ax).top) || 0) + ax.offsetHeight, li = l.find(x => x.getBoundingClientRect().top >= hd - 1) || l[l.length - 1];
+      return { y: Math.round(scrollY), row: li.dataset.ht, top: Math.round(li.getBoundingClientRect().top), from: W.r.from, day: Math.round(b.scrollLeft / W.w * W.r.days * 100) / 100 }; }
+    function back(at) { const a = $('#htAll'); if (!at || !a) return false; const li = $$('.ht-row', a).find(x => x.dataset.ht === at.row); window.scrollTo(0, li ? scrollY + li.getBoundingClientRect().top - (+at.top || 0) : +at.y || 0); return true; }
+
+    // o: { homes (PUI.groups), D (load), empty, place }. D undefined: it is still loading. false: it didn't load
     function draw(host, o) {
+      if (!o.D) { host.innerHTML = `<div class="card note tight" id="htWait"><p class="small" style="margin:0" role="status">${o.D === undefined ? 'Loading the timelines...' : 'The timelines didn\'t load. Check you have signal, then try again.'}</p>${o.D === undefined ? '' : '<div class="toolbar"><button type="button" class="btn ghost" data-htagain>Try again</button></div>'}</div>`; return; }
       const D = o.D, rs = o.homes.map(g => { const pids = [...new Set(g.ls.map(l => l.property_id).filter(okId))], pid = pids.find(p => (D.by.get(p) || {}).stage) || pids[0], h = D.by.get(pid) || null, m = h && h.stage ? model(h, D) : null, a = H.tileAddr(g.addr) || H.whose(g.l);
-        return { g, pids, pid, h, m, name: a, short: P.parts(g.addr).street ? a.split(',')[0] : a, go: C.goLive(m && m.stages, h && h.stage, D.today) }; }).filter(r => r.pid);
+        return { g, pids, pid, h, m, name: a, short: P.parts(g.addr).street ? a.split(',')[0] : a, tp: ahead(pids, D), go: C.goLive(m && m.stages, h && h.stage, D.today) }; }).filter(r => r.pid);
       if (!rs.length) { host.innerHTML = `<div class="card note tight"><p class="small" style="margin:0">${o.empty || 'No homes to show here.'}</p></div>`; return; }
       const nl = lanes(rs, D), r = span(rs, D), pc = d => C.diff(r.from, d) / r.days * 100, was = host.querySelector('.ht-box'), keep = was && host._ht && host._ht.zoom ? { left: was.scrollLeft, from: host._ht.r.from } : null;
       ZOOMED = ZOOMED || zoomKept();
       const track = x => !x.m ? '<span class="small ht-nil">No timeline yet</span>' : C.line(x.m, r).map(b => b.kind === 'dot' ? `<i class="ht-n${b.ghost ? ' gh' : ''}" style="left:${b.left.toFixed(3)}%"></i>` : `<i class="ht-b${b.kind === 'ghost' ? ' gh' : b.kind === 'open' ? ' op' : ''}${b.est ? ' est' : ''}${b.now ? ' now' : ''}${b.past ? ' past' : ''}" style="left:${b.left.toFixed(3)}%;width:${b.width.toFixed(3)}%"></i>`).join('')
-          + (x.m.target_date && x.m.target_date < r.to && x.m.target_date >= r.from ? `<i class="ht-tg" style="left:${pc(C.add(x.m.target_date, 1)).toFixed(3)}%"></i>` : '') + (x.h.touches || []).filter(k => k.day < r.to).map(k => `<i class="tlg-mark ${k.kind === 'step' ? 'step' : 'task'}" style="left:${pc(k.day).toFixed(3)}%"></i>`).join('');
-      const said = x => { const k = x.h && (x.h.touches || [])[0]; return [P.KINDS.find(z => z[0] === x.g.pk)[1], x.m && 'at ' + C.name(x.m.current), x.m && x.m.target_date && `${x.m.target_kind === 'settled' ? 'settled' : 'sold'} by ${C.short(x.m.target_date)}`, k && `next touch point ${C.short(k.day)}: ${k.title}`, x.with.length && `tied in with ${x.with.map(i => rs[i].short).join(', ')}`].filter(Boolean).join('. '); };
-      const row = (x, i) => `<li class="ht-row pl-${x.g.pk}" data-ht="${esc(x.pid)}"><div class="ht-nm">${x.lane.map(([n, me, a, z]) => `<i class="ht-l${me ? ' me' : ''}${a ? ' a' : ''}${z ? ' z' : ''}" style="left:${n * 7 + 3}px"></i>`).join('')}${x.m ? link(x.pid, `<strong translate="no">${esc(x.short)}</strong><span class="ht-go">${dot(x.g.pk)}<span>${x.go.day ? 'Live ' + esc(x.go.words) : 'No date yet'}${x.more ? ' · tied' : ''}</span></span><span class="tl-sr">${esc(said(x))}</span>`, 'ht-a')
+          + (x.m.target_date && x.m.target_date < r.to && x.m.target_date >= r.from ? `<i class="ht-tg" style="left:${pc(C.add(x.m.target_date, 1)).toFixed(3)}%"></i>` : '') + x.tp.filter(k => k.day < r.to).map(k => `<i class="tlg-mark ${k.kind === 'step' ? 'step' : 'task'}" style="left:${pc(k.day).toFixed(3)}%"></i>`).join('');
+      const said = x => { const k = x.tp[0]; return [P.KINDS.find(z => z[0] === x.g.pk)[1], x.m && 'at ' + C.name(x.m.current), x.m && x.m.target_date && `${x.m.target_kind === 'settled' ? 'settled' : 'sold'} by ${C.short(x.m.target_date)}`, k && `next touch point ${C.short(k.day)}: ${k.title}`, x.with.length && `tied in with ${x.with.map(i => rs[i].short).join(', ')}`].filter(Boolean).join('. '); };
+      const row = (x, i) => `<li class="ht-row pl-${x.g.pk}" data-ht="${esc(x.pid)}"><div class="ht-nm">${x.lane.map(([n, me, a, z]) => `<i class="ht-l${me ? ' me' : ''}${a ? ' a' : ''}${z ? ' z' : ''}" style="left:${n * 7 + 3}px"></i>`).join('')}${x.m ? link(x.pid, `<strong translate="no">${esc(x.short)}</strong><span class="ht-go${gone(x.go) ? ' was' : ''}">${dot(x.g.pk)}<span>${esc(liveWords(x.go))}${x.more ? ' · tied' : ''}</span></span><span class="tl-sr">${esc(said(x))}</span>`, 'ht-a')
           : plink(x.g.l.home ? 'properties/' + x.g.l.home : 'leads/' + x.g.l.id, `<strong translate="no">${esc(x.short)}</strong><span class="ht-go">${dot(x.g.pk)}<span>No date yet</span></span>`, 'ht-a')}</div><div class="ht-tr" aria-hidden="true">${track(x)}</div></li>`;
       host.innerHTML = `<div class="ht-all" id="htAll"><div class="ht-main"><div class="ht-bar"><div class="ht-zoom" role="group" aria-label="How much time fits across">${ZOOM.map(([k, t]) => `<button type="button" class="chip lt-chip" data-htzoom="${k}">${t}</button>`).join('')}</div><button type="button" class="btn link" data-httoday>Today</button></div>
         <div class="ht-axis" aria-hidden="true"><div class="ht-in"><span class="ht-nm"></span><div class="ht-ticks"></div></div></div>
@@ -119,7 +141,7 @@
         $('.ht-lines', all).innerHTML = on.map(t => `<i${t.big ? ' class="big"' : ''} style="left:${t.left.toFixed(3)}%"></i>`).join('') + `<i class="now" style="left:${pc(D.today).toFixed(3)}%"></i>`;
         if (!first) box.scrollLeft = pin[0] * W.w - pin[1]; ax.scrollLeft = box.scrollLeft; }
       const today = () => { box.scrollLeft = Math.max(0, pc(D.today) / 100 * W.w - Math.min(60, (box.clientWidth - 130) / 5)); };
-      zoom(ZOOMED, true); if (keep) box.scrollLeft = keep.left + C.diff(r.from, keep.from) / r.days * W.w; else today(); ax.scrollLeft = box.scrollLeft;
+      zoom(ZOOMED, true); if (keep) box.scrollLeft = keep.left + C.diff(r.from, keep.from) / r.days * W.w; else if (o.place && C.ok(o.place.from)) box.scrollLeft = (C.diff(r.from, o.place.from) + (+o.place.day || 0)) / r.days * W.w; else today(); ax.scrollLeft = box.scrollLeft;
       box.addEventListener('scroll', () => { ax.scrollLeft = box.scrollLeft; }, { passive: true });
       all.addEventListener('click', e => { let b; if ((b = e.target.closest('[data-htzoom]'))) { ZOOMED = b.dataset.htzoom; zoomKept(ZOOMED); return zoom(ZOOMED); } if (e.target.closest('[data-httoday]')) return today();
         const li = e.target.closest('.ht-row'), a = li && $('.ht-a', li); if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -135,6 +157,6 @@
         C.gantt.wire(g, { stages: () => T.stages, current: +T.timeline.stage, onTap: () => H.portalNav(`properties/${x.pid}/timeline/chart`) }); }
       if (wide()) { const x = rs.find(z => z.pid === PICKED && z.m) || rs.find(z => z.m); if (x) pick(x); else side.innerHTML = ''; }
     }
-    return { load, home, goLives, link, marks, keyHTML, pageHTML, pageWire, draw };
+    return { load, home, took, place, back, goLives, link, marks, keyHTML, pageHTML, pageWire, draw };
   };
 })();
