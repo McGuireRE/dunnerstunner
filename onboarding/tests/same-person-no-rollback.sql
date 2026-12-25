@@ -4,6 +4,7 @@
 -- (names Rnsomething, rn...@example.test, numbers 021 000 09xx, "n Rnjoin Street, Rnvale"). Nothing is sent. It prints labels only.
 do $t$
 declare out text := ''; good int := 0; bad int := 0; j jsonb; r jsonb; src text; f text; n int := 0; a uuid; b uuid; lk uuid; lk2 uuid; pid uuid; pid2 uuid; ch uuid; row1 uuid;
+  c uuid; d uuid; e uuid; lk3 uuid; row2 uuid; row0 jsonb; row3 jsonb;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   stranger text := '{"email":"rn-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
   fns_before text; trg_before text; pol_before text; con_before text; link_before text; met_before text; chg_before text; acl_before text; def_before text;
@@ -56,7 +57,7 @@ begin
 
   -- ── Undo on their page still works on the line it left ──
   select id into ch from public.crm_contact_changes where contact_id = a and what = 'consent'; if ch is not null then perform public.agent_person_change_undo(ch); end if;
-  CHECK(ch is not null and (select marketing_consent = 'opted_in' and consent_source = 'Rn asked for them' from public.crm_contacts where id = a), 'undo puts back what their record said before');
+  CHECK(ch is not null and (select marketing_consent = 'opted_in' and consent_source = 'Rn asked for them' and consent_at = now() - interval '9 days' and status = 'do_not_contact' from public.crm_contacts where id = a), 'undo puts back what their record said before, with its date, and leaves do not contact');
 
   -- ── the rest of the rules, one pair each ──
   foreach f in array array['nothing said', 'number both have', 'a yes on the newer', 'their own no', 'never asked, a no', 'never asked, do not contact', 'kept archived, said no', 'kept archived, do not contact', 'kept deceased, do not contact', 'long words', 'someone else'] loop
@@ -105,6 +106,84 @@ begin
   update public.crm_contacts set marketing_consent = 'opted_in' where id = a; update public.crm_contacts set status = 'do_not_contact' where id = b;
   j := public.agent_person_link_resolve(lk, true);
   CHECK(a <> b and (j->'said'->>'emails_no')::boolean and (select marketing_consent = 'opted_out' and status = 'do_not_contact' from public.crm_contacts where id = a) and (select contact_id = a from public.property_people where id = row1) and (select is_current from public.crm_property_links where contact_id = a and property_id = pid2 and role = 'owner'), 'a property file: joined as before, with the no');
+
+  -- ── a chain: C's question names B, B's names A, and only C said no. "Same person" on B, then on C: the no is on A, and Tim is told ──
+  -- from property files, each question asked by the database itself (a shared email address). D's names C: a longer chain
+  insert into public.properties (address) values ('3 Rnjoin Street, Rnvale') returning id into pid;
+  insert into public.property_people (property_id, legal_name, email, role, position) values (pid, 'Rnaa Rnchain', 'rnch1@example.test', 'owner', 1) returning contact_id into a;
+  insert into public.properties (address) values ('4 Rnjoin Street, Rnvale') returning id into pid;
+  insert into public.property_people (property_id, legal_name, email, role, position) values (pid, 'Rnbb Rnchainb', 'rnch1@example.test', 'owner', 1) returning contact_id into b;
+  insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source) values (b, 'email', 'rnch2@example.test', false, 'tim');
+  insert into public.properties (address) values ('5 Rnjoin Street, Rnvale') returning id into pid2;
+  insert into public.property_people (property_id, legal_name, email, role, position) values (pid2, 'Rncc Rnchainc', 'rnch2@example.test', 'owner', 1) returning id, contact_id into row1, c;
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Rndd Rnchaind', 'other', 'unknown') returning id into d;
+  insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (d, 'offer_signer', gen_random_uuid(), 'new', 'Same name as Rncc', c) returning id into lk3;
+  select id into lk from public.person_links where source = 'property_people' and contact_id = b and doubt_contact_id = a; select id into lk2 from public.person_links where source_id = row1 and contact_id = c and doubt_contact_id = b;
+  update public.crm_contacts set marketing_consent = 'opted_in', consent_source = 'Rn asked for them' where id = a; update public.crm_contacts set marketing_consent = 'opted_out', consent_source = 'Rn told you no' where id = c;
+  select to_jsonb(x) - 'doubt_contact_id' - 'updated_at' into row0 from public.person_links x where x.id = lk2; select to_jsonb(x) into row3 from public.person_links x where x.id = lk3;
+  j := public.agent_person_link_resolve(lk, true);
+  CHECK(lk is not null and lk2 is not null and not (j ? 'said') and (select archived_at is not null from public.crm_contacts where id = b) and (select doubt_contact_id = a and to_jsonb(x) - 'doubt_contact_id' - 'updated_at' = row0 from public.person_links x where id = lk2)
+    and (select to_jsonb(x) = row3 from public.person_links x where id = lk3), 'a chain of files: the question that named the archived record names the kept one, otherwise as it was, and a question about someone else is left alone');
+  j := public.agent_person_link_resolve(lk2, true);
+  CHECK((j->'said'->>'emails_no')::boolean and (j->>'contact_id')::uuid = a and (select marketing_consent = 'opted_out' and consent_source = 'Rn told you no' and archived_at is null from public.crm_contacts where id = a) and (select marketing_consent = 'unknown' from public.crm_contacts where id = b)
+    and (select archived_at is not null from public.crm_contacts where id = c) and (select contact_id = a from public.property_people where id = row1) and (select is_current from public.crm_property_links where contact_id = a and property_id = pid2 and role = 'owner'), 'a chain of files: the no lands on the record he kept, he is told, and the file points at it');
+  CHECK((select doubt_contact_id = a and doubt = 'Same name as Rncc' from public.person_links where id = lk3), 'a longer chain: the next question names the kept record in its turn');
+
+  -- from leads, through lead_person_join: the goal's own page asks about the kept record
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Rnaa Rngoal', 'other', 'opted_in') returning id into a;
+  insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source) values (a, 'email', 'rngo1@example.test', true, 'tim');
+  r := public.agent_lead_create('{"kind":"seller","place":"Rnvale","name":"Rnbb Rngoalb","email":"rngo1@example.test"}'); b := (r->'person'->>'contact_id')::uuid;
+  select id into lk from public.person_links where source = 'lead' and source_id = (r->>'id')::uuid and doubt_contact_id = a;
+  insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source) values (b, 'email', 'rngo2@example.test', false, 'tim');
+  r := public.agent_lead_create('{"kind":"buyer","place":"Rnvale","name":"Rncc Rngoalc","email":"rngo2@example.test"}'); c := (r->'person'->>'contact_id')::uuid; row1 := (r->>'id')::uuid;
+  select id into lk2 from public.person_links where source = 'lead' and source_id = row1 and doubt_contact_id = b;
+  perform public.agent_contact_save(c, '{"consent":{"state":"opted_out","how":"Rn told you no"}}');
+  j := public.agent_person_link_resolve(lk, true); r := public.agent_lead_get(row1)->'doubts';
+  CHECK(lk is not null and lk2 is not null and not (j ? 'said') and (select archived_at is not null and custom->>'joined_to' = a::text from public.crm_contacts where id = b) and jsonb_array_length(r) = 1 and (r->0->>'other_id')::uuid = a and r->0->>'other_name' = 'Rnaa Rngoal' and (r->0->>'contact_id')::uuid = c, 'a chain of leads: the goal asks about the kept record, by name');
+  j := public.agent_person_link_resolve(lk2, true);
+  CHECK((j->'said'->>'emails_no')::boolean and (select marketing_consent = 'opted_out' and consent_source = 'Rn told you no' from public.crm_contacts where id = a) and (select contact_id = a from public.leads where id = row1) and (select archived_at is not null and custom->>'joined_to' = a::text from public.crm_contacts where id = c)
+    and jsonb_array_length(public.agent_lead_get(row1)->'doubts') = 0, 'a chain of leads: the no lands on the record he kept, he is told, and the goal is theirs');
+
+  -- ── each asks about the other: the first answer answers both, so a later tap can't archive the kept record as well ──
+  foreach src in array array['offer_signer', 'lead'] loop
+    if src = 'lead' then
+      r := public.agent_lead_create('{"kind":"seller","place":"Rnvale","name":"Rnmutual lead"}'); a := (r->'person'->>'contact_id')::uuid; row1 := (r->>'id')::uuid;
+      insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source) values (a, 'email', 'rnmutual@example.test', true, 'tim');   -- both on one goal: the later tap moved everything off the kept record
+      r := public.agent_lead_people_add(row1, '{"name":"Rnother Rnmutual","part":"co_owner","email":"rnmutual@example.test"}'); b := (r->>'contact_id')::uuid; select id into lk from public.person_links where source = 'lead_person' and contact_id = b and doubt_contact_id = a;
+      update public.person_links set doubt = 'Same name as Rnmutual', doubt_contact_id = b where source = 'lead' and source_id = row1 and contact_id = a returning id into lk2;
+    else
+      insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Rnmutual one', 'other', 'opted_in') returning id into a;
+      insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Rnmutual two', 'other', 'opted_out') returning id into b;
+      insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (b, src, gen_random_uuid(), 'new', 'Same name as Rnmutual', a) returning id into lk;
+      insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (a, src, gen_random_uuid(), 'new', 'Same name as Rnmutual', b) returning id into lk2;
+    end if;
+    j := public.agent_person_link_resolve(lk, true);
+    CHECK(lk is not null and lk2 is not null and (select contact_id = a and matched_by = 'tim' and doubt is null and doubt_contact_id is null and resolved_at is not null and resolved_by = agent::jsonb->>'email' from public.person_links where id = lk2), 'each asks about the other: both are answered, marked as his answer');
+    REFUSED(perform public.agent_person_link_resolve(lk2, true), 'Nothing to check here', 'the other question answered again');
+    CHECK((select archived_at is null and status = 'active' from public.crm_contacts where id = a) and (select archived_at is not null from public.crm_contacts where id = b), 'each asks about the other: the kept record is never archived');
+  end loop;
+
+  -- ── the kept record is an archived one: a question still names the record the join was made to, and a no still lands there ──
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, status, archived_at) values ('person', 'Rnaway one', 'other', 'opted_in', 'archived', now()) returning id into a;
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Rnaway two', 'other', 'unknown') returning id into b; insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Rnaway three', 'other', 'opted_out') returning id into c;
+  insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (b, 'offer_signer', gen_random_uuid(), 'new', 'Same name as Rnaway', a) returning id into lk;
+  insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (c, 'offer_signer', gen_random_uuid(), 'new', 'Same name as Rnaway', b) returning id into lk2;
+  perform public.agent_person_link_resolve(lk, true); j := public.agent_person_link_resolve(lk2, true);
+  CHECK((j->>'contact_id')::uuid = a and (j->'said'->>'emails_no')::boolean and (select marketing_consent = 'opted_out' and status = 'archived' from public.crm_contacts where id = a), 'a chain to an archived record: the no lands on it');
+
+  -- ── the newer record stays, because it has an AML file, or because he says someone else: every question that names it is left alone ──
+  foreach f in array array['aml', 'someone else'] loop
+    insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Rnstays one', 'other', 'opted_in') returning id into a; insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, consent_source) values ('person', 'Rnstays two', 'other', 'opted_out', 'Rn told you no') returning id into b;
+    insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Rnstays three', 'other', 'unknown') returning id into c;
+    if f = 'aml' then insert into public.agreements (property_id) values (pid2) returning id into e; insert into public.aml_files (agreement_id, contact_id) values (e, b); end if;
+    insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (b, 'offer_signer', gen_random_uuid(), 'new', 'Same name as Rnstays', a) returning id into lk;
+    insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (c, 'offer_signer', gen_random_uuid(), 'new', 'Same name as Rnstays', b) returning id into lk2;
+    insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (a, 'lawyer_link', gen_random_uuid(), 'new', 'Same name as Rnstays', b) returning id into lk3;
+    select jsonb_agg(to_jsonb(x) order by x.id) into row0 from public.person_links x where x.id in (lk2, lk3);
+    j := public.agent_person_link_resolve(lk, f = 'aml'); select jsonb_agg(to_jsonb(x) order by x.id) into row3 from public.person_links x where x.id in (lk2, lk3);
+    if f = 'aml' then CHECK((j->'said'->>'emails_no')::boolean and (select marketing_consent = 'opted_out' from public.crm_contacts where id = a) and (select archived_at is null and status = 'active' and marketing_consent = 'opted_out' from public.crm_contacts where id = b) and (select contact_id = b from public.aml_files where agreement_id = e), 'an aml file keeps the newer record: not archived, its file still its own, and the no is on both'); end if;
+    CHECK(row0 = row3, 'the newer record stays: the questions that name it are left alone');
+  end loop;
 
   -- ── a second run stops, and the undo steps put it back exactly ──
   REFUSED(execute $m2$__MIGRATION__$m2$, 'STOPPED: agent_person_link_resolve is not the function', 'applying it twice, or over a changed join');

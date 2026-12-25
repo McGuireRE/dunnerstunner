@@ -7,11 +7,15 @@
 --
 -- New, internal (nobody may call it): person_carry_no(newer, kept). Replaced from its LIVE text (read 25 December 2026, md5 of
 -- pg_get_functiondef below), only the lines marked 083 added; same signature, security, search_path and grants: agent_person_link_resolve.
+-- When the join archives the newer record, an open question that named it names the kept one (a no said later in a chain was put on the
+-- archived one, found in review 2); one the kept record itself had about it is answered. When the newer one stays, its questions are left alone.
 -- Nothing stored changes, nothing is sent, and no trigger, guard or policy on signed records is touched.
 --
 -- The rules: a no always wins over a yes; a yes is never carried. It runs for every question's source, on every "Same person", also when
 -- the newer record is not archived because something else still names it: they are one person, so their no holds on the record he keeps.
--- Locks (as 072): both records are taken without waiting (contact_take: 8 tries, about 2.4 s, then "Busy, try again", nothing kept).
+-- Locks (as 072): the questions naming the newer record, then both records, are taken without waiting (8 tries each, about 2.4 s, then
+-- "Busy, try again", nothing kept). They come after everything in the function that can wait, so holding them can't make a deadlock. Two leads
+-- that ask about each other, tapped at once, deadlocked in lead_person_join before 083: for that pair both records are taken first.
 -- Undo: onboarding/migrations/000_schema_reference.md, section 083.
 
 do $guard$
@@ -75,6 +79,7 @@ begin
   if p_same then
     target := l.doubt_contact_id;
     if target is null then raise exception 'There is no other person to join this to'; end if;
+    if l.source in ('lead', 'lead_person') and exists (select 1 from public.person_links x where x.contact_id = target and x.doubt_contact_id = l.contact_id and x.doubt is not null) then perform public.contact_take(least(l.contact_id, target), false); perform public.contact_take(greatest(l.contact_id, target), false); end if;   -- 083: each asks about the other: both records first, or two taps at once deadlock in lead_person_join
     update public.person_links set contact_id = target, matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where id = l.id;
     insert into public.crm_contact_methods (contact_id, kind, label, value, value_norm, is_primary, opted_out_at, bounced_at, source, got, found_where, found_on)
       select target, m.kind, m.label, m.value, m.value_norm, false, m.opted_out_at, m.bounced_at, m.source, m.got, m.found_where, m.found_on from public.crm_contact_methods m where m.contact_id = l.contact_id
@@ -93,10 +98,17 @@ begin
         update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where contact_id = l.contact_id and property_id = l.property_id and role = l.role;
       end if;
     end if;
+    for i in 1 .. 8 loop   -- 083: any other question naming the newer record, taken without waiting (as contact_take) before the two records are: another tap on one of them ends first, or this one says Busy
+      begin perform 1 from public.person_links where doubt_contact_id = l.contact_id and doubt is not null order by id for update nowait; exit;   -- 083
+      exception when lock_not_available then if i = 8 then raise exception 'Busy, try again'; end if; end;   -- 083
+      perform pg_sleep(least(0.05 * 2 ^ (i - 1), 0.4) * (0.8 + random() * 0.4));   -- 083
+    end loop;   -- 083
     no := public.person_carry_no(l.contact_id, target);   -- 083: a no to emails comes across first, whether or not the newer one is then archived
     if not exists (select 1 from public.person_links where contact_id = l.contact_id) and not exists (select 1 from public.aml_files where contact_id = l.contact_id) then
       update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where contact_id = l.contact_id;
       update public.crm_contacts set archived_at = now(), status = 'archived', notes = concat_ws(E'\n', notes, 'Joined to another record by Tim on ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY')) where id = l.contact_id;
+      update public.person_links set matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where doubt_contact_id = l.contact_id and doubt is not null and contact_id = target;   -- 083: the kept one's own question about the record now archived is the same pair, so it is answered
+      update public.person_links set doubt_contact_id = target, updated_at = now() where doubt_contact_id = l.contact_id and doubt is not null;   -- 083: any other question about it asks about the kept one, so a later no lands there
     end if;
   else
     update public.person_links set matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where id = l.id;

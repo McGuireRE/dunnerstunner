@@ -24027,8 +24027,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function doubtWire(box, after) {
     $$('[data-dsame],[data-dother]', box).forEach(b => b.addEventListener('click', async () => { const same = !!b.dataset.dsame;
       const r = await leadCall(b, 'agent_person_link_resolve', { p_link: b.dataset.dsame || b.dataset.dother, p_same: same }); if (!r) return;
-      // 083: the newer record had a no to emails and the one he had said yes: the no came across, and he is told in a line that stays on the page
-      after(same ? 'Joined: one person now, with their goals together.' : 'Kept as two people.', r.said && r.said.emails_no ? '<p class="small" role="status" data-nocame>They had said no to emails on the newer record, so Emails from you says No now.</p>' : ''); }));
+      // 083: the newer record had a no (their answer, an address opted out, or do not contact) and the one he had said yes: the no came across, and he is told in a line that stays on the page, true for each of those
+      after(same ? 'Joined: one person now, with their goals together.' : 'Kept as two people.', r.said && r.said.emails_no ? '<p class="small" role="status" data-nocame>The newer record had a no to emails or was marked do not contact, so Emails from you says No now.</p>' : ''); }));
   }
   // 068: one sign-up from the Dunedin Sales Report, as facts (the lead's page, "From the sales report")
   const RS_MAINLY = { buying: 'Mainly buying', selling: 'Mainly selling', curious: 'Just curious' };

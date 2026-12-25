@@ -1,14 +1,15 @@
 // 083 "Same person" never loses a no (25 December 2026), at 390 x 844, light and dark, against the mock database with invented people only.
 // Tim taps Same person on a lead: a no to emails on the newer record (their answer, an address both have opted out, or do not contact)
 // comes across to the record he had, and one plain line on the page says so and stays. With nothing said, or Someone else, nothing extra
-// shows and nothing changes. A newer record something else still names is not archived, and the no comes across all the same.
+// shows and nothing changes. A newer record something else still names is not archived, and the no comes across all the same. In a chain
+// (C asks about B, B about A) the next question asks about the record he kept, and a question the kept one had about the newer is answered.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const read = f => fs.readFileSync(f, 'utf8');
 const bundle = read(path.join(__dirname, '..', 'portal.js')), shell = read(path.join(ROOT, 'portal', 'index.html')), cat = read(path.join(ROOT, 'catalogue.js')), mock = read(path.join(__dirname, 'mock.js'));
 const PK = 'https://packages.dunnerstunner.co.nz', PB = PK + '/portal/', AGENT = 'agent-test@example.com';
 const errs = [], out = { joins: [] }, expect = (c, m) => { if (!c) errs.push(m); }, ago = d => new Date(Date.now() - d * 864e5).toISOString();
-const LINE = 'They had said no to emails on the newer record, so Emails from you says No now.', JOINED = 'Joined: one person now, with their goals together.';
+const LINE = 'The newer record had a no to emails or was marked do not contact, so Emails from you says No now.', JOINED = 'Joined: one person now, with their goals together.';
 const CASES = ['said no', 'address', 'do not contact', 'still named', 'nothing said', 'already no', 'someone else'];
 const seed = () => { const db = { properties: [], property_people: [], agreements: [], agreement_people: [], agreement_events: [], signatures: [], lawyer_links: [], aml_files: [], aml_events: [], email_log: [], prelistings: [], property_offers: [], appraisal_views: [], record_shelf: [], property_notes: [],
   crm_contacts: [], crm_contact_methods: [], leads: [], lead_people: [], person_links: [] };
@@ -54,6 +55,24 @@ const seed = () => { const db = { properties: [], property_people: [], agreement
         if (told) { await p.goto(PB + 'people/K' + i); await p.waitForSelector('#ppConsent', { state: 'attached' }); const c = await p.textContent('#ppPage'); expect(/Emails from you\s*No/.test(c) && !/Emails from you\s*Yes(?! to)/.test(c), at + 'their page says No: ' + ((/Emails from you.{0,60}/.exec(c) || [])[0])); }
       } catch (e) { errs.push(at + 'crashed: ' + String(e.message).split('\n')[0]); }
     }
+    // a chain of leads: C's goal asks about B, B's about A, and A's own goal asks about B. "Same person" on B, then on C, whose no is told.
+    // Then the same with an AML file on B, which keeps B as its own record: C's question is left alone
+    if (scheme === 'light') for (const aml of [false, true]) { const at = `chain${aml ? ', an AML file on the newer record' : ''}: `, X = aml ? 'Y' : 'X'; try {
+      await p.evaluate(([X, aml]) => { const d = JSON.parse(localStorage.getItem('mockdb')), day = n => new Date(Date.now() - n * 864e5).toISOString();
+        [['A', 'opted_in', 'B'], ['B', 'unknown', 'A'], ['C', 'opted_out', 'B']].forEach(([w, mc, ask], i) => { const id = X + w, nm = 'Rnchain ' + { A: 'Rnfirst', B: 'Rnsecond', C: 'Rnthird' }[w];
+          d.crm_contacts.push({ id, kind: 'person', display_name: nm, status: 'active', marketing_consent: mc, consent_source: mc === 'unknown' ? null : 'Rn words', consent_at: mc === 'unknown' ? null : day(4), aml_status: 'none', relationship: 'lead', created_at: day(9 - i), updated_at: day(2) });
+          d.leads.push({ id: 'L' + id, kind: 'seller', status: 'open', place: 'Rnvale', contact_id: id, created_at: day(2), updated_at: day(2) }); d.lead_people.push({ id: 'LP' + id, lead_id: 'L' + id, contact_id: id, part: 'main', connect_first: true, created_at: day(2) });
+          d.person_links.push({ id: 'PL' + id, contact_id: id, source: 'lead', source_id: 'L' + id, property_id: null, role: null, matched_by: 'new', doubt: 'Same phone number.', doubt_contact_id: X + ask, created_at: day(2) }); });
+        if (aml) d.aml_files.push({ id: 'AML1', agreement_id: 'none', contact_id: X + 'B', data: {}, created_at: day(1) }); localStorage.setItem('mockdb', JSON.stringify(d)); }, [X, aml]);
+      const tap = async l => { await p.goto(PB + 'leads/L' + X + l); await p.click('.ld-doubt [data-dsame]'); await p.waitForFunction(m => document.body.innerText.includes(m), JOINED); };
+      await tap('B'); let d = await db(); const con = w => d.crm_contacts.find(x => x.id === X + w), lk = w => d.person_links.find(x => x.id === 'PL' + X + w);
+      expect(!!con('B').archived_at === !aml && lk('C').doubt === 'Same phone number.' && lk('C').doubt_contact_id === X + (aml ? 'B' : 'A'), at + 'the next question: ' + JSON.stringify([con('B'), lk('C')]));
+      expect(aml ? lk('A').doubt_contact_id === X + 'B' : lk('A').doubt === null && lk('A').doubt_contact_id === null && lk('A').matched_by === 'tim', at + 'the kept one\'s own question: ' + JSON.stringify(lk('A')));
+      await p.goto(PB + 'leads/L' + X + 'C'); await p.waitForSelector('.ld-doubt'); const row = await p.innerText('.ld-doubt'); expect(row.includes(aml ? 'Rnchain Rnsecond' : 'Rnchain Rnfirst'), at + 'the row names them: ' + row);
+      if (!aml) { await p.goto(PB + 'leads/L' + X + 'A'); await p.waitForSelector('#ldGoalPeople'); expect(!(await p.$('.ld-doubt')), at + 'nothing to answer on the kept one\'s goal'); }
+      await tap('C'); if (!aml) await p.waitForSelector('[data-nocame]'); d = await db(); const line = await p.$$eval('[data-nocame]', ls => ls.map(l => l.innerText)); out['chain' + (aml ? ' aml' : '')] = [row.split('\n')[0], line, con('A').marketing_consent, con('B').marketing_consent];
+      expect(JSON.stringify(line) === JSON.stringify(aml ? [] : [LINE]) && con(aml ? 'B' : 'A').marketing_consent === 'opted_out' && !con('A').archived_at, at + 'the no: ' + JSON.stringify(out['chain' + (aml ? ' aml' : '')]));
+    } catch (e) { errs.push(at + 'crashed: ' + String(e.message).split('\n')[0]); } }
     // quick capture at a property file's address, with a screenshot: the question is asked right there, and the line shows there too
     if (scheme === 'light') try {
       await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')), t = new Date().toISOString(); d.properties.push({ id: 'P1', address: '3 Rnfile Road, Rnvale, Dunedin', title_ref: null, owners_on_title: null, ownership: {}, description: {}, disclosures: {}, found: {}, provenance: {}, stage: 'live', stage_at: t, created_at: t, updated_at: t });

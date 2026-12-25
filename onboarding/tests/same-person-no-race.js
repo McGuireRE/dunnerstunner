@@ -6,7 +6,13 @@
 //   late    "Same person" while Tim's No is being saved on the newer record (held 0.8 s, then kept): the join waits its turn and the no
 //           comes across, though the join began before it was saved.
 //   two     two newer records joined to one kept record at once, both with a no: both land, one line in their history.
-// Controls, with the takes left out of a copy: "tap" deadlocks, and "late" loses the no.
+//   question  a chain: C's question names B, B's names A, C said no. "Same person" on B while something holds C's question and then wants B:
+//           no deadlock, the join waits its turn. Held longer than the tries: "Busy, try again" with nothing moved, and the next tap lands.
+//   chain   the two real taps at once, from files and from leads, each one first: both land, and the no is on A whichever way round.
+//   mutual  each record's question names the other, both on one goal, both tapped at once: one is answered, and one record is kept.
+//   pair    the same on two goals, at the very same moment: one lands, the other says Busy (or that it is answered); never a deadlock.
+// Controls, with the takes left out of a copy: "tap" and "question" deadlock, and "late" loses the no. With the two updates of the
+// questions left out: "chain" loses the no, and "mutual" archives both records. With the take of both records left out, "pair" deadlocks.
 // Makes a scratch database from the stand-in (SR_TEMPLATE, default spno078: tests/text-signup-race.js's chain, with 078 applied), applies
 // 083, then invented rows (Rnrace names, rnrace...@example.test). Nothing is sent.
 // Run: TZ=Pacific/Auckland node onboarding/tests/same-person-no-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js).
@@ -38,6 +44,13 @@ const join = (fn, link) => `${AGENT} select coalesce(public.${fn}('${link}', tru
     const q1 = async s => { const r = await psql(s); if (r.c) throw new Error(r.e); return r.o; };
     await copyFn('public.person_carry_no(uuid,uuid)', 'rn_carry_ctl', [['perform public.contact_take(p_dup, true);', ''], ['perform public.contact_take(p_target, false);', '']]);
     await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rn_resolve_ctl', [['public.person_carry_no(', 'public.rn_carry_ctl(']]);
+    const src = (await q1(`select prosrc from pg_proc where oid = 'public.agent_person_link_resolve(uuid,boolean)'::regprocedure`)).split('\n'), i0 = src.findIndex(x => x.includes('for i in 1 .. 8 loop   -- 083')), i1 = src.findIndex(x => x.includes('end loop;   -- 083'));
+    if (i0 < 0 || i1 < i0) throw new Error('the take of the questions was not found');
+    await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rn_notake_ctl', [[src.slice(i0, i1 + 1).join('\n') + '\n', '']]);
+    const ups = src.filter(x => /^\s*update public\.person_links set .*where doubt_contact_id = l\.contact_id.*-- 083/.test(x)); if (ups.length !== 2) throw new Error('the two updates of the questions were not found');
+    await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rn_noname_ctl', ups.map(x => [x + '\n', '']));
+    const pause = ['    insert into public.crm_contact_methods', "    perform pg_sleep(0.3);\n    insert into public.crm_contact_methods"], both = src.filter(x => /perform public\.contact_take\(least\(.*-- 083/.test(x)); if (both.length !== 1) throw new Error('the take of both records was not found');
+    await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rn_pair', [pause]); await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rn_pair_ctl', [pause, [both[0] + '\n', '']]);
     const person = (name, consent) => q1(`insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', '${name}', 'other', '${consent}') returning id`);
     const ask = (b, a) => q1(`insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values ('${b}', 'offer_signer', gen_random_uuid(), 'new', 'Same name', '${a}') returning id`);
 
@@ -68,6 +81,57 @@ const join = (fn, link) => `${AGENT} select coalesce(public.${fn}('${link}', tru
     const rs = await race(`begin; ${join('agent_person_link_resolve', l1)} select pg_sleep(0.8); commit; select 'first joined';`, join('agent_person_link_resolve', l2));
     const rec = { case: 'two', first: res(rs[0]), second: res(rs[1]), after: await q1(`select (select marketing_consent from public.crm_contacts where id = '${a}') || '|' || (select count(*) from public.crm_contacts where id in ('${b1}', '${b2}') and archived_at is not null) || '|' || (select count(*) from public.crm_contact_changes where contact_id = '${a}')`) };
     ok(!dl(rs) && !rs[0].c && !rs[1].c && last(rs[1]) === 'nothing said' && rec.after === 'opted_out|2|1', 'two: ' + JSON.stringify(rec)); out.cases.push(rec);
+
+    // ── a chain, from files or from leads: C's question names B, B's names A, and only C said no ──
+    const lead = async (name, email) => { const l = JSON.parse(last(await psql(`${AGENT} select public.agent_lead_create('${JSON.stringify({ kind: 'seller', place: 'Rnvale', name, email })}');`))); return l.person.contact_id; };
+    const chain = async (k, leads) => {
+      const a = await person('Rnraa Chain' + k, 'opted_in'); let b, c, l1, l2;
+      if (leads) {
+        await q1(`insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source) values ('${a}', 'email', 'rnraceq${k}@example.test', true, 'tim')`); b = await lead('Rnrbb Chainb' + k, `rnraceq${k}@example.test`);
+        await q1(`insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source) values ('${b}', 'email', 'rnracer${k}@example.test', false, 'tim')`); c = await lead('Rnrcc Chainc' + k, `rnracer${k}@example.test`);
+        await q1(`update public.crm_contacts set marketing_consent = 'opted_out' where id = '${c}'`);
+        l1 = await q1(`select id from public.person_links where source = 'lead' and contact_id = '${b}' and doubt_contact_id = '${a}'`); l2 = await q1(`select id from public.person_links where source = 'lead' and contact_id = '${c}' and doubt_contact_id = '${b}'`);
+      } else { b = await person('Rnrbb Chain' + k, 'unknown'); c = await person('Rnrcc Chain' + k, 'opted_out'); l1 = await ask(b, a); l2 = await ask(c, b); }
+      const after = () => q1(`select (select marketing_consent from public.crm_contacts where id = '${a}') || '|' || (select marketing_consent || '|' || (archived_at is not null) from public.crm_contacts where id = '${b}') || '|' || (select archived_at is not null from public.crm_contacts where id = '${c}') || '|' || (select string_agg(case contact_id when '${a}' then 'a' when '${b}' then 'b' else 'c' end || case when doubt is null then '' when doubt_contact_id = '${a}' then '>a' else '>b' end, ',' order by id = '${l2}') from public.person_links where id in ('${l1}', '${l2}'))`);
+      return { a, b, c, l1, l2, after };
+    };
+    let k = 10;
+    // something holds C's question, then wants the newer record (as a tap on it does)
+    for (const [fn, held] of [['agent_person_link_resolve', 0.8], ['agent_person_link_resolve', 4], ['rn_notake_ctl', 0.8]]) {
+      const x = await chain(++k), other = `begin; select 1 from public.person_links where id = '${x.l2}' for update; select pg_sleep(${held}); update public.crm_contacts set notes = 'rn' where id = '${x.b}'; commit; select 'other saved';`;
+      const rs = await race(other, join(fn, x.l1)), rec = { case: 'question', fn, held, other: res(rs[0]), mine: res(rs[1]), after: [await x.after()] };
+      if (fn === 'rn_notake_ctl') { ok(dl(rs), 'control question: the deadlock is seen: ' + JSON.stringify(rec)); out.controls.push(rec); continue; }
+      if (held > 2.5) { ok(/Busy, try again/.test(rs[1].e) && rec.after[0] === 'opted_in|unknown|false|false|b>a,c>b', 'question, held: Busy, nothing moved: ' + JSON.stringify(rec)); const g = await psql(join(fn, x.l1)); rec.after.push(await x.after()); ok(!g.c, 'question, held: the next tap lands: ' + g.e); }
+      else ok(!rs[1].c, 'question: ' + JSON.stringify(rec));
+      const t2 = await psql(join('agent_person_link_resolve', x.l2)); rec.then = last(t2); rec.after.push(await x.after());
+      ok(!dl(rs) && !rs[0].c && rec.then === 'true' && rec.after.slice(-2).join() === 'opted_in|unknown|true|false|a,c>a,opted_out|unknown|true|true|a,a', 'question, then C: ' + JSON.stringify(rec)); out.cases.push(rec);
+    }
+    // the two real taps at once
+    for (const leads of [false, true]) for (const [fn, bFirst] of [['agent_person_link_resolve', true], ['agent_person_link_resolve', false], ['rn_noname_ctl', true]]) {
+      const x = await chain(++k, leads), slow = l => `begin; ${join(fn, l)} select pg_sleep(0.8); commit; select 'landed';`;
+      const rs = await race(slow(bFirst ? x.l1 : x.l2), join(fn, bFirst ? x.l2 : x.l1)), rec = { case: 'chain', leads, fn, first: bFirst ? 'B' : 'C', one: res(rs[0]), two: res(rs[1]), after: await x.after() };
+      if (fn === 'rn_noname_ctl') { ok(!rs[1].c && rec.after === 'opted_in|opted_out|true|true|a,b', 'control chain: the no is lost on the archived record: ' + JSON.stringify(rec)); out.controls.push(rec); continue; }
+      // C first: its file or goal points at B, so B stays as it does today, with the no on both
+      ok(!dl(rs) && !rs[0].c && !rs[1].c && last(rs[1]) === 'true' && rec.after === (bFirst ? 'opted_out|unknown|true|true|a,a' : 'opted_out|opted_out|false|true|a,b'), 'chain: ' + JSON.stringify(rec)); out.cases.push(rec);
+    }
+    // each asks about the other, both on one goal
+    for (const fn of ['agent_person_link_resolve', 'rn_noname_ctl']) {
+      const l = JSON.parse(last(await psql(`${AGENT} select public.agent_lead_create('{"kind":"seller","place":"Rnvale","name":"Rnraa Mutual${++k}"}');`))), a = l.person.contact_id;
+      await q1(`insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source) values ('${a}', 'email', 'rnracem${k}@example.test', true, 'tim')`);
+      const b = JSON.parse(last(await psql(`${AGENT} select public.agent_lead_people_add('${l.id}', '{"name":"Rnrbb Mutualb${k}","part":"co_owner","email":"rnracem${k}@example.test"}');`))).contact_id;
+      const l1 = await q1(`select id from public.person_links where source = 'lead_person' and contact_id = '${b}' and doubt_contact_id = '${a}'`), l2 = await q1(`update public.person_links set doubt = 'Same name', doubt_contact_id = '${b}' where source = 'lead' and source_id = '${l.id}' returning id`);
+      const rs = await race(`begin; ${join(fn, l1)} select pg_sleep(0.8); commit; select 'landed';`, join(fn, l2)), rec = { case: 'mutual', fn, one: res(rs[0]), two: res(rs[1]), archived: await q1(`select (select archived_at is not null from public.crm_contacts where id = '${a}') || '|' || (select archived_at is not null from public.crm_contacts where id = '${b}')`) };
+      if (fn === 'rn_noname_ctl') { ok(rec.archived === 'true|true', 'control mutual: both archived: ' + JSON.stringify(rec)); out.controls.push(rec); continue; }
+      ok(!dl(rs) && !rs[0].c && /Nothing to check here/.test(rs[1].e) && rec.archived === 'false|true', 'mutual: ' + JSON.stringify(rec)); out.cases.push(rec);
+    }
+    // the same on two goals, at the very same moment (a pause in both, so they always cross)
+    for (const fn of ['rn_pair', 'rn_pair_ctl']) {
+      const la = JSON.parse(last(await psql(`${AGENT} select public.agent_lead_create('{"kind":"seller","place":"Rnvale","name":"Rnraa Pair${++k}","email":"rnracep${k}@example.test"}');`))), a = la.person.contact_id, b = await lead('Rnrbb Pairb' + k, `rnracep${k}@example.test`);
+      const l1 = await q1(`select id from public.person_links where source = 'lead' and contact_id = '${b}' and doubt_contact_id = '${a}'`), l2 = await q1(`update public.person_links set doubt = 'Same name', doubt_contact_id = '${b}' where source = 'lead' and source_id = '${la.id}' returning id`);
+      const rs = await race(join(fn, l1), join(fn, l2), 20), rec = { case: 'pair', fn, one: res(rs[0]), two: res(rs[1]), archived: await q1(`select count(*) from public.crm_contacts where id in ('${a}', '${b}') and archived_at is not null`) };
+      if (fn === 'rn_pair_ctl') { ok(dl(rs), 'control pair: the deadlock is seen: ' + JSON.stringify(rec)); out.controls.push(rec); continue; }
+      ok(!dl(rs) && rs.filter(r => !r.c).length === 1 && rs.some(r => /Busy, try again|Nothing to check here/.test(r.e)) && rec.archived === '1', 'pair: ' + JSON.stringify(rec)); out.cases.push(rec);
+    }
   } catch (e) { errs.push('crashed: ' + (e.stack || e)); }
   finally { try { execFileSync(D0, [...DA, DB], { cwd: '/tmp' }); } catch (e) { errs.push('could not drop ' + DB); } }
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));

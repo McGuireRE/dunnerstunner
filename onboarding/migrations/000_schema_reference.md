@@ -1865,13 +1865,24 @@ saying Yes. No table, trigger or policy changes, and nothing stored changes when
     is do not contact or has an email address opted out ("From the record joined on <date>: ..."). A no to a number alone leaves a yes to emails.
   - The change is a `consent` line in `crm_contact_changes`, so Undo works. True only when a yes became a no.
 - `agent_person_link_resolve`: its live text (md5 of pg_get_functiondef `70b29adf85abc6e517bb1e750478bc95`; the migration stops if it is another)
-  with three lines marked 083. The answer gains `said: {emails_no: true}` only when a yes became a no; otherwise it is as before.
-- Locks: both records by `contact_take` (072), without waiting: 8 tries, then "Busy, try again" and nothing kept. They are taken before the
-  newer one's answer is read, so a No being saved at that moment is waited for.
+  with the lines marked 083 added. The answer gains `said: {emails_no: true}` only when a yes became a no; otherwise it is as before.
+- Questions about the record just archived (`person_links` with `doubt` not null and `doubt_contact_id` naming it; only when the join archives
+  it): each now names the kept record, so a no said later in a chain (C asks about B, B about A) lands there and Tim is told. One the kept
+  record itself had about it is the same pair, so it is marked answered as the function marks an answer (`matched_by` tim). When the newer
+  record stays (something else names it, or it has an AML file), its questions are left alone. `person_links` has one unique rule, on
+  (`source`, `source_id`), and no trigger, so a new name in `doubt_contact_id` breaks nothing, an archived kept record included.
+- Locks: the questions naming the newer record, then both records by `contact_take` (072), without waiting: 8 tries each, then "Busy, try again"
+  and nothing kept. The records are taken before the newer one's answer is read, so a No being saved at that moment is waited for. The questions
+  come after everything in the function that can wait, so holding them can't make a deadlock. Two leads that ask about each other, tapped at
+  once, deadlocked in `lead_person_join` before 083: only for such a pair, both records are taken before anything else.
+  Left: a question first written in the same instant as the join, by a save not finished when the join ends, can still name the archived record.
 - Not changed: a yes on a newer record that stays (not archived) is left as it is, though the kept one says no.
+- What it doesn't do: Undo on the person's page puts back the answer to emails only (its words and date with it), never do not contact or the
+  address or number opted out, which stay. A no saved on a newer record that stayed, after the join, doesn't reach the kept one. A mobile opted
+  out on the kept record can appear again as a phone, not opted out, from the newer one's copy of the same number, as before 083.
 - Undo: (1) run the `CREATE OR REPLACE FUNCTION public.agent_person_link_resolve` statement in 061_several_leads.sql again (its md5 must read
   `70b29adf85abc6e517bb1e750478bc95`; the grants stay); (2) then `drop function public.person_carry_no(uuid, uuid);`. In that order. Answers already
-  carried stay as they are, each with its own Undo on the person's page. The screen needs no change: with no `said` it shows no extra line.
+  carried stay as they are, each with its own Undo on the person's page, and so do questions that name the kept record. The screen needs no change: with no `said` it shows no extra line.
 - Any later migration that replaces `agent_person_link_resolve` must start from this text once 083 is live (085 on the contact chips branch expects the one before it).
 Tests: tests/same-person-no-rollback.js/.sql (`--without-083` runs the same checks on the function as it was; the practice run reads
 tests/same-person-no-practice.sql, built from it), tests/same-person-no-race.js, tests/same-person-no.test.js.
