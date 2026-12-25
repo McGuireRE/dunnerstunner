@@ -21,13 +21,17 @@
 //   number    the duplicate's number typed onto the kept person, on their page or on their own row on the file, during the join.
 //             kept, own and number are run each way round, the first of the two paused in the middle of its own work (a pause trigger, in the
 //             scratch database only). Both must finish, both must land, and shared_record_log must have no new error: the person_link triggers
-//             swallow a deadlock and note it there. Then the ones in CONTROL again with a copy that takes both people just before it reads
-//             what is left, as 081 had it before person_join_take ("late"): each must deadlock.
+//             swallow a deadlock and note it there. Then the ones in CONTROL again with a copy without person_join_take, which is the join as
+//             083 leaves it ("without"): each must deadlock or give up ("Busy"), so the case shows something.
+//   beside    "Same person" against a save that holds something else the join writes or points at, and then wants a row the join has: for an
+//             agreement someone else the file's row is linked to, their link to the place, and an email being looked up; for a goal the
+//             person it is connected with, neither of the two; the picked picture; and the duplicate's own row on another file (saved in two
+//             steps, each way round). Both land. Each again with a copy of person_join_take without the lines that take it: deadlock, or "Busy".
 //   busy      a person held 3.5 s (longer than the tries): "Busy, try again", with no tag, no place and nothing kept; "Same person" the same, with
 //             the question still there, and the same tap works afterwards.
 // Makes a scratch database from the stand-in (SR_TEMPLATE, default a1chain: tests/leads-cards-rollback.js says how it is built, 079 on top),
-// applies 081, then invented rows. Nothing is emailed or texted.
-// Run (about a minute and a half): TZ=Pacific/Auckland node onboarding/tests/leads-cards-race.js   (SR_PREFIX goes in front of the scratch
+// applies 083 when it isn't there yet and THEN 081 (that order, whatever their numbers), then invented rows. Nothing is emailed or texted.
+// Run (about three minutes): TZ=Pacific/Auckland node onboarding/tests/leads-cards-race.js   (SR_PREFIX goes in front of the scratch
 // database's name; SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js).
 // Named .js, not .test.js, so run-all.js doesn't run it (it needs PostgreSQL).
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
@@ -45,7 +49,9 @@ const fine = (rs, what) => ok(rs.every(r => r.c === 0), what + ': ' + rs.map(r =
 (async () => {
   execFileSync(C0, [...CA, '-T', T, DB], { cwd: '/tmp' });
   try {
-    const m = await psql(fs.readFileSync(path.join(__dirname, '..', 'migrations', '081_leads_cards.sql'), 'utf8')); if (m.c) throw new Error('081 did not apply: ' + m.e);
+    const sqlOf = f => fs.readFileSync(path.join(__dirname, '..', 'migrations', f), 'utf8');
+    if (await one(`select to_regprocedure('public.person_carry_no(uuid,uuid)') is null`) === 't') { const m0 = await psql(sqlOf('083_same_person_no.sql')); if (m0.c) throw new Error('083 did not apply: ' + m0.e); }
+    const m = await psql(sqlOf('081_leads_cards.sql')); if (m.c) throw new Error('081 did not apply: ' + m.e);
     const person = n => one(`insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, relationship) values ('person', '${n}', 'lead', 'unknown', 'lead') returning id`);
     const a = await person('Ada Rbrace'), b = await person('Ben Rbrace');
     fine(await race(`select public.agent_person_tag('${a}', 'Rb Choir');`, `select public.agent_person_tag('${b}', 'rb  choir');`), 'tag');
@@ -120,24 +126,49 @@ const fine = (rs, what) => ok(rs.every(r => r.c === 0), what + ': ' + rs.map(r =
         prelisting: `select contact_id from public.qa_answers where source = 'questionnaire' and source_ref = '${w.src}' and value = '"Rb second"'`, ql_listing: `select vendor_contact_id from public.ql_listings where id = '${w.src}' and m_notes = 'Rb second'` }[kind]);
       // the new name is on the record the row was linked to at that moment: Dot's when the save is first (a join never carries names), Kay's after
       const named = /_people$/.test(kind) ? await one(`select preferred_name from public.crm_contacts where id = '${flip ? w.k : w.d}'`) : 'Dottie';
-      // a gap that is on live too and no lock of the join's can close: qa_from_prelisting reads whose answers they are without waiting, so answers
-      // sent during the join stay on the duplicate's record. Shown, not required either way
-      const late = kind === 'prelisting' && flip; if (late) out.prelistingAnswersDuring = who === w.k ? 'on the person kept' : 'on the duplicate, as on live';
-      return { m, said: `${late || who === w.k} ${named} ${await has(w.k, N1)}${await has(w.k, N2)} ${await gone(w.d)}`, want: `true Dottie 1${kind === 'prelisting' ? 0 : 1} ${left(kind)}` }; };
+      return { m, said: `${who === w.k} ${named} ${await has(w.k, N1)}${await has(w.k, N2)} ${await gone(w.d)}`, want: `true Dottie 1${kind === 'prelisting' ? 0 : 1} ${left(kind)}` }; };
     const number = async (kind, flip, page) => { const w = await world(kind), S = page ? `select public.agent_contact_method('${w.k}', '{"kind":"phone","value":"${N1}","got":"given"}');` : `update public.property_people set pref_name = 'Kiri', phone = '${N1}' where id = '${w.y}';`, m = await meet(stop('number', flip ? J(w.l) : S), flip ? S : J(w.l));
       return { m, said: `${await has(w.k, N1)} ${page ? 'Kiri' : await one(`select preferred_name from public.crm_contacts where id = '${w.k}'`)} ${await gone(w.d)}`, want: `1 Kiri ${left(kind)}` }; };
     const cases = []; for (const flip of [false, true]) { for (const k of KINDS) cases.push([`kept ${k}`, flip, () => kept(k, flip)], [`number, their page, ${k}`, flip, () => number(k, flip, true)], [`number, their row, ${k}`, flip, () => number(k, flip, false)]); for (const k of KINDS.concat('prelisting', 'ql_listing')) cases.push([`own ${k}`, flip, () => own(k, flip)]); }
     const named = ([n, flip]) => n + (flip ? ', the question first' : ', the save first');
     for (const c of cases) { const x = await c[2](); ok(!x.m.bad.length && x.said === x.want, `${named(c)}: ${x.said}, not ${x.want}; ${x.m.bad.join(' | ')}`); } out.cases = cases.length;
-    // the controls: copies of agent_person_link_resolve without person_join_take, taking both people where 081 had it before
-    const now = fs.readFileSync(path.join(__dirname, '..', 'migrations', '081_leads_cards.sql'), 'utf8').match(/CREATE OR REPLACE FUNCTION public\.agent_person_link_resolve[\s\S]*?\nend \$\$;/)[0];
-    const take = now.split('\n').filter(x => /person_join_take/.test(x)), lock = "    if l.source not in ('lead', 'lead_person') then perform 1 from public.crm_contacts where id in (l.contact_id, target) order by id for no key update; end if;\n";
-    const at = { early: "    update public.person_links set contact_id = target, matched_by = 'tim'", late: '    if not exists (select 1 from public.person_links where contact_id = l.contact_id) and not exists' }; if (take.length !== 1 || /order by id for/.test(now) || Object.values(at).some(x => now.split(x).length !== 2)) throw new Error('agent_person_link_resolve is not as this test reads it');
-    const copy = async w => { const r = await psql(now.replace(take[0] + '\n', '').replace(at[w], () => lock + at[w])); if (r.c) throw new Error(`the ${w} copy did not apply: ` + r.e); };
-    await copy('early'); const old = await fileRace('h', false), broke = old.swallowed || old.rs.some(r => /deadlock detected/.test(r.e)); out.fileEarlyLock = broke ? 'deadlock, as it should' : 'no deadlock'; ok(broke, 'file, with the people taken first: no deadlock, so this case shows nothing');
-    await copy('late'); const CONTROL = ['kept property_people, the save first', 'kept property_people, the question first'].concat(KINDS.concat('prelisting', 'ql_listing').map(k => `own ${k}, the save first`), KINDS.map(k => `number, their page, ${k}, the question first`)); out.lateLock = 0;
-    for (const n of CONTROL) { const x = await cases.find(c => named(c) === n)[2](), d = /deadlock detected/.test(x.m.bad.join()); ok(d, `${n}, with the people taken late: no deadlock, so this case shows nothing: ${x.m.bad.join(' | ')}`); if (d) out.lateLock++; } out.lateLock += ` of ${CONTROL.length} deadlock, as they should`;
-    const back = await psql(now); if (back.c) throw new Error('081\'s own did not go back: ' + back.e);
+    // what else the join writes or points at: held elsewhere first, by a save that then wants a row the join has
+    const mig = sqlOf('081_leads_cards.sql'), takeSql = mig.match(/create function public\.person_join_take[\s\S]*?\nend \$\$;/)[0].replace('create function', 'create or replace function');
+    const goalOf = async t => { const k = await person('Kay Rbg' + t), z = await person('Zed Rbg' + t), em = `rb-goal-${t}@example.com`; await one(`insert into public.crm_contact_methods (contact_id, kind, value, source) values ('${k}', 'email', '${em}', 'tim') returning id`);
+      const g = await one(`begin; ${AGENT} select public.agent_lead_create('{"kind":"buyer","place":"Rb ${t}","contact_id":"${z}"}')->>'id'; commit;`); await one(`begin; ${AGENT} select public.agent_lead_people_add('${g}', '{"name":"Dot Rbg${t}","part":"co_buyer","email":"${em}"}'); commit;`);
+      const [l, d] = (await one(`select x.id || ' ' || x.contact_id from public.person_links x join public.lead_people p on p.id = x.source_id where x.source = 'lead_person' and p.lead_id = '${g}' and x.doubt_contact_id = '${k}'`)).split(' ');
+      if (!l || !d) throw new Error('beside, a goal: no question was asked'); await one(`update public.crm_contacts set relationship = 'contact', temperature = 'dormant', contact_since = null where id = '${z}' returning id`); return { k, d, l, z, g }; };
+    const besideRow = async t => { const w = await world('agreement_people'), z = await person('Zed Rbz' + t), P = await one(`select a.property_id from public.agreement_people p join public.agreements a on a.id = p.agreement_id where p.id = '${w.src}'`), y = await one(`select pp.id from public.property_people pp where pp.property_id = '${P}' and pp.contact_id = '${w.d}'`); if (!y) throw new Error('beside: no row of theirs on the file');
+      await one(`update public.person_links set contact_id = '${z}', matched_by = 'tim', doubt = null, doubt_contact_id = null where source = 'property_people' and source_id = '${y}' returning id`); await one(`update public.property_people set contact_id = '${z}' where id = '${y}' returning id`);
+      await one(`insert into public.crm_property_links (contact_id, property_id, role, source) values ('${z}', '${P}', 'owner', 'property_people') returning id`); return Object.assign(w, { z, y, P, wants: `update public.property_people set position = position where id = '${y}';` }); };
+    const BESIDE = {
+      'someone else on the file': async () => { const w = await besideRow('p'); return [w, `update public.crm_contacts set notes = 'rb' where id = '${w.z}';`, w.wants]; },
+      'their link to the place': async () => { const w = await besideRow('l'); return [w, `update public.crm_property_links set notes = 'rb' where contact_id = '${w.z}' and property_id = '${w.P}';`, w.wants]; },
+      'an email being looked up': async () => { const w = await besideRow('e'), em = await one(`select email from public.property_people where id = '${w.y}'`); await one(`update public.person_links set matched_by = 'new' where source = 'property_people' and source_id = '${w.y}' returning id`); await one(`delete from public.crm_contact_methods where contact_id in ('${w.d}', '${w.z}') and kind = 'email' returning id`);
+        return [w, `select pg_advisory_xact_lock(hashtext('lw0-person:${em}'));`, w.wants]; },
+      'who the goal is connected with': async () => { const w = await goalOf('b' + (++nth)); return [w, `update public.crm_contacts set notes = 'rb' where id = '${w.z}';`, `update public.leads set notes = 'rb' where id = '${w.g}';`]; },
+      'the picture': async () => { const w = await world('property_people'), p = `people/${w.k}/photos/rb-${nth}`, doc = await one(`insert into public.property_documents (contact_id, kind, name, path, thumb_path, bucket, mime_type, source) values ('${w.k}', 'Photo', 'rb.jpg', '${p}.jpg', '${p}-t.jpg', 'property-files', 'image/jpeg', 'uploaded') returning id`); await one(`update public.crm_contacts set card_doc_id = '${doc}' where id = '${w.d}' returning id`);
+        return [w, `select 1 from public.property_documents where id = '${doc}' for update;`, `update public.crm_contacts set notes = 'rb' where id = '${w.d}';`]; },
+      'their row on another file': async () => { const w = await world('property_people'), y = await one(`with p as (insert into public.properties (address) values ('91${10 + nth} Rbrace Other Street, Rbvale') returning id) insert into public.property_people (property_id, legal_name, email) select id, 'Dot Rbother${nth}', 'rb-other-${nth}@example.com' from p returning id`);
+        await one(`update public.person_links set contact_id = '${w.d}', matched_by = 'tim', doubt = null, doubt_contact_id = null where source = 'property_people' and source_id = '${y}' returning id`); await one(`update public.property_people set contact_id = '${w.d}' where id = '${y}' returning id`);
+        return [w, `update public.property_people set position = position where id = '${y}';`, `update public.property_people set pref_name = 'Dottie', phone = '${N2}' where id = '${y}';`]; } };
+    const beside = async (n, flip) => { const [w, s1, s2] = await BESIDE[n](), m = await meet(flip ? tx(J(w.l), 0.8) : two([s1, s2]), flip ? s1 + s2 : J(w.l)), landed = await one(`select contact_id = '${w.k}' and doubt is null from public.person_links where id = '${w.l}'`); return { m, landed: landed === 't' }; };
+    for (const n of Object.keys(BESIDE)) for (const flip of [false, true]) { const x = await beside(n, flip); ok(!x.m.bad.length && x.landed, `beside, ${n}${flip ? ', the question first' : ''}: ${x.landed}; ${x.m.bad.join(' | ')}`); } out.beside = Object.keys(BESIDE).length * 2;
+    // the controls. First agent_person_link_resolve without person_join_take: as 083 leaves it ("without"), and with both people taken before the row ("early")
+    const now = mig.match(/CREATE OR REPLACE FUNCTION public\.agent_person_link_resolve[\s\S]*?\nend \$\$;/)[0], back = async (q, what) => { const r = await psql(q); if (r.c) throw new Error(`${what} did not apply: ` + r.e); };
+    const take = now.split('\n').filter(x => /person_join_take/.test(x)), lock = '    perform 1 from public.crm_contacts where id in (l.contact_id, target) order by id for no key update;\n', row = "    update public.person_links set contact_id = target, matched_by = 'tim'"; if (take.length !== 1 || now.split(row).length !== 2) throw new Error('agent_person_link_resolve is not as this test reads it');
+    const without = now.replace(take[0] + '\n', ''), broke = rs => /deadlock detected/.test(rs) ? 'deadlock' : /Busy, try again/.test(rs) ? 'busy' : '';
+    await back(without.replace(row, () => lock + row), 'the early copy'); const old = await fileRace('h', false), od = old.swallowed || old.rs.some(r => /deadlock detected/.test(r.e)); out.fileEarlyLock = od ? 'deadlock, as it should' : 'no deadlock'; ok(od, 'file, with the people taken first: no deadlock, so this case shows nothing');
+    await back(without, 'the copy without'); const CONTROL = ['kept property_people, the save first', 'kept property_people, the question first'].concat(KINDS.concat('prelisting', 'ql_listing').map(k => `own ${k}, the save first`), KINDS.map(k => `number, their page, ${k}, the question first`)); out.without = {};
+    for (const n of CONTROL) { const x = await cases.find(c => named(c) === n)[2](), d = broke(x.m.bad.join()); ok(d, `${n}, without person_join_take: both landed, so this case shows nothing: ${x.m.bad.join(' | ')}`); out.without[d || 'nothing'] = (out.without[d || 'nothing'] || 0) + 1; }
+    await back(now, "081's own join");
+    // then person_join_take without the lines each "beside" case needs
+    const cut = (...res) => { let q = takeSql; for (const [re, to] of res) { if (!re.test(q)) throw new Error('person_join_take is not as this test reads it: ' + re); q = q.replace(re, () => to || ''); } return q; };
+    const CUT = { 'someone else on the file': [[/ *perform 1 from public\.crm_contacts where id = any \(them\)[^\n]*\n/]], 'their link to the place': [[/ *perform 1 from public\.crm_property_links where contact_id = any \(them\)[^\n]*\n/]],
+      'an email being looked up': [[/ *union select lower\(trim\(y\.email\)\)[^\n]*\n/], [/ *union select lower\(trim\(x\.email\)\)[^\n]*\n/]], 'who the goal is connected with': [[/ *perform 1 from public\.crm_contacts where id = any \(them\)[^\n]*\n/]],
+      'the picture': [[/ *perform 1 from public\.property_documents d where d\.id = \(select[^\n]*\n/]], 'their row on another file': [[/pps := array\(select x\.source_id[^\n]*\n/, "pps := case when l.source = 'property_people' then array[l.source_id] else '{}' end;\n"]] }; out.cut = {};
+    for (const n of Object.keys(CUT)) { await back(cut(...CUT[n]), 'the copy without ' + n); const x = await beside(n, false), d = broke(x.m.bad.join()); ok(d, `beside, ${n}, not taken: both landed, so this case shows nothing: ${x.m.bad.join(' | ')}`); out.cut[n] = d; }
+    await back(takeSql, "081's own person_join_take");
     const hold = psql(`begin; select 1 from public.crm_contacts where id = '${a}' for update; select pg_sleep(3.5); commit;`); await wait(200);
     const bs = await Promise.all([psql(tx(`select public.agent_person_tag('${a}', 'Rb Never');`)), psql(tx(I(a, '9014 Rbrace Street, Rbvale')))]); await hold;
     ok(bs.every(r => r.c && /Busy, try again/.test(r.e)), 'busy: ' + bs.map(r => r.e.slice(0, 120)).join(' | '));

@@ -369,8 +369,9 @@ function sharedRpc(name,a,me){
       if(personCarryNo(old,to,me.email)) said={emails_no:true};   // 083: before the newer one is archived, or when it stays
       if(!PLK().some(x=>x.contact_id===old)&&!(DB.aml_files||[]).some(x=>x.contact_id===old)){ personJoinCarry(old,to);   // 081: their tags, interests and picture, before their links end
         const c=CT().find(x=>x.id===old); if(c){ c.archived_at=now(); c.status='archived'; } CPL().filter(x=>x.contact_id===old).forEach(x=>{ x.is_current=false; });
-        // 083: the kept one's own question about the archived record is answered; any other question about it asks about the kept one
-        PLK().filter(x=>x!==l&&x.doubt&&x.doubt_contact_id===old).forEach(x=>{ Object.assign(x,x.contact_id===to?{matched_by:'tim',doubt:null,doubt_contact_id:null,resolved_at:now(),resolved_by:me.email}:{doubt_contact_id:to},{updated_at:now()}); }); } }
+        // 083: the kept one's own question about the archived record is answered (one that asks him to split a name stays, naming nobody else); any
+        // other question about it asks about the kept one
+        PLK().filter(x=>x!==l&&x.doubt&&x.doubt_contact_id===old).forEach(x=>{ Object.assign(x,x.contact_id===to&&x.doubt.startsWith('This name looks like more than one person')?{doubt_contact_id:null}:x.contact_id===to?{matched_by:'tim',doubt:null,doubt_contact_id:null,resolved_at:now(),resolved_by:me.email}:{doubt_contact_id:to},{updated_at:now()}); }); } }
     Object.assign(l,{matched_by:'tim',doubt:null,doubt_contact_id:null,resolved_at:now(),resolved_by:me.email}); save(); return ok(said?Object.assign({},l,{said}):l); }
   return bad('unknown '+name); }
 save();   // LW0 backfill on load, like the migration

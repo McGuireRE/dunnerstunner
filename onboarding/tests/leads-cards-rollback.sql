@@ -2,7 +2,7 @@
 -- Run with onboarding/tests/leads-cards-rollback.js, which puts the whole migration inside the block, so one statement applies it, runs
 -- the checks and then raises, which undoes it all. Nothing is kept: no column, check, index, function or row.
 -- Each check ends "true" when it is right; "false", or words in CAPITALS, mean something was wrong; the first line counts them.
--- Needs 078 applied first (on live it is). Written to run as the practice run on LIVE (once Tim says "ready", by the thread, never the
+-- Needs 078, and 083 applied first (081 stops without it; its number sorts before 083's, but it goes on after). Written to run as the practice run on LIVE (once Tim says "ready", by the thread, never the
 -- builder) as well as on the local stand-in. It only reads what is already there (to show nothing stored changes) and writes invented
 -- rows of its own inside the block (names Rbsomething, emails at example.com, addresses "900n Rbtile Street, Rbvale", numbers 021 000
 -- 00xx), all undone by the final raise. Nothing is emailed or texted. It prints true or false only: never a name, number, address or
@@ -12,19 +12,20 @@ do $t$
 declare out text := ''; j jsonb; j2 jsonb; ok boolean; x text; y text; n int; fnn text; b0 text;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   stranger text := '{"email":"rb-lc-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
-  was jsonb := '{"contact_how_word":"9c57ca1b157e19de94d93156d25e34ac","agent_contact_save":"f53ede07cdf1be3649aadfabf574bc63","agent_lead_create":"c801a33c2398f894aaf899cf268d1eae","agent_lead_save":"e21127acedcc5f5e1b93acfd60c37bdd","agent_lead_person":"5f8e7d706550b3d9b28186c055897be1","agent_leads":"6539dcf97328d2d7981ea055b412f557","agent_lead_get":"4a5577a249e10b888a048b9368b8843c","agent_lead_use_record":"6d5f14841e167080de2ed29b35a55461","agent_person_link_resolve":"2e06cd85272d11d6391d5f917f541a03","agent_person_archive":"c7cef193fa13420bbb3bdc8367c47fe6","agent_person_get":"41c7ebec3fb6504f598d6644a0163beb","contact_change_group":"8e19d17d90a4370ad06d0fe490dab13c","contact_change_state":"01f60f0e8eff318185c15e8e92f04cd3","contact_change_fits":"0025f2c285a6e5e7bdb1148bebb84c1d","contact_change_can_undo":"84a429e7f505be894678413be94dd137","agent_person_change_undo":"d56a82bd5781ec1a5f284c0ee1b85bd9"}';
+  was jsonb := '{"contact_how_word":"9c57ca1b157e19de94d93156d25e34ac","agent_contact_save":"f53ede07cdf1be3649aadfabf574bc63","agent_lead_create":"c801a33c2398f894aaf899cf268d1eae","agent_lead_save":"e21127acedcc5f5e1b93acfd60c37bdd","agent_lead_person":"5f8e7d706550b3d9b28186c055897be1","agent_leads":"6539dcf97328d2d7981ea055b412f557","agent_lead_get":"4a5577a249e10b888a048b9368b8843c","agent_lead_use_record":"6d5f14841e167080de2ed29b35a55461","agent_person_link_resolve":"501e2fee05ad478c982b1d7bc99fd665","agent_person_archive":"c7cef193fa13420bbb3bdc8367c47fe6","agent_person_get":"41c7ebec3fb6504f598d6644a0163beb","contact_change_group":"8e19d17d90a4370ad06d0fe490dab13c","contact_change_state":"01f60f0e8eff318185c15e8e92f04cd3","contact_change_fits":"0025f2c285a6e5e7bdb1148bebb84c1d","contact_change_can_undo":"84a429e7f505be894678413be94dd137","agent_person_change_undo":"d56a82bd5781ec1a5f284c0ee1b85bd9"}';
   replaced text[] := array['contact_how_word', 'agent_contact_save', 'agent_lead_create', 'agent_lead_save', 'agent_lead_person', 'agent_leads', 'agent_lead_get', 'agent_lead_use_record', 'agent_person_link_resolve', 'agent_person_archive', 'agent_person_get', 'contact_change_group', 'contact_change_state', 'contact_change_fits', 'contact_change_can_undo', 'agent_person_change_undo'];
   tims text[] := array['agent_lead_sources', 'agent_tags', 'agent_person_tag', 'agent_person_interest', 'agent_person_card', 'agent_people_cards'];
   lists text[] := array['crm_sources', 'lead_sign_keys', 'lead_signs_ok', 'crm_tag_clean', 'crm_tag_fold'];
   inner_ text[] := array['lead_source_in', 'lead_signs_in', 'lead_source_read', 'person_card_fits', 'person_card_doc', 'person_tags_json', 'person_interests_json', 'person_find_text', 'lead_tile_json', 'person_join_carry', 'person_join_take'];
   acl_before jsonb := '{}'; fns_before text; trg_before text; pol_before text; leads_before text; people_before text; links_before text; sig_before text; guard_before text; props_n int;
-  l1 uuid; l2 uuid; l3 uuid; l4 uuid; l5 uuid; l6 uuid; l7 uuid; c1 uuid; c2 uuid; c3 uuid; c4 uuid; c5 uuid; c6 uuid; c7 uuid; pf uuid; pr1 uuid; pr2 uuid; hs uuid; doc uuid; doc2 uuid; doc3 uuid; doc4 uuid; doc5 uuid; pp uuid; ll uuid; ag uuid; lk uuid; lk2 uuid; ch uuid; tg uuid; pl uuid; old_ uuid;
+  l1 uuid; l2 uuid; l3 uuid; l4 uuid; l5 uuid; l6 uuid; l7 uuid; c1 uuid; c2 uuid; c3 uuid; c4 uuid; c5 uuid; c6 uuid; c7 uuid; pf uuid; pr1 uuid; pr2 uuid; hs uuid; doc uuid; doc2 uuid; doc3 uuid; doc4 uuid; doc5 uuid; src text; pp uuid; ll uuid; ag uuid; lk uuid; lk2 uuid; ch uuid; tg uuid; pl uuid; old_ uuid;
   today date := (now() at time zone 'Pacific/Auckland')::date; tl_before int;
 begin
   if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) is distinct from '760e3d102c39745128881f89f0bf8534' then
     raise exception 'STOPPED: the signing guard is not the one expected (md5 %), so nothing was run', md5(pg_get_functiondef('public.guard_signed_agreement'::regproc));
   end if;
   if to_regclass('public.crm_contact_changes') is null or to_regclass('public.for_sale_homes') is null then raise exception 'STOPPED: 067 or 072 is not here, so 081 was not run'; end if;
+  if to_regprocedure('public.person_carry_no(uuid,uuid)') is null then raise exception 'STOPPED: 083 ("Same person" never loses a no) is not here. It goes on first, so 081 was not run'; end if;
   if to_regprocedure('public.crm_sources()') is not null then raise exception 'STOPPED: 081 is already applied here'; end if;
 
   -- ── before 081 ──
@@ -64,6 +65,12 @@ begin
     select coalesce(p.proacl::text, '') into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = fnn;
     if x is distinct from acl_before->>fnn then out := out || upper(fnn) || ' GRANTS CHANGED; '; end if;
   end loop;
+  -- "Same person" is 083's, line for line, but for the lines marked 081
+  select string_agg(q.v, E'\n' order by q.i) into x from pg_proc p, regexp_split_to_table(p.prosrc, E'\n') with ordinality q(v, i) where p.oid = 'public.agent_person_link_resolve(uuid,boolean)'::regprocedure and q.v !~ '-- 081';
+  out := out || 'the join is as 083 left it, but for two lines marked 081: ' || (md5(x) = was->>'agent_person_link_resolve' and (select count(*) = 2 from pg_proc p, regexp_split_to_table(p.prosrc, E'\n') v where p.oid = 'public.agent_person_link_resolve(uuid,boolean)'::regprocedure and v ~ '-- 081')) || '; ';
+  -- a second run, or a join changed since 083, stops in words
+  ok := true; begin execute $m2$__GUARD__$m2$; ok := false; exception when others then ok := sqlerrm like 'STOPPED: agent_person_link_resolve is not the one 083 left%Nothing was changed%'; end;
+  out := out || 'over a changed join it stops by itself: ' || coalesce(ok, false) || '; ';
   out := out || 'the replaced functions keep search path public: ' || (not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (replaced) and not coalesce('search_path=public' = any (p.proconfig), false))) || '; ';
   out := out || 'Tim''s new functions: definer, search path public, signed-in only: ' || ((select bool_and(p.prosecdef and 'search_path=public' = any (p.proconfig) and has_function_privilege('authenticated', p.oid, 'EXECUTE') and not has_function_privilege('anon', p.oid, 'EXECUTE'))
       from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (tims))
@@ -350,6 +357,36 @@ begin
       and (select is_current and started_on = '2026-12-11' from public.crm_property_links where contact_id = c5 and property_id = pr2 and role = 'enquirer') and exists (select 1 from public.crm_property_links where contact_id = c5 and property_id = pf and role = 'solicitor' and is_current)) || '; ';
     out := out || 'and the kept person''s own picture stays: ' || ((select card_doc_id = doc5 from public.crm_contacts where id = c5) and public.person_card_doc(c5) = doc5) || '; ';
   end if;
+
+  -- ── with 083: a no and everything else come across in one join, whatever raised the question ──
+  -- (the rows the questions are about are made up; a photo moves only with a goal, and lead_person_join finds no goal behind a made up lead_person)
+  ok := true; y := '';
+  foreach src in array array['property_people', 'agreement_people', 'prelisting', 'offer_signer', 'lawyer_link', 'ql_listing', 'ql_seller_lead', 'lead', 'lead_person'] loop
+    insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, consent_source) values ('person', 'Rbkept ' || src, 'other', 'opted_in', 'RB asked for them') returning id into c5;
+    insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, consent_source) values ('person', 'Rbnew ' || src, 'other', 'opted_out', 'RB told you no') returning id into c6;
+    insert into public.property_documents (contact_id, kind, name, path, thumb_path, bucket, mime_type, source) values (c6, 'Photo', 'rb-new.jpg', 'people/' || c6 || '/photos/rb-new.jpg', 'people/' || c6 || '/photos/rb-new-t.jpg', 'property-files', 'image/jpeg', 'uploaded') returning id into doc4;
+    perform public.agent_person_tag(c6, 'RB both'); perform public.agent_person_interest(c6, jsonb_build_object('how', 'viewing', 'on', '2026-12-18', 'property_id', pr2)); perform public.agent_person_card(c6, doc4);
+    insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (c6, src, gen_random_uuid(), 'new', 'RB check', c5) returning id into lk;
+    j := public.agent_person_link_resolve(lk, true);
+    if not coalesce(j->'said' = '{"emails_no":true}'::jsonb and (select marketing_consent = 'opted_out' and consent_source = 'RB told you no' from public.crm_contacts where id = c5) and (select archived_at is not null from public.crm_contacts where id = c6)
+      and (select count(*) = 1 from public.crm_contact_tags where contact_id = c5) and (select is_current and started_on = '2026-12-18' from public.crm_property_links where contact_id = c5 and property_id = pr2 and role = 'viewing')
+      and (public.person_card_doc(c5) is not distinct from case when src = 'lead' then doc4 end) and jsonb_array_length(public.person_interests_json(c6)) = 0, false) then ok := false; y := y || src || ' '; end if;
+  end loop;
+  out := out || 'nine kinds of question, one join each: the no, the tag, the interest, and from a goal the picture: ' || ok || coalesce(nullif(' (' || y || ')', ' ()'), '') || '; ';
+  -- a chain: the third record's question names the second, the second's the first. Joined one after the other, both people's tags and the no land on the first
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Rbchain one', 'other', 'opted_in') returning id into c5; insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Rbchain two', 'other', 'unknown') returning id into c6;
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Rbchain three', 'other', 'opted_out') returning id into c7;
+  perform public.agent_person_tag(c6, 'RB second'); perform public.agent_person_tag(c7, 'RB third'); perform public.agent_person_interest(c6, jsonb_build_object('how', 'enquired', 'on', '2026-12-03', 'property_id', pr2)); perform public.agent_person_interest(c7, jsonb_build_object('how', 'enquired', 'on', '2026-12-13', 'property_id', pr2));
+  insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (c6, 'offer_signer', gen_random_uuid(), 'new', 'RB check', c5) returning id into lk; insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (c7, 'offer_signer', gen_random_uuid(), 'new', 'RB check', c6) returning id into lk2;
+  perform public.agent_person_link_resolve(lk, true); j := public.agent_person_link_resolve(lk2, true);
+  out := out || 'a chain: everything lands on the one kept: ' || (coalesce((j->>'contact_id')::uuid = c5 and (j->'said'->>'emails_no')::boolean, false) and (select string_agg(t->>'name', ', ' order by t->>'name') = 'RB second, RB third' from jsonb_array_elements(public.person_tags_json(c5)) t)
+    and (select started_on = '2026-12-13' from public.crm_property_links where contact_id = c5 and property_id = pr2 and role = 'enquirer') and (select count(*) = 2 from public.crm_contacts where id in (c6, c7) and archived_at is not null)) || '; ';
+  -- the newer record stays, as something else still names it: the no comes across now, the rest when the last question is answered
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Rbstay one', 'other', 'opted_in') returning id into c5; insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Rbstay two', 'other', 'opted_out') returning id into c6;
+  perform public.agent_person_tag(c6, 'RB stays'); insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (c6, 'offer_signer', gen_random_uuid(), 'new', 'RB check', c5) returning id into lk; insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (c6, 'offer_signer', gen_random_uuid(), 'new', 'RB check', c5) returning id into lk2;
+  j := public.agent_person_link_resolve(lk, true); ok := (j->'said'->>'emails_no')::boolean and (select marketing_consent = 'opted_out' from public.crm_contacts where id = c5) and (select archived_at is null from public.crm_contacts where id = c6) and jsonb_array_length(public.person_tags_json(c5)) = 0 and jsonb_array_length(public.person_tags_json(c6)) = 1;
+  j := public.agent_person_link_resolve(lk2, true);
+  out := out || 'the newer one stays for now: the no at once, the tag with the last answer: ' || coalesce(ok and not (j ? 'said') and jsonb_array_length(public.person_tags_json(c5)) = 1 and (select archived_at is not null from public.crm_contacts where id = c6), false) || '; ';
 
   -- ── How you met: the wider list on the person page ──
   perform public.agent_contact_save(c3, '{"how_met":{"how":"community_group","note":"RB hall"}}');

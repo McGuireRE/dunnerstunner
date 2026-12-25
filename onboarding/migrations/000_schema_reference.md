@@ -1853,8 +1853,10 @@ The job is in the private repository McGuireRE/dunnerstunner-copy; this is the p
 - Cron `portal-copy-watch` (:07 and :37) calls `portal-copy` only when an email is due; its secret is `app_secrets.portal_copy_cron`.
 Tests: tests/portal-copy-rollback.js/.sql (builds portal-copy-practice.sql), tests/portal-copy-fn.test.js, tests/portal-copy.test.js.
 
-## 081_leads_cards.sql (Leads and People as picture tiles, part A1, 25 December 2026; written and tested on the local stand-in to 079 only, NOT applied)
-Tim approved the storyboard 22 December 2026. 079 (live) is another thread's; 081 neither needs it nor touches its functions. Refuses to run if
+## 081_leads_cards.sql (Leads and People as picture tiles, part A1, 25 December 2026; written and tested on the local stand-in to 079 with 083 only, NOT applied)
+GOES ON AFTER 083, though its number sorts before it (both numbers are settled at go-live): its `agent_person_link_resolve` is 083's text (body md5
+`501e2fee05ad478c982b1d7bc99fd665`) with two lines marked 081, and it stops by itself, in words, when 083 is not there or that function has
+changed since. 083 replaces no other function of 081's. Tim approved the storyboard 22 December 2026. 079 (live) is another thread's; 081 neither needs it nor touches its functions. Refuses to run if
 anyone's `how_met` is `letter`.
 - `crm_sources()` is the one source list (spotted, letter, door_knocking, event, community_group, referral, relationship, online,
   sales_report, phone, open_home, other): `leads.source` and `crm_contacts.how_met` both check against it. Words: `contact_how_word`
@@ -1878,12 +1880,20 @@ anyone's `how_met` is `letter`.
   is gone, in Removed, or has no address (`agent_lead_use_record` empties the old place's).
 - "Same person": `person_join_carry(dup, target)` (internal) carries tags, interests (the later date for the same how and home) and the
   picked picture to the person kept. `agent_person_link_resolve` calls it once for EVERY kind of question (a file, an agreement, an offer,
-  a lawyer's link, a lead), when the duplicate has nothing left and is archived, before its links end. LOCKS:
-  `person_join_take(link)` (internal) runs first and takes every row the join is about to write, for each kind of question, in one block that
-  never waits: the question's row, both people FOR UPDATE, their links, ways to reach them, property links and answers, the row the question
-  is about (for an agreement the file's rows too; for a lead the leads, their people and what goes with the duplicate) and `person_find`'s
-  lock for their emails. If any is held elsewhere it lets go of all of it and tries again, about 2.4 s, then "Busy, try again" with nothing
-  kept. Anything new the join writes must be taken there too. `lead_person_join` is unchanged from 063. Photos are moved only by
+  a lawyer's link, a lead), when the duplicate has nothing left and is archived, before its links end, and after 083's `person_carry_no` (a no
+  comes across on every join, the newer record archived or not; the rest only when it is archived).
+  LOCKS, one rule: ONE JOIN AT A TIME, THEN EVERYTHING AT ONCE OR NOTHING. (1) 083's `person-same` lock, waited for while nothing else is held.
+  (2) `person_join_take(link)` (internal) takes every row the join is about to write or point at, for each kind of question, in one block that
+  never waits: the question's row; both people FOR UPDATE; their links and the open questions naming the newer one; ways to reach them,
+  property links, wants and answers; the newer one's rows on files and Questions before we meet; the row the question is about; for an
+  agreement the file's rows, whoever those are linked to and their property links; for a goal the leads, their people, who it is connected
+  with, and what goes with the duplicate; and `person_find`'s lock for their emails. If any is held elsewhere it lets go of all of it and tries
+  again, about 2 s, then "Busy, try again" with nothing kept. (3) The join: every lock it asks for is one it holds already, 083's own takes
+  (the questions, `contact_take` on both) included. Those are left in on purpose: they protect the no by themselves if (2) is ever changed.
+  Anything new the join writes must be taken in (2) too. With 081 on, some of what 083's section lists as left is closed: a save that has written
+  a question naming the newer record is waited for, a file save of both people can't deadlock with a join, and answers to Questions before
+  we meet sent during a join wait for it. 083's undo steps are for before 081 goes on: after it they would take 081's two lines out of the
+  join as well. `lead_person_join` is unchanged from 063. Photos are moved only by
   `lead_person_join`: on the other kinds they stay with the archived record, as before 081, so the kept person's picture is left alone there.
 - `crm_contacts.card_doc_id`: the picture picked for them (`agent_person_card`), read through `person_card_doc` only while it is still a
   picture filed with them.
@@ -1891,7 +1901,8 @@ anyone's `how_met` is `letter`.
   person_card_doc_id and `find` (lower-case search text; numbers as digits only). `agent_people_cards()`: everyone not archived and not only
   on removed files, leads included. `agent_people()` is as it was.
 - `crm_contact_changes.what` gains tag_add, tag_remove, interest_add, interest_remove, picture, each with Undo.
-Tests: tests/leads-cards-rollback.js/.sql (the live practice run reads tests/leads-cards-practice.sql, built from it), tests/leads-cards-race.js.
+Tests: tests/leads-cards-rollback.js/.sql (the live practice run reads tests/leads-cards-practice.sql, built from it), tests/leads-cards-race.js,
+tests/leads-cards-same-person.js (083's own tests again with 081 on top, and what may differ).
 
 ## 083_same_person_no.sql ("Same person" never loses a no; 25 December 2026; written and tested on the local stand-in only, NOT applied; number provisional)
 The fault: `agent_person_link_resolve` archived the newer record with its no to emails still on it, and the record Tim already had could go on
