@@ -1824,6 +1824,25 @@ Tests: tests/text-signup-rollback.js/.sql (the live practice run reads tests/tex
 `--all-of-077`, `--since-068` and `--since-069` run the older jobs' own tests with 078 on top, local only), tests/text-signup-race.js,
 tests/text-signup.test.js, text-signup-fn.test.js.
 
+## 085_buyer_development.sql (Buyer development, first pass, 24 December 2026; 085 is a holding number; written and tested on the local stand-in to 075 only, NOT applied)
+Who is likely to buy a home and how they'd use it, entered once and read by the appraisal, the advertisement draft and the agency agreement.
+- `buyer_plans` (one row per property): `summary`, `headline`, `ad_line`, `vision`, `agreed_at`/`agreed_by` ("Agreed together", never a
+  signature), the campaign lists `shots`, `tips`, `targets`, `spaces` (what Tim added to the home's rooms), `private_note`, `version`, `last_save`.
+- `buyer_profiles` (one row per buyer): `kind` mirror (the person the seller had in mind; one per home), ai or tim; `name`, `who`, `why`,
+  `uses` ([{space, use}]), `chosen`, `position`, `premium` and `premium_why`, `note` (private), `removed_at`. The mirror holds no copy of the
+  seller's words.
+- The seller's words: question `wd_in_mind` (group `story`) in `qa_answers`, filed with the latest first visit (and its person) as the story
+  answers are, or source `tim` with the person or the property as its ref when there is none. One answer for each person, changed where it is.
+- Tim only: `agent_buyers_get(property)`, `agent_buyers_save(property, version, save, plan, buyers)` (a stale version saves nothing and answers
+  `{ok: false, stale: true}` with what is on record; the same `save` id twice counts once; `agreed` holds the very line that was agreed, so
+  another line clears the tick), `agent_buyers_words(property, person, words, was)` (words another device changed since are not written over). RLS: is_agent() reads; nobody writes the tables directly.
+- No `property_events` row for the agreement: `property_remove_block` keeps a file with any recorded history.
+- `appraisal_section_clean` (050) replaced word for word but for its `buyers` line: `people` ([{name, who, uses}]), `summary` and `vision` may
+  now be sealed. A section without them comes out as before.
+- An agreement's Schedule 8 is `agreements.config.mdev` ({buyers: [{name, who, uses}], summary, vision, agreed_at}), a copy made by the
+  page when Tim ticks it. No column, function or guard changed: it is part of `config`, so it is in the signing snapshot and locked with it.
+Tests: tests/buyer-development-rollback.js/.sql (practice run: tests/buyer-development-practice.sql), tests/buyer-development*.test.js.
+
 ## 079_address_questions.sql (The address questions for text sign-ups; 25 December 2026; applied to live 25 December 2026, 8:19am NZDT, version 20261224191925)
 From onboarding/ADDRESS-QUESTIONS-PLAN.md. Someone behind 078's wall is asked, before the email, whether they own a home. Additive.
 - `report_signups.own_home`: empty until answered, then `in <suburb>` (the one they were asked about, by the Sales library's own name; `in Dunedin`
