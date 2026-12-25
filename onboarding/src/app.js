@@ -17134,7 +17134,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // busy: the ones going, by role, and what each says; told: how each last ended (shown again after a redraw he didn't ask for)
     const busy = {}, told = {};
     const tell = (role, msg, kind) => { if (kind === 'busy') busy[role] = msg; else told[role] = [msg, kind]; if (!here()) return; const b = $(role === 'header' ? '#absHeaderFile' : '#absIntroFile'); if (b) atBtn(b, msg, kind); else if (kind === 'err') toastOnly(msg); };
-    const VIEW = { here, going: () => here() && Object.keys(busy).length > 0, settle: async () => { const wait = ms => new Promise(r => setTimeout(r, ms)); if (inSave) { await Promise.race([inSave, wait(8000)]); await wait(0); } },
+    const VIEW = { here, going: () => here() && Object.keys(busy).length > 0, settle: async () => { const wait = ms => new Promise(r => setTimeout(r, ms)); const end = Date.now() + 8000, t = setTimeout(() => toastOnly('Finishing the save first...'), 500); while (inSave && Date.now() < end) { await Promise.race([inSave, wait(end - Date.now())]); await wait(0); } clearTimeout(t); },
       stop: () => { if (VIEW.going() && !confirm('A photo or video on this page is still going up. If you leave now it stops, and it won\'t be on the appraisal. Leave anyway?')) return false; gone = true; return true; } };
     // the file the appraisal uses in the database ('' for none; null when that can't be read)
     const usedNow = async role => { try { const { data, error } = await sb.from('appraisal_views').select('id,setup').eq('id', id); if (error || !data || !data[0]) return null; const s = data[0].setup || {}; return ((role === 'header' ? s.headerOpt : s.intro) || {}).asset || ''; } catch (_) { return null; } };
@@ -17147,7 +17147,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (!(await save1($('#absSave'), made ? 'Uploaded and saved.' : 'Removed.'))) { const now = await usedNow(role); if (now !== want) { o.asset = was[0]; if (role === 'header') o.kind = was[1];
         if (here() && page !== drawn) { const n = $('#bn-absSave'), say = n && n._msg; redrawKeep(); if (say) atBtn($('#absSave'), say, 'err'); }   // redrawn meanwhile: the one still in use is shown again
         return now == null ? 'unsure' : 'no'; } }
-      for (const a of old) await unfile(a);
+      if (here()) for (const a of old) await unfile(a);   // gone (a save too slow to wait for): another page may hold the old one, so it is kept
       if (made) Object.assign(urls, await abAssetUrls(id, [made.id]));
       assets = assets.filter(a => a.role !== role).concat(made || []);
       if (Date.now() - linksAt > 2400000) { linksAt = Date.now(); Object.assign(urls, await abAssetUrls(id, assets.map(a => a.id)), lib.length ? await hlClipUrls(lib.map(c => c.id)) : {}); if (photos.length) Object.assign(phUrls, await abHomePhotoUrls(pid, photos.map(d => d.id), { thumbs: true })); }   // the links last an hour
@@ -17241,8 +17241,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $$('input[name="absClip"]').forEach(i => i.addEventListener('change', () => { JDIRTY = true; read(); $$('#absHeader .hl-thumb').forEach(l => l.classList.toggle('on', !!$('input', l).checked)); $('#absPrev').innerHTML = previewHTML(header_()); wireFrame(); }));
       wireFrame();
       ['#absAdTitle', '#absAdBody'].forEach(q => { const e = $(q); if (e) e.addEventListener('input', () => { if (adNoteOn) { read(); refreshAdNote(false); } }); });   // the note follows the box until the wording is right
-      const hf = $('#absHeaderFile'); if (hf) hf.addEventListener('change', () => upload('header', hf.files && hf.files[0], hf));
-      const inf = $('#absIntroFile'); if (inf) inf.addEventListener('change', () => upload('intro', inf.files && inf.files[0], inf));
+      const hf = $('#absHeaderFile'); if (hf) hf.addEventListener('change', () => { const f = hf.files && hf.files[0]; hf.value = ''; upload('header', f, hf); });   // emptied, so the same one can be chosen again
+      const inf = $('#absIntroFile'); if (inf) inf.addEventListener('change', () => { const f = inf.files && inf.files[0]; inf.value = ''; upload('intro', f, inf); });
       wireRest();
     };
     // the drag to frame, zoom and brightness on the header's preview
