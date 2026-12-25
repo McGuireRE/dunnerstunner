@@ -596,7 +596,7 @@ references revoked from authenticated.
   and method (ad_text is a quote: stored as given, shown only if it passes the guard).
 - `appraisal_media`: appraisal_id (cascade), comp_id (cascade), path (unique, under appraisals/<appraisal>/comps/), file_name, mime_type
   and size_bytes (read from storage by the guard, never from the page), width, height, position, cover (the print photo), source
-  upload|folder|url, source_url. `guard_appraisal_media`: not on a sent appraisal; the comparable belongs to the appraisal; the file is in
+  upload|folder|url (and library, 080), source_url, thumb_path (080). `guard_appraisal_media`: not on a sent appraisal; the comparable belongs to the appraisal; the file is in
   storage already and is a JPEG, PNG or WebP; path, type, size and source never change.
 - `suburb_groups` (Tim's never-mix list): name, kind never_mix, suburbs text[] (1 to 40), note.
 - `market_months` (shared store): area, month (first of the month), median, lower_quartile, upper_quartile, sales, days_to_sell, bands
@@ -1871,6 +1871,58 @@ The job is in the private repository McGuireRE/dunnerstunner-copy; this is the p
   function). `agent_copy_alert_seen(id)`: Tim's Done. `copy_role_close` and `copy_watch_check` are nobody's (cron runs the check as owner).
 - Cron `portal-copy-watch` (:07 and :37) calls `portal-copy` only when an email is due; its secret is `app_secrets.portal_copy_cron`.
 Tests: tests/portal-copy-rollback.js/.sql (builds portal-copy-practice.sql), tests/portal-copy-fn.test.js, tests/portal-copy.test.js.
+
+## 082 Photos on the appraisal (the photos bundle, December 2026; tested on a local PostgreSQL stand-in, NOT yet on the live project. The migration goes in before the page that uses it)
+One migration for the bundle, in sections; each part adds its own here. It gives up after 5 seconds if it can't have its locks (`lock_timeout`).
+Undoing any of it starts with the old page; the wider `source` check stays for good, as sent photos may say `library`.
+- Section 1, previews. `appraisal_media.thumb_path` (null allowed, up to 500): the photo's small copy (400 px, JPEG), always
+  `<the photo's path without its ending>.thumb.jpg`. Null: the tile shows the photo itself. Only Tim's own tiles read it: the appraisal, print
+  and `appraisal_snapshot_build` read `path`, so a preview is never sealed and no vendor can be given a link to one.
+- `appraisal_media.source` gains `library`: brought from the Sales library, or from another appraisal through the For-sale list. `upload` and
+  `folder` are Tim's own, `url` a listing page's. `library` photos are never to be read by AI.
+- `guard_appraisal_media` (from live's own body; every refusal kept, a sent appraisal first): also refuses a preview anywhere but beside its
+  photo, not in storage or not a JPEG; a preview changed once filed; a preview filed as a photo; and any change of `source` except `upload` or
+  `folder` to `library`, on an unsent appraisal.
+- Once, in the migration: photos on drafts that certainly came from the library are marked (by the library's own file name on that sale, or the same
+  file filed earlier on another appraisal for that home on the For-sale list). Sent rows are never written to.
+- Whatever removes a photo's file removes `<photo>.thumb.jpg` with it (`cmpFiles` in app.js), whether or not a preview was ever filed.
+- Section 2, one uploader. `agent_appraisal_photo_add(p_appraisal, p_comp, p_item)` (Tim only, `authenticated`): files one comparable's photo sent
+  from the phone's queue (the property file's, `mre-repo` in the browser), once. `p_item`: key, path, thumb_path, name, mime_type, size_bytes,
+  width, height, source (upload|folder|library). The path is `appraisals/<appraisal>/comps/<comparable>/<key>.(jpg|png|webp)`, so the same key
+  again finds the row and adds nothing (also once sent: it only says it is there). It goes last on its comparable. A library photo already
+  there under the same file name is answered with that one. Refuses a sent appraisal, another appraisal's comparable, a file not in storage or
+  not the size and type the phone sent; `guard_appraisal_media` checks the row as for any insert. Answers `{ id, path, existing }`.
+- One shrinker (`rqImage`, with `rqDraw` and `rqFrame`) and one uploader (`rqUpload`) in app.js for every picture or video Tim adds. A
+  comparable's photos wait on the phone with no signal; videos are sent straight away.
+- Section 3, one order per home. `property_documents.position` (empty, or 1 and up): a home's photo's place, removed photos among them so a restored one
+  goes back to its place. Empty: never moved, and it follows the moved ones in the order taken (`taken_at`, else `created_at`). The page's
+  `homePhotoSort` is the same rule. Set only by `agent_photo_order_save`: `guard_property_document` (from 097's body, three lines added, so 097 goes first; photos a join of two files moves keep their own order, after the kept home's: `home_photo_join_place` numbers the kept home's from 1 and gives the ones that come 1,000,001 on, until the home is next put in order; a home never ordered starts from its latest draft's own choice, else its newest sent one's, never a removed one's, `home_photo_list`; where neither is ordered nothing is given a place)
+  refuses it from anything else, on a person's file, on anything but a Photo and on a signed record. A move alone writes no
+  `property_document_events` row and leaves `updated_at`.
+- `agent_photo_order_save(p_property, p_ids)` (Tim only): the photos sent, in that order, then any the page didn't know of in the order they are in now;
+  an id that isn't a live photo of the home is passed over. In the same step the chosen photos on the home's unsent appraisals (`setup.home.photos`
+  and the mockup section's `photos`) take the order with exactly the same members. Never a sent one. A draft whose wording no longer passes
+  the wording check keeps its list until it is next saved. Answers `{ ids, appraisals, not_followed }`.
+- Trigger `appraisal_views_photo_order` (before insert, or update of `setup` or `sections`; `appraisal_photo_order()`): whatever saves an unsent appraisal
+  keeps those lists in the home's order, so a screen left open can't put an older one back. A home with no order set leaves lists as they are.
+- `agent_photos_do(p_property, p_ids, p_do, p_room)` (Tim only; `room`, `share`, `remove`, `restore`): several photos through `agent_repo_set`,
+  `agent_repo_share` and `agent_repo_archive`, all of them or none. Answers `{ n, were_shared }`. Each photo gets its own event row; nothing is emailed.
+- `agent_appraisal_photo_order(p_appraisal, p_comp, p_ids)` (every place, and the old `cover` mark cleared) and `agent_appraisal_photos_remove(p_appraisal,
+  p_comp, p_ids)` (answers `{ n, paths }`; the page removes the files): one step each, Tim only, drafts only.
+- `vendor_repo_list`: photos in the home's order, everything else newest first as before; the same columns and the same rows.
+- Internal (no one may call them): `home_photo_order`, `home_photos_sorted`, `appraisal_photos_sorted`.
+- Once, in the migration: each home's order is taken from its unsent appraisal saved last that has photos chosen, else its newest sent one (only read).
+- Locks, always in this order: the home's row, its unsent appraisals, its photos.
+- Section 4, the sales report's link picture. `site_profile.site_photos` (jsonb list, `[]` by default, 60 at most, newest first): Tim's small library of
+  Dunedin photos. Each entry: `key`, `credit`, `name`, `width`, `height`, `added_at`, `used_at` (on the one the saved picture was made from).
+  `site_profile_public` does not give it out. Written only by `agent_site_photo(p_op, p_item)` (Tim only, `authenticated`): `add` (once per key,
+  both files in storage and JPEG, a credit of 1 to 60 letters), `credit`, `remove`, `used` (no key: the original was put back). It answers with the list.
+  The photos: private bucket `header-library`, `photos/<key>.jpg` and `photos/<key>.thumb.jpg` (policy `header_library_agent_add_photo`).
+  The finished 1200 x 630 JPEG: public bucket `site-public`, the one name `share/sales-report.jpg` (policies `site_public_share_add`,
+  `site_public_share_update`, `site_public_share_read`), replaced where it stands, `max-age=60`. The report's page names it only when
+  `SHARE_PICTURE` in build.py is 1 or more; at 0 it names its own `sales-report/share.jpg`.
+Tests: tests/photos-rollback.js/.sql (built into tests/photos-practice.sql, the practice run) on tests/photos-standin.sql; tests/photos-race.js (two
+connections at once, on a local copy); tests/photos-previews.test.js, tests/photos-uploader.test.js, tests/photos-order.test.js, tests/photos-select.test.js, tests/photos-review.test.js (tests/photos-kit.js), tests/share-picture.test.js; tests/share-picture-check.js says whether the public picture is really there.
 
 ## 083_same_person_no.sql ("Same person" never loses a no; 25 December 2026; APPLIED to live 25 December 2026, 9:27pm NZDT, as 20261225082712)
 The fault: `agent_person_link_resolve` archived the newer record with its no to emails still on it, and the record Tim already had could go on
