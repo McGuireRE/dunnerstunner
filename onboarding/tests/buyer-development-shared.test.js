@@ -31,6 +31,7 @@ const SEED = o => { const t = at(-30 * 1440); return Object.assign({ properties:
 
 let B = null;
 (async () => {
+  const { lawyerConfig } = await import(path.join(ROOT, 'fn', 'lawyer_config.ts'));   // what lawyer-view really gives a lawyer
   B = await chromium.launch(); let LAW = null;
   const mk = async scheme => {
     const ctx = await B.newContext({ viewport: { width: 390, height: 844 }, colorScheme: scheme, hasTouch: true, isMobile: true }); ctx.setDefaultTimeout(8000);
@@ -146,7 +147,7 @@ let B = null;
       const bad = await p.evaluate(async i => { const c = window.supabase.createClient('x', 'y'), r0 = (await c.from('agreements').select('*').eq('id', i).single()).data, cf = Object.assign({}, r0.config); delete cf.mdev; const r = await c.from('agreements').update({ config: cf }).eq('id', i); return r.error ? r.error.message : ''; }, AG); expect(!!bad && 'mdev' in await cfg(), 'the database\'s own guard refuses to take it out of a signed agreement: ' + bad); }
     else { await as(OWNER); await go(OB, 2200); t = await p.$eval('#main', e => e.textContent).catch(() => ''); for (let i = 0; i < 6 && !t.includes('Marketing development'); i++) { const n = await p.$('#next, #btnNext, .actions .primary'); if (!n) break; await n.click(); await wait(500); t = await p.$eval('#main', e => e.textContent); }
       expect(t.includes('Marketing development') && t.includes('The line as signed.') && t.includes(BUYD.GUIDE), 'the seller sees it before signing: ' + t.replace(/\s+/g, ' ').slice(0, 200)); clean(t, 'on the seller\'s screens'); expect(!(await side()), 'the seller\'s screen: no sideways scroll'); await pic('.s8', 'vendor_light'); }
-    LAW = { agreement: S.agreements[0], people: S.agreement_people.slice(0, 1), lawyer: { name: 'Pat Synthlaw' }, signatures: [], variations: [], documents: [] }; await go(OB + '?lawyer=' + 'a'.repeat(48)); t = await txt('#main'); expect(t.includes('Marketing Development (Schedule 8)') && t.includes('The line as signed.'), st + ': the lawyer\'s view: ' + t.slice(0, 200)); expect(!(await side()), 'the lawyer\'s view: no sideways scroll');
+    LAW = { agreement: Object.assign({}, S.agreements[0], { config: lawyerConfig(S.agreements[0].config) }), people: S.agreement_people.slice(0, 1), lawyer: { name: 'Pat Synthlaw' }, signatures: [], variations: [], documents: [] }; await go(OB + '?lawyer=' + 'a'.repeat(48)); t = await txt('#main'); expect(t.includes('Marketing Development (Schedule 8)') && t.includes('The line as signed.'), st + ': the lawyer\'s view: ' + t.slice(0, 200)); expect(!(await side()), 'the lawyer\'s view: no sideways scroll');
   }
   // ── 6. dark ──
   p = await mk('dark'); await as(TIM, SEED()); await go(PB + `appraisals/${AV}/sections`); await tap('#absBuyPlan'); await pic('#absBuyers', 'sections_dark'); expect(!(await side()), 'dark: Sections'); await go(edit()); await pic('#mdevCard', 'agreement_dark'); expect(!(await side()), 'dark: the agreement');

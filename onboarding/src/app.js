@@ -14836,9 +14836,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = `<div class="view-pad apv${present ? ' apv-show' : ''}" id="apvPage">${present ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}${tools}<div id="apvDoc"></div>
       ${present ? `<p class="apv-exit no-print">${plink(`appraisals/${rec.id}`, 'Finish presenting')}</p>${themeFloat()}` : ''}</div>`;
     $$('[data-abs-go]').forEach(a => a.addEventListener('click', () => { ABS_GO = a.dataset.absGo; }));
-    if (sd && sd.snaps.length) ev.docOpens = await apDocOpens(sd.chain, sd.snaps);
+    const doc = $('#apvDoc');   // only ever this page's own: he may be on another appraisal by the time it is drawn, or drawn again
+    if (sd && sd.snaps.length) { ev.docOpens = await apDocOpens(sd.chain, sd.snaps); if (!doc.isConnected) return; }
     AP_DOCS = { mode: 'agent', files: Object.fromEntries(Object.entries(ev.docFiles || {}).map(([k, v]) => ['d-' + k, v.path]).concat(Object.entries(ev.libFiles || {}).map(([k, v]) => ['g-' + k, v.path]))) };
-    const doc = $('#apvDoc'), paint = () => { doc.innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos(doc); apvCharts(rec, ev); }; paint();   // only ever this page's own: he may be on another appraisal by the time it is drawn again
+    const paint = () => { doc.innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos(doc); apvCharts(rec, ev); }; paint();
     // 085: buyer development opens over this page and closes back to the same place; a draft that uses it shows the change at once
     $$('#apvPage [data-bdopen]').forEach(b => b.addEventListener('click', () => buyOver(rec.property_id, { onClose: async () => { const f = await buyFollow(rec); if (doc.isConnected && f.changed) { const y = window.scrollY; paint(); window.scrollTo(0, y); } if (!f.ok) toast('The appraisal keeps the buyers it had: ' + f.why, 'err'); } })));
     const pb = $('#apvPrint'); if (pb) pb.addEventListener('click', () => { apsOpenAll(); window.print(); });
@@ -18515,8 +18516,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ['heard', 'ad', 'buyers'].forEach(p => { const b = $('#abs' + p + 'Draft'); if (b) b.addEventListener('click', () => draft(p, b)); });
       const bp = $('#absBuyPlan'); if (bp) bp.addEventListener('change', () => { read(); S.buyers.ticked = false; if (bp.checked) { S.buyers.plan = true; S.buyers.copy = BUYD.copyOf(bdDoc); } else { delete S.buyers.plan; delete S.buyers.copy; } JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); const b = $('#absBuyPlan') || $('#absBuyOpen'); if (b) b.focus({ preventScroll: true }); });
       const bo = $('#absBuyOpen'); if (bo) bo.addEventListener('click', () => { read(); buyOver(pid, { onClose: async () => { await absPlanRead(); if (!here()) return; read(); if (S.buyers.plan) { const c = BUYD.copyOf(bdDoc); if (!BUYD.same(c, S.buyers.copy)) { S.buyers.copy = c; JDIRTY = true; } }
-        const n = $('#bn-absSave'), was = n && !n.hidden && n._msg ? [n._msg, n.dataset.kind] : null; redrawKeep(); if (was) atBtn($('#absSave'), ...was);   // what he is typing, and what was said while it was open, stay
-        const f = document.activeElement, b = $('#absBuyOpen'); if (b && (!f || f === document.body)) b.focus({ preventScroll: true }); } }); });
+        const n = $('#bn-absSave'), was = n && !n.hidden && n._msg ? [n._msg, n.dataset.kind] : null, a = document.activeElement, still = !a || a === document.body || a.id === 'absBuyOpen'; redrawKeep(); if (was) atBtn($('#absSave'), ...was);   // what he is typing, and what was said while it was open, stay
+        const b = $('#absBuyOpen'); if (b && still) b.focus({ preventScroll: true }); } }); });   // back on the button only if he hasn't moved on
       if ($('#absHeardAdd')) $('#absHeardAdd').addEventListener('click', () => { read(); S.heard.lines.push({ id: crypto.randomUUID(), text: '', ticked: false }); JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); const t = $('#absL' + (S.heard.lines.length - 1)); if (t) t.focus(); });
       $$('[data-abr]').forEach(b => b.addEventListener('click', () => { read(); S.heard.lines.splice(+b.dataset.abr, 1); JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); }));
       // 080: the chooser: the same tiles, ticked, then added together ("Add 3 to the mockup"). What is ticked outlives a redraw of this screen
