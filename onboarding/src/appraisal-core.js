@@ -844,7 +844,9 @@
     if (hm.on && (photos.length || ad)) o.before.push({ type: 'home', stage: STAGES.home, label: MOCKUP_LABEL, photos,
       details: (hm.details || []).filter(d => Array.isArray(d) && String(d[0] || '').trim() && String(d[1] || '').trim()).map(d => [String(d[0]), String(d[1])]), ad });
     const by = s.buyers || {};
-    if (by.ticked && (String(by.text || '').trim() || (by.tags || []).length)) o.before.push({ type: 'buyers', stage: STAGES.buyers, text: String(by.text || '').trim(), tags: (by.tags || []).map(t => String(t).trim()).filter(Boolean) });
+    // Buyer development: the copy of the plan kept in the set-up (setup.buyers.copy, brought up to date by the portal until it is sent)
+    if (by.plan) { const c = by.copy; if (by.ticked && c) o.before.push({ type: 'buyers', stage: STAGES.buyers, people: (c.people || []).map(p => ({ name: String(p.name || ''), who: String(p.who || ''), uses: (p.uses || []).map(u => ({ space: String(u.space || ''), use: String(u.use || '') })) })), summary: String(c.summary || ''), vision: String(c.vision || '') }); }
+    else if (by.ticked && (String(by.text || '').trim() || (by.tags || []).length)) o.before.push({ type: 'buyers', stage: STAGES.buyers, text: String(by.text || '').trim(), tags: (by.tags || []).map(t => String(t).trim()).filter(Boolean) });
     if (s.reviews && s.reviews.on) o.reviews = { type: 'reviews', stage: STAGES.reviews, max: 6 };
     return o;
   }
@@ -858,12 +860,15 @@
     if (!Array.isArray(site().channels) || reachText()) return '';
     return /\{\{reach\}\}/.test(JSON.stringify([s || {}, extra || []])) ? REACH_OFF : '';
   }
+  // the plan's lines a seller would read, each checked like the rest
+  const planLines = by => { const c = by.plan && by.copy; return !c ? [] : [['Buyer development, the summary', c.summary], ['Buyer development, the shared vision', c.vision]]
+    .concat(...(c.people || []).map(p => [['Buyer development, ' + (p.name || 'a buyer'), p.name], ['Buyer development, ' + (p.name || 'a buyer'), p.who]].concat((p.uses || []).map(u => ['Buyer development, ' + (p.name || 'a buyer'), u.space + ': ' + u.use])))); };
   function checkSections(s) {
     const ho = s.headerOpt || {};
     if (s.header !== 'own' && String(ho.url || '').trim() && !httpsUrl(ho.url)) return 'The header link must start with https:// and be the link to the photo or video itself.';
     const hm = s.home || {}, by = s.buyers || {}, ad = hm.ad || {};
     const named = [].concat(((s.heard && s.heard.lines) || []).map((l, i) => ['Line ' + (i + 1) + ' of What I heard', l && l.text]),
-      [['The advertisement', ad.title], ['The advertisement', ad.body], ['The ideal buyers', by.text]], (by.tags || []).map(t => ['The ideal buyers', t]),
+      [['The advertisement', ad.title], ['The advertisement', ad.body], ['The ideal buyers', by.plan ? '' : by.text]], (by.plan ? [] : by.tags || []).map(t => ['The ideal buyers', t]), planLines(by),
       [['The credit line', ho.credit]], (hm.details || []).map(d => ['A key detail', (d || []).join(' ')]));
     if (adReachProblem(ad)) return adReachProblem(ad);
     if ([ad.title, ho.credit].concat((hm.details || []).map(d => (d || []).join(' '))).some(t => /\{\{reach\}\}/.test(String(t || '')))) return REACH_HEADING;
@@ -1037,7 +1042,18 @@
     return '<div class="apv-car" data-n="' + list.length + '"><div class="apv-car-strip" tabindex="0" aria-label="' + esc(label) + '">' + list.map((p, k) => '<img src="' + esc(p.url) + '" alt="' + esc(p.alt || '') + '"' + (k ? ' loading="lazy"' : '') + ' decoding="async">').join('') + '</div>'
       + (list.length > 1 ? '<div class="apv-car-ctl no-print"><button type="button" class="apv-car-btn prev" data-car="-1" aria-label="Previous photo">‹</button><span class="apv-car-at" aria-live="polite">1 of ' + list.length + '</span><button type="button" class="apv-car-btn next" data-car="1" aria-label="Next photo">›</button></div>' : '') + '</div>';
   }
+  // Buyer development (085): the section written from the plan: the summary, each chosen buyer with how they'd use the home, and the line
+  // you agreed. Only a section with its own list of people is drawn this way; every other one is drawn below exactly as it always was
+  function planBuyers(sec) {
+    const line = t => quote(reachPlain(t)), para = t => parasNl(t).map(p => reachPlain(p)).filter(p => p.trim()).map(p => '<p>' + quote(p) + '</p>').join('');
+    const ps = sec.people.filter(p => p && String(p.name || '').trim());
+    if (!ps.length && !String(sec.summary || '').trim() && !String(sec.vision || '').trim()) return '';
+    return '<section class="apv-buyers apv-bdev" data-stage="' + esc(sec.stage) + '"><h2>' + esc(BUYERS_HEADING) + '</h2>' + para(sec.summary)
+      + ps.map(p => '<div class="apv-buyer"><h3>' + esc(p.name) + '</h3>' + para(p.who) + ((p.uses || []).length ? '<dl class="apv-uses">' + p.uses.map(u => '<div><dt>' + esc(u.space) + '</dt><dd>' + line(u.use) + '</dd></div>').join('') + '</dl>' : '') + '</div>').join('')
+      + (String(sec.vision || '').trim() ? '<p class="apv-vision"><span>Our shared vision</span> ' + line(sec.vision) + '</p>' : '') + '</section>';
+  }
   function buyers(sec, f) {
+    if (Array.isArray(sec.people)) return planBuyers(sec);
     const tags = (sec.tags || []).map(t => reachPlain(t)).filter(t => String(t || '').trim()), text = parasNl(sec.text).map(p => reachPlain(p)).filter(p => p.trim());
     if (!text.length && !tags.length) return '';
     return '<section class="apv-buyers" data-stage="' + esc(sec.stage) + '"><h2>' + esc(OLD_LOOK < 2 ? OLD_HEADINGS.buyers : BUYERS_HEADING) + '</h2>' + text.map(p => '<p>' + quote(p) + '</p>').join('')
@@ -1682,7 +1698,7 @@
     vendorComp, VENDOR_COMP, EDGE_TAGS, edgeTag, edgeStep, NEVER_NAMED, NEVER_HELD, neverHeld, HELD_OUT, heldKind, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence, evidenceFull, adHidden, adFlag,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     CLOSER, CLOSER_BLURB_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
-    DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt,
+    DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt, contactProblem, planPreview: c => planBuyers(Object.assign({ stage: STAGES.buyers, people: [] }, c)),
     DEFAULT_NOTE, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
     TPL_ORDER, TPL_BLOCKS, TPL_OFFABLE, TPL_KEYS, DEFAULT_WORDS, WORD_LEN, wordsOf, orderOf, offOf, hillLine, templateClean, templateDefaults, TEMPLATE_SEEDS, suggestTemplate, applyTemplate, switchSummary, switchKeeps, setupFromTemplate, checkTemplate,
     shownComps, compsInOrder, isShown, phaseB, checkSections, adRefusals, adCta, sendAdProblem, homeFacts, CLIP, clipSpeed, clipLen, HOME_FACTS, HOME_FACT_KEYS, MOCKUP_LABEL, LIBRARY_CREDIT, STAGES, reviewsShown, httpsUrl, VIDEO_URL };

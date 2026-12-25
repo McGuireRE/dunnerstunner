@@ -147,5 +147,7 @@
     const want = how.by === 'first' ? [box.querySelector('[data-ord]:first-child [data-ord-mv="1"]')] : how.by === 'earlier' ? [mv(-1), mv(1)] : [mv(1), mv(-1)];
     const b = want.find(x => x && !x.disabled); if (b) b.focus();
   }
-  window.DRAGORD = { attach, tilesHTML, wireTiles, refocus };
+  // is something being dragged now? For a page whose own Escape would otherwise close it part way through a drag
+  const dragging = () => !!document.querySelector('.ord-float');
+  window.DRAGORD = { attach, tilesHTML, wireTiles, refocus, dragging };
 })();
