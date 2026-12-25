@@ -176,3 +176,42 @@ function tests for `lockedon-feed` and the point-only mode; a rollback test, rac
 - A file saved as UTF-16, or with a quotation mark never closed, is refused with the reason.
 - The feed answers 401 to everything until its secret is known good, the database being out of reach included, and stops reading at 8,000 bytes.
 - Without 082 the Leads page is exactly part A1's, and What's nearby shows nowhere.
+
+## Part B: timelines
+
+Tim's go-ahead: his tap, 9:56am NZDT 25 Dec 2026, "Yes, build all three parts". A build only. Goes live after part A2.
+Tim, 2:20pm to 2:30pm 25 Dec 2026: "I want all paths leading to Rome. There is one profile per person and everything can be accessed
+through that person", "The same should apply to properties", "Leads tab is just a filter for people or properties that have the lead tag."
+So one home's timeline sits on the property's own page, everything links there, and nothing is added to the separate lead page.
+
+### Rules that hold
+- Dates and stages are read from the shared timeline (073, 075) and changed only through its own functions. Nothing here keeps a date.
+- Drawn with `window.TLC` (`timeline-core.js`); what it lacks is added there, not copied.
+- An estimate looks like an estimate. Negotiate never has a date. A stage with no date is a grey ghost, never a made-up bar.
+- Only Tim sees touch points, ties and the all-homes view. No function a seller can call returns any of it. No buyer-safe version.
+
+### One home (storyboard moment 7)
+On the property's page, the Gantt that is there now also shows touch points on its lines: open tasks by their due day, calls and visits
+already made by their day, and the timeline's own dated steps. Under it, "Tied in with": other homes tied to this one, each opening that
+home, with Add and Remove. From a tile, a dot or What's nearby, "Its timeline" opens the property's page at that place.
+
+### Ties
+Read from what the portal already knows, and named with the reason: the same person on both homes (owns one, interested in the other); two
+people linked in `crm_relationships`; a lead told by the owner of another. Add a tie only for what no record can say ("a neighbour who
+said they would sell after them"): one new record, `property_ties` (two properties, his words, when, ended), one row per pair, with a row
+in the plan's Records map before go-live. Removing one keeps it as ended, with Undo.
+
+### All homes (storyboard moment 8)
+Timeline joins Tiles | List | Map | Suburbs on Leads. One row per home at its furthest stage, its bar through the stages, a line for today, a
+diamond for each touch point ahead, and a thin line joining tied homes. The same search, kinds, chips and filters apply. "Likely go-live" is
+the start of Campaign, confirmed or estimated, or "no date yet"; it becomes a choice in Arrange by on every view, soonest first and no date
+last. On a phone the names stay put and the chart moves sideways inside its own box; the page itself never does. On a laptop it uses the
+wide frame (wide layout step 4), with a picked home's timeline beside the list. Weeks | Months | Year. Buyer-safe does not cover this
+view, so it is never shown while Buyer-safe is on.
+
+### Database: `084_pipeline_timelines.sql` (a holding number, needs 082)
+`property_ties`; one function giving every open home's stages, target, touch points and ties in one call (never one call a home); one for a
+home's ties; one to add, remove and undo a tie.
+
+### Tests
+Browser tests for both views against the mock, a rollback test, a race test if a lock is taken, and a practice block. Invented homes only.
