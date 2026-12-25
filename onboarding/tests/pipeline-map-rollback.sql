@@ -15,6 +15,7 @@ declare out text := ''; j jsonb; j2 jsonb; j3 jsonb; x text; y text; n int; fnn 
   inner_ text[] := array['map_keys', 'map_key', 'map_key_street', 'map_point_put', 'map_point_json', 'map_point_from_lookup', 'lockedon_never', 'lockedon_text', 'lockedon_word_stage', 'lockedon_name', 'lockedon_just_made', 'lockedon_homes', 'lockedon_person_is', 'lockedon_no_contact',
     'lockedon_person_fill', 'lockedon_person_make', 'lockedon_lead_person', 'lockedon_property_put', 'lockedon_take', 'lockedon_run', 'lockedon_touched',
     'map_same_house', 'lockedon_marked', 'lockedon_flagged', 'lockedon_not_for', 'lockedon_off_them', 'lockedon_details', 'lockedon_held', 'lockedon_client_put', 'lockedon_mark_key', 'lockedon_mark', 'lockedon_mark_done', 'lockedon_fit_all', 'lockedon_gave', 'lockedon_gave_rest', 'lockedon_number_moved', 'lockedon_mark_put', 'lockedon_mark_move', 'lockedon_mark_hold', 'lockedon_code', 'lockedon_reach', 'lockedon_holders', 'lockedon_names', 'lockedon_who', 'lockedon_as_left', 'lockedon_method_left', 'lockedon_hold', 'lockedon_his',
+    'lockedon_all', 'lockedon_more', 'lockedon_with', 'lockedon_each', 'lockedon_holding', 'lockedon_number', 'lockedon_own_number', 'lockedon_mark_others', 'lockedon_named', 'lockedon_back', 'lockedon_added',
     'lockedon_away', 'lockedon_nameless', 'lockedon_by', 'lockedon_mark_ways', 'lockedon_mark_own', 'lockedon_alone', 'lockedon_marked_by', 'lockedon_join',
     'lockedon_fit', 'lockedon_fits', 'lockedon_fit_of', 'lockedon_nm', 'lockedon_flag', 'lockedon_alike', 'lockedon_couple', 'lockedon_would', 'lockedon_shut', 'lockedon_settle', 'lockedon_waiting', 'lockedon_keys', 'lockedon_marks_of', 'lockedon_asked', 'lockedon_others', 'lockedon_wins', 'lockedon_said', 'lockedon_name_way', 'lockedon_flag_row', 'lockedon_on', 'lockedon_why', 'lockedon_close', 'lockedon_ask', 'lockedon_open', 'lockedon_not_them', 'lockedon_left', 'lockedon_carry', 'lockedon_repoint'];
   joins_ text[] := array['person_join_carry', 'person_join_take', 'person_carry_no', 'double_known', 'double_take', 'agent_home_double_join', 'agent_goal_double_join', 'agent_lead_people_for'];   -- 099's, 083's, 097's and 061's, with lines marked 101 added (compared without their whole-line comments, which the practice run leaves out)
@@ -48,7 +49,7 @@ begin
   select string_agg(p.proname || ':' || regexp_replace(regexp_replace(pg_get_functiondef(p.oid), '\n(\s*--|[^\n]*-- 101)[^\n]*', '', 'g'), '\s+', ' ', 'g') || ':' || coalesce(p.proacl::text, ''), ',' order by p.oid) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (joins_);
   out := out || 'the eight it replaces are as they were, but for lines marked 101: ' || (x = join_before) || '; ';
   out := out || 'the functions 101 makes are the ones named: ' || ((select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (tims || inner_ || 'lockedon_feed'::text)) = cardinality(tims || inner_) + 1) || '; ';
-  select string_agg(tgrelid::regclass::text || '.' || tgname || ':' || md5(pg_get_triggerdef(oid)), ',' order by tgrelid::regclass::text, tgname) into x from pg_trigger where not tgisinternal and tgname not in ('map_point_from_lookup', 'touch_map_points', 'touch_lockedon_records', 'lockedon_wins');
+  select string_agg(tgrelid::regclass::text || '.' || tgname || ':' || md5(pg_get_triggerdef(oid)), ',' order by tgrelid::regclass::text, tgname) into x from pg_trigger where not tgisinternal and tgname not in ('map_point_from_lookup', 'touch_map_points', 'touch_lockedon_records', 'lockedon_wins', 'lockedon_back', 'lockedon_added');
   out := out || 'no other trigger changed: ' || (x = trg_before) || '; ';
   select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.schemaname, q.tablename, q.policyname), '')) into x from pg_policies q where q.tablename not in ('map_points', 'lockedon_records', 'lockedon_runs');
   out := out || 'no other policy changed: ' || (x = pol_before) || '; ';
@@ -406,7 +407,7 @@ begin
     j := pg_temp.rb_in('[{"n":1,"id":"RBS3","status":"Rb prospect","address":"9106 Rbmap Street, Rbvale","name":"Cal Rbsthree","email":"rb-pm-cal@example.com"}]'::jsonb);
     j2 := pg_temp.rb_in('[{"n":1,"id":"RBS3b","status":"Rb prospect","address":"9107 Rbmap Street, Rbvale","name":"Cal Rbsthree","email":"rb-pm-cal@example.com","phone":"021 000 0103","client_id":"RBSC3","dnc":"Yes"}]'::jsonb);
     perform public.agent_lockedon_undo((j2->>'run')::uuid); perform public.agent_lockedon_undo((j->>'run')::uuid);
-    out := out || '1. both undone, nobody is left, and the mark is held by the LockedOn number: ' || (not exists (select 1 from public.crm_contacts where display_name = 'Cal Rbsthree') and pg_temp.rb_who('{"id":"RBS3c","address":"9108 Rbmap Street, Rbvale","name":"Cal Rbsagain","client_id":"RBSC3"}') = 'do_not_contact opted_out') || '; ';
+    out := out || '1. both undone, nobody is left, and the mark is held by the LockedOn number: ' || (not exists (select 1 from public.crm_contacts where display_name = 'Cal Rbsthree') and pg_temp.rb_who('{"id":"RBS3c","address":"9108 Rbmap Street, Rbvale","name":"Cal","client_id":"RBSC3"}') = 'do_not_contact opted_out') || '; ';
     out := out || '1. by the email: ' || (pg_temp.rb_who('{"id":"RBS3d","address":"9109 Rbmap Street, Rbvale","name":"Cal Rbsthree","email":"rb-pm-cal@example.com"}') = 'do_not_contact opted_out')
       || '; 1. and by the number the second one filled: ' || (public.lockedon_flag('{"name":"Callum Rbsthree","phone":"021 000 0103"}') = 'yes' and public.lockedon_flag('{"name":"Cass Rbsthree","phone":"021 000 0103"}') = 'ask') || '; ';
   exception when others then out := out || 'TWO UNDONE WENT WRONG (' || sqlerrm || '); '; end;
@@ -467,7 +468,7 @@ begin
     out := out || 'someone he archived is not asked about without a mark: ' || (j->>'is' = 'out') || '; ';
     j := public.lockedon_feed(sec, '{"type":"client","id":"RBSC8","name":"Jan Rbseight","email":"rb-pm-jan@example.com","dnc":true}'::jsonb || jsonb_build_object('said_at', now()));
     select q into j2 from jsonb_array_elements(public.agent_lockedon()->'checks') q join public.lockedon_records r on r.id::text = q->>'id' where r.lockedon_id = 'RBSC8';
-    out := out || '5. marked, they are offered, said to be archived: ' || coalesce(j2->'asks'->0->'options' = jsonb_build_array(jsonb_build_object('id', c1, 'label', 'Jan Rbseight (archived)', 'likely', true, 'dnc', true)), false) || '; ';
+    out := out || '5. marked, they are offered, said to be archived: ' || coalesce(j2->'asks'->0->'options' = jsonb_build_array(jsonb_build_object('id', c1, 'label', 'Jan Rbseight (archived)', 'likely', true, 'dnc', true, 'on', false)), false) || '; ';
     j := public.agent_lockedon_settle((j2->>'id')::uuid, jsonb_build_object('mark', jsonb_build_array(c1)));
     out := out || '5. and stay archived, and marked: ' || ((select status || marketing_consent from public.crm_contacts where id = c1 and archived_at is not null) = 'do_not_contactopted_out') || '; ';
     perform public.agent_person_restore(c1);
@@ -517,7 +518,7 @@ begin
     j2 := pg_temp.rb_in('[{"n":1,"id":"RBT1","status":"Rb prospect","address":"9301 Rbmap Street, Rbvale","name":"Bob Rbttwo","email":"rb-pm-bob@example.com","phone":"021 000 0301","client_id":"RBTC1","dnc":"Yes"}]'::jsonb);
     out := out || '1. a marked person waits in the row of someone else''s home: ' || (j2->'marks'->>'waits' = '1') || '; ';
     perform public.agent_lockedon_undo((j2->>'run')::uuid);
-    out := out || '1. undone, the row is as it was, and the mark is held by the LockedOn number: ' || ((select state = 'added' and fields = '{}'::jsonb from public.lockedon_records where lockedon_id = 'RBT1') and pg_temp.rb_who('{"id":"RBT1b","address":"9302 Rbmap Street, Rbvale","name":"Rob Rbttwo","client_id":"RBTC1"}') = 'do_not_contact opted_out') || '; ';
+    out := out || '1. undone, the row is as it was, and the mark is held by the LockedOn number: ' || ((select state = 'added' and fields = '{}'::jsonb from public.lockedon_records where lockedon_id = 'RBT1') and pg_temp.rb_who('{"id":"RBT1b","address":"9302 Rbmap Street, Rbvale","name":"Bob","client_id":"RBTC1"}') = 'do_not_contact opted_out') || '; ';
     out := out || '1. and by the email and the number: ' || (pg_temp.rb_who('{"id":"RBT1c","address":"9303 Rbmap Street, Rbvale","name":"Bobby Rbttwo","email":"rb-pm-bob@example.com"}') = 'do_not_contact opted_out' and public.lockedon_flag('{"name":"Bob Rbttwo","phone":"021 000 0301"}') = 'yes' and public.lockedon_flag('{"name":"Bert Rbttwo","phone":"021 000 0301"}') = 'ask') || '; ';
     -- one file, two rows for one home, the second marked
     j := pg_temp.rb_in('[{"n":1,"id":"RBT2","status":"Rb prospect","address":"9305 Rbmap Street, Rbvale","name":"Cat Rbtthree","email":"rb-pm-cat@example.com"},{"n":2,"id":"RBT2","status":"Rb prospect","address":"9305 Rbmap Street, Rbvale","name":"Dan Rbtfour","email":"rb-pm-dan@example.com","dnc":"Yes"}]'::jsonb);
@@ -527,7 +528,7 @@ begin
   begin   -- 2. while a marked row waits, the same person on another row
     j := pg_temp.rb_in('[{"n":1,"id":"RBT3","status":"Rb prospect","address":"9307 Rbmap Street","name":"Eve Rbtfive","email":"rb-pm-eve@example.com","phone":"021 000 0302","client_id":"RBTC3","dnc":"Yes"}]'::jsonb);
     out := out || '2. a marked row waits for its address: ' || (j->'marks'->>'waits' = '1') || '; ';
-    out := out || '2. the same person elsewhere is marked, by the LockedOn number, the email and the number: ' || (pg_temp.rb_who('{"id":"RBT3b","address":"9308 Rbmap Street, Rbvale","name":"Eva Rbtother","client_id":"RBTC3"}') = 'do_not_contact opted_out' and pg_temp.rb_who('{"id":"RBT3c","address":"9309 Rbmap Street, Rbvale","name":"Eve Rbtfive","email":"rb-pm-eve@example.com"}') = 'do_not_contact opted_out'
+    out := out || '2. the same person elsewhere is marked, by the LockedOn number, the email and the number: ' || (pg_temp.rb_who('{"id":"RBT3b","address":"9308 Rbmap Street, Rbvale","name":"Eve","client_id":"RBTC3"}') = 'do_not_contact opted_out' and pg_temp.rb_who('{"id":"RBT3c","address":"9309 Rbmap Street, Rbvale","name":"Eve Rbtfive","email":"rb-pm-eve@example.com"}') = 'do_not_contact opted_out'
       and public.lockedon_flag('{"name":"Eve Rbtfive","phone":"021 000 0302"}') = 'yes' and public.lockedon_flag('{"name":"Evie Rbtodd","phone":"021 000 0302"}') = 'ask') || '; ';
     -- someone here who has the email, under another name, is who he is being asked about: only he can say
     insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, relationship) values ('person', 'Fred Rbtsix', 'rb', 'unknown', 'contact') returning id into c1;
@@ -1020,9 +1021,9 @@ begin
     c4 := pg_temp.rb_lead('9598 Rbmap Street, Rbvale', 'Ana Rbwsixtytwo', 'rbw-ana62@example.com', null); perform pg_temp.rb_feed('{"id":"RBWC75","name":"Ana and Ben Rbwsixtytwo","email":"rbw-ana62@example.com","phone":"021 000 0762","dnc":"Yes"}');
     ok := exists (select 1 from public.lockedon_records r where r.lockedon_id = 'RBWC75' and r.state = 'check'); perform pg_temp.rb_feed('{"id":"RBWC75","name":"Cal Rbwsixtythree","email":"rbw-cal63@example.com","dnc":"Yes"}');
     out := out || 'L22. a couple''s mark that waited on a number is not written over by another marked name on it: ' || pg_temp.rb_ok(ok and exists (select 1 from public.lockedon_records r where r.state = 'check' and r.fields->>'dnc' = 'true' and r.fields->>'name' = 'Ana and Ben Rbwsixtytwo') and public.lockedon_flag('{"name":"Cal Rbwsixtythree","email":"rbw-cal63@example.com"}') = 'yes') || '; ';
-    -- a number marked for one person, that comes with another's name with no mark, and that one is marked and lifted
+    -- a number marked for one person, that comes with another's name and a mark, and that one is marked and lifted
     perform pg_temp.rb_in('[{"n":1,"id":"RBW76","status":"Rb gone","address":"9599 Rbmap Street, Rbvale","name":"Cal Rbwsixtyfour","client_id":"RBWC76","dnc":"Yes"}]'::jsonb);
-    c4 := pg_temp.rb_lead('9600 Rbmap Street, Rbvale', 'Dee Rbwsixtyfive', 'rbw-dee65@example.com', null); perform pg_temp.rb_in('[{"n":1,"id":"RBW77","status":"Rb gone","address":"9601 Rbmap Street, Rbvale","name":"Dee Rbwsixtyfive","email":"rbw-dee65@example.com","client_id":"RBWC76"}]'::jsonb);
+    c4 := pg_temp.rb_lead('9600 Rbmap Street, Rbvale', 'Dee Rbwsixtyfive', 'rbw-dee65@example.com', null); perform pg_temp.rb_in('[{"n":1,"id":"RBW77","status":"Rb gone","address":"9601 Rbmap Street, Rbvale","name":"Dee Rbwsixtyfive","email":"rbw-dee65@example.com","client_id":"RBWC76","dnc":"Yes"}]'::jsonb);
     x := (select k.status from public.crm_contacts k where k.id = c4); if x = 'do_not_contact' then perform public.agent_lockedon_lift(c4, (select count(*)::int from public.lockedon_waiting(c4))); end if;
     out := out || 'L23. a mark taken off somebody whom a LockedOn number came to later stays on that number for the one it was given for: ' || pg_temp.rb_ok(x = 'do_not_contact' and public.lockedon_flag('{"name":"Cal Rbwsixtyfour","client_id":"RBWC76"}') = 'yes' and public.lockedon_would('{"name":"Dee Rbwsixtyfive","email":"rbw-dee65@example.com","client_id":"RBWC76"}', c4) is null) || '; ';
     -- a marked row that waits, and an older one of the same person with a LockedOn number as well
@@ -1048,6 +1049,98 @@ begin
     perform pg_temp.rb_in('[{"n":1,"id":"RBW84","status":"Rb prospect","address":"9608 Rbmap Street, Rbvale","name":"Fay Rbwseventy","phone":"021 000 0770","client_id":"RBWC84"}]'::jsonb);
     out := out || 'L27. taken off them and a row that waited, it stays off by the phone that row gave, kept for a couple: ' || pg_temp.rb_ok(ok and not public.lockedon_marked_by(c4) and public.lockedon_flag('{"name":"Gus Rbwseventy","phone":"021 000 0770"}') = 'yes') || '; ';
   exception when others then out := out || 'ALL A MARK IS HELD BY WENT WRONG (' || sqlerrm || '); '; end;
+
+  -- ── one marked row, more than one person or more than one way (the fifth review) ──
+  begin
+    -- M1. the row's email is on one record and its phone on another, and both have the name
+    c1 := pg_temp.rb_lead('9701 Rbmap Street, Rbvale', 'Ana Rbxone', 'rbx-ana1@example.com', null); c2 := pg_temp.rb_lead('9702 Rbmap Street, Rbvale', 'Ana Rbxone', null, '021 000 1701');
+    j := pg_temp.rb_in('[{"n":1,"id":"RBX1","status":"Rb gone","address":"9703 Rbmap Street, Rbvale","name":"Ana Rbxone","email":"rbx-ana1@example.com","phone":"021 000 1701","dnc":"Yes"}]'::jsonb);
+    out := out || 'M1. two records of one name, one with the email and one with the phone, are both marked: ' || pg_temp.rb_ok(pg_temp.rb_p(c1) = 'do_not_contact opted_out 0 matched' and pg_temp.rb_p(c2) = 'do_not_contact opted_out 0 matched') || '; ';
+    out := out || 'M1. and the answer says both: ' || pg_temp.rb_ok(j->'rows'->0->'marked' = '["Ana Rbxone","Ana Rbxone"]'::jsonb and j->'marks'->>'carried' = '1') || '; ';
+    -- only one of the names fits: the other is asked about
+    c1 := pg_temp.rb_lead('9704 Rbmap Street, Rbvale', 'Ana Rbxtwo', 'rbx-ana2@example.com', null); c2 := pg_temp.rb_lead('9705 Rbmap Street, Rbvale', 'Ben Rbxthree', null, '021 000 1702');
+    j2 := public.agent_lockedon_check(jsonb_build_object('said_at', now()) || '{"words":{"rb gone":"out"},"rows":[{"n":1,"id":"RBX2","status":"Rb gone","address":"9706 Rbmap Street, Rbvale","name":"Ana Rbxtwo","email":"rbx-ana2@example.com","phone":"021 000 1702","dnc":"Yes"}]}'::jsonb);
+    j := pg_temp.rb_in('[{"n":1,"id":"RBX2","status":"Rb gone","address":"9706 Rbmap Street, Rbvale","name":"Ana Rbxtwo","email":"rbx-ana2@example.com","phone":"021 000 1702","dnc":"Yes"}]'::jsonb);
+    out := out || 'M1. when only one of the names fits, that one is marked and the other is asked about: ' || pg_temp.rb_ok(pg_temp.rb_p(c1) = 'do_not_contact opted_out 0 matched' and pg_temp.rb_p(c2) = 'active opted_out 0 check') || '; ';
+    out := out || 'M1. and the check list and the answer both name them: ' || pg_temp.rb_ok(j->'rows'->0->'asking' = '["Ben Rbxthree"]'::jsonb and j2->'rows'->0->'asking' = '["Ben Rbxthree"]'::jsonb) || '; ';
+    -- and not them, said once, is not asked again
+    select q.id into rid from public.lockedon_records q where q.kind = 'mark' and q.lockedon_id = c2::text; perform public.agent_lockedon_settle(rid, '{"same":false}');
+    j := pg_temp.rb_in('[{"n":1,"id":"RBX2","status":"Rb gone","address":"9706 Rbmap Street, Rbvale","name":"Ana Rbxtwo","email":"rbx-ana2@example.com","phone":"021 000 1702","dnc":"Yes"}]'::jsonb);
+    out := out || 'M1. and once he has said it is not them, the same row does not ask again: ' || pg_temp.rb_ok((select k.status = 'active' and k.marketing_consent is distinct from 'opted_out' from public.crm_contacts k where k.id = c2) and not exists (select 1 from public.lockedon_records q where q.kind = 'mark' and q.lockedon_id = c2::text and q.state <> 'out') and pg_temp.rb_p(c1) like 'do_not_contact%') || '; ';
+  exception when others then out := out || 'ONE ROW AND MORE THAN ONE PERSON WENT WRONG (' || sqlerrm || '); '; end;
+  begin
+    -- M2. a marked row with more than one number, or more than one email
+    c1 := pg_temp.rb_lead('9707 Rbmap Street, Rbvale', 'Cal Rbxfour', null, '03 000 1703');
+    perform pg_temp.rb_in('[{"n":1,"id":"RBX3","status":"Rb gone","address":"9708 Rbmap Street, Rbvale","name":"Cal Rbxfour","phone":"021 000 1703","more":{"phone":["03 000 1703","021 000 1704"],"email":["rbx-cal4@example.com"]},"dnc":"Yes"}]'::jsonb);
+    out := out || 'M2. a marked row finds the person here by its second number: ' || pg_temp.rb_ok(pg_temp.rb_p(c1) = 'do_not_contact opted_out 0 matched') || '; ';
+    out := out || 'M2. and every number and email in it is held: ' || pg_temp.rb_ok(public.lockedon_flag('{"name":"Cal Rbxfour","phone":"021 000 1703"}') = 'yes' and public.lockedon_flag('{"name":"Cal Rbxfour","phone":"+64 21 000 1704"}') = 'yes' and public.lockedon_flag('{"name":"Cal Rbxfour","email":"RBX-cal4@example.com"}') = 'yes') || '; ';
+    perform pg_temp.rb_in('[{"n":1,"id":"RBX4","status":"Rb gone","address":"9709 Rbmap Street, Rbvale","name":"Dee Rbxfive","phone":"021 000 1705","more":{"phone":["03 000 1705"]},"dnc":"Yes"},{"n":2,"id":"RBX4b","status":"Rb gone","address":"9732 Rbmap Street, Rbvale","name":"Dee Rbxfivea","phone":"03 000 1715","dnc":"Yes"}]'::jsonb);
+    out := out || 'M2. nobody here yet: they come in marked by the second number alone: ' || pg_temp.rb_ok(pg_temp.rb_who('{"id":"RBX5","address":"9710 Rbmap Street, Rbvale","name":"Dee Rbxfive","phone":"03 000 1705"}') = 'do_not_contact opted_out') || '; ';
+    out := out || 'M2. and a row with no mark whose second number is held comes in marked too: ' || pg_temp.rb_ok(pg_temp.rb_who('{"id":"RBX6","address":"9711 Rbmap Street, Rbvale","name":"Dee Rbxfivea","phone":"021 000 1799","more":{"phone":["03 000 1715"]}}') = 'do_not_contact opted_out') || '; ';
+  exception when others then out := out || 'ONE ROW AND MORE THAN ONE PERSON WENT WRONG (' || sqlerrm || '); '; end;
+  begin
+    -- an email of the message that an older one has more of than the row that waits
+    c1 := pg_temp.rb_lead('9712 Rbmap Street, Rbvale', 'Eve Rbxsix', null, null); perform pg_temp.rb_feed('{"id":"RBXC6","name":"Eve Rbxsix","phone":"021 000 1706"}'); 
+    perform pg_temp.rb_feed('{"id":"RBXC6","name":"Eve Rbxsix","email":"rbx-eve6@example.com","dnc":"Yes","said_at":"2020-01-01T00:00:00Z"}');
+    out := out || 'M2. an older message with a mark, for a row that waits, is held by the email only it gave: ' || pg_temp.rb_ok(public.lockedon_flag('{"name":"Eve Rbxsix","email":"rbx-eve6@example.com"}') = 'yes') || '; ';
+  exception when others then out := out || 'ONE ROW AND MORE THAN ONE PERSON WENT WRONG (' || sqlerrm || '); '; end;
+  begin
+    -- M4. LockedOn gives a number to somebody else
+    perform pg_temp.rb_in('[{"n":1,"id":"RBX10","status":"Rb gone","address":"9713 Rbmap Street, Rbvale","name":"Fay Rbxseven","email":"rbx-fay7@example.com","client_id":"RBXC10","dnc":"Yes"}]'::jsonb);
+    out := out || 'M4. a marked LockedOn number under another name asks, and under a name that fits is a mark: ' || pg_temp.rb_ok(public.lockedon_flag('{"name":"Gus Rbxeight","client_id":"RBXC10"}') = 'ask' and public.lockedon_flag('{"name":"Fay Rbxseven","client_id":"RBXC10"}') = 'yes') || '; ';
+    out := out || 'M4. somebody else brought in with it is asked about, not marked: ' || pg_temp.rb_ok(pg_temp.rb_who('{"id":"RBX11","address":"9714 Rbmap Street, Rbvale","name":"Gus Rbxeight","email":"rbx-gus8@example.com","client_id":"RBXC10"}') = 'active opted_out' and pg_temp.rb_p(pg_temp.rb_at('9714 Rbmap Street, Rbvale')) = 'active opted_out 0 check') || '; ';
+    out := out || 'M4. To check says it is the LockedOn number: ' || pg_temp.rb_ok((select q.reason from public.lockedon_records q where q.kind = 'mark' and q.lockedon_id = pg_temp.rb_at('9714 Rbmap Street, Rbvale')::text) like '%same LockedOn number, under another name') || '; ';
+  exception when others then out := out || 'ONE ROW AND MORE THAN ONE PERSON WENT WRONG (' || sqlerrm || '); '; end;
+  begin
+    -- the property road: a couple's mark waits on a LockedOn number, and a home's row gives that number for somebody else it marks
+    c1 := pg_temp.rb_lead('9715 Rbmap Street, Rbvale', 'Hal Rbxnine', 'rbx-hal9@example.com', null); perform pg_temp.rb_feed('{"id":"RBXC12","name":"Hal and Gil Rbxnine","email":"rbx-hal9@example.com","phone":"021 000 1709","dnc":"Yes"}'); ok := exists (select 1 from public.lockedon_records q where q.lockedon_id = 'RBXC12' and q.state = 'check');
+    c2 := pg_temp.rb_lead('9716 Rbmap Street, Rbvale', 'Ivy Rbxten', 'rbx-ivy10@example.com', null); perform pg_temp.rb_in('[{"n":1,"id":"RBX12","status":"Rb prospect","address":"9716 Rbmap Street, Rbvale","name":"Ivy Rbxten","email":"rbx-ivy10@example.com","client_id":"RBXC12","dnc":"Yes"}]'::jsonb);
+    out := out || 'M4. a couple''s mark that waited on a number is not written over by a home''s row for somebody else on it: ' || pg_temp.rb_ok(ok and pg_temp.rb_p(c2) like 'do_not_contact%' and exists (select 1 from public.lockedon_records q where q.state = 'check' and q.fields->>'dnc' = 'true' and q.fields->>'name' = 'Hal and Gil Rbxnine') and public.lockedon_flag('{"name":"Gil Rbxnine","phone":"021 000 1709"}') = 'yes') || '; ';
+  exception when others then out := out || 'ONE ROW AND MORE THAN ONE PERSON WENT WRONG (' || sqlerrm || '); '; end;
+  begin
+    -- a marked question that waits on a number, and an older file that marks somebody else on it
+    c1 := pg_temp.rb_lead('9717 Rbmap Street, Rbvale', 'Jo Rbxeleven', 'rbx-jo11@example.com', null); perform pg_temp.rb_feed('{"id":"RBXC13","name":"Jo and Lee Rbxeleven","email":"rbx-jo11@example.com","phone":"021 000 1711","dnc":"Yes"}'); select q.id into rid from public.lockedon_records q where q.lockedon_id = 'RBXC13' and q.state = 'check';
+    c2 := pg_temp.rb_lead('9718 Rbmap Street, Rbvale', 'Kim Rbxtwelve', 'rbx-kim12@example.com', null);
+    j2 := '{"said_at":"2020-01-01T00:00:00Z","words":{"rb gone":"out"},"rows":[{"n":1,"id":"RBX13","status":"Rb gone","address":"9718 Rbmap Street, Rbvale","name":"Kim Rbxtwelve","email":"rbx-kim12@example.com","client_id":"RBXC13","dnc":"Yes"}]}'::jsonb; j := public.agent_lockedon_check(j2); perform public.agent_lockedon_import(j2 || jsonb_build_object('mark', j->>'mark'));
+    out := out || 'M4. a mark on somebody else with the number does not answer for the ones whose question waits on it: ' || pg_temp.rb_ok(rid is not null and pg_temp.rb_p(c2) like 'do_not_contact%' and exists (select 1 from public.lockedon_records q where q.state = 'check' and q.fields->>'dnc' = 'true' and q.fields->>'name' = 'Jo and Lee Rbxeleven') and public.lockedon_flag('{"name":"Lee Rbxeleven","phone":"021 000 1711"}') = 'yes') || '; ';
+  exception when others then out := out || 'ONE ROW AND MORE THAN ONE PERSON WENT WRONG (' || sqlerrm || '); '; end;
+  begin
+    -- M5. a marked person archived and brought back
+    c1 := pg_temp.rb_lead('9719 Rbmap Street, Rbvale', 'Lou Rbxthirteen', 'rbx-lou13@example.com', '021 000 1713'); perform public.agent_lockedon_mark(c1);
+    perform pg_temp.rb_in('[{"n":1,"id":"RBX20","status":"Rb gone","address":"9720 Rbmap Street, Rbvale","name":"Lou Rbxthirteen","email":"rbx-lou13@example.com","dnc":"Yes"}]'::jsonb); x := pg_temp.rb_p(c1);
+    perform public.agent_lead_close((select l.id from public.leads l where l.place = '9719 Rbmap Street, Rbvale'), 'other', ''); perform public.agent_person_archive(c1); perform public.agent_person_restore(c1);
+    out := out || 'M5. a marked person brought back from the archive is still do not contact: ' || pg_temp.rb_ok(x = 'do_not_contact opted_out 0 matched' and pg_temp.rb_p(c1) = x and (select k.archived_at is null from public.crm_contacts k where k.id = c1)) || '; ';
+    c2 := pg_temp.rb_lead('9721 Rbmap Street, Rbvale', 'Mia Rbxfourteen', 'rbx-mia14@example.com', null); perform public.agent_lead_close((select l.id from public.leads l where l.place = '9721 Rbmap Street, Rbvale'), 'other', ''); perform public.agent_person_archive(c2); perform public.agent_person_restore(c2);
+    out := out || 'M5. and anyone else comes back active, as before: ' || pg_temp.rb_ok(pg_temp.rb_p(c2) like 'active %1') || '; ';
+  exception when others then out := out || 'ONE ROW AND MORE THAN ONE PERSON WENT WRONG (' || sqlerrm || '); '; end;
+  begin
+    -- M6. his Undo of a removed number on a marked person
+    c1 := pg_temp.rb_lead('9722 Rbmap Street, Rbvale', 'Ned Rbxfifteen', 'rbx-ned15@example.com', '021 000 1715'); select m.id into rid from public.crm_contact_methods m where m.contact_id = c1 and m.kind <> 'email';
+    perform public.agent_contact_method(c1, jsonb_build_object('remove', true, 'id', rid)); select h.id into rid2 from public.crm_contact_changes h where h.contact_id = c1 and h.what = 'method_remove';
+    perform pg_temp.rb_in('[{"n":1,"id":"RBX21","status":"Rb gone","address":"9723 Rbmap Street, Rbvale","name":"Ned Rbxfifteen","email":"rbx-ned15@example.com","dnc":"Yes"}]'::jsonb); perform public.agent_person_change_undo(rid2, false);
+    out := out || 'M6. a number put back by Undo on a marked person comes back closed: ' || pg_temp.rb_ok((select count(*) = 2 and bool_and(m.opted_out_at is not null) from public.crm_contact_methods m where m.contact_id = c1 and m.kind in ('email', 'mobile', 'phone'))) || '; ';
+    perform public.agent_lockedon_lift(c1, (select count(*)::int from public.lockedon_waiting(c1)));
+    out := out || 'M6. and opens with the rest when he takes the mark off: ' || pg_temp.rb_ok((select bool_and(m.opted_out_at is null) from public.crm_contact_methods m where m.contact_id = c1)) || '; ';
+  exception when others then out := out || 'ONE ROW AND MORE THAN ONE PERSON WENT WRONG (' || sqlerrm || '); '; end;
+  begin
+    -- M7. somebody added by hand, or an email added to them, that a held mark covers
+    perform pg_temp.rb_in('[{"n":1,"id":"RBX30","status":"Rb gone","address":"9724 Rbmap Street, Rbvale","name":"Ola Rbxsixteen","email":"rbx-ola16@example.com","phone":"021 000 1716","dnc":"Yes"}]'::jsonb);
+    c1 := pg_temp.rb_lead('9725 Rbmap Street, Rbvale', 'Ola Rbxsixteen', 'rbx-ola16@example.com', null); j := public.agent_lockedon_mark(c1);
+    out := out || 'M7. somebody he adds with a marked email is added with emails off, and the page can say so: ' || pg_temp.rb_ok(pg_temp.rb_p(c1) = 'do_not_contact opted_out 0 matched' and j->>'on' = 'true') || '; ';
+    c2 := pg_temp.rb_lead('9726 Rbmap Street, Rbvale', 'Ola Rbxsixteen', null, null); x := (select k.status from public.crm_contacts k where k.id = c2); perform public.agent_contact_method(c2, '{"kind":"mobile","value":"021 000 1716","got":"given"}'::jsonb);
+    out := out || 'M7. and so is a marked phone number he adds to somebody: ' || pg_temp.rb_ok(x = 'active' and pg_temp.rb_p(c2) = 'do_not_contact opted_out 0 matched') || '; ';
+    c3 := pg_temp.rb_lead('9727 Rbmap Street, Rbvale', 'Pip Rbxseventeen', 'rbx-ola16@example.com', null);
+    out := out || 'M7. the same email under another name is left as he typed it: ' || pg_temp.rb_ok(pg_temp.rb_p(c3) not like 'do_not_contact%') || '; ';
+    perform public.agent_lockedon_lift(c1, (select count(*)::int from public.lockedon_waiting(c1)));
+    out := out || 'M7. and the mark comes off the same way as any: ' || pg_temp.rb_ok((select k.status = 'active' from public.crm_contacts k where k.id = c1) and (select m.opted_out_at is null from public.crm_contact_methods m where m.contact_id = c1)) || '; ';
+  exception when others then out := out || 'ONE ROW AND MORE THAN ONE PERSON WENT WRONG (' || sqlerrm || '); '; end;
+  begin
+    -- M10. someone he can pick who is marked already
+    c1 := pg_temp.rb_lead('9728 Rbmap Street, Rbvale', 'Quin Rbxeighteen', 'rbx-quin18@example.com', null); perform pg_temp.rb_in('[{"n":1,"id":"RBX40","status":"Rb gone","address":"9729 Rbmap Street, Rbvale","name":"Quin Rbxeighteen","email":"rbx-quin18@example.com","dnc":"Yes"}]'::jsonb);
+    c2 := pg_temp.rb_lead('9730 Rbmap Street, Rbvale', 'Quin Rbxeighteen', null, null); perform pg_temp.rb_in('[{"n":1,"id":"RBX41","status":"Rb prospect","address":"9731 Rbmap Street, Rbvale","name":"Quin Rbxeighteen"}]'::jsonb);
+    select q into j from jsonb_array_elements(public.agent_lockedon()->'checks') q where q->>'lockedon_id' = 'RBX41' or q->'fields'->>'address' = '9731 Rbmap Street, Rbvale';
+    out := out || 'M10. a choice in To check says when it is marked already: ' || pg_temp.rb_ok((select bool_or(o->>'id' = c1::text and o->>'on' = 'true') and bool_or(o->>'id' = c2::text and o->>'on' = 'false') from jsonb_array_elements(j->'asks') a, jsonb_array_elements(a->'options') o where a->>'ask' = 'person')) || '; ';
+  exception when others then out := out || 'ONE ROW AND MORE THAN ONE PERSON WENT WRONG (' || sqlerrm || '); '; end;
 
   -- ── signed records ──
   out := out || 'the signing guard is the same: ' || (md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = '760e3d102c39745128881f89f0bf8534') || '; ';

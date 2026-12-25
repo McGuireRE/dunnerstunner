@@ -248,13 +248,37 @@ $$;
 create function public.lockedon_away(p_contact uuid) returns boolean language sql stable set search_path = public as $$
   select exists (select 1 from public.crm_contacts c where c.id = p_contact and c.archived_at is not null and c.archived_by is null)
 $$;
+-- every email, or every phone number, a row gives (k: email or phone), as they are compared: its own, which is the one that goes on the person, and any more
+-- the file had for the same person (more: {email: [], phone: []}). All of them count for a mark: who it finds, what it closes and what it is held by
+create function public.lockedon_all(r jsonb, k text) returns text[] language sql immutable set search_path = public as $$
+  select coalesce(array_agg(z.v order by z.o), '{}') from (select q.v, min(q.o) o from (select public.lockedon_reach(case when k = 'email' then 'email' else 'mobile' end, public.lockedon_text(r, k, case when k = 'email' then 200 else 40 end)) v, 0 o
+    union all select public.lockedon_reach(case when k = 'email' then 'email' else 'mobile' end, left(e.x, 200)), e.o from jsonb_array_elements_text(case when jsonb_typeof(r->'more'->k) = 'array' then r->'more'->k else '[]' end) with ordinality e(x, o) where e.o <= 6) q where q.v <> '' group by q.v) z
+$$;
+-- that more, tidied: only what is an email or a number, once, and not the row's own. Nothing when there is none
+create function public.lockedon_more(r jsonb) returns jsonb language sql immutable set search_path = public as $$
+  select case when z.e || z.p = '{}' then '{}'::jsonb else jsonb_build_object('more', jsonb_strip_nulls(jsonb_build_object('email', case when z.e <> '{}' then to_jsonb(z.e) end, 'phone', case when z.p <> '{}' then to_jsonb(z.p) end))) end
+    from (select array_remove(public.lockedon_all(r, 'email'), public.lockedon_reach('email', public.lockedon_text(r, 'email', 200))) e, array_remove(public.lockedon_all(r, 'phone'), public.lockedon_reach('mobile', public.lockedon_text(r, 'phone', 40))) p) z
+$$;
+-- a row, with what another row about the same person had more of
+create function public.lockedon_with(r jsonb, p_other jsonb) returns jsonb language sql immutable set search_path = public as $$
+  select case when p_other ? 'more' then (r - 'more') || public.lockedon_more(r || jsonb_build_object('more', jsonb_build_object('email', coalesce(r->'more'->'email', '[]'::jsonb) || coalesce(p_other->'more'->'email', '[]'::jsonb),
+    'phone', coalesce(r->'more'->'phone', '[]'::jsonb) || coalesce(p_other->'more'->'phone', '[]'::jsonb)))) else r end
+$$;
+-- a row with more, as one row for each way: its own, then the same person with each other email or number
+create function public.lockedon_each(r jsonb) returns setof jsonb language sql immutable set search_path = public as $$
+  select r - 'more' union all select (r - array['more', 'email', 'phone']) || jsonb_build_object(w.k, v) from (values ('email'), ('phone')) w(k) cross join lateral jsonb_array_elements_text(coalesce(public.lockedon_more(r)->'more'->w.k, '[]'::jsonb)) v
+$$;
 -- everyone here with an email or a number, archived people too
 create function public.lockedon_holders(p_email text, p_phone text) returns uuid[] language sql stable set search_path = public as $$
   select array(select distinct m.contact_id from public.crm_contact_methods m where ((m.kind = 'email' and m.value_norm = nullif(public.lockedon_reach('email', p_email), '')) or (m.kind in ('mobile', 'phone') and m.value_norm = nullif(public.lockedon_reach('mobile', p_phone), ''))) and not public.lockedon_away(m.contact_id))
 $$;
+-- and with any a row gives
+create function public.lockedon_holding(r jsonb) returns uuid[] language sql stable set search_path = public as $$
+  select array(select h from unnest(public.lockedon_all(r, 'email')) v cross join lateral unnest(public.lockedon_holders(v, null)) h union select h from unnest(public.lockedon_all(r, 'phone')) v cross join lateral unnest(public.lockedon_holders(null, v)) h)
+$$;
 -- does a row have nothing to know its person by but a name
 create function public.lockedon_nameless(r jsonb) returns boolean language sql immutable set search_path = public as $$
-  select public.lockedon_text(r, 'client_id', 200) = '' and public.lockedon_reach('email', public.lockedon_text(r, 'email', 200)) = '' and public.lockedon_reach('mobile', public.lockedon_text(r, 'phone', 40)) = ''
+  select public.lockedon_text(r, 'client_id', 200) = '' and cardinality(public.lockedon_all(r, 'email')) = 0 and cardinality(public.lockedon_all(r, 'phone')) = 0
 $$;
 -- the names in a row: "Ana and Ben Sample" is Ana Sample and Ben Sample
 create function public.lockedon_names(p_name text) returns text[] language sql immutable set search_path = public as $$
@@ -325,8 +349,8 @@ $$;
 -- what someone Tim left out is known again by, as codes: their email and their phone number, each only with a name that fits (nm, beside them: someone
 -- else may have either); the name alone, just as it was, only when LockedOn gave nothing else
 create function public.lockedon_by(r jsonb) returns text[] language sql stable set search_path = public as $$
-  select array_remove(array[case when em <> '' then public.lockedon_code('by|' || em) end, case when ph <> '' then public.lockedon_code('by|' || ph) end, case when nm <> '' and public.lockedon_nameless(r) then public.lockedon_code('by||' || nm) end], null)
-    from (select public.norm_name(public.lockedon_text(r, 'name', 200)) nm, public.lockedon_reach('email', public.lockedon_text(r, 'email', 200)) em, public.lockedon_reach('mobile', public.lockedon_text(r, 'phone', 40)) ph) q
+  select array(select public.lockedon_code('by|' || v) from unnest(public.lockedon_all(r, 'email') || public.lockedon_all(r, 'phone')) v) || case when nm <> '' and public.lockedon_nameless(r) then array[public.lockedon_code('by||' || nm)] else '{}' end
+    from (select public.norm_name(public.lockedon_text(r, 'name', 200)) nm) q
 $$;
 -- is a do-not-contact mark kept for the person in a row, whether or not it is on anybody here. 'yes', 'ask' or null.
 -- yes: it is theirs. By their LockedOn number, or by just these details; or by their email or phone number with a name that fits, or where either came with
@@ -337,11 +361,32 @@ create function public.lockedon_name_way(p_name text) returns text language sql 
 create function public.lockedon_not_for(p_key text, r jsonb) returns boolean language sql stable set search_path = public as $$
   select r ? 'for' and exists (select 1 from public.lockedon_records n where n.kind = 'mark' and n.lockedon_id = 'not:' || p_key and n.fields->'who' ? (r->>'for'))
 $$;
+-- a mark on the LockedOn number a row gives, held or waiting: 'yes' when the name fits whoever it was given for (gave), or is on, or nothing says it is anyone
+-- else (no name on one side). LockedOn may give a number to somebody else, so another name is 'ask', unless he has said it is not them
+create function public.lockedon_number(r jsonb) returns text language plpgsql stable set search_path = public as $$
+declare cl text := public.lockedon_text(r, 'client_id', 200); fit jsonb; ns jsonb; x record; ask boolean := false;
+begin
+  if cl = '' then return null; end if;
+  for x in select q.fields, q.state, q.contact_id from public.lockedon_records q where q.kind = 'client' and q.lockedon_id = cl and q.fields->>'dnc' = 'true' and not public.lockedon_not_for(cl, r)
+      union all select q.fields, q.state, null from public.lockedon_records q where q.state = 'check' and q.fields->>'dnc' = 'true' and public.lockedon_text(q.fields, 'client_id', 200) = cl loop
+    fit := coalesce(fit, public.lockedon_fit(array[public.lockedon_text(r, 'name', 200)]));
+    ns := coalesce(x.fields->'gave', '[]'::jsonb) || coalesce(x.fields->'nm', '[]'::jsonb) || public.lockedon_fit(array[public.lockedon_text(x.fields, 'name', 200)]) || public.lockedon_fit_of(x.contact_id);
+    if x.fields ? 'any' or ns @> '[{"o":"?"}]' or coalesce(public.lockedon_fits(ns, fit), true) then return 'yes'; end if;
+    ask := true;
+  end loop;
+  if ask and not public.lockedon_not_for('number:' || cl, r) and not exists (select 1 from public.lockedon_records q where q.kind = 'mark' and q.lockedon_id = 'not:number:' || cl and public.lockedon_fits(q.fields->'nm', fit)) then return 'ask'; end if;
+  return null;
+end $$;
 create function public.lockedon_flag(r jsonb) returns text language plpgsql stable set search_path = public as $$
 declare cl text := public.lockedon_text(r, 'client_id', 200); raw text := public.lockedon_text(r, 'name', 200); nm text := public.norm_name(raw); em text := public.lockedon_reach('email', public.lockedon_text(r, 'email', 200)); ph text := public.lockedon_reach('mobile', public.lockedon_text(r, 'phone', 40));
-  ke text := 'email:' || public.lockedon_code(nullif(em, '')); kh text := 'phone:' || public.lockedon_code(nullif(ph, '')); fit jsonb; x record; f boolean; free_ boolean; free_e boolean; free_p boolean; two boolean := r ? 'two'; no_ boolean := r ? 'nobody'; an boolean; any_ boolean; ae boolean := false; ap boolean := false;
+  ke text := 'email:' || public.lockedon_code(nullif(em, '')); kh text := 'phone:' || public.lockedon_code(nullif(ph, '')); fit jsonb; x record; f boolean; free_ boolean; free_e boolean; free_p boolean; two boolean := r ? 'two'; no_ boolean := r ? 'nobody'; an boolean; any_ boolean; ae boolean := false; ap boolean := false; nu text;
 begin
-  if exists (select 1 from public.lockedon_records q where q.kind = 'client' and q.fields->>'dnc' = 'true' and q.lockedon_id in (nullif(cl, ''), case when em <> '' or ph <> '' then 'mark:' || public.lockedon_details(r) end) and not public.lockedon_not_for(q.lockedon_id, r)) then return 'yes'; end if;
+  if r ? 'more' then   -- (every email and number it gives, one at a time)
+    for x in select public.lockedon_flag(z) says from public.lockedon_each(r) z loop if x.says = 'yes' then return 'yes'; end if; nu := coalesce(nu, x.says); end loop;
+    return nu;
+  end if;
+  nu := public.lockedon_number(r); if nu = 'yes' then return 'yes'; end if;
+  if (em <> '' or ph <> '') and exists (select 1 from public.lockedon_records q where q.kind = 'client' and q.fields->>'dnc' = 'true' and q.lockedon_id = 'mark:' || public.lockedon_details(r) and not public.lockedon_not_for(q.lockedon_id, r)) then return 'yes'; end if;
   -- (a mark with nothing but a name is known again by the name, and two people can have one name: never marked by it, only asked about. One that waits is asked already)
   an := nm <> '' and em = '' and ph = '' and exists (select 1 from public.lockedon_records q where q.kind = 'client' and q.fields->>'dnc' = 'true' and q.state <> 'check' and q.lockedon_id = 'mark:' || public.lockedon_details(jsonb_build_object('name', raw)));
   if em = '' and ph = '' and nm = '' then return null; end if;
@@ -362,10 +407,9 @@ begin
     if (nm = '' and not (no_ and x.fields ? 'nm')) or (x.fields ? 'any' and not two) or coalesce(public.lockedon_fits(x.fields->'nm', fit), not two and not no_) then return 'yes'; end if;
     if em <> '' and x.fields->'by' ? public.lockedon_code('by|' || em) then ae := true; end if; if ph <> '' and x.fields->'by' ? public.lockedon_code('by|' || ph) then ap := true; end if;
   end loop;
-  for x in select public.lockedon_text(q.fields, 'client_id', 200) cl, public.lockedon_text(q.fields, 'name', 200) nm, public.lockedon_reach('email', public.lockedon_text(q.fields, 'email', 200)) em, public.lockedon_reach('mobile', public.lockedon_text(q.fields, 'phone', 40)) ph
-      from public.lockedon_records q where q.state = 'check' and q.fields->>'dnc' = 'true'   -- (then the ones that could be, plainly, so a long list waiting stays quick)
-        and ((cl <> '' and position(cl in q.fields->>'client_id') > 0) or (em <> '' and position(em in lower(q.fields->>'email')) > 0) or (ph <> '' and right(regexp_replace(q.fields->>'phone', '[^0-9]', '', 'g'), 6) = right(regexp_replace(ph, '[^0-9]', '', 'g'), 6))) loop
-    if cl <> '' and x.cl = cl then return 'yes'; end if;
+  for x in select public.lockedon_text(q.fields, 'name', 200) nm, z.e1 em, z.p1 ph from public.lockedon_records q
+      cross join lateral (select case when em = any (public.lockedon_all(q.fields, 'email')) then em else '' end e1, case when ph = any (public.lockedon_all(q.fields, 'phone')) then ph else '' end p1) z where q.state = 'check' and q.fields->>'dnc' = 'true'   -- (then the ones that could be, plainly, so a long list waiting stays quick)
+        and ((em <> '' and position(em in lower(q.fields->>'email')) > 0) or (ph <> '' and right(regexp_replace(q.fields->>'phone', '[^0-9]', '', 'g'), 6) = right(regexp_replace(ph, '[^0-9]', '', 'g'), 6)) or q.fields ? 'more') loop
     if not ((em <> '' and x.em = em) or (ph <> '' and x.ph = ph)) then continue; end if;
     if nm <> '' and x.nm <> '' then
       if public.norm_name(x.nm) = nm or public.person_short_same(x.nm, raw) then return 'yes'; end if;
@@ -380,12 +424,12 @@ begin
   -- he has said before that somebody of this name with that email or number is not the marked one
   if ae and exists (select 1 from public.lockedon_records q where q.kind = 'mark' and q.lockedon_id = 'not:' || ke and public.lockedon_fits(q.fields->'nm', fit)) then ae := false; end if;
   if ap and exists (select 1 from public.lockedon_records q where q.kind = 'mark' and q.lockedon_id = 'not:' || kh and public.lockedon_fits(q.fields->'nm', fit)) then ap := false; end if;
-  return case when ae or ap or an then 'ask' end;
+  return case when ae or ap or an or nu = 'ask' then 'ask' end;
 end $$;
--- what he is asked about when a row's email or phone is a marked one's, or only its name is, as codes
+-- what he is asked about when an email or phone of a row's is a marked one's, or only its name is, as codes
 create function public.lockedon_asked(r jsonb) returns text[] language sql stable set search_path = public as $$
-  select array_remove(array[case when em = '' and ph = '' then public.lockedon_name_way(public.lockedon_text(r, 'name', 200)) end, 'email:' || public.lockedon_code(nullif(em, '')), 'phone:' || public.lockedon_code(nullif(ph, ''))], null)
-    from (select public.lockedon_reach('email', public.lockedon_text(r, 'email', 200)) em, public.lockedon_reach('mobile', public.lockedon_text(r, 'phone', 40)) ph) q
+  select case when z.a = '{}' then array[public.lockedon_name_way(public.lockedon_text(r, 'name', 200))] else z.a end
+    from (select array(select 'email:' || public.lockedon_code(v) from unnest(public.lockedon_all(r, 'email')) v) || array(select 'phone:' || public.lockedon_code(v) from unnest(public.lockedon_all(r, 'phone')) v) a) z
 $$;
 -- a row he has said is somebody here. Two people in one name are not both that person, and a row with no name says nothing of whose it is, so either is read
 -- with their own name: a mark for somebody else is not theirs, and one that came with no name may be anybody's (two), so it is asked about. With no name on
@@ -401,12 +445,17 @@ create function public.lockedon_flag_row(r jsonb) returns text language sql stab
     else public.lockedon_flag(public.lockedon_said(r, (select c.id from public.crm_contacts c where c.id::text = r->'choices'->>'person'))) end
 $$;
 create function public.lockedon_flagged(r jsonb) returns boolean language sql stable set search_path = public as $$ select coalesce(public.lockedon_flag(r) = 'yes', false) $$;
+-- what the mark on a person's own LockedOn number, if there is one, says of them (lockedon_number)
+create function public.lockedon_own_number(p_contact uuid) returns text language sql stable set search_path = public as $$
+  select public.lockedon_number(jsonb_build_object('client_id', c.lockedon_client_id, 'for', c.id, 'name', coalesce(nullif(c.display_name, ''), nullif(c.legal_name, ''), c.preferred_name))) from public.crm_contacts c where c.id = p_contact and c.lockedon_client_id is not null
+$$;
 -- and what comes of saying a row is somebody here: 'yes' marks them, 'ask' asks him whether they are the marked one, or null. The page says it before he
 -- taps, and lockedon_person_fill does it. (Somebody he has said is not the marked one of just their name is not asked about for the name again. That is
 -- kept by who they are, not by the name: another person of that name is still asked about)
 create function public.lockedon_would(r jsonb, p_contact uuid) returns text language sql stable set search_path = public as $$
-  select case when public.lockedon_marked(r, 'dnc') or q.fl = 'yes' or public.lockedon_flagged(jsonb_build_object('client_id', (select c.lockedon_client_id from public.crm_contacts c where c.id = p_contact), 'for', p_contact)) then 'yes'
-    when q.fl = 'ask' and not exists (select 1 from unnest(public.lockedon_asked(r)) w where not exists (select 1 from public.lockedon_records k where k.kind = 'mark' and k.lockedon_id = 'not:' || w and k.fields->'who' ? p_contact::text)) then null else q.fl end from (select public.lockedon_flag(public.lockedon_said(r, p_contact)) fl) q
+  select case when public.lockedon_marked(r, 'dnc') or 'yes' in (q.fl, q.own) then 'yes'
+    when q.own = 'ask' or (q.fl = 'ask' and (public.lockedon_number(public.lockedon_said(r, p_contact)) = 'ask' or exists (select 1 from unnest(public.lockedon_asked(r)) w where not exists (select 1 from public.lockedon_records k where k.kind = 'mark' and k.lockedon_id = 'not:' || w and k.fields->'who' ? p_contact::text)))) then 'ask' end
+    from (select public.lockedon_flag(public.lockedon_said(r, p_contact)) fl, public.lockedon_own_number(p_contact) own) q
 $$;
 -- the stage chosen for a status word last time Tim chose one
 create function public.lockedon_word_stage(p_status text) returns text language sql stable set search_path = public as $$
@@ -414,6 +463,11 @@ create function public.lockedon_word_stage(p_status text) returns text language 
 $$;
 create function public.lockedon_name(p_contact uuid) returns text language sql stable set search_path = public as $$
   select coalesce(nullif(c.display_name, ''), c.legal_name, c.preferred_name, 'Name not known') from public.crm_contacts c where c.id = p_contact
+$$;
+
+-- the names of some of the people here, or null for none
+create function public.lockedon_named(p_ids jsonb) returns jsonb language sql stable set search_path = public as $$
+  select jsonb_agg(public.lockedon_name(i::uuid) order by o) from jsonb_array_elements_text(coalesce(p_ids, '[]'::jsonb)) with ordinality z(i, o)
 $$;
 
 -- every home on record, by its key and by its number and street: {"k": {key: [ids]}, "s": {number street: [ids]}}
@@ -429,7 +483,7 @@ $$;
 --   check: anything less: a name on its own, an email or number shared or under another name, two people in one name, an archived record.
 create function public.lockedon_person_is(r jsonb, p_lead uuid) returns jsonb language plpgsql stable set search_path = public as $$
 declare nm text := public.lockedon_text(r, 'name', 200); em text := public.lockedon_reach('email', public.lockedon_text(r, 'email', 200)); ph text := public.lockedon_reach('mobile', public.lockedon_text(r, 'phone', 40));
-  cl text := public.lockedon_text(r, 'client_id', 200); ch text := coalesce(r->'choices'->>'person', ''); e uuid[]; h uuid[]; f uuid[]; s uuid[]; one uuid; by_ text;
+  cl text := public.lockedon_text(r, 'client_id', 200); ch text := coalesce(r->'choices'->>'person', ''); e uuid[]; h uuid[]; f uuid[]; s uuid[]; one uuid; by_ text; ems text[] := array[em]; phs text[] := array[ph];
 begin
   if ch = 'none' then return '{"is":"none"}'; end if;
   if ch = 'new' then return case when nm = '' and em = '' and ph = '' then '{"is":"none"}' else '{"is":"new"}' end; end if;
@@ -450,10 +504,16 @@ begin
   if nm = '' and em = '' and ph = '' then return '{"is":"none"}'; end if;
   if public.person_joint(nm) then return jsonb_build_object('is', 'check', 'why', 'This looks like more than one person', 'options', '[]'::jsonb); end if;
   -- (always in the same order, the email's before the phone's, so the check list and Bring them in ask the same question and name the same person)
-  e := array(select c.id from public.crm_contacts c where em <> '' and c.archived_at is null and exists (select 1 from public.crm_contact_methods m where m.contact_id = c.id and m.kind = 'email' and m.value_norm = em) order by c.created_at, c.id);
-  h := array(select c.id from public.crm_contacts c where ph <> '' and c.archived_at is null and exists (select 1 from public.crm_contact_methods m where m.contact_id = c.id and m.kind in ('mobile', 'phone') and m.value_norm = ph) order by c.created_at, c.id);
+  -- (the email and number that go on the person first. When nobody here has either, a marked row's others are looked for too)
+  for i in 1 .. 2 loop
+    e := array(select c.id from public.crm_contacts c where c.archived_at is null and exists (select 1 from public.crm_contact_methods m where m.contact_id = c.id and m.kind = 'email' and m.value_norm <> '' and m.value_norm = any (ems)) order by c.created_at, c.id);
+    h := array(select c.id from public.crm_contacts c where c.archived_at is null and exists (select 1 from public.crm_contact_methods m where m.contact_id = c.id and m.kind in ('mobile', 'phone') and m.value_norm <> '' and m.value_norm = any (phs)) order by c.created_at, c.id);
+    exit when cardinality(e) + cardinality(h) > 0 or not r ? 'more' or not public.lockedon_marked(r, 'dnc');
+    ems := public.lockedon_all(r, 'email'); phs := public.lockedon_all(r, 'phone');
+  end loop;
   if cardinality(e) = 0 and cardinality(h) = 0 then
-    f := array(select c.id from public.crm_contacts c where c.archived_at is not null and c.id = any (public.lockedon_holders(em, ph)) order by exists (select 1 from public.crm_contact_methods m where em <> '' and m.contact_id = c.id and m.kind = 'email' and m.value_norm = em) desc, c.created_at, c.id);
+    f := array(select c.id from public.crm_contacts c where c.archived_at is not null and exists (select 1 from public.crm_contact_methods m where m.contact_id = c.id and m.value_norm <> '' and ((m.kind = 'email' and m.value_norm = any (ems)) or (m.kind in ('mobile', 'phone') and m.value_norm = any (phs)))) and not public.lockedon_away(c.id)
+      order by exists (select 1 from public.crm_contact_methods m where m.contact_id = c.id and m.kind = 'email' and m.value_norm <> '' and m.value_norm = any (ems)) desc, c.created_at, c.id);
     if cardinality(f) > 0 then return jsonb_build_object('is', 'check', 'why', 'You archived ' || public.lockedon_name(f[1]) || ', who has this email or number', 'options', to_jsonb(f)); end if;
   end if;
   -- a name that fits means a name on both sides: a record known only by its email or number is not a name that fits
@@ -540,7 +600,7 @@ begin
   -- (of two people in one name only the one it is: the other is not marked by this)
   -- (and a row with no mark of its own that he has said is them under another name: that name is not a marked one)
   if jsonb_array_length(f) = 0 or (not public.person_joint(public.lockedon_text(p_r, 'name', 200)) and (public.lockedon_marked(p_r, 'dnc') or public.lockedon_fits(public.lockedon_fit(array[public.lockedon_text(p_r, 'name', 200)]), f))) then f := f || public.lockedon_fit(array[public.lockedon_text(p_r, 'name', 200)]); end if;
-  for k in select q.k || public.lockedon_code(q.v) from (select 'email:' k, public.lockedon_reach('email', public.lockedon_text(p_r, 'email', 200)) v union select 'phone:', public.lockedon_reach('mobile', public.lockedon_text(p_r, 'phone', 40))
+  for k in select q.k || public.lockedon_code(q.v) from (select 'email:' k, unnest(public.lockedon_all(p_r, 'email')) v union select 'phone:', unnest(public.lockedon_all(p_r, 'phone'))
       union select case when m.kind = 'email' then 'email:' else 'phone:' end, public.lockedon_reach(case when m.kind = 'email' then 'email' else 'mobile' end, m.value) from public.crm_contact_methods m where m.contact_id = p_contact and m.kind in ('email', 'mobile', 'phone')) q where q.v <> '' order by 1 loop
     insert into public.lockedon_records as q (kind, lockedon_id, fields, said_at, state, contact_id, came) values ('client', k, public.lockedon_nm('{"dnc":true}', f, mk), 'epoch', 'matched', p_contact, 'file')
     on conflict (kind, lockedon_id) do update set fields = public.lockedon_nm(q.fields, f, mk), contact_id = coalesce(q.contact_id, p_contact) where q.contact_id is null or q.fields <> public.lockedon_nm(q.fields, f, mk);
@@ -549,7 +609,7 @@ end $$;
 -- close every way to reach someone still open, and say no to emails, keeping what is needed to put just that back (lockedon_open). p_ways null: a mark.
 -- Else only until he says whether they are the marked one, and what he is asked about. True when it was new to them
 create function public.lockedon_close(p_contact uuid, p_ways text[]) returns boolean language plpgsql security definer set search_path = public as $$
-declare c public.crm_contacts; g public.lockedon_records; ask boolean := p_ways is not null; b jsonb; a jsonb; shut jsonb; ch uuid; same boolean; nm boolean := not exists (select 1 from unnest(p_ways) w where w not like 'name:%');
+declare c public.crm_contacts; g public.lockedon_records; ask boolean := p_ways is not null; b jsonb; a jsonb; shut jsonb; ch uuid; same boolean; nm boolean := not exists (select 1 from unnest(p_ways) w where w not like 'name:%'); nu boolean := not exists (select 1 from unnest(p_ways) w where w not like 'number:%');
 begin
   g := public.lockedon_on(p_contact);
   if ask and g.state = 'matched' then ask := false; end if;   -- (marked already: there is nothing to ask)
@@ -567,10 +627,10 @@ begin
   with u as (update public.crm_contact_methods set opted_out_at = now() where contact_id = p_contact and opted_out_at is null returning id) select coalesce(jsonb_agg(jsonb_build_object('id', u.id, 'at', now())), '[]'::jsonb) into shut from u;
   a := public.contact_change_state(p_contact, 'consent', null);
   if a is distinct from b and not public.lockedon_just_made(p_contact) then
-    ch := public.contact_change_put(p_contact, 'consent', null, case when ask then 'LockedOn has a do-not-contact mark with their ' || case when nm then 'name' else 'email or number' end || ': off until you say if it is them' else 'LockedOn says do not contact' end, b, a); end if;
+    ch := public.contact_change_put(p_contact, 'consent', null, case when ask then 'LockedOn has a do-not-contact mark with their ' || case when nm then 'name' when nu then 'LockedOn number' else 'email or number' end || ': off until you say if it is them' else 'LockedOn says do not contact' end, b, a); end if;
   insert into public.lockedon_records as q (kind, lockedon_id, fields, said_at, state, reason, asks, contact_id, came)
   values ('mark', p_contact::text, jsonb_strip_nulls(jsonb_build_object('closed', shut, 'was', c.status, 'change', case when c.marketing_consent <> 'opted_out' then ch end, 'ways', case when ask then to_jsonb(p_ways) end)), now(), case when ask then 'check' else 'matched' end,
-      case when ask and nm then 'LockedOn says do not contact for someone of this name, and gave only the name' when ask then 'LockedOn says do not contact for someone with the same email or phone number, under another name' else '' end, case when ask then '[{"ask":"marked"}]'::jsonb else '[]'::jsonb end, p_contact, 'file')
+      case when ask and nm then 'LockedOn says do not contact for someone of this name, and gave only the name' when ask and nu then 'LockedOn says do not contact for someone with the same LockedOn number, under another name' when ask then 'LockedOn says do not contact for someone with the same email or phone number, under another name' else '' end, case when ask then '[{"ask":"marked"}]'::jsonb else '[]'::jsonb end, p_contact, 'file')
   on conflict (kind, lockedon_id) do update set state = excluded.state, reason = excluded.reason, asks = excluded.asks, contact_id = excluded.contact_id, said_at = excluded.said_at,
     fields = jsonb_strip_nulls(jsonb_build_object('closed', case when q.state = 'out' then '[]'::jsonb else coalesce(q.fields->'closed', '[]'::jsonb) end || shut, 'was', case when q.state = 'out' then excluded.fields->'was' else q.fields->'was' end,
       'change', coalesce(excluded.fields->'change', case when q.state <> 'out' then q.fields->'change' end), 'by', q.fields->'by', 'ways', case when ask then (select jsonb_agg(distinct w) from jsonb_array_elements(coalesce(q.fields->'ways', '[]'::jsonb) || to_jsonb(p_ways)) w) end));
@@ -581,6 +641,8 @@ create function public.lockedon_no_contact(p_contact uuid, p_client text, p_r js
 declare new_ boolean;
 begin
   perform public.lockedon_mark_hold(p_client, null, null, p_contact, null);
+  -- (in their own name, so it is still known whose it was once they have gone)
+  if p_client <> '' and public.lockedon_fits(public.lockedon_fit(array[public.lockedon_text(p_r, 'name', 200)]), public.lockedon_fit_of(p_contact)) then update public.lockedon_records set fields = fields || public.lockedon_gave(fields, p_r) where kind = 'client' and lockedon_id = p_client; end if;
   perform public.lockedon_mark_ways(p_contact, p_r);
   new_ := public.lockedon_close(p_contact, null);
   -- (what said it: taken off, none of those says it again, though somebody else may have them too)
@@ -590,7 +652,9 @@ begin
 end $$;
 -- someone who only shares a marked person's email or phone number: nothing goes to them until Tim says whether they are the marked one (To check)
 create function public.lockedon_ask(p_contact uuid, r jsonb) returns boolean language sql security definer set search_path = public as $$
-  select public.lockedon_close(p_contact, public.lockedon_asked(r))
+  select public.lockedon_close(p_contact, case when z.n = '{}' then public.lockedon_asked(r) when public.lockedon_flag(public.lockedon_said(r, p_contact) - 'client_id') is distinct from 'ask' then z.n else public.lockedon_asked(r) || z.n end)
+    from (select array(select 'number:' || public.lockedon_text(r, 'client_id', 200) where public.lockedon_number(public.lockedon_said(r, p_contact)) = 'ask'
+      union select 'number:' || c.lockedon_client_id from public.crm_contacts c where c.id = p_contact and public.lockedon_own_number(c.id) = 'ask') n) z
 $$;
 -- take it off again: just what it closed opens, their status and their answer to emails go back to what they were, and what he has answered since stays.
 -- A no to emails they gave themselves, before it or after it, stays, and so does an address they had closed: neither is the mark's. Answers how many ways opened
@@ -624,6 +688,33 @@ begin
 end $$;
 create trigger lockedon_wins before update on public.crm_contacts for each row when (old.marketing_consent = 'opted_out' and new.marketing_consent is distinct from 'opted_out') execute function public.lockedon_wins();
 create trigger lockedon_wins before update on public.crm_contact_methods for each row when (old.opted_out_at is not null and new.opted_out_at is null) execute function public.lockedon_wins();
+-- somebody marked, and archived, that he brings back is still marked
+create function public.lockedon_back() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if (public.lockedon_on(new.id)).state = 'matched' then new.status := 'do_not_contact'; end if;
+  return new;
+end $$;
+create trigger lockedon_back before update on public.crm_contacts for each row when (old.archived_at is not null and new.archived_at is null) execute function public.lockedon_back();
+-- an email or number Tim puts on somebody himself: typed on Leads or on their page, or put back by Undo. On somebody marked, or being asked about, it is
+-- closed like the rest of theirs, and opens with them when he takes the mark off. When it is one a mark is held by, in their name (lockedon_would says yes),
+-- the mark goes on them, and the page says so (agent_lockedon_mark). Never what LockedOn itself fills, which looks for itself, or a property file's own copy.
+-- It never waits for an import under way: whoever is added at that moment is looked at by the next one
+create function public.lockedon_added() returns trigger language plpgsql security definer set search_path = public as $$
+declare g public.lockedon_records; at_ timestamptz;
+begin
+  if new.opted_out_at is not null or not public.is_agent() or (tg_op = 'UPDATE' and new.value_norm = old.value_norm) then return null; end if;
+  g := public.lockedon_on(new.contact_id);
+  if g.state in ('matched', 'check') then
+    at_ := coalesce((select max(z.at) from jsonb_to_recordset(g.fields->'closed') z(id uuid, at timestamptz) where z.id = new.id), now());
+    update public.crm_contact_methods set opted_out_at = at_ where id = new.id;
+    update public.lockedon_records q set fields = q.fields || jsonb_build_object('closed', (select coalesce(jsonb_agg(z), '[]'::jsonb) from jsonb_array_elements(coalesce(q.fields->'closed', '[]'::jsonb)) z where z->>'id' <> new.id::text) || jsonb_build_object('id', new.id, 'at', at_)) where q.id = g.id;
+  elsif new.kind in ('email', 'mobile', 'phone') and (tg_op = 'UPDATE' or new.source = 'lead') and new.found_where is distinct from 'LockedOn' and pg_try_advisory_xact_lock(hashtext('lockedon')) then
+    if public.lockedon_would(jsonb_build_object('name', (select coalesce(nullif(c.display_name, ''), nullif(c.legal_name, ''), c.preferred_name) from public.crm_contacts c where c.id = new.contact_id), case when new.kind = 'email' then 'email' else 'phone' end, new.value), new.contact_id) = 'yes' then
+      perform public.lockedon_no_contact(new.contact_id, null); end if;
+  end if;
+  return null;
+end $$;
+create trigger lockedon_added after insert or update of value on public.crm_contact_methods for each row execute function public.lockedon_added();
 -- this person is not the marked one: he has said so, and is not asked again. An email or number (codes) is kept with their names, as codes; a mark that is
 -- nothing but a name, or anything when they have no name, with who they are
 create function public.lockedon_not_them(p_ways text[], p_contact uuid) returns void language plpgsql security definer set search_path = public as $$
@@ -704,7 +795,7 @@ end $$;
 create function public.lockedon_who(r jsonb, p_options jsonb) returns table (id uuid, likely boolean) language sql stable set search_path = public as $$
   with n as materialized (select public.lockedon_names(public.lockedon_text(r, 'name', 200)) ns, public.lockedon_text(r, 'name', 200) nm, public.person_joint(public.lockedon_text(r, 'name', 200)) or (public.lockedon_nameless(r) and public.lockedon_text(r, 'name', 200) <> '') two),
   a as materialized (select distinct q.id from public.lockedon_alike((select array[n.nm] from n)) q),
-  k as materialized (select o::uuid id from jsonb_array_elements_text(coalesce(p_options, '[]'::jsonb)) o union select h from unnest((select public.lockedon_holders(public.lockedon_text(r, 'email', 200), public.lockedon_text(r, 'phone', 40)))::uuid[]) h
+  k as materialized (select o::uuid id from jsonb_array_elements_text(coalesce(p_options, '[]'::jsonb)) o union select h from unnest((select public.lockedon_holding(r))::uuid[]) h
     union select a.id from a where (select n.two from n))
   select c.id, n.nm <> '' and (exists (select 1 from a where a.id = c.id) or exists (select 1 from unnest(n.ns) x where public.person_name_fits(c.id, x, true)))
     from k join public.crm_contacts c on c.id = k.id cross join n where c.archived_at is null or c.archived_by is not null
@@ -719,6 +810,7 @@ begin
   if public.lockedon_number_moved(rec, r) then select * into rec from public.lockedon_records where id = rec.id for update; end if;
   -- (and a marked row that waits keeps the email and phone it had, when this one leaves them out; another in their place is held as well)
   if rec.state = 'check' and rec.fields->>'dnc' = 'true' then
+    r := public.lockedon_with(r, rec.fields);
     perform public.lockedon_mark_hold(null, array[case when public.lockedon_text(r, 'email', 200) <> '' and public.lockedon_reach('email', rec.fields->>'email') <> public.lockedon_reach('email', r->>'email') then rec.fields->>'email' end],
       array[case when public.lockedon_text(r, 'phone', 40) <> '' and public.lockedon_reach('mobile', rec.fields->>'phone') <> public.lockedon_reach('mobile', r->>'phone') then rec.fields->>'phone' end], null, public.lockedon_fit(array[public.lockedon_text(rec.fields, 'name', 200)]), p_lid);
     r := r || (select coalesce(jsonb_object_agg(z.key, z.value), '{}'::jsonb) from jsonb_each(rec.fields) z where z.key in ('name', 'email', 'phone') and public.lockedon_text(r, z.key, 200) = '');
@@ -734,14 +826,14 @@ begin
   i := case who->>'is' when 'known' then 'known' when 'check' then 'check' else 'out' end;
   insert into public.lockedon_records as q (kind, lockedon_id, fields, said_at, state, reason, asks, contact_id, came, digest)
   values ('client', p_lid, case when i = 'check' then jsonb_strip_nulls(jsonb_build_object('name', nullif(public.lockedon_text(r, 'name', 200), ''), 'email', nullif(public.lockedon_text(r, 'email', 200), ''), 'phone', nullif(public.lockedon_text(r, 'phone', 40), ''),
-        'client_id', nullif(public.lockedon_text(r, 'client_id', 200), ''))) when rec.fields->>'left' = 'true' and i = 'out' then jsonb_strip_nulls(jsonb_build_object('left', true, 'by', rec.fields->'by', 'nm', rec.fields->'nm', 'any', rec.fields->'any'))
+        'client_id', nullif(public.lockedon_text(r, 'client_id', 200), ''))) || public.lockedon_more(r) when rec.fields->>'left' = 'true' and i = 'out' then jsonb_strip_nulls(jsonb_build_object('left', true, 'by', rec.fields->'by', 'nm', rec.fields->'nm', 'any', rec.fields->'any'))
         -- (a mark he left out on this number is still known by what it came with, whoever has the number now)
         when i = 'known' and dnc and rec.fields ? 'by' then jsonb_strip_nulls(jsonb_build_object('by', rec.fields->'by', 'nm', rec.fields->'nm', 'any', rec.fields->'any')) else '{}'::jsonb end || case when dnc then '{"dnc":true}'::jsonb || case when p_lid like 'mark:%' then '{}'::jsonb else public.lockedon_gave(rec.fields, r) end else '{}'::jsonb end,
       p_said, case i when 'known' then 'matched' else i end, left(case i when 'known' then '' when 'check' then case when dnc then 'LockedOn says do not contact. ' else '' end || (who->>'why') else 'Not in the portal' end, 400),
       case when i = 'check' then jsonb_build_array(jsonb_build_object('ask', 'person', 'options', coalesce(who->'options', '[]'::jsonb))) else '[]'::jsonb end, case when i = 'known' then (who->>'id')::uuid end, p_came,
       case when i = 'out' then '' else de || case when dnc then '!' else '' end end)
   on conflict (kind, lockedon_id) do update set fields = excluded.fields, said_at = greatest(q.said_at, excluded.said_at), state = excluded.state, reason = excluded.reason, asks = excluded.asks, contact_id = case when excluded.state = 'out' then null else coalesce(excluded.contact_id, q.contact_id) end, digest = excluded.digest;
-  if i = 'out' and dnc then perform public.lockedon_mark_hold(null, array[public.lockedon_text(r, 'email', 200)], array[public.lockedon_text(r, 'phone', 40)], null, public.lockedon_fit(array[public.lockedon_text(r, 'name', 200)]), p_lid); end if;
+  if i = 'out' and dnc then perform public.lockedon_mark_hold(null, public.lockedon_all(r, 'email'), public.lockedon_all(r, 'phone'), null, public.lockedon_fit(array[public.lockedon_text(r, 'name', 200)]), p_lid); end if;
   return i;
 end $$;
 -- the row a mark waits in when its person is not certain: their LockedOn number, or their details as a code when LockedOn gave none
@@ -754,6 +846,23 @@ $$;
 create function public.lockedon_off_them(r jsonb, p_contact uuid) returns boolean language sql stable set search_path = public as $$
   select not public.lockedon_marked(r, 'dnc') and public.lockedon_would(r, p_contact) is null and coalesce(public.lockedon_flag(public.lockedon_said(r, p_contact) - 'for') = 'yes', false)
 $$;
+-- the others a marked row reaches, by any email or number it gives (p_contact: who the mark has gone on). One whose name fits is marked too: as far as anybody can
+-- tell they are the same person, on record twice, and that is the safe side. One of another name is asked about, when the row itself says do not contact
+-- and nobody the mark is on has that email or number too (two people at one home often share one). Not one he has taken it off by that email or
+-- number, or said it is not. {on: [who was marked], asks: [who is asked about]}
+create function public.lockedon_mark_others(r jsonb, p_contact uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare nm text := public.lockedon_text(r, 'name', 200); x record; on_ uuid[] := array[p_contact]; as_ uuid[] := '{}'; ks text[];
+begin
+  if nm = '' or public.person_joint(nm) then return jsonb_build_object('on', on_, 'asks', as_); end if;
+  for x in select c.id, c.archived_at is null here, jsonb_array_length(public.lockedon_fit_of(c.id)) > 0 and public.person_name_fits(c.id, nm, true) fits from public.crm_contacts c where c.id = any (public.lockedon_holding(r)) and c.id <> p_contact order by 3 desc, c.created_at, c.id loop
+    ks := array(select k from unnest(public.lockedon_asked(r)) k where k = any (public.lockedon_keys(x.id)) and not public.lockedon_not_for(k, jsonb_build_object('for', x.id))
+      and (x.fits or (not exists (select 1 from unnest(on_) o where k = any (public.lockedon_keys(o))) and not exists (select 1 from public.lockedon_records q where q.kind = 'mark' and q.lockedon_id = 'not:' || k and public.lockedon_fits(q.fields->'nm', public.lockedon_fit_of(x.id))))));
+    if cardinality(ks) = 0 then continue; end if;
+    if x.fits then perform public.lockedon_no_contact(x.id, null, r); on_ := on_ || x.id;
+    elsif x.here and public.lockedon_marked(r, 'dnc') and not public.lockedon_marked_by(x.id) then perform public.lockedon_close(x.id, ks); as_ := as_ || x.id; end if;
+  end loop;
+  return jsonb_build_object('on', on_, 'asks', as_);
+end $$;
 create function public.lockedon_mark(r jsonb, p_lead uuid) returns jsonb language plpgsql security definer set search_path = public as $$
 declare who jsonb := public.lockedon_person_is(case when r->'choices'->>'person' = 'none' then r - 'choices' else r end, p_lead); cl text := public.lockedon_text(r, 'client_id', 200); cid uuid;
 begin
@@ -761,11 +870,13 @@ begin
   -- (under another name than theirs it is only their mark when the number holds one, or when this row says it of an email or phone they have: a number LockedOn
   -- gives to somebody else now marks nobody by itself)
   else select x.contact_id into cid from public.lockedon_records x where x.kind = 'client' and x.lockedon_id = cl and x.state = 'matched' and cl <> ''
-    and (x.fields->>'dnc' = 'true' or (public.lockedon_marked(r, 'dnc') and public.lockedon_asked(r) && public.lockedon_keys(x.contact_id))
+    and ((public.lockedon_marked(r, 'dnc') and (x.fields->>'dnc' = 'true' or public.lockedon_asked(r) && public.lockedon_keys(x.contact_id)))
       or coalesce(public.lockedon_fits(public.lockedon_fit(array[public.lockedon_text(r, 'name', 200)]), public.lockedon_fit_of(x.contact_id)), true)); end if;
   if cid is null then return who; end if;
   if public.lockedon_off_them(r, cid) then return who || '{"off":true}'; end if;
   perform public.lockedon_no_contact(cid, cl, r);
+  -- (known by what the row says, not by an answer of his: then he has said who it is, and nobody else is)
+  if who->>'is' = 'known' and who->>'by' <> 'tim' then who := who || public.lockedon_mark_others(r, cid); end if;
   return who || '{"carried":true}';
 end $$;
 -- a marked person waits on a LockedOn number (x), and it is somebody of another name now: the mark goes by their email or phone, and leaves the number,
@@ -776,12 +887,14 @@ begin
   if x.kind is distinct from 'client' or x.state <> 'check' or x.fields->>'dnc' is distinct from 'true' or public.lockedon_nameless(ob) or x.lockedon_id like 'mark:%'
     or coalesce(public.lockedon_fits(w, public.lockedon_fit(array[public.lockedon_text(r, 'name', 200)])), true) then return false; end if;
   rest := public.lockedon_gave_rest(x.fields, w, true);
-  update public.lockedon_records set fields = case when rest is null then fields - array['dnc', 'gave'] else fields || jsonb_build_object('gave', rest) end, digest = '' where id = x.id;
+  update public.lockedon_records set fields = case when rest is null then '{}'::jsonb else jsonb_build_object('dnc', true, 'gave', rest) end, state = 'out', reason = 'Not in the portal', asks = '[]'::jsonb, digest = '' where id = x.id;
   perform public.lockedon_mark_put(ob, public.lockedon_mark(ob, null), x.said_at, x.came, 'ask');
   return true;
 end $$;
 create function public.lockedon_mark_done(r jsonb, p_contact uuid) returns void language sql security definer set search_path = public as $$
   update public.lockedon_records set state = 'matched', reason = '', asks = '[]'::jsonb, fields = '{"dnc":true}'::jsonb || public.lockedon_gave(fields, r), contact_id = p_contact where kind = 'client' and lockedon_id = public.lockedon_mark_key(r) and state = 'check' and fields->>'dnc' = 'true'
+    -- (only a question about them: one that waits on this number under another name is still somebody else's)
+    and coalesce(public.lockedon_fits(public.lockedon_fit(array[public.lockedon_text(fields, 'name', 200)]), public.lockedon_fit(array[public.lockedon_text(r, 'name', 200)])), true)
 $$;
 -- what is kept of a mark he leaves out: what it is known again by, and whose name it was, all as codes
 create function public.lockedon_left(r jsonb) returns jsonb language sql stable set search_path = public as $$
@@ -791,7 +904,7 @@ $$;
 -- a question of its own in To check ('ask'); when Tim has been told the mark goes with his answer, left out with its row ('left'); or, from the
 -- feed, where nobody is there to be told, held ('held'). The last two are known again only by just that name. Null when there is no name either
 create function public.lockedon_mark_own(r jsonb, p_said timestamptz, p_came text, p_how text) returns text language plpgsql security definer set search_path = public as $$
-declare x public.lockedon_records; k text := public.lockedon_mark_key(r); f jsonb := jsonb_strip_nulls(jsonb_build_object('name', nullif(public.lockedon_text(r, 'name', 200), ''), 'email', nullif(public.lockedon_text(r, 'email', 200), ''), 'phone', nullif(public.lockedon_text(r, 'phone', 40), ''), 'client_id', nullif(public.lockedon_text(r, 'client_id', 200), '')));
+declare x public.lockedon_records; k text := public.lockedon_mark_key(r); f jsonb := jsonb_strip_nulls(jsonb_build_object('name', nullif(public.lockedon_text(r, 'name', 200), ''), 'email', nullif(public.lockedon_text(r, 'email', 200), ''), 'phone', nullif(public.lockedon_text(r, 'phone', 40), ''), 'client_id', nullif(public.lockedon_text(r, 'client_id', 200), ''))) || public.lockedon_more(r);
 begin
   if f = '{}'::jsonb then return null; end if;
   select * into x from public.lockedon_records where kind = 'client' and lockedon_id = k for update;
@@ -823,7 +936,7 @@ begin
     return case i when 'check' then 'asks' when 'known' then 'carried' else 'kept' end;
   end if;
   if cl <> '' then perform public.lockedon_client_put(r, cl, true, '{"is":"none"}', p_said, p_came); return 'kept'; end if;
-  if public.lockedon_mark_hold(null, array[public.lockedon_text(r, 'email', 200)], array[public.lockedon_text(r, 'phone', 40)], null, public.lockedon_fit(array[public.lockedon_text(r, 'name', 200)]), public.lockedon_mark_key(r)) then return 'kept'; end if;
+  if public.lockedon_mark_hold(null, public.lockedon_all(r, 'email'), public.lockedon_all(r, 'phone'), null, public.lockedon_fit(array[public.lockedon_text(r, 'name', 200)]), public.lockedon_mark_key(r)) then return 'kept'; end if;
   return coalesce(case when p_else is not null or p_came = 'feed' then public.lockedon_mark_own(r, p_said, p_came, coalesce(p_else, 'held')) end, 'none');
 end $$;
 -- a waiting row's mark, found its place before that row goes or says something else. Null when it had none
@@ -861,16 +974,21 @@ create function public.lockedon_as_left(x public.lockedon_records) returns text 
 $$;
 
 -- ── 4. One row from LockedOn ─────────────────────────────────────────────────────────────────────────────────────────────────────────
--- r: {id, status, stage (Tim's choice for the word, or none), address, name, email, phone, dnc, client_id, appraisal_on, listed_on, choices}
+-- r: {id, status, stage (Tim's choice for the word, or none), address, name, email, phone, more (lockedon_all), dnc, client_id, appraisal_on, listed_on, choices}
 -- Works out what the row is and does it: here (already in the portal), new (a lead made), check (waits for Tim), out (left out).
 -- The check list and Bring them in are both this function; the check list's work is undone before it answers.
 -- A LockedOn id is only trusted for a home while the address with it is that home's: LockedOn's id and another address is a question for Tim.
 create function public.lockedon_property_put(r jsonb, p_said timestamptz, p_homes jsonb, p_came text, p_run uuid, p_settling boolean) returns jsonb language plpgsql security definer set search_path = public as $$
 <<b>> declare lid text := public.lockedon_text(r, 'id', 200); st text := public.lockedon_text(r, 'status', 100); ch jsonb := coalesce(r->'choices', '{}'::jsonb); ad text; k text; ks text; sg text; never_ boolean;
   rec public.lockedon_records; dg text; pid uuid; pr public.properties; l public.leads; gone boolean; n int; ex uuid[]; nr uuid[]; w jsonb; who jsonb; cid uuid; made jsonb := '{}'::jsonb; f jsonb; res text; why text := ''; asks jsonb := '[]'::jsonb;
-  own_ boolean := public.lockedon_marked(r, 'dnc'); fl text := public.lockedon_flag_row(r); dnc boolean; mk jsonb; mark_ text; else_ text; has_person boolean; keep boolean := false; ak text; hk text; clash boolean := false; was jsonb; hl text; dp text; same boolean; old_ uuid;
+  own_ boolean := public.lockedon_marked(r, 'dnc'); fl text; dnc boolean; mk jsonb; cr public.lockedon_records; mark_ text; else_ text; has_person boolean; keep boolean := false; ak text; hk text; clash boolean := false; was jsonb; hl text; dp text; same boolean; old_ uuid;
 begin
-  dnc := own_ or coalesce(fl = 'yes', false);
+  -- a marked person waits on the person's LockedOn number, and it is somebody of another name now: their mark goes with them first
+  if public.lockedon_text(r, 'client_id', 200) <> '' then
+    select * into cr from public.lockedon_records where kind = 'client' and lockedon_id = public.lockedon_text(r, 'client_id', 200) for update;
+    if cr.said_at <= p_said then perform public.lockedon_number_moved(cr, r); end if;
+  end if;
+  fl := public.lockedon_flag_row(r); dnc := own_ or coalesce(fl = 'yes', false);
   ad := public.lead_addr(public.lockedon_text(case when ch ? 'address' then ch else r end, 'address', 300));
   k := public.map_key(ad); ks := public.map_key_street(ad);
   never_ := public.lockedon_never(st) or public.lockedon_never(r->>'sub_status');
@@ -889,7 +1007,7 @@ begin
   was := case when rec.state = 'check' then jsonb_build_object('id', rec.id, 'state', 'check') when rec.id is not null then to_jsonb(rec) - case when rec.state = 'out' then '-' else 'reason' end end;
   -- what was said of the home, and of the person: theirs is kept only for someone in the portal, or while the row waits
   has_person := public.lockedon_text(r, 'name', 200) <> '' or public.lockedon_text(r, 'email', 200) <> '' or public.lockedon_text(r, 'phone', 40) <> '' or public.lockedon_text(r, 'client_id', 200) <> '';
-  dg := md5(concat_ws('|', lower(st), never_, sg, ad, own_, has_person)); dp := dg || ':' || public.lockedon_code(public.lockedon_details(r) || public.lockedon_text(r, 'client_id', 200));
+  dg := md5(concat_ws('|', lower(st), never_, sg, ad, own_, has_person)); dp := dg || ':' || public.lockedon_code(public.lockedon_details(r) || public.lockedon_text(r, 'client_id', 200) || coalesce(nullif(public.lockedon_more(r)::text, '{}'), ''));
   -- the address as LockedOn sent it, as a code: what Tim's answer about it is remembered by
   ak := coalesce(case when p_settling then r->>'ak' end, case when ad <> '' then public.lockedon_code(coalesce(k, lower(ad))) end);
   -- the home
@@ -927,19 +1045,19 @@ begin
     if rec.said_at > p_said or same then
       -- (a row that waits and says just this holds the mark itself. Tim may have taken it off this very row since, so it is put back on it)
       if dnc and mark_ is null then
-        if rec.state = 'check' and (same or (rec.fields->>'dnc' = 'true' and public.lockedon_details(rec.fields) = public.lockedon_details(r) and public.lockedon_text(r, 'client_id', 200) in ('', public.lockedon_text(rec.fields, 'client_id', 200)))) then mark_ := 'waits'; update public.lockedon_records set fields = fields || '{"dnc":true}' where id = rec.id and fields->>'dnc' is distinct from 'true';
+        if rec.state = 'check' and (same or (rec.fields->>'dnc' = 'true' and public.lockedon_details(rec.fields) = public.lockedon_details(r) and public.lockedon_text(r, 'client_id', 200) in ('', public.lockedon_text(rec.fields, 'client_id', 200)) and public.lockedon_asked(rec.fields) @> public.lockedon_asked(r))) then mark_ := 'waits'; update public.lockedon_records set fields = fields || '{"dnc":true}' where id = rec.id and fields->>'dnc' is distinct from 'true';
         else mark_ := public.lockedon_mark_put(r, mk, p_said, p_came); end if;
       end if;
-      if rec.said_at > p_said then return jsonb_strip_nulls(jsonb_build_object('is', 'here', 'why', 'LockedOn has said something newer', 'record', rec.id, 'old', true, 'dnc', mark_)); end if;
+      if rec.said_at > p_said then return jsonb_strip_nulls(jsonb_build_object('is', 'here', 'why', 'LockedOn has said something newer', 'record', rec.id, 'old', true, 'dnc', mark_, 'marked', case when jsonb_array_length(mk->'on') > 1 then public.lockedon_named(mk->'on') end, 'asking', public.lockedon_named(mk->'asks'))); end if;
       update public.lockedon_records set said_at = p_said where id = rec.id and said_at < p_said;
-      return jsonb_strip_nulls(jsonb_build_object('is', case rec.state when 'check' then 'check' when 'out' then 'out' else 'here' end, 'why', case when rec.state = 'check' then rec.reason else 'Nothing new' end, 'record', rec.id, 'asks', rec.asks, 'same', true, 'dnc', mark_));
+      return jsonb_strip_nulls(jsonb_build_object('is', case rec.state when 'check' then 'check' when 'out' then 'out' else 'here' end, 'why', case when rec.state = 'check' then rec.reason else 'Nothing new' end, 'record', rec.id, 'asks', rec.asks, 'same', true, 'dnc', mark_, 'marked', case when jsonb_array_length(mk->'on') > 1 then public.lockedon_named(mk->'on') end, 'asking', public.lockedon_named(mk->'asks')));
     end if;
     -- a marked person waiting in this row. While the message still says just them (or their name, when that is all there was) the row stays
     -- marked, whatever it says of a mark; when it names someone else, their mark finds its own place
     if rec.state = 'check' and rec.fields->>'dnc' = 'true' then
       if (public.lockedon_details(rec.fields) = public.lockedon_details(r) and public.lockedon_text(rec.fields, 'client_id', 200) in ('', public.lockedon_text(r, 'client_id', 200)))
          or (public.lockedon_nameless(rec.fields) and public.lockedon_text(r, 'name', 200) <> '' and public.norm_name(public.lockedon_text(rec.fields, 'name', 200)) = public.norm_name(public.lockedon_text(r, 'name', 200))) then
-        dnc := true; r := r || '{"dnc":true}'; else_ := 'ask';
+        dnc := true; r := public.lockedon_with(r, rec.fields) || '{"dnc":true}'; else_ := 'ask';
         -- (more is known of them now: it is still known by the name alone)
         if public.lockedon_nameless(rec.fields) and not public.lockedon_nameless(r) then perform public.lockedon_mark_own(rec.fields - 'choices', rec.said_at, rec.came, 'held'); end if;
         if mk is null then mk := public.lockedon_mark(r || jsonb_build_object('choices', ch), coalesce(l.id, old_)); mark_ := case when mk ? 'carried' then 'carried' end; end if;
@@ -1011,20 +1129,20 @@ begin
     end if;
   end if;
   if cid is not null and fl = 'ask' and not dnc and (public.lockedon_on(cid)).state = 'check' then
-    why := concat_ws('. ', nullif(why, ''), 'LockedOn says do not contact for someone ' || case when public.lockedon_reach('email', public.lockedon_text(r, 'email', 200)) = '' and public.lockedon_reach('mobile', public.lockedon_text(r, 'phone', 40)) = '' then 'of this name' else 'else with this email or number' end || ', so nothing goes to them until you say in To check if it is them'); end if;
+    why := concat_ws('. ', nullif(why, ''), 'LockedOn says do not contact for someone ' || case when public.lockedon_number(r) = 'ask' then 'else with this LockedOn number' when public.lockedon_nameless(r - 'client_id') then 'of this name' else 'else with this email or number' end || ', so nothing goes to them until you say in To check if it is them'); end if;
   if ch->>'person' = 'none' then keep := true; end if;   -- "Leave the person off", said once, holds for this home too
   -- a mark whose person is not certain: on the person made just now, in this row while it waits, or found its own place
   if dnc and mark_ is null then
     if cid is not null then perform public.lockedon_mark_done(r, cid); mark_ := 'carried'; elsif res = 'check' then mark_ := 'waits'; else mark_ := public.lockedon_mark_put(r, coalesce(mk, public.lockedon_mark(r, null)), p_said, p_came, else_); end if;
   end if;
   if mark_ is null and cid is not null and public.lockedon_marked_by(cid) then mark_ := 'carried'; end if;
-  if rec.id is null and res = 'out' and ad = '' and lid = hl then return jsonb_strip_nulls(jsonb_build_object('is', res, 'why', why, 'dnc', mark_)); end if;   -- no address and no number: nothing to know it by again
+  if rec.id is null and res = 'out' and ad = '' and lid = hl then return jsonb_strip_nulls(jsonb_build_object('is', res, 'why', why, 'dnc', mark_, 'marked', case when jsonb_array_length(mk->'on') > 1 then public.lockedon_named(mk->'on') end, 'asking', public.lockedon_named(mk->'asks'))); end if;   -- no address and no number: nothing to know it by again
 
   -- what is kept: the details only while the row waits for Tim, and its mark only when nobody has it yet (one on a person is theirs: Tim may take it off them)
   f := jsonb_strip_nulls(jsonb_build_object('appraisal_on', nullif(public.lockedon_text(r, 'appraisal_on', 10), ''), 'listed_on', nullif(public.lockedon_text(r, 'listed_on', 10), ''), 'keep', case when keep then true end,
       'ak', case when res = 'check' or (pid is not null and (ch ? 'address' or ch ? 'property')) then ak end));
   if res = 'check' then f := f || jsonb_strip_nulls(jsonb_build_object('address', nullif(ad, ''), 'name', nullif(public.lockedon_text(r, 'name', 200), ''), 'email', nullif(public.lockedon_text(r, 'email', 200), ''), 'phone', nullif(public.lockedon_text(r, 'phone', 40), ''),
-      'client_id', nullif(public.lockedon_text(r, 'client_id', 200), ''), 'dnc', case when dnc and mark_ is distinct from 'carried' then true end, 'stage', nullif(r->>'stage', ''), 'status', case when clash then nullif(st, '') end, 'choices', case when ch <> '{}'::jsonb then ch end)); end if;
+      'client_id', nullif(public.lockedon_text(r, 'client_id', 200), ''), 'dnc', case when dnc and mark_ is distinct from 'carried' then true end, 'stage', nullif(r->>'stage', ''), 'status', case when clash then nullif(st, '') end, 'choices', case when ch <> '{}'::jsonb then ch end)) || public.lockedon_more(r); end if;
   made := case when made ? 'filled' and made->'filled' = '{}'::jsonb then made - 'filled' else made end;
   if p_settling then dp := rec.digest; end if;
   if cid is null and res <> 'check' then dp := split_part(dp, ':', 1); end if;
@@ -1039,7 +1157,8 @@ begin
         digest = dp, run_id = case when p_settling or p_came = 'feed' then null else x.run_id end
      where x.id = rec.id returning * into rec;
   end if;
-  return jsonb_strip_nulls(jsonb_build_object('is', res, 'why', nullif(why, ''), 'asks', case when res = 'check' then asks end, 'record', rec.id, 'person', who->>'is', 'dnc', mark_, 'homes', case when made ? 'property' then jsonb_build_object('id', pid, 'k', k, 's', ks) end,
+  return jsonb_strip_nulls(jsonb_build_object('is', res, 'why', nullif(why, ''), 'asks', case when res = 'check' then asks end, 'record', rec.id, 'person', who->>'is', 'dnc', mark_, 'marked', case when jsonb_array_length(mk->'on') > 1 then public.lockedon_named(mk->'on') end, 'asking', public.lockedon_named(mk->'asks'), 'homes', case when made ? 'property' then jsonb_build_object('id', pid, 'k', k, 's', ks) end,
+    -- (marked: everyone the mark went on when it was more than one, and asking: whoever is closed until he says, by name.)
     -- for the run this is part of (lockedon_runs): what it made, and the row as it was, without a name, email or number
     'entry', jsonb_build_object('record', rec.id, 'made', made, 'home', pid, 'lead', l.id, 'person', cid, 'after', public.lockedon_as_left(rec), 'was', was)));
 end $$;
@@ -1072,7 +1191,7 @@ $$;
 -- own, kept: held by their LockedOn number, email or phone number, or none: nobody here, and only a name).
 -- One with only a name is looked at again once everybody in the part is here, and so are those of the parts before it, which the page sends again by
 -- name (marks), as nothing here keeps them: earlier in the answer says what became of each
--- p: {rows: [{n, id, status, address, name, email, phone, dnc, client_id, appraisal_on, listed_on}], words: {status in lower case: lead | appr | list | out}, said_at,
+-- p: {rows: [{n, id, status, address, name, email, phone, more, dnc, client_id, appraisal_on, listed_on}], words: {status in lower case: lead | appr | list | out}, said_at,
 -- marks: [names]}
 create function public.lockedon_run(p jsonb, p_run uuid) returns jsonb language plpgsql security definer set search_path = public as $$
 declare rows_ jsonb := p->'rows'; w jsonb := coalesce(p->'words', '{}'::jsonb); x jsonb; r jsonb; hs jsonb; res jsonb := '[]'::jsonb; cn jsonb := '{"here":0,"new":0,"check":0,"out":0}'; mk jsonb := '{"found":0,"carried":0,"waits":0,"asks":0,"kept":0,"none":0}'; es jsonb := '[]'::jsonb; said timestamptz; one text; s text; i int := 0; left_ jsonb := '[]'::jsonb; ea jsonb := '[]'::jsonb; ids uuid[]; his_ uuid[] := public.lockedon_his();
@@ -1091,7 +1210,7 @@ begin
   hs := public.lockedon_homes();   -- again: another session may have added one while this waited
   for x in select jsonb_array_elements(rows_) loop
     s := w->>lower(public.lockedon_text(x, 'status', 100));
-    x := (x - array['choices', 'stage', 'ak']) || jsonb_build_object('stage', s, 'dnc', public.lockedon_marked(x, 'dnc'));
+    x := (x - array['choices', 'stage', 'ak', 'more']) || public.lockedon_more(x) || jsonb_build_object('stage', s, 'dnc', public.lockedon_marked(x, 'dnc'));
     foreach one in array array['appraisal_on', 'listed_on'] loop
       if x ? one then begin perform (x->>one)::date; if x->>one !~ '^\d{4}-\d{2}-\d{2}$' then x := x - one; end if; exception when others then x := x - one; end; end if;
     end loop;
@@ -1119,7 +1238,7 @@ begin
            jsonb_agg(case when q.e->'made'->'filled' ? 'methods' then jsonb_set(q.e, '{made,filled,methods}', (select coalesce(jsonb_agg(public.lockedon_method_left(m) order by m.id), '[]'::jsonb) from public.crm_contact_methods m where q.e->'made'->'filled'->'methods' ? m.id::text)) else q.e end order by q.o)
       from jsonb_array_elements(es) with ordinality q(e, o);
   end if;
-  return jsonb_build_object('rows', res, 'counts', cn, 'marks', mk, 'earlier', ea, 'mark', md5(ea::text || (select string_agg(concat_ws(':', q->>'n', q->>'is', q->>'person', q->>'why', q->>'dnc'), '|' order by o) from jsonb_array_elements(res) with ordinality z(q, o))));
+  return jsonb_build_object('rows', res, 'counts', cn, 'marks', mk, 'earlier', ea, 'mark', md5(ea::text || (select string_agg(concat_ws(':', q->>'n', q->>'is', q->>'person', q->>'why', q->>'dnc', q->>'marked', q->>'asking'), '|' order by o) from jsonb_array_elements(res) with ordinality z(q, o))));
 end $$;
 -- the check list: the import itself, done and then undone, so what it says is what Bring them in will do. Nothing is kept.
 create function public.agent_lockedon_check(p jsonb) returns jsonb language plpgsql security definer set search_path = public set jit = off as $$
@@ -1280,7 +1399,7 @@ begin
   for x in select * from public.lockedon_records k where k.kind = 'client' and k.state = 'check' and not (k.fields->>'dnc' = 'true' and public.lockedon_nameless(k.fields)) and not exists (select 1 from public.lockedon_who(k.fields, k.asks->0->'options')) for update loop
     if x.fields->>'dnc' = 'true' then marks := marks || x.fields; end if;
     if x.lockedon_id like 'mark:%' then delete from public.lockedon_records where id = x.id;
-    else update public.lockedon_records set state = 'out', reason = 'Not in the portal', digest = '', asks = '[]'::jsonb, fields = fields - array['name', 'email', 'phone', 'client_id'] where id = x.id; end if;
+    else update public.lockedon_records set state = 'out', reason = 'Not in the portal', digest = '', asks = '[]'::jsonb, fields = fields - array['name', 'email', 'phone', 'more', 'client_id'] where id = x.id; end if;
   end loop;
   for b in select z from jsonb_array_elements(marks) z loop
     if public.lockedon_mark_put(b, public.lockedon_mark(b, null), rn.at, 'file') = 'none' then raise exception '% is marked do not contact, and LockedOn gave only their name. Taking this import out would lose the mark, so it stays', coalesce(nullif(b->>'name', ''), 'Someone'); end if;
@@ -1304,7 +1423,7 @@ begin
         'reason', case when x.reason ~ '^(Close to an address on record|LockedOn gave this same number to )' and not exists (select 1 from jsonb_array_elements(x.asks) a cross join lateral jsonb_array_elements_text(a->'options') i join public.properties p on p.id::text = i where a->>'ask' = 'property')
           then 'The home this was like is not here any more' else x.reason end, 'said_at', x.said_at, 'came', x.came, 'fields', x.fields - array['choices', 'ak', 'status', 'gave'], 'lead_id', x.lead_id, 'property_id', x.property_id,
         'asks', (select coalesce(jsonb_agg(a || jsonb_build_object('options', case a->>'ask'
-            when 'person' then (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'label', public.lockedon_name(c.id) || case when c.archived_at is null then '' else ' (archived)' end, 'likely', w.likely, 'dnc', public.lockedon_would(x.fields, c.id) = 'yes') order by w.likely desc, c.created_at, c.id), '[]'::jsonb)
+            when 'person' then (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'label', public.lockedon_name(c.id) || case when c.archived_at is null then '' else ' (archived)' end, 'likely', w.likely, 'dnc', public.lockedon_would(x.fields, c.id) = 'yes', 'on', public.lockedon_marked_by(c.id)) order by w.likely desc, c.created_at, c.id), '[]'::jsonb)
                 from public.lockedon_who(x.fields, a->'options') w join public.crm_contacts c on c.id = w.id where c.archived_at is null or x.fields->>'dnc' = 'true')
             when 'property' then (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'label', p.address) order by p.created_at, p.id), '[]'::jsonb) from public.properties p where a->'options' ? p.id::text)
             else '[]'::jsonb end) || case when a->>'ask' = 'person' then jsonb_build_object('new_dnc', coalesce(x.fields->>'dnc' = 'true', false) or public.lockedon_flagged(x.fields - 'choices')) else '{}'::jsonb end order by o), '[]'::jsonb) from jsonb_array_elements(x.asks) with ordinality z(a, o)),
@@ -1339,7 +1458,7 @@ begin
   -- everyone it was asked about whose name is not the marked one's, and who he does not say it is, is not asked about for it again
   if x.fields->>'dnc' = 'true' and jsonb_typeof(p) = 'object' and (p ? 'mark' or p ? 'out' or p ? 'seen' or p ? 'person') then
     for cid in select w.id from public.lockedon_who(x.fields, coalesce((select a->'options' from jsonb_array_elements(x.asks) a where a->>'ask' = 'person' limit 1), '[]'::jsonb)) w where not w.likely and not coalesce(p->'mark' ? w.id::text, false) and p->>'person' is distinct from w.id::text loop
-      perform public.lockedon_not_them(array_remove(array['email:' || public.lockedon_code(nullif(public.lockedon_reach('email', public.lockedon_text(x.fields, 'email', 200)), '')), 'phone:' || public.lockedon_code(nullif(public.lockedon_reach('mobile', public.lockedon_text(x.fields, 'phone', 40)), ''))], null), cid);
+      perform public.lockedon_not_them(array(select w_ from unnest(public.lockedon_asked(x.fields)) w_ where w_ not like 'name:%'), cid);
     end loop;
   end if;
   if coalesce(public.contact_bool(p, 'out'), false) or coalesce(public.contact_bool(p, 'seen'), false) then
@@ -1348,7 +1467,7 @@ begin
     if x.kind = 'property' then perform public.lockedon_mark_move(x, case when coalesce(public.contact_bool(p, 'gone'), false) then 'left' else 'ask' end); elsif dnc then perform public.lockedon_mark(x.fields, null); end if;
     -- (another address under a home's own id, left out: the row is still that home's)
     update public.lockedon_records set state = case when out_ and not (x.property_id is not null and x.asks @> '[{"ask":"property"}]') then 'out' else 'matched' end, reason = case when out_ then 'You left this out' else 'You have seen this' end, asks = '[]'::jsonb,
-      fields = case when x.kind = 'client' then case when dnc then public.lockedon_left(x.fields) || public.lockedon_gave(x.fields, x.fields - 'dnc') else '{"left":true}'::jsonb end else x.fields - array['name', 'email', 'phone', 'client_id', 'address', 'dnc', 'choices', 'stage', 'status', 'ak'] end, digest = split_part(case when x.kind = 'client' then '' else digest end, ':', 1), run_id = null where id = x.id and state = 'check';
+      fields = case when x.kind = 'client' then case when dnc then public.lockedon_left(x.fields) || public.lockedon_gave(x.fields, x.fields - 'dnc') else '{"left":true}'::jsonb end else x.fields - array['name', 'email', 'phone', 'more', 'client_id', 'address', 'dnc', 'choices', 'stage', 'status', 'ak'] end, digest = split_part(case when x.kind = 'client' then '' else digest end, ':', 1), run_id = null where id = x.id and state = 'check';
     return jsonb_build_object('is', case when coalesce(public.contact_bool(p, 'out'), false) then 'out' else 'here' end);
   end if;
   if p ? 'mark' then
@@ -1433,7 +1552,7 @@ create function public.lockedon_waiting(p_contact uuid) returns setof public.loc
     cross join lateral (select public.lockedon_keys(c.id) || array(select h.lockedon_id from public.lockedon_records h where h.kind = 'client' and h.lockedon_id ~ '^(email|phone):' and h.fields->>'dnc' = 'true' and (h.contact_id = c.id or h.fields->'m' ?| z.ns)) w offset 0) k
     join public.lockedon_records q on q.state = 'check' and q.fields->>'dnc' = 'true'
    where c.id = p_contact and (q.fields->'choices'->>'person' = c.id::text or public.lockedon_text(q.fields, 'client_id', 200) = any (z.ns) or (q.kind = 'client' and q.lockedon_id = any (z.ns))
-      or (('email:' || public.lockedon_code(nullif(public.lockedon_reach('email', public.lockedon_text(q.fields, 'email', 200)), '')) = any (k.w) or 'phone:' || public.lockedon_code(nullif(public.lockedon_reach('mobile', public.lockedon_text(q.fields, 'phone', 40)), '')) = any (k.w))
+      or (public.lockedon_asked(q.fields) && k.w
         and coalesce(public.lockedon_fits(public.lockedon_fit(array[public.lockedon_text(q.fields, 'name', 200)]), z.fit), true)))
 $$;
 -- the mark on one person, for their own page: on (it is on them), ask (he is being asked if it is them), own (they said no to emails themselves too, and
@@ -2103,8 +2222,11 @@ begin
     -- a mark first, whatever else this message is
     who := case when dnc then public.lockedon_mark(ob, null) else public.lockedon_person_is(ob, null) end; if who ? 'off' then dnc := false; end if; dg := public.lockedon_details(ob) || case when dnc then '!' else '' end;
     if gone or (rec.id is not null and rec.said_at > said) then
-      -- a row that waits already keeps what it says, and is marked
-      if dnc and not who ? 'carried' and rec.state = 'check' then update public.lockedon_records set fields = fields || '{"dnc":true}' where id = rec.id;
+      -- a row that waits already keeps what it says, and is marked, when it is of the same person; what this one gives beside it finds a place of its own
+      if dnc and not who ? 'carried' and rec.state = 'check' and coalesce(public.lockedon_fits(public.lockedon_fit(array[public.lockedon_text(rec.fields, 'name', 200)]), public.lockedon_fit(array[public.lockedon_text(ob, 'name', 200)])), true) then
+        update public.lockedon_records set fields = fields || '{"dnc":true}' where id = rec.id;
+        if not public.lockedon_nameless(ob - 'client_id') and not public.lockedon_asked(rec.fields) @> public.lockedon_asked(ob) then perform public.lockedon_mark_put(ob - 'client_id', who, said, 'feed'); end if;
+      elsif dnc and rec.state = 'check' and not public.lockedon_nameless(ob - 'client_id') then perform public.lockedon_mark_put(ob - 'client_id', who, said, 'feed');
       elsif dnc then perform public.lockedon_mark_put(ob, who, said, 'feed'); end if;
       return case when gone then '{"is":"out"}' else '{"is":"here","old":true}' end::jsonb;
     end if;
@@ -2217,4 +2339,5 @@ revoke all on function public.map_keys(text), public.map_key(text), public.map_k
   public.lockedon_person_fill(uuid, jsonb), public.lockedon_person_make(jsonb), public.lockedon_lead_person(uuid, uuid, text), public.lockedon_property_put(jsonb, timestamptz, jsonb, text, uuid, boolean), public.lockedon_take(jsonb, jsonb),
   public.lockedon_run(jsonb, uuid), public.lockedon_his(), public.lockedon_touched(regclass, uuid, timestamptz[]), public.lockedon_hold(regclass, uuid, timestamptz[], timestamptz[], text), public.lockedon_marked(jsonb, text), public.lockedon_flagged(jsonb), public.lockedon_not_for(text, jsonb), public.lockedon_off_them(jsonb, uuid), public.lockedon_code(text), public.lockedon_reach(text, text), public.lockedon_holders(text, text), public.lockedon_names(text), public.lockedon_who(jsonb, jsonb), public.lockedon_details(jsonb),
   public.lockedon_held(jsonb), public.lockedon_client_put(jsonb, text, boolean, jsonb, timestamptz, text), public.lockedon_mark_key(jsonb), public.lockedon_mark(jsonb, uuid), public.lockedon_mark_done(jsonb, uuid), public.lockedon_fit_all(uuid), public.lockedon_gave(jsonb, jsonb), public.lockedon_gave_rest(jsonb, jsonb, boolean), public.lockedon_number_moved(public.lockedon_records, jsonb), public.lockedon_mark_put(jsonb, jsonb, timestamptz, text, text), public.lockedon_mark_move(public.lockedon_records, text), public.lockedon_mark_own(jsonb, timestamptz, text, text), public.lockedon_alone(public.lockedon_records), public.lockedon_away(uuid), public.lockedon_nameless(jsonb), public.lockedon_by(jsonb), public.lockedon_marked_by(uuid), public.lockedon_join(uuid, uuid), public.lockedon_mark_hold(text, text[], text[], uuid, jsonb, text), public.lockedon_fit(text[]), public.lockedon_fits(jsonb, jsonb), public.lockedon_fit_of(uuid), public.lockedon_nm(jsonb, jsonb, text), public.lockedon_flag(jsonb), public.lockedon_said(jsonb, uuid), public.lockedon_name_way(text), public.lockedon_flag_row(jsonb), public.lockedon_alike(text[]), public.lockedon_couple(uuid, text), public.lockedon_would(jsonb, uuid), public.lockedon_shut(public.crm_contact_methods), public.lockedon_settle(uuid, jsonb), public.lockedon_waiting(uuid), public.lockedon_keys(uuid), public.lockedon_marks_of(uuid), public.lockedon_asked(jsonb), public.lockedon_others(jsonb, text, jsonb), public.lockedon_wins(), public.lockedon_on(uuid), public.lockedon_why(boolean), public.lockedon_close(uuid, text[]), public.lockedon_ask(uuid, jsonb), public.lockedon_open(uuid, text), public.lockedon_not_them(text[], uuid), public.lockedon_left(jsonb), public.lockedon_carry(uuid, uuid), public.lockedon_repoint(text, uuid, uuid),
+  public.lockedon_all(jsonb, text), public.lockedon_more(jsonb), public.lockedon_with(jsonb, jsonb), public.lockedon_each(jsonb), public.lockedon_holding(jsonb), public.lockedon_number(jsonb), public.lockedon_own_number(uuid), public.lockedon_mark_others(jsonb, uuid), public.lockedon_named(jsonb), public.lockedon_back(), public.lockedon_added(),
   public.lockedon_as_left(public.lockedon_records), public.lockedon_method_left(public.crm_contact_methods) from public, anon, authenticated;
