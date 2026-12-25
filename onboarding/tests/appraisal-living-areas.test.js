@@ -105,7 +105,7 @@ const expect = (c, m) => { if (!c) errs.push(m); };
   const db = p => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
   const edit = (p, fn) => p.evaluate(s => { const d = JSON.parse(localStorage.getItem('mockdb')); (new Function('d', s))(d); localStorage.setItem('mockdb', JSON.stringify(d)); }, fn);
   const signIn = async (p, email, seed) => { await p.goto(PB); await p.evaluate(([s, em, tim]) => { if (s) { localStorage.clear(); localStorage.setItem('mockdb', JSON.stringify(s)); } localStorage.setItem('mockAgents', JSON.stringify([tim])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: em === tim ? 'agent-1' : 'vendor-1', email: em } })); }, [seed || null, email, TIM]); };
-  const drawn = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); if (!d0) return ''; const d = d0.cloneNode(true); d.querySelectorAll('#apvBuild, #bn-apvBuild').forEach(x => x.remove()); return d.innerHTML.replace(/(src|href|poster)="(blob:|data:|https:\/\/[^"]*token)[^"]*"/g, '$1="LINK"'); });
+  const drawn = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); if (!d0) return ''; const d = d0.cloneNode(true); d.querySelectorAll('.qa-box, #apvBuild, #bn-apvBuild').forEach(x => x.remove()); return d.innerHTML.replace(/(src|href|poster)="(blob:|data:|https:\/\/[^"]*token)[^"]*"/g, '$1="LINK"'); });
   const tables = p => p.evaluate(() => [...document.querySelectorAll('#apvDoc .apv-comp')].map(c => ({ rows: [...c.querySelectorAll('.apv-cmp-tbl tbody tr')].map(r => [...r.children].map(x => (x.querySelector('[aria-hidden]') || x).textContent).join('|')), tags: [...c.querySelectorAll('.apv-dtag')].map(x => x.textContent) })));
 
   const X = await mk(390); const p = X.p;
