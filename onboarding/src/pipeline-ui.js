@@ -242,11 +242,13 @@
       const b = (body, text, main) => `<button type="button" class="chip${main ? ' lo-main' : ''}" data-loa="${esc(JSON.stringify(body))}">${text}</button>`;
       const askHTML = (x, a) => { const name = v => `<span translate="no">${esc(v)}</span>`, o = a.options || [];
         if (a.ask === 'address') return `<label class="f">The address<input type="text" data-nodirty data-load maxlength="300" value="${esc((x.fields || {}).address || '')}" placeholder="12 Example Street, Suburb"></label><div class="chip-row"><button type="button" class="chip" data-loadgo>Use this address</button></div>`;
+        if (a.ask === 'property' && !o.length) return `<div class="chip-row">${b({ property: 'different' }, 'It is a home of its own')}</div>`;   // the home it was like has gone since
         if (a.ask === 'property') return `<p class="small lo-q">Is it one of these homes?</p><div class="chip-row">${o.map(p => b({ property: p.id }, 'Yes, ' + name(H.tileAddr(p.label)))).join('')}${b({ property: 'different' }, 'No, a different home')}</div>`;
         if (a.ask === 'closed') return `<div class="chip-row">${b({ closed: 'new' }, 'Start a new lead there')}</div>`;
         if (a.ask === 'stage') return `<p class="small lo-q">What does "${name(x.status || 'no status')}" mean?</p><div class="chip-row">${P.KINDS.map(([k, t]) => b({ stage: k }, t)).join('')}</div>`;
         // a mark can be for two people, and for someone he has archived: tick each, the likely ones ticked already
         if (a.ask === 'person' && (x.fields || {}).dnc && o.length) return `<fieldset class="lo-who"><legend class="small lo-q">Who is it? Tick everyone the do-not-contact mark is for.</legend>${o.map(p => `<label class="lo-tick"><input type="checkbox" data-nodirty data-lowho value="${esc(p.id)}"${p.likely ? ' checked' : ''}>${name(p.label || 'Name not known')}</label>`).join('')}</fieldset><div class="chip-row"><button type="button" class="chip lo-main" data-lomark>Mark as do not contact</button>${x.kind === 'property' ? b({ person: 'new' }, 'Someone new') + b({ person: 'none' }, 'Leave the person off') : ''}</div>`;
+        if (a.ask === 'person' && x.kind === 'client' && !o.length) return `<p class="small lo-q">Nobody here fits now.${(x.fields || {}).dnc ? ' The do-not-contact mark waits here until somebody does.' : ''}</p>`;
         if (a.ask === 'person') return `<p class="small lo-q">Who is it?</p><div class="chip-row">${o.map(p => b({ person: p.id }, name(p.label || 'Name not known'))).join('')}${x.kind === 'property' ? b({ person: 'new' }, 'Someone new') + b({ person: 'none' }, 'Leave the person off') : ''}</div>`;
         if (a.ask === 'other') return `<div class="chip-row">${b({ other: 'add' }, 'Add them to your lead')}${b({ other: 'skip' }, 'Keep just yours')}</div>`;
         return ''; };
@@ -256,7 +258,10 @@
       async function settle(btn, id, body) { const r = await H.leadCall(btn, 'agent_lockedon_settle', { p_id: id, p: body }); if (!r) return; const d = await read(); if (!ok()) return; if (d) { D = d; wait(); runs(); } toast((r.is === 'new' ? 'Brought in as a lead.' : r.is === 'out' ? 'Left out.' : r.is === 'check' ? 'Saved. One more question.' : 'Done.') + (r.why && ['new', 'here'].includes(r.is) ? ` ${r.why}.` : '')); }
       $('#loWait').addEventListener('click', e => { const li = e.target.closest('[data-lo]'), a = e.target.closest('[data-loa]'), g = e.target.closest('[data-loadgo]'), m = e.target.closest('[data-lomark]'); if (!li) return;
         if (m) { const ids = $$('[data-lowho]:checked', li).map(i => i.value); return ids.length ? settle(m, li.dataset.lo, { mark: ids }) : atBtn(m, 'Tick who it is first.', 'err'); }
-        if (a) settle(a, li.dataset.lo, JSON.parse(a.dataset.loa)); else if (g) { const v = $('[data-load]', li).value.trim(); if (!v) return atBtn(g, 'Type the address first.', 'err'); settle(g, li.dataset.lo, { address: v }); } });
+        if (a) { const p = JSON.parse(a.dataset.loa), x = D.checks.find(c => c.id === li.dataset.lo) || {};
+          // a do-not-contact mark that came with only a name has nothing to be kept by: he is told before the tap that takes it away
+          if (x.alone && (p.out || p.seen || p.person === 'none' || p.other === 'skip')) { if (!confirm(`${(x.fields || {}).name || 'This person'} is marked do not contact, and LockedOn gave only their name, so there is nothing to keep the mark by. If you go on, the mark goes too.`)) return; p.gone = true; }
+          settle(a, li.dataset.lo, p); } else if (g) { const v = $('[data-load]', li).value.trim(); if (!v) return atBtn(g, 'Type the address first.', 'err'); settle(g, li.dataset.lo, { address: v }); } });
 
       // the imports so far
       function runs() { const li = r => `<li><div class="what"><strong>${n_(r.rows, 'row')}</strong><span class="small">${esc(day(r.at))} · ${n_(r.made, 'new lead')}</span></div><button type="button" class="btn ghost" data-loundo="${esc(r.run)}">Undo</button></li>`, top = D.runs.slice(0, 5), old = D.runs.slice(5);

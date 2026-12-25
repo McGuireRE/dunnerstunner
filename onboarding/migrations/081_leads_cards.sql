@@ -2,6 +2,10 @@
 -- Tim, 22 December 2026: 7:24am "Yes to all. Storyboard nailed it"; 10:09am "9 yes 10 yes 11 yes 12 yes 13 ok 14 ok"; the go-ahead to
 -- build, 25 December 2026, 7:45am. Written and tested on the local stand-in only (tests/leads-cards-rollback.js); NOT applied.
 --
+-- ORDER: it goes on AFTER 083 ("Same person" never loses a no), though its number sorts before it. Both numbers are provisional and are settled
+-- at go-live. agent_person_link_resolve below is 083's text with the lines marked 081 added, so this stops by itself if 083 is not there, or
+-- if that function has changed since. 083 replaces no other function named here.
+--
 -- Additive. Nothing is dropped and no stored row changes:
 --   crm_sources()           new: the one source list. leads.source and crm_contacts.how_met both check against it. how_met's check widens
 --                           (spotted, community_group, relationship are new); "letter" keeps its key and now reads "Golden Letters", so
@@ -16,16 +20,16 @@
 --                           may call returns any of it.
 --   person_join_carry       new, internal: "Same person" carries tags, interests and the picture to the person kept, whatever kind of question
 --                           it was. Called once, by agent_person_link_resolve; lead_person_join (063) is not replaced.
---   person_join_take        new, internal: takes every row a "Same person" writes, without waiting, before it writes any.
+--   person_join_take        new, internal: takes every row a "Same person" writes, 083's own steps included, without waiting, before it writes any.
 --   crm_tag_clean           new: every kind of space in a tag is one ordinary space, the characters nobody can see (no width, a soft hyphen,
 --                           the marks that turn the direction of the writing) are gone, and an accent is stored one way. crm_tag_fold is that
 --                           in lower case.
--- Replaced from their LIVE definitions with only the lines marked 081 changed or added (same signature, security, search_path, grants);
+-- Replaced from their LIVE definitions (agent_person_link_resolve: from 083's) with only the lines marked 081 changed or added (same signature, security, search_path, grants);
 -- md5 of each live body before:
 --   contact_how_word 9c57ca1b157e19de94d93156d25e34ac, agent_contact_save f53ede07cdf1be3649aadfabf574bc63, agent_lead_create
 --   c801a33c2398f894aaf899cf268d1eae, agent_lead_save e21127acedcc5f5e1b93acfd60c37bdd, agent_lead_person
 --   5f8e7d706550b3d9b28186c055897be1, agent_leads 6539dcf97328d2d7981ea055b412f557, agent_lead_get 4a5577a249e10b888a048b9368b8843c,
---   agent_lead_use_record 6d5f14841e167080de2ed29b35a55461, agent_person_link_resolve 2e06cd85272d11d6391d5f917f541a03, agent_person_archive
+--   agent_lead_use_record 6d5f14841e167080de2ed29b35a55461, agent_person_link_resolve 501e2fee05ad478c982b1d7bc99fd665 (as 083 leaves it), agent_person_archive
 --   c7cef193fa13420bbb3bdc8367c47fe6, agent_person_get 41c7ebec3fb6504f598d6644a0163beb, contact_change_group
 --   8e19d17d90a4370ad06d0fe490dab13c, contact_change_state 01f60f0e8eff318185c15e8e92f04cd3, contact_change_fits
 --   0025f2c285a6e5e7bdb1148bebb84c1d, contact_change_can_undo 84a429e7f505be894678413be94dd137, agent_person_change_undo
@@ -41,15 +45,32 @@
 --
 -- Locks: one lead, then its people. agent_lead_sources locks its leads in id order and touches nobody. The person functions settle the
 -- place first (its address lock, held with nothing else), then take the person's rows without waiting (072's contact_take).
--- agent_person_link_resolve ("Same person") first takes everything it is about to write, for every kind of question, in one block that never
--- waits (person_join_take, the way of 072's contact_take): if any of it is held elsewhere it lets go of all of it, pauses and tries again, and
--- after about 2.4 s says "Busy, try again" with nothing kept. So it never holds one row while waiting for another that was held when it began,
--- whichever way round the other save goes: a file's, an agreement's or a lead's row and then its link and its person (person_link), a person and
--- then their link to the place, or a lead and then its people. Those saves simply wait the moment the join takes, then land on the person kept.
+-- agent_person_link_resolve ("Same person"), one rule: ONE JOIN AT A TIME, THEN EVERYTHING AT ONCE OR NOTHING.
+--   1. 083's lock (person-same). It is waited for, which is safe because nothing is held yet: two taps never meet each other's rows, and the
+--      second reads what the first left.
+--   2. person_join_take: every row the join is about to write or point at, for every kind of question, in one block that never waits. If any
+--      of it is held elsewhere it lets go of all of it (not 1), pauses and tries again, and after about 2 s says "Busy, try again" with nothing kept.
+--   3. The join. Every lock it asks for from here is one it holds already, at least as strongly: lead_person_join's (063), 083's own take of the
+--      open questions naming the newer record, and the two contact_take in 083's person_carry_no. Those stay as 083 has them: they
+--      protect the join by themselves if 2 is ever changed, and here they find everything held, so they neither wait nor say Busy.
+--   What comes across: a no (person_carry_no, on every join), then, only when the newer record is archived, its tags, interests and picture
+--   (person_join_carry, before its links end); then the archive, and then the questions that named it.
+-- So it never holds one row while waiting for another, whichever way round the other save goes: a file's, an agreement's or a lead's row and
+-- then its link and its person (person_link), a person and then their link to the place, or a lead and then its people. Those saves simply wait
+-- the moment the join takes, then land on the person kept. A new step in the join must have its rows taken in 2 (tests/leads-cards-race.js).
 -- On live, before 081, the join takes them one by one: a save of the very row the question is about can deadlock with it, and person_link_pp
--- can swallow the error, so the file has the new name and the person silently doesn't. lead_person_join's own locks are all held by then, as
--- strongly as it asks for them (tests/leads-cards-race.js). One gap stays as on live: Questions before we meet answers sent during the very
--- moment of a join are filed with the duplicate (qa_from_prelisting reads whose they are without waiting).
+-- can swallow the error, so the file has the new name and the person silently doesn't. And answers to Questions before
+-- we meet sent during the very moment of a join, which on live are filed with the duplicate, now wait for it (its row is one the join takes).
+
+-- ── 0. After 083 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+do $guard$ begin
+  if to_regprocedure('public.person_carry_no(uuid,uuid)') is null then
+    raise exception 'STOPPED: 081 goes on after 083 ("Same person" never loses a no), and 083 is not here. Nothing was changed. Put 083 on first, then 081';
+  end if;
+  if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.agent_person_link_resolve(uuid,boolean)')) is distinct from '501e2fee05ad478c982b1d7bc99fd665' then
+    raise exception 'STOPPED: agent_person_link_resolve is not the one 083 left, so 081 would undo a change to it. Nothing was changed. Read it again and put 081''s marked lines into it';
+  end if;
+end $guard$;
 
 -- ── 1. One source list ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 do $$ begin
@@ -639,38 +660,45 @@ end $$;
 
 -- Takes every row "Same person" is about to write, before it writes any, without waiting (the way of 072's contact_take, which can't be used here:
 -- it knows neither an agreement's rows nor a lead's, and the weaker lock it takes on a person would have to be made stronger by
--- lead_person_join, which can deadlock). If any is held elsewhere everything goes, it pauses and tries again (8 tries, jittered 0.05 to 0.4 s,
--- about 2.4 s), then "Busy, try again" with nothing kept. The question's row comes first and is let go between tries, so a save of the row it is
--- about, which waits on it, gets through. Both people FOR UPDATE, as in lead_person_join: a save that has just added a number, a link or anything
--- else pointing at either of them has finished, or waits; so nothing new can be linked to them, and the rows read after that are all there are.
+-- lead_person_join, which can deadlock). If any is held elsewhere everything goes, it pauses and tries again (8 tries, 7 pauses of jittered
+-- 0.05 to 0.4 s, about 2 s in all), then "Busy, try again" with nothing kept. The question's row comes first and is let go between tries, so a
+-- save of the row it is about, which waits on it, gets through. Everyone it may write is taken FOR UPDATE, as in lead_person_join: a save that
+-- has just added a number, a link, a question or anything else pointing at one of them has finished, or waits; so nothing new can be linked
+-- to them, and the rows read after that are all there are. Called with 083's lock (person-same) held, so two joins never meet here.
 create function public.person_join_take(p_link uuid) returns void language plpgsql set search_path = public as $$
-declare l public.person_links; who uuid[]; pps uuid[] := '{}'; pid uuid;
+declare l public.person_links; who uuid[]; them uuid[]; pps uuid[]; pls uuid[]; pid uuid; nm text;
 begin
   for i in 1 .. 8 loop
     begin
       select * into l from public.person_links where id = p_link for update nowait;
       if l.id is null or l.doubt is null or l.doubt_contact_id is null then return; end if;   -- nothing to join: agent_person_link_resolve says why
-      who := array[l.contact_id, l.doubt_contact_id];
+      who := array[l.contact_id, l.doubt_contact_id]; them := '{}'; pid := null; nm := null;
       perform 1 from public.crm_contacts where id = any (who) for update nowait;
-      perform 1 from public.person_links where contact_id = any (who) for update nowait;
+      -- their links, and the open questions that name the newer one (083 answers those, or has them name the one kept)
+      perform 1 from public.person_links where contact_id = any (who) or (doubt_contact_id = l.contact_id and doubt is not null) for update nowait;
       perform 1 from public.crm_contact_methods where contact_id = any (who) for update nowait;
       perform 1 from public.crm_property_links where contact_id = any (who) for no key update nowait;
+      perform 1 from public.crm_profiles where contact_id = any (who) for no key update nowait;
       perform 1 from public.qa_answers where contact_id = any (who) for no key update nowait;
-      -- the places the links are to (agent_lead_use_record holds a place, then its links)
+      -- the places the links are to (agent_lead_use_record holds a place, then its links), and the picture picked for the newer one
       perform 1 from public.properties where id = l.property_id or id in (select x.property_id from public.crm_property_links x where x.contact_id = l.contact_id) for key share nowait;
-      -- the row the question is about, and for an agreement the file's rows its save writes too (agreement_person_after), with their links
-      if l.source = 'property_people' then pps := array[l.source_id];
-      elsif l.source = 'agreement_people' then
+      perform 1 from public.property_documents d where d.id = (select c.card_doc_id from public.crm_contacts c where c.id = l.contact_id) for key share nowait;
+      -- the newer one's own rows on files and Questions before we meet: person_carry_no (083) takes them for the archive, by contact_take (072)
+      pps := array(select x.source_id from public.person_links x where x.contact_id = l.contact_id and x.source = 'property_people');
+      pls := array(select x.source_id from public.person_links x where x.contact_id = l.contact_id and x.source = 'prelisting');
+      perform 1 from public.prelistings where id = any (pls) for no key update nowait;
+      perform 1 from public.properties where id in (select pl.property_id from public.prelistings pl where pl.id = any (pls)) for no key update nowait;
+      -- the row the question is about, and for an agreement the file's rows its save writes too (agreement_person_after)
+      if l.source = 'agreement_people' then
         perform 1 from public.agreement_people where id = l.source_id for no key update nowait;
-        select a.property_id into pid from public.agreement_people y join public.agreements a on a.id = y.agreement_id where y.id = l.source_id;
-        pps := array(select x.id from public.property_people x where x.property_id = pid);
+        select a.property_id, y.legal_name into pid, nm from public.agreement_people y join public.agreements a on a.id = y.agreement_id where y.id = l.source_id;
+        pps := pps || array(select x.id from public.property_people x where x.property_id = pid);
       elsif l.source = 'ql_listing' then perform 1 from public.ql_listings where id = l.source_id for no key update nowait;
       elsif l.source in ('lead', 'lead_person') then
         -- lead_person_join: this lead and any other either is on or told Tim about, and what goes with the duplicate
         perform 1 from public.leads x where x.contact_id = any (who) or x.told_by_contact_id = any (who) or (l.source = 'lead' and x.id = l.source_id)
           or x.id in (select y.lead_id from public.lead_people y where y.contact_id = any (who) or y.id = l.source_id) for no key update nowait;
         perform 1 from public.lead_people where contact_id = any (who) or id = l.source_id for update nowait;
-        perform 1 from public.crm_profiles where contact_id = any (who) for no key update nowait;
         perform 1 from public.crm_relationships where from_contact_id = any (who) or to_contact_id = any (who) for no key update nowait;
         perform 1 from public.crm_tasks where contact_id = l.contact_id for no key update nowait;
         perform 1 from public.crm_communication_links where contact_id = l.contact_id for no key update nowait;
@@ -678,9 +706,22 @@ begin
       end if;
       perform 1 from public.property_people where id = any (pps) for no key update nowait;
       perform 1 from public.person_links where source = 'property_people' and source_id = any (pps) for update nowait;
-      -- person_find's own lock for each email of theirs: someone being found by it now is linked first, or is found after the join
-      if exists (select 1 from (select pg_try_advisory_xact_lock(hashtext('lw0-person:' || m.value_norm)) as got from public.crm_contact_methods m
-                                 where m.contact_id = any (who) and m.kind = 'email' offset 0) q where not q.got) then
+      -- an agreement: whoever the file's rows are linked to, and their links to places (merge_property_person saves the file's row, and
+      -- person_link_pp then writes its person: their names, a number, their link to the place). A goal: whoever it is connected with, who may be
+      -- neither of the two (lead_stamp_connected writes the day they became a contact)
+      if l.source in ('agreement_people', 'lead', 'lead_person') then
+        if l.source = 'agreement_people' then them := array(select x.contact_id from public.person_links x where x.source = 'property_people' and x.source_id = any (pps) union select x.contact_id from public.property_people x where x.id = any (pps) and x.contact_id is not null);
+        else them := array(select x.contact_id from public.leads x where x.contact_id is not null and x.id = case when l.source = 'lead' then l.source_id else (select y.lead_id from public.lead_people y where y.id = l.source_id) end); end if;
+        perform 1 from public.crm_contacts where id = any (them) for update nowait;
+        perform 1 from public.crm_property_links where contact_id = any (them) for no key update nowait;
+      end if;
+      -- person_find's own lock for each email of theirs (and for an agreement the emails on its rows, and its name): someone being found by it
+      -- now is linked first, or is found after the join
+      if exists (select 1 from (select pg_try_advisory_xact_lock(hashtext('lw0-person:' || k.v)) as got from (
+              select m.value_norm as v from public.crm_contact_methods m where m.contact_id = any (who || them) and m.kind = 'email'
+              union select lower(trim(y.email)) from public.agreement_people y where l.source = 'agreement_people' and y.id = l.source_id and trim(coalesce(y.email, '')) <> ''
+              union select lower(trim(x.email)) from public.property_people x where x.id = any (pps) and trim(coalesce(x.email, '')) <> ''
+              union select pid::text || ':' || public.norm_name(nm) where pid is not null and trim(coalesce(nm, '')) <> '') k offset 0) q where not q.got) then
         raise exception using errcode = 'lock_not_available', message = 'An email is busy';
       end if;
       return;
@@ -698,9 +739,11 @@ CREATE OR REPLACE FUNCTION public.agent_person_link_resolve(p_link uuid, p_same 
  SET search_path TO 'public'
 AS $$
 declare l public.person_links; target uuid;
+  no boolean := false;   -- 083
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
-  if p_same then perform public.person_join_take(p_link); end if;   -- 081: everything written below, taken first and without waiting
+  if p_same then perform pg_advisory_xact_lock(hashtext('person-same')); end if;   -- 083: one join at a time, before anything is read: two taps at once can't deadlock, and the second sees what the first did
+  if p_same then perform public.person_join_take(p_link); end if;   -- 081: then everything written below, 083's takes included, at once and without waiting
   select * into l from public.person_links where id = p_link for update;
   if l.id is null then raise exception 'Not found'; end if;
   if l.doubt is null then raise exception 'Nothing to check here'; end if;
@@ -725,14 +768,24 @@ begin
         update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where contact_id = l.contact_id and property_id = l.property_id and role = l.role;
       end if;
     end if;
+    for i in 1 .. 8 loop   -- 083: any other question naming the newer record, taken without waiting (as contact_take) before the two records are: another tap on one of them ends first, or this one says Busy
+      begin perform 1 from public.person_links where doubt_contact_id = l.contact_id and doubt is not null order by id for update nowait; exit;   -- 083
+      exception when lock_not_available then if i = 8 then raise exception 'Busy, try again'; end if; end;   -- 083
+      perform pg_sleep(least(0.05 * 2 ^ (i - 1), 0.4) * (0.8 + random() * 0.4));   -- 083
+    end loop;   -- 083
+    no := public.person_carry_no(l.contact_id, target);   -- 083: a no to emails comes across first, whether or not the newer one is then archived
     if not exists (select 1 from public.person_links where contact_id = l.contact_id) and not exists (select 1 from public.aml_files where contact_id = l.contact_id) then
-      perform public.person_join_carry(l.contact_id, target);   -- 081: before their links end, whatever the question came from
+      perform public.person_join_carry(l.contact_id, target);   -- 081: their tags, interests and picture, before their links end, whatever the question came from
       update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where contact_id = l.contact_id;
       update public.crm_contacts set archived_at = now(), status = 'archived', notes = concat_ws(E'\n', notes, 'Joined to another record by Tim on ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY')) where id = l.contact_id;
+      update public.person_links set matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where doubt_contact_id = l.contact_id and doubt is not null and contact_id = target and doubt not like 'This name looks like more than one person%';   -- 083: the kept one's own question about the record now archived is the same pair, so it is answered
+      update public.person_links set doubt_contact_id = null, updated_at = now() where doubt_contact_id = l.contact_id and doubt is not null and contact_id = target;   -- 083: but one that asks him to split a name stays, asking about nobody else
+      update public.person_links set doubt_contact_id = target, updated_at = now() where doubt_contact_id = l.contact_id and doubt is not null;   -- 083: any other question about it asks about the kept one, so a later no lands there
     end if;
   else
     update public.person_links set matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where id = l.id;
   end if;
+  if no then return (select to_jsonb(x) from public.person_links x where x.id = l.id) || jsonb_build_object('said', jsonb_build_object('emails_no', true)); end if;   -- 083: their yes became a no, so he is told
   return (select to_jsonb(x) from public.person_links x where x.id = l.id);
 end $$;
 

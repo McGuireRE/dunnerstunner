@@ -43,16 +43,23 @@
   // the timing, in words chosen here: nothing he typed is ever repeated, only a season, a month, a holiday or a year found in it
   const SEASON = '(spring|summer|autumn|winter|january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)';
   const MONTH = { jan: 'January', feb: 'February', mar: 'March', apr: 'April', jun: 'June', jul: 'July', aug: 'August', sept: 'September', sep: 'September', oct: 'October', nov: 'November', dec: 'December' };
+  const DAYS = new RegExp('^(?:[^a-z0-9]|\\b(?:early|mid|late|or|and|to|maybe|probably|perhaps|sometime|around|20\\d\\d|' + SEASON.slice(1, -1) + ')\\b)+$');
   const NAMES = ['spring', 'summer', 'autumn', 'winter', 'march', 'mar', 'april', 'may', 'june', 'jun', 'july', 'august', 'jan', 'dec'];
   function roughWhen(typed, target, today) {
     if (/^\d{4}-\d{2}-\d{2}$/.test(target || '') && target >= (today || '')) { const w = window.TLC ? window.TLC.around(target) : ''; if (w) return cap(w) + (target.slice(0, 4) !== String(today || '').slice(0, 4) ? ' ' + target.slice(0, 4) : ''); }
-    const t = String(typed || '').toLowerCase(); let m;
-    // a month or season that is also a name or a word (April, June, Summer, "they may") only counts when it reads as a time: after in, by, early,
-    // late, maybe and the like, or with a year, and not when more of a name or what they want follows ("Maybe April Sample", "in April's view")
+    const t = String(typed || '').toLowerCase(), only = DAYS.test(t); let m;   // only: nothing typed but months, seasons and the like
+    // a month or season that is also a name or a word (April, June, Summer, "they may") only counts when it reads as a time: by itself, or with a
+    // year, or after in, by, before, around, early, late, maybe and the like, and not when more of a name or what they want follows, in capitals
+    // or not ("Maybe April Sample", "maybe april sample", "in April's view"): after it comes the end, a stop, or a word that goes on about time
     const re = new RegExp('(?:\\b(early|mid|late)[\\s-]+)?\\b' + SEASON + '\\b(?:\\s+(20\\d\\d))?', 'g');
-    while ((m = re.exec(t))) { const end = m.index + m[0].length, on = t.slice(end); if (NAMES.includes(m[2]) && !m[3] && !/^\s+next year\b/.test(on) && ((!m[1] && !/\b(in|by|maybe|next|this|(end|start|beginning|middle) of)\s+$/.test(t.slice(0, m.index)))
-        || /^['\u2019]|^\s+[A-Z][a-z]/.test(String(typed).slice(end)) || /^\s+(wants?|says?|said|is|has|will|would|thinks?|needs?|hopes?|rang|called|asked)\b/.test(on))) continue;
-      const w = MONTH[m[2]] || m[2][0].toUpperCase() + m[2].slice(1), yr = m[3] || (/\bnext year\b/.test(t) ? 'next year' : ''), s = ['spring', 'summer', 'autumn', 'winter'].includes(m[2]) ? w.toLowerCase() : w; return cap((m[1] ? m[1] + ' ' : '') + s) + (yr ? (yr === 'next year' ? ', next year' : ' ' + yr) : ''); }
+    while ((m = re.exec(t))) { const end = m.index + m[0].length, on = t.slice(end), was = t.slice(0, m.index);
+      if (NAMES.includes(m[2]) && !only && !m[3] && !/^\s+next year\b/.test(on) && ((!m[1] && !/\b(in|by|before|after|until|till|around|towards?|during|over|maybe|next|this|(end|start|beginning|middle) of)\s+$/.test(was)) || /\blook(s|ed|ing)? after\s+$/.test(was)
+        || /^['\u2019]|^\s+[A-Z][a-z]/.test(String(typed).slice(end)) || /^\s+(wants?|says?|said|is|has|will|would|thinks?|needs?|hopes?|rang|called|asked)\b/.test(on)
+        || (!m[1] && /^\s+[a-z]/.test(on) && !new RegExp('^\\s+(?:once|when|after|before|until|unless|if|while|because|depending|then|maybe|probably|perhaps|hopefully|sometime|latest|onwards?|this year|next|sale|for|at the|we|they|she|he|i|their|her|his|or (?:early |mid |late )?' + SEASON + ')\\b').test(on)))) continue;
+      const w = MONTH[m[2]] || m[2][0].toUpperCase() + m[2].slice(1), yr = m[3] || (/\bnext year\b/.test(t) ? 'next year' : ''), s = ['spring', 'summer', 'autumn', 'winter'].includes(m[2]) ? w.toLowerCase() : w;
+      // before, after and not until change what it means; until by itself is roughly then
+      const b = /\b(not )?(before|after|until|till)\s+$/.exec(was) || [], pre = !b[2] ? '' : b[1] ? 'not before ' : /^(before|after)$/.test(b[2]) ? b[2] + ' ' : '';
+      return cap(pre + (m[1] ? m[1] + ' ' : '') + s) + (yr ? (yr === 'next year' ? ', next year' : ' ' + yr) : ''); }
     if ((m = /\b(before|after|by) (christmas|easter|new year)\b/.exec(t))) return cap(m[1]) + ' ' + m[2].split(' ').map(cap).join(' ');
     if (/\bnext year\b/.test(t)) return 'Next year'; if (/\bthis year\b/.test(t)) return 'This year';
     if (/\b(asap|now|ready|straight ?away|immediately)\b/.test(t) && !/\bnot\b/.test(t)) return 'Soon';
@@ -113,7 +120,10 @@
   // whose number a heading says it is: a home's ('id'), a person's ('client_id'), '' when it is a plain "ID", or names both, so only Tim can say,
   // and null when it is no number of LockedOn's. One that says property is never read as a person's
   const idOf = k => { if (!/(^| )(id|uuid)$/.test(k)) return null; const h = /\b(property|properties|listing)\b/.test(k), p = /\b(client|contact|vendor|owner|person)\b/.test(k); return h && p ? '' : h ? 'id' : p ? 'client_id' : /^((lockedon|locked on|record|unique) )?(id|uuid)$/.test(k) ? '' : null; };
-  const headKey = h => String(h || '').toLowerCase().replace(/[_\-./]+/g, ' ').replace(/[^a-z0-9 ]+/g, '').replace(/\s+/g, ' ').trim();
+  // a heading as plain words: PropertyID, clientId and contactid are "property id", "client id" and "contact id" too
+  const WHOSE = '(?:propert(?:y|ies)|listing|client|contact|vendor|owner|person|lockedon|record|unique)';
+  const headKey = h => String(h || '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z]{2})/g, '$1 $2').toLowerCase().replace(/[_\-./]+/g, ' ').replace(/[^a-z0-9 ]+/g, '').replace(/\s+/g, ' ').trim()
+    .replace(new RegExp(`(^| )(${WHOSE}+)(id|uuid)$`), (_, a, w, id) => a + w.replace(new RegExp(WHOSE, 'g'), '$& ') + id);
   function columns(head) { const keys = head.map(headKey), used = new Set(), out = {}; for (let pass = 0; pass < 4; pass++) FIELDS.forEach(([f, , res]) => { if (f in out || !res[pass]) return; const i = keys.findIndex((k, j) => !used.has(j) && k && (f === 'dnc' || !NOT.test(k)) && (!['id', 'client_id'].includes(f) || idOf(k) === f) && res[pass].test(k)); if (i >= 0) { out[f] = i; used.add(i); } });
     if ('first' in out && 'last' in out && 'name' in out && out.name >= 0 && !/name|vendor|owner/.test(keys[out.name])) delete out.name; return out; }
   // the other columns about not contacting someone: a mark in any of them counts. None when he has said the file has no such column

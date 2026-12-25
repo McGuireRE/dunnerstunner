@@ -1853,8 +1853,10 @@ The job is in the private repository McGuireRE/dunnerstunner-copy; this is the p
 - Cron `portal-copy-watch` (:07 and :37) calls `portal-copy` only when an email is due; its secret is `app_secrets.portal_copy_cron`.
 Tests: tests/portal-copy-rollback.js/.sql (builds portal-copy-practice.sql), tests/portal-copy-fn.test.js, tests/portal-copy.test.js.
 
-## 081_leads_cards.sql (Leads and People as picture tiles, part A1, 25 December 2026; written and tested on the local stand-in to 079 only, NOT applied)
-Tim approved the storyboard 22 December 2026. 079 (live) is another thread's; 081 neither needs it nor touches its functions. Refuses to run if
+## 081_leads_cards.sql (Leads and People as picture tiles, part A1, 25 December 2026; written and tested on the local stand-in to 079 with 083 only, NOT applied)
+GOES ON AFTER 083, though its number sorts before it (both numbers are settled at go-live): its `agent_person_link_resolve` is 083's text (body md5
+`501e2fee05ad478c982b1d7bc99fd665`) with two lines marked 081, and it stops by itself, in words, when 083 is not there or that function has
+changed since. 083 replaces no other function of 081's. Tim approved the storyboard 22 December 2026. 079 (live) is another thread's; 081 neither needs it nor touches its functions. Refuses to run if
 anyone's `how_met` is `letter`.
 - `crm_sources()` is the one source list (spotted, letter, door_knocking, event, community_group, referral, relationship, online,
   sales_report, phone, open_home, other): `leads.source` and `crm_contacts.how_met` both check against it. Words: `contact_how_word`
@@ -1878,12 +1880,20 @@ anyone's `how_met` is `letter`.
   is gone, in Removed, or has no address (`agent_lead_use_record` empties the old place's).
 - "Same person": `person_join_carry(dup, target)` (internal) carries tags, interests (the later date for the same how and home) and the
   picked picture to the person kept. `agent_person_link_resolve` calls it once for EVERY kind of question (a file, an agreement, an offer,
-  a lawyer's link, a lead), when the duplicate has nothing left and is archived, before its links end. LOCKS:
-  `person_join_take(link)` (internal) runs first and takes every row the join is about to write, for each kind of question, in one block that
-  never waits: the question's row, both people FOR UPDATE, their links, ways to reach them, property links and answers, the row the question
-  is about (for an agreement the file's rows too; for a lead the leads, their people and what goes with the duplicate) and `person_find`'s
-  lock for their emails. If any is held elsewhere it lets go of all of it and tries again, about 2.4 s, then "Busy, try again" with nothing
-  kept. Anything new the join writes must be taken there too. `lead_person_join` is unchanged from 063. Photos are moved only by
+  a lawyer's link, a lead), when the duplicate has nothing left and is archived, before its links end, and after 083's `person_carry_no` (a no
+  comes across on every join, the newer record archived or not; the rest only when it is archived).
+  LOCKS, one rule: ONE JOIN AT A TIME, THEN EVERYTHING AT ONCE OR NOTHING. (1) 083's `person-same` lock, waited for while nothing else is held.
+  (2) `person_join_take(link)` (internal) takes every row the join is about to write or point at, for each kind of question, in one block that
+  never waits: the question's row; both people FOR UPDATE; their links and the open questions naming the newer one; ways to reach them,
+  property links, wants and answers; the newer one's rows on files and Questions before we meet; the row the question is about; for an
+  agreement the file's rows, whoever those are linked to and their property links; for a goal the leads, their people, who it is connected
+  with, and what goes with the duplicate; and `person_find`'s lock for their emails. If any is held elsewhere it lets go of all of it and tries
+  again, about 2 s, then "Busy, try again" with nothing kept. (3) The join: every lock it asks for is one it holds already, 083's own takes
+  (the questions, `contact_take` on both) included. Those are left in on purpose: they protect the no by themselves if (2) is ever changed.
+  Anything new the join writes must be taken in (2) too. With 081 on, some of what 083's section lists as left is closed: a save that has written
+  a question naming the newer record is waited for, a file save of both people can't deadlock with a join, and answers to Questions before
+  we meet sent during a join wait for it. 083's undo steps are for before 081 goes on: after it they would take 081's two lines out of the
+  join as well. `lead_person_join` is unchanged from 063. Photos are moved only by
   `lead_person_join`: on the other kinds they stay with the archived record, as before 081, so the kept person's picture is left alone there.
 - `crm_contacts.card_doc_id`: the picture picked for them (`agent_person_card`), read through `person_card_doc` only while it is still a
   picture filed with them.
@@ -1891,10 +1901,51 @@ anyone's `how_met` is `letter`.
   person_card_doc_id and `find` (lower-case search text; numbers as digits only). `agent_people_cards()`: everyone not archived and not only
   on removed files, leads included. `agent_people()` is as it was.
 - `crm_contact_changes.what` gains tag_add, tag_remove, interest_add, interest_remove, picture, each with Undo.
-Tests: tests/leads-cards-rollback.js/.sql (the live practice run reads tests/leads-cards-practice.sql, built from it), tests/leads-cards-race.js.
+Tests: tests/leads-cards-rollback.js/.sql (the live practice run reads tests/leads-cards-practice.sql, built from it), tests/leads-cards-race.js,
+tests/leads-cards-same-person.js (083's own tests again with 081 on top, and what may differ).
+
+## 083_same_person_no.sql ("Same person" never loses a no; 25 December 2026; written and tested on the local stand-in only, NOT applied; number provisional)
+The fault: `agent_person_link_resolve` archived the newer record with its no to emails still on it, and the record Tim already had could go on
+saying Yes. No table, trigger or policy changes, and nothing stored changes when it is applied. A join made before it is not looked at again.
+- `person_carry_no(newer, kept)` (internal, nobody may call it): run on every "Same person", whatever the question's source, just before the
+  newer record is archived, and also when it is not archived because another link or an AML file still names it (they are one person, so the
+  no holds on the record he keeps; the newer one keeps its own answer too). A no always wins over a yes; a yes is never carried.
+  - An address or number both have (a mobile may be saved as a phone), opted out on the newer: opted out on the kept one, with the first date.
+  - `do_not_contact` goes onto an active or inactive record. An archived or deceased one keeps its status, and its answer becomes no instead.
+  - `marketing_consent` becomes `opted_out` when the newer said so (its words and date come too), or when the kept one said yes and the newer
+    is do not contact or has an email address opted out ("From the record joined on <date>: ..."). A no to a number alone leaves a yes to emails.
+  - The change is a `consent` line in `crm_contact_changes`, so Undo works. True only when a yes became a no.
+- `agent_person_link_resolve`: its live text (md5 of pg_get_functiondef `70b29adf85abc6e517bb1e750478bc95`; the migration stops if it is another)
+  with the lines marked 083 added. The answer gains `said: {emails_no: true}` only when a yes became a no; otherwise it is as before.
+- Questions about the record just archived (`person_links` with `doubt` not null and `doubt_contact_id` naming it; only when the join archives
+  it): each now names the kept record, so a no said later in a chain (C asks about B, B about A) lands there and Tim is told. One the kept
+  record itself had about it is the same pair, so it is marked answered as the function marks an answer (`matched_by` tim); but a "This name looks like more than one person" question stays open, naming nobody. When the newer
+  record stays (something else names it, or it has an AML file), its questions are left alone. `person_links` has one unique rule, on
+  (`source`, `source_id`), and no trigger, so a new name in `doubt_contact_id` breaks nothing, an archived kept record included.
+- Locks: joins run one at a time (`pg_advisory_xact_lock(hashtext('person-same'))`, taken before anything is read), because two taps at once could
+  deadlock in `lead_person_join` before 083. Then the questions naming the newer record, then both records by `contact_take` (072), without waiting: 8 tries each, then "Busy, try again"
+  and nothing kept. The records are taken before the newer one's answer is read, so a No being saved at that moment is waited for. The questions
+  come after everything in the function that can wait, so holding them can't make a deadlock.
+  Left: a question written by a save that is still running when a join ends can name the archived record. A file save of both people at the same
+  moment as a join, or "I've connected" on the newer one's lead, can still deadlock, as before 083. A split question is deleted, as before 083, when
+  both people are on one goal and the kept one was added to it (`lead_person_join`). A join that waits holds up other joins, never anything else. And a chain is only followed through
+  a record the join archives: when the middle one stays, a later no reaches that one, not the first. A question keeps its old sentence, which can
+  name the archived record by name.
+- Not changed: a yes on a newer record that stays (not archived) is left as it is, though the kept one says no.
+- What it doesn't do: Undo on the person's page puts back the answer to emails only (its words and date with it), never do not contact or the
+  address or number opted out, which stay. A no saved on a newer record that stayed, after the join, doesn't reach the kept one. A mobile opted
+  out on the kept record can appear again as a phone, not opted out, from the newer one's copy of the same number, as before 083.
+- Undo: (1) run the `CREATE OR REPLACE FUNCTION public.agent_person_link_resolve` statement in 061_several_leads.sql again (its md5 must read
+  `70b29adf85abc6e517bb1e750478bc95`; the grants stay); (2) then `drop function public.person_carry_no(uuid, uuid);`. In that order. Answers already
+  carried stay as they are, each with its own Undo on the person's page, and so do questions that name the kept record. The screen needs no change: with no `said` it shows no extra line.
+- Any later migration that replaces `agent_person_link_resolve` must start from this text once 083 is live (085 on the contact chips branch expects the one before it).
+Tests: tests/same-person-no-rollback.js/.sql (`--without-083` runs the same checks on the function as it was; the practice run reads
+tests/same-person-no-practice.sql, built from it), tests/same-person-no-race.js, tests/same-person-no.test.js.
 
 ## 082_pipeline_map.sql (the pipeline on a map, suburbs, What's nearby and LockedOn, part A2, 25 December 2026; written and tested on the local stand-in only, NOT applied)
-Tim's go-ahead to build 25 December 2026, 9:56am. Needs 081. Replaces no existing function; adds one trigger to `council_lookups`.
+Tim's go-ahead to build 25 December 2026, 9:56am. Goes on after 083 and then 081. Replaces two of 081's functions
+(`person_join_carry`, `person_join_take`: 081's text and the lines marked `-- 082`; it stops by itself when either is not as 081 left it); adds
+one trigger to `council_lookups`. Any later migration that replaces either must start from 082's text.
 - `map_key(address)`: one home's key, from the portal's own address matching. The same words as `sales_prop_key` with a space for the bar,
   and an address written without a comma has one too. Null with no number or no street. `map_key_street`: the number and street alone.
 - `map_points`: one row per address (`addr_key`): `lon`, `lat` (wkid 4326), `came_from` (lookup, finder, hand), `matched`, `state` (found,
@@ -1923,7 +1974,8 @@ Tim's go-ahead to build 25 December 2026, 9:56am. Needs 081. Replaces no existin
   lead or person (that one goes first); when anything has been added to what the run made (`lockedon_touched` reads every table that points at
   it from the catalogue); when an email or number it filled is not as it left it (value, label, main, opted out, found or given); when it
   answered a question that was waiting in To check, whose words are gone; and when a mark it brought has only a name to be held by. A row that
-  waited before still waits. `agent_lockedon_settle(id, answers)` answers a waiting row; on a marked one `{mark: [person ids]}` puts the mark on
+  waited before still waits, and a mark this run left waiting in a row that was here before is held before the row goes back. A home question whose
+  homes have all gone reads "The home this was like is not here any more", with nothing to pick. `agent_lockedon_settle(id, answers)` answers a waiting row; on a marked one `{mark: [person ids]}` puts the mark on
   each, archived people too. `agent_lockedon()` lists what waits, with everyone who holds the row's email or number and either person of a
   couple to pick from (`lockedon_who`; `likely` when the name fits; archived people only for a mark), and every run that can be undone.
 - LockedOn fills blanks only. `lockedon_never(status)`: sold, settled, live, for sale, on the market, under offer or contract, conditional
@@ -1937,7 +1989,12 @@ Tim's go-ahead to build 25 December 2026, 9:56am. Needs 081. Replaces no existin
   `lockedon_mark` looks for the person first, before any choice or early answer, and counts one Tim has already matched to that LockedOn id,
   however old the message; `lockedon_mark_put` finds the mark its place; `lockedon_mark_move` does the same for a waiting row before it goes.
   `lockedon_flagged(row)` reads the held ones, and `lockedon_person_fill` and `lockedon_person_make` mark from it. A mark that came with a name
-  alone can only be on a person or waiting. A mark is anything but a blank, a dash, no, n, false, f or 0 (`lockedon_marked`). The answer's
+  alone is on a person or waiting: when its row next names someone else, is deleted or is answered, it becomes a `client` question of its own
+  (`lockedon_mark_own`), and it goes only with an answer that says `{gone: true}`, sent once the page has told him (`checks[].alone`). From the feed
+  with nobody here of that name it is held, known again by just that name; in a file the check list counts it as none, and says so.
+  Flagged too: someone whose mark still waits on another row (by the LockedOn id, or by the email or number when the name fits or nobody here has
+  it), and someone Tim left out (`fields.by`, codes of the name with the email and with the number). A marked person is also held by every way to
+  reach them (`lockedon_mark_ways`), read once nobody here has that email or number any more, or by someone whose name fits. A mark is anything but a blank, a dash, no, n, false, f or 0 (`lockedon_marked`). The answer's
   `marks` counts found, carried, waits, asks, kept and none.
   If Tim lifts a mark himself, LockedOn's next message about that person puts it back. That is meant: it is the safe side. There is no
   button to lift one for good: the flag held against their LockedOn id would have to come off too.
@@ -1949,7 +2006,12 @@ Tim's go-ahead to build 25 December 2026, 9:56am. Needs 081. Replaces no existin
   each file's next step, its lead's tasks and its last touch, each open lead's key, timing, LockedOn stage and recorded suburbs, the points, the suburbs (Sales library and `suburb_groups`)
   and the address keys on streets (Sales library) that Buyer-safe may name, and the background map's setting (`app_secrets.map_tiles`, JSON:
   `{"url": "https://.../{z}/{x}/{y}...", "attribution": "...", "attribution_url": "https://...", "max_zoom": 18}`; none until the map goes live).
-Tests: tests/pipeline-map-rollback.js/.sql (the live practice run reads tests/pipeline-map-practice.sql, built from it), tests/pipeline-map-race.js.
+- "Same person" (`lockedon_join`, from `person_join_carry`, so only when the newer record is put away): LockedOn's rows and questions about it are
+  about the one kept; its LockedOn number goes across when the one kept has none; a mark of LockedOn's on either is on the one kept, on every way
+  to reach them; and each standing import names the one kept, so Undo takes off there what it had filled on the other. When the newer record is
+  still used somewhere else it stays, with its rows, and only 083's no goes across. While an import runs, "Same person" says "Busy, try again".
+Tests: tests/pipeline-map-rollback.js/.sql (the live practice run reads tests/pipeline-map-practice.sql, built from it), tests/pipeline-map-race.js,
+tests/pipeline-map-random.js (100 random sequences from fixed seeds, no mark lost in any).
 
 ## 084_pipeline_timelines.sql (Every home's timeline at once, touch points and homes tied together, part B, 25 December 2026; written and tested on the local stand-in only, NOT applied)
 From onboarding/PIPELINE-PLAN.md, part B. Needs 082. Additive; 084 is a holding number. No date is kept here: stages, target and steps are read from
