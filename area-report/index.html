@@ -1,0 +1,711 @@
+<!doctype html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Area report · McGuire Real Estate</title>
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="referrer" content="no-referrer">
+<link rel="preconnect" href="https://hwpwyjxhdvlqrjwzxzqz.supabase.co" crossorigin>
+<script>try{var mt=localStorage.getItem('mreTheme');if(mt==='dark'||mt==='light')document.documentElement.setAttribute('data-theme',mt)}catch(e){}</script>
+<style>
+/* An area report Tim made for one person (086). Built by onboarding/src/build.py from area-report.html, area-report-core.js and
+   area-report.js, with the portal's own colours, fonts, photo viewer and charts. Do not edit area-report/index.html by hand. Nothing in this
+   file names a person or an address: a link preview reads only the words above. */
+:root {
+  --bg: #F7F5F2;          /* page */
+  --surface: #FFFFFF;     /* cards */
+  --ink: #2B2A28;         /* text */
+  --muted: #6E6A65;       /* secondary text */
+  --line: #E4E0DA;        /* rules */
+  --accent: #D9432C;      /* McGuire tomato, darkened for AA contrast on white */
+  --accent-soft: #FBEDEA; /* accent tint */
+  --ok: #2F7D4F;          /* confirmed */
+  --ok-soft: #E8F3EC;
+  --warn: #9A5B00;
+  --warn-soft: #FFF4E0;
+  --banner: #2B2A28;
+  --banner-ink: #F7F5F2;
+  --on-accent: #FFFFFF;   /* text and ticks drawn on --accent-fill or --ok fills */
+  --accent-fill: #C23A25; /* the accent as a solid fill under white text (AA) */
+  --on-ok: #FFFFFF;
+  --ok-text: #25683F;     /* the confirmed green as text on its soft tint (AA) */
+  --display: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+  --body: 'Barlow', 'Helvetica Neue', Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #181716; --surface: #222120; --ink: #F2EEE9; --muted: #A8A29B; --line: #3A3835;
+    --accent: #F0644C; --accent-soft: #3A2420; --ok: #6CC490; --ok-soft: #1E3326;
+    --warn: #F0B45A; --warn-soft: #3A2E1A; --banner: #0F0E0D; --banner-ink: #F2EEE9;
+    --on-accent: #181716; --on-ok: #181716; --accent-fill: #F0644C; --ok-text: #6CC490;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #181716; --surface: #222120; --ink: #F2EEE9; --muted: #A8A29B; --line: #3A3835;
+  --accent: #F0644C; --accent-soft: #3A2420; --ok: #6CC490; --ok-soft: #1E3326;
+  --warn: #F0B45A; --warn-soft: #3A2E1A; --banner: #0F0E0D; --banner-ink: #F2EEE9;
+  --on-accent: #181716; --on-ok: #181716; --accent-fill: #F0644C; --ok-text: #6CC490;
+  color-scheme: dark;
+}
+.lbx { position: fixed; inset: 0; z-index: 1000; background: rgba(12, 11, 10, .97); color: #F2EEE9; display: flex; align-items: center; justify-content: center;
+  padding: calc(56px + env(safe-area-inset-top, 0px)) 8px calc(16px + env(safe-area-inset-bottom, 0px)); box-sizing: border-box; touch-action: pan-y; overscroll-behavior: contain; }
+.lbx[hidden] { display: none; }
+.lbx-fig { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 100%; max-height: 100%; min-width: 0; }
+.lbx-stage { display: flex; align-items: center; justify-content: center; min-height: 0; max-width: 100%; }
+.lbx-img { display: block; max-width: min(100%, 1400px); max-height: calc(100vh - 150px); max-height: calc(100dvh - 150px); width: auto; height: auto; object-fit: contain; border-radius: 6px; user-select: none; -webkit-user-drag: none; }
+.lbx-cap { font-size: 15px; line-height: 1.4; text-align: center; color: #F2EEE9; max-width: 60ch; padding: 0 8px; overflow-wrap: anywhere; }
+.lbx-top { position: absolute; top: env(safe-area-inset-top, 0px); left: 0; right: 0; height: 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 16px; }
+.lbx-at { font-size: 15px; color: #D8D2CB; }
+.lbx-btn { font: inherit; line-height: 1; color: #FFFFFF; background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .35); border-radius: 999px; width: 44px; height: 44px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.lbx-btn:hover { background: rgba(255, 255, 255, .24); }
+.lbx-btn:focus-visible { outline: 3px solid #FFFFFF; outline-offset: 2px; }
+.lbx-btn[hidden] { display: none; }
+.lbx-x { font-size: 28px; }
+.lbx-prev, .lbx-next { position: absolute; top: 50%; transform: translateY(-50%); font-size: 30px; }
+.lbx-prev { left: 8px; } .lbx-next { right: 8px; }
+@media (max-width: 600px) { .lbx-prev, .lbx-next { top: auto; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); transform: none; } .lbx { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); } }
+@media print { .lbx { display: none !important; } }
+.mk-fig { margin: 12px 0 18px; padding: 14px 14px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; break-inside: avoid; }
+.mk-fig figcaption strong { display: block; font-size: 16.5px; }
+.mk-fig figcaption span { display: block; font-size: 14px; color: var(--muted); margin-bottom: 6px; }
+.mk-fig svg { display: block; width: 100%; height: auto; overflow: visible; }
+.mk-tick { font-size: 12px; fill: var(--muted); font-family: var(--body); }
+.mk-val { font-size: 12.5px; font-weight: 600; fill: var(--ink); font-family: var(--body); }
+.mk-axis { stroke: var(--muted); stroke-width: 1; }
+.mk-grid { stroke: var(--line); stroke-width: 1; }
+.mk-line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.mk-spread { fill: var(--accent); opacity: .16; }
+.mk-pt { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+.mk-bar { fill: var(--muted); opacity: .55; }
+.mk-bar.last { fill: var(--accent); opacity: 1; }
+.mk-range rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1; stroke-dasharray: 4 3; }
+.mk-range-lab { font-size: 11px; font-weight: 600; fill: var(--accent); font-family: var(--body); }
+.mk-dot circle { stroke: var(--surface); stroke-width: 2; }
+.mk-dot.sold circle { fill: var(--accent-fill); }
+.mk-dot.listed circle { fill: var(--surface); stroke: var(--accent); stroke-width: 2.5; }
+.mk-dot.context circle { fill: var(--line); }
+.mk-dot text { font-size: 10.5px; font-weight: 700; font-family: var(--body); pointer-events: none; fill: var(--on-accent); }
+.mk-dot.listed text, .mk-dot.context text { fill: var(--ink); }
+.mk-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); margin: 6px 0 0; }
+.mk-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.mk-key { display: inline-block; width: 12px; height: 12px; border-radius: 50%; }
+.mk-key.sold { background: var(--accent-fill); }
+.mk-key.listed { border: 2.5px solid var(--accent); box-sizing: border-box; }
+.mk-key.context { background: var(--line); }
+.mk-key.range { border-radius: 3px; background: var(--accent-soft); border: 1px dashed var(--accent); }
+.mk-table { margin-top: 6px; font-size: 14px; }
+.mk-table summary { cursor: pointer; color: var(--muted); }
+.mk-table .apv-tbl { font-size: 14px; margin: 8px 0 4px; }
+.mk-lede { font-size: 17px; }
+.mk-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 0 14px; }
+.mk-bands { display: grid; gap: 6px; margin-top: 4px; }
+.mk-band { display: grid; grid-template-columns: minmax(0, 7.5em) minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: 13.5px; }
+.mk-band-lab { color: var(--muted); font-variant-numeric: tabular-nums; }
+.mk-band-bar { display: block; height: 14px; }
+.mk-band-bar i { display: block; height: 100%; background: var(--muted); opacity: .5; border-radius: 0 4px 4px 0; }
+.mk-band.on .mk-band-bar i { background: var(--accent); opacity: 1; }
+.mk-band-n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mk-band-n em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--accent); margin-left: 4px; }
+.mk-src { margin-top: 0; }
+@font-face { font-family: 'Cormorant Garamond'; font-style: normal; font-weight: 400; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/cormorant-garamond-latin-400-normal.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Cormorant Garamond'; font-style: normal; font-weight: 400; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/cormorant-garamond-latin-ext-400-normal.woff2') format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: 'Cormorant Garamond'; font-style: normal; font-weight: 500; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/cormorant-garamond-latin-500-normal.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Cormorant Garamond'; font-style: normal; font-weight: 500; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/cormorant-garamond-latin-ext-500-normal.woff2') format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 400; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/barlow-latin-400-normal.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 400; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/barlow-latin-ext-400-normal.woff2') format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 500; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/barlow-latin-500-normal.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 500; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/barlow-latin-ext-500-normal.woff2') format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 600; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/barlow-latin-600-normal.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Barlow'; font-style: normal; font-weight: 600; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/barlow-latin-ext-600-normal.woff2') format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: 'Cormorant Garamond'; font-style: italic; font-weight: 400; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/cormorant-garamond-latin-400-italic.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: 'Cormorant Garamond'; font-style: italic; font-weight: 400; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/cormorant-garamond-latin-ext-400-italic.woff2') format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+.mk-dots .mk-v.w { display: none; }
+@media (min-width: 700px) { .mk-dots .mk-v.n { display: none; } .mk-dots .mk-v.w { display: block; } }
+@media print { .mk-dots .mk-v.n { display: none !important; } .mk-dots .mk-v.w { display: block !important; } }
+.mk-year .mk-sale { fill: var(--muted); fill-opacity: .55; stroke: var(--surface); stroke-width: 1; cursor: pointer; }
+.mk-year .mk-sale.on { fill: var(--accent-fill); fill-opacity: 1; }
+.mk-year .mk-sale:focus, .mk-year .mk-sale.at { stroke: var(--ink); stroke-width: 2.5; outline: none; }
+.mk-year .mk-shade { fill: var(--accent-soft); }
+.mk-key.on { background: var(--accent-fill); }
+.mk-key.dot { background: var(--muted); opacity: .55; }
+.mk-scatter .mk-dot .mk-shape { stroke: var(--surface); stroke-width: 2; }
+.mk-scatter .mk-dot.sold .mk-shape { fill: var(--accent-fill); }
+.mk-scatter .mk-dot.listed .mk-shape { fill: var(--surface); stroke: var(--accent); stroke-width: 2.5; }
+.mk-scatter .mk-dot.sold text { fill: var(--on-accent); }
+.mk-scatter .mk-key.listed { border-radius: 2px; background: var(--surface); }
+* { box-sizing: border-box; min-width: 0; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 var(--body); overflow-x: clip; }
+[hidden] { display: none !important; }
+.plain { max-width: 34em; margin: 12vh auto 0; padding: 0 16px; }
+.plain h1 { font-family: var(--display); font-weight: 500; font-size: 34px; line-height: 1.1; margin: 0 0 10px; }
+.plain button { font: 600 16px var(--body); min-height: 46px; padding: 10px 18px; border-radius: 10px; border: 0; background: var(--accent-fill); color: var(--on-accent); cursor: pointer; }
+</style>
+</head>
+<body>
+<noscript><div class="plain"><h1>Please switch on JavaScript</h1><p>This page needs JavaScript to run.</p></div></noscript>
+<main id="area"><div class="plain" role="status"><p>Opening your report...</p></div></main>
+<script>
+window.AREA_CFG = { url: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co', key: 'sb_publishable_luFnpeEPhaXWotpQiwVcVw_Yhkii6-1', logos: { light: 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-light.png', dark: 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-dark.png' }, pub: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/storage/v1/object/public/site-public/' };
+</script>
+<script>
+(function () {
+  'use strict';
+  if (typeof document === 'undefined') return;
+  let box = null, st = null;
+  function build() {
+    box = document.createElement('div');
+    box.className = 'lbx'; box.hidden = true;
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
+    box.innerHTML = '<div class="lbx-top"><span class="lbx-at" aria-live="polite"></span><button type="button" class="lbx-btn lbx-x" aria-label="Close">×</button></div>'
+      + '<figure class="lbx-fig"><div class="lbx-stage"><img class="lbx-img" alt=""></div><figcaption class="lbx-cap"></figcaption></figure>'
+      + '<button type="button" class="lbx-btn lbx-prev" aria-label="Previous photo">‹</button><button type="button" class="lbx-btn lbx-next" aria-label="Next photo">›</button>';
+    document.body.appendChild(box);
+    box.addEventListener('click', e => {
+      const t = e.target;
+      if (t.closest('.lbx-x')) return close();
+      if (t.closest('.lbx-prev')) return go(-1);
+      if (t.closest('.lbx-next')) return go(1);
+      if (!t.closest('.lbx-img, .lbx-cap, .lbx-at')) close();
+    });
+    let x0 = null, y0 = null;
+    box.addEventListener('touchstart', e => { if (e.touches.length !== 1) { x0 = null; return; } x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+    box.addEventListener('touchend', e => { if (x0 == null) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null;
+      if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.2) { e.preventDefault(); go(dx < 0 ? 1 : -1); } });
+    box.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); return; }
+      if (e.key === 'ArrowRight') { e.preventDefault(); go(1); return; }
+      if (e.key === 'Tab') {   // focus stays inside: the buttons that show, in order
+        const f = [...box.querySelectorAll('.lbx-btn')].filter(b => !b.hidden && b.offsetParent !== null);
+        if (!f.length) return; const i = f.indexOf(document.activeElement);
+        e.preventDefault(); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
+      }
+    });
+    document.addEventListener('focusin', e => { if (st && !box.contains(e.target)) box.querySelector('.lbx-x').focus(); });
+  }
+  function show() {
+    const it = st.items[st.i], n = st.items.length, img = box.querySelector('.lbx-img');
+    img.src = it.src; img.alt = it.alt || '';
+    box.querySelector('.lbx-cap').textContent = it.caption || '';
+    box.querySelector('.lbx-at').textContent = n > 1 ? (st.i + 1) + ' of ' + n : '';
+    box.querySelectorAll('.lbx-prev, .lbx-next').forEach(b => { b.hidden = n < 2; });
+    box.dataset.i = String(st.i);
+  }
+  function open(o) {
+    const items = ((o && o.items) || []).filter(x => x && x.src); if (!items.length) return false;
+    if (!box) build();
+    if (st) close(true);
+    st = { items, i: Math.max(0, Math.min(items.length - 1, +o.start || 0)), opener: o.opener || document.activeElement, onClose: o.onClose, overflow: document.documentElement.style.overflow };
+    box.setAttribute('aria-label', o.label || 'Photos');
+    show(); box.hidden = false;
+    document.documentElement.style.overflow = 'hidden';   // the page behind stays where it is
+    document.documentElement.classList.add('lbx-on');
+    box.querySelector('.lbx-x').focus();
+    return true;
+  }
+  function go(d) { if (!st) return; const n = st.items.length; st.i = ((st.i + d) % n + n) % n; show(); }
+  function close(quiet) {
+    if (!st) return; const s = st; st = null;
+    box.hidden = true; document.documentElement.style.overflow = s.overflow || ''; document.documentElement.classList.remove('lbx-on');
+    if (!quiet && s.opener && s.opener.focus && document.contains(s.opener)) s.opener.focus({ preventScroll: true });
+    if (typeof s.onClose === 'function') try { s.onClose(s.i); } catch (_) { }
+  }
+  function attach(selector, group) {
+    const run = (el, e) => { const o = group(el, e); if (o && open(o)) e.preventDefault(); };
+    document.addEventListener('click', e => { if (st) return; const el = e.target && e.target.closest ? e.target.closest(selector) : null; if (el) run(el, e); });
+    document.addEventListener('keydown', e => { if (st || (e.key !== 'Enter' && e.key !== ' ')) return; const el = e.target && e.target.matches && e.target.matches(selector) ? e.target : null; if (el) run(el, e); });
+  }
+  window.LBX = { open, close, go, attach, get index() { return st ? st.i : -1; }, get isOpen() { return !!st; } };
+})();
+
+</script>
+<script>
+(function () {
+  'use strict';
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const dollars = n => '$' + Math.round(Number(n) || 0).toLocaleString('en-NZ');
+  const short = n => { n = +n || 0; if (n >= 1e6) return '$' + (Math.round(n / 1e4) / 100).toString().replace(/\.?0+$/, '') + 'M'; if (n >= 1e3) return '$' + Math.round(n / 1e3) + 'K'; return '$' + Math.round(n); };
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const ym = d => { const m = /^(\d{4})-(\d{2})/.exec(String(d || '')); return m ? { y: +m[1], m: +m[2] } : null; };
+  const monthName = d => { const x = ym(d); return x ? MONTHS[x.m - 1] + ' ' + x.y : ''; };
+  const monthShort = d => { const x = ym(d); return x ? MONTHS[x.m - 1].slice(0, 3) : ''; };
+  const longDate = d => { if (!d) return ''; const x = new Date(String(d).length === 10 ? d + 'T12:00:00' : d); return isNaN(x) ? '' : x.toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Pacific/Auckland' }); };
+  function ticks(lo, hi, n) {
+    const span = Math.max(1, hi - lo), raw = span / Math.max(1, n || 4), p = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = [1, 2, 2.5, 5, 10].map(k => k * p).find(s => s >= raw) || 10 * p;
+    const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(Math.round(v));
+    return out;
+  }
+  const bar = (x, y, w, h, cls, title) => { h = Math.max(0, h); const r = Math.min(4, w / 2, h);
+    return '<path class="' + cls + '" d="M' + x + ',' + (y + h) + 'V' + (y + r) + 'Q' + x + ',' + y + ' ' + (x + r) + ',' + y + 'H' + (x + w - r) + 'Q' + (x + w) + ',' + y + ' ' + (x + w) + ',' + (y + r) + 'V' + (y + h) + 'Z"><title>' + esc(title) + '</title></path>'; };
+  const table = (head, rows) => '<details class="mk-table"><summary>See the figures</summary><table class="apv-tbl"><thead><tr>' + head.map(h => '<th scope="col">' + esc(h) + '</th>').join('') + '</tr></thead><tbody>'
+    + rows.map(r => '<tr>' + r.map((c, j) => '<td data-h="' + esc(head[j]) + '">' + esc(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table></details>';
+  const W = 340;   // the drawing's own width; it scales to its box
+
+  const STATUS = { sold: 'Sold', listed: 'On the market', context: 'For context only, not comparable' };   // the same words as the cards
+  const STATUS_W = STATUS;
+  function dots(points, ranges, o) {
+    const old = !!(o && o.oldWords);
+    const pts = (points || []).filter(p => p && +p.price > 0), rs = (ranges || []).filter(r => r && +r.low > 0 && +r.high > +r.low);
+    if (!pts.length) return '';
+    const vals = pts.map(p => +p.price).concat(...rs.map(r => [+r.low, +r.high]));
+    let lo = Math.min(...vals), hi = Math.max(...vals); const pad = Math.max((hi - lo) * 0.08, hi * 0.02); lo = Math.max(0, lo - pad); hi += pad;
+    const draw = (Wd, cls) => {
+    const L = 14, R = Wd - 14, x = v => L + (v - lo) / (hi - lo) * (R - L), rad = 10;
+    const levels = [], placed = pts.slice().sort((a, b) => a.price - b.price).map(p => { const cx = x(p.price); let k = 0;
+      while ((levels[k] || []).some(o => Math.abs(o - cx) < rad * 2 + 2)) k++; (levels[k] = levels[k] || []).push(cx); return { p, cx, k }; });
+    const nl = Math.max(1, levels.length), top = rs.length ? 30 : 12, base = top + nl * (rad * 2 + 4), H = base + 30;
+    const labOf = (r, i) => rs.length > 1 ? (r.option || 'Range ' + (i + 1)) : 'My range: ' + dollars(r.low) + ' to ' + dollars(r.high);
+    const labX = (r, i) => { const half = labOf(r, i).length * 3.1, mid = (x(r.low) + x(r.high)) / 2; return Math.max(L + half, Math.min(R - half, mid)); };
+    const bands = rs.map((r, i) => '<g class="mk-range" data-range="' + esc(r.key || i) + '"><rect x="' + x(r.low).toFixed(1) + '" y="' + (top - 4) + '" width="' + Math.max(2, x(r.high) - x(r.low)).toFixed(1) + '" height="' + (base - top + 8) + '" rx="4"><title>' + esc((r.option || 'My range') + ': ' + dollars(r.low) + ' to ' + dollars(r.high)) + '</title></rect>'
+      + '<text class="mk-range-lab" x="' + labX(r, i).toFixed(1) + '" y="' + (top - 10) + '" text-anchor="middle">' + esc(labOf(r, i)) + '</text></g>').join('');
+    const tk = ticks(lo, hi, Wd > 500 ? 8 : 4).filter(v => v >= lo && v <= hi);
+    const axis = '<line class="mk-axis" x1="' + L + '" x2="' + R + '" y1="' + (base + 4) + '" y2="' + (base + 4) + '"/>' + tk.map(v => '<text class="mk-tick" x="' + x(v).toFixed(1) + '" y="' + (base + 20) + '" text-anchor="middle">' + esc(short(v)) + '</text>').join('');
+    const marks = placed.map(({ p, cx, k }) => { const cy = base - rad - 2 - k * (rad * 2 + 4), st = STATUS[p.status] ? p.status : 'sold';
+      return '<g class="mk-dot ' + st + '" data-n="' + esc(p.n) + '" data-price="' + esc(p.price) + '"><circle cx="' + cx.toFixed(1) + '" cy="' + cy + '" r="' + rad + '"/><text x="' + cx.toFixed(1) + '" y="' + (cy + 3.5) + '" text-anchor="middle">' + esc(p.n) + '</text>'
+        + '<title>' + esc(p.n + '. ' + (p.label || '') + ': ' + dollars(p.price) + ', ' + STATUS[st].toLowerCase() + (p.when ? ' (' + p.when + ')' : '')) + '</title></g>'; }).join('');
+    return '<svg class="mk-v ' + cls + '" viewBox="0 0 ' + Wd + ' ' + H + '" width="100%" preserveAspectRatio="xMidYMid meet">' + bands + axis + marks + '</svg>';
+    };
+    const used = ['sold', 'listed', 'context'].filter(s => pts.some(p => (STATUS[p.status] ? p.status : 'sold') === s));
+    const legend = '<p class="mk-legend">' + used.map(s => '<span><i class="mk-key ' + s + '"></i>' + esc(STATUS[s]) + '</span>').join('') + (rs.length ? '<span><i class="mk-key range"></i>' + (old ? (rs.length > 1 ? 'My ranges, shaded' : 'My range, shaded') : rs.length > 1 ? 'The ranges' : 'The range') + '</span>' : '') + '</p>';
+    return '<figure class="mk-fig mk-dots" role="img" aria-label="Each comparable\'s price as a numbered dot' + (rs.length ? (old ? ', with my range shaded' : rs.length > 1 ? ', with the ranges shaded' : ', with the range shaded') : '') + '">'
+      + draw(W, 'n') + draw(760, 'w') + legend
+      + table(['No.', 'Comparable', 'Price', 'Status'], pts.map(p => [String(p.n), p.label || '', dollars(p.price), STATUS[STATUS[p.status] ? p.status : 'sold']])) + '</figure>';
+  }
+
+  const SHAPE = { sold: 'round dots', listed: 'squares', context: 'diamonds' };
+  const dayMs = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null; };
+  function scatter(points, ranges, o) {
+    const pts = (points || []).filter(p => p && +p.price > 0 && dayMs(p.date) != null), rs = (ranges || []).filter(r => r && +r.low > 0 && +r.high > +r.low);
+    if (!pts.length) return '';
+    const STATUS = o && o.listed ? Object.assign({}, STATUS_W, { listed: o.listed }) : STATUS_W;
+    const stOf = p => STATUS[p.status] ? p.status : 'sold';
+    const vals = pts.map(p => +p.price).concat(...rs.map(r => [+r.low, +r.high]));
+    let lo = Math.min(...vals), hi = Math.max(...vals); const pad = Math.max((hi - lo) * 0.1, hi * 0.03); lo = Math.max(0, lo - pad); hi += pad;
+    const ds = pts.map(p => dayMs(p.date)); let d0 = Math.min(...ds), d1 = Math.max(...ds);
+    const dpad = Math.max((d1 - d0) * 0.06, 20 * 864e5); d0 -= dpad; d1 += dpad;
+    const draw = (Wd, cls) => {
+      const wide = Wd > 500, L = wide ? 58 : 50, R = Wd - 14, T = 12, H = wide ? 300 : 236, B = H - 30, rad = wide ? 11 : 10;
+      const x = t => L + (t - d0) / (d1 - d0) * (R - L), y = v => B - (v - lo) / (hi - lo) * (B - T);
+      const yt = ticks(lo, hi, wide ? 5 : 4).filter(v => v >= lo && v <= hi);
+      const grid = yt.map(v => '<line class="mk-grid" x1="' + L + '" x2="' + R + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"/><text class="mk-tick" x="' + (L - 6) + '" y="' + (y(v) + 4).toFixed(1) + '" text-anchor="end">' + esc(short(v)) + '</text>').join('');
+      const a = new Date(d0), b = new Date(d1), m0 = a.getUTCFullYear() * 12 + a.getUTCMonth() + 1, m1 = b.getUTCFullYear() * 12 + b.getUTCMonth();
+      const most = wide ? 7 : 4, step = [1, 2, 3, 6, 12, 24].find(k => Math.floor((m1 - m0) / k) + 1 <= most) || 24, xt = [];
+      for (let i = Math.ceil(m0 / step) * step; i <= m1; i += step) xt.push(i);
+      const xlab = xt.map(i => { const t = Date.UTC(Math.floor(i / 12), i % 12, 1); return '<line class="mk-axis" x1="' + x(t).toFixed(1) + '" x2="' + x(t).toFixed(1) + '" y1="' + B + '" y2="' + (B + 4) + '"/><text class="mk-tick" x="' + x(t).toFixed(1) + '" y="' + (B + 18) + '" text-anchor="middle">' + esc(MONTHS[i % 12].slice(0, 3) + ' ' + Math.floor(i / 12)) + '</text>'; }).join('');
+      const axis = '<line class="mk-axis" x1="' + L + '" x2="' + R + '" y1="' + B + '" y2="' + B + '"/>' + xlab;
+      const bands = rs.map((r, i) => { const yt0 = y(+r.high), yb0 = y(+r.low), lab = rs.length > 1 ? (r.option || 'Range ' + (i + 1)) : 'The range';
+        const ly = yb0 - yt0 >= 17 ? yt0 + 13 : yt0 - 4;
+        return '<g class="mk-range" data-range="' + esc(r.key || i) + '" data-low="' + esc(r.low) + '" data-high="' + esc(r.high) + '"><rect x="' + L + '" y="' + yt0.toFixed(1) + '" width="' + (R - L) + '" height="' + Math.max(2, yb0 - yt0).toFixed(1) + '"><title>' + esc(lab + ': ' + dollars(r.low) + ' to ' + dollars(r.high)) + '</title></rect>'
+          + '<text class="mk-range-lab" x="' + (L + 6) + '" y="' + ly.toFixed(1) + '">' + esc(lab) + '</text></g>'; }).join('');
+      const placed = [];
+      const marks = pts.slice().sort((p, q) => dayMs(p.date) - dayMs(q.date) || p.price - q.price).map(p => {
+        const cy = y(+p.price), x0 = x(dayMs(p.date)); let cx = x0;
+        for (let k = 1; k < 12 && placed.some(o => Math.abs(o.cx - cx) < rad * 2 && Math.abs(o.cy - cy) < rad * 2); k++) cx = Math.max(L + rad, Math.min(R - rad, x0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (rad * 2 + 1)));
+        placed.push({ cx, cy }); const st = stOf(p), X = cx.toFixed(1), Y = cy.toFixed(1), s = rad - 1;
+        const shape = st === 'listed' ? '<rect class="mk-shape" x="' + (cx - s).toFixed(1) + '" y="' + (cy - s).toFixed(1) + '" width="' + 2 * s + '" height="' + 2 * s + '" rx="2"/>'
+          : st === 'context' ? '<path class="mk-shape" d="M' + X + ',' + (cy - rad - 2).toFixed(1) + 'L' + (cx + rad + 2).toFixed(1) + ',' + Y + 'L' + X + ',' + (cy + rad + 2).toFixed(1) + 'L' + (cx - rad - 2).toFixed(1) + ',' + Y + 'Z"/>'
+          : '<circle class="mk-shape" cx="' + X + '" cy="' + Y + '" r="' + rad + '"/>';
+        return '<g class="mk-dot ' + st + '" data-n="' + esc(p.n) + '" data-price="' + esc(p.price) + '" data-date="' + esc(String(p.date).slice(0, 10)) + '" data-shape="' + (st === 'listed' ? 'square' : st === 'context' ? 'diamond' : 'circle') + '">' + shape
+          + '<text x="' + X + '" y="' + (cy + 3.5).toFixed(1) + '" text-anchor="middle">' + esc(p.n) + '</text><title>' + esc(p.n + '. ' + (p.label || '') + ': ' + dollars(p.price) + ', ' + STATUS[st].toLowerCase() + (p.when ? ' (' + p.when + ')' : '')) + '</title></g>'; }).join('');
+      return '<svg class="mk-v ' + cls + '" viewBox="0 0 ' + Wd + ' ' + H + '" width="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="' + esc(desc) + '">' + bands + grid + axis + marks + '</svg>';
+    };
+    const used = ['sold', 'listed', 'context'].filter(s => pts.some(p => stOf(p) === s));
+    const desc = 'Price evidence: ' + (pts.length === 1 ? 'one comparable' : pts.length + ' comparables') + ', each placed by its price, up the side, and its date, along the bottom, and numbered as on its card. '
+      + used.map((s, i) => { const w = (s === 'sold' ? 'sold homes' : s === 'listed' ? (o && o.listed ? 'homes ' + o.listed.toLowerCase() : 'homes on the market') : 'homes for context only') + ' are ' + SHAPE[s]; return i ? w : w.charAt(0).toUpperCase() + w.slice(1); }).join(', ') + '.'
+      + (rs.length === 1 ? ' The range, ' + dollars(rs[0].low) + ' to ' + dollars(rs[0].high) + ', is shaded across the chart.' : rs.length ? ' The ranges are shaded across the chart: ' + rs.map((r, i) => (r.option || 'Range ' + (i + 1)) + ', ' + dollars(r.low) + ' to ' + dollars(r.high)).join('; ') + '.' : '');
+    const legend = '<p class="mk-legend">' + used.map(s => '<span><i class="mk-key ' + s + ' mk-shape-key"></i>' + esc(STATUS[s]) + '</span>').join('') + (rs.length ? '<span><i class="mk-key range"></i>' + (rs.length > 1 ? 'The ranges' : 'The range') + '</span>' : '') + '</p>';
+    return '<figure class="mk-fig mk-dots mk-scatter">' + draw(W, 'n') + draw(760, 'w') + legend
+      + table(['No.', 'Comparable', 'Price', 'Date', 'Status'], pts.slice().sort((p, q) => (+p.n || 0) - (+q.n || 0)).map(p => [String(p.n), p.label || '', dollars(p.price), p.when || longDate(p.date), STATUS[stOf(p)]])) + '</figure>';
+  }
+
+  function pickArea(months, prefer) {
+    const areas = {}; (months || []).forEach(m => { if (m && m.area) areas[m.area] = (areas[m.area] || 0) + 1; });
+    const names = Object.keys(areas), low = s => String(s || '').trim().toLowerCase();
+    return names.find(a => prefer && low(a) === low(prefer)) || names.find(a => low(a) === 'dunedin') || names.find(a => low(a) === 'dunedin city')
+      || names.sort((a, b) => areas[b] - areas[a] || (a < b ? -1 : 1))[0] || '';
+  }
+  const mIndex = d => { const x = ym(d); return x ? x.y * 12 + x.m - 1 : null; };
+  const mOf = i => Math.floor(i / 12) + '-' + String(i % 12 + 1).padStart(2, '0') + '-01';
+  function lastYear(months, area) {
+    const rows = (months || []).filter(m => m && m.area === area && ym(m.month)); if (!rows.length) return [];
+    const by = {}; rows.forEach(m => { by[mIndex(m.month)] = m; });
+    const idx = Object.keys(by).map(Number), hi = Math.max(...idx), lo = Math.max(Math.min(...idx), hi - 11), out = [];
+    for (let i = lo; i <= hi; i++) out.push(by[i] || { area, month: mOf(i), missing: true });
+    return out;
+  }
+  const runs = pts => pts.reduce((a, p) => { const r = a[a.length - 1]; if (r && p.i === r[r.length - 1].i + 1) r.push(p); else a.push([p]); return a; }, []);
+  const xs = n => { const L = 56, R = W - 16, step = n > 1 ? (R - L) / (n - 1) : 0; return i => n > 1 ? L + i * step : (L + R) / 2; };
+  const every = n => n > 8 ? 3 : n > 5 ? 2 : 1;
+  function yAxis(lo, hi, y, fmt) { return ticks(lo, hi, 3).filter(v => v >= lo && v <= hi).map(v => '<line class="mk-grid" x1="44" x2="' + (W - 8) + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"/><text class="mk-tick" x="40" y="' + (y(v) + 4).toFixed(1) + '" text-anchor="end">' + esc(fmt(v)) + '</text>').join(''); }
+  function xLabels(ms, X, yb) { const k = every(ms.length); return ms.map((m, i) => (i % k === (ms.length - 1) % k) ? '<text class="mk-tick" x="' + X(i).toFixed(1) + '" y="' + yb + '" text-anchor="middle">' + esc(monthShort(m.month)) + '</text>' : '').join(''); }
+  function medianChart(ms, ranges) {
+    const pts = ms.map((m, i) => ({ i, m })).filter(o => +o.m.median > 0); if (pts.length < 2) return '';
+    const H = 190, T = 14, B = H - 30, X = xs(ms.length);
+    const rg = (ranges || []).filter(r => r && +r.low > 0 && +r.high > +r.low), ref = rg.length === 1 ? rg[0] : null;
+    const vals = pts.flatMap(o => [+o.m.median, +o.m.lower_quartile || +o.m.median, +o.m.upper_quartile || +o.m.median]).concat(ref ? [+ref.low, +ref.high] : []);
+    let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.12 || hi * 0.05; lo = Math.max(0, lo - pad); hi += pad;
+    const y = v => B - (v - lo) / (hi - lo) * (B - T);
+    const spread = pts.filter(o => +o.m.lower_quartile > 0 && +o.m.upper_quartile > 0);
+    const band = runs(spread).filter(r => r.length >= 2).map(r => '<path class="mk-spread" d="M' + r.map(o => X(o.i).toFixed(1) + ',' + y(+o.m.upper_quartile).toFixed(1)).join('L') + 'L' + r.slice().reverse().map(o => X(o.i).toFixed(1) + ',' + y(+o.m.lower_quartile).toFixed(1)).join('L') + 'Z"><title>The middle half of sales each month (the lower to the upper end)</title></path>').join('');
+    const line = runs(pts).filter(r => r.length >= 2).map(r => '<path class="mk-line" d="M' + r.map(o => X(o.i).toFixed(1) + ',' + y(+o.m.median).toFixed(1)).join('L') + '"/>').join('');
+    const marks = pts.map(o => '<circle class="mk-pt" cx="' + X(o.i).toFixed(1) + '" cy="' + y(+o.m.median).toFixed(1) + '" r="4"><title>' + esc(monthName(o.m.month) + ': median ' + dollars(o.m.median) + (spread.includes(o) ? ', middle half ' + dollars(o.m.lower_quartile) + ' to ' + dollars(o.m.upper_quartile) : '')) + '</title></circle>').join('');
+    const last = pts[pts.length - 1];
+    const lab = '<text class="mk-val" x="' + Math.min(W - 12, X(last.i)).toFixed(1) + '" y="' + (y(+last.m.median) - 10).toFixed(1) + '" text-anchor="end">' + esc(short(last.m.median)) + '</text>';
+    const refs = ref ? [+ref.low, +ref.high].map(v => '<line class="mk-ref" x1="44" x2="' + (W - 8) + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"><title>' + esc('My range: ' + dollars(ref.low) + ' to ' + dollars(ref.high)) + '</title></line>').join('')
+      + '<text class="mk-ref-lab" x="' + (W - 8) + '" y="' + (y(+ref.high) - 5).toFixed(1) + '" text-anchor="end">My range</text>' : '';
+    const legend = '<p class="mk-legend"><span><i class="mk-key line"></i>Median</span><span><i class="mk-key spread"></i>Middle half of sales</span>' + (ref ? '<span><i class="mk-key ref"></i>My range</span>' : '') + '</p>';
+    return '<figure class="mk-fig" data-chart="median"><figcaption><strong>Median sale price, and the spread around it</strong><span>The line is the median each month; the shading is the middle half of sales (the spread).</span></figcaption>'
+      + '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Median sale price by month, with the spread shaded">' + yAxis(lo, hi, y, short) + band + refs + line + marks + lab + xLabels(ms, X, H - 10) + '</svg>' + legend
+      + table(['Month', 'Median', 'Lower end', 'Upper end'], ms.map(m => m.missing ? [monthName(m.month), 'No figures', '', ''] : [monthName(m.month), m.median ? dollars(m.median) : '', m.lower_quartile ? dollars(m.lower_quartile) : '', m.upper_quartile ? dollars(m.upper_quartile) : ''])) + '</figure>';
+  }
+  function barChart(ms, key, o) {
+    const pts = ms.map((m, i) => ({ i, m, v: m[key] })).filter(p => !p.m.missing && p.v != null && isFinite(+p.v)); if (pts.length < 2) return '';
+    const H = 170, T = 16, B = H - 30, X = xs(ms.length), hi = Math.max(1, ...pts.map(p => +p.v)) * 1.12, y = v => B - v / hi * (B - T);
+    const bw = Math.max(6, Math.min(22, (W - 60) / ms.length - 4));
+    const bars = pts.map((p, j) => bar(+(X(p.i) - bw / 2).toFixed(1), +y(+p.v).toFixed(1), bw, +(B - y(+p.v)).toFixed(1), 'mk-bar' + (j === pts.length - 1 ? ' last' : ''), monthName(p.m.month) + ': ' + o.fmt(p.v))).join('');
+    const last = pts[pts.length - 1];
+    const lab = '<text class="mk-val" x="' + X(last.i).toFixed(1) + '" y="' + (y(+last.v) - 5).toFixed(1) + '" text-anchor="middle">' + esc(o.fmt(last.v)) + '</text>';
+    return '<figure class="mk-fig" data-chart="' + esc(key) + '"><figcaption><strong>' + esc(o.title) + '</strong><span>' + esc(o.sub) + '</span></figcaption>'
+      + '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="' + esc(o.title) + ' by month">' + yAxis(0, hi, y, v => String(Math.round(v))) + '<line class="mk-axis" x1="44" x2="' + (W - 8) + '" y1="' + B + '" y2="' + B + '"/>' + bars + lab + xLabels(ms, X, H - 10) + '</svg>'
+      + table(['Month', o.title], ms.map(m => [monthName(m.month), m.missing ? 'No figures' : m[key] != null ? o.fmt(m[key]) : ''])) + '</figure>';
+  }
+  function bandsChart(m, ranges) {
+    const bs = ((m && m.bands) || []).filter(b => b && isFinite(+b.count)); if (!bs.length) return '';
+    const rs = (ranges || []).filter(r => r && +r.low > 0 && +r.high > +r.low), peak = Math.max(1, ...bs.map(b => +b.count));
+    const lo = b => +b.from > 0, hi = b => b.to != null && +b.to > 0;
+    const label = b => lo(b) && hi(b) ? short(b.from) + ' to ' + short(b.to) : hi(b) ? 'Under ' + short(b.to) : lo(b) ? short(b.from) + ' and over' : 'All prices';
+    const touches = b => rs.some(r => (!hi(b) || +r.low < +b.to) && (!lo(b) || +r.high > +b.from));
+    return '<figure class="mk-fig" data-chart="bands"><figcaption><strong>Where sales landed</strong><span>Homes sold in each price band, ' + esc(monthName(m.month)) + '.' + (rs.length ? ' My range is marked.' : '') + '</span></figcaption>'
+      + '<div class="mk-bands">' + bs.map(b => { const on = touches(b); return '<div class="mk-band' + (on ? ' on' : '') + '" title="' + esc(label(b) + ': ' + b.count + ' sold') + '"><span class="mk-band-lab">' + esc(label(b)) + '</span><span class="mk-band-bar"><i style="width:' + Math.max(2, Math.round(+b.count / peak * 100)) + '%"></i></span><span class="mk-band-n">' + esc(b.count) + (on ? ' <em>My range</em>' : '') + '</span></div>'; }).join('') + '</div>'
+      + table(rs.length ? ['Price band', 'Homes sold', 'My range'] : ['Price band', 'Homes sold'], bs.map(b => rs.length ? [label(b), String(b.count), touches(b) ? 'Yes' : ''] : [label(b), String(b.count)])) + '</figure>';
+  }
+  const SOURCES = { reinz: 'REINZ', other: 'other published figures' };
+  function libNote(ms, withBands, area) {
+    const fromLib = ms.some(m => m && m.spread_from === 'library'), bandsLib = !!(withBands && withBands.bands_from === 'library');
+    const rec = 'the ' + area + ' home sales McGuire Real Estate keeps on file.';
+    const more = ' That list usually holds more sales than the monthly totals above, so the price bands can add up to more homes than the "Homes sold" figure.';
+    if (fromLib && bandsLib) return esc(' The middle half of sales and the price bands are worked out from ' + rec + more);
+    if (fromLib) return esc(' The middle half of sales is worked out from ' + rec);
+    if (bandsLib) return esc(' The price bands are worked out from ' + rec + more);
+    return '';
+  }
+  function report(months, ranges, o) {
+    o = o || {}; const area = pickArea(months, o.area), ms = lastYear(months, area); if (!ms.length) return '';
+    const latest = ms[ms.length - 1], withBands = ms.slice().reverse().find(m => (m.bands || []).length);
+    const got = ms.map(m => m.gathered_at).filter(Boolean).sort().pop();
+    const srcs = Array.from(new Set(ms.filter(m => !m.missing).map(m => SOURCES[m.source] || SOURCES.other)));
+    const lede = latest.median ? 'In ' + monthName(latest.month) + ' the median sale price in ' + area + ' was ' + dollars(latest.median)
+      + (latest.sales != null ? ', from ' + latest.sales + ' sales' : '') + (latest.days_to_sell != null ? ', and homes took ' + latest.days_to_sell + ' days to sell at the median' : '') + '.' : '';
+    const charts = medianChart(ms, ranges)
+      + barChart(ms, 'days_to_sell', { title: 'Days to sell', sub: 'The median number of days from listing to sale.', fmt: v => Math.round(v) + ' days' })
+      + barChart(ms, 'sales', { title: 'Homes sold each month', sub: 'How many homes sold in ' + area + '.', fmt: v => Math.round(v) + ' sold' })
+      + (withBands ? bandsChart(withBands, ranges) : '');
+    if (!lede && !charts) return '';   // no figure to show: no report at all, not an empty one (Tim, 28 November 2026)
+    const lastWith = k => ms.slice().reverse().find(m => !m.missing && m[k] != null && isFinite(+m[k]) && +m[k] > 0);
+    const tl = [['median', 'Median sale price', m => dollars(m.median)], ['days_to_sell', 'Median days to sell', m => String(Math.round(m.days_to_sell))], ['sales', 'Homes sold', m => Math.round(m.sales).toLocaleString('en-NZ')]]
+      .map(([k, label, fmt]) => { const m = lastWith(k); return m ? [label, fmt(m), monthName(m.month)] : null; }).filter(Boolean);
+    const q = ms.slice().reverse().find(m => !m.missing && +m.lower_quartile > 0 && +m.upper_quartile > +m.lower_quartile);
+    if (q) tl.push(['Middle half of sales', short(q.lower_quartile) + ' to ' + short(q.upper_quartile), monthName(q.month)]);
+    const tiles = tl.length ? '<div class="mk-tiles">' + tl.map(([k, v, s]) => '<div class="mk-tile"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div><div class="s">' + esc(s) + '</div></div>').join('') + '</div>' : '';
+    return '<div class="mk-report" data-area="' + esc(area) + '">' + (lede ? '<p class="mk-lede">' + esc(lede) + '</p>' : '') + tiles
+      + '<div class="mk-grid">' + charts + '</div>'
+      + '<p class="apv-note mk-src">Source: ' + esc(srcs.join(' and ')) + ', figures to ' + esc(monthName(latest.month)) + (got ? ', gathered ' + esc(longDate(got)) : '') + '.' + libNote(ms, withBands, area) + '</p></div>';
+  }
+  function yearSales(rows, o) {
+    o = o || {};
+    const pts = (rows || []).filter(p => p && +p.price > 0 && dayMs(p.date) != null);
+    if (!pts.length) return '';
+    const ps = pts.map(p => +p.price).sort((a, b) => a - b), q = f => ps[Math.min(ps.length - 1, Math.max(0, Math.round(f * (ps.length - 1))))];
+    let lo = q(0.03), hi = q(0.97); if (hi <= lo) { lo = lo * 0.9; hi = hi * 1.1 || 1; }
+    const pad = (hi - lo) * 0.06; lo = Math.max(0, lo - pad); hi += pad;
+    const d0 = dayMs(o.from) ?? Math.min(...pts.map(p => dayMs(p.date))), d1 = (dayMs(o.to) ?? Math.max(...pts.map(p => dayMs(p.date)))) + 864e5;
+    const sh = o.shade || null;
+    const draw = (Wd, cls) => {
+      const wide = Wd > 500, L = wide ? 58 : 46, R = Wd - 10, T = 10, H = wide ? 330 : 260, B = H - 28, rad = wide ? 5 : 4;
+      const x = t => L + (t - d0) / (d1 - d0) * (R - L), y = v => B - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo) * (B - T);
+      let g = '';
+      if (sh && dayMs(sh.from) != null) { const xs = Math.max(L, x(dayMs(sh.from))); g += '<rect class="mk-shade" x="' + xs.toFixed(1) + '" y="' + T + '" width="' + Math.max(0, R - xs).toFixed(1) + '" height="' + (B - T) + '"/>'; }
+      else if (sh && sh.lo != null) { const ya = y(Math.min(hi, +sh.hi || hi)), yb = y(Math.max(lo, +sh.lo || 0)); g += '<rect class="mk-shade" x="' + L + '" y="' + ya.toFixed(1) + '" width="' + (R - L) + '" height="' + Math.max(2, yb - ya).toFixed(1) + '"/>'; }
+      g += ticks(lo, hi, wide ? 6 : 4).filter(v => v >= lo && v <= hi).map(v => '<line class="mk-grid" x1="' + L + '" x2="' + R + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"/><text class="mk-tick" x="' + (L - 6) + '" y="' + (y(v) + 4).toFixed(1) + '" text-anchor="end">' + esc(short(v)) + '</text>').join('');
+      const a = new Date(d0); let i = 0;
+      for (let t = Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + 1, 1); t < d1; t = Date.UTC(new Date(t).getUTCFullYear(), new Date(t).getUTCMonth() + 1, 1), i++) {
+        if (!wide && i % 2) continue; const xx = x(t); if (xx > R - 14) continue;
+        g += '<line class="mk-axis" x1="' + xx.toFixed(1) + '" x2="' + xx.toFixed(1) + '" y1="' + B + '" y2="' + (B + 4) + '"/><text class="mk-tick" x="' + xx.toFixed(1) + '" y="' + (B + 18) + '" text-anchor="middle">' + esc(MONTHS[new Date(t).getUTCMonth()].slice(0, 3)) + '</text>';
+      }
+      g += '<line class="mk-axis" x1="' + L + '" x2="' + R + '" y1="' + B + '" y2="' + B + '"/>';
+      g += pts.slice().sort((p, q2) => (!!p.on - !!q2.on) || dayMs(p.date) - dayMs(q2.date)).map(p => {
+        const v = +p.price, edge = v > hi ? ' (above the top of the chart)' : v < lo ? ' (below the bottom of the chart)' : '';
+        return '<circle class="mk-sale' + (p.on ? ' on' : '') + '" data-id="' + esc(p.id) + '" tabindex="0" cx="' + x(dayMs(p.date)).toFixed(1) + '" cy="' + y(v).toFixed(1) + '" r="' + (p.on ? rad + 1.5 : rad) + '"><title>'
+          + esc((p.label ? p.label + ': ' : '') + dollars(v) + ', ' + longDate(p.date) + edge) + '</title></circle>'; }).join('');
+      return '<svg class="mk-v ' + cls + '" viewBox="0 0 ' + Wd + ' ' + H + '" width="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="' + esc(desc) + '">' + g + '</svg>';
+    };
+    const n = pts.length, on = pts.filter(p => p.on).length;
+    const desc = 'Every sale over the year: ' + (n === 1 ? 'one sale' : n + ' sales') + ', each placed by its price, up the side, and its date, along the bottom. '
+      + (on ? (on === 1 ? 'One is' : on + ' are') + ' picked out in colour' + (o.onWords ? ': ' + o.onWords : '') + '.' : '');
+    const legend = '<p class="mk-legend"><span><i class="mk-key on"></i>' + esc(o.onWords || 'Picked out') + '</span><span><i class="mk-key dot"></i>' + esc(o.restWords || 'Every other sale') + '</span><span>Tap a dot for the sale</span></p>';
+    return '<figure class="mk-fig mk-dots mk-year">' + draw(W, 'n') + draw(760, 'w') + legend + '</figure>';
+  }
+  window.MKT = { dots, scatter, SHAPE, report, pickArea, lastYear, ticks, short, monthName, longDate, STATUS, SOURCES, yearSales };
+})();
+
+</script>
+<script>
+(function () {
+  'use strict';
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const money = n => '$' + Math.round(Number(n) || 0).toLocaleString('en-NZ');
+  const num = n => Number(n).toLocaleString('en-NZ');
+  const land = v => v == null ? 'n/a' : +v >= 10000 ? (v / 10000).toFixed(2).replace(/\.?0+$/, '') + ' ha' : num(v) + ' m²';
+  const day = (d, o) => { const x = new Date(String(d).slice(0, 10) + 'T12:00:00Z'); return isNaN(x) ? '' : x.toLocaleDateString('en-NZ', Object.assign({ timeZone: 'UTC' }, o || { day: 'numeric', month: 'short', year: 'numeric' })); };
+  const long = d => day(d, { day: 'numeric', month: 'long', year: 'numeric' });
+  const list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+  const n1 = (n, one, many) => n === 1 ? '1 ' + one : num(n) + ' ' + many;
+  const KIND = { acre: 'Home on more than half a hectare', section: 'Bare section', lifestyle: 'Lifestyle block', other: 'Rural or other property' };
+  const row = (r, i) => ({ i, a: r[0], s: r[1], d: r[2], p: r[3], b: r[4], f: r[5], l: r[6], t: r[7], k: r[8], ph: +r[9] || 0, old: !!r[10] });
+
+  const css = `
+.arp { background: var(--bg); color: var(--ink); font: 17px/1.55 var(--body); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+.arp *, .arp *::before, .arp *::after { box-sizing: border-box; min-width: 0; }
+.arp img { max-width: 100%; }
+.arp a { color: var(--accent); }
+.arp .ab { padding: clamp(24px, 4vw, 48px) max(16px, 5vw, env(safe-area-inset-right, 0px)) clamp(24px, 4vw, 48px) max(16px, 5vw, env(safe-area-inset-left, 0px)); }
+.arp .ab.alt { background: var(--surface); }
+.arp .aw { max-width: 1040px; margin: 0 auto; }
+.arp h1, .arp h2 { font-family: var(--display); font-weight: 500; text-wrap: balance; color: inherit; }
+.arp h1 { font-size: clamp(34px, 6vw, 50px); line-height: 1.06; letter-spacing: -.01em; margin: 0; max-width: 16em; }
+.arp h2 { font-size: clamp(26px, 4vw, 32px); line-height: 1.12; margin: 0 0 6px; }
+.arp p { margin: 0 0 12px; }
+.arp .asm { font-size: 14.5px; color: var(--muted); max-width: 44em; }
+.arp .atop { border-bottom: 1px solid var(--line); }
+.arp .atop .aw { display: flex; justify-content: space-between; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
+.arp .atop.ab { padding-top: 12px; padding-bottom: 12px; }
+.arp .alogo { height: 30px; width: auto; display: block; }
+.arp .alogo.dk { display: none; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .arp .alogo.lt { display: none; } :root:not([data-theme="light"]) .arp .alogo.dk { display: block; } }
+:root[data-theme="dark"] .arp .alogo.lt { display: none; } :root[data-theme="dark"] .arp .alogo.dk { display: block; }
+.arp .awho { font-size: 14.5px; color: var(--muted); }
+.arp .ahero { position: relative; overflow: hidden; background: #1d2a33; color: #fff; min-height: clamp(300px, 44vw, 480px); display: flex; align-items: flex-end; }
+.arp .ahero video, .arp .ahero img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; max-width: none; }
+.arp .ahero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.05) 35%, rgba(0,0,0,.62)); }
+.arp .ahero .in { position: relative; z-index: 1; width: 100%; max-width: 1040px; margin: 0 auto; padding: 28px max(16px, 5vw) 26px; box-sizing: content-box; }
+.arp .ahero .kick { font-size: 12.5px; letter-spacing: .09em; text-transform: uppercase; font-weight: 600; color: rgba(255,255,255,.88); margin: 0 0 6px; }
+.arp .ahero .credit { position: absolute; z-index: 1; right: 10px; top: 8px; font-size: 11.5px; color: rgba(255,255,255,.85); }
+.arp .ahero .vbtn { position: absolute; z-index: 2; right: 10px; bottom: 10px; font: inherit; font-size: 12.5px; background: rgba(0,0,0,.45); color: #fff; border: 1px solid rgba(255,255,255,.4); border-radius: 999px; padding: 6px 12px; cursor: pointer; min-height: 36px; }
+.arp .atq { margin: 0; max-width: 46em; border-left: 3px solid var(--accent); padding-left: clamp(14px, 2vw, 22px); }
+.arp .atq .stars { color: var(--accent); font-size: 17px; letter-spacing: 3px; }
+.arp .atq blockquote { margin: 4px 0 10px; padding: 0; border: 0; font-family: var(--display); font-weight: 500; font-size: clamp(21px, 3vw, 28px); line-height: 1.3; text-wrap: pretty; }
+.arp .atq figcaption { font-size: 14.5px; color: var(--muted); }
+.arp .atq figcaption strong { color: var(--ink); font-weight: 600; }
+.arp .alede { font-size: 18.5px; color: var(--muted); max-width: 38em; }
+.arp .aact { border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; padding: 12px 14px; max-width: 44em; margin: 16px 0 0; }
+.arp .afigs { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5em, 1fr)); gap: 14px; margin: 22px 0 0; }
+.arp .afg { border-top: 2px solid var(--ink); padding-top: 8px; }
+.arp .afg .v { font-family: var(--display); font-size: clamp(30px, 4vw, 38px); line-height: 1.05; white-space: nowrap; }
+.arp .afg .k { font-size: 14.5px; color: var(--muted); }
+.arp .aseg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; gap: 2px; margin: 26px 0 10px; flex-wrap: wrap; }
+.arp .aseg button { font: 500 14.5px var(--body); color: var(--muted); background: none; border: 0; border-radius: 999px; padding: 7px 14px; cursor: pointer; min-height: 40px; }
+.arp .aseg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.arp button:focus-visible, .arp a:focus-visible, .arp summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.arp .achart .mk-sale.oth { fill: var(--bg); fill-opacity: 1; stroke: var(--muted); stroke-width: 2; }
+.arp .achart .mk-sale.oth.on { stroke: var(--accent-fill); }
+.arp .achart .mk-sale.at { stroke: var(--ink); stroke-width: 3; }
+.arp .mk-key.oth { background: var(--bg); border: 2px solid var(--muted); border-radius: 50%; }
+.arp .aat { min-height: 1.6em; font-size: 15px; margin: 6px 0 0; }
+.arp .atiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 14px; margin-top: 16px; }
+.arp .atile { background: var(--bg); border: 1px solid var(--line); border-top: 3px solid var(--accent); border-radius: 10px; overflow: hidden; }
+.arp .aph { position: relative; display: block; width: 100%; aspect-ratio: 3 / 2; border: 0; padding: 0; margin: 0; background: var(--line); cursor: pointer; overflow: hidden; }
+.arp .aph img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.arp .aph span { position: absolute; bottom: 8px; background: rgba(0,0,0,.6); color: #fff; font: 12.5px var(--body); padding: 2px 9px; border-radius: 10px; }
+.arp .aph .ct { right: 8px; } .arp .aph .old { left: 8px; }
+.arp .aph.none { cursor: default; display: grid; place-items: center; color: var(--muted); font-size: 14.5px; background: var(--surface); }
+.arp .atile .in { padding: 14px 16px 16px; }
+.arp .atile h3 { font: 600 17px/1.3 var(--body); margin: 0; }
+.arp .atile .p { font-family: var(--display); font-size: 32px; line-height: 1.1; margin: 8px 0 2px; }
+.arp .atile .kind { display: inline-block; margin-top: 6px; font-size: 12.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; }
+.arp .atile dl { display: grid; grid-template-columns: auto auto auto; gap: 2px 10px; margin: 12px 0 0; font-size: 14.5px; }
+.arp .atile dl.two { grid-template-columns: auto auto; }
+.arp .atile dt { color: var(--muted); font-weight: 400; }
+.arp .atile dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.arp .atile dd.y, .arp .atile .hd { color: var(--muted); }
+.arp .atile .hd { font-size: 12.5px; }
+.arp .atile .diff { margin: 10px 0 0; font-size: 14.5px; }
+.arp .atwo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+@media (max-width: 700px) { .arp .atwo { grid-template-columns: minmax(0, 1fr); } }
+.arp .ascroll { overflow-x: auto; }
+.arp .ascroll table { width: 100%; border-collapse: collapse; font-size: 15.5px; margin: 0; }
+.arp .ascroll th, .arp .ascroll td { text-align: left; padding: 8px 10px 8px 0; border: 0; border-bottom: 1px solid var(--line); vertical-align: top; background: none; }
+.arp .ascroll th { font-size: 13.5px; color: var(--muted); font-weight: 500; }
+.arp .ascroll td.n, .arp .ascroll th.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.arp .ascroll tr.hl td:first-child { box-shadow: inset 3px 0 0 var(--accent); padding-left: 10px; }
+.arp .ascroll tr.oth td { color: var(--muted); }
+.arp .ascroll tr.me td { font-weight: 600; }
+.arp details summary { cursor: pointer; font-weight: 600; margin: 14px 0 4px; min-height: 32px; }
+@media (max-width: 600px) { .arp .ascroll table { font-size: 13.5px; } .arp .ascroll th, .arp .ascroll td { padding: 6px 6px 6px 0; } .arp .hide-s { display: none; } }
+.arp .anote { border-left: 3px solid var(--line); padding-left: 14px; }
+.arp .ame { width: 84px; height: 84px; border-radius: 50%; object-fit: cover; float: right; margin: 0 0 8px 12px; }
+.arp .acta { display: inline-block; margin-top: 4px; padding: 11px 18px; border-radius: 999px; background: var(--accent-fill); color: var(--on-accent); text-decoration: none; font-weight: 600; }
+.arp .afoot { font-size: 14.5px; color: var(--muted); }
+.arp .afoot.ab { padding-top: 0; }
+@media (prefers-reduced-motion: reduce) { .arp *, .arp *::before, .arp *::after { animation: none !important; transition: none !important; } }
+@media print { .arp .vbtn, .arp .aseg, .arp .ahero video { display: none !important; } }
+`;
+
+  function words(c) {
+    const s = c.subject || {}, A = c.areas || [], main = A[0] || { words: 'Dunedin', name: 'Dunedin' }, seller = c.kind === 'seller';
+    const no = /^\s*([0-9]+[A-Za-z]?(?:\/[0-9]+[A-Za-z]?)?)\s/.exec(s.short || '');
+    const range = c.range ? money(c.range.low) + ' and ' + money(c.range.high) : '';
+    const tol = c.floor_tol, f = +s.floor_m2;
+    return {
+      main, others: A.slice(1), seller,
+      home: seller ? 'your home' + (s.short ? ' at ' + s.short : '') : s.short || '',
+      col: seller ? 'Yours' : no ? 'No. ' + no[1] : 'The home',
+      than: seller ? 'yours' : no ? 'No. ' + no[1] : 'the home',
+      pickedWords: c.choose_by === 'price' ? 'Sold between ' + range : 'Floor area within ' + tol + '% of ' + (s.short || 'the home'),
+      pickedShort: c.choose_by === 'price' ? 'sold between ' + range : 'with a floor area within ' + tol + '% of ' + (s.short || 'the home') + '\'s ' + num(f) + ' m²',
+      pickedHead: c.choose_by === 'price' ? 'Sales between ' + range : 'Sales of a similar size to ' + (s.short || 'the home'),
+      floors: c.choose_by === 'floor' && f ? num(Math.ceil(f * (100 - tol) / 100)) + ' m² to ' + num(Math.floor(f * (100 + tol) / 100)) + ' m²' : '',
+    };
+  }
+  const reach = c => { const t = String(c.phone || '').replace(/[^0-9+]/g, ''), out = [];
+    if (t) out.push('call or text me on <a href="tel:' + esc(t) + '"><strong>' + esc(c.phone) + '</strong></a>');
+    if (c.email) out.push('email <a href="mailto:' + esc(c.email) + '">' + esc(c.email) + '</a>');
+    const j = out.join(' or '); return j ? j.charAt(0).toUpperCase() + j.slice(1) : ''; };
+  const areaOf = (c, r) => (c.areas || []).findIndex(a => (a.suburbs || []).some(s => String(s).toLowerCase() === String(r.s || '').toLowerCase()));
+
+  function tile(c, W, r) {
+    const s = c.subject || {}, cmp = ['bedrooms', 'floor_m2', 'land_m2'].some(k => s[k] != null), sec = r.k === 'section';
+    const ph = r.ph ? '<button class="aph" type="button" data-aph="' + r.i + '" aria-label="Photos of ' + esc(r.a) + '"><span class="ct">' + n1(r.ph, 'photo', 'photos') + '</span>' + (r.old ? '<span class="old">From an earlier listing</span>' : '') + '</button>'
+      : '<div class="aph none">No listing photos on record</div>';
+    const line = (k, v, y) => '<dt>' + k + '</dt><dd>' + esc(v) + '</dd>' + (cmp ? '<dd class="y">' + esc(y) + '</dd>' : '');
+    const m2 = v => v == null ? 'n/a' : num(v) + ' m²';
+    const df = (a, b, w) => a == null || b == null ? '' : +a === +b ? 'The same ' + w + ' as ' + W.than : num(Math.round(Math.abs(a - b) * 100) / 100) + ' m² ' + (+a > +b ? 'more ' : 'less ') + w + ' than ' + W.than;
+    const diff = [sec ? '' : df(r.f, s.floor_m2, 'floor area'), r.k === 'home' || sec ? df(r.l, s.land_m2, 'land') : ''].filter(Boolean).join(' · ');
+    return '<article class="atile" data-tile="' + r.i + '">' + ph + '<div class="in"><h3 translate="no">' + esc(r.a) + '</h3><div class="asm">' + esc(r.s) + ' · sold ' + esc(day(r.d)) + '</div><div class="p">' + money(r.p) + '</div>'
+      + '<div class="asm">' + (r.t != null ? 'Sold in ' + n1(r.t, 'day', 'days') : 'Days to sell not recorded') + '</div>' + (KIND[r.k] ? '<div class="kind">' + KIND[r.k] + '</div>' : '')
+      + '<dl' + (cmp ? '' : ' class="two"') + '>' + (cmp ? '<dt></dt><dd class="hd">This one</dd><dd class="hd">' + esc(W.col) + '</dd>' : '')
+      + (sec ? '' : line('Bedrooms', r.b ?? 'n/a', s.bedrooms ?? 'n/a') + line('Floor', m2(r.f), m2(s.floor_m2))) + line('Land', land(r.l), land(s.land_m2)) + '</dl>' + (diff ? '<p class="diff">' + esc(diff) + '</p>' : '') + '</div></article>';
+  }
+
+  function chart(c, only) {
+    const W = words(c), on = new Set(c.picked || []), R = (c.rows || []).map(row).filter(r => !only || areaOf(c, r) === 0), oth = new Set(R.filter(r => r.k !== 'home').map(r => String(r.i)));
+    const svg = window.MKT.yearSales(R.map(r => ({ id: r.i, price: r.p, date: r.d, label: r.a + ', ' + r.s, on: on.has(r.i) })),
+      { from: c.from, to: c.to, shade: c.range ? { lo: c.range.low, hi: c.range.high } : null, onWords: W.pickedWords, restWords: 'Every other home sold' });
+    return svg.replace(/class="mk-sale( on)?" data-id="([0-9]+)"/g, (m, x, i) => oth.has(i) ? 'class="mk-sale' + (x || '') + ' oth" data-id="' + i + '"' : m)
+      .replace('<span>Tap a dot', () => (oth.size ? '<span><i class="mk-key oth"></i>Sections, lifestyle blocks and homes on more than half a hectare</span>' : '') + '<span>Tap a dot');
+  }
+
+  function html(c, o) {
+    o = o || {}; const W = words(c), s = c.subject || {}, R = (c.rows || []).map(row), on = new Set(c.picked || []), m = W.main, k = c.contact || {}, h = o.header || null, L = o.logos || {};
+    const wide = W.others.length > 0, oWords = list(W.others.map(a => a.words)), name = k.name || 'Tim McGuire', facts = ['bedrooms', 'floor_m2', 'land_m2'].some(x => s[x] != null);
+    const top = '<header class="atop ab"><div class="aw"><div>' + (L.light ? '<img class="alogo lt" src="' + esc(L.light) + '" alt="McGuire Real Estate"><img class="alogo dk" src="' + esc(L.dark) + '" alt="McGuire Real Estate">' : '<strong>McGuire Real Estate</strong>') + '</div>'
+      + '<div class="awho">' + (c.for ? 'Prepared for <span translate="no">' + esc(c.for) + '</span> · ' : '') + esc(long(c.made_on)) + '</div></div></header>';
+    const hero = '<div class="ahero">' + (h && h.video ? (h.still ? '<img src="' + esc(h.still) + '" alt="">' : '') + '<video data-avid src="' + esc(h.video) + '"' + (h.still ? ' poster="' + esc(h.still) + '"' : '') + ' muted loop playsinline preload="metadata" aria-hidden="true"></video><span class="credit">Video: ' + esc(h.credit || 'DunedinNZ') + '</span>' : '')
+      + '<div class="in"><p class="kick">Area report · ' + esc(m.name) + '</p><h1>A year of property sales in ' + esc(m.words) + '</h1></div>' + (h && h.video ? '<button class="vbtn" type="button" data-avbtn>Pause video</button>' : '') + '</div>';
+    const v = c.review, review = v && v.body ? '<section class="ab" style="padding-bottom:0"><div class="aw"><figure class="atq"><div class="stars" role="img" aria-label="Rated ' + esc(v.rating) + ' out of 5">' + '★'.repeat(Math.max(1, Math.min(5, +v.rating || 5))) + '</div><blockquote translate="no">“' + esc(v.body) + '”</blockquote><figcaption><strong>' + esc(v.reviewer) + '</strong> · Google review'
+      + (v.on ? ', ' + esc(day(v.on, { month: 'long', year: 'numeric' })) : '') + '</figcaption></figure></div></section>' : '';
+    const lede = 'Every property that sold in ' + m.words + ' over the past year' + (wide ? ', with ' + oWords + ' alongside for context' : '') + '. The ' + (c.choose_by === 'price' ? 'sales between ' + money(c.range.low) + ' and ' + money(c.range.high) : 'homes ' + W.pickedShort) + ' are picked out' + (W.home && facts ? ', each set beside ' + W.home : '') + '.';
+    const act = c.own_listing ? '<p class="aact" data-act>I act for the sellers' + (s.short ? ' of ' + esc(s.short) : '') + ', so this report gives facts only. A lawyer, lender or registered valuer can advise you independently.</p>' : '';
+    const fig = (x, y) => '<div class="afg"><div class="v">' + x + '</div><div class="k">' + esc(y) + '</div></div>';
+    const figs = [fig(num(m.sold), (m.sold === 1 ? 'property' : 'properties') + ' sold in ' + m.words), m.median != null ? fig(money(m.median), 'home median in ' + m.words) : '',
+      fig(num((c.picked || []).length), W.pickedShort + (wide ? ', across all of these suburbs' : '')), m.days != null ? fig(n1(m.days, 'day', 'days'), 'median time to sell in ' + m.words) : ''].join('');
+    const also = [m.sections ? n1(m.sections, 'bare section', 'bare sections') : '', m.acreage ? n1(m.acreage, 'lifestyle, rural or larger property', 'lifestyle, rural or larger properties') : ''].filter(Boolean);
+    const others = (m.median != null ? 'The home median counts the ' + num(m.homes) + ' homes in ' + m.words + ' on residential sections.' : 'Fewer than three homes on residential sections sold in ' + m.words + ', so no median is given.') + (also.length ? ' Also sold there: ' + also.join(' and ') + '.' : '');
+    const first = '<section class="ab"><div class="aw"><p class="alede">' + esc(lede) + '</p>' + act + '<div class="afigs">' + figs + '</div><p class="asm" style="margin:12px 0 0">' + esc(others) + '</p>'
+      + (wide ? '<div class="aseg" role="group" aria-label="Which sales the chart shows"><button type="button" data-aview="all" aria-pressed="true">' + esc(m.name) + ' and its neighbours</button><button type="button" data-aview="main" aria-pressed="false">' + esc(m.name) + ' only</button></div>' : '')
+      + '<div class="achart" data-achart style="margin-top:' + (wide ? 0 : 26) + 'px">' + chart(c, false) + '</div><p class="aat" data-aat role="status"></p></div></section>';
+    const T = (c.tiles || []).map(i => R[i]).filter(Boolean);
+    const tiles = '<section class="ab alt" data-atiles><div class="aw"><h2>' + esc(W.pickedHead) + '</h2><p class="asm">' + esc(T.length
+      ? (c.choose_by === 'price' ? 'Properties that sold for between ' + money(c.range.low) + ' and ' + money(c.range.high) + ' in the past year' : 'Homes with a floor area of ' + W.floors + ' that sold in the past year')
+        + (wide ? ', ' + m.name + ' first' : '') + '.' + (facts && W.home ? ' Each is set beside ' + (W.seller ? 'the details on record for ' + (s.short || 'your home') : W.home) + ', so you can see how the size and the land compare.' : '')
+        + ' Tap a picture to see the photos from the listing. Bathrooms, garaging, outlook, condition and layout all differ from one home to the next, and sale records don\'t show them.'
+      : 'No sale in the past year is set out here. Every sale is in the chart above and the full list below.') + '</p><div class="atiles">' + T.map(r => tile(c, W, r)).join('') + '</div></div></section>';
+    const sell = [m.timed >= 3 ? 'Half of the ' + m.words + ' homes with a recorded selling time sold within ' + n1(m.days, 'day', 'days') + ' of being listed, and ' + num(m.quick) + ' of those ' + num(m.timed) + ' sold within three weeks.' : '',
+      m.low != null ? 'Homes on residential sections there sold for between ' + money(m.low) + ' and ' + money(m.high) + '.' : ''].filter(Boolean);
+    const sub = '<section class="ab"><div class="aw' + (sell.length ? ' atwo' : '') + '">' + (sell.length ? '<div><h2>How ' + esc(m.words) + (m.suburbs && m.suburbs.length > 1 ? ' have' : ' has') + ' been selling</h2>' + sell.map(t => '<p>' + esc(t) + '</p>').join('') + '</div>' : '')
+      + '<div><h2>Suburb by suburb</h2><p class="asm">Homes on residential sections only. A median is shown once three or more homes have sold.</p><div class="ascroll"><table data-asub><thead><tr><th>Suburb</th><th class="n">Homes sold</th><th class="n">Median</th><th class="n">Days to sell</th></tr></thead><tbody>'
+      + (c.areas || []).map((a, i) => '<tr' + (i ? '' : ' class="me"') + '><td>' + esc(a.name) + '</td><td class="n">' + num(a.homes) + '</td><td class="n">' + (a.median != null ? money(a.median) : 'n/a') + '</td><td class="n">' + (a.days ?? 'n/a') + '</td></tr>').join('') + '</tbody></table></div></div></div></section>';
+    const head = '<thead><tr><th>Address</th><th class="n">Sold</th><th class="n">Price</th><th class="n">Floor</th><th class="n hide-s">Land</th><th class="n hide-s">Beds</th><th class="n hide-s">Days</th></tr></thead>';
+    const tr = r => '<tr class="' + (on.has(r.i) ? 'hl' : r.k !== 'home' ? 'oth' : '') + '" data-row="' + r.i + '"><td><span translate="no">' + esc(r.a) + '</span><div class="asm">' + esc(r.s) + (KIND[r.k] ? ' · ' + KIND[r.k] : '') + '</div></td><td class="n">' + esc(day(r.d)) + '</td><td class="n">' + money(r.p) + '</td><td class="n">' + (r.f != null ? num(r.f) + ' m²' : 'n/a') + '</td><td class="n hide-s">' + land(r.l) + '</td><td class="n hide-s">' + (r.b ?? 'n/a') + '</td><td class="n hide-s">' + (r.t ?? 'n/a') + '</td></tr>';
+    const mine = R.filter(r => areaOf(c, r) === 0), rest = R.filter(r => areaOf(c, r) !== 0);
+    const tbl = (t, a, open) => a.length ? '<details' + (open ? ' open' : '') + '><summary>' + esc(t) + ': ' + (a.length === 1 ? '1 sale' : 'all ' + num(a.length) + ' sales') + '</summary><div class="ascroll"><table>' + head + '<tbody>' + a.map(tr).join('') + '</tbody></table></div></details>' : '';
+    const all = '<section class="ab alt" data-aall><div class="aw"><h2>Every property sold in the past year</h2><p class="asm">Every sale is here, including bare sections, lifestyle blocks and homes on more than half a hectare, each marked. Those are left out of the home medians above. The sales picked out carry a red edge.</p>'
+      + tbl(m.name, mine, true) + tbl(oWords, rest, false) + '</div></section>';
+    const ab = k.about || {}, pic = o.pub && /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(ab.image_path || k.photo_path || '')) ? o.pub + (ab.image_path || k.photo_path) : '', rc = reach(k);
+    const book = W.seller && /^https:\/\//.test(c.booking || '') ? c.booking : '';
+    const about = '<section class="ab"><div class="aw atwo"><div class="anote"><h2>About this report</h2><p>This is a snapshot of what has sold, not an appraisal' + (s.short ? ' of ' + esc(s.short) : '') + '. Sale records don\'t show condition, outlook or sun, or the work someone has put into a home.</p>'
+      + (W.seller ? '<p>When the time suits you, I\'d be glad to walk through your home with you and put a considered written appraisal in your hands.</p>' : '') + '</div>'
+      + '<div class="anote" data-aabout><h2>' + esc(W.seller ? ab.heading || 'A bit about me' : 'Questions?') + '</h2>' + (pic ? '<img class="ame" src="' + esc(pic) + '" alt="' + esc(name) + '" width="84" height="84">' : '')
+      + (W.seller ? String(ab.body || '').split(/\n\s*\n/).map(t => t.trim()).filter(Boolean).map(t => '<p>' + esc(t) + '</p>').join('') : '<p>I\'m ' + esc(name) + ', from McGuire Real Estate, an independent Dunedin agency.</p>')
+      + (rc ? '<p>' + rc + (book ? ', or book a time with me:' : '.') + '</p>' : '') + (book ? '<p><a class="acta" data-abook href="' + esc(book) + '" target="_blank" rel="noopener noreferrer">Book a chat</a></p>' : '') + '</div></div></section>';
+    const foot = '<footer class="afoot ab"><div class="aw">Sale figures from REINZ, as held in McGuire Real Estate\'s records to ' + esc(long(c.to)) + '. Floor and land areas are as recorded at sale or by the council, and some were not recorded. Listing photos are from REINZ records and McGuire Real Estate\'s files.'
+      + (h && h.video ? ' Header video: ' + esc(h.credit || 'DunedinNZ') + '.' : '') + ' Prepared' + (c.for ? ' for <span translate="no">' + esc(c.for) + '</span>' : '') + ' by ' + esc(name) + ', McGuire Real Estate Limited' + (k.licence ? ', ' + esc(String(k.licence).replace(/\.$/, '').replace(/^Licensed/, 'licensed')) : '') + '.</div></footer>';
+    return top + hero + review + first + tiles + sub + all + about + foot;
+  }
+
+  function wire(root, c, o) {
+    o = o || {}; const R = (c.rows || []).map(row), q = s => root.querySelector(s);
+    const v = q('[data-avid]'), vb = q('[data-avbtn]');
+    if (v && vb) {
+      const lab = () => { vb.textContent = v.paused ? 'Play video' : 'Pause video'; };
+      vb.addEventListener('click', () => { if (v.paused) { const p = v.play(); if (p) p.catch(() => { }); } else v.pause(); });
+      v.addEventListener('play', lab); v.addEventListener('pause', lab);
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) { const p = v.play(); if (p) p.catch(() => { }); }
+      lab();
+    }
+    const at = q('[data-aat]'), ch = q('[data-achart]');
+    const show = el => { const r = R[+el.dataset.id]; if (!r) return; ch.querySelectorAll('.mk-sale.at').forEach(x => x.classList.remove('at')); ch.querySelectorAll('.mk-sale[data-id="' + r.i + '"]').forEach(x => x.classList.add('at'));
+      at.innerHTML = '<strong translate="no">' + esc(r.a) + '</strong>, ' + esc(r.s) + ': ' + money(r.p) + ', ' + esc(day(r.d)) + (KIND[r.k] ? ', ' + KIND[r.k].toLowerCase() : '') + (r.k === 'section' ? ', ' + land(r.l) : r.f != null ? ', ' + num(r.f) + ' m² floor' : ''); };
+    ch.addEventListener('click', e => { const d = e.target.closest && e.target.closest('.mk-sale'); if (d) show(d); });
+    ch.addEventListener('focusin', e => { if (e.target.classList && e.target.classList.contains('mk-sale')) show(e.target); });
+    root.querySelectorAll('[data-aview]').forEach(b => b.addEventListener('click', () => { root.querySelectorAll('[data-aview]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); ch.innerHTML = chart(c, b.dataset.aview === 'main'); at.textContent = ''; }));
+    const got = {}, asked = new Set(); let wait = new Set(), timer = null;
+    const put = i => { const b = q('[data-aph="' + i + '"]'), u = got[i]; if (!b || !u || !u.length || b.querySelector('img')) return; const im = document.createElement('img'); im.src = u[0]; im.alt = R[i].a + ', the first photo'; im.loading = 'lazy'; im.decoding = 'async'; b.prepend(im); };
+    const ask = async () => {
+      timer = null; const go = [...wait].slice(0, 24); go.forEach(i => { wait.delete(i); asked.add(i); }); if (wait.size) timer = setTimeout(ask, 50);
+      if (!go.length) return;
+      let r = null; try { r = await o.photos(go); } catch (_) { r = null; }
+      if (!r) { go.forEach(i => asked.delete(i)); return; }   // no answer: asked again on a tap
+      go.forEach(i => { got[i] = Array.isArray(r[i]) ? r[i] : []; put(i); });
+    };
+    const want = i => { if (!o.photos || asked.has(i) || wait.has(i)) return; wait.add(i); if (!timer) timer = setTimeout(ask, 60); };
+    const tiles = [...root.querySelectorAll('[data-aph]')];
+    if ('IntersectionObserver' in window) { const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { io.unobserve(e.target); want(+e.target.dataset.aph); } }), { rootMargin: '700px 0px' }); tiles.forEach(b => io.observe(b)); } else tiles.forEach(b => want(+b.dataset.aph));
+    tiles.forEach(b => b.addEventListener('click', () => { const i = +b.dataset.aph, r = R[i]; if (!got[i]) return want(i); window.LBX.open({ items: got[i].map((src, n) => ({ src, alt: r.a + ', photo ' + (n + 1), caption: r.a + (r.old ? '. From an earlier listing' : '') })), start: 0, label: 'Photos of ' + r.a, opener: b }); }));
+  }
+  window.AREA = { css, html, wire, words, KIND, money, land };
+})();
+
+</script>
+<script>
+(function () {
+  'use strict';
+  const C = window.AREA_CFG, box = document.getElementById('area');
+  const raw = (/\/area\/([^/?#]+)\/?$/.exec(location.pathname) || [])[1] || location.hash.replace(/^#/, '');
+  const m = /^(?:[a-z0-9]+(?:-[a-z0-9]+)*-)([A-Za-z0-9]{14})$/.exec(raw), code = m ? m[1] : '';
+  if (code && !/\/area\//.test(location.pathname)) try { history.replaceState(null, '', '/area/' + raw); } catch (_) { }
+  const plain = (h, p, again) => { box.innerHTML = '<div class="plain" role="status"><h1>' + h + '</h1><p>' + p + '</p>' + (again ? '<p><button type="button" id="again">Try again</button></p>' : '') + '</div>'; if (again) document.getElementById('again').addEventListener('click', open); };
+  const dead = () => plain('This link isn\'t working', 'Ask Tim for a new one.');
+  const call = async body => { const r = await fetch(C.url + '/functions/v1/area-report', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: C.key }, body: JSON.stringify(body), referrerPolicy: 'no-referrer' }); return r.json(); };
+  let going = false;
+  async function open() {
+    if (going) return; going = true;
+    let j = null; try { j = await call({ action: 'open', code }); } catch (_) { j = null; }
+    going = false;
+    if (!j || j.reason === 'error') return plain('Something went wrong', 'Check your connection, then try again.', true);
+    if (j.reason === 'busy_network') return plain('Very busy just now', 'Please try again in an hour.', true);
+    if (j.ok !== true || !j.content) return dead();
+    const st = document.createElement('style'); st.textContent = window.AREA.css; document.head.appendChild(st);
+    box.innerHTML = '<div class="arp">' + window.AREA.html(j.content, { header: j.header, logos: C.logos, pub: C.pub }) + '</div>';
+    window.AREA.wire(box.firstElementChild, j.content, { photos: async tiles => { const r = await call({ action: 'photos', code, version: j.version, tiles }); return r && r.ok ? r.photos : null; } });
+  }
+  if (!code) return dead();
+  if (document.prerendering) document.addEventListener('prerenderingchange', open, { once: true }); else open();
+})();
+
+</script>
+</body>
+</html>

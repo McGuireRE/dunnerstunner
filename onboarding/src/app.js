@@ -1871,6 +1871,7 @@ function lawyerForm(id, title, blurb) {
         ${fold('fv','First visit', pfv.length ? `${n(pfv.length, 'visit', 'visits')} · last ${fmtDate(pfv[0].started_at)}` : 'None yet', fvTile)}
         ${fold('apr', 'Appraisal report', papr.length ? `${n(papr.length, 'report', 'reports')} · updated ${fmtDate(papr[0].updated_at)}` : 'None yet', aprTile)}
         ${PORTAL ? fold('buy', 'Buyer development', 'Loading...', buyTileHTML(id)) : ''}
+        ${fold('area', 'Area reports', 'None yet', `<div class="pfold-b">${arSlot('property', id, true)}</div>`, 'no-print')}
         ${fold('off', 'Offers', offFact, offTile)}
         ${fold('forms', 'Documents after signing', pforms.length ? `${pforms.filter(x => x.status === 'signed').length} of ${pforms.length} signed` : 'None yet', formsTile)}
       </div>
@@ -1914,6 +1915,7 @@ function lawyerForm(id, title, blurb) {
     fvTileWire(id);
     tlMount($('#tlCard'), id);   // 073 (read after the page is drawn; never waited on)
     buyTileFact(id);   // 085, the same way
+    arMount();   // 086: its area reports
     wireStageTile(id, p, inForce);
     offersTileWire(p, OFX);
     crWireProperty(p);
@@ -11709,6 +11711,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('appraisals/:id/copy', 'appraisal', a => viewAppraisalCopy(a)),      // LW3 phase E (037): the copy they were sent, as they see it (a sent one is never in Removed)
     R('appraisals/:id', 'appraisal', a => apvGate(a, () => viewAppraisalView(a, false))),
     R('appraisals/:id/present', 'appraisal', a => apvGate(a, () => viewAppraisalView(a, true))),
+    R('area-reports', 'areaReports', () => viewAreaReports()),   // 086: area reports, made for one person
+    R('area-reports/:id(?:/(setup|sales|preview|copy))?', 'areaReport', (a, s) => viewAreaReport(a, s)),
     R('translations', 'viewTranslations', () => APP_TRANSLATION ? RAW.viewTranslations() : viewPortalMissing()),
     R('settings/about', 'siteSettings', () => viewSiteSettings()),   // 038: Tim's About and contact, for every page
     R('messages/:id', 'contactMessage', m => viewContactMessage(m)),   // 038: a message sent through "Send a message"
@@ -11776,6 +11780,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (/^leads\/.+/.test(path)) return ['leads', 'Leads'];
     if (path === 'translations' || path === 'settings/about' || path === 'settings/security' || path === 'settings/timeline' || /^messages\//.test(path)) return ['', 'Home'];
     if (path === 'settings/dwellhub' || path === 'dwellhub/callback') return ['appraisals/sales', 'Sales library'];
+    if (path === 'area-reports') return ['appraisals', 'Appraisals'];
+    if (/^area-reports\/.+/.test(path)) return ['area-reports', 'Area reports'];
     return null;
   }
   // in person: a signing pad, or a page done together with the vendors, is on screen. A vendor may be holding the tablet, so
@@ -11888,7 +11894,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     ['pointerdown', 'keydown', 'click'].forEach(t => document.addEventListener(t, e => { if (e.isTrusted) ROUTE_OPENING = null; }, true));   // a page Tim moves to himself is a new history entry, even while another is loading
     try { history.scrollRestoration = 'manual'; } catch (_) { }   // every page starts at the top, as it does when opened from a button
     // leaving the portal altogether (reload, closing the tab, back to a page opened separately): the browser's own question
-    window.addEventListener('beforeunload', e => { if (IS_AGENT && (JDIRTY || (ABS_OPEN && ABS_OPEN.going()) || $('#main .sig-wrap .unsaved'))) { e.preventDefault(); e.returnValue = ''; } });
+    window.addEventListener('beforeunload', e => { if (IS_AGENT && (JDIRTY || (ABS_OPEN && ABS_OPEN.going()) || $('#main .sig-wrap .unsaved') || Object.keys(ARQS).some(arLeft))) { e.preventDefault(); e.returnValue = ''; } });
   }
   // after sign-in: the address on screen, or the one asked for before the sign-in link, or an unfinished inspection, or Home
   async function portalBoot() {
@@ -13127,6 +13133,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${open ? `<div class="toolbar ld-start">${!file && d.kind === 'seller' && p ? `<button class="btn primary" type="button" data-ldstart="fv">First visit</button>${placeOk ? '<button class="btn ghost" type="button" data-ldstart="ap">Appraisal report</button>' : ''}` : ''}</div>
         ${!file && d.kind === 'seller' && p && !placeOk ? '<p class="small ld-line">An appraisal needs the street address.</p>' : ''}
         <div class="card note tight ld-ask" id="ldStartAsk" hidden><p class="small" style="margin:0 0 6px" id="ldStartQ"></p><div class="toolbar" style="margin:0"><button class="btn primary" type="button" id="ldStartGo">Start</button><button class="btn ghost" type="button" id="ldStartNo">Not yet</button></div></div>` : ''}
+        ${d.kind === 'seller' ? arSlot('lead', d.id, open) : ''}
         <div class="toolbar ld-tail">${d.connected_at ? `<label class="chip ld-lo"><input type="checkbox" id="ldLocked" ${d.lockedon_added_at ? 'checked' : ''}>Added to LockedOn${d.lockedon_added_at ? ' <span class="small">' + esc(shortDay(d.lockedon_added_at)) + '</span>' : ''}</label>` : ''}${open ? '' : '<button class="btn ghost" type="button" id="ldReopen">Reopen</button>'}</div>
         ${open ? `<details class="pf-edit" id="ldCloseFold"><summary>Close this lead</summary><div class="chip-row" role="radiogroup" aria-label="Why">${LEAD_CLOSE.map(([k, t]) => `<label class="chip"><input type="radio" name="ldWhy" value="${k}">${t}</label>`).join('')}</div>
           <label class="f" for="ldWhyNote">A note <span class="opt">(optional)</span></label><input type="text" id="ldWhyNote" maxlength="1000"><div class="toolbar"><button class="btn primary" type="button" id="ldCloseGo">Close it</button></div></details>` : ''}
@@ -13260,6 +13267,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const nw = $('#ldNoWhoGo'); if (nw) nw.addEventListener('click', () => { const f = $('#ldAddP'); if (!f) return; f.open = true; f.scrollIntoView({ block: 'start' }); const n = $('#ldPName'); if (n) n.focus(); });
     if (pc) profPersonWire(pc, redraw);
     tlMount($('#tlCard'), p && p.id);   // 073: the place's timeline (a seller's lead)
+    arMount();   // 086: their area reports
     if (msg !== true && typeof msg !== 'string') top();
   }
 
@@ -13344,6 +13352,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="pp-two"><div class="pp-l1">
       ${banner ? `<div class="card note tight" id="ppBanner"><p class="small" style="margin:0">${banner}</p></div>` : ''}
       ${'goals' in c ? personGoalsHTML(c) : ''}
+      ${arSlot('person', cid, true, true)}
       </div><div class="pp-side">
       ${profPersonHTML(c, { page: true })}
       </div><div class="pp-l2">
@@ -13355,6 +13364,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     personGoalsWire(c, redrawP);
     repoWire('c:' + cid, pdocs, { cid, cids: [cid] });   // 063
     tlPersonStage(c);   // 073: the stage of the home they are selling (read, never waited on)
+    arMount();   // 086: their area reports
     const ag = $('#ppArchiveGo'); if (ag) ag.addEventListener('click', async () => { if (ag.dataset.sure !== '1') { ag.dataset.sure = '1'; ag.textContent = 'Tap again to archive'; return; }
       if (await leadCall(ag, 'agent_person_archive', { p_contact: cid })) { toast('Archived. They are under Archived on People.'); portalNav('people'); } });
     if (msg !== true && typeof msg !== 'string') top();
@@ -13368,6 +13378,333 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     header('Property', '', 0); actions(false);
     main().innerHTML = `<div class="view-pad" id="pfProfileOnly"><span class="agent-flag af-plain">Only you see this</span><h1 translate="no">${esc(p.address || 'Property')}</h1>
       <div class="card note tight"><p class="small" style="margin:0">This place is on someone's profile, not a property file. It becomes a file when you start a First visit, an appraisal or a disclosures check on it.</p></div></div>`;
+    top();
+  }
+
+  /* ───────── 086: Area reports (onboarding/AREA-REPORTS-PLAN.md; Tim's decisions of 25 December 2026) ─────────
+     A year of sales around a home, made for one named person from their lead, their page in People or the property, and sent by Tim
+     himself on its own link. Four steps, each an address: set up (it saves as he goes), check the sales, preview, send. The report is drawn
+     by area-report-core.js (window.AREA), the same file the public page has. Nothing here sends anything: he copies the link, or opens a
+     text or a drafted email on his own phone, and says himself that it went. */
+  const AR_HOW = [['text', 'By text'], ['email', 'By email'], ['link', 'Another way']];
+  const AR_KIND = { acre: 'More than half a hectare', section: 'Bare section', lifestyle: 'Lifestyle block', other: 'Not a home' };
+  const arStreet = a => String(a || '').split(',')[0].trim();
+  const arName = r => String(r.for_name || '').trim() || 'No name yet';
+  const arFirst = s => String((s.person && s.person.first) || String(s.for_name || '').trim().split(/\s+/)[0] || '').trim();
+  const arTimes = n => n === 1 ? 'once' : n === 2 ? 'twice' : n + ' times';
+  const arN = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+  const arOpened = r => r.visits ? `Opened ${arTimes(+r.visits)}, last ${shortDay(r.last_visit)}` : 'Not opened';
+  const arStand = r => r.status === 'draft' ? 'Draft' : r.status === 'off' ? 'Link off' : r.status === 'sent' ? arOpened(r) : r.visits ? arOpened(r) : 'Ready, not sent';
+  const arWhat = r => [`<span translate="no">${esc(arStreet(r.address) || r.suburb || 'No suburb yet')}</span>`, r.kind === 'buyer' ? 'for a buyer' : '', r.sent_at ? 'sent ' + esc(shortDay(r.sent_at)) : r.made_at ? 'made ' + esc(shortDay(r.made_at)) : ''].filter(Boolean).join(' · ');
+  const arGo = (id, step) => 'area-reports/' + id + (step ? '/' + step : '');
+  async function arList(args) { try { const { data, error } = await sb.rpc('agent_area_reports', Object.assign({ p_contact: null, p_lead: null, p_property: null }, args || {})); return !error && Array.isArray(data) ? data.filter(r => okId(r.id)) : null; } catch (_) { return null; } }
+  const arRowHTML = (r, more) => `<li data-arrow="${esc(r.id)}"><div class="what">${plink(arGo(r.id), `<strong translate="no">${esc(more ? arName(r) : 'Area report')}</strong>`)}<span class="small">${arWhat(r)}</span>${r.since > 0 ? `<span class="small">${esc(arN(r.since, 'sale', 'sales'))} since</span>` : ''}${r.price_own ? '<span class="small ar-bad">Your own listing now, and theirs was chosen by price. Update it, or turn the link off.</span>' : ''}</div><div class="ar-r"><span class="small">${esc(arStand(r))}</span>${more && (r.since > 0 || r.price_own) && r.status !== 'off' ? `<button class="btn link" type="button" data-arup="${esc(r.id)}">Update it</button>` : ''}</div></li>`;
+  // the part on a lead, a person or a property: its reports, a line each, and the button. Read after the page is drawn, never waited on
+  const arSlot = (from, id, can, card) => okId(id) ? `<div class="${card ? 'card tight ' : ''}ar-slot no-print" data-arfrom="${from}" data-arid="${esc(id)}">${card ? '<h2>Area reports</h2>' : ''}<div class="ar-lines"></div>${can ? '<div class="toolbar" style="margin:6px 0 0"><button class="btn ghost" type="button" data-armake>Make an area report</button></div>' : ''}</div>` : '';
+  async function arMount() {
+    const el = $('#main .ar-slot'); if (!el) return; const from = el.dataset.arfrom, id = el.dataset.arid, b = $('[data-armake]', el);
+    if (b) b.addEventListener('click', () => arStart(b, from, id));
+    const rows = await arList({ [from === 'person' ? 'p_contact' : 'p_' + from]: id }); if (!el.isConnected || !rows) return;
+    const since = rows.map(r => r.prospective_seller_at).find(Boolean);
+    $('.ar-lines', el).innerHTML = (from === 'lead' && since ? `<p class="small" style="margin:6px 0 0"><span class="pill okp" id="ldProspective">Prospective seller</span> since ${esc(shortDay(since))}</p>` : '')
+      + (rows.length ? `<ul class="needs">${rows.map(r => arRowHTML(r)).join('')}</ul>` : '');
+    const f = el.closest('.pfold'), ff = f && f.querySelector(':scope > summary .pfold-f'); if (ff) ff.textContent = rows.length ? `${arN(rows.length, 'report', 'reports')} · ${arStand(rows[0])}` : 'None yet';
+  }
+  async function arStart(b, from, id, kind) { const r = await leadCall(b, 'agent_area_report_new', { p: { from, id, kind: kind || 'seller' } }, 'Starting...'); if (r && okId(r.id)) { AR_SAVED = null; await portalNav(arGo(r.id, 'setup')); return r; } return null; }
+
+  // the list: every report, the newest first, with New, "Update it" where sales have come in since, and the visits
+  async function viewAreaReports() {
+    header('Area reports', '', 0); actions(false); main().innerHTML = '<div class="loading">Loading...</div>';
+    const rows = await arList(); if (CUR !== 'area-reports') return;
+    main().innerHTML = `<div class="view-pad" id="arList"><span class="agent-flag af-plain">Only you see this</span>
+      <div class="p-head"><h1>Area reports</h1><button class="btn primary" type="button" id="arNew" aria-expanded="false" aria-controls="arNewBox">+ New</button></div>
+      <div class="card tight" id="arNewBox" hidden><label class="f" for="arNewQ" style="margin-top:0">Who is it for?</label><input type="text" id="arNewQ" maxlength="120" autocomplete="off" placeholder="Part of their name" data-nodirty><ul class="needs" id="arNewHits" aria-live="polite"></ul>
+        <p class="small" style="margin:8px 0 0">Or open the ${plink('leads', 'lead')} or the ${plink('properties', 'property')} and tap "Make an area report" there.</p></div>
+      ${!rows ? '<div class="card warnc tight"><p class="small" style="margin:0">The reports didn\'t load. Check you have signal, then open this page again.</p></div>'
+        : rows.length ? `<div class="card tight"><ul class="needs" id="arRows">${rows.map(r => arRowHTML(r, true)).join('')}</ul></div>`
+        : '<div class="card note tight"><p class="small" style="margin:0">No area reports here yet. Each one is a year of sales around a home, made for one person.</p></div>'}
+      <p class="small">A report stays as it was sent until you tap "Update it". The link stays the same.</p></div>`;
+    const nb = $('#arNew'), box = $('#arNewBox'), q = $('#arNewQ'), hits = $('#arNewHits'); let seq = 0, tmr = 0;
+    nb.addEventListener('click', () => { box.hidden = !box.hidden; nb.setAttribute('aria-expanded', String(!box.hidden)); if (!box.hidden) q.focus(); });
+    const look = async () => { const t = q.value.trim(), my = ++seq; if (!t) { hits.innerHTML = ''; return; }
+      let ps = null; try { const { data, error } = await sb.rpc('agent_person_pick', { p_q: t }); ps = !error && Array.isArray(data) ? data.filter(x => okId(x.id)).slice(0, 8) : null; } catch (_) { }
+      if (my !== seq || !hits.isConnected) return;
+      hits.innerHTML = !ps ? '<li class="small">Couldn\'t look just now. Try again.</li>' : ps.length ? ps.map(x => `<li><button class="btn link" type="button" data-arwho="${esc(x.id)}"><span translate="no">${esc(x.name || 'Name not known')}</span></button><span class="small">${esc(LEAD_REL[x.relationship] || 'Contact')}</span></li>`).join('') : '<li class="small">Nobody in People by that name.</li>';
+      $$('[data-arwho]', hits).forEach(b => b.addEventListener('click', () => arStart(b, 'person', b.dataset.arwho))); };
+    q.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(look, 250); });
+    $$('[data-arup]').forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to update'; return; }
+      if (await arReady(b.dataset.arup, b) && await leadCall(b, 'agent_area_report_make', { p_id: b.dataset.arup }, 'Updating...')) { toastOnly('Updated. Same link, new sales.'); if (CUR === 'area-reports') viewAreaReports(); } }));
+    top();
+  }
+
+  // one report: its steps are pages of their own. AR_SAVED: the last state the database gave, so moving between steps never waits twice
+  let AR_SAVED = null;
+  const arDraft = s => s.status === 'draft';
+  const arStepsHTML = (s, on) => `<nav class="ar-steps" aria-label="Steps">${[['setup', 'Set up'], ['sales', 'Sales'], ['preview', 'Preview'], ['', 'Send']].map(([k, t], i) => k === on ? `<span class="chip" aria-current="step">${i + 1}. ${t}</span>` : !k && arDraft(s) ? `<span class="chip ar-off">${i + 1}. ${t}</span>` : plink(arGo(s.id, k), `${i + 1}. ${t}`, 'chip')).join('')}</nav>`;
+  const arHead = (s, on, h) => `<span class="agent-flag af-plain">Only you see this</span><h1>${h}</h1><p class="small ar-who"><span translate="no">${esc(arName(s))}</span>${s.address ? ` · <span translate="no">${esc(arStreet(s.address))}</span>` : ''} · ${s.kind === 'buyer' ? 'looking to buy' : 'thinking of selling'}</p>${arStepsHTML(s, on)}`;
+  const arErrText = e => netErr(e) ? 'Not saved. Check you have signal, then try again.' : (e && e.message) || 'Not saved. Try again.';
+  async function viewAreaReport(id, step) {
+    step = step || ''; const here = arGo(id, step); header('Area report', '', 0); actions(false);
+    if (!AR_SAVED || AR_SAVED.id !== id) main().innerHTML = '<div class="loading">Loading...</div>';
+    const told = (ARQS[id] || {}).note || ''; for (const k of Object.keys(ARQS)) await arFlush(k);
+    let s = null, e0 = null; try { const { data, error } = await sb.rpc('agent_area_report_get', { p_id: id }); e0 = error; if (!error && data && okId(data.id)) s = data; } catch (e) { e0 = e; }
+    if (CUR !== here) return;
+    if (!s) return viewPortalMissing(netErr(e0) ? 'This page didn\'t open. Check you have signal, then try again.' : undefined);
+    AR_SAVED = s; const q = arQ(id); arTidy(q, s);
+    if (!('address' in q.patch) && arHome(s) !== q.at) { if (q.at != null && AR_ABOUT.some(k => k in q.patch || k in q.bad)) { arLetGo([q.patch, q.bad]); q.note = AR_MOVED; } q.at = arHome(s); }
+    // not on to the sales past a box to put right, or the question; nor anywhere past something he hasn't been told yet
+    const tell = !!q.note && q.note !== told, back = tell || ((step === 'sales' || step === 'preview') && (arLeft(id) || s.ask_own));
+    if (back || (!step && arDraft(s))) { if (step !== 'setup') setAddr(arGo(id, 'setup'), 'replace'); step = 'setup'; }
+    if (back) { await arSetup(); if (tell && !arLeft(id)) return arShowMsg(); return arHalt(id); }
+    return step === 'setup' ? arSetup() : step === 'sales' ? arSales() : step === 'preview' || step === 'copy' ? arPreview(step === 'copy') : arSend();
+  }
+  // saving as he goes, a queue for each report: what has changed is sent together, one save at a time, the newest value winning.
+  //   patch: changed, not sent yet. sending: on its way. down: the last try had no signal, so it is kept, and goes again by itself.
+  //   bad: boxes the database refused ({key: {v, why}}). Each keeps what he typed, marked with why, and "Next" waits until it is put right.
+  // A refused save is sent again a part at a time, so one wrong box never takes the good ones with it. AR_DONE(sent) redraws what a save can change.
+  const ARQS = {}, AR_AGAIN = 4000, AR_BOX = { for_name: ['#arFor', 'Prepared for'], address: ['#arAddr', 'Address'], bedrooms: ['#arBed', 'Bedrooms'], floor_m2: ['#arFloor', 'Floor'], land_m2: ['#arLand', 'Land'], price_low: ['#arLow', 'From'], price_high: ['#arHigh', 'To'], suburbs: ['#arSubNew', 'Suburb'] };
+  // choices with no box of their own to mark: refused, one is kept too, holds him the same way, and goes again with his next tap
+  const AR_PICK = { left_out: 'The sales you left out', own_listing: 'Your own listings', choose_by: 'By price or floor area', floor_tol: 'Either side of the floor area', clip_id: 'The header video', review_id: 'The review' };
+  //   note: something he must read, kept until he has seen it on Set up and changed something since.
+  const AR_MOVED = 'The home was changed on another screen. Check it here, then carry on.';
+  let AR_DONE = null, AR_DRAW = false;
+  const arQ = id => ARQS[id] || (ARQS[id] = { patch: {}, bad: {}, sending: null, run: null, down: false, note: '', sub: '', t: 0 }), arAny = o => !!o && Object.keys(o).length > 0;
+  const arLeft = id => { const q = ARQS[id]; return !!q && (arAny(q.patch) || arAny(q.bad) || arAny(q.sending)); };   // anything of his the database hasn't got
+  const arForget = id => { if (ARQS[id]) clearTimeout(ARQS[id].t); delete ARQS[id]; };
+  function arSay(t, err) { const m = $('#arMsg'); if (m) { m.textContent = t; m.dataset.kind = err ? 'err' : ''; } }
+  // the line at the bottom: "Saved" only when every box on the page is
+  function arTell(id) {
+    if (!AR_SAVED || AR_SAVED.id !== id) return; const q = arQ(id), ad = $('#arAddr'), sn = $('#arSubNew'), typing = (ad && ad.value.trim() !== String((AR_SAVED.subject || {}).address || '').trim()) || (sn && sn.value.trim());
+    if (q.down) return arSay('Not saved: no signal. It is kept here, and goes again by itself.', true);
+    if (arAny(q.sending) || arAny(q.patch)) return arSay('Saving...');
+    if (arAny(q.bad)) return arSay('Not saved: ' + Object.keys(q.bad).map(k => (AR_PICK[k] || AR_BOX[k][1]) + '. ' + q.bad[k].why).join('. ') + '.' + (q.note ? ' ' + q.note : ''), true);
+    arSay(q.note || (typing ? 'Not saved yet' : 'Saved'), !!q.note);
+  }
+  const arShowMsg = () => { const m = $('#arMsg'); if (m) m.scrollIntoView({ block: 'center' }); };
+  const arLetGo = os => os.forEach(o => AR_ABOUT.forEach(k => { delete o[k]; }));
+  // chosen by floor area there is no price range, so nothing about one can hold him: its boxes are off the page
+  const arTidy = (q, s) => { if (s.choose_by === 'floor' && !('choose_by' in q.patch)) ['price_low', 'price_high'].forEach(k => { delete q.bad[k]; delete q.patch[k]; }); };
+  function arMarks(id) {
+    $$('.ar-bad[data-for]').forEach(x => x.remove()); const bad = arQ(id).bad;
+    Object.keys(AR_BOX).forEach(k => { const [sel, name] = AR_BOX[k], el = $(sel); if (!el) return; const b = bad[k]; if (!b) { el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); return; }
+      if (k === 'suburbs' && !el.value) el.value = b.v;   // the name he added goes back in its box
+      const n = document.createElement('p'); n.className = 'small ar-bad'; n.id = el.id + 'Err'; n.dataset.for = k; n.textContent = name + '. ' + b.why + '.'; el.setAttribute('aria-invalid', 'true'); el.setAttribute('aria-describedby', n.id); (el.closest('.ar-facts, .row2, .ar-add') || el).insertAdjacentElement('afterend', n); });
+  }
+  // may he go on? If not, he is taken to what holds him: a box to put right, or the question
+  function arHalt(id) {
+    const q = arQ(id), k = Object.keys(q.bad)[0], go = el => { if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'center' }); } };
+    if (arLeft(id)) { arMarks(id); arTell(id); go(k && AR_BOX[k] && $(AR_BOX[k][0])); return true; }
+    if (AR_SAVED && AR_SAVED.id === id && AR_SAVED.ask_own) { const n = $('#arOwnNeed'); if (n) n.textContent = 'Tap Yes or No first, then carry on.'; go($('#arOwnYes')); return true; }
+    return false;
+  }
+  function arSave(patch, now) { const id = AR_SAVED.id, q = arQ(id); if (q.at == null) q.at = arHome(AR_SAVED); Object.keys(patch).forEach(k => { delete q.bad[k]; }); Object.assign(q.patch, patch); q.note = ''; arMarks(id); arTell(id); clearTimeout(q.t); q.t = setTimeout(() => arFlush(id), now ? 0 : 500); }
+  async function arFlush(id) {
+    const q = ARQS[id]; if (!q) return; clearTimeout(q.t);
+    Object.keys(AR_PICK).forEach(k => { if (q.bad[k]) { q.patch = Object.assign({ [k]: q.bad[k].v }, q.patch); delete q.bad[k]; } });   // no box to put right, so it is tried again
+    // until nothing is waiting and nothing is on its way: another tap may have started the next save while this one waited
+    while (q.run || arAny(q.patch)) {
+      if (!q.run) { q.sending = q.patch; q.patch = {}; q.run = arPut(q, id).finally(() => { q.run = null; }); }
+      await q.run; if (q.down) return;
+    }
+  }
+  // before "Make the report" and "Update it": nothing he changed may be left out of the copy without his knowing
+  async function arReady(id, b) {
+    b.disabled = true; const told = (ARQS[id] || {}).note || ''; try { await arFlush(id); } finally { b.disabled = false; }   // one tap, one copy
+    const q = arQ(id); if (AR_SAVED && AR_SAVED.id === id) arTidy(q, AR_SAVED);
+    const moved = !!q.note && q.note !== told; if (!arLeft(id) && !moved) return true;
+    if (!moved) toastOnly('Something you changed isn\'t saved yet. Put it right here first.');
+    await portalNav(arGo(id, 'setup')); arShowMsg(); return false;
+  }
+  // q.at: the home this screen shows. The answer to "your own listings?" and the facts are about it, so they go with it (at), and when another
+  // screen has changed the home since, they are let go, the page shows the new home, and he is told
+  const AR_ABOUT = ['own_listing', 'bedrooms', 'floor_m2', 'land_m2'], arHome = s => String((s.subject || {}).address || '');   // exactly as it is kept: the database compares it so
+  async function arPut(q, id) {
+    let todo = [q.sending], last = null, note = ''; const sent = {}; q.down = false; arTell(id);
+    const moved = d => { last = d; q.at = arHome(d); sent.address = true; note = AR_MOVED; arLetGo([q.patch, q.bad, ...todo]); };
+    while (todo.length) {
+      const x = todo.shift(), ks = Object.keys(x); if (!ks.length) continue;
+      const about = !('address' in x) && ks.some(k => AR_ABOUT.includes(k));
+      let r; try { r = await sb.rpc('agent_area_report_save', { p_id: id, p: about ? Object.assign({ at: q.at }, x) : x }); } catch (e) { r = { error: e }; }
+      if (!r.error && r.data && okId(r.data.id)) { Object.assign(sent, x); if (!('address' in x) && arHome(r.data) !== q.at) moved(r.data); else { last = r.data; q.at = arHome(r.data); } continue; }
+      if (about && r.error && /changed on another screen/.test(r.error.message || '')) {
+        let g; try { g = await sb.rpc('agent_area_report_get', { p_id: id }); } catch (e) { g = { error: e }; }
+        if (!g.error && g.data && okId(g.data.id)) { AR_ABOUT.forEach(k => { delete x[k]; }); todo.unshift(x); moved(g.data); continue; }
+        r = g;
+      }
+      if (r.error && netErr(r.error)) { q.patch = Object.assign({}, x, ...todo, q.patch); q.down = true; break; }
+      if (ks.length > 1) { todo = ks.sort((a, b) => (b === 'address') - (a === 'address')).map(k => ({ [k]: x[k] })); continue; }   // the address first: the home's facts are its own
+      const k = ks[0], why = String(arErrText(r.error)).replace(/\.\s*$/, ''); if (k in q.patch) continue;   // typed over since: that one is on its way
+      q.bad[k] = AR_PICK[k] ? { v: x[k], why: /^That (clip|review) /.test(why) ? why : 'Tap the button below to try again' } : { v: k === 'suburbs' ? q.sub : x[k], why };
+    }
+    if (last) arTidy(q, last);
+    if (note) { q.note = note; const a = document.activeElement; if (a && a.closest('#arSetup')) { AR_DRAW = true; try { a.blur(); } finally { AR_DRAW = false; } } }   // what was in his box was about the last home
+    q.sending = null; if (q.down) { clearTimeout(q.t); q.t = setTimeout(() => arFlush(id), AR_AGAIN); }
+    if (!AR_SAVED || AR_SAVED.id !== id) return;
+    if (last) AR_SAVED = last; if (AR_DONE && last) AR_DONE(sent);
+    arMarks(id); arTell(id);
+  }
+  // a redraw that keeps his place: the box he is in, its words and his cursor (AR_DRAW: a box taken off the page by it is not one he has left)
+  function arKeep(draw) { const a = document.activeElement, id = a && a.id && main().contains(a) ? a.id : null, typed = id && a.matches('input[type="text"]') ? { v: a.value, s: a.selectionStart, e: a.selectionEnd } : null, y = window.scrollY; AR_DRAW = true; try { draw(); } finally { AR_DRAW = false; }
+    const b = id ? document.getElementById(id) : null; if (b) { b.focus({ preventScroll: true }); if (typed && !b.disabled) { b.value = typed.v; try { b.setSelectionRange(typed.s, typed.e); } catch (_) { } } } window.scrollTo({ top: y }); }
+  const arFig = v => v == null || v === '' ? '' : Number(v).toLocaleString('en-NZ');
+  const arCountHTML = s => { const n = (s.lines || []).length, t = +s.total || 0;
+    if (!(s.suburbs || []).length) return 'Add a suburb first.';
+    if (s.choose_by === 'floor') { const f = +(s.subject || {}).floor_m2; if (!(f > 0)) return 'Add the home\'s floor area above, and the count shows here.';
+      return `<strong>${arN(n, 'sale has', 'sales have')}</strong> a floor area of ${arFig(Math.ceil(f * (100 - s.floor_tol) / 100))} to ${arFig(Math.floor(f * (100 + s.floor_tol) / 100))} m², out of ${arN(t, 'sale', 'sales')}.`; }
+    if (s.price_low == null || s.price_high == null) return `${arN(t, 'sale', 'sales')} in the past year. Type both prices to see how many sit between them.`;
+    if (+s.price_low > +s.price_high) return 'Put the lower price first.';
+    return `<strong>${arN(n, 'sale sits', 'sales sit')}</strong> in that range, out of ${arN(t, 'sale', 'sales')}. You always set this yourself.`; };
+  let AR_SUBS = null, AR_LIB = {};
+  async function arSetup() {
+    const id = AR_SAVED.id, here = arGo(id, 'setup');
+    if (!AR_SUBS) { try { const { data, error } = await sb.rpc('agent_area_suburbs'); if (!error && data) AR_SUBS = data; } catch (_) { } }
+    let revs = []; try { const { data } = await sb.from('tim_reviews').select('id,reviewer,rating,reviewed_on,body,removed_at').eq('ticked', true); revs = (data || []).filter(r => !r.removed_at && r.body).sort((a, b) => (b.rating - a.rating) || (a.reviewed_on < b.reviewed_on ? 1 : a.reviewed_on > b.reviewed_on ? -1 : 0)); } catch (_) { }
+    const lib = (await hlList()) || []; if (CUR !== here) return;
+    const q = arQ(id);
+    const draw = () => {
+      // a box shows what he typed while that is refused or not sent yet, else what is saved; words not added or saved by their own button stay
+      const s = AR_SAVED, box = (k, v) => k in q.bad ? q.bad[k].v : k in q.patch ? q.patch[k] : v, held = (sel, v) => { const el = $('#arSetup ' + sel); return el ? el.value : v; }, sub0 = q.bad.suburbs ? q.bad.suburbs.v : held('#arSubNew', ''), book0 = held('#arBook', s.booking_url || '');
+      const b = s.kind === 'buyer', x = s.subject || {}, fixed = !b && okId(s.property_id), first = arFirst(s), clip = s.clip_id || (lib.find(c => c.is_default) || lib[0] || {}).id, rev = revs.find(r => r.id === s.review_id) || revs[0], units = s.units || [];
+      main().innerHTML = `<div class="view-pad ar-page" id="arSetup" data-nodirty>${arHead(s, 'setup', 'Area report')}
+        <section class="card tight"><h2>Who it is for</h2>
+          ${s.started_from === 'person' && arDraft(s) ? `<div class="chip-row" role="radiogroup" aria-label="Who it is for">${[['seller', 'Thinking of selling'], ['buyer', 'Looking to buy']].map(([k, t]) => `<label class="chip"><input type="radio" name="arKind" value="${k}"${s.kind === k ? ' checked' : ''}>${t}</label>`).join('')}</div>` : ''}
+          <label class="f" for="arFor">"Prepared for"</label><input type="text" id="arFor" maxlength="120" value="${esc(box('for_name', s.for_name))}" data-nodirty autocomplete="off">
+          ${fixed ? `<p class="small" style="margin:10px 0 0">Their home: <span translate="no">${esc(x.address || 'No address yet')}</span></p>` : `<label class="f" for="arAddr">${b ? 'The home they are looking at' : 'Their home'} <span class="opt">(${b && s.choose_by === 'floor' ? 'needed' : 'optional'})</span></label><input type="text" id="arAddr" maxlength="300" value="${esc(box('address', x.address || ''))}" placeholder="Street, suburb" data-nodirty autocomplete="off">`}
+          <div class="ar-facts"><div><label class="f" for="arBed">Bedrooms</label><input type="text" inputmode="numeric" id="arBed" maxlength="2" value="${esc(box('bedrooms', arFig(x.bedrooms)))}" data-nodirty></div><div><label class="f" for="arFloor">Floor m²</label><input type="text" inputmode="decimal" id="arFloor" maxlength="8" value="${esc(box('floor_m2', arFig(x.floor_m2)))}" data-nodirty></div><div><label class="f" for="arLand">Land m²</label><input type="text" inputmode="decimal" id="arLand" maxlength="12" value="${esc(box('land_m2', arFig(x.land_m2)))}" data-nodirty></div></div>
+          <p class="small" style="margin:6px 0 0">Each sale is set beside these.${okId(s.property_id) ? ' One you fill in that the property file is missing is saved there too when you make the report.' : ''}</p>
+          ${b && x.address ? `<div class="ar-own" id="arOwnQ"><p class="f" id="arOwnL">Is this one of your own listings?</p>${s.looks_like ? `<p class="small" style="margin:0 0 6px">This looks like your listing at <strong translate="no">${esc(s.looks_like)}</strong>.</p>` : ''}
+            <div class="chip-row" role="radiogroup" aria-labelledby="arOwnL">${[['Yes', true], ['No', false]].map(([t, v]) => `<label class="chip"><input type="radio" name="arOwn" id="arOwn${t}" value="${v}"${box('own_listing', s.own_listing) === v ? ' checked' : ''}${s.own_found ? ' disabled' : ''}>${t}</label>`).join('')}</div><p class="small ar-bad" id="arOwnNeed" role="status"></p>
+            ${s.own_listing ? `<p class="small" style="margin:6px 0 0">${s.own_found ? 'It is in your property files as a listing. ' : ''}The sales are chosen by floor area, never by price, and the page says you act for the sellers.</p>` : ''}</div>` : ''}</section>
+        <section class="card tight"><h2>Suburbs</h2>
+          <div class="chip-row" id="arSubs">${units.map((u, i) => `<span class="chip ar-sub">${i ? `<button type="button" class="ar-x" data-armain="${i}" aria-label="Make ${esc(u.name)} the main one">${esc(u.name)}</button>` : `<span><strong>${esc(u.name)}</strong> (main)</span>`}<button type="button" class="ar-x" data-arsuboff="${i}" aria-label="Take ${esc(u.name)} off">×</button></span>`).join('')}</div>
+          <div class="ar-add"><input type="text" id="arSubNew" list="arSubList" maxlength="80" value="${esc(sub0)}" placeholder="Add a suburb" aria-label="Add a suburb" data-nodirty autocomplete="off"><button class="btn ghost" type="button" id="arSubAdd">Add</button></div>
+          <datalist id="arSubList">${((AR_SUBS || {}).suburbs || []).map(q => `<option value="${esc(q.name)}">${esc(arN(q.sold, 'sale', 'sales'))}</option>`).join('')}</datalist>
+          ${units.length > 1 ? '<p class="small" style="margin:6px 0 0">Tap a name to make it the main one. Every sale in all of them is in the chart and the full list.</p>' : ''}</section>
+        <section class="card tight"><h2>Which sales get photo tiles</h2>
+          ${b && !s.own_listing ? `<div class="chip-row" role="radiogroup" aria-label="Choose by">${[['price', 'By price'], ['floor', 'By floor area']].map(([k, t]) => `<label class="chip"><input type="radio" name="arBy" value="${k}"${box('choose_by', s.choose_by) === k ? ' checked' : ''}>${t}</label>`).join('')}</div>` : ''}
+          ${s.choose_by === 'floor' ? `<div class="chip-row" role="radiogroup" aria-label="Either side of the home's floor area">${[10, 20, 30, 40].map(k => `<label class="chip"><input type="radio" name="arTol" value="${k}"${+box('floor_tol', s.floor_tol) === k ? ' checked' : ''}>${k}%</label>`).join('')}</div><p class="small" style="margin:6px 0 0">Either side of the home's own floor area.</p>`
+          : `<div class="row2"><div><label class="f" for="arLow">From ($)</label><input type="text" inputmode="numeric" id="arLow" maxlength="12" value="${esc(box('price_low', arFig(s.price_low)))}" data-nodirty autocomplete="off"></div><div><label class="f" for="arHigh">To ($)</label><input type="text" inputmode="numeric" id="arHigh" maxlength="12" value="${esc(box('price_high', arFig(s.price_high)))}" data-nodirty autocomplete="off"></div></div>${b ? `<div class="toolbar" style="margin:8px 0 0"><button class="btn ghost" type="button" id="arWiden"${s.price_low == null || s.price_high == null ? ' disabled' : ''}>Widen 10% each side</button></div>` : ''}`}
+          <p class="small" id="arCount" role="status" style="margin:10px 0 0">${arCountHTML(s)}</p></section>
+        <details class="pfold" id="arLook"><summary><span class="pfold-t">Header video and review</span><small class="pfold-f">${esc([(lib.find(c => c.id === clip) || {}).title, rev ? rev.reviewer : ''].filter(Boolean).join(' · ') || 'None yet')}</small></summary><div class="pfold-b">
+          <div id="arClips">${hlPickerHTML(lib, AR_LIB, { clip }, 'arClip', '')}</div>
+          ${revs.length ? `<label class="f" for="arRev">Review</label><select id="arRev">${revs.map(r => `<option value="${esc(r.id)}"${rev && r.id === rev.id ? ' selected' : ''}>${esc(r.reviewer)}, ${esc(r.body.slice(0, 60))}${r.body.length > 60 ? '...' : ''}</option>`).join('')}</select>${rev ? `<blockquote class="ar-rev" translate="no">${esc(rev.body)}</blockquote>` : ''}` : `<p class="small">No reviews are ticked. Tick some on ${plink('appraisals/reviews', 'Google reviews')}.</p>`}</div></details>
+        ${b ? '' : `<details class="pfold" id="arBookFold"${s.booking_url ? '' : ' open'}><summary><span class="pfold-t">Your booking link</span><small class="pfold-f">${s.booking_url ? 'On every seller\'s report' : 'Not saved yet'}</small></summary><div class="pfold-b"><p class="small">Sellers get a "Book a chat" button. Buyers never do. Paste it once.${s.booking_url ? '' : ' Until then the report shows your mobile and email only.'}</p><input type="url" id="arBook" maxlength="300" value="${esc(book0)}" placeholder="https://" aria-label="Your booking link" data-nodirty autocomplete="off"><div class="toolbar" style="margin:8px 0 0"><button class="btn ghost" type="button" id="arBookSave">Save the link</button></div></div></details>`}
+        <p class="small ar-msg" id="arMsg" role="status"></p>
+        <div class="toolbar"><button class="btn primary" type="button" id="arNext">See the sales</button>${arDraft(s) ? '<button class="btn link" type="button" id="arBin">Throw this draft away</button>' : ''}</div></div>`;
+      // ones that change the rest of the page redraw it; the others only change the count
+      const val = (q, k) => { const el = $(q); if (el) el.addEventListener('input', () => arSave({ [k]: el.value })); };
+      val('#arFor', 'for_name'); val('#arBed', 'bedrooms'); val('#arFloor', 'floor_m2'); val('#arLand', 'land_m2'); val('#arLow', 'price_low'); val('#arHigh', 'price_high');
+      ['#arLow', '#arHigh', '#arFloor', '#arLand'].forEach(q => { const el = $(q); if (el) el.addEventListener('change', () => { const t = el.value.replace(/[$,\s]/g, ''); if (/^\d+(\.\d+)?$/.test(t)) el.value = arFig(t); }); });
+      // the address goes once he leaves the box (never part-typed: another home asks again whether it is his, and starts with no facts of the last one)
+      const ad = $('#arAddr'), at0 = () => String('address' in q.patch ? q.patch.address : q.sending && 'address' in q.sending ? q.sending.address : (AR_SAVED.subject || {}).address || '').trim();
+      if (ad) { const put = () => { const v = ad.value.trim(), was = at0(); if (AR_DRAW || !AR_SAVED || AR_SAVED.id !== id) return;
+          if (v === was) { if (q.bad.address) { delete q.bad.address; arMarks(id); arTell(id); } return; }   // put back as it was: nothing to put right
+          if (was) ['own_listing', 'bedrooms', 'floor_m2', 'land_m2'].forEach(k => [q.patch, q.bad, q.sending || {}].forEach(o => { delete o[k]; })); arSave({ address: v }, true); };
+        ad.addEventListener('input', () => arTell(id)); ['change', 'blur'].forEach(e => ad.addEventListener(e, put)); }
+      $$('input[name="arOwn"]').forEach(r => r.addEventListener('change', () => arSave({ own_listing: r.value === 'true' }, true)));
+      $$('input[name="arBy"]').forEach(r => r.addEventListener('change', () => arSave({ choose_by: r.value }, true)));
+      $$('input[name="arTol"]').forEach(r => r.addEventListener('change', () => arSave({ floor_tol: +r.value }, true)));
+      const wd = $('#arWiden'); if (wd) wd.addEventListener('click', () => { const n = q => +$(q).value.replace(/[^0-9]/g, ''), lo = n('#arLow'), hi = n('#arHigh'); if (!lo || !hi) return; const a = Math.max(1000, Math.round(lo * 0.9 / 1000) * 1000), z = Math.round(hi * 1.1 / 1000) * 1000; $('#arLow').value = arFig(a); $('#arHigh').value = arFig(z); arSave({ price_low: String(a), price_high: String(z) }, true); });
+      const subs = u => arSave({ suburbs: u.flatMap(q => q.suburbs) }, true);
+      $$('[data-arsuboff]').forEach(y => y.addEventListener('click', () => subs(units.filter((_, i) => i !== +y.dataset.arsuboff))));
+      $$('[data-armain]').forEach(y => y.addEventListener('click', () => { const i = +y.dataset.armain; subs([units[i]].concat(units.filter((_, j) => j !== i))); }));
+      const sn = $('#arSubNew'), subsOn = () => 'suburbs' in q.patch || 'suburbs' in (q.sending || {}), addSub = async () => {
+        if (subsOn()) { await arFlush(id); if (subsOn() || CUR !== here) return; }   // the one before it first, so neither is lost
+        const el = $('#arSubNew'), t = el.value.trim(), key = w => w.toLowerCase().replace(/^st\.?\s+/, 'saint ').replace(/\s+/g, ' '); if (!t) return; el.value = ''; q.sub = t; const v = (((AR_SUBS || {}).suburbs || []).find(w => key(w.name) === key(t)) || {}).name || t;   // as the Sales library writes it
+        arSave({ suburbs: (AR_SAVED.units || []).flatMap(w => w.suburbs).concat(v) }, true); };
+      sn.addEventListener('input', () => { delete q.bad.suburbs; arMarks(id); arTell(id); });
+      $('#arSubAdd').addEventListener('click', addSub); sn.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addSub(); } });
+      $('#arClips').addEventListener('change', e => { if (e.target.name === 'arClip') arSave({ clip_id: e.target.value }, true); });
+      const rv = $('#arRev'); if (rv) rv.addEventListener('change', () => arSave({ review_id: rv.value }, true));
+      const bs = $('#arBookSave'); if (bs) bs.addEventListener('click', async () => { const r = await leadCall(bs, 'agent_area_booking_save', { p_url: $('#arBook').value.trim() }); if (r) { AR_SAVED.booking_url = r.booking_url; $('#arBookFold .pfold-f').textContent = r.booking_url ? 'On every seller\'s report' : 'Not saved yet'; atBtn(bs, r.booking_url ? 'Saved. It goes on every seller\'s report you make from now on.' : 'Taken off.', 'ok'); } });
+      $$('input[name="arKind"]').forEach(r => r.addEventListener('change', async () => { await arFlush(id); const old = AR_SAVED.id, n = await leadCall(null, 'agent_area_report_new', { p: { from: 'person', id: AR_SAVED.contact_id, kind: r.value } });
+        if (!n || !okId(n.id)) { const e = leadCall.last; arKeep(draw); return arSay(arErrText(e), true); }   // the other kind is its own draft; this one, never made, goes
+        try { if (n.id !== old) { arForget(old); await sb.rpc('agent_area_report_discard', { p_id: old }); } } catch (_) { }
+        if (CUR !== here) return; AR_SAVED = n; setAddr(arGo(n.id, 'setup'), 'replace'); arSetup(); }));
+      $('#arNext').addEventListener('click', async () => { if ($('#arSubNew').value.trim() && !q.bad.suburbs) await addSub(); const told = q.note; await arFlush(id); if (CUR !== here || arHalt(id)) return;
+        if (q.note && q.note !== told) return arShowMsg();   // something he has just been told: he reads it before going on
+        portalNav(arGo(id, 'sales')); });
+      const bin = $('#arBin'); if (bin) bin.addEventListener('click', async () => { if (bin.dataset.sure !== '1') { bin.dataset.sure = '1'; bin.textContent = 'Tap again to throw it away'; return; } await arFlush(id); if (await leadCall(bin, 'agent_area_report_discard', { p_id: id })) { arForget(id); AR_SAVED = null; toastOnly('Draft thrown away.'); portalNav('area-reports'); } });
+    };
+    let need = false; const sig = () => JSON.stringify([AR_SAVED.own_listing, AR_SAVED.own_found, AR_SAVED.looks_like, AR_SAVED.choose_by]); let shown = sig();
+    AR_DONE = p => { if (CUR !== here || !$('#arSetup')) return; const open = $$('#arSetup details[open]').map(x => x.id);
+      need = need || shown !== sig() || ['address', 'suburbs', 'own_listing', 'choose_by', 'review_id', 'clip_id'].some(k => k in p);
+      if (need && !arAny(q.patch)) { need = false; shown = sig(); /* never while something he has just typed is still to be saved */ arKeep(draw); open.forEach(k => { const f = document.getElementById(k); if (f) f.open = true; }); }
+      else { $('#arCount').innerHTML = arCountHTML(AR_SAVED); const w = $('#arWiden'); if (w) w.disabled = AR_SAVED.price_low == null || AR_SAVED.price_high == null; } };
+    draw(); top(); if (arLeft(id) || q.note) { arMarks(id); arTell(id); }
+    // the clips' pictures come after the page, so he never waits for them
+    if (lib.length) hlClipUrls(lib.map(c => c.id)).then(u => { AR_LIB = u; const el = $('#arClips'); if (CUR === here && el) { const on = ($('input[name="arClip"]:checked', el) || {}).value; el.innerHTML = hlPickerHTML(lib, u, { clip: on }, 'arClip', ''); } });
+  }
+
+  // check the sales: every sale the choices pick out starts ticked; unticking one takes away its photo tile only
+  let AR_SORT = 'new';
+  async function arSales() {
+    const id = AR_SAVED.id, here = arGo(id, 'sales'), L = () => AR_SAVED.lines || [], pics = await slPhotoUrls(L().map(x => x.first).filter(Boolean)); if (CUR !== here) return;
+    const out = new Set(AR_SAVED.left_out || []), home = String(((AR_SAVED.units || [])[0] || {}).name || '');
+    const sorted = () => L().slice().sort((a, b) => AR_SORT === 'low' ? a.price - b.price : AR_SORT === 'floor' ? (b.floor_m2 || 0) - (a.floor_m2 || 0) : 0);   // "Newest" is the order they come in
+    const row = x => `<li class="ar-sale${out.has(x.id) ? ' off' : ''}"><label><input type="checkbox" data-artick="${esc(x.id)}"${out.has(x.id) ? '' : ' checked'}><span class="ar-pic">${pics[x.first] ? `<img src="${esc(pics[x.first])}" alt="" loading="lazy">` : ''}</span>
+        <span class="ar-sb"><strong translate="no">${esc(x.address)}</strong><span class="small">${esc([x.suburb, x.kind === 'home' || x.kind === 'acre' ? [x.bedrooms != null ? x.bedrooms + ' bed' : '', x.floor_m2 != null ? arFig(x.floor_m2) + ' m²' : 'no floor area'].filter(Boolean).join(', ') : ''].filter(Boolean).join(' · '))}</span>${AR_KIND[x.kind] ? `<span class="small"><span class="pill of-draft">${AR_KIND[x.kind]}</span></span>` : ''}</span>
+        <span class="ar-r"><strong>${money(x.price)}</strong><span class="small">${esc(slShort(x.sold_on))}</span><span class="small">${x.photos ? arN(x.photos, 'photo', 'photos') + (x.earlier ? ', earlier listing' : '') : 'No photos'}</span></span></label>${x.photos ? '' : plink('appraisals/sales/' + x.id, 'Add photos', 'btn link ar-ph')}</li>`;
+    const note = () => { const on = L().filter(x => !out.has(x.id)), cnt = (f, one, many) => { const n = on.filter(f).length; return n ? (n === 1 ? one : n + ' ' + many) : ''; };
+      const t = [cnt(x => x.kind === 'section', 'one is a bare section', 'are bare sections'), cnt(x => ['acre', 'lifestyle', 'other'].includes(x.kind), 'one is a larger or rural property', 'are larger or rural properties'), cnt(x => !x.photos, 'one has no photos', 'have no photos')].filter(Boolean); return t.length ? 'Have a look: ' + andList(t) + '.' : ''; };
+    const draw = () => { const s = AR_SAVED, n = L().length, k = L().filter(x => !out.has(x.id)).length;
+      main().innerHTML = `<div class="view-pad ar-page" id="arSales" data-nodirty>${arHead(s, 'sales', n ? arN(n, 'sale', 'sales') + (s.choose_by === 'price' ? ' in range' : ' of a similar size') : 'No sales picked out')}
+        ${n ? `<p class="small">Tap to leave one out. It only loses its photo tile: it stays on the chart and in the full list.</p>
+          <div class="chip-row" role="group" aria-label="Sort by">${[['new', 'Newest'], ['low', 'Lowest price'], ['floor', 'Largest']].map(([q, t]) => `<button class="chip" type="button" data-arsort="${q}" aria-pressed="${AR_SORT === q}">${t}</button>`).join('')}</div>
+          <div class="card tight"><p class="small" id="arTicked" role="status" style="margin:0 0 4px"></p><ul class="needs ar-list">${sorted().map(row).join('')}</ul></div>`
+        : `<div class="card note tight"><p class="small" style="margin:0">${arCountHTML(s)} ${(s.choose_by === 'price' ? s.price_low == null || s.price_high == null : !((s.subject || {}).floor_m2 > 0)) ? '' : 'The report can still be made: every sale is in its chart and full list.'} ${plink(arGo(id, 'setup'), 'Change the choices')}</p></div>`}
+        <p class="small ar-msg" id="arMsg" role="status"></p><div class="toolbar"><button class="btn primary" type="button" id="arNext">Preview the report</button></div></div>`;
+      const say = () => { const t = $('#arTicked'); if (t) { const j = L().filter(x => !out.has(x.id)).length; t.innerHTML = `<strong>${arN(j, 'photo tile', 'photo tiles')}</strong>${j < n ? ', ' + (n - j) + ' left out' : ''}. ${esc(note())}`; } }; say();
+      $$('[data-artick]').forEach(c => c.addEventListener('change', () => { out[c.checked ? 'delete' : 'add'](c.dataset.artick); c.closest('li').classList.toggle('off', !c.checked); say(); arSave({ left_out: [...out] }); }));
+      $$('[data-arsort]').forEach(b => b.addEventListener('click', () => { AR_SORT = b.dataset.arsort; draw(); }));
+      $('#arNext').addEventListener('click', async () => { await arFlush(id); if (CUR !== here) return; if (arLeft(id)) return arTell(id); portalNav(arGo(id, 'preview')); }); };
+    AR_DONE = null; draw(); top();
+  }
+
+  // the preview: what the report would say now, drawn as the page draws it and never counted as a visit. copy: the one the link shows
+  async function arPreview(copy) {
+    const s = AR_SAVED, id = s.id, here = arGo(id, copy ? 'copy' : 'preview'); main().innerHTML = '<div class="loading">Loading...</div>';
+    let r; try { r = await sb.rpc(copy ? 'agent_area_report_copy' : 'agent_area_report_preview', copy ? { p_id: id, p_version: null } : { p_id: id }); } catch (e) { r = { error: e }; }
+    if (CUR !== here) return; const d = r.data, h = (d && d.media) || {}; let hd = null;
+    if (d && h.path) try { const one = async q => { const u = q ? await sb.storage.from(HLB).createSignedUrl(q, 3600) : null; return (u && !u.error && u.data && u.data.signedUrl) || ''; }, [video, still] = await Promise.all([one(h.path), one(h.still)]); if (video) hd = { video, still, credit: h.credit }; } catch (_) { }
+    if (CUR !== here) return;
+    const made = !arDraft(s), bar = copy ? '' : `<div class="toolbar">${plink(arGo(id, 'setup'), 'Change the choices', 'btn ghost')}<button class="btn primary" type="button" data-armakeit>${made ? 'Update it' : 'Make the report'}</button></div>`;
+    main().innerHTML = `<div class="view-pad ar-page" id="arPreview">${copy ? `<span class="agent-flag af-plain">Only you see this</span><h1>As they see it</h1>${d ? `<p class="small">The copy their link opens, made ${esc(shortDay(d.made_at))}. Looking here is never counted as a visit.${d.sealed_ok === false ? ' <strong>This copy no longer matches its seal. Please tell your builder.</strong>' : ''}</p>` : ''}` : arHead(s, 'preview', 'Preview')}
+      ${!d ? `<div class="card note tight"><p class="small" style="margin:0" id="arCant">${esc(r.error ? (netErr(r.error) ? 'It didn\'t load. Check you have signal, then try again.' : r.error.message) : 'No copy has been made yet.')} ${plink(arGo(id, 'setup'), 'Change the choices')}</p></div>` : `${copy ? '' : `<p class="small">${made ? 'What the report would say if you updated it now. Their link still shows the copy made ' + esc(shortDay(s.made_at)) + '.' : 'Exactly what ' + esc(arFirst(s) || 'they') + ' will see. "Make the report" seals this copy and gives you the link. Nothing is sent.'}</p>${d.now_own ? '<div class="card warnc tight" id="arNowFloor"><p class="small" style="margin:0">This home is now one of your own listings, so the sales are chosen by floor area, not by the price range you typed. The range is not in the report.</p></div>' : ''}${bar}`}<div class="ar-frame"><div class="arp"></div></div>${bar}`}</div>`;
+    if (d) { if (!$('#arCss')) { const st = document.createElement('style'); st.id = 'arCss'; st.textContent = window.AREA.css; document.head.appendChild(st); }
+      const el = $('#arPreview .arp'); el.innerHTML = window.AREA.html(d.content, { header: hd, logos: { light: 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-light.png', dark: 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-dark.png' }, pub: SB_URL + '/storage/v1/object/public/site-public/' });
+      window.AREA.wire(el, d.content, { photos: async tiles => { const ph = d.photos || {}, u = await slPhotoUrls(tiles.flatMap(i => ph[i] || [])); return Object.fromEntries(tiles.map(i => [i, (ph[i] || []).map(p => u[p]).filter(Boolean)])); } }); }
+    $$('[data-armakeit]').forEach(b => b.addEventListener('click', async () => { if (!await arReady(id, b)) return; const n = await leadCall(b, 'agent_area_report_make', { p_id: id }, 'Making it...'); if (n && okId(n.id)) { AR_SAVED = n; toastOnly(made ? 'Updated. Same link, new sales.' : 'Made. It is ready to send.'); portalNav(arGo(id)); } }));
+    top();
+  }
+
+  // send it: the link, his own text or email, and "I've sent it". Then its visits, the sales since, and the link's switch
+  let AR_BY = {};
+  function arSend() {
+    const s = AR_SAVED, id = s.id, p = s.person || {}, first = arFirst(s), off = s.status === 'off', where = s.suburb || 'Dunedin', lead = s.kind === 'seller' && s.lead, by = AR_BY[id] || 'link', here = arGo(id);
+    const hi = 'Hi' + (first ? ' ' + first : '') + ', ', sms = hi + `here's the area report I made for you, a year of property sales in ${where}: ${s.link}`;
+    const mail = hi + `\n\nHere's the area report I made for you: a year of property sales in ${where}.\n\n${s.link}\n\nAny questions, just reply or give me a call.\n`;
+    const shown = String(s.link || '').replace(/^https:\/\//, '');
+    main().innerHTML = `<div class="view-pad ar-page" id="arSend" data-nodirty>${arHead(s, '', s.sent_at ? 'Area report' : 'Ready to send')}
+      ${s.price_own ? '<div class="card warnc tight" id="arNowOwn"><p class="small" style="margin:0">This home is now one of your own listings, and the copy they have was chosen by price. Tap "Update it" to choose by floor area, or turn the link off.</p></div>' : ''}
+      <section class="card tight"><h2>Their link</h2>
+        ${off ? '<p class="small" id="arIsOff">This link is off. It opens nothing.</p><div class="toolbar"><button class="btn primary" type="button" id="arOn">Turn it on again</button></div>'
+        : `<p class="ar-url" id="arUrl" translate="no">${esc(shown)}</p><div class="toolbar"><button class="btn primary" type="button" id="arCopy">Copy the link</button>${p.mobile ? `<a class="btn ghost" id="arText" href="${esc('sms:' + nzIntl(p.mobile) + '?&body=' + encodeURIComponent(sms))}">Open a text to ${esc(first || 'them')}</a>` : ''}${p.email ? `<a class="btn ghost" id="arMail" href="${esc('mailto:' + encodeURIComponent(p.email).replace(/%40/g, '@') + '?subject=' + encodeURIComponent('A year of property sales in ' + where) + '&body=' + encodeURIComponent(mail))}">Draft an email</a>` : ''}</div>
+          <p class="small" style="margin:8px 0 0">Nothing goes out by itself.${p.email ? '' : ' "Draft an email" shows only when they have given you their email or invited one.'}</p>`}</section>
+      ${off ? '' : s.sent_at ? `<section class="card okc tight" id="arIsSent"><p style="margin:0"><strong>Sent ${esc(shortDay(s.sent_at))}</strong>${s.sent_how === 'link' ? '' : ', ' + esc(lbl(AR_HOW, s.sent_how).toLowerCase())}.${lead ? ` ${esc(first || 'The lead')} is marked "Prospective seller".` : ''}</p><div class="toolbar" style="margin:6px 0 0"><button class="btn link" type="button" id="arUnsent">Not sent after all</button></div></section>`
+        : `<section class="card tight"><h2>Once it has gone</h2><div class="chip-row" role="radiogroup" aria-label="How it went">${AR_HOW.map(([k, t]) => `<label class="chip"><input type="radio" name="arHow" value="${k}"${by === k ? ' checked' : ''}>${t}</label>`).join('')}</div><div class="toolbar"><button class="btn primary" type="button" id="arSent">I've sent it</button></div>${lead ? `<p class="small" style="margin:0">Marks ${esc(first || 'the lead')} "Prospective seller".${s.lead.connected_at ? '' : ` ${esc(first || 'It')} stays in Leads until you tap "I've connected".`}</p>` : ''}</section>`}
+      <section class="card tight" id="arVisits"><h2>${esc(arOpened(s))}</h2>${(s.visit_list || []).length ? `<ul class="needs">${s.visit_list.slice(0, 20).map(v => `<li><span>Visit ${v.visit}</span><span class="small">${esc(fmtDT(v.at))}</span></li>`).join('')}</ul>` : ''}<p class="small" style="margin:6px 0 0">You get an email each time it is opened. Everything within an hour is one visit.</p></section>
+      <section class="card tight" id="arUpd"><h2>${s.since > 0 ? esc(arN(s.since, 'sale', 'sales')) + ' since' : 'No new sales since'}</h2><p class="small">${s.changed ? 'You have changed the choices since this copy was made. ' : ''}The copy they have was made ${esc(shortDay(s.made_at))} and stays as it is until you update it. The link stays the same.</p><div class="toolbar"><button class="btn ghost" type="button" id="arUpdate">Update it</button>${plink(arGo(id, 'copy'), 'See it as they do', 'btn ghost')}</div>${(s.copies || []).length > 1 ? `<p class="small" style="margin:0">Every copy is kept: ${esc(andList(s.copies.map(c => shortDay(c.made_at))))}.</p>` : ''}</section>
+      ${off ? '' : '<div class="toolbar"><button class="btn link" type="button" id="arOff">Turn this link off</button></div>'}</div>`;
+    const go = (q, fn, args, busy, done) => { const b = $(q); if (b) b.addEventListener('click', async () => { const a = await args(b); if (!a) return; const r = await leadCall(b, fn, a, busy); if (r && okId(r.id) && CUR === here) { AR_SAVED = r; arSend(); toastOnly(done); } }); };
+    const how = k => { AR_BY[id] = k; const r = $(`input[name="arHow"][value="${k}"]`); if (r) r.checked = true; };
+    const cp = $('#arCopy'); if (cp) cp.addEventListener('click', async () => { let ok = false; try { await navigator.clipboard.writeText(s.link); ok = true; } catch (_) { const r = document.createRange(); r.selectNodeContents($('#arUrl')); const g = getSelection(); g.removeAllRanges(); g.addRange(r); } atBtn(cp, ok ? 'Copied.' : 'Press and hold the link to copy it.', ok ? 'ok' : 'err'); });
+    [['#arText', 'text'], ['#arMail', 'email']].forEach(([q, k]) => { const a = $(q); if (a) a.addEventListener('click', () => how(k)); });
+    go('#arSent', 'agent_area_report_sent', () => ({ p_id: id, p_how: ($('input[name="arHow"]:checked') || {}).value || 'link', p_on: true }), 'Saving...', 'Marked as sent.');
+    go('#arUnsent', 'agent_area_report_sent', () => ({ p_id: id, p_how: null, p_on: false }), 'Saving...', 'Taken back. It is ready to send.');
+    go('#arUpdate', 'agent_area_report_make', async b => await arReady(id, b) ? { p_id: id } : null, 'Updating...', 'Updated. Same link, new sales.');
+    go('#arOff', 'agent_area_report_link', b => { if (b.dataset.sure === '1') return { p_id: id, p_on: false }; b.dataset.sure = '1'; b.textContent = 'Tap again to turn it off'; return null; }, 'Saving...', 'The link is off.');
+    go('#arOn', 'agent_area_report_link', () => ({ p_id: id, p_on: true }), 'Saving...', 'The link is on again.');
     top();
   }
 
@@ -13603,6 +13940,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${cur.length ? `<div class="card tight" style="margin-top:10px"><table class="tbl" style="width:100%" id="apvRows"><tbody>${body}</tbody></table></div>`
         : `<div class="card note tight" style="margin-top:10px"><p class="small" style="margin:0">${rows.length || shelf.length ? 'None here.' : 'No appraisals here yet. Start one from + New.'}</p></div>`}
       ${APV_TAB === 'removed' ? `<p class="small" style="margin-top:10px">Removed appraisals wait here for ${SHELF_DAYS} days, then they are deleted for good.</p>` : ''}
+      <p class="small no-print" style="margin-top:10px">${plink('area-reports', 'Area reports')}: a year of sales around a home, made for one person.</p>
       <details class="pfold no-print" id="apvLibs" style="margin-top:10px"><summary><span class="pfold-t">Libraries and settings</span><small class="pfold-f">Templates, sales, market, reviews</small></summary>
         <div class="pfold-b"><div class="toolbar">${plink('appraisals/templates', 'Templates', 'btn ghost')}${plink('appraisals/documents', 'Standard documents', 'btn ghost')}${plink('appraisals/sales', 'Sales library', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}${plink('appraisals/reviews', 'Google reviews', 'btn ghost')}${plink('settings/about', 'About and contact', 'btn ghost')}</div></div></details>
     </div>`;
