@@ -980,7 +980,8 @@ begin
   -- everything of theirs that isn't one goal's (063's own lines)
   -- 086: "Not sent after all" puts back the last contact before that send: for either one's reports, that is now the later of the two
   update public.area_reports x set sent_prev = greatest(x.sent_prev, case when x.contact_id = p_go then k.last_contacted_at else g.last_contacted_at end)
-   where x.contact_id in (p_go, p_keep) and x.sent_at > case when x.contact_id = p_go then k.last_contacted_at else g.last_contacted_at end;
+   where x.contact_id in (p_go, p_keep) and x.sent_at > case when x.contact_id = p_go then k.last_contacted_at else g.last_contacted_at end
+     and not exists (select 1 from public.area_reports y where y.contact_id in (p_go, p_keep) and y.sent_at = case when x.contact_id = p_go then k.last_contacted_at else g.last_contacted_at end);   -- a contact that is itself a send: 086 passes the one before it along
   perform public.person_join_rest(null, p_go, p_keep);
   -- each row in the portal that is them, by the "Same person?" answer itself; a question about somebody else is asked again
   loop
@@ -1064,18 +1065,19 @@ begin
   update public.crm_communication_links x set property_id = p_keep where x.property_id = p_go
      and not exists (select 1 from public.crm_communication_links y where y.communication_id = x.communication_id and y.property_id = p_keep and y.contact_id is not distinct from x.contact_id and y.role = x.role);
   update public.crm_profiles set property_id = p_keep where property_id = p_go;
-  update public.qa_answers x set property_id = p_keep, source_ref = case when x.source_ref = p_go then p_keep else x.source_ref end where x.property_id = p_go and not exists (select 1 from public.qa_answers y where y.property_id = p_keep and y.question_key = x.question_key and y.contact_id is not distinct from x.contact_id);
+  update public.qa_answers x set property_id = p_keep, source_ref = case when x.source_ref = p_go then p_keep else x.source_ref end where x.property_id = p_go and not exists (select 1 from public.qa_answers y where y.property_id = p_keep and y.question_key = x.question_key and y.contact_id is not distinct from x.contact_id)
+     and (x.question_key <> 'wd_in_mind' or x.by_vendor or x.id in (select (public.buyers_words_row(p_go, q.who)).id from (select null::uuid who union all select y.id from public.property_people y where y.property_id in (p_go, p_keep) and y.role <> 'former') q));   -- 085: the words its page shows, not older ones beneath them
   -- 085 finds who they had in mind through the person or the visit it was written under. Where that stays on the file that goes, it is kept
   -- under the same person on the home kept, else under the home itself; if there are words there already, it stays with its file
-  for r in select a.id, vp.first_visit_id fv, g.id gid, g.property_id gp, g.role grole, g.contact_id gc, btrim(g.email) ge, public.norm_name(g.legal_name) gn from public.qa_answers a
+  for r in select a.id, vp.first_visit_id fv, g.id gid, g.property_id gp, g.contact_id gc, btrim(g.email) ge, public.norm_name(g.legal_name) gn from public.qa_answers a
              left join public.first_visit_people vp on vp.id = a.source_ref left join public.property_people g on g.id = coalesce(vp.property_person_id, a.source_ref)
             where a.property_id = p_keep and a.question_key = 'wd_in_mind' and not a.by_vendor
               and (g.property_id = p_go or exists (select 1 from public.first_visits f where f.property_id = p_go and f.id in (vp.first_visit_id, a.source_ref))) order by a.answered_at desc, a.id loop
     lk := case when r.gp = p_keep then r.gid else (select k.id from public.property_people k where k.property_id = p_keep and k.role <> 'former' and ((r.gc is not null and k.contact_id = r.gc) or (r.ge <> '' and lower(btrim(k.email)) = lower(r.ge))
        or (r.gn <> '' and public.norm_name(k.legal_name) = r.gn and (r.ge = '' or btrim(k.email) = ''))) order by k.position, k.id limit 1) end;
-    if r.grole = 'former' or (public.buyers_words_row(p_keep, lk)).id is not null then
+    if (public.buyers_words_row(p_keep, lk)).id is not null then
       update public.qa_answers set property_id = p_go where id = r.id;
-    else update public.qa_answers set source = 'tim', source_ref = coalesce(lk, p_keep) where id = r.id; end if;
+    else update public.qa_answers set source_ref = coalesce(lk, p_keep) where id = r.id; end if;
   end loop;
   -- area reports, as a save that points one at another home does it (086): what it gave the other profile is forgotten, so it only ever fills a blank here
   update public.area_reports set property_id = p_keep, gave = '{}'::jsonb where property_id = p_go;
@@ -1531,6 +1533,24 @@ grant execute on function public.agent_goal_double_join(uuid, uuid, text) to aut
   j := public.agent_double_get('home', h3, h4); j2 := public.agent_home_double_join(h3, h4, j->>'seen');
   select string_agg((e->>'text') || case when e->>'person' = pp::text then '=Jo' when e->>'person' = pp3::text then '=Lee' when e->>'person' is null then '=home' else '=?' end, ', ' order by e->>'text') into x from jsonb_array_elements(public.agent_buyers_get(h3)->'words') e;
   n := n + 1; if not coalesce((j2->>'state' = 'joined' and x = 'RB for Jo=Jo, RB for Lee=Lee, RB for the home=home'), false) then bad := bad || 'who they had in mind, after a join: ' || coalesce((coalesce(x, 'nothing'))::text, '') || '; '; end if;
+
+  -- both had a call, then a report sent: joined, then both sends taken back, the later call is the last contact again
+  insert into public.crm_contacts (display_name, last_contacted_at) values ('Ash Rbdb', now() - interval '2 days') returning id into c4; insert into public.crm_contacts (display_name, last_contacted_at) values ('Ash Rbdb', now() - interval '5 days') returning id into u;
+  insert into public.crm_contact_methods (contact_id, kind, value) values (c4, 'mobile', '021 000 0952'), (u, 'mobile', '021 000 0952');
+  insert into public.area_reports (kind, own_listing, contact_id, started_from, status, slug, token_hash, sent_at, sent_how, sent_prev) values
+    ('buyer', false, c4, 'person', 'sent', 'rbton', repeat('01', 32), now() - interval '2 days', 'text', now() - interval '10 days') returning id into d1;
+  insert into public.area_reports (kind, own_listing, contact_id, started_from, status, slug, token_hash, sent_at, sent_how, sent_prev) values
+    ('buyer', false, u, 'person', 'sent', 'rbton', repeat('02', 32), now() - interval '5 days', 'text', now() - interval '30 days') returning id into d2;
+  j := public.agent_double_get('person', c4, u); j2 := public.agent_person_double_join(c4, u, j->>'seen'); perform public.agent_area_report_sent(d1, 'text', false); perform public.agent_area_report_sent(d2, 'text', false);
+  n := n + 1; if not coalesce((j2->>'state' = 'joined' and (select last_contacted_at from public.crm_contacts where id = c4) = now() - interval '10 days'), false) then bad := bad || 'two sends taken back after a join lose the later call: ' || coalesce(((select last_contacted_at from public.crm_contacts where id = c4)::text)::text, '') || '; '; end if;
+  -- older words beneath newer ones, for one person: the newer are the ones shown
+  insert into public.properties (address) values ('70 Rbdb Road, Rbton') returning id into h3; insert into public.properties (address) values ('70 Rbdb Rd, Rbton') returning id into h4;
+  insert into public.property_people (property_id, position, legal_name, email, role, source) values (h4, 1, 'Max Rbdb', 'rb-db-max@example.com', 'owner', 'agent') returning id into pp;
+  insert into public.qa_answers (question_key, property_id, value, source, source_ref, by_vendor, answered_at) values ('wd_in_mind', h4, '"RB old words"', 'tim', pp, false, now() - interval '9 days');
+  v1 := gen_random_uuid(); m1 := gen_random_uuid(); v2 := gen_random_uuid(); insert into public.first_visits (id, property_id, started_from, created_by) values (v1, h4, 'address', 'rb-db-agent@example.com'), (v2, h3, 'address', 'rb-db-agent@example.com');
+  insert into public.first_visit_people (id, first_visit_id, property_person_id) values (m1, v1, pp); insert into public.qa_answers (question_key, property_id, value, source, source_ref, by_vendor, answered_at) values ('wd_in_mind', h4, '"RB new words"', 'first_visit', m1, false, now());
+  j := public.agent_double_get('home', h3, h4); j2 := public.agent_home_double_join(h3, h4, j->>'seen');
+  n := n + 1; if not coalesce((j2->>'state' = 'joined' and public.agent_buyers_get(h3)->'words'->0->>'text' = 'RB new words' and jsonb_array_length(public.agent_buyers_get(h3)->'words') = 1), false) then bad := bad || 'older words won: ' || coalesce(((public.agent_buyers_get(h3)->'words')::text)::text, '') || '; '; end if;
 
   -- ═══ the whole of it: nothing sealed changed, nothing was sent ═══
   n := n + 1; if not coalesce(((select md5(concat_ws('|', (select string_agg(md5(t::text), '' order by t.id) from public.agreements t where t.status <> 'draft' and t.id <> ag), (select string_agg(md5(t::text), '' order by t.id) from public.signatures t),

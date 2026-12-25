@@ -401,6 +401,24 @@ __MIGRATION__
   select string_agg((e->>'text') || case when e->>'person' = pp::text then '=Jo' when e->>'person' = pp3::text then '=Lee' when e->>'person' is null then '=home' else '=?' end, ', ' order by e->>'text') into x from jsonb_array_elements(public.agent_buyers_get(h3)->'words') e;
   CHECK(j2->>'state' = 'joined' and x = 'RB for Jo=Jo, RB for Lee=Lee, RB for the home=home', 'who they had in mind, after a join: ' || coalesce(x, 'nothing'));
 
+  -- both had a call, then a report sent: joined, then both sends taken back, the later call is the last contact again
+  insert into public.crm_contacts (display_name, last_contacted_at) values ('Ash Rbdb', now() - interval '2 days') returning id into c4; insert into public.crm_contacts (display_name, last_contacted_at) values ('Ash Rbdb', now() - interval '5 days') returning id into u;
+  insert into public.crm_contact_methods (contact_id, kind, value) values (c4, 'mobile', '021 000 0952'), (u, 'mobile', '021 000 0952');
+  insert into public.area_reports (kind, own_listing, contact_id, started_from, status, slug, token_hash, sent_at, sent_how, sent_prev) values
+    ('buyer', false, c4, 'person', 'sent', 'rbton', repeat('01', 32), now() - interval '2 days', 'text', now() - interval '10 days') returning id into d1;
+  insert into public.area_reports (kind, own_listing, contact_id, started_from, status, slug, token_hash, sent_at, sent_how, sent_prev) values
+    ('buyer', false, u, 'person', 'sent', 'rbton', repeat('02', 32), now() - interval '5 days', 'text', now() - interval '30 days') returning id into d2;
+  j := public.agent_double_get('person', c4, u); j2 := public.agent_person_double_join(c4, u, j->>'seen'); perform public.agent_area_report_sent(d1, 'text', false); perform public.agent_area_report_sent(d2, 'text', false);
+  CHECK(j2->>'state' = 'joined' and (select last_contacted_at from public.crm_contacts where id = c4) = now() - interval '10 days', 'two sends taken back after a join lose the later call: ' || (select last_contacted_at from public.crm_contacts where id = c4)::text);
+  -- older words beneath newer ones, for one person: the newer are the ones shown
+  insert into public.properties (address) values ('70 Rbdb Road, Rbton') returning id into h3; insert into public.properties (address) values ('70 Rbdb Rd, Rbton') returning id into h4;
+  insert into public.property_people (property_id, position, legal_name, email, role, source) values (h4, 1, 'Max Rbdb', 'rb-db-max@example.com', 'owner', 'agent') returning id into pp;
+  insert into public.qa_answers (question_key, property_id, value, source, source_ref, by_vendor, answered_at) values ('wd_in_mind', h4, '"RB old words"', 'tim', pp, false, now() - interval '9 days');
+  v1 := gen_random_uuid(); m1 := gen_random_uuid(); v2 := gen_random_uuid(); insert into public.first_visits (id, property_id, started_from, created_by) values (v1, h4, 'address', 'rb-db-agent@example.com'), (v2, h3, 'address', 'rb-db-agent@example.com');
+  insert into public.first_visit_people (id, first_visit_id, property_person_id) values (m1, v1, pp); insert into public.qa_answers (question_key, property_id, value, source, source_ref, by_vendor, answered_at) values ('wd_in_mind', h4, '"RB new words"', 'first_visit', m1, false, now());
+  j := public.agent_double_get('home', h3, h4); j2 := public.agent_home_double_join(h3, h4, j->>'seen');
+  CHECK(j2->>'state' = 'joined' and public.agent_buyers_get(h3)->'words'->0->>'text' = 'RB new words' and jsonb_array_length(public.agent_buyers_get(h3)->'words') = 1, 'older words won: ' || (public.agent_buyers_get(h3)->'words')::text);
+
   -- ═══ the whole of it: nothing sealed changed, nothing was sent ═══
   CHECK((select md5(concat_ws('|', (select string_agg(md5(t::text), '' order by t.id) from public.agreements t where t.status <> 'draft' and t.id <> ag), (select string_agg(md5(t::text), '' order by t.id) from public.signatures t),
     (select string_agg(md5(t::text), '' order by t.id) from public.appraisal_snapshots t), (select string_agg(md5(t::text), '' order by t.id) from public.aml_files t), (select string_agg(md5(t::text), '' order by t.id) from public.property_forms t)))) = sealed0, 'a signed, sent or sealed row changed');

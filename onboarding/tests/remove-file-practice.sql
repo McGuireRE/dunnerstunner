@@ -166,7 +166,6 @@ begin
 end $$;
 revoke all on function public.property_remove_block(uuid) from public, anon, authenticated;
 
--- What goes with a file: [{key, n, text, short, names}], what stays (touches, goals), and seen: a mark of exactly which records that was
 -- a buyer plan (085) with something in it: one that was only opened, or emptied again, is not counted
 create function public.buyer_plan_there(p_id uuid) returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.buyer_plans b where b.property_id = p_id and (btrim(concat(b.summary, b.headline, b.ad_line, b.vision, b.private_note)) <> '' or jsonb_array_length(b.shots || b.tips || b.targets || b.spaces) > 0))
@@ -174,6 +173,7 @@ create function public.buyer_plan_there(p_id uuid) returns boolean language sql 
 $$;
 revoke all on function public.buyer_plan_there(uuid) from public, anon, authenticated;
 
+-- What goes with a file: [{key, n, text, short, names}], what stays (touches, goals), and seen: a mark of exactly which records that was
 create function public.property_goes_with(p_id uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare o jsonb := '[]'::jsonb; ids text := ''; n int; s text; nms jsonb; k int; g int; p public.properties;

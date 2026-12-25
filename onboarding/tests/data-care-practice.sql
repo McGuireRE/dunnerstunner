@@ -774,7 +774,7 @@ begin
       if jsonb_typeof(s) = 'object' and s ? 'blanks_only' and jsonb_typeof(s->'blanks_only') <> 'boolean' then raise exception 'blanks_only must be true or false'; end if;
       -- 091: only an advert (the batch says so, or the entry holds nothing else but what names the sale): it goes onto a stored sale,
       -- and one that matches none is reported, never filed as a new sale
-      if sid is not null and (only_ads or public.sales_advert_only(s - 'sale_id' - 'blanks_only')) then   -- 095: the sale is named, so there is nothing to match: its advert and nothing else
+      if sid is not null and (only_ads or (public.sales_advert_only(s - 'sale_id' - 'blanks_only') and not s ?| array['price', 'sold_on', 'listing_id', 'ref', 'address', 'suburb'])) then   -- 095: the sale is named, so there is nothing to match: its advert and nothing else
         res := public.sales_advert_named(s, d_src, d_at, sid);
         if (res->>'changed')::boolean then updated := updated + 1; ads := ads + 1; else same_ := same_ + 1; end if;
         ids := ids || sid; outcomes := outcomes || jsonb_build_object('n', i, 'id', sid, 'added', false, 'changed', (res->>'changed')::boolean, 'fields', '[]'::jsonb); continue;
@@ -1262,6 +1262,8 @@ create unique index appraisal_media_library_once on public.appraisal_media (comp
   select * into r from public.market_sales where id = s5; n := n + 1; if r.ad_text <> 'RB by itself.' or not r.from_comps or r.gathered_at <> old_at then bad := bad || 'AN ADVERT BY ITSELF DID MORE; '; end if;
   perform public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'adverts_only', true, 'sales', jsonb_build_array(jsonb_build_object('sale_id', s5, 'blanks_only', true, 'ad_text', 'RB over it.'))));
   n := n + 1; if (select ad_text from public.market_sales where id = s5) <> 'RB by itself.' then bad := bad || 'BLANKS ONLY REPLACED AN ADVERT; '; end if;
+  perform public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(jsonb_build_object('sale_id', s5, 'price', 625000, 'ad_text', 'RB with its price.'))));
+  n := n + 1; if (select price || ad_text from public.market_sales where id = s5) <> '625000RB with its price.' then bad := bad || 'A FIGURE SENT WITH AN ADVERT WAS DROPPED; '; end if;
   -- blanks only: an advert goes on where there is none, and never over one
   update public.market_sales set ad_text = '', field_sources = field_sources - 'ad_text' where id = s5;
   j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(jsonb_build_object('sale_id', s4, 'blanks_only', true, 'ad_text', 'RB over it.', 'bedrooms', 4), jsonb_build_object('sale_id', s5, 'blanks_only', true, 'ad_text', 'RB a blank.'))));
