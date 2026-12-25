@@ -471,9 +471,11 @@ begin
     select count(*) into nr from unnest(nk, rid) q(a, b) where q.a = nk[i] and q.b is null;
     if nr = 1 and (nc = 1 or (nc = 0 and g = 1)) then
       select * into l from public.lawyers where id = x;
-      if public.directory_email_clash(l, nk[i], p_rows[i]->'v'->>'email', nk) then
+      -- off the register, and at another firm now: only the email says it is them (the register's, or the one Tim corrected theirs to)
+      if public.directory_email_clash(l, nk[i], p_rows[i]->'v'->>'email', nk) or (l.gone_at is not null and p_rows[i]->'v' ? 'firm' and not (p_rows[i]->'v' ? 'email' and (public.directory_same('email', to_jsonb(l.email), p_rows[i]->'v'->'email')
+          or exists (select 1 from public.directory_corrections d where d.kind = 'lawyer' and d.record_id = l.id and d.field = 'email' and d.cleared_at is null and public.directory_same('email', d.value, p_rows[i]->'v'->'email'))))) then
         nt[i] := case when l.gone_at is null then 'more than one with this name, and this email is new here, so it couldn''t tell which: added'
-          else 'someone with this name was here before with another email and is off the register, so it couldn''t tell if it is them: added' end;
+          else 'someone with this name was here before at another firm or with another email and is off the register, so it couldn''t tell if it is them: added' end;
       else rid[i] := x; nt[i] := null; end if;
     else nt[i] := 'more than one with this name and not at the same firm, so it couldn''t tell which: added'; end if;
   end loop; end loop;
