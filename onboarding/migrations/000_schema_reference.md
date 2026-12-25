@@ -1895,12 +1895,19 @@ One new table, for the calendar link's key. Rollback test `tests/campaign-rollba
   and its email were each given to someone else, and when a helper was made an owner): one set for each round of owners. `timeline_state` leaves
   all six out, so an Undo isn't spoiled; `timeline_json` leaves `campaign_undo` and `campaign_owner_new` out. The campaign's functions never touch `removed_batch`.
 - `qa_answers.first_at`: when an answer was first given (default now(); null on answers from before 086). The ten minutes run from it.
-- `timeline_segment_put` (075) now puts its steps in by `timeline_segment_steps`: a template's step that is still there is not put in
-  again, for the timeline's Templates sheet, whole-home templates and Clear all steps too. Hidden or changed and not ticked, it always is. Ticked, only
-  while it belongs to this time round: its day is the one the template gives now, or within four weeks of it with the template's day gone by or
-  neither gone by; with no day (Negotiate, or an undated stage), ticked in the last four weeks or since the running campaign started; and never from
-  a stage that is over. So a home that comes back gets its steps again, dates first or template first. The pages say how many were there already.
-  A Conditions or Settle step kept from an offer that fell over doesn't count.
+- `timeline_segment_put` (075) now puts its steps in by `timeline_segment_steps`: a template gives this time round all its steps, once
+  each, for the timeline's Templates sheet, whole-home templates and Clear all steps too. A step is here already when it carries its stage's `time_round`
+  and is the same one (stage, words and day; or, changed since, its place in the template; or left ticked, changed or hidden by a template that has come
+  off). A step he hid never comes back. The pages say how many were there already. No date is compared. A template that is on already gives a stage that has started again its steps; otherwise 0, as before.
+- `timeline_stages.time_round`, `timeline_steps.time_round` (smallint, null: the first): which time round of the stage. Not the round of owners (`cycle`).
+  It goes up for a whole group: 1 and 2; 3; 4, 5 and 6 (a campaign); 7 and 8 (an offer); 9. Trigger `timeline_round_moved` (`property_timelines`,
+  after a move back): what it goes back over that it had been in before today; back to 5 or 6 is the same campaign; 7 and 8 always when the offer fell
+  over. `timeline_round_open` (as a template goes on): the campaign's end gone by with the home still at 5, or a stage's new start after `ran_to`.
+  Steps not ticked and not changed go along. Trigger `timeline_round_day` (`timeline_steps`): so does one given a new day.
+  `timeline_stages.ran_to` (date): the last day the bar had been running to before its dates moved (trigger `timeline_round_dates`); `infinity`: the next
+  campaign has its steps and waits for its dates. `round_was` (jsonb array, both tables): what these were before the dates last moved, so dates put back by
+  the page's Undo leave no trace. `timeline_state` has them only where set, so an "Offer fell over" kept from before 086 still matches; `timeline_json`
+  leaves them out. Homes that moved back before 086 are read from `property_events` (`timeline_stage`), once, by the migration.
 - `timeline_templates.part`: prep, photos, market, settle or null: which picker on Your campaign offers it. Eleven segments added
   (updated_by `your campaign`): light_tidy, declutter_style, repairs_first, day_shoot, twilight, drone_3d, deadline_4wk, negotiation,
   section_campaign, settlement_4wk, settlement_long.
@@ -1915,10 +1922,10 @@ One new table, for the calendar link's key. Rollback test `tests/campaign-rollba
   sellers, only while shared), `vendor_timelines_mine` (now with `campaign`), `vendor_priorities_read` (now with `places`, `shared` and `campaign`).
   Both campaign reads answer from `campaign_seller_view`: the seller's timeline, the shot list and the package's items, never a price, the band,
   a Trade Me line's own id (it comes as `tm`) or an extra whose name reads like a price (`campaign_extra_priced`: a money sign or word, or any number that isn't
-  plainly a count, size, length of time or date; the names it is tested on are in `tests/campaign-extras-cases.js`). The shot list is empty while
+  plainly a count, size, length of time or date; a year only straight after its month or season; the names it is tested on are in `tests/campaign-extras-cases.js`). The shot list is empty while
   `campaign_buyers_before` says the buyer plan (085, one for each property) was started with earlier owners and Tim hasn't said it is right for
   these: before this round began, or none of today's owners (role owner, never a contact) was an owner then. A row whose name and email have both
-  been given to someone else since is a new owner; a slip put right (`campaign_same_or_slip`) or a middle name added is not. `agent_campaign_show` adds `tim` (buyers_before, buyers_ok, shots_held, extras_held, link_off_at), for his own page only.
+  been given to someone else since is a new owner; a slip put right (`campaign_same_or_slip`), or a middle name added or left out, is not (`campaign_same_owner`: in a trust's or company's name every word has to match, and any numbers always do). `agent_campaign_show` adds `tim` (buyers_before, buyers_ok, shots_held, extras_held, link_off_at), for his own page only.
 - `campaign_calendars` (timeline_id key, key unique, made_at, off_at): the calendar link's key (plan section 5), 43 URL-safe characters from 256 random
   bits (`offer_token`). The key itself, not its hash, because Tim and the sellers must be able to copy the link again. RLS on, no policies,
   nothing granted to anyone, the service role included. `agent_campaign_share` makes it on sharing and deletes it when sharing stops;

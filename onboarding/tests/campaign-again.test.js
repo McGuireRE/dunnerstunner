@@ -67,6 +67,22 @@ const K = require('./campaign-seed.js'), CASES = require('./campaign-extras-case
   await p.evaluate(() => localStorage.setItem('mockDropReply', '1')); await type('7103'); await p.evaluate(async id => { const sb = window.supabase.createClient('x', 'y'), T = (await sb.rpc('agent_timeline_get', { p_property: id })).data.timeline; await sb.rpc('agent_campaign_package', { p_timeline: T.id, p_package: { pkg: 'digital', band: 'tm_mid', items: { m_pv: 1 }, extras: [], quoted: {}, override: '8101' }, p_was: T.campaign_package }); }, P1);
   await type('7104'); expect(await kept() === '8101' && /changed on another device/.test(await text(p, '#cpPkgState')), 'another device\'s is still never quietly replaced: ' + await text(p, '#cpPkgState'));
 
+  // his own Clear, and its answer lost: nothing is a package too. Then he chooses again, on top of it
+  await put(p, TIM, base); await go(p, at('package')); await p.click('#cpPkg [data-pkg="premium"]'); await wait(p, 700); await p.evaluate(() => localStorage.setItem('mockDropReply', '1')); await p.click('#cpPkg [data-pkg=""]'); await wait(p, 700);
+  expect(!(await tl()).t.campaign_package && /Not saved: there's no signal/.test(await text(p, '#cpPkgState')), 'cleared, though the page can\'t know: ' + await text(p, '#cpPkgState'));
+  await p.click('#cpPkg [data-pkg="digital"]'); await wait(p, 700); expect((((await tl()).t.campaign_package) || {}).pkg === 'digital' && await text(p, '#cpPkgState') === 'Saved.', 'chosen again: saved, and never called another device\'s: ' + await text(p, '#cpPkgState'));
+
+  // ── F. a whole-home template on the Templates sheet: an archived part isn't counted, and Apply on the one already on fills a home that came back ──
+  await put(p, TIM, running); await go(p, at()); await pick('market', ''); const T0 = (await tl()).t.id, of = async k => (await db(p)).timeline_steps.filter(x => x.timeline_id === T0 && x.segment === k);
+  const apply = async k => { await go(p, PB + 'properties/' + P1 + '/timeline/templates'); await p.click('#tlSheet [data-tlapply="' + k + '"]'); await wait(p, 400); await p.check('#tlSheet input[name="tpK"][value="none"]'); await wait(p, 200); await p.click('#tpGo');
+    for (let i = 0; i < 25; i++) { await wait(p, 200); const x = await p.evaluate(() => ([...document.querySelectorAll('body *:not(script)')].filter(e => !e.querySelector('script') && /^(Set to no date yet|Planned back)/.test(e.textContent.trim())).pop() || { textContent: '' }).textContent.trim()); if (x) return x; } return ''; };
+  await edit(p, `d.timeline_templates.find(g => g.key === 'conditions').archived_at = new Date().toISOString();`); out.whole = await apply('residential');
+  expect(out.whole === 'Set to no date yet. 6 of its 23 steps were here already, ticked or changed, so they stay as they are.' && (await of('sale_deadline')).length === 4 && !(await of('conditions')).length, 'a part that is archived is not put in, and not said to be here already: "' + out.whole + '", ' + (await of('sale_deadline')).length);
+  const same = await apply('residential'); expect(same === 'Set to no date yet.', 'Apply on the one already on: nothing more to add: "' + same + '"');
+  await edit(p, `d.timeline_steps.forEach(x => { if (x.timeline_id === '${T0}' && x.segment === 'sale_deadline') x.done_at = new Date().toISOString(); });`); await go(p, at()); await rpc(p, 'agent_timeline_move', { p_timeline: T0, p_to: 4, p_reason: 'Cm withdrawn', p_sign: null });
+  out.relaunch = await apply('residential'); const sd = await of('sale_deadline'); expect(out.relaunch === 'Set to no date yet. 10 steps added for this campaign.' && sd.length === 14 && sd.filter(x => !x.done_at).length === 10, 'back on the market with its parts still on, Apply again gives this campaign all ten: "' + out.relaunch + '", ' + sd.length);
+  const twice = await apply('residential'); expect(twice === 'Set to no date yet.' && (await of('sale_deadline')).length === 14, 'and once only: "' + twice + '"');
+
   // dark
   const D = (await X.mk(390, 'dark')).p; await put(D, TIM, running); await go(D, at()); await D.selectOption('#cpP-market', ''); await wait(D, 700); await D.selectOption('#cpP-market', 'deadline_4wk'); await wait(D, 700); expect(/were here already/.test(await text(D, '#cpUndoP')) && !(await side(D)), 'dark: the same words, no sideways scroll'); await shot(D, '#cpPage', 'again_390_dark');
   await X.b.close(); console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));

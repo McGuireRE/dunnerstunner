@@ -15358,8 +15358,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       TLV.fileNote = !!r.file; await tlRefresh(`All back as it was, at ${TLC.name(+r.stage)}.`, r.file ? '#tlFileNote a' : null); }));
   }
   const tlTpl = key => (TLV && TLV.tpls || []).find(g => g.key === key) || null;
-  // templates just put on, and how many steps went in: says how many didn't because they were there already (086 timeline_segment_steps), or ''
-  const tlHere = (tpls, put) => { const all = tpls.reduce((n, g) => n + ((g && g.steps) || []).length, 0), k = all - (+put || 0);
+  // templates just put on, and how many steps went in: says how many didn't because they were there already (086 timeline_segment_steps), or ''.
+  // An archived one isn't put on, so its steps aren't counted
+  const tlHere = (tpls, put) => { const all = tpls.reduce((n, g) => n + ((g && !g.archived_at && g.steps) || []).length, 0), k = all - (+put || 0);
     return k > 0 ? ` ${k} of its ${all} steps ${k === 1 ? 'was here already, ticked or changed, so it stays as it is.' : 'were here already, ticked or changed, so they stay as they are.'}` : ''; };
   const tlLengths = () => { const w = tlTpl(TLV.T.timeline.template_key); return (w && w.lengths) || {}; };
   // the running method's finish day when it falls outside Campaign (a deadline, auction, tender or timed sale): after its end, before its
@@ -15678,6 +15679,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (st.kind !== 'none' && !TLC.ok(st.date)) return atBtn(go, 'Pick their date.', 'err');
         let here = ''; if (st.key !== 'keep' && st.key !== tl.template_key) { const w = await tlCall(go, 'agent_timeline_whole', { p_timeline: tl.id, p_key: st.key }, 'Applying...'); if (!w) return;
           here = tlHere(((tlTpl(st.key) || {}).parts || []).filter(k => !(tl.segments || []).includes(k)).map(tlTpl), w.steps); }
+        // Apply tapped on the one already on: a home back on the market gets the steps this campaign hasn't got (none otherwise)
+        else if (key && st.key === key) { let n = 0; for (const k of ((tlTpl(key) || {}).parts || []).filter(x => (tl.segments || []).includes(x) && !(tlTpl(x) || { archived_at: 1 }).archived_at)) {
+            const w = await tlCall(go, 'agent_timeline_segment', { p_timeline: tl.id, p_key: k, p_on: true }, 'Applying...'); if (!w) return; n += +w.steps || 0; }
+          if (n) here = ` ${TL_NTH(n, 'step')} added for this campaign.`; }
         go.disabled = true; let r; try { r = await sb.rpc('agent_timeline_dates', { p_timeline: tl.id, p_stages: rows, p_target: { kind: st.kind, date: st.kind === 'none' ? null : st.date, open_ended: st.kind === 'none' } }); } catch (e) { r = { error: e }; } go.disabled = false;
         if (!r.error || netErr(r.error)) tlUndoOff(true);
         if (r.error) return atBtn(go, tlErr(r.error), 'err');
@@ -16342,11 +16347,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     K.wait = true; if (K.stale !== undefined) { cpSay(K); return Promise.resolve(false); } K.bad = ''; K.again = true; cpSay(K); if (K.run) return K.run;
     // sent the way the database keeps it, so one of his own can be known again
     const shape = P => ({ pkg: P.pkg || null, band: P.band || null, items: P.items || {}, extras: (P.extras || []).map(x => ({ name: (x.name || '').trim(), price: (x.price || '').trim() })), quoted: P.quoted || {}, override: (P.override || '').trim() });
-    return K.run = (async () => { try { while (K.again) { K.again = false; let r; const P = shape(K.pkg), mine = SIGN.canon(P);
+    const known = P => !P || (!Object.keys(P.items || {}).length && !(P.extras || []).length) ? 'cleared' : SIGN.canon(shape(P));   // one with nothing in it is kept as none
+    return K.run = (async () => { try { while (K.again) { K.again = false; let r; const P = shape(K.pkg), mine = known(P);
       try { r = await sb.rpc('agent_campaign_package', { p_timeline: K.tid, p_package: P, p_was: K.was }); } catch (e) { r = { error: e }; }
       if (r.error || !r.data) K.lost = (K.lost || []).concat(mine); else if (!r.data.stale) K.lost = [];
       // a save of his own that did land, though the answer was lost on the way back: not another device's, so this one goes again on top of it
-      if (!r.error && r.data && r.data.stale && r.data.package && (K.lost || []).includes(SIGN.canon(shape(r.data.package)))) { K.was = r.data.package; K.again = true; }
+      if (!r.error && r.data && r.data.stale && (K.lost || []).includes(known(r.data.package))) { K.was = r.data.package; K.again = true; }
       else if (!r.error && r.data && r.data.stale) { K.again = false; K.stale = r.data.package; }
       else if (r.error || !r.data) { if (!K.again) K.bad = netErr(r.error) ? 'Not saved: there\'s no signal. Keep this page open, and try again when you have it.' : 'Not saved: ' + ((r.error && r.error.message) || 'try again.').replace(/\.?$/, '.'); }
       else { K.was = r.data.package; K.held = r.data.held || []; if (CP && CP.pid === K.pid && CP.T && CP.T.timeline.id === K.tid) CP.T.timeline.campaign_package = r.data.package; if (!K.again) K.wait = false; } }

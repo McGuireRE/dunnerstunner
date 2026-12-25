@@ -44,9 +44,18 @@ or prices of its own: it reads and writes the stores that already have them.
 - **Calendar.** Works back from the date they gave (planBack in timeline-core.js), and the agreed method picks the campaign template. One
   picker each for Preparation, Photos and media, On the market, and Offers and settlement, from Tim's timeline templates (his list, edited in
   Settings where it is now). Applying uses the existing timeline functions and their rules, Undo included.
-  A template put on again never doubles a step that is still there, and a home that comes back gets its steps again; the page says how many were
-  there already. Undo takes back only the choice made on that page. A date in the past or not enough
-  time says so plainly and never moves a date by itself.
+  A template always gives that campaign all its steps, once each: it never doubles a step this campaign has, never lets an earlier campaign's
+  step stand in for a new one, and never brings back a step Tim hid. The page says how many were there already. Undo takes back only the
+  choice made on that page. A date in the past or not enough time says so plainly and never moves a date by itself.
+  *How it knows (25 December 2026).* Guessing from dates was patched twice and still failed when a stage ran late, a step was moved by hand, or a
+  campaign was withdrawn early. So each stage carries a number, its time round, and a template's step is stamped with it as it goes in; a step is
+  here already when it has the number its stage has now. The number goes up when the home moves back over a stage it had really been in, when an
+  offer falls over, or, for a home left where it was, when a template goes on after the campaign's end has gone by or with a new start later than
+  the day it had been running to. Nothing else counts: a late stage, a step ticked on another day, or a drag undone changes nothing. What was
+  still to do, and never changed by hand, goes along into the new time round. Rows from before this have no number, which reads as the first.
+  *What it can't tell.* A home left at On the market, its campaign still running, and the template put on before the new dates are set, looks
+  exactly like off and straight back on. The steps already ticked stay. Once the new dates are in, choosing the template again gives them all.
+  Moving the home back first (as withdrawn homes are) never has this.
 - **Buyers.** Buyer development as built. Shown when their date to start is within a month or they said they are ready now; otherwise one
   line says why, with a Tim-only "Do it anyway". The board's example buyer templates (family, downsizer, first home) are not built: they sort
   people by age and family status, which advertising can't do.
@@ -73,7 +82,7 @@ changes at once, and Tim is told, on his Home and on the page, to give the other
 
 ## Records
 Reuse qa_answers, appraisal_priorities, property_timelines and its tables, buyer_plans, and the agreement's package config. New, additive,
-and only where nothing holds it today: an answer's comment, whether the campaign is shared, the package chosen before there is an agreement.
+and only where nothing holds it today: an answer's comment, whether the campaign is shared, the package chosen before there is an agreement, and which time round a step and its stage belong to.
 Migration number provisional (086 while building), taken again at go-live. RLS on every table, writes through functions closed to PUBLIC and
 anon, no signed-record trigger touched. Live is read only until Tim's "ready".
 

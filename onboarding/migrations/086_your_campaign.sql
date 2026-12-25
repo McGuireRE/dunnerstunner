@@ -13,6 +13,9 @@
 --                               someone else, and when a helper was made an owner. Times only, never a name or an email).
 --   qa_answers.first_at             when an answer was first given, so "still writing it" is counted from the first save and not the
 --                               last. Empty on answers from before this: those are never still being written.
+--   timeline_steps.time_round       which time round of its stage a template's step went in for, and timeline_stages.time_round, which one the
+--                               stage is on now (empty: the first), with timeline_stages.ran_to and both tables' round_was beside
+--                               it. See section 5. Not the round of owners (property_timelines.cycle), which has a timeline of its own.
 --   timeline_templates.part         which picker on Your campaign a template belongs to: prep, photos, market, settle, or none.
 --   appraisal_events                one new kind, answer_changed: a seller changed an answer Tim already had. The question only, never
 --                               the answer. The existing five-minute job sends the email, ten minutes after the first change.
@@ -37,11 +40,14 @@
 --   appraisal_event_mine (037)      a changed answer is not a vendor's own event to report either: the ten-minute email carries it.
 --   appraisal_doc_opens_due (051)   also names the people whose changed answers are due an email (same shape, so 052's job is untouched).
 --   appraisal_snapshot_build (066)  seals look 13, and the closing panel's earlier standard button as the new one.
---   timeline_state (075)            leaves the six new columns out, so sharing or a package never spoils an Undo.
---   timeline_json (075)             leaves campaign_undo and campaign_owner_new out of what Tim's screens read, as it does removed_batch.
---   timeline_segment_put (075)      a template put on again skips a step of its own that is still there (hidden, changed, or ticked this
---                               time round), so nothing hidden comes back and nothing is doubled. A step ticked for an earlier campaign
---                               goes in again. The timeline's Templates sheet uses it too and had the same fault. A Conditions or Settle step kept from an offer that fell over doesn't count: 075's rule.
+--   timeline_state (075)            leaves the six new columns of property_timelines out, so sharing or a package never spoils an Undo, and
+--                               names a step's or a stage's time round only where it has one, so what an "Offer fell over" kept before this
+--                               still matches.
+--   timeline_json (075)             leaves campaign_undo and campaign_owner_new out of what Tim's screens read, as it does removed_batch, and
+--                               the time rounds, which are only for the templates.
+--   timeline_segment_put (075)      a template put on again gives this time round all its steps, once each (section 5): one that is there
+--                               already is not doubled, nothing hidden comes back, and nothing from an earlier time round stands in
+--                               for a new one. The timeline's Templates sheet uses it too and had the same fault.
 --   vendor_timelines_mine (073)     says whether the campaign is shared.
 --   agent_timelines_brief (073)     says when a calendar link changed because someone was taken off the file, for Tim's Home (Needs you).
 --
@@ -557,21 +563,41 @@ alter table public.property_timelines add column campaign_package jsonb constrai
   add column campaign_shared_at timestamptz, add column campaign_shared_by text, add column campaign_buyers_ok_at timestamptz, add column campaign_undo jsonb,
   add column campaign_owner_new jsonb not null default '{}'::jsonb constraint property_timelines_campaign_owner_new_check check (jsonb_typeof(campaign_owner_new) = 'object');
 
--- 075's, without the six new columns: choosing a package or sharing is not a change to the dates or steps
+-- Which time round a step belongs to. A home that comes back to the market goes through the same stages on the same timeline, so each stage
+-- carries a number that goes up when it starts again, and a template's step is stamped with its stage's number as it goes in. That is the
+-- whole rule: a step is here already when it carries the number its stage is on now. No date is compared, so a stage that runs late, or a step
+-- moved or ticked on another day, changes nothing. Empty is the first time round: every step and stage from before this.
+-- What starts again goes together: Capture and Warm; Appraise; Preparation, On the market and Negotiate (one campaign); Conditions and Settle
+-- (one offer). When it goes up:
+--   the home moves back over a stage it had really been in before today (timeline_round_moved): below On the market, the campaign; from
+--     Preparation, Preparation; from Conditions or Settle, the offer, and always when an offer fell over. A stage tapped and put back the
+--     same day is not a time round, and a campaign that goes on after an offer (back to On the market or Negotiate) is the same one;
+--   or it is left where it was, and a template goes on (timeline_round_open) with the campaign's end gone by, or with its new start after the
+--     day it had been running to. ran_to keeps that day, from the first change of the dates (timeline_round_dates); 'infinity' says the next
+--     campaign has its steps already and is waiting for its new dates.
+-- What was still to do when a stage starts again, and hasn't been changed by hand, goes with it into the new time round (not of an offer that
+-- fell over). round_was is only for the page's Undo: what the number (or ran_to) was before the dates last moved, so dates put back put it back
+alter table public.timeline_stages add column time_round smallint constraint timeline_stages_time_round_check check (time_round >= 1), add column ran_to date,
+  add column round_was jsonb constraint timeline_stages_round_was_check check (jsonb_typeof(round_was) = 'array');
+alter table public.timeline_steps add column time_round smallint constraint timeline_steps_time_round_check check (time_round >= 1),
+  add column round_was jsonb constraint timeline_steps_round_was_check check (jsonb_typeof(round_was) = 'array');
+
+-- 075's, without the six new columns: choosing a package or sharing is not a change to the dates or steps. A time round is, once there is one
 create or replace function public.timeline_state(p_timeline uuid) returns jsonb language sql stable security definer set search_path = public set timezone = 'UTC' as $$
   select jsonb_build_object('timeline', to_jsonb(t) - '{removed_batch,updated_at,campaign_package,campaign_shared_at,campaign_shared_by,campaign_buyers_ok_at,campaign_undo,campaign_owner_new}'::text[],
-    'stages', (select jsonb_agg(to_jsonb(s) - 'updated_at' order by s.stage) from public.timeline_stages s where s.timeline_id = t.id),
-    'steps', (select coalesce(jsonb_agg(to_jsonb(x) - 'updated_at' order by x.id), '[]'::jsonb) from public.timeline_steps x where x.timeline_id = t.id),
+    'stages', (select jsonb_agg(to_jsonb(s) - array['updated_at', case when s.time_round is null then 'time_round' else '' end, case when s.ran_to is null then 'ran_to' else '' end, case when s.round_was is null then 'round_was' else '' end] order by s.stage) from public.timeline_stages s where s.timeline_id = t.id),
+    'steps', (select coalesce(jsonb_agg(to_jsonb(x) - array['updated_at', case when x.time_round is null then 'time_round' else '' end, case when x.round_was is null then 'round_was' else '' end] order by x.id), '[]'::jsonb) from public.timeline_steps x where x.timeline_id = t.id),
     'methods', (select coalesce(jsonb_agg(to_jsonb(m) order by m.position), '[]'::jsonb) from public.timeline_methods m where m.timeline_id = t.id))
   from public.property_timelines t where t.id = p_timeline $$;
 
--- 075's, with the last pick's Undo left out too (it is only for agent_campaign_part_undo), and when an owner's row was given to someone else
+-- 075's, with the last pick's Undo left out too (it is only for agent_campaign_part_undo), when an owner's row was given to someone else, and
+-- the time rounds
 create or replace function public.timeline_json(t public.property_timelines) returns jsonb language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
     'timeline', to_jsonb(t) - '{removed_batch,campaign_undo,campaign_owner_new}'::text[],
     'address', p.address, 'profile_only', p.profile_only, 'property_stage', p.stage, 'today', timeline_today(),
-    'stages', (select coalesce(jsonb_agg(to_jsonb(s) order by s.stage), '[]'::jsonb) from public.timeline_stages s where s.timeline_id = t.id),
-    'steps', (select coalesce(jsonb_agg(to_jsonb(x) order by x.stage, x.on_date nulls last, x.position, x.created_at), '[]'::jsonb) from public.timeline_steps x where x.timeline_id = t.id),
+    'stages', (select coalesce(jsonb_agg(to_jsonb(s) - '{time_round,ran_to,round_was}'::text[] order by s.stage), '[]'::jsonb) from public.timeline_stages s where s.timeline_id = t.id),
+    'steps', (select coalesce(jsonb_agg(to_jsonb(x) - '{time_round,round_was}'::text[] order by x.stage, x.on_date nulls last, x.position, x.created_at), '[]'::jsonb) from public.timeline_steps x where x.timeline_id = t.id),
     'methods', (select coalesce(jsonb_agg(to_jsonb(m) order by m.position), '[]'::jsonb) from public.timeline_methods m where m.timeline_id = t.id),
     'comments', (select coalesce(jsonb_agg(to_jsonb(c) order by c.at desc), '[]'::jsonb) from public.timeline_comments c where c.timeline_id = t.id),
     'suggestion', public.timeline_suggestion(t),
@@ -591,61 +617,163 @@ create or replace function public.timeline_json(t public.property_timelines) ret
         and g.accepted_at > coalesce(t.offer_fell_at, '-infinity'::timestamptz) order by g.accepted_at desc limit 1))
   from public.properties p where p.id = t.property_id $$;
 
--- a template's steps put in place (075's own dates and rules), one by one. A step of this template that is still there is not put in again
--- beside itself: the same place in the template, or the same words, with the same day. Hidden or changed and not ticked, it is always still
--- there. Ticked, it is only while it belongs to this time round, so a home that comes back gets its steps again:
---   its day is the day the template gives now, or the two are within four weeks and either the template's has gone by too or neither has (a
---   stage that ended a little early or late, or a day he moved himself). What that leaves out has gone by already, or was ticked ahead;
---   with no day to go by (a Negotiate step, or a stage not dated yet), it was ticked in the last four weeks, or since a campaign already
---   running started;
---   never one from a stage that is over (its end gone by with the home before that stage again, or four weeks gone with the home still at
---   it): he is putting the template on for the next time, and its dates often come after.
--- A Conditions or Settle step kept from an offer that has since fallen over doesn't count: the template goes on afresh (075).
--- p_title: only that step. Gives how many went in. Internal
-create function public.timeline_segment_steps(t public.property_timelines, g public.timeline_templates, p_by text, p_title text default null) returns int language plpgsql security definer set search_path = public as $$
-declare s jsonb; i int; st int; n int := 0; sr public.timeline_stages; run public.timeline_stages; sd int; fr text; ttl text; dy date; late boolean; used uuid[] := '{}'; twin uuid; td date := public.timeline_today(); past boolean; since date;
+-- has the campaign on this timeline run, this time round: the home is at On the market or later, or one of its steps there is ticked (a home
+-- whose stage was never moved on). Internal
+create function public.timeline_on_market(p_timeline uuid, p_stage int) returns boolean language sql stable security definer set search_path = public as $$
+  select p_stage >= 5 or exists (select 1 from public.timeline_steps x join public.timeline_stages s on s.timeline_id = x.timeline_id and s.stage = 5
+    where x.timeline_id = p_timeline and x.stage = 5 and x.segment is not null and x.done_at is not null and coalesce(x.time_round, 1) = coalesce(s.time_round, 1)) $$;
+
+-- the home moved back: every stage it goes back over that it had really been in starts again
+create function public.timeline_round_moved() returns trigger language plpgsql security definer set search_path = public as $$
+declare td date := public.timeline_today(); been smallint[]; s public.timeline_stages; ran boolean; up smallint[] := '{}'; here boolean := public.timeline_nzday(old.stage_at) < td;
+begin
+  select coalesce(array_agg(x.stage), '{}') into been from public.timeline_stages x where x.timeline_id = new.id and x.stage > new.stage and x.stage <= old.stage and (x.starts_on < td or (x.stage = old.stage and here));
+  select * into s from public.timeline_stages where timeline_id = new.id and stage = 5;
+  -- the campaign has run unless it only started today, is still to start, or is the next one, waiting for its dates
+  ran := public.timeline_on_market(new.id, old.stage) and s.ran_to is distinct from 'infinity'
+    and case when s.starts_on is null then here else s.starts_on < td or coalesce(s.starts_on > s.ran_to, false) end;
+  if new.stage <= 4 and ran and (new.stage < 4 or old.stage > 4) then up := '{4,5,6}'; elsif new.stage < 4 and 4 = any (been) then up := '{4}'; end if;
+  if new.stage < 3 and (up <> '{}' or been <> '{}') then up := up || '{1,2}'::smallint[]; end if;
+  if new.stage <= 3 and old.stage >= 3 and (up <> '{}' or been <> '{}') then up := up || 3::smallint; end if;
+  if new.stage < 7 and old.stage > 6 and (been && '{7,8}'::smallint[] or coalesce(new.offer_fell_at = now(), false)) then up := up || '{7,8}'::smallint[]; end if;
+  if 9 = any (been) then up := up || 9::smallint; end if;
+  update public.timeline_stages x set time_round = case when x.stage = any (up) then coalesce(x.time_round, 1) + 1 else x.time_round end, ran_to = null, round_was = null
+    where x.timeline_id = new.id and (x.stage = any (up) or x.ran_to is not null or x.round_was is not null);
+  -- what was still to do and never changed by hand goes with it (not where an offer fell over: what he kept of it was that offer's)
+  update public.timeline_steps x set time_round = y.time_round, round_was = null from public.timeline_stages y
+    where x.timeline_id = new.id and x.stage = any (up) and (x.stage not in (7, 8) or new.offer_fell_at is distinct from now()) and x.segment is not null and x.done_at is null and not x.edited and y.timeline_id = new.id and y.stage = x.stage;
+  return null;
+end $$;
+create trigger timeline_round_moved after update of stage on public.property_timelines for each row when (new.stage < old.stage) execute function public.timeline_round_moved();
+
+-- the dates of the stage the home is at changed: keep the last day it was running to, the earliest of what it was and what it is now (with no
+-- end, it has reached today). Capture, Warm and Appraise have no end to go by: yesterday, so one started again from today is a new time round.
+-- Put back to the dates it had before (Undo), it is as it was
+create function public.timeline_round_dates() returns trigger language plpgsql security definer set search_path = public as $$
+declare td date := public.timeline_today(); h int; was jsonb := coalesce(old.round_was, '[]'::jsonb); this jsonb := jsonb_build_array(old.starts_on, old.ends_on, old.ran_to);
+begin
+  if was <> '[]'::jsonb and (was->-1) - 2 = jsonb_build_array(new.starts_on, new.ends_on) then
+    new.ran_to := (was->-1->>2)::date; new.round_was := nullif(was - (-1), '[]'::jsonb); return new;
+  end if;
+  if jsonb_array_length(was) >= 40 then was := was - 0; end if;
+  if old.ran_to = 'infinity' then   -- the dates it was waiting for
+    if new.ends_on is null or new.ends_on >= td then new.ran_to := null; new.round_was := was || jsonb_build_array(this); end if;
+    return new;
+  end if;
+  select stage into h from public.property_timelines where id = new.timeline_id;
+  if (old.starts_on <= td or old.ran_to is not null) and (h = new.stage or new.stage = 5 and public.timeline_on_market(new.timeline_id, h)) then
+    new.ran_to := least(old.ran_to, coalesce(old.ends_on, td), new.ends_on, case when new.stage < 5 then td - 1 end); new.round_was := was || jsonb_build_array(this);
+  end if;
+  return new;
+end $$;
+create trigger timeline_round_dates before update on public.timeline_stages for each row
+  when (new.stage in (1, 2, 3, 5) and (new.starts_on is distinct from old.starts_on or new.ends_on is distinct from old.ends_on)) execute function public.timeline_round_dates();
+
+-- a step still to do that is given a new day (by hand, or with its bar) belongs to the time round its stage is on now; given back the day it
+-- had before that (Undo), it is as it was
+create function public.timeline_round_day() returns trigger language plpgsql security definer set search_path = public as $$
+declare r smallint;
+begin
+  if old.round_was is not null and new.on_date is not distinct from (old.round_was->>0)::date then
+    new.time_round := (old.round_was->>1)::smallint; new.round_was := null; return new;
+  end if;
+  select s.time_round into r from public.timeline_stages s where s.timeline_id = new.timeline_id and s.stage = new.stage;
+  if new.on_date is not null and r > coalesce(old.time_round, 1) then new.time_round := r; new.round_was := jsonb_build_array(old.on_date, old.time_round); end if;
+  return new;
+end $$;
+create trigger timeline_round_day before update on public.timeline_steps for each row
+  when (new.segment is not null and new.done_at is null and new.on_date is distinct from old.on_date) execute function public.timeline_round_day();
+
+-- a template goes on and the home was left where it was: is it for the next time round? The campaign's end has gone by with the home still On
+-- the market (and something of it was ticked or changed); or the stage's new start is after the day it had been running to. What is still to do
+-- goes with it: a step changed by hand only if it is dated after that day. Internal
+create function public.timeline_round_open(t public.property_timelines, g public.timeline_templates) returns void language plpgsql security definer set search_path = public as $$
+declare k int; grp smallint[]; s public.timeline_stages; past boolean; ran date;
+begin
+  foreach k in array case when t.stage <= 3 then array[t.stage::int, 5] else array[5] end loop
+    grp := case when k = 5 then '{4,5,6}' when k = 3 then '{3}' else '{1,2}' end;
+    continue when not exists (select 1 from jsonb_array_elements(g.steps) e where e->>'stage' = any (grp::text[]));
+    select * into s from public.timeline_stages where timeline_id = t.id and stage = k;
+    past := t.stage = 5 and k = 5 and s.ends_on < public.timeline_today() and s.ran_to is distinct from 'infinity' and not coalesce(s.starts_on > s.ran_to, false)
+      and exists (select 1 from public.timeline_steps x join public.timeline_stages y on y.timeline_id = x.timeline_id and y.stage = x.stage
+        where x.timeline_id = t.id and x.stage = any (grp) and x.segment is not null and (x.done_at is not null or x.edited) and coalesce(x.time_round, 1) = coalesce(y.time_round, 1));
+    if s.starts_on > s.ran_to then ran := s.ran_to; elsif past then ran := s.ends_on; else continue; end if;
+    update public.timeline_stages x set time_round = coalesce(x.time_round, 1) + 1, ran_to = case when x.stage = 5 and past then 'infinity'::date end, round_was = null where x.timeline_id = t.id and x.stage = any (grp);
+    update public.timeline_steps x set time_round = y.time_round, round_was = null from public.timeline_stages y
+      where x.timeline_id = t.id and x.stage = any (grp) and x.segment is not null and x.done_at is null and (not x.edited or x.on_date > ran) and y.timeline_id = t.id and y.stage = x.stage;
+  end loop;
+end $$;
+
+-- homes that moved back before this was here, from the history: the stages they went back over are on their second time round, and what a
+-- template put in since, or is still to do, belongs to it. A home whose offer fell over keeps its own mark for that (offer_fell_at) and is left as it is, so "It
+-- didn't fall over" still can be used
+with b as (
+  select t.id, s.stage, max(e.at) as at from public.property_timelines t
+    join public.property_events e on e.property_id = t.property_id and e.kind = 'timeline_stage' and e.detail->>'timeline' = t.id::text and e.detail->>'direction' = 'back'
+    cross join lateral (select (e.detail->>'from')::int as f, (e.detail->>'to')::int as d) v
+    join public.timeline_stages s on s.timeline_id = t.id and s.stage between case when v.d = 2 then 1 else v.d end and case when v.f >= 5 then 6 else v.f end
+  where t.closed_at is null and not coalesce(t.removed_batch ? 'fell', false) and v.d <= 4
+    and not exists (select 1 from public.property_events o where o.property_id = t.property_id and o.kind = 'timeline_stage' and o.detail->>'timeline' = t.id::text
+      and (o.detail->>'to')::int = v.f and o.at <= e.at and timeline_nzday(o.at) = timeline_nzday(e.at))
+  group by t.id, s.stage
+), up as (update public.timeline_stages s set time_round = 2 from b where s.timeline_id = b.id and s.stage = b.stage)
+update public.timeline_steps x set time_round = 2 from b where x.timeline_id = b.id and x.stage = b.stage and x.segment is not null and (x.created_at > b.at or x.done_at is null and not x.edited);
+
+-- a template's steps put in place (075's own dates and rules), each once. One is here already when a step carries the time round its stage is
+-- on now and is the same one: the same stage, words and day in the template; or, where the template or the step has been changed since, the same place in
+-- it with the same words or the same day. Another template that has come off (a swap part way through) counts where the stage, words and day
+-- are the same, for what it left behind is ticked, changed or hidden. A step he hid himself is never put in again, whichever time round. Of a
+-- home whose offer fell over before there were time rounds, the Conditions and Settle steps from before it don't count.
+-- p_title: only that step. p_again: only in stages started again, by what an earlier time round of it, or of a
+-- template that has come off, left there. Gives how many went in. Internal
+create function public.timeline_segment_steps(t public.property_timelines, g public.timeline_templates, p_by text, p_title text default null, p_again boolean default false) returns int language plpgsql security definer set search_path = public as $$
+declare s jsonb; i int; st int; n int := 0; sr public.timeline_stages; sd int; fr text; ttl text; dy date; late boolean; hd boolean; r int; used uuid[] := '{}'; twin uuid;
 begin
   for s, i in select e.value, e.o - 1 from jsonb_array_elements(g.steps) with ordinality as e(value, o) order by e.o loop
     st := public.timeline_int(s->'stage', 1, 9, 'Each step sits in one of the nine stages');
     sd := public.timeline_int(s->'day', -400, 400, 'A step''s day is a whole number of days, up to 400');
     ttl := left(btrim(s->>'title'), 200); fr := coalesce(s->>'from', 'start');
+    hd := coalesce(public.timeline_bool(s->'hidden', 'Hide from seller is on or off'), false) and st between 3 and 8;
     if p_title is not null and ttl <> p_title then continue; end if;
     select * into sr from public.timeline_stages where timeline_id = t.id and stage = st;
-    dy := timeline_step_day(st, sr.starts_on, sr.ends_on, sd, s->>'from');
-    -- Negotiate has no dates of its own: the campaign's say which time round it is
-    select * into run from public.timeline_stages where timeline_id = t.id and stage = case when st = 6 then 5 else st end;
-    past := coalesce(run.ends_on < td and (t.stage < run.stage or (t.stage = run.stage and run.ends_on < td - 28)), false);
-    since := case when st = 6 and run.starts_on <= td then run.starts_on else td - 28 end;
-    select x.id into twin from public.timeline_steps x where x.timeline_id = t.id and x.segment = g.key and x.id <> all (used)
-       and not (x.stage in (7, 8) and coalesce(x.created_at <= t.offer_fell_at, false))
-       and case when x.position = i then x.title = ttl or (x.tpl_day is not distinct from sd and x.tpl_from is not distinct from fr)
-                else x.title = ttl and x.tpl_day is not distinct from sd and x.tpl_from is not distinct from fr end
-       and case when x.done_at is null then true
-                when past then false
-                when x.on_date is null or dy is null then timeline_nzday(x.done_at) >= since
-                else x.on_date = dy or (abs(x.on_date - dy) <= 28 and (dy < td or x.on_date >= td)) end
-     order by (x.position = i) desc, (x.done_at is null) desc, x.position, x.id limit 1;
+    r := coalesce(sr.time_round, 1);
+    select x.id into twin from public.timeline_steps x
+      cross join lateral (select coalesce(x.time_round, 1) = r and not (st in (7, 8) and x.time_round is null and coalesce(x.created_at <= t.offer_fell_at, false)) as now,
+        x.stage = st and x.title = ttl and x.tpl_day is not distinct from sd and x.tpl_from is not distinct from fr as same) z
+      where x.timeline_id = t.id and x.segment is not null and x.id <> all (used)
+        and case when x.segment <> g.key then z.now and z.same and not (x.segment = any (t.segments)) and (x.done_at is not null or x.edited)
+          else (z.now or (x.hidden and not hd and x.done_at is null and st not in (7, 8)))
+            and (z.same or (x.position = i and (x.stage = st or x.edited) and (x.title = ttl or (x.tpl_day is not distinct from sd and x.tpl_from is not distinct from fr))
+              -- not one that has its own place in the template
+              and not exists (select 1 from jsonb_array_elements(g.steps) e where e->>'stage' = x.stage::text and left(btrim(e->>'title'), 200) = x.title
+                and (e->>'day')::int is not distinct from x.tpl_day and coalesce(e->>'from', 'start') is not distinct from x.tpl_from))) end
+      order by (x.segment = g.key) desc, z.now desc, z.same desc, (x.position = i) desc, x.position, x.id limit 1;
     if found then used := used || twin; continue; end if;
+    if p_again and not exists (select 1 from public.timeline_steps x where x.timeline_id = t.id and (x.segment = g.key or x.segment <> all (t.segments)) and coalesce(x.time_round, 1) < r
+      and x.stage = any (case when st <= 2 then '{1,2}' when st = 3 then '{3}' when st <= 6 then '{4,5,6}' when st <= 8 then '{7,8}' else '{9}' end::int[])) then continue; end if;
+    dy := timeline_step_day(st, sr.starts_on, sr.ends_on, sd, s->>'from');
     late := st in (4, 5) and t.stage >= 6;
-    if late and dy <= td then dy := null; end if;
-    insert into public.timeline_steps (timeline_id, stage, title, on_date, at_time, hidden, segment, tpl_day, tpl_from, after_campaign, position, created_by)
-      values (t.id, st, ttl, dy,
-        left(coalesce(s->>'time', ''), 20), coalesce(public.timeline_bool(s->'hidden', 'Hide from seller is on or off'), false) and st between 3 and 8,
-        g.key, sd, fr, late, i, p_by);
-    n := n + 1;
+    if late and dy <= public.timeline_today() then dy := null; end if;
+    insert into public.timeline_steps (timeline_id, stage, title, on_date, at_time, hidden, segment, tpl_day, tpl_from, after_campaign, position, created_by, time_round)
+      values (t.id, st, ttl, dy, left(coalesce(s->>'time', ''), 20), hd, g.key, sd, fr, late, i, p_by, r) returning id into twin;
+    used := used || twin; n := n + 1;
   end loop;
   return n;
 end $$;
--- 075's, with its steps put in by the function above
+-- 075's, with its steps put in by the function above. A template that stayed on while the home came back (a whole-home template chosen again)
+-- gives this time round the steps it hasn't got; otherwise, on already, nothing changes, as before
 create or replace function public.timeline_segment_put(t public.property_timelines, p_key text, p_by text) returns int language plpgsql security definer set search_path = public as $$
-declare g public.timeline_templates; n int := 0; sr public.timeline_stages; m text; fin timestamptz; d int; tm text; so date;
+declare g public.timeline_templates; n int := 0; sr public.timeline_stages; m text; fin timestamptz; d int; tm text; so date; again boolean := p_key = any (t.segments);
 begin
   select * into g from public.timeline_templates where key = p_key and kind = 'segment' and archived_at is null;
   if not found then raise exception 'That template isn''t on your list'; end if;
-  if p_key = any (t.segments) then return 0; end if;
+  perform public.timeline_round_open(t, g);
+  if again and not exists (select 1 from public.timeline_steps x join public.timeline_stages s on s.timeline_id = x.timeline_id and s.stage = x.stage
+    where x.timeline_id = t.id and (x.segment = p_key or x.segment <> all (t.segments)) and coalesce(x.time_round, 1) < coalesce(s.time_round, 1)) then return 0; end if;
   -- the template was checked when saved; read each value through the plain-words checks all the same
   perform public.timeline_template_check('segment', jsonb_build_object('steps', g.steps, 'method', g.method));
-  n := public.timeline_segment_steps(t, g, p_by);
+  n := public.timeline_segment_steps(t, g, p_by, null, again);
+  if again and n = 0 then return 0; end if;
   m := g.method->>'method';
   if m is not null and not exists (select 1 from public.timeline_methods where timeline_id = t.id and ended_on is null) then
     select * into sr from public.timeline_stages where timeline_id = t.id and stage = 5;
@@ -663,7 +791,7 @@ begin
       values (t.id, coalesce((select max(position) from public.timeline_methods where timeline_id = t.id), 0) + 1, m, so, fin,
         case when fin is not null then 'proposed' end, p_key, p_by);
   end if;
-  update public.property_timelines set segments = segments || p_key where id = t.id;
+  if not again then update public.property_timelines set segments = segments || p_key where id = t.id; end if;
   return n;
 end $$;
 
@@ -711,6 +839,12 @@ begin
   delete from public.timeline_steps x where x.timeline_id = t.id and not exists (select 1 from jsonb_array_elements(b->'steps') e where e->>'id' = x.id::text);
   insert into public.timeline_steps select (jsonb_populate_record(null::public.timeline_steps, e || jsonb_build_object('updated_at', now()))).* from jsonb_array_elements(b->'steps') e
     where not exists (select 1 from public.timeline_steps x where x.id::text = e->>'id');
+  -- the time rounds, where the pick started a new one
+  update public.timeline_steps x set time_round = (e->>'time_round')::smallint, round_was = nullif(e->'round_was', 'null') from jsonb_array_elements(b->'steps') e
+    where x.timeline_id = t.id and x.id::text = e->>'id' and (x.time_round is distinct from (e->>'time_round')::smallint or x.round_was is distinct from nullif(e->'round_was', 'null'));
+  update public.timeline_stages x set time_round = (e->>'time_round')::smallint, ran_to = (e->>'ran_to')::date, round_was = nullif(e->'round_was', 'null') from jsonb_array_elements(b->'stages') e
+    where x.timeline_id = t.id and x.stage = (e->>'stage')::int
+      and (x.time_round is distinct from (e->>'time_round')::smallint or x.ran_to is distinct from (e->>'ran_to')::date or x.round_was is distinct from nullif(e->'round_was', 'null'));
   delete from public.timeline_methods where timeline_id = t.id;
   insert into public.timeline_methods select (jsonb_populate_record(null::public.timeline_methods, e)).* from jsonb_array_elements(b->'methods') e;
   update public.property_timelines set segments = (jsonb_populate_record(null::public.property_timelines, b->'timeline')).segments, campaign_undo = null where id = t.id;
@@ -734,6 +868,8 @@ begin
   if x ~ '[$£€¥¢%@]' or x ~* '\m(per\s?cents?|percent(age)?s?|pct|gst|fees?|commissions?|costs?|costing|prices?|priced|pricing|discount(s|ed)?|dollars?|bucks|cents?|nzd|aud|charges?|charged|surcharges?|quoted?|rebates?|refunds?|deposits?)\M'
      or x ~* ('\m' || num || ' ?(each|ea|apiece|per|grand)\M')                      -- 95 each
      or x ~* ('\m' || num || ' ?(x )?' || sort || thing || ' ?x ?\d') then return true; end if;   -- 2 signs x 95
+  -- a year straight after its month or season is a year ("Magazine March 2027"); on its own it could be a price, so "Sign 2027" is held
+  x := regexp_replace(x, '\m(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|spring|summer|autumn|winter)[.,]? (?:202[6-9]|203[0-5])\M(?![.,:/]?\d)', '\1', 'gi');
   foreach r in array array[
     '\m360 ?(°|degrees?\M)', '\m360 (virtual )?(tours?|videos?|photos?|views?|walk)\M', '\m[48] ?k (video|drone|film|footage|photo|tour|walk)', '\m(video|film|footage|drone)s?,? (in )?[48] ?k\M',
     '\m([12]?\d|3[01])(st|nd|rd|th)?( of)? (jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?)\M', '\m\d{1,2}(st|nd|rd|th)\M', '\m(1[0-2]|[1-9])([:.][0-5]\d)? ?(am|pm)\M',
@@ -834,6 +970,29 @@ begin
   while x <> '' and y <> '' and right(x, 1) = right(y, 1) loop x := left(x, -1); y := left(y, -1); end loop;
   return (length(x) <= 1 and length(y) <= 1) or (length(x) = 2 and x = reverse(y));
 end $$;
+-- is this the same owner, their name put right or filled in? A slip, or a middle name (or its initial) added or left out: the first and last
+-- words are the same, and the shorter name's middle words are all in the longer one, in the same order. The names of trusts and companies
+-- share their first and last words ("The ... Family Trust"), so there every word has to be the same; so do any numbers, always. Internal
+create function public.campaign_same_owner(a text, b text) returns boolean language plpgsql immutable set search_path = public as $$
+declare x text[]; y text[]; w text; i int := 2; ok boolean;
+begin
+  if regexp_replace(coalesce(a, ''), '\D', '', 'g') <> regexp_replace(coalesce(b, ''), '\D', '', 'g') then return false; end if;
+  if public.campaign_same_or_slip(a, b) then return true; end if;
+  x := array_replace(string_to_array(public.norm_name(regexp_replace(a, '[.,()''’]', '', 'g')), ' '), 'ltd', 'limited');
+  y := array_replace(string_to_array(public.norm_name(regexp_replace(b, '[.,()''’]', '', 'g')), ' '), 'ltd', 'limited');
+  if x = y then return true; end if;
+  if (x || y) && '{trust,trusts,trustee,trustees,limited,company,co,inc,incorporated,corp,corporation,holding,holdings,partnership,estate,nominee,nominees,properties,investment,investments,group,society,foundation,llp,lp}'::text[] then return false; end if;
+  if cardinality(x) > cardinality(y) then select y, x into x, y; end if;
+  if cardinality(x) < 2 or x[1] <> y[1] or x[cardinality(x)] <> y[cardinality(y)] then return false; end if;
+  foreach w in array x[2:cardinality(x) - 1] loop
+    ok := false;
+    while not ok and i < cardinality(y) loop
+      ok := w = y[i] or (length(w) = 1 and left(y[i], 1) = w) or (length(y[i]) = 1 and left(w, 1) = y[i]); i := i + 1;
+    end loop;
+    if not ok then return false; end if;
+  end loop;
+  return true;
+end $$;
 -- an owner taken off the file (set aside as former, deleted, or the row given to someone else): their calendar link stops at once, because the
 -- one key everyone shares changes. An OK given for an earlier round's buyer plan is asked for again too. It never stops the change itself (an
 -- agreement being countersigned can be what sets someone aside): a slip is kept in shared_record_log, as 073's triggers do, without the key.
@@ -845,7 +1004,7 @@ begin
   if not exists (select 1 from public.properties where id = old.property_id) then return null; end if;
   if tg_op = 'UPDATE' and new.property_id is not distinct from old.property_id then
     begin
-      nn := btrim(old.legal_name) <> '' and not public.campaign_same_or_slip(old.legal_name, new.legal_name) and not public.same_person_name(old.legal_name, new.legal_name);
+      nn := btrim(old.legal_name) <> '' and not public.campaign_same_owner(old.legal_name, new.legal_name);
       ne := btrim(old.email) <> '' and not public.campaign_same_or_slip(old.email, new.email);
       if btrim(old.email) = '' then ne := nn; elsif btrim(old.legal_name) = '' then nn := ne; end if;
       if nn then mk := mk || jsonb_build_object('name', clock_timestamp()); end if;
@@ -971,6 +1130,7 @@ revoke all on function public.agent_timeline_template_part(text, text), public.a
 grant execute on function public.agent_timeline_template_part(text, text), public.agent_campaign_part(uuid, text, text), public.agent_campaign_part_undo(uuid, uuid), public.agent_campaign_package(uuid, jsonb, jsonb), public.agent_campaign_share(uuid, boolean),
   public.agent_campaign_calendar_new(uuid), public.agent_campaign_calendar_told(uuid), public.agent_campaign_buyers_ok(uuid, boolean),
   public.agent_campaign_show(uuid), public.vendor_campaign_read(uuid) to authenticated;
-revoke all on function public.campaign_seller_view(public.property_timelines), public.campaign_buyers_before(public.property_timelines), public.campaign_extra_priced(text), public.campaign_extras_held(jsonb), public.campaign_person_off(), public.campaign_same_or_slip(text, text),
-  public.timeline_segment_steps(public.property_timelines, public.timeline_templates, text, text), public.appraisal_changes_claim(uuid, text), public.campaign_calendar_read(text) from public, anon, authenticated;
+revoke all on function public.campaign_seller_view(public.property_timelines), public.campaign_buyers_before(public.property_timelines), public.campaign_extra_priced(text), public.campaign_extras_held(jsonb), public.campaign_person_off(), public.campaign_same_or_slip(text, text), public.campaign_same_owner(text, text),
+  public.timeline_segment_steps(public.property_timelines, public.timeline_templates, text, text, boolean), public.timeline_round_open(public.property_timelines, public.timeline_templates),
+  public.timeline_on_market(uuid, int), public.timeline_round_moved(), public.timeline_round_dates(), public.timeline_round_day(), public.appraisal_changes_claim(uuid, text), public.campaign_calendar_read(text) from public, anon, authenticated;
 grant execute on function public.appraisal_changes_claim(uuid, text), public.campaign_calendar_read(text) to service_role;

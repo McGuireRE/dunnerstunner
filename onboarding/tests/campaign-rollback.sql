@@ -15,9 +15,10 @@ declare out text := ''; bad int := 0; j jsonb; j2 jsonb; n int; x text; rid uuid
   stranger text := '{"email":"rb-cp-stranger@example.com","sub":"44444444-4444-4444-4444-444444444413","role":"authenticated"}';
   replaced constant text[] := array['ap_pri_answer', 'vendor_priorities_read', 'vendor_priorities_save', 'appraisal_doc_opens_due', 'appraisal_snapshot_build', 'timeline_state', 'vendor_timelines_mine', 'appraisal_event_mine', 'timeline_json', 'timeline_segment_put', 'agent_timelines_brief'];
   added constant text[] := array['ap_closer_button_old', 'ap_closer_button_new', 'ap_pri_shared', 'ap_pri_places', 'appraisal_changes_claim', 'agent_timeline_template_part', 'agent_campaign_part', 'agent_campaign_package', 'agent_campaign_share', 'agent_campaign_show', 'campaign_seller_view', 'vendor_campaign_read', 'agent_campaign_calendar_new', 'campaign_calendar_read',
-    'timeline_segment_steps', 'agent_campaign_part_undo', 'campaign_extra_priced', 'campaign_extras_held', 'agent_campaign_calendar_told', 'campaign_person_off', 'campaign_buyers_before', 'agent_campaign_buyers_ok', 'campaign_same_or_slip'];
+    'timeline_segment_steps', 'agent_campaign_part_undo', 'campaign_extra_priced', 'campaign_extras_held', 'agent_campaign_calendar_told', 'campaign_person_off', 'campaign_buyers_before', 'agent_campaign_buyers_ok', 'campaign_same_or_slip',
+    'campaign_same_owner', 'timeline_on_market', 'timeline_round_moved', 'timeline_round_dates', 'timeline_round_day', 'timeline_round_open'];
   fns_before text; trg_before text; pol_before text; ags_before text; sig_before text; qa_before text; snap_before text; sent_before text; oth_before text; tpl_before text; ev_before text; st_before text; build_before jsonb; own_words text; upd_before text; snap jsonb; fell jsonb; ids uuid[]; pc uuid; tc uuid;
-  pa uuid; pb uuid; t uuid; tb uuid; a1 uuid; a2 uuid; a3 uuid; ch uuid; sn uuid; k1 text; k2 text; k3 text; old_btn constant text := 'You''re my preferred agent, let''s talk'; s8 text; td date; m int;
+  pa uuid; pb uuid; t uuid; tb uuid; tw uuid; tm uuid; c record; a1 uuid; a2 uuid; a3 uuid; ch uuid; sn uuid; k1 text; k2 text; k3 text; old_btn constant text := 'You''re my preferred agent, let''s talk'; s8 text; td date; m int;
   idless constant text := '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|"calendar": "[^"]*"';   -- ids and keys are random, and can hold any digits
 begin
   if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) is distinct from '760e3d102c39745128881f89f0bf8534' then
@@ -45,6 +46,14 @@ begin
   select id into t from public.property_timelines where property_id = pa and closed_at is null;
   if t is null then t := public.timeline_start(pa, 'rb'); end if;
   build_before := public.appraisal_snapshot_build(a2, null);
+  -- two homes from before 086: one withdrawn twenty days ago, one tapped forward and put back the same day
+  insert into public.properties (address) values ('RB 4 Rbcampaign Street, Rbvale') returning id into pc; tw := public.timeline_start(pc, 'rb');
+  insert into public.property_events (property_id, at, actor, kind, detail) values (pc, now() - interval '30 days', 'rb', 'timeline_stage', jsonb_build_object('timeline', tw, 'from', 4, 'to', 5, 'direction', 'forward')), (pc, now() - interval '20 days', 'rb', 'timeline_stage', jsonb_build_object('timeline', tw, 'from', 5, 'to', 4, 'direction', 'back'));
+  insert into public.timeline_steps (timeline_id, stage, title, segment, done_at, created_at) values (tw, 5, 'Rb live', 'rb_seg', now() - interval '29 days', now() - interval '40 days'), (tw, 5, 'Rb live', 'rb_seg', null, now() - interval '5 days'); update public.property_timelines set stage = 4 where id = tw;
+  insert into public.properties (address) values ('RB 5 Rbcampaign Street, Rbvale') returning id into pc; tm := public.timeline_start(pc, 'rb');
+  insert into public.property_events (property_id, at, actor, kind, detail) values (pc, now() - interval '20 days', 'rb', 'timeline_stage', jsonb_build_object('timeline', tm, 'from', 4, 'to', 5, 'direction', 'forward')), (pc, now() - interval '20 days' + interval '1 second', 'rb', 'timeline_stage', jsonb_build_object('timeline', tm, 'from', 5, 'to', 4, 'direction', 'back'));
+  -- 075's own way of putting a template on, kept to measure against
+  execute replace(pg_get_functiondef('public.timeline_segment_put(public.property_timelines,text,text)'::regprocedure), 'FUNCTION public.timeline_segment_put(', 'FUNCTION pg_temp.rb_075(');
   -- what must not change
   select string_agg(p.oid::text || ':' || md5(pg_get_functiondef(p.oid)), ',' order by p.oid) into fns_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (replaced);
   select string_agg(tgrelid::regclass::text || '.' || tgname || ':' || md5(pg_get_triggerdef(oid)), ',' order by tgrelid::regclass::text, tgname) into trg_before from pg_trigger where not tgisinternal;
@@ -64,7 +73,7 @@ begin
 
   -- 1. nothing that was there changed
   CHECK((select string_agg(p.oid::text || ':' || md5(pg_get_functiondef(p.oid)), ',' order by p.oid) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (replaced || added)) = fns_before, 'every other function as it was');
-  CHECK((select string_agg(tgrelid::regclass::text || '.' || tgname || ':' || md5(pg_get_triggerdef(oid)), ',' order by tgrelid::regclass::text, tgname) from pg_trigger where not tgisinternal and tgname <> 'campaign_person_off') = trg_before, 'every trigger as it was, and none of its own left behind but the one on people taken off');
+  CHECK((select string_agg(tgrelid::regclass::text || '.' || tgname || ':' || md5(pg_get_triggerdef(oid)), ',' order by tgrelid::regclass::text, tgname) from pg_trigger where not tgisinternal and tgname not in ('campaign_person_off', 'timeline_round_moved', 'timeline_round_dates', 'timeline_round_day')) = trg_before, 'every trigger as it was, and none of its own left behind but the one on people taken off and the three that keep the time rounds');
   CHECK((select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.schemaname, q.tablename, q.policyname), '')) from pg_policies q) = pol_before, 'every policy as it was');
   CHECK((select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) from public.agreements q) = ags_before, 'no agreement changed');
   CHECK((select count(*)::text || ':' || md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) from public.signatures q) = sig_before, 'no signature changed');
@@ -74,7 +83,11 @@ begin
   CHECK((select md5(coalesce(string_agg((to_jsonb(q) - 'updated_at')::text, '|' order by q.id), '')) from public.appraisal_views q where q.status is distinct from 'sent' and position(old_btn in q.setup::text || q.sections::text) = 0 and q.id <> a1 and position('Let''s plan your campaign' in q.setup::text || q.sections::text) = 0) = oth_before, 'no other appraisal changed');
   CHECK((select md5(coalesce(string_agg((to_jsonb(q) - 'part')::text, '|' order by q.key), '')) from public.timeline_templates q where q.updated_by <> 'your campaign') = tpl_before, 'no template he had changed, but for its part');
   CHECK((select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) from public.appraisal_events q) = ev_before, 'no event changed');
-  CHECK((select md5(coalesce(string_agg(public.timeline_state(q.id)::text, '|' order by q.id), '')) from public.property_timelines q) = st_before, 'every timeline''s state reads as it did');
+  CHECK((select md5(coalesce(string_agg(regexp_replace(public.timeline_state(q.id)::text, ', "time_round": 2', '', 'g'), '|' order by q.id), '')) from public.property_timelines q) = st_before, 'every timeline''s state reads as it did, but for a home that had moved back');
+  CHECK(not exists (select 1 from public.timeline_stages where ran_to is not null) and not exists (select 1 from public.timeline_stages s join public.property_timelines q on q.id = s.timeline_id where s.time_round is not null and (q.closed_at is not null or coalesce(q.removed_batch ? 'fell', false)
+    or not exists (select 1 from public.property_events e where e.property_id = q.property_id and e.kind = 'timeline_stage' and e.detail->>'direction' = 'back'))), 'and only a home that had moved back is on its second time round');
+  CHECK((select string_agg(stage || ':' || coalesce(time_round, 1), ',' order by stage) from public.timeline_stages where timeline_id = tw) = '1:1,2:1,3:1,4:2,5:2,6:2,7:1,8:1,9:1' and (select string_agg(coalesce(time_round, 1) || case when done_at is null then ' to do' else ' ticked' end, ', ' order by created_at) from public.timeline_steps where timeline_id = tw) = '1 ticked, 2 to do'
+    and not exists (select 1 from public.timeline_stages where timeline_id = tm and time_round is not null), 'a home withdrawn before this: its steps from then belong to the campaign before, and a stage tapped and put back the same day doesn''t count');
   CHECK((select count(*) from public.property_timelines where campaign_shared_at is not null or campaign_package is not null) = 0, 'nothing shared and no package made for any home');
   CHECK(not exists (select 1 from public.appraisal_views v join rb_when w using (id) where v.updated_at is distinct from w.updated_at) and not exists (select 1 from public.appraisal_templates v join rb_when_t w using (id) where v.updated_at is distinct from w.updated_at) and (select updated_at < now() - interval '2 days' from public.appraisal_views where id = a1) and (select updated_at < now() - interval '2 days' and setup->'closer'->>'button' = 'Let''s plan your campaign' from public.appraisal_templates where name = 'Rb template'), 'when he last changed each appraisal and template stays');
   CHECK((select count(*) from public.timeline_templates where updated_by = 'your campaign') = 11, 'eleven templates added');
@@ -248,9 +261,9 @@ begin
     CHECK((select count(*) = 12 and count(done_at) = 7 from public.timeline_steps where timeline_id = tc), 'nor when a stage ended late, he moved one himself, ticked one ahead, or ticked the one with no date');
     perform public.agent_timeline_clear_steps(tc); perform public.agent_timeline_segment(tc, 'deadline_4wk', true);
     CHECK((select count(*) = 12 and count(done_at) = 7 from public.timeline_steps where timeline_id = tc), 'nor after Clear all steps, from the Templates sheet');
-    -- the deadline moved two weeks out after it was ticked: the new one is still to come
+    -- the deadline moved two weeks out after it was ticked: the campaign has it already
     update public.timeline_steps set done_at = now(), on_date = td - 1 where timeline_id = tc and title = 'Deadline closes'; perform public.agent_campaign_part(tc, 'market', null); perform public.agent_campaign_part(tc, 'market', 'deadline_4wk');
-    CHECK((select count(*) = 2 and count(done_at) = 1 and max(on_date) filter (where done_at is null) = td + 18 from public.timeline_steps where timeline_id = tc and title = 'Deadline closes'), 'a deadline that passed and was set again goes in for its new day');
+    CHECK((select count(*) = 1 from public.timeline_steps where timeline_id = tc and title = 'Deadline closes'), 'a deadline ticked and then put back is still this campaign''s one deadline');
     raise exception 'undo';
   exception when others then if sqlerrm <> 'undo' then bad := bad + 1; out := out || 'A CASE STOPPED: ' || sqlerrm || '; '; end if; end;
   -- everything ticked, a third of a year ago; one hidden and one changed that were never ticked
@@ -275,24 +288,191 @@ begin
     raise exception 'undo';
   exception when others then if sqlerrm <> 'undo' then bad := bad + 1; out := out || 'A CASE STOPPED: ' || sqlerrm || '; '; end if; end;
   begin
-    -- never moved off Campaign, its end four months gone: the campaign's own steps, not the preparation it has been through
+    -- never moved off On the market, its end four months gone: the next campaign's, preparation and all
     perform public.agent_campaign_part(tc, 'market', null); j := public.agent_campaign_part(tc, 'market', 'deadline_4wk');
-    CHECK((j->>'steps')::int = 9 and (select count(*) from public.timeline_steps where timeline_id = tc and stage = 4) = 2, 'and when it was never moved off On the market');
+    CHECK((j->>'steps')::int = 11 and (select count(*) from public.timeline_steps where timeline_id = tc and stage = 4) = 4, 'and when it was never moved off On the market');
     raise exception 'undo';
   exception when others then if sqlerrm <> 'undo' then bad := bad + 1; out := out || 'A CASE STOPPED: ' || sqlerrm || '; '; end if; end;
   begin
     -- a whole-home template: applied, everything ticked, cleared, and applied again for the next time; then Nurture by itself
-    perform public.agent_campaign_part(tc, 'market', null); delete from public.timeline_steps where timeline_id = tc; update public.property_timelines set segments = '{}', stage = 3 where id = tc;
+    perform public.agent_campaign_part(tc, 'market', null); delete from public.timeline_steps where timeline_id = tc; update public.property_timelines set segments = '{}', stage = 8 where id = tc;
     update public.timeline_stages set starts_on = td - 300, ends_on = td - 250 where timeline_id = tc and stage in (1, 2); update public.timeline_stages set starts_on = td - 100 + stage, ends_on = td - 95 + stage where timeline_id = tc and stage in (7, 8);
     j := public.agent_timeline_whole(tc, 'residential'); m := (j->>'steps')::int; update public.timeline_steps set done_at = coalesce(on_date, td - 100)::timestamptz + interval '12 hours' where timeline_id = tc;
     select count(*) into n from public.timeline_steps where timeline_id = tc and segment = 'nurture';
-    perform public.agent_timeline_clear_steps(tc); j := public.agent_timeline_whole(tc, 'residential');
+    perform public.agent_timeline_move(tc, 3, 'Rb sale fell over, starting again'); perform public.agent_timeline_clear_steps(tc); j := public.agent_timeline_whole(tc, 'residential');
     CHECK(n > 0 and m > n and (j->>'steps')::int = m - n and not exists (select 1 from public.timeline_steps where timeline_id = tc and segment = 'nurture' and done_at is null), 'a whole-home template again: every part still to come goes in, and the nurture he has been through isn''t doubled');
-    update public.property_timelines set stage = 2 where id = tc; update public.timeline_stages set starts_on = td, ends_on = null where timeline_id = tc and stage in (1, 2);
+    perform public.agent_timeline_move(tc, 2, 'Rb not ready yet'); update public.timeline_stages set starts_on = td, ends_on = null where timeline_id = tc and stage in (1, 2);
     perform public.agent_timeline_segment(tc, 'nurture', false); j := public.agent_timeline_segment(tc, 'nurture', true);
     CHECK((j->>'steps')::int = n and (select count(*) from public.timeline_steps where timeline_id = tc and segment = 'nurture') = 2 * n, 'Nurture again from today: all of its steps, on their new days');
     raise exception 'undo';
   exception when others then if sqlerrm <> 'undo' then bad := bad + 1; out := out || 'A CASE STOPPED: ' || sqlerrm || '; '; end if; end;
+  -- the table of cases: a template always gives this time round all its steps, exactly once. Each on its own invented home, undone again. It goes on (first), what
+  -- was due is ticked, pre happens, the template comes off and goes on again, post happens; then every step of the template is looked for by its
+  -- place in it, never by its time round, so the answer doesn't lean on the rule it is testing. fresh: a new campaign, so each step still to do
+  -- once, on the day the new dates give; otherwise each there once in all, ticked, moved and hidden ones too. Beside each, what 075 puts in
+  execute $f$create function pg_temp.rb_bars(p_t uuid, b int[]) returns void language sql as $b$ select public.agent_timeline_dates(p_t, (select jsonb_agg(jsonb_build_object('stage', 3 + i, 'starts_on', public.timeline_today() + b[2 * i - 1], 'ends_on', public.timeline_today() + b[2 * i])) from generate_series(1, cardinality(b) / 2) i)) $b$$f$;
+  execute $f$create function pg_temp.rb_tick(p_t uuid) returns void language sql as $b$ update public.timeline_steps set done_at = on_date::timestamptz + interval '12 hours' where timeline_id = p_t and on_date < public.timeline_today() and done_at is null $b$$f$;
+  execute $f$create function pg_temp.rb_again(p_t uuid, k text) returns int language plpgsql as $b$ begin if exists (select 1 from public.property_timelines where id = p_t and k = any (segments)) then perform public.agent_timeline_segment(p_t, k, false); end if; return (public.agent_timeline_segment(p_t, k, true)->>'steps')::int; end $b$$f$;
+  execute $f$create function pg_temp.rb_look(p_t uuid, k text, fresh boolean) returns text language sql as $b$
+    select coalesce(nullif(concat_ws(', ', 'doubled: ' || string_agg(w, ' + ') filter (where c > 1), 'missing: ' || string_agg(w, ' + ') filter (where c = 0), 'on another day: ' || string_agg(w, ' + ') filter (where c = 1 and off)), ''), 'all there, once') from (
+      select e.value->>'title' as w, count(x.id) as c, bool_or(fresh and not x.edited and x.on_date is distinct from public.timeline_step_day(s.stage, s.starts_on, s.ends_on, (e.value->>'day')::int, e.value->>'from')) as off
+        from public.timeline_templates g cross join lateral jsonb_array_elements(g.steps) with ordinality e(value, i) join public.timeline_stages s on s.timeline_id = p_t and s.stage = (e.value->>'stage')::int
+        left join public.timeline_steps x on x.timeline_id = p_t and x.segment = g.key and x.position = e.i - 1 and (not fresh or x.done_at is null and (x.hidden or not x.edited))
+        where g.key = k group by e.i, e.value) q $b$$f$;
+  execute $f$create function pg_temp.rb_case(st int, b int[], first text, pre text, k text, fresh boolean, post text) returns text language plpgsql as $b$
+    declare p uuid; t uuid; n int; n0 int; r text; q text; row public.property_timelines; begin
+      begin
+        insert into public.properties (address) values ('RB 9 Rbcase Street, Rbvale') returning id into p; t := public.timeline_start(p, 'rb');
+        update public.property_timelines set stage = st where id = t; if b is not null then perform pg_temp.rb_bars(t, b); end if;
+        foreach q in array regexp_split_to_array(first, ';\s*') loop if q <> '' then execute replace(q, '$t', quote_literal(t) || '::uuid'); end if; end loop;
+        perform pg_temp.rb_tick(t);
+        foreach q in array regexp_split_to_array(pre, ';\s*') loop if q <> '' then execute replace(q, '$t', quote_literal(t) || '::uuid'); end if; end loop;
+        begin
+          if exists (select 1 from public.property_timelines where id = t and k = any (segments)) then perform public.timeline_segment_off(t, k); end if;
+          select * into row from public.property_timelines where id = t; n0 := pg_temp.rb_075(row, k, 'rb'); raise exception 'undo';
+        exception when others then if sqlerrm <> 'undo' then return '075 stopped: ' || sqlerrm; end if; end;
+        n := pg_temp.rb_again(t, k);
+        foreach q in array regexp_split_to_array(post, ';\s*') loop if q <> '' then execute replace(q, '$t', quote_literal(t) || '::uuid'); end if; end loop;
+        r := n || ' in (075: ' || n0 || '), ' || pg_temp.rb_look(t, k, fresh);
+        -- and once more, straight off and on: still all there once
+        perform pg_temp.rb_again(t, k); q := pg_temp.rb_look(t, k, fresh); if q <> 'all there, once' then r := r || ', and once more: ' || q; end if;
+        raise exception 'undo';
+      exception when others then if sqlerrm <> 'undo' then return 'stopped: ' || sqlerrm; end if; end;
+      return r; end $b$$f$;
+  -- the same words, day and start in several stages
+  insert into public.timeline_templates (key, kind, name, stages, steps, part) values ('rb_calls', 'segment', 'Rb calls', '{4,5,6,7,8}', '[{"stage":4,"day":0,"title":"Phone call with you"},{"stage":5,"day":0,"title":"Phone call with you"},{"stage":5,"day":7,"title":"Phone call with you"},{"stage":7,"day":0,"title":"Phone call with you"},{"stage":8,"day":0,"title":"Phone call with you"},{"stage":6,"title":"Offers day"}]', 'market');
+  -- a fresh home: every template on the list, step for step what 075 puts in
+  select string_agg(g.key || ' ' || z.r, ', ' order by g.position) into x from public.timeline_templates g cross join lateral (select pg_temp.rb_case(4, '{0,13,14,42}', '', '', g.key, true, '') as r) z
+    where g.kind = 'segment' and g.archived_at is null and g.updated_by in ('migration 073', 'migration 075', 'your campaign', '') and z.r <> (jsonb_array_length(g.steps) || ' in (075: ' || jsonb_array_length(g.steps) || '), all there, once');
+  CHECK(x is null and pg_temp.rb_case(4, '{0,13,14,42}', '', '', 'rb_calls', true, '') = '6 in (075: 6), all there, once', 'a fresh home gets every step of every template, the same words in several stages too, as 075 gives them'); if x is not null then out := out || x || '; '; end if;
+  for c in select * from (values
+      -- what; stage; bars (4 starts, ends, 5 starts, ends, days from today); first; pre; template; fresh; post; want in
+      ('off and straight back on', 5, '{-31,-11,-10,18}'::int[], 'select pg_temp.rb_again($t, ''deadline_4wk'')', '', 'deadline_4wk', false, '', 7),
+      ('the calls, off and straight back on', 5, '{-31,-11,-10,18}', 'select pg_temp.rb_again($t, ''rb_calls'')', '', 'rb_calls', false, '', 3),
+      ('a step moved by hand and ticked', 5, '{-31,-4,-3,25}', 'select pg_temp.rb_again($t, ''deadline_4wk''); update public.timeline_steps set on_date = on_date - 8, edited = true where timeline_id = $t and title = ''Second open home''', '', 'deadline_4wk', false, '', 8),
+      ('a step moved by hand, not ticked', 5, '{-31,-4,-3,25}', 'select pg_temp.rb_again($t, ''deadline_4wk'')', 'update public.timeline_steps set on_date = on_date + 1, edited = true where timeline_id = $t and title = ''Second open home''', 'deadline_4wk', false, '', 8),
+      ('a step he hid', 5, '{-31,-4,-3,25}', 'select pg_temp.rb_again($t, ''deadline_4wk'')', 'update public.timeline_steps set hidden = true, edited = true where timeline_id = $t and title = ''Third open home''', 'deadline_4wk', false, '', 8),
+      ('a step given other words, and one moved to another stage', 5, '{-31,-4,-3,25}', 'select pg_temp.rb_again($t, ''deadline_4wk'')', 'update public.timeline_steps set title = ''Rb other words'', edited = true where timeline_id = $t and title = ''Third open home''; update public.timeline_steps set stage = 4, edited = true where timeline_id = $t and title = ''Second open home''', 'deadline_4wk', false, '', 7),
+      ('undated, ticked five weeks ago', 4, null, 'select pg_temp.rb_again($t, ''repairs_first''); update public.timeline_steps set done_at = now() - interval ''35 days'' where timeline_id = $t and position < 2', '', 'repairs_first', false, '', 2),
+      ('undated, then dated', 4, null, 'select pg_temp.rb_again($t, ''repairs_first''); update public.timeline_steps set done_at = now() - interval ''35 days'' where timeline_id = $t and position < 2', 'select pg_temp.rb_bars($t, ''{-5,20}'')', 'repairs_first', false, '', 2),
+      ('the photos plan on and off', 4, '{-20,1,2,30}', 'select pg_temp.rb_again($t, ''deadline_4wk'')', 'select public.agent_campaign_part($t, ''photos'', ''twilight''); select public.agent_campaign_part($t, ''photos'', null)', 'deadline_4wk', false, '', 10),
+      ('the photos plan on and off, Preparation a week late', 4, '{-20,1,2,30}', 'select pg_temp.rb_again($t, ''deadline_4wk'')', 'select pg_temp.rb_bars($t, ''{-20,8,9,37}''); select public.agent_campaign_part($t, ''photos'', ''twilight''); select public.agent_campaign_part($t, ''photos'', null)', 'deadline_4wk', false, '', 10),
+      ('swapped for another part way through, and back', 5, '{-31,-11,-10,18}', 'select pg_temp.rb_again($t, ''deadline_4wk'')', 'select public.agent_campaign_part($t, ''market'', ''auction''); select public.agent_campaign_part($t, ''market'', null)', 'deadline_4wk', false, '', 7),
+      ('On the market tapped and put back the same day', 4, '{-20,1,2,30}', 'select pg_temp.rb_again($t, ''deadline_4wk'')', 'select public.agent_timeline_move($t, 5, null, null); select public.agent_timeline_move($t, 4, ''Rb slip'', null)', 'deadline_4wk', false, '', 10),
+      ('back to On the market from Negotiate', 5, '{-31,-11,-10,18}', 'select pg_temp.rb_again($t, ''deadline_4wk'')', 'select public.agent_timeline_move($t, 6, null, null); select public.agent_timeline_move($t, 5, ''Rb offers came to nothing'', null)', 'deadline_4wk', false, '', 7),
+      ('the stage left at Preparation, the campaign over yesterday', 4, '{-49,-30,-29,-1}', 'select pg_temp.rb_again($t, ''deadline_4wk'')', '', 'deadline_4wk', false, '', 1),
+      ('settlement, off and on', 8, '{-90,-70,-69,-41,null,null,-40,-20,-19,3}', 'select pg_temp.rb_again($t, ''settlement'')', '', 'settlement', false, '', null),
+      ('Nurture, off and on', 2, null, 'update public.timeline_stages set starts_on = public.timeline_today() - 50 where timeline_id = $t and stage in (1, 2); select pg_temp.rb_again($t, ''nurture'')', '', 'nurture', false, '', 4),
+      ('Nurture twice, left at Warm, started again today', 2, null, 'update public.timeline_stages set starts_on = public.timeline_today() - 300 where timeline_id = $t and stage in (1, 2); select pg_temp.rb_again($t, ''nurture'')', 'update public.timeline_stages set starts_on = public.timeline_today() where timeline_id = $t and stage = 2', 'nurture', true, '', 7),
+      ('Nurture twice, back from Appraise', 3, null, 'update public.timeline_stages set starts_on = public.timeline_today() - 300 where timeline_id = $t and stage in (1, 2); update public.timeline_stages set starts_on = public.timeline_today() - 9 where timeline_id = $t and stage = 3; select pg_temp.rb_again($t, ''nurture'')', 'select public.agent_timeline_move($t, 2, ''Rb not yet'', null)', 'nurture', true, '', 7),
+      ('withdrawn with no dates at all', 5, null, 'update public.property_timelines set stage_at = now() - interval ''10 days'' where id = $t; select pg_temp.rb_again($t, ''deadline_4wk''); update public.timeline_steps set done_at = now() - interval ''9 days'' where timeline_id = $t and position < 6', 'select public.agent_timeline_move($t, 4, ''Rb withdrawn'', null); update public.timeline_stages set starts_on = null, ends_on = null where timeline_id = $t and stage = 4', 'deadline_4wk', true, '', 12),
+      ('withdrawn from Preparation', 4, '{-20,1,2,30}', 'select pg_temp.rb_again($t, ''light_tidy'')', 'select public.agent_timeline_move($t, 3, ''Rb changed their minds'', null); select pg_temp.rb_bars($t, ''{30,51,52,80}'')', 'light_tidy', true, '', 3),
+      ('withdrawn and back, a moved step not ticked', 5, '{-160,-131,-130,-102}', 'select pg_temp.rb_again($t, ''deadline_4wk''); update public.timeline_steps set on_date = on_date + 1, edited = true where timeline_id = $t and title in (''First open home'', ''Deadline closes'')', 'update public.timeline_steps set done_at = null where timeline_id = $t and edited; select public.agent_timeline_move($t, 4, ''Rb withdrawn'', null); select pg_temp.rb_bars($t, ''{30,51,52,80}'')', 'deadline_4wk', true, '', 12),
+      ('withdrawn and back, a hidden step', 5, '{-160,-131,-130,-102}', 'select pg_temp.rb_again($t, ''deadline_4wk'')', 'update public.timeline_steps set done_at = null, hidden = true, edited = true where timeline_id = $t and title = ''Third open home''; select public.agent_timeline_move($t, 4, ''Rb withdrawn'', null); select pg_temp.rb_bars($t, ''{30,51,52,80}'')', 'deadline_4wk', true, '', 11),
+      ('a third campaign, soon after the second', 5, '{-160,-131,-130,-102}', 'select pg_temp.rb_again($t, ''deadline_4wk'')', 'select public.agent_timeline_move($t, 4, ''Rb withdrawn'', null); select pg_temp.rb_bars($t, ''{-20,-6,-5,23}''); select pg_temp.rb_again($t, ''deadline_4wk''); update public.property_timelines set stage = 5 where id = $t; select pg_temp.rb_tick($t); select public.agent_timeline_move($t, 4, ''Rb withdrawn again'', null); select pg_temp.rb_bars($t, ''{3,11,12,40}'')', 'deadline_4wk', true, '', 12),
+      ('left On the market, new dates twice over', 5, '{-160,-131,-130,-102}', 'select pg_temp.rb_again($t, ''deadline_4wk'')', 'select pg_temp.rb_bars($t, ''{-60,-41,-40,-12}''); select pg_temp.rb_again($t, ''deadline_4wk''); select pg_temp.rb_tick($t); select pg_temp.rb_bars($t, ''{3,11,12,40}'')', 'deadline_4wk', true, '', 12),
+      ('left On the market, the end changed first and then the start', 5, '{-31,-11,-10,18}', 'select pg_temp.rb_again($t, ''deadline_4wk'')', 'select public.agent_timeline_stage_set($t, 5, jsonb_build_object(''ends_on'', public.timeline_today() + 80)); select public.agent_timeline_stage_set($t, 5, jsonb_build_object(''starts_on'', public.timeline_today() + 52)); select public.agent_timeline_stage_set($t, 4, jsonb_build_object(''ends_on'', public.timeline_today() + 51))', 'deadline_4wk', true, '', 12),
+      ('dates dragged away and put back', 5, '{-31,-11,-10,18}', 'select pg_temp.rb_again($t, ''deadline_4wk'')', 'select pg_temp.rb_bars($t, ''{30,51,52,80}''); select pg_temp.rb_bars($t, ''{-31,-11,-10,18}'')', 'deadline_4wk', false, '', 7),
+      ('a moved step carried along with its bar', 5, '{-31,-4,-3,25}', 'select pg_temp.rb_again($t, ''deadline_4wk'')', 'update public.timeline_steps set on_date = on_date + 1, edited = true where timeline_id = $t and title = ''Second open home''; select public.agent_timeline_stage_set($t, 5, jsonb_build_object(''starts_on'', public.timeline_today() + 2, ''ends_on'', public.timeline_today() + 30, ''shift_steps'', true))', 'deadline_4wk', false, '', 8),
+      ('left at Negotiate, new dates first', 5, '{-31,-11,-10,18}', 'select pg_temp.rb_again($t, ''deadline_4wk'')', 'select public.agent_timeline_move($t, 6, null, null); select pg_temp.rb_bars($t, ''{30,51,52,80}'')', 'deadline_4wk', true, '', 12)
+    ) v(what, st, bars, first, pre, k, fresh, post, want) loop
+    x := pg_temp.rb_case(c.st, c.bars, c.first, c.pre, c.k, c.fresh, c.post);
+    if x like coalesce(c.want::text, '%') || ' in (075: %), all there, once' then out := out || c.what || ': ' || x || '; '; else bad := bad + 1; out := out || upper(c.what) || ' IS WRONG (' || x || '); '; end if;
+  end loop;
+  -- a stage early or late: Preparation with the campaign after it (home at Preparation), the campaign (On the market three days), and a 90-day one. Moved past
+  -- the day it was running to, or so early that it is over, it is the next campaign's
+  for c in select v.*, k, dir from unnest(array[1, 4, 7, 14, 30]) k, (values (1, 'late'), (-1, 'early')) d(sg, dir), lateral (values
+      ('Preparation', 4, array[-20,1,2,30], array[-20 - case when sg < 0 then 30 else 0 end, 1 + sg * k, 2 + sg * k, 30 + sg * k], 'deadline_4wk', false),
+      ('the campaign', 5, array[-31,-4,-3,25], array[-31 - case when sg < 0 then 30 else 0 end, -4 + sg * k, -3 + sg * k, 25 + sg * k], 'deadline_4wk', k = 30),
+      ('a 90-day campaign', 5, array[-31,-4,-3,87], array[-31 - case when sg < 0 then 30 else 0 end, -4 + sg * k, -3 + sg * k, 87 + sg * k], 'section_campaign', false)) v(what, st, b0, b1, key, fresh) order by v.what, d.sg, k loop
+    x := pg_temp.rb_case(c.st, c.b0, 'select pg_temp.rb_again($t, ' || quote_literal(c.key) || ')', 'select pg_temp.rb_bars($t, ' || quote_literal(c.b1::text) || ')', c.key, c.fresh, '');
+    if x like '% in (075: %), all there, once' and (not c.fresh or x like '12 in%') then out := out || c.what || ' ' || c.k || ' days ' || c.dir || ': ' || x || '; '; else bad := bad + 1; out := out || upper(c.what || ' ' || c.k || ' days ' || c.dir) || ' IS WRONG (' || x || '); '; end if;
+  end loop;
+  -- a home relaunched so many days after its four-week campaign went live: moved back or left On the market, the new dates first or the template first. Left where it
+  -- was with the campaign still running, the template first can only read as off and on again (nothing says otherwise yet), so it is chosen once more after the dates
+  for c in select a, w.home, w.mv, o.ord, o.dates_first, (w.mv is null and not o.dates_first and a <= 28) as running from unnest(array[10, 20, 26, 28, 29, 56, 120, 148]) a,
+      (values ('moved back to Preparation', 4), ('moved back to Appraise', 3), ('left where it was', null)) w(home, mv), (values ('dates first', true), ('template first', false)) o(ord, dates_first) order by w.mv nulls last, o.dates_first, a loop
+    s8 := 'select pg_temp.rb_bars($t, ''{30,51,52,80}'')';
+    x := pg_temp.rb_case(5, array[-c.a - 21, -c.a - 1, -c.a, 28 - c.a], 'select pg_temp.rb_again($t, ''deadline_4wk'')',
+      'update public.timeline_steps set done_at = now() - make_interval(days => ' || greatest(c.a - 28, 0) || ') where timeline_id = $t and stage = 6; ' || coalesce('select public.agent_timeline_move($t, ' || c.mv || ', ''Rb withdrawn'', null)', '') || case when c.dates_first then '; ' || s8 else '' end,
+      'deadline_4wk', true, case when not c.dates_first then s8 else '' end || case when c.running then '; select pg_temp.rb_again($t, ''deadline_4wk'')' else '' end);
+    if x like (case when c.running then '%' else '12' end || ' in (075: 12), all there, once') then out := out || 'relaunched at ' || c.a || ' days, ' || c.home || ', ' || c.ord || case when c.running then ' and again after them' else '' end || ': ' || x || '; ';
+    else bad := bad + 1; out := out || upper('relaunched at ' || c.a || ' days, ' || c.home || ', ' || c.ord) || ' IS WRONG (' || x || '); '; end if;
+  end loop;
+  -- more than one template at work: a swap part way through, a whole home, an offer that fell over, and the Undo. rb_any: each step of the template once, whichever template brought it
+  execute $f$create function pg_temp.rb_any(p_t uuid, k text) returns text language sql as $b$
+    select coalesce(nullif(concat_ws(', ', 'doubled: ' || string_agg(w, ' + ') filter (where c > 1), 'missing: ' || string_agg(w, ' + ') filter (where c = 0)), ''), 'all there, once') from (
+      select e.value->>'title' as w, count(x.id) as c from public.timeline_templates g cross join lateral jsonb_array_elements(g.steps) with ordinality e(value, i)
+        left join public.timeline_steps x on x.timeline_id = p_t and x.stage = (e.value->>'stage')::int and x.title = e.value->>'title' and x.tpl_day is not distinct from (e.value->>'day')::int and x.tpl_from = coalesce(e.value->>'from', 'start')
+        where g.key = k group by e.i, e.value) q $b$$f$;
+  execute $f$create function pg_temp.rb_home(st int, b int[]) returns uuid language plpgsql as $b$ declare p uuid; t uuid; begin
+    insert into public.properties (address) values ('RB 9 Rbcase Street, Rbvale') returning id into p; t := public.timeline_start(p, 'rb'); update public.property_timelines set stage = st, stage_at = now() - interval '9 days' where id = t; perform pg_temp.rb_bars(t, b); return t; end $b$$f$;
+  declare h uuid; a text; s1 jsonb; to_ int; begin
+    begin
+      h := pg_temp.rb_home(5, '{-31,-11,-10,18}'); perform pg_temp.rb_again(h, 'deadline_4wk'); perform pg_temp.rb_tick(h); a := (public.agent_campaign_part(h, 'market', 'auction')->>'steps') || ' in, ' || pg_temp.rb_any(h, 'auction');
+      a := a || ', and back: ' || (public.agent_campaign_part(h, 'market', 'deadline_4wk')->>'steps') || ' in, ' || pg_temp.rb_any(h, 'deadline_4wk'); raise exception 'undo';
+    exception when others then if sqlerrm <> 'undo' then a := sqlerrm; end if; end;
+    CHECK(a = '6 in, all there, once, and back: 7 in, all there, once', 'a deadline campaign swapped for an auction ten days in'); out := out || '(' || a || '); ';
+    begin
+      h := pg_temp.rb_home(5, '{-160,-131,-130,-102}'); perform public.agent_timeline_whole(h, 'residential'); s1 := public.timeline_state(h); a := (public.agent_timeline_whole(h, 'residential')->>'steps') || case when public.timeline_state(h) = s1 then ' and nothing changed' else ' and something changed' end; perform pg_temp.rb_tick(h);
+      perform public.agent_timeline_move(h, 4, 'Rb withdrawn', null); perform pg_temp.rb_bars(h, '{30,51,52,80}'); a := a || '; chosen again: ' || (public.agent_timeline_whole(h, 'residential')->>'steps') || ' in, ' || pg_temp.rb_look(h, 'sale_deadline', true) || '/' || pg_temp.rb_any(h, 'conditions') || '/' || pg_temp.rb_any(h, 'settlement') || '/' || pg_temp.rb_any(h, 'nurture');
+      raise exception 'undo';
+    exception when others then if sqlerrm <> 'undo' then a := sqlerrm; end if; end;
+    CHECK(a = '0 and nothing changed; chosen again: 9 in, all there, once/all there, once/all there, once/all there, once', 'a whole-home template chosen twice, then once more after coming back to the market with its parts still on'); out := out || '(' || a || '); ';
+    begin
+      h := pg_temp.rb_home(5, '{-160,-131,-130,-102}'); perform public.agent_timeline_whole(h, 'residential'); perform pg_temp.rb_tick(h); perform public.agent_timeline_move(h, 4, 'Rb withdrawn', null); perform pg_temp.rb_bars(h, '{30,51,52,80}'); perform public.agent_timeline_whole(h, 'larger');
+      a := pg_temp.rb_look(h, 'auction', true) || '/' || pg_temp.rb_any(h, 'conditions'); perform public.agent_timeline_clear_steps(h); perform public.agent_timeline_whole(h, 'residential'); a := a || '; cleared, then the first: ' || pg_temp.rb_look(h, 'sale_deadline', true) || '/' || pg_temp.rb_any(h, 'conditions');
+      raise exception 'undo';
+    exception when others then if sqlerrm <> 'undo' then a := sqlerrm; end if; end;
+    CHECK(a = 'all there, once/all there, once; cleared, then the first: all there, once/all there, once', 'back to the market with another whole-home template'); out := out || '(' || a || '); ';
+    begin
+      h := pg_temp.rb_home(5, '{-31,-11,-10,18}'); perform pg_temp.rb_again(h, 'deadline_4wk'); perform pg_temp.rb_tick(h); perform public.agent_timeline_segment(h, 'deadline_4wk', false); a := (public.agent_timeline_whole(h, 'residential')->>'steps') || ' in'; perform pg_temp.rb_tick(h); s1 := public.timeline_state(h);
+      perform public.agent_timeline_move(h, 4, 'Rb withdrawn', null); perform pg_temp.rb_bars(h, '{30,51,52,80}'); a := a || ', chosen again: ' || (public.agent_timeline_segment(h, 'sale_deadline', true)->>'steps') || ' in, ' || pg_temp.rb_look(h, 'sale_deadline', true) || ', and again: ' || (public.agent_timeline_segment(h, 'sale_deadline', true)->>'steps'); raise exception 'undo';
+    exception when others then if sqlerrm <> 'undo' then a := sqlerrm; end if; end;
+    CHECK(a like '% in, chosen again: % in, all there, once, and again: 0', 'a whole-home template that took over from another part way through still gives the next campaign every step'); out := out || '(' || a || '); ';
+    begin
+      h := pg_temp.rb_home(7, '{-90,-70,-69,-41,null,null,-9,5}'); perform public.agent_timeline_whole(h, 'residential'); perform pg_temp.rb_tick(h); perform public.agent_timeline_move(h, 5, 'Rb not this buyer', null); perform public.agent_timeline_whole(h, 'residential');
+      a := pg_temp.rb_look(h, 'conditions', true) || ' of ' || (select count(*) from public.timeline_steps where timeline_id = h and segment = 'conditions'); raise exception 'undo';
+    exception when others then if sqlerrm <> 'undo' then a := sqlerrm; end if; end;
+    CHECK(a = 'all there, once of 6', 'moved back from Conditions with its template left on, and chosen again: two ticked for the first buyer, four for the next'); out := out || '(' || a || '); ';
+    begin
+      h := pg_temp.rb_home(5, '{-31,-11,-10,18}'); perform pg_temp.rb_again(h, 'deadline_4wk'); perform pg_temp.rb_tick(h); s1 := public.timeline_state(h);
+      perform pg_temp.rb_bars(h, '{-60,-41,-40,-12}'); perform pg_temp.rb_bars(h, '{30,51,52,80}'); perform pg_temp.rb_bars(h, '{-60,-41,-40,-12}'); perform pg_temp.rb_bars(h, '{-31,-11,-10,18}');
+      a := case when public.timeline_state(h) = s1 then 'exactly as it was' else 'not as it was' end; perform public.agent_timeline_stage_set(h, 5, '{"starts_on":null}'); perform public.agent_timeline_stage_set(h, 5, jsonb_build_object('starts_on', public.timeline_today() + 2));
+      a := a || ', then going live late: ' || pg_temp.rb_again(h, 'deadline_4wk') || ' in, ' || pg_temp.rb_look(h, 'deadline_4wk', false); raise exception 'undo';
+    exception when others then if sqlerrm <> 'undo' then a := sqlerrm; end if; end;
+    CHECK(a = 'exactly as it was, then going live late: 7 in, all there, once', 'dates dragged twice and undone twice'); out := out || '(' || a || '); ';
+    begin
+      h := pg_temp.rb_home(5, '{-31,-11,-10,18}'); perform pg_temp.rb_again(h, 'deadline_4wk'); perform pg_temp.rb_tick(h); update public.timeline_steps set on_date = on_date + 1, edited = true where timeline_id = h and title = 'Second open home'; perform public.agent_timeline_move(h, 4, 'Rb withdrawn', null); s1 := public.timeline_state(h);
+      perform public.agent_timeline_dates(h, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', public.timeline_today() + 52, 'ends_on', public.timeline_today() + 80, 'shift', 62))); select count(*) into n from public.timeline_steps where timeline_id = h and title = 'Second open home' and time_round = 2;
+      perform public.agent_timeline_dates(h, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', public.timeline_today() - 10, 'ends_on', public.timeline_today() + 18, 'shift', -62)));
+      a := n || ', ' || case when public.timeline_state(h) = s1 then 'exactly as it was' else 'not as it was' end; raise exception 'undo';
+    exception when others then if sqlerrm <> 'undo' then a := sqlerrm; end if; end;
+    CHECK(a = '1, exactly as it was', 'a step moved by hand goes along with the next campaign''s dates, and back again with the Undo'); out := out || '(' || a || '); ';
+    begin
+      h := pg_temp.rb_home(5, '{-31,-11,-10,18}'); perform pg_temp.rb_again(h, 'deadline_4wk'); perform pg_temp.rb_tick(h); perform public.agent_timeline_move(h, 4, 'Rb withdrawn', null); perform pg_temp.rb_bars(h, '{-20,-6,-5,23}');
+      perform public.agent_timeline_move(h, 5, null, null); update public.timeline_steps set done_at = now() where timeline_id = h and done_at is null and title in ('Second open home', 'All offers presented: you decide to accept, decline or counter');
+      n := pg_temp.rb_again(h, 'deadline_4wk'); select string_agg(z.ct::text, ' ' order by z.position) into a from (select position, count(*) ct from public.timeline_steps where timeline_id = h group by position) z; a := n || ' in, there: ' || a; raise exception 'undo';
+    exception when others then if sqlerrm <> 'undo' then a := sqlerrm; end if; end;
+    CHECK(a = '10 in, there: 2 2 2 2 2 1 1 1 1 1 1 1', 'the template left on while the home came back, its steps ticked in the second campaign, then off and on: the first campaign''s five are kept and none of the second''s doubles'); out := out || '(' || a || '); ';
+    foreach to_ in array '{5,6}'::int[] loop
+      begin
+        h := pg_temp.rb_home(5, '{-60,-31,-30,-2}'); perform pg_temp.rb_again(h, 'deadline_4wk'); perform pg_temp.rb_tick(h); update public.property_timelines set stage = 7 where id = h; perform pg_temp.rb_bars(h, '{-60,-31,-30,-2,null,null,-9,5}'); perform pg_temp.rb_again(h, 'conditions'); perform pg_temp.rb_tick(h); s1 := public.timeline_state(h);
+        perform public.agent_timeline_offer_fell(h, to_, array(select id from public.timeline_steps where timeline_id = h and stage in (7, 8) and done_at is null)); a := (public.agent_timeline_segment(h, 'conditions', true)->>'steps') || ' in, ' || pg_temp.rb_look(h, 'conditions', true) || '; off and on: ' || pg_temp.rb_again(h, 'conditions') || ', ' || pg_temp.rb_look(h, 'conditions', true) || '; the campaign: ' || pg_temp.rb_again(h, 'deadline_4wk') || ', ' || pg_temp.rb_any(h, 'deadline_4wk'); raise exception 'undo';
+      exception when others then if sqlerrm <> 'undo' then a := sqlerrm; end if; end;
+      CHECK(a like '4 in, all there, once; off and on: 4, all there, once; the campaign: 1, all there, once', 'an offer fell over, the next offer gets all its steps'); out := out || '(back to ' || to_ || ': ' || a || '); ';
+    end loop;
+    begin
+      h := pg_temp.rb_home(7, '{-90,-70,-69,-41,null,null,-9,5}'); perform pg_temp.rb_again(h, 'conditions'); perform pg_temp.rb_tick(h); s1 := public.timeline_state(h); perform public.agent_timeline_offer_fell(h, 6); perform public.agent_timeline_offer_fell_undo(h);
+      a := case when public.timeline_state(h) = s1 then 'exactly as it was' else 'not as it was' end || ', then off and on: ' || pg_temp.rb_again(h, 'conditions') || ' in, ' || pg_temp.rb_any(h, 'conditions'); raise exception 'undo';
+    exception when others then if sqlerrm <> 'undo' then a := sqlerrm; end if; end;
+    CHECK(a like 'exactly as it was, then off and on: _ in, all there, once', 'it didn''t fall over after all'); out := out || '(' || a || '); ';
+    begin
+      h := pg_temp.rb_home(5, '{-60,-41,-40,-12}'); perform pg_temp.rb_again(h, 'deadline_4wk'); perform pg_temp.rb_tick(h); s1 := public.timeline_state(h); j := public.agent_campaign_part(h, 'market', 'auction'); a := (j->>'steps') || ' in';
+      perform public.agent_campaign_part_undo(h, (j->>'undo')::uuid); a := a || case when public.timeline_state(h) = s1 then ', exactly as it was' else ', not as it was' end; raise exception 'undo';
+    exception when others then if sqlerrm <> 'undo' then a := sqlerrm; end if; end;
+    CHECK(a = '11 in, exactly as it was', 'the Undo of a choice that started the next campaign'); out := out || '(' || a || '); ';
+  end;
   -- "Photos and media" after both templates go off and on, and the timeline's own last batch, which the pickers never touch
   update public.property_timelines set removed_batch = '{"why":"rb","fell":{"rb":1}}' where id = t;
   for i in 1..2 loop
@@ -378,7 +558,11 @@ begin
         ('one row typed over, the other owner still here', true, 'update public.property_people set legal_name = ''Rb Cat Newhome'', email = ''rb-cat@example.com'' where id = $1'),
         ('a new owner joins', true, 'insert into public.property_people (property_id, position, legal_name, email, role, source) select property_id, 4, ''Rb Cat Newhome'', ''rb-cat@example.com'', ''owner'', ''appraisal'' from public.property_people where id = $1'),
         ('slips put right in the name and the email together', true, 'update public.property_people set role = ''former'' where id = $2; update public.property_people set legal_name = ''Rb Ann Rbownr'', email = ''rb-nan@example.com'' where id = $1'),
-        ('a middle name, and a new email', true, 'update public.property_people set role = ''former'' where id = $2; update public.property_people set legal_name = ''Rb Jane Rbowner'', email = ''rb-new@example.com'' where id = $1'),
+        ('a middle name, and a new email', true, 'update public.property_people set role = ''former'' where id = $2; update public.property_people set legal_name = ''Rb Ann Rbowner'' where id = $1; update public.property_timelines set campaign_owner_new = ''{}'' where property_id = (select property_id from public.property_people where id = $1); update public.property_people set legal_name = ''Rb Ann Jane Rbowner'', email = ''rb-new@example.com'' where id = $1'),
+        ('the middle name another one, and a new email', false, 'update public.property_people set role = ''former'' where id = $2; update public.property_people set legal_name = ''Rb Ann Jane Rbowner'' where id = $1; update public.property_timelines set campaign_owner_new = ''{}'' where property_id = (select property_id from public.property_people where id = $1); update public.property_people set legal_name = ''Rb Ann Kate Rbowner'', email = ''rb-new@example.com'' where id = $1'),
+        ('one family trust typed over another', false, 'update public.property_people set role = ''former'' where id = $2; update public.property_people set legal_name = ''The Rbash Family Trust'' where id = $1; update public.property_timelines set campaign_owner_new = ''{}'' where property_id = (select property_id from public.property_people where id = $1); update public.property_people set legal_name = ''The Rbelm Family Trust'', email = ''rb-new@example.com'' where id = $1'),
+        ('a trust with a new email', true, 'update public.property_people set role = ''former'' where id = $2; update public.property_people set legal_name = ''The Rbash Family Trust'' where id = $1; update public.property_timelines set campaign_owner_new = ''{}'' where property_id = (select property_id from public.property_people where id = $1); update public.property_people set legal_name = ''The Rbash Family Trust'', email = ''rb-new@example.com'' where id = $1'),
+        ('one numbered company typed over another', false, 'update public.property_people set role = ''former'' where id = $2; update public.property_people set legal_name = ''Rbash Trustees 1 Limited'' where id = $1; update public.property_timelines set campaign_owner_new = ''{}'' where property_id = (select property_id from public.property_people where id = $1); update public.property_people set legal_name = ''Rbash Trustees 2 Limited'', email = ''rb-new@example.com'' where id = $1'),
         ('a new surname, the same email', true, 'update public.property_people set role = ''former'' where id = $2; update public.property_people set legal_name = ''Rb Ann Married'' where id = $1'),
         ('an email filled in', true, 'update public.property_people set role = ''former'' where id = $2; update public.property_people set email = '''' where id = $1; update public.property_people set email = ''rb-other@example.com'' where id = $1')
       ) v(what, theirs, sq) loop
@@ -391,6 +575,10 @@ begin
       exception when others then if sqlerrm <> 'undo' then got := sqlerrm; end if; end;
       if got = (case when c.theirs then 'theirs' else 'earlier' end) then out := out || c.what || ': ' || got || '; '; else bad := bad + 1; out := out || upper(c.what) || ' IS WRONG (' || got || '); '; end if;
     end loop;
+    select string_agg(v.a || ' / ' || v.b, ', ') into x from (values ('Rb Rbowner', 'Rb Ann Rbowner', true), ('Rb A. Rbowner', 'Rb Ann Rbowner', true), ('Rb Ann Jane Rbowner', 'Rb Jane Rbowner', true), ('Rbash Holdings Ltd', 'Rbash Holdings Limited', true), ('Rb Ann Rbowner', 'rb  ann RBOWNER', true),
+        ('Rb Ann Rbowner', 'Rb Jane Rbowner', false), ('Rb Ann Jane Rbowner', 'Rb Jane Ann Rbowner', false), ('Rb', 'Rbash', false), ('The Rbash Family Trust', 'The Rbash Trust', false), ('Rb Ann Rbowner', 'Rb Ann Rbowner Trust', false), ('Rb Ann Rbowner', '', false), ('Rb Ann Rbowner', null, false)) v(a, b, same)
+      where public.campaign_same_owner(v.a, v.b) is distinct from v.same or public.campaign_same_owner(v.b, v.a) is distinct from v.same;
+    CHECK(x is null, 'names: the same owner with a middle name or an initial more or less, another when the middle names differ or it is another trust'); out := out || coalesce('BUT ' || x || '; ', '');
     -- his word for it is asked for again once the row is someone else's, and kept through a slip put right
     begin
       update public.property_people set role = 'former' where property_id = pa and email = 'rb-bea@example.com'; perform public.agent_campaign_buyers_ok(t, true); update public.property_timelines set campaign_owner_new = '{}' where id = t;
