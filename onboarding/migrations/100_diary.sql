@@ -637,7 +637,7 @@ end $function$;
 -- 086's "I've sent it" and "Not sent after all": the send still files its touch, and taking it back used to delete that touch. Nothing in the
 -- diary is deleted, so now the entry stays with "Not sent after all." under it. The lead's mark and the last contact go back as before.
 create or replace function public.agent_area_report_sent(p_id uuid, p_how text, p_on boolean default true) returns jsonb language plpgsql security definer set search_path = public as $$
-declare r public.area_reports; cid uuid; t uuid; at_ timestamptz; wasc timestamptz; tg jsonb;   -- 100: tg
+declare r public.area_reports; cid uuid; t uuid; at_ timestamptz; wasc timestamptz; tg jsonb; tg2 jsonb;   -- 100: tg, tg2
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   -- one send or undo at a time for a person, before any row is held: an undo looks at all their other sends
@@ -667,10 +667,13 @@ begin
     if r.sent_touch is not null then perform pg_advisory_xact_lock(hashtext('diary-entry:' || r.sent_touch)); end if;   -- 100: before any of his records, as every correction does
     perform public.area_report_take(r.lead_id, cid, r.property_id, r.sent_at);
     if r.sent_touch is not null then   -- 100: and whoever its entry is about now, who may not be who the report was for (tags put right, a place swapped): never waited for
-      for i in 1 .. 4 loop   -- 100
-        tg := public.diary_tags_json(r.sent_touch); perform public.diary_take(tg, null);   -- 100
-        exit when public.diary_tags_json(r.sent_touch) = tg;   -- 100
-        if i = 4 then raise exception 'Busy, try again'; end if;   -- 100
+      for i in 1 .. 5 loop   -- 100
+        -- 100: the records the tags point at, not who they are kept as now: an entry can name both of two people since joined
+        select coalesce(jsonb_agg(jsonb_build_object('kind', k.kind, 'id', k.id) order by k.kind, k.id), '[]'::jsonb) into tg2 from public.crm_communication_links x,
+          lateral (values ('person', x.contact_id), ('property', x.property_id), ('lead', x.lead_id), ('offer', x.offer_id)) k(kind, id) where x.communication_id = r.sent_touch and k.id is not null;   -- 100
+        exit when tg2 = tg;   -- 100: read, take, read again: nothing moved in between
+        tg := tg2; perform public.diary_take(tg, null);   -- 100
+        if i = 5 then raise exception 'Busy, try again'; end if;   -- 100
       end loop;   -- 100
     end if;   -- 100
     update public.area_reports set status = case when status = 'sent' then 'ready' else status end, sent_at = null, sent_how = null, sent_touch = null, sent_prev = null where id = r.id;

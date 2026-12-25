@@ -10,6 +10,7 @@
 //   i   the same, for an answer to a question on that correction.
 //   j   the account of an area report's entry approved while "Not sent after all" is on its way in: refused.
 //   k   "Not sent after all" on an entry whose tags he had put right, while something holding that person goes for the first: no deadlock.
+//   l   the same on an entry that names both of two people since joined, while something holds the one that was joined.
 // Control: a without the key's lock must fail, so the test sees it when there is one.
 // Makes a scratch database from the stand-in (SR_TEMPLATE, default tx086: the chain to 090, less 085, which needs the appraisal tables), applies 100, then invented people (Rbd names).
 // Run: node onboarding/tests/diary-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js). Named .js, not .test.js, so
@@ -86,6 +87,12 @@ const HOLD = 'select pg_sleep(0.8) \\g /dev/null';
     r = await race(tx(`select 1 from public.crm_contacts where id = '${ned}' for update \\g /dev/null`, HOLD, `update public.crm_contacts set updated_at = now() where id = '${mary}';`), tx(sent(r2, false)));
     ok(!r[0].c && (!r[1].c || /Busy, try again/.test(r[1].e)), 'k: ' + r[0].e + r[1].e); if (r[1].c) await one(tx(sent(r2, false)));
     ok(await one(`select count(*) from public.crm_communications where corrects = '${t2}';`) === '1', 'k: one correction in the end'); out.k = r[1].c ? 'Busy, then taken back' : 'taken back';
+    // l
+    const dup3 = await person('Rbd Ned T'), r3 = await report('ef'); await one(tx(sent(r3, true))); const t3 = await touchOf(r3); await one(tx(`select public.agent_diary_tags('${t3}', '${JSON.stringify([P(dup3), P(ned)])}') \\g /dev/null`));
+    await one(tx(`select public.lead_person_join('${lead}', '${dup3}', '${ned}') \\g /dev/null`, `update public.crm_contacts set archived_at = now() where id = '${dup3}';`));
+    r = await race(tx(`select 1 from public.crm_contacts where id = '${dup3}' for update \\g /dev/null`, HOLD, `update public.crm_contacts set updated_at = now() where id = '${ned}';`), tx(sent(r3, false)));
+    ok(!r[0].c && (!r[1].c || /Busy, try again/.test(r[1].e)), 'l: ' + r[0].e + r[1].e); if (r[1].c) await one(tx(sent(r3, false)));
+    ok(await one(`select count(*) from public.crm_communications where corrects = '${t3}';`) === '1', 'l: one correction in the end'); out.l = r[1].c ? 'Busy, then taken back' : 'taken back';
   } finally { execFileSync(D0, [...DA, '--force', DB], { cwd: '/tmp' }); }
   console.log(JSON.stringify({ ...out, errs }, null, 1)); process.exit(errs.length ? 1 : 0);
 })().catch(e => { console.log(String(e && e.stack || e)); process.exit(1); });
