@@ -288,7 +288,8 @@ assert 'look.js' in look_js or 'ds-look' in look_js
 # The builders' own notes (whole lines that start with //) stay in the source and are not sent to a reader's phone. The
 # sign-up form is left word for word, because this page and /sales/texts are checked to carry the very same one.
 def no_notes(js):
-    return '\n'.join(l for l in js.split('\n') if not l.lstrip().startswith('//'))
+    js = re.sub(r'<!--.*?-->', '', js) if js.startswith('<svg') else js   # (090) and the notes inside the drawings
+    return '\n'.join(l for l in js.split('\n') if not re.match(r'\s*(?://|/\* ─.*\*/\s*$)', l))   # (090) and the headings of its parts
 for k, v in [('__SHARED_CSS__', shared_css(css)), ('__THEME_JS__', theme_js), ('__SHARE_IMAGE__', SHARE_IMAGE), ('__SHARE_ALT__', SHARE_ALT), ('__PERMALINK__', PERMALINK), ('__SB_URL__', sb_url), ('__SB_KEY__', sb_key),
              ('__LOGO_LIGHT__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-light.png'), ('__LOGO_DARK__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-dark.png'),
              ('__LOOK_JS__', look_js), ('__SCENES__', scenes), ('__WX_CSS__', wx_css), ('__SUNDEFS__', sun_defs), ('__POWERED__', powered), ('__PIN_LOGO__', pin_logo), ('__LBX__', lbx), ('__MKT__', mkt), ('__FORM_JS__', read('sale-texts-form.js')), ('__PAGE_JS__', read('sales-report.js'))]:
