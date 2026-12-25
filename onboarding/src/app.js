@@ -1969,7 +1969,7 @@ function lawyerForm(id, title, blurb) {
     const { data, error } = await bgRpc('agent_appraisal_photo_add', { p_appraisal: it.ap.aid, p_comp: it.ap.comp, p_item: { key: it.key, path: it.path, thumb_path: it.thumb_path, name: it.name, mime_type: it.mime, size_bytes: it.size, width: it.width, height: it.height, source: it.source } });
     if (error && /^(Appraisal not found|That comparable isn't on this appraisal)$/.test(String(error.message || '').trim())) { await tidy(); return false; }
     if (error) { if (!netErr(error) && !authErr(error) && !rqNotTim(error)) { try { if (!(await read(sb.from('appraisal_media').select('id').eq('path', it.path))).length) await tidy(); } catch (_) { } } throw error; }
-    if (data && data.path && data.path !== it.path) await tidy();   // the same library photo was already there: this copy isn't needed
+    if (data && data.path && data.path !== it.path) { it.twin = true; await tidy(); }   // the same library photo was already there: this copy isn't needed
     if (!RQ.items.has(it.key)) return false;
     it.media_id = data && data.id; return true;
   }
@@ -17376,8 +17376,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ok.push(f); }
       if (!ok.length) return { n: 0, why, waiting: 0 };
       const r = await rqAdd(ok, { ap: { aid: rec.id, comp: cid }, source }); why.push(...r.refused); await rqSettled(r.items);
-      for (const it of r.items) { it.watched = false; if (it.state === 'failed') { why.push(it.name + ': ' + it.error); if (source === 'library') await rqForget(it); } }
-      return { n: r.items.filter(x => x.state === 'saved').length, why, waiting: r.items.filter(x => x.state === 'waiting').length }; };
+      for (const it of r.items) { it.watched = false; if (it.state === 'failed') { why.push(it.name + ': ' + it.error); if (source === 'library') await rqForget(it); } else if (it.twin && source !== 'library') why.push(it.name + ' is already on this comparable'); }
+      return { n: r.items.filter(x => x.state === 'saved' && (!x.twin || source === 'library')).length, why, waiting: r.items.filter(x => x.state === 'waiting').length }; };
     const keptWords = n => !n ? '' : ` ${n === 1 ? '1 photo is' : n + ' photos are'} kept on this phone and ${n === 1 ? 'sends itself' : 'send themselves'} ${[...RQ.items.values()].some(x => x.ap && x.auth) ? 'once you have signed in again' : 'when the signal returns'}.`;
     // the Sales library's photos for one comparable, in the library's order. Only the ones not already there are brought (told by file
     // name: cmpLibName of the library path), so a retry never doubles one. A photo that fails is skipped; the comparable is never lost.
@@ -17453,7 +17453,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const tookOff = (cid, ms) => { const L = ms.map(m => m.file_name).filter(Boolean); if (L.length && comps.some(x => x.id === cid && x.sale_id)) cmpOffSet(cid, cmpOff(cid).concat(L)); if (CMP_BRING[cid] && !CMP_RUN[cid]) delete CMP_BRING[cid]; };
     const removePhoto = async (cid, mid, b) => { if (CMP_ORD_BUSY) return; CMP_ORD_BUSY = true;
       try { const m = (photos[cid] || []).find(x => x.id === mid); if (b) atBtn(b, 'Removing...', 'busy');
-        try { await must(sb.from('appraisal_media').delete().eq('id', mid)); } catch (e) { return fail(b, e, 'Not removed'); }
+        try { await must(sb.from('appraisal_media').delete().eq('id', mid)); }
+        catch (e) {   // only the answer may have been lost: removed after all, unless it is still there or that can't be read
+          let still = true; if (netErr(e)) try { still = (await must(sb.from('appraisal_media').select('id').eq('id', mid)) || []).length > 0; } catch (_) { }
+          if (still) return fail(b, e, 'Not removed'); }
         await unfile(m ? [m.path] : []); tookOff(cid, m ? [m] : []);
         await again('cmpPh-' + cid, 'Photo removed.', 'ok');
       } finally { CMP_ORD_BUSY = false; } };

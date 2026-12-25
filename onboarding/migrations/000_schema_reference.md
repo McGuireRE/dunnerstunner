@@ -1896,7 +1896,7 @@ Undoing any of it starts with the old page; the wider `source` check stays for g
   comparable's photos wait on the phone with no signal; videos are sent straight away.
 - Section 3, one order per home. `property_documents.position` (empty, or 1 and up): a home's photo's place, removed photos among them so a restored one
   goes back to its place. Empty: never moved, and it follows the moved ones in the order taken (`taken_at`, else `created_at`). The page's
-  `homePhotoSort` is the same rule. Set only by `agent_photo_order_save`: `guard_property_document` (from 097's body, three lines added, so 097 goes first; photos a join of two files moves keep their own order, after the kept home's: their places go up by 1,000,000 until the home is next put in order)
+  `homePhotoSort` is the same rule. Set only by `agent_photo_order_save`: `guard_property_document` (from 097's body, three lines added, so 097 goes first; photos a join of two files moves keep their own order, after the kept home's: `home_photo_join_place` numbers the kept home's from 1 and gives the ones that come 1,000,001 on, until the home is next put in order; a home never ordered starts from its latest draft's own choice, `home_photo_list`; where neither is ordered nothing is given a place)
   refuses it from anything else, on a person's file, on anything but a Photo and on a signed record. A move alone writes no
   `property_document_events` row and leaves `updated_at`.
 - `agent_photo_order_save(p_property, p_ids)` (Tim only): the photos sent, in that order, then any the page didn't know of in the order they are in now;

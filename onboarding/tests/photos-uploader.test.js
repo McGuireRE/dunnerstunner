@@ -95,6 +95,14 @@ const SEED = () => { const media = [med('OLD1', AD, C1, 'old1.jpg', 1), med('OLD
   expect(!(await Q(p)).length && (await box(p, C2)) === '', 'nothing left on the phone, and nothing said about it');
   await p.setInputFiles(`[data-cmp-photos="${C2}"]`, [{ name: 'plan.gif', mimeType: 'image/gif', buffer: Buffer.from('GIF89a') }]); await wait(p, 900);
   expect(/^No photos added\. Not added: plan\.gif is not a JPEG, PNG or WebP photo\.\|err$/.test(await note(p, 'cmpPh-' + C2) || ''), 'a GIF refused in the same words: ' + await note(p, 'cmpPh-' + C2));
+  // a photo from the Sales library, saved to his device and added by hand, when the library's own is already there: said plainly, nothing left to retry
+  const LIBN = 'reinz_10000077_abcdef0123.jpg', n0 = (await of(p, C1)).length;
+  await p.setInputFiles(`[data-cmp-photos="${C1}"]`, [await jpg(p, LIBN)]); await until(p, async () => (await of(p, C1)).length === n0 + 1); await wait(p, 600);
+  await p.setInputFiles(`[data-cmp-photos="${C1}"]`, [await jpg(p, LIBN)]); await wait(p, 1500); out.twin = await note(p, 'cmpPh-' + C1);
+  expect(out.twin === 'No photos added. Not added: ' + LIBN + ' is already on this comparable.|err' && (await of(p, C1)).length === n0 + 1 && !(await Q(p)).length, 'the same library photo by hand: ' + out.twin);
+  // taken off, and only the answer lost: it says removed
+  await set(p, { mockLoseReply: 'delete:appraisal_media' }); await p.click(`[data-ord-rm="${(await of(p, C1)).find(m => m.file_name === LIBN).id}"]`); await wait(p, 1500);
+  out.lostRm = await note(p, 'cmpPh-' + C1); expect(out.lostRm === 'Photo removed.|ok' && (await of(p, C1)).length === n0, 'removed, its answer lost: ' + out.lostRm);
 
   // ── 2. no signal: kept on the phone, kept over a reload, sent once when the signal returns, and shown ──
   await X.ctx.setOffline(true); await wait(p, 200); const four = await jpg(p, 'four.jpg'), five = await jpg(p, 'five.jpg');

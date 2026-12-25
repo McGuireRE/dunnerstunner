@@ -136,6 +136,8 @@ begin
   j := public.agent_appraisal_photo_add(ad, c2, item || jsonb_build_object('key', k2, 'path', base || k2 || '.jpg', 'thumb_path', '', 'name', hexname, 'source', 'library'));
   e := public.agent_appraisal_photo_add(ad, c2, item || jsonb_build_object('key', k4, 'path', base || k4 || '.jpg', 'thumb_path', base || k4 || '.thumb.jpg', 'name', hexname, 'source', 'library'));
   out := out || E'\n21 a library photo brought twice: ' || case when e->>'id' = j->>'id' and (e->>'existing')::boolean and e->>'path' = base || k2 || '.jpg' then 'the one there, named' else 'TWICE' end;
+  e := public.agent_appraisal_photo_add(ad, c2, item || jsonb_build_object('key', k4, 'path', base || k4 || '.jpg', 'thumb_path', base || k4 || '.thumb.jpg', 'name', hexname, 'source', 'upload'));
+  out := out || ', and added by hand ' || case when e->>'id' = j->>'id' and (e->>'existing')::boolean then 'the same' else 'TWICE' end;
   out := out || E'\n22 refused:'; n := 0;
   foreach e in array array[item || jsonb_build_object('key', k5), item || jsonb_build_object('key', k5, 'path', 'appraisals/' || ad || '/comps/' || c1 || '/' || k5 || '.jpg'), item || jsonb_build_object('key', 'x'), item || jsonb_build_object('key', k5, 'path', base || k5 || '.jpg', 'size_bytes', 5),
       item || jsonb_build_object('key', k5, 'path', base || k5 || '.jpg', 'source', 'url'), item || jsonb_build_object('key', k5, 'path', base || k5 || '.jpg'), item || jsonb_build_object('key', k3, 'path', base || k3 || '.png', 'thumb_path', '', 'mime_type', 'image/png'), '[]'::jsonb] loop
@@ -250,7 +252,7 @@ begin
   out := out || '; a sent one twice, another appraisal''s, only photos gone: refused ' || n || ' of 4';
   j := public.agent_photo_order_save(h2, array[w[3], w[1], w[2]]); execute 'reset role'; perform set_config('request.jwt.claims', '', true);
   out := out || E'\n41 the sent appraisals after all that, the home re-ordered under one: ' || case when sent3 = (select md5(string_agg(to_jsonb(v)::text, '|' order by v.id)) from public.appraisal_views v where v.status = 'sent') and (j->>'appraisals')::int = 0 then 'as they were' else 'CHANGED' end;
-  out := out || E'\n42 who may call them: ' || case when (select bool_and(has_function_privilege('authenticated', p.oid, 'execute') = (p.proname like 'agent%') and not has_function_privilege('anon', p.oid, 'execute')) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('home_photo_order', 'home_photos_sorted', 'appraisal_photos_sorted', 'appraisal_photo_order', 'agent_photo_order_save', 'agent_photos_do', 'agent_appraisal_photo_order', 'agent_appraisal_photos_remove'))
+  out := out || E'\n42 who may call them: ' || case when (select bool_and(has_function_privilege('authenticated', p.oid, 'execute') = (p.proname like 'agent%') and not has_function_privilege('anon', p.oid, 'execute')) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('home_photo_order', 'home_photo_list', 'home_photo_join_place', 'home_photos_sorted', 'appraisal_photos_sorted', 'appraisal_photo_order', 'agent_photo_order_save', 'agent_photos_do', 'agent_appraisal_photo_order', 'agent_appraisal_photos_remove'))
     then 'a signed-in page the four of Tim''s, nobody the rest' else 'WRONG' end;
 
   -- 097's join of two files for one home, both with photos in an order: h4 is kept, hj goes. Its photos' rows move while app.home_join is on
@@ -276,6 +278,28 @@ begin
     j := public.agent_photos_do(h4, array[b[2], a[1]], 'share'); j := public.agent_photos_do(h4, array[b[2]], 'remove'); j := public.agent_photos_do(h4, array[b[2]], 'restore'); update public.property_documents set caption = 'Rb' where id = b[2]; execute 'reset role';
     select array_agg(h.id order by h.n) into l from public.home_photo_order(h4) h;
     out := out || '; ordered again together ' || case when l = array[b[2], a[3], b[1], a[1], a[2], oq, b[3]] and (select max(position) = 7 from public.property_documents where property_id = h4) and (select caption = 'Rb' from public.property_documents where id = b[2]) then 'yes' else 'NO ' || l::text end;
+    -- one file ordered and one never: h5 is kept, its draft chose 3 then 1, and two files join it one after the other
+    declare h5 uuid; g1 uuid; g2 uuid; g3 uuid; x uuid[] := '{}'; y uuid[] := '{}'; z uuid[] := '{}'; v uuid[] := '{}'; dx uuid; dv uuid; q text := ''; begin
+      insert into public.properties (address) values ('31 Rbhome Street, Rbvale') returning id into h5; insert into public.properties (address) values ('33 Rbhome Street, Rbvale') returning id into g1;
+      insert into public.properties (address) values ('35 Rbhome Street, Rbvale') returning id into g2; insert into public.properties (address) values ('37 Rbhome Street, Rbvale') returning id into g3;
+      for i in 1..3 loop
+        insert into public.property_documents (property_id, kind, name, path, bucket, source, taken_at) values (h5, 'Photo', 'rb', 'properties/' || h5 || '/photos/' || i || '.jpg', 'property-files', 'uploaded', now() - (10 - i) * interval '1 day') returning id into pp; x := x || pp;
+        insert into public.property_documents (property_id, kind, name, path, bucket, source, taken_at) values (g1, 'Photo', 'rb', 'properties/' || g1 || '/photos/' || i || '.jpg', 'property-files', 'uploaded', now() - (30 - i) * interval '1 day') returning id into pp; y := y || pp;
+        insert into public.property_documents (property_id, kind, name, path, bucket, source, taken_at) values (g2, 'Photo', 'rb', 'properties/' || g2 || '/photos/' || i || '.jpg', 'property-files', 'uploaded', now() - (50 - i) * interval '1 day') returning id into pp; z := z || pp;
+        insert into public.property_documents (property_id, kind, name, path, bucket, source, taken_at) values (g3, 'Photo', 'rb', 'properties/' || g3 || '/photos/' || i || '.jpg', 'property-files', 'uploaded', now() - (70 - i) * interval '1 day') returning id into pp; v := v || pp;
+      end loop;
+      insert into public.appraisal_views (property_id, title, address, status, setup) values (h5, 'RB', '31 Rbhome Street, Rbvale', 'draft', jsonb_build_object('v', 1, 'home', jsonb_build_object('photos', jsonb_build_array(x[3], x[1])))) returning id into dx;
+      insert into public.appraisal_views (property_id, title, address, status, setup) values (g3, 'RB', '37 Rbhome Street, Rbvale', 'draft', jsonb_build_object('v', 1, 'home', jsonb_build_object('photos', jsonb_build_array(v[2], v[1])))) returning id into dv;
+      -- neither has an order: none is made, and each draft keeps its list
+      perform set_config('app.home_join', 'on', true);
+      begin update public.property_documents set property_id = h5 where property_id = g3; q := case when exists (select 1 from public.property_documents where property_id = h5 and position is not null) then 'AN ORDER WAS MADE' else 'none made' end; raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;
+      perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated'; j := public.agent_photo_order_save(g1, array[y[3], y[1], y[2]]); execute 'reset role';
+      perform set_config('app.home_join', 'on', true); update public.property_documents set property_id = h5 where property_id = g1; update public.property_documents set property_id = h5 where property_id = g2;
+      update public.property_documents set property_id = h5 where property_id = g3; update public.appraisal_views set property_id = h5 where id = dv; perform set_config('app.home_join', 'off', true);
+      update public.appraisal_views set setup = setup || '{"rb":1}' where id in (dx, dv); select array_agg(h.id order by h.n) into l from public.home_photo_order(h5) h;
+      out := out || E'\n44 neither home ordered: ' || q || '; the kept one never ordered, three joined to it in turn: ' || case when l = array[x[3], x[1], x[2], y[3], y[1], y[2]] || z || array[v[2], v[1], v[3]] then 'its draft''s choice first, then each home''s in its own order' else 'WRONG ' || l::text end
+        || ', both drafts keep their lists ' || case when (select setup->'home'->'photos' = jsonb_build_array(x[3], x[1]) from public.appraisal_views where id = dx) and (select setup->'home'->'photos' = jsonb_build_array(v[2], v[1]) from public.appraisal_views where id = dv) then 'yes' else 'NO' end;
+    end;
     perform set_config('request.jwt.claims', '', true);
   end;
 
@@ -333,7 +357,7 @@ begin
   end;
 
   -- ── what must not have changed ──
-  out := out || E'\n90 every other function as it was: ' || case when others_before = (select md5(coalesce(string_agg(p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)), ',' order by p.oid), '')) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('guard_appraisal_media', 'agent_appraisal_photo_add', 'agent_site_photo', 'guard_property_document', 'vendor_repo_list', 'home_photo_order', 'home_photos_sorted', 'appraisal_photos_sorted', 'appraisal_photo_order', 'agent_photo_order_save', 'agent_photos_do', 'agent_appraisal_photo_order', 'agent_appraisal_photos_remove')) then 'yes' else 'NO' end
+  out := out || E'\n90 every other function as it was: ' || case when others_before = (select md5(coalesce(string_agg(p.oid::regprocedure::text || md5(pg_get_functiondef(p.oid)), ',' order by p.oid), '')) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname not in ('guard_appraisal_media', 'agent_appraisal_photo_add', 'agent_site_photo', 'guard_property_document', 'vendor_repo_list', 'home_photo_order', 'home_photo_list', 'home_photo_join_place', 'home_photos_sorted', 'appraisal_photos_sorted', 'appraisal_photo_order', 'agent_photo_order_save', 'agent_photos_do', 'agent_appraisal_photo_order', 'agent_appraisal_photos_remove')) then 'yes' else 'NO' end
     || ', table grants ' || case when grants_before = (select md5(coalesce(string_agg(q.grantee || ':' || q.table_name || ':' || q.privilege_type, ',' order by q.grantee, q.table_name, q.privilege_type), '')) from information_schema.role_table_grants q where q.table_schema in ('public', 'storage')) then 'yes' else 'NO' end
     || ', policies ' || case when pol_before = (select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.schemaname, q.tablename, q.policyname), '')) from pg_policies q where q.policyname not in ('header_library_agent_add_photo', 'site_public_share_add', 'site_public_share_update', 'site_public_share_read')) then 'yes' else 'NO' end
     || ', triggers (but the one new one) ' || case when trg_before = (select md5(string_agg(tgrelid::regclass::text || tgname || pg_get_triggerdef(oid) || tgenabled::text, ',' order by tgrelid::regclass::text, tgname)) from pg_trigger where not tgisinternal and tgname <> 'appraisal_views_photo_order') then 'yes' else 'NO' end

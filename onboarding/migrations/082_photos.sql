@@ -116,7 +116,7 @@ begin
   perform 1 from public.appraisal_comps c where c.id = p_comp and c.appraisal_id = p_appraisal for update;
   if not found then raise exception 'That comparable isn''t on this appraisal'; end if;
   nm := left(regexp_replace(coalesce(p_item->>'name', ''), '[[:cntrl:]]', '', 'g'), 200);
-  select m.id, m.path into ex from public.appraisal_media m where m.path = pth or (src = 'library' and nm <> '' and m.comp_id = p_comp and m.file_name = nm) order by (m.path = pth) desc limit 1;
+  select m.id, m.path into ex from public.appraisal_media m where m.path = pth or ((src = 'library' and nm <> '' or nm ~ '^reinz_[0-9]+_[0-9a-f]+\.jpg$') and m.comp_id = p_comp and m.file_name = nm) order by (m.path = pth) desc limit 1;
   if ex.id is not null then return jsonb_build_object('id', ex.id, 'path', ex.path, 'existing', true); end if;
   select o.metadata into obj from storage.objects o where o.bucket_id = 'appraisal-media' and o.name = pth limit 1;
   if obj is null then raise exception 'The photo isn''t in storage yet. Try again'; end if;
@@ -136,6 +136,8 @@ grant execute on function public.agent_appraisal_photo_add(uuid, uuid, jsonb) to
 --                                 else when it was filed). Set only by agent_photo_order_save (guard_property_document refuses anything else), never on
 --                                 a person's file or a signed record. Moving photos writes no property_document_events row and leaves updated_at.
 --   home_photo_order              (internal) a home's photos in their one order, the removed ones among them so a restored one goes back to its place.
+--   home_photo_list               (internal) the same as one list; a home with no order set yet starts with what its latest unsent appraisal chose.
+--   home_photo_join_place         (internal) where a photo goes when 097 joins two files for one home: after the kept home's, in its own home's order.
 --   home_photos_sorted            (internal) a list of photo ids put in the home's one order: exactly the same members, a photo named twice stays twice,
 --                                 one that is no longer a photo of the home last. A home with no order set yet leaves the list as it is.
 --   appraisal_photos_sorted       (internal) an appraisal's two copies of that list (the set-up's and the mockup section's) sorted the same way.
@@ -153,7 +155,7 @@ grant execute on function public.agent_appraisal_photo_add(uuid, uuid, jsonb) to
 -- Locks, always in this order: the home's row (for no key update, so nothing that only points at it waits), its unsent appraisals, its photos, each by
 -- id. agent_appraisal_send holds its appraisal first and never waits for a home or a photo, so an order saved while one is being sent either goes in
 -- before it is sealed or waits, finds it sent and leaves it alone.
--- Additive: one new column (filled once, below), seven new functions, one new trigger, two functions replaced. Undo: the old page goes back
+-- Additive: one new column (filled once, below), nine new functions, one new trigger, two functions replaced. Undo: the old page goes back
 -- first (the new one reads the column and calls the functions), then drop the trigger and the new functions, put the two old bodies back, and drop the
 -- column last.
 
@@ -189,7 +191,7 @@ begin
     raise exception 'A preview must sit in its own property''s folder';
   end if;
   end if;   -- 063
-  if tg_op = 'UPDATE' and new.property_id is distinct from old.property_id and coalesce(current_setting('app.home_join', true), '') = 'on' then new.position := old.position + 1000000;   -- 082 with 097: photos a join moves keep their own order, after the kept home's (numbered from 1 again when the home is next put in order)
+  if tg_op = 'UPDATE' and new.property_id is distinct from old.property_id and coalesce(current_setting('app.home_join', true), '') = 'on' then new.position := public.home_photo_join_place(old.property_id, new.property_id, old.id);   -- 082 with 097: photos a join moves keep their own order, after the kept home's
   elsif new.position is distinct from (case when tg_op = 'UPDATE' then old.position end) and (new.contact_id is not null or new.kind is distinct from 'Photo' or coalesce(current_setting('app.photo_order', true), '') <> 'on') then raise exception 'A home''s photos are put in order together'; end if;   -- 082: only agent_photo_order_save
   if tg_op = 'INSERT' then
     if new.shared_at is not null or new.archived_at is not null then raise exception 'Share or remove an item after it is filed'; end if;
@@ -235,6 +237,33 @@ create or replace function public.home_photo_order(p_property uuid) returns tabl
     (row_number() over (order by d.position nulls last, coalesce(d.taken_at, d.created_at), d.created_at, d.id))::int
   from public.property_documents d where d.property_id = p_property and d.kind = 'Photo' and d.source <> 'generated';
 $$;
+
+-- a home's photos in their one order; where it has none set, the ones chosen on its unsent appraisal saved last come first (as in the carry below)
+create or replace function public.home_photo_list(p_property uuid) returns uuid[] language sql stable security definer set search_path = public as $$
+  select array_agg(h.id order by case when not o.has then s.i end nulls last, h.n)
+    from public.home_photo_order(p_property) h cross join (select exists (select 1 from public.home_photo_order(p_property) x where x.live and x.placed) has) o
+    left join (select e.x, min(e.i) i from (select v.setup from public.appraisal_views v where v.property_id = p_property and v.status <> 'sent' and jsonb_typeof(v.setup->'home'->'photos') = 'array'
+        and jsonb_array_length(v.setup->'home'->'photos') > 0 order by v.updated_at desc, v.id limit 1) v, jsonb_array_elements_text(v.setup->'home'->'photos') with ordinality as e(x, i) group by e.x) s on s.x = h.id::text;
+$$;
+
+-- 097's join of two files for one home, asked by guard_property_document for each photo it moves: the photo's new place. At the first one, before
+-- any has moved, the kept home's own photos are numbered from 1 and the order of the ones coming is noted, so they follow in it. Where neither
+-- home has an order set nothing is given one, and each appraisal keeps the list it has.
+create or replace function public.home_photo_join_place(p_go uuid, p_keep uuid, p_id uuid) returns integer language plpgsql volatile security definer set search_path = public as $$
+declare k text := p_go || '>' || p_keep || ':'; s text := coalesce(current_setting('app.photo_join', true), ''); l uuid[];
+begin
+  if not starts_with(s, k) then
+    s := k;
+    if exists (select 1 from public.home_photo_order(p_go) h where h.live and h.placed) or exists (select 1 from public.home_photo_order(p_keep) h where h.live and h.placed) then
+      l := public.home_photo_list(p_keep); s := s || coalesce(array_to_string(public.home_photo_list(p_go), ','), '');
+      perform set_config('app.photo_order', 'on', true);
+      update public.property_documents d set position = x.i from unnest(l) with ordinality as x(id, i) where d.id = x.id and d.position is distinct from x.i;
+      perform set_config('app.photo_order', '', true);
+    end if;
+    perform set_config('app.photo_join', s, true);
+  end if;
+  return 1000000 + array_position(string_to_array(substr(s, length(k) + 1), ','), p_id::text);
+end $$;
 
 create or replace function public.home_photos_sorted(p_property uuid, p_list jsonb) returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare out jsonb;
@@ -370,7 +399,7 @@ create or replace function public.vendor_repo_list(p_property uuid) returns tabl
   order by d.folder, case when d.kind = 'Photo' then d.position end nulls last, case when d.kind = 'Photo' then coalesce(d.taken_at, d.created_at) end, case when d.kind = 'Photo' then d.created_at end, d.created_at desc, d.id;   -- 082: photos in the home's one order, the rest newest first as before
 $$;
 
-revoke all on function public.home_photo_order(uuid), public.home_photos_sorted(uuid, jsonb), public.appraisal_photos_sorted(uuid, jsonb, jsonb), public.appraisal_photo_order() from public, anon, authenticated;
+revoke all on function public.home_photo_order(uuid), public.home_photo_list(uuid), public.home_photo_join_place(uuid, uuid, uuid), public.home_photos_sorted(uuid, jsonb), public.appraisal_photos_sorted(uuid, jsonb, jsonb), public.appraisal_photo_order() from public, anon, authenticated;
 revoke all on function public.agent_photo_order_save(uuid, uuid[]), public.agent_photos_do(uuid, uuid[], text, text), public.agent_appraisal_photo_order(uuid, uuid, uuid[]), public.agent_appraisal_photos_remove(uuid, uuid, uuid[]) from public, anon;
 grant execute on function public.agent_photo_order_save(uuid, uuid[]), public.agent_photos_do(uuid, uuid[], text, text), public.agent_appraisal_photo_order(uuid, uuid, uuid[]), public.agent_appraisal_photos_remove(uuid, uuid, uuid[]) to authenticated;
 
