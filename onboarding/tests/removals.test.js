@@ -179,19 +179,20 @@ const seed = () => ({
     await signIn(q, AGENT); await go(q, '');
     expect(/Disclosures check started, not finished/.test(await q.textContent('#pNeeds')), scheme + ' Home shows the unfinished check on the mistaken file');
     await go(q, 'properties/P1', 1500);
-    expect(!(await q.$('#pf-rm')) && !(await q.$('#pfRemove')), scheme + ' a signed property has no Remove fold');
+    expect(/^This file is kept ?This file has been through signing, so it can't be removed\./.test((await q.$eval('#pfRmBox', x => x.textContent)).replace(/\s+/g, ' ').trim()) && !(await q.$('#pfRemove')), scheme + ' a signed property says why it is kept, with nothing to tap (096)');
     r = await rpc(q, 'agent_property_shelve', { p_id: 'P1', p_action: 'remove' });
-    expect(/been through signing, so it is kept/.test(r.err || ''), scheme + ' and the database refuses it: ' + JSON.stringify(r));
+    expect(/been through signing, so it can't be removed/.test(r.err || ''), scheme + ' and the database refuses it: ' + JSON.stringify(r));
     await go(q, 'properties/P4', 1500);
     const rmFold = await q.$eval('#pf-rm', x => ({ open: x.open, last: x === x.parentElement.lastElementChild, sum: x.querySelector('summary').innerText.replace(/\s+/g, ' ').trim() }));
     expect(!rmFold.open && rmFold.last && rmFold.sum === 'Remove this file Started by mistake?', scheme + ' the Remove fold is last, closed: ' + JSON.stringify(rmFold));
     await q.click('#pf-rm > summary'); await wait(q, 200);
-    expect(/Nothing here is signed, sent or filed, so this file can be removed\. It waits in Properties, under Removed, for 30 days, and you can bring it back\. Its appraisal drafts go with it, and come back with it\./.test(await q.textContent('#pf-rm')), scheme + ' the fold says what happens');
+    expect(/Remove this file\?\s*These go with it:\s*1 draft appraisal\s*1 disclosures check\s*1 person named on it\s*Owner Four\s*It waits in Removed for 30 days\. You can bring it all back until then\./.test(await q.textContent('#pf-rm')), scheme + ' the fold says what goes with it (096): ' + (await q.textContent('#pf-rm')).replace(/\s+/g, ' '));
     expect(!(await side(q)), scheme + ' the property file with the fold open: no sideways scroll');
     if (scheme === 'light') { await q.$eval('#pf-rm', x => x.scrollIntoView({ block: 'center' })); await q.screenshot({ path: path.join(__dirname, 'out', 'removals_file.png') }); }
     await q.click('#pfRemove'); await wait(q, 1200);
     out[scheme + 'After'] = await q.evaluate(() => location.pathname);
     expect(out[scheme + 'After'] === '/portal/properties', scheme + ' removing goes back to Properties: ' + out[scheme + 'After']);
+    await q.click('#main [data-filter="all"]'); await wait(q);   // 096: he lands on Removed
     const list = await q.$eval('#main', m => m.innerText);
     expect(!/7 Practice Lane/.test(list.replace(/Removed[\s\S]*$/, '')) && /12 Sample Street/.test(list) && /Removed 1/.test(list.replace(/\s+/g, ' ')), scheme + ' off the list, with a Removed chip');
     d = await db(q);
@@ -229,8 +230,8 @@ const seed = () => ({
     const newPid = r.data.property_id;
     // Bring back is refused while another file has the address, and says why
     await go(q, 'properties'); await q.click('#main [data-filter="removed"]'); await wait(q);
-    const offRow = await q.$eval('#pOffList tr', t => t.innerText.replace(/\s+/g, ' ').trim());
-    expect(/^7 Practice Lane, Dalmore, Dunedin Removed today · leaves this list on .* Bring back$/.test(offRow) && /waits here for 30 days\. After that it can no longer be brought back/.test(await q.textContent('#main')), scheme + ' Properties, Removed: ' + offRow);
+    const offRow = await q.$eval('#pOffList > .card', t => t.innerText.replace(/\s+/g, ' ').trim());
+    expect(/^7 Practice Lane, Dalmore, Dunedin Removed today\. 30 days left to bring it back\. With 1 draft appraisal, 1 disclosures check, 1 person Bring it back$/.test(offRow) && /waits here for 30 days\. After that it stays hidden for good\. Nothing in it is wiped/.test(await q.textContent('#main')), scheme + ' Properties, Removed: ' + offRow);
     expect(!(await side(q)), scheme + ' Properties, Removed: no sideways scroll');
     if (scheme === 'light') await shot(q, 'properties_removed');
     await q.click('#pOffList [data-pback]'); await wait(q);
@@ -261,10 +262,10 @@ const seed = () => ({
     // each thing that keeps a file: something sent, signed or filed
     for (const [what, fn, re] of [
       ['a sent agreement', "d.agreements.push({ id: 'A4', property_id: 'P4', status: 'sent', address: 'x', config: {}, answers: {}, legal: {}, created_at: a })", /sent, signed or had an ID check/],
-      ['questions sent', "d.prelistings.push({ id: 'L4', property_id: 'P4', status: 'appraisal', invited_at: a, contact_email: 'owner.four@example.com', answers: {}, plan: {} })", /Questions before we meet have been sent/],
-      ['a sent appraisal', "d.appraisal_snapshots.push({ id: 'S4', appraisal_id: 'AV2', chain_id: 'AV2', property_id: 'P4', version: 1 })", /An appraisal has been sent/],
+      ['questions sent', "d.prelistings.push({ id: 'L4', property_id: 'P4', status: 'appraisal', invited_at: a, contact_email: 'owner.four@example.com', answers: {}, plan: {} })", /Questions before we meet were sent for this file on \d+ \w+, so/],
+      ['a sent appraisal', "d.appraisal_snapshots.push({ id: 'S4', appraisal_id: 'AV2', chain_id: 'AV2', property_id: 'P4', version: 1 })", /An appraisal was sent to the owner, so/],
       ['an offer', "(d.property_offers ||= []).push({ id: 'O4', property_id: 'P4', amount: 1, source: 'manual' })", /has an offer/],
-      ['a filed document', "(d.property_documents ||= []).push({ id: 'D4', property_id: 'P4', folder: 'title', kind: 'Record of title', source: 'uploaded' })", /A document is filed/],
+      ['a document nobody can say who filed', "(d.property_documents ||= []).push({ id: 'D4', property_id: 'P4', folder: 'title', kind: 'Record of title', source: 'uploaded' })", /can't be told who filed "Record of title"/],
       ['a client sign-in', "d.property_people.find(x => x.id === 'PP4').user_id = 'v-9'", /client's sign-in is linked/]]) {
       const keep = await db(q); await setDb(q, fn, now);
       const c = await rpc(q, 'agent_property_removable', { p_id: 'P4' }), x = await rpc(q, 'agent_property_shelve', { p_id: 'P4', p_action: 'remove' });
@@ -272,7 +273,7 @@ const seed = () => ({
       await putDb(q, keep);
     }
     // photos alone do not keep a file
-    await setDb(q, "(d.property_documents ||= []).push({ id: 'D5', property_id: 'P4', folder: 'photos', kind: 'Photo', source: 'uploaded' })");
+    await setDb(q, "(d.property_documents ||= []).push({ id: 'D5', property_id: 'P4', folder: 'photos', kind: 'Photo', source: 'uploaded', created_by: 'agent-test@example.com' }); (d.property_document_events ||= []).push({ id: 'E5', property_id: 'P4', document_id: 'D5', actor: 'agent-test@example.com', kind: 'added', at: '2026-12-01T00:00:00Z' })");
     expect((await rpc(q, 'agent_property_removable', { p_id: 'P4' })).data.ok === true, scheme + ' a file with only photos can still be removed');
     await B.ctx.close();
 

@@ -9,7 +9,7 @@ declare q jsonb; n_ok int := 0; bad text := ''; r jsonb; r2 jsonb; x text; e1 uu
   stranger text := '{"email":"rb-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
   mary uuid; ned uuid; dup uuid; p1 uuid; p2 uuid; p3 uuid; p4 uuid; l1 uuid; l2 uuid; l3 uuid; l4 uuid; k1 uuid := gen_random_uuid(); k2 uuid := gen_random_uuid(); b1 uuid := gen_random_uuid(); pk uuid := gen_random_uuid(); g1 uuid; g2 uuid;
   c0 text; k0 text; t0 int; w text := E'  Mary said:\r\n"I''d take 600"  \n\n  100% sure_she did\t.'; w2 text := E'  Mary said:\n"I''d take 600"  \n\n  100% sure_she did\t.'; nz date := (now() at time zone 'Pacific/Auckland')::date;
-  sig0 text; f0 jsonb; f1 jsonb; other int;
+  j1 uuid; j2 uuid; h1 uuid; h2 uuid; du2 uuid; x1 uuid; x2 uuid; sig0 text; f0 jsonb; f1 jsonb; other int;
 begin
   select count(*) || ':' || md5(coalesce(string_agg(snapshot_sha256, ',' order by id), '')) into sig0 from public.signatures;
   select md5(coalesce(string_agg(to_jsonb(m)::text, ',' order by m.id), '')), count(*) into c0, t0 from public.crm_communications m;
@@ -25,8 +25,8 @@ __MIGRATION__
   CHECK(k0 = (select md5(coalesce(string_agg((to_jsonb(m) - 'offer_id' - 'gone')::text, ',' order by m.id), '')) from public.crm_communication_links m), 'every tag is as it was');
   CHECK((select count(*) from public.crm_communications where pre_diary) = t0 and not exists (select 1 from public.crm_communications where not pre_diary), 'they are marked from before the diary');
   select jsonb_object_agg(p.oid::regprocedure::text, md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, '')) into f1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f';
-  CHECK(f1 @> (f0 - 'agent_lead_touch(uuid,jsonb)' - 'agent_lead_use_record(uuid,uuid,text)' - 'lead_person_join(uuid,uuid,uuid)' - 'agent_area_report_sent(uuid,text,boolean)'), 'only the four functions named were changed, in body or grants');
-  CHECK((select bool_and(right(f1->>k, -32) = right(f0->>k, -32)) from unnest(array['agent_lead_touch(uuid,jsonb)', 'agent_lead_use_record(uuid,uuid,text)', 'lead_person_join(uuid,uuid,uuid)', 'agent_area_report_sent(uuid,text,boolean)']) k), 'and those kept their grants');
+  CHECK(f1 @> (f0 - 'agent_lead_touch(uuid,jsonb)' - 'agent_lead_use_record(uuid,uuid,text)' - 'lead_person_join(uuid,uuid,uuid)' - 'agent_area_report_sent(uuid,text,boolean)' - 'agent_goal_double_join(uuid,uuid,text)'), 'only the five functions named were changed, in body or grants');
+  CHECK((select bool_and(right(f1->>k, -32) = right(f0->>k, -32)) from unnest(array['agent_lead_touch(uuid,jsonb)', 'agent_lead_use_record(uuid,uuid,text)', 'lead_person_join(uuid,uuid,uuid)', 'agent_area_report_sent(uuid,text,boolean)', 'agent_goal_double_join(uuid,uuid,text)']) k), 'and those kept their grants');
   CHECK((select count(*) from pg_class c where c.relname in ('diary_tag_changes', 'diary_answers', 'diary_accounts', 'diary_personal', 'crm_communications', 'crm_communication_links') and c.relrowsecurity) = 6, 'row level security on all six');
 
   -- 2. who may do what
@@ -300,6 +300,32 @@ __MIGRATION__
   perform public.agent_area_report_sent(g1, null, false); r := public.agent_diary_get(e6);
   CHECK(public.agent_diary_get((r->'corrections'->0->>'id')::uuid)->'tags' = r->'tags' and r->'tags' @> jsonb_build_array(jsonb_build_object('kind', 'offer', 'id', g2), jsonb_build_object('kind', 'person', 'label', 'Rb Olive Sample', 'removed', true)), 'the correction carries an offer''s tag and the name of someone removed');
   perform set_config('request.jwt.claims', stranger, true); REFUSED(public.agent_area_report_sent(g1, 'text'), 'Agent only', 'a stranger marking a report sent'); perform set_config('request.jwt.claims', agent, true);
+
+  -- 11c. the check for doubles (097): what is joined there is joined in the diary too, and an entry about both keeps one tag
+  insert into public.leads (kind, place, contact_id) values ('buyer', 'Rb Diary north', mary) returning id into j1; insert into public.leads (kind, place, contact_id) values ('buyer', 'Rb Diary north', mary) returning id into j2;
+  r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb both goals', 'tags', jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', j1), jsonb_build_object('kind', 'lead', 'id', j2)))); x1 := (r->>'id')::uuid;
+  r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb the goal that goes', 'tags', jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', j2), jsonb_build_object('kind', 'person', 'id', mary)))); x2 := (r->>'id')::uuid;
+  CHECK(public.agent_goal_double_join(j1, j2, public.agent_double_get('goal', j1, j2)->>'seen')->>'state' = 'joined', 'two goals one entry names can be joined');
+  CHECK(jsonb_array_length(public.agent_diary_get(x1)->'tags') = 1 and public.agent_diary_get(x1)->'tags'->0->>'id' = j1::text, 'and the entry then names the one kept, once');
+  CHECK(public.agent_diary_get(x2)->'tags' @> jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', j1), jsonb_build_object('kind', 'person', 'id', mary)) and jsonb_array_length(public.agent_diary_get(x2)->'tags') = 2, 'an entry about the one that went is about the one kept');
+  r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb goal from the phone after', 'step', jsonb_build_object('title', 'Rb ring back', 'due_on', nz + 1), 'tags', jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', j2), jsonb_build_object('kind', 'lead', 'id', j1))));
+  CHECK(jsonb_array_length(r->'tags') = 1 and r->'tags'->0->>'id' = j1::text and exists (select 1 from public.crm_tasks t where t.lead_id = j1 and t.communication_id = (r->>'id')::uuid), 'a note still on the phone finds the goal kept, with its next step');
+  perform set_config('app.lead_make', 'on', true);
+  insert into public.properties (address, profile_only) values ('35 Rb Diary Street, Dunedin', false) returning id into h1; insert into public.properties (address, profile_only) values ('35 Rb Diary St, Dunedin', false) returning id into h2;
+  r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb both homes', 'tags', jsonb_build_array(jsonb_build_object('kind', 'property', 'id', h1), jsonb_build_object('kind', 'property', 'id', h2)))); x1 := (r->>'id')::uuid;
+  r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb the home that goes', 'tags', jsonb_build_array(jsonb_build_object('kind', 'property', 'id', h2), jsonb_build_object('kind', 'person', 'id', mary)))); x2 := (r->>'id')::uuid;
+  CHECK(public.agent_home_double_join(h1, h2, public.agent_double_get('home', h1, h2)->>'seen')->>'state' = 'joined', 'two homes one entry names can be joined');
+  CHECK(jsonb_array_length(public.agent_diary_get(x1)->'tags') = 1 and public.agent_diary_get(x1)->'tags'->0->>'id' = h1::text and not (public.agent_diary_get(x1)->'tags'->0->>'removed')::boolean, 'and the entry then names the home kept, once, and nothing removed');
+  CHECK(public.agent_diary_get(x2)->'tags' @> jsonb_build_array(jsonb_build_object('kind', 'property', 'id', h1), jsonb_build_object('kind', 'person', 'id', mary)) and jsonb_array_length(public.agent_diary_get(x2)->'tags') = 2, 'an entry about the home that went is about the one kept');
+  CHECK(not exists (select 1 from public.crm_communication_links where property_id = h2 or lead_id = j2), 'no tag is left on a home or goal that went');
+  r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb home from the phone after', 'tags', jsonb_build_array(jsonb_build_object('kind', 'property', 'id', h2))));
+  CHECK(jsonb_array_length(r->'tags') = 1 and r->'tags'->0->>'id' = h1::text, 'a note still on the phone finds the home kept');
+  insert into public.crm_contacts (kind, display_name, legal_name) values ('person', 'Rb Mary Sample', 'Rb Mary Sample') returning id into du2;
+  insert into public.crm_contact_methods (contact_id, kind, value) values (mary, 'mobile', '021 000 0777'), (du2, 'mobile', '021 000 0777');
+  r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb both people', 'tags', jsonb_build_array(jsonb_build_object('kind', 'person', 'id', mary), jsonb_build_object('kind', 'person', 'id', du2)))); x1 := (r->>'id')::uuid;
+  CHECK(public.agent_person_double_join(mary, du2, public.agent_double_get('person', mary, du2)->>'seen')->>'state' = 'joined', 'two people one entry names can be joined');
+  CHECK(jsonb_array_length(public.agent_diary_get(x1)->'tags') = 1 and public.agent_diary_get(x1)->'tags'->0->>'id' = mary::text, 'and the entry then names the person kept, once');
+  CHECK((select bool_and(public.double_strangers(k.kind, k.id) = '') from (values ('person', mary), ('home', h1), ('goal', j1)) k(kind, id)), 'the check for doubles knows every place the diary keeps a record''s id');
 
   -- 12. a person, lead or place is removed: every entry stays, and says so
   select count(*) into n from public.crm_communications;

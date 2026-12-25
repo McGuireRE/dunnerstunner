@@ -11,12 +11,14 @@
 //   j   the account of an area report's entry approved while "Not sent after all" is on its way in: refused.
 //   k   "Not sent after all" on an entry whose tags he had put right, while something holding that person goes for the first: no deadlock.
 //   l   the same on an entry that names both of two people since joined, while something holds the one that was joined.
+//   m   two goals joined (097) while a note about both arrives, the other way round, and while an entry's tags are put right to the one that goes.
+//   n   the same for two homes.
 // Control: a without the key's lock must fail, so the test sees it when there is one.
-// Makes a scratch database from the stand-in (SR_TEMPLATE, default tx086: the chain to 090, less 085, which needs the appraisal tables), applies 100, then invented people (Rbd names).
+// Makes a scratch database from the stand-in (SR_TEMPLATE, default tx097: dj_tpl from tests/data-care-build.sh with 096 and 097 on it), applies 100, then invented people (Rbd names).
 // Run: node onboarding/tests/diary-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js). Named .js, not .test.js, so
 // run-all.js doesn't run it (it needs PostgreSQL).
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
-const T = process.env.SR_TEMPLATE || 'tx086', DB = 'diaryrace_' + process.pid;
+const T = process.env.SR_TEMPLATE || 'tx097', DB = 'diaryrace_' + process.pid;
 const cmd = (v, d) => (process.env[v] || d).split(' ');
 const [P0, ...PA] = cmd('SR_PSQL', 'sudo -u postgres psql'), [C0, ...CA] = cmd('SR_CREATEDB', 'sudo -u postgres createdb'), [D0, ...DA] = cmd('SR_DROPDB', 'sudo -u postgres dropdb');
 const psql = sql => new Promise(res => { const p = spawn(P0, [...PA, '-d', DB, '-Atq', '-v', 'ON_ERROR_STOP=1', '-f', '-'], { cwd: '/tmp' }); let o = '', e = ''; p.stdout.on('data', d => o += d); p.stderr.on('data', d => e += d); p.on('close', c => res({ c, o: o.trim(), e: e.trim() })); p.stdin.end(sql); });
@@ -93,6 +95,23 @@ const HOLD = 'select pg_sleep(0.8) \\g /dev/null';
     r = await race(tx(`select 1 from public.crm_contacts where id = '${dup3}' for update \\g /dev/null`, HOLD, `update public.crm_contacts set updated_at = now() where id = '${ned}';`), tx(sent(r3, false)));
     ok(!r[0].c && (!r[1].c || /Busy, try again/.test(r[1].e)), 'l: ' + r[0].e + r[1].e); if (r[1].c) await one(tx(sent(r3, false)));
     ok(await one(`select count(*) from public.crm_communications where corrects = '${t3}';`) === '1', 'l: one correction in the end'); out.l = r[1].c ? 'Busy, then taken back' : 'taken back';
+    // m, n
+    const ld2 = async p => one(`insert into public.leads (kind, place, contact_id) values ('buyer', '${p}', '${mary}') returning id;`), hm = async a => one(`insert into public.properties (address) values ('${a}') returning id;`);
+    for (const [k, kind, tag, mk] of [['m', 'goal', 'lead', async i => [await ld2('Rbd area ' + i), await ld2('Rbd area ' + i)]], ['n', 'home', 'property', async i => [await hm(`${i} Rbd Street, Rbdville, Dunedin`), await hm(`${i} Rbd St, Rbdville, Dunedin`)]]]) {
+      const G = i => ({ kind: tag, id: i }), col = tag === 'lead' ? 'lead_id' : 'property_id', left = [];
+      const join = async (keep, go) => { const seen = await one(tx(`select public.agent_double_get('${kind}', '${keep}', '${go}')->>'seen';`)); return `select public.agent_${kind}_double_join('${keep}', '${go}', '${seen}')->>'state';`; };
+      const on = async (w, keep, go) => { const x = await one(`select string_agg(x.${col}::text, ',') from public.crm_communications m join public.crm_communication_links x on x.communication_id = m.id where m.summary = '${w}';`); ok(x === keep, `${k}: ${w} is about the one kept, once: ${x} not ${keep}`);
+        ok(await one(`select count(*) from public.crm_communication_links where ${col} = '${go}';`) === '0', `${k}: ${w} left a tag on the one that went`); };
+      // the join held open, a note about both arriving
+      let [a, b] = await mk(10); r = await race(tx(await join(a, b), HOLD), tx(add(id(), `Rbd ${k}1`, [G(a), G(b)]))); clean(r, k + '1'); await on(`Rbd ${k}1`, a, b);
+      // the note held open, the join arriving; a join that found it says so or is refused, and lands the second time
+      [a, b] = await mk(20); r = await race(tx(add(id(), `Rbd ${k}2`, [G(a), G(b)]), HOLD), tx(await join(a, b)));
+      ok(!r[0].c && !/deadlock/.test(r[0].e + r[1].e), k + '2: ' + r[0].e + r[1].e); if (r[1].o.split('\n').pop() !== 'joined') { left.push(r[1].c ? 'Busy' : r[1].o); ok((await one(tx(await join(a, b)))).split('\n').pop() === 'joined', k + '2: joined the second time'); } await on(`Rbd ${k}2`, a, b);
+      // tags being put right to the one that goes, as it goes
+      [a, b] = await mk(30); await one(tx(add(id(), `Rbd ${k}3`, [G(a)]))); const e = await one(`select id from public.crm_communications where summary = 'Rbd ${k}3';`), j = await join(a, b);
+      r = await race(tx(j, HOLD), tx(`select public.agent_diary_tags('${e}', '${JSON.stringify([G(b)])}') \\g /dev/null`)); clean(r, k + '3'); await on(`Rbd ${k}3`, a, b);
+      out[k] = 'all on the one kept' + (left.length ? ' (join first said ' + left + ')' : '');
+    }
   } finally { execFileSync(D0, [...DA, '--force', DB], { cwd: '/tmp' }); }
   console.log(JSON.stringify({ ...out, errs }, null, 1)); process.exit(errs.length ? 1 : 0);
 })().catch(e => { console.log(String(e && e.stack || e)); process.exit(1); });
