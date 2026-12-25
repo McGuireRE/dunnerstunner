@@ -3,9 +3,14 @@
 -- One new table, and only for the calendar link (section 5 of the plan). Everything else is kept where the portal already keeps it:
 --   qa_answers.value.comment        a short comment beside an answer to a Your priorities question (up to 500 letters). ap_pri_answer
 --                               keeps it, so it is saved by the same functions as the answer (the seller's own, and Tim's in person).
---   property_timelines              three columns, one set for each round of owners: campaign_package (the marketing package chosen
+--   property_timelines              five columns, one set for each round of owners: campaign_package (the marketing package chosen
 --                               before an agreement: the same shape as the agreement's own campaign, prices never copied from the
---                               price list), campaign_shared_at and campaign_shared_by ("Share the campaign with them").
+--                               price list), campaign_shared_at and campaign_shared_by ("Share the campaign with them"),
+--                               campaign_buyers_ok_at (Tim said a buyer plan started with earlier owners is right for these ones), and
+--                               campaign_undo (the timeline as it was before the last pick on Your campaign, so Undo is exact. The
+--                               timeline's own removed_batch, "Put them back" and "Offer fell over", is never touched from here).
+--   qa_answers.first_at             when an answer was first given, so "still writing it" is counted from the first save and not the
+--                               last. Empty on answers from before this: those are never still being written.
 --   timeline_templates.part         which picker on Your campaign a template belongs to: prep, photos, market, settle, or none.
 --   appraisal_events                one new kind, answer_changed: a seller changed an answer Tim already had. The question only, never
 --                               the answer. The existing five-minute job sends the email, ten minutes after the first change.
@@ -16,20 +21,29 @@
 --                               not a column, because property_timelines is read whole by Tim's screens and by Undo. Nobody can read the
 --                               table, the service role included: the key comes out only through campaign_seller_view (Tim, and this
 --                               round's sellers while it is shared) and agent_campaign_calendar_new. It is made on sharing and deleted
---                               when sharing stops, so a link once switched off never works again. It is never in an event or an error.
+--                               when sharing stops, so a link once switched off never works again. It is never in an event or an error
+--                               of ours; Supabase's own request logs may hold the address a calendar app asked for, key and all.
+--                               An owner taken off the file (trigger campaign_person_off on property_people) changes the key at once,
+--                               and Tim is told to give the others the new link.
 --
 -- Replaced, each checked against the live function's fingerprint first, so a function that has moved on since stops the migration:
 --   ap_pri_answer (050)             keeps the comment; a comment on its own is an answer too.
 --   vendor_priorities_read (050)    also gives "shared" (what they answered together with Tim, where that is newer than their own),
 --                               "places" (where each question's box sits) and "campaign" (the home, once its campaign is shared).
---   vendor_priorities_save (050)    notes a changed answer. A first answer, or finishing it off within ten minutes, is not a change.
+--   vendor_priorities_save (050)    notes a changed answer. A first answer, or finishing it off within ten minutes of first giving it, is
+--                               not a change.
+--   appraisal_event_mine (037)      a changed answer is not a vendor's own event to report either: the ten-minute email carries it.
 --   appraisal_doc_opens_due (051)   also names the people whose changed answers are due an email (same shape, so 052's job is untouched).
 --   appraisal_snapshot_build (066)  seals look 13, and the closing panel's earlier standard button as the new one.
---   timeline_state (075)            leaves the three new columns out, so sharing or a package never spoils an Undo.
+--   timeline_state (075)            leaves the five new columns out, so sharing or a package never spoils an Undo.
+--   timeline_json (075)             leaves campaign_undo out of what Tim's screens read, as it does removed_batch.
+--   timeline_segment_put (075)      a template put on again skips a step of its own that is still there (hidden, changed or ticked), so
+--                               nothing hidden comes back and nothing is doubled. The timeline's Templates sheet uses it too and had the
+--                               same fault. A Conditions or Settle step kept from an offer that fell over doesn't count: 075's rule.
 --   vendor_timelines_mine (073)     says whether the campaign is shared.
 --
--- Nothing signed or sealed changes: no agreement, signature, fingerprint or trigger, and no sent appraisal. Fees and prices: the seller's
--- answer (campaign_seller_view) names what is in the package and never a price.
+-- Nothing signed or sealed changes: no agreement, signature, fingerprint or standing trigger, and no sent appraisal. Fees and prices: the
+-- seller's answer (campaign_seller_view) names what is in the package and never a price, a price band, or an extra whose name reads like one.
 
 set local lock_timeout = '5s';
 
@@ -38,7 +52,8 @@ do $$ declare r record; begin
       ('ap_pri_answer', 'd77108c9162e4a41ad4c054403804405'), ('vendor_priorities_read', 'db16824ad70e1cfe15d4eb8d77e91513'),
       ('vendor_priorities_save', '85489d214f034c283c3af68995abc715'), ('appraisal_doc_opens_due', '49cc44f078962ddb6e103c003193f8f5'),
       ('appraisal_snapshot_build', 'bb41358252ce784cfe3170b08ba02de8'), ('timeline_state', 'd6b7e7f80c16469ded7cd24f2051c308'),
-      ('vendor_timelines_mine', '42921ff229b3a422f09ad5c99fa2bc17')) v(fn, want) loop
+      ('vendor_timelines_mine', '42921ff229b3a422f09ad5c99fa2bc17'), ('appraisal_event_mine', 'a48ba832eb6ea3c7731dbb4cc39ce033'),
+      ('timeline_json', 'afb28db423391e5ea15fed232ab68042'), ('timeline_segment_put', '036a0e8fd90945366b7292f891d6d8cc')) v(fn, want) loop
     if md5(pg_get_functiondef(('public.' || r.fn)::regproc)) is distinct from r.want then raise exception '% has changed since this was written, so nothing was applied', r.fn; end if;
   end loop;
 end $$;
@@ -49,7 +64,11 @@ create function public.ap_closer_button_new() returns text language sql immutabl
 revoke all on function public.ap_closer_button_old(), public.ap_closer_button_new() from public, anon, authenticated;
 
 -- templates, and appraisals not yet sent, still holding the earlier standard button word for word take the new one (053's way with the
--- blurb); anything Tim wrote himself is left alone
+-- blurb); anything Tim wrote himself is left alone. When Tim last changed each one stays as it was: a trigger of this migration's own,
+-- made here and gone again below, puts updated_at back after the standing one has moved it (they run in order of name). None is switched off
+create function public.zz_campaign_keep_updated() returns trigger language plpgsql set search_path = public as $$ begin new.updated_at := old.updated_at; return new; end $$;
+create trigger zz_campaign_keep_updated before update on public.appraisal_templates for each row execute function public.zz_campaign_keep_updated();
+create trigger zz_campaign_keep_updated before update on public.appraisal_views for each row execute function public.zz_campaign_keep_updated();
 update public.appraisal_templates set setup = jsonb_set(setup, '{closer,button}', to_jsonb(public.ap_closer_button_new()))
  where jsonb_typeof(setup->'closer') = 'object' and btrim(regexp_replace(coalesce(setup->'closer'->>'button', ''), '\s+', ' ', 'g')) = public.ap_closer_button_old();
 update public.appraisal_views set setup = jsonb_set(setup, '{closer,button}', to_jsonb(public.ap_closer_button_new()))
@@ -58,6 +77,9 @@ update public.appraisal_views v set sections = (select jsonb_agg(case when s->>'
       then jsonb_set(s, '{button}', to_jsonb(public.ap_closer_button_new())) else s end order by i) from jsonb_array_elements(v.sections) with ordinality as e(s, i))
  where v.status is distinct from 'sent' and jsonb_typeof(v.sections) = 'array'
    and exists (select 1 from jsonb_array_elements(v.sections) s where s->>'type' = 'closer' and btrim(regexp_replace(coalesce(s->>'button', ''), '\s+', ' ', 'g')) = public.ap_closer_button_old());
+drop trigger zz_campaign_keep_updated on public.appraisal_templates;
+drop trigger zz_campaign_keep_updated on public.appraisal_views;
+drop function public.zz_campaign_keep_updated();
 
 -- 066's text, with the new look and the button
 create or replace function public.appraisal_snapshot_build(p_id uuid, p_extras jsonb default null) returns jsonb
@@ -394,11 +416,22 @@ end $$;
 alter table public.appraisal_events drop constraint appraisal_events_kind_check;
 alter table public.appraisal_events add constraint appraisal_events_kind_check check (kind in ('sent', 'opened', 'proceeded', 'plan_built', 'update_asked', 'expiry_done', 'answer_changed'));
 
+-- when each answer was first given (the default is set after, so answers already there stay empty rather than read as new)
+alter table public.qa_answers add column first_at timestamptz;
+alter table public.qa_answers alter column first_at set default now();
+
+-- 037's, and not a changed answer: the ten-minute job tells Tim of those, all together
+create or replace function public.appraisal_event_mine(p_event bigint) returns boolean
+language sql stable security definer set search_path = public as $$
+  select auth.uid() is not null and exists (select 1 from public.appraisal_events e where e.id = p_event and e.kind not in ('sent', 'answer_changed') and e.notified_at is null
+    and e.actor = lower(coalesce(auth.jwt()->>'email', '')))
+$$;
+
 -- 050's, and a note for Tim when it changes an answer he already had (their own, or one they gave together with him)
 create or replace function public.vendor_priorities_save(p_snapshot uuid, p_key text, p_value jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare s public.appraisal_snapshots; em text := lower(coalesce(auth.jwt()->>'email', '')); st jsonb; q jsonb; v jsonb; rid uuid; cid uuid; pos int;
-  own jsonb; own_at timestamptz; sh jsonb; sh_at timestamptz; prev jsonb; mine boolean; quiet constant text[] := '{confirmed,from_suggestion,with_tim,q,type}';
+  own jsonb; own_at timestamptz; own_first timestamptz; sh jsonb; sh_at timestamptz; prev jsonb; mine boolean; quiet constant text[] := '{confirmed,from_suggestion,with_tim,q,type}';
 begin
   if auth.uid() is null or em = '' or p_snapshot is null or not public.appraisal_vendor_ok(p_snapshot) then raise exception 'Not found'; end if;
   if length(coalesce(p_value::text, '')) > 6000 then raise exception 'Keep each answer under 2,000 characters'; end if;
@@ -416,7 +449,7 @@ begin
   rid := public.ap_pri_row(s, em, st);
   select contact_id into cid from public.appraisal_priorities where id = rid;
   -- what Tim had before this one (their row is held by ap_pri_row, so two saves at once take turns)
-  select a.value, a.answered_at into own, own_at from public.qa_answers a where a.source = 'appraisal_priorities' and a.source_ref = rid and a.question_key = p_key;
+  select a.value, a.answered_at, a.first_at into own, own_at, own_first from public.qa_answers a where a.source = 'appraisal_priorities' and a.source_ref = rid and a.question_key = p_key;
   select a.value, a.answered_at into sh, sh_at from public.qa_answers a
     where a.source = 'appraisal_priorities' and a.source_ref = any (public.ap_pri_shared(s.chain_id, em)) and a.question_key = p_key order by a.answered_at desc limit 1;
   mine := own is not null and (sh is null or own_at >= sh_at); prev := case when mine then own else sh end;
@@ -428,8 +461,8 @@ begin
     values (p_key, s.property_id, cid, v, 'appraisal_priorities', rid, true, em)
   on conflict (question_key, source, source_ref) do update set value = excluded.value, answered_at = now(), contact_id = coalesce(a.contact_id, excluded.contact_id), recorded_by = excluded.recorded_by;
   if prev is not null and (prev - quiet) is distinct from (v - quiet)
-     -- still writing their first answer: one of their own, less than ten minutes old, that has never been changed
-     and not (mine and not (own ? 'with_tim') and own_at > now() - interval '10 minutes'
+     -- still writing their first answer: one of their own, first given less than ten minutes ago, that has never been changed
+     and not (mine and not (own ? 'with_tim') and coalesce(own_first > now() - interval '10 minutes', false)
        and not exists (select 1 from public.appraisal_events e where e.chain_id = s.chain_id and e.actor = em and e.kind = 'answer_changed' and e.detail->>'key' = p_key))
      -- one note for each question until the email has gone
      and not exists (select 1 from public.appraisal_events e where e.snapshot_id = s.id and e.actor = em and e.kind = 'answer_changed' and e.detail->>'key' = p_key and e.notified_at is null and e.seen_at is null) then
@@ -517,41 +550,162 @@ end $$;
 
 -- ── 5. Your campaign, kept with the round of owners ────────────────────────────
 alter table public.property_timelines add column campaign_package jsonb constraint property_timelines_campaign_package_check check (campaign_package is null or (jsonb_typeof(campaign_package) = 'object' and length(campaign_package::text) <= 8000)),
-  add column campaign_shared_at timestamptz, add column campaign_shared_by text;
+  add column campaign_shared_at timestamptz, add column campaign_shared_by text, add column campaign_buyers_ok_at timestamptz, add column campaign_undo jsonb;
 
--- 075's, without the three new columns: choosing a package or sharing is not a change to the dates or steps
+-- 075's, without the five new columns: choosing a package or sharing is not a change to the dates or steps
 create or replace function public.timeline_state(p_timeline uuid) returns jsonb language sql stable security definer set search_path = public set timezone = 'UTC' as $$
-  select jsonb_build_object('timeline', to_jsonb(t) - '{removed_batch,updated_at,campaign_package,campaign_shared_at,campaign_shared_by}'::text[],
+  select jsonb_build_object('timeline', to_jsonb(t) - '{removed_batch,updated_at,campaign_package,campaign_shared_at,campaign_shared_by,campaign_buyers_ok_at,campaign_undo}'::text[],
     'stages', (select jsonb_agg(to_jsonb(s) - 'updated_at' order by s.stage) from public.timeline_stages s where s.timeline_id = t.id),
     'steps', (select coalesce(jsonb_agg(to_jsonb(x) - 'updated_at' order by x.id), '[]'::jsonb) from public.timeline_steps x where x.timeline_id = t.id),
     'methods', (select coalesce(jsonb_agg(to_jsonb(m) order by m.position), '[]'::jsonb) from public.timeline_methods m where m.timeline_id = t.id))
   from public.property_timelines t where t.id = p_timeline $$;
 
+-- 075's, with the last pick's Undo left out too: it is only for agent_campaign_part_undo
+create or replace function public.timeline_json(t public.property_timelines) returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'timeline', to_jsonb(t) - '{removed_batch,campaign_undo}'::text[],
+    'address', p.address, 'profile_only', p.profile_only, 'property_stage', p.stage, 'today', timeline_today(),
+    'stages', (select coalesce(jsonb_agg(to_jsonb(s) order by s.stage), '[]'::jsonb) from public.timeline_stages s where s.timeline_id = t.id),
+    'steps', (select coalesce(jsonb_agg(to_jsonb(x) order by x.stage, x.on_date nulls last, x.position, x.created_at), '[]'::jsonb) from public.timeline_steps x where x.timeline_id = t.id),
+    'methods', (select coalesce(jsonb_agg(to_jsonb(m) order by m.position), '[]'::jsonb) from public.timeline_methods m where m.timeline_id = t.id),
+    'comments', (select coalesce(jsonb_agg(to_jsonb(c) order by c.at desc), '[]'::jsonb) from public.timeline_comments c where c.timeline_id = t.id),
+    'suggestion', public.timeline_suggestion(t),
+    'cycles', (select coalesce(jsonb_agg(jsonb_build_object('id', o.id, 'cycle', o.cycle, 'stage', o.stage, 'closed_at', o.closed_at, 'created_at', o.created_at) order by o.cycle), '[]'::jsonb)
+      from public.property_timelines o where o.property_id = t.property_id),
+    'schedule', (select jsonb_build_object('agreement_id', a.id, 'ref', a.ref, 'countersigned_at', a.countersigned_at, 'method', a.config->>'method',
+        'phases', timeline_len(a.config->'schedule'->'phases'), 'events', coalesce(timeline_len(a.config->'schedule'->'events'), 0))
+      from public.agreements a where a.property_id = t.property_id and a.status = 'countersigned' and timeline_in_cycle(t.property_id, a.created_at)
+        and timeline_len(a.config->'schedule'->'phases') >= 3
+      order by a.countersigned_at desc limit 1),
+    'removed', case when coalesce(timeline_len(t.removed_batch->'steps'), 0) > 0 then jsonb_build_object('at', t.removed_batch->'at', 'why', t.removed_batch->'why', 'steps', timeline_len(t.removed_batch->'steps')) end,
+    -- "It didn't fall over": what it would put back, and clean while nothing on the timeline has changed since
+    'fell', case when t.removed_batch ? 'fell' then jsonb_build_object('at', t.removed_batch->'fell'->'at', 'from', t.removed_batch->'fell'->'from', 'to', t.removed_batch->'fell'->'to',
+      'file', t.removed_batch->'fell'->'file', 'clean', timeline_fell_clean(t)) end,
+    'accepted', (select jsonb_build_object('agreement_date', g.agreement_date, 'accepted_at', g.accepted_at, 'settlement', g.terms->'settlement')
+      from public.offer_agreements g where g.property_id = t.property_id and timeline_in_cycle(t.property_id, g.accepted_at)
+        and g.accepted_at > coalesce(t.offer_fell_at, '-infinity'::timestamptz) order by g.accepted_at desc limit 1))
+  from public.properties p where p.id = t.property_id $$;
+
+-- a template's steps put in place (075's own dates and rules), one by one. A step of this template that is still there (hidden, changed or
+-- ticked, so it stayed when the template came off) is not put in again beside itself: the same place in the template, or the same words, with
+-- the same day. A Conditions or Settle step kept from an offer that has since fallen over doesn't count: the template goes on afresh (075).
+-- p_title: only that step. Gives how many went in. Internal
+create function public.timeline_segment_steps(t public.property_timelines, g public.timeline_templates, p_by text, p_title text default null) returns int language plpgsql security definer set search_path = public as $$
+declare s jsonb; i int; st int; n int := 0; sr public.timeline_stages; sd int; fr text; ttl text; dy date; late boolean; used uuid[] := '{}'; twin uuid;
+begin
+  for s, i in select e.value, e.o - 1 from jsonb_array_elements(g.steps) with ordinality as e(value, o) order by e.o loop
+    st := public.timeline_int(s->'stage', 1, 9, 'Each step sits in one of the nine stages');
+    sd := public.timeline_int(s->'day', -400, 400, 'A step''s day is a whole number of days, up to 400');
+    ttl := left(btrim(s->>'title'), 200); fr := coalesce(s->>'from', 'start');
+    if p_title is not null and ttl <> p_title then continue; end if;
+    select x.id into twin from public.timeline_steps x where x.timeline_id = t.id and x.segment = g.key and x.id <> all (used)
+       and not (x.stage in (7, 8) and coalesce(x.created_at <= t.offer_fell_at, false))
+       and case when x.position = i then x.title = ttl or (x.tpl_day is not distinct from sd and x.tpl_from is not distinct from fr)
+                else x.title = ttl and x.tpl_day is not distinct from sd and x.tpl_from is not distinct from fr end
+     order by (x.position = i) desc, x.position, x.id limit 1;
+    if found then used := used || twin; continue; end if;
+    select * into sr from public.timeline_stages where timeline_id = t.id and stage = st;
+    dy := timeline_step_day(st, sr.starts_on, sr.ends_on, sd, s->>'from'); late := st in (4, 5) and t.stage >= 6;
+    if late and dy <= timeline_today() then dy := null; end if;
+    insert into public.timeline_steps (timeline_id, stage, title, on_date, at_time, hidden, segment, tpl_day, tpl_from, after_campaign, position, created_by)
+      values (t.id, st, ttl, dy,
+        left(coalesce(s->>'time', ''), 20), coalesce(public.timeline_bool(s->'hidden', 'Hide from seller is on or off'), false) and st between 3 and 8,
+        g.key, sd, fr, late, i, p_by);
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+-- 075's, with its steps put in by the function above
+create or replace function public.timeline_segment_put(t public.property_timelines, p_key text, p_by text) returns int language plpgsql security definer set search_path = public as $$
+declare g public.timeline_templates; n int := 0; sr public.timeline_stages; m text; fin timestamptz; d int; tm text; so date;
+begin
+  select * into g from public.timeline_templates where key = p_key and kind = 'segment' and archived_at is null;
+  if not found then raise exception 'That template isn''t on your list'; end if;
+  if p_key = any (t.segments) then return 0; end if;
+  -- the template was checked when saved; read each value through the plain-words checks all the same
+  perform public.timeline_template_check('segment', jsonb_build_object('steps', g.steps, 'method', g.method));
+  n := public.timeline_segment_steps(t, g, p_by);
+  m := g.method->>'method';
+  if m is not null and not exists (select 1 from public.timeline_methods where timeline_id = t.id and ended_on is null) then
+    select * into sr from public.timeline_stages where timeline_id = t.id and stage = 5;
+    fin := null; d := coalesce(public.timeline_int(g.method->'day', -400, 400, 'The method''s day is a whole number of days, up to 400'), 0); tm := coalesce(g.method->>'time', '16:00');
+    if timeline_is_ult(m) then
+      if coalesce(g.method->>'from', 'end') = 'end' and sr.ends_on is not null then fin := ((sr.ends_on + d)::text || ' ' || tm)::timestamp at time zone 'Pacific/Auckland';
+      elsif coalesce(g.method->>'from', 'end') = 'start' and sr.starts_on is not null then fin := ((sr.starts_on + d)::text || ' ' || tm)::timestamp at time zone 'Pacific/Auckland'; end if;
+    end if;
+    -- a new run's proposed finish is still to come and never before the run starts (after a swap at Negotiate the template's day can
+    -- already be gone). From Negotiate on, Campaign's end is only the day the campaign stopped, so a finish landing today is not
+    -- proposed either, whatever the hour
+    so := public.timeline_run_start(t.id, sr.starts_on);
+    if fin is not null and (fin <= now() or (t.stage >= 6 and timeline_nzday(fin) <= timeline_today()) or (so is not null and timeline_nzday(fin) < so)) then fin := null; end if;
+    insert into public.timeline_methods (timeline_id, position, method, starts_on, finish_at, finish_basis, segment, created_by)
+      values (t.id, coalesce((select max(position) from public.timeline_methods where timeline_id = t.id), 0) + 1, m, so, fin,
+        case when fin is not null then 'proposed' end, p_key, p_by);
+  end if;
+  update public.property_timelines set segments = segments || p_key where id = t.id;
+  return n;
+end $$;
+
 -- one picker: the part's template swapped for another (null: none), by 073's own segment rules, so his own, changed and ticked steps stay
--- and no date moves. The photos plan names the shoot itself, so the campaign's plain "Photos and media" step makes way for it (kept as the
--- timeline's last batch, so it can be put back). All or nothing
+-- and no date moves. The photos plan names the shoot itself, so the campaign's plain "Photos and media" step makes way for it, and comes back
+-- when the photos plan comes off. All or nothing. The timeline as it was is kept for the Undo below; its own last batch is left alone
 create function public.agent_campaign_part(p_timeline uuid, p_part text, p_key text) returns jsonb language plpgsql security definer set search_path = public as $$
-declare t public.property_timelines; k text; n int := 0; ids uuid[];
+declare t public.property_timelines; k text; n int := 0; ph int := 0; off_photos boolean := false; me text := public.timeline_me(); was jsonb; now_is jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if p_part is null or p_part not in ('prep', 'photos', 'market', 'settle') then raise exception 'Choose Preparation, Photos and media, On the market or Offers and settlement'; end if;
   t := public.timeline_take(p_timeline);
   if p_key is not null and not exists (select 1 from public.timeline_templates g where g.key = p_key and g.part = p_part and g.kind = 'segment' and g.archived_at is null) then raise exception 'That template isn''t on your list for this part'; end if;
+  was := public.timeline_state(t.id);
   foreach k in array t.segments loop
-    if k is distinct from p_key and exists (select 1 from public.timeline_templates g where g.key = k and g.part = p_part) then perform public.timeline_segment_off(t.id, k); end if;
+    if k is distinct from p_key and exists (select 1 from public.timeline_templates g where g.key = k and g.part = p_part) then
+      perform public.timeline_segment_off(t.id, k); off_photos := off_photos or p_part = 'photos';
+    end if;
   end loop;
   select * into t from public.property_timelines where id = t.id;
-  if p_key is not null then n := public.timeline_segment_put(t, p_key, public.timeline_me()); end if;
+  if p_key is not null then n := public.timeline_segment_put(t, p_key, me); end if;
   if exists (select 1 from public.property_timelines x, unnest(x.segments) u join public.timeline_templates g on g.key = u and g.part = 'photos' where x.id = t.id) then
-    select array_agg(s.id) into ids from public.timeline_steps s join public.timeline_templates g on g.key = s.segment and g.part = 'market'
-      where s.timeline_id = t.id and s.title = 'Photos and media' and s.done_at is null and not s.edited;
-    if ids is not null then perform public.timeline_steps_off(t.id, ids, 'photos'); end if;
+    delete from public.timeline_steps s using public.timeline_templates g where g.key = s.segment and g.part = 'market' and s.timeline_id = t.id and s.title = 'Photos and media' and s.done_at is null and not s.edited;
+    get diagnostics ph = row_count;
+  elsif off_photos then
+    perform public.timeline_segment_steps(t, g, me, 'Photos and media') from public.timeline_templates g where g.key = any (t.segments) and g.part = 'market';
   end if;
-  return jsonb_build_object('ok', true, 'steps', n, 'photos', coalesce(cardinality(ids), 0));
+  now_is := public.timeline_state(t.id);
+  if now_is is distinct from was then
+    update public.property_timelines set campaign_undo = jsonb_build_object('part', p_part, 'before', was, 'after', md5(now_is::text)) where id = t.id;
+  end if;
+  return jsonb_build_object('ok', true, 'steps', n, 'photos', ph, 'undo', now_is is distinct from was);
+end $$;
+-- Undo of the last pick: the steps, method and templates exactly as they were, or, once anything on the timeline has changed since, nothing
+create function public.agent_campaign_part_undo(p_timeline uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare t public.property_timelines; b jsonb;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  t := public.timeline_take(p_timeline); b := t.campaign_undo->'before';
+  if b is null then raise exception 'There is nothing to undo here'; end if;
+  if md5(public.timeline_state(t.id)::text) is distinct from t.campaign_undo->>'after' then raise exception 'The timeline has changed since, so it can''t all be put back as it was. Nothing was changed. You can choose the template again yourself'; end if;
+  delete from public.timeline_steps x where x.timeline_id = t.id and not exists (select 1 from jsonb_array_elements(b->'steps') e where e->>'id' = x.id::text);
+  insert into public.timeline_steps select (jsonb_populate_record(null::public.timeline_steps, e || jsonb_build_object('updated_at', now()))).* from jsonb_array_elements(b->'steps') e
+    where not exists (select 1 from public.timeline_steps x where x.id::text = e->>'id');
+  delete from public.timeline_methods where timeline_id = t.id;
+  insert into public.timeline_methods select (jsonb_populate_record(null::public.timeline_methods, e)).* from jsonb_array_elements(b->'methods') e;
+  update public.property_timelines set segments = (jsonb_populate_record(null::public.property_timelines, b->'timeline')).segments, campaign_undo = null where id = t.id;
+  if public.timeline_state(t.id) is distinct from b then raise exception 'It couldn''t all be put back as it was, so nothing was changed'; end if;
+  return jsonb_build_object('ok', true, 'part', t.campaign_undo->'part');
 end $$;
 
--- the marketing package chosen before an agreement: rebuilt from the keys the builder uses, no more
-create function public.agent_campaign_package(p_timeline uuid, p_package jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+-- does an extra item's name read like a price, a percentage or a fee? Such a name is held back from the sellers, and Tim is told. Plain
+-- counts and sizes (300 flyers, 1200 x 900 mm, a 360 tour, 4K video) are not prices. Internal
+create function public.campaign_extra_priced(p_name text) returns boolean language sql immutable set search_path = public as $$
+  select z.x ~ '[$£€¥%@]' or z.x ~* '\m(per\s?cents?|percent(age)?s?|pct|gst|fees?|commissions?|costs?|costing|prices?|priced|pricing|discount(s|ed)?|dollars?|bucks|cents?|nzd|aud|charges?|charged|quoted?|rebates?|refunds?|deposits?|hundred|thousand)\M'
+      or z.x ~* '\d\s?k\M' or z.x ~ '\d[.,]\d' or z.x ~ '\d\s?\d\s?\d'
+    from (select regexp_replace(regexp_replace(regexp_replace(normalize(coalesce(p_name, ''), nfkc),
+      '\m\d{1,3}(,?\d{3})*\s?(x\s?\d{1,3}(,?\d{3})*\s?)?((letterbox|colour|printed|a[3-6]|dl)\s)?(mm|cm|metres?|m2|sqm|flyers?|brochures?|letters?|postcards?|cards?|leaflets?|booklets?|copies|homes|households|signs?|photos?|images?)\M', ' ', 'gi'),
+      '\m360\M', ' ', 'g'), '\m[48]\s?k\M(?=\s?(video|drone|film|footage|photo|tour|walk))', ' ', 'gi') as x) z $$;
+
+-- the marketing package chosen before an agreement: rebuilt from the keys the builder uses, no more. p_was is the package as the screen last
+-- had it: when another device has saved a different one since, nothing is saved and the newer one comes back, for Tim to choose
+create function public.agent_campaign_package(p_timeline uuid, p_package jsonb, p_was jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare t public.property_timelines; o jsonb; x record; e jsonb; items jsonb := '{}'::jsonb; ex jsonb := '[]'::jsonb; qu jsonb := '{}'::jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
@@ -575,7 +729,8 @@ begin
       'items', items, 'extras', ex, 'quoted', qu, 'override', left(btrim(coalesce(p_package->>'override', '')), 20));
     if items = '{}'::jsonb and ex = '[]'::jsonb then o := null; end if;
   end if;
-  update public.property_timelines set campaign_package = o where id = t.id;
+  if t.campaign_package is distinct from nullif(p_was, 'null'::jsonb) and t.campaign_package is distinct from o then return jsonb_build_object('ok', false, 'stale', true, 'package', t.campaign_package); end if;
+  update public.property_timelines set campaign_package = o where id = t.id and campaign_package is distinct from o;
   return jsonb_build_object('ok', true, 'package', o);
 end $$;
 
@@ -583,7 +738,8 @@ end $$;
 create table public.campaign_calendars (
   timeline_id uuid primary key references public.property_timelines(id) on delete cascade,
   key text not null unique check (key ~ '^[A-Za-z0-9_-]{43}$'),
-  made_at timestamptz not null default now()
+  made_at timestamptz not null default now(),
+  off_at timestamptz                              -- an owner was taken off the file then, so the key changed: until Tim says the others have it
 );
 alter table public.campaign_calendars enable row level security;
 revoke all on table public.campaign_calendars from public, anon, authenticated, service_role;
@@ -609,34 +765,94 @@ declare t public.property_timelines; k text;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   t := public.timeline_take(p_timeline);
-  update public.campaign_calendars set key = public.offer_token(), made_at = now() where timeline_id = t.id and t.campaign_shared_at is not null returning key into k;
+  update public.campaign_calendars set key = public.offer_token(), made_at = now(), off_at = null where timeline_id = t.id and t.campaign_shared_at is not null returning key into k;
   if k is null then raise exception 'Share the campaign with them first'; end if;
   insert into public.property_events (property_id, actor, kind, detail) values (t.property_id, public.timeline_me(), 'campaign_calendar_new', jsonb_build_object('timeline', t.id, 'cycle', t.cycle));
   return jsonb_build_object('ok', true, 'calendar', k);
 end $$;
+-- "I've given it to them": the note about the changed link goes
+create function public.agent_campaign_calendar_told(p_timeline uuid) returns void language plpgsql security definer set search_path = public as $$
+declare t public.property_timelines;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  t := public.timeline_take(p_timeline);
+  update public.campaign_calendars set off_at = null where timeline_id = t.id;
+end $$;
+-- an owner taken off the file (set aside as former, deleted, or the row given to someone else): their calendar link stops at once, because the
+-- one key everyone shares changes. An OK given for an earlier round's buyer plan is asked for again too. It never stops the change itself (an
+-- agreement being countersigned can be what sets someone aside): a slip is kept in shared_record_log, as 073's triggers do, without the key
+create function public.campaign_person_off() returns trigger language plpgsql security definer set search_path = public as $$
+declare tid uuid; cyc int;
+begin
+  if old.role = 'former' or not exists (select 1 from public.properties where id = old.property_id) then return null; end if;
+  if tg_op = 'UPDATE' and new.role <> 'former' and new.property_id is not distinct from old.property_id
+     and (lower(btrim(new.email)) = lower(btrim(old.email)) or lower(btrim(new.legal_name)) = lower(btrim(old.legal_name))) then return null; end if;
+  begin
+    update public.property_timelines set campaign_buyers_ok_at = null where property_id = old.property_id and closed_at is null and campaign_buyers_ok_at is not null;
+    -- someone with no email or sign-in could never open it, and the same email still on the file is the same person entered twice
+    if btrim(old.email) = '' and old.user_id is null then return null; end if;
+    if btrim(old.email) <> '' and exists (select 1 from public.property_people pp where pp.property_id = old.property_id and pp.role <> 'former' and lower(btrim(pp.email)) = lower(btrim(old.email))) then return null; end if;
+    update public.campaign_calendars k set key = public.offer_token(), made_at = now(), off_at = now() from public.property_timelines t
+      where t.id = k.timeline_id and t.property_id = old.property_id and t.closed_at is null returning t.id, t.cycle into tid, cyc;
+    if tid is not null then
+      insert into public.property_events (property_id, actor, kind, detail) values (old.property_id, public.timeline_me(), 'campaign_calendar_new', jsonb_build_object('timeline', tid, 'cycle', cyc, 'why', 'owner_off'));
+    end if;
+  exception when others then
+    insert into public.shared_record_log (what, detail) values ('campaign_person_off', jsonb_build_object('property', old.property_id, 'error', sqlerrm));
+  end;
+  return null;
+end $$;
+create trigger campaign_person_off after delete or update of role, email, legal_name, property_id on public.property_people for each row execute function public.campaign_person_off();
 -- a calendar app's own door, through the campaign-calendar function only: the key turned into exactly what vendor_timeline_read gives this
 -- round's sellers, by the same internal function. Not a key, an old one, one switched off, or an earlier round's: null, all the same
 create function public.campaign_calendar_read(p_key text) returns jsonb language sql stable security definer set search_path = public as $$
   select public.timeline_seller_view(t) from public.campaign_calendars k join public.property_timelines t on t.id = k.timeline_id
    where k.key = p_key and t.closed_at is null and t.campaign_shared_at is not null $$;
 
+-- was the home's buyer plan (085: one for each property, so it stays when the owners change) started with earlier owners? Before this round
+-- began; or while someone since taken off was on the file and none of today's owners were. Until Tim says it is right for these owners, its
+-- shot list, which can be in the earlier owners' own words, goes to no seller. Internal
+create function public.campaign_buyers_before(t public.property_timelines) returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.buyer_plans b join public.properties p on p.id = b.property_id where b.property_id = t.property_id
+    and (coalesce(b.created_at <= p.cycle_at, false)
+      or exists (select 1 from public.property_people o where o.property_id = b.property_id and o.role = 'former' and o.created_at <= b.created_at)
+         and not exists (select 1 from public.property_people o where o.property_id = b.property_id and o.role <> 'former' and o.created_at <= b.created_at))
+    and not coalesce(t.campaign_buyers_ok_at > coalesce(p.cycle_at, '-infinity'), false)) $$;
+-- Tim's own word for it, or taken back
+create function public.agent_campaign_buyers_ok(p_timeline uuid, p_on boolean) returns jsonb language plpgsql security definer set search_path = public as $$
+declare t public.property_timelines;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  t := public.timeline_take(p_timeline);
+  update public.property_timelines set campaign_buyers_ok_at = case when p_on then clock_timestamp() end where id = t.id;
+  return jsonb_build_object('ok', true);
+end $$;
+
 -- what a seller may see of the campaign: the timeline's own answer (timeline_seller_view: nothing hidden, no note, no comment), the photo
--- shot list from the buyers chosen, and what is in the package, by item, never a price; and the calendar link's key while it is shared. One
--- answer, two doors. Internal
+-- shot list from the buyers chosen in this round, and what is in the package: which one, how many of each item, and the extras by name.
+-- Never a price, the price band (the home's worth), a Trade Me line's own id (which gives the band away) or an extra whose name reads like a
+-- price; and the calendar link's key while it is shared. One answer, two doors. Internal
 create function public.campaign_seller_view(t public.property_timelines) returns jsonb language sql stable security definer set search_path = public as $$
   select public.timeline_seller_view(t) || jsonb_build_object('shared', t.campaign_shared_at is not null,
     'calendar', (select k.key from public.campaign_calendars k where k.timeline_id = t.id and t.campaign_shared_at is not null),
-    'shots', coalesce((select b.shots from public.buyer_plans b where b.property_id = t.property_id), '[]'::jsonb),
-    'package', case when t.campaign_package is not null then jsonb_build_object('pkg', t.campaign_package->'pkg', 'band', t.campaign_package->'band', 'items', t.campaign_package->'items',
-      'extras', (select coalesce(jsonb_agg(jsonb_build_object('name', e.v->'name') order by e.i), '[]'::jsonb) from jsonb_array_elements(coalesce(t.campaign_package->'extras', '[]'::jsonb)) with ordinality e(v, i) where e.v->>'name' <> '')) end) $$;
--- the same answer for Tim, to go through with them in the room (null: no timeline)
+    'shots', case when public.campaign_buyers_before(t) then '[]'::jsonb else coalesce((select b.shots from public.buyer_plans b where b.property_id = t.property_id), '[]'::jsonb) end,
+    'package', case when t.campaign_package is not null then jsonb_build_object('pkg', t.campaign_package->'pkg',
+      'items', (select coalesce(jsonb_object_agg(case when i.key ~ '^tm_' then 'tm' else i.key end, i.value), '{}'::jsonb) from jsonb_each(t.campaign_package->'items') i),
+      'extras', (select coalesce(jsonb_agg(jsonb_build_object('name', e.v->'name') order by e.i), '[]'::jsonb) from jsonb_array_elements(coalesce(t.campaign_package->'extras', '[]'::jsonb)) with ordinality e(v, i)
+        where e.v->>'name' <> '' and not public.campaign_extra_priced(e.v->>'name'))) end) $$;
+-- the same answer for Tim, to go through with them in the room (null: no timeline), and under "tim" what only his own page says: what is held
+-- back from them and why, and whether the calendar link changed when someone was taken off
 create function public.agent_campaign_show(p_property uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
-declare t public.property_timelines;
+declare t public.property_timelines; bf boolean;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   select * into t from public.property_timelines where property_id = p_property and closed_at is null;
   if not found then return null; end if;
-  return public.campaign_seller_view(t);
+  bf := public.campaign_buyers_before(t);
+  return public.campaign_seller_view(t) || jsonb_build_object('tim', jsonb_build_object('buyers_before', bf, 'buyers_ok', t.campaign_buyers_ok_at is not null,
+    'shots_held', case when bf then (select jsonb_array_length(b.shots) from public.buyer_plans b where b.property_id = t.property_id) else 0 end,
+    'extras_held', (select coalesce(jsonb_agg(e.v->>'name' order by e.i), '[]'::jsonb) from jsonb_array_elements(coalesce(t.campaign_package->'extras', '[]'::jsonb)) with ordinality e(v, i) where public.campaign_extra_priced(e.v->>'name')),
+    'link_off_at', (select k.off_at from public.campaign_calendars k where k.timeline_id = t.id)));
 end $$;
 -- a seller's own: this round's sellers only (073's timeline_party), and only once Tim has shared it
 create function public.vendor_campaign_read(p_property uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
@@ -653,9 +869,12 @@ create or replace function public.vendor_timelines_mine() returns jsonb language
   where auth.uid() is not null and public.timeline_party(p.id) $$;
 
 -- ── 6. Who may call what ───────────────────────────────────────────────────────
-revoke all on function public.agent_timeline_template_part(text, text), public.agent_campaign_part(uuid, text, text), public.agent_campaign_package(uuid, jsonb), public.agent_campaign_share(uuid, boolean), public.agent_campaign_calendar_new(uuid),
+revoke all on function public.agent_timeline_template_part(text, text), public.agent_campaign_part(uuid, text, text), public.agent_campaign_part_undo(uuid), public.agent_campaign_package(uuid, jsonb, jsonb), public.agent_campaign_share(uuid, boolean),
+  public.agent_campaign_calendar_new(uuid), public.agent_campaign_calendar_told(uuid), public.agent_campaign_buyers_ok(uuid, boolean),
   public.agent_campaign_show(uuid), public.vendor_campaign_read(uuid) from public, anon;
-grant execute on function public.agent_timeline_template_part(text, text), public.agent_campaign_part(uuid, text, text), public.agent_campaign_package(uuid, jsonb), public.agent_campaign_share(uuid, boolean), public.agent_campaign_calendar_new(uuid),
+grant execute on function public.agent_timeline_template_part(text, text), public.agent_campaign_part(uuid, text, text), public.agent_campaign_part_undo(uuid), public.agent_campaign_package(uuid, jsonb, jsonb), public.agent_campaign_share(uuid, boolean),
+  public.agent_campaign_calendar_new(uuid), public.agent_campaign_calendar_told(uuid), public.agent_campaign_buyers_ok(uuid, boolean),
   public.agent_campaign_show(uuid), public.vendor_campaign_read(uuid) to authenticated;
-revoke all on function public.campaign_seller_view(public.property_timelines), public.appraisal_changes_claim(uuid, text), public.campaign_calendar_read(text) from public, anon, authenticated;
+revoke all on function public.campaign_seller_view(public.property_timelines), public.campaign_buyers_before(public.property_timelines), public.campaign_extra_priced(text), public.campaign_person_off(),
+  public.timeline_segment_steps(public.property_timelines, public.timeline_templates, text, text), public.appraisal_changes_claim(uuid, text), public.campaign_calendar_read(text) from public, anon, authenticated;
 grant execute on function public.appraisal_changes_claim(uuid, text), public.campaign_calendar_read(text) to service_role;

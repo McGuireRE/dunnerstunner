@@ -1117,3 +1117,17 @@ revoke all on function public.appraisal_doc_opens_claim(uuid, text) from public,
 grant execute on function public.appraisal_doc_opens_claim(uuid, text) to service_role;
 revoke all on function public.appraisal_doc_opens_due() from public, anon, authenticated;
 grant execute on function public.appraisal_doc_opens_due() to service_role;
+
+-- 037's, copied word for word
+-- the notify function asks, with the caller's own token, whether this event is theirs to report (a vendor's own event, not yet told)
+create function public.appraisal_event_mine(p_event bigint) returns boolean
+language sql stable security definer set search_path = public as $$
+  select auth.uid() is not null and exists (select 1 from public.appraisal_events e where e.id = p_event and e.kind <> 'sent' and e.notified_at is null
+    and e.actor = lower(coalesce(auth.jwt()->>'email', '')))
+$$;
+revoke all on function public.appraisal_event_mine(bigint) from public, anon;
+grant execute on function public.appraisal_event_mine(bigint) to authenticated;
+
+-- live's own (032, 048): every change moves updated_at
+create trigger appraisal_views_touch before update on public.appraisal_views for each row execute function public.touch_updated();
+create trigger appraisal_templates_touch before update on public.appraisal_templates for each row execute function public.touch_updated();
