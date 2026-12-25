@@ -11300,7 +11300,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
      Later passes (not built here): GT2 recording with consent and GT3 AI field suggestions hook in at FV_HOOKS. */
   const FV_HOOKS = { record: null, suggest: null };   // GT2 and GT3 fill these; the page shows nothing for them until then
   const FV_SECS = [['', 'Start'], ['who', "Who's here"], ['rooms', 'Room by room'], ['property', 'The property'], ['documents', 'Documents'], ['buyers', 'Ideal buyers'], ['finish', 'Now or come back?']];
-  const FVS = { db: null, mem: new Map(), cur: null, running: new Set(), again: new Set(), extras: null, saveT: null, syncT: null, noStore: false };
+  const FVS = { db: null, mem: new Map(), cur: null, running: new Set(), again: new Set(), extras: null, saveT: null, syncT: null, noStore: false, boxes: [] };
   const fvMe = () => String((SESSION && SESSION.user && SESSION.user.email) || '').toLowerCase();
   function fvDb() {
     if (!FVS.db) FVS.db = new Promise((res, rej) => {
@@ -11326,7 +11326,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // a change: kept on the phone at once (a moment later while typing), then sent when there is signal
   function fvTouch(v, item, now) {
     if (item) { item.rev = (item.rev || 0) + 1; delete item.err; delete item.errRev; }
-    clearTimeout(FVS.saveT); const go = () => { fvPut(v).then(() => { fvSyncPaint(v); fvSyncSoon(v); }); };
+    const box = TYPED.last(); if (box) FVS.boxes.push(box);   // the box this change came from: once it is kept on the phone, leaving loses nothing
+    clearTimeout(FVS.saveT); const go = () => { const L = FVS.boxes.splice(0); fvPut(v).then(() => { if (!FVS.noStore) L.forEach(TYPED.kept); fvSyncPaint(v); fvSyncSoon(v); }); };
     if (now) go(); else FVS.saveT = setTimeout(go, 350);
     fvSyncPaint(v);
   }

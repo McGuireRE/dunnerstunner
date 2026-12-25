@@ -43,6 +43,11 @@ const out = {}, errs = [], expect = (c, m) => { if (!c) errs.push(m); };
     await fresh(); await p.click('input[value="2"]'); expect(await any(), 'a choice counts'); await p.click('#all'); await send({ key: 'x' }); expect(!(await any()), 'and is saved by the page\'s Save');
     await fresh(); await p.click('input[value="2"]'); await p.evaluate(() => { document.querySelectorAll('[name=r]').forEach(x => { x.checked = false; }); }); expect(!(await any()), 'cancelled: nothing chosen, nothing to lose');
     await fresh(); await type('#note', 'Kept'); await p.evaluate(() => { const o = document.getElementById('note'), n = o.cloneNode(); n.value = o.value; o.replaceWith(n); }); expect(await any(), 'drawn again with his words in it: still unsaved'); await p.evaluate(() => { document.getElementById('note').remove(); }); 
+    // two small forms open side by side, neither in a card of its own: one's Save leaves the other
+    await fresh(); await p.evaluate(() => { document.getElementById('c1').insertAdjacentHTML('afterend', '<details open id="fold"><div><div id="f1"><input id="n1"><p><button id="s1">Save</button></p></div></div><div><div id="f2"><input id="n2"><select id="r2"><option>a</option><option>b</option></select><p><button id="x2">Cancel</button></p></div></div></details>'); });
+    await type('#n2', 'Second note'); await p.selectOption('#r2', 'b'); await type('#n1', 'x'); await p.click('#s1'); await send({ id: 1 }); expect(await any(), 'saving one form leaves the other unsaved'); await send({ note: 'Second note' }); expect(await any(), 'its choice too');
+    await p.click('#x2'); expect(await any(), 'Cancel counts only once the form is put away'); await p.evaluate(() => { document.getElementById('f2').hidden = true; }); expect(!(await any()), 'cancelled and put away: nothing to lose'); await p.evaluate(() => document.getElementById('fold').remove());
+    await fresh(); await type('#fig', '7'); const late = await p.evaluate(() => { const i = document.getElementById('fig'); i.value = '78'; i.dispatchEvent(new Event('input', { bubbles: true })); const r = K.last(); K.kept(r); return [!!r, K.any()]; }); expect(late[0] && !late[1], 'kept on the phone by the page itself');
     // from the review: what must still ask
     await fresh(); await type('#name', 'Owner Sample'); await p.click('#main', { position: { x: 1, y: 1 } }); await quiet({ path: 'x.jpg' }); expect(await any(), 'a photo going up in the background doesn\'t save the box just left'); await send({ other: 'x' }); expect(await any(), 'nor does another call straight after, without the words');
     await quiet({ owners: 'Owner Sample' }); expect(!(await any()), 'but one that took the words does');
@@ -96,8 +101,13 @@ const out = {}, errs = [], expect = (c, m) => { if (!c) errs.push(m); };
   await set('mockFailRpc', null); await p.click('#ldESave'); await wait(1200); expect(/Rang about the roof/.test(await p.$eval('#ldNotesV', x => x.textContent)), 'the notes are saved'); await nav('people'); none('notes saved, then the menu');
   await p.goBack(); await p.waitForSelector('#ldPage'); await wait(); await say('More. '); stay = false; await p.reload(); await wait(1200); expect(asked.length === 1 && /^beforeunload/.test(asked[0]), 'a reload with typing on the page: the browser asks: ' + JSON.stringify(asked)); asked = [];
   await p.waitForSelector('#ldPage'); await say('Again. '); await p.click('#ldESave'); await wait(1200); await p.reload(); await wait(1000); none('saved, then a reload');
+  // a First visit keeps every change on the phone as it is made: nothing to ask, but a box waiting for its own button still does
+  await p.goto(PB + 'processes/first-visit'); await p.waitForSelector('#fvStartNone'); await p.click('#fvStartNone'); await p.waitForSelector('#fvNotes'); await wait(); asked = [];
+  await p.click('#fvNotes'); await p.keyboard.type('ok'); await wait(900); await nav('people'); none('visit notes, two letters, no address yet (kept on the phone)');
+  await p.goBack(); await p.waitForSelector('#fvNotes'); await wait(); expect(await p.inputValue('#fvNotes') === 'ok', 'and they are still there');
+  const addr = await p.$('#main input[type="text"]:not([hidden])'); if (addr) { await addr.click(); await p.keyboard.type('12 Sample Place'); await wait(600); stay = true; await nav('people'); once('an address typed and not yet saved with its button'); stay = false; } out.fvAddr = !!addr;
   // a search is nothing to save
-  await nav('people'); await nav('leads'); none('just looking around');
+  asked = []; await p.goto(PB + 'people'); await wait(900); asked = []; await nav('leads'); none('just looking around');
   await b.close();
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
 })().catch(e => { console.log(JSON.stringify(Object.assign(out, { errs: errs.concat('crashed: ' + e.message) }), null, 1)); process.exit(1); });
