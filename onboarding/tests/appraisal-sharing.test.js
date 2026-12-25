@@ -108,7 +108,7 @@ const SEED = () => ({ properties: [{ id: P1, address: ADDR, ownership: {}, descr
   const link = d.person_links.find(l => l.source === 'named_share'), who = link && d.crm_contacts.find(c => c.id === link.contact_id);
   expect(who && who.marketing_consent === 'unknown' && !who.legal_name && d.crm_relationships.some(r => r.to_contact_id === who.id && r.relationship === 'lawyer'), 'into People once, beside Jo, not for marketing: ' + JSON.stringify(who));
   // the other owner sees the list too, and may stop it; sharing with the same person again is refused in words
-  await seller(KIT); expect(/Sam Taylor Jo's lawyer/.test(await txt('#apvShares')) && /Every owner Tim sent this to can see this list/.test(await txt('#apvShare')), 'Kit sees who can see it: ' + await txt('#apvShares'));
+  await seller(KIT); expect(await has('.qa-box'), 'an owner has the question boxes (098)'); expect(/Sam Taylor Jo's lawyer/.test(await txt('#apvShares')) && /Every owner Tim sent this to can see this list/.test(await txt('#apvShare')), 'Kit sees who can see it: ' + await txt('#apvShares'));
   await p.click('#apvShareGo'); await wait(300); await p.fill('#apsName', 'Sam Taylor'); await pickAs('Lawyer'); await p.fill('#apsEmail', SAM); expect(/Sam Taylor can already open this, until 14 February/.test(await press()), 'twice: ' + await note('apsGo'));
   await p.click('#apsCancel'); await wait(500); expect(await has('#apvShares'), 'Cancel goes back');
 
@@ -118,7 +118,7 @@ const SEED = () => ({ properties: [{ id: P1, address: ADDR, ownership: {}, descr
   await clearMails(); await at('2027-01-15T01:00:00Z'); await seller(SAM);
   expect(await txt('#apvSharedTop') === 'Shared with Sam Taylor by Jo Bennett. Read only. Confidential to Sam. Open until 14 February.', 'whose it is: ' + await txt('#apvSharedTop'));
   expect(/\$720,000 to \$760,000/.test(await txt('#apvDoc')) && /Sealed .* Version 1/.test(await txt('.apv-seal')), 'the sealed copy itself');
-  for (const s of ['#apvProceed', '#apvNext', '#apvShare', '#apvMyPlan', '#apvBuild', '[data-pri-open]', '#apvEarlier']) expect(!(await has(s)), 'the shared person never gets ' + s);
+  for (const s of ['#apvProceed', '#apvNext', '#apvShare', '#apvMyPlan', '#apvBuild', '[data-pri-open]', '.qa-box', '#apvEarlier']) expect(!(await has(s)), 'the shared person never gets ' + s);
   expect(/Questions\? .*or reply to the email\./.test(await txt('#apvReach')), 'how to reach Tim'); await look('05-shared-page', 'main', { at: '#apvSharedTop' });
   { const vis = await rpc('vendor_appraisals_mine', {}); expect(vis.data.length === 1 && vis.data[0].shared_by === 'Jo Bennett', 'their list'); }
   for (const [f, a] of [['vendor_appraisal_proceed', {}], ['vendor_appraisal_shares', {}], ['vendor_priorities_read', {}], ['vendor_appraisal_plan_save', { p_plan: { sel: { a: 1 }, total: 1 } }], ['vendor_appraisal_share', { p_name: 'X Y', p_email: 'x@example.com', p_as: 'Family' }]]) expect(/^Not found/.test((await rpc(f, Object.assign({ p_snapshot: S1 }, a))).err || ''), 'refused to a shared person: ' + f);

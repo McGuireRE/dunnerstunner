@@ -572,8 +572,17 @@
     return { subject, body: [`${who} opened ${docs.length > 1 ? 'these documents' : 'this document'} on their appraisal for ${addr}:`, lines.join('\n'),
       i.portalUrl ? `Open the appraisal: ${s_(i.portalUrl)}` : ''].filter(Boolean).join('\n\n') };
   }
+  // 098: Tim's note when a seller changes answers he already had on Your priorities, one email for a batch (changes within ten minutes).
+  // i: { who (their name or email), address, questions: [the question's own words], portalUrl }. Which questions and where to look, never an
+  // answer, so nothing they told him is ever in an email
+  function appraisalChangesNotice(i) {
+    const who = s_(i.who) || 'A vendor', first = who.includes('@') ? who.split('@')[0] : who.split(/\s+/)[0], addr = s_(i.address) || 'their appraisal';
+    const qs = (i.questions || []).map(s_).filter(Boolean), n = qs.length;
+    return { subject: `${first} changed ${n > 1 ? n + ' answers' : 'an answer'}: ${addr}`, body: [`${who} changed ${n > 1 ? 'their answers to these questions' : 'their answer to this question'} on their appraisal for ${addr}:`,
+      qs.map(q => `- ${q}`).join('\n'), 'What they say now is on the appraisal, under Your priorities. Your plan may need a small change.', i.portalUrl ? `Open the appraisal: ${s_(i.portalUrl)}` : ''].filter(Boolean).join('\n\n') };
+  }
   const MAIL = { LINK, BLANK_RE, get TIM_PHONE() { return TIM_PHONE; }, setAgent, allChanges, stillNeeded, signLinkDraft, reopenedDraft, finishAgainDraft, roundNotice, agreedDrafts, agreedPrice, agreedDates, agreedNotice, PRICE_BLANK, DEPOSIT_HOLDERS, depositRecommended, withdrawDrafts, requestNotice, firstWorkingDay, parseDate, longDate, toHtml, P_ACTION,
-    APPRAISAL_LINK, appraisalDraft, appraisalEventNotice, appraisalDocNotice, appraisalShareMail };
+    APPRAISAL_LINK, appraisalDraft, appraisalEventNotice, appraisalDocNotice, appraisalChangesNotice, appraisalShareMail };
   // also on the global object everywhere (a bundler may wrap this file as CommonJS: the offer-sign entry reads the globals; offers hotfix 2)
   if (typeof module !== 'undefined' && module.exports) module.exports = MAIL; root.MAIL = MAIL;
 })(typeof window !== 'undefined' ? window : globalThis);
