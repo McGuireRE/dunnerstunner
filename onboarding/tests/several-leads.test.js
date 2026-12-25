@@ -182,7 +182,7 @@ const seed0 = seed; const seedAll = () => { const s = seed0(); more.forEach(x =>
   // (R5) the relationship between the two records stays on the archived one: Dora is never in her own People around them
   await go('people/DD', 1200); out.ddAround = await txt('#ppCard');
   expect(!(d.crm_relationships || []).some(r => r.from_contact_id === 'DD' && r.to_contact_id === 'DD') && !/Family/.test(out.ddAround) && /Pat Partner/.test(out.ddAround), '(R5) the kept person is not in their own People around them: ' + out.ddAround.slice(out.ddAround.indexOf('People around')));
-  await go('people/' + dup, 1200); expect(/This record, saved on a lead, was joined to Dora Double, the record you already had, when you said they were the same person\. Everything on it is there now\./.test(await txt('#ppJoined')) && !!(await p.$('#ppJoined a[data-plink="people/DD"]')), 'the joined record says who it was joined to, with a link');
+  await go('people/' + dup, 1200); expect(/This record was joined to Dora Double when you said they were the same person\. Everything on it is there now\./.test(await txt('#ppJoined')) && !!(await p.$('#ppJoined a[data-plink="people/DD"]')), 'the joined record says who it was joined to, with a link');
   const g2 = (await rpc('agent_lead_create', { p: { kind: 'buyer', place: 'Roslyn', name: 'Dora Double', phone: '021 555 0199' } })).data;
   expect(g2.person.doubt_contact === 'DD', 'the doubt is raised again for a second capture');
   await go('leads/' + g2.id, 1500); await p.click('#ldGoalPeople [data-dother]'); await wait(1000);

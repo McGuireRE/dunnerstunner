@@ -2,7 +2,7 @@
 -- Run with onboarding/tests/leads-cards-rollback.js, which puts the whole migration inside the block, so one statement applies it, runs
 -- the checks and then raises, which undoes it all. Nothing is kept: no column, check, index, function or row.
 -- Each check ends "true" when it is right; "false", or words in CAPITALS, mean something was wrong; the first line counts them.
--- Needs 078, and 083 applied first (081 stops without it; its number sorts before 083's, but it goes on after). Written to run as the practice run on LIVE (once Tim says "ready", by the thread, never the
+-- Needs 078, and 083 and 097 applied first (081 stops without them; its number sorts before theirs, but it goes on after). Written to run as the practice run on LIVE (once Tim says "ready", by the thread, never the
 -- builder) as well as on the local stand-in. It only reads what is already there (to show nothing stored changes) and writes invented
 -- rows of its own inside the block (names Rbsomething, emails at example.com, addresses "900n Rbtile Street, Rbvale", numbers 021 000
 -- 00xx), all undone by the final raise. Nothing is emailed or texted. It prints true or false only: never a name, number, address or
@@ -12,12 +12,12 @@ do $t$
 declare out text := ''; j jsonb; j2 jsonb; ok boolean; x text; y text; n int; fnn text; b0 text;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   stranger text := '{"email":"rb-lc-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
-  was jsonb := '{"contact_how_word":"9c57ca1b157e19de94d93156d25e34ac","agent_contact_save":"f53ede07cdf1be3649aadfabf574bc63","agent_lead_create":"c801a33c2398f894aaf899cf268d1eae","agent_lead_save":"e21127acedcc5f5e1b93acfd60c37bdd","agent_lead_person":"5f8e7d706550b3d9b28186c055897be1","agent_leads":"6539dcf97328d2d7981ea055b412f557","agent_lead_get":"4a5577a249e10b888a048b9368b8843c","agent_lead_use_record":"6d5f14841e167080de2ed29b35a55461","agent_person_link_resolve":"501e2fee05ad478c982b1d7bc99fd665","agent_person_archive":"c7cef193fa13420bbb3bdc8367c47fe6","agent_person_get":"41c7ebec3fb6504f598d6644a0163beb","contact_change_group":"8e19d17d90a4370ad06d0fe490dab13c","contact_change_state":"01f60f0e8eff318185c15e8e92f04cd3","contact_change_fits":"0025f2c285a6e5e7bdb1148bebb84c1d","contact_change_can_undo":"84a429e7f505be894678413be94dd137","agent_person_change_undo":"d56a82bd5781ec1a5f284c0ee1b85bd9"}';
-  replaced text[] := array['contact_how_word', 'agent_contact_save', 'agent_lead_create', 'agent_lead_save', 'agent_lead_person', 'agent_leads', 'agent_lead_get', 'agent_lead_use_record', 'agent_person_link_resolve', 'agent_person_archive', 'agent_person_get', 'contact_change_group', 'contact_change_state', 'contact_change_fits', 'contact_change_can_undo', 'agent_person_change_undo'];
+  was jsonb := '{"contact_how_word":"9c57ca1b157e19de94d93156d25e34ac","agent_contact_save":"f53ede07cdf1be3649aadfabf574bc63","agent_lead_create":"c801a33c2398f894aaf899cf268d1eae","agent_lead_save":"e21127acedcc5f5e1b93acfd60c37bdd","agent_lead_person":"5f8e7d706550b3d9b28186c055897be1","agent_leads":"6539dcf97328d2d7981ea055b412f557","agent_lead_get":"4a5577a249e10b888a048b9368b8843c","agent_lead_use_record":"6d5f14841e167080de2ed29b35a55461","agent_person_link_resolve":"501e2fee05ad478c982b1d7bc99fd665","agent_person_archive":"c7cef193fa13420bbb3bdc8367c47fe6","agent_person_get":"41c7ebec3fb6504f598d6644a0163beb","contact_change_group":"8e19d17d90a4370ad06d0fe490dab13c","contact_change_state":"01f60f0e8eff318185c15e8e92f04cd3","contact_change_fits":"0025f2c285a6e5e7bdb1148bebb84c1d","contact_change_can_undo":"84a429e7f505be894678413be94dd137","agent_person_change_undo":"d56a82bd5781ec1a5f284c0ee1b85bd9","agent_person_double_join":"06f44a8468555540368ac159210fdee7","agent_home_double_join":"dc94219d4841d5512f27982ec17e6874","agent_goal_double_join":"7b5664891f554a8f5b9885aadea9adb4"}';
+  replaced text[] := array['contact_how_word', 'agent_contact_save', 'agent_lead_create', 'agent_lead_save', 'agent_lead_person', 'agent_leads', 'agent_lead_get', 'agent_lead_use_record', 'agent_person_link_resolve', 'agent_person_archive', 'agent_person_get', 'contact_change_group', 'contact_change_state', 'contact_change_fits', 'contact_change_can_undo', 'agent_person_change_undo', 'agent_person_double_join', 'agent_home_double_join', 'agent_goal_double_join'];
   tims text[] := array['agent_lead_sources', 'agent_tags', 'agent_person_tag', 'agent_person_interest', 'agent_person_card', 'agent_people_cards'];
   lists text[] := array['crm_sources', 'lead_sign_keys', 'lead_signs_ok', 'crm_tag_clean', 'crm_tag_fold'];
   inner_ text[] := array['lead_source_in', 'lead_signs_in', 'lead_source_read', 'person_card_fits', 'person_card_doc', 'person_tags_json', 'person_interests_json', 'person_find_text', 'lead_tile_json', 'person_join_carry', 'person_join_take'];
-  acl_before jsonb := '{}'; fns_before text; trg_before text; pol_before text; leads_before text; people_before text; links_before text; sig_before text; guard_before text; props_n int;
+  acl_before jsonb := '{}'; dbl_before text; fns_before text; trg_before text; pol_before text; leads_before text; people_before text; links_before text; sig_before text; guard_before text; props_n int;
   l1 uuid; l2 uuid; l3 uuid; l4 uuid; l5 uuid; l6 uuid; l7 uuid; c1 uuid; c2 uuid; c3 uuid; c4 uuid; c5 uuid; c6 uuid; c7 uuid; pf uuid; pr1 uuid; pr2 uuid; hs uuid; doc uuid; doc2 uuid; doc3 uuid; doc4 uuid; doc5 uuid; src text; pp uuid; ll uuid; ag uuid; lk uuid; lk2 uuid; ch uuid; tg uuid; pl uuid; old_ uuid;
   today date := (now() at time zone 'Pacific/Auckland')::date; tl_before int;
 begin
@@ -26,6 +26,7 @@ begin
   end if;
   if to_regclass('public.crm_contact_changes') is null or to_regclass('public.for_sale_homes') is null then raise exception 'STOPPED: 067 or 072 is not here, so 081 was not run'; end if;
   if to_regprocedure('public.person_carry_no(uuid,uuid)') is null then raise exception 'STOPPED: 083 ("Same person" never loses a no) is not here. It goes on first, so 081 was not run'; end if;
+  if to_regprocedure('public.person_join_rest(uuid,uuid,uuid)') is null then raise exception 'STOPPED: 097 (the check for doubles) is not here. It goes on first, so 081 was not run'; end if;
   if to_regprocedure('public.crm_sources()') is not null then raise exception 'STOPPED: 081 is already applied here'; end if;
 
   -- ── before 081 ──
@@ -42,6 +43,9 @@ begin
   select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into links_before from public.crm_property_links q;
   select count(*)::text || ':' || md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into sig_before from public.signatures q;
   guard_before := md5(pg_get_functiondef('public.guard_signed_agreement'::regproc));
+
+  -- (whole-line comments left out, as the block that applies 081 leaves them out)
+  select string_agg(p.proname || ':' || md5((select string_agg(q.v, E'\n' order by q.i) from regexp_split_to_table(p.prosrc, E'\n') with ordinality q(v, i) where q.v !~ '^\s*--')), ',' order by p.proname) into dbl_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'agent\_%\_double\_join';
 
   execute $mig$__MIGRATION__$mig$;
 
@@ -68,6 +72,10 @@ begin
   -- "Same person" is 083's, line for line, but for the lines marked 081
   select string_agg(q.v, E'\n' order by q.i) into x from pg_proc p, regexp_split_to_table(p.prosrc, E'\n') with ordinality q(v, i) where p.oid = 'public.agent_person_link_resolve(uuid,boolean)'::regprocedure and q.v !~ '-- 081';
   out := out || 'the join is as 083 left it, but for two lines marked 081: ' || (md5(x) = was->>'agent_person_link_resolve' and (select count(*) = 2 from pg_proc p, regexp_split_to_table(p.prosrc, E'\n') v where p.oid = 'public.agent_person_link_resolve(uuid,boolean)'::regprocedure and v ~ '-- 081')) || '; ';
+  -- the three joins of the check for doubles are 097's, line for line, but for the lines marked 081
+  select string_agg(p.proname || ':' || md5((select string_agg(q.v, E'\n' order by q.i) from regexp_split_to_table(p.prosrc, E'\n') with ordinality q(v, i) where q.v !~ '^\s*--' and q.v !~ '-- 081')), ',' order by p.proname) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'agent\_%\_double\_join';
+  select string_agg(p.proname || ' ' || (select count(*) from regexp_split_to_table(p.prosrc, E'\n') v where v ~ '-- 081'), ', ' order by p.proname) into y from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'agent\_%\_double\_join';
+  out := out || 'the three joins of doubles are as 097 left them, but for two lines each marked 081: ' || (x = dbl_before and y = 'agent_goal_double_join 2, agent_home_double_join 2, agent_person_double_join 2') || '; ';
   -- a second run, or a join changed since 083, stops in words
   ok := true; begin execute $m2$__GUARD__$m2$; ok := false; exception when others then ok := sqlerrm like 'STOPPED: agent_person_link_resolve is not the one 083 left%Nothing was changed%'; end;
   out := out || 'over a changed join it stops by itself: ' || coalesce(ok, false) || '; ';
@@ -387,6 +395,48 @@ begin
   j := public.agent_person_link_resolve(lk, true); ok := (j->'said'->>'emails_no')::boolean and (select marketing_consent = 'opted_out' from public.crm_contacts where id = c5) and (select archived_at is null from public.crm_contacts where id = c6) and jsonb_array_length(public.person_tags_json(c5)) = 0 and jsonb_array_length(public.person_tags_json(c6)) = 1;
   j := public.agent_person_link_resolve(lk2, true);
   out := out || 'the newer one stays for now: the no at once, the tag with the last answer: ' || coalesce(ok and not (j ? 'said') and jsonb_array_length(public.person_tags_json(c5)) = 1 and (select archived_at is not null from public.crm_contacts where id = c6), false) || '; ';
+
+  -- ── the check for doubles (097): the second road to a join carries the same things ──
+  -- two people with one number. First nobody has asked about them, so no question is answered on the way; then one of them is on a property file, so one is
+  foreach src in array array['nobody asked', 'on a file'] loop
+    insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Dee Rbtwice', 'other', 'unknown') returning id into c5; insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Dee Rbtwice again', 'other', 'unknown') returning id into c6;
+    insert into public.crm_contact_methods (contact_id, kind, value, source) values (c5, 'mobile', case src when 'on a file' then '021 000 0092' else '021 000 0091' end, 'tim'), (c6, 'mobile', case src when 'on a file' then '021 000 0092' else '021 000 0091' end, 'tim');
+    if src = 'on a file' then insert into public.property_people (property_id, legal_name, contact_id) values (pf, 'Dee Rbtwice again', c6) returning id into pp; insert into public.person_links (contact_id, source, source_id, matched_by, property_id) values (c6, 'property_people', pp, 'tim', pf) on conflict (source, source_id) do update set contact_id = excluded.contact_id, doubt = null, doubt_contact_id = null; end if;
+    perform public.agent_person_tag(c5, 'RB club'); perform public.agent_person_tag(c6, 'RB club'); perform public.agent_person_tag(c6, 'RB twice');
+    perform public.agent_person_interest(c5, jsonb_build_object('how', 'enquired', 'on', '2026-12-01', 'property_id', pr2)); perform public.agent_person_interest(c6, jsonb_build_object('how', 'enquired', 'on', '2026-12-18', 'property_id', pr2));
+    perform public.agent_person_interest(c5, jsonb_build_object('how', 'open_home', 'on', '2026-12-20', 'property_id', pr2)); perform public.agent_person_interest(c6, jsonb_build_object('how', 'open_home', 'on', '2026-12-05', 'property_id', pr2));
+    perform public.agent_person_interest(c6, jsonb_build_object('how', 'viewing', 'on', '2026-12-19', 'property_id', pr2));
+    perform public.agent_person_interest(c6, jsonb_build_object('how', 'viewing', 'on', '2026-12-08', 'property_id', pl)); insert into public.crm_property_links (contact_id, property_id, role, is_current, started_on, ended_on, source) values (c5, pl, 'viewing', false, '2026-12-22', '2026-12-23', 'tim');
+    insert into public.crm_property_links (contact_id, property_id, role, started_on, source) values (c5, pl, 'owner', '2026-06-02', 'tim'), (c6, pl, 'owner', '2026-06-01', 'tim');
+    insert into public.property_documents (contact_id, kind, name, path, thumb_path, bucket, mime_type, source) values (c6, 'Photo', 'rb-dee.jpg', 'people/' || c6 || '/photos/rb-dee.jpg', 'people/' || c6 || '/photos/rb-dee-t.jpg', 'property-files', 'image/jpeg', 'uploaded') returning id into doc4; perform public.agent_person_card(c6, doc4);
+    j2 := public.agent_double_get('person', c5, c6);
+    perform public.agent_person_tag(c6, 'RB just now'); j := public.agent_person_double_join(c5, c6, j2->>'seen');
+    out := out || 'doubles, ' || src || ': a tag added since he looked is seen, and nothing is joined: ' || coalesce(j->>'state' = 'changed' and (select archived_at is null from public.crm_contacts where id = c6), false) || '; ';
+    j := public.agent_person_double_join(c5, c6, public.agent_double_get('person', c5, c6)->>'seen');
+    out := out || 'doubles, ' || src || ': joined with every tag: ' || coalesce(j->>'state' = 'joined' and (select archived_at is not null from public.crm_contacts where id = c6) and (select string_agg(t->>'name', ', ' order by t->>'name') = 'RB club, RB just now, RB twice' from jsonb_array_elements(public.person_tags_json(c5)) t), false) || '; ';
+    out := out || 'doubles, ' || src || ': the later date whichever had it, none ended, none left behind, and owning as 097 has it: ' || coalesce((select string_agg(x0.role || ' ' || x0.started_on || ' ' || x0.is_current || ' ' || coalesce(x0.ended_on::text, '-'), ', ' order by x0.role)
+        = 'enquirer 2026-12-18 true -, open_home_attendee 2026-12-20 true -, viewing 2026-12-19 true -' from public.crm_property_links x0 where x0.contact_id = c5 and x0.property_id = pr2)
+      and (select string_agg(x0.role || ' ' || x0.started_on || ' ' || x0.is_current || ' ' || coalesce(x0.ended_on::text, '-'), ', ' order by x0.role) = 'owner 2026-06-01 true -, viewing 2026-12-08 true -' from public.crm_property_links x0 where x0.contact_id = c5 and x0.property_id = pl)
+      and jsonb_array_length(public.person_interests_json(c5)) = 4 and jsonb_array_length(public.person_interests_json(c6)) = 0, false) || '; ';
+    out := out || 'doubles, ' || src || ': the picture picked for the other one comes with its photo: ' || coalesce(public.person_card_doc(c5) = doc4, false) || '; ';
+  end loop;
+  -- two files for one home: someone interested in both, the same how
+  insert into public.properties (address) values ('9021 Rbtile Street, Rbvale') returning id into pr1; insert into public.properties (address) values ('9021 Rbtile St, Rbvale') returning id into old_;
+  insert into public.crm_property_links (contact_id, property_id, role, is_current, started_on, ended_on, source) values (c5, pr1, 'enquirer', true, '2026-12-01', null, 'tim'), (c5, old_, 'enquirer', true, '2026-12-15', null, 'tim'), (c5, pr1, 'viewing', true, '2026-12-20', null, 'tim'), (c5, old_, 'viewing', true, '2026-12-02', null, 'tim'),
+    (c5, pr1, 'open_home_attendee', false, '2026-11-01', '2026-11-02', 'tim'), (c5, old_, 'open_home_attendee', true, '2026-10-01', null, 'tim'), (c1, old_, 'enquirer', true, '2026-12-05', null, 'tim'), (c1, pr1, 'owner', false, '2020-01-01', '2024-01-01', 'tim'), (c1, old_, 'owner', true, '2021-01-01', null, 'tim');
+  j := public.agent_home_double_join(pr1, old_, public.agent_double_get('home', pr1, old_)->>'seen');
+  out := out || 'doubles, two files for one home: each interest once, the later date, someone only on the other one too, and an owner that had ended stays ended: ' || coalesce(j->>'state' = 'joined' and (select string_agg(x0.role || ' ' || x0.started_on || ' ' || x0.is_current || ' ' || coalesce(x0.ended_on::text, '-'), ', ' order by x0.role)
+      = 'enquirer 2026-12-15 true -, open_home_attendee 2026-10-01 true -, viewing 2026-12-20 true -' from public.crm_property_links x0 where x0.contact_id = c5 and x0.property_id = pr1)
+    and (select string_agg(x0.role || ' ' || x0.is_current, ', ' order by x0.role) = 'enquirer true, owner false' from public.crm_property_links x0 where x0.contact_id = c1 and x0.property_id = pr1) and not exists (select 1 from public.crm_property_links where property_id = old_ and is_current), false) || '; ';
+  -- two goals: the source it had none of, what tipped him off on either, once each; where both say how, the kept one's stays and the other is in the notes
+  insert into public.leads (kind, place, contact_id, property_id, signs) values ('seller', '9021 Rbtile Street, Rbvale', c5, pr1, array['garden', 'vacant']) returning id into l1; insert into public.leads (kind, place, contact_id, property_id, source, signs) values ('seller', '9021 Rbtile Street, Rbvale', c5, pr1, 'letter', array['skip', 'vacant']) returning id into l2;
+  j := public.agent_goal_double_join(l1, l2, public.agent_double_get('goal', l1, l2)->>'seen');
+  out := out || 'doubles, two goals: the source and the signs come across, in the list''s order: ' || coalesce(j->>'state' = 'joined' and (select source = 'letter' and signs = array['vacant', 'skip', 'garden'] and notes = '' from public.leads where id = l1) and (select source = 'letter' and signs = array['skip', 'vacant'] and closed_reason = 'joined' from public.leads where id = l2), false) || '; ';
+  insert into public.leads (kind, place, contact_id, property_id, source) values ('seller', '9021 Rbtile Street, Rbvale', c5, pr1, 'referral') returning id into l2; j := public.agent_goal_double_join(l1, l2, public.agent_double_get('goal', l1, l2)->>'seen');
+  out := out || 'doubles, two goals: two sources, the kept one''s stays and the other goes in the notes: ' || coalesce(j->>'state' = 'joined' and (select source = 'letter' and notes like 'From the goal joined on %, source: Referral.' from public.leads where id = l1), false) || '; ';
+  insert into public.leads (kind, place, contact_id, came_from) values ('buyer', 'RB reader', c5, 'Dunedin sales report, online') returning id into l1; insert into public.leads (kind, place, contact_id, source) values ('buyer', 'RB reader', c5, 'open_home') returning id into l2;
+  j := public.agent_goal_double_join(l1, l2, public.agent_double_get('goal', l1, l2)->>'seen');
+  out := out || 'doubles, two goals: a sales report lead goes on reading as one: ' || coalesce(j->>'state' = 'joined' and public.agent_lead_get(l1)->>'source' = 'sales_report' and (select source is null and notes like '%source: Open home.' from public.leads where id = l1), false) || '; ';
 
   -- ── How you met: the wider list on the person page ──
   perform public.agent_contact_save(c3, '{"how_met":{"how":"community_group","note":"RB hall"}}');

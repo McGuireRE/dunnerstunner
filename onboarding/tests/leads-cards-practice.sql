@@ -2,7 +2,7 @@
 -- Run with onboarding/tests/leads-cards-rollback.js, which puts the whole migration inside the block, so one statement applies it, runs
 -- the checks and then raises, which undoes it all. Nothing is kept: no column, check, index, function or row.
 -- Each check ends "true" when it is right; "false", or words in CAPITALS, mean something was wrong; the first line counts them.
--- Needs 078, and 083 applied first (081 stops without it; its number sorts before 083's, but it goes on after). Written to run as the practice run on LIVE (once Tim says "ready", by the thread, never the
+-- Needs 078, and 083 and 097 applied first (081 stops without them; its number sorts before theirs, but it goes on after). Written to run as the practice run on LIVE (once Tim says "ready", by the thread, never the
 -- builder) as well as on the local stand-in. It only reads what is already there (to show nothing stored changes) and writes invented
 -- rows of its own inside the block (names Rbsomething, emails at example.com, addresses "900n Rbtile Street, Rbvale", numbers 021 000
 -- 00xx), all undone by the final raise. Nothing is emailed or texted. It prints true or false only: never a name, number, address or
@@ -12,12 +12,12 @@ do $t$
 declare out text := ''; j jsonb; j2 jsonb; ok boolean; x text; y text; n int; fnn text; b0 text;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   stranger text := '{"email":"rb-lc-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
-  was jsonb := '{"contact_how_word":"9c57ca1b157e19de94d93156d25e34ac","agent_contact_save":"f53ede07cdf1be3649aadfabf574bc63","agent_lead_create":"c801a33c2398f894aaf899cf268d1eae","agent_lead_save":"e21127acedcc5f5e1b93acfd60c37bdd","agent_lead_person":"5f8e7d706550b3d9b28186c055897be1","agent_leads":"6539dcf97328d2d7981ea055b412f557","agent_lead_get":"4a5577a249e10b888a048b9368b8843c","agent_lead_use_record":"6d5f14841e167080de2ed29b35a55461","agent_person_link_resolve":"501e2fee05ad478c982b1d7bc99fd665","agent_person_archive":"c7cef193fa13420bbb3bdc8367c47fe6","agent_person_get":"41c7ebec3fb6504f598d6644a0163beb","contact_change_group":"8e19d17d90a4370ad06d0fe490dab13c","contact_change_state":"01f60f0e8eff318185c15e8e92f04cd3","contact_change_fits":"0025f2c285a6e5e7bdb1148bebb84c1d","contact_change_can_undo":"84a429e7f505be894678413be94dd137","agent_person_change_undo":"d56a82bd5781ec1a5f284c0ee1b85bd9"}';
-  replaced text[] := array['contact_how_word', 'agent_contact_save', 'agent_lead_create', 'agent_lead_save', 'agent_lead_person', 'agent_leads', 'agent_lead_get', 'agent_lead_use_record', 'agent_person_link_resolve', 'agent_person_archive', 'agent_person_get', 'contact_change_group', 'contact_change_state', 'contact_change_fits', 'contact_change_can_undo', 'agent_person_change_undo'];
+  was jsonb := '{"contact_how_word":"9c57ca1b157e19de94d93156d25e34ac","agent_contact_save":"f53ede07cdf1be3649aadfabf574bc63","agent_lead_create":"c801a33c2398f894aaf899cf268d1eae","agent_lead_save":"e21127acedcc5f5e1b93acfd60c37bdd","agent_lead_person":"5f8e7d706550b3d9b28186c055897be1","agent_leads":"6539dcf97328d2d7981ea055b412f557","agent_lead_get":"4a5577a249e10b888a048b9368b8843c","agent_lead_use_record":"6d5f14841e167080de2ed29b35a55461","agent_person_link_resolve":"501e2fee05ad478c982b1d7bc99fd665","agent_person_archive":"c7cef193fa13420bbb3bdc8367c47fe6","agent_person_get":"41c7ebec3fb6504f598d6644a0163beb","contact_change_group":"8e19d17d90a4370ad06d0fe490dab13c","contact_change_state":"01f60f0e8eff318185c15e8e92f04cd3","contact_change_fits":"0025f2c285a6e5e7bdb1148bebb84c1d","contact_change_can_undo":"84a429e7f505be894678413be94dd137","agent_person_change_undo":"d56a82bd5781ec1a5f284c0ee1b85bd9","agent_person_double_join":"06f44a8468555540368ac159210fdee7","agent_home_double_join":"dc94219d4841d5512f27982ec17e6874","agent_goal_double_join":"7b5664891f554a8f5b9885aadea9adb4"}';
+  replaced text[] := array['contact_how_word', 'agent_contact_save', 'agent_lead_create', 'agent_lead_save', 'agent_lead_person', 'agent_leads', 'agent_lead_get', 'agent_lead_use_record', 'agent_person_link_resolve', 'agent_person_archive', 'agent_person_get', 'contact_change_group', 'contact_change_state', 'contact_change_fits', 'contact_change_can_undo', 'agent_person_change_undo', 'agent_person_double_join', 'agent_home_double_join', 'agent_goal_double_join'];
   tims text[] := array['agent_lead_sources', 'agent_tags', 'agent_person_tag', 'agent_person_interest', 'agent_person_card', 'agent_people_cards'];
   lists text[] := array['crm_sources', 'lead_sign_keys', 'lead_signs_ok', 'crm_tag_clean', 'crm_tag_fold'];
   inner_ text[] := array['lead_source_in', 'lead_signs_in', 'lead_source_read', 'person_card_fits', 'person_card_doc', 'person_tags_json', 'person_interests_json', 'person_find_text', 'lead_tile_json', 'person_join_carry', 'person_join_take'];
-  acl_before jsonb := '{}'; fns_before text; trg_before text; pol_before text; leads_before text; people_before text; links_before text; sig_before text; guard_before text; props_n int;
+  acl_before jsonb := '{}'; dbl_before text; fns_before text; trg_before text; pol_before text; leads_before text; people_before text; links_before text; sig_before text; guard_before text; props_n int;
   l1 uuid; l2 uuid; l3 uuid; l4 uuid; l5 uuid; l6 uuid; l7 uuid; c1 uuid; c2 uuid; c3 uuid; c4 uuid; c5 uuid; c6 uuid; c7 uuid; pf uuid; pr1 uuid; pr2 uuid; hs uuid; doc uuid; doc2 uuid; doc3 uuid; doc4 uuid; doc5 uuid; src text; pp uuid; ll uuid; ag uuid; lk uuid; lk2 uuid; ch uuid; tg uuid; pl uuid; old_ uuid;
   today date := (now() at time zone 'Pacific/Auckland')::date; tl_before int;
 begin
@@ -26,6 +26,7 @@ begin
   end if;
   if to_regclass('public.crm_contact_changes') is null or to_regclass('public.for_sale_homes') is null then raise exception 'STOPPED: 067 or 072 is not here, so 081 was not run'; end if;
   if to_regprocedure('public.person_carry_no(uuid,uuid)') is null then raise exception 'STOPPED: 083 ("Same person" never loses a no) is not here. It goes on first, so 081 was not run'; end if;
+  if to_regprocedure('public.person_join_rest(uuid,uuid,uuid)') is null then raise exception 'STOPPED: 097 (the check for doubles) is not here. It goes on first, so 081 was not run'; end if;
   if to_regprocedure('public.crm_sources()') is not null then raise exception 'STOPPED: 081 is already applied here'; end if;
 
   -- ── before 081 ──
@@ -43,12 +44,22 @@ begin
   select count(*)::text || ':' || md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into sig_before from public.signatures q;
   guard_before := md5(pg_get_functiondef('public.guard_signed_agreement'::regproc));
 
+  -- (whole-line comments left out, as the block that applies 081 leaves them out)
+  select string_agg(p.proname || ':' || md5((select string_agg(q.v, E'\n' order by q.i) from regexp_split_to_table(p.prosrc, E'\n') with ordinality q(v, i) where q.v !~ '^\s*--')), ',' order by p.proname) into dbl_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'agent\_%\_double\_join';
+
   execute $mig$do $guard$ begin
   if to_regprocedure('public.person_carry_no(uuid,uuid)') is null then
     raise exception 'STOPPED: 081 goes on after 083 ("Same person" never loses a no), and 083 is not here. Nothing was changed. Put 083 on first, then 081';
   end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.agent_person_link_resolve(uuid,boolean)')) is distinct from '501e2fee05ad478c982b1d7bc99fd665' then
     raise exception 'STOPPED: agent_person_link_resolve is not the one 083 left, so 081 would undo a change to it. Nothing was changed. Read it again and put 081''s marked lines into it';
+  end if;
+  if to_regprocedure('public.person_join_rest(uuid,uuid,uuid)') is null then
+    raise exception 'STOPPED: 081 goes on after 097 (the check for doubles), and 097 is not here. Nothing was changed. Put 097 on first, then 081';
+  end if;
+  if exists (select 1 from (values ('agent_person_double_join', '06f44a8468555540368ac159210fdee7'), ('agent_home_double_join', 'dc94219d4841d5512f27982ec17e6874'), ('agent_goal_double_join', '7b5664891f554a8f5b9885aadea9adb4')) v(f, h)
+      where v.h is distinct from (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.' || v.f || '(uuid,uuid,text)'))) then
+    raise exception 'STOPPED: a join in the check for doubles is not the one 097 left, so 081 would undo a change to it. Nothing was changed. Read it again and put 081''s marked lines into it';
   end if;
 end $guard$;
 
@@ -616,6 +627,7 @@ begin
         perform 1 from public.crm_tasks where contact_id = l.contact_id for no key update nowait;
         perform 1 from public.crm_communication_links where contact_id = l.contact_id for no key update nowait;
         perform 1 from public.property_documents where contact_id = l.contact_id for no key update nowait;
+        perform 1 from public.area_reports where contact_id = l.contact_id for no key update nowait;   -- 086's, moved by 097's person_join_rest
       end if;
       perform 1 from public.property_people where id = any (pps) for no key update nowait;
       perform 1 from public.person_links where source = 'property_people' and source_id = any (pps) for update nowait;
@@ -991,6 +1003,216 @@ begin
   return jsonb_build_object('ok', true, 'id', nid, 'copied_back', coalesce((select jsonb_agg(distinct y->>'address') from jsonb_array_elements(back) y), '[]'::jsonb));
 end $$;
 
+create or replace function public.agent_person_double_join(p_keep uuid, p_go uuid, p_seen text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare back jsonb; k public.crm_contacts; g public.crm_contacts; kept jsonb; moved jsonb; words text; l public.person_links; ld uuid; i int := 0; r record; best text; me text := left(coalesce(auth.jwt()->>'email', 'agent'), 254);
+  places jsonb; dt text := to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY');
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  if p_keep is null or p_go is null or p_keep = p_go then raise exception 'Choose the one to keep'; end if;
+  perform pg_advisory_xact_lock(hashtext('person-same'));   -- 083: one join of people at a time, taken before any row
+  perform public.double_take('person', p_keep, p_go);
+  back := public.double_ready('person', p_keep, p_go, p_seen); if back is not null then return back; end if;
+  select * into k from public.crm_contacts where id = p_keep; select * into g from public.crm_contacts where id = p_go;
+  moved := public.double_moving('person', p_go);
+  kept := jsonb_build_object('record', to_jsonb(k) - 'custom' - 'external_ids',
+    'methods', (select jsonb_agg(to_jsonb(x)) from public.crm_contact_methods x where x.contact_id = p_keep), 'places', (select jsonb_agg(to_jsonb(x)) from public.crm_property_links x where x.contact_id = p_keep),
+    'tags', (select jsonb_agg(x.tag_id) from public.crm_contact_tags x where x.contact_id = p_keep),
+    'shared_goals', (select jsonb_agg(to_jsonb(x)) from public.lead_people x where x.contact_id = p_keep and x.lead_id in (select y.lead_id from public.lead_people y where y.contact_id = p_go)),
+    'their_places', (select jsonb_agg(to_jsonb(x)) from public.crm_property_links x where x.contact_id = p_go));
+  words := public.person_join_words(p_go, p_keep);
+  select coalesce(jsonb_agg(jsonb_build_object('p', x.property_id, 'r', x.role, 'on', case when y.id is null then x.is_current when y.is_current then true else x.is_current and (coalesce(x.source, '') not in ('lead', 'relab_tim') or coalesce(y.source, '') in ('lead', 'relab_tim')) end,
+      'started', least(x.started_on, y.started_on), 'ended', case when y.id is null then x.ended_on else y.ended_on end, 'notes', coalesce(nullif(y.notes, ''), x.notes), 'source', coalesce(y.source, x.source))), '[]'::jsonb) into places
+    from public.crm_property_links x left join public.crm_property_links y on y.contact_id = p_keep and y.property_id = x.property_id and y.role = x.role where x.contact_id = p_go;
+  places := (select coalesce(jsonb_agg(e), '[]'::jsonb) from jsonb_array_elements(places) e where e->>'r' not in ('enquirer', 'open_home_attendee', 'viewing'));   -- 081: an interest in a home goes with person_join_carry, below
+
+  insert into public.crm_contact_methods as t (contact_id, kind, label, value, value_norm, is_primary, opted_out_at, bounced_at, source, got, found_where, found_on)
+    select p_keep, x.kind, x.label, x.value, x.value_norm, false, x.opted_out_at, x.bounced_at, x.source, x.got, x.found_where, x.found_on from public.crm_contact_methods x where x.contact_id = p_go
+    on conflict (contact_id, kind, value_norm) do update set opted_out_at = coalesce(t.opted_out_at, excluded.opted_out_at), bounced_at = coalesce(t.bounced_at, excluded.bounced_at) where (t.opted_out_at is null and excluded.opted_out_at is not null) or (t.bounced_at is null and excluded.bounced_at is not null);
+  update public.crm_contact_methods t set got = x.got from public.crm_contact_methods x where t.contact_id = p_keep and x.contact_id = p_go and t.kind = 'email' and x.kind = 'email' and t.value_norm = x.value_norm and t.got = 'found' and x.got is distinct from 'found';
+  update public.crm_contact_methods t set opted_out_at = (select min(z.opted_out_at) from public.crm_contact_methods z where z.contact_id in (p_keep, p_go) and z.value_norm = t.value_norm and z.kind in ('mobile', 'phone'))   -- a mobile kept as a phone is one number
+   where t.contact_id = p_keep and t.kind in ('mobile', 'phone') and t.opted_out_at is null and exists (select 1 from public.crm_contact_methods z where z.contact_id in (p_keep, p_go) and z.value_norm = t.value_norm and z.kind in ('mobile', 'phone') and z.opted_out_at is not null);
+  update public.crm_contact_methods t set is_primary = true where t.id in (select distinct on (case when x.kind in ('mobile', 'phone') then 'phone' else x.kind end) x.id from public.crm_contact_methods x where x.contact_id = p_keep
+     and not exists (select 1 from public.crm_contact_methods z where z.contact_id = p_keep and z.is_primary and (z.kind = x.kind or (z.kind in ('mobile', 'phone') and x.kind in ('mobile', 'phone'))))
+     and x.kind in ('email', 'mobile', 'phone') order by case when x.kind in ('mobile', 'phone') then 'phone' else x.kind end, x.created_at, x.id);
+
+  best := case when array_position(array['lead', 'contact', 'customer', 'client'], g.relationship) > array_position(array['lead', 'contact', 'customer', 'client'], k.relationship) then g.relationship else k.relationship end;
+  update public.crm_contacts set
+    display_name = coalesce(nullif(btrim(k.display_name), ''), g.display_name, ''), first_name = coalesce(nullif(btrim(k.first_name), ''), g.first_name), last_name = coalesce(nullif(btrim(k.last_name), ''), g.last_name),
+    preferred_name = coalesce(nullif(btrim(k.preferred_name), ''), g.preferred_name), legal_name = coalesce(nullif(btrim(k.legal_name), ''), g.legal_name), salutation = coalesce(nullif(btrim(k.salutation), ''), g.salutation),
+    organisation_name = coalesce(nullif(btrim(k.organisation_name), ''), g.organisation_name), lead_source = coalesce(nullif(btrim(k.lead_source), ''), g.lead_source), primary_agent_email = coalesce(nullif(btrim(k.primary_agent_email), ''), g.primary_agent_email),
+    summary = coalesce(nullif(btrim(k.summary), ''), g.summary), lockedon_client_id = coalesce(nullif(btrim(k.lockedon_client_id), ''), g.lockedon_client_id),
+    how_met = coalesce(k.how_met, g.how_met), met_on = case when k.how_met is null then g.met_on else k.met_on end, how_met_note = case when k.how_met is null then g.how_met_note else k.how_met_note end,
+    last_contacted_at = greatest(k.last_contacted_at, g.last_contacted_at), contact_since = least(k.contact_since, g.contact_since), relationship = best,
+    status = case when 'deceased' in (g.status, k.status) then 'deceased' when 'do_not_contact' in (g.status, k.status) then 'do_not_contact' else k.status end,
+    external_ids = coalesce(g.external_ids, '{}'::jsonb) || coalesce(k.external_ids, '{}'::jsonb),
+    notes = case when words = '' then k.notes else concat_ws(E'\n', nullif(k.notes, ''), 'From the record joined on ' || dt || ': ' || rtrim(words, '. ') || '.') end
+   where id = p_keep;
+
+  perform public.person_carry_no(p_go, p_keep);
+
+  for i in 1 .. 50 loop
+    update public.area_reports x set sent_prev = y.sent_prev from public.area_reports y
+     where x.contact_id in (p_go, p_keep) and y.contact_id in (p_go, p_keep) and y.sent_at = x.sent_prev and y.sent_at < x.sent_at and y.sent_prev is distinct from x.sent_prev;
+    exit when not found;
+  end loop;
+  update public.area_reports x set sent_prev = greatest(x.sent_prev, (select max(v.at) from (select k.last_contacted_at union all select g.last_contacted_at
+      union all select z.sent_prev from public.area_reports z where z.contact_id in (p_go, p_keep)) v(at)
+     where v.at < x.sent_at and not exists (select 1 from public.area_reports y where y.contact_id in (p_go, p_keep) and y.sent_at = v.at)))
+   where x.contact_id in (p_go, p_keep) and x.sent_at is not null;
+  perform public.person_join_rest(null, p_go, p_keep);
+  perform public.person_join_carry(p_go, p_keep);   -- 081: and as "Same person" does it: the homes they were interested in (the later date), and the picture picked for them, now its photo has come across
+  loop
+    i := i + 1; if i > 2000 then raise exception 'Too much on this record to join'; end if;
+    select * into l from public.person_links where contact_id = p_go order by case when source in ('lead', 'lead_person') then 1 else 0 end, created_at, id limit 1; exit when not found;
+    update public.person_links set doubt = coalesce(doubt, 'Joined by Tim'), doubt_contact_id = p_keep where id = l.id;
+    perform public.agent_person_link_resolve(l.id, true);
+    if l.doubt is not null and (l.doubt_contact_id <> p_keep or l.doubt like 'This name looks like more than one person%') then   -- 083: one that asks him to split a name stays
+      update public.person_links set matched_by = l.matched_by, doubt = l.doubt, doubt_contact_id = nullif(l.doubt_contact_id, p_keep), resolved_at = null, resolved_by = null where id = l.id and contact_id = p_keep; end if;
+  end loop;
+  for ld in select x.lead_id from public.lead_people x where x.contact_id = p_go union select x.id from public.leads x where x.contact_id = p_go loop perform public.lead_person_join(ld, p_go, p_keep); end loop;
+  for ld in select x.id from public.leads x where x.contact_id = p_keep loop perform public.lead_stamp_connected(ld); end loop;
+  update public.person_links set matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = me, updated_at = now() where contact_id = p_keep and doubt_contact_id in (p_go, p_keep) and doubt not like 'This name looks like more than one person%';
+  update public.person_links set doubt_contact_id = null, updated_at = now() where contact_id = p_keep and doubt_contact_id in (p_go, p_keep);   -- 083: the one that asks him to split a name, asking about nobody else
+  update public.person_links set doubt_contact_id = p_keep, updated_at = now() where doubt_contact_id = p_go;
+  update public.first_visit_people x set contact_id = p_keep where x.contact_id = p_go and not exists (select 1 from public.first_visit_people y where y.first_visit_id = x.first_visit_id and y.contact_id = p_keep);
+  update public.property_people set contact_id = p_keep where contact_id = p_go;
+  update public.agreement_people x set contact_id = p_keep where x.contact_id = p_go and x.signed_at is null and exists (select 1 from public.agreements a where a.id = x.agreement_id and a.status = 'draft');
+  update public.qa_answers set contact_id = p_keep where contact_id = p_go;
+  update public.ql_listings set vendor_contact_id = p_keep where vendor_contact_id = p_go;
+  update public.report_signups set contact_id = p_keep where contact_id = p_go;
+  for r in select x.* from jsonb_to_recordset(places) x(p uuid, r text, "on" boolean, started date, ended date, notes text, source text) loop
+    insert into public.crm_property_links (contact_id, property_id, role, is_current, started_on, ended_on, notes, source) values (p_keep, r.p, r.r, r."on", r.started, case when r."on" then null else coalesce(r.ended, current_date) end, r.notes, r.source)
+    on conflict (contact_id, property_id, role) do update set is_current = excluded.is_current, started_on = excluded.started_on, ended_on = excluded.ended_on, notes = excluded.notes;
+  end loop;
+  update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where contact_id = p_go and is_current;
+  update public.crm_contacts set archived_at = coalesce(archived_at, now()), status = 'archived', archived_by = null,
+    notes = case when archived_at is null then concat_ws(E'\n', nullif(notes, ''), 'Joined to another record by Tim on ' || dt) else notes end,
+    custom = coalesce(custom, '{}'::jsonb) || jsonb_build_object('joined_to', p_keep, 'joined', jsonb_build_object('to', p_keep, 'at', now(), 'by', me, 'status', g.status, 'moved', moved, 'kept_before', kept))
+   where id = p_go;
+  return jsonb_build_object('state', 'joined', 'id', p_keep, 'name', public.person_shown(p_keep));
+exception when lock_not_available or deadlock_detected then raise exception 'Busy, try again';
+end $$;
+
+create or replace function public.agent_home_double_join(p_keep uuid, p_go uuid, p_seen text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare back jsonb; kp public.properties; gp public.properties; moved jsonb; formal boolean; r record; pin jsonb; lk uuid; n int; k0 text; k1 text; me text := left(coalesce(auth.jwt()->>'email', 'agent'), 254); held boolean;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  if p_keep is null or p_go is null or p_keep = p_go then raise exception 'Choose the one to keep'; end if;
+  perform public.double_take('home', p_keep, p_go);
+  back := public.double_ready('home', p_keep, p_go, p_seen); if back is not null then return back; end if;
+  select * into kp from public.properties where id = p_keep; select * into gp from public.properties where id = p_go;
+  formal := public.property_remove_block(p_keep) <> '';
+  moved := public.double_moving('home', p_go);
+  held := public.home_holds(p_keep, 'appointment');   -- read once, before anything moves
+  perform set_config('app.home_join', 'on', true);
+  update public.property_documents set property_id = p_keep where property_id = p_go;
+  perform set_config('app.home_join', 'off', true);
+  update public.appraisal_views set property_id = p_keep where property_id = p_go and status <> 'sent';
+  update public.record_shelf set kept = kept - 'with_property' where kind = 'appraisal' and record_id in (select v.id from public.appraisal_views v where v.property_id = p_keep) and kept->>'with_property' = p_go::text;
+  if not held and public.home_appointment_off(p_keep, p_go) = '' then update public.prelistings set property_id = p_keep where property_id = p_go; end if;
+  select coalesce(max(x.position), 0) into n from public.property_people x where x.property_id = p_keep;
+  for r in select x.id, x.role from public.property_people x where x.property_id = p_go and x.role <> 'former' and not public.home_person_there(p_keep, x.id) order by x.position, x.id loop
+    n := n + 1; select x.id into lk from public.person_links x where x.source = 'property_people' and x.source_id = r.id;
+    pin := public.contact_pin(lk);
+    update public.property_people set property_id = p_keep, position = n, role = case when formal then 'contact' else r.role end where id = r.id;
+    perform public.contact_unpin(pin, (select x.contact_id from public.person_links x where x.id = lk));
+  end loop;
+  update public.person_links x set property_id = p_keep, updated_at = now() where x.property_id = p_go
+     and not (x.source = 'property_people' and exists (select 1 from public.property_people y where y.id = x.source_id and y.property_id = p_go))
+     and not (x.source = 'prelisting' and exists (select 1 from public.prelistings y where y.id = x.source_id and y.property_id = p_go))
+     and not (x.source = 'agreement_people' and exists (select 1 from public.agreement_people y join public.agreements a on a.id = y.agreement_id where y.id = x.source_id and a.property_id = p_go));
+  update public.crm_property_links y set started_on = case when y.is_current then greatest(y.started_on, x.started_on) else x.started_on end, is_current = true, ended_on = null from public.crm_property_links x   -- 081: someone interested in both, the same how: one interest, the later date
+   where x.property_id = p_go and x.is_current and x.role in ('enquirer', 'open_home_attendee', 'viewing') and y.property_id = p_keep and y.contact_id = x.contact_id and y.role = x.role;   -- 081
+  insert into public.crm_property_links (contact_id, property_id, role, is_current, started_on, ended_on, notes, source)
+    select x.contact_id, p_keep, x.role, x.is_current, x.started_on, x.ended_on, x.notes, x.source from public.crm_property_links x where x.property_id = p_go on conflict (contact_id, property_id, role) do nothing;
+  update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where property_id = p_go and is_current;
+  update public.leads set property_id = p_keep, place = left(btrim(kp.address), 300), became_file_at = case when not kp.profile_only and became_file_at is null and status = 'open' then now() else became_file_at end where property_id = p_go;
+  update public.crm_tasks set property_id = p_keep where property_id = p_go;
+  update public.crm_communication_links x set property_id = p_keep where x.property_id = p_go
+     and not exists (select 1 from public.crm_communication_links y where y.communication_id = x.communication_id and y.property_id = p_keep and y.contact_id is not distinct from x.contact_id and y.role = x.role);
+  update public.crm_profiles set property_id = p_keep where property_id = p_go;
+  update public.qa_answers x set property_id = p_keep, source_ref = case when x.source_ref = p_go then p_keep else x.source_ref end where x.property_id = p_go and not exists (select 1 from public.qa_answers y where y.property_id = p_keep and y.question_key = x.question_key and y.contact_id is not distinct from x.contact_id)
+     and (x.question_key <> 'wd_in_mind' or x.by_vendor or x.id in (select (public.buyers_words_row(p_go, q.who)).id from (select null::uuid who union all select y.id from public.property_people y where y.property_id in (p_go, p_keep) and y.role <> 'former') q))
+     and not (x.source_ref = p_go and exists (select 1 from public.qa_answers y where y.question_key = x.question_key and y.source = x.source and y.source_ref = p_keep));   -- 085: the words its page shows, not older ones beneath them, nor a second answer kept under the home itself
+  for r in select a.id, vp.first_visit_id fv, g.id gid, g.property_id gp, g.contact_id gc, btrim(g.email) ge, public.norm_name(g.legal_name) gn from public.qa_answers a
+             left join public.first_visit_people vp on vp.id = a.source_ref left join public.property_people g on g.id = coalesce(vp.property_person_id, a.source_ref)
+            where a.property_id = p_keep and a.question_key = 'wd_in_mind' and not a.by_vendor
+              and (g.property_id = p_go or exists (select 1 from public.first_visits f where f.property_id = p_go and f.id in (vp.first_visit_id, a.source_ref))) order by a.answered_at desc, a.id loop
+    lk := case when r.gp = p_keep then r.gid else (select k.id from public.property_people k where k.property_id = p_keep and k.role <> 'former' and ((r.gc is not null and k.contact_id = r.gc) or (r.ge <> '' and lower(btrim(k.email)) = lower(r.ge))
+       or (r.gn <> '' and public.norm_name(k.legal_name) = r.gn and (r.ge = '' or btrim(k.email) = ''))) order by k.position, k.id limit 1) end;
+    if (public.buyers_words_row(p_keep, lk)).id is not null then
+      update public.qa_answers set property_id = p_go where id = r.id;
+    else
+      update public.qa_answers y set source_ref = null from public.qa_answers a where a.id = r.id and y.id <> r.id and y.question_key = a.question_key and y.source = a.source and y.source_ref = coalesce(lk, p_keep) and y.property_id is distinct from p_keep;
+      update public.qa_answers set source_ref = coalesce(lk, p_keep) where id = r.id;
+    end if;
+  end loop;
+  update public.area_reports set property_id = p_keep, gave = '{}'::jsonb where property_id = p_go;
+  k0 := public.sales_prop_key(gp.address); k1 := public.sales_prop_key(kp.address);
+  if k0 is not null and k1 is not null and k0 <> k1 and not exists (select 1 from public.properties o where o.id <> p_go and public.sales_prop_key(o.address) = k0) then update public.property_notes set prop_key = k1 where prop_key = k0; end if;
+  if gp.profile_only then update public.properties set profile_only = false where id = p_go; end if;
+  perform public.agent_property_shelve(p_go, 'remove');
+  if exists (select 1 from pg_attribute a where a.attrelid = 'public.properties'::regclass and a.attname = 'replaced_by' and not a.attisdropped) then
+    execute 'update public.properties set replaced_by = null where id = $1 and replaced_by = $2' using p_keep, p_go;
+    execute 'update public.properties set replaced_by = $1 where id = $2 or replaced_by = $2' using p_keep, p_go;   -- and one that went before follows on, so there is never a chain
+  end if;
+  update public.record_shelf set kept = kept || jsonb_build_object('joined_to', p_keep, 'joined_address', btrim(kp.address), 'joined', jsonb_build_object('to', p_keep, 'at', now(), 'by', me, 'profile_only', gp.profile_only, 'notes_key', k0, 'moved', moved)) where kind = 'property' and record_id = p_go;
+  return jsonb_build_object('state', 'joined', 'id', p_keep, 'name', btrim(kp.address));
+exception when lock_not_available or deadlock_detected then raise exception 'Busy, try again';
+end $$;
+
+create or replace function public.agent_goal_double_join(p_keep uuid, p_go uuid, p_seen text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare back jsonb; k public.leads; g public.leads; moved jsonb; o text[] := '{}'; t public.crm_tasks; w public.crm_profiles; nt text; dt text := to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY'); me text := left(coalesce(auth.jwt()->>'email', 'agent'), 254);
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  if p_keep is null or p_go is null or p_keep = p_go then raise exception 'Choose the one to keep'; end if;
+  perform public.double_take('goal', p_keep, p_go);
+  back := public.double_ready('goal', p_keep, p_go, p_seen); if back is not null then return back; end if;
+  select * into k from public.leads where id = p_keep; select * into g from public.leads where id = p_go;
+  moved := public.double_moving('goal', p_go);
+  if exists (select 1 from public.crm_tasks x where x.lead_id = p_keep and x.done_at is null) then
+    select * into t from public.crm_tasks x where x.lead_id = p_go and x.done_at is null;
+    if found then
+      if coalesce(t.source, '') not like 'report\_trail:%' then o := o || ('next step ' || rtrim(btrim(t.title), '. ') || coalesce(', due ' || public.contact_day((t.due_at at time zone 'Pacific/Auckland')::date), '') || coalesce(' (' || nullif(btrim(t.notes), '') || ')', '')); end if;
+      update public.crm_tasks set lead_id = p_keep where lead_id = p_go and done_at is not null;
+    else update public.crm_tasks set lead_id = p_keep where lead_id = p_go; end if;
+  else update public.crm_tasks set lead_id = p_keep where lead_id = p_go; end if;
+  update public.lead_people x set lead_id = p_keep, connect_first = false where x.lead_id = p_go and not exists (select 1 from public.lead_people y where y.lead_id = p_keep and y.contact_id = x.contact_id);
+  update public.crm_communication_links set lead_id = p_keep where lead_id = p_go;
+  update public.property_notes set lead_id = p_keep where lead_id = p_go;
+  update public.report_signups set lead_id = p_keep where lead_id = p_go;
+  update public.area_reports set lead_id = p_keep where lead_id = p_go;
+  select * into w from public.crm_profiles x where x.lead_id = p_go;
+  if found then
+    if not exists (select 1 from public.crm_profiles x where x.lead_id = p_keep) then update public.crm_profiles set lead_id = p_keep where id = w.id;
+    elsif public.want_words(w) <> '' then o := o || ('what they want: ' || public.want_words(w)); end if;
+  end if;
+  if btrim(g.said) <> '' and btrim(k.said) <> '' and public.norm_name(g.said) <> public.norm_name(k.said) then o := o || ('what was said: ' || btrim(g.said)); end if;
+  if g.source is not null and public.lead_source_read(k.source, k.came_from) <> g.source then o := o || ('source: ' || public.contact_how_word(g.source)); end if;   -- 081
+  if btrim(g.came_from) <> '' and btrim(k.came_from) <> '' and public.norm_name(g.came_from) <> public.norm_name(k.came_from) then o := o || ('came from ' || btrim(g.came_from)); end if;
+  if btrim(g.link) <> '' and btrim(k.link) <> '' and g.link <> k.link then o := o || ('link ' || btrim(g.link)); end if;
+  if g.told_by_contact_id is not null and k.told_by_contact_id is not null and g.told_by_contact_id <> k.told_by_contact_id then o := o || ('told by ' || public.person_shown(g.told_by_contact_id));
+  elsif btrim(g.told_by) <> '' and btrim(k.told_by) <> '' and public.norm_name(g.told_by) <> public.norm_name(k.told_by) then o := o || ('told by ' || btrim(g.told_by)); end if;
+  if btrim(g.notes) <> '' then o := o || ('its notes: ' || btrim(g.notes)); end if;
+  nt := btrim(k.notes); if array_length(o, 1) > 0 then nt := concat_ws(E'\n', nullif(nt, ''), 'From the goal joined on ' || dt || ', ' || rtrim(array_to_string(o, '; '), '. ') || '.'); end if;
+  if length(nt) > 20000 then raise exception 'The notes on these two are too long to go together. Shorten one first'; end if;
+  update public.leads set source = case when public.lead_source_read(k.source, k.came_from) is null then g.source else k.source end, signs = public.lead_signs_in(to_jsonb(k.signs || g.signs)) where id = p_keep;   -- 081: a source it had none of is filled, and what tipped him off on either stays
+  update public.leads set notes = nt, said = case when btrim(k.said) = '' then g.said else k.said end, came_from = case when btrim(k.came_from) = '' then g.came_from else k.came_from end,
+    link = case when btrim(k.link) = '' then g.link else k.link end, told_by = case when btrim(k.told_by) = '' and k.told_by_contact_id is null then g.told_by else k.told_by end,
+    told_by_contact_id = case when btrim(k.told_by) = '' or k.told_by_contact_id is not null then coalesce(k.told_by_contact_id, g.told_by_contact_id) else null end,
+    place = case when btrim(k.place) = '' then g.place else k.place end, card_doc_id = coalesce(k.card_doc_id, g.card_doc_id),
+    lockedon_added_at = least(k.lockedon_added_at, g.lockedon_added_at), became_file_at = least(k.became_file_at, g.became_file_at) where id = p_keep;
+  perform public.lead_stamp_connected(p_keep);
+  perform public.area_report_mark(p_keep); perform public.area_report_mark(p_go);   -- 086: "Prospective seller" goes with the reports
+  update public.leads set status = 'closed', closed_at = now(), closed_reason = 'joined', closed_note = 'Joined to the goal you kept, on ' || dt,
+    joined = jsonb_build_object('to', p_keep, 'at', now(), 'by', me, 'moved', moved, 'kept_before', to_jsonb(k)) where id = p_go;
+  return jsonb_build_object('state', 'joined', 'id', p_keep, 'name', public.person_shown(k.contact_id));
+exception when lock_not_available or deadlock_detected then raise exception 'Busy, try again';
+end $$;
+
 create function public.agent_lead_sources(p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare e jsonb; ids uuid[] := '{}'; srcs text[] := '{}'; x uuid; s text; n int;
 begin
@@ -1175,6 +1397,10 @@ revoke all on function public.lead_source_in(text), public.lead_signs_in(jsonb),
   -- "Same person" is 083's, line for line, but for the lines marked 081
   select string_agg(q.v, E'\n' order by q.i) into x from pg_proc p, regexp_split_to_table(p.prosrc, E'\n') with ordinality q(v, i) where p.oid = 'public.agent_person_link_resolve(uuid,boolean)'::regprocedure and q.v !~ '-- 081';
   out := out || 'the join is as 083 left it, but for two lines marked 081: ' || (md5(x) = was->>'agent_person_link_resolve' and (select count(*) = 2 from pg_proc p, regexp_split_to_table(p.prosrc, E'\n') v where p.oid = 'public.agent_person_link_resolve(uuid,boolean)'::regprocedure and v ~ '-- 081')) || '; ';
+  -- the three joins of the check for doubles are 097's, line for line, but for the lines marked 081
+  select string_agg(p.proname || ':' || md5((select string_agg(q.v, E'\n' order by q.i) from regexp_split_to_table(p.prosrc, E'\n') with ordinality q(v, i) where q.v !~ '^\s*--' and q.v !~ '-- 081')), ',' order by p.proname) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'agent\_%\_double\_join';
+  select string_agg(p.proname || ' ' || (select count(*) from regexp_split_to_table(p.prosrc, E'\n') v where v ~ '-- 081'), ', ' order by p.proname) into y from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'agent\_%\_double\_join';
+  out := out || 'the three joins of doubles are as 097 left them, but for two lines each marked 081: ' || (x = dbl_before and y = 'agent_goal_double_join 2, agent_home_double_join 2, agent_person_double_join 2') || '; ';
   -- a second run, or a join changed since 083, stops in words
   ok := true; begin execute $m2$do $guard$ begin
   if to_regprocedure('public.person_carry_no(uuid,uuid)') is null then
@@ -1182,6 +1408,13 @@ revoke all on function public.lead_source_in(text), public.lead_signs_in(jsonb),
   end if;
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.agent_person_link_resolve(uuid,boolean)')) is distinct from '501e2fee05ad478c982b1d7bc99fd665' then
     raise exception 'STOPPED: agent_person_link_resolve is not the one 083 left, so 081 would undo a change to it. Nothing was changed. Read it again and put 081''s marked lines into it';
+  end if;
+  if to_regprocedure('public.person_join_rest(uuid,uuid,uuid)') is null then
+    raise exception 'STOPPED: 081 goes on after 097 (the check for doubles), and 097 is not here. Nothing was changed. Put 097 on first, then 081';
+  end if;
+  if exists (select 1 from (values ('agent_person_double_join', '06f44a8468555540368ac159210fdee7'), ('agent_home_double_join', 'dc94219d4841d5512f27982ec17e6874'), ('agent_goal_double_join', '7b5664891f554a8f5b9885aadea9adb4')) v(f, h)
+      where v.h is distinct from (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.' || v.f || '(uuid,uuid,text)'))) then
+    raise exception 'STOPPED: a join in the check for doubles is not the one 097 left, so 081 would undo a change to it. Nothing was changed. Read it again and put 081''s marked lines into it';
   end if;
 end $guard$;$m2$; ok := false; exception when others then ok := sqlerrm like 'STOPPED: agent_person_link_resolve is not the one 083 left%Nothing was changed%'; end;
   out := out || 'over a changed join it stops by itself: ' || coalesce(ok, false) || '; ';
@@ -1501,6 +1734,48 @@ end $guard$;$m2$; ok := false; exception when others then ok := sqlerrm like 'ST
   j := public.agent_person_link_resolve(lk, true); ok := (j->'said'->>'emails_no')::boolean and (select marketing_consent = 'opted_out' from public.crm_contacts where id = c5) and (select archived_at is null from public.crm_contacts where id = c6) and jsonb_array_length(public.person_tags_json(c5)) = 0 and jsonb_array_length(public.person_tags_json(c6)) = 1;
   j := public.agent_person_link_resolve(lk2, true);
   out := out || 'the newer one stays for now: the no at once, the tag with the last answer: ' || coalesce(ok and not (j ? 'said') and jsonb_array_length(public.person_tags_json(c5)) = 1 and (select archived_at is not null from public.crm_contacts where id = c6), false) || '; ';
+
+  -- ── the check for doubles (097): the second road to a join carries the same things ──
+  -- two people with one number. First nobody has asked about them, so no question is answered on the way; then one of them is on a property file, so one is
+  foreach src in array array['nobody asked', 'on a file'] loop
+    insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Dee Rbtwice', 'other', 'unknown') returning id into c5; insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Dee Rbtwice again', 'other', 'unknown') returning id into c6;
+    insert into public.crm_contact_methods (contact_id, kind, value, source) values (c5, 'mobile', case src when 'on a file' then '021 000 0092' else '021 000 0091' end, 'tim'), (c6, 'mobile', case src when 'on a file' then '021 000 0092' else '021 000 0091' end, 'tim');
+    if src = 'on a file' then insert into public.property_people (property_id, legal_name, contact_id) values (pf, 'Dee Rbtwice again', c6) returning id into pp; insert into public.person_links (contact_id, source, source_id, matched_by, property_id) values (c6, 'property_people', pp, 'tim', pf) on conflict (source, source_id) do update set contact_id = excluded.contact_id, doubt = null, doubt_contact_id = null; end if;
+    perform public.agent_person_tag(c5, 'RB club'); perform public.agent_person_tag(c6, 'RB club'); perform public.agent_person_tag(c6, 'RB twice');
+    perform public.agent_person_interest(c5, jsonb_build_object('how', 'enquired', 'on', '2026-12-01', 'property_id', pr2)); perform public.agent_person_interest(c6, jsonb_build_object('how', 'enquired', 'on', '2026-12-18', 'property_id', pr2));
+    perform public.agent_person_interest(c5, jsonb_build_object('how', 'open_home', 'on', '2026-12-20', 'property_id', pr2)); perform public.agent_person_interest(c6, jsonb_build_object('how', 'open_home', 'on', '2026-12-05', 'property_id', pr2));
+    perform public.agent_person_interest(c6, jsonb_build_object('how', 'viewing', 'on', '2026-12-19', 'property_id', pr2));
+    perform public.agent_person_interest(c6, jsonb_build_object('how', 'viewing', 'on', '2026-12-08', 'property_id', pl)); insert into public.crm_property_links (contact_id, property_id, role, is_current, started_on, ended_on, source) values (c5, pl, 'viewing', false, '2026-12-22', '2026-12-23', 'tim');
+    insert into public.crm_property_links (contact_id, property_id, role, started_on, source) values (c5, pl, 'owner', '2026-06-02', 'tim'), (c6, pl, 'owner', '2026-06-01', 'tim');
+    insert into public.property_documents (contact_id, kind, name, path, thumb_path, bucket, mime_type, source) values (c6, 'Photo', 'rb-dee.jpg', 'people/' || c6 || '/photos/rb-dee.jpg', 'people/' || c6 || '/photos/rb-dee-t.jpg', 'property-files', 'image/jpeg', 'uploaded') returning id into doc4; perform public.agent_person_card(c6, doc4);
+    j2 := public.agent_double_get('person', c5, c6);
+    perform public.agent_person_tag(c6, 'RB just now'); j := public.agent_person_double_join(c5, c6, j2->>'seen');
+    out := out || 'doubles, ' || src || ': a tag added since he looked is seen, and nothing is joined: ' || coalesce(j->>'state' = 'changed' and (select archived_at is null from public.crm_contacts where id = c6), false) || '; ';
+    j := public.agent_person_double_join(c5, c6, public.agent_double_get('person', c5, c6)->>'seen');
+    out := out || 'doubles, ' || src || ': joined with every tag: ' || coalesce(j->>'state' = 'joined' and (select archived_at is not null from public.crm_contacts where id = c6) and (select string_agg(t->>'name', ', ' order by t->>'name') = 'RB club, RB just now, RB twice' from jsonb_array_elements(public.person_tags_json(c5)) t), false) || '; ';
+    out := out || 'doubles, ' || src || ': the later date whichever had it, none ended, none left behind, and owning as 097 has it: ' || coalesce((select string_agg(x0.role || ' ' || x0.started_on || ' ' || x0.is_current || ' ' || coalesce(x0.ended_on::text, '-'), ', ' order by x0.role)
+        = 'enquirer 2026-12-18 true -, open_home_attendee 2026-12-20 true -, viewing 2026-12-19 true -' from public.crm_property_links x0 where x0.contact_id = c5 and x0.property_id = pr2)
+      and (select string_agg(x0.role || ' ' || x0.started_on || ' ' || x0.is_current || ' ' || coalesce(x0.ended_on::text, '-'), ', ' order by x0.role) = 'owner 2026-06-01 true -, viewing 2026-12-08 true -' from public.crm_property_links x0 where x0.contact_id = c5 and x0.property_id = pl)
+      and jsonb_array_length(public.person_interests_json(c5)) = 4 and jsonb_array_length(public.person_interests_json(c6)) = 0, false) || '; ';
+    out := out || 'doubles, ' || src || ': the picture picked for the other one comes with its photo: ' || coalesce(public.person_card_doc(c5) = doc4, false) || '; ';
+  end loop;
+  -- two files for one home: someone interested in both, the same how
+  insert into public.properties (address) values ('9021 Rbtile Street, Rbvale') returning id into pr1; insert into public.properties (address) values ('9021 Rbtile St, Rbvale') returning id into old_;
+  insert into public.crm_property_links (contact_id, property_id, role, is_current, started_on, ended_on, source) values (c5, pr1, 'enquirer', true, '2026-12-01', null, 'tim'), (c5, old_, 'enquirer', true, '2026-12-15', null, 'tim'), (c5, pr1, 'viewing', true, '2026-12-20', null, 'tim'), (c5, old_, 'viewing', true, '2026-12-02', null, 'tim'),
+    (c5, pr1, 'open_home_attendee', false, '2026-11-01', '2026-11-02', 'tim'), (c5, old_, 'open_home_attendee', true, '2026-10-01', null, 'tim'), (c1, old_, 'enquirer', true, '2026-12-05', null, 'tim'), (c1, pr1, 'owner', false, '2020-01-01', '2024-01-01', 'tim'), (c1, old_, 'owner', true, '2021-01-01', null, 'tim');
+  j := public.agent_home_double_join(pr1, old_, public.agent_double_get('home', pr1, old_)->>'seen');
+  out := out || 'doubles, two files for one home: each interest once, the later date, someone only on the other one too, and an owner that had ended stays ended: ' || coalesce(j->>'state' = 'joined' and (select string_agg(x0.role || ' ' || x0.started_on || ' ' || x0.is_current || ' ' || coalesce(x0.ended_on::text, '-'), ', ' order by x0.role)
+      = 'enquirer 2026-12-15 true -, open_home_attendee 2026-10-01 true -, viewing 2026-12-20 true -' from public.crm_property_links x0 where x0.contact_id = c5 and x0.property_id = pr1)
+    and (select string_agg(x0.role || ' ' || x0.is_current, ', ' order by x0.role) = 'enquirer true, owner false' from public.crm_property_links x0 where x0.contact_id = c1 and x0.property_id = pr1) and not exists (select 1 from public.crm_property_links where property_id = old_ and is_current), false) || '; ';
+  -- two goals: the source it had none of, what tipped him off on either, once each; where both say how, the kept one's stays and the other is in the notes
+  insert into public.leads (kind, place, contact_id, property_id, signs) values ('seller', '9021 Rbtile Street, Rbvale', c5, pr1, array['garden', 'vacant']) returning id into l1; insert into public.leads (kind, place, contact_id, property_id, source, signs) values ('seller', '9021 Rbtile Street, Rbvale', c5, pr1, 'letter', array['skip', 'vacant']) returning id into l2;
+  j := public.agent_goal_double_join(l1, l2, public.agent_double_get('goal', l1, l2)->>'seen');
+  out := out || 'doubles, two goals: the source and the signs come across, in the list''s order: ' || coalesce(j->>'state' = 'joined' and (select source = 'letter' and signs = array['vacant', 'skip', 'garden'] and notes = '' from public.leads where id = l1) and (select source = 'letter' and signs = array['skip', 'vacant'] and closed_reason = 'joined' from public.leads where id = l2), false) || '; ';
+  insert into public.leads (kind, place, contact_id, property_id, source) values ('seller', '9021 Rbtile Street, Rbvale', c5, pr1, 'referral') returning id into l2; j := public.agent_goal_double_join(l1, l2, public.agent_double_get('goal', l1, l2)->>'seen');
+  out := out || 'doubles, two goals: two sources, the kept one''s stays and the other goes in the notes: ' || coalesce(j->>'state' = 'joined' and (select source = 'letter' and notes like 'From the goal joined on %, source: Referral.' from public.leads where id = l1), false) || '; ';
+  insert into public.leads (kind, place, contact_id, came_from) values ('buyer', 'RB reader', c5, 'Dunedin sales report, online') returning id into l1; insert into public.leads (kind, place, contact_id, source) values ('buyer', 'RB reader', c5, 'open_home') returning id into l2;
+  j := public.agent_goal_double_join(l1, l2, public.agent_double_get('goal', l1, l2)->>'seen');
+  out := out || 'doubles, two goals: a sales report lead goes on reading as one: ' || coalesce(j->>'state' = 'joined' and public.agent_lead_get(l1)->>'source' = 'sales_report' and (select source is null and notes like '%source: Open home.' from public.leads where id = l1), false) || '; ';
 
   -- ── How you met: the wider list on the person page ──
   perform public.agent_contact_save(c3, '{"how_met":{"how":"community_group","note":"RB hall"}}');

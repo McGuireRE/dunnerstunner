@@ -116,8 +116,9 @@
     ['community_group', /church|\bclub\b|rotary|\bgym\b|choir|community|school|kindy|\bgroup\b|\bteam\b|sports?/], ['event', /event|expo|\bfair\b|market day|seminar|auction|function|party|bbq/],
     ['relationship', /friend|family|past client|previous client|former client|old client|\bknow\b|colleague|neighbour|relation/], ['spotted', /spotted|drove|driv(e|ing)|walk|\bsaw\b|noticed|\bsign\b|passing|vacant|skip/]];
   const suggest = note => { const t = String(note || '').toLowerCase(); const h = HINTS.find(x => x[1].test(t)); return h ? h[0] : ''; };
-  // the leads still to be given a source: a note, no source, and not one the sales report made (those say so already)
-  const toSuggest = leads => leads.filter(l => !sourceOf(l) && String(l.came_from || '').trim());
+  // the leads still to be given a source: a note, no source, not one the sales report made (those say so already), and not one joined to
+  // another goal (097), which took its note
+  const toSuggest = leads => leads.filter(l => !sourceOf(l) && l.closed_reason !== 'joined' && String(l.came_from || '').trim());
 
   // a tag as the database keeps it, and as it compares two (crm_tag_clean and crm_tag_fold in 081): nothing unseen, accents one way, any space
   // is one space; then in lower case

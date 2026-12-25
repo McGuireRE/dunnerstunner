@@ -26,7 +26,7 @@ FUNCTIONS (security definer unless marked)
 agent_end_agency(a uuid, reason text) · agent_issue_variation(v, p_mode, p_image_path, p_snapshot, p_user_agent) · agent_new_variation(a) → uuid
 agent_process_cancellation(rid, p_outcome, p_notes) · agent_send_to_lawyer(a, l_name, l_firm, l_email) → uuid · agent_set_legal(a, choice)
 agent_sign_in_person(a, pid, p_image_path, p_snapshot, p_user_agent) → jsonb · agent_sign_variation_in_person(v, pid, ...) → jsonb · agent_withdraw_variation(v)
-claim_my_agreements() → setof uuid · cooling_off_deadline(copy_given, unsolicited) [invoker] · is_agent() · is_party(a) · is_working_day(d) [invoker]
+claim_my_agreements() → setof uuid (092: never a draft) · cooling_off_deadline(copy_given, unsolicited) [invoker] · is_agent() · is_party(a) · is_working_day(d) [invoker]
 log_event(a, actor, kind, detail) · make_prior_notices(a) [internal] · on_agreement_signed() [trigger] · require_open(a)
 pl_accept(p) → uuid · pl_mine(p) [internal] · pl_question(p, q) · pl_save(p, patch) · pl_signing_ready(p) → boolean · pl_submit(p, patch)
 variation_after_sign(v) [internal] · vendor_forward_to_lawyer(a, l_name, l_firm, l_email) · vendor_request_cancellation(a, p_reasons, p_phone, p_acks, p_user_agent)
@@ -586,7 +586,7 @@ Builds on 033 (live). Additive, plus `agent_appraisal_create` replaced with the 
 one `for all` policy each, `to authenticated`, `is_agent()` both ways; nothing for anon (revoked) or vendors; truncate, trigger and
 references revoked from authenticated.
 - `appraisal_comps`: appraisal_id (cascade), position, shown, status sold|listed|context, address (3 to 300), suburb, price, sold_on,
-  listed_on, method, days_to_sell, days_on_market (065, 0 to 3650, a home for sale only), bedrooms, bathrooms (one decimal), living_areas (042, 0 to 9), floor_m2, land_m2, cv, agency, sold_by_tim, ad_text (quoted listing
+  listed_on, method, days_to_sell, days_on_market (065, 0 to 3650, a home for sale only), bedrooms, bathrooms (one decimal), living_areas (042, 0 to 9), floor_m2, land_m2, cv, agency, sold_by_tim, ad_hidden (091), ad_text (quoted listing
   words, up to 8,000), compare_text and compare_ticked (only ticked wording reaches a vendor), compare_step (066, -3 to 3 or empty: where
   the vendors' home sits against this one; sealed only with ticked wording), compare_lifted and compare_held (066, text[] of tapped chip
   labels, at most 24 each; Tim only, never sealed or drawn), private_note (Tim only, never drawn),
@@ -596,7 +596,7 @@ references revoked from authenticated.
   and method (ad_text is a quote: stored as given, shown only if it passes the guard).
 - `appraisal_media`: appraisal_id (cascade), comp_id (cascade), path (unique, under appraisals/<appraisal>/comps/), file_name, mime_type
   and size_bytes (read from storage by the guard, never from the page), width, height, position, cover (the print photo), source
-  upload|folder|url, source_url. `guard_appraisal_media`: not on a sent appraisal; the comparable belongs to the appraisal; the file is in
+  upload|folder|url (and library, 080), source_url, thumb_path (080). `guard_appraisal_media`: not on a sent appraisal; the comparable belongs to the appraisal; the file is in
   storage already and is a JPEG, PNG or WebP; path, type, size and source never change.
 - `suburb_groups` (Tim's never-mix list): name, kind never_mix, suburbs text[] (1 to 40), note.
 - `market_months` (shared store): area, month (first of the month), median, lower_quartile, upper_quartile, sales, days_to_sell, bands
@@ -1824,6 +1824,25 @@ Tests: tests/text-signup-rollback.js/.sql (the live practice run reads tests/tex
 `--all-of-077`, `--since-068` and `--since-069` run the older jobs' own tests with 078 on top, local only), tests/text-signup-race.js,
 tests/text-signup.test.js, text-signup-fn.test.js.
 
+## 085_buyer_development.sql (Buyer development, first pass, 24 December 2026; 085 is a holding number; written and tested on the local stand-in to 075 only, NOT applied)
+Who is likely to buy a home and how they'd use it, entered once and read by the appraisal, the advertisement draft and the agency agreement.
+- `buyer_plans` (one row per property): `summary`, `headline`, `ad_line`, `vision`, `agreed_at`/`agreed_by` ("Agreed together", never a
+  signature), the campaign lists `shots`, `tips`, `targets`, `spaces` (what Tim added to the home's rooms), `private_note`, `version`, `last_save`.
+- `buyer_profiles` (one row per buyer): `kind` mirror (the person the seller had in mind; one per home), ai or tim; `name`, `who`, `why`,
+  `uses` ([{space, use}]), `chosen`, `position`, `premium` and `premium_why`, `note` (private), `removed_at`. The mirror holds no copy of the
+  seller's words.
+- The seller's words: question `wd_in_mind` (group `story`) in `qa_answers`, filed with the latest first visit (and its person) as the story
+  answers are, or source `tim` with the person or the property as its ref when there is none. One answer for each person, changed where it is.
+- Tim only: `agent_buyers_get(property)`, `agent_buyers_save(property, version, save, plan, buyers)` (a stale version saves nothing and answers
+  `{ok: false, stale: true}` with what is on record; the same `save` id twice counts once; `agreed` holds the very line that was agreed, so
+  another line clears the tick), `agent_buyers_words(property, person, words, was)` (words another device changed since are not written over). RLS: is_agent() reads; nobody writes the tables directly.
+- No `property_events` row for the agreement: `property_remove_block` keeps a file with any recorded history.
+- `appraisal_section_clean` (050) replaced word for word but for its `buyers` line: `people` ([{name, who, uses}]), `summary` and `vision` may
+  now be sealed. A section without them comes out as before.
+- An agreement's Schedule 8 is `agreements.config.mdev` ({buyers: [{name, who, uses}], summary, vision, agreed_at}), a copy made by the
+  page when Tim ticks it. No column, function or guard changed: it is part of `config`, so it is in the signing snapshot and locked with it.
+Tests: tests/buyer-development-rollback.js/.sql (practice run: tests/buyer-development-practice.sql), tests/buyer-development*.test.js.
+
 ## 079_address_questions.sql (The address questions for text sign-ups; 25 December 2026; applied to live 25 December 2026, 8:19am NZDT, version 20261224191925)
 From onboarding/ADDRESS-QUESTIONS-PLAN.md. Someone behind 078's wall is asked, before the email, whether they own a home. Additive.
 - `report_signups.own_home`: empty until answered, then `in <suburb>` (the one they were asked about, by the Sales library's own name; `in Dunedin`
@@ -1853,10 +1872,13 @@ The job is in the private repository McGuireRE/dunnerstunner-copy; this is the p
 - Cron `portal-copy-watch` (:07 and :37) calls `portal-copy` only when an email is due; its secret is `app_secrets.portal_copy_cron`.
 Tests: tests/portal-copy-rollback.js/.sql (builds portal-copy-practice.sql), tests/portal-copy-fn.test.js, tests/portal-copy.test.js.
 
-## 081_leads_cards.sql (Leads and People as picture tiles, part A1, 25 December 2026; written and tested on the local stand-in to 079 with 083 only, NOT applied)
-GOES ON AFTER 083, though its number sorts before it (both numbers are settled at go-live): its `agent_person_link_resolve` is 083's text (body md5
-`501e2fee05ad478c982b1d7bc99fd665`) with two lines marked 081, and it stops by itself, in words, when 083 is not there or that function has
-changed since. 083 replaces no other function of 081's. Tim approved the storyboard 22 December 2026. 079 (live) is another thread's; 081 neither needs it nor touches its functions. Refuses to run if
+## 081_leads_cards.sql (Leads and People as picture tiles, part A1, 25 December 2026; written and tested on a local stand-in with every job that goes live before it, NOT applied)
+GOES ON AFTER 083 AND 097, though its number sorts before theirs. The go-live order is 085, 086, 089, 091, 092, 083, 095, 096, 097, 082 (photos), then
+081 (numbers are settled at go-live). Its `agent_person_link_resolve` is 083's text (body md5 `501e2fee05ad478c982b1d7bc99fd665`) with two lines
+marked 081, and its three joins of doubles are 097's (`agent_person_double_join` `06f44a8468555540368ac159210fdee7`, `agent_home_double_join`
+`dc94219d4841d5512f27982ec17e6874`, `agent_goal_double_join` `7b5664891f554a8f5b9885aadea9adb4`) with two lines each. It stops by itself, in words,
+when 083 or 097 is not there or one of the four has changed since. None of those jobs replaces another function of 081's. Tim approved the
+storyboard 22 December 2026. Refuses to run if
 anyone's `how_met` is `letter`.
 - `crm_sources()` is the one source list (spotted, letter, door_knocking, event, community_group, referral, relationship, online,
   sales_report, phone, open_home, other): `leads.source` and `crm_contacts.how_met` both check against it. Words: `contact_how_word`
@@ -1893,16 +1915,79 @@ anyone's `how_met` is `letter`.
   Anything new the join writes must be taken in (2) too. With 081 on, some of what 083's section lists as left is closed: a save that has written
   a question naming the newer record is waited for, a file save of both people can't deadlock with a join, and answers to Questions before
   we meet sent during a join wait for it. 083's undo steps are for before 081 goes on: after it they would take 081's two lines out of the
-  join as well. `lead_person_join` is unchanged from 063. Photos are moved only by
-  `lead_person_join`: on the other kinds they stay with the archived record, as before 081, so the kept person's picture is left alone there.
+  join as well (097's undo can go on after 081: tried, and 081's join is left as it is). `lead_person_join` is 097's, not touched by 081; its last part,
+  `person_join_rest`, now moves area reports, so (2) takes those too. Photos are moved only by
+  `lead_person_join` and the check for doubles: on the other kinds of question they stay with the archived record, as before 081, so the kept person's picture is left alone there.
+  A save that waited for a join: most land on the person kept. Some are refused: one made on the newer record's own page (a tag, an interest, a
+  number) says "Person not found", as that record is archived. One matched only by a name, or saved against the newer record while the join
+  runs, can still land on the archived one, as on live today.
+- The check for doubles (097), the second road to a join. `agent_person_double_join` calls `person_join_carry` too: an interest in a home both have, the
+  same how, keeps the later date (097 alone kept the earlier), and the picked picture comes across even when no question links the two.
+  Tags came across already. `agent_home_double_join`: someone interested in both homes the same way has one interest on the home kept, with the
+  later date. `agent_goal_double_join`: the kept goal's empty source is filled, the signs of both are kept once each, and a source that differs goes in its
+  notes as "source: ...", beside the other goal's note. Not said on the page that compares the two: tags, picked picture, source and signs (`double_plan` is
+  097's, unchanged). Removing a file (096) deletes no row 081 adds: an interest in a removed home is hidden until the home is put back.
 - `crm_contacts.card_doc_id`: the picture picked for them (`agent_person_card`), read through `person_card_doc` only while it is still a
   picture filed with them.
 - `agent_leads()` also gives source, signs, last_touch, tasks_open, tasks_overdue, task_ids, task_late_ids, tags, interests,
   person_card_doc_id and `find` (lower-case search text; numbers as digits only). `agent_people_cards()`: everyone not archived and not only
   on removed files, leads included. `agent_people()` is as it was.
 - `crm_contact_changes.what` gains tag_add, tag_remove, interest_add, interest_remove, picture, each with Undo.
-Tests: tests/leads-cards-rollback.js/.sql (the live practice run reads tests/leads-cards-practice.sql, built from it), tests/leads-cards-race.js,
-tests/leads-cards-same-person.js (083's own tests again with 081 on top, and what may differ).
+Tests: tests/leads-cards-build.sh makes the local copies (every job before 081, in go-live order). tests/leads-cards-rollback.js/.sql (the live
+practice run reads tests/leads-cards-practice.sql, built from it), tests/leads-cards-race.js (both roads to a join),
+tests/leads-cards-same-person.js (083's own tests again with 095 to 097, 082 and 081 on top, and what may differ).
+
+## 082 Photos on the appraisal (the photos bundle, December 2026; tested on a local PostgreSQL stand-in, NOT yet on the live project. The migration goes in before the page that uses it)
+One migration for the bundle, in sections; each part adds its own here. It gives up after 5 seconds if it can't have its locks (`lock_timeout`).
+Undoing any of it starts with the old page; the wider `source` check stays for good, as sent photos may say `library`.
+- Section 1, previews. `appraisal_media.thumb_path` (null allowed, up to 500): the photo's small copy (400 px, JPEG), always
+  `<the photo's path without its ending>.thumb.jpg`. Null: the tile shows the photo itself. Only Tim's own tiles read it: the appraisal, print
+  and `appraisal_snapshot_build` read `path`, so a preview is never sealed and no vendor can be given a link to one.
+- `appraisal_media.source` gains `library`: brought from the Sales library, or from another appraisal through the For-sale list. `upload` and
+  `folder` are Tim's own, `url` a listing page's. `library` photos are never to be read by AI.
+- `guard_appraisal_media` (from live's own body; every refusal kept, a sent appraisal first): also refuses a preview anywhere but beside its
+  photo, not in storage or not a JPEG; a preview changed once filed; a preview filed as a photo; and any change of `source` except `upload` or
+  `folder` to `library`, on an unsent appraisal.
+- Once, in the migration: photos on drafts that certainly came from the library are marked (by the library's own file name on that sale, or the same
+  file filed earlier on another appraisal for that home on the For-sale list). Sent rows are never written to.
+- Whatever removes a photo's file removes `<photo>.thumb.jpg` with it (`cmpFiles` in app.js), whether or not a preview was ever filed.
+- Section 2, one uploader. `agent_appraisal_photo_add(p_appraisal, p_comp, p_item)` (Tim only, `authenticated`): files one comparable's photo sent
+  from the phone's queue (the property file's, `mre-repo` in the browser), once. `p_item`: key, path, thumb_path, name, mime_type, size_bytes,
+  width, height, source (upload|folder|library). The path is `appraisals/<appraisal>/comps/<comparable>/<key>.(jpg|png|webp)`, so the same key
+  again finds the row and adds nothing (also once sent: it only says it is there). It goes last on its comparable. A library photo already
+  there under the same file name is answered with that one. Refuses a sent appraisal, another appraisal's comparable, a file not in storage or
+  not the size and type the phone sent; `guard_appraisal_media` checks the row as for any insert. Answers `{ id, path, existing }`.
+- One shrinker (`rqImage`, with `rqDraw` and `rqFrame`) and one uploader (`rqUpload`) in app.js for every picture or video Tim adds. A
+  comparable's photos wait on the phone with no signal; videos are sent straight away.
+- Section 3, one order per home. `property_documents.position` (empty, or 1 and up): a home's photo's place, removed photos among them so a restored one
+  goes back to its place. Empty: never moved, and it follows the moved ones in the order taken (`taken_at`, else `created_at`). The page's
+  `homePhotoSort` is the same rule. Set only by `agent_photo_order_save`: `guard_property_document` (from 097's body, three lines added, so 097 goes first; photos a join of two files moves keep their own order, after the kept home's: `home_photo_join_place` numbers the kept home's from 1 and gives the ones that come 1,000,001 on, until the home is next put in order; a home never ordered starts from its latest draft's own choice, else its newest sent one's, never a removed one's, `home_photo_list`; where neither is ordered nothing is given a place)
+  refuses it from anything else, on a person's file, on anything but a Photo and on a signed record. A move alone writes no
+  `property_document_events` row and leaves `updated_at`.
+- `agent_photo_order_save(p_property, p_ids)` (Tim only): the photos sent, in that order, then any the page didn't know of in the order they are in now;
+  an id that isn't a live photo of the home is passed over. In the same step the chosen photos on the home's unsent appraisals (`setup.home.photos`
+  and the mockup section's `photos`) take the order with exactly the same members. Never a sent one. A draft whose wording no longer passes
+  the wording check keeps its list until it is next saved. Answers `{ ids, appraisals, not_followed }`.
+- Trigger `appraisal_views_photo_order` (before insert, or update of `setup` or `sections`; `appraisal_photo_order()`): whatever saves an unsent appraisal
+  keeps those lists in the home's order, so a screen left open can't put an older one back. A home with no order set leaves lists as they are.
+- `agent_photos_do(p_property, p_ids, p_do, p_room)` (Tim only; `room`, `share`, `remove`, `restore`): several photos through `agent_repo_set`,
+  `agent_repo_share` and `agent_repo_archive`, all of them or none. Answers `{ n, were_shared }`. Each photo gets its own event row; nothing is emailed.
+- `agent_appraisal_photo_order(p_appraisal, p_comp, p_ids)` (every place, and the old `cover` mark cleared) and `agent_appraisal_photos_remove(p_appraisal,
+  p_comp, p_ids)` (answers `{ n, paths }`; the page removes the files): one step each, Tim only, drafts only.
+- `vendor_repo_list`: photos in the home's order, everything else newest first as before; the same columns and the same rows.
+- Internal (no one may call them): `home_photo_order`, `home_photos_sorted`, `appraisal_photos_sorted`.
+- Once, in the migration: each home's order is taken from its unsent appraisal saved last that has photos chosen, else its newest sent one (only read).
+- Locks, always in this order: the home's row, its unsent appraisals, its photos.
+- Section 4, the sales report's link picture. `site_profile.site_photos` (jsonb list, `[]` by default, 60 at most, newest first): Tim's small library of
+  Dunedin photos. Each entry: `key`, `credit`, `name`, `width`, `height`, `added_at`, `used_at` (on the one the saved picture was made from).
+  `site_profile_public` does not give it out. Written only by `agent_site_photo(p_op, p_item)` (Tim only, `authenticated`): `add` (once per key,
+  both files in storage and JPEG, a credit of 1 to 60 letters), `credit`, `remove`, `used` (no key: the original was put back). It answers with the list.
+  The photos: private bucket `header-library`, `photos/<key>.jpg` and `photos/<key>.thumb.jpg` (policy `header_library_agent_add_photo`).
+  The finished 1200 x 630 JPEG: public bucket `site-public`, the one name `share/sales-report.jpg` (policies `site_public_share_add`,
+  `site_public_share_update`, `site_public_share_read`), replaced where it stands, `max-age=60`. The report's page names it only when
+  `SHARE_PICTURE` in build.py is 1 or more; at 0 it names its own `sales-report/share.jpg`.
+Tests: tests/photos-rollback.js/.sql (built into tests/photos-practice.sql, the practice run) on tests/photos-standin.sql; tests/photos-race.js (two
+connections at once, on a local copy); tests/photos-previews.test.js, tests/photos-uploader.test.js, tests/photos-order.test.js, tests/photos-select.test.js, tests/photos-review.test.js (tests/photos-kit.js), tests/share-picture.test.js; tests/share-picture-check.js says whether the public picture is really there.
 
 ## 083_same_person_no.sql ("Same person" never loses a no; 25 December 2026; written and tested on the local stand-in only, NOT applied; number provisional)
 The fault: `agent_person_link_resolve` archived the newer record with its no to emails still on it, and the record Tim already had could go on
@@ -1927,7 +2012,7 @@ saying Yes. No table, trigger or policy changes, and nothing stored changes when
   and nothing kept. The records are taken before the newer one's answer is read, so a No being saved at that moment is waited for. The questions
   come after everything in the function that can wait, so holding them can't make a deadlock.
   Left: a question written by a save that is still running when a join ends can name the archived record. A file save of both people at the same
-  moment as a join, or "I've connected" on the newer one's lead, can still deadlock, as before 083. A split question is deleted, as before 083, when
+  moment as a join can still deadlock, as before 083 (081 closes that). A split question is deleted, as before 083, when
   both people are on one goal and the kept one was added to it (`lead_person_join`). A join that waits holds up other joins, never anything else. And a chain is only followed through
   a record the join archives: when the middle one stays, a later no reaches that one, not the first. A question keeps its old sentence, which can
   name the archived record by name.
@@ -1942,6 +2027,47 @@ saying Yes. No table, trigger or policy changes, and nothing stored changes when
 Tests: tests/same-person-no-rollback.js/.sql (`--without-083` runs the same checks on the function as it was; the practice run reads
 tests/same-person-no-practice.sql, built from it), tests/same-person-no-race.js, tests/same-person-no.test.js.
 
+## 086_area_reports.sql (Area reports, made from a lead, a person or a property, 25 December 2026; written and tested on the local stand-in to 079 only, NOT applied; the number is settled at go-live)
+
+Brief: AREA-REPORTS-PLAN.md. Additive: three tables, two columns, new functions. No existing function, trigger, policy or stored row
+changes. Needs 068, 070 and 077 (all live). Nothing here sends anything.
+
+- `area_reports`: one row a report. `kind` seller | buyer, `contact_id`, `lead_id`, `property_id` (each optional, at least one to make it),
+  `for_name`, `subject` (address, bedrooms, floor_m2, land_m2), `typed` (the facts Tim typed here that aren't on the property yet), `gave` (the ones this report put there), `own_listing`
+  (null until he answers; a seller's is false), `suburbs` (the main one first, at most 16), `choose_by`
+  price | floor, `price_low`/`price_high` (Tim types them, never suggested), `floor_tol` 10 | 20 | 30 | 40, `left_out` (sale ids with no photo
+  tile), `clip_id`, `review_id`, `status` draft | ready | sent | off, `slug`, `token_hash`, `sent_at`, `sent_how`, `sent_touch`, `sent_prev`,
+  `changed_at`. A check refuses a price range on a row with `own_listing`.
+- `area_report_copies`: one sealed copy a "Make the report" or "Update it": `version`, `content` (exactly what the page is given), `media` (the
+  clip's path), `photos` ({row: [paths]}), `sale_ids`, `sha256` of the content. `no_change()` trigger: never changed, never deleted.
+- `area_report_visits`: one row a visit (070's rule: opens within an hour of the last recorded one are one), `told_at`, `tell_error`.
+- `leads.prospective_seller_at`: the first send still standing of the lead's seller reports (`area_report_mark`). `site_profile.booking_url`:
+  Tim's booking link (https only, '' for none), put on sellers' reports made from then on, never on a buyer's.
+- RLS on all three tables: agents read, nobody writes; the service role has no table rights either, only the three door functions.
+- The link: https://portal.dunnerstunner.co.nz/area/<words>-<code>. `area_report_code(id)`: 14 letters and numbers of an hmac of the row's id with
+  `offer_settings.net_salt`; only its hash is kept. Changing `net_salt` would stop every area link (as it does the sales report's).
+- `area_report_sales` reads sales only through `sales_library_read('prospects', ...)`; `area_report_lines` says which are ticked, sections and
+  acreage labelled; `area_report_units` groups suburbs by `report_groups`; medians need three homes on residential sections.
+- `area_report_build` is the only maker of a copy and names every field it takes. The preview, a copy and the screens all read a report through
+  `area_report_settled` (a home found among his listings is one; his own listing is by floor area with no range), so a preview is exactly
+  what is sealed. `area_report_own` finds a listing by the property or its whole address, `area_report_like` names one with the same number
+  and street only, `area_report_ask` says the question is still open (the build refuses then).
+- For Tim (is_agent): `agent_area_report_new(p)`, `_get(id)`, `_save(id, p)`, `_preview(id)`, `_copy(id, version)`, `_make(id)`,
+  `_sent(id, how, on)`, `_link(id, on)`, `_discard(id)` (drafts only), `agent_area_reports(contact, lead, property)`, `agent_area_suburbs()`,
+  `agent_area_booking_save(url)`. `_make` puts the facts in `typed` that the
+  profile still lacks on it by `agent_profile_set`, once; `_save` never writes to the property.
+- `agent_area_report_sent` writes a `crm_communications` row (`source` 'area_report') with its link to the person, place and lead, moves the
+  person's `last_contacted_at`, and marks a seller's lead. With `on` false it takes back all three (the last contact only if nothing came after;
+  else its `sent_prev` goes to the later standing report of the same person that pointed at it). People are followed by `person_kept` (063).
+- The door's (service role only): `area_report_public_open(code, net)` (records the visit, answers the newest copy and its version, or `{ok: false}`),
+  `area_report_public_photos(code, net, version, tiles)` (that copy of that report only; no such version: closed), `area_report_public_told(visit, error)`. Limits: 068's `report_hit`, kinds report_view,
+  report_bad and report_photos, counted together with the sales report's.
+- LOCK ORDER: the report's row, then lead, person, the later report an undo changes, and place (for update when `_make` has a fact to put on
+  it), together with nowait (`area_report_take`: 8 tries, then "Busy, try again"). `_new` takes `area_report_new:<record it starts from>` before
+  anything else; a visit's advisory lock (`area_report_visit:<id>`) is taken alone.
+Tests: tests/area-reports-rollback.js/.sql (the live practice run reads tests/area-reports-practice.sql, built from it: rebuild after any change to
+086), tests/area-reports-race.js, tests/area-reports.test.js, area-report-page.test.js, area-report-fn.test.js.
+
 ## 090_sale_wording.sql (Honest wording for sale texts; applied 25 December 2026 as 20261224235918, from commit 6a06e0f)
 From onboarding/SALE-WORDING-PLAN.md. A sale is known once it is published, not the moment it sells, so no text or page says otherwise. Two
 functions, each word for word from 078 but for the lines marked `-- 090`; no table, column, trigger, policy or grant.
@@ -1953,3 +2079,133 @@ functions, each word for word from 078 but for the lines marked `-- 090`; no tab
 Undo: the pages back first, then the two functions again from 078_text_signup.sql.
 Tests: tests/sale-wording-rollback.js/.sql (the live practice run reads tests/sale-wording-practice.sql, built from it; `--all-of-071`, `--all-of-077`,
 `--all-of-078` and `--all-of-079` run the older jobs' own tests with 090 on top, local only), tests/text-signup.test.js, sales-report.test.js.
+
+## 090_pale_dots.sql (Pale dots for every suburb sale on the price evidence graph, look 13, December 2026; the number is PROVISIONAL; written and tested on the local stand-in chain to 074 only, NOT applied)
+- `appraisal_snapshot_build` (066's text, body md5 43372a2ceff559e1019a6612ae256cd0) replaced: seals look 13, nothing else. No table, column
+  or row changes: the dots are the `suburbSales` rows every copy already holds (`appraisal_suburb_sales`, 039 and 040).
+- From look 13 the page draws every other home sold in the suburb in the past year as a small pale dot (a comparable's own sale once, as its
+  number), and keeps a numbered dot within 37 days of its true date. A copy sealed at look 12 or below draws exactly as before
+  (tests/files/appraisal-core-9f596e8.js and market-core-9f596e8.js).
+Tests: tests/pale-dots-rollback.js/.sql (the live practice run reads tests/pale-dots-practice.sql, built from it), tests/appraisal-pale-dots-core.test.js,
+tests/appraisal-pale-dots.test.js (the mock seals look 13).
+
+## 091_comparable_adverts.sql (How a comparable was advertised, 24 December 2026; written and tested on the local stand-in only, NOT applied; needs 089 first)
+- `market_sales.ad_text` (at most 8,000, '' when none): filed by `sales_file` like the other fields (`field_sources.ad_text`; a batch without it
+  changes nothing; an older gathering never wins). Read it with `sale_advert(id)` (internal): Tim's correction first. A correction is about
+  the sale (`sale_corrections`, both checks widened; `agent_sale_correct` takes `ad_text`). `sales_library_read` is unchanged and does not return it;
+  `agent_sale_get` adds `ad_text` and `raw.ad_text`.
+- `agent_sales_import`: an entry holding an advert and otherwise only what names the sale (`sales_advert_only`; a key that is null, empty text or an
+  empty list doesn't count), or any entry of a batch with
+  `adverts_only: true`, goes through `sales_file_advert`: matched by listing number (062's same-sale rule), else exactly address key, date and
+  price as REINZ gave them, one sale only. A number on one sale with exactly another's address, date and price is unmatched and touches neither (an
+  earlier sale of the same home apart). Never adds a sale, touches nothing else. Its answer adds `adverts` (how many were put on) and `unmatched` (their
+  places in the batch, with the reason in `skipped`).
+- `appraisal_comps.ad_hidden` (default false): Tim's tick. `appraisal_snapshot_build` (089's text) never seals a hidden advert and does not
+  list it as left out; `agent_appraisal_new_version` (067's text) copies the tick. `agent_comp_from_sale` copies the sale's advert once.
+- `dwellhub_link.send_adverts` (default false), set by `agent_dwellhub_adverts(on)` (Tim), given by `agent_dwellhub_status`. On: `dwellhub_current` adds
+  `advert` to a sale that has one. Off: what is sent, and each fingerprint, is exactly as before.
+Tests: tests/comparable-adverts-rollback.js/.sql (the live practice run reads tests/comparable-adverts-practice.sql, built from it),
+tests/comparable-adverts.test.js.
+- The monthly Dunedin figures (Part 4 of the appraisals bundle) needed no database change: the run files them through `agent_market_import` (054), which
+  already lets a newer gathering replace a month and never an older one. Home's Needs you reads `market_months`. Test: tests/market-behind.test.js.
+
+## 092_appraisal_sharing.sql (Share, update and withdraw a sent appraisal, 24 December 2026; written and tested on the local stand-in only, NOT applied)
+Plan, and the table of who gets what: onboarding/APPRAISAL-SHARING-PLAN.md. Needs 074 (and goes on after 089 and 091). Additive: three
+tables, new event kinds and one new `person_links` source; no stored appraisal, seal, agreement or signature is changed by it. It does not
+replace `appraisal_snapshot_build`.
+- `named_shares`: one person given one thing to read, by name. `kind` ('appraisal'), `subject_id` (the appraisal's chain), `copies` (the exact
+  sealed copies), who they are, `shared_by_email`/`_name` (the seller whose access it follows), `made_by`, `expires_at` (midnight here after the
+  30th day; moves later only when a newer copy is added to a live share), `stopped_at`/`_by`, `filed_at` (in People). Tim reads; only functions write; never deleted.
+- `appraisal_withdrawals`: `chain_id`, `up_to_version`, `reason`, `message` (what they read), `private_note` (Tim only), `agreements` (taken
+  back), `held` (the figures taken out of Questions before we meet). Never changed or deleted.
+- `appraisal_share_mail`: one email to one person (`share`, `share_note`, `updated`, `change`, `withdrawn`): queued, sending, sent or failed.
+  `body` is what was typed (the note, or the changes asked for), `by_name` who shared it this time.
+- `appraisal_events.kind` adds shared, share_stopped, change_asked, withdrawn; a shared person's opened, change_asked and update_asked rows
+  carry `share_id`, `name`, `as`, `by` in `detail`. `person_links.source` adds named_share.
+- Internal, callable by nobody: `appraisal_owner_ok(snapshot, email)` (037's rule for any email), `appraisal_withdrawn`, `appraisal_signed_ok`
+  (the one exception after a withdrawal: their own signature on this property's agreement whose config.apprUrl is that version's permanent
+  link, made before that version was withdrawn), `appraisal_share_of`, `named_share_opens` (the newest version a person can open now, and until when), `appraisal_reader_ok` (seller, exception or live share: reading only), `share_until`, `share_hold`,
+  `named_share_file`, `named_share_make`. `appraisal_vendor_ok` stays the one gate for everything a seller can do, and is closed by a withdrawal.
+- Sellers and shared persons: `vendor_appraisal_share`, `vendor_appraisal_shares`, `appraisal_share_stop` (Tim too),
+  `vendor_appraisal_change_ask`, `share_mail_mine`. Tim: `agent_appraisal_share`, `agent_appraisal_withdraw`, `agent_named_shares_file`,
+  `agent_appraisal_shares_open` (what each live share opens now), `agent_share_mail_unstick`. The notify function (service role): `share_mail_take`, `share_mail_done`.
+- Replaced, same arguments and grants, lines marked 092: `appraisal_vendor_ok` (037), `agreement_appr_link_ok` (037: never a withdrawn
+  version), `vendor_appraisals_mine` (037), `vendor_appraisal_read` (074: `role`, `earlier`, `shared`, or the withdrawn notice),
+  `appraisal_vendor_can_read` (037), `vendor_appraisal_doc_open` (049), `vendor_doc_opens_mine` and `appraisal_doc_opens_claim` (051),
+  `vendor_appraisal_ask_update` (074), `agent_appraisal_send` (074: `whatChanged`, sealed as `content.whats_changed`; `shares`).
+- Replaced too: `claim_my_agreements` (never claims a draft), `require_open` (now volatile: holds the agreement's row and looks at its status
+  again; everything a seller changes on an agreement starts with it), `vendor_sign` (006), `agent_sign_in_person` (007: refused if it was taken
+  back while waiting) and `vendor_appraisal_proceed` (037: takes `share_hold`, then checks access again). Lock order: `share_hold` of the
+  appraisal, the seller's own hold, then rows; an agreement before its people.
+- Edge functions: notify (`ap_share_mail`, and `ap_event` for the new kinds). repo-link asks `appraisal_vendor_can_read`, so it needs no change.
+Tests: tests/appraisal-sharing-rollback.js/.sql (the live practice run reads tests/appraisal-sharing-practice.sql, built from it),
+tests/appraisal-sharing-chain.sh and -standin.sql (local only), tests/appraisal-sharing-race.js, tests/appraisal-sharing.test.js,
+tests/appraisal-share-notify-fn.test.js.
+
+## 095 Data care, bundle A (a holding number, settled at go-live; NOT applied yet)
+No new table or column. `DATA-CARE-PLAN.md` is the brief, with how to undo it.
+- ONE SPELLING PER SUBURB: `report_suburb` (068) is the only rule ("St Clair", "St. Clair" and "Saint Clair" are all "Saint Clair"). Triggers
+  `market_sales_one_spelling` and `suburb_groups_one_spelling` store it so, whoever writes. Any new function that finds a sale by its
+  suburb compares `lower(report_suburb(...))` on both sides. `ap_suburb_name` is not that rule (it only tidies spaces) and stays as it is:
+  the generated `addr_key` leans on it. "Mount" and "Mt" are not folded, only reported.
+- `agent_sales_suburb_names(p_since)` (is_agent): `{since, lookalikes: [[{name, sales}]], new_names: [{name, sales}]}`, for the update's message.
+- `agent_sales_import`: a sale may carry `sale_id` (which stored sale it is: REINZ may then move its date), `blanks_only` (fill what is empty,
+  change nothing) and `looked` (`bathrooms`, `photos`: REINZ has none, kept in `field_sources.looked`). The batch may carry `dry_run: true`: the same
+  work, undone before it answers. Each outcome has `fields` (`[{field, from, to, corrected}]`) and, when skipped, `why`. A held sale's address
+  and suburb never change here, its id and `created_at` stay when its date moves (so a sale text never counts it as new), and Tim's
+  corrections move with it. Skipped, never filed as new: "That sale isn't stored", "The sale_id isn't a stored sale's id", "That sale is in this
+  batch twice", "Another sale of that home is already held on that date, so nothing was changed on this one", "Two sales of that home are held on
+  the old date, with your corrections on it, so nothing was changed on this one".
+- `agent_sales_gaps(p_limit default 200)` (is_agent): `{left: {sales, bathrooms, photos}, months, sales: [{id, address, suburb, sold_on, price, needs}]}`,
+  newest first: homes with no bathroom count, any sale with no photos, less what was looked at.
+- `agent_sales_run_start`: `from_month` is the earlier of last month and the last month a finished update reached, so failed updates leave no gap.
+- `agent_appraisal_send` refuses an advertisement (the sealed `home` section's `ad`) that holds `{{reach}}`, in the page's own words.
+- `appraisal_media_library_once`: a unique index on (`comp_id`, `file_name`) for a Sales library photo's name (`reinz_<number>_<hex>.jpg`) only. The
+  refusal is code 23505, `duplicate key value violates unique constraint "appraisal_media_library_once"`; the page reads the index's name
+  (`cmpThere`) as "already there".
+Tests: tests/data-care-build.sh (makes the local copy), data-care-rollback.js/.sql (the practice run on live reads data-care-practice.sql, built
+from it: rebuild it after any change to 095), data-care-race.js, data-care-undo.js and data-care-undo-check.js, data-care.test.js.
+
+## 096 Removing a property file that has guff on it (a holding number, settled at go-live; NOT applied yet)
+No new table or column. `DATA-CARE-PLAN.md`, Part 3, is the brief. A removed file is hidden, never wiped (058's `record_shelf`, 30 days).
+- `property_doc_block(document)`: '' when a document or photo is Tim's own and nobody else has seen it, or why it keeps the file. His own:
+  `created_by` is one of `agents` and so is the "added" line of its history. Never shared (now or ever), never exported since, not `generated`,
+  not a formal paper by kind or by name, not used by a form, an offer, a sent appraisal or a listing. If it can't be told, it keeps the file.
+- `property_remove_block(property)` (replaced, from 058): documents ask the function above, and only the kinds of history named in it
+  (`filed_as_different`; `timeline_stage` by an agent with no agreement) are let go. Any other kind, or a new one, keeps the file. Also checked now: a
+  client's timeline comment, a client's answers, and what a client did on an appraisal. Every reason names the thing, with its date. A
+  JOB THAT ADDS A TABLE a client can write to, or a new kind of history that is only Tim's own, adds its line here.
+- `property_goes_with(property)`: `{goes: [{key, n, text, short, names}], touches, goals, reports, seen}`. Touches are never in `goes`. `buyer_plan_there(property)`: a
+  buyer plan (085) with something in it, counted here and held to its home by a join (097). `reports`: its area reports (086) with a link, which stay.
+- `agent_property_removable(property)` (is_agent): `{ok, removed, why}`, and the list when ok.
+- `agent_property_remove(property, seen)` (is_agent): what the page calls. If anything was added or taken away since `seen`, nothing changes and it
+  answers `{state: 'changed', now}`. `agent_property_shelve(property, 'remove')` still works for a page left open and keeps the list as `kept.went`.
+- `pd_agent_not_removed`: a restrictive read policy on `property_documents`, so a removed file's documents and photos are off every page.
+Tests: tests/data-care-build.sh (the local copy, `dj_tpl`), data-care-2-rollback.js 096 (remove-file-rollback.sql; `--applied` for one that has it),
+remove-file-practice.sql (the run for live, built from it: rebuild it after any change to 096), data-care-2-undo.js and data-care-2-undo-check.js,
+remove-file.test.js, removals.test.js.
+
+## 097 The check for doubles (a holding number, settled at go-live; NOT applied yet)
+`DATA-CARE-PLAN.md`, Part 4, is the brief. The same person, home or goal on record twice: found, shown side by side, joined only when Tim says.
+- `doubles_told_apart` (new table: `kind` person, home or goal, `a` < `b`, `told_at`, `told_by`): pairs Tim said to leave as two. Agent read only;
+  written only by `agent_double_tell`. No keys to the three tables, so nothing about removing a record changes.
+- `leads.joined` (new column, jsonb `{to, at, by, moved}`), and `closed_reason` may now be `joined`. A joined goal can't be reopened.
+- `double_known(kind)`: EVERY column that names a person (25 keys), a home (51) or a goal (7), and what a join does with it: `moves`, `stays` or
+  `stops` (that record must be the one kept). A JOB THAT ADDS A KEY to `crm_contacts`, `properties` or `leads` adds its line here:
+  `double_strangers` finds any key not on the list and a record it names can't be the one that goes, so a new table is never lost by a join.
+- `doubles_pairs()`: people with the same number or email, or the same name at the same home; homes at the same address, or the same street and
+  number when one has no suburb (never two filed as different); open goals of one kind for one person at one home, or both looking to buy.
+- `agent_doubles()`: the list and those told apart. `agent_double_get(kind, a, b)`: what is on each, what a join would move, what stays, the emails
+  on the one kept, `stop` when neither may go, and `seen`, a mark of every row a join would touch.
+- `agent_person_double_join`, `agent_home_double_join`, `agent_goal_double_join (keep, go, seen)`: lock both, check the mark again, then join in one
+  go; `{state: joined | changed | gone}`. The person goes to the archive (`custom.joined_to`, 063's words), the home to Removed
+  (`record_shelf.kept.joined_to`, `joined_address`, `joined`), the goal closes. Nothing is wiped and nothing is sent.
+- Signed and sealed records are never written to: an agreement sent or signed, an ID check, a sign-in, an offer or anything a client was sent makes
+  that one the one to keep, and two such records can't be joined.
+- `guard_property_document` and `log_property_document` (from 063): a document may change home only inside a join (`app.home_join`, set only there), its
+  history line says from where to where, and a new one for a joined file is refused in words. `agent_property_shelve` (from 096) won't bring back a
+  joined file; `agent_lead_reopen` (from 061) won't reopen a joined goal; `lead_person_join` (from 063) shares its tail with the new join.
+- Needs 083: `agent_person_double_join` takes its `person-same` lock before any row and calls `person_carry_no` once, so a no to emails follows the
+  one rule, linked or not. A "This name looks like more than one person" question stays open on the person kept, asking about nobody else.
+Tests: data-care-2-rollback.js 097 (doubles-rollback.sql), doubles-practice.sql (the run for live, built from it; needs 096 on first), doubles-race.js,
+data-care-2-undo.js and data-care-2-undo-check.js, doubles.test.js.
