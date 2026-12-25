@@ -1872,7 +1872,7 @@ The job is in the private repository McGuireRE/dunnerstunner-copy; this is the p
 - Cron `portal-copy-watch` (:07 and :37) calls `portal-copy` only when an email is due; its secret is `app_secrets.portal_copy_cron`.
 Tests: tests/portal-copy-rollback.js/.sql (builds portal-copy-practice.sql), tests/portal-copy-fn.test.js, tests/portal-copy.test.js.
 
-## 083_same_person_no.sql ("Same person" never loses a no; 25 December 2026; written and tested on the local stand-in only, NOT applied; number provisional)
+## 083_same_person_no.sql ("Same person" never loses a no; 25 December 2026; APPLIED to live 25 December 2026, 9:27pm NZDT, as 20261225082712)
 The fault: `agent_person_link_resolve` archived the newer record with its no to emails still on it, and the record Tim already had could go on
 saying Yes. No table, trigger or policy changes, and nothing stored changes when it is applied. A join made before it is not looked at again.
 - `person_carry_no(newer, kept)` (internal, nobody may call it): run on every "Same person", whatever the question's source, just before the
