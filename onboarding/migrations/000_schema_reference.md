@@ -2157,6 +2157,8 @@ has changed one of the nine, rebase 101 on the new text and change the md5. It m
   found by the place and by "name not known"), `agent_person_archive` (`met` links don't hold them), `lead_doubts_json` (a lead from a meeting doesn't ask
   about someone archived), `lead_tile_json` (`last_touch` leaves out anything internal: only told about, or seen online), `lead_possible_same` (words for
   someone with no name). Someone he met stays on People when the file at that address is removed.
+  They can then be archived; if the file is brought back later they stay archived (their owner link is there), until he brings them back from the foot of People.
+  On a database with JIT on, `agent_people_cards` slows above about 3,000 people; live has it off (checked 26 December 2026).
 - A Might sell's lead has `source` (099) from how they met. Every tag goes through 099's `agent_person_tag`, so each is in the person's changes, with Undo.
 - LOCK ORDER: `met-key:<key>` first, then as quick capture and 072: people are taken with `contact_take` (nowait, 8 tries, then "Busy, try again").
 Tests: tests/contact-chips-rollback.js/.sql (local), contact-chips-practice.sql (built from them, for the live practice run), contact-chips-race.js

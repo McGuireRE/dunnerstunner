@@ -7,6 +7,10 @@ once never say Busy because of each other's half; 099's own `agent_person_tag` a
 tiles on People, by where they were met, a number, or how (`met_known`); a meeting that sends itself later says so in one line. Where the notes below
 differ from `000_schema_reference.md`, section 101, that section is right.
 
+**State at ec54873e:** three more review rounds, all 213 test files pass, the database test (242 checks) and both race tests pass. Next, once 099 is live: check
+its commit and the nine functions on live have not changed (the guard says so), merge main, ask Tim for his "ready", run contact-chips-practice.sql, then his
+"put it live". Undo: project files contact-chips/undo/undo-101-contact-chips.sql (pages back first; his saved meetings stay).
+
 Technical notes only. The one plan is Tim's central build plan (CLAUDE.md), In progress, 25 Dec 2026, "Bundle D, chips".
 Thread "Contact chips 25Dec". Branch claude/project-thread-q2kucw, cut from main cb072b7.
 
