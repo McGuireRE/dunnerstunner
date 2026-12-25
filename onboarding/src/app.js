@@ -350,7 +350,7 @@
     return V;
   }
   function header(name, count, pct) {
-    const wasPitch = PITCH_ON; PITCH_ON = false; document.title = DEFAULT_TITLE;   // every other screen leaves the journey page and its title behind
+    lkPage(name); const wasPitch = PITCH_ON; PITCH_ON = false; document.title = DEFAULT_TITLE;   // every other screen leaves the journey page and its title behind
     document.body.classList.remove('apv-present');   // an appraisal's presentation mode ends with any other screen (Show the campaign: tlShowEnd)
     if (IS_AGENT) { try { localStorage.removeItem('inspOpen'); } catch (_) { } inspTidy(); }
     if (IS_AGENT || wasPitch) setAgentNav(); $('#stepName').textContent = name || ''; JDIRTY = false; $('#stepName').dataset.count = count || ''; $('#stepCount').textContent = count || ''; $('#barFill').style.width = (pct || 0) + '%'; }
@@ -804,11 +804,14 @@
     siteReady();   // 038: Tim's picture in the header and his About, public (no property data is read), never waited on
     closeJourney(); JCTX.pid = null; JREADY = false;
     IS_AGENT = false; setAgentNav();
-    if (!SESSION) { JREADY = true; setAgentNav(); if (PORTAL) return viewLogin(); return pitchRoute() ? viewPitch() : viewLogin(); }   // the journey pages are public: no sign-in, and no data read (the portal has no public pages)
+    if (!SESSION) { JREADY = true; setAgentNav(); if (PORTAL) { viewLogin(); return LK.stop(); } pitchRoute() ? viewPitch() : viewLogin(); return LK.stop(); }   // the journey pages are public: no sign-in, and no data read (the portal has no public pages)
     let qlr = null; try { qlr = localStorage.getItem('qlReturn'); localStorage.removeItem('qlReturn'); } catch (_) { }
     if (qlr) { try { const u = new URL(qlr); if (u.origin === location.origin && u.pathname !== location.pathname) return location.replace(qlr); } catch (_) { } }
-    IS_AGENT = !!(await must(sb.rpc('is_agent'))); JREADY = true; setAgentNav();
-    try { if (PORTAL && IS_AGENT) localStorage.setItem(AGENT_MARK, String(SESSION.user.email || '').toLowerCase()); else if (PORTAL) localStorage.removeItem(AGENT_MARK); } catch (_) { }   // 060
+    if (LK.codeDue(SESSION)) return viewCode();   // 100: his account has a sign-in code and this sign-in hasn't given it. Read from the sign-in itself, so a vendor's path has no call and no wait
+    const mine = !!(await must(sb.rpc('is_agent')));
+    if (!mine) { if (await lkStale()) return; LK.because(null); }
+    IS_AGENT = mine; if (IS_AGENT) lkArm(); if (LK_OUT) return; JREADY = true; setAgentNav();   // 100: covered before anything of his is drawn
+    try { if (IS_AGENT) localStorage.setItem(AGENT_MARK, String(SESSION.user.email || '').toLowerCase()); else if (PORTAL) localStorage.removeItem(AGENT_MARK); } catch (_) { }   // 060
     if (PORTAL && !IS_AGENT) return viewPortalNotAgent();   // the portal is Tim's alone: vendors keep their own page
     if (IS_AGENT) rqSignedIn();   // photos and documents waiting on this phone for this sign-in carry on sending
     if (IS_AGENT) agentEnglish(); else await within(syncLangRecord(), 3000);   // never wait on the language: English first, the translation arrives when it does
@@ -826,12 +829,13 @@
     if (IS_AGENT) { const io = inspOpenGet(); if (io) { const [iid, sec] = io.split(':'); if (sec !== 'finish') return viewInspection(iid, +sec || 0); await viewInspection(iid); return INS && INS.id === iid ? viewInspectionFinish() : undefined; } inspSyncAll(); return viewAgentHome(); }
     return viewVendorHome();
   }
-  sb.auth.onAuthStateChange((ev, s) => { if (ev === 'SIGNED_IN' && !SESSION) { SESSION = s; boot(); } if (ev === 'SIGNED_OUT') {
-    SESSION = null;
-    // a real sign-out reached while opened with no signal: that state is over, and its "No signal" bar goes with it
-    if (OFF.on) { OFF.on = false; OFF.needed = false; clearInterval(OFF.t); offBar(); IS_AGENT = false; }
-    boot(); } });
+  sb.auth.onAuthStateChange((ev, s) => { if (ev === 'SIGNED_IN' && !SESSION) { SESSION = s; boot(); } if (ev === 'SIGNED_OUT') { if (LK_OUT) return; if (IS_AGENT || $('#codePage')) LK.because('gone'); SESSION = null; if (LK.covered()) return lkLeave();
+      // a real sign-out reached while opened with no signal: that state is over, and its "No signal" bar goes with it
+      if (OFF.on) { OFF.on = false; OFF.needed = false; clearInterval(OFF.t); offBar(); IS_AGENT = false; }
+      boot(); }
+    if (ev === 'MFA_CHALLENGE_VERIFIED' && s && SESSION) { SESSION = s; setTimeout(lkCoded, 0); } else if (s && IS_AGENT && LK.codeDue(s)) setTimeout(() => lkCode(s), 0); });
   $('#signOut').addEventListener('click', async () => {
+    if ($('#codePage')) { LK.forget(); return lkEnded(); }   // 100: at the code page nothing can be sent first, so nothing is cleared
     const waiting = pendingAll();
     if (waiting && !window.confirm(`${waiting} inspection ${waiting === 1 ? 'answer hasn\'t' : 'answers haven\'t'} been saved yet. If you sign out now, ${waiting === 1 ? 'it is' : 'they are'} lost. Sign out anyway?`)) return;
     const files = rqWaiting();
@@ -846,7 +850,170 @@
     INS = null; Object.keys(INS_STATE).forEach(k => { delete INS_STATE[k]; });
     const wasOff = OFF.on || navigator.onLine === false; OFF.on = false; offBar();
     // with no signal the sign-in is taken off this phone only (the server is told next time it signs out with signal)
-    IS_AGENT = false; setAgentNav(); await (wasOff ? sb.auth.signOut({ scope: 'local' }) : sb.auth.signOut()); location.hash = ''; });
+    const agent = IS_AGENT; IS_AGENT = false; setAgentNav(); await (agent ? lkAuthOut(wasOff) : wasOff ? sb.auth.signOut({ scope: 'local' }) : sb.auth.signOut()); if (agent) LK.forget(); if (SESSION && agent) { SESSION = null; boot(); } location.hash = ''; });
+
+  /* ───────── portal security (100, SECURITY-PLAN.md): the lock and the sign-in code ─────────
+     The cover, the PIN, the fingerprint or face check and the code form are lock-core.js (window.MRELOCK, shared with the Quiet List's page).
+     Here is only what this app knows: when a page is Tim's, when someone is signing on his device, what waits on the device, and settings/security. */
+  const LK = window.MRELOCK;
+  let LK_OUT = false;   // this page is signing the device out itself, keeping what waits on it
+  let LK_MINE = false;  // this page has been his since it was opened (never true on a vendor's)
+  // someone is signing on this device. The portal already knows (portalInPerson). On packages: the same pages (the appointment, signing a
+  // variation together, one signer's turn and the "hand it back" page), the journey, and a vendor's pad once it is drawn on. A page Tim only has open is not.
+  // A signed agreement opened to read (T.locked) is not either. A signer's turn holds while it draws itself again too (LK_TURN), and a pad only
+  // until another page opens (LK_PAD: the pad and its page's name; lkPage, called by header()).
+  let LK_PAD = null, LK_TURN = false;
+  const lkInPerson = () => PORTAL ? portalInPerson() : PITCH_ON || !!($('#journey') && !$('#journey').hidden) || !!$('#main [data-vcv], #main #sgFlow, #main #sgHandback') || !!(T && !T.locked && $('#main .ttabs')) || (LK_TURN && !!$('#main > .loading')) || !!(LK_PAD && $(LK_PAD.q));
+  function lkPage(name) { if (LK_PAD && LK_PAD.page !== (name || '')) LK_PAD = null; if (name !== 'Signing') LK_TURN = false; }
+  if (!PORTAL) document.addEventListener('pointerdown', e => { if (!IS_AGENT) return; const w = e.target.closest && e.target.closest('.sig-wrap'), cv = w && w.querySelector('canvas'), q = cv && VENDOR_PADS.split(', ').find(q => cv.matches(q)); if (q) LK_PAD = { q, page: $('#stepName').textContent }; }, true);
+  function lkArm() {
+    LK_MINE = true;
+    LK.start({ who: String((SESSION && SESSION.user && SESSION.user.email) || '').toLowerCase(), session: SESSION, hold: lkInPerson, toast: toastOnly, signOut: lkKeepOut, leave: lkLeave,
+      changed: () => { if ($('#secPage')) viewSecurity(); }, gone: () => setTimeout(() => { if (IS_AGENT && !lkStored()) { IS_AGENT = false; lkLeave(); } }, 1200) });
+  }
+  const lkStored = () => { try { return !!localStorage.getItem(sb.auth.storageKey); } catch (_) { return false; } };
+  // the sign-in really leaves this device, also when the server can't be told (the library keeps it when its call fails)
+  async function lkAuthOut(local) {
+    try { await within(sb.auth.signOut(local ? { scope: 'local' } : undefined), 6000, null); } catch (_) { }
+    try { if (sb.auth.storageKey) localStorage.removeItem(sb.auth.storageKey); } catch (_) { }
+  }
+  // five wrong PINs, a forgotten PIN, or "Sign out on this device" at the code: this device only, and nothing waiting on it is cleared
+  // (inspection answers, the open inspection, captures, photos and first visits all stay for the next sign-in), unlike the Sign out button
+  async function lkKeepOut() {
+    LK_OUT = true; try { inspFlush(); } catch (_) { }
+    if (PORTAL) portalRemember();
+    JDIRTY = false; IS_AGENT = false; try { localStorage.removeItem(AGENT_MARK); } catch (_) { }
+    await lkAuthOut(true);
+  }
+  function lkLeave() {
+    SESSION = null; IS_AGENT = false;
+    if (navigator.onLine !== false || OFF.on) return location.reload();   // (a portal opened with no signal opens again from the phone)
+    LK_OUT = false; ['#toast', '#journey'].forEach(q => { const el = $(q); if (el) el.hidden = true; }); boot();   // no signal: a reload might bring nothing back, so the sign-in page is drawn here
+  }
+  // the code page: after the emailed link, before anything asks whether he is the agent (so "This page is for Tim" never shows, and the
+  // mark that lets the portal open with no signal is kept)
+  function viewCode(factors) {
+    header('', '', 0); actions(false); JREADY = true; if (PORTAL) portalChrome();
+    main().innerHTML = '<div class="login-card" id="codePage"></div>';
+    LK.codeForm($('#codePage'), { sb, session: SESSION, factors, onOk: lkCoded, onEnded: lkEnded });
+  }
+  // this sign-in was ended by a code typed on another device, or he signs out at the code page: nothing waiting on this device is cleared
+  async function lkEnded() { await lkKeepOut(); lkLeave(); }
+  // a code fell due while he works (a device taken off, or a sign-in made before the code was set up): asked for over the page, which stays as it is
+  const lkCode = (s, factors) => { if (IS_AGENT) LK.needCode({ sb, session: s, factors, onOk: lkCoded, onOut: true }); };
+  // the code is in, here or in another tab: the code page carries on in; a page he was on stays, and what waited is sent
+  function lkCoded() {
+    if ($('#codePage')) { if (lkCoded.on) return; lkCoded.on = true; return boot().finally(() => { lkCoded.on = false; }); }
+    lkRefused.p = null; LK.codeDone(); if (OFF.on) return portalResume();
+    if (IS_AGENT) { rqSignedIn(); fvSyncAll(); inspSyncAll(); capSendAll(); }
+  }
+  // The database says "not the agent", or refuses his work, on a device it last confirmed as his: this sign-in may be older than the code. The
+  // server is asked what the account has now (never for anyone else): { due, factors } or { gone } when this sign-in has ended.
+  async function lkAsk() {
+    const g = await sb.auth.getSession(), s = g.data && g.data.session; if (!s) return { gone: !g.error || !lkStored() };
+    if (LK.codeDue(s)) return { due: true, s };
+    const u = await within(sb.auth.getUser(), 15000, { error: { message: 'timeout' } });
+    if (u.error) return { gone: !lkStored(), net: lkStored() };
+    const f = (u.data && u.data.user && u.data.user.factors) || [];
+    return { due: LK.codeDue(s, f), s, factors: f };
+  }
+  async function lkStale() {
+    let mark = ''; try { mark = localStorage.getItem(AGENT_MARK) || ''; } catch (_) { }
+    if (!mark || mark !== String((SESSION.user && SESSION.user.email) || '').toLowerCase()) return false;
+    LK.because('gone'); const a = await lkAsk(); if (!a.gone) LK.because(null);   // (said before asking: the answer itself may draw the sign-in page)
+    if (a.due) { viewCode(a.factors); return true; }
+    if (a.gone) { if (SESSION) { SESSION = null; await boot(); } return true; }
+    if (a.net) throw new Error('no answer');
+    return false;
+  }
+  // a save the database refused as "not Tim" while this page is his: true when it is only waiting for the code (then it is asked for)
+  const LK_NO = /agent only|only tim can|row-level security/i;
+  async function lkRefused(e) {
+    if (!LK_NO.test(String((e && e.message) || e || ''))) return false;
+    if (!IS_AGENT) return LK_MINE && (LK_OUT || !SESSION || !lkStored());   // his sign-in ended while this was on its way: it waits for the next one
+    if (!lkRefused.p || Date.now() - lkRefused.at > 30000) { lkRefused.at = Date.now(); lkRefused.p = lkAsk().catch(() => ({})); }
+    const a = await lkRefused.p; if (a.due) lkCode(a.s, a.factors);
+    return !!(a.due || a.gone);   // (ended from another device: the sign-in page is on its way, and it waits for the next sign-in)
+  }
+
+  /* settings/security: this device's lock, and the sign-in code */
+  const SEC_SAY = ['First device', 'Second device', 'Third device', 'Fourth device', 'Fifth device', 'Sixth device'];
+  async function viewSecurity(at) {
+    header('Lock and sign-in code', '', 0); actions(false); document.body.classList.remove('apv-present');
+    if (!IS_AGENT) return PORTAL ? viewPortalMissing() : boot();
+    const L = LK.state(), bio = L.set && !L.bio ? await LK.bioCan() : false; if (!IS_AGENT) return;
+    const row = (k, v, b) => `<li><span class="sec-k">${k}</span><span class="sec-v">${v}</span>${b || ''}</li>`;
+    main().innerHTML = `<div class="view-pad" id="secPage"><span class="agent-flag af-plain">Only you see this</span><h1>Lock and sign-in code</h1>
+      <h2>This device's lock</h2><div class="card tight" id="secLock">${!L.can ? '<p class="small" style="margin:0">This browser is too old for the lock. Update it, or use another one.</p>' : !L.set
+        ? `<p style="margin:0 0 10px">No lock on this device yet. With one, your pages here are covered after 20 minutes without a touch.</p><button class="btn primary" type="button" id="secSet">Set up the lock</button>`
+        : `<p style="margin:0 0 4px">Your pages here are covered after 20 minutes without a touch. While someone is signing on this device it waits until they finish.</p>
+          <ul class="sec-l">${row('PIN', 'Set', '<button class="btn ghost" type="button" id="secPin">Change</button>')}${L.bio ? row('Fingerprint or face', 'On', '<button class="btn ghost" type="button" id="secBioOff">Remove</button>') : bio ? row('Fingerprint or face', 'Off', '<button class="btn ghost" type="button" id="secBioOn">Add</button>') : row('Fingerprint or face', 'Not on this device')}</ul>
+          <button class="btn primary" type="button" id="secNow">Lock now</button>`}</div>
+      <h2>Your sign-in code</h2><div class="card tight" id="secCode"><p class="small" style="margin:0" id="secWait">Looking...</p></div>
+      ${PORTAL ? '' : '<div class="toolbar"><button class="btn ghost" type="button" id="secBack">Back</button></div>'}</div>`;
+    const on = (id, f) => { const b = $(id); if (b) b.addEventListener('click', f); };
+    on('#secSet', () => LK.setUp()); on('#secPin', () => LK.change()); on('#secNow', () => LK.lockNow()); on('#secBack', () => viewAgentHome());
+    on('#secBioOff', () => { if (confirm('Remove fingerprint or face from this device? Your PIN still opens it.')) LK.bioRemove(); });
+    on('#secBioOn', async e => { const b = e.currentTarget; atBtn(b, 'Follow what your device asks...', 'busy'); try { await LK.bioAdd(); } catch (_) { atBtn(b, 'That wasn\'t set up. Try again.', 'err'); } });
+    if (!at) top();
+    secCode(at);
+  }
+  async function secCode(at) {
+    const box = () => $('#secCode'); let r = null; if (!box()) return;
+    if (OFF.on || navigator.onLine === false) { box().innerHTML = '<p class="small" style="margin:0">This part needs signal.</p>'; return; }
+    try { r = await within(sb.auth.mfa.listFactors(), 15000, null); } catch (_) { }
+    if (!box()) return;
+    if (!r || r.error || !r.data) { box().innerHTML = '<p class="small" style="margin:0 0 8px">Couldn\'t read this just now.</p><button class="btn ghost" type="button" id="secAgain">Try again</button>'; $('#secAgain').addEventListener('click', () => secCode()); return; }
+    const all = r.data.all || [], F = LK.verified(all).sort((a, b) => a.created_at < b.created_at ? -1 : 1), n = F.length;
+    const li = F.map((f, i) => `<li><span class="sec-k">${esc(f.friendly_name || SEC_SAY[i] || 'A device')}</span><span class="sec-v">Done${f.created_at ? ', added ' + esc(fmtDate(f.created_at)) : ''}</span>${n > 2 ? `<button class="btn ghost" type="button" id="secOff_${i}" data-secoff="${esc(f.id)}">Remove</button>` : ''}</li>`).join('');
+    if (!n) box().innerHTML = `<p style="margin:0 0 8px">Signing in then takes your emailed link and six numbers from an app on your phone, so your email alone is not enough. It is asked once each time a device signs in.</p>
+      <p class="small">The app is free and needs no account. iPhones have one built in (Passwords). On other phones, Google Authenticator or Microsoft Authenticator will do. You set it up on two devices, so a lost phone never locks you out. There is no other way back in.</p>
+      <div class="card warnc tight"><p class="small" style="margin:0"><strong>Before you start:</strong> this signs out every other device. Each one has to sign in again with the code, the Asus included, or the Saturday sales update stops.</p></div>
+      <button class="btn primary" type="button" id="secStart">Set up your code</button>`;
+    else box().innerHTML = `<p style="margin:0 0 4px">${n > 1 ? 'On. It is asked each time a device signs in. Two devices, so a lost phone never locks you out.' : '<strong>Now add a second device.</strong> There is no other way back in if this phone is lost.'}</p>
+      <ul class="sec-l">${li}${n < 2 ? '<li><span class="sec-k">Second device</span><span class="sec-v">Not yet</span></li>' : ''}</ul>
+      ${n < 2 ? '<p class="small">Use another phone or tablet with a code app on it. Adding it can sign out your other devices again, so do it now, before you sign them back in.</p>' : '<p class="small">Changing phones? Add the new one, then remove the old one. Adding a device can sign out your other devices, the Asus included.</p>'}
+      <p class="small">Signing in on more than one device? Finish one, link and code, before you open the link on the next.</p>
+      ${n < 6 ? `<button class="btn ${n < 2 ? 'primary' : 'ghost'}" type="button" id="secStart">${n < 2 ? 'Add the second device' : 'Add another device'}</button>` : ''}`;
+    $('#secStart') && $('#secStart').addEventListener('click', e => secEnrol(all, n, e.currentTarget));
+    $$('[data-secoff]', box()).forEach(b => b.addEventListener('click', async () => {
+      if (!confirm('Remove this device? Its numbers stop working. Your others carry on.')) return;
+      atBtn(b, 'Removing...', 'busy'); const x = await within(sb.auth.mfa.unenroll({ factorId: b.dataset.secoff }), 20000, { error: { message: 'timeout' } });
+      if (x.error) return atBtn(b, 'Not removed. Check you have signal, then try again.', 'err');
+      try { await within(sb.auth.refreshSession(), 15000, null); } catch (_) { } secCode();
+    }));
+    if (at) { const h = $('#secCode'); h.setAttribute('tabindex', '-1'); h.focus(); }
+  }
+  // the square to scan (drawn here, never by an outside service), the key to copy, and the six numbers that prove it worked
+  async function secEnrol(all, n, btn) {
+    atBtn(btn, 'Getting your square...', 'busy');
+    const names = all.filter(f => f.status === 'verified').map(f => f.friendly_name), name = SEC_SAY.find(x => !names.includes(x)) || 'Device ' + (n + 1);
+    let r; try {
+      for (const f of all.filter(x => x.status !== 'verified')) await within(sb.auth.mfa.unenroll({ factorId: f.id }), 15000, null);   // one started and not finished before
+      r = await within(sb.auth.mfa.enroll({ factorType: 'totp', friendlyName: name, issuer: 'McGuire portal' }), 20000, { error: { message: 'timeout' } });
+    } catch (e) { r = { error: e }; }
+    if (!$('#secCode')) return;
+    if (r.error || !r.data) return atBtn(btn, 'Didn\'t start. Check you have signal, then try again.', 'err');
+    const id = r.data.id, key = r.data.totp.secret; let sq = ''; try { sq = window.QR.svg(r.data.totp.uri, { label: 'The square to scan with your code app' }); } catch (_) { }
+    $('#secCode').innerHTML = `<h3 id="secH" tabindex="-1">${n ? 'Add ' + esc(name.toLowerCase()) : 'Set up your code'}</h3>
+      <p style="margin:0 0 6px">${sq ? `Open the code app on ${n ? 'the other device' : 'your phone'} and scan this square.` : 'Copy this key into your code app.'}</p>${sq ? `<div class="sec-qr">${sq}</div>` : ''}
+      <details class="small"${sq ? '' : ' open'}><summary>On that phone already? Copy the key instead</summary><p style="margin:6px 0">In the app, add an account by typing in a key. Name it "McGuire portal".</p><p class="copybox" id="secKey" translate="no">${esc(key.replace(/(.{4})/g, '$1 ').trim())}</p><button class="btn ghost" type="button" id="secCopy">Copy the key</button></details>
+      <p style="margin:12px 0 0">Then type the six numbers it shows.</p>${LK.boxes('secNum')}
+      <button class="btn primary" type="button" id="secGo">Continue</button> <button class="btn link" type="button" id="secStop">Not now</button>`;
+    $('#secH').focus({ preventScroll: true }); $('#secCode').scrollIntoView({ block: 'start' });
+    $('#secCopy').addEventListener('click', async e => { const b = e.currentTarget; try { await navigator.clipboard.writeText(key); atBtn(b, 'Copied', 'ok'); } catch (_) { atBtn(b, 'Couldn\'t copy. Press and hold the key instead.', 'err'); } });
+    $('#secStop').addEventListener('click', async () => { try { await within(sb.auth.mfa.unenroll({ factorId: id }), 8000, null); } catch (_) { } secCode(); });
+    const go = async () => {
+      const inp = $('#secNum'), b = $('#secGo'), code = LK.paint(inp); if (b.disabled) return;
+      if (code.length !== 6) return atBtn(b, 'Type all six numbers.', 'err');
+      b.disabled = true; atBtn(b, 'Checking...', 'busy'); const err = await LK.verify(sb, id, code); if (!$('#secGo')) return; b.disabled = false;
+      if (LK.isEnded(err)) return LK.ended({ onEnded: lkEnded });
+      if (err) { inp.value = ''; LK.paint(inp); return atBtn(b, LK.codeWords(err), 'err'); }
+      viewSecurity(true); toastOnly(n ? 'That device is added' : 'Your code is on. Now add a second device.');
+    };
+    $('#secNum').addEventListener('input', () => { LK.paint($('#secNum')); }); $('#secNum').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+    $('#secGo').addEventListener('click', go);
+  }
 
   function viewLogin() {
     header('', '', 0); actions(false); const cs = $('#capSent'); if (cs) cs.remove();
@@ -857,6 +1024,7 @@
         <p class="lede">Your campaign is private to you. Enter the email address Tim has for you, and we'll email you a link to sign in. No password needed.</p>` : tlOpenPeek() ? `<h1>Your timeline</h1>
         <p class="lede">Your timeline is private to you. Enter the email address Tim has for you, and we'll email you a link to sign in. No password needed.</p>` : `<h1>Your agency agreement</h1>
         <p class="lede">Enter the email address Tim has for you. We'll email you a link to sign in. No password needed.</p>`}
+        ${(w => w ? `<div class="card note tight" id="loginWhy"><p class="small" style="margin:0">${esc(w)}</p></div>` : '')(LK.whyNote())}
         ${(() => { try { return localStorage.getItem('pendingCampaign') ? '<div class="card note tight"><p class="small" style="margin:0">Campaign ready. Sign in as Tim to start a listing with it.</p></div>' : ''; } catch (_) { return ''; } })()}
         <label class="f" for="loginEmail">Email</label>
         <input type="email" id="loginEmail" autocomplete="email" inputmode="email">
@@ -2003,7 +2171,7 @@ function lawyerForm(id, title, blurb) {
       if (!RQ.items.has(it.key)) { it.state = 'gone'; rqPaint(); return netErr(e) ? 'net' : 'fail'; }   // taken off the phone while it was sending
       it.tries = (it.tries || 0) + 1;
       if (netErr(e)) { it.state = 'waiting'; it.error = ''; }
-      else if ((authErr(e) && !/Only Tim/.test(String(e.message || ''))) || (it.ap && rqNotTim(e))) { it.state = 'waiting'; it.auth = true; it.error = 'Sign in again to send it. It sends by itself once you have.'; }
+      else if (await lkRefused(e) || (authErr(e) && !/Only Tim/.test(String(e.message || ''))) || (it.ap && rqNotTim(e))) { it.state = 'waiting'; it.auth = true; it.error = 'Sign in again to send it. It sends by itself once you have.'; }
       else { it.state = 'failed'; it.error = String((e && e.message) || e || 'Something went wrong'); }
       try { await rqPut(it); } catch (_) { }
       rqPaint();
@@ -3049,7 +3217,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${HOME_TILES}
       </div>
       <p class="small" id="homeNeeds">Your agreements and questions before we meet are on the <a href="#" id="homeDash">Dashboard</a>.</p>
+      <p class="small"><button class="btn link" type="button" id="homeSec">Lock and sign-in code</button></p>
     </div>`;
+    $('#homeSec').addEventListener('click', () => viewSecurity());
     $('#homeBegin').addEventListener('click', () => viewPrelistingAgent(null));
     $('#homeAgree').addEventListener('click', () => viewTable(null));
     $('#homeInspect').addEventListener('click', viewInspectStart);
@@ -6549,7 +6719,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const msg = String(res.error.message || 'try again'), m = msg.match(/^Not saved \(([fdn]):([A-Za-z]+)\):\s*(.*)$/);
       if (netErr(res.error)) { INS_STATE[id] = { kind: 'net' }; return 'net'; }
       if (/Too much to save at once/.test(msg) && n > 1) { INS_LIMIT[id] = Math.max(1, Math.floor(n / 2)); INS_STATE[id] = { kind: 'ok' }; return 'split'; }
-      if (authErr(res.error)) { INS_STATE[id] = { kind: 'auth' }; return 'auth'; }
+      if (authErr(res.error)) { INS_STATE[id] = { kind: 'auth' }; lkRefused(res.error); return 'auth'; }
       if (m && m[2] in ((sent[P_KIND[m[1]]]) || {})) {   // only the answer the server named is dropped; everything else stays and goes again
         const kind = P_KIND[m[1]], k = m[2];
         if (!isame(cur.pending[kind][k], sent[kind][k])) { INS_STATE[id] = { kind: 'ok' }; return 'refused'; }   // changed since: the new answer goes instead
@@ -10348,7 +10518,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $('#sgImTim').addEventListener('click', () => { SG_HANDBACK = null; if (PORTAL) { INPERSON_VIEW = false; portalChrome(); } viewSigning(sid, opts); });
       top(); return;
     }
-    main().innerHTML = '<div class="loading">Loading...</div>';
+    LK_TURN = false; main().innerHTML = '<div class="loading">Loading...</div>';
     const g = await must(sb.from('offer_signings').select('*').eq('id', sid).single());
     const sgDrafts = (await ofSafe(sb.from('offer_mail_drafts').select('*').eq('signing_id', sid).order('created_at'))) || [];   // its emails (drafts and sent)
     const [o, p, d, signers, taps, marks, reviews, asks, rounds] = await Promise.all([must(sb.from('property_offers').select('*').eq('id', g.offer_id).single()), must(sb.from('properties').select('id,address').eq('id', g.property_id).single()),
@@ -10752,7 +10922,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const sgLastOf = list => { const l = (list || []).slice().sort((a, z) => a.at < z.at ? 1 : a.at > z.at ? -1 : (String(a.ref) < String(z.ref) ? 1 : -1))[0]; if (!l) return null; const o = Object.assign({}, l); delete o.ref; return o; };
   // in person: one purchaser's turn on Tim's device
   async function viewSignTurn(sid, signerId) {
-    header('Signing', '', 0); actions(false);
+    header('Signing', '', 0); actions(false); LK_TURN = true;
     main().innerHTML = '<div class="loading">Loading...</div>';
     const g = await must(sb.from('offer_signings').select('*').eq('id', sid).single());
     // what stands (026): taps and changes not undone, the initials places of changes that stand, and the signer's drawing as it stands
@@ -11371,7 +11541,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (item && !manual && item.errRev === rev) return 'skip';
       let r; try { r = await bgRpc(name, args); } catch (e) { r = { error: e }; }
       if (r.error) {
-        if (netErr(r.error)) { state = 'offline'; throw 'net'; }
+        if (netErr(r.error) || await lkRefused(r.error)) { state = 'offline'; throw 'net'; }   // 100: refused only because his code is due: it all waits, as with no signal
         if (item) { item.err = String(r.error.message || r.error); item.errRev = rev; } else v.err = String(r.error.message || r.error);
         state = 'err'; return 'err';
       }
@@ -12184,6 +12354,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('settings/about', 'siteSettings', () => viewSiteSettings()),   // 038: Tim's About and contact, for every page
     R('settings/report-picture', 'reportPicture', () => viewReportPicture()),   // 080: the sales report's link picture
     R('messages/:id', 'contactMessage', m => viewContactMessage(m)),   // 038: a message sent through "Send a message"
+    R('settings/security', 'security', () => viewSecurity()),   // 100: the lock on this device, and the sign-in code
     R('settings/dwellhub', 'dwellhub', () => viewDwellhub()),   // 056: the DwellHub connection
     R('settings/timeline', 'timelineTemplates', () => viewTimelineTemplates()),   // 073: Tim's timeline templates
     R('dwellhub/callback', 'dwellhub', () => viewDwellhubBack()),   // 056: back from DwellHub's approval page (the exact return address)
@@ -12248,7 +12419,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (/^leads\/.+/.test(path)) return ['leads', 'Leads'];
     if (path === 'doubles') return ['', 'Home'];
     if (/^doubles\/.+/.test(path)) return ['doubles', 'Possible doubles'];
-    if (path === 'translations' || path === 'settings/about' || path === 'settings/timeline' || /^messages\//.test(path)) return ['', 'Home'];
+    if (path === 'translations' || path === 'settings/about' || path === 'settings/security' || path === 'settings/timeline' || /^messages\//.test(path)) return ['', 'Home'];
     if (/^directory(\/|$)/.test(path)) return ['', 'Home'];
     if (path === 'settings/report-picture') return ['appraisals', 'Appraisals'];
     if (path === 'settings/dwellhub' || path === 'dwellhub/callback') return ['appraisals/sales', 'Sales library'];
@@ -12396,7 +12567,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     } catch (_) { return null; }
   }
   // pages that work from the phone alone
-  const offOk = path => path === '' || path === 'leads' || path === 'leads/new' || /^processes\/first-visit(\/|$)/.test(path) || /^properties\/[A-Za-z0-9_-]{1,64}\/first-visit\/(?!new$)[A-Za-z0-9_-]{1,64}(\/|$)/.test(path)
+  const offOk = path => path === '' || path === 'settings/security' || path === 'leads' || path === 'leads/new' || /^processes\/first-visit(\/|$)/.test(path) || /^properties\/[A-Za-z0-9_-]{1,64}\/first-visit\/(?!new$)[A-Za-z0-9_-]{1,64}(\/|$)/.test(path)
     || buyHas((/^properties\/([A-Za-z0-9_-]{1,64})\/buyers$/.exec(path) || [])[1]);   // 085: Buyer development, once it has opened on this device
   // the one line at the top of every page while it is on
   function offBar() {
@@ -12414,7 +12585,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   async function portalOffline() {
     const s = offSession(); if (!s) return viewLogin();
-    OFF.on = true; SESSION = s; IS_AGENT = true; JREADY = true;
+    OFF.on = true; SESSION = s; IS_AGENT = true; JREADY = true; lkArm(); if (LK_OUT) return;   // 100: the lock holds with no signal too; a code that is due is asked for when the signal returns
     $('#signOut').hidden = false; setAgentNav(); offBar();
     clearInterval(OFF.t); OFF.t = setInterval(portalResume, 30000);   // a phone that says it has signal but had none: tried again every 30 seconds
     CUR = null;
@@ -12433,8 +12604,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // tried again on the next online event or the 30 second tick. Only a plain "no session" answer, with signal, goes to sign-in.
       if (!s && (g.error || navigator.onLine === false)) return;
       if (!s) { OFF.on = false; clearInterval(OFF.t); offBar(); SESSION = null; IS_AGENT = false; return boot(); }   // the sign-in has gone: the sign-in page
+      if (LK.codeDue(s)) return lkCode(s);   // 100: asked for over the page; nothing is read or sent until it is in, then this runs again
       const a = await within(bgRpc('is_agent'), 15000, { error: { message: 'timeout' } });
       if (!OFF.on || a.error) return;
+      if (!a.data) { const k = await lkAsk(); if (k.net || !OFF.on) return; if (k.due) return lkCode(k.s, k.factors); }
       OFF.on = false; clearInterval(OFF.t); offBar();
       SESSION = s; IS_AGENT = !!a.data;
       if (!IS_AGENT) return boot();
@@ -12468,7 +12641,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="p-short" id="pStart">${PROC_STEPS.map(([id, path, tile], i) => { const s = procStepText(tile); return `<span class="p-step" data-step="${id}">${plink(path, `<b class="n" aria-hidden="true">${i + 1}</b>${esc(s.name)}`)}${qm(s.desc)}</span>`; }).join('')}</div>
       <details class="p-soon" id="pSoon"><summary>Coming soon</summary>${PROC_SOON.map(([id, name, desc]) => `<p class="small" id="${id}"><strong>${esc(name)}</strong>. ${esc(desc)}</p>`).join('')}</details>
       ${/* Tim, 8 Dec 2026: "make the sales library accessible via a button under the dashboard. I regularly need to check when i am chatting with people." One compact row of look-ups (room for more later), the Start pills' style; with no signal the page says it needs signal, as every page that reads records does */ ''}
-      <div class="p-lookup" id="pLookUp"><span class="p-lookk">Look up</span><div class="p-short"><span class="p-step" data-look="sales">${plink('appraisals/sales', 'Sales library')}${qm('Every sale on record, with your corrections and notes. Handy while you are talking with someone.')}</span><span class="p-step" data-look="directory">${plink('directory', 'Lawyers and agents')}${qm('Every Dunedin lawyer and real estate agent on the registers, with your corrections.')}</span></div></div></div>
+      <div class="p-lookup" id="pLookUp"><span class="p-lookk">Look up</span><div class="p-short"><span class="p-step" data-look="sales">${plink('appraisals/sales', 'Sales library')}${qm('Every sale on record, with your corrections and notes. Handy while you are talking with someone.')}</span><span class="p-step" data-look="directory">${plink('directory', 'Lawyers and agents')}${qm('Every Dunedin lawyer and real estate agent on the registers, with your corrections.')}</span></div></div>
+      <div class="p-lookup" id="pSetUp"><span class="p-lookk">Settings</span><div class="p-short"><span class="p-step" data-look="security">${plink('settings/security', 'Lock and sign-in code')}${qm('Cover this device after 20 minutes, and ask for a code from your phone when a device signs in.')}</span></div></div></div>
     </div>`;
     top();
     if (OFF.on) {   // 060: opened with no signal: only what this phone holds (kept captures that need his tap), and the rest says so
@@ -13045,7 +13219,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (r.error) {
       const m = String(r.error.message || r.error || '');
       if (netErr(r.error)) { c.state = 'waiting'; await capPut(c); capPaint(); return 'net'; }
-      if (authErr(r.error)) { c.state = 'waiting'; c.reason = 'Sign in again to send it. It sends by itself once you have.'; await capPut(c); capPaint(); return 'net'; }
+      if (authErr(r.error)) { lkRefused(r.error); c.state = 'waiting'; c.reason = 'Sign in again to send it. It sends by itself once you have.'; await capPut(c); capPaint(); return 'net'; }
       const lm = /looks like one on record as "(.*)"\. Choose it/i.exec(m);
       if (lm && !c.p.different && !c.p.property_id) { c.state = 'tap'; c.match = lm[1]; }
       else { c.state = 'refused'; c.reason = m || 'Something went wrong'; }

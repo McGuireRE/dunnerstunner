@@ -2223,3 +2223,19 @@ One new table, for the calendar link's key. Goes on after 092, 095, 096 and 097.
   `/campaign-calendar/<key>.ics`, deployed with the gateway's sign-in check OFF. The calendar is written by `TLC.calItems` and `TLC.ics` (`src/timeline-core.js`).
 - `appraisal_snapshot_build` (091's text) seals look 14, and the closing panel's earlier standard button as "Let's plan your campaign".
 - Email: `fn/notify.ts` (`appraisal_notify_handler.ts`) claims changed answers in the same five-minute sweep (`appraisal_changes_claim`): deploy it after the migration.
+
+## Portal security (P3; migration 100_portal_security.sql, a provisional number, built 25 December 2026, NOT applied to live yet)
+Undo: 100_portal_security_undo.sql (is_agent() word for word as before, and the grants). No new table, column, policy or trigger.
+- `is_agent()`: the token's email is in `agents` AND (the token's `aal` is `aal2` OR this user has no verified row in `auth.mfa_factors`).
+  Same signature, language, stability, search_path, owner and grants. With no code set up nothing changes. Once Tim's code is set up, a
+  sign-in that has not given it reads nothing of his and every agent function answers "Agent only". A token with an email and no user id
+  (practice blocks) counts as having no code. Unverified factors don't count. Everything that decides "is this Tim" goes through this
+  function (row policies, storage rules, agent functions, edge functions with the caller's own token, the Quiet List, the wellbeing app).
+- Internal helpers of the Quiet List, called only from inside other functions: `ql_early_ok`, `ql_is_owner`, `ql_member_sees`,
+  `ql_share_json`, `ql_qualifies`, `ql_listing_ref` now carry execute for service_role (and the owner) only. The functions a page, a
+  policy, an edge function or the GitHub Action calls keep theirs.
+- The page: src/lock-core.js (the lock, pure logic and the cover; the code form), the "portal security (100)" section of src/app.js,
+  quiet/ql.js. The PIN's salted hash, the fingerprint's public key and the last-touched time are in the browser only (`mreLock*`).
+Tests: tests/portal-security-rollback.js/.sql with portal-security-standin.sql (stand-in only; `timing` prints the speed of a large read
+before and after), tests/lock-basics.test.js, lock-signing-out.test.js, sign-in-code.test.js (shared: portal-security-rig.js), and the lock on a
+purchaser's turn in offers-portal.test.js.

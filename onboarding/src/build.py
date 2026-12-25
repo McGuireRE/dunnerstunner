@@ -24,6 +24,7 @@ shp = read('share-core.js')   # 082: the sales report's link picture, the screen
 byd = read('buyers-core.js')   # 085: Buyer development (the story, the words that can't go in advertising, what an appraisal or agreement carries)
 arc = read('area-report-core.js')   # 086: the area report's one drawing, for Tim's preview and for the public page (area-report/index.html)
 tlc = read('timeline-core.js')   # 073: the shared timeline engine (stages, dates, plan from a date, the one-home Gantt, the seller's words)
+lck = read('lock-core.js')   # portal security (100): the lock and the sign-in code, shared with the Quiet List's page (which loads this file itself)
 for k, f in [('__LOGO_LIGHT__', 'logo-light.png'), ('__LOGO_DARK__', 'logo-dark.png')]:
     body = body.replace(k, 'data:image/png;base64,' + base64.b64encode(open(os.path.join(here, f), 'rb').read()).decode())
 # The light/dark switch (Tim, 30 November 2026, 1:53pm: "a sitewide light/darkmode switch please"): the choice remembered on this
@@ -112,6 +113,9 @@ html = f'''<!doctype html>
 {arc}
 </script>
 <script>
+{lck}
+</script>
+<script>
 {js}
 </script>
 </body>
@@ -124,7 +128,7 @@ print('built', os.path.normpath(out), len(html), 'bytes')
 
 # The portal bundle: the styles and page markup go in first, then each script runs as its own script element, in the same
 # order as index.html, so the app behaves the same. It runs only after the shell has said it is the portal (window.MRE_PORTAL).
-parts = [strings, i18n, repo, offers, qr, draft, sign, nego, mail, lbx, drg, stp, uns, qa, mkt, appr, plists, fvcore, tlc, shp, byd, arc, cpn, js]   # every script of index.html, in its order (the signing and negotiation cores too)
+parts = [strings, i18n, repo, offers, qr, draft, sign, nego, mail, lbx, drg, stp, uns, qa, mkt, appr, plists, fvcore, tlc, shp, byd, arc, cpn, lck, js]   # every script of index.html, in its order (the signing and negotiation cores too)
 bundle = ('/* McGuire Real Estate portal: built by onboarding/src/build.py from onboarding/src. Do not edit by hand. */\n'
           '(function () {\n'
           '  if (!window.MRE_PORTAL) return;\n'

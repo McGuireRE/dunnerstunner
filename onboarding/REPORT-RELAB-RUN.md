@@ -44,7 +44,8 @@ watched until those fixed scripts have passed a second watched run and a clean r
 
 ## 1. Portal tab and the waiting list
 New tab: https://portal.dunnerstunner.co.nz/leads . Run PORTAL CLIENT (as in FOR-SALE-LOAD-RUN.md step 1). `ready false`: close the
-tab, tell Tim "Looking up your sales report sign-ups needs the portal signed in on the Asus." and stop.
+tab, tell Tim "Looking up your sales report sign-ups needs the portal signed in on the Asus." and stop. "Agent only" from WAITING: his sign-in code is due, so tell him it needs his sign-in
+code typed in the portal on the Asus, and stop (never type a code or a PIN). A lock cover on the page is no reason to stop.
 
 WAITING
 ```js
