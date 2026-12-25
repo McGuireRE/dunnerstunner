@@ -3,6 +3,7 @@
 //   node onboarding/tests/data-care-2-undo.js 096 > <file>.sql      (or 097; undo 097 before 096)
 // Every function the migration replaced goes back to the body in the file that defined it last (checked against live by md5 before the
 // migration was written); what it added is dropped. Files in Removed stay there and come back as before.
+// Putting 097 back later is not the end of it once 082, 098 or 099 is live: DATA-CARE-PLAN.md, "Migration 097", says what goes on after it.
 // Proved by tests/data-care-2-undo-check.js on the local copy. (Not .test.js, so run-all.js doesn't run it.)
 const fs = require('fs'), path = require('path'), M = path.join(__dirname, '..', 'migrations');
 const PLAN = {

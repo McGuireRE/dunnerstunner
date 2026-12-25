@@ -25,7 +25,7 @@ const seed = () => ({
   agreement_people: [], agreement_events: [], signatures: [], lawyer_links: [], aml_files: [], aml_events: [], email_log: [], cancellation_requests: [], prior_agency_notices: [], prelistings: [], agreement_variations: [],
   property_forms: [{ id: 'F1', property_id: 'P1', agreement_id: 'A1', kind: 'healthy_homes', status: 'draft', data: {}, agent_data: {}, created_by: 'vendor.three@example.com', created_at: now, updated_at: now }],
   property_offers: [], appraisal_views: [], record_shelf: [],
-  // a contact on no file and no lead (a solicitor typed in some day): People leaves them for P4
+  // a contact on no file and no lead (a solicitor typed in some day): on People since 099, which lists everyone he has a record of
   crm_contacts: [{ id: 'CX', kind: 'person', display_name: 'Solicitor Sample', legal_name: 'Solicitor Sample', status: 'active', marketing_consent: 'unknown', aml_status: 'none', created_at: now, updated_at: now }],
   // a note on an address from before any lead (the Sales library's own): it stays at its address
   property_notes: [{ id: 'N0', prop_key: '30 note st|kenmure', body: 'Old note from the Sales library', audience: 'private', created_by: 'agent-test@example.com', created_at: now, updated_at: now, removed_at: null }],
@@ -56,7 +56,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   };
   const side = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
   const wait = (p, ms) => p.waitForTimeout(ms || 700);
-  const signIn = async (p, email, s) => { await p.goto(PB); await p.evaluate(([s, e, ag, cr]) => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: e === ag ? 'agent-1' : 'v-1', email: e } })); localStorage.setItem('mockdb', JSON.stringify(s)); localStorage.setItem('councilResults', JSON.stringify(cr)); }, [s || seed(), email, AGENT, { '12 sample place kenmure dunedin': COUNCIL }]); };
+  const signIn = async (p, email, s) => { await p.goto(PB); await p.evaluate(([s, e, ag, cr]) => { localStorage.clear(); localStorage.setItem('mreLeadsView', '{"view":"list","show":"all"}'); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: e === ag ? 'agent-1' : 'v-1', email: e } })); localStorage.setItem('mockdb', JSON.stringify(s)); localStorage.setItem('councilResults', JSON.stringify(cr)); }, [s || seed(), email, AGENT, { '12 sample place kenmure dunedin': COUNCIL }]); };
   const go = async (p, a, ms) => { await p.goto(PB + a); await wait(p, ms || 900); };
   const at = p => p.evaluate(() => location.pathname);
   const db = p => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
@@ -162,21 +162,23 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await go(p, 'leads'); expect(!(await p.$(`#ldRows li[data-lead="${L2.id}"]`)) && !!(await p.$(`#ldClosed li[data-lead="${L2.id}"]`)) && /No reply/.test(await txt(p, '#ldClosed')), 'under Closed on Leads, with its reason');
   await go(p, 'leads/' + L2.id); await p.click('#ldReopen'); await wait(p, 900);
   d = await db(p); expect(d.leads.find(l => l.id === L2.id).status === 'open', 'reopened');
-  await go(p, 'leads/new'); await p.check('input[name="ldKind"][value="buyer"]'); await wait(p, 200);
-  expect(!(await p.isVisible('#ldShotRow')) && (await p.isVisible('#ldBuyerNote')), 'a buyer: no screenshot, a short note why');
+  await go(p, 'leads/new'); await p.click('[data-ldfrom="person"]'); await p.check('input[name="ldKind"][value="buyer"]'); await wait(p, 200);
+  expect(!(await p.isVisible('#ldSignRow')) && /filed with the person: add their name/.test(await txt(p, '#ldBuyerNote')), 'a buyer (099: chosen under A person): no signs, and a short note on where a photo goes');
   await p.fill('#ldPlace', 'Mornington, Kenmure'); await p.fill('#ldNotes', 'Wants 3 bedrooms and a garage'); await p.click('#ldSave'); await wait(p, 1200);
   d = await db(p); const L3 = d.leads.find(l => l.kind === 'buyer');
   // (Lead photos part 2, 063) a buyer goal with nobody on it yet asks who it is before anything can be filed with them
   expect(L3 && L3.property_id === null && /Add who this is to file photos and documents here/.test(await txt(p, '#ldPage')) && !(await p.$('#ldStrip')), 'a buyer lead has no property, and asks who it is before files');
   await go(p, 'leads'); await p.click('[data-ldtab="buyer"]'); await wait(p, 500);
   expect(/Mornington, Kenmure/.test(await txt(p, '#ldRows')) && /Name not known/.test(await txt(p, '#ldRows')), 'the Buyers chip lists the buyer');
+  await p.click('[data-ldtab="buyer"]'); await wait(p, 300);   // 099: the choice is kept on the phone, so a second tap takes it off
 
   // ── 6. A lead's property appears in no list of property files; the pickers say "On your leads" ──
   await go(p, 'properties', 1200);
   out.propsList = await p.$$eval('tr[data-prop]', l => l.map(x => x.dataset.prop));
   expect(out.propsList.length === 2 && !out.propsList.includes(P1L) && !out.propsList.includes(L2.property_id), 'Properties: only the files: ' + JSON.stringify(out.propsList));
   await go(p, 'people', 1200); out.people = await txt(p, '#pPeopleList');
-  expect(!/Owner One|Partner One|Kenmure|12 Sample Place/.test(out.people) && /Vendor Three/.test(out.people), 'People: nobody still a lead: ' + out.people);
+  expect(/Owner One/.test(out.people) && /Vendor Three/.test(out.people) && (await p.$$eval('#pPeopleList li', l => l.filter(x => /Owner One/.test(x.textContent)).every(x => x.querySelector('.lt-kind').textContent === 'Lead'))), '099: People shows leads too, marked Lead: ' + out.people);
+  await p.click('[data-tf="who"][data-v="contact"]'); await wait(p, 200); expect(!/Owner One|Partner One|Kenmure|12 Sample Place/.test(await txt(p, '#pPeopleList')), 'and nobody still a lead under Contacts'); await p.click('[data-tf="who"][data-v="all"]'); await wait(p, 200);
   await go(p, 'processes/forms'); expect(!/12 Sample Place/.test(await txt(p, '#pForms')), 'Forms: no lead');
   await go(p, 'processes/offer', 1200); expect(!/12 Sample Place|Kenmure/.test(await txt(p, '#main')), 'Draft an offer: no lead');
   await go(p, 'processes/first-visit', 1200); await p.fill('#fvAddr', '12 Sample Place'); await wait(p, 300);
@@ -308,9 +310,9 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   r0 = await rpc(p, 'agent_lead_save', { p_id: rn.id, p: { address: '32 Note Street, Kenmure, Dunedin' } });
   d = await db(p); out.notesMoved = d.property_notes.map(n => [n.body, n.prop_key]);
   expect(d.property_notes.find(n => n.id === 'N0').prop_key === '30 note st|kenmure' && d.property_notes.find(n => n.body === 'Written from the lead').prop_key === '32 note st|kenmure', '(review) the lead\'s note moved; the older one stayed: ' + JSON.stringify(out.notesMoved));
-  // People: what it listed before, plus only people from a lead who are now contacts (never an unlinked contact)
+  // People: what it listed before, plus everyone else on record (099), an unlinked contact included, once each
   await go(p, 'people', 1200); out.people2 = await txt(p, '#pPeopleList');
-  expect(!/Solicitor Sample/.test(out.people2) && /Owner One/.test(out.people2) && /Vendor Three/.test(out.people2), '(review) People adds only people who came through a lead: ' + out.people2);
+  expect(/Solicitor Sample/.test(out.people2) && (out.people2.match(/Owner One/g) || []).length === 1 && /Vendor Three/.test(out.people2), '099: People lists everyone on record, once: ' + out.people2);
   await go(p, 'people/' + c1.id, 1000); expect(!/3 Example Road/.test(await txt(p, '#ppOwns')), '(review) "Everything they own" lists owner links only');
   // a Removed file's address: said at capture with the date; Bring back says a lead now has it, and links the lead
   r0 = await rpc(p, 'agent_property_shelve', { p_id: 'P2', p_action: 'remove' }); expect(!r0.err, 'a file removed for the next check: ' + r0.err);
@@ -660,9 +662,11 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   // Contact profiles (072, 21 December 2026): the person panel now shows every fact with its pen (likes to be called, legal name,
   // temperature, how you met, emails from you, "+ Add what they want" and "Every change is kept on their page"), about a third of a
   // screen more even with the new facts paired two to a row, so this page's limit moves from 3.4 to 3.8
+  // 099 (Tim's storyboard, 22 December 2026, screen 5): the lead's photo is large now, with its source and signs on one row under it: about
+  // 0.2 of a phone screen, so the limit moves from 3.8 to 4
   // Area reports (086, 24 December 2026): the agreed storyboard puts "Make an area report" on a seller's lead. It is one more button row
-  // (54 px) and nothing else until there is a report, so this page's limit moves from 3.8 to 3.9
-  expect(out.heights.lead <= 3.9, '(review) the lead page (one photo, one person, two touches, with its picture strip) is at most about 3.9 phone screens: ' + out.heights.lead);
+  // (54 px) and nothing else until there is a report, so the limit moves by 0.1 more, to 4.1
+  expect(out.heights.lead <= 4.1, '(review) the lead page (one photo, one person, two touches, with its picture strip) is at most about 4.1 phone screens: ' + out.heights.lead);
   await p.emulateMedia({ colorScheme: 'dark' }); out.heights.leadDark = await pic('lead_dark', 'leads/' + S1.id, 'dark', 2500);
   expect(!(await side(p)), 'dark lead page: no sideways scroll');
   await A.ctx.close();
