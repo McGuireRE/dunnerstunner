@@ -51,7 +51,9 @@ RLS on all: `is_agent()` reads, nobody writes directly, anon and vendors nothing
     who changed firm keeps their row. A name or email Tim corrected counts as theirs. A record that has an email is never given to a row of the
     same name with another email while anyone else of that name is about (a record, on the register or off it, or a row): it is added, and
     noted. The only one of a name still on the register who has a new email stays the same record. One who is off the
-    register is not: a row of that name with another email (neither theirs nor the one Tim corrected theirs to) is added, and noted. So Tim's corrections never pass to someone else of that name.
+    register is not: a row of that name with another email (neither theirs nor the one Tim corrected theirs to), or at another firm
+    with no email to say it is them, is added, and noted. So Tim's corrections never pass to someone
+    else of that name at another firm.
   - Matching a licensee: licence number first, but only if the name also fits; else name + agency; else a single current row with that name.
     The same name at the same office with another licence number is taken as the same person, and noted.
   - Two rows in one batch never land on one record. When it can't tell, it adds and says so in the run.
