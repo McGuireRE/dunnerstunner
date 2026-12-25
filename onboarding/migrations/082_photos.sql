@@ -147,8 +147,8 @@ grant execute on function public.agent_appraisal_photo_add(uuid, uuid, jsonb) to
 --   agent_appraisal_photo_order   saves a comparable's photo order and clears the old print mark, in one step. Drafts only.
 --   agent_appraisal_photos_remove takes several photos off a comparable in one step and answers with their files, for the page to remove. Drafts only.
 --   guard_property_document       started from 097's body (md5 of prosrc 452e050ac25cb7941a10eae164cf1562), so 097 must be on first: every refusal
---                                 kept, three lines added. A photo moved by a join of two files for one home (097) loses its place there, so it
---                                 follows the kept home's own order. Undo puts 097's body back, not the older one.
+--                                 kept, three lines added. Photos moved by a join of two files for one home (097) keep their own order, after
+--                                 the photos the kept home has in order. Undo puts 097's body back, not the older one.
 --   vendor_repo_list              started from live's own body (md5 of prosrc f73da76afe3d7781ca14953581c7d65b): only the order of the photos changes.
 -- Locks, always in this order: the home's row (for no key update, so nothing that only points at it waits), its unsent appraisals, its photos, each by
 -- id. agent_appraisal_send holds its appraisal first and never waits for a home or a photo, so an order saved while one is being sent either goes in
@@ -189,7 +189,7 @@ begin
     raise exception 'A preview must sit in its own property''s folder';
   end if;
   end if;   -- 063
-  if tg_op = 'UPDATE' and new.property_id is distinct from old.property_id and coalesce(current_setting('app.home_join', true), '') = 'on' then new.position := null;   -- 082 with 097: a photo a join moves goes after the kept home's own order, never in among it
+  if tg_op = 'UPDATE' and new.property_id is distinct from old.property_id and coalesce(current_setting('app.home_join', true), '') = 'on' then new.position := old.position + 1000000;   -- 082 with 097: photos a join moves keep their own order, after the kept home's (numbered from 1 again when the home is next put in order)
   elsif new.position is distinct from (case when tg_op = 'UPDATE' then old.position end) and (new.contact_id is not null or new.kind is distinct from 'Photo' or coalesce(current_setting('app.photo_order', true), '') <> 'on') then raise exception 'A home''s photos are put in order together'; end if;   -- 082: only agent_photo_order_save
   if tg_op = 'INSERT' then
     if new.shared_at is not null or new.archived_at is not null then raise exception 'Share or remove an item after it is filed'; end if;

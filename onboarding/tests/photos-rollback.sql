@@ -16,7 +16,7 @@ declare out text := ''; r text; n int; bad int; t0 timestamptz := clock_timestam
 begin
   if (select md5(prosrc) from pg_proc where oid = 'public.guard_appraisal_media'::regproc) <> '1c297e9392025659553eb2f5e3f4d280' then
     raise exception 'STOPPED: guard_appraisal_media is not the body 082 was written from, so nothing was run'; end if;
-  if (select string_agg(md5(prosrc), ',' order by proname) from pg_proc where oid in ('public.guard_property_document'::regproc, 'public.vendor_repo_list'::regproc)) <> 'ba368aabe8b16edf04bc3c0fe4b3575a,f73da76afe3d7781ca14953581c7d65b' then
+  if (select string_agg(md5(prosrc), ',' order by proname) from pg_proc where oid in ('public.guard_property_document'::regproc, 'public.vendor_repo_list'::regproc)) <> '452e050ac25cb7941a10eae164cf1562,f73da76afe3d7781ca14953581c7d65b' then
     raise exception 'STOPPED: guard_property_document or vendor_repo_list is not the body 082 was written from, so nothing was run'; end if;
 
   -- ── before 082: photos filed the old way, on drafts and on a sent appraisal ──
@@ -252,6 +252,32 @@ begin
   out := out || E'\n41 the sent appraisals after all that, the home re-ordered under one: ' || case when sent3 = (select md5(string_agg(to_jsonb(v)::text, '|' order by v.id)) from public.appraisal_views v where v.status = 'sent') and (j->>'appraisals')::int = 0 then 'as they were' else 'CHANGED' end;
   out := out || E'\n42 who may call them: ' || case when (select bool_and(has_function_privilege('authenticated', p.oid, 'execute') = (p.proname like 'agent%') and not has_function_privilege('anon', p.oid, 'execute')) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('home_photo_order', 'home_photos_sorted', 'appraisal_photos_sorted', 'appraisal_photo_order', 'agent_photo_order_save', 'agent_photos_do', 'agent_appraisal_photo_order', 'agent_appraisal_photos_remove'))
     then 'a signed-in page the four of Tim''s, nobody the rest' else 'WRONG' end;
+
+  -- 097's join of two files for one home, both with photos in an order: h4 is kept, hj goes. Its photos' rows move while app.home_join is on
+  declare hj uuid; a uuid[] := '{}'; b uuid[] := '{}'; dj uuid; doc uuid; sg uuid; st timestamptz; l uuid[]; m int := 0; begin
+    insert into public.properties (address) values ('29 Rbhome Street, Rbvale') returning id into hj;
+    for i in 1..3 loop
+      insert into public.property_documents (property_id, kind, name, path, bucket, source, mime_type, thumb_path, taken_at) values (h4, 'Photo', 'rbk' || i || '.jpg', 'properties/' || h4 || '/photos/rbk' || i || '.jpg', 'property-files', 'uploaded', 'image/jpeg', 'properties/' || h4 || '/photos/rbk' || i || '.thumb.jpg', now() - (10 - i) * interval '1 day') returning id into pp; a := a || pp;
+      insert into public.property_documents (property_id, kind, name, path, bucket, source, mime_type, thumb_path, taken_at) values (hj, 'Photo', 'rbg' || i || '.jpg', 'properties/' || hj || '/photos/rbg' || i || '.jpg', 'property-files', 'uploaded', 'image/jpeg', 'properties/' || hj || '/photos/rbg' || i || '.thumb.jpg', now() - (30 - i) * interval '1 day') returning id into pp; b := b || pp;
+    end loop;
+    insert into public.property_documents (property_id, kind, name, path, bucket, source, mime_type) values (hj, 'LIM report', 'rbj.pdf', 'properties/' || hj || '/docs/rbj.pdf', 'property-files', 'uploaded', 'application/pdf') returning id into doc;
+    perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
+    j := public.agent_photo_order_save(h4, array[a[3], a[1], a[2], oq]); j := public.agent_photo_order_save(hj, array[b[3], b[2], b[1]]);
+    begin update public.property_documents set property_id = h4 where id = b[1]; if found then out := out || E'\n43 A PHOTO MOVED WITHOUT A JOIN'; else m := m + 1; end if; exception when others then m := m + 1; end;
+    execute 'reset role'; perform set_config('app.home_join', 'on', true);
+    begin update public.property_documents set position = 9 where id = a[1]; out := out || E'\n43 A JOIN SET A PLACE'; exception when others then m := m + 1; end;
+    begin update public.property_documents set path = 'properties/' || h4 || '/photos/x.jpg' where id = b[1]; out := out || E'\n43 A JOIN MOVED A FILE'; exception when others then m := m + 1; end;
+    update public.property_documents set property_id = h4 where property_id = hj; perform set_config('app.home_join', 'off', true);
+    select array_agg(h.id order by h.n) into l from public.home_photo_order(h4) h;
+    out := out || E'\n43 two files for one home joined, both ordered: ' || case when l = array[a[3], a[1], a[2], oq, b[3], b[2], b[1]] then 'the kept home''s order first, then the ones that came, in theirs' else 'WRONG ' || l::text end
+      || ', their files where they were ' || case when (select bool_and(d.path like 'properties/' || hj || '/%' and d.position is null = (d.kind <> 'Photo')) from public.property_documents d where d.id = any (b || doc)) then 'yes' else 'NO' end || '; no other way: refused ' || m || ' of 3';
+    -- afterwards the whole home is ordered together, and a moved one can still be captioned, shared, removed and brought back
+    execute 'set local role authenticated'; j := public.agent_photo_order_save(h4, array[b[2], a[3], b[1]]);
+    j := public.agent_photos_do(h4, array[b[2], a[1]], 'share'); j := public.agent_photos_do(h4, array[b[2]], 'remove'); j := public.agent_photos_do(h4, array[b[2]], 'restore'); update public.property_documents set caption = 'Rb' where id = b[2]; execute 'reset role';
+    select array_agg(h.id order by h.n) into l from public.home_photo_order(h4) h;
+    out := out || '; ordered again together ' || case when l = array[b[2], a[3], b[1], a[1], a[2], oq, b[3]] and (select max(position) = 7 from public.property_documents where property_id = h4) and (select caption = 'Rb' from public.property_documents where id = b[2]) then 'yes' else 'NO ' || l::text end;
+    perform set_config('request.jwt.claims', '', true);
+  end;
 
   -- ── section 4: the sales report's link picture (one name in a public bucket, and Tim's list of photos on the site-wide row) ──
   declare g1 uuid := gen_random_uuid(); g2 uuid := gen_random_uuid(); sp text := 'share/sales-report.jpg'; nm text; rest text; pub text; l jsonb; m int := 0; ok int := 0;

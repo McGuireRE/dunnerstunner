@@ -225,6 +225,17 @@ $$;
 create or replace function public.repo_shareable(p_kind text, p_source text) returns boolean language sql stable security definer set search_path = public as $$
   select coalesce(p_source, '') <> 'generated' and exists (select 1 from public.repo_kinds k where k.kind = p_kind and k.shareable);
 $$;
+-- 097 (the check for doubles) goes before 082: its home_joined_to and its two functions on property_documents, word for word, and the columns of
+-- record_shelf the first one reads
+create table public.record_shelf (id uuid primary key default gen_random_uuid(), kind text not null, record_id uuid not null, state text not null, kept jsonb not null default '{}');
+alter table public.record_shelf enable row level security;
+create or replace function public.home_joined_to(p_id uuid) returns uuid language plpgsql volatile security definer set search_path = public as $$
+begin
+  if not public.is_agent() then return null; end if;   -- only Tim files things on a file that could be joined; the system files signed papers, and those stop a join
+  perform 1 from public.properties where id = p_id for key share;   -- a join of this file finishes first, and is then seen (the same lock the row itself is about to take)
+  return (select (s.kept->>'joined_to')::uuid from public.record_shelf s where s.kind = 'property' and s.record_id = p_id and s.state = 'removed' and s.kept ? 'joined_to');
+end $$;
+revoke all on function public.home_joined_to(uuid) from public, anon; grant execute on function public.home_joined_to(uuid) to authenticated, service_role;
 create or replace function public.guard_property_document() returns trigger language plpgsql set search_path = public as $$
 declare who text := coalesce(auth.jwt()->>'email', 'system');
 begin
@@ -232,6 +243,9 @@ begin
   if tg_op = 'DELETE' then
     raise exception 'Items on a property file are kept. Remove one with Remove, which archives it';
   end if;
+  if tg_op = 'INSERT' and new.property_id is not null and public.home_joined_to(new.property_id) is not null then   -- 097: a photo still on its way to a file that was joined
+    raise exception 'This property file was joined to %. Add it there', coalesce((select nullif(btrim(p.address), '') from public.properties p where p.id = public.home_joined_to(new.property_id)), 'another one');   -- 097
+  end if;   -- 097
   new.folder := (select k.folder from public.repo_kinds k where k.kind = new.kind);
   if (new.property_id is null) = (new.contact_id is null) then raise exception 'A file sits on one property or with one person'; end if;   -- 063
   if new.contact_id is not null then   -- 063: a person's file (a buyer's photos, screenshots and documents)
@@ -243,10 +257,10 @@ begin
     if tg_op = 'INSERT' and (new.path !~ ('^people/' || new.contact_id::text || '/(photos|docs)/[A-Za-z0-9._-]+$') or new.path ~ '/\.\.?$') then raise exception 'A file must sit in its own person''s folder'; end if;   -- 063
     if new.thumb_path is not null and (new.thumb_path !~ ('^people/' || split_part(new.path, '/', 2) || '/(photos|docs)/[A-Za-z0-9._-]+$') or new.thumb_path ~ '/\.\.?$') then raise exception 'A preview must sit beside its file'; end if;   -- 063
   else   -- 063
-  if new.bucket = 'property-files' and new.path not like 'properties/' || new.property_id::text || '/%' then
+  if tg_op = 'INSERT' and new.bucket = 'property-files' and new.path not like 'properties/' || new.property_id::text || '/%' then   -- 097: as it is filed; the path itself never changes (below), and a joined file's stays in the folder it was filed in
     raise exception 'A file must sit in its own property''s folder';
   end if;
-  if new.thumb_path is not null and new.thumb_path not like 'properties/' || new.property_id::text || '/%' then
+  if new.thumb_path is not null and new.thumb_path not like 'properties/' || (case when tg_op = 'UPDATE' and old.bucket = 'property-files' and old.path like 'properties/%/%' then split_part(old.path, '/', 2) else new.property_id::text end) || '/%' then   -- 097: beside its file
     raise exception 'A preview must sit in its own property''s folder';
   end if;
   end if;   -- 063
@@ -259,8 +273,9 @@ begin
   if old.source = 'generated' and (to_jsonb(new) - 'updated_at' - 'folder') is distinct from (to_jsonb(old) - 'updated_at' - 'folder') then
     raise exception 'A signed document is kept exactly as it was filed';
   end if;
-  if new.id <> old.id or new.property_id <> old.property_id or new.path <> old.path or new.bucket <> old.bucket or new.source <> old.source
-     or new.property_id is distinct from old.property_id   -- 063 (the line above misses an empty property: a file never moves between a property and a person either)
+  if new.id <> old.id or new.path <> old.path or new.bucket <> old.bucket or new.source <> old.source
+     or (new.property_id is distinct from old.property_id   -- 063 (a file never moves between a property and a person either)
+         and not (old.property_id is not null and new.property_id is not null and coalesce(current_setting('app.home_join', true), '') = 'on'))   -- 097: only a join of two files for one home moves it; a signed one never (above)
      or (new.contact_id is distinct from old.contact_id and not (old.contact_id is not null and new.contact_id is not null and coalesce(current_setting('app.person_join', true), '') = 'on'))   -- 063: only "Same person" moves a person's files
      or new.created_at <> old.created_at or new.created_by is distinct from old.created_by
      or new.client_key is distinct from old.client_key or new.inspection_id is distinct from old.inspection_id
@@ -298,6 +313,7 @@ begin
     if (to_jsonb(new)->k) is distinct from (to_jsonb(old)->k) then ch := ch || jsonb_build_object(k, jsonb_build_object('from', to_jsonb(old)->k, 'to', to_jsonb(new)->k)); end if;
   end loop;
   if new.contact_id is distinct from old.contact_id then ch := ch || jsonb_build_object('person', jsonb_build_object('from', old.contact_id, 'to', new.contact_id)); end if;   -- 063: "Same person" moved it
+  if new.property_id is distinct from old.property_id then ch := ch || jsonb_build_object('home', jsonb_build_object('from', old.property_id, 'to', new.property_id)); end if;   -- 097: a join moved it
   if ch <> '{}'::jsonb then insert into public.property_document_events (property_id, contact_id, document_id, actor, kind, detail) values (new.property_id, new.contact_id, new.id, who, 'changed', ch); end if;   -- 063
   if old.archived_at is null and new.archived_at is not null then insert into public.property_document_events (property_id, contact_id, document_id, actor, kind, detail) values (new.property_id, new.contact_id, new.id, who, 'archived', jsonb_build_object('was_shared', old.shared_at is not null)); end if;   -- 063
   if old.archived_at is not null and new.archived_at is null then insert into public.property_document_events (property_id, contact_id, document_id, actor, kind) values (new.property_id, new.contact_id, new.id, who, 'restored'); end if;   -- 063
@@ -371,7 +387,7 @@ do $c$
 declare x text;
 begin
   select string_agg(proname || '=' || md5(prosrc), ',' order by proname) into x from pg_proc where pronamespace = 'public'::regnamespace and proname in ('agent_appraisal_save', 'agent_repo_archive', 'agent_repo_set', 'agent_repo_share', 'appraisal_wording_problem', 'guard_appraisal_view', 'guard_blank_document', 'guard_property_document', 'guard_report_document', 'log_property_document', 'repo_party', 'repo_person_kinds', 'repo_shareable', 'vendor_repo_list');
-  if x is distinct from 'agent_appraisal_save=bbaa0522878b3d8d56f7ad24ff8a08dc,agent_repo_archive=77c4b68f4aaf7c8164b256fe7793be19,agent_repo_set=9134f8a1d0edd01f8fd3c23012c1c7c7,agent_repo_share=c3ea1110daaa7e356eb11c19cce4afa8,appraisal_wording_problem=24beaa952f939d11980fde218a436ff6,guard_appraisal_view=9849d0871a22a76367f8133915dfbba0,guard_blank_document=3055e87f77c0002f79bbd5f332bcc1b6,guard_property_document=ba368aabe8b16edf04bc3c0fe4b3575a,guard_report_document=7eea55ce1fe384bd87cc4fef684553a8,log_property_document=baa40d7704085411eb4d544da3cbca8a,repo_party=00dfa6f2d3f8719b9c0e2a88629bcb7c,repo_person_kinds=f15f21f27dac75cbb1fdab6373d6b4b7,repo_shareable=999173f4aba51ec4516c778c3d9fef5a,vendor_repo_list=f73da76afe3d7781ca14953581c7d65b' then raise exception 'stand-in differs from live (section 3): %', x; end if;
+  if x is distinct from 'agent_appraisal_save=bbaa0522878b3d8d56f7ad24ff8a08dc,agent_repo_archive=77c4b68f4aaf7c8164b256fe7793be19,agent_repo_set=9134f8a1d0edd01f8fd3c23012c1c7c7,agent_repo_share=c3ea1110daaa7e356eb11c19cce4afa8,appraisal_wording_problem=24beaa952f939d11980fde218a436ff6,guard_appraisal_view=9849d0871a22a76367f8133915dfbba0,guard_blank_document=3055e87f77c0002f79bbd5f332bcc1b6,guard_property_document=452e050ac25cb7941a10eae164cf1562,guard_report_document=7eea55ce1fe384bd87cc4fef684553a8,log_property_document=d6cf3a318c314fb74b9daae4f1382e6b,repo_party=00dfa6f2d3f8719b9c0e2a88629bcb7c,repo_person_kinds=f15f21f27dac75cbb1fdab6373d6b4b7,repo_shareable=999173f4aba51ec4516c778c3d9fef5a,vendor_repo_list=f73da76afe3d7781ca14953581c7d65b' then raise exception 'stand-in differs from live (section 3): %', x; end if;
 end $c$;
 -- an appraisal already sent, with a photo, as live has
 do $s$
@@ -478,3 +494,7 @@ begin
   select string_agg(proname || '=' || md5(prosrc), ',' order by proname) into x from pg_proc where pronamespace = 'public'::regnamespace and proname in ('agent_site_profile_save', 'site_channel_value_ok', 'site_profile_public');
   if x is distinct from 'agent_site_profile_save=541564306a7fadb0bf24b09f11c9ade7,site_channel_value_ok=888425be3e148059a9e6ade3fe77ab02,site_profile_public=f9fc89b473d1b9cfc92ae62f73109e1e' then raise exception 'stand-in differs from live: %', x; end if;
 end $c$;
+
+-- 095 (data care) goes before 082 too: a Sales library photo once on a comparable, word for word
+create unique index appraisal_media_library_once on public.appraisal_media (comp_id, file_name)
+  where comp_id is not null and file_name ~ '^reinz_[0-9]+_[0-9a-f]+\.jpg$';

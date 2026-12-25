@@ -16,7 +16,7 @@ declare out text := ''; r text; n int; bad int; t0 timestamptz := clock_timestam
 begin
   if (select md5(prosrc) from pg_proc where oid = 'public.guard_appraisal_media'::regproc) <> '1c297e9392025659553eb2f5e3f4d280' then
     raise exception 'STOPPED: guard_appraisal_media is not the body 082 was written from, so nothing was run'; end if;
-  if (select string_agg(md5(prosrc), ',' order by proname) from pg_proc where oid in ('public.guard_property_document'::regproc, 'public.vendor_repo_list'::regproc)) <> 'ba368aabe8b16edf04bc3c0fe4b3575a,f73da76afe3d7781ca14953581c7d65b' then
+  if (select string_agg(md5(prosrc), ',' order by proname) from pg_proc where oid in ('public.guard_property_document'::regproc, 'public.vendor_repo_list'::regproc)) <> '452e050ac25cb7941a10eae164cf1562,f73da76afe3d7781ca14953581c7d65b' then
     raise exception 'STOPPED: guard_property_document or vendor_repo_list is not the body 082 was written from, so nothing was run'; end if;
 
   -- ── before 082: photos filed the old way, on drafts and on a sent appraisal ──
@@ -75,6 +75,10 @@ begin
   select string_agg(coalesce(proacl::text, '') || prosecdef::text || provolatile::text || coalesce(proconfig::text, '') || proowner::text, '|' order by proname) into acl_before from pg_proc where oid in ('public.guard_appraisal_media'::regproc, 'public.guard_property_document'::regproc, 'public.vendor_repo_list'::regproc);
 
   set local lock_timeout = '5s';
+
+do $first$ begin
+  if to_regprocedure('public.home_joined_to(uuid)') is null then raise exception 'STOPPED: 097 is not on yet, and it goes before 082. Nothing was changed'; end if;
+end $first$;
 
 alter table public.appraisal_media add column if not exists thumb_path text;
 alter table public.appraisal_media drop constraint if exists appraisal_media_thumb_path_check;
@@ -179,6 +183,9 @@ begin
   if tg_op = 'DELETE' then
     raise exception 'Items on a property file are kept. Remove one with Remove, which archives it';
   end if;
+  if tg_op = 'INSERT' and new.property_id is not null and public.home_joined_to(new.property_id) is not null then   -- 097: a photo still on its way to a file that was joined
+    raise exception 'This property file was joined to %. Add it there', coalesce((select nullif(btrim(p.address), '') from public.properties p where p.id = public.home_joined_to(new.property_id)), 'another one');   -- 097
+  end if;   -- 097
   new.folder := (select k.folder from public.repo_kinds k where k.kind = new.kind);
   if (new.property_id is null) = (new.contact_id is null) then raise exception 'A file sits on one property or with one person'; end if;   -- 063
   if new.contact_id is not null then   -- 063: a person's file (a buyer's photos, screenshots and documents)
@@ -190,14 +197,15 @@ begin
     if tg_op = 'INSERT' and (new.path !~ ('^people/' || new.contact_id::text || '/(photos|docs)/[A-Za-z0-9._-]+$') or new.path ~ '/\.\.?$') then raise exception 'A file must sit in its own person''s folder'; end if;   -- 063
     if new.thumb_path is not null and (new.thumb_path !~ ('^people/' || split_part(new.path, '/', 2) || '/(photos|docs)/[A-Za-z0-9._-]+$') or new.thumb_path ~ '/\.\.?$') then raise exception 'A preview must sit beside its file'; end if;   -- 063
   else   -- 063
-  if new.bucket = 'property-files' and new.path not like 'properties/' || new.property_id::text || '/%' then
+  if tg_op = 'INSERT' and new.bucket = 'property-files' and new.path not like 'properties/' || new.property_id::text || '/%' then   -- 097: as it is filed; the path itself never changes (below), and a joined file's stays in the folder it was filed in
     raise exception 'A file must sit in its own property''s folder';
   end if;
-  if new.thumb_path is not null and new.thumb_path not like 'properties/' || new.property_id::text || '/%' then
+  if new.thumb_path is not null and new.thumb_path not like 'properties/' || (case when tg_op = 'UPDATE' and old.bucket = 'property-files' and old.path like 'properties/%/%' then split_part(old.path, '/', 2) else new.property_id::text end) || '/%' then   -- 097: beside its file
     raise exception 'A preview must sit in its own property''s folder';
   end if;
   end if;   -- 063
-  if new.position is distinct from (case when tg_op = 'UPDATE' then old.position end) and (new.contact_id is not null or new.kind is distinct from 'Photo' or coalesce(current_setting('app.photo_order', true), '') <> 'on') then raise exception 'A home''s photos are put in order together'; end if;   -- 082: only agent_photo_order_save
+  if tg_op = 'UPDATE' and new.property_id is distinct from old.property_id and coalesce(current_setting('app.home_join', true), '') = 'on' then new.position := old.position + 1000000;   -- 082 with 097: photos a join moves keep their own order, after the kept home's (numbered from 1 again when the home is next put in order)
+  elsif new.position is distinct from (case when tg_op = 'UPDATE' then old.position end) and (new.contact_id is not null or new.kind is distinct from 'Photo' or coalesce(current_setting('app.photo_order', true), '') <> 'on') then raise exception 'A home''s photos are put in order together'; end if;   -- 082: only agent_photo_order_save
   if tg_op = 'INSERT' then
     if new.shared_at is not null or new.archived_at is not null then raise exception 'Share or remove an item after it is filed'; end if;
     new.shared_by := null; new.archived_by := null; new.updated_at := now();
@@ -206,8 +214,9 @@ begin
   if old.source = 'generated' and (to_jsonb(new) - 'updated_at' - 'folder') is distinct from (to_jsonb(old) - 'updated_at' - 'folder') then
     raise exception 'A signed document is kept exactly as it was filed';
   end if;
-  if new.id <> old.id or new.property_id <> old.property_id or new.path <> old.path or new.bucket <> old.bucket or new.source <> old.source
-     or new.property_id is distinct from old.property_id   -- 063 (the line above misses an empty property: a file never moves between a property and a person either)
+  if new.id <> old.id or new.path <> old.path or new.bucket <> old.bucket or new.source <> old.source
+     or (new.property_id is distinct from old.property_id   -- 063 (a file never moves between a property and a person either)
+         and not (old.property_id is not null and new.property_id is not null and coalesce(current_setting('app.home_join', true), '') = 'on'))   -- 097: only a join of two files for one home moves it; a signed one never (above)
      or (new.contact_id is distinct from old.contact_id and not (old.contact_id is not null and new.contact_id is not null and coalesce(current_setting('app.person_join', true), '') = 'on'))   -- 063: only "Same person" moves a person's files
      or new.created_at <> old.created_at or new.created_by is distinct from old.created_by
      or new.client_key is distinct from old.client_key or new.inspection_id is distinct from old.inspection_id
@@ -615,6 +624,32 @@ create policy site_public_share_read on storage.objects for select to authentica
   out := out || E'\n41 the sent appraisals after all that, the home re-ordered under one: ' || case when sent3 = (select md5(string_agg(to_jsonb(v)::text, '|' order by v.id)) from public.appraisal_views v where v.status = 'sent') and (j->>'appraisals')::int = 0 then 'as they were' else 'CHANGED' end;
   out := out || E'\n42 who may call them: ' || case when (select bool_and(has_function_privilege('authenticated', p.oid, 'execute') = (p.proname like 'agent%') and not has_function_privilege('anon', p.oid, 'execute')) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('home_photo_order', 'home_photos_sorted', 'appraisal_photos_sorted', 'appraisal_photo_order', 'agent_photo_order_save', 'agent_photos_do', 'agent_appraisal_photo_order', 'agent_appraisal_photos_remove'))
     then 'a signed-in page the four of Tim''s, nobody the rest' else 'WRONG' end;
+
+  -- 097's join of two files for one home, both with photos in an order: h4 is kept, hj goes. Its photos' rows move while app.home_join is on
+  declare hj uuid; a uuid[] := '{}'; b uuid[] := '{}'; dj uuid; doc uuid; sg uuid; st timestamptz; l uuid[]; m int := 0; begin
+    insert into public.properties (address) values ('29 Rbhome Street, Rbvale') returning id into hj;
+    for i in 1..3 loop
+      insert into public.property_documents (property_id, kind, name, path, bucket, source, mime_type, thumb_path, taken_at) values (h4, 'Photo', 'rbk' || i || '.jpg', 'properties/' || h4 || '/photos/rbk' || i || '.jpg', 'property-files', 'uploaded', 'image/jpeg', 'properties/' || h4 || '/photos/rbk' || i || '.thumb.jpg', now() - (10 - i) * interval '1 day') returning id into pp; a := a || pp;
+      insert into public.property_documents (property_id, kind, name, path, bucket, source, mime_type, thumb_path, taken_at) values (hj, 'Photo', 'rbg' || i || '.jpg', 'properties/' || hj || '/photos/rbg' || i || '.jpg', 'property-files', 'uploaded', 'image/jpeg', 'properties/' || hj || '/photos/rbg' || i || '.thumb.jpg', now() - (30 - i) * interval '1 day') returning id into pp; b := b || pp;
+    end loop;
+    insert into public.property_documents (property_id, kind, name, path, bucket, source, mime_type) values (hj, 'LIM report', 'rbj.pdf', 'properties/' || hj || '/docs/rbj.pdf', 'property-files', 'uploaded', 'application/pdf') returning id into doc;
+    perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
+    j := public.agent_photo_order_save(h4, array[a[3], a[1], a[2], oq]); j := public.agent_photo_order_save(hj, array[b[3], b[2], b[1]]);
+    begin update public.property_documents set property_id = h4 where id = b[1]; if found then out := out || E'\n43 A PHOTO MOVED WITHOUT A JOIN'; else m := m + 1; end if; exception when others then m := m + 1; end;
+    execute 'reset role'; perform set_config('app.home_join', 'on', true);
+    begin update public.property_documents set position = 9 where id = a[1]; out := out || E'\n43 A JOIN SET A PLACE'; exception when others then m := m + 1; end;
+    begin update public.property_documents set path = 'properties/' || h4 || '/photos/x.jpg' where id = b[1]; out := out || E'\n43 A JOIN MOVED A FILE'; exception when others then m := m + 1; end;
+    update public.property_documents set property_id = h4 where property_id = hj; perform set_config('app.home_join', 'off', true);
+    select array_agg(h.id order by h.n) into l from public.home_photo_order(h4) h;
+    out := out || E'\n43 two files for one home joined, both ordered: ' || case when l = array[a[3], a[1], a[2], oq, b[3], b[2], b[1]] then 'the kept home''s order first, then the ones that came, in theirs' else 'WRONG ' || l::text end
+      || ', their files where they were ' || case when (select bool_and(d.path like 'properties/' || hj || '/%' and d.position is null = (d.kind <> 'Photo')) from public.property_documents d where d.id = any (b || doc)) then 'yes' else 'NO' end || '; no other way: refused ' || m || ' of 3';
+    -- afterwards the whole home is ordered together, and a moved one can still be captioned, shared, removed and brought back
+    execute 'set local role authenticated'; j := public.agent_photo_order_save(h4, array[b[2], a[3], b[1]]);
+    j := public.agent_photos_do(h4, array[b[2], a[1]], 'share'); j := public.agent_photos_do(h4, array[b[2]], 'remove'); j := public.agent_photos_do(h4, array[b[2]], 'restore'); update public.property_documents set caption = 'Rb' where id = b[2]; execute 'reset role';
+    select array_agg(h.id order by h.n) into l from public.home_photo_order(h4) h;
+    out := out || '; ordered again together ' || case when l = array[b[2], a[3], b[1], a[1], a[2], oq, b[3]] and (select max(position) = 7 from public.property_documents where property_id = h4) and (select caption = 'Rb' from public.property_documents where id = b[2]) then 'yes' else 'NO ' || l::text end;
+    perform set_config('request.jwt.claims', '', true);
+  end;
 
   -- ── section 4: the sales report's link picture (one name in a public bucket, and Tim's list of photos on the site-wide row) ──
   declare g1 uuid := gen_random_uuid(); g2 uuid := gen_random_uuid(); sp text := 'share/sales-report.jpg'; nm text; rest text; pub text; l jsonb; m int := 0; ok int := 0;

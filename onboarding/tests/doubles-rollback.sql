@@ -303,6 +303,25 @@ __MIGRATION__
   insert into public.crm_contact_methods (contact_id, kind, value, opted_out_at) values (c3, 'phone', '021 000 0888', now()); insert into public.crm_contact_methods (contact_id, kind, value) values (c4, 'mobile', '021 000 0888');
   j := public.agent_double_get('person', c3, c4); j2 := public.agent_person_double_join(c3, c4, j->>'seen');
   CHECK(j2->>'state' = 'joined' and (select count(*) = 2 and bool_and(m.opted_out_at is not null) from public.crm_contact_methods m where m.contact_id = c3), 'a stop on the one kept covers the number both ways it is written');
+  -- 083's one rule, for two people no question links: they said yes on the one kept, and stopped emails at an address on the one that goes
+  insert into public.crm_contacts (display_name, marketing_consent, consent_source, consent_at) values ('Jay Rbdb', 'opted_in', 'Sign-up', now() - interval '9 days') returning id into c3; insert into public.crm_contacts (display_name) values ('Jay Rbdb') returning id into c4;
+  insert into public.crm_contact_methods (contact_id, kind, value) values (c3, 'mobile', '021 000 0889'), (c4, 'mobile', '021 000 0889'); insert into public.crm_contact_methods (contact_id, kind, value, opted_out_at) values (c4, 'email', 'rbdb.jay@example.com', now() - interval '1 day');
+  -- and a row on the one that goes that still asks him to split a name
+  insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (c4, 'lawyer_link', gen_random_uuid(), 'name', 'This name looks like more than one person (Jay and Kay). Split it into one record each.', null) returning id into lk;
+  j := public.agent_double_get('person', c3, c4); CHECK(j::text ~ 'said no to emails from you, so that stays a no', 'the page says the no stays: ' || left(j::text, 900));
+  j2 := public.agent_person_double_join(c3, c4, j->>'seen');
+  CHECK(j2->>'state' = 'joined' and (select x.marketing_consent = 'opted_out' and x.consent_source like 'From the record joined on %: no to emails at rbdb.jay@example.com' from public.crm_contacts x where x.id = c3), 'a no at an address on the one that went wins over a yes here');
+  CHECK((select count(*) from public.crm_contact_changes x where x.contact_id = c3 and x.what = 'consent' and x.label like 'Emails from you: Yes to No%') = 1, 'once in their history');
+  CHECK((select x.contact_id = c3 and x.doubt like 'This name looks like more than one person%' and x.doubt_contact_id is null and x.resolved_at is null from public.person_links x where x.id = lk), 'a name to split is still asked about');
+  -- a goal's question whether the two are one, when the row for them on that goal is taken first: answered by the join, never left asking about themself
+  insert into public.crm_contacts (display_name) values ('Kay Rbdb') returning id into c3; insert into public.crm_contacts (display_name) values ('Kay Rbdb') returning id into c4;
+  insert into public.crm_contact_methods (contact_id, kind, value) values (c3, 'mobile', '021 000 0890'), (c4, 'mobile', '021 000 0890');
+  insert into public.leads (kind, place) values ('buyer', 'Rbvale') returning id into u; update public.leads set contact_id = c4 where id = u; perform public.lead_people_put(u, c4, 'buyer', true);
+  delete from public.person_links x where x.contact_id = c4;
+  insert into public.person_links (contact_id, source, source_id, matched_by, created_at) select c4, 'lead_person', x.id, 'new', now() - interval '1 minute' from public.lead_people x where x.lead_id = u and x.contact_id = c4;
+  insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (c4, 'lead', u, 'name', 'Same phone number', c3) returning id into lk;
+  j := public.agent_double_get('person', c3, c4); j2 := public.agent_person_double_join(c3, c4, j->>'seen');
+  CHECK(j2->>'state' = 'joined' and (select x.contact_id = c3 and x.doubt is null and x.doubt_contact_id is null and x.resolved_at is not null from public.person_links x where x.id = lk), 'the question on their goal is answered by the join');
   end;
   -- formal: the one that goes must be one he could remove
   insert into public.properties (address, stage) values ('20 Rbdb Road, Rbvale, Dunedin', 'signed') returning id into f1; insert into public.properties (address) values ('20 Rbdb Rd, Rbvale, Dunedin') returning id into f2;

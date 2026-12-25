@@ -161,7 +161,7 @@ making it, check that nothing held today does the job.
 - Every change adds or extends a test. NZ English, no em dashes, no sideways scroll at 390 px, light and dark.
 
 ## The order to go live, and to come back
-After Buyer development (085), Area reports (086) and the Appraisals bundle (089, 091, 092): 095, 096 and 097 each stop with a plain
+After Buyer development (085), Area reports (086) the Appraisals bundle (089, 091, 092) and the "Same person" fix (083): 095, 096 and 097 each stop with a plain
 message if those aren't there. 095 carries 091's and 092's changes to the functions it also replaces.
 Going live: the migrations first, in order (095, 096, 097), then the push to main. `SALES-UPDATE-RUN.md` is read from main, and an importer
 without 095 files a dry run for real; the run's READY CHECK is the second guard, not the first. No Sales library update may be running.

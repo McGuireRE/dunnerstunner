@@ -4134,7 +4134,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let shut = false; const back = () => { if (!shut) finish(); };
     const finish = async () => { shut = true; window.removeEventListener('popstate', back); W.remove(); kids.forEach(x => { x.inert = false; }); document.documentElement.classList.remove('bd-lock'); if (BUY.cur && BUY.cur.host === W.firstElementChild) BUY.cur = null; if (from && from.isConnected) from.focus({ preventScroll: true }); await buyFlush(pid, true); if (o.onClose) o.onClose(); };
     try { history.pushState({ portal: CUR, bd: 1 }, '', location.href); } catch (_) { } window.addEventListener('popstate', back);
-    const close = () => { if (shut) return; if (history.state && history.state.bd) history.back(); else finish(); };
+    let going = false; const close = () => { if (shut || going) return; if (history.state && history.state.bd) { going = true; history.back(); } else finish(); };   // a second tap on Done goes back no further
     W.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented && !DRAGORD.dragging()) { e.preventDefault(); close(); } });
     const host = W.firstElementChild; buyMount(host, pid, { over: true, present: !!o.present, close }).then(() => { const h = host.querySelector('h1'); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } });
   }
@@ -12632,7 +12632,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const box = document.createElement('div'); box.className = 'card okc tight'; box.id = 'ldShotKept';
         box.innerHTML = `${r.already_saved ? '<p class="small" id="ldCapAgain" style="margin:0 0 6px">This capture had already saved, so this is that lead. Any change you made just now is not on it: open the lead to change it.</p>' : ''}<p class="small" style="margin:0 0 6px">Lead saved. This address is a property file, so the screenshot stays here: add it on the file if you want it kept. ${plink('properties/' + r.property_id, 'Open the property file')} · ${plink('leads/' + r.id, 'Open the lead')}</p><img alt="Your screenshot" style="max-width:100%;max-height:240px;border-radius:8px" src="${URL.createObjectURL(shot)}"><div id="ldCapDoubt"></div>`;
         // 061: the "Same person?" row here too, when the new person may be someone already on record
-        if (r.person && r.person.doubt_contact) (async () => { try { const { data } = await sb.rpc('agent_lead_get', { p_id: r.id }); const q = (data && data.doubts) || [], el = $('#ldCapDoubt'); if (!el || !q.length) return; el.innerHTML = q.map(doubtRowHTML).join(''); doubtWire(el, m => { el.innerHTML = `<p class="small">${esc(m)}</p>`; }); } catch (_) { } })();
+        if (r.person && r.person.doubt_contact) (async () => { try { const { data } = await sb.rpc('agent_lead_get', { p_id: r.id }); const q = (data && data.doubts) || [], el = $('#ldCapDoubt'); if (!el || !q.length) return; el.innerHTML = q.map(doubtRowHTML).join(''); doubtWire(el, (m, no) => { el.innerHTML = `<p class="small">${esc(m)}</p>${no}`; }); } catch (_) { } })();
         b.closest('.toolbar').after(box); clearForm(); $('#ldPlace').focus(); return;
       }
       if (shot && okId(r.property_id)) rqAdd([shot], { pid: r.property_id, kind: LEAD_SHOT });   // the one store, on the lead's property; it uploads by itself
@@ -13212,7 +13212,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     <div class="toolbar"><button class="btn ghost" type="button" data-dsame="${esc(x.link_id)}">Same person</button><button class="btn link" type="button" data-dother="${esc(x.link_id)}">Someone else</button></div></div>`;
   function doubtWire(box, after) {
     $$('[data-dsame],[data-dother]', box).forEach(b => b.addEventListener('click', async () => { const same = !!b.dataset.dsame;
-      if (await leadCall(b, 'agent_person_link_resolve', { p_link: b.dataset.dsame || b.dataset.dother, p_same: same })) after(same ? 'Joined: one person now, with their goals together.' : 'Kept as two people.'); }));
+      const r = await leadCall(b, 'agent_person_link_resolve', { p_link: b.dataset.dsame || b.dataset.dother, p_same: same }); if (!r) return;
+      // 083: the newer record had a no (their answer, an address opted out, or do not contact) and the one he had said yes: the no came across, and he is told in a line that stays on the page, true for each of those
+      after(same ? 'Joined: one person now, with their goals together.' : 'Kept as two people.', r.said && r.said.emails_no ? '<p class="small" role="status" data-nocame>The newer record had a no to emails or was marked do not contact, so Emails from you says No now.</p>' : ''); }));
   }
   // 068: one sign-up from the Dunedin Sales Report, as facts (the lead's page, "From the sales report")
   const RS_MAINLY = { buying: 'Mainly buying', selling: 'Mainly selling', curious: 'Just curious' };
@@ -13477,7 +13479,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-ppart]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_lead_people_set', { p_id: id, p_contact: b.dataset.ppart, p: { part: $('#gpPart-' + b.dataset.ppart).value } })) redraw('Part saved.'); }));
     $$('[data-pfirst]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_lead_people_set', { p_id: id, p_contact: b.dataset.pfirst, p: { connect_first: true } })) redraw('They are the one to connect with first now.'); }));
     $$('[data-poff]').forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to take them off'; return; } if (await leadCall(b, 'agent_lead_people_set', { p_id: id, p_contact: b.dataset.poff, p: { remove: true } })) redraw('Taken off this goal. Their record stays.'); }));
-    doubtWire($('#ldGoalPeople') || document, m => redraw(m));
+    doubtWire($('#ldGoalPeople') || document, (m, no) => redraw(m).then(() => { const g = $('#ldGoalPeople'); if (no && g) $('h2', g).insertAdjacentHTML('afterend', no); }));
     const lw = $('#lwSave'); if (lw) lw.addEventListener('click', async () => { const num = x => String(($('#' + x) || {}).value || '').replace(/[$,\s]/g, '');
       const q = d.kind === 'seller' ? { motivation: $('#lwMot').value.trim(), timeframe: $('#lwTime').value.trim(), price_expectation: num('lwHope'), note: $('#lwNote').value.trim() }
         : { price_min: num('lwMin'), price_max: num('lwMax'), suburbs: $('#lwAreas').value.split(',').map(x => x.trim()).filter(Boolean), bedrooms_min: num('lwBeds'), note: $('#lwNote').value.trim() };
@@ -14836,9 +14838,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-abs-go]').forEach(a => a.addEventListener('click', () => { ABS_GO = a.dataset.absGo; }));
     if (sd && sd.snaps.length) ev.docOpens = await apDocOpens(sd.chain, sd.snaps);
     AP_DOCS = { mode: 'agent', files: Object.fromEntries(Object.entries(ev.docFiles || {}).map(([k, v]) => ['d-' + k, v.path]).concat(Object.entries(ev.libFiles || {}).map(([k, v]) => ['g-' + k, v.path]))) };
-    const paint = () => { $('#apvDoc').innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos($('#apvDoc')); apvCharts(rec, ev); }; paint();
+    const doc = $('#apvDoc'), paint = () => { doc.innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos(doc); apvCharts(rec, ev); }; paint();   // only ever this page's own: he may be on another appraisal by the time it is drawn again
     // 085: buyer development opens over this page and closes back to the same place; a draft that uses it shows the change at once
-    $$('#apvPage [data-bdopen]').forEach(b => b.addEventListener('click', () => buyOver(rec.property_id, { onClose: async () => { const f = await buyFollow(rec); if ($('#apvDoc') && f.changed) { const y = window.scrollY; paint(); window.scrollTo(0, y); } if (!f.ok) toast('The appraisal keeps the buyers it had: ' + f.why, 'err'); } })));
+    $$('#apvPage [data-bdopen]').forEach(b => b.addEventListener('click', () => buyOver(rec.property_id, { onClose: async () => { const f = await buyFollow(rec); if (doc.isConnected && f.changed) { const y = window.scrollY; paint(); window.scrollTo(0, y); } if (!f.ok) toast('The appraisal keeps the buyers it had: ' + f.why, 'err'); } })));
     const pb = $('#apvPrint'); if (pb) pb.addEventListener('click', () => { apsOpenAll(); window.print(); });
     if (sd) { apSentWire(rec, sd); apPendingWire(rec, () => viewAppraisalView(rec.id, false)); }
     // 050: the closing panel's button: on Tim's own page it opens Your priorities as a preview that saves nothing. 053: presenting, it
@@ -18143,12 +18145,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // tpl (048): a template's sections: the header clip, the mockup listing switched on or off, and the reviews; nothing belonging to one
   // appraisal (uploads, a video address, the lines heard, photos, the advertisement, the ideal buyers or private notes)
   async function viewAppraisalSections(id, keep, tpl) {
+    // still the address on screen: he may open another appraisal's Sections before this one has loaded, and it is loading too
+    const mine = () => CUR === `appraisals/${tpl ? 'templates/' : ''}${id}/sections`; if (!mine()) return;
     header('Sections', '', 0); actions(false); document.body.classList.remove('apv-present');
     const nav = NAV_SEQ;   // another page opened while this one loads (another appraisal's Sections too): this one never draws under its address
     if (!keep) { ABS_PK = null; ABS_ADD = null; } if (!keep) main().innerHTML = '<div class="loading">Loading...</div>';
     let rec = null; if (tpl) rec = await tplRec(id); else try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
     await siteReady();   // the contact switches, for the {{reach}} check on save
-    if (nav !== NAV_SEQ || (!keep && !$('#main .loading'))) return;
+    if (nav !== NAV_SEQ || !mine() || (!keep && !$('#main .loading'))) return;
     if (!rec) return viewPortalMissing();
     if (!(rec.setup && rec.setup.v)) {
       main().innerHTML = `<div class="view-pad" id="absHand"><span class="agent-flag af-plain">Only you see this</span><h1>Sections</h1><div class="card note tight"><p class="small" style="margin:0">This appraisal was loaded by hand, so its wording is its own. Change its figures on its own page.</p></div><div class="toolbar">${plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn primary')}</div></div>`;
@@ -18170,7 +18174,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (lib.length) Object.assign(urls, await hlClipUrls(lib.map(c => c.id)));
     const libDefault = (lib.find(c => c.is_default && !c.archived_at) || {}).id || '';
     let bdDoc = null; const bdFollow = tpl ? { ok: true } : await buyFollow(rec); if (pid && !sent) try { bdDoc = await buyRead1(pid); } catch (_) { }   // 085
-    if (nav !== NAV_SEQ || (!keep && !$('#main .loading'))) return;
+    if (nav !== NAV_SEQ || !mine() || (!keep && !$('#main .loading'))) return;
     if (keep && !$('#absPage')) return;
     let linksAt = Date.now();
     const S = JSON.parse(JSON.stringify(rec.setup));
@@ -18467,6 +18471,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const tickedFacts = offer.filter(x => factOn(x.key) && x.key !== 'rooms').map(x => x.key);
       const { data, error } = await sb.functions.invoke('doc-prefill', { body: { mode: 'appraisal_draft', part, appraisal_id: rec.id, facts: part === 'ad' ? tickedFacts : [] } });
       const d = await fnJson(data, error); if (!here()) return; btn = live(btn); btn.disabled = false;
+      if (part === 'buyers' && S.buyers.plan) return toastOnly('The draft wasn\'t used, as buyer development is ticked.');   // ticked while it drafted
       if (!d || !d.ok) return atBtn(btn, (d && (d.message || d.error)) || (netErr(error) ? 'No signal. Try again when you have signal.' : 'The AI didn\'t answer. Try again in a minute.'), 'err');
       const r = d.result || {}; read();   // what he typed while it drafted
       if (part === 'heard') { S.heard.lines = S.heard.lines.filter(l => l.ticked).concat((r.lines || []).map(l => ({ id: crypto.randomUUID(), text: l.text, ticked: false }))); pending.heard = { private_note: r.private_note || '', problems: (r.lines || []).filter(l => l.problem).map(l => l.problem) }; }
@@ -18506,7 +18511,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const ir = $('#absIntroRm'); if (ir) ir.addEventListener('click', () => remove('intro', ir));
       ['heard', 'ad', 'buyers'].forEach(p => { const b = $('#abs' + p + 'Draft'); if (b) b.addEventListener('click', () => draft(p, b)); });
       const bp = $('#absBuyPlan'); if (bp) bp.addEventListener('change', () => { read(); S.buyers.ticked = false; if (bp.checked) { S.buyers.plan = true; S.buyers.copy = BUYD.copyOf(bdDoc); } else { delete S.buyers.plan; delete S.buyers.copy; } JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); const b = $('#absBuyPlan') || $('#absBuyOpen'); if (b) b.focus({ preventScroll: true }); });
-      const bo = $('#absBuyOpen'); if (bo) bo.addEventListener('click', () => { read(); buyOver(pid, { onClose: async () => { await absPlanRead(); if (!here()) return; read(); if (S.buyers.plan) { const c = BUYD.copyOf(bdDoc); if (!BUYD.same(c, S.buyers.copy)) { S.buyers.copy = c; JDIRTY = true; } } const y = window.scrollY; draw(); window.scrollTo(0, y); const b = $('#absBuyOpen'); if (b) b.focus({ preventScroll: true }); } }); });
+      const bo = $('#absBuyOpen'); if (bo) bo.addEventListener('click', () => { read(); buyOver(pid, { onClose: async () => { await absPlanRead(); if (!here()) return; read(); if (S.buyers.plan) { const c = BUYD.copyOf(bdDoc); if (!BUYD.same(c, S.buyers.copy)) { S.buyers.copy = c; JDIRTY = true; } }
+        const n = $('#bn-absSave'), was = n && !n.hidden && n._msg ? [n._msg, n.dataset.kind] : null; redrawKeep(); if (was) atBtn($('#absSave'), ...was);   // what he is typing, and what was said while it was open, stay
+        const f = document.activeElement, b = $('#absBuyOpen'); if (b && (!f || f === document.body)) b.focus({ preventScroll: true }); } }); });
       if ($('#absHeardAdd')) $('#absHeardAdd').addEventListener('click', () => { read(); S.heard.lines.push({ id: crypto.randomUUID(), text: '', ticked: false }); JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); const t = $('#absL' + (S.heard.lines.length - 1)); if (t) t.focus(); });
       $$('[data-abr]').forEach(b => b.addEventListener('click', () => { read(); S.heard.lines.splice(+b.dataset.abr, 1); JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); }));
       // 080: the chooser: the same tiles, ticked, then added together ("Add 3 to the mockup"). What is ticked outlives a redraw of this screen
