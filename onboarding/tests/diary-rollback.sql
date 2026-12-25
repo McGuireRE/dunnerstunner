@@ -25,8 +25,8 @@ __MIGRATION__
   CHECK(k0 = (select md5(coalesce(string_agg((to_jsonb(m) - 'offer_id' - 'gone')::text, ',' order by m.id), '')) from public.crm_communication_links m), 'every tag is as it was');
   CHECK((select count(*) from public.crm_communications where pre_diary) = t0 and not exists (select 1 from public.crm_communications where not pre_diary), 'they are marked from before the diary');
   select jsonb_object_agg(p.oid::regprocedure::text, md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, '')) into f1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f';
-  CHECK(f1 @> (f0 - 'agent_lead_touch(uuid,jsonb)' - 'agent_lead_use_record(uuid,uuid,text)' - 'lead_person_join(uuid,uuid,uuid)'), 'only the three functions named were changed, in body or grants');
-  CHECK((select bool_and(right(f1->>k, -32) = right(f0->>k, -32)) from unnest(array['agent_lead_touch(uuid,jsonb)', 'agent_lead_use_record(uuid,uuid,text)', 'lead_person_join(uuid,uuid,uuid)']) k), 'and those kept their grants');
+  CHECK(f1 @> (f0 - 'agent_lead_touch(uuid,jsonb)' - 'agent_lead_use_record(uuid,uuid,text)' - 'lead_person_join(uuid,uuid,uuid)' - 'agent_area_report_sent(uuid,text,boolean)'), 'only the four functions named were changed, in body or grants');
+  CHECK((select bool_and(right(f1->>k, -32) = right(f0->>k, -32)) from unnest(array['agent_lead_touch(uuid,jsonb)', 'agent_lead_use_record(uuid,uuid,text)', 'lead_person_join(uuid,uuid,uuid)', 'agent_area_report_sent(uuid,text,boolean)']) k), 'and those kept their grants');
   CHECK((select count(*) from pg_class c where c.relname in ('diary_tag_changes', 'diary_answers', 'diary_accounts', 'diary_personal', 'crm_communications', 'crm_communication_links') and c.relrowsecurity) = 6, 'row level security on all six');
 
   -- 2. who may do what
@@ -274,6 +274,25 @@ __MIGRATION__
   CHECK(public.agent_diary_get(e5)->'tags'->0->>'id' = p4::text and jsonb_array_length(public.agent_diary_get(e6)->'tags') = 1, 'entries about the place alone go with it, and one about both keeps one tag');
   r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb sent after the swap', 'tags', jsonb_build_array(jsonb_build_object('kind', 'property', 'id', p3))));
   CHECK(r->'tags'->0->>'id' = p4::text, 'and a note still on the phone then follows it');
+
+  -- 11b. an area report marked sent, then "Not sent after all" (086): the entry stays, with that under it
+  select count(*) into n from public.crm_communications; select last_contacted_at::text into x from public.crm_contacts where id = mary;
+  insert into public.area_reports (kind, contact_id, lead_id, property_id, started_from, own_listing, status, slug, token_hash) values ('seller', mary, l4, p4, 'lead', false, 'ready', 'rb-diary', repeat('ab', 32)) returning id into g1;
+  perform public.agent_area_report_sent(g1, 'text'); perform public.agent_area_report_sent(g1, 'text');
+  select sent_touch into e5 from public.area_reports where id = g1; r := public.agent_diary_get(e5);
+  CHECK((select count(*) from public.crm_communications) = n + 1 and r->>'channel' = 'sms' and r->>'source' = 'area_report' and r->>'words' like 'Sent an area report: %' and not (r->>'pre_diary')::boolean and jsonb_array_length(r->'tags') = 3, 'an area report sent is one entry, about the lead, the person and the place');
+  CHECK((select last_contacted_at::text from public.crm_contacts where id = mary) is distinct from x and (select prospective_seller_at is not null from public.leads where id = l4), 'and counts as a contact, and marks the lead');
+  perform public.agent_area_report_sent(g1, null, false); r2 := public.agent_diary_get(e5);
+  CHECK(r2->>'words' = r->>'words' and r2->'happened_at' = r->'happened_at' and jsonb_array_length(r2->'corrections') = 1 and r2->'corrections'->0->>'words' = 'Not sent after all.', 'not sent after all: the entry stays as it was, and says so under it');
+  CHECK((select public.agent_diary_get((r2->'corrections'->0->>'id')::uuid)->'tags') = r->'tags' and (select count(*) from public.crm_communications) = n + 2, 'the correction is about the same people and places');
+  CHECK((select last_contacted_at::text from public.crm_contacts where id = mary) is not distinct from x and (select prospective_seller_at is null from public.leads where id = l4) and (select status = 'ready' and sent_at is null and sent_touch is null from public.area_reports where id = g1), 'the last contact, the lead''s mark and the report go back as before');
+  perform public.agent_area_report_sent(g1, null, false);
+  CHECK((select count(*) from public.crm_communications) = n + 2, 'a second tap adds nothing');
+  perform public.agent_area_report_sent(g1, 'email'); select sent_touch into e6 from public.area_reports where id = g1;
+  CHECK(e6 <> e5 and (select count(*) from public.crm_communications) = n + 3 and jsonb_array_length(public.agent_diary_get(e6)->'corrections') = 0, 'sent for real later is an entry of its own');
+  perform public.agent_diary_tags(e6, jsonb_build_array(jsonb_build_object('kind', 'property', 'id', p4))); perform public.agent_area_report_sent(g1, null, false);
+  CHECK((select public.agent_diary_get((public.agent_diary_get(e6)->'corrections'->0->>'id')::uuid)->'tags') = public.agent_diary_get(e6)->'tags' and jsonb_array_length(public.agent_diary_get(e6)->'tags') = 1, 'tags he put right first are the ones it takes');
+  perform set_config('request.jwt.claims', stranger, true); REFUSED(public.agent_area_report_sent(g1, 'text'), 'Agent only', 'a stranger marking a report sent'); perform set_config('request.jwt.claims', agent, true);
 
   -- 12. a person, lead or place is removed: every entry stays, and says so
   select count(*) into n from public.crm_communications;

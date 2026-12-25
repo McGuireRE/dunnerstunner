@@ -31,6 +31,11 @@ to_approve, approved_at, approved_stale; and basis; and in full: answers
 `flags` are [{kind, text, find}]. A time he typed is refused when it is more than two minutes ahead, never moved. `properties.replaced_by` (new) says
 which home a joined one became, so a note written with no signal lands on the right one.
 
+Area reports (086): "I've sent it" files a touch and "Not sent after all" used to delete it. 100 replaces `agent_area_report_sent` so the
+entry stays, with the correction "Not sent after all." under it, about the same people and places. The lead's mark, the last contact and the
+report itself go back as before. On screen those entries say "Filed for you by the portal", not "Your words", with nothing to write up.
+100 replaces four live functions in all, and stops if any has changed first.
+
 ## AI: doc-prefill modes (fn/diary_ai_handler.ts)
 `{mode: 'diary_questions', entry_id}` answers {ok, questions: [text]}. `{mode: 'diary_account', entry_id}` saves a version and answers {ok,
 account_id}; read the entry again to show it. Not ok: {ok: false, reason, message}, and the message is shown as it is.

@@ -315,7 +315,7 @@
       <p class="small">Your first words stay as they are. This is kept under them, with today's date.</p>${d.replaces ? `<p class="small" id="dyLeft">Only these words go in. The day, the tags and any next step stay as they were first saved.${d.left ? ` ${d.left === 1 ? 'The photo is' : 'The photos are'} still filed with the property or person.` : ''}</p>` : ''}<div id="dyWas"></div>
       <label class="f" for="dyWords">What is right</label><textarea id="dyWords" rows="5" autocapitalize="sentences">${esc(d.words)}</textarea><p class="small dy-hint">Type it, or tap the microphone on your keyboard and talk.</p>
       <div class="err" id="dyErr" role="alert"></div><button class="btn primary dy-go" type="button" id="dySave">Save and lock</button><p class="small dy-mid">Your words can't be changed after this.</p></div>`;
-    const was = e => { if (e && $('#dyWas')) $('#dyWas').innerHTML = `<div class="dy-said"><span class="k">Your words, locked</span><div class="dy-full" translate="no">${esc(e.words || 'No words were written.')}</div></div>`; };
+    const was = e => { if (e && $('#dyWas')) $('#dyWas').innerHTML = `<div class="dy-said"><span class="k">${dyWhose(e)}, locked</span><div class="dy-full" translate="no">${esc(e.words || 'No words were written.')}</div></div>`; };
     if (entry) was(entry); else dyAsk('agent_diary_get', { p_id: d.corrects }).then(r => { if (CUR === here) was(r.data); });
     $('#dyWords').addEventListener('input', () => { d.words = $('#dyWords').value; dyTouched(d); dyDraftPut(d); });
     $('#dyClose').addEventListener('click', () => portalNav(st.back));
@@ -410,6 +410,8 @@
     $('#dyAgain').addEventListener('click', () => portalOpen(here)); top(); return null;
   }
   const dyTagHTML = t => { const n = `<span translate="no">${esc(dyLbl(t))}</span>`, to = { person: 'people/', property: 'properties/', lead: 'leads/' }[t.kind]; return t.removed || !okId(t.id) ? `${n} <span class="small">(file removed)</span>` : to ? plink(to + t.id, n) : n; };
+  // an area report marked sent files itself (086): those words are the portal's, not his
+  const dyWhose = e => e.source === 'area_report' ? 'Filed for you by the portal' : 'Your words';
   const dySaidHTML = (title, words) => `<div class="dy-said"><span class="k">${title}</span><div class="dy-full" translate="no">${words ? esc(words) : '<span class="small">No words were written.</span>'}</div></div>`;
   const dyApproved = e => (e.versions || []).find(v => v.approved_at) || null;
   async function viewDiaryEntry(id, stay) {
@@ -422,7 +424,7 @@
       <section class="card tight dy-card"><p class="dy-h"><strong>${esc(h.how)}</strong>${h.rest ? h.rest.split('\u0001').map(esc).join(who) : ''}</p>
         ${rest.length ? `<p class="small dy-places">${rest.map(dyTagHTML).join(' · ')}</p>` : ''}
         ${e.corrects ? `<p class="small">This corrects an earlier entry. ${plink('diary/' + e.corrects, 'Open the first entry')}</p>` : ''}
-        ${dySaidHTML('Your words', e.words)}
+        ${dySaidHTML(dyWhose(e), e.words)}
         <dl class="dy-facts"><dt>Happened</dt><dd>${esc(DY.happened(e))}</dd><dt>Recorded</dt><dd>${esc(DY.when(e.recorded_at))}</dd>${phone ? `<dt>Saved on your phone</dt><dd>${esc(phone)}</dd>` : ''}${e.step ? `<dt>Next step</dt><dd><span translate="no">${esc(e.step.title)}</span>, ${esc(DY.dayText(e.step.due_on))}${e.step.done_at ? ' <span class="pill okp">Done</span>' : e.step.changed ? ' <span class="small">(the reminder has changed since)</span>' : ''}</dd>` : ''}</dl>${e.clock_off ? `<p class="small" id="dyClock">${esc(DY.clockOff(e.clock_off))}</p>` : ''}
         ${late ? `<span class="pill lead-pill">${esc(late)}</span>` : ''}${e.pre_diary ? '<span class="pill">From before the diary</span>' : ''}
         ${(e.files || []).length ? '<ul class="dy-shots" id="dyFiles"></ul>' : ''}</section>
@@ -431,7 +433,7 @@
       ${(e.answers || []).length ? `<section class="card tight" id="dyAns"><h2>Your answers</h2>${ans.map(a => `<div class="dy-qa"><span class="small">${esc(a.question)}</span><div class="dy-full" translate="no">${esc(a.answer)}</div></div>`).join('')}${skip ? `<p class="small">${skip} question${skip === 1 ? '' : 's'} skipped.</p>` : ''}</section>` : ''}
       ${v ? `<section class="card tight" id="dyAccCard"><div class="p-head"><h2>Account</h2><span class="pill ${v.approved_at ? 'okp' : 'lead-pill'}">${v.approved_at ? 'Approved' : 'Not approved'}</span></div>${!v.approved_at && ap ? '<p class="small">An earlier version is approved.</p>' : ''}${e.approved_stale ? '<p class="small" id="dyApStale">You have added to this entry since the account was approved.</p>' : ''}<div class="toolbar">${plink(`diary/${id}/account`, v.approved_at ? 'Open the account' : 'Check this account', 'btn ' + (v.approved_at ? 'ghost' : 'primary'))}</div></section>` : ''}
       <div class="dy-two">${plink('diary/new?corrects=' + (e.corrects || id), 'Add a correction', 'btn ghost')}${plink(`diary/${id}/tags`, 'Fix the tags', 'btn ghost')}</div>
-      ${e.words && !e.corrects ? `<div class="toolbar">${plink(`diary/${id}/gaps`, 'Fill the gaps', 'btn link')}${v ? '' : '<button class="btn link" type="button" id="dyWrite" data-busy="Writing it up...">Write it up</button>'}</div>` : ''}
+      ${e.words && !e.corrects && e.source !== 'area_report' ? `<div class="toolbar">${plink(`diary/${id}/gaps`, 'Fill the gaps', 'btn link')}${v ? '' : '<button class="btn link" type="button" id="dyWrite" data-busy="Writing it up...">Write it up</button>'}</div>` : ''}
       ${dyPersonalHTML(e)}
       ${(e.tag_changes || []).length ? `<p class="small" id="dyTagLog">Tags fixed. ${esc(e.tag_changes.map(x => `Until ${DY.when(x.at)}: ${(x.before || []).map(t => t.label).filter(Boolean).join(', ') || 'none'}`).join('. '))}. The words never change.</p>` : ''}</div>`;
     $$(`[data-plink="diary/new?corrects=${e.corrects || id}"]`).forEach(a => a.addEventListener('click', () => { if (!e.corrects) DY_SEED = { origin: 'corrects:' + id, tags: [], entry: e }; }));
@@ -536,7 +538,7 @@
       ${!open || moved ? `<section class="card tight" id="dyBodyBox"><p class="small">${dyBy(v)}</p><div class="dy-full" translate="no">${esc(v.body)}</div>${(v.gaps || []).map(g => `<span class="pill lead-pill dy-gappill">${esc(dyGapText(g))}</span>`).join('')}</section>` : ''}
       ${(v.flags || []).length ? `<section class="card warnc tight" id="dyFlags"><h2>Check against your words</h2><ul>${v.flags.map(f => `<li>${esc(String((f && f.text) || f || ''))}</li>`).join('')}</ul></section>` : ''}` : '<div class="card note tight"><p class="small" style="margin:0">Nothing written up yet. The AI tidies your own words and adds nothing. It counts only once you approve it.</p></div>'}
       ${v && !v.approved_at ? '<p class="small" id="dyReadBoth">Read it beside your words before you approve it. The AI can muddle who said what, and not every slip can be spotted for you.</p>' : ''}
-      ${dySaidHTML('Your words, locked', e.words)}
+      ${dySaidHTML(dyWhose(e) + ', locked', e.words)}
       ${ans.map(a => dySaidHTML(esc(a.question), a.answer)).join('')}${(e.corrections || []).map(c => dySaidHTML('Correction added ' + esc(DY.when(c.recorded_at)), c.words)).join('')}
       ${open ? '' : `<div class="dy-two">${v ? '<button class="btn ghost" type="button" id="dyEdit">Edit</button>' : ''}${!v || v.stale ? `<button class="btn primary" type="button" id="dyWrite" data-busy="Writing it up...">${v ? 'Write it up again' : 'Write it up'}</button>` : v.approved_at ? '' : '<button class="btn primary" type="button" id="dyApprove">Approve</button>'}</div>`}
       ${v && !v.stale && !open ? '<div class="toolbar"><button class="btn link" type="button" id="dyWrite" data-busy="Writing it up...">Write it up again</button></div>' : ''}

@@ -21,7 +21,8 @@ set local lock_timeout = '5s';   -- (R2) it adds triggers to people, properties,
 do $x$ begin
   if md5(pg_get_functiondef('public.agent_lead_touch(uuid,jsonb)'::regprocedure)) <> '694eb2142ef4154f1edf354fb45cc157'
      or md5(pg_get_functiondef('public.agent_lead_use_record(uuid,uuid,text)'::regprocedure)) <> 'a204043d9af1a74d38818f7a8c4abd40'
-     or md5(pg_get_functiondef('public.lead_person_join(uuid,uuid,uuid)'::regprocedure)) <> 'f115de52c4dfc404b553eb0e830b9bb1' then
+     or md5(pg_get_functiondef('public.lead_person_join(uuid,uuid,uuid)'::regprocedure)) <> 'f115de52c4dfc404b553eb0e830b9bb1'
+     or md5(pg_get_functiondef('public.agent_area_report_sent(uuid,text,boolean)'::regprocedure)) <> '782db5cd7356f483ab555cf0f019162f' then
     raise exception 'A function this migration replaces has changed since it was written. Bring its new lines in first';
   end if;
 end $x$;
@@ -578,6 +579,53 @@ begin
   return (select to_jsonb(x) from public.leads x where x.id = l.id);
 end $function$;
 
+create or replace function public.agent_area_report_sent(p_id uuid, p_how text, p_on boolean default true) returns jsonb language plpgsql security definer set search_path = public as $$
+declare r public.area_reports; cid uuid; t uuid; at_ timestamptz; wasc timestamptz;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('area_report_person:' || coalesce(public.person_kept((select z.contact_id from public.area_reports z where z.id = p_id))::text, p_id::text), 0));
+  r := public.area_report_hold(p_id);
+  cid := public.person_kept(r.contact_id);
+  if p_on then
+    if r.status = 'draft' then raise exception 'Make the report first'; end if;
+    if r.status = 'off' then raise exception 'The link is off. Turn it on first'; end if;
+    if r.sent_at is not null then return public.area_report_state(r.id); end if;
+    if p_how is null or p_how not in ('text', 'email', 'link') then raise exception 'Choose how it went'; end if;
+    perform public.area_report_take(r.lead_id, cid, r.property_id);
+    at_ := clock_timestamp();   -- after the locks, so of two sends to one person the later always has the later time
+    if cid is not null or r.property_id is not null then
+      insert into public.crm_communications (channel, direction, occurred_at, summary, source)
+      values (case p_how when 'text' then 'sms' when 'email' then 'email' else 'other' end, 'out', at_,
+        'Sent an area report: ' || coalesce(public.area_report_units(r.suburbs)->0->>'name', 'Dunedin') || coalesce(', for ' || nullif(split_part(coalesce(r.subject->>'address', ''), ',', 1), ''), ''), 'area_report') returning id into t;
+      insert into public.crm_communication_links (communication_id, contact_id, property_id, role, matched_by, lead_id) values (t, cid, r.property_id, 'about', 'manual', r.lead_id);
+    end if;
+    if cid is not null then
+      select c.last_contacted_at into wasc from public.crm_contacts c where c.id = cid;
+      update public.crm_contacts set last_contacted_at = greatest(coalesce(last_contacted_at, at_), at_) where id = cid;
+    end if;
+    update public.area_reports set status = 'sent', sent_at = at_, sent_how = p_how, sent_touch = t, sent_prev = wasc where id = r.id;
+  else
+    if r.sent_at is null then return public.area_report_state(r.id); end if;
+    if r.sent_touch is not null then perform pg_advisory_xact_lock(hashtext('diary-entry:' || r.sent_touch)); end if;   -- 100: before any row, as every correction does
+    perform public.area_report_take(r.lead_id, cid, r.property_id, r.sent_at);
+    update public.area_reports set status = case when status = 'sent' then 'ready' else status end, sent_at = null, sent_how = null, sent_touch = null, sent_prev = null where id = r.id;
+    if r.sent_touch is not null then   -- 100: an entry is never taken away, so a correction goes under it, about the same people and places
+      insert into public.crm_communications (channel, direction, occurred_at, summary, source, corrects)   -- 100
+      select m.channel, m.direction, clock_timestamp(), 'Not sent after all.', 'area_report', m.id from public.crm_communications m where m.id = r.sent_touch returning id into t;   -- 100
+      insert into public.crm_communication_links (communication_id, contact_id, property_id, lead_id, offer_id, role, matched_by, gone)   -- 100
+      select t, x.contact_id, x.property_id, x.lead_id, x.offer_id, x.role, x.matched_by, x.gone from public.crm_communication_links x where x.communication_id = r.sent_touch and t is not null;   -- 100
+    end if;   -- 100
+    if cid is not null then
+      update public.crm_contacts set last_contacted_at = greatest(r.sent_prev, (select max(y.sent_at) from public.area_reports y where y.id <> r.id and public.person_kept(y.contact_id) = cid))
+       where id = cid and last_contacted_at = r.sent_at;
+      update public.area_reports y set sent_prev = case when y.sent_prev = r.sent_at then r.sent_prev else greatest(y.sent_prev, r.sent_prev) end
+       where y.id <> r.id and y.sent_at is not null and (y.sent_prev = r.sent_at or y.sent_at > r.sent_prev) and public.person_kept(y.contact_id) = cid;
+    end if;
+  end if;
+  if r.lead_id is not null and r.kind = 'seller' then perform public.area_report_mark(r.lead_id); end if;
+  return public.area_report_state(r.id);
+end $$;
+
 CREATE OR REPLACE FUNCTION public.lead_person_join(p_lead uuid, p_dup uuid, p_target uuid)
  RETURNS void
  LANGUAGE plpgsql
@@ -692,8 +740,8 @@ end $x$;
   if coalesce((k0 = (select md5(coalesce(string_agg((to_jsonb(m) - 'offer_id' - 'gone')::text, ',' order by m.id), '')) from public.crm_communication_links m)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('every tag is as it was'); end if;
   if coalesce(((select count(*) from public.crm_communications where pre_diary) = t0 and not exists (select 1 from public.crm_communications where not pre_diary)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('they are marked from before the diary'); end if;
   select jsonb_object_agg(p.oid::regprocedure::text, md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, '')) into f1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f';
-  if coalesce((f1 @> (f0 - 'agent_lead_touch(uuid,jsonb)' - 'agent_lead_use_record(uuid,uuid,text)' - 'lead_person_join(uuid,uuid,uuid)')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('only the three functions named were changed, in body or grants'); end if;
-  if coalesce(((select bool_and(right(f1->>k, -32) = right(f0->>k, -32)) from unnest(array['agent_lead_touch(uuid,jsonb)', 'agent_lead_use_record(uuid,uuid,text)', 'lead_person_join(uuid,uuid,uuid)']) k)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and those kept their grants'); end if;
+  if coalesce((f1 @> (f0 - 'agent_lead_touch(uuid,jsonb)' - 'agent_lead_use_record(uuid,uuid,text)' - 'lead_person_join(uuid,uuid,uuid)' - 'agent_area_report_sent(uuid,text,boolean)')), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('only the four functions named were changed, in body or grants'); end if;
+  if coalesce(((select bool_and(right(f1->>k, -32) = right(f0->>k, -32)) from unnest(array['agent_lead_touch(uuid,jsonb)', 'agent_lead_use_record(uuid,uuid,text)', 'lead_person_join(uuid,uuid,uuid)', 'agent_area_report_sent(uuid,text,boolean)']) k)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and those kept their grants'); end if;
   if coalesce(((select count(*) from pg_class c where c.relname in ('diary_tag_changes', 'diary_answers', 'diary_accounts', 'diary_personal', 'crm_communications', 'crm_communication_links') and c.relrowsecurity) = 6), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('row level security on all six'); end if;
 
   -- 2. who may do what
@@ -941,6 +989,25 @@ end $x$;
   if coalesce((public.agent_diary_get(e5)->'tags'->0->>'id' = p4::text and jsonb_array_length(public.agent_diary_get(e6)->'tags') = 1), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('entries about the place alone go with it, and one about both keeps one tag'); end if;
   r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb sent after the swap', 'tags', jsonb_build_array(jsonb_build_object('kind', 'property', 'id', p3))));
   if coalesce((r->'tags'->0->>'id' = p4::text), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and a note still on the phone then follows it'); end if;
+
+  -- 11b. an area report marked sent, then "Not sent after all" (086): the entry stays, with that under it
+  select count(*) into n from public.crm_communications; select last_contacted_at::text into x from public.crm_contacts where id = mary;
+  insert into public.area_reports (kind, contact_id, lead_id, property_id, started_from, own_listing, status, slug, token_hash) values ('seller', mary, l4, p4, 'lead', false, 'ready', 'rb-diary', repeat('ab', 32)) returning id into g1;
+  perform public.agent_area_report_sent(g1, 'text'); perform public.agent_area_report_sent(g1, 'text');
+  select sent_touch into e5 from public.area_reports where id = g1; r := public.agent_diary_get(e5);
+  if coalesce(((select count(*) from public.crm_communications) = n + 1 and r->>'channel' = 'sms' and r->>'source' = 'area_report' and r->>'words' like 'Sent an area report: %' and not (r->>'pre_diary')::boolean and jsonb_array_length(r->'tags') = 3), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('an area report sent is one entry, about the lead, the person and the place'); end if;
+  if coalesce(((select last_contacted_at::text from public.crm_contacts where id = mary) is distinct from x and (select prospective_seller_at is not null from public.leads where id = l4)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and counts as a contact, and marks the lead'); end if;
+  perform public.agent_area_report_sent(g1, null, false); r2 := public.agent_diary_get(e5);
+  if coalesce((r2->>'words' = r->>'words' and r2->'happened_at' = r->'happened_at' and jsonb_array_length(r2->'corrections') = 1 and r2->'corrections'->0->>'words' = 'Not sent after all.'), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('not sent after all: the entry stays as it was, and says so under it'); end if;
+  if coalesce(((select public.agent_diary_get((r2->'corrections'->0->>'id')::uuid)->'tags') = r->'tags' and (select count(*) from public.crm_communications) = n + 2), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the correction is about the same people and places'); end if;
+  if coalesce(((select last_contacted_at::text from public.crm_contacts where id = mary) is not distinct from x and (select prospective_seller_at is null from public.leads where id = l4) and (select status = 'ready' and sent_at is null and sent_touch is null from public.area_reports where id = g1)), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the last contact, the lead''s mark and the report go back as before'); end if;
+  perform public.agent_area_report_sent(g1, null, false);
+  if coalesce(((select count(*) from public.crm_communications) = n + 2), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a second tap adds nothing'); end if;
+  perform public.agent_area_report_sent(g1, 'email'); select sent_touch into e6 from public.area_reports where id = g1;
+  if coalesce((e6 <> e5 and (select count(*) from public.crm_communications) = n + 3 and jsonb_array_length(public.agent_diary_get(e6)->'corrections') = 0), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('sent for real later is an entry of its own'); end if;
+  perform public.agent_diary_tags(e6, jsonb_build_array(jsonb_build_object('kind', 'property', 'id', p4))); perform public.agent_area_report_sent(g1, null, false);
+  if coalesce(((select public.agent_diary_get((public.agent_diary_get(e6)->'corrections'->0->>'id')::uuid)->'tags') = public.agent_diary_get(e6)->'tags' and jsonb_array_length(public.agent_diary_get(e6)->'tags') = 1), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('tags he put right first are the ones it takes'); end if;
+  perform set_config('request.jwt.claims', stranger, true); begin perform public.agent_area_report_sent(g1, 'text'); bad := bad || E'\n' || upper('a stranger marking a report sent') || ' WAS ALLOWED'; exception when others then if position('Agent only' in sqlerrm) > 0 then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a stranger marking a report sent') || ' FAILED IN OTHER WORDS: ' || sqlerrm; end if; end; perform set_config('request.jwt.claims', agent, true);
 
   -- 12. a person, lead or place is removed: every entry stays, and says so
   select count(*) into n from public.crm_communications;

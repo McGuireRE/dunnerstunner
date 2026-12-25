@@ -12,9 +12,10 @@
 --                            below write; rows never change, except that an account is approved once.
 -- Tim, and the service role, could write both touch tables directly until now. Nothing did (the portal logs a touch with agent_lead_touch), so
 -- that is closed: only the functions below write any of the six.
--- No stored row changes. Three functions are replaced from their LIVE definitions (their fingerprints are checked first, and the migration
+-- No stored row changes. Four functions are replaced from their LIVE definitions (their fingerprints are checked first, and the migration
 -- stops if another job has changed one): agent_lead_touch now files a diary entry and answers as before; agent_lead_use_record moves every
--- entry about the old place, not only the lead's; lead_person_join moves the person on every entry about that lead. Changed lines say 100.
+-- entry about the old place, not only the lead's; lead_person_join moves the person on every entry about that lead; agent_area_report_sent (086)
+-- files "Not sent after all." as a correction instead of deleting the touch. Changed lines say 100.
 -- Never shared: nothing here is reachable by a vendor, a buyer or a signed-out visitor, and no function sends anything.
 -- agent_lead_touch differs in two ways for a page opened before this: a "note" or "other" with no words, and a time ahead of now, are refused.
 -- Reviews of 25 December 2026: fixes marked (R1) and (R2).
@@ -24,7 +25,8 @@ set local lock_timeout = '5s';   -- (R2) it adds triggers to people, properties,
 do $x$ begin
   if md5(pg_get_functiondef('public.agent_lead_touch(uuid,jsonb)'::regprocedure)) <> '694eb2142ef4154f1edf354fb45cc157'
      or md5(pg_get_functiondef('public.agent_lead_use_record(uuid,uuid,text)'::regprocedure)) <> 'a204043d9af1a74d38818f7a8c4abd40'
-     or md5(pg_get_functiondef('public.lead_person_join(uuid,uuid,uuid)'::regprocedure)) <> 'f115de52c4dfc404b553eb0e830b9bb1' then
+     or md5(pg_get_functiondef('public.lead_person_join(uuid,uuid,uuid)'::regprocedure)) <> 'f115de52c4dfc404b553eb0e830b9bb1'
+     or md5(pg_get_functiondef('public.agent_area_report_sent(uuid,text,boolean)'::regprocedure)) <> '782db5cd7356f483ab555cf0f019162f' then
     raise exception 'A function this migration replaces has changed since it was written. Bring its new lines in first';
   end if;
 end $x$;
@@ -562,7 +564,7 @@ begin
   return public.agent_diary_steps();
 end $$;
 
--- ── 5b. The three functions replaced (from their live definitions) ─────────────────────────────────────────────
+-- ── 5b. The four functions replaced (from their live definitions) ─────────────────────────────────────────────
 -- (R1) A touch from the lead page is a diary entry in every way: locked, never dated ahead, sent twice kept once when it carries a client_key.
 -- Asks and answers as before (the crm_communications row).
 create or replace function public.agent_lead_touch(p_id uuid, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
@@ -631,6 +633,59 @@ begin
   if old.address <> '' and not exists (select 1 from public.crm_property_links x where x.property_id = old.id and x.is_current) then update public.properties set address = '' where id = old.id; end if;
   return (select to_jsonb(x) from public.leads x where x.id = l.id);
 end $function$;
+
+-- 086's "I've sent it" and "Not sent after all": the send still files its touch, and taking it back used to delete that touch. Nothing in the
+-- diary is deleted, so now the entry stays with "Not sent after all." under it. The lead's mark and the last contact go back as before.
+create or replace function public.agent_area_report_sent(p_id uuid, p_how text, p_on boolean default true) returns jsonb language plpgsql security definer set search_path = public as $$
+declare r public.area_reports; cid uuid; t uuid; at_ timestamptz; wasc timestamptz;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  -- one send or undo at a time for a person, before any row is held: an undo looks at all their other sends
+  perform pg_advisory_xact_lock(hashtextextended('area_report_person:' || coalesce(public.person_kept((select z.contact_id from public.area_reports z where z.id = p_id))::text, p_id::text), 0));
+  r := public.area_report_hold(p_id);
+  cid := public.person_kept(r.contact_id);
+  if p_on then
+    if r.status = 'draft' then raise exception 'Make the report first'; end if;
+    if r.status = 'off' then raise exception 'The link is off. Turn it on first'; end if;
+    if r.sent_at is not null then return public.area_report_state(r.id); end if;
+    if p_how is null or p_how not in ('text', 'email', 'link') then raise exception 'Choose how it went'; end if;
+    perform public.area_report_take(r.lead_id, cid, r.property_id);
+    at_ := clock_timestamp();   -- after the locks, so of two sends to one person the later always has the later time
+    if cid is not null or r.property_id is not null then
+      insert into public.crm_communications (channel, direction, occurred_at, summary, source)
+      values (case p_how when 'text' then 'sms' when 'email' then 'email' else 'other' end, 'out', at_,
+        'Sent an area report: ' || coalesce(public.area_report_units(r.suburbs)->0->>'name', 'Dunedin') || coalesce(', for ' || nullif(split_part(coalesce(r.subject->>'address', ''), ',', 1), ''), ''), 'area_report') returning id into t;
+      insert into public.crm_communication_links (communication_id, contact_id, property_id, role, matched_by, lead_id) values (t, cid, r.property_id, 'about', 'manual', r.lead_id);
+    end if;
+    if cid is not null then
+      select c.last_contacted_at into wasc from public.crm_contacts c where c.id = cid;
+      update public.crm_contacts set last_contacted_at = greatest(coalesce(last_contacted_at, at_), at_) where id = cid;
+    end if;
+    update public.area_reports set status = 'sent', sent_at = at_, sent_how = p_how, sent_touch = t, sent_prev = wasc where id = r.id;
+  else
+    if r.sent_at is null then return public.area_report_state(r.id); end if;
+    if r.sent_touch is not null then perform pg_advisory_xact_lock(hashtext('diary-entry:' || r.sent_touch)); end if;   -- 100: before any row, as every correction does
+    perform public.area_report_take(r.lead_id, cid, r.property_id, r.sent_at);
+    update public.area_reports set status = case when status = 'sent' then 'ready' else status end, sent_at = null, sent_how = null, sent_touch = null, sent_prev = null where id = r.id;
+    if r.sent_touch is not null then   -- 100: an entry is never taken away, so a correction goes under it, about the same people and places
+      insert into public.crm_communications (channel, direction, occurred_at, summary, source, corrects)   -- 100
+      select m.channel, m.direction, clock_timestamp(), 'Not sent after all.', 'area_report', m.id from public.crm_communications m where m.id = r.sent_touch returning id into t;   -- 100
+      insert into public.crm_communication_links (communication_id, contact_id, property_id, lead_id, offer_id, role, matched_by, gone)   -- 100
+      select t, x.contact_id, x.property_id, x.lead_id, x.offer_id, x.role, x.matched_by, x.gone from public.crm_communication_links x where x.communication_id = r.sent_touch and t is not null;   -- 100
+    end if;   -- 100
+    if cid is not null then
+      -- only while nothing has been logged since; never earlier than another send still standing (one to a record since joined to this one)
+      update public.crm_contacts set last_contacted_at = greatest(r.sent_prev, (select max(y.sent_at) from public.area_reports y where y.id <> r.id and public.person_kept(y.contact_id) = cid))
+       where id = cid and last_contacted_at = r.sent_at;
+      -- the others of theirs still sent: one that would put this send's time back gets the contact before this one instead, and one sent after
+      -- that contact (to a record since joined, say) remembers it too, so it is never lost
+      update public.area_reports y set sent_prev = case when y.sent_prev = r.sent_at then r.sent_prev else greatest(y.sent_prev, r.sent_prev) end
+       where y.id <> r.id and y.sent_at is not null and (y.sent_prev = r.sent_at or y.sent_at > r.sent_prev) and public.person_kept(y.contact_id) = cid;
+    end if;
+  end if;
+  if r.lead_id is not null and r.kind = 'seller' then perform public.area_report_mark(r.lead_id); end if;
+  return public.area_report_state(r.id);
+end $$;
 
 CREATE OR REPLACE FUNCTION public.lead_person_join(p_lead uuid, p_dup uuid, p_target uuid)
  RETURNS void
