@@ -3082,7 +3082,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     TLV = { pid, tid: got.T.timeline.id, T: got.T, evs: got.evs, tpls, road: got.road, home: got.home, signed: tlSignedAg(got.road), undo: same && as(TLV.T) === as(got.T) ? TLV.undo : [], follow: same ? TLV.follow : true, sheet: null, calSel: null, pick: null, all: false, mv: null, foc: null, fileNote: false };
     tlDraw(); top();
     if (TL_SHOWN === pid) { TL_SHOWN = null; tlFocus('#tlRoad [data-tlshow]', true); }   // back from Show the campaign: at its button
-    else if (sheet === 'chart') $('#tlGantt').scrollIntoView();   // 084: from Its timeline on Leads, at the chart
+    else if (sheet === 'chart') { const g = $('#tlGantt'); g.style.scrollMarginTop = '118px'; g.scrollIntoView(); g.style.scrollMarginTop = ''; }   // 084: from Its timeline on Leads, at the chart, clear of the header
     if (got.T.timeline.closed_at) return;
     if (sheet === 'templates') tlTemplatesSheet(); else if (sheet === 'plan') tlPlanSheet();
   }

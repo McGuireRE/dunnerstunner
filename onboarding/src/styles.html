@@ -2567,8 +2567,8 @@ button.ps-row:hover { border-color: var(--accent); }
 :root[data-theme="dark"] .pm-map .leaflet-control-attribution { background: rgba(24, 23, 22, .88); color: #F2EEE9; }
 :root[data-theme="dark"] .pm-map .leaflet-control-attribution a { color: #F2EEE9; }
 :root[data-theme="dark"] .pm-hit:focus-visible .pm-dot { outline-color: #F2EEE9; }
-@media (min-width: 700px) { .pv-views { max-width: 460px; } .pv-views:has([data-v="timeline"]) { max-width: 520px; } .pm-card { right: auto; width: 380px; } .ps { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; } .lo-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (min-width: 900px) { body.pnav-on #ldPv { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; } body.pnav-on #ldPv .pv-views { flex: 0 0 460px; } body.pnav-on #ldPv .pv-views:has([data-v="timeline"]) { flex-basis: 520px; } body.pnav-on #ldPv .pv-key { margin-top: 12px; }
+@media (min-width: 700px) { .pv-views { max-width: 460px; } .pm-card { right: auto; width: 380px; } .ps { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; } .lo-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 900px) { body.pnav-on #ldPv { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; } body.pnav-on #ldPv .pv-views { flex: 0 0 460px; } body.pnav-on #ldPv .pv-key { margin-top: 12px; }
   body.pnav-on main:has(> #pnPage) { max-width: 1180px; } body:has(main > #pnPage) .p-up-row { max-width: 1180px; }
   body.pnav-on #pnPage { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 0 28px; align-items: start; } body.pnav-on #pnTop { grid-column: 1 / -1; } body.pnav-on #pnPage .pm-map { height: min(62vh, 620px); } body.pnav-on #pnList { margin-top: 52px; } }
 /* Wide layout, step 1 (Tim, 20 December 2026): the frame, Leads and Home. Only Tim's portal pages (body.pnav-on, the portal menu showing),
@@ -2790,7 +2790,6 @@ body.tl-showing main { max-width: 760px; padding-top: 28px; padding-bottom: 48px
 /* a home's touch points and what it is tied in with, under its chart */
 .ht-two > section > h2, .ht-side h2 { margin-top: 0; }
 .ht-side .toolbar + h2, .ht-side ul + h2, .ht-side p + h2, .ht-side details + h2 { margin-top: 18px; }
-#tlPage #tlGantt, #tlPage #htHome { scroll-margin-top: 118px; }
 .ht-tp li { flex-wrap: nowrap; justify-content: flex-start; align-items: baseline; gap: 12px; }
 .ht-tp .ht-day { flex: 0 0 88px; font-size: 14.5px; color: var(--muted); }
 .ht-tp .ht-day.late { color: var(--accent); font-weight: 600; }

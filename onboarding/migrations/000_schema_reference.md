@@ -1951,6 +1951,26 @@ Tim's go-ahead to build 25 December 2026, 9:56am. Needs 081. Replaces no existin
   `{"url": "https://.../{z}/{x}/{y}...", "attribution": "...", "attribution_url": "https://...", "max_zoom": 18}`; none until the map goes live).
 Tests: tests/pipeline-map-rollback.js/.sql (the live practice run reads tests/pipeline-map-practice.sql, built from it), tests/pipeline-map-race.js.
 
+## 084_pipeline_timelines.sql (Every home's timeline at once, touch points and homes tied together, part B, 25 December 2026; written and tested on the local stand-in only, NOT applied)
+From onboarding/PIPELINE-PLAN.md, part B. Needs 082. Additive; 084 is a holding number. No date is kept here: stages, target and steps are read from
+073's tables, and changed only through its own functions.
+- `property_ties`: Tim's own "these two are tied", for what no record says. `property_id`, `other_id`, `words` (his, 1 to 300), `made_at`, `made_by`,
+  `ended_at`, `ended_by`. One row a pair whichever way round (a unique index on the two in order); ended, never deleted; tied again uses the
+  same row with the new words. Tim reads it; only `agent_home_tie` and the trigger below write. A home deleted takes its ties.
+- `agent_home_timelines()`: one call for all. `homes`: each open home (`property_homes_open`, by `agent_pipeline`'s own rule) with its open round's
+  stage, target, dated stages and touch points from today on (open tasks of the home, its leads and its people; steps not done); `ties`:
+  pairs of those homes; `lengths`: the templates', for the ghosts; `today`: New Zealand's.
+- `agent_home_ties(property)`: one home's `ties`, each with `why` (`hand` his words, `wants` an owner of one is interested in the other, `owns` one
+  person owns both, `told` the owner of one told him of the lead at the other, `people` two owners linked in `crm_relationships`), its
+  `ended` ones, its open `tasks`, and what was `made`: calls, meetings, door knocks and open homes since the file was last reopened, the newest 60.
+- `agent_home_tie({do: add|remove|undo, ...})`: add locks both homes and gives up at once ("being changed just now. Try again") if either is
+  held, so it cannot deadlock with a lead being joined to another record.
+- `property_ties_follow` (trigger on `leads`, after `property_id` changes): a lead joined to the record already at its address takes its ties along.
+  It never stops the save: a fault goes to `shared_record_log`.
+- Internal, called by no one: `property_owners_now`, `property_homes_open`, `property_tie_rows`.
+- A tie counts as something added to a home, so an import that made the home (`agent_lockedon_undo`) then refuses to come out.
+Tests: tests/pipeline-time-rollback.js/.sql (the live practice run reads tests/pipeline-time-practice.sql, built from it), tests/pipeline-time-race.js.
+
 ## 090_sale_wording.sql (Honest wording for sale texts; applied 25 December 2026 as 20261224235918, from commit 6a06e0f)
 From onboarding/SALE-WORDING-PLAN.md. A sale is known once it is published, not the moment it sells, so no text or page says otherwise. Two
 functions, each word for word from 078 but for the lines marked `-- 090`; no table, column, trigger, policy or grant.

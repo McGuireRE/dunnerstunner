@@ -21,4 +21,4 @@ eq(C.ticks(r, 'month').map(t => t.label), ['Dec', 'Jan 2027', 'Feb', 'Mar', 'Apr
 // arranging
 const l = (id, day, x) => Object.assign({ id, golive: day === undefined ? null : { day }, created_at: '2026-12-0' + id }, x), by = TL.leadOrder('golive', {}); eq([l(1, null), l(2, '2027-04-01'), l(3), l(4, '2027-02-01')].sort(by).map(x => x.id), [4, 2, 3, 1], 'soonest first, no date last');
 ok(TL.LEAD_BY.some(x => x[0] === 'golive' && x[1] === 'Likely go-live') && TL.readBack(TL.leadNone, '{"view":"timeline","by":"golive"}').view === 'timeline', 'both are kept on the phone'); eq(TL.readBack(TL.leadNone, '{"view":"gantt"}').view, 'tiles', 'an unknown view is not');
-console.log(JSON.stringify({ checked: 'timeline rules', errs })); process.exit(errs.length ? 1 : 0);
+console.log(JSON.stringify({ checked: "timeline rules", errs }, null, 1)); process.exit(errs.length ? 1 : 0);

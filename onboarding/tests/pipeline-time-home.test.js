@@ -26,6 +26,8 @@ const errs = [], out = {};
     // each opens that home, and the tie reads from the other end
     await p.locator('#htTies a', { hasText: '22 Nowhere Lane' }).click(); await T.wait(1300); ok(/properties\/R6\/timeline\/chart$/.test(p.url()) && (await ties()).some(x => /201 Sample Road.*Her brother/.test(x)), w + 'the other home says it too: ' + p.url()); ok(/Nothing coming up/.test(await T.txt('#htTp')), w + 'no touch points says so');
     await T.go('properties/P2/timeline', 1300); l = out.p2 = await ties(); ok(l.some(x => /14 Example Road.*Ana Sample/.test(x)) && l.some(x => /201 Sample Road.*Ben Invented.*neighbour/.test(x)), w + 'the same person, and two people linked: ' + JSON.stringify(l));
+    // from What's nearby: with Buyer-safe off only
+    await T.go('leads/near/P1', 1600); ok(await T.safe() && !(await T.has('.pn-time')) && !(await T.leaks()).length, w + 'What\'s nearby has no way to a timeline while Buyer-safe is on'); await p.click('[data-pmsafe]'); await T.wait(300); ok(await p.$$eval('.pn-rows li', l => l.length > 0 && l.every(x => /timeline\/chart$/.test((x.querySelector('.pn-time') || { href: '' }).href))), w + 'and Its timeline on each home once it is off'); ok(!(await T.side()), w + 'no sideways page nearby'); await shot(T, `nearby-${width}-${scheme}`);
     // nothing new on the lead page
     await T.go('leads/L10', 1300); ok(!(await T.has('#htHome')) && !(await T.has('.tlg-mark')) && !(await T.has('.ht-ties')) && !/Tied in with/.test(await said()), w + 'nothing of it on the lead page');
     await T.ctx.close(); }

@@ -215,3 +215,18 @@ home's ties; one to add, remove and undo a tie.
 
 ### Tests
 Browser tests for both views against the mock, a rollback test, a race test if a lock is taken, and a practice block. Invented homes only.
+
+### As built, where it differs or adds
+- "The property's page" is the home's own timeline page, `properties/<id>/timeline`, where the Gantt already was. `.../timeline/chart` opens it at the
+  chart. The code is `pipeline-time.js`; the drawing's additions (marks, one-row bars, the axis, go-live) are in `timeline-core.js`.
+- One person owning both homes is a tie too. Two linked people count only when each owns one of the homes.
+- "Already made" means calls, meetings, door knocks and open homes: not texts, emails, letters or notes. The newest 60 since the file was last reopened.
+- A touch point sits on the stage whose dates cover it, else on the stage the home is at; a step sits on its own stage. One more than a year ahead is
+  in the list but not on the chart. An earlier round shows none.
+- Tap a row: on a laptop the home shows beside the list, with its touch points and ties to read; on a phone its page opens. Dates, Add and Remove are
+  only on its page. Weeks, Months or Year is remembered on the phone or laptop. The chart covers three months back to three years ahead.
+- Tied homes that are both on the list are joined by a line at the left of the names, at most four lines side by side; past that the row says "tied".
+- Touch points on the all-homes view are the ones ahead only, today included. An overdue one shows on the home's own page and in Leads' own lists.
+- Timeline is not offered at all while Buyer-safe is on over the map or Suburbs. Buyers and closed leads have no row, and it says so.
+- Likely go-live on tiles shows only when they are arranged by it; the List says it the same way.
+- Without 084 Leads is part A2's, and the timeline page is 075's.
