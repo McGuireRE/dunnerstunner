@@ -203,7 +203,7 @@ const CHIPS = ['Renovated kitchen', 'Views', 'Superior presentation', 'Drainage 
   }
   await edit(p, `d.appraisal_comps.find(c => c.id === '${S1}').compare_step = -1;`);
 
-  // ── 3. Send: look 13 (098), the step beside ticked wording only, never a chip ──
+  // ── 3. Send: look 14 (098), the step beside ticked wording only, never a chip ──
   await p.goto(PB + 'appraisals/' + AV + '/send'); await wait(p, 1500);
   await p.evaluate(() => { document.querySelectorAll('[data-apto]').forEach(x => { if (!x.checked) x.click(); }); const r = document.querySelector('#apRead'); if (!r.checked) r.click(); });
   await p.click('#apSendBtn'); await wait(p, 2500);

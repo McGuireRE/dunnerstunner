@@ -10,7 +10,8 @@
 --                               campaign_undo (the timeline as it was before the last pick on Your campaign, so Undo is exact. The
 --                               timeline's own removed_batch, "Put them back" and "Offer fell over", is never touched from here), and
 --                               campaign_owner_new (for a person's row on the file: when its name and its email were each given to
---                               someone else, and when a helper was made an owner. Times only, never a name or an email).
+--                               someone else, when a helper was made an owner, and when a join of two doubled homes brought them here,
+--                               which counts as both. Times only, never a name or an email).
 --   qa_answers.first_at             when an answer was first given, so "still writing it" is counted from the first save and not the
 --                               last. Empty on answers from before this: those are never still being written.
 --   timeline_steps.time_round       which time round of its stage a template's step went in for, and timeline_stages.time_round, which one the
@@ -567,6 +568,15 @@ alter table public.property_timelines add column campaign_package jsonb constrai
   add column campaign_shared_at timestamptz, add column campaign_shared_by text, add column campaign_buyers_ok_at timestamptz, add column campaign_undo jsonb,
   add column campaign_owner_new jsonb not null default '{}'::jsonb constraint property_timelines_campaign_owner_new_check check (jsonb_typeof(campaign_owner_new) = 'object');
 
+-- people a join of two doubled homes (097) brought to a home before this went on: noted as campaign_person_off notes them from now on, from what
+-- the join kept on the home that went
+update public.property_timelines t set campaign_owner_new = m.o from (
+  select pp.property_id, jsonb_object_agg(pp.id::text, jsonb_build_object('owner', r.kept->'joined'->'at', 'came', r.kept->'joined'->'at')) o
+    from public.record_shelf r cross join lateral jsonb_array_elements_text(r.kept->'joined'->'moved'->'property_people.property_id') i(id)
+    join public.property_people pp on pp.id = i.id::uuid and pp.property_id = (r.kept->'joined'->>'to')::uuid
+   where r.kind = 'property' and r.kept ? 'joined' group by pp.property_id) m
+ where t.property_id = m.property_id and t.closed_at is null;
+
 -- Which time round a step belongs to. A home that comes back to the market goes through the same stages on the same timeline, so each stage
 -- carries a number that goes up when it starts again, and a template's step is stamped with its stage's number as it goes in. That is the
 -- whole rule: a step is here already when it carries the number its stage is on now. No date is compared, so a stage that runs late, or a step
@@ -1013,14 +1023,11 @@ create function public.campaign_person_off() returns trigger language plpgsql se
 declare tid uuid; cyc int; nn boolean := false; ne boolean := false; mk jsonb := '{}'::jsonb;
 begin
   -- two doubled homes joined (097): the row keeps the day it was made, so its arrival is noted on the home it came to. They weren't an owner
-  -- there when its buyer plan began, and an OK given before another owner came is asked for again
+  -- there when its buyer plan began, and an OK given before another owner came is asked for again. The part they had before is what counts: a
+  -- home with something signed, sent or shared takes an owner in as a contact. If this can't be noted the join stops, and Tim taps again
   if tg_op = 'UPDATE' and new.property_id is distinct from old.property_id then
-    begin
-      update public.property_timelines set campaign_buyers_ok_at = case when new.role = 'contact' then campaign_buyers_ok_at end, campaign_owner_new = campaign_owner_new || jsonb_build_object(new.id::text, coalesce(campaign_owner_new->(new.id::text), '{}'::jsonb)
-          || jsonb_build_object('owner', clock_timestamp(), 'came', clock_timestamp())) where property_id = new.property_id and closed_at is null;
-    exception when others then
-      insert into public.shared_record_log (what, detail) values ('campaign_person_off', jsonb_build_object('property', new.property_id, 'error', sqlerrm));
-    end;
+    update public.property_timelines set campaign_buyers_ok_at = case when old.role = 'contact' then campaign_buyers_ok_at end, campaign_owner_new = campaign_owner_new || jsonb_build_object(new.id::text, coalesce(campaign_owner_new->(new.id::text), '{}'::jsonb)
+        || jsonb_build_object('owner', clock_timestamp(), 'came', clock_timestamp())) where property_id = new.property_id and closed_at is null;
   end if;
   if not exists (select 1 from public.properties where id = old.property_id) then return null; end if;
   if tg_op = 'UPDATE' and new.property_id is not distinct from old.property_id then

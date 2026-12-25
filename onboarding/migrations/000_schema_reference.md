@@ -2152,7 +2152,7 @@ One new table, for the calendar link's key. Goes on after 092, 095, 096 and 097.
 - `qa_answers.value.comment` (source `appraisal_priorities`): a short comment beside an answer, up to 500 letters; a comment alone counts as an answer.
 - `property_timelines.campaign_package` (jsonb {pkg, band, items, extras [{name, price}], quoted, override}; the agreement's own campaign shape),
   `campaign_shared_at`, `campaign_shared_by`, `campaign_buyers_ok_at`, `campaign_undo` (jsonb {id, part, before, after}: the timeline before the last
-  pick, for `agent_campaign_part_undo`) and `campaign_owner_new` (jsonb {property_people id: {name, email, owner}}, times only: when that row's name
+  pick, for `agent_campaign_part_undo`) and `campaign_owner_new` (jsonb {property_people id: {name, email, owner, came}}, times only; `came` is when 097's join brought them here: when that row's name
   and its email were each given to someone else, and when a helper was made an owner): one set for each round of owners. `timeline_state` leaves
   all six out, so an Undo isn't spoiled; `timeline_json` leaves `campaign_undo` and `campaign_owner_new` out. The campaign's functions never touch `removed_batch`.
 - `qa_answers.first_at`: when an answer was first given (default now(); null on answers from before 098). The ten minutes run from it.

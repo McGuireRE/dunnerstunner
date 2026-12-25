@@ -71,6 +71,18 @@ begin
   end loop;
   -- 075's own way of putting a template on, kept to measure against
   execute replace(pg_get_functiondef('public.timeline_segment_put(public.property_timelines,text,text)'::regprocedure), 'FUNCTION public.timeline_segment_put(', 'FUNCTION pg_temp.rb_075(');
+  -- 097: doubled homes, each with a buyer plan from three days ago on the one kept. One pair is joined before 098 goes on, the rest after
+  create temp table rb_dbl (k text, keep uuid, go uuid, who uuid, tl uuid) on commit drop;
+  foreach x in array array['before', 'after', 'shared', 'nobody'] loop
+    n := coalesce(n, 0) + 1; insert into public.properties (address) values (n || ' Rbdouble Street, Rbvale') returning id into pc; perform public.timeline_start(pc, 'rb');
+    insert into public.properties (address) values (n || ' Rbdouble Street') returning id into tc; perform public.timeline_start(tc, 'rb');
+    if x <> 'nobody' then insert into public.property_people (property_id, legal_name, email, role, created_at) values (pc, 'Rb Earlier Rbowner', 'rb-earlier@example.com', 'former', now() - interval '9 days'); end if;
+    insert into public.property_people (property_id, legal_name, email, role, created_at) values (tc, 'Rb Dee Rbowner', 'rb-dee' || n || '@example.com', 'owner', now() - interval '9 days') returning id into rid;
+    insert into public.buyer_plans (property_id, shots, private_note, vision, created_at) values (pc, '["Rb earlier owner''s own words"]', '', 'Rb vision', now() - interval '3 days');
+    insert into rb_dbl select x, pc, tc, rid, t2.id from public.property_timelines t2 where t2.property_id = pc and t2.closed_at is null;
+  end loop;
+  n := null; perform set_config('request.jwt.claims', agent, true); select * into c from rb_dbl where k = 'before';
+  j := public.agent_home_double_join(c.keep, c.go, public.agent_double_get('home', c.keep, c.go)->>'seen'); if j->>'state' <> 'joined' then raise exception 'the join before 098 did not go through: %', j; end if;
   -- what must not change
   select string_agg(p.oid::text || ':' || md5(pg_get_functiondef(p.oid)), ',' order by p.oid) into fns_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (replaced);
   select string_agg(tgrelid::regclass::text || '.' || tgname || ':' || md5(pg_get_triggerdef(oid)), ',' order by tgrelid::regclass::text, tgname) into trg_before from pg_trigger where not tgisinternal;
@@ -772,22 +784,24 @@ begin
 
   -- 097: two doubled homes joined. The person who comes across keeps the day their row was made, and still never sees the shot list an earlier
   -- owner of the home kept gave; and a package chosen on the one that goes is said on both sides before he taps
-  insert into public.properties (address) values ('14 Rbdouble Street, Rbvale') returning id into rid; perform public.timeline_start(rid, 'rb'); select id into tm from public.property_timelines where property_id = rid and closed_at is null;
-  insert into public.properties (address) values ('14 Rbdouble Street') returning id into pc; perform public.timeline_start(pc, 'rb'); select id into tw from public.property_timelines where property_id = pc and closed_at is null;
-  insert into public.property_people (property_id, legal_name, email, role, created_at) values (rid, 'Rb Earlier Rbowner', 'rb-earlier@example.com', 'owner', now() - interval '9 days');
-  insert into public.property_people (property_id, legal_name, email, role, created_at) values (pc, 'Rb Dee Rbowner', 'rb-dee@example.com', 'owner', now() - interval '9 days') returning id into tc;
-  insert into public.buyer_plans (property_id, shots, private_note, vision, created_at) values (rid, '["Rb earlier owner''s own words"]', '', 'Rb vision', now() - interval '3 days');
-  update public.property_people set role = 'former' where property_id = rid;
+  select * into c from rb_dbl where k = 'before'; CHECK(public.agent_campaign_show(c.keep)->'tim'->>'buyers_before' = 'true', 'homes joined before 098 went on: the earlier owner''s shot list is held from who came across');
+  select * into c from rb_dbl where k = 'after'; select id into tw from public.property_timelines where property_id = c.go and closed_at is null;
   perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
-  perform public.agent_campaign_buyers_ok(tm, true); perform public.agent_campaign_package(tw, '{"pkg":"rb","items":{"rb_one":1}}', null);
-  j := public.agent_double_get('home', rid, pc); j2 := case when j->'a'->>'id' = rid::text then j->'a' else j->'b' end;
-  CHECK(j->>'state' = 'ready' and (case when j->'a'->>'id' = rid::text then j->'b' else j->'a' end)->'lines' ? 'Marketing package' and not (j2->'lines' ? 'Marketing package') and j2->'keep'->'stays' ? 'The marketing package chosen on the other one stays on the file in Removed. Choose it again on the one you keep.', 'a doubled home''s package is on its side, and he is told it stays behind');
-  j := public.agent_home_double_join(rid, pc, j->>'seen');
+  perform public.agent_campaign_buyers_ok((select id from public.property_timelines where property_id = c.keep and closed_at is null), true); perform public.agent_campaign_package(tw, '{"pkg":"rb","items":{"rb_one":1}}', null);
+  j := public.agent_double_get('home', c.keep, c.go); j2 := case when j->'a'->>'id' = c.keep::text then j->'a' else j->'b' end;
+  CHECK(j->>'state' = 'ready' and (case when j->'a'->>'id' = c.keep::text then j->'b' else j->'a' end)->'lines' ? 'Marketing package' and not (j2->'lines' ? 'Marketing package') and j2->'keep'->'stays' ? 'The marketing package chosen on the other one stays on the file in Removed. Choose it again on the one you keep.', 'a doubled home''s package is on its side, and he is told it stays behind');
+  j := public.agent_home_double_join(c.keep, c.go, j->>'seen');
   execute 'reset role';
-  CHECK(j->>'state' = 'joined' and (select property_id = rid and role = 'owner' and created_at < now() - interval '8 days' from public.property_people where id = tc), 'joined, and the person comes across as an owner with their old date');
-  j := public.agent_campaign_show(rid); CHECK(j->'shots' = '[]' and j->'tim'->>'buyers_before' = 'true' and j->'tim'->>'buyers_ok' = 'false', 'and the earlier owner''s shot list is held from them, whatever he had said before they came');
-  perform public.agent_campaign_buyers_ok(tm, true); CHECK(jsonb_array_length(public.agent_campaign_show(rid)->'shots') = 1, 'until he says it is right for them');
-  CHECK(not exists (select 1 from public.shared_record_log where what = 'campaign_person_off' and at >= now()), 'and nothing slipped on the way');
+  CHECK(j->>'state' = 'joined' and (select property_id = c.keep and role = 'owner' and created_at < now() - interval '8 days' from public.property_people where id = c.who), 'joined, and the person comes across as an owner with their old date');
+  j := public.agent_campaign_show(c.keep); CHECK(j->'shots' = '[]' and j->'tim'->>'buyers_before' = 'true' and j->'tim'->>'buyers_ok' = 'false', 'and the earlier owner''s shot list is held from them, whatever he had said before they came');
+  perform public.agent_campaign_buyers_ok(c.tl, true); CHECK(jsonb_array_length(public.agent_campaign_show(c.keep)->'shots') = 1, 'until he says it is right for them');
+  -- already shared, so an owner is brought in as a contact: held all the same, and once made an owner
+  select * into c from rb_dbl where k = 'shared'; perform public.agent_campaign_buyers_ok(c.tl, true); perform public.agent_campaign_share(c.tl, true);
+  j := public.agent_home_double_join(c.keep, c.go, public.agent_double_get('home', c.keep, c.go)->>'seen');
+  CHECK(j->>'state' = 'joined' and (select property_id = c.keep and role = 'contact' from public.property_people where id = c.who) and public.agent_campaign_show(c.keep)->'shots' = '[]', 'an owner brought in as a contact to a campaign already shared: the shot list is held again');
+  update public.property_people set role = 'owner' where id = c.who; CHECK(public.agent_campaign_show(c.keep)->'shots' = '[]', 'and once made an owner');
+  select * into c from rb_dbl where k = 'nobody'; j := public.agent_home_double_join(c.keep, c.go, public.agent_double_get('home', c.keep, c.go)->>'seen');
+  CHECK(j->>'state' = 'joined' and jsonb_array_length(public.agent_campaign_show(c.keep)->'shots') = 1, 'a plan made with nobody on the file isn''t an earlier owner''s, whoever comes across');
 
   raise exception 'ROLLBACK % wrong. %', bad, out;
 end $t$;
