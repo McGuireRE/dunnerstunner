@@ -1,0 +1,50 @@
+// 081 (Leads and People as picture tiles) on top of 083 ("Same person" never loses a no), on a LOCAL PostgreSQL stand-in only (never the live
+// project). 081 replaces the function 083 changed, so 083's own tests are run again, their files untouched, with 081 put on straight after 083.
+//   order     without 083, 081 stops by itself, in words, and nothing of it is there.
+//   alone     083's rollback test and its kept practice run, as they are.
+//   on top    the same rollback test with 081 on straight after 083. Only the checks that say 083 is ALL that was applied may differ (EXPECT).
+//   081       081's own rollback test and its kept practice run (which must be the one built from it now), over 083.
+//   race      083's race test with 081 on top. Every case must read as it does without 081, but for one, "tap": something holds an address of the
+//             kept person and then wants the person. By itself 083 finds the address held only at the end, with the person already taken, so it
+//             says "Busy, try again" and the next tap lands; with 081 nothing is held while it tries, so the first tap waits its turn and lands,
+//             with the no. Its controls take 083's own locks out to show what goes wrong without them; with 081 the rows are held already, so
+//             those that turn on a lock see nothing go wrong (QUIET). So they are run again with 081's take left out of the controls too, and
+//             then every one must see what it saw before 081.
+// Scratch databases only (copies of SR_TEMPLATE, default a1chain: the chain to 079 WITHOUT 083, see tests/leads-cards-rollback.js), dropped at the end.
+// Run (about a minute and a half): TZ=Pacific/Auckland node onboarding/tests/leads-cards-same-person.js   (SR_PREFIX goes in front of the databases'
+// names; SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js). Named .js, not .test.js, so run-all.js doesn't run it (it needs PostgreSQL).
+const { spawnSync } = require('child_process'), fs = require('fs'), path = require('path'), os = require('os');
+const T = process.env.SR_TEMPLATE || 'a1chain', PRE = process.env.SR_PREFIX || '', DB = PRE + 'lcsp_' + process.pid, cmd = (v, d) => (process.env[v] || d).split(' ');
+const run = (c, more, input, env) => { const r = spawnSync(c[0], c.slice(1).concat(more), { cwd: '/tmp', input, encoding: 'utf8', maxBuffer: 1 << 28, env: Object.assign({}, process.env, env) }); return { c: r.status, o: String(r.stdout || '').trim(), e: String(r.stderr || '').trim() }; };
+const P = cmd('SR_PSQL', 'sudo -u postgres psql'), psql = (db, sql) => run(P, ['-d', db, '-Atq', '-v', 'ON_ERROR_STOP=1', '-f', '-'], sql);
+const make = db => { const r = run(cmd('SR_CREATEDB', 'sudo -u postgres createdb'), ['-T', T, db]); if (r.c) throw new Error(r.e); }, drop = db => run(cmd('SR_DROPDB', 'sudo -u postgres dropdb'), ['--if-exists', db]);
+const errs = [], out = {}, ok = (c, m) => { if (!c) errs.push(m); };
+const here = f => path.join(__dirname, f), mig = f => fs.readFileSync(here('../migrations/' + f), 'utf8'), M83 = '083_same_person_no.sql', m83 = mig(M83), m81 = mig('081_leads_cards.sql');
+const build = f => { const r = run([process.execPath], [f]); if (r.c) throw new Error(r.e); return r.o; };
+// what 083's rollback test says: how many wrong, and which
+const read = r => { const m = /ROLLBACK (\d+) checks as expected, (\d+) wrong\./.exec(r.e); return m ? { good: +m[1], wrong: +m[2], which: r.e.split('; ').filter(x => / IS WRONG| WAS ALLOWED| FAILED IN OTHER WORDS/.test(x)).map(x => x.replace(/^[\s\S]* wrong\. /, '').trim()) } : { good: 0, wrong: -1, which: [r.e.slice(0, 400)] }; };
+// 081 adds columns and functions, and its two lines in the join: the only checks of 083's test that may read differently (the first of them
+// only where there are people already: the stand-in has none)
+const EXPECT = ['NOTHING STORED CHANGED IS WRONG', 'NO OTHER FUNCTION, NO TRIGGER AND NO POLICY CHANGED IS WRONG', 'THE JOIN IS AS IT WAS, BUT FOR LINES MARKED 083 IS WRONG'];
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lcsp-')); fs.mkdirSync(path.join(dir, 'tests')); fs.mkdirSync(path.join(dir, 'migrations'));
+try {
+  make(DB);
+  const no = psql(DB, m81); out.order = (/STOPPED: [^\n]*/.exec(no.e) || [no.e])[0]; ok(no.c && /STOPPED: 081 goes on after 083.*Put 083 on first/.test(no.e) && psql(DB, `select to_regprocedure('public.crm_sources()') is null`).o === 't', 'order: 081 without 083: ' + no.e.slice(0, 200));
+  for (const [n, sql] of [['rollback', build(here('same-person-no-rollback.js'))], ['practice', fs.readFileSync(here('same-person-no-practice.sql'), 'utf8')]]) { const x = read(psql(DB, sql)); out['083 alone, ' + n] = `${x.good} right, ${x.wrong} wrong`; ok(x.wrong === 0, `083 alone, ${n}: ${x.which.join('; ')}`); }
+  // 083's test files as they are, beside a migration that is 083 and then 081
+  for (const f of ['same-person-no-rollback.js', 'same-person-no-rollback.sql']) fs.copyFileSync(here(f), path.join(dir, 'tests', f)); fs.writeFileSync(path.join(dir, 'migrations', M83), m83 + '\n' + m81);
+  const x = read(psql(DB, build(path.join(dir, 'tests', 'same-person-no-rollback.js')))); out['083 with 081 on top'] = `${x.good} right, ${x.wrong} wrong, as expected: ${x.which.filter(w => EXPECT.includes(w)).length}`; out.differs = x.which; ok(x.good > 70 && x.wrong === x.which.length && EXPECT.slice(1).every(w => x.which.includes(w)) && x.which.every(w => EXPECT.includes(w)), '083 with 081 on top: ' + JSON.stringify(x));
+  const r83 = psql(DB, m83); ok(!r83.c, '083 did not apply: ' + r83.e);
+  const fresh = build(here('leads-cards-rollback.js')), kept = fs.readFileSync(here('leads-cards-practice.sql'), 'utf8').trim(); ok(fresh === kept, 'leads-cards-practice.sql is not the one built from 081 now: build it again');
+  for (const [n, sql] of [['rollback', fresh], ['practice', kept]]) { const r = psql(DB, sql), said = (/ROLLBACK [^\n]*/.exec(r.e) || [r.e.slice(0, 300)])[0]; out['081, ' + n] = said; ok(/ROLLBACK all checks passed/.test(r.e), `081, ${n}: ${r.e.slice(0, 600)}`); }
+  // the race: only the scratch database's name is changed in the copy; and, the second time, what a control leaves out
+  const src = fs.readFileSync(here('same-person-no-race.js'), 'utf8'), name = "DB = 'spnorace_' + process.pid", at = "for (const [from, to] of edits) {"; if (src.split(name).length !== 2 || src.split(at).length !== 2) throw new Error("083's race test is not as this reads it");
+  const race = (label, js) => { const f = path.join(dir, 'tests', 'same-person-no-race.js'); fs.writeFileSync(f, js.replace(name, `DB = ${JSON.stringify(PRE + 'spnorace_')} + process.pid`)); const r = run([process.execPath], [f], undefined, { SR_TEMPLATE: T }); let j; try { j = JSON.parse(r.o); } catch (_) { j = { cases: [], controls: [], errs: [(r.o + r.e).slice(0, 600)] }; } const quiet = j.errs.filter(e => /^control /.test(e)), other = j.errs.filter(e => !/^control /.test(e)); out[label] = `${j.cases.length} cases, ${j.controls.length} controls, ${quiet.length} of the controls quiet`; return { j, quiet, other }; };
+  // "tap" with 081: the other tap saved, the join answered with the no and no "Busy", at the first go
+  const tap = e => { if (!/^tap: /.test(e)) return false; const t = JSON.parse(e.slice(5)); return t.other.c === 0 && !t.other.e && t.mine.c === 0 && t.mine.o === 'true' && !t.mine.e && t.after[0] === 'true|opted_out|true|false'; };
+  const QUIET = ['control tap', 'control late', 'control question', 'control mutual, crossed', 'control pair', 'control pair, a save'];
+  const a = race('race', src), q = a.quiet.map(e => e.split(': ')[0]); out.quiet = q; ok(a.other.length === 1 && tap(a.other[0]) && a.j.cases.length === 13 && a.j.controls.length === 9 && q.join('|') === QUIET.join('|'), 'race: ' + a.j.errs.join(' | '));
+  out.tap = a.other.some(tap) ? 'lands at the first go, not "Busy"' : 'not as expected';
+  const b = race('race, the controls without 081\'s take too', src.replace(at, () => `if (/_ctl$/.test(name)) def = def.split('perform public.person_join_take(p_link);').join('null;'); ` + at)); ok(b.j.errs.length === 1 && tap(b.j.errs[0]) && b.j.cases.length === 13 && b.j.controls.length === 9, 'race, the controls without 081\'s take too: ' + b.j.errs.join(' | '));
+} catch (e) { errs.push(String(e.stack || e)); } finally { drop(DB); fs.rmSync(dir, { recursive: true, force: true }); }
+console.log(JSON.stringify({ out, errs }, null, 1)); process.exit(errs.length ? 1 : 0);
