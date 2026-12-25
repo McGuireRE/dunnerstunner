@@ -2145,6 +2145,64 @@ remove-file.test.js, removals.test.js.
 Tests: data-care-2-rollback.js 097 (doubles-rollback.sql), doubles-practice.sql (the run for live, built from it; needs 096 on first), doubles-race.js,
 data-care-2-undo.js and data-care-2-undo-check.js, doubles.test.js.
 
+## 098 (provisional number, built 24 December 2026, NOT applied): Your campaign (CAMPAIGN-PAGE-PLAN.md, job 2c)
+
+One new table, for the calendar link's key. Goes on after 092, 095, 096 and 097. Rollback test `tests/campaign-rollback.js` (+ `.sql`; output kept as `tests/campaign-practice.sql`), on the local copy `tests/campaign-build.sh` makes. `property_goes_with` (096) names a marketing package too, and so do 097's `double_side` and `double_plan`, through `campaign_package_there(property)`. When 097's join brings a person to a home, `campaign_person_off` notes the arrival on that home's open timeline, so an earlier owner's shot list stays held from them.
+
+- `qa_answers.value.comment` (source `appraisal_priorities`): a short comment beside an answer, up to 500 letters; a comment alone counts as an answer.
+- `property_timelines.campaign_package` (jsonb {pkg, band, items, extras [{name, price}], quoted, override}; the agreement's own campaign shape),
+  `campaign_shared_at`, `campaign_shared_by`, `campaign_buyers_ok_at`, `campaign_undo` (jsonb {id, part, before, after}: the timeline before the last
+  pick, for `agent_campaign_part_undo`) and `campaign_owner_new` (jsonb {property_people id: {name, email, owner, came}}, times only; `came` is when 097's join brought them here: when that row's name
+  and its email were each given to someone else, and when a helper was made an owner): one set for each round of owners. `timeline_state` leaves
+  all six out, so an Undo isn't spoiled; `timeline_json` leaves `campaign_undo` and `campaign_owner_new` out. The campaign's functions never touch `removed_batch`.
+- `qa_answers.first_at`: when an answer was first given (default now(); null on answers from before 098). The ten minutes run from it.
+- `timeline_segment_put` (075) now puts its steps in by `timeline_segment_steps`: a template gives this time round all its steps, once
+  each, for the timeline's Templates sheet, whole-home templates and Clear all steps too. A step is here already when it carries its stage's `time_round`
+  and is the same one (stage, words and day; or, changed since, its place in the template; or left ticked, changed or hidden by a template that has come
+  off). A step he hid never comes back. The pages say how many were there already. No date is compared. A template that is on already gives a stage that has started again its steps; otherwise 0, as before.
+- `timeline_stages.time_round`, `timeline_steps.time_round` (smallint, null: the first): which time round of the stage. Not the round of owners (`cycle`).
+  It goes up for a whole group: 1 and 2; 3; 4, 5 and 6 (a campaign); 7 and 8 (an offer); 9. Trigger `timeline_round_moved` (`property_timelines`,
+  after a move back): what it goes back over that it had been in before today; back to 5 or 6 is the same campaign; 7 and 8 always when the offer fell
+  over. `timeline_round_open` (as a template goes on): the campaign's end gone by with the home still at 5, or a stage's new start after `ran_to`.
+  Steps not ticked and not changed go along. Trigger `timeline_round_day` (`timeline_steps`): so does one given a new day.
+  `timeline_stages.ran_to` (date): the last day the bar had been running to before its dates moved (trigger `timeline_round_dates`; not for one that only
+  started today); `infinity`: the next campaign has its steps and waits for its dates (moved back, it has run once one of its steps On the market is ticked). `round_was` (jsonb array, both tables): what these were before the dates last moved, so dates put back by
+  the page's Undo leave no trace. `timeline_state` has them only where set, so an "Offer fell over" kept from before 098 still matches; `timeline_json`
+  leaves them out. Homes that moved back before 098 are read from `property_events` (`timeline_stage`), once, by the migration.
+- `timeline_templates.part`: prep, photos, market, settle or null: which picker on Your campaign offers it. Eleven segments added
+  (updated_by `your campaign`): light_tidy, declutter_style, repairs_first, day_shoot, twilight, drone_3d, deadline_4wk, negotiation,
+  section_campaign, settlement_4wk, settlement_long.
+- `appraisal_events.kind` gains `answer_changed`: actor the seller, detail {version, key, question}, never the answer. A first answer, or
+  finishing it off within ten minutes of first giving it, is not a change. `appraisal_event_mine` refuses this kind. `notified_at` is set by `appraisal_changes_claim(p_snapshot, p_actor)` (service role
+  only), ten minutes after the first; `appraisal_doc_opens_due()` names those people too, so 052's job carries both.
+- Tim: `agent_campaign_part(p_timeline, p_part, p_key)`, `agent_campaign_part_undo(p_timeline, p_pick)` (p_pick: `undo` from the
+  pick's own answer, so one device never takes back another's; exact, or refused once anything has changed),
+  `agent_campaign_package(p_timeline, p_package, p_was)` (p_was: the package as the screen last had it; `{ok:false, stale:true, package}` when another
+  device has saved a different one since), `agent_campaign_buyers_ok(p_timeline, p_on)`, `agent_campaign_calendar_told(p_timeline)`, `agent_campaign_share(p_timeline, p_on)`,
+  `agent_campaign_show(p_property)`, `agent_timeline_template_part(p_key, p_part)`. Sellers: `vendor_campaign_read(p_property)` (this round's
+  sellers, only while shared), `vendor_timelines_mine` (now with `campaign`), `vendor_priorities_read` (now with `places`, `shared` and `campaign`).
+  Both campaign reads answer from `campaign_seller_view`: the seller's timeline, the shot list and the package's items, never a price, the band,
+  a Trade Me line's own id (it comes as `tm`) or an extra whose name reads like a price (`campaign_extra_priced`: a money sign or word, or any number that isn't
+  plainly a count, size, length of time or date; a year only straight after its month or season; the names it is tested on are in `tests/campaign-extras-cases.js`). The shot list is empty while
+  `campaign_buyers_before` says the buyer plan (085, one for each property) was started with earlier owners and Tim hasn't said it is right for
+  these: before this round began, or none of today's owners (role owner, never a contact) was an owner then. A row whose name and email have both
+  been given to someone else since is a new owner; a slip put right (`campaign_same_or_slip`), or a middle name added or left out, is not (`campaign_same_owner`: in a trust's or company's name every word has to match, and any numbers always do). `agent_campaign_show` adds `tim` (buyers_before, buyers_ok, shots_held, extras_held, link_off_at), for his own page only.
+- `campaign_calendars` (timeline_id key, key unique, made_at, off_at): the calendar link's key (plan section 5), 43 URL-safe characters from 256 random
+  bits (`offer_token`). The key itself, not its hash, because Tim and the sellers must be able to copy the link again. RLS on, no policies,
+  nothing granted to anyone, the service role included. `agent_campaign_share` makes it on sharing and deletes it when sharing stops;
+  `agent_campaign_calendar_new(p_timeline)` replaces it (event `campaign_calendar_new`, never the key). Both campaign reads give it as `calendar`, null
+  unless shared. `campaign_calendar_read(p_key)` (service role only) gives exactly `timeline_seller_view`, or null for anything that isn't the
+  live key of an open, shared timeline.
+- Trigger `campaign_person_off` on `property_people` (after delete, or update of role, email, legal_name, property_id): someone set aside, deleted or
+  replaced changes the key at once and sets `off_at` (event `campaign_calendar_new` with why `owner_off`), and clears `campaign_buyers_ok_at`. It also keeps
+  `campaign_owner_new`. Its own
+  errors go to `shared_record_log`, so it never stops a countersigning. `agent_timelines_brief` gives `link_off_at` for Tim's Home.
+  Our code never logs the key; Supabase's own request logs may hold the address asked for.
+- Edge function `campaign-calendar` (`fn/campaign_calendar.ts`, handler and `tests/campaign-calendar-fn.test.js`): GET or HEAD
+  `/campaign-calendar/<key>.ics`, deployed with the gateway's sign-in check OFF. The calendar is written by `TLC.calItems` and `TLC.ics` (`src/timeline-core.js`).
+- `appraisal_snapshot_build` (091's text) seals look 14, and the closing panel's earlier standard button as "Let's plan your campaign".
+- Email: `fn/notify.ts` (`appraisal_notify_handler.ts`) claims changed answers in the same five-minute sweep (`appraisal_changes_claim`): deploy it after the migration.
+
 ## Portal security (P3; migration 100_portal_security.sql, a provisional number, built 25 December 2026, NOT applied to live yet)
 Undo: 100_portal_security_undo.sql (is_agent() word for word as before, and the grants). No new table, column, policy or trigger.
 - `is_agent()`: the token's email is in `agents` AND (the token's `aal` is `aal2` OR this user has no verified row in `auth.mfa_factors`).

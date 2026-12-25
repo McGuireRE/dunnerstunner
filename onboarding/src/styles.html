@@ -1880,7 +1880,20 @@ html.qa-on { overflow: hidden; }
 .qa-who-b { font: inherit; font-size: 17px; font-weight: 600; text-align: left; display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 52px; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; overflow-wrap: anywhere; }
 .qa-who-b:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .qa-who-b:last-child { border-color: var(--accent-fill); }
-.qa-who-s { font-size: 13.5px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+/* 098: the question boxes, each beside the part of the appraisal it is about (qa-core.js boxes) */
+.qa-box { margin: 18px 0; padding: 16px 18px; border: 1px solid var(--accent); border-radius: 14px; background: var(--accent-soft); color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
+.qa-box[hidden] { display: none; }
+.qa-box .qb-q + .qb-q { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.qa-box .qb-t { margin: 0 0 8px; font-size: 18px; line-height: 1.35; font-family: inherit; color: var(--ink); }
+.qa-box input[type="date"], .qa-box textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-height: 44px; }
+.qa-box input[type="date"] { max-width: 220px; }
+.qa-box .qa-chip { min-height: 44px; text-align: left; }
+.qa-box .qa-tick { min-height: 44px; }
+.qb-add, .qb-again { font: inherit; font-size: 15px; font-weight: 600; background: none; border: 0; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; min-height: 44px; padding: 8px 4px; }
+.qb-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.qb-s { margin: 4px 0 0; min-height: 1.4em; font-size: 14.5px; color: var(--muted); }
+.qb-s[data-kind="err"] { color: var(--warn); }
+.qb-add:focus-visible, .qb-again:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .qa-whonow { margin: 0 0 8px; padding: 6px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); font-size: 14px; }
 @media print { .qa-ov { display: none !important; } }
 /* Tim's Your priorities card: the triangle (Time, Motivation, Price), his ticks and the portal's suggestions */
@@ -2823,6 +2836,38 @@ html.bd-lock .toast { z-index: 950; }
 .s8 > p:last-child { margin-bottom: 0; }
 @media (min-width: 700px) { .apv-uses { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media print { .bd-over { position: static; } .apv-buyer { break-inside: avoid; } }
+/* 098: Your campaign. One column on a phone; the four parts sit across the top as buttons */
+.bd-over > .cp-page, .bd-over > .view-pad { max-width: 760px; margin: 0 auto; padding: 14px max(16px, env(safe-area-inset-right, 0px)) 60px max(16px, env(safe-area-inset-left, 0px)); }
+.cp-page .bd-page { padding: 0; }
+.cp-page .card > h2:first-child { margin-top: 0; }
+.cp-page h1:focus, .cp-page h2:focus { outline: none; }
+.cp-nav { display: grid; grid-template-columns: .92fr .8fr 1fr 1.12fr; gap: 6px; margin: 0 0 16px; }
+.cp-nav button { font: inherit; font-size: 14px; min-width: 0; font-weight: 600; line-height: 1.2; min-height: 48px; padding: 6px 4px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; cursor: pointer; overflow-wrap: anywhere; }
+.cp-nav button[aria-current] { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
+.cp-nav button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.cp-when { border: 0; padding: 0; margin: 0; min-width: 0; } .cp-when legend { font-weight: 600; padding: 0; margin: 0 0 8px; }
+.cp-when input[type="date"] { max-width: 240px; }
+.cp-picks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 20px; margin-top: 8px; } .cp-picks select { width: 100%; } .cp-picks .small { margin: 4px 0 0; }
+.cp-warn { padding: 10px 12px; border-radius: 10px; background: var(--warn-soft); color: var(--ink); border: 1px solid var(--warn); }
+.cp-dates, .cp-lines, .cp-shots { list-style: none; margin: 0; padding: 0; } .cp-dates li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); } .cp-dates span { text-align: right; }
+.cp-lines > li { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 0 12px; align-items: baseline; padding: 9px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; } .cp-lines > li:first-child { border-top: 0; }
+.cp-cal .cp-lines > li { grid-template-columns: minmax(0, 1fr) auto; } .cp-lines > li.done .cp-w { color: var(--muted); }
+.cp-d { font-size: 14.5px; color: var(--muted); } .cp-d small { display: block; font-size: 13.5px; }
+.cp-say { min-height: 44px; } .cp-form { grid-column: 1 / -1; min-width: 0; } .cp-form textarea { width: 100%; }
+.cp-sh { margin: 6px 0 2px; font-size: 14.5px; font-weight: 600; } .cp-shots li { padding: 3px 0 3px 14px; position: relative; overflow-wrap: anywhere; } .cp-shots li::before { content: ""; position: absolute; left: 2px; top: .8em; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.cp-m { font-size: 18px; font-weight: 600; } .cp-wk h3 { margin: 0 0 4px; } .cp-wk > .cp-sh:first-child { margin-top: 0; }
+.cp-fees { margin-top: 20px; }
+.cp-addcal { margin: 0 0 16px; } .cp-addcal .card { margin: 10px 0 0; } .cp-addcal a.btn { text-decoration: none; min-height: 44px; } .cp-addcal .toolbar { flex-wrap: wrap; } .cp-addcal .toolbar .btn { flex: 1 1 auto; text-align: center; } .cp-addcal .toolbar .btn.link { flex: 0 0 auto; min-height: 44px; padding-left: 0; } #calUrl { width: 100%; }
+#cpPkgState[data-kind="err"] { color: var(--warn); }
+@media (min-width: 620px) { .cp-picks { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .cp-nav button { font-size: 15.5px; } .cp-lines > li { grid-template-columns: 120px minmax(0, 1fr) auto; } }
+@media print {
+  html:has(.bd-over .cp-page) body > :not(.bd-over) { display: none !important; }
+  .cp-page { max-width: none !important; padding: 0 !important; } .cp-page .print-only h1 { font-size: 21pt; margin: 0; }
+  .cp-page .print-only.phead { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 2px solid var(--accent); padding-bottom: 6px; margin-bottom: 8px; }
+  .cp-page .phead img { height: 11mm; width: auto; } .cp-page .phead span { font-size: 10pt; text-align: right; }
+  .cp-page .card { break-inside: avoid; border-radius: 3mm; padding: 2mm 3mm; margin: 0 0 3mm; } .cp-lines > li { padding: 1.4mm 0; font-size: 10.5pt; }
+  body:has(#cpPage, #cvPage) header.top, body:has(#cpPage, #cvPage) #pNav, body:has(#cpPage, #cvPage) #pBar, body:has(#cpPage, #cvPage) #pUpRow { display: none !important; }
+}
 /* 086: area reports (the report itself is drawn by area-report-core.js with its own styles, under .arp) */
 .ar-slot .needs li, #main #arRows li { align-items: flex-start; flex-wrap: nowrap; }
 .ar-slot .what .small, #arRows .what .small { display: block; }

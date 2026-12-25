@@ -70,18 +70,13 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   const db = p => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
   const edit = (p, fn) => p.evaluate(s => { const d = JSON.parse(localStorage.getItem('mockdb')); (new Function('d', s))(d); localStorage.setItem('mockdb', JSON.stringify(d)); }, fn);
   const signIn = async (p, email, seed) => { await p.goto(PB); await p.evaluate(([s, em, tim]) => { if (s) { localStorage.clear(); localStorage.setItem('mockdb', JSON.stringify(s)); } localStorage.setItem('mockAgents', JSON.stringify([tim])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: em === tim ? 'agent-1' : 'vendor-' + em.length, email: em } })); }, [seed || null, email, TIM]); };
-  const drawn = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); if (!d0) return ''; const d = d0.cloneNode(true); d.querySelectorAll('#apvBuild, #bn-apvBuild, .apv-doc-opened').forEach(x => x.remove()); return d.innerHTML.replace(/(src|href|poster)="(blob:|data:|https:\/\/[^"]*token)[^"]*"/g, '$1="LINK"'); });
+  const drawn = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); if (!d0) return ''; const d = d0.cloneNode(true); d.querySelectorAll('.qa-box, #apvBuild, #bn-apvBuild, .apv-doc-opened').forEach(x => x.remove()); return d.innerHTML.replace(/(src|href|poster)="(blob:|data:|https:\/\/[^"]*token)[^"]*"/g, '$1="LINK"'); });
   const side = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
   const click = (p, sel) => p.evaluate(s => document.querySelector(s).click(), sel);
   const panel = p => p.evaluate(() => { const c = document.querySelector('#apvDoc .apv-cp'); if (!c) return null;
     return { order: [...c.children].map(x => x.tagName.toLowerCase() + '.' + (x.className || '')), heading: c.querySelector('h2').textContent, blurb: [...c.querySelectorAll('.apv-cp-blurb')].map(x => x.textContent).join('\n\n'),
       ranges: [...c.querySelectorAll('.apv-cp-r')].map(x => x.textContent), tiles: [...c.querySelectorAll('.apv-cp-tile')].map(x => x.textContent), button: c.querySelector('.apv-cp-btn').textContent, sign: c.querySelector('.apv-cp-sign').textContent,
       last: !c.nextElementSibling, text: c.textContent }; });
-  const ov = p => p.evaluate(() => { const o = document.querySelector('.qa-ov'); if (!o || o.hidden) return null; return { title: o.querySelector('.qa-title').textContent, at: (o.querySelector('.qa-at') || {}).textContent || '', q: (o.querySelector('.qa-q') || {}).textContent || '',
-    pre: (o.querySelector('.qa-pre') || {}).textContent || '', thanks: (o.querySelector('.qa-thanks') || {}).textContent || '', chips: [...o.querySelectorAll('.qa-chip')].map(x => x.textContent), sug: (o.querySelector('.qa-sug') || {}).textContent || '',
-    preview: !!o.querySelector('.qa-preview'), focusIn: o.contains(document.activeElement) }; });
-  const qa = (p, k) => p.evaluate(k => document.querySelector(`.qa-ov [data-qa="${k}"]`).click(), k);
-
   let d;
 
   const shot = (p, sel, name) => p.locator(sel).screenshot({ path: path.join(__dirname, 'out', 'appraisal_inperson_' + name + '.png') });
@@ -181,52 +176,42 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   await p.fill('#apsW_closing', ''); await click(p, '#apsSave'); await wait(p, 1200);
   d = await db(p); expect(d.appraisal_templates.find(t => t.id === t0.id).name === 'RB tpl renamed', 'then the template saves');
 
-  // ── C. presenting: who's answering ──
+  // ── C. presenting: who's answering ── (098: asked in the first question box touched, then every box answers for them)
+  const chips = (p, at) => p.evaluate(at => [...document.querySelectorAll(`[data-qa-box="${at}"] [data-qb-who]`)].map(b => b.dataset.qbWho + '=' + b.textContent), at);
+  const type = async (p, k, t) => { const a = p.locator(`[data-qb="${k}"] textarea`).first(); await a.fill(t); await a.blur(); await wait(p, 600); };
   await p.goto(PB + 'appraisals/' + AV + '/present'); await wait(p, 2200);
-  await p.locator('#apvDoc .apv-cp').scrollIntoViewIfNeeded();
-  await click(p, '#apvDoc [data-pri-open]'); await wait(p, 800);
-  out.who = await p.evaluate(() => { const o = document.querySelector('.qa-ov'); return { q: (o.querySelector('#qaWhoH') || {}).textContent, opts: [...o.querySelectorAll('[data-who]')].map(b => b.dataset.who + '=' + b.textContent), focus: document.activeElement && document.activeElement.id, preview: !!o.querySelector('.qa-preview') }; });
-  expect(out.who.q === 'Who\'s answering?' && out.who.opts.join('|') === OWNER + '=Robin|' + CO + '=Casey|together=All of us together' && out.who.focus === 'qaWhoH' && !out.who.preview,
-    'the overlay asks who is answering: each owner with an email (never a contact or an owner with no email), then all of us together: ' + JSON.stringify(out.who));
+  await p.locator('[data-qa-box="heard"], [data-qa-box="close"]').first().scrollIntoViewIfNeeded();
+  out.who = await chips(p, 'close');
+  expect(out.who.join('|') === OWNER + '=Robin|' + CO + '=Casey|together=All of us together', 'the box asks who is answering: each owner with an email (never a contact or an owner with no email), then all of us together: ' + JSON.stringify(out.who));
   expect(!(await side(p)), 'who\'s answering at 390: no sideways scroll');
-  await shot(p, '.qa-card', 'who_390_light');
-  await p.click('[data-who="' + OWNER + '"]'); await wait(p, 600);
-  let o = await ov(p);
-  out.robin = await p.evaluate(() => (document.querySelector('.qa-whonow') || {}).textContent);
-  expect(out.robin === 'Answering: Robin, with Tim in person' && o.pre && !o.preview, 'Robin is answering, with Tim in person: ' + out.robin);
-  await qa(p, 'start'); await wait(p, 300);
-  await p.fill('#qaText', 'RB moving north for work'); await qa(p, 'next'); await wait(p, 600);
-  await shot(p, '.qa-card', 'question_390_light');
-  o = await ov(p); expect(/^2 of /.test(o.at), 'on to question 2: ' + o.at);
-  // straight through to the end, answering nothing more
-  for (let i = 0; i < 12 && !(await ov(p)).thanks; i++) { await qa(p, 'next'); await wait(p, 250); }
-  o = await ov(p);
-  expect(o.thanks === 'Thank you. Tim will be in touch shortly to talk through the next step.', 'the same thank-you: ' + o.thanks);
-  out.other = await p.evaluate(() => !!document.querySelector('.qa-ov [data-qa="other"]'));
-  expect(out.other, 'the thank-you offers "Someone else\'s turn"');
-  await shot(p, '.qa-card', 'thanks_390_light');
-  await qa(p, 'other'); await wait(p, 600);
-  out.who2 = await p.evaluate(() => [...document.querySelectorAll('.qa-ov [data-who]')].map(b => b.textContent));
-  expect(out.who2[0] === 'RobinCarry on' && out.who2[1] === 'Casey', 'back to who\'s answering, Robin marked as started: ' + JSON.stringify(out.who2));
-  await p.click('[data-who="together"]'); await wait(p, 600);
-  expect((await p.evaluate(() => document.querySelector('.qa-whonow').textContent)) === 'Answering: All of us together, with Tim in person', 'all of us together');
-  await qa(p, 'start'); await wait(p, 300); await p.fill('#qaText', 'RB we all want a quiet sale'); await qa(p, 'next'); await wait(p, 600);
-  await p.keyboard.press('Escape'); await wait(p, 200);
+  await shot(p, '[data-qa-box="close"]', 'who_390_light');
+  await p.click('[data-qa-box="close"] [data-qb-who="' + OWNER + '"]'); await wait(p, 600);
+  out.robin = await p.evaluate(() => (document.querySelector('[data-qa-box="close"] .qa-whonow') || {}).textContent);
+  expect(/^Answering: Robin/.test(out.robin), 'Robin is answering, in every box: ' + out.robin);
+  await type(p, 'pri_prompt', 'RB moving north for work');
+  await shot(p, '[data-qa-box="close"]', 'question_390_light');
+  // finished from the closing panel: Your campaign opens over the page, and Done comes back to it
+  await click(p, '#apvDoc [data-pri-open]'); await wait(p, 1500);
+  expect(await p.evaluate(() => !!document.querySelector('#cpOver #cpPage')), 'the button opens Your campaign over the page');
+  await p.click('#cpDone'); await wait(p, 900); expect(await p.evaluate(() => !document.querySelector('#cpOver') && !!document.querySelector('.qa-box')), 'and Done comes back to the appraisal');
+  await p.click('[data-qa-box="close"] [data-qb-turn]'); await wait(p, 400); out.who2 = await chips(p, 'close');
+  expect(out.who2.length === 3, 'Change asks again who is answering: ' + JSON.stringify(out.who2));
+  await p.click('[data-qa-box="close"] [data-qb-who="together"]'); await wait(p, 600);
+  expect(/^Answering: All of us together/.test(await p.evaluate(() => document.querySelector('[data-qa-box="close"] .qa-whonow').textContent)) && await p.evaluate(() => document.querySelector('[data-qb="pri_prompt"] textarea').value === ''), 'all of us together, starting with none of Robin\'s own');
+  await type(p, 'pri_prompt', 'RB we all want a quiet sale');
   // the dark screens and the tablet width
   const Dk = await mk(390, 'dark'); await signIn(Dk.p, TIM, await db(p));
   await Dk.p.goto(PB + 'appraisals/' + AV + '/present'); await wait(Dk.p, 2200);
-  await Dk.p.locator('#apvDoc .apv-cp').scrollIntoViewIfNeeded(); await click(Dk.p, '#apvDoc [data-pri-open]'); await wait(Dk.p, 800);
-  expect(!(await side(Dk.p)), '390 dark: no sideways scroll'); await Dk.p.locator('.qa-card').screenshot({ path: path.join(__dirname, 'out', 'appraisal_inperson_who_390_dark.png') });
-  await Dk.p.click('[data-who="' + CO + '"]'); await wait(Dk.p, 600); await qa(Dk.p, 'start'); await wait(Dk.p, 300);
-  await Dk.p.locator('.qa-card').screenshot({ path: path.join(__dirname, 'out', 'appraisal_inperson_question_390_dark.png') });
+  expect(!(await side(Dk.p)), '390 dark: no sideways scroll'); await Dk.p.locator('[data-qa-box="close"]').screenshot({ path: path.join(__dirname, 'out', 'appraisal_inperson_who_390_dark.png') });
+  await Dk.p.click('[data-qa-box="close"] [data-qb-who="' + CO + '"]'); await wait(Dk.p, 600);
+  await Dk.p.locator('[data-qa-box="close"]').screenshot({ path: path.join(__dirname, 'out', 'appraisal_inperson_question_390_dark.png') });
   await Dk.ctx.close();
   const T = await mk(820); await signIn(T.p, TIM, await db(p));
   await T.p.goto(PB + 'appraisals/' + AV + '/present'); await wait(T.p, 2200);
-  await T.p.locator('#apvDoc .apv-cp').scrollIntoViewIfNeeded(); await click(T.p, '#apvDoc [data-pri-open]'); await wait(T.p, 800);
-  out.tablet = await T.p.evaluate(() => { const bs = [...document.querySelectorAll('.qa-ov [data-who]')].map(b => b.getBoundingClientRect()); const c = document.querySelector('.qa-card').getBoundingClientRect();
-    return { cols: new Set(bs.map(r => Math.round(r.left))).size, inside: bs.every(r => r.left >= c.left && r.right <= c.right + 0.5), cardW: Math.round(c.width) }; });
-  expect(out.tablet.cols === 2 && out.tablet.inside && !(await side(T.p)), 'at tablet width: two columns of people, inside the card, no sideways scroll: ' + JSON.stringify(out.tablet));
-  await T.p.locator('.qa-card').screenshot({ path: path.join(__dirname, 'out', 'appraisal_inperson_who_820_light.png') });
+  out.tablet = await T.p.evaluate(() => { const c = document.querySelector('[data-qa-box="close"]'), bs = [...c.querySelectorAll('[data-qb-who]')].map(b => b.getBoundingClientRect()), r0 = c.getBoundingClientRect();
+    return { cols: new Set(bs.map(r => Math.round(r.left))).size, inside: bs.every(r => r.left >= r0.left && r.right <= r0.right + 0.5), w: Math.round(r0.width) }; });
+  expect(out.tablet.cols === 2 && out.tablet.inside && !(await side(T.p)), 'at tablet width: two columns of people, inside the box, no sideways scroll: ' + JSON.stringify(out.tablet));
+  await T.p.locator('[data-qa-box="close"]').screenshot({ path: path.join(__dirname, 'out', 'appraisal_inperson_who_820_light.png') });
   await T.ctx.close();
 
   // what was saved
@@ -249,12 +234,11 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   // an owner added later: "All of us together" starts a new set for the new group (never merged), and the card shows both
   await edit(p, `d.property_people.push({ id: '44444444-dddd-4ddd-8ddd-0000000000b5', property_id: '${P1}', position: 5, legal_name: 'Dana Rbowner', pref_name: 'Dana', email: 'rb-dana@example.com', phone: '', user_id: null, source: 'agreement', name_from: 'agreement', role: 'owner', created_at: '${now}', updated_at: '${now}' });`);
   await p.goto(PB + 'appraisals/' + AV + '/present'); await wait(p, 2200);
-  await p.locator('#apvDoc .apv-cp').scrollIntoViewIfNeeded(); await click(p, '#apvDoc [data-pri-open]'); await wait(p, 800);
-  out.who3 = await p.evaluate(() => [...document.querySelectorAll('.qa-ov [data-who]')].map(b => b.textContent));
-  expect(out.who3.join('|') === 'RobinCarry on|Casey|Dana|All of us together', 'a new group of owners: all of us together starts afresh: ' + JSON.stringify(out.who3));
-  await p.click('[data-who="together"]'); await wait(p, 600); await qa(p, 'start'); await wait(p, 300);
-  expect(await p.evaluate(() => document.querySelector('#qaText').value === ''), 'none of the earlier group\'s answers shows');
-  await p.fill('#qaText', 'RB with Dana now'); await qa(p, 'next'); await wait(p, 600); await p.keyboard.press('Escape'); await wait(p, 200);
+  out.who3 = (await chips(p, 'close')).map(x => x.split('=')[1]);
+  expect(out.who3.join('|') === 'Robin|Casey|Dana|All of us together', 'a new group of owners: ' + JSON.stringify(out.who3));
+  await p.click('[data-qa-box="close"] [data-qb-who="together"]'); await wait(p, 600);
+  expect(await p.evaluate(() => document.querySelector('[data-qb="pri_prompt"] textarea').value === ''), 'all of us together starts afresh: none of the earlier group\'s answers shows');
+  await type(p, 'pri_prompt', 'RB with Dana now');
   d = await db(p);
   out.sets = (d.appraisal_priorities || []).filter(r => r.together).map(r => r.members.join(','));
   expect(out.sets.length === 2 && out.sets.includes([CO, OWNER].sort().join(',')) && out.sets.includes(['rb-dana@example.com', CO, OWNER].sort().join(',')), 'two shared sets, each with exactly its owners: ' + JSON.stringify(out.sets));
@@ -273,7 +257,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   await p.evaluate(() => { document.querySelectorAll('[data-apto]').forEach(x => { if (!x.checked) x.click(); }); const r = document.querySelector('#apRead'); if (!r.checked) r.click(); });
   await click(p, '#apSendBtn'); await wait(p, 2500);
   d = await db(p); const S = (d.appraisal_snapshots || [])[0];
-  expect(S && S.content.look === 13 && S.content.sections.find(s => s.type === 'closer').feeBlurb === NEW, 'sealed at the current look (13 since 089) with the softer blurb');
+  expect(S && S.content.look === 14 && S.content.sections.find(s => s.type === 'closer').feeBlurb === NEW, 'sealed at the current look (14 since 098) with the softer blurb');
   const V = await mk(390); await signIn(V.p, CO, await db(p));
   await V.p.goto(OB + '?appraisal=' + AV); await wait(V.p, 2500);
   out.vendor = await V.p.evaluate(async ([aid, sid]) => { const sb = window.supabase.createClient('x', 'y');
