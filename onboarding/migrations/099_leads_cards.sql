@@ -78,6 +78,8 @@
 -- we meet sent during the very moment of a join, which on live are filed with the duplicate, now wait for it (its row is one the join takes).
 
 -- ── 0. After 083 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+-- never holds the portal up: if a table it changes is busy it gives up after 5 seconds, and nothing is kept
+set local lock_timeout = '5s';
 do $guard$ begin
   if to_regprocedure('public.person_carry_no(uuid,uuid)') is null then
     raise exception 'STOPPED: 099 goes on after 083 ("Same person" never loses a no), and 083 is not here. Nothing was changed. Put 083 on first, then 099';
@@ -1360,7 +1362,7 @@ begin
   if length(nt) > 20000 then raise exception 'The notes on these two are too long to go together. Shorten one first'; end if;
   -- 099: a source it had none of is filled, and what tipped him off on either stays. A sales report goal with no source set is one by its words (came_from):
   -- where those come across (next, the kept one having none) they say so by themselves and nothing is set; where the kept one has words of its own they
-  -- can't, so the source is set, or the goal would stop reading as the sales report everywhere it is shown
+  -- can't, so the source is set, or the goal would stop reading as the sales report on Leads (the report's own functions go by came_from, as they did)
   update public.leads set source = case when public.lead_source_read(k.source, k.came_from) is not null then k.source when g.source is null and btrim(k.came_from) = '' then null else public.lead_source_read(g.source, g.came_from) end,   -- 099
     signs = public.lead_signs_in(to_jsonb(k.signs || g.signs)) where id = p_keep;   -- 099
   update public.leads set notes = nt, said = case when btrim(k.said) = '' then g.said else k.said end, came_from = case when btrim(k.came_from) = '' then g.came_from else k.came_from end,
@@ -1481,6 +1483,7 @@ begin
   end if;
   perform 1 from public.properties where id = pid for key share;   -- a home being joined into another (097) finishes first, so the check below reads what it left. Before the person's rows
   if public.property_is_removed(pid) then raise exception 'That address is a property file in Removed'; end if;
+  if not exists (select 1 from public.properties where id = pid and btrim(address) <> '') then raise exception 'That home has no address on record now. Choose it again'; end if;   -- "Use that record" has just emptied it, or the page is an old one
   perform public.contact_take(p_contact, true);
   if not exists (select 1 from public.crm_contacts where id = p_contact and archived_at is null) then raise exception 'Person not found'; end if;
   select public.contact_own_state(z.id) into ob from public.crm_property_links z where z.contact_id = p_contact and z.property_id = pid and z.role = rl;
