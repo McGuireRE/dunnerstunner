@@ -1876,8 +1876,8 @@ saying Yes. No table, trigger or policy changes, and nothing stored changes when
   and nothing kept. The records are taken before the newer one's answer is read, so a No being saved at that moment is waited for. The questions
   come after everything in the function that can wait, so holding them can't make a deadlock.
   Left: a question written by a save that is still running when a join ends can name the archived record. A file save of both people at the same
-  moment as a join can still deadlock, as before 083. A split question is deleted, as before 083, when both people are added people on one goal
-  (`lead_person_join`). And a chain is only followed through
+  moment as a join, or "I've connected" on the newer one's lead, can still deadlock, as before 083. A split question is deleted, as before 083, when
+  both people are on one goal and the kept one was added to it (`lead_person_join`). A join that waits holds up other joins, never anything else. And a chain is only followed through
   a record the join archives: when the middle one stays, a later no reaches that one, not the first. A question keeps its old sentence, which can
   name the archived record by name.
 - Not changed: a yes on a newer record that stays (not archived) is left as it is, though the kept one says no.

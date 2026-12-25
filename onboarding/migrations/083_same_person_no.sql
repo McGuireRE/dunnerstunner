@@ -14,7 +14,7 @@
 -- The rules: a no always wins over a yes; a yes is never carried. It runs for every question's source, on every "Same person", also when
 -- the newer record is not archived because something else still names it: they are one person, so their no holds on the record he keeps.
 -- Locks: joins run one at a time (an advisory lock taken before anything is read), so two taps at once can't deadlock with each other: the
--- second waits, then lands or says there is nothing to check. Then (as 072) the questions naming the newer record, then both records, are taken without waiting (8 tries each, about 2.4 s, then
+-- second waits, then lands or says why not (Nothing to check here, Not found, or Busy). Then (as 072) the questions naming the newer record, then both records, are taken without waiting (8 tries each, about 2.4 s, then
 -- "Busy, try again", nothing kept). They come after everything in the function that can wait, so holding them can't make a deadlock.
 -- Undo: onboarding/migrations/000_schema_reference.md, section 083.
 
