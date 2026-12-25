@@ -74,6 +74,8 @@ RLS on all: is_agent() reads, nobody writes directly. Functions security definer
   earlier owner: its contact gets the number only when the name could be the owner's. With two or more owners and a number or email given, "Who got in
   touch?" starts with nobody ticked; left like that, the number stays on the letter, and a line says so.
 - `agent_outreach_stop(p jsonb)` / lifting it. A person's page shows "Do not contact, asked 3 Nov" when their record has one (contact_id only).
+- `agent_outreach_sweep()`: people marked "do not contact" or as having died in People. The first holds their letters back as a request does, with the words "Marked do
+  not contact in People". The second only puts them "to check", and never reads as a request. Run before the list is read and by every filing; each person once, so a lift stays.
 - `agent_outreach_results(p_kind)`: each batch and all: letters, delivered, replies, leads, appointments set and run, listed, sold, replies per 100 delivered.
 Locks: read memory of the repo's lock order in 061 to 072 and `onboarding/tests/*race*`: one order everywhere; Tim's phone and laptop at once is normal.
 
@@ -109,8 +111,11 @@ portal tab as in SALES-UPDATE-RUN.md. The skill and the Sheet are changed only o
 
 - [x] Joining doubles (097) refused while a record was named in a table it didn't know. `103_outreach.sql` now goes on after 099 and adds `outreach_rows.contact_id`,
   `outreach_stops.contact_id` (person) and `outreach_rows.lead_id` (goal) to `double_known` as "moves"; the joins move them and the page says so first.
-- [x] "Same person" (083, 099): the same, for every kind of question. A "do not contact" is never lost, whichever record is kept, and then holds for both names.
+- [x] "Same person" (083, 099): the same, for every kind of question. A "do not contact" is never lost, whichever record is kept, and then holds for both names,
+  unless Tim lifted it for one of them, or it was the other owner of a couple who asked. The question says so before the tap, and the letters kept on the phone are read again after it.
   The rules, the locks and how to undo it are in `migrations/000_schema_reference.md`, "Outreach", JOINS.
 - [x] The eight functions replaced are checked first: if one has changed since, 103 stops and nothing is changed. Before go-live, run it again on a copy.
 - [x] Found on the way: "Make a lead" from a flyer drop was refused once 099 is on (its source list has no flyer). It now saves as Other, and still says "Flyer drop".
-- [ ] One last independent review covers this, the fourth review's fixes (58602f4) and the join.
+- [x] An independent review of this, the fourth review's fixes (58602f4) and the join: nine findings, all dealt with (tests/outreach-rollback.sql, outreach-race.js,
+  outreach-parity.js, prospecting-joins.test.js).
+- [ ] A check of those fixes, then go-live with Tim's say-so.

@@ -1893,11 +1893,19 @@ functions, and eight functions that join two records replaced with only lines ma
   Still to walk is `outreach_to_walk` (a reply ends it, ticked or not). `outreach_not_sent`: closed without going (the tracker's `not_sent`), left out of every count.
 - `outreach_events`: append only (`no_change`). `at` is when it was tapped, so ticks may come late, twice or out of order; `client_key` unique.
   `device` and `tap_no` are the phone's own count of its taps: with the newest tap the page had seen, they set the order whatever its clock says (`outreach_tap_at`).
-- `outreach_stops`: do not contact. Lifted (`lifted_at`), never deleted. Holds for the name at any address and for the row that asked, whatever a row's state:
-  each match is a flag on the row (`stop`: left out; `maybe`: to check; both with the stop's id), and "Different person" answers one of them (`ok`).
+- `outreach_stops`: do not contact. Lifted (`lifted_at`), never deleted. `kind`: asked (somebody asked, or Tim said so), status (People
+  says do not contact) or died (People says they have died). `from_stop`: put on only because that stop was linked to a person; it comes off when the link does. Holds for the name at any address and for the row that asked, whatever a row's state:
+  each match is a flag on the row (`stop`: left out; `maybe` and `died`: to check; all with the stop's id), and "Different person" answers one of them (`ok`).
+  A flag from People has `marked: true`. A `died` flag is never a request: it only holds the letter to check, "Send anyway" answers it, and no join carries it to another name.
   `outreach_stop_level` is the one place that says what matches; `folds` and `name_words` on the row, and
   on the stop, are kept only to make it quick: `outreach_words` holds each word and each whole name, also with surnames joined and with no spaces, so two
   spellings of one name always share one.
+- PEOPLE MARKED (`crm_contacts.status` do_not_contact or deceased): `outreach_status_sweep()` puts on one stop, with no address, for each person not swept before
+  (`outreach_status_left`), a lifted one included, so what Tim lifts stays lifted. `agent_outreach_file` does it before it screens, and the page calls
+  `agent_outreach_sweep()` before it reads the list and the letters to check; with nobody new it takes no lock. No trigger on `crm_contacts`: a save there holds the person,
+  and this lock comes first. Changing the status back in People takes nothing off: Tim lifts it. A name of one word can't be matched, so isn't swept.
+- WHOSE a stop is: a reply that is a stop passes the letter's `contact_id` only when that person's name fits somebody who asked (`outreach_theirs`), so a
+  request by one of a couple is never the other's. A stop with a person also goes on for their other names (`outreach_person_cover`), those of records joined into theirs included.
 - RLS on all four: `is_agent()` reads; nobody, the service role included, writes a table directly.
 - `agent_outreach_file(p_batch)`: files a batch (`mre.outreach/1`, see PROSPECTING-RUN.md), all or none, and again changes nothing. Screens new letters against
   `directory_licensees_read()` (own people aside), `directory_lawyers_read()` (three or more names on the title), stops, and letters to that address in the last six months
@@ -1916,16 +1924,21 @@ functions, and eight functions that join two records replaced with only lines ma
   `agent_person_link_resolve` (099). The migration stops when the body of one is not the text it was written from.
   `outreach_person_join(go, keep, gone)` is the one place a join of people writes here, for the check for doubles and for EVERY kind of "Same person" question.
   The newer record archived: its letters and every stop (lifted ones too) go to the one kept. Still needed by something else: its letters stay on it, but for one whose
-  lead moved, and each of the two pages has its own stop when either had one. No stop is changed, merged or lifted. A stop goes by names, so when neither
+  lead moved, and each of the two pages has its own stop when either had one (the added one's page says "Asked as ..." and opens the other). No stop is changed, merged or lifted. A stop goes by names, so when neither
   record's stops cover a name either goes by (a married name, a legal name) one more is put on for it, same day, "The same person as ..., who asked not
-  to be contacted". So lifting one person's request may take two taps. A stop with no `contact_id` holds by its names as before, and no join links it.
+  to be contacted". So lifting one person's request may take two taps. Only a stop whose names fit one of the two is carried on; every stop still moves.
+  A name whose own stop was lifted on either record gets none, unless a newer live stop names it. A record saved under a joint name gives only the names in it that fit
+  the other record. A stop with no `contact_id` holds by its names as before, and no join links it; linking it to a person later covers their other names
+  too (`from_stop`), and unlinking takes those off.
   `custom.outreach_to` on a record "Same person" archived says where it went, when 063's `joined_to` doesn't. A letter or a stop saved while a join runs
   follows it (`outreach_person_now`, `outreach_lead_now`). Events are never touched: `data.lead_id` and `data.contact_id` are the ids of the day.
 - UNDOING 103: put back `double_side` and `double_plan` from 098, `double_known` and `double_take` from 097, and the other four from 099, BEFORE dropping anything here.
+  Then drop everything named `outreach_*` and `agent_outreach*` (the eleven agent functions, `agent_outreach_sweep` the newest) and the four tables. Nothing in `crm_contacts` is
+  changed by the sweep, so nothing there needs putting back.
   Running 097, 098 or 099's own text of those eight again once 103 is live takes the 103 lines out without a word: run 103's "joining, replaced" part straight after.
 - A lead made from a flyer has `source` other (099's list has no flyer), and a letter's has letter; `came_from` says "Flyer drop" or "Golden Letter" and the batch.
 Tests: tests/outreach-rollback.js/.sql (the live practice block, tests/outreach-practice.sql, is made from them: make it again after any change to either),
-tests/outreach-race.js, tests/outreach-parity.js (the mock held to the real functions, ten joins included; both local only), tests/prospecting.test.js,
+tests/outreach-race.js, tests/outreach-parity.js (the mock held to the real functions, joins, links and marked people included; both local only), tests/prospecting.test.js, prospecting-joins.test.js,
 tests/doubles.test.js. All on tests/outreach-db.js (the stand-in of tests/leads-cards-build.sh with 099 and 103); `node tests/outreach-db.js 097` runs 097's own checks on
 top of 103, and `SR_ALSO=103_outreach.sql` runs 099's races on top of it. The practice run on live needs 099 live first; it tries a sample of the names.
 
