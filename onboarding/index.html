@@ -11991,16 +11991,23 @@ window.JOURNEY_MEDIA_HINTS = {
   // the timing, in words chosen here: nothing he typed is ever repeated, only a season, a month, a holiday or a year found in it
   const SEASON = '(spring|summer|autumn|winter|january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)';
   const MONTH = { jan: 'January', feb: 'February', mar: 'March', apr: 'April', jun: 'June', jul: 'July', aug: 'August', sept: 'September', sep: 'September', oct: 'October', nov: 'November', dec: 'December' };
+  const DAYS = new RegExp('^(?:[^a-z0-9]|\\b(?:early|mid|late|or|and|to|maybe|probably|perhaps|sometime|around|20\\d\\d|' + SEASON.slice(1, -1) + ')\\b)+$');
   const NAMES = ['spring', 'summer', 'autumn', 'winter', 'march', 'mar', 'april', 'may', 'june', 'jun', 'july', 'august', 'jan', 'dec'];
   function roughWhen(typed, target, today) {
     if (/^\d{4}-\d{2}-\d{2}$/.test(target || '') && target >= (today || '')) { const w = window.TLC ? window.TLC.around(target) : ''; if (w) return cap(w) + (target.slice(0, 4) !== String(today || '').slice(0, 4) ? ' ' + target.slice(0, 4) : ''); }
-    const t = String(typed || '').toLowerCase(); let m;
-    // a month or season that is also a name or a word (April, June, Summer, "they may") only counts when it reads as a time: after in, by, early,
-    // late, maybe and the like, or with a year, and not when more of a name or what they want follows ("Maybe April Sample", "in April's view")
+    const t = String(typed || '').toLowerCase(), only = DAYS.test(t); let m;   // only: nothing typed but months, seasons and the like
+    // a month or season that is also a name or a word (April, June, Summer, "they may") only counts when it reads as a time: by itself, or with a
+    // year, or after in, by, before, around, early, late, maybe and the like, and not when more of a name or what they want follows, in capitals
+    // or not ("Maybe April Sample", "maybe april sample", "in April's view"): after it comes the end, a stop, or a word that goes on about time
     const re = new RegExp('(?:\\b(early|mid|late)[\\s-]+)?\\b' + SEASON + '\\b(?:\\s+(20\\d\\d))?', 'g');
-    while ((m = re.exec(t))) { const end = m.index + m[0].length, on = t.slice(end); if (NAMES.includes(m[2]) && !m[3] && !/^\s+next year\b/.test(on) && ((!m[1] && !/\b(in|by|maybe|next|this|(end|start|beginning|middle) of)\s+$/.test(t.slice(0, m.index)))
-        || /^['\u2019]|^\s+[A-Z][a-z]/.test(String(typed).slice(end)) || /^\s+(wants?|says?|said|is|has|will|would|thinks?|needs?|hopes?|rang|called|asked)\b/.test(on))) continue;
-      const w = MONTH[m[2]] || m[2][0].toUpperCase() + m[2].slice(1), yr = m[3] || (/\bnext year\b/.test(t) ? 'next year' : ''), s = ['spring', 'summer', 'autumn', 'winter'].includes(m[2]) ? w.toLowerCase() : w; return cap((m[1] ? m[1] + ' ' : '') + s) + (yr ? (yr === 'next year' ? ', next year' : ' ' + yr) : ''); }
+    while ((m = re.exec(t))) { const end = m.index + m[0].length, on = t.slice(end), was = t.slice(0, m.index);
+      if (NAMES.includes(m[2]) && !only && !m[3] && !/^\s+next year\b/.test(on) && ((!m[1] && !/\b(in|by|before|after|until|till|around|towards?|during|over|maybe|next|this|(end|start|beginning|middle) of)\s+$/.test(was)) || /\blook(s|ed|ing)? after\s+$/.test(was)
+        || /^['\u2019]|^\s+[A-Z][a-z]/.test(String(typed).slice(end)) || /^\s+(wants?|says?|said|is|has|will|would|thinks?|needs?|hopes?|rang|called|asked)\b/.test(on)
+        || (!m[1] && /^\s+[a-z]/.test(on) && !new RegExp('^\\s+(?:once|when|after|before|until|unless|if|while|because|depending|then|maybe|probably|perhaps|hopefully|sometime|latest|onwards?|this year|next|sale|for|at the|we|they|she|he|i|their|her|his|or (?:early |mid |late )?' + SEASON + ')\\b').test(on)))) continue;
+      const w = MONTH[m[2]] || m[2][0].toUpperCase() + m[2].slice(1), yr = m[3] || (/\bnext year\b/.test(t) ? 'next year' : ''), s = ['spring', 'summer', 'autumn', 'winter'].includes(m[2]) ? w.toLowerCase() : w;
+      // before, after and not until change what it means; until by itself is roughly then
+      const b = /\b(not )?(before|after|until|till)\s+$/.exec(was) || [], pre = !b[2] ? '' : b[1] ? 'not before ' : /^(before|after)$/.test(b[2]) ? b[2] + ' ' : '';
+      return cap(pre + (m[1] ? m[1] + ' ' : '') + s) + (yr ? (yr === 'next year' ? ', next year' : ' ' + yr) : ''); }
     if ((m = /\b(before|after|by) (christmas|easter|new year)\b/.exec(t))) return cap(m[1]) + ' ' + m[2].split(' ').map(cap).join(' ');
     if (/\bnext year\b/.test(t)) return 'Next year'; if (/\bthis year\b/.test(t)) return 'This year';
     if (/\b(asap|now|ready|straight ?away|immediately)\b/.test(t) && !/\bnot\b/.test(t)) return 'Soon';
@@ -12061,7 +12068,10 @@ window.JOURNEY_MEDIA_HINTS = {
   // whose number a heading says it is: a home's ('id'), a person's ('client_id'), '' when it is a plain "ID", or names both, so only Tim can say,
   // and null when it is no number of LockedOn's. One that says property is never read as a person's
   const idOf = k => { if (!/(^| )(id|uuid)$/.test(k)) return null; const h = /\b(property|properties|listing)\b/.test(k), p = /\b(client|contact|vendor|owner|person)\b/.test(k); return h && p ? '' : h ? 'id' : p ? 'client_id' : /^((lockedon|locked on|record|unique) )?(id|uuid)$/.test(k) ? '' : null; };
-  const headKey = h => String(h || '').toLowerCase().replace(/[_\-./]+/g, ' ').replace(/[^a-z0-9 ]+/g, '').replace(/\s+/g, ' ').trim();
+  // a heading as plain words: PropertyID, clientId and contactid are "property id", "client id" and "contact id" too
+  const WHOSE = '(?:propert(?:y|ies)|listing|client|contact|vendor|owner|person|lockedon|record|unique)';
+  const headKey = h => String(h || '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z]{2})/g, '$1 $2').toLowerCase().replace(/[_\-./]+/g, ' ').replace(/[^a-z0-9 ]+/g, '').replace(/\s+/g, ' ').trim()
+    .replace(new RegExp(`(^| )(${WHOSE}+)(id|uuid)$`), (_, a, w, id) => a + w.replace(new RegExp(WHOSE, 'g'), '$& ') + id);
   function columns(head) { const keys = head.map(headKey), used = new Set(), out = {}; for (let pass = 0; pass < 4; pass++) FIELDS.forEach(([f, , res]) => { if (f in out || !res[pass]) return; const i = keys.findIndex((k, j) => !used.has(j) && k && (f === 'dnc' || !NOT.test(k)) && (!['id', 'client_id'].includes(f) || idOf(k) === f) && res[pass].test(k)); if (i >= 0) { out[f] = i; used.add(i); } });
     if ('first' in out && 'last' in out && 'name' in out && out.name >= 0 && !/name|vendor|owner/.test(keys[out.name])) delete out.name; return out; }
   // the other columns about not contacting someone: a mark in any of them counts. None when he has said the file has no such column
@@ -12338,11 +12348,13 @@ window.JOURNEY_MEDIA_HINTS = {
       const b = (body, text, main) => `<button type="button" class="chip${main ? ' lo-main' : ''}" data-loa="${esc(JSON.stringify(body))}">${text}</button>`;
       const askHTML = (x, a) => { const name = v => `<span translate="no">${esc(v)}</span>`, o = a.options || [];
         if (a.ask === 'address') return `<label class="f">The address<input type="text" data-nodirty data-load maxlength="300" value="${esc((x.fields || {}).address || '')}" placeholder="12 Example Street, Suburb"></label><div class="chip-row"><button type="button" class="chip" data-loadgo>Use this address</button></div>`;
+        if (a.ask === 'property' && !o.length) return `<div class="chip-row">${b({ property: 'different' }, 'It is a home of its own')}</div>`;   // the home it was like has gone since
         if (a.ask === 'property') return `<p class="small lo-q">Is it one of these homes?</p><div class="chip-row">${o.map(p => b({ property: p.id }, 'Yes, ' + name(H.tileAddr(p.label)))).join('')}${b({ property: 'different' }, 'No, a different home')}</div>`;
         if (a.ask === 'closed') return `<div class="chip-row">${b({ closed: 'new' }, 'Start a new lead there')}</div>`;
         if (a.ask === 'stage') return `<p class="small lo-q">What does "${name(x.status || 'no status')}" mean?</p><div class="chip-row">${P.KINDS.map(([k, t]) => b({ stage: k }, t)).join('')}</div>`;
         // a mark can be for two people, and for someone he has archived: tick each, the likely ones ticked already
         if (a.ask === 'person' && (x.fields || {}).dnc && o.length) return `<fieldset class="lo-who"><legend class="small lo-q">Who is it? Tick everyone the do-not-contact mark is for.</legend>${o.map(p => `<label class="lo-tick"><input type="checkbox" data-nodirty data-lowho value="${esc(p.id)}"${p.likely ? ' checked' : ''}>${name(p.label || 'Name not known')}</label>`).join('')}</fieldset><div class="chip-row"><button type="button" class="chip lo-main" data-lomark>Mark as do not contact</button>${x.kind === 'property' ? b({ person: 'new' }, 'Someone new') + b({ person: 'none' }, 'Leave the person off') : ''}</div>`;
+        if (a.ask === 'person' && x.kind === 'client' && !o.length) return `<p class="small lo-q">Nobody here fits now.${(x.fields || {}).dnc ? ' The do-not-contact mark waits here until somebody does.' : ''}</p>`;
         if (a.ask === 'person') return `<p class="small lo-q">Who is it?</p><div class="chip-row">${o.map(p => b({ person: p.id }, name(p.label || 'Name not known'))).join('')}${x.kind === 'property' ? b({ person: 'new' }, 'Someone new') + b({ person: 'none' }, 'Leave the person off') : ''}</div>`;
         if (a.ask === 'other') return `<div class="chip-row">${b({ other: 'add' }, 'Add them to your lead')}${b({ other: 'skip' }, 'Keep just yours')}</div>`;
         return ''; };
@@ -12352,7 +12364,10 @@ window.JOURNEY_MEDIA_HINTS = {
       async function settle(btn, id, body) { const r = await H.leadCall(btn, 'agent_lockedon_settle', { p_id: id, p: body }); if (!r) return; const d = await read(); if (!ok()) return; if (d) { D = d; wait(); runs(); } toast((r.is === 'new' ? 'Brought in as a lead.' : r.is === 'out' ? 'Left out.' : r.is === 'check' ? 'Saved. One more question.' : 'Done.') + (r.why && ['new', 'here'].includes(r.is) ? ` ${r.why}.` : '')); }
       $('#loWait').addEventListener('click', e => { const li = e.target.closest('[data-lo]'), a = e.target.closest('[data-loa]'), g = e.target.closest('[data-loadgo]'), m = e.target.closest('[data-lomark]'); if (!li) return;
         if (m) { const ids = $$('[data-lowho]:checked', li).map(i => i.value); return ids.length ? settle(m, li.dataset.lo, { mark: ids }) : atBtn(m, 'Tick who it is first.', 'err'); }
-        if (a) settle(a, li.dataset.lo, JSON.parse(a.dataset.loa)); else if (g) { const v = $('[data-load]', li).value.trim(); if (!v) return atBtn(g, 'Type the address first.', 'err'); settle(g, li.dataset.lo, { address: v }); } });
+        if (a) { const p = JSON.parse(a.dataset.loa), x = D.checks.find(c => c.id === li.dataset.lo) || {};
+          // a do-not-contact mark that came with only a name has nothing to be kept by: he is told before the tap that takes it away
+          if (x.alone && (p.out || p.seen || p.person === 'none' || p.other === 'skip')) { if (!confirm(`${(x.fields || {}).name || 'This person'} is marked do not contact, and LockedOn gave only their name, so there is nothing to keep the mark by. If you go on, the mark goes too.`)) return; p.gone = true; }
+          settle(a, li.dataset.lo, p); } else if (g) { const v = $('[data-load]', li).value.trim(); if (!v) return atBtn(g, 'Type the address first.', 'err'); settle(g, li.dataset.lo, { address: v }); } });
 
       // the imports so far
       function runs() { const li = r => `<li><div class="what"><strong>${n_(r.rows, 'row')}</strong><span class="small">${esc(day(r.at))} · ${n_(r.made, 'new lead')}</span></div><button type="button" class="btn ghost" data-loundo="${esc(r.run)}">Undo</button></li>`, top = D.runs.slice(0, 5), old = D.runs.slice(5);
@@ -24175,8 +24190,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // a picture opens in the shared photo viewer, with the lead's other pictures to swipe through
       const pics = live.filter(leadIsPic); b.disabled = true;
       try { const items = await Promise.all(pics.map(async x => ({ src: await repoLink(x.bucket || 'private', x.path), alt: x.title || x.name || '', caption: [x.title || x.name, x.kind].filter(Boolean).join(' · ') })));
-        LBX.open({ items, start: Math.max(0, pics.indexOf(d)), label: 'Photos and pictures on this lead', opener: b }); }
-      catch (err) { toast(netErr(err) ? 'No signal. It opens once the signal returns.' : 'It couldn\'t be opened. Try again.', 'err'); }
+        // 082: the links can take a while. Not over another page he has gone to since, and never over one that is Buyer-safe
+        if (b.isConnected && !PUI.quiet()) LBX.open({ items, start: Math.max(0, pics.indexOf(d)), label: 'Photos and pictures on this lead', opener: b }); }
+      catch (err) { if (b.isConnected && !PUI.quiet()) toast(netErr(err) ? 'No signal. It opens once the signal returns.' : 'It couldn\'t be opened. Try again.', 'err'); }
       b.disabled = false;
     });
     leadStripPaint();

@@ -11755,8 +11755,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // a picture opens in the shared photo viewer, with the lead's other pictures to swipe through
       const pics = live.filter(leadIsPic); b.disabled = true;
       try { const items = await Promise.all(pics.map(async x => ({ src: await repoLink(x.bucket || 'private', x.path), alt: x.title || x.name || '', caption: [x.title || x.name, x.kind].filter(Boolean).join(' · ') })));
-        LBX.open({ items, start: Math.max(0, pics.indexOf(d)), label: 'Photos and pictures on this lead', opener: b }); }
-      catch (err) { toast(netErr(err) ? 'No signal. It opens once the signal returns.' : 'It couldn\'t be opened. Try again.', 'err'); }
+        // 082: the links can take a while. Not over another page he has gone to since, and never over one that is Buyer-safe
+        if (b.isConnected && !PUI.quiet()) LBX.open({ items, start: Math.max(0, pics.indexOf(d)), label: 'Photos and pictures on this lead', opener: b }); }
+      catch (err) { if (b.isConnected && !PUI.quiet()) toast(netErr(err) ? 'No signal. It opens once the signal returns.' : 'It couldn\'t be opened. Try again.', 'err'); }
       b.disabled = false;
     });
     leadStripPaint();

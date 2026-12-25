@@ -14,7 +14,11 @@
 //   later     (not a race) Undo in a later moment, across real transactions: a person put on a lead that was already here comes off it again.
 //   second    (not a race) a second import over the first: refused with the reason while it stands, then each undone by itself, newest first.
 //   held      a marked person's two imports undone, the last against a message naming them at the same moment: the person it makes is marked.
-// Makes a scratch database from a stand-in with 081 (SR_TEMPLATE, default a1chain, 081 applied here), applies 082, then invented rows.
+//   join      "Same person" against LockedOn's mark on the record it puts away, by a message and by an import, each way round: the one kept is
+//             marked, no deadlock. Then, across real transactions, an import that filled that record is undone after the join: what it filled comes
+//             off the one kept, and nothing else.
+// Makes a scratch database from a stand-in (SR_TEMPLATE, default a1chain: the chain to 079), puts on 083, 081 and 082 in that order (083 and 081
+// only when they are not there yet), then invented rows.
 // SR_PREFIX names the scratch database (default a2_race_). SR_082 is another copy of the migration to try, to see a check fail on older code.
 // Run: TZ=Pacific/Auckland node onboarding/tests/pipeline-map-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js).
 // Named .js, not .test.js, so run-all.js doesn't run it (it needs PostgreSQL).
@@ -39,7 +43,7 @@ const feed = (o) => `select public.lockedon_feed((select value from public.app_s
 (async () => {
   execFileSync(C0, [...CA, '-T', T, DB], { cwd: '/tmp' });
   try {
-    for (const f of ['081_leads_cards.sql', '082_pipeline_map.sql']) { const m = await psql(fs.readFileSync(f.startsWith('082') && process.env.SR_082 || path.join(__dirname, '..', 'migrations', f), 'utf8')); if (m.c) throw new Error(f + ' did not apply: ' + m.e); }
+    for (const [f, has] of [['083_same_person_no.sql', 'person_carry_no'], ['081_leads_cards.sql', 'crm_sources'], ['082_pipeline_map.sql']]) { if (has && await one(`select exists (select 1 from pg_proc where proname = '${has}')`) === 't') continue; const m = await psql(fs.readFileSync(f.startsWith('082') && process.env.SR_082 || path.join(__dirname, '..', 'migrations', f), 'utf8')); if (m.c) throw new Error(f + ' did not apply: ' + m.e); }
     const row = (n, id, no, x) => Object.assign({ n, id, status: 'Prospect', address: `${no} Rbrace Street, Rbvale` }, x);
     const leadsAt = no => one(`select count(*) from public.leads l join public.properties p on p.id = l.property_id where p.address ilike '${no} Rbrace%'`), places = no => one(`select count(*) from public.properties where address ilike '${no} Rbrace%'`);
     // import
@@ -104,6 +108,20 @@ const feed = (o) => `select public.lockedon_feed((select value from public.app_s
       const M9 = feed({ type: 'property', id: 'F9152', said_at: AT, status: 'Prospect', address: '9152 Rbrace Street, Rbvale', name: 'Jo Rbraceheld', email: 'rb-race-jo@example.com' });
       r = await race(undo(A), M9); fine(r, 'held'); out.held = await one(`select string_agg(status || ' ' || marketing_consent, ',') from public.crm_contacts where display_name = 'Jo Rbraceheld'`); ok(out.held === 'do_not_contact opted_out', 'held: the person the message makes is marked: ' + out.held);
       const C = await bring([row(1, 'R9153', 9153, { name: 'Jo Newname', client_id: 'RCJ1' })]); ok(!!C && await one(`select status from public.crm_contacts where display_name = 'Jo Newname'`) === 'do_not_contact', 'held: by the LockedOn number too'); }
+    // join
+    const pair = async (no, nm, em) => { await as(`select public.agent_lead_create('{"kind":"seller","address":"${no} Rbrace Street, Rbvale","name":"${nm}","phone":"021 000 ${no}"}');`); await wait(20); await as(`select public.agent_lead_create('{"kind":"seller","address":"${no + 1} Rbrace Street, Rbvale","name":"${nm}","email":"${em}"}');`);
+      const [kept_, dup] = (await one(`select string_agg(l.contact_id::text, ' ' order by p.address) from public.leads l join public.properties p on p.id = l.property_id where p.address in ('${no} Rbrace Street, Rbvale', '${no + 1} Rbrace Street, Rbvale')`)).split(' '); return { kept: kept_, dup, J: `select public.agent_person_link_resolve('${await one(`select id from public.person_links where doubt is not null and contact_id = '${dup}' and doubt_contact_id = '${kept_}'`)}', true);` }; };
+    const how = async p => await one(`select c.status || ' ' || c.marketing_consent || ' ' || (select count(*) from public.crm_contact_methods m where m.contact_id = c.id and m.opted_out_at is null) || ' ' || (select (d.archived_at is not null)::text from public.crm_contacts d where d.id = '${p.dup}') from public.crm_contacts c where c.id = '${p.kept}'`), MARKED = 'do_not_contact opted_out 0 true';
+    for (const flip of [false, true]) { const no = flip ? 9164 : 9160, nm = 'Pia Rbrace' + no, em = `rb-race-pia${no}@example.com`, p = await pair(no, nm, em), K = feed({ type: 'client', id: 'RCP' + no, said_at: AT, name: nm, email: em, dnc: true });
+      fine(await race(flip ? K : p.J, flip ? p.J : K), 'join against a message'); const s = await how(p); ok(s === MARKED, `join against a message${flip ? ', the message first' : ''}: ${s}`); out['join' + (flip ? 2 : '')] = s; }
+    for (const flip of [false, true]) { const no = flip ? 9174 : 9170, nm = 'Quin Rbrace' + no, em = `rb-race-quin${no}@example.com`, p = await pair(no, nm, em), rows = [row(1, 'R' + no, no + 1, { name: nm, email: em, client_id: 'RCQ' + no, dnc: 'Yes' })], I2 = await marked(rows);
+      r = await race(flip ? I2 : p.J, flip ? p.J : I2); ok(!r.some(x => /deadlock/.test(x.e)) && r[0].c === 0, 'join against an import: ' + r.map(x => x.e.slice(0, 200)).join(' | ')); if (r[1].c) { ok(!flip && /Something changed/.test(r[1].e), 'join against an import, the second: ' + r[1].e.slice(0, 200)); await bring(rows); }
+      const s = await how(p); ok(s === MARKED, `join against an import${flip ? ', the import first' : ''}: ${s}`); out['joinImport' + (flip ? 2 : '')] = s + (r[1].c ? ', the import refused, then brought in' : ''); }
+    { const p = await pair(9180, 'Rae Rbracejoin', 'rb-race-rae@example.com'); await wait(20); const all = c => one(`select coalesce(c.lockedon_client_id, '-') || ' ' || c.status || ' ' || (select string_agg(m.value_norm, ',' order by m.value_norm) from public.crm_contact_methods m where m.contact_id = c.id) from public.crm_contacts c where c.id = '${c}'`);
+      await psql(`update public.crm_contact_methods set kind = 'email', value = 'rb-race-rae2@example.com' where contact_id = '${p.kept}' and kind in ('mobile', 'phone')`);
+      const R = await bring([row(1, 'R9182', 9181, { name: 'Rae Rbracejoin', email: 'rb-race-rae@example.com', phone: '021 000 0099', client_id: 'RCR1' })]); await wait(20);
+      await as(p.J); const j = await all(p.kept); ok(j === 'RCR1 active 0210000099,rb-race-rae2@example.com,rb-race-rae@example.com', 'join, then Undo: joined: ' + j); await wait(20);
+      await as(undo(R)); const u = await all(p.kept); ok(u === '- active rb-race-rae2@example.com,rb-race-rae@example.com' && await one(`select count(*) from public.lockedon_records where lockedon_id = 'R9182'`) === '0', 'join, then Undo: ' + u); out.joinUndo = u; }
   } catch (e) { errs.push(String(e.message || e)); } finally { execFileSync(D0, [...DA, DB], { cwd: '/tmp' }); }
   console.log(JSON.stringify({ out, errs }, null, 1)); process.exit(errs.length ? 1 : 0);
 })();

@@ -1943,7 +1943,9 @@ Tests: tests/same-person-no-rollback.js/.sql (`--without-083` runs the same chec
 tests/same-person-no-practice.sql, built from it), tests/same-person-no-race.js, tests/same-person-no.test.js.
 
 ## 082_pipeline_map.sql (the pipeline on a map, suburbs, What's nearby and LockedOn, part A2, 25 December 2026; written and tested on the local stand-in only, NOT applied)
-Tim's go-ahead to build 25 December 2026, 9:56am. Needs 081. Replaces no existing function; adds one trigger to `council_lookups`.
+Tim's go-ahead to build 25 December 2026, 9:56am. Goes on after 083 and then 081. Replaces two of 081's functions
+(`person_join_carry`, `person_join_take`: 081's text and the lines marked `-- 082`; it stops by itself when either is not as 081 left it); adds
+one trigger to `council_lookups`. Any later migration that replaces either must start from 082's text.
 - `map_key(address)`: one home's key, from the portal's own address matching. The same words as `sales_prop_key` with a space for the bar,
   and an address written without a comma has one too. Null with no number or no street. `map_key_street`: the number and street alone.
 - `map_points`: one row per address (`addr_key`): `lon`, `lat` (wkid 4326), `came_from` (lookup, finder, hand), `matched`, `state` (found,
@@ -1972,7 +1974,8 @@ Tim's go-ahead to build 25 December 2026, 9:56am. Needs 081. Replaces no existin
   lead or person (that one goes first); when anything has been added to what the run made (`lockedon_touched` reads every table that points at
   it from the catalogue); when an email or number it filled is not as it left it (value, label, main, opted out, found or given); when it
   answered a question that was waiting in To check, whose words are gone; and when a mark it brought has only a name to be held by. A row that
-  waited before still waits. `agent_lockedon_settle(id, answers)` answers a waiting row; on a marked one `{mark: [person ids]}` puts the mark on
+  waited before still waits, and a mark this run left waiting in a row that was here before is held before the row goes back. A home question whose
+  homes have all gone reads "The home this was like is not here any more", with nothing to pick. `agent_lockedon_settle(id, answers)` answers a waiting row; on a marked one `{mark: [person ids]}` puts the mark on
   each, archived people too. `agent_lockedon()` lists what waits, with everyone who holds the row's email or number and either person of a
   couple to pick from (`lockedon_who`; `likely` when the name fits; archived people only for a mark), and every run that can be undone.
 - LockedOn fills blanks only. `lockedon_never(status)`: sold, settled, live, for sale, on the market, under offer or contract, conditional
@@ -1986,7 +1989,12 @@ Tim's go-ahead to build 25 December 2026, 9:56am. Needs 081. Replaces no existin
   `lockedon_mark` looks for the person first, before any choice or early answer, and counts one Tim has already matched to that LockedOn id,
   however old the message; `lockedon_mark_put` finds the mark its place; `lockedon_mark_move` does the same for a waiting row before it goes.
   `lockedon_flagged(row)` reads the held ones, and `lockedon_person_fill` and `lockedon_person_make` mark from it. A mark that came with a name
-  alone can only be on a person or waiting. A mark is anything but a blank, a dash, no, n, false, f or 0 (`lockedon_marked`). The answer's
+  alone is on a person or waiting: when its row next names someone else, is deleted or is answered, it becomes a `client` question of its own
+  (`lockedon_mark_own`), and it goes only with an answer that says `{gone: true}`, sent once the page has told him (`checks[].alone`). From the feed
+  with nobody here of that name it is held, known again by just that name; in a file the check list counts it as none, and says so.
+  Flagged too: someone whose mark still waits on another row (by the LockedOn id, or by the email or number when the name fits or nobody here has
+  it), and someone Tim left out (`fields.by`, codes of the name with the email and with the number). A marked person is also held by every way to
+  reach them (`lockedon_mark_ways`), read once nobody here has that email or number any more, or by someone whose name fits. A mark is anything but a blank, a dash, no, n, false, f or 0 (`lockedon_marked`). The answer's
   `marks` counts found, carried, waits, asks, kept and none.
   If Tim lifts a mark himself, LockedOn's next message about that person puts it back. That is meant: it is the safe side. There is no
   button to lift one for good: the flag held against their LockedOn id would have to come off too.
@@ -1998,7 +2006,12 @@ Tim's go-ahead to build 25 December 2026, 9:56am. Needs 081. Replaces no existin
   each file's next step, its lead's tasks and its last touch, each open lead's key, timing, LockedOn stage and recorded suburbs, the points, the suburbs (Sales library and `suburb_groups`)
   and the address keys on streets (Sales library) that Buyer-safe may name, and the background map's setting (`app_secrets.map_tiles`, JSON:
   `{"url": "https://.../{z}/{x}/{y}...", "attribution": "...", "attribution_url": "https://...", "max_zoom": 18}`; none until the map goes live).
-Tests: tests/pipeline-map-rollback.js/.sql (the live practice run reads tests/pipeline-map-practice.sql, built from it), tests/pipeline-map-race.js.
+- "Same person" (`lockedon_join`, from `person_join_carry`, so only when the newer record is put away): LockedOn's rows and questions about it are
+  about the one kept; its LockedOn number goes across when the one kept has none; a mark of LockedOn's on either is on the one kept, on every way
+  to reach them; and each standing import names the one kept, so Undo takes off there what it had filled on the other. When the newer record is
+  still used somewhere else it stays, with its rows, and only 083's no goes across. While an import runs, "Same person" says "Busy, try again".
+Tests: tests/pipeline-map-rollback.js/.sql (the live practice run reads tests/pipeline-map-practice.sql, built from it), tests/pipeline-map-race.js,
+tests/pipeline-map-random.js (100 random sequences from fixed seeds, no mark lost in any).
 
 ## 090_sale_wording.sql (Honest wording for sale texts; applied 25 December 2026 as 20261224235918, from commit 6a06e0f)
 From onboarding/SALE-WORDING-PLAN.md. A sale is known once it is published, not the moment it sells, so no text or page says otherwise. Two

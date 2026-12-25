@@ -87,7 +87,7 @@ style of `contact-profiles-rollback.js`, and a practice block for live (`leads-c
 ## Part A2: map, suburbs, What's nearby, LockedOn
 
 Tim's go-ahead: his tap, 9:56am NZDT 25 Dec 2026, "Yes, build all three parts". A build only.
-Goes live after part A1. Migration `082_pipeline_map.sql` (a holding number; needs 081).
+Goes live after part A1. Migration `082_pipeline_map.sql` (a holding number; goes on after 083 and then 081).
 
 ### Rules that hold
 - Buyer-safe is one switch for the Map, Suburbs and What's nearby. It is on each time he comes to one of them from anywhere else, and after
@@ -161,7 +161,11 @@ function tests for `lockedon-feed` and the point-only mode; a rollback test, rac
 - Do not contact: anything in such a column but a plain no is a mark, and every column about it is read. The page counts them and says what
   became of each. A mark is carried first, to someone certain; someone unsure waits in To check, where he can tick more than one person (a
   couple), and someone he has archived. A mark for nobody here is held by their LockedOn number, email and phone number, the last two as codes,
-  and is on them the day LockedOn sends them again. It outlives every Undo.
+  and is on them the day LockedOn sends them again. It outlives every Undo. Someone whose mark still waits, or whom he left out, is marked on
+  any other row too.
+- A mark with only a name has nothing to be held by. While it waits, it becomes a question of its own when its row next says somebody else or is
+  deleted. Where his own tap would take it (Leave it out, Seen, Leave the person off, Keep just yours), the page tells him first.
+- "Same person" on two people carries LockedOn's mark, number and rows to the one kept, and an import can still be undone after it.
 - If he lifts a mark himself, LockedOn's next message about that person puts it back: the safe side, and meant.
 - Whose number a column holds is read from its heading: one that says property is never a person's. For a plain "ID" the columns step asks
   "is this the person's number, or the property's?", starting at "Don't use it". Two spellings of one address are one home, by the same key as the database.
@@ -171,8 +175,10 @@ function tests for `lockedon-feed` and the point-only mode; a rollback test, rac
   record holds no name, email, number or address.
 - With Buyer-safe on, only the map's own messages may show over the page. Any other message, a photo and the questions close when it turns on,
   and each leaves nothing behind in the page when it closes.
-- Rough timing under Buyer-safe: a month or season that is also a name (April, June, Summer) only counts after "in", "by", "early", "late",
-  "maybe" and the like, or with a year. "April wants to wait" says nothing.
+- Rough timing under Buyer-safe: a month or season that is also a name (April, June, Summer) only counts by itself, after "in", "by", "before",
+  "around", "early", "late", "maybe" and the like, or with a year. "April wants to wait" and "maybe april sample" say nothing. "Before June" and
+  "Not before June" are said as they are.
+- A photo whose link is slow never opens over a page he has gone to since.
 - A file saved as UTF-16, or with a quotation mark never closed, is refused with the reason.
 - The feed answers 401 to everything until its secret is known good, the database being out of reach included, and stops reading at 8,000 bytes.
 - Without 082 the Leads page is exactly part A1's, and What's nearby shows nowhere.
