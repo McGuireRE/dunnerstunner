@@ -1866,8 +1866,8 @@ anyone's `how_met` is `letter`.
   an owner takes its source as `how_met`; anyone already on record, and people around them (a lawyer, who told you), never do.
 - `agent_lead_sources([{id, source}])`: the suggested sources Tim ticks, all or nothing, only onto leads with none.
 - Tags: `crm_tags` is unique on `crm_tag_fold(name)` (lower case of `crm_tag_clean`: every Unicode space, the non-breaking one included, is
-  one ordinary space, whatever the database's locale; U+200B to U+200D, U+2060 and U+FEFF, which nobody can see, are taken out; accents are
-  stored one way, NFC), 1 to 40 characters. Both are immutable, as the index needs. `TILES.tagClean` and `TILES.tagFold` in
+  one ordinary space, whatever the database's locale; what nobody can see is taken out: U+200B to U+200D, U+2060, U+FEFF, the soft hyphen
+  U+00AD and the direction marks U+200E, U+200F, U+202A to U+202E and U+2066 to U+2069; accents are stored one way, NFC), 1 to 40 characters. Both are immutable, as the index needs. `TILES.tagClean` and `TILES.tagFold` in
   `src/tiles-core.js` do the same on the page. `agent_tags()` lists them with how many people; `agent_person_tag(contact, name, on)` is the
   ONE way to tag a person (Contact chips saves through it too).
 - Interested in: `crm_property_links` with role enquirer (Enquired), open_home_attendee (Open home) or viewing (Private viewing, new), the
@@ -1878,10 +1878,13 @@ anyone's `how_met` is `letter`.
   is gone, in Removed, or has no address (`agent_lead_use_record` empties the old place's).
 - "Same person": `person_join_carry(dup, target)` (internal) carries tags, interests (the later date for the same how and home) and the
   picked picture to the person kept. `agent_person_link_resolve` calls it once for EVERY kind of question (a file, an agreement, an offer,
-  a lawyer's link, a lead), when the duplicate has nothing left and is archived, before its links end. LOCK ORDER: the
-  question's row, the row it is about (a file's, an agreement's), then both people in id order just before it reads what they have left: a
-  save of a file takes its row and then the person (`person_link_pp`), so people are never taken first. `lead_person_join` is unchanged from 063. Photos are moved only by `lead_person_join`: on the other kinds they stay with the
-  archived record, as before 081, so the kept person's picture is left alone there.
+  a lawyer's link, a lead), when the duplicate has nothing left and is archived, before its links end. LOCKS:
+  `person_join_take(link)` (internal) runs first and takes every row the join is about to write, for each kind of question, in one block that
+  never waits: the question's row, both people FOR UPDATE, their links, ways to reach them, property links and answers, the row the question
+  is about (for an agreement the file's rows too; for a lead the leads, their people and what goes with the duplicate) and `person_find`'s
+  lock for their emails. If any is held elsewhere it lets go of all of it and tries again, about 2.4 s, then "Busy, try again" with nothing
+  kept. Anything new the join writes must be taken there too. `lead_person_join` is unchanged from 063. Photos are moved only by
+  `lead_person_join`: on the other kinds they stay with the archived record, as before 081, so the kept person's picture is left alone there.
 - `crm_contacts.card_doc_id`: the picture picked for them (`agent_person_card`), read through `person_card_doc` only while it is still a
   picture filed with them.
 - `agent_leads()` also gives source, signs, last_touch, tasks_open, tasks_overdue, task_ids, task_late_ids, tags, interests,

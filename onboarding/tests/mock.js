@@ -1033,7 +1033,7 @@ function ccChangeUndo(a,me){ const ch=CCH().find(x=>x.id===a.p_change); if(!ch) 
   return {ok:true,id:nid,copied_back:[...new Set(back.map(e=>e.address))]}; }
 // ── 081: Leads and People as picture tiles (mirrors migrations/081_leads_cards.sql) ──
 const LCT=()=>(DB.crm_tags||=[]), LC_HOW={enquirer:'enquired',open_home_attendee:'open_home',viewing:'viewing'}, LC_ROLE={enquired:'enquirer',open_home:'open_home_attendee',viewing:'viewing'};
-const lcClean=t=>String(t||'').replace(/[\u200B-\u200D\u2060\uFEFF]/g,'').normalize('NFC').replace(/[\s\u0085]+/g,' ').trim(), lcFold=t=>lcClean(t).toLowerCase();   // every Unicode space is one, nothing unseen, accents one way (crm_tag_clean, crm_tag_fold)
+const lcClean=t=>String(t||'').replace(/[\u00AD\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g,'').normalize('NFC').replace(/[\s\u0085]+/g,' ').trim(), lcFold=t=>lcClean(t).toLowerCase();   // every Unicode space is one, nothing unseen, accents one way (crm_tag_clean, crm_tag_fold)
 const lcSource=v=>{ v=String(v??'').trim()||null; if(v&&!(v in CC_HOW)) throw new Error('Choose where it came from'); return v; };
 const lcSigns=j=>{ if(j==null) return []; if(!Array.isArray(j)||j.some(x=>!LC_SIGNS.includes(x))) throw new Error('Choose what tipped you off from the list'); return LC_SIGNS.filter(k=>j.includes(k)); };
 const lcSourceRead=l=>l.source||(/^Dunedin sales report/.test(l.came_from||'')?'sales_report':null);
