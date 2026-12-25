@@ -11974,6 +11974,11 @@ window.JOURNEY_MEDIA_HINTS = {
   }
   const streetOf = a => parts(a).street;
   const suburbKey = s => String(s || '').toLowerCase().replace(/^(st\.?|saint) /, 'saint ').replace(/^(mt\.?|mount) /, 'mount ').replace(/[^\p{L}]+/gu, ' ').trim();
+  // what Buyer-safe may say of where a home is. What he typed can hold anything ("14 Example Road, Ana Sample"), so a word of it is only said
+  // when something else knows it: the address the finder matched, or a street or suburb the portal already holds (k: { street: true when this
+  // home's street is known, suburbs: the known ones, as suburbKey writes them }). Anything else is ''
+  function safeParts(typed, matched, k) { const t = parts(typed), m = parts(matched), all = ' ' + suburbKey(matched) + ' ', inIt = s => !!s && all.includes(' ' + suburbKey(s) + ' ');
+    return { street: m.street || (t.street && k && k.street ? t.street : ''), suburb: m.suburb || (t.suburb && (inIt(t.suburb) || (k && k.suburbs && k.suburbs.has(suburbKey(t.suburb)))) ? t.suburb : '') }; }
   // the timing, in words chosen here: nothing he typed is ever repeated, only a season, a month, a holiday or a year found in it
   const SEASON = '(spring|summer|autumn|winter|january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)';
   const MONTH = { jan: 'January', feb: 'February', mar: 'March', apr: 'April', jun: 'June', jul: 'July', aug: 'August', sept: 'September', sep: 'September', oct: 'October', nov: 'November', dec: 'December' };
@@ -11994,9 +11999,10 @@ window.JOURNEY_MEDIA_HINTS = {
   const R = 6371008.8, rad = d => d * Math.PI / 180;
   const metres = (a, b) => { const p = rad(b.lat - a.lat), q = rad(b.lon - a.lon), h = Math.sin(p / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(q / 2) ** 2; return 2 * R * Math.asin(Math.min(1, Math.sqrt(h))); };
   const spotKey = p => p.lon.toFixed(5) + ',' + p.lat.toFixed(5);
-  // the fixed spot near a home that Buyer-safe shows: always the same for the same place, 70 to 130 m away. Homes at one place move together
-  function near(p) { let h = 2166136261; for (const c of spotKey(p) + '|safe') { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } h ^= h >>> 15; h = Math.imul(h, 2246822507) >>> 0; h ^= h >>> 13;
-    const turn = (h & 0xffff) / 65536 * 2 * Math.PI, far = 70 + ((h >>> 16) & 0xffff) / 65536 * 60; return { lon: p.lon + far * Math.sin(turn) / (111320 * Math.cos(rad(p.lat))), lat: p.lat + far * Math.cos(turn) / 110574 }; }
+  // the spot Buyer-safe shows: the middle of the 150 m square the home is in. The squares are the same for everyone and every home in one shares
+  // its spot, so the spot says which square and nothing more, though how it is worked out is public
+  const SQUARE = 150;
+  function near(p) { const h = SQUARE / 110574, lat = (Math.floor(p.lat / h) + 0.5) * h, w = SQUARE / (111320 * Math.cos(rad(lat))); return { lon: (Math.floor(p.lon / w) + 0.5) * w, lat }; }
   const saidMetres = m => m < 950 ? Math.max(10, Math.round(m / 10) * 10) + ' m' : (m / 1000).toFixed(1) + ' km';
   const roughMetres = m => 'about ' + (m < 950 ? Math.max(100, Math.round(m / 100) * 100) + ' m' : (Math.round(m / 500) / 2).toFixed(1).replace('.0', '') + ' km');
 
@@ -12006,10 +12012,11 @@ window.JOURNEY_MEDIA_HINTS = {
     items.forEach(x => { let h = (x.key && by.get(x.key)) || (x.pid && pid.get(x.pid)); if (!h) out.push(h = { all: [] }); h.all.push(x); if (x.key) by.set(x.key, h); if (x.pid) pid.set(x.pid, h); });
     out.forEach(h => { h.all.sort((a, b) => rank(b.pk) - rank(a.pk) || (a.created_at < b.created_at ? 1 : -1)); h.main = h.all[0]; h.key = (h.all.find(x => x.key) || {}).key || null; });
     return out; }
-  // homes by suburb, biggest first: [{ key, name, n, lead, appr, list, buyers }], those with only buyers after, and the unknown last
-  function suburbs(list, buyers) { const m = new Map(), get = s => { const k = suburbKey(s); if (!m.has(k)) m.set(k, { key: k, name: s || '', n: 0, lead: 0, appr: 0, list: 0, who: new Set() }); return m.get(k); };
+  // homes by suburb, biggest first: [{ key, name, n, lead, appr, list, buyers }], those with only buyers after, and the unknown last. known: with
+  // Buyer-safe on, the only suburbs a buyer's may be counted under
+  function suburbs(list, buyers, known) { const m = new Map(), get = s => { const k = suburbKey(s); if (!m.has(k)) m.set(k, { key: k, name: s || '', n: 0, lead: 0, appr: 0, list: 0, who: new Set() }); return m.get(k); };
     list.forEach(h => { const s = get(h.suburb || ''); s.n++; s[h.main.pk]++; });
-    buyers.forEach(b => (b.suburbs || []).forEach(s => { const c = cleanSub(s); if (c) get(c).who.add(b.id); }));
+    buyers.forEach(b => (b.suburbs || []).forEach(s => { const c = cleanSub(s); if (c && (!known || known.has(suburbKey(c)))) get(c).who.add(b.id); }));
     return [...m.values()].map(s => Object.assign(s, { buyers: s.who.size })).sort((a, b) => (a.key ? 0 : 1) - (b.key ? 0 : 1) || b.n - a.n || b.buyers - a.buyers || a.name.localeCompare(b.name, 'en-NZ')); }
 
   // the background map's setting: only an https address with its three places in it, and the words it must always carry
@@ -12020,35 +12027,56 @@ window.JOURNEY_MEDIA_HINTS = {
   // ── LockedOn's file ──
   const NEVER = /\b(sold|settled|live|for sale|on the market|under offer|under contract|unconditional|conditional)\b/;
   const never = s => NEVER.test(String(s || '').toLowerCase().replace(/(not yet|not|never|pre)[ -]+(sold|settled|live|on the market|for sale|unconditional)/g, ''));
-  // comma, semicolon or tab, quotes, line breaks inside quotes, and the mark some programs put first
+  // comma, semicolon or tab, quotes, line breaks inside quotes, and the mark some programs put first. open: the line a quotation mark was opened on
+  // when it is never closed, or is closed in the middle of something, so the rows after it can't be told apart
   function csv(text) { text = String(text || '').replace(/^\uFEFF/, ''); const first = text.slice(0, 5000).split(/\r?\n/)[0].replace(/"[^"]*"/g, ''), n = c => first.split(c).length, sep = [',', ';', '\t'].sort((a, b) => n(b) - n(a))[0];
-    const rows = []; let row = [], v = '', q = false;
-    for (let i = 0; i < text.length; i++) { const c = text[i];
-      if (q) { if (c === '"') { if (text[i + 1] === '"') { v += '"'; i++; } else q = false; } else v += c; }
-      else if (c === '"' && !v.trim()) { q = true; v = ''; } else if (c === sep) { row.push(v.trim()); v = ''; }
+    const rows = []; let row = [], v = '', q = false, was = false, line = 1, from = 0, open = 0;   // was: this field was in quotes, and they have closed
+    for (let i = 0; i < text.length; i++) { const c = text[i]; if (c === '\r' || (c === '\n' && text[i - 1] !== '\r')) line++;
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { v += '"'; i++; } else { q = false; was = true; } } else v += c; continue; }
+      if (c === sep || c === '\n' || c === '\r') was = false; else if (was) { if (c.trim() && !open) open = from; }
+      if (c === '"' && !v.trim() && !was) { q = true; v = ''; from = line; } else if (c === sep) { row.push(v.trim()); v = ''; }
       else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(v.trim()); v = ''; rows.push(row); row = []; } else v += c; }
-    if (v || row.length) { row.push(v.trim()); rows.push(row); }
-    const full = rows.filter(r => r.some(x => x)); return { head: full[0] || [], rows: full.slice(1) }; }
+    if (v || row.length) { row.push(v.trim()); rows.push(row); } if (q && !open) open = from;
+    const full = rows.filter(r => r.some(x => x)); return { head: full[0] || [], rows: full.slice(1), open }; }
+  // a file saved as UTF-16 ("Unicode text"): its mark at the front, or the empty bytes plain letters have in it
+  const wide = raw => (raw[0] === 0xFF && raw[1] === 0xFE) || (raw[0] === 0xFE && raw[1] === 0xFF) || raw.slice(0, 2000).some(x => x === 0);
+  // a heading that is about not contacting someone, whatever it is called
+  const NOT = /\b(do ?not|dont) ?(contact|call|e ?mail|mail|text|txt|sms|phone|ring|market|send)|\bdn[ce]\b|\bopt(ed|ing)? ?out|\bunsubscribed?\b|no contact/;
   // the fields used, with the headings each may be under. Nobody has seen a real export, so these are plain guesses, always shown to correct
   const FIELDS = [['address', 'Address', [/^(property |full |display )?address$/, /^property$/, /address/]], ['unit', 'Unit or flat number', [/^(unit|flat)( (no|number))?$/]], ['number', 'Street number', [/^(street|house) (no|number)$/, /^number$/]], ['street', 'Street name', [/^street( name)?$/]], ['suburb', 'Suburb', [/^(property )?suburb$/, /suburb|locality/]],
     ['status', 'Status', [/^(property |listing )?status$/, /status|stage/]], ['name', 'Person\'s name', [/^(vendor|owner|contact|client)s?( name)?$/, /^(full |display )?name$/, /(vendor|owner|contact|client).*name/]], ['first', 'First name', [/^first ?name$|^given name$/, /first ?name/]], ['last', 'Last name', [/^(last ?name|surname|family name)$/, /last ?name|surname/]],
-    ['email', 'Email', [/^e ?mail( address)?$/, /e ?mail/]], ['phone', 'Mobile or phone', [/^(mobile|cell)( phone| number)?$/, /mobile|cell/, /^phone( number)?$/, /phone/]], ['dnc', 'Do not contact', [/do ?not ?contact|^dnc$|opt(ed)? ?out|unsubscribed/]], ['id', 'LockedOn\'s number for the property', [/^(property )?(id|uuid)$/, /property.*(id|uuid)$/]], ['client_id', 'LockedOn\'s number for the person', [/(client|contact|vendor|owner) ?(id|uuid)$/]], ['appraisal_on', 'Appraisal date', [/apprais.*(date|on|appointment)|date.*apprais/]]];
+    ['email', 'Email', [/^e ?mail( address)?$/, /e ?mail/]], ['phone', 'Mobile or phone', [/^(mobile|cell)( phone| number)?$/, /mobile|cell/, /^phone( number)?$/, /phone/]], ['dnc', 'Do not contact', [/do ?not ?contact|^dnc$/, NOT]], ['id', 'LockedOn\'s number for the property', [/^(property )?(id|uuid)$/, /property.*(id|uuid)$/]], ['client_id', 'LockedOn\'s number for the person', [/(client|contact|vendor|owner) ?(id|uuid)$/]], ['appraisal_on', 'Appraisal date', [/apprais.*(date|on|appointment)|date.*apprais/]]];
   const headKey = h => String(h || '').toLowerCase().replace(/[_\-./]+/g, ' ').replace(/[^a-z0-9 ]+/g, '').replace(/\s+/g, ' ').trim();
-  function columns(head) { const keys = head.map(headKey), used = new Set(), out = {}; for (let pass = 0; pass < 4; pass++) FIELDS.forEach(([f, , res]) => { if (f in out || !res[pass]) return; const i = keys.findIndex((k, j) => !used.has(j) && k && res[pass].test(k)); if (i >= 0) { out[f] = i; used.add(i); } });
+  function columns(head) { const keys = head.map(headKey), used = new Set(), out = {}; for (let pass = 0; pass < 4; pass++) FIELDS.forEach(([f, , res]) => { if (f in out || !res[pass]) return; const i = keys.findIndex((k, j) => !used.has(j) && k && (f === 'dnc' || !NOT.test(k)) && res[pass].test(k)); if (i >= 0) { out[f] = i; used.add(i); } });
     if ('first' in out && 'last' in out && 'name' in out && out.name >= 0 && !/name|vendor|owner/.test(keys[out.name])) delete out.name; return out; }
+  // the other columns about not contacting someone: a mark in any of them counts. None when he has said the file has no such column
+  const alsoNot = (head, cols) => cols.dnc == null || cols.dnc < 0 ? [] : head.map((h, i) => i).filter(i => i !== cols.dnc && NOT.test(headKey(head[i])) && !FIELDS.some(([f]) => cols[f] === i));
+  // anything but a plain no is a mark: the database's own rule (lockedon_marked)
+  const marked = v => !['', 'no', 'n', 'false', 'f', '0'].includes(String(v == null ? '' : v).toLowerCase().replace(/^[\s.\-\u2013\u2014]+|[\s.\-\u2013\u2014]+$/g, ''));
   const dayIn = v => { v = String(v || '').trim(); let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(v), y, mo, d; if (m) [, y, mo, d] = m; else if ((m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/.exec(v))) [, d, mo, y] = m; else return '';   // day first, as in New Zealand
     const s = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`, t = new Date(s + 'T00:00:00Z'); return !isNaN(t) && t.toISOString().slice(0, 10) === s ? s : ''; };
   // one line of the file as the database takes it
   function rowOf(r, cols, n) { const g = f => cols[f] == null || cols[f] < 0 ? '' : String(r[cols[f]] || '').replace(/\s+/g, ' ').trim(), sub = g('suburb');
     let ad = g('address'); if (!ad && g('street')) ad = [[g('unit') && g('number') ? g('unit').replace(/^(unit|flat|apt)\.?\s*/i, '') + '/' + g('number') : g('unit') || g('number'), g('street')].filter(Boolean).join(' ')].join('');
     if (ad && sub && !ad.toLowerCase().includes(sub.toLowerCase())) ad = ad.replace(/,\s*$/, '') + ', ' + sub;
-    const o = { n, id: g('id'), status: g('status'), address: ad, name: g('name').replace(/^(\p{L}[\p{L}'’-]*(?: \p{L}[\p{L}'’-]*)?), ?(\p{L}[\p{L}'’ -]*)$/u, '$2 $1') || [g('first'), g('last')].filter(Boolean).join(' '), email: (g('email').split(/[;,\s]+/).find(x => x.includes('@')) || ''), phone: g('phone').split(/[;,/]| or /i)[0].trim(), dnc: /^(y|yes|true|1|x|do ?not ?contact|dnc|opted ?out)$/i.test(g('dnc')), client_id: g('client_id'), appraisal_on: dayIn(g('appraisal_on')) };
+    const o = { n, id: g('id'), status: g('status'), address: ad, name: g('name').replace(/^(\p{L}[\p{L}'’-]*(?: \p{L}[\p{L}'’-]*)?), ?(\p{L}[\p{L}'’ -]*)$/u, '$2 $1') || [g('first'), g('last')].filter(Boolean).join(' '), email: (g('email').split(/[;,\s]+/).find(x => x.includes('@')) || ''), phone: g('phone').split(/[;,/]| or /i)[0].trim(), dnc: [cols.dnc].concat(cols.also || []).some(i => i != null && i >= 0 && marked(r[i])), client_id: g('client_id'), appraisal_on: dayIn(g('appraisal_on')) };
     const max = { id: 200, status: 100, address: 300, name: 200, email: 200, phone: 40, client_id: 200 }; Object.keys(o).forEach(k => { if (max[k]) o[k] = o[k].slice(0, max[k]); if (o[k] === '' || o[k] === false) delete o[k]; }); return o; }
+  // a home as its number and street, and its suburb, to tell two addresses apart: spelling, the city and the postcode aside
+  const homeOf = ad => { const w = String(ad || '').toLowerCase().replace(/\b(new zealand|nz|dunedin|otago|\d{4}$)/g, ' ').split(',').map(p => p.replace(/[^\p{L}\d/]+/gu, ' ').trim()).filter(Boolean).map(p => p.split(' ').map(x => (LONG[x] || x).toLowerCase()).join(' ')); let i = w.findIndex(p => /\d/.test(p) && /\p{L}{2}/u.test(p.replace(/^(flat|unit|apartment|apt|level|lot)\b/, ''))); if (i < 0) i = 0;
+    return { at: w.slice(0, i + 1).join(' '), sub: suburbKey(w[i + 1] || '') }; };
+  // a number that is not a home's: one of them stands beside two different addresses. It is then the person's, when each has one name throughout
+  // and the file has no column for that already, or it is not used at all. Never a home's. null when it is
+  function notHomes(rows, cols) { const by = new Map(); let bad = null;
+    rows.forEach(r => { if (!r.id) return; const h = homeOf(r.address), nm = String(r.name || '').toLowerCase().trim(); if (!by.has(r.id)) by.set(r.id, { hs: [], nm: new Set() }); const b = by.get(r.id); b.nm.add(nm);
+      if (h.at) { if (!bad && b.hs.some(x => x.at !== h.at || (x.sub && h.sub && x.sub !== h.sub))) bad = r.id; b.hs.push(h); } });
+    const names = [...by.values()].every(b => b.hs.length < 2 || (b.nm.size === 1 && !b.nm.has('')));
+    return bad ? { id: bad, as: names && (cols.client_id == null || cols.client_id < 0) ? 'client_id' : '' } : null; }
+  const useId = (r, not) => { if (not && r.id) { if (not.as) r.client_id = r.id; delete r.id; } return r; };
   // each status word once, with how many, and what it is likely to mean: what he chose last time, else plain English, else he must say
   const guess = w => { const s = String(w || '').toLowerCase(); return never(s) ? 'never' : /\b(prospect|lead|potential|nurture)/.test(s) ? 'lead' : /apprais|valuation/.test(s) ? 'appr' : /coming (soon|to market)|pre[ -]?(market|list|launch)/.test(s) ? 'list' : /withdrawn|archived|lost|expired|cancelled|deleted|current|active|listed/.test(s) ? 'out' : ''; };
   function words(rows, before) { const m = new Map(); rows.forEach(r => { const w = r.status || '', k = w.toLowerCase(); if (!m.has(k)) m.set(k, { key: k, word: w, n: 0, stage: never(w) ? 'never' : before && k in before ? before[k] : guess(w) }); m.get(k).n++; }); return [...m.values()].sort((a, b) => b.n - a.n || (a.key < b.key ? -1 : 1)); }
 
-  window.PIPE = { KINDS, KIND_TAG, rank, parts, streetOf, suburbKey, cleanSub, roughWhen, metres, near, spotKey, saidMetres, roughMetres, homes, suburbs, tileSetting, never, csv, FIELDS, columns, rowOf, dayIn, words, guess };
+  window.PIPE = { KINDS, KIND_TAG, rank, parts, safeParts, streetOf, suburbKey, cleanSub, roughWhen, metres, near, spotKey, saidMetres, roughMetres, homes, suburbs, tileSetting, never, csv, wide, FIELDS, columns, alsoNot, marked, notHomes, useId, rowOf, dayIn, words, guess };
 })();
 
 </script>
@@ -12056,9 +12084,11 @@ window.JOURNEY_MEDIA_HINTS = {
 // The pipeline's pages (082; onboarding/PIPELINE-PLAN.md, part A2): Map and Suburbs on Leads, What's nearby, and LockedOn. The rules are in
 // pipeline-core.js; app.js hands in what it already has (H) and keeps the Leads page itself.
 //
-// Buyer-safe: on every time a map opens, and again whenever the app has been in the background. While it is on, nothing private is in the
-// page at all, not only out of sight: what the map needs stays in this script's memory, a dot carries only its place in the list, and it
-// stands near the home, not on it.
+// Buyer-safe: one switch for the Map, Suburbs and What's nearby. On whenever he comes to one of them from anywhere else, and again whenever the
+// app has been in the background, whatever was being waited for. While it is on, nothing private is in the page at all, not only out of sight:
+// what the map needs stays in this script's memory, a dot carries only its place in the list, a street or a suburb is said only when it is known
+// to be one, and a home is drawn in the middle of its 150 m square, with any others in it. Tiles and List are Tim's own and are never on a
+// screen with a buyer.
 (function () {
   window.PIPEUI = function (H) {
     const { $, $$, esc, sb, plink, atBtn, toast, okId } = H, P = window.PIPE, TL = window.TILES;
@@ -12070,9 +12100,19 @@ window.JOURNEY_MEDIA_HINTS = {
     const kindWord = k => (P.KINDS.find(x => x[0] === k) || ['', 'Lead'])[1];
     const nap = ms => new Promise(r => setTimeout(r, ms));
 
+    // ── Buyer-safe ──
+    // MAP: the map or the suburbs on the page now. AWAY: how many times the app has been left, so what began before then can tell. NEXT: What's
+    // nearby opened from a map with Buyer-safe off
+    let SAFE = true, AWAY = 0, MAP = null, NEXT = null;
+    const hidden = () => document.visibilityState === 'hidden';
+    const back = () => { AWAY++; NEXT = null; SAFE = true; if (!MAP) return; if (!MAP.host.isConnected) return MAP.end(); MAP.away(); };
+    document.addEventListener('visibilitychange', back); window.addEventListener('pagehide', back); window.addEventListener('pageshow', e => { if (e.persisted) back(); });
+    const safeOn = () => { SAFE = true; };
+    const safeBtn = '<button type="button" class="pm-safe" data-pmsafe role="switch"></button>', saySafe = b => { b.setAttribute('aria-checked', String(SAFE)); b.textContent = SAFE ? 'Buyer-safe on' : 'Buyer-safe off'; };
+
     // ── what was read ──
     // null: a database without 082, or no answer. Leads is then as it was, with no Map or Suburbs
-    async function load(near) { try { const { data, error } = await sb.rpc('agent_pipeline', near ? { p_near: near } : {}); if (error || !data || !Array.isArray(data.homes)) return null; data.leads = data.leads || {}; data.points = data.points || {}; data.tried = new Set(); return data; } catch (_) { return null; } }
+    async function load(near) { try { const { data, error } = await sb.rpc('agent_pipeline', near ? { p_near: near } : {}); if (error || !data || !Array.isArray(data.homes)) return null; data.leads = data.leads || {}; data.points = data.points || {}; data.tried = new Set(); data.known = new Set((data.suburbs || []).map(P.suburbKey).filter(Boolean)); data.roads = new Set(data.streets || []); HAS = true; return data; } catch (_) { return null; } }
     // the leads, with what 082 knows of each, and the property files at Appraisal or Coming to market beside them. An open lead at one of those
     // homes gives way to its file (dup). One that became a file stays under Closed as before: "Now a property file"
     function join(all, X) {
@@ -12093,7 +12133,11 @@ window.JOURNEY_MEDIA_HINTS = {
     function groups(list, X) { const today = H.nzDayOf(Date.now());
       return P.homes(list.filter(l => l.pk && TL.isOpen(l)).map(l => ({ l, key: l.key, pid: l.property_id, pk: l.pk, created_at: l.created_at }))).map(h => { const ls = h.all.map(x => x.l), l = ls[0], withKey = ls.find(x => x.key) || l;
         const addr = String(withKey.address || withKey.place || '').trim(), where = P.parts(addr), w = ls.find(x => x.timeframe || x.target) || {};
-        return { key: h.key, pk: h.main.pk, l, ls, addr, street: where.street, suburb: where.suburb, typed: w.timeframe || '', target: w.target || '', when: P.roughWhen(w.timeframe, w.target, today), get pt() { const p = h.key && X.points[h.key]; return p && p.state === 'found' && p.lon != null ? p : null; }, get look() { return h.key ? X.points[h.key] || null : null; } }; }); }
+        // with Buyer-safe on, the street and suburb are only the known ones: every place that says either reads them here
+        const said = () => SAFE ? P.safeParts(addr, (g.pt || {}).matched, { street: !!h.key && X.roads.has(h.key), suburbs: X.known }) : where;
+        const g = { key: h.key, pk: h.main.pk, l, ls, addr, get street() { return said().street; }, get suburb() { return said().suburb; }, typed: w.timeframe || '', target: w.target || '', when: P.roughWhen(w.timeframe, w.target, today), get pt() { const p = h.key && X.points[h.key]; return p && p.state === 'found' && p.lon != null ? p : null; }, get look() { return h.key ? X.points[h.key] || null : null; } }; return g; }); }
+    // where a home is drawn
+    const at = g => SAFE ? P.near(g.pt) : g.pt;
     const safeName = g => [g.street, g.suburb].filter(Boolean).join(', ') || 'Street not certain';
 
     // ── the row of views, the colour key ──
@@ -12104,40 +12148,43 @@ window.JOURNEY_MEDIA_HINTS = {
     const veil = nodes => { let marks = null; return on => { if (on === !!marks) return; if (on) marks = nodes.map(x => { const c = document.createComment(''); x.replaceWith(c); return c; }); else { marks.forEach((c, i) => c.replaceWith(nodes[i])); marks = null; } }; };
 
     // ── Suburbs ──
-    function suburbsHTML(gs, list) {
-      const rows = P.suburbs(gs.map(g => ({ main: { pk: g.pk }, suburb: g.suburb })), list.filter(l => l.kind === 'buyer' && TL.isOpen(l)).map(l => ({ id: l.contact_id || l.id, suburbs: l.wants || [] })));
+    function suburbsHTML(gs, list, X) {
+      const rows = P.suburbs(gs.map(g => ({ main: { pk: g.pk }, suburb: g.suburb })), list.filter(l => l.kind === 'buyer' && TL.isOpen(l)).map(l => ({ id: l.contact_id || l.id, suburbs: l.wants || [] })), SAFE ? X.known : null);
       if (!rows.length) return '<div class="card note tight"><p class="small" style="margin:0">No homes to count here.</p></div>';
       return `<ul class="ps" id="psRows">${rows.map(s => { const says = [s.lead && n_(s.lead, 'lead'), s.appr && n_(s.appr, 'appraisal'), s.list && `${s.list} coming`, s.buyers && `${n_(s.buyers, 'buyer')} looking`].filter(Boolean).join(' · '), go = s.key && s.n;
         const inner = `<span class="ps-h"><strong>${esc(s.name || 'Suburb not known')}</strong><span class="ps-n">${s.n}</span></span>${s.n ? `<span class="ps-bar" aria-hidden="true">${P.KINDS.map(([k]) => s[k] ? `<i class="pl-${k}" style="flex-grow:${s[k]}"></i>` : '').join('')}</span>` : ''}<span class="small">${says}</span>`;
         return `<li>${go ? `<button type="button" class="ps-row" data-ps="${esc(s.key)}" aria-label="${esc(`${s.name}: ${says}. Open on the map`)}">${inner}</button>` : `<div class="ps-row">${inner}</div>`}</li>`; }).join('')}</ul>`; }
+    // o: { X, all() the homes, goals() the leads they came from, line(safe), onSafe(on) }
+    function suburbs(host, o) { if (MAP) MAP.end(); if (hidden()) SAFE = true;
+      host.innerHTML = `<div class="pm-bar no-print"><span></span>${safeBtn}</div><p class="small pm-line" data-pmline role="status"></p><div data-psout></div>`; const q = s => host.querySelector(s), M = { kind: 'suburbs', host };
+      const paint = () => { if (MAP !== M || !host.isConnected) return; saySafe(q('[data-pmsafe]')); host.classList.toggle('safe', SAFE); q('[data-pmline]').textContent = o.line(SAFE); q('[data-psout]').innerHTML = suburbsHTML(o.all(), o.goals(), o.X); };
+      host.onclick = e => { if (!e.target.closest('[data-pmsafe]') || (SAFE && hidden())) return; SAFE = !SAFE; o.onSafe(SAFE); paint(); };
+      Object.assign(M, { redraw: paint, away: () => { o.onSafe(SAFE); paint(); }, end: () => { if (MAP === M) MAP = null; } }); MAP = M; o.onSafe(SAFE); paint(); return M; }
 
     // ── the map ──
     let LIB = null;   // Leaflet, fetched the first time a map opens and not before
     const lib = () => window.L && window.L.map ? Promise.resolve(window.L) : LIB = LIB || Promise.all([['link', { rel: 'stylesheet', href: LEAFLET + 'leaflet.css' }], ['script', { src: LEAFLET + 'leaflet.js' }]].map(([t, a]) => new Promise((ok, no) => { const e = Object.assign(document.createElement(t), a); e.onload = ok; e.onerror = () => { e.remove(); no(new Error('no map')); }; document.head.appendChild(e); }))).then(() => window.L).catch(e => { LIB = null; throw e; });
-    let MAP = null, NEXT = null;   // the map on the page now; and What's nearby opened from a map, with Buyer-safe as it was there
-    const back = () => { if (!MAP) return; if (!MAP.host.isConnected) return MAP.end(); MAP.away(); };
-    document.addEventListener('visibilitychange', back); window.addEventListener('pagehide', back); window.addEventListener('pageshow', e => { if (e.persisted) back(); });
 
-    // o: { X, safe, onSafe(on), dots() the homes to draw, all() the homes it speaks for, line() a line to say, near, after(M), after a change }
+    // o: { X, onSafe(on), dots() the homes to draw, all() the homes it speaks for, line(safe) a line to say, near, after() after a change }
     function mount(host, o) {
-      if (MAP) MAP.end();
-      const X = o.X, set = P.tileSetting(X.tiles), M = { host, safe: o.safe !== false, who: 'homes' };
+      if (MAP) MAP.end(); if (hidden()) SAFE = true;
+      const X = o.X, set = P.tileSetting(X.tiles), M = { kind: 'map', host, who: 'homes' };
       let map = null, marks = null, labels = null, ring = null, plain = false, open = null, pin = null, focus = o.focus || null, touched = false, busy = false, ended = false, L = null, spots = [];
-      host.innerHTML = `<div class="pm-bar no-print">${o.near ? o.near.bar() : `<div class="pm-who" role="group" aria-label="What the dots are"><button type="button" class="chip lt-chip" data-pmwho="homes">Property</button><button type="button" class="chip lt-chip" data-pmwho="people">People</button></div>`}<button type="button" class="pm-safe" data-pmsafe role="switch"></button></div>
+      host.innerHTML = `<div class="pm-bar no-print">${o.near ? o.near.bar() : `<div class="pm-who" role="group" aria-label="What the dots are"><button type="button" class="chip lt-chip" data-pmwho="homes">Property</button><button type="button" class="chip lt-chip" data-pmwho="people">People</button></div>`}${safeBtn}</div>
         <p class="small pm-line" data-pmline role="status"></p>
         <div class="pm-wrap"><div class="pm-map" data-pmmap role="region" aria-label="Map"></div><div class="pm-focus" data-pmfocus hidden></div><div class="pm-cross" data-pmcross hidden aria-hidden="true"></div><div class="pm-card" data-pmcard hidden></div></div>
         <div data-pmmiss></div>`;
       const q = s => host.querySelector(s), live = () => !ended && host.isConnected && MAP === M, mapEl = q('[data-pmmap]');
       const shown = () => o.dots().filter(g => !focus || P.suburbKey(g.suburb) === focus.key);
-      const at = g => M.safe ? P.near(g.pt) : g.pt, ll = p => [p.lat, p.lon];
+      const ll = p => [p.lat, p.lon], spotOf = g => (SAFE ? 'near ' : '') + P.spotKey(at(g)), where = gs => [...new Set(gs.map(safeName))].join('; ');
 
-      // the homes at one place share a dot; the furthest stage gives its colour
-      function place() { const by = new Map(); shown().forEach(g => { if (!g.pt) return; const k = P.spotKey(g.pt); if (!by.has(k)) by.set(k, { k, gs: [] }); by.get(k).gs.push(g); });
+      // the homes at one place (with Buyer-safe on, in one square) share a dot; the furthest stage gives its colour
+      function place() { const by = new Map(); shown().forEach(g => { if (!g.pt) return; const k = spotOf(g); if (!by.has(k)) by.set(k, { k, gs: [] }); by.get(k).gs.push(g); });
         spots = [...by.values()]; spots.forEach(s => { s.gs.sort((a, b) => P.rank(b.pk) - P.rank(a.pk)); s.pk = s.gs[0].pk; s.at = at(s.gs[0]); });
-        if (M.who === 'people') spots = M.safe ? [] : spots.map(s => { const who = new Map(); s.gs.forEach(g => g.ls.forEach(l => (l.people && l.people.length ? l.people : l.contact_id ? [{ contact_id: l.contact_id, name: l.name }] : []).forEach(p => { if (!okId(p.contact_id)) return; if (!who.has(p.contact_id)) who.set(p.contact_id, { id: p.contact_id, name: p.name, part: p.part, gs: [] }); const w = who.get(p.contact_id); if (!w.gs.includes(g)) w.gs.push(g); }))); return Object.assign(s, { who: [...who.values()] }); }).filter(s => s.who.length); }
+        if (M.who === 'people') spots = SAFE ? [] : spots.map(s => { const who = new Map(); s.gs.forEach(g => g.ls.forEach(l => (l.people && l.people.length ? l.people : l.contact_id ? [{ contact_id: l.contact_id, name: l.name }] : []).forEach(p => { if (!okId(p.contact_id)) return; if (!who.has(p.contact_id)) who.set(p.contact_id, { id: p.contact_id, name: p.name, part: p.part, gs: [] }); const w = who.get(p.contact_id); if (!w.gs.includes(g)) w.gs.push(g); }))); return Object.assign(s, { who: [...who.values()] }); }).filter(s => s.who.length); }
       function draw() { if (!map) return; place(); marks.clearLayers();
         spots.forEach((s, i) => { const c = M.who === 'people' ? s.who.length : s.gs.length, txt = c > 1 ? c : M.who === 'people' ? TL.initials(s.who[0].name) || '?' : '', first = s.gs[0];
-          const say = M.who === 'people' ? s.who.map(w => w.name || 'Name not known').join(', ') : c > 1 ? `${c} homes here, ${M.safe ? safeName(first) : H.tileAddr(first.addr)}` : `${kindWord(s.pk)}: ${M.safe ? safeName(first) : H.tileAddr(first.addr)}`;
+          const say = M.who === 'people' ? s.who.map(w => w.name || 'Name not known').join(', ') : c > 1 ? `${c} homes here, ${SAFE ? where(s.gs) : H.tileAddr(first.addr)}` : `${kindWord(s.pk)}: ${SAFE ? safeName(first) : H.tileAddr(first.addr)}`;
           const m = L.marker(ll(s.at), { icon: L.divIcon({ className: 'pm-hit', iconSize: [36, 36], html: `<span class="pm-dot pl-${s.pk}${txt === '' ? '' : ' n'}${s.k === open ? ' on' : ''}">${esc(String(txt))}</span>` }), keyboard: true, riseOnHover: true, zIndexOffset: s.k === open ? 1000 : 0 }).addTo(marks), e = m.getElement();
           e.setAttribute('aria-label', say); e.dataset.i = i; m.on('click', () => tap(i)); e.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); tap(i); } }); });
         if (o.near) { const c = o.near.home(); if (ring) ring.remove(); if (o.near.here) o.near.here.remove(); ring = null;
@@ -12148,12 +12195,12 @@ window.JOURNEY_MEDIA_HINTS = {
         by.forEach(s => L.marker([Math.max(...s.ps.map(p => p.lat)), s.ps.reduce((t, p) => t + p.lon, 0) / s.ps.length], { icon: L.divIcon({ className: 'pm-sub', iconSize: [0, 0], html: `<span>${esc(s.name)}</span>` }), interactive: false, keyboard: false }).addTo(labels)); }
       function fit() { if (!map) return; if (o.near) { const c = o.near.home(); if (c.pt) map.fitBounds(L.latLng(ll(at(c))).toBounds(o.near.far() * 2.1), { animate: false }); return; }
         const ps = spots.length ? spots.map(s => ll(s.at)) : M.who === 'people' ? shown().filter(g => g.pt).map(g => ll(at(g))) : []; if (ps.length) map.fitBounds(ps, { padding: [34, 34], maxZoom: 15, animate: false }); else map.setView(DUNEDIN, 12, { animate: false }); }
-      function zoomTop() { if (map) map.setMaxZoom(M.safe ? Math.min(16, set ? set.max_zoom : 16) : set ? set.max_zoom : 18); }
+      function zoomTop() { if (map) map.setMaxZoom(SAFE ? Math.min(16, set ? set.max_zoom : 16) : set ? set.max_zoom : 18); }
 
       const timing = g => [g.typed, g.target ? 'aiming for ' + H.around(g.target) : ''].filter(Boolean).join(' · ');
       function card() { const c = q('[data-pmcard]'), s = spots.find(x => x.k === open); c.hidden = !s || !!pin; if (!s || pin) { c.innerHTML = ''; return; }
         const x = '<button type="button" class="pm-x" data-pmclose aria-label="Close">×</button>';
-        if (M.safe) { c.innerHTML = `${x}${s.gs.length > 1 ? `<p class="small pm-many">${s.gs.length} homes here</p>` : ''}${s.gs.map(g => `<div class="pm-one">${tag(g.pk)}<h3>${esc(safeName(g))}</h3><p class="small">${esc(g.when || 'Timing not certain yet')}</p></div>`).join('')}<p class="small pm-note">Buyer-safe: no names, numbers or notes</p>`; return; }
+        if (SAFE) { c.innerHTML = `${x}${s.gs.length > 1 ? `<p class="small pm-many">${s.gs.length} homes here</p>` : ''}${s.gs.map(g => `<div class="pm-one">${tag(g.pk)}<h3>${esc(safeName(g))}</h3><p class="small">${esc(g.when || 'Timing not certain yet')}</p></div>`).join('')}<p class="small pm-note">Buyer-safe: no names, numbers or notes</p>`; return; }
         if (M.who === 'people') { c.innerHTML = x + s.who.map(w => `<div class="pm-one"><h3>${plink('people/' + w.id, `<span translate="no">${esc(w.name || 'Name not known')}</span>`)}</h3>${w.gs.map(g => `<p class="small">${tag(g.pk)} <span translate="no">${esc(H.tileAddr(g.addr))}</span>${timing(g) ? ' · ' + esc(timing(g)) : ''}</p>`).join('')}</div>`).join(''); return; }
         c.innerHTML = `${x}${s.gs.length > 1 ? `<p class="small pm-many">${s.gs.length} homes here</p>` : ''}${s.gs.map(g => { const l = g.l, memo = (g.ls.find(z => z.memo) || {}).memo || '', pid = (g.ls.find(z => okId(z.property_id)) || {}).property_id;
           return `<div class="pm-one">${tag(g.pk)}<h3 translate="no">${esc(H.tileAddr(g.addr) || 'Address not known yet')}</h3><p class="small">${esc(timing(g) || 'No timing noted yet')}</p>
@@ -12164,19 +12211,21 @@ window.JOURNEY_MEDIA_HINTS = {
       // ── homes with no place on the map yet ──
       const misses = () => o.all().filter(g => !g.pt), pending = g => g.key && (!g.look || (g.look.state === 'none' && Date.now() - new Date(g.look.looked_at || 0) > 30 * 864e5)) && !X.tried.has(g.key);
       function miss() { const box = q('[data-pmmiss]'), ms = misses(), was = $('details', box), wasOpen = !!was && was.open; if (!ms.length) { box.innerHTML = ''; return; }
-        if (M.safe) { box.innerHTML = `<p class="small pm-missn">${n_(ms.length, 'home is', 'homes are')} not on the map yet.</p>`; return; }
+        if (SAFE) { box.innerHTML = `<p class="small pm-missn">${n_(ms.length, 'home is', 'homes are')} not on the map yet.</p>`; return; }
         const all = o.all(); box.innerHTML = `<details class="card tight pm-miss" id="pmMiss"${wasOpen ? ' open' : ''}><summary>Not on the map yet <span class="small">${ms.length}</span></summary><ul class="needs">${ms.map(g => { const i = all.indexOf(g), k = g.look, own = g.l.home ? 'properties/' + g.l.home : 'leads/' + g.l.id;
           const opts = k && k.state === 'check' ? k.options || [] : [];
           return `<li data-pmm="${i}"><div class="what">${plink(own, `<strong translate="no">${esc(H.tileAddr(g.addr) || whose(g.l))}</strong>`)}<span class="small">${!g.key ? 'Needs a street address first. Open it to add one.' : opts.length ? 'Which one is it?' : k ? 'The address finder didn\'t find it for certain.' : 'Not looked for yet.'}</span>
             ${g.key ? `<div class="chip-row">${opts.map((x, j) => `<button type="button" class="chip" data-pmopt="${j}"><span translate="no">${esc(x.label)}</span></button>`).join('')}<button type="button" class="chip" data-pmpin>Put it on the map myself</button>${k ? '<button type="button" class="chip" data-pmagain>Look again</button>' : ''}</div>` : ''}</div></li>`; }).join('')}</ul></details>`; }
 
-      function line() { const bits = [o.line(M)].filter(Boolean);
-        if (M.who === 'people' && M.safe) bits.push('People show only with Buyer-safe off, so nobody\'s name is ever on a screen a buyer can see.');
+      function line() { const bits = [o.line(SAFE)].filter(Boolean);
+        if (M.who === 'people' && SAFE) bits.push('People show only with Buyer-safe off, so nobody\'s name is ever on a screen a buyer can see.');
         if (!set) bits.push('The street map is not set up yet, so the homes are on a plain background.'); else if (plain) bits.push('The street map isn\'t loading, so the homes are on a plain background.');
         if (busy) bits.push('Finding the rest on the map…'); q('[data-pmline]').textContent = bits.join(' '); }
-      function bar() { const b = q('[data-pmsafe]'); b.setAttribute('aria-checked', String(M.safe)); b.textContent = M.safe ? 'Buyer-safe on' : 'Buyer-safe off'; $$('[data-pmwho]', host).forEach(x => x.setAttribute('aria-pressed', String(x.dataset.pmwho === M.who)));
-        const f = q('[data-pmfocus]'); f.hidden = !focus; f.innerHTML = focus ? `<strong>${esc(focus.name)}</strong> <span class="small">${n_(shown().length, 'home')}</span><button type="button" class="pm-x" data-pmwide aria-label="Show everywhere">×</button>` : ''; host.classList.toggle('safe', M.safe); }
-      function paint(refit) { if (!live()) return; bar(); line(); draw(); if (open && !spots.some(s => s.k === open)) open = null; if (refit) fit(); card(); miss(); if (o.after) o.after(M); }
+      function bar() { saySafe(q('[data-pmsafe]')); $$('[data-pmwho]', host).forEach(x => x.setAttribute('aria-pressed', String(x.dataset.pmwho === M.who)));
+        // the suburb he came for, in the words that may be said now; one that is not known to be a suburb is let go
+        if (focus) { const g = o.all().find(x => P.suburbKey(x.suburb) === focus.key); if (g) focus = { key: focus.key, name: g.suburb }; else if (SAFE) focus = null; }
+        const f = q('[data-pmfocus]'); f.hidden = !focus; f.innerHTML = focus ? `<strong>${esc(focus.name)}</strong> <span class="small">${n_(shown().length, 'home')}</span><button type="button" class="pm-x" data-pmwide aria-label="Show everywhere">×</button>` : ''; host.classList.toggle('safe', SAFE); }
+      function paint(refit) { if (!live()) return; bar(); line(); draw(); if (open && !spots.some(s => s.k === open)) open = null; if (refit) fit(); card(); miss(); if (o.after) o.after(); }
 
       // the ones with no place yet are looked for one at a time while the map is on the screen: 12 at most each time it opens, and it stops when the finder does not answer
       async function ask(g, more) { try { const { data, error } = await sb.functions.invoke('property-lookup', { body: Object.assign({ mode: 'point', address: g.addr }, more) }); if (error || !data || data.ok !== true) return null; if (data.point) X.points[g.key] = data.point; return data; } catch (_) { return null; } }
@@ -12188,22 +12237,23 @@ window.JOURNEY_MEDIA_HINTS = {
       function pinStart(g) { pin = { g }; open = null; touched = true; if (g.pt) map.setView(ll(g.pt), Math.max(map.getZoom(), 17), { animate: false }); q('[data-pmcross]').hidden = false; draw(); card(); const f = q('[data-pmfocus]'); f.hidden = false; f.innerHTML = '';
         f.insertAdjacentHTML('beforeend', `<p>Move the map until the cross is on <strong translate="no">${esc(H.tileAddr(g.addr))}</strong>.</p><div class="pm-acts"><button type="button" class="btn primary" data-pmput>Put it here</button><button type="button" class="btn ghost" data-pmstop>Cancel</button>${g.pt && g.pt.from === 'hand' ? '<button type="button" class="btn link" data-pmfind>Let the address finder place it</button>' : ''}</div>`); q('.pm-wrap').classList.add('pinning'); mapEl.scrollIntoView({ block: 'nearest' }); }
       function pinEnd() { if (!pin) return; pin = null; q('[data-pmcross]').hidden = true; q('.pm-wrap').classList.remove('pinning'); }
-      async function pinPut(b) { const g = pin.g, c = map.getCenter(), r = await H.leadCall(b, 'agent_map_point', { p: { address: g.addr, state: 'found', from: 'hand', lon: +c.lng.toFixed(6), lat: +c.lat.toFixed(6) } }); if (!r) return; X.points[g.key] = r; if (!live()) return; pinEnd(); if (!M.safe) open = P.spotKey(r); paint(); toast('It\'s on the map.'); }
+      async function pinPut(b) { const g = pin.g, c = map.getCenter(), r = await H.leadCall(b, 'agent_map_point', { p: { address: g.addr, state: 'found', from: 'hand', lon: +c.lng.toFixed(6), lat: +c.lat.toFixed(6) } }); if (!r) return; X.points[g.key] = r; if (!live()) return; pinEnd(); if (!SAFE) open = spotOf({ pt: r }); paint(); toast('It\'s on the map.'); }
       async function again(b, g) { const r = await H.leadCall(b, 'agent_map_point', { p: { address: g.addr, forget: true } }, 'Looking...'); if (!r) return; delete X.points[g.key]; X.tried.add(g.key); if (b.isConnected) { b.disabled = true; atBtn(b, 'Looking...', 'busy'); } const d = await ask(g); if (!live()) return; pinEnd(); paint(); toast(!d ? 'The address finder didn\'t answer. Try again soon.' : g.pt ? 'Found. It\'s on the map.' : 'Still not certain. You can put it on the map yourself.', d ? undefined : 'err'); }
 
-      function setSafe(on) { if (M.safe === on) return; const y = q('.pm-wrap').getBoundingClientRect().top; M.safe = on; if (on) { pinEnd(); if (M.who === 'people') open = null; } zoomTop(); if (o.onSafe) o.onSafe(on); paint(); if (o.near && !touched) fit();
+      // an open card stays with its home, whose spot is another one now
+      function setSafe(on) { if (SAFE === on || (!on && hidden())) return; const y = q('.pm-wrap').getBoundingClientRect().top, g = ((spots.find(s => s.k === open) || {}).gs || [])[0]; SAFE = on; open = g && !(on && M.who === 'people') ? spotOf(g) : null; if (on) pinEnd(); zoomTop(); if (o.onSafe) o.onSafe(on); paint(); if (o.near && !touched) fit();
         const d = q('.pm-wrap').getBoundingClientRect().top - y; if (d) window.scrollBy(0, d); }   // what comes and goes above the map doesn't move it
       host.onclick = async e => { const t = s => { const b = e.target.closest(s); return b && host.contains(b) ? b : null; }; let b;
-        if (t('[data-pmsafe]')) return setSafe(!M.safe);
+        if (t('[data-pmsafe]')) return setSafe(!SAFE);
         if (t('[data-pmretry]')) return start();
         if ((b = t('[data-pmwho]'))) { M.who = b.dataset.pmwho; open = null; pinEnd(); return paint(); }
         if (t('[data-pmclose]')) { const i = spots.findIndex(s => s.k === open); open = null; draw(); card(); const m = host.querySelector(`.pm-hit[data-i="${i}"]`); if (m) m.focus({ preventScroll: true }); return; }
         if (t('[data-pmwide]')) { focus = null; open = null; touched = false; return paint(true); }
-        if ((b = t('[data-pmnear]'))) { NEXT = { pid: b.dataset.pmnear, safe: M.safe, at: Date.now() }; return H.portalNav('leads/near/' + b.dataset.pmnear); }
+        if ((b = t('[data-pmnear]'))) { NEXT = SAFE ? null : { pid: b.dataset.pmnear, at: Date.now(), away: AWAY }; return H.portalNav('leads/near/' + b.dataset.pmnear); }
         if (t('[data-pmstop]')) { pinEnd(); return paint(); }
         if ((b = t('[data-pmput]')) && pin) return pinPut(b);
         if ((b = t('[data-pmfind]')) && pin) return again(b, pin.g);
-        if (!map || M.safe) return;
+        if (!map || SAFE) return;
         if ((b = t('[data-pmmove]'))) { const g = o.all()[+b.dataset.pmmove]; if (g && g.key) pinStart(g); return; }
         const li = t('[data-pmm]'), g = li && o.all()[+li.dataset.pmm]; if (!g) return;
         if (t('[data-pmpin]')) return pinStart(g);
@@ -12224,30 +12274,37 @@ window.JOURNEY_MEDIA_HINTS = {
         paint(true); fill(); }
 
       Object.assign(M, { start, fill, redraw: refit => paint(refit), setFocus: f => { focus = f; open = null; touched = false; paint(true); }, setSafe,
-        away: () => { pinEnd(); open = null; if (M.safe) paint(); else setSafe(true); fill(); },
+        away: () => { pinEnd(); open = null; zoomTop(); if (o.onSafe) o.onSafe(SAFE); paint(); fill(); },   // Buyer-safe is on by now (back)
         end: () => { if (ended) return; ended = true; if (map) try { map.remove(); } catch (_) { } map = null; if (MAP === M) MAP = null; } });
-      MAP = M; if (o.onSafe) o.onSafe(M.safe); start(); return M;
+      MAP = M; if (o.onSafe) o.onSafe(SAFE); start(); return M;
     }
     const stop = () => { if (MAP) MAP.end(); };
 
     // ── What's nearby ── one home in the middle, a ring, and the other homes inside it, nearest first
-    const nearBtn = (pid, cls) => okId(pid) ? plink('leads/near/' + pid, 'What\'s nearby', cls || 'btn ghost') : '';
+    // its button is there only once this database is known to have 082: until the answer is in, an empty place holds its spot, and without 082 nothing shows
+    let HAS = null, asking = false, NEARS = 0; const nearLink = (pid, cls) => plink('leads/near/' + pid, 'What\'s nearby', cls || 'btn ghost');
+    async function askHas() { if (asking) return; asking = true; try { const { error } = await sb.from('map_points').select('addr_key').limit(1); if (!error) HAS = true; else if (/PGRST205|42P01|schema cache|does not exist/.test(`${error.code || ''} ${error.message || ''}`)) HAS = false; } catch (_) { } asking = false;
+      setTimeout(() => { if (HAS) $$('[data-pnwait]').forEach(x => { x.outerHTML = nearLink(x.dataset.pnwait, x.dataset.cls); }); }, 0); }
+    const nearBtn = (pid, cls) => { if (!okId(pid) || HAS === false) return ''; if (HAS) return nearLink(pid, cls); askHas(); return `<span hidden data-pnwait="${esc(pid)}" data-cls="${esc(cls || '')}"></span>`; };
     async function viewNear(pid) {
+      // Buyer-safe is off here only when he came from a map with it off and the app has not been left since: that is looked at after the wait, not before it
+      stop(); SAFE = true; const n = NEXT && NEXT.pid === pid && Date.now() - NEXT.at < 10000 ? NEXT : null, me = ++NEARS; NEXT = null;
       H.header('What\'s nearby', '', 0); H.actions(false); H.main().innerHTML = '<div class="loading">Loading...</div>';
-      const safe = !(NEXT && NEXT.pid === pid && NEXT.safe === false && Date.now() - NEXT.at < 10000); NEXT = null;
-      const [X, all0] = await Promise.all([load(pid), H.leadsLoad()]); if (H.at() !== 'leads/near/' + pid) return;
+      const [X, all0] = await Promise.all([load(pid), H.leadsLoad()]); if (H.at() !== 'leads/near/' + pid || me !== NEARS) return;
       if (!X || !X.near) return H.missing('That home didn\'t open. Check you have signal, then try again.');
       const all = join(all0, X), none = TL.leadNone(), here = groups([{ pk: 'lead', status: 'open', key: X.near.key, address: X.near.address, property_id: pid, id: pid, people: [] }], X)[0]; here.pid = pid; if (X.near.profile_only === false) here.l.home = pid; else { const l = all0.find(l => l.property_id === pid); if (l) here.l.id = l.id; }
       const others = groups(all.filter(l => TL.leadFits(l, none, {})), X).filter(g => !(here.key && g.key === here.key) && !g.ls.some(l => l.property_id === pid)); let far = 1000;
-      const inside = () => !here.pt ? [] : others.filter(g => g.pt).map(g => ({ g, m: P.metres(here.pt, g.pt) })).filter(x => x.m <= far).sort((a, b) => a.m - b.m);
+      // with Buyer-safe on, who is inside the ring and how far are worked out between the spots drawn, so neither says more than they do
+      const inside = () => !here.pt ? [] : others.filter(g => g.pt).map(g => ({ g, m: P.metres(at(here), at(g)) })).filter(x => x.m <= far).sort((a, b) => a.m - b.m);
+      SAFE = !(n && n.away === AWAY && !hidden());
       H.main().innerHTML = '<div class="view-pad pn" id="pnPage"><div id="pnTop"></div><div class="pm near" id="pnMap"></div><div id="pnList"></div></div>';
-      const after = M => { const l = inside(), km = far / 1000;
-        $('#pnTop').innerHTML = `${M.safe ? '' : '<span class="agent-flag af-plain">Only you see this</span>'}<h1>Near <span${M.safe ? '' : ' translate="no"'}>${esc(M.safe ? safeName(here) === 'Street not certain' ? 'this home' : safeName(here) : H.tileAddr(X.near.address) || 'this home')}</span></h1><p class="small">Within about ${km} km · ${n_(l.length, 'other home')}</p>`;
-        $('#pnList').innerHTML = `${l.length ? `<ul class="needs pn-rows">${l.map(({ g, m }) => `<li>${dot(g.pk)}<div class="what">${M.safe ? `<strong>${esc(safeName(g))}</strong><span class="small">${kindWord(g.pk)} · ${esc(g.when || 'timing not certain yet')}</span>` : `${plink(g.l.home ? 'properties/' + g.l.home : 'leads/' + g.l.id, `<strong translate="no">${esc(H.tileAddr(g.addr))}</strong>`)}<span class="small">${kindWord(g.pk)} · <span translate="no">${esc(whose({ people: g.l.people || [] }))}</span>${g.typed || g.when ? ' · ' + esc(g.typed || g.when) : ''}</span>`}</div><span class="small pn-m">${M.safe ? P.roughMetres(m) : P.saidMetres(m)}</span></li>`).join('')}</ul>` : `<div class="card note tight"><p class="small" style="margin:0">${here.pt ? `Nothing else of yours within about ${km} km.` : M.safe ? 'This home is not on the map yet.' : 'This home is not on the map yet. Place it under the map, then what is around it shows here.'}</p></div>`}
+      const after = () => { const l = inside(), km = far / 1000;
+        $('#pnTop').innerHTML = `${SAFE ? '' : '<span class="agent-flag af-plain">Only you see this</span>'}<h1>Near <span${SAFE ? '' : ' translate="no"'}>${esc(SAFE ? safeName(here) === 'Street not certain' ? 'this home' : safeName(here) : H.tileAddr(X.near.address) || 'this home')}</span></h1><p class="small">Within about ${km} km · ${n_(l.length, 'other home')}</p>`;
+        $('#pnList').innerHTML = `${l.length ? `<ul class="needs pn-rows">${l.map(({ g, m }) => `<li>${dot(g.pk)}<div class="what">${SAFE ? `<strong>${esc(safeName(g))}</strong><span class="small">${kindWord(g.pk)} · ${esc(g.when || 'timing not certain yet')}</span>` : `${plink(g.l.home ? 'properties/' + g.l.home : 'leads/' + g.l.id, `<strong translate="no">${esc(H.tileAddr(g.addr))}</strong>`)}<span class="small">${kindWord(g.pk)} · <span translate="no">${esc(whose({ people: g.l.people || [] }))}</span>${g.typed || g.when ? ' · ' + esc(g.typed || g.when) : ''}</span>`}</div><span class="small pn-m">${SAFE ? P.roughMetres(m) : P.saidMetres(m)}</span></li>`).join('')}</ul>` : `<div class="card note tight"><p class="small" style="margin:0">${here.pt ? `Nothing else of yours within about ${km} km.` : SAFE ? 'This home is not on the map yet.' : 'This home is not on the map yet. Place it under the map, then what is around it shows here.'}</p></div>`}
           <div class="toolbar"><button type="button" class="btn ghost" id="pnFar">${far === 1000 ? 'Widen to 2 km' : 'Back to 1 km'}</button></div>`;
         $('#pnFar').onclick = () => { far = far === 1000 ? 2000 : 1000; M.redraw(true); }; };
-      const M = mount($('#pnMap'), { X, safe, all: () => [here].concat(others), dots: () => inside().map(x => x.g), line: () => '', after, near: { home: () => here, far: () => far, bar: () => '<span></span>' } });
-      after(M); H.top(); }
+      const M = mount($('#pnMap'), { X, all: () => [here].concat(others), dots: () => inside().map(x => x.g), line: () => '', after, near: { home: () => here, far: () => far, bar: () => '<span></span>' } });
+      after(); H.top(); }
 
     // ── LockedOn ── what waits for him, the file, and what was brought in
     const ISWORD = { here: 'Already here', new: 'New', check: 'To check', out: 'Left out' }, FACT = { address: 'Address', name: 'Name', email: 'Email', phone: 'Phone' };
@@ -12274,32 +12331,38 @@ window.JOURNEY_MEDIA_HINTS = {
       function wait() { $('#loWait').innerHTML = D.checks.length ? `<section class="card tight"><h2>To check <span class="small">${D.waiting}</span></h2><ul class="needs lo-list">${D.checks.map(x => { const f = x.fields || {}, asks = x.asks || [], seen = asks.some(a => ['seen', 'visit'].includes(a.ask));
         return `<li data-lo="${esc(x.id)}"><div class="what"><strong translate="no">${esc(H.tileAddr(f.address) || f.name || 'No address')}</strong><span class="small">${esc(x.reason)}</span><span class="small" translate="no">${[f.address && f.name, f.email, f.phone, x.status && `"${x.status}"`].filter(Boolean).map(esc).join(' · ')}</span><span class="small">LockedOn, ${esc(day(x.said_at))}${x.lead_id ? ' · ' + plink('leads/' + x.lead_id, 'Your lead') : ''}${f.dnc ? ' · Do not contact' : ''}</span>
           ${asks.map(a => askHTML(x, a)).join('')}<div class="chip-row">${seen ? b({ seen: true }, 'Seen, nothing to change', true) : ''}${b({ out: true }, 'Leave it out')}</div></div></li>`; }).join('')}</ul></section>` : ''; }
-      async function settle(btn, id, body) { const r = await H.leadCall(btn, 'agent_lockedon_settle', { p_id: id, p: body }); if (!r) return; toast(r.is === 'new' ? 'Brought in as a lead.' : r.is === 'out' ? 'Left out.' : r.is === 'check' ? 'Saved. One more question.' : 'Done.'); const d = await read(); if (!ok()) return; if (d) { D = d; wait(); runs(); } }
+      async function settle(btn, id, body) { const r = await H.leadCall(btn, 'agent_lockedon_settle', { p_id: id, p: body }); if (!r) return; const d = await read(); if (!ok()) return; if (d) { D = d; wait(); runs(); } toast((r.is === 'new' ? 'Brought in as a lead.' : r.is === 'out' ? 'Left out.' : r.is === 'check' ? 'Saved. One more question.' : 'Done.') + (r.why && ['new', 'here'].includes(r.is) ? ` ${r.why}.` : '')); }
       $('#loWait').addEventListener('click', e => { const li = e.target.closest('[data-lo]'), a = e.target.closest('[data-loa]'), g = e.target.closest('[data-loadgo]'); if (!li) return;
         if (a) settle(a, li.dataset.lo, JSON.parse(a.dataset.loa)); else if (g) { const v = $('[data-load]', li).value.trim(); if (!v) return atBtn(g, 'Type the address first.', 'err'); settle(g, li.dataset.lo, { address: v }); } });
 
       // the imports so far
-      function runs() { $('#loRuns').innerHTML = D.runs.length ? `<section class="card tight"><h2>Brought in</h2><ul class="needs">${D.runs.map(r => `<li><div class="what"><strong>${n_(r.rows, 'row')}</strong><span class="small">${esc(day(r.at))} · ${n_(r.made, 'new lead')}</span></div><button type="button" class="btn ghost" data-loundo="${esc(r.run)}">Undo</button></li>`).join('')}</ul><p class="small">Undo works while nothing else has been added to what an import made. A do-not-contact mark always stays.</p></section>` : ''; }
-      $('#loRuns').addEventListener('click', async e => { const u = e.target.closest('[data-loundo]'); if (!u) return; if (!confirm('Take this import back out? The leads, people and places it made go, and nothing else.')) return;
+      function runs() { $('#loRuns').innerHTML = D.runs.length ? `<section class="card tight"><h2>Brought in</h2><ul class="needs">${D.runs.map(r => `<li><div class="what"><strong>${n_(r.rows, 'row')}</strong><span class="small">${esc(day(r.at))} · ${n_(r.made, 'new lead')}</span></div><button type="button" class="btn ghost" data-loundo="${esc(r.run)}">Undo</button></li>`).join('')}</ul><p class="small">Undo works while nothing has been added to what an import made, or changed on what it filled. When a later import added to the same people or homes, undo that one first. A do-not-contact mark always stays.</p></section>` : ''; }
+      $('#loRuns').addEventListener('click', async e => { const u = e.target.closest('[data-loundo]'); if (!u) return; if (!confirm('Take this import back out? The leads, people and places it made go, and the blanks it filled, and nothing else.')) return;
         const r = await H.leadCall(u, 'agent_lockedon_undo', { p_run: u.dataset.loundo }, 'Undoing...'); if (!r) return; toast(`Undone. ${n_(r.leads, 'lead')} taken back out.`); const d = await read(); if (ok() && d) { D = d; wait(); runs(); } });
 
       // the file: its columns, its status words, then the check list
       let F = null; const box = $('#loFile');
       const pick = msg => { F = null; box.innerHTML = `<h2>Bring in a file</h2><p class="small">Add the file you exported from LockedOn, saved as a CSV. If it is an Excel file, open it, choose Save As, then CSV. Nothing is saved until you have seen the check list.</p>
         <label class="btn primary file-btn">Choose the file<input type="file" accept=".csv,text/csv,text/plain" data-nodirty id="loPick"></label>${msg ? `<p class="btn-note" data-kind="err" role="alert">${esc(msg)}</p>` : ''}`; };
-      const rowsNow = () => F.rows.map((r, i) => P.rowOf(r, F.cols, i + 1)), part = () => F.all.slice(F.at, F.at + PART);
+      const rowsNow = () => { F.cols.also = P.alsoNot(F.head, F.cols); const l = F.rows.map((r, i) => P.rowOf(r, F.cols, i + 1)); F.not = P.notHomes(l, F.cols); return l.map(r => P.useId(r, F.not)); }, part = () => F.all.slice(F.at, F.at + PART);
+      // what the page says of the file before anything is looked up: a number column that is not a home's, and the do-not-contact marks in it
+      const notIdHTML = () => F.not ? `<p class="small lo-not" id="loNot">One number under "<span translate="no">${esc(F.head[F.cols.id])}</span>" is beside more than one address, so it isn't a home's number. ${F.not.as ? 'It is read as the person\'s number.' : 'It isn\'t used.'} Homes are matched by their address.</p>` : '';
+      const marksHTML = () => { const n = F.all.filter(r => r.dnc).length; return `<p class="small lo-marks" id="loMarks">${F.cols.dnc == null ? 'No column says who not to contact. If your file has one, choose it under Columns.' : n ? `<strong>${n_(n, 'do-not-contact mark')} in this file.</strong> Anything written there counts, except a plain no.` : 'No do-not-contact marks in this file.'}</p>`; };
       function setup() { const all = F.all = rowsNow().filter(r => r.address || r.name || r.email || r.phone || r.status), before = Object.assign({}, D.words, F.chose); F.words = P.words(all, before);
         const eg = i => { const r = F.rows.find(x => x[i]); return r ? String(r[i]).slice(0, 40) : ''; }, able = 'address' in F.cols || 'street' in F.cols;
         box.innerHTML = `<h2>${esc(F.name)} <span class="small">${n_(F.all.length, 'row')}</span></h2><details class="lo-cols"${able && 'status' in F.cols ? '' : ' open'}><summary>Columns <span class="small">Check each is the right one</span></summary>
-          <div class="lo-fields">${P.FIELDS.map(([k, t]) => `<label class="f">${esc(t)}<select data-nodirty data-loc="${k}"><option value="">Not in the file</option>${F.head.map((h, i) => `<option value="${i}"${F.cols[k] === i ? ' selected' : ''}>${esc(h || 'Column ' + (i + 1))}</option>`).join('')}</select><span class="small" translate="no">${k in F.cols ? esc(eg(F.cols[k])) : ''}</span></label>`).join('')}</div></details>
+          <div class="lo-fields">${P.FIELDS.map(([k, t]) => `<label class="f">${esc(t)}<select data-nodirty data-loc="${k}"><option value="">Not in the file</option>${F.head.map((h, i) => `<option value="${i}"${F.cols[k] === i ? ' selected' : ''}>${esc(h || 'Column ' + (i + 1))}</option>`).join('')}</select><span class="small" translate="no">${k in F.cols ? esc(eg(F.cols[k])) : ''}</span>${k === 'dnc' && F.cols.also.length ? `<span class="small">Also read for this: <span translate="no">${esc(F.cols.also.map(i => F.head[i]).join(', '))}</span></span>` : ''}</label>`).join('')}</div></details>${notIdHTML()}${marksHTML()}
           <h3>What each status means</h3><p class="small">These are the words in your file. Choose what each one is here. Any you leave are put to you one by one.</p>
           <ul class="needs lo-words">${F.words.map((w, i) => `<li><div class="what"><strong translate="no">${esc(w.word || 'No status')}</strong><span class="small">${n_(w.n, 'row')}</span></div>${w.stage === 'never' ? '<span class="small">Always left out</span>' : `<select data-nodirty data-low="${i}" aria-label="What ${esc(w.word || 'no status')} means"><option value="">Ask me</option>${P.KINDS.concat([['out', 'Leave out']]).map(([k, t]) => `<option value="${k}"${w.stage === k ? ' selected' : ''}>${t}</option>`).join('')}</select>`}</li>`).join('')}</ul>
           ${able ? '' : '<p class="small lo-need">Choose which column has the address.</p>'}<div class="toolbar"><button type="button" class="btn primary" id="loCheck"${able && F.all.length ? '' : ' disabled'}>Show the check list</button><button type="button" class="btn link" data-loother>Choose another file</button></div>`; }
       const body = () => ({ rows: part(), words: Object.fromEntries(F.words.filter(w => w.stage && w.stage !== 'never').map(w => [w.key, w.stage])), said_at: F.said });
+      // the marks in these rows, and what becomes of each
+      const markSay = { carried: 'carried onto the person here', waits: 'waiting with their row in To check', asks: 'waiting in To check, to say who it is', kept: 'not in the portal, kept for if they are ever brought in', none: 'not in the portal, with no LockedOn number to keep it by' };
+      const markLine = R => { const m = R.marks; if (!m) return ''; const p = Object.keys(markSay).filter(k => m[k]).map(k => `${m[k]} ${markSay[k]}`); return `<p class="small lo-marks" id="loMarks">${m.found ? `<strong>${n_(m.found, 'do-not-contact mark')} found.</strong> ${p.join('; ')}.` : 'No do-not-contact marks found.'}</p>`; };
       function check(R) { F.R = R; const by = new Map(part().map(r => [r.n, r])), parts = Math.ceil(F.all.length / PART), now = F.at / PART + 1, more = F.at + PART < F.all.length;
-        box.innerHTML = `<h2>Check list${parts > 1 ? ` <span class="small">Part ${now} of ${parts}, ${PART} rows at a time</span>` : ''}</h2><p class="small">Nothing is saved yet.</p>
+        box.innerHTML = `<h2>Check list${parts > 1 ? ` <span class="small">Part ${now} of ${parts}, ${PART} rows at a time</span>` : ''}</h2><p class="small">Nothing is saved yet.</p>${markLine(R)}
           ${['new', 'check', 'here', 'out'].map(k => { const l = R.rows.filter(r => r.is === k), say = { new: 'become leads', check: 'one by one, after', here: 'only blanks are filled', out: 'no lead is made' }[k];
-            return `<details class="lo-grp" data-log="${k}"${k === 'new' && l.length && l.length <= 12 ? ' open' : ''}><summary>${ISWORD[k]} <strong>${R.counts[k]}</strong> <span class="small">${say}</span></summary>${l.length ? `<ul class="needs">${l.map(r => { const x = by.get(r.n) || {}; return `<li><div class="what"><strong translate="no">${esc(H.tileAddr(x.address) || x.name || 'Row ' + r.n)}</strong><span class="small" translate="no">${esc([x.address && x.name, x.status && `"${x.status}"`].filter(Boolean).join(' · '))}</span>${r.why ? `<span class="small">${esc(r.why)}</span>` : ''}</div></li>`; }).join('')}</ul>` : ''}</details>`; }).join('')}
+            return `<details class="lo-grp" data-log="${k}"${k === 'new' && l.length && l.length <= 12 ? ' open' : ''}><summary>${ISWORD[k]} <strong>${R.counts[k]}</strong> <span class="small">${say}</span></summary>${l.length ? `<ul class="needs">${l.map(r => { const x = by.get(r.n) || {}; return `<li><div class="what"><strong translate="no">${esc(H.tileAddr(x.address) || x.name || 'Row ' + r.n)}</strong><span class="small" translate="no">${esc([x.address && x.name, x.status && `"${x.status}"`].filter(Boolean).join(' · '))}</span>${r.why ? `<span class="small">${esc(r.why)}</span>` : ''}${x.dnc ? `<span class="small lo-dnc">Do not contact${r.dnc ? ': ' + markSay[r.dnc] : ''}</span>` : ''}</div></li>`; }).join('')}</ul>` : ''}</details>`; }).join('')}
           <div class="toolbar"><button type="button" class="btn primary" id="loIn"${R.counts.new + R.counts.check + R.counts.here + R.counts.out ? '' : ' disabled'}>Bring them in</button><button type="button" class="btn link" data-loback>Change the columns or words</button></div>`;
         box.dataset.more = more ? '1' : ''; box.scrollIntoView({ block: 'start' }); }
       async function look(btn) { const R = await H.leadCall(btn, 'agent_lockedon_check', { p: body() }, 'Looking at each row...'); if (R && ok() && F) check(R); }
@@ -12307,8 +12370,9 @@ window.JOURNEY_MEDIA_HINTS = {
       box.addEventListener('change', async e => { const i = e.target;
         if (i.id === 'loPick') { const f = i.files[0]; if (!f) return; if (f.size > 8e6) return pick('That file is too big to be a list of properties.');
           const raw = new Uint8Array(await f.arrayBuffer()); if (!ok()) return; if ((raw[0] === 0x50 && raw[1] === 0x4B) || (raw[0] === 0xD0 && raw[1] === 0xCF)) return pick('That is an Excel file. Open it, choose Save As, then CSV, and add that one.');
+          if (P.wide(raw)) return pick('That file is saved as Unicode text (UTF-16), which this can\'t read. Open it in Excel, choose Save As, then CSV UTF-8, and add that one.');
           let t; try { t = new TextDecoder('utf-8', { fatal: true }).decode(raw); } catch (_) { t = new TextDecoder('windows-1252').decode(raw); }
-          const c = P.csv(t); if (c.head.length < 2 || !c.rows.length) return pick('That file has no rows this can read. It needs a line of headings, then a line for each property.');
+          const c = P.csv(t); if (c.open) return pick(`That file is broken: a quotation mark on line ${c.open} is never closed, so its rows can't be told apart. Export it from LockedOn again, or mend that line, and add it again. Nothing was read from it.`); if (c.head.length < 2 || !c.rows.length) return pick('That file has no rows this can read. It needs a line of headings, then a line for each property.');
           F = { name: f.name, head: c.head, rows: c.rows, cols: P.columns(c.head), chose: {}, at: 0, said: new Date(Math.min(f.lastModified || Date.now(), Date.now())).toISOString() }; return setup(); }
         if (i.dataset.loc) { if (i.value === '') delete F.cols[i.dataset.loc]; else F.cols[i.dataset.loc] = +i.value; const k = i.dataset.loc; setup(); $('.lo-cols', box).open = true; const s = $(`[data-loc="${k}"]`, box); if (s) s.focus({ preventScroll: true }); }
         if (i.dataset.low) { const w = F.words[+i.dataset.low]; w.stage = i.value; F.chose[w.key] = i.value; } });
@@ -12325,7 +12389,7 @@ window.JOURNEY_MEDIA_HINTS = {
     async function needs() { try { const { data, error } = await sb.from('lockedon_records').select('id').eq('state', 'check').limit(201); const n = !error && Array.isArray(data) ? data.length : 0;
       return n ? [{ what: `LockedOn: ${n > 200 ? 'over 200' : n} to check`, where: 'LockedOn', sub: 'LockedOn said something the portal can\'t match for certain.', hot: false, go: () => H.portalNav('leads/lockedon') }] : []; } catch (_) { return []; } }
 
-    return { load, join, groups, whose, itsLead, tag, dot, viewsHTML, veil, suburbsHTML, mount, stop, nearBtn, viewNear, viewLockedOn, needs };
+    return { load, join, groups, whose, itsLead, tag, dot, viewsHTML, veil, safeOn, suburbs, mount, stop, nearBtn, viewNear, viewLockedOn, needs };
   };
 })();
 
@@ -24216,7 +24280,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const head = `<span class="agent-flag af-plain">Only you see this</span>
       <div class="p-head"><h1>Leads ${qm('Each tile is a person, a property or only a description, with its photo. Tap a source to see only those; tap it again to go back. A person with several goals has one tile, and "+ 1 more" counts the others. A goal shared by several people shows once, under the person to connect with first. A lead becomes a property file when you start a First visit or an appraisal from it. Sellers who come to you go straight to People.')}</h1>${plink('leads/new', '+ New', 'btn primary')}</div>
       <div data-capbox></div>`;   // 060: quick captures kept on this phone, at the top
-    PUI.stop();   // 082: a map left open is put away before the page is read again
+    PUI.stop(); PUI.safeOn();   // 082: a map left open is put away before the page is read again, and Buyer-safe is on when he comes to one
     if (OFF.on) { main().innerHTML = `<div class="view-pad" id="ldList">${head}<p class="small" id="ldListOff">Your leads need signal. They show here when it returns.</p></div>`; capPaint(); top(); return; }
     main().innerHTML = '<div class="loading">Loading...</div>';
     // 069: the sales report's follow-up beside the leads (Tim only): Lives in and looking at for each sales report lead, the sign-ups
@@ -24249,16 +24313,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div id="ldTop"></div><div id="ldSugAt">${leadSuggestHTML(all0)}</div><div id="ldOut"></div>${PX ? `<p class="small ld-lofoot" id="ldFoot">${plink('leads/lockedon', PX.waiting ? `LockedOn: ${+PX.waiting} to check` : 'LockedOn')}</p>` : ''}</div>`;
     const box = $('#ldList');
     // 082: the map and the suburbs draw into the same place as the tiles. While Buyer-safe is on, all that could name anyone (the search and
-    // its words, the filters, the sources, the captures) is taken out of the page, and comes back as it was when it is off
+    // its words, the filters, the sources, the captures) is taken out of the page in both, and comes back as it was when it is off. Going between
+    // the two keeps it as it is; coming from Tiles or List turns it on
     const topAt = $('#ldTop'), panelAt = $('#ldFp'), suggestAt = $('#ldSugAt'), veil = PUI.veil([$('#ldHd'), topAt, suggestAt, $('#ldFoot')].filter(Boolean));
-    const inMap = () => !!PX && (st.view === 'map' || st.view === 'suburbs'); let map = null, homes = [], homesOf_ = 0, focus = null;
+    const inMap = () => !!PX && (st.view === 'map' || st.view === 'suburbs'); let map = null, homes = [], goals = [], homesOf_ = 0, focus = null;
     const narrowed = () => !!L.q.trim() || TL.panelOn(st, TL.leadNone).length > 0 || !!st.src || st.tab !== 'all';
-    const mapLine = M => [st.show === 'closed' ? 'Closed leads are not on the map.' : st.tab === 'buyer' ? 'Buyers are never on the map. Suburbs counts them.' : homes.length === homesOf_ && homes.length ? `${homes.length} home${homes.length === 1 ? '' : 's'}.` : `Showing ${homes.length} of ${homesOf_} homes.`, narrowed() && M.safe ? 'Your filters still apply.' : ''].filter(Boolean).join(' ');
-    const mapOut = shown => { homes = PUI.groups(shown.flatMap(c => c.goals), PX);
-      if (st.view === 'suburbs') { if (map) { PUI.stop(); map = null; veil(false); capPaint(); } $('#ldOut').innerHTML = PUI.suburbsHTML(homes, shown.flatMap(c => c.goals)); return; }
-      if (map && map.host.isConnected) return map.redraw(true);
-      $('#ldOut').innerHTML = '<div class="pm" id="ldMap"></div>';
-      map = PUI.mount($('#ldMap'), { X: PX, focus, all: () => homes, dots: () => homes, line: mapLine, onSafe: on => { veil(on); if (!on) { capPaint(); drawTop(); } } }); focus = null; };
+    const mapLine = safe => { const onMap = st.view === 'map'; return [st.show === 'closed' ? (onMap ? 'Closed leads are not on the map.' : 'Closed leads are not counted here.') : st.tab === 'buyer' ? (onMap ? 'Buyers are never on the map. Suburbs counts them.' : 'Only buyers, by the suburbs they are looking in.') : homes.length === homesOf_ && homes.length ? `${homes.length} home${homes.length === 1 ? '' : 's'}.` : `Showing ${homes.length} of ${homesOf_} homes.`, narrowed() && safe ? 'Your filters still apply.' : ''].filter(Boolean).join(' '); };
+    const mapOut = shown => { goals = shown.flatMap(c => c.goals); homes = PUI.groups(goals, PX);
+      if (map && map.kind === st.view && map.host.isConnected) return map.redraw(true);
+      const o = { X: PX, all: () => homes, goals: () => goals, dots: () => homes, line: mapLine, onSafe: on => { veil(on); if (!on) { capPaint(); drawTop(); } } }, onMap = st.view === 'map';
+      $('#ldOut').innerHTML = `<div class="pm" id="${onMap ? 'ldMap' : 'ldSubs'}"></div>`; map = onMap ? PUI.mount($('#ldMap'), Object.assign(o, { focus })) : PUI.suburbs($('#ldSubs'), o); focus = null; };
     box.addEventListener('click', e => { const b = e.target.closest('[data-ps]'); if (!b) return; focus = { key: b.dataset.ps, name: b.querySelector('strong').textContent }; const m = $('[data-tf="view"][data-v="map"]', box); if (m) m.click(); top(); });
     // the source row, the kind chips with the Tiles or List switch, and what is on. A source's count is its tiles under the kind chosen,
     // a kind's its tiles under the source chosen; search and the filters don't move them ("2 of 9 match")
@@ -24281,7 +24345,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${tfRow('Show', tfPick(st, 'show', [['open', 'Open'], ['closed', 'Closed'], ['all', 'All']]))}${tfRow('Starts from', tfPick(st, 'start', [['', 'Any']].concat(TL.STARTS)))}${tfRow('Tipped off by', tfPick(st, 'signs', [['', 'Any sign']].concat(TL.SIGNS)))}
       ${tfRow('Still to find', tfPick(st, 'todo', TL.TODO))}${tfRow('Date added', tfPick(st, 'added', TL.ADDED))}${tfDates(st)}${tfRow('Tags', tfTags(st, all.flatMap(l => (l.tags || []).map(t => t.name))))}
       ${tfRow('Interested in', tfHome(st, homesOf(all), 'ldHome'))}${tfRow('Suburb', tfSuburb(st, subs))}${tfRow('Arrange by', tfPick(st, 'by', TL.LEAD_BY))}`; };
-    const drawOut = (shown, typed) => { if (inMap()) return mapOut(shown); if (map) { PUI.stop(); map = null; veil(false); capPaint(); }
+    const drawOut = (shown, typed) => { if (inMap()) return mapOut(shown); if (map) { PUI.stop(); PUI.safeOn(); map = null; veil(false); capPaint(); }
       const none = !all.length || (!L.q.trim() && !st.src && !st.off.length && !TL.panelOn(st, TL.leadNone).length), out = [], pics = st.view === 'tiles';
       const open = pics ? shown : shown.map(c => Object.assign({}, c, { goals: c.goals.filter(TL.isOpen) })).filter(c => c.goals.length), done = pics ? [] : shown.flatMap(c => c.goals.filter(g => !TL.isOpen(g)));
       const fill = () => { if (open.length) (pics ? tiles : rows).put($('#ldRows'), open); if (pics) tileThumbs(); else leadPicsPaint(typed && L.docs); };

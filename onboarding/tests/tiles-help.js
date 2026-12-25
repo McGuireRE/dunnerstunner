@@ -3,7 +3,8 @@
 const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const read = f => fs.readFileSync(f, 'utf8');
-const bundle = read(path.join(__dirname, '..', 'portal.js')), shell = read(path.join(ROOT, 'portal', 'index.html')), cat = read(path.join(ROOT, 'catalogue.js')), mock = read(path.join(__dirname, 'mock.js'));
+// PORTAL_BUNDLE is another built portal.js to try, to see a check fail on older code
+const bundle = read(process.env.PORTAL_BUNDLE || path.join(__dirname, '..', 'portal.js')), shell = read(path.join(ROOT, 'portal', 'index.html')), cat = read(path.join(ROOT, 'catalogue.js')), mock = read(path.join(__dirname, 'mock.js'));
 const PK = 'https://packages.dunnerstunner.co.nz', PB = PK + '/portal/', AGENT = 'agent-test@example.com';
 const nz = t => new Date(t).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
 const ago = d => new Date(Date.now() - d * 864e5).toISOString(), day = d => nz(Date.now() + d * 864e5), noon = d => day(d) + 'T00:00:00Z';   // midday or so in New Zealand
