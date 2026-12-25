@@ -186,7 +186,7 @@ const seed = () => ({
     const rmFold = await q.$eval('#pf-rm', x => ({ open: x.open, last: x === x.parentElement.lastElementChild, sum: x.querySelector('summary').innerText.replace(/\s+/g, ' ').trim() }));
     expect(!rmFold.open && rmFold.last && rmFold.sum === 'Remove this file Started by mistake?', scheme + ' the Remove fold is last, closed: ' + JSON.stringify(rmFold));
     await q.click('#pf-rm > summary'); await wait(q, 200);
-    expect(/Remove this file\?\s*These go with it:\s*1 draft appraisal\s*1 disclosures check\s*It waits in Removed for 30 days\. You can bring it all back until then\./.test(await q.textContent('#pf-rm')), scheme + ' the fold says what goes with it (096): ' + (await q.textContent('#pf-rm')).replace(/\s+/g, ' '));
+    expect(/Remove this file\?\s*These go with it:\s*1 draft appraisal\s*1 disclosures check\s*1 person named on it\s*Owner Four\s*It waits in Removed for 30 days\. You can bring it all back until then\./.test(await q.textContent('#pf-rm')), scheme + ' the fold says what goes with it (096): ' + (await q.textContent('#pf-rm')).replace(/\s+/g, ' '));
     expect(!(await side(q)), scheme + ' the property file with the fold open: no sideways scroll');
     if (scheme === 'light') { await q.$eval('#pf-rm', x => x.scrollIntoView({ block: 'center' })); await q.screenshot({ path: path.join(__dirname, 'out', 'removals_file.png') }); }
     await q.click('#pfRemove'); await wait(q, 1200);
@@ -231,7 +231,7 @@ const seed = () => ({
     // Bring back is refused while another file has the address, and says why
     await go(q, 'properties'); await q.click('#main [data-filter="removed"]'); await wait(q);
     const offRow = await q.$eval('#pOffList > .card', t => t.innerText.replace(/\s+/g, ' ').trim());
-    expect(/^7 Practice Lane, Dalmore, Dunedin Removed today\. 30 days left to bring it back\. With 1 draft appraisal, 1 disclosures check Bring it back$/.test(offRow) && /waits here for 30 days\. After that it stays hidden for good\. Nothing in it is wiped/.test(await q.textContent('#main')), scheme + ' Properties, Removed: ' + offRow);
+    expect(/^7 Practice Lane, Dalmore, Dunedin Removed today\. 30 days left to bring it back\. With 1 draft appraisal, 1 disclosures check, 1 person Bring it back$/.test(offRow) && /waits here for 30 days\. After that it stays hidden for good\. Nothing in it is wiped/.test(await q.textContent('#main')), scheme + ' Properties, Removed: ' + offRow);
     expect(!(await side(q)), scheme + ' Properties, Removed: no sideways scroll');
     if (scheme === 'light') await shot(q, 'properties_removed');
     await q.click('#pOffList [data-pback]'); await wait(q);

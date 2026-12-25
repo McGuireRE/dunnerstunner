@@ -7,7 +7,7 @@
 //   per suburb its figures, a year of sales on a chart, tiles with photos, by bedrooms, and every sale; then the optional steps.
 // Where they came in: ?from=print (the printed QR code) or any other tag (?from=newsletter), online when there is none.
 // (071, onboarding/SALES-TEXTS-PLAN.md) The form asks no mobile; each name needs 2 letters, and a name that looks like initials is
-// asked about once ("Just checking"). Their report carries "Know the moment a home sells near you" (texts of sales in their suburb),
+// asked about once ("Just checking"). Their report carries "Know what's sold near you" (texts of sales in their suburb),
 // a text's link (?s=<code>) checks the number, and "Ask Tim to call me" asks for a mobile when none is checked.
 // (078, onboarding/TEXT-SIGNUP-PLAN.md) What a text's link opens: one home with its price, or "Your texts are on", then "see more": their
 // report at once when their email is proven, else the email step. The door decides what each may see (with no proven email, never a row of
@@ -23,6 +23,8 @@
   const short = n => MK.short(n);
   const nz = (d, o) => { const x = new Date(String(d).slice(0, 10) + 'T12:00:00'); return isNaN(x) ? '' : x.toLocaleDateString('en-NZ', o); };
   const longDate = d => nz(d, { day: 'numeric', month: 'long', year: 'numeric' });
+  // (090) "14 December", and its year when it isn't this year's, as the text says it
+  const soldOn = d => nz(d, { day: 'numeric', month: 'long', year: String(d).slice(0, 4) === new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }).slice(0, 4) ? undefined : 'numeric' });
   const date = d => nz(d, { day: 'numeric', month: 'short', year: 'numeric' });
   const med = a => { const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
   const qtl = (a, q) => { const s = a.slice().sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.max(0, Math.round(q * (s.length - 1))))]; };
@@ -350,7 +352,7 @@
     if (cur && ids.length) ids.forEach(id => { const el = document.querySelector(`#tiles [data-id="${CSS.escape(id)}"]`), x = cur.R.find(r => r.id === id); if (el && x) el.closest('.tile').outerHTML = tileHtml(x); });
   }
 
-  /* ───────── (071) "Know the moment a home sells near you" ───────── */
+  /* ───────── (071) "Know what's sold near you" ───────── */
   // The card under the headline figures: not asked (their suburbs, their mobile, the button and the consent words the database keeps),
   // waiting (texted, the link in the text turns it on), on (with "Change suburbs" and "Stop texts"), stopped (the button again).
   // Shown only when the door says texts are on (the switch, and texting set up). Nothing here is ever sent without their tap.
@@ -409,7 +411,7 @@
       // (078) the emailed link can stop the texts, never turn them back on
       inner = `<p class="small" role="status" id="txOff">Texts are off. This link can't turn them back on: ${X.reach((D.look || {}).contact) || 'get in touch with ' + tim1()}.</p>`;
     } else {
-      inner = (st === 'stopped' ? `<p class="small" role="status">${T.number_stopped ? 'That number has asked us to stop texting it.' : 'Texts are off.'}</p>` : `<p>${esc(A.line)}</p>`) + ask();
+      inner = (st === 'stopped' ? `<p class="small" role="status">${T.number_stopped ? 'That number has asked us to stop texting it.' : 'Texts are off.'}</p>` : `<p>${esc(A.line)}</p><p class="small">${esc(X.note(A))}</p>`) + ask();
     }
     box.innerHTML = `<div class="card txt" id="txBox"><h3>${esc(A.heading)}</h3>${inner}</div>`;
     const go = async (body, btn) => {
@@ -580,7 +582,7 @@
     let html = '';
     if (view === 'home') {
       const h = Y.home, n = (Y.others || []).length, same = Y.others.every(x => x.suburb === h.s), show = n > 7 ? Y.others.slice(0, 6) : Y.others;
-      html = `<p class="small" style="margin:0 0 4px">Just sold in ${esc(h.s)}</p>${homeTile(h)}`
+      html = `<p class="small" style="margin:0 0 4px">Sold in ${esc(h.s)} on ${soldOn(h.d)}</p>${homeTile(h)}`
         + (n ? `<div class="card" id="others"><h2 class="h3">${n} more sold${same ? ' in ' + esc(h.s) : ''}</h2><p>${show.map(x => esc(x.address + (same || !x.suburb ? '' : ', ' + x.suburb))).join('<br>')}${n > show.length ? '<br>and ' + (n - show.length) + ' more' : ''}</p><button class="btn wide" type="button" id="seeMore">See these and more</button></div>` : card);
       document.title = h.a + ', ' + h.s + ' · McGuire Real Estate';
     } else if (view === 'own' || view === 'away') {
@@ -611,8 +613,8 @@
       } else {
         const paused = on && T.on !== true;
         html = gone + `<h1 tabindex="-1">${paused ? 'Your texts are paused' : on ? 'Your texts are on' : 'Your texts are off'}${name}</h1>
-          <p class="lede">${paused ? `Texts are paused for everyone just now. Yours${has.length ? ' for ' + esc(andList(has)) : ''} start again by themselves.` : on ? `We'll text you when a home sells in ${esc(orList(has))}. Each text opens that home, with its price.`
-            : T.number_stopped ? `Your number asked us to stop texting it. To turn your texts back on, ${X.reach((Y.look || {}).contact || {}) || 'get in touch with ' + tim1()}.` : 'We won\'t text you when a home sells.'}</p>${o.err ? `<p class="err" role="alert" style="margin:12px 0 0">${esc(o.err)}</p>` : ''}
+          <p class="lede">${paused ? `Texts are paused for everyone just now. Yours${has.length ? ' for ' + esc(andList(has)) : ''} start again by themselves.` : on ? `We'll text you when a sale in ${esc(orList(has))} is published. Each text opens that home, with its price.`
+            : T.number_stopped ? `Your number asked us to stop texting it. To turn your texts back on, ${X.reach((Y.look || {}).contact || {}) || 'get in touch with ' + tim1()}.` : 'We won\'t text you about sales.'}</p>${o.err ? `<p class="err" role="alert" style="margin:12px 0 0">${esc(o.err)}</p>` : ''}
           <div class="row">${on && !paused ? '<button class="btn ghost" type="button" id="txChange">Change suburbs</button>' : ''}${on ? '<button class="btn ghost" type="button" id="txStop">Stop texts</button>' : ''}${!on && !T.number_stopped && T.on === true && has.length && A.words ? `<button class="btn ghost" type="button" id="txStart">Turn my texts back on</button>` : ''}</div>
           ${!on && !T.number_stopped && T.on === true && has.length && A.words ? `<p class="fine">For ${esc(andList(has))}. ${esc(A.words)}</p>` : ''}${note}${card}`;
       }
