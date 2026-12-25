@@ -14,6 +14,9 @@
 //   ap_event  A vendor's own event (opened, proceeded, plan_built), asked with their own token (appraisal_event_mine): Tim is
 //             emailed once (notified_at is taken first, so a second call sends nothing). Only ever to Tim. 070: an 'opened' row is a
 //             visit (one per person per appraisal per hour); a later visit (detail.visit > 1) reads "came back to their appraisal".
+//   ap_share_mail   092: the emails about sharing, updating and withdrawing a sent appraisal (appraisal_share_mail), one person each. body.ids:
+//             up to 30. The person's own token is asked which are theirs to set going (share_mail_mine: Tim any; anyone else only one
+//             they made themselves, once). Each is claimed once (share_mail_take), which also refuses one whose share has stopped.
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type ApDeps = {
@@ -35,6 +38,10 @@ export type ApDeps = {
   docMine?: (authorization: string, snapshotId: string) => Promise<boolean>;
   claimDocOpens?: (snapshotId: string, email: string) => Promise<any | null>;
   dueDocOpens?: () => Promise<{ snapshot_id: string; actor: string }[]>;
+  // 092: the sharing emails: may this person set it going; claim one with what it says ({skip} when it shouldn't go); record how it went
+  shareMailMine?: (authorization: string, id: string) => Promise<boolean>;
+  takeShareMail?: (id: string) => Promise<any | null>;
+  finishShareMail?: (id: string, ok: boolean, error: string | null) => Promise<boolean>;
   // 052: the cron job's secret (appraisal_cron_secret, service role only); "" if it can't be read
   cronSecret?: () => Promise<string>;
 };
@@ -98,6 +105,31 @@ export function makeAppraisalNotify(d: ApDeps) {
       }
       return d.json({ ok: true, sent });
     }
+    if (body.type === "ap_share_mail") {
+      const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map((x: any) => String(x || "")))];
+      if (!ids.length || ids.length > 30 || ids.some((x: any) => !UUID_RE.test(x)) || !d.shareMailMine || !d.takeShareMail || !d.finishShareMail) return d.json({ error: "Bad request" }, 400);
+      let sent = 0, refused = 0; const failed: { id: string; error: string }[] = [];
+      for (const id of ids as string[]) {
+        if (!(await d.shareMailMine(auth, id).catch(() => false))) { refused++; continue; }
+        const m = await d.takeShareMail(id).catch(() => null);
+        if (!m) continue;   // already going, or gone
+        if (m.skip) { failed.push({ id, error: String(m.skip) }); continue; }
+        let went = false;
+        try {
+          const t = d.MAIL.appraisalShareMail(m);
+          const html = d.MAIL.toHtml(t.body, d.appUrl + "?appraisal=" + encodeURIComponent(m.chain_id), { token: d.MAIL.APPRAISAL_LINK, label: t.label });
+          await d.send("appraisal_" + m.kind, { to: m.to, bcc: m.kind === "updated" || m.kind === "withdrawn" ? d.timEmail : undefined, subject: t.subject, html }); went = true;
+        } catch (e: any) {
+          await d.finishShareMail(id, false, String(e?.message || e).slice(0, 500)).catch(() => false);
+          failed.push({ id, error: String(e?.message || e).slice(0, 200) });
+        }
+        if (went) { sent++; await d.finishShareMail(id, true, null).catch(() => false); }
+      }
+      if (refused === ids.length) return d.json({ error: "Not allowed" }, 403);
+      // the reasons only to Tim: anyone else is told it didn't go, no more
+      const tim = failed.length ? await d.isAgent(auth).catch(() => false) : false;
+      return d.json(failed.length ? { ok: false, sent, failed: tim ? failed : failed.map((f) => ({ id: f.id })) } : { ok: true, sent });
+    }
     if (body.type === "ap_event") {
       const id = Number(body.event_id);
       if (!Number.isInteger(id) || id <= 0) return d.json({ error: "Bad request" }, 400);
@@ -105,8 +137,8 @@ export function makeAppraisalNotify(d: ApDeps) {
       const e = await d.takeEvent(id);
       if (!e) return d.json({ ok: true, note: "already told" });
       const s = await d.snapshot(e.snapshot_id);
-      const who = ((s?.recipients || []).find((r: any) => String(r.email || "").toLowerCase() === String(e.actor || "").toLowerCase()) || {}).name || e.actor;
-      const n = d.MAIL.appraisalEventNotice({ kind: e.kind, who, address: s?.content?.address || "", version: s?.version, total: e.detail?.total, visit: e.detail?.visit, portalUrl: d.portalUrl + "appraisals/" + (s?.appraisal_id || e.chain_id) });
+      const who = ((s?.recipients || []).find((r: any) => String(r.email || "").toLowerCase() === String(e.actor || "").toLowerCase()) || {}).name || e.detail?.name || e.actor;
+      const n = d.MAIL.appraisalEventNotice({ kind: e.kind, who, address: s?.content?.address || "", version: s?.version, total: e.detail?.total, visit: e.detail?.visit, detail: e.detail || {}, portalUrl: d.portalUrl + "appraisals/" + (s?.appraisal_id || e.chain_id) });
       try { await d.send("appraisal_" + e.kind, { to: d.timEmail, subject: n.subject, html: d.MAIL.toHtml(n.body) }); }
       catch (_) { return d.json({ ok: false, note: "Tim wasn't emailed; it shows on his Needs you list" }); }
       return d.json({ ok: true });

@@ -57,7 +57,7 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
 (async () => {
   const b = await chromium.launch();
   const mk = async (w, scheme, reduced) => {
-    const ctx = await b.newContext({ viewport: { width: w, height: 844 }, colorScheme: scheme, reducedMotion: reduced ? 'reduce' : 'no-preference', hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(10000);
+    const ctx = await b.newContext({ viewport: { width: w, height: 844 }, colorScheme: scheme, reducedMotion: reduced ? 'reduce' : 'no-preference', hasTouch: w < 500, isMobile: w < 500, deviceScaleFactor: process.env.DC_SHOTS ? 2 : 1 }); ctx.setDefaultTimeout(10000);
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
     await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
     await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
@@ -391,6 +391,21 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   out.adOff = await p.evaluate(() => ({ hint: document.getElementById('absAdHint').textContent, note: document.getElementById('absAdNote').textContent }));
   expect(!/Call, Text and Email are all switched off|Text or Email turned on|type \{\{reach\}\}/i.test(out.adOff.hint + out.adOff.note) && /A phone number can't go in the mockup advertisement/.test(out.adOff.note), 'with the ways to reach him off the advertisement says the same: a call to action, nothing about switches: ' + JSON.stringify(out.adOff));
   await X.ctx.close();
+  // wording already held that can't go in: named at the box as soon as Sections first opens, before any save; a sent one says nothing
+  for (const scheme of ['light', 'dark']) {
+    X = await mk(390, scheme); p = X.p; const held = SEED(); const bad = { on: true, photos: [], facts: {}, ad: { title: 'To park the boat', body: 'Room for it all. Call me on 027 123 4567.', ticked: false } };
+    held.appraisal_views[0].setup.home = bad; held.appraisal_views.find(v => v.id === 'AVS').setup.home = JSON.parse(JSON.stringify(bad));
+    await signIn(p, held); await p.goto(sections()); await wait(p, 1200);
+    out['adOpen ' + scheme] = await p.evaluate(() => Array.from(document.querySelectorAll('#absAdNote p')).map(x => x.textContent));
+    expect(out['adOpen ' + scheme].join('|') === 'A phone number can\'t go in the mockup advertisement.|Change it, then save.', 'the note is up when Sections first opens: ' + JSON.stringify(out['adOpen ' + scheme]));
+    expect(!(await side(p)), 'the note on opening: no sideways scroll');
+    if (process.env.DC_SHOTS) { require('fs').mkdirSync(process.env.DC_SHOTS, { recursive: true }); await p.evaluate(() => document.getElementById('absAdBody').scrollIntoView({ block: 'center' })); await wait(p, 300); await p.screenshot({ path: path.join(process.env.DC_SHOTS, 'item4-ad-note-on-open-' + scheme + '.png') }); }
+    await p.fill('#absAdBody', 'Room for it all.'); await wait(p, 200);
+    expect((await p.textContent('#absAdNote')) === '', 'and it clears as the wording is put right');
+    await p.goto(sections('AVS')); await wait(p, 1200);
+    expect((await p.textContent('#absAdNote')) === '', 'a sent appraisal can\'t be changed, so no note');
+    await X.ctx.close();
+  }
   // small build 1 (b): the line under the buttons on a desktop, in dark mode (a picture for Tim: out/appraisal_b_way_in_1100_dark.png)
   X = await mk(1100, 'dark'); p = X.p; const seed2 = SEED(); seed2.appraisal_views[0].setup.home = { on: true, photos: [], facts: {}, ad: { title: '', body: '', ticked: false } };
   await signIn(p, seed2); await p.goto(PB + 'appraisals/AVB'); await wait(p, 1200);

@@ -20,6 +20,11 @@
 -- other work queue behind it.
 set local lock_timeout = '5s';
 
+-- 097 (the check for doubles) goes first: guard_property_document below is its body with this job's lines added
+do $first$ begin
+  if to_regprocedure('public.home_joined_to(uuid)') is null then raise exception 'STOPPED: 097 is not on yet, and it goes before 082. Nothing was changed'; end if;
+end $first$;
+
 alter table public.appraisal_media add column if not exists thumb_path text;
 alter table public.appraisal_media drop constraint if exists appraisal_media_thumb_path_check;
 alter table public.appraisal_media add constraint appraisal_media_thumb_path_check check (thumb_path is null or length(thumb_path) <= 500);
@@ -141,7 +146,9 @@ grant execute on function public.agent_appraisal_photo_add(uuid, uuid, jsonb) to
 --                                 agent_repo_archive, all or nothing.
 --   agent_appraisal_photo_order   saves a comparable's photo order and clears the old print mark, in one step. Drafts only.
 --   agent_appraisal_photos_remove takes several photos off a comparable in one step and answers with their files, for the page to remove. Drafts only.
---   guard_property_document       started from live's own body (md5 of prosrc ba368aabe8b16edf04bc3c0fe4b3575a): every refusal kept, two lines added.
+--   guard_property_document       started from 097's body (md5 of prosrc 452e050ac25cb7941a10eae164cf1562), so 097 must be on first: every refusal
+--                                 kept, three lines added. A photo moved by a join of two files for one home (097) loses its place there, so it
+--                                 follows the kept home's own order. Undo puts 097's body back, not the older one.
 --   vendor_repo_list              started from live's own body (md5 of prosrc f73da76afe3d7781ca14953581c7d65b): only the order of the photos changes.
 -- Locks, always in this order: the home's row (for no key update, so nothing that only points at it waits), its unsent appraisals, its photos, each by
 -- id. agent_appraisal_send holds its appraisal first and never waits for a home or a photo, so an order saved while one is being sent either goes in
@@ -161,6 +168,9 @@ begin
   if tg_op = 'DELETE' then
     raise exception 'Items on a property file are kept. Remove one with Remove, which archives it';
   end if;
+  if tg_op = 'INSERT' and new.property_id is not null and public.home_joined_to(new.property_id) is not null then   -- 097: a photo still on its way to a file that was joined
+    raise exception 'This property file was joined to %. Add it there', coalesce((select nullif(btrim(p.address), '') from public.properties p where p.id = public.home_joined_to(new.property_id)), 'another one');   -- 097
+  end if;   -- 097
   new.folder := (select k.folder from public.repo_kinds k where k.kind = new.kind);
   if (new.property_id is null) = (new.contact_id is null) then raise exception 'A file sits on one property or with one person'; end if;   -- 063
   if new.contact_id is not null then   -- 063: a person's file (a buyer's photos, screenshots and documents)
@@ -172,14 +182,15 @@ begin
     if tg_op = 'INSERT' and (new.path !~ ('^people/' || new.contact_id::text || '/(photos|docs)/[A-Za-z0-9._-]+$') or new.path ~ '/\.\.?$') then raise exception 'A file must sit in its own person''s folder'; end if;   -- 063
     if new.thumb_path is not null and (new.thumb_path !~ ('^people/' || split_part(new.path, '/', 2) || '/(photos|docs)/[A-Za-z0-9._-]+$') or new.thumb_path ~ '/\.\.?$') then raise exception 'A preview must sit beside its file'; end if;   -- 063
   else   -- 063
-  if new.bucket = 'property-files' and new.path not like 'properties/' || new.property_id::text || '/%' then
+  if tg_op = 'INSERT' and new.bucket = 'property-files' and new.path not like 'properties/' || new.property_id::text || '/%' then   -- 097: as it is filed; the path itself never changes (below), and a joined file's stays in the folder it was filed in
     raise exception 'A file must sit in its own property''s folder';
   end if;
-  if new.thumb_path is not null and new.thumb_path not like 'properties/' || new.property_id::text || '/%' then
+  if new.thumb_path is not null and new.thumb_path not like 'properties/' || (case when tg_op = 'UPDATE' and old.bucket = 'property-files' and old.path like 'properties/%/%' then split_part(old.path, '/', 2) else new.property_id::text end) || '/%' then   -- 097: beside its file
     raise exception 'A preview must sit in its own property''s folder';
   end if;
   end if;   -- 063
-  if new.position is distinct from (case when tg_op = 'UPDATE' then old.position end) and (new.contact_id is not null or new.kind is distinct from 'Photo' or coalesce(current_setting('app.photo_order', true), '') <> 'on') then raise exception 'A home''s photos are put in order together'; end if;   -- 082: only agent_photo_order_save
+  if tg_op = 'UPDATE' and new.property_id is distinct from old.property_id and coalesce(current_setting('app.home_join', true), '') = 'on' then new.position := null;   -- 082 with 097: a photo a join moves goes after the kept home's own order, never in among it
+  elsif new.position is distinct from (case when tg_op = 'UPDATE' then old.position end) and (new.contact_id is not null or new.kind is distinct from 'Photo' or coalesce(current_setting('app.photo_order', true), '') <> 'on') then raise exception 'A home''s photos are put in order together'; end if;   -- 082: only agent_photo_order_save
   if tg_op = 'INSERT' then
     if new.shared_at is not null or new.archived_at is not null then raise exception 'Share or remove an item after it is filed'; end if;
     new.shared_by := null; new.archived_by := null; new.updated_at := now();
@@ -189,8 +200,9 @@ begin
   if old.source = 'generated' and (to_jsonb(new) - 'updated_at' - 'folder') is distinct from (to_jsonb(old) - 'updated_at' - 'folder') then
     raise exception 'A signed document is kept exactly as it was filed';
   end if;
-  if new.id <> old.id or new.property_id <> old.property_id or new.path <> old.path or new.bucket <> old.bucket or new.source <> old.source
-     or new.property_id is distinct from old.property_id   -- 063 (the line above misses an empty property: a file never moves between a property and a person either)
+  if new.id <> old.id or new.path <> old.path or new.bucket <> old.bucket or new.source <> old.source
+     or (new.property_id is distinct from old.property_id   -- 063 (a file never moves between a property and a person either)
+         and not (old.property_id is not null and new.property_id is not null and coalesce(current_setting('app.home_join', true), '') = 'on'))   -- 097: only a join of two files for one home moves it; a signed one never (above)
      or (new.contact_id is distinct from old.contact_id and not (old.contact_id is not null and new.contact_id is not null and coalesce(current_setting('app.person_join', true), '') = 'on'))   -- 063: only "Same person" moves a person's files
      or new.created_at <> old.created_at or new.created_by is distinct from old.created_by
      or new.client_key is distinct from old.client_key or new.inspection_id is distinct from old.inspection_id
