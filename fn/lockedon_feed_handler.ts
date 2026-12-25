@@ -25,7 +25,8 @@
 //     name            the first vendor's name (names/display-name); one person only
 //     email, phone    that person's
 //     do_not_contact  what LockedOn holds for that person (donotcontact), just as it is. Empty, no, false and 0 are no; anything else is a
-//                     mark. A mark is carried onto the person here and never lifted by a later message: Tim lifts one himself, in the portal.
+//                     mark. A mark is carried onto the person here and never lifted by a later message: Tim lifts one himself, in the portal,
+//                     and LockedOn's next message about them, marked or not, puts it back, which is meant (the safe side).
 //     client_id       that person's own LockedOn id, when there is one
 //     appraisal_on, listed_on    the appraisal's day and the listing's start day, as 2026-12-25
 //   client (New Client)
@@ -39,7 +40,7 @@
 //   out) or dropped (a visit by someone the portal is not certain of). What is kept: a home's id, status and dates; a name, email and number
 //   only on a person made or filled here, or on a row waiting in To check until Tim answers it. Nothing is kept of a dropped visit or of a
 //   client who is not in the portal, except a do-not-contact mark: that waits in To check when the portal can't be sure whose it is, and is
-//   otherwise kept as only a mark against that person's LockedOn id.
+//   otherwise kept as only a mark, against that person's LockedOn id and a code of their email and number that nobody can read back.
 //   Until the secret is known to be right every answer is 401, whatever else is wrong, and the message is not read; that is also the answer
 //   when the database can't be reached to ask. After that, 405: not a POST. 413: more than 8,000 bytes, and it stops reading there. 400: a
 //   field is missing, wrong or not on the list, and which. 500: not saved; it can be sent again, and a repeat is harmless.

@@ -159,9 +159,20 @@ function tests for `lockedon-feed` and the point-only mode; a rollback test, rac
 - Known streets and suburbs: those in the address the finder matched, the suburbs in his Sales library and suburb lists, and streets with a
   sale in the library. Anything else says "Street not certain" or "Suburb not known" while Buyer-safe is on.
 - Do not contact: anything in such a column but a plain no is a mark, and every column about it is read. The page counts them and says what
-  became of each. A mark is carried first, to someone certain; someone unsure waits in To check.
-- A number column that has one number beside two addresses is read as the person's number, or not used; never as the home's.
-- An import is undone by itself, newest first when a later one added to the same people or homes. It stays when he has changed what it filled.
+  became of each. A mark is carried first, to someone certain; someone unsure waits in To check, where he can tick more than one person (a
+  couple), and someone he has archived. A mark for nobody here is held by their LockedOn number, email and phone number, the last two as codes,
+  and is on them the day LockedOn sends them again. It outlives every Undo.
+- If he lifts a mark himself, LockedOn's next message about that person puts it back: the safe side, and meant.
+- Whose number a column holds is read from its heading: one that says property is never a person's. For a plain "ID" the columns step asks
+  "is this the person's number, or the property's?", starting at "Don't use it". Two spellings of one address are one home, by the same key as the database.
+- An import is undone by itself, newest first: an older one waits while a later one still has the same home, person or row in it. It stays when
+  something has been added to it, when he has changed what it filled, when it answered a question waiting in To check, or when a
+  do-not-contact mark it brought came with only a name. Every import that can come out is listed, the newest five first. An import's own
+  record holds no name, email, number or address.
+- With Buyer-safe on, only the map's own messages may show over the page. Any other message, a photo and the questions close when it turns on,
+  and each leaves nothing behind in the page when it closes.
+- Rough timing under Buyer-safe: a month or season that is also a name (April, June, Summer) only counts after "in", "by", "early", "late",
+  "maybe" and the like, or with a year. "April wants to wait" says nothing.
 - A file saved as UTF-16, or with a quotation mark never closed, is refused with the reason.
 - The feed answers 401 to everything until its secret is known good, the database being out of reach included, and stops reading at 8,000 bytes.
 - Without 082 the Leads page is exactly part A1's, and What's nearby shows nowhere.

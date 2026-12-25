@@ -1906,27 +1906,42 @@ Tim's go-ahead to build 25 December 2026, 9:56am. Needs 081. Replaces no existin
 - `lockedon_records`: one row per LockedOn id and `kind` (property, client, inspection): `fields` (the few used; a name, email, number or
   address is here only while `state` is check), LockedOn's own `status` word, `stage` (Tim's choice for that word: lead, appr, list, out),
   `said_at`, `state` (new is not used yet; matched, added, check, out), `asks` (what Tim must answer), the home, lead and person,
-  `run_id` (the import that first made the row; null once Tim has settled it). A file with no id column uses `key:<map_key>`, which gives way to LockedOn's id when one comes.
-- `lockedon_runs`: one row per import that changed anything: `at`, `rows`, `leads`, `made` (what each row made or filled, each email or number
-  as it was left, and LockedOn's row as it was before), `undone_at`. A name, email or
-  number is in it only where the import filled one, until it is undone.
+  `run_id` (the import that first made the row; null once Tim has settled it). A file with no id column uses `key:<code>`, a
+  code of the home's key, which gives way to LockedOn's id when one comes. No id holds an address. `digest` tells a repeat from news: it holds
+  the person's details, as a code, only for someone in the portal or a row that waits; someone not in the portal leaves none. A row whose home
+  and lead are both gone is read afresh.
+- `lockedon_code(text)`: a code for what has to be known again and never read: HMAC with `app_secrets.lockedon_codes`, made by this migration.
+  Never change that key: the marks held by an email or number could not be found again. A copy of the database moved without it has the same loss.
+- `lockedon_runs`: one row per import that changed anything: `n` (the order they came in), `at`, `rows`, `leads`, `made` (what each row made
+  or filled, and LockedOn's row as it was before), `undone_at`. It never holds a name, email, number or address: what a blank was filled with
+  is kept as a code, and a row that waited says only that.
 - A LockedOn property id is trusted only with no address, with that home's own address, or with one Tim has said is that home. The same id
   with another address waits in To check with the property question, and the home it was on is left as it was.
 - `lockedon_property_put` is the one place a property row is worked out and done. `agent_lockedon_check` runs the import and undoes it, so
   the check list is what will happen; `agent_lockedon_import` refuses unless its `mark` still matches; 250 rows at a time.
-  `agent_lockedon_undo(run)` takes out one run by itself. It refuses when anything has been added to what the run made (`lockedon_touched`
-  reads every table that points at it from the catalogue), when a later import has (that one is undone first), and when an email or number
-  it filled is not as it left it (value, label, main, opted out, found or given). `agent_lockedon_settle(id, answers)` answers a waiting row. `agent_lockedon()` lists them.
+  `agent_lockedon_undo(run)` takes out one run by itself. It refuses, in plain words: when a later run still standing names the same row, home,
+  lead or person (that one goes first); when anything has been added to what the run made (`lockedon_touched` reads every table that points at
+  it from the catalogue); when an email or number it filled is not as it left it (value, label, main, opted out, found or given); when it
+  answered a question that was waiting in To check, whose words are gone; and when a mark it brought has only a name to be held by. A row that
+  waited before still waits. `agent_lockedon_settle(id, answers)` answers a waiting row; on a marked one `{mark: [person ids]}` puts the mark on
+  each, archived people too. `agent_lockedon()` lists what waits, with everyone who holds the row's email or number and either person of a
+  couple to pick from (`lockedon_who`; `likely` when the name fits; archived people only for a mark), and every run that can be undone.
 - LockedOn fills blanks only. `lockedon_never(status)`: sold, settled, live, for sale, on the market, under offer or contract, conditional
   or unconditional never makes a lead. A new prospect is a seller lead on a profile-only place, "LockedOn" in its note, `lockedon_added_at`
   set; never a property file. `lockedon_person_is` decides the person: the LockedOn number, else the one holder of the email or number with
   a name that fits; anything less is check. Details it adds are marked found, in LockedOn, so nothing is sent on the strength of them.
-- Do not contact: `lockedon_no_contact` sets `crm_contacts.status` do_not_contact, `marketing_consent` opted_out and every method opted out.
-  Nothing from LockedOn, and no Undo of an import, lifts it. A mark is anything but a blank, a dash, no, n, false, f or 0 (`lockedon_marked`).
-  It is carried first, before any choice or early answer (`lockedon_mark`), to someone certain. Someone unsure waits in To check as a
-  `client` row of their own (id `mark:<code>` when LockedOn gave none). Someone not in the portal leaves only the flag against their LockedOn
-  id, read by `lockedon_person_fill` and `lockedon_person_make`; with no LockedOn id there is nothing to keep it by. The answer's `marks`
-  counts found, carried, waits, asks, kept and none.
+- Do not contact, one rule: a mark is always in at least one of three places, and no message and no Undo takes it out of the last of them.
+  On a person (`lockedon_no_contact`: `crm_contacts.status` do_not_contact, `marketing_consent` opted_out, every method opted out; an archived
+  person too, who is still marked when brought back). Waiting in To check, when there is someone here to ask about. Or held
+  (`lockedon_mark_hold`) as a `client` row with only the flag, by each thing it came with: the LockedOn id, `email:<code>`, `phone:<code>`.
+  `lockedon_mark` looks for the person first, before any choice or early answer, and counts one Tim has already matched to that LockedOn id,
+  however old the message; `lockedon_mark_put` finds the mark its place; `lockedon_mark_move` does the same for a waiting row before it goes.
+  `lockedon_flagged(row)` reads the held ones, and `lockedon_person_fill` and `lockedon_person_make` mark from it. A mark that came with a name
+  alone can only be on a person or waiting. A mark is anything but a blank, a dash, no, n, false, f or 0 (`lockedon_marked`). The answer's
+  `marks` counts found, carried, waits, asks, kept and none.
+  If Tim lifts a mark himself, LockedOn's next message about that person puts it back. That is meant: it is the safe side. There is no
+  button to lift one for good: the flag held against their LockedOn id would have to come off too.
+  A mark held by a number or email counts for anyone LockedOn later sends with that number or email, so a shared landline can mark two people.
 - Someone new is never given an email or number someone else has, an archived person included; `why` says whose it is.
 - `lockedon_feed(secret, message)`: the service role only (edge function lockedon-feed). The secret is `app_secrets.lockedon_feed`, made by
   this migration. The message's fields are listed in `fn/lockedon_feed_handler.ts`.

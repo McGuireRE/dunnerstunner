@@ -699,7 +699,7 @@ create function public.lockedon_method_left(m public.crm_contact_methods) return
   select jsonb_build_object('id', m.id, 'as', public.lockedon_code(jsonb_build_array(m.contact_id, m.value, m.label, m.is_primary, m.opted_out_at, m.got)::text))
 $$;
 -- marks in the answer: how many do-not-contact marks the rows had, and what became of them (carried, waits in its row, asks in a row of its
--- own, kept against a LockedOn id, or none: nobody here, and no id)
+-- own, kept: held by their LockedOn number, email or phone number, or none: nobody here, and only a name)
 -- p: {rows: [{n, id, status, address, name, email, phone, dnc, client_id, appraisal_on, listed_on}], words: {status in lower case: lead | appr | list | out}, said_at}
 create function public.lockedon_run(p jsonb, p_run uuid) returns jsonb language plpgsql security definer set search_path = public as $$
 declare rows_ jsonb := p->'rows'; w jsonb := coalesce(p->'words', '{}'::jsonb); x jsonb; r jsonb; hs jsonb; res jsonb := '[]'::jsonb; cn jsonb := '{"here":0,"new":0,"check":0,"out":0}'; mk jsonb := '{"found":0,"carried":0,"waits":0,"asks":0,"kept":0,"none":0}'; es jsonb := '[]'::jsonb; said timestamptz; one text; s text;
