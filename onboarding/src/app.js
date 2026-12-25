@@ -11802,7 +11802,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         let props = []; try { props = JSON.parse(localStorage.getItem('fvProps') || '[]'); } catch (_) { }
         const norm = s => String(s || '').toLowerCase().replace(/[,.]/g, ' ').replace(/\s+/g, ' ').trim(), same = props.find(p => norm(p.address) === norm(a));
         if (same) v.pid = same.id; else if (!v.pid) v.pid = fvUid();
-        fvPut(v).then(() => { $('h1', main()).textContent = a; fvSaveNote(v, as, 'Address saved. '); });
+        const box = TYPED.box('fvAddrEdit');
+        fvPut(v).then(() => { if (!FVS.noStore) TYPED.kept(box); $('h1', main()).textContent = a; fvSaveNote(v, as, 'Address saved. '); });
       });
     }
     if (sec === 'who') {
