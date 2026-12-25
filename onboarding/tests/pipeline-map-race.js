@@ -21,6 +21,8 @@
 //             the one that goes, and two goals against a message about one: never a deadlock, the one kept is marked, and LockedOn's row is about the
 //             one kept. A mark taken off against LockedOn saying it again: it stands or it is off, whole either way. Then, across real transactions, an
 //             import whose home has been joined to another is refused its Undo, and nothing is changed by the try.
+//   hidden    (not a race) what he did himself between two imports still holds the first one, though the second and its Undo have written on the same
+//             lead since: his words on it, and a lead of his own at that home.
 // Makes a scratch database from a stand-in (SR_TEMPLATE, default lc_tpl: tests/leads-cards-build.sh makes it), puts on 081 and 101 (081 only when it
 // is not there yet), then invented rows.
 // SR_PREFIX names the scratch database (default race_). SR_101 is another copy of the migration to try, to see a check fail on older code.
@@ -144,6 +146,11 @@ const feed = (o) => `select public.lockedon_feed((select value from public.app_s
       r = await race(flip ? K(2, true) : L, flip ? L : K(2, true)); fine(r, 'taken off against a message'); const s = await one(`select c.status || ' ' || c.marketing_consent || ' ' || (select count(*) from public.crm_contact_methods m where m.contact_id = c.id and m.opted_out_at is null) from public.crm_contacts c where c.id = '${c}'`); ok(s === (flip ? 'active unknown 1' : 'do_not_contact opted_out 0'), 'taken off against a message: ' + s); out['lift' + (flip ? 2 : '')] = s; }
     { const R = await bring([row(1, 'RD9220', 9220, { name: 'Xia Rbracehome', email: 'rb-race-xia@example.com' })]); await wait(20); const h2 = await one(`select id from public.properties where address = '9220 Rbrace Street, Rbvale'`); const h1 = await as(`select x.property_id from public.lead_property_for('9220 Rbrace Street') x;`); await as(await double('home', h1, h2)); await wait(20);
       const s0 = await one(snap), u = await psql(tx(undo(R))); out.doublesUndo = (u.e.match(/ERROR: +([^\n]*)/) || [])[1]; ok(u.c && /since, so this import stays$/.test(out.doublesUndo) && await one(snap) === s0, 'a joined home holds its import: ' + u.e.slice(0, 200)); }
+    // hidden: what he did himself between two imports still holds the first, though the second, and its Undo, have written on the same lead since
+    for (const [k, no, his] of [['his words on the lead', 9230, l => `select public.agent_lead_save('${l}', '{"notes":"Rb told me she will wait"}');`], ['a lead of his at the same home', 9232, () => `select public.agent_lead_create('{"kind":"seller","address":"9232 Rbrace Street, Rbvale"}');`]]) {
+      const A1 = await bring([row(1, 'RH' + no, no)]); await wait(20); const l = await one(`select lead_id from public.lockedon_records where lockedon_id = 'RH${no}'`); await as(his(l)); await wait(20); const s0 = await one(snap);
+      const B1 = await bring([row(1, 'RH' + (no + 1), no, { name: 'Yao Rbracehidden' + no, email: `rb-race-yao${no}@example.com` })]); await wait(20); await as(undo(B1)); await wait(20); ok(await one(snap) === s0, `hidden, ${k}: the second import undone left something`);
+      const u = await psql(tx(undo(A1))); out['hidden' + no] = (u.e.match(/ERROR: +([^\n]*)/) || [])[1] || 'UNDONE'; ok(u.c && /^Something has been added .*so this import stays$/.test(out['hidden' + no]) && await one(snap) === s0, `hidden, ${k}: ${out['hidden' + no]}`); }
   } catch (e) { errs.push(String(e.message || e)); } finally { execFileSync(D0, [...DA, DB], { cwd: '/tmp' }); }
   console.log(JSON.stringify({ out, errs }, null, 1)); process.exit(errs.length ? 1 : 0);
 })();

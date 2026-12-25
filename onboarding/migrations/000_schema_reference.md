@@ -2069,9 +2069,10 @@ Tests: tests/area-reports-rollback.js/.sql (the live practice run reads tests/ar
 086), tests/area-reports-race.js, tests/area-reports.test.js, area-report-page.test.js, area-report-fn.test.js.
 
 ## 101_pipeline_map.sql (the pipeline on a map, suburbs, What's nearby and LockedOn, part A2, 25 December 2026; written and tested on the local stand-in only, NOT applied)
-Tim's go-ahead to build 25 December 2026, 9:56am. Goes on after 083 and then 081. Replaces two of 081's functions
-(`person_join_carry`, `person_join_take`: 081's text and the lines marked `-- 101`; it stops by itself when either is not as 081 left it); adds
-one trigger to `council_lookups`. Any later migration that replaces either must start from 101's text.
+Tim's go-ahead to build 25 December 2026, 9:56am. Goes on after 097 and then 081. Replaces eight functions, each its own
+text with only the lines marked `-- 101` added: `person_join_carry`, `person_join_take` (081), `person_carry_no` (083), `double_known`,
+`double_take`, `agent_home_double_join`, `agent_goal_double_join` (097) and `agent_lead_people_for` (061). It stops by itself, with nothing
+changed, when any is not as the migration before left it. Adds one trigger to `council_lookups`. A later migration that replaces any of them must start from 101's text.
 - `map_key(address)`: one home's key, from the portal's own address matching. The same words as `sales_prop_key` with a space for the bar,
   and an address written without a comma has one too. Null with no number or no street. `map_key_street`: the number and street alone.
 - `map_points`: one row per address (`addr_key`): `lon`, `lat` (wkid 4326), `came_from` (lookup, finder, hand), `matched`, `state` (found,
@@ -2090,12 +2091,14 @@ one trigger to `council_lookups`. Any later migration that replaces either must 
 - `lockedon_code(text)`: a code for what has to be known again and never read: HMAC with `app_secrets.lockedon_codes`, made by this migration.
   Never change that key: the marks held by an email or number could not be found again. A copy of the database moved without it has the same loss.
 - `lockedon_runs`: one row per import that changed anything: `n` (the order they came in), `at`, `rows`, `leads`, `made` (what each row made
-  or filled, and LockedOn's row as it was before), `undone_at`. It never holds a name, email, number or address: what a blank was filled with
+  or filled, and LockedOn's row as it was before), `undone_at`. `his`: the leads, people and homes of earlier imports that Tim had changed
+  before this one, or its Undo, wrote on them (`lockedon_his`), so what he did still holds the earlier import. It never holds a name, email, number or address: what a blank was filled with
   is kept as a code, and a row that waited says only that.
 - A LockedOn property id is trusted only with no address, with that home's own address, or with one Tim has said is that home. The same id
   with another address waits in To check with the property question, and the home it was on is left as it was.
 - `lockedon_property_put` is the one place a property row is worked out and done. `agent_lockedon_check` runs the import and undoes it, so
-  the check list is what will happen; `agent_lockedon_import` refuses unless its `mark` still matches; 250 rows at a time.
+  the check list is what will happen; `agent_lockedon_import` refuses unless its `mark` still matches; 100 rows at a time
+  (a call has 8 seconds; tests/pipeline-map-speed.js keeps each under 4 with 1,500 people, 1,000 homes and 200 questions waiting).
   `agent_lockedon_undo(run)` takes out one run by itself. It refuses, in plain words: when a later run still standing names the same row, home,
   lead or person (that one goes first); when anything has been added to what the run made (`lockedon_touched` reads every table that points at
   it from the catalogue); when an email or number it filled is not as it left it (value, label, main, opted out, found or given); when it
@@ -2119,12 +2122,26 @@ one trigger to `council_lookups`. Any later migration that replaces either must 
   (`lockedon_mark_own`), and it goes only with an answer that says `{gone: true}`, sent once the page has told him (`checks[].alone`). From the feed
   with nobody here of that name it is held, known again by just that name; in a file the check list counts it as none, and says so.
   Flagged too: someone whose mark still waits on another row (by the LockedOn id, or by the email or number when the name fits or nobody here has
-  it), and someone Tim left out (`fields.by`, codes of the name with the email and with the number). A marked person is also held by every way to
+  it), and someone Tim left out (`fields.by`, codes of the email and of the number, with whose name it was). A marked person is also held by every way to
   reach them (`lockedon_mark_ways`), read once nobody here has that email or number any more, or by someone whose name fits. A mark is anything but a blank, a dash, no, n, false, f or 0 (`lockedon_marked`). The answer's
   `marks` counts found, carried, waits, asks, kept and none.
-  If Tim lifts a mark himself, LockedOn's next message about that person puts it back. That is meant: it is the safe side. There is no
-  button to lift one for good: the flag held against their LockedOn id would have to come off too.
-  A mark held by a number or email counts for anyone LockedOn later sends with that number or email, so a shared landline can mark two people.
+- Whose mark it is. A held mark keeps whose name it was as codes (`fields.nm`; `any` when it came with none). A name fits (`lockedon_fit`,
+  `lockedon_fits`) when the surname is the same and the first names are the same or one is a short form, three letters or more, at the start of the
+  other; a first name alone fits. `lockedon_flag(row)` answers yes (LockedOn's number, just these details, or the email or number with a name that
+  fits), ask (the email or number is a marked one and the name is somebody else's, or only the name is the same) or nothing. On yes the person is marked. On
+  ask they are brought in with emails off and To check asks about them (`lockedon_ask`). Two people in one name, or no name, are never marked by a
+  shared number: it is looked at when he says who the row is. Under a home's number that has moved to another address, nobody at the first home is
+  known by the name alone.
+- The mark on a person is a `lockedon_records` row of kind `mark`, `lockedon_id` the person's id: `matched` (on them), `check` (he is being
+  asked, `asks` [{ask: marked}]) or `out`. `fields`: `closed` (each email and number it closed, and when), `was` (their status), `change` (the line on
+  their page that holds what they had said about emails), `ways` (what he is asked about, as codes). `agent_lockedon_settle(id, {same: true | false})`
+  answers one. "Not them" is remembered in rows `not:email:<code>`, `not:phone:<code>` and `not:name:<code>`, by the name it was said of.
+- `agent_lockedon_mark(person)`: `{on, ask, own, ways}` for their page, null with none. `agent_lockedon_lift(person)` takes the mark off: just what it
+  closed opens, their answer to emails goes back to what it was, and nothing kept here puts it back. Someone whose no is their own (any no whose
+  words are not LockedOn's) stays closed. LockedOn saying "do not contact" of them again puts it back; a message that says nothing of it does not.
+- A mark with only a name is looked at again at the end of its part, and in each later part of the file (the page sends `marks`, the last 200 names
+  nobody had; the answer's `earlier` says what became of each): somebody of that name by then is a question.
+- `agent_lead_people_for` gives no email for anyone do not contact or opted out, whoever closed it.
 - Someone new is never given an email or number someone else has, an archived person included; `why` says whose it is.
 - `lockedon_feed(secret, message)`: the service role only (edge function lockedon-feed). The secret is `app_secrets.lockedon_feed`, made by
   this migration. The message's fields are listed in `fn/lockedon_feed_handler.ts`.
@@ -2132,12 +2149,14 @@ one trigger to `council_lookups`. Any later migration that replaces either must 
   each file's next step, its lead's tasks and its last touch, each open lead's key, timing, LockedOn stage and recorded suburbs, the points, the suburbs (Sales library and `suburb_groups`)
   and the address keys on streets (Sales library) that Buyer-safe may name, and the background map's setting (`app_secrets.map_tiles`, JSON:
   `{"url": "https://.../{z}/{x}/{y}...", "attribution": "...", "attribution_url": "https://...", "max_zoom": 18}`; none until the map goes live).
-- "Same person" (`lockedon_join`, from `person_join_carry`, so only when the newer record is put away): LockedOn's rows and questions about it are
+- A join, on either road. `lockedon_carry`, from `person_carry_no`, so whether or not the newer record is put away and on the doubles page too: a mark or
+  a question on either is on the one kept, everything there closed, and it can still be taken off. The doubles page moves LockedOn's rows for a home
+  or a goal with `lockedon_repoint`. The rest (`lockedon_join`, from `person_join_carry`) when the newer record is put away: LockedOn's rows and questions about it are
   about the one kept; its LockedOn number goes across when the one kept has none; a mark of LockedOn's on either is on the one kept, on every way
   to reach them; and each standing import names the one kept, so Undo takes off there what it had filled on the other. When the newer record is
-  still used somewhere else it stays, with its rows, and only 083's no goes across. While an import runs, "Same person" says "Busy, try again".
+  still used somewhere else it stays, with its rows, and only the no and the mark go across. An import whose person or home has been joined can't be undone when the import made it. While an import runs, "Same person" says "Busy, try again".
 Tests: tests/pipeline-map-rollback.js/.sql (the live practice run reads tests/pipeline-map-practice.sql, built from it), tests/pipeline-map-race.js,
-tests/pipeline-map-random.js (100 random sequences from fixed seeds, no mark lost in any).
+tests/pipeline-map-random.js (random sequences from fixed seeds, joins included: no mark lost, nobody wrongly marked, a marked person all closed), tests/pipeline-map-speed.js.
 
 ## 090_sale_wording.sql (Honest wording for sale texts; applied 25 December 2026 as 20261224235918, from commit 6a06e0f)
 From onboarding/SALE-WORDING-PLAN.md. A sale is known once it is published, not the moment it sells, so no text or page says otherwise. Two

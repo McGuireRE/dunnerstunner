@@ -154,7 +154,8 @@ function tests for `lockedon-feed` and the point-only mode; a rollback test, rac
 ### As built, where it differs or adds
 - "At Appraisal" is read from the file's own stage, so a file at Appraisal whose report is not started is on the map too.
 - A person LockedOn sends who is not in the portal is not brought in by the feed; only the LockedOn number is kept.
-- The import reads CSV only (an Excel file gets a line on saving it as CSV), 250 rows at a time, each part with its own check list.
+- The import reads CSV only (an Excel file gets a line on saving it as CSV), 100 rows at a time, each part with its own check list. A part that
+  takes too long says so in plain words and can be tried again from where it was.
 - What's nearby is on the property file (which covers its appraisal), on a seller lead and on the map's cards, not on the report page.
 - A Buyer-safe dot sits in the middle of a 150 m square that every home in it shares, so it is up to about 106 m from the home. The working
   is public and gives away only the square. The map stops at zoom 16, and distances on What's nearby are between those spots.
@@ -164,11 +165,17 @@ function tests for `lockedon-feed` and the point-only mode; a rollback test, rac
   became of each. A mark is carried first, to someone certain; someone unsure waits in To check, where he can tick more than one person (a
   couple), and someone he has archived. A mark for nobody here is held by their LockedOn number, email and phone number, the last two as codes,
   and is on them the day LockedOn sends them again. It outlives every Undo. Someone whose mark still waits, or whom he left out, is marked on
-  any other row too.
+  any other row too, by LockedOn's number, or by the email or phone with a name that fits.
+- Somebody of another name who only shares a marked person's email or phone is brought in with emails off, and he is asked if it is them. "Not them" is remembered.
 - A mark with only a name has nothing to be held by. While it waits, it becomes a question of its own when its row next says somebody else or is
-  deleted. Where his own tap would take it (Leave it out, Seen, Leave the person off, Keep just yours), the page tells him first.
-- "Same person" on two people carries LockedOn's mark, number and rows to the one kept, and an import can still be undone after it.
-- If he lifts a mark himself, LockedOn's next message about that person puts it back: the safe side, and meant.
+  deleted. Where his own tap would take it (Leave it out, Seen, Leave the person off, Keep just yours), the page tells him first. Where nobody of that name is here, the check list names them before Bring them in. If they come in
+  later in the same file he is asked.
+- "Same person" and the doubles page both carry LockedOn's mark, number and rows to the one kept. An import that only filled the one put away can still
+  be undone; one that made the person or home joined stays.
+- He can take a mark off on the person's own page. Just what the mark closed opens again; a no of their own stays. It comes back only when LockedOn
+  says "do not contact" of them again.
+- First visit fills in no email for anyone who is do not contact or has said no to emails.
+- The map's cards and What's nearby show the home's own tile picture, first in his order; none with Buyer-safe on.
 - Whose number a column holds is read from its heading: one that says property is never a person's. For a plain "ID" the columns step asks
   "is this the person's number, or the property's?", starting at "Don't use it". Two spellings of one address are one home, by the same key as the database.
 - An import is undone by itself, newest first: an older one waits while a later one still has the same home, person or row in it. It stays when
