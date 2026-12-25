@@ -1,7 +1,7 @@
 // Builds the rollback test for migration 102 (every home's timeline at once, touch points, ties): the whole migration goes inside the test's
 // DO block. Run:
 //   node onboarding/tests/pipeline-time-rollback.js > <file>.sql
-// and execute the output on the local stand-in (tests/leads-cards-build.sh makes it, then 081 and 101 on top) or, once Tim says
+// and execute the output on the local stand-in (tests/leads-cards-build.sh makes it, then 099 and 101 on top) or, once Tim says
 // "ready", as the practice run on live. It raises at the end, so nothing is kept. (Named .js, not .test.js, so run-all.js doesn't run it.) The
 // live practice run reads tests/pipeline-time-practice.sql, this output kept in the repository: rebuild it after any change to 102 or this
 // test (node onboarding/tests/pipeline-time-rollback.js > onboarding/tests/pipeline-time-practice.sql).

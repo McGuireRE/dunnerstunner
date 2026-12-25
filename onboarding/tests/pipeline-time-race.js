@@ -8,7 +8,7 @@
 //   doubles   two records of one home joined on the doubles page (097) against a tie being added at the one that goes, one of its ties being taken off, and
 //             another home it is tied to being joined at the same moment, each way round: no deadlock, and no open tie on the file that went.
 // It also times the two readers with 300 open homes on the chart.
-// Makes a scratch database from a stand-in (SR_TEMPLATE, default lc_tpl: tests/leads-cards-build.sh makes it), puts on 081, 101 and 102 (each only when it is not there yet), then invented rows, and drops it after.
+// Makes a scratch database from a stand-in (SR_TEMPLATE, default lc_tpl: tests/leads-cards-build.sh makes it), puts on 099, 101 and 102 (each only when it is not there yet), then invented rows, and drops it after.
 // Run: TZ=Pacific/Auckland node onboarding/tests/pipeline-time-race.js   (SR_PREFIX, SR_PSQL, SR_CREATEDB, SR_DROPDB as in pipeline-map-race.js; SR_102 is another copy of the migration to try).
 // Named .js, not .test.js, so run-all.js doesn't run it (it needs PostgreSQL).
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
@@ -29,7 +29,7 @@ const add = (x, y, w) => `select public.agent_home_tie('{"do":"add","property":"
 (async () => {
   execFileSync(C0, [...CA, '-T', T, DB], { cwd: '/tmp' });
   try {
-    for (const [f, has] of [['081_leads_cards.sql', "to_regprocedure('public.agent_people_cards()')"], ['101_pipeline_map.sql', "to_regclass('public.map_points')"], ['102_pipeline_timelines.sql', "to_regclass('public.property_ties')"]]) { if (await one(`select ${has} is not null`) === 't') continue;
+    for (const [f, has] of [['099_leads_cards.sql', "to_regprocedure('public.agent_people_cards()')"], ['101_pipeline_map.sql', "to_regclass('public.map_points')"], ['102_pipeline_timelines.sql', "to_regclass('public.property_ties')"]]) { if (await one(`select ${has} is not null`) === 't') continue;
       const m = await psql('begin;' + fs.readFileSync(f.startsWith('102') && process.env.SR_102 || path.join(__dirname, '..', 'migrations', f), 'utf8') + 'commit;'); if (m.c) throw new Error(f + ' did not apply: ' + m.e); }
     const a = await home(9201), b = await home(9202), rows = () => one(`select count(*) || ' ' || count(*) filter (where ended_at is null) from public.property_ties where '${a.place}' in (property_id, other_id) and '${b.place}' in (property_id, other_id)`);
     let r = await race(add(a.place, b.place, 'One'), add(b.place, a.place, 'Two')); out.pair = `${await rows()}, ${said(r[1])}`; ok(r[0].c === 0 && out.pair === '1 1, Those two homes are tied already', 'pair: ' + out.pair);

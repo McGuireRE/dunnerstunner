@@ -2223,7 +2223,7 @@ Tests: tests/pipeline-map-rollback.js/.sql (the live practice run reads tests/pi
 tests/pipeline-map-random.js (random sequences from fixed seeds, joins included: no mark lost, nobody wrongly marked, a marked person all closed), tests/pipeline-map-speed.js.
 
 ## 102_pipeline_timelines.sql (Every home's timeline at once, touch points and homes tied together, part B, 25 December 2026; written and tested on the local stand-in only, NOT applied)
-From onboarding/PIPELINE-PLAN.md, part B. Goes on last, after 081_leads_cards and 101 (so after 082 photos and 097 too). Additive; 102 is a holding number. No date is kept here: stages, target and steps are read from
+From onboarding/PIPELINE-PLAN.md, part B. Goes on last, after 099_leads_cards and 101 (so after 082 photos, 097 and 098 too). Additive; 102 is a holding number. No date is kept here: stages, target and steps are read from
 073's tables, and changed only through its own functions.
 - `property_ties`: Tim's own "these two are tied", for what no record says. `property_id`, `other_id`, `words` (his, 1 to 300), `made_at`, `made_by`,
   `ended_at`, `ended_by`. One row a pair whichever way round (a unique index on the two in order); ended, never deleted; tied again uses the
@@ -2247,11 +2247,11 @@ From onboarding/PIPELINE-PLAN.md, part B. Goes on last, after 081_leads_cards an
   words that came if it was off), and a tie between the two ends. The trigger uses it, and so does a join on the doubles page.
 - 097's doubles know of it, by lines marked `-- 102` in three functions: `double_known` (both columns move, so a join locks them, sees one changed, and
   keeps which it moved in the shelf row's `joined.moved`), `double_plan` (how many move, the words that come off where both are tied to one home) and
-  `agent_home_double_join`. The migration stops if any of the three is not the one 101 left.
+  `agent_home_double_join`. The migration stops if any of the three is not the one before it (`double_plan` 098's, the other two 101's).
 - Internal, called by no one: `property_ties_move`, `property_owners_now`, `property_touch_people`, `property_homes_open`, `property_place_key`, `property_tie_rows`.
 - A tie counts as something added to a home, so an import that made the home (`agent_lockedon_undo`) then refuses to come out.
 Tests: tests/pipeline-time-rollback.js/.sql (the live practice run reads tests/pipeline-time-practice.sql, built from it), tests/pipeline-time-race.js;
-tests/pipeline-time.test.js, pipeline-time-home.test.js, pipeline-time-finds.test.js, pipeline-time-review.test.js and pipeline-time-core.test.js in the browser.
+tests/pipeline-time.test.js, pipeline-time-home.test.js, pipeline-time-campaign.test.js (beside Your campaign), pipeline-time-finds.test.js, pipeline-time-review.test.js and pipeline-time-core.test.js in the browser.
 
 ## 090_sale_wording.sql (Honest wording for sale texts; applied 25 December 2026 as 20261224235918, from commit 6a06e0f)
 From onboarding/SALE-WORDING-PLAN.md. A sale is known once it is published, not the moment it sells, so no text or page says otherwise. Two

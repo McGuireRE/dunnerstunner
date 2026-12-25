@@ -249,7 +249,7 @@ begin
     out := out || 'a call to the owners before is not this round''s: ' || (jsonb_array_length(public.agent_home_ties(a)->'made') = 0) || '; ';
   exception when others then out := out || 'WHAT WAS DONE WENT WRONG (' || sqlerrm || '); '; end;
 
-  -- ── a lead joined to the record already at its address (its own function, 081) ──
+  -- ── a lead joined to the record already at its address (its own function, 099) ──
   begin
     j := public.agent_lead_create('{"kind":"seller","address":"9007 Rbtime Street, Rbvale"}'); ld2 := (j->>'id')::uuid; select property_id into g from public.leads where id = ld2;
     perform public.agent_lead_close(ld2, 'other', '');
@@ -295,6 +295,10 @@ begin
       j := public.agent_double_get('home', k1, k2); seen := j->>'seen'; j := (case when j->'a'->>'id' = k1::text then j->'a' else j->'b' end)->'keep';
       out := out || 'doubles ' || n || ': the page says what moves, and the words that come off: ' || coalesce(j->'moves' ? '3 ties to other homes' and (select string_agg(q, ' ' order by o) from jsonb_array_elements_text(j->'stays') with ordinality z(q, o) where q ~ 'tied')
         = 'Both are tied to ' || (9043 + n * 5) || ' Rbtime Street, Rbvale. The words on the one you keep stay, and the other one''s come off: Rbj twice, goes. The two are tied to each other. That tie comes off.', false) || '; ';
+      update public.property_timelines set campaign_package = '{"base":"premium"}' where property_id = k2 and closed_at is null;
+      if not found then insert into public.property_timelines (property_id, stage, campaign_package) values (k2, 3, '{"base":"premium"}'); end if;
+      j := public.agent_double_get('home', k1, k2); seen := j->>'seen'; j := (case when j->'a'->>'id' = k1::text then j->'a' else j->'b' end)->'keep';
+      out := out || 'doubles ' || n || ': and a marketing package (098) and the ties are both said: ' || coalesce(j->'moves' ? '3 ties to other homes' and j->'stays' ? 'The marketing package chosen on the other one stays on the file in Removed. Choose it again on the one you keep.' and j->'stays' ? 'The two are tied to each other. That tie comes off.', false) || '; ';
       update public.property_ties set words = 'Rbj comes over' where words = 'Rbj comes' and property_id = k2;
       j := public.agent_home_double_join(k1, k2, seen);
       out := out || 'doubles ' || n || ': a tie changed since he looked is seen, and nothing is joined: ' || coalesce((j->>'state' = 'changed' and exists (select 1 from public.property_ties where property_id = k2 and words = 'Rbj comes over')), false) || '; ';
@@ -320,7 +324,8 @@ begin
   perform set_config('request.jwt.claims', agent, true); set local role authenticated;
   select count(*) into n from public.property_ties; x := ''; begin insert into public.property_ties (property_id, other_id, words) values (a, f, 'x'); exception when insufficient_privilege then x := 'no'; end; reset role;
   out := out || 'Tim reads them, and only the function writes: ' || (n > 0 and x = 'no') || '; ';
-  out := out || 'no function a seller may call reads a tie: ' || (not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and not p.proname = any (tims || inner_ || joins_) and pg_get_functiondef(p.oid) ~ 'property_ties|property_tie_rows|agent_home_tie')) || '; ';
+  out := out || 'no function a seller may call reads a tie or a touch point (Your campaign''s are among them): ' || (not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and not p.proname = any (tims || inner_ || joins_) and pg_get_functiondef(p.oid) ~ 'property_ties|property_tie_rows|agent_home_tie|agent_home_timelines|property_touch_people|property_owners_now|property_homes_open|property_place_key')
+    and to_regprocedure('public.campaign_seller_view(public.property_timelines)') is not null) || '; ';
 
   -- ── signed records ──
   out := out || 'the signing guard is the same: ' || (md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = '760e3d102c39745128881f89f0bf8534') || '; ';

@@ -1,5 +1,5 @@
 -- 102: Every home's timeline at once, touch points, and homes tied together (onboarding/PIPELINE-PLAN.md, part B). Goes on last,
--- after 081_leads_cards and 101_pipeline_map (and so after 082, photos, and 097, the check for doubles).
+-- after 099_leads_cards and 101_pipeline_map (and so after 082, photos, 097, the check for doubles, and 098, Your campaign).
 -- Tim's go-ahead to build: his tap, 25 December 2026, 9:56am, "Yes, build all three parts". Written and tested on the local stand-in only
 -- (tests/pipeline-time-rollback.js, tests/pipeline-time-race.js); NOT applied. 102 is a holding number.
 --
@@ -12,13 +12,14 @@
 --   agent_home_tie          new: add a tie, take one off, or undo that.
 --   property_ties_follow    new trigger on leads: when a lead at a place kept only for it is joined to the record already at that address
 --                           (agent_lead_use_record), the ties written on the old place go with the lead. It can never stop a lead being saved.
---   double_known, double_plan, agent_home_double_join   097's (the first and last as 101 left them), whole, with only the lines marked 102 added:
+--   double_known, double_plan, agent_home_double_join   097's (the first and last as 101 left them, the second as 098 did), whole, with only the lines marked 102
+--                           added:
 --                           joining two records of one home on the doubles page takes the ties along too, one row a pair, never a tie of a
 --                           home to itself, and the page says so first.
 -- No date is kept here: stages, dates and targets are the shared timeline's (073, 075), read and never written. Nothing here sends anything.
 -- Only Tim reads any of it, and no function a seller may call returns a touch point, a tie or this list.
 --
--- Interest is not owning (081): each reader below names the roles it means.
+-- Interest is not owning (099): each reader below names the roles it means.
 do $$ begin if to_regclass('public.map_points') is null then raise exception '102 needs 101 first'; end if; end $$;
 set local lock_timeout = '5s';
 
@@ -257,10 +258,10 @@ create trigger property_ties_follow after update of property_id on public.leads 
 -- 097 lists every column that points at a home and refuses to join when it meets one it doesn't know. So its list gains the two of property_ties: a
 -- join then holds the ties still, sees one changed since he looked, and writes which it moved on the file that went, as it does for everything
 -- else (double_take, double_mark and double_moving all go by the list, so they need no line). The page says what will move (double_plan), and joining moves them. There is no tap to undo a join, here
--- as for the rest. double_plan is 097's and the other
+-- as for the rest. double_plan is 098's and the other
 -- two are 101's, whole, with only the lines marked 102 added.
 do $guard$ declare x record; begin   -- (compared without their whole-line comments)
-  for x in select * from (values ('double_known(text)', 'a662a566a3c61516343338a50846e0cd'), ('double_plan(text,uuid,uuid)', '8b440685ff896c2349e31b020da1432c'), ('agent_home_double_join(uuid,uuid,text)', '971bb5d119113c8547e81da2d894d624')) q(f, m) loop
+  for x in select * from (values ('double_known(text)', 'a662a566a3c61516343338a50846e0cd'), ('double_plan(text,uuid,uuid)', 'cbf9b154b248cdace818323ef6df5fb4'), ('agent_home_double_join(uuid,uuid,text)', '745b7c1d8fb15b607f0a6cc342d3932a')) q(f, m) loop
     if (select md5(regexp_replace(p.prosrc, E'\n[ \t]*--[^\n]*', '', 'g')) from pg_proc p where p.oid = to_regprocedure('public.' || x.f)) is distinct from x.m then
       raise exception 'STOPPED: % is not the one the migrations before this left, so 102 would undo a change to it. Nothing was changed. Read it again and put 102''s marked lines into it', x.f; end if;
   end loop;
@@ -445,6 +446,8 @@ begin
     if exists (select 1 from public.property_ties y where y.ended_at is null and p_go in (y.property_id, y.other_id) and p_keep in (y.property_id, y.other_id)) then s := s || 'The two are tied to each other. That tie comes off.'::text; end if;   -- 102
     -- only one of these to a home: the one kept keeps its own
     if no = '' and public.home_holds(p_go, 'buyers') then s := s || 'Both have a buyer plan. The other one''s stays on the file in Removed.'::text; end if;
+    if no = '' and public.campaign_package_there(p_go) then s := s || (case when public.campaign_package_there(p_keep) then 'Both have a marketing package. The other one''s stays on the file in Removed.'
+      else 'The marketing package chosen on the other one stays on the file in Removed. Choose it again on the one you keep.' end); end if;   -- 098
     if no = '' and public.home_holds(p_go, 'visit') then s := s || 'Both have a First visit or rooms. The other one''s stay on the file in Removed.'::text; end if;
     if no = '' and exists (select 1 from public.agreements y where y.property_id = p_go) then s := s || 'Both have an agreement started. The other one''s draft stays on the file in Removed.'::text; end if;
     if exists (select 1 from public.prelistings y where y.property_id = p_go) then
@@ -519,8 +522,8 @@ begin
      and not (x.source = 'property_people' and exists (select 1 from public.property_people y where y.id = x.source_id and y.property_id = p_go))
      and not (x.source = 'prelisting' and exists (select 1 from public.prelistings y where y.id = x.source_id and y.property_id = p_go))
      and not (x.source = 'agreement_people' and exists (select 1 from public.agreement_people y join public.agreements a on a.id = y.agreement_id where y.id = x.source_id and a.property_id = p_go));
-  update public.crm_property_links y set started_on = case when y.is_current then greatest(y.started_on, x.started_on) else x.started_on end, is_current = true, ended_on = null from public.crm_property_links x   -- 081: someone interested in both, the same how: one interest, the later date
-   where x.property_id = p_go and x.is_current and x.role in ('enquirer', 'open_home_attendee', 'viewing') and y.property_id = p_keep and y.contact_id = x.contact_id and y.role = x.role;   -- 081
+  update public.crm_property_links y set started_on = case when y.is_current then greatest(y.started_on, x.started_on) else x.started_on end, is_current = true, ended_on = null from public.crm_property_links x   -- 099: someone interested in both, the same how: one interest, the later date
+   where x.property_id = p_go and x.is_current and x.role in ('enquirer', 'open_home_attendee', 'viewing') and y.property_id = p_keep and y.contact_id = x.contact_id and y.role = x.role;   -- 099
   -- who owns it, and was: copied where the home kept doesn't have that person in that part already, then ended on the one that goes
   insert into public.crm_property_links (contact_id, property_id, role, is_current, started_on, ended_on, notes, source)
     select x.contact_id, p_keep, x.role, x.is_current, x.started_on, x.ended_on, x.notes, x.source from public.crm_property_links x where x.property_id = p_go on conflict (contact_id, property_id, role) do nothing;
