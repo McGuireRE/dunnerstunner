@@ -2607,6 +2607,82 @@ body.tl-showing main { max-width: 760px; padding-top: 28px; padding-bottom: 48px
   .tl-sheet { align-items: center; }
   .tl-sheet-in { border-radius: 12px; max-width: 760px; }
 }
+/* 085: Buyer development: one column of folds on a phone and on a wide screen alike (it is read across a table), full screen over the
+   appraisal as the overlay. The two lists use the shared ordering (DRAGORD), so the grip is only a picture of it. */
+.bd-page { overflow-wrap: anywhere; }
+.bd-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.bd-top h1 { margin: 0; }
+.bd-page .btn { overflow-wrap: normal; }
+#bdClose { flex: none; }
+.bd-top h1:focus { outline: none; }
+.bd-page > .lede { margin: 4px 0 6px; }
+.bd-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 10px; }
+.bd-state { flex: 1 1 200px; min-width: 0; font-size: 14px; color: var(--muted); }
+.bd-state[data-kind="wait"] { color: var(--warn); }
+.bd-state[data-kind="err"] { color: var(--accent); font-weight: 600; }
+.bd-steps { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+.bd-step { scroll-margin-top: 80px; }
+.bd-n { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line); color: var(--muted); font-size: 13px; display: inline-flex; align-items: center; justify-content: center; }
+.bd-step[open] .bd-n { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
+.bd-step .pfold-b { padding-top: 10px; }
+.bd-step .pfold-b > p:first-child { margin-top: 0; }
+.bd-story-h { margin: 0 0 6px; }
+.bd-grow { field-sizing: content; min-height: 46px; max-height: 60vh; }
+.bd-cards { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+.bd-cards:empty { display: none; }
+.bd-card { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 8px 10px; min-width: 0; }
+.bd-card > .choice, .bd-card > .choice:has(input:checked) { margin: 0; border: 0; padding: 4px 0; background: none; box-shadow: none; }
+.bd-card:has(> .choice input:checked) { border-color: var(--accent); }
+.bd-who { display: block; margin-top: 2px; white-space: pre-line; }
+.bd-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; }
+.bd-btns .btn.link { min-height: 44px; min-width: 28px; }
+.bd-grip { color: var(--muted); letter-spacing: -2px; cursor: grab; }
+.bd-ed { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 2px; }
+.bd-priv { margin: 2px 0 4px; color: var(--muted); }
+.bd-note > span { display: block; margin: 4px 0 0; padding: 6px 10px; border-radius: 8px; background: var(--warn-soft); color: var(--warn); font-size: 14px; }
+.bd-sug { margin: 6px 0 0; padding: 8px 10px 4px; border-radius: 8px; border: 1px dashed var(--line); font-size: 15px; }
+.bd-sug p { margin: 0; white-space: pre-line; }
+.bd-sug ul { margin: 4px 0 0; padding-left: 20px; }
+.bd-sug .btn.link { min-height: 44px; }
+.bd-qa { margin: 0; }
+.bd-qa > div { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.bd-qa dt { font-size: 14px; color: var(--muted); }
+.bd-qa dd { margin: 0; white-space: pre-line; }
+.bd-quote { margin: 8px 0; padding: 2px 0 2px 12px; border-left: 3px solid var(--line); white-space: pre-line; }
+.bd-quote cite { display: block; font-style: normal; font-size: 14px; color: var(--muted); }
+.bd-ideal { margin-top: 10px; }
+.bd-ideal > summary, .bd-do > summary, #mdevPv > summary { min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.bd-ideal > summary::before, .bd-do > summary::before, #mdevPv > summary::before { content: "+"; color: var(--muted); width: 12px; flex: none; }
+.bd-ideal[open] > summary::before, .bd-do[open] > summary::before, #mdevPv[open] > summary::before { content: "\2212"; }
+.bd-do { border-top: 1px solid var(--line); padding-bottom: 8px; }
+.bd-addsp { border-top: 1px solid var(--line); margin-top: 4px; }
+.bd-row { display: flex; gap: 8px; align-items: stretch; }
+.bd-row > input { flex: 1; min-width: 0; }
+.bd-ph { display: flex; align-items: center; gap: 10px; }
+.bd-ph > strong { flex: 1; min-width: 0; }
+.bd-ph .ord-n { position: static; }
+.bd-prem > input { margin-bottom: 4px; }
+.bd-over { position: fixed; inset: 0; z-index: 900; background: var(--bg); color: var(--ink); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px); }
+.bd-over > .bd-page { max-width: 760px; margin: 0 auto; padding: 14px max(16px, env(safe-area-inset-right, 0px)) 60px max(16px, env(safe-area-inset-left, 0px)); }
+.bd-over .bd-top { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 6px 0; }
+html.bd-lock { overflow: hidden; }
+html.bd-lock .toast { z-index: 950; }
+.apv.bd-pv { border: 1px solid var(--line); border-radius: 10px; padding: 4px 14px 10px; margin: 6px 0 10px; }
+/* the section on the appraisal, and Schedule 8 on the agreement's screens */
+.apv-bdev .apv-buyer { margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid var(--line); }
+.apv-bdev .apv-buyer h3 { margin: 0 0 4px; }
+.apv-uses { margin: 8px 0 0; display: grid; gap: 6px 18px; grid-template-columns: minmax(0, 1fr); }
+.apv-uses dt { font-weight: 600; font-size: 15px; }
+.apv-uses dd { margin: 0; white-space: pre-line; }
+.apv-vision { margin: 16px 0 0; padding: 12px 14px; border-left: 3px solid var(--accent); background: var(--bg); }
+.apv-vision > span { display: block; font-size: 14px; color: var(--muted); }
+.s8 > :first-child, .s8 > :first-child > p:first-child { margin-top: 0; }
+.s8 p { margin: 0 0 8px; }
+.s8 ul { margin: 0 0 8px; padding-left: 20px; }
+.s8-b { border-top: 1px solid var(--line); padding-top: 8px; }
+.s8 > p:last-child { margin-bottom: 0; }
+@media (min-width: 700px) { .apv-uses { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media print { .bd-over { position: static; } .apv-buyer { break-inside: avoid; } }
 /* 086: area reports (the report itself is drawn by area-report-core.js with its own styles, under .arp) */
 .ar-slot .needs li, #main #arRows li { align-items: flex-start; flex-wrap: nowrap; }
 .ar-slot .what .small, #arRows .what .small { display: block; }
@@ -8856,7 +8932,9 @@ window.JOURNEY_MEDIA_HINTS = {
     const want = how.by === 'first' ? [box.querySelector('[data-ord]:first-child [data-ord-mv="1"]')] : how.by === 'earlier' ? [mv(-1), mv(1)] : [mv(1), mv(-1)];
     const b = want.find(x => x && !x.disabled); if (b) b.focus();
   }
-  window.DRAGORD = { attach, tilesHTML, wireTiles, refocus };
+  // is something being dragged now? For a page whose own Escape would otherwise close it part way through a drag
+  const dragging = () => !!document.querySelector('.ord-float');
+  window.DRAGORD = { attach, tilesHTML, wireTiles, refocus, dragging };
 })();
 
 </script>
@@ -10317,7 +10395,9 @@ window.JOURNEY_MEDIA_HINTS = {
     if (hm.on && (photos.length || ad)) o.before.push({ type: 'home', stage: STAGES.home, label: MOCKUP_LABEL, photos,
       details: (hm.details || []).filter(d => Array.isArray(d) && String(d[0] || '').trim() && String(d[1] || '').trim()).map(d => [String(d[0]), String(d[1])]), ad });
     const by = s.buyers || {};
-    if (by.ticked && (String(by.text || '').trim() || (by.tags || []).length)) o.before.push({ type: 'buyers', stage: STAGES.buyers, text: String(by.text || '').trim(), tags: (by.tags || []).map(t => String(t).trim()).filter(Boolean) });
+    // Buyer development: the copy of the plan kept in the set-up (setup.buyers.copy, brought up to date by the portal until it is sent)
+    if (by.plan) { const c = by.copy; if (by.ticked && c) o.before.push({ type: 'buyers', stage: STAGES.buyers, people: (c.people || []).map(p => ({ name: String(p.name || ''), who: String(p.who || ''), uses: (p.uses || []).map(u => ({ space: String(u.space || ''), use: String(u.use || '') })) })), summary: String(c.summary || ''), vision: String(c.vision || '') }); }
+    else if (by.ticked && (String(by.text || '').trim() || (by.tags || []).length)) o.before.push({ type: 'buyers', stage: STAGES.buyers, text: String(by.text || '').trim(), tags: (by.tags || []).map(t => String(t).trim()).filter(Boolean) });
     if (s.reviews && s.reviews.on) o.reviews = { type: 'reviews', stage: STAGES.reviews, max: 6 };
     return o;
   }
@@ -10331,12 +10411,15 @@ window.JOURNEY_MEDIA_HINTS = {
     if (!Array.isArray(site().channels) || reachText()) return '';
     return /\{\{reach\}\}/.test(JSON.stringify([s || {}, extra || []])) ? REACH_OFF : '';
   }
+  // the plan's lines a seller would read, each checked like the rest
+  const planLines = by => { const c = by.plan && by.copy; return !c ? [] : [['Buyer development, the summary', c.summary], ['Buyer development, the shared vision', c.vision]]
+    .concat(...(c.people || []).map(p => [['Buyer development, ' + (p.name || 'a buyer'), p.name], ['Buyer development, ' + (p.name || 'a buyer'), p.who]].concat((p.uses || []).map(u => ['Buyer development, ' + (p.name || 'a buyer'), u.space + ': ' + u.use])))); };
   function checkSections(s) {
     const ho = s.headerOpt || {};
     if (s.header !== 'own' && String(ho.url || '').trim() && !httpsUrl(ho.url)) return 'The header link must start with https:// and be the link to the photo or video itself.';
     const hm = s.home || {}, by = s.buyers || {}, ad = hm.ad || {};
     const named = [].concat(((s.heard && s.heard.lines) || []).map((l, i) => ['Line ' + (i + 1) + ' of What I heard', l && l.text]),
-      [['The advertisement', ad.title], ['The advertisement', ad.body], ['The ideal buyers', by.text]], (by.tags || []).map(t => ['The ideal buyers', t]),
+      [['The advertisement', ad.title], ['The advertisement', ad.body], ['The ideal buyers', by.plan ? '' : by.text]], (by.plan ? [] : by.tags || []).map(t => ['The ideal buyers', t]), planLines(by),
       [['The credit line', ho.credit]], (hm.details || []).map(d => ['A key detail', (d || []).join(' ')]));
     if (adReachProblem(ad)) return adReachProblem(ad);
     if ([ad.title, ho.credit].concat((hm.details || []).map(d => (d || []).join(' '))).some(t => /\{\{reach\}\}/.test(String(t || '')))) return REACH_HEADING;
@@ -10510,7 +10593,18 @@ window.JOURNEY_MEDIA_HINTS = {
     return '<div class="apv-car" data-n="' + list.length + '"><div class="apv-car-strip" tabindex="0" aria-label="' + esc(label) + '">' + list.map((p, k) => '<img src="' + esc(p.url) + '" alt="' + esc(p.alt || '') + '"' + (k ? ' loading="lazy"' : '') + ' decoding="async">').join('') + '</div>'
       + (list.length > 1 ? '<div class="apv-car-ctl no-print"><button type="button" class="apv-car-btn prev" data-car="-1" aria-label="Previous photo">‹</button><span class="apv-car-at" aria-live="polite">1 of ' + list.length + '</span><button type="button" class="apv-car-btn next" data-car="1" aria-label="Next photo">›</button></div>' : '') + '</div>';
   }
+  // Buyer development (085): the section written from the plan: the summary, each chosen buyer with how they'd use the home, and the line
+  // you agreed. Only a section with its own list of people is drawn this way; every other one is drawn below exactly as it always was
+  function planBuyers(sec) {
+    const line = t => quote(reachPlain(t)), para = t => parasNl(t).map(p => reachPlain(p)).filter(p => p.trim()).map(p => '<p>' + quote(p) + '</p>').join('');
+    const ps = sec.people.filter(p => p && String(p.name || '').trim());
+    if (!ps.length && !String(sec.summary || '').trim() && !String(sec.vision || '').trim()) return '';
+    return '<section class="apv-buyers apv-bdev" data-stage="' + esc(sec.stage) + '"><h2>' + esc(BUYERS_HEADING) + '</h2>' + para(sec.summary)
+      + ps.map(p => '<div class="apv-buyer"><h3>' + esc(p.name) + '</h3>' + para(p.who) + ((p.uses || []).length ? '<dl class="apv-uses">' + p.uses.map(u => '<div><dt>' + esc(u.space) + '</dt><dd>' + line(u.use) + '</dd></div>').join('') + '</dl>' : '') + '</div>').join('')
+      + (String(sec.vision || '').trim() ? '<p class="apv-vision"><span>Our shared vision</span> ' + line(sec.vision) + '</p>' : '') + '</section>';
+  }
   function buyers(sec, f) {
+    if (Array.isArray(sec.people)) return planBuyers(sec);
     const tags = (sec.tags || []).map(t => reachPlain(t)).filter(t => String(t || '').trim()), text = parasNl(sec.text).map(p => reachPlain(p)).filter(p => p.trim());
     if (!text.length && !tags.length) return '';
     return '<section class="apv-buyers" data-stage="' + esc(sec.stage) + '"><h2>' + esc(OLD_LOOK < 2 ? OLD_HEADINGS.buyers : BUYERS_HEADING) + '</h2>' + text.map(p => '<p>' + quote(p) + '</p>').join('')
@@ -11132,7 +11226,7 @@ window.JOURNEY_MEDIA_HINTS = {
     vendorComp, VENDOR_COMP, EDGE_TAGS, edgeTag, edgeStep, NEVER_NAMED, NEVER_HELD, neverHeld, HELD_OUT, heldKind, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     CLOSER, CLOSER_BLURB_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
-    DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt,
+    DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt, contactProblem, planPreview: c => planBuyers(Object.assign({ stage: STAGES.buyers, people: [] }, c)),
     DEFAULT_NOTE, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
     TPL_ORDER, TPL_BLOCKS, TPL_OFFABLE, TPL_KEYS, DEFAULT_WORDS, WORD_LEN, wordsOf, orderOf, offOf, hillLine, templateClean, templateDefaults, TEMPLATE_SEEDS, suggestTemplate, applyTemplate, switchSummary, switchKeeps, setupFromTemplate, checkTemplate,
     shownComps, compsInOrder, isShown, phaseB, checkSections, adRefusals, adCta, sendAdProblem, homeFacts, CLIP, clipSpeed, clipLen, HOME_FACTS, HOME_FACT_KEYS, MOCKUP_LABEL, LIBRARY_CREDIT, STAGES, reviewsShown, httpsUrl, VIDEO_URL };
@@ -11609,6 +11703,234 @@ window.JOURNEY_MEDIA_HINTS = {
 
   root.TLC = { STAGES, SELLER_NAMES, METHODS, name, row, method, ok, parse, iso, add, diff, fmt, short, around, span, monthYear, dayOf, timeOf,
     ghost, timWhen, sellerWhen, planBack, drag, over, range, bars, gantt, month, ics, esc };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* buyers-core.js: Buyer development (onboarding/BUYER-DEVELOPMENT-PLAN.md), the parts that need no page: the story, the words that can't
+   go in advertising, the spaces of a home, the copy an appraisal or an agreement carries, and the record kept on this device until it is
+   saved. Loaded by the portal and by the tests (node). Nothing here talks to the database. */
+(function (root) {
+  'use strict';
+  // Tim's own record of one sale, word for word. It is kept here once; do not add to it.
+  const STORY_TITLE = 'Big enough to swing a cat';
+  const STORY = 'In 2008, as the financial crisis hit, I had a neat but basic 90 square metre home to sell on a modest street of ex-state homes in Lower Hutt. Then the owner showed me the garage: three bays, 200 square metres, truck-height doors, a workshop and a soundproofed band room. So we didn\'t photograph a house. We photographed a life: his 60s American truck at the door, a guitar on its stand, the dog asleep on the concrete. The headline was "Big enough to swing a cat". Eleven groups came to the first open home, and ten of them were there for that garage: mechanics, builders, a plumber, an electrician. Eight made offers that day. That\'s why we start with who will love your home, and what they\'d do here.';
+  const STORY_NOTE = 'Every home and market is different. This is one sale, not a promise.';
+  const ASK = 'Who did you have in mind for this home?';
+  const ASK_HELP = 'Who you were when you bought it and why it appealed, or who you pictured when you did it up.';
+  const GUIDE = 'A guide to who the marketing is aimed at. It is not a promise about who will buy or what they will pay.';
+  const SCHEDULE = 'Marketing Development';
+  const MIRROR = 'Someone like you';
+  const MAX = 5;   // besides the person they had in mind
+  const LIMITS = { name: 80, who: 600, why: 600, use: 400, space: 60, premium_why: 200, note: 1000, summary: 1500, headline: 120, ad_line: 400, vision: 300, private_note: 4000, line: 300, words: 4000 };
+
+  const str = v => String(v == null ? '' : v), trim = v => str(v).trim(), one = v => str(v).replace(/\s+/g, ' ').trim();
+
+  // ── Words that can't say who a home suits (the Human Rights Act 1993), and words that promise ──
+  // For everything he writes here, and the AI's alike. It flags; it never changes a word, and the list can't know every one. The AI's side
+  // reads this same file (fn/buyer_plan_shared.ts). The edges of a word are worked out by letter, because \b doesn't know a macron; no
+  // lookbehind, which older iPhones can't read.
+  const words = src => new RegExp('(^|[^\\p{L}\\p{N}])(' + src + ')(?![\\p{L}\\p{N}])', 'iu');
+  const PEOPLE = '(couples?|buyers?|people|folks?|owners?|residents?|adults?|generations?|downsizers?|upsizers?|professionals?|person|crowd|households?|neighbours?|communit(?:y|ies)|famil(?:y|ies)|wh[āa]nau|men|women|man|woman)';
+  const THINGS = '(gardens?|maples?|cedar|oak|sandstone|marble|tiles?|appliances?|ovens?|cars?|made|style|styled|inspired|restaurants?|takeaways?|cuisine|food|kitchens?|cooking|ocean|summer|films?|art|rugs?|joinery|lanterns?|massage|soaking|tubs?|baths?|bathhouse|screens?|teak|slate|silk|vases?|furniture|cabinets?|supermarkets?|grocers?|grocery)';
+  const NATIONS = '(?:chinese|indian|korean|japanese|filipin[oa]|vietnamese|thai|sri lankan|pakistani|samoan|tongan|fijian|polynesian|asian|african|arab|middle eastern|latino|hispanic)s?';
+  const WHO_WORDS = [
+    [words('young(?:er|est)?(?! (?:(?!' + PEOPLE + '(?!\\p{L}))\\p{L}+ )?(?:trees?|k[ōo]whai|plants?|plantings?|gardens?|orchards?|natives?|hedges?|vines?|bush|street|st|road|rd|avenue|place)(?!\\p{L}))|elderly|seniors?(?! (?:school|college))|senior citizens?|retir(?:e|es|ed|ing|ees?|ement(?! village))|pensioners?|kaum[āa]tua|millennials?|boomers?|gen ?[xyz]|teen(?:age(?:rs?)?|s)?|middle[- ]aged|(?:over|under)[- ]?[2-9][05][\'’]?s|[4-9][05][- ]?(?:plus|\\+)(?= ' + PEOPLE + '| (?:age|group|set|markets?|brigade|clubs?)(?!\\p{L}| bookings?)| ?[.,;:!?)]| ?$)|(?:[2-9]0|twenty|thirty|forty|fifty|sixty|seventy)[- ]?somethings?|aged (?:over |under )?[2-9][0-9](?! ?(?:years?|yrs?|months?)(?!\\p{L})(?! ?(?:old|(?:and|or|&) (?:over|older|up|above)|plus|\\+)))|' + PEOPLE + ' aged (?:over |under )?[2-9][0-9]|in(?:to)? (?:their|your|his|her) (?:twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties|[2-9]0s)|(?:old(?:er)?|mature|aged|aging|ageing) ' + PEOPLE), 'age'],
+    // a family home or a family room is a kind of home and room; "a couple of" is a number
+    [words('famil(?:y|ies)(?![ -](?:sized?|areas?|spaces?|homes?|rooms?|bathrooms?|living|lounge|dining|kitchen))|wh[āa]nau|tamariki|mokopuna|couples|couple(?! (?:of|more)(?![\\p{L}]))|married|widow(?:s|ed|er|ers)?|divorc(?:ed|ees?)|newlyweds?|singles|single (?:person|people|buyers?|parents?|mums?|dads?|professionals?|men|women)|bachelors?(?! (?:pad|flat))|parents?(?![\'’]? retreat)|grandparents?|mums?|dads?|mothers?(?!-in-law)|fathers?(?!-in-law| christmas)|grandkids?|grandchild(?:ren)?|kids?|children|child(?![- ](?:safe(?:ty)?|proof(?:ed|ing)?)(?!\\p{L}))|toddlers?|babies|baby(?! grand)|little ones|empty[- ]nesters?|child[- ]free'), 'family status'],
+    [words('ladies|women|gentlemen|men(?![\'’]?s? sheds?)|gays?|lesbians?|lgbt\\p{L}*|queer|(?:straight|same[- ]sex) ' + PEOPLE), 'sex or sexuality'],
+    // Maori Hill is a suburb
+    [words('m(?:ā|a)ori(?! hill)|p(?:ā|a)keh(?:ā|a)|pasifika|pacific islanders?|(?:' + NATIONS + ')(?![ -]' + THINGS + ')|europeans|russians|germans|(?:european|russian|german|french|dutch|brazilian|white|black|foreign|overseas|immigrant|migrant) ' + PEOPLE + '|immigrants?|migrants?|foreigners?|ethnic(?:ity|ities|ally)?'), 'ethnicity'],
+    [words('christians?(?! (?:school|college|church))|catholics?(?! (?:school|college|church|cathedral))|muslims?|islam(?:ic)?|jewish|jews?|hindus?|buddhists?|sikhs?|religio(?:n|ns|us)|church[- ]?goers?|people of faith'), 'religion'],
+    [words('able[- ]bodied|disabled|disabilit(?:y|ies)|handicapped|deaf|blind ' + PEOPLE + '|wheelchair(?:[- ]bound| users?)'), 'disability'],
+    [words('(?:locals|kiwis|new zealanders|adults|owners) only|no (?:foreigners|immigrants|migrants|tenants|students)'), 'who is kept out']
+  ];
+  const PROMISE_WORDS = /\b(guarantee[sd]?|promise[sd]?|(sure|certain|bound) to (sell|fetch|achieve|get)|will (sell|fetch|achieve|attract|get) |record price|top dollar|(best|highest|premium) price)\b/i;
+  const whoWords = text => { const t = str(text).normalize('NFC'), out = []; WHO_WORDS.forEach(([re, kind]) => { const m = re.exec(t); if (m) out.push({ kind, word: m[2].trim() }); }); return out; };
+  function flags(text) {
+    const t = str(text), out = whoWords(t).map(x => Object.assign(x, { text: '"' + x.word + '" says ' + (x.kind === 'who is kept out' ? 'who the home isn\'t for' : 'who the home suits by ' + x.kind) + '. Advertising can\'t do that (Human Rights Act). Describe the life instead.' }));
+    const p = PROMISE_WORDS.exec(t); if (p) out.push({ kind: 'promise', word: p[0].trim(), text: '"' + p[0].trim() + '" reads as a promise about the result. Say what the home offers instead.' });
+    return out;
+  }
+  // the same words in a buyer's card, the summary and the shared vision: these go on the appraisal, and into the signed Schedule 8
+  function peopleFlags(text) { return whoWords(text).map(x => Object.assign(x, { text: '"' + x.word + '" describes ' + (x.kind === 'who is kept out' ? 'who to keep out' : 'people by ' + x.kind) + '. This goes on their appraisal and agreement, so describe the life they want instead.' })); }
+  // everything to check on one buyer's card. The first card's own words are the sellers' about themselves, so only his uses and name are read
+  const cardFlags = b => { const seen = new Set(); return peopleFlags([b.name, b.who, b.why].concat((b.uses || []).map(u => u.space + ': ' + u.use)).filter(Boolean).join('\n')).filter(x => !seen.has(x.kind) && seen.add(x.kind)); };
+  // the headline: 5 to 7 words, starting "To". A hint, never a rule.
+  function headlineHint(text) {
+    const t = one(text); if (!t) return '';
+    const n = t.split(' ').length, bits = [];
+    if (!/^to\b/i.test(t)) bits.push('start with "To"'); if (n < 5 || n > 7) bits.push('keep it to 5 to 7 words (this is ' + n + ')');
+    return bits.length ? 'It works best if you ' + bits.join(' and ') + '.' : '';
+  }
+
+  // ── The home's spaces: its rooms, its outdoor and extra spaces, and any Tim added ──
+  const listOf = v => Array.isArray(v) ? v.map(x => one(x && typeof x === 'object' ? (x.label || x.name || x.text || '') : x)).filter(Boolean)
+    : str(v).split(/[,;\n]+/).map(one).filter(Boolean);
+  const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+  function spaces(rooms, facts, added, uses) {
+    const out = [], seen = new Set(), put = s => { const t = cap(one(s)).slice(0, LIMITS.space), k = t.toLowerCase(); if (t && !seen.has(k)) { seen.add(k); out.push(t); } };
+    (rooms || []).forEach(r => put(r && r.label));
+    const fact = k => (facts || []).find(f => f && f.key === k && f.value_id !== null && f.source !== 'relab');
+    ['extra_spaces', 'garaging', 'outdoor'].forEach(k => { const f = fact(k); if (!f) return;
+      if (k === 'garaging') { if (one(Array.isArray(f.value) ? f.value.join(' ') : f.value) && !/^(no|none|0)\b/i.test(one(f.value)) && !out.some(s => /garage/i.test(s))) put('Garage'); return; }
+      listOf(f.value).forEach(x => { if (!/^(no|none)\b/i.test(x)) put(x); }); });
+    if (!out.length) ['Living areas', 'Kitchen', 'Bedrooms', 'Outdoors'].forEach(put);
+    (added || []).forEach(put);
+    (uses || []).forEach(u => put(u && u.space));   // a space already written about is never dropped from the page
+    return out;
+  }
+
+  // ── The seller's own words, as one text ──
+  // words: [{person, text}] from agent_buyers_get; the home's as a whole first, then each person's
+  const wordsText = d => ((d && d.words) || []).map(w => trim(w.text)).filter(Boolean).join('\n\n');
+  const mirrorOf = d => ((d && d.buyers) || []).find(b => b.kind === 'mirror') || null;
+
+  // ── The copy an appraisal or an agreement carries ──
+  // Only the chosen buyers, in the order of the cards (never the order of who'd pay more), and only what a seller may read
+  const cut = (t, n) => t.length <= n ? t : t.slice(0, n - 3).replace(/\s+\S*$/, '') + '...';   // never part way through a word
+  function copyOf(d) {
+    if (!d) return null;
+    const p = d.plan || {}, mine = wordsText(d);
+    const people = (d.buyers || []).filter(b => b.chosen && (one(b.name) || b.kind === 'mirror')).map(b => ({
+      name: one(b.name) || MIRROR, who: b.kind === 'mirror' ? cut(trim(b.who) || mine, 1200) : trim(b.who),
+      uses: (b.uses || []).filter(u => u && one(u.space) && trim(u.use)).map(u => ({ space: one(u.space), use: trim(u.use) })) })).filter(b => b.name !== MIRROR || b.who || b.uses.length);   // a first card nobody has said anything about is left out
+    const o = { people, summary: trim(p.summary), vision: one(p.vision) };
+    return people.length || o.summary || o.vision ? o : null;
+  }
+  // the same content, whatever order the database keeps its keys in
+  const flat = v => Array.isArray(v) ? '[' + v.map(flat).join(',') + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + flat(v[k])).join(',') + '}' : JSON.stringify(v === undefined ? null : v);
+  const same = (a, b) => flat(a || null) === flat(b || null);
+  const hasPlan = d => !!(d && (((d.buyers || []).some(b => b.chosen)) || (d.plan && (trim(d.plan.summary) || trim(d.plan.vision)))));
+  const agreed = d => !!(d && d.plan && d.plan.agreed_at && one(d.plan.vision));
+  // Schedule 8 as the agreement's set-up keeps it: what a seller may read, and the day it was agreed
+  function schedule8(d) { const c = copyOf(d); return c ? { buyers: c.people, summary: c.summary, vision: c.vision, agreed_at: (d.plan && d.plan.agreed_at) || null } : null; }
+  const has8 = m => !!(m && typeof m === 'object' && !Array.isArray(m) && ((Array.isArray(m.buyers) && m.buyers.length) || trim(m.summary) || trim(m.vision)));
+  // Schedule 8 on every screen that shows Schedule 7. t: the page's translator for the fixed words (what Tim and the seller wrote stays theirs)
+  function schedule8HTML(m, h) {
+    if (!has8(m)) return '';
+    const esc = h.esc, t = h.t || (x => x), para = x => trim(x).split(/\n{2,}/).filter(Boolean).map(p => '<p>' + esc(p).replace(/\n/g, '<br>') + '</p>').join('');
+    return '<div class="s8">' + (trim(m.summary) ? '<div translate="no">' + para(m.summary) + '</div>' : '')
+      + (Array.isArray(m.buyers) ? m.buyers : []).map(b => '<div class="s8-b" translate="no"><p><strong>' + esc(b.name) + '</strong></p>' + (trim(b.who) ? para(b.who) : '')
+        + ((b.uses || []).length ? '<ul>' + b.uses.map(u => '<li><strong>' + esc(u.space) + ':</strong> ' + esc(u.use) + '</li>').join('') + '</ul>' : '') + '</div>').join('')
+      + (trim(m.vision) ? '<p><strong>' + esc(t('Our shared vision')) + ':</strong> <span translate="no">' + esc(one(m.vision)) + '</span></p>' : '')
+      + '<p class="small">' + esc(t(GUIDE)) + '</p></div>';
+  }
+
+  // ── The record kept on this device ──
+  // One per home and person signed in: the newest read from the database, and what has been typed since. A send in the air is kept whole
+  // under its own id (so the same send twice counts once); typing meanwhile waits beside it. Nothing typed leaves it until it is saved.
+  //   { pid, base, server, plan: {}, buyers: { id: {...} }, words: { key: { v, was } }, send: null | { id, base, plan, buyers }, stale: null | {...}, err }
+  const PLAN_KEYS = ['summary', 'headline', 'ad_line', 'vision', 'agreed', 'shots', 'tips', 'targets', 'spaces', 'private_note'];
+  const recNew = pid => ({ pid, base: 0, server: null, plan: {}, buyers: {}, words: {}, send: null, stale: null, err: '' });
+  const keys = o => Object.keys(o || {});
+  const pending = r => !!(r && (r.send || keys(r.plan).length || keys(r.buyers).length || keys(r.words).length));
+  const over = (a, b) => { const o = Object.assign({}, a); keys(b).forEach(k => { o[k] = Object.assign({}, o[k], b[k]); }); return o; };
+  // what the page shows: the database's copy with everything typed since laid over it
+  function doc(r) {
+    const s = (r && r.server) || {}, patchP = Object.assign({}, r.send && r.send.plan, r.plan), patchB = over((r.send && r.send.buyers) || {}, r.buyers);
+    const plan = Object.assign({ summary: '', headline: '', ad_line: '', vision: '', agreed_at: null, shots: [], tips: [], targets: [], spaces: [], private_note: '' }, s.plan);
+    PLAN_KEYS.forEach(k => { if (k !== 'agreed' && k in patchP) { if (k === 'vision' && one(patchP.vision) !== one(plan.vision)) plan.agreed_at = null; plan[k] = patchP[k]; } });
+    if ('agreed' in patchP) plan.agreed_at = one(patchP.agreed) && one(patchP.agreed) === one(plan.vision) ? (plan.agreed_at || r.at || new Date().toISOString()) : null;
+    const buyers = ((s.buyers) || []).map(b => Object.assign({}, b, patchB[b.id])), have = new Set(buyers.map(b => b.id));
+    keys(patchB).forEach(id => { if (!have.has(id) && patchB[id].kind) buyers.push(Object.assign({ id, name: '', who: '', why: '', uses: [], chosen: false, position: 0, premium: null, premium_why: '', note: '' }, patchB[id])); });
+    // the first card is always there: until something is said about it, it has no row of its own (r.mirror is the id it will have)
+    if (r.mirror && !buyers.some(b => b.kind === 'mirror')) buyers.unshift({ id: r.mirror, kind: 'mirror', name: '', who: '', why: '', uses: [], chosen: false, position: 0, premium: null, premium_why: '', note: '' });
+    const live = buyers.filter(b => !b.removed).sort((a, b) => (b.kind === 'mirror') - (a.kind === 'mirror') || (a.position || 0) - (b.position || 0));
+    const words = (s.words || []).map(w => ({ person: w.person || null, text: w.text, at: w.at }));
+    keys(r.words).forEach(k => { const w = words.find(x => (x.person || '') === k); if (w) w.text = r.words[k].v; else words.push({ person: k || null, text: r.words[k].v, at: null }); });
+    return Object.assign({}, s, { plan, buyers: live, words });
+  }
+  function setPlan(r, k, v) { r.plan[k] = v; if (k === 'vision') r.plan.agreed = ''; r.err = ''; return r; }   // another line is never the one that was agreed
+  function setAgreed(r, on) { const v = one(doc(r).plan.vision); r.plan.agreed = on ? v : ''; if (on) r.at = new Date().toISOString(); r.err = ''; return r; }
+  function setBuyer(r, id, patch) { if (id === r.mirror && !(((r.server || {}).buyers) || []).some(b => b.id === id)) patch = Object.assign({ kind: 'mirror' }, patch); r.buyers[id] = Object.assign({}, r.buyers[id], patch); r.err = ''; return r; }
+  function setWords(r, person, v) { const k = person || '', was = r.words[k] ? r.words[k].was : trim((((r.server || {}).words || []).find(w => (w.person || '') === k) || {}).text); r.words[k] = Object.assign({}, r.words[k], { v, was }); if (trim(v) === was && r.words[k].other === undefined) delete r.words[k]; r.err = ''; return r; }
+  // the next send: the one already in the air, or everything typed so far
+  function nextSend(r, newId) {
+    if (!r.send && (keys(r.plan).length || keys(r.buyers).length)) { r.send = { id: newId(), base: r.base, plan: r.plan, buyers: r.buyers }; r.plan = {}; r.buyers = {}; }
+    return r.send;
+  }
+  const sendArgs = (r, s) => ({ p_property: r.pid, p_version: s.base, p_save: s.id, p_plan: s.plan, p_buyers: keys(s.buyers).map(id => Object.assign({ id }, s.buyers[id])) });
+  // the seller's words came back: saved, or changed on another device since the page read them
+  function wordsSent(r, k, v, res) {
+    const w = r.words[k]; if (!w) return r;
+    if (res && res.ok === false) { w.other = str(res.text); return r; }
+    const L = ((r.server || (r.server = {})).words || []).filter(x => (x.person || '') !== k); if (trim(res && res.text)) L.push({ person: k || null, text: res.text, at: res.at || null });
+    r.server.words = L; if (w.v === v) delete r.words[k]; else { w.was = trim(res && res.text); delete w.other; } return r;
+  }
+  // the person has come off the file, so the database can't take words of theirs: ask, rather than try for ever
+  function wordsGone(r, k) { const w = r.words[k]; if (w) { w.other = ''; w.gone = true; } return r; }
+  function wordsPick(r, k, mine) { const w = r.words[k]; if (!w || w.other === undefined) return r;
+    if (w.gone) { delete r.words[k]; if (mine && trim(w.v)) { const had = trim((doc(r).words.find(x => !x.person) || {}).text); setWords(r, '', (had ? had + '\n\n' : '') + trim(w.v)); } return r; }
+    if (mine) { w.was = trim(w.other); delete w.other; } else { const o = w.other; delete r.words[k]; wordsPut(r, k, o); } return r; }
+  function wordsPut(r, k, t) { const L = ((r.server || (r.server = {})).words || []).filter(x => (x.person || '') !== k); if (trim(t)) L.push({ person: k || null, text: t, at: null }); r.server.words = L; }
+  // the send came back: saved, or refused because another device saved first (what was typed goes back beside the rest, and the page asks)
+  function sent(r, id, res) {
+    if (!r.send || r.send.id !== id) return r;
+    if (res && res.ok) { r.base = res.version; r.server = Object.assign({}, r.server, { plan: res.plan, buyers: res.buyers, version: res.version }); r.send = null; r.err = ''; r.stale = null; return r; }
+    unsend(r); if (res && res.stale) r.stale = { plan: res.plan, buyers: res.buyers, version: res.version }; return r;
+  }
+  // a send that was refused: back to waiting, under anything typed since
+  function unsend(r) { if (r.send) { r.plan = Object.assign({}, r.send.plan, r.plan); r.buyers = over(r.send.buyers, r.buyers); r.send = null; } return r; }
+  // the database read again: with nothing waiting it is simply the newest; with something waiting, a newer version is a clash to ask about
+  function read(r, s) {
+    if (!keys(r.plan).length && !keys(r.buyers).length && !r.send) { r.base = s.version || 0; r.stale = null; }
+    else if (!r.send && (s.version || 0) !== r.base) r.stale = { plan: s.plan, buyers: s.buyers, version: s.version || 0 };
+    const keep = r.stale || (r.send && (s.version || 0) !== r.base);
+    r.server = keep && r.server ? Object.assign({}, s, { plan: r.server.plan, buyers: r.server.buyers, version: r.server.version }) : s;
+    r.err = r.err || ''; return r;
+  }
+  // ── A clash: three copies of each part, the one he was reading (r.server), his, and the other device's (r.stale) ──
+  // A list, or how a buyer would use each space, is put together line by line: what either device added stays, what either took off goes.
+  // Where both changed the very same thing his is kept, and mergeOf names it, with the other device's words, before he chooses.
+  const low = x => one(x).toLowerCase();
+  function mergeList(was, mine, theirs) { const W = new Set((was || []).map(low)), M = new Set((mine || []).map(low)), T = new Set((theirs || []).map(low));
+    return (theirs || []).filter(x => M.has(low(x)) || !W.has(low(x))).concat((mine || []).filter(x => !T.has(low(x)) && !W.has(low(x)))); }
+  function mergeUses(was, mine, theirs, lost) { const at = (L, k) => (L || []).find(u => low(u.space) === k && trim(u.use)) || null, use = u => trim(u && u.use), ks = [], out = [];
+    (theirs || []).concat(mine || []).forEach(u => { const k = low(u.space); if (k && !ks.includes(k)) ks.push(k); });
+    ks.forEach(k => { const w = at(was, k), m = at(mine, k), t = at(theirs, k), mineSame = use(m) === use(w), theirsSame = use(t) === use(w), keep = mineSame ? t : m;
+      if (!mineSame && !theirsSame && use(m) !== use(t)) lost(((m || t).space), use(t)); if (keep) out.push({ space: keep.space, use: keep.use }); });
+    return out; }
+  const LISTS = ['shots', 'tips', 'targets', 'spaces'], TEXTS = ['summary', 'headline', 'ad_line', 'vision', 'private_note'], CARD = ['name', 'who', 'why', 'note', 'premium_why'];
+  // what "keep my changes as well" would save, and what of the other device's it would replace: { plan, buyers, clashes: [{ part, name, text }] }
+  function mergeOf(r) {
+    const s = r.stale; if (!s) return null; const was = r.server || {}, wp = was.plan || {}, tp = s.plan || {}, clashes = [], hit = (part, name, text) => clashes.push({ part, name: name || '', text: trim(text) });
+    const plan = Object.assign({}, r.send && r.send.plan, r.plan), mine = over((r.send && r.send.buyers) || {}, r.buyers), buyers = {};
+    // a part he touched and left as it was is no change of his: the other device's stands
+    const mark = (part, name, o, k, w, t) => { if (!(k in o)) return; if (trim(o[k]) === trim(w[k])) delete o[k]; else if (trim(t[k]) !== trim(w[k]) && trim(t[k]) !== trim(o[k])) hit(part, name, t[k]); };
+    TEXTS.forEach(k => mark(k, '', plan, k, wp, tp));
+    // the tick belongs to one line: his counts only for the line that will stand, and it is said when a tick made there would come off
+    if ('agreed' in plan) { const line = one('vision' in plan ? plan.vision : tp.vision), his = one(plan.agreed);
+      if (his ? his !== line : !('vision' in plan) && (!wp.agreed_at || one(tp.vision) !== one(wp.vision))) { if (his) hit('agreed_mine', '', tp.vision); delete plan.agreed; }
+      else if ((!his || line !== one(tp.vision)) && tp.agreed_at && (!wp.agreed_at || one(tp.vision) !== one(wp.vision))) hit('agreed_there', '', tp.vision); }
+    LISTS.forEach(k => { if (k in plan) plan[k] = mergeList(wp[k], plan[k], tp[k]); });
+    // both devices began the first card: one card
+    { const m = (s.buyers || []).find(b => b.kind === 'mirror'), x = r.mirror && mine[r.mirror]; if (m && x && m.id !== r.mirror) { mine[m.id] = Object.assign({}, x, mine[m.id]); delete mine[m.id].kind; delete mine[r.mirror]; } }
+    keys(mine).forEach(id => {
+      let p = Object.assign({}, mine[id]); const w = (was.buyers || []).find(b => b.id === id), t = (s.buyers || []).find(b => b.id === id), name = one(p.name) || one((t || w || {}).name) || MIRROR;
+      if (!t && w) {   // the other device took this buyer off
+        if (p.removed) return;
+        if (!CARD.concat(['uses']).some(k => k in p) && p.chosen !== true) return;   // only the order moved: it stays off
+        buyers[id] = Object.assign({ kind: w.kind }, ...CARD.concat(['uses', 'chosen', 'position', 'premium']).filter(k => w[k] !== undefined).map(k => ({ [k]: w[k] })), p, { removed: false }); hit('back', name, ''); return;
+      }
+      if (t) {
+        const b = w || {};
+        if (p.removed) { if (w && CARD.concat(['uses']).some(k => flat(t[k]) !== flat(w[k]))) hit('off', name, ''); }
+        else { if (w) ['chosen', 'position', 'premium'].forEach(k => { if (k in p && (p[k] || 0) === (w[k] || 0)) delete p[k]; }); CARD.forEach(k => mark('buyer_' + k, name, p, k, b, t));
+          if ('uses' in p) p.uses = mergeUses(b.uses, p.uses, t.uses, (space, text) => hit('use:' + space, name, text)); }
+      } else if (!p.removed) p = Object.assign({}, p, { removed: false });   // one of his the page never saw saved: if its save did land, and it was taken off there since, his words still show
+      if (keys(p).length) buyers[id] = p;
+    });
+    return { plan, buyers, clashes };
+  }
+  // his answer: keep what he typed here, put together with the newest, or take the other device's
+  function keepMine(r) { const s = r.stale; if (!s) return r; const m = mergeOf(r); r.plan = m.plan; r.buyers = m.buyers; r.send = null; r.base = s.version;
+    r.server = Object.assign({}, r.server, s); r.stale = null; return r; }
+  function takeTheirs(r) { const s = r.stale; if (!s) return r; r.plan = {}; r.buyers = {}; r.send = null; r.base = s.version; r.server = Object.assign({}, r.server, s); r.stale = null; return r; }
+
+  root.BUYD = { STORY, STORY_TITLE, STORY_NOTE, ASK, ASK_HELP, GUIDE, SCHEDULE, MIRROR, MAX, LIMITS, WHO_WORDS, PROMISE_WORDS, flags, peopleFlags, cardFlags, headlineHint, spaces, wordsText, mirrorOf, copyOf, same, hasPlan, agreed, schedule8, has8, schedule8HTML,
+    recNew, pending, doc, setPlan, setAgreed, setBuyer, setWords, nextSend, sendArgs, sent, unsend, wordsSent, wordsGone, wordsPick, read, mergeOf, keepMine, takeTheirs };
+  if (typeof module !== 'undefined' && module.exports) module.exports = root.BUYD;
 })(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
@@ -12683,6 +13005,8 @@ window.JOURNEY_MEDIA_HINTS = {
     // 060: quick captures kept on this phone stay there (as photos waiting do) and save next time he signs in here
     const caps = IS_AGENT ? (await capAll()).filter(c => c.state !== 'file').length : 0;
     if (caps && !window.confirm(`${caps} ${caps === 1 ? 'capture is' : 'captures are'} kept on this phone and not saved yet. ${caps === 1 ? 'It stays' : 'They stay'} on this phone and ${caps === 1 ? 'saves' : 'save'} next time you sign in. Sign out now?`)) return;
+    const bds = IS_AGENT ? buyWaiting() : 0;   // 085: the same for buyer development
+    if (bds && !window.confirm(`Buyer development for ${bds === 1 ? 'a home isn\'t' : bds + ' homes isn\'t'} saved yet. ${Object.keys(BUY.mem).length ? 'This browser can\'t keep a copy, so your changes are lost if you sign out now. Sign out anyway?' : 'Your changes stay on this device until you sign in here again. Sign out now?'}`)) return;
     INS_EPOCH++;   // a save still on its way finishes without writing anything back to the phone
     try { inspIds().forEach(id => localStorage.removeItem('inspQ:' + id)); localStorage.removeItem('inspOpen'); localStorage.removeItem(AGENT_MARK); } catch (_) { }
     INS = null; Object.keys(INS_STATE).forEach(k => { delete INS_STATE[k]; });
@@ -12986,6 +13310,7 @@ window.JOURNEY_MEDIA_HINTS = {
       <div class="choices">${f.radio('mkt', 'go', 'Go with this', '', 'go')}${f.radio('mkt', 'later', 'Sign now, agree marketing later', 'Nothing is booked or spent until you approve a budget in writing', 'go')}</div>`}
     <div class="card" id="mktTable"></div>
     ${CFG.schedule && (CFG.schedule.phases || []).length ? `<h2>Your campaign timeline</h2><p class="small">A guide to what happens when. Dates may move a little with bookings and weather.</p>${scheduleHTML(CFG.schedule)}` : ''}
+    ${BUYD.has8(CFG.mdev) ? `<h2>Marketing development</h2><div class="card">${BUYD.schedule8HTML(CFG.mdev, { esc })}</div>` : ''}
     <div class="card note tight"><h3>Paying through List Now</h3><p class="small" style="margin:0">Invoices are issued through List Now, our payment partner. You choose how to settle with them: up front, in instalments, or deducted at settlement. Their terms and eligibility apply.</p></div>
     <div class="card tight"><h3>Rebates and commissions</h3><p class="small" style="margin:0">McGuire Real Estate doesn't receive any rebates, discounts or commissions from these suppliers. <span class="clause">Clause 7.1.1</span></p></div>
     <div class="err"></div>`;
@@ -13551,6 +13876,7 @@ function lawyerForm(id, title, blurb) {
         ${fold('tl', 'Timeline', 'Loading...', tlTile, 'keep-h')}
         ${fold('fv','First visit', pfv.length ? `${n(pfv.length, 'visit', 'visits')} · last ${fmtDate(pfv[0].started_at)}` : 'None yet', fvTile)}
         ${fold('apr', 'Appraisal report', papr.length ? `${n(papr.length, 'report', 'reports')} · updated ${fmtDate(papr[0].updated_at)}` : 'None yet', aprTile)}
+        ${PORTAL ? fold('buy', 'Buyer development', 'Loading...', buyTileHTML(id)) : ''}
         ${fold('area', 'Area reports', 'None yet', `<div class="pfold-b">${arSlot('property', id, true)}</div>`, 'no-print')}
         ${fold('off', 'Offers', offFact, offTile)}
         ${fold('forms', 'Documents after signing', pforms.length ? `${pforms.filter(x => x.status === 'signed').length} of ${pforms.length} signed` : 'None yet', formsTile)}
@@ -13594,6 +13920,7 @@ function lawyerForm(id, title, blurb) {
     $$('[data-agopen]').forEach(b => b.addEventListener('click', () => viewAgentDetail(b.dataset.agopen)));
     fvTileWire(id);
     tlMount($('#tlCard'), id);   // 073 (read after the page is drawn; never waited on)
+    buyTileFact(id);   // 085, the same way
     arMount();   // 086: its area reports
     wireStageTile(id, p, inForce);
     offersTileWire(p, OFX);
@@ -15439,6 +15766,298 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     top();
   }
 
+  /* ───────── 085: Buyer development (onboarding/BUYER-DEVELOPMENT-PLAN.md) ─────────
+     Who is likely to buy, and how they'd use the home: one page (properties/<id>/buyers) and the same thing as an overlay over the appraisal.
+     Every change is kept on this device at once (buyers-core.js holds the record's rules) and saved by itself; with no signal it waits and
+     tries again. The database refuses a save made from an older version, and the page then asks instead of writing over the other device. */
+  const BUY = { cur: null, mem: {}, t: null, running: {}, off: {} };
+  const buyKey = pid => `mre-bd:${fvMe()}:${pid}`;
+  const buyRead = pid => { const k = buyKey(pid); if (BUY.mem[k]) return BUY.mem[k]; try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (_) { return null; } };
+  const buyWrite = r => { const k = buyKey(r.pid); try { localStorage.setItem(k, JSON.stringify(r)); delete BUY.mem[k]; } catch (_) { BUY.mem[k] = r; } };   // a full or blocked store: this tab's memory
+  const buyHas = pid => { const r = buyRead(pid); return !!(r && r.server); };
+  const buyDoc = pid => BUYD.doc(buyRead(pid) || BUYD.recNew(pid));
+  const buyWho = d => (d.buyers || []).filter(b => b.chosen).map(b => b.name || BUYD.MIRROR);
+  const buyRanked = d => (d.buyers || []).filter(b => b.chosen).sort((a, b) => (a.premium || 99) - (b.premium || 99) || (b.kind === 'mirror') - (a.kind === 'mirror') || (a.position || 0) - (b.position || 0));
+  function buyEdit(pid, fn) { const r = buyRead(pid) || BUYD.recNew(pid); fn(r); buyWrite(r); buyPaint(); clearTimeout(BUY.t); BUY.t = setTimeout(() => buyFlush(pid), 900); }
+  async function buyFlush(pid, manual) {
+    if (!IS_AGENT || !okId(pid)) return 'none';
+    if (BUY.running[pid]) { await BUY.running[pid]; if (!manual) return 'busy'; }
+    let r = buyRead(pid); if (!r || !BUYD.pending(r)) return 'ok';
+    if (r.stale) return 'stale'; if (r.err && !manual) return 'err'; if (fvOffline()) { BUY.off[pid] = true; buyPaint(); return 'offline'; }
+    let done; BUY.running[pid] = new Promise(x => { done = x; }); buyPaint(); let state = 'ok', ask = false;
+    const fail = (e, undo) => { if (netErr(e)) { BUY.off[pid] = true; state = 'offline'; return; } const x = buyRead(pid); if (undo) BUYD.unsend(x); x.err = String((e && e.message) || 'try again.'); buyWrite(x); state = 'err'; };
+    try {
+      if (r.err) { r.err = ''; buyWrite(r); }
+      for (let n = 0; n < 12 && state === 'ok'; n++) {
+        if (n) r = buyRead(pid);
+        const s = BUYD.nextSend(r, fvUid);
+        if (s) {
+          buyWrite(r); let q; try { q = await bgRpc('agent_buyers_save', BUYD.sendArgs(r, s)); } catch (e) { q = { error: e }; }
+          if (q.error || !q.data) { fail(q.error, true); break; }
+          r = buyRead(pid); BUYD.sent(r, s.id, q.data); buyWrite(r); BUY.off[pid] = false; if (r.stale) state = 'stale'; continue;
+        }
+        const k = Object.keys(r.words).find(x => r.words[x].other === undefined); if (k === undefined) { if (Object.keys(r.words).length) ask = true; break; }   // their words still to settle: not saved, whatever else is
+        const w = Object.assign({}, r.words[k]); let q; try { q = await bgRpc('agent_buyers_words', { p_property: pid, p_person: k || null, p_value: w.v, p_was: w.was }); } catch (e) { q = { error: e }; }
+        if (q.error && /isn't on this property file/.test(String(q.error.message || ''))) { r = buyRead(pid); BUYD.wordsGone(r, k); buyWrite(r); state = 'stale'; break; }
+        if (q.error || !q.data) { fail(q.error, false); break; }
+        r = buyRead(pid); BUYD.wordsSent(r, k, w.v, q.data); buyWrite(r); BUY.off[pid] = false; if (r.words[k] && r.words[k].other !== undefined) state = 'stale';
+      }
+      if (state === 'ok' && BUY.cur && BUY.cur.pid === pid) BUY.cur.old = false;
+    } finally { delete BUY.running[pid]; done(); }
+    if (state === 'stale' && BUY.cur && BUY.cur.pid === pid) buyDraw(); else buyPaint();
+    return state === 'ok' && ask ? 'stale' : state;
+  }
+  // everything of his still waiting on this device, for any home (the portal opening, the signal returning, and every 20 seconds)
+  function buyIds() { const pre = buyKey(''), ids = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(pre)) ids.push(k.slice(pre.length)); } } catch (_) { } Object.keys(BUY.mem).forEach(k => { const p = k.startsWith(pre) && k.slice(pre.length); if (p && !ids.includes(p)) ids.push(p); }); return ids; }
+  const buyWaiting = () => buyIds().filter(pid => okId(pid) && BUYD.pending(buyRead(pid))).length;
+  function buySyncAll() {
+    if (!IS_AGENT) return;
+    buyIds().forEach(pid => { const r = okId(pid) && buyRead(pid); if (r && BUYD.pending(r) && !r.err && !r.stale) buyFlush(pid); });
+    // the page opened from the copy kept here: read again once there is signal (never while he is typing)
+    const V = BUY.cur; if (V && V.old && V.drawn && !fvOffline() && !buyTyping(V)) bgRpc('agent_buyers_get', { p_property: V.pid }).then(({ data }) => { if (!data || BUY.cur !== V || buyTyping(V)) return; buyWrite(BUYD.read(buyRead(V.pid) || BUYD.recNew(V.pid), data)); V.old = false; BUY.off[V.pid] = false; buyDraw(); }, () => { });
+  }
+  const buyTyping = V => V.host.contains(document.activeElement) && /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName);
+  if (PORTAL) { window.addEventListener('online', buySyncAll); setInterval(buySyncAll, 20000);
+    // the same page open in another tab on this device shares one record: what was typed there shows here, unless he is typing here
+    window.addEventListener('storage', e => { const V = BUY.cur; if (!V || e.key !== buyKey(V.pid)) return; if (buyTyping(V)) buyPaint(); else buyDraw(); }); }
+  function buyState(pid) {
+    const r = buyRead(pid), V = BUY.cur; if (!r) return ['ok', ''];
+    if (r.stale || Object.values(r.words).some(w => w.other !== undefined)) return ['err', !r.stale && Object.values(r.words).every(w => w.gone || w.other === undefined) ? 'Not saved: some words need your say. See below.' : 'Not saved: this was changed on another device. See below.'];
+    if (r.err) return ['err', 'Not saved: ' + r.err];
+    const noSig = BUY.off[pid] || fvOffline();
+    if (BUYD.pending(r)) return noSig && !BUY.running[pid] ? ['wait', BUY.mem[buyKey(pid)] ? 'Not saved yet: no signal, and this browser can\'t keep a copy. Leave this page open until it saves.' : 'Not saved yet: no signal. It is kept on this device and saves by itself when the signal returns.'] : ['busy', 'Saving...'];
+    return V && V.old ? ['wait', 'No signal. This is the copy kept on this device.'] : ['ok', r.server && (r.server.version || (r.server.words || []).length) ? 'Saved' : 'Nothing written yet'];
+  }
+  // the parts that follow the typing without redrawing the page: the state, each fold's answer, and the notes beside a field
+  function buyPaint() {
+    const V = BUY.cur; if (!V || !V.host.isConnected || !V.drawn) return; const q = s => V.host.querySelector(s), d = buyDoc(V.pid);
+    const [k, t] = buyState(V.pid), st = q('#bdState'); if (st) { st.dataset.kind = k; if (st.textContent !== t) st.textContent = t; } const re = q('#bdRetry'); if (re) re.hidden = k !== 'err' || !(buyRead(V.pid) || {}).err;
+    const bx = q('#bdBothBox'), rx = bx && buyRead(V.pid); if (rx && rx.stale) { const h = buyClashes(rx, V.present); if (V.both !== h) { V.both = h; bx.innerHTML = h; } }
+    const f = buyFacts(d); Object.keys(f).forEach(x => { const e = q(`[data-bdfact="${x}"]`); if (e && e.textContent !== f[x]) e.textContent = f[x]; });
+    V.host.querySelectorAll('[data-bdnote]').forEach(e => { const h = buyNote(e.dataset.bdnote, d); if (e.innerHTML !== h) e.innerHTML = h; });
+    // the open card's own name follows his typing (its buttons say it too), and the first card carries the seller's words
+    d.buyers.forEach(b => { const c = q(`[data-bdcard="${CSS.escape(b.id)}"]`); if (!c || (b.id !== V.edit && b.kind !== 'mirror')) return; const nm = b.name || (b.kind === 'mirror' ? BUYD.MIRROR : 'No name yet'), t = c.querySelector('.ct');
+      if (t.textContent !== nm) { t.textContent = nm; c.querySelectorAll('.bd-btns [aria-label]').forEach(x => x.setAttribute('aria-label', x.getAttribute('aria-label').replace(/: [^]*$/, ': ' + nm))); }
+      const w = c.querySelector('.bd-who'), who = b.kind === 'mirror' ? b.who || BUYD.wordsText(d) || 'Ask them in step 2, and their words appear here.' : b.who; if (w && w.textContent !== who) w.textContent = who; });
+    const a = q('#bdAgree'); if (a) { const has = !!String(d.plan.vision || '').trim(); a.disabled = !has; if (a.checked !== !!d.plan.agreed_at) a.checked = !!d.plan.agreed_at; const s = q('#bdAgreeSays'); if (s) s.textContent = d.plan.agreed_at ? `Agreed together on ${fmtDate(d.plan.agreed_at)}.` : V.cleared ? 'The line changed, so the tick came off. Tick it again once you\'ve both agreed.' : has ? 'Tick it when you both agree. It keeps the date. It isn\'t a signature.' : 'Write the line first.'; }
+  }
+  const buyShort = (t, n) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 3).trim() + '...' : s; };
+  function buyFacts(d) {
+    const who = buyWho(d), p = d.plan, uses = d.buyers.filter(b => b.chosen).reduce((n, b) => n + (b.uses || []).filter(u => String(u.use || '').trim()).length, 0), ranked = buyRanked(d), n = p.shots.length + p.tips.length + p.targets.length, drafted = d.buyers.filter(b => b.kind !== 'mirror').length;
+    return { why: 'The garage that sold a house', story: buyShort(BUYD.wordsText(d), 60) || 'Not asked yet', who: who.length ? buyShort(who.join(', '), 70) : drafted ? `${drafted} written, none chosen yet` : 'None yet', uses: uses ? `${uses} ${uses === 1 ? 'space' : 'spaces'} described` : 'None yet',
+      premium: ranked.some(b => b.premium) ? buyShort(ranked.map(b => b.name || BUYD.MIRROR).join(', then '), 70) : 'Not ordered yet', sum: buyShort(p.headline || p.summary, 60) || 'Not written yet', vision: p.agreed_at ? `Agreed ${fmtDate(p.agreed_at)}` : String(p.vision || '').trim() ? 'Written, not agreed yet' : 'Not written yet', camp: n ? `${n} ${n === 1 ? 'line' : 'lines'}` : 'None yet' };
+  }
+  // the note beside a field: words advertising can't use (headline, ad line, the campaign lists), or what the appraisal would refuse
+  function buyNote(k, d) {
+    const V = BUY.cur, p = d.plan, [kind, id] = k.split(':'), say = L => L.filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
+    // more than a list holds is never dropped without a word
+    const raw = ['shots', 'tips', 'targets'].includes(kind) ? (V.raw[kind] != null ? V.raw[kind] : p[kind].join('\n')).split('\n').map(x => x.trim()).filter(Boolean) : [], over = [raw.length > 20 ? `This holds 20 lines. The last ${raw.length - 20 === 1 ? 'one isn\'t' : raw.length - 20 + ' aren\'t'} saved.` : '', raw.slice(0, 20).some(x => x.length > BUYD.LIMITS.line) ? `A line holds ${BUYD.LIMITS.line} letters. The rest of the long one isn't saved: split it in two.` : ''];
+    if (V.present) return say(over);
+    if (kind === 'headline') return say(BUYD.flags(p.headline).map(x => x.text).concat(BUYD.headlineHint(p.headline)));
+    if (kind === 'ad_line') return say(BUYD.flags(p.ad_line).map(x => x.text));
+    if (['shots', 'tips', 'targets'].includes(kind)) return say(over.concat(...p[kind].map(l => BUYD.flags(l).map(x => x.text))));
+    const read = t => APPR.wordingProblem(t) || (APPR.contactProblem ? APPR.contactProblem(t) : '');
+    if (kind === 'summary' || kind === 'vision') return say([read(p[kind])].concat(BUYD.peopleFlags(p[kind]).map(x => x.text)));
+    const b = d.buyers.find(x => x.id === id); if (!b) return '';
+    const left = !b.chosen ? '' : b.kind !== 'mirror' ? (String(b.name || '').trim() ? '' : 'Give them a name. Without one they\'re left off the appraisal and the agreement.')
+      : b.name || b.who || BUYD.wordsText(d) || (b.uses || []).some(u => String(u.use || '').trim()) ? '' : 'Nothing is written about them yet, so they\'re left off the appraisal and the agreement.';
+    return say([left].concat(BUYD.cardFlags(b).map(x => x.text), [read([b.name, b.who].join('\n')) || (b.uses || []).map(u => read(u.space + ': ' + u.use)).find(Boolean)]));
+  }
+  const buyArea = (id, label, val, o) => `<label class="f" for="${id}">${label}${o.opt ? ` <span class="opt">${o.opt}</span>` : ''}</label><textarea id="${id}" class="bd-grow" rows="${o.rows || 2}" maxlength="${o.max}"${o.ph ? ` placeholder="${esc(o.ph)}"` : ''} ${o.attr}>${esc(val || '')}</textarea>${o.note ? `<div class="bd-note" data-bdnote="${o.note}" role="status"></div>` : ''}`;
+  const buySug = (key, label, val) => `<div class="bd-sug" data-bdsug="${key}"><p><strong>${label}</strong> ${Array.isArray(val) ? '' : esc(val)}</p>${Array.isArray(val) ? `<ul>${val.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}<button class="btn link" type="button" data-bda="usesum" data-k="${key}" aria-label="Use the suggested ${label.toLowerCase()}">Use this</button></div>`;
+  const BUY_LISTS = [['shots', 'Photo shot list', 'The life the photos should show, one on each line'], ['tips', 'Presentation tips', 'What helps buyers picture it, one on each line'], ['targets', 'Who to target', 'Where these buyers are, one on each line']];
+  function buyCard(b, d, V, L, i) {
+    const sug = !b.chosen && (V.r.sug && V.r.sug.buyers || []).includes(b.id), nm = b.name || (b.kind === 'mirror' ? BUYD.MIRROR : 'No name yet'), mir = b.kind === 'mirror', ed = V.edit === b.id, who = mir ? (b.who || BUYD.wordsText(d)) : b.who, id = esc(b.id);
+    return `<li class="bd-card"${mir ? ' data-bdmirror' : ` data-ord="${id}"`} data-bdcard="${id}">
+      <label class="choice cb"><input type="checkbox" data-bdpick="${id}"${b.chosen || sug ? ' checked' : ''}><span class="mark"></span><span><span class="ct" translate="no">${esc(nm)}</span>${!V.present && b.kind === 'ai' ? ' <span class="pill of-draft">AI draft</span>' : ''}${sug ? ' <span class="pill okp">Suggested</span>' : ''}${mir ? '<span class="cd">The person they had in mind, in their own words</span>' : ''}<span class="cd bd-who">${esc(who || (mir ? 'Ask them in step 2, and their words appear here.' : ''))}</span>${!mir && b.why ? `<span class="cd bd-who"><em>Why this home:</em> ${esc(b.why)}</span>` : ''}</span></label>
+      <div class="bd-btns">${mir ? '' : `<span class="bd-grip" aria-hidden="true" title="Drag to move">⋮⋮</span><button class="btn link" type="button" data-bda="up" data-id="${id}" aria-label="Move up: ${esc(nm)}"${i ? '' : ' disabled'}>↑</button><button class="btn link" type="button" data-bda="down" data-id="${id}" aria-label="Move down: ${esc(nm)}"${i < L - 1 ? '' : ' disabled'}>↓</button>`}<button class="btn link" type="button" data-bda="edit" data-id="${id}" aria-expanded="${ed}" aria-label="${ed ? 'Close' : 'Change'}: ${esc(nm)}">${ed ? 'Close' : 'Change'}</button>${mir ? '' : `<button class="btn link" type="button" data-bda="rm" data-id="${id}" aria-label="Take off: ${esc(nm)}">Take off</button>`}</div>
+      ${ed ? `<div class="bd-ed"><label class="f" for="bdN">What we call them</label><input type="text" id="bdN" maxlength="${BUYD.LIMITS.name}" value="${esc(b.name)}" placeholder="${mir ? BUYD.MIRROR : 'For example: The hands-on maker'}" data-bdb="name" data-id="${id}">
+        ${mir ? '<p class="small">Their words come from step 2.</p>' : buyArea('bdW', 'Who they are', b.who, { rows: 2, max: BUYD.LIMITS.who, attr: `data-bdb="who" data-id="${id}"`, ph: 'The life they want, not their age or family' }) + buyArea('bdY', 'Why this home', b.why, { rows: 2, max: BUYD.LIMITS.why, attr: `data-bdb="why" data-id="${id}"` })}
+        ${V.present ? '' : buyArea('bdP', 'Private note', b.note, { rows: 1, max: BUYD.LIMITS.note, attr: `data-bdb="note" data-id="${id}"`, opt: '(only you see this)' })}</div>` : !V.present && b.note ? `<p class="small bd-priv">Your note: ${esc(b.note)}</p>` : ''}
+      <div class="bd-note" data-bdnote="buyer:${id}" role="status"></div></li>`;
+  }
+  function buyDraw(focus) {
+    const V = BUY.cur; if (!V || !V.host.isConnected) return; const pid = V.pid, r = V.r = buyRead(pid) || BUYD.recNew(pid), d = V.d = BUYD.doc(r), p = d.plan, s = r.server || {}, pr = V.present, f = buyFacts(d), y = V.o.over ? V.host.parentElement.scrollTop : window.scrollY;
+    // redrawn while he types (a clash has come up): the cursor stays in the same field, at the same place on the screen
+    const was = !focus && buyTyping(V) && document.activeElement.id ? { id: document.activeElement.id, top: document.activeElement.getBoundingClientRect().top, a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd, v: document.activeElement.value } : null;
+    const step = (k, n, title, html) => `<details class="pfold bd-step" id="bd-${k}" data-bdstep="${k}"${V.open.has(k) ? ' open' : ''}><summary><span class="bd-n" aria-hidden="true">${n}</span><span class="pfold-t">${title}</span><small class="pfold-f" data-bdfact="${k}">${esc(f[k])}</small></summary><div class="pfold-b">${html}</div></details>`;
+    const sum = (r.sug && r.sug.sum) || {}, people = s.people || [], who = V.who || '', word = (d.words.find(w => (w.person || '') === who) || {}).text || '', ans = s.answers || [], val = v => Array.isArray(v) ? v.join(', ') : typeof v === 'object' && v ? JSON.stringify(v) : String(v == null ? '' : v);
+    const qa = L => `<dl class="bd-qa">${L.map(a => `<div><dt>${esc(a.text)}${a.who ? ` <span class="small">${esc(a.who)}</span>` : ''}</dt><dd translate="no">${esc(val(a.value))}</dd></div>`).join('')}</dl>`, story = ans.filter(a => a.grp === 'story'), ideal = ans.filter(a => a.grp !== 'story');
+    const mirror = BUYD.mirrorOf(d), others = d.buyers.filter(b => b.kind !== 'mirror'), chosen = d.buyers.filter(b => b.chosen), full = others.length >= BUYD.MAX, sugN = (r.sug && r.sug.buyers || []).filter(x => others.some(b => b.id === x && !b.chosen)).length;
+    const visitLink = s.visit && PORTAL && !V.o.over ? plink(`properties/${pid}/first-visit/${s.visit}/buyers`, 'Change these on the first visit', 'btn link') : '';
+    const clash = r.stale ? `<div class="card warnc tight" id="bdClash"><h2>Changed on another device</h2><p>This plan was saved somewhere else after you opened it here, so your changes haven't been saved over it. They are still here, on this device.</p><p class="small">What you changed here: ${esc(buyMine(r, pr).join(', ') || 'nothing')}.</p><div id="bdBothBox">${buyClashes(r, pr)}</div><div class="toolbar"><button class="btn primary" type="button" data-bda="mine">Keep my changes as well</button><button class="btn ghost" type="button" data-bda="theirs">Use the other device's</button></div></div>` : '';
+    const wclash = Object.keys(r.words).filter(k => r.words[k].other !== undefined).map(k => r.words[k].gone ? `<div class="card warnc tight" data-bdwclash="${esc(k)}"><p>These words were for someone who isn't on this property file any more, so they can't be saved as theirs:</p><blockquote class="bd-quote" translate="no">${esc(r.words[k].v || '(nothing)')}</blockquote><div class="toolbar"><button class="btn primary" type="button" data-bda="wmine" data-k="${esc(k)}">Keep them as the home's</button><button class="btn ghost" type="button" data-bda="wtheirs" data-k="${esc(k)}">Let them go</button></div></div>` : `<div class="card warnc tight" data-bdwclash="${esc(k)}"><p>Their words were changed on another device to:</p><blockquote class="bd-quote" translate="no">${esc(r.words[k].other || '(nothing)')}</blockquote><p>Yours here:</p><blockquote class="bd-quote" translate="no">${esc(r.words[k].v || '(nothing)')}</blockquote><div class="toolbar"><button class="btn primary" type="button" data-bda="wmine" data-k="${esc(k)}">Keep mine</button><button class="btn ghost" type="button" data-bda="wtheirs" data-k="${esc(k)}">Use the other</button></div></div>`).join('');
+    const spaces = BUYD.spaces(s.rooms, r.facts, p.spaces, []), fill = (r.sug && r.sug.fill) || {};
+    const doOf = b => { const L = BUYD.spaces(s.rooms, r.facts, p.spaces, b.uses), fs = fill[b.id] || [], left = fs.filter(u => !((b.uses || []).find(x => x.space.toLowerCase() === u.space.toLowerCase()) || {}).use), done = (b.uses || []).filter(u => String(u.use || '').trim()).length, nm = b.name || BUYD.MIRROR;
+      return `<details class="bd-do" data-bddo="${esc(b.id)}"${V.open.has('do:' + b.id) || chosen.length === 1 ? ' open' : ''}><summary><strong translate="no">${esc(nm)}</strong> <span class="small">${done ? done + ' written' : 'none yet'}</span></summary>${left.length && !pr ? `<button class="btn ghost" type="button" data-bda="fillall" data-id="${esc(b.id)}">Use all ${left.length} suggested</button>` : ''}
+        ${L.map((x, i) => { const u = (b.uses || []).find(z => z.space.toLowerCase() === x.toLowerCase()), g = !pr && left.find(z => z.space.toLowerCase() === x.toLowerCase()); return `<label class="f" for="bdU${esc(b.id.slice(0, 8))}${i}">${esc(x)}<span class="ord-vh"> for ${esc(nm)}</span></label><textarea id="bdU${esc(b.id.slice(0, 8))}${i}" class="bd-grow" rows="1" maxlength="${BUYD.LIMITS.use}" data-bduse="${esc(x)}" data-id="${esc(b.id)}">${esc(u ? u.use : '')}</textarea>${g ? `<div class="bd-sug"><p>${esc(g.use)}</p><button class="btn link" type="button" data-bda="fill" data-id="${esc(b.id)}" data-space="${esc(g.space)}" aria-label="Use the suggestion for ${esc(x)}">Use this</button></div>` : ''}`; }).join('')}</details>`; };
+    const ranked = buyRanked(d);
+    V.host.innerHTML = `${pr ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}
+      <div class="bd-top"><h1 tabindex="-1" id="bdH1">Buyer development</h1>${V.o.over ? '<button class="btn primary" type="button" data-bda="close" id="bdClose">Done</button>' : ''}</div>
+      <p class="lede" translate="no">${esc(s.address || '')}</p>
+      <div class="bd-bar no-print"><span id="bdState" class="bd-state" role="status" aria-live="polite"></span><button class="btn link" type="button" id="bdRetry" data-bda="retry" hidden>Try again</button><button class="btn ghost" type="button" data-bda="present" id="bdPresent" aria-pressed="${pr}">${pr ? 'Back to my view' : 'Show it to the seller'}</button></div>
+      ${clash}${wclash}
+      <div class="pfolds bd-steps">
+      ${step('why', 1, 'Why we do this', `<h2 class="bd-story-h">${esc(BUYD.STORY_TITLE)}</h2><p id="bdStory">${esc(BUYD.STORY)}</p><p class="small" id="bdStoryNote">${esc(BUYD.STORY_NOTE)}</p>`)}
+      ${step('story', 2, "The home's story", `${people.length ? `<label class="f" for="bdWho">Whose words?</label><select id="bdWho"><option value="">${people.length > 1 ? 'All of them' : 'The home\'s'}</option>${people.map(x => `<option value="${esc(x.id)}"${x.id === who ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
+        ${buyArea('bdWords', esc(BUYD.ASK), word, { rows: 3, max: BUYD.LIMITS.words, attr: `data-bdwords="${esc(who)}" aria-describedby="bdHelp"` })}<p class="small" id="bdHelp">${esc(BUYD.ASK_HELP)}</p>
+        ${d.words.filter(w => (w.person || '') !== who && String(w.text || '').trim()).map(w => `<blockquote class="bd-quote" translate="no">${esc(w.text)}<cite>${esc((people.find(x => x.id === w.person) || {}).name || 'The home\'s')}</cite></blockquote>`).join('')}
+        ${story.length ? `<h3>What they told us at the first visit</h3>${qa(story)}` : ''}${!pr && ideal.length ? `<details class="bd-ideal"><summary>Your quick notes on ideal buyers</summary>${qa(ideal)}</details>` : ''}${!pr && (story.length || ideal.length) ? visitLink : ''}`)}
+      ${step('who', 3, 'The Who', `<p class="small">Who is likely to fall for this home? Tick the ones you'll speak to.${others.length > 1 ? ' Drag a card to move it (on a phone, press and hold it first), or use the arrows.' : ''}</p>
+        <ul class="bd-cards">${mirror ? buyCard(mirror, d, V, 1, 0) : ''}</ul><ol class="bd-cards" id="bdCards" aria-label="Likely buyers, in order">${others.map((b, i) => buyCard(b, d, V, others.length, i)).join('')}</ol>
+        ${sugN ? `<div class="card note tight" id="bdSugBar"><p>${sugN === 1 ? 'One is' : 'The first two are'} ticked as a suggestion. Keep ${sugN === 1 ? 'it' : 'them'}, or tick your own.</p><div class="toolbar"><button class="btn primary" type="button" data-bda="keep">Keep ${sugN === 1 ? 'it' : 'these two'}</button></div></div>` : ''}
+        ${V.gone ? `<p class="small" id="bdGone">${esc(V.gone.name || 'That buyer')} is off the list. <button class="btn link" type="button" data-bda="undo">Put it back</button></p>` : ''}
+        <div class="toolbar">${pr ? '' : `<button class="btn primary" type="button" id="bdAiBuyers" data-bda="aibuyers">${others.length ? 'Draft more likely buyers' : 'Draft likely buyers'}</button>`}<button class="btn ghost" type="button" id="bdAdd" data-bda="add"${full ? ' disabled' : ''}>Add your own</button></div>${full ? '<p class="small">That is five, the most this holds.</p>' : ''}`)}
+      ${step('uses', 4, 'The Do', chosen.length ? `<p class="small">How would each of them use each space? Skip any you like.</p>${pr ? '' : '<div class="toolbar"><button class="btn ghost" type="button" id="bdAiUses" data-bda="aiuses">Suggest how they\'d use it</button></div>'}${chosen.map(doOf).join('')}
+        <div class="bd-addsp"><label class="f" for="bdSpace">Add a space</label><div class="bd-row"><input type="text" id="bdSpace" maxlength="${BUYD.LIMITS.space}" placeholder="For example: The loft"><button class="btn ghost" type="button" data-bda="addspace" id="bdSpaceGo">Add</button></div>${p.spaces.length ? `<p class="small">You added: ${p.spaces.map(x => `${esc(x)} <button class="btn link" type="button" data-bda="rmspace" data-space="${esc(x)}" aria-label="Take off the space ${esc(x)}">Take off</button>`).join(', ')}</p>` : ''}</div>` : sugN ? `<p class="small">Keep the suggested buyers first, or tick your own in The Who.</p><div class="toolbar"><button class="btn primary" type="button" data-bda="keep">Keep the suggested</button></div>` : '<p class="small">Tick at least one buyer in The Who first.</p>')}
+      ${step('premium', 5, 'Who would pay a premium', chosen.length ? `<p class="small">The one who would pay the most for what this home has goes first. ${chosen.length > 1 ? 'Drag, or use the arrows. ' : ''}${pr ? '' : 'This order never shows on their appraisal or agreement.'}</p><ol class="bd-cards" id="bdPrem" aria-label="Who would pay a premium, in order">${ranked.map((b, i) => { const nm = b.name || BUYD.MIRROR; return `<li class="bd-card bd-prem" data-ord="${esc(b.id)}"><div class="bd-ph"><span class="ord-n">${i + 1}</span><strong translate="no">${esc(nm)}</strong><span class="bd-btns"><button class="btn link" type="button" data-bda="pup" data-id="${esc(b.id)}" aria-label="Move up: ${esc(nm)}"${i ? '' : ' disabled'}>↑</button><button class="btn link" type="button" data-bda="pdown" data-id="${esc(b.id)}" aria-label="Move down: ${esc(nm)}"${i < ranked.length - 1 ? '' : ' disabled'}>↓</button></span></div><label class="ord-vh" for="bdPW${i}">Why ${esc(nm)} would pay more</label><input type="text" id="bdPW${i}" maxlength="${BUYD.LIMITS.premium_why}" placeholder="A few words why, if you like" value="${esc(b.premium_why)}" data-bdb="premium_why" data-id="${esc(b.id)}"></li>`; }).join('')}</ol>` : '<p class="small">Tick at least one buyer in The Who first.</p>')}
+      ${step('sum', 6, 'The summary', `${pr ? '' : `<div class="toolbar"><button class="btn primary" type="button" id="bdAiSum" data-bda="aisum"${chosen.length ? '' : ' disabled'}>Draft from the above</button></div>${chosen.length ? '' : '<p class="small">Tick at least one buyer in The Who first, or write it yourself.</p>'}`}${!pr && Object.keys(sum).length > 1 ? `<div class="toolbar"><button class="btn ghost" type="button" data-bda="useall">Use all of the draft</button><button class="btn link" type="button" data-bda="dropsum">Drop the draft</button></div>` : ''}
+        ${buyArea('bdSum', 'Summary', p.summary, { rows: 3, max: BUYD.LIMITS.summary, attr: 'data-bdp="summary"', note: 'summary', opt: '(one clear statement of who this home is for)' })}${!pr && sum.summary ? buySug('summary', 'Summary', sum.summary) : ''}
+        <label class="f" for="bdHead">Headline angle</label><input type="text" id="bdHead" maxlength="${BUYD.LIMITS.headline}" value="${esc(p.headline)}" placeholder="To ..." data-bdp="headline"><div class="bd-note" data-bdnote="headline" role="status"></div>${!pr && sum.headline ? buySug('headline', 'Headline', sum.headline) : ''}
+        ${buyArea('bdAd', 'A sample ad line', p.ad_line, { rows: 2, max: BUYD.LIMITS.ad_line, attr: 'data-bdp="ad_line"', note: 'ad_line' })}${!pr && sum.ad_line ? buySug('ad_line', 'Ad line', sum.ad_line) : ''}
+        ${pr ? '' : buyArea('bdPriv', 'Weak points to plan around', p.private_note, { rows: 2, max: BUYD.LIMITS.private_note, attr: 'data-bdp="private_note"', opt: '(only you see this)' }) + (sum.private_note ? buySug('private_note', 'Private note', sum.private_note) : '')}`)}
+      ${step('vision', 7, 'One shared vision', `${buyArea('bdVision', 'In one line, what we\'re both aiming for', p.vision, { rows: 2, max: BUYD.LIMITS.vision, attr: 'data-bdp="vision"', note: 'vision' })}
+        <label class="choice cb"><input type="checkbox" id="bdAgree"${p.agreed_at ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Agreed together</span><span class="cd" id="bdAgreeSays" role="status"></span></span></label>`)}
+      ${step('camp', 8, 'For the campaign', `${!pr && !BUY_LISTS.some(([k]) => (sum[k] || []).length) ? '<p class="small">"Draft from the above" in the summary fills these too.</p>' : ''}${BUY_LISTS.map(([k, l, h]) => buyArea('bdL' + k, l, V.raw[k] != null ? V.raw[k] : p[k].join('\n'), { rows: 3, max: 6000, attr: `data-bdl="${k}"`, note: k, opt: `(${h.charAt(0).toLowerCase() + h.slice(1)})` }) + (!pr && (sum[k] || []).length ? buySug(k, l, sum[k]) : '')).join('')}`)}
+      </div>`;
+    V.drawn = true; buyPaint();
+    if (V.o.over) V.host.parentElement.scrollTop = y; else window.scrollTo(0, y);
+    if (was) { const e = document.getElementById(was.id); if (e && V.host.contains(e) && e.getClientRects().length) { const flat1 = x => String(x || '').replace(/\s+/g, ' ').trim(); if (was.id === 'bdSpace' || flat1(e.value) === flat1(was.v)) e.value = was.v;   // half a word, or the space after one
+      e.focus({ preventScroll: true }); try { if (was.a != null) e.setSelectionRange(was.a, was.b); } catch (_) { }
+      const by = e.getBoundingClientRect().top - was.top; if (V.o.over) V.host.parentElement.scrollTop += by; else window.scrollBy(0, by); if (V.host.querySelector('#bdClash, [data-bdwclash]')) toastOnly('There\'s something to settle at the top of this page, when you\'re ready.'); } }
+    const order = (box, set) => { if (box && box.children.length > 1) DRAGORD.attach(box, { item: '[data-ord]', onPreview: els => els.forEach((e, i) => { const n = e.querySelector('.ord-n'); if (n) n.textContent = i + 1; }), onOrder: ids => { buyEdit(pid, set(ids)); buyDraw(); } }); };
+    order(V.host.querySelector('#bdCards'), ids => x => ids.forEach((id, i) => BUYD.setBuyer(x, id, { position: i }))); order(V.host.querySelector('#bdPrem'), ids => x => ids.forEach((id, i) => BUYD.setBuyer(x, id, { premium: i + 1 })));
+    if (focus) { const e = V.host.querySelector(focus); if (e && !e.disabled) e.focus({ preventScroll: true }); }
+  }
+  // the parts he changed here, named, for the clash note
+  const BUY_PARTS = { summary: 'the summary', headline: 'the headline', ad_line: 'the ad line', vision: 'the shared vision', shots: 'the shot list', tips: 'the tips', targets: 'who to target', spaces: 'the spaces', private_note: 'your private note' };
+  // what both devices changed: his would replace the other's, so it is named here with the other's words, before he chooses
+  function buyClashes(r, pr) {
+    const C = { name: 'name', who: 'who they are', why: 'why this home', note: 'private note', premium_why: 'why they\'d pay more' }, all = BUYD.mergeOf(r).clashes, L = all.filter(c => !pr || !['private_note', 'buyer_note'].includes(c.part)), more = all.length > L.length ? '<p class="small">Something else changed on both too. Tap "Back to my view" to see it before you choose.</p>' : '';
+    const line = c => { if (c.part === 'back') return `${c.name} was taken off there. Keeping your changes puts them back.`; if (c.part === 'off') return `You took ${c.name} off here, and they were changed there. Keeping your changes leaves them off.`;
+      if (c.part === 'agreed_mine') return `The shared vision you ticked as agreed was changed there${c.text ? ` to: "${c.text}"` : ''}. Your tick was for the old line, so it won't count for this one.`; if (c.part === 'agreed_there') return `"Agreed together" was ticked there${c.text ? ` for: "${c.text}"` : ''}. Keeping your changes takes that tick off.`;
+      const what = BUY_PARTS[c.part] || `${c.name}, ${c.part.startsWith('use:') ? c.part.slice(4) : C[c.part.slice(6)]}`; return `${what.charAt(0).toUpperCase() + what.slice(1)}. ${c.text ? `There it says: "${c.text}"` : 'There it was cleared.'}`; };
+    return L.length ? `<p class="small">Changed on both. Keeping your changes replaces the other device's here:</p><ul class="small" id="bdBoth">${L.map(c => `<li translate="no">${esc(line(c))}</li>`).join('')}</ul>${more}` : more;
+  }
+  function buyMine(r, pr) { const N = BUY_PARTS, d = BUYD.doc(r);
+    return Object.keys(r.plan).filter(k => N[k] && !(pr && k === 'private_note')).map(k => N[k]).concat(Object.keys(r.buyers).map(id => (d.buyers.find(b => b.id === id) || {}).name || 'a buyer')); }
+  // one tap on any tick settles the suggestion too: what is ticked on screen is what is chosen
+  function buyPick(pid, id, on) { buyEdit(pid, r => { const sug = (r.sug && r.sug.buyers) || [], d = BUYD.doc(r); d.buyers.forEach(b => { if (b.id !== id && sug.includes(b.id) && !b.chosen) BUYD.setBuyer(r, b.id, { chosen: true }); }); if (id) BUYD.setBuyer(r, id, { chosen: on }); if (r.sug) r.sug.buyers = []; }); }
+  function buyUse(r, id, space, use) { const b = BUYD.doc(r).buyers.find(x => x.id === id); if (!b) return; const L = (b.uses || []).map(u => ({ space: u.space, use: u.use })), u = L.find(x => x.space.toLowerCase() === space.toLowerCase()); if (u) u.use = use; else L.push({ space, use }); BUYD.setBuyer(r, id, { uses: L.filter(x => x.use !== '') }); }
+  function buyMove(L, id, by) { const i = L.indexOf(id), j = i + by; if (i < 0 || j < 0 || j >= L.length) return L; L.splice(j, 0, L.splice(i, 1)[0]); return L; }
+  // the AI's two drafts (doc-prefill mode buyer_plan). What it drafts is kept on this device as suggestions, and used only when he taps
+  async function buyAsk(V, part, btn, fillOnly) {
+    const pid = V.pid; btn.disabled = true; atBtn(btn, 'Drafting...', 'busy');
+    const st = await buyFlush(pid, true); if (BUY.cur !== V) return;
+    if (st !== 'ok' && BUYD.pending(buyRead(pid))) { btn.disabled = false; return atBtn(btn, st === 'offline' ? 'No signal. Your notes are kept here; try again when you have signal.' : 'Your last changes haven\'t saved yet. See the note at the top.', 'err'); }
+    let q; try { q = await sb.functions.invoke('doc-prefill', { body: { mode: 'buyer_plan', part, property_id: pid, ...(fillOnly ? { uses_only: true } : {}) } }); } catch (e) { q = { error: e }; }
+    const a = await fnJson(q.data, q.error); if (btn.isConnected) btn.disabled = false;
+    if (!a || !a.ok) return atBtn(btn, (a && (a.message || a.error)) || (netErr(q.error) ? 'No signal. Try again when you have signal.' : 'The AI didn\'t answer. Try again in a minute.'), 'err');
+    const res = a.result || {}; let n = 0;
+    buyEdit(pid, r => { const d = BUYD.doc(r); r.sug = r.sug || {};
+      if (part === 'summary') { const o = {}; ['summary', 'headline', 'ad_line', 'private_note'].forEach(k => { if (String(res[k] || '').trim()) o[k] = String(res[k]).trim(); }); ['shots', 'tips', 'targets'].forEach(k => { if (Array.isArray(res[k]) && res[k].length) o[k] = res[k].map(String); }); r.sug.sum = o; n = Object.keys(o).length; return; }
+      const had = d.buyers.filter(b => b.kind !== 'mirror').length, any = d.buyers.some(b => b.chosen), add = fillOnly ? [] : (res.buyers || []).slice(0, BUYD.MAX - had), ids = [];
+      add.forEach((b, i) => { const id = fvUid(); ids.push(id); BUYD.setBuyer(r, id, { kind: 'ai', name: String(b.name || '').slice(0, 80), who: String(b.who || ''), why: String(b.why || ''), uses: (b.uses || []).map(u => ({ space: String(u.space), use: String(u.use) })), note: String(b.note || ''), chosen: false, position: had + i }); });
+      if (!any && ids.length) r.sug.buyers = ids.slice(0, 2);
+      r.sug.fill = {}; (res.fill || []).forEach(f => { if (d.buyers.some(b => b.id === f.id) && (f.uses || []).length) { r.sug.fill[f.id] = f.uses; n++; } });
+      if (res.private_note) r.sug.sum = Object.assign({}, r.sug.sum, { private_note: res.private_note }); n += ids.length; });
+    if (BUY.cur !== V) return; buyDraw();
+    atBtn(V.host.querySelector('#' + btn.id), !n ? 'Nothing new came back. Add more of their story, then try again.' : part === 'summary' ? 'Drafted. Read each part, change it if you like, and tap "Use this" to keep it. The campaign lists are in step 8.' : fillOnly ? 'Suggested. Open each buyer and tap "Use this" on the ones you like.' : 'Drafted. Read them, change anything you like, and tick the ones you want.', n ? 'ok' : 'err');
+  }
+  function buyWire(V) {
+    const h = V.host, pid = V.pid, L = v => String(v || '').split('\n').map(x => x.trim()).filter(Boolean);
+    h.addEventListener('toggle', e => { const t = e.target; const k = t.dataset && (t.dataset.bdstep || (t.dataset.bddo && 'do:' + t.dataset.bddo)); if (k) V.open[t.open ? 'add' : 'delete'](k); }, true);
+    h.addEventListener('input', e => { const t = e.target, D = t.dataset; if (BUY.cur !== V) return;
+      if (D.bdwords != null) return buyEdit(pid, r => BUYD.setWords(r, D.bdwords, t.value));
+      if (D.bdp) { const was = D.bdp === 'vision' && buyDoc(pid).plan.agreed_at; buyEdit(pid, r => { if (D.bdp !== 'vision' || t.value.replace(/\s+/g, ' ').trim() !== String(BUYD.doc(r).plan.vision || '').replace(/\s+/g, ' ').trim()) BUYD.setPlan(r, D.bdp, t.value); }); if (was && !buyDoc(pid).plan.agreed_at) { V.cleared = true; buyPaint(); } return; }
+      if (D.bdl) { V.raw[D.bdl] = t.value; return buyEdit(pid, r => BUYD.setPlan(r, D.bdl, L(t.value).slice(0, 20).map(x => x.slice(0, BUYD.LIMITS.line)))); }
+      if (D.bdb) return buyEdit(pid, r => BUYD.setBuyer(r, D.id, { [D.bdb]: t.value }));
+      if (D.bduse) return buyEdit(pid, r => buyUse(r, D.id, D.bduse, t.value)); });
+    h.addEventListener('change', e => { const t = e.target; if (BUY.cur !== V) return;
+      if (t.dataset.bdpick) { buyPick(pid, t.dataset.bdpick, t.checked); return buyDraw(`[data-bdpick="${CSS.escape(t.dataset.bdpick)}"]`); }
+      if (t.id === 'bdWho') { V.who = t.value; return buyDraw('#bdWords'); }
+      if (t.id === 'bdAgree') { V.cleared = false; buyEdit(pid, r => BUYD.setAgreed(r, t.checked)); } });
+    h.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'bdSpace') { e.preventDefault(); h.querySelector('#bdSpaceGo').click(); } });
+    h.addEventListener('focusout', () => { const r = buyRead(pid); if (r && BUYD.pending(r) && !r.err && !r.stale) { clearTimeout(BUY.t); BUY.t = setTimeout(() => buyFlush(pid), 150); } });
+    h.addEventListener('click', e => { const b = e.target.closest('[data-bda]'); if (!b || BUY.cur !== V) return; const a = b.dataset.bda, id = b.dataset.id, d = buyDoc(pid), others = d.buyers.filter(x => x.kind !== 'mirror').map(x => x.id);
+      if (a === 'close') return V.o.close(); if (a === 'retry') { buyFlush(pid, true); return; }
+      if (a === 'present') { V.present = !V.present; V.edit = null; if (!V.o.over) document.body.classList.toggle('apv-present', V.present); buyDraw('#bdPresent'); return; }
+      if (a === 'edit') { V.edit = V.edit === id ? null : id; return buyDraw(V.edit ? '#bdN' : `[data-bda="edit"][data-id="${CSS.escape(id)}"]`); }
+      if (a === 'up' || a === 'down') { const o = buyMove(others, id, a === 'up' ? -1 : 1); buyEdit(pid, r => o.forEach((x, i) => BUYD.setBuyer(r, x, { position: i }))); return buyDraw(o[0] === id ? `[data-bda="down"][data-id="${CSS.escape(id)}"]` : o[o.length - 1] === id ? `[data-bda="up"][data-id="${CSS.escape(id)}"]` : `[data-bda="${a}"][data-id="${CSS.escape(id)}"]`); }
+      if (a === 'pup' || a === 'pdown') { const o = buyMove(buyRanked(d).map(x => x.id), id, a === 'pup' ? -1 : 1); buyEdit(pid, r => o.forEach((x, i) => BUYD.setBuyer(r, x, { premium: i + 1 }))); return buyDraw(o[0] === id ? `[data-bda="pdown"][data-id="${CSS.escape(id)}"]` : o[o.length - 1] === id ? `[data-bda="pup"][data-id="${CSS.escape(id)}"]` : `[data-bda="${a}"][data-id="${CSS.escape(id)}"]`); }
+      if (a === 'rm') { V.gone = Object.assign({}, d.buyers.find(x => x.id === id)); if (V.edit === id) V.edit = null; buyEdit(pid, r => { BUYD.setBuyer(r, id, { removed: true }); if (r.sug && r.sug.buyers) r.sug.buyers = r.sug.buyers.filter(x => x !== id); }); return buyDraw('[data-bda="undo"]'); }
+      if (a === 'undo') { const g = V.gone; if (others.length >= BUYD.MAX) return atBtn(b, 'You have five already. Take one off first.', 'err'); V.gone = null; buyEdit(pid, r => BUYD.setBuyer(r, g.id, { kind: g.kind, name: g.name, who: g.who, why: g.why, uses: g.uses, chosen: g.chosen, position: g.position, premium: g.premium, premium_why: g.premium_why, note: g.note, removed: false })); return buyDraw(`[data-bda="edit"][data-id="${CSS.escape(g.id)}"]`); }
+      if (a === 'add') { if (others.length >= BUYD.MAX) return; const n = fvUid(); V.edit = n; buyEdit(pid, r => BUYD.setBuyer(r, n, { kind: 'tim', name: '', chosen: true, position: others.length })); return buyDraw('#bdN'); }
+      if (a === 'keep') { buyPick(pid, null); V.open.add('uses'); return buyDraw('#bd-uses > summary'); }
+      if (a === 'addspace') { const t = h.querySelector('#bdSpace'), v = t.value.replace(/\s+/g, ' ').trim(); if (!v) return atBtn(b, 'Name the space first.', 'err'); if (BUYD.spaces((V.r.server || {}).rooms, V.r.facts, d.plan.spaces, []).some(x => x.toLowerCase() === v.toLowerCase())) return atBtn(b, 'That space is there already.', 'err'); if (d.plan.spaces.length >= 20) return atBtn(b, 'Up to 20 added spaces.', 'err'); buyEdit(pid, r => BUYD.setPlan(r, 'spaces', d.plan.spaces.concat([v]))); return buyDraw('#bdSpace'); }
+      if (a === 'rmspace') { buyEdit(pid, r => BUYD.setPlan(r, 'spaces', d.plan.spaces.filter(x => x !== b.dataset.space))); return buyDraw('#bdSpace'); }
+      if (a === 'fill' || a === 'fillall') { buyEdit(pid, r => { const F = ((r.sug || {}).fill || {})[id] || []; F.filter(u => a === 'fillall' || u.space === b.dataset.space).forEach(u => { const x = BUYD.doc(r).buyers.find(z => z.id === id), had = x && (x.uses || []).find(z => z.space.toLowerCase() === u.space.toLowerCase()); if (!had || !String(had.use || '').trim()) buyUse(r, id, u.space, u.use); }); if (r.sug && r.sug.fill) r.sug.fill[id] = a === 'fillall' ? [] : F.filter(u => u.space !== b.dataset.space); }); V.open.add('do:' + id); return buyDraw(`[data-bddo="${CSS.escape(id)}"] > summary`); }
+      if (a === 'usesum' || a === 'useall') { const ks = a === 'useall' ? null : [b.dataset.k]; buyEdit(pid, r => { const s = (r.sug || {}).sum || {}; (ks || Object.keys(s)).forEach(k => { if (s[k] == null) return; if (k === 'private_note') { const was = String(BUYD.doc(r).plan.private_note || '').trim(); BUYD.setPlan(r, k, (was ? was + '\n\n' : '') + s[k]); } else BUYD.setPlan(r, k, s[k]); delete V.raw[k]; delete s[k]; }); }); return buyDraw(a === 'useall' ? '#bdSum' : { summary: '#bdSum', headline: '#bdHead', ad_line: '#bdAd', private_note: '#bdPriv' }[b.dataset.k] || '#bdL' + b.dataset.k); }
+      if (a === 'dropsum') { buyEdit(pid, r => { if (r.sug) delete r.sug.sum; }); return buyDraw('#bdAiSum'); }
+      if (a === 'mine' || a === 'theirs') { const r = buyRead(pid); BUYD[a === 'mine' ? 'keepMine' : 'takeTheirs'](r); buyWrite(r); V.raw = {}; buyDraw('#bdH1'); buyFlush(pid, true); return; }
+      if (a === 'wmine' || a === 'wtheirs') { const r = buyRead(pid); BUYD.wordsPick(r, b.dataset.k, a === 'wmine'); buyWrite(r); buyDraw('#bdH1'); buyFlush(pid, true); return; }
+      if (a === 'aibuyers') return buyAsk(V, 'buyers', b); if (a === 'aiuses') return buyAsk(V, 'buyers', b, true); if (a === 'aisum') return buyAsk(V, 'summary', b); });
+  }
+  // reads the home's plan into the device's record and draws it in host. With no signal it opens from the copy kept here, if there is one
+  async function buyMount(host, pid, o) {
+    const V = BUY.cur = { pid, host, o, present: !!o.present, open: new Set(), edit: null, gone: null, raw: {}, who: '', drawn: false, old: false };
+    host.dataset.nodirty = '1'; host.innerHTML = '<div class="loading">Loading...</div>'; let why = null;
+    try {
+      const { data, error } = await bgRpc('agent_buyers_get', { p_property: pid }); if (error || !data) throw error || new Error('not found');
+      const facts = (await profileLoad(pid)).filter(x => ['extra_spaces', 'garaging', 'outdoor'].includes(x.key) && x.value_id && x.source !== 'relab').map(x => ({ key: x.key, value: x.value, value_id: x.value_id, source: x.source }));
+      const r = BUYD.read(buyRead(pid) || BUYD.recNew(pid), data); r.facts = facts; buyWrite(r); BUY.off[pid] = false;
+    } catch (e) { why = e || new Error(''); }
+    if (BUY.cur !== V || !host.isConnected) return;
+    if (!buyHas(pid)) { host.innerHTML = `<div id="bdMissing"><h1>Buyer development</h1><p class="lede">${netErr(why) ? 'This needs signal the first time. Once it has opened here, it works without.' : 'This didn\'t open: ' + esc((why && why.message) || 'try again.')}</p><div class="toolbar"><button class="btn primary" type="button" id="bdAgain">Try again</button>${o.over ? '<button class="btn ghost" type="button" id="bdShut">Close</button>' : ''}</div></div>`; host.querySelector('#bdAgain').addEventListener('click', () => buyMount(host, pid, o)); const s = host.querySelector('#bdShut'); if (s) s.addEventListener('click', () => o.close()); return; }
+    V.old = !!why; if (why) BUY.off[pid] = netErr(why);
+    // the person they had in mind is always the first card: made here once, saved with his first change
+    { const r = buyRead(pid); if (!r.mirror) { r.mirror = fvUid(); buyWrite(r); } }
+    const d = buyDoc(pid), p = d.plan, first = [['why', !d.version && !BUYD.pending(buyRead(pid))], ['story', !BUYD.wordsText(d)], ['who', !d.buyers.some(b => b.chosen)], ['uses', !d.buyers.some(b => b.chosen && b.uses.length)], ['sum', !p.summary], ['vision', !p.agreed_at]].filter(x => x[1]).slice(0, d.version ? 1 : 2);
+    first.forEach(x => V.open.add(x[0]));
+    buyWire(V); buyDraw(); buyFlush(pid);
+  }
+  async function viewBuyers(pid) {
+    header('Buyer development', '', 0); actions(false); document.body.classList.remove('apv-present');
+    if (!okId(pid)) return PORTAL ? viewPortalMissing() : viewAgentHome();
+    main().innerHTML = '<div class="view-pad bd-page" id="bdPage"></div>'; top(); await buyMount($('#bdPage'), pid, {});
+  }
+  // the same thing full screen over the page he is on (the appraisal), closing back to the same place. Back closes it too
+  function buyOver(pid, o) {
+    if ($('#bdOver') || !okId(pid)) return; const from = document.activeElement, W = document.createElement('div'); W.id = 'bdOver'; W.className = 'bd-over'; W.setAttribute('role', 'dialog'); W.setAttribute('aria-modal', 'true'); W.setAttribute('aria-label', 'Buyer development');
+    W.innerHTML = '<div class="view-pad bd-page" id="bdPage"></div>'; const kids = [...document.body.children].filter(x => !['SCRIPT', 'STYLE'].includes(x.tagName) && !x.inert && x.id !== 'toast'); kids.forEach(x => { x.inert = true; }); document.body.appendChild(W); document.documentElement.classList.add('bd-lock');
+    let shut = false; const back = () => { if (!shut) finish(); };
+    const finish = async () => { shut = true; window.removeEventListener('popstate', back); W.remove(); kids.forEach(x => { x.inert = false; }); document.documentElement.classList.remove('bd-lock'); if (BUY.cur && BUY.cur.host === W.firstElementChild) BUY.cur = null; if (from && from.isConnected) from.focus({ preventScroll: true }); await buyFlush(pid, true); if (o.onClose) o.onClose(); };
+    try { history.pushState({ portal: CUR, bd: 1 }, '', location.href); } catch (_) { } window.addEventListener('popstate', back);
+    const close = () => { if (shut) return; if (history.state && history.state.bd) history.back(); else finish(); };
+    W.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented && !DRAGORD.dragging()) { e.preventDefault(); close(); } });
+    const host = W.firstElementChild; buyMount(host, pid, { over: true, present: !!o.present, close }).then(() => { const h = host.querySelector('h1'); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } });
+  }
+  const buyRead1 = async pid => { const { data, error } = await bgRpc('agent_buyers_get', { p_property: pid }); if (error || !data) throw error || new Error('Not read'); return data; };
+  // one line for the property file: what the plan says so far
+  async function buyTileFact(pid) {
+    const e = $('#pf-buy .pfold-f'), t = $('#buyTileP'); if (!e) return; let d = null; try { d = await buyRead1(pid); } catch (_) { }
+    const mine = buyRead(pid); if (mine && BUYD.pending(mine) && mine.server) d = BUYD.doc(mine); if (!e.isConnected) return;
+    if (!d) { e.textContent = 'Not read. Check you have signal'; return; } const who = buyWho(d); e.textContent = !d.version && !who.length ? 'Not started' : `${who.length ? `${who.length} ${who.length === 1 ? 'buyer' : 'buyers'} chosen` : 'None chosen yet'}${BUYD.agreed(d) ? ' · agreed ' + fmtDate(d.plan.agreed_at) : ''}`;
+    if (t && who.length) t.textContent = who.join(', ') + '.';
+  }
+  const buyTileHTML = pid => `<div class="card tight" id="buyTile"><p class="small" id="buyTileP" style="margin:0 0 8px">Who is likely to buy this home, and how they'd use it. It feeds the appraisal, the advertisement and the agreement.</p><div class="toolbar" style="margin:0">${plink(`properties/${pid}/buyers`, 'Open buyer development', 'btn primary')}</div></div>`;
+  // the first visit's way in: once the visit is on a property
+  const buyVisitHTML = v => `<div class="card tight bd-way"><p class="small" style="margin:0 0 8px">Work out together who is likely to buy, and how they'd use each space.</p>${v.server && okId(v.pid) ? `<div class="toolbar" style="margin:0">${plink(`properties/${v.pid}/buyers`, 'Open buyer development', 'btn ghost')}</div>` : '<p class="small" style="margin:0">It opens once this visit is filed to its property: add the address, with signal.</p>'}</div>`;
+  /* A draft appraisal that uses the plan follows it: read again whenever the appraisal is opened, presented or about to be sent, and written into
+     its set-up and sections when the plan has moved on. A sent one is never touched. */
+  async function buyFollow(rec) {
+    const by = rec && rec.setup && rec.setup.buyers; if (!by || !by.plan || rec.status === 'sent' || !okId(rec.property_id)) return { ok: true, changed: false };
+    const st = await buyFlush(rec.property_id, true), left = buyRead(rec.property_id); if (st !== 'ok' && left && BUYD.pending(left)) return { ok: false, why: 'your last changes there haven\'t saved yet. Open buyer development and check the note at the top.' };
+    let d; try { d = await buyRead1(rec.property_id); } catch (e) { return { ok: false, why: netErr(e) ? 'there was no signal to read it.' : 'it couldn\'t be read just now. Try again.' }; }
+    const copy = BUYD.copyOf(d); if (BUYD.same(copy, by.copy || null)) return { ok: true, changed: false };
+    const S = JSON.parse(JSON.stringify(rec.setup)); S.buyers.copy = copy; const bad = APPR.checkSections(S); if (bad) return { ok: false, why: bad };
+    const ranges = ((rec.fields || {}).ranges || []).map(r => ({ key: r.key, option: r.option, low: r.low, high: r.high })), ready = !APPR.checkSetup(S, ranges);
+    const w = ready ? APPR.writeStandard(S, ranges, { address: rec.address, preparedOn: rec.prepared_on, cat: { PACKAGES: typeof PACKAGES !== 'undefined' ? PACKAGES : {}, ITEMS: typeof ITEMS !== 'undefined' ? ITEMS : {}, CATALOGUE: typeof CATALOGUE !== 'undefined' ? CATALOGUE : [] } }) : null;
+    let q; try { q = await bgRpc('agent_appraisal_save', { p_id: rec.id, p_setup: S, p_fields: w ? w.fields : null, p_sections: w ? w.sections : null, p_title: null, p_prepared_for: null, p_private_notes: null, p_status: null }); } catch (e) { q = { error: e }; }
+    if (q.error || !q.data) return { ok: false, why: netErr(q.error) ? 'there was no signal to save it.' : (q.error && q.error.message) || 'it didn\'t save. Try again.' };
+    Object.assign(rec, q.data); return { ok: true, changed: true };
+  }
+
   /* 073 Needs you: one line per home with a move to confirm, and each comment from the sellers */
   function tlNeeds(brief) {
     const out = [];
@@ -16122,7 +16741,37 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div id="tBuyers"></div><button class="btn link" type="button" id="tAddB">Add someone</button>
       <h2>Marketing</h2><p class="small">Paid through List Now; the vendor chooses how to settle. <span class="clause">Page 1, section E and clause 6</span></p>
       <div class="choices two">${TF.radio('c', 'mktMode', 'build', 'Agree the campaign now', '', 'build')}${TF.radio('c', 'mktMode', 'later', 'Agree marketing later', 'Nothing is booked or spent until they approve it in writing', 'build')}</div>
-      <div data-treveal="c:mktMode:build"><div id="campBox"></div><h2>Campaign schedule</h2><div id="schedBox"></div></div>`;
+      <div data-treveal="c:mktMode:build"><div id="campBox"></div><h2>Campaign schedule</h2><div id="schedBox"></div></div><div id="mdevBox"></div>`;
+  }
+  /* 085: Schedule 8, Marketing Development: the buyers, summary and shared vision agreed in buyer development, copied into the agreement's
+     set-up (config.mdev) so it is sealed at signing exactly as the campaign and its schedule are. An agreement without it has no such key at
+     all. It goes on by itself only on a new draft whose discussion isn't filled in yet, with what it says on screen; never on one already
+     sent or signed. Once anyone signs it is locked with everything else. */
+  const MDEV_H = '<h2>Marketing development</h2>';
+  async function tMdev(said) {
+    const box = $('#mdevBox'), t = T; if (!box) return; const pid = T.ag.property_id;
+    if (T.locked) { box.innerHTML = BUYD.has8(T.c.mdev) ? `${MDEV_H}<div class="card">${BUYD.schedule8HTML(T.c.mdev, { esc })}</div>` : ''; return; }
+    if (okId(pid) && !box.innerHTML) box.innerHTML = '<p class="small" role="status">Checking buyer development...</p>';
+    let d = null, bad = false; if (okId(pid)) try { d = await buyRead1(pid); } catch (_) { bad = true; }
+    // he moved on before the answer came: never added unseen, but said
+    if (T === t && !T.locked && !box.isConnected && !$('#mdevBox') && T.c.mdev === undefined && !T.mdevOff && !T.mdevTold && BUYD.agreed(d)) { T.mdevTold = true; toast('Buyer development is agreed for this home. Go back to Marketing if you want it in as Schedule 8.'); }
+    if (T !== t || T.locked || !box.isConnected) return;
+    const now = BUYD.agreed(d) ? BUYD.schedule8(d) : null; if (BUYD.has8(T.c.mdev)) T.mdevWas = T.c.mdev;   // unticked by mistake, a tick brings the same copy back
+    if (T.c.mdev === undefined && now && !T.mdevOff && (T.ag.status || 'draft') === 'draft' && !T.ag.sent_at && !String(T.c.flat || '').trim()) T.c.mdev = now;
+    const draw = (msg, focus) => {
+      const m = T.c.mdev, on = BUYD.has8(m), moved = on && d && !BUYD.same(m, now), can = on ? m : now || T.mdevWas;
+      if (!can && !(d && BUYD.hasPlan(d))) { box.innerHTML = bad ? `${MDEV_H}<p class="small">Buyer development couldn't be read, so Schedule 8 can't be offered just now. Check you have signal, then open this page again.</p>` : ''; return; }
+      box.innerHTML = `${MDEV_H}<div class="card tight" id="mdevCard">${can ? `<div class="choices" style="margin:0"><label class="choice cb"><input type="checkbox" id="mdevOn"${on ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Include it as Schedule 8</span><span class="cd">The buyers you agreed on, how they'd use the home, the summary and the shared vision.</span></span></label></div>
+        ${moved ? `<p class="small" id="mdevMoved">${now ? 'Buyer development has changed since this copy was made. ' : 'Buyer development has changed and isn\'t agreed now. This is the copy you agreed' + (m.agreed_at ? ' on ' + esc(fmtDate(m.agreed_at)) : '') + '. '}${now ? '<button class="btn link" type="button" id="mdevNew">Use the newest</button>' : ''}</p>` : ''}
+        <details id="mdevPv"${on ? ' open' : ''}><summary>What it says</summary>${BUYD.schedule8HTML(can, { esc })}</details>`
+        : '<p class="small" style="margin:0">Buyer development has been started for this home, but the shared vision isn\'t agreed yet. Once "Agreed together" is ticked there, it can go in here as Schedule 8.</p>'}
+        <div class="toolbar"><button class="btn ghost" type="button" id="mdevOpen">Open buyer development</button></div></div><p class="small" id="mdevSays" role="status">${esc(msg || '')}</p>`;
+      const cb = $('#mdevOn'); if (cb) cb.addEventListener('change', () => { if (cb.checked) { T.c.mdev = can; T.mdevOff = false; } else { T.mdevWas = m; delete T.c.mdev; T.mdevOff = true; } draw(cb.checked ? 'Schedule 8 is included.' : 'Schedule 8 is left out.', '#mdevOn'); });
+      const nw = $('#mdevNew'); if (nw) nw.addEventListener('click', () => { T.c.mdev = now; draw('Schedule 8 now has the newest.', '#mdevOn'); });
+      $('#mdevOpen').addEventListener('click', () => buyOver(pid, { present: true, onClose: () => tMdev() }));
+      if (focus && $(focus)) $(focus).focus({ preventScroll: true });
+    };
+    draw(said);
   }
   function tBind2() {
     const calc = () => { const cfg = Object.assign({}, T.c); $$('[data-c]').forEach(el => { if (el.type === 'radio') { if (el.checked) cfg[el.dataset.c] = el.value; } else if (el.type !== 'checkbox') cfg[el.dataset.c] = el.value; }); const p = num($('#tCalc').value); if (!p || !num(cfg.flat)) { $('#tCalcOut').textContent = '–'; $('#tCalcGst').textContent = p ? 'Enter the fee' : 'Enter a price'; return; } const cm = commission(cfg, p); $('#tCalcOut').textContent = money(r2(cm)); $('#tCalcGst').textContent = 'plus GST, ' + money(r2(cm * 1.15)) + ' in total'; };
@@ -16135,6 +16784,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#tAddB').addEventListener('click', () => { buyers = readB(); buyers.push({ name: '', phone: '', email: '', exclude: false }); drawB(); });
     campaignEditor($('#campBox'), T.CAMP, null);
     scheduleEditor($('#schedBox'), T.SCH, () => T.c.start || null);
+    tMdev();
   }
 
   /* page 3 */
@@ -16354,7 +17004,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <tr><td>Legal advice</td><td style="white-space:normal">${legalText}</td></tr>
         <tr><td>Listing came about</td><td>${cameText}</td></tr>`;
     const campaignSec = cfg.campaign ? `<h2>Marketing campaign</h2><div class="card">${campaignHTML(cfg.campaign.snapshot || computeCampaign(cfg.campaign))}</div>` : '';
-    const scheduleSec = cfg.schedule && (cfg.schedule.phases || []).length ? `<h2>Campaign schedule</h2>${scheduleHTML(cfg.schedule)}` : '';
+    const scheduleSec = (cfg.schedule && (cfg.schedule.phases || []).length ? `<h2>Campaign schedule</h2>${scheduleHTML(cfg.schedule)}` : '')
+      + (BUYD.has8(cfg.mdev) ? `<h2>Marketing development</h2><div class="card">${BUYD.schedule8HTML(cfg.mdev, { esc })}</div>` : '');
     // Screen economy (Tim, 3 December 2026): empty rows stop taking a line each; they are named once, on one line
     const descRows = [['Construction', [an.pBuild, an.pPark, an.pHeat].map(x => String(x || '').trim()).filter(Boolean).map(esc).join(' · ')],
       ['Buyers will love', esc(an.pLove || '')],
@@ -18830,6 +19481,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       </table></div>
       ${c.campaign ? `<h2>Marketing campaign (Schedule 6)</h2><div class="card">${campaignHTML(c.campaign.snapshot || { lines: [], included: [] })}</div>` : ''}
       ${c.schedule && (c.schedule.phases || []).length ? `<h2>Campaign schedule (Schedule 7)</h2>${scheduleHTML(c.schedule)}` : ''}
+      ${BUYD.has8(c.mdev) ? `<h2>Marketing Development (Schedule 8)</h2><div class="card">${BUYD.schedule8HTML(c.mdev, { esc })}</div>` : ''}
       <h2>Property Description and client answers</h2>
       <div class="card"><table class="sum">
         ${row('Property', `${esc(an.pBed || '?')} bed, ${esc(an.pBath || '?')} bath ${esc((an.pType || '').toLowerCase())}, ${esc(an.pFloor || '?')}m² on ${esc(an.pLand || '?')}m², built ${esc(an.pYear || '?')}`)}
@@ -22577,7 +23229,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${PLISTS.IDEAL_BUYER.map(([q, t]) => fvField('fvq_' + q, esc(t), fvAns(v, who, q), { attrs: `data-fvq="${q}"`, area: false, max: 500 })).join('')}
       <h3>Ideal for</h3>
       ${fvChips('ideal_for', fvList('ideal_for', PLISTS.IDEAL_FOR), fvAns(v, who, 'ideal_for') || [])}
-      ${fvOwn('ideal_for')}`;
+      ${fvOwn('ideal_for')}
+      <h3>Buyer development</h3>${buyVisitHTML(v)}`;
     }
     // Now or come back?
     const dms = v.people.filter(p => p.dm && p.here !== false).map(fvName);
@@ -22588,7 +23241,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <button class="btn ${v.meta.decision === 'present_now' ? 'primary' : 'ghost'}" type="button" id="fvNow" data-fvdec="present_now">Present now<span class="small">The decision makers are here</span></button>
         <button class="btn ${v.meta.decision === 'book' ? 'primary' : 'ghost'}" type="button" id="fvBook" data-fvdec="book">Book the presentation<span class="small">Someone is missing</span></button>
       </div>
-      <div id="fvDecided">${fvDecidedHTML(v)}</div>`;
+      <div id="fvDecided">${fvDecidedHTML(v)}</div>
+      <h3>Buyer development</h3>${buyVisitHTML(v)}`;
   }
   function fvDecidedHTML(v) {
     if (v.meta.decision === 'present_now') return `<div class="card tight"><h3>Present now</h3><p class="small">The on-the-spot appraisal report and the staged presentation come in later steps (the appraisal report and presentation mode). For now, talk it through from the property profile.</p>
@@ -22984,6 +23638,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('properties/:id/timeline', 'timeline', p => viewTimeline(p)),
     R('properties/:id/timeline/show', 'timelineShow', p => viewTimelineShow(p)),   // 075: Show the campaign, for the sellers in the room
     R('properties/:id/timeline/(templates|plan)','timeline', (p, s) => viewTimeline(p, s)),
+    R('properties/:id/buyers', 'buyers', p => viewBuyers(p)),   // 085: Buyer development
     R('properties/:id/agreement', 'viewAgentDetail', async p => {
       const ags = await must(sb.from('agreements').select('id,status,created_at,property_id').eq('property_id', p).order('created_at', { ascending: false }));
       const a = ags.find(x => !['ended', 'cancelled'].includes(x.status)) || ags[0];
@@ -23146,7 +23801,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   /* 075: the progress bar (TIMELINE-2-PLAN.md section 4): the nine stages at the top of each of Tim's pages about one property, drawn here once
      for all of them, above the page itself (never inside it, so never in print, a presentation or a sealed record). BAR_PAGES lists the pages.
      One light read each time a page opens; a page never waits for it, and with no timeline, or no answer, there is simply no bar */
-  const BAR_PAGES = [/^properties\/([^/]+)(?:\/(?:offers|documents|records|agreement|timeline(?:\/(?:templates|plan))?))?$/,
+  const BAR_PAGES = [/^properties\/([^/]+)(?:\/(?:offers|documents|records|agreement|buyers|timeline(?:\/(?:templates|plan))?))?$/,
     /^properties\/([^/]+)\/(?:agreement\/(?!new$)[^/]+|appraisal\/[^/]+|aml\/[^/]+|variations\/[^/]+(?:\/issue)?|forms\/[^/]+)$/,
     /^properties\/([^/]+)\/offers\/(?:new|clauses|blank\/[^/]+|[^/]+(?:\/(?:correct|draft\/[^/]+(?:\/sign)?|signing\/[^/]+))?)$/, /^appraisals\/new\/([^/]+)$/];
   const BAR_APPR = /^appraisals\/(?!(?:new|headers|documents|market|sales|for-sale|reviews|templates)(?:\/|$))([^/]+)(\/(?:setup|sections|comps|send))?$/;
@@ -23245,7 +23900,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // after sign-in: the address on screen, or the one asked for before the sign-in link, or an unfinished inspection, or Home
   async function portalBoot() {
-    inspSyncAll(); fvSyncAll(); capSendAll();   // 060: quick captures kept on this phone send when the portal opens
+    inspSyncAll(); fvSyncAll(); buySyncAll(); capSendAll();   // 060: quick captures kept on this phone send when the portal opens
     let path = portalPath();
     const back = portalReturnTake();
     if (!path && back) { path = back; try { history.replaceState({ portal: path }, '', PORTAL_BASE + path); } catch (_) { } }
@@ -23271,7 +23926,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     } catch (_) { return null; }
   }
   // pages that work from the phone alone
-  const offOk = path => path === '' || path === 'leads' || path === 'leads/new' || /^processes\/first-visit(\/|$)/.test(path) || /^properties\/[A-Za-z0-9_-]{1,64}\/first-visit\/(?!new$)[A-Za-z0-9_-]{1,64}(\/|$)/.test(path);
+  const offOk = path => path === '' || path === 'leads' || path === 'leads/new' || /^processes\/first-visit(\/|$)/.test(path) || /^properties\/[A-Za-z0-9_-]{1,64}\/first-visit\/(?!new$)[A-Za-z0-9_-]{1,64}(\/|$)/.test(path)
+    || buyHas((/^properties\/([A-Za-z0-9_-]{1,64})\/buyers$/.exec(path) || [])[1]);   // 085: Buyer development, once it has opened on this device
   // the one line at the top of every page while it is on
   function offBar() {
     let b = $('#offBar');
@@ -23313,7 +23969,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       SESSION = s; IS_AGENT = !!a.data;
       if (!IS_AGENT) return boot();
       try { localStorage.setItem(AGENT_MARK, String(s.user.email || '').toLowerCase()); } catch (_) { }
-      setAgentNav(); siteReady(); rqSignedIn(); fvSyncAll(); inspSyncAll(); capSendAll();
+      setAgentNav(); siteReady(); rqSignedIn(); fvSyncAll(); buySyncAll(); inspSyncAll(); capSendAll();
       // a page that needed signal, Home and the Leads list open again with the records; work on screen stays as it is
       if (OFF.needed || CUR === '' || CUR === 'leads') { OFF.needed = false; portalOpen(CUR || ''); }
     } finally { OFF.resuming = false; }
@@ -25895,6 +26551,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // an appraisal written from its set-up: the page itself (the same drawing as the presentation), Tim's tools and his private notes
   async function apsShow(rec, present) {
+    const bd = await buyFollow(rec);   // 085: a draft that uses buyer development follows it; a sent one is never touched
     const ev = await apvEvidence(rec);   // LW3 phase C: the comparables, their photos and the market report (none: drawn as phase A)
     await siteReady();   // 038: Tim's About and contact, for the top bar's picture, the letter's signature and the About button
     if (!$('#main .loading')) return;   // Tim has moved on
@@ -25905,7 +26562,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       !S0.photo_url ? `No profile picture yet, so no circle shows in the top bar. Add one on ${plink('settings/about', 'About and contact', 'btn link')}.` : '',
       // 042: the "Yours" column reads their home's figures from the property record, so a figure missing there shows as a dash
       ...[['bedrooms', 'bedrooms', 'call each room on the first visit, or set Bedrooms'], ['living_areas', 'living areas', 'set "Living and dining areas"']].map(([k, w, how]) =>
-        ev.subject && okId(rec.property_id) && ev.comps.some(c => c[k] != null) && ev.subject[k] == null ? `Their home has no ${w} on file, so the "Yours" column shows a dash for ${w}. To fill it, ${how} on ${plink(`properties/${rec.property_id}`, 'the property file', 'btn link')}.` : '')].filter(Boolean);
+        ev.subject && okId(rec.property_id) && ev.comps.some(c => c[k] != null) && ev.subject[k] == null ? `Their home has no ${w} on file, so the "Yours" column shows a dash for ${w}. To fill it, ${how} on ${plink(`properties/${rec.property_id}`, 'the property file', 'btn link')}.` : ''),
+      bd.ok ? '' : `The likely buyers below may be out of date: ${esc(bd.why)}`].filter(Boolean);
     const sent = rec.status === 'sent', sd = present ? null : await apSentData(rec.id);   // LW3 phase E (037): what was sent, and what they did
     if (!$('#main .loading')) return;
     // Small build 1, part (b) (Tim, 15 December 2026: "can't see the link or pathway"): when the mockup listing is on but has no photo chosen,
@@ -25915,7 +26573,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const wayLink = (to, text) => `<a href="${esc(PORTAL_BASE + `appraisals/${rec.id}/sections`)}" data-plink="${esc(`appraisals/${rec.id}/sections`)}" data-abs-go="${to}" class="btn link">${text}</a>`;
     const mockWay = !present && !sent && (noPh || noAd) ? `<p class="small no-print" id="apvWay" style="margin:0 0 8px">${noPh ? 'No photos on the mockup yet. ' + wayLink('absHomeH', 'Choose photos') : ''}${noPh && noAd ? ' ' : ''}${noAd ? 'The advertisement is not ticked for them to see yet. ' + wayLink('absAdHead', 'Finish it') : ''}</p>` : '';
     ABS_GO = null;
-    const tools = present ? '' : `<div class="toolbar no-print" id="apvTools">${sent ? '' : plink(`appraisals/${rec.id}/send`, sd && sd.snaps.length ? 'Send updated version' : 'Send to the vendor', 'btn primary')}${plink(`appraisals/${rec.id}/setup`, sent ? 'The set-up' : 'Change the set-up', sent ? 'btn ghost' : 'btn primary')}${plink(`appraisals/${rec.id}/sections`, 'Sections', 'btn ghost')}${qm('Their home as a mockup listing (photos, key details, the advertisement), what you heard, the ideal buyers and the other parts of the appraisal.')}${plink(`appraisals/${rec.id}/comps`, 'Comparables', 'btn ghost')}${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}<button class="btn ghost" type="button" id="apvPrint">Print</button></div>
+    const tools = present ? '' : `<div class="toolbar no-print" id="apvTools">${sent ? '' : plink(`appraisals/${rec.id}/send`, sd && sd.snaps.length ? 'Send updated version' : 'Send to the vendor', 'btn primary')}${plink(`appraisals/${rec.id}/setup`, sent ? 'The set-up' : 'Change the set-up', sent ? 'btn ghost' : 'btn primary')}${plink(`appraisals/${rec.id}/sections`, 'Sections', 'btn ghost')}${qm('Their home as a mockup listing (photos, key details, the advertisement), what you heard, the ideal buyers and the other parts of the appraisal.')}${plink(`appraisals/${rec.id}/comps`, 'Comparables', 'btn ghost')}${okId(rec.property_id) ? '<button class="btn ghost" type="button" data-bdopen>Buyer development</button>' : ''}${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}<button class="btn ghost" type="button" id="apvPrint">Print</button></div>
       ${mockWay}
       ${prompts.length ? `<div class="card note tight no-print" id="apvPrompts">${prompts.map(p => `<p class="small" style="margin:0 0 6px">${p}</p>`).join('')}</div>` : ''}
       ${sd ? apPendingHTML(rec) + apSentHTML(rec, sd) : ''}
@@ -25926,7 +26584,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-abs-go]').forEach(a => a.addEventListener('click', () => { ABS_GO = a.dataset.absGo; }));
     if (sd && sd.snaps.length) ev.docOpens = await apDocOpens(sd.chain, sd.snaps);
     AP_DOCS = { mode: 'agent', files: Object.fromEntries(Object.entries(ev.docFiles || {}).map(([k, v]) => ['d-' + k, v.path]).concat(Object.entries(ev.libFiles || {}).map(([k, v]) => ['g-' + k, v.path]))) };
-    $('#apvDoc').innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos($('#apvDoc'));
+    const paint = () => { $('#apvDoc').innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos($('#apvDoc')); }; paint();
+    // 085: buyer development opens over this page and closes back to the same place; a draft that uses it shows the change at once
+    $$('#apvPage [data-bdopen]').forEach(b => b.addEventListener('click', () => buyOver(rec.property_id, { onClose: async () => { const f = await buyFollow(rec); if ($('#apvDoc') && f.changed) { const y = window.scrollY; paint(); window.scrollTo(0, y); } if (!f.ok) toast('The appraisal keeps the buyers it had: ' + f.why, 'err'); } })));
     const pb = $('#apvPrint'); if (pb) pb.addEventListener('click', () => { apsOpenAll(); window.print(); });
     if (sd) { apSentWire(rec, sd); apPendingWire(rec, () => viewAppraisalView(rec.id, false)); }
     // 050: the closing panel's button: on Tim's own page it opens Your priorities as a preview that saves nothing. 053: presenting, it
@@ -26116,6 +26776,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!rec) return viewPortalMissing();
     if (rec.status === 'sent') { main().innerHTML = `<div class="view-pad" id="apSendPage"><span class="agent-flag af-plain">Only you see this</span><h1>Already sent</h1><p class="lede">This version has been sent, and a sent copy never changes. To change it, make an updated version from the appraisal.</p><div class="toolbar">${plink(`appraisals/${rec.id}`, 'Back to the appraisal', 'btn primary')}</div></div>`; top(); return; }
     if (!(rec.setup && rec.setup.v)) { main().innerHTML = `<div class="view-pad" id="apSendPage"><span class="agent-flag af-plain">Only you see this</span><h1>Not sent from here</h1><p class="lede">This appraisal was loaded by hand, so it isn't sent from the portal. Present it on screen or print it.</p><div class="toolbar">${plink(`appraisals/${rec.id}`, 'Back to the appraisal', 'btn primary')}</div></div>`; top(); return; }
+    await buyFollow(rec);   // 085: a draft that uses buyer development opens with the newest; it is checked again when he taps Send
     const safe = async q => { try { const { data, error } = await q; return error ? [] : (data || []); } catch (_) { return []; } };
     const [people, pls, sd, comps] = await Promise.all([okId(rec.property_id) ? safe(sb.from('property_people').select('id,legal_name,pref_name,email,role,position').eq('property_id', rec.property_id)) : [],
       okId(rec.property_id) ? safe(sb.from('prelistings').select('id,contact_name,contact_email,status,created_at').eq('property_id', rec.property_id)) : [], apSentData(rec.id),
@@ -26176,6 +26837,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if ((body.match(MAIL.BLANK_RE) || []).length) return atBtn(sb_, 'Fill or delete the marked blanks first.', 'err');
       const w = APPR.wordingProblem(sub + '\n' + body); if (w) return atBtn(sb_, 'The email: ' + (w === APPR.FEE_WHERE ? 'fees and commission aren\'t mentioned in the appraisal email. Talk about them in person, or in the closing panel\'s blurb.' : w), 'err');
       if (!$('#apRead').checked) return atBtn(sb_, 'Tick that you\'ve read the appraisal and the email first.', 'err');
+      // 085: what is sent is what he read. If buyer development has moved on since, the draft takes it now and he reads it again
+      { sb_.disabled = true; const bd = await buyFollow(rec); sb_.disabled = false; if (!bd.ok) return atBtn(sb_, 'Not sent. The appraisal uses buyer development, and ' + bd.why, 'err'); if (bd.changed) { $('#apRead').checked = false; return atBtn(sb_, 'Buyer development has changed, so the appraisal now shows the newest. Read it again, tick that you have, then send.', 'err'); } }
       // {{reach}} in the wording with Call, Text and Email all off: the contact line would come out as nothing (the database checks again
       // against the contact it seals, so a page loaded before a switch went off can't get round it). The shown comparables' wording a
       // vendor reads counts too: the ticked "how it compares" and the advertisement.
@@ -28765,6 +29428,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const libAll = (await hlList(true)) || [], lib = libAll.filter(c => !c.archived_at || c.id === ((rec.setup || {}).headerOpt || {}).clip);
     if (lib.length) Object.assign(urls, await hlClipUrls(lib.map(c => c.id)));
     const libDefault = (lib.find(c => c.is_default && !c.archived_at) || {}).id || '';
+    let bdDoc = null; const bdFollow = tpl ? { ok: true } : await buyFollow(rec); if (pid && !sent) try { bdDoc = await buyRead1(pid); } catch (_) { }   // 085
     if (!keep && !$('#main .loading')) return;
     if (keep && !$('#absPage')) return;
     const S = JSON.parse(JSON.stringify(rec.setup));
@@ -28809,6 +29473,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <div class="row2"><div><label class="f" for="absZoom">Zoom</label><input type="range" id="absZoom" min="1" max="3" step="0.05" value="${esc(S.headerOpt.zoom)}"${dis}></div><div><label class="f" for="absBright">Brightness</label><input type="range" id="absBright" min="0.5" max="1.5" step="0.05" value="${esc(S.headerOpt.bright)}"${dis}></div></div>
           ${S.header === 'own' ? `<label class="f" for="absCredit">Credit line <span class="opt">(optional)</span></label><input type="text" id="absCredit" maxlength="120" value="${esc(S.headerOpt.credit || '')}"${dis}>` : ''}
           ${(S.header === 'own' ? S.headerOpt.kind === 'video' : !!S.headerOpt.clip || APPR.VIDEO_URL.test(S.headerOpt.url || '')) ? `<p class="small" id="absPlayNote" style="margin:8px 0 0">It plays muted, at its own speed, as supplied, on a loop. A clip over ${esc(Math.round(APPR.CLIP.bulky / 1048576))} MB plays only its first ${esc(APPR.CLIP.trim)} seconds, so it loads quickly. Paper copies, and anyone who has reduced motion turned on, see the still frame.</p>` : ''}` : ''}`;
+    // 085: the plan made in buyer development, used in place of the summary and tags below it. The tick stays his: switching clears it
+    const absPlanHTML = () => { if (!pid) return ''; const on = !!S.buyers.plan, has = on || (!sent && BUYD.hasPlan(bdDoc)), pv = on && S.buyers.copy ? APPR.planPreview(S.buyers.copy) : '';
+      return `${has ? `<div class="choices"><label class="choice cb"><input type="checkbox" id="absBuyPlan"${on ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Use buyer development</span><span class="cd">The buyers you chose, how they'd use the home, the summary and your shared vision.${sent ? '' : ' It follows any change you make there until you send it.'}</span></span></label></div>` : ''}
+        ${on ? (pv ? `<p class="small" style="margin:8px 0 0">What they will read:</p><div class="apv bd-pv" id="absBuyPv">${pv}</div>` : '<p class="small" style="margin:8px 0 0">Nothing to show yet: choose a buyer or write the summary there first.</p>') + (bdFollow.ok || sent ? '' : `<p class="small" data-kind="err">This may be out of date: ${esc(bdFollow.why)}</p>`) : ''}
+        ${sent ? '' : `<div class="toolbar"><button class="btn ghost" type="button" id="absBuyOpen">${has ? 'Open buyer development' : 'Work it out in buyer development'}</button></div>`}`; };
+    const absPlanRead = async () => { try { bdDoc = await buyRead1(pid); const r = buyRead(pid); if (r && BUYD.pending(r) && r.server) bdDoc = BUYD.doc(r); } catch (_) { } };
     const draw = () => {
       const hA = assetOf('header'), iA = assetOf('intro'), hp = header_();
       main().innerHTML = `<div class="view-pad abs${tpl ? ' abs-tpl' : ''}" id="absPage"><span class="agent-flag af-plain">Only you see this</span><h1>${tpl ? 'Template sections' : 'Sections'}</h1>
@@ -28859,9 +29529,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       </div><div class="abs-grp">
       ${tpl ? '' : `<h2>The ideal buyers</h2>
       <div class="card tight" id="absBuyers"><p class="small" style="margin:0 0 6px">A short summary, in your voice, of their story and the ideal buyers you brainstormed at the first visit.</p>
-        ${drafted('buyers', S.buyers.text ? 'Draft again with AI' : 'Draft with AI')}${probs('buyers')}
+        ${absPlanHTML()}${S.buyers.plan ? '' : `${drafted('buyers', S.buyers.text ? 'Draft again with AI' : 'Draft with AI')}${probs('buyers')}
         <label class="f" for="absBuyText">Summary</label><textarea id="absBuyText" rows="4"${dis}>${esc(S.buyers.text || '')}</textarea>
-        <label class="f" for="absBuyTags">Ideal for <span class="opt">(separate with commas)</span></label><input type="text" id="absBuyTags" value="${esc((S.buyers.tags || []).join(', '))}"${dis}>
+        <label class="f" for="absBuyTags">Ideal for <span class="opt">(separate with commas)</span></label><input type="text" id="absBuyTags" value="${esc((S.buyers.tags || []).join(', '))}"${dis}>`}
         <div class="choices"><label class="choice cb"><input type="checkbox" id="absBuyTick"${S.buyers.ticked ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Ready for them to see</span></span></label></div>${privBox('buyers')}</div>`}
       </div><div class="abs-grp">
       <h2>Google reviews</h2>
@@ -28890,7 +29560,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       S.home.on = !!($('#absHomeOn') || {}).checked;
       $$('[data-abf]').forEach(t => { S.home.facts[t.dataset.abf] = t.checked; });
       S.home.ad.title = v('#absAdTitle') || ''; S.home.ad.body = v('#absAdBody') || ''; S.home.ad.ticked = !!($('#absAdTick') || {}).checked;
-      S.buyers.text = v('#absBuyText') || ''; S.buyers.tags = (v('#absBuyTags') || '').split(',').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 20); S.buyers.ticked = !!($('#absBuyTick') || {}).checked;
+      if (!S.buyers.plan) { S.buyers.text = v('#absBuyText') || ''; S.buyers.tags = (v('#absBuyTags') || '').split(',').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 20); }   // 085: using the plan, his own summary waits unchanged
+      S.buyers.ticked = !!($('#absBuyTick') || {}).checked;
       S.reviews.on = !!($('#absRevOn') || {}).checked;
       // the personal video: the typed link stays on this screen only; the set-up keeps the provider, the id and Vimeo's hash
       // (APPR.videoEmbed), never the link itself. A link that isn't a video is refused on save, and nothing is kept.
@@ -28999,7 +29670,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (part === 'ad') { S.home.ad = { title: r.title || '', body: (r.paras || []).join('\n\n'), ticked: false };
         const refused = APPR.adRefusals(S.home.ad.title, S.home.ad.body).length > 0; adNoteOn = refused ? 'draft' : null;   // named at the box; the draft is left whole
         pending.ad = { private_note: r.private_note || '', problems: (r.problems || []).filter(p => !refused || /^The title should start with/.test(p)) }; }
-      if (part === 'buyers') { S.buyers = { text: r.summary || '', tags: r.tags || [], ticked: false }; pending.buyers = { private_note: r.private_note || '', problems: r.problems || [] }; }
+      if (part === 'buyers' && !S.buyers.plan) { S.buyers = { text: r.summary || '', tags: r.tags || [], ticked: false }; pending.buyers = { private_note: r.private_note || '', problems: r.problems || [] }; }
       JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y);
       atBtn($('#abs' + part + 'Draft'), 'Drafted. Read it, change anything you like, and tick ' + (part === 'heard' ? 'each line' : 'it') + ' you want them to see. Then save.', 'ok');
     };
@@ -29031,6 +29702,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const hr = $('#absHeaderRm'); if (hr) hr.addEventListener('click', () => remove('header', hr));
       const ir = $('#absIntroRm'); if (ir) ir.addEventListener('click', () => remove('intro', ir));
       ['heard', 'ad', 'buyers'].forEach(p => { const b = $('#abs' + p + 'Draft'); if (b) b.addEventListener('click', () => draft(p, b)); });
+      const bp = $('#absBuyPlan'); if (bp) bp.addEventListener('change', () => { read(); S.buyers.ticked = false; if (bp.checked) { S.buyers.plan = true; S.buyers.copy = BUYD.copyOf(bdDoc); } else { delete S.buyers.plan; delete S.buyers.copy; } JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); const b = $('#absBuyPlan') || $('#absBuyOpen'); if (b) b.focus({ preventScroll: true }); });
+      const bo = $('#absBuyOpen'); if (bo) bo.addEventListener('click', () => { read(); buyOver(pid, { onClose: async () => { await absPlanRead(); if (!$('#absPage')) return; read(); if (S.buyers.plan) { const c = BUYD.copyOf(bdDoc); if (!BUYD.same(c, S.buyers.copy)) { S.buyers.copy = c; JDIRTY = true; } } const y = window.scrollY; draw(); window.scrollTo(0, y); const b = $('#absBuyOpen'); if (b) b.focus({ preventScroll: true }); } }); });
       if ($('#absHeardAdd')) $('#absHeardAdd').addEventListener('click', () => { read(); S.heard.lines.push({ id: crypto.randomUUID(), text: '', ticked: false }); JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); const t = $('#absL' + (S.heard.lines.length - 1)); if (t) t.focus(); });
       $$('[data-abr]').forEach(b => b.addEventListener('click', () => { read(); S.heard.lines.splice(+b.dataset.abr, 1); JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); }));
       $$('[data-abp]').forEach(c => c.addEventListener('change', () => { read(); const x = c.dataset.abp; S.home.photos = c.checked ? S.home.photos.filter(p => p !== x).concat([x]) : S.home.photos.filter(p => p !== x); JDIRTY = true; redraw(); }));
