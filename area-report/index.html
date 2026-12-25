@@ -245,7 +245,6 @@ window.AREA_CFG = { url: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co', key: 'sb_pu
     + rows.map(r => '<tr>' + r.map((c, j) => '<td data-h="' + esc(head[j]) + '">' + esc(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table></details>';
   const W = 340;   // the drawing's own width; it scales to its box
 
-  /* ───────── price evidence at a glance ───────── */
   const STATUS = { sold: 'Sold', listed: 'On the market', context: 'For context only, not comparable' };   // the same words as the cards
   const STATUS_W = STATUS;
   function dots(points, ranges, o) {
@@ -277,7 +276,6 @@ window.AREA_CFG = { url: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co', key: 'sb_pu
       + table(['No.', 'Comparable', 'Price', 'Status'], pts.map(p => [String(p.n), p.label || '', dollars(p.price), STATUS[STATUS[p.status] ? p.status : 'sold']])) + '</figure>';
   }
 
-  /* ───────── price evidence as a scatter (look 4) ───────── */
   const SHAPE = { sold: 'round dots', listed: 'squares', context: 'diamonds' };
   const dayMs = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null; };
   function scatter(points, ranges, o) {
@@ -324,7 +322,6 @@ window.AREA_CFG = { url: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co', key: 'sb_pu
       + table(['No.', 'Comparable', 'Price', 'Date', 'Status'], pts.slice().sort((p, q) => (+p.n || 0) - (+q.n || 0)).map(p => [String(p.n), p.label || '', dollars(p.price), p.when || longDate(p.date), STATUS[stOf(p)]])) + '</figure>';
   }
 
-  /* ───────── the market report ───────── */
   function pickArea(months, prefer) {
     const areas = {}; (months || []).forEach(m => { if (m && m.area) areas[m.area] = (areas[m.area] || 0) + 1; });
     const names = Object.keys(areas), low = s => String(s || '').trim().toLowerCase();
@@ -418,7 +415,6 @@ window.AREA_CFG = { url: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co', key: 'sb_pu
       + '<div class="mk-grid">' + charts + '</div>'
       + '<p class="apv-note mk-src">Source: ' + esc(srcs.join(' and ')) + ', figures to ' + esc(monthName(latest.month)) + (got ? ', gathered ' + esc(longDate(got)) : '') + '.' + libNote(ms, withBands, area) + '</p></div>';
   }
-  /* ───────── a year of sales (068, the Dunedin Sales Report) ───────── */
   function yearSales(rows, o) {
     o = o || {};
     const pts = (rows || []).filter(p => p && +p.price > 0 && dayMs(p.date) != null);

@@ -27,7 +27,7 @@
     const c = (j.look || {}).contact || {}, T = j.texts || {}, n = j.suburbs || {}, E = X.entries(j.groups, Object.keys(n).filter(k => +n[k] > 0));
     $('foot').textContent = 'Free, from ' + (c.name || 'Tim McGuire') + ', McGuire Real Estate Limited' + (c.licence ? '. ' + c.licence.replace(/\.$/, '') : '') + '.';
     if (T.on !== true || T.signup !== true || !T.ask || !T.ask.button || !E.length) return paused();
-    $('h1').textContent = T.ask.heading; $('line').textContent = T.ask.line;
+    $('h1').textContent = T.ask.heading; $('line').textContent = T.ask.line; $('note').textContent = X.note(T.ask);
     // the example is in one of the suburbs on the list, never a real sale
     $('eg').textContent = (E.find(e => e.name === 'Roslyn') || E[0]).name;
     X.signup(box, { E, ask: T.ask, contact: c, off: () => paused(X.PAUSED), sent: yes => { $('intro').hidden = yes; $('sample').hidden = yes; box.classList.toggle('wall', !yes); if (yes) window.scrollTo(0, 0); } });
