@@ -53,7 +53,7 @@
   function leadFits(l, st, ctx, skip) { ctx = ctx || {}; const on = k => k !== skip;
     if (on('show') && !(st.show === 'all' || (st.show === 'closed' ? !isOpen(l) : isOpen(l)))) return false;
     if (on('src') && st.src && sourceOf(l) !== st.src) return false;
-    if (on('tab') && st.tab !== 'all' && !(st.tab === 'report' ? isReport(l) : l.kind === st.tab)) return false;
+    if (on('tab') && st.tab !== 'all' && !(st.tab === 'report' ? sourceOf(l) === 'sales_report' || isReport(l) : l.kind === st.tab)) return false;
     if (st.start && startOf(l) !== st.start) return false;
     if (!anyOf(st.signs, l.signs || [])) return false;
     if (st.todo.length && !st.todo.some(k => k === 'owner' ? !l.contact_id : k === 'address' ? l.kind === 'seller' && !hasAddress(l) : !(ctx.photo && ctx.photo(l)))) return false;

@@ -70,6 +70,8 @@ const errs = [], out = {};
   const N = await H.open(b, { width: 390, scheme: 'light', errs, seed: seed(s => {
     const two = (id, name, email) => { s.crm_contacts.push(Object.assign({}, s.crm_contacts[2], { id, display_name: name, how_met: null, card_doc_id: null })); if (email) s.crm_contact_methods.push({ id: 'M' + id, contact_id: id, kind: 'email', value: email, value_norm: email, is_primary: true, source: 'tim', created_at: H.ago(1) }); };
     two('C21', 'Gil Twice', 'gil@example.com'); two('C22', 'Gil T', 'gil@example.com'); s.crm_tags.push({ id: 'T21', name: 'Rowing', created_at: H.ago(9) }); s.crm_contact_tags.push({ contact_id: 'C22', tag_id: 'T21', created_at: H.ago(2) });
+    [['R41', '41 Goal Street, Mosgiel, Dunedin'], ['R42', '41 Goal St, Mosgiel, Dunedin'], ['R43', '']].forEach(([id, address]) => s.properties.push(Object.assign({}, s.properties.find(q => q.id === 'R1'), { id, address })));
+    s.crm_property_links.push(Object.assign({}, s.crm_property_links[0], { id: 'I41', contact_id: 'C21', property_id: 'R42', role: 'enquirer' }));
     const REPORT = 'Dunedin sales report, asked about Mornington'; [['31', {}, { source: 'online', signs: ['skip'] }], ['33', {}, { came_from: REPORT }], ['35', { came_from: 'Rang about a flyer' }, { came_from: REPORT }]].forEach(([n, x, y]) => { const c = 'C' + n, h = 'R' + n; two(c, 'Goal Owner ' + n); s.properties.push(Object.assign({}, s.properties.find(q => q.id === 'R1'), { id: h, address: n + ' Goal Street, Mosgiel, Dunedin' }));
       [[n, x], [+n + 1, y]].forEach(([g, extra], i) => { s.leads.push(goal('G' + g, Object.assign({ property_id: h, contact_id: c, created_at: H.ago(9 - i) }, extra))); s.lead_people.push({ id: 'QQ' + g, lead_id: 'G' + g, contact_id: c, part: 'owner', connect_first: true, created_at: H.ago(5) }); }); }); }) });
   const compare = async (kind, x, y) => { await N.go(`doubles/${kind}/${x}/${y}`, 1300); await N.p.click(`input[name="dblKeep"][value="${x}"]`).catch(e => errs.push(kind + ': no page to compare them: ' + String(e.message).slice(0, 120))); await N.wait(200); return N.txt('#dblPlan'); };
@@ -82,6 +84,13 @@ const errs = [], out = {};
   d = await joinN('goal', 'G33', 'G34'); const g33 = d.leads.find(l => l.id === 'G33'); ok(g33.source == null && /^Dunedin sales report/.test(g33.came_from), 'the words came across, no source set: ' + JSON.stringify([g33.source, g33.came_from]));
   d = await joinN('goal', 'G35', 'G36'); const g35 = d.leads.find(l => l.id === 'G35'); ok(g35.source === 'sales_report' && g35.came_from === 'Rang about a flyer', 'its own words kept, still read as the sales report: ' + JSON.stringify([g35.source, g35.came_from]));
   const read = await N.rpc('agent_leads'); ok(['G33', 'G35'].every(i => ((read.data || []).find(l => l.id === i) || {}).source === 'sales_report'), 'both read as the sales report\'s: ' + JSON.stringify(read.err || (read.data || []).filter(l => /^G3[35]$/.test(l.id)).map(l => l.source)));
+
+  // the Sales report chip has it too, and still one known only by its words
+  const chip = await N.p.evaluate(() => [{ source: 'sales_report', came_from: 'Rang about a flyer' }, { came_from: 'Dunedin sales report, online' }, { source: 'online', came_from: '' }].map(l => window.TILES.leadFits(l, { show: 'all', src: '', tab: 'report', signs: [], todo: [], tags: [], home: '' }, { q: '' })));
+  ok(chip.join() === 'true,true,false', 'the Sales report chip: ' + chip);
+  // two homes where only someone's interest would come across; and no interest is saved on a place whose address has gone (its goal uses another record now)
+  out.home = await compare('home', 'R41', 'R42'); ok(/^Only small details are left: anyone listed as owning it or interested in it comes across\. The other goes to Removed/.test(out.home) && !/nothing else/i.test(out.home) && !(await N.side()), 'two homes, only an interest to bring: ' + out.home);
+  const gone = await N.rpc('agent_person_interest', { p_contact: 'C21', p: { how: 'enquired', property_id: 'R43' } }); d = await N.db(); ok(gone.err === 'That home has no address on record now. Choose it again' && !d.crm_property_links.some(x => x.property_id === 'R43'), 'an emptied place: refused: ' + gone.err);
 
   // ── nothing leaves the test ──
   await N.p.evaluate(async () => { for (const u of ['https://portal.dunnerstunner.co.nz/x', 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/rest/v1/']) await fetch(u, { mode: 'no-cors' }).catch(() => {}); });

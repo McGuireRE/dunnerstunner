@@ -1243,6 +1243,7 @@ function lcInterest(a,me){ const p=a.p, by=me.email; if(!p||typeof p!=='object'|
       if(o&&propRemoved(o.id)) throw new Error('That address is a property file in Removed'); if(o) throw ccErr(`That address looks like one on record as "${o.address}". Choose it, or say it is a different property`,'property:'+o.id); }
     pid=leadPropertyFor(ad).id; }
   if(propRemoved(pid)) throw new Error('That address is a property file in Removed');
+  if(!String((PT().find(x=>x.id===pid)||{}).address||'').trim()) throw new Error('That home has no address on record now. Choose it again');
   let x=CPL().find(y=>y.contact_id===c.id&&y.property_id===pid&&y.role===role); const ob=x?ccOwn(x.id):null;
   if(!x) CPL().push(x={id:uid(),contact_id:c.id,property_id:pid,role,is_current:true,started_on:d,ended_on:null,notes:null,source:'tim',created_at:stamp(),updated_at:now()});
   else Object.assign(x,{started_on:x.is_current&&x.started_on&&x.started_on>d?x.started_on:d,is_current:true,ended_on:null});

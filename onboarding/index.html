@@ -12464,7 +12464,7 @@ window.JOURNEY_MEDIA_HINTS = {
   function leadFits(l, st, ctx, skip) { ctx = ctx || {}; const on = k => k !== skip;
     if (on('show') && !(st.show === 'all' || (st.show === 'closed' ? !isOpen(l) : isOpen(l)))) return false;
     if (on('src') && st.src && sourceOf(l) !== st.src) return false;
-    if (on('tab') && st.tab !== 'all' && !(st.tab === 'report' ? isReport(l) : l.kind === st.tab)) return false;
+    if (on('tab') && st.tab !== 'all' && !(st.tab === 'report' ? sourceOf(l) === 'sales_report' || isReport(l) : l.kind === st.tab)) return false;
     if (st.start && startOf(l) !== st.start) return false;
     if (!anyOf(st.signs, l.signs || [])) return false;
     if (st.todo.length && !st.todo.some(k => k === 'owner' ? !l.contact_id : k === 'address' ? l.kind === 'seller' && !hasAddress(l) : !(ctx.photo && ctx.photo(l)))) return false;
@@ -25861,7 +25861,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const then = kind === 'person' ? 'The other record goes to the archive.' : kind === 'home' ? 'The other goes to Removed, marked as joined.' : 'The other closes as joined.';
       // 099: with nothing the database counts, a join still brings what it doesn't list (tags, signs, a source, a picture, a blank filled in), so it says so
       const small = kind === 'person' ? `Only small details are left: any tags come across to ${esc(s.name || 'the one you keep')}, and blanks there are filled from the other one.`
-        : goal ? 'Only small details are left: what tipped you off is kept from both, blanks on the goal you keep are filled from the other one, and a different source goes in its notes.' : 'There is nothing else to move.';
+        : goal ? 'Only small details are left: what tipped you off is kept from both, blanks on the goal you keep are filled from the other one, and a different source goes in its notes.' : 'Only small details are left: anyone listed as owning it or interested in it comes across.';
       return `<div class="card okc tight"><p class="small" style="margin:0" translate="no">${k.moves.length ? esc(dblMoves(k.moves, to)) : small} ${then}</p>${k.stays.map(x => `<p class="small" style="margin:6px 0 0">${esc(x)}</p>`).join('')}${mail.length ? `<p class="small" style="margin:6px 0 0" id="dblMail">Anyone signing in with ${mail.length === 1 ? 'this email' : 'these emails'} can ${kind === 'home' ? 'open what is shared on the file you keep' : 'read the answers this person gave'}: <span translate="no">${esc(andList(mail))}</span>.</p>` : ''}</div>
       <p class="small" style="margin:0 0 8px">${goal ? '' : `Anything signed or sent keeps the ${kind === 'home' ? 'address' : 'name'} it was signed with. `}Joining can't be undone with a tap.</p>`; };
     $$('input[name="dblKeep"]').forEach(i => i.addEventListener('change', () => { keep = i.value; $('#dblPlan').innerHTML = plan(); $('#dblJoin').disabled = false; atBtn($('#dblJoin'), ''); }));
