@@ -232,7 +232,7 @@ const seed = () => ({
           expect(seen3 === want && seen2 !== seen3 && /^Last stopped \d+ \w+, \d+:\d\d[ap]m\.$/.test(seen2) && !(await side(p)), '078: the page says when they last asked to stop: ' + JSON.stringify([seen2, seen3, want])); }
         { const x = await rpc('agent_report_text_start', { p_signup: 'S1', p_stop: mark2 }); expect(mark2 !== mark1 && mark3 !== mark2 && x.error && /stopped again/.test(x.error.message), '078: one more STOP while stopped already is one he had not seen: ' + JSON.stringify([mark1, mark2, mark3, x])); }
         await p.click(RSTXT); await p.click(RSTXT); await p.waitForFunction(() => /Rbvale, on since /.test((document.querySelector('#ldReport') || {}).innerText || '')); await p.waitForTimeout(2900);
-        expect(lifts(await dbOf()) === n0 + 1 && /Texts are back on\. They get one when a home next sells in their suburbs\./.test(await body()), '078: the page opened again: on, and they get the next one');
+        expect(lifts(await dbOf()) === n0 + 1 && /Texts are back on\. They get one when a sale is next published in their suburbs\./.test(await body()), '078: the page opened again: on, and they get the next one');
         // while texting is switched off, or held, no text is promised
         for (const set of [{ texts_on: false }, { texts_on: true, texts_replies_starved_at: new Date().toISOString() }]) {
           await pageStop(set); await p.click(RSTXT); await p.click(RSTXT); await p.waitForFunction(() => /Rbvale, on \(texting is /.test((document.querySelector('#ldReport') || {}).innerText || '')); await p.waitForTimeout(2900);

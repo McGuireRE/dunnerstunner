@@ -1889,3 +1889,15 @@ anyone's `how_met` is `letter`.
   on removed files, leads included. `agent_people()` is as it was.
 - `crm_contact_changes.what` gains tag_add, tag_remove, interest_add, interest_remove, picture, each with Undo.
 Tests: tests/leads-cards-rollback.js/.sql (the live practice run reads tests/leads-cards-practice.sql, built from it), tests/leads-cards-race.js.
+
+## 090_sale_wording.sql (Honest wording for sale texts; applied 25 December 2026 as 20261224235918, from commit 6a06e0f)
+From onboarding/SALE-WORDING-PLAN.md. A sale is known once it is published, not the moment it sells, so no text or page says otherwise. Two
+functions, each word for word from 078 but for the lines marked `-- 090`; no table, column, trigger, policy or grant.
+- `report_text_sales`: "Sale published in Roslyn: 12 Sample Street, sold 14 December." or "3 sales published in Roslyn: 12 Sample Street, sold 14
+  December; ... and 1 more.", then 078's tail. The date is the row's own `sold_on` (element 3 of `p_sales`); its year is given when it isn't this
+  year's in New Zealand. At most 306 plain characters still: two homes, then one, then that one without its date, then only the count and suburb.
+- `report_texts_ask`: the heading, line and button, and a new key `note` (the small line: a text can come days or weeks after the sold sign). The
+  consent words (`words`) and `call_words` are 078's. The pages use `note`, or the same words of their own when it is missing.
+Undo: the pages back first, then the two functions again from 078_text_signup.sql.
+Tests: tests/sale-wording-rollback.js/.sql (the live practice run reads tests/sale-wording-practice.sql, built from it; `--all-of-071`, `--all-of-077`,
+`--all-of-078` and `--all-of-079` run the older jobs' own tests with 090 on top, local only), tests/text-signup.test.js, sales-report.test.js.
