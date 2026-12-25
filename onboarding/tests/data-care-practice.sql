@@ -905,7 +905,9 @@ create unique index appraisal_media_library_once on public.appraisal_media (comp
   select string_agg(public.report_suburb(v), '|' order by o) into x from unnest(array['St Rbton', 'St. Rbton', 'saint  rbton', ' ST Rbton ', 'Rbvale', 'Stadium Rb', 'East St Rbton', '', null]) with ordinality u(v, o);
   n := n + 1; if x is distinct from 'Saint Rbton|Saint Rbton|Saint rbton|Saint Rbton|Rbvale|Stadium Rb|East St Rbton||' then bad := bad || 'THE RULE ' || x || '; '; end if;
   -- ═══ 1a: found, however it is written ═══
-  foreach x in array array['St Rbton', 'saint rbton', 'ST. RBTON', ' St   Rbton '] loop
+  -- each of these reads the whole library. On live that is most of a second a time, so the practice run there says
+  -- set_config('rb.short', 'on', true) first: one spelling and two searches instead of four and six. Local runs do them all.
+  foreach x in array case when current_setting('rb.short', true) = 'on' then array[' ST.   RBTON '] else array['St Rbton', 'saint rbton', 'ST. RBTON', ' St   Rbton '] end loop
     j := public.appraisal_suburb_sales(x);
     n := n + 1; if jsonb_array_length(j->'rows') <> 4 or lower(j->>'area') <> 'saint rbton and rbvale' then bad := bad || 'SUBURB YEAR FOR ' || x || ': ' || jsonb_array_length(j->'rows') || ' ' || (j->>'area') || '; '; end if;
     n := n + 1; if (public.agent_sales_medians(jsonb_build_object('suburb', x))->'kinds'->'home'->>'n')::int is distinct from 4 then bad := bad || 'MEDIANS FOR ' || x || '; '; end if;
@@ -913,7 +915,7 @@ create unique index appraisal_media_library_once on public.appraisal_media (comp
   end loop;
   n := n + 1; if (public.agent_sales_medians(jsonb_build_object('group', g1))->'kinds'->'home'->>'n')::int is distinct from 4 then bad := bad || 'GROUP MEDIANS; '; end if;
   n := n + 1; if (public.agent_sales_library(jsonb_build_object('group', g1))->>'total')::int is distinct from 4 then bad := bad || 'LIBRARY GROUP; '; end if;
-  for r in select * from (values ('st rbton', 3), ('St. Rbton', 3), ('saint rbton', 3), ('rbdc street st rb', 3), ('1 rbdc street saint rbton', 1), ('rbdc st', 4)) v(q, want) loop
+  for r in select * from (values ('st rbton', 3), ('St. Rbton', 3), ('saint rbton', 3), ('rbdc street st rb', 3), ('1 rbdc street saint rbton', 1), ('rbdc st', 4)) v(q, want) where current_setting('rb.short', true) is distinct from 'on' or v.q in ('St. Rbton', 'rbdc st') loop
     n := n + 1; if (public.agent_sales_library(jsonb_build_object('q', r.q))->>'total')::int is distinct from r.want then bad := bad || 'SEARCH "' || r.q || '" ' || (public.agent_sales_library(jsonb_build_object('q', r.q))->>'total') || '; '; end if;
   end loop;
   j := public.agent_market_sales_review();
