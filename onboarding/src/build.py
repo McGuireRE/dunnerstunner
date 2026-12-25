@@ -240,8 +240,10 @@ def shared_css(src):
     take = False
     for line in src.split('\n'):
         if line[:1] not in (' ', '\t'):
-            take = line.startswith('@font-face') or line.startswith('.lbx') or (line.startswith('.mk-') and '.apv-doc' not in line) \
-                or (line.startswith('@media') and ('.lbx' in line or '.mk-' in line) and '.apv-doc' not in line)
+            # a chart opened full size (.lbx.chart, .lbx-panel, .mk-big) and the pale dots (.mk-other) are the appraisal's alone
+            only = any(x in line for x in ('.lbx.chart', '.lbx-panel', '.lbx-chart', '.lbx-sub', '.mk-big', '.mk-other', '.mk-tip', '.mk-key.other'))
+            take = not only and (line.startswith('@font-face') or line.startswith('.lbx') or (line.startswith('.mk-') and '.apv-doc' not in line) \
+                or (line.startswith('@media') and ('.lbx' in line or '.mk-' in line) and '.apv-doc' not in line))
         if take: out.append(line)
     css_out = '\n'.join(out)
     for need in ['--accent-fill', '.lbx-img', '.mk-year .mk-sale', '.mk-dots .mk-v.w', "font-family: 'Barlow'", '.mk-legend']:
@@ -288,12 +290,15 @@ pin_logo = ('<svg class="pin-svg" viewBox="35.94 0 70.73 19.66" role="img" aria-
 assert 'look.js' in look_js or 'ds-look' in look_js
 # The builders' own notes (whole lines that start with //) stay in the source and are not sent to a reader's phone. The
 # sign-up form is left word for word, because this page and /sales/texts are checked to carry the very same one.
+# market-core.js marks the part only an appraisal draws (the price evidence and the market report): it stays out of this light page
+mkt_sr, cut_n = re.subn(r'  // <appraisal only>.*?// </appraisal only>\n', '', mkt, flags=re.S)
+assert cut_n == 2 and 'function yearSales' in mkt_sr and 'const dayMs' in mkt_sr and 'function scatter' not in mkt_sr, 'sales report: the appraisal only part of market-core.js moved'
 def no_notes(js):
     js = re.sub(r'<!--.*?-->', '', js) if js.startswith('<svg') else js   # (090) and the notes inside the drawings
     return '\n'.join(l for l in js.split('\n') if not re.match(r'\s*(?://|/\* ─.*\*/\s*$)', l))   # (090) and the headings of its parts
 for k, v in [('__SHARED_CSS__', shared_css(css)), ('__THEME_JS__', theme_js), ('__PERMALINK__', PERMALINK), ('__SB_URL__', sb_url), ('__SB_KEY__', sb_key),
              ('__LOGO_LIGHT__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-light.png'), ('__LOGO_DARK__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-dark.png'),
-             ('__LOOK_JS__', look_js), ('__SCENES__', scenes), ('__WX_CSS__', wx_css), ('__SUNDEFS__', sun_defs), ('__POWERED__', powered), ('__PIN_LOGO__', pin_logo), ('__LBX__', lbx), ('__MKT__', mkt), ('__FORM_JS__', read('sale-texts-form.js')), ('__PAGE_JS__', read('sales-report.js'))]:
+             ('__LOOK_JS__', look_js), ('__SCENES__', scenes), ('__WX_CSS__', wx_css), ('__SUNDEFS__', sun_defs), ('__POWERED__', powered), ('__PIN_LOGO__', pin_logo), ('__LBX__', lbx), ('__MKT__', mkt_sr), ('__FORM_JS__', read('sale-texts-form.js')), ('__PAGE_JS__', read('sales-report.js'))]:
     assert k in srp, 'sales report: no ' + k
     if k.endswith('JS__') and k != '__FORM_JS__' or k in ('__SCENES__', '__LBX__', '__MKT__'):
         v = no_notes(v)
