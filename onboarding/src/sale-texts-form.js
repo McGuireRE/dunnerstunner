@@ -46,6 +46,8 @@ window.TXF = (function () {
   // Tim's public phone and email, as he keeps them (About and contact: off means off), in one phrase; nothing when both are off
   const reach = c => [c && c.phone ? `call or text <a href="tel:${esc(String(c.phone).replace(/[^0-9+]/g, ''))}">${esc(c.phone)}</a>` : '', c && c.email ? `email <a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : ''].filter(Boolean).join(', or ');
 
+  // (090) the small line under what a text is: the database's own, or the same words here while it has none
+  const note = a => a.note || 'Sales are published after the agent records them, so a text can come days or weeks after the sold sign.';
   const PAUSED = 'Texts are paused just now, so nothing was sent and nothing was kept.';   // (078) the door said "off" when they tapped
 
   // the form stamp from "open": a page left open more than 12 hours asks for a fresh one first (the door takes one up to a day old).
@@ -114,7 +116,7 @@ window.TXF = (function () {
     let nameOk = '';
     function form(msg) {
       const p = picker(o.E, S.pick, S.open, true);
-      box.innerHTML = `${o.panel ? `<h2>${esc(o.ask.heading)}</h2><p>${esc(o.ask.line)}</p>` : ''}
+      box.innerHTML = `${o.panel ? `<h2>${esc(o.ask.heading)}</h2><p>${esc(o.ask.line)}</p><p class="small">${esc(note(o.ask))}</p>` : ''}
         <form id="suForm" novalidate>${p.html}
         <div class="split"><div><label class="f" for="suFn">First name</label><input class="t" id="suFn" autocomplete="given-name" required maxlength="60" value="${esc(S.first)}"></div>
         <div><label class="f" for="suLn">Last name</label><input class="t" id="suLn" autocomplete="family-name" required maxlength="60" value="${esc(S.last)}"></div></div>
@@ -170,5 +172,5 @@ window.TXF = (function () {
     return { suggest(name) { if (S.touched || S.done) return; const next = name ? [name] : []; if (next.join() === S.pick.join()) return; keep(); S.pick = next; form(); } };
   }
 
-  return { esc, slug, kept, via, tag, from, call, cleanName, nameMiss, initials, nzMobile, MOBILE_BAD, PAUSED, sorry, reach, setStamp, freshStamp, entries, plainWords, findWords, andList, picker, signup };
+  return { esc, slug, kept, via, tag, from, call, cleanName, nameMiss, initials, nzMobile, MOBILE_BAD, PAUSED, note, sorry, reach, setStamp, freshStamp, entries, plainWords, findWords, andList, picker, signup };
 })();
