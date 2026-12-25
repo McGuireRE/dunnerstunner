@@ -571,10 +571,13 @@ alter table public.property_timelines add column campaign_package jsonb constrai
 -- (one offer). When it goes up:
 --   the home moves back over a stage it had really been in before today (timeline_round_moved): below On the market, the campaign; from
 --     Preparation, Preparation; from Conditions or Settle, the offer, and always when an offer fell over. A stage tapped and put back the
---     same day is not a time round, and a campaign that goes on after an offer (back to On the market or Negotiate) is the same one;
+--     same day is not a time round. The other way about is: a campaign that has run, moved back to Preparation by mistake and forward again,
+--     even the same day, counts as a new one, for that is what relisting looks like. And a campaign that goes on after an offer (back to
+--     On the market or Negotiate) is the same one;
 --   or it is left where it was, and a template goes on (timeline_round_open) with the campaign's end gone by, or with its new start after the
 --     day it had been running to. ran_to keeps that day, from the first change of the dates (timeline_round_dates); 'infinity' says the next
---     campaign has its steps already and is waiting for its new dates.
+--     campaign has its steps already and is waiting for its new dates. So "the same campaign, longer" is the end moved out first, and only
+--     then a template: chosen while the end has gone by, it is the next campaign's.
 -- What was still to do when a stage starts again, and hasn't been changed by hand, goes with it into the new time round (not of an offer that
 -- fell over). round_was is only for the page's Undo: what the number (or ran_to) was before the dates last moved, so dates put back put it back
 alter table public.timeline_stages add column time_round smallint constraint timeline_stages_time_round_check check (time_round >= 1), add column ran_to date,
@@ -629,8 +632,9 @@ declare td date := public.timeline_today(); been smallint[]; s public.timeline_s
 begin
   select coalesce(array_agg(x.stage), '{}') into been from public.timeline_stages x where x.timeline_id = new.id and x.stage > new.stage and x.stage <= old.stage and (x.starts_on < td or (x.stage = old.stage and here));
   select * into s from public.timeline_stages where timeline_id = new.id and stage = 5;
-  -- the campaign has run unless it only started today, is still to start, or is the next one, waiting for its dates
-  ran := public.timeline_on_market(new.id, old.stage) and s.ran_to is distinct from 'infinity'
+  -- the campaign has run unless it only started today, is still to start, or is the next one, waiting for its dates with nothing ticked in it
+  -- On the market yet (0: only a ticked step counts)
+  ran := public.timeline_on_market(new.id, case when s.ran_to = 'infinity' then 0 else old.stage end)
     and case when s.starts_on is null then here else s.starts_on < td or coalesce(s.starts_on > s.ran_to, false) end;
   if new.stage <= 4 and ran and (new.stage < 4 or old.stage > 4) then up := '{4,5,6}'; elsif new.stage < 4 and 4 = any (been) then up := '{4}'; end if;
   if new.stage < 3 and (up <> '{}' or been <> '{}') then up := up || '{1,2}'::smallint[]; end if;
@@ -647,7 +651,8 @@ end $$;
 create trigger timeline_round_moved after update of stage on public.property_timelines for each row when (new.stage < old.stage) execute function public.timeline_round_moved();
 
 -- the dates of the stage the home is at changed: keep the last day it was running to, the earliest of what it was and what it is now (with no
--- end, it has reached today). Capture, Warm and Appraise have no end to go by: yesterday, so one started again from today is a new time round.
+-- end, it has reached today). One that only started today has not run, so its real start put later is not a new time round. Capture, Warm and
+-- Appraise have no end to go by: yesterday, so one started again from today is a new time round.
 -- Put back to the dates it had before (Undo), it is as it was
 create function public.timeline_round_dates() returns trigger language plpgsql security definer set search_path = public as $$
 declare td date := public.timeline_today(); h int; was jsonb := coalesce(old.round_was, '[]'::jsonb); this jsonb := jsonb_build_array(old.starts_on, old.ends_on, old.ran_to);
@@ -661,7 +666,7 @@ begin
     return new;
   end if;
   select stage into h from public.property_timelines where id = new.timeline_id;
-  if (old.starts_on <= td or old.ran_to is not null) and (h = new.stage or new.stage = 5 and public.timeline_on_market(new.timeline_id, h)) then
+  if (old.starts_on < td or old.ran_to is not null) and (h = new.stage or new.stage = 5 and public.timeline_on_market(new.timeline_id, h)) then
     new.ran_to := least(old.ran_to, coalesce(old.ends_on, td), new.ends_on, case when new.stage < 5 then td - 1 end); new.round_was := was || jsonb_build_array(this);
   end if;
   return new;
@@ -705,19 +710,21 @@ begin
 end $$;
 
 -- homes that moved back before this was here, from the history: the stages they went back over are on their second time round, and what a
--- template put in since, or is still to do, belongs to it. A home whose offer fell over keeps its own mark for that (offer_fell_at) and is left as it is, so "It
--- didn't fall over" still can be used
+-- template put in since, was ticked since, or is still to do, belongs to it. An offer that ended before the last one that fell over has that one's
+-- mark already (offer_fell_at), so Conditions and Settle stay as they are there. A home whose offer fell over and can still be put back is left as
+-- it is, so "It didn't fall over" still can be used
 with b as (
   select t.id, s.stage, max(e.at) as at from public.property_timelines t
     join public.property_events e on e.property_id = t.property_id and e.kind = 'timeline_stage' and e.detail->>'timeline' = t.id::text and e.detail->>'direction' = 'back'
     cross join lateral (select (e.detail->>'from')::int as f, (e.detail->>'to')::int as d) v
-    join public.timeline_stages s on s.timeline_id = t.id and s.stage between case when v.d = 2 then 1 else v.d end and case when v.f >= 5 then 6 else v.f end
-  where t.closed_at is null and not coalesce(t.removed_batch ? 'fell', false) and v.d <= 4
+    join public.timeline_stages s on s.timeline_id = t.id and (v.d <= 4 and s.stage between case when v.d = 2 then 1 else v.d end and case when v.f >= 5 then 6 else v.f end
+      or v.d <= 6 and v.f >= 7 and s.stage in (7, 8) and (t.offer_fell_at is null or e.at > t.offer_fell_at))
+  where t.closed_at is null and not coalesce(t.removed_batch ? 'fell', false)
     and not exists (select 1 from public.property_events o where o.property_id = t.property_id and o.kind = 'timeline_stage' and o.detail->>'timeline' = t.id::text
       and (o.detail->>'to')::int = v.f and o.at <= e.at and timeline_nzday(o.at) = timeline_nzday(e.at))
   group by t.id, s.stage
 ), up as (update public.timeline_stages s set time_round = 2 from b where s.timeline_id = b.id and s.stage = b.stage)
-update public.timeline_steps x set time_round = 2 from b where x.timeline_id = b.id and x.stage = b.stage and x.segment is not null and (x.created_at > b.at or x.done_at is null and not x.edited);
+update public.timeline_steps x set time_round = 2 from b where x.timeline_id = b.id and x.stage = b.stage and x.segment is not null and (x.created_at > b.at or x.done_at > b.at or x.done_at is null and not x.edited);
 
 -- a template's steps put in place (075's own dates and rules), each once. One is here already when a step carries the time round its stage is
 -- on now and is the same one: the same stage, words and day in the template; or, where the template or the step has been changed since, the same place in

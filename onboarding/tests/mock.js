@@ -2966,7 +2966,7 @@ function tlSeen(only){ const seen=(DB.tl_seen||={}), td=tlToday(); let ch=false;
   TLT().filter(t=>!t.closed_at&&(!only||t===only)).forEach(t=>{ const S=n=>tlStage(t.id,n); if(!S(9)) return; const bars={}; for(let n=1;n<=9;n++) bars[n]=[S(n).starts_on||null,S(n).ends_on||null];
     const w=seen[t.id], is={stage:t.stage,at:t.stage_at,fell:w&&w.stage===t.stage?w.fell:t.offer_fell_at||null,bars}; if(w&&JSON.stringify(w)===JSON.stringify(is)) return; seen[t.id]=is; ch=true; if(!w) return;
     if(t.stage<w.stage){ const to=t.stage, here=nzDay(w.at)<td, been=[]; for(let n=to+1;n<=w.stage;n++) if((w.bars[n][0]&&w.bars[n][0]<td)||(n===w.stage&&here)) been.push(n);
-      const c=S(5), a=w.bars[5][0], ran=tlOnMarket(t.id,w.stage)&&c.ran_to!=='infinity'&&(!a?here:a<td||(!!c.ran_to&&a>c.ran_to)); let up=[];
+      const c=S(5), a=w.bars[5][0], ran=tlOnMarket(t.id,c.ran_to==='infinity'?0:w.stage)&&(!a?here:a<td||(!!c.ran_to&&a>c.ran_to)); let up=[];
       if(to<=4&&ran&&(to<4||w.stage>4)) up=[4,5,6]; else if(to<4&&been.includes(4)) up=[4];
       if(to<=3){ const any=up.length||been.length; if(to<3&&any) up.push(1,2); if(w.stage>=3&&any) up.push(3); }
       if(to<7&&w.stage>6&&(been.includes(7)||been.includes(8)||is.fell!==w.fell)) up.push(7,8); if(been.includes(9)) up.push(9);
@@ -2974,7 +2974,7 @@ function tlSeen(only){ const seen=(DB.tl_seen||={}), td=tlToday(); let ch=false;
     [1,2,3,5].forEach(n=>{ const s=S(n), [a,b]=w.bars[n], [c,e]=bars[n]; if(a===c&&b===e) return; const was=s.round_was||[], top=was[was.length-1], push=()=>{ s.round_was=was.slice(-39).concat([[a,b,s.ran_to||null]]); };
       if(top&&top[0]===c&&top[1]===e){ if(top[2]) s.ran_to=top[2]; else delete s.ran_to; if(was.length>1) s.round_was=was.slice(0,-1); else delete s.round_was; return; }   // put back (Undo): as it was
       if(s.ran_to==='infinity'){ if(!e||e>=td){ push(); delete s.ran_to; } return; }
-      if(((a&&a<=td)||s.ran_to)&&(w.stage===n||(n===5&&tlOnMarket(t.id,w.stage)))) push(), s.ran_to=[s.ran_to,b||td,e,n<5?tlAdd(td,-1):null].filter(Boolean).sort()[0]; }); });
+      if(((a&&a<td)||s.ran_to)&&(w.stage===n||(n===5&&tlOnMarket(t.id,w.stage)))) push(), s.ran_to=[s.ran_to,b||td,e,n<5?tlAdd(td,-1):null].filter(Boolean).sort()[0]; }); });
   return ch; }
 // Campaign's dates changed (timeline_follow_finish): the running method takes Campaign's start (or loses it) when it had none or sat on
 // the old start; a proposed finish on the end follows it (same NZ time of day); a cleared end clears a proposed finish; an end given to

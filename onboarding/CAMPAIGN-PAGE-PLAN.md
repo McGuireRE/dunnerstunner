@@ -53,9 +53,17 @@ or prices of its own: it reads and writes the stores that already have them.
   offer falls over, or, for a home left where it was, when a template goes on after the campaign's end has gone by or with a new start later than
   the day it had been running to. Nothing else counts: a late stage, a step ticked on another day, or a drag undone changes nothing. What was
   still to do, and never changed by hand, goes along into the new time round. Rows from before this have no number, which reads as the first.
+  A campaign that only started today hasn't run: its real start put later, or On the market tapped and put back the same day, is the same one.
+  *Two to know.* A slip the other way does count as a new campaign: a home already On the market moved back to Preparation and forward again,
+  even the same day, looks just like one relisted. And "the same campaign, longer" means moving the end date out before choosing a template: chosen
+  while the end date has gone by, a template is for the next campaign.
   *What it can't tell.* A home left at On the market, its campaign still running, and the template put on before the new dates are set, looks
   exactly like off and straight back on. The steps already ticked stay. Once the new dates are in, choosing the template again gives them all.
   Moving the home back first (as withdrawn homes are) never has this.
+  A home put at On the market with no end date, and its real start set later only on another day, reads as a campaign that ran and a new one, so
+  steps ticked in Preparation come again. With no end date and nothing ticked On the market, that looks exactly like a campaign that did run and
+  was never ticked, which needs them again. Put right the same day, or with an end date set, it doesn't happen.
+  A step left from the last campaign and ticked only after the home moved back counts for the new one, as it was still to do.
 - **Buyers.** Buyer development as built. Shown when their date to start is within a month or they said they are ready now; otherwise one
   line says why, with a Tim-only "Do it anyway". The board's example buyer templates (family, downsizer, first home) are not built: they sort
   people by age and family status, which advertising can't do.

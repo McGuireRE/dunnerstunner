@@ -1904,8 +1904,8 @@ One new table, for the calendar link's key. Rollback test `tests/campaign-rollba
   after a move back): what it goes back over that it had been in before today; back to 5 or 6 is the same campaign; 7 and 8 always when the offer fell
   over. `timeline_round_open` (as a template goes on): the campaign's end gone by with the home still at 5, or a stage's new start after `ran_to`.
   Steps not ticked and not changed go along. Trigger `timeline_round_day` (`timeline_steps`): so does one given a new day.
-  `timeline_stages.ran_to` (date): the last day the bar had been running to before its dates moved (trigger `timeline_round_dates`); `infinity`: the next
-  campaign has its steps and waits for its dates. `round_was` (jsonb array, both tables): what these were before the dates last moved, so dates put back by
+  `timeline_stages.ran_to` (date): the last day the bar had been running to before its dates moved (trigger `timeline_round_dates`; not for one that only
+  started today); `infinity`: the next campaign has its steps and waits for its dates (moved back, it has run once one of its steps On the market is ticked). `round_was` (jsonb array, both tables): what these were before the dates last moved, so dates put back by
   the page's Undo leave no trace. `timeline_state` has them only where set, so an "Offer fell over" kept from before 086 still matches; `timeline_json`
   leaves them out. Homes that moved back before 086 are read from `property_events` (`timeline_stage`), once, by the migration.
 - `timeline_templates.part`: prep, photos, market, settle or null: which picker on Your campaign offers it. Eleven segments added
