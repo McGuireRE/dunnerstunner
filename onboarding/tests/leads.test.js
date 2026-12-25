@@ -664,7 +664,9 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   // screen more even with the new facts paired two to a row, so this page's limit moves from 3.4 to 3.8
   // 081 (Tim's storyboard, 22 December 2026, screen 5): the lead's photo is large now, with its source and signs on one row under it: about
   // 0.2 of a phone screen, so the limit moves from 3.8 to 4
-  expect(out.heights.lead <= 4, '(review) the lead page (one photo, one person, two touches, with its picture strip) is at most about 4 phone screens: ' + out.heights.lead);
+  // Area reports (086, 24 December 2026): the agreed storyboard puts "Make an area report" on a seller's lead. It is one more button row
+  // (54 px) and nothing else until there is a report, so the limit moves by 0.1 more, to 4.1
+  expect(out.heights.lead <= 4.1, '(review) the lead page (one photo, one person, two touches, with its picture strip) is at most about 4.1 phone screens: ' + out.heights.lead);
   await p.emulateMedia({ colorScheme: 'dark' }); out.heights.leadDark = await pic('lead_dark', 'leads/' + S1.id, 'dark', 2500);
   expect(!(await side(p)), 'dark lead page: no sideways scroll');
   await A.ctx.close();

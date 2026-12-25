@@ -30,7 +30,12 @@
   // 068: the Dunedin Sales Report is its own small page (sales-report/), never the portal. An address under it that isn't the page
   // itself (/portal/sales-report/, or the portal's address before the page is copied there) goes to the page, with its tag and link.
   // 078: and the sale texts' own page (sale-texts/), the same way.
-  var own = /^\/(?:portal\/)?(sales-report|sale-texts)(?:\/|$)/.exec(path);
+  // 086: an area report's link, /area/<words>-<code>, opens the area report's own page (area-report/) with its last part after the #,
+  // which no server is ever sent; the page then puts the link's own address back. Its page is its own too, like the two above.
+  // Any address under /area/ goes there, badly typed ones too: that page says "This link isn't working", never the portal's sign-in.
+  var area = /^\/(?:portal\/)?area(?:\/([^\/]*).*)?$/.exec(path);
+  if (area) { location.replace('/area-report/#' + (area[1] || '').slice(0, 200)); return; }
+  var own = /^\/(?:portal\/)?(sales-report|sale-texts|area-report)(?:\/|$)/.exec(path);
   if (own) {
     location.replace((host.indexOf('portal.') === 0 ? 'https://packages.dunnerstunner.co.nz' : '') + '/' + own[1] + '/' + location.search + location.hash);
     return;

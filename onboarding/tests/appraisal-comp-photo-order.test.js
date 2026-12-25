@@ -153,33 +153,33 @@ const COLS = ['#3f7d6b', '#c97b4a', '#5b74a8', '#a8566b', '#7e8a3f', '#8a6fb0', 
     expect((await note(p, CA)) === 'Photo removed.|ok' && await others(p, CA) === snap, 'it says so, and the other comparables are untouched'); }
 
   // ── 8. a save that fails: the screen shows what the database really holds, and says so ──
-  { const o = await order(p, CA); await setLS(p, { mockFailWrite: 'appraisal_media' }); const snap = JSON.stringify((await db(p)).appraisal_media);
-    await mouseDrag(p, CA, o[2], o[0]); await setLS(p, { mockFailWrite: null });
+  { const o = await order(p, CA); await setLS(p, { mockHomeFail: 'Failed to fetch' }); const snap = JSON.stringify((await db(p)).appraisal_media);
+    await mouseDrag(p, CA, o[2], o[0]); await setLS(p, { mockHomeFail: null });
     expect((await order(p, CA)).join() === o.join() && JSON.stringify((await db(p)).appraisal_media) === snap, 'a failed save: the screen shows the database\'s order, nothing changed: ' + (await order(p, CA)).join());
     expect((await note(p, CA)) === 'Not saved. Check you have signal, then try again.|err', 'and says Not saved: ' + await note(p, CA)); }
 
-  // ── 8b. a save that fails PART WAY, with an old print mark in place (found in review): the photo in print never changes unless the
-  //        whole move saved, the screen shows what is really saved, and it says which of the two happened ──
+  // ── 8b. a save that fails with an old print mark in place (found in review). Since 082 the whole move is one all-or-nothing step, so no
+  //        part of it can save alone: it all saved, or nothing did, and the screen shows which ──
   { const CAID = '33333333-cccc-4ccc-8ccc-0000000000a1';
     const reset = async mark => { await p.evaluate(([cid, mk]) => { const d = JSON.parse(localStorage.getItem('mockdb')); const L = d.appraisal_media.filter(m => m.comp_id === cid).sort((a, b) => a.id < b.id ? -1 : 1); L.forEach((m, i) => { m.cover = m.id === mk; m.position = i + 1; }); localStorage.setItem('mockdb', JSON.stringify(d)); }, [CAID, mark]); await p.goto(comps()); await wait(p, 1300); };
     expect(CA === CAID, 'sanity: the comparable under test');
-    // (i) the places fail: nothing at all is written, the old print mark stays, the screen is as it was
+    // (i) it fails: nothing at all is written, the old print mark stays, the screen is as it was
     await reset('MA04'); let o = await order(p, CA), snap = JSON.stringify((await db(p)).appraisal_media);
     expect(o[0] === 'MA04', 'the marked photo shows first: ' + o.join());
-    await setLS(p, { mockFailWriteCol: 'appraisal_media.position' }); await mouseDrag(p, CA, o[3], o[0]); await setLS(p, { mockFailWriteCol: null });
-    expect(JSON.stringify((await db(p)).appraisal_media) === snap && (await order(p, CA)).join() === o.join() && (await firstBadge(p, CA))[0], 'the places failed: nothing was written, the print mark is still on the same photo, and it is still first: ' + (await order(p, CA)).join());
+    await setLS(p, { mockHomeFail: 'Failed to fetch' }); await mouseDrag(p, CA, o[3], o[0]); await setLS(p, { mockHomeFail: null });
+    expect(JSON.stringify((await db(p)).appraisal_media) === snap && (await order(p, CA)).join() === o.join() && (await firstBadge(p, CA))[0], 'the move failed: nothing was written, the print mark is still on the same photo, and it is still first: ' + (await order(p, CA)).join());
     expect((await note(p, CA)) === 'Not saved. Check you have signal, then try again.|err', 'it says Not saved: ' + await note(p, CA));
-    // (ii) the places save but clearing the old mark fails: the marked photo is still the one in print, the rest follow the new places,
-    //      the screen shows exactly that and says only part was saved
-    await setLS(p, { mockFailWriteCol: 'appraisal_media.cover' }); await mouseDrag(p, CA, o[3], o[0]); await setLS(p, { mockFailWriteCol: null });
-    const after = await order(p, CA), held = await dbOrder(p, CA);
-    expect(after[0] === 'MA04' && (await positions(p, CA)).includes('MA04:2C') && after.join() === held.join() && after.join() !== o.join(), 'the mark could not be cleared: the photo in print is still the marked one, and the screen shows the order as saved: ' + after.join() + ' / ' + await positions(p, CA));
-    expect(/^Only part of that move was saved\. The photos are shown as they are saved now: check the order, then move them again\.\|err$/.test((await note(p, CA)) || ''), 'it says only part was saved: ' + await note(p, CA));
-    { const ps = (await db(p)).appraisal_media.filter(m => m.comp_id === CA).map(m => m.position).sort((a, b) => a - b); expect(ps.join() === ps.map((_, i) => i + 1).join(), 'no two photos share a place: ' + ps.join()); }
-    // the same move again, with signal: now it saves whole, and the mark is gone
+    // (ii) the database does all of it but its answer is lost on the way back: the screen shows the move, and says it saved
+    await setLS(p, { mockLoseReply: 'agent_appraisal_photo_order' }); await mouseDrag(p, CA, o[3], o[0]); await setLS(p, { mockLoseReply: null });
+    { const after = await order(p, CA), held = await dbOrder(p, CA); expect(after[0] === o[3] && after.join() === held.join() && !(await positions(p, CA)).includes('C') && (await note(p, CA)) === 'Saved. The first photo is the one in print.|ok', 'the answer was lost but it saved: the screen shows it, and says saved: ' + after.join() + ' / ' + await note(p, CA)); }
+    // (iii) refused with a reason: nothing written, and the reason shows
+    await reset('MA04'); o = await order(p, CA); snap = JSON.stringify((await db(p)).appraisal_media);
+    await setLS(p, { mockHomeFail: 'This comparable is no longer here.' }); await mouseDrag(p, CA, o[3], o[0]); await setLS(p, { mockHomeFail: null });
+    const after = await order(p, CA); expect(JSON.stringify((await db(p)).appraisal_media) === snap && after.join() === o.join() && (await note(p, CA)) === 'Not saved: This comparable is no longer here.|err', 'refused: nothing written, and it says why: ' + await note(p, CA));
+    // the same move again: now it saves whole, and the mark is gone
     await mouseDrag(p, CA, after[1], after[0]);
     expect(!(await positions(p, CA)).includes('C') && (await order(p, CA))[0] === after[1] && (await note(p, CA)) === 'Saved. The first photo is the one in print.|ok', 'moved again with signal: saved whole, the mark cleared: ' + await positions(p, CA));
-    // (iii) a photo this screen has not drawn (added in another tab, in the same place as the first): a move puts it after the ones
+    // (iv) a photo this screen has not drawn (added in another tab, in the same place as the first): a move puts it after the ones
     //       just ordered, so no two share a place and nothing unseen jumps ahead
     await reset(null); o = await order(p, CA);
     // added through the database while this screen stays as drawn (what another tab does), in place 1, the same place as the first photo
@@ -197,7 +197,7 @@ const COLS = ['#3f7d6b', '#c97b4a', '#5b74a8', '#a8566b', '#7e8a3f', '#8a6fb0', 
   // ── 8c. no signal at all (found in the second review): the photo writes fail AND the redraw cannot read the appraisal. The screen stays
   //        the Comparables screen, the photos go back to the order that is saved, and it says so. Then, with signal, a move saves. ──
   { const o = await order(p, CA), snap = JSON.stringify((await db(p)).appraisal_media);
-    await setLS(p, { mockFailWrite: 'appraisal_media', mockFailTable: 'appraisal_views' }); await mouseDrag(p, CA, o[2], o[0]); await setLS(p, { mockFailWrite: null, mockFailTable: null });
+    await setLS(p, { mockHomeFail: 'Failed to fetch', mockFailTable: 'appraisal_views' }); await mouseDrag(p, CA, o[2], o[0]); await setLS(p, { mockHomeFail: null, mockFailTable: null });
     expect(!!(await p.$('#cmpPage')) && !/This page isn.t here/.test(await p.evaluate(() => document.body.innerText)), 'no signal: the Comparables screen stays, not "This page isn\'t here"');
     expect((await order(p, CA)).join() === o.join() && JSON.stringify((await db(p)).appraisal_media) === snap && !(await p.$('.ord-float')) && (await firstBadge(p, CA))[0], 'no signal: the photos are back in the order that is saved, nothing was written: ' + (await order(p, CA)).join());
     expect((await p.$$eval(grid(CA) + ' .ord-n', l => l.map(x => x.textContent).join())) === o.map((_, i) => i + 1).join() && await p.$eval(`${grid(CA)} [data-ord="${o[0]}"] [data-ord-mv="-1"]`, e => e.disabled), 'and the numbers and arrows are right for that order');
@@ -229,7 +229,7 @@ const COLS = ['#3f7d6b', '#c97b4a', '#5b74a8', '#a8566b', '#7e8a3f', '#8a6fb0', 
 
   // ── 11. twelve photos at 390 px: three across, tap sizes, then dark mode ──
   X = await mk(390, 'light'); p = X.p; await signIn(p, SEED(12)); await p.goto(comps()); await wait(p, 1500);
-  { const r = await p.$eval(grid(CA), e => { const L = [...e.children], t0 = L[0].getBoundingClientRect(); const small = [...e.querySelectorAll('button:not([disabled]), .ord-x')].map(b => { const q = b.getBoundingClientRect(); return Math.min(q.width, q.height); });
+  { const r = await p.$eval(grid(CA), e => { const L = [...e.children], t0 = L[0].getBoundingClientRect(); const small = [...e.querySelectorAll('button:not([disabled]), .ord-x')].filter(b => b.offsetParent).map(b => { const q = b.getBoundingClientRect(); return Math.min(q.width, q.height); });
       return { n: L.length, across: L.filter(x => Math.round(x.getBoundingClientRect().top) === Math.round(t0.top)).length, minTap: Math.round(Math.min(...small)) }; }); out.layout = r;
     expect(r.n === 12 && r.across === 3, '390 px, 12 photos, three across: ' + JSON.stringify(r)); expect(r.minTap >= 34, 'every arrow and x is at least 34 px: ' + r.minTap); }
   expect(!(await side(p)), '390 px, 12 photos: no sideways scroll');
@@ -248,7 +248,7 @@ const COLS = ['#3f7d6b', '#c97b4a', '#5b74a8', '#a8566b', '#7e8a3f', '#8a6fb0', 
     const named = files.filter(f => /ord-float/.test(read(f))).sort().join();
     expect(named === 'drag-order-core.js,styles.html', 'only the engine and its look name ord-float: ' + named);
     expect(files.filter(f => /window\.DRAGORD\s*=/.test(read(f))).join() === 'drag-order-core.js', 'DRAGORD is defined in one file only');
-    const app = read('app.js'); expect((app.match(/DRAGORD\.wireTiles\(/g) || []).length === 3 && !/class="abs-order|class="cmp-photos">\$\{ph\.map|data-med-cover/.test(app), 'the three picture places draw and wire through the shared helpers');
+    const app = read('app.js'); expect((app.match(/DRAGORD\.wireTiles\(/g) || []).length === 4 && !/class="abs-order|class="cmp-photos">\$\{ph\.map|data-med-cover/.test(app), 'the four picture places (082: the property file too) draw and wire through the shared helpers');
     // timeline-core.js may listen for pointermove (the Gantt's bar drag moves dates, not tiles) only while it holds no reorder at all
     const tl = files.includes('timeline-core.js') ? read('timeline-core.js') : '';
     expect(!/(\.before\(|\.after\(|insertBefore|ord-)/.test(tl), 'the Gantt\'s drag (timeline-core.js) holds no reorder');

@@ -5,7 +5,7 @@
 //                       { mode: "lookup", address, magicKey?, candidate?, unit_ref?, finder?, property_id?, fresh? }
 //                       { mode: "point", address, candidate?, finder?, expect? }   only where an address is, for the map on Leads:
 //                       the same finders, nothing from the councils' records, nothing kept in council_lookups. The answer is kept by
-//                       agent_map_point (migration 082), as Tim: found, to pick from (weak or double), or none. A finder that did not
+//                       agent_map_point (migration 101), as Tim: found, to pick from (weak or double), or none. A finder that did not
 //                       answer keeps nothing, so it is asked again another time.
 // A lookup reuses a stored one for the same address (and the same choice of address and unit) less than 30 days old, unless Tim
 // asks to look again (fresh). However asked, the same address is fetched from the councils at most once a minute: a repeat within

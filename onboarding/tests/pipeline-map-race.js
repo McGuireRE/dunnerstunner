@@ -1,4 +1,4 @@
-// Race test for migration 082 (the map's points and LockedOn), on a LOCAL PostgreSQL stand-in only (never the live project). Two real sessions
+// Race test for migration 101 (the map's points and LockedOn), on a LOCAL PostgreSQL stand-in only (never the live project). Two real sessions
 // at the same moment; the first of each pair pauses 0.8 s with its work done but not kept, the second starts 0.3 s in.
 //   import    the same file brought in twice at once: the second waits, then is refused (its check list no longer holds), and each home has one lead.
 //   page      the same new address captured on the page while a file brings it in, each way round: one place, no deadlock.
@@ -17,9 +17,9 @@
 //   join      "Same person" against LockedOn's mark on the record it puts away, by a message and by an import, each way round: the one kept is
 //             marked, no deadlock. Then, across real transactions, an import that filled that record is undone after the join: what it filled comes
 //             off the one kept, and nothing else.
-// Makes a scratch database from a stand-in (SR_TEMPLATE, default a1chain: the chain to 079), puts on 083, 081 and 082 in that order (083 and 081
+// Makes a scratch database from a stand-in (SR_TEMPLATE, default a1chain: the chain to 079), puts on 083, 081 and 101 in that order (083 and 081
 // only when they are not there yet), then invented rows.
-// SR_PREFIX names the scratch database (default a2_race_). SR_082 is another copy of the migration to try, to see a check fail on older code.
+// SR_PREFIX names the scratch database (default a2_race_). SR_101 is another copy of the migration to try, to see a check fail on older code.
 // Run: TZ=Pacific/Auckland node onboarding/tests/pipeline-map-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js).
 // Named .js, not .test.js, so run-all.js doesn't run it (it needs PostgreSQL).
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
@@ -43,7 +43,7 @@ const feed = (o) => `select public.lockedon_feed((select value from public.app_s
 (async () => {
   execFileSync(C0, [...CA, '-T', T, DB], { cwd: '/tmp' });
   try {
-    for (const [f, has] of [['083_same_person_no.sql', 'person_carry_no'], ['081_leads_cards.sql', 'crm_sources'], ['082_pipeline_map.sql']]) { if (has && await one(`select exists (select 1 from pg_proc where proname = '${has}')`) === 't') continue; const m = await psql(fs.readFileSync(f.startsWith('082') && process.env.SR_082 || path.join(__dirname, '..', 'migrations', f), 'utf8')); if (m.c) throw new Error(f + ' did not apply: ' + m.e); }
+    for (const [f, has] of [['083_same_person_no.sql', 'person_carry_no'], ['081_leads_cards.sql', 'crm_sources'], ['101_pipeline_map.sql']]) { if (has && await one(`select exists (select 1 from pg_proc where proname = '${has}')`) === 't') continue; const m = await psql(fs.readFileSync(f.startsWith('101') && process.env.SR_101 || path.join(__dirname, '..', 'migrations', f), 'utf8')); if (m.c) throw new Error(f + ' did not apply: ' + m.e); }
     const row = (n, id, no, x) => Object.assign({ n, id, status: 'Prospect', address: `${no} Rbrace Street, Rbvale` }, x);
     const leadsAt = no => one(`select count(*) from public.leads l join public.properties p on p.id = l.property_id where p.address ilike '${no} Rbrace%'`), places = no => one(`select count(*) from public.properties where address ilike '${no} Rbrace%'`);
     // import
@@ -86,7 +86,7 @@ const feed = (o) => `select public.lockedon_feed((select value from public.app_s
     // later
     const old = await as(`select public.agent_lead_create('{"kind":"seller","address":"9113 Rbrace Street, Rbvale"}')->>'id';`), kept = await as(`select public.agent_lead_create('{"kind":"seller","address":"9114 Rbrace Street, Rbvale","name":"Gil Rbracekept","email":"rb-race-gil@example.com"}')->>'contact_id';`);
     const snap = `select md5(concat_ws('|', (select string_agg((to_jsonb(l) - 'updated_at')::text, '|' order by id) from public.leads l), (select string_agg((to_jsonb(c) - 'updated_at')::text, '|' order by id) from public.crm_contacts c), (select string_agg((to_jsonb(m))::text, '|' order by id) from public.crm_contact_methods m), (select string_agg(id::text, '|' order by id) from public.properties), (select string_agg((to_jsonb(x) - 'updated_at')::text, '|' order by id) from public.crm_property_links x), (select string_agg((to_jsonb(x) - 'updated_at')::text, '|' order by id) from public.person_links x), (select string_agg((to_jsonb(x) - 'updated_at')::text, '|' order by id) from public.lead_people x)))`;
-    const before = await one(snap), run = await as((await marked([row(1, 'R9113', 9113, { name: 'Hana Rbraceput', email: 'rb-race-hana@example.com' }), row(2, 'R9114', 9114, { name: 'Gil Rbracekept', email: 'rb-race-gil@example.com', phone: '021 000 0081', client_id: 'RC1' }), row(3, 'R9115', 9115, { name: 'Hana Rbraceput', email: 'rb-race-hana@example.com', phone: '021 000 0082' })])).replace(/;$/, `->>'run';`));
+    const before = await one(snap), run = await as((await marked([row(1, 'R9113', 9113, { name: 'Hana Rbraceput', email: 'rb-race-hana@example.com' }), row(2, 'R9114', 9114, { name: 'Gil Rbracekept', email: 'rb-race-gil@example.com', phone: '021 000 0081', client_id: 'RC1' }), row(3, 'R9115', 9115, { name: 'Hana Rbraceput', email: 'rb-race-hana@example.com', phone: '021 000 0101' })])).replace(/;$/, `->>'run';`));
     ok(await one(`select c.display_name from public.leads l join public.crm_contacts c on c.id = l.contact_id where l.id = '${old}'`) === 'Hana Rbraceput', 'later: the blank person was filled'); await wait(50); await as(`select public.agent_lockedon_undo('${run}');`);
     out.later = (await one(snap)) === before ? 'every row as it was' : 'NOT AS IT WAS'; ok(out.later === 'every row as it was', 'later: ' + out.later);
     // second: more is filled on the same people, someone is put on a home that had nobody, and a new one is made

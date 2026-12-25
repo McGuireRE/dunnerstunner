@@ -1,12 +1,12 @@
--- 082: The pipeline on a map, suburbs, What's nearby and LockedOn (onboarding/PIPELINE-PLAN.md, part A2). Goes on after 083 and
+-- 101: The pipeline on a map, suburbs, What's nearby and LockedOn (onboarding/PIPELINE-PLAN.md, part A2). Goes on after 083 and
 -- then 081, in that order.
 -- Tim's go-ahead to build: his tap, 25 December 2026, 9:56am, "Yes, build all three parts". Written and tested on the local stand-in only
 -- (tests/pipeline-map-rollback.js, tests/pipeline-map-race.js, tests/pipeline-map-random.js); NOT applied.
 --
 -- Additive. No existing trigger, policy, table or stored row is changed, and no existing function but two of 081's, the two steps of "Same person":
---   person_join_carry      replaced: 081's text and one line marked 082. What LockedOn has said of the record put away, and its do-not-contact mark, go
+--   person_join_carry      replaced: 081's text and one line marked 101. What LockedOn has said of the record put away, and its do-not-contact mark, go
 --                          to the one kept.
---   person_join_take       replaced: 081's text and the lines marked 082. LockedOn's rows are taken with the rest, at once and without waiting.
+--   person_join_take       replaced: 081's text and the lines marked 101. LockedOn's rows are taken with the rest, at once and without waiting.
 --                          This migration stops by itself, with nothing changed, when either is not as 081 left it.
 --   map_points             new: one row per address, keyed by the portal's own address key (map_key), so an address is looked up once.
 --                          Filled first from the lookups already in council_lookups (status ok, wkid 4326), and kept up by one new trigger
@@ -42,7 +42,7 @@ begin
   if coalesce(p->>'num', '') = '' or coalesce(p->>'street', '') = '' then return null; end if;
   return left((p->>'num') || ' ' || (p->>'toks'), 300);
 end $$;
-comment on function public.map_key(text) is '082: one home''s key, from the portal''s own address matching: the same words as sales_prop_key, and an address written without a comma has one too.';
+comment on function public.map_key(text) is '101: one home''s key, from the portal''s own address matching: the same words as sales_prop_key, and an address written without a comma has one too.';
 -- number and street alone: what a suburb left out or written another way still shares
 create function public.map_key_street(p_address text) returns text language plpgsql immutable set search_path = public as $$
 declare p jsonb := public.appraisal_addr_parts(public.sales_addr_fold(p_address));
@@ -67,7 +67,7 @@ create table public.map_points (
   check ((state = 'found') = (lon is not null and lat is not null)),
   check (came_from <> 'hand' or state = 'found')
 );
-comment on table public.map_points is '082: where an address is, one row per address (map_key). lon and lat in wkid 4326. came_from: lookup (the property lookup kept it), finder (asked for the map), hand (Tim''s pin, never overwritten). state check: the finder was not sure, and options are what it offered.';
+comment on table public.map_points is '101: where an address is, one row per address (map_key). lon and lat in wkid 4326. came_from: lookup (the property lookup kept it), finder (asked for the map), hand (Tim''s pin, never overwritten). state check: the finder was not sure, and options are what it offered.';
 alter table public.map_points enable row level security;
 create policy "map_points_agent_read" on public.map_points for select to authenticated using (public.is_agent());
 revoke all on public.map_points from public, anon, authenticated;
@@ -175,7 +175,7 @@ create table public.lockedon_records (
   updated_at timestamptz not null default now(),
   unique (kind, lockedon_id)
 );
-comment on table public.lockedon_records is '082: what LockedOn has told the portal, one row per LockedOn id and kind. fields: the few used; a name, email or number is here only while state is check. A client''s do-not-contact mark (fields.dnc) stays for good, against their LockedOn id, or against email: or phone: and a code (lockedon_code) when nobody here is them. key: and a code stands in for a file with no ids. fields.ak: the address Tim said is this home, though written another way. stage: Tim''s choice for LockedOn''s own status word (lead, appr, list) or out. run_id: the import that first made this row, until Tim settles it.';
+comment on table public.lockedon_records is '101: what LockedOn has told the portal, one row per LockedOn id and kind. fields: the few used; a name, email or number is here only while state is check. A client''s do-not-contact mark (fields.dnc) stays for good, against their LockedOn id, or against email: or phone: and a code (lockedon_code) when nobody here is them. key: and a code stands in for a file with no ids. fields.ak: the address Tim said is this home, though written another way. stage: Tim''s choice for LockedOn''s own status word (lead, appr, list) or out. run_id: the import that first made this row, until Tim settles it.';
 create index lockedon_records_lead on public.lockedon_records (lead_id) where lead_id is not null;
 create index lockedon_records_property on public.lockedon_records (property_id) where property_id is not null;
 create index lockedon_records_contact on public.lockedon_records (contact_id) where contact_id is not null;
@@ -199,7 +199,7 @@ create table public.lockedon_runs (
   made jsonb not null default '[]'::jsonb check (jsonb_typeof(made) = 'array'),
   undone_at timestamptz
 );
-comment on table public.lockedon_runs is '082: one row per file part brought in from LockedOn. made: for each line that did something, the lead, place and person it made, the blanks it filled as it left them, and the LockedOn row as it was before (no name, email or number: codes only). n: the order they were brought in, for Undo, newest first. Emptied once undone; the row stays, so an earlier import knows that moment was LockedOn''s and not Tim''s.';
+comment on table public.lockedon_runs is '101: one row per file part brought in from LockedOn. made: for each line that did something, the lead, place and person it made, the blanks it filled as it left them, and the LockedOn row as it was before (no name, email or number: codes only). n: the order they were brought in, for Undo, newest first. Emptied once undone; the row stays, so an earlier import knows that moment was LockedOn''s and not Tim''s.';
 alter table public.lockedon_runs enable row level security;
 create policy "lockedon_runs_agent_read" on public.lockedon_runs for select to authenticated using (public.is_agent());
 revoke all on public.lockedon_runs from public, anon, authenticated;
@@ -1081,12 +1081,12 @@ begin
 end $$;
 
 -- ── 7. "Same person" ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
--- 081's person_join_carry and person_join_take, with only the lines marked 082 added: when the newer record is put away, what LockedOn has said of
+-- 081's person_join_carry and person_join_take, with only the lines marked 101 added: when the newer record is put away, what LockedOn has said of
 -- it goes to the one kept, and an import that filled the newer one can still be undone.
 do $guard$ begin   -- (compared without their whole-line comments)
   if (select md5(regexp_replace(p.prosrc, E'\n[ \t]*--[^\n]*', '', 'g')) from pg_proc p where p.oid = to_regprocedure('public.person_join_carry(uuid,uuid)')) is distinct from '261b0eb20211333171f888d76c415961'
      or (select md5(regexp_replace(p.prosrc, E'\n[ \t]*--[^\n]*', '', 'g')) from pg_proc p where p.oid = to_regprocedure('public.person_join_take(uuid)')) is distinct from '31b7926c91a7576d649555350a5d5bd2' then
-    raise exception 'STOPPED: person_join_carry or person_join_take is not the one 081 left, so 082 would undo a change to it. Nothing was changed. Read them again and put 082''s marked lines into them';
+    raise exception 'STOPPED: person_join_carry or person_join_take is not the one 081 left, so 101 would undo a change to it. Nothing was changed. Read them again and put 101''s marked lines into them';
   end if;
 end $guard$;
 -- is a do-not-contact mark of LockedOn's on this person now (one Tim has lifted is not)
@@ -1152,7 +1152,7 @@ begin
   select p_target, x.property_id, x.role, true, x.started_on, x.notes, x.source from public.crm_property_links x where x.contact_id = p_dup and x.role in ('enquirer', 'open_home_attendee', 'viewing') and x.is_current
   on conflict (contact_id, property_id, role) do update set started_on = case when y.is_current then greatest(y.started_on, excluded.started_on) else excluded.started_on end, is_current = true, ended_on = null;
   update public.crm_contacts t set card_doc_id = d.card_doc_id from public.crm_contacts d where t.id = p_target and d.id = p_dup and t.card_doc_id is null and public.person_card_fits(p_target, d.card_doc_id);
-  perform public.lockedon_join(p_dup, p_target);   -- 082: and what LockedOn has said of them
+  perform public.lockedon_join(p_dup, p_target);   -- 101: and what LockedOn has said of them
 end $$;
 create or replace function public.person_join_take(p_link uuid) returns void language plpgsql set search_path = public as $$
 declare l public.person_links; who uuid[]; them uuid[]; pps uuid[]; pls uuid[]; pid uuid; nm text;
@@ -1169,10 +1169,10 @@ begin
       perform 1 from public.crm_property_links where contact_id = any (who) for no key update nowait;
       perform 1 from public.crm_profiles where contact_id = any (who) for no key update nowait;
       perform 1 from public.qa_answers where contact_id = any (who) for no key update nowait;
-      -- 082: LockedOn's rows about either, and the runs that name them (lockedon_join). Every import and message holds this lock from its start, so none is under way
-      if not pg_try_advisory_xact_lock(hashtext('lockedon')) then raise exception using errcode = 'lock_not_available', message = 'LockedOn is busy'; end if;   -- 082
-      perform 1 from public.lockedon_records where contact_id = any (who) or position(l.contact_id::text in asks::text || fields::text) > 0 for update nowait;   -- 082
-      perform 1 from public.lockedon_runs where undone_at is null and position(l.contact_id::text in made::text) + position(l.doubt_contact_id::text in made::text) > 0 for update nowait;   -- 082
+      -- 101: LockedOn's rows about either, and the runs that name them (lockedon_join). Every import and message holds this lock from its start, so none is under way
+      if not pg_try_advisory_xact_lock(hashtext('lockedon')) then raise exception using errcode = 'lock_not_available', message = 'LockedOn is busy'; end if;   -- 101
+      perform 1 from public.lockedon_records where contact_id = any (who) or position(l.contact_id::text in asks::text || fields::text) > 0 for update nowait;   -- 101
+      perform 1 from public.lockedon_runs where undone_at is null and position(l.contact_id::text in made::text) + position(l.doubt_contact_id::text in made::text) > 0 for update nowait;   -- 101
       -- the places the links are to (agent_lead_use_record holds a place, then its links), and the picture picked for the newer one
       perform 1 from public.properties where id = l.property_id or id in (select x.property_id from public.crm_property_links x where x.contact_id = l.contact_id) for key share nowait;
       perform 1 from public.property_documents d where d.id = (select c.card_doc_id from public.crm_contacts c where c.id = l.contact_id) for key share nowait;

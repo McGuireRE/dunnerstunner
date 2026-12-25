@@ -176,6 +176,7 @@ export async function buildAgreementPdf(inp: PdfInput): Promise<Uint8Array> {
   else if (adm !== 500) { strike(p1, 78, 102, 565.5); txt(p1, `Amended: ${money(adm)}`, 428, 568, 8, B, RED); }
   if (c.campaign && c.campaign.snapshot && (c.campaign.snapshot.lines || []).length && !later) txt(p1, "Marketing itemised in Schedule 6. Campaign timeline in Schedule 7.", 72, 583, 7.5, F, INK);
   else if (c.schedule && (c.schedule.phases || []).length) txt(p1, "Campaign timeline in Schedule 7.", 72, 583, 7.5, F, INK);
+  if (has8(c.mdev)) txt(p1, "Marketing development in Schedule 8.", 330, 583, 7.5, F, INK);
   // signatures on page 1
   const sigLines = [{ img: 600, name: 628.5 }, { img: 652, name: 680.5 }];
   for (let i = 0; i < Math.min(2, signers.length); i++) {
@@ -281,6 +282,7 @@ export async function buildAgreementPdf(inp: PdfInput): Promise<Uint8Array> {
   if (pending) S.para("CONDITION: This agreement takes effect on the Client's receipt of a written appraisal from the Agent. The Client may cancel within 2 working days of receiving it, at no cost.", 9, RED);
 
   campaignPages(S, c, a, true);
+  developmentPage(S, c.mdev);
 
   S.page("Execution Record", "Electronic signatures");
   row("Agreement", `${ag.ref} · Sole and Exclusive Agency Agreement ${ag.agreement_version}`);
@@ -378,6 +380,23 @@ function campaignPages(S: Sched, c: any, a: any, numbered: boolean) {
       S.gap(6);
     });
   }
+}
+
+// Schedule 8: Marketing Development (config.mdev, written only when Tim ticks it in at set-up): the buyers agreed with the client and how
+// they'd use the home, the summary and the shared vision. An agreement without it gets no page and no mention.
+const has8 = (m: any) => !!(m && typeof m === "object" && !Array.isArray(m) && ((Array.isArray(m.buyers) && m.buyers.length) || String(m.summary || "").trim() || String(m.vision || "").trim()));
+function developmentPage(S: Sched, m: any) {
+  if (!has8(m)) return;
+  S.page("Schedule 8: Marketing Development", "The buyers the marketing is aimed at, as agreed with the Client");
+  const para = (t: unknown, n: number) => String(t ?? "").split(/\n+/).map((x) => x.trim()).filter(Boolean).forEach((x) => S.para(x, n, INK));
+  S.para("A guide to who the marketing is aimed at. It is not a promise about who will buy or what they will pay.", 9, GREY); S.gap(4);
+  if (String(m.summary || "").trim()) { para(m.summary, 9.5); S.gap(6); }
+  for (const b of Array.isArray(m.buyers) ? m.buyers : []) {
+    S.need(50); S.heading2(String(b.name || "")); para(b.who, 9);
+    for (const u of b.uses || []) S.bullet(`${u.space}: ${String(u.use || "").replace(/\s+/g, " ")}`);
+    S.gap(6);
+  }
+  if (String(m.vision || "").trim()) { S.need(50); S.heading2("Our shared vision"); para(m.vision, 9.5); if (m.agreed_at) S.para(`Agreed together on ${nzDate(m.agreed_at)}.`, 8.5, GREY); }
 }
 
 export async function buildCampaignPdf(inp: PdfInput): Promise<Uint8Array> {

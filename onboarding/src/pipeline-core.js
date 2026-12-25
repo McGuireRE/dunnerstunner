@@ -1,6 +1,6 @@
-// The pipeline on a map, by suburb and nearby, and LockedOn's file (082; onboarding/PIPELINE-PLAN.md, part A2). Rules only: no page, no
+// The pipeline on a map, by suburb and nearby, and LockedOn's file (101; onboarding/PIPELINE-PLAN.md, part A2). Rules only: no page, no
 // database, no storage. Pages: pipeline-ui.js. The kinds, the never-a-lead words and the import's fields are the database's own
-// (migrations/082_pipeline_map.sql).
+// (migrations/101_pipeline_map.sql).
 (function () {
   // the three kinds, furthest last; a buyer has none
   const KINDS = [['lead', 'Lead'], ['appr', 'Appraisal'], ['list', 'Coming to market']];

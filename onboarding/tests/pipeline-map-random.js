@@ -1,4 +1,4 @@
-// Random sequences for migration 082 (LockedOn), on a LOCAL PostgreSQL stand-in only (never the live project): files brought in, messages, answers,
+// Random sequences for migration 101 (LockedOn), on a LOCAL PostgreSQL stand-in only (never the live project): files brought in, messages, answers,
 // Undo, and Tim's own leads, edits, archiving and "Same person" in between, a few at a time and in any order, always the same ones for a seed.
 // After every step:
 //   no do-not-contact mark LockedOn gave is lost: it is on a person, or it waits in To check, or it is held (the same row again is marked). The only one
@@ -6,7 +6,7 @@
 //   no answer is a raw database error; a check list leaves nothing behind, and an import straight after it is never refused.
 //   LockedOn overwrites nobody's name, email or number, nothing of its points at a record that has gone, and no run or settled row holds a detail.
 // Every person, home, email and number is invented. Makes scratch databases from a stand-in (SR_TEMPLATE, default a1chain: the chain to 079), puts on
-// 083 and 081 where they are missing, then 082 (SR_082: another copy of it, to see this fail on older code), and drops them at the end.
+// 083 and 081 where they are missing, then 101 (SR_101: another copy of it, to see this fail on older code), and drops them at the end.
 // Run (under a minute): TZ=Pacific/Auckland node onboarding/tests/pipeline-map-random.js [how many, 100] [first seed, 1] [steps, 14]
 // One seed by itself, with every step printed: node onboarding/tests/pipeline-map-random.js 1 <seed> 14 all
 // SR_PREFIX goes in front of the databases' names; SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js. Named .js, not .test.js, so
@@ -16,7 +16,7 @@ const [,, N = '100', S0 = '1', STEPS = '14', ALL] = process.argv, T = process.en
 const cmd = (v, d) => (process.env[v] || d).split(' '), P = cmd('SR_PSQL', 'sudo -u postgres psql'), CR = cmd('SR_CREATEDB', 'sudo -u postgres createdb'), DR = cmd('SR_DROPDB', 'sudo -u postgres dropdb');
 const sh = (c, more, input) => { const r = spawnSync(c[0], c.slice(1).concat(more), { cwd: '/tmp', input, encoding: 'utf8', maxBuffer: 1 << 28 }); return { c: r.status, o: String(r.stdout || '').trim(), e: String(r.stderr || '').trim() }; };
 const make = () => { const r = sh(CR, ['-T', T, TPL]); if (r.c) throw new Error(r.e); const has = n => sh(P, ['-d', TPL, '-Atqc', `select exists (select 1 from pg_proc where proname = '${n}')`]).o === 't';
-  for (const [f, n] of [['083_same_person_no.sql', 'person_carry_no'], ['081_leads_cards.sql', 'crm_sources'], ['082_pipeline_map.sql']]) { if (n && has(n)) continue; const m = sh(P, ['-d', TPL, '-q', '-v', 'ON_ERROR_STOP=1', '-f', '-'], fs.readFileSync(!n && process.env.SR_082 || path.join(__dirname, '..', 'migrations', f), 'utf8')); if (m.c) throw new Error(f + ' did not apply: ' + m.e.slice(0, 400)); }
+  for (const [f, n] of [['083_same_person_no.sql', 'person_carry_no'], ['081_leads_cards.sql', 'crm_sources'], ['101_pipeline_map.sql']]) { if (n && has(n)) continue; const m = sh(P, ['-d', TPL, '-q', '-v', 'ON_ERROR_STOP=1', '-f', '-'], fs.readFileSync(!n && process.env.SR_101 || path.join(__dirname, '..', 'migrations', f), 'utf8')); if (m.c) throw new Error(f + ' did not apply: ' + m.e.slice(0, 400)); }
   // the whole of what matters, as one value; and whether each mark is held
   const h = sh(P, ['-d', TPL, '-q', '-v', 'ON_ERROR_STOP=1', '-f', '-'], `create function public.rb_snap() returns jsonb language sql security definer set search_path = public as $$ select jsonb_build_object(
     'c', (select coalesce(jsonb_object_agg(id, jsonb_build_object('at', created_at, 'n', display_name, 'cl', lockedon_client_id, 'no', marketing_consent = 'opted_out', 'arch', archived_at is not null, 'away', archived_at is not null and archived_by is null)), '{}') from crm_contacts),

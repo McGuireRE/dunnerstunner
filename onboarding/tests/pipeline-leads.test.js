@@ -1,4 +1,4 @@
-// 082, part A2: the homes at Appraisal and Coming to market beside the leads, in Tiles and List: the coloured tags, one home once, the file's own
+// 101, part A2: the homes at Appraisal and Coming to market beside the leads, in Tiles and List: the coloured tags, one home once, the file's own
 // tile, its lead, the counts, the filters and the order, what is remembered; the What's nearby page and its buttons; Home's Needs you line.
 const { chromium } = require('playwright'); const H = require('./pipeline-help.js');
 const errs = [], out = {};
@@ -40,8 +40,8 @@ const errs = [], out = {};
   await T.go('properties/P1', 1500); ok(await T.has('.pf-stage a[data-plink="leads/near/P1"]') && !(await T.side()), 'a property file has the button'); await T.go('properties/P4', 1500); ok(await T.has('.pf-stage a[data-plink="leads/near/P4"]'), 'one on the market too');
   await T.go('leads/near/R6', 1600); ok(/This home is not on the map yet/.test(await T.txt('#pnList')) && !(await T.leaks()).length, 'a home with no place says so'); await T.go('leads/near/NOPE', 1000); ok(/didn't open/.test(await T.txt('#main')), 'one not on record says so');
   await T.go('leads/L8', 1000); ok(!(await T.has('a[data-plink^="leads/near"]')), 'a buyer has no What\'s nearby');
-  // a database without 082: nothing of it anywhere
-  await p.evaluate(() => localStorage.setItem('mockNo082', '1')); for (const a of ['leads', 'leads/L1', 'properties/P1', 'properties/P4', '']) { await T.go(a, 1500); ok(!(await T.has('[data-plink^="leads/near"], [data-pnwait]:not([hidden]), [data-plink="leads/lockedon"]')) && !/What's nearby/.test(await p.evaluate(() => document.body.innerText)), 'without 082, no What\'s nearby on ' + (a || 'Home')); }
+  // a database without 101: nothing of it anywhere
+  await p.evaluate(() => localStorage.setItem('mockNo101', '1')); for (const a of ['leads', 'leads/L1', 'properties/P1', 'properties/P4', '']) { await T.go(a, 1500); ok(!(await T.has('[data-plink^="leads/near"], [data-pnwait]:not([hidden]), [data-plink="leads/lockedon"]')) && !/What's nearby/.test(await p.evaluate(() => document.body.innerText)), 'without 101, no What\'s nearby on ' + (a || 'Home')); }
   await T.go('leads/near/R1', 1000); ok(/didn't open/.test(await T.txt('#main')), 'nor by its address'); await T.ctx.close();
 
   // ── Home's Needs you: one line ──

@@ -28,6 +28,8 @@ numbers are provisional until go-live.
 - The free note `came_from` stays beside the source. Sales report leads are still recognised by `came_from`.
 
 ### Database: `081_leads_cards.sql` (additive; NOT applied)
+Goes on last: after 085, 086, 089, 091, 092, 083, 095, 096, 097 and 082 (photos). It carries tags, interests, pictures, sources and signs through
+both roads to a join: "Same person" (083) and the check for doubles (097).
 Read each live function body first (`pg_get_functiondef`, read only) and replace from it, changing only what is needed.
 1. One source list, keys and labels: spotted "Spotted it", letter "Golden Letters", door_knocking "Door knocking", event "Event",
    community_group "Community group", referral "Referral", relationship "Relationship", online "Online", sales_report "Sales report",
@@ -87,7 +89,7 @@ style of `contact-profiles-rollback.js`, and a practice block for live (`leads-c
 ## Part A2: map, suburbs, What's nearby, LockedOn
 
 Tim's go-ahead: his tap, 9:56am NZDT 25 Dec 2026, "Yes, build all three parts". A build only.
-Goes live after part A1. Migration `082_pipeline_map.sql` (a holding number; goes on after 083 and then 081).
+Goes live after part A1. Migration `101_pipeline_map.sql` (a holding number; goes on after 097 and then 081).
 
 ### Rules that hold
 - Buyer-safe is one switch for the Map, Suburbs and What's nearby. It is on each time he comes to one of them from anywhere else, and after
@@ -181,7 +183,7 @@ function tests for `lockedon-feed` and the point-only mode; a rollback test, rac
 - A photo whose link is slow never opens over a page he has gone to since.
 - A file saved as UTF-16, or with a quotation mark never closed, is refused with the reason.
 - The feed answers 401 to everything until its secret is known good, the database being out of reach included, and stops reading at 8,000 bytes.
-- Without 082 the Leads page is exactly part A1's, and What's nearby shows nowhere.
+- Without 101 the Leads page is exactly part A1's, and What's nearby shows nowhere.
 
 ## Part B: timelines
 
@@ -215,7 +217,7 @@ last. On a phone the names stay put and the chart moves sideways inside its own 
 wide frame (wide layout step 4), with a picked home's timeline beside the list. Weeks | Months | Year. Buyer-safe does not cover this
 view, so it is never shown while Buyer-safe is on.
 
-### Database: `084_pipeline_timelines.sql` (a holding number, needs 082)
+### Database: `084_pipeline_timelines.sql` (a holding number, needs 101)
 `property_ties`; one function giving every open home's stages, target, touch points and ties in one call (never one call a home); one for a
 home's ties; one to add, remove and undo a tie.
 

@@ -1,7 +1,7 @@
-// 082, part A2: the Map and Suburbs views on Leads, with invented homes and a street map drawn here (nothing asks LINZ). Buyer-safe: on each time
+// 101, part A2: the Map and Suburbs views on Leads, with invented homes and a street map drawn here (nothing asks LINZ). Buyer-safe: on each time
 // he comes to the map or Suburbs and after the app was away, kept between the two, with nothing private anywhere in the page while it is on, not
 // even a name typed where a suburb or a street goes; homes in one 150 m square share a spot; the cards; Property and People; shared dots; the
-// colour key and the filters; Not on the map yet (found, picked, put by hand, looked for again); no setting, no tiles, no map; Suburbs; no 082.
+// colour key and the filters; Not on the map yet (found, picked, put by hand, looked for again); no setting, no tiles, no map; Suburbs; no 101.
 const { chromium } = require('playwright'); const H = require('./pipeline-help.js');
 const errs = [], out = {};
 (async () => {
@@ -88,11 +88,11 @@ const errs = [], out = {};
     await p.click('[data-pmsafe]'); await p.evaluate(() => { document.querySelector('#pmMiss').open = true; }); await p.locator('#pmMiss li', { hasText: '7 Fictional' }).locator('[data-pmopt="0"]').click(); await T.wait(700); out.mapSays = await box(); ok(out.mapSays[1] === 'It\'s on the map.' || /It's on the map\./.test(await T.txt('#main')), 'the map still says its own: ' + out.mapSays);
     await T.ctx.close(); }
 
-  // ── no setting; tiles that fail; the finder down; Leaflet missing; a database without 082 ──
+  // ── no setting; tiles that fail; the finder down; Leaflet missing; a database without 101 ──
   { const T = await H.open(b, { width: 390, scheme: 'light', errs, tiles: '' }); await T.go('leads', 1200); await T.view('map'); await T.wait(1200); ok(/The street map is not set up yet/.test(await T.txt('[data-pmline]')) && (await T.all('.pm-sub')).includes('Saint Clair') && (await T.dots()).length === 6, 'with no setting: a plain background with the suburbs named, and one line: ' + await T.txt('[data-pmline]')); ok(!(await T.leaks()).length, 'and nothing private'); await T.ctx.close(); }
   { const down = Object.fromEntries(Object.values(H.key).map(k => [k, 'down'])), T = await H.open(b, { width: 390, scheme: 'dark', errs, net: { noTiles: true }, finder: down }); await T.go('leads', 1200); await T.view('map'); await T.wait(1800); ok(/isn't loading/.test(await T.txt('[data-pmline]')) && (await T.all('.pm-sub')).length >= 2 && /Drawn for the tests/.test(await T.txt('.leaflet-control-attribution')), 'tiles that fail: the same, said in one line: ' + await T.txt('[data-pmline]'));
     ok((await T.p.evaluate(() => window.__pmAsked.length)) === 2, 'the finder is not asked again and again when it does not answer'); await T.ctx.close(); }
   { const T = await H.open(b, { width: 390, scheme: 'light', errs, net: { noLeaflet: true } }); await T.go('leads', 1200); await T.view('map'); await T.wait(600); ok(/The map couldn't open/.test(await T.txt('.pm-wait')) && await T.has('[data-pmretry]') && !(await T.leaks()).length, 'a map that cannot be fetched says so'); await T.ctx.close(); }
-  { const T = await H.open(b, { width: 390, scheme: 'light', errs }); await T.p.evaluate(() => localStorage.setItem('mockNo082', '1')); await T.go('leads', 1200); ok(!(await T.has('[data-tf="view"][data-v="map"]')) && !(await T.has('[data-tf="off"]')) && (await T.all('[data-tf="view"]')).join() === 'Tiles,List', 'a database without 082 has Leads as it was'); await T.ctx.close(); }
+  { const T = await H.open(b, { width: 390, scheme: 'light', errs }); await T.p.evaluate(() => localStorage.setItem('mockNo101', '1')); await T.go('leads', 1200); ok(!(await T.has('[data-tf="view"][data-v="map"]')) && !(await T.has('[data-tf="off"]')) && (await T.all('[data-tf="view"]')).join() === 'Tiles,List', 'a database without 101 has Leads as it was'); await T.ctx.close(); }
   await b.close(); console.log(JSON.stringify({ out, errs }, null, 1)); if (errs.length) process.exit(1);
 })().catch(e => { console.error(e); process.exit(1); });
