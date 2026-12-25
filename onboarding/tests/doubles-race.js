@@ -6,7 +6,7 @@
 //   removal   two homes joined while the one that goes, or the one kept, is being removed: never a join into a removed file
 //   photo     two homes joined while a photo is on its way to the one that goes: it lands on the one kept, or is refused in plain words
 //   goals     the same two goals joined each way round, and a step saved on one meanwhile
-//   control   opposite again with the lock step taken out: it goes wrong, so the test can see it
+//   control   opposite again with both locks taken out (its own, and 083's one join at a time): it goes wrong, so the test can see it
 // Run: bash onboarding/tests/data-care-build.sh, then TZ=Pacific/Auckland node onboarding/tests/doubles-race.js   (DJ_TEMPLATE names another copy;
 // 096 is put on first when it isn't there). Invented rows only ("Rdrace"). Named .js, not .test.js, so run-all.js doesn't run it.
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
@@ -78,7 +78,8 @@ const bad = r => r.some(x => /deadlock|40P01/i.test(x.e));
       if (bad(r) || await must(`select count(*) from public.leads where id in ('${a}', '${b}') and status = 'open'`) !== '1') errs.push('goals: ' + st); } out.goals_opposite = tally;
     [a, b] = await goals(); s = await seen('goal', a, b); r = await race(`begin; insert into public.crm_tasks (title, lead_id) values ('Rd step', '${b}') returning 'in'; select pg_sleep(0.5) \\g /dev/null\ncommit;`, `select public.agent_goal_double_join('${a}', '${b}', '${s}')->>'state'`, 200); out.goal_step = r.map(x => x.o || x.e); ok(r[0].o === 'in' && r[1].o === 'changed', 'a step saved meanwhile: ' + JSON.stringify(out.goal_step));
 
-    await must(`create or replace function public.double_take(p_kind text, p_keep uuid, p_go uuid) returns void language plpgsql as $$ begin end $$;`); let wrong = 0;
+    await must(`create or replace function public.double_take(p_kind text, p_keep uuid, p_go uuid) returns void language plpgsql as $$ begin end $$;
+      do $$ declare d text := pg_get_functiondef('public.agent_person_double_join(uuid,uuid,text)'::regprocedure); n text; begin n := replace(d, 'perform pg_advisory_xact_lock(hashtext(''person-same''));', ''); if n = d then raise exception 'no person-same lock to take out'; end if; execute n; end $$;`); let wrong = 0;
     for (let i = 0; i < 6; i++) { await opposite(); if (await live(a, b) !== 1 || r.some(x => x.c) || r.filter(x => x.o === 'joined').length !== 1) wrong++; } out.control_wrong = wrong + ' of 6'; ok(wrong > 0, 'the control saw nothing go wrong');
   } catch (e) { errs.push(String(e.message)); } finally { try { S('dropdb', ['--if-exists', DB]); } catch (e) { errs.push('left ' + DB); } }
   console.log(JSON.stringify({ out, errs }, null, 1)); process.exit(errs.length ? 1 : 0);
