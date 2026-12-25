@@ -55,7 +55,7 @@
     if (l.dup && st.show !== 'closed') return false;   // 101: its home is here as a property file, at a further stage (pipeline-ui.js, join)
     if ((st.off || []).length && l.pk && st.off.includes(l.pk)) return false;   // the colour key: a kind he has tapped off. A buyer has none
     if (on('src') && st.src && sourceOf(l) !== st.src) return false;
-    if (on('tab') && st.tab !== 'all' && !(st.tab === 'report' ? isReport(l) : l.kind === st.tab)) return false;
+    if (on('tab') && st.tab !== 'all' && !(st.tab === 'report' ? sourceOf(l) === 'sales_report' || isReport(l) : l.kind === st.tab)) return false;
     if (st.start && startOf(l) !== st.start) return false;
     if (!anyOf(st.signs, l.signs || [])) return false;
     if (st.todo.length && !st.todo.some(k => k === 'owner' ? !l.contact_id : k === 'address' ? l.kind === 'seller' && !hasAddress(l) : !(ctx.photo && ctx.photo(l)))) return false;

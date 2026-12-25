@@ -21,6 +21,7 @@ declare out text := ''; j jsonb; j2 jsonb; ok boolean; x text; y text; n int; fn
   l1 uuid; l2 uuid; l3 uuid; l4 uuid; l5 uuid; l6 uuid; l7 uuid; c1 uuid; c2 uuid; c3 uuid; c4 uuid; c5 uuid; c6 uuid; c7 uuid; pf uuid; pr1 uuid; pr2 uuid; hs uuid; doc uuid; doc2 uuid; doc3 uuid; doc4 uuid; doc5 uuid; src text; pp uuid; ll uuid; ag uuid; lk uuid; lk2 uuid; ch uuid; tg uuid; pl uuid; old_ uuid;
   today date := (now() at time zone 'Pacific/Auckland')::date; tl_before int;
 begin
+  perform set_config('lock_timeout', '3s', true);   -- on live it gives way rather than make anyone queue behind it
   if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) is distinct from '760e3d102c39745128881f89f0bf8534' then
     raise exception 'STOPPED: the signing guard is not the one expected (md5 %), so nothing was run', md5(pg_get_functiondef('public.guard_signed_agreement'::regproc));
   end if;
@@ -217,6 +218,11 @@ begin
   begin perform public.agent_person_interest(c1, jsonb_build_object('how', 'viewing', 'on', '2026-02-31', 'property_id', pf)); ok := false; exception when others then ok := ok and sqlerrm = 'Check the date'; end;
   begin perform public.agent_person_interest(c1, '{"how":"viewing","address":"  "}'); ok := false; exception when others then ok := ok and sqlerrm = 'Add the address'; end;
   begin perform public.agent_person_interest(c1, jsonb_build_object('how', 'viewing', 'property_id', gen_random_uuid())); ok := false; exception when others then ok := ok and sqlerrm = 'Property not found'; end;
+  begin   -- a place "Use that record" has just emptied; the inner raise puts its address back
+    update public.properties set address = '' where id = (j->>'property_id')::uuid;
+    begin perform public.agent_person_interest(c1, jsonb_build_object('how', 'enquired', 'property_id', j->>'property_id')); ok := false; exception when others then ok := ok and sqlerrm = 'That home has no address on record now. Choose it again'; end;
+    raise exception 'put back';
+  exception when others then ok := ok and sqlerrm = 'put back'; end;
   out := out || 'a day to come, a made up how, a bad date, no address, no home: refused: ' || coalesce(ok, false) || '; ';
   -- interest never reads as owning, never puts them on a file, never makes a lead or a timeline
   j := public.agent_person_get(c2);

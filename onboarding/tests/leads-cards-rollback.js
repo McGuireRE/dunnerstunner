@@ -13,4 +13,4 @@ const src = fs.readFileSync(path.join(__dirname, '..', 'migrations', '099_leads_
 const mig = src.split('\n').filter(l => !/^\s*--/.test(l)).join('\n').trim();
 const guard = (mig.match(/do \$guard\$[\s\S]*?end \$guard\$;/) || [])[0]; if (!guard) throw new Error('the check that 083 is there was not found');
 for (const tag of ['$mig$', '$m2$', '$t$']) if (mig.includes(tag)) throw new Error('tag clash ' + tag);
-process.stdout.write(fs.readFileSync(path.join(__dirname, 'leads-cards-rollback.sql'), 'utf8').replace('__MIGRATION__', () => mig).replace('__GUARD__', () => guard));
+process.stdout.write("set local statement_timeout = '20s';\n" + fs.readFileSync(path.join(__dirname, 'leads-cards-rollback.sql'), 'utf8').replace('__MIGRATION__', () => mig).replace('__GUARD__', () => guard));

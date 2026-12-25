@@ -1,3 +1,4 @@
+set local statement_timeout = '20s';
 -- Rollback test for migration 099 (Leads and People as picture tiles: sources, signs, tags, interest, a person's picture).
 -- Run with onboarding/tests/leads-cards-rollback.js, which puts the whole migration inside the block, so one statement applies it, runs
 -- the checks and then raises, which undoes it all. Nothing is kept: no column, check, index, function or row.
@@ -21,6 +22,7 @@ declare out text := ''; j jsonb; j2 jsonb; ok boolean; x text; y text; n int; fn
   l1 uuid; l2 uuid; l3 uuid; l4 uuid; l5 uuid; l6 uuid; l7 uuid; c1 uuid; c2 uuid; c3 uuid; c4 uuid; c5 uuid; c6 uuid; c7 uuid; pf uuid; pr1 uuid; pr2 uuid; hs uuid; doc uuid; doc2 uuid; doc3 uuid; doc4 uuid; doc5 uuid; src text; pp uuid; ll uuid; ag uuid; lk uuid; lk2 uuid; ch uuid; tg uuid; pl uuid; old_ uuid;
   today date := (now() at time zone 'Pacific/Auckland')::date; tl_before int;
 begin
+  perform set_config('lock_timeout', '3s', true);   -- on live it gives way rather than make anyone queue behind it
   if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) is distinct from '760e3d102c39745128881f89f0bf8534' then
     raise exception 'STOPPED: the signing guard is not the one expected (md5 %), so nothing was run', md5(pg_get_functiondef('public.guard_signed_agreement'::regproc));
   end if;
@@ -47,7 +49,8 @@ begin
   -- (whole-line comments left out, as the block that applies 099 leaves them out)
   select string_agg(p.proname || ':' || md5((select string_agg(q.v, E'\n' order by q.i) from regexp_split_to_table(p.prosrc, E'\n') with ordinality q(v, i) where q.v !~ '^\s*--')), ',' order by p.proname) into dbl_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'agent\_%\_double\_join';
 
-  execute $mig$do $guard$ begin
+  execute $mig$set local lock_timeout = '5s';
+do $guard$ begin
   if to_regprocedure('public.person_carry_no(uuid,uuid)') is null then
     raise exception 'STOPPED: 099 goes on after 083 ("Same person" never loses a no), and 083 is not here. Nothing was changed. Put 083 on first, then 099';
   end if;
@@ -1312,6 +1315,7 @@ begin
   end if;
   perform 1 from public.properties where id = pid for key share;   -- a home being joined into another (097) finishes first, so the check below reads what it left. Before the person's rows
   if public.property_is_removed(pid) then raise exception 'That address is a property file in Removed'; end if;
+  if not exists (select 1 from public.properties where id = pid and btrim(address) <> '') then raise exception 'That home has no address on record now. Choose it again'; end if;   -- "Use that record" has just emptied it, or the page is an old one
   perform public.contact_take(p_contact, true);
   if not exists (select 1 from public.crm_contacts where id = p_contact and archived_at is null) then raise exception 'Person not found'; end if;
   select public.contact_own_state(z.id) into ob from public.crm_property_links z where z.contact_id = p_contact and z.property_id = pid and z.role = rl;
@@ -1560,6 +1564,11 @@ end $guard$;$m2$; ok := false; exception when others then ok := sqlerrm like 'ST
   begin perform public.agent_person_interest(c1, jsonb_build_object('how', 'viewing', 'on', '2026-02-31', 'property_id', pf)); ok := false; exception when others then ok := ok and sqlerrm = 'Check the date'; end;
   begin perform public.agent_person_interest(c1, '{"how":"viewing","address":"  "}'); ok := false; exception when others then ok := ok and sqlerrm = 'Add the address'; end;
   begin perform public.agent_person_interest(c1, jsonb_build_object('how', 'viewing', 'property_id', gen_random_uuid())); ok := false; exception when others then ok := ok and sqlerrm = 'Property not found'; end;
+  begin   -- a place "Use that record" has just emptied; the inner raise puts its address back
+    update public.properties set address = '' where id = (j->>'property_id')::uuid;
+    begin perform public.agent_person_interest(c1, jsonb_build_object('how', 'enquired', 'property_id', j->>'property_id')); ok := false; exception when others then ok := ok and sqlerrm = 'That home has no address on record now. Choose it again'; end;
+    raise exception 'put back';
+  exception when others then ok := ok and sqlerrm = 'put back'; end;
   out := out || 'a day to come, a made up how, a bad date, no address, no home: refused: ' || coalesce(ok, false) || '; ';
   -- interest never reads as owning, never puts them on a file, never makes a lead or a timeline
   j := public.agent_person_get(c2);
