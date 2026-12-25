@@ -12,10 +12,11 @@
 --                            below write; rows never change, except that an account is approved once.
 -- Tim, and the service role, could write both touch tables directly until now. Nothing did (the portal logs a touch with agent_lead_touch), so
 -- that is closed: only the functions below write any of the six.
--- No stored row changes. Five functions are replaced from their LIVE definitions (their fingerprints are checked first, and the migration
+-- No stored row changes. Six functions are replaced from their LIVE definitions (their fingerprints are checked first, and the migration
 -- stops if another job has changed one): agent_lead_touch now files a diary entry and answers as before; agent_lead_use_record moves every
 -- entry about the old place when nobody else is there, not only the lead's; lead_person_join (097) moves the person on every entry about that lead; agent_area_report_sent (086)
--- files "Not sent after all." as a correction instead of deleting the touch; agent_goal_double_join (097) joins two leads that one entry names.
+-- files "Not sent after all." as a correction instead of deleting the touch; agent_goal_double_join (097) joins two leads that one entry names,
+-- and double_plan (097) says beforehand what happens to a diary step.
 -- Two homes joined (097) need no change there: it sets properties.replaced_by, and a trigger here moves their tags. Changed lines say 100.
 -- Never shared: nothing here is reachable by a vendor, a buyer or a signed-out visitor, and no function sends anything.
 -- agent_lead_touch differs in two ways for a page opened before this: a "note" or "other" with no words, and a time ahead of now, are refused.
@@ -29,7 +30,8 @@ do $x$ begin
      or md5(pg_get_functiondef('public.agent_lead_use_record(uuid,uuid,text)'::regprocedure)) <> 'a204043d9af1a74d38818f7a8c4abd40'
      or md5(pg_get_functiondef('public.lead_person_join(uuid,uuid,uuid)'::regprocedure)) <> '2e03713c463674a33048638efd546fd8'
      or md5(pg_get_functiondef('public.agent_area_report_sent(uuid,text,boolean)'::regprocedure)) <> '782db5cd7356f483ab555cf0f019162f'
-     or md5(pg_get_functiondef('public.agent_goal_double_join(uuid,uuid,text)'::regprocedure)) <> 'aeccde2aac8be7af2deb336e5933b95b' then
+     or md5(pg_get_functiondef('public.agent_goal_double_join(uuid,uuid,text)'::regprocedure)) <> 'aeccde2aac8be7af2deb336e5933b95b'
+     or md5(pg_get_functiondef('public.double_plan(text,uuid,uuid)'::regprocedure)) <> '25e0d72eac50a9ddf2cd0c59d021fb53' then
     raise exception 'A function this migration replaces has changed since it was written. Bring its new lines in first';
   end if;
 end $x$;
@@ -597,7 +599,7 @@ begin
   return public.agent_diary_steps();
 end $$;
 
--- ── 5b. The five functions replaced (from their live definitions) ─────────────────────────────────────────────
+-- ── 5b. The six functions replaced (from their live definitions) ─────────────────────────────────────────────
 -- (R1) A touch from the lead page is a diary entry in every way: locked, never dated ahead, sent twice kept once when it carries a client_key.
 -- Asks and answers as before (the crm_communications row).
 create or replace function public.agent_lead_touch(p_id uuid, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
@@ -661,12 +663,14 @@ begin
   -- 100: the diary. The place kept is itself from here on. Where the old one is let go (no address now), every entry about it goes with it, whichever
   -- lead or none it names (no other lead shares the place, checked above): the trigger properties_diary_replaced. Where somebody else is still
   -- there, it stays a place of its own, and only this lead's entries and their steps go
-  update public.properties set replaced_by = null where id = tg.id and replaced_by is not null;   -- 100
-  if exists (select 1 from public.properties x where x.id = old.id and x.address = '') then   -- 100
+  update public.properties set replaced_by = null where id in (old.id, tg.id) and replaced_by is not null;   -- 100: the old one too, so a pointer left from before is never taken for this one
+  if exists (select 1 from public.properties x where x.id = old.id and x.address = '') and not exists (select 1 from public.crm_property_links x where x.property_id = old.id and x.is_current) then   -- 100: its address can be blank while somebody is there
     update public.crm_tasks set property_id = tg.id where property_id = old.id and source = 'diary';   -- 100
     update public.properties set replaced_by = tg.id where id = old.id;   -- 100
   else   -- 100
     update public.crm_tasks t set property_id = tg.id where t.property_id = old.id and t.source = 'diary' and exists (select 1 from public.crm_communication_links x where x.communication_id = t.communication_id and x.lead_id = l.id and x.property_id = old.id);   -- 100
+    delete from public.crm_communication_links x where x.lead_id = l.id and x.property_id = old.id and x.gone = '{}'::jsonb and exists (select 1 from public.crm_communication_links y where y.communication_id = x.communication_id and y.property_id = tg.id   -- 100
+       and y.contact_id is not distinct from x.contact_id and y.lead_id is not distinct from x.lead_id and y.offer_id is not distinct from x.offer_id and y.role = x.role and y.gone = '{}'::jsonb);   -- 100
     update public.crm_communication_links set property_id = tg.id where lead_id = l.id and property_id = old.id;   -- as it was
   end if;   -- 100
   return (select to_jsonb(x) from public.leads x where x.id = l.id);
@@ -687,7 +691,7 @@ begin
     if r.status = 'off' then raise exception 'The link is off. Turn it on first'; end if;
     if r.sent_at is not null then return public.area_report_state(r.id); end if;
     if p_how is null or p_how not in ('text', 'email', 'link') then raise exception 'Choose how it went'; end if;
-    for i in 1 .. 4 loop   -- 100: a place its lead has since left for the record already kept: the entry is about the one kept
+    for i in 1 .. 4 loop   -- 100: a place let go since for the record already kept: the entry is about the one kept (one still in use is itself)
       hp := public.diary_home_kept(r.property_id); perform public.area_report_take(r.lead_id, cid, hp);   -- 100
       exit when public.diary_home_kept(r.property_id) is not distinct from hp;   -- 100
       if i = 4 then raise exception 'Busy, try again'; end if;   -- 100
@@ -849,6 +853,14 @@ begin
   return jsonb_build_object('state', 'joined', 'id', p_keep, 'name', public.person_shown(k.contact_id));
 exception when lock_not_available or deadlock_detected then raise exception 'Busy, try again';
 end $function$;
+
+-- what Tim is told before he joins two goals (097), the one sentence that a diary step changes. The rest of that function is as it was: its
+-- fingerprint is checked at the top
+do $x$ declare d text := pg_get_functiondef('public.double_plan(text,uuid,uuid)'::regprocedure); a text := $a$s := s || 'Both have a next step. The one you keep stays, and the other goes in the notes.'::text;$a$;
+begin
+  if (length(d) - length(replace(d, a, ''))) <> length(a) then raise exception 'The next step sentence is not where it was'; end if;
+  execute replace(d, a, $b$s := s || (case when exists (select 1 from public.crm_tasks y where y.lead_id = p_go and y.done_at is null and y.source = 'diary' and y.communication_id is not null) then 'Both have a next step. The one you keep stays, and the other stays with its diary entry.' else 'Both have a next step. The one you keep stays, and the other goes in the notes.' end);   -- 100$b$ || E'\n     ');
+end $x$;
 
 -- ── 6. For the AI (the service role only, from the doc-prefill function, which checks it is Tim first) ────────────────
 -- What it may read: his words, his answers and his corrections, how it was and when. Never the names on the tags, and never the personal notes.
