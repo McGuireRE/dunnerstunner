@@ -2675,4 +2675,48 @@ html.bd-lock .toast { z-index: 950; }
 .s8 > p:last-child { margin-bottom: 0; }
 @media (min-width: 700px) { .apv-uses { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media print { .bd-over { position: static; } .apv-buyer { break-inside: avoid; } }
+/* 086: area reports (the report itself is drawn by area-report-core.js with its own styles, under .arp) */
+.ar-slot .needs li, #main #arRows li { align-items: flex-start; flex-wrap: nowrap; }
+.ar-slot .what .small, #arRows .what .small { display: block; }
+.ar-slot:not(.card) { margin-top: 8px; }   /* on a lead: one more row under its start buttons */
+.ar-slot:not(.card) .toolbar { margin: 0 !important; }
+.ar-slot h2 { margin-top: 0; }
+.ar-r { flex: none; text-align: right; display: grid; gap: 2px; justify-items: end; max-width: 45%; }
+.ar-r .btn.link { padding: 6px 0; text-align: right; }
+.ar-steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 14px; }
+.ar-steps .chip { text-decoration: none; color: var(--ink); font-size: 14.5px; padding: 6px 11px; min-height: 36px; }
+.ar-steps .chip[aria-current] { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.ar-steps .ar-off { color: var(--muted); cursor: default; }
+.ar-page h2 { margin-top: 0; }
+.ar-who { margin: 2px 0 0; }
+.ar-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ar-own { margin-top: 12px; }
+.ar-sub { padding: 2px 4px 2px 12px; cursor: default; }
+.ar-x { font: inherit; background: none; border: 0; color: inherit; cursor: pointer; padding: 6px 8px; min-width: 32px; min-height: 36px; border-radius: 999px; }
+.ar-x:first-child { padding-left: 0; }
+.ar-x:focus-visible { outline: 2px solid var(--accent); }
+.ar-add { display: flex; gap: 8px; margin-top: 10px; }
+.ar-add input { flex: 1; min-width: 0; }
+.ar-page .pfold { margin: 12px 0; }
+.ar-page .pfold > summary small { white-space: normal; }
+.ar-rev { margin: 10px 0 0; padding-left: 12px; border-left: 3px solid var(--line); font-size: 15px; white-space: pre-wrap; }
+.ar-msg { min-height: 1.5em; margin: 8px 0 0; }
+.ar-msg[data-kind="err"] { color: var(--accent); }
+.ar-bad { color: var(--accent); margin: 6px 0 0; }
+.ar-bad:empty { display: none; }
+.ar-page [aria-invalid="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.ar-list li.ar-sale { display: block; padding: 0; }
+.ar-sale label { display: grid; grid-template-columns: auto 64px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 0; cursor: pointer; }
+.ar-sale input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+.ar-pic { width: 64px; height: 48px; border-radius: 6px; background: var(--line); overflow: hidden; }
+.ar-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ar-sb { display: grid; gap: 1px; }
+.ar-sale .ar-r { max-width: none; font-variant-numeric: tabular-nums; }
+.ar-sale .small { font-size: 13.5px; }
+.ar-sale.off label { opacity: .55; }
+.ar-ph { font-size: 14.5px; margin: -6px 0 8px 32px; display: inline-block; }
+.ar-page [data-arsort][aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.ar-frame { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 14px 0; }
+.ar-url { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; margin: 0 0 8px; }
+@media (max-width: 420px) { .ar-sale label { grid-template-columns: auto 52px minmax(0, 1fr) auto; gap: 8px; } .ar-pic { width: 52px; height: 44px; } }
 </style>
