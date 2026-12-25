@@ -1,7 +1,7 @@
 -- 106 (holding number: the next free one is taken at go-live). A CIRCLE PICTURE AND A FULL-WIDTH HEADER ON EVERY PERSON AND PROPERTY
 -- (Tim, 25 December 2026, 2:38pm: "in the same manner as the appraisal header. Make it image and video compatible").
 -- Brief: onboarding/ONE-PROFILE-PLAN.md, part 5. Written ahead of the screens; NOT applied anywhere but a local copy. Goes live with 105.
--- Needs 081 (crm_contacts.card_doc_id, agent_person_card) and 082 (property_documents.position) live first.
+-- Needs 081 (crm_contacts.card_doc_id, agent_person_card), 082 (property_documents.position) and 097 (double_known) live first.
 --
 --   property_documents.video_path/_mime/_bytes   a photo that moves: the row is an ordinary photo (the video's still, with its preview), and the
 --                              video sits beside it. So order, previews, tiles, lists, joins and Remove all work as for any photo, and whatever
@@ -82,7 +82,7 @@ comment on table public.home_looks is '106: which pictures Tim picked for a home
 -- 097's list of everything that points at a home: when two homes are joined, the kept home's picks stay and the other's stay on the one that went
 do $k$ declare def text; ln text := E'from (values\n    (''home'', ''home_looks.property_id'', ''stays'', ''which pictures head its page; the home kept keeps its own''),';
 begin
-  if to_regprocedure('public.double_known(text)') is null then return; end if;
+  if to_regprocedure('public.double_known(text)') is null then raise exception '106: put 097 (Data care) live first, so its joins know about home_looks'; end if;
   def := pg_get_functiondef('public.double_known(text)'::regprocedure);
   if def like '%home_looks.property_id%' then return; end if;
   if (length(def) - length(replace(def, 'from (values', ''))) <> length('from (values') then raise exception '106: double_known isn''t the shape it was written for'; end if;

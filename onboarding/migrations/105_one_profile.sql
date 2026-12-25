@@ -58,9 +58,10 @@ begin
   -- lead_stamp_connected (061) clears a goal's connected day while its person to connect with first is a lead
   foreach lid in array lids loop perform public.lead_stamp_connected(lid); n := n + 1; end loop;
   -- report_trail_stop (069) ticks a reminder off at the same instant the person became a contact, so that instant finds only those
-  update public.crm_tasks t set done_at = null where t.lead_id = any (lids) and t.source like 'report\_trail:%'
+  -- (a goal has one open step at most: the latest ticked, and only where none is open now)
+  update public.crm_tasks set done_at = null where id in (select distinct on (t.lead_id) t.id from public.crm_tasks t where t.lead_id = any (lids) and t.source like 'report\_trail:%'
     and ((undo and t.done_at = c.contact_since) or (t.id = any (was) and t.done_at > now() - interval '1 day'))
-    and not exists (select 1 from public.crm_tasks o where o.lead_id = t.lead_id and o.done_at is null);
+    and not exists (select 1 from public.crm_tasks o where o.lead_id = t.lead_id and o.done_at is null) order by t.lead_id, t.done_at desc, t.id);
   return jsonb_build_object('contact_id', p_contact, 'relationship', 'lead', 'temperature', coalesce(tmp, c.temperature), 'goals', n, 'undone', undo);
 end $$;
 

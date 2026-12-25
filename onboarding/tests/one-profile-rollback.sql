@@ -100,6 +100,9 @@ begin
   perform public.agent_person_connect(ana); r := public.agent_person_lead(ana, jsonb_build_object('tasks', jsonb_build_array(t3, t2)));
   n := n + 1; if (select done_at from public.crm_tasks where id = t3) is not null or (select contact_since from public.crm_contacts where id = ana) is null then bad := bad || 'an old contact''s reminder didn''t come back; '; end if;
   n := n + 1; if (select done_at from public.crm_tasks where id = t2) is null then bad := bad || 'someone else''s reminder came back; '; end if;
+  -- two named on one goal: the later one only
+  update public.crm_tasks set done_at = now() - interval '1 hour' where id = t3; insert into public.crm_tasks (title, due_at, done_at, lead_id, contact_id, source) values ('Rbop reminder three', now(), now() - interval '2 hours', l3, ana, 'report_trail:7') returning id into f;
+  perform public.agent_person_connect(ana); perform public.agent_person_lead(ana, jsonb_build_object('tasks', jsonb_build_array(t3, f))); n := n + 1; if (select string_agg(title, ',') from public.crm_tasks where lead_id = l3 and done_at is null) is distinct from 'Rbop reminder two' then bad := bad || 'two named reminders; '; end if;
   -- never while another step is open on that goal, and never one done days ago
   update public.crm_tasks set done_at = now() where id = t3; insert into public.crm_tasks (title, due_at, lead_id, contact_id) values ('Rbop own step', now() + interval '1 day', l3, ana) returning id into f;
   perform public.agent_person_connect(ana); perform public.agent_person_lead(ana, jsonb_build_object('tasks', jsonb_build_array(t3))); n := n + 1; if (select done_at from public.crm_tasks where id = t3) is null then bad := bad || 'two next steps on one goal; '; end if;

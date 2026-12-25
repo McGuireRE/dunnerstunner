@@ -38,7 +38,9 @@ for-sale matches, and links in emails to Tim (these name `leads/<id>`: leave the
 
 A record that was joined to another (Data care, 097) opens the one kept: before drawing any of these addresses the page asks `agent_profile_kept`
 (person, home or goal) and, when it answers a different id, replaces the address with that one. Only then may it say "not found". A joined goal
-(`closed_reason` 'joined') is on no list, tile or History count; LTAG and 105 already leave it out.
+(`closed_reason` 'joined') is on no list, tile or History count. LTAG and 105 leave it out, given the reason: `agent_leads`
+and the person's own page carry it, but `agent_people_cards` (081) doesn't, so add `closed_reason` to that function's goals when refitting, or its closed goals include
+joined ones.
 
 ## 3. The person's page, top to bottom
 Header and circle, name, Lead or Contact, call and text and email and log, "I've connected" with Undo; What they get from you; Goals; Properties;
@@ -69,7 +71,7 @@ is found by searching (`listed` is false). Search takes an owner's name, number 
   (Tim, 2:56pm: "Yes", to showing the home they own or are selling when he hasn't picked one.)
 - Picking: tap the circle or "Pictures". The shared numbered tiles and the store's one uploader (Photos bundle); Header library clips for the header;
   "Move it" is the Sections screen's focus and zoom controls. Saved by `agent_profile_picture`. A person's circle is 081's "Use as their picture", so
-  tiles, page and history agree.
+  tiles, page and history agree. Undo of it in their history brings back the picture, not an older "Show none" or position: he taps again.
 - A video is a photo that moves. The page takes its first good frame as the still (as the header uploader does), files it as an ordinary photo through the
   uploader, then sends the video to `profile-video` under the same name and calls `agent_photo_video`. If the video fails the still stays, with "Send
   the video again". Storage never overwrites, so "already there" when sending again means it arrived: call `agent_photo_video` and carry on. Order, previews, joining and Remove need nothing new, and vendors, mockups and sent appraisals only ever see the still.
@@ -86,7 +88,7 @@ Joining or changing any record. DwellHub. The client's pages. Pictures on client
 - 106: `video_path`, `video_mime`, `video_bytes` on `property_documents` with their own guard; `picture_look` on `crm_contacts`; `home_looks`, a home's picks
   (a table of its own, closed to everyone but these functions, as a vendor can read their own property's whole row); the private bucket `profile-video`; `agent_photo_video`, `agent_profile_pics`, `agent_profile_picture`, `agent_profile_circles`.
 - 106 changes one existing function: it adds a line for `home_looks` to 097's `double_known`, or joining two homes would stop. If anything else has
-  changed that function's shape by go-live, 106 stops and says so. Nothing else is replaced. When two homes or people are joined, the kept one's picks stay, and a pick that no longer fits falls back to "Choose for me".
+  changed that function's shape by go-live, 106 stops and says so. Nothing else is replaced. When two homes or people are joined, the kept one's picks stay (except that a person showing no picture takes the other record's picked one, as 081's join does), and a pick that no longer fits falls back to "Choose for me".
 - A pick moves `updated_at` on a person, as every edit does, and never on a home.
 - Tests: `bash tests/one-profile-build.sh` (makes `op_tpl`), `node tests/one-profile-rollback.js`, `node tests/one-profile-race.js`, `node tests/lead-tag-rules.test.js`.
 
