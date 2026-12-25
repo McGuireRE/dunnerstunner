@@ -25,17 +25,20 @@
 //             083 leaves it ("without"): each must deadlock or give up ("Busy"), so the case shows something.
 //   beside    "Same person" against a save that holds something else the join writes or points at, and then wants a row the join has: for an
 //             agreement someone else the file's row is linked to, their link to the place, and an email being looked up; for a goal the
-//             person it is connected with, neither of the two; the picked picture; and the duplicate's own row on another file (saved in two
-//             steps, each way round). Both land. Each again with a copy of person_join_take without the lines that take it: deadlock, or "Busy".
+//             person it is connected with, neither of the two; the picked picture; an area report made for the duplicate; and the duplicate's own
+//             row on another file (saved in two steps, each way round). Both land. Each again with a copy of person_join_take without the lines that take it: deadlock, or "Busy".
+//   doubles   the check for doubles joining two people (097) against a tag saved for the one that goes, and against "Same person" on the same
+//             two, each way round. No deadlock, nothing lost: what was saved first moves the pair on, so the join says so ("changed") and the
+//             next look joins them with it; joined first, the tag is refused, and the question is answered or has nothing left to check.
 //   busy      a person held 3.5 s (longer than the tries): "Busy, try again", with no tag, no place and nothing kept; "Same person" the same, with
 //             the question still there, and the same tap works afterwards.
-// Makes a scratch database from the stand-in (SR_TEMPLATE, default a1chain: tests/leads-cards-rollback.js says how it is built, 079 on top),
-// applies 083 when it isn't there yet and THEN 081 (that order, whatever their numbers), then invented rows. Nothing is emailed or texted.
+// Makes a scratch database from the stand-in (SR_TEMPLATE, default lc_tpl: everything that goes on before 081, made by
+// tests/leads-cards-build.sh), applies 081, then invented rows. Nothing is emailed or texted.
 // Run (about three minutes): TZ=Pacific/Auckland node onboarding/tests/leads-cards-race.js   (SR_PREFIX goes in front of the scratch
 // database's name; SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js).
 // Named .js, not .test.js, so run-all.js doesn't run it (it needs PostgreSQL).
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
-const T = process.env.SR_TEMPLATE || 'a1chain', DB = (process.env.SR_PREFIX || '') + 'lcrace_' + process.pid;
+const T = process.env.SR_TEMPLATE || (process.env.SR_PREFIX || '') + 'lc_tpl', DB = (process.env.SR_PREFIX || '') + 'lcrace_' + process.pid;
 const cmd = (v, d) => (process.env[v] || d).split(' ');
 const [P0, ...PA] = cmd('SR_PSQL', 'sudo -u postgres psql'), [C0, ...CA] = cmd('SR_CREATEDB', 'sudo -u postgres createdb'), [D0, ...DA] = cmd('SR_DROPDB', 'sudo -u postgres dropdb');
 const psql = sql => new Promise(res => { const p = spawn(P0, [...PA, '-d', DB, '-Atq', '-v', 'ON_ERROR_STOP=1', '-f', '-'], { cwd: '/tmp' }); let o = '', e = ''; p.stdout.on('data', d => o += d); p.stderr.on('data', d => e += d); p.on('close', c => res({ c, o: o.trim(), e: e.trim() })); p.stdin.end(sql); });
@@ -50,7 +53,6 @@ const fine = (rs, what) => ok(rs.every(r => r.c === 0), what + ': ' + rs.map(r =
   execFileSync(C0, [...CA, '-T', T, DB], { cwd: '/tmp' });
   try {
     const sqlOf = f => fs.readFileSync(path.join(__dirname, '..', 'migrations', f), 'utf8');
-    if (await one(`select to_regprocedure('public.person_carry_no(uuid,uuid)') is null`) === 't') { const m0 = await psql(sqlOf('083_same_person_no.sql')); if (m0.c) throw new Error('083 did not apply: ' + m0.e); }
     const m = await psql(sqlOf('081_leads_cards.sql')); if (m.c) throw new Error('081 did not apply: ' + m.e);
     const person = n => one(`insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, relationship) values ('person', '${n}', 'lead', 'unknown', 'lead') returning id`);
     const a = await person('Ada Rbrace'), b = await person('Ben Rbrace');
@@ -149,6 +151,8 @@ const fine = (rs, what) => ok(rs.every(r => r.c === 0), what + ': ' + rs.map(r =
       'who the goal is connected with': async () => { const w = await goalOf('b' + (++nth)); return [w, `update public.crm_contacts set notes = 'rb' where id = '${w.z}';`, `update public.leads set notes = 'rb' where id = '${w.g}';`]; },
       'the picture': async () => { const w = await world('property_people'), p = `people/${w.k}/photos/rb-${nth}`, doc = await one(`insert into public.property_documents (contact_id, kind, name, path, thumb_path, bucket, mime_type, source) values ('${w.k}', 'Photo', 'rb.jpg', '${p}.jpg', '${p}-t.jpg', 'property-files', 'image/jpeg', 'uploaded') returning id`); await one(`update public.crm_contacts set card_doc_id = '${doc}' where id = '${w.d}' returning id`);
         return [w, `select 1 from public.property_documents where id = '${doc}' for update;`, `update public.crm_contacts set notes = 'rb' where id = '${w.d}';`]; },
+      'an area report of theirs': async () => { const w = await world('lead'), r = await one(`insert into public.area_reports (kind, own_listing, contact_id, started_from) values ('seller', false, '${w.d}', 'person') returning id`);
+        return [w, `update public.area_reports set for_name = 'Rb' where id = '${r}';`, `update public.crm_contacts set notes = 'rb' where id = '${w.d}';`]; },
       'their row on another file': async () => { const w = await world('property_people'), y = await one(`with p as (insert into public.properties (address) values ('91${10 + nth} Rbrace Other Street, Rbvale') returning id) insert into public.property_people (property_id, legal_name, email) select id, 'Dot Rbother${nth}', 'rb-other-${nth}@example.com' from p returning id`);
         await one(`update public.person_links set contact_id = '${w.d}', matched_by = 'tim', doubt = null, doubt_contact_id = null where source = 'property_people' and source_id = '${y}' returning id`); await one(`update public.property_people set contact_id = '${w.d}' where id = '${y}' returning id`);
         return [w, `update public.property_people set position = position where id = '${y}';`, `update public.property_people set pref_name = 'Dottie', phone = '${N2}' where id = '${y}';`]; } };
@@ -166,9 +170,20 @@ const fine = (rs, what) => ok(rs.every(r => r.c === 0), what + ': ' + rs.map(r =
     const cut = (...res) => { let q = takeSql; for (const [re, to] of res) { if (!re.test(q)) throw new Error('person_join_take is not as this test reads it: ' + re); q = q.replace(re, () => to || ''); } return q; };
     const CUT = { 'someone else on the file': [[/ *perform 1 from public\.crm_contacts where id = any \(them\)[^\n]*\n/]], 'their link to the place': [[/ *perform 1 from public\.crm_property_links where contact_id = any \(them\)[^\n]*\n/]],
       'an email being looked up': [[/ *union select lower\(trim\(y\.email\)\)[^\n]*\n/], [/ *union select lower\(trim\(x\.email\)\)[^\n]*\n/]], 'who the goal is connected with': [[/ *perform 1 from public\.crm_contacts where id = any \(them\)[^\n]*\n/]],
+      'an area report of theirs': [[/ *perform 1 from public\.area_reports where[^\n]*\n/]],
       'the picture': [[/ *perform 1 from public\.property_documents d where d\.id = \(select[^\n]*\n/]], 'their row on another file': [[/pps := array\(select x\.source_id[^\n]*\n/, "pps := case when l.source = 'property_people' then array[l.source_id] else '{}' end;\n"]] }; out.cut = {};
     for (const n of Object.keys(CUT)) { await back(cut(...CUT[n]), 'the copy without ' + n); const x = await beside(n, false), d = broke(x.m.bad.join()); ok(d, `beside, ${n}, not taken: both landed, so this case shows nothing: ${x.m.bad.join(' | ')}`); out.cut[n] = d; }
     await back(takeSql, "081's own person_join_take");
+    // the second road to a join
+    out.doubles = {}; for (const [n, other] of [['a tag', w => `select public.agent_person_tag('${w.d}', 'Rb Doubles');`], ['"Same person"', w => J(w.l)]]) for (const flip of [false, true]) {
+      const w = await world('property_people'), home = await one(`insert into public.properties (address) values ('92${10 + nth} Rbrace Street, Rbvale') returning id`), int = (c, on) => one(`begin; ${AGENT} select public.agent_person_interest('${c}', '{"how":"viewing","on":"${on}","property_id":"${home}"}'); commit;`); await int(w.k, '2026-11-01'); await int(w.d, '2026-12-02');
+      await one(`insert into public.crm_contact_methods (contact_id, kind, value, source) values ('${w.k}', 'mobile', '${N1}', 'tim') returning id`);   // one number on both: a pair to look at
+      const seen = () => one(`begin; ${AGENT} select 'seen ' || (public.agent_double_get('person', '${w.k}', '${w.d}')->>'seen'); commit;`), D = v => `select 'said ' || (public.agent_person_double_join('${w.k}', '${w.d}', '${v.replace(/^seen /, '')}')->>'state');`, state = r => (/said (\w+)/.exec(r.o) || [])[1] || (/ERROR: +([^\n]*)/.exec(r.e) || ['', 'saved'])[1];
+      const v = await seen(), rs = await race(flip ? D(v) : other(w), flip ? other(w) : D(v)), said = rs.map(state); let then = ''; if (said.includes('changed')) then = state(await psql(tx(D(await seen()))));
+      const got = `${said.join(', ')}${then && ', then ' + then}; ${await tagsOf(w.k) || 'no tag'}, ${await one(`select started_on || ' ' || is_current from public.crm_property_links where contact_id = '${w.k}' and property_id = '${home}'`)}, ${await has(w.k, N1)}, ${await gone(w.d)}`, what = `${n}, ${flip ? 'the join first' : 'the join second'}`;
+      out.doubles[what] = got; ok(!/deadlock/i.test(rs.map(r => r.e).join()), `doubles, ${what}: ${got}`); }
+    const DBL = { 'a tag, the join second': 'saved, changed, then joined; Rb Doubles, 2026-12-02 true, 1, t', 'a tag, the join first': 'joined, Person not found; no tag, 2026-12-02 true, 1, t',
+      '"Same person", the join second': 'saved, gone; no tag, 2026-12-02 true, 1, t', '"Same person", the join first': 'joined, Nothing to check here; no tag, 2026-12-02 true, 1, t' }; for (const n of Object.keys(DBL)) ok(out.doubles[n] === DBL[n], `doubles, ${n}: ${out.doubles[n]}`);
     const hold = psql(`begin; select 1 from public.crm_contacts where id = '${a}' for update; select pg_sleep(3.5); commit;`); await wait(200);
     const bs = await Promise.all([psql(tx(`select public.agent_person_tag('${a}', 'Rb Never');`)), psql(tx(I(a, '9014 Rbrace Street, Rbvale')))]); await hold;
     ok(bs.every(r => r.c && /Busy, try again/.test(r.e)), 'busy: ' + bs.map(r => r.e.slice(0, 120)).join(' | '));

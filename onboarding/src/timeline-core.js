@@ -27,11 +27,11 @@
 //                               hold, then drag; a tap opens the stage (o.onTap); o.onChange(changed) after a drag; o.follow() says
 //                               whether later bars move with it. Bars are buttons: Enter opens the stage, so keyboard users change dates
 //                               in the stage sheet's date fields.
-//                               m.marks (084, Tim's own page only): touch points on the lines, [{ day, kind 'task'|'step'|'made', stage?, late? }].
+//                               m.marks (102, Tim's own page only): touch points on the lines, [{ day, kind 'task'|'step'|'made', stage?, late? }].
 //   TLC.markStage(m, k)         whose line a touch point sits on: a step's own stage; else the stage dated over that day, else the one the home is at.
 //   TLC.goLive(rows, stage, today)   likely go-live, the start of Campaign: { day, conf, words } ("about 3 Feb", "3 Feb", "since 3 Feb",
 //                               "was about 3 Feb"), or { day: null, words: 'no date yet' }. say: a whole phrase, "Go-live about 3 Feb".
-//   TLC.line(m, r)              one home on one row (084, every home at once): the parts of gantt's own bars that fall inside r.
+//   TLC.line(m, r)              one home on one row (102, every home at once): the parts of gantt's own bars that fall inside r.
 //   TLC.ticks(r, by)            the marks along the top of that chart: by 'week', 'month' or 'year'.
 //   TLC.month(iso)              a month as weeks of days (Monday first) for the stage calendar (screen 8).
 //   TLC.ics(o)                  an .ics calendar file of the seller-visible dated steps (Add to my calendar).

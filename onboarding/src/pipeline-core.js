@@ -1,6 +1,6 @@
-// The pipeline on a map, by suburb and nearby, and LockedOn's file (082; onboarding/PIPELINE-PLAN.md, part A2). Rules only: no page, no
+// The pipeline on a map, by suburb and nearby, and LockedOn's file (101; onboarding/PIPELINE-PLAN.md, part A2). Rules only: no page, no
 // database, no storage. Pages: pipeline-ui.js. The kinds, the never-a-lead words and the import's fields are the database's own
-// (migrations/082_pipeline_map.sql).
+// (migrations/101_pipeline_map.sql).
 (function () {
   // the three kinds, furthest last; a buyer has none
   const KINDS = [['lead', 'Lead'], ['appr', 'Appraisal'], ['list', 'Coming to market']];
@@ -45,24 +45,31 @@
   const MONTH = { jan: 'January', feb: 'February', mar: 'March', apr: 'April', jun: 'June', jul: 'July', aug: 'August', sept: 'September', sep: 'September', oct: 'October', nov: 'November', dec: 'December' };
   const DAYS = new RegExp('^(?:[^a-z0-9]|\\b(?:early|mid|late|or|and|to|maybe|probably|perhaps|sometime|around|20\\d\\d|' + SEASON.slice(1, -1) + ')\\b)+$');
   const NAMES = ['spring', 'summer', 'autumn', 'winter', 'march', 'mar', 'april', 'may', 'june', 'jun', 'july', 'august', 'jan', 'dec'];
+  // a time he says it is not: "not in April", "never before Easter", "won't sell until June", "October is no good". What comes after a stop, a "but" or a
+  // "maybe" is a new thought ("not now, maybe April"). denied: the words before a time deny it. ruledOut: the words after it do
+  const NO = '\\b(?:not|no|never|cannot|without|except|avoid|avoiding|(?:won|don|can|isn|doesn|didn|wouldn|couldn|shouldn|aren|wasn|hasn|haven|ain)[\'\u2019]?t)\\b';
+  const denied = was => new RegExp(NO).test(was.split(/[,.;:!?()\n\u2013\u2014]|\s-\s|\b(?:but|maybe|perhaps|probably|then|rather|instead|more like)\b/).pop());
+  const ruledOut = on => new RegExp('^\\s+(?:(?:is|was|will|would|be|just|definitely|really)\\s+)*' + NO + '(?!\\s+(?:before|later|earlier|until|till|' + SEASON.slice(1, -1) + ')\\b)').test(on);
   function roughWhen(typed, target, today) {
     if (/^\d{4}-\d{2}-\d{2}$/.test(target || '') && target >= (today || '')) { const w = window.TLC ? window.TLC.around(target) : ''; if (w) return cap(w) + (target.slice(0, 4) !== String(today || '').slice(0, 4) ? ' ' + target.slice(0, 4) : ''); }
-    const t = String(typed || '').toLowerCase(), only = DAYS.test(t); let m;   // only: nothing typed but months, seasons and the like
+    const t = String(typed || '').toLowerCase(), only = DAYS.test(t), year = w => [...t.matchAll(new RegExp('\\b' + w + ' year\\b', 'g'))].some(x => !denied(t.slice(0, x.index)) && !ruledOut(t.slice(x.index + x[0].length))), nextYear = year('next'); let m;   // only: nothing typed but months, seasons and the like
     // a month or season that is also a name or a word (April, June, Summer, "they may") only counts when it reads as a time: by itself, or with a
     // year, or after in, by, before, around, early, late, maybe and the like, and not when more of a name or what they want follows, in capitals
     // or not ("Maybe April Sample", "maybe april sample", "in April's view"): after it comes the end, a stop, or a word that goes on about time
     const re = new RegExp('(?:\\b(early|mid|late)[\\s-]+)?\\b' + SEASON + '\\b(?:\\s+(20\\d\\d))?', 'g');
-    while ((m = re.exec(t))) { const end = m.index + m[0].length, on = t.slice(end), was = t.slice(0, m.index);
-      if (NAMES.includes(m[2]) && !only && !m[3] && !/^\s+next year\b/.test(on) && ((!m[1] && !/\b(in|by|before|after|until|till|around|towards?|during|over|maybe|next|this|(end|start|beginning|middle) of)\s+$/.test(was)) || /\blook(s|ed|ing)? after\s+$/.test(was)
+    while ((m = re.exec(t))) { const end = m.index + m[0].length, on = t.slice(end), was = t.slice(0, m.index), no = denied(was), from = /\b(before|until|till|(?:earlier|sooner) than)\s+$/.test(was);
+      if ((no && !from) || ruledOut(on)) continue;
+      if (NAMES.includes(m[2]) && !only && !m[3] && !/^\s+next year\b/.test(on) && ((!m[1] && !/\b(in|by|before|after|until|till|around|towards?|during|over|maybe|next|this|(end|start|beginning|middle) of|(earlier|sooner) than)\s+$/.test(was)) || /\blook(s|ed|ing)? after\s+$/.test(was)
         || /^['\u2019]|^\s+[A-Z][a-z]/.test(String(typed).slice(end)) || /^\s+(wants?|says?|said|is|has|will|would|thinks?|needs?|hopes?|rang|called|asked)\b/.test(on)
         || (!m[1] && /^\s+[a-z]/.test(on) && !new RegExp('^\\s+(?:once|when|after|before|until|unless|if|while|because|depending|then|maybe|probably|perhaps|hopefully|sometime|latest|onwards?|this year|next|sale|for|at the|we|they|she|he|i|their|her|his|or (?:early |mid |late )?' + SEASON + ')\\b').test(on)))) continue;
-      const w = MONTH[m[2]] || m[2][0].toUpperCase() + m[2].slice(1), yr = m[3] || (/\bnext year\b/.test(t) ? 'next year' : ''), s = ['spring', 'summer', 'autumn', 'winter'].includes(m[2]) ? w.toLowerCase() : w;
+      const w = MONTH[m[2]] || m[2][0].toUpperCase() + m[2].slice(1), yr = m[3] || (nextYear ? 'next year' : ''), s = ['spring', 'summer', 'autumn', 'winter'].includes(m[2]) ? w.toLowerCase() : w;
       // before, after and not until change what it means; until by itself is roughly then
-      const b = /\b(not )?(before|after|until|till)\s+$/.exec(was) || [], pre = !b[2] ? '' : b[1] ? 'not before ' : /^(before|after)$/.test(b[2]) ? b[2] + ' ' : '';
+      const b = /\b(before|after)\s+$/.exec(was), pre = no ? 'not before ' : b ? b[1] + ' ' : '';
       return cap(pre + (m[1] ? m[1] + ' ' : '') + s) + (yr ? (yr === 'next year' ? ', next year' : ' ' + yr) : ''); }
-    if ((m = /\b(before|after|by) (christmas|easter|new year)\b/.exec(t))) return cap(m[1]) + ' ' + m[2].split(' ').map(cap).join(' ');
-    if (/\bnext year\b/.test(t)) return 'Next year'; if (/\bthis year\b/.test(t)) return 'This year';
-    if (/\b(asap|now|ready|straight ?away|immediately)\b/.test(t) && !/\bnot\b/.test(t)) return 'Soon';
+    for (m of t.matchAll(/\b(before|after|by|until|till) (christmas|easter|new year)\b/g)) { const no = denied(t.slice(0, m.index)), day = m[2].split(' ').map(cap).join(' ');
+      if (no ? /^(after|by)$/.test(m[1]) : /^(until|till)$/.test(m[1])) continue; return (no ? 'Not before' : cap(m[1])) + ' ' + day; }
+    if (nextYear) return 'Next year'; if (year('this')) return 'This year';
+    if (/\b(asap|now|ready|straight ?away|immediately)\b/.test(t) && !new RegExp(NO).test(t)) return 'Soon';
     return '';
   }
 

@@ -1,4 +1,4 @@
-// 084: what the timeline tests share (pipeline-time, pipeline-time-home): pipeline-help's invented world, with dated timelines and homes tied
+// 102: what the timeline tests share (pipeline-time, pipeline-time-home): pipeline-help's invented world, with dated timelines and homes tied
 // together. The streets, people and dates are made up. Not a test itself.
 const H = require('./pipeline-help.js'); const { ago, day, step } = H;
 const STAGES = [1, 2, 3, 4, 5, 6, 7, 8, 9];

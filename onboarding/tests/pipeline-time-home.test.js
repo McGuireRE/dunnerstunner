@@ -1,6 +1,6 @@
-// 084, part B: one home's timeline on its own page, with invented homes. Its touch points on the lines of the chart and in words under it, what it
+// 102, part B: one home's timeline on its own page, with invented homes. Its touch points on the lines of the chart and in words under it, what it
 // is tied in with and why, each opening that home; Add, Remove and Undo; nothing of it on an earlier round, on the lead page, or for a seller; every
-// path leads to the page. A database without 084 has the page as it was. SHOTS=folder keeps the pictures.
+// path leads to the page. A database without 102 has the page as it was. SHOTS=folder keeps the pictures.
 const { chromium } = require('playwright'), path = require('path'); const H = require('./pipeline-time-help.js');
 const errs = [], out = {};
 (async () => {
@@ -35,8 +35,8 @@ const errs = [], out = {};
   { const seed = () => { const s = H.seed(), x = H.line('P1', 9, { 1: [-900, -800, true], 5: [-800, -770, true] }, { cycle: 1, closed_at: H.ago(700) }); const t = s.property_timelines.find(t => t.property_id === 'P1'); t.cycle = 2; x.t.id = 'TP1old'; x.s.forEach(r => { r.timeline_id = 'TP1old'; }); s.property_timelines.push(x.t); s.timeline_stages.push(...x.s); return s; };
     const T = await H.open(b, { width: 390, scheme: 'light', errs, seed }); await T.go('properties/P1/timeline', 1300); ok(await T.has('#htHome'), 'this round has them'); const has = await T.p.evaluate(() => { const c = [...document.querySelectorAll('#tlPage select, #tlPage a, #tlPage button')].find(e => /round|earlier|time round/i.test(e.textContent)); if (!c) return null; if (c.tagName === 'SELECT') { c.value = 'TP1old'; c.dispatchEvent(new Event('change', { bubbles: true })); } else c.click(); return c.tagName; }); await T.wait(1300); out.round = has;
     ok(has && await T.has('#tlGantt') && !(await T.has('#htHome')) && !(await T.has('.tlg-mark')), 'an earlier round has none: ' + has); await T.ctx.close(); }
-  // a refusal is said, and a database without 084
-  { const T = await H.open(b, { width: 390, scheme: 'light', errs }); await T.p.evaluate(() => localStorage.setItem('mockNo084', '1')); await T.go('properties/P1/timeline/chart', 1300); ok(await T.has('#tlGantt') && !(await T.has('#htHome')) && !(await T.has('.tlg-mark')) && !(await T.has('.ht-key')), 'without 084 the page is as it was'); await T.ctx.close(); }
+  // a refusal is said, and a database without 102
+  { const T = await H.open(b, { width: 390, scheme: 'light', errs }); await T.p.evaluate(() => localStorage.setItem('mockNo102', '1')); await T.go('properties/P1/timeline/chart', 1300); ok(await T.has('#tlGantt') && !(await T.has('#htHome')) && !(await T.has('.tlg-mark')) && !(await T.has('.ht-key')), 'without 102 the page is as it was'); await T.ctx.close(); }
   // only his: every call is in the portal's own file, and the sellers' pages have no way to it
   { const fs = require('fs'), src = path.join(__dirname, '..', 'src'); const who = fs.readdirSync(src).filter(f => f.endsWith('.js') && /agent_home_t/.test(fs.readFileSync(path.join(src, f), 'utf8'))); out.who = who; ok(who.join() === 'pipeline-time.js', 'the functions are asked for in one place: ' + who); }
   await b.close(); console.log(JSON.stringify({ out, errs }, null, 1)); if (errs.length) process.exit(1);

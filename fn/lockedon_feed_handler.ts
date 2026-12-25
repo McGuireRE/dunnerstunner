@@ -1,5 +1,5 @@
 // What LockedOn tells the portal (onboarding/PIPELINE-PLAN.md, part A2): the request handling for fn/lockedon_feed.ts, kept free of Deno and
-// npm imports so tests run it with fakes. The matching, and everything kept, is in the database (lockedon_feed, migration 082).
+// npm imports so tests run it with fakes. The matching, and everything kept, is in the database (lockedon_feed, migration 101).
 //
 // FOR WHOEVER SETS UP THE ZAPS (at go-live, in Tim's own Zapier account, on his "put it live")
 //   Three Zaps, one for each LockedOn trigger: Property Status Change, New Client, New Inspection. The action in each is Webhooks by Zapier,

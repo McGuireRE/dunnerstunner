@@ -272,7 +272,7 @@ const SEED = runs => ({ properties: [], property_people: [], agreements: [], agr
   const fresh = E1.market_sales.find(x => x.id === out.re1.ids[0]);
   expect(out.re1.added === 1 && fresh.id !== early.id && fresh.listing_id === null && JSON.stringify(E1.market_sales.find(x => x.id === early.id)) === earlyBefore
     && JSON.stringify(out.re1.notes) === JSON.stringify([{ n: 1, notes: ['that listing number is already on another sale, so it was left off this one'] }]), 'a resale under the same listing number is added; the earlier sale untouched: ' + JSON.stringify(out.re1));
-  expect(JSON.stringify(out.re1.outcomes) === JSON.stringify([{ n: 1, id: fresh.id, added: true, changed: true }, { n: 2, skipped: true }]), 'each sale\'s outcome in batch order: ' + JSON.stringify(out.re1.outcomes));
+  expect(JSON.stringify(out.re1.outcomes) === JSON.stringify([{ n: 1, id: fresh.id, added: true, changed: true, fields: [] }, { n: 2, skipped: true, why: 'a sale needs its suburb, sold_on and price' }]), 'each sale\'s outcome in batch order (095: with what changed, and why one was skipped): ' + JSON.stringify(out.re1.outcomes));
   out.re2 = (await rpc(p, 'agent_sales_import', B(resale.slice(0, 1)))).data;
   const E2 = await db(p);
   expect(out.re2.added === 0 && out.re2.updated === 0 && out.re2.unchanged === 1 && out.re2.ids[0] === fresh.id && JSON.stringify(E2.market_sales) === JSON.stringify(E1.market_sales), 'the same batch with the same gathered time again changes nothing: ' + JSON.stringify(out.re2));

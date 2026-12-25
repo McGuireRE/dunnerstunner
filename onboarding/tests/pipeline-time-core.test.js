@@ -1,4 +1,4 @@
-// 084: the rules the timelines draw by (timeline-core.js, tiles-core.js), with no page: likely go-live and its words, whose line a touch point
+// 102: the rules the timelines draw by (timeline-core.js, tiles-core.js), with no page: likely go-live and its words, whose line a touch point
 // sits on, one home on one row, the marks along the top, arranging by go-live, and that a chart given no touch points is drawn exactly as before.
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const errs = [], ok = (c, m) => { if (!c) errs.push(m); }, eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), `${m}: ${JSON.stringify(a)}`);
