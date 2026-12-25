@@ -191,7 +191,7 @@ create table public.outreach_rows (
   names_on_letter text not null default '',
   note text not null default '' check (length(note) <= 2000),
   send text not null default 'send' check (send in ('send', 'check', 'left_out')),
-  why text not null default '' check (why in ('', 'agent', 'trustee', 'lately', 'twice', 'stop', 'maybe', 'tim')),
+  why text not null default '' check (why in ('', 'agent', 'trustee', 'lately', 'twice', 'stop', 'maybe', 'died', 'tim')),
   flags jsonb not null default '[]'::jsonb check (jsonb_typeof(flags) = 'array'),
   send_choice text check (send_choice in ('send', 'leave_out')),
   name_choice text check (name_choice in ('off', 'all')),
@@ -250,6 +250,8 @@ create table public.outreach_stops (
   contact_id uuid references public.crm_contacts(id) on delete set null,
   row_id uuid references public.outreach_rows(id),
   why text not null default '' check (length(why) <= 1000),
+  kind text not null default 'asked' check (kind in ('asked', 'status', 'died')),   -- they asked; or People says "do not contact"; or People says they have died, which is never a request
+  from_stop uuid references public.outreach_stops(id),   -- put on for the same person's other name when that one was linked to them: comes off if the link does
   asked_on date not null,
   created_at timestamptz not null default now(),
   created_by text not null check (length(created_by) <= 254),
@@ -257,7 +259,7 @@ create table public.outreach_stops (
   lifted_by text check (length(lifted_by) <= 254)
 );
 create unique index outreach_stops_row_idx on public.outreach_stops (row_id, folds) where lifted_at is null;
-create index outreach_stops_contact_idx on public.outreach_stops (contact_id) where lifted_at is null;
+create index outreach_stops_contact_idx on public.outreach_stops (contact_id);
 create trigger outreach_stops_keep before delete on public.outreach_stops for each row execute function public.no_change();
 
 do $$ declare t text; begin
@@ -298,7 +300,7 @@ create function public.outreach_send(p_flags jsonb, p_send text, p_names text, o
 declare c text[] := array(select f->>'code' from jsonb_array_elements(p_flags) f where not coalesce((f->>'ok')::boolean, false));
 begin
   if 'stop' = any (c) then send := 'left_out'; why := 'stop'; return; end if;
-  why := case when 'maybe' = any (c) then 'maybe' when 'agent' = any (c) then 'agent' when 'lately' = any (c) then 'lately' when 'twice' = any (c) then 'twice' else '' end;
+  why := case when 'maybe' = any (c) then 'maybe' when 'died' = any (c) then 'died' when 'agent' = any (c) then 'agent' when 'lately' = any (c) then 'lately' when 'twice' = any (c) then 'twice' else '' end;
   if p_send = 'leave_out' then send := 'left_out'; why := coalesce(nullif(why, ''), 'tim'); return; end if;
   if why = 'maybe' or (why <> '' and p_send is null) then send := 'check'; return; end if;
   if 'trustee' = any (c) and p_names is null then send := 'check'; why := 'trustee'; return; end if;
@@ -360,32 +362,37 @@ create function public.outreach_stop_level(p_stop text[], p_stop_key text, p_fol
     else 0 end
 $$;
 create function public.outreach_stop_flag(s public.outreach_stops, p_key text, p_level int) returns jsonb language sql immutable set search_path = public as $$
-  select jsonb_build_object('code', case p_level when 2 then 'stop' else 'maybe' end, 'stop', s.id, 'who', jsonb_build_array(s.names), 'on', s.asked_on, 'here', p_key is not distinct from s.addr_key)
+  select jsonb_build_object('code', case when s.kind = 'died' then 'died' when p_level = 2 then 'stop' else 'maybe' end, 'stop', s.id, 'who', jsonb_build_array(s.names), 'on', s.asked_on, 'here', p_key is not distinct from s.addr_key)
     || case when p_key is distinct from s.addr_key and public.outreach_place(p_key) = public.outreach_place(s.addr_key) then jsonb_build_object('near', s.address) else '{}'::jsonb end
+    || case when s.kind = 'status' then '{"marked": true}'::jsonb else '{}'::jsonb end
 $$;
 create function public.outreach_stop_rows(p_folds text[], p_key text, p_row uuid) returns table (id uuid, lv int) language sql stable security definer set search_path = public as $$
   select z.id, z.lv from (select x.id, case when x.id = p_row then 2 else public.outreach_stop_level(p_folds, p_key, x.folds, x.name_words, x.addr_key) end lv
     from public.outreach_rows x where x.id = p_row or x.name_words && (select public.outreach_words('', p_folds)) or split_part(x.addr_key, '|', 1) = split_part(p_key, '|', 1)) z where z.lv > 0
 $$;
-create function public.outreach_stop_hold(p_folds text[], p_key text, p_row uuid) returns void language plpgsql security definer set search_path = public as $$
+create function public.outreach_stop_hold(p_folds text[], p_key text, p_row uuid, p_contact uuid default null, p_off uuid[] default '{}') returns void language plpgsql security definer set search_path = public as $$
 declare ids uuid[] := array(select h.id from public.outreach_stop_rows(p_folds, p_key, p_row) h);
-begin perform 1 from public.outreach_rows x where x.id = any (ids) order by x.id for update; end $$;
-create function public.outreach_stop_apply(p_stop uuid, p_row uuid) returns uuid[] language plpgsql security definer set search_path = public as $$
-declare s public.outreach_stops; r public.outreach_rows; q record; now_ text; bs uuid[] := '{}';
 begin
-  select * into s from public.outreach_stops where id = p_stop;
+  if p_contact is not null then ids := ids || array(select h.id from public.outreach_stop_rows(public.outreach_folds(public.outreach_person_names(public.outreach_person_all(public.outreach_person_now(p_contact)))), null, null) h); end if;
+  if cardinality(p_off) > 0 then ids := ids || array(select x.id from public.outreach_rows x where exists (select 1 from unnest(p_off) o(t) where x.flags @> jsonb_build_array(jsonb_build_object('stop', o.t)))); end if;
+  perform 1 from public.outreach_rows x where x.id = any (ids) order by x.id for update; end $$;
+create function public.outreach_stop_apply(p_stop uuid, p_row uuid) returns uuid[] language plpgsql security definer set search_path = public as $$
+declare s public.outreach_stops; r public.outreach_rows; q record; now_ text; bs uuid[] := '{}'; mk jsonb;
+begin
+  select * into s from public.outreach_stops where id = p_stop; mk := case when s.kind = 'status' then '{"marked": true}' else '{}' end;
   for q in select h.id, h.lv from public.outreach_stop_rows(s.folds, s.addr_key, p_row) h order by h.id loop
     select * into r from public.outreach_rows where id = q.id for update;
     if r.flags @> jsonb_build_array(jsonb_build_object('stop', s.id)) then
       if q.id is distinct from p_row or exists (select 1 from jsonb_array_elements(r.flags) f where f->>'stop' = s.id::text and f->>'code' = 'stop' and not coalesce((f->>'ok')::boolean, false)) then continue; end if;
       update public.outreach_rows set flags = coalesce((select jsonb_agg(f order by o) from jsonb_array_elements(flags) with ordinality z(f, o) where f->>'stop' is distinct from s.id::text), '[]'::jsonb) where id = r.id;
     end if;
-    update public.outreach_rows set flags = flags || public.outreach_stop_flag(s, r.addr_key, q.lv) where id = r.id;
+    update public.outreach_rows set flags = flags || public.outreach_stop_flag(s, r.addr_key, q.lv), send_choice = case when s.kind = 'died' then nullif(send_choice, 'send') else send_choice end where id = r.id;
     perform public.outreach_send_set(r.id); bs := bs || r.batch_id;
     if r.delivered_on is null and r.outcome is null then
       select x.why into now_ from public.outreach_rows x where x.id = r.id;
-      if now_ = 'stop' and r.why <> 'stop' then perform public.outreach_event(r.id, 'left_out', now(), public.outreach_today(), jsonb_build_object('why', 'stop', 'who', s.names), null);
-      elsif now_ = 'maybe' and r.why <> 'maybe' then perform public.outreach_event(r.id, 'decided', now(), public.outreach_today(), '{"do": "maybe"}'::jsonb, null); end if;
+      if now_ = 'stop' and r.why <> 'stop' then perform public.outreach_event(r.id, 'left_out', now(), public.outreach_today(), jsonb_build_object('why', 'stop', 'who', s.names) || mk, null);
+      elsif now_ = 'maybe' and r.why <> 'maybe' then perform public.outreach_event(r.id, 'decided', now(), public.outreach_today(), '{"do": "maybe"}'::jsonb || mk, null);
+      elsif now_ = 'died' and r.why <> 'died' then perform public.outreach_event(r.id, 'decided', now(), public.outreach_today(), jsonb_build_object('do', 'died', 'who', s.names), null); end if;
     end if;
   end loop;
   return bs;
@@ -393,20 +400,67 @@ end $$;
 create function public.outreach_stop_folds(p_names text, p_people text[]) returns text[] language sql immutable set search_path = public as $$
   select case when cardinality(q.f) = 0 then array[public.directory_fold(p_names)] else q.f end from (select array(select distinct x from unnest(public.outreach_folds(p_people)) x order by x) f) q
 $$;
-create function public.outreach_stop_put(p_names text, p_people text[], p_address text, p_key text, p_contact uuid, p_row uuid, p_why text, p_on date) returns uuid
+create function public.outreach_stop_put(p_names text, p_people text[], p_address text, p_key text, p_contact uuid, p_row uuid, p_why text, p_on date, p_kind text default 'asked') returns uuid
 language plpgsql security definer set search_path = public as $$
 declare f text[] := public.outreach_stop_folds(p_names, p_people); s public.outreach_stops; sid uuid;
 begin
   if p_contact is not null then p_contact := public.outreach_person_now(p_contact); end if;   -- joined into another record meanwhile: theirs is the one kept
-  select x.* into s from public.outreach_stops x where x.lifted_at is null and x.folds = f and x.addr_key is not distinct from p_key and (p_contact is null or x.contact_id is null or x.contact_id = p_contact or x.row_id = p_row)
+  select x.* into s from public.outreach_stops x where x.lifted_at is null and x.kind = p_kind and x.folds = f and x.addr_key is not distinct from p_key and (p_contact is null or x.contact_id is null or x.contact_id = p_contact or x.row_id = p_row)
     order by (x.contact_id is not distinct from p_contact) desc, x.created_at, x.id limit 1;
   if s.id is not null then
     if s.contact_id is null and p_contact is not null then update public.outreach_stops set contact_id = p_contact where id = s.id; end if;
     return s.id;
   end if;
-  insert into public.outreach_stops (names, folds, name_words, address, addr_key, contact_id, row_id, why, asked_on, created_by)
-  values (left(p_names, 500), f, public.outreach_words('', f), p_address, p_key, p_contact, p_row, p_why, coalesce(p_on, public.outreach_today()), public.outreach_by()) returning id into sid;
+  insert into public.outreach_stops (names, folds, name_words, address, addr_key, contact_id, row_id, why, kind, asked_on, created_by)
+  values (left(p_names, 500), f, public.outreach_words('', f), p_address, p_key, p_contact, p_row, p_why, p_kind, coalesce(p_on, public.outreach_today()), public.outreach_by()) returning id into sid;
   return sid;
+end $$;
+create function public.outreach_stop_lift(p_stops uuid[]) returns uuid[] language plpgsql security definer set search_path = public as $$
+declare s public.outreach_stops; q public.outreach_rows; bs uuid[] := '{}';
+begin
+  for s in select x.* from public.outreach_stops x where x.id = any (p_stops) and x.lifted_at is null order by x.id loop
+    update public.outreach_stops set lifted_at = now(), lifted_by = public.outreach_by() where id = s.id;
+    for q in select x.* from public.outreach_rows x where x.id = s.row_id or x.flags @> jsonb_build_array(jsonb_build_object('stop', s.id)) order by x.id loop
+      update public.outreach_rows set flags = coalesce((select jsonb_agg(f order by o) from jsonb_array_elements(flags) with ordinality z(f, o) where f->>'stop' is distinct from s.id::text), '[]'::jsonb) where id = q.id;
+      perform public.outreach_send_set(q.id); bs := bs || q.batch_id;
+      if q.id = s.row_id or (q.delivered_on is null and q.outcome is null and q.why in ('stop', 'maybe', 'died')) then perform public.outreach_event(q.id, 'decided', now(), public.outreach_today(), '{"do": "lifted"}'::jsonb, null); end if;
+    end loop;
+  end loop;
+  return bs;
+end $$;
+
+create function public.outreach_status_left() returns table (id uuid, kind text) language sql stable security definer set search_path = public as $$
+  select c.id, k.kind from public.crm_contacts c, lateral (select case c.status when 'deceased' then 'died' else 'status' end kind) k
+   where c.status in ('do_not_contact', 'deceased') and not (c.archived_at is not null and coalesce(c.custom, '{}'::jsonb) ?| array['joined_to', 'outreach_to'])
+     and (btrim(coalesce(c.display_name, '')) ~ '\s' or btrim(coalesce(c.legal_name, '')) ~ '\s' or (btrim(coalesce(c.last_name, '')) <> '' and btrim(concat(c.first_name, c.preferred_name, c.display_name)) <> ''))
+     and not exists (select 1 from public.outreach_stops x where x.contact_id = c.id and x.kind = k.kind) order by c.id
+$$;
+create function public.outreach_status_put() returns uuid[] language plpgsql security definer set search_path = public as $$
+declare q record; cid uuid; nms text[]; sids uuid[] := '{}';
+begin
+  for q in select * from public.outreach_status_left() loop
+    cid := public.outreach_person_now(q.id);   -- held, then read again: joined or changed a moment ago
+    if not exists (select 1 from public.outreach_status_left() z where z.id = cid and z.kind = q.kind) then continue; end if;
+    nms := public.outreach_person_names(public.outreach_person_all(cid)); if cardinality(nms) = 0 then continue; end if;
+    sids := sids || public.outreach_stop_put(nms[1], nms, '', null, cid, null, case q.kind when 'died' then 'Marked as having died in People' else 'Marked do not contact in People' end, null, q.kind);
+  end loop;
+  return sids;
+end $$;
+create function public.outreach_status_sweep() returns int language plpgsql security definer set search_path = public as $$
+declare sids uuid[]; ids uuid[]; sid uuid; bs uuid[] := '{}';
+begin
+  perform pg_advisory_xact_lock(hashtext('public.outreach'));
+  sids := public.outreach_status_put(); if cardinality(sids) = 0 then return 0; end if;
+  ids := array(select h.id from public.outreach_stops y, public.outreach_stop_rows(y.folds, y.addr_key, null) h where y.id = any (sids));
+  perform 1 from public.outreach_rows x where x.id = any (ids) order by x.id for update;
+  foreach sid in array sids loop bs := bs || public.outreach_stop_apply(sid, null); end loop;
+  perform public.outreach_settle(bs);
+  return cardinality(sids);
+end $$;
+create function public.agent_outreach_sweep() returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  return jsonb_build_object('added', case when exists (select 1 from public.outreach_status_left()) then public.outreach_status_sweep() else 0 end);
 end $$;
 
 create function public.outreach_said_ok(t text) returns boolean language sql immutable set search_path = public as $$ select t in ('offer', 'later', 'appraisal', 'not_selling', 'came_back', 'stop') $$;
@@ -425,6 +479,7 @@ begin
   if jsonb_typeof(p_batch->'rows') is distinct from 'array' or jsonb_array_length(p_batch->'rows') = 0 then raise exception 'The batch has no addresses'; end if;
   if jsonb_array_length(p_batch->'rows') > 1000 then raise exception 'At most 1,000 addresses in one batch'; end if;
   perform pg_advisory_xact_lock(hashtext('public.outreach'));
+  sps := public.outreach_status_put(); srow := array_fill(null::uuid, array[cardinality(sps)]);
   select * into b from public.outreach_batches where batch_key = bk;
   if b.id is not null then
     again := true;
@@ -595,7 +650,7 @@ begin
         'events', (select coalesce(jsonb_agg(to_jsonb(e) - array['by_email', 'client_key', 'created_at', 'row_id', 'device', 'tap_no'] order by e.at desc, e.seq desc), '[]'::jsonb) from public.outreach_events e where e.row_id = o.id))
         order by coalesce(o.delivered_on, ob.printed_on, ob.created_at::date) desc, ob.created_at desc), '[]'::jsonb)
       from public.outreach_rows o join public.outreach_batches ob on ob.id = o.batch_id where o.addr_key = r.addr_key and o.id <> r.id),
-    'stops', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'names', s.names, 'asked_on', s.asked_on, 'contact_id', s.contact_id, 'here', s.addr_key is not distinct from r.addr_key) order by s.asked_on desc, s.id), '[]'::jsonb)
+    'stops', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'names', s.names, 'asked_on', s.asked_on, 'contact_id', s.contact_id, 'kind', s.kind, 'here', s.addr_key is not distinct from r.addr_key) order by s.asked_on desc, s.id), '[]'::jsonb)
       from public.outreach_stops s where s.lifted_at is null and exists (select 1 from jsonb_array_elements(r.flags) f where f->>'stop' = s.id::text and f->>'code' = 'stop' and not coalesce((f->>'ok')::boolean, false))),
     'lead', (select jsonb_build_object('id', l.id, 'place', coalesce(nullif(p.address, ''), l.place), 'status', l.status) from public.leads l left join public.properties p on p.id = l.property_id where l.id = r.lead_id),
     'contact', (select jsonb_build_object('id', c.id, 'name', public.contact_who(c), 'archived', c.archived_at is not null) from public.crm_contacts c where c.id = r.contact_id),
@@ -660,7 +715,7 @@ begin
 end $$;
 
 create function public.agent_outreach_reply(p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
-declare rid uuid := public.outreach_uuid(p->>'row'); r public.outreach_rows; ck text := coalesce(p->>'client_key', ''); h text := coalesce(p->>'how', ''); s text := coalesce(p->>'said', ''); nt text; ph text; em text; ap date; at_ timestamptz := public.outreach_at(p->>'at'); on_ date; who text[]; whom text; sid uuid; held boolean; bs uuid[] := '{}'; td date := public.outreach_today();
+declare rid uuid := public.outreach_uuid(p->>'row'); r public.outreach_rows; ck text := coalesce(p->>'client_key', ''); h text := coalesce(p->>'how', ''); s text := coalesce(p->>'said', ''); nt text; ph text; em text; ap date; at_ timestamptz := public.outreach_at(p->>'at'); on_ date; who text[]; whom text; sid uuid; cid uuid; held boolean; bs uuid[] := '{}'; td date := public.outreach_today();
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if jsonb_typeof(p) is distinct from 'object' then raise exception 'Nothing to save'; end if;
@@ -677,7 +732,10 @@ begin
     who := case when jsonb_typeof(p->'who') = 'array' and jsonb_array_length(p->'who') > 0 then array(select x.t from unnest(r.people) with ordinality x(t, o) where p->'who' ? x.t order by x.o) else '{}' end;
     if cardinality(who) = 0 then who := public.outreach_askers(r.people, r.aside, r.name_choice); end if;
     whom := coalesce(nullif(array_to_string(who, ' and '), ''), nullif(r.names, ''), r.address);
-    if r.id is not null then perform public.outreach_stop_hold(public.outreach_stop_folds(whom, who), r.addr_key, r.id); end if;
+    if r.id is not null then
+      cid := case when public.outreach_theirs(public.outreach_stop_folds(whom, who), array[r.contact_id]) then r.contact_id end;
+      perform public.outreach_stop_hold(public.outreach_stop_folds(whom, who), r.addr_key, r.id, cid);
+    end if;
   end if;
   select * into r from public.outreach_rows where id = rid for update;
   if r.id is null then raise exception 'That address isn''t here'; end if;
@@ -693,10 +751,10 @@ begin
       phone = coalesce(nullif(ph, ''), phone), email = coalesce(nullif(em, ''), email), outcome = case when outcome = 'closed' and not held then null else outcome end, closed_at = case when held then closed_at end where id = r.id;
     if ap is not null then perform public.outreach_event(r.id, 'appointment_set', at_, ap, '{}'::jsonb, null); perform public.outreach_fold_row(r.id); end if;
     if s = 'stop' then
-      sid := public.outreach_stop_put(whom, who, public.outreach_full(r.address, r.suburb), r.addr_key, r.contact_id, r.id, nt, on_);
+      sid := public.outreach_stop_put(whom, who, public.outreach_full(r.address, r.suburb), r.addr_key, cid, r.id, nt, on_);
       perform public.outreach_event(r.id, 'closed', at_, on_, '{"why": "stop"}'::jsonb, null);
       update public.outreach_rows set outcome = coalesce(outcome, 'closed'), closed_at = case when coalesce(outcome, 'closed') = 'closed' then coalesce(closed_at, now()) end where id = r.id;
-      bs := public.outreach_stop_apply(sid, r.id);
+      bs := public.outreach_stop_apply(sid, r.id) || public.outreach_person_cover(cid, sid);
     end if;
   end if;
   perform public.outreach_settle(bs || r.batch_id);
@@ -715,7 +773,7 @@ begin
   if d in ('lawyer_off', 'all_names') and not r.flags @> '[{"code": "trustee"}]' then raise exception 'No lawyer was found on this one'; end if;
   if d = 'send' and public.outreach_held(r) then raise exception 'They asked not to be contacted. Lift that first'; end if;
   if d = 'different' then
-    select coalesce(jsonb_agg(f order by o), '[]'::jsonb) into open_ from jsonb_array_elements(r.flags) with ordinality q(f, o) where f->>'code' in ('stop', 'maybe') and not coalesce((f->>'ok')::boolean, false) and (coalesce(p->>'stop', '') = '' or f->>'stop' = p->>'stop');
+    select coalesce(jsonb_agg(f order by o), '[]'::jsonb) into open_ from jsonb_array_elements(r.flags) with ordinality q(f, o) where f->>'code' in ('stop', 'maybe', 'died') and not coalesce((f->>'ok')::boolean, false) and (coalesce(p->>'stop', '') = '' or f->>'stop' = p->>'stop');
     if jsonb_array_length(open_) = 0 then raise exception 'Nobody here asked not to be contacted'; end if;
     if jsonb_array_length(open_) > 1 then raise exception 'More than one person asked. Say which one is somebody else'; end if;
     f0 := open_->0;
@@ -839,7 +897,7 @@ begin
 end $$;
 
 create function public.agent_outreach_stop(p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
-declare s public.outreach_stops; r public.outreach_rows; cid uuid; ids uuid[]; bs uuid[] := '{}'; q public.outreach_rows; ky text; ppl text[]; nm text; ad text; sb text; on_ date;
+declare s public.outreach_stops; r public.outreach_rows; cid uuid; ids uuid[]; bs uuid[] := '{}'; ky text; ppl text[]; nm text; ad text; sb text; on_ date;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if jsonb_typeof(p) is distinct from 'object' then raise exception 'Nothing to save'; end if;
@@ -852,22 +910,24 @@ begin
     if s.id is null then raise exception 'That isn''t here'; end if;
     if coalesce(p->'lift' = 'true'::jsonb, false) then
       if s.lifted_at is null then
-        ids := array(select x.id from public.outreach_rows x where x.flags @> jsonb_build_array(jsonb_build_object('stop', s.id)) or x.id = s.row_id);
-        perform 1 from public.outreach_rows x where x.id = any (ids) order by x.id for update;
-        update public.outreach_stops set lifted_at = now(), lifted_by = public.outreach_by() where id = s.id;
-        for q in select x.* from public.outreach_rows x where x.id = any (ids) order by x.id loop
-          update public.outreach_rows set flags = coalesce((select jsonb_agg(f order by o) from jsonb_array_elements(flags) with ordinality z(f, o) where f->>'stop' is distinct from s.id::text), '[]'::jsonb) where id = q.id;
-          perform public.outreach_send_set(q.id); bs := bs || q.batch_id;
-          if q.id = s.row_id or (q.delivered_on is null and q.outcome is null and q.why in ('stop', 'maybe')) then perform public.outreach_event(q.id, 'decided', now(), public.outreach_today(), '{"do": "lifted"}'::jsonb, null); end if;
-        end loop;
-        perform public.outreach_settle(bs);
+        perform public.outreach_stop_hold('{}', null, s.row_id, null, array[s.id]);
+        perform public.outreach_settle(public.outreach_stop_lift(array[s.id]));
       end if;
-    elsif p ? 'contact_id' then if cid is not null then cid := public.outreach_person_now(cid); end if; update public.outreach_stops set contact_id = cid where id = s.id and lifted_at is null;
+    elsif p ? 'contact_id' then
+      if cid is not null then cid := public.outreach_person_now(cid); end if;
+      if s.lifted_at is null then
+        ids := array(select x.id from public.outreach_stops x where x.from_stop = s.id and x.lifted_at is null and x.contact_id is distinct from cid);
+        perform public.outreach_stop_hold('{}', null, null, cid, ids);
+        bs := public.outreach_stop_lift(ids); update public.outreach_stops set contact_id = null where id = any (ids);
+        update public.outreach_stops set contact_id = cid where id = s.id;
+        bs := bs || public.outreach_person_cover(cid, s.id); perform public.outreach_settle(bs);
+      end if;
     else raise exception 'Nothing to change'; end if;
   else
     if p ? 'row' then
       select * into r from public.outreach_rows where id = public.outreach_uuid(p->>'row'); if r.id is null then raise exception 'That address isn''t here'; end if;
-      ppl := public.outreach_askers(r.people, r.aside, r.name_choice); nm := coalesce(nullif(array_to_string(ppl, ' and '), ''), nullif(r.names, ''), r.address); ad := r.address; sb := r.suburb; ky := r.addr_key; cid := coalesce(cid, r.contact_id);
+      ppl := public.outreach_askers(r.people, r.aside, r.name_choice); nm := coalesce(nullif(array_to_string(ppl, ' and '), ''), nullif(r.names, ''), r.address); ad := r.address; sb := r.suburb; ky := r.addr_key;
+      if cid is null and public.outreach_theirs(public.outreach_stop_folds(nm, ppl), array[r.contact_id]) then cid := r.contact_id; end if;   -- not when only the other owner asked
     else
       nm := public.lead_text(p, 'names', 500); ppl := public.outreach_people(to_jsonb(nm)); ad := public.lead_text(p, 'address', 300); sb := public.lead_text(p, 'suburb', 120);
       if nm = '' or not exists (select 1 from unnest(ppl) x(t) where position(' ' in public.directory_fold(x.t)) > 0) then raise exception 'Add their full name'; end if;
@@ -875,9 +935,9 @@ begin
       if ad <> '' then ky := public.outreach_key(ad, sb); if ky is null then raise exception 'Add the street and suburb, or leave the address out'; end if; end if;
     end if;
     on_ := case when coalesce(p->>'on', '') = '' then public.outreach_today() else public.outreach_date(p->>'on') end; if on_ is null or on_ > public.outreach_today() then raise exception 'Check the day'; end if;
-    perform public.outreach_stop_hold(public.outreach_stop_folds(nm, ppl), ky, r.id);
+    perform public.outreach_stop_hold(public.outreach_stop_folds(nm, ppl), ky, r.id, cid);
     s.id := public.outreach_stop_put(nm, ppl, public.outreach_full(ad, sb), ky, cid, r.id, public.lead_text(p, 'why', 1000), on_);
-    bs := public.outreach_stop_apply(s.id, r.id); perform public.outreach_settle(bs);
+    bs := public.outreach_stop_apply(s.id, r.id) || public.outreach_person_cover(cid, s.id); perform public.outreach_settle(bs);
   end if;
   return (select jsonb_build_object('id', x.id, 'names', x.names, 'address', x.address, 'asked_on', x.asked_on, 'contact_id', x.contact_id, 'lifted_at', x.lifted_at) from public.outreach_stops x where x.id = s.id);
 end $$;
@@ -917,13 +977,66 @@ begin
   end loop;
   return cur;
 end $$;
-create function public.outreach_person_names(p_a uuid, p_b uuid default null) returns text[] language sql stable security definer set search_path = public as $$
-  with c as (select x.*, case when x.id = p_a then 1 else 2 end o from public.crm_contacts x where x.id in (p_a, p_b)),
-  t as (select v.t, c.o * 10 + v.k o from c, lateral (values (1, c.display_name), (2, c.legal_name)) v(k, t)
-    union all select f.t || ' ' || l.t, 100 + f.o * 10 + l.o from (select v.t, c.o from c, lateral (values (c.first_name), (c.preferred_name), (case when btrim(c.display_name) !~ '\s' then c.display_name end)) v(t)) f, (select c.last_name t, c.o from c) l where btrim(f.t) <> '' and btrim(l.t) <> ''),
-  p as (select public.outreach_people(coalesce(to_jsonb(array(select btrim(t.t) from t where btrim(coalesce(t.t, '')) <> '' order by t.o, t.t)), '[]'::jsonb)) a)
+create function public.outreach_person_all(p_contact uuid) returns uuid[] language sql stable security definer set search_path = public as $$
+  with recursive t(id) as (select p_contact where p_contact is not null
+    union select c.id from t join public.crm_contacts c on coalesce(c.custom->>'joined_to', c.custom->>'outreach_to') = t.id::text and c.archived_at is not null)
+  select coalesce(array_agg(t.id order by t.id <> p_contact, t.id), '{}') from t
+$$;
+create function public.outreach_joint(c public.crm_contacts) returns boolean language sql stable set search_path = public as $$
+  select exists (select 1 from unnest(array[c.display_name, c.legal_name, c.first_name]) v(t) where public.person_joint(v.t) and cardinality(public.outreach_people(to_jsonb(array[v.t]))) > 1)
+$$;
+create function public.outreach_person_names(p_ids uuid[]) returns text[] language sql stable security definer set search_path = public as $$
+  with c as (select x.*, array_position(p_ids, x.id) o, public.outreach_joint(x) j from public.crm_contacts x where x.id = any (p_ids)),
+  w as (select v.t, c.o * 10 + v.k o, c.id, c.j from c, lateral (values (1, c.display_name), (2, c.legal_name), (3, case when c.j then concat_ws(' ', nullif(btrim(c.first_name), ''), nullif(btrim(c.last_name), '')) end)) v(k, t) where btrim(coalesce(v.t, '')) <> ''),
+  f as (select v.t, c.o, c.id from c, lateral (values (c.first_name), (c.preferred_name), (case when btrim(c.display_name) !~ '\s' then c.display_name end)) v(t) where not c.j and btrim(coalesce(v.t, '')) <> ''),
+  t as (select w.t, w.o, w.id from w where not w.j
+    union all select f.t || ' ' || l.last_name, 100 + f.o * 10 + l.o, case when f.id = l.id then f.id end from f, c l where not l.j and btrim(l.last_name) <> ''),
+  jn as (select w.id, w.o, n.t, n.o n, public.directory_fold(n.t) fo from w, lateral unnest(public.outreach_people(to_jsonb(array[w.t]))) with ordinality n(t, o) where w.j),
+  jx as (select jn.*, exists (select 1 from t where t.id <> jn.id and public.outreach_same(jn.fo, public.directory_fold(t.t))) or exists (select 1 from jn z where z.id <> jn.id and public.outreach_same(jn.fo, z.fo)) hit,
+      exists (select 1 from f where f.id <> jn.id and split_part(public.directory_fold(f.t), ' ', 1) = split_part(jn.fo, ' ', 1)) or exists (select 1 from t where t.id <> jn.id and split_part(public.directory_fold(t.t), ' ', 1) = split_part(jn.fo, ' ', 1)) fst from jn),
+  k as (select t.t, t.o, 0::bigint n from t union all select jx.t, jx.o, jx.n from jx where (select count(*) from c) = 1 or jx.hit or (jx.fst and not exists (select 1 from jx z where z.id = jx.id and z.hit))),
+  p as (select public.outreach_people(coalesce(to_jsonb(array(select btrim(k.t) from k order by k.o, k.n, k.t)), '[]'::jsonb)) a)
   select coalesce(array_agg(x.t order by x.o), '{}') from p, unnest(public.outreach_askers(p.a, public.outreach_aside(p.a, '{}', '{}'))) with ordinality x(t, o) where position(' ' in public.directory_fold(x.t)) > 0
 $$;
+create function public.outreach_theirs(p_folds text[], p_ids uuid[]) returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from unnest(p_folds) s(t), unnest(public.outreach_folds(public.outreach_person_names(p_ids))) n(t) where public.outreach_same(s.t, n.t) or (position(' ' in s.t) = 0 and s.t = split_part(n.t, ' ', 1)))
+    or exists (select 1 from public.crm_contacts c, unnest(p_folds) s(t) where c.id = any (p_ids) and btrim(coalesce(c.last_name, '')) = '' and position(' ' in public.directory_fold(c.display_name)) = 0 and public.directory_fold(c.display_name) = split_part(s.t, ' ', 1) and s.t <> '')
+$$;
+create function public.outreach_names_left(p_ids uuid[], p_names text[], p_own uuid default null) returns text[] language sql stable security definer set search_path = public as $$
+  with y as (select s.id, s.contact_id, s.lifted_at, s.created_at, z.t from public.outreach_stops s, unnest(s.folds) z(t) where s.contact_id = any (p_ids) and s.kind <> 'died'),
+  h as (select x.o, x.t, y.contact_id, y.lifted_at, y.created_at from unnest(p_names) with ordinality x(t, o) join y on public.outreach_same(y.t, public.directory_fold(x.t)))
+  select coalesce(array_agg(x.t order by x.o), '{}') from unnest(p_names) with ordinality x(t, o)
+    where not exists (select 1 from h where h.o = x.o and h.lifted_at is null and (p_own is null or h.contact_id = p_own))
+      and not exists (select 1 from h where h.o = x.o and h.lifted_at is not null and not exists (select 1 from h z where z.o = x.o and z.lifted_at is null and z.created_at > h.created_at))
+$$;
+create function public.outreach_name_put(p_who uuid, p_names text[], s public.outreach_stops, p_from uuid default null) returns uuid[] language plpgsql security definer set search_path = public as $$
+declare f text[] := case when cardinality(p_names) = 0 then s.folds else public.outreach_folds(p_names) end; sid uuid;
+begin
+  insert into public.outreach_stops (names, folds, name_words, address, addr_key, contact_id, why, kind, from_stop, asked_on, created_by)
+  values (left(coalesce(nullif(array_to_string(p_names, ' and '), ''), s.names), 500), f, public.outreach_words('', f), case when cardinality(p_names) = 0 then s.address else '' end, case when cardinality(p_names) = 0 then s.addr_key end, p_who,
+    left('The same person as ' || s.names || case s.kind when 'status' then ', who is marked do not contact in People' else ', who asked not to be contacted' end, 1000), s.kind, p_from, s.asked_on, public.outreach_by()) returning id into sid;
+  return public.outreach_stop_apply(sid, null);
+end $$;
+create function public.outreach_person_cover(p_contact uuid, p_stop uuid) returns uuid[] language plpgsql security definer set search_path = public as $$
+declare s public.outreach_stops; ids uuid[]; nms text[];
+begin
+  if p_contact is null then return '{}'; end if;
+  select * into s from public.outreach_stops where id = p_stop; if s.id is null or s.lifted_at is not null or s.kind = 'died' then return '{}'; end if;
+  p_contact := public.outreach_person_now(p_contact); ids := public.outreach_person_all(p_contact);
+  if exists (select 1 from public.crm_contacts c where c.id = any (ids) and public.outreach_joint(c)) and (cardinality(ids) = 1 or not public.outreach_theirs(s.folds, ids)) then return '{}'; end if;
+  nms := public.outreach_names_left(ids, public.outreach_person_names(ids)); if cardinality(nms) = 0 then return '{}'; end if;
+  return public.outreach_name_put(p_contact, nms, s, s.id);
+end $$;
+create function public.outreach_join_words(p_go uuid, p_keep uuid) returns text language plpgsql stable security definer set search_path = public as $$
+declare ids uuid[] := array[p_go, p_keep]; nms text[]; off_ text[];
+begin
+  if not exists (select 1 from public.outreach_stops y where y.contact_id = any (ids) and y.lifted_at is null and y.kind = 'asked' and public.outreach_theirs(y.folds, ids)) then return ''; end if;
+  nms := public.outreach_person_names(ids);
+  off_ := array(select x.t from unnest(nms) with ordinality x(t, o) where x.t <> all (public.outreach_names_left(ids, nms))
+    and not exists (select 1 from public.outreach_stops y, unnest(y.folds) z(t) where y.contact_id = any (ids) and y.lifted_at is null and y.kind <> 'died' and public.outreach_same(z.t, public.directory_fold(x.t))) order by x.o);
+  return case when cardinality(off_) = 0 then 'They asked not to be contacted, so letters and flyers stay held back, under either name.'
+    else 'They asked not to be contacted, so letters and flyers stay held back, but not for ' || array_to_string(off_, ' or ') || ', as you lifted that one.' end;
+end $$;
 create function public.outreach_join_take(p_go uuid, p_keep uuid) returns void language plpgsql security definer set search_path = public as $$
 declare ids uuid[]; nms text[];
 begin
@@ -931,7 +1044,7 @@ begin
   ids := array(select r.id from public.outreach_rows r where r.contact_id in (p_go, p_keep));
   if exists (select 1 from public.outreach_stops where contact_id in (p_go, p_keep) and lifted_at is null) then
     if not pg_try_advisory_xact_lock(hashtext('public.outreach')) then raise exception using errcode = 'lock_not_available', message = 'A batch is being filed'; end if;
-    nms := public.outreach_person_names(p_go, p_keep);
+    nms := public.outreach_person_names(array[p_go, p_keep]);
     ids := ids || array(select h.id from public.outreach_stop_rows(public.outreach_folds(nms), null, null) h)
       || array(select h.id from public.outreach_stops s, public.outreach_stop_rows(s.folds, s.addr_key, null) h where s.contact_id in (p_go, p_keep) and s.lifted_at is null);
   end if;
@@ -939,7 +1052,7 @@ begin
   perform 1 from public.outreach_batches where id in (select r.batch_id from public.outreach_rows r where r.id = any (ids)) order by id for no key update nowait;
 end $$;
 create function public.outreach_person_join(p_go uuid, p_keep uuid, p_gone boolean) returns void language plpgsql security definer set search_path = public as $$
-declare gone boolean; s public.outreach_stops; who uuid; nms text[]; f text[]; sid uuid; bs uuid[] := '{}';
+declare gone boolean; s public.outreach_stops; who uuid; ids uuid[] := array[p_go, p_keep]; al text[]; own text[]; nms text[]; bs uuid[] := '{}';
 begin
   if p_go is null or p_keep is null or p_go = p_keep then return; end if;
   gone := p_gone or exists (select 1 from public.crm_contacts where id = p_go and custom->>'joined_to' = p_keep::text);
@@ -950,20 +1063,20 @@ begin
   else
     update public.outreach_rows r set contact_id = p_keep where r.contact_id = p_go and exists (select 1 from public.leads l where l.id = r.lead_id and l.contact_id = p_keep);
   end if;
-  select x.* into s from public.outreach_stops x where x.contact_id in (p_go, p_keep) and x.lifted_at is null order by x.asked_on desc, x.created_at desc, x.id limit 1;
+  select x.* into s from public.outreach_stops x where x.contact_id = any (ids) and x.lifted_at is null and x.kind <> 'died' and public.outreach_theirs(x.folds, ids) order by (x.kind = 'asked') desc, x.asked_on desc, x.created_at desc, x.id limit 1;
   if s.id is null then return; end if;
-  for who in select v.w from unnest(case when gone then array[p_keep] else array[p_keep, p_go] end) v(w) order by exists (select 1 from public.outreach_stops y where y.contact_id = v.w and y.lifted_at is null), v.w = p_go loop
-    nms := array(select x.t from unnest(public.outreach_person_names(p_go, p_keep)) with ordinality x(t, o)
-      where not exists (select 1 from public.outreach_stops y, unnest(y.folds) z(t) where y.contact_id in (p_go, p_keep) and y.lifted_at is null and public.outreach_same(z.t, public.directory_fold(x.t))) order by x.o);
+  al := public.outreach_person_names(ids);
+  for who in select v.w from unnest(case when gone then array[p_keep] else array[p_keep, p_go] end) v(w) order by exists (select 1 from public.outreach_stops y where y.contact_id = v.w and y.lifted_at is null and y.kind <> 'died'), v.w = p_go loop
+    nms := public.outreach_names_left(ids, al);
     if cardinality(nms) = 0 then
-      if exists (select 1 from public.outreach_stops y where y.contact_id = who and y.lifted_at is null) then continue; end if;
-      nms := public.outreach_person_names(who);
+      if exists (select 1 from public.outreach_stops y where y.contact_id = who and y.lifted_at is null and y.kind <> 'died' and public.outreach_theirs(y.folds, ids)) then continue; end if;
+      own := public.outreach_person_names(array[who]);
+      if cardinality(own) > 0 then   -- the names on its own record that are this person's
+        nms := public.outreach_names_left(ids, array(select x.t from unnest(own) with ordinality x(t, o) where exists (select 1 from unnest(al) a(t) where public.outreach_same(public.directory_fold(a.t), public.directory_fold(x.t))) order by x.o), who);
+        if cardinality(nms) = 0 then continue; end if;
+      elsif exists (select 1 from public.outreach_stops y where y.contact_id = who and y.folds = s.folds and y.kind <> 'died' and y.lifted_at > s.created_at) then continue; end if;   -- he took it off here since
     end if;
-    f := case when cardinality(nms) = 0 then s.folds else public.outreach_folds(nms) end;   -- a record with no full name: the same names, at the same address
-    insert into public.outreach_stops (names, folds, name_words, address, addr_key, contact_id, why, asked_on, created_by)
-    values (left(coalesce(nullif(array_to_string(nms, ' and '), ''), s.names), 500), f, public.outreach_words('', f), case when cardinality(nms) = 0 then s.address else '' end, case when cardinality(nms) = 0 then s.addr_key end, who,
-      left('The same person as ' || s.names || ', who asked not to be contacted', 1000), s.asked_on, public.outreach_by()) returning id into sid;
-    bs := bs || public.outreach_stop_apply(sid, null);
+    bs := bs || public.outreach_name_put(who, nms, s);
   end loop;
   perform public.outreach_settle(bs);
 end $$;
@@ -1124,7 +1237,7 @@ begin
     if exists (select 1 from public.report_signups x where x.contact_id = p_id) then o := o || 'Signed up on the sales report'::text; w := w + 1; end if;
     select count(*) into n from public.area_reports x where x.contact_id = p_id; if n > 0 then o := o || public.double_n(n, 'area report', 'area reports'); w := w + n; end if;
     select count(*) into n from public.outreach_rows x where x.contact_id = p_id; if n > 0 then o := o || public.double_n(n, 'letter or flyer', 'letters and flyers'); w := w + n; end if;   -- 103
-    select public.contact_day(max(x.asked_on)) into s from public.outreach_stops x where x.contact_id = p_id and x.lifted_at is null; if s is not null then o := o || ('Asked not to be contacted, ' || s); w := w + 1; end if;   -- 103
+    select public.contact_day(max(x.asked_on)) into s from public.outreach_stops x where x.contact_id = p_id and x.lifted_at is null and x.kind = 'asked' and public.outreach_theirs(x.folds, array[p_id]); if s is not null then o := o || ('Asked not to be contacted, ' || s); w := w + 1; end if;   -- 103
     if c.marketing_consent = 'opted_out' then o := o || 'No emails from you'::text; end if;
     if c.status = 'do_not_contact' then o := o || 'Do not contact'::text; elsif c.status = 'deceased' then o := o || 'Has died'::text; end if;
     f := public.person_formal(p_id); if f <> '' then o := o || (upper(left(f, 1)) || substr(f, 2)); w := w + 5; end if;
@@ -1184,8 +1297,8 @@ begin
     select count(*) into n from public.crm_relationships y where (y.from_contact_id = p_go and y.to_contact_id <> p_keep) or (y.to_contact_id = p_go and y.from_contact_id <> p_keep); if n > 0 then m := m || public.double_n(n, 'person around them', 'people around them'); end if;
     select count(*) into n from public.area_reports y where y.contact_id = p_go; if n > 0 then m := m || public.double_n(n, 'area report', 'area reports'); end if;
     select count(*) into n from public.outreach_rows y where y.contact_id = p_go; if n > 0 then m := m || public.double_n(n, 'letter or flyer', 'letters and flyers'); end if;   -- 103
-    select count(*) into n from public.outreach_stops y where y.contact_id = p_go and y.lifted_at is null; if n > 0 then m := m || public.double_n(n, 'request not to be contacted', 'requests not to be contacted'); end if;   -- 103
-    if exists (select 1 from public.outreach_stops y where y.contact_id in (p_go, p_keep) and y.lifted_at is null) then s := s || 'They asked not to be contacted, so letters and flyers stay held back, under either name.'::text; end if;   -- 103
+    select count(*) into n from public.outreach_stops y where y.contact_id = p_go and y.lifted_at is null and y.kind = 'asked'; if n > 0 then m := m || public.double_n(n, 'request not to be contacted', 'requests not to be contacted'); end if;   -- 103
+    if public.outreach_join_words(p_go, p_keep) <> '' then s := s || public.outreach_join_words(p_go, p_keep); end if;   -- 103
     if exists (select 1 from public.report_signups y where y.contact_id = p_go) then m := m || 'the sales report sign-up'::text; end if;
     if public.person_join_words(p_go, p_keep) <> '' then s := s || ('Where the two differ, ' || kn || ' keeps what is there and the other goes in the notes: ' || public.person_join_words(p_go, p_keep) || '.'); end if;
     if gc.marketing_consent = 'opted_out' or kc.marketing_consent = 'opted_out' or (kc.marketing_consent = 'opted_in' and (gc.status = 'do_not_contact' or exists (select 1 from public.crm_contact_methods y where y.contact_id = p_go and y.kind = 'email' and y.opted_out_at is not null))) or (gc.status = 'do_not_contact' and kc.status = 'deceased') then s := s || 'One of them said no to emails from you, so that stays a no.'::text; end if;
@@ -1556,9 +1669,9 @@ end $$;
       and (select count(*) = 1 and bool_and(y1.cmd = 'SELECT' and y1.qual ~ 'is_agent') from pg_policies y1 where y1.schemaname = 'public' and y1.tablename = c.relname)) and count(*) = 4
     into ok from pg_class c where c.relnamespace = 'public'::regnamespace and c.relname = any (tabs);
   out := out || 'the four tables have row security, one read policy for Tim, and nobody writes to them directly: ' || ok || '; ';
-  select count(*) = 10 and bool_and(p.prosecdef and p.proconfig = array['search_path=public'] and has_function_privilege('authenticated', p.oid, 'execute') and not has_function_privilege('anon', p.oid, 'execute')
+  select count(*) = 11 and bool_and(p.prosecdef and p.proconfig = array['search_path=public'] and has_function_privilege('authenticated', p.oid, 'execute') and not has_function_privilege('anon', p.oid, 'execute')
       and p.prosrc ~ '^[^;]*(;[^;]*)*?begin\s+if not public\.is_agent\(\) then raise') into ok from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname ~ '^agent_outreach';
-  out := out || 'Tim''s ten functions: security definer, is_agent checked first, closed to anon: ' || ok || '; ';
+  out := out || 'Tim''s eleven functions: security definer, is_agent checked first, closed to anon: ' || ok || '; ';
   select bool_and(not has_function_privilege('anon', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute') and not has_function_privilege('service_role', p.oid, 'execute') and p.proconfig = array['search_path=public']) into ok
     from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname ~ '^outreach_';
   out := out || 'the helpers are nobody''s to call: ' || ok || '; ';
@@ -1574,7 +1687,8 @@ end $$;
     begin perform public.agent_outreach_next(gen_random_uuid(), '{}'); exception when others then if sqlerrm = 'Agent only' then n := n + 1; end if; end;
     begin perform public.agent_outreach_stop('{}'); exception when others then if sqlerrm = 'Agent only' then n := n + 1; end if; end;
     begin perform public.agent_outreach_results(); exception when others then if sqlerrm = 'Agent only' then n := n + 1; end if; end;
-    out := out || case when e = '' then 'nobody signed in' else 'someone who isn''t Tim' end || ' is refused by all ten: ' || (n = 10) || '; ';
+    begin perform public.agent_outreach_sweep(); exception when others then if sqlerrm = 'Agent only' then n := n + 1; end if; end;
+    out := out || case when e = '' then 'nobody signed in' else 'someone who isn''t Tim' end || ' is refused by all eleven: ' || (n = 11) || '; ';
   end loop;
   perform set_config('request.jwt.claims', agent, true);
   j := public.agent_outreach();
@@ -1999,14 +2113,14 @@ end $$;
   out := out || 'not on a tenant''s record because a lead is with them, nor on the first owner''s when nobody said who rang: ' || (bad = '') || case when bad <> '' then ' [' || replace(bad, ';', ',') || ']' else '' end || '; ';
   -- ── two records that are one person (the check for doubles, "Same person"), and two goals: the letters and every "do not contact" go along ──
   declare
-    a uuid; b uuid; keep uuid; go uuid; sa uuid; sb uuid; la uuid; lb uuid; lk uuid; lk2 uuid; g1 uuid; g2 uuid; ra uuid; i int := 0; s text; src text; side text; ev text; evs uuid[]; pl jsonb; bads text := ''; both text := ''; sames text := ''; stays text := ''; goals text := ''; lifts text := '';
+    a uuid; b uuid; keep uuid; go uuid; sa uuid; sb uuid; la uuid; lb uuid; lk uuid; lk2 uuid; g1 uuid; g2 uuid; ra uuid; i int := 0; s text; src text; side text; ev text; evs uuid[]; pl jsonb; bads text := ''; both text := ''; sames text := ''; stays text := ''; goals text := ''; lifts text := ''; pairs text := ''; offs text := ''; joints text := ''; marks text := '';
   begin
     -- a batch with one letter to each name: what became of each, in order
     create function pg_temp.rbj_send(p_key text, p_names text[]) returns text language plpgsql as $f$
     declare v jsonb; begin
       v := public.agent_outreach_file(jsonb_build_object('format', 'mre.outreach/1', 'batch', 'rbj-' || p_key, 'name', 'Rb join', 'kind', 'letter', 'suburb', 'Rbvale', 'rows', (select jsonb_agg(jsonb_build_object('address', x.o || ' Rbj' || p_key || ' Street', 'names', x.t) order by x.o) from unnest(p_names) with ordinality x(t, o))));
       return (select string_agg(r.send || case when r.why <> '' then ' ' || r.why else '' end, ', ' order by r.walk) from public.outreach_rows r where r.batch_id = (v->>'batch_id')::uuid); end $f$;
-    -- someone in People with a number and, when p_letter, a letter they answered; p_stop: they then asked not to be contacted, on that letter
+    -- someone in People with a number and, when p_letter, a letter they answered; p_stop: they then asked not to be contacted, on that letter or by itself
     create function pg_temp.rbj_person(p_name text, p_phone text, p_key text, p_letter boolean, p_stop boolean) returns uuid language plpgsql as $f$
     declare c uuid; r uuid; begin
       insert into public.crm_contacts (kind, display_name, first_name, lead_source, relationship) values ('person', p_name, split_part(p_name, ' ', 1), 'other', 'contact') returning id into c;
@@ -2015,6 +2129,7 @@ end $$;
         perform pg_temp.rbj_send(p_key, array[p_name]); select x.id into r from public.outreach_rows x join public.outreach_batches y on y.id = x.batch_id where y.batch_key = 'rbj-' || p_key;
         perform public.agent_outreach_reply(jsonb_build_object('row', r, 'how', 'called', 'said', 'offer', 'client_key', 'rbjreply-' || p_key)); perform public.agent_outreach_next(r, jsonb_build_object('do', 'contact', 'contact_id', c));
         if p_stop then perform public.agent_outreach_reply(jsonb_build_object('row', r, 'how', 'called', 'said', 'stop', 'client_key', 'rbjstopit-' || p_key)); end if;
+      elsif p_stop then perform public.agent_outreach_stop(jsonb_build_object('names', p_name, 'contact_id', c));
       end if;
       return c; end $f$;
 
@@ -2048,7 +2163,7 @@ end $$;
     -- "Same person", every kind of question, the newer one asking and the one kept asking
     foreach src in array array['property_people', 'agreement_people', 'prelisting', 'offer_signer', 'lawyer_link', 'ql_listing', 'ql_seller_lead', 'lead', 'lead_person', 'named_share'] loop
       foreach side in array array['newer', 'kept'] loop
-        i := i + 1; s := translate(i::text, '0123456789', 'jabcdefghi'); if not many and (i / 2) % 2 = 0 and side = 'newer' or not many and (i / 2) % 2 = 1 and side = 'kept' then continue; end if;
+        i := i + 1; s := translate(i::text, '0123456789', 'jabcdefghi'); if not many and src in ('agreement_people', 'ql_seller_lead', 'lead_person') then continue; end if; if not many and (i / 2) % 2 = 0 and side = 'newer' or not many and (i / 2) % 2 = 1 and side = 'kept' then continue; end if;
         a := pg_temp.rbj_person('Rbjo' || s || ' Rbstop' || s, '021 000 96' || (10 + i), 'askd' || s, true, true); b := pg_temp.rbj_person('Rbjo' || s || ' Rbwed' || s, '021 000 97' || (10 + i), 'wedd' || s, true, false);
         if side = 'newer' then keep := b; go := a; else keep := a; go := b; end if;
         insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (go, src, gen_random_uuid(), 'new', 'Same number as Rb', keep) returning id into lk;
@@ -2058,7 +2173,7 @@ end $$;
           or (select count(*) from public.outreach_stops where contact_id = keep and lifted_at is null) <> 2 or public.outreach_person_now(go) <> keep then sames := sames || src || ', ' || side || ': ' || st || ' '; end if;
       end loop;
     end loop;
-    out := out || '"Same person", all ten kinds of question, whichever of them asked: the same: ' || (sames = '') || case when sames <> '' then ' [' || replace(sames, ';', ',') || ']' else '' end || '; ';
+    out := out || '"Same person", ' || case when many then 'all ten' else 'seven of the ten' end || ' kinds of question, whichever of them asked: the same: ' || (sames = '') || case when sames <> '' then ' [' || replace(sames, ';', ',') || ']' else '' end || '; ';
     -- a stop saved for the record that has gone (his page was open) goes on the one kept
     j := public.agent_outreach_stop(jsonb_build_object('names', 'Rblate Rbwed' || s, 'contact_id', go)); out := out || 'one put on for a record already joined goes on the one kept: ' || ((j->>'contact_id')::uuid = keep) || '; ';
 
@@ -2079,6 +2194,83 @@ end $$;
     i := i + 1; s := translate(i::text, '0123456789', 'jabcdefghi'); a := pg_temp.rbj_person('Rbjo' || s || ' Rbstop' || s, '021 000 9601', 'askd' || s, true, false); b := pg_temp.rbj_person('Rbjo' || s || ' Rbwed' || s, '021 000 9601', 'wedd' || s, true, false);
     j := public.agent_double_get('person', a, b); perform public.agent_person_double_join(a, b, j->>'seen');
     out := out || 'nobody asked: the letters go, and nobody is held back: ' || ((select count(*) = 2 from public.outreach_rows where contact_id = a) and not exists (select 1 from public.outreach_stops where contact_id in (a, b)) and pg_temp.rbj_send('late' || s, array['Rbjo' || s || ' Rbstop' || s, 'Rbjo' || s || ' Rbwed' || s]) = 'send, send') || '; ';
+
+    -- whose "do not contact" it is. A couple's letter with the first owner's record on it; only the second one asked: it isn't the first one's, and a join
+    -- puts nothing on for the first. An older one that names somebody else moves with the record and makes no more either.
+    foreach side in array array['reply', 'button'] loop if not many and side = 'button' then continue; end if;   -- (every one of them on the stand-in)
+      i := i + 1; s := translate(i::text, '0123456789', 'jabcdefghi'); a := pg_temp.rbj_person('Rbann' || s || ' Rbpair' || s, '021 000 98' || i, 'solo' || s, false, false); b := pg_temp.rbj_person('Rbann' || s || ' Rbwed' || s, '021 000 98' || i, 'solo' || s, false, false);
+      perform pg_temp.rbj_send('pair' || s, array['Rbann' || s || ' Rbpair' || s || ' and Rbbob' || s || ' Rbpair' || s]); select r.id into ra from public.outreach_rows r join public.outreach_batches y on y.id = r.batch_id where y.batch_key = 'rbj-pair' || s;
+      update public.outreach_rows set contact_id = a where id = ra;
+      if side = 'reply' then perform public.agent_outreach_reply(jsonb_build_object('row', ra, 'how', 'called', 'said', 'stop', 'who', jsonb_build_array('Rbbob' || s || ' Rbpair' || s), 'client_key', 'rbjpair-2' || s)); select id into sa from public.outreach_stops where row_id = ra;
+        if (select contact_id from public.outreach_stops where id = sa) is not null then pairs := pairs || 'the second one''s is on the first one''s record '; end if;
+        update public.outreach_stops set contact_id = a where id = sa;   -- as an older one was saved
+      else update public.outreach_rows set aside = jsonb_build_object('Rbann' || s || ' Rbpair' || s, 'agent') where id = ra; j := public.agent_outreach_stop(jsonb_build_object('row', ra)); sa := (j->>'id')::uuid;
+        if j->>'names' <> 'Rbbob' || s || ' Rbpair' || s or j->>'contact_id' is not null then pairs := pairs || 'the button: ' || j::text || ' '; end if;
+      end if;
+      j := public.agent_double_get('person', b, a);
+      if j::text ~ 'They asked not to be contacted|Asked not to be contacted' then pairs := pairs || side || ', shown: ' || j::text || ' '; end if;
+      perform public.agent_person_double_join(b, a, j->>'seen');
+      if exists (select 1 from public.outreach_stops where id <> sa and contact_id in (a, b)) or (side = 'reply' and not exists (select 1 from public.outreach_stops where id = sa and contact_id = b and lifted_at is null))
+        or pg_temp.rbj_send('paired' || s, array['Rbann' || s || ' Rbpair' || s, 'Rbann' || s || ' Rbwed' || s, 'Rbbob' || s || ' Rbpair' || s]) <> 'send, send, left_out stop' then pairs := pairs || side || ', after the join '; end if;
+    end loop;
+    out := out || 'only one of a couple asked: the other''s record says nothing, and a join holds nobody back who never asked: ' || (pairs = '') || case when pairs <> '' then ' [' || replace(pairs, ';', ',') || ']' else '' end || '; ';
+
+    -- a name whose own "do not contact" Tim lifted stays lifted through a join, unless a newer one names it
+    foreach side in array array['lifted', 'lifted, then asked again', 'lifted, both pages stay'] loop if not many and side = 'lifted, then asked again' then continue; end if;   -- (every one of them on the stand-in)
+      i := i + 1; s := translate(i::text, '0123456789', 'jabcdefghi'); a := pg_temp.rbj_person('Rbjo' || s || ' Rbstop' || s, '021 000 98' || i, 'askd' || s, false, true); b := pg_temp.rbj_person('Rbjo' || s || ' Rbwed' || s, '021 000 98' || i, 'wedd' || s, false, true);
+      select id into sb from public.outreach_stops where contact_id = b and lifted_at is null; perform public.agent_outreach_stop(jsonb_build_object('stop', sb, 'lift', true)); update public.outreach_stops set created_at = created_at - interval '1 minute' where id = sb;
+      if side = 'lifted, then asked again' then perform public.agent_outreach_stop(jsonb_build_object('names', 'Rbjo' || s || ' Rbwed' || s, 'contact_id', b)); end if;
+      if side = 'lifted, both pages stay' then
+        insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (b, 'offer_signer', gen_random_uuid(), 'new', 'Same number as Rb', a) returning id into lk; insert into public.person_links (contact_id, source, source_id, matched_by) values (b, 'lawyer_link', gen_random_uuid(), 'new');
+        perform public.agent_person_link_resolve(lk, true); if (select archived_at from public.crm_contacts where id = b) is not null then offs := offs || side || ': it went '; end if;
+      else j := public.agent_double_get('person', a, b);
+        if (j::text ~ ('but not for Rbjo' || s || ' Rbwed' || s || ', as you lifted that one')) <> (side = 'lifted') then offs := offs || side || ', shown: ' || j::text || ' '; end if;
+        perform public.agent_person_double_join(a, b, j->>'seen'); end if;
+      st := pg_temp.rbj_send('late' || s, array['Rbjo' || s || ' Rbstop' || s, 'Rbjo' || s || ' Rbwed' || s]);
+      if st <> (case side when 'lifted, then asked again' then 'left_out stop, left_out stop' else 'left_out stop, send' end) then offs := offs || side || ': ' || st || ' '; end if;
+    end loop;
+    out := out || 'what Tim lifted isn''t brought back by a join, unless they asked again: ' || (offs = '') || case when offs <> '' then ' [' || replace(offs, ';', ',') || ']' else '' end || '; ';
+
+    -- a "do not contact" put on somebody's record later holds for the names of records joined into theirs; taken off again, those go too
+    i := i + 1; s := translate(i::text, '0123456789', 'jabcdefghi'); a := pg_temp.rbj_person('Rbjo' || s || ' Rbstop' || s, '021 000 98' || i, 'askd' || s, false, false); b := pg_temp.rbj_person('Rbjo' || s || ' Rbwed' || s, '021 000 98' || i, 'wedd' || s, false, false);
+    j := public.agent_double_get('person', a, b); perform public.agent_person_double_join(a, b, j->>'seen'); perform pg_temp.rbj_send('early' || s, array['Rbjo' || s || ' Rbstop' || s, 'Rbjo' || s || ' Rbwed' || s, 'Rbother' || s || ' Rbwed' || s]);
+    sa := (public.agent_outreach_stop(jsonb_build_object('names', 'Rbjo' || s || ' Rbstop' || s))->>'id')::uuid; st := (select string_agg(r.send, ', ' order by r.walk) from public.outreach_rows r join public.outreach_batches y on y.id = r.batch_id where y.batch_key = 'rbj-early' || s);
+    perform public.agent_outreach_stop(jsonb_build_object('stop', sa, 'contact_id', a)); st := st || ' | ' || (select string_agg(r.send, ', ' order by r.walk) from public.outreach_rows r join public.outreach_batches y on y.id = r.batch_id where y.batch_key = 'rbj-early' || s);
+    perform public.agent_outreach_stop(jsonb_build_object('stop', sa, 'contact_id', a)); n := (select count(*) from public.outreach_stops where contact_id = a);
+    perform public.agent_outreach_stop(jsonb_build_object('stop', sa, 'contact_id', '')); st := st || ' | ' || (select string_agg(r.send, ', ' order by r.walk) from public.outreach_rows r join public.outreach_batches y on y.id = r.batch_id where y.batch_key = 'rbj-early' || s);
+    perform public.agent_outreach_stop(jsonb_build_object('stop', sa, 'contact_id', a)); st := st || ' | ' || (select string_agg(r.send, ', ' order by r.walk) from public.outreach_rows r join public.outreach_batches y on y.id = r.batch_id where y.batch_key = 'rbj-early' || s);
+    out := out || 'one put on a joined person''s record afterwards holds for both names, once, and off again with the link: ' || (n = 2 and st = 'left_out, send, send | left_out, left_out, send | left_out, send, send | left_out, left_out, send') || case when n = 2 and st = 'left_out, send, send | left_out, left_out, send | left_out, send, send | left_out, left_out, send' then '' else ' [' || n || ': ' || st || ']' end || '; ';
+
+    -- a record under two people's names joined to one of them: the other isn't held back; and linked to it, only the one who asked is
+    foreach side in array array['the joint one goes', 'the joint one stays', 'the other of the two asked'] loop if not many and side = 'the joint one goes' then continue; end if;   -- (every one of them on the stand-in)
+      i := i + 1; s := translate(i::text, '0123456789', 'jabcdefghi'); a := pg_temp.rbj_person('Rbann' || s || ' Rbstop' || s, '021 000 98' || i, 'askd' || s, false, side <> 'the other of the two asked'); b := pg_temp.rbj_person('Rbann' || s || ' and Rbbob' || s || ' Rbwed' || s, '021 000 98' || i, 'none' || s, false, false);
+      if side = 'the other of the two asked' then sa := (public.agent_outreach_stop(jsonb_build_object('names', 'Rbbob' || s || ' Rbwed' || s))->>'id')::uuid; perform public.agent_outreach_stop(jsonb_build_object('stop', sa, 'contact_id', b));
+        if (select count(*) from public.outreach_stops where contact_id = b) <> 1 then joints := joints || 'linked to the joint one, it made more '; end if; end if;
+      if side = 'the joint one goes' then keep := a; go := b; else keep := b; go := a; end if;
+      j := public.agent_double_get('person', keep, go); perform public.agent_person_double_join(keep, go, j->>'seen'); st := pg_temp.rbj_send('late' || s, array['Rbann' || s || ' Rbstop' || s, 'Rbann' || s || ' Rbwed' || s, 'Rbbob' || s || ' Rbwed' || s]);
+      if st <> (case side when 'the other of the two asked' then 'send, send, left_out stop' else 'left_out stop, left_out stop, send' end) then joints := joints || side || ': ' || st || ' '; end if;
+    end loop;
+    out := out || 'a record under two names joined to one of them never holds back the other: ' || (joints = '') || case when joints <> '' then ' [' || replace(joints, ';', ',') || ']' else '' end || '; ';
+
+    -- marked in People: "do not contact" holds letters back, having died only asks him; once each, and a lift stands
+    i := i + 1; s := translate(i::text, '0123456789', 'jabcdefghi'); a := pg_temp.rbj_person('Rbmark' || s || ' Rbdnc' || s, '021 000 9890', 'mark' || s, false, false); b := pg_temp.rbj_person('Rblate' || s || ' Rbgone' || s, '021 000 9891', 'gone' || s, false, false);
+    st := pg_temp.rbj_send('before' || s, array['Rbmark' || s || ' Rbdnc' || s, 'R Rbdnc' || s, 'Rblate' || s || ' Rbgone' || s, 'Rbfree' || s || ' Rbgone' || s]); marks := '';
+    update public.crm_contacts set status = 'do_not_contact' where id = a; update public.crm_contacts set status = 'deceased', archived_at = now() where id = b;
+    j := public.agent_outreach_sweep(); st := st || ' | ' || (select string_agg(r.send || case when r.why <> '' then ' ' || r.why else '' end, ', ' order by r.walk) from public.outreach_rows r join public.outreach_batches y on y.id = r.batch_id where y.batch_key = 'rbj-before' || s);
+    st := st || ' | ' || pg_temp.rbj_send('after' || s, array['Rbmark' || s || ' Rbdnc' || s, 'R Rbdnc' || s, 'Rblate' || s || ' Rbgone' || s, 'Rbfree' || s || ' Rbgone' || s]);
+    if j->>'added' <> '2' or st <> 'send, send, send, send | left_out stop, check maybe, check died, send | left_out stop, check maybe, check died, send' then marks := marks || j::text || ': ' || st || ' '; end if;
+    select id into sa from public.outreach_stops where contact_id = a and kind = 'status' and address = '' and addr_key is null and why = 'Marked do not contact in People'; select id into sb from public.outreach_stops where contact_id = b and kind = 'died';
+    if sa is null or sb is null or public.agent_outreach_sweep()->>'added' <> '0' then marks := marks || 'not once each '; end if;
+    select r.id into ra from public.outreach_rows r join public.outreach_batches y on y.id = r.batch_id where y.batch_key = 'rbj-after' || s and r.walk = 3; j := public.agent_outreach_row(ra);
+    if j->'stops' <> '[]' or not j->'flags' @> jsonb_build_array(jsonb_build_object('code', 'died', 'who', jsonb_build_array('Rblate' || s || ' Rbgone' || s))) or public.double_side('person', b)::text ~* 'asked not' or public.double_side('person', a)::text ~* 'asked not' then marks := marks || 'one who has died reads as a request: ' || j::text || ' '; end if;
+    if public.agent_outreach_decide(ra, '{"do":"send"}')->>'send' <> 'send' or public.agent_outreach_decide(ra, '{"do":"leave_out"}')->>'send' <> 'left_out' or public.agent_outreach_decide(ra, '{"do":"different"}')->>'send' <> 'send' then marks := marks || 'he can''t say what to do with it '; end if;
+    if (select x1->>'to_check' from jsonb_array_elements(public.agent_outreach()->'batches') x1 where x1->>'id' = (select batch_id::text from public.outreach_rows where id = ra)) is distinct from '1' then marks := marks || 'the count to check '; end if;
+    -- lifted, and swept again: still lifted. A filing finds one marked since by itself, and holds back the letters filed before too
+    perform public.agent_outreach_stop(jsonb_build_object('stop', sa, 'lift', true)); perform public.outreach_status_sweep();
+    x := pg_temp.rbj_person('Rbnew' || s || ' Rbdnc' || s || 'x', '021 000 9892', 'new' || s, false, false); perform pg_temp.rbj_send('filed' || s, array['Rbnew' || s || ' Rbdnc' || s || 'x']); update public.crm_contacts set status = 'do_not_contact' where id = x;
+    st := pg_temp.rbj_send('lifted' || s, array['Rbmark' || s || ' Rbdnc' || s, 'Rbnew' || s || ' Rbdnc' || s || 'x']); st := st || ' | ' || (select r.send from public.outreach_rows r join public.outreach_batches y on y.id = r.batch_id where y.batch_key = 'rbj-filed' || s);
+    if st <> 'send, left_out stop | left_out' or (select lifted_at from public.outreach_stops where id = sa) is null then marks := marks || 'after a lift: ' || st || ' '; end if;
+    out := out || 'marked in People: "do not contact" holds letters back, one who has died is only to check and never a request, once each, and what he lifts stays lifted: ' || (marks = '') || case when marks <> '' then ' [' || replace(marks, ';', ',') || ']' else '' end || '; ';
 
     -- two goals, one made from a letter, each way round
     foreach side in array array['keep the letter''s', 'keep the other'] loop
