@@ -9,10 +9,12 @@
 //   question  a chain: C's question names B, B's names A, C said no. "Same person" on B while something holds C's question and then wants B:
 //           no deadlock, the join waits its turn. Held longer than the tries: "Busy, try again" with nothing moved, and the next tap lands.
 //   chain   the two real taps at once, from files and from leads, each one first: both land, and the no is on A whichever way round.
-//   mutual  each record's question names the other, both on one goal, both tapped at once: one is answered, and one record is kept.
-//   pair    the same on two goals, at the very same moment: one lands, the other says Busy (or that it is answered); never a deadlock.
-// Controls, with the takes left out of a copy: "tap" and "question" deadlock, and "late" loses the no. With the two updates of the
-// questions left out: "chain" loses the no, and "mutual" archives both records. With the take of both records left out, "pair" deadlocks.
+//   mutual  each record's question names the other, both on one goal, both tapped at once, also crossing: one is answered, and one record is kept.
+//   pair    the same on two goals, at the very same moment: one lands, the other says it is answered; never a deadlock. And while a
+//           save that already points at the kept person goes on to change them: both land.
+// Controls, with the takes left out of a copy: "tap" and "question" deadlock, and "late" loses the no. With the three updates of the
+// questions left out: "chain" loses the no, and "mutual" archives both records. Without the one-at-a-time line, "pair" and the
+// crossing "mutual" deadlock. With both people taken early by contact_take, the save deadlocks.
 // Makes a scratch database from the stand-in (SR_TEMPLATE, default spno078: tests/text-signup-race.js's chain, with 078 applied), applies
 // 083, then invented rows (Rnrace names, rnrace...@example.test). Nothing is sent.
 // Run: TZ=Pacific/Auckland node onboarding/tests/same-person-no-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js).
@@ -49,9 +51,9 @@ const join = (fn, link) => `${AGENT} select coalesce(public.${fn}('${link}', tru
     await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rn_notake_ctl', [[src.slice(i0, i1 + 1).join('\n') + '\n', '']]);
     const ups = src.filter(x => /^\s*update public\.person_links set .*where doubt_contact_id = l\.contact_id.*-- 083/.test(x)); if (ups.length !== 3) throw new Error('the three updates of the questions were not found');
     await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rn_noname_ctl', ups.map(x => [x + '\n', '']));
-    const pause = ['    insert into public.crm_contact_methods', "    perform pg_sleep(0.3);\n    insert into public.crm_contact_methods"], both = src.filter(x => /perform 1 from public\.crm_contacts where id in \(l\.contact_id, target\).*-- 083/.test(x)); if (both.length !== 1) throw new Error('the take of both records was not found');
-    await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rn_pair', [pause]); await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rn_pair_ctl', [pause, [both[0] + '\n', '']]);
-    await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rn_soft_ctl', [['perform 1 from public.crm_contacts where id in (l.contact_id, target) order by id for update;', 'perform public.contact_take(least(l.contact_id, target), false); perform public.contact_take(greatest(l.contact_id, target), false);']]);
+    const pause = ['    insert into public.crm_contact_methods', "    perform pg_sleep(0.3);\n    insert into public.crm_contact_methods"]; const gate = src.filter(x => /pg_advisory_xact_lock.*-- 083/.test(x)); if (gate.length !== 1) throw new Error('the line that runs joins one at a time was not found');
+    await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rn_pair', [pause]); await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rn_pair_ctl', [pause, [gate[0] + '\n', '']]);
+    await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rn_soft_ctl', [["There is no other person to join this to'; end if;", "There is no other person to join this to'; end if; perform public.contact_take(least(l.contact_id, target), false); perform public.contact_take(greatest(l.contact_id, target), false);"]]);
     const person = (name, consent) => q1(`insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', '${name}', 'other', '${consent}') returning id`);
     const ask = (b, a) => q1(`insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values ('${b}', 'offer_signer', gen_random_uuid(), 'new', 'Same name', '${a}') returning id`);
 
@@ -116,13 +118,15 @@ const join = (fn, link) => `${AGENT} select coalesce(public.${fn}('${link}', tru
       ok(!dl(rs) && !rs[0].c && !rs[1].c && last(rs[1]) === 'true' && rec.after === (bFirst ? 'opted_out|unknown|true|true|a,a' : 'opted_out|opted_out|false|true|a,b'), 'chain: ' + JSON.stringify(rec)); out.cases.push(rec);
     }
     // each asks about the other, both on one goal
-    for (const fn of ['agent_person_link_resolve', 'rn_noname_ctl']) {
+    for (const fn of ['agent_person_link_resolve', 'rn_noname_ctl', 'rn_pair', 'rn_pair_ctl']) {   // the pair copies pause, so the two taps cross, the kept one's own question first
       const l = JSON.parse(last(await psql(`${AGENT} select public.agent_lead_create('{"kind":"seller","place":"Rnvale","name":"Rnraa Mutual${++k}"}');`))), a = l.person.contact_id;
       await q1(`insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source) values ('${a}', 'email', 'rnracem${k}@example.test', true, 'tim')`);
       const b = JSON.parse(last(await psql(`${AGENT} select public.agent_lead_people_add('${l.id}', '{"name":"Rnrbb Mutualb${k}","part":"co_owner","email":"rnracem${k}@example.test"}');`))).contact_id;
       const l1 = await q1(`select id from public.person_links where source = 'lead_person' and contact_id = '${b}' and doubt_contact_id = '${a}'`), l2 = await q1(`update public.person_links set doubt = 'Same name', doubt_contact_id = '${b}' where source = 'lead' and source_id = '${l.id}' returning id`);
-      const rs = await race(`begin; ${join(fn, l1)} select pg_sleep(0.8); commit; select 'landed';`, join(fn, l2)), rec = { case: 'mutual', fn, one: res(rs[0]), two: res(rs[1]), archived: await q1(`select (select archived_at is not null from public.crm_contacts where id = '${a}') || '|' || (select archived_at is not null from public.crm_contacts where id = '${b}')`) };
+      const cross = /^rn_pair/.test(fn), rs = cross ? await race(join(fn, l2), join(fn, l1), 20) : await race(`begin; ${join(fn, l1)} select pg_sleep(0.8); commit; select 'landed';`, join(fn, l2)), rec = { case: 'mutual', fn, one: res(rs[0]), two: res(rs[1]), archived: await q1(`select (select archived_at is not null from public.crm_contacts where id = '${a}') || '|' || (select archived_at is not null from public.crm_contacts where id = '${b}')`) };
       if (fn === 'rn_noname_ctl') { ok(rec.archived === 'true|true', 'control mutual: both archived: ' + JSON.stringify(rec)); out.controls.push(rec); continue; }
+      if (fn === 'rn_pair_ctl') { ok(dl(rs), 'control mutual, crossed: the deadlock is seen: ' + JSON.stringify(rec)); out.controls.push(rec); continue; }
+      if (cross) { ok(!dl(rs) && rs.filter(x => !x.c).length === 1 && rs.some(x => /Nothing to check here|Not found/.test(x.e)) && /^(true\|false|false\|true)$/.test(rec.archived), 'mutual, crossed: ' + JSON.stringify(rec)); out.cases.push(rec); continue; }
       ok(!dl(rs) && !rs[0].c && /Nothing to check here/.test(rs[1].e) && rec.archived === 'false|true', 'mutual: ' + JSON.stringify(rec)); out.cases.push(rec);
     }
     // the same on two goals, at the very same moment (a pause in both, so they always cross)

@@ -1871,11 +1871,13 @@ saying Yes. No table, trigger or policy changes, and nothing stored changes when
   record itself had about it is the same pair, so it is marked answered as the function marks an answer (`matched_by` tim); but a "This name looks like more than one person" question stays open, naming nobody. When the newer
   record stays (something else names it, or it has an AML file), its questions are left alone. `person_links` has one unique rule, on
   (`source`, `source_id`), and no trigger, so a new name in `doubt_contact_id` breaks nothing, an archived kept record included.
-- Locks: the questions naming the newer record, then both records by `contact_take` (072), without waiting: 8 tries each, then "Busy, try again"
+- Locks: joins run one at a time (`pg_advisory_xact_lock(hashtext('person-same'))`, taken before anything is read), because two taps at once could
+  deadlock in `lead_person_join` before 083. Then the questions naming the newer record, then both records by `contact_take` (072), without waiting: 8 tries each, then "Busy, try again"
   and nothing kept. The records are taken before the newer one's answer is read, so a No being saved at that moment is waited for. The questions
-  come after everything in the function that can wait, so holding them can't make a deadlock. Two leads that ask about each other, tapped at
-  once, deadlocked in `lead_person_join` before 083: only for such a pair, both records are taken (`for update`, waited for) before anything else.
-  Left: a question written by a save that starts while a join is running can still name the archived record. And a chain is only followed through
+  come after everything in the function that can wait, so holding them can't make a deadlock.
+  Left: a question written by a save that is still running when a join ends can name the archived record. A file save of both people at the same
+  moment as a join can still deadlock, as before 083. A split question is deleted, as before 083, when both people are added people on one goal
+  (`lead_person_join`). And a chain is only followed through
   a record the join archives: when the middle one stays, a later no reaches that one, not the first. A question keeps its old sentence, which can
   name the archived record by name.
 - Not changed: a yes on a newer record that stays (not archived) is left as it is, though the kept one says no.

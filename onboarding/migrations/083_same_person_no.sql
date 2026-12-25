@@ -13,9 +13,9 @@
 --
 -- The rules: a no always wins over a yes; a yes is never carried. It runs for every question's source, on every "Same person", also when
 -- the newer record is not archived because something else still names it: they are one person, so their no holds on the record he keeps.
--- Locks (as 072): the questions naming the newer record, then both records, are taken without waiting (8 tries each, about 2.4 s, then
--- "Busy, try again", nothing kept). They come after everything in the function that can wait, so holding them can't make a deadlock. Two leads
--- that ask about each other, tapped at once, deadlocked in lead_person_join before 083: for that pair both records are taken first (waited for, as lead_person_join does).
+-- Locks: joins run one at a time (an advisory lock taken before anything is read), so two taps at once can't deadlock with each other: the
+-- second waits, then lands or says there is nothing to check. Then (as 072) the questions naming the newer record, then both records, are taken without waiting (8 tries each, about 2.4 s, then
+-- "Busy, try again", nothing kept). They come after everything in the function that can wait, so holding them can't make a deadlock.
 -- Undo: onboarding/migrations/000_schema_reference.md, section 083.
 
 do $guard$
@@ -73,13 +73,13 @@ declare l public.person_links; target uuid;
   no boolean := false;   -- 083
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
+  if p_same then perform pg_advisory_xact_lock(hashtext('person-same')); end if;   -- 083: one join at a time, before anything is read: two taps at once can't deadlock, and the second sees what the first did
   select * into l from public.person_links where id = p_link for update;
   if l.id is null then raise exception 'Not found'; end if;
   if l.doubt is null then raise exception 'Nothing to check here'; end if;
   if p_same then
     target := l.doubt_contact_id;
     if target is null then raise exception 'There is no other person to join this to'; end if;
-    if l.source in ('lead', 'lead_person') and exists (select 1 from public.person_links x where x.contact_id = target and x.doubt_contact_id = l.contact_id and x.doubt is not null) then perform 1 from public.crm_contacts where id in (l.contact_id, target) order by id for update; end if;   -- 083: each asks about the other: both records first, held as lead_person_join holds them, or two taps at once deadlock there
     update public.person_links set contact_id = target, matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where id = l.id;
     insert into public.crm_contact_methods (contact_id, kind, label, value, value_norm, is_primary, opted_out_at, bounced_at, source, got, found_where, found_on)
       select target, m.kind, m.label, m.value, m.value_norm, false, m.opted_out_at, m.bounced_at, m.source, m.got, m.found_where, m.found_on from public.crm_contact_methods m where m.contact_id = l.contact_id
