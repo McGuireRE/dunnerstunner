@@ -1,5 +1,5 @@
-// 085 Contact chips with no signal: a meeting kept in quick capture's own store and sent once by itself; the page opened from closed; a
-// reply lost after the save; a look-alike address and a refusal waiting for his tap; a capture kept before 085 still sends as a lead; a
+// 101 Contact chips with no signal: a meeting kept in quick capture's own store and sent once by itself; the page opened from closed; a
+// reply lost after the save; a look-alike address and a refusal waiting for his tap; a capture kept before 101 still sends as a lead; a
 // "Busy" or "deadlock detected" answer sent again and never said to wait for signal; the run's count while offline; what a kept
 // meeting had to say, said once when it saves.
 require('./contact-chips-kit.js')('contact-chips-signal', async T => {
@@ -14,7 +14,10 @@ require('./contact-chips-kit.js')('contact-chips-signal', async T => {
     expect(out.kept === 'Kept on this phone: 16 Sample Street, Jo. It sends when the signal is back.' && await text(p, '#mtSaid') === out.kept && /4 saved/.test(await text(p, '#mtRun')) && (await p.inputValue('#mtNo')) === '' && !(await side(p)), '1: kept, said, counted, ready for the next door: ' + out.kept);
     let k = await kept(p); expect(k.length === 1 && k[0].fn === 'agent_met_save' && k[0].state === 'waiting' && k[0].p.client_key === k[0].key && k[0].p.run.name === run.name, '1: kept in quick capture\'s store'); expect(/^1 capture kept on this phone\. It saves when the signal returns\./.test(await text(p, '#mtPage .cap-sum')) && /16 Sample Street, KenmureNeighbour/.test(await text(p, '#mtPage .cap-list')), '1: listed with who they are: ' + await text(p, '#mtPage [data-capbox]'));
     expect(!(await db(p)).crm_contacts.length, '1: nothing reached the database'); await wait(p, 1200); await noSignal(ctx, p, false); await wait(p, 1500);
-    const d = await db(p), m = (d.crm_communications || [])[0]; expect(d.crm_contacts.length === 1 && m && Math.abs(Date.parse(m.occurred_at) - t0) < 1500 && tagsOf(d, d.crm_contacts[0].id).join() === 'Downsizing,Neighbour' && !(await kept(p)).length && !(d.leads || []).length, '1: sent by itself, once, at the time he tapped Save'); expect(await saves(p) === 1, '1: one send'); await ctx.close();
+    const d = await db(p), m = (d.crm_communications || [])[0]; expect(d.crm_contacts.length === 1 && m && Math.abs(Date.parse(m.occurred_at) - t0) < 1500 && tagsOf(d, d.crm_contacts[0].id).join() === 'Downsizing,Neighbour' && !(await kept(p)).length && !(d.leads || []).length, '1: sent by itself, once, at the time he tapped Save'); expect(await saves(p) === 1, '1: one send');
+    out.sent = await text(p, '#capSent'); expect(out.sent === 'Saved: 16 Sample Street, Jo' && await p.getAttribute('#capSent a', 'href').then(h => h.endsWith('people/' + d.crm_contacts[0].id)), '1: said where he is, with the way to the person, never as a lead: ' + out.sent);
+    await noSignal(ctx, p, true); for (const [no, n] of [['17', 'Al'], ['19', 'Bo']]) { await door(p, no, n, 'Just met'); await p.click('#mtNext'); await wait(p, 800); } await noSignal(ctx, p, false); await wait(p, 2500);
+    expect(await text(p, '#capSent') === '3 people you met saved.' && !(await side(p)), '1: several are one line: ' + await text(p, '#capSent')); await ctx.close();
   });
 
   // the page opened from closed with no signal: the run, his own chips and Home from the phone
@@ -44,7 +47,7 @@ require('./contact-chips-kit.js')('contact-chips-signal', async T => {
     await p.fill('#mtAddr', '9 Weak Rd, Kenmure'); await p.click('#mtNext'); await wait(p, 1200); d = await db(p); const m = d.crm_communications.find(x => x.client_key === key); expect(m && m.met.run === 'Weak Rd, Kenmure' && m.met.run_kind === 'door' && !(await kept(p)).length && d.properties.some(x => x.address === '9 Weak Rd, Kenmure'), '4: saved with its own key and its run, and off the phone'); await ctx.close();
   });
 
-  // kept before 085 (no fn): quick capture's own function, as always
+  // kept before 101 (no fn): quick capture's own function, as always
   await part('5', async () => {
     const { ctx, p } = await mk(); await go(p, 'leads', 800); await kept(p); await p.evaluate(a => new Promise(res => { const r = indexedDB.open('mre-capture', 1); r.onsuccess = () => { const tx = r.result.transaction('captures', 'readwrite'); tx.objectStore('captures').put({ key: 'old-capture-0001', by: a, at: new Date().toISOString(), p: { kind: 'seller', address: '30 Sample Street, Kenmure', notes: 'Old one', client_key: 'old-capture-0001' }, place: '30 Sample Street, Kenmure', state: 'waiting', reason: '', match: '', shot: null }); tx.oncomplete = () => res(); }; }), AGENT);
     await go(p, 'leads', 1800); const d = await db(p); expect((d.leads || []).length === 1 && d.leads[0].notes === 'Old one' && !(d.crm_communications || []).length && !(await kept(p)).length, '5: an old kept capture still saves as a lead'); await ctx.close();

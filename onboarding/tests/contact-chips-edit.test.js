@@ -1,4 +1,4 @@
-// 085 "Edit these chips" (storyboard 17 December 2026, screen 7): hide and show again, his own renamed and removed, + Add a chip; the
+// 101 "Edit these chips" (storyboard 17 December 2026, screen 7): hide and show again, his own renamed and removed, + Add a chip; the
 // four "who" chips stay; what is already tapped or saved keeps its words; refusals and no signal said at the button; the keyboard.
 require('./contact-chips-kit.js')('contact-chips-edit', async T => {
   const fs = require('fs'), path = require('path'); const { expect, out, mk, wait, go, db, text, side, chip, chips, on, small, pic, tagsOf, part, noSignal, seed } = T;

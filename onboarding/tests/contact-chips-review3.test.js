@@ -1,5 +1,5 @@
-// 085 Contact chips, what the third review found, on the screen: a home sold since they were met stays sold after "Same person" and when a
-// kept meeting saves late, and he is told; a no to emails comes across when only the record he already had was met, and is said on the lead; a
+// 101 Contact chips, what the third review found, on the screen: a home sold since they were met stays sold after "Same person" and when a
+// kept meeting saves late, and he is told; a no to emails comes across whether or not anyone was met (083), and is said on the lead; a
 // kept capture that keeps finding the record busy stops, and is on Home with "Open it" and "Don't keep"; a link a property file holds has
 // nothing to undo; "Potential seller" stays while they own another home. First names, invented places.
 require('./contact-chips-kit.js')('contact-chips-review3', async T => {
@@ -37,8 +37,8 @@ require('./contact-chips-kit.js')('contact-chips-review3', async T => {
     if (met) expect((await rpc(p, 'agent_met_save', { p: { how: 'Event', who: 'Just met', name: 'Hal', place: 'Kenmure' } })).id, '2: met'); if (met) await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); d.crm_communication_links.forEach(x => { x.contact_id = 'C1'; }); d.person_links.forEach(x => { x.contact_id = 'C1'; x.doubt = null; x.doubt_contact_id = null; }); d.crm_contacts = d.crm_contacts.slice(0, 1); localStorage.setItem('mockdb', JSON.stringify(d)); });
     await go(p, '', 800); const l = await rpc(p, 'agent_lead_create', { p: { kind: 'seller', place: 'Kenmure', name: 'Hal', phone: '021 000 0003' } }); await rpc(p, 'agent_contact_save', { p_contact: l.person.contact_id, p: { consent: { state: 'opted_out', how: 'Told you no' } } });
     await go(p, 'leads/' + l.id, 1100); await p.click('[data-dsame]'); await wait(p, 3400); const s = (await text(p, '#toast')) + ' ' + (await text(p, '#main')), d = await db(p), c = d.crm_contacts.find(x => x.id === 'C1');
-    if (met) { expect(l.person.contact_id !== 'C1' && c.marketing_consent === 'opted_out' && d.crm_contacts.find(x => x.id === l.person.contact_id).archived_at, '2: the no comes across: ' + c.marketing_consent); expect(/They had said no to emails on the newer record, so Emails from you says No now\./.test(s) && !(await side(p)), '2: and he is told: ' + s.slice(0, 300)); }
-    else expect(c.marketing_consent === 'opted_in' && !/said no to emails/.test(s), '2: neither met: as today'); await ctx.close();
+    expect(l.person.contact_id !== 'C1' && c.marketing_consent === 'opted_out' && d.crm_contacts.find(x => x.id === l.person.contact_id).archived_at, '2: the no comes across: ' + c.marketing_consent); expect(/The newer record had a no to emails or was marked do not contact, so Emails from you says No now\./.test(s) && !(await side(p)), '2: and he is told: ' + s.slice(0, 300));   // 083: for everyone, met or not
+    await ctx.close();
   });
 
   // ── 3. the record is busy every time: after ten tries it needs him, on the page and on Home; nothing is lost, and it saves once ──

@@ -1,5 +1,12 @@
 # Chips: editing the chips, then contact chips (technical notes)
 
+**Now (26 Dec 2026): joined onto Pipeline views part 1 (099, commit db29f62a). The migration is 101; 085 below is its old number.** What changed in the join:
+083's `person_carry_no` is the one rule for a no (our `met_carry_no` is gone); 097's `person_join_rest` does what a person has beyond one goal, so
+`lead_person_join` is no longer replaced; the meeting's rows are taken inside 099's `person_join_take` (our `met_join_take` is gone), so two joins at
+once never say Busy because of each other's half; 099's own `agent_person_tag` and tag card are used (the stand-ins are gone); people with no name are
+tiles on People, by where they were met, a number, or how (`met_known`); a meeting that sends itself later says so in one line. Where the notes below
+differ from `000_schema_reference.md`, section 101, that section is right.
+
 Technical notes only. The one plan is Tim's central build plan (CLAUDE.md), In progress, 25 Dec 2026, "Bundle D, chips".
 Thread "Contact chips 25Dec". Branch claude/project-thread-q2kucw, cut from main cb072b7.
 
@@ -26,7 +33,7 @@ but is not a lead. Changed since the storyboard, by his later answers:
   is marked for removal. The mock does the same.
 - Keep edits to Leads, People and the person page to the few lines needed, so the two branches merge.
 
-## Database: `085_contact_chips.sql` (number provisional; additive; NOT applied; live is READ ONLY, no rollback blocks on live)
+## Database: `101_contact_chips.sql` (number provisional; additive; NOT applied; live is READ ONLY, no rollback blocks on live)
 Read each live function body first (`pg_get_functiondef`, read only) before replacing any.
 1. `tap_list_extras.hidden boolean not null default false`: a standard chip he has hidden is a row with hidden true. `agent_tap_extra`
    on: also sets hidden false. New `agent_tap_hide(p_list, p_item, p_on)`. New `agent_tap_rename(p_list, p_from, p_to)`: only a live row
@@ -84,7 +91,7 @@ Browser tests against the mock (the mock's rpc has .then only), a rollback block
 practice block for live. Invented people and streets only. Test set-up: TZ=Pacific/Auckland.
 
 ## As built (25 Dec 2026; not applied, not pushed)
-Files: `migrations/085_contact_chips.sql` (its section in `000_schema_reference.md` has the details), `src/app.js` (search "085"),
+Files: `migrations/101_contact_chips.sql` (its section in `000_schema_reference.md` has the details), `src/app.js` (search "101"),
 `src/property-lists.js`, `src/styles.html`, the mock, and the tests named in the schema reference.
 
 Choices the brief left open:

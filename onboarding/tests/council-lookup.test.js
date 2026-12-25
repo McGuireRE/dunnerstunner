@@ -326,6 +326,11 @@ const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim
     await other('14 Gladstone Road, Dalmore');
     out.orcDownUnavail = (await card()).replace(/\s+/g, ' ');
     expect(once(out.orcDownUnavail) && !/didn't answer just now/.test(out.orcDownUnavail), 'unavailable, regional finder down: the outage said once, with the advice: ' + out.orcDownUnavail);
+    // found the second way first time: the warning says the outage, and "Didn't answer this time" does not say it again
+    await other('1 Wilkinson Street, Liberton');
+    const found1 = (await card()).replace(/\s+/g, ' ');
+    out.dccFoundOnce = { down: (await p.$('.cr-down')) ? await p.textContent('.cr-down') : '', said: (found1.match(/address finder is not answering/g) || []).length };
+    expect(!!(await p.$('[data-cr-dccwarn]')) && out.dccFoundOnce.said === 1 && !/address locator/.test(out.dccFoundOnce.down), 'second way, found: the outage said once: ' + JSON.stringify(out.dccFoundOnce));
     // a pick from the council's records: no score, nothing printing null, the heading says whose records they are
     await other('20 Thames Street');
     out.dccChoose = (await card()).replace(/\s+/g, ' ');

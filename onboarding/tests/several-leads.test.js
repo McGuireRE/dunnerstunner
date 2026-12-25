@@ -56,7 +56,7 @@ const seed0 = seed; const seedAll = () => { const s = seed0(); more.forEach(x =>
   const side = () => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
   const nzToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
   await p.goto(PB);
-  await p.evaluate(([s, ag]) => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: ag } })); localStorage.setItem('mockdb', JSON.stringify(s)); localStorage.setItem('councilResults', '{}'); }, [seedAll(), AGENT]);
+  await p.evaluate(([s, ag]) => { localStorage.clear(); localStorage.setItem('mreLeadsView', '{"view":"list"}'); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: ag } })); localStorage.setItem('mockdb', JSON.stringify(s)); localStorage.setItem('councilResults', '{}'); }, [seedAll(), AGENT]);
   await go('leads');
 
   // ── 1. One person, several goals ──
@@ -142,12 +142,13 @@ const seed0 = seed; const seedAll = () => { const s = seed0(); more.forEach(x =>
   out.chips = await p.$$eval('[data-ldtab]', l => l.map(b => b.textContent.replace(/\s+/g, ' ').trim()));
   out.cards = await p.$$eval('#ldRows > li.ld-card', l => l.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
   const maryCard = await txt(`#ldRows li[data-person="${mary}"]`), nedCard = await txt(`#ldRows li[data-person="${ned}"]`);
-  expect(JSON.stringify(out.chips) === JSON.stringify(['All 2', 'Selling 2', 'Buying 1']), 'chips All, Selling, Buying counted in people: ' + JSON.stringify(out.chips));
+  expect(JSON.stringify(out.chips) === JSON.stringify(['Selling 2', 'Buying 1']), 'chips Selling, Buying counted in people (099: All is on the source row): ' + JSON.stringify(out.chips));
   expect(/Mary Sample/.test(maryCard) && /Connected/.test(maryCard) && /2 goals/.test(maryCard) && /Buy/.test(maryCard) && /Mosgiel, 3 bedrooms or more/.test(maryCard) && /A third place, address to find/.test(maryCard) && !/12 Sample Road/.test(maryCard), 'Mary\'s card: Connected, 2 goals, her own goals inside: ' + maryCard);
   expect(/12 Sample Road/.test(nedCard) && /With Mary Sample and Dev Builder · 2 of 3 connected/.test(nedCard) && !/goals/.test(nedCard), 'the shared goal shows once, under Ned (connect first), "With Mary Sample and Dev Builder": ' + nedCard);
   expect(/Send her new listings/.test(maryCard) && !!(await p.$(`#ldRows li[data-lead="${gBuy.id}"] .ld-step.due`)), 'the next step under the goal, due in the accent colour');
   await p.click('[data-ldtab="buyer"]'); await wait(400);
   expect((await p.$$('#ldRows > li.ld-card')).length === 1 && !/A third place/.test(await txt('#ldRows')), 'Buying shows only buy goals');
+  await p.click('[data-ldtab="buyer"]'); await wait(300);   // 099: the choice is kept on the phone
   await go('', 1200); out.needs = await txt('#pNeeds');
   expect(/Send her new listings/.test(out.needs), 'Home\'s Needs you still lists each due step by itself: ' + out.needs);
   expect(!(await side()), 'Home: no sideways scroll');
@@ -181,7 +182,7 @@ const seed0 = seed; const seedAll = () => { const s = seed0(); more.forEach(x =>
   // (R5) the relationship between the two records stays on the archived one: Dora is never in her own People around them
   await go('people/DD', 1200); out.ddAround = await txt('#ppCard');
   expect(!(d.crm_relationships || []).some(r => r.from_contact_id === 'DD' && r.to_contact_id === 'DD') && !/Family/.test(out.ddAround) && /Pat Partner/.test(out.ddAround), '(R5) the kept person is not in their own People around them: ' + out.ddAround.slice(out.ddAround.indexOf('People around')));
-  await go('people/' + dup, 1200); expect(/This record, saved as someone new, was joined to Dora Double, the record you already had, when you said they were the same person\. Everything on it is there now\./.test(await txt('#ppJoined')) && !!(await p.$('#ppJoined a[data-plink="people/DD"]')), 'the joined record says who it was joined to, with a link');
+  await go('people/' + dup, 1200); expect(/This record was joined to Dora Double when you said they were the same person\. Everything on it is there now\./.test(await txt('#ppJoined')) && !!(await p.$('#ppJoined a[data-plink="people/DD"]')), 'the joined record says who it was joined to, with a link');
   const g2 = (await rpc('agent_lead_create', { p: { kind: 'buyer', place: 'Roslyn', name: 'Dora Double', phone: '021 555 0199' } })).data;
   expect(g2.person.doubt_contact === 'DD', 'the doubt is raised again for a second capture');
   await go('leads/' + g2.id, 1500); await p.click('#ldGoalPeople [data-dother]'); await wait(1000);

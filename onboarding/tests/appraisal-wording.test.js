@@ -69,7 +69,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   const db = p => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
   const edit = (p, fn) => p.evaluate(s => { const d = JSON.parse(localStorage.getItem('mockdb')); (new Function('d', s))(d); localStorage.setItem('mockdb', JSON.stringify(d)); }, fn);
   const signIn = async (p, email, seed) => { await p.goto(PB); await p.evaluate(([s, em, tim]) => { if (s) { localStorage.clear(); localStorage.setItem('mockdb', JSON.stringify(s)); } localStorage.setItem('mockAgents', JSON.stringify([tim])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: em === tim ? 'agent-1' : 'vendor-1', email: em } })); }, [seed || null, email, TIM]); };
-  const drawn = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); if (!d0) return ''; const d = d0.cloneNode(true); d.querySelectorAll('#apvBuild, #bn-apvBuild').forEach(x => x.remove()); return d.innerHTML.replace(/(src|href|poster)="(blob:|data:|https:\/\/[^"]*token)[^"]*"/g, '$1="LINK"'); });
+  const drawn = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); if (!d0) return ''; const d = d0.cloneNode(true); d.querySelectorAll('.qa-box, #apvBuild, #bn-apvBuild').forEach(x => x.remove()); return d.innerHTML.replace(/(src|href|poster)="(blob:|data:|https:\/\/[^"]*token)[^"]*"/g, '$1="LINK"'); });
   // what the page draws from the comparables, read off the page
   const read = p => p.evaluate(() => { const D = document.querySelector('#apvDoc');
     return { cards: [...D.querySelectorAll('.apv-comp')].map(c => c.dataset.n + ':' + c.querySelector('h3').textContent), nums: [...D.querySelectorAll('.apv-comp .apv-comp-n')].map(x => x.textContent),
@@ -80,7 +80,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
 
 
   // what a vendor reads, the jump chips apart
-  const text = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); const d = d0.cloneNode(true); d.querySelectorAll('#apvBuild, #bn-apvBuild, .apv-jump').forEach(x => x.remove()); return d.textContent.replace(/\s+/g, ' '); });
+  const text = p => p.evaluate(() => { const d0 = document.querySelector('#apvDoc'); const d = d0.cloneNode(true); d.querySelectorAll('.qa-box, #apvBuild, #bn-apvBuild, .apv-jump').forEach(x => x.remove()); return d.textContent.replace(/\s+/g, ' '); });
   const chips = p => p.evaluate(() => [...document.querySelectorAll('.apv-jump .apv-chip')].map(x => x.textContent));
   // [new, old] for every change Tim approved that this page draws (the introduction video and the two-range table are checked on the
   // shared drawing below)
@@ -152,7 +152,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
     const hand = A.render({ address: 'RB', setup: {}, fields: { method: { text: "I'd recommend an auction in week 4, while the first wave of buyers is at its strongest." } }, sections: [{ type: 'heading', text: 'My opinion of price' }, { type: 'para', text: 'RB.' }, { type: 'method' }] }, {});
     // a copy sealed from look 5 holds the new words, written at Send (046); the drawing never maps a copy's words
     const sealed = look => { const r = Object.assign(rec(look), { sections: rec(look).sections.map(A.reword) }); r.fields.method = Object.assign({}, r.fields.method, { text: A.remethod(r.fields.method.text) }); return r; };
-    return { live: A.render(rec(undefined), ev), five: A.render(sealed(5), ev), five0: A.render(rec(5), ev), six: A.render(sealed(6), ev), seven: A.render((r => Object.assign(r, { sections: r.sections.concat([{ type: 'docs', items: A.docsDefault().map(d => Object.assign({}, d, d.std === 'packages' ? { url: A.DOC_STD.packages.url } : { file: A.DOC_STD[d.std].file }, A.DOC_STD[d.std].version ? { version: A.DOC_STD[d.std].version } : {})) }, { type: 'closer' }]) }))(sealed(10)), ev), old: A.render(rec(4), ev), hand,
+    return { live: A.render(rec(undefined), ev), five: A.render(sealed(5), ev), five0: A.render(rec(5), ev), six: A.render(sealed(6), ev), seven: A.render((r => Object.assign(r, { sections: r.sections.concat([{ type: 'docs', items: A.docsDefault().map(d => Object.assign({}, d, d.std === 'packages' ? { url: A.DOC_STD.packages.url } : { file: A.DOC_STD[d.std].file }, A.DOC_STD[d.std].version ? { version: A.DOC_STD[d.std].version } : {})) }, { type: 'closer', button: A.CLOSER.button }]) }))(sealed(10)), ev), old: A.render(rec(4), ev), hand,
       label: A.MOCKUP_LABEL, reword: A.reword({ type: 'home', label: 'A mockup of how your listing could look, to show you how I would present your home. It is not live, and nothing has been advertised.' }).label,
       methods: ['deadline', 'tender', 'auction', 'eoi', 'negotiation'].map(k => A.methodSentence({ kind: 'weeks', weeks: 4 }, k)) }; });
   const C = out.core;

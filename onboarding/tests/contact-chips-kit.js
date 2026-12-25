@@ -1,4 +1,4 @@
-// The set-up the contact chips browser tests share (085): the portal against the mock database at 390 px, invented people and streets only.
+// The set-up the contact chips browser tests share (101): the portal against the mock database at 390 px, invented people and streets only.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..'), rd = (...p) => fs.readFileSync(path.join(...p), 'utf8');
 const bundle = rd(__dirname, '..', 'portal.js'), shell = rd(ROOT, 'portal', 'index.html'), cat = rd(ROOT, 'catalogue.js'), mock = rd(__dirname, 'mock.js');

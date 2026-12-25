@@ -1,4 +1,4 @@
-// "Edit these chips" on Comparables and the First visit (085, part 2; Tim, 25 December 2026, "Yes to all"). (1) the link and the panel under
+// "Edit these chips" on Comparables and the First visit (101, part 2; Tim, 25 December 2026, "Yes to all"). (1) the link and the panel under
 // every list he can add to; (2) a hidden, removed or renamed chip is not offered, but stays shown and tapped wherever it was tapped, can be
 // untapped, is never lost when another chip is tapped, and nothing saved is rewritten; (3) the words the drafting reads are the standard
 // chips' own, as before; (4) what depends on a list (the hint under a building reason, the rooms' extra spaces, the agreement's chattels)

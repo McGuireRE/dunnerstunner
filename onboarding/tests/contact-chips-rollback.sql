@@ -1,20 +1,20 @@
--- Rollback test for migration 085 (Contact chips, and "Edit these chips"). Run with onboarding/tests/contact-chips-rollback.js, which puts
+-- Rollback test for migration 101 (Contact chips, and "Edit these chips"). Run with onboarding/tests/contact-chips-rollback.js, which puts
 -- the whole migration inside the block, so one statement applies it, runs the checks and then raises, which undoes it all. Nothing is kept.
 -- Lower case reads as expected; CAPITALS mean something was wrong; the first line counts them. Needs Pipeline views' migration first (on
--- the local stand-in: tests/contact-chips-standin.sql). Written to run as the practice run on LIVE (once Tim says "ready", by the thread)
+-- the local stand-in: tests/leads-cards-build.sh, then 099). Written to run as the practice run on LIVE (once Tim says "ready", by the thread)
 -- as well as locally: it only reads what is already there and writes invented rows of its own (names Rbsomething, addresses "n Rbchip
 -- Street, Rbvale", numbers 021 000 07xx), all undone by the final raise. Nothing is sent. It prints labels only, never a real row.
 do $t$
-declare out text := ''; good int := 0; bad int := 0; j jsonb; j2 jsonb; r jsonb; n int; n2 int; x text;
+declare out text := ''; good int := 0; bad int := 0; j jsonb; j2 jsonb; r jsonb; r2 jsonb; n int; n2 int; x text;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   stranger text := '{"email":"rb-chip-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
-  mine text[] := array['agent_tap_extra', 'agent_person_link_resolve', 'lead_person_join', 'agent_people', 'agent_person_archive', 'lead_doubts_json', 'agent_tap_hide', 'agent_tap_rename', 'agent_met_save', 'agent_met_add',
-    'agent_met_tidy', 'agent_met_tidied', 'agent_met_doubts', 'agent_met_about', 'met_no', 'met_name_here', 'met_join_take', 'met_person_join', 'met_carry', 'met_consent', 'met_answer', 'met_lives_end', 'met_file_ended', 'met_owned_at', 'met_ended_at', 'met_carry_no'];
+  mine text[] := array['agent_tap_extra', 'agent_person_link_resolve', 'agent_people_cards', 'agent_people', 'agent_person_archive', 'lead_doubts_json', 'agent_tap_hide', 'agent_tap_rename', 'agent_met_save', 'agent_met_add',
+    'agent_met_tidy', 'agent_met_tidied', 'agent_met_doubts', 'agent_met_about', 'met_no', 'met_name_here', 'person_join_take', 'met_person_join', 'met_carry', 'met_consent', 'met_answer', 'met_lives_end', 'met_file_ended', 'met_owned_at', 'met_ended_at', 'met_known'];
   fns_before text; trg_before text; pol_before text; acl_before text; comm_before text; tap_before text; con_before text; link_before text;
   pat uuid; pat2 uuid; jo uuid; own uuid; ll uuid; nb uuid; sam uuid; a1 uuid; a2 uuid; a3 uuid; c1 uuid; c2 uuid; c3 uuid; t1 uuid; t2 uuid; lk uuid; pid uuid; fpid uuid; lid uuid; tl int; pr_n int; ld_n int; today date := (now() at time zone 'Pacific/Auckland')::date;
 begin
   if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) is distinct from '760e3d102c39745128881f89f0bf8534' then raise exception 'STOPPED: the signing guard is not the one expected, so nothing was run'; end if;
-  if to_regprocedure('public.agent_met_save(jsonb)') is not null then raise exception 'STOPPED: 085 is already applied here'; end if;
+  if to_regprocedure('public.agent_met_save(jsonb)') is not null then raise exception 'STOPPED: 101 is already applied here'; end if;
   select md5(string_agg(p.proname || md5(pg_get_functiondef(p.oid)), ',' order by p.oid)) into fns_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (mine);
   select string_agg(p.proname || coalesce(p.proacl::text, ''), ',' order by p.proname) into acl_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (mine);
   select md5(string_agg(tgrelid::regclass::text || tgname || pg_get_triggerdef(oid), ',' order by tgrelid::regclass::text, tgname)) into trg_before from pg_trigger where not tgisinternal;
@@ -34,8 +34,8 @@ begin
   CHECK((select md5(string_agg(p.proname || md5(pg_get_functiondef(p.oid)), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (mine)) = fns_before, 'no other function changed');
   CHECK((select md5(string_agg(tgrelid::regclass::text || tgname || pg_get_triggerdef(oid), ',' order by tgrelid::regclass::text, tgname)) from pg_trigger where not tgisinternal) = trg_before, 'no trigger changed');
   CHECK((select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.schemaname, q.tablename, q.policyname), '')) from pg_policies q) = pol_before, 'no policy changed');
-  CHECK((select string_agg(p.proname || coalesce(p.proacl::text, ''), ',' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('agent_tap_extra', 'agent_person_link_resolve', 'lead_person_join', 'agent_people', 'agent_person_archive', 'lead_doubts_json')) = acl_before, 'the six replaced keep their grants');
-  CHECK((select bool_and(p.prosecdef and p.proconfig @> array['search_path=public'] and not has_function_privilege('anon', p.oid, 'execute') and has_function_privilege('authenticated', p.oid, 'execute') = (p.proname like 'agent%')) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (mine)), 'every function definer, search path set, closed to anon, helpers closed to all');
+  CHECK((select string_agg(p.proname || coalesce(p.proacl::text, ''), ',' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('agent_tap_extra', 'agent_person_link_resolve', 'agent_people_cards', 'person_join_take', 'agent_people', 'agent_person_archive', 'lead_doubts_json')) = acl_before, 'those replaced keep their grants');
+  CHECK((select bool_and((p.prosecdef or p.proname = 'person_join_take') and p.proconfig @> array['search_path=public'] and not has_function_privilege('anon', p.oid, 'execute') and has_function_privilege('authenticated', p.oid, 'execute') = (p.proname like 'agent%')) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (mine)), 'every function definer, search path set, closed to anon, helpers closed to all');
 
   -- ── only Tim ──
   perform set_config('request.jwt.claims', stranger, true);
@@ -624,10 +624,10 @@ begin
     insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source, got, opted_out_at) values (a2, 'email', 'rxno' || n || '@example.test', true, 'lead', 'given', case when x = 'address' then now() - interval '3 days' end);
     if x in ('said no', 'nobody met') then perform public.agent_contact_save(a2, '{"consent":{"state":"opted_out","how":"Rb told you no"}}'); elsif x = 'do not contact' then update public.crm_contacts set status = 'do_not_contact' where id = a2; end if;
     j := public.agent_person_link_resolve(lk, true);
-    if x in ('nobody met', 'nothing said') then
-      CHECK(a1 <> a2 and (select marketing_consent = 'opted_in' and status <> 'do_not_contact' from public.crm_contacts where id = a1) and (x = 'nothing said') = (j ? 'said') and not coalesce((j->'said'->>'emails_no')::boolean, false), 't2 neither was met: as today, the same answer, or nothing to carry: their yes stands');
+    if x = 'nothing said' then
+      CHECK(a1 <> a2 and (select marketing_consent = 'opted_in' and status <> 'do_not_contact' from public.crm_contacts where id = a1) and not (j ? 'said'), 't2 nothing to carry: their yes stands, and nothing is said');
     else
-      CHECK(a1 <> a2 and (select marketing_consent = 'opted_out' and (x <> 'do not contact' or status = 'do_not_contact') from public.crm_contacts where id = a1) and (j->'said'->>'emails_no')::boolean and (select archived_at is not null from public.crm_contacts where id = a2) and (x <> 'address' or (select opted_out_at is not null from public.crm_contact_methods where contact_id = a1 and kind = 'email')), 't2 only the kept record was met: said no, do not contact, or opted out at an address, each turns their yes into a no');
+      CHECK(a1 <> a2 and (select marketing_consent = 'opted_out' and (x <> 'do not contact' or status = 'do_not_contact') from public.crm_contacts where id = a1) and (j->'said'->>'emails_no')::boolean and (select archived_at is not null from public.crm_contacts where id = a2) and (x <> 'address' or (select opted_out_at is not null from public.crm_contact_methods where contact_id = a1 and kind = 'email')), 't2 only the kept record was met, or neither was (083): said no, do not contact, or opted out at an address, each turns their yes into a no');
     end if;
   end loop;
   -- a file's question about someone never met, and a kept record he has archived: the no is never lost there either
@@ -643,7 +643,34 @@ begin
   r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rxarc2","phone":"021 000 0831"}'); a1 := (r->>'contact_id')::uuid;
   j2 := public.agent_lead_create('{"kind":"seller","place":"Rbvale","name":"Rxarc2","phone":"021 000 0831"}'); a2 := (j2->'person'->>'contact_id')::uuid; select id into lk from public.person_links where source = 'lead' and source_id = (j2->>'id')::uuid; update public.crm_contacts set status = 'do_not_contact' where id = a2; perform public.agent_person_archive(a1);
   j := public.agent_person_link_resolve(lk, true); perform public.agent_person_restore(a1);
-  CHECK((select marketing_consent = 'opted_out' and consent_source like '%: do not contact' and archived_at is null from public.crm_contacts where id = a1) and not (j->'said'->>'emails_no')::boolean, 't2 the kept one was archived and never asked: do not contact is still a no once they are back');
+  CHECK((select marketing_consent = 'opted_out' and consent_source like '%: do not contact' and archived_at is null from public.crm_contacts where id = a1) and not (j ? 'said'), 't2 the kept one was archived and never asked: do not contact is still a no once they are back');
+
+  -- ── U. beside the check for doubles (097) and the tiles (099) ──
+  insert into public.properties (address, profile_only) values ('80 Rbchip Street, Rbvale', false) returning id into fpid;
+  r := public.agent_met_save(jsonb_build_object('how', 'Door knock', 'who', 'Neighbour', 'name', 'Ruone Rbdbl', 'phone', '021 000 0840', 'property_id', fpid, 'owns', true)); a1 := (r->>'contact_id')::uuid; perform public.agent_contact_save(a1, '{"consent":{"state":"opted_in","how":"Rb asked"}}');
+  r := public.agent_met_save(jsonb_build_object('how', 'Event', 'who', 'Buyer', 'name', 'Ruone Rbdbl', 'phone', '021 000 0841', 'property_id', fpid, 'sit', jsonb_build_array('Call back'))); a2 := (r->>'contact_id')::uuid;
+  insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source, got) values (a2, 'email', 'ruone@example.test', true, 'lead', 'given'); insert into public.properties (address) values ('83 Rbchip Street, Rbvale') returning id into pid; insert into public.property_people (property_id, legal_name, email, role, position) values (pid, 'Ruone Rbdbl', 'ruone@example.test', 'owner', 1) returning id, contact_id into t1, c3; perform public.agent_contact_save(a2, '{"consent":{"state":"opted_out","how":"Rb told you no"}}');
+  select count(*) into n from public.person_links where contact_id = a2; CHECK(a1 <> a2 and n >= 2 and c3 = a2, 'u1 two records of one person, the second on a file as well');
+  select id into lk from public.person_links where source = 'met' and source_id = (r->>'id')::uuid;
+  REFUSED(perform public.agent_person_link_resolve(lk, true), 'property file, so the two can', 'u1 the meeting''s own question');
+  j := public.agent_person_double_join(a1, a2, public.agent_double_get('person', a1, a2)->>'seen');
+  CHECK(j->>'state' = 'joined' and (select archived_at is not null and custom->>'joined_to' = a1::text from public.crm_contacts where id = a2), 'u1 the check for doubles joins them all the same');
+  CHECK(not exists (select 1 from public.person_links where contact_id = a2 or doubt_contact_id = a2 or (contact_id = a1 and doubt is not null)) and (select contact_id = a1 from public.property_people where id = t1) and (select contact_id = a1 from public.crm_communication_links where communication_id = (r->>'id')::uuid), 'u1 the meeting, the file and the question went with them');
+  CHECK((select marketing_consent = 'opted_out' from public.crm_contacts where id = a1) and exists (select 1 from public.crm_contact_tags c join public.crm_tags k on k.id = c.tag_id where c.contact_id = a1 and k.name = 'Call back'), 'u1 the no and the chips too');
+  CHECK((select is_current from public.crm_property_links where contact_id = a1 and property_id = fpid and role = 'owner') and public.agent_met_about(a1)->'lives' = '[]'::jsonb and not exists (select 1 from jsonb_array_elements(public.agent_met_tidy()) q where q->>'contact_id' = a2::text), 'u1 one owner there, never also living there');
+  -- "Same person" from a meeting carries an interest in a home, and 099's picture rule is left to 099
+  insert into public.properties (address, profile_only) values ('81 Rbchip Street, Rbvale', false) returning id into pid;
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rutwo","phone":"021 000 0842"}'); a1 := (r->>'contact_id')::uuid; r := public.agent_met_save('{"how":"Open home","who":"Buyer","name":"Rutwo","phone":"021 000 0842"}'); a2 := (r->>'contact_id')::uuid; select id into lk from public.person_links where source = 'met' and source_id = (r->>'id')::uuid;
+  if a2 <> a1 then perform public.agent_person_interest(a2, jsonb_build_object('how', 'open_home', 'property_id', pid)); perform public.agent_person_link_resolve(lk, true); end if;
+  CHECK(a1 <> a2 and exists (select 1 from public.crm_property_links where contact_id = a1 and property_id = pid and role = 'open_home_attendee' and is_current) and (select archived_at is not null from public.crm_contacts where id = a2), 'u2 the open home they came to is on the one kept');
+  -- on People's tiles: no name, so where or a number says who, and search finds them by it
+  r := public.agent_met_save('{"how":"Event","who":"Just met","place":"Rbvale Flat"}'); r2 := public.agent_met_save('{"how":"Event","who":"Just met","phone":"021 000 0843"}');
+  CHECK((select q->>'name' = '' and q->>'place' = 'Rbvale Flat' and q->>'how' = 'event' and q->>'find' like '%rbvale flat%' and q->>'find' like '%name not known%' from jsonb_array_elements(public.agent_people_cards()) q where q->>'id' = r->>'contact_id'), 'u3 a tile with no name says the suburb, and is found by it');
+  CHECK((select q->>'number' = '021 000 0843' and q->>'find' like '%0210000843%' from jsonb_array_elements(public.agent_people_cards()) q where q->>'id' = r2->>'contact_id'), 'u3 and one with only a number, by that');
+  CHECK((select not (q ? 'place') and not (q ? 'number') and q->>'find' not like '%name not known%' from jsonb_array_elements(public.agent_people_cards()) q where q->>'id' = a1::text), 'u3 anyone with a name: the tile is as 099 makes it');
+  -- a might sell met at the door is a lead whose source is door knocking, as his other leads are counted
+  r := public.agent_met_save('{"how":"Door knock","who":"Might sell","name":"Ruthree","phone":"021 000 0844","address":"82 Rbchip Street, Rbvale"}');
+  CHECK((select source = 'door_knocking' from public.leads where id = (r->>'lead_id')::uuid), 'u4 its lead came from door knocking');
 
   perform set_config('request.jwt.claims', '', true);
   CHECK(md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = '760e3d102c39745128881f89f0bf8534', 'the signing guard unchanged');

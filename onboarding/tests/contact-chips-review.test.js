@@ -1,4 +1,4 @@
-// 085 Contact chips, what the first review found (onboarding/CONTACT-CHIPS-PLAN.md, "Review 1"), on the screen: anyone with no name is
+// 101 Contact chips, what the first review found (onboarding/CONTACT-CHIPS-PLAN.md, "Review 1"), on the screen: anyone with no name is
 // findable; a first name with a number that isn't theirs is asked about; "Same person" joins all of it or says why not; nobody archived is
 // asked about; a yes to emails never over a no; one Done clears a person. First names only, as he would type them at a door.
 require('./contact-chips-kit.js')('contact-chips-review', async T => {
@@ -19,14 +19,14 @@ require('./contact-chips-kit.js')('contact-chips-review', async T => {
     await go(p, 'leads/met/one', 900); await chip(p, 'met_how', 'Phone call'); await chip(p, 'met_who', 'Just met'); await p.fill('#mtNote', 'Red hat'); await p.click('#mtNext'); await wait(p, 1000);
     let d = await db(p); const by = a => { const pr = d.properties.find(x => x.address === a + ' Sample Street, Kenmure'); return pr && d.crm_property_links.find(x => x.property_id === pr.id); }; const a14 = by('14'), a16 = by('16'); expect(d.crm_contacts.length === 5 && a14 && a16, '1: five saved');
     await go(p, 'people', 1000); out.people = await p.$$eval('#pPeopleList li', L => L.map(x => x.textContent.replace(/\s+/g, ' ').trim())); await pic(p, 'review-people');
-    expect(out.people.filter(x => /^Name not known/.test(x)).length === 4 && out.people.some(x => /14 Sample Street, Kenmure/.test(x) && /021 000 0001/.test(x)) && out.people.some(x => /16 Sample Street, Kenmure/.test(x)) && out.people.some(x => /021 000 0003/.test(x)), '1: People lists the four with no name, with their address or number: ' + JSON.stringify(out.people));
-    expect(out.people.filter(x => /^Name not known ?Contact · Phone call, /.test(x)).length === 1, '1: with neither, how they met: ' + JSON.stringify(out.people)); expect(!(await side(p)), '1: no sideways scroll');
+    expect(out.people.filter(x => /Name not known/.test(x)).length === 4 && out.people.some(x => /14 Sample Street, Kenmure/.test(x) && /021 000 0001/.test(x)) && out.people.some(x => /16 Sample Street, Kenmure/.test(x)) && out.people.some(x => /021 000 0003/.test(x)), '1: People lists the four with no name, with their address or number: ' + JSON.stringify(out.people));
+    expect(out.people.filter(x => /Phoned in ?Name not known ?Phoned in, /.test(x)).length === 1, '1: with neither, how they met: ' + JSON.stringify(out.people)); expect(!(await side(p)), '1: no sideways scroll');
     const find = async q => { await p.fill('#pPeopleQ', q); await wait(p, 100); return p.$$eval('#pPeopleList li', L => L.filter(x => !x.hidden).map(x => x.dataset.contact)); };
     expect((await find('14 sample')).join() === a14.contact_id && (await find('000 0003')).length === 1 && (await find('0210000001')).join() === a14.contact_id && (await find('name not known')).length === 4, '1: found by address, by number or by the words');
     await p.fill('#pPeopleQ', '14 sample'); await p.click(`#pPeopleList li[data-contact="${a14.contact_id}"] a`); await wait(p, 900); expect(await at(p) === 'people/' + a14.contact_id, '1: and opens');
     // the lead's person picker
     await go(p, 'leads/' + d.leads[0].id, 1200); await p.evaluate(() => { document.querySelector('#ldGpAdd').open = true; }); await wait(p, 900); out.picker = await p.$$eval('#lgpWho option', L => L.map(x => x.textContent));
-    expect(out.picker.some(x => /^Name not known, .*14 Sample Street/.test(x)) && out.picker.filter(x => /^Name not known/.test(x)).length === 4, '1: the lead picker offers them: ' + JSON.stringify(out.picker));
+    expect(out.picker.some(x => /^Name not known, .*14 Sample Street/.test(x)) && out.picker.filter(x => /Name not known/.test(x)).length === 4, '1: the lead picker offers them: ' + JSON.stringify(out.picker));
     // an address says whose it is
     await go(p, 'properties/' + a14.property_id, 1200); out.whose = await text(p, '#pfProfileOnly'); await pic(p, 'review-whose'); expect(/Lives here: Name not known, 021 000 0001/.test(out.whose) && !!(await p.$(`#pfProfileOnly a[data-plink="people/${a14.contact_id}"]`)) && !(await side(p)), '1: opening the address says who lives there: ' + out.whose);
     await go(p, 'properties/' + a16.property_id, 1200); expect(/Owned by: Name not known/.test(await text(p, '#pfProfileOnly')) && !!(await p.$(`#pfProfileOnly a[data-plink="people/${a16.contact_id}"]`)), '1: or who owns it: ' + await text(p, '#pfProfileOnly')); await ctx.close();

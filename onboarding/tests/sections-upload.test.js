@@ -6,6 +6,8 @@
 //   b. One file at a time. A redraw keeps what is said. What he types while a photo is saved stays, and stays unsaved.
 //   c. Saves that fail, or whose answer is lost: the file in use is the one the appraisal names, and no other is left behind.
 //   d. The AI's draft arriving after he has left changes nothing.
+//   e. Slow signal: once he has left, the old screen is greyed and takes no typing; and a first appraisal still loading when a second is
+//      opened never draws under the second's address.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const bundle = fs.readFileSync(path.join(__dirname, '..', 'portal.js'), 'utf8');
@@ -26,8 +28,9 @@ const slow = () => { const sl = ms => new Promise(r => setTimeout(r, ms)), next 
   Object.defineProperty(window, 'supabase', { configurable: true, get: () => real, set: v => { const make = v.createClient; v.createClient = (...a) => { const c = make(...a), from = c.storage.from.bind(c.storage), rpc = c.rpc.bind(c), inv = c.functions.invoke.bind(c.functions); window.__kept = window.__kept || {};
     c.storage.from = b => { const o = from(b), up = o.upload, rm = o.remove; o.upload = async (...x) => { const n = next('ups'); if (n.d) await sl(n.d); if (n.fail) return lost; const r = await up.apply(o, x); if (!r.error) window.__kept[x[0]] = 1; return r; }; o.remove = async l => { l.forEach(k => delete window.__kept[k]); return rm.call(o, l); }; return o; };
     c.functions.invoke = async (n, x) => { if (!(x && x.body && x.body.mode === 'appraisal_draft')) return inv(n, x); const q = next('drafts'); if (q.d) await sl(q.d); return { data: { ok: true, result: { summary: 'DRAFTED buyers', tags: ['drafted'], private_note: '', problems: [] } }, error: null }; };
+    const tbl = c.from.bind(c); c.from = t => { const q = tbl(t); if (t !== 'record_shelf') return q; const r = next('gate'); if (!r.d) return q; const th = q.then.bind(q); q.then = (y, z) => sl(r.d).then(() => th(y, z)); return q; };
     c.rpc = (n, ...x) => { if (n !== 'agent_appraisal_save') return rpc(n, ...x); const q = next('saves'); if (!q.d) return rpc(n, ...x); return (async () => { await sl(q.d); if (q.fail) return lost; const r = await rpc(n, ...x); return q.lost ? lost : r; })(); }; return c; }; real = v; } }); };
-const ONLY = process.argv.slice(2).filter(x => /^[a-d]$/.test(x)), run = x => !ONLY.length || ONLY.includes(x);
+const ONLY = process.argv.slice(2).filter(x => /^[a-e]$/.test(x)), run = x => !ONLY.length || ONLY.includes(x);
 
 (async () => {
   const b = await chromium.launch(); let ctx, p, asks = [], answer = true;
@@ -45,7 +48,7 @@ const ONLY = process.argv.slice(2).filter(x => /^[a-d]$/.test(x)), run = x => !O
     await p.addInitScript(slow); await p.goto(PB + sect('ONE')); await p.waitForSelector('#absPage'); await wait(400); };
   const sect = a => 'appraisals/' + a + '/sections';
   const nav = to => p.evaluate(u => { history.pushState({}, '', u); window.dispatchEvent(new PopStateEvent('popstate', { state: {} })); }, PB + to);
-  const slowly = q => p.evaluate(x => ['ups', 'saves', 'drafts'].forEach(k => localStorage.setItem(k, JSON.stringify(x[k] || []))), q);
+  const slowly = q => p.evaluate(x => ['ups', 'saves', 'drafts', 'gate'].forEach(k => localStorage.setItem(k, JSON.stringify(x[k] || []))), q);
   const note = id => p.evaluate(i => { const n = document.getElementById('bn-' + i); return n && !n.hidden ? n.textContent : ''; }, id);
   const said = (r, id) => until(async () => r.test(await note(id || 'absHeaderFile')));
   const jpg = async name => ({ name, mimeType: 'image/jpeg', buffer: Buffer.from(await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 1600; c.height = 900; const g = c.getContext('2d'); g.fillStyle = '#2a6'; g.fillRect(0, 0, 1600, 900); return c.toDataURL('image/jpeg').split(',')[1]; }), 'base64') });
@@ -96,6 +99,11 @@ const ONLY = process.argv.slice(2).filter(x => /^[a-d]$/.test(x)), run = x => !O
     await go(); await slowly({ drafts: [{ d: 1500 }] }); await p.click('#absbuyersDraft'); await wait(200); await nav(sect('TWO')); await until(() => on('TWO')); await wait(2000); out.draft = await p.$eval('#absBuyText', e => e.value); expect(await on('TWO') && out.draft === 'TWO buyers', 'd: a draft for the first doesn\'t land on the second: ' + out.draft);
     await nav(sect('ONE')); await until(() => on('ONE')); await slowly({ drafts: [{ d: 900 }] }); await p.click('#absbuyersDraft'); await p.fill('#absPrivate', 'typed while it drafted'); await said(/^Drafted/, 'absbuyersDraft'); out.drafted = await p.evaluate(() => document.querySelector('#absBuyText').value + '|' + document.querySelector('#absPrivate').value);
     expect(out.drafted === 'DRAFTED buyers|typed while it drafted', 'd: he stayed: the draft arrives, and his typing stays: ' + out.drafted); expect(!(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)), 'd: no sideways scroll at 390 px'); await ctx.close();
+  }
+  if (run('e')) {
+    await go(); await slowly({ gate: [{ d: 1500 }] }); await nav(sect('TWO')); await wait(500); out.left = await p.evaluate(() => { const e = document.querySelector('#absPage'), t = document.querySelector('#absPrivate'); t.focus(); return [e.inert, getComputedStyle(e).pointerEvents, document.activeElement === t].join(); });
+    expect(await on('ONE') && out.left === 'true,none,false', 'e: he has left: the old screen is out of reach: ' + out.left); expect(await until(() => on('TWO')) && !(await p.$eval('#absPage', e => e.inert)), 'e: and the next one isn\'t');
+    await nav(sect('ONE')); await until(() => on('ONE')); await nav('appraisals'); await until(async () => !(await p.$('#absPage'))); await slowly({ gate: [{ d: 900 }, { d: 1800 }] }); await nav(sect('ONE')); await wait(100); await nav(sect('TWO')); await wait(1300); out.late = await on('ONE'); expect(!out.late, 'e: the first, late, doesn\'t draw under the second\'s address'); expect(await until(() => on('TWO')) && await p.$eval('#absPrivate', e => e.value) === 'TWO notes', 'e: the second does'); await ctx.close();
   }
   await b.close(); out.errs = errs; console.log(JSON.stringify(out, null, 1));
 })().catch(e => { errs.push('crash: ' + e.stack); out.errs = errs; console.log(JSON.stringify(out, null, 1)); process.exit(1); });

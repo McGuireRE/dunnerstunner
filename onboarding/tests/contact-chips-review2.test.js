@@ -1,4 +1,4 @@
-// 085 Contact chips, what the second review found, on the screen: a home keeps its owner after "Same person" (unless a property file ended
+// 101 Contact chips, what the second review found, on the screen: a home keeps its owner after "Same person" (unless a property file ended
 // it, and then he is told); People names someone with no name by a home, never by a viewing; a property file's question about someone also
 // met joins all of them or is refused and stays; a no to emails at an address never sits under a "Yes". First names, invented places.
 require('./contact-chips-kit.js')('contact-chips-review2', async T => {
@@ -57,6 +57,6 @@ require('./contact-chips-kit.js')('contact-chips-review2', async T => {
     await go(p, 'leads/met', 900); await door(p, '14', 'Pat', '021 000 0001'); await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); d.crm_contact_methods.push({ id: 'ME', contact_id: d.crm_contacts[1].id, kind: 'email', value: 'pat@example.test', value_norm: 'pat@example.test', is_primary: true, opted_out_at: '2026-03-02T00:00:00Z', created_at: '2026-03-01T00:00:00Z' }); localStorage.setItem('mockdb', JSON.stringify(d)); });
     // answered on their own page this time, not on Home
     await go(p, 'people/C1', 1100); await p.click('#ppMet [data-dsame]'); await wait(p, 3400); const s = (await text(p, '#toast')) + ' ' + (await text(p, '#main')); await go(p, 'people/C1', 1100); await pic(p, 'review2-no'); out.headline = await text(p, '#ppConsent'); const h = await p.evaluate(() => { const e = document.querySelector('#ppConsent'); return ((e && e.closest('.pf-fact')) || e).textContent.replace(/\s+/g, ' ').trim(); });
-    expect(/No, From the record joined on \d+ \w+ \d{4}: no to emails at pat@example\.test/.test(h) && !/\bYes\b/.test(h) && !(await side(p)), '5: Emails from you says No: ' + h); expect(/They had said no to emails on the newer record, so Emails from you says No now\./.test(s), '5: and he is told: ' + s); await ctx.close();
+    expect(/No, From the record joined on \d+ \w+ \d{4}: no to emails at pat@example\.test/.test(h) && !/\bYes\b/.test(h) && !(await side(p)), '5: Emails from you says No: ' + h); expect(/The newer record had a no to emails or was marked do not contact, so Emails from you says No now\./.test(s), '5: and he is told: ' + s); await ctx.close();
   });
 });

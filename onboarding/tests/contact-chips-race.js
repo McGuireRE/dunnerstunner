@@ -1,4 +1,4 @@
-// Race test for migration 085 (Contact chips), on a LOCAL PostgreSQL stand-in only (never the live project). Two real sessions at the
+// Race test for migration 101 (Contact chips), on a LOCAL PostgreSQL stand-in only (never the live project). Two real sessions at the
 // same moment, each case on its own invented people and places. agent_met_save takes a person already on record without waiting
 // (contact_take), so it never waits on a person's row while it holds the address, the name or the key.
 //   key      the same meeting sent twice at once (a kept copy and a second tap): the second waits on the key's lock and gets the first's
@@ -12,19 +12,18 @@
 //   two      (review 1) one name at one address with two different numbers at once: two people, and the second asks.
 //   join     (review 1) "Same person" while a session holds the newer record's lead and then wants the person: no deadlock, both land.
 //   file     (review 2) "Same person" on a property file's question about someone also met, while the file is saving that person's row (it
-//            holds the row, then its trigger wants the question): no deadlock; the file saves, the answer says "Busy, try again" with nothing moved
-//            and the question still there, and the next tap joins them.
+//            holds the row, then its trigger wants the question): no deadlock; the file saves, then the two are joined with what it saved
 //   no       (review 3) "Same person" on quick capture's own question, where only the record he already had was met and the newer one said no at
 //            an address both have, while another tap holds that address and then wants the person: no deadlock; the tap lands, and the join does too, with
-//            the no, now or (after "Busy, try again" with nothing moved) at the next tap.
-// Controls: "join" and "file" with met_join_take put back to waiting locks deadlock, and so does "no" without contact_take.
+//            the no.
+// Controls: "join", "file" and "no" with person_join_take put back to waiting locks deadlock.
 // Control (to show the test sees a deadlock when there is one): "order" with contact_take put back to a plain waiting lock deadlocks.
-// Makes a scratch database from the stand-in (SR_TEMPLATE, default cc078: tests/contact-chips-standin.sql says how it is built), applies
-// 085, then invented rows (Rcbrace names, 021 000 08xx numbers). Nothing is sent.
+// Makes a scratch database from the stand-in (SR_TEMPLATE, default cc_tpl: lc_tpl from tests/leads-cards-build.sh with 099 put on), applies
+// 101, then invented rows (Rcbrace names, 021 000 08xx numbers). Nothing is sent.
 // Run: TZ=Pacific/Auckland node onboarding/tests/contact-chips-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js).
 // Named .js, not .test.js, so run-all.js doesn't run it (it needs PostgreSQL).
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
-const T = process.env.SR_TEMPLATE || 'cc078', DB = 'ccrace_' + process.pid;
+const T = process.env.SR_TEMPLATE || 'cc_tpl', DB = 'ccrace_' + process.pid;
 const cmd = (v, d) => (process.env[v] || d).split(' ');
 const [P0, ...PA] = cmd('SR_PSQL', 'sudo -u postgres psql'), [C0, ...CA] = cmd('SR_CREATEDB', 'sudo -u postgres createdb'), [D0, ...DA] = cmd('SR_DROPDB', 'sudo -u postgres dropdb');
 const psql = sql => new Promise(res => { const p = spawn(P0, [...PA, '-d', DB, '-Atq', '-v', 'ON_ERROR_STOP=1', '-f', '-'], { cwd: '/tmp' }); let o = '', e = ''; p.stdout.on('data', d => o += d); p.stderr.on('data', d => e += d); p.on('close', c => res({ c, o: o.trim(), e: e.trim() })); p.stdin.end(sql); });
@@ -46,13 +45,13 @@ const J = r => { try { return JSON.parse(last(r)); } catch (_) { return {}; } };
 (async () => {
   execFileSync(C0, [...CA, '-T', T, DB], { cwd: '/tmp' });
   try {
-    const m = await psql(fs.readFileSync(path.join(__dirname, '..', 'migrations', '085_contact_chips.sql'), 'utf8'));
-    if (m.c) throw new Error('085 did not apply: ' + m.e);
+    const m = await psql(fs.readFileSync(path.join(__dirname, '..', 'migrations', '101_contact_chips.sql'), 'utf8'));
+    if (m.c) throw new Error('101 did not apply: ' + m.e);
     const q1 = async s => { const r = await psql(s); if (r.c) throw new Error(r.e); return r.o; };
     const END = "  return public.met_answer(tid) || jsonb_build_object('already_saved', false);";
     await copyFn('public.agent_met_save(jsonb)', 'rc_met_slow', [[END, '  perform pg_sleep(0.8);\n' + END]]);
     await copyFn('public.agent_met_save(jsonb)', 'rc_met_ctl', [['perform public.contact_take(cid, false);', 'perform 1 from public.crm_contacts where id = cid for update;']]);
-    await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rc_resolve_slow', [['  if mt or mk then return (select', '  perform pg_sleep(0.8);\n  if mt or mk then return (select']]);
+    await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rc_resolve_slow', [['  if mt then return (select', '  perform pg_sleep(0.8);\n  if mt then return (select']]);
 
     // ── one key, twice at once ──
     let p = { client_key: 'rc-race-key-1', how: 'Door knock', who: 'Neighbour', name: 'Rcbrace One', address: '1 Rcbrace Street, Rbvale', phone: '021 000 0801' };
@@ -89,8 +88,8 @@ const J = r => { try { return JSON.parse(last(r)); } catch (_) { return {}; } };
     ok(!dl(rs) && !rs[0].c && !rs[1].c && J(rs[1]).doubt_contact === J(rs[0]).contact_id && J(rs[1]).new_person === true && rec.after === '2|1', 'two numbers: ' + JSON.stringify(rec)); out.cases.push(rec);
 
     // ── "Same person", while a lead screen holds the newer record's lead and then wants the person (review 1: their leads go across too) ──
-    await copyFn('public.met_join_take(uuid,uuid)', 'rc_take_ctl', [[' nowait', '']]);
-    await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rc_resolve_ctl', [['public.met_join_take(', 'public.rc_take_ctl(']]);
+    await copyFn('public.person_join_take(uuid)', 'rc_take_ctl', [[' nowait', '']]);
+    await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rc_resolve_ctl', [['public.person_join_take(', 'public.rc_take_ctl(']]);
     for (const [fn, k] of [['agent_person_link_resolve', '9'], ['rc_resolve_ctl', '0']]) {
       const a = J(await psql(met('agent_met_save', { how: 'Event', who: 'Just met', name: 'Rcblead' + k, phone: '021 000 083' + k }))), b = J(await psql(met('agent_met_save', { how: 'Event', who: 'Just met', name: 'Rcblead' + k, phone: '021 000 083' + k })));
       const link = await q1(`select id from public.person_links where source = 'met' and source_id = '${b.id}'`), lead = J(await psql(met('agent_lead_create', { kind: 'buyer', contact_id: b.contact_id, place: 'Rbvale' }))).id;
@@ -113,23 +112,22 @@ const J = r => { try { return JSON.parse(last(r)); } catch (_) { return {}; } };
       rec = { case: 'join against the file', fn, met_on_it: m1.contact_id === b, other: res(rs[0]), mine: res(rs[1]) };
       if (fn === 'rc_resolve_ctl') { ok(dl(rs), 'control file: the deadlock is seen: ' + JSON.stringify(rec)); out.controls.push(rec); continue; }
       const after = () => q1(`select (select archived_at is not null from public.crm_contacts where id = '${b}') || '|' || (select contact_id = '${a}' and phone = '03 000 084${k}' from public.property_people where id = '${row}') || '|' || (select count(*) from public.person_links where contact_id = '${b}')`);
-      rec.after = [await after()]; const again = await psql(`${AGENT} select public.${fn}('${link}', true)->>'contact_id';`); rec.after.push(await after());
-      ok(!dl(rs) && !rs[0].c && /Busy, try again/.test(rs[1].e) && !again.c && rec.met_on_it && rec.after[0] === 'false|false|2' && rec.after[1] === 'true|true|0', 'join against the file: ' + JSON.stringify(rec)); out.cases.push(rec);
+      rec.after = [await after()]; 
+      ok(!dl(rs) && !rs[0].c && !rs[1].c && rec.met_on_it && rec.after[0] === 'true|true|0', 'join against the file: ' + JSON.stringify(rec)); out.cases.push(rec);
     }
 
     // ── only the kept record was met: the no that comes across, against a tap that holds the address and then wants the person (review 3) ──
-    await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rc_resolve_ctl2', [['perform public.contact_take(target, false);', '']]);
-    for (const [fn, k] of [['agent_person_link_resolve', '5'], ['rc_resolve_ctl2', '6']]) {
-      const who = { name: 'Rcbno' + k, phone: '021 000 085' + k }, a = J(await psql(met('agent_met_save', { how: 'Event', who: 'Just met', ...who }))).contact_id, l = J(await psql(met('agent_lead_create', { kind: 'seller', place: 'Rbvale', ...who }))), b = l.person.contact_id;
+    for (const [fn, k] of [['agent_person_link_resolve', '5'], ['rc_resolve_ctl', '6']]) {
+      const who = { name: 'Rcbno' + k, phone: '021 000 101' + k }, a = J(await psql(met('agent_met_save', { how: 'Event', who: 'Just met', ...who }))).contact_id, l = J(await psql(met('agent_lead_create', { kind: 'seller', place: 'Rbvale', ...who }))), b = l.person.contact_id;
       const em = (await q1(`insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source, got, opted_out_at) values ('${a}', 'email', 'rcbno${k}@example.test', true, 'lead', 'given', null), ('${b}', 'email', 'rcbno${k}@example.test', true, 'lead', 'given', now()) returning id`)).split('\n')[0];
       const link = await q1(`update public.crm_contacts set marketing_consent = 'opted_in' where id = '${a}'; select id from public.person_links where source = 'lead' and source_id = '${l.id}' and doubt_contact_id = '${a}'`);
       const other = `begin; select 1 from public.crm_contact_methods where id = '${em}' for update; select pg_sleep(0.8); update public.crm_contacts set notes = 'rc' where id = '${a}'; commit; select 'other saved';`;
       rs = await race(other, `${AGENT} select public.${fn}('${link}', true)->'said'->>'emails_no';`);
       rec = { case: 'a no against a tap on the address', fn, other: res(rs[0]), mine: res(rs[1]) };
-      if (fn === 'rc_resolve_ctl2') { ok(dl(rs), 'control no: the deadlock is seen: ' + JSON.stringify(rec)); out.controls.push(rec); continue; }
+      if (fn === 'rc_resolve_ctl') { ok(dl(rs), 'control no: the deadlock is seen: ' + JSON.stringify(rec)); out.controls.push(rec); continue; }
       const after = () => q1(`select (select archived_at is not null from public.crm_contacts where id = '${b}') || '|' || (select marketing_consent from public.crm_contacts where id = '${a}') || '|' || (select opted_out_at is not null from public.crm_contact_methods where id = '${em}')`);
-      rec.after = [await after()]; const again = await psql(`${AGENT} select public.${fn}('${link}', true)->'said'->>'emails_no';`); rec.after.push(last(again), await after());
-      ok(!dl(rs) && !rs[0].c && /Busy, try again/.test(rs[1].e) && !again.c && rec.after.join() === 'false|opted_in|false,true,true|opted_out|true', 'a no against a tap: ' + JSON.stringify(rec)); out.cases.push(rec);
+      rec.after = [await after()]; 
+      ok(!dl(rs) && !rs[0].c && !rs[1].c && last(rs[1]) === 'true' && rec.after.join() === 'true|opted_out|true', 'a no against a tap: ' + JSON.stringify(rec)); out.cases.push(rec);
     }
 
     // ── the person first, then the address, against a meeting that has the address first ──

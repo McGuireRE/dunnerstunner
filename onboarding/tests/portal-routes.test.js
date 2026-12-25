@@ -157,7 +157,7 @@ const out = {}; const errs = [];
   // People: the names already on property files, each with its property, linking to it, and a short note
   await open(p, 'people');
   out.people = await p.$$eval('#pPeopleList li', l => l.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
-  expect(out.people.length === 3 && out.people.some(x => /Carol Contact.*Contact.*3 Early Street/.test(x)) && out.people.some(x => /Vera Vendor.*goes by Vee.*12 Pine Hill Road/.test(x)), 'People lists everyone with their property: ' + JSON.stringify(out.people));
+  expect(out.people.length === 3 && out.people.some(x => /Carol Contact.*Contact.*3 Early Street/.test(x)) && out.people.some(x => /Vera Vendor.*12 Pine Hill Road.*goes by Vee/.test(x)), 'People lists everyone with their property: ' + JSON.stringify(out.people));
   out.peopleLinks = await p.$$eval('#pPeopleList a[data-plink^="people/"]', l => l.length);
   expect(out.peopleLinks === 3, '059: each name opens their profile (people/<id>): ' + out.peopleLinks);
   await p.fill('#pPeopleQ', 'early'); await wait(p, 200);
@@ -244,8 +244,8 @@ const out = {}; const errs = [];
     expect(tip && tip.text === tiles[3].desc && tip.left >= 8 && tip.right <= 382 && (await at(p)) === '/portal/', `${scheme} Home: the question mark shows the tile's description inside the screen and stays on Home: ${JSON.stringify(tip)}`);
     // 059: the two Coming soon items sit in a fold at the foot of Start (no page of their own now), closed; the pills wrap with no sideways scroll
     expect(!!(await p.$('#pStart + #pSoon')) && !(await p.$eval('#pSoon', d => d.open)) && /Improvements and preparation assessment/.test(await p.textContent('#pSoon')) && /Desktop analysis/.test(await p.textContent('#pSoon')), `${scheme} Home: the Coming soon items in a closed fold under Start`);
-    // (Tim, 8 Dec 2026) the Look up row under Start: one button, Sales library, with its balloon; the seven Start pills are unchanged
-    expect(!!(await p.$('#pSoon + #pLookUp')) && (await p.$$('#pLookUp .p-step')).length === 1 && (await p.textContent('#pLookUp .p-step a')).trim() === 'Sales library' && /Every sale on record, with your corrections and notes/.test(await p.getAttribute('#pLookUp .qm', 'data-qm') || '') && (await p.$$('#pStart .p-step')).length === 7, `${scheme} Home: the Look up row with the Sales library button, under Start`);
+    // (Tim, 8 Dec 2026) the Look up row under Start: Sales library, with its balloon, then Lawyers and agents; the seven Start pills are unchanged
+    expect(!!(await p.$('#pSoon + #pLookUp')) && (await p.$$eval('#pLookUp .p-step a', l => l.map(x => x.textContent.trim()))).join('|') === 'Sales library|Lawyers and agents' && /Every sale on record, with your corrections and notes/.test(await p.getAttribute('#pLookUp .qm', 'data-qm') || '') && (await p.$$('#pStart .p-step')).length === 7, `${scheme} Home: the Look up row with the Sales library button, under Start`);
     expect(await p.$$eval('#pLookUp .p-step', l => l.every(s => s.getBoundingClientRect().right <= 390)), `${scheme} Home: the Look up button sits inside the screen`);
     expect(!(await side(p)), `${scheme} Home: no sideways scroll at 390 px`);
     o.rows = await p.$$eval('#pStart .p-step', l => new Set(l.map(s => Math.round(s.getBoundingClientRect().top))).size);
