@@ -2,7 +2,7 @@
 -- onboarding/tests/pipeline-map-rollback.js, which puts the whole migration inside the block, so one statement applies it, runs the checks
 -- and then raises, which undoes it all. Nothing is kept: no table, index, function, trigger, secret or row.
 -- Each check ends "true" when it is right; "false", or words in CAPITALS, mean something was wrong; the first line counts them.
--- Needs 081 applied first. Written to run as the practice run on LIVE (once Tim says "ready", by the thread, never the builder) as well as
+-- Needs 099 applied first. Written to run as the practice run on LIVE (once Tim says "ready", by the thread, never the builder) as well as
 -- on the local stand-in. It only reads what is already there (to show nothing stored changes) and writes invented rows of its own inside the
 -- block (names Rbsomething, emails at example.com, addresses "9nnn Rbmap Street, Rbvale", numbers 021 000 00xx), all undone by the final
 -- raise. Nothing is emailed or texted, and nothing calls LockedOn or LINZ. It prints true or false only: never a name, number, address, email
@@ -17,14 +17,14 @@ declare out text := ''; j jsonb; j2 jsonb; j3 jsonb; x text; y text; n int; fnn 
     'map_same_house', 'lockedon_marked', 'lockedon_flagged', 'lockedon_details', 'lockedon_held', 'lockedon_client_put', 'lockedon_mark_key', 'lockedon_mark', 'lockedon_mark_done', 'lockedon_mark_put', 'lockedon_mark_move', 'lockedon_mark_hold', 'lockedon_code', 'lockedon_reach', 'lockedon_holders', 'lockedon_names', 'lockedon_who', 'lockedon_as_left', 'lockedon_method_left', 'lockedon_hold', 'lockedon_his',
     'lockedon_away', 'lockedon_nameless', 'lockedon_by', 'lockedon_mark_ways', 'lockedon_mark_own', 'lockedon_alone', 'lockedon_marked_by', 'lockedon_join',
     'lockedon_fit', 'lockedon_fits', 'lockedon_fit_of', 'lockedon_nm', 'lockedon_flag', 'lockedon_said', 'lockedon_name_way', 'lockedon_flag_row', 'lockedon_on', 'lockedon_why', 'lockedon_close', 'lockedon_ask', 'lockedon_open', 'lockedon_not_them', 'lockedon_left', 'lockedon_carry', 'lockedon_repoint'];
-  joins_ text[] := array['person_join_carry', 'person_join_take', 'person_carry_no', 'double_known', 'double_take', 'agent_home_double_join', 'agent_goal_double_join', 'agent_lead_people_for'];   -- 081's, 083's, 097's and 061's, with lines marked 101 added (compared without their whole-line comments, which the practice run leaves out)
+  joins_ text[] := array['person_join_carry', 'person_join_take', 'person_carry_no', 'double_known', 'double_take', 'agent_home_double_join', 'agent_goal_double_join', 'agent_lead_people_for'];   -- 099's, 083's, 097's and 061's, with lines marked 101 added (compared without their whole-line comments, which the practice run leaves out)
   fns_before text; join_before text; trg_before text; pol_before text; sig_before text; before_ jsonb := '{}'; t text; sec text;
   p1 uuid; p2 uuid; p3 uuid; p4 uuid; p5 uuid; l1 uuid; l2 uuid; l3 uuid; l4 uuid; c1 uuid; c2 uuid; c3 uuid; c4 uuid; c5 uuid; ag uuid; run_ uuid; rid uuid; rid2 uuid; req jsonb; words jsonb := '{"prospect":"lead","appraised":"appr","signed up":"list","old":"out","sold":"lead"}';
   counts_before jsonb; said timestamptz := now() - interval '1 day';
 begin
   if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) is distinct from '760e3d102c39745128881f89f0bf8534' then
     raise exception 'STOPPED: the signing guard is not the one expected (md5 %), so nothing was run', md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)); end if;
-  if to_regprocedure('public.agent_people_cards()') is null then raise exception 'STOPPED: 081 is not here, so 101 was not run'; end if;
+  if to_regprocedure('public.agent_people_cards()') is null then raise exception 'STOPPED: 099 is not here, so 101 was not run'; end if;
   if to_regclass('public.map_points') is not null then raise exception 'STOPPED: 101 is already applied here'; end if;
 
   -- ── before 101 ──

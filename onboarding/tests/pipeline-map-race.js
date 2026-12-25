@@ -23,7 +23,7 @@
 //             import whose home has been joined to another is refused its Undo, and nothing is changed by the try.
 //   hidden    (not a race) what he did himself between two imports still holds the first one, though the second and its Undo have written on the same
 //             lead since: his words on it, and a lead of his own at that home.
-// Makes a scratch database from a stand-in (SR_TEMPLATE, default lc_tpl: tests/leads-cards-build.sh makes it), puts on 081 and 101 (081 only when it
+// Makes a scratch database from a stand-in (SR_TEMPLATE, default lc_tpl: tests/leads-cards-build.sh makes it), puts on 099 and 101 (099 only when it
 // is not there yet), then invented rows.
 // SR_PREFIX names the scratch database (default race_). SR_101 is another copy of the migration to try, to see a check fail on older code.
 // Run: TZ=Pacific/Auckland node onboarding/tests/pipeline-map-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js).
@@ -49,7 +49,7 @@ const feed = (o) => `select public.lockedon_feed((select value from public.app_s
 (async () => {
   execFileSync(C0, [...CA, '-T', T, DB], { cwd: '/tmp' });
   try {
-    for (const [f, has] of [['081_leads_cards.sql', 'agent_people_cards'], ['101_pipeline_map.sql']]) { if (has && await one(`select exists (select 1 from pg_proc where proname = '${has}')`) === 't') continue; const m = await psql(fs.readFileSync(f.startsWith('101') && process.env.SR_101 || path.join(__dirname, '..', 'migrations', f), 'utf8')); if (m.c) throw new Error(f + ' did not apply: ' + m.e); }
+    for (const [f, has] of [['099_leads_cards.sql', 'agent_people_cards'], ['101_pipeline_map.sql']]) { if (has && await one(`select exists (select 1 from pg_proc where proname = '${has}')`) === 't') continue; const m = await psql(fs.readFileSync(f.startsWith('101') && process.env.SR_101 || path.join(__dirname, '..', 'migrations', f), 'utf8')); if (m.c) throw new Error(f + ' did not apply: ' + m.e); }
     const row = (n, id, no, x) => Object.assign({ n, id, status: 'Prospect', address: `${no} Rbrace Street, Rbvale` }, x);
     const leadsAt = no => one(`select count(*) from public.leads l join public.properties p on p.id = l.property_id where p.address ilike '${no} Rbrace%'`), places = no => one(`select count(*) from public.properties where address ilike '${no} Rbrace%'`);
     // import

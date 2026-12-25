@@ -1,13 +1,13 @@
--- 101: The pipeline on a map, suburbs, What's nearby and LockedOn (onboarding/PIPELINE-PLAN.md, part A2). Goes on after 097 and
--- then 081, last.
+-- 101: The pipeline on a map, suburbs, What's nearby and LockedOn (onboarding/PIPELINE-PLAN.md, part A2). Goes on after 099 (leads and
+-- people as tiles), the last of its line.
 -- Tim's go-ahead to build: his tap, 25 December 2026, 9:56am, "Yes, build all three parts". Written and tested on the local stand-in only
 -- (tests/pipeline-map-rollback.js, tests/pipeline-map-race.js, tests/pipeline-map-random.js); NOT applied.
 --
 -- Additive. No existing trigger, policy, table or stored row is changed, and no existing function but these eight, each its
 -- own text with only the lines marked 101 added. This migration stops by itself, with nothing changed, when any is not as the one before left it:
---   person_join_carry      081's. What LockedOn has said of the record put away, and its do-not-contact mark, go
+--   person_join_carry      099's. What LockedOn has said of the record put away, and its do-not-contact mark, go
 --                          to the one kept.
---   person_join_take       081's. LockedOn's rows are taken with the rest, at once and without waiting.
+--   person_join_take       099's. LockedOn's rows are taken with the rest, at once and without waiting.
 --   person_carry_no        083's. The mark follows on both roads, whether or not the newer record is put away, and closes every way to reach them.
 --   double_known, double_take, agent_home_double_join, agent_goal_double_join
 --                          097's. The doubles page knows LockedOn's rows, takes them without waiting, and moves them with a home or a goal.
@@ -1313,13 +1313,13 @@ begin
 end $$;
 
 -- ── 7. "Same person" ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
--- Two records are joined on two roads: "Same person" (061, 081, 083), and the doubles page (097), for people, homes and goals. Both use 081's
+-- Two records are joined on two roads: "Same person" (061, 099, 083), and the doubles page (097), for people, homes and goals. Both use 099's
 -- person_join_carry and 083's person_carry_no, so those carry what LockedOn has said, and an import that filled the record put away can still be undone.
 -- Each function here is the one before it, whole, with only the lines marked 101 added.
 do $guard$ declare x record; begin   -- (compared without their whole-line comments)
-  for x in select * from (values ('person_join_carry(uuid,uuid)', '261b0eb20211333171f888d76c415961'), ('person_join_take(uuid)', '93d0c7e006569314a1643dffd10e2d78'), ('person_carry_no(uuid,uuid)', '6ab53378adfafd9d187822c28250b3c1'),
-      ('double_known(text)', 'aafd0f73fcb309141456567dda242773'), ('double_take(text,uuid,uuid)', '770448dbabb5ce308f3b68278ff8cdbe'), ('agent_home_double_join(uuid,uuid,text)', '2bcaeeaea97510086ec03f05e154ae6e'),
-      ('agent_goal_double_join(uuid,uuid,text)', '9a4a88103372833aa3c87c3c6c6c33ff'), ('agent_lead_people_for(uuid)', 'f1b07e4965cb384784fad9fd4ff1c336')) q(f, m) loop
+  for x in select * from (values ('person_join_carry(uuid,uuid)', '261b0eb20211333171f888d76c415961'), ('person_join_take(uuid)', 'cec6a5fcbc9e3692796ce7e44840065c'), ('person_carry_no(uuid,uuid)', '6ab53378adfafd9d187822c28250b3c1'),
+      ('double_known(text)', 'aafd0f73fcb309141456567dda242773'), ('double_take(text,uuid,uuid)', '770448dbabb5ce308f3b68278ff8cdbe'), ('agent_home_double_join(uuid,uuid,text)', '0189edd448b7689a2bb90b5205372485'),
+      ('agent_goal_double_join(uuid,uuid,text)', '616d934b4b341ad193868b8357159ff1'), ('agent_lead_people_for(uuid)', 'f1b07e4965cb384784fad9fd4ff1c336')) q(f, m) loop
     if (select md5(regexp_replace(p.prosrc, E'\n[ \t]*--[^\n]*', '', 'g')) from pg_proc p where p.oid = to_regprocedure('public.' || x.f)) is distinct from x.m then
       raise exception 'STOPPED: % is not the one the migrations before this left, so 101 would undo a change to it. Nothing was changed. Read it again and put 101''s marked lines into it', x.f; end if;
   end loop;
@@ -1445,6 +1445,7 @@ begin
         perform 1 from public.agreement_people where id = l.source_id for no key update nowait;
         select a.property_id, y.legal_name into pid, nm from public.agreement_people y join public.agreements a on a.id = y.agreement_id where y.id = l.source_id;
         pps := pps || array(select x.id from public.property_people x where x.property_id = pid);
+        perform 1 from public.property_timelines where property_id = pid and closed_at is null for no key update nowait;   -- 098's campaign_person_off notes there when that save gives a row on the file another name
       elsif l.source = 'ql_listing' then perform 1 from public.ql_listings where id = l.source_id for no key update nowait;
       elsif l.source in ('lead', 'lead_person') then
         -- lead_person_join: this lead and any other either is on or told Tim about, and what goes with the duplicate
@@ -1723,8 +1724,8 @@ begin
      and not (x.source = 'property_people' and exists (select 1 from public.property_people y where y.id = x.source_id and y.property_id = p_go))
      and not (x.source = 'prelisting' and exists (select 1 from public.prelistings y where y.id = x.source_id and y.property_id = p_go))
      and not (x.source = 'agreement_people' and exists (select 1 from public.agreement_people y join public.agreements a on a.id = y.agreement_id where y.id = x.source_id and a.property_id = p_go));
-  update public.crm_property_links y set started_on = case when y.is_current then greatest(y.started_on, x.started_on) else x.started_on end, is_current = true, ended_on = null from public.crm_property_links x   -- 081: someone interested in both, the same how: one interest, the later date
-   where x.property_id = p_go and x.is_current and x.role in ('enquirer', 'open_home_attendee', 'viewing') and y.property_id = p_keep and y.contact_id = x.contact_id and y.role = x.role;   -- 081
+  update public.crm_property_links y set started_on = case when y.is_current then greatest(y.started_on, x.started_on) else x.started_on end, is_current = true, ended_on = null from public.crm_property_links x   -- 099: someone interested in both, the same how: one interest, the later date
+   where x.property_id = p_go and x.is_current and x.role in ('enquirer', 'open_home_attendee', 'viewing') and y.property_id = p_keep and y.contact_id = x.contact_id and y.role = x.role;   -- 099
   -- who owns it, and was: copied where the home kept doesn't have that person in that part already, then ended on the one that goes
   insert into public.crm_property_links (contact_id, property_id, role, is_current, started_on, ended_on, notes, source)
     select x.contact_id, p_keep, x.role, x.is_current, x.started_on, x.ended_on, x.notes, x.source from public.crm_property_links x where x.property_id = p_go on conflict (contact_id, property_id, role) do nothing;
@@ -1808,7 +1809,7 @@ begin
   end if;
   -- blanks on the kept goal are filled; what differs goes into its notes under a dated line
   if btrim(g.said) <> '' and btrim(k.said) <> '' and public.norm_name(g.said) <> public.norm_name(k.said) then o := o || ('what was said: ' || btrim(g.said)); end if;
-  if g.source is not null and public.lead_source_read(k.source, k.came_from) <> g.source then o := o || ('source: ' || public.contact_how_word(g.source)); end if;   -- 081
+  if public.lead_source_read(k.source, k.came_from) <> public.lead_source_read(g.source, g.came_from) then o := o || ('source: ' || public.contact_how_word(public.lead_source_read(g.source, g.came_from))); end if;   -- 099: as each one reads, a sales report goal by its words
   if btrim(g.came_from) <> '' and btrim(k.came_from) <> '' and public.norm_name(g.came_from) <> public.norm_name(k.came_from) then o := o || ('came from ' || btrim(g.came_from)); end if;
   if btrim(g.link) <> '' and btrim(k.link) <> '' and g.link <> k.link then o := o || ('link ' || btrim(g.link)); end if;
   if g.told_by_contact_id is not null and k.told_by_contact_id is not null and g.told_by_contact_id <> k.told_by_contact_id then o := o || ('told by ' || public.person_shown(g.told_by_contact_id));
@@ -1816,7 +1817,11 @@ begin
   if btrim(g.notes) <> '' then o := o || ('its notes: ' || btrim(g.notes)); end if;
   nt := btrim(k.notes); if array_length(o, 1) > 0 then nt := concat_ws(E'\n', nullif(nt, ''), 'From the goal joined on ' || dt || ', ' || rtrim(array_to_string(o, '; '), '. ') || '.'); end if;
   if length(nt) > 20000 then raise exception 'The notes on these two are too long to go together. Shorten one first'; end if;
-  update public.leads set source = case when public.lead_source_read(k.source, k.came_from) is null then g.source else k.source end, signs = public.lead_signs_in(to_jsonb(k.signs || g.signs)) where id = p_keep;   -- 081: a source it had none of is filled, and what tipped him off on either stays
+  -- 099: a source it had none of is filled, and what tipped him off on either stays. A sales report goal with no source set is one by its words (came_from):
+  -- where those come across (next, the kept one having none) they say so by themselves and nothing is set; where the kept one has words of its own they
+  -- can't, so the source is set, or the goal would stop reading as the sales report everywhere it is shown
+  update public.leads set source = case when public.lead_source_read(k.source, k.came_from) is not null then k.source when g.source is null and btrim(k.came_from) = '' then null else public.lead_source_read(g.source, g.came_from) end,   -- 099
+    signs = public.lead_signs_in(to_jsonb(k.signs || g.signs)) where id = p_keep;   -- 099
   update public.leads set notes = nt, said = case when btrim(k.said) = '' then g.said else k.said end, came_from = case when btrim(k.came_from) = '' then g.came_from else k.came_from end,
     link = case when btrim(k.link) = '' then g.link else k.link end, told_by = case when btrim(k.told_by) = '' and k.told_by_contact_id is null then g.told_by else k.told_by end,
     told_by_contact_id = case when btrim(k.told_by) = '' or k.told_by_contact_id is not null then coalesce(k.told_by_contact_id, g.told_by_contact_id) else null end,
@@ -1922,7 +1927,7 @@ begin
   if pid is null and not clash and k is not null then
     x := array(select i::uuid from jsonb_array_elements_text(coalesce(hs->'k'->k, '[]'::jsonb)) i);
     if cardinality(x) = 1 then pid := x[1]; end if;
-    -- a home the portal does not have: a place, as Interested in makes one (081), never a lead; only when the address is whole and like no other
+    -- a home the portal does not have: a place, as Interested in makes one (099), never a lead; only when the address is whole and like no other
     if cardinality(x) = 0 and not (coalesce(hs->'s', '{}'::jsonb) ? public.map_key_street(ad)) and coalesce((public.appraisal_addr_parts(public.sales_addr_fold(ad))->>'known')::boolean, false) then select z.property_id into pid from public.lead_property_for(ad) z; end if;
   end if;
   if pid is not null and public.property_is_removed(pid) then return '{"is":"out"}'; end if;
@@ -1961,7 +1966,7 @@ begin
       'tags', (select coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'name', g.name) order by lower(g.name), g.id), '[]'::jsonb) from public.crm_tags g where g.id in (select x.tag_id from public.crm_contact_tags x where x.contact_id = any (o.ids))),
       'interests', (select coalesce(jsonb_agg(i || jsonb_build_object('contact_id', u) order by i->>'on' desc nulls last), '[]'::jsonb) from unnest(o.ids) u cross join lateral jsonb_array_elements(public.person_interests_json(u)) i),
       'tasks_open', cardinality(k.ids), 'tasks_overdue', cardinality(k.late), 'task_ids', to_jsonb(k.ids), 'task_late_ids', to_jsonb(k.late),
-      -- as a lead's tile says them (081): the first thing due, and the newest call, visit, message, email or letter
+      -- as a lead's tile says them (099): the first thing due, and the newest call, visit, message, email or letter
       'step', (select jsonb_build_object('id', t.id, 'title', t.title, 'due_at', t.due_at) from public.crm_tasks t where t.id = any (k.ids) order by t.due_at nulls last, t.id limit 1),
       'last_touch', (select max(m.occurred_at) from public.crm_communications m where m.channel not in ('note', 'sighting') and m.id in (select x.communication_id from public.crm_communication_links x where x.property_id = h.id or x.lead_id = any (o.lids) or x.contact_id = any (o.ids))),
       'find', lower(h.address) || coalesce((select ' ' || string_agg(public.person_find_text(u), ' ') from unnest(o.ids) u), '')) order by h.created_at desc, h.id), '[]'::jsonb) into hs

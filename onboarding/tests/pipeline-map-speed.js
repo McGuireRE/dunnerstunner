@@ -7,7 +7,7 @@
 //   Undo          agent_lockedon_undo of each, the newest first
 //   an answer     agent_lockedon_settle on one of the 200
 // Every person, home, email and number is invented. Makes one scratch database from a stand-in (SR_TEMPLATE, default lc_tpl: tests/leads-cards-build.sh
-// makes it), puts 081 and 101 on it (SR_101: another copy of 101, to see this fail on slower code), and drops it at the end.
+// makes it), puts 099 and 101 on it (SR_101: another copy of 101, to see this fail on slower code), and drops it at the end.
 // Run (under a minute): TZ=Pacific/Auckland node onboarding/tests/pipeline-map-speed.js [people, 1500] [homes, 1000] [waiting, 200]
 // SR_PREFIX goes in front of the databases' names; SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js. Named .js, not .test.js, so
 // run-all.js doesn't run it (it needs PostgreSQL).
@@ -28,7 +28,7 @@ const home = i => `${100 + i} Rbs${String.fromCharCode(97 + i % 20)}way Street, 
 let failed = '';
 try {
   let r = sh(CR, ['-T', T, DB]); if (r.c !== 0) throw new Error(r.e);
-  if (psql("select to_regclass('public.crm_sources') is null") === 't') psql(mig('081_leads_cards.sql'));
+  if (psql("select to_regclass('public.crm_sources') is null") === 't') psql(mig('099_leads_cards.sql'));
   psql(process.env.SR_101 ? fs.readFileSync(process.env.SR_101, 'utf8') : mig('101_pipeline_map.sql'));
   const ppl = Array.from({ length: +PEOPLE }, (_, i) => Object.assign({ i }, who(i))), hs = Array.from({ length: +HOMES }, (_, i) => ({ i, a: home(i) }));
   psql(`${me}insert into public.crm_contacts (kind, display_name, lead_source, relationship, marketing_consent) select 'person', x->>'name', 'rbs' || (x->>'i'), 'lead', 'unknown' from jsonb_array_elements(${J(ppl)}) x;

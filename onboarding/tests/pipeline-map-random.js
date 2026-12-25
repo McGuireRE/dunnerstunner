@@ -12,7 +12,7 @@
 //   LockedOn overwrites nobody's name, email or number, nothing of its points at a record that has gone, and no run or settled row holds a detail.
 // It fails, and says so, when its database session ends early, and takes its databases away whatever happens.
 // Every person, home, email and number is invented. Makes scratch databases from a stand-in (SR_TEMPLATE, default lc_tpl: tests/leads-cards-build.sh makes
-// it), puts on 081 where it is missing, then 101 (SR_101: another copy of it, to see this fail on older code), and drops them at the end.
+// it), puts on 099 where it is missing, then 101 (SR_101: another copy of it, to see this fail on older code), and drops them at the end.
 // Run (a minute or two a hundred): TZ=Pacific/Auckland node onboarding/tests/pipeline-map-random.js [how many, 100] [first seed, 1] [steps, 20]
 // One seed by itself, with every step printed: node onboarding/tests/pipeline-map-random.js 1 <seed> 20 all
 // SR_PREFIX goes in front of the databases' names; SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js. Named .js, not .test.js, so
@@ -23,7 +23,7 @@ const [,, N = '100', S0 = '1', STEPS = '20', ALL] = process.argv, PRE = process.
 const cmd = (v, d) => (process.env[v] || d).split(' '), P = cmd('SR_PSQL', 'sudo -u postgres psql'), CR = cmd('SR_CREATEDB', 'sudo -u postgres createdb'), DR = cmd('SR_DROPDB', 'sudo -u postgres dropdb');
 const sh = (c, more, input) => { const r = spawnSync(c[0], c.slice(1).concat(more), { cwd: '/tmp', input, encoding: 'utf8', maxBuffer: 1 << 28 }); return { c: r.status, o: String(r.stdout || '').trim(), e: String(r.stderr || '').trim() }; };
 const make = () => { const r = sh(CR, ['-T', T, TPL]); if (r.c) throw new Error(r.e); const has = n => sh(P, ['-d', TPL, '-Atqc', `select exists (select 1 from pg_proc where proname = '${n}')`]).o === 't';
-  for (const [f, n] of [['081_leads_cards.sql', 'agent_people_cards'], ['101_pipeline_map.sql']]) { if (n && has(n)) continue; const m = sh(P, ['-d', TPL, '-q', '-v', 'ON_ERROR_STOP=1', '-f', '-'], fs.readFileSync(!n && process.env.SR_101 || path.join(__dirname, '..', 'migrations', f), 'utf8')); if (m.c) throw new Error(f + ' did not apply: ' + m.e.slice(0, 400)); }
+  for (const [f, n] of [['099_leads_cards.sql', 'agent_people_cards'], ['101_pipeline_map.sql']]) { if (n && has(n)) continue; const m = sh(P, ['-d', TPL, '-q', '-v', 'ON_ERROR_STOP=1', '-f', '-'], fs.readFileSync(!n && process.env.SR_101 || path.join(__dirname, '..', 'migrations', f), 'utf8')); if (m.c) throw new Error(f + ' did not apply: ' + m.e.slice(0, 400)); }
   // the whole of what matters, as one value; and whether each mark is held
   const h = sh(P, ['-d', TPL, '-q', '-v', 'ON_ERROR_STOP=1', '-f', '-'], `create function public.rb_snap() returns jsonb language sql security definer set search_path = public as $$ select jsonb_build_object(
     'c', (select coalesce(jsonb_object_agg(id, jsonb_build_object('at', created_at, 'n', display_name, 'cl', lockedon_client_id, 'no', marketing_consent = 'opted_out', 'st', status, 'how', consent_source, 'arch', archived_at is not null, 'away', archived_at is not null and archived_by is null)), '{}') from crm_contacts),
