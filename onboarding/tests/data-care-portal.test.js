@@ -78,14 +78,15 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
     await rpc(p, 'agent_lead_card', { p_id: z.id, p_doc: zOld });   // the second lead shows its older picture, by his pick
     const zPage = () => p.evaluate(() => ({ lead: (document.getElementById('ldPage') || {}).dataset?.lead, count: (document.getElementById('ldRepoN') || {}).textContent,
       strip: [...document.querySelectorAll('#ldPics [data-strip-doc]')].map(x => x.dataset.stripDoc.slice(0, 1) + x.dataset.stripDoc.slice(-1)),
-      list: [...document.querySelectorAll('#repoSaved .repo-item')].map(x => x.dataset.doc.slice(0, 1) + x.dataset.doc.slice(-1)),
-      on: [...document.querySelectorAll('#repoSaved .repo-item.on-card')].map(x => x.dataset.doc.slice(0, 1) + x.dataset.doc.slice(-1)) }));
+      // 082: a place's photos are tiles; the dots open one photo's own buttons
+      list: [...document.querySelectorAll('#repoPhotos [data-ord]')].map(x => x.dataset.ord.slice(0, 1) + x.dataset.ord.slice(-1)),
+      on: [...document.querySelectorAll('#repoPhotos [data-ord]')].filter(x => /On the card/.test(x.querySelector('.ord-pic').textContent)).map(x => x.dataset.ord.slice(0, 1) + x.dataset.ord.slice(-1)) }));
     const openFold = () => p.evaluate(() => { document.getElementById('ldRepo').open = true; });
     const right = v => v.lead === z.id && v.count === '2' && v.strip.join() === 'b2,b1' && v.list.join() === 'b2,b1' && v.on.join() === 'b2';
     // the refresh after Remove is slow; he opens the other lead before it answers
     await nav(p, 'leads/' + a.id); await openFold();
     await set(p, 'mockReadDelay', 'property_documents:1800');
-    await p.click('#repoSaved .repo-item[data-doc="aaaaaaaa-0000-4000-8000-000000000003"] [data-rp-archive]'); await wait(p, 250);
+    await p.click('#repoPhotos [data-ord-more="aaaaaaaa-0000-4000-8000-000000000003"]'); await p.click('#repoOne [data-rp-archive]'); await wait(p, 250);
     await set(p, 'mockReadDelay', null);
     await nav(p, 'leads/' + z.id, 700);
     const before = await zPage(); expect(right(before), '6: the second lead drawn: ' + JSON.stringify(before));
@@ -95,7 +96,7 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
     // "Show on the card" is slow; he opens the other lead before it answers
     await nav(p, 'leads/' + a.id); await openFold();
     await set(p, 'mockSlowRpc', JSON.stringify({ agent_lead_card: 1800 }));
-    await p.click('#repoSaved .repo-item[data-doc="aaaaaaaa-0000-4000-8000-000000000002"] [data-rp-card]'); await wait(p, 150);
+    await p.click('#repoPhotos [data-ord-more="aaaaaaaa-0000-4000-8000-000000000002"]'); await p.click('#repoOne [data-rp-card]'); await wait(p, 150);
     await nav(p, 'leads/' + z.id, 700); await wait(p, 1900);
     out.card = await zPage();
     expect(right(out.card), '6: a late "Show on the card" left the other lead\'s card picture alone: ' + JSON.stringify(out.card));
