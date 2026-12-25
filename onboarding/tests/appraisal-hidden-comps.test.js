@@ -86,7 +86,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   await p.goto(PB + 'appraisals/' + AV); await wait(p, 1800); await shot(p, 'live');
   const live = await drawn(p), L = await read(p); out.live = L;
   // its own sale stays in the suburb's list of every home sold (that list is every sale, not the comparables), but nowhere else
-  // 090 (look 13): that list's sales are also the graph's pale dots, one for its row, with no number and nothing to say Tim looked at it
+  // 089 (look 13): that list's sales are also the graph's pale dots, one for its row, with no number and nothing to say Tim looked at it
   const paleOnes = live.match(/<circle class="mk-other"[^>]*><title>[^<]*<\/title><\/circle>/g) || [];
   expect(paleOnes.filter(x => x.includes(HIDDEN)).length === 2 && new Set(paleOnes.map(x => x.replace(/ c[xy]="[^"]*"| r="[^"]*"|<title>.*<\/title>/g, ''))).size === 1, 'the hidden home\'s sale is a pale dot like any other (one in each drawing): ' + paleOnes.filter(x => x.includes(HIDDEN)).length);
   const noSuburb = live.replace(/<section class="apv-suburb">[\s\S]*?<\/section>/, '').replace(/<circle class="mk-other"[^>]*><title>[^<]*<\/title><\/circle>/g, '');

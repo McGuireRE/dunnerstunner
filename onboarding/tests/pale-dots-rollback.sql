@@ -1,4 +1,4 @@
--- Rollback test for migration 090 (pale dots for every suburb sale, look 13; the number is provisional). Run with
+-- Rollback test for migration 089 (pale dots for every suburb sale, look 13; the number is provisional). Run with
 -- onboarding/tests/pale-dots-rollback.js, which puts the whole migration inside the block, so one statement applies it, runs the checks
 -- and then raises, which undoes it all. Nothing is kept: no function, no row.
 -- The output is ONE line, the exception message: "all checks passed | ..." or "PROBLEMS: n | ...". Lower case reads as expected; CAPITALS
@@ -15,11 +15,11 @@ declare out text := ''; x text; j jsonb; j0 jsonb; pid uuid; a_old uuid; a1 uuid
   mail text := E'Hello Robin,\n\nYour appraisal is ready.\n\n[the appraisal link]\n\nTim';
   flds jsonb := '{"ranges":[{"key":"A","option":"Your home","low":520000,"high":575000}]}'; secs jsonb := '[{"type":"para","text":"RB words."}]';
 begin
-  -- the function here must be exactly the one 090 was written from (066's), or nothing is run
+  -- the function here must be exactly the one 089 was written from (066's), or nothing is run
   select prosrc into src_before from pg_proc where oid = fn;
-  if md5(src_before) is distinct from '43372a2ceff559e1019a6612ae256cd0' then raise exception 'STOPPED: appraisal_snapshot_build here is not the one 090 was written from (md5 %), so nothing was run', md5(src_before); end if;
+  if md5(src_before) is distinct from '43372a2ceff559e1019a6612ae256cd0' then raise exception 'STOPPED: appraisal_snapshot_build here is not the one 089 was written from (md5 %), so nothing was run', md5(src_before); end if;
 
-  -- ── before 090: a draft as 066 builds it, and a copy really sent and sealed (look 12) ──
+  -- ── before 089: a draft as 066 builds it, and a copy really sent and sealed (look 12) ──
   insert into public.agents (email, name) values ('rb-pale-agent@example.com', 'RB Agent');
   insert into public.properties (address) values ('RB 5 Pale Street, Rbpale') returning id into pid;
   insert into public.property_people (property_id, position, legal_name, pref_name, email, role, source) values (pid, 1, 'Robin Rbpale', 'Robin', 'rb-pale-owner@example.com', 'owner', 'agreement');
@@ -45,7 +45,7 @@ begin
 
   $mig$__MIGRATION__$mig$
 
-  -- ── applying 090 changes one function by one number, and nothing else ──
+  -- ── applying 089 changes one function by one number, and nothing else ──
   select replace(prosrc, '''v'', 1, ''look'', 13, ''title''', '''v'', 1, ''look'', 12, ''title''') into x from pg_proc where oid = fn;
   out := out || 'the snapshot build is 066''s with only look 13: ' || (x = src_before) || '; ';
   select coalesce(p.proacl::text, '') || '/' || p.proowner || '/' || p.prosecdef || '/' || p.provolatile::text || '/' || coalesce(p.proconfig::text, '') into x from pg_proc p where p.oid = fn;

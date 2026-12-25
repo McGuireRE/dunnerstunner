@@ -93,7 +93,7 @@ Per appraisal: 6 people with a live share, 20 shares ever. Per seller, over all 
 ## Go-live order
 0. Run tests/appraisal-sharing-practice.sql first. It says STOPPED, and runs nothing, if live's `claim_my_agreements`, `require_open`, `vendor_sign`,
    `agent_sign_in_person` or `vendor_appraisal_proceed` is not the text 092 was written from.
-1. 090 and 091 first (they replace `appraisal_snapshot_build`; 092 doesn't touch it), then 092.
+1. 089 and 091 first (they replace `appraisal_snapshot_build`; 092 doesn't touch it), then 092.
 2. The notify function (it knows the new emails; the old page never asks for them).
 3. The page. An older page still open keeps working: it sends no `whatChanged` or `shares`, and shows "This appraisal isn't here" for a notice
    it can't draw. So publish the page before Tim first withdraws anything.

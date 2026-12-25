@@ -1,4 +1,4 @@
-// Pale dots for every suburb sale on the price evidence graph (090, look 13, Tim, December 2026), on the page, against the mock database
+// Pale dots for every suburb sale on the price evidence graph (089, look 13, Tim, December 2026), on the page, against the mock database
 // with invented data only. Checks: Tim's draft draws every other home sold in the suburb as a small pale dot, from the same rows as the
 // "Every home sold in" table, a comparable's own sale once; a tap on or near one says its address, price and date, on the page and full
 // size, and a numbered dot still opens its home; Send seals look 13 and Tim's copy and the vendor's page draw exactly as his draft did; a

@@ -353,7 +353,7 @@
   // marketing method and days on the market, fixed at sealing (a copy sealed at 11 has no tag of where their home sits)
   // 12 (066, the comparison scale, December 2026): a comparable whose comparison is shown and that carries Tim's step (compare_step)
   // has one more pill, from "This home has a clear edge" to "Yours has a clear edge" (EDGE_TAGS)
-  // 13 (090, December 2026): the price evidence graph draws every other home sold in the suburb in the past year as a small pale dot, and
+  // 13 (089, December 2026): the price evidence graph draws every other home sold in the suburb in the past year as a small pale dot, and
   // keeps a numbered dot within 37 days of its true date
   const LOOK = 13;
   let OLD_LOOK = LOOK;
@@ -1462,7 +1462,7 @@
     const two = OLD_LOOK >= 11;
     const comps = (two ? grouped : x => x)(shownComps(ev.comps).map(vendorComp));
     const scat = OLD_LOOK >= 4;
-    // 090 (look 13): the suburb's other sales, the same rows as the "Every home sold in" table, each a pale dot; a sale that is also a
+    // 089 (look 13): the suburb's other sales, the same rows as the "Every home sold in" table, each a pale dot; a sale that is also a
     // comparable on the graph is drawn once, as its numbered dot
     const ss = ev.suburbSales, others = OLD_LOOK >= 13 && ss && ss.to ? suburbRows(ss).filter(r => !comps.some(c => ownSale(c, r))).map(r => ({ price: r.price, date: isoDay(r.sold_on), label: r.address || '' })) : [];
     const pale = OLD_LOOK >= 13 ? { near: true, others: { rows: others, area: String((ss && (ss.area || ss.suburb)) || '').trim() } } : {};

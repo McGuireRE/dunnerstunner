@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the local stand-in database migration 092's rollback and race tests run on: the appraisal chain to 074 with the DwellHub
-# connection (056, on tests/vault-standin.sql), the agreements, signatures and people, the sales report and texts to 079, then 090 and 091.
+# connection (056, on tests/vault-standin.sql), the agreements, signatures and people, the sales report and texts to 079, then 089 and 091.
 # Everything 092 follows on live but 092 itself. Usage: PGHOST=... PGPORT=... PGUSER=... tests/appraisal-sharing-chain.sh <database>
 # The database is dropped and made again: a local stand-in only, NEVER the live project. If any step fails it is dropped, so a half-built
 # one can never be tested on. EXTRA="file1.sql file2.sql" adds files at the end.
@@ -40,9 +40,9 @@ awk '/^create table public.crm_tasks \(/{p=1} p{print} /^\);$/{if(p) exit}' test
 echo "alter table public.crm_tasks add column lead_id uuid references public.leads(id) on delete cascade;" >> "$T/b.sql"
 run "$T/b.sql"
 # the report, texts and contact migrations 092 follows on live. Their functions name leads tables this chain leaves out, so bodies aren't checked
-for f in 068_sales_report 069_report_follow_up 071_sales_texts 072_contact_profiles 076_settings_where 077_texts_suburbs 078_text_signup 079_address_questions; do run migrations/$f.sql "-c check_function_bodies=off"; done
+for f in 068_sales_report 069_report_follow_up 071_sales_texts 072_contact_profiles 076_settings_where 077_texts_suburbs 078_text_signup 079_address_questions 090_sale_wording; do run migrations/$f.sql "-c check_function_bodies=off"; done
 AD=migrations/091_comparable_adverts.sql; ADN="'agent_dwellhub_adverts', 'sale_advert', "; [ "${BEFORE:-}" != 091 ] || { AD=; ADN=; }
-for f in migrations/090_pale_dots.sql $AD ${EXTRA:-}; do run "$f"; done
+for f in migrations/089_pale_dots.sql $AD ${EXTRA:-}; do run "$f"; done
 # the pieces really are there (awk copies some of them out of other files, and would copy nothing without a word)
 STEP="the last look"
 psql -X -d "$DB" -q -v ON_ERROR_STOP=1 -c "do \$c\$ declare m text; begin

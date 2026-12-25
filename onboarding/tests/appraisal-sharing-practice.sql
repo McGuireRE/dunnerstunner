@@ -42,7 +42,7 @@ begin
   -- 092: share, update and withdraw a sent appraisal (onboarding/APPRAISAL-SHARING-PLAN.md; Tim, 16 to 23 December 2026). Written and tested
 -- on the local stand-in only (tests/appraisal-sharing-rollback.js); NOT applied. The number is provisional.
 --
--- Additive. No sealed copy changes and the seal is as it was. appraisal_snapshot_build is NOT touched (090 and 091 replace it).
+-- Additive. No sealed copy changes and the seal is as it was. appraisal_snapshot_build is NOT touched (089 and 091 replace it).
 --   named_shares            "share with a named person": one row per person and thing shared, general enough for a sale and purchase
 --                           agreement or an offer round later (kind). Tim reads; only the functions write; kept.
 --   appraisal_withdrawals   a withdrawal, beside the seal and never in it; never undone. It covers every version sent up to up_to_version.

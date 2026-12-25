@@ -91,7 +91,7 @@
   // o.big: the same chart taller, with more price lines, for the viewer (lightbox-core.js); o.open: its figures table starts open.
   // o (065, appraisal look 11): { listed: 'For sale now' }, the words for a listed home in the key, the table and the descriptions. With
   // no o, every word is as before (a copy sealed at look 10 or below draws exactly as it did).
-  // o (090, appraisal look 13): others { rows: [{ price, date, label }], area }: every other home sold in the suburb in the past year, each a
+  // o (089, appraisal look 13): others { rows: [{ price, date, label }], area }: every other home sold in the suburb in the past year, each a
   // small pale dot with no number, behind the numbered ones, the scale widened to hold them all; the figures under the chart stay the
   // comparables' (the pale dots' own are the "Every home sold in" table). o.near: a numbered dot is never moved more than MAX_OFF days from
   // its true date to clear another; it overlaps by up to a third instead (and by more only when no place that near is any clearer).

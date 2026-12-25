@@ -281,7 +281,8 @@ assert 'look.js' in look_js or 'ds-look' in look_js
 mkt_sr, cut_n = re.subn(r'  // <appraisal only>.*?// </appraisal only>\n', '', mkt, flags=re.S)
 assert cut_n == 2 and 'function yearSales' in mkt_sr and 'const dayMs' in mkt_sr and 'function scatter' not in mkt_sr, 'sales report: the appraisal only part of market-core.js moved'
 def no_notes(js):
-    return '\n'.join(l for l in js.split('\n') if not l.lstrip().startswith('//'))
+    js = re.sub(r'<!--.*?-->', '', js) if js.startswith('<svg') else js   # (090) and the notes inside the drawings
+    return '\n'.join(l for l in js.split('\n') if not re.match(r'\s*(?://|/\* ─.*\*/\s*$)', l))   # (090) and the headings of its parts
 for k, v in [('__SHARED_CSS__', shared_css(css)), ('__THEME_JS__', theme_js), ('__PERMALINK__', PERMALINK), ('__SB_URL__', sb_url), ('__SB_KEY__', sb_key),
              ('__LOGO_LIGHT__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-light.png'), ('__LOGO_DARK__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-dark.png'),
              ('__LOOK_JS__', look_js), ('__SCENES__', scenes), ('__WX_CSS__', wx_css), ('__SUNDEFS__', sun_defs), ('__POWERED__', powered), ('__PIN_LOGO__', pin_logo), ('__LBX__', lbx), ('__MKT__', mkt_sr), ('__FORM_JS__', read('sale-texts-form.js')), ('__PAGE_JS__', read('sales-report.js'))]:

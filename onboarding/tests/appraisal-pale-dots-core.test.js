@@ -1,4 +1,4 @@
-// Pale dots for every suburb sale on the price evidence graph (090, look 13, Tim, December 2026), run in Node with no browser and
+// Pale dots for every suburb sale on the price evidence graph (089, look 13, Tim, December 2026), run in Node with no browser and
 // invented homes only. Covers: (1) a copy sealed at look 12 or below draws EXACTLY as it did before this change, byte for byte, against
 // the frozen drawing at 9f596e8 (tests/files/*-9f596e8.js), even with the suburb's sales in it and dots crowding each other; (2) look 13
 // and a live page: every other home sold is a pale dot behind the numbered ones, from the same rows as the "Every home sold in" table; a

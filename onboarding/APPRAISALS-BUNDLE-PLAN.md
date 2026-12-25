@@ -2,7 +2,7 @@
 
 Five parts, each on its own commits with its own tests, so a part that holds the others up can be left out at release.
 Tim's answers are in the central build plan (request rows and Tim's decisions, 16, 17, 20 and 23 December). This file is the technical brief.
-Migration numbers 090 to 092 are PROVISIONAL and are renumbered at go-live. Not built here: comparable photos from REINZ and Relab first.
+Migration numbers 089 to 092 are PROVISIONAL and are renumbered at go-live. Not built here: comparable photos from REINZ and Relab first.
 
 ## Rules for every part
 - LIVE IS OFF LIMITS to builders and reviewers: read-only queries only. No apply_migration, no practice block on live, no function deploy, no push to main.
@@ -26,12 +26,12 @@ Migration numbers 090 to 092 are PROVISIONAL and are renumbered at go-live. Not 
 - EXTEND the Photo viewer (lightbox-core.js) to hold a chart, and market-core.js to draw one at full size. Never a second overlay.
 - Storyboard sources to read, never copy: /mnt/project-files/chart-overlay/mock/.
 
-## Part 2: pale dots for every suburb sale (migration 090, look 13)
+## Part 2: pale dots for every suburb sale (migration 089, look 13)
 - Every other home sold in the suburb (and those joined to it) in the past 12 months is a small, pale, unnumbered dot behind the numbered comparables, with a
   line in the key. The scale widens to hold them all. A sale that is also a comparable is drawn once, as its numbered dot.
 - A tap on a pale dot shows that sale's address, price and date. The rows are the SAME ones the "Every home sold in" table draws (sealed as suburbSales;
   appraisal_suburb_sales on a draft). When that table is off or empty, no pale dots.
-- Drawn only at look 13 and up. 090 replaces appraisal_snapshot_build from 066 with one change: look 13. LOOK in appraisal-core.js becomes 13.
+- Drawn only at look 13 and up. 089 replaces appraisal_snapshot_build from 066 with one change: look 13. LOOK in appraisal-core.js becomes 13.
 - Cap how far an overlapping numbered dot may be nudged sideways: never more than about 37 days from its true date, overlapping by up to a third instead. Test it.
 
 ## Part 3: REINZ adverts on comparables (migration 091)
@@ -40,7 +40,7 @@ Migration numbers 090 to 092 are PROVISIONAL and are renumbered at go-live. Not 
   (the six-month fill) must update that sale and never add a second one: match on listing_id, else on exact address, date and price; unmatched rows are reported.
 - Picking a library sale copies its advert into the comparable's "How it was advertised", as photos are copied. Tim can edit or clear it.
 - Shown to the vendor by default. A new column on appraisal_comps (`ad_hidden`, default false) and a tick on his screen hide one advert. A hidden advert is
-  not sealed. 091 replaces appraisal_snapshot_build from 090's text (066 with look 13) with only that, and agent_appraisal_new_version copies the column.
+  not sealed. 091 replaces appraisal_snapshot_build from 089's text (066 with look 13) with only that, and agent_appraisal_new_version copies the column.
 - A flag on HIS screen only when an advert mentions building, consent, drainage or hazard matters. It still shows to the vendor.
 - Unchanged: the wording and contact guards at sealing, and scrubAd before any AI reads it. Text in an advert is data, never instructions.
 - DwellHub send: adverts are left out by default, with a setting (off) to include them.

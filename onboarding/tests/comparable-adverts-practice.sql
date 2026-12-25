@@ -1,7 +1,7 @@
 -- Rollback test for migration 091 (how a comparable was advertised). Run with onboarding/tests/comparable-adverts-rollback.js, which puts
 -- the whole migration inside the block, so one statement applies it, runs the checks and then raises, which undoes it all. Nothing is
 -- kept: no column, function or row. Lower case reads as expected; CAPITALS mean something was wrong.
--- Written to run as the practice run on LIVE (once Tim says "ready" and 090 is on; by the thread, never the builder) as well as on the
+-- Written to run as the practice run on LIVE (once Tim says "ready" and 089 is on; by the thread, never the builder) as well as on the
 -- local stand-in. It only reads what is already there (to show nothing stored changes) and writes invented rows of its own inside the
 -- block (every street marked Rb, suburb Rbvale), all undone by the final raise. Its sends only write rows: no email leaves, and nothing
 -- goes to DwellHub. It prints counts and true/false only, never anything from a real row.
@@ -16,7 +16,7 @@ declare out text := ''; x text; j jsonb; j2 jsonb; n int; r record; td date := (
   others_before text; trg_before text; pol_before text; grants_before text; acl_before text; guard_before text; views_before text; comps_before text; snaps_before text; sales_before text; cors_before text; dh_before text; link_before text;
   pid uuid; a0 uuid; a1 uuid; a2 uuid; s1 uuid; s2 uuid; s3 uuid; c1 uuid; c2 uuid; c3 uuid; sid uuid; libn int; sale_was jsonb; h1 text; hx text;
 begin
-  -- ── the functions 091 was written from are the ones here (comments and spacing aside; 090 or 066 for sealing) ──
+  -- ── the functions 091 was written from are the ones here (comments and spacing aside; 089 or 066 for sealing) ──
   select string_agg(q.proname, ', ') into x from (select p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (mine)
      and md5(regexp_replace(regexp_replace(replace(p.prosrc, '''look'', 12', '''look'', 13'), '--[^\n]*', '', 'g'), '\s+', ' ', 'g')) is distinct from was->>p.proname::text) q;
   out := out || coalesce('NOT THE FUNCTIONS 091 WAS WRITTEN FROM: ' || x || '; ', 'the ten functions replaced are the ones it was written from; ');
@@ -51,8 +51,8 @@ begin
 
   set constraints all immediate;   -- the rows above must have settled before the migration changes their tables' rules
   -- Migration 091: how a comparable was advertised (Tim, 24 December 2026; APPRAISALS-BUNDLE-PLAN.md, Part 3).
--- Written and tested on a local stand-in only. Needs 090 first (look 13): the sealing function here is 090's text with one line changed.
--- Before applying: compare appraisal_snapshot_build with 090's as live, and the other functions replaced here with the ones named below.
+-- Written and tested on a local stand-in only. Needs 089 first (look 13): the sealing function here is 089's text with one line changed.
+-- Before applying: compare appraisal_snapshot_build with 089's as live, and the other functions replaced here with the ones named below.
 --
 --   market_sales.ad_text       the listing's own words, at most 8,000 characters, '' when none was read. Filed like the sale's other
 --                              fields: its source and date in field_sources.ad_text, an older gathering never replaces a newer one, a
@@ -68,7 +68,7 @@ begin
 --
 -- New: sale_advert, sales_advert_only, sales_file_advert (internal), agent_dwellhub_adverts (Tim).
 -- Replaced, only the lines marked or named changed: sales_file, agent_sales_import (062), sales_correct_set, agent_sale_correct,
--- agent_sale_get, agent_comp_from_sale (054), dwellhub_current, agent_dwellhub_status (056), appraisal_snapshot_build (090),
+-- agent_sale_get, agent_comp_from_sale (054), dwellhub_current, agent_dwellhub_status (056), appraisal_snapshot_build (089),
 -- agent_appraisal_new_version (067). sales_library_read is unchanged: it returns a fixed list, and the advert is read by sale_advert.
 -- No stored row changes; no signed or sealed record, trigger or policy is touched.
 
@@ -489,7 +489,7 @@ end $$;
 revoke all on function public.agent_dwellhub_adverts(boolean) from public, anon, authenticated, service_role;
 grant execute on function public.agent_dwellhub_adverts(boolean) to authenticated;
 
--- ═══════════════ sealing (090's text: 066 with look 13, with only the hidden advert added) ═══════════════
+-- ═══════════════ sealing (089's text: 066 with look 13, with only the hidden advert added) ═══════════════
 create or replace function public.appraisal_snapshot_build(p_id uuid, p_extras jsonb default null) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare r public.appraisal_views; secs jsonb; flds jsonb; comps jsonb := '[]'::jsonb; photos jsonb := '{}'::jsonb; months jsonb := '[]'::jsonb;

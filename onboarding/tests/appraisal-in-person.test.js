@@ -273,7 +273,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   await p.evaluate(() => { document.querySelectorAll('[data-apto]').forEach(x => { if (!x.checked) x.click(); }); const r = document.querySelector('#apRead'); if (!r.checked) r.click(); });
   await click(p, '#apSendBtn'); await wait(p, 2500);
   d = await db(p); const S = (d.appraisal_snapshots || [])[0];
-  expect(S && S.content.look === 13 && S.content.sections.find(s => s.type === 'closer').feeBlurb === NEW, 'sealed at the current look (13 since 090) with the softer blurb');
+  expect(S && S.content.look === 13 && S.content.sections.find(s => s.type === 'closer').feeBlurb === NEW, 'sealed at the current look (13 since 089) with the softer blurb');
   const V = await mk(390); await signIn(V.p, CO, await db(p));
   await V.p.goto(OB + '?appraisal=' + AV); await wait(V.p, 2500);
   out.vendor = await V.p.evaluate(async ([aid, sid]) => { const sb = window.supabase.createClient('x', 'y');

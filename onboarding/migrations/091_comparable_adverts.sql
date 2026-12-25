@@ -1,6 +1,6 @@
 -- Migration 091: how a comparable was advertised (Tim, 24 December 2026; APPRAISALS-BUNDLE-PLAN.md, Part 3).
--- Written and tested on a local stand-in only. Needs 090 first (look 13): the sealing function here is 090's text with one line changed.
--- Before applying: compare appraisal_snapshot_build with 090's as live, and the other functions replaced here with the ones named below.
+-- Written and tested on a local stand-in only. Needs 089 first (look 13): the sealing function here is 089's text with one line changed.
+-- Before applying: compare appraisal_snapshot_build with 089's as live, and the other functions replaced here with the ones named below.
 --
 --   market_sales.ad_text       the listing's own words, at most 8,000 characters, '' when none was read. Filed like the sale's other
 --                              fields: its source and date in field_sources.ad_text, an older gathering never replaces a newer one, a
@@ -16,7 +16,7 @@
 --
 -- New: sale_advert, sales_advert_only, sales_file_advert (internal), agent_dwellhub_adverts (Tim).
 -- Replaced, only the lines marked or named changed: sales_file, agent_sales_import (062), sales_correct_set, agent_sale_correct,
--- agent_sale_get, agent_comp_from_sale (054), dwellhub_current, agent_dwellhub_status (056), appraisal_snapshot_build (090),
+-- agent_sale_get, agent_comp_from_sale (054), dwellhub_current, agent_dwellhub_status (056), appraisal_snapshot_build (089),
 -- agent_appraisal_new_version (067). sales_library_read is unchanged: it returns a fixed list, and the advert is read by sale_advert.
 -- No stored row changes; no signed or sealed record, trigger or policy is touched.
 
@@ -437,7 +437,7 @@ end $$;
 revoke all on function public.agent_dwellhub_adverts(boolean) from public, anon, authenticated, service_role;
 grant execute on function public.agent_dwellhub_adverts(boolean) to authenticated;
 
--- ═══════════════ sealing (090's text: 066 with look 13, with only the hidden advert added) ═══════════════
+-- ═══════════════ sealing (089's text: 066 with look 13, with only the hidden advert added) ═══════════════
 create or replace function public.appraisal_snapshot_build(p_id uuid, p_extras jsonb default null) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare r public.appraisal_views; secs jsonb; flds jsonb; comps jsonb := '[]'::jsonb; photos jsonb := '{}'::jsonb; months jsonb := '[]'::jsonb;

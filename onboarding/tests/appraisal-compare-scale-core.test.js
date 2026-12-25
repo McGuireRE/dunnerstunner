@@ -41,7 +41,7 @@ for (let look = 1; look <= 11; look++) for (const [k, list] of Object.entries(va
 expect(Object.keys(out.same).length === 55 && Object.values(out.same).every(Boolean), 'every look from 1 to 11 draws byte for byte as at b34e535');
 // a live page with no step set: exactly as b34e535's live page (look 11 then, 12 now)
 expect(OLD.render(recOf(0), evOf(base)) === NEW.render(recOf(0), evOf(base)), 'a live page with no step set draws exactly as before');
-expect(NEW.LOOK === 13 && NEW.sealedLook({ look: 13 }) === 13 && NEW.sealedLook({ look: 12 }) === 12 && NEW.sealedLook({ look: 11 }) === 11, 'the look is 13 (090): ' + NEW.LOOK);
+expect(NEW.LOOK === 13 && NEW.sealedLook({ look: 13 }) === 13 && NEW.sealedLook({ look: 12 }) === 12 && NEW.sealedLook({ look: 11 }) === 11, 'the look is 13 (089): ' + NEW.LOOK);
 
 // ── 2. look 12: the tag for each step, only beside a shown comparison ──
 out.tags = {};

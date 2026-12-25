@@ -1,4 +1,4 @@
--- 090 (PROVISIONAL number, renumbered at go-live): pale dots for every suburb sale on the price evidence graph (Tim, December 2026). Look 13.
+-- 089 (PROVISIONAL number, renumbered at go-live): pale dots for every suburb sale on the price evidence graph (Tim, December 2026). Look 13.
 --
 -- Additive only: one function replaced with one thing changed. No table, column, row, trigger, policy or grant changes, and nothing about
 -- signed records (signatures, fingerprints, guard_signed_agreement) is touched. A copy already sent keeps its sealed content and its look

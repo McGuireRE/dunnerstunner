@@ -1853,6 +1853,18 @@ The job is in the private repository McGuireRE/dunnerstunner-copy; this is the p
 - Cron `portal-copy-watch` (:07 and :37) calls `portal-copy` only when an email is due; its secret is `app_secrets.portal_copy_cron`.
 Tests: tests/portal-copy-rollback.js/.sql (builds portal-copy-practice.sql), tests/portal-copy-fn.test.js, tests/portal-copy.test.js.
 
+## 090_sale_wording.sql (Honest wording for sale texts; applied 25 December 2026 as 20261224235918, from commit 6a06e0f)
+From onboarding/SALE-WORDING-PLAN.md. A sale is known once it is published, not the moment it sells, so no text or page says otherwise. Two
+functions, each word for word from 078 but for the lines marked `-- 090`; no table, column, trigger, policy or grant.
+- `report_text_sales`: "Sale published in Roslyn: 12 Sample Street, sold 14 December." or "3 sales published in Roslyn: 12 Sample Street, sold 14
+  December; ... and 1 more.", then 078's tail. The date is the row's own `sold_on` (element 3 of `p_sales`); its year is given when it isn't this
+  year's in New Zealand. At most 306 plain characters still: two homes, then one, then that one without its date, then only the count and suburb.
+- `report_texts_ask`: the heading, line and button, and a new key `note` (the small line: a text can come days or weeks after the sold sign). The
+  consent words (`words`) and `call_words` are 078's. The pages use `note`, or the same words of their own when it is missing.
+Undo: the pages back first, then the two functions again from 078_text_signup.sql.
+Tests: tests/sale-wording-rollback.js/.sql (the live practice run reads tests/sale-wording-practice.sql, built from it; `--all-of-071`, `--all-of-077`,
+`--all-of-078` and `--all-of-079` run the older jobs' own tests with 090 on top, local only), tests/text-signup.test.js, sales-report.test.js.
+
 ## 090_pale_dots.sql (Pale dots for every suburb sale on the price evidence graph, look 13, December 2026; the number is PROVISIONAL; written and tested on the local stand-in chain to 074 only, NOT applied)
 - `appraisal_snapshot_build` (066's text, body md5 43372a2ceff559e1019a6612ae256cd0) replaced: seals look 13, nothing else. No table, column
   or row changes: the dots are the `suburbSales` rows every copy already holds (`appraisal_suburb_sales`, 039 and 040).
@@ -1862,7 +1874,7 @@ Tests: tests/portal-copy-rollback.js/.sql (builds portal-copy-practice.sql), tes
 Tests: tests/pale-dots-rollback.js/.sql (the live practice run reads tests/pale-dots-practice.sql, built from it), tests/appraisal-pale-dots-core.test.js,
 tests/appraisal-pale-dots.test.js (the mock seals look 13).
 
-## 091_comparable_adverts.sql (How a comparable was advertised, 24 December 2026; written and tested on the local stand-in only, NOT applied; needs 090 first)
+## 091_comparable_adverts.sql (How a comparable was advertised, 24 December 2026; written and tested on the local stand-in only, NOT applied; needs 089 first)
 - `market_sales.ad_text` (at most 8,000, '' when none): filed by `sales_file` like the other fields (`field_sources.ad_text`; a batch without it
   changes nothing; an older gathering never wins). Read it with `sale_advert(id)` (internal): Tim's correction first. A correction is about
   the sale (`sale_corrections`, both checks widened; `agent_sale_correct` takes `ad_text`). `sales_library_read` is unchanged and does not return it;
@@ -1873,7 +1885,7 @@ tests/appraisal-pale-dots.test.js (the mock seals look 13).
   price as REINZ gave them, one sale only. A number on one sale with exactly another's address, date and price is unmatched and touches neither (an
   earlier sale of the same home apart). Never adds a sale, touches nothing else. Its answer adds `adverts` (how many were put on) and `unmatched` (their
   places in the batch, with the reason in `skipped`).
-- `appraisal_comps.ad_hidden` (default false): Tim's tick. `appraisal_snapshot_build` (090's text) never seals a hidden advert and does not
+- `appraisal_comps.ad_hidden` (default false): Tim's tick. `appraisal_snapshot_build` (089's text) never seals a hidden advert and does not
   list it as left out; `agent_appraisal_new_version` (067's text) copies the tick. `agent_comp_from_sale` copies the sale's advert once.
 - `dwellhub_link.send_adverts` (default false), set by `agent_dwellhub_adverts(on)` (Tim), given by `agent_dwellhub_status`. On: `dwellhub_current` adds
   `advert` to a sale that has one. Off: what is sent, and each fingerprint, is exactly as before.
@@ -1883,7 +1895,7 @@ tests/comparable-adverts.test.js.
   already lets a newer gathering replace a month and never an older one. Home's Needs you reads `market_months`. Test: tests/market-behind.test.js.
 
 ## 092_appraisal_sharing.sql (Share, update and withdraw a sent appraisal, 24 December 2026; written and tested on the local stand-in only, NOT applied)
-Plan, and the table of who gets what: onboarding/APPRAISAL-SHARING-PLAN.md. Needs 074 (and goes on after 090 and 091). Additive: three
+Plan, and the table of who gets what: onboarding/APPRAISAL-SHARING-PLAN.md. Needs 074 (and goes on after 089 and 091). Additive: three
 tables, new event kinds and one new `person_links` source; no stored appraisal, seal, agreement or signature is changed by it. It does not
 replace `appraisal_snapshot_build`.
 - `named_shares`: one person given one thing to read, by name. `kind` ('appraisal'), `subject_id` (the appraisal's chain), `copies` (the exact

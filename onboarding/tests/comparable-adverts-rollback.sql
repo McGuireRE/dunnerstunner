@@ -1,7 +1,7 @@
 -- Rollback test for migration 091 (how a comparable was advertised). Run with onboarding/tests/comparable-adverts-rollback.js, which puts
 -- the whole migration inside the block, so one statement applies it, runs the checks and then raises, which undoes it all. Nothing is
 -- kept: no column, function or row. Lower case reads as expected; CAPITALS mean something was wrong.
--- Written to run as the practice run on LIVE (once Tim says "ready" and 090 is on; by the thread, never the builder) as well as on the
+-- Written to run as the practice run on LIVE (once Tim says "ready" and 089 is on; by the thread, never the builder) as well as on the
 -- local stand-in. It only reads what is already there (to show nothing stored changes) and writes invented rows of its own inside the
 -- block (every street marked Rb, suburb Rbvale), all undone by the final raise. Its sends only write rows: no email leaves, and nothing
 -- goes to DwellHub. It prints counts and true/false only, never anything from a real row.
@@ -16,7 +16,7 @@ declare out text := ''; x text; j jsonb; j2 jsonb; n int; r record; td date := (
   others_before text; trg_before text; pol_before text; grants_before text; acl_before text; guard_before text; views_before text; comps_before text; snaps_before text; sales_before text; cors_before text; dh_before text; link_before text;
   pid uuid; a0 uuid; a1 uuid; a2 uuid; s1 uuid; s2 uuid; s3 uuid; c1 uuid; c2 uuid; c3 uuid; sid uuid; libn int; sale_was jsonb; h1 text; hx text;
 begin
-  -- ── the functions 091 was written from are the ones here (comments and spacing aside; 090 or 066 for sealing) ──
+  -- ── the functions 091 was written from are the ones here (comments and spacing aside; 089 or 066 for sealing) ──
   select string_agg(q.proname, ', ') into x from (select p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (mine)
      and md5(regexp_replace(regexp_replace(replace(p.prosrc, '''look'', 12', '''look'', 13'), '--[^\n]*', '', 'g'), '\s+', ' ', 'g')) is distinct from was->>p.proname::text) q;
   out := out || coalesce('NOT THE FUNCTIONS 091 WAS WRITTEN FROM: ' || x || '; ', 'the ten functions replaced are the ones it was written from; ');
