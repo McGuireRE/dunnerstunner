@@ -13269,7 +13269,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // an appraisal in Removed, opened from an old link: the same, before any of its pages draws
   async function apvGate(id, open) {
-    let s = null; try { const { data, error } = await sb.from('record_shelf').select('state,at,label,kept').eq('kind', 'appraisal').eq('record_id', id); if (!error && Array.isArray(data)) s = data[0] || null; } catch (_) { }
+    const nav = NAV_SEQ; let s = null; try { const { data, error } = await sb.from('record_shelf').select('state,at,label,kept').eq('kind', 'appraisal').eq('record_id', id); if (!error && Array.isArray(data)) s = data[0] || null; } catch (_) { }
+    if (nav !== NAV_SEQ) return;   // Tim has moved on
     if (!s || s.state !== 'removed') return open();
     header('Appraisal', '', 0); actions(false); document.body.classList.remove('apv-present');
     const late = shelfDue(s), withFile = !!(s.kept || {}).with_property;
@@ -16918,10 +16919,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // appraisal (uploads, a video address, the lines heard, photos, the advertisement, the ideal buyers or private notes)
   async function viewAppraisalSections(id, keep, tpl) {
     header('Sections', '', 0); actions(false); document.body.classList.remove('apv-present');
+    const nav = NAV_SEQ;   // another page opened while this one loads (another appraisal's Sections too): this one never draws under its address
     if (!keep) { ABS_PK = null; ABS_ADD = null; } if (!keep) main().innerHTML = '<div class="loading">Loading...</div>';
     let rec = null; if (tpl) rec = await tplRec(id); else try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
     await siteReady();   // the contact switches, for the {{reach}} check on save
-    if (!keep && !$('#main .loading')) return;
+    if (nav !== NAV_SEQ || (!keep && !$('#main .loading'))) return;
     if (!rec) return viewPortalMissing();
     if (!(rec.setup && rec.setup.v)) {
       main().innerHTML = `<div class="view-pad" id="absHand"><span class="agent-flag af-plain">Only you see this</span><h1>Sections</h1><div class="card note tight"><p class="small" style="margin:0">This appraisal was loaded by hand, so its wording is its own. Change its figures on its own page.</p></div><div class="toolbar">${plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn primary')}</div></div>`;
@@ -16942,7 +16944,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const libAll = (await hlList(true)) || [], lib = libAll.filter(c => !c.archived_at || c.id === ((rec.setup || {}).headerOpt || {}).clip);
     if (lib.length) Object.assign(urls, await hlClipUrls(lib.map(c => c.id)));
     const libDefault = (lib.find(c => c.is_default && !c.archived_at) || {}).id || '';
-    if (!keep && !$('#main .loading')) return;
+    if (nav !== NAV_SEQ || (!keep && !$('#main .loading'))) return;
     if (keep && !$('#absPage')) return;
     let linksAt = Date.now();
     const S = JSON.parse(JSON.stringify(rec.setup));
@@ -17138,7 +17140,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const busy = {}, told = {};
     const tell = (role, msg, kind) => { if (kind === 'busy') busy[role] = msg; else told[role] = [msg, kind]; if (!here()) return; const b = $(role === 'header' ? '#absHeaderFile' : '#absIntroFile'); if (b) atBtn(b, msg, kind); else if (kind === 'err') toastOnly(msg); };
     const VIEW = { here, going: () => here() && Object.keys(busy).length > 0, settle: async () => { const wait = ms => new Promise(r => setTimeout(r, ms)); const end = Date.now() + 8000, t = setTimeout(() => toastOnly('Finishing the save first...'), 500); while (inSave && Date.now() < end) { await Promise.race([inSave, wait(end - Date.now())]); await wait(0); } clearTimeout(t); },
-      stop: () => { if (VIEW.going() && !confirm('A photo or video on this page is still going up. If you leave now it stops, and it won\'t be on the appraisal. Leave anyway?')) return false; gone = true; return true; } };
+      stop: () => { if (VIEW.going() && !confirm('A photo or video on this page is still going up. If you leave now it stops, and it won\'t be on the appraisal. Leave anyway?')) return false; gone = true;
+        // greyed and out of reach until the next page is drawn (slow signal): nothing typed or tapped here now would be kept
+        page.inert = true; page.style.opacity = '.45'; page.style.pointerEvents = 'none'; if (document.activeElement && page.contains(document.activeElement)) document.activeElement.blur(); return true; } };
     // the file the appraisal uses in the database ('' for none; null when that can't be read)
     const usedNow = async role => { try { const { data, error } = await sb.from('appraisal_views').select('id,setup').eq('id', id); if (error || !data || !data[0]) return null; const s = data[0].setup || {}; return ((role === 'header' ? s.headerOpt : s.intro) || {}).asset || ''; } catch (_) { return null; } };
     const unfile = async a => { try { await must(sb.from('appraisal_assets').delete().eq('id', a.id)); await sb.storage.from(a.bucket).remove([a.path]); if (a.still_path) await sb.storage.from(AMB).remove([a.still_path]); } catch (_) { } };
