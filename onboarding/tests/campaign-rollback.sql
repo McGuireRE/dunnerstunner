@@ -13,9 +13,9 @@ declare out text := ''; bad int := 0; j jsonb; j2 jsonb; n int; x text; rid uuid
   ann text := '{"email":"rb-ann@example.com","sub":"44444444-4444-4444-4444-444444444411","role":"authenticated"}';
   bea text := '{"email":"rb-bea@example.com","sub":"44444444-4444-4444-4444-444444444412","role":"authenticated"}';
   stranger text := '{"email":"rb-cp-stranger@example.com","sub":"44444444-4444-4444-4444-444444444413","role":"authenticated"}';
-  replaced constant text[] := array['ap_pri_answer', 'vendor_priorities_read', 'vendor_priorities_save', 'appraisal_doc_opens_due', 'appraisal_snapshot_build', 'timeline_state', 'vendor_timelines_mine', 'appraisal_event_mine', 'timeline_json', 'timeline_segment_put'];
+  replaced constant text[] := array['ap_pri_answer', 'vendor_priorities_read', 'vendor_priorities_save', 'appraisal_doc_opens_due', 'appraisal_snapshot_build', 'timeline_state', 'vendor_timelines_mine', 'appraisal_event_mine', 'timeline_json', 'timeline_segment_put', 'agent_timelines_brief'];
   added constant text[] := array['ap_closer_button_old', 'ap_closer_button_new', 'ap_pri_shared', 'ap_pri_places', 'appraisal_changes_claim', 'agent_timeline_template_part', 'agent_campaign_part', 'agent_campaign_package', 'agent_campaign_share', 'agent_campaign_show', 'campaign_seller_view', 'vendor_campaign_read', 'agent_campaign_calendar_new', 'campaign_calendar_read',
-    'timeline_segment_steps', 'agent_campaign_part_undo', 'campaign_extra_priced', 'agent_campaign_calendar_told', 'campaign_person_off', 'campaign_buyers_before', 'agent_campaign_buyers_ok'];
+    'timeline_segment_steps', 'agent_campaign_part_undo', 'campaign_extra_priced', 'campaign_extras_held', 'agent_campaign_calendar_told', 'campaign_person_off', 'campaign_buyers_before', 'agent_campaign_buyers_ok'];
   fns_before text; trg_before text; pol_before text; ags_before text; sig_before text; qa_before text; snap_before text; sent_before text; oth_before text; tpl_before text; ev_before text; st_before text; build_before jsonb; own_words text; upd_before text; snap jsonb; fell jsonb; ids uuid[]; pc uuid; tc uuid;
   pa uuid; pb uuid; t uuid; tb uuid; a1 uuid; a2 uuid; a3 uuid; ch uuid; sn uuid; k1 text; k2 text; k3 text; old_btn constant text := 'You''re my preferred agent, let''s talk'; s8 text;
 begin
@@ -243,7 +243,7 @@ begin
   REFUSED(perform public.agent_campaign_package(t, '{"items":{"m_pv":"one"}}', j->'package'), 'a package that isn''t one');
   -- two devices: the second had read it before the first saved
   j2 := public.agent_campaign_package(t, '{"items":{"m_pv":1}}', null);
-  CHECK(j2->>'ok' = 'false' and j2->>'stale' = 'true' and j2->'package' = j->'package' and (select campaign_package = j->'package' from public.property_timelines where id = t), 'a save from a screen that hadn''t seen the newer package is refused, and the newer one comes back');
+  CHECK(j2->>'ok' = 'false' and j2->>'stale' = 'true' and j2->'package' = j->'package' and j->'held' = '["Rb flag, $85","Rb set up fee"]' and (select campaign_package = j->'package' from public.property_timelines where id = t), 'a save from a screen that hadn''t seen the newer package is refused, and the newer one comes back');
   CHECK(public.agent_campaign_package(t, j->'package', null)->>'ok' = 'true', 'the same one sent twice is fine');
   execute 'reset role';
   CHECK((select bool_and(public.campaign_extra_priced(v)) from unnest(array['Rb flag $85', 'Rb flag 85.00', 'Rb signs, 10% off', 'Rb ten per cent off', 'Rb plus GST', 'Rb admin fee', 'Rb Commission', 'Rb flag 450', 'Rb flag 5 900', 'Rb flag 5k', 'Rb flag ＄８５', 'Rb flag, cost price', 'Rb two hundred dollars', '300 flyers for 450']) v), 'a name with a price, a percentage or a fee in it is known');
@@ -379,7 +379,7 @@ begin
   CHECK(public.agent_campaign_show(pa)->>'calendar' = k3, 'a corrected name, phone or email leaves the link alone');
   update public.property_people set role = 'former' where property_id = pa and email = 'rb-bea@example.com';
   j := public.agent_campaign_show(pa); k2 := j->>'calendar';
-  CHECK(k2 is not null and k2 <> k3 and j->'tim'->>'link_off_at' is not null, 'taken off: a new link, and Tim''s page says so');
+  CHECK(k2 is not null and k2 <> k3 and j->'tim'->>'link_off_at' is not null and (select b->>'link_off_at' is not null from jsonb_array_elements(public.agent_timelines_brief(array[pa])) b), 'taken off: a new link, and Tim''s page and his Home say so');
   execute 'reset role'; execute 'set local role service_role';
   CHECK(public.campaign_calendar_read(k3) is null and public.campaign_calendar_read(k2) is not null, 'the link she had opens nothing from that moment');
   execute 'reset role';

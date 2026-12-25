@@ -5,7 +5,8 @@
      CPN.templates(L, part)     that part's templates on Tim's list (not archived), in his order; label(g) with its length
      CPN.on(T, L, part)         the template of that part now on the home, or null
      CPN.lengths(T, L)          the stage lengths to plan back with: the home's whole template, then each part's own
-     CPN.theirDate(rows)        the date they gave: rows [{ name, value, at }] of pri_date answers, the newest with a date
+     CPN.theirDates(rows)       the dates they gave, newest first, each once with whose it is: rows [{ who, with, value, at }] of pri_date answers;
+                                gives [{ date, who, together }]
      CPN.gate(o)                is it time for the buyers step: { ok, why }; o { start, today, stage, ready, begun }
      CPN.weeks(v, shots)        the programme from the seller's own view (campaign_seller_view), by week
      CPN.about(title, words)    a comment on one line, as the timeline keeps it
@@ -24,7 +25,8 @@
     const w = (L || []).find(g => g.key === (T.timeline || {}).template_key), o = Object.assign({}, (w && w.lengths) || {});
     PARTS.forEach(p => { const g = p.stage && on(T, L, p.key), d = g && +((g.lengths || {})[p.stage]); if (d > 0) o[p.stage] = d; }); return o;
   }
-  const theirDate = rows => (rows || []).filter(r => r && r.value && ISO.test(String(r.value.date || ''))).sort((a, b) => a.at < b.at ? 1 : -1)[0] || null;
+  const theirDates = rows => (rows || []).filter(r => r && r.value && ISO.test(String(r.value.date || ''))).sort((a, b) => a.at < b.at ? 1 : -1).filter((r, i, L) => L.findIndex(x => x.value.date === r.value.date && x.who === r.who) === i)
+    .reduce((o, r) => { const x = o.find(y => y.date === r.value.date); if (!x) o.push({ date: r.value.date, who: r.who || '', together: !!(r.with || []).length }); else if (r.who && !x.together && !(r.with || []).length) x.who += ' and ' + r.who; return o; }, []);
   // within a month of the start, or they said they're ready now, or it has already begun
   function gate(o) {
     if (o.begun) return { ok: true, why: 'begun' }; if (o.ready) return { ok: true, why: 'ready' }; if (+o.stage >= 4) return { ok: true, why: 'started' };
@@ -47,5 +49,5 @@
     if (!/^[A-Za-z0-9_-]{43}$/.test(String(key || ''))) return null; const link = fn + '/' + key + '.ics', apple = link.replace(/^https:/, 'webcal:'), E = encodeURIComponent;
     return { link, apple, google: 'https://calendar.google.com/calendar/r?cid=' + E(apple), outlook: 'https://outlook.live.com/calendar/0/addfromweb?url=' + E(link) + '&name=' + E(name || 'Your campaign') };
   }
-  window.CPN = { calLinks, PARTS, templates, label, on, lengths, theirDate, gate, weeks, monday, about, span };
+  window.CPN = { calLinks, PARTS, templates, label, on, lengths, theirDates, gate, weeks, monday, about, span };
 })();

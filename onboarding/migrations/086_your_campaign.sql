@@ -41,6 +41,7 @@
 --                               nothing hidden comes back and nothing is doubled. The timeline's Templates sheet uses it too and had the
 --                               same fault. A Conditions or Settle step kept from an offer that fell over doesn't count: 075's rule.
 --   vendor_timelines_mine (073)     says whether the campaign is shared.
+--   agent_timelines_brief (073)     says when a calendar link changed because someone was taken off the file, for Tim's Home (Needs you).
 --
 -- Nothing signed or sealed changes: no agreement, signature, fingerprint or standing trigger, and no sent appraisal. Fees and prices: the
 -- seller's answer (campaign_seller_view) names what is in the package and never a price, a price band, or an extra whose name reads like one.
@@ -53,7 +54,8 @@ do $$ declare r record; begin
       ('vendor_priorities_save', '85489d214f034c283c3af68995abc715'), ('appraisal_doc_opens_due', '49cc44f078962ddb6e103c003193f8f5'),
       ('appraisal_snapshot_build', 'bb41358252ce784cfe3170b08ba02de8'), ('timeline_state', 'd6b7e7f80c16469ded7cd24f2051c308'),
       ('vendor_timelines_mine', '42921ff229b3a422f09ad5c99fa2bc17'), ('appraisal_event_mine', 'a48ba832eb6ea3c7731dbb4cc39ce033'),
-      ('timeline_json', 'afb28db423391e5ea15fed232ab68042'), ('timeline_segment_put', '036a0e8fd90945366b7292f891d6d8cc')) v(fn, want) loop
+      ('timeline_json', 'afb28db423391e5ea15fed232ab68042'), ('timeline_segment_put', '036a0e8fd90945366b7292f891d6d8cc'),
+      ('agent_timelines_brief', '2d953c4ea4ef07fbbe603beccd1405ef')) v(fn, want) loop
     if md5(pg_get_functiondef(('public.' || r.fn)::regproc)) is distinct from r.want then raise exception '% has changed since this was written, so nothing was applied', r.fn; end if;
   end loop;
 end $$;
@@ -703,6 +705,9 @@ create function public.campaign_extra_priced(p_name text) returns boolean langua
       '\m\d{1,3}(,?\d{3})*\s?(x\s?\d{1,3}(,?\d{3})*\s?)?((letterbox|colour|printed|a[3-6]|dl)\s)?(mm|cm|metres?|m2|sqm|flyers?|brochures?|letters?|postcards?|cards?|leaflets?|booklets?|copies|homes|households|signs?|photos?|images?)\M', ' ', 'gi'),
       '\m360\M', ' ', 'g'), '\m[48]\s?k\M(?=\s?(video|drone|film|footage|photo|tour|walk))', ' ', 'gi') as x) z $$;
 
+create function public.campaign_extras_held(p_package jsonb) returns jsonb language sql immutable set search_path = public as $$
+  select coalesce(jsonb_agg(e.v->>'name' order by e.i), '[]'::jsonb) from jsonb_array_elements(coalesce(p_package->'extras', '[]'::jsonb)) with ordinality e(v, i) where public.campaign_extra_priced(e.v->>'name') $$;
+
 -- the marketing package chosen before an agreement: rebuilt from the keys the builder uses, no more. p_was is the package as the screen last
 -- had it: when another device has saved a different one since, nothing is saved and the newer one comes back, for Tim to choose
 create function public.agent_campaign_package(p_timeline uuid, p_package jsonb, p_was jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
@@ -731,7 +736,7 @@ begin
   end if;
   if t.campaign_package is distinct from nullif(p_was, 'null'::jsonb) and t.campaign_package is distinct from o then return jsonb_build_object('ok', false, 'stale', true, 'package', t.campaign_package); end if;
   update public.property_timelines set campaign_package = o where id = t.id and campaign_package is distinct from o;
-  return jsonb_build_object('ok', true, 'package', o);
+  return jsonb_build_object('ok', true, 'package', o, 'held', public.campaign_extras_held(o));
 end $$;
 
 -- the calendar link's key while a campaign is shared: nobody reads this table but the functions below
@@ -803,6 +808,18 @@ begin
   return null;
 end $$;
 create trigger campaign_person_off after delete or update of role, email, legal_name, property_id on public.property_people for each row execute function public.campaign_person_off();
+-- 073's, with that note: Home says it wherever the owner was taken off
+create or replace function public.agent_timelines_brief(p_properties uuid[] default null) returns jsonb language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  return (select coalesce(jsonb_agg(jsonb_build_object('timeline_id', t.id, 'property_id', t.property_id, 'address', p.address, 'stage', t.stage,
+      'profile_only', p.profile_only, 'link_off_at', (select k.off_at from public.campaign_calendars k where k.timeline_id = t.id), 'suggestion', public.timeline_suggestion(t),
+      'comments', (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'words', c.words, 'stage', c.stage, 'at', c.at) order by c.at), '[]'::jsonb)
+        from public.timeline_comments c where c.timeline_id = t.id and c.seen_at is null)) order by p.address), '[]'::jsonb)
+    from public.property_timelines t join public.properties p on p.id = t.property_id
+    where t.closed_at is null and (p_properties is null or t.property_id = any (p_properties))
+      and not exists (select 1 from public.record_shelf r where r.kind = 'property' and r.record_id = t.property_id and r.state = 'removed'));
+end $$;
 -- a calendar app's own door, through the campaign-calendar function only: the key turned into exactly what vendor_timeline_read gives this
 -- round's sellers, by the same internal function. Not a key, an old one, one switched off, or an earlier round's: null, all the same
 create function public.campaign_calendar_read(p_key text) returns jsonb language sql stable security definer set search_path = public as $$
@@ -851,7 +868,7 @@ begin
   bf := public.campaign_buyers_before(t);
   return public.campaign_seller_view(t) || jsonb_build_object('tim', jsonb_build_object('buyers_before', bf, 'buyers_ok', t.campaign_buyers_ok_at is not null,
     'shots_held', case when bf then (select jsonb_array_length(b.shots) from public.buyer_plans b where b.property_id = t.property_id) else 0 end,
-    'extras_held', (select coalesce(jsonb_agg(e.v->>'name' order by e.i), '[]'::jsonb) from jsonb_array_elements(coalesce(t.campaign_package->'extras', '[]'::jsonb)) with ordinality e(v, i) where public.campaign_extra_priced(e.v->>'name')),
+    'extras_held', public.campaign_extras_held(t.campaign_package),
     'link_off_at', (select k.off_at from public.campaign_calendars k where k.timeline_id = t.id)));
 end $$;
 -- a seller's own: this round's sellers only (073's timeline_party), and only once Tim has shared it
@@ -875,6 +892,6 @@ revoke all on function public.agent_timeline_template_part(text, text), public.a
 grant execute on function public.agent_timeline_template_part(text, text), public.agent_campaign_part(uuid, text, text), public.agent_campaign_part_undo(uuid), public.agent_campaign_package(uuid, jsonb, jsonb), public.agent_campaign_share(uuid, boolean),
   public.agent_campaign_calendar_new(uuid), public.agent_campaign_calendar_told(uuid), public.agent_campaign_buyers_ok(uuid, boolean),
   public.agent_campaign_show(uuid), public.vendor_campaign_read(uuid) to authenticated;
-revoke all on function public.campaign_seller_view(public.property_timelines), public.campaign_buyers_before(public.property_timelines), public.campaign_extra_priced(text), public.campaign_person_off(),
+revoke all on function public.campaign_seller_view(public.property_timelines), public.campaign_buyers_before(public.property_timelines), public.campaign_extra_priced(text), public.campaign_extras_held(jsonb), public.campaign_person_off(),
   public.timeline_segment_steps(public.property_timelines, public.timeline_templates, text, text), public.appraisal_changes_claim(uuid, text), public.campaign_calendar_read(text) from public, anon, authenticated;
 grant execute on function public.appraisal_changes_claim(uuid, text), public.campaign_calendar_read(text) to service_role;

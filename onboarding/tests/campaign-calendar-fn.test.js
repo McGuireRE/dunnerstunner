@@ -29,6 +29,11 @@ const path = require('path'), fs = require('fs'), S = f => fs.readFileSync(path.
   expect(day(f, '20270211') && f['DTEND;VALUE=DATE'] === '20270212' && un(f.SUMMARY) === 'First open home, 11am' && un(f.LOCATION) === '8 Campaign Road; Cmvale, Dunedin', 'the step, its time in the words, and the street address: ' + JSON.stringify(f));
   expect(day(dl, '20270308') && un(dl.SUMMARY) === 'Deadline for offers, 4pm', 'the finish is on its New Zealand day: ' + JSON.stringify(dl));
   view.methods[0].finish_at = '2027-03-08T11:30:00Z'; expect(day(parse(await (await get(KEY + '.ics')).text()).find(e => /Deadline/.test(e.SUMMARY)), '20270309'), 'and just after midnight here is the next day, whatever the clock says elsewhere'); view = VIEW();
+  // the same finish named by a step too: once, unless the step is at another time or on another day; and a step only about it stays
+  { const n = async (title, on, at) => { view = VIEW(); view.stages[1].steps.push({ title, on_date: on, at_time: at, done: false }); const L = parse(await (await get(KEY + '.ics')).text()).map(e => un(e.SUMMARY)); view = VIEW(); return L.filter(x => /deadline/i.test(x)).join('|'); };
+    out.once = [await n('Deadline closes', '2027-03-08', '4pm'), await n('Deadline closes', '2027-03-08', ''), await n('Deadline closes', '2027-03-08', '2pm'), await n('Deadline closes', '2027-03-09', '4pm'), await n('Deadline reminder to buyers', '2027-03-08', '4pm')];
+    expect(out.once.join(' / ') === 'Deadline for offers, 4pm / Deadline for offers, 4pm / Deadline closes, 2pm|Deadline for offers, 4pm / Deadline closes, 4pm|Deadline for offers, 4pm / Deadline reminder to buyers, 4pm|Deadline for offers, 4pm'
+      || out.once.map(x => x.split('|').length).join() === '1,1,2,2,2', 'one finish is one line in the calendar: ' + out.once.join(' / ')); }
   expect(odd.SUMMARY === 'Brochures\\, signs\\; and "extras" \\\\ more\\nKia ora t\u0101tou' && un(odd.SUMMARY) === view.stages[1].steps[4].title, 'commas, semicolons, slashes and new lines are escaped: ' + odd.SUMMARY);
   expect(!/CMSECRET|CMNOTE|All offers presented/.test(raw) && !raw.includes(PID) && !raw.includes(KEY), 'only the address and the dated steps: no note, nothing undated, no id and no key');
   expect(new Set(E.flatMap(e => Object.keys(e))).size === 7, 'and no other field: ' + [...new Set(E.flatMap(e => Object.keys(e)))]);

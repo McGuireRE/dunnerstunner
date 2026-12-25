@@ -2657,9 +2657,9 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
       { const o=mine&&Object.assign({},ex.value); if(o){ delete o.with_tim; if(apCanon(o)===apCanon(v)){ save(); return ok({saved:true,at:ex.answered_at}); } } }
       // 086: a note for Tim when it changes an answer he already had; never a first answer, or one still being written (ten minutes)
       const chg=APE().filter(e=>e.actor===em&&e.kind==='answer_changed'&&(e.detail||{}).key===a.p_key);
-      if(prev&&priBare(prev.value)!==priBare(v)&&!(mine&&!ex.value.with_tim&&Date.parse(ex.answered_at)>Date.now()-600e3&&!chg.some(e=>e.chain_id===s.chain_id))&&!chg.some(e=>e.snapshot_id===s.id&&!e.notified_at&&!e.seen_at))
+      if(prev&&priBare(prev.value)!==priBare(v)&&!(mine&&!ex.value.with_tim&&Date.parse(ex.first_at||0)>Date.now()-600e3&&!chg.some(e=>e.chain_id===s.chain_id))&&!chg.some(e=>e.snapshot_id===s.id&&!e.notified_at&&!e.seen_at))
         APE().push({id:APE().length+1,snapshot_id:s.id,chain_id:s.chain_id,property_id:s.property_id,kind:'answer_changed',actor:em,at:now(),detail:{version:s.version,key:a.p_key,question:q.text.slice(0,300)},notified_at:null,seen_at:null});
-      if(ex) Object.assign(ex,{value:v,answered_at:now(),recorded_by:em}); else QA().push({id:uid(),question_key:a.p_key,property_id:s.property_id,contact_id:r.contact_id,value:v,source:'appraisal_priorities',source_ref:r.id,by_vendor:true,answered_at:now(),recorded_by:em});
+      if(ex) Object.assign(ex,{value:v,answered_at:now(),recorded_by:em}); else QA().push({id:uid(),question_key:a.p_key,property_id:s.property_id,contact_id:r.contact_id,value:v,source:'appraisal_priorities',source_ref:r.id,by_vendor:true,answered_at:now(),first_at:now(),recorded_by:em});
       save(); return ok({saved:true,at:now()}); }
     const r=priRow(s,st); r.finished_at=r.finished_at||now(); save(); return ok({finished:true}); }
   // ── 053: answered with Tim in person (presenting mode): Tim only; the owners on the property file with an email, or 'together' (one shared
@@ -2684,7 +2684,7 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
       const pv=Object.assign({},a.p_value||{}); delete pv.confirmed; delete pv.from_suggestion; let v2; try{ v2=priAns(q,pv); }catch(e){ return bad(e.message); } if(!v2) return bad('Add an answer first');
       v2=Object.assign({},v2,{with_tim:true}); const r=row(); if(!(DB.qa_questions||=[]).some(x=>x.key===a.p_key)) DB.qa_questions.push({key:a.p_key,text:q.text.slice(0,300),kind:q.type==='choice'?'choice':'text',grp:'priorities',position:700,vendor_visible:true,active:true});
       const ex=QA().find(x=>x.question_key===a.p_key&&x.source==='appraisal_priorities'&&x.source_ref===r.id);
-      if(ex) Object.assign(ex,{value:v2,answered_at:now(),recorded_by:me.email}); else QA().push({id:uid(),question_key:a.p_key,property_id:v.property_id,contact_id:r.contact_id,value:v2,source:'appraisal_priorities',source_ref:r.id,by_vendor:true,answered_at:now(),recorded_by:me.email});
+      if(ex) Object.assign(ex,{value:v2,answered_at:now(),recorded_by:me.email}); else QA().push({id:uid(),question_key:a.p_key,property_id:v.property_id,contact_id:r.contact_id,value:v2,source:'appraisal_priorities',source_ref:r.id,by_vendor:true,answered_at:now(),first_at:now(),recorded_by:me.email});
       save(); return ok({saved:true,at:now()}); }
     const r=row(); r.finished_at=r.finished_at||now(); r.seen_at=r.seen_at||now(); r.seen_by=r.seen_by||me.email; save(); return ok({finished:true}); }
   if(['agent_priorities_corner','agent_priorities_show','agent_priorities_seen'].includes(name)){ if(!isAgentMe()) return bad('Agent only'); const r=PRI().find(x=>x.id===a.p_id); if(!r) return bad('Not found');
@@ -2716,7 +2716,7 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
     const nw=apNewest(s.chain_id); if(nw&&nw.version>s.version&&Date.now()<apEnds(nw).getTime()) return bad('There\'s a newer version of this appraisal, which is still current');
     let ev=null; if(!APE().some(e=>e.snapshot_id===s.id&&e.kind==='update_asked'&&e.actor===em)){ ev=APE().length+1; APE().push({id:ev,snapshot_id:s.id,chain_id:s.chain_id,property_id:s.property_id,kind:'update_asked',actor:em,at:now(),detail:{version:s.version},notified_at:null,seen_at:null}); }
     save(); return ok({event_id:ev,asked:true}); }
-  if(name==='appraisal_event_mine'){ const e=APE().find(x=>x.id===a.p_event); return ok(!!e&&e.kind!=='sent'&&!e.notified_at&&e.actor===em); }
+  if(name==='appraisal_event_mine'){ const e=APE().find(x=>x.id===a.p_event); return ok(!!e&&!['sent','answer_changed'].includes(e.kind)&&!e.notified_at&&e.actor===em); }
   const s=APS().find(x=>x.id===a.p_snapshot); if(!s||apNewest(s.chain_id)!==s) return bad('Not found');
   if(name==='vendor_appraisal_proceed'){ const p=PT().find(x=>x.id===s.property_id)||{};
     let pl=(DB.prelistings||[]).filter(l=>l.property_id===s.property_id&&l.status!=='closed'&&(!p.cycle_at||l.created_at>=p.cycle_at)&&String(l.contact_email||'').toLowerCase()===em).sort((x,y)=>x.created_at<y.created_at?1:-1)[0];
@@ -2849,7 +2849,7 @@ function buyersAiInvoke(o){ const b=o.body; localStorage.setItem('mockBuyersAi',
 // is Preparation, one reading for the seller and for Show the campaign (tlSellerView), a batch of steps off and back, "Offer fell over".
 const TL_TABLES=['property_timelines','timeline_stages','timeline_methods','timeline_steps','timeline_templates','timeline_comments'];
 const TL_RPCS=['agent_timeline_get','agent_timelines_brief','agent_timeline_move','agent_timeline_snooze','agent_timeline_stage_set','agent_timeline_dates','agent_timeline_step','agent_timeline_method','agent_timeline_segment','agent_timeline_whole','agent_timeline_clear_steps','agent_timeline_from_schedule','agent_timeline_comments_seen','agent_timeline_template_save','agent_timeline_template_archive','agent_timeline_show','agent_timeline_steps_remove','agent_timeline_steps_restore','agent_timeline_offer_fell','agent_timeline_offer_fell_undo','vendor_timeline_read','vendor_timelines_mine','vendor_timeline_comment',
-  'agent_timeline_template_part','agent_campaign_part','agent_campaign_package','agent_campaign_share','agent_campaign_show','vendor_campaign_read','agent_campaign_calendar_new'];   // 086: Your campaign
+  'agent_timeline_template_part','agent_campaign_part','agent_campaign_part_undo','agent_campaign_buyers_ok','agent_campaign_calendar_told','agent_campaign_package','agent_campaign_share','agent_campaign_show','vendor_campaign_read','agent_campaign_calendar_new'];   // 086: Your campaign
 const TLT=()=>(DB.property_timelines||=[]), TLS=()=>(DB.timeline_stages||=[]), TLM=()=>(DB.timeline_methods||=[]), TLX=()=>(DB.timeline_steps||=[]), TLK=()=>(DB.timeline_comments||=[]);
 const TL_ULT=['deadline','auction','tender','timed'], TL_METHODS=TL_ULT.concat(['priced','negotiation']);
 const TL_SEED=[
@@ -2927,10 +2927,10 @@ function tlSync(){ let ch=false; PT().forEach(p=>{ const open=TLT().find(x=>x.pr
 const tlAfterFall=(t,at)=>!t||!t.offer_fell_at||Date.parse(at)>Date.parse(t.offer_fell_at);
 // 075: everything on a timeline that a change can touch (timeline_state), and whether "Offer fell over" can still be put back exactly
 const tlState=t=>{ const cut=(o,...k)=>{ const c=JSON.parse(JSON.stringify(o)); k.concat(['updated_at','_old_day']).forEach(x=>delete c[x]); return c; }, by=k=>(a,b)=>a[k]<b[k]?-1:1, mine=x=>x.timeline_id===t.id;
-  return JSON.parse(JSON.stringify({timeline:Object.assign({offer_fell_at:null},cut(t,'removed_batch','campaign_package','campaign_shared_at','campaign_shared_by')),stages:TLS().filter(mine).sort(by('stage')).map(x=>cut(x)),steps:TLX().filter(mine).sort(by('id')).map(x=>Object.assign({old_offer:false},cut(x))).map(x=>Object.fromEntries(Object.entries(x).sort((a,b)=>a[0]<b[0]?-1:1))),methods:TLM().filter(mine).sort(by('position')).map(x=>cut(x))})); };
+  return JSON.parse(JSON.stringify({timeline:Object.assign({offer_fell_at:null},cut(t,'removed_batch','campaign_package','campaign_shared_at','campaign_shared_by','campaign_buyers_ok_at','campaign_undo')),stages:TLS().filter(mine).sort(by('stage')).map(x=>cut(x)),steps:TLX().filter(mine).sort(by('id')).map(x=>Object.assign({old_offer:false},cut(x))).map(x=>Object.fromEntries(Object.entries(x).sort((a,b)=>a[0]<b[0]?-1:1))),methods:TLM().filter(mine).sort(by('position')).map(x=>cut(x))})); };
 const tlFellClean=t=>{ const f=(t.removed_batch||{}).fell; return !!f&&f.after===JSON.stringify(tlState(t))&&!(DB.offer_agreements||[]).some(g=>g.property_id===t.property_id&&Date.parse(g.accepted_at)>Date.parse(t.offer_fell_at)); };
 const tlTime=(a,b)=>(a.on_date||'9')<(b.on_date||'9')?-1:(a.on_date||'9')>(b.on_date||'9')?1:0;
-function tlJson(t){ const p=PT().find(x=>x.id===t.property_id)||{}; const clean=o=>{ const c=Object.assign({offer_fell_at:null,campaign_package:null,campaign_shared_at:null,campaign_shared_by:null},o); delete c._cycle_at; delete c.removed_batch; return c; };
+function tlJson(t){ const p=PT().find(x=>x.id===t.property_id)||{}; const clean=o=>{ const c=Object.assign({offer_fell_at:null,campaign_package:null,campaign_shared_at:null,campaign_shared_by:null,campaign_buyers_ok_at:null},o); delete c._cycle_at; delete c.removed_batch; delete c.campaign_undo; return c; };
   const sch=(DB.agreements||[]).filter(a=>a.property_id===t.property_id&&a.status==='countersigned'&&tlInCycle(t.property_id,a.created_at)&&Array.isArray(((a.config||{}).schedule||{}).phases)&&a.config.schedule.phases.length>=3).sort((a,b)=>(a.countersigned_at||'')<(b.countersigned_at||'')?1:-1)[0];
   const acc=(DB.offer_agreements||[]).filter(g=>g.property_id===t.property_id&&tlInCycle(t.property_id,g.accepted_at)&&tlAfterFall(t,g.accepted_at)).sort((a,b)=>a.accepted_at<b.accepted_at?1:-1)[0];
   return {timeline:clean(t),address:p.address,profile_only:!!p.profile_only,property_stage:p.stage,today:tlToday(),
@@ -2970,10 +2970,19 @@ function tlFollowFinish(tid,oldEnd,ne,oldStart,to){ const td=tlToday(); const c=
 const tlBool=(v,w)=>{ if(v==null) return null; if(typeof v!=='boolean') throw new Error(w); return v; };
 const tlInt=(v,lo,hi,w)=>{ if(v==null) return null; if(typeof v!=='number'||Math.round(v)!==v||v<lo||v>hi) throw new Error(w); return v; };
 const tlFinish=(day,time)=>{ const [h,m]=(time||'16:00').split(':').map(Number); const guess=Date.parse(day+'T'+String(h).padStart(2,'0')+':'+String(m||0).padStart(2,'0')+':00Z'); for(const off of [13,12]){ const t=new Date(guess-off*36e5).toISOString(); if(nzDay(t)===day&&new Date(t).toLocaleTimeString('en-NZ',{timeZone:'Pacific/Auckland',hour:'2-digit',minute:'2-digit',hour12:false}).replace(/^24/,'00')===String(h).padStart(2,'0')+':'+String(m||0).padStart(2,'0')) return t; } return new Date(guess-13*36e5).toISOString(); };
+// 086 timeline_segment_steps: a template's steps, but for one of its own that is still there (hidden, changed or ticked). A Conditions or
+// Settle step kept from an offer that fell over doesn't count. only: that one step. From Negotiate on the campaign has stopped: a Campaign
+// step put in now that would land today or earlier never happened, so no date
+function tlSegSteps(t,g,by,only){ let n=0; const used=[];
+  g.steps.forEach((s,i)=>{ const ttl=String(s.title).trim().slice(0,200), sd=s.day==null?null:s.day, fr=s.from||'start'; if(only&&ttl!==only) return;
+    const day=x=>(x.tpl_day==null?null:x.tpl_day)===sd&&x.tpl_from===fr;
+    const twin=TLX().filter(x=>x.timeline_id===t.id&&x.segment===g.key&&!used.includes(x.id)&&!((x.stage===7||x.stage===8)&&t.offer_fell_at&&Date.parse(x.created_at)<=Date.parse(t.offer_fell_at))&&(x.position===i?x.title===ttl||day(x):x.title===ttl&&day(x))).sort((x,y)=>(y.position===i)-(x.position===i)||x.position-y.position)[0];
+    if(twin){ used.push(twin.id); return; }
+    const r=tlStage(t.id,s.stage), late=(s.stage===4||s.stage===5)&&t.stage>=6; let dy=tlStepDay(s.stage,r.starts_on,r.ends_on,s.day,s.from); if(late&&dy&&dy<=tlToday()) dy=null;
+    TLX().push({id:uid(),timeline_id:t.id,stage:s.stage,title:ttl,on_date:dy,after_campaign:late,at_time:s.time||'',done_at:null,done_by:null,hidden:!!s.hidden&&s.stage>=3&&s.stage<=8,segment:g.key,tpl_day:sd,tpl_from:fr,edited:false,position:i,created_at:now(),updated_at:now(),created_by:by}); n++; });
+  return n; }
 function tlSegPut(t,key,by){ const g=TLG().find(x=>x.key===key&&x.kind==='segment'&&!x.archived_at); if(!g) throw new Error("That template isn't on your list"); if(t.segments.includes(key)) return 0; let n=0; tlTplCheck({steps:g.steps,method:g.method});
-  // from Negotiate on the campaign has stopped: a Campaign step put in now that would land today or earlier never happened, so no date
-  g.steps.forEach(s=>{ const r=tlStage(t.id,s.stage), late=(s.stage===4||s.stage===5)&&t.stage>=6; let dy=tlStepDay(s.stage,r.starts_on,r.ends_on,s.day,s.from); if(late&&dy&&dy<=tlToday()) dy=null;
-    TLX().push({id:uid(),timeline_id:t.id,stage:s.stage,title:String(s.title).trim().slice(0,200),on_date:dy,after_campaign:late,at_time:s.time||'',done_at:null,done_by:null,hidden:!!s.hidden&&s.stage>=3&&s.stage<=8,segment:key,tpl_day:s.day==null?null:s.day,tpl_from:s.from||'start',edited:false,position:n++,created_at:now(),updated_at:now(),created_by:by}); });
+  n=tlSegSteps(t,g,by);
   const m=g.method&&g.method.method; if(m&&!TLM().some(x=>x.timeline_id===t.id&&!x.ended_on)){ const r=tlStage(t.id,5); let fin=null; const d=g.method.day||0, from=g.method.from||'end';
     if(TL_ULT.includes(m)){ if(from==='end'&&r.ends_on) fin=tlFinish(tlAdd(r.ends_on,d),g.method.time); else if(from==='start'&&r.starts_on) fin=tlFinish(tlAdd(r.starts_on,d),g.method.time); }
     const so=tlRunStart(t.id,r.starts_on); if(fin&&(Date.parse(fin)<=Date.now()||(t.stage>=6&&nzDay(fin)<=tlToday())||(so&&nzDay(fin)<so))) fin=null;   // a new run's proposed finish is still to come, never before it starts; from Negotiate on, never today (the day the campaign stopped)
@@ -3026,14 +3035,33 @@ function tlSellerView(t){ const td=tlToday(), pid=t.property_id, p=PT().find(x=>
       return {stage:s.stage,starts_on:off||gh||late?null:s.starts_on,ends_on:off||gh?null:s.ends_on,start_confirmed:s.start_confirmed,end_confirmed:s.end_confirmed,happened:s.stage<=t.stage,by_offer:off,
         steps:TLX().filter(x=>x.timeline_id===t.id&&x.stage===s.stage&&!x.hidden).sort((x,y)=>tlTime(x,y)||x.position-y.position).map(x=>{ const no=x.stage===6||off||gh||(late&&!x.done_at&&!!x.on_date&&x.on_date<td)||(deal&&!!x.old_offer); return {title:x.title,on_date:no?null:x.on_date,at_time:no||!x.on_date?'':x.at_time,done:!!x.done_at}; })}; }),
     methods:h5?[]:TLM().filter(m=>m.timeline_id===t.id).sort((x,y)=>x.position-y.position).map(m=>({method:m.method,starts_on:m.starts_on,finish_at:TL_ULT.includes(m.method)?m.finish_at:null,ended_on:m.ended_on,pause_until:m.pause_until}))}; }
-// 086 campaign_seller_view: the timeline's own answer, the shot list from the buyers, and what is in the package, never a price
+// 086 campaign_seller_view: the timeline's own answer, this round's shot list, and what is in the package: never a price, the band, the
+// Trade Me line that gives it away, or an extra whose name reads like a price (campaign_extra_priced)
 const CP_PARTS=['prep','photos','market','settle'], CP_WHICH='Choose Preparation, Photos and media, On the market or Offers and settlement';
+const cpPriced=n=>{ const x=String(n||'').normalize('NFKC').replace(/\b\d{1,3}(,?\d{3})*\s?(x\s?\d{1,3}(,?\d{3})*\s?)?((letterbox|colour|printed|a[3-6]|dl)\s)?(mm|cm|metres?|m2|sqm|flyers?|brochures?|letters?|postcards?|cards?|leaflets?|booklets?|copies|homes|households|signs?|photos?|images?)\b/gi,' ').replace(/\b360\b/g,' ').replace(/\b[48]\s?k\b(?=\s?(video|drone|film|footage|photo|tour|walk))/gi,' ');
+  return /[$£€¥%@]/.test(x)||/\b(per\s?cents?|percent(age)?s?|pct|gst|fees?|commissions?|costs?|costing|prices?|priced|pricing|discount(s|ed)?|dollars?|bucks|cents?|nzd|aud|charges?|charged|quoted?|rebates?|refunds?|deposits?|hundred|thousand)\b/i.test(x)||/\d\s?k\b/i.test(x)||/\d[.,]\d/.test(x)||/\d\s?\d\s?\d/.test(x); };
+// was the buyer plan started with earlier owners (campaign_buyers_before)?
+function cpBefore(t){ const b=(DB.buyer_plans||[]).find(x=>x.property_id===t.property_id), p=PT().find(x=>x.id===t.property_id)||{}; if(!b||!b.created_at) return false; const at=Date.parse(b.created_at), ppl=PP().filter(x=>x.property_id===t.property_id&&x.created_at&&Date.parse(x.created_at)<=at);
+  if(t.campaign_buyers_ok_at&&(!p.cycle_at||Date.parse(t.campaign_buyers_ok_at)>Date.parse(p.cycle_at))) return false;
+  return !!(p.cycle_at&&at<=Date.parse(p.cycle_at))||ppl.some(x=>x.role==='former')&&!ppl.some(x=>(x.role||'owner')!=='former'); }
 function cpSellerView(t){ const p=t.campaign_package, b=(DB.buyer_plans||[]).find(x=>x.property_id===t.property_id);
   const cal=(DB.campaign_calendars||[]).find(k=>k.timeline_id===t.id);   // the calendar link's key, only while it is shared
-  return Object.assign(tlSellerView(t),{shared:!!t.campaign_shared_at,calendar:t.campaign_shared_at&&cal?cal.key:null,shots:JSON.parse(JSON.stringify((b&&b.shots)||[])),package:p?{pkg:p.pkg,band:p.band,items:JSON.parse(JSON.stringify(p.items)),extras:(p.extras||[]).filter(e=>e.name).map(e=>({name:e.name}))}:null}); }
+  return Object.assign(tlSellerView(t),{shared:!!t.campaign_shared_at,calendar:t.campaign_shared_at&&cal?cal.key:null,shots:cpBefore(t)?[]:JSON.parse(JSON.stringify((b&&b.shots)||[])),
+    package:p?{pkg:p.pkg,items:Object.fromEntries(Object.entries(p.items||{}).map(([k,v])=>[/^tm_/.test(k)?'tm':k,v])),extras:(p.extras||[]).filter(e=>e.name&&!cpPriced(e.name)).map(e=>({name:e.name}))}:null}); }
+function cpShow(t){ const b=(DB.buyer_plans||[]).find(x=>x.property_id===t.property_id), bf=cpBefore(t), cal=(DB.campaign_calendars||[]).find(k=>k.timeline_id===t.id);
+  return Object.assign(cpSellerView(t),{tim:{buyers_before:bf,buyers_ok:!!t.campaign_buyers_ok_at,shots_held:bf?((b&&b.shots)||[]).length:0,extras_held:(((t.campaign_package||{}).extras)||[]).map(e=>e.name).filter(cpPriced),link_off_at:(cal&&cal.off_at)||null}}); }
+// the database's trigger campaign_person_off, seen at the next call: someone on the file last time who has since been set aside, deleted or
+// replaced by someone else changes the shared calendar link's key, and an OK given for an earlier buyer plan is asked for again
+function cpOffSeen(){ const was=(DB.campaign_ppl||={}); let ch=false;
+  TLT().filter(t=>!t.closed_at&&(t.campaign_shared_at||t.campaign_buyers_ok_at||was[t.property_id])).forEach(t=>{ const lc=v=>String(v||'').trim().toLowerCase(), cur=Object.fromEntries(PP().filter(x=>x.property_id===t.property_id&&(x.role||'owner')!=='former').map(x=>[x.id,[lc(x.email),lc(x.legal_name),!!x.user_id]])), old=was[t.property_id];
+    if(old) Object.keys(old).forEach(id=>{ const o=old[id], n=cur[id]; if(n&&(n[0]===o[0]||n[1]===o[1])) return; ch=true; t.campaign_buyers_ok_at=null; if(!o[0]&&!o[2]) return; if(o[0]&&Object.values(cur).some(v=>v[0]===o[0])) return;
+      const k=(DB.campaign_calendars||[]).find(x=>x.timeline_id===t.id); if(!k) return; Object.assign(k,{key:offerToken(),made_at:now(),off_at:now()});
+      (DB.property_events||=[]).push({id:(DB.property_events||[]).length+1,property_id:t.property_id,agreement_id:null,at:now(),actor:meEmail()||'agent',kind:'campaign_calendar_new',detail:{timeline:t.id,cycle:t.cycle,why:'owner_off'}}); });
+    if(JSON.stringify(old)!==JSON.stringify(cur)){ was[t.property_id]=cur; ch=true; } });
+  if(ch) save(); }
 async function tlRpc(name,a,me){
   if(offline()) return bad('Failed to fetch');
-  const agent=isAgentMe(); tlSync(); TLG();
+  const agent=isAgentMe(); tlSync(); TLG(); cpOffSeen();
   // the database's trigger (timeline_steps_redated), seen at the next call: a step given another day no longer carries a fallen offer's
   TLX().forEach(x=>{ if(x.old_offer&&'_old_day' in x&&x.on_date!==x._old_day){ x.old_offer=false; delete x._old_day; } });
   try{
@@ -3041,7 +3069,7 @@ async function tlRpc(name,a,me){
   const by=meEmail(), td=tlToday();
   if(name==='agent_timeline_get'){ const t=a.p_timeline?TLT().find(x=>x.id===a.p_timeline&&x.property_id===a.p_property):TLT().find(x=>x.property_id===a.p_property&&!x.closed_at); return ok(t?tlJson(t):null); }
   if(name==='agent_timelines_brief'){ return ok(TLT().filter(t=>!t.closed_at&&(!a.p_properties||a.p_properties.includes(t.property_id))&&!propRemoved(t.property_id)).map(t=>{ const p=PT().find(x=>x.id===t.property_id)||{};
-      return {timeline_id:t.id,property_id:t.property_id,address:p.address,stage:t.stage,profile_only:!!p.profile_only,suggestion:tlSuggest(t),comments:TLK().filter(c=>c.timeline_id===t.id&&!c.seen_at).sort((x,y)=>x.at<y.at?-1:1).map(c=>({id:c.id,name:c.name,words:c.words,stage:c.stage,at:c.at}))}; }).sort((x,y)=>(x.address||'')<(y.address||'')?-1:1)); }
+      return {timeline_id:t.id,property_id:t.property_id,address:p.address,stage:t.stage,profile_only:!!p.profile_only,link_off_at:((DB.campaign_calendars||[]).find(k=>k.timeline_id===t.id)||{}).off_at||null,suggestion:tlSuggest(t),comments:TLK().filter(c=>c.timeline_id===t.id&&!c.seen_at).sort((x,y)=>x.at<y.at?-1:1).map(c=>({id:c.id,name:c.name,words:c.words,stage:c.stage,at:c.at}))}; }).sort((x,y)=>(x.address||'')<(y.address||'')?-1:1)); }
   if(name==='agent_timeline_move'){ const t=tlTake(a.p_timeline), to=a.p_to, r=String(a.p_reason||'').trim(); if(!(to>=1&&to<=9)) return bad('Choose one of the nine stages'); if(to===t.stage) return bad('It is at that stage already');
     const fwd=to>t.stage; if(!fwd&&r.length<3) return bad('Going back needs a reason'); if(r.length>300) return bad('Keep the reason short (up to 300 letters)'); const sug=fwd?null:tlSuggest(Object.assign({},t,{stage:to,snoozed:null}));
     if(fwd){ const c0=Object.assign({},tlStage(t.id,5)); const o=tlStage(t.id,t.stage); if(t.stage!==6&&(!o.ends_on||!o.end_confirmed||o.ends_on>td)) Object.assign(o,{ends_on:o.starts_on&&o.starts_on>td?o.starts_on:td,end_confirmed:true});
@@ -3217,25 +3245,36 @@ async function tlRpc(name,a,me){
   if(name==='agent_timeline_template_part'){ if(a.p_part!=null&&!CP_PARTS.includes(a.p_part)) return bad(CP_WHICH); const g=TLG().find(x=>x.key===a.p_key&&x.kind==='segment'); if(!g) return bad("That template isn't on your list"); g.part=a.p_part||null; g.updated_at=now(); g.updated_by=by; save(); return ok(null); }
   if(name==='agent_campaign_part'){ if(!CP_PARTS.includes(a.p_part)) return bad(CP_WHICH); const t=tlTake(a.p_timeline), k=a.p_key||null; let n=0;
     if(k&&!TLG().some(g=>g.key===k&&g.part===a.p_part&&g.kind==='segment'&&!g.archived_at)) return bad("That template isn't on your list for this part");
-    t.segments.slice().forEach(x=>{ if(x!==k&&TLG().some(g=>g.key===x&&g.part===a.p_part)) tlSegOff(t,x); }); if(k) n=tlSegPut(t,k,by);
-    // the photos plan names the shoot itself: the campaign's plain step makes way for it, and can be put back
-    let ids=[]; if(t.segments.some(x=>TLG().some(g=>g.key===x&&g.part==='photos'))) ids=TLX().filter(x=>x.timeline_id===t.id&&x.title==='Photos and media'&&!x.done_at&&!x.edited&&TLG().some(g=>g.key===x.segment&&g.part==='market')).map(x=>x.id);
-    if(ids.length) tlStepsOff(t,ids,'photos',[],by); t.updated_at=now(); save(); return ok({ok:true,steps:n,photos:ids.length}); }
+    const was=tlState(t); let offPh=false, ph=0;
+    t.segments.slice().forEach(x=>{ if(x!==k&&TLG().some(g=>g.key===x&&g.part===a.p_part)){ tlSegOff(t,x); if(a.p_part==='photos') offPh=true; } }); if(k) n=tlSegPut(t,k,by);
+    // the photos plan names the shoot itself: the campaign's plain step makes way for it, and comes back when the photos plan comes off. The timeline's own last batch is left alone
+    if(t.segments.some(x=>TLG().some(g=>g.key===x&&g.part==='photos'))){ const L=TLX().length; DB.timeline_steps=TLX().filter(x=>!(x.timeline_id===t.id&&x.title==='Photos and media'&&!x.done_at&&!x.edited&&TLG().some(g=>g.key===x.segment&&g.part==='market'))); ph=L-DB.timeline_steps.length; }
+    else if(offPh) TLG().filter(g=>g.part==='market'&&t.segments.includes(g.key)).forEach(g=>tlSegSteps(t,g,by,'Photos and media'));
+    const is=tlState(t), ch=JSON.stringify(is)!==JSON.stringify(was); if(ch) t.campaign_undo={part:a.p_part,before:was,after:JSON.stringify(is)}; t.updated_at=now(); save(); return ok({ok:true,steps:n,photos:ph,undo:ch}); }
+  if(name==='agent_campaign_part_undo'){ const t=tlTake(a.p_timeline), u=t.campaign_undo; if(!u) return bad('There is nothing to undo here');
+    if(JSON.stringify(tlState(t))!==u.after) return bad("The timeline has changed since, so it can't all be put back as it was. Nothing was changed. You can choose the template again yourself");
+    const b=JSON.parse(JSON.stringify(u.before)), other=x=>x.timeline_id!==t.id, late=x=>Object.assign(x,{updated_at:now()},x.old_offer?{_old_day:x.on_date}:{});
+    DB.timeline_steps=TLX().filter(other).concat(b.steps.map(late)); DB.timeline_methods=TLM().filter(other).concat(b.methods); Object.assign(t,{segments:b.timeline.segments,campaign_undo:null,updated_at:now()}); save(); return ok({ok:true,part:u.part}); }
+  if(name==='agent_campaign_buyers_ok'){ const t=tlTake(a.p_timeline); t.campaign_buyers_ok_at=a.p_on?now():null; save(); return ok({ok:true}); }
+  if(name==='agent_campaign_calendar_told'){ const t=tlTake(a.p_timeline), k=(DB.campaign_calendars||[]).find(x=>x.timeline_id===t.id); if(k) k.off_at=null; save(); return ok(null); }
   if(name==='agent_campaign_package'){ const t=tlTake(a.p_timeline), p=a.p_package; let o=null; const obj=x=>!!x&&typeof x==='object'&&!Array.isArray(x), no="That package doesn't look right";
     if(p!=null){ if(!obj(p)||!obj(p.items||{})||!Array.isArray(p.extras||[])||!obj(p.quoted||{})) return bad(no); const K=/^[a-z0-9_]{1,30}$/;
       if(Object.entries(p.items||{}).some(([k,v])=>!K.test(k)||typeof v!=='number'||!Number.isInteger(v)||v<1||v>99)) return bad(no); if(Object.entries(p.quoted||{}).some(([k,v])=>!K.test(k)||typeof v!=='string'||v.length>20)) return bad('A quoted price is short, like $450');
       if((p.extras||[]).some(e=>!obj(e)||String(e.name||'').length>120||String(e.price||'').length>20)) return bad('Keep each extra item to 120 letters and a short price'); if((p.extras||[]).length>20) return bad('Up to 20 extra items');
       o={pkg:K.test(p.pkg||'')?p.pkg:null,band:K.test(p.band||'')?p.band:null,items:JSON.parse(JSON.stringify(p.items||{})),extras:(p.extras||[]).map(e=>({name:String(e.name||'').trim(),price:String(e.price||'').trim()})),quoted:JSON.parse(JSON.stringify(p.quoted||{})),override:String(p.override||'').trim().slice(0,20)};
       if(!Object.keys(o.items).length&&!o.extras.length) o=null; }
-    t.campaign_package=o; save(); return ok({ok:true,package:o?JSON.parse(JSON.stringify(o)):null}); }
+    // another device saved a different one since this screen read it (p_was): nothing is saved, and the newer one comes back
+    if(!('p_was' in a)) return bad('Could not find the function public.agent_campaign_package'); const same=(x,y)=>apCanon(x||null)===apCanon(y||null), cur=t.campaign_package||null;
+    if(!same(cur,a.p_was)&&!same(cur,o)) return ok({ok:false,stale:true,package:JSON.parse(JSON.stringify(cur))});
+    t.campaign_package=o; save(); return ok({ok:true,package:o?JSON.parse(JSON.stringify(o)):null,held:((o&&o.extras)||[]).map(e=>e.name).filter(cpPriced)}); }
   if(name==='agent_campaign_share'){ const t=tlTake(a.p_timeline), on=!!a.p_on; if(on!==!!t.campaign_shared_at){ Object.assign(t,{campaign_shared_at:on?now():null,campaign_shared_by:on?by:null});
       (DB.property_events||=[]).push({id:(DB.property_events||[]).length+1,property_id:t.property_id,agreement_id:null,at:now(),actor:by,kind:on?'campaign_shared':'campaign_unshared',detail:{timeline:t.id,cycle:t.cycle}});
       DB.campaign_calendars=(DB.campaign_calendars||[]).filter(k=>k.timeline_id!==t.id); if(on) DB.campaign_calendars.push({timeline_id:t.id,key:offerToken(),made_at:now()}); }
     save(); return ok({ok:true,shared_at:t.campaign_shared_at||null}); }
   if(name==='agent_campaign_calendar_new'){ const t=tlTake(a.p_timeline), k=(DB.campaign_calendars||[]).find(x=>x.timeline_id===t.id); if(!t.campaign_shared_at||!k) return bad('Share the campaign with them first');
-    Object.assign(k,{key:offerToken(),made_at:now()}); (DB.property_events||=[]).push({id:(DB.property_events||[]).length+1,property_id:t.property_id,agreement_id:null,at:now(),actor:by,kind:'campaign_calendar_new',detail:{timeline:t.id,cycle:t.cycle}});
+    Object.assign(k,{key:offerToken(),made_at:now(),off_at:null}); (DB.property_events||=[]).push({id:(DB.property_events||[]).length+1,property_id:t.property_id,agreement_id:null,at:now(),actor:by,kind:'campaign_calendar_new',detail:{timeline:t.id,cycle:t.cycle}});
     save(); return ok({ok:true,calendar:k.key}); }
-  if(name==='agent_campaign_show'){ const t=TLT().find(x=>x.property_id===a.p_property&&!x.closed_at); return ok(t?cpSellerView(t):null); }
+  if(name==='agent_campaign_show'){ const t=TLT().find(x=>x.property_id===a.p_property&&!x.closed_at); return ok(t?cpShow(t):null); }
   if(name==='vendor_campaign_read'){ if(!a.p_property||!tlParty(a.p_property)) return bad('Not found'); const t=TLT().find(x=>x.property_id===a.p_property&&!x.closed_at&&x.campaign_shared_at); if(!t) return bad('Not found'); return ok(cpSellerView(t)); }
   if(name==='vendor_timeline_comment'){ const em=String((me&&me.email)||'').toLowerCase(); if(!em||!a.p_property||!tlParty(a.p_property)) return bad('Not found'); const t=TLT().find(x=>x.property_id===a.p_property&&!x.closed_at); if(!t) return bad('Not found');
     const w=String(a.p_words||'').trim(); if(!w||w.length>1000) return bad('Write your comment (up to 1,000 letters)'); const n=a.p_stage;

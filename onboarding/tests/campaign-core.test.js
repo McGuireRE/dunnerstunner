@@ -26,7 +26,8 @@ expect(C.templates(L, 'prep').map(g => g.key).join() === 'repairs_first,light_ti
 expect(C.label(L[2]) === 'Light tidy (10 days)' && C.label(L[3]) === 'Repairs first (5 weeks)' && C.label(L[5]) === '4-week deadline' && C.label(L[7]) === 'Day shoot', 'each says how long it is, once: ' + J([C.label(L[2]), C.label(L[3]), C.label(L[5])]));
 const T = { timeline: { template_key: 'residential', segments: ['light_tidy', 'deadline_4wk', 'mine'] } };
 expect(C.on(T, L, 'market').key === 'deadline_4wk' && C.on(T, L, 'settle') === null && J(C.lengths(T, L)) === J({ 3: 14, 4: 10, 5: 28, 7: 14, 8: 42 }), 'the lengths are the whole home\'s, then each part\'s own: ' + J(C.lengths(T, L)));
-expect(C.theirDate([{ value: { text: 'soon' }, at: '3' }, { value: { date: '2027-03-28' }, at: '1' }, { value: { date: '2027-04-18' }, at: '2' }]).value.date === '2027-04-18' && C.theirDate([]) === null, 'their date is the newest one given');
+{ const D = C.theirDates([{ value: { text: 'soon' }, at: '3', who: 'Alex' }, { value: { date: '2027-03-28' }, at: '1', who: 'Alex and Sam', with: ['a', 's'] }, { value: { date: '2027-04-18' }, at: '2', who: 'Sam' }, { value: { date: '2027-04-18' }, at: '0', who: 'Alex' }]);
+  expect(J(D) === J([{ date: '2027-04-18', who: 'Sam and Alex', together: false }, { date: '2027-03-28', who: 'Alex and Sam', together: true }]) && J(C.theirDates([])) === '[]', 'the dates they gave: newest first, each once, with whose it is: ' + J(D)); }
 
 // ── when the buyers step opens ──
 const g = o => C.gate(Object.assign({ today: '2027-01-10', stage: 3 }, o));

@@ -140,7 +140,8 @@
   /* ── the boxes (086): the same questions, each beside the part of the page it is about. The page says where (o.hosts: { heard, price,
      campaign, close }: elements to fill; one that's missing sends its questions to close) and what to load and save, as the overlay
      below. Saved as they go, one at a time, in order; what hasn't saved is kept on the device (o.keep) until it has, says so, and
-     goes again when the signal is back. o: { set, places, hosts, keep, preview, load, save, who: { load, pick }, whoId (already chosen), onWho }. Presenting,
+     goes again when the signal is back. Beside each kept answer is the saved one it was written over (was): if a different one has been saved
+     since, from another device or with Tim, that newer one stays, and what was kept here is shown under it for them to choose. o: { set, places, hosts, keep, preview, load, save, who: { load, pick }, whoId (already chosen), onWho }. Presenting,
      who: the first box touched asks who's answering, and every box then answers for them.
      Returns { flush, who, stop }. ── */
   const KEEP = 'qaKept:';
@@ -148,18 +149,27 @@
     write: (k, v) => { try { if (Object.keys(v).length) localStorage.setItem(KEEP + k, JSON.stringify(v)); else localStorage.removeItem(KEEP + k); return true; } catch (_) { return false; } } };
   const sameAnswer = (a, b) => ['text', 'choice', 'date', 'ticked', 'comment'].every(f => ((a || {})[f] || '') === ((b || {})[f] || ''));
   function boxes(o) {
-    const B = { set: priSet(o.set), places: o.places || placesOf(priSet(o.set)), answers: {}, suggestions: {}, dirty: {}, note: {}, whoId: '', people: [], loaded: !o.load && !o.who, failed: '', picking: false, busy: false, dead: false, timer: 0, open: {}, change: {}, seed: {} };
+    const B = { set: priSet(o.set), places: o.places || placesOf(priSet(o.set)), answers: {}, suggestions: {}, dirty: {}, note: {}, whoId: '', people: [], loaded: !o.load && !o.who, failed: '', picking: false, busy: false, dead: false, timer: 0, open: {}, change: {}, seed: {}, was: {}, clash: {}, off: false };
     const hosts = o.hosts || {}, id = (k, x) => 'qb_' + k + '_' + x;
     const at = q => { const p = B.places[q.key] || 'close'; return hosts[p] ? p : 'close'; };
     const keepKey = () => o.preview || !o.keep ? '' : o.keep + (o.who ? '|' + B.whoId : '');
-    const stash = () => { const k = keepKey(); return !k || kept.write(k, B.dirty); };
+    const stash = () => { const k = keepKey(); return !k || kept.write(k, Object.assign({}, B.dirty, Object.keys(B.dirty).length ? { '~was': B.was } : {}, Object.keys(B.clash).length ? { '~clash': B.clash } : {})); };
+    // what this device holds, against what is saved now: the same goes, one written over the answer still there is sent, and any other waits for a choice
+    function settle(dirty, was) {
+      B.dirty = {}; B.was = {};
+      Object.keys(dirty).filter(k => k[0] !== '~').forEach(k => { const d = dirty[k], a = B.answers[k] || null; if (a && sameAnswer(d, a) && !d.confirmed) return;
+        if (!a || (was[k] !== undefined && sameAnswer(a, was[k]))) { B.dirty[k] = d; B.was[k] = a; } else B.clash[k] = d; });
+      Object.keys(B.clash).forEach(k => { if (sameAnswer(B.clash[k], B.answers[k])) delete B.clash[k]; }); stash();
+    }
+    const holds = () => { const k = keepKey(), m = k ? kept.read(k) : {}; B.clash = m['~clash'] || {}; settle(m, m['~was'] || {}); };
     const val = q => B.dirty[q.key] || B.answers[q.key] || B.seed[q.key] || {};
-    const words = (q, s) => [s.choice, s.date ? longDay(s.date) : '', s.ticked ? (q.tick || DEFAULT_TICK) : '', s.text].filter(Boolean).join('. ');
+    const words = (q, s) => [s.choice, s.date ? longDay(s.date) : '', s.ticked ? (q.tick || DEFAULT_TICK) : '', s.text, s.comment].filter(Boolean).join('. ');
     const note = q => B.note[q.key] || {};
     function form(q) {
       const v = val(q), n = note(q), sug = !B.answers[q.key] && !B.dirty[q.key] && !B.change[q.key] ? B.suggestions[q.key] : null;
       const head = '<div class="qb-q" data-qb="' + esc(q.key) + '"><h4 class="qb-t" id="' + id(q.key, 'h') + '">' + esc(q.text) + '</h4>' + (q.help ? '<p class="qa-help">' + esc(q.help) + '</p>' : '');
-      const foot = '<p class="qb-s" role="status" data-kind="' + esc(n.k || '') + '">' + esc(n.t || '') + (n.again ? ' <button type="button" class="qb-again" data-qb-again>Try again</button>' : '') + '</p></div>';
+      const cl = B.clash[q.key] ? '<div class="qa-sug qb-clash" role="group" aria-label="An answer kept on this device"><p class="qa-sug-h">This was written on this device before it could be saved. Since then, the answer above was saved.</p><p class="qa-sug-t">' + esc(words(q, B.clash[q.key])) + '</p><div class="qb-row"><button type="button" class="qa-btn" data-qb-mine>Use this instead</button><button type="button" class="qa-btn" data-qb-theirs>Keep the answer above</button></div></div>' : '';
+      const foot = cl + '<p class="qb-s" role="status" data-kind="' + esc(n.k || '') + '">' + esc(n.t || '') + (n.again ? ' <button type="button" class="qb-again" data-qb-again>Try again</button>' : '') + '</p></div>';
       if (sug) return head + '<div class="qa-sug"><p class="qa-sug-h">From what you\'ve told Tim so far:</p><p class="qa-sug-t">' + esc(words(q, sug)) + '</p><p class="qa-sug-q">Is that still right?</p><div class="qb-row"><button type="button" class="qa-btn primary" data-qb-yes>Yes, that\'s right</button><button type="button" class="qa-btn" data-qb-change>Change it</button></div></div>' + foot;
       const lab = 'aria-labelledby="' + id(q.key, 'h') + '"';
       const ch = q.type === 'choice' ? '<div class="qa-choices" role="radiogroup" ' + lab + '>' + q.choices.map((c, i) => '<button type="button" class="qa-chip" role="radio" aria-checked="' + (v.choice === c) + '" data-choice="' + esc(c) + '" tabindex="' + (v.choice === c || (!q.choices.includes(v.choice) && !i) ? 0 : -1) + '">' + esc(c) + '</button>').join('') + '</div>' : '';
@@ -189,6 +199,7 @@
     // only the status line, so nothing being typed is ever redrawn
     function tell(key, t, k, again) { B.note[key] = { t, k, again }; PLACES.forEach(p => { const h = hosts[p], e = h && h.querySelector('[data-qb="' + key + '"] .qb-s'); if (!e) return; e.dataset.kind = k || ''; e.textContent = t || ''; if (again) { e.insertAdjacentHTML('beforeend', ' <button type="button" class="qb-again" data-qb-again>Try again</button>'); e.querySelector('button').addEventListener('click', () => flush()); } }); }
     function set(q, f, v, wait) {
+      if (!B.dirty[q.key]) B.was[q.key] = B.answers[q.key] || null;
       const d = B.dirty[q.key] = Object.assign({}, val(q)); if (f) d[f] = v; delete d.confirmed; delete d.q; delete d.type; delete d.with_tim;
       if (B.change[q.key]) d.from_suggestion = true;
       const held = stash(); tell(q.key, o.preview ? '' : held ? 'Saving...' : 'Saving... Keep this page open: this device can\'t hold your answer.', '');
@@ -201,8 +212,10 @@
       h.querySelectorAll('[data-qb-f]').forEach(i => { const q = q0(i), f = i.dataset.qbF; if (f === 'ticked') i.addEventListener('change', () => set(q, f, i.checked)); else if (f === 'date') i.addEventListener('change', () => set(q, f, i.value)); else { i.addEventListener('input', () => set(q, f, i.value, true)); i.addEventListener('change', () => { if (B.dirty[q.key]) flush(); }); } });
       h.querySelectorAll('[data-qb-comment]').forEach(b => b.addEventListener('click', () => { const q = q0(b); B.open[q.key] = true; paint(p); const c = document.getElementById(id(q.key, 'c')); if (c) c.focus(); }));
       h.querySelectorAll('[data-qb-again]').forEach(b => b.addEventListener('click', () => flush()));
-      h.querySelectorAll('[data-qb-yes]').forEach(b => b.addEventListener('click', () => { const q = q0(b); B.dirty[q.key] = Object.assign({}, B.suggestions[q.key], { confirmed: true }); stash(); paint(p); flush(); }));
+      h.querySelectorAll('[data-qb-yes]').forEach(b => b.addEventListener('click', () => { const q = q0(b); B.was[q.key] = B.answers[q.key] || null; B.dirty[q.key] = Object.assign({}, B.suggestions[q.key], { confirmed: true }); stash(); paint(p); flush(); }));
       h.querySelectorAll('[data-qb-change]').forEach(b => b.addEventListener('click', () => { const q = q0(b); B.change[q.key] = true; B.seed[q.key] = B.suggestions[q.key]; paint(p); const g = h.querySelector('[data-qb="' + q.key + '"] input, [data-qb="' + q.key + '"] textarea, [data-qb="' + q.key + '"] .qa-chip'); if (g) g.focus(); }));
+      h.querySelectorAll('[data-qb-mine], [data-qb-theirs]').forEach(b => b.addEventListener('click', () => { const q = q0(b), mine = B.clash[q.key], use = b.hasAttribute('data-qb-mine'); delete B.clash[q.key]; if (use) { B.was[q.key] = B.answers[q.key] || null; B.dirty[q.key] = mine; } stash(); paint(p); if (use) flush();
+        const g = h.querySelector('[data-qb="' + q.key + '"] input, [data-qb="' + q.key + '"] textarea, [data-qb="' + q.key + '"] .qa-chip[tabindex="0"]'); if (g) g.focus({ preventScroll: true }); }));
       h.querySelectorAll('[data-qb-who]').forEach(b => b.addEventListener('click', () => pick(b.dataset.qbWho, p)));
       h.querySelectorAll('[data-qb-turn]').forEach(b => b.addEventListener('click', async () => { if (await flush()) { B.picking = p; paint(p); } }));
       h.querySelectorAll('[data-qb-reload]').forEach(b => b.addEventListener('click', start));
@@ -211,13 +224,19 @@
       B.note.who = 'Opening...'; paint(p); let r = null;
       try { r = await o.who.pick(w); } catch (e) { B.note.who = (e && e.message) || 'This didn\'t open. Try again.'; return paint(p); }
       if (B.dead) return; B.whoId = w; B.picking = false; B.note = {}; B.change = {}; B.open = {}; B.answers = (r && r.answers) || {}; B.suggestions = {}; if (r && r.set) B.set = priSet(r.set);
-      B.dirty = kept.read(keepKey()); if (o.onWho) o.onWho(w, whoWord()); paint(); flush();
+      B.off = false; holds(); if (o.onWho) o.onWho(w, whoWord()); paint(); flush();
     }
     // one at a time, in order; a value typed over while its save was on the way goes again after it
     let running = null;
+    // no signal earlier: read what is saved now before anything kept here is sent
+    async function reread() {
+      let r; try { r = o.who ? await o.who.pick(B.whoId) : o.load ? await o.load() : null; } catch (_) { return false; } if (B.dead || !r) return !B.dead;
+      if (!o.who) B.data = r; B.answers = Object.assign({}, r.answers || {}, o.who ? {} : r.shared || {}); const c = Object.keys(B.clash).length, had = Object.keys(B.dirty); B.off = false; settle(B.dirty, B.was); had.filter(k => !B.dirty[k]).forEach(k => tell(k, 'Saved', 'ok')); if (Object.keys(B.clash).length !== c) paint(); return true;
+    }
     function flush() {
       clearTimeout(B.timer); if (running) return running.then(() => Object.keys(B.dirty).length ? flush() : true);
       running = (async () => { let ok = true;
+        if (B.off && Object.keys(B.dirty).length && !(await reread())) { Object.keys(B.dirty).forEach(k => tell(k, 'Not saved yet. Check you have signal, then try again.', 'err', true)); return false; }
         for (const key of Object.keys(B.dirty)) {
           const q = B.set.qs.find(x => x.key === key && !x.off), d = B.dirty[key]; if (!q) { delete B.dirty[key]; continue; }
           const s = B.suggestions[key], v = answerOf(q, d.from_suggestion && s && sameAnswer(d, s) ? Object.assign({}, d, { confirmed: true }) : d);
@@ -226,8 +245,8 @@
           if (o.preview) { B.answers[key] = v; delete B.dirty[key]; continue; }
           let r = null; try { r = await o.save(key, v, B.whoId); } catch (_) { r = null; }
           if (B.dead) return false;
-          if (!r || !r.ok) { ok = false; tell(key, (r && r.message) || 'Not saved yet. Check you have signal, then try again.', 'err', true); if (!r || r.offline) { Object.keys(B.dirty).filter(k => k !== key).forEach(k => tell(k, 'Not saved yet.', 'err', true)); break; } continue; }
-          B.answers[key] = v; if (B.dirty[key] === d) { delete B.dirty[key]; tell(key, 'Saved', 'ok'); } stash();
+          if (!r || !r.ok) { ok = false; tell(key, (r && r.message) || 'Not saved yet. Check you have signal, then try again.', 'err', true); if (!r || r.offline) { B.off = true; Object.keys(B.dirty).filter(k => k !== key).forEach(k => tell(k, 'Not saved yet.', 'err', true)); break; } continue; }
+          B.answers[key] = v; B.was[key] = v; if (B.dirty[key] === d) { delete B.dirty[key]; delete B.was[key]; tell(key, 'Saved', 'ok'); } stash();
         } return ok; })().finally(() => { running = null; });
       return running.then(ok => ok && Object.keys(B.dirty).length ? flush() : ok);
     }
@@ -239,7 +258,7 @@
         else if (o.load) { const r = B.data = await o.load(); if (r && r.set) B.set = priSet(r.set); if (r && r.places) B.places = r.places; B.answers = Object.assign({}, (r && r.answers) || {}, (r && r.shared) || {}); B.suggestions = (r && r.suggestions) || {}; }
         B.loaded = true;
       } catch (e) { B.failed = (e && e.message) || 'This didn\'t open. Check you have signal, then try again.'; }
-      if (B.dead) return; if (!o.who && B.loaded) B.dirty = keepKey() ? kept.read(keepKey()) : {}; paint(); if (!o.who) back();
+      if (B.dead) return; if (!o.who && B.loaded) holds(); paint(); if (!o.who) back();
     }
     window.addEventListener('online', back); start();
     return { flush, start, get whoId() { return B.whoId; }, get set() { return B.set; }, get data() { return B.data || null; }, get waiting() { return Object.keys(B.dirty).length; }, stop() { stash(); B.dead = true; clearTimeout(B.timer); window.removeEventListener('online', back); } };

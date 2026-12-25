@@ -29,7 +29,7 @@ let X;
   // ── B. shared ──
   await p.goto(PB + 'properties/' + P1 + '/campaign/programme'); await wait(p, 1800); await p.evaluate(s => localStorage.setItem('mockdb', s), JSON.stringify(await db(o))); await p.reload(); await wait(p, 1800); await p.click('#cpShareGo'); await wait(p, 900);
   await o.evaluate(s => localStorage.setItem('mockdb', s), JSON.stringify(await db(p))); await o.goto(LINK); await wait(o, 1800); out.page = await text(o, '#cvPage');
-  expect(/Deadline for offers/.test(out.page) && /Week 1 from/.test(out.page) && /Goes live online/.test(out.page) && /Shot list, from your buyers ?CM the deck at dusk/.test(out.page) && /Premium package/.test(out.page) && await has(o, '#cvCal .tl-vg'), 'the Programme and the Calendar: ' + out.page.slice(0, 200));
+  expect(/Sale method: Deadline(?! for)/.test(out.page) && (out.page.match(/Deadline (closes|for offers)/g) || []).length === 1 && /Week 1 from/.test(out.page) && /Goes live online/.test(out.page) && /Shot list, from your buyers ?CM the deck at dusk/.test(out.page) && /Premium package/.test(out.page) && await has(o, '#cvCal .tl-vg'), 'the Programme and the Calendar: ' + out.page.slice(0, 200));
   await shot(o, '#cvPage', 'seller_390_light'); expect(!(await side(o)), '390: no sideways scroll');
 
   // ── C. never ──

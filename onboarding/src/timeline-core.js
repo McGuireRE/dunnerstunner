@@ -28,7 +28,7 @@
 //                               whether later bars move with it. Bars are buttons: Enter opens the stage, so keyboard users change dates
 //                               in the stage sheet's date fields.
 //   TLC.month(iso)              a month as weeks of days (Monday first) for the stage calendar (screen 8).
-//   TLC.calItems(v)             the dated lines of a seller's view for a calendar: each dated step, and the running method's finish; each with
+//   TLC.calItems(v)             the dated lines of a seller's view for a calendar: each dated step, and the running method's finish (once, where a step says the same); each with
 //                               an id that stays the same when its date moves.
 //   TLC.ics(o)                  an .ics calendar of those (RFC 5545): the one-off "Add to my calendar", and the calendar link (086,
 //                               fn/campaign_calendar_handler.ts), which also gives it a name and how often to look again.
@@ -256,9 +256,17 @@
 
   // what a seller's view (timeline_seller_view) puts in a calendar: [{ id, title, on_date, at_time }]. The id is the stage, the words and
   // which one of that name it is, in date order, so a moved step keeps it, and it never holds an id of the database's
+  // the step that already says a running method's finish: its own words for it ("Deadline closes", "Auction day"), on the same day and not at
+  // another time; or null. So one finish is never told twice on a day
+  const SAYS = { deadline: /^(the )?deadline( (closes|closed|day|ends|for offers|sale closes))?$/i, auction: /^(the )?auction( day| night)?$/i, tender: /^(the )?tenders?( (closes?|closed|day|ends?))?$/i, timed: /^(the )?timed sale( (closes|ends|closed|ended|day))?$/i };
+  function finishStep(v, m) {
+    const re = (METHODS[m.method] || {}).ult && m.finish_at && !m.ended_on && SAYS[m.method]; if (!re) return null; const day = dayOf(m.finish_at), t = x => String(x || '').toLowerCase().replace(/[\s.]/g, '').replace(':00', '');
+    for (const s of v.stages || []) for (const x of s.steps || []) if (x.on_date === day && re.test(String(x.title || '').trim()) && (!x.at_time || t(x.at_time) === t(timeOf(m.finish_at)))) return x;
+    return null;
+  }
   function calItems(v) {
-    const out = [], n = {}, put = (kind, title, on_date, at_time) => { if (!ok(on_date)) return; const k = kind + '|' + String(title).trim().toLowerCase(); n[k] = (n[k] || 0) + 1; out.push({ id: k + '|' + n[k], title, on_date, at_time: at_time || '' }); };
-    (v.stages || []).forEach(s => (s.steps || []).forEach(x => put(+s.stage, x.title, x.on_date, x.at_time)));
+    const said = (v.methods || []).map(m => finishStep(v, m)), out = [], n = {}, put = (kind, title, on_date, at_time) => { if (!ok(on_date)) return; const k = kind + '|' + String(title).trim().toLowerCase(); n[k] = (n[k] || 0) + 1; out.push({ id: k + '|' + n[k], title, on_date, at_time: at_time || '' }); };
+    (v.stages || []).forEach(s => (s.steps || []).filter(x => !said.includes(x)).forEach(x => put(+s.stage, x.title, x.on_date, x.at_time)));
     (v.methods || []).forEach(m => { const M = METHODS[m.method] || {}; if (M.ult && m.finish_at && !m.ended_on) put('finish', M.finish, dayOf(m.finish_at), timeOf(m.finish_at)); });
     return out;
   }
@@ -282,5 +290,5 @@
   }
 
   root.TLC = { STAGES, SELLER_NAMES, METHODS, name, row, method, ok, parse, iso, add, diff, fmt, short, around, span, monthYear, dayOf, timeOf,
-    ghost, timWhen, sellerWhen, planBack, drag, over, range, bars, gantt, month, calItems, ics, esc };
+    ghost, timWhen, sellerWhen, planBack, drag, over, range, bars, gantt, month, finishStep, calItems, ics, esc };
 })(typeof window !== 'undefined' ? window : globalThis);

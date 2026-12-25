@@ -3910,6 +3910,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (g) out.push({ what: `${g.back ? 'Back to' : 'Move to'} ${TLC.name(g.to)}?`, where: b.address || 'Property', sub: g.words || '', tlSug: b.timeline_id, go,
         acts: [{ label: g.back ? 'Move back' : 'Move', primary: true, said: `Moved to ${TLC.name(g.to)}.`, run: async () => { const { error } = await sb.rpc('agent_timeline_move', { p_timeline: b.timeline_id, p_to: g.to, p_reason: g.back ? (g.reason || 'withdrawn') : null, p_sign: g.sign }); if (error) throw error; } },
           { label: 'Not yet', said: 'Hidden until something new happens.', run: async () => { const { error } = await sb.rpc('agent_timeline_snooze', { p_timeline: b.timeline_id, p_sign: g.sign }); if (error) throw error; } }] });
+      // 086: someone was taken off the file, so the calendar link everyone had was changed
+      if (b.link_off_at) out.push({ what: 'Give the sellers the new calendar link', where: b.address || 'Property', sub: 'Someone was taken off the file, so the old link was stopped.', hot: true, tlLink: b.timeline_id, go: () => cpGo(b.property_id, 'programme'),
+        done: async () => { const { error } = await sb.rpc('agent_campaign_calendar_told', { p_timeline: b.timeline_id }); if (error) throw error; } });
       (b.comments || []).filter(c => okId(c.id)).forEach(c => out.push({ what: `Comment from ${c.name}`, where: b.address || 'Property', sub: `${c.stage ? 'About ' + (TLC.SELLER_NAMES[c.stage] || '') + ': ' : ''}${String(c.words || '').slice(0, 140)}${String(c.words || '').length > 140 ? '...' : ''}`, hot: true, tlComment: c.id, go,
         done: async () => { const { error } = await sb.rpc('agent_timeline_comments_seen', { p_ids: [c.id] }); if (error) throw error; } }));
     });
@@ -3931,7 +3934,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const TL_VSAYS = 'Dates that say "around" are our best guess for now, and firm up as we go. Offers can\'t be promised, so they never have a date.';
   const tlSellerGantt = v => TLC.gantt.html({ stages: v.stages.map(s => ({ stage: s.stage, starts_on: s.starts_on, ends_on: s.ends_on, start_confirmed: s.start_confirmed, end_confirmed: s.end_confirmed })), current: tlSellerAt(v), today: v.today, target_kind: 'none', target_date: null, open_ended: false, editable: false, labels: Object.assign({}, TLC.SELLER_NAMES, { 5: 'Campaign' }), only: v.stages.map(s => +s.stage), quiet: true });   // a short label that fits at 390 px; no month axis when all are ghosts
   const tlMethodLine = m => { const M = TLC.METHODS[m.method] || { name: m.method }; if (M.ult && m.finish_at) return `${M.finish}: ${TLC.fmt(TLC.dayOf(m.finish_at))}, ${TLC.timeOf(m.finish_at)}`; return M.long || M.name; };
-  const tlSellerMethods = v => (v.methods || []).map(m => (m.ended_on && !(m.finish_at && TLC.dayOf(m.finish_at) <= m.ended_on) ? esc((TLC.METHODS[m.method] || { name: m.method }).name) + ' (ended ' + esc(TLC.short(m.ended_on)) + ')' : esc(tlMethodLine(m)) + (m.ended_on ? ' (ended)' : '')) + (m.pause_until ? ', back on the market ' + esc(TLC.fmt(m.pause_until)) : '')).join('<br>');
+  // once: a step in the list already says the finish and its time, so only the method's name
+  const tlSellerMethods = (v, once) => (v.methods || []).map(m => (once && (TLC.finishStep(v, m) || {}).at_time ? 'Sale method: ' + esc(TLC.METHODS[m.method].name) : m.ended_on && !(m.finish_at && TLC.dayOf(m.finish_at) <= m.ended_on) ? esc((TLC.METHODS[m.method] || { name: m.method }).name) + ' (ended ' + esc(TLC.short(m.ended_on)) + ')' : esc(tlMethodLine(m)) + (m.ended_on ? ' (ended)' : '')) + (m.pause_until ? ', back on the market ' + esc(TLC.fmt(m.pause_until)) : '')).join('<br>');
   const tlSellerSteps = steps => steps.length ? `<ul class="tl-vsteps">${steps.map(x => `<li class="${x.done ? 'done' : ''}"><span>${x.done ? '✓ ' : ''}${esc(x.title)}</span>${x.on_date ? ` <span class="small">${esc(TLC.fmt(x.on_date))}${x.at_time ? ', ' + esc(x.at_time) : ''}</span>` : ''}</li>`).join('')}</ul>` : '<p class="small">Nothing listed for this part yet.</p>';
   /* 075: Show the campaign (properties/<id>/timeline/show): a clean page for Tim to go through with the sellers in the room. Drawn only from
      agent_timeline_show, the answer the sellers' own page reads, so there is nothing private in it. Done goes back to the page it came from */
@@ -4000,9 +4004,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
 
   /* ── 086: Your campaign (CAMPAIGN-PAGE-PLAN.md section 3): one page for one property, in four parts. It keeps no dates, buyers or prices of its
      own: the Calendar and the Programme are the timeline's, Buyers is buyer development, and the package has the agreement's own shape. With
-     o.present the sellers are beside him, over the page he was on: nothing that is only his is drawn at all, and there is no way to it from there */
+     o.present the sellers are beside him, over the page he was on: nothing that is only his is drawn at all, and there is no way to it from there.
+     Presenting, only the answers of whoever is answering (o.who), or ones they gave together, are used: never what one owner said alone */
   const CP_STEPS = [['calendar', 'Calendar'], ['buyers', 'Buyers'], ['package', 'Marketing package'], ['programme', 'Programme']];
-  let CP = null;   // the one open: { pid, host, o, at, T, L, view, said, ap, ags, plan, pkg, undo }
+  let CP = null;   // the one open: { pid, host, o, at, T, L, V, said, ap, ags, plan, undo }
+  const CP_PK = {};   // the package being chosen, by property, held until it is saved whatever page he is on: { tid, pkg, was, wait, bad, stale, held, run, again }
   const cpGo = (pid, step) => PORTAL ? portalNav(`properties/${pid}/campaign${step ? '/' + step : ''}`) : viewCampaign(pid, step);
   async function viewCampaign(pid, step) {
     header('Your campaign', '', 0); actions(false); document.body.classList.remove('apv-present');
@@ -4010,23 +4016,37 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = '<div class="view-pad cp-page" id="cpPage"></div>'; top(); await cpMount($('#cpPage'), pid, { step });
   }
   // the same page over another, with the sellers beside him
-  const cpOver = (pid, step, shut) => pageOver({ id: 'cpOver', label: 'Your campaign', html: '<div class="view-pad cp-page" id="cpPage"></div>',
-    mount: (host, close, W) => cpMount(host, pid, { over: true, present: true, step, close, scroll: W }), shut: () => { const C = CP; CP = null; cpLeaveBuyers(pid); if (shut) shut(C); } });
+  const cpOver = (pid, step, shut, who) => pageOver({ id: 'cpOver', label: 'Your campaign', html: '<div class="view-pad cp-page" id="cpPage"></div>',
+    mount: (host, close, W) => cpMount(host, pid, { over: true, present: true, who, step, close, scroll: W }), shut: async () => { const C = CP; CP = null; cpLeaveBuyers(pid);
+      if (!(await cpSaved(pid))) toast('The marketing package hasn\'t saved. Open Your campaign to save it.', 'err'); if (shut) await shut(C); } });
+  // everything chosen for the package is saved: waits for one on its way, and tries again one that didn't go
+  const cpSaved = async pid => { const K = CP_PK[pid]; return !K || !K.wait || (await cpSave(K)); };
   async function cpRead(C) {
     const q = async p => { const { data, error } = await p; if (error) throw error; return data; }, pid = C.pid;
-    const [T, L, ps, said, avs, ags] = await Promise.all([q(sb.rpc('agent_timeline_get', { p_property: pid })), q(sb.from('timeline_templates').select('*').order('position')),
-      q(sb.from('properties').select('id,address,cycle_at').eq('id', pid)), q(sb.from('qa_answers').select('question_key,value,answered_at').eq('source', 'appraisal_priorities').eq('property_id', pid).in('question_key', ['pri_date', 'pri_ready'])),
-      q(sb.from('appraisal_views').select('id,setup,fields,updated_at').eq('property_id', pid).order('updated_at', { ascending: false })), q(sb.from('agreements').select('id,status,created_at').eq('property_id', pid))]);
+    const [T, L, ps, said, avs, ags, V, pri, pp] = await Promise.all([q(sb.rpc('agent_timeline_get', { p_property: pid })), q(sb.from('timeline_templates').select('*').order('position')),
+      q(sb.from('properties').select('id,address,cycle_at').eq('id', pid)), q(sb.from('qa_answers').select('question_key,value,answered_at,source_ref').eq('source', 'appraisal_priorities').eq('property_id', pid).in('question_key', ['pri_date', 'pri_ready'])),
+      q(sb.from('appraisal_views').select('id,setup,fields,updated_at').eq('property_id', pid).order('updated_at', { ascending: false })), q(sb.from('agreements').select('id,status,created_at').eq('property_id', pid)),
+      q(sb.rpc('agent_campaign_show', { p_property: pid })), q(sb.from('appraisal_priorities').select('id,email,together,members').eq('property_id', pid)), q(sb.from('property_people').select('email,legal_name,pref_name,role').eq('property_id', pid).order('position'))]);
     const cy = ((ps || [])[0] || {}).cycle_at || '', round = (x, k) => !cy || String(x[k] || '') >= cy;   // this round of owners only
-    C.T = T; C.L = L || []; C.said = (said || []).filter(x => round(x, 'answered_at')); C.ap = (avs || []).filter(x => round(x, 'updated_at'))[0] || null; C.ags = (ags || []).filter(x => round(x, 'created_at') && !['ended', 'cancelled'].includes(x.status));
+    C.T = T; C.L = L || []; C.V = V || {}; C.said = cpWhose(C, (said || []).filter(x => round(x, 'answered_at')), pri || [], pp || []); C.ap = (avs || []).filter(x => round(x, 'updated_at'))[0] || null; C.ags = (ags || []).filter(x => round(x, 'created_at') && !['ended', 'cancelled'].includes(x.status));
+  }
+  // each answer with whose it is, for his own page to name. Presenting: only the ones whoever is answering gave, or gave with the others; with
+  // nobody chosen (or all of them together), only what every owner on the file gave together, or the one owner's own when there is only one
+  function cpWhose(C, said, pri, pp) {
+    const lc = x => String(x || '').trim().toLowerCase(), own = pp.filter(x => (x.role || 'owner') !== 'former'), ems = [...new Set(own.map(x => lc(x.email)).filter(Boolean))], gone = pp.filter(x => x.role === 'former' && !ems.includes(lc(x.email))).map(x => lc(x.email));
+    const all0 = pp.map(x => lc(x.email)), name = em => { const x = pp.find(y => lc(y.email) === em); return x ? String(x.pref_name || '').trim() || String(x.legal_name || '').trim() || em : em; };
+    const all = said.map(x => { const r = pri.find(y => y.id === x.source_ref); return r ? Object.assign({}, x, { by: r.together ? null : lc(r.email), with: r.together ? (r.members || []).map(lc) : [], who: r.together ? andList((r.members || []).map(lc).sort((a, b) => all0.indexOf(a) - all0.indexOf(b)).map(name)) : name(lc(r.email)) }) : null; }).filter(x => x && !gone.includes(x.by));
+    if (!C.o.present) return all; const w = lc(C.o.who), one = w && w !== 'together' ? w : own.length === 1 ? ems[0] : null;
+    return all.filter(x => x.by ? x.by === one : one ? x.with.includes(one) : ems.length > 0 && ems.every(e => x.with.includes(e)));
   }
   async function cpMount(host, pid, o) {
-    const C = CP = { pid, host, o, at: CP_STEPS.some(s => s[0] === o.step) ? o.step : 'calendar', undo: null, plan: null, pkg: null, view: null };
-    host.dataset.nodirty = '1'; host.innerHTML = '<div class="loading">Loading...</div>'; let bad = null;
+    const C = CP = { pid, host, o, at: CP_STEPS.some(s => s[0] === o.step) ? o.step : 'calendar', undo: null, plan: null };
+    host.dataset.nodirty = '1'; host.innerHTML = '<div class="loading">Loading...</div>'; let bad = null; const K0 = CP_PK[pid]; if (K0 && K0.run) await K0.run;
     try { await cpRead(C); } catch (e) { bad = e || new Error(''); }
     if (CP !== C || !host.isConnected) return;
     if (bad || !C.T) { host.innerHTML = `<div id="cpMissing"><h1 tabindex="-1">Your campaign</h1><p class="lede">${bad ? (netErr(bad) ? 'This needs signal. Try again when you have it.' : 'This didn\'t open: ' + esc(bad.message || 'try again.')) : 'This home has no timeline yet. One starts by itself when it is a lead, an appraisal or a property file.'}</p><div class="toolbar">${bad ? '<button class="btn primary" type="button" id="cpAgain">Try again</button>' : ''}${o.over ? '<button class="btn ghost" type="button" id="cpShut">Close</button>' : ''}</div></div>`;
       const a = host.querySelector('#cpAgain'), s = host.querySelector('#cpShut'); if (a) a.addEventListener('click', () => cpMount(host, pid, o)); if (s) s.addEventListener('click', () => o.close()); return; }
+    { const K = CP_PK[pid]; if (K && (!K.wait || K.tid !== C.T.timeline.id)) delete CP_PK[pid]; }   // read again from what is saved, unless something chosen here hasn't been
     barSet(pid, C.T); cpDraw(); if (o.over) { const h = host.querySelector('#cpH1'); if (h) h.focus({ preventScroll: true }); }
   }
   function cpDraw(focus) {
@@ -4035,16 +4055,26 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="bd-top no-print"><h1 tabindex="-1" id="cpH1">Your campaign</h1>${C.o.over ? '<button class="btn primary" type="button" id="cpDone">Done</button>' : ''}</div>
       <p class="lede no-print">${nt(C.T.address || 'Your home')}</p>
       <nav class="cp-nav no-print" aria-label="The parts of your campaign">${CP_STEPS.map(([k, t]) => `<button type="button" data-cpstep="${k}"${k === C.at ? ' aria-current="step"' : ''}>${t}</button>`).join('')}</nav>
-      <div id="cpBody"></div>
+      ${pr ? '' : cpLinkHTML(C)}<div id="cpBody"></div>
       <div class="toolbar cp-foot no-print">${next ? `<button class="btn primary" type="button" data-cpstep="${next[0]}">Next: ${next[1]}</button>` : ''}${pr ? '' : '<button class="btn ghost" type="button" id="cpShow">Show it to the sellers</button>'}</div>`;
     const q = s => C.host.querySelector(s), d = q('#cpDone'), sh = q('#cpShow');
     C.host.querySelectorAll('[data-cpstep]').forEach(b => b.addEventListener('click', () => cpStep(b.dataset.cpstep)));
     if (d) d.addEventListener('click', () => C.o.close());
     // over this page, which is emptied meanwhile: nothing of his is anywhere behind it
-    if (sh) sh.addEventListener('click', () => { const pid = C.pid, host = C.host; cpLeaveBuyers(pid); host.replaceChildren(); cpOver(pid, C.at, X => { if (host.isConnected) cpMount(host, pid, { step: (X || C).at }).then(() => { const b = host.querySelector('#cpShow'); if (b) b.focus({ preventScroll: true }); }); }); });
+    // with what he has chosen saved first: what they are shown is read from what is saved
+    if (sh) sh.addEventListener('click', () => tlOnce(sh, async () => { const pid = C.pid, host = C.host, K = CP_PK[pid];
+      if (K && K.wait) { atBtn(sh, 'Saving the package first...', 'busy'); const good = await cpSaved(pid); if (CP !== C || !host.isConnected) return;
+        if (!good) { if (C.at !== 'package') cpStep('package'); const b = host.querySelector('#cpShow'); return atBtn(b, K.stale !== undefined ? 'Choose which package to keep first. It\'s at the top.' : 'Not shown: your last change to the package hasn\'t saved. ' + (K.bad || '').replace(/^Not saved: /, ''), 'err'); } }
+      await cpLeaveBuyers(pid); if (CP !== C || !host.isConnected) return;
+      host.replaceChildren(); cpOver(pid, C.at, X => { if (host.isConnected) return cpMount(host, pid, { step: (X || C).at }).then(() => { const b = host.querySelector('#cpShow'); if (b) b.focus({ preventScroll: true }); }); }); }));
+    const told = q('#cpTold'), lk = q('#cpLinkGo'); if (lk) lk.addEventListener('click', () => cpStep('programme'));
+    if (told) told.addEventListener('click', () => tlOnce(told, async () => { if (!(await tlCall(told, 'agent_campaign_calendar_told', { p_timeline: C.T.timeline.id }))) return; C.V.tim.link_off_at = null; const n = C.host.querySelector('#cpLinkOff'); if (n) n.remove(); }));
     ({ calendar: cpCalendar, buyers: cpBuyers, package: cpPackage, programme: cpProgramme })[C.at](C, q('#cpBody'));
     if (focus) { const e = q(focus); if (e) e.focus({ preventScroll: true }); }
   }
+  // only on his own page: the link changed because someone was taken off the file (086 campaign_person_off)
+  const cpTim = C => (C.V && C.V.tim) || {};
+  const cpLinkHTML = C => cpTim(C).link_off_at ? `<section class="card cp-warn no-print" id="cpLinkOff"><p><strong>Give the sellers the new calendar link.</strong> Someone was taken off this file on ${esc(fmtDT(cpTim(C).link_off_at))}, so the link everyone had was stopped. The others can add the new one from their page, or you can copy it from the Programme.</p><div class="toolbar">${C.at === 'programme' ? '' : '<button class="btn ghost" type="button" id="cpLinkGo">Open the Programme</button>'}<button class="btn ghost" type="button" id="cpTold">I've told them</button></div></section>` : '';
   const cpLeaveBuyers = pid => { if (BUY.cur && BUY.cur.o.inline) BUY.cur = null; return buyFlush(pid, true); };
   function cpStep(k) {
     const C = CP; if (!C || C.at === k) return; const was = C.at; C.at = k; C.undo = null; if (was === 'buyers') cpLeaveBuyers(C.pid);
@@ -4056,8 +4086,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const CP_METHOD = { deadline: 'deadline', tender: 'tender', auction: 'auction', negotiation: 'negotiation' };   // the appraisal's method, by the timeline's names
   function cpMethod(C) { const run = TLC.method(C.T), k = run ? run.method : CP_METHOD[((C.ap || {}).setup || {}).method] || null; return k ? { key: k, from: run ? 'timeline' : 'appraisal', name: (TLC.METHODS[k] || {}).name || k } : null; }
   function cpPlan(C) {   // what the timeline would become: { rows, listBy, spare, past, same }
-    const T = C.T, tl = T.timeline, their = CPN.theirDate(C.said.filter(x => x.question_key === 'pri_date').map(x => ({ value: x.value, at: x.answered_at }))), set = tl.target_kind !== 'none' && tl.target_date;
-    const p = C.plan ||= { kind: set ? tl.target_kind : 'settled', date: set ? tl.target_date : their ? their.value.date : '' }; p.their = their ? their.value.date : null;
+    const T = C.T, tl = T.timeline, theirs = CPN.theirDates(C.said.filter(x => x.question_key === 'pri_date').map(x => ({ value: x.value, at: x.answered_at, who: x.who, with: x.with }))), set = tl.target_kind !== 'none' && tl.target_date;
+    const p = C.plan ||= { kind: set ? tl.target_kind : 'settled', date: set ? tl.target_date : theirs.length ? theirs[0].date : '' }; p.theirs = theirs;
     if (!TLC.ok(p.date)) return null; if (p.date < T.today) return { past: true, rows: [] };
     const P = TLC.planBack({ kind: p.kind, date: p.date, lengths: CPN.lengths(T, C.L), stages: T.stages, current: +tl.stage, today: T.today });
     return Object.assign(P, { same: tl.target_kind === p.kind && tl.target_date === p.date && P.rows.every(r => { const w = TLC.row(T, r.stage); return (w.starts_on || null) === (r.starts_on || null) && (w.ends_on || null) === (r.ends_on || null); }) });
@@ -4083,8 +4113,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   function cpPlanDraw(C) {
     const T = C.T, tl = T.timeline, cur = +tl.stage, p = C.plan, P = cpPlan(C), box = C.host.querySelector('#cpPlan'), th = C.host.querySelector('#cpTheir'), pr = C.o.present; if (!box) return;
-    th.innerHTML = p.their ? p.their === p.date ? `<p class="small">${pr ? 'The date you gave us.' : 'The date they gave you.'}</p>` : `<p class="small">${pr ? 'You gave us' : 'They gave you'} ${esc(QA.longDay(p.their))}. <button class="btn link" type="button" id="cpTheirs">Work back from that</button></p>` : '';
-    const t = th.querySelector('#cpTheirs'); if (t) t.addEventListener('click', () => { p.date = p.their; const d = C.host.querySelector('#cpDate'); d.value = p.date; cpPlanDraw(C); d.focus({ preventScroll: true }); });
+    // his own page names whose date each is; presenting, only their own or a shared one is here at all (cpWhose)
+    th.innerHTML = p.theirs.map((x, i) => x.date === p.date ? `<p class="small">${pr ? 'The date you gave us.' : `The date ${esc(x.who)} gave you${x.together ? ' together' : ''}.`}</p>` : `<p class="small">${pr ? 'You' : esc(x.who)} gave ${pr ? 'us' : 'you'} ${esc(QA.longDay(x.date))}${x.together && !pr ? ' together' : ''}. <button class="btn link" type="button" data-cptheirs="${i}">Work back from that</button></p>`).join('');
+    th.querySelectorAll('[data-cptheirs]').forEach(t => t.addEventListener('click', () => { p.date = p.theirs[+t.dataset.cptheirs].date; const d = C.host.querySelector('#cpDate'); d.value = p.date; cpPlanDraw(C); d.focus({ preventScroll: true }); }));
     if (!P) { box.innerHTML = `<h2>The plan</h2><p class="small">${pr ? 'Pick your date and we\'ll work back from it.' : 'Pick their date to work back from it.'}</p>`; return; }
     if (P.past) { box.innerHTML = `<h2>The plan</h2><p id="cpWarn">${esc(QA.longDay(p.date))} has already gone by, so nothing has moved. Pick a date still to come.</p>`; return; }
     const rows = T.stages.map(s => Object.assign({}, s, P.rows.find(r => r.stage === +s.stage) || {})), tight = P.spare != null && P.spare < 0, need = { 4: 'Preparation', 5: 'On the market', 7: 'Conditions', 8: 'Settlement' };
@@ -4099,12 +4130,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function cpAgain(C) { try { const { data, error } = await sb.rpc('agent_timeline_get', { p_property: C.pid }); if (error || !data) throw error; C.T = data; barSet(C.pid, data); return true; } catch (_) { toast('Saved, but the page didn\'t read again. Open it again to see the change.', 'err'); return false; } }
   async function cpPart(C, el, part, key, focus) {
     const was = CPN.on(C.T, C.L, part), name = CPN.PARTS.find(x => x.key === part).name;
-    const put = async (b, k) => { const r = await tlCall(b, 'agent_campaign_part', { p_timeline: C.T.timeline.id, p_part: part, p_key: k }); if (!r) return false;
-      // with no photo plan, the campaign's own photo step comes back
-      if (part === 'photos' && !k && C.T.removed && C.T.removed.why === 'photos') await tlCall(b, 'agent_timeline_steps_restore', { p_timeline: C.T.timeline.id }); await cpAgain(C); return true; };
-    if (!(await put(el, key))) { if (el.tagName === 'SELECT') el.value = was ? was.key : ''; return; }
-    if (CP !== C) return; const now = CPN.on(C.T, C.L, part);
-    C.undo = { said: `${name}: ${now ? CPN.label(now) : 'none'}.`, run: b => put(b, was ? was.key : null) }; if (C.at === 'calendar') cpDraw(focus);
+    const r = await tlCall(el, 'agent_campaign_part', { p_timeline: C.T.timeline.id, p_part: part, p_key: key }); if (!r) { if (el.tagName === 'SELECT') el.value = was ? was.key : ''; return; }
+    await cpAgain(C); if (CP !== C) return; const now = CPN.on(C.T, C.L, part);
+    // the database keeps the timeline as it was before the pick, and puts exactly that back (or nothing, once something else has changed)
+    C.undo = r.undo === false ? null : { said: `${name}: ${now ? CPN.label(now) : 'none'}.`, run: async b => { if (!(await tlCall(b, 'agent_campaign_part_undo', { p_timeline: C.T.timeline.id }))) return false; await cpAgain(C); return true; } }; if (C.at === 'calendar') cpDraw(focus);
   }
   async function cpDates(C, b, P) {
     const tl = C.T.timeline, before = tlBefore(C.T, P.rows), old = { kind: tl.target_kind, date: tl.target_date || null, open_ended: !!tl.open_ended }, p = C.plan, id = tl.id;
@@ -4115,11 +4144,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
 
   /* Buyers: buyer development as it is, once the start is within a month or they said they are ready now */
   function cpBuyers(C, body) {
+    const tim = cpTim(C), pr = C.o.present;
+    // the plan belongs to the home, so an earlier round of owners can have started it: their words are never put in front of these ones
+    if (tim.buyers_before && pr) { body.innerHTML = '<section class="card" id="cpWait"><h2>Buyers</h2><p>We work out together who is likely to buy your home, and how they\'d use it. We haven\'t started that yet.</p></section>'; return; }
+    if (!pr && (tim.buyers_before || tim.buyers_ok)) {
+      body.innerHTML = `<section class="card${tim.buyers_before ? ' cp-warn' : ''}" id="cpBefore"><p>${tim.buyers_before ? `<strong>This buyer plan was started with earlier owners.</strong> It stays with the home, so check it before you use it. These sellers aren't shown it here${tim.shots_held ? `, or its photo shot list (${tim.shots_held} ${tim.shots_held === 1 ? 'shot' : 'shots'}) in the Programme,` : ''} until you say it's right for them. If you present it from Buyer development itself, it is all there.` : 'You said this buyer plan, started with earlier owners, is right for these ones.'}</p><div class="toolbar"><button class="btn ghost" type="button" id="cpBefOk">${tim.buyers_before ? 'It\'s right for these owners' : 'Take that back'}</button></div></section><div id="cpBuyIn"></div>`;
+      const b = body.querySelector('#cpBefOk'), on = !!tim.buyers_before; b.addEventListener('click', () => tlOnce(b, async () => { await cpLeaveBuyers(C.pid); if (!(await tlCall(b, 'agent_campaign_buyers_ok', { p_timeline: C.T.timeline.id, p_on: on }))) return;
+        try { const { data, error } = await sb.rpc('agent_campaign_show', { p_property: C.pid }); if (error || !data) throw error; C.V = data; } catch (_) { Object.assign(tim, { buyers_before: !on, buyers_ok: on }); } if (CP === C && C.at === 'buyers') cpDraw('#cpBefOk'); }));
+      body = body.querySelector('#cpBuyIn');
+    }
     const T = C.T, P = cpPlan(C), ready = C.said.filter(x => x.question_key === 'pri_ready').sort((a, b) => a.answered_at < b.answered_at ? 1 : -1)[0], start = TLC.row(T, 4).starts_on || (P && P.listBy) || null;
-    const open = () => { body.innerHTML = '<div class="bd-page cp-buy"></div>'; buyMount(body.firstElementChild, C.pid, { inline: true, over: !!C.o.over, present: !!C.o.present, scroll: C.o.scroll, close: C.o.close }); };
-    const g = CPN.gate({ start, today: T.today, stage: +T.timeline.stage, ready: !!ready && (ready.value || {}).choice === 'Yes', begun: C.anyway || buyHasPlan(C.pid) }); if (g.ok) return open();
+    const open = () => { body.innerHTML = '<div class="bd-page cp-buy"></div>'; buyMount(body.firstElementChild, C.pid, { inline: true, over: !!C.o.over, present: !!C.o.present, scroll: C.o.scroll, close: C.o.close });
+      if (!pr && isReady && !C.anyway) body.insertAdjacentHTML('afterbegin', `<p class="small no-print" id="cpReady">${esc(ready.who)} told you they're ready now, so this is open.</p>`); };
+    const isReady = !!ready && (ready.value || {}).choice === 'Yes', g = CPN.gate({ start, today: T.today, stage: +T.timeline.stage, ready: isReady, begun: C.anyway || (!tim.buyers_before && buyHasPlan(C.pid)) }); if (g.ok) return open();
     body.innerHTML = '<div class="loading">Loading...</div>';
-    // begun already, here or on another device
+    // begun already, here or on another device (one begun with earlier owners is his to look at, on his own page)
     buyRead1(C.pid).then(d => !!(d && (d.version || (d.buyers || []).length)), () => false).then(begun => { if (CP !== C || C.at !== 'buyers' || !body.isConnected) return; if (begun) return open();
       body.innerHTML = `<section class="card" id="cpWait"><h2>Buyers</h2><p>${start ? `Preparation starts on ${esc(TLC.fmt(start))}. We work out who is likely to buy about a month before that, so it's fresh.` : 'We work out who is likely to buy about a month before preparation starts. There\'s no start date yet: the Calendar sets one.'}</p>${C.o.present ? '' : '<div class="toolbar"><button class="btn ghost" type="button" id="cpAnyway">Do it anyway</button></div>'}</section>`;
       const a = body.querySelector('#cpAnyway'); if (a) a.addEventListener('click', () => { C.anyway = true; open(); }); });
@@ -4129,27 +4168,42 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   /* Marketing package: the agreement's own builder and price list, kept once for this home. A new agreement starts from it */
   function cpPackage(C, body) {
     const sent = C.ags.some(a => a.status !== 'draft'), r = (((C.ap || {}).fields || {}).ranges || [])[0], k0 = C.T.timeline.campaign_package;
-    const P = C.pkg ||= Object.assign({ pkg: null, band: bandFor(r && r.high ? (num(r.low) + num(r.high)) / 2 || num(r.high) : ''), items: {}, extras: [], quoted: {}, override: '' }, JSON.parse(JSON.stringify(k0 || {})));
-    body.innerHTML = `<section class="card"><h2>Marketing package</h2><p class="small" id="cpPkgState" role="status">${k0 ? 'Saved.' : 'Nothing chosen yet.'}</p><div id="cpPkg"></div></section>
+    const fresh = k => Object.assign({ pkg: null, band: bandFor(r && r.high ? (num(r.low) + num(r.high)) / 2 || num(r.high) : ''), items: {}, extras: [], quoted: {}, override: '' }, JSON.parse(JSON.stringify(k || {})));
+    const K = CP_PK[C.pid] ||= { pid: C.pid, tid: C.T.timeline.id, pkg: fresh(k0), was: k0 || null, wait: false, bad: '', held: cpTim(C).extras_held || [] };
+    body.innerHTML = `<section class="card"><h2>Marketing package</h2><p class="small" id="cpPkgState" role="status"></p><div id="cpPkg"></div></section>${C.o.present ? '' : '<div id="cpHeld"></div>'}
       ${C.o.present ? '' : `<p class="small" id="cpPkgNote">${sent ? 'An agreement has already been sent or signed. It doesn\'t change with this.' : 'A new agreement for this home starts from this package, and you can still change it there.'}</p>`}`;
-    campaignEditor(body.querySelector('#cpPkg'), P, () => cpSave(C)); if (C.pkgWait) cpSay(C, C.pkgBad || 'Saving...', !!C.pkgBad);
+    const ed = () => campaignEditor(body.querySelector('#cpPkg'), K.pkg, () => cpSave(K)); K.take = k => { K.pkg = fresh(k); if (body.isConnected) ed(); }; ed(); cpSay(K); if (K.wait && !K.run && K.stale === undefined) cpSave(K);
   }
-  function cpSay(C, t, bad) { const e = C.host.isConnected && C.host.querySelector('#cpPkgState'); if (!e) return; e.textContent = t; e.dataset.kind = bad ? 'err' : ''; if (bad) { e.insertAdjacentHTML('beforeend', ' <button class="btn link" type="button">Try again</button>'); e.lastElementChild.addEventListener('click', () => cpSave(C)); } }
-  // one save at a time; changed again while one was on its way, it goes again after it
-  async function cpSave(C) {
-    C.pkgWait = true; C.pkgBad = ''; cpSay(C, 'Saving...'); if (C.saving) { C.again = true; return; } C.saving = true;
-    do { C.again = false; let r; const P = C.pkg; try { r = await sb.rpc('agent_campaign_package', { p_timeline: C.T.timeline.id, p_package: { pkg: P.pkg || null, band: P.band || null, items: P.items || {}, extras: (P.extras || []).map(x => ({ name: x.name || '', price: x.price || '' })), quoted: P.quoted || {}, override: P.override || '' } }); } catch (e) { r = { error: e }; }
-      if (C.again) continue;
-      if (r.error || !r.data) { C.pkgBad = netErr(r.error) ? 'Not saved: there\'s no signal. Keep this page open, and try again when you have it.' : 'Not saved: ' + ((r.error && r.error.message) || 'try again.').replace(/\.?$/, '.'); cpSay(C, C.pkgBad, true); }
-      else { C.T.timeline.campaign_package = r.data.package; C.pkgWait = false; cpSay(C, r.data.package ? 'Saved.' : 'Nothing chosen yet.'); }
-    } while (C.again); C.saving = false;
+  const cpHeldHTML = held => held.length ? `<div class="card cp-warn no-print" id="cpHeldX"><p><strong>Held back from the sellers:</strong> ${held.map(x => `"${esc(x)}"`).join(', ')}. ${held.length === 1 ? 'The name reads' : 'The names read'} like a price or a fee, and they never see those here. Change the name in Marketing package and they'll see it.</p></div>` : '';
+  // where the package has got to, on the page if it is open there
+  function cpSay(K) {
+    const C = CP, e = C && C.pid === K.pid && C.host.isConnected && C.at === 'package' ? C.host.querySelector('#cpPkgState') : null; if (!e) return; const btn = (id, t) => ` <button class="btn link" type="button" id="${id}">${t}</button>`, q = i => e.querySelector(i), h = C.host.querySelector('#cpHeld'); if (h) h.innerHTML = cpHeldHTML(K.held || []);
+    e.dataset.kind = K.wait && (K.bad || K.stale !== undefined) ? 'err' : '';
+    if (K.wait && K.stale !== undefined) { e.innerHTML = 'Not saved: this package was changed on another device since you opened it here.' + btn('cpNewer', 'Use the newer one') + btn('cpMine', 'Keep this one');
+      q('#cpNewer').addEventListener('click', () => { const n = K.stale; K.stale = undefined; Object.assign(K, { was: n, wait: false, bad: '' }); if (CP === C) C.T.timeline.campaign_package = n; K.held = []; K.take(n); cpSay(K); cpStill(K); });
+      q('#cpMine').addEventListener('click', () => { K.was = K.stale; K.stale = undefined; cpSave(K); }); return; }
+    e.textContent = K.wait ? K.bad || 'Saving...' : K.was ? 'Saved.' : 'Nothing chosen yet.'; if (K.wait && K.bad) { e.insertAdjacentHTML('beforeend', btn('cpAgainP', 'Try again')); q('#cpAgainP').addEventListener('click', () => cpSave(K)); }
+  }
+  // which of its extras are held back, read again after taking another device's package
+  async function cpStill(K) { try { const { data } = await sb.rpc('agent_campaign_show', { p_property: K.pid }); if (data && data.tim) { K.held = data.tim.extras_held || []; cpSay(K); } } catch (_) { } }
+  // one save at a time; changed again while one was on its way, it goes again after it. Each carries the package as this page last had it
+  // (was), so one saved on another device since is never quietly replaced: he chooses. Gives whether everything is saved
+  function cpSave(K) {
+    K.wait = true; if (K.stale !== undefined) { cpSay(K); return Promise.resolve(false); } K.bad = ''; K.again = true; cpSay(K); if (K.run) return K.run;
+    return K.run = (async () => { try { while (K.again) { K.again = false; let r; const P = K.pkg;
+      try { r = await sb.rpc('agent_campaign_package', { p_timeline: K.tid, p_package: { pkg: P.pkg || null, band: P.band || null, items: P.items || {}, extras: (P.extras || []).map(x => ({ name: x.name || '', price: x.price || '' })), quoted: P.quoted || {}, override: P.override || '' }, p_was: K.was }); } catch (e) { r = { error: e }; }
+      if (!r.error && r.data && r.data.stale) { K.again = false; K.stale = r.data.package; }
+      else if (r.error || !r.data) { if (!K.again) K.bad = netErr(r.error) ? 'Not saved: there\'s no signal. Keep this page open, and try again when you have it.' : 'Not saved: ' + ((r.error && r.error.message) || 'try again.').replace(/\.?$/, '.'); }
+      else { K.was = r.data.package; K.held = r.data.held || []; if (CP && CP.pid === K.pid && CP.T && CP.T.timeline.id === K.tid) CP.T.timeline.campaign_package = r.data.package; if (!K.again) K.wait = false; } }
+    } finally { K.run = null; cpSay(K); } return !K.wait; })();
   }
 
   /* Programme: one list by week, drawn from the one answer a seller's own page reads (campaign_seller_view), so nothing hidden, no note and no
      price can be in it. say(title, stage, id): what a line carries beside it (their comment button), or nothing */
-  const cpPack = p => { if (!p || !HAS_CAT) return null; const cc = computeCampaign({ pkg: p.pkg, band: p.band, items: p.items || {}, extras: (p.extras || []).map(x => ({ name: x.name, price: '' })), quoted: {}, override: '' }); return cc.lines.length ? { title: cc.title, names: cc.lines.map(l => l.name) } : null; };
+  // the answer names a Trade Me line only as "tm", so it can't say what the home is thought to be worth; any band's line has the same name
+  const cpPack = p => { if (!p || !HAS_CAT) return null; const items = Object.fromEntries(Object.entries(p.items || {}).map(([k, q]) => [k === 'tm' ? 'tm_mid' : k, q])), cc = computeCampaign({ pkg: p.pkg, band: 'tm_mid', items, extras: (p.extras || []).map(x => ({ name: x.name, price: '' })), quoted: {}, override: '' }); return cc.lines.length ? { title: cc.title, names: cc.lines.map(l => l.name) } : null; };
   function cpProgHTML(v, say) {
-    const W = CPN.weeks(v, v.shots), first = (W.weeks.find(w => w.week) || {}).week, pk = cpPack(v.package), m = tlSellerMethods(v); let n = 0;
+    const W = CPN.weeks(v, v.shots), first = (W.weeks.find(w => w.week) || {}).week, pk = cpPack(v.package), m = tlSellerMethods(v, true); let n = 0;
     const shots = L => `<p class="cp-sh">Shot list, from your buyers</p><ul class="cp-shots">${L.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
     const line = x => `<li class="${x.done ? 'done' : ''}"><span class="cp-d">${x.on_date ? esc(TLC.fmt(x.on_date)) + (x.at_time ? `<small>${esc(x.at_time)}</small>` : '') : ''}</span><span class="cp-w">${x.done ? '✓ ' : ''}${esc(x.title)}${x.shots ? shots(x.shots) : ''}</span>${say ? say(x.title, x.stage, 'l' + n++) : ''}</li>`;
     return `${m ? `<p class="cp-m">${m}</p>` : ''}
@@ -4184,8 +4238,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     try { const { data, error } = await sb.rpc('agent_campaign_show', { p_property: C.pid }); if (error || !data) throw error || new Error('try again.'); v = data; } catch (e) { bad = e; }
     if (CP !== C || C.at !== 'programme' || !body.isConnected) return;
     if (bad) { body.innerHTML = `<section class="card"><h2>Programme</h2><p>${netErr(bad) ? 'This needs signal. Try again when you have it.' : 'This didn\'t open: ' + esc(bad.message || 'try again.')}</p><div class="toolbar"><button class="btn primary" type="button" id="cpAgain">Try again</button></div></section>`; body.querySelector('#cpAgain').addEventListener('click', () => cpProgramme(C, body)); return; }
-    const pr = C.o.present, cms = C.T.comments || [], url = ONBOARDING_URL + '?campaign=' + C.pid, tl = C.T.timeline, ag = C.ags.length;
-    body.innerHTML = `${cpPrintHead(C.T.address, 'Your campaign')}<h2 class="no-print">Programme</h2>${cpProgHTML(v)}
+    C.V = v; const pr = C.o.present, tim = v.tim || {}, cms = C.T.comments || [], url = ONBOARDING_URL + '?campaign=' + C.pid, tl = C.T.timeline, ag = C.ags.length;
+    body.innerHTML = `${cpPrintHead(C.T.address, 'Your campaign')}<h2 class="no-print">Programme</h2>${pr ? '' : cpHeldHTML(tim.extras_held || []) + (tim.buyers_before && tim.shots_held ? `<div class="card cp-warn no-print" id="cpShotsHeld"><p><strong>The photo shot list isn't shown to these sellers.</strong> The buyer plan was started with earlier owners, so its ${tim.shots_held} ${tim.shots_held === 1 ? 'shot stays' : 'shots stay'} back until you check it in Buyers and say it's right for them.</p></div>` : '')}${cpProgHTML(v)}
       <div class="toolbar no-print"><button class="btn ghost" type="button" id="cpPrint"${v.stages.some(s => (s.steps || []).length) ? '' : ' disabled'}>Print</button></div>${pr ? '' : cpCalHTML(v, true)}
       ${pr ? '' : `<section class="card no-print" id="cpShare"><h2>${tl.campaign_shared_at ? 'Shared with them' : 'Share the campaign with them'}</h2><p class="small">${tl.campaign_shared_at ? `Since ${esc(fmtDT(tl.campaign_shared_at))}. Each seller opens it with this link and the email you have for them, or from their appraisal.` : 'They see the Programme, and the Calendar with its dates, and can comment on any line. Never a price, a note, or anything you hide.'}</p>
         ${tl.campaign_shared_at ? `<input type="text" id="cpUrl" readonly value="${esc(url)}" aria-label="The sellers' link">` : ''}<div class="toolbar">${tl.campaign_shared_at ? '<button class="btn primary" type="button" id="cpCopy">Copy the link</button><button class="btn ghost" type="button" id="cpShareGo" data-on="0">Stop sharing</button>' : '<button class="btn primary" type="button" id="cpShareGo" data-on="1">Share the campaign with them</button>'}</div>${tl.campaign_shared_at ? '<p class="small">If you stop, their calendar link stops for good. What it already put in their calendar can stay there until they take it off. Share again, and they add a new link.</p>' : ''}</section>
@@ -14952,7 +15006,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const X = AP_BOX, set = QA.priSet((X && X.set) || c.set);
       if (c.mode === 'preview') return atBtn(btn, `They see "${set.thanks}" here, or Your campaign once you've shared it with them.`, 'ok');
       if (X && !(await X.flush())) { const f = $('.qa-box .qb-s[data-kind="err"]'); if (f) f.closest('[data-qb]').scrollIntoView({ block: 'center' }); return atBtn(btn, 'An answer above hasn\'t saved yet. Check it, then tap here again.', 'err'); }
-      if (c.mode === 'present') { if (X && X.whoId) await apPriThem(c).finish(X.whoId); return okId(c.pid) ? cpOver(c.pid) : atBtn(btn, set.thanks, 'ok'); }
+      if (c.mode === 'present') { if (X && X.whoId) await apPriThem(c).finish(X.whoId); return okId(c.pid) ? cpOver(c.pid, null, null, (X && X.whoId) || '') : atBtn(btn, set.thanks, 'ok'); }
       await apPriMine(c).finish(); const pid = X && X.data && X.data.campaign; if (okId(pid)) return viewVendorCampaign(pid); atBtn(btn, set.thanks, 'ok');
     } finally { btn._busy = false; }
   }
