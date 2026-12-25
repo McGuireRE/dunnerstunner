@@ -835,6 +835,8 @@
     // 060: quick captures kept on this phone stay there (as photos waiting do) and save next time he signs in here
     const caps = IS_AGENT ? (await capAll()).filter(c => c.state !== 'file').length : 0;
     if (caps && !window.confirm(`${caps} ${caps === 1 ? 'capture is' : 'captures are'} kept on this phone and not saved yet. ${caps === 1 ? 'It stays' : 'They stay'} on this phone and ${caps === 1 ? 'saves' : 'save'} next time you sign in. Sign out now?`)) return;
+    const bds = IS_AGENT ? buyWaiting() : 0;   // 085: the same for buyer development
+    if (bds && !window.confirm(`Buyer development for ${bds === 1 ? 'a home isn\'t' : bds + ' homes isn\'t'} saved yet. ${Object.keys(BUY.mem).length ? 'This browser can\'t keep a copy, so your changes are lost if you sign out now. Sign out anyway?' : 'Your changes stay on this device until you sign in here again. Sign out now?'}`)) return;
     INS_EPOCH++;   // a save still on its way finishes without writing anything back to the phone
     try { inspIds().forEach(id => localStorage.removeItem('inspQ:' + id)); localStorage.removeItem('inspOpen'); localStorage.removeItem(AGENT_MARK); } catch (_) { }
     INS = null; Object.keys(INS_STATE).forEach(k => { delete INS_STATE[k]; });
@@ -1302,6 +1304,7 @@
       <div class="choices">${f.radio('mkt', 'go', 'Go with this', '', 'go')}${f.radio('mkt', 'later', 'Sign now, agree marketing later', 'Nothing is booked or spent until you approve a budget in writing', 'go')}</div>`}
     <div class="card" id="mktTable"></div>
     ${CFG.schedule && (CFG.schedule.phases || []).length ? `<h2>Your campaign timeline</h2><p class="small">A guide to what happens when. Dates may move a little with bookings and weather.</p>${scheduleHTML(CFG.schedule)}` : ''}
+    ${BUYD.has8(CFG.mdev) ? `<h2>Marketing development</h2><div class="card">${BUYD.schedule8HTML(CFG.mdev, { esc })}</div>` : ''}
     <div class="card note tight"><h3>Paying through List Now</h3><p class="small" style="margin:0">Invoices are issued through List Now, our payment partner. You choose how to settle with them: up front, in instalments, or deducted at settlement. Their terms and eligibility apply.</p></div>
     <div class="card tight"><h3>Rebates and commissions</h3><p class="small" style="margin:0">McGuire Real Estate doesn't receive any rebates, discounts or commissions from these suppliers. <span class="clause">Clause 7.1.1</span></p></div>
     <div class="err"></div>`;
@@ -1867,6 +1870,7 @@ function lawyerForm(id, title, blurb) {
         ${fold('tl', 'Timeline', 'Loading...', tlTile, 'keep-h')}
         ${fold('fv','First visit', pfv.length ? `${n(pfv.length, 'visit', 'visits')} · last ${fmtDate(pfv[0].started_at)}` : 'None yet', fvTile)}
         ${fold('apr', 'Appraisal report', papr.length ? `${n(papr.length, 'report', 'reports')} · updated ${fmtDate(papr[0].updated_at)}` : 'None yet', aprTile)}
+        ${PORTAL ? fold('buy', 'Buyer development', 'Loading...', buyTileHTML(id)) : ''}
         ${fold('off', 'Offers', offFact, offTile)}
         ${fold('forms', 'Documents after signing', pforms.length ? `${pforms.filter(x => x.status === 'signed').length} of ${pforms.length} signed` : 'None yet', formsTile)}
       </div>
@@ -1909,6 +1913,7 @@ function lawyerForm(id, title, blurb) {
     $$('[data-agopen]').forEach(b => b.addEventListener('click', () => viewAgentDetail(b.dataset.agopen)));
     fvTileWire(id);
     tlMount($('#tlCard'), id);   // 073 (read after the page is drawn; never waited on)
+    buyTileFact(id);   // 085, the same way
     wireStageTile(id, p, inForce);
     offersTileWire(p, OFX);
     crWireProperty(p);
@@ -3755,6 +3760,298 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     top();
   }
 
+  /* ───────── 085: Buyer development (onboarding/BUYER-DEVELOPMENT-PLAN.md) ─────────
+     Who is likely to buy, and how they'd use the home: one page (properties/<id>/buyers) and the same thing as an overlay over the appraisal.
+     Every change is kept on this device at once (buyers-core.js holds the record's rules) and saved by itself; with no signal it waits and
+     tries again. The database refuses a save made from an older version, and the page then asks instead of writing over the other device. */
+  const BUY = { cur: null, mem: {}, t: null, running: {}, off: {} };
+  const buyKey = pid => `mre-bd:${fvMe()}:${pid}`;
+  const buyRead = pid => { const k = buyKey(pid); if (BUY.mem[k]) return BUY.mem[k]; try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (_) { return null; } };
+  const buyWrite = r => { const k = buyKey(r.pid); try { localStorage.setItem(k, JSON.stringify(r)); delete BUY.mem[k]; } catch (_) { BUY.mem[k] = r; } };   // a full or blocked store: this tab's memory
+  const buyHas = pid => { const r = buyRead(pid); return !!(r && r.server); };
+  const buyDoc = pid => BUYD.doc(buyRead(pid) || BUYD.recNew(pid));
+  const buyWho = d => (d.buyers || []).filter(b => b.chosen).map(b => b.name || BUYD.MIRROR);
+  const buyRanked = d => (d.buyers || []).filter(b => b.chosen).sort((a, b) => (a.premium || 99) - (b.premium || 99) || (b.kind === 'mirror') - (a.kind === 'mirror') || (a.position || 0) - (b.position || 0));
+  function buyEdit(pid, fn) { const r = buyRead(pid) || BUYD.recNew(pid); fn(r); buyWrite(r); buyPaint(); clearTimeout(BUY.t); BUY.t = setTimeout(() => buyFlush(pid), 900); }
+  async function buyFlush(pid, manual) {
+    if (!IS_AGENT || !okId(pid)) return 'none';
+    if (BUY.running[pid]) { await BUY.running[pid]; if (!manual) return 'busy'; }
+    let r = buyRead(pid); if (!r || !BUYD.pending(r)) return 'ok';
+    if (r.stale) return 'stale'; if (r.err && !manual) return 'err'; if (fvOffline()) { BUY.off[pid] = true; buyPaint(); return 'offline'; }
+    let done; BUY.running[pid] = new Promise(x => { done = x; }); buyPaint(); let state = 'ok', ask = false;
+    const fail = (e, undo) => { if (netErr(e)) { BUY.off[pid] = true; state = 'offline'; return; } const x = buyRead(pid); if (undo) BUYD.unsend(x); x.err = String((e && e.message) || 'try again.'); buyWrite(x); state = 'err'; };
+    try {
+      if (r.err) { r.err = ''; buyWrite(r); }
+      for (let n = 0; n < 12 && state === 'ok'; n++) {
+        if (n) r = buyRead(pid);
+        const s = BUYD.nextSend(r, fvUid);
+        if (s) {
+          buyWrite(r); let q; try { q = await bgRpc('agent_buyers_save', BUYD.sendArgs(r, s)); } catch (e) { q = { error: e }; }
+          if (q.error || !q.data) { fail(q.error, true); break; }
+          r = buyRead(pid); BUYD.sent(r, s.id, q.data); buyWrite(r); BUY.off[pid] = false; if (r.stale) state = 'stale'; continue;
+        }
+        const k = Object.keys(r.words).find(x => r.words[x].other === undefined); if (k === undefined) { if (Object.keys(r.words).length) ask = true; break; }   // their words still to settle: not saved, whatever else is
+        const w = Object.assign({}, r.words[k]); let q; try { q = await bgRpc('agent_buyers_words', { p_property: pid, p_person: k || null, p_value: w.v, p_was: w.was }); } catch (e) { q = { error: e }; }
+        if (q.error && /isn't on this property file/.test(String(q.error.message || ''))) { r = buyRead(pid); BUYD.wordsGone(r, k); buyWrite(r); state = 'stale'; break; }
+        if (q.error || !q.data) { fail(q.error, false); break; }
+        r = buyRead(pid); BUYD.wordsSent(r, k, w.v, q.data); buyWrite(r); BUY.off[pid] = false; if (r.words[k] && r.words[k].other !== undefined) state = 'stale';
+      }
+      if (state === 'ok' && BUY.cur && BUY.cur.pid === pid) BUY.cur.old = false;
+    } finally { delete BUY.running[pid]; done(); }
+    if (state === 'stale' && BUY.cur && BUY.cur.pid === pid) buyDraw(); else buyPaint();
+    return state === 'ok' && ask ? 'stale' : state;
+  }
+  // everything of his still waiting on this device, for any home (the portal opening, the signal returning, and every 20 seconds)
+  function buyIds() { const pre = buyKey(''), ids = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(pre)) ids.push(k.slice(pre.length)); } } catch (_) { } Object.keys(BUY.mem).forEach(k => { const p = k.startsWith(pre) && k.slice(pre.length); if (p && !ids.includes(p)) ids.push(p); }); return ids; }
+  const buyWaiting = () => buyIds().filter(pid => okId(pid) && BUYD.pending(buyRead(pid))).length;
+  function buySyncAll() {
+    if (!IS_AGENT) return;
+    buyIds().forEach(pid => { const r = okId(pid) && buyRead(pid); if (r && BUYD.pending(r) && !r.err && !r.stale) buyFlush(pid); });
+    // the page opened from the copy kept here: read again once there is signal (never while he is typing)
+    const V = BUY.cur; if (V && V.old && V.drawn && !fvOffline() && !buyTyping(V)) bgRpc('agent_buyers_get', { p_property: V.pid }).then(({ data }) => { if (!data || BUY.cur !== V || buyTyping(V)) return; buyWrite(BUYD.read(buyRead(V.pid) || BUYD.recNew(V.pid), data)); V.old = false; BUY.off[V.pid] = false; buyDraw(); }, () => { });
+  }
+  const buyTyping = V => V.host.contains(document.activeElement) && /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName);
+  if (PORTAL) { window.addEventListener('online', buySyncAll); setInterval(buySyncAll, 20000);
+    // the same page open in another tab on this device shares one record: what was typed there shows here, unless he is typing here
+    window.addEventListener('storage', e => { const V = BUY.cur; if (!V || e.key !== buyKey(V.pid)) return; if (buyTyping(V)) buyPaint(); else buyDraw(); }); }
+  function buyState(pid) {
+    const r = buyRead(pid), V = BUY.cur; if (!r) return ['ok', ''];
+    if (r.stale || Object.values(r.words).some(w => w.other !== undefined)) return ['err', !r.stale && Object.values(r.words).every(w => w.gone || w.other === undefined) ? 'Not saved: some words need your say. See below.' : 'Not saved: this was changed on another device. See below.'];
+    if (r.err) return ['err', 'Not saved: ' + r.err];
+    const noSig = BUY.off[pid] || fvOffline();
+    if (BUYD.pending(r)) return noSig && !BUY.running[pid] ? ['wait', BUY.mem[buyKey(pid)] ? 'Not saved yet: no signal, and this browser can\'t keep a copy. Leave this page open until it saves.' : 'Not saved yet: no signal. It is kept on this device and saves by itself when the signal returns.'] : ['busy', 'Saving...'];
+    return V && V.old ? ['wait', 'No signal. This is the copy kept on this device.'] : ['ok', r.server && (r.server.version || (r.server.words || []).length) ? 'Saved' : 'Nothing written yet'];
+  }
+  // the parts that follow the typing without redrawing the page: the state, each fold's answer, and the notes beside a field
+  function buyPaint() {
+    const V = BUY.cur; if (!V || !V.host.isConnected || !V.drawn) return; const q = s => V.host.querySelector(s), d = buyDoc(V.pid);
+    const [k, t] = buyState(V.pid), st = q('#bdState'); if (st) { st.dataset.kind = k; if (st.textContent !== t) st.textContent = t; } const re = q('#bdRetry'); if (re) re.hidden = k !== 'err' || !(buyRead(V.pid) || {}).err;
+    const bx = q('#bdBothBox'), rx = bx && buyRead(V.pid); if (rx && rx.stale) { const h = buyClashes(rx, V.present); if (V.both !== h) { V.both = h; bx.innerHTML = h; } }
+    const f = buyFacts(d); Object.keys(f).forEach(x => { const e = q(`[data-bdfact="${x}"]`); if (e && e.textContent !== f[x]) e.textContent = f[x]; });
+    V.host.querySelectorAll('[data-bdnote]').forEach(e => { const h = buyNote(e.dataset.bdnote, d); if (e.innerHTML !== h) e.innerHTML = h; });
+    // the open card's own name follows his typing (its buttons say it too), and the first card carries the seller's words
+    d.buyers.forEach(b => { const c = q(`[data-bdcard="${CSS.escape(b.id)}"]`); if (!c || (b.id !== V.edit && b.kind !== 'mirror')) return; const nm = b.name || (b.kind === 'mirror' ? BUYD.MIRROR : 'No name yet'), t = c.querySelector('.ct');
+      if (t.textContent !== nm) { t.textContent = nm; c.querySelectorAll('.bd-btns [aria-label]').forEach(x => x.setAttribute('aria-label', x.getAttribute('aria-label').replace(/: [^]*$/, ': ' + nm))); }
+      const w = c.querySelector('.bd-who'), who = b.kind === 'mirror' ? b.who || BUYD.wordsText(d) || 'Ask them in step 2, and their words appear here.' : b.who; if (w && w.textContent !== who) w.textContent = who; });
+    const a = q('#bdAgree'); if (a) { const has = !!String(d.plan.vision || '').trim(); a.disabled = !has; if (a.checked !== !!d.plan.agreed_at) a.checked = !!d.plan.agreed_at; const s = q('#bdAgreeSays'); if (s) s.textContent = d.plan.agreed_at ? `Agreed together on ${fmtDate(d.plan.agreed_at)}.` : V.cleared ? 'The line changed, so the tick came off. Tick it again once you\'ve both agreed.' : has ? 'Tick it when you both agree. It keeps the date. It isn\'t a signature.' : 'Write the line first.'; }
+  }
+  const buyShort = (t, n) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 3).trim() + '...' : s; };
+  function buyFacts(d) {
+    const who = buyWho(d), p = d.plan, uses = d.buyers.filter(b => b.chosen).reduce((n, b) => n + (b.uses || []).filter(u => String(u.use || '').trim()).length, 0), ranked = buyRanked(d), n = p.shots.length + p.tips.length + p.targets.length, drafted = d.buyers.filter(b => b.kind !== 'mirror').length;
+    return { why: 'The garage that sold a house', story: buyShort(BUYD.wordsText(d), 60) || 'Not asked yet', who: who.length ? buyShort(who.join(', '), 70) : drafted ? `${drafted} written, none chosen yet` : 'None yet', uses: uses ? `${uses} ${uses === 1 ? 'space' : 'spaces'} described` : 'None yet',
+      premium: ranked.some(b => b.premium) ? buyShort(ranked.map(b => b.name || BUYD.MIRROR).join(', then '), 70) : 'Not ordered yet', sum: buyShort(p.headline || p.summary, 60) || 'Not written yet', vision: p.agreed_at ? `Agreed ${fmtDate(p.agreed_at)}` : String(p.vision || '').trim() ? 'Written, not agreed yet' : 'Not written yet', camp: n ? `${n} ${n === 1 ? 'line' : 'lines'}` : 'None yet' };
+  }
+  // the note beside a field: words advertising can't use (headline, ad line, the campaign lists), or what the appraisal would refuse
+  function buyNote(k, d) {
+    const V = BUY.cur, p = d.plan, [kind, id] = k.split(':'), say = L => L.filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
+    // more than a list holds is never dropped without a word
+    const raw = ['shots', 'tips', 'targets'].includes(kind) ? (V.raw[kind] != null ? V.raw[kind] : p[kind].join('\n')).split('\n').map(x => x.trim()).filter(Boolean) : [], over = [raw.length > 20 ? `This holds 20 lines. The last ${raw.length - 20 === 1 ? 'one isn\'t' : raw.length - 20 + ' aren\'t'} saved.` : '', raw.slice(0, 20).some(x => x.length > BUYD.LIMITS.line) ? `A line holds ${BUYD.LIMITS.line} letters. The rest of the long one isn't saved: split it in two.` : ''];
+    if (V.present) return say(over);
+    if (kind === 'headline') return say(BUYD.flags(p.headline).map(x => x.text).concat(BUYD.headlineHint(p.headline)));
+    if (kind === 'ad_line') return say(BUYD.flags(p.ad_line).map(x => x.text));
+    if (['shots', 'tips', 'targets'].includes(kind)) return say(over.concat(...p[kind].map(l => BUYD.flags(l).map(x => x.text))));
+    const read = t => APPR.wordingProblem(t) || (APPR.contactProblem ? APPR.contactProblem(t) : '');
+    if (kind === 'summary' || kind === 'vision') return say([read(p[kind])].concat(BUYD.peopleFlags(p[kind]).map(x => x.text)));
+    const b = d.buyers.find(x => x.id === id); if (!b) return '';
+    const left = !b.chosen ? '' : b.kind !== 'mirror' ? (String(b.name || '').trim() ? '' : 'Give them a name. Without one they\'re left off the appraisal and the agreement.')
+      : b.name || b.who || BUYD.wordsText(d) || (b.uses || []).some(u => String(u.use || '').trim()) ? '' : 'Nothing is written about them yet, so they\'re left off the appraisal and the agreement.';
+    return say([left].concat(BUYD.cardFlags(b).map(x => x.text), [read([b.name, b.who].join('\n')) || (b.uses || []).map(u => read(u.space + ': ' + u.use)).find(Boolean)]));
+  }
+  const buyArea = (id, label, val, o) => `<label class="f" for="${id}">${label}${o.opt ? ` <span class="opt">${o.opt}</span>` : ''}</label><textarea id="${id}" class="bd-grow" rows="${o.rows || 2}" maxlength="${o.max}"${o.ph ? ` placeholder="${esc(o.ph)}"` : ''} ${o.attr}>${esc(val || '')}</textarea>${o.note ? `<div class="bd-note" data-bdnote="${o.note}" role="status"></div>` : ''}`;
+  const buySug = (key, label, val) => `<div class="bd-sug" data-bdsug="${key}"><p><strong>${label}</strong> ${Array.isArray(val) ? '' : esc(val)}</p>${Array.isArray(val) ? `<ul>${val.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}<button class="btn link" type="button" data-bda="usesum" data-k="${key}" aria-label="Use the suggested ${label.toLowerCase()}">Use this</button></div>`;
+  const BUY_LISTS = [['shots', 'Photo shot list', 'The life the photos should show, one on each line'], ['tips', 'Presentation tips', 'What helps buyers picture it, one on each line'], ['targets', 'Who to target', 'Where these buyers are, one on each line']];
+  function buyCard(b, d, V, L, i) {
+    const sug = !b.chosen && (V.r.sug && V.r.sug.buyers || []).includes(b.id), nm = b.name || (b.kind === 'mirror' ? BUYD.MIRROR : 'No name yet'), mir = b.kind === 'mirror', ed = V.edit === b.id, who = mir ? (b.who || BUYD.wordsText(d)) : b.who, id = esc(b.id);
+    return `<li class="bd-card"${mir ? ' data-bdmirror' : ` data-ord="${id}"`} data-bdcard="${id}">
+      <label class="choice cb"><input type="checkbox" data-bdpick="${id}"${b.chosen || sug ? ' checked' : ''}><span class="mark"></span><span><span class="ct" translate="no">${esc(nm)}</span>${!V.present && b.kind === 'ai' ? ' <span class="pill of-draft">AI draft</span>' : ''}${sug ? ' <span class="pill okp">Suggested</span>' : ''}${mir ? '<span class="cd">The person they had in mind, in their own words</span>' : ''}<span class="cd bd-who">${esc(who || (mir ? 'Ask them in step 2, and their words appear here.' : ''))}</span>${!mir && b.why ? `<span class="cd bd-who"><em>Why this home:</em> ${esc(b.why)}</span>` : ''}</span></label>
+      <div class="bd-btns">${mir ? '' : `<span class="bd-grip" aria-hidden="true" title="Drag to move">⋮⋮</span><button class="btn link" type="button" data-bda="up" data-id="${id}" aria-label="Move up: ${esc(nm)}"${i ? '' : ' disabled'}>↑</button><button class="btn link" type="button" data-bda="down" data-id="${id}" aria-label="Move down: ${esc(nm)}"${i < L - 1 ? '' : ' disabled'}>↓</button>`}<button class="btn link" type="button" data-bda="edit" data-id="${id}" aria-expanded="${ed}" aria-label="${ed ? 'Close' : 'Change'}: ${esc(nm)}">${ed ? 'Close' : 'Change'}</button>${mir ? '' : `<button class="btn link" type="button" data-bda="rm" data-id="${id}" aria-label="Take off: ${esc(nm)}">Take off</button>`}</div>
+      ${ed ? `<div class="bd-ed"><label class="f" for="bdN">What we call them</label><input type="text" id="bdN" maxlength="${BUYD.LIMITS.name}" value="${esc(b.name)}" placeholder="${mir ? BUYD.MIRROR : 'For example: The hands-on maker'}" data-bdb="name" data-id="${id}">
+        ${mir ? '<p class="small">Their words come from step 2.</p>' : buyArea('bdW', 'Who they are', b.who, { rows: 2, max: BUYD.LIMITS.who, attr: `data-bdb="who" data-id="${id}"`, ph: 'The life they want, not their age or family' }) + buyArea('bdY', 'Why this home', b.why, { rows: 2, max: BUYD.LIMITS.why, attr: `data-bdb="why" data-id="${id}"` })}
+        ${V.present ? '' : buyArea('bdP', 'Private note', b.note, { rows: 1, max: BUYD.LIMITS.note, attr: `data-bdb="note" data-id="${id}"`, opt: '(only you see this)' })}</div>` : !V.present && b.note ? `<p class="small bd-priv">Your note: ${esc(b.note)}</p>` : ''}
+      <div class="bd-note" data-bdnote="buyer:${id}" role="status"></div></li>`;
+  }
+  function buyDraw(focus) {
+    const V = BUY.cur; if (!V || !V.host.isConnected) return; const pid = V.pid, r = V.r = buyRead(pid) || BUYD.recNew(pid), d = V.d = BUYD.doc(r), p = d.plan, s = r.server || {}, pr = V.present, f = buyFacts(d), y = V.o.over ? V.host.parentElement.scrollTop : window.scrollY;
+    // redrawn while he types (a clash has come up): the cursor stays in the same field, at the same place on the screen
+    const was = !focus && buyTyping(V) && document.activeElement.id ? { id: document.activeElement.id, top: document.activeElement.getBoundingClientRect().top, a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd, v: document.activeElement.value } : null;
+    const step = (k, n, title, html) => `<details class="pfold bd-step" id="bd-${k}" data-bdstep="${k}"${V.open.has(k) ? ' open' : ''}><summary><span class="bd-n" aria-hidden="true">${n}</span><span class="pfold-t">${title}</span><small class="pfold-f" data-bdfact="${k}">${esc(f[k])}</small></summary><div class="pfold-b">${html}</div></details>`;
+    const sum = (r.sug && r.sug.sum) || {}, people = s.people || [], who = V.who || '', word = (d.words.find(w => (w.person || '') === who) || {}).text || '', ans = s.answers || [], val = v => Array.isArray(v) ? v.join(', ') : typeof v === 'object' && v ? JSON.stringify(v) : String(v == null ? '' : v);
+    const qa = L => `<dl class="bd-qa">${L.map(a => `<div><dt>${esc(a.text)}${a.who ? ` <span class="small">${esc(a.who)}</span>` : ''}</dt><dd translate="no">${esc(val(a.value))}</dd></div>`).join('')}</dl>`, story = ans.filter(a => a.grp === 'story'), ideal = ans.filter(a => a.grp !== 'story');
+    const mirror = BUYD.mirrorOf(d), others = d.buyers.filter(b => b.kind !== 'mirror'), chosen = d.buyers.filter(b => b.chosen), full = others.length >= BUYD.MAX, sugN = (r.sug && r.sug.buyers || []).filter(x => others.some(b => b.id === x && !b.chosen)).length;
+    const visitLink = s.visit && PORTAL && !V.o.over ? plink(`properties/${pid}/first-visit/${s.visit}/buyers`, 'Change these on the first visit', 'btn link') : '';
+    const clash = r.stale ? `<div class="card warnc tight" id="bdClash"><h2>Changed on another device</h2><p>This plan was saved somewhere else after you opened it here, so your changes haven't been saved over it. They are still here, on this device.</p><p class="small">What you changed here: ${esc(buyMine(r, pr).join(', ') || 'nothing')}.</p><div id="bdBothBox">${buyClashes(r, pr)}</div><div class="toolbar"><button class="btn primary" type="button" data-bda="mine">Keep my changes as well</button><button class="btn ghost" type="button" data-bda="theirs">Use the other device's</button></div></div>` : '';
+    const wclash = Object.keys(r.words).filter(k => r.words[k].other !== undefined).map(k => r.words[k].gone ? `<div class="card warnc tight" data-bdwclash="${esc(k)}"><p>These words were for someone who isn't on this property file any more, so they can't be saved as theirs:</p><blockquote class="bd-quote" translate="no">${esc(r.words[k].v || '(nothing)')}</blockquote><div class="toolbar"><button class="btn primary" type="button" data-bda="wmine" data-k="${esc(k)}">Keep them as the home's</button><button class="btn ghost" type="button" data-bda="wtheirs" data-k="${esc(k)}">Let them go</button></div></div>` : `<div class="card warnc tight" data-bdwclash="${esc(k)}"><p>Their words were changed on another device to:</p><blockquote class="bd-quote" translate="no">${esc(r.words[k].other || '(nothing)')}</blockquote><p>Yours here:</p><blockquote class="bd-quote" translate="no">${esc(r.words[k].v || '(nothing)')}</blockquote><div class="toolbar"><button class="btn primary" type="button" data-bda="wmine" data-k="${esc(k)}">Keep mine</button><button class="btn ghost" type="button" data-bda="wtheirs" data-k="${esc(k)}">Use the other</button></div></div>`).join('');
+    const spaces = BUYD.spaces(s.rooms, r.facts, p.spaces, []), fill = (r.sug && r.sug.fill) || {};
+    const doOf = b => { const L = BUYD.spaces(s.rooms, r.facts, p.spaces, b.uses), fs = fill[b.id] || [], left = fs.filter(u => !((b.uses || []).find(x => x.space.toLowerCase() === u.space.toLowerCase()) || {}).use), done = (b.uses || []).filter(u => String(u.use || '').trim()).length, nm = b.name || BUYD.MIRROR;
+      return `<details class="bd-do" data-bddo="${esc(b.id)}"${V.open.has('do:' + b.id) || chosen.length === 1 ? ' open' : ''}><summary><strong translate="no">${esc(nm)}</strong> <span class="small">${done ? done + ' written' : 'none yet'}</span></summary>${left.length && !pr ? `<button class="btn ghost" type="button" data-bda="fillall" data-id="${esc(b.id)}">Use all ${left.length} suggested</button>` : ''}
+        ${L.map((x, i) => { const u = (b.uses || []).find(z => z.space.toLowerCase() === x.toLowerCase()), g = !pr && left.find(z => z.space.toLowerCase() === x.toLowerCase()); return `<label class="f" for="bdU${esc(b.id.slice(0, 8))}${i}">${esc(x)}<span class="ord-vh"> for ${esc(nm)}</span></label><textarea id="bdU${esc(b.id.slice(0, 8))}${i}" class="bd-grow" rows="1" maxlength="${BUYD.LIMITS.use}" data-bduse="${esc(x)}" data-id="${esc(b.id)}">${esc(u ? u.use : '')}</textarea>${g ? `<div class="bd-sug"><p>${esc(g.use)}</p><button class="btn link" type="button" data-bda="fill" data-id="${esc(b.id)}" data-space="${esc(g.space)}" aria-label="Use the suggestion for ${esc(x)}">Use this</button></div>` : ''}`; }).join('')}</details>`; };
+    const ranked = buyRanked(d);
+    V.host.innerHTML = `${pr ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}
+      <div class="bd-top"><h1 tabindex="-1" id="bdH1">Buyer development</h1>${V.o.over ? '<button class="btn primary" type="button" data-bda="close" id="bdClose">Done</button>' : ''}</div>
+      <p class="lede" translate="no">${esc(s.address || '')}</p>
+      <div class="bd-bar no-print"><span id="bdState" class="bd-state" role="status" aria-live="polite"></span><button class="btn link" type="button" id="bdRetry" data-bda="retry" hidden>Try again</button><button class="btn ghost" type="button" data-bda="present" id="bdPresent" aria-pressed="${pr}">${pr ? 'Back to my view' : 'Show it to the seller'}</button></div>
+      ${clash}${wclash}
+      <div class="pfolds bd-steps">
+      ${step('why', 1, 'Why we do this', `<h2 class="bd-story-h">${esc(BUYD.STORY_TITLE)}</h2><p id="bdStory">${esc(BUYD.STORY)}</p><p class="small" id="bdStoryNote">${esc(BUYD.STORY_NOTE)}</p>`)}
+      ${step('story', 2, "The home's story", `${people.length ? `<label class="f" for="bdWho">Whose words?</label><select id="bdWho"><option value="">${people.length > 1 ? 'All of them' : 'The home\'s'}</option>${people.map(x => `<option value="${esc(x.id)}"${x.id === who ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
+        ${buyArea('bdWords', esc(BUYD.ASK), word, { rows: 3, max: BUYD.LIMITS.words, attr: `data-bdwords="${esc(who)}" aria-describedby="bdHelp"` })}<p class="small" id="bdHelp">${esc(BUYD.ASK_HELP)}</p>
+        ${d.words.filter(w => (w.person || '') !== who && String(w.text || '').trim()).map(w => `<blockquote class="bd-quote" translate="no">${esc(w.text)}<cite>${esc((people.find(x => x.id === w.person) || {}).name || 'The home\'s')}</cite></blockquote>`).join('')}
+        ${story.length ? `<h3>What they told us at the first visit</h3>${qa(story)}` : ''}${!pr && ideal.length ? `<details class="bd-ideal"><summary>Your quick notes on ideal buyers</summary>${qa(ideal)}</details>` : ''}${!pr && (story.length || ideal.length) ? visitLink : ''}`)}
+      ${step('who', 3, 'The Who', `<p class="small">Who is likely to fall for this home? Tick the ones you'll speak to.${others.length > 1 ? ' Drag a card to move it (on a phone, press and hold it first), or use the arrows.' : ''}</p>
+        <ul class="bd-cards">${mirror ? buyCard(mirror, d, V, 1, 0) : ''}</ul><ol class="bd-cards" id="bdCards" aria-label="Likely buyers, in order">${others.map((b, i) => buyCard(b, d, V, others.length, i)).join('')}</ol>
+        ${sugN ? `<div class="card note tight" id="bdSugBar"><p>${sugN === 1 ? 'One is' : 'The first two are'} ticked as a suggestion. Keep ${sugN === 1 ? 'it' : 'them'}, or tick your own.</p><div class="toolbar"><button class="btn primary" type="button" data-bda="keep">Keep ${sugN === 1 ? 'it' : 'these two'}</button></div></div>` : ''}
+        ${V.gone ? `<p class="small" id="bdGone">${esc(V.gone.name || 'That buyer')} is off the list. <button class="btn link" type="button" data-bda="undo">Put it back</button></p>` : ''}
+        <div class="toolbar">${pr ? '' : `<button class="btn primary" type="button" id="bdAiBuyers" data-bda="aibuyers">${others.length ? 'Draft more likely buyers' : 'Draft likely buyers'}</button>`}<button class="btn ghost" type="button" id="bdAdd" data-bda="add"${full ? ' disabled' : ''}>Add your own</button></div>${full ? '<p class="small">That is five, the most this holds.</p>' : ''}`)}
+      ${step('uses', 4, 'The Do', chosen.length ? `<p class="small">How would each of them use each space? Skip any you like.</p>${pr ? '' : '<div class="toolbar"><button class="btn ghost" type="button" id="bdAiUses" data-bda="aiuses">Suggest how they\'d use it</button></div>'}${chosen.map(doOf).join('')}
+        <div class="bd-addsp"><label class="f" for="bdSpace">Add a space</label><div class="bd-row"><input type="text" id="bdSpace" maxlength="${BUYD.LIMITS.space}" placeholder="For example: The loft"><button class="btn ghost" type="button" data-bda="addspace" id="bdSpaceGo">Add</button></div>${p.spaces.length ? `<p class="small">You added: ${p.spaces.map(x => `${esc(x)} <button class="btn link" type="button" data-bda="rmspace" data-space="${esc(x)}" aria-label="Take off the space ${esc(x)}">Take off</button>`).join(', ')}</p>` : ''}</div>` : sugN ? `<p class="small">Keep the suggested buyers first, or tick your own in The Who.</p><div class="toolbar"><button class="btn primary" type="button" data-bda="keep">Keep the suggested</button></div>` : '<p class="small">Tick at least one buyer in The Who first.</p>')}
+      ${step('premium', 5, 'Who would pay a premium', chosen.length ? `<p class="small">The one who would pay the most for what this home has goes first. ${chosen.length > 1 ? 'Drag, or use the arrows. ' : ''}${pr ? '' : 'This order never shows on their appraisal or agreement.'}</p><ol class="bd-cards" id="bdPrem" aria-label="Who would pay a premium, in order">${ranked.map((b, i) => { const nm = b.name || BUYD.MIRROR; return `<li class="bd-card bd-prem" data-ord="${esc(b.id)}"><div class="bd-ph"><span class="ord-n">${i + 1}</span><strong translate="no">${esc(nm)}</strong><span class="bd-btns"><button class="btn link" type="button" data-bda="pup" data-id="${esc(b.id)}" aria-label="Move up: ${esc(nm)}"${i ? '' : ' disabled'}>↑</button><button class="btn link" type="button" data-bda="pdown" data-id="${esc(b.id)}" aria-label="Move down: ${esc(nm)}"${i < ranked.length - 1 ? '' : ' disabled'}>↓</button></span></div><label class="ord-vh" for="bdPW${i}">Why ${esc(nm)} would pay more</label><input type="text" id="bdPW${i}" maxlength="${BUYD.LIMITS.premium_why}" placeholder="A few words why, if you like" value="${esc(b.premium_why)}" data-bdb="premium_why" data-id="${esc(b.id)}"></li>`; }).join('')}</ol>` : '<p class="small">Tick at least one buyer in The Who first.</p>')}
+      ${step('sum', 6, 'The summary', `${pr ? '' : `<div class="toolbar"><button class="btn primary" type="button" id="bdAiSum" data-bda="aisum"${chosen.length ? '' : ' disabled'}>Draft from the above</button></div>${chosen.length ? '' : '<p class="small">Tick at least one buyer in The Who first, or write it yourself.</p>'}`}${!pr && Object.keys(sum).length > 1 ? `<div class="toolbar"><button class="btn ghost" type="button" data-bda="useall">Use all of the draft</button><button class="btn link" type="button" data-bda="dropsum">Drop the draft</button></div>` : ''}
+        ${buyArea('bdSum', 'Summary', p.summary, { rows: 3, max: BUYD.LIMITS.summary, attr: 'data-bdp="summary"', note: 'summary', opt: '(one clear statement of who this home is for)' })}${!pr && sum.summary ? buySug('summary', 'Summary', sum.summary) : ''}
+        <label class="f" for="bdHead">Headline angle</label><input type="text" id="bdHead" maxlength="${BUYD.LIMITS.headline}" value="${esc(p.headline)}" placeholder="To ..." data-bdp="headline"><div class="bd-note" data-bdnote="headline" role="status"></div>${!pr && sum.headline ? buySug('headline', 'Headline', sum.headline) : ''}
+        ${buyArea('bdAd', 'A sample ad line', p.ad_line, { rows: 2, max: BUYD.LIMITS.ad_line, attr: 'data-bdp="ad_line"', note: 'ad_line' })}${!pr && sum.ad_line ? buySug('ad_line', 'Ad line', sum.ad_line) : ''}
+        ${pr ? '' : buyArea('bdPriv', 'Weak points to plan around', p.private_note, { rows: 2, max: BUYD.LIMITS.private_note, attr: 'data-bdp="private_note"', opt: '(only you see this)' }) + (sum.private_note ? buySug('private_note', 'Private note', sum.private_note) : '')}`)}
+      ${step('vision', 7, 'One shared vision', `${buyArea('bdVision', 'In one line, what we\'re both aiming for', p.vision, { rows: 2, max: BUYD.LIMITS.vision, attr: 'data-bdp="vision"', note: 'vision' })}
+        <label class="choice cb"><input type="checkbox" id="bdAgree"${p.agreed_at ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Agreed together</span><span class="cd" id="bdAgreeSays" role="status"></span></span></label>`)}
+      ${step('camp', 8, 'For the campaign', `${!pr && !BUY_LISTS.some(([k]) => (sum[k] || []).length) ? '<p class="small">"Draft from the above" in the summary fills these too.</p>' : ''}${BUY_LISTS.map(([k, l, h]) => buyArea('bdL' + k, l, V.raw[k] != null ? V.raw[k] : p[k].join('\n'), { rows: 3, max: 6000, attr: `data-bdl="${k}"`, note: k, opt: `(${h.charAt(0).toLowerCase() + h.slice(1)})` }) + (!pr && (sum[k] || []).length ? buySug(k, l, sum[k]) : '')).join('')}`)}
+      </div>`;
+    V.drawn = true; buyPaint();
+    if (V.o.over) V.host.parentElement.scrollTop = y; else window.scrollTo(0, y);
+    if (was) { const e = document.getElementById(was.id); if (e && V.host.contains(e) && e.getClientRects().length) { const flat1 = x => String(x || '').replace(/\s+/g, ' ').trim(); if (was.id === 'bdSpace' || flat1(e.value) === flat1(was.v)) e.value = was.v;   // half a word, or the space after one
+      e.focus({ preventScroll: true }); try { if (was.a != null) e.setSelectionRange(was.a, was.b); } catch (_) { }
+      const by = e.getBoundingClientRect().top - was.top; if (V.o.over) V.host.parentElement.scrollTop += by; else window.scrollBy(0, by); if (V.host.querySelector('#bdClash, [data-bdwclash]')) toastOnly('There\'s something to settle at the top of this page, when you\'re ready.'); } }
+    const order = (box, set) => { if (box && box.children.length > 1) DRAGORD.attach(box, { item: '[data-ord]', onPreview: els => els.forEach((e, i) => { const n = e.querySelector('.ord-n'); if (n) n.textContent = i + 1; }), onOrder: ids => { buyEdit(pid, set(ids)); buyDraw(); } }); };
+    order(V.host.querySelector('#bdCards'), ids => x => ids.forEach((id, i) => BUYD.setBuyer(x, id, { position: i }))); order(V.host.querySelector('#bdPrem'), ids => x => ids.forEach((id, i) => BUYD.setBuyer(x, id, { premium: i + 1 })));
+    if (focus) { const e = V.host.querySelector(focus); if (e && !e.disabled) e.focus({ preventScroll: true }); }
+  }
+  // the parts he changed here, named, for the clash note
+  const BUY_PARTS = { summary: 'the summary', headline: 'the headline', ad_line: 'the ad line', vision: 'the shared vision', shots: 'the shot list', tips: 'the tips', targets: 'who to target', spaces: 'the spaces', private_note: 'your private note' };
+  // what both devices changed: his would replace the other's, so it is named here with the other's words, before he chooses
+  function buyClashes(r, pr) {
+    const C = { name: 'name', who: 'who they are', why: 'why this home', note: 'private note', premium_why: 'why they\'d pay more' }, all = BUYD.mergeOf(r).clashes, L = all.filter(c => !pr || !['private_note', 'buyer_note'].includes(c.part)), more = all.length > L.length ? '<p class="small">Something else changed on both too. Tap "Back to my view" to see it before you choose.</p>' : '';
+    const line = c => { if (c.part === 'back') return `${c.name} was taken off there. Keeping your changes puts them back.`; if (c.part === 'off') return `You took ${c.name} off here, and they were changed there. Keeping your changes leaves them off.`;
+      if (c.part === 'agreed_mine') return `The shared vision you ticked as agreed was changed there${c.text ? ` to: "${c.text}"` : ''}. Your tick was for the old line, so it won't count for this one.`; if (c.part === 'agreed_there') return `"Agreed together" was ticked there${c.text ? ` for: "${c.text}"` : ''}. Keeping your changes takes that tick off.`;
+      const what = BUY_PARTS[c.part] || `${c.name}, ${c.part.startsWith('use:') ? c.part.slice(4) : C[c.part.slice(6)]}`; return `${what.charAt(0).toUpperCase() + what.slice(1)}. ${c.text ? `There it says: "${c.text}"` : 'There it was cleared.'}`; };
+    return L.length ? `<p class="small">Changed on both. Keeping your changes replaces the other device's here:</p><ul class="small" id="bdBoth">${L.map(c => `<li translate="no">${esc(line(c))}</li>`).join('')}</ul>${more}` : more;
+  }
+  function buyMine(r, pr) { const N = BUY_PARTS, d = BUYD.doc(r);
+    return Object.keys(r.plan).filter(k => N[k] && !(pr && k === 'private_note')).map(k => N[k]).concat(Object.keys(r.buyers).map(id => (d.buyers.find(b => b.id === id) || {}).name || 'a buyer')); }
+  // one tap on any tick settles the suggestion too: what is ticked on screen is what is chosen
+  function buyPick(pid, id, on) { buyEdit(pid, r => { const sug = (r.sug && r.sug.buyers) || [], d = BUYD.doc(r); d.buyers.forEach(b => { if (b.id !== id && sug.includes(b.id) && !b.chosen) BUYD.setBuyer(r, b.id, { chosen: true }); }); if (id) BUYD.setBuyer(r, id, { chosen: on }); if (r.sug) r.sug.buyers = []; }); }
+  function buyUse(r, id, space, use) { const b = BUYD.doc(r).buyers.find(x => x.id === id); if (!b) return; const L = (b.uses || []).map(u => ({ space: u.space, use: u.use })), u = L.find(x => x.space.toLowerCase() === space.toLowerCase()); if (u) u.use = use; else L.push({ space, use }); BUYD.setBuyer(r, id, { uses: L.filter(x => x.use !== '') }); }
+  function buyMove(L, id, by) { const i = L.indexOf(id), j = i + by; if (i < 0 || j < 0 || j >= L.length) return L; L.splice(j, 0, L.splice(i, 1)[0]); return L; }
+  // the AI's two drafts (doc-prefill mode buyer_plan). What it drafts is kept on this device as suggestions, and used only when he taps
+  async function buyAsk(V, part, btn, fillOnly) {
+    const pid = V.pid; btn.disabled = true; atBtn(btn, 'Drafting...', 'busy');
+    const st = await buyFlush(pid, true); if (BUY.cur !== V) return;
+    if (st !== 'ok' && BUYD.pending(buyRead(pid))) { btn.disabled = false; return atBtn(btn, st === 'offline' ? 'No signal. Your notes are kept here; try again when you have signal.' : 'Your last changes haven\'t saved yet. See the note at the top.', 'err'); }
+    let q; try { q = await sb.functions.invoke('doc-prefill', { body: { mode: 'buyer_plan', part, property_id: pid, ...(fillOnly ? { uses_only: true } : {}) } }); } catch (e) { q = { error: e }; }
+    const a = await fnJson(q.data, q.error); if (btn.isConnected) btn.disabled = false;
+    if (!a || !a.ok) return atBtn(btn, (a && (a.message || a.error)) || (netErr(q.error) ? 'No signal. Try again when you have signal.' : 'The AI didn\'t answer. Try again in a minute.'), 'err');
+    const res = a.result || {}; let n = 0;
+    buyEdit(pid, r => { const d = BUYD.doc(r); r.sug = r.sug || {};
+      if (part === 'summary') { const o = {}; ['summary', 'headline', 'ad_line', 'private_note'].forEach(k => { if (String(res[k] || '').trim()) o[k] = String(res[k]).trim(); }); ['shots', 'tips', 'targets'].forEach(k => { if (Array.isArray(res[k]) && res[k].length) o[k] = res[k].map(String); }); r.sug.sum = o; n = Object.keys(o).length; return; }
+      const had = d.buyers.filter(b => b.kind !== 'mirror').length, any = d.buyers.some(b => b.chosen), add = fillOnly ? [] : (res.buyers || []).slice(0, BUYD.MAX - had), ids = [];
+      add.forEach((b, i) => { const id = fvUid(); ids.push(id); BUYD.setBuyer(r, id, { kind: 'ai', name: String(b.name || '').slice(0, 80), who: String(b.who || ''), why: String(b.why || ''), uses: (b.uses || []).map(u => ({ space: String(u.space), use: String(u.use) })), note: String(b.note || ''), chosen: false, position: had + i }); });
+      if (!any && ids.length) r.sug.buyers = ids.slice(0, 2);
+      r.sug.fill = {}; (res.fill || []).forEach(f => { if (d.buyers.some(b => b.id === f.id) && (f.uses || []).length) { r.sug.fill[f.id] = f.uses; n++; } });
+      if (res.private_note) r.sug.sum = Object.assign({}, r.sug.sum, { private_note: res.private_note }); n += ids.length; });
+    if (BUY.cur !== V) return; buyDraw();
+    atBtn(V.host.querySelector('#' + btn.id), !n ? 'Nothing new came back. Add more of their story, then try again.' : part === 'summary' ? 'Drafted. Read each part, change it if you like, and tap "Use this" to keep it. The campaign lists are in step 8.' : fillOnly ? 'Suggested. Open each buyer and tap "Use this" on the ones you like.' : 'Drafted. Read them, change anything you like, and tick the ones you want.', n ? 'ok' : 'err');
+  }
+  function buyWire(V) {
+    const h = V.host, pid = V.pid, L = v => String(v || '').split('\n').map(x => x.trim()).filter(Boolean);
+    h.addEventListener('toggle', e => { const t = e.target; const k = t.dataset && (t.dataset.bdstep || (t.dataset.bddo && 'do:' + t.dataset.bddo)); if (k) V.open[t.open ? 'add' : 'delete'](k); }, true);
+    h.addEventListener('input', e => { const t = e.target, D = t.dataset; if (BUY.cur !== V) return;
+      if (D.bdwords != null) return buyEdit(pid, r => BUYD.setWords(r, D.bdwords, t.value));
+      if (D.bdp) { const was = D.bdp === 'vision' && buyDoc(pid).plan.agreed_at; buyEdit(pid, r => { if (D.bdp !== 'vision' || t.value.replace(/\s+/g, ' ').trim() !== String(BUYD.doc(r).plan.vision || '').replace(/\s+/g, ' ').trim()) BUYD.setPlan(r, D.bdp, t.value); }); if (was && !buyDoc(pid).plan.agreed_at) { V.cleared = true; buyPaint(); } return; }
+      if (D.bdl) { V.raw[D.bdl] = t.value; return buyEdit(pid, r => BUYD.setPlan(r, D.bdl, L(t.value).slice(0, 20).map(x => x.slice(0, BUYD.LIMITS.line)))); }
+      if (D.bdb) return buyEdit(pid, r => BUYD.setBuyer(r, D.id, { [D.bdb]: t.value }));
+      if (D.bduse) return buyEdit(pid, r => buyUse(r, D.id, D.bduse, t.value)); });
+    h.addEventListener('change', e => { const t = e.target; if (BUY.cur !== V) return;
+      if (t.dataset.bdpick) { buyPick(pid, t.dataset.bdpick, t.checked); return buyDraw(`[data-bdpick="${CSS.escape(t.dataset.bdpick)}"]`); }
+      if (t.id === 'bdWho') { V.who = t.value; return buyDraw('#bdWords'); }
+      if (t.id === 'bdAgree') { V.cleared = false; buyEdit(pid, r => BUYD.setAgreed(r, t.checked)); } });
+    h.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'bdSpace') { e.preventDefault(); h.querySelector('#bdSpaceGo').click(); } });
+    h.addEventListener('focusout', () => { const r = buyRead(pid); if (r && BUYD.pending(r) && !r.err && !r.stale) { clearTimeout(BUY.t); BUY.t = setTimeout(() => buyFlush(pid), 150); } });
+    h.addEventListener('click', e => { const b = e.target.closest('[data-bda]'); if (!b || BUY.cur !== V) return; const a = b.dataset.bda, id = b.dataset.id, d = buyDoc(pid), others = d.buyers.filter(x => x.kind !== 'mirror').map(x => x.id);
+      if (a === 'close') return V.o.close(); if (a === 'retry') { buyFlush(pid, true); return; }
+      if (a === 'present') { V.present = !V.present; V.edit = null; if (!V.o.over) document.body.classList.toggle('apv-present', V.present); buyDraw('#bdPresent'); return; }
+      if (a === 'edit') { V.edit = V.edit === id ? null : id; return buyDraw(V.edit ? '#bdN' : `[data-bda="edit"][data-id="${CSS.escape(id)}"]`); }
+      if (a === 'up' || a === 'down') { const o = buyMove(others, id, a === 'up' ? -1 : 1); buyEdit(pid, r => o.forEach((x, i) => BUYD.setBuyer(r, x, { position: i }))); return buyDraw(o[0] === id ? `[data-bda="down"][data-id="${CSS.escape(id)}"]` : o[o.length - 1] === id ? `[data-bda="up"][data-id="${CSS.escape(id)}"]` : `[data-bda="${a}"][data-id="${CSS.escape(id)}"]`); }
+      if (a === 'pup' || a === 'pdown') { const o = buyMove(buyRanked(d).map(x => x.id), id, a === 'pup' ? -1 : 1); buyEdit(pid, r => o.forEach((x, i) => BUYD.setBuyer(r, x, { premium: i + 1 }))); return buyDraw(o[0] === id ? `[data-bda="pdown"][data-id="${CSS.escape(id)}"]` : o[o.length - 1] === id ? `[data-bda="pup"][data-id="${CSS.escape(id)}"]` : `[data-bda="${a}"][data-id="${CSS.escape(id)}"]`); }
+      if (a === 'rm') { V.gone = Object.assign({}, d.buyers.find(x => x.id === id)); if (V.edit === id) V.edit = null; buyEdit(pid, r => { BUYD.setBuyer(r, id, { removed: true }); if (r.sug && r.sug.buyers) r.sug.buyers = r.sug.buyers.filter(x => x !== id); }); return buyDraw('[data-bda="undo"]'); }
+      if (a === 'undo') { const g = V.gone; if (others.length >= BUYD.MAX) return atBtn(b, 'You have five already. Take one off first.', 'err'); V.gone = null; buyEdit(pid, r => BUYD.setBuyer(r, g.id, { kind: g.kind, name: g.name, who: g.who, why: g.why, uses: g.uses, chosen: g.chosen, position: g.position, premium: g.premium, premium_why: g.premium_why, note: g.note, removed: false })); return buyDraw(`[data-bda="edit"][data-id="${CSS.escape(g.id)}"]`); }
+      if (a === 'add') { if (others.length >= BUYD.MAX) return; const n = fvUid(); V.edit = n; buyEdit(pid, r => BUYD.setBuyer(r, n, { kind: 'tim', name: '', chosen: true, position: others.length })); return buyDraw('#bdN'); }
+      if (a === 'keep') { buyPick(pid, null); V.open.add('uses'); return buyDraw('#bd-uses > summary'); }
+      if (a === 'addspace') { const t = h.querySelector('#bdSpace'), v = t.value.replace(/\s+/g, ' ').trim(); if (!v) return atBtn(b, 'Name the space first.', 'err'); if (BUYD.spaces((V.r.server || {}).rooms, V.r.facts, d.plan.spaces, []).some(x => x.toLowerCase() === v.toLowerCase())) return atBtn(b, 'That space is there already.', 'err'); if (d.plan.spaces.length >= 20) return atBtn(b, 'Up to 20 added spaces.', 'err'); buyEdit(pid, r => BUYD.setPlan(r, 'spaces', d.plan.spaces.concat([v]))); return buyDraw('#bdSpace'); }
+      if (a === 'rmspace') { buyEdit(pid, r => BUYD.setPlan(r, 'spaces', d.plan.spaces.filter(x => x !== b.dataset.space))); return buyDraw('#bdSpace'); }
+      if (a === 'fill' || a === 'fillall') { buyEdit(pid, r => { const F = ((r.sug || {}).fill || {})[id] || []; F.filter(u => a === 'fillall' || u.space === b.dataset.space).forEach(u => { const x = BUYD.doc(r).buyers.find(z => z.id === id), had = x && (x.uses || []).find(z => z.space.toLowerCase() === u.space.toLowerCase()); if (!had || !String(had.use || '').trim()) buyUse(r, id, u.space, u.use); }); if (r.sug && r.sug.fill) r.sug.fill[id] = a === 'fillall' ? [] : F.filter(u => u.space !== b.dataset.space); }); V.open.add('do:' + id); return buyDraw(`[data-bddo="${CSS.escape(id)}"] > summary`); }
+      if (a === 'usesum' || a === 'useall') { const ks = a === 'useall' ? null : [b.dataset.k]; buyEdit(pid, r => { const s = (r.sug || {}).sum || {}; (ks || Object.keys(s)).forEach(k => { if (s[k] == null) return; if (k === 'private_note') { const was = String(BUYD.doc(r).plan.private_note || '').trim(); BUYD.setPlan(r, k, (was ? was + '\n\n' : '') + s[k]); } else BUYD.setPlan(r, k, s[k]); delete V.raw[k]; delete s[k]; }); }); return buyDraw(a === 'useall' ? '#bdSum' : { summary: '#bdSum', headline: '#bdHead', ad_line: '#bdAd', private_note: '#bdPriv' }[b.dataset.k] || '#bdL' + b.dataset.k); }
+      if (a === 'dropsum') { buyEdit(pid, r => { if (r.sug) delete r.sug.sum; }); return buyDraw('#bdAiSum'); }
+      if (a === 'mine' || a === 'theirs') { const r = buyRead(pid); BUYD[a === 'mine' ? 'keepMine' : 'takeTheirs'](r); buyWrite(r); V.raw = {}; buyDraw('#bdH1'); buyFlush(pid, true); return; }
+      if (a === 'wmine' || a === 'wtheirs') { const r = buyRead(pid); BUYD.wordsPick(r, b.dataset.k, a === 'wmine'); buyWrite(r); buyDraw('#bdH1'); buyFlush(pid, true); return; }
+      if (a === 'aibuyers') return buyAsk(V, 'buyers', b); if (a === 'aiuses') return buyAsk(V, 'buyers', b, true); if (a === 'aisum') return buyAsk(V, 'summary', b); });
+  }
+  // reads the home's plan into the device's record and draws it in host. With no signal it opens from the copy kept here, if there is one
+  async function buyMount(host, pid, o) {
+    const V = BUY.cur = { pid, host, o, present: !!o.present, open: new Set(), edit: null, gone: null, raw: {}, who: '', drawn: false, old: false };
+    host.dataset.nodirty = '1'; host.innerHTML = '<div class="loading">Loading...</div>'; let why = null;
+    try {
+      const { data, error } = await bgRpc('agent_buyers_get', { p_property: pid }); if (error || !data) throw error || new Error('not found');
+      const facts = (await profileLoad(pid)).filter(x => ['extra_spaces', 'garaging', 'outdoor'].includes(x.key) && x.value_id && x.source !== 'relab').map(x => ({ key: x.key, value: x.value, value_id: x.value_id, source: x.source }));
+      const r = BUYD.read(buyRead(pid) || BUYD.recNew(pid), data); r.facts = facts; buyWrite(r); BUY.off[pid] = false;
+    } catch (e) { why = e || new Error(''); }
+    if (BUY.cur !== V || !host.isConnected) return;
+    if (!buyHas(pid)) { host.innerHTML = `<div id="bdMissing"><h1>Buyer development</h1><p class="lede">${netErr(why) ? 'This needs signal the first time. Once it has opened here, it works without.' : 'This didn\'t open: ' + esc((why && why.message) || 'try again.')}</p><div class="toolbar"><button class="btn primary" type="button" id="bdAgain">Try again</button>${o.over ? '<button class="btn ghost" type="button" id="bdShut">Close</button>' : ''}</div></div>`; host.querySelector('#bdAgain').addEventListener('click', () => buyMount(host, pid, o)); const s = host.querySelector('#bdShut'); if (s) s.addEventListener('click', () => o.close()); return; }
+    V.old = !!why; if (why) BUY.off[pid] = netErr(why);
+    // the person they had in mind is always the first card: made here once, saved with his first change
+    { const r = buyRead(pid); if (!r.mirror) { r.mirror = fvUid(); buyWrite(r); } }
+    const d = buyDoc(pid), p = d.plan, first = [['why', !d.version && !BUYD.pending(buyRead(pid))], ['story', !BUYD.wordsText(d)], ['who', !d.buyers.some(b => b.chosen)], ['uses', !d.buyers.some(b => b.chosen && b.uses.length)], ['sum', !p.summary], ['vision', !p.agreed_at]].filter(x => x[1]).slice(0, d.version ? 1 : 2);
+    first.forEach(x => V.open.add(x[0]));
+    buyWire(V); buyDraw(); buyFlush(pid);
+  }
+  async function viewBuyers(pid) {
+    header('Buyer development', '', 0); actions(false); document.body.classList.remove('apv-present');
+    if (!okId(pid)) return PORTAL ? viewPortalMissing() : viewAgentHome();
+    main().innerHTML = '<div class="view-pad bd-page" id="bdPage"></div>'; top(); await buyMount($('#bdPage'), pid, {});
+  }
+  // the same thing full screen over the page he is on (the appraisal), closing back to the same place. Back closes it too
+  function buyOver(pid, o) {
+    if ($('#bdOver') || !okId(pid)) return; const from = document.activeElement, W = document.createElement('div'); W.id = 'bdOver'; W.className = 'bd-over'; W.setAttribute('role', 'dialog'); W.setAttribute('aria-modal', 'true'); W.setAttribute('aria-label', 'Buyer development');
+    W.innerHTML = '<div class="view-pad bd-page" id="bdPage"></div>'; const kids = [...document.body.children].filter(x => !['SCRIPT', 'STYLE'].includes(x.tagName) && !x.inert && x.id !== 'toast'); kids.forEach(x => { x.inert = true; }); document.body.appendChild(W); document.documentElement.classList.add('bd-lock');
+    let shut = false; const back = () => { if (!shut) finish(); };
+    const finish = async () => { shut = true; window.removeEventListener('popstate', back); W.remove(); kids.forEach(x => { x.inert = false; }); document.documentElement.classList.remove('bd-lock'); if (BUY.cur && BUY.cur.host === W.firstElementChild) BUY.cur = null; if (from && from.isConnected) from.focus({ preventScroll: true }); await buyFlush(pid, true); if (o.onClose) o.onClose(); };
+    try { history.pushState({ portal: CUR, bd: 1 }, '', location.href); } catch (_) { } window.addEventListener('popstate', back);
+    let going = false; const close = () => { if (shut || going) return; if (history.state && history.state.bd) { going = true; history.back(); } else finish(); };   // a second tap on Done goes back no further
+    W.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented && !DRAGORD.dragging()) { e.preventDefault(); close(); } });
+    const host = W.firstElementChild; buyMount(host, pid, { over: true, present: !!o.present, close }).then(() => { const h = host.querySelector('h1'); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } });
+  }
+  const buyRead1 = async pid => { const { data, error } = await bgRpc('agent_buyers_get', { p_property: pid }); if (error || !data) throw error || new Error('Not read'); return data; };
+  // one line for the property file: what the plan says so far
+  async function buyTileFact(pid) {
+    const e = $('#pf-buy .pfold-f'), t = $('#buyTileP'); if (!e) return; let d = null; try { d = await buyRead1(pid); } catch (_) { }
+    const mine = buyRead(pid); if (mine && BUYD.pending(mine) && mine.server) d = BUYD.doc(mine); if (!e.isConnected) return;
+    if (!d) { e.textContent = 'Not read. Check you have signal'; return; } const who = buyWho(d); e.textContent = !d.version && !who.length ? 'Not started' : `${who.length ? `${who.length} ${who.length === 1 ? 'buyer' : 'buyers'} chosen` : 'None chosen yet'}${BUYD.agreed(d) ? ' · agreed ' + fmtDate(d.plan.agreed_at) : ''}`;
+    if (t && who.length) t.textContent = who.join(', ') + '.';
+  }
+  const buyTileHTML = pid => `<div class="card tight" id="buyTile"><p class="small" id="buyTileP" style="margin:0 0 8px">Who is likely to buy this home, and how they'd use it. It feeds the appraisal, the advertisement and the agreement.</p><div class="toolbar" style="margin:0">${plink(`properties/${pid}/buyers`, 'Open buyer development', 'btn primary')}</div></div>`;
+  // the first visit's way in: once the visit is on a property
+  const buyVisitHTML = v => `<div class="card tight bd-way"><p class="small" style="margin:0 0 8px">Work out together who is likely to buy, and how they'd use each space.</p>${v.server && okId(v.pid) ? `<div class="toolbar" style="margin:0">${plink(`properties/${v.pid}/buyers`, 'Open buyer development', 'btn ghost')}</div>` : '<p class="small" style="margin:0">It opens once this visit is filed to its property: add the address, with signal.</p>'}</div>`;
+  /* A draft appraisal that uses the plan follows it: read again whenever the appraisal is opened, presented or about to be sent, and written into
+     its set-up and sections when the plan has moved on. A sent one is never touched. */
+  async function buyFollow(rec) {
+    const by = rec && rec.setup && rec.setup.buyers; if (!by || !by.plan || rec.status === 'sent' || !okId(rec.property_id)) return { ok: true, changed: false };
+    const st = await buyFlush(rec.property_id, true), left = buyRead(rec.property_id); if (st !== 'ok' && left && BUYD.pending(left)) return { ok: false, why: 'your last changes there haven\'t saved yet. Open buyer development and check the note at the top.' };
+    let d; try { d = await buyRead1(rec.property_id); } catch (e) { return { ok: false, why: netErr(e) ? 'there was no signal to read it.' : 'it couldn\'t be read just now. Try again.' }; }
+    const copy = BUYD.copyOf(d); if (BUYD.same(copy, by.copy || null)) return { ok: true, changed: false };
+    const S = JSON.parse(JSON.stringify(rec.setup)); S.buyers.copy = copy; const bad = APPR.checkSections(S); if (bad) return { ok: false, why: bad };
+    const ranges = ((rec.fields || {}).ranges || []).map(r => ({ key: r.key, option: r.option, low: r.low, high: r.high })), ready = !APPR.checkSetup(S, ranges);
+    const w = ready ? APPR.writeStandard(S, ranges, { address: rec.address, preparedOn: rec.prepared_on, cat: { PACKAGES: typeof PACKAGES !== 'undefined' ? PACKAGES : {}, ITEMS: typeof ITEMS !== 'undefined' ? ITEMS : {}, CATALOGUE: typeof CATALOGUE !== 'undefined' ? CATALOGUE : [] } }) : null;
+    let q; try { q = await bgRpc('agent_appraisal_save', { p_id: rec.id, p_setup: S, p_fields: w ? w.fields : null, p_sections: w ? w.sections : null, p_title: null, p_prepared_for: null, p_private_notes: null, p_status: null }); } catch (e) { q = { error: e }; }
+    if (q.error || !q.data) return { ok: false, why: netErr(q.error) ? 'there was no signal to save it.' : (q.error && q.error.message) || 'it didn\'t save. Try again.' };
+    Object.assign(rec, q.data); return { ok: true, changed: true };
+  }
+
   /* 073 Needs you: one line per home with a move to confirm, and each comment from the sellers */
   function tlNeeds(brief) {
     const out = [];
@@ -4438,7 +4735,37 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div id="tBuyers"></div><button class="btn link" type="button" id="tAddB">Add someone</button>
       <h2>Marketing</h2><p class="small">Paid through List Now; the vendor chooses how to settle. <span class="clause">Page 1, section E and clause 6</span></p>
       <div class="choices two">${TF.radio('c', 'mktMode', 'build', 'Agree the campaign now', '', 'build')}${TF.radio('c', 'mktMode', 'later', 'Agree marketing later', 'Nothing is booked or spent until they approve it in writing', 'build')}</div>
-      <div data-treveal="c:mktMode:build"><div id="campBox"></div><h2>Campaign schedule</h2><div id="schedBox"></div></div>`;
+      <div data-treveal="c:mktMode:build"><div id="campBox"></div><h2>Campaign schedule</h2><div id="schedBox"></div></div><div id="mdevBox"></div>`;
+  }
+  /* 085: Schedule 8, Marketing Development: the buyers, summary and shared vision agreed in buyer development, copied into the agreement's
+     set-up (config.mdev) so it is sealed at signing exactly as the campaign and its schedule are. An agreement without it has no such key at
+     all. It goes on by itself only on a new draft whose discussion isn't filled in yet, with what it says on screen; never on one already
+     sent or signed. Once anyone signs it is locked with everything else. */
+  const MDEV_H = '<h2>Marketing development</h2>';
+  async function tMdev(said) {
+    const box = $('#mdevBox'), t = T; if (!box) return; const pid = T.ag.property_id;
+    if (T.locked) { box.innerHTML = BUYD.has8(T.c.mdev) ? `${MDEV_H}<div class="card">${BUYD.schedule8HTML(T.c.mdev, { esc })}</div>` : ''; return; }
+    if (okId(pid) && !box.innerHTML) box.innerHTML = '<p class="small" role="status">Checking buyer development...</p>';
+    let d = null, bad = false; if (okId(pid)) try { d = await buyRead1(pid); } catch (_) { bad = true; }
+    // he moved on before the answer came: never added unseen, but said
+    if (T === t && !T.locked && !box.isConnected && !$('#mdevBox') && T.c.mdev === undefined && !T.mdevOff && !T.mdevTold && BUYD.agreed(d)) { T.mdevTold = true; toast('Buyer development is agreed for this home. Go back to Marketing if you want it in as Schedule 8.'); }
+    if (T !== t || T.locked || !box.isConnected) return;
+    const now = BUYD.agreed(d) ? BUYD.schedule8(d) : null; if (BUYD.has8(T.c.mdev)) T.mdevWas = T.c.mdev;   // unticked by mistake, a tick brings the same copy back
+    if (T.c.mdev === undefined && now && !T.mdevOff && (T.ag.status || 'draft') === 'draft' && !T.ag.sent_at && !String(T.c.flat || '').trim()) T.c.mdev = now;
+    const draw = (msg, focus) => {
+      const m = T.c.mdev, on = BUYD.has8(m), moved = on && d && !BUYD.same(m, now), can = on ? m : now || T.mdevWas;
+      if (!can && !(d && BUYD.hasPlan(d))) { box.innerHTML = bad ? `${MDEV_H}<p class="small">Buyer development couldn't be read, so Schedule 8 can't be offered just now. Check you have signal, then open this page again.</p>` : ''; return; }
+      box.innerHTML = `${MDEV_H}<div class="card tight" id="mdevCard">${can ? `<div class="choices" style="margin:0"><label class="choice cb"><input type="checkbox" id="mdevOn"${on ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Include it as Schedule 8</span><span class="cd">The buyers you agreed on, how they'd use the home, the summary and the shared vision.</span></span></label></div>
+        ${moved ? `<p class="small" id="mdevMoved">${now ? 'Buyer development has changed since this copy was made. ' : 'Buyer development has changed and isn\'t agreed now. This is the copy you agreed' + (m.agreed_at ? ' on ' + esc(fmtDate(m.agreed_at)) : '') + '. '}${now ? '<button class="btn link" type="button" id="mdevNew">Use the newest</button>' : ''}</p>` : ''}
+        <details id="mdevPv"${on ? ' open' : ''}><summary>What it says</summary>${BUYD.schedule8HTML(can, { esc })}</details>`
+        : '<p class="small" style="margin:0">Buyer development has been started for this home, but the shared vision isn\'t agreed yet. Once "Agreed together" is ticked there, it can go in here as Schedule 8.</p>'}
+        <div class="toolbar"><button class="btn ghost" type="button" id="mdevOpen">Open buyer development</button></div></div><p class="small" id="mdevSays" role="status">${esc(msg || '')}</p>`;
+      const cb = $('#mdevOn'); if (cb) cb.addEventListener('change', () => { if (cb.checked) { T.c.mdev = can; T.mdevOff = false; } else { T.mdevWas = m; delete T.c.mdev; T.mdevOff = true; } draw(cb.checked ? 'Schedule 8 is included.' : 'Schedule 8 is left out.', '#mdevOn'); });
+      const nw = $('#mdevNew'); if (nw) nw.addEventListener('click', () => { T.c.mdev = now; draw('Schedule 8 now has the newest.', '#mdevOn'); });
+      $('#mdevOpen').addEventListener('click', () => buyOver(pid, { present: true, onClose: () => tMdev() }));
+      if (focus && $(focus)) $(focus).focus({ preventScroll: true });
+    };
+    draw(said);
   }
   function tBind2() {
     const calc = () => { const cfg = Object.assign({}, T.c); $$('[data-c]').forEach(el => { if (el.type === 'radio') { if (el.checked) cfg[el.dataset.c] = el.value; } else if (el.type !== 'checkbox') cfg[el.dataset.c] = el.value; }); const p = num($('#tCalc').value); if (!p || !num(cfg.flat)) { $('#tCalcOut').textContent = '–'; $('#tCalcGst').textContent = p ? 'Enter the fee' : 'Enter a price'; return; } const cm = commission(cfg, p); $('#tCalcOut').textContent = money(r2(cm)); $('#tCalcGst').textContent = 'plus GST, ' + money(r2(cm * 1.15)) + ' in total'; };
@@ -4451,6 +4778,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#tAddB').addEventListener('click', () => { buyers = readB(); buyers.push({ name: '', phone: '', email: '', exclude: false }); drawB(); });
     campaignEditor($('#campBox'), T.CAMP, null);
     scheduleEditor($('#schedBox'), T.SCH, () => T.c.start || null);
+    tMdev();
   }
 
   /* page 3 */
@@ -4670,7 +4998,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <tr><td>Legal advice</td><td style="white-space:normal">${legalText}</td></tr>
         <tr><td>Listing came about</td><td>${cameText}</td></tr>`;
     const campaignSec = cfg.campaign ? `<h2>Marketing campaign</h2><div class="card">${campaignHTML(cfg.campaign.snapshot || computeCampaign(cfg.campaign))}</div>` : '';
-    const scheduleSec = cfg.schedule && (cfg.schedule.phases || []).length ? `<h2>Campaign schedule</h2>${scheduleHTML(cfg.schedule)}` : '';
+    const scheduleSec = (cfg.schedule && (cfg.schedule.phases || []).length ? `<h2>Campaign schedule</h2>${scheduleHTML(cfg.schedule)}` : '')
+      + (BUYD.has8(cfg.mdev) ? `<h2>Marketing development</h2><div class="card">${BUYD.schedule8HTML(cfg.mdev, { esc })}</div>` : '');
     // Screen economy (Tim, 3 December 2026): empty rows stop taking a line each; they are named once, on one line
     const descRows = [['Construction', [an.pBuild, an.pPark, an.pHeat].map(x => String(x || '').trim()).filter(Boolean).map(esc).join(' · ')],
       ['Buyers will love', esc(an.pLove || '')],
@@ -7146,6 +7475,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       </table></div>
       ${c.campaign ? `<h2>Marketing campaign (Schedule 6)</h2><div class="card">${campaignHTML(c.campaign.snapshot || { lines: [], included: [] })}</div>` : ''}
       ${c.schedule && (c.schedule.phases || []).length ? `<h2>Campaign schedule (Schedule 7)</h2>${scheduleHTML(c.schedule)}` : ''}
+      ${BUYD.has8(c.mdev) ? `<h2>Marketing Development (Schedule 8)</h2><div class="card">${BUYD.schedule8HTML(c.mdev, { esc })}</div>` : ''}
       <h2>Property Description and client answers</h2>
       <div class="card"><table class="sum">
         ${row('Property', `${esc(an.pBed || '?')} bed, ${esc(an.pBath || '?')} bath ${esc((an.pType || '').toLowerCase())}, ${esc(an.pFloor || '?')}m² on ${esc(an.pLand || '?')}m², built ${esc(an.pYear || '?')}`)}
@@ -10893,7 +11223,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${PLISTS.IDEAL_BUYER.map(([q, t]) => fvField('fvq_' + q, esc(t), fvAns(v, who, q), { attrs: `data-fvq="${q}"`, area: false, max: 500 })).join('')}
       <h3>Ideal for</h3>
       ${fvChips('ideal_for', fvList('ideal_for', PLISTS.IDEAL_FOR), fvAns(v, who, 'ideal_for') || [])}
-      ${fvOwn('ideal_for')}`;
+      ${fvOwn('ideal_for')}
+      <h3>Buyer development</h3>${buyVisitHTML(v)}`;
     }
     // Now or come back?
     const dms = v.people.filter(p => p.dm && p.here !== false).map(fvName);
@@ -10904,7 +11235,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <button class="btn ${v.meta.decision === 'present_now' ? 'primary' : 'ghost'}" type="button" id="fvNow" data-fvdec="present_now">Present now<span class="small">The decision makers are here</span></button>
         <button class="btn ${v.meta.decision === 'book' ? 'primary' : 'ghost'}" type="button" id="fvBook" data-fvdec="book">Book the presentation<span class="small">Someone is missing</span></button>
       </div>
-      <div id="fvDecided">${fvDecidedHTML(v)}</div>`;
+      <div id="fvDecided">${fvDecidedHTML(v)}</div>
+      <h3>Buyer development</h3>${buyVisitHTML(v)}`;
   }
   function fvDecidedHTML(v) {
     if (v.meta.decision === 'present_now') return `<div class="card tight"><h3>Present now</h3><p class="small">The on-the-spot appraisal report and the staged presentation come in later steps (the appraisal report and presentation mode). For now, talk it through from the property profile.</p>
@@ -11300,6 +11632,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('properties/:id/timeline', 'timeline', p => viewTimeline(p)),
     R('properties/:id/timeline/show', 'timelineShow', p => viewTimelineShow(p)),   // 075: Show the campaign, for the sellers in the room
     R('properties/:id/timeline/(templates|plan)','timeline', (p, s) => viewTimeline(p, s)),
+    R('properties/:id/buyers', 'buyers', p => viewBuyers(p)),   // 085: Buyer development
     R('properties/:id/agreement', 'viewAgentDetail', async p => {
       const ags = await must(sb.from('agreements').select('id,status,created_at,property_id').eq('property_id', p).order('created_at', { ascending: false }));
       const a = ags.find(x => !['ended', 'cancelled'].includes(x.status)) || ags[0];
@@ -11460,7 +11793,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   /* 075: the progress bar (TIMELINE-2-PLAN.md section 4): the nine stages at the top of each of Tim's pages about one property, drawn here once
      for all of them, above the page itself (never inside it, so never in print, a presentation or a sealed record). BAR_PAGES lists the pages.
      One light read each time a page opens; a page never waits for it, and with no timeline, or no answer, there is simply no bar */
-  const BAR_PAGES = [/^properties\/([^/]+)(?:\/(?:offers|documents|records|agreement|timeline(?:\/(?:templates|plan))?))?$/,
+  const BAR_PAGES = [/^properties\/([^/]+)(?:\/(?:offers|documents|records|agreement|buyers|timeline(?:\/(?:templates|plan))?))?$/,
     /^properties\/([^/]+)\/(?:agreement\/(?!new$)[^/]+|appraisal\/[^/]+|aml\/[^/]+|variations\/[^/]+(?:\/issue)?|forms\/[^/]+)$/,
     /^properties\/([^/]+)\/offers\/(?:new|clauses|blank\/[^/]+|[^/]+(?:\/(?:correct|draft\/[^/]+(?:\/sign)?|signing\/[^/]+))?)$/, /^appraisals\/new\/([^/]+)$/];
   const BAR_APPR = /^appraisals\/(?!(?:new|headers|documents|market|sales|for-sale|reviews|templates)(?:\/|$))([^/]+)(\/(?:setup|sections|comps|send))?$/;
@@ -11559,7 +11892,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // after sign-in: the address on screen, or the one asked for before the sign-in link, or an unfinished inspection, or Home
   async function portalBoot() {
-    inspSyncAll(); fvSyncAll(); capSendAll();   // 060: quick captures kept on this phone send when the portal opens
+    inspSyncAll(); fvSyncAll(); buySyncAll(); capSendAll();   // 060: quick captures kept on this phone send when the portal opens
     let path = portalPath();
     const back = portalReturnTake();
     if (!path && back) { path = back; try { history.replaceState({ portal: path }, '', PORTAL_BASE + path); } catch (_) { } }
@@ -11585,7 +11918,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     } catch (_) { return null; }
   }
   // pages that work from the phone alone
-  const offOk = path => path === '' || path === 'settings/security' || path === 'leads' || path === 'leads/new' || /^processes\/first-visit(\/|$)/.test(path) || /^properties\/[A-Za-z0-9_-]{1,64}\/first-visit\/(?!new$)[A-Za-z0-9_-]{1,64}(\/|$)/.test(path);
+  const offOk = path => path === '' || path === 'settings/security' || path === 'leads' || path === 'leads/new' || /^processes\/first-visit(\/|$)/.test(path) || /^properties\/[A-Za-z0-9_-]{1,64}\/first-visit\/(?!new$)[A-Za-z0-9_-]{1,64}(\/|$)/.test(path)
+    || buyHas((/^properties\/([A-Za-z0-9_-]{1,64})\/buyers$/.exec(path) || [])[1]);   // 085: Buyer development, once it has opened on this device
   // the one line at the top of every page while it is on
   function offBar() {
     let b = $('#offBar');
@@ -11629,7 +11963,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       SESSION = s; IS_AGENT = !!a.data;
       if (!IS_AGENT) return boot();
       try { localStorage.setItem(AGENT_MARK, String(s.user.email || '').toLowerCase()); } catch (_) { }
-      setAgentNav(); siteReady(); rqSignedIn(); fvSyncAll(); inspSyncAll(); capSendAll();
+      setAgentNav(); siteReady(); rqSignedIn(); fvSyncAll(); buySyncAll(); inspSyncAll(); capSendAll();
       // a page that needed signal, Home and the Leads list open again with the records; work on screen stays as it is
       if (OFF.needed || CUR === '' || CUR === 'leads') { OFF.needed = false; portalOpen(CUR || ''); }
     } finally { OFF.resuming = false; }
@@ -13880,6 +14214,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // an appraisal written from its set-up: the page itself (the same drawing as the presentation), Tim's tools and his private notes
   async function apsShow(rec, present) {
+    const bd = await buyFollow(rec);   // 085: a draft that uses buyer development follows it; a sent one is never touched
     const ev = await apvEvidence(rec);   // LW3 phase C: the comparables, their photos and the market report (none: drawn as phase A)
     await siteReady();   // 038: Tim's About and contact, for the top bar's picture, the letter's signature and the About button
     if (!$('#main .loading')) return;   // Tim has moved on
@@ -13890,7 +14225,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       !S0.photo_url ? `No profile picture yet, so no circle shows in the top bar. Add one on ${plink('settings/about', 'About and contact', 'btn link')}.` : '',
       // 042: the "Yours" column reads their home's figures from the property record, so a figure missing there shows as a dash
       ...[['bedrooms', 'bedrooms', 'call each room on the first visit, or set Bedrooms'], ['living_areas', 'living areas', 'set "Living and dining areas"']].map(([k, w, how]) =>
-        ev.subject && okId(rec.property_id) && ev.comps.some(c => c[k] != null) && ev.subject[k] == null ? `Their home has no ${w} on file, so the "Yours" column shows a dash for ${w}. To fill it, ${how} on ${plink(`properties/${rec.property_id}`, 'the property file', 'btn link')}.` : '')].filter(Boolean);
+        ev.subject && okId(rec.property_id) && ev.comps.some(c => c[k] != null) && ev.subject[k] == null ? `Their home has no ${w} on file, so the "Yours" column shows a dash for ${w}. To fill it, ${how} on ${plink(`properties/${rec.property_id}`, 'the property file', 'btn link')}.` : ''),
+      bd.ok ? '' : `The likely buyers below may be out of date: ${esc(bd.why)}`].filter(Boolean);
     const sent = rec.status === 'sent', sd = present ? null : await apSentData(rec.id);   // LW3 phase E (037): what was sent, and what they did
     if (!$('#main .loading')) return;
     // Small build 1, part (b) (Tim, 15 December 2026: "can't see the link or pathway"): when the mockup listing is on but has no photo chosen,
@@ -13900,7 +14236,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const wayLink = (to, text) => `<a href="${esc(PORTAL_BASE + `appraisals/${rec.id}/sections`)}" data-plink="${esc(`appraisals/${rec.id}/sections`)}" data-abs-go="${to}" class="btn link">${text}</a>`;
     const mockWay = !present && !sent && (noPh || noAd) ? `<p class="small no-print" id="apvWay" style="margin:0 0 8px">${noPh ? 'No photos on the mockup yet. ' + wayLink('absHomeH', 'Choose photos') : ''}${noPh && noAd ? ' ' : ''}${noAd ? 'The advertisement is not ticked for them to see yet. ' + wayLink('absAdHead', 'Finish it') : ''}</p>` : '';
     ABS_GO = null;
-    const tools = present ? '' : `<div class="toolbar no-print" id="apvTools">${sent ? '' : plink(`appraisals/${rec.id}/send`, sd && sd.snaps.length ? 'Send updated version' : 'Send to the vendor', 'btn primary')}${plink(`appraisals/${rec.id}/setup`, sent ? 'The set-up' : 'Change the set-up', sent ? 'btn ghost' : 'btn primary')}${plink(`appraisals/${rec.id}/sections`, 'Sections', 'btn ghost')}${qm('Their home as a mockup listing (photos, key details, the advertisement), what you heard, the ideal buyers and the other parts of the appraisal.')}${plink(`appraisals/${rec.id}/comps`, 'Comparables', 'btn ghost')}${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}<button class="btn ghost" type="button" id="apvPrint">Print</button></div>
+    const tools = present ? '' : `<div class="toolbar no-print" id="apvTools">${sent ? '' : plink(`appraisals/${rec.id}/send`, sd && sd.snaps.length ? 'Send updated version' : 'Send to the vendor', 'btn primary')}${plink(`appraisals/${rec.id}/setup`, sent ? 'The set-up' : 'Change the set-up', sent ? 'btn ghost' : 'btn primary')}${plink(`appraisals/${rec.id}/sections`, 'Sections', 'btn ghost')}${qm('Their home as a mockup listing (photos, key details, the advertisement), what you heard, the ideal buyers and the other parts of the appraisal.')}${plink(`appraisals/${rec.id}/comps`, 'Comparables', 'btn ghost')}${okId(rec.property_id) ? '<button class="btn ghost" type="button" data-bdopen>Buyer development</button>' : ''}${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}<button class="btn ghost" type="button" id="apvPrint">Print</button></div>
       ${mockWay}
       ${prompts.length ? `<div class="card note tight no-print" id="apvPrompts">${prompts.map(p => `<p class="small" style="margin:0 0 6px">${p}</p>`).join('')}</div>` : ''}
       ${sd ? apPendingHTML(rec) + apSentHTML(rec, sd) : ''}
@@ -13909,9 +14245,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = `<div class="view-pad apv${present ? ' apv-show' : ''}" id="apvPage">${present ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}${tools}<div id="apvDoc"></div>
       ${present ? `<p class="apv-exit no-print">${plink(`appraisals/${rec.id}`, 'Finish presenting')}</p>${themeFloat()}` : ''}</div>`;
     $$('[data-abs-go]').forEach(a => a.addEventListener('click', () => { ABS_GO = a.dataset.absGo; }));
-    if (sd && sd.snaps.length) ev.docOpens = await apDocOpens(sd.chain, sd.snaps);
+    const doc = $('#apvDoc');   // only ever this page's own: he may be on another appraisal by the time it is drawn, or drawn again
+    if (sd && sd.snaps.length) { ev.docOpens = await apDocOpens(sd.chain, sd.snaps); if (!doc.isConnected) return; }
     AP_DOCS = { mode: 'agent', files: Object.fromEntries(Object.entries(ev.docFiles || {}).map(([k, v]) => ['d-' + k, v.path]).concat(Object.entries(ev.libFiles || {}).map(([k, v]) => ['g-' + k, v.path]))) };
-    $('#apvDoc').innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos($('#apvDoc'));
+    const paint = () => { doc.innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos(doc); }; paint();
+    // 085: buyer development opens over this page and closes back to the same place; a draft that uses it shows the change at once
+    $$('#apvPage [data-bdopen]').forEach(b => b.addEventListener('click', () => buyOver(rec.property_id, { onClose: async () => { const f = await buyFollow(rec); if (doc.isConnected && f.changed) { const y = window.scrollY; paint(); window.scrollTo(0, y); } if (!f.ok) toast('The appraisal keeps the buyers it had: ' + f.why, 'err'); } })));
     const pb = $('#apvPrint'); if (pb) pb.addEventListener('click', () => { apsOpenAll(); window.print(); });
     if (sd) { apSentWire(rec, sd); apPendingWire(rec, () => viewAppraisalView(rec.id, false)); }
     // 050: the closing panel's button: on Tim's own page it opens Your priorities as a preview that saves nothing. 053: presenting, it
@@ -14101,6 +14440,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!rec) return viewPortalMissing();
     if (rec.status === 'sent') { main().innerHTML = `<div class="view-pad" id="apSendPage"><span class="agent-flag af-plain">Only you see this</span><h1>Already sent</h1><p class="lede">This version has been sent, and a sent copy never changes. To change it, make an updated version from the appraisal.</p><div class="toolbar">${plink(`appraisals/${rec.id}`, 'Back to the appraisal', 'btn primary')}</div></div>`; top(); return; }
     if (!(rec.setup && rec.setup.v)) { main().innerHTML = `<div class="view-pad" id="apSendPage"><span class="agent-flag af-plain">Only you see this</span><h1>Not sent from here</h1><p class="lede">This appraisal was loaded by hand, so it isn't sent from the portal. Present it on screen or print it.</p><div class="toolbar">${plink(`appraisals/${rec.id}`, 'Back to the appraisal', 'btn primary')}</div></div>`; top(); return; }
+    await buyFollow(rec);   // 085: a draft that uses buyer development opens with the newest; it is checked again when he taps Send
     const safe = async q => { try { const { data, error } = await q; return error ? [] : (data || []); } catch (_) { return []; } };
     const [people, pls, sd, comps] = await Promise.all([okId(rec.property_id) ? safe(sb.from('property_people').select('id,legal_name,pref_name,email,role,position').eq('property_id', rec.property_id)) : [],
       okId(rec.property_id) ? safe(sb.from('prelistings').select('id,contact_name,contact_email,status,created_at').eq('property_id', rec.property_id)) : [], apSentData(rec.id),
@@ -14161,6 +14501,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if ((body.match(MAIL.BLANK_RE) || []).length) return atBtn(sb_, 'Fill or delete the marked blanks first.', 'err');
       const w = APPR.wordingProblem(sub + '\n' + body); if (w) return atBtn(sb_, 'The email: ' + (w === APPR.FEE_WHERE ? 'fees and commission aren\'t mentioned in the appraisal email. Talk about them in person, or in the closing panel\'s blurb.' : w), 'err');
       if (!$('#apRead').checked) return atBtn(sb_, 'Tick that you\'ve read the appraisal and the email first.', 'err');
+      // 085: what is sent is what he read. If buyer development has moved on since, the draft takes it now and he reads it again
+      { sb_.disabled = true; const bd = await buyFollow(rec); sb_.disabled = false; if (!bd.ok) return atBtn(sb_, 'Not sent. The appraisal uses buyer development, and ' + bd.why, 'err'); if (bd.changed) { $('#apRead').checked = false; return atBtn(sb_, 'Buyer development has changed, so the appraisal now shows the newest. Read it again, tick that you have, then send.', 'err'); } }
       // {{reach}} in the wording with Call, Text and Email all off: the contact line would come out as nothing (the database checks again
       // against the contact it seals, so a page loaded before a switch went off can't get round it). The shown comparables' wording a
       // vendor reads counts too: the ticked "how it compares" and the advertisement.
@@ -16728,11 +17070,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // tpl (048): a template's sections: the header clip, the mockup listing switched on or off, and the reviews; nothing belonging to one
   // appraisal (uploads, a video address, the lines heard, photos, the advertisement, the ideal buyers or private notes)
   async function viewAppraisalSections(id, keep, tpl) {
+    // still the address on screen: he may open another appraisal's Sections before this one has loaded, and it is loading too
+    const mine = () => CUR === `appraisals/${tpl ? 'templates/' : ''}${id}/sections`; if (!mine()) return;
     header('Sections', '', 0); actions(false); document.body.classList.remove('apv-present');
     if (!keep) main().innerHTML = '<div class="loading">Loading...</div>';
     let rec = null; if (tpl) rec = await tplRec(id); else try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
     await siteReady();   // the contact switches, for the {{reach}} check on save
-    if (!keep && !$('#main .loading')) return;
+    if (!mine() || (!keep && !$('#main .loading'))) return;
     if (!rec) return viewPortalMissing();
     if (!(rec.setup && rec.setup.v)) {
       main().innerHTML = `<div class="view-pad" id="absHand"><span class="agent-flag af-plain">Only you see this</span><h1>Sections</h1><div class="card note tight"><p class="small" style="margin:0">This appraisal was loaded by hand, so its wording is its own. Change its figures on its own page.</p></div><div class="toolbar">${plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn primary')}</div></div>`;
@@ -16753,7 +17097,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const libAll = (await hlList(true)) || [], lib = libAll.filter(c => !c.archived_at || c.id === ((rec.setup || {}).headerOpt || {}).clip);
     if (lib.length) Object.assign(urls, await hlClipUrls(lib.map(c => c.id)));
     const libDefault = (lib.find(c => c.is_default && !c.archived_at) || {}).id || '';
-    if (!keep && !$('#main .loading')) return;
+    let bdDoc = null; const bdFollow = tpl ? { ok: true } : await buyFollow(rec); if (pid && !sent) try { bdDoc = await buyRead1(pid); } catch (_) { }   // 085
+    if (!mine() || (!keep && !$('#main .loading'))) return;
     if (keep && !$('#absPage')) return;
     // the screen this drew, and whether it is still the one shown (another appraisal's Sections has the same boxes, so nothing here may read or
     // save from them once he has left); live: the button there now, after a redraw
@@ -16801,6 +17146,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <div class="row2"><div><label class="f" for="absZoom">Zoom</label><input type="range" id="absZoom" min="1" max="3" step="0.05" value="${esc(S.headerOpt.zoom)}"${dis}></div><div><label class="f" for="absBright">Brightness</label><input type="range" id="absBright" min="0.5" max="1.5" step="0.05" value="${esc(S.headerOpt.bright)}"${dis}></div></div>
           ${S.header === 'own' ? `<label class="f" for="absCredit">Credit line <span class="opt">(optional)</span></label><input type="text" id="absCredit" maxlength="120" value="${esc(S.headerOpt.credit || '')}"${dis}>` : ''}
           ${(S.header === 'own' ? S.headerOpt.kind === 'video' : !!S.headerOpt.clip || APPR.VIDEO_URL.test(S.headerOpt.url || '')) ? `<p class="small" id="absPlayNote" style="margin:8px 0 0">It plays muted, at its own speed, as supplied, on a loop. A clip over ${esc(Math.round(APPR.CLIP.bulky / 1048576))} MB plays only its first ${esc(APPR.CLIP.trim)} seconds, so it loads quickly. Paper copies, and anyone who has reduced motion turned on, see the still frame.</p>` : ''}` : ''}`;
+    // 085: the plan made in buyer development, used in place of the summary and tags below it. The tick stays his: switching clears it
+    const absPlanHTML = () => { if (!pid) return ''; const on = !!S.buyers.plan, has = on || (!sent && BUYD.hasPlan(bdDoc)), pv = on && S.buyers.copy ? APPR.planPreview(S.buyers.copy) : '';
+      return `${has ? `<div class="choices"><label class="choice cb"><input type="checkbox" id="absBuyPlan"${on ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Use buyer development</span><span class="cd">The buyers you chose, how they'd use the home, the summary and your shared vision.${sent ? '' : ' It follows any change you make there until you send it.'}</span></span></label></div>` : ''}
+        ${on ? (pv ? `<p class="small" style="margin:8px 0 0">What they will read:</p><div class="apv bd-pv" id="absBuyPv">${pv}</div>` : '<p class="small" style="margin:8px 0 0">Nothing to show yet: choose a buyer or write the summary there first.</p>') + (bdFollow.ok || sent ? '' : `<p class="small" data-kind="err">This may be out of date: ${esc(bdFollow.why)}</p>`) : ''}
+        ${sent ? '' : `<div class="toolbar"><button class="btn ghost" type="button" id="absBuyOpen">${has ? 'Open buyer development' : 'Work it out in buyer development'}</button></div>`}`; };
+    const absPlanRead = async () => { try { bdDoc = await buyRead1(pid); const r = buyRead(pid); if (r && BUYD.pending(r) && r.server) bdDoc = BUYD.doc(r); } catch (_) { } };
     const draw = () => {
       const hA = assetOf('header'), iA = assetOf('intro'), hp = header_();
       main().innerHTML = `<div class="view-pad abs${tpl ? ' abs-tpl' : ''}" id="absPage"><span class="agent-flag af-plain">Only you see this</span><h1>${tpl ? 'Template sections' : 'Sections'}</h1>
@@ -16851,9 +17202,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       </div><div class="abs-grp">
       ${tpl ? '' : `<h2>The ideal buyers</h2>
       <div class="card tight" id="absBuyers"><p class="small" style="margin:0 0 6px">A short summary, in your voice, of their story and the ideal buyers you brainstormed at the first visit.</p>
-        ${drafted('buyers', S.buyers.text ? 'Draft again with AI' : 'Draft with AI')}${probs('buyers')}
+        ${absPlanHTML()}${S.buyers.plan ? '' : `${drafted('buyers', S.buyers.text ? 'Draft again with AI' : 'Draft with AI')}${probs('buyers')}
         <label class="f" for="absBuyText">Summary</label><textarea id="absBuyText" rows="4"${dis}>${esc(S.buyers.text || '')}</textarea>
-        <label class="f" for="absBuyTags">Ideal for <span class="opt">(separate with commas)</span></label><input type="text" id="absBuyTags" value="${esc((S.buyers.tags || []).join(', '))}"${dis}>
+        <label class="f" for="absBuyTags">Ideal for <span class="opt">(separate with commas)</span></label><input type="text" id="absBuyTags" value="${esc((S.buyers.tags || []).join(', '))}"${dis}>`}
         <div class="choices"><label class="choice cb"><input type="checkbox" id="absBuyTick"${S.buyers.ticked ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Ready for them to see</span></span></label></div>${privBox('buyers')}</div>`}
       </div><div class="abs-grp">
       <h2>Google reviews</h2>
@@ -16882,7 +17233,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       S.home.on = !!($('#absHomeOn') || {}).checked;
       $$('[data-abf]').forEach(t => { S.home.facts[t.dataset.abf] = t.checked; });
       S.home.ad.title = v('#absAdTitle') || ''; S.home.ad.body = v('#absAdBody') || ''; S.home.ad.ticked = !!($('#absAdTick') || {}).checked;
-      S.buyers.text = v('#absBuyText') || ''; S.buyers.tags = (v('#absBuyTags') || '').split(',').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 20); S.buyers.ticked = !!($('#absBuyTick') || {}).checked;
+      if (!S.buyers.plan) { S.buyers.text = v('#absBuyText') || ''; S.buyers.tags = (v('#absBuyTags') || '').split(',').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 20); }   // 085: using the plan, his own summary waits unchanged
+      S.buyers.ticked = !!($('#absBuyTick') || {}).checked;
       S.reviews.on = !!($('#absRevOn') || {}).checked; if (v('#absPrivate') != null) notes = v('#absPrivate');
       // the personal video: the typed link stays on this screen only; the set-up keeps the provider, the id and Vimeo's hash
       // (APPR.videoEmbed), never the link itself. A link that isn't a video is refused on save, and nothing is kept.
@@ -17023,13 +17375,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const tickedFacts = offer.filter(x => factOn(x.key) && x.key !== 'rooms').map(x => x.key);
       const { data, error } = await sb.functions.invoke('doc-prefill', { body: { mode: 'appraisal_draft', part, appraisal_id: rec.id, facts: part === 'ad' ? tickedFacts : [] } });
       const d = await fnJson(data, error); if (!here()) return; btn = live(btn); btn.disabled = false;
+      if (part === 'buyers' && S.buyers.plan) return toastOnly('The draft wasn\'t used, as buyer development is ticked.');   // ticked while it drafted
       if (!d || !d.ok) return atBtn(btn, (d && (d.message || d.error)) || (netErr(error) ? 'No signal. Try again when you have signal.' : 'The AI didn\'t answer. Try again in a minute.'), 'err');
       const r = d.result || {}; read();   // what he typed while it drafted
       if (part === 'heard') { S.heard.lines = S.heard.lines.filter(l => l.ticked).concat((r.lines || []).map(l => ({ id: crypto.randomUUID(), text: l.text, ticked: false }))); pending.heard = { private_note: r.private_note || '', problems: (r.lines || []).filter(l => l.problem).map(l => l.problem) }; }
       if (part === 'ad') { S.home.ad = { title: r.title || '', body: (r.paras || []).join('\n\n'), ticked: false };
         const refused = APPR.adRefusals(S.home.ad.title, S.home.ad.body).length > 0; adNoteOn = refused ? 'draft' : null;   // named at the box; the draft is left whole
         pending.ad = { private_note: r.private_note || '', problems: (r.problems || []).filter(p => !refused || /^The title should start with/.test(p)) }; }
-      if (part === 'buyers') { S.buyers = { text: r.summary || '', tags: r.tags || [], ticked: false }; pending.buyers = { private_note: r.private_note || '', problems: r.problems || [] }; }
+      if (part === 'buyers' && !S.buyers.plan) { S.buyers = { text: r.summary || '', tags: r.tags || [], ticked: false }; pending.buyers = { private_note: r.private_note || '', problems: r.problems || [] }; }
       JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y);
       atBtn($('#abs' + part + 'Draft'), 'Drafted. Read it, change anything you like, and tick ' + (part === 'heard' ? 'each line' : 'it') + ' you want them to see. Then save.', 'ok');
     };
@@ -17061,6 +17414,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const hr = $('#absHeaderRm'); if (hr) hr.addEventListener('click', () => remove('header', hr));
       const ir = $('#absIntroRm'); if (ir) ir.addEventListener('click', () => remove('intro', ir));
       ['heard', 'ad', 'buyers'].forEach(p => { const b = $('#abs' + p + 'Draft'); if (b) b.addEventListener('click', () => draft(p, b)); });
+      const bp = $('#absBuyPlan'); if (bp) bp.addEventListener('change', () => { read(); S.buyers.ticked = false; if (bp.checked) { S.buyers.plan = true; S.buyers.copy = BUYD.copyOf(bdDoc); } else { delete S.buyers.plan; delete S.buyers.copy; } JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); const b = $('#absBuyPlan') || $('#absBuyOpen'); if (b) b.focus({ preventScroll: true }); });
+      const bo = $('#absBuyOpen'); if (bo) bo.addEventListener('click', () => { read(); buyOver(pid, { onClose: async () => { await absPlanRead(); if (!here()) return; read(); if (S.buyers.plan) { const c = BUYD.copyOf(bdDoc); if (!BUYD.same(c, S.buyers.copy)) { S.buyers.copy = c; JDIRTY = true; } }
+        const n = $('#bn-absSave'), was = n && !n.hidden && n._msg ? [n._msg, n.dataset.kind] : null, a = document.activeElement, still = !a || a === document.body || a.id === 'absBuyOpen'; redrawKeep(); if (was) atBtn($('#absSave'), ...was);   // what he is typing, and what was said while it was open, stay
+        const b = $('#absBuyOpen'); if (b && still) b.focus({ preventScroll: true }); } }); });   // back on the button only if he hasn't moved on
       if ($('#absHeardAdd')) $('#absHeardAdd').addEventListener('click', () => { read(); S.heard.lines.push({ id: crypto.randomUUID(), text: '', ticked: false }); JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); const t = $('#absL' + (S.heard.lines.length - 1)); if (t) t.focus(); });
       $$('[data-abr]').forEach(b => b.addEventListener('click', () => { read(); S.heard.lines.splice(+b.dataset.abr, 1); JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); }));
       $$('[data-abp]').forEach(c => c.addEventListener('change', () => { read(); const x = c.dataset.abp; S.home.photos = c.checked ? S.home.photos.filter(p => p !== x).concat([x]) : S.home.photos.filter(p => p !== x); JDIRTY = true; redraw(); }));
