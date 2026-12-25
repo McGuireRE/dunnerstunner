@@ -64,8 +64,10 @@ Tim tapped "A link they add once" (10:37am NZDT, 25 December 2026). One tap adds
 follows his changes by itself; the page says Google can take up to a day. One long random address per property (at least 128 bits), made when
 the campaign is shared and off when sharing stops; Tim can replace it, and the old one stops at once. It gives only what the seller's own
 timeline shows, as whole-day entries: the street address and the step names, and no names, prices, notes or comments. Read only, never
-indexed or listed, and a wrong, old or switched-off address gets the same plain "not found". The address is a key: it is never written to a
-log, an email or the history. The one-off "Add to my calendar" download on the timeline page stays.
+indexed or listed, and a wrong, old or switched-off address gets the same plain "not found". The address is a key: our own code never
+writes it to a log, an email or the history. Supabase's own request logs, which only Tim's Supabase account can read, may hold the address a
+calendar app asked for, key and all; "Make a new link" is the remedy if one is ever seen. When an owner is taken off the file the address
+changes at once, and Tim is told, on his Home and on the page, to give the others the new one. The one-off "Add to my calendar" download on the timeline page stays.
 
 ## Records
 Reuse qa_answers, appraisal_priorities, property_timelines and its tables, buyer_plans, and the agreement's package config. New, additive,

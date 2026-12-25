@@ -9,7 +9,8 @@
 //
 // The key: 256 random bits, so it can't be guessed. A wrong, malformed, old or switched-off one all get the same "Not found", and one
 // that isn't a key at all never reaches the database. Hammering: each network gets PER_MINUTE requests a minute from each running copy of
-// this function, right key or wrong, before the database is asked. The key is never written to a log from here, nor any error's words.
+// this function, right key or wrong, before the database is asked. The key is never written to a log from here, nor any error's words;
+// Supabase's own request logs may still hold the address that was asked for.
 import "../onboarding/src/timeline-core.js";
 import { reportNet } from "./sales_report_handler.ts";   // the caller's network, IPv6 cut to its /64 (one rule for the public doors)
 

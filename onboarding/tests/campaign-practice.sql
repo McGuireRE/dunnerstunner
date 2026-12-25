@@ -13,9 +13,9 @@ declare out text := ''; bad int := 0; j jsonb; j2 jsonb; n int; x text; rid uuid
   ann text := '{"email":"rb-ann@example.com","sub":"44444444-4444-4444-4444-444444444411","role":"authenticated"}';
   bea text := '{"email":"rb-bea@example.com","sub":"44444444-4444-4444-4444-444444444412","role":"authenticated"}';
   stranger text := '{"email":"rb-cp-stranger@example.com","sub":"44444444-4444-4444-4444-444444444413","role":"authenticated"}';
-  replaced constant text[] := array['ap_pri_answer', 'vendor_priorities_read', 'vendor_priorities_save', 'appraisal_doc_opens_due', 'appraisal_snapshot_build', 'timeline_state', 'vendor_timelines_mine', 'appraisal_event_mine', 'timeline_json', 'timeline_segment_put'];
+  replaced constant text[] := array['ap_pri_answer', 'vendor_priorities_read', 'vendor_priorities_save', 'appraisal_doc_opens_due', 'appraisal_snapshot_build', 'timeline_state', 'vendor_timelines_mine', 'appraisal_event_mine', 'timeline_json', 'timeline_segment_put', 'agent_timelines_brief'];
   added constant text[] := array['ap_closer_button_old', 'ap_closer_button_new', 'ap_pri_shared', 'ap_pri_places', 'appraisal_changes_claim', 'agent_timeline_template_part', 'agent_campaign_part', 'agent_campaign_package', 'agent_campaign_share', 'agent_campaign_show', 'campaign_seller_view', 'vendor_campaign_read', 'agent_campaign_calendar_new', 'campaign_calendar_read',
-    'timeline_segment_steps', 'agent_campaign_part_undo', 'campaign_extra_priced', 'agent_campaign_calendar_told', 'campaign_person_off', 'campaign_buyers_before', 'agent_campaign_buyers_ok'];
+    'timeline_segment_steps', 'agent_campaign_part_undo', 'campaign_extra_priced', 'campaign_extras_held', 'agent_campaign_calendar_told', 'campaign_person_off', 'campaign_buyers_before', 'agent_campaign_buyers_ok'];
   fns_before text; trg_before text; pol_before text; ags_before text; sig_before text; qa_before text; snap_before text; sent_before text; oth_before text; tpl_before text; ev_before text; st_before text; build_before jsonb; own_words text; upd_before text; snap jsonb; fell jsonb; ids uuid[]; pc uuid; tc uuid;
   pa uuid; pb uuid; t uuid; tb uuid; a1 uuid; a2 uuid; a3 uuid; ch uuid; sn uuid; k1 text; k2 text; k3 text; old_btn constant text := 'You''re my preferred agent, let''s talk'; s8 text;
 begin
@@ -67,7 +67,8 @@ do $$ declare r record; begin
       ('vendor_priorities_save', '85489d214f034c283c3af68995abc715'), ('appraisal_doc_opens_due', '49cc44f078962ddb6e103c003193f8f5'),
       ('appraisal_snapshot_build', 'bb41358252ce784cfe3170b08ba02de8'), ('timeline_state', 'd6b7e7f80c16469ded7cd24f2051c308'),
       ('vendor_timelines_mine', '42921ff229b3a422f09ad5c99fa2bc17'), ('appraisal_event_mine', 'a48ba832eb6ea3c7731dbb4cc39ce033'),
-      ('timeline_json', 'afb28db423391e5ea15fed232ab68042'), ('timeline_segment_put', '036a0e8fd90945366b7292f891d6d8cc')) v(fn, want) loop
+      ('timeline_json', 'afb28db423391e5ea15fed232ab68042'), ('timeline_segment_put', '036a0e8fd90945366b7292f891d6d8cc'),
+      ('agent_timelines_brief', '2d953c4ea4ef07fbbe603beccd1405ef')) v(fn, want) loop
     if md5(pg_get_functiondef(('public.' || r.fn)::regproc)) is distinct from r.want then raise exception '% has changed since this was written, so nothing was applied', r.fn; end if;
   end loop;
 end $$;
@@ -621,6 +622,9 @@ create function public.campaign_extra_priced(p_name text) returns boolean langua
       '\m\d{1,3}(,?\d{3})*\s?(x\s?\d{1,3}(,?\d{3})*\s?)?((letterbox|colour|printed|a[3-6]|dl)\s)?(mm|cm|metres?|m2|sqm|flyers?|brochures?|letters?|postcards?|cards?|leaflets?|booklets?|copies|homes|households|signs?|photos?|images?)\M', ' ', 'gi'),
       '\m360\M', ' ', 'g'), '\m[48]\s?k\M(?=\s?(video|drone|film|footage|photo|tour|walk))', ' ', 'gi') as x) z $$;
 
+create function public.campaign_extras_held(p_package jsonb) returns jsonb language sql immutable set search_path = public as $$
+  select coalesce(jsonb_agg(e.v->>'name' order by e.i), '[]'::jsonb) from jsonb_array_elements(coalesce(p_package->'extras', '[]'::jsonb)) with ordinality e(v, i) where public.campaign_extra_priced(e.v->>'name') $$;
+
 create function public.agent_campaign_package(p_timeline uuid, p_package jsonb, p_was jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare t public.property_timelines; o jsonb; x record; e jsonb; items jsonb := '{}'::jsonb; ex jsonb := '[]'::jsonb; qu jsonb := '{}'::jsonb;
 begin
@@ -647,7 +651,7 @@ begin
   end if;
   if t.campaign_package is distinct from nullif(p_was, 'null'::jsonb) and t.campaign_package is distinct from o then return jsonb_build_object('ok', false, 'stale', true, 'package', t.campaign_package); end if;
   update public.property_timelines set campaign_package = o where id = t.id and campaign_package is distinct from o;
-  return jsonb_build_object('ok', true, 'package', o);
+  return jsonb_build_object('ok', true, 'package', o, 'held', public.campaign_extras_held(o));
 end $$;
 
 create table public.campaign_calendars (
@@ -711,6 +715,17 @@ begin
   return null;
 end $$;
 create trigger campaign_person_off after delete or update of role, email, legal_name, property_id on public.property_people for each row execute function public.campaign_person_off();
+create or replace function public.agent_timelines_brief(p_properties uuid[] default null) returns jsonb language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  return (select coalesce(jsonb_agg(jsonb_build_object('timeline_id', t.id, 'property_id', t.property_id, 'address', p.address, 'stage', t.stage,
+      'profile_only', p.profile_only, 'link_off_at', (select k.off_at from public.campaign_calendars k where k.timeline_id = t.id), 'suggestion', public.timeline_suggestion(t),
+      'comments', (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'words', c.words, 'stage', c.stage, 'at', c.at) order by c.at), '[]'::jsonb)
+        from public.timeline_comments c where c.timeline_id = t.id and c.seen_at is null)) order by p.address), '[]'::jsonb)
+    from public.property_timelines t join public.properties p on p.id = t.property_id
+    where t.closed_at is null and (p_properties is null or t.property_id = any (p_properties))
+      and not exists (select 1 from public.record_shelf r where r.kind = 'property' and r.record_id = t.property_id and r.state = 'removed'));
+end $$;
 create function public.campaign_calendar_read(p_key text) returns jsonb language sql stable security definer set search_path = public as $$
   select public.timeline_seller_view(t) from public.campaign_calendars k join public.property_timelines t on t.id = k.timeline_id
    where k.key = p_key and t.closed_at is null and t.campaign_shared_at is not null $$;
@@ -747,7 +762,7 @@ begin
   bf := public.campaign_buyers_before(t);
   return public.campaign_seller_view(t) || jsonb_build_object('tim', jsonb_build_object('buyers_before', bf, 'buyers_ok', t.campaign_buyers_ok_at is not null,
     'shots_held', case when bf then (select jsonb_array_length(b.shots) from public.buyer_plans b where b.property_id = t.property_id) else 0 end,
-    'extras_held', (select coalesce(jsonb_agg(e.v->>'name' order by e.i), '[]'::jsonb) from jsonb_array_elements(coalesce(t.campaign_package->'extras', '[]'::jsonb)) with ordinality e(v, i) where public.campaign_extra_priced(e.v->>'name')),
+    'extras_held', public.campaign_extras_held(t.campaign_package),
     'link_off_at', (select k.off_at from public.campaign_calendars k where k.timeline_id = t.id)));
 end $$;
 create function public.vendor_campaign_read(p_property uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
@@ -769,7 +784,7 @@ revoke all on function public.agent_timeline_template_part(text, text), public.a
 grant execute on function public.agent_timeline_template_part(text, text), public.agent_campaign_part(uuid, text, text), public.agent_campaign_part_undo(uuid), public.agent_campaign_package(uuid, jsonb, jsonb), public.agent_campaign_share(uuid, boolean),
   public.agent_campaign_calendar_new(uuid), public.agent_campaign_calendar_told(uuid), public.agent_campaign_buyers_ok(uuid, boolean),
   public.agent_campaign_show(uuid), public.vendor_campaign_read(uuid) to authenticated;
-revoke all on function public.campaign_seller_view(public.property_timelines), public.campaign_buyers_before(public.property_timelines), public.campaign_extra_priced(text), public.campaign_person_off(),
+revoke all on function public.campaign_seller_view(public.property_timelines), public.campaign_buyers_before(public.property_timelines), public.campaign_extra_priced(text), public.campaign_extras_held(jsonb), public.campaign_person_off(),
   public.timeline_segment_steps(public.property_timelines, public.timeline_templates, text, text), public.appraisal_changes_claim(uuid, text), public.campaign_calendar_read(text) from public, anon, authenticated;
 grant execute on function public.appraisal_changes_claim(uuid, text), public.campaign_calendar_read(text) to service_role;$mig$;
 
@@ -955,7 +970,7 @@ grant execute on function public.appraisal_changes_claim(uuid, text), public.cam
   begin perform public.agent_campaign_package(t, '{"items":{"m_pv":"one"}}', j->'package'); bad := bad + 1; out := out || 'A PACKAGE THAT ISN''T ONE WAS ALLOWED; '; exception when others then out := out || 'a package that isn''t one: refused; '; end;
   -- two devices: the second had read it before the first saved
   j2 := public.agent_campaign_package(t, '{"items":{"m_pv":1}}', null);
-  if coalesce((j2->>'ok' = 'false' and j2->>'stale' = 'true' and j2->'package' = j->'package' and (select campaign_package = j->'package' from public.property_timelines where id = t)), false) then out := out || 'a save from a screen that hadn''t seen the newer package is refused, and the newer one comes back; '; else bad := bad + 1; out := out || 'A SAVE FROM A SCREEN THAT HADN''T SEEN THE NEWER PACKAGE IS REFUSED, AND THE NEWER ONE COMES BACK IS WRONG; '; end if;
+  if coalesce((j2->>'ok' = 'false' and j2->>'stale' = 'true' and j2->'package' = j->'package' and j->'held' = '["Rb flag, $85","Rb set up fee"]' and (select campaign_package = j->'package' from public.property_timelines where id = t)), false) then out := out || 'a save from a screen that hadn''t seen the newer package is refused, and the newer one comes back; '; else bad := bad + 1; out := out || 'A SAVE FROM A SCREEN THAT HADN''T SEEN THE NEWER PACKAGE IS REFUSED, AND THE NEWER ONE COMES BACK IS WRONG; '; end if;
   if coalesce((public.agent_campaign_package(t, j->'package', null)->>'ok' = 'true'), false) then out := out || 'the same one sent twice is fine; '; else bad := bad + 1; out := out || 'THE SAME ONE SENT TWICE IS FINE IS WRONG; '; end if;
   execute 'reset role';
   if coalesce(((select bool_and(public.campaign_extra_priced(v)) from unnest(array['Rb flag $85', 'Rb flag 85.00', 'Rb signs, 10% off', 'Rb ten per cent off', 'Rb plus GST', 'Rb admin fee', 'Rb Commission', 'Rb flag 450', 'Rb flag 5 900', 'Rb flag 5k', 'Rb flag ＄８５', 'Rb flag, cost price', 'Rb two hundred dollars', '300 flyers for 450']) v)), false) then out := out || 'a name with a price, a percentage or a fee in it is known; '; else bad := bad + 1; out := out || 'A NAME WITH A PRICE, A PERCENTAGE OR A FEE IN IT IS KNOWN IS WRONG; '; end if;
@@ -1091,7 +1106,7 @@ grant execute on function public.appraisal_changes_claim(uuid, text), public.cam
   if coalesce((public.agent_campaign_show(pa)->>'calendar' = k3), false) then out := out || 'a corrected name, phone or email leaves the link alone; '; else bad := bad + 1; out := out || 'A CORRECTED NAME, PHONE OR EMAIL LEAVES THE LINK ALONE IS WRONG; '; end if;
   update public.property_people set role = 'former' where property_id = pa and email = 'rb-bea@example.com';
   j := public.agent_campaign_show(pa); k2 := j->>'calendar';
-  if coalesce((k2 is not null and k2 <> k3 and j->'tim'->>'link_off_at' is not null), false) then out := out || 'taken off: a new link, and tim''s page says so; '; else bad := bad + 1; out := out || 'TAKEN OFF: A NEW LINK, AND TIM''S PAGE SAYS SO IS WRONG; '; end if;
+  if coalesce((k2 is not null and k2 <> k3 and j->'tim'->>'link_off_at' is not null and (select b->>'link_off_at' is not null from jsonb_array_elements(public.agent_timelines_brief(array[pa])) b)), false) then out := out || 'taken off: a new link, and tim''s page and his home say so; '; else bad := bad + 1; out := out || 'TAKEN OFF: A NEW LINK, AND TIM''S PAGE AND HIS HOME SAY SO IS WRONG; '; end if;
   execute 'reset role'; execute 'set local role service_role';
   if coalesce((public.campaign_calendar_read(k3) is null and public.campaign_calendar_read(k2) is not null), false) then out := out || 'the link she had opens nothing from that moment; '; else bad := bad + 1; out := out || 'THE LINK SHE HAD OPENS NOTHING FROM THAT MOMENT IS WRONG; '; end if;
   execute 'reset role';
