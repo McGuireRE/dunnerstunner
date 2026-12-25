@@ -20,6 +20,7 @@ mkt = read('market-core.js')   # LW3 phase C (034): the price dots and the marke
 plists, fvcore = read('property-lists.js'), read('fv-core.js')
 tiles = read('tiles-core.js')   # 081: Leads and People tiles: the source list, signs, search, filters, order and suggestions
 pipe, pipeui = read('pipeline-core.js'), read('pipeline-ui.js')   # 082: the pipeline map, suburbs, What's nearby and LockedOn (rules, then the pages)
+ptime = read('pipeline-time.js')   # 084: touch points and ties on a home's timeline, and every home's timeline on Leads
 tlc = read('timeline-core.js')   # 073: the shared timeline engine (stages, dates, plan from a date, the one-home Gantt, the seller's words)
 for k, f in [('__LOGO_LIGHT__', 'logo-light.png'), ('__LOGO_DARK__', 'logo-dark.png')]:
     body = body.replace(k, 'data:image/png;base64,' + base64.b64encode(open(os.path.join(here, f), 'rb').read()).decode())
@@ -105,6 +106,9 @@ html = f'''<!doctype html>
 {pipeui}
 </script>
 <script>
+{ptime}
+</script>
+<script>
 {js}
 </script>
 </body>
@@ -117,7 +121,7 @@ print('built', os.path.normpath(out), len(html), 'bytes')
 
 # The portal bundle: the styles and page markup go in first, then each script runs as its own script element, in the same
 # order as index.html, so the app behaves the same. It runs only after the shell has said it is the portal (window.MRE_PORTAL).
-parts = [strings, i18n, repo, offers, qr, draft, sign, nego, mail, lbx, drg, stp, qa, mkt, appr, plists, fvcore, tlc, tiles, pipe, pipeui, js]   # every script of index.html, in its order (the signing and negotiation cores too)
+parts = [strings, i18n, repo, offers, qr, draft, sign, nego, mail, lbx, drg, stp, qa, mkt, appr, plists, fvcore, tlc, tiles, pipe, pipeui, ptime, js]   # every script of index.html, in its order (the signing and negotiation cores too)
 bundle = ('/* McGuire Real Estate portal: built by onboarding/src/build.py from onboarding/src. Do not edit by hand. */\n'
           '(function () {\n'
           '  if (!window.MRE_PORTAL) return;\n'

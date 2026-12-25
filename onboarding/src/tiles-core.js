@@ -10,7 +10,7 @@
   const HOWS = [['enquired', 'Enquired'], ['open_home', 'Open home'], ['viewing', 'Private viewing']];
   const ADDED = [['', 'Any time'], ['week', 'This week'], ['month', 'This month'], ['3m', 'Last 3 months'], ['pick', 'Pick dates']];
   const TODO = [['owner', 'Owner'], ['address', 'Address'], ['photo', 'Photo']];
-  const LEAD_BY = [['due', 'Next step due'], ['tasks', 'Most tasks outstanding'], ['touch', 'Longest since last in touch'], ['new', 'Date added, newest'], ['old', 'Date added, oldest'], ['suburb', 'Suburb'], ['closed', 'Date closed']];
+  const LEAD_BY = [['due', 'Next step due'], ['tasks', 'Most tasks outstanding'], ['touch', 'Longest since last in touch'], ['new', 'Date added, newest'], ['old', 'Date added, oldest'], ['suburb', 'Suburb'], ['golive', 'Likely go-live'], ['closed', 'Date closed']];   // golive needs 084
   const PEOPLE_BY = [['name', 'Name'], ['new', 'Date added, newest'], ['old', 'Date added, oldest'], ['suburb', 'Suburb'], ['interest', 'Latest interest']];
   const word = (list, k) => (list.find(x => x[0] === k) || ['', ''])[1];
 
@@ -18,7 +18,7 @@
   const leadNone = () => ({ view: 'tiles', src: '', tab: 'all', show: 'open', start: '', signs: [], todo: [], added: '', from: '', to: '', tags: [], home: '', suburb: '', by: 'due', off: [] });
   const peopleNone = () => ({ who: 'all', how: '', added: '', from: '', to: '', tags: [], home: '', suburb: '', by: 'name' });
   // a stored choice read back: only what is known, so an older or damaged one never breaks the page
-  const KNOWN = { view: ['tiles', 'list', 'map', 'suburbs'], off: ['lead', 'appr', 'list'], src: SOURCES, how: SOURCES, tab: ['all', 'seller', 'buyer', 'report'], show: ['open', 'closed', 'all'], start: STARTS, signs: SIGNS, todo: TODO, added: ADDED, who: ['all', 'lead', 'contact', 'client'] };
+  const KNOWN = { view: ['tiles', 'list', 'map', 'suburbs', 'timeline'], off: ['lead', 'appr', 'list'], src: SOURCES, how: SOURCES, tab: ['all', 'seller', 'buyer', 'report'], show: ['open', 'closed', 'all'], start: STARTS, signs: SIGNS, todo: TODO, added: ADDED, who: ['all', 'lead', 'contact', 'client'] };
   const keyIn = (list, v) => list.some(x => (Array.isArray(x) ? x[0] : x) === v);
   const readBack = (none, raw) => { const out = none(), n0 = none(); let j = null; try { j = JSON.parse(raw || 'null'); } catch (_) { }
     if (j && typeof j === 'object') Object.keys(out).forEach(k => { const v = j[k]; if (Array.isArray(out[k])) { if (Array.isArray(v)) out[k] = v.filter(x => typeof x === 'string').slice(0, 40); } else if (typeof v === 'string') out[k] = v.slice(0, 120);
@@ -72,7 +72,9 @@
     return { due, tasks: (a, b) => (b.tasks_open || 0) - (a.tasks_open || 0) || (b.tasks_overdue || 0) - (a.tasks_overdue || 0) || due(a, b),
       // never in touch counts from the day it was added
       touch: (a, b) => cmp(a.last_touch || a.created_at || '', b.last_touch || b.created_at || '') || due(a, b),
-      new: newest, old: (a, b) => -newest(a, b), suburb: (a, b) => cmp(sub(a), sub(b)) || due(a, b), closed: (a, b) => cmp(b.closed_at || b.became_file_at || '', a.closed_at || a.became_file_at || '') || due(a, b) }[by] || due; }
+      new: newest, old: (a, b) => -newest(a, b), suburb: (a, b) => cmp(sub(a), sub(b)) || due(a, b),
+      // the start of Campaign (l.golive, TLC.goLive), soonest first; a home with no date, and a buyer, last
+      golive: (a, b) => cmp((a.golive || {}).day || '~', (b.golive || {}).day || '~') || due(a, b), closed: (a, b) => cmp(b.closed_at || b.became_file_at || '', a.closed_at || a.became_file_at || '') || due(a, b) }[by] || due; }
 
   // one tile per person (Tim, 8 December 2026), under the person to connect with first; a goal with nobody on it is its own. all: every
   // goal the page has; keep: the ones that stay. A tile shows the first that stays, and counts the person's others in the same state

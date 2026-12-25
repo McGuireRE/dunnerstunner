@@ -27,6 +27,12 @@
 //                               hold, then drag; a tap opens the stage (o.onTap); o.onChange(changed) after a drag; o.follow() says
 //                               whether later bars move with it. Bars are buttons: Enter opens the stage, so keyboard users change dates
 //                               in the stage sheet's date fields.
+//                               m.marks (084, Tim's own page only): touch points on the lines, [{ day, kind 'task'|'step'|'made', stage?, late? }].
+//   TLC.markStage(m, k)         whose line a touch point sits on: a step's own stage; else the stage dated over that day, else the one the home is at.
+//   TLC.goLive(rows, stage, today)   likely go-live, the start of Campaign: { day, conf, words } ("about 3 Feb", "3 Feb", "since 3 Feb",
+//                               "was about 3 Feb"), or { day: null, words: 'no date yet' }. say: a whole phrase, "Go-live about 3 Feb".
+//   TLC.line(m, r)              one home on one row (084, every home at once): the parts of gantt's own bars that fall inside r.
+//   TLC.ticks(r, by)            the marks along the top of that chart: by 'week', 'month' or 'year'.
 //   TLC.month(iso)              a month as weeks of days (Monday first) for the stage calendar (screen 8).
 //   TLC.ics(o)                  an .ics calendar file of the seller-visible dated steps (Add to my calendar).
 (function (root) {
@@ -143,6 +149,8 @@
   const ghostsFrom = m => [m.today].concat((m.stages || []).filter(s => s.starts_on || s.ends_on).map(s => s.ends_on || s.starts_on)).filter(ok).sort().slice(-1)[0];
   function range(m) {
     const ds = [m.today]; (m.stages || []).forEach(s => { if (s.starts_on) ds.push(s.starts_on); if (s.ends_on) ds.push(s.ends_on); }); if (m.target_date) ds.push(m.target_date);
+    // touch points still to come make room for themselves, up to a year on; what is past or further off is in the list under the chart
+    (m.marks || []).forEach(k => { if (k.day > m.today && diff(m.today, k.day) <= 366) ds.push(k.day); });
     const v = ds.filter(ok).sort(); let a = v[0], b = v[v.length - 1];
     const ghosts = (m.stages || []).filter(s => +s.stage >= 3 && +s.stage > +m.current && !s.starts_on && !s.ends_on && +s.stage !== 9);
     if (ghosts.length) { const need = ghosts.reduce((t, s) => t + (+s.stage === 6 ? 4 : len(m, +s.stage)), 0); if (diff(a, b) < need + 21) b = add(b, need + 21 - diff(a, b));
@@ -150,6 +158,17 @@
     if (diff(a, b) < 56) b = add(a, 56);
     a = a.slice(0, 8) + '01'; const e = D(b); b = iso(Date.UTC(e.getUTCFullYear(), e.getUTCMonth() + 1, 1, 12));
     return { from: a, to: b, days: diff(a, b) };
+  }
+  // a touch point: on its own stage's line; else on the latest stage that is dated over that day, else on the stage the home is at
+  function markStage(m, k) {
+    if (k.stage) return +k.stage;
+    const on = (m.stages || []).filter(s => +s.stage !== 6 && s.starts_on && s.starts_on <= k.day && ((s.ends_on || (+s.stage === +m.current ? k.day : s.starts_on)) >= k.day)).map(s => +s.stage);
+    return on.length ? Math.max(...on) : +m.current;
+  }
+  function goLive(rows, stage, today) {
+    const s = (rows || []).find(x => +x.stage === 5), day = s && s.starts_on; if (!ok(day)) return { day: null, conf: false, words: 'no date yet', say: 'No go-live date yet' };
+    const conf = !!s.start_confirmed, far = Math.abs(diff(today, day)) > 300, d = short(day) + (far ? ' ' + day.slice(0, 4) : '');
+    const since = +stage >= 5 && day <= today, words = since ? 'since ' + d : (day < today ? 'was ' : '') + (conf ? '' : 'about ') + d; return { day, conf, words, say: (since ? 'On the market ' : 'Go-live ') + words };
   }
   const pct = (r, d) => Math.max(0, Math.min(100, diff(r.from, d) / r.days * 100));
   function bars(m, r) {
@@ -174,6 +193,20 @@
     });
     return out;
   }
+  // the same bars on one row, for a chart whose days are r's: what falls outside is left out or cut at the edge
+  function line(m, r) {
+    const bs = bars(m, r), gh = bs.find(b => b.kind === 'ghost');   // nurturing with no end stops where the ghosts begin
+    return bs.filter(b => b.left != null).map(b => {
+      if (b.kind === 'open' && gh) b.width = Math.max(1.2, gh.left - b.left);
+      if (b.kind === 'bar') { const a = b.a || b.b, z = b.b || (b.now && m.today > a ? m.today : a); if (z < r.from || a >= r.to) return null; }
+      if (b.left >= 100) return null; return b.width == null ? b : Object.assign(b, { width: Math.min(b.width, 100 - b.left) });
+    }).filter(Boolean);
+  }
+  // week: every Monday; month: every month; year: every month too, named when there is room. big: a new month (weeks) or a new year
+  function ticks(r, by) {
+    if (by !== 'week') return axis(r).map(a => { const d = iso(parse(r.from) + a.left / 100 * r.days * 864e5), jan = d.slice(5, 7) === '01'; return { left: a.left, day: d, label: a.label + (jan ? ' ' + d.slice(0, 4) : ''), big: jan }; });
+    const out = []; let d = add(r.from, (8 - D(r.from).getUTCDay()) % 7); while (d < r.to) { out.push({ left: pct(r, d), day: d, label: short(d), big: +d.slice(8, 10) <= 7 }); d = add(d, 7); } return out;
+  }
   function axis(r) { const out = []; let d = r.from; while (d < r.to) { out.push({ left: pct(r, d), label: MON[D(d).getUTCMonth()] }); const x = D(d); d = iso(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + 1, 1, 12)); } return out; }
   const gantt = {
     html(m) {
@@ -181,6 +214,8 @@
       const today = `<i class="tlg-today" style="left:${pct(r, m.today).toFixed(2)}%" aria-hidden="true"></i>`;
       const tgt = m.target_date ? `<i class="tlg-target" style="left:${pct(r, add(m.target_date, 1)).toFixed(2)}%" aria-hidden="true"></i>` : '';
       const lab = n => (m.labels && m.labels[n]) || name(n);
+      // touch points, when the page gives any: small diamonds on their lines. The list under the chart says what each is, so they are not read out
+      const marks = {}; (m.marks || []).forEach(k => { if (!ok(k.day) || k.day < r.from || k.day >= r.to) return; const n = markStage(m, k); (marks[n] = marks[n] || []).push(`<i class="tlg-mark ${k.kind}${k.late ? ' late' : ''}" style="left:${pct(r, k.day).toFixed(2)}%" aria-hidden="true"></i>`); });
       const rows = bs.map(b => {
         const title = b.kind === 'bar' ? `${lab(b.n)}: ${[b.a && fmt(b.a), b.b && fmt(b.b)].filter(Boolean).join(' to ')}` : b.kind === 'dot' ? `${lab(b.n)}: no date, offers can't be promised` : b.kind === 'ghost' ? `${lab(b.n)}: no date yet` : b.kind === 'open' ? `${lab(b.n)}: nurturing, no date yet` : lab(b.n);
         let inner = '';
@@ -190,7 +225,7 @@
         else if (b.kind === 'open') inner = `<button type="button" class="tlg-open" data-tlg="${b.n}" style="left:${b.left.toFixed(2)}%;width:${b.width.toFixed(2)}%" aria-label="${esc(title)}"></button>`;
         else if (b.kind === 'done') inner = `<button type="button" class="tlg-done" data-tlg="${b.n}" aria-label="${esc(lab(b.n) + ': done, no dates')}"></button>`;
         if (m.only && !m.only.includes(b.n)) return '';
-        return `<div class="tlg-row" data-tlg-row="${b.n}"><span class="tlg-lab">${esc(lab(b.n))}${b.kind === 'bar' && b.n === 5 && b.b ? ` <small>${esc(short(b.b))}</small>` : ''}${b.kind === 'bar' && b.n === 8 && b.b ? ` <small>${esc(short(b.b))}</small>` : ''}</span><span class="tlg-track">${inner}${today}${tgt}</span></div>`;
+        return `<div class="tlg-row" data-tlg-row="${b.n}"><span class="tlg-lab">${esc(lab(b.n))}${b.kind === 'bar' && b.n === 5 && b.b ? ` <small>${esc(short(b.b))}</small>` : ''}${b.kind === 'bar' && b.n === 8 && b.b ? ` <small>${esc(short(b.b))}</small>` : ''}</span><span class="tlg-track">${inner}${today}${tgt}${marks[b.n] ? marks[b.n].join('') : ''}</span></div>`;
       }).join('');
       // m.quiet (the seller's Gantt): when every stage shown from Appraise on is a grey ghost, no month axis, so no timing is hinted
       const quiet = m.quiet && bs.filter(b => b.n >= 3 && b.n <= 8 && (!m.only || m.only.includes(b.n))).every(b => b.kind === 'ghost' || (b.kind === 'dot' && b.ghost) || b.kind === 'none');
@@ -262,5 +297,5 @@
   }
 
   root.TLC = { STAGES, SELLER_NAMES, METHODS, name, row, method, ok, parse, iso, add, diff, fmt, short, around, span, monthYear, dayOf, timeOf,
-    ghost, timWhen, sellerWhen, planBack, drag, over, range, bars, gantt, month, ics, esc };
+    ghost, timWhen, sellerWhen, planBack, drag, over, range, bars, line, ticks, markStage, goLive, gantt, month, ics, esc };
 })(typeof window !== 'undefined' ? window : globalThis);

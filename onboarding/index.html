@@ -2458,7 +2458,7 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .pl-tag { display: inline-block; font-size: 12px; font-weight: 600; line-height: 1.3; border-radius: 999px; padding: 2px 8px; background: var(--pls); color: var(--plt); white-space: nowrap; }
 .lt-pic .pl-tag { position: absolute; z-index: 1; right: 8px; top: 8px; pointer-events: none; box-shadow: 0 0 0 1px var(--surface); }
 .lt-pic:has(> .pl-tag) .lt-kind { max-width: calc(100% - 100px); }
-.pv-views { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 12px 0 0; }
+.pv-views { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 12px 0 0; }
 .pv-views .lt-chip { justify-content: center; padding: 6px 4px; border-radius: 0; margin-left: -1px; }
 .pv-views .lt-chip:first-child { border-radius: 999px 0 0 999px; margin-left: 0; }
 .pv-views .lt-chip:last-child { border-radius: 0 999px 999px 0; }
@@ -2575,8 +2575,8 @@ button.ps-row:hover { border-color: var(--accent); }
 :root[data-theme="dark"] .pm-map .leaflet-control-attribution { background: rgba(24, 23, 22, .88); color: #F2EEE9; }
 :root[data-theme="dark"] .pm-map .leaflet-control-attribution a { color: #F2EEE9; }
 :root[data-theme="dark"] .pm-hit:focus-visible .pm-dot { outline-color: #F2EEE9; }
-@media (min-width: 700px) { .pv-views { max-width: 460px; } .pm-card { right: auto; width: 380px; } .ps { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; } .lo-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (min-width: 900px) { body.pnav-on #ldPv { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; } body.pnav-on #ldPv .pv-views { flex: 0 0 460px; } body.pnav-on #ldPv .pv-key { margin-top: 12px; }
+@media (min-width: 700px) { .pv-views { max-width: 460px; } .pv-views:has([data-v="timeline"]) { max-width: 520px; } .pm-card { right: auto; width: 380px; } .ps { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; } .lo-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 900px) { body.pnav-on #ldPv { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; } body.pnav-on #ldPv .pv-views { flex: 0 0 460px; } body.pnav-on #ldPv .pv-views:has([data-v="timeline"]) { flex-basis: 520px; } body.pnav-on #ldPv .pv-key { margin-top: 12px; }
   body.pnav-on main:has(> #pnPage) { max-width: 1180px; } body:has(main > #pnPage) .p-up-row { max-width: 1180px; }
   body.pnav-on #pnPage { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 0 28px; align-items: start; } body.pnav-on #pnTop { grid-column: 1 / -1; } body.pnav-on #pnPage .pm-map { height: min(62vh, 620px); } body.pnav-on #pnList { margin-top: 52px; } }
 /* Wide layout, step 1 (Tim, 20 December 2026): the frame, Leads and Home. Only Tim's portal pages (body.pnav-on, the portal menu showing),
@@ -2782,6 +2782,105 @@ body.tl-showing main { max-width: 760px; padding-top: 28px; padding-bottom: 48px
 .tlg-tip { margin-top: 6px; font-size: 13px; font-weight: 600; }
 .tlg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tl-pv { margin: 10px 0 4px; }
+/* 084: touch points on the chart. To do is a solid diamond, a step an open one, what is done a dot; overdue is red */
+.tlg-mark { position: absolute; top: 50%; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; transform: rotate(45deg); background: var(--ink); box-shadow: 0 0 0 1.5px var(--surface); border-radius: 2px; pointer-events: none; }
+.tlg-mark.step { background: var(--surface); border: 2px solid var(--ink); }
+.tlg-mark.made { width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--ok); border: 0; }
+.tlg-mark.late { background: #C62828; border-color: #C62828; z-index: 2; }
+:root[data-theme="dark"] .tlg-mark.late { background: #FF7A6E; border-color: #FF7A6E; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tlg-mark.late { background: #FF7A6E; border-color: #FF7A6E; } }
+.ht-key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 0; }
+.ht-key span { display: inline-flex; align-items: center; gap: 7px; }
+.ht-key i { position: static; flex: none; margin: 0; }
+.ht-key .tlg-mark.made { margin: 0; }
+.ht-key .ht-b { width: 22px; height: 10px; --pl: var(--muted); }
+.ht-key .ht-now { width: 0; height: 14px; border-left: 2px dotted var(--ink); }
+/* a home's touch points and what it is tied in with, under its chart */
+.ht-two > section > h2, .ht-side h2 { margin-top: 0; }
+.ht-side .toolbar + h2, .ht-side ul + h2, .ht-side p + h2, .ht-side details + h2 { margin-top: 18px; }
+#tlPage #tlGantt, #tlPage #htHome { scroll-margin-top: 118px; }
+.ht-tp li { flex-wrap: nowrap; justify-content: flex-start; align-items: baseline; gap: 12px; }
+.ht-tp .ht-day { flex: 0 0 88px; font-size: 14.5px; color: var(--muted); }
+.ht-tp .ht-day.late { color: var(--accent); font-weight: 600; }
+.ht-tp .what, .ht-ties .what { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.ht-tp .what .small, .ht-ties .what .small, .ht-fold .what .small { display: block; }
+.ht-ties li { flex-wrap: nowrap; justify-content: flex-start; align-items: baseline; gap: 10px; }
+.ht-ties .pl-dot { position: relative; top: 1px; }
+.pl-dot.ht-none { background: transparent; box-shadow: inset 0 0 0 2px var(--muted); }
+.ht-why { color: var(--ink); }
+.ht-fold { margin: 4px 0; }
+.ht-fold > summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; gap: 8px; color: var(--accent); font-weight: 500; font-size: 15.5px; }
+.ht-off { margin: 0 0 8px; }
+.ht-opts { margin: 6px 0; }
+.ht-opt { display: flex; align-items: center; gap: 10px; min-height: 44px; border-bottom: 1px solid var(--line); }
+.ht-opt input { flex: none; width: 20px; height: 20px; accent-color: var(--accent); }
+.ht-opt .small { margin-left: auto; flex: none; }
+/* every home at once: the names stay put and the chart moves sideways inside its own box, never the page */
+.ht-all { --nm: 148px; --gt: 0px; margin: 10px 0 0; }
+.ht-main { min-width: 0; }
+.ht-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 6px; }
+.ht-zoom { display: inline-flex; }
+.ht-zoom .lt-chip { border-radius: 0; margin-left: -1px; }
+.ht-zoom .lt-chip:first-child { border-radius: 999px 0 0 999px; margin-left: 0; }
+.ht-zoom .lt-chip:last-child { border-radius: 0 999px 999px 0; }
+.ht-in { position: relative; width: calc(var(--nm) + var(--gt) + var(--w)); }
+.ht-axis { position: sticky; top: calc(var(--hd) + env(safe-area-inset-top, 0px)); z-index: 3; overflow: hidden; background: var(--bg); border: 1px solid transparent; border-bottom: 0; }
+.ht-axis .ht-in { display: flex; height: 24px; }
+.ht-ticks { position: relative; flex: 1 1 auto; }
+.ht-ticks b { position: absolute; top: 3px; font-weight: 400; font-size: 12px; color: var(--muted); padding-left: 3px; white-space: nowrap; }
+.ht-box { overflow-x: auto; overflow-y: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; isolation: isolate; }
+.ht-box:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ht-lines { position: absolute; top: 0; bottom: 0; right: 0; left: calc(var(--nm) + var(--gt)); pointer-events: none; }
+.ht-lines i { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid var(--line); }
+.ht-lines i.big { border-left-color: var(--muted); }
+.ht-lines i.now { border-left: 2px dotted var(--ink); }
+.ht-rows { list-style: none; margin: 0; padding: 0; }
+.ht-row { display: flex; height: 52px; border-top: 1px solid var(--line); cursor: pointer; }
+.ht-row:first-child { border-top: 0; }
+.ht-nm { position: sticky; left: 0; z-index: 2; flex: 0 0 calc(var(--nm) + var(--gt)); width: calc(var(--nm) + var(--gt)); padding-left: var(--gt); }
+.ht-row .ht-nm { background: var(--surface); box-shadow: 1px 0 0 var(--line); margin-top: -1px; border-top: 1px solid var(--line); }
+.ht-row:first-child .ht-nm { border-top-color: transparent; }
+.ht-axis .ht-nm { background: var(--bg); }
+.ht-a { display: flex; flex-direction: column; justify-content: center; height: 100%; padding: 0 8px; color: inherit; text-decoration: none; line-height: 1.25; }
+.ht-a strong { font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ht-a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
+.ht-go { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.ht-go .pl-dot { width: 9px; height: 9px; }
+.ht-tr { position: relative; flex: 0 0 var(--w); }
+.ht-nil { position: absolute; left: 8px; top: 14px; }
+.ht-b { position: absolute; top: 18px; height: 15px; border-radius: 4px; background: var(--pl); box-shadow: inset 0 0 0 1px var(--surface); }
+.ht-key .ht-b { box-shadow: none; }
+.ht-b.past { opacity: .45; }
+.ht-b.est { opacity: .55; background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.4) 0 4px, transparent 4px 8px); }
+.ht-b.now { box-shadow: 0 0 0 1.5px var(--ink); z-index: 1; }
+.ht-b.gh { background: transparent; border: 1.5px dashed var(--muted); box-shadow: none; }
+.ht-b.est.now { opacity: .75; }
+.ht-b.op { background: linear-gradient(to right, var(--pl), transparent); opacity: .5; }
+.ht-n { position: absolute; top: 21px; width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; background: var(--pl); }
+.ht-n.gh { background: transparent; border: 1.5px dashed var(--muted); }
+.ht-tg { position: absolute; top: 8px; bottom: 8px; border-left: 2.5px solid #C62828; }
+:root[data-theme="dark"] .ht-tg { border-left-color: #FF7A6E; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ht-tg { border-left-color: #FF7A6E; } }
+.ht-tr .tlg-mark { z-index: 1; }
+/* homes tied together: a thin line down the side, with a dot at each of them */
+.ht-l { position: absolute; top: -1px; bottom: 0; width: 2px; background: var(--accent); }
+.ht-l.a { top: 26px; }
+.ht-l.z { bottom: 25px; }
+.ht-l.me::after { content: ""; position: absolute; left: -2px; top: 24px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.ht-l.a::after { top: -3px !important; }
+.ht-side { display: none; }
+.lt-time { position: relative; z-index: 2; display: inline-block; margin-top: 2px; padding: 8px 10px 6px 0; font-size: 14.5px; }
+.pn-time { display: inline-block; font-size: 14.5px; padding: 4px 0; }
+@media (min-width: 900px) {
+  body.pnav-on #tlPage .ht-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; align-items: start; }
+  body.pnav-on .ht-all { --nm: 190px; display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); column-gap: 28px; align-items: start; }
+  body.pnav-on .ht-side { display: block; min-width: 0; margin-top: 46px; }
+  body.pnav-on .ht-side > .card { margin: 0; }
+  body.pnav-on .ht-row:hover .ht-nm, body.pnav-on .ht-row.on .ht-nm { background: var(--accent-soft); }
+  body.pnav-on .ht-row.on { background: var(--accent-soft); }
+  .ht-a[aria-current] strong { color: var(--accent); }
+  @media (min-height: 700px) { body.pnav-on .ht-side { position: sticky; top: calc(var(--hd) + 14px); max-height: calc(100vh - var(--hd) - 28px); overflow-y: auto; } }
+}
 /* the sheets (stage, calendar, templates, plan, what next): from the bottom on a phone, in the middle on a wide screen */
 .tl-sheet { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; justify-content: center; overscroll-behavior: contain; }
 .tl-sheet-in { background: var(--surface); color: var(--ink); width: 100%; max-width: 640px; max-height: 92vh; overflow-y: auto; overflow-x: hidden; border-radius: 16px 16px 0 0; padding: 14px 16px calc(24px + env(safe-area-inset-bottom, 0px)); -webkit-overflow-scrolling: touch; }
@@ -11572,6 +11671,12 @@ window.JOURNEY_MEDIA_HINTS = {
 //                               hold, then drag; a tap opens the stage (o.onTap); o.onChange(changed) after a drag; o.follow() says
 //                               whether later bars move with it. Bars are buttons: Enter opens the stage, so keyboard users change dates
 //                               in the stage sheet's date fields.
+//                               m.marks (084, Tim's own page only): touch points on the lines, [{ day, kind 'task'|'step'|'made', stage?, late? }].
+//   TLC.markStage(m, k)         whose line a touch point sits on: a step's own stage; else the stage dated over that day, else the one the home is at.
+//   TLC.goLive(rows, stage, today)   likely go-live, the start of Campaign: { day, conf, words } ("about 3 Feb", "3 Feb", "since 3 Feb",
+//                               "was about 3 Feb"), or { day: null, words: 'no date yet' }. say: a whole phrase, "Go-live about 3 Feb".
+//   TLC.line(m, r)              one home on one row (084, every home at once): the parts of gantt's own bars that fall inside r.
+//   TLC.ticks(r, by)            the marks along the top of that chart: by 'week', 'month' or 'year'.
 //   TLC.month(iso)              a month as weeks of days (Monday first) for the stage calendar (screen 8).
 //   TLC.ics(o)                  an .ics calendar file of the seller-visible dated steps (Add to my calendar).
 (function (root) {
@@ -11688,6 +11793,8 @@ window.JOURNEY_MEDIA_HINTS = {
   const ghostsFrom = m => [m.today].concat((m.stages || []).filter(s => s.starts_on || s.ends_on).map(s => s.ends_on || s.starts_on)).filter(ok).sort().slice(-1)[0];
   function range(m) {
     const ds = [m.today]; (m.stages || []).forEach(s => { if (s.starts_on) ds.push(s.starts_on); if (s.ends_on) ds.push(s.ends_on); }); if (m.target_date) ds.push(m.target_date);
+    // touch points still to come make room for themselves, up to a year on; what is past or further off is in the list under the chart
+    (m.marks || []).forEach(k => { if (k.day > m.today && diff(m.today, k.day) <= 366) ds.push(k.day); });
     const v = ds.filter(ok).sort(); let a = v[0], b = v[v.length - 1];
     const ghosts = (m.stages || []).filter(s => +s.stage >= 3 && +s.stage > +m.current && !s.starts_on && !s.ends_on && +s.stage !== 9);
     if (ghosts.length) { const need = ghosts.reduce((t, s) => t + (+s.stage === 6 ? 4 : len(m, +s.stage)), 0); if (diff(a, b) < need + 21) b = add(b, need + 21 - diff(a, b));
@@ -11695,6 +11802,17 @@ window.JOURNEY_MEDIA_HINTS = {
     if (diff(a, b) < 56) b = add(a, 56);
     a = a.slice(0, 8) + '01'; const e = D(b); b = iso(Date.UTC(e.getUTCFullYear(), e.getUTCMonth() + 1, 1, 12));
     return { from: a, to: b, days: diff(a, b) };
+  }
+  // a touch point: on its own stage's line; else on the latest stage that is dated over that day, else on the stage the home is at
+  function markStage(m, k) {
+    if (k.stage) return +k.stage;
+    const on = (m.stages || []).filter(s => +s.stage !== 6 && s.starts_on && s.starts_on <= k.day && ((s.ends_on || (+s.stage === +m.current ? k.day : s.starts_on)) >= k.day)).map(s => +s.stage);
+    return on.length ? Math.max(...on) : +m.current;
+  }
+  function goLive(rows, stage, today) {
+    const s = (rows || []).find(x => +x.stage === 5), day = s && s.starts_on; if (!ok(day)) return { day: null, conf: false, words: 'no date yet', say: 'No go-live date yet' };
+    const conf = !!s.start_confirmed, far = Math.abs(diff(today, day)) > 300, d = short(day) + (far ? ' ' + day.slice(0, 4) : '');
+    const since = +stage >= 5 && day <= today, words = since ? 'since ' + d : (day < today ? 'was ' : '') + (conf ? '' : 'about ') + d; return { day, conf, words, say: (since ? 'On the market ' : 'Go-live ') + words };
   }
   const pct = (r, d) => Math.max(0, Math.min(100, diff(r.from, d) / r.days * 100));
   function bars(m, r) {
@@ -11719,6 +11837,20 @@ window.JOURNEY_MEDIA_HINTS = {
     });
     return out;
   }
+  // the same bars on one row, for a chart whose days are r's: what falls outside is left out or cut at the edge
+  function line(m, r) {
+    const bs = bars(m, r), gh = bs.find(b => b.kind === 'ghost');   // nurturing with no end stops where the ghosts begin
+    return bs.filter(b => b.left != null).map(b => {
+      if (b.kind === 'open' && gh) b.width = Math.max(1.2, gh.left - b.left);
+      if (b.kind === 'bar') { const a = b.a || b.b, z = b.b || (b.now && m.today > a ? m.today : a); if (z < r.from || a >= r.to) return null; }
+      if (b.left >= 100) return null; return b.width == null ? b : Object.assign(b, { width: Math.min(b.width, 100 - b.left) });
+    }).filter(Boolean);
+  }
+  // week: every Monday; month: every month; year: every month too, named when there is room. big: a new month (weeks) or a new year
+  function ticks(r, by) {
+    if (by !== 'week') return axis(r).map(a => { const d = iso(parse(r.from) + a.left / 100 * r.days * 864e5), jan = d.slice(5, 7) === '01'; return { left: a.left, day: d, label: a.label + (jan ? ' ' + d.slice(0, 4) : ''), big: jan }; });
+    const out = []; let d = add(r.from, (8 - D(r.from).getUTCDay()) % 7); while (d < r.to) { out.push({ left: pct(r, d), day: d, label: short(d), big: +d.slice(8, 10) <= 7 }); d = add(d, 7); } return out;
+  }
   function axis(r) { const out = []; let d = r.from; while (d < r.to) { out.push({ left: pct(r, d), label: MON[D(d).getUTCMonth()] }); const x = D(d); d = iso(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + 1, 1, 12)); } return out; }
   const gantt = {
     html(m) {
@@ -11726,6 +11858,8 @@ window.JOURNEY_MEDIA_HINTS = {
       const today = `<i class="tlg-today" style="left:${pct(r, m.today).toFixed(2)}%" aria-hidden="true"></i>`;
       const tgt = m.target_date ? `<i class="tlg-target" style="left:${pct(r, add(m.target_date, 1)).toFixed(2)}%" aria-hidden="true"></i>` : '';
       const lab = n => (m.labels && m.labels[n]) || name(n);
+      // touch points, when the page gives any: small diamonds on their lines. The list under the chart says what each is, so they are not read out
+      const marks = {}; (m.marks || []).forEach(k => { if (!ok(k.day) || k.day < r.from || k.day >= r.to) return; const n = markStage(m, k); (marks[n] = marks[n] || []).push(`<i class="tlg-mark ${k.kind}${k.late ? ' late' : ''}" style="left:${pct(r, k.day).toFixed(2)}%" aria-hidden="true"></i>`); });
       const rows = bs.map(b => {
         const title = b.kind === 'bar' ? `${lab(b.n)}: ${[b.a && fmt(b.a), b.b && fmt(b.b)].filter(Boolean).join(' to ')}` : b.kind === 'dot' ? `${lab(b.n)}: no date, offers can't be promised` : b.kind === 'ghost' ? `${lab(b.n)}: no date yet` : b.kind === 'open' ? `${lab(b.n)}: nurturing, no date yet` : lab(b.n);
         let inner = '';
@@ -11735,7 +11869,7 @@ window.JOURNEY_MEDIA_HINTS = {
         else if (b.kind === 'open') inner = `<button type="button" class="tlg-open" data-tlg="${b.n}" style="left:${b.left.toFixed(2)}%;width:${b.width.toFixed(2)}%" aria-label="${esc(title)}"></button>`;
         else if (b.kind === 'done') inner = `<button type="button" class="tlg-done" data-tlg="${b.n}" aria-label="${esc(lab(b.n) + ': done, no dates')}"></button>`;
         if (m.only && !m.only.includes(b.n)) return '';
-        return `<div class="tlg-row" data-tlg-row="${b.n}"><span class="tlg-lab">${esc(lab(b.n))}${b.kind === 'bar' && b.n === 5 && b.b ? ` <small>${esc(short(b.b))}</small>` : ''}${b.kind === 'bar' && b.n === 8 && b.b ? ` <small>${esc(short(b.b))}</small>` : ''}</span><span class="tlg-track">${inner}${today}${tgt}</span></div>`;
+        return `<div class="tlg-row" data-tlg-row="${b.n}"><span class="tlg-lab">${esc(lab(b.n))}${b.kind === 'bar' && b.n === 5 && b.b ? ` <small>${esc(short(b.b))}</small>` : ''}${b.kind === 'bar' && b.n === 8 && b.b ? ` <small>${esc(short(b.b))}</small>` : ''}</span><span class="tlg-track">${inner}${today}${tgt}${marks[b.n] ? marks[b.n].join('') : ''}</span></div>`;
       }).join('');
       // m.quiet (the seller's Gantt): when every stage shown from Appraise on is a grey ghost, no month axis, so no timing is hinted
       const quiet = m.quiet && bs.filter(b => b.n >= 3 && b.n <= 8 && (!m.only || m.only.includes(b.n))).every(b => b.kind === 'ghost' || (b.kind === 'dot' && b.ghost) || b.kind === 'none');
@@ -11807,7 +11941,7 @@ window.JOURNEY_MEDIA_HINTS = {
   }
 
   root.TLC = { STAGES, SELLER_NAMES, METHODS, name, row, method, ok, parse, iso, add, diff, fmt, short, around, span, monthYear, dayOf, timeOf,
-    ghost, timWhen, sellerWhen, planBack, drag, over, range, bars, gantt, month, ics, esc };
+    ghost, timWhen, sellerWhen, planBack, drag, over, range, bars, line, ticks, markStage, goLive, gantt, month, ics, esc };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
@@ -11824,7 +11958,7 @@ window.JOURNEY_MEDIA_HINTS = {
   const HOWS = [['enquired', 'Enquired'], ['open_home', 'Open home'], ['viewing', 'Private viewing']];
   const ADDED = [['', 'Any time'], ['week', 'This week'], ['month', 'This month'], ['3m', 'Last 3 months'], ['pick', 'Pick dates']];
   const TODO = [['owner', 'Owner'], ['address', 'Address'], ['photo', 'Photo']];
-  const LEAD_BY = [['due', 'Next step due'], ['tasks', 'Most tasks outstanding'], ['touch', 'Longest since last in touch'], ['new', 'Date added, newest'], ['old', 'Date added, oldest'], ['suburb', 'Suburb'], ['closed', 'Date closed']];
+  const LEAD_BY = [['due', 'Next step due'], ['tasks', 'Most tasks outstanding'], ['touch', 'Longest since last in touch'], ['new', 'Date added, newest'], ['old', 'Date added, oldest'], ['suburb', 'Suburb'], ['golive', 'Likely go-live'], ['closed', 'Date closed']];   // golive needs 084
   const PEOPLE_BY = [['name', 'Name'], ['new', 'Date added, newest'], ['old', 'Date added, oldest'], ['suburb', 'Suburb'], ['interest', 'Latest interest']];
   const word = (list, k) => (list.find(x => x[0] === k) || ['', ''])[1];
 
@@ -11832,7 +11966,7 @@ window.JOURNEY_MEDIA_HINTS = {
   const leadNone = () => ({ view: 'tiles', src: '', tab: 'all', show: 'open', start: '', signs: [], todo: [], added: '', from: '', to: '', tags: [], home: '', suburb: '', by: 'due', off: [] });
   const peopleNone = () => ({ who: 'all', how: '', added: '', from: '', to: '', tags: [], home: '', suburb: '', by: 'name' });
   // a stored choice read back: only what is known, so an older or damaged one never breaks the page
-  const KNOWN = { view: ['tiles', 'list', 'map', 'suburbs'], off: ['lead', 'appr', 'list'], src: SOURCES, how: SOURCES, tab: ['all', 'seller', 'buyer', 'report'], show: ['open', 'closed', 'all'], start: STARTS, signs: SIGNS, todo: TODO, added: ADDED, who: ['all', 'lead', 'contact', 'client'] };
+  const KNOWN = { view: ['tiles', 'list', 'map', 'suburbs', 'timeline'], off: ['lead', 'appr', 'list'], src: SOURCES, how: SOURCES, tab: ['all', 'seller', 'buyer', 'report'], show: ['open', 'closed', 'all'], start: STARTS, signs: SIGNS, todo: TODO, added: ADDED, who: ['all', 'lead', 'contact', 'client'] };
   const keyIn = (list, v) => list.some(x => (Array.isArray(x) ? x[0] : x) === v);
   const readBack = (none, raw) => { const out = none(), n0 = none(); let j = null; try { j = JSON.parse(raw || 'null'); } catch (_) { }
     if (j && typeof j === 'object') Object.keys(out).forEach(k => { const v = j[k]; if (Array.isArray(out[k])) { if (Array.isArray(v)) out[k] = v.filter(x => typeof x === 'string').slice(0, 40); } else if (typeof v === 'string') out[k] = v.slice(0, 120);
@@ -11886,7 +12020,9 @@ window.JOURNEY_MEDIA_HINTS = {
     return { due, tasks: (a, b) => (b.tasks_open || 0) - (a.tasks_open || 0) || (b.tasks_overdue || 0) - (a.tasks_overdue || 0) || due(a, b),
       // never in touch counts from the day it was added
       touch: (a, b) => cmp(a.last_touch || a.created_at || '', b.last_touch || b.created_at || '') || due(a, b),
-      new: newest, old: (a, b) => -newest(a, b), suburb: (a, b) => cmp(sub(a), sub(b)) || due(a, b), closed: (a, b) => cmp(b.closed_at || b.became_file_at || '', a.closed_at || a.became_file_at || '') || due(a, b) }[by] || due; }
+      new: newest, old: (a, b) => -newest(a, b), suburb: (a, b) => cmp(sub(a), sub(b)) || due(a, b),
+      // the start of Campaign (l.golive, TLC.goLive), soonest first; a home with no date, and a buyer, last
+      golive: (a, b) => cmp((a.golive || {}).day || '~', (b.golive || {}).day || '~') || due(a, b), closed: (a, b) => cmp(b.closed_at || b.became_file_at || '', a.closed_at || a.became_file_at || '') || due(a, b) }[by] || due; }
 
   // one tile per person (Tim, 8 December 2026), under the person to connect with first; a goal with nobody on it is its own. all: every
   // goal the page has; keep: the ones that stay. A tile shows the first that stays, and counts the person's others in the same state
@@ -12157,7 +12293,8 @@ window.JOURNEY_MEDIA_HINTS = {
     const safeName = g => [g.street, g.suburb].filter(Boolean).join(', ') || 'Street not certain';
 
     // ── the row of views, the colour key ──
-    const viewsHTML = st => `<div class="pv-views" role="group" aria-label="How they show">${[['tiles', 'Tiles'], ['list', 'List'], ['map', 'Map'], ['suburbs', 'Suburbs']].map(([k, t]) => H.tfChip(st, 'view', k, t)).join('')}</div>
+    // time (084): Timeline is one of them, except while Buyer-safe is on over the Map or Suburbs, which doesn't cover it
+    const viewsHTML = (st, time) => `<div class="pv-views" role="group" aria-label="How they show">${[['tiles', 'Tiles'], ['list', 'List'], ['map', 'Map'], ['suburbs', 'Suburbs']].concat(time && !(SAFE && ['map', 'suburbs'].includes(st.view)) ? [['timeline', 'Timeline']] : []).map(([k, t]) => H.tfChip(st, 'view', k, t)).join('')}</div>
       <div class="pv-key" role="group" aria-label="Tap a kind to hide it, and again to show it">${P.KINDS.map(([k, t]) => H.tfChip(st, 'off', k, dot(k) + t)).join('')}</div>`;
 
     // takes parts of a page out of the page, and puts them back where they were
@@ -12221,7 +12358,7 @@ window.JOURNEY_MEDIA_HINTS = {
         c.innerHTML = `${x}${s.gs.length > 1 ? `<p class="small pm-many">${s.gs.length} homes here</p>` : ''}${s.gs.map(g => { const l = g.l, memo = (g.ls.find(z => z.memo) || {}).memo || '', pid = (g.ls.find(z => okId(z.property_id)) || {}).property_id;
           return `<div class="pm-one">${tag(g.pk)}<h3 translate="no">${esc(H.tileAddr(g.addr) || 'Address not known yet')}</h3><p class="small">${esc(timing(g) || 'No timing noted yet')}</p>
             <div class="pm-private"><strong translate="no">${esc(whose({ people: g.ls.flatMap(z => z.people || (z.contact_id ? [z] : [])).filter((p, i, a) => a.findIndex(z => z.contact_id === p.contact_id) === i) }))}</strong>${memo ? `<span translate="no">${esc(memo)}</span>` : ''}</div>
-            <div class="pm-acts">${plink(l.home ? 'properties/' + l.home : 'leads/' + l.id, 'Open', 'btn primary')}${pid && !(o.near && o.near.home().pid === pid) ? `<button type="button" class="btn ghost" data-pmnear="${esc(pid)}">What's nearby</button>` : ''}${itsLead(l, 'btn ghost')}${g.ls.slice(1).filter(z => !z.home && z.id !== l.lead && okId(z.id)).map(z => plink('leads/' + z.id, 'The lead here too', 'btn ghost')).join('')}<button type="button" class="btn link" data-pmmove="${o.all().indexOf(g)}">Move the dot</button></div></div>`; }).join('')}`; }
+            <div class="pm-acts">${plink(l.home ? 'properties/' + l.home : 'leads/' + l.id, 'Open', 'btn primary')}${pid && !(o.near && o.near.home().pid === pid) ? `<button type="button" class="btn ghost" data-pmnear="${esc(pid)}">What's nearby</button>` : ''}${pid ? H.itsTime(pid, 'btn ghost') : ''}${itsLead(l, 'btn ghost')}${g.ls.slice(1).filter(z => !z.home && z.id !== l.lead && okId(z.id)).map(z => plink('leads/' + z.id, 'The lead here too', 'btn ghost')).join('')}<button type="button" class="btn link" data-pmmove="${o.all().indexOf(g)}">Move the dot</button></div></div>`; }).join('')}`; }
       function tap(i) { if (pin) return; const s = spots[i]; if (!s) return; open = open === s.k ? null : s.k; draw(); card(); if (open) { const b = q('[data-pmclose]'); if (b) b.focus({ preventScroll: true }); if (map) { const y = map.latLngToContainerPoint(ll(s.at)).y, h = q('[data-pmcard]').offsetHeight + 44, max = mapEl.clientHeight - h; if (y > max && max > 30) map.panBy([0, y - max + 20], { animate: false }); } q('[data-pmcard]').scrollIntoView({ block: 'nearest' }); } }
 
       // ── homes with no place on the map yet ──
@@ -12316,7 +12453,7 @@ window.JOURNEY_MEDIA_HINTS = {
       H.main().innerHTML = '<div class="view-pad pn" id="pnPage"><div id="pnTop"></div><div class="pm near" id="pnMap"></div><div id="pnList"></div></div>';
       const after = () => { const l = inside(), km = far / 1000;
         $('#pnTop').innerHTML = `${SAFE ? '' : '<span class="agent-flag af-plain">Only you see this</span>'}<h1>Near <span${SAFE ? '' : ' translate="no"'}>${esc(SAFE ? safeName(here) === 'Street not certain' ? 'this home' : safeName(here) : H.tileAddr(X.near.address) || 'this home')}</span></h1><p class="small">Within about ${km} km · ${n_(l.length, 'other home')}</p>`;
-        $('#pnList').innerHTML = `${l.length ? `<ul class="needs pn-rows">${l.map(({ g, m }) => `<li>${dot(g.pk)}<div class="what">${SAFE ? `<strong>${esc(safeName(g))}</strong><span class="small">${kindWord(g.pk)} · ${esc(g.when || 'timing not certain yet')}</span>` : `${plink(g.l.home ? 'properties/' + g.l.home : 'leads/' + g.l.id, `<strong translate="no">${esc(H.tileAddr(g.addr))}</strong>`)}<span class="small">${kindWord(g.pk)} · <span translate="no">${esc(whose({ people: g.l.people || [] }))}</span>${g.typed || g.when ? ' · ' + esc(g.typed || g.when) : ''}</span>`}</div><span class="small pn-m">${SAFE ? P.roughMetres(m) : P.saidMetres(m)}</span></li>`).join('')}</ul>` : `<div class="card note tight"><p class="small" style="margin:0">${here.pt ? `Nothing else of yours within about ${km} km.` : SAFE ? 'This home is not on the map yet.' : 'This home is not on the map yet. Place it under the map, then what is around it shows here.'}</p></div>`}
+        $('#pnList').innerHTML = `${l.length ? `<ul class="needs pn-rows">${l.map(({ g, m }) => `<li>${dot(g.pk)}<div class="what">${SAFE ? `<strong>${esc(safeName(g))}</strong><span class="small">${kindWord(g.pk)} · ${esc(g.when || 'timing not certain yet')}</span>` : `${plink(g.l.home ? 'properties/' + g.l.home : 'leads/' + g.l.id, `<strong translate="no">${esc(H.tileAddr(g.addr))}</strong>`)}<span class="small">${kindWord(g.pk)} · <span translate="no">${esc(whose({ people: g.l.people || [] }))}</span>${g.typed || g.when ? ' · ' + esc(g.typed || g.when) : ''}</span>${H.itsTime((g.ls.find(z => okId(z.property_id)) || {}).property_id, 'pn-time')}`}</div><span class="small pn-m">${SAFE ? P.roughMetres(m) : P.saidMetres(m)}</span></li>`).join('')}</ul>` : `<div class="card note tight"><p class="small" style="margin:0">${here.pt ? `Nothing else of yours within about ${km} km.` : SAFE ? 'This home is not on the map yet.' : 'This home is not on the map yet. Place it under the map, then what is around it shows here.'}</p></div>`}
           <div class="toolbar"><button type="button" class="btn ghost" id="pnFar">${far === 1000 ? 'Widen to 2 km' : 'Back to 1 km'}</button></div>`;
         $('#pnFar').onclick = () => { far = far === 1000 ? 2000 : 1000; M.redraw(true); }; };
       const M = mount($('#pnMap'), { X, all: () => [here].concat(others), dots: () => inside().map(x => x.g), line: () => '', after, near: { home: () => here, far: () => far, bar: () => '<span></span>' } });
@@ -12413,6 +12550,149 @@ window.JOURNEY_MEDIA_HINTS = {
       return n ? [{ what: `LockedOn: ${n > 200 ? 'over 200' : n} to check`, where: 'LockedOn', sub: 'LockedOn said something the portal can\'t match for certain.', hot: false, go: () => H.portalNav('leads/lockedon') }] : []; } catch (_) { return []; } }
 
     return { quiet, load, join, groups, whose, itsLead, tag, dot, viewsHTML, veil, safeOn, suburbs, mount, stop, nearBtn, viewNear, viewLockedOn, needs };
+  };
+})();
+
+</script>
+<script>
+// Pipeline views, part B (084; onboarding/PIPELINE-PLAN.md): a home's touch points and what it is tied in with, on its own timeline page, and
+// every home's timeline at once on Leads. All paths lead to the one home: a row here opens that home's timeline page, and nothing here keeps or
+// changes a date. The stages are drawn with the shared timeline engine (timeline-core.js, TLC). app.js hands in what it already has (H).
+//
+// Only Tim sees any of it. Buyer-safe does not cover this view, so the choice of it goes while Buyer-safe is on (pipeline-ui.js, viewsHTML).
+(function () {
+  window.PIPETIME = function (H) {
+    const { $, $$, esc, sb, okId, plink, atBtn, toast } = H, C = window.TLC, P = window.PIPE, TL = window.TILES;
+    const no = v => `<span translate="no">${esc(v)}</span>`, dot = k => k ? `<span class="pl-dot pl-${k}" aria-hidden="true"></span>` : '<span class="pl-dot ht-none" aria-hidden="true"></span>';
+    const link = (pid, text, cls) => okId(pid) ? plink(`properties/${pid}/timeline/chart`, text || 'Its timeline', cls || 'btn ghost lt-file') : '';
+    const wide = () => document.body.classList.contains('pnav-on') && matchMedia('(min-width: 900px)').matches;
+
+    // ── what was read. null: a database without 084, or no answer. Everything here is then left out and the pages are as they were ──
+    async function load() { try { const { data, error } = await sb.rpc('agent_home_timelines'); if (error || !data || !Array.isArray(data.homes)) return null; data.by = new Map(data.homes.map(h => [h.property_id, h])); return data; } catch (_) { return null; } }
+    async function home(pid) { try { const { data, error } = await sb.rpc('agent_home_ties', { p_property: pid }); return error || !data || !Array.isArray(data.ties) ? null : data; } catch (_) { return null; } }
+    // Likely go-live for each lead and file: the start of Campaign. Only an open one has it
+    const goLives = (all, D) => all.forEach(l => { const h = l.pk && TL.isOpen(l) ? D.by.get(l.property_id) : null; l.golive = l.pk ? C.goLive(h && h.stages, h && h.stage, D.today) : null; });
+
+    // ── touch points: open tasks by their due day, the timeline's own steps, and the calls and visits made ──
+    const CH = { call: 'Call', meeting: 'Met', door_knock: 'Knocked on the door', open_home: 'Open home' };
+    function touches(T, h) { const td = T.today;
+      return (h.tasks || []).map(k => ({ day: k.day || null, kind: 'task', late: !!k.day && k.day < td, title: k.title, to: okId(k.lead_id) ? 'leads/' + k.lead_id : okId(k.contact_id) ? 'people/' + k.contact_id : '' }))
+        .concat((T.steps || []).filter(x => x.on_date).map(x => ({ day: x.on_date, kind: x.done_at ? 'made' : 'step', stage: +x.stage, late: !x.done_at && x.on_date < td, title: x.title, at: x.at_time || '', step: true })))
+        .concat((h.made || []).map(m => ({ day: m.day, kind: 'made', title: CH[m.channel] || 'In touch', who: m.who || '', summary: m.summary || '' }))); }
+    const marks = (T, h) => T && h && !T.timeline.closed_at ? touches(T, h).filter(k => k.day) : [];
+    const keyHTML = '<p class="small ht-key" aria-hidden="true"><span><i class="tlg-mark task"></i>To do</span><span><i class="tlg-mark late"></i>Overdue</span><span><i class="tlg-mark step"></i>Step</span><span><i class="tlg-mark made"></i>Done</span></p>';
+    const tpRow = k => `<li><span class="ht-day${k.late ? ' late' : ''}">${k.late ? 'Overdue<br>' : ''}${k.day ? esc(k.late || k.kind === 'made' ? C.short(k.day) : C.fmt(k.day)) : 'No day set'}</span><div class="what">${k.to ? plink(k.to, `<strong translate="no">${esc(k.title)}</strong>`) : `<strong translate="no">${esc(k.title)}</strong>`}<span class="small">${k.kind === 'task' ? 'To do' : k.step ? `${esc(C.name(k.stage))} step${k.at ? ', ' + esc(k.at) : ''}${k.kind === 'made' ? ', done' : ''}` : [k.who && no(k.who), k.summary && no(k.summary)].filter(Boolean).join(' · ')}</span></div></li>`;
+    const rows = l => `<ul class="needs ht-tp">${l.map(tpRow).join('')}</ul>`;
+    function touchesHTML(T, h, most) { const l = touches(T, h), late = l.filter(k => k.late), ahead = l.filter(k => !k.late && k.kind !== 'made'), done = l.filter(k => k.kind === 'made').sort((a, b) => a.day < b.day ? 1 : -1);
+      const by = (a, b) => (a.day || '9999') < (b.day || '9999') ? -1 : (a.day || '9999') > (b.day || '9999') ? 1 : 0, next = late.sort(by).concat(ahead.sort(by)), n = next.length <= most + 1 ? next.length : most;
+      return `<h2>Touch points</h2>${next.length ? rows(next.slice(0, n)) : '<p class="small">Nothing coming up. A task for this home or its people, or a step with a day, shows here.</p>'}
+        ${next.length > n ? `<details class="ht-fold"><summary>${next.length - n} more</summary>${rows(next.slice(n))}</details>` : ''}${done.length ? `<details class="ht-fold"><summary>Done <span class="small">${done.length}</span></summary>${rows(done)}</details>` : ''}`; }
+
+    // ── tied in with ── each with the reason, in words: who, and what the records say, or his own
+    const WANTS = { enquired: ['asked about it', 'asked about this home'], open_home: ['came to its open home', 'came to the open home here'], viewing: ['viewed it', 'viewed this home'] };
+    function whyHTML(w) { const who = w.who ? no(w.who) : 'Its owner', d = w.day ? `, ${esc(C.short(w.day))}` : '';
+      if (w.kind === 'hand') return `<span translate="no">${esc(w.word)}</span>`;
+      if (w.kind === 'wants') return `${who}${w.mine ? '' : ', who owns it,'} ${(WANTS[w.word] || WANTS.enquired)[w.mine ? 0 : 1]}${d}`;
+      if (w.kind === 'owns') return `${who} owns both`;
+      if (w.kind === 'told') return w.mine ? `${who} told you about it` : `${who}, who owns it, told you about this home`;
+      return `${who} and ${w.who2 ? no(w.who2) : 'its owner'} are linked: ${esc(String(w.word || 'connected').replace(/_/g, ' '))}`; }
+    const FILE = { live: 'On the market', under_offer: 'Under offer', sold: 'Sold', settled: 'Settled' };
+    const nameOf = o => H.tileAddr(o.address) || o.place || 'Address not known yet';
+    const whenOf = (o, td) => FILE[o.file_stage] || (o.pk ? C.goLive(o.go ? [{ stage: 5, starts_on: o.go, start_confirmed: o.go_confirmed }] : [], o.stage, td).say : 'Not a lead now');
+    function tiesHTML(h, td, edit, off) {
+      const tie = o => { const mine = o.why.find(w => w.tie); return `<li data-tie="${esc(mine ? mine.tie : '')}">${dot(o.pk)}<div class="what">${link(o.property_id, `<strong translate="no">${esc(nameOf(o))}</strong>`, 'ht-tl')}${o.why.map(w => `<span class="small ht-why">${whyHTML(w)}</span>`).join('')}<span class="small">${esc(whenOf(o, td))}</span></div>${edit && mine ? `<span class="needbtns"><button type="button" class="btn ghost" data-tieoff="${esc(mine.tie)}" aria-label="Remove the tie to ${esc(nameOf(o))}">Remove</button></span>` : ''}</li>`; };
+      const was = (h.ended || []).filter(e => e.id !== off), just = (h.ended || []).find(e => e.id === off), un = e => `<button type="button" class="btn link" data-tieundo="${esc(e.id)}" aria-label="Undo: tie in ${esc(nameOf(e))} again">Undo</button>`;
+      return `<h2>Tied in with</h2>${edit && just ? `<p class="small card note tight ht-off" role="status">${no(nameOf(just))} taken off. ${un(just)}</p>` : ''}
+        ${h.ties.length ? `<ul class="needs ht-ties">${h.ties.map(tie).join('')}</ul>` : '<p class="small">Nothing yet. Homes the same people own or want, and linked owners, show here by themselves.</p>'}
+        ${edit && was.length ? `<details class="ht-fold" id="htOff"><summary>Taken off <span class="small">${was.length}</span></summary><ul class="needs">${was.map(e => `<li><div class="what"><strong translate="no">${esc(nameOf(e))}</strong><span class="small" translate="no">${esc(e.words)}</span></div>${un(e)}</li>`).join('')}</ul></details>` : ''}
+        ${edit ? '<div class="toolbar"><button type="button" class="btn ghost" data-tieadd>Tie in another home</button></div>' : ''}`; }
+
+    // ── on the home's own page (under the chart). V: { pid, T, home }, the page's own state ──
+    const pageHTML = V => V.home && !V.T.timeline.closed_at ? `<div class="ht-two" id="htHome"><section class="card tight" id="htTp">${touchesHTML(V.T, V.home, 4)}</section><section class="card tight" id="htTies">${tiesHTML(V.home, V.T.today, true)}</section></div>` : '';
+    function pageWire(V) { const box = $('#htTies'); if (!box) return;
+      const paint = (off, foc) => { if (!box.isConnected) return; box.innerHTML = tiesHTML(V.home, V.T.today, true, off); const f = foc && $(foc, box); if (f) f.focus({ preventScroll: true }); };
+      const again = async (off, foc) => { const h = await home(V.pid); if (h) V.home = h; paint(off, foc); };
+      box.onclick = async e => { const t = s => e.target.closest(s); let b;
+        if ((b = t('[data-tieoff]'))) { const id = b.dataset.tieoff; if (await H.leadCall(b, 'agent_home_tie', { p: { do: 'remove', id } })) await again(id, `[data-tieundo="${CSS.escape(id)}"]`); return; }
+        if ((b = t('[data-tieundo]'))) { const id = b.dataset.tieundo; if (await H.leadCall(b, 'agent_home_tie', { p: { do: 'undo', id } })) { await again(null, `[data-tieoff="${CSS.escape(id)}"]`); toast('Tied in again.'); } return; }
+        if ((b = t('[data-tieadd]'))) addSheet(V, async () => { await again(null, '[data-tieadd]'); toast('Tied in.'); }); }; }
+    // the homes he could mean: every one on record, those on the same street or in the same suburb first
+    async function addSheet(V, done) {
+      const d = H.sheet('Tie in another home', '<div id="htAdd"><p class="small">Loading...</p></div>'); if (!d) return; const box = $('#htAdd', d), all = async q => { const { data, error } = await q; if (error) throw error; return data || []; };
+      let l; try { const [ps, ls, sh] = await Promise.all([all(sb.from('properties').select('id,address,stage,profile_only')), all(sb.from('leads').select('property_id,place,kind,status')), all(sb.from('record_shelf').select('kind,record_id,state').eq('kind', 'property'))]);
+        const gone = new Set(sh.filter(x => x.state === 'removed').map(x => x.record_id)), word = new Map(ls.filter(x => x.kind === 'seller' && x.place).map(x => [x.property_id, x.place])), tied = new Set(V.home.ties.filter(o => o.why.some(w => w.tie)).map(o => o.property_id)), me = P.parts(V.T.address || '');
+        l = ps.filter(p => p.id !== V.pid && okId(p.id) && !gone.has(p.id) && !tied.has(p.id) && (p.address || word.has(p.id))).map(p => { const a = P.parts(p.address || ''), st = !!me.street && a.street.toLowerCase() === me.street.toLowerCase(), su = !!me.suburb && P.suburbKey(a.suburb) === P.suburbKey(me.suburb);
+          return { id: p.id, name: nameOf({ address: p.address, place: word.get(p.id) }), near: st && su ? 0 : su ? 1 : 2, say: st && su ? 'Same street' : su ? 'Same suburb' : '' }; }).sort((a, b) => a.near - b.near || a.name.localeCompare(b.name, 'en-NZ', { numeric: true }));
+      } catch (_) { if (box.isConnected) box.innerHTML = '<p>The homes didn\'t load. Check you have signal, then try again.</p>'; return; }
+      if (!box.isConnected) return; let pick = '';
+      box.innerHTML = `<p class="small">For what no record says. Homes the same people own or want are tied in by themselves.</p><label class="f" for="htQ">Which home?</label><input type="text" inputmode="search" id="htQ" autocomplete="off" placeholder="Street or number"><div id="htL" class="ht-opts" role="radiogroup" aria-label="Which home?"></div>
+        <label class="f" for="htW">How are they tied?</label><input type="text" id="htW" maxlength="300" placeholder="A neighbour who may sell after them"><div class="toolbar"><button type="button" class="btn primary" id="htGo">Tie them in</button></div>`;
+      const q = $('#htQ', d), list = () => { const f = l.filter(x => x.id !== pick && TL.findIn(q.value, x.name.toLowerCase())), on = l.find(x => x.id === pick), m = (on ? [on] : []).concat(f.slice(0, 7));
+        $('#htL', d).innerHTML = m.map(x => `<label class="ht-opt"><input type="radio" name="htO" value="${esc(x.id)}"${x.id === pick ? ' checked' : ''}><span translate="no">${esc(x.name)}</span><span class="small">${x.say}</span></label>`).join('') + (f.length > 7 ? `<p class="small">${f.length - 7} more. Type part of the address to find one.</p>` : m.length ? '' : '<p class="small">No other home on record matches.</p>'); };
+      q.addEventListener('input', list); $('#htL', d).addEventListener('change', e => { pick = e.target.value; }); list();
+      const go = $('#htGo', d); go.addEventListener('click', async () => { const w = $('#htW', d); if (!pick) return atBtn(go, 'Choose the home first.', 'err'); if (!w.value.trim()) { atBtn(go, 'Say how they are tied, in a few words.', 'err'); return w.focus(); }
+        if (await H.leadCall(go, 'agent_home_tie', { p: { do: 'add', property: V.pid, other: pick, words: w.value.trim() } })) { H.sheetClose(); done(); } }); }
+
+    // ── every home at once ──
+    const ZOOM = [['week', 'Weeks'], ['month', 'Months'], ['year', 'Year']], DAYW = { week: 11, month: 4, year: 1.3 }, LANES = 4;   // points a day
+    const zoomKept = v => { try { if (v) localStorage.setItem('mreTlZoom', v); else { const z = localStorage.getItem('mreTlZoom'); if (DAYW[z]) return z; } } catch (_) { } return 'month'; };
+    let ZOOMED = null, PICKED = null;
+    const model = (h, D) => ({ stages: h.stages || [], current: +h.stage, today: D.today, target_kind: h.target_kind || 'none', target_date: h.target_date || null, open_ended: !!h.open_ended, lengths: (D.lengths || {})[h.template_key] || {} });
+    // the days the chart covers: from the month the earliest of them began (three months back at most) to the last thing on it (three years at most)
+    function span(rs, D) { const td = D.today; let a = td, b = C.add(td, 180);
+      rs.forEach(r => { if (!r.m) return; const o = C.range(r.m), end = [o.to].concat((r.h.touches || []).map(k => C.add(k.day, 14))); if (o.from < a) a = o.from; end.forEach(x => { if (x > b) b = x; }); });
+      const lo = C.add(td, -92), hi = C.add(td, 1095); if (a < lo) a = lo; if (b > hi) b = hi; a = a.slice(0, 8) + '01'; return { from: a, to: b, days: C.diff(a, b) }; }
+    // the ties between the rows shown: each group joined together takes a lane, so its line runs down the side past the rows between
+    function lanes(rs, D) { const at = new Map(), up = rs.map((_, i) => i), top = i => { while (up[i] !== i) i = up[i]; return i; };
+      rs.forEach((r, i) => { r.lane = []; r.with = []; r.pids.forEach(p => at.set(p, i)); });
+      (D.ties || []).forEach(([a, b]) => { const i = at.get(a), j = at.get(b); if (i == null || j == null || i === j) return; if (!rs[i].with.includes(j)) { rs[i].with.push(j); rs[j].with.push(i); } up[top(i)] = top(j); });
+      const gs = new Map(); rs.forEach((r, i) => { if (!r.with.length) return; const t = top(i); if (!gs.has(t)) gs.set(t, []); gs.get(t).push(i); });
+      const ends = []; [...gs.values()].forEach(g => { let n = ends.findIndex(e => e < g[0]); if (n < 0) n = ends.length; if (n >= LANES) { g.forEach(i => { rs[i].more = true; }); return; } ends[n] = g[g.length - 1]; for (let i = g[0]; i <= g[g.length - 1]; i++) rs[i].lane.push([n, g.includes(i), i === g[0], i === g[g.length - 1]]); });
+      return ends.length; }
+    const legend = '<p class="small ht-key" aria-hidden="true"><span><i class="ht-b"></i>Confirmed</span><span><i class="ht-b est"></i>Estimate</span><span><i class="ht-b gh"></i>No date yet</span><span><i class="tlg-mark task"></i>Touch point</span><span><i class="ht-now"></i>Today</span></p>';
+
+    // o: { homes (PUI.groups), D (load), empty }
+    function draw(host, o) {
+      const D = o.D, rs = o.homes.map(g => { const pids = [...new Set(g.ls.map(l => l.property_id).filter(okId))], pid = pids.find(p => (D.by.get(p) || {}).stage) || pids[0], h = D.by.get(pid) || null, m = h && h.stage ? model(h, D) : null, a = H.tileAddr(g.addr) || H.whose(g.l);
+        return { g, pids, pid, h, m, name: a, short: P.parts(g.addr).street ? a.split(',')[0] : a, go: C.goLive(m && m.stages, h && h.stage, D.today) }; }).filter(r => r.pid);
+      if (!rs.length) { host.innerHTML = `<div class="card note tight"><p class="small" style="margin:0">${o.empty || 'No homes to show here.'}</p></div>`; return; }
+      const nl = lanes(rs, D), r = span(rs, D), pc = d => C.diff(r.from, d) / r.days * 100, was = host.querySelector('.ht-box'), keep = was && host._ht && host._ht.zoom ? { left: was.scrollLeft, from: host._ht.r.from } : null;
+      ZOOMED = ZOOMED || zoomKept();
+      const track = x => !x.m ? '<span class="small ht-nil">No timeline yet</span>' : C.line(x.m, r).map(b => b.kind === 'dot' ? `<i class="ht-n${b.ghost ? ' gh' : ''}" style="left:${b.left.toFixed(3)}%"></i>` : `<i class="ht-b${b.kind === 'ghost' ? ' gh' : b.kind === 'open' ? ' op' : ''}${b.est ? ' est' : ''}${b.now ? ' now' : ''}${b.past ? ' past' : ''}" style="left:${b.left.toFixed(3)}%;width:${b.width.toFixed(3)}%"></i>`).join('')
+          + (x.m.target_date && x.m.target_date < r.to && x.m.target_date >= r.from ? `<i class="ht-tg" style="left:${pc(C.add(x.m.target_date, 1)).toFixed(3)}%"></i>` : '') + (x.h.touches || []).filter(k => k.day < r.to).map(k => `<i class="tlg-mark ${k.kind === 'step' ? 'step' : 'task'}" style="left:${pc(k.day).toFixed(3)}%"></i>`).join('');
+      const said = x => { const k = x.h && (x.h.touches || [])[0]; return [P.KINDS.find(z => z[0] === x.g.pk)[1], x.m && 'at ' + C.name(x.m.current), x.m && x.m.target_date && `${x.m.target_kind === 'settled' ? 'settled' : 'sold'} by ${C.short(x.m.target_date)}`, k && `next touch point ${C.short(k.day)}: ${k.title}`, x.with.length && `tied in with ${x.with.map(i => rs[i].short).join(', ')}`].filter(Boolean).join('. '); };
+      const row = (x, i) => `<li class="ht-row pl-${x.g.pk}" data-ht="${esc(x.pid)}"><div class="ht-nm">${x.lane.map(([n, me, a, z]) => `<i class="ht-l${me ? ' me' : ''}${a ? ' a' : ''}${z ? ' z' : ''}" style="left:${n * 7 + 3}px"></i>`).join('')}${x.m ? link(x.pid, `<strong translate="no">${esc(x.short)}</strong><span class="ht-go">${dot(x.g.pk)}<span>${x.go.day ? 'Live ' + esc(x.go.words) : 'No date yet'}${x.more ? ' · tied' : ''}</span></span><span class="tl-sr">${esc(said(x))}</span>`, 'ht-a')
+          : plink(x.g.l.home ? 'properties/' + x.g.l.home : 'leads/' + x.g.l.id, `<strong translate="no">${esc(x.short)}</strong><span class="ht-go">${dot(x.g.pk)}<span>No date yet</span></span>`, 'ht-a')}</div><div class="ht-tr" aria-hidden="true">${track(x)}</div></li>`;
+      host.innerHTML = `<div class="ht-all" id="htAll"><div class="ht-main"><div class="ht-bar"><div class="ht-zoom" role="group" aria-label="How much time fits across">${ZOOM.map(([k, t]) => `<button type="button" class="chip lt-chip" data-htzoom="${k}">${t}</button>`).join('')}</div><button type="button" class="btn link" data-httoday>Today</button></div>
+        <div class="ht-axis" aria-hidden="true"><div class="ht-in"><span class="ht-nm"></span><div class="ht-ticks"></div></div></div>
+        <div class="ht-box" tabindex="0" role="region" aria-label="Every home's timeline. It scrolls sideways."><div class="ht-in"><div class="ht-lines" aria-hidden="true"></div><ul class="ht-rows">${rs.map(row).join('')}</ul></div></div>${legend}</div><aside class="ht-side" id="htSide" aria-label="The home picked"></aside></div>`;
+      const all = $('#htAll', host), box = $('.ht-box', all), ax = $('.ht-axis', all), W = { r, w: 0, zoom: null }; host._ht = W; all.style.setProperty('--gt', nl ? nl * 7 + 3 + 'px' : '0px');
+      const hd = document.querySelector('header.top'); all.style.setProperty('--hd', (hd ? hd.offsetHeight : 0) + 'px');
+      // how wide a day is: never less than fills the box. Today stays where it is while it can be seen, else the middle does
+      function zoom(z, first) { const nm = $('.ht-box .ht-nm', all).offsetWidth, room = box.clientWidth - nm, now = pc(D.today) / 100, seen = first ? 0 : now * W.w - box.scrollLeft, pin = seen >= 0 && seen <= room ? [now, seen] : [first ? 0 : (box.scrollLeft + room / 2) / W.w, room / 2]; W.zoom = z; W.w = Math.max(room, Math.round(r.days * DAYW[z])); all.style.setProperty('--w', W.w + 'px');
+        $$('[data-htzoom]', all).forEach(b => b.setAttribute('aria-pressed', String(b.dataset.htzoom === z)));
+        const tk = C.ticks(r, z), step = W.w / tk.length < 34 ? 3 : W.w / tk.length < 60 ? 2 : 1, on = tk.filter((t, i) => z === 'week' || step === 1 || (+t.day.slice(5, 7) - 1) % step === 0);
+        $('.ht-ticks', all).innerHTML = on.map(t => `<b style="left:${t.left.toFixed(3)}%">${esc(t.label)}</b>`).join('');
+        $('.ht-lines', all).innerHTML = on.map(t => `<i${t.big ? ' class="big"' : ''} style="left:${t.left.toFixed(3)}%"></i>`).join('') + `<i class="now" style="left:${pc(D.today).toFixed(3)}%"></i>`;
+        if (!first) box.scrollLeft = pin[0] * W.w - pin[1]; ax.scrollLeft = box.scrollLeft; }
+      const today = () => { box.scrollLeft = Math.max(0, pc(D.today) / 100 * W.w - Math.min(60, (box.clientWidth - 130) / 5)); };
+      zoom(ZOOMED, true); if (keep) box.scrollLeft = keep.left + C.diff(r.from, keep.from) / r.days * W.w; else today(); ax.scrollLeft = box.scrollLeft;
+      box.addEventListener('scroll', () => { ax.scrollLeft = box.scrollLeft; }, { passive: true });
+      all.addEventListener('click', e => { let b; if ((b = e.target.closest('[data-htzoom]'))) { ZOOMED = b.dataset.htzoom; zoomKept(ZOOMED); return zoom(ZOOMED); } if (e.target.closest('[data-httoday]')) return today();
+        const li = e.target.closest('.ht-row'), a = li && $('.ht-a', li); if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        // on a laptop a tap shows the home beside the list; on a phone, and from the panel, it opens the home's own page
+        const x = rs.find(z => z.pid === li.dataset.ht); if (wide() && x && x.m) { e.preventDefault(); return pick(x); } if (!e.target.closest('a')) a.click(); });
+      const side = $('#htSide', all);
+      async function pick(x) { PICKED = x.pid; $$('.ht-row', all).forEach(li => { const on = li.dataset.ht === x.pid; li.classList.toggle('on', on); const a = $('.ht-a', li); if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
+        const top = `<div class="ht-sh">${window.PIPE.KIND_TAG[x.g.pk] ? `<span class="pl-tag pl-${x.g.pk}">${P.KIND_TAG[x.g.pk]}</span>` : ''}<h2 translate="no">${esc(x.name)}</h2><p class="small">${esc(`${H.whose(x.g.l)} · ${x.go.say}`)}</p></div>`, foot = `<div class="toolbar">${link(x.pid, 'Its timeline', 'btn primary')}${plink(x.g.l.home ? 'properties/' + x.g.l.home : 'leads/' + x.g.l.id, x.g.l.home ? 'Property file' : 'Its lead', 'btn ghost')}</div>`;
+        side.innerHTML = `<div class="card tight">${top}<div data-htg><p class="small">Loading...</p>${foot}</div></div>`; const mine = () => side.isConnected && PICKED === x.pid;
+        let got = (D.seen = D.seen || new Map()).get(x.pid);
+        if (!got) { let T = null; try { const { data, error } = await sb.rpc('agent_timeline_get', { p_property: x.pid, p_timeline: null }); if (!error && data) T = data; } catch (_) { } const h = T ? await home(x.pid) : null; if (T && h) D.seen.set(x.pid, got = { T, h }); if (!mine()) return; if (!got) { $('[data-htg]', side).innerHTML = '<p class="small">It didn\'t load. Check you have signal, then tap the home again.</p>' + foot; return; } }
+        const T = got.T, g = $('[data-htg]', side); if (!g) return; g.innerHTML = `<div class="ht-sg">${C.gantt.html(Object.assign(model({ stages: T.stages, stage: T.timeline.stage, target_kind: T.timeline.target_kind, target_date: T.timeline.target_kind !== 'none' ? T.timeline.target_date : null, open_ended: T.timeline.open_ended, template_key: T.timeline.template_key }, D), { marks: marks(T, got.h) }))}</div>${foot}${touchesHTML(T, got.h, 3)}${tiesHTML(got.h, T.today, false)}`;
+        C.gantt.wire(g, { stages: () => T.stages, current: +T.timeline.stage, onTap: () => H.portalNav(`properties/${x.pid}/timeline/chart`) }); }
+      if (wide()) { const x = rs.find(z => z.pid === PICKED && z.m) || rs.find(z => z.m); if (x) pick(x); else side.innerHTML = ''; }
+    }
+    return { load, home, goLives, link, marks, keyHTML, pageHTML, pageWire, draw };
   };
 })();
 
@@ -15481,11 +15761,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     } catch (_) { return null; }
   }
   async function tlLoad(pid, tid) {
-    const roadP = tlRoadLoad(pid);
+    const roadP = tlRoadLoad(pid), homeP = PT.home(pid);   // 084: its touch points and ties
     let T = null; try { const { data, error } = await sb.rpc('agent_timeline_get', { p_property: pid, p_timeline: tid || null }); if (!error && data) T = data; } catch (_) { }
     if (!T) return null;
     let evs = []; try { const { data, error } = await sb.from('property_events').select('at,actor,kind,detail').eq('property_id', pid).eq('kind', 'timeline_stage').order('at', { ascending: false }); if (!error) evs = (data || []).filter(e => (e.detail || {}).timeline === T.timeline.id); } catch (_) { }
-    return { T, evs, road: await roadP };
+    return { T, evs, road: await roadP, home: await homeP };
   }
   async function viewTimeline(pid, sheet, tid) {
     header('Timeline', '', 0); actions(false); document.body.classList.remove('apv-present');
@@ -15499,9 +15779,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const same = TLV && TLV.pid === pid && TLV.tid === got.T.timeline.id;
     // back on the page: Undo is still offered only when nothing has changed meanwhile (a Move from Needs you, or on another device)
     const as = T => JSON.stringify([T.timeline.stage_at, T.stages, T.steps, T.methods]);
-    TLV = { pid, tid: got.T.timeline.id, T: got.T, evs: got.evs, tpls, road: got.road, signed: tlSignedAg(got.road), undo: same && as(TLV.T) === as(got.T) ? TLV.undo : [], follow: same ? TLV.follow : true, sheet: null, calSel: null, pick: null, all: false, mv: null, foc: null, fileNote: false };
+    TLV = { pid, tid: got.T.timeline.id, T: got.T, evs: got.evs, tpls, road: got.road, home: got.home, signed: tlSignedAg(got.road), undo: same && as(TLV.T) === as(got.T) ? TLV.undo : [], follow: same ? TLV.follow : true, sheet: null, calSel: null, pick: null, all: false, mv: null, foc: null, fileNote: false };
     tlDraw(); top();
     if (TL_SHOWN === pid) { TL_SHOWN = null; tlFocus('#tlRoad [data-tlshow]', true); }   // back from Show the campaign: at its button
+    else if (sheet === 'chart') $('#tlGantt').scrollIntoView();   // 084: from Its timeline on Leads, at the chart
     if (got.T.timeline.closed_at) return;
     if (sheet === 'templates') tlTemplatesSheet(); else if (sheet === 'plan') tlPlanSheet();
   }
@@ -15510,7 +15791,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function tlRefresh(msg, foc) {
     if (!TLV) return; const V = TLV, got = await tlLoad(V.pid, V.tid); if (!$('#tlPage') || TLV !== V) return;
     if (!got) { if (msg) toast(`${msg} The page didn't read again: open it again to see the change.`); return; }
-    TLV.T = got.T; TLV.evs = got.evs; if (got.road) { TLV.road = got.road; TLV.signed = tlSignedAg(got.road); } TLV.stale = false; TLV.mv = null;
+    TLV.T = got.T; TLV.evs = got.evs; if (got.home) TLV.home = got.home; if (got.road) { TLV.road = got.road; TLV.signed = tlSignedAg(got.road); } TLV.stale = false; TLV.mv = null;
     const was = document.activeElement, held = foc || tlSel(was) || (was === document.body ? TLV.foc : null), y = window.scrollY; tlDraw(); window.scrollTo(0, y);
     if (TLV.sheet) TLV.sheet(); else if (held && !tlFocus(held, !!foc)) { const h = $('#tlPage h1'); h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
     if (msg) toast(msg);
@@ -15648,7 +15929,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   function tlGanttHTML(T, editable) {
     const tl = T.timeline;
-    return TLC.gantt.html({ stages: T.stages, current: +tl.stage, today: T.today, target_kind: tl.target_kind, target_date: tl.target_kind !== 'none' ? tl.target_date : null, open_ended: tl.open_ended, lengths: tlLengths(), editable });
+    return TLC.gantt.html({ stages: T.stages, current: +tl.stage, today: T.today, target_kind: tl.target_kind, target_date: tl.target_kind !== 'none' ? tl.target_date : null, open_ended: tl.open_ended, lengths: tlLengths(), editable, marks: PT.marks(T, TLV.home) });
   }
   function tlDraw() {
     const T = TLV.T, tl = T.timeline, ro = !!tl.closed_at, cur = +tl.stage, pid = TLV.pid;
@@ -15670,8 +15951,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="chip-row tl-gtools" role="radiogroup" aria-label="When you drag a bar"><label class="chip"><input type="radio" name="tlFollow" value="1"${TLV.follow ? ' checked' : ''}>Later bars move with it</label><label class="chip"><input type="radio" name="tlFollow" value="0"${TLV.follow ? '' : ' checked'}>Move this bar only</label><button class="btn ghost" type="button" id="tlUndo"${TLV.undo.length ? '' : ' disabled'}>Undo</button></div>`}
         <div id="tlG">${tlGanttHTML(T, !ro)}</div>
         <p class="small tl-over${ov ? ' bad' : ''}" id="tlOver" role="status">${ov ? `${ov} day${ov === 1 ? '' : 's'} past their date. Shorten a stage or move it earlier.` : ''}</p>
-        ${ro ? '' : '<p class="small tl-hint">Drag a bar to move it, or an end to stretch it (on a phone, press and hold first). Tap a bar to see it as a calendar. Negotiate never has a date: offers can\'t be promised.</p>'}
-      </section>
+        ${ro ? '' : '<p class="small tl-hint">Drag a bar to move it, or an end to stretch it (on a phone, press and hold first). Tap a bar to see it as a calendar. Negotiate never has a date: offers can\'t be promised.</p>'}${!ro && TLV.home ? PT.keyHTML : ''}
+      </section>${ro ? '' : PT.pageHTML(TLV)}
       <div class="tl-two"><div class="tl-main">
       <section class="card tight" id="tlStages"><h2>The nine stages</h2>
         <ul class="tl-rows tl-rows-btn">${TLC.STAGES.map(S => { const r = TLC.row(T, S.n), st = stepsOf(S.n), dn = st.filter(x => x.done_at).length;
@@ -15708,7 +15989,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-tlround]', page).forEach(b => b.addEventListener('click', () => { if (b.dataset.tlround !== T.timeline.id) viewTimeline(TLV.pid, null, b.dataset.tlround); }));
     $$('[data-tlstage]', page).forEach(b => b.addEventListener('click', () => tlStageSheet(+b.dataset.tlstage)));
     if (ro) return;
-    tlSugWire(page, T, m => tlRefresh(m)); tlRoadWire(); tlBackWire();
+    tlSugWire(page, T, m => tlRefresh(m)); tlRoadWire(); tlBackWire(); PT.pageWire(TLV);
     $$('[data-tlplan]', page).forEach(b => b.addEventListener('click', () => tlPlanSheet()));
     $$('[data-tltpl]', page).forEach(b => b.addEventListener('click', () => tlTemplatesSheet()));
     $$('[data-tlnext]', page).forEach(b => b.addEventListener('click', () => tlNextSheet()));
@@ -23558,7 +23839,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 073: the home's timeline, and the same page opened with its Templates or Plan from a date sheet
     R('properties/:id/timeline', 'timeline', p => viewTimeline(p)),
     R('properties/:id/timeline/show', 'timelineShow', p => viewTimelineShow(p)),   // 075: Show the campaign, for the sellers in the room
-    R('properties/:id/timeline/(templates|plan)','timeline', (p, s) => viewTimeline(p, s)),
+    R('properties/:id/timeline/(templates|plan|chart)','timeline', (p, s) => viewTimeline(p, s)),
     R('properties/:id/agreement', 'viewAgentDetail', async p => {
       const ags = await must(sb.from('agreements').select('id,status,created_at,property_id').eq('property_id', p).order('created_at', { ascending: false }));
       const a = ags.find(x => !['ended', 'cancelled'].includes(x.status)) || ags[0];
@@ -23719,7 +24000,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   /* 075: the progress bar (TIMELINE-2-PLAN.md section 4): the nine stages at the top of each of Tim's pages about one property, drawn here once
      for all of them, above the page itself (never inside it, so never in print, a presentation or a sealed record). BAR_PAGES lists the pages.
      One light read each time a page opens; a page never waits for it, and with no timeline, or no answer, there is simply no bar */
-  const BAR_PAGES = [/^properties\/([^/]+)(?:\/(?:offers|documents|records|agreement|timeline(?:\/(?:templates|plan))?))?$/,
+  const BAR_PAGES = [/^properties\/([^/]+)(?:\/(?:offers|documents|records|agreement|timeline(?:\/(?:templates|plan|chart))?))?$/,
     /^properties\/([^/]+)\/(?:agreement\/(?!new$)[^/]+|appraisal\/[^/]+|aml\/[^/]+|variations\/[^/]+(?:\/issue)?|forms\/[^/]+)$/,
     /^properties\/([^/]+)\/offers\/(?:new|clauses|blank\/[^/]+|[^/]+(?:\/(?:correct|draft\/[^/]+(?:\/sign)?|signing\/[^/]+))?)$/, /^appraisals\/new\/([^/]+)$/];
   const BAR_APPR = /^appraisals\/(?!(?:new|headers|documents|market|sales|for-sale|reviews|templates)(?:\/|$))([^/]+)(\/(?:setup|sections|comps|send))?$/;
@@ -24191,7 +24472,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const leadTellsOn = () => { if (!LEAD_TELLS) { LEAD_TELLS = true; tileStore('mreLeadTells', true); } };
   // 082: Map, Suburbs, What's nearby and LockedOn (pipeline-ui.js), with what this file already has for them
   const PUI = window.PIPEUI({ $, $$, esc, sb, okId, atBtn, toast, hush: hushAll, main, top, header, actions, shortDay: t => shortDay(t), nzDayOf, around: d => window.TLC.around(d), at: () => CUR, plink: (p, t, c) => plink(p, t, c), portalNav: p => portalNav(p),
-    leadCall: (b, n, a, w) => leadCall(b, n, a, w), leadsLoad: () => leadsLoad(), tfChip: (...a) => tfChip(...a), tileAddr: a => tileAddr(a), missing: m => viewPortalMissing(m) });
+    leadCall: (b, n, a, w) => leadCall(b, n, a, w), leadsLoad: () => leadsLoad(), tfChip: (...a) => tfChip(...a), tileAddr: a => tileAddr(a), missing: m => viewPortalMissing(m), itsTime: (pid, cls) => PT.link(pid, '', cls) });
+  // 084: a home's touch points and ties on its timeline page, and every home's timeline on Leads (pipeline-time.js)
+  const PT = window.PIPETIME({ $, $$, esc, sb, okId, atBtn, toast, plink: (p, t, c) => plink(p, t, c), portalNav: p => portalNav(p), leadCall: (b, n, a, w) => leadCall(b, n, a, w), tileAddr: a => tileAddr(a), whose: l => PUI.whose(l), sheet: (t, b) => tlSheet(t, b), sheetClose: () => tlSheetClose() });
   // off (082) keeps the kinds tapped off, so its chips read the other way round
   const tfOn = (st, k, v) => k === 'off' ? !st.off.includes(v) : Array.isArray(st[k]) ? (v ? st[k].includes(v) : !st[k].length) : st[k] === v;
   const tfChip = (st, k, v, text, n, more) => `<button class="chip lt-chip" type="button" data-tf="${k}" data-v="${esc(v)}" aria-pressed="${tfOn(st, k, v)}"${more || ''}>${text}${n == null ? '' : ` <span class="small">${n}</span>`}</button>`;
@@ -24268,6 +24551,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (by === 'tasks') { const t = TL.tileTasks(c.goals); return say(t.open ? `${t.open} task${t.open === 1 ? '' : 's'} to do${t.late ? `, ${t.late} overdue` : ''}` : 'No tasks to do', t.late ? 'late' : ''); }
     if (by === 'touch') return say(l.last_touch ? 'Last in touch ' + esc(shortDay(l.last_touch)) : 'Not in touch yet');
     if (by === 'new' || by === 'old') return say('Added ' + esc(shortDay(l.created_at)));
+    if (by === 'golive') return say(l.golive ? esc(l.golive.say) : 'Buying, so no go-live');
     if (by === 'suburb') return say(esc(LEADS.ctx.suburbs(l)[0] || 'Suburb not known'));
     const s = l.step, d = s && nzDayOf(s.due_at), t = nzDayOf(Date.now());
     return !s ? say('No next step') : d < t ? say(`Overdue: ${esc(s.title)}`, 'late') : say(`${esc(s.title)} · ${esc(shortDay(s.due_at))}`, d === t ? 'late' : '');
@@ -24280,7 +24564,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const f = TL.isReport(l) ? LEADS.rsBy.get(l.id) : null, lives = f ? rsLivesHTML(f.lives, f.looked_at) : '';
     const cam = !own ? '' : `<label class="lt-cam file-btn" data-ldpic="${esc(own)}" data-ldlead="${esc(l.id)}" title="Take a photo" aria-label="Take a photo for ${esc(c.cid ? c.name || 'this person' : leadPlace(l))}">${CAM_SVG}<input type="file" accept="image/*" capture="environment" data-ldcam="${esc(own)}"></label>`;
     return `<li class="lt" data-lead="${esc(l.id)}"${c.cid ? ` data-person="${esc(c.cid)}"` : ''}><div class="lt-pic">${fr ? `<img class="lt-img" data-ldpic="${esc(own)}" src="${esc(fr)}" alt="">` : d ? picHTML(d, own) : LEADS.docs ? cam : ''}<span class="lt-kind">${TL.word(TL.STARTS, start)}</span>${l.pk && TL.isOpen(l) ? PUI.tag(l.pk) : ''}${src ? `<span class="lt-src">${esc(TL.word(TL.SOURCES, src))}</span>` : ''}</div>
-      <div class="lt-t">${plink(leadPath(l), `<strong translate="no">${esc(c.cid ? c.name || 'Name not known' : place || leadPlace(l))}</strong>`, 'lt-go')}<span class="lt-l" translate="no">${esc(bits.filter(Boolean).join(' · '))}</span>${lives ? `<span class="lt-l">${lives}</span>` : ''}${(l.doubts || []).length ? '<span class="lt-by late">Same person? Check on the lead</span>' : ''}${leadByHTML(c, st.by)}${l.became_file_at && okId(l.property_id) ? plink('properties/' + l.property_id, 'Property file', 'btn ghost lt-file') : ''}${PUI.itsLead(l)}</div></li>`;
+      <div class="lt-t">${plink(leadPath(l), `<strong translate="no">${esc(c.cid ? c.name || 'Name not known' : place || leadPlace(l))}</strong>`, 'lt-go')}<span class="lt-l" translate="no">${esc(bits.filter(Boolean).join(' · '))}</span>${lives ? `<span class="lt-l">${lives}</span>` : ''}${(l.doubts || []).length ? '<span class="lt-by late">Same person? Check on the lead</span>' : ''}${leadByHTML(c, st.by)}${l.became_file_at && okId(l.property_id) ? plink('properties/' + l.property_id, 'Property file', 'btn ghost lt-file') : ''}${PT.link((c.goals.find(g => g.kind === 'seller' && TL.isOpen(g)) || {}).property_id, '', 'lt-time')}${PUI.itsLead(l)}</div></li>`;
   }
   const leadPath = l => l.home ? 'properties/' + l.home : 'leads/' + l.id;   // 082: a home at Appraisal or Coming to market opens its property file
   // "Suggest sources": leads with a note and no source yet. Nothing is ticked until he ticks it, and nothing is saved until Save
@@ -24314,10 +24598,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // waiting to open, and, on the Sales report chip, where people look from
     const rsGet = async (fn) => { try { const { data, error } = await sb.rpc(fn); return !error && Array.isArray(data) ? data : []; } catch (_) { return []; } };
     const st = TL.readBack(TL.leadNone, tileStore('mreLeadsView')); if (st.view === 'map' || st.view === 'suburbs') hushAll();
-    const [all0, rsFollow, rsWait, PX] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting'), PUI.load()]);
+    const [all0, rsFollow, rsWait, PX, TX] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting'), PUI.load(), PT.load()]);
     if (!$('#main .loading')) return;
     // 082: the property files at Appraisal or Coming to market sit with the leads. Without 082, Leads is only the leads
     const all = PX ? PUI.join(all0, PX) : all0; if (!PX) { st.off = []; if (st.view === 'map' || st.view === 'suburbs') st.view = 'tiles'; }
+    // 084: the Timeline view, and Likely go-live to arrange by. Without it, neither is offered
+    const timed = !!PX && !!TX; if (timed) PT.goLives(all, TX); else { if (st.view === 'timeline') st.view = 'tiles'; if (st.by === 'golive') st.by = 'due'; }
     LEADS_BY = new Map(all.map(l => [l.id, l]));   // 063: each goal's people and picked card picture, for its picture
     const rsBy = new Map(rsFollow.filter(x => x && x.lead_id).map(x => [x.lead_id, x]));
     const isRS = TL.isReport, hasRS = all.some(isRS) || rsWait.length > 0;
@@ -24328,7 +24614,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const L = LEADS = { st, all, rsBy, docs: null, fresh: new Map(), q: q0, moves: null, ctx: { q: '', suburbs: l => subBy.get(l.id) || [], photo: l => LEADS.fresh.has(leadOwnKey(l)) || !!leadTilePic(l, LEADS.docs) } };
     const only = part => Object.assign(TL.leadNone(), part), any = only({ show: 'all' }), keepOf = s => all.filter(l => TL.leadFits(l, s, L.ctx));   // without the search words (L.ctx.q stays empty)
     const tilesOf = (s, keep) => { const shows = only({ show: s.show }); return TL.leadTiles(all, keep || keepOf(s), TL.leadOrder(s.by, L.ctx), l => TL.leadFits(l, shows, {})); };
-    const stepLine = l => `<span class="small ld-step${leadDue(l) ? ' due' : ''}">${leadStepTxt(l)}</span>`;
+    const stepLine = l => `<span class="small ld-step${leadDue(l) ? ' due' : ''}">${leadStepTxt(l)}</span>${st.by === 'golive' && l.golive ? `<span class="small ld-live">${esc(l.golive.say)}</span>` : ''}`;
     const livesLine = l => { const f = rsBy.get(l.id), t = f ? rsLivesHTML(f.lives, f.looked_at) : ''; return t ? `<span class="small ld-lives">${t}</span>` : ''; };
     // Lead photos part 1: the picture slot first, then the goal's lines as they were
     const goal = (c, l) => `<li data-lead="${esc(l.id)}"><div class="ld-grow">${leadPicSlot(l)}<div class="ld-gtxt"><span class="ld-g">${leadTag(l.kind)}${plink(leadPath(l), `<strong translate="no">${esc(l.home ? PUI.whose(l) : c.cid ? leadPlace(l) : (l.contact_id || l.kind === 'buyer' ? 'Name not known' : 'Owner not known'))}</strong>`, 'ld-go')}</span>${stepLine(l)}${isRS(l) ? `${livesLine(l)}<span class="small ld-src">${esc(l.came_from)}</span>` : ''}${(l.doubts || []).length ? '<span class="small ld-doubtmark">Same person? Check on the lead</span>' : ''}${(l.people || []).length > 1 ? `<span class="small ld-with" translate="no">${esc(leadWith(l.people, l.contact_id))}${!l.connected_at && leadConnN(l.people) ? ' · ' + leadConnN(l.people) : ''}</span>` : ''}</div></div></li>`;
@@ -24343,12 +24629,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // its words, the filters, the sources, the captures) is taken out of the page in both, and comes back as it was when it is off. Going between
     // the two keeps it as it is; coming from Tiles or List turns it on
     const topAt = $('#ldTop'), panelAt = $('#ldFp'), suggestAt = $('#ldSugAt'), veil = PUI.veil([$('#ldHd'), topAt, suggestAt, $('#ldFoot')].filter(Boolean));
-    const inMap = () => !!PX && (st.view === 'map' || st.view === 'suburbs'); let map = null, homes = [], goals = [], homesOf_ = 0, focus = null;
+    const inMap = () => !!PX && (st.view === 'map' || st.view === 'suburbs'), inTime = () => timed && st.view === 'timeline'; let map = null, homes = [], goals = [], homesOf_ = 0, focus = null;
     const narrowed = () => !!L.q.trim() || TL.panelOn(st, TL.leadNone).length > 0 || !!st.src || st.tab !== 'all';
     const mapLine = safe => { const onMap = st.view === 'map'; return [st.show === 'closed' ? (onMap ? 'Closed leads are not on the map.' : 'Closed leads are not counted here.') : st.tab === 'buyer' ? (onMap ? 'Buyers are never on the map. Suburbs counts them.' : 'Only buyers, by the suburbs they are looking in.') : homes.length === homesOf_ && homes.length ? `${homes.length} home${homes.length === 1 ? '' : 's'}.` : `Showing ${homes.length} of ${homesOf_} homes.`, narrowed() && safe ? 'Your filters still apply.' : ''].filter(Boolean).join(' '); };
     const mapOut = shown => { goals = shown.flatMap(c => c.goals); homes = PUI.groups(goals, PX);
       if (map && map.kind === st.view && map.host.isConnected) return map.redraw(true);
-      const o = { X: PX, all: () => homes, goals: () => goals, dots: () => homes, line: mapLine, onSafe: on => { veil(on); if (!on) { capPaint(); drawTop(); } } }, onMap = st.view === 'map';
+      const o = { X: PX, all: () => homes, goals: () => goals, dots: () => homes, line: mapLine, onSafe: on => { veil(on); if (on) drawViews(); else { capPaint(); drawTop(); } } }, onMap = st.view === 'map';
       $('#ldOut').innerHTML = `<div class="pm" id="${onMap ? 'ldMap' : 'ldSubs'}"></div>`; map = onMap ? PUI.mount($('#ldMap'), Object.assign(o, { focus })) : PUI.suburbs($('#ldSubs'), o); focus = null; };
     box.addEventListener('click', e => { const b = e.target.closest('[data-ps]'); if (!b) return; focus = { key: b.dataset.ps, name: b.querySelector('strong').textContent }; const m = $('[data-tf="view"][data-v="map"]', box); if (m) m.click(); top(); });
     // the source row, the kind chips with the Tiles or List switch, and what is on. A source's count is its tiles under the kind chosen,
@@ -24357,9 +24643,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const tiles = tileKeep(leadTileHTML, c => c.goals.map(g => g.id).join()), rows = tileKeep(card, c => c.goals.map(g => g.id).join()); let kept = [], base = 0;
     const drawTyped = () => { const shown = tilesOf(st, L.q.trim() ? kept.filter(l => TL.leadFits(l, any, { q: L.q })) : kept), on = narrowed() || st.off.length > 0;
       if (PX) homesOf_ = PUI.groups(all.filter(l => TL.leadFits(l, only({}), L.ctx)), PX).length;
-      const nh = inMap() ? PUI.groups(shown.flatMap(c => c.goals), PX).length : 0;   // the map and the suburbs count homes
-      $('#ldSaid', topAt).innerHTML = inMap() ? tileSaidHTML(nh, homesOf_, 'home', 'homes', tfActive(st), on) : tileSaidHTML(shown.length, base, 'lead', 'leads', tfActive(st), on); return shown; };
-    const drawTop = () => { if (PX) $('#ldPv').innerHTML = PUI.viewsHTML(st);
+      const nh = inMap() || inTime() ? PUI.groups(shown.flatMap(c => c.goals), PX).length : 0;   // the map, the suburbs and the timeline count homes
+      $('#ldSaid', topAt).innerHTML = inMap() || inTime() ? tileSaidHTML(nh, homesOf_, 'home', 'homes', tfActive(st), on) : tileSaidHTML(shown.length, base, 'lead', 'leads', tfActive(st), on); return shown; };
+    const drawViews = () => { if (PX) $('#ldPv').innerHTML = PUI.viewsHTML(st, timed); };
+    const drawTop = () => { drawViews();
       const row = $('#ldSrc', topAt), left = row ? row.scrollLeft : 0, count = part => tilesOf(only(Object.assign({ show: st.show }, part))).length;
       const inSrc = k => count({ tab: st.tab, src: k }), inTab = k => count({ src: st.src, tab: k }) + (k === 'report' && (!st.src || st.src === 'sales_report') ? rsWait.length : 0);
       const used = TL.SOURCES.filter(([k]) => k === st.src || all.some(l => TL.sourceOf(l) === k && TL.leadFits(l, only({ show: st.show }), {})));
@@ -24371,8 +24658,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const drawPanel = () => { panelAt.innerHTML = `<div class="p-head"><h2>Filter</h2><button class="btn ghost" type="button" data-tfdone>Done</button></div>
       ${tfRow('Show', tfPick(st, 'show', [['open', 'Open'], ['closed', 'Closed'], ['all', 'All']]))}${tfRow('Starts from', tfPick(st, 'start', [['', 'Any']].concat(TL.STARTS)))}${tfRow('Tipped off by', tfPick(st, 'signs', [['', 'Any sign']].concat(TL.SIGNS)))}
       ${tfRow('Still to find', tfPick(st, 'todo', TL.TODO))}${tfRow('Date added', tfPick(st, 'added', TL.ADDED))}${tfDates(st)}${tfRow('Tags', tfTags(st, all.flatMap(l => (l.tags || []).map(t => t.name))))}
-      ${tfRow('Interested in', tfHome(st, homesOf(all), 'ldHome'))}${tfRow('Suburb', tfSuburb(st, subs))}${tfRow('Arrange by', tfPick(st, 'by', TL.LEAD_BY))}`; };
+      ${tfRow('Interested in', tfHome(st, homesOf(all), 'ldHome'))}${tfRow('Suburb', tfSuburb(st, subs))}${tfRow('Arrange by', tfPick(st, 'by', TL.LEAD_BY.filter(x => timed || x[0] !== 'golive')))}`; };
     const drawOut = (shown, typed) => { if (inMap()) return mapOut(shown); if (map) { PUI.stop(); PUI.safeOn(); map = null; veil(false); capPaint(); }
+      if (inTime()) return PT.draw($('#ldOut'), { D: TX, homes: PUI.groups(shown.flatMap(c => c.goals), PX), empty: st.tab === 'buyer' ? 'Buyers have no timeline here.' : st.show === 'closed' ? 'Closed leads are not on the timeline.' : narrowed() || st.off.length ? 'No homes match.' : 'No homes yet. Capture a lead with + New.' });
       const none = !all.length || (!L.q.trim() && !st.src && !st.off.length && !TL.panelOn(st, TL.leadNone).length), out = [], pics = st.view === 'tiles';
       const open = pics ? shown : shown.map(c => Object.assign({}, c, { goals: c.goals.filter(TL.isOpen) })).filter(c => c.goals.length), done = pics ? [] : shown.flatMap(c => c.goals.filter(g => !TL.isOpen(g)));
       const fill = () => { if (open.length) (pics ? tiles : rows).put($('#ldRows'), open); if (pics) tileThumbs(); else leadPicsPaint(typed && L.docs); };
