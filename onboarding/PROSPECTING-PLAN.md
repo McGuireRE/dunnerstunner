@@ -26,6 +26,8 @@ that person in every later batch, at any address; (6) one address keeps its whol
   through the lead). One row per address per batch.
 - `outreach_events`: the history, append only: added, delivered, not delivered, undone, reply (how, said, note, phone, email), appointment set,
   appointment run, listed, sold, made a lead, kept as a contact, closed, reopened. Each has a client_key, unique, so a tap sent twice is one.
+- `outreach_rows.askers`: who on the title a "do not contact" is for unless Tim says otherwise (worked out on filing): the ordinary people. A trustee
+  company, a lawyer named with two others or an agent is on other families' titles too, so counts only when nobody else is named, or when he ticks it.
 - `outreach_stops`: do not contact: names as given, folded names, address, contact_id when known, why, when, lifted_at. Never deleted.
 RLS on all: is_agent() reads, nobody writes directly. Functions security definer, search_path public, is_agent() first, revoked from public, anon.
 
@@ -42,6 +44,8 @@ RLS on all: is_agent() reads, nobody writes directly. Functions security definer
     Another name, or none, at the address that asked is `check`, whatever way the suburb is typed; so is an initial and the same surname
     anywhere. It holds on every matching row whatever its state, the row that asked included, so undoing a tick or opening one again never
     brings a letter back. "Different person" answers for the one stop it names. A name of one word is told back in the filing's answer.
+    Names spaced another way are the same name ("Mary Ann Van Dyke", "Maryann Vandyke"; "Te Whata", "Tewhata"). Words two companies or trusts share say
+    nothing. Nicknames aren't caught.
   - A letter to the same address still to go in another batch: `check`.
   - Written to in the last six months at that address (any batch, delivered): `check`, suggested Leave out.
   - History rows (already delivered) are never flagged or changed by screening.
@@ -49,16 +53,20 @@ RLS on all: is_agent() reads, nobody writes directly. Functions security definer
 - `agent_outreach(p_q, p_opts)`: batches with counts (to walk, delivered, replies, to check) and what needs a next step; with a search, matching rows
   across all batches by suburb, street, name, any words in any order, macrons ignored. The page puts matching leads beside them from the
   leads list it already reads.
+- Still to walk (and to print): ticked to send, not delivered or tried, not closed, and no reply yet.
+- A history row with `not_sent: true` never went, or nobody knows that it did: closed, in no count, and no reason to hold a later letter.
 - `agent_outreach_batch(p_id)`: the batch in walking order, with each row's state. Fast at 100 rows a batch and 5,000 rows in all.
 - `agent_outreach_row(p_id)`: one address: this row, every earlier letter to that address, its events, and matches already in the portal
   (property, person, lead) offered, never joined by themselves.
 - `agent_outreach_mark(p jsonb)`: ticks: a list of {row, what, on, client_key} for delivered, undo, couldn't deliver, came back; and "mark the rest".
   Safe to send again and out of order: the newest tap for a row wins by when it was tapped, not when it arrived.
+  "The rest" marks the letters his page showed by the same rule as single ticks, and names each one it didn't mark and why (`skipped`).
 - `agent_outreach_reply(p jsonb)`: how, said, note, phone, email, appointment. "Do not contact" also adds the stop and closes the row.
 - `agent_outreach_decide(p_row, p jsonb)`: leave out, send anyway, leave the lawyer off, keep all names, different person.
 - `agent_outreach_next(p_row, p jsonb)`: `lead`, `contact` or `close`. Lead: through `agent_lead_create` (its matching, its refusals, its client_key), with
   came_from "Golden Letter" (or "Flyer drop") and the batch's name, `source` `letter` in the input (Pipeline views part A1 reads it; today it is
   ignored), what they said in `said`. Contact: through the portal's own person making and matching. Both record the id on the row; twice does nothing.
+  With a person or a lead that is there already, a number or email from the reply is added to that person's record, never twice, nothing overwritten.
 - `agent_outreach_stop(p jsonb)` / lifting it. A person's page shows "Do not contact, asked 3 Nov" when their record has one (contact_id only).
 - `agent_outreach_results(p_kind)`: each batch and all: letters, delivered, replies, leads, appointments set and run, listed, sold, replies per 100 delivered.
 Locks: read memory of the repo's lock order in 061 to 072 and `onboarding/tests/*race*`: one order everywhere; Tim's phone and laptop at once is normal.
@@ -73,6 +81,8 @@ Locks: read memory of the repo's lock order in 061 to 072 and `onboarding/tests/
 - Walking (screen 2) works with no signal: ticks are kept on the phone and sent later, on the pattern of quick capture (capKeep, capSend, one round at a
   time, belongs to the sign-in, "waiting for signal" shown), and the open batch's list is still there after a reload with no signal. Big targets,
   one hand. A tick can be taken off.
+  Once a "do not contact" is saved or lifted, or he says "Different person", every batch kept on the phone is dropped and read again. A tick that didn't go
+  as he tapped it is said on the batch until he taps OK: refused, left by "the rest", or delivered to someone who has asked since.
 - Wide: the batch list left and the open batch right, on the portal's own wide pattern.
 - Untrusted text escaped everywhere. NZ English, no em dashes, light and dark, no sideways scroll at 390.
 

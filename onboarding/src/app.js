@@ -835,8 +835,8 @@
     const caps = IS_AGENT ? (await capAll()).filter(c => c.state !== 'file').length : 0;
     if (caps && !window.confirm(`${caps} ${caps === 1 ? 'capture is' : 'captures are'} kept on this phone and not saved yet. ${caps === 1 ? 'It stays' : 'They stay'} on this phone and ${caps === 1 ? 'saves' : 'save'} next time you sign in. Sign out now?`)) return;
     // and letterbox ticks not sent yet, the same
-    const ticks = IS_AGENT ? (await outAll()).filter(c => c.state === 'waiting').length : 0;
-    if (ticks && !window.confirm(`${ticks} letterbox ${ticks === 1 ? 'tick is' : 'ticks are'} kept on this phone and not saved yet. ${ticks === 1 ? 'It stays' : 'They stay'} on this phone and ${ticks === 1 ? 'saves' : 'save'} next time you sign in. Sign out now?`)) return;
+    const kept = IS_AGENT ? await outAll() : [], ticks = kept.filter(c => c.state === 'waiting').length, told = kept.length - ticks;
+    if (kept.length && !window.confirm(`${ticks ? `${ticks} letterbox ${ticks === 1 ? 'tick is' : 'ticks are'} kept on this phone and not saved yet. ${ticks === 1 ? 'It stays' : 'They stay'} on this phone and ${ticks === 1 ? 'saves' : 'save'} next time you sign in. ` : ''}${told ? `${told} letterbox ${told === 1 ? 'tick' : 'ticks'} didn't go as you tapped ${told === 1 ? 'it' : 'them'}. Why is in Prospecting, and stays there until you tap OK. ` : ''}Sign out now?`)) return;
     INS_EPOCH++;   // a save still on its way finishes without writing anything back to the phone
     try { inspIds().forEach(id => localStorage.removeItem('inspQ:' + id)); localStorage.removeItem('inspOpen'); localStorage.removeItem(AGENT_MARK); } catch (_) { }
     INS = null; Object.keys(INS_STATE).forEach(k => { delete INS_STATE[k]; });
@@ -16030,10 +16030,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (r.outcome === 'lead') return p('Lead', 'okp'); if (r.outcome === 'contact') return p('In People', 'okp');
     if (r.why === 'stop' && (!r.delivered_on || r.said)) return p('Do not contact', 'warnp'); if (r.said === 'stop') return p('Do not contact, since lifted', 'of-off');
     if (r.said) return p(lbl(OUT_SAID, r.said), r.said === 'not_selling' ? 'of-off' : 'lead-pill');
-    if (r.came_back_on) return p('Came back', 'warnp'); if (r.undelivered) return p('Couldn\'t deliver', 'warnp'); if (r.delivered_on) return p('Delivered', 'okp');
+    if (r.came_back_on) return p('Came back', 'warnp'); if (r.undelivered) return p('Couldn\'t deliver', 'warnp'); if (r.delivered_on) return p('Delivered', 'okp'); if (r.not_sent) return p('Not sent', 'of-off');
     return r.send === 'check' ? p('To check', 'warnp') : r.send === 'left_out' ? p('Left out', 'of-off') : p('Not delivered yet', 'of-off');
   }
-  const outLeftWhy = r => r.send === 'check' ? 'Check this one first' : 'Left out: ' + ({ agent: 'a real estate agent lives here', stop: 'asked not to be contacted', maybe: 'may have asked not to be contacted', lately: 'written to in the last six months', twice: 'in another batch already' }[r.why] || 'your choice');
+  const outLeftWhy = r => r.not_sent ? 'Closed, not sent' : r.send === 'check' ? 'Check this one first' : 'Left out: ' + ({ agent: 'a real estate agent lives here', stop: 'asked not to be contacted', maybe: 'may have asked not to be contacted', lately: 'written to in the last six months', twice: 'in another batch already' }[r.why] || 'your choice');
   const outSub = r => { const nm = r.names_on_letter || r.names || '';
     if (!r.delivered_on && !r.said && r.send === 'left_out') return `${{ agent: 'An agent\'s home', stop: 'Asked not to be contacted', maybe: 'May have asked not to be contacted', lately: 'Written to in the last six months', twice: 'In another batch already' }[r.why] || 'Your choice'}. ${r.batch}`;
     return `${nm ? nm + '. ' : ''}${r.batch}${r.said && r.replied_at ? `, ${r.how ? lbl(OUT_HOW, r.how).toLowerCase() + ' ' : ''}${shortDay(r.replied_at)}` : r.delivered_on ? ', ' + outDay(r.delivered_on) : ''}`; };
@@ -16122,7 +16122,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const outQueue = fn => (OUT.q = OUT.q.then(fn).catch(() => { }));   // one change to the kept copies at a time, in order
   const outKeep = (what, data, ep) => { const d = JSON.parse(JSON.stringify(data)); return outQueue(() => outKeepNow(what, d, ep)); };
   async function outKept(what) { try { const k = await outStore('kept', 'readonly', s => s.get(capMe() + ':' + what)); return k && k.by === capMe() ? k : null; } catch (_) { return null; } }
-  const outForget = () => { OUT.epoch++; PR.page++; PR.seq++; clearTimeout(outAhead.t); PR.list = PR.open = PR.found = PR.leads = null; PR.q = ''; outStore('kept', 'readwrite', s => s.clear()).catch(() => { }); };
+  const outForget = () => { OUT.epoch++; PR.page++; PR.seq++; clearTimeout(outAhead.t); clearTimeout(prLook.t); PR.list = PR.open = PR.found = PR.leads = null; PR.q = ''; const top_ = $('#prTop'); if (top_) { top_.hidden = true; top_.innerHTML = ''; } outStore('kept', 'readwrite', s => s.clear()).catch(() => { }); };
   // one tap (or "the rest", rows being the letters his page showed): kept first, painted, then sent
   async function outTick(taps) {
     const on = outToday();
@@ -16137,18 +16137,27 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const by = new Map(rows.map(r => [r.id, r])), out = new Map(), get = id => { if (!out.has(id)) { if (!by.has(id)) return null; out.set(id, Object.assign({}, by.get(id))); } return out.get(id); };
     Q.forEach(({ t }) => (t.what === 'rest' ? t.rows : [t.row]).forEach(id => { const r = get(id); if (!r || (t.what === 'rest' && !r.to_walk)) return;
       r.delivered_on = t.what === 'delivered' || t.what === 'rest' ? t.on : null; r.undelivered = t.what === 'not_delivered' ? t.why || 'Couldn\'t deliver' : ''; r.came_back_on = null; r.waiting = true;
-      r.to_walk = r.send === 'send' && !r.delivered_on && !r.undelivered && !r.outcome; }));
+      r.to_walk = r.send === 'send' && !r.delivered_on && !r.undelivered && !r.outcome && !r.replied_at; }));
     return rows.map(r => out.get(r.id) || r);
   }
   // the counts a batch shows, worked out from its letters (as outreach_batch_json does)
-  const outCounts = (b, rows) => { const n = f => rows.filter(f).length; return Object.assign({}, b, { total: n(r => r.send === 'send' || r.delivered_on), delivered: n(r => r.delivered_on), to_walk: n(r => r.to_walk), undelivered: n(r => r.undelivered), came_back: n(r => r.came_back_on),
+  const outCounts = (b, rows) => { const n = f => rows.filter(f).length; return Object.assign({}, b, { total: n(r => (r.send === 'send' && !r.not_sent) || r.delivered_on), delivered: n(r => r.delivered_on), to_walk: n(r => r.to_walk), undelivered: n(r => r.undelivered), came_back: n(r => r.came_back_on),
     replies: n(r => r.replied_at), to_check: n(r => r.send === 'check' && !r.delivered_on && !r.outcome), left_out: n(r => r.send === 'left_out' && !r.delivered_on) }); };
+  const outFin = b => !b.to_walk && !b.to_check && (b.delivered || b.finished_at) ? b.finished_at || new Date().toISOString() : null;
+  // who may be written to has just changed (a stop saved, lifted, or answered with "Different person"). It can touch letters in any batch, so
+  // every batch kept on this phone goes at once, the ones in memory too, and they are read afresh. Ticks not sent yet are in their own store
+  // and stay. If the signal goes before they are read again, a batch says it isn't on this phone: better that than a letter offered to someone
+  // who asked for none. A batch on screen is read again where it is (the check page does its own)
+  async function outAfresh() {
+    OUT.ver++; PR.found = null; if (!$('#prPage, #prCheck')) PR.open = null;
+    await outQueue(() => outStore('kept', 'readwrite', s => s.clear())); outListRead(bgRpc); if ($('#prPage') && PR.open) prOpenLoad(PR.open.id);
+  }
   // letters the database has just answered with, onto the batch on screen and onto every copy this phone keeps of a batch they are in, open or
   // not. A copy that can't be brought up to date is dropped: better none than one that shows a letter still to walk after it has gone.
   function outMerge(rows) {
     PR.found = null; rows = (rows || []).filter(r => r && okId(r.id) && okId(r.batch_id)); if (!rows.length) return; OUT.ver++;
     const ep = OUT.epoch, by = new Map(rows.map(r => [r.id, r])), put = B => { const L = B.rows.map(r => { const x = by.get(r.id); return x ? Object.assign({}, r, Object.fromEntries(Object.keys(r).filter(k => k in x).map(k => [k, x[k]]))) : r; }); return Object.assign(outCounts(B, L), { rows: L }); };
-    const line = (list, B) => { const b = list && (list.batches || []).find(x => x.id === B.id); if (b) { Object.assign(b, outCounts({}, B.rows)); b.finished_at = !b.to_walk && !b.to_check && b.delivered ? b.finished_at || new Date().toISOString() : null; } return !!b; };
+    const line = (list, B) => { const b = list && (list.batches || []).find(x => x.id === B.id); if (b) { Object.assign(b, outCounts({}, B.rows)); b.finished_at = outFin(b); } return !!b; };
     if (PR.open && rows.some(r => r.batch_id === PR.open.id)) { PR.open = put(PR.open); prListFromOpen(); }
     new Set(rows.map(r => r.batch_id)).forEach(id => outQueue(async () => {
       if (ep !== OUT.epoch) return; const drop = () => outStore('kept', 'readwrite', s => s.delete(capMe() + ':batch:' + id));
@@ -16161,7 +16170,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (r.error || !r.data) { const m = String((r.error && r.error.message) || 'No answer');   // whatever went wrong, every tap stays here and is tried again
       const say = netErr(r.error) ? '' : authErr(r.error) ? 'Sign in again to send them. They send by themselves once you have.' : m; part.forEach(c => { c.reason = say; }); await outPut(part); return 'net'; }
     const by = new Map((r.data.done || []).map(d => [d.client_key, d])), gone = [], bad = [];
-    part.forEach(c => { const d = by.get(c.key); if (!d) return; if (d.ok) gone.push(c.key); else { c.state = 'refused'; c.reason = d.why || 'It didn\'t save'; bad.push(c); } });
+    // what didn't go as he tapped it is said until he taps OK: a tick refused, letters "the rest" couldn't mark, and one that was in the
+    // letterbox before they asked for none (saved here since he had no signal then, and counted)
+    const now_ = new Map((r.data.rows || []).map(x => [x.id, x])), names = L => andList(L.map(x => x.address)), low = t => t.charAt(0).toLowerCase() + t.slice(1);
+    part.forEach(c => { const d = by.get(c.key), t = c.t; if (!d) return;
+      const sk = d.skipped || [], late = d.ok && (t.what === 'delivered' || t.what === 'rest') ? (t.rows || [t.row]).map(id => now_.get(id)).filter(x => x && x.why === 'stop' && x.delivered_on) : [];
+      if (sk.length && PR.rest && PR.rest.batch === t.batch) { PR.rest.rows = PR.rest.rows.filter(id => !sk.some(x => x.row === id)); if (!PR.rest.rows.length) PR.rest = null; }
+      c.reason = !d.ok ? `${d.why || 'It didn\'t save'}.${t.what === 'delivered' || t.what === 'not_delivered' ? ' Your tick wasn\'t saved.' : ''}`
+        : [sk.length ? `${sk.length === 1 ? 'This one wasn\'t' : 'These weren\'t'} marked delivered. ${sk.map(x => `${x.address}: ${low(x.why)}.`).join(' ')}` : '', late.length ? `Delivered${t.what === 'rest' ? ` to ${names(late)}` : ''}, and they have since asked not to be contacted. It is counted, and nothing more goes to them.` : ''].filter(Boolean).join(' ');
+      if (c.reason) { c.state = 'refused'; bad.push(c); } else gone.push(c.key); });
     outMerge(r.data.rows); await outDel(gone); if (bad.length) await outPut(bad); prPaintTicks();
     return gone.length || bad.length ? 'ok' : 'net';
   }
@@ -16215,24 +16232,28 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!PR.list) { const k = await outKept('list'); if (k && !PR.list) { PR.list = k.data; PR.listAt = k.at; } } if (!prHere(me)) return;
     if (PR.list) prListPaint();
     if (OFF.on) { if (!PR.list) $('#prList').innerHTML = '<p class="small" id="prListOff">Your batches need signal. They show here when it returns.</p>'; return; }
-    const ep = OUT.epoch; let r, v; for (let i = 0; i < 4; i++) { v = OUT.ver; try { r = await sb.rpc('agent_outreach', { p_q: '', p_opts: {} }); } catch (e) { r = { error: e }; } if (v === OUT.ver || r.error) break; }
-    if (ep !== OUT.epoch) return;   // signed out while it was read
-    if (!r.error && r.data) { PR.list = r.data; PR.listAt = null; outKeep('list', r.data, ep); outAhead(); }
-    if (!prHere(me)) return;
+    const r = await outListRead(sb.rpc.bind(sb)); if (!r || !prHere(me)) return;
     if (r.error && !PR.list) { $('#prList').innerHTML = `<div class="card warnc tight" id="prListErr"><p class="small" style="margin:0">${netErr(r.error) ? 'Your batches didn\'t load. Check you have signal, then open this page again.' : 'Your batches didn\'t load: ' + esc(r.error.message || 'try again.')}</p></div>`; return; }
     prListPaint();
   }
-  // batches still to walk are kept on the phone ahead of time, so one opens at the letterbox with no signal
+  // the batches read and kept; nothing back when he signed out while they were read
+  async function outListRead(rpc) {
+    const ep = OUT.epoch; let r, v; for (let i = 0; i < 4; i++) { v = OUT.ver; try { r = await rpc('agent_outreach', { p_q: '', p_opts: {} }); } catch (e) { r = { error: e }; } if (v === OUT.ver || r.error) break; }
+    if (ep !== OUT.epoch) return null;
+    if (!r.error && r.data) { PR.list = r.data; PR.listAt = null; outKeep('list', r.data, ep); outAhead(); }
+    return r;
+  }
+  // batches still to walk are kept on the phone ahead of time, so one opens at the letterbox with no signal. Read again every time, however
+  // new the copy: somebody may have asked not to be contacted a minute ago, on the laptop
   function outAhead() { clearTimeout(outAhead.t); outAhead.t = setTimeout(async () => { const ep = OUT.epoch;
-    for (const b of (PR.list && PR.list.batches || []).filter(x => x.to_walk).slice(0, 5)) { if (OFF.on || navigator.onLine === false || !IS_AGENT || ep !== OUT.epoch) return; if (PR.open && PR.open.id === b.id) continue;
-      const k = await outKept('batch:' + b.id); if (k && Date.parse(k.at) > Date.now() - 600000) continue;
+    for (const b of (PR.list && PR.list.batches || []).filter(x => x.to_walk).slice(0, 5)) { if (OFF.on || navigator.onLine === false || !IS_AGENT || ep !== OUT.epoch) return;
       const v = OUT.ver; try { const { data, error } = await bgRpc('agent_outreach_batch', { p_id: b.id }); if (error) return; if (data && v === OUT.ver) await outKeep('batch:' + b.id, data, ep); } catch (_) { return; } }   // (a tick landed while it was read: this copy is older than the tick, so it isn't kept)
   }, 1200); }
-  const outState = b => b.to_check ? ['To check', 'warnp'] : b.finished_at || (!b.to_walk && b.delivered) ? ['Delivered', 'okp'] : b.delivered || b.undelivered ? ['Delivering', 'lead-pill'] : ['Ready to walk', 'of-off'];
+  const outState = b => b.to_check ? ['To check', 'warnp'] : b.finished_at && !b.total ? ['Not sent', 'of-off'] : b.finished_at || (!b.to_walk && b.delivered) ? ['Delivered', 'okp'] : b.delivered || b.undelivered ? ['Delivering', 'lead-pill'] : ['Ready to walk', 'of-off'];
   const outBar = b => `<span class="pr-bar" aria-hidden="true"><i style="width:${b.total ? Math.round(100 * b.delivered / b.total) : 0}%"></i></span>`;
   function prListPaint() {
     const box = $('#prList'), D = PR.list; if (!box || !D) return;
-    const B = (D.batches || []).filter(b => okId(b.id)), N = (D.next || []).filter(x => okId(x.id) && okId(x.batch_id)), done = b => outState(b)[0] === 'Delivered', here = $('#prPage').dataset.open || (prWide() && PR.open ? PR.open.id : '');
+    const B = (D.batches || []).filter(b => okId(b.id)), N = (D.next || []).filter(x => okId(x.id) && okId(x.batch_id)), done = b => ['Delivered', 'Not sent'].includes(outState(b)[0]), here = $('#prPage').dataset.open || (prWide() && PR.open ? PR.open.id : '');
     const fits = { all: () => true, letter: b => b.kind === 'letter', flyer: b => b.kind === 'flyer', done }, L = B.filter(fits[PR.kind] || fits.all);
     const at = x => plink(`prospecting/batch/${x.batch_id}/${x.id}`, `<span translate="no">${esc(x.address)}</span>`);
     box.innerHTML = `${N.length ? `<div class="card note tight pr-next" id="prNext"><p><strong>${N.length === 1 ? '1 reply needs' : N.length + ' replies need'} a next step.</strong> ${N.length < 5 ? andList(N.map(at)) : N.slice(0, 3).map(at).join(', ') + `, and <button class="btn link" type="button" data-prnextall>${N.length - 3} more</button>`}</p>${N.length < 5 ? '' : `<ul id="prNextAll" hidden>${N.slice(3).map(x => `<li>${at(x)}</li>`).join('')}</ul>`}</div>` : ''}
@@ -16243,7 +16264,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${B.length ? `<div class="toolbar">${plink('prospecting/results', 'What\'s working', 'btn ghost')}</div>` : ''}`;
   }
   // the batch open beside the list: its line in the list says the same
-  function prListFromOpen() { const O = PR.open; if (!O || !PR.list) return; const b = PR.list.batches.find(x => x.id === O.id); if (!b) return; Object.assign(b, outCounts({}, outOver(O.rows))); if (!b.to_walk && !b.to_check && b.delivered) b.finished_at = b.finished_at || new Date().toISOString(); else b.finished_at = null; prListPaint(); }
+  function prListFromOpen() { const O = PR.open; if (!O || !PR.list) return; const b = PR.list.batches.find(x => x.id === O.id); if (!b) return; Object.assign(b, outCounts({}, outOver(O.rows))); b.finished_at = outFin(b); prListPaint(); }
   async function prOpenLoad(id, me) {
     if (!PR.open || PR.open.id !== id) { const k = await outKept('batch:' + id); if (!prHere(me)) return; if (k) { PR.open = k.data; PR.openAt = k.at; prPaintOpen(); } else PR.open = null; }
     if (OFF.on) { if (!PR.open) $('#prR').innerHTML = '<p class="small" id="prOpenOff">This batch isn\'t on this phone yet. It opens when the signal returns.</p>'; return; }
@@ -16254,7 +16275,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     PR.open = r.data; PR.openAt = null; outKeep('batch:' + id, r.data, ep); prPaintOpen(); if (prWide()) prListPaint();
   }
   function outRowHTML(r) {
-    const nm = r.names_on_letter || r.names, off = navigator.onLine === false || OFF.on, out = r.send !== 'send' && !r.delivered_on, fixed = !!(r.came_back_on || (r.delivered_on && (r.replied_at || r.outcome)));   // one that has gone and been answered is taken off on its own page, not by a slip of the thumb here; one answered but never ticked can be
+    const nm = r.names_on_letter || r.names, off = navigator.onLine === false || OFF.on, out = (r.send !== 'send' || r.not_sent) && !r.delivered_on, fixed = !!(r.came_back_on || (r.delivered_on && (r.replied_at || r.outcome)));   // one that has gone and been answered is taken off on its own page, not by a slip of the thumb here; one answered but never ticked can be
     const bits = out ? [esc(outLeftWhy(r))] : [nm ? `<span translate="no">${esc(nm)}</span>` : '', r.undelivered ? `Couldn't deliver${r.undelivered !== 'Couldn\'t deliver' ? ': ' + esc(r.undelivered.toLowerCase()) : ''}` : '', r.came_back_on ? 'Letter came back' : '', r.said ? esc(lbl(OUT_SAID, r.said)) : '', r.note ? esc(r.note) : '', r.waiting && off ? 'Waiting for signal' : ''].filter(Boolean);
     const body = `<span class="pr-box" aria-hidden="true">${r.undelivered ? '×' : '✓'}</span><span class="pr-wt"><strong translate="no">${esc(r.address)}</strong><span class="small">${bits.join('. ')}</span></span>`;
     return `${out || fixed ? `<div class="pr-tick${out ? ' off' : ''}${r.delivered_on ? ' on' : ''}">${body}</div>` : `<button type="button" class="pr-tick${r.undelivered ? ' cant' : ''}" data-tick="${esc(r.id)}" aria-pressed="${!!r.delivered_on}">${body}</button>`}${plink(`prospecting/batch/${r.batch_id}/${r.id}`, '<span aria-hidden="true">›</span>', 'pr-go').replace('<a ', `<a aria-label="Open ${esc(r.address)}" `)}`;
@@ -16327,13 +16348,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (r.error || !r.data) return viewPortalMissing(netErr(r.error) ? 'This page didn\'t open. Check you have signal, then try again.' : undefined);
     PR.open = r.data; PR.openAt = null; const first = new Set(r.data.rows.filter(x => x.send === 'check').map(x => x.id));
     main().innerHTML = `<div class="view-pad pr" id="prCheck"><div class="p-head"><h1 translate="no">${esc(r.data.name)}</h1><span class="small pr-count" id="prCheckN"></span></div><div id="prCheckNote" role="status"></div><div id="prCheckList" class="pr-grid"></div></div>`;
-    const draw = () => { const O = PR.open, F = O.rows.filter(x => (x.flags || []).length && !x.delivered_on).sort((a, b) => (first.has(a.id) ? 0 : 1) - (first.has(b.id) ? 0 : 1)), n = O.rows.filter(x => x.send === 'check' && !x.outcome).length;
+    const draw = () => { const O = PR.open, F = O.rows.filter(x => (x.flags || []).length && !x.delivered_on && !x.not_sent).sort((a, b) => (first.has(a.id) ? 0 : 1) - (first.has(b.id) ? 0 : 1)), n = O.rows.filter(x => x.send === 'check' && !x.outcome).length;
       $('#prCheckN').textContent = outN(O.total + n, O.kind === 'flyer' ? 'flyer' : 'letter', O.kind === 'flyer' ? 'flyers' : 'letters');
       $('#prCheckNote').innerHTML = n ? `<div class="card note tight"><p><strong>${n} to check</strong> before this batch is ready</p></div>` : `<div class="card okc tight" id="prCheckDone"><p>Nothing left to check. This batch is ready to print and walk.</p><div class="toolbar">${plink('prospecting/batch/' + O.id, 'Open the batch', 'btn primary')}</div></div>`;
       $('#prCheckList').innerHTML = F.map(x => `<div class="card tight pr-chk" data-chk="${esc(x.id)}"><h3 translate="no">${esc(x.address)}</h3><p class="small">${outFlagLines(x)}</p>${x.names_on_letter !== x.names && x.names_on_letter ? `<p class="small">On the letter: <span translate="no">${esc(x.names_on_letter)}</span></p>` : ''}${outCheckActs(x)}<p class="small pr-chkgo">${plink(`prospecting/batch/${O.id}/${x.id}`, 'Open this address')}</p></div>`).join('') || '<p class="small">No agents, lawyers acting as trustees, or people who asked not to be contacted were found in this batch.</p>'; };
     draw(); top();
     $('#prCheck').addEventListener('click', async e => { const b = e.target.closest('[data-decide]'); if (!b) return; const id2 = b.id, x = await leadCall(b, 'agent_outreach_decide', { p_row: b.dataset.row, p: Object.assign({ do: b.dataset.decide }, b.dataset.stop ? { stop: b.dataset.stop } : {}) }); if (!x || !$('#prCheck') || me !== PR.page) return;
-      outMerge([x]); draw(); const nb = document.getElementById(id2); if (nb) nb.focus({ preventScroll: true }); });
+      const paint = () => { draw(); const nb = document.getElementById(id2); if (nb) nb.focus({ preventScroll: true }); }; outMerge([x]); paint(); if (b.dataset.decide !== 'different') return;
+      await outAfresh(); const v = OUT.ver; let q; try { q = await bgRpc('agent_outreach_batch', { p_id: id }); } catch (_) { q = {}; } if (q.data && v === OUT.ver && me === PR.page && $('#prCheck')) { const moved = JSON.stringify(PR.open.rows) !== JSON.stringify(q.data.rows); PR.open = q.data; if (moved) paint(); } });
   }
 
   /* someone replied (screen 3): find the letter by the address, a name or the number, then what they said. Nothing typed is lost if it doesn't save */
@@ -16357,7 +16379,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $('#prRepFound').innerHTML = `<div class="card tight pr-picked" id="prPicked"><div><strong translate="no">${esc(outFull(r))}</strong><span class="small">${r.names ? `<span translate="no">${esc(r.names)}</span>. ` : ''}${r.delivered_on ? `${outThing(r.kind)} delivered ${esc(outDay(r.delivered_on))}` : `${esc(r.batch)}, not marked delivered`}</span></div><button class="btn link" type="button" id="prRepOther">Not this one</button></div>`;
       $('#prRepOther').addEventListener('click', () => { $('#prRepFind').hidden = false; $('#prRepForm').hidden = true; $('#prRepFound').innerHTML = ''; look(); $('#prRepQ').focus(); });
       if (!$('#prPhone').value) $('#prPhone').value = r.phone || ''; if (!$('#prEmail').value) $('#prEmail').value = r.email || '';
-      const P = r.people || []; $('#prWho').innerHTML = P.map(n => `<label class="chip"><input type="checkbox" value="${esc(n)}" checked><span translate="no">${esc(n)}</span></label>`).join(''); show(); };
+      const P = r.people || [], ask = r.askers || P; $('#prWho').innerHTML = P.map(n => `<label class="chip"><input type="checkbox" value="${esc(n)}"${ask.includes(n) ? ' checked' : ''}><span translate="no">${esc(n)}</span></label>`).join(''); show(); };
     const show = () => { const s = said(), h = ($('input[name="prHow"]:checked') || {}).value; $('#prWhoBox').hidden = s !== 'stop'; $('#prWhoBox fieldset').hidden = (R0 && R0.people || []).length < 2; $('#prApptBox').hidden = s !== 'appraisal'; $('#prEmail').hidden = h !== 'emailed' && !$('#prEmail').value; };
     const look = async () => { const q = $('#prRepQ').value.trim(), s = ++seq; if (!q) { $('#prRepFound').innerHTML = '<p class="small">Type a bit of the address, their name or their number.</p>'; return; }
       let r; try { r = await sb.rpc('agent_outreach', { p_q: q, p_opts: { limit: 12 } }); } catch (e) { r = { error: e }; } if (s !== seq || !here() || $('#prRepFind').hidden) return;
@@ -16370,7 +16392,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#prRepSave').addEventListener('click', async e => { const b = e.currentTarget, s = said(); if (!s) return atBtn(b, 'Tap what they said first.', 'err'); if (!R0) return;
       const who = [...$$('#prWho input:checked')].map(i => i.value); if (s === 'stop' && (R0.people || []).length && !who.length) return atBtn(b, 'Tap who asked not to be contacted.', 'err');
       const r = await leadCall(b, 'agent_outreach_reply', { p: Object.assign({ row: R0.id, how: $('input[name="prHow"]:checked').value, said: s, note: $('#prNote').value.trim(), phone: $('#prPhone').value.trim(), email: $('#prEmail').value.trim(), client_key: key }, s === 'appraisal' && $('#prAppt').value ? { appointment: $('#prAppt').value } : {}, s === 'stop' && who.length ? { who } : {}) });
-      if (!r || !here()) return; outMerge([r]); outDirty(); const to = `prospecting/batch/${r.batch_id}/${r.id}`; setAddr(to, 'replace'); portalOpen(to); });
+      if (!r) return; if (s === 'stop') await outAfresh(); else outMerge([r]); if (!here()) return; outDirty(); const to = `prospecting/batch/${r.batch_id}/${r.id}`; setAddr(to, 'replace'); portalOpen(to); });
     if (rowId) { let r; try { r = await sb.rpc('agent_outreach_row', { p_id: rowId }); } catch (e) { r = { error: e }; } if (!here()) return; if (r.error || !r.data) return viewPortalMissing(); pick(r.data); }
     else { look(); $('#prRepQ').focus({ preventScroll: true }); }
   }
@@ -16386,7 +16408,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       case 'undone': return 'Tick taken off'; case 'came_back': return off ? `"${th} came back" taken off` : `${th} came back.${note}`; case 'called': return 'You called';
       case 'reply': return [d.how ? lbl(OUT_HOW, d.how) + '.' : '', d.said ? lbl(OUT_SAID, d.said) + '.' : '', d.note || '', [d.phone, d.email].filter(Boolean).join(', ')].filter(Boolean).join(' ') || 'Replied';
       case 'appointment_set': return off ? 'Appraisal booking taken off' : `Appraisal booked for ${outDay(e.on_date)}`; case 'appointment_run': return off ? 'Appraisal done taken off' : 'Appraisal done'; case 'listed': return off ? 'Listed taken off' : 'Listed'; case 'sold': return off ? 'Sold taken off' : 'Sold';
-      case 'lead': return 'Made a lead'; case 'contact': return 'Kept as a contact'; case 'closed': return d.why === 'stop' ? 'Closed: do not contact' : 'Closed'; case 'reopened': return 'Opened again';
+      case 'lead': return 'Made a lead'; case 'contact': return 'Kept as a contact'; case 'closed': return d.why === 'stop' ? 'Closed: do not contact' : d.why === 'not_sent' ? 'Closed, not sent' : 'Closed'; case 'reopened': return 'Opened again';
       case 'left_out': return 'Left out: asked not to be contacted';
       case 'decided': return { leave_out: 'You left it out', send: 'You chose to send it', lawyer_off: 'The lawyer left off the letter', all_names: 'All names kept on the letter', different: 'You said it is a different person', maybe: 'Held to check: they may have asked not to be contacted', lifted: '"Do not contact" lifted' }[d.do] || 'Checked';
       default: return String(e.kind || '');
@@ -16441,9 +16463,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#prRow').addEventListener('click', async e => {
       const b = e.target.closest('button'); if (!b) return; const D = b.dataset;
       if (b.id === 'prTlAll') { $$('#prTl li[hidden]').forEach(x => { x.hidden = false; }); b.parentNode.remove(); return; }
-      if (D.lift) { if (D.sure !== '1') { D.sure = '1'; b.textContent = 'Tap again: letters may go to them'; return; } if (await leadCall(b, 'agent_outreach_stop', { p: { stop: D.lift, lift: true } })) again(); return; }
+      if (D.lift) { if (D.sure !== '1') { D.sure = '1'; b.textContent = 'Tap again: letters may go to them'; return; } if (await leadCall(b, 'agent_outreach_stop', { p: { stop: D.lift, lift: true } })) { await outAfresh(); again(); } return; }
       if (D.stoplink) { if (await leadCall(b, 'agent_outreach_stop', { p: { stop: D.stoplink, contact_id: D.cid } })) again(); return; }
-      if (D.decide) { const x = await leadCall(b, 'agent_outreach_decide', { p_row: r.id, p: Object.assign({ do: D.decide }, D.stop ? { stop: D.stop } : {}) }); if (x) { outMerge([x]); again(); } return; }
+      if (D.decide) { const x = await leadCall(b, 'agent_outreach_decide', { p_row: r.id, p: Object.assign({ do: D.decide }, D.stop ? { stop: D.stop } : {}) }); if (x) { if (D.decide === 'different') await outAfresh(); else outMerge([x]); again(); } return; }
       if (D.box) { const on = b.getAttribute('aria-pressed') === 'true', x = await leadCall(b, 'agent_outreach_mark', { p: { ticks: [Object.assign({ row: r.id, on: outToday() }, outStamp([r]), on ? (D.box === 'came_back' ? { what: 'came_back', off: true } : { what: 'undo' }) : { what: D.box })] } });
         if (!x) return; const d = (x.done || [])[0] || {}; if (!d.ok) return atBtn(b, d.why || 'Not saved. Try again.', 'err'); outMerge(x.rows); again(); return; }
       if (D.later) { const f = OUT_KIND.find(k => k[0] === D.later)[2], on = $('#prLaterOn').value || outToday(), x = await leadCall(b, 'agent_outreach_mark', { p: { ticks: [Object.assign({ row: r.id, what: D.later }, outStamp([r]), r[f] ? { off: true } : { on })] } });

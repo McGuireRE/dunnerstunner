@@ -50,6 +50,8 @@ new ones are added, and no tick, reply or choice of Tim's changes. A later send 
   address still to go in another batch, or someone who may have asked not to be contacted (another name, or none, at the address that asked;
   an initial and the same surname anywhere).
 - `left_out` rows plainly match someone who asked not to be contacted. Leave them so: only Tim says "Different person".
+- "Do not contact" goes by the names on the title. A nickname isn't caught (Bill for William, Peggy for Margaret), except at the address that
+  asked: if you know someone by another name, tell Tim.
 - `one_word`: rows with a name that is one word only (`n`, `address`, `name`). One word can't be held against anyone who asked, except at their
   own address. Read `__res.one_word` in the page, tell Tim how many, and put the full name in a new batch if the title has one.
 - `names` as "Surname, First" is read as one person, so either order is safe. A list, one person each, is still best.
@@ -57,7 +59,7 @@ new ones are added, and no tick, reply or choice of Tim's changes. A later send 
 ## 3. Printing
 Do not print while `to_check` is above 0. Tell Tim: "Hilltop 3 is in Prospecting. 2 to check before it prints." He does it on "Check before you print".
 Then print only the rows with `to_walk` true (a row can be ticked to send and still be held, because somebody has since asked not to be
-contacted, replied, or had theirs), with the names it gives (a lawyer left off is gone from `names_on_letter`, never from `names`):
+contacted, or because they have replied or had theirs already), with the names it gives (a lawyer left off is gone from `names_on_letter`, never from `names`):
 ```js
 await __renew(); const q = await __c.rpc('agent_outreach_batch', { p_id: __res.batch_id }); window.__print = (q.data?.rows || []).filter(r => r.to_walk === true).map(r => ({ address: r.address, suburb: r.suburb, names: r.names_on_letter }));
 JSON.stringify({ err: q.error?.message || null, print: __print.length, to_check: q.data?.to_check, left_out: q.data?.left_out })
@@ -77,17 +79,25 @@ Each row is as in step 2 with `history`. Leave out whatever the tracker doesn't 
   `appointment_set_on`, `appointment_run_on`, `listed_on`, `sold_on`, `closed_on`. `not_delivered` is the reason, in words.
 - `how`: `called`, `texted`, `emailed`, `in_person`. `said`: `offer`, `later`, `appraisal`, `not_selling`, `came_back`, `stop`. Anything else skips the row
   and says so: map the tracker's own words to these with Tim first, once, and keep the original words in `note`.
-- `said: 'stop'` adds the "do not contact", closes the row, and leaves out every later letter to that name.
+- `said: 'stop'` adds the "do not contact", closes the row, and leaves out every later letter to that name. It is for the owners named: a
+  trustee company, a lawyer named with two others or an agent on the title is left out of it, unless nobody else is named.
+- `not_sent: true`: the letter never went, or nobody knows that it did. The row is closed (on `closed_on`, or the day the batch was printed): it is
+  never to walk or print, never counted as sent or delivered, never holds its batch open, and a later letter to that address isn't held for it. It
+  can't be with `delivered_on`, `came_back_on` or `not_delivered`. Tim can open one again on its own page.
+- A row with no `delivered_on`, reply or `closed_on`, and no `not_sent`, is a letter STILL TO GO: it shows as "Ready to walk", and any later letter
+  to that address is held to check. The tracker has about 400 letters never marked delivered, so ASK TIM FIRST, batch by batch: "These letters
+  aren't marked delivered. Which are still to go?" The ones he names go in with no history. Every other one gets `not_sent: true`. If he knows a
+  batch was delivered but not ticked, ask him the day and give it `delivered_on`. Never decide it for him, and load nothing until he has answered.
 - A reply with no `closed_on` shows as "needs a next step". ASK TIM FIRST which old replies are finished; those get `closed_on`.
 - `batch` for each tracker batch: a key made from its name and month, such as `tracker-hilltop-1`. Keep the list of keys for a second send.
 
-Before the first send: read the Sheet (never change it), count its rows for each batch, and show Tim the counts and the mapping of his words. After each
+Before the first send: read the Sheet (never change it), count its rows for each batch (delivered, not marked delivered, replied), and show Tim the counts and the mapping of his words. After each
 send, check as in step 2. After the last:
 ```js
 await __renew(); const t = await __c.rpc('agent_outreach_results', { p_kind: 'letter' }); JSON.stringify({ err: t.error?.message || null, all: t.data?.all })
 ```
 `delivered` + `came_back`, `replies`, `listed` and `sold` equal the tracker's own totals, less any skipped rows. If they don't, stop and say which batch differs; nothing
-is deleted. Once Tim agrees, the Sheet becomes a read-only copy (he changes its sharing, or says so), and the prospect-area-search skill is changed to
+is deleted. Then open Outreach: the only tracker batches "Ready to walk" are the ones Tim said are still to go. Once Tim agrees, the Sheet becomes a read-only copy (he changes its sharing, or says so), and the prospect-area-search skill is changed to
 file here in place of adding rows to the Sheet.
 
 ## 5. When it refuses
