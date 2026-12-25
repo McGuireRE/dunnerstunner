@@ -1874,7 +1874,7 @@ Tests: tests/portal-copy-rollback.js/.sql (builds portal-copy-practice.sql), tes
 
 ## 086 (provisional number, built 24 December 2026, NOT applied): Your campaign (CAMPAIGN-PAGE-PLAN.md, job 2c)
 
-No new table. Rollback test `tests/campaign-rollback.js` (+ `.sql`; output kept as `tests/campaign-practice.sql`), stand-in `tests/campaign-standin.sql`.
+One new table, for the calendar link's key. Rollback test `tests/campaign-rollback.js` (+ `.sql`; output kept as `tests/campaign-practice.sql`), stand-in `tests/campaign-standin.sql`.
 
 - `qa_answers.value.comment` (source `appraisal_priorities`): a short comment beside an answer, up to 500 letters; a comment alone counts as an answer.
 - `property_timelines.campaign_package` (jsonb {pkg, band, items, extras [{name, price}], quoted, override}; the agreement's own campaign shape),
@@ -1889,5 +1889,13 @@ No new table. Rollback test `tests/campaign-rollback.js` (+ `.sql`; output kept 
   `agent_campaign_show(p_property)`, `agent_timeline_template_part(p_key, p_part)`. Sellers: `vendor_campaign_read(p_property)` (this round's
   sellers, only while shared), `vendor_timelines_mine` (now with `campaign`), `vendor_priorities_read` (now with `places`, `shared` and `campaign`).
   Both campaign reads answer from `campaign_seller_view`: the seller's timeline, the shot list and the package's items, never a price.
+- `campaign_calendars` (timeline_id key, key unique, made_at): the calendar link's key (plan section 5), 43 URL-safe characters from 256 random
+  bits (`offer_token`). The key itself, not its hash, because Tim and the sellers must be able to copy the link again. RLS on, no policies,
+  nothing granted to anyone, the service role included. `agent_campaign_share` makes it on sharing and deletes it when sharing stops;
+  `agent_campaign_calendar_new(p_timeline)` replaces it (event `campaign_calendar_new`, never the key). Both campaign reads give it as `calendar`, null
+  unless shared. `campaign_calendar_read(p_key)` (service role only) gives exactly `timeline_seller_view`, or null for anything that isn't the
+  live key of an open, shared timeline.
+- Edge function `campaign-calendar` (`fn/campaign_calendar.ts`, handler and `tests/campaign-calendar-fn.test.js`): GET or HEAD
+  `/campaign-calendar/<key>.ics`, deployed with the gateway's sign-in check OFF. The calendar is written by `TLC.calItems` and `TLC.ics` (`src/timeline-core.js`).
 - `appraisal_snapshot_build` seals look 13, and the closing panel's earlier standard button as "Let's plan your campaign".
 - Email: `fn/notify.ts` (`appraisal_notify_handler.ts`) claims changed answers in the same five-minute sweep (`appraisal_changes_claim`): deploy it after the migration.

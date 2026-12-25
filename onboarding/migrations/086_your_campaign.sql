@@ -1,6 +1,6 @@
 -- 086 (provisional number, not applied): "Your campaign" (CAMPAIGN-PAGE-PLAN.md, job 2c). Look 13.
 --
--- No new table. Everything is kept where the portal already keeps it:
+-- One new table, and only for the calendar link (section 5 of the plan). Everything else is kept where the portal already keeps it:
 --   qa_answers.value.comment        a short comment beside an answer to a Your priorities question (up to 500 letters). ap_pri_answer
 --                               keeps it, so it is saved by the same functions as the answer (the seller's own, and Tim's in person).
 --   property_timelines              three columns, one set for each round of owners: campaign_package (the marketing package chosen
@@ -9,6 +9,14 @@
 --   timeline_templates.part         which picker on Your campaign a template belongs to: prep, photos, market, settle, or none.
 --   appraisal_events                one new kind, answer_changed: a seller changed an answer Tim already had. The question only, never
 --                               the answer. The existing five-minute job sends the email, ten minutes after the first change.
+--
+--   campaign_calendars (new)        the calendar link's key, one for each shared campaign: 256 random bits (018's offer_token). The key itself is
+--                               kept, not its hash, because Tim and the sellers must be able to open or copy the link again, and a hash can't
+--                               be turned back. What the key opens is in this same database, so a hash would guard nothing more. Its own table,
+--                               not a column, because property_timelines is read whole by Tim's screens and by Undo. Nobody can read the
+--                               table, the service role included: the key comes out only through campaign_seller_view (Tim, and this
+--                               round's sellers while it is shared) and agent_campaign_calendar_new. It is made on sharing and deleted
+--                               when sharing stops, so a link once switched off never works again. It is never in an event or an error.
 --
 -- Replaced, each checked against the live function's fingerprint first, so a function that has moved on since stops the migration:
 --   ap_pri_answer (050)             keeps the comment; a comment on its own is an answer too.
@@ -571,7 +579,16 @@ begin
   return jsonb_build_object('ok', true, 'package', o);
 end $$;
 
--- "Share the campaign with them": this round of owners only, on or off again
+-- the calendar link's key while a campaign is shared: nobody reads this table but the functions below
+create table public.campaign_calendars (
+  timeline_id uuid primary key references public.property_timelines(id) on delete cascade,
+  key text not null unique check (key ~ '^[A-Za-z0-9_-]{43}$'),
+  made_at timestamptz not null default now()
+);
+alter table public.campaign_calendars enable row level security;
+revoke all on table public.campaign_calendars from public, anon, authenticated, service_role;
+
+-- "Share the campaign with them": this round of owners only, on or off again. The calendar link comes and goes with it
 create function public.agent_campaign_share(p_timeline uuid, p_on boolean) returns jsonb language plpgsql security definer set search_path = public as $$
 declare t public.property_timelines;
 begin
@@ -580,14 +597,35 @@ begin
   if coalesce(p_on, false) is distinct from (t.campaign_shared_at is not null) then
     update public.property_timelines set campaign_shared_at = case when p_on then now() end, campaign_shared_by = case when p_on then public.timeline_me() end where id = t.id returning * into t;
     insert into public.property_events (property_id, actor, kind, detail) values (t.property_id, public.timeline_me(), case when p_on then 'campaign_shared' else 'campaign_unshared' end, jsonb_build_object('timeline', t.id, 'cycle', t.cycle));
+    delete from public.campaign_calendars where timeline_id = t.id;
+    if p_on then insert into public.campaign_calendars (timeline_id, key) values (t.id, public.offer_token()); end if;
   end if;
   return jsonb_build_object('ok', true, 'shared_at', t.campaign_shared_at);
 end $$;
 
+-- "Make a new link": the old one stops at once, and each seller adds the new one
+create function public.agent_campaign_calendar_new(p_timeline uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare t public.property_timelines; k text;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  t := public.timeline_take(p_timeline);
+  update public.campaign_calendars set key = public.offer_token(), made_at = now() where timeline_id = t.id and t.campaign_shared_at is not null returning key into k;
+  if k is null then raise exception 'Share the campaign with them first'; end if;
+  insert into public.property_events (property_id, actor, kind, detail) values (t.property_id, public.timeline_me(), 'campaign_calendar_new', jsonb_build_object('timeline', t.id, 'cycle', t.cycle));
+  return jsonb_build_object('ok', true, 'calendar', k);
+end $$;
+-- a calendar app's own door, through the campaign-calendar function only: the key turned into exactly what vendor_timeline_read gives this
+-- round's sellers, by the same internal function. Not a key, an old one, one switched off, or an earlier round's: null, all the same
+create function public.campaign_calendar_read(p_key text) returns jsonb language sql stable security definer set search_path = public as $$
+  select public.timeline_seller_view(t) from public.campaign_calendars k join public.property_timelines t on t.id = k.timeline_id
+   where k.key = p_key and t.closed_at is null and t.campaign_shared_at is not null $$;
+
 -- what a seller may see of the campaign: the timeline's own answer (timeline_seller_view: nothing hidden, no note, no comment), the photo
--- shot list from the buyers chosen, and what is in the package, by item, never a price. One answer, two doors. Internal
+-- shot list from the buyers chosen, and what is in the package, by item, never a price; and the calendar link's key while it is shared. One
+-- answer, two doors. Internal
 create function public.campaign_seller_view(t public.property_timelines) returns jsonb language sql stable security definer set search_path = public as $$
   select public.timeline_seller_view(t) || jsonb_build_object('shared', t.campaign_shared_at is not null,
+    'calendar', (select k.key from public.campaign_calendars k where k.timeline_id = t.id and t.campaign_shared_at is not null),
     'shots', coalesce((select b.shots from public.buyer_plans b where b.property_id = t.property_id), '[]'::jsonb),
     'package', case when t.campaign_package is not null then jsonb_build_object('pkg', t.campaign_package->'pkg', 'band', t.campaign_package->'band', 'items', t.campaign_package->'items',
       'extras', (select coalesce(jsonb_agg(jsonb_build_object('name', e.v->'name') order by e.i), '[]'::jsonb) from jsonb_array_elements(coalesce(t.campaign_package->'extras', '[]'::jsonb)) with ordinality e(v, i) where e.v->>'name' <> '')) end) $$;
@@ -615,9 +653,9 @@ create or replace function public.vendor_timelines_mine() returns jsonb language
   where auth.uid() is not null and public.timeline_party(p.id) $$;
 
 -- ── 6. Who may call what ───────────────────────────────────────────────────────
-revoke all on function public.agent_timeline_template_part(text, text), public.agent_campaign_part(uuid, text, text), public.agent_campaign_package(uuid, jsonb), public.agent_campaign_share(uuid, boolean),
+revoke all on function public.agent_timeline_template_part(text, text), public.agent_campaign_part(uuid, text, text), public.agent_campaign_package(uuid, jsonb), public.agent_campaign_share(uuid, boolean), public.agent_campaign_calendar_new(uuid),
   public.agent_campaign_show(uuid), public.vendor_campaign_read(uuid) from public, anon;
-grant execute on function public.agent_timeline_template_part(text, text), public.agent_campaign_part(uuid, text, text), public.agent_campaign_package(uuid, jsonb), public.agent_campaign_share(uuid, boolean),
+grant execute on function public.agent_timeline_template_part(text, text), public.agent_campaign_part(uuid, text, text), public.agent_campaign_package(uuid, jsonb), public.agent_campaign_share(uuid, boolean), public.agent_campaign_calendar_new(uuid),
   public.agent_campaign_show(uuid), public.vendor_campaign_read(uuid) to authenticated;
-revoke all on function public.campaign_seller_view(public.property_timelines), public.appraisal_changes_claim(uuid, text) from public, anon, authenticated;
-grant execute on function public.appraisal_changes_claim(uuid, text) to service_role;
+revoke all on function public.campaign_seller_view(public.property_timelines), public.appraisal_changes_claim(uuid, text), public.campaign_calendar_read(text) from public, anon, authenticated;
+grant execute on function public.appraisal_changes_claim(uuid, text), public.campaign_calendar_read(text) to service_role;

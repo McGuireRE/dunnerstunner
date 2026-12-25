@@ -450,6 +450,7 @@ function q(table){ logCall('from:'+table);
     if(LEAD_TABLES.includes(table)){ if(op!=='select') throw new Error('permission denied for table '+table); if(!isAgentMe()) return {data:single?undefined:[],error:single?{message:'not found'}:null}; }
     // 073: the timeline tables: Tim reads them; only the agent_timeline_* functions write; a seller reads none (vendor_timeline_read is theirs)
     if(TL_TABLES.includes(table)){ if(op!=='select') throw new Error('permission denied for table '+table); if(!isAgentMe()) return {data:single?undefined:[],error:single?{message:'not found'}:null}; tlSync(); if(table==='timeline_templates') TLG(); }
+    if(table==='campaign_calendars') throw new Error('permission denied for table campaign_calendars');   // 086: the calendar links' keys, read by nobody
     if(BD_TABLES.includes(table)){ if(op!=='select') throw new Error('permission denied for table '+table); if(!isAgentMe()) return {data:single?undefined:[],error:single?{message:'not found'}:null}; }   // 085: Buyer development
     if(table==='properties'&&op==='insert'&&(Array.isArray(payload)?payload:[payload]).some(x=>x&&x.profile_only)) throw new Error('Only a lead makes a property profile only');
     if(table==='properties'&&op==='update'&&payload&&payload.profile_only===true) throw new Error("A property file can't be made profile only");
@@ -2848,7 +2849,7 @@ function buyersAiInvoke(o){ const b=o.body; localStorage.setItem('mockBuyersAi',
 // is Preparation, one reading for the seller and for Show the campaign (tlSellerView), a batch of steps off and back, "Offer fell over".
 const TL_TABLES=['property_timelines','timeline_stages','timeline_methods','timeline_steps','timeline_templates','timeline_comments'];
 const TL_RPCS=['agent_timeline_get','agent_timelines_brief','agent_timeline_move','agent_timeline_snooze','agent_timeline_stage_set','agent_timeline_dates','agent_timeline_step','agent_timeline_method','agent_timeline_segment','agent_timeline_whole','agent_timeline_clear_steps','agent_timeline_from_schedule','agent_timeline_comments_seen','agent_timeline_template_save','agent_timeline_template_archive','agent_timeline_show','agent_timeline_steps_remove','agent_timeline_steps_restore','agent_timeline_offer_fell','agent_timeline_offer_fell_undo','vendor_timeline_read','vendor_timelines_mine','vendor_timeline_comment',
-  'agent_timeline_template_part','agent_campaign_part','agent_campaign_package','agent_campaign_share','agent_campaign_show','vendor_campaign_read'];   // 086: Your campaign
+  'agent_timeline_template_part','agent_campaign_part','agent_campaign_package','agent_campaign_share','agent_campaign_show','vendor_campaign_read','agent_campaign_calendar_new'];   // 086: Your campaign
 const TLT=()=>(DB.property_timelines||=[]), TLS=()=>(DB.timeline_stages||=[]), TLM=()=>(DB.timeline_methods||=[]), TLX=()=>(DB.timeline_steps||=[]), TLK=()=>(DB.timeline_comments||=[]);
 const TL_ULT=['deadline','auction','tender','timed'], TL_METHODS=TL_ULT.concat(['priced','negotiation']);
 const TL_SEED=[
@@ -3028,7 +3029,8 @@ function tlSellerView(t){ const td=tlToday(), pid=t.property_id, p=PT().find(x=>
 // 086 campaign_seller_view: the timeline's own answer, the shot list from the buyers, and what is in the package, never a price
 const CP_PARTS=['prep','photos','market','settle'], CP_WHICH='Choose Preparation, Photos and media, On the market or Offers and settlement';
 function cpSellerView(t){ const p=t.campaign_package, b=(DB.buyer_plans||[]).find(x=>x.property_id===t.property_id);
-  return Object.assign(tlSellerView(t),{shared:!!t.campaign_shared_at,shots:JSON.parse(JSON.stringify((b&&b.shots)||[])),package:p?{pkg:p.pkg,band:p.band,items:JSON.parse(JSON.stringify(p.items)),extras:(p.extras||[]).filter(e=>e.name).map(e=>({name:e.name}))}:null}); }
+  const cal=(DB.campaign_calendars||[]).find(k=>k.timeline_id===t.id);   // the calendar link's key, only while it is shared
+  return Object.assign(tlSellerView(t),{shared:!!t.campaign_shared_at,calendar:t.campaign_shared_at&&cal?cal.key:null,shots:JSON.parse(JSON.stringify((b&&b.shots)||[])),package:p?{pkg:p.pkg,band:p.band,items:JSON.parse(JSON.stringify(p.items)),extras:(p.extras||[]).filter(e=>e.name).map(e=>({name:e.name}))}:null}); }
 async function tlRpc(name,a,me){
   if(offline()) return bad('Failed to fetch');
   const agent=isAgentMe(); tlSync(); TLG();
@@ -3227,8 +3229,12 @@ async function tlRpc(name,a,me){
       if(!Object.keys(o.items).length&&!o.extras.length) o=null; }
     t.campaign_package=o; save(); return ok({ok:true,package:o?JSON.parse(JSON.stringify(o)):null}); }
   if(name==='agent_campaign_share'){ const t=tlTake(a.p_timeline), on=!!a.p_on; if(on!==!!t.campaign_shared_at){ Object.assign(t,{campaign_shared_at:on?now():null,campaign_shared_by:on?by:null});
-      (DB.property_events||=[]).push({id:(DB.property_events||[]).length+1,property_id:t.property_id,agreement_id:null,at:now(),actor:by,kind:on?'campaign_shared':'campaign_unshared',detail:{timeline:t.id,cycle:t.cycle}}); }
+      (DB.property_events||=[]).push({id:(DB.property_events||[]).length+1,property_id:t.property_id,agreement_id:null,at:now(),actor:by,kind:on?'campaign_shared':'campaign_unshared',detail:{timeline:t.id,cycle:t.cycle}});
+      DB.campaign_calendars=(DB.campaign_calendars||[]).filter(k=>k.timeline_id!==t.id); if(on) DB.campaign_calendars.push({timeline_id:t.id,key:offerToken(),made_at:now()}); }
     save(); return ok({ok:true,shared_at:t.campaign_shared_at||null}); }
+  if(name==='agent_campaign_calendar_new'){ const t=tlTake(a.p_timeline), k=(DB.campaign_calendars||[]).find(x=>x.timeline_id===t.id); if(!t.campaign_shared_at||!k) return bad('Share the campaign with them first');
+    Object.assign(k,{key:offerToken(),made_at:now()}); (DB.property_events||=[]).push({id:(DB.property_events||[]).length+1,property_id:t.property_id,agreement_id:null,at:now(),actor:by,kind:'campaign_calendar_new',detail:{timeline:t.id,cycle:t.cycle}});
+    save(); return ok({ok:true,calendar:k.key}); }
   if(name==='agent_campaign_show'){ const t=TLT().find(x=>x.property_id===a.p_property&&!x.closed_at); return ok(t?cpSellerView(t):null); }
   if(name==='vendor_campaign_read'){ if(!a.p_property||!tlParty(a.p_property)) return bad('Not found'); const t=TLT().find(x=>x.property_id===a.p_property&&!x.closed_at&&x.campaign_shared_at); if(!t) return bad('Not found'); return ok(cpSellerView(t)); }
   if(name==='vendor_timeline_comment'){ const em=String((me&&me.email)||'').toLowerCase(); if(!em||!a.p_property||!tlParty(a.p_property)) return bad('Not found'); const t=TLT().find(x=>x.property_id===a.p_property&&!x.closed_at); if(!t) return bad('Not found');
@@ -3261,7 +3267,7 @@ function rpcInner(name,a){
   if(DRAFT_RPCS.includes(name)) return draftRpc(name,a,me);
   if(name.startsWith('offer_sign_')||name.startsWith('offer_round_')) return bad('permission denied for function '+name);
   if(name.startsWith('agent_offer_')) return offerRpc(name,a,me);
-  if(name.startsWith('offer_public_')) return bad('permission denied for function '+name);
+  if(name.startsWith('offer_public_')||name==='campaign_calendar_read') return bad('permission denied for function '+name);
   const V=()=>(DB.agreement_variations||=[]), VS=()=>(DB.variation_signatures||=[]);
   const vafter=(vr)=>{ const rem=DB.agreement_people.filter(p=>p.agreement_id===vr.agreement_id&&p.legal_name&&p.signed_at&&!VS().some(s=>s.variation_id===vr.id&&s.person_id===p.id)).length; if(!rem){vr.status='signed';vr.signed_at=now();} save(); return ok({remaining:rem}); };
   if(name==='agent_new_variation'){ if(!['signed','countersigned'].includes(ag.status)) return bad('Only a signed agreement can be varied or extended'); if(V().some(v=>v.agreement_id===a.a&&['draft','sent'].includes(v.status))) return bad('Finish or withdraw the open variation first'); const n=V().filter(v=>v.agreement_id===a.a).reduce((m,v)=>Math.max(m,v.number),0)+1; const r={id:uid(),agreement_id:a.a,number:n,status:'draft',changes:{},summary:[],created_at:now()}; V().push(r); save(); return ok(r.id); }

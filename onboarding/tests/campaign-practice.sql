@@ -14,9 +14,9 @@ declare out text := ''; bad int := 0; j jsonb; j2 jsonb; n int; x text; rid uuid
   bea text := '{"email":"rb-bea@example.com","sub":"44444444-4444-4444-4444-444444444412","role":"authenticated"}';
   stranger text := '{"email":"rb-cp-stranger@example.com","sub":"44444444-4444-4444-4444-444444444413","role":"authenticated"}';
   replaced constant text[] := array['ap_pri_answer', 'vendor_priorities_read', 'vendor_priorities_save', 'appraisal_doc_opens_due', 'appraisal_snapshot_build', 'timeline_state', 'vendor_timelines_mine'];
-  added constant text[] := array['ap_closer_button_old', 'ap_closer_button_new', 'ap_pri_shared', 'ap_pri_places', 'appraisal_changes_claim', 'agent_timeline_template_part', 'agent_campaign_part', 'agent_campaign_package', 'agent_campaign_share', 'agent_campaign_show', 'campaign_seller_view', 'vendor_campaign_read'];
+  added constant text[] := array['ap_closer_button_old', 'ap_closer_button_new', 'ap_pri_shared', 'ap_pri_places', 'appraisal_changes_claim', 'agent_timeline_template_part', 'agent_campaign_part', 'agent_campaign_package', 'agent_campaign_share', 'agent_campaign_show', 'campaign_seller_view', 'vendor_campaign_read', 'agent_campaign_calendar_new', 'campaign_calendar_read'];
   fns_before text; trg_before text; pol_before text; ags_before text; sig_before text; qa_before text; snap_before text; sent_before text; oth_before text; tpl_before text; ev_before text; st_before text; build_before jsonb; own_words text;
-  pa uuid; pb uuid; t uuid; tb uuid; a1 uuid; a2 uuid; a3 uuid; ch uuid; sn uuid; old_btn constant text := 'You''re my preferred agent, let''s talk'; s8 text;
+  pa uuid; pb uuid; t uuid; tb uuid; a1 uuid; a2 uuid; a3 uuid; ch uuid; sn uuid; k1 text; k2 text; k3 text; old_btn constant text := 'You''re my preferred agent, let''s talk'; s8 text;
 begin
   if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) is distinct from '760e3d102c39745128881f89f0bf8534' then
     raise exception 'STOPPED: the signing guard is not the one expected (md5 %), so nothing was run', md5(pg_get_functiondef('public.guard_signed_agreement'::regproc));
@@ -524,6 +524,14 @@ begin
   return jsonb_build_object('ok', true, 'package', o);
 end $$;
 
+create table public.campaign_calendars (
+  timeline_id uuid primary key references public.property_timelines(id) on delete cascade,
+  key text not null unique check (key ~ '^[A-Za-z0-9_-]{43}$'),
+  made_at timestamptz not null default now()
+);
+alter table public.campaign_calendars enable row level security;
+revoke all on table public.campaign_calendars from public, anon, authenticated, service_role;
+
 create function public.agent_campaign_share(p_timeline uuid, p_on boolean) returns jsonb language plpgsql security definer set search_path = public as $$
 declare t public.property_timelines;
 begin
@@ -532,12 +540,29 @@ begin
   if coalesce(p_on, false) is distinct from (t.campaign_shared_at is not null) then
     update public.property_timelines set campaign_shared_at = case when p_on then now() end, campaign_shared_by = case when p_on then public.timeline_me() end where id = t.id returning * into t;
     insert into public.property_events (property_id, actor, kind, detail) values (t.property_id, public.timeline_me(), case when p_on then 'campaign_shared' else 'campaign_unshared' end, jsonb_build_object('timeline', t.id, 'cycle', t.cycle));
+    delete from public.campaign_calendars where timeline_id = t.id;
+    if p_on then insert into public.campaign_calendars (timeline_id, key) values (t.id, public.offer_token()); end if;
   end if;
   return jsonb_build_object('ok', true, 'shared_at', t.campaign_shared_at);
 end $$;
 
+create function public.agent_campaign_calendar_new(p_timeline uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare t public.property_timelines; k text;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  t := public.timeline_take(p_timeline);
+  update public.campaign_calendars set key = public.offer_token(), made_at = now() where timeline_id = t.id and t.campaign_shared_at is not null returning key into k;
+  if k is null then raise exception 'Share the campaign with them first'; end if;
+  insert into public.property_events (property_id, actor, kind, detail) values (t.property_id, public.timeline_me(), 'campaign_calendar_new', jsonb_build_object('timeline', t.id, 'cycle', t.cycle));
+  return jsonb_build_object('ok', true, 'calendar', k);
+end $$;
+create function public.campaign_calendar_read(p_key text) returns jsonb language sql stable security definer set search_path = public as $$
+  select public.timeline_seller_view(t) from public.campaign_calendars k join public.property_timelines t on t.id = k.timeline_id
+   where k.key = p_key and t.closed_at is null and t.campaign_shared_at is not null $$;
+
 create function public.campaign_seller_view(t public.property_timelines) returns jsonb language sql stable security definer set search_path = public as $$
   select public.timeline_seller_view(t) || jsonb_build_object('shared', t.campaign_shared_at is not null,
+    'calendar', (select k.key from public.campaign_calendars k where k.timeline_id = t.id and t.campaign_shared_at is not null),
     'shots', coalesce((select b.shots from public.buyer_plans b where b.property_id = t.property_id), '[]'::jsonb),
     'package', case when t.campaign_package is not null then jsonb_build_object('pkg', t.campaign_package->'pkg', 'band', t.campaign_package->'band', 'items', t.campaign_package->'items',
       'extras', (select coalesce(jsonb_agg(jsonb_build_object('name', e.v->'name') order by e.i), '[]'::jsonb) from jsonb_array_elements(coalesce(t.campaign_package->'extras', '[]'::jsonb)) with ordinality e(v, i) where e.v->>'name' <> '')) end) $$;
@@ -562,12 +587,12 @@ create or replace function public.vendor_timelines_mine() returns jsonb language
   from public.properties p join public.property_timelines t on t.property_id = p.id and t.closed_at is null
   where auth.uid() is not null and public.timeline_party(p.id) $$;
 
-revoke all on function public.agent_timeline_template_part(text, text), public.agent_campaign_part(uuid, text, text), public.agent_campaign_package(uuid, jsonb), public.agent_campaign_share(uuid, boolean),
+revoke all on function public.agent_timeline_template_part(text, text), public.agent_campaign_part(uuid, text, text), public.agent_campaign_package(uuid, jsonb), public.agent_campaign_share(uuid, boolean), public.agent_campaign_calendar_new(uuid),
   public.agent_campaign_show(uuid), public.vendor_campaign_read(uuid) from public, anon;
-grant execute on function public.agent_timeline_template_part(text, text), public.agent_campaign_part(uuid, text, text), public.agent_campaign_package(uuid, jsonb), public.agent_campaign_share(uuid, boolean),
+grant execute on function public.agent_timeline_template_part(text, text), public.agent_campaign_part(uuid, text, text), public.agent_campaign_package(uuid, jsonb), public.agent_campaign_share(uuid, boolean), public.agent_campaign_calendar_new(uuid),
   public.agent_campaign_show(uuid), public.vendor_campaign_read(uuid) to authenticated;
-revoke all on function public.campaign_seller_view(public.property_timelines), public.appraisal_changes_claim(uuid, text) from public, anon, authenticated;
-grant execute on function public.appraisal_changes_claim(uuid, text) to service_role;$mig$;
+revoke all on function public.campaign_seller_view(public.property_timelines), public.appraisal_changes_claim(uuid, text), public.campaign_calendar_read(text) from public, anon, authenticated;
+grant execute on function public.appraisal_changes_claim(uuid, text), public.campaign_calendar_read(text) to service_role;$mig$;
 
   -- 1. nothing that was there changed
   if coalesce(((select string_agg(p.oid::text || ':' || md5(pg_get_functiondef(p.oid)), ',' order by p.oid) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (replaced || added)) = fns_before), false) then out := out || 'every other function as it was; '; else bad := bad + 1; out := out || 'EVERY OTHER FUNCTION AS IT WAS IS WRONG; '; end if;
@@ -707,6 +732,11 @@ grant execute on function public.appraisal_changes_claim(uuid, text) to service_
   begin perform public.agent_campaign_package(t, null); bad := bad + 1; out := out || 'A SELLER CHANGING THE PACKAGE WAS ALLOWED; '; exception when others then out := out || 'a seller changing the package: refused; '; end;
   begin perform public.agent_campaign_show(pa); bad := bad + 1; out := out || 'A SELLER AT TIM''S DOOR WAS ALLOWED; '; exception when others then out := out || 'a seller at tim''s door: refused; '; end;
   execute 'reset role';
+  if coalesce(((select count(*) from public.campaign_calendars) = 0), false) then out := out || 'no calendar link before it is shared; '; else bad := bad + 1; out := out || 'NO CALENDAR LINK BEFORE IT IS SHARED IS WRONG; '; end if;
+  perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
+  if coalesce((public.agent_campaign_show(pa)->'calendar' = 'null'::jsonb), false) then out := out || 'nor for tim; '; else bad := bad + 1; out := out || 'NOR FOR TIM IS WRONG; '; end if;
+  begin perform public.agent_campaign_calendar_new(t); bad := bad + 1; out := out || 'A NEW LINK BEFORE IT IS SHARED WAS ALLOWED; '; exception when others then out := out || 'a new link before it is shared: refused; '; end;
+  execute 'reset role';
   insert into public.buyer_plans (property_id, shots, private_note, vision) values (pa, '["Rb the deck at five o''clock"]', 'Rb private', 'Rb vision');
   update public.timeline_steps set hidden = true where timeline_id = t and title = 'Rb my own step';
   perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
@@ -718,7 +748,8 @@ grant execute on function public.appraisal_changes_claim(uuid, text) to service_
   if coalesce((public.vendor_priorities_read(sn)->>'campaign' = pa::text), false) then out := out || 'the appraisal''s button now has the campaign to open; '; else bad := bad + 1; out := out || 'THE APPRAISAL''S BUTTON NOW HAS THE CAMPAIGN TO OPEN IS WRONG; '; end if;
   if coalesce((j->'shots'->>0 = 'Rb the deck at five o''clock' and j->>'shared' = 'true' and j->'package'->'items'->>'m_pv' = '1'), false) then out := out || 'shared: the shot list and what is in the package; '; else bad := bad + 1; out := out || 'SHARED: THE SHOT LIST AND WHAT IS IN THE PACKAGE IS WRONG; '; end if;
   if coalesce((j::text not like '%Rb private%' and j::text not like '%Rb vision%' and j::text not like '%Rb my own step%' and j::text not like '%450%' and j::text not like '%downsizing%' and j::text not like '%corners%'), false) then out := out || 'never a private note, a hidden step, a price or an answer; '; else bad := bad + 1; out := out || 'NEVER A PRIVATE NOTE, A HIDDEN STEP, A PRICE OR AN ANSWER IS WRONG; '; end if;
-  if coalesce(((j - 'shots' - 'package' - 'shared') = public.vendor_timeline_read(pa)), false) then out := out || 'the dates and steps are exactly their timeline''s; '; else bad := bad + 1; out := out || 'THE DATES AND STEPS ARE EXACTLY THEIR TIMELINE''S IS WRONG; '; end if;
+  k1 := j->>'calendar';
+  if coalesce(((j - 'shots' - 'package' - 'shared' - 'calendar') = public.vendor_timeline_read(pa)), false) then out := out || 'the dates and steps are exactly their timeline''s; '; else bad := bad + 1; out := out || 'THE DATES AND STEPS ARE EXACTLY THEIR TIMELINE''S IS WRONG; '; end if;
   if coalesce(((select (e->>'campaign')::boolean from jsonb_array_elements(public.vendor_timelines_mine()) e where e->>'property_id' = pa::text)), false) then out := out || 'and their own page says so; '; else bad := bad + 1; out := out || 'AND THEIR OWN PAGE SAYS SO IS WRONG; '; end if;
   execute 'reset role';
   perform set_config('request.jwt.claims', stranger, true); execute 'set local role authenticated';
@@ -727,6 +758,71 @@ grant execute on function public.appraisal_changes_claim(uuid, text) to service_
   perform set_config('request.jwt.claims', '{"role":"anon"}', true); execute 'set local role anon';
   begin perform public.vendor_campaign_read(pa); bad := bad + 1; out := out || 'A VISITOR WAS ALLOWED; '; exception when others then out := out || 'a visitor: refused; '; end;
   execute 'reset role';
+  perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
+  if coalesce((public.agent_campaign_show(pa)->>'calendar' = k1), false) then out := out || 'tim and the sellers have the same calendar link; '; else bad := bad + 1; out := out || 'TIM AND THE SELLERS HAVE THE SAME CALENDAR LINK IS WRONG; '; end if;
+  execute 'reset role';
+
+  -- 7. the calendar link (section 5): made on sharing, only the timeline's own answer, replaced, and gone when sharing stops
+  if coalesce((k1 ~ '^[A-Za-z0-9_-]{43}$' and length(decode(translate(k1, '-_', '+/') || '=', 'base64')) = 32), false) then out := out || 'the key is 256 random bits; '; else bad := bad + 1; out := out || 'THE KEY IS 256 RANDOM BITS IS WRONG; '; end if;
+  perform set_config('request.jwt.claims', ann, true); execute 'set local role authenticated';
+  j2 := public.vendor_timeline_read(pa);
+  begin perform public.campaign_calendar_read(k1); bad := bad + 1; out := out || 'A SELLER AT THE CALENDAR APP''S DOOR WAS ALLOWED; '; exception when others then out := out || 'a seller at the calendar app''s door: refused; '; end;
+  begin perform public.agent_campaign_calendar_new(t); bad := bad + 1; out := out || 'A SELLER MAKING A NEW LINK WAS ALLOWED; '; exception when others then out := out || 'a seller making a new link: refused; '; end;
+  begin perform 1 from public.campaign_calendars; bad := bad + 1; out := out || 'A SELLER READING THE KEYS WAS ALLOWED; '; exception when others then out := out || 'a seller reading the keys: refused; '; end;
+  execute 'reset role';
+  perform set_config('request.jwt.claims', '{"role":"anon"}', true); execute 'set local role anon';
+  begin perform public.campaign_calendar_read(k1); bad := bad + 1; out := out || 'A VISITOR AT THE CALENDAR APP''S DOOR WAS ALLOWED; '; exception when others then out := out || 'a visitor at the calendar app''s door: refused; '; end;
+  begin perform public.agent_campaign_calendar_new(t); bad := bad + 1; out := out || 'A VISITOR MAKING A NEW LINK WAS ALLOWED; '; exception when others then out := out || 'a visitor making a new link: refused; '; end;
+  begin perform 1 from public.campaign_calendars; bad := bad + 1; out := out || 'A VISITOR READING THE KEYS WAS ALLOWED; '; exception when others then out := out || 'a visitor reading the keys: refused; '; end;
+  execute 'reset role';
+  perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
+  begin perform public.campaign_calendar_read(k1); bad := bad + 1; out := out || 'TIM AT THE CALENDAR APP''S DOOR WAS ALLOWED; '; exception when others then out := out || 'tim at the calendar app''s door: refused; '; end;
+  begin perform 1 from public.campaign_calendars; bad := bad + 1; out := out || 'TIM READING THE KEYS WAS ALLOWED; '; exception when others then out := out || 'tim reading the keys: refused; '; end;
+  if coalesce((position(k1 in public.agent_timeline_get(pa)::text) = 0), false) then out := out || 'the key is not in the timeline his screens read; '; else bad := bad + 1; out := out || 'THE KEY IS NOT IN THE TIMELINE HIS SCREENS READ IS WRONG; '; end if;
+  execute 'reset role';
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true); execute 'set local role service_role';
+  j := public.campaign_calendar_read(k1);
+  if coalesce((j = j2 and j::text like '%Rb first open home, moved%'), false) then out := out || 'the key gives exactly what the seller''s own timeline gives; '; else bad := bad + 1; out := out || 'THE KEY GIVES EXACTLY WHAT THE SELLER''S OWN TIMELINE GIVES IS WRONG; '; end if;
+  if coalesce((j::text not like '%Rb my own step%' and j::text not like '%Rb the deck%' and j::text not like '%Rb extra%' and position(k1 in j::text) = 0), false) then out := out || 'nothing hidden, no shot list, no package, and not the key itself; '; else bad := bad + 1; out := out || 'NOTHING HIDDEN, NO SHOT LIST, NO PACKAGE, AND NOT THE KEY ITSELF IS WRONG; '; end if;
+  if coalesce((public.campaign_calendar_read(null) is null and public.campaign_calendar_read('') is null and public.campaign_calendar_read(repeat('A', 43)) is null and public.campaign_calendar_read(lower(k1)) is null), false) then out := out || 'not a key, or not the right one: nothing; '; else bad := bad + 1; out := out || 'NOT A KEY, OR NOT THE RIGHT ONE: NOTHING IS WRONG; '; end if;
+  begin perform 1 from public.campaign_calendars; bad := bad + 1; out := out || 'THE SERVICE ROLE READING THE KEYS WAS ALLOWED; '; exception when others then out := out || 'the service role reading the keys: refused; '; end;
+  execute 'reset role';
+  update public.timeline_steps set hidden = true where timeline_id = t and title = 'Rb first open home, moved';
+  execute 'set local role service_role';
+  if coalesce((public.campaign_calendar_read(k1)::text not like '%Rb first open home, moved%'), false) then out := out || 'a step he hides goes from the calendar; '; else bad := bad + 1; out := out || 'A STEP HE HIDES GOES FROM THE CALENDAR IS WRONG; '; end if;
+  execute 'reset role';
+  perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
+  k2 := public.agent_campaign_calendar_new(t)->>'calendar';
+  if coalesce((k2 ~ '^[A-Za-z0-9_-]{43}$' and k2 <> k1 and public.agent_campaign_show(pa)->>'calendar' = k2), false) then out := out || 'he can make a new link; '; else bad := bad + 1; out := out || 'HE CAN MAKE A NEW LINK IS WRONG; '; end if;
+  perform public.agent_campaign_share(t, true);
+  if coalesce((public.agent_campaign_show(pa)->>'calendar' = k2), false) then out := out || 'sharing what is already shared leaves the link alone; '; else bad := bad + 1; out := out || 'SHARING WHAT IS ALREADY SHARED LEAVES THE LINK ALONE IS WRONG; '; end if;
+  execute 'reset role';
+  execute 'set local role service_role';
+  if coalesce((public.campaign_calendar_read(k1) is null and public.campaign_calendar_read(k2) is not null), false) then out := out || 'and the old one stops at once; '; else bad := bad + 1; out := out || 'AND THE OLD ONE STOPS AT ONCE IS WRONG; '; end if;
+  execute 'reset role';
+  perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
+  perform public.agent_campaign_share(t, false);
+  execute 'reset role';
+  execute 'set local role service_role';
+  if coalesce((public.campaign_calendar_read(k2) is null), false) then out := out || 'stop sharing: the link stops; '; else bad := bad + 1; out := out || 'STOP SHARING: THE LINK STOPS IS WRONG; '; end if;
+  execute 'reset role';
+  if coalesce(((select count(*) from public.campaign_calendars) = 0), false) then out := out || 'and nothing of it is kept; '; else bad := bad + 1; out := out || 'AND NOTHING OF IT IS KEPT IS WRONG; '; end if;
+  perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
+  perform public.agent_campaign_share(t, true); k3 := public.agent_campaign_show(pa)->>'calendar';
+  execute 'reset role';
+  execute 'set local role service_role';
+  if coalesce((k3 not in (k1, k2) and public.campaign_calendar_read(k1) is null and public.campaign_calendar_read(k2) is null and public.campaign_calendar_read(k3) is not null), false) then out := out || 'shared again: a new link, and the old ones stay dead; '; else bad := bad + 1; out := out || 'SHARED AGAIN: A NEW LINK, AND THE OLD ONES STAY DEAD IS WRONG; '; end if;
+  execute 'reset role';
+  if coalesce((not exists (select 1 from public.property_events e where e.property_id = pa and (position(k1 in e.detail::text) > 0 or position(k2 in e.detail::text) > 0 or position(k3 in e.detail::text) > 0)) and (select count(*) from public.property_events where property_id = pa and kind = 'campaign_calendar_new') = 1), false) then out := out || 'a new link is noted once, and no key is in the history; '; else bad := bad + 1; out := out || 'A NEW LINK IS NOTED ONCE, AND NO KEY IS IN THE HISTORY IS WRONG; '; end if;
+  -- a home that is sold on: the next round of owners never opens the last one's
+  perform public.timeline_start(pb, 'rb'); select id into tb from public.property_timelines where property_id = pb and closed_at is null;
+  perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
+  perform public.agent_campaign_share(tb, true); k1 := public.agent_campaign_show(pb)->>'calendar';
+  execute 'reset role';
+  if coalesce((k1 <> k3 and public.campaign_calendar_read(k1)->>'property_id' = pb::text and public.campaign_calendar_read(k3)->>'property_id' = pa::text), false) then out := out || 'each home has its own link; '; else bad := bad + 1; out := out || 'EACH HOME HAS ITS OWN LINK IS WRONG; '; end if;
+  update public.property_timelines set closed_at = now() where id = tb;
+  if coalesce((public.campaign_calendar_read(k1) is null), false) then out := out || 'a closed round''s link opens nothing; '; else bad := bad + 1; out := out || 'A CLOSED ROUND''S LINK OPENS NOTHING IS WRONG; '; end if;
+
   perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
   perform public.agent_campaign_share(t, false);
   execute 'reset role';

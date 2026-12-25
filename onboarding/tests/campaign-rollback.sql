@@ -14,9 +14,9 @@ declare out text := ''; bad int := 0; j jsonb; j2 jsonb; n int; x text; rid uuid
   bea text := '{"email":"rb-bea@example.com","sub":"44444444-4444-4444-4444-444444444412","role":"authenticated"}';
   stranger text := '{"email":"rb-cp-stranger@example.com","sub":"44444444-4444-4444-4444-444444444413","role":"authenticated"}';
   replaced constant text[] := array['ap_pri_answer', 'vendor_priorities_read', 'vendor_priorities_save', 'appraisal_doc_opens_due', 'appraisal_snapshot_build', 'timeline_state', 'vendor_timelines_mine'];
-  added constant text[] := array['ap_closer_button_old', 'ap_closer_button_new', 'ap_pri_shared', 'ap_pri_places', 'appraisal_changes_claim', 'agent_timeline_template_part', 'agent_campaign_part', 'agent_campaign_package', 'agent_campaign_share', 'agent_campaign_show', 'campaign_seller_view', 'vendor_campaign_read'];
+  added constant text[] := array['ap_closer_button_old', 'ap_closer_button_new', 'ap_pri_shared', 'ap_pri_places', 'appraisal_changes_claim', 'agent_timeline_template_part', 'agent_campaign_part', 'agent_campaign_package', 'agent_campaign_share', 'agent_campaign_show', 'campaign_seller_view', 'vendor_campaign_read', 'agent_campaign_calendar_new', 'campaign_calendar_read'];
   fns_before text; trg_before text; pol_before text; ags_before text; sig_before text; qa_before text; snap_before text; sent_before text; oth_before text; tpl_before text; ev_before text; st_before text; build_before jsonb; own_words text;
-  pa uuid; pb uuid; t uuid; tb uuid; a1 uuid; a2 uuid; a3 uuid; ch uuid; sn uuid; old_btn constant text := 'You''re my preferred agent, let''s talk'; s8 text;
+  pa uuid; pb uuid; t uuid; tb uuid; a1 uuid; a2 uuid; a3 uuid; ch uuid; sn uuid; k1 text; k2 text; k3 text; old_btn constant text := 'You''re my preferred agent, let''s talk'; s8 text;
 begin
   if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) is distinct from '760e3d102c39745128881f89f0bf8534' then
     raise exception 'STOPPED: the signing guard is not the one expected (md5 %), so nothing was run', md5(pg_get_functiondef('public.guard_signed_agreement'::regproc));
@@ -196,6 +196,11 @@ begin
   REFUSED(perform public.agent_campaign_package(t, null), 'a seller changing the package');
   REFUSED(perform public.agent_campaign_show(pa), 'a seller at Tim''s door');
   execute 'reset role';
+  CHECK((select count(*) from public.campaign_calendars) = 0, 'no calendar link before it is shared');
+  perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
+  CHECK(public.agent_campaign_show(pa)->'calendar' = 'null'::jsonb, 'nor for Tim');
+  REFUSED(perform public.agent_campaign_calendar_new(t), 'a new link before it is shared');
+  execute 'reset role';
   insert into public.buyer_plans (property_id, shots, private_note, vision) values (pa, '["Rb the deck at five o''clock"]', 'Rb private', 'Rb vision');
   update public.timeline_steps set hidden = true where timeline_id = t and title = 'Rb my own step';
   perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
@@ -207,7 +212,8 @@ begin
   CHECK(public.vendor_priorities_read(sn)->>'campaign' = pa::text, 'the appraisal''s button now has the campaign to open');
   CHECK(j->'shots'->>0 = 'Rb the deck at five o''clock' and j->>'shared' = 'true' and j->'package'->'items'->>'m_pv' = '1', 'shared: the shot list and what is in the package');
   CHECK(j::text not like '%Rb private%' and j::text not like '%Rb vision%' and j::text not like '%Rb my own step%' and j::text not like '%450%' and j::text not like '%downsizing%' and j::text not like '%corners%', 'never a private note, a hidden step, a price or an answer');
-  CHECK((j - 'shots' - 'package' - 'shared') = public.vendor_timeline_read(pa), 'the dates and steps are exactly their timeline''s');
+  k1 := j->>'calendar';
+  CHECK((j - 'shots' - 'package' - 'shared' - 'calendar') = public.vendor_timeline_read(pa), 'the dates and steps are exactly their timeline''s');
   CHECK((select (e->>'campaign')::boolean from jsonb_array_elements(public.vendor_timelines_mine()) e where e->>'property_id' = pa::text), 'and their own page says so');
   execute 'reset role';
   perform set_config('request.jwt.claims', stranger, true); execute 'set local role authenticated';
@@ -216,6 +222,71 @@ begin
   perform set_config('request.jwt.claims', '{"role":"anon"}', true); execute 'set local role anon';
   REFUSED(perform public.vendor_campaign_read(pa), 'a visitor');
   execute 'reset role';
+  perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
+  CHECK(public.agent_campaign_show(pa)->>'calendar' = k1, 'Tim and the sellers have the same calendar link');
+  execute 'reset role';
+
+  -- 7. the calendar link (section 5): made on sharing, only the timeline's own answer, replaced, and gone when sharing stops
+  CHECK(k1 ~ '^[A-Za-z0-9_-]{43}$' and length(decode(translate(k1, '-_', '+/') || '=', 'base64')) = 32, 'the key is 256 random bits');
+  perform set_config('request.jwt.claims', ann, true); execute 'set local role authenticated';
+  j2 := public.vendor_timeline_read(pa);
+  REFUSED(perform public.campaign_calendar_read(k1), 'a seller at the calendar app''s door');
+  REFUSED(perform public.agent_campaign_calendar_new(t), 'a seller making a new link');
+  REFUSED(perform 1 from public.campaign_calendars, 'a seller reading the keys');
+  execute 'reset role';
+  perform set_config('request.jwt.claims', '{"role":"anon"}', true); execute 'set local role anon';
+  REFUSED(perform public.campaign_calendar_read(k1), 'a visitor at the calendar app''s door');
+  REFUSED(perform public.agent_campaign_calendar_new(t), 'a visitor making a new link');
+  REFUSED(perform 1 from public.campaign_calendars, 'a visitor reading the keys');
+  execute 'reset role';
+  perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
+  REFUSED(perform public.campaign_calendar_read(k1), 'Tim at the calendar app''s door');
+  REFUSED(perform 1 from public.campaign_calendars, 'Tim reading the keys');
+  CHECK(position(k1 in public.agent_timeline_get(pa)::text) = 0, 'the key is not in the timeline his screens read');
+  execute 'reset role';
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true); execute 'set local role service_role';
+  j := public.campaign_calendar_read(k1);
+  CHECK(j = j2 and j::text like '%Rb first open home, moved%', 'the key gives exactly what the seller''s own timeline gives');
+  CHECK(j::text not like '%Rb my own step%' and j::text not like '%Rb the deck%' and j::text not like '%Rb extra%' and position(k1 in j::text) = 0, 'nothing hidden, no shot list, no package, and not the key itself');
+  CHECK(public.campaign_calendar_read(null) is null and public.campaign_calendar_read('') is null and public.campaign_calendar_read(repeat('A', 43)) is null and public.campaign_calendar_read(lower(k1)) is null, 'not a key, or not the right one: nothing');
+  REFUSED(perform 1 from public.campaign_calendars, 'the service role reading the keys');
+  execute 'reset role';
+  update public.timeline_steps set hidden = true where timeline_id = t and title = 'Rb first open home, moved';
+  execute 'set local role service_role';
+  CHECK(public.campaign_calendar_read(k1)::text not like '%Rb first open home, moved%', 'a step he hides goes from the calendar');
+  execute 'reset role';
+  perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
+  k2 := public.agent_campaign_calendar_new(t)->>'calendar';
+  CHECK(k2 ~ '^[A-Za-z0-9_-]{43}$' and k2 <> k1 and public.agent_campaign_show(pa)->>'calendar' = k2, 'he can make a new link');
+  perform public.agent_campaign_share(t, true);
+  CHECK(public.agent_campaign_show(pa)->>'calendar' = k2, 'sharing what is already shared leaves the link alone');
+  execute 'reset role';
+  execute 'set local role service_role';
+  CHECK(public.campaign_calendar_read(k1) is null and public.campaign_calendar_read(k2) is not null, 'and the old one stops at once');
+  execute 'reset role';
+  perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
+  perform public.agent_campaign_share(t, false);
+  execute 'reset role';
+  execute 'set local role service_role';
+  CHECK(public.campaign_calendar_read(k2) is null, 'stop sharing: the link stops');
+  execute 'reset role';
+  CHECK((select count(*) from public.campaign_calendars) = 0, 'and nothing of it is kept');
+  perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
+  perform public.agent_campaign_share(t, true); k3 := public.agent_campaign_show(pa)->>'calendar';
+  execute 'reset role';
+  execute 'set local role service_role';
+  CHECK(k3 not in (k1, k2) and public.campaign_calendar_read(k1) is null and public.campaign_calendar_read(k2) is null and public.campaign_calendar_read(k3) is not null, 'shared again: a new link, and the old ones stay dead');
+  execute 'reset role';
+  CHECK(not exists (select 1 from public.property_events e where e.property_id = pa and (position(k1 in e.detail::text) > 0 or position(k2 in e.detail::text) > 0 or position(k3 in e.detail::text) > 0)) and (select count(*) from public.property_events where property_id = pa and kind = 'campaign_calendar_new') = 1, 'a new link is noted once, and no key is in the history');
+  -- a home that is sold on: the next round of owners never opens the last one's
+  perform public.timeline_start(pb, 'rb'); select id into tb from public.property_timelines where property_id = pb and closed_at is null;
+  perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
+  perform public.agent_campaign_share(tb, true); k1 := public.agent_campaign_show(pb)->>'calendar';
+  execute 'reset role';
+  CHECK(k1 <> k3 and public.campaign_calendar_read(k1)->>'property_id' = pb::text and public.campaign_calendar_read(k3)->>'property_id' = pa::text, 'each home has its own link');
+  update public.property_timelines set closed_at = now() where id = tb;
+  CHECK(public.campaign_calendar_read(k1) is null, 'a closed round''s link opens nothing');
+
   perform set_config('request.jwt.claims', agent, true); execute 'set local role authenticated';
   perform public.agent_campaign_share(t, false);
   execute 'reset role';

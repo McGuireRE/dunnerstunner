@@ -28,7 +28,10 @@
 //                               whether later bars move with it. Bars are buttons: Enter opens the stage, so keyboard users change dates
 //                               in the stage sheet's date fields.
 //   TLC.month(iso)              a month as weeks of days (Monday first) for the stage calendar (screen 8).
-//   TLC.ics(o)                  an .ics calendar file of the seller-visible dated steps (Add to my calendar).
+//   TLC.calItems(v)             the dated lines of a seller's view for a calendar: each dated step, and the running method's finish; each with
+//                               an id that stays the same when its date moves.
+//   TLC.ics(o)                  an .ics calendar of those (RFC 5545): the one-off "Add to my calendar", and the calendar link (086,
+//                               fn/campaign_calendar_handler.ts), which also gives it a name and how often to look again.
 (function (root) {
   'use strict';
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -251,16 +254,33 @@
     return { title: monthYear(first), weeks };
   }
 
-  // an .ics file: o { address, items: [{ title, on_date, at_time }], uid } (all-day events: the time goes in the words)
+  // what a seller's view (timeline_seller_view) puts in a calendar: [{ id, title, on_date, at_time }]. The id is the stage, the words and
+  // which one of that name it is, in date order, so a moved step keeps it, and it never holds an id of the database's
+  function calItems(v) {
+    const out = [], n = {}, put = (kind, title, on_date, at_time) => { if (!ok(on_date)) return; const k = kind + '|' + String(title).trim().toLowerCase(); n[k] = (n[k] || 0) + 1; out.push({ id: k + '|' + n[k], title, on_date, at_time: at_time || '' }); };
+    (v.stages || []).forEach(s => (s.steps || []).forEach(x => put(+s.stage, x.title, x.on_date, x.at_time)));
+    (v.methods || []).forEach(m => { const M = METHODS[m.method] || {}; if (M.ult && m.finish_at && !m.ended_on) put('finish', M.finish, dayOf(m.finish_at), timeOf(m.finish_at)); });
+    return out;
+  }
+  // two 32-bit mixes of the text (cyrb53's), in hex: a short name for an event that gives nothing away. Not a secret, and never used as one
+  const mix = (s, seed) => { let a = 0xdeadbeef ^ seed, b = 0x41c6ce57 ^ seed; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909); return (b >>> 0).toString(16).padStart(8, '0') + (a >>> 0).toString(16).padStart(8, '0'); };
+  // a calendar must hold something: with no dates yet, New Zealand's own time zone stands in
+  const NZ_ZONE = ['BEGIN:VTIMEZONE', 'TZID:Pacific/Auckland', 'BEGIN:STANDARD', 'DTSTART:20080406T030000', 'RRULE:FREQ=YEARLY;BYMONTH=4;BYDAY=1SU', 'TZOFFSETFROM:+1300', 'TZOFFSETTO:+1200', 'TZNAME:NZST', 'END:STANDARD',
+    'BEGIN:DAYLIGHT', 'DTSTART:20080928T020000', 'RRULE:FREQ=YEARLY;BYMONTH=9;BYDAY=-1SU', 'TZOFFSETFROM:+1200', 'TZOFFSETTO:+1300', 'TZNAME:NZDT', 'END:DAYLIGHT', 'END:VTIMEZONE'];
+  // o { address, uid, items (calItems), name, refresh ('PT1H'), now }: whole-day events, the time in the words. Lines are folded at 75 bytes,
+  // never inside a letter
   function ics(o) {
-    const e = s => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
-    const fold = l => { const out = []; while (l.length > 74) { out.push(l.slice(0, 74)); l = ' ' + l.slice(74); } out.push(l); return out.join('\r\n'); };
-    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
-    const ev = (o.items || []).filter(x => ok(x.on_date)).map((x, i) => ['BEGIN:VEVENT', `UID:${o.uid || 'timeline'}-${i}-${x.on_date.replace(/-/g, '')}@packages.dunnerstunner.co.nz`, `DTSTAMP:${stamp}`,
-      `DTSTART;VALUE=DATE:${x.on_date.replace(/-/g, '')}`, `DTEND;VALUE=DATE:${add(x.on_date, 1).replace(/-/g, '')}`, `SUMMARY:${e(x.title + (x.at_time ? ', ' + x.at_time : ''))}`, o.address ? `LOCATION:${e(o.address)}` : '', 'END:VEVENT'].filter(Boolean).map(fold).join('\r\n'));
-    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//McGuire Real Estate//Your timeline//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'].concat(ev, ['END:VCALENDAR']).join('\r\n') + '\r\n';
+    const e = s => String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r\n|\r|\n/g, '\\n').replace(/[\u0000-\u001f\u007f]/g, ' ');
+    const bytes = c => { const n = c.codePointAt(0); return n < 128 ? 1 : n < 2048 ? 2 : n < 65536 ? 3 : 4; };
+    const fold = l => { let out = '', w = 0; for (const c of l) { const b = bytes(c); if (w + b > 75) { out += '\r\n '; w = 1; } out += c; w += b; } return out; };
+    const stamp = new Date(o.now == null ? Date.now() : o.now).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z'), base = String(o.uid || 'timeline') + '|';
+    const ev = (o.items || []).filter(x => ok(x.on_date)).map((x, i) => { const id = base + (x.id == null ? i + '|' + x.on_date : x.id); return ['BEGIN:VEVENT', `UID:${mix(id, 0)}${mix(id, 1)}@packages.dunnerstunner.co.nz`, `DTSTAMP:${stamp}`,
+      `DTSTART;VALUE=DATE:${x.on_date.replace(/-/g, '')}`, `DTEND;VALUE=DATE:${add(x.on_date, 1).replace(/-/g, '')}`, `SUMMARY:${e(x.title + (x.at_time ? ', ' + x.at_time : ''))}`, o.address ? `LOCATION:${e(o.address)}` : '', 'TRANSP:TRANSPARENT', 'END:VEVENT'].filter(Boolean); });
+    return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//McGuire Real Estate//Your timeline//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', o.name ? `X-WR-CALNAME:${e(o.name)}` : '', o.name ? 'X-WR-TIMEZONE:Pacific/Auckland' : '',
+      o.refresh ? `REFRESH-INTERVAL;VALUE=DURATION:${o.refresh}` : '', o.refresh ? `X-PUBLISHED-TTL:${o.refresh}` : ''].filter(Boolean).concat(...(ev.length ? ev : [NZ_ZONE]), ['END:VCALENDAR']).map(fold).join('\r\n') + '\r\n';
   }
 
   root.TLC = { STAGES, SELLER_NAMES, METHODS, name, row, method, ok, parse, iso, add, diff, fmt, short, around, span, monthYear, dayOf, timeOf,
-    ghost, timWhen, sellerWhen, planBack, drag, over, range, bars, gantt, month, ics, esc };
+    ghost, timWhen, sellerWhen, planBack, drag, over, range, bars, gantt, month, calItems, ics, esc };
 })(typeof window !== 'undefined' ? window : globalThis);

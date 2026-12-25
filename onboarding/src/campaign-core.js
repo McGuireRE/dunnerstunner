@@ -8,7 +8,9 @@
      CPN.theirDate(rows)        the date they gave: rows [{ name, value, at }] of pri_date answers, the newest with a date
      CPN.gate(o)                is it time for the buyers step: { ok, why }; o { start, today, stage, ready, begun }
      CPN.weeks(v, shots)        the programme from the seller's own view (campaign_seller_view), by week
-     CPN.about(title, words)    a comment on one line, as the timeline keeps it */
+     CPN.about(title, words)    a comment on one line, as the timeline keeps it
+     CPN.calLinks(fn, key, name)  the calendar link (section 5): { link, apple, google, outlook }, each opening that calendar's own "add this
+                                calendar"; null for anything that isn't a key */
 (function () {
   'use strict';
   const PARTS = [{ key: 'prep', name: 'Preparation', stage: 4 }, { key: 'photos', name: 'Photos and media', stage: 0 }, { key: 'market', name: 'On the market', stage: 5 }, { key: 'settle', name: 'Offers and settlement', stage: 8 }];
@@ -41,5 +43,9 @@
     return { weeks: out, shots: at ? [] : list };
   }
   const about = (title, words) => ('About "' + String(title || '').replace(/\s+/g, ' ').trim().slice(0, 120) + '": ' + String(words || '').trim()).slice(0, 1000);
-  window.CPN = { PARTS, templates, label, on, lengths, theirDate, gate, weeks, monday, about, span };
+  function calLinks(fn, key, name) {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(String(key || ''))) return null; const link = fn + '/' + key + '.ics', apple = link.replace(/^https:/, 'webcal:'), E = encodeURIComponent;
+    return { link, apple, google: 'https://calendar.google.com/calendar/r?cid=' + E(apple), outlook: 'https://outlook.live.com/calendar/0/addfromweb?url=' + E(link) + '&name=' + E(name || 'Your campaign') };
+  }
+  window.CPN = { calLinks, PARTS, templates, label, on, lengths, theirDate, gate, weeks, monday, about, span };
 })();

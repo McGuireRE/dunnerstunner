@@ -3976,8 +3976,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let v = null; try { const { data, error } = await sb.rpc('vendor_timeline_read', { p_property: pid }); if (!error && data) v = data; } catch (_) { }
     if (!v) { main().innerHTML = `<div class="login-card" id="tvMissing"><h1>Your timeline</h1><p class="lede">There's no timeline here for ${esc(SESSION.user.email)}. If Tim sent you the link, check he has the right email address for you.</p><p class="small">Call or text Tim on <strong>027 562 7207</strong>.</p></div>`; return; }
     const names = TLC.SELLER_NAMES, runs = v.methods || [];
-    const items = []; v.stages.forEach(s => (s.steps || []).forEach(x => { if (x.on_date) items.push({ title: x.title, on_date: x.on_date, at_time: x.at_time }); }));
-    runs.forEach(m => { const M = TLC.METHODS[m.method] || {}; if (M.ult && m.finish_at && !m.ended_on) items.push({ title: M.finish, on_date: TLC.dayOf(m.finish_at), at_time: TLC.timeOf(m.finish_at) }); });
+    const items = TLC.calItems(v);
     main().innerHTML = `<div class="view-pad tl-vpage" id="tvPage"><h1>Your timeline</h1><p class="lede">${nt(v.address || 'Your home')}</p>
       <p class="small">${TL_VSAYS}</p>
       <div class="card tight tl-vg">${tlSellerGantt(v)}</div>
@@ -4159,6 +4158,26 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${pk ? `<section class="card cp-wk"><h3>${esc(pk.title)}</h3><ul class="cp-shots">${pk.names.map(x => `<li>${esc(x)}</li>`).join('')}</ul>${say ? say('Your marketing package', null, 'pk') : ''}</section>` : ''}
       ${W.weeks.length ? `<p class="small">${TL_VSAYS}</p>` : ''}`;
   }
+  /* the calendar link (section 5): added once, and it follows the timeline by itself. The same button on the sellers' page and on his; only his
+     has "Make a new link". Anyone holding the link sees the dates, so it is on these two pages and nowhere else */
+  const CAL_FN = SB_URL + '/functions/v1/campaign-calendar';
+  function cpCalHTML(v, tim) {
+    const L = CPN.calLinks(CAL_FN, v.calendar, 'Your campaign: ' + (v.address || 'your home')); if (!L) return '';
+    const b = (k, h, t) => `<a class="btn ghost" data-cal="${k}" href="${esc(h)}"${k === 'apple' ? '' : ' target="_blank"'} rel="noopener noreferrer">${t}</a>`;
+    return `<div class="cp-addcal no-print" id="calAdd"><button class="btn ${tim ? 'ghost' : 'primary'}" type="button" id="calGo" aria-expanded="false" aria-controls="calBox">Add to my calendar</button>
+      <section class="card tight" id="calBox" hidden><p id="calHow">Pick your calendar. You only do this once: when a date changes here, it changes in your calendar by itself. Google can take up to a day.</p>
+        <div class="toolbar">${b('google', L.google, 'Google')}${b('apple', L.apple, 'Apple')}${b('outlook', L.outlook, 'Outlook')}<button class="btn ghost" type="button" id="calCopy">Copy the link</button></div>
+        <input type="text" id="calUrl" readonly value="${esc(L.link)}" aria-label="The calendar link" hidden>
+        <p class="small">Apple is for an iPhone, iPad or Mac. For Google, do this on a computer, and it shows on your phone too. For any other calendar, copy the link and choose "add a calendar from a link".</p>
+        <p class="small">${tim ? 'These are the dates the sellers see, and they have this same link on their page. Anyone who has the link can see the dates.' : 'Anyone who has this link can see these dates, so keep it to yourselves.'}</p>
+        ${tim ? '<div class="toolbar"><button class="btn link" type="button" id="calNew">Make a new link</button></div><p class="small">Do this if someone who shouldn\'t have the link has it. The old one stops working straight away, and each seller adds the new one from their page.</p>' : ''}</section></div>`;
+  }
+  function cpCalWire(host, made) {
+    const q = s => host.querySelector(s), go = q('#calGo'), box = q('#calBox'), cp = q('#calCopy'), nw = q('#calNew'); if (!go) return;
+    go.addEventListener('click', () => { box.hidden = !box.hidden; go.setAttribute('aria-expanded', String(!box.hidden)); });
+    cp.addEventListener('click', async () => { const u = q('#calUrl'); try { await navigator.clipboard.writeText(u.value); atBtn(cp, 'Copied.', 'ok'); } catch (_) { u.hidden = false; u.select(); atBtn(cp, 'Press and hold the link to copy it.', 'busy'); } });
+    if (nw) nw.addEventListener('click', () => { if (confirm('Make a new calendar link? The old one stops working straight away, and the sellers must add the new one to their calendars again.')) tlOnce(nw, () => made(nw)); });
+  }
   const cpPrintHead = (a, t) => `${pHead()}<div class="print-only"><h1>${t}</h1><p>${nt(a || '')}</p></div>`;
   async function cpProgramme(C, body) {
     body.innerHTML = '<div class="loading">Loading...</div>'; let v = null, bad = null;
@@ -4167,12 +4186,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (bad) { body.innerHTML = `<section class="card"><h2>Programme</h2><p>${netErr(bad) ? 'This needs signal. Try again when you have it.' : 'This didn\'t open: ' + esc(bad.message || 'try again.')}</p><div class="toolbar"><button class="btn primary" type="button" id="cpAgain">Try again</button></div></section>`; body.querySelector('#cpAgain').addEventListener('click', () => cpProgramme(C, body)); return; }
     const pr = C.o.present, cms = C.T.comments || [], url = ONBOARDING_URL + '?campaign=' + C.pid, tl = C.T.timeline, ag = C.ags.length;
     body.innerHTML = `${cpPrintHead(C.T.address, 'Your campaign')}<h2 class="no-print">Programme</h2>${cpProgHTML(v)}
-      <div class="toolbar no-print"><button class="btn ghost" type="button" id="cpPrint"${v.stages.some(s => (s.steps || []).length) ? '' : ' disabled'}>Print</button></div>
+      <div class="toolbar no-print"><button class="btn ghost" type="button" id="cpPrint"${v.stages.some(s => (s.steps || []).length) ? '' : ' disabled'}>Print</button></div>${pr ? '' : cpCalHTML(v, true)}
       ${pr ? '' : `<section class="card no-print" id="cpShare"><h2>${tl.campaign_shared_at ? 'Shared with them' : 'Share the campaign with them'}</h2><p class="small">${tl.campaign_shared_at ? `Since ${esc(fmtDT(tl.campaign_shared_at))}. Each seller opens it with this link and the email you have for them, or from their appraisal.` : 'They see the Programme, and the Calendar with its dates, and can comment on any line. Never a price, a note, or anything you hide.'}</p>
-        ${tl.campaign_shared_at ? `<input type="text" id="cpUrl" readonly value="${esc(url)}" aria-label="The sellers' link">` : ''}<div class="toolbar">${tl.campaign_shared_at ? '<button class="btn primary" type="button" id="cpCopy">Copy the link</button><button class="btn ghost" type="button" id="cpShareGo" data-on="0">Stop sharing</button>' : '<button class="btn primary" type="button" id="cpShareGo" data-on="1">Share the campaign with them</button>'}</div></section>
+        ${tl.campaign_shared_at ? `<input type="text" id="cpUrl" readonly value="${esc(url)}" aria-label="The sellers' link">` : ''}<div class="toolbar">${tl.campaign_shared_at ? '<button class="btn primary" type="button" id="cpCopy">Copy the link</button><button class="btn ghost" type="button" id="cpShareGo" data-on="0">Stop sharing</button>' : '<button class="btn primary" type="button" id="cpShareGo" data-on="1">Share the campaign with them</button>'}</div>${tl.campaign_shared_at ? '<p class="small">If you stop, their calendar link stops for good. What it already put in their calendar can stay there until they take it off. Share again, and they add a new link.</p>' : ''}</section>
       <section class="card no-print" id="cpSaid"><h2>What they've said</h2>${cms.length ? `<ul class="needs">${cms.map(c => `<li data-cpcm="${esc(c.id)}"><div class="what"><strong translate="no">${esc(c.name)}</strong><span class="small">${c.stage ? 'About ' + esc(TLC.SELLER_NAMES[c.stage] || TLC.name(c.stage)) + ' · ' : ''}${esc(fmtDT(c.at))}${c.seen_at ? ' · seen' : ''}</span><span class="tl-cmw">${esc(c.words)}</span></div>${c.seen_at ? '' : `<button class="btn ghost" type="button" data-cpseen="${esc(c.id)}">Seen</button>`}</li>`).join('')}</ul>` : '<p class="small">No comments yet.</p>'}</section>
       ${PORTAL ? `<p class="cp-fees no-print">${plink(`properties/${C.pid}/agreement${ag ? '' : '/new'}`, 'Fees and agreement', 'btn link')} <span class="small">Only you see this</span></p>` : ''}`}`;
     const q = s => body.querySelector(s); q('#cpPrint').addEventListener('click', () => window.print()); if (pr) return;
+    const made = async b => { const r = await tlCall(b, 'agent_campaign_calendar_new', { p_timeline: tl.id }); if (!r || !b.isConnected) return;
+      q('#calAdd').outerHTML = cpCalHTML(Object.assign(v, { calendar: r.calendar }), true); cpCalWire(body, made); q('#calGo').click(); atBtn(q('#calNew'), 'This is the new link. The old one has stopped.', 'ok'); q('#calNew').focus({ preventScroll: true }); };
+    cpCalWire(body, made);
     const cp = q('#cpCopy'); if (cp) cp.addEventListener('click', async () => { try { await navigator.clipboard.writeText(url); atBtn(cp, 'Copied.', 'ok'); } catch (_) { q('#cpUrl').select(); atBtn(cp, 'Press and hold the link to copy it.', 'busy'); } });
     q('#cpShareGo').addEventListener('click', e => { const b = e.currentTarget; tlOnce(b, async () => { const on = b.dataset.on === '1', r = await tlCall(b, 'agent_campaign_share', { p_timeline: tl.id, p_on: on }); if (!r) return; tl.campaign_shared_at = r.shared_at; if (CP !== C || C.at !== 'programme') return; toast(on ? 'Shared. They can open it now.' : 'Not shared any more.'); await cpProgramme(C, body); const f = body.querySelector(on ? '#cpCopy' : '#cpShareGo'); if (f) f.focus({ preventScroll: true }); }); });
     body.querySelectorAll('[data-cpseen]').forEach(b => b.addEventListener('click', () => tlOnce(b, async () => { if (!(await tlCall(b, 'agent_timeline_comments_seen', { p_ids: [b.dataset.cpseen] }))) return; const c = cms.find(x => x.id === b.dataset.cpseen); if (c) c.seen_at = new Date().toISOString(); b.remove(); })));
@@ -4189,11 +4211,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!v) { main().innerHTML = `<div class="login-card" id="cvMissing"><h1>Your campaign</h1><p class="lede">${off ? 'This didn\'t open: there\'s no signal. Try again when you have it.' : `There's no campaign here for ${esc(SESSION.user.email)}. If Tim sent you the link, check he has the right email address for you.`}</p>${off ? '<div class="toolbar"><button class="btn primary" type="button" id="cvAgain">Try again</button></div>' : ''}<p class="small">Call or text Tim on <strong>027 562 7207</strong>.</p></div>`; const a = $('#cvAgain'); if (a) a.addEventListener('click', () => viewVendorCampaign(pid)); return; }
     const say = (title, stage, id) => `<button class="btn link cp-say no-print" type="button" data-cpsay="${id}" data-title="${esc(title)}" data-stage="${stage == null ? '' : +stage}" aria-expanded="false" aria-label="Comment on: ${esc(title)}">Comment</button>`;
     main().innerHTML = `<div class="view-pad cp-page" id="cvPage">${cpPrintHead(v.address, 'Your campaign')}<h1 class="no-print">Your campaign</h1><p class="lede no-print">${nt(v.address || 'Your home')}</p>
-      <p class="no-print">This is the plan for your home. Tap Comment beside anything you'd like to ask about or change, and Tim gets it straight away.</p>
+      <p class="no-print">This is the plan for your home. Tap Comment beside anything you'd like to ask about or change, and Tim gets it straight away.</p>${cpCalHTML(v)}
       <h2>Programme</h2>${cpProgHTML(v, say)}
       <section class="card cp-cal" id="cvCal"><h2>Calendar</h2><div class="tl-vg">${tlSellerGantt(v)}</div><ul class="cp-lines">${v.stages.map((s, i) => { const w = TLC.sellerWhen(v, s), t = TLC.SELLER_NAMES[s.stage]; return `<li><span class="cp-w"><strong>${esc(t)}</strong><br><span class="small">${w.est ? `<em>${esc(w.text)}</em>` : esc(w.text)}</span></span>${say(t, s.stage, 's' + i)}</li>`; }).join('')}</ul></section>
       <div class="toolbar no-print"><button class="btn ghost" type="button" id="cvPrint">Print</button></div></div>`;
-    $('#cvPrint').addEventListener('click', () => window.print());
+    $('#cvPrint').addEventListener('click', () => window.print()); cpCalWire($('#cvPage'));
     $$('[data-cpsay]').forEach(b => b.addEventListener('click', () => { const row = b.parentElement, was = row.querySelector('.cp-form'); if (was) { was.hidden = !was.hidden; b.setAttribute('aria-expanded', String(!was.hidden)); if (!was.hidden) was.querySelector('textarea').focus(); return; }
       const id = 'cv-' + b.dataset.cpsay, t = b.dataset.title, f = document.createElement('div'); f.className = 'cp-form no-print'; f.innerHTML = `<label class="f" for="${id}">Your comment about "${esc(t)}"</label><textarea id="${id}" rows="2" maxlength="800"></textarea><div class="toolbar"><button class="btn primary" type="button" id="${id}-go">Send to Tim</button></div>`; row.appendChild(f); b.setAttribute('aria-expanded', 'true'); f.querySelector('textarea').focus();
       f.querySelector('button').addEventListener('click', e => { const g = e.currentTarget, x = f.querySelector('textarea'), w = x.value.trim(); if (!w) return atBtn(g, 'Write your comment first.', 'err');

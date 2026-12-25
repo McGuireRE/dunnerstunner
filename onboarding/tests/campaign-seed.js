@@ -28,6 +28,7 @@ async function open() {
     await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
     await ctx.route(PK + '/portal**', r => r.fulfill({ status: 200, contentType: 'text/html', body: shell }));
     await ctx.route(OB + '**', r => r.fulfill({ contentType: 'text/html', body: html }));
+    await ctx.route(OB + '?blank=1', r => r.fulfill({ contentType: 'text/html', body: '<!DOCTYPE html><title>.</title>' }));   // a page with nothing on it, for put()
     await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
     await ctx.route(PK + '/onboarding/assets/**', r => r.fulfill({ status: 404, body: '' }));
     await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
@@ -40,10 +41,12 @@ async function open() {
 const wait = (p, ms) => p.waitForTimeout(ms || 500), db = p => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
 const edit = (p, code) => p.evaluate(s => { const d = JSON.parse(localStorage.getItem('mockdb')); (new Function('d', s))(d); localStorage.setItem('mockdb', JSON.stringify(d)); }, code);
 const signIn = async (p, email, seed) => { await p.goto(PB); await p.evaluate(([s, em, tim]) => { if (s) { localStorage.clear(); localStorage.setItem('mockdb', JSON.stringify(s)); } localStorage.setItem('mockAgents', JSON.stringify([tim])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: em === tim ? 'agent-1' : 'vendor-' + em.length, email: em } })); }, [seed || null, email, TIM]); };
+// the data and who is signed in, from an empty page: an app page still opening could save its old data over the new
+const put = async (p, email, d) => { await p.goto(OB + '?blank=1'); await p.evaluate(([s, em, tim]) => { localStorage.clear(); localStorage.setItem('mockdb', JSON.stringify(s)); localStorage.setItem('mockAgents', JSON.stringify([tim])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: em === tim ? 'agent-1' : 'vendor-' + em.length, email: em } })); }, [d, email, TIM]); };
 const side = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
 const shot = (p, sel, name) => p.locator(sel).first().screenshot({ path: path.join(__dirname, 'out', 'campaign_' + name + '.png') });
 const has = (p, sel) => p.evaluate(s => !!document.querySelector(s), sel), text = (p, sel) => p.evaluate(s => { const e = document.querySelector(s); return e ? e.textContent.replace(/\s+/g, ' ').trim() : ''; }, sel);
 // his set-up saved (so the appraisal has its price and sections), then sent to both owners
 async function ready(p) { await p.goto(PB + 'appraisals/' + AV + '/setup'); await wait(p, 1500); await p.fill('#apsLo0', '520000'); await p.fill('#apsHi0', '560000'); await p.evaluate(() => { const r = document.querySelector('input[name="apsPlan"]'); if (r && !document.querySelector('input[name="apsPlan"]:checked')) r.click(); }); await p.evaluate(() => document.querySelector('#apsSave').click()); await wait(p, 1500); }
 async function send(p) { await p.goto(PB + 'appraisals/' + AV + '/send'); await wait(p, 1500); await p.evaluate(() => { document.querySelectorAll('[data-apto]').forEach(x => { if (!x.checked) x.click(); }); const r = document.querySelector('#apRead'); if (!r.checked) r.click(); }); await p.evaluate(() => document.querySelector('#apSendBtn').click()); await wait(p, 2200); }
-module.exports = { open, SEED, AV, P1, TIM, OWNER, CO, PB, OB, day, wait, db, edit, signIn, side, shot, has, text, ready, send, read };
+module.exports = { open, SEED, AV, P1, TIM, OWNER, CO, PB, OB, day, wait, db, edit, signIn, put, side, shot, has, text, ready, send, read };
