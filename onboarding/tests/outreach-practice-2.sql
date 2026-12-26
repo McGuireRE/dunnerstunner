@@ -983,10 +983,7 @@ create function public.outreach_not_theirs(r public.outreach_rows, p_folds text[
   select exists (select 1 from unnest(public.outreach_folds(r.people)) x(t) where x.t <> all (p_folds) and public.outreach_theirs(array[x.t], array[r.contact_id]))
 $$;
 create function public.outreach_whose(r public.outreach_rows, p_folds text[]) returns uuid language sql stable security definer set search_path = public as $$
-  select case when not public.outreach_not_theirs(r, p_folds) and (public.outreach_theirs(p_folds, array[r.contact_id]) or (
-    not exists (select 1 from unnest(public.outreach_folds(q.a)) x(t) where x.t <> all (p_folds) and not exists (select 1 from public.outreach_stops s where s.row_id = r.id and s.lifted_at is null and x.t = any (s.folds)))
-    and (cardinality(q.a) < 2 or exists (select 1 from unnest(public.outreach_folds(q.a)) x(t), unnest(public.outreach_folds(public.outreach_person_names(array[r.contact_id]))) n(t) where public.outreach_maybe(x.t, n.t))))) then r.contact_id end
-  from (select public.outreach_askers(r.people, r.aside, r.name_choice) a) q
+  select case when not public.outreach_not_theirs(r, p_folds) and public.outreach_theirs(p_folds, array[r.contact_id]) then r.contact_id end
 $$;
 create function public.outreach_names_left(p_ids uuid[], p_names text[], p_own uuid default null, p_since timestamptz default null) returns text[] language sql stable security definer set search_path = public as $$
   with y as (select s.contact_id, s.lifted_at, z.t from public.outreach_stops s, unnest(s.folds) z(t) where s.contact_id = any (p_ids) and s.kind <> 'died'),
@@ -1951,30 +1948,50 @@ end $$;
       insert into public.crm_contacts (kind, display_name, first_name, lead_source, relationship) values ('person', p_person, split_part(p_person, ' ', 1), 'other', 'contact') returning id into c;
       perform pg_temp.rbj_send('k' || p_key, array[p_title]); select x.id into r from public.outreach_rows x join public.outreach_batches y on y.id = x.batch_id where y.batch_key = 'rbj-k' || p_key;
       update public.outreach_rows set contact_id = c, outcome = 'contact' where id = r;
-      foreach w in array p_who loop perform public.agent_outreach_reply(jsonb_build_object('row', r, 'how', 'called', 'said', 'stop', 'client_key', 'rbjask-' || p_key || md5(w)) || case when w = '' then '{}'::jsonb else jsonb_build_object('who', jsonb_build_array(w)) end); end loop;
+      foreach w in array p_who loop if w = '*' then perform public.agent_outreach_stop(jsonb_build_object('row', r)); continue; end if;   -- (*: the button on the letter, not a reply)
+        perform public.agent_outreach_reply(jsonb_build_object('row', r, 'how', 'called', 'said', 'stop', 'client_key', 'rbjask-' || p_key || md5(w)) || case when w = '' then '{}'::jsonb else jsonb_build_object('who', jsonb_build_array(w)) end); end loop;
       v := public.agent_outreach_row(r);
-      return (select count(*) filter (where contact_id = c) > 0 from public.outreach_stops where row_id = r) || ', ' || (v->'stops' @> '[{"ask":true}]') || ', ' || pg_temp.rbj_send('n' || p_key, p_ways); end $f$;
+      return (select count(*) filter (where contact_id = c) > 0 from public.outreach_stops) || ', ' || (v->'stops' @> '[{"ask":true}]') || ', ' || pg_temp.rbj_send('n' || p_key, p_ways); end $f$;
+    -- "yes, it's them", as the page sends it, for the request under these names on that letter: whose is on the person's record then, and a new letter to each name
+    create function pg_temp.rbj_yes(p_key text, p_names text, p_ways text[]) returns text language plpgsql as $f$
+    declare v jsonb; q jsonb; begin
+      select public.agent_outreach_row(x.id) into v from public.outreach_rows x join public.outreach_batches y on y.id = x.batch_id where y.batch_key = 'rbj-k' || p_key;
+      select z into q from jsonb_array_elements(v->'stops') z where z->>'names' = p_names and z->'ask' = 'true'; if q is null then return 'not asked'; end if;
+      perform public.agent_outreach_stop(jsonb_build_object('stop', q->>'id', 'contact_id', v->'contact'->>'id'));
+      return (select string_agg(names, ' + ' order by names collate "C") from public.outreach_stops where contact_id = (v->'contact'->>'id')::uuid and lifted_at is null) || ', ' || pg_temp.rbj_send('y' || p_key, p_ways); end $f$;
     create function pg_temp.rbj_marked(p_name text, p_status text) returns uuid language sql as $f$ insert into public.crm_contacts (kind, display_name, lead_source, relationship, status) values ('person', p_name, 'other', 'contact', p_status) returning id $f$;
     create function pg_temp.rbj_same(p_go uuid, p_keep uuid) returns void language plpgsql as $f$ declare l uuid; begin
       insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (p_go, 'offer_signer', gen_random_uuid(), 'new', 'Same number as Rb', p_keep) returning id into l; perform public.agent_person_link_resolve(l, true); end $f$;
-    -- 1. the title has the name another way
+    -- 1. the title has the name another way: only he can say it is them (outreach_whose), and when he does it holds for the record's own name too
     st := concat_ws(' | ', pg_temp.rbj_ask('a', 'J Rbsixa', 'Rbjane Rbsixa', '{""}', '{J Rbsixa,Rbjane Rbsixa}'), pg_temp.rbj_ask('b', 'Rbjane Rbsixbmaiden', 'Rbjane Rbsixbwed', '{""}', '{Rbjane Rbsixbmaiden,Rbjane Rbsixbwed}'), pg_temp.rbj_ask('c', 'Rbsixc Holdings Limited', 'Rbann Rbsixd', '{""}', '{Rbsixc Holdings Limited,Rbann Rbsixd}'),
       pg_temp.rbj_ask('d', 'R Rbsixe and M Rbsixe', 'Rbmia Rbsixe', '{""}', '{R Rbsixe and M Rbsixe,Rbmia Rbsixe}'), pg_temp.rbj_ask('e', 'R Rbsixf and M Rbsixf', 'Rbmia Rbsixf', '{R Rbsixf,M Rbsixf}', '{M Rbsixf,Rbmia Rbsixf}'));
-    out := out || 'the title has their name another way, or a company, or both of a couple asked: it is on their record, and holds for its name too: ' || (st = 'true, false, left_out stop, left_out stop | true, false, left_out stop, left_out stop | true, false, left_out stop, left_out stop | true, false, left_out stop, left_out stop | true, true, left_out stop, left_out stop')
-      || case when st !~ 'send|check|false, false' then '' else ' [' || st || ']' end || '; ';
+    st := st || ' | ' || pg_temp.rbj_yes('b', 'Rbjane Rbsixbmaiden', '{Rbjane Rbsixbwed}'); e := 'false, true, left_out stop, send | false, true, left_out stop, send | false, true, left_out stop, send | false, true, left_out stop, check maybe | false, true, left_out stop, check maybe | Rbjane Rbsixbmaiden + Rbjane Rbsixbwed, left_out stop';
+    out := out || 'the title has their name another way, or a company, or both of a couple asked: not on their record till he says so, and then for its name too: ' || (st = e) || case when st = e then '' else ' [' || st || ']' end || '; ';
     st := concat_ws(' | ', pg_temp.rbj_ask('f', 'R Rbsixg and M Rbsixg', 'Rbmia Rbsixgwed', '{M Rbsixg}', '{M Rbsixg,Rbmia Rbsixgwed}'), pg_temp.rbj_ask('g', 'Rbpam Rbsixh and Rbquin Rbsixh', 'Rbpam Rbsixh', '{Rbquin Rbsixh}', '{Rbpam Rbsixh,Rbquin Rbsixh}'), pg_temp.rbj_ask('h', 'Rbpam Rbsixi and Rbquin Rbsixi', 'Rbpam and Rbquin Rbsixi', '{""}', '{Rbpam Rbsixi,Rbquin Rbsixi}'));
     out := out || 'only one of a couple asked and no name says which: he is asked, not when they are plainly the other one, and both, on a record of the two, hold both: ' || (st = 'false, true, left_out stop, send | false, false, send, left_out stop | true, false, left_out stop, left_out stop') || case when st = 'false, true, left_out stop, send | false, false, send, left_out stop | true, false, left_out stop, left_out stop' then '' else ' [' || st || ']' end || '; ';
-    -- (the seventh review) never on the record of somebody who didn't ask, and never silent: everyone on a title of two asked, and the record's name could be one of theirs
-    -- (an initial, a short form), or is nobody's (a short form written another way, a married name, a tenant); and one of two whose names both fit the record asked
+    -- (the seventh review) never on the record of somebody who didn't ask, and never silent: everyone on a title of two asked, and the record's name isn't plainly one of theirs
+    -- (a short form, a married name, a tenant); and one of two whose names both fit the record asked
     st := pg_temp.rbj_ask('m', 'Rbann Rbsixm and Rbben Rbsixm', 'Rbtom Rbtenantm', '{""}', '{Rbtom Rbtenantm}');
     if many then st := concat_ws(' | ', st, pg_temp.rbj_ask('j', 'Rbben and Rbannie Rbsixj', 'Rbann Rbsixj', '{""}', '{Rbann Rbsixj}'), pg_temp.rbj_ask('k', 'Rbelizabeth Rbsixk and Rbron Rbsixk', 'Rbliz Rbsixk', '{""}', '{Rbron Rbsixk,Rbliz Rbsixk}'), pg_temp.rbj_ask('l', 'R Rbsixl and M Rbsixl', 'Rbmia Rbsixlwed', '{""}', '{M Rbsixl,Rbmia Rbsixlwed}'),
       pg_temp.rbj_ask('q', 'Rbann Rbsixq and Rbben Rbsixq', 'Rbtom Rbtenantq', '{Rbann Rbsixq,Rbben Rbsixq}', '{Rbtom Rbtenantq}')); end if;   -- (every one of them on the stand-in)
-    e := 'false, true, send' || case when many then ' | true, false, left_out stop | false, true, left_out stop, send | false, true, left_out stop, send | false, true, send' else '' end;
-    out := out || 'both of a couple asked: on the record when its name could be one of theirs, and otherwise, a tenant''s too, he is asked: ' || (st = e) || case when st = e then '' else ' [' || st || ']' end || '; ';
+    e := 'false, true, send' || case when many then ' | false, true, check maybe | false, true, left_out stop, send | false, true, left_out stop, send | false, true, send' else '' end;
+    out := out || 'both of a couple asked, and the record''s name is not plainly one of theirs, a tenant''s too: he is asked: ' || (st = e) || case when st = e then '' else ' [' || st || ']' end || '; ';
     st := pg_temp.rbj_ask('n', 'Rbsam John Rbsixn and Rbsam Mary Rbsixn', 'Rbsam Rbsixn', '{Rbsam Mary Rbsixn}', '{Rbsam Mary Rbsixn}');
     if many then st := concat_ws(' | ', st, pg_temp.rbj_ask('o', 'Rbsam Rbsixo and Rbsam Rbfoxo', 'Rbsam', '{Rbsam Rbfoxo}', '{Rbsam Rbfoxo,Rbsam Rbsixo}'), pg_temp.rbj_ask('p', 'Rbsam Rbsixp and Rbsam Rbfoxp', 'Rbsam Rbsixp', '{Rbsam Rbfoxp}', '{Rbsam Rbfoxp,Rbsam Rbsixp}')); end if;
     e := 'false, true, left_out stop' || case when many then ' | false, true, left_out stop, send | false, false, left_out stop, send' else '' end;
     out := out || 'one of two with the same first name asked: when the record could be either he is asked, and not when it is plainly the other one: ' || (st = e) || case when st = e then '' else ' [' || st || ']' end || '; ';
+    -- (the eighth review) one owner, by a reply and by the button, an owner and a company, or a title with no names, and their tenant's record; a relative whose name starts the same;
+    -- and one who could be the record asks, then the other owner. Nothing on the record, a letter to its name elsewhere never left out, and he is asked. Then he says yes, for one request each
+    st := concat_ws(' | ', pg_temp.rbj_ask('ra', 'Rbann Rbevena', 'Rbtom Rbtenanta', '{""}', '{Rbtom Rbtenanta}'), pg_temp.rbj_ask('rb', 'Rbann Rbevenb', 'Rbtom Rbtenantb', '{*}', '{Rbtom Rbtenantb}'), pg_temp.rbj_ask('rc', 'Rbann Rbevenc and Rbevenc Holdings Limited', 'Rbtom Rbtenantc', '{""}', '{Rbtom Rbtenantc}'),
+      pg_temp.rbj_ask('rd', '', 'Rbtom Rbtenantd', '{""}', '{Rbtom Rbtenantd}'), pg_temp.rbj_ask('re', 'Rbjohn Rbevene and Rbmary Rbevene', 'Rbjo Rbevene', '{""}', '{Rbjo Rbevene}'), pg_temp.rbj_ask('rf', 'Rbquin Rbevenf and Rbivy Rbevenf', 'Rbquinton Rbevenf', '{Rbquin Rbevenf,Rbivy Rbevenf}', '{Rbquinton Rbevenf}'));
+    e := 'false, true, send | false, true, send | false, true, send | false, true, send | false, true, check maybe | false, true, check maybe';
+    out := out || 'a tenant''s record, a relative''s, or one that could be the first who asked when the other asks next: nothing is on it, and he is asked: ' || (st = e) || case when st = e then '' else ' [' || st || ']' end || '; ';
+    st := concat_ws(' | ', pg_temp.rbj_yes('ra', 'Rbann Rbevena', '{Rbtom Rbtenanta}'), pg_temp.rbj_yes('re', 'Rbjohn Rbevene and Rbmary Rbevene', '{Rbjo Rbevene}'), pg_temp.rbj_yes('rf', 'Rbquin Rbevenf', '{Rbquinton Rbevenf}'));
+    e := 'Rbann Rbevena + Rbtom Rbtenanta, left_out stop | Rbjo Rbevene + Rbjohn Rbevene and Rbmary Rbevene, left_out stop | Rbquin Rbevenf + Rbquinton Rbevenf, left_out stop';
+    out := out || 'and when he says it is them, that request and no other is on their record, and holds for their name: ' || (st = e) || case when st = e then '' else ' [' || st || ']' end || '; ';
+    st := concat_ws(' | ', pg_temp.rbj_ask('rg', 'Rbann Rbeveng', 'Rbann Rbeveng', '{""}', '{Rbann Rbeveng}'), pg_temp.rbj_ask('rh', 'Rbann Rbevenh and Rbben Rbevenh', 'Rbann Rbevenh', '{Rbann Rbevenh}', '{Rbann Rbevenh,Rbben Rbevenh}'), pg_temp.rbj_ask('ri', 'Rbann Rbeveni and Rbben Rbeveni', 'Rbben Rbeveni', '{""}', '{Rbben Rbeveni}'));
+    e := 'true, false, left_out stop | true, false, left_out stop, send | true, false, left_out stop';
+    out := out || 'a name that is plainly theirs still goes on their record by itself: ' || (st = e) || case when st = e then '' else ' [' || st || ']' end || '; ';
     -- 2. asked again after he had lifted it, for a person with two names. 9. two requests on them, and one unlinked
     a := pg_temp.rbj_marked('Rbjo Rbsixold', 'active'); b := pg_temp.rbj_marked('Rbjo Rbsixnew', 'active'); perform pg_temp.rbj_same(b, a);
     perform public.agent_outreach_stop(jsonb_build_object('names', 'Rbjo Rbsixold', 'contact_id', a)); perform public.agent_outreach_stop(jsonb_build_object('stop', x1.id, 'lift', true)) from public.outreach_stops x1 where x1.contact_id = a; update public.outreach_stops set created_at = created_at - interval '2 minutes', lifted_at = lifted_at - interval '1 minute' where contact_id = a;

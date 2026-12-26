@@ -1116,20 +1116,16 @@ create function public.outreach_theirs(p_folds text[], p_ids uuid[]) returns boo
   select exists (select 1 from unnest(p_folds) s(t), unnest(public.outreach_folds(public.outreach_person_names(p_ids))) n(t) where public.outreach_same(s.t, n.t) or (position(' ' in s.t) = 0 and s.t = split_part(n.t, ' ', 1)))
     or exists (select 1 from public.crm_contacts c, unnest(p_folds) s(t) where c.id = any (p_ids) and btrim(coalesce(c.last_name, '')) = '' and position(' ' in public.directory_fold(c.display_name)) = 0 and public.directory_fold(c.display_name) = split_part(s.t, ' ', 1) and s.t <> '')
 $$;
--- the person a letter was kept as, when a "do not contact" under these names on it is theirs. Never when their name fits somebody else on the title
--- who isn't one of these names (outreach_not_theirs): a record that could be either of two people is for Tim to say. Otherwise: their name says so; or
--- everyone on the title it could be for (outreach_askers) has asked, now or earlier, and there is only the one of them (so it is theirs however the title
--- writes them: an initial, a maiden name, a company), or their name could be one of those (outreach_maybe: an initial, a short form that starts the same).
--- Anything else is nobody's, so a tenant's record never gets the owners' request: he is asked on the page ('ask' in agent_outreach_row), unless they
--- are plainly another one on the title and their name is not one of those who asked.
+-- the person a letter was kept as, when a "do not contact" under these names on it is plainly theirs: their name says so (outreach_theirs), and fits
+-- nobody else on the title who isn't one of these names (outreach_not_theirs): a record that could be either of two people is for Tim to say.
+-- Anything else is nobody's, however few are on the title and whoever has asked before: one owner with their tenant's record, an initial, a married name, a
+-- short form ("Jo" for "John", "Quin" for "Quinton"), a company, a title with no names. It never lands on somebody who may not have asked: he is
+-- asked on the page ('ask' in agent_outreach_row), unless they are plainly another one on the title and their name is not one of those who asked.
 create function public.outreach_not_theirs(r public.outreach_rows, p_folds text[]) returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from unnest(public.outreach_folds(r.people)) x(t) where x.t <> all (p_folds) and public.outreach_theirs(array[x.t], array[r.contact_id]))
 $$;
 create function public.outreach_whose(r public.outreach_rows, p_folds text[]) returns uuid language sql stable security definer set search_path = public as $$
-  select case when not public.outreach_not_theirs(r, p_folds) and (public.outreach_theirs(p_folds, array[r.contact_id]) or (
-    not exists (select 1 from unnest(public.outreach_folds(q.a)) x(t) where x.t <> all (p_folds) and not exists (select 1 from public.outreach_stops s where s.row_id = r.id and s.lifted_at is null and x.t = any (s.folds)))
-    and (cardinality(q.a) < 2 or exists (select 1 from unnest(public.outreach_folds(q.a)) x(t), unnest(public.outreach_folds(public.outreach_person_names(array[r.contact_id]))) n(t) where public.outreach_maybe(x.t, n.t))))) then r.contact_id end
-  from (select public.outreach_askers(r.people, r.aside, r.name_choice) a) q
+  select case when not public.outreach_not_theirs(r, p_folds) and public.outreach_theirs(p_folds, array[r.contact_id]) then r.contact_id end
 $$;
 -- of these names, the ones with no "do not contact" yet on any of those records (p_own: on that one), without a name whose own one Tim lifted:
 -- that stays lifted, unless they have asked since, under whichever of their names (or did at p_since, when the one being saved isn't in a name of theirs)

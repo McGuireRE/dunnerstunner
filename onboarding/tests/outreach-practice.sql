@@ -983,10 +983,7 @@ create function public.outreach_not_theirs(r public.outreach_rows, p_folds text[
   select exists (select 1 from unnest(public.outreach_folds(r.people)) x(t) where x.t <> all (p_folds) and public.outreach_theirs(array[x.t], array[r.contact_id]))
 $$;
 create function public.outreach_whose(r public.outreach_rows, p_folds text[]) returns uuid language sql stable security definer set search_path = public as $$
-  select case when not public.outreach_not_theirs(r, p_folds) and (public.outreach_theirs(p_folds, array[r.contact_id]) or (
-    not exists (select 1 from unnest(public.outreach_folds(q.a)) x(t) where x.t <> all (p_folds) and not exists (select 1 from public.outreach_stops s where s.row_id = r.id and s.lifted_at is null and x.t = any (s.folds)))
-    and (cardinality(q.a) < 2 or exists (select 1 from unnest(public.outreach_folds(q.a)) x(t), unnest(public.outreach_folds(public.outreach_person_names(array[r.contact_id]))) n(t) where public.outreach_maybe(x.t, n.t))))) then r.contact_id end
-  from (select public.outreach_askers(r.people, r.aside, r.name_choice) a) q
+  select case when not public.outreach_not_theirs(r, p_folds) and public.outreach_theirs(p_folds, array[r.contact_id]) then r.contact_id end
 $$;
 create function public.outreach_names_left(p_ids uuid[], p_names text[], p_own uuid default null, p_since timestamptz default null) returns text[] language sql stable security definer set search_path = public as $$
   with y as (select s.contact_id, s.lifted_at, z.t from public.outreach_stops s, unnest(s.folds) z(t) where s.contact_id = any (p_ids) and s.kind <> 'died'),

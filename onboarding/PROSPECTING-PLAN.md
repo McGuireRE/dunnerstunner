@@ -119,7 +119,8 @@ portal tab as in SALES-UPDATE-RUN.md. The skill and the Sheet are changed only o
 - [x] Found on the way: "Make a lead" from a flyer drop was refused once 099 is on (its source list has no flyer). It now saves as Other, and still says "Flyer drop".
 - [x] An independent review of this, the fourth review's fixes (58602f4) and the join: nine findings, all dealt with (tests/outreach-rollback.sql, outreach-race.js,
   outreach-parity.js, prospecting-joins.test.js).
-- [x] A sixth review of those fixes: thirteen findings, all dealt with. A request reaches the person's own record however the title writes them; asked or marked again after a lift
+- [x] A sixth review of those fixes: thirteen findings, all dealt with. A request reaches the person's own record however the title writes them (changed since: only when
+  the name is plainly theirs, and otherwise Tim is asked on the letter's page); asked or marked again after a lift
   holds again, under every name; a death taken off comes off; a trust's letter with a death and a lawyer on it can be finished; a slow answer holds no page up.
 - [x] Contact chips (101) merged, 26 December 2026. 101 replaces `person_join_take` and `agent_person_link_resolve` too, so 103's text of the two now starts from 101's, both jobs' lines
   kept, and the guard holds their 101 fingerprints. Its new road to one person, `met_person_join`, ends in `agent_person_link_resolve`, so the letters and every "do not contact" follow there,
@@ -130,4 +131,8 @@ portal tab as in SALES-UPDATE-RUN.md. The skill and the Sheet are changed only o
   kept off by a no on their record in People (`met_no`), not by one that is only in `outreach_stops`. The letters stay held back either way.
 - [ ] Archiving somebody marked do not contact in People before any sweep loses the mark: `agent_person_archive` writes over the status. To be fixed before any screen or import can set that status.
 - [ ] "Happy to get updates" at the door doesn't look at a letter's "do not contact" (`outreach_stops`).
+- [ ] Whose a "do not contact" is: a name that is exactly the person's is still asked about when another owner's shorter name on the title fits them too.
+- [ ] Whose a "do not contact" is: the names of records joined into the letter's person aren't looked at, so Tim is asked now and then when he needn't be.
+- [ ] Whose a "do not contact" is: a record or a title with only a first name ("Ann") still counts as plainly the same person as a full name that starts with it, on the same letter.
+- [ ] Whose a "do not contact" is: when the letter's person has been put away in People, the page doesn't show the question. The letter itself is still held back.
 - [ ] A check of those fixes, then go-live with Tim's say-so.
