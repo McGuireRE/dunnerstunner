@@ -2,7 +2,7 @@
 //   node onboarding/tests/outreach-rollback.js 1 > onboarding/tests/outreach-practice.sql
 //   node onboarding/tests/outreach-rollback.js 2 > onboarding/tests/outreach-practice-2.sql
 // (both, again after any change to either) and execute each, one after the other, on the local stand-in (tests/outreach-db.js makes it) or, once Tim says "ready" and
-// 083, 097, 098, the directory and 099 are live, as the practice run on live. Each puts the whole migration
+// 083, 097, 098, the directory, 099 and 101 are live, as the practice run on live. Each puts the whole migration
 // on, runs its half of the checks and raises at the end, so nothing is kept: 1 the letters, the ticks and "do not contact", 2 everything about whose it is and joining.
 // The output is the practice run: the two longest tables are sampled, to stay well inside live's 20 seconds. --all runs every line of them, and
 // both halves in one go, is

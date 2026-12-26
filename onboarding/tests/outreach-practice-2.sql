@@ -5,7 +5,7 @@ set local statement_timeout = '20s';
 -- 021 000 9xxx). It reads the agents table (who may sign in) for one email. It prints true or false only. On live it waits at most 3
 -- seconds for any lock, then stops with everything as it was.
 -- LIVE BEFORE IT, or it stops in words with nothing run: 072, 083 ("Same person" never loses a no), 097 (the check for doubles), 082 (photos), 098
--- (Your campaign), 081_directory (lawyers and agents) and 099 (Leads and People as picture tiles), each as it is in the repository: the migration
+-- (Your campaign), 081_directory (lawyers and agents), 099 (Leads and People as picture tiles) and 101 (Contact chips), each as it is in the repository: the migration
 -- itself stops when one of the eight functions it replaces isn't the text it was written from.
 do $t$
 declare out text := ''; j jsonb; j2 jsonb; b jsonb; ok boolean; n integer; m integer; e text; t0 timestamptz; ms integer; fast text;
@@ -18,6 +18,7 @@ begin
   perform set_config('lock_timeout', '3s', true);
   if to_regclass('public.licensees') is null or to_regclass('public.lawyers') is null then raise exception 'STOPPED: the lawyers and agents tables are not here yet, so nothing was run'; end if;
   if to_regprocedure('public.person_join_take(uuid)') is null then raise exception 'STOPPED: 099 (Leads and People as picture tiles) goes live before this, so nothing was run'; end if;
+  if to_regprocedure('public.met_person_join(uuid,uuid,uuid)') is null then raise exception 'STOPPED: 101 (Contact chips) goes live before this, so nothing was run'; end if;
   if to_regclass('public.outreach_rows') is not null then raise exception 'STOPPED: outreach is here already, so nothing was run'; end if;
   t0 := clock_timestamp();
   select md5(string_agg(md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, ''), ',' order by p.oid)) into others_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (joins);
@@ -30,6 +31,7 @@ begin
   do $guard$ declare f text; begin
   if to_regclass('public.licensees') is null or to_regclass('public.lawyers') is null then raise exception 'STOPPED: outreach goes on after the directory (lawyers and agents), and that is not here. Nothing was changed'; end if;
   if to_regprocedure('public.person_join_take(uuid)') is null then raise exception 'STOPPED: outreach goes on after 099 (Leads and People as picture tiles), and 099 is not here. Nothing was changed. Put 099 on first'; end if;
+  if to_regprocedure('public.met_person_join(uuid,uuid,uuid)') is null then raise exception 'STOPPED: outreach goes on after 101 (Contact chips), and 101 is not here. Nothing was changed. Put 101 on first'; end if;
   select string_agg(v.f, ', ' order by v.f) into f from (values
     ('double_known', 'text', '480d135a2e9214f76c9259b3dc8f7fed'),
     ('double_take', 'text,uuid,uuid', '770448dbabb5ce308f3b68278ff8cdbe'),
@@ -37,8 +39,8 @@ begin
     ('double_plan', 'text,uuid,uuid', '35757aa94809e7f0b9d52de58993c891'),
     ('agent_person_double_join', 'uuid,uuid,text', '56e55e22675ea54ccfacbe2b7a961e56'),
     ('agent_goal_double_join', 'uuid,uuid,text', '4ca8de2566cf2e6efd20c1761bef5393'),
-    ('person_join_take', 'uuid', 'fe59af0a636379f81d952a000fa394bd'),
-    ('agent_person_link_resolve', 'uuid,boolean', '216f36692096c162cb2ba66af9f94c81')) v(f, a, h)
+    ('person_join_take', 'uuid', 'cae29092b830b80ef4ae3bd292ded7fa'),   -- 101's
+    ('agent_person_link_resolve', 'uuid,boolean', 'edc0f179ca53aa72847689eef5f179f5')) v(f, a, h)   -- 101's
     where v.h is distinct from (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.' || v.f || '(' || v.a || ')'));
   if f is not null then raise exception 'STOPPED: not the text outreach was written from, so it would undo a change to: %. Nothing was changed. Read each one again and put the lines marked 103 into it', f; end if;
 end $guard$;
@@ -1455,6 +1457,16 @@ begin
         perform 1 from public.property_documents where contact_id = l.contact_id for no key update nowait;
         perform 1 from public.area_reports where contact_id = l.contact_id for no key update nowait;   -- 086's, moved by 097's person_join_rest
       end if;
+      if l.source = 'met' or exists (select 1 from public.crm_communication_links x join public.crm_communications m on m.id = x.communication_id where x.contact_id = l.contact_id and m.met is not null) then   -- 101: from here to its end, what met_person_join writes, wherever the question came from
+        perform 1 from public.leads x where x.contact_id = l.contact_id or x.told_by_contact_id = l.contact_id or x.id in (select y.lead_id from public.lead_people y where y.contact_id = l.contact_id) for no key update nowait;
+        perform 1 from public.lead_people where lead_id in (select y.lead_id from public.lead_people y where y.contact_id = l.contact_id) for update nowait;
+        perform 1 from public.crm_relationships where from_contact_id = any (who) or to_contact_id = any (who) for no key update nowait;
+        perform 1 from public.crm_tasks where contact_id = l.contact_id for no key update nowait;
+        perform 1 from public.crm_communication_links where contact_id = l.contact_id for no key update nowait;
+        perform 1 from public.property_documents where contact_id = l.contact_id for no key update nowait;
+        perform 1 from public.area_reports where contact_id = l.contact_id for no key update nowait;
+        perform 1 from public.crm_contacts where id in (select x.contact_id from public.leads x where x.contact_id is not null and x.id in (select y.lead_id from public.lead_people y where y.contact_id = l.contact_id)) for update nowait;
+      end if;   -- 101
       perform 1 from public.property_people where id = any (pps) for no key update nowait;
       perform 1 from public.person_links where source = 'property_people' and source_id = any (pps) for update nowait;
       if l.source in ('agreement_people', 'lead', 'lead_person') then
@@ -1486,6 +1498,7 @@ create or replace function public.agent_person_link_resolve(p_link uuid, p_same 
 AS $$
 declare l public.person_links; target uuid;
   no boolean := false;   -- 083
+  mt boolean := false; said jsonb := '{}'::jsonb;   -- 101
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if p_same then perform pg_advisory_xact_lock(hashtext('person-same')); end if;   -- 083: one join at a time, before anything is read: two taps at once can't deadlock, and the second sees what the first did
@@ -1497,6 +1510,8 @@ begin
     target := l.doubt_contact_id;
     if target is null then raise exception 'There is no other person to join this to'; end if;
     perform public.outreach_status_run(array[l.contact_id, target]);   -- 103: either is marked "do not contact" and not swept yet: put on while the record still says so
+    mt := (l.source = 'met' or exists (select 1 from public.crm_communication_links x join public.crm_communications m on m.id = x.communication_id where x.contact_id = l.contact_id and m.met is not null))   -- 101: about someone saved from a meeting, wherever the question came from: all of them is joined, or nothing is
+      and (select c.custom->>'joined_to' from public.crm_contacts c where c.id = l.contact_id) is distinct from target::text;   -- 101: not from the check for doubles (097), which has joined the rest already and answers each link this way
     update public.person_links set contact_id = target, matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where id = l.id;
     insert into public.crm_contact_methods (contact_id, kind, label, value, value_norm, is_primary, opted_out_at, bounced_at, source, got, found_where, found_on)
       select target, m.kind, m.label, m.value, m.value_norm, false, m.opted_out_at, m.bounced_at, m.source, m.got, m.found_where, m.found_on from public.crm_contact_methods m where m.contact_id = l.contact_id
@@ -1506,9 +1521,11 @@ begin
     elsif l.source = 'ql_listing' then update public.ql_listings set vendor_contact_id = target where id = l.source_id and vendor_contact_id is not distinct from l.contact_id;
     elsif l.source = 'prelisting' then update public.qa_answers set contact_id = target where source = 'questionnaire' and source_ref = l.source_id and contact_id is not distinct from l.contact_id;
     elsif l.source = 'ql_seller_lead' then update public.qa_answers set contact_id = target where source = 'quiet_list_seller_form' and source_ref = l.source_id and contact_id is not distinct from l.contact_id;
-    elsif l.source in ('lead', 'lead_person') then perform public.lead_person_join(case when l.source = 'lead' then l.source_id else (select x.lead_id from public.lead_people x where x.id = l.source_id) end, l.contact_id, target);   -- 061
+    elsif l.source in ('lead', 'lead_person') and not mt then perform public.lead_person_join(case when l.source = 'lead' then l.source_id else (select x.lead_id from public.lead_people x where x.id = l.source_id) end, l.contact_id, target);   -- 061, 101: not mt
     end if;
-    if l.property_id is not null and l.role is not null then
+    if mt then said := public.met_person_join(l.contact_id, target, case when l.source not in ('met', 'lead', 'lead_person') then l.id end); end if;   -- 101
+    if l.property_id is not null and l.role is not null   -- 101: the line below
+      and not (mt and l.source in ('lead', 'lead_person') and l.role = 'owner') then   -- 101: met_person_join has done their homes, and never opens a link a file ended
       insert into public.crm_property_links (contact_id, property_id, role, is_current, started_on, source) values (target, l.property_id, l.role, true, current_date, l.source)
       on conflict (contact_id, property_id, role) do update set is_current = true, ended_on = null;
       if not exists (select 1 from public.person_links x where x.contact_id = l.contact_id and x.property_id = l.property_id and x.role = l.role) then
@@ -1535,6 +1552,7 @@ begin
   else
     update public.person_links set matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where id = l.id;
   end if;
+  if mt then return (select to_jsonb(x) from public.person_links x where x.id = l.id) || jsonb_build_object('said', said || case when no then jsonb_build_object('emails_no', true) else '{}'::jsonb end); end if;   -- 101: with what the join has to tell him
   if no then return (select to_jsonb(x) from public.person_links x where x.id = l.id) || jsonb_build_object('said', jsonb_build_object('emails_no', true)); end if;   -- 083: their yes became a no, so he is told
   return (select to_jsonb(x) from public.person_links x where x.id = l.id);
 end $$;
@@ -1733,7 +1751,7 @@ end $$;
 
   -- ── two records that are one person (the check for doubles, "Same person"), and two goals: the letters and every "do not contact" go along ──
   declare
-    a uuid; b uuid; keep uuid; go uuid; sa uuid; sb uuid; la uuid; lb uuid; lk uuid; lk2 uuid; g1 uuid; g2 uuid; ra uuid; i int := 0; s text; src text; side text; ev text; evs uuid[]; pl jsonb; bads text := ''; both text := ''; sames text := ''; stays text := ''; goals text := ''; lifts text := ''; pairs text := ''; offs text := ''; joints text := ''; marks text := '';
+    a uuid; b uuid; keep uuid; go uuid; sa uuid; sb uuid; la uuid; lb uuid; lk uuid; lk2 uuid; g1 uuid; g2 uuid; ra uuid; i int := 0; s text; src text; side text; ev text; evs uuid[]; pl jsonb; bads text := ''; both text := ''; sames text := ''; stays text := ''; goals text := ''; lifts text := ''; pairs text := ''; offs text := ''; joints text := ''; marks text := ''; mets text := '';
   begin
     -- a batch with one letter to each name: what became of each, in order
     create function pg_temp.rbj_send(p_key text, p_names text[]) returns text language plpgsql as $f$
@@ -1783,7 +1801,7 @@ end $$;
     -- "Same person", every kind of question, the newer one asking and the one kept asking
     foreach src in array array['property_people', 'agreement_people', 'prelisting', 'offer_signer', 'lawyer_link', 'ql_listing', 'ql_seller_lead', 'lead', 'lead_person', 'named_share'] loop
       foreach side in array array['newer', 'kept'] loop
-        i := i + 1; s := translate(i::text, '0123456789', 'jabcdefghi'); if not many and src in ('agreement_people', 'ql_seller_lead', 'lead_person', 'offer_signer', 'lawyer_link', 'named_share') then continue; end if; if not many and (i / 2) % 2 = 0 and side = 'newer' or not many and (i / 2) % 2 = 1 and side = 'kept' then continue; end if;
+        i := i + 1; s := translate(i::text, '0123456789', 'jabcdefghi'); if not many and src in ('agreement_people', 'prelisting', 'ql_seller_lead', 'lead_person', 'offer_signer', 'lawyer_link', 'named_share') then continue; end if; if not many and (i / 2) % 2 = 0 and side = 'newer' or not many and (i / 2) % 2 = 1 and side = 'kept' then continue; end if;
         a := pg_temp.rbj_person('Rbjo' || s || ' Rbstop' || s, '021 000 96' || (10 + i), 'askd' || s, true, true); b := pg_temp.rbj_person('Rbjo' || s || ' Rbwed' || s, '021 000 97' || (10 + i), 'wedd' || s, true, false);
         if side = 'newer' then keep := b; go := a; else keep := a; go := b; end if;
         insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (go, src, gen_random_uuid(), 'new', 'Same number as Rb', keep) returning id into lk;
@@ -1793,9 +1811,41 @@ end $$;
           or (select count(*) from public.outreach_stops where contact_id = keep and lifted_at is null) <> 2 or public.outreach_person_now(go) <> keep then sames := sames || src || ', ' || side || ': ' || st || ' '; end if;
       end loop;
     end loop;
-    out := out || '"Same person", ' || case when many then 'all ten' else 'four of the ten' end || ' kinds of question, whichever of them asked: the same: ' || (sames = '') || case when sames <> '' then ' [' || replace(sames, ';', ',') || ']' else '' end || '; ';
+    out := out || '"Same person", ' || case when many then 'all ten' else 'three of the ten' end || ' kinds of question, whichever of them asked: the same: ' || (sames = '') || case when sames <> '' then ' [' || replace(sames, ';', ',') || ']' else '' end || '; ';
     -- a stop saved for the record that has gone (his page was open) goes on the one kept
     j := public.agent_outreach_stop(jsonb_build_object('names', 'Rblate Rbwed' || s, 'contact_id', go)); out := out || 'one put on for a record already joined goes on the one kept: ' || ((j->>'contact_id')::uuid = keep) || '; ';
+    -- someone met (101): "Same person" on the meeting's own question, on the lead of one who might sell, and on a file's. Whichever of them asked, or is
+    -- marked in People and not swept yet, joined by met_person_join: the meeting goes across, the letters and every "do not contact" with it, once each
+    create function pg_temp.rbj_asks(p_c uuid, p_name text, p_key text) returns void language plpgsql as $f$ declare r uuid; begin
+      perform pg_temp.rbj_send(p_key, array[p_name]); select x.id into r from public.outreach_rows x join public.outreach_batches y on y.id = x.batch_id where y.batch_key = 'rbj-' || p_key;
+      perform public.agent_outreach_reply(jsonb_build_object('row', r, 'how', 'called', 'said', 'offer', 'client_key', 'rbjreply-' || p_key)); perform public.agent_outreach_next(r, jsonb_build_object('do', 'contact', 'contact_id', p_c)); end $f$;
+    foreach src in array array['Just met', 'Might sell', 'a file'] loop
+      foreach side in array array['newer', 'kept', 'newer marked', 'kept marked'] loop
+        i := i + 1; s := 'q' || translate(i::text, '0123456789', 'jabcdefghi'); if not many and (src, side) not in (('Just met', 'newer marked'), ('Might sell', 'kept')) then continue; end if;   -- (every one of them on the stand-in)
+        keep := pg_temp.rbj_person('Rbjo' || s || ' Rbhad' || s, '021 001 95' || (10 + i), 'had' || s, true, false);
+        j := public.agent_met_save(jsonb_build_object('how', 'Door knock', 'who', case src when 'a file' then 'Just met' else src end, 'name', 'Rbjo' || s || ' Rbmet' || s, 'phone', case when src <> 'a file' then '021 001 95' || (10 + i) end, 'place', 'Rbvale')); go := (j->>'contact_id')::uuid;
+        perform pg_temp.rbj_asks(go, 'Rbjo' || s || ' Rbmet' || s, 'met' || s);
+        if src = 'a file' then insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (go, 'offer_signer', gen_random_uuid(), 'new', 'Same number as Rb', keep) returning id into lk;
+        else select id into lk from public.person_links where contact_id = go and doubt_contact_id = keep and source = case src when 'Might sell' then 'lead' else 'met' end; end if;
+        if lk is null then mets := mets || src || ', ' || side || ', not asked: ' || j::text || ' '; continue; end if;
+        a := case when side like 'newer%' then go else keep end; select display_name into k from public.crm_contacts where id = a;
+        if side like '%marked' then update public.crm_contacts set status = 'do_not_contact' where id = a; else perform public.agent_outreach_stop(jsonb_build_object('names', k, 'contact_id', a)); end if;
+        perform public.agent_person_link_resolve(lk, true);
+        st := pg_temp.rbj_send('late' || s, array['Rbjo' || s || ' Rbhad' || s, 'Rbjo' || s || ' Rbmet' || s, 'Rbzed Rbmet' || s]);
+        if st <> 'left_out stop, left_out stop, send' or (select archived_at from public.crm_contacts where id = go) is null or exists (select 1 from public.outreach_rows where contact_id = go) or exists (select 1 from public.outreach_stops where contact_id = go) or (select count(*) from public.outreach_rows where contact_id = keep) <> 2
+          or (select count(*) from public.outreach_stops where contact_id = keep and lifted_at is null) <> 2 or (select count(*) from public.outreach_stops where contact_id = keep) <> 2 or public.outreach_person_now(go) <> keep or (select custom->>'joined_to' from public.crm_contacts where id = go) is distinct from keep::text
+          or not exists (select 1 from public.crm_communication_links where communication_id = (j->>'id')::uuid and contact_id = keep) or public.agent_outreach_sweep()->>'added' <> '0' then mets := mets || src || ', ' || side || ': ' || st || ' '; end if;
+      end loop;
+    end loop;
+    -- one with no name (on the stand-in); and a join that is refused, which keeps nothing: not even the mark in People it started by putting on
+    if many then i := i + 1; s := 'q' || translate(i::text, '0123456789', 'jabcdefghi'); keep := pg_temp.rbj_person('Rbjo' || s || ' Rbhad' || s, '021 001 95' || (10 + i), 'had' || s, true, true); j := public.agent_met_save(jsonb_build_object('how', 'Event', 'who', 'Just met', 'phone', '021 001 95' || (10 + i))); go := (j->>'contact_id')::uuid;
+    perform public.agent_person_link_resolve((select id from public.person_links where contact_id = go and doubt_contact_id = keep), true);
+    if (select archived_at from public.crm_contacts where id = go) is null or (select count(*) from public.outreach_stops where contact_id = keep and lifted_at is null) <> 1 then mets := mets || 'with no name '; end if; end if;
+    i := i + 1; s := 'q' || translate(i::text, '0123456789', 'jabcdefghi'); keep := pg_temp.rbj_person('Rbjo' || s || ' Rbhad' || s, '021 001 95' || (10 + i), 'had' || s, true, false); j := public.agent_met_save(jsonb_build_object('how', 'Event', 'who', 'Just met', 'name', 'Rbjo' || s || ' Rbmet' || s, 'phone', '021 001 95' || (10 + i))); go := (j->>'contact_id')::uuid;
+    insert into public.person_links (contact_id, source, source_id, matched_by) values (go, 'offer_signer', gen_random_uuid(), 'new'); update public.crm_contacts set status = 'do_not_contact' where id = go; ok := false;
+    begin perform public.agent_person_link_resolve((select id from public.person_links where contact_id = go and doubt_contact_id = keep), true); exception when others then ok := sqlerrm like 'The newer record is on an offer, so the two can''t be joined%'; end;
+    if not ok or exists (select 1 from public.outreach_stops where contact_id in (go, keep)) or (select count(*) from public.outreach_rows where contact_id = keep) <> 1 then mets := mets || 'refused '; end if;
+    out := out || 'someone met, joined by ' || case when many then 'the meeting''s question, a lead''s or a file''s' else 'the meeting''s question or a lead''s' end || ', whichever of them asked: the letters and every "do not contact" go along, for both names, once each: ' || (mets = '') || case when mets <> '' then ' [' || replace(mets, ';', ',') || ']' else '' end || '; ';
 
     -- the newer record stays, as something else still names it: each page has its own, both names are held, nothing is put on twice; then the last question archives it
     foreach side in array array['newer', 'kept'] loop
@@ -1862,7 +1912,7 @@ end $$;
     out := out || 'one put on a joined person''s record afterwards holds for both names, once, and off again with the link: ' || (n = 2 and st = 'left_out, send, send | left_out, left_out, send | left_out, send, send | left_out, left_out, send') || case when n = 2 and st = 'left_out, send, send | left_out, left_out, send | left_out, send, send | left_out, left_out, send' then '' else ' [' || n || ': ' || st || ']' end || '; ';
 
     -- a record under two people's names joined to one of them: the other isn't held back; and linked to it, only the one who asked is
-    foreach side in array array['the joint one goes', 'the joint one stays', 'the other of the two asked'] loop if not many and side = 'the joint one goes' then continue; end if;   -- (every one of them on the stand-in)
+    foreach side in array array['the joint one goes', 'the joint one stays', 'the other of the two asked'] loop if not many and side <> 'the other of the two asked' then continue; end if;   -- (every one of them on the stand-in)
       i := i + 1; s := translate(i::text, '0123456789', 'jabcdefghi'); a := pg_temp.rbj_person('Rbann' || s || ' Rbstop' || s, '021 000 98' || i, 'askd' || s, false, side <> 'the other of the two asked'); b := pg_temp.rbj_person('Rbann' || s || ' and Rbbob' || s || ' Rbwed' || s, '021 000 98' || i, 'none' || s, false, false);
       if side = 'the other of the two asked' then sa := (public.agent_outreach_stop(jsonb_build_object('names', 'Rbbob' || s || ' Rbwed' || s))->>'id')::uuid; perform public.agent_outreach_stop(jsonb_build_object('stop', sa, 'contact_id', b));
         if (select count(*) from public.outreach_stops where contact_id = b) <> 1 then joints := joints || 'linked to the joint one, it made more '; end if; end if;

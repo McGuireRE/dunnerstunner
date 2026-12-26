@@ -20,7 +20,7 @@
 // Control (to show the test sees a deadlock when there is one): "order" with contact_take put back to a plain waiting lock deadlocks.
 // Makes a scratch database from the stand-in (SR_TEMPLATE, default cc_tpl: lc_tpl from tests/leads-cards-build.sh with 099 put on), applies
 // 101, then invented rows (Rcbrace names, 021 000 08xx numbers). Nothing is sent.
-// Run: TZ=Pacific/Auckland node onboarding/tests/contact-chips-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js).
+// Run: TZ=Pacific/Auckland node onboarding/tests/contact-chips-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js; SR_ALSO=103_outreach.sql puts that on too, after 101).
 // Named .js, not .test.js, so run-all.js doesn't run it (it needs PostgreSQL).
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
 const T = process.env.SR_TEMPLATE || 'cc_tpl', DB = 'ccrace_' + process.pid;
@@ -47,6 +47,7 @@ const J = r => { try { return JSON.parse(last(r)); } catch (_) { return {}; } };
   try {
     const m = await psql(fs.readFileSync(path.join(__dirname, '..', 'migrations', '101_contact_chips.sql'), 'utf8'));
     if (m.c) throw new Error('101 did not apply: ' + m.e);
+    if (process.env.SR_ALSO) { const x = await psql(fs.readFileSync(path.join(__dirname, '..', 'migrations', process.env.SR_ALSO), 'utf8')); if (x.c) throw new Error(process.env.SR_ALSO + ' did not apply: ' + x.e); }   // a later job that replaces the join, such as 103_outreach.sql
     const q1 = async s => { const r = await psql(s); if (r.c) throw new Error(r.e); return r.o; };
     const END = "  return public.met_answer(tid) || jsonb_build_object('already_saved', false);";
     await copyFn('public.agent_met_save(jsonb)', 'rc_met_slow', [[END, '  perform pg_sleep(0.8);\n' + END]]);

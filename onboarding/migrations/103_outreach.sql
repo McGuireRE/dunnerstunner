@@ -1,6 +1,6 @@
 -- 103: Prospecting, the Outreach side (onboarding/PROSPECTING-PLAN.md; Tim, 25 December 2026, 8:34am NZDT, "Build it, all as
--- recommended"). The number is provisional: nothing outside this header and the file's name depends on it. ORDER: after 099, and so after
--- 083, 097, 098 and the directory (lawyers and agents). It stops by itself when one is missing, or when a function it replaces has changed. Written and tested on the local stand-in only (tests/outreach-rollback.js, tests/outreach-race.js);
+-- recommended"). The number is provisional: nothing outside this header and the file's name depends on it. ORDER: after 099 and then 101 (Contact chips), and so
+-- after 083, 097, 098 and the directory (lawyers and agents). It stops by itself when one is missing, or when a function it replaces has changed. Written and tested on the local stand-in only (tests/outreach-rollback.js, tests/outreach-race.js);
 -- NOT applied.
 --
 -- Additive. Four new tables and their functions. Eight functions that join two records are replaced, each from its latest text with only the
@@ -37,10 +37,11 @@
 -- the other way round, so it never waits for any of them: outreach_join_take and double_take let go of everything and try again. A letter
 -- being made a lead or a contact, or a stop being put on, may wait for a join, and then follows the record that went to the one kept.
 
--- ═══════════════ 0. after 099 ═══════════════
+-- ═══════════════ 0. after 099 and 101 ═══════════════
 do $guard$ declare f text; begin
   if to_regclass('public.licensees') is null or to_regclass('public.lawyers') is null then raise exception 'STOPPED: outreach goes on after the directory (lawyers and agents), and that is not here. Nothing was changed'; end if;
   if to_regprocedure('public.person_join_take(uuid)') is null then raise exception 'STOPPED: outreach goes on after 099 (Leads and People as picture tiles), and 099 is not here. Nothing was changed. Put 099 on first'; end if;
+  if to_regprocedure('public.met_person_join(uuid,uuid,uuid)') is null then raise exception 'STOPPED: outreach goes on after 101 (Contact chips), and 101 is not here. Nothing was changed. Put 101 on first'; end if;
   select string_agg(v.f, ', ' order by v.f) into f from (values
     ('double_known', 'text', '480d135a2e9214f76c9259b3dc8f7fed'),
     ('double_take', 'text,uuid,uuid', '770448dbabb5ce308f3b68278ff8cdbe'),
@@ -48,8 +49,8 @@ do $guard$ declare f text; begin
     ('double_plan', 'text,uuid,uuid', '35757aa94809e7f0b9d52de58993c891'),
     ('agent_person_double_join', 'uuid,uuid,text', '56e55e22675ea54ccfacbe2b7a961e56'),
     ('agent_goal_double_join', 'uuid,uuid,text', '4ca8de2566cf2e6efd20c1761bef5393'),
-    ('person_join_take', 'uuid', 'fe59af0a636379f81d952a000fa394bd'),
-    ('agent_person_link_resolve', 'uuid,boolean', '216f36692096c162cb2ba66af9f94c81')) v(f, a, h)
+    ('person_join_take', 'uuid', 'cae29092b830b80ef4ae3bd292ded7fa'),   -- 101's
+    ('agent_person_link_resolve', 'uuid,boolean', 'edc0f179ca53aa72847689eef5f179f5')) v(f, a, h)   -- 101's
     where v.h is distinct from (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.' || v.f || '(' || v.a || ')'));
   if f is not null then raise exception 'STOPPED: not the text outreach was written from, so it would undo a change to: %. Nothing was changed. Read each one again and put the lines marked 103 into it', f; end if;
 end $guard$;
@@ -1296,11 +1297,13 @@ begin
 end $$;
 
 -- ═══════════════ joining, replaced ═══════════════
--- The check for doubles (097 to 099) and "Same person" (083, 099), each from its latest text with only the lines marked 103 added; same
--- signature, security, search_path and grants. double_known and double_take are 097's, double_side and double_plan 098's, the other four 099's.
+-- The check for doubles (097 to 099) and "Same person" (083, 099, 101), each from its latest text with only the lines marked 103 added; same
+-- signature, security, search_path and grants. double_known and double_take are 097's, double_side and double_plan 098's, agent_person_double_join and
+-- agent_goal_double_join 099's, person_join_take and agent_person_link_resolve 101's, with 101's own lines kept.
 -- Read, not changed, because they are right as they are: double_strangers, double_mark and double_moving (they read double_known, so the mark
 -- sees a letter ticked or a stop put on since he looked, and what moved is kept on the record that went, with its ids), agent_home_double_join
--- (nothing here points at a home), person_join_rest, lead_person_join and person_join_carry (a letter moves once, in outreach_person_join), and
+-- (nothing here points at a home), person_join_rest, lead_person_join and person_join_carry (a letter moves once, in outreach_person_join), met_person_join and
+-- met_carry (101: called only by agent_person_link_resolve, which does the letters once at its end, for a meeting's question like any other), and
 -- person_carry_no (083: a no to emails, and "do not contact" on the record itself).
 -- Pointers without a key: outreach_events.data names the lead and person of the day, and is history that never changes, so it is not on the
 -- list; nothing opens a record from it. flags holds ids of stops only. A home is never pointed at, only its address written.
@@ -1655,6 +1658,17 @@ begin
         perform 1 from public.property_documents where contact_id = l.contact_id for no key update nowait;
         perform 1 from public.area_reports where contact_id = l.contact_id for no key update nowait;   -- 086's, moved by 097's person_join_rest
       end if;
+      if l.source = 'met' or exists (select 1 from public.crm_communication_links x join public.crm_communications m on m.id = x.communication_id where x.contact_id = l.contact_id and m.met is not null) then   -- 101: from here to its end, what met_person_join writes, wherever the question came from
+        perform 1 from public.leads x where x.contact_id = l.contact_id or x.told_by_contact_id = l.contact_id or x.id in (select y.lead_id from public.lead_people y where y.contact_id = l.contact_id) for no key update nowait;
+        perform 1 from public.lead_people where lead_id in (select y.lead_id from public.lead_people y where y.contact_id = l.contact_id) for update nowait;
+        perform 1 from public.crm_relationships where from_contact_id = any (who) or to_contact_id = any (who) for no key update nowait;
+        perform 1 from public.crm_tasks where contact_id = l.contact_id for no key update nowait;
+        perform 1 from public.crm_communication_links where contact_id = l.contact_id for no key update nowait;
+        perform 1 from public.property_documents where contact_id = l.contact_id for no key update nowait;
+        perform 1 from public.area_reports where contact_id = l.contact_id for no key update nowait;
+        -- whoever their goals are connected with (lead_stamp_connected writes that person)
+        perform 1 from public.crm_contacts where id in (select x.contact_id from public.leads x where x.contact_id is not null and x.id in (select y.lead_id from public.lead_people y where y.contact_id = l.contact_id)) for update nowait;
+      end if;   -- 101
       perform 1 from public.property_people where id = any (pps) for no key update nowait;
       perform 1 from public.person_links where source = 'property_people' and source_id = any (pps) for update nowait;
       -- an agreement: whoever the file's rows are linked to, and their links to places (merge_property_person saves the file's row, and
@@ -1691,6 +1705,7 @@ create or replace function public.agent_person_link_resolve(p_link uuid, p_same 
 AS $$
 declare l public.person_links; target uuid;
   no boolean := false;   -- 083
+  mt boolean := false; said jsonb := '{}'::jsonb;   -- 101
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if p_same then perform pg_advisory_xact_lock(hashtext('person-same')); end if;   -- 083: one join at a time, before anything is read: two taps at once can't deadlock, and the second sees what the first did
@@ -1702,6 +1717,8 @@ begin
     target := l.doubt_contact_id;
     if target is null then raise exception 'There is no other person to join this to'; end if;
     perform public.outreach_status_run(array[l.contact_id, target]);   -- 103: either is marked "do not contact" and not swept yet: put on while the record still says so
+    mt := (l.source = 'met' or exists (select 1 from public.crm_communication_links x join public.crm_communications m on m.id = x.communication_id where x.contact_id = l.contact_id and m.met is not null))   -- 101: about someone saved from a meeting, wherever the question came from: all of them is joined, or nothing is
+      and (select c.custom->>'joined_to' from public.crm_contacts c where c.id = l.contact_id) is distinct from target::text;   -- 101: not from the check for doubles (097), which has joined the rest already and answers each link this way
     update public.person_links set contact_id = target, matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where id = l.id;
     insert into public.crm_contact_methods (contact_id, kind, label, value, value_norm, is_primary, opted_out_at, bounced_at, source, got, found_where, found_on)
       select target, m.kind, m.label, m.value, m.value_norm, false, m.opted_out_at, m.bounced_at, m.source, m.got, m.found_where, m.found_on from public.crm_contact_methods m where m.contact_id = l.contact_id
@@ -1711,9 +1728,11 @@ begin
     elsif l.source = 'ql_listing' then update public.ql_listings set vendor_contact_id = target where id = l.source_id and vendor_contact_id is not distinct from l.contact_id;
     elsif l.source = 'prelisting' then update public.qa_answers set contact_id = target where source = 'questionnaire' and source_ref = l.source_id and contact_id is not distinct from l.contact_id;
     elsif l.source = 'ql_seller_lead' then update public.qa_answers set contact_id = target where source = 'quiet_list_seller_form' and source_ref = l.source_id and contact_id is not distinct from l.contact_id;
-    elsif l.source in ('lead', 'lead_person') then perform public.lead_person_join(case when l.source = 'lead' then l.source_id else (select x.lead_id from public.lead_people x where x.id = l.source_id) end, l.contact_id, target);   -- 061
+    elsif l.source in ('lead', 'lead_person') and not mt then perform public.lead_person_join(case when l.source = 'lead' then l.source_id else (select x.lead_id from public.lead_people x where x.id = l.source_id) end, l.contact_id, target);   -- 061, 101: not mt
     end if;
-    if l.property_id is not null and l.role is not null then
+    if mt then said := public.met_person_join(l.contact_id, target, case when l.source not in ('met', 'lead', 'lead_person') then l.id end); end if;   -- 101
+    if l.property_id is not null and l.role is not null   -- 101: the line below
+      and not (mt and l.source in ('lead', 'lead_person') and l.role = 'owner') then   -- 101: met_person_join has done their homes, and never opens a link a file ended
       insert into public.crm_property_links (contact_id, property_id, role, is_current, started_on, source) values (target, l.property_id, l.role, true, current_date, l.source)
       on conflict (contact_id, property_id, role) do update set is_current = true, ended_on = null;
       if not exists (select 1 from public.person_links x where x.contact_id = l.contact_id and x.property_id = l.property_id and x.role = l.role) then
@@ -1740,6 +1759,7 @@ begin
   else
     update public.person_links set matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where id = l.id;
   end if;
+  if mt then return (select to_jsonb(x) from public.person_links x where x.id = l.id) || jsonb_build_object('said', said || case when no then jsonb_build_object('emails_no', true) else '{}'::jsonb end); end if;   -- 101: with what the join has to tell him
   if no then return (select to_jsonb(x) from public.person_links x where x.id = l.id) || jsonb_build_object('said', jsonb_build_object('emails_no', true)); end if;   -- 083: their yes became a no, so he is told
   return (select to_jsonb(x) from public.person_links x where x.id = l.id);
 end $$;

@@ -110,7 +110,7 @@ portal tab as in SALES-UPDATE-RUN.md. The skill and the Sheet are changed only o
 
 ## The join with Pipeline views and Contact chips (found 25 December 2026; built and tested on the local stand-in, not live)
 
-- [x] Joining doubles (097) refused while a record was named in a table it didn't know. `103_outreach.sql` now goes on after 099 and adds `outreach_rows.contact_id`,
+- [x] Joining doubles (097) refused while a record was named in a table it didn't know. `103_outreach.sql` goes on after 099 and then 101 (Contact chips), and adds `outreach_rows.contact_id`,
   `outreach_stops.contact_id` (person) and `outreach_rows.lead_id` (goal) to `double_known` as "moves"; the joins move them and the page says so first.
 - [x] "Same person" (083, 099): the same, for every kind of question. A "do not contact" is never lost, whichever record is kept, and then holds for both names,
   unless Tim lifted it for one of them, or it was the other owner of a couple who asked. The question says so before the tap, and the letters kept on the phone are read again after it.
@@ -121,4 +121,11 @@ portal tab as in SALES-UPDATE-RUN.md. The skill and the Sheet are changed only o
   outreach-parity.js, prospecting-joins.test.js).
 - [x] A sixth review of those fixes: thirteen findings, all dealt with. A request reaches the person's own record however the title writes them; asked or marked again after a lift
   holds again, under every name; a death taken off comes off; a trust's letter with a death and a lawyer on it can be finished; a slow answer holds no page up.
+- [x] Contact chips (101) merged, 26 December 2026. 101 replaces `person_join_take` and `agent_person_link_resolve` too, so 103's text of the two now starts from 101's, both jobs' lines
+  kept, and the guard holds their 101 fingerprints. Its new road to one person, `met_person_join`, ends in `agent_person_link_resolve`, so the letters and every "do not contact" follow there,
+  once, with their rows taken in `person_join_take`. The question says so on Home and on the person's page, and the phone's letters are read again after it.
+- [ ] Door knocking: not started, as answer 4 has it (letters and flyers first). Prospecting shows nothing of Contact chips' runs and keeps no second record of them. Left: one reader over
+  `crm_communications.met` (`run`, `run_kind`, `street`, `place`, `how`, `who`, `sit`; none of 101's answers gives `run_kind` or `street`), and a list of runs under Outreach drawn from it.
+- [ ] For Tim to decide, not built: the capture screen has no "do not contact" chip, and says nothing when the person met has a "do not contact" from a letter. "Happy to get updates" is
+  kept off by a no on their record in People (`met_no`), not by one that is only in `outreach_stops`. The letters stay held back either way.
 - [ ] A check of those fixes, then go-live with Tim's say-so.
