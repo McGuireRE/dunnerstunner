@@ -1124,7 +1124,7 @@ declare x jsonb; w jsonb := '[]'::jsonb; ppl text[]; ad text; ky text; wo text[]
 begin
   if jsonb_typeof(p_rows) is distinct from 'array' then return w; end if;
   for x in select z from jsonb_array_elements(p_rows) with ordinality q(z, o) where o <= 100 and jsonb_typeof(z) = 'object' and public.lockedon_marked(z, 'dnc') order by o loop
-    ppl := array(select t from unnest(public.outreach_people(to_jsonb(regexp_replace(public.lockedon_text(x, 'name', 200), '\s*\+\s*', ' & ', 'g')))) with ordinality q(t, o) where position(' ' in public.directory_fold(t)) > 0 and public.directory_fold(t) !~ '^((the|new|current|property|home|unknown|no) )+(owners?|occupiers?|occupants?|residents?|householders?|vendors?|sellers?|name)$' order by o);
+    ppl := array(select t from unnest(public.outreach_people(to_jsonb(regexp_replace(public.lockedon_text(x, 'name', 200), '\s*\+\s*', ' & ', 'g')))) with ordinality q(t, o) where position(' ' in public.directory_fold(t)) > 0 and public.directory_fold(t) !~ '^((to|the|and|or|new|current|registered|property|home|homeowners?|house|owners?|occupiers?|occupants?|residents?|tenants?|householders?|vendors?|sellers?|unknown|not|known|no|name)( |$))+$' order by o);
     ppl := public.outreach_askers(ppl, public.outreach_aside(ppl, '{}', '{}'));
     ad := case when x->>'type' = 'inspection' then '' else public.lead_addr(public.lockedon_text(x, 'address', 300)) end; ky := case when length(ad) >= 3 then public.outreach_key(ad, '') end;
     if cardinality(ppl) = 0 and ky is null then continue; end if;
@@ -1147,7 +1147,7 @@ begin
   select coalesce(array_agg(distinct public.directory_fold(m.t)), '{}') into on_ from c cross join lateral unnest(public.outreach_person_names(public.outreach_person_all(c.id))) m(t) where exists (select 1 from n where n.t <@ c.t);
   for x in select z from jsonb_array_elements(p_want) with ordinality q(z, o) order by o loop
     ppl := array(select jsonb_array_elements_text(x->'people')); f := public.outreach_stop_folds(x->>'names', ppl); ky := x->>'key';
-    if f <@ on_ or exists (select 1 from public.outreach_stops s where s.folds = f and s.kind <> 'died' and case when s.lifted_at is null then s.kind = 'status' or ky is null or s.addr_key = ky
+    if f <@ on_ or exists (select 1 from public.outreach_stops s where (s.folds = f or (ppl = array[x->>'address'] and s.folds = array[public.directory_fold(s.address)] and s.addr_key = ky)) and s.kind <> 'died' and case when s.lifted_at is null then s.kind = 'status' or ky is null or s.addr_key = ky
         else s.why = 'LockedOn: do not contact' and (ky is null or s.addr_key is null or public.outreach_place(s.addr_key) = public.outreach_place(ky)) end) then continue; end if;
     bs := bs || public.outreach_stop_apply(public.outreach_stop_put(x->>'names', ppl, x->>'address', ky, null, null, 'LockedOn: do not contact', null), null);
   end loop;
@@ -2368,6 +2368,8 @@ revoke all on function public.map_keys(text), public.map_key(text), public.map_k
     perform pg_temp.rb_feed('{"id":"RBZC60","name":"Lev Rbzsixty","phone":"021 000 1960","dnc":"Yes"}'); out := out || 'N9. lifted, and said again with no address: ' || pg_temp.rb_ok(pg_temp.rb_stops('Lev Rbzsixty') = 'asked off at nobody') || '; ';
     perform pg_temp.rb_in('[{"n":1,"id":"RBZ61","status":"Rb gone","address":"9971 Rbzed Street, Rbvale","name":"Lev Rbzsixty","phone":"021 000 1960","dnc":"Yes"}]'::jsonb); out := out || 'N9. at another home it is a new one: ' || pg_temp.rb_ok(pg_temp.rb_stops('Lev Rbzsixty') = 'asked off at nobody, asked on at nobody') || '; ';
     perform pg_temp.rb_in('[{"n":1,"id":"RBZ62","status":"Rb gone","address":"9972 Rbzed Street, Rbvale","name":"The Owner","dnc":"Yes"}]'::jsonb);
+    perform pg_temp.rb_in('[{"n":1,"id":"RBZ63","status":"Rb gone","address":"9975 Rbzed Street, Rbvale","name":"The Owner/Occupier","dnc":"Yes"}]'::jsonb); perform public.agent_outreach_stop(jsonb_build_object('stop', (select s.id from public.outreach_stops s where s.address like '9975 Rbzed%'), 'lift', true));
+    perform pg_temp.rb_in('[{"n":1,"id":"RBZ63","status":"Rb gone","address":"9975 Rbzed St, Rbvale","name":"The Owner/Occupier","dnc":"Yes"}]'::jsonb); out := out || 'N9. a home alone, lifted, and said again with the street written another way: ' || pg_temp.rb_ok((select count(*) = 1 from public.outreach_stops s where s.address like '9975 Rbzed%')) || '; ';
     out := out || 'N9. "The Owner" is nobody, and only that home is held: ' || pg_temp.rb_ok(pg_temp.rb_letter('rby-21', '9973 Rbzed Street, Rbvale', 'The Owner') = 'send ' and pg_temp.rb_letter('rby-22', '9972 Rbzed Street, Rbvale', 'Mo Rbzsomebody') = 'check maybe') || '; ';
     -- a couple in one name with another record of one of them joined into it: 103 holds letters for that one alone, so the other, marked by name, gets a stop
     c1 := pg_temp.rb_lead('9974 Rbzed Street, Rbvale', 'Noa and Ora Rbzseventy', null, '021 000 1961'); insert into public.crm_contacts (kind, display_name, status, archived_at, custom) values ('person', 'Noa Rbzseventy', 'archived', now(), jsonb_build_object('joined_to', c1));

@@ -1384,7 +1384,7 @@ declare x jsonb; w jsonb := '[]'::jsonb; ppl text[]; ad text; ky text; wo text[]
 begin
   if jsonb_typeof(p_rows) is distinct from 'array' then return w; end if;
   for x in select z from jsonb_array_elements(p_rows) with ordinality q(z, o) where o <= 100 and jsonb_typeof(z) = 'object' and public.lockedon_marked(z, 'dnc') order by o loop
-    ppl := array(select t from unnest(public.outreach_people(to_jsonb(regexp_replace(public.lockedon_text(x, 'name', 200), '\s*\+\s*', ' & ', 'g')))) with ordinality q(t, o) where position(' ' in public.directory_fold(t)) > 0 and public.directory_fold(t) !~ '^((the|new|current|property|home|unknown|no) )+(owners?|occupiers?|occupants?|residents?|householders?|vendors?|sellers?|name)$' order by o);
+    ppl := array(select t from unnest(public.outreach_people(to_jsonb(regexp_replace(public.lockedon_text(x, 'name', 200), '\s*\+\s*', ' & ', 'g')))) with ordinality q(t, o) where position(' ' in public.directory_fold(t)) > 0 and public.directory_fold(t) !~ '^((to|the|and|or|new|current|registered|property|home|homeowners?|house|owners?|occupiers?|occupants?|residents?|tenants?|householders?|vendors?|sellers?|unknown|not|known|no|name)( |$))+$' order by o);
     ppl := public.outreach_askers(ppl, public.outreach_aside(ppl, '{}', '{}'));
     ad := case when x->>'type' = 'inspection' then '' else public.lead_addr(public.lockedon_text(x, 'address', 300)) end; ky := case when length(ad) >= 3 then public.outreach_key(ad, '') end;
     if cardinality(ppl) = 0 and ky is null then continue; end if;
@@ -1410,7 +1410,7 @@ begin
   select coalesce(array_agg(distinct public.directory_fold(m.t)), '{}') into on_ from c cross join lateral unnest(public.outreach_person_names(public.outreach_person_all(c.id))) m(t) where exists (select 1 from n where n.t <@ c.t);
   for x in select z from jsonb_array_elements(p_want) with ordinality q(z, o) order by o loop
     ppl := array(select jsonb_array_elements_text(x->'people')); f := public.outreach_stop_folds(x->>'names', ppl); ky := x->>'key';
-    if f <@ on_ or exists (select 1 from public.outreach_stops s where s.folds = f and s.kind <> 'died' and case when s.lifted_at is null then s.kind = 'status' or ky is null or s.addr_key = ky
+    if f <@ on_ or exists (select 1 from public.outreach_stops s where (s.folds = f or (ppl = array[x->>'address'] and s.folds = array[public.directory_fold(s.address)] and s.addr_key = ky)) and s.kind <> 'died' and case when s.lifted_at is null then s.kind = 'status' or ky is null or s.addr_key = ky
         else s.why = 'LockedOn: do not contact' and (ky is null or s.addr_key is null or public.outreach_place(s.addr_key) = public.outreach_place(ky)) end) then continue; end if;
     bs := bs || public.outreach_stop_apply(public.outreach_stop_put(x->>'names', ppl, x->>'address', ky, null, null, 'LockedOn: do not contact', null), null);
   end loop;
