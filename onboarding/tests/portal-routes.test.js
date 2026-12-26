@@ -157,7 +157,7 @@ const out = {}; const errs = [];
   // People: the names already on property files, each with its property, linking to it, and a short note
   await open(p, 'people');
   out.people = await p.$$eval('#pPeopleList li', l => l.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
-  expect(out.people.length === 3 && out.people.some(x => /Carol Contact.*Contact.*3 Early Street/.test(x)) && out.people.some(x => /Vera Vendor.*goes by Vee.*12 Pine Hill Road/.test(x)), 'People lists everyone with their property: ' + JSON.stringify(out.people));
+  expect(out.people.length === 3 && out.people.some(x => /Carol Contact.*Contact.*3 Early Street/.test(x)) && out.people.some(x => /Vera Vendor.*12 Pine Hill Road.*goes by Vee/.test(x)), 'People lists everyone with their property: ' + JSON.stringify(out.people));
   out.peopleLinks = await p.$$eval('#pPeopleList a[data-plink^="people/"]', l => l.length);
   expect(out.peopleLinks === 3, '059: each name opens their profile (people/<id>): ' + out.peopleLinks);
   await p.fill('#pPeopleQ', 'early'); await wait(p, 200);
