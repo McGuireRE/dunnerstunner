@@ -28,7 +28,7 @@
         <div class="pf-hin"><button class="pf-circle" type="button" data-pf-circle aria-label="Change ${o.kind === 'home' ? 'its' : 'their'} pictures" aria-controls="pfPics">${blank(o)}</button>
           <div class="pf-ht"><h1 data-pf-name translate="no">${esc(o.name || (o.kind === 'home' ? 'No address yet' : 'Name not known'))}</h1>${o.sub ? `<p class="pf-hs">${o.sub}</p>` : ''}</div></div>
         <div class="pf-hb no-print"><button type="button" data-pf-pause hidden>Pause</button><button type="button" data-pf-pictures aria-expanded="false" aria-controls="pfPics" hidden>${CAM} Pictures</button></div></header>
-        <p class="small pf-hnote" data-pf-note hidden></p><div id="pfPics" class="card tight pf-pics no-print" hidden></div>`;
+        <div id="pfPics" class="card tight pf-pics no-print" hidden></div>`;
     }
 
     // one picture as the appraisal's engine draws it. U: links by path
@@ -60,9 +60,8 @@
     // what shows now, in place
     function paint(o, S) {
       const head = $('[data-pf-head]'); if (!head || head.dataset.id !== o.id) return;
-      const c = $('[data-pf-circle]', head), cm = mediaHTML(S.pics.circle, S.U), hm = mediaHTML(S.pics.header, S.U), h = S.pics.header;
+      const c = $('[data-pf-circle]', head), cm = mediaHTML(S.pics.circle, S.U), hm = mediaHTML(S.pics.header, S.U);
       c.innerHTML = cm || blank(o); c.classList.toggle('has', !!cm); $('[data-pf-bg]', head).innerHTML = hm; head.classList.toggle('has', !!hm);
-      const n = $('[data-pf-note]'), home = o.kind === 'person' && hm && h && h.home; if (n) { n.hidden = !home; n.textContent = home ? 'The picture across the top is their home. Choose another under Pictures.' : ''; }
       wirePlay(head);
     }
 
@@ -93,7 +92,7 @@
         const word = d => `<span translate="no">${esc(d.title || (d.kind === 'Photo' ? 'Photo' : 'Screenshot'))}</span>`;
         box.innerHTML = `<div class="p-head"><h2>Pictures</h2><button class="btn ghost" type="button" data-pf-done>Done</button></div>
           <div class="chip-row" role="group" aria-label="Which picture"><button class="chip lt-chip" type="button" data-pf-slot="header" aria-pressed="${slot === 'header'}">Across the top</button><button class="chip lt-chip" type="button" data-pf-slot="circle" aria-pressed="${slot === 'circle'}">In the circle</button></div>
-          <p class="small" id="pfPicsSaid" role="status"></p>
+          <p class="small" id="pfPicsSaid" role="status">${slot === 'header' && person && now && now.home ? 'Showing their home, as you haven\'t picked one.' : ''}</p>
           <div class="toolbar"><label class="btn primary file-btn">Add a photo or video<input type="file" id="pfPicAdd" data-nodirty accept="image/*,video/mp4,video/webm,video/quicktime"></label><button class="btn ghost" type="button" data-pf-auto aria-pressed="${!picked && !none}">Choose for me</button><button class="btn ghost" type="button" data-pf-none aria-pressed="${!!none}">Show none</button></div>
           <p class="small" id="pfPicWait" role="status">${wait ? 'The video didn\'t send. Its still picture is filed. <button class="btn link" type="button" data-pf-again>Send the video again</button>' : ''}</p>
           ${now ? `<details class="pf-edit" id="pfMove"${box.dataset.move ? ' open' : ''}><summary>Move it</summary><div class="pf-move">${LOOK.map(([k, t, lo, hi, st, d]) => `<label><span class="small">${t}</span><input type="range" data-nodirty data-pf-look="${k}" min="${lo}" max="${hi}" step="${st}" value="${typeof now[k] === 'number' ? now[k] : d}"></label>`).join('')}</div><div class="toolbar"><button class="btn primary" type="button" id="pfMoveSave">Save where it sits</button></div></details>` : ''}

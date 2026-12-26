@@ -2452,7 +2452,6 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .ld-ptile { position: relative; flex: 0 0 72px; width: 72px; height: 72px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: var(--surface); padding: 0; font: inherit; color: var(--muted); cursor: pointer; }
 .ld-ptile.first { flex-basis: 104px; width: 104px; }
 .ld-ptile img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.ld-ptile .ld-pon { position: absolute; left: 4px; bottom: 4px; font-size: 11px; font-weight: 600; background: var(--surface); color: var(--ink); border-radius: 999px; padding: 1px 7px; border: 1px solid var(--line); }
 .ld-ptile .ld-pwait { position: absolute; inset: 0; background: rgba(0, 0, 0, .5); color: #fff; font-size: 11px; font-weight: 600; display: flex; align-items: flex-end; justify-content: center; padding: 4px; text-align: center; line-height: 1.15; }
 .ld-ptile.doc, .ld-ptile.more { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; font-weight: 600; padding: 4px; text-align: center; line-height: 1.2; overflow-wrap: anywhere; }
 .ld-ptile.more { font-size: 15px; }
@@ -2462,7 +2461,6 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .ld-nowho { margin: 0 0 14px; }
 .ld-nowho .btn.link { text-align: left; font-size: inherit; padding: 4px 0; min-height: 0; width: auto; display: inline; }
 /* 063: the card's picture in the fold */
-.repo-item.on-card .repo-th { outline: 2px solid var(--ok, #2f7d4f); outline-offset: 1px; }
 .pp-goalnote { margin: 2px 0 0; }
 #ppGoals .chip-row, #ppAddGoal .chip-row { flex-wrap: wrap; }
 #ppAddGoal .chip { max-width: 100%; overflow-wrap: anywhere; }
@@ -3488,7 +3486,6 @@ body:has([data-pf-head]) { overflow-x: clip; }
 .pf-hb { position: absolute; z-index: 2; top: 10px; right: max(12px, env(safe-area-inset-right, 0px)); display: flex; gap: 8px; }
 .pf-hb button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid rgba(255,255,255,.55); border-radius: 999px; background: rgba(20,28,34,.62); color: #fff; font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; }
 .pf-hb button[hidden] { display: none; }
-.pf-hnote { margin: -4px 0 10px; }
 .pf-pics :is(.chip, .btn)[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .pf-move { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 16px; }
 .pf-move input { width: 100%; min-height: 40px; accent-color: var(--accent-fill); }
@@ -3516,6 +3513,7 @@ body:has([data-pf-head]) { overflow-x: clip; }
 /* the switch for their texts is a button, not words in a line of words (Tim, 25 December 2026: "It needs clarity") */
 .pf-txt .btn.link { display: flex; align-items: center; justify-content: center; width: fit-content; min-height: 44px; margin-top: 8px; padding: 0 16px; border: 1px solid var(--accent); border-radius: 10px; text-decoration: none; font-weight: 600; }
 .pp-l2 > .pfold { margin: 0 0 10px; }
+[data-pf-people] > h2 { margin-top: 0; }
 @media screen and (min-width: 900px) {
   .pf-head { height: 320px; margin-bottom: 20px; }
   .pf-head:not(.has) { height: 190px; }

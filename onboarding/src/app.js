@@ -2271,27 +2271,25 @@ function lawyerForm(id, title, blurb) {
   const kindOptions = sel => REPO.FOLDERS.map(([f, fname]) => `<optgroup label="${esc(fname)}">${REPO.KINDS.filter(k => k[1] === f).map(k => `<option value="${esc(k[0])}" ${k[0] === sel ? 'selected' : ''}>${esc(k[0])}</option>`).join('')}</optgroup>`).join('');
   const roomOptions = sel => `<option value="">Not noted</option>${REPO.ROOMS.map(r => `<option ${r === sel ? 'selected' : ''}>${esc(r)}</option>`).join('')}`;
   const repoDate = d => d.issued_on ? fmtDate(d.issued_on + 'T12:00:00') : fmtDate(d.taken_at || d.created_at);
-  // 063: a picture that can be a goal's card: a photo or a post screenshot with a preview, not removed
+  // 063: a picture that can be someone's circle: a photo or a post screenshot with a preview, not removed
   const repoCardable = d => !d.archived_at && !!d.thumb_path && (d.kind === 'Photo' || d.kind === LEAD_SHOT);
-  // o (063): { card } only on a goal's page, card the id of the picture its card shows now (null: none yet). Anything else (no o, or
-  // the index a .map passes) draws the item exactly as before part 2: no "Show on the card", no "On the card"
+  // o: { me } only on a person's page (099). A home's picture is chosen under Pictures at the top of its page (106)
   function repoItemHTML(d, o) {
     const gen = d.source === 'generated', here = d.bucket === RBUCKET, can = here && REPO.shareable(d.kind, d.source), fo = d.folder || REPO.folderOf(d.kind);
-    const onGoal = !!o && typeof o === 'object' && 'card' in o, card = onGoal ? o.card : null;
-    const person = !!d.contact_id, pick = onGoal && repoCardable(d), on = pick && !!card && d.id === card;   // 063: a person's file is never shared
-    const me = !onGoal && !!o && typeof o === 'object' && o.me && repoCardable(d) ? o.me : null, mine = !!me && me.card_doc_id === d.id;   // 099: o.me, only on a person's page: "Use as their picture"
-    return `<div class="repo-item${on ? ' on-card' : ''}" data-doc="${esc(d.id)}">
+    const person = !!d.contact_id;   // 063: a person's file is never shared
+    const me = !!o && typeof o === 'object' && o.me && repoCardable(d) ? o.me : null, mine = !!me && me.card_doc_id === d.id;   // 099: "Use as their picture"
+    return `<div class="repo-item" data-doc="${esc(d.id)}">
       <div class="repo-row">
         ${d.thumb_path ? `<img class="repo-th" data-th="${esc(d.thumb_path)}" data-bk="${esc(d.bucket || 'private')}" alt="">` : `<span class="repo-ic" aria-hidden="true">${repoIcon(d.mime_type || (/\.pdf$/i.test(d.name) ? 'application/pdf' : ''))}</span>`}
         <div class="repo-t"><strong>${esc(d.title || d.name)}</strong>
           <span class="small">${esc(person && d.kind === 'Other' ? 'Document' : d.kind || 'Kind not chosen')} · ${esc(repoDate(d))}${d.size_bytes ? ' · ' + esc(REPO.sizeText(d.size_bytes)) : ''}${d.room ? ' · ' + esc(d.room) : ''}</span>
           ${d.caption ? `<span class="small">${esc(d.caption)}</span>` : ''}
-          <span class="repo-badges">${on ? '<span class="status done ld-oncard">On the card</span>' : ''}${mine ? '<span class="status done">Their picture</span>' : ''}${gen ? '<span class="src-badge">Signed record, kept as filed</span>' : ''}${d.shared_at ? '<span class="status done">Shared with the vendors</span>' : ''}${!fo && !gen ? '<span class="src-badge">Choose a kind to sort it</span>' : ''}</span>
+          <span class="repo-badges">${mine ? '<span class="status done">Their picture</span>' : ''}${gen ? '<span class="src-badge">Signed record, kept as filed</span>' : ''}${d.shared_at ? '<span class="status done">Shared with the vendors</span>' : ''}${!fo && !gen ? '<span class="src-badge">Choose a kind to sort it</span>' : ''}</span>
         </div>
       </div>
       <div class="toolbar repo-acts">
         <button class="btn link" type="button" data-rp-open>Open</button>
-        ${pick && !on ? '<button class="btn link" type="button" data-rp-card>Show on the card</button>' : ''}${me ? `<button class="btn link" type="button" data-rp-me="${mine ? '' : esc(d.id)}">${mine ? 'Stop using as their picture' : 'Use as their picture'}</button>` : ''}
+        ${me ? `<button class="btn link" type="button" data-rp-me="${mine ? '' : esc(d.id)}">${mine ? 'Stop using as their picture' : 'Use as their picture'}</button>` : ''}
         ${gen ? '' : `<button class="btn link" type="button" data-rp-edit>Details</button>`}
         ${gen || person ? '' : can ? `<button class="btn link" type="button" data-rp-share="${d.shared_at ? 'off' : 'on'}">${d.shared_at ? 'Stop sharing' : 'Share with the vendors'}</button>` : `<span class="small repo-never">${!here ? 'Dropped in for reading, so not shared' : !fo ? 'Choose a kind to share it' : 'Never shared'}</span>`}
         ${gen ? '' : `<button class="btn link" type="button" data-rp-archive>Remove</button>`}
@@ -2299,10 +2297,8 @@ function lawyerForm(id, title, blurb) {
       <div class="repo-edit" hidden></div>
     </div>`;
   }
-  // 063: view, the page's own extras, always passed in (never read from REPO_VIEW at draw time): view.lead (a goal: its id and picked
-  // card picture) only on a lead's page; view.cid only on a person's own files. No view: a property's store, as before part 2.
-  // The picture a goal's card shows now (null: none), or undefined when this is not a goal's page
-  const repoCardId = (docs, view) => view && view.lead && okId(view.lead.id) ? ((leadCardPic(docs, view.lead.card_doc_id) || {}).id || null) : undefined;
+  // 063: view, the page's own extras, always passed in (never read from REPO_VIEW at draw time): view.cid only on a person's own files. No
+  // view: a home's store
   // a person's files in three plain groups (they have no folders of a property file)
   const REPO_PERSON_GROUPS = [['Photo', 'Photos'], ['Post or listing screenshot', 'Screenshots of posts'], ['Other', 'Documents']];
   // ── 080 (Tim, 15 December 2026: one order for a home's photos, "set uniformly and updated everywhere, from wherever the selection is
@@ -2329,20 +2325,18 @@ function lawyerForm(id, title, blurb) {
   }
   // the property file's photos (a seller lead's too: the same store). A tap opens one; the dots on a tile open its own Details, Share and
   // Remove (repoOne); Select ticks several (homePicker)
-  function repoPhotosHTML(list, card) {
+  function repoPhotosHTML(list) {
     const can = list.length > 0;
-    return `<div class="repo-photos" id="repoPhotos"><div class="repo-phtop"><p class="small">Drag to set the order. Tap one to open it. ${qm('One order for this home, used everywhere: the mockup listing, the first visit, what you share with the vendors and a lead\'s card. The first is the main photo. On a phone, press and hold a photo, then drag it, or use the arrows. A photo you have never moved sits after the ones you have, in the order taken. An appraisal already sent keeps the order it was sent with. The three dots on a photo open its details, sharing and Remove.')}</p>${can ? '<button class="btn ghost" type="button" data-ord-start="home" id="repoSelect">Select</button>' : ''}</div>
+    return `<div class="repo-photos" id="repoPhotos"><div class="repo-phtop"><p class="small">Drag to set the order. Tap one to open it. ${qm('One order for this home, used everywhere: the mockup listing, the first visit, what you share with the vendors and its picture in your lists. The first is the main photo. On a phone, press and hold a photo, then drag it, or use the arrows. A photo you have never moved sits after the ones you have, in the order taken. An appraisal already sent keeps the order it was sent with. The three dots on a photo open its details, sharing and Remove.')}</p>${can ? '<button class="btn ghost" type="button" data-ord-start="home" id="repoSelect">Select</button>' : ''}</div>
       <p class="small repo-ordnote" id="repoOrdNote" role="status" aria-live="polite">${esc(REPO_ORD.note || '')}</p>
       ${photoRoomsHTML(list, { id: 'repoG', cls: 'repo-ord', sel: 'home', picking: !!(REPO_PK && REPO_PK.on), main: list[0].id, first: { tag: 'Main', more: ' photo', title: 'Main photo', btn: 'Main', make: 'Make main photo' }, more: 'Details, sharing and Remove' },
-        d => ({ th: d.thumb_path || d.path, full: d.thumb_path ? d.path : '', bk: d.bucket || 'private', tags: [card && d.id === card ? { t: 'On the card', ok: 1 } : null, d.shared_at ? { t: 'Shared' } : null].filter(Boolean) }))}</div>`;
+        d => ({ th: d.thumb_path || d.path, full: d.thumb_path ? d.path : '', bk: d.bucket || 'private', tags: d.shared_at ? [{ t: 'Shared' }] : [] }))}</div>`;
   }
   function repoSavedHTML(docs, view) {
-    const live = docs.filter(d => !d.archived_at), gone = docs.filter(d => d.archived_at), card = repoCardId(live, view), onGoal = card !== undefined, tiles = view && view.cid ? [] : homePhotos(live);
-    const first = list => card ? list.filter(d => d.id === card).concat(list.filter(d => d.id !== card)) : list;   // the card's picture is listed first
+    const live = docs.filter(d => !d.archived_at), gone = docs.filter(d => d.archived_at), tiles = view && view.cid ? [] : homePhotos(live);
     const groups = (view && view.cid ? REPO_PERSON_GROUPS.map(([k, name]) => [k === 'Photo' ? 'photos' : k === 'Other' ? 'other' : 'shots', name, live.filter(d => d.kind === k)])
-      : REPO.FOLDERS.map(([f, name]) => [f, name, live.filter(d => (d.folder || REPO.folderOf(d.kind)) === f)]).concat([[null, 'Not sorted yet', live.filter(d => !(d.folder || REPO.folderOf(d.kind)))]])).filter(g => g[2].length)
-      .sort((a, b) => (b[2].some(d => d.id === card) ? 1 : 0) - (a[2].some(d => d.id === card) ? 1 : 0));
-    return `${groups.map(([f, name, list]) => `<details class="card tight repo-folder" data-folder="${esc(f || 'none')}" open><summary><strong>${esc(name)}</strong> <span class="small">${list.length}</span>${f === 'agency' ? ' <span class="small">(never in the property file download)</span>' : ''}</summary>${f === 'photos' && tiles.length ? repoPhotosHTML(tiles, card) : ''}${first(list).filter(d => !tiles.includes(d)).map(d => onGoal ? repoItemHTML(d, { card }) : repoItemHTML(d, view && view.me ? { me: view.me } : undefined)).join('')}</details>`).join('')}
+      : REPO.FOLDERS.map(([f, name]) => [f, name, live.filter(d => (d.folder || REPO.folderOf(d.kind)) === f)]).concat([[null, 'Not sorted yet', live.filter(d => !(d.folder || REPO.folderOf(d.kind)))]])).filter(g => g[2].length);
+    return `${groups.map(([f, name, list]) => `<details class="card tight repo-folder" data-folder="${esc(f || 'none')}" open><summary><strong>${esc(name)}</strong> <span class="small">${list.length}</span>${f === 'agency' ? ' <span class="small">(never in the property file download)</span>' : ''}</summary>${f === 'photos' && tiles.length ? repoPhotosHTML(tiles) : ''}${list.filter(d => !tiles.includes(d)).map(d => repoItemHTML(d, view && view.me ? { me: view.me } : undefined)).join('')}</details>`).join('')}
       ${!live.length ? '<p class="small">Nothing filed yet.</p>' : ''}
       ${gone.length ? `<details class="card tight repo-gone"><summary class="small">Removed (${gone.length})</summary>${gone.map(d => `<div class="fact"><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span style="overflow-wrap:anywhere">${esc(d.title || d.name)} <span class="small">${esc(d.kind || '')}</span></span><button class="btn link" type="button" data-rp-restore="${esc(d.id)}">Restore</button></div></div>`).join('')}</details>` : ''}`;
   }
@@ -2435,7 +2429,7 @@ function lawyerForm(id, title, blurb) {
     const id = REPO_VIEW && REPO_VIEW.one, was = $('#repoOne'); if (was) was.remove();
     $$('#repoPhotos [data-ord-more]').forEach(b => b.setAttribute('aria-expanded', String(b.dataset.ordMore === id)));
     const b = id && $$('#repoPhotos [data-ord-more]').find(x => x.dataset.ordMore === id), d = id && REPO_VIEW.docs.find(x => x.id === id && !x.archived_at); if (id && !d) REPO_VIEW.one = null; if (!b || !d || (REPO_PK && REPO_PK.on)) return;
-    const card = repoCardId(REPO_VIEW.docs.filter(x => !x.archived_at), REPO_VIEW), p = document.createElement('div'); p.id = 'repoOne'; p.className = 'repo-one'; p.innerHTML = card !== undefined ? repoItemHTML(d, { card }) : repoItemHTML(d);
+    const p = document.createElement('div'); p.id = 'repoOne'; p.className = 'repo-one'; p.innerHTML = repoItemHTML(d);
     b.closest('.ord-grid').insertAdjacentElement('afterend', p); repoThumbs(); repoEds();
     if (focus) { p.scrollIntoView({ block: 'nearest' }); const o = $('[data-rp-open]', p); if (o) o.focus({ preventScroll: true }); }
   }
@@ -2562,7 +2556,6 @@ function lawyerForm(id, title, blurb) {
       const card = e.target.closest('[data-doc]'); if (!card) return;
       const d = REPO_VIEW.docs.find(x => x.id === card.dataset.doc); if (!d) return;
       if (e.target.closest('[data-rp-open]')) return repoOpen(d);
-      const pc = e.target.closest('[data-rp-card]'); if (pc) return leadCardPick(pc, d.id);   // 063
       const pm = e.target.closest('[data-rp-me]'); if (pm) return personPicPick(pm, pm.dataset.rpMe || null);   // 099
       const sh = e.target.closest('[data-rp-share]');
       if (sh) { sh.disabled = true; const on = sh.dataset.rpShare === 'on'; try { await must(sb.rpc('agent_repo_share', { p_id: d.id, p_on: on })); toast(on ? 'Shared. The vendors can open it from their page.' : 'No longer shared.'); } catch (_) { } return repoRefresh(pid); }
@@ -13112,16 +13105,6 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // unless he picked another; with no order set, the newest as before
   const leadCardPic = (docs, picked) => { const live = (docs || []).filter(x => !x.archived_at && x.thumb_path && (x.kind === 'Photo' || x.kind === LEAD_SHOT)), home = homePhotos(live);   // docs: newest first
     return (picked && live.find(x => x.id === picked)) || (home.some(x => x.position) && home[0]) || live.find(x => x.kind === 'Photo') || live.find(x => x.kind === LEAD_SHOT) || null; };
-  // "Show on the card" (a seller or buyer goal's page): needs signal; with none it says so and nothing changes
-  async function leadCardPick(btn, docId) {
-    if (!REPO_VIEW || !REPO_VIEW.lead) return;
-    if (navigator.onLine === false || OFF.on) return atBtn(btn, 'This needs signal. Nothing has changed.', 'err');
-    const goal = REPO_VIEW.lead.id;
-    const r = await leadCall(btn, 'agent_lead_card', { p_id: goal, p_doc: docId }, 'Changing...');
-    if (!r || !REPO_VIEW || !REPO_VIEW.lead || REPO_VIEW.lead.id !== goal) return;   // he has moved to another goal: that page is left as it is
-    REPO_VIEW.lead.card_doc_id = okId(r.card_doc_id) ? r.card_doc_id : docId;
-    repoDraw(); toast('This picture shows on the card now.');
-  }
   // all of a page's thumbnails are asked for together, their links kept a few minutes so a repaint doesn't ask again (repoLinks)
   async function leadThumbs() {
     const L = $$('img[data-lth]').map(img => ({ img, p: img.dataset.lth, b: img.dataset.bk || RBUCKET })); L.forEach(x => x.img.removeAttribute('data-lth'));
@@ -13176,7 +13159,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const leadIsPic = x => !!x.thumb_path || /^image\//.test(x.mime_type || '');
   function leadStripPaint() {
     const box = document.getElementById('ldPics'); if (!box || !REPO_VIEW) return;
-    const pid = REPO_VIEW.pid, live = (REPO_VIEW.docs || []).filter(x => !x.archived_at), card = leadCardPic(live, REPO_VIEW.lead && REPO_VIEW.lead.card_doc_id), have = new Set((REPO_VIEW.docs || []).map(x => x.id));   // removed ones too: a file removed is not "still on this phone"
+    const pid = REPO_VIEW.pid, live = (REPO_VIEW.docs || []).filter(x => !x.archived_at), card = leadCardPic(live), have =new Set((REPO_VIEW.docs || []).map(x => x.id));   // removed ones too: a file removed is not "still on this phone"
     // on this phone and not yet in the list above: waiting, sending, failed, or saved a moment ago
     const mine = [...RQ.items.values()].filter(x => rqOwner(x) === pid && !(x.doc_id && have.has(x.doc_id))).sort((a, b) => a.added_at < b.added_at ? 1 : -1);
     // 080: the home's photos in its one order, then its other pictures newest first (a buyer's files, with no home, newest first as before)
@@ -13187,15 +13170,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const tiles = mine.map(it => { const th = rqThumb(it), s = say(it); return `<span class="ld-ptile${th ? '' : ' doc'}" data-strip-wait="${esc(it.key)}">${th ? `<img src="${esc(th)}" alt="">` : `<span>${esc(repoIcon(it.mime))}</span>`}${s ? `<span class="ld-pwait">${s}</span>` : ''}</span>`; })
       .concat((card ? [card] : []).concat(pics.filter(x => x !== card && x.thumb_path), pics.filter(x => x !== card && !x.thumb_path)).map(x => {   // pictures before documents
         const name = esc(x.title || x.name || 'file');
-        return x.thumb_path ? `<button type="button" class="ld-ptile${x === card ? ' first' : ''}" data-strip-doc="${esc(x.id)}" aria-label="Open ${name}"><img data-lth="${esc(x.thumb_path)}" data-bk="${esc(x.bucket || 'private')}" alt="">${x === card ? '<span class="ld-pon">On the card</span>' : ''}</button>`
+        return x.thumb_path ? `<button type="button" class="ld-ptile${x === card ? ' first' : ''}" data-strip-doc="${esc(x.id)}" aria-label="Open ${name}"><img data-lth="${esc(x.thumb_path)}" data-bk="${esc(x.bucket || 'private')}" alt=""></button>`
           : `<button type="button" class="ld-ptile doc" data-strip-doc="${esc(x.id)}" aria-label="Open ${name}"><span>${esc(repoIcon(x.mime_type || (/\.pdf$/i.test(x.name || '') ? 'application/pdf' : '')))}</span><span>${esc(String(x.kind && x.kind !== 'Other' ? x.kind : (x.title || x.name || '')).slice(0, 24))}</span></button>`; }));
     const total = tiles.length;
     box.innerHTML = (total > LEAD_STRIP_MAX ? tiles.slice(0, LEAD_STRIP_MAX - 1).concat(`<button type="button" class="ld-ptile more" data-strip-more aria-label="Show all ${total}">+${total - (LEAD_STRIP_MAX - 1)}</button>`) : tiles).join('');
     const nP = live.filter(x => x.kind === 'Photo').length, nD = live.length - nP, nW = mine.filter(x => x.state !== 'saved').length;
     const count = [nP ? `${nP} photo${nP === 1 ? '' : 's'}` : '', nD ? `${nD} document${nD === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ') || 'No photos or documents yet';
-    // 063: a buyer's goal says whom they are filed with (the person to connect with first, by first name), as the approved picture does
-    const withP = REPO_VIEW.cid ? ` · Filed with <span translate="no">${esc((REPO_VIEW.lead && REPO_VIEW.lead.first) || 'them')}</span>, as a buyer has no place` : '';
-    const line = document.getElementById('ldStripN'); if (line) line.innerHTML = `${esc(count)}${withP} · Only you see these${nW ? ` · ${nW} still on this phone` : ''}${live.length ? ' · <button class="btn link" type="button" data-strip-more>See all</button>' : ''}`;
+    const line = document.getElementById('ldStripN'); if (line) line.innerHTML = `${esc(count)} · Only you see these${nW ? ` · ${nW} still on this phone` : ''}${live.length ? ' · <button class="btn link" type="button" data-strip-more>See all</button>' : ''}`;
     const n = document.getElementById('ldRepoN'); if (n) n.textContent = String(live.length);
     leadThumbs();
   }
@@ -13207,7 +13188,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const live = (REPO_VIEW.docs || []).filter(x => !x.archived_at), d = live.find(x => x.id === b.dataset.stripDoc); if (!d) return;
       if (!leadIsPic(d) || !window.LBX) return repoOpen(d);
       // a picture opens in the shared photo viewer, with the lead's other pictures to swipe through, in the strip's own order
-      const home = homePhotos(live), card = leadCardPic(live, REPO_VIEW.lead && REPO_VIEW.lead.card_doc_id); let pics = [...new Set((card ? [card] : []).concat(home, live))].filter(leadIsPic); b.disabled = true;
+      const home = homePhotos(live), card = leadCardPic(live); let pics = [...new Set((card ? [card] : []).concat(home, live))].filter(leadIsPic); b.disabled = true;
       try { const u = await repoLinks(pics.map(x => ({ b: x.bucket || 'private', p: x.path })), LINK_NEW); if (!u.get(d.path)) throw new Error('no link'); pics = pics.filter(x => u.get(x.path));
         const items = pics.map(x => ({ src: u.get(x.path), alt: x.title || x.name || '', caption: [x.title || x.name, x.kind].filter(Boolean).join(' · ') }));
         // 107: the links can take a while. Not over another page he has gone to since, and never over one that is Buyer-safe
