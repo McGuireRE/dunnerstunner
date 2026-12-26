@@ -1,4 +1,4 @@
-// The pipeline's pages (101; onboarding/PIPELINE-PLAN.md, part A2): Map and Suburbs on Leads, What's nearby, and LockedOn. The rules are in
+// The pipeline's pages (107; onboarding/PIPELINE-PLAN.md, part A2): Map and Suburbs on Leads, What's nearby, and LockedOn. The rules are in
 // pipeline-core.js; app.js hands in what it already has (H) and keeps the Leads page itself.
 //
 // Buyer-safe: one switch for the Map, Suburbs and What's nearby. On whenever he comes to one of them from anywhere else, and again whenever the
@@ -30,9 +30,9 @@
     const safeBtn = '<button type="button" class="pm-safe" data-pmsafe role="switch"></button>', saySafe = b => { b.setAttribute('aria-checked', String(SAFE)); b.textContent = SAFE ? 'Buyer-safe on' : 'Buyer-safe off'; };
 
     // ── what was read ──
-    // null: a database without 101, or no answer. Leads is then as it was, with no Map or Suburbs
+    // null: a database without 107, or no answer. Leads is then as it was, with no Map or Suburbs
     async function load(near) { try { const { data, error } = await sb.rpc('agent_pipeline', near ? { p_near: near } : {}); if (error || !data || !Array.isArray(data.homes)) return null; data.leads = data.leads || {}; data.points = data.points || {}; data.tried = new Set(); data.known = new Set((data.suburbs || []).map(P.suburbKey).filter(Boolean)); data.roads = new Set(data.streets || []); HAS = true; return data; } catch (_) { return null; } }
-    // the leads, with what 101 knows of each, and the property files at Appraisal or Coming to market beside them. An open lead at one of those
+    // the leads, with what 107 knows of each, and the property files at Appraisal or Coming to market beside them. An open lead at one of those
     // homes gives way to its file (dup). One that became a file stays under Closed as before: "Now a property file"
     function join(all, X) {
       const hs = X.homes.filter(h => okId(h.property_id)), pids = new Set(hs.map(h => h.property_id)), by = new Map(all.map(l => [l.id, l]));
@@ -207,7 +207,7 @@
     const stop = () => { if (MAP) MAP.end(); };
 
     // ── What's nearby ── one home in the middle, a ring, and the other homes inside it, nearest first
-    // its button is there only once this database is known to have 101: until the answer is in, an empty place holds its spot, and without 101 nothing shows
+    // its button is there only once this database is known to have 107: until the answer is in, an empty place holds its spot, and without 107 nothing shows
     let HAS = null, asking = false, NEARS = 0; const nearLink = (pid, cls) => plink('leads/near/' + pid, 'What\'s nearby', cls || 'btn ghost');
     async function askHas() { if (asking) return; asking = true; try { const { error } = await sb.from('map_points').select('addr_key').limit(1); if (!error) HAS = true; else if (/PGRST205|42P01|schema cache|does not exist/.test(`${error.code || ''} ${error.message || ''}`)) HAS = false; } catch (_) { } asking = false;
       setTimeout(() => { if (HAS) $$('[data-pnwait]').forEach(x => { x.outerHTML = nearLink(x.dataset.pnwait, x.dataset.cls); }); }, 0); }
@@ -238,7 +238,7 @@
 
     // ── LockedOn ── what waits for him, the file, and what was brought in
     const ISWORD = { here: 'Already here', new: 'New', check: 'To check', out: 'Left out' }, FACT = { address: 'Address', name: 'Name', email: 'Email', phone: 'Phone' };
-    const day = t => H.shortDay(t), PART = 100;   // rows at a time: 101's lockedon_run takes no more, so a part is done well inside the time a call has
+    const day = t => H.shortDay(t), PART = 100;   // rows at a time: 107's lockedon_run takes no more, so a part is done well inside the time a call has
     // the database stops a call that runs too long, and keeps nothing of it. Said in plain words, and the button is still there to try again
     const tooLong = e => !!e && (e.code === '57014' || /statement timeout|canceling statement/i.test(e.message || ''));
     async function call(btn, name, args, busy, undone) { const r = await H.leadCall(btn, name, args, busy); if (!r && tooLong(H.lastErr()) && btn.isConnected) atBtn(btn, `That took too long and was stopped, so ${undone || 'nothing was saved'}. Try it again.`, 'err'); return r; }

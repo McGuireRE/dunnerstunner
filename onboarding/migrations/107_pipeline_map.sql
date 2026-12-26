@@ -1,16 +1,16 @@
--- 101: The pipeline on a map, suburbs, What's nearby and LockedOn (onboarding/PIPELINE-PLAN.md, part A2). Goes on after 099 (leads and
--- people as tiles), the last of its line.
+-- 107: The pipeline on a map, suburbs, What's nearby and LockedOn (onboarding/PIPELINE-PLAN.md, part A2). Goes on after 099 (leads and
+-- people as tiles), 101 (Contact chips) and 103 (Outreach), and stops by itself without them.
 -- Tim's go-ahead to build: his tap, 25 December 2026, 9:56am, "Yes, build all three parts". Written and tested on the local stand-in only
 -- (tests/pipeline-map-rollback.js, tests/pipeline-map-race.js, tests/pipeline-map-random.js); NOT applied.
 --
 -- Additive. No existing trigger, policy, table or stored row is changed, and no existing function but these eight, each its
--- own text with only the lines marked 101 added. This migration stops by itself, with nothing changed, when any is not as the one before left it:
+-- own text with only the lines marked 107 added. This migration stops by itself, with nothing changed, when any is not as the one before left it:
 --   person_join_carry      099's. What LockedOn has said of the record put away, and its do-not-contact mark, go
 --                          to the one kept.
---   person_join_take       099's. LockedOn's rows are taken with the rest, at once and without waiting.
+--   person_join_take       099's, as 101 and 103 left it. LockedOn's rows are taken with the rest, at once and without waiting.
 --   person_carry_no        083's. The mark follows on both roads, whether or not the newer record is put away, and closes every way to reach them.
 --   double_known, double_take, agent_home_double_join, agent_goal_double_join
---                          097's. The doubles page knows LockedOn's rows, takes them without waiting, and moves them with a home or a goal.
+--                          097's, all but the home's as 103 left them. The doubles page knows LockedOn's rows, takes them without waiting, and moves them with a home or a goal.
 --   agent_lead_people_for  061's. An email is still given for someone who said no to marketing emails, or whose email LockedOn's mark closed: an agreement
 --                          is not marketing. `no` says which, and First visit shows it. An address closed any other way stays hidden, as before.
 --   map_points             new: one row per address, keyed by the portal's own address key (map_key), so an address is looked up once.
@@ -54,7 +54,7 @@ begin
   return array[left((p->>'num') || ' ' || (p->>'toks'), 300), left((p->>'num') || ' ' || (p->>'street'), 300)];
 end $$;
 create function public.map_key(p_address text) returns text language sql immutable set search_path = public as $$ select (public.map_keys(p_address))[1] $$;
-comment on function public.map_key(text) is '101: one home''s key, from the portal''s own address matching: the same words as sales_prop_key, and an address written without a comma has one too.';
+comment on function public.map_key(text) is '107: one home''s key, from the portal''s own address matching: the same words as sales_prop_key, and an address written without a comma has one too.';
 -- number and street alone: what a suburb left out or written another way still shares
 create function public.map_key_street(p_address text) returns text language sql immutable set search_path = public as $$ select (public.map_keys(p_address))[2] $$;
 
@@ -74,7 +74,7 @@ create table public.map_points (
   check ((state = 'found') = (lon is not null and lat is not null)),
   check (came_from <> 'hand' or state = 'found')
 );
-comment on table public.map_points is '101: where an address is, one row per address (map_key). lon and lat in wkid 4326. came_from: lookup (the property lookup kept it), finder (asked for the map), hand (Tim''s pin, never overwritten). state check: the finder was not sure, and options are what it offered.';
+comment on table public.map_points is '107: where an address is, one row per address (map_key). lon and lat in wkid 4326. came_from: lookup (the property lookup kept it), finder (asked for the map), hand (Tim''s pin, never overwritten). state check: the finder was not sure, and options are what it offered.';
 alter table public.map_points enable row level security;
 create policy "map_points_agent_read" on public.map_points for select to authenticated using (public.is_agent());
 revoke all on public.map_points from public, anon, authenticated;
@@ -182,7 +182,7 @@ create table public.lockedon_records (
   updated_at timestamptz not null default now(),
   unique (kind, lockedon_id)
 );
-comment on table public.lockedon_records is '101: what LockedOn has told the portal, one row per LockedOn id and kind. fields: the few used; a name, email or number is here only while state is check. A client''s do-not-contact mark (fields.dnc) stays for good, against their LockedOn id, or against email: or phone: and a code (lockedon_code) when nobody here is them. key: and a code stands in for a file with no ids. fields.ak: the address Tim said is this home, though written another way. kind mark is the portal''s own: a contact''s id for a mark that is on them (or that he is being asked about) with each address it closed, or not: and a code for people he has said are not the marked one. stage: Tim''s choice for LockedOn''s own status word (lead, appr, list) or out. run_id: the import that first made this row, until Tim settles it.';
+comment on table public.lockedon_records is '107: what LockedOn has told the portal, one row per LockedOn id and kind. fields: the few used; a name, email or number is here only while state is check. A client''s do-not-contact mark (fields.dnc) stays for good, against their LockedOn id, or against email: or phone: and a code (lockedon_code) when nobody here is them. key: and a code stands in for a file with no ids. fields.ak: the address Tim said is this home, though written another way. kind mark is the portal''s own: a contact''s id for a mark that is on them (or that he is being asked about) with each address it closed, or not: and a code for people he has said are not the marked one. stage: Tim''s choice for LockedOn''s own status word (lead, appr, list) or out. run_id: the import that first made this row, until Tim settles it.';
 create index lockedon_records_lead on public.lockedon_records (lead_id) where lead_id is not null;
 create index lockedon_records_property on public.lockedon_records (property_id) where property_id is not null;
 create index lockedon_records_contact on public.lockedon_records (contact_id) where contact_id is not null;
@@ -208,7 +208,7 @@ create table public.lockedon_runs (
   undone_at timestamptz,
   his uuid[] not null default '{}'
 );
-comment on table public.lockedon_runs is '101: one row per file part brought in from LockedOn. his: the leads, people and homes of earlier imports that Tim had changed before this one, or its Undo, wrote on them, so neither hides it. made: for each line that did something, the lead, place and person it made, the blanks it filled as it left them, and the LockedOn row as it was before (no name, email or number: codes only). n: the order they were brought in, for Undo, newest first. Emptied once undone; the row stays, so an earlier import knows that moment was LockedOn''s and not Tim''s.';
+comment on table public.lockedon_runs is '107: one row per file part brought in from LockedOn. his: the leads, people and homes of earlier imports that Tim had changed before this one, or its Undo, wrote on them, so neither hides it. made: for each line that did something, the lead, place and person it made, the blanks it filled as it left them, and the LockedOn row as it was before (no name, email or number: codes only). n: the order they were brought in, for Undo, newest first. Emptied once undone; the row stays, so an earlier import knows that moment was LockedOn''s and not Tim''s.';
 alter table public.lockedon_runs enable row level security;
 create policy "lockedon_runs_agent_read" on public.lockedon_runs for select to authenticated using (public.is_agent());
 revoke all on public.lockedon_runs from public, anon, authenticated;
@@ -559,7 +559,7 @@ $$;
 -- with nothing but a name has nothing to be held by, so while it waits it becomes a question of its own when its row goes or says something else
 -- (lockedon_mark_own); it leaves only with Tim's own answer, once the page has told him it does.
 -- Tim can take a mark off a person himself (agent_lockedon_lift), told first of every row in To check that says the same of them. LockedOn saying it again
--- about them puts it back: that is the safe side, and meant. The whole rule is a table in migrations/000_schema_reference.md, under 101.
+-- about them puts it back: that is the safe side, and meant. The whole rule is a table in migrations/000_schema_reference.md, under 107.
 
 -- the row for the mark on a person (kind mark, by their own id): matched while it is on them, check while he is being asked. fields: closed, each email and
 -- number the mark closed and when, so only those open again; was, their status before; change, their page's own line about it, which holds their answer to
@@ -1657,13 +1657,13 @@ end $$;
 -- ── 7. "Same person" ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 -- Two records are joined on two roads: "Same person" (061, 099, 083), and the doubles page (097), for people, homes and goals. Both use 099's
 -- person_join_carry and 083's person_carry_no, so those carry what LockedOn has said, and an import that filled the record put away can still be undone.
--- Each function here is the one before it, whole, with only the lines marked 101 added.
+-- Each function here is the one before it, whole, with only the lines marked 107 added.
 do $guard$ declare x record; begin   -- (compared without their whole-line comments)
-  for x in select * from (values ('person_join_carry(uuid,uuid)', '261b0eb20211333171f888d76c415961'), ('person_join_take(uuid)', 'cec6a5fcbc9e3692796ce7e44840065c'), ('person_carry_no(uuid,uuid)', '6ab53378adfafd9d187822c28250b3c1'),
-      ('double_known(text)', 'aafd0f73fcb309141456567dda242773'), ('double_take(text,uuid,uuid)', '770448dbabb5ce308f3b68278ff8cdbe'), ('agent_home_double_join(uuid,uuid,text)', '0189edd448b7689a2bb90b5205372485'),
-      ('agent_goal_double_join(uuid,uuid,text)', '616d934b4b341ad193868b8357159ff1'), ('agent_lead_people_for(uuid)', 'f1b07e4965cb384784fad9fd4ff1c336')) q(f, m) loop
+  for x in select * from (values ('person_join_carry(uuid,uuid)', '261b0eb20211333171f888d76c415961'), ('person_join_take(uuid)', '3823b2edfa3f6644f82090555e9834c0'), ('person_carry_no(uuid,uuid)', '6ab53378adfafd9d187822c28250b3c1'),
+      ('double_known(text)', '931990ae445403138ba90c0881d88a63'), ('double_take(text,uuid,uuid)', 'e25ecebb74329fa24ec3953e9b277e3f'), ('agent_home_double_join(uuid,uuid,text)', '0189edd448b7689a2bb90b5205372485'),
+      ('agent_goal_double_join(uuid,uuid,text)', 'aa22523fb519c9d4b091baac9e31e846'), ('agent_lead_people_for(uuid)', 'f1b07e4965cb384784fad9fd4ff1c336')) q(f, m) loop
     if (select md5(regexp_replace(p.prosrc, E'\n[ \t]*--[^\n]*', '', 'g')) from pg_proc p where p.oid = to_regprocedure('public.' || x.f)) is distinct from x.m then
-      raise exception 'STOPPED: % is not the one the migrations before this left, so 101 would undo a change to it. Nothing was changed. Read it again and put 101''s marked lines into it', x.f; end if;
+      raise exception 'STOPPED: % is not the one the migrations before this left, so 107 would undo a change to it. Nothing was changed. Read it again and put 107''s marked lines into it', x.f; end if;
   end loop;
 end $guard$;
 -- a mark, or a question about one, goes to the record kept, on either road and whether or not the newer record is put away: every way to reach them closes,
@@ -1756,7 +1756,7 @@ begin
   select p_target, x.property_id, x.role, true, x.started_on, x.notes, x.source from public.crm_property_links x where x.contact_id = p_dup and x.role in ('enquirer', 'open_home_attendee', 'viewing') and x.is_current
   on conflict (contact_id, property_id, role) do update set started_on = case when y.is_current then greatest(y.started_on, excluded.started_on) else excluded.started_on end, is_current = true, ended_on = null;
   update public.crm_contacts t set card_doc_id = d.card_doc_id from public.crm_contacts d where t.id = p_target and d.id = p_dup and t.card_doc_id is null and public.person_card_fits(p_target, d.card_doc_id);
-  perform public.lockedon_join(p_dup, p_target);   -- 101: and what LockedOn has said of them
+  perform public.lockedon_join(p_dup, p_target);   -- 107: and what LockedOn has said of them
 end $$;
 create or replace function public.person_join_take(p_link uuid) returns void language plpgsql set search_path = public as $$
 declare l public.person_links; who uuid[]; them uuid[]; pps uuid[]; pls uuid[]; pid uuid; nm text;
@@ -1773,10 +1773,11 @@ begin
       perform 1 from public.crm_property_links where contact_id = any (who) for no key update nowait;
       perform 1 from public.crm_profiles where contact_id = any (who) for no key update nowait;
       perform 1 from public.qa_answers where contact_id = any (who) for no key update nowait;
-      -- 101: LockedOn's rows about either, and the runs that name them (lockedon_join). Every import and message holds this lock from its start, so none is under way
-      if not pg_try_advisory_xact_lock(hashtext('lockedon')) then raise exception using errcode = 'lock_not_available', message = 'LockedOn is busy'; end if;   -- 101
-      perform 1 from public.lockedon_records where contact_id = any (who) or position(l.contact_id::text in asks::text || fields::text) > 0 for update nowait;   -- 101
-      perform 1 from public.lockedon_runs where undone_at is null and position(l.contact_id::text in made::text) + position(l.doubt_contact_id::text in made::text) > 0 for update nowait;   -- 101
+      perform public.outreach_join_take(l.contact_id, l.doubt_contact_id);   -- 103: their letters and any "do not contact", with every letter it will hold back
+      -- 107: LockedOn's rows about either, and the runs that name them (lockedon_join). Every import and message holds this lock from its start, so none is under way
+      if not pg_try_advisory_xact_lock(hashtext('lockedon')) then raise exception using errcode = 'lock_not_available', message = 'LockedOn is busy'; end if;   -- 107
+      perform 1 from public.lockedon_records where contact_id = any (who) or position(l.contact_id::text in asks::text || fields::text) > 0 for update nowait;   -- 107
+      perform 1 from public.lockedon_runs where undone_at is null and position(l.contact_id::text in made::text) + position(l.doubt_contact_id::text in made::text) > 0 for update nowait;   -- 107
       -- the places the links are to (agent_lead_use_record holds a place, then its links), and the picture picked for the newer one
       perform 1 from public.properties where id = l.property_id or id in (select x.property_id from public.crm_property_links x where x.contact_id = l.contact_id) for key share nowait;
       perform 1 from public.property_documents d where d.id = (select c.card_doc_id from public.crm_contacts c where c.id = l.contact_id) for key share nowait;
@@ -1803,6 +1804,17 @@ begin
         perform 1 from public.property_documents where contact_id = l.contact_id for no key update nowait;
         perform 1 from public.area_reports where contact_id = l.contact_id for no key update nowait;   -- 086's, moved by 097's person_join_rest
       end if;
+      if l.source = 'met' or exists (select 1 from public.crm_communication_links x join public.crm_communications m on m.id = x.communication_id where x.contact_id = l.contact_id and m.met is not null) then   -- 101: from here to its end, what met_person_join writes, wherever the question came from
+        perform 1 from public.leads x where x.contact_id = l.contact_id or x.told_by_contact_id = l.contact_id or x.id in (select y.lead_id from public.lead_people y where y.contact_id = l.contact_id) for no key update nowait;
+        perform 1 from public.lead_people where lead_id in (select y.lead_id from public.lead_people y where y.contact_id = l.contact_id) for update nowait;
+        perform 1 from public.crm_relationships where from_contact_id = any (who) or to_contact_id = any (who) for no key update nowait;
+        perform 1 from public.crm_tasks where contact_id = l.contact_id for no key update nowait;
+        perform 1 from public.crm_communication_links where contact_id = l.contact_id for no key update nowait;
+        perform 1 from public.property_documents where contact_id = l.contact_id for no key update nowait;
+        perform 1 from public.area_reports where contact_id = l.contact_id for no key update nowait;
+        -- whoever their goals are connected with (lead_stamp_connected writes that person)
+        perform 1 from public.crm_contacts where id in (select x.contact_id from public.leads x where x.contact_id is not null and x.id in (select y.lead_id from public.lead_people y where y.contact_id = l.contact_id)) for update nowait;
+      end if;   -- 101
       perform 1 from public.property_people where id = any (pps) for no key update nowait;
       perform 1 from public.person_links where source = 'property_people' and source_id = any (pps) for update nowait;
       -- an agreement: whoever the file's rows are linked to, and their links to places (merge_property_person saves the file's row, and
@@ -1829,7 +1841,8 @@ begin
     end;
     perform pg_sleep(least(0.05 * 2 ^ (i - 1), 0.4) * (0.8 + random() * 0.4));
   end loop;
-end $$;
+end 
+$$;
 
 -- 083's, and 061's, and the doubles page's
 -- a home or a goal joined to another on the doubles page (097): LockedOn's rows about it, and the questions and runs that name it, are about the one kept. A
@@ -1859,14 +1872,14 @@ CREATE OR REPLACE FUNCTION public.person_carry_no(p_dup uuid, p_target uuid)
  SET search_path TO 'public'
 AS $function$
 declare d public.crm_contacts; t public.crm_contacts; c public.crm_contacts; em public.crm_contact_methods; how text; ts timestamptz;
-  lo boolean;   -- 101
+  lo boolean;   -- 107
 begin
   if p_dup is null or p_target is null or p_dup = p_target then return false; end if;
   -- both, before either is read: a no being saved on the newer one at this moment is waited for, never missed. The newer one with its
   -- files and homes (true), so the archive that follows has nothing left to wait for
   perform public.contact_take(p_dup, true);
   perform public.contact_take(p_target, false);
-  lo := public.lockedon_carry(p_dup, p_target);   -- 101: a mark of LockedOn's on either closes every way to reach the one kept, whether or not the newer record is put away
+  lo := public.lockedon_carry(p_dup, p_target);   -- 107: a mark of LockedOn's on either closes every way to reach the one kept, whether or not the newer record is put away
   select * into d from public.crm_contacts where id = p_dup; select * into t from public.crm_contacts where id = p_target;
   if d.id is null or t.id is null then return false; end if;
   -- an address or number both have (a mobile may be saved as a phone): opted out on the newer one is opted out here
@@ -1876,7 +1889,7 @@ begin
   update public.crm_contacts set status = 'do_not_contact' where id = t.id and d.status = 'do_not_contact' and status in ('active', 'inactive');
   -- their answer to emails: the newer one's own no; or a yes here beside do not contact or an email address opted out there; or do not
   -- contact where this record's status can't hold it (archived or deceased, which stay as they are). A no to a number alone leaves a yes to emails
-  if lo then return true; end if;   -- 101: their yes became a no just now, by that
+  if lo then return true; end if;   -- 107: their yes became a no just now, by that
   if t.marketing_consent = 'opted_out' then return false; end if;
   select * into em from public.crm_contact_methods x where x.contact_id = d.id and x.kind = 'email' and x.opted_out_at is not null order by x.opted_out_at limit 1;
   if d.marketing_consent = 'opted_out' then how := nullif(btrim(d.consent_source), ''); ts := d.consent_at;
@@ -1890,12 +1903,8 @@ begin
     jsonb_build_object('state', t.marketing_consent, 'how', t.consent_source, 'at', t.consent_at), jsonb_build_object('state', c.marketing_consent, 'how', c.consent_source, 'at', c.consent_at));
   return t.marketing_consent = 'opted_in';
 end $function$;
-CREATE OR REPLACE FUNCTION public.double_known(p_kind text)
- RETURNS TABLE(col text, does text, note text)
- LANGUAGE sql
- IMMUTABLE
- SET search_path TO 'public'
-AS $function$
+create or replace function public.double_known(p_kind text) returns table (col text, does text, note text)
+language sql immutable set search_path = public as $$
   select x.col, x.does, x.note from (values
     -- people: every foreign key to crm_contacts
     ('person', 'agreement_people.contact_id', 'moves', 'only on a draft nobody has signed; a sent or signed one makes that person the one to keep'),
@@ -1915,6 +1924,8 @@ AS $function$
     ('person', 'lead_people.contact_id', 'moves', 'their goals; on a goal with both, the two rows become one'),
     ('person', 'leads.contact_id', 'moves', 'their goals'),
     ('person', 'leads.told_by_contact_id', 'moves', 'who told Tim'),
+    ('person', 'outreach_rows.contact_id', 'moves', 'letters and flyers they answered; what happened to each stays in its own history'),   -- 103
+    ('person', 'outreach_stops.contact_id', 'moves', 'a "do not contact": every one goes with them and holds as it did, and it then holds for both names'),   -- 103
     ('person', 'person_links.contact_id', 'moves', 'which row in the portal is them'),
     ('person', 'person_links.doubt_contact_id', 'moves', 'a "Same person?" waiting on them'),
     ('person', 'property_document_events.contact_id', 'stays', 'history, and it never changes'),
@@ -1923,7 +1934,7 @@ AS $function$
     ('person', 'qa_answers.contact_id', 'moves', 'their answers to the portal''s questions'),
     ('person', 'ql_listings.vendor_contact_id', 'moves', 'a Quiet List home they are selling'),
     ('person', 'report_signups.contact_id', 'moves', 'the sales report and sale texts sign-up; the sign-up itself is not touched, so nobody is texted twice'),
-    ('person', 'lockedon_records.contact_id', 'moves', 'what LockedOn has said of them; its do-not-contact mark is on the person kept'),   -- 101
+    ('person', 'lockedon_records.contact_id', 'moves', 'what LockedOn has said of them; its do-not-contact mark is on the person kept'),   -- 107
     -- homes: every foreign key to properties
     ('home', 'agreements.property_id', 'stays', 'a draft never moves: its address, facts and people would go onto the home kept at its next save. So the home with one is kept, unless both have one'),
     ('home', 'appraisal_doc_opens.property_id', 'stops', 'a sent appraisal that was opened'),
@@ -1976,16 +1987,17 @@ AS $function$
     ('home', 'property_timelines.property_id', 'stays', 'a home holds one timeline, and the home kept has its own'),
     ('home', 'qa_answers.property_id', 'moves', 'answers Tim filled in, where the home kept has none to that question'),
     ('home', 'ql_listings.property_id', 'stops', 'marketing has started'),
-    ('home', 'lockedon_records.property_id', 'moves', 'what LockedOn has said of the home'),   -- 101
+    ('home', 'lockedon_records.property_id', 'moves', 'what LockedOn has said of the home'),   -- 107
     -- goals: every foreign key to leads
     ('goal', 'area_reports.lead_id', 'moves', 'area reports made for it; a copy already sent never changes'),
     ('goal', 'crm_communication_links.lead_id', 'moves', 'calls and visits'),
     ('goal', 'crm_profiles.lead_id', 'moves', 'what they want; where the goal kept already has it, it goes into the notes'),
     ('goal', 'crm_tasks.lead_id', 'moves', 'steps; a goal has one open step, so where both do, the second goes into the notes'),
     ('goal', 'lead_people.lead_id', 'moves', 'people not already on the goal kept'),
+    ('goal', 'outreach_rows.lead_id', 'moves', 'the letter or flyer the goal came from'),   -- 103
     ('goal', 'property_notes.lead_id', 'moves', 'notes about the home'),
     ('goal', 'report_signups.lead_id', 'moves', 'the sign-up the goal came from; nothing is sent'),
-    ('goal', 'lockedon_records.lead_id', 'moves', 'what LockedOn has said of it'),   -- 101
+    ('goal', 'lockedon_records.lead_id', 'moves', 'what LockedOn has said of it'),   -- 107
     -- columns that point at one of the three without a key
     ('home', 'record_shelf.record_id', 'stays', 'the shelf itself: the file that goes is put on it'),
     ('home', 'qa_answers.source_ref', 'moves', 'who they had in mind for the home, kept under the home itself; it goes with its answer'),
@@ -1995,20 +2007,16 @@ AS $function$
     ('home', 'doubles_told_apart.a', 'stays', 'a pair already told apart'), ('home', 'doubles_told_apart.b', 'stays', 'a pair already told apart'),
     ('goal', 'doubles_told_apart.a', 'stays', 'a pair already told apart'), ('goal', 'doubles_told_apart.b', 'stays', 'a pair already told apart')
   ) x(kind, col, does, note) where x.kind = p_kind
-$function$;
-CREATE OR REPLACE FUNCTION public.double_take(p_kind text, p_keep uuid, p_go uuid)
- RETURNS void
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public'
-AS $function$
+$$;
+create or replace function public.double_take(p_kind text, p_keep uuid, p_go uuid) returns void
+language plpgsql security definer set search_path = public as $$
 declare r record; k text;
 begin
   for i in 1 .. 8 loop
     begin
       for k in
         select 'lw0-person:' || q.value_norm from public.crm_contact_methods q where p_kind = 'person' and q.contact_id in (p_keep, p_go) and q.kind = 'email' and coalesce(q.value_norm, '') <> ''
-        union select 'lockedon'   -- 101: no import, message or answer about LockedOn is under way
+        union select 'lockedon'   -- 107: no import, message or answer about LockedOn is under way
         union select 'shelf:property:' || q.id from public.properties q where p_kind = 'home' and q.id in (p_keep, p_go)
         union select 'buyers:' || q.id from public.properties q where p_kind = 'home' and q.id in (p_keep, p_go)   -- 085: a plan being saved finishes first
         union select 'lw1-address:' || lower(public.lead_addr(q.address)) from public.properties q where p_kind = 'home' and q.id in (p_keep, p_go) order by 1
@@ -2023,6 +2031,7 @@ begin
         perform 1 from public.leads l where l.id in (select x.lead_id from public.lead_people x where x.contact_id in (p_keep, p_go)) for no key update nowait;
         perform 1 from public.lead_people x where x.lead_id in (select y.lead_id from public.lead_people y where y.contact_id = p_go) for no key update nowait;
         perform 1 from public.agreements g where g.id in (select x.agreement_id from public.agreement_people x where x.contact_id = p_go) for no key update nowait;
+        perform public.outreach_join_take(p_go, p_keep);   -- 103: their letters and any "do not contact", with every letter it will hold back
       elsif p_kind = 'home' then
         perform 1 from public.agreement_people x where x.agreement_id in (select g.id from public.agreements g where g.property_id = p_go) for no key update nowait;
       end if;
@@ -2032,7 +2041,8 @@ begin
     end;
     perform pg_sleep(least(0.05 * 2 ^ (i - 1), 0.4) * (0.8 + random() * 0.4));
   end loop;
-end $function$;
+end 
+$$;
 CREATE OR REPLACE FUNCTION public.agent_home_double_join(p_keep uuid, p_go uuid, p_seen text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -2077,7 +2087,7 @@ begin
   update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where property_id = p_go and is_current;
   -- goals, steps, calls and visits, what people want, and answers Tim filled in
   update public.leads set property_id = p_keep, place = left(btrim(kp.address), 300), became_file_at = case when not kp.profile_only and became_file_at is null and status = 'open' then now() else became_file_at end where property_id = p_go;
-  perform public.lockedon_repoint('property_id', p_go, p_keep);   -- 101: what LockedOn has said of it
+  perform public.lockedon_repoint('property_id', p_go, p_keep);   -- 107: what LockedOn has said of it
   update public.crm_tasks set property_id = p_keep where property_id = p_go;
   update public.crm_communication_links x set property_id = p_keep where x.property_id = p_go
      and not exists (select 1 from public.crm_communication_links y where y.communication_id = x.communication_id and y.property_id = p_keep and y.contact_id is not distinct from x.contact_id and y.role = x.role);
@@ -2118,12 +2128,8 @@ begin
   return jsonb_build_object('state', 'joined', 'id', p_keep, 'name', btrim(kp.address));
 exception when lock_not_available or deadlock_detected then raise exception 'Busy, try again';
 end $function$;
-CREATE OR REPLACE FUNCTION public.agent_goal_double_join(p_keep uuid, p_go uuid, p_seen text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public'
-AS $function$
+create or replace function public.agent_goal_double_join(p_keep uuid, p_go uuid, p_seen text) returns jsonb
+language plpgsql security definer set search_path = public as $$
 declare back jsonb; k public.leads; g public.leads; moved jsonb; o text[] := '{}'; t public.crm_tasks; w public.crm_profiles; nt text; dt text := to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY'); me text := left(coalesce(auth.jwt()->>'email', 'agent'), 254);
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
@@ -2146,7 +2152,8 @@ begin
   update public.property_notes set lead_id = p_keep where lead_id = p_go;
   update public.report_signups set lead_id = p_keep where lead_id = p_go;
   update public.area_reports set lead_id = p_keep where lead_id = p_go;
-  perform public.lockedon_repoint('lead_id', p_go, p_keep);   -- 101: what LockedOn has said of it
+  update public.outreach_rows set lead_id = p_keep where lead_id = p_go;   -- 103
+  perform public.lockedon_repoint('lead_id', p_go, p_keep);   -- 107: what LockedOn has said of it
   select * into w from public.crm_profiles x where x.lead_id = p_go;
   if found then
     if not exists (select 1 from public.crm_profiles x where x.lead_id = p_keep) then update public.crm_profiles set lead_id = p_keep where id = w.id;
@@ -2164,7 +2171,7 @@ begin
   if length(nt) > 20000 then raise exception 'The notes on these two are too long to go together. Shorten one first'; end if;
   -- 099: a source it had none of is filled, and what tipped him off on either stays. A sales report goal with no source set is one by its words (came_from):
   -- where those come across (next, the kept one having none) they say so by themselves and nothing is set; where the kept one has words of its own they
-  -- can't, so the source is set, or the goal would stop reading as the sales report everywhere it is shown
+  -- can't, so the source is set, or the goal would stop reading as the sales report on Leads (the report's own functions go by came_from, as they did)
   update public.leads set source = case when public.lead_source_read(k.source, k.came_from) is not null then k.source when g.source is null and btrim(k.came_from) = '' then null else public.lead_source_read(g.source, g.came_from) end,   -- 099
     signs = public.lead_signs_in(to_jsonb(k.signs || g.signs)) where id = p_keep;   -- 099
   update public.leads set notes = nt, said = case when btrim(k.said) = '' then g.said else k.said end, came_from = case when btrim(k.came_from) = '' then g.came_from else k.came_from end,
@@ -2178,7 +2185,8 @@ begin
     joined = jsonb_build_object('to', p_keep, 'at', now(), 'by', me, 'moved', moved, 'kept_before', to_jsonb(k)) where id = p_go;
   return jsonb_build_object('state', 'joined', 'id', p_keep, 'name', public.person_shown(k.contact_id));
 exception when lock_not_available or deadlock_detected then raise exception 'Busy, try again';
-end $function$;
+end 
+$$;
 CREATE OR REPLACE FUNCTION public.agent_lead_people_for(p_property uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -2188,8 +2196,8 @@ AS $function$
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   return (select coalesce(jsonb_agg(jsonb_build_object('contact_id', c.id, 'name', coalesce(nullif(c.display_name, ''), c.legal_name, c.preferred_name, ''),
-      'email', (select m.value from public.crm_contact_methods m where m.contact_id = c.id and m.kind = 'email' and m.got is distinct from 'found' and (m.opted_out_at is null or public.lockedon_shut(m)) order by m.is_primary desc, m.created_at limit 1),   -- 101: one only LockedOn's mark closed is still theirs
-      'no', case when c.status = 'do_not_contact' or (public.lockedon_on(c.id)).state = 'matched' then 'contact' when (public.lockedon_on(c.id)).state = 'check' then 'ask' when c.marketing_consent = 'opted_out' then 'emails' end,   -- 101: what the page says beside it: do not contact, asked about in To check, or no to marketing emails
+      'email', (select m.value from public.crm_contact_methods m where m.contact_id = c.id and m.kind = 'email' and m.got is distinct from 'found' and (m.opted_out_at is null or public.lockedon_shut(m)) order by m.is_primary desc, m.created_at limit 1),   -- 107: one only LockedOn's mark closed is still theirs
+      'no', case when c.status = 'do_not_contact' or (public.lockedon_on(c.id)).state = 'matched' then 'contact' when (public.lockedon_on(c.id)).state = 'check' then 'ask' when c.marketing_consent = 'opted_out' then 'emails' end,   -- 107: what the page says beside it: do not contact, asked about in To check, or no to marketing emails
       'phone', (select m.value from public.crm_contact_methods m where m.contact_id = c.id and m.kind in ('mobile', 'phone') order by m.is_primary desc, m.created_at limit 1),
       'lead_id', q.lead_id, 'part', q.part) order by q.first), '[]'::jsonb)
     from (select y.contact_id, min(y.lead_id::text)::uuid lead_id, min(y.at) first, min(y.part) filter (where y.part is not null) part from (

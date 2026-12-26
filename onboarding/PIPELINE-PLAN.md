@@ -89,7 +89,7 @@ style of `contact-profiles-rollback.js`, and a practice block for live (`leads-c
 ## Part A2: map, suburbs, What's nearby, LockedOn
 
 Tim's go-ahead: his tap, 9:56am NZDT 25 Dec 2026, "Yes, build all three parts". A build only.
-Goes live after part A1. Migration `101_pipeline_map.sql`, the last of its line: it goes on after `099_leads_cards.sql`.
+Goes live after part A1. Migration `107_pipeline_map.sql`, it goes on after `099_leads_cards.sql`, `101_contact_chips.sql` and `103_outreach.sql`.
 
 ### Rules that hold
 - Buyer-safe is one switch for the Map, Suburbs and What's nearby. It is on each time he comes to one of them from anywhere else, and after
@@ -189,7 +189,7 @@ function tests for `lockedon-feed` and the point-only mode; a rollback test, rac
 - A home whose marked row names nobody, or has an email or number that can't be read, is listed by its address or name before Bring them in.
 - Known, and left as they are: a father and son with one name and one landline (both are marked); a mark with no name or details at all; a yes on a public form,
   turned back by LockedOn's next message; marks with only a name, after an archive.
-- The whole rule for these marks is one table, in `migrations/000_schema_reference.md` under 101.
+- The whole rule for these marks is one table, in `migrations/000_schema_reference.md` under 107.
 - First visit still gives the email of somebody who said no to marketing emails or is do not contact, and says so beside it ("Said no to marketing
   emails", "Do not contact"): an agreement is not marketing. An address closed any other way stays hidden.
 - The map's cards and What's nearby show the home's own tile picture, first in his order; none with Buyer-safe on.
@@ -207,7 +207,7 @@ function tests for `lockedon-feed` and the point-only mode; a rollback test, rac
 - A photo whose link is slow never opens over a page he has gone to since.
 - A file saved as UTF-16, or with a quotation mark never closed, is refused with the reason.
 - The feed answers 401 to everything until its secret is known good, the database being out of reach included, and stops reading at 8,000 bytes.
-- Without 101 the Leads page is exactly part A1's, and What's nearby shows nowhere.
+- Without 107 the Leads page is exactly part A1's, and What's nearby shows nowhere.
 
 ## Part B: timelines
 
@@ -241,7 +241,7 @@ last. On a phone the names stay put and the chart moves sideways inside its own 
 wide frame (wide layout step 4), with a picked home's timeline beside the list. Weeks | Months | Year. Buyer-safe does not cover this
 view, so it is never shown while Buyer-safe is on.
 
-### Database: `084_pipeline_timelines.sql` (a holding number, needs 101)
+### Database: `084_pipeline_timelines.sql` (a holding number, needs 107)
 `property_ties`; one function giving every open home's stages, target, touch points and ties in one call (never one call a home); one for a
 home's ties; one to add, remove and undo a tie.
 

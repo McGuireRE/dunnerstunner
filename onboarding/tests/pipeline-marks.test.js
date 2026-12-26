@@ -1,4 +1,4 @@
-// 101, part A2, the fifth review: every email and number in a marked row counts, a marked second person is their own, everyone a marked row reaches is
+// 107, part A2, the fifth review: every email and number in a marked row counts, a marked second person is their own, everyone a marked row reaches is
 // said by name, whose mark can't be kept is said (and where), and somebody Tim adds by hand that a kept mark covers is closed, with one line saying so.
 const { chromium } = require('playwright'); const H = require('./pipeline-help.js');
 const errs = [], out = {};
@@ -11,7 +11,7 @@ const errs = [], out = {};
     const lead = (at, name, o) => T.rpc('agent_lead_create', { p: Object.assign({ kind: 'seller', address: at + ' Brandnew Street, Kaikorai', name }, o) }), openAll = sel => p.$$eval(sel, l => l.forEach(d => { d.open = true; }));
 
     // ── every phone and email column: which are used, and which aren't ──
-    await T.go('leads', 700); await lead(101, 'Hal Holder', { phone: '03 455 0101' }); await T.go('leads/lockedon', 900);
+    await T.go('leads', 700); await lead(107, 'Hal Holder', { phone: '03 455 0101' }); await T.go('leads/lockedon', 900);
     const HD = 'Property ID,Address,Suburb,Status,Name,Email,Email 2,Mobile,Home Phone,Work Phone,Fax,Do Not Contact\n';
     await pick(HD + 'A1,102 Brandnew Street,Kaikorai,Sold,Hal Holder,,,021 555 0801,34550101,,,Yes\nA2,103 Brandnew Street,Kaikorai,Prospect,Nia Nought,nia@example.com,,215550802,,,,\nA3,104 Brandnew Street,Kaikorai,Sold,Olive Twonums,olive@example.com,olive2@example.com,021 555 0803,+64 (0)3 455 0202,,03 000 0000,Yes\n');
     await openAll('.lo-cols'); out.also = await T.all('[data-loalso]'); ok(out.also.join('|') === 'Also read for this: Email 2|Also read for this: Home Phone, Work Phone', w + 'the columns also read are said: ' + out.also.join('|')); ok((await T.txt('#loNone')) === 'Not used: Fax.', w + 'and the one that isn\'t: ' + await T.txt('#loNone')); await side('Columns'); await shot('.lo-cols', 'marks-columns');

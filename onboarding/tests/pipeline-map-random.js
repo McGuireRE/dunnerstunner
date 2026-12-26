@@ -1,4 +1,4 @@
-// Random sequences for migration 101 (LockedOn), on a LOCAL PostgreSQL stand-in only (never the live project): files brought in, messages, answers,
+// Random sequences for migration 107 (LockedOn), on a LOCAL PostgreSQL stand-in only (never the live project): files brought in, messages, answers,
 // Undo, marks he takes off, and Tim's own leads, edits, noes and archiving, "Same person" (where the newer record is put away, and where it stays) and
 // the doubles page (people, homes and goals) in between, a few at a time and in any order, always the same ones for a seed. After every step:
 //   no do-not-contact mark LockedOn gave is lost: it is on a person, or it waits in To check, or it is held (the same row again is marked). The only ones
@@ -14,7 +14,7 @@
 //   LockedOn overwrites nobody's name, email or number, nothing of its points at a record that has gone, and no run or settled row holds a detail.
 // It fails, and says so, when its database session ends early, and takes its databases away whatever happens.
 // Every person, home, email and number is invented. Makes scratch databases from a stand-in (SR_TEMPLATE, default lc_tpl: tests/leads-cards-build.sh makes
-// it), puts on 099 where it is missing, then 101 (SR_101: another copy of it, to see this fail on older code), and drops them at the end.
+// it), puts on 099, 101 and 103 where they are missing, then 107 (SR_107: another copy of it, to see this fail on older code), and drops them at the end.
 // Run (a minute or two a hundred): TZ=Pacific/Auckland node onboarding/tests/pipeline-map-random.js [how many, 100] [first seed, 1] [steps, 20]
 // Seeds from 3000000 on also have more than one email and number in a row, LockedOn numbers given to somebody else, people brought back from the archive, and
 // his own edits undone. A list of seeds, with commas, in place of the first runs just those.
@@ -27,7 +27,7 @@ const [,, N_ = '100', S0 = '1', STEPS = '20', ALL] = process.argv, SEEDS = S0.in
 const cmd = (v, d) => (process.env[v] || d).split(' '), P = cmd('SR_PSQL', 'sudo -u postgres psql'), CR = cmd('SR_CREATEDB', 'sudo -u postgres createdb'), DR = cmd('SR_DROPDB', 'sudo -u postgres dropdb');
 const sh = (c, more, input) => { const r = spawnSync(c[0], c.slice(1).concat(more), { cwd: '/tmp', input, encoding: 'utf8', maxBuffer: 1 << 28 }); return { c: r.status, o: String(r.stdout || '').trim(), e: String(r.stderr || '').trim() }; };
 const make = () => { const r = sh(CR, ['-T', T, TPL]); if (r.c) throw new Error(r.e); const has = n => sh(P, ['-d', TPL, '-Atqc', `select exists (select 1 from pg_proc where proname = '${n}')`]).o === 't';
-  for (const [f, n] of [['099_leads_cards.sql', 'agent_people_cards'], ['101_pipeline_map.sql']]) { if (n && has(n)) continue; const m = sh(P, ['-d', TPL, '-q', '-v', 'ON_ERROR_STOP=1', '-f', '-'], fs.readFileSync(!n && process.env.SR_101 || path.join(__dirname, '..', 'migrations', f), 'utf8')); if (m.c) throw new Error(f + ' did not apply: ' + m.e.slice(0, 400)); }
+  for (const [f, n] of [['099_leads_cards.sql', 'agent_people_cards'], ['101_contact_chips.sql', 'met_person_join'], ['103_outreach.sql', 'outreach_join_take'], ['107_pipeline_map.sql']]) { if (n && has(n)) continue; const m = sh(P, ['-d', TPL, '-q', '-v', 'ON_ERROR_STOP=1', '-f', '-'], fs.readFileSync(!n && process.env.SR_107 || path.join(__dirname, '..', 'migrations', f), 'utf8')); if (m.c) throw new Error(f + ' did not apply: ' + m.e.slice(0, 400)); }
   // the whole of what matters, as one value; and whether each mark is held
   const h = sh(P, ['-d', TPL, '-q', '-v', 'ON_ERROR_STOP=1', '-f', '-'], `create function public.rb_snap() returns jsonb language sql security definer set search_path = public as $$ select jsonb_build_object(
     'c', (select coalesce(jsonb_object_agg(id, jsonb_build_object('at', created_at, 'n', display_name, 'cl', lockedon_client_id, 'no', marketing_consent = 'opted_out', 'st', status, 'how', consent_source, 'arch', archived_at is not null, 'away', archived_at is not null and archived_by is null)), '{}') from crm_contacts),

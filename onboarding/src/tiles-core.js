@@ -52,7 +52,7 @@
   // does one goal stay? skip: leave one filter out (for the counts on that filter's own chips). ctx: { q, suburbs(l), photo(l), now }
   function leadFits(l, st, ctx, skip) { ctx = ctx || {}; const on = k => k !== skip;
     if (on('show') && !(st.show === 'all' || (st.show === 'closed' ? !isOpen(l) : isOpen(l)))) return false;
-    if (l.dup && st.show !== 'closed') return false;   // 101: its home is here as a property file, at a further stage (pipeline-ui.js, join)
+    if (l.dup && st.show !== 'closed') return false;   // 107: its home is here as a property file, at a further stage (pipeline-ui.js, join)
     if ((st.off || []).length && l.pk && st.off.includes(l.pk)) return false;   // the colour key: a kind he has tapped off. A buyer has none
     if (on('src') && st.src && sourceOf(l) !== st.src) return false;
     if (on('tab') && st.tab !== 'all' && !(st.tab === 'report' ? sourceOf(l) === 'sales_report' || isReport(l) : l.kind === st.tab)) return false;
@@ -76,7 +76,7 @@
 
   // one tile per person (Tim, 8 December 2026), under the person to connect with first; a goal with nobody on it is its own. all: every
   // goal the page has; keep: the ones that stay. A tile shows the first that stays, and counts the person's others in the same state
-  function leadTiles(all, keep, order, scope) { const by = new Map(), out = [], key = l => l.home ? l.id : l.contact_id || 'lead:' + l.id;   // 101: a property file is a tile of its own, never folded into a person's
+  function leadTiles(all, keep, order, scope) { const by = new Map(), out = [], key = l => l.home ? l.id : l.contact_id || 'lead:' + l.id;   // 107: a property file is a tile of its own, never folded into a person's
     keep.forEach(l => { const k = key(l); let c = by.get(k); if (!c) { c = { key: k, cid: (!l.home && l.contact_id) || null, name: l.name, rel: l.relationship, goals: [], more: 0 }; by.set(k, c); out.push(c); } c.goals.push(l); });
     all.forEach(l => { const c = by.get(key(l)); if (c && (!scope || scope(l))) (c.all ||= []).push(l); });   // read once, however many tiles there are
     out.forEach(c => { c.goals.sort((a, b) => (isOpen(a) ? 0 : 1) - (isOpen(b) ? 0 : 1) || order(a, b)); c.main = c.goals[0]; c.all ||= []; c.more = Math.max(0, c.all.length - 1); });
