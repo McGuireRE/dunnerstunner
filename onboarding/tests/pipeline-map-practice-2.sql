@@ -366,8 +366,8 @@ create function public.lockedon_asked(r jsonb) returns text[] language sql stabl
 $$;
 create function public.lockedon_whose(r jsonb) returns jsonb language sql stable set search_path = public as $$
   select case when public.lockedon_text(r, 'name', 200) <> '' then public.lockedon_fit(array[public.lockedon_text(r, 'name', 200)]) else coalesce((select case when bool_or(q.any_) then '[]'::jsonb else jsonb_agg(distinct z) filter (where z is not null) end
-    from (select k.fields ? 'any' any_, k.fields->'nm' nm from public.lockedon_records k where k.kind = 'client' and k.fields->>'dnc' = 'true' and k.state <> 'check' and (k.lockedon_id = any (public.lockedon_asked(r)) or k.fields->'by' ?| public.lockedon_by(r))
-      union all select false, public.lockedon_fit(array[public.lockedon_text(k.fields, 'name', 200)]) from public.lockedon_records k where k.state = 'check' and k.fields->>'dnc' = 'true' and public.lockedon_asked(k.fields) && public.lockedon_asked(r)) q
+    from (select k.fields ? 'any' any_, k.fields->'nm' nm from public.lockedon_records k where k.kind = 'client' and k.fields->>'dnc' = 'true' and k.state <> 'check' and (k.lockedon_id = any ((select public.lockedon_asked(r))::text[]) or k.fields->'by' ?| (select public.lockedon_by(r)))
+      union all select false, public.lockedon_fit(array[public.lockedon_text(k.fields, 'name', 200)]) from public.lockedon_records k where k.state = 'check' and k.fields->>'dnc' = 'true' and public.lockedon_asked(k.fields) && (select public.lockedon_asked(r))) q
       left join lateral jsonb_array_elements(q.nm) z on true), '[]'::jsonb) end
 $$;
 create function public.lockedon_gave(p_fields jsonb, r jsonb) returns jsonb language sql stable set search_path = public as $$
@@ -546,7 +546,7 @@ begin
   if p_client <> '' and public.lockedon_text(p_r, 'name', 200) <> '' then update public.lockedon_records set fields = fields || public.lockedon_gave(fields, p_r) where kind = 'client' and lockedon_id = p_client
     and (public.lockedon_fits(public.lockedon_fit(array[public.lockedon_text(p_r, 'name', 200)]), public.lockedon_fit_of(p_contact)) or public.lockedon_fits(fields->'gave', public.lockedon_fit_of(p_contact)) or (public.lockedon_marked(p_r, 'dnc') and fields ? 'gave')); end if;
   if p_client <> '' and jsonb_array_length(public.lockedon_fit_of(p_contact)) > 0 then update public.lockedon_records set fields = fields || jsonb_build_object('gave', public.lockedon_fit_of(p_contact)) where kind = 'client' and lockedon_id = p_client and not fields ? 'gave';
-  elsif p_client <> '' and not public.lockedon_marked(p_r, 'dnc') and jsonb_array_length(public.lockedon_whose(p_r)) > 0 then update public.lockedon_records set fields = fields || jsonb_build_object('gave', public.lockedon_whose(p_r)) where kind = 'client' and lockedon_id = p_client and not fields ? 'gave'; end if;
+  elsif coalesce(p_client, '') <> '' and not public.lockedon_marked(p_r, 'dnc') and jsonb_array_length(public.lockedon_whose(p_r)) > 0 then update public.lockedon_records set fields = fields || jsonb_build_object('gave', public.lockedon_whose(p_r)) where kind = 'client' and lockedon_id = p_client and not fields ? 'gave'; end if;
   perform public.lockedon_mark_ways(p_contact, p_r);
   new_ := public.lockedon_close(p_contact, null);
   update public.lockedon_records q set fields = q.fields || jsonb_build_object('by', z.a) from (select jsonb_agg(distinct k) a from (select k from public.lockedon_records m cross join lateral jsonb_array_elements_text(m.fields->'by') k where m.kind = 'mark' and m.lockedon_id = p_contact::text union select unnest(public.lockedon_asked(p_r)) union select p_client union select public.lockedon_mark_key(p_r)) y where k <> '' and k not like 'name:%') z

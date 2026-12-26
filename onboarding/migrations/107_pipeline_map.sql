@@ -431,8 +431,8 @@ $$;
 -- one's; with no name in it, whatever name is kept beside that email or phone, held, left out or waiting. As codes, and empty when nothing says whose
 create function public.lockedon_whose(r jsonb) returns jsonb language sql stable set search_path = public as $$
   select case when public.lockedon_text(r, 'name', 200) <> '' then public.lockedon_fit(array[public.lockedon_text(r, 'name', 200)]) else coalesce((select case when bool_or(q.any_) then '[]'::jsonb else jsonb_agg(distinct z) filter (where z is not null) end
-    from (select k.fields ? 'any' any_, k.fields->'nm' nm from public.lockedon_records k where k.kind = 'client' and k.fields->>'dnc' = 'true' and k.state <> 'check' and (k.lockedon_id = any (public.lockedon_asked(r)) or k.fields->'by' ?| public.lockedon_by(r))
-      union all select false, public.lockedon_fit(array[public.lockedon_text(k.fields, 'name', 200)]) from public.lockedon_records k where k.state = 'check' and k.fields->>'dnc' = 'true' and public.lockedon_asked(k.fields) && public.lockedon_asked(r)) q
+    from (select k.fields ? 'any' any_, k.fields->'nm' nm from public.lockedon_records k where k.kind = 'client' and k.fields->>'dnc' = 'true' and k.state <> 'check' and (k.lockedon_id = any ((select public.lockedon_asked(r))::text[]) or k.fields->'by' ?| (select public.lockedon_by(r)))
+      union all select false, public.lockedon_fit(array[public.lockedon_text(k.fields, 'name', 200)]) from public.lockedon_records k where k.state = 'check' and k.fields->>'dnc' = 'true' and public.lockedon_asked(k.fields) && (select public.lockedon_asked(r))) q
       left join lateral jsonb_array_elements(q.nm) z on true), '[]'::jsonb) end
 $$;
 -- whom a LockedOn number's mark was given for, kept on the number: gave, the names LockedOn said it of, as codes ('?' for none). Unlike nm, never the
@@ -667,7 +667,7 @@ begin
   -- (and when no row has said whose it is, theirs: the number's mark is never nobody's)
   if p_client <> '' and jsonb_array_length(public.lockedon_fit_of(p_contact)) > 0 then update public.lockedon_records set fields = fields || jsonb_build_object('gave', public.lockedon_fit_of(p_contact)) where kind = 'client' and lockedon_id = p_client and not fields ? 'gave';
   -- (they have no name here, and the row says nothing of a mark itself: the name kept beside the email or phone that brought it)
-  elsif p_client <> '' and not public.lockedon_marked(p_r, 'dnc') and jsonb_array_length(public.lockedon_whose(p_r)) > 0 then update public.lockedon_records set fields = fields || jsonb_build_object('gave', public.lockedon_whose(p_r)) where kind = 'client' and lockedon_id = p_client and not fields ? 'gave'; end if;
+  elsif coalesce(p_client, '') <> '' and not public.lockedon_marked(p_r, 'dnc') and jsonb_array_length(public.lockedon_whose(p_r)) > 0 then update public.lockedon_records set fields = fields || jsonb_build_object('gave', public.lockedon_whose(p_r)) where kind = 'client' and lockedon_id = p_client and not fields ? 'gave'; end if;
   perform public.lockedon_mark_ways(p_contact, p_r);
   new_ := public.lockedon_close(p_contact, null);
   -- (what said it: taken off, none of those says it again, though somebody else may have them too)
