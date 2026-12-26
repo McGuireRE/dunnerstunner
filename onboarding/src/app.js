@@ -813,7 +813,7 @@
     IS_AGENT = false; setAgentNav();
     // the letter batches kept on this phone go whenever nobody is signed in, however that came about (not when the sign-in is still here and only the signal failed)
     if (PORTAL && !SESSION && !(got.error && offSession())) outForget();
-    if (!SESSION) { JREADY = true; setAgentNav(); if (PORTAL) { viewLogin(); return LK.stop(); } pitchRoute() ? viewPitch() : viewLogin(); return LK.stop(); }   // the journey pages are public: no sign-in, and no data read (the portal has no public pages)
+    if (!SESSION) { overClear(); JREADY = true; setAgentNav(); if (PORTAL) { viewLogin(); return LK.stop(); } pitchRoute() ? viewPitch() : viewLogin(); return LK.stop(); }   // the journey pages are public: no sign-in, and no data read (the portal has no public pages)
     let qlr = null; try { qlr = localStorage.getItem('qlReturn'); localStorage.removeItem('qlReturn'); } catch (_) { }
     if (qlr) { try { const u = new URL(qlr); if (u.origin === location.origin && u.pathname !== location.pathname) return location.replace(qlr); } catch (_) { } }
     if (LK.codeDue(SESSION)) return viewCode();   // 100: his account has a sign-in code and this sign-in hasn't given it. Read from the sign-in itself, so a vendor's path has no call and no wait
@@ -4359,11 +4359,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // a page full screen over the one he is on, closing back to the same place. Back and Escape close it too. o: { id, label, html, mount(host, close, W),
   // shut() } (085 for buyer development; 098 for Your campaign and his read while presenting: one at a time)
+  let OVER_DROP = null;
+  // nobody is signed in now (100): whatever stands over the page goes with it, before the sign-in page is drawn. What waits on this device stays
+  function overClear() {
+    if (OVER_DROP) { OVER_DROP(); BUY.cur = null; }
+    [window.LBX, window.QA].forEach(x => { if (x && x.isOpen) x.close(true); }); closeAbout(); document.body.classList.remove('dv-lock');   // (a document full screen goes with the page it is on)
+  }
   function pageOver(o) {
     if ($('.bd-over')) return; const from = document.activeElement, W = document.createElement('div'); W.id = o.id; W.className = 'bd-over'; W.setAttribute('role', 'dialog'); W.setAttribute('aria-modal', 'true'); W.setAttribute('aria-label', o.label);
     W.innerHTML = o.html; const kids = [...document.body.children].filter(x => !['SCRIPT', 'STYLE'].includes(x.tagName) && !x.inert && x.id !== 'toast'); kids.forEach(x => { x.inert = true; }); document.body.appendChild(W); document.documentElement.classList.add('bd-lock');
     let shut = false; const back = () => { if (!shut) finish(); };
-    const finish = async () => { shut = true; window.removeEventListener('popstate', back); W.remove(); kids.forEach(x => { x.inert = false; }); document.documentElement.classList.remove('bd-lock'); if (from && from.isConnected) from.focus({ preventScroll: true }); if (o.shut) await o.shut(); };
+    const drop = () => { shut = true; OVER_DROP = null; window.removeEventListener('popstate', back); W.remove(); kids.forEach(x => { x.inert = false; }); document.documentElement.classList.remove('bd-lock'); }; OVER_DROP = drop;
+    const finish = async () => { drop(); if (from && from.isConnected) from.focus({ preventScroll: true }); if (o.shut) await o.shut(); };
     try { history.pushState({ portal: CUR, bd: 1 }, '', location.href); } catch (_) { } window.addEventListener('popstate', back);
     let going = false; const close = () => { if (shut || going) return; if (history.state && history.state.bd) { going = true; history.back(); } else finish(); };   // a second tap on Done goes back no further
     W.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented && !DRAGORD.dragging()) { e.preventDefault(); close(); } });
@@ -15201,14 +15208,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (!g.error && g.data && okId(g.data.id)) { AR_ABOUT.forEach(k => { delete x[k]; }); todo.unshift(x); moved(g.data); continue; }
         r = g;
       }
-      if (r.error && netErr(r.error)) { q.patch = Object.assign({}, x, ...todo, q.patch); q.down = true; break; }
+      if (r.error && (netErr(r.error) || await lkRefused(r.error))) { q.patch = Object.assign({}, x, ...todo, q.patch); q.down = true; break; }   // 100: or his code is due
       if (ks.length > 1) { todo = ks.sort((a, b) => (b === 'address') - (a === 'address')).map(k => ({ [k]: x[k] })); continue; }   // the address first: the home's facts are its own
       const k = ks[0], why = String(arErrText(r.error)).replace(/\.\s*$/, ''); if (k in q.patch) continue;   // typed over since: that one is on its way
       q.bad[k] = AR_PICK[k] ? { v: x[k], why: /^That (clip|review) /.test(why) ? why : 'Tap the button below to try again' } : { v: k === 'suburbs' ? q.sub : x[k], why };
     }
     if (last) arTidy(q, last);
     if (note) { q.note = note; const a = document.activeElement; if (a && a.closest('#arSetup')) { AR_DRAW = true; try { a.blur(); } finally { AR_DRAW = false; } } }   // what was in his box was about the last home
-    q.sending = null; if (q.down) { clearTimeout(q.t); q.t = setTimeout(() => arFlush(id), AR_AGAIN); }
+    q.sending = null; if (q.down) { clearTimeout(q.t); const again = () => { if (IS_AGENT) arFlush(id); else q.t = setTimeout(again, AR_AGAIN); }; q.t = setTimeout(again, AR_AGAIN); }   // signed out: kept until he is back in
     if (!AR_SAVED || AR_SAVED.id !== id) return;
     if (last) AR_SAVED = last; if (AR_DONE && last) AR_DONE(sent);
     arMarks(id); arTell(id);

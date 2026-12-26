@@ -12,7 +12,7 @@
   const dyLS = { get(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (_) { return null; } }, put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (_) { return false; } }, del(k) { try { localStorage.removeItem(k); } catch (_) { } } };
   const dyOff = () => OFF.on || navigator.onLine === false;
   const dyLbl = t => String((t && t.label) || '').trim() || { person: 'This person', property: 'This place', lead: 'This lead', offer: 'This offer' }[t && t.kind] || 'Someone';
-  const dyAsk = async (name, args) => { if (OFF.on) return offAns(); try { return await bgRpc(name, args); } catch (e) { return { data: null, error: e }; } };
+  const dyAsk = async (name, args) => { if (OFF.on) return offAns(); let r; try { r = await bgRpc(name, args); } catch (e) { r = { data: null, error: e }; } if (r.error) lkRefused(r.error); return r; };   // 100: refused only because his code is due: it is asked for
   const dySaid = e => { const m = String((e && e.message) || e || ''); return netErr(e) ? 'No signal just now. Try again when you have it.' : m || 'Something went wrong. Try again.'; };
   const dyWordsHTML = t => { const x = DY.excerpt(t, 320); return x.more ? `<span class="dy-w" translate="no">${esc(x.text)}...</span>` : x.text ? `<span class="dy-w" translate="no">${esc(x.text)}</span>` : ''; };
   const dyHeadHTML = (e, tags) => { const h = DY.head(Object.assign({}, e, { tags })); return `<strong>${esc(h.how)}</strong>${h.rest ? `<span translate="no">${esc(h.rest)}</span>` : ''}`; };

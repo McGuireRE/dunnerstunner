@@ -2438,7 +2438,7 @@ only pointing at it, would make taking off, moving and joining one change each. 
   about the one kept; its LockedOn number goes across when the one kept has none; a mark of LockedOn's on either is on the one kept, on every way
   to reach them; and each standing import names the one kept, so Undo takes off there what it had filled on the other. When the newer record is
   still used somewhere else it stays, with its rows, and only the no and the mark go across. An import whose person or home has been joined can't be undone when the import made it. While an import runs, "Same person" says "Busy, try again".
-Tests: tests/pipeline-map-rollback.js/.sql (the live practice run reads its four pieces, one after the other: tests/pipeline-map-practice.sql, -2, -3 and -4, built from it), tests/pipeline-map-race.js,
+Tests: tests/pipeline-map-rollback.js/.sql (the live practice run reads its nine pieces, one after the other: tests/pipeline-map-practice.sql, -2 to -9, built from it), tests/pipeline-map-race.js,
 tests/pipeline-map-random.js (random sequences from fixed seeds, joins, people met, names added later, archives and letter batches included: no mark lost, nobody wrongly marked, nobody left open whose name and email or phone are a marked one's, a marked person all closed), tests/pipeline-map-speed.js.
 
 ## 090_sale_wording.sql (Honest wording for sale texts; applied 25 December 2026 as 20261224235918, from commit 6a06e0f)

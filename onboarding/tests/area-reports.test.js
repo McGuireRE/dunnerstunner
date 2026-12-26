@@ -144,6 +144,12 @@ const seed = () => ({
       const no = await p.evaluate(async () => { const c = window.supabase.createClient('x', 'y'), o = []; for (const f of [() => c.from('area_reports').update({ status: 'off' }).eq('id', 'x'), () => c.from('area_report_copies').insert({ id: 'x' }), () => c.rpc('area_report_public_open', { p_code: 'x' })]) { try { const r = await f(); o.push(r.error ? r.error.message : 'let in'); } catch (e) { o.push(e.message); } } return o; }); expect(no.every(x => /denied/.test(x)), 'writes only through the functions: ' + no);
       await ctx.close();
     }
+    // 100: a save refused only because his sign-in code is due waits, asks for the code, and goes by itself after it
+    { const { ctx, p } = await mk('light'); await p.goto(PB + 'leads/L1'); await p.click('[data-armake]'); await p.waitForSelector('#arSetup'); await p.waitForTimeout(600); const n0 = errs.length;
+      await p.evaluate(ag => localStorage.setItem('mockFactors', JSON.stringify([{ id: 'fac-a', user_id: 'agent-1', friendly_name: 'First device', factor_type: 'totp', status: 'verified', created_at: '2026-01-05T00:00:00Z', code: '111111' }])), AGENT);
+      await p.fill('#arFor', 'Robin Rbwaits'); await p.waitForSelector('#lkCover #lkCode'); expect(await p.locator('#arSetup [aria-invalid="true"]').count() === 0 && (await db(p)).area_reports[0].for_name !== 'Robin Rbwaits', 'the code is due: nothing marked as wrong, nothing sent');
+      await p.fill('#lkCode', '111111'); await p.waitForFunction(() => !document.querySelector('#lkCover')); await saved(p); expect((await db(p)).area_reports[0].for_name === 'Robin Rbwaits' && await p.inputValue('#arFor') === 'Robin Rbwaits', 'then it saves by itself');
+      errs.splice(0, errs.length, ...errs.filter((e, i) => i < n0 || !/console: .*(Agent only|row-level|permission denied)/i.test(e))); await ctx.close(); }
     // ── the review of 25 December, once ──
     { const { ctx, p } = await mk('light'); let d, t; const ar = async i => (await db(p)).area_reports[i || 0], facts = async () => (await db(p)).property_fact_values.map(v => v.property_id + ':' + v.key + '=' + v.value).join(), msg = () => T(p, '#arMsg'), set = (k, v) => p.evaluate(([k, v]) => v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v), [k, v]);
       const slow = async (q, text) => { await p.click(q); await p.fill(q, ''); for (const ch of text) { await p.keyboard.type(ch); await p.waitForTimeout(650); } };
