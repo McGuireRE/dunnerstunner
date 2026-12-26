@@ -16,6 +16,7 @@
   const dySaid = e => { const m = String((e && e.message) || e || ''); return netErr(e) ? 'No signal just now. Try again when you have it.' : m || 'Something went wrong. Try again.'; };
   const dyWordsHTML = t => { const x = DY.excerpt(t, 320); return x.more ? `<span class="dy-w" translate="no">${esc(x.text)}...</span>` : x.text ? `<span class="dy-w" translate="no">${esc(x.text)}</span>` : ''; };
   const dyHeadHTML = (e, tags) => { const h = DY.head(Object.assign({}, e, { tags })); return `<strong>${esc(h.how)}</strong>${h.rest ? `<span translate="no">${esc(h.rest)}</span>` : ''}`; };
+  const dyMetHTML = e => { const c = DY.chips(e); return c.length ? `<span class="dy-met">${c.map(x => `<span class="pill" translate="no">${esc(x)}</span>`).join('')}</span>` : ''; };   // the chips tapped at a meeting
   const dyPlaces = tags => { const p = (tags || []).filter(t => t.kind === 'property'), l = (tags || []).filter(t => t.kind === 'lead'); return (p.length ? p : l).map(dyLbl); };
 
   // ── the queue: an entry kept on this phone and sent
@@ -391,7 +392,7 @@
     DYL.entries.forEach(e => { const k = DY.day(e.happened_at), g = days[days.length - 1]; if (g && g.k === k) g.L.push(e); else days.push({ k, L: [e] }); });
     const ap = $('[data-dyf="to_approve"]'); if (ap) ap.innerHTML = 'To approve' + (DYL.n ? ` <span class="dy-n">${DYL.n}</span>` : '');
     const row = e => { const meta = [e.day_only ? '' : DY.time(e.happened_at)].concat(dyPlaces(e.tags)).filter(Boolean).join(', '), n = (e.files || []).filter(f => !f.removed).length;
-      return `<li data-dy="${esc(e.id)}">${plink('diary/' + e.id, dyHeadHTML(e, e.tags), 'dy-row')}${dyWordsHTML(e.words)}<span class="small" translate="no">${esc(meta)}${n ? `${meta ? ' · ' : ''}${n} photo${n === 1 ? '' : 's'}` : ''}</span>${e.to_approve ? '<span class="pill lead-pill">Account to approve</span>' : ''}${e.pre_diary ? '<span class="pill">From before the diary</span>' : ''}</li>`; };
+      return `<li data-dy="${esc(e.id)}">${plink('diary/' + e.id, dyHeadHTML(e, e.tags), 'dy-row')}${e.met && e.words === DY.kind(e) ? '' : dyWordsHTML(e.words)}${dyMetHTML(e)}<span class="small" translate="no">${esc(meta)}${n ? `${meta ? ' · ' : ''}${n} photo${n === 1 ? '' : 's'}` : ''}</span>${e.to_approve ? '<span class="pill lead-pill">Account to approve</span>' : ''}${e.pre_diary ? '<span class="pill">From before the diary</span>' : ''}</li>`; };
     box.innerHTML = days.length ? days.map(g => `<h2 class="dy-day">${esc(DY.dayHead(g.k, today))}</h2><section class="card tight" aria-label="${esc(DY.dayHead(g.k, today))}"><ul class="dy-rows">${g.L.map(row).join('')}</ul></section>`).join('')
       : `<div class="card note tight"><p class="small" style="margin:0">${DYL.q ? 'Nothing matches those words.' : DYL.filter === 'to_approve' ? 'No accounts to approve.' : DYL.filter ? 'Nothing here yet.' : 'Nothing in the diary yet. Tap "+ New entry" to write the first.'}</p></div>`;
     $('#dyMore').innerHTML = DYL.more ? '<div class="toolbar dy-older"><button class="btn ghost" type="button" id="dyOlder">Show older entries</button></div>' : '';
@@ -424,7 +425,7 @@
       <section class="card tight dy-card"><p class="dy-h"><strong>${esc(h.how)}</strong>${h.rest ? h.rest.split('\u0001').map(esc).join(who) : ''}</p>
         ${rest.length ? `<p class="small dy-places">${rest.map(dyTagHTML).join(' · ')}</p>` : ''}
         ${e.corrects ? `<p class="small">This corrects an earlier entry. ${plink('diary/' + e.corrects, 'Open the first entry')}</p>` : ''}
-        ${dySaidHTML(dyWhose(e), e.words)}
+        ${dySaidHTML(dyWhose(e), e.words)}${e.met && e.words === DY.kind(e) ? '' : dyWordsHTML(e.words)}${dyMetHTML(e)}
         <dl class="dy-facts"><dt>Happened</dt><dd>${esc(DY.happened(e))}</dd><dt>Recorded</dt><dd>${esc(DY.when(e.recorded_at))}</dd>${phone ? `<dt>Saved on your phone</dt><dd>${esc(phone)}</dd>` : ''}${e.step ? `<dt>Next step</dt><dd><span translate="no">${esc(e.step.title)}</span>, ${esc(DY.dayText(e.step.due_on))}${e.step.done_at ? ' <span class="pill okp">Done</span>' : e.step.changed ? ' <span class="small">(the reminder has changed since)</span>' : ''}</dd>` : ''}</dl>${e.clock_off ? `<p class="small" id="dyClock">${esc(DY.clockOff(e.clock_off))}</p>` : ''}
         ${late ? `<span class="pill lead-pill">${esc(late)}</span>` : ''}${e.pre_diary ? '<span class="pill">From before the diary</span>' : ''}
         ${(e.files || []).length ? '<ul class="dy-shots" id="dyFiles"></ul>' : ''}</section>
@@ -573,8 +574,8 @@
   function dyListHTML(o) {
     const D = o.res || { entries: [] }, me = o.key.slice(o.key.indexOf(':') + 1);
     const line = e => { const T = (e.tags || []).filter(t => t.id !== me && !(o.known || []).includes(t.id)),   // known: what the page is about already says
-       h = o.all ? dyHeadHTML(e, T) : `<strong>${esc(e.corrects ? 'Correction' : DY.how(e.channel))}</strong>`, others = o.all ? [] : T.filter(t => t.kind === 'person').map(dyLbl), pl = dyPlaces(T);
-      return `<li data-dy="${esc(e.id)}">${plink('diary/' + e.id, h, 'dy-row')}<span class="small">, ${esc(o.known ? DY.dayText(DY.day(e.happened_at)) : DY.happened(e))}${others.length ? `, with <span translate="no">${esc(joinNames(others))}</span>` : ''}</span>${dyWordsHTML(e.words)}${pl.length ? `<span class="small" translate="no">${esc(pl.join(', '))}</span>` : ''}${e.to_approve ? '<span class="pill lead-pill">Account to approve</span>' : e.approved_at ? e.approved_stale ? '<span class="pill lead-pill">Account approved, added to since</span>' : '<span class="pill okp">Account approved</span>' : ''}${e.pre_diary ? '<span class="pill">From before the diary</span>' : ''}</li>`; };
+       h = o.all ? dyHeadHTML(e, T) : `<strong>${esc(e.corrects ? 'Correction' : DY.kind(e))}</strong>`, others = o.all ? [] : T.filter(t => t.kind === 'person').map(dyLbl), pl = dyPlaces(T);
+      return `<li data-dy="${esc(e.id)}">${plink('diary/' + e.id, h, 'dy-row')}<span class="small">, ${esc(o.known ? DY.dayText(DY.day(e.happened_at)) : DY.happened(e))}${others.length ? `, with <span translate="no">${esc(joinNames(others))}</span>` : ''}</span>${dyMetHTML(e)}${pl.length ? `<span class="small" translate="no">${esc(pl.join(', '))}</span>` : ''}${e.to_approve ? '<span class="pill lead-pill">Account to approve</span>' : e.approved_at ? e.approved_stale ? '<span class="pill lead-pill">Account approved, added to since</span>' : '<span class="pill okp">Account approved</span>' : ''}${e.pre_diary ? '<span class="pill">From before the diary</span>' : ''}</li>`; };
     const fail = !D.err ? '' : `<p class="small" data-dyfail>${netErr(D.err) ? 'The diary needs signal to show.' : 'The diary didn\'t load.'} <button class="btn link" type="button" data-dyreload>Try again</button></p>`;
     if (!o.res) return '<p class="small" role="status">Loading...</p>'; if (fail && !D.entries.length && !(o.visits || []).length) return fail;
     return fail + leadTouchesHTML(D.entries.map(e => ({ at: e.happened_at, h: line(e) })), o.visits || [], o.vo) + (D.more ? `<p class="small"><button class="btn link" type="button" data-dyolder>Older entries are in the Diary</button></p>` : '');

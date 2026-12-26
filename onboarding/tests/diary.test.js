@@ -15,7 +15,7 @@ const WORDS = 'Rang Jo about 12 Example Street.\n\nShe <i>said</i> "maybe" in au
   // ── 1. the list, and a new entry from start to finish ──
   await part('1', async () => {
     const k = await K.kit(b, errs), { p, wait, text, go } = k; await k.signIn(); await go('diary');
-    out.menu = await p.$$eval('#pNav a', l => l.map(a => a.textContent.trim())); expect(JSON.stringify(out.menu) === JSON.stringify(['Home', 'Diary', 'Properties', 'People', 'Leads', 'Appraisals']), '1: the menu: ' + out.menu);
+    out.menu = await p.$$eval('#pNav a', l => l.map(a => a.textContent.trim())); expect(JSON.stringify(out.menu) === JSON.stringify(['Home', 'Diary', 'Properties', 'People', 'Prospecting', 'Appraisals']), '1: the menu: ' + out.menu);
     expect(await p.$eval('#pNav a[aria-current="page"]', a => a.textContent.trim()) === 'Diary', '1: Diary is lit in the menu');
     expect(await p.$$eval('#pNav a', l => l.every(a => { const r = a.getBoundingClientRect(); return r.left >= 0 && r.right <= 390 && r.height >= 44 && a.scrollWidth <= a.clientWidth + 1; })), '1: all six fit at 390 px, big enough for a thumb');
     out.old = await text('#dyList li'); expect(/^Letter to Jo Sample Golden letter sent .*From before the diary$/.test(out.old), '1: a touch from before, marked: ' + out.old);
@@ -120,6 +120,21 @@ const WORDS = 'Rang Jo about 12 Example Street.\n\nShe <i>said</i> "maybe" in au
       const bad = await p.evaluate(() => [...document.querySelectorAll('main input, main textarea, main button, main a, main select')].filter(e => { const r = e.getBoundingClientRect(); if (!r.width || !r.height || e.closest('[hidden]')) return false; const nm = (e.labels && e.labels.length ? e.labels[0].textContent : '') || e.getAttribute('aria-label') || (/INPUT|TEXTAREA|SELECT/.test(e.tagName) ? '' : e.textContent); return !nm.trim(); }).map(e => e.outerHTML.slice(0, 120))); expect(!bad.length, `7: ${a}: every control has a name: ` + bad.join(' '));
       const small = await p.evaluate(() => [...document.querySelectorAll('.dy-pad .chip, .dy-pad .btn:not(.link), .dy-tick, .dy-top .btn')].filter(e => { const r = e.getBoundingClientRect(); return r.height && r.height < 40; }).map(e => e.textContent.trim() + ' ' + Math.round(e.getBoundingClientRect().height))); expect(!small.length, `7: ${a}: too small for a thumb: ` + small.join(', '));
       expect(!/[\u2013\u2014]/.test(await text('main')), `7: ${a}: no long dashes`); }
+    await k.ctx.close();
+  });
+
+  // ── 8. someone met at an event, saved with chips (101): one entry, its chips shown, its words the ones he typed ──
+  await part('8', async () => {
+    const k = await K.kit(b, errs), { p, wait, text, go } = k; await k.signIn(); await go('diary'); const met = (who, x) => k.rpc('agent_met_save', { p: Object.assign({ client_key: 'met_' + who.replace(/\W/g, ''), who, sit: ['Happy to get updates'], phone: '021 555 0101', at: new Date().toISOString() }, x) });
+    let r = await met('Neighbour', { how: 'Event', run: { kind: 'event', name: 'Example Expo' }, name: 'Bea Sample', address: '16 Example Street, Testville', note: 'Asked about <b>spring</b>' }); expect(r.data && !r.err, '8: the meeting saves: ' + r.err); const id = r.data.id, bea = r.data.contact_id;
+    r = await met('Just met', { how: 'At the gym', name: 'Cy Sample', phone: '021 555 0102', sit: [] }); expect(r.data && !r.err, '8: and one met another way: ' + r.err); const cy = r.data.id;
+    await go('diary'); const li = await text(`li[data-dy="${id}"]`); out.met = li; expect(/^Event, Bea Sample Example Expo · Asked about <b>spring<\/b> Neighbour Happy to get updates .*16 Example Street, Testville$/.test(li), '8: how, who, his words and the chips: ' + li);
+    expect(/^At the gym, Cy Sample Just met/.test(await text(`li[data-dy="${cy}"]`)), '8: his own chip names it, never "Other": ' + await text(`li[data-dy="${cy}"]`)); expect(!(await k.side()), '8: no sideways scroll'); await k.shot('met_list');
+    await p.fill('#dyQ', 'neighbour'); await wait(900); expect((await p.$$('#dyList li')).length === 1 && !!(await p.$(`li[data-dy="${id}"]`)), '8: found by a chip'); await p.fill('#dyQ', ''); await wait(900); await p.click('[data-dyf="in_person"]'); await wait(900); expect(!!(await p.$(`li[data-dy="${id}"]`)), '8: an event is in person');
+    await go('diary/' + id); expect(/^Event, Bea Sample/.test(await text('#dyEntry .dy-h')) && (await p.$$('#dyEntry .dy-card .dy-met .pill')).length === 2, '8: and on its own page'); await k.shot('met_entry');
+    const row = async () => (await k.db()).crm_communication_links.filter(x => x.communication_id === id), was = await row(); await p.click('text=Fix the tags'); await wait(); await p.fill('#dyFind', '14 example'); await wait(300); await p.click('[data-dyfind]'); await p.click('#dyTagSave'); await wait(1000);
+    const now = await row(); expect(was.length === 1 && now.length === 2 && now.some(x => x.id === was[0].id && x.contact_id === bea && x.property_id === was[0].property_id), '8: adding a place leaves who and where on their one row: ' + JSON.stringify(now));
+    await go('people/' + bea, 1800); expect((await p.$$(`#ppPage [data-dy="${id}"]`)).length === 1 && ((await text('#ppPage')).match(/Asked about/g) || []).length === 1, '8: their page says it once'); await k.shot('met_person');
     await k.ctx.close();
   });
 

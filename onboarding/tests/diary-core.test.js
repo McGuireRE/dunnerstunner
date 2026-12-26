@@ -30,6 +30,9 @@ const H = (ch, o) => { const h = D.head(Object.assign({ channel: ch, tags: e1.ta
 eq([H('call'), H('meeting'), H('letter'), H('sms'), H('note'), H('door_knock'), H('call', { direction: 'in' }), H('open_home', { tags: [] }), H('nonsense', { tags: [] })],
   ['Call with Jo Sample', 'In person, Jo Sample', 'Letter to Jo Sample', 'Text with Jo Sample', 'Note to self about Jo Sample', 'Door knock, Jo Sample', 'Call from Jo Sample', 'Open home', 'Other'], 'headings');
 eq(H('note', { corrects: 'x', tags: [] }), 'Correction', 'a correction');
+// a meeting saved with chips (101)
+eq([DY.kind({ channel: 'event', met: { how: 'Event' } }), DY.kind({ channel: 'other', met: { how: 'At the gym' } }), DY.kind({ channel: 'other' }), DY.kind({ channel: 'call', met: { how: 'Phone call' } })], ['Event', 'At the gym', 'Other', 'Call'], 'what a meeting is called');
+eq([DY.chips({ met: { how: 'Event', who: 'Buyer', sit: ['Buyer', ' Two dogs ', ''] } }), DY.chips({ met: { how: 'Event' } }), DY.chips({}), DY.chips(null)], [['Buyer', 'Two dogs'], [], [], []], 'its chips, each once');
 const many = n => ({ channel: 'call', tags: Array.from({ length: n }, (_, i) => ({ kind: 'person', id: 'p' + i, label: 'P' + i })) });
 eq([D.head(many(2)).rest, D.head(many(3)).rest, D.head(many(5)).rest], [' with P0 and P1', ' with P0, P1 and P2', ' with P0, P1 and 3 others'], 'several people');
 // his words

@@ -150,7 +150,8 @@ const out = {}; const errs = [];
     const ff = Object.fromEntries(o.folds.map(f => [f[0], f]));
     expect(ff.off[2] === 'Form off · no offers' && ff.own[2] === 'Onie' && ff.insp[2] === 'Started, not finished' && ff.cr[2] === 'Not looked up' && ff.files[2] === 'None yet' && ff.stage[1] === 'Stage' && ff.stage[2] === 'On the market' && ff.hist[2] === 'Agreement countersigned' && ff.forms[2] === '0 of 1 signed' && ff.rm[2] === 'Kept', scheme + ' property file: each folded line carries its key fact: ' + JSON.stringify(o.folds));
     expect(ff.prop[4] && ff.cr[4] && ff.files[4], scheme + ' property file: explanations sit on the folded lines: ' + JSON.stringify(o.folds));
-    expect(o.pf.h <= 844 * 1.8 && o.pf.rowH <= 60, scheme + ' property file: under two phone screens (it was 6.6), one line per folded tile: ' + JSON.stringify([o.pf.h, o.pf.rowH]));
+    // 1.9 since the Diary: its folded line is one more on the page (58 px)
+    expect(o.pf.h <= 844 * 1.9 && o.pf.rowH <= 60, scheme + ' property file: under two phone screens (it was 6.6), one line per folded tile: ' + JSON.stringify([o.pf.h, o.pf.rowH]));
     // a question mark on a folded line opens its balloon, not the tile
     await p.tap('#pf-files > summary .qm'); await wait(p, 200); o.pfTip = await tip(p);
     expect(o.pfTip && /25 MB each/.test(o.pfTip.text) && /Only you see these until you share one/.test(o.pfTip.text) && !(await p.$eval('#pf-files', f => f.open)), scheme + ' the photos balloon keeps the privacy line and leaves the tile shut: ' + JSON.stringify(o.pfTip));

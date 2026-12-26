@@ -1078,7 +1078,7 @@ export function readPrioritiesResult(out: any, qs: PriQ[], sources: PriSrc[]) {
 export const DIARY_QUESTIONS_PURPOSE = "diary questions", DIARY_ACCOUNT_PURPOSE = "diary account";
 export const DIARY_MAX_QUESTIONS = 6;
 export type DiaryInputs = { channel: string; happened: string; recorded: string; days_late: number; version: number; words: string; basis: string; answers: { question: string; answer: string }[]; corrections: string[] };
-const DIARY_HOW: Record<string, string> = { call: "a phone call", meeting: "in person", sms: "a text message", email: "an email", open_home: "an open home", door_knock: "a door knock", letter: "a letter", note: "a note to self",
+const DIARY_HOW: Record<string, string> = { call: "a phone call", meeting: "in person", sms: "a text message", email: "an email", open_home: "an open home", door_knock: "a door knock", letter: "a letter", event: "at an event", note: "a note to self",
   direct_message: "a direct message", sighting: "something seen", other: "another way" };
 // what a full note would cover, by the kind of talk (the plan's Diary section)
 export const DIARY_HEADINGS: Record<string, Record<string, string>> = {

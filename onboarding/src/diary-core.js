@@ -1,6 +1,7 @@
 // The Diary (109, onboarding/DIARY-PLAN.md): the rules its screens share. Plain logic, no page and no database, so the Diary, the person,
 // property and lead pages, Home and the tests all read the same ones. Every day and time is New Zealand's, wherever the phone is.
 //
+//   DY.kind(e) / DY.chips(e)   what an entry is called, and the chips tapped at a meeting
 //   DY.CH / DY.HOW            how it happened, in plain words; HOW is the row of choices on the add screen
 //   DY.how(ch)                "In person" for meeting, and so on
 //   DY.head(entry, names)     the heading in two parts: { how: 'Call', rest: ' with Jo Sample' }
@@ -16,18 +17,21 @@
 (function (root) {
   'use strict';
   const TZ = 'Pacific/Auckland';
-  const CH = { call: 'Call', meeting: 'In person', sms: 'Text', email: 'Email', open_home: 'Open home', door_knock: 'Door knock', letter: 'Letter', note: 'Note to self',
+  const CH = { call: 'Call', meeting: 'In person', sms: 'Text', email: 'Email', open_home: 'Open home', door_knock: 'Door knock', letter: 'Letter', event: 'Event', note: 'Note to self',
     direct_message: 'Message', sighting: 'Sighting', other: 'Other' };
   const HOW = ['call', 'meeting', 'sms', 'email', 'open_home', 'door_knock', 'letter', 'note'];
   const how = ch => Object.prototype.hasOwnProperty.call(CH, ch) ? CH[ch] : 'Other';
   const MAX = 20000, LONG = 40;
 
+  // a meeting saved with chips (101): how you met is its name when no other kind fits it, and the rest of the chips sit under its words
+  const kind = e => { e = e || {}; const m = e.met || {}; return e.channel === 'other' && String(m.how || '').trim() || how(e.channel); };
+  const chips = e => { const m = (e || {}).met; if (!m) return []; const out = []; [m.who].concat(Array.isArray(m.sit) ? m.sit : []).map(x => String(x || '').trim()).forEach(x => { if (x && !out.includes(x)) out.push(x); }); return out; };
   const list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
   // the people an entry is about, by name; more than two: the first two and how many others
   const names = tags => { const n = (tags || []).filter(t => t.kind === 'person').map(t => String(t.label || '').trim()).filter(Boolean);
     return n.length > 3 ? list(n.slice(0, 2).concat([(n.length - 2) + ' others'])) : list(n); };
   function head(e, who) {
-    e = e || {}; const w = who === undefined ? names(e.tags) : who, t = how(e.channel);
+    e = e || {}; const w = who === undefined ? names(e.tags) : who, t = kind(e);
     if (e.corrects) return { how: 'Correction', rest: w ? ', ' + w : '' };
     if (!w) return { how: t, rest: '' };
     if (e.channel === 'note') return { how: t, rest: ' about ' + w };
@@ -138,6 +142,6 @@
       .filter(Boolean).slice(0, max || 12);
   }
 
-  root.DY = { TZ, CH, HOW, MAX, LONG, how, names, head, day, clock, time, add, okDay: okD, dayText, dayHead, when, happened, late, phoneSaved, clockOff, at, clean, len, count, isLong, excerpt, tokens, suggest, find, keyOf };
+  root.DY = { TZ, CH, HOW, MAX, LONG, how, kind, chips, names, head, day, clock, time, add, okDay: okD, dayText, dayHead, when, happened, late, phoneSaved, clockOff, at, clean, len, count, isLong, excerpt, tokens, suggest, find, keyOf };
 })(typeof window !== 'undefined' ? window : globalThis);
 if (typeof module !== 'undefined' && module.exports) module.exports = (typeof window !== 'undefined' ? window : globalThis).DY;
