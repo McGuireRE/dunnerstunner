@@ -4,10 +4,16 @@
 //   open:    the teaser for anyone: city figures, the suburbs and their sale counts, the areas that open as one, the header (a short-lived
 //            signed link to Tim's chosen clip and its still), the review, Tim's public contact and a form stamp. No address, price or
 //            photo of any sale.
+//            (110, onboarding/REPORT-WAYS-IN-PLAN.md) from: the link's own tag. A reader of Tim's emails (the database has the one list of
+//            tags) gets the report's rows with it (reader: true), and no sign-up: nothing about them is kept. Their photos come the same way.
 //   signup:  the form. The database checks the bot guard (the hidden field, the form stamp), the limits and every field, and keeps the
 //            sign-up; this function then emails the person their own link (sendMail: logged in email_log) and records the send. A robot,
 //            or an address already sent three links today, is told it went and nothing is sent. The form's market update tick is passed
 //            as "wants" only: a tick typed into this anonymous form is never consent.
+//            (110) the report opens at once: the answer carries this phone's own code (token), never the emailed link's, and whether the
+//            email went (mailed). The email typed is not confirmed until its link is opened. The answer is the same, at the same fixed time,
+//            for a known email and a new one; a robot gets a code that opens nothing. Only a page that says it knows how (now: true) is given
+//            the code: one saved from before says "Check your email", as it did.
 //   text_signup: (078, onboarding/TEXT-SIGNUP-PLAN.md) the sale texts' own sign-up, from its page or the panel on the public report: name,
 //            mobile and suburbs, no email. The same bot guard, limits and spam answer as signup. One text goes (its link checks the number
 //            and opens "Your texts are on"). The page is told the same whatever the number: new, waiting, on or stopped, and always SIGNUP_MS
@@ -17,7 +23,8 @@
 //            Texts off, held or not set up: "off", nothing kept.
 //   text_email: (078) "Email me the report", from the pages a text opens: one email, with the person's own token. The database keeps it as
 //            asked for only; it becomes theirs when the link in that email is opened. The answer is the same whether or not the email is
-//            known, at the same fixed time, with the email sent (and a failure recorded) in the background, and never carries the emailed link. open: their report is open already, nothing sent.
+//            known, at the same fixed time, with the email sent (and a failure recorded) in the background, and never carries the emailed link. (110) The
+//            report opens at once (open and now: true), with mailed as signup's; also "Send it again" and "Use a different email". open alone: their report is open already, nothing sent.
 //   report:  the whole report, with the person's own link (the token). (078) Someone with no proven email (limited: true) gets who they
 //            are, their texts and the public counts, and no row of it: the database decides that, for every action here. The first open makes the person and the lead, or joins them
 //            to someone on record by the proven email only.
@@ -141,6 +148,7 @@ export type Deps = {
   // (078) when the answer to a text sign-up, or to an email asked for from the texts' pages, goes (SIGNUP_MS after it was asked), so one
   // that sent a text and one that didn't look alike. Tests: 0.
   signupMs?: number;
+  linkWaitMs?: number;   // (110) how long the answer waits to hear whether the email went (LINK_WAIT_MS). Tests: smaller
   // (078) work carried on after the answer (EdgeRuntime.waitUntil, as offer-sign has it). Missing: the answer waits for the work, so its
   // result is always recorded.
   background?: (work: Promise<unknown>) => void;
@@ -150,6 +158,8 @@ export type Deps = {
 // report_public_signup count them
 export const NAME_SHORT = "Please write your first and last name in full";
 export const nameFull = (n: unknown) => (String(n ?? "").match(/\p{L}/gu) || []).length >= 2;
+// (110) what a robot is given in place of a phone's code: the same shape, and it opens nothing
+export const fakeToken = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 // (071) a code from a text: 12 URL-safe characters (report_text_code)
 export const CODE_RE = /^[A-Za-z0-9_-]{12}$/;
 // (071) two secrets compared in constant time (the cron jobs' header)
@@ -209,7 +219,7 @@ export function callEmail(p: any): { subject: string; html: string } {
   const checked = p.mobile_checked === true ? " (checked by text)" : p.mobile_checked === false ? " (not checked yet)" : "";   // 071
   const rows: [string, string][] = [
     ["Mobile", p.mobile ? `<a href="tel:${esc(String(p.mobile).replace(/[^0-9+]/g, ""))}">${esc(p.mobile)}</a>${checked}` : ""],
-    ["Email", p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : ""],
+    ["Email", p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : p.email_typed ? `${esc(p.email_typed)} (typed, not confirmed)` : ""],   // 110: never a link to write to until it is theirs
     ["Came in", esc(cameIn(p))],   // 078
     ["Says", esc(MAINLY[p.mainly] || "")],
     ["Address", esc(p.address || "")],
@@ -220,8 +230,8 @@ export function callEmail(p: any): { subject: string; html: string } {
     subject: `${p.appraisal === true ? "Sale texts" : "Sales report"}: ${String(p.name || "Someone")} asked you to call`,
     html: box(`<p>${esc(p.name || "Someone")} asked you to call them ${p.appraisal === true ? "about a free appraisal, from your home sale texts." : "from the Dunedin Sales Report."}</p>
 <table style="border-collapse:collapse;width:100%">${rows.map(([k, v]) => `<tr><td style="padding:6px 10px 6px 0;border-bottom:1px solid #E4E0DA;color:#6E6A65;vertical-align:top;white-space:nowrap">${k}</td><td style="padding:6px 0;border-bottom:1px solid #E4E0DA">${v}</td></tr>`).join("")}</table>
-<p>${p.step === true ? "They are on Needs you, with the call as their next step." : "No step was made, because you have closed this lead or made it a file."} Open Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>
-<p style="color:#6E6A65;font-size:13.5px">${p.connected === true ? "You have already connected with them." : "They are a lead until you tap \"I've connected\"."} Nothing has gone to LockedOn or ActivePipe from the report.</p>`),
+<p>${p.repeat === true ? "Someone on another phone typed an email that one of your leads already has, so nothing on that lead was changed: what they gave is in the lead's notes, marked not confirmed." : p.step === true ? "They are on Needs you, with the call as their next step." : "No step was made, because you have closed this lead or made it a file."} Open Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>
+<p style="color:#6E6A65;font-size:13.5px">${p.repeat === true ? "Check who they are when you call." : p.connected === true ? "You have already connected with them." : "They are a lead until you tap \"I've connected\"."} Nothing has gone to LockedOn or ActivePipe from the report.</p>`),
   };
 }
 
@@ -328,6 +338,7 @@ export const TEXT_FAILED = "We couldn't send the text just now. Please try again
 export const RUN_LATER = "Not sent: the day's run ran out of time, so the next run sends it";
 export const REPLY_PAGES = 10;   // (second review) at most 10 pages of 100 replies a run
 export const SIGNUP_MS = 1500;   // 078
+export const LINK_WAIT_MS = 4000;   // 110
 export const REPLIES_BUDGET_MS = 50000;   // (fourth review) the replies read stops before 50 seconds (the cron waits 60)
 const SORRY = "Something went wrong. Please try again in a minute.";
 // a refusal from the database is a plain message for the person; anything else stays hidden
@@ -401,6 +412,37 @@ export function makeHandler(d: Deps) {
     const p = work().catch(() => {});
     if (d.background) { try { d.background(p); return; } catch (_) { /* wait for it here */ } }
     await p;
+  };
+  // (110) the emailed link, and what became of it written down. True when it went, or is still on its way after linkWaitMs (then the work is
+  // carried on after the answer, and a failure shows on their report the next time it is opened)
+  const sendLink = async (req: Request, data: any): Promise<boolean> => {
+    const work = (async () => {
+      const m = linkEmail(String(data.first_name || ""), linkFor(req, String(data.token)), data.contact);
+      let mailError: string | null = null;
+      try { await d.mail("sales_report_link", { to: String(data.email), subject: m.subject, html: m.html }); } catch (e: any) { mailError = String(e?.message || e).slice(0, 300) || "failed"; }
+      await rpc("report_public_mailed", { p_id: data.id, p_kind: "link", p_error: mailError });   // the sign-up is kept either way
+      return !mailError;
+    })().catch(() => false);
+    if (d.background) {
+      try {
+        d.background(work);
+        let timer: any;
+        const went = await Promise.race([work, new Promise<boolean>((r) => { timer = setTimeout(() => r(true), d.linkWaitMs ?? LINK_WAIT_MS); })]);
+        clearTimeout(timer);
+        return went;
+      } catch (_) { /* wait for it here */ }
+    }
+    return await work;
+  };
+  // the stored photos' short-lived links
+  const photosOut = async (found: any) => {
+    const photos = found && typeof found === "object" ? found : {};
+    const paths = ([] as string[]).concat(...Object.values(photos).map((v: any) => Array.isArray(v) ? v.filter((p: unknown) => typeof p === "string" && /^sales\//.test(p as string)) : []));
+    let urls: Record<string, string> = {};
+    if (paths.length) { try { urls = await d.sign("sales-library", paths, PHOTO_SECONDS); } catch (_) { urls = {}; } }
+    const out: Record<string, string[]> = {};
+    for (const id of Object.keys(photos)) out[id] = (Array.isArray(photos[id]) ? photos[id] : []).map((p: string) => urls[p]).filter(Boolean);
+    return out;
   };
   // (078) after a text has gone: is this the 160th or the 200th of the day? The database says so once a day each
   const tellTexts = async () => {
@@ -539,7 +581,10 @@ export function makeHandler(d: Deps) {
     if (!["open", "signup", "report", "photos", "more", "texts", "text_open", "text_signup", "text_email", "texts_run", "texts_replies"].includes(action)) return json({ error: "Bad request" }, 400);
 
     if (action === "open") {
-      const { data, error } = await rpc("report_public_open", { p_net: net });
+      // 110: with the link's tag, the database may answer with the whole report. A database from before 110 has only the public page
+      const from = str(body.from, 40);
+      let { data, error } = from ? await rpc("report_public_open_from", { p_net: net, p_tag: from }) : { data: null, error: null };
+      if (error || !data) ({ data, error } = await rpc("report_public_open", { p_net: net }));
       if (error || !data) return json({ ok: false, reason: "error" });
       if (data.ok !== true) return json({ ok: false, reason: data.reason === "busy_network" ? "busy_network" : "error" });
       return json(Object.assign({}, data, { look: await lookOut(data.look) }, data.texts ? { texts: Object.assign(textsOut(data.texts), { signup: true }) } : {}));   // 078: whether texts are on (texting set up here too), the words to ask with, and that this door has text_signup (an older one passes the database's texts on without it)
@@ -547,7 +592,7 @@ export function makeHandler(d: Deps) {
 
     if (action === "signup") {
       // the hidden field filled (often a form-filling robot): told it went; the database records the attempt and keeps nothing
-      const spam = typeof body.website === "string" && body.website.trim() !== "";
+      const t0 = Date.now(), spam = typeof body.website === "string" && body.website.trim() !== "";
       // the email's one strict shape, before the database is asked (a comma, semicolon, space, bracket, quote, colon or backslash never passes)
       if (!spam && !emailOk(str(body.email, 300))) return json({ ok: false, error: "Please check your email address" }, 400);
       // (071) each name at least 2 letters; the mobile is no longer asked for (an old cached page may still send one: same checks)
@@ -564,13 +609,17 @@ export function makeHandler(d: Deps) {
         await tellCap(data);
         return json({ ok: false, reason: REASONS.includes(data?.reason) ? data.reason : "busy_site" });
       }
+      const now = body.now === true, phone = typeof data.phone === "string" && TOKEN_RE.test(data.phone) ? data.phone : "";
+      // 110: this page opens the report at once. The answer is one shape at one time, whether the email is known, new, or a robot's
+      if (now && (phone || data.reason === "spam")) {
+        const mailed = data.send === true ? await sendLink(req, data) : true;   // not sent: a robot, or three to this address today already
+        await onTheDot(t0);
+        return json({ ok: true, token: phone || fakeToken(), mailed });
+      }
+      // a page saved from before 110, or a database from before it: the link is only in the email
       if (data.send !== true) return json({ ok: true });   // spam, or three links today already: nothing more is said
-      const m = linkEmail(String(data.first_name || ""), linkFor(req, String(data.token)), data.contact);
-      let mailError: string | null = null;
-      try { await d.mail("sales_report_link", { to: String(data.email), subject: m.subject, html: m.html }); } catch (e: any) { mailError = String(e?.message || e).slice(0, 300) || "failed"; }
-      await rpc("report_public_mailed", { p_id: data.id, p_kind: "link", p_error: mailError });   // the sign-up is kept either way
-      if (mailError) return json({ ok: false, error: "We couldn't send the email just now. Please try again in a few minutes." });
-      return json({ ok: true });   // never the token: only the email has it
+      if (!await sendLink(req, data)) return json({ ok: false, error: "We couldn't send the email just now. Please try again in a few minutes." });
+      return json({ ok: true });   // never the emailed code: only the email has it
     }
 
     // (078) the sale texts' own sign-up
@@ -631,6 +680,15 @@ export function makeHandler(d: Deps) {
     }
 
     const token = typeof body.token === "string" ? body.token : "";
+    // (110) photos for a reader of Tim's emails, who has no link of their own: by the tag, as the open answered them
+    if (action === "photos" && !token && str(body.from, 40)) {
+      const ids = Array.isArray(body.ids) ? body.ids.filter((x: unknown) => typeof x === "string" && ID_RE.test(x)) : [];
+      if (ids.length > 24) return json({ ok: false, reason: "too_many" });
+      const { data, error } = await rpc("report_public_photos_from", { p_net: net, p_tag: str(body.from, 40), p_ids: ids });
+      if (error || !data) return json({ ok: false, reason: "error" });
+      if (data.ok !== true) return json({ ok: false, reason: REASONS.includes(data.reason) ? data.reason : "closed" });
+      return json({ ok: true, photos: await photosOut(data.photos) });
+    }
     if (!TOKEN_RE.test(token)) return json({ ok: false, reason: "closed" });
 
     // (078) "Email me the report", from the pages a text opens
@@ -642,14 +700,12 @@ export function makeHandler(d: Deps) {
       if (!data) return json({ ok: false, reason: "error" });
       if (data.ok !== true) return json({ ok: false, reason: data.reason === "too_many_emails" || REASONS.includes(data.reason) ? data.reason : "closed" });
       if (data.open === true) return json({ ok: true, open: true });   // their report is open already (the link was opened on another device)
-      if (data.send === true) {
-        await afterwards(async () => {
-          const m = linkEmail(String(data.first_name || ""), linkFor(req, String(data.token)), data.contact);
-          let mailError: string | null = null;
-          try { await d.mail("sales_report_link", { to: String(data.email), subject: m.subject, html: m.html }); } catch (e: any) { mailError = String(e?.message || e).slice(0, 300) || "failed"; }
-          await rpc("report_public_mailed", { p_id: data.id, p_kind: "link", p_error: mailError });
-        });
+      if (data.now === true) {   // 110: the report is open to this phone from now on
+        const mailed = data.send === true ? await sendLink(req, data) : true;
+        await onTheDot(t0);
+        return json({ ok: true, open: true, now: true, mailed });
       }
+      if (data.send === true) await afterwards(() => sendLink(req, data));
       await onTheDot(t0);
       return json({ ok: true });   // never the emailed link: only the email has it
     }
@@ -699,13 +755,7 @@ export function makeHandler(d: Deps) {
       const { data, error } = await rpc("report_public_photos", { p_token: token, p_net: net, p_ids: ids, p_suburb: suburb });
       if (error || !data) return json({ ok: false, reason: "error" });
       if (data.ok !== true) return json({ ok: false, reason: REASONS.includes(data.reason) ? data.reason : "closed" });
-      const photos = data.photos && typeof data.photos === "object" ? data.photos : {};
-      const paths = ([] as string[]).concat(...Object.values(photos).map((v: any) => Array.isArray(v) ? v.filter((p: unknown) => typeof p === "string" && /^sales\//.test(p as string)) : []));
-      let urls: Record<string, string> = {};
-      if (paths.length) { try { urls = await d.sign("sales-library", paths, PHOTO_SECONDS); } catch (_) { urls = {}; } }
-      const out: Record<string, string[]> = {};
-      for (const id of Object.keys(photos)) out[id] = (Array.isArray(photos[id]) ? photos[id] : []).map((p: string) => urls[p]).filter(Boolean);
-      return json({ ok: true, photos: out });
+      return json({ ok: true, photos: await photosOut(data.photos) });
     }
 
     if (action === "more") {
