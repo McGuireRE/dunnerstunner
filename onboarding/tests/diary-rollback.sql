@@ -416,8 +416,16 @@ __MIGRATION__
   tw := public.met_owned_at(x1, x2);
   r2 := public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'person', 'id', x1), jsonb_build_object('kind', 'property', 'id', x2), jsonb_build_object('kind', 'person', 'id', du2)));
   CHECK(jsonb_array_length(r2->'tags') = 3 and exists (select 1 from public.crm_communication_links where communication_id = m1 and contact_id = x1 and property_id = x2) and public.met_owned_at(x1, x2) = tw and (select count(*) from public.crm_communication_links where communication_id = m1) = 2, 'someone added to a meeting: who and where stay together');
+  perform public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'person', 'id', x1)));
+  r2 := public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'person', 'id', x1), jsonb_build_object('kind', 'property', 'id', x2)));
+  CHECK((select count(*) from public.crm_communication_links where communication_id = m1) = 1 and exists (select 1 from public.crm_communication_links where communication_id = m1 and contact_id = x1 and property_id = x2) and public.met_owned_at(x1, x2) = tw, 'the home taken off a meeting and put back: who and where are together again');
   r2 := public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'person', 'id', du2), jsonb_build_object('kind', 'property', 'id', h3)));
+  CHECK((select count(*) from public.crm_communication_links where communication_id = m1) = 1 and public.met_answer(m1)->>'contact_id' = du2::text and public.met_answer(m1)->>'property_id' = h3::text, 'put onto somebody else: To tidy names them, and where');
   CHECK(jsonb_array_length(r2->'tags') = 2 and r2->'tags' @> jsonb_build_array(jsonb_build_object('kind', 'person', 'id', du2), jsonb_build_object('kind', 'property', 'id', h3)) and not exists (select 1 from public.crm_communication_links where communication_id = m1 and (contact_id = x1 or property_id = x2)), 'and put onto somebody else, nothing of the first is left');
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rb Vi Sample","place":"Rvhill"}');
+  CHECK(public.agent_diary_get((r->>'id')::uuid)->'met'->>'place' = 'Rvhill' and public.agent_diary_list('{"q":"rvhill"}')->'entries'->0->>'id' = r->>'id', 'someone met with only a suburb: the entry says it, and is found by it');
+  r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb it was her sister', 'corrects', r->>'id'));
+  CHECK(r->>'channel' = 'note' and r->>'direction' = 'internal', 'a correction is a note, never a second call');
   -- a might sell: its lead too, and "Same person" moves the meeting with them
   r := public.agent_met_save('{"how":"Door knock","who":"Might sell","name":"Rb Una Sample","phone":"021 555 0142","address":"72 Rb Diary Road"}');
   m1 := (r->>'id')::uuid; du := (r->>'contact_id')::uuid; j1 := (r->>'lead_id')::uuid; h1 := (r->>'property_id')::uuid;

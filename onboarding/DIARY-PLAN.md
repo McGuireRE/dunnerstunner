@@ -12,7 +12,7 @@ Not in this build: reports, the seal and sharing (pass 3), and a first visit fil
 - Personal matters sit apart, never mentioned in the account, the list or the search.
 - Tim only. Nothing is shared, emailed, or sent to LockedOn or ActivePipe.
 
-## Database: migrations/100_diary.sql (a holding number)
+## Database: migrations/109_diary.sql (a holding number)
 An entry is a `crm_communications` row; its tags are `crm_communication_links`. The header of the migration says the rest. The page calls:
 - `agent_diary_add(p)`: client_key, channel, direction, `at` (a time) or `on` (YYYY-MM-DD, a day with no time), phone_at, words, source
   (diary, person, property, lead), corrects, tags [{kind, id, label}], files [the client keys its photos are filed under], step {title, due_on}.
@@ -31,10 +31,10 @@ to_approve, approved_at, approved_stale; and basis; and in full: answers
 `flags` are [{kind, text, find}]. A time he typed is refused when it is more than two minutes ahead, never moved. `properties.replaced_by` (new) says
 which home a joined one became, so a note written with no signal lands on the right one.
 
-Area reports (086): "I've sent it" files a touch and "Not sent after all" used to delete it. 100 replaces `agent_area_report_sent` so the
+Area reports (086): "I've sent it" files a touch and "Not sent after all" used to delete it. 109 replaces `agent_area_report_sent` so the
 entry stays, with the correction "Not sent after all." under it, about the same people and places. The lead's mark, the last contact and the
 report itself go back as before. On screen those entries say "Filed for you by the portal", not "Your words", with nothing to write up.
-100 replaces four live functions in all, and stops if any has changed first.
+109 replaces eight live functions in all, and stops if any has changed first.
 
 ## AI: doc-prefill modes (fn/diary_ai_handler.ts)
 `{mode: 'diary_questions', entry_id}` answers {ok, questions: [text]}. `{mode: 'diary_account', entry_id}` saves a version and answers {ok,
@@ -79,10 +79,16 @@ weakened. Local database: `diary-rollback.js` (practice run) and `diary-race.js`
 Not before portal security is live. Migration first, then the page, then doc-prefill (verify_jwt true, as now). Undo: put the page and
 doc-prefill back; leave the tables (entries stay readable as touches on the person and lead pages).
 
-097 (doubles) is live, and 100 is fitted onto it (25 December 2026):
-- 100 carries 097's `lead_person_join` and `agent_goal_double_join`, with their live fingerprints in the guard (six functions in all, checked against live 26 December with 098 on, with `double_plan` for one sentence).
+097 (doubles) is live, and 109 is fitted onto it (25 December 2026):
+- 109 carries 097's `lead_person_join` and `agent_goal_double_join`, with their live fingerprints in the guard (eight functions in all, checked against live 26 December with 098 on, with `double_plan` for one sentence).
 - Joined leads: an entry that names both keeps one tag. A diary step on the lead that goes stays beside its entry, in Needs you.
 - Joined homes: 097 sets `properties.replaced_by`, and the trigger `properties_diary_replaced` moves the tags.
 - "Use that record": the old place points on only when nobody else is there and it is let go. Otherwise it stays a place of its own, and only
   that lead's entries move.
 - The stand-in to test on is `cp_tpl` from tests/campaign-build.sh with 098 on it (called tx098 in the tests).
+
+## Fitted onto batches 1 and 2 (27 December 2026)
+- Its number is 109. It goes on after 107, 108 (Pipeline views) and 100 (Portal security), and stops by itself if any of the eight functions it replaces has changed.
+- A meeting saved with Contact chips (101) is a Diary entry: 101's `client_key` column is shared, its chips show on the entry, and only 101's two later notes (`met_said` once, `met_tidied_at`) can still be written on it.
+- A meeting says who, where and which lead on one link row, which 101 reads for ownership. Fixing its tags keeps that row, or makes one again when one person and one place are left.
+- "Last in touch" on the tiles and the map leaves out corrections and area reports marked "Not sent after all". A correction is always a note.

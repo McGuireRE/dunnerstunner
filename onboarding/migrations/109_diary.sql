@@ -259,7 +259,7 @@ begin
   select * into ap from public.diary_accounts where communication_id = m.id and approved_at is not null order by version desc limit 1;
   o := jsonb_build_object('id', m.id, 'channel', m.channel, 'direction', m.direction, 'words', coalesce(m.summary, ''), 'happened_at', m.occurred_at, 'day_only', m.day_only,
     'recorded_at', m.created_at, 'phone_at', m.phone_at, 'pre_diary', m.pre_diary, 'corrects', m.corrects, 'source', coalesce(m.source, ''),
-    'met', case when m.met is not null then jsonb_strip_nulls(jsonb_build_object('how', m.met->>'how', 'who', m.met->>'who', 'sit', m.met->'sit')) end,   -- the chips tapped at a meeting (101)
+    'met', case when m.met is not null then jsonb_strip_nulls(jsonb_build_object('how', m.met->>'how', 'who', m.met->>'who', 'sit', m.met->'sit', 'place', coalesce(m.met->>'place', m.met->>'street'))) end,   -- the chips tapped at a meeting (101)
     'days_late', greatest(0, (m.created_at at time zone 'Pacific/Auckland')::date - (m.occurred_at at time zone 'Pacific/Auckland')::date),
     'tags', public.diary_tags_json(m.id),
     'corrections', (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'words', coalesce(c.summary, ''), 'recorded_at', c.created_at) order by c.created_at, c.id), '[]'::jsonb) from public.crm_communications c where c.corrects = m.id),
@@ -384,6 +384,7 @@ begin
     perform pg_advisory_xact_lock(hashtext('diary-entry:' || cor.id));   -- (R1) its account can't be approved while this is on its way in
   end if;
   if w = '' and (ch in ('note', 'other') or cor.id is not null) then raise exception 'Write a few words first'; end if;
+  if cor.id is not null then ch := 'note'; end if;   -- a correction is a note under the first entry, never a second call or visit
   -- (R1) how far out the phone's clock is, from what it says the time is now. Two minutes either way is only the trip here.
   if coalesce(p->>'sent_at', '') ~ '^\d{4}-\d{2}-\d{2}T.*(Z|[+-]\d{2}:?\d{2})$' then
     begin off := round(extract(epoch from now() - (p->>'sent_at')::timestamptz)); exception when others then off := null; end;
@@ -481,7 +482,7 @@ begin
        and (led is null or exists (select 1 from public.crm_communication_links x where x.communication_id = m.id and x.lead_id = led))
        and (pro is null or exists (select 1 from public.crm_communication_links x left join public.leads l on l.id = x.lead_id left join public.property_offers o on o.id = x.offer_id
               where x.communication_id = m.id and pro in (x.property_id, l.property_id, o.property_id)))
-       and (cardinality(ws) = 0 or not exists (select 1 from unnest(ws) w where not (coalesce(m.summary, '') ilike w or coalesce(m.subject, '') ilike w or concat_ws(' ', m.met->>'how', m.met->>'who', m.met->>'sit') ilike w
+       and (cardinality(ws) = 0 or not exists (select 1 from unnest(ws) w where not (coalesce(m.summary, '') ilike w or coalesce(m.subject, '') ilike w or concat_ws(' ', m.met->>'how', m.met->>'who', m.met->>'sit', m.met->>'place', m.met->>'street') ilike w
               or exists (select 1 from jsonb_array_elements(public.diary_tags_json(m.id)) t where t->>'label' ilike w)
               or exists (select 1 from public.diary_answers a where a.communication_id = m.id and a.answer ilike w))))
      order by m.occurred_at desc, m.id desc limit n + 1);
@@ -522,6 +523,14 @@ begin
      and tags @> (select jsonb_agg(jsonb_build_object('kind', k.key, 'id', k.value)) from jsonb_each(jsonb_strip_nulls(jsonb_build_object('person', x.contact_id, 'property', x.property_id, 'lead', x.lead_id))) k) order by x.created_at, x.id limit 1;
   delete from public.crm_communication_links where communication_id = p_id and gone = '{}'::jsonb and id is distinct from mt.id;
   perform public.diary_tags_put(p_id, case when mt.id is null then tags else (select coalesce(jsonb_agg(x), '[]'::jsonb) from jsonb_array_elements(tags) x where mt.held->>(x->>'kind') is distinct from x->>'id') end);
+  -- put onto somebody else, or taken off and put back: one person with one place, one lead or both goes back onto one row, so the meeting still says who was met where, and when
+  if mt.id is null and exists (select 1 from public.crm_communications where id = p_id and met is not null)
+    and (select count(*) filter (where x->>'kind' = 'person') = 1 and count(*) filter (where x->>'kind' = 'property') <= 1 and count(*) filter (where x->>'kind' = 'lead') <= 1
+           and count(*) filter (where x->>'kind' = 'offer') = 0 and count(*) > 1 from jsonb_array_elements(tags) x) then
+    delete from public.crm_communication_links where communication_id = p_id and gone = '{}'::jsonb and contact_id is null;
+    update public.crm_communication_links set property_id = (select (x->>'id')::uuid from jsonb_array_elements(tags) x where x->>'kind' = 'property'),
+      lead_id = (select (x->>'id')::uuid from jsonb_array_elements(tags) x where x->>'kind' = 'lead') where communication_id = p_id and gone = '{}'::jsonb;
+  end if;
   insert into public.diary_tag_changes (communication_id, by, before, after) values (p_id, coalesce(auth.jwt()->>'email', 'agent'),
     (select coalesce(jsonb_agg(x - 'removed'), '[]'::jsonb) from jsonb_array_elements(had) x), (select coalesce(jsonb_agg(x - 'removed'), '[]'::jsonb) from jsonb_array_elements(public.diary_tags_json(p_id)) x));   -- (R1) with the names
   return public.diary_json(p_id, true);
