@@ -43,5 +43,15 @@ is(keys([goal('1', { people: undefined, contact_id: 'A', name: 'A', relationship
 is(T.tiles([goal('1', { people: [who('A')] }), goal('2'), goal('3', { kind: 'buyer', property_id: null })]).map(T.tileTo), ['people/A/goals/1', 'properties/H-2', 'leads/3'], 'a tile opens the person at the goal, the home, or the page that asks who');
 is([goal('1', { people: [who('A', 'contact')] }), goal('2', { status: 'closed', people: [who('A')] }), goal('3'), goal('4', { kind: 'buyer', property_id: null })].map(T.goalTo), ['people/A/goals/1', 'people/A/goals/2', 'properties/H-3', 'leads/4'], 'an old lead address lands on the right profile');
 is([keys([goal('1', { status: 'closed', closed_reason: 'joined' })], 'all'), keys([goal('1', { status: 'closed', closed_reason: 'joined' })], 'closed')], [[], []], 'a goal joined to another is on no tile');
+
+// what Leads lists, each told whose tile it is on
+const L = (l, filed) => T.listed(l, filed);
+is(L([goal('1', { people: [who('A')] })]).map(x => [x.at, x.held]), [[{ key: 'p:A', cid: 'A', name: 'A Sample', rel: 'lead', to: 'people/A/goals/1' }, false]], 'listed under its person');
+is(L([goal('1')]).map(x => [x.at.key, x.at.cid, x.at.to]), [['h:H-1', null, 'properties/H-1']], 'listed under its home when nobody is known');
+is(L([goal('1', { people: [who('A', 'contact')], kind: 'buyer', property_id: null }), goal('2', { status: 'closed', closed_reason: 'joined' })]), [], 'a known buyer and a joined goal are not listed');
+is(L([goal('1', { people: [who('A', 'contact')], became_file_at: 'x', profile_only: false })]).map(x => [x.status, x.at.key]), [['open', 'p:A']], 'a contact\'s home that became a file is kept to look back at, itself unchanged');
+is(L([goal('1', { people: [who('A')], became_file_at: 'x', profile_only: false, pk: 'dot' })]).map(x => [x.held, x.pk]), [[true, '']], 'an unconnected owner of a filed home: listed, with no dot on the map');
+is(L([goal('1', { people: [who('A')], became_file_at: 'x', profile_only: false, pk: 'dot' })], new Set(['H-1'])).map(x => [x.held, x.pk]), [[false, 'dot']], 'but not held back when the file is on the page');
+is(L([{ home: true, id: 'h' }]), [{ home: true, id: 'h' }], 'a home row passes through'); is(L(null), [], 'nothing listed from nothing');
 is([T.tiles(null), T.tiles([])], [[], []], 'nothing gives nothing');
 console.log(JSON.stringify({ checks: n, errs }, null, 1));
