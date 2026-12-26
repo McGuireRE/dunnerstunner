@@ -31,6 +31,8 @@ New tab: https://portal.dunnerstunner.co.nz/appraisals/sales . Run PORTAL CLIENT
 out: message Tim ("The Sales library update needs the portal signed in on the Asus.") and stop; nothing can be recorded.
 Then start the run: `agent_sales_run_start` with p_trigger `saturday` (the scheduled task), or `request` (Tim pasted the line; it takes
 up his open request either way). "An update is already running" means another session has it: stop and say so.
+"Agent only" after `ready true` means his sign-in code is due: message Tim ("The Sales library update needs your sign-in code on the Asus: open the portal there and type it.") and stop; never type a code or a PIN.
+A lock cover on the portal page is no reason to stop: leave it there, every script here runs behind it.
 Then READY CHECK: it sends an empty dry run, which files nothing on any version, and only migration 095's importer answers `dry_run`.
 Keep its answer: steps 4a, 5a, 6a and 6b are only for `ready095: true`.
 From here on, any stop is recorded: `await __c.rpc('agent_sales_run_fail', { p_id: __run.id, p_why: 'plain reason' })`.

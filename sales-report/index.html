@@ -593,6 +593,7 @@ html { scroll-padding-top: 56px; }
   function close(quiet) {
     if (!st) return; const s = st; st = null;
     box.hidden = true; box.querySelector('.lbx-panel').innerHTML = ''; document.documentElement.style.overflow = s.overflow || ''; document.documentElement.classList.remove('lbx-on');
+    const img = box.querySelector('.lbx-img'); img.removeAttribute('src'); img.alt = ''; box.querySelector('.lbx-cap').textContent = box.querySelector('.lbx-at').textContent = ''; box.removeAttribute('aria-label');   // nothing of the photo stays behind
     if (!quiet && s.opener && s.opener.focus && document.contains(s.opener)) s.opener.focus({ preventScroll: true });
     if (typeof s.onClose === 'function') try { s.onClose(s.i); } catch (_) { }
   }
