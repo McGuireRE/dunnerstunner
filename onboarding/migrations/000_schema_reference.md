@@ -1894,7 +1894,8 @@ functions, and eight functions that join two records replaced with only lines ma
 - `outreach_events`: append only (`no_change`). `at` is when it was tapped, so ticks may come late, twice or out of order; `client_key` unique.
   `device` and `tap_no` are the phone's own count of its taps: with the newest tap the page had seen, they set the order whatever its clock says (`outreach_tap_at`).
 - `outreach_stops`: do not contact. Lifted (`lifted_at`), never deleted. `kind`: asked (somebody asked, or Tim said so), status (People
-  says do not contact) or died (People says they have died). `from_stop`: put on only because that stop was linked to a person; it comes off when the link does. `unmarked_at`: on one from People, when that person was found marked no longer. Holds for the name at any address and for the row that asked, whatever a row's state:
+  says do not contact) or died (People says they have died). `from_stop`: put on only because that stop was linked to a person; it comes off when the link does. `unmarked_at`: on one from People, when that person was found marked no longer. `asked_again_at`: the last time they asked again (a reply, the button, or Tim's own entry; never a filing or a mark) while this
+  one still held, so no second was put on; empty until then. Holds for the name at any address and for the row that asked, whatever a row's state:
   each match is a flag on the row (`stop`: left out; `maybe` and `died`: to check; all with the stop's id), and "Different person" answers one of them (`ok`).
   A flag from People has `marked: true`. A `died` flag is never a request: it only holds the letter to check, "Send anyway" answers it, and no join carries it to another name.
   One on a looser match (an initial, the same address) has `maybe: true`. What is said of a letter held only by People's mark says "marked", never "asked" (`outreach_held_words`).
@@ -1912,7 +1913,13 @@ functions, and eight functions that join two records replaced with only lines ma
   (`outreach_not_theirs`). Otherwise it is nobody's, however few are on the title and whoever has asked before: one owner with their tenant's record, an initial, a married name, a short form
   ("Jo" for "John"), a company, a title with no names, a record that could be either of two; `agent_outreach_row` marks it `ask`, unless they are plainly another one on the title, and the page asks "Is this ... in People?" of the letter's own person first. A stop with a person also goes on
   for their other names (`outreach_person_cover`), those of records joined into theirs included; unlinking one covers them again from the others that are theirs.
-  A name Tim lifted stays lifted (`outreach_names_left`), until that person asks again under any of their names: one put on for another name is dated as the one it came from, so it is no new request.
+  A name Tim lifted stays lifted (`outreach_names_left`), until that person asks again under any of their names: one put on for another name is dated as the last request on the one it came from
+  (`asked_again_at`, or `created_at`), so it is no new request. A yes that comes late goes by that time too: it holds a name lifted before she last asked, not one lifted since.
+  HIS YES IS REMEMBERED: when a stop for exactly the names now asking, at this address, still holds and is on the letter's person (or it is this letter's own, or the letter has no person), it is
+  that person asking again. Once that stop is lifted or unlinked he is asked again, and a yes for one name never answers for another, nor for more or fewer names.
+- TWO LETTERS TO ONE ADDRESS, KEPT AS TWO PEOPLE: `outreach_stop_put` uses a stop that holds already only when it is this letter's own, or on this letter's person, or not on anybody and
+  its letter was kept as the same person (a letter with no person uses any, as does Tim's own entry one that is on nobody). Otherwise this letter gets its own, so its person is asked about too. Both hold every letter they fit, so
+  lifting such a request takes two taps. In `agent_outreach_row`, `twin` marks the ones a page doesn't ask about, because another for the same names and address is on this letter's person, or asks: one question a page.
 - RLS on all four: `is_agent()` reads; nobody, the service role included, writes a table directly.
 - `agent_outreach_file(p_batch)`: files a batch (`mre.outreach/1`, see PROSPECTING-RUN.md), all or none, and again changes nothing. Screens new letters against
   `directory_licensees_read()` (own people aside), `directory_lawyers_read()` (three or more names on the title), stops, and letters to that address in the last six months
@@ -1942,13 +1949,13 @@ functions, and eight functions that join two records replaced with only lines ma
   follows it (`outreach_person_now`, `outreach_lead_now`). Events are never touched: `data.lead_id` and `data.contact_id` are the ids of the day.
 - UNDOING 103: put back `double_side` and `double_plan` from 098, `double_known` and `double_take` from 097, `agent_person_double_join` and
   `agent_goal_double_join` from 099, and `person_join_take` and `agent_person_link_resolve` from 101, BEFORE dropping anything here.
-  Then drop every function named `outreach_*` or `agent_outreach*` and the four tables (stops, events, rows, batches, in that order), in one transaction. Tried on the
+  Then drop every function named `outreach_*` or `agent_outreach*` and the four tables (stops, events, rows, batches, in that order), in one transaction. `asked_again_at` goes with its table. Tried on the
   stand-in on 26 December 2026: the schema is then the same as with 099 and 101 alone. It takes the letters, ticks, replies and every "do not contact" with it, so copy those out first. The sweep changes nothing
   in `crm_contacts`; joins leave `custom.outreach_to` on records "Same person" archived, which nothing else reads. The page needs its version from before Prospecting too.
   Running 097, 098, 099 or 101's own text of those eight again once 103 is live takes the 103 lines out without a word: run 103's "joining, replaced" part straight after.
   Undoing 101 comes after undoing 103, never before: 101's undo puts 099's `person_join_take` and `agent_person_link_resolve` back, and 103's text of them calls `met_person_join`.
 - A lead made from a flyer has `source` other (099's list has no flyer), and a letter's has letter; `came_from` says "Flyer drop" or "Golden Letter" and the batch.
-Tests: tests/outreach-rollback.js/.sql (the two live practice files, tests/outreach-practice.sql and outreach-practice-2.sql, are made from them, each about half the checks: make both again after any change to either),
+Tests: tests/outreach-rollback.js/.sql (the three live practice files, tests/outreach-practice.sql, outreach-practice-2.sql and outreach-practice-3.sql, are made from them, each a share of the checks: make all three again after any change to either),
 tests/outreach-race.js, tests/outreach-parity.js (the mock held to the real functions, joins, links and marked people included; both local only), tests/prospecting.test.js, prospecting-joins.test.js,
 tests/doubles.test.js. All on tests/outreach-db.js (the stand-in of tests/leads-cards-build.sh with 099, 101 and 103); `node tests/outreach-db.js 097` runs 097's own checks on
 top of 103, `node tests/outreach-db.js 101` runs 101's, `SR_ALSO=101_contact_chips.sql,103_outreach.sql` runs 099's races on top of it, and `SR_ALSO=103_outreach.sql` 101's. `tests/outreach-db.js` runs both practice files, says how long each takes and whether they are current. The practice run on live needs 099 and 101 live first; run the two one after the other; they try a sample of the names.

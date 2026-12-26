@@ -510,6 +510,7 @@ begin
       end if;
       return c; end $f$;
 
+    -- @@a
     -- the check for doubles, each way round. One was "Rbjo... Rbstop..." when they asked; the other record is under a married name, with a letter of its own
     foreach side in array array['keep the one who asked', 'keep the other', 'both asked'] loop
       i := i + 1; s := translate(i::text, '123456789', 'abcdefghi');
@@ -681,6 +682,7 @@ begin
     if st <> 'send, left_out stop | left_out' or (select lifted_at from public.outreach_stops where id = sa) is null then marks := marks || 'after a lift: ' || st || ' '; end if;
     out := out || 'marked in People: "do not contact" holds letters back, one who has died is only to check and never a request, once each, and what he lifts stays lifted: ' || (marks = '') || case when marks <> '' then ' [' || replace(marks, ';', ',') || ']' else '' end || '; ';
 
+    -- @@b
     -- ── what the sixth review found ──
     -- a letter kept as a person, who then asked: p_who are the ones ticked, one after the other. Whose it is, whether he is asked, and a new letter to each name
     create function pg_temp.rbj_ask(p_key text, p_title text, p_person text, p_who text[], p_ways text[]) returns text language plpgsql as $f$
@@ -732,6 +734,41 @@ begin
     st := concat_ws(' | ', pg_temp.rbj_ask('rg', 'Rbann Rbeveng', 'Rbann Rbeveng', '{""}', '{Rbann Rbeveng}'), pg_temp.rbj_ask('rh', 'Rbann Rbevenh and Rbben Rbevenh', 'Rbann Rbevenh', '{Rbann Rbevenh}', '{Rbann Rbevenh,Rbben Rbevenh}'), pg_temp.rbj_ask('ri', 'Rbann Rbeveni and Rbben Rbeveni', 'Rbben Rbeveni', '{""}', '{Rbben Rbeveni}'));
     e := 'true, false, left_out stop | true, false, left_out stop, send | true, false, left_out stop';
     out := out || 'a name that is plainly theirs still goes on their record by itself: ' || (st = e) || case when st = e then '' else ' [' || st || ']' end || '; ';
+    -- (the ninth review) letters to one address under one title, each kept as one of p_people (letter 1 as the first), and what happens to them in turn: "1 ask" (a reply, saved twice as a phone
+    -- with no signal does), "1 ask Name", "1 button", "1 yes" (to every question on that page), "1 lift Name" (off that person's record), "1 own" (one on the record's own name, put on and lifted),
+    -- "1 unlink". Then the questions left on each page, the stops that hold for the title's names, and a new letter to each person's own name
+    create function pg_temp.rbj_play(p_key text, p_title text, p_people text[], p_do text[]) returns text language plpgsql as $f$
+    declare ls uuid[] := '{}'; cs uuid[] := '{}'; r uuid; c uuid; w text; d text; nm text; l int; n int := 0; k jsonb; v text := ''; was text; q record; begin
+      for l in 1..cardinality(p_people) loop
+        insert into public.crm_contacts (kind, display_name, first_name, lead_source, relationship) values ('person', p_people[l], split_part(p_people[l], ' ', 1), 'other', 'contact') returning id into c;
+        k := public.agent_outreach_file(jsonb_build_object('format', 'mre.outreach/1', 'batch', 'rbp-' || p_key || l, 'name', 'Rb play', 'kind', 'letter', 'suburb', 'Rbvale', 'rows', jsonb_build_array(jsonb_build_object('address', '4 Rbp' || p_key || ' Street', 'names', p_title)))); select x.id into r from public.outreach_rows x where x.batch_id = (k->>'batch_id')::uuid;
+        ls := ls || r; cs := cs || c; end loop;
+      for l in 1..cardinality(ls) loop update public.outreach_rows set contact_id = cs[l], outcome = 'contact' where id = ls[l]; end loop;
+      foreach w in array p_do loop n := n + 1; l := split_part(w, ' ', 1)::int; d := split_part(w, ' ', 2); nm := nullif(regexp_replace(w, '^\S+ \S+ ?', ''), '');
+        if d = 'ask' then k := jsonb_build_object('row', ls[l], 'how', 'called', 'said', 'stop', 'client_key', 'rbplay-' || p_key || '-' || n) || case when nm is null then '{}'::jsonb else jsonb_build_object('who', jsonb_build_array(nm)) end;
+          perform public.agent_outreach_reply(k); was := (select count(*) || concat(sum(extract(epoch from x1.asked_again_at))) from public.outreach_stops x1); perform public.agent_outreach_reply(k);
+          if was is distinct from (select count(*) || concat(sum(extract(epoch from x1.asked_again_at))) from public.outreach_stops x1) then v := v || 'sent again, it was saved again. '; end if;
+        elsif d = 'button' then perform public.agent_outreach_stop(jsonb_build_object('row', ls[l]));
+        elsif d = 'yes' then for q in select z->>'id' i from jsonb_array_elements(public.agent_outreach_row(ls[l])->'stops') z where z->'ask' = 'true' loop perform public.agent_outreach_stop(jsonb_build_object('stop', q.i, 'contact_id', cs[l])); end loop;
+        elsif d = 'own' then k := public.agent_outreach_stop(jsonb_build_object('names', p_people[l], 'contact_id', cs[l])); perform public.agent_outreach_stop(jsonb_build_object('stop', k->>'id', 'lift', true));
+        else for q in select x1.id i from public.outreach_stops x1 where x1.contact_id = cs[l] and x1.lifted_at is null and (x1.names = nm or d = 'unlink' and x1.from_stop is null) loop perform public.agent_outreach_stop(jsonb_build_object('stop', q.i) || case d when 'lift' then '{"lift":true}'::jsonb else '{"contact_id":""}' end); end loop; end if;
+      end loop;
+      for l in 1..cardinality(ls) loop v := v || (select count(*) filter (where z->'ask' = 'true') from jsonb_array_elements(public.agent_outreach_row(ls[l])->'stops') z) || ' '; end loop;
+      return v || (select count(*) from public.outreach_stops x1 where x1.row_id = any (ls) and x1.lifted_at is null) || ' ' || pg_temp.rbj_send('p' || p_key, p_people); end $f$;
+    st := concat_ws(' | ', pg_temp.rbj_play('a', 'Rbann Rbmaidena', '{Rbanna Rbmarrieda}', '{1 ask,1 yes,1 lift Rbanna Rbmarrieda,1 ask}'), pg_temp.rbj_play('b', 'Rbann Rbmaidenb', '{Rbanna Rbmarriedb}', '{1 ask,1 yes,1 lift Rbanna Rbmarriedb,1 button}'), pg_temp.rbj_play('c', 'Rbann Rbmaidenc', '{Rbanna Rbmarriedc}', '{1 ask,1 yes,1 lift Rbanna Rbmarriedc}'));
+    e := '0 1 left_out stop | 0 1 left_out stop | 0 1 send';
+    out := out || 'he said yes, then lifted her own name: asked again on that letter, by a reply or the button, it is held again, and not before: ' || (st = e) || case when st = e then '' else ' [' || st || ']' end || '; ';
+    st := concat_ws(' | ', pg_temp.rbj_play('d', 'Rbann Rbmaidend', '{Rbanna Rbmarriedd}', '{1 ask,1 yes,1 lift Rbanna Rbmarriedd,1 lift Rbann Rbmaidend,1 ask}'), pg_temp.rbj_play('e', 'Rbann Rbmaidene', '{Rbanna Rbmarriede}', '{1 ask,1 yes,1 unlink,1 ask}'),
+      pg_temp.rbj_play('f', 'Rbquin Rbtwof and Rbivy Rbtwof', '{Rbquinton Rbtwof}', '{1 ask Rbquin Rbtwof,1 yes,1 lift Rbquinton Rbtwof,1 ask Rbivy Rbtwof}'), pg_temp.rbj_play('g', 'Rbquin Rbtwog and Rbivy Rbtwog', '{Rbtom Rbtenantg}', '{1 ask,1 yes,1 lift Rbtom Rbtenantg,1 ask Rbivy Rbtwog}'));
+    e := '1 1 send | 1 1 send | 1 2 check maybe | 1 2 send';
+    out := out || 'his yes lifted, or taken off her, is no yes, and one for some names is never one for others: he is asked again: ' || (st = e) || case when st = e then '' else ' [' || st || ']' end || '; ';
+    st := concat_ws(' | ', pg_temp.rbj_play('h', 'Rbbea Rbboldh', '{Rbbea Rbbwedh}', '{1 ask,1 own,1 ask,1 yes}'), pg_temp.rbj_play('i', 'Rbbea Rbboldi', '{Rbbea Rbbwedi}', '{1 ask,1 own,1 button,1 yes}'), pg_temp.rbj_play('j', 'Rbbea Rbboldj', '{Rbbea Rbbwedj}', '{1 ask,1 own,1 yes}'));
+    e := '0 1 left_out stop | 0 1 left_out stop | 0 1 send';
+    out := out || 'her own name lifted before he says yes: held when she asked again after the lift, and lifted still when she didn''t: ' || (st = e) || case when st = e then '' else ' [' || st || ']' end || '; ';
+    st := concat_ws(' | ', pg_temp.rbj_play('k', 'Rbkay Rbkoldk', '{Rbkay Rbkwedk,Rbkay Rbkthirdk}', '{1 ask,1 yes,2 ask,2 button}'), pg_temp.rbj_play('l', 'Rbkay Rbkoldl', '{Rbkay Rbkwedl,Rbkay Rbkthirdl}', '{1 ask,1 yes,2 ask,2 yes,2 ask}'), pg_temp.rbj_play('m', 'Rbkay Rbkoldm', '{Rbkay Rbkwedm,Rbkay Rbkthirdm}', '{1 ask,2 ask}'),
+      pg_temp.rbj_play('n', 'Rbkay Rbkoldn', '{Rbkay Rbkwedn,Rbkay Rbkthirdn}', '{1 ask,2 ask,2 yes}'), pg_temp.rbj_play('o', 'J Rbcpairo and M Rbcpairo', '{Rbjane Rbcpairo,Rbmia Rbcwedo}', '{1 ask,1 yes,2 ask}'), pg_temp.rbj_play('p', 'Rbkay Rbkoldp', '{Rbkay Rbkwedp,Rbkay Rbkoldp}', '{1 ask,2 ask}'));
+    e := '0 1 2 left_out stop, send | 0 0 2 left_out stop, left_out stop | 1 1 2 send, send | 1 0 2 send, left_out stop | 0 1 2 left_out stop, send | 1 0 2 send, left_out stop';
+    out := out || 'two letters to one address, kept as two people: each is asked about on its own letter, once, however often they ask: ' || (st = e) || case when st = e then '' else ' [' || st || ']' end || '; ';
     -- 2. asked again after he had lifted it, for a person with two names. 9. two requests on them, and one unlinked
     a := pg_temp.rbj_marked('Rbjo Rbsixold', 'active'); b := pg_temp.rbj_marked('Rbjo Rbsixnew', 'active'); perform pg_temp.rbj_same(b, a);
     perform public.agent_outreach_stop(jsonb_build_object('names', 'Rbjo Rbsixold', 'contact_id', a)); perform public.agent_outreach_stop(jsonb_build_object('stop', x1.id, 'lift', true)) from public.outreach_stops x1 where x1.contact_id = a; update public.outreach_stops set created_at = created_at - interval '2 minutes', lifted_at = lifted_at - interval '1 minute' where contact_id = a;

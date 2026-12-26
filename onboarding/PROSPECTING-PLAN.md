@@ -135,4 +135,7 @@ portal tab as in SALES-UPDATE-RUN.md. The skill and the Sheet are changed only o
 - [ ] Whose a "do not contact" is: the names of records joined into the letter's person aren't looked at, so Tim is asked now and then when he needn't be.
 - [ ] Whose a "do not contact" is: a record or a title with only a first name ("Ann") still counts as plainly the same person as a full name that starts with it, on the same letter.
 - [ ] Whose a "do not contact" is: when the letter's person has been put away in People, the page doesn't show the question. The letter itself is still held back.
+- [ ] Whose a "do not contact" is: until Tim answers "Is this ... in People?" on the letter's page, a letter elsewhere to that record's own name can still be sent. Answer every one
+  of them before filing the next batch.
+- [ ] Two letters to one address kept as two people: she asks on the first only, and Tim says yes on the second's page. The first letter's person is then no longer asked about.
 - [ ] A check of those fixes, then go-live with Tim's say-so.

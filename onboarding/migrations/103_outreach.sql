@@ -294,6 +294,7 @@ create table public.outreach_stops (
   from_stop uuid references public.outreach_stops(id),   -- put on for the same person's other name when that one was linked to them: comes off if the link does
   asked_on date not null,
   created_at timestamptz not null default now(),
+  asked_again_at timestamptz,                      -- the last time they asked again while this one still held, so no second one was put on
   created_by text not null check (length(created_by) <= 254),
   lifted_at timestamptz,
   lifted_by text check (length(lifted_by) <= 254),
@@ -473,16 +474,20 @@ end $$;
 create function public.outreach_stop_folds(p_names text, p_people text[]) returns text[] language sql immutable set search_path = public as $$
   select case when cardinality(q.f) = 0 then array[public.directory_fold(p_names)] else q.f end from (select array(select distinct x from unnest(public.outreach_folds(p_people)) x order by x) f) q
 $$;
--- a stop put on (the same names at the same address once only; whose record it is is added when he says)
-create function public.outreach_stop_put(p_names text, p_people text[], p_address text, p_key text, p_contact uuid, p_row uuid, p_why text, p_on date, p_kind text default 'asked') returns uuid
+-- a stop put on (the same names at the same address once only; whose record it is is added when he says). Two letters there may be kept as two
+-- people: asked on one, the other's stop isn't used when that is on, or is still being asked about, somebody else: this letter gets its own, and he is
+-- asked about its person too. p_again: somebody is asking now (a filing, or a mark in People, is not that), so one that holds already says when
+create function public.outreach_stop_put(p_names text, p_people text[], p_address text, p_key text, p_contact uuid, p_row uuid, p_why text, p_on date, p_kind text default 'asked', p_again boolean default false) returns uuid
 language plpgsql security definer set search_path = public as $$
-declare f text[] := public.outreach_stop_folds(p_names, p_people); s public.outreach_stops; sid uuid;
+declare f text[] := public.outreach_stop_folds(p_names, p_people); s public.outreach_stops; sid uuid; who uuid;
 begin
   if p_contact is not null then p_contact := public.outreach_person_now(p_contact); end if;   -- joined into another record meanwhile: theirs is the one kept
-  select x.* into s from public.outreach_stops x where x.lifted_at is null and x.kind = p_kind and x.folds = f and x.addr_key is not distinct from p_key and (p_contact is null or x.contact_id is null or x.contact_id = p_contact or x.row_id = p_row)
+  who := coalesce(p_contact, (select r.contact_id from public.outreach_rows r where r.id = p_row));
+  select x.* into s from public.outreach_stops x left join public.outreach_rows l on l.id = x.row_id where x.lifted_at is null and x.kind = p_kind and x.folds = f and x.addr_key is not distinct from p_key
+      and (who is null or x.contact_id = who or x.row_id = p_row or (x.contact_id is null and (p_row is null or coalesce(l.contact_id, p_contact) = who)))
     order by (x.contact_id is not distinct from p_contact) desc, x.created_at, x.id limit 1;
   if s.id is not null then
-    update public.outreach_stops set contact_id = coalesce(contact_id, p_contact), unmarked_at = null where id = s.id and ((contact_id is null and p_contact is not null) or unmarked_at is not null);
+    update public.outreach_stops set contact_id = coalesce(contact_id, p_contact), unmarked_at = null, asked_again_at = case when p_again then clock_timestamp() else asked_again_at end where id = s.id and ((contact_id is null and p_contact is not null) or unmarked_at is not null or p_again);
     return s.id;
   end if;
   insert into public.outreach_stops (names, folds, name_words, address, addr_key, contact_id, row_id, why, kind, asked_on, created_by)
@@ -694,7 +699,8 @@ create function public.outreach_people_like(p_names text[], p_phone text, p_emai
     from public.crm_contacts k where k.archived_at is null)
   select c.id, c.nm, c.bn from c where c.bn or c.bv order by (c.bn and c.bv) desc, c.bn desc, c.nm, c.id limit 6
 $$;
--- (in stops, ask: nobody's yet, and the person this letter was kept as may be the one: not when they are plainly another one on the title)
+-- (in stops, ask: nobody's yet, and the person this letter was kept as may be the one: not when they are plainly another one on the title. twin: the same
+-- names asked on another letter to that address too, and it is the other one that is on this letter's person, or asks about them: one question a page)
 create function public.agent_outreach_row(p_id uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare r public.outreach_rows; b public.outreach_batches; fa text;
 begin
@@ -708,9 +714,10 @@ begin
         'events', (select coalesce(jsonb_agg(to_jsonb(e) - array['by_email', 'client_key', 'created_at', 'row_id', 'device', 'tap_no'] order by e.at desc, e.seq desc), '[]'::jsonb) from public.outreach_events e where e.row_id = o.id))
         order by coalesce(o.delivered_on, ob.printed_on, ob.created_at::date) desc, ob.created_at desc), '[]'::jsonb)
       from public.outreach_rows o join public.outreach_batches ob on ob.id = o.batch_id where o.addr_key = r.addr_key and o.id <> r.id),
-    'stops', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'names', s.names, 'asked_on', s.asked_on, 'contact_id', s.contact_id, 'kind', s.kind, 'here', s.addr_key is not distinct from r.addr_key,
-        'ask', s.contact_id is null and r.contact_id is not null and (not public.outreach_not_theirs(r, s.folds) or public.outreach_theirs(s.folds, array[r.contact_id]))) order by s.asked_on desc, s.id), '[]'::jsonb)
-      from public.outreach_stops s where s.lifted_at is null and exists (select 1 from jsonb_array_elements(r.flags) f where f->>'stop' = s.id::text and f->>'code' = 'stop' and not coalesce((f->>'ok')::boolean, false))),
+    'stops', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'names', s.names, 'asked_on', s.asked_on, 'contact_id', s.contact_id, 'kind', s.kind, 'here', s.addr_key is not distinct from r.addr_key, 'twin', s.nth > 1,
+        'ask', s.nth = 1 and s.contact_id is null and r.contact_id is not null and (not public.outreach_not_theirs(r, s.folds) or public.outreach_theirs(s.folds, array[r.contact_id]))) order by s.asked_on desc, s.id), '[]'::jsonb)
+      from (select x.*, row_number() over (partition by x.kind, x.folds, x.addr_key order by x.contact_id is distinct from r.contact_id, l.contact_id is distinct from r.contact_id, x.contact_id is not null, x.created_at, x.id) nth
+        from public.outreach_stops x left join public.outreach_rows l on l.id = x.row_id where x.lifted_at is null and exists (select 1 from jsonb_array_elements(r.flags) f where f->>'stop' = x.id::text and f->>'code' = 'stop' and not coalesce((f->>'ok')::boolean, false))) s),
     'lead', (select jsonb_build_object('id', l.id, 'place', coalesce(nullif(p.address, ''), l.place), 'status', l.status) from public.leads l left join public.properties p on p.id = l.property_id where l.id = r.lead_id),
     'contact', (select jsonb_build_object('id', c.id, 'name', public.contact_who(c), 'archived', c.archived_at is not null) from public.crm_contacts c where c.id = r.contact_id),
     'matches', jsonb_build_object(
@@ -827,7 +834,7 @@ begin
       phone = coalesce(nullif(ph, ''), phone), email = coalesce(nullif(em, ''), email), outcome = case when outcome = 'closed' and not held then null else outcome end, closed_at = case when held then closed_at end where id = r.id;
     if ap is not null then perform public.outreach_event(r.id, 'appointment_set', at_, ap, '{}'::jsonb, null); perform public.outreach_fold_row(r.id); end if;
     if s = 'stop' then
-      sid := public.outreach_stop_put(whom, who, public.outreach_full(r.address, r.suburb), r.addr_key, cid, r.id, nt, on_);
+      sid := public.outreach_stop_put(whom, who, public.outreach_full(r.address, r.suburb), r.addr_key, cid, r.id, nt, on_, p_again => true);
       perform public.outreach_event(r.id, 'closed', at_, on_, '{"why": "stop"}'::jsonb, null);
       update public.outreach_rows set outcome = coalesce(outcome, 'closed'), closed_at = case when coalesce(outcome, 'closed') = 'closed' then coalesce(closed_at, now()) end where id = r.id;
       bs := public.outreach_stop_apply(sid, r.id) || public.outreach_person_cover(cid, sid, 'infinity');
@@ -1039,7 +1046,7 @@ begin
     end if;
     on_ := case when coalesce(p->>'on', '') = '' then public.outreach_today() else public.outreach_date(p->>'on') end; if on_ is null or on_ > public.outreach_today() then raise exception 'Check the day'; end if;
     perform public.outreach_stop_hold(public.outreach_stop_folds(nm, ppl), ky, r.id, array[cid]);
-    s.id := public.outreach_stop_put(nm, ppl, public.outreach_full(ad, sb), ky, cid, r.id, public.lead_text(p, 'why', 1000), on_);
+    s.id := public.outreach_stop_put(nm, ppl, public.outreach_full(ad, sb), ky, cid, r.id, public.lead_text(p, 'why', 1000), on_, p_again => true);
     bs := public.outreach_stop_apply(s.id, r.id) || public.outreach_person_cover(cid, s.id, 'infinity'); perform public.outreach_settle(bs);
   end if;
   return (select jsonb_build_object('id', x.id, 'names', x.names, 'address', x.address, 'asked_on', x.asked_on, 'contact_id', x.contact_id, 'lifted_at', x.lifted_at) from public.outreach_stops x where x.id = s.id);
@@ -1121,11 +1128,15 @@ $$;
 -- Anything else is nobody's, however few are on the title and whoever has asked before: one owner with their tenant's record, an initial, a married name, a
 -- short form ("Jo" for "John", "Quin" for "Quinton"), a company, a title with no names. It never lands on somebody who may not have asked: he is
 -- asked on the page ('ask' in agent_outreach_row), unless they are plainly another one on the title and their name is not one of those who asked.
+-- His yes is remembered: when a stop for exactly these names at this address still holds and is on this letter's person (or it is this letter's own, or
+-- the letter has no person), it is that person asking again. One he lifted, or took off them, is no yes; nor is a yes for other names, or for these and more.
 create function public.outreach_not_theirs(r public.outreach_rows, p_folds text[]) returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from unnest(public.outreach_folds(r.people)) x(t) where x.t <> all (p_folds) and public.outreach_theirs(array[x.t], array[r.contact_id]))
 $$;
 create function public.outreach_whose(r public.outreach_rows, p_folds text[]) returns uuid language sql stable security definer set search_path = public as $$
-  select case when not public.outreach_not_theirs(r, p_folds) and public.outreach_theirs(p_folds, array[r.contact_id]) then r.contact_id end
+  select coalesce(case when not public.outreach_not_theirs(r, p_folds) and public.outreach_theirs(p_folds, array[r.contact_id]) then r.contact_id end,
+    (select s.contact_id from public.outreach_stops s where s.lifted_at is null and s.kind = 'asked' and s.folds = p_folds and s.addr_key = r.addr_key and s.contact_id is not null
+       and (s.contact_id = r.contact_id or s.row_id = r.id or r.contact_id is null) order by s.contact_id is distinct from r.contact_id, s.row_id is distinct from r.id, s.created_at, s.id limit 1))
 $$;
 -- of these names, the ones with no "do not contact" yet on any of those records (p_own: on that one), without a name whose own one Tim lifted:
 -- that stays lifted, unless they have asked since, under whichever of their names (or did at p_since, when the one being saved isn't in a name of theirs)
@@ -1135,15 +1146,15 @@ create function public.outreach_names_left(p_ids uuid[], p_names text[], p_own u
   select coalesce(array_agg(x.t order by x.o), '{}') from unnest(p_names) with ordinality x(t, o)
     where not exists (select 1 from h where h.o = x.o and h.lifted_at is null and (p_own is null or h.contact_id = p_own))
       and not exists (select 1 from h where h.o = x.o and h.lifted_at is not null and not coalesce(h.lifted_at < p_since, false)
-        and not exists (select 1 from public.outreach_stops l where l.contact_id = any (p_ids) and l.kind <> 'died' and l.lifted_at is null and l.created_at > h.lifted_at and public.outreach_theirs(l.folds, p_ids)))
+        and not exists (select 1 from public.outreach_stops l where l.contact_id = any (p_ids) and l.kind <> 'died' and l.lifted_at is null and coalesce(l.asked_again_at, l.created_at) > h.lifted_at and public.outreach_theirs(l.folds, p_ids)))
 $$;
--- one more put on for another name of the same person, with the same day and time (it is no new request, so it brings back nothing he has lifted since); no names: theirs is a record with no full name, so the same names at the same address
+-- one more put on for another name of the same person, with the same day, and the time they last asked (it is no new request, so it brings back nothing he has lifted since); no names: theirs is a record with no full name, so the same names at the same address
 create function public.outreach_name_put(p_who uuid, p_names text[], s public.outreach_stops, p_from uuid default null) returns uuid[] language plpgsql security definer set search_path = public as $$
 declare f text[] := case when cardinality(p_names) = 0 then s.folds else public.outreach_folds(p_names) end; sid uuid;
 begin
   insert into public.outreach_stops (names, folds, name_words, address, addr_key, contact_id, why, kind, from_stop, asked_on, created_at, created_by)
   values (left(coalesce(nullif(array_to_string(p_names, ' and '), ''), s.names), 500), f, public.outreach_words('', f), case when cardinality(p_names) = 0 then s.address else '' end, case when cardinality(p_names) = 0 then s.addr_key end, p_who,
-    left('The same person as ' || s.names || case s.kind when 'status' then ', who is marked do not contact in People' else ', who asked not to be contacted' end, 1000), s.kind, p_from, s.asked_on, s.created_at, public.outreach_by()) returning id into sid;
+    left('The same person as ' || s.names || case s.kind when 'status' then ', who is marked do not contact in People' else ', who asked not to be contacted' end, 1000), s.kind, p_from, s.asked_on, coalesce(s.asked_again_at, s.created_at), public.outreach_by()) returning id into sid;
   return public.outreach_stop_apply(sid, null);
 end $$;
 -- a stop that is on somebody's record holds for every name they go by, the names of records joined into theirs too. On a record under two
@@ -1156,7 +1167,7 @@ begin
   select * into s from public.outreach_stops where id = p_stop; if s.id is null or s.lifted_at is not null or s.kind = 'died' then return '{}'; end if;
   p_contact := public.outreach_person_now(p_contact); ids := public.outreach_person_all(p_contact);
   if exists (select 1 from public.crm_contacts c where c.id = any (ids) and public.outreach_joint(c)) and cardinality(s.folds) < 2 and not public.outreach_body(s.names) and (cardinality(ids) = 1 or not public.outreach_theirs(s.folds, ids)) then return '{}'; end if;
-  nms := public.outreach_names_left(ids, public.outreach_person_names(ids), null, coalesce(p_since, s.created_at)); if cardinality(nms) = 0 then return '{}'; end if;
+  nms := public.outreach_names_left(ids, public.outreach_person_names(ids), null, coalesce(p_since, s.asked_again_at, s.created_at)); if cardinality(nms) = 0 then return '{}'; end if;
   return public.outreach_name_put(p_contact, nms, s, s.id);
 end $$;
 
@@ -1291,7 +1302,7 @@ begin
       if cardinality(own) > 0 then   -- the names on its own record that are this person's
         nms := public.outreach_names_left(ids, array(select x.t from unnest(own) with ordinality x(t, o) where exists (select 1 from unnest(al) a(t) where public.outreach_same(public.directory_fold(a.t), public.directory_fold(x.t))) order by x.o), who);
         if cardinality(nms) = 0 then continue; end if;
-      elsif exists (select 1 from public.outreach_stops y where y.contact_id = who and y.folds = s.folds and y.kind <> 'died' and y.lifted_at > s.created_at) then continue; end if;   -- he took it off here since
+      elsif exists (select 1 from public.outreach_stops y where y.contact_id = who and y.folds = s.folds and y.kind <> 'died' and y.lifted_at > coalesce(s.asked_again_at, s.created_at)) then continue; end if;   -- he took it off here since
     end if;
     bs := bs || public.outreach_name_put(who, nms, s);
   end loop;
