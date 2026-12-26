@@ -2717,6 +2717,10 @@ button.ps-row:hover { border-color: var(--accent); }
 :root[data-theme="dark"] .pm-hit:focus-visible .pm-dot { outline-color: #F2EEE9; }
 @media (min-width: 700px) { .pv-views { max-width: 460px; } .pm-card { right: auto; width: 380px; } .ps { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; } .lo-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 900px) { body.pnav-on #ldPv { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; } body.pnav-on #ldPv .pv-views { flex: 0 0 460px; } body.pnav-on #ldPv .pv-key { margin-top: 12px; }
+  /* the views, the key and Selling or Buying share one line, so seven leads fit a laptop's screen; the sources, when there are any, follow on their own */
+  body.pnav-on #ldList:has(> #ldPv) { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 14px; } body.pnav-on #ldList:has(> #ldPv) > *, body.pnav-on #ldList:has(> #ldPv) > #ldTop > * { flex: 0 0 100%; min-width: 0; max-width: 100%; order: 3; }
+  body.pnav-on #ldList:has(> #ldPv) > #ldHd { order: 0; } body.pnav-on #ldList:has(> #ldPv) > #ldPv { flex: 1 1 654px; order: 1; gap: 0 14px; } body.pnav-on #ldList #ldPv .pv-views { flex: 1 1 290px; max-width: 460px; }
+  body.pnav-on #ldList:has(> #ldPv) > #ldTop { display: contents; } body.pnav-on #ldList:has(> #ldPv) > #ldTop > .ld-tabs { flex: 0 1 auto; order: 1; margin-top: 12px; } body.pnav-on #ldList:has(> #ldPv) > #ldTop > :is(.lt-k, .lt-scroll) { order: 2; }
   body.pnav-on main:has(> #pnPage) { max-width: 1180px; } body:has(main > #pnPage) .p-up-row { max-width: 1180px; }
   body.pnav-on #pnPage { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 0 28px; align-items: start; } body.pnav-on #pnTop { grid-column: 1 / -1; } body.pnav-on #pnPage .pm-map { height: min(62vh, 620px); } body.pnav-on #pnList { margin-top: 52px; } }
 /* Wide layout, step 1 (Tim, 20 December 2026): the frame, Leads and Home. Only Tim's portal pages (body.pnav-on, the portal menu showing),
