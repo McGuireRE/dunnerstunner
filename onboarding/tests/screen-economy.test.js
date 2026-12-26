@@ -121,18 +121,18 @@ const out = {}; const errs = [];
     expect(!o.stepFoot.nav && o.stepFoot.bar && o.stepFoot.home && o.stepFoot.barBottom === 844 && o.stepFoot.homeW >= 44 && !(await side(p)), scheme + ' step page: one bar at the foot, with Home: ' + JSON.stringify(o.stepFoot));
     await p.click('#actHome'); await wait(p, 900); o.homeFromStep = [await at(p), await foot()];
     expect(o.homeFromStep[0] === '/portal/' && o.homeFromStep[1].nav && !o.homeFromStep[1].home, scheme + ' Home in the step bar goes Home, and the menu comes back: ' + JSON.stringify(o.homeFromStep));
-    // Properties: no count tiles; chips carry the counts; one + New with a short menu; compact rows that open
+    // Properties: no count tiles; chips carry the counts; one + New with a short menu; tiles that open
     await open(p, 'properties', 900);
     o.props = await p.evaluate(() => ({ stats: document.querySelectorAll('#main .stats, #main .stat').length, chips: Array.from(document.querySelectorAll('#main .chip-row .chip')).map(c => c.textContent.replace(/\s+/g, ' ').trim()), menuShut: document.getElementById('pNewMenu').hidden,
-      head: !!document.querySelector('#main thead') && getComputedStyle(document.querySelector('#main thead')).display, rows: Array.from(document.querySelectorAll('#main tr[data-prop]')).map(r => [r.querySelector('strong').textContent, r.querySelector('.p-sub') ? r.querySelector('.p-sub').textContent : '', Math.round(r.getBoundingClientRect().height)]), toolbar: !!document.querySelector('#main .toolbar #newAg') }));
-    expect(o.props.stats === 0 && JSON.stringify(o.props.chips) === JSON.stringify(['All 2', 'Before signing 1', 'Signed 1', 'Finished 0']) && o.props.menuShut && o.props.head === 'none' && !o.props.toolbar, scheme + ' Properties: chips with counts, no tiles, + New shut: ' + JSON.stringify(o.props));
-    expect(o.props.rows.length === 2 && o.props.rows.every(r => !/,/.test(r[0]) && /Dunedin/.test(r[1]) && r[2] <= 90) && o.props.rows.some(r => /Owner One|Onie/.test(r[1]) && /MRE-2026-1001/.test(r[1])), scheme + ' Properties: street on its own line, the rest below, compact: ' + JSON.stringify(o.props.rows));
+      head: !!document.querySelector('#main thead') && getComputedStyle(document.querySelector('#main thead')).display, rows: Array.from(document.querySelectorAll('#main li[data-prop]')).map(r => [r.querySelector('strong').textContent, (r.querySelector('.lt-l') || {}).textContent || '', Math.round(r.getBoundingClientRect().height)]), toolbar: !!document.querySelector('#main .toolbar #newAg') }));
+    expect(o.props.stats === 0 && JSON.stringify(o.props.chips) === JSON.stringify(['All 2', 'Before signing 1', 'Signed 1', 'Finished 0']) && o.props.menuShut && !o.props.head && !o.props.toolbar, scheme + ' Properties: chips with counts, no count tiles, + New shut: ' + JSON.stringify(o.props));
+    expect(o.props.rows.length === 2 && o.props.rows.every(r => !/,/.test(r[0]) && r[1] && !/Dunedin/.test(r[1]) && r[2] <= 300) && o.props.rows.some(r => /Owner One|Onie/.test(r[1]) && /MRE-2026-1001/.test(r[1])), scheme + ' Properties: street on its own line, the rest below, on a tile: ' + JSON.stringify(o.props.rows));
     await p.click('#pNew'); await wait(p, 200); o.newMenu = await p.$$eval('#pNewMenu:not([hidden]) button', l => l.map(b => b.textContent)); await shot(p, `properties_${scheme}`);
     expect(JSON.stringify(o.newMenu) === JSON.stringify(['Disclosures check', 'Questions before we meet', "Let's agree: new agreement"]) && !(await side(p)), scheme + ' + New opens a short menu: ' + JSON.stringify(o.newMenu));
     await p.click('#main h1'); await wait(p, 200); expect(await p.$eval('#pNewMenu', m => m.hidden), scheme + ' a tap elsewhere shuts the menu');
     await p.click('#pNew'); await wait(p, 200); await p.click('#newPl'); await wait(p, 900); o.newGo = await at(p);
     expect(o.newGo === '/portal/processes/appraisal', scheme + ' + New, Questions before we meet: starts it: ' + o.newGo);
-    await open(p, 'properties', 900); await p.click('tr[data-prop="P1"]'); await wait(p, 900);
+    await open(p, 'properties', 900); await p.click('li[data-prop="P1"]'); await wait(p, 900);
     expect((await at(p)) === '/portal/properties/P1', scheme + ' a row opens its property');
     // the property file: explanations under question marks
     // ── pass 2: the property file folds ──

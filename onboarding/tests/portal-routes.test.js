@@ -97,7 +97,7 @@ const out = {}; const errs = [];
   A = await mk(390, 'light'); p = A.p; await signIn(p, PB);
   const T = {
     '': async () => (await p.$('#pHome')) && /Write their updated plan/.test(await p.textContent('#pNeeds')),
-    'properties': async () => (await p.textContent('h1')) === 'Properties' && !!(await p.$('tr[data-prop="P1"]')) && !(await p.$('#d-needs')),
+    'properties': async () => (await p.textContent('h1')) === 'Properties' && !!(await p.$('li[data-prop="P1"]')) && !(await p.$('#d-needs')),
     'properties/P1': async () => (await p.textContent('#stepName')) === 'Property file' && /12 Pine Hill Road/.test(await p.textContent('main')),
     'properties/P1/offers': async () => !!(await p.$('#offTile')),
     'properties/P1/documents': async () => !!(await p.$('#repo')),
@@ -182,7 +182,7 @@ const out = {}; const errs = [];
   A = await mk(390, 'light'); p = A.p; await signIn(p, PB); await open(p, '');
   const menu = async t => { await p.click(`#pNav a:has-text("${t}")`); await wait(p, 700); };
   await menu('Properties'); out.m1 = [await at(p), (await chrome(p)).current];
-  await p.click('tr[data-prop="P1"]'); await wait(p, 700); out.m2 = [await at(p), (await chrome(p)).up];
+  await p.click('li[data-prop="P1"]'); await wait(p, 700); out.m2 = [await at(p), (await chrome(p)).up];
   await p.click('[data-agopen]'); await wait(p, 700); out.m3 = await at(p);
   await p.click('#pUp'); await wait(p, 700); out.m4 = await at(p);
   await menu('People'); out.m5 = await at(p);
@@ -267,7 +267,7 @@ const out = {}; const errs = [];
 
   // ── 4. Unsaved work: asked on the menu, a link, back and forward; staying put keeps the page and its address ──
   process.stderr.write('step 4\n');
-  A = await mk(390, 'light'); p = A.p; await signIn(p, PB); await open(p, 'properties'); await p.click('tr[data-prop="P3"]'); await wait(p, 700);
+  A = await mk(390, 'light'); p = A.p; await signIn(p, PB); await open(p, 'properties'); await p.click('li[data-prop="P3"]'); await wait(p, 700);
   const unsavedMsg = /not saved yet/;
   await p.fill('#pfAddr', '7 Quiet Lane, Dunedin North');
   answer = false; asked = [];
@@ -300,7 +300,7 @@ const out = {}; const errs = [];
     c = await chrome(p); expect(!c.nav && !c.up && !asked.length, `${what}: no menu, no up link, no question: ${JSON.stringify(c)} ${asked.length}`);
   };
   // the appointment's signing page, reached the way Tim gets there (Properties, the property, its agreement, the appointment, Signing)
-  await open(p, 'properties'); await p.click('tr[data-prop="P2"]'); await wait(p, 700); await p.click('[data-agopen]'); await wait(p, 700);
+  await open(p, 'properties'); await p.click('li[data-prop="P2"]'); await wait(p, 700); await p.click('[data-agopen]'); await wait(p, 700);
   await p.click('#editAg'); await wait(p, 700); await p.click('.ttab[data-tp="2"]'); await wait(p, 700);
   out.signAt = await at(p);
   expect(out.signAt === '/portal/properties/P2/agreement/A2/edit/3', 'the signing page has its address: ' + out.signAt);

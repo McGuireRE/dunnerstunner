@@ -4817,6 +4817,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const shown = inRemoved ? [] : props.filter(grp(DASH_FILTER)[2]);
     const latestAg = p => (p.agreements || []).slice().sort((a, b) => a.created_at < b.created_at ? 1 : -1)[0];
     const owners = p => (p.property_people || []).filter(x => (x.role || 'owner') === 'owner').slice().sort((a, b) => a.position - b.position).map(x => callName(x) || x.legal_name).filter(Boolean).join(', ');
+    // the portal: a picture tile a home, its stage on the picture; the street in bold, then the suburb and owners, then the reference and when it last changed
+    const tile = r => { const la = latestAg(r), a = tileAddr(r.address), cut = a.indexOf(','), street = (cut > 0 ? a.slice(0, cut) : a) || '(no address yet)', rest = cut > 0 ? a.slice(cut + 1).trim() : '';
+      const l1 = [rest, owners(r), la && la.ref].filter(Boolean).map(t => `<span translate="no">${esc(t)}</span>`).join(' · ');
+      return `<li class="lt" data-prop="${esc(r.id)}"><div class="lt-pic">${homePicSlot(r.id, street, r.pic)}<span class="lt-kind">${esc(stageName(r.stage))}</span></div>
+        <div class="lt-t">${plink('properties/' + r.id, `<strong translate="no">${esc(street)}</strong>`, 'lt-go')}${l1 ? `<span class="lt-l">${l1}</span>` : ''}<span class="lt-by">Updated ${esc(shortDay(r.updated_at))}</span></div></li>`; };
     main().innerHTML = `<div class="view-pad"${PORTAL ? ' id="pPropList"' : ''}>
       <span class="agent-flag af-plain">Only you see this</span>
       ${PORTAL ? `<div class="p-head"><h1>Properties</h1><button class="btn primary" type="button" id="pNew" aria-haspopup="true" aria-expanded="false" aria-controls="pNewMenu">+ New</button></div>
@@ -4834,12 +4839,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${inRemoved ? `<div style="margin-top:10px" id="pOffList">${offs.map(s => `<div class="card tight"><strong translate="no">${esc(s.label || 'No address yet')}</strong><span class="small p-sub">${shelfJoined(s) ? shelfJoined(s) + ' ' + esc(shortDay(s.at)) + '.' : `Removed ${esc(shortDay(s.at))}. ${esc(shelfLeft(s.at))}`}</span>${shelfWith(s) ? `<span class="small p-sub">${esc(shelfWith(s))}</span>` : ''}${shelfJoined(s) ? '' : `
         <div class="toolbar" style="margin:8px 0 0"><button class="btn ghost" type="button" data-pback="${esc(s.record_id)}">Bring it back</button></div>`}</div>`).join('')}</div>
       <p class="small" style="margin-top:10px">A removed file waits here for ${SHELF_DAYS} days. After that it stays hidden for good. Nothing in it is wiped.</p>` : ''}
-      ${inRemoved ? '' : shown.length ? `<div class="card tight" style="overflow-x:auto;margin-top:10px"><table class="tbl"><thead><tr><th>Property</th><th>Owners</th><th>Where it's up to</th><th class="hide-sm">Updated</th></tr></thead><tbody>
+      ${inRemoved ? '' : shown.length ? PORTAL ? `<ul class="lt-grid" id="pPropTiles">${shown.map(tile).join('')}</ul>` : `<div class="card tight" style="overflow-x:auto;margin-top:10px"><table class="tbl"><thead><tr><th>Property</th><th>Owners</th><th>Where it's up to</th><th class="hide-sm">Updated</th></tr></thead><tbody>
       ${shown.map(r => { const la = latestAg(r);
-        // the portal: street in bold on one line, then the rest of the address, owners and reference; the stage on the right
-        const a = String(r.address || ''), cut = a.indexOf(','), street = cut > 0 ? a.slice(0, cut) : a, rest = cut > 0 ? a.slice(cut + 1).trim() : '';
-        const first = PORTAL ? `<strong translate="no">${esc(street || '(no address yet)')}</strong><span class="small p-sub">${[rest ? `<span translate="no">${esc(rest)}</span>` : '', owners(r) ? `<span translate="no">${esc(owners(r))}</span>` : '', la ? esc(la.ref) : ''].filter(Boolean).join(' · ')}</span>`
-          : `<strong>${esc(r.address || '(no address yet)')}</strong>${la ? `<br><span class="small">${esc(la.ref)}</span>` : ''}`;
+        const first = `<strong>${esc(r.address || '(no address yet)')}</strong>${la ? `<br><span class="small">${esc(la.ref)}</span>` : ''}`;
         return `<tr class="click" data-prop="${r.id}" ${la ? `data-ag="${la.id}"` : ''} ${(r.prelistings || [])[0] ? `data-plrow="${r.prelistings[0].id}"` : ''}><td>${first}</td><td class="p-own">${esc(owners(r) || '–')}</td><td>${stagePill(r.stage)}</td><td class="small hide-sm">${esc(fmtDT(r.updated_at))}</td></tr>`; }).join('')}
       </tbody></table></div>` : `<div class="card note tight" style="margin-top:10px"><p class="small" style="margin:0">${props.length ? 'None here.' : PORTAL ? 'No properties yet. Start one from + New.' : 'No properties yet. Start with Questions before we meet or Let\'s agree.'}</p></div>`}
       ${PORTAL ? '' : '<div class="toolbar"><button class="btn ghost" type="button" id="newInsp">Disclosures check</button><button class="btn ghost" type="button" id="newPl">Questions before we meet</button><button class="btn primary" type="button" id="newAg">Let\'s agree: new agreement</button></div>'}
@@ -4859,6 +4861,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#newPl').addEventListener('click', () => viewPrelistingAgent(null));
     $('#newInsp').addEventListener('click', viewInspectStart);
     $$('tr[data-prop]').forEach(tr => tr.addEventListener('click', () => viewProperty(tr.dataset.prop)));
+    if ($('#pPropTiles')) homeTilePics($('#pPropTiles'));
     // (097: a file joined to another has no button: it says where its things are now)
     $$('[data-pback]').forEach(b => b.addEventListener('click', async () => {
       b.disabled = true; let r; try { r = await sb.rpc('agent_property_shelve', { p_id: b.dataset.pback, p_action: 'restore' }); } catch (e) { r = { error: e }; }
@@ -13312,6 +13315,25 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const picHTML = (d, own) => `<img class="lt-img" data-ldpic="${esc(own || '')}" data-lth="${esc(d.thumb_path)}" data-bk="${esc(d.bucket || RBUCKET)}" data-doc="${esc(d.id)}" loading="lazy" decoding="async" alt="">`;
   // 108: when a home may go live, in words. Leads doesn't wait for the timelines, so they can still be on their way, or not have loaded
   const leadLiveSay = l => l.golive ? esc(l.golive.say) : !l.pk ? '' : LEADS.tl === false ? 'Go-live didn\'t load' : 'Go-live loading...';
+  // Properties and Appraisals as the same tiles (Tim, 27 December 2026: "I would like this look applied to all profile cards under properties
+  // and appraisals too"). A tile is drawn at once with homePicSlot, then homeTilePics puts in each home's picture, as leadCardPic chooses it
+  // (picked: a picture's id, when one is chosen for the home). A home with none has the camera, whose photo goes through the one uploader onto
+  // the home; an appraisal with no home on file has a plain house
+  const HOUSE_SVG = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 11 12 4l8.5 7M6 9.5V20h12V9.5M10 20v-6h4v6"/></svg>';
+  const homePicSlot = (pid, name, picked) => `<span class="lt-slot" data-homepic="${okId(pid) ? esc(pid) : ''}" data-name="${esc(name)}" data-picked="${esc(picked || '')}"></span>`;
+  async function homeTilePics(box) {
+    const slots = $$('[data-homepic]', box), by = await leadPicsLoad([...new Set(slots.map(s => s.dataset.homepic).filter(okId))], 'property_id'); if (!box.isConnected) return;
+    slots.forEach(s => { const pid = s.dataset.homepic, d = pid && leadCardPic(by.get(pid), s.dataset.picked);
+      s.outerHTML = d ? picHTML(d, pid) : !pid ? `<span class="lt-ini">${HOUSE_SVG}</span>`
+        : `<label class="lt-cam file-btn" data-ldpic="${esc(pid)}" title="Take a photo" aria-label="Take a photo of ${esc(s.dataset.name)}">${CAM_SVG}<input type="file" accept="image/*" capture="environment" data-homecam="${esc(pid)}"></label>`; });
+    tileThumbs();
+    $$('[data-homecam]', box).forEach(inp => inp.addEventListener('change', async () => {
+      const files = Array.from(inp.files || []), pid = inp.dataset.homecam, cams = () => $$('label.lt-cam', box).filter(x => x.dataset.ldpic === pid); inp.value = ''; if (!files.length) return;
+      cams().forEach(x => x.classList.add('busy'));
+      const r = await rqAdd(files, { pid, kind: 'Photo' }), it = r && r.keys.length ? RQ.items.get(r.keys[0]) : null, th = it ? rqThumb(it) : '';
+      cams().forEach(x => { if (th) x.outerHTML = `<img class="lt-img" data-ldpic="${esc(pid)}" src="${esc(th)}" alt="">`; else x.classList.remove('busy'); });   // two appraisals of one home both show it
+      if (r && r.added && navigator.onLine === false) toast('Kept on this phone. It sends by itself when the signal returns.'); }));
+  }
   // the tile's last line says what the tiles are arranged by
   function leadByHTML(c, by) {
     const l = c.main, say = (t, cls) => `<span class="lt-by${cls ? ' ' + cls : ''}">${t}</span>`;
@@ -15583,12 +15605,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       await sb.rpc('agent_appraisal_purge', { p_id: id, p_dry: false });
     } catch (_) { } } } finally { APV_SWEEPING = false; }
   }
-  // Appraisals: compact rows under four chips (Drafts, Sent, Archived, Removed), one "more" button a row, and the libraries in one fold
+  // Appraisals: picture tiles under the chips Drafts, Sent and Archived, one "more" button a tile; Removed as plain rows; the libraries in one fold
   let APV_TAB = 'drafts';
   async function viewPortalAppraisals(keep) {
     header('Appraisals', '', 0); actions(false);
     if (keep !== true) main().innerHTML = '<div class="loading">Loading...</div>';
-    let rows = []; try { rows = (await must(sb.from('appraisal_views').select('id,title,address,status,updated_at,prepared_for').order('updated_at', { ascending: false }))) || []; } catch (_) { rows = []; }
+    let rows = []; try { rows = (await must(sb.from('appraisal_views').select('id,property_id,title,address,status,updated_at,prepared_for').order('updated_at', { ascending: false }))) || []; } catch (_) { rows = []; }
     const shelf = await shelfRows('appraisal');
     let snaps = []; try { const { data, error } = await sb.from('appraisal_snapshots').select('appraisal_id,sent_at'); if (!error && Array.isArray(data)) snaps = data; } catch (_) { }
     // what the database will refuse to delete even though it was never sent: an update of a sent appraisal, and one that Questions
@@ -15605,7 +15627,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!lists[APV_TAB]) APV_TAB = 'drafts';
     const TABS = [['drafts', 'Drafts'], ['sent', 'Sent'], ['archived', 'Archived'], ['removed', 'Removed']];
     const cut = a => { a = String(a || '').trim(); const i = a.indexOf(','); return i > 0 ? [a.slice(0, i).trim(), a.slice(i + 1).split(',')[0].trim()] : [a, '']; };
-    const row = r => { const [street, suburb] = cut(r.address), sent = r.status === 'sent', when = sent && sentOn(r.id) ? 'sent ' + shortDay(sentOn(r.id)) : 'updated ' + shortDay(r.updated_at), arch = APV_TAB === 'archived';
+    const row = r => { const [street, suburb] = cut(r.address), sent = r.status === 'sent', when = sent && sentOn(r.id) ? 'Sent ' + shortDay(sentOn(r.id)) : 'Updated ' + shortDay(r.updated_at), arch = APV_TAB === 'archived';
       const t0 = (r.title || '').trim(), name = street || (/^market appraisal$/i.test(t0) ? '' : t0) || 'No address yet';   // as appraisal_shelf_label names it
       const acts = [plink(`appraisals/${r.id}`, 'Open', 'btn ghost'), sent ? plink(`appraisals/${r.id}/copy`, 'Their copy', 'btn ghost') : plink(`appraisals/${r.id}/present`, 'Present', 'btn ghost'),
         `<button class="btn ghost" type="button" data-apvdo="${arch ? 'unarchive' : 'archive'}" data-id="${esc(r.id)}">${arch ? 'Back to the list' : 'Archive'}</button>`,
@@ -15613,10 +15635,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const why = sent ? `Sent${sentOn(r.id) ? ' ' + esc(shortDay(sentOn(r.id))) : ''}, so it can't be deleted. ${arch ? 'It is archived: off your list, with their link and sealed copy as they are.' : 'Archiving takes it off this list; their link and sealed copy stay as they are.'}`
         : noDel.has(r.id) ? 'It can\'t be deleted: it is an update of an appraisal already sent, or Questions before we meet were started from it. It can be archived.'
         : `Never sent, so it can be deleted. It sits in Removed for ${SHELF_DAYS} days first.`;
-      return `<tr class="click" data-apvrow="${esc(r.id)}"><td><strong translate="no">${esc(name)}</strong><span class="small p-sub">${[suburb ? `<span translate="no">${esc(suburb)}</span>` : '', (r.prepared_for || '').trim() ? `<span translate="no">${esc(r.prepared_for.trim())}</span>` : 'no owner yet', esc(when)].filter(Boolean).join(' · ')}</span></td>
-        <td><span class="pill ${sent ? 'signed' : 'of-draft'}">${sent ? 'Sent' : 'Draft'}</span></td>
-        <td style="text-align:right;white-space:nowrap"><button class="btn ghost apv-more" type="button" aria-label="More for ${esc(name)}" aria-expanded="false" aria-controls="apvAct-${esc(r.id)}" data-apvmore="${esc(r.id)}">&#8943;</button></td></tr>
-        <tr class="apv-act" id="apvAct-${esc(r.id)}" hidden><td colspan="3"><div class="toolbar" style="margin:0">${acts}</div><p class="small" style="margin:8px 0 0">${why}</p></td></tr>`; };
+      // its actions open on a line of their own under the tile's row (the grid closes the gap beside the tile)
+      return `<li class="lt" data-apvrow="${esc(r.id)}"><div class="lt-pic">${homePicSlot(r.property_id, name)}<span class="lt-kind">${sent ? 'Sent' : 'Draft'}</span></div>
+        <div class="lt-t">${plink('appraisals/' + r.id, `<strong translate="no">${esc(name)}</strong>`, 'lt-go')}<span class="lt-l">${[suburb ? `<span translate="no">${esc(suburb)}</span>` : '', (r.prepared_for || '').trim() ? `<span translate="no">${esc(r.prepared_for.trim())}</span>` : 'no owner yet'].filter(Boolean).join(' · ')}</span><span class="lt-by">${esc(when)}</span></div>
+        <button class="btn ghost apv-more" type="button" aria-label="More for ${esc(name)}" aria-expanded="false" aria-controls="apvAct-${esc(r.id)}" data-apvmore="${esc(r.id)}">&#8943;</button></li>
+        <li class="apv-act" id="apvAct-${esc(r.id)}" hidden><strong translate="no">${esc(name)}</strong><div class="toolbar" style="margin:6px 0 0">${acts}</div><p class="small" style="margin:8px 0 0">${why}</p></li>`; };
     const gone = s => { const withFile = !!(s.kept || {}).with_property;
       return `<tr><td><strong translate="no">${esc(s.label || 'No address yet')}</strong><span class="small p-sub">Removed ${esc(shortDay(s.at))}${withFile ? ' with its property file' : ''} · gone for good on ${esc(shortDay(shelfGoneOn(s.at)))}</span></td>
         <td style="text-align:right">${withFile ? plink('properties', 'Its file', 'btn link') : `<button class="btn ghost" type="button" style="white-space:nowrap" data-apvdo="restore" data-id="${esc(s.record_id)}">Bring back</button>`}</td></tr>`; };
@@ -15624,7 +15647,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = `<div class="view-pad" id="apvList"><span class="agent-flag af-plain">Only you see this</span>
       <div class="p-head" id="apvNewRow"><h1>Appraisals</h1>${plink('appraisals/new', '+ New', 'btn primary')}</div>
       <div class="chip-row" role="tablist">${TABS.map(([k, l]) => `<button class="chip" type="button" role="tab" aria-selected="${APV_TAB === k}" data-apvtab="${k}" style="${APV_TAB === k ? 'border-color:var(--accent);background:var(--accent-soft)' : ''}">${l} <span class="small">${lists[k].length}</span></button>`).join('')}</div>
-      ${cur.length ? `<div class="card tight" style="margin-top:10px"><table class="tbl" style="width:100%" id="apvRows"><tbody>${body}</tbody></table></div>`
+      ${cur.length ? APV_TAB === 'removed' ? `<div class="card tight" style="margin-top:10px"><table class="tbl" style="width:100%" id="apvRows"><tbody>${body}</tbody></table></div>` : `<ul class="lt-grid" id="apvRows">${body}</ul>`
         : `<div class="card note tight" style="margin-top:10px"><p class="small" style="margin:0">${rows.length || shelf.length ? 'None here.' : 'No appraisals here yet. Start one from + New.'}</p></div>`}
       ${APV_TAB === 'removed' ? `<p class="small" style="margin-top:10px">Removed appraisals wait here for ${SHELF_DAYS} days, then they are deleted for good.</p>` : ''}
       <p class="small no-print" style="margin-top:10px">${plink('area-reports', 'Area reports')}: a year of sales around a home, made for one person.</p>
@@ -15632,11 +15655,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="pfold-b"><div class="toolbar">${plink('appraisals/templates', 'Templates', 'btn ghost')}${plink('appraisals/documents', 'Standard documents', 'btn ghost')}${plink('appraisals/sales', 'Sales library', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}${plink('appraisals/reviews', 'Google reviews', 'btn ghost')}${plink('settings/about', 'About and contact', 'btn ghost')}${plink('settings/report-picture', 'Sales report picture', 'btn ghost')}</div></div></details>
     </div>`;
     $$('[data-apvtab]').forEach(b => b.addEventListener('click', () => { APV_TAB = b.dataset.apvtab; viewPortalAppraisals(true); }));
-    // a row opens its appraisal; its "more" button opens the row's own actions (one row's at a time)
-    $$('[data-apvmore]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); const mine = $('#apvAct-' + b.dataset.apvmore), was = !mine.hidden;
+    // a tile opens its appraisal; its "more" button opens its own actions (one tile's at a time)
+    if (APV_TAB !== 'removed' && cur.length) homeTilePics($('#apvRows'));
+    $$('[data-apvmore]').forEach(b => b.addEventListener('click', () => { const mine = $('#apvAct-' + b.dataset.apvmore), was = !mine.hidden;
       $$('#apvRows .apv-act').forEach(x => { x.hidden = true; }); $$('[data-apvmore]').forEach(x => x.setAttribute('aria-expanded', 'false'));
       mine.hidden = was; b.setAttribute('aria-expanded', String(!was)); }));
-    $$('tr[data-apvrow]').forEach(tr => tr.addEventListener('click', e => { if (e.target.closest('button, a')) return; portalNav('appraisals/' + tr.dataset.apvrow); }));
     const DONE = { archive: 'Archived', unarchive: 'Back on your list', remove: `Removed. You have ${SHELF_DAYS} days to bring it back.`, restore: 'Brought back' };
     $$('[data-apvdo]').forEach(b => b.addEventListener('click', async () => {
       b.disabled = true; let r; try { r = await sb.rpc('agent_appraisal_shelve', { p_id: b.dataset.id, p_action: b.dataset.apvdo }); } catch (e) { r = { error: e }; }

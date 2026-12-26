@@ -174,7 +174,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 
   // ── 6. A lead's property appears in no list of property files; the pickers say "On your leads" ──
   await go(p, 'properties', 1200);
-  out.propsList = await p.$$eval('tr[data-prop]', l => l.map(x => x.dataset.prop));
+  out.propsList = await p.$$eval('li[data-prop]', l => l.map(x => x.dataset.prop));
   expect(out.propsList.length === 2 && !out.propsList.includes(P1L) && !out.propsList.includes(L2.property_id), 'Properties: only the files: ' + JSON.stringify(out.propsList));
   await go(p, 'people', 1200); out.people = await txt(p, '#pPeopleList');
   expect(/Owner One/.test(out.people) && /Vendor Three/.test(out.people) && (await p.$$eval('#pPeopleList li', l => l.filter(x => /Owner One/.test(x.textContent)).every(x => x.querySelector('.lt-kind').textContent === 'Lead'))), '099: People shows leads too, marked Lead: ' + out.people);
@@ -232,7 +232,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   expect(d.crm_contacts.find(c => c.id === ownerTwo.contact_id).relationship === relBefore2 && !(await p.evaluate(() => JSON.parse(localStorage.getItem('callLog') || '[]'))).includes('rpc:agent_lead_met'), '(7 Dec, Tim\'s rule) "Here" at the First visit changes nothing about who they are and makes no agent_lead_met call')
   expect(out.pp.length === 1 && out.pp[0][1] === 'owner.two@example.com', 'Tim\'s tap is the moment a property_people row is first written: ' + JSON.stringify(out.pp));
   await go(p, 'leads'); expect(!(await p.$(`#ldRows li[data-lead="${L1.id}"]`)) && /Now a property file/.test(await txt(p, `#ldClosed li[data-lead="${L1.id}"]`)) && !!(await p.$(`#ldClosed li[data-lead="${L1.id}"] a[data-plink="properties/${P1L}"]`)), 'the lead leaves the list and points at the file');
-  await go(p, 'properties', 1200); expect((await p.$$eval('tr[data-prop]', l => l.map(x => x.dataset.prop))).includes(P1L), 'and the file is on Properties');
+  await go(p, 'properties', 1200); expect((await p.$$eval('li[data-prop]', l => l.map(x => x.dataset.prop))).includes(P1L), 'and the file is on Properties');
 
   // (review) agreement page 1, opened now the lead is a file, shows no council value he did not use
   await go(p, 'properties/' + P1L + '/agreement/new', 1500);
