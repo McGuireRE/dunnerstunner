@@ -4,15 +4,23 @@
 const { chromium } = require('playwright'); const { open, seed, PB, pic } = require('./tiles-help.js');
 const errs = [], out = { errs }, ok = (c, m) => { if (!c) errs.push(m); };
 const world = () => { const s = seed(), m = (id, contact_id, kind, value) => ({ id, contact_id, kind, value, value_norm: value.replace(/\s/g, ''), is_primary: true, source: 'tim', created_at: s.leads[0].created_at });
-  s.crm_contact_methods = [m('M1', 'C1', 'mobile', '021 555 0101'), m('M2', 'C1', 'email', 'ana@example.com'), m('M3', 'C2', 'mobile', '021 555 0102'), m('M4', 'C2', 'email', 'ben@example.com')]; return s; };
+  s.crm_contact_methods = [m('M1', 'C1', 'mobile', '021 555 0101'), m('M2', 'C1', 'email', 'ana@example.com'), m('M3', 'C2', 'mobile', '021 555 0102'), m('M4', 'C2', 'email', 'ben@example.com'), m('M5', 'C3', 'mobile', '64 21 555 0103')];
+  const t = s.leads[0].created_at; s.report_signups = [{ id: 'S1', first_name: 'Ana', last_name: 'Sample', email: 'ana@example.com', mobile: '021 555 0101', mainly: 'buying', contact_id: 'C1', lead_id: 'L2', consent: true, created_at: t, suburbs_viewed: [], open_count: 0 }];
+  s.person_links.push({ id: 'PLD', source: 'lead', source_id: 'L7', contact_id: 'C6', property_id: null, role: 'buyer', matched_by: 'new', doubt: 'They have the same name.', doubt_contact_id: 'C5', created_at: t }); return s; };
 (async () => {
   const b = await chromium.launch();
   for (const [width, scheme] of [[390, 'light'], [1280, 'dark']]) {
     const T = await open(b, { width, scheme, errs, seed: world }), p = T.p, S = `${width}: `, at = () => new URL(p.url()).pathname.replace(/^.*?\/portal\//, '');
     const edit = (fn, a) => p.evaluate(([f, x]) => { const d = JSON.parse(localStorage.getItem('mockdb')); (0, eval)('(' + f + ')')(d, x); localStorage.setItem('mockdb', JSON.stringify(d)); }, [String(fn), a]);
+    let asked = 0; p.on('dialog', d => { if (/not saved yet/.test(d.message()) || d.type() === 'beforeunload') asked++; });
+    const leave = async () => { asked = 0; await p.evaluate(() => document.querySelector('#pNav a[data-plink="people"]').click()); await T.wait(900); return asked; };
+    const type = (id, v) => p.$eval('#' + id, (e, x) => { for (let d = e.closest('details'); d; d = d.parentElement.closest('details')) d.open = true; e.value = x; e.dispatchEvent(new Event('input', { bubbles: true })); }, v), val = id => p.$eval('#' + id, e => e.value).catch(() => 'gone'), tap = async (s, ms) => { await p.$eval(s, e => e.click()); await T.wait(ms || 1500); };
     const reach = async c => { await T.go('people/' + c, 1300); return (await T.all('#pfReach a')).join(); };
     try {
       // ── the quick buttons ──
+      ok(await reach('C3') === 'Call', S + 'a mobile written a way that can\'t be checked against the stops: no Text: ' + await reach('C3'));
+      const links = () => p.$$eval('#ldReport a[href^="tel:"], #ldReport a[href^="mailto:"]', l => l.length); await T.go('people/C1', 1300); ok(await links() === 2, S + 'the sales report\'s number and email can be tapped: ' + await links());
+      await edit(d => { d.crm_contacts.find(x => x.id === 'C1').status = 'do_not_contact'; }); await T.go('people/C1', 1300); ok(await links() === 0 && /021 555 0101/.test(await T.txt('#ldReport')), S + 'do not contact: plain words there too'); await edit(d => { d.crm_contacts.find(x => x.id === 'C1').status = 'active'; });
       ok(await reach('C1') === 'Call,Text,Email', S + 'all three for someone who has said nothing: ' + await reach('C1'));
       await edit(d => { d.crm_contacts.find(x => x.id === 'C1').marketing_consent = 'opted_out'; }); ok(await reach('C1') === 'Call,Text', S + 'no to emails: no Email');
       await edit(d => { d.text_log = [{ id: 'TX1', to_norm: '+64215550101', status: 'note', purpose: 'stop', created_at: new Date().toISOString() }]; }); ok(await reach('C1') === 'Call', S + 'a number that asked the texts to stop: no Text');
@@ -22,8 +30,18 @@ const world = () => { const s = seed(), m = (id, contact_id, kind, value) => ({ 
       await edit(d => { d.crm_contacts.find(x => x.id === 'C2').status = 'do_not_contact'; }); ok(await reach('C2') === '', S + 'marked do not contact: none of them'); await edit(d => { d.crm_contacts.find(x => x.id === 'C2').status = 'active'; });
       await p.evaluate(() => localStorage.setItem('mockFailRpc', 'agent_person_reach')); ok(await reach('C2') === '' && await T.has('[data-pf-name]'), S + 'not known: none of them, and the page still opens'); await p.evaluate(() => localStorage.removeItem('mockFailRpc'));
 
+      // ── typed in one part of a goal, saved in another; and "I've connected" ──
+      await edit(d => { d.crm_contacts.find(x => x.id === 'C1').marketing_consent = 'unknown'; d.text_log = []; });
+      await T.go('people/C1/goals/L1', 1500); await type('ldENotes', 'half a note'); await type('ldStepT', 'Ring them'); await tap('#ldStepSave');
+      ok(await val('ldENotes') === 'half a note' && /Ring them/.test(await T.txt('#ldStepV')), S + 'a note half typed is still there after the step is saved: ' + await val('ldENotes')); await tap('#pfConnect'); ok(await val('ldENotes') === 'half a note' && await T.has('#pfUndo'), S + 'and after "I\'ve connected"');
+      ok(await leave() === 1, S + 'leaving still asks: ' + asked); await edit(d => { Object.assign(d.crm_contacts.find(x => x.id === 'C1'), { relationship: 'lead' }); });
+      await T.go('people/C1/goals/L1', 1500); await type('ldENotes', 'a whole note'); await tap('#ldESave'); ok(await val('ldENotes') === 'a whole note' && await leave() === 0, S + 'saved: leaving doesn\'t ask');
+      await T.go('people/C1/goals/L1', 1500); await type('ldStepT', 'half a step'); await tap('#ldCloseGo'); await p.$eval('input[name="ldWhy"]', e => { e.checked = true; }); await tap('#ldCloseGo', 0); await p.waitForFunction(() => /couldn't be kept/.test(document.body.textContent), null, { timeout: 6000 }).catch(() => errs.push(S + 'what has nowhere to go back to is said')); await T.go('people/C1/goals/L1', 1300); await tap('#ldReopen');
+      // "Same person" inside the goal, with something half typed on the page: he lands on the one kept, and the goal with them
+      await T.go('people/C6/goals/L7', 1500); await type('ldENotes', 'half a note'); await tap('[data-dsame]', 2500); ok(/^people\/C5/.test(at()) && await val('ldENotes') === 'half a note', S + 'same person: ' + at() + ' ' + await val('ldENotes')); await T.go('people/C1', 1300);
+
       // ── a goal whose person is archived ──
-      await edit(d => { const t = new Date().toISOString(); d.crm_contacts.find(x => x.id === 'C6').archived_at = t; d.leads.filter(l => l.id === 'L7').forEach(l => { l.status = 'closed'; l.closed_reason = 'no_reply'; l.closed_at = t; }); });
+      await edit(d => { const t = new Date().toISOString(); ['C5', 'C6'].forEach(c => { d.crm_contacts.find(x => x.id === c).archived_at = t; }); d.leads.filter(l => l.id === 'L7').forEach(l => { l.status = 'closed'; l.closed_reason = 'no_reply'; l.closed_at = t; }); });
       await T.go('leads/L7', 1400); ok(await T.has('#ldAlone #ldPage') && /Closed/.test(await T.txt('#ldAlone')), S + 'a buyer\'s goal by itself: ' + at() + ' ' + (await T.txt('#main')).slice(0, 80)); ok(!(await T.side()), S + 'no sideways scroll');
       await edit(d => { const t = new Date().toISOString(); d.crm_contacts.filter(x => ['C2', 'C5'].includes(x.id)).forEach(x => { x.archived_at = t; }); d.leads.filter(l => l.id === 'L6').forEach(l => { l.status = 'closed'; l.closed_reason = 'no_reply'; l.closed_at = t; }); });
       await T.go('leads/L6', 1400); ok(/^properties\/R5/.test(at()) && await T.has('[data-pf-name]'), S + 'a seller\'s goal on its home: ' + at());
@@ -36,6 +54,7 @@ const world = () => { const s = seed(), m = (id, contact_id, kind, value) => ({ 
         await p.$eval('#ldStepSave', e => e.click()); await T.wait(1300);
         ok(await kept() === 'half typed words', `${S}${page}: ${box} is kept: ${await kept()}`); ok(/Drop in a card/.test(await T.txt('#ldPage')) && await p.locator('#ldPage').count() === 1, S + page + ': and the goal shows its new step');
         const line = await T.txt(`[data-goal="${goal}"] > summary`); ok(goal === 'L10' || /Drop in a card/.test(line), S + page + ': and on its line: ' + line);
+        ok(await leave() === 1, S + page + ': leaving asks: ' + asked); await T.go(page, 1500); await half(); await p.$eval('#ldStepT', e => { for (let d = e.closest('details'); d; d = d.parentElement.closest('details')) d.open = true; });
         await p.$eval('[data-half]', e => { e.value = ''; }); await p.$eval('#ldStepT', e => { e.value = 'Ring in the morning'; }); await p.$eval('#ldStepSave', e => e.click()); await T.wait(1500); ok(!(await T.has('[data-half]')) && /Ring in the morning/.test(await T.txt('#ldPage')), S + page + ': nothing half typed: the whole page is drawn again');
       }
 
@@ -49,6 +68,9 @@ const world = () => { const s = seed(), m = (id, contact_id, kind, value) => ({ 
       ok(await got({ contact_id: 'C1' }) === 1, S + 'drawn again: the video is filed'); ok(!!(await header({ p_contact: 'C1' })).video, S + 'and picked: ' + JSON.stringify(await header({ p_contact: 'C1' }))); await p.waitForSelector('[data-pf-bg] video', { timeout: 5000 }).catch(() => errs.push(S + 'and shows on the page he is on'));
       await send('properties/R3', 2); await p.evaluate(() => { const a = document.createElement('a'); a.href = 'https://packages.dunnerstunner.co.nz/portal/people'; a.dataset.link = 'people'; document.body.appendChild(a); }); await p.evaluate(() => { history.pushState(null, '', '/portal/people'); dispatchEvent(new PopStateEvent('popstate')); }); await T.wait(6000);
       ok(at() === 'people', S + 'on another page: ' + at()); ok(await got({ property_id: 'R3' }) === 1 && !!(await header({ p_property: 'R3' })).video, S + 'gone to another page: the video is filed and picked');
+      // drawn again, and another picked while it was going: his newer pick stays
+      await p.evaluate(() => localStorage.removeItem('mockUploadDelay')); await edit(d => { d.crm_contacts.find(x => x.id === 'C1').relationship = 'lead'; }); await send('people/C1', 5); await tap('#pfConnect', 1000); await T.rpc('agent_profile_picture', { p_contact: 'C1', p_property: null, p_slot: 'header', p: { doc: 'D2' } }); await T.wait(5000);
+      ok((await header({ p_contact: 'C1' })).doc === 'D2' && await got({ contact_id: 'C1' }) === 2, S + 'the newer pick stays, and the video is filed: ' + JSON.stringify(await header({ p_contact: 'C1' })));
       // it didn't go, and he has moved on: he is told
       await send('properties/R2', 3); await p.evaluate(() => { localStorage.setItem('mockFailRpc', 'agent_photo_video'); history.pushState(null, '', '/portal/people'); dispatchEvent(new PopStateEvent('popstate')); });
       await p.waitForFunction(() => /didn't send\. Its still picture is filed/.test(document.body.textContent), null, { timeout: 8000 }).catch(() => errs.push(S + 'moved on, and not told that the video didn\'t send')); await p.evaluate(() => { localStorage.removeItem('mockFailRpc'); localStorage.removeItem('mockUploadDelay'); });

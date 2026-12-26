@@ -69,7 +69,8 @@ end $$;
 
 -- ── 2b. Whether the quick Call, Text and Email buttons may show for them ──────────────────────────────────────────────────────────────
 -- None for someone marked do not contact or as having died, with a do-not-contact in Prospecting that still stands (103), or with a mark of
--- LockedOn's, answered or waiting to be (107). Email: not after a no to emails. text_no: their numbers that asked the sale texts to stop (071).
+-- LockedOn's, answered or waiting to be (107). Email: not after a no to emails. text_no: their numbers that asked the sale texts to stop (071), and any mobile written
+-- in a way that can't be checked against those.
 -- Which number or email, and whether each one is open, is the page's, from agent_person_get. Only an answer that says yes shows a button.
 create function public.agent_person_reach(p_contact uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare c public.crm_contacts; ok boolean;
@@ -80,7 +81,8 @@ begin
   ok := c.status not in ('do_not_contact', 'deceased') and not exists (select 1 from public.outreach_stops s where s.contact_id = c.id and s.lifted_at is null)
     and coalesce((public.lockedon_on(c.id)).state, '') not in ('matched', 'check');
   return jsonb_build_object('ok', ok, 'email', ok and c.marketing_consent is distinct from 'opted_out',
-    'text_no', (select coalesce(jsonb_agg(m.id order by m.id), '[]'::jsonb) from public.crm_contact_methods m where m.contact_id = c.id and m.kind in ('mobile', 'phone') and public.text_stopped(public.report_text_e164(m.value))));
+    'text_no', (select coalesce(jsonb_agg(m.id order by m.id), '[]'::jsonb) from public.crm_contact_methods m where m.contact_id = c.id and ((m.kind = 'mobile' and public.report_text_e164(m.value) is null)
+      or (m.kind in ('mobile', 'phone') and public.text_stopped(public.report_text_e164(m.value))))));
 end $$;
 
 -- ── 3. One property's profile: who is on it, its goals, who was interested ───────────────────────────────────────────────────────────

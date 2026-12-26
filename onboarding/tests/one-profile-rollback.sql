@@ -170,6 +170,9 @@ begin
   perform public.outreach_stop_lift(array[dd]); r := public.agent_person_reach(mere); n := n + 1; if r->>'ok' <> 'true' then bad := bad || 'reach, the stop lifted: ' || r::text || '; '; end if;
   insert into public.crm_contact_methods (contact_id, kind, value, source) values (mere, 'mobile', '021 000 7788', 'tim') returning id into dd;
   perform public.text_stop_number(public.report_text_e164('021 000 7788'), 'tim', 'STOP'); r := public.agent_person_reach(mere); n := n + 1; if r->'text_no' <> jsonb_build_array(dd) or r->>'ok' <> 'true' then bad := bad || 'reach, a number that asked the texts to stop: ' || r::text || '; '; end if;
+  -- written a way that can't be checked against the stops: no Text to it, but only for a mobile
+  update public.crm_contact_methods set value = '64 21 000 7799' where id = dd; r := public.agent_person_reach(mere); n := n + 1; if r->'text_no' <> jsonb_build_array(dd) then bad := bad || 'reach, a mobile that can''t be checked: ' || r::text || '; '; end if;
+  update public.crm_contact_methods set value = '+64 21 000 7799' where id = dd; r := public.agent_person_reach(mere); n := n + 1; if r->'text_no' <> '[]'::jsonb then bad := bad || 'reach, a mobile written another way: ' || r::text || '; '; end if;
 
   -- ── 106: pictures ──
   n := n + 1; if public.agent_profile_pics(null, p1) - 'none' <> '{"circle":null,"header":null}'::jsonb or public.agent_profile_pics(mere, null)->'header' <> 'null'::jsonb then bad := bad || 'a picture from nowhere: ' || public.agent_profile_pics(mere, null)::text || '; '; end if;
