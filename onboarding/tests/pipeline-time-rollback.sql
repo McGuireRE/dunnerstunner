@@ -270,6 +270,9 @@ begin
     perform public.agent_home_tie(jsonb_build_object('do', 'add', 'property', h1, 'other', c, 'words', 'Rb opens the ended one'));
     perform public.agent_lead_use_record((j->>'id')::uuid, g, '9007 Rbtime Street, Rbvale');
     out := out || 'a pair already there is kept once, with the words that stood: ' || ((select words = 'Rb goes along' and ended_at is null from public.property_ties where id = tie1) and (select ended_at is not null from public.property_ties where words = 'Rb second words')) || '; ';
+    -- the words that were not needed stay ended at the place the lead left empty: not offered back at the other home, nor put back
+    select id into tie_ from public.property_ties where words = 'Rb second words'; x := ''; begin perform public.agent_home_tie(jsonb_build_object('do', 'undo', 'id', tie_)); exception when others then x := sqlerrm; end;
+    out := out || 'a tie to a place left empty is not offered back, nor put back: ' || (x = 'That home is not on record now' and (select address = '' from public.properties where id = h1) and not exists (select 1 from jsonb_array_elements(public.agent_home_ties(a)->'ended') q where q->>'id' = tie_::text)) || '; ';
     out := out || 'one that was off there is opened with the words that came: ' || ((select words = 'Rb opens the ended one' and ended_at is null from public.property_ties where id = tie2)) || '; ';
     out := out || 'and the two places are not tied to themselves: ' || ((select ended_at is not null from public.property_ties where words = 'Rb each other')) || '; ';
     out := out || 'nothing went wrong unseen: ' || (not exists (select 1 from public.shared_record_log where what = 'property_ties_follow')) || '; ';

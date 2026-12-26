@@ -158,7 +158,8 @@ begin
     left join public.timeline_stages s on s.timeline_id = t.id and s.stage = 5;
   select coalesce(jsonb_agg(jsonb_build_object('id', y.id, 'property_id', o.id, 'address', o.address, 'words', y.words, 'ended_at', y.ended_at) order by y.ended_at desc, y.id), '[]'::jsonb) into ej
     from public.property_ties y join public.properties o on o.id = case when y.property_id = p.id then y.other_id else y.property_id end
-   where p.id in (y.property_id, y.other_id) and y.ended_at is not null and not public.property_is_removed(o.id);
+   where p.id in (y.property_id, y.other_id) and y.ended_at is not null and not public.property_is_removed(o.id)
+     and (o.address <> '' or exists (select 1 from public.leads l where l.property_id = o.id and l.kind = 'seller'));   -- (not a place left empty when its lead was joined to another record)
   select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', k.id, 'title', k.title, 'day', public.timeline_nzday(k.due_at), 'lead_id', k.lead_id, 'contact_id', k.contact_id)) order by k.due_at nulls last, k.id), '[]'::jsonb) into kj
     from public.crm_tasks k where k.done_at is null and (k.property_id = p.id or k.lead_id = any (ls) or (k.property_id is null and k.lead_id is null and k.contact_id = any (ps)));
   select coalesce(jsonb_agg(j order by d desc, i), '[]'::jsonb) into mj from (select m.id i, public.timeline_nzday(m.occurred_at) d,
@@ -203,6 +204,7 @@ begin
   else
     if t.ended_at is null then raise exception 'That tie is back already'; end if;
     if public.property_is_removed(t.property_id) or public.property_is_removed(t.other_id) then raise exception 'One of the two homes is in Removed. Bring it back first'; end if;
+    if exists (select 1 from public.properties o where o.id in (t.property_id, t.other_id) and o.address = '' and not exists (select 1 from public.leads l where l.property_id = o.id and l.kind = 'seller')) then raise exception 'That home is not on record now'; end if;
     update public.property_ties set ended_at = null, ended_by = null where id = t.id;
   end if;
   return jsonb_build_object('id', t.id);
@@ -772,6 +774,9 @@ revoke all on function public.property_owners_now(), public.property_touch_peopl
     perform public.agent_home_tie(jsonb_build_object('do', 'add', 'property', h1, 'other', c, 'words', 'Rb opens the ended one'));
     perform public.agent_lead_use_record((j->>'id')::uuid, g, '9007 Rbtime Street, Rbvale');
     out := out || 'a pair already there is kept once, with the words that stood: ' || ((select words = 'Rb goes along' and ended_at is null from public.property_ties where id = tie1) and (select ended_at is not null from public.property_ties where words = 'Rb second words')) || '; ';
+    -- the words that were not needed stay ended at the place the lead left empty: not offered back at the other home, nor put back
+    select id into tie_ from public.property_ties where words = 'Rb second words'; x := ''; begin perform public.agent_home_tie(jsonb_build_object('do', 'undo', 'id', tie_)); exception when others then x := sqlerrm; end;
+    out := out || 'a tie to a place left empty is not offered back, nor put back: ' || (x = 'That home is not on record now' and (select address = '' from public.properties where id = h1) and not exists (select 1 from jsonb_array_elements(public.agent_home_ties(a)->'ended') q where q->>'id' = tie_::text)) || '; ';
     out := out || 'one that was off there is opened with the words that came: ' || ((select words = 'Rb opens the ended one' and ended_at is null from public.property_ties where id = tie2)) || '; ';
     out := out || 'and the two places are not tied to themselves: ' || ((select ended_at is not null from public.property_ties where words = 'Rb each other')) || '; ';
     out := out || 'nothing went wrong unseen: ' || (not exists (select 1 from public.shared_record_log where what = 'property_ties_follow')) || '; ';

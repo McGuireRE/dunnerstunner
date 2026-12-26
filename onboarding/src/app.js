@@ -3361,7 +3361,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const h = d.querySelector('#tlSheetH'); if (h) h.focus({ preventScroll: true });
     return d;
   }
-  function tlSheetClose(keep) { const d = $('#tlSheet'); if (d) d.remove(); if (!keep && TLV) { TLV.sheet = null; TLV.calSel = null; if (d) tlFocus(TLV.foc); } }
+  // closed for good, what was typed in it is put away with it: nothing is left to ask about on leaving. keep: another sheet takes its place
+  function tlSheetClose(keep) { const d = $('#tlSheet'); if (d && !keep) TYPED.gone(d); if (d) d.remove(); if (!keep && TLV) { TLV.sheet = null; TLV.calSel = null; if (d) tlFocus(TLV.foc); } }
 
   /* the timeline page: properties/<id>/timeline (and /templates, /plan to open with that sheet) */
   // the records the road's stops are read from (the same ones the sellers' Journey panel reads); null when they don't all load
@@ -3567,7 +3568,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <section class="card tight tl-gcard" id="tlGantt">
         <div class="tl-ghead"><h2>Their date</h2><span class="small" id="tlTarget">${esc(tlTargetWords(tl))}</span></div>
         ${ro ? '' : `<div class="toolbar tl-gbtns"><button class="btn ghost" type="button" data-tlplan>Plan from a date</button><button class="btn ghost" type="button" data-tltpl>Templates</button>${PORTAL ? plink(`properties/${pid}/campaign`, 'Your campaign', 'btn ghost') : ''}</div>
-        <div class="chip-row tl-gtools" role="radiogroup" aria-label="When you drag a bar"><label class="chip"><input type="radio" name="tlFollow" value="1"${TLV.follow ? ' checked' : ''}>Later bars move with it</label><label class="chip"><input type="radio" name="tlFollow" value="0"${TLV.follow ? '' : ' checked'}>Move this bar only</label><button class="btn ghost" type="button" id="tlUndo"${TLV.undo.length ? '' : ' disabled'}>Undo</button></div>`}
+        <div class="chip-row tl-gtools" role="radiogroup" aria-label="When you drag a bar" data-nodirty><label class="chip"><input type="radio" name="tlFollow" value="1"${TLV.follow ? ' checked' : ''}>Later bars move with it</label><label class="chip"><input type="radio" name="tlFollow" value="0"${TLV.follow ? '' : ' checked'}>Move this bar only</label><button class="btn ghost" type="button" id="tlUndo"${TLV.undo.length ? '' : ' disabled'}>Undo</button></div>`}
         <div id="tlG">${tlGanttHTML(T, !ro)}</div>
         <p class="small tl-over${ov ? ' bad' : ''}" id="tlOver" role="status">${ov ? `${ov} day${ov === 1 ? '' : 's'} past their date. Shorten a stage or move it earlier.` : ''}</p>
         ${ro ? '' : '<p class="small tl-hint">Drag a bar to move it, or an end to stretch it (on a phone, press and hold first). Tap a bar to see it as a calendar. Negotiate never has a date: offers can\'t be promised.</p>'}${!ro && TLV.home ? PT.keyHTML : ''}

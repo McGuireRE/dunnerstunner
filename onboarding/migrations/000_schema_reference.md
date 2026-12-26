@@ -2260,6 +2260,7 @@ From onboarding/PIPELINE-PLAN.md, part B. Goes on after 107_pipeline_map (so aft
 - Whose: an owner is on the file (`property_people`) or a current owner or vendor link. Once the file is at `settled` they tie it to nothing (that rule is
   in `property_tie_rows` only), and its own touch points stay. A person's own tasks,
   calls and visits count at a home for its owners and for the `owner` and `co_owner` on its open seller lead, and only when they name no home or lead.
+- A tie taken off is offered back, and put back, only while both homes are on record: a lead joined to another record can leave its old place empty with an ended tie on it.
 - `agent_home_tie({do: add|remove|undo, ...})`: add locks both homes and gives up at once ("being changed just now. Try again") if either is
   held, so it cannot deadlock with a lead being joined to another record.
 - `property_ties_follow` (trigger on `leads`, after `property_id` changes): a lead joined to the record already at its address takes its ties along.
