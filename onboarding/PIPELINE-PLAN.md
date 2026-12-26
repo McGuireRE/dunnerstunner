@@ -282,4 +282,7 @@ Browser tests for both views against the mock, a rollback test, a race test if a
 - Beside Your campaign (098): on the timeline page the road and its line on the campaign come first, then the chart, then Touch points and Tied in with,
   then the nine stages. The Programme and the shot list are on Your campaign itself, one button away. A planned campaign's steps are touch points too, so
   only the next four show and the rest fold away. Nothing of 108 is on Your campaign, his or the sellers', or on "Show the campaign".
+- Someone met on a run (Contact chips, 101) shows by the same rule: a door knock, an open home or a phone call is a visit made at the home noted with
+  them; an event is not. Letters and flyers (Outreach, 103) are not touch points; the step on a lead made from a reply is.
+- LockedOn's Undo (107) refuses once a home it made has been tied to another, from either end and also after the tie is taken off.
 - Without 108 Leads is part A2's, and the timeline page is 075's.
