@@ -33,7 +33,7 @@
   const startOf = l => l.home ? 'property' : l.contact_id ? 'person' : hasAddress(l) || (l.property_id && l.profile_only === false) ? 'property' : 'description';
   const isReport = l => /^Dunedin sales report/.test(l.came_from || '');
   const sourceOf = l => l.source || (isReport(l) ? 'sales_report' : '');
-  const isOpen = l => l.status === 'open' && !l.became_file_at;
+  const isOpen = l => l.status === 'open' && (!l.became_file_at || !!l.held);   // held (105): its home is a file now, and the person is still a lead
 
   // search: every word typed must be somewhere in it; a typed number is looked for by its digits too ("021 555 01" finds 02155501...)
   const findIn = (q, text) => { q = String(q || '').toLowerCase().replace(/\s+/g, ' ').trim(); if (!q) return true; text = String(text || '');
@@ -78,8 +78,9 @@
 
   // one tile per person (Tim, 8 December 2026), under the person to connect with first; a goal with nobody on it is its own. all: every
   // goal the page has; keep: the ones that stay. A tile shows the first that stays, and counts the person's others in the same state
-  function leadTiles(all, keep, order, scope) { const by = new Map(), out = [], key = l => l.home ? l.id : l.contact_id || 'lead:' + l.id;   // 107: a property file is a tile of its own, never folded into a person's
-    keep.forEach(l => { const k = key(l); let c = by.get(k); if (!c) { c = { key: k, cid: (!l.home && l.contact_id) || null, name: l.name, rel: l.relationship, goals: [], more: 0 }; by.set(k, c); out.push(c); } c.goals.push(l); });
+  function leadTiles(all, keep, order, scope) { const by = new Map(), out = [], key = l => l.home ? l.id : l.at ? l.at.key : l.contact_id || 'lead:' + l.id;   // 105: whose tile it is on (l.at) is the Lead tag's to say (lead-tag-core.js)
+      // 107: a property file is a tile of its own, never folded into a person's
+    keep.forEach(l => { const k = key(l); let c = by.get(k); if (!c) { c = { key: k, cid: l.at ? l.at.cid : (!l.home && l.contact_id) || null, name: l.at ? l.at.name : l.name, rel: l.at ? l.at.rel : l.relationship, goals: [], more: 0 }; by.set(k, c); out.push(c); } c.goals.push(l); });
     all.forEach(l => { const c = by.get(key(l)); if (c && (!scope || scope(l))) (c.all ||= []).push(l); });   // read once, however many tiles there are
     out.forEach(c => { c.goals.sort((a, b) => (isOpen(a) ? 0 : 1) - (isOpen(b) ? 0 : 1) || order(a, b)); c.main = c.goals[0]; c.all ||= []; c.more = Math.max(0, c.all.length - 1); });
     return out.sort((a, b) => order(a.main, b.main)); }

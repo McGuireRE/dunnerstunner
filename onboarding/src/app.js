@@ -12902,7 +12902,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let q = '', docs = null; const ctx = { q: '', suburbs: p => subBy.get(p) };
     const REL = { lead: 'Lead', contact: 'Contact', customer: 'Customer', client: 'Client' }, PART = { contact: 'Contact for', former: 'Earlier owner of' };
     // the picture: the one he picked, then the newest filed with them, then their lead's or their home's; no picture, their initials
-    const picOf = p => { if (!docs) return null; const mine = (p.id && docs.byC.get(p.id)) || [], live = (list, id) => id && list.find(x => x.id === id && !x.archived_at && x.thumb_path);
+    const picOf = p => { if (!docs) return null; const round = docs.circles && p.id && docs.circles.people.get(p.id); if (round) return { d: round }; const mine = (p.id && docs.byC.get(p.id)) || [], live = (list, id) => id && list.find(x => x.id === id && !x.archived_at && x.thumb_path);
       const own = live(mine, p.card_doc_id) || leadCardPic(mine); if (own) return { d: own }; const gl = (p.leads || []).filter(l => TL.isOpen(l)).concat((p.leads || []).filter(l => !TL.isOpen(l)));
       for (const l of gl) { const d = okId(l.property_id) && leadCardPic(docs.by.get(l.property_id), l.card_doc_id); if (d) return { d }; }
       for (const h of p.homes) { const d = leadCardPic(docs.by.get(h.property_id)); if (d) return { d, home: true }; } return null; };
@@ -12940,7 +12940,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         tileThumbs(); };
       tileWire({ box, st, none: TL.peopleNone, key: 'mrePeopleView', q: v => { q = v; }, draw });
       const ids = list => [...new Set(list.filter(okId))];
-      Promise.all([leadPicsLoad(ids(all.flatMap(p => p.homes.map(h => h.property_id).concat((p.leads || []).map(l => l.property_id)))), 'property_id'), leadPicsLoad(ids(all.map(p => p.id)), 'contact_id')]).then(([by, byC]) => { if (!box.isConnected) return; docs = { by, byC }; draw(); });
+      Promise.all([leadPicsLoad(ids(all.flatMap(p => p.homes.map(h => h.property_id).concat((p.leads || []).map(l => l.property_id)))), 'property_id'), leadPicsLoad(ids(all.map(p => p.id)), 'contact_id'), PFU.circles()]).then(([by, byC, circles]) => { if (!box.isConnected) return; docs = { by, byC, circles }; draw(); });
     }
     top();
   }
@@ -13282,6 +13282,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the tile's picture: the one he picked for this lead, then the one he picked for the person, then the newest on the lead, then the newest of the person
   function leadTilePic(l, D) {
     if (!D) return null;
+    // 106: the picture in the circle on their page is the one on their tile
+    const C = D.circles, cid = l.at && !l.home ? l.at.cid : null, round = C && ((cid && C.people.get(cid)) || (okId(l.property_id) && C.homes.get(l.property_id))); if (round) return round;
     const mine = okId(l.contact_id) ? D.byC.get(l.contact_id) || [] : [];
     const own = okId(l.property_id) ? D.by.get(l.property_id) || [] : l.kind === 'buyer' ? leadCids(l).flatMap(c => D.byC.get(c) || []).sort((a, b) => a.created_at < b.created_at ? 1 : -1) : [];
     const pick = (docs, id) => id && docs.find(x => x.id === id && !x.archived_at && x.thumb_path);
@@ -13307,13 +13309,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const st = LEADS.st, l = c.main, own = leadOwnKey(l), d = leadTilePic(l, LEADS.docs), fr = LEADS.fresh.get(own), start = TL.startOf(l), src = TL.sourceOf(l), signs = (l.signs || []).map(k => TL.word(TL.SIGNS, k)).filter(Boolean);
     const place = tileAddr(l.address || l.place), kind =l.kind === 'buyer' ? 'Buying' : 'Selling';
     const bits = l.home ? [PUI.whose(l)] : c.cid ? [c.rel && c.rel !== 'lead' ? 'Connected' : '', kind + (c.more ? ` + ${c.more} more` : ''), place && place !== c.name ? place : l.kind === 'seller' ? 'Address not known yet' : '']
-      : l.kind === 'buyer' ? ['Buying', 'Name not known'] : [signs.slice(0, 2).join(', '), 'Owner not known'];
+      : l.kind === 'buyer' ? ['Buying', 'Name not known'] : [signs.slice(0, 2).join(', '), PUI.whose(l)];
     const f = TL.isReport(l) ? LEADS.rsBy.get(l.id) : null, lives = f ? rsLivesHTML(f.lives, f.looked_at) : '';
     const cam = !own ? '' : `<label class="lt-cam file-btn" data-ldpic="${esc(own)}" data-ldlead="${esc(l.id)}" title="Take a photo" aria-label="Take a photo for ${esc(c.cid ? c.name || 'this person' : leadPlace(l))}">${CAM_SVG}<input type="file" accept="image/*" capture="environment" data-ldcam="${esc(own)}"></label>`;
     return `<li class="lt" data-lead="${esc(l.id)}"${c.cid ? ` data-person="${esc(c.cid)}"` : ''}><div class="lt-pic">${fr ? `<img class="lt-img" data-ldpic="${esc(own)}" src="${esc(fr)}" alt="">` : d ? picHTML(d, own) : LEADS.docs ? cam : ''}<span class="lt-kind">${TL.word(TL.STARTS, start)}</span>${l.pk && TL.isOpen(l) ? PUI.tag(l.pk) : ''}${src ? `<span class="lt-src">${esc(TL.word(TL.SOURCES, src))}</span>` : ''}</div>
       <div class="lt-t">${plink(leadPath(l), `<strong translate="no">${esc(c.cid ? c.name || 'Name not known' : place || leadPlace(l))}</strong>`, 'lt-go')}<span class="lt-l" translate="no">${esc(bits.filter(Boolean).join(' · '))}</span>${lives ? `<span class="lt-l">${lives}</span>` : ''}${(l.doubts || []).length ? '<span class="lt-by late">Same person? Check on the lead</span>' : ''}${leadByHTML(c, st.by)}${l.became_file_at && okId(l.property_id) ? plink('properties/' + l.property_id, 'Property file', 'btn ghost lt-file') : ''}${PT.link((c.goals.find(g => g.kind === 'seller' && TL.isOpen(g)) || {}).property_id, '', 'lt-time')}${PUI.itsLead(l)}</div></li>`;
   }
-  const leadPath = l => l.home ? 'properties/' + l.home : 'leads/' + l.id;   // 107: a home at Appraisal or Coming to market opens its property file
+  const leadPath = l => l.home ? 'properties/' + l.home : l.at ? l.at.to : LTAG.goalTo(l);   // 107: a home at Appraisal or Coming to market opens its property file; 105: the person at that goal, or the home
   // "Suggest sources": leads with a note and no source yet. Nothing is ticked until he ticks it, and nothing is saved until Save
   function leadSuggestHTML(all) {
     const l = TL.toSuggest(all).filter(x => 'source' in x); if (!l.length) return '';   // a database without 099gives no source to fill
@@ -13338,7 +13340,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const placed = () => { if (!at || $('#htWait')) return false; const ok = PT.back(at); at = null; return ok; };
     header('Leads', '', 0); actions(false);
     const head = `<span class="agent-flag af-plain">Only you see this</span>
-      <div class="p-head"><h1>Leads ${qm('Each tile is a person, a property or only a description, with its photo. Tap a source to see only those; tap it again to go back. A person with several goals has one tile, and "+ 1 more" counts the others. A goal shared by several people shows once, under the person to connect with first. A lead becomes a property file when you start a First visit or an appraisal from it. Sellers who come to you go straight to People.')}</h1><span class="needbtns">${plink('leads/met', 'Out and about', 'btn ghost')}${plink('leads/new', '+ New', 'btn primary')}</span></div>
+      <div class="p-head"><h1>Leads ${qm('The people and homes that carry the Lead tag. Tap one for its page; it is the same page People and Properties open. A person leaves when you tap "I\'ve connected". A home leaves when you start a First visit or an appraisal on it. A person with several goals has one tile, and "+ 1 more" counts the others. Tap a source to see only those; tap it again to go back.')}</h1><span class="needbtns">${plink('leads/met', 'Out and about', 'btn ghost')}${plink('leads/new', '+ New', 'btn primary')}</span></div>
       <div data-capbox></div>`;   // 060: quick captures kept on this phone, at the top
     PUI.stop(); PUI.safeOn();   // 107: a map left open is put away before the page is read again, and Buyer-safe is on when he comes to one
     if (OFF.on) { main().innerHTML = `<div class="view-pad" id="ldList">${head}<p class="small" id="ldListOff">Your leads need signal. They show here when it returns.</p></div>`; capPaint(); top(); return; }
@@ -13353,7 +13355,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const [all0, rsFollow, rsWait, PX, early] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting'), PUI.load(), wantsTime() ? timeP : undefined]); TX = early;
     if (!$('#main .loading')) return;
     // 107: the property files at Appraisal or Coming to market sit with the leads. Without 107, Leads is only the leads
-    const all = PX ? PUI.join(all0, PX) : all0; if (!PX) { st.off = []; if (st.view === 'map' || st.view === 'suburbs') st.view = 'tiles'; }
+    // 105: Leads is the people and homes that carry the Lead tag (Tim, 25 December 2026), so an open goal of someone connected isn't here
+    const all1 = PX ? PUI.join(all0, PX) : all0, all = LTAG.listed(all1, new Set(all1.filter(l => l.home).map(l => l.home))); if (!PX) { st.off = []; if (st.view === 'map' || st.view === 'suburbs') st.view = 'tiles'; }
     // 108: the Timeline view, and Likely go-live to arrange by. Offered from the start, so nothing moves when the timelines arrive. On a database
     // without them, neither is
     let timed = !!PX; const timeIs = x => { TX = x; timed = !!PX && x !== null; if (x && timed) PT.goLives(all, x); if (!timed) { if (st.view === 'timeline') st.view = 'tiles'; if (st.by === 'golive') st.by = 'due'; } }; timeIs(TX);
@@ -13374,7 +13377,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const card = c => { const g0 = c.goals[0], nm = c.cid ? `${plink('people/' + c.cid, `<strong translate="no">${esc(c.name || 'Name not known')}</strong>`, 'ld-who')}` : plink(leadPath(g0), `<strong translate="no">${esc(leadPlace(g0))}</strong>`, 'ld-who');
       return `<li class="ld-card"${c.cid ? ` data-person="${esc(c.cid)}"` : ''}><div class="ld-head">${nm}<span class="ld-meta">${PX && c.goals.some(l => l.pk) ? PUI.tag(c.goals.reduce((k, l) => window.PIPE.rank(l.pk) > window.PIPE.rank(k) ? l.pk : k, '')) : ''}${c.cid && c.rel && c.rel !== 'lead' ? '<span class="pill okp ld-conn">Connected</span>' : ''}${c.goals.length > 1 ? `<span class="small">${c.goals.length} goals</span>` : ''}</span></div><ul class="ld-goals">${c.goals.map(l => goal(c, l)).join('')}</ul></li>`; };
     // the closed ones, and those now property files, as their one-line rows (Show: Closed or All, in the List view)
-    const closedRow = l => `<li data-lead="${esc(l.id)}"><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(leadPlace(l))}</strong>`)}<span class="small">${l.name ? `<span translate="no">${esc(l.name)}</span> · ` : ''}${l.became_file_at ? 'Now a property file' : esc(lbl(LEAD_CLOSED, l.closed_reason) || 'Closed')}</span></div>${l.became_file_at && okId(l.property_id) ? `<span class="needbtns">${plink('properties/' + l.property_id, 'Property file', 'btn ghost')}</span>` : ''}</li>`;
+    const closedRow = l => `<li data-lead="${esc(l.id)}"><div class="what">${plink(leadPath(l), `<strong translate="no">${esc(leadPlace(l))}</strong>`)}<span class="small">${l.name ? `<span translate="no">${esc(l.name)}</span> · ` : ''}${l.became_file_at ? 'Now a property file' : esc(lbl(LEAD_CLOSED, l.closed_reason) || 'Closed')}</span></div>${l.became_file_at && okId(l.property_id) ? `<span class="needbtns">${plink('properties/' + l.property_id, 'Property file', 'btn ghost')}</span>` : ''}</li>`;
     main().innerHTML = `<div class="view-pad" id="ldList"><div id="ldHd">${head}${tileFindHTML('ld', 'Search names, places, notes', st, q0)}</div>${PX ? '<div id="ldPv" class="no-print"></div>' : ''}
       <div id="ldTop"></div><div id="ldSugAt">${leadSuggestHTML(all0)}</div><div id="ldOut"></div>${PX ? `<p class="small ld-lofoot" id="ldFoot">${plink('leads/lockedon', PX.waiting ? `LockedOn: ${+PX.waiting} to check` : 'LockedOn')}</p>` : ''}</div>`;
     const box = $('#ldList');
@@ -13428,8 +13431,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (!L.moves) { L.moves = []; rsGet('agent_report_moves').then(m => { L.moves = m; if (LEADS === L && st.tab === 'report' && box.isConnected) draw(); }); } }
       $('#ldOut').innerHTML = out.join(''); fill(); };
     const draw = (panel, typed) => { if (!timed) timeIs(TX); if (panel) drawPanel(); drawOut(typed ? drawTyped() : drawTop(), typed); };
-    const docsIn = async () => { const [by, byC] = await Promise.all([leadPicsLoad([...new Set(all.map(l => l.property_id).filter(okId))], 'property_id'), leadPicsLoad([...new Set(all.flatMap(leadCids))], 'contact_id')]);
-      if (LEADS !== L || !box.isConnected) return; L.docs = { by, byC }; if (st.view === 'tiles' || st.todo.length) draw(); if (map && map.pics) map.pics(); };   // the List view reads its own small pictures
+    const docsIn = async () => { const [by, byC, circles] = await Promise.all([leadPicsLoad([...new Set(all.map(l => l.property_id).filter(okId))], 'property_id'), leadPicsLoad([...new Set(all.flatMap(leadCids))], 'contact_id'), PFU.circles()]);
+      if (LEADS !== L || !box.isConnected) return; L.docs = { by, byC, circles }; if (st.view === 'tiles' || st.todo.length) draw(); if (map && map.pics) map.pics(); };   // the List view reads its own small pictures
     tileWire({ box, st, none: TL.leadNone, key: 'mreLeadsView', q: v => { L.q = v; }, draw });
     leadSuggestWire(viewLeads);
     // 108: the timelines arriving after the page is drawn. Only a page showing them is drawn again: never the Map or Suburbs, so never one with

@@ -1,4 +1,4 @@
-// The screens' checks for ONE-PROFILE-PLAN.md, written ahead of the build. NOT run by run-all.js until it is renamed one-profile-screens.test.js, which is
+// The one page per person and per property (ONE-PROFILE-PLAN.md), as the browser shows it.
 // part of building the screens. Needs tests/tiles-help.js (Pipeline views, 099) and, in mock.js, stand-ins for 105 and 106's functions that
 // answer as the database does. People and homes are tiles-help's invented ones: Ana (C1) sells R1 (L1) and buys (L2); Ben (C2) and Eve (C5) share L6 on R5; L3
 // is a home with no owner; Dev (C4) is a contact on a file.
@@ -10,13 +10,13 @@ const errs = [], out = { errs }, ok = (c, m) => { if (!c) errs.push(m); };
   const b = await require('playwright').chromium.launch();
   try {
     for (const [width, scheme] of [[390, 'light'], [390, 'dark'], [1280, 'light']]) {
-      const T = await open(b, { width, scheme, errs, seed: seed() }), p = T.p, at = () => new URL(p.url()).pathname.replace(/^.*?\/portal\//, '');
+      const T = await open(b, { width, scheme, errs, seed }), p = T.p, at = () => new URL(p.url()).pathname.replace(/^.*?\/portal\//, '');
       const to = async (h, wait) => { await p.goto(PB + h); await p.waitForSelector(wait || '[data-pf-name]', { timeout: 8000 }); };
       const name = () => p.textContent('[data-pf-name]').then(t => t.trim());
       const flat = async m => ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), m + ' scrolls sideways at ' + width);
       // every way in lands on the one page
       for (const from of ['leads', 'people', 'properties/R1', 'leads/L1', 'leads/L2', 'people/C1/goals/L2']) {
-        await to(from, from.includes('/') ? '[data-pf-name]' : '.tile, [data-tile]');
+        await to(from, from.includes('/') ? '[data-pf-name]' : '.lt');
         if (!/^(leads|people)\//.test(from)) await p.getByText('Ana Sample', { exact: false }).first().click();
         await p.waitForFunction(() => /Ana Sample/.test((document.querySelector('[data-pf-name]') || {}).textContent || ''), null, { timeout: 8000 }).catch(() => {});
         ok(await name() === 'Ana Sample' && /^people\/C1/.test(at()), from + ' landed on ' + at());
@@ -36,7 +36,7 @@ const errs = [], out = { errs }, ok = (c, m) => { if (!c) errs.push(m); };
       await to('people/C1'); const head = await p.locator('[data-pf-head]').boundingBox(); ok(head && head.x <= 0.5 && head.width >= await p.evaluate(() => document.documentElement.clientWidth) - 1, 'the header isn\'t full width');
       await to('people/C2'); ok(/^[A-Z]{1,2}$/.test((await p.textContent('[data-pf-circle]')).trim()), 'no photo, and no initials');
       await p.evaluate(() => { const v = [...document.querySelectorAll('[data-pf-head] video, [data-pf-circle] video')]; window.__v = v.every(x => x.muted && x.loop && x.playsInline); }); ok(await p.evaluate(() => window.__v), 'a video with sound, or not looped');
-      for (const list of ['leads', 'people', 'properties']) { await to(list, '.tile, [data-tile]'); ok(await p.locator('video').count() === 0, list + ' loads a video'); await flat(list); }
+      for (const list of ['leads', 'people', 'properties']) { await to(list, '.lt'); ok(await p.locator('video').count() === 0, list + ' loads a video'); await flat(list); }
       await T.ctx.close();
     }
   } catch (e) { errs.push(String(e.message || e).split('\n')[0]); }

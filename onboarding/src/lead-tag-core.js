@@ -28,8 +28,17 @@
     return [...by.values()].map(t => { t.goals.sort((a, b) => (isOpen(b) ? 1 : 0) - (isOpen(a) ? 1 : 0)); t.more = t.goals.length - 1;
       const seen = new Set([t.id]); t.with = t.goals.flatMap(peopleOf).filter(x => !seen.has(x.contact_id) && seen.add(x.contact_id)).map(x => ({ id: x.contact_id, name: x.name || '' })); return t; }); }
 
+  // the goals Leads lists, each told whose tile it is on (l.at): an open one is there while its person or its home carries the tag, a closed one is
+  // there to look back at. filed: the homes on the page as property files already, whose own tile says it
+  function listed(leads, filed) { const has = filed || new Set(), out = [];
+    (leads || []).forEach(l => { if (l.home) return out.push(l); const [t] = tiles([l], 'all'); if (!t) return;
+      const p = t.kind === 'person' ? peopleOf(l).find(x => x.contact_id === t.id) : null;
+      const held = isOpen(l) && !!l.became_file_at && !has.has(l.property_id);   // no dot on the map: its home is past being a lead
+      out.push(Object.assign(l, held ? { pk: '' } : {}, { held, at: { key: t.key, cid: p ? p.contact_id : null, name: p ? p.name || '' : '', rel: p ? p.relationship : null, to: tileTo(t) } })); });
+    return out; }
+
   // where a tile opens, and where leads/<id> lands now: the person at that goal, else the home, else the page that asks who it is
   const tileTo = t => t.kind === 'person' ? 'people/' + t.id + '/goals/' + t.goals[0].id : t.kind === 'home' ? 'properties/' + t.id : 'leads/' + t.id;
   const goalTo = l => { const p = holder(l) || peopleOf(l)[0]; return p ? 'people/' + p.contact_id + '/goals/' + l.id : l.property_id ? 'properties/' + l.property_id : 'leads/' + l.id; };
-  window.LTAG = { isOpen, peopleOf, personTagged, notConnected, goalTagsHome, homeTagged, holder, tiles, tileTo, goalTo };
+  window.LTAG = { isOpen, peopleOf, personTagged, notConnected, goalTagsHome, homeTagged, holder, tiles, listed, tileTo, goalTo };
 })();
