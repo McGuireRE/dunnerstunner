@@ -2347,12 +2347,13 @@ changed, when any is not as the migration before left it. Adds one trigger to `c
   asked, `asks` [{ask: marked}]) or `out`. `fields`: `closed` (each email and number it closed, and when), `was` (their status), `change` (the line on
   their page that holds what they had said about emails), `ways` (what he is asked about, as codes). `agent_lockedon_settle(id, {same: true | false})`
   answers one. "Not them" is remembered in rows `not:email:<code>`, `not:phone:<code>`, `not:name:<code>` and `not:number:<LockedOn number>`, by the name it was said of.
-- Emails and calls are off while he is asked whether somebody is the marked one. Letters stop only in the marked name or at that home, so one to them under
-  another name, somewhere else, still goes until they are marked, and the pages say so ("Letters stop only in the marked name or at that address.").
+- Emails and calls are off while he is asked whether somebody is the marked one. Letters stop only in the marked name, so one to them under
+  another name still goes until they are marked, and the pages say so ("Letters stop only in the marked name.").
 - Letters stop for everybody LockedOn marks, in the portal or not (`lockedon_letters_take`, `lockedon_letters_put`, called by the import, the feed and the import's Undo). Whoever
   is marked in People has 103's own stop. For anybody else a row in `outreach_stops` is put on: kind `asked`, no person, why `LockedOn: do not contact`, names ending "(marked in
   LockedOn)", with the home's address when the row has one (never the home somebody visited). A first name alone holds only the address. Only a mark the row itself
-  says counts. It outlives an import's Undo, the answers in To check and the mark; he lifts it in Prospecting, and once lifted it is not put on again for the same name and address.
+  says counts. It outlives an import's Undo, the answers in To check and the mark; he lifts it in Prospecting, and once lifted it is not put on again for the same name, unless both give a home and they are different ones (so somebody else of that name, marked later with no address, is not stopped by name: they wait in To check or are held by email and phone).
+  One marked first and brought into People later has both, and he lifts each. While somebody is marked in People, letters to their home in another name still go; so do those to a second person's home, as the file's second person is sent without it. In "Ann Sample and Ben" only Ann is read. The page sends no more than 20 marks in a part, as each is looked for in every letter filed.
   Prospecting's lock is taken before LockedOn's. Speed: 500 letters and 100 marks in one part is in `tests/pipeline-map-speed.js`; it grows with both.
 - Somebody marked is stopped in Prospecting too, by 103's own trigger. Taking LockedOn's mark off leaves that stop: letters start again only when he lifts it
   there, and their page says so.
