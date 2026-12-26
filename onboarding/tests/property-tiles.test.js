@@ -23,7 +23,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
     // ── Properties ──
     await T.go('properties', 1500); await shot('properties');
     const tiles = await pics('#pPropTiles > li'); if (width === 390) out[scheme] = tiles;
-    ok(tiles.P1 === 'D7' && tiles.P2 === 'camera' && !('R3' in tiles), S + 'the home\'s picture, or the camera; no lead\'s place: ' + JSON.stringify(tiles));
+    ok(tiles.P1 === 'D7' && tiles.P2 === 'camera' && tiles.R3 === 'D3' && (await T.txt('li[data-prop="R3"] .lt-kind')) === 'Lead', S + 'the home\'s picture, or the camera; a home from a lead beside the files (105): ' + JSON.stringify(tiles));
     ok(await p.$eval('li[data-prop="P1"] img.lt-img', i => i.naturalWidth > 0), S + 'the picture is drawn');
     const says = await T.txt('li[data-prop="P1"] .lt-t');
     ok((await T.txt('li[data-prop="P1"] .lt-kind')) === 'On the market' && /^1 File StreetMosgiel · Dev · MRE-2026-1001Updated /.test(says) && !/Dunedin/.test(says), S + 'its stage, street, suburb, owners, reference and date: ' + says);
@@ -31,7 +31,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
     ok(await p.$eval('li[data-prop="P1"] a.lt-go', a => a.getAttribute('href')) === '/portal/properties/P1', S + 'a plain address on the tile');
     await p.click('[data-filter="signed"]'); await T.wait(900); ok(JSON.stringify(await pics('#pPropTiles > li')) === '{"P1":"D7"}', S + 'a chip keeps only its homes, with their pictures');
     await p.click('[data-filter="all"]'); await T.wait(900);
-    { const r = await p.locator('li[data-prop="P1"] .lt-pic').boundingBox(); await p.mouse.click(r.x + 60, r.y + r.height / 2); } await T.wait(900); ok((await at()) === '/portal/properties/P1', S + 'a tap on the picture opens the file: ' + await at());
+    await p.locator('li[data-prop="P1"]').scrollIntoViewIfNeeded(); await p.evaluate(() => document.querySelector('li[data-prop="P1"]').scrollIntoView({ block: 'center' })); { const r = await p.locator('li[data-prop="P1"] .lt-pic').boundingBox(); await p.mouse.click(r.x + 60, r.y + r.height / 2); } await T.wait(900); ok((await at()) === '/portal/properties/P1', S + 'a tap on the picture opens the file: ' + await at());
 
     // ── Appraisals ──
     await T.go('appraisals', 1500); await shot('appraisals');

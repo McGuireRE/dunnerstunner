@@ -2781,9 +2781,6 @@ button.ps-row:hover { border-color: var(--accent); }
   body.pnav-on .pf-two .pf-next { margin-top: 0; }
   @media (min-height: 700px) { body.pnav-on .pf-two > .pf-side { position: sticky; top: 112px; max-height: calc(100vh - 128px); overflow-y: auto; padding: 2px; margin-left: -2px; margin-right: -2px; } }
   /* a lead, and a person: the work on the left, the who-and-what facts on the right */
-  body.pnav-on .ld-two { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); column-gap: 28px; align-items: start; }
-  body.pnav-on .ld-two > * { min-width: 0; }
-  body.pnav-on .ld-two > .ld-r > :first-child, body.pnav-on .ld-two > .ld-l > :first-child { margin-top: 0; }
   body.pnav-on .pp-two { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 28px; align-items: start; }
   body.pnav-on .pp-two > * { min-width: 0; }
   body.pnav-on .pp-two > .pp-l1 { grid-column: 1; grid-row: 1; }
@@ -3514,6 +3511,10 @@ body:has([data-pf-head]) { overflow-x: clip; }
 .pf-txt .btn.link { display: flex; align-items: center; justify-content: center; width: fit-content; min-height: 44px; margin-top: 8px; padding: 0 16px; border: 1px solid var(--accent); border-radius: 10px; text-decoration: none; font-weight: 600; }
 .pp-l2 > .pfold { margin: 0 0 10px; }
 [data-pf-people] > h2 { margin-top: 0; }
+[data-pf-people] .needs { margin: 0; }
+[data-pf-people] .needs li { padding: 7px 0; }
+[data-pf-people] .needs .what { flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; }
+[data-pf-people] h3 { margin: 12px 0 0; }
 @media screen and (min-width: 900px) {
   .pf-head { height: 320px; margin-bottom: 20px; }
   .pf-head:not(.has) { height: 190px; }
