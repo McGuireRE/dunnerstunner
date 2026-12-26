@@ -7,6 +7,7 @@
 //   an import     agent_lockedon_import of the same part, and of a second one
 //   Undo          agent_lockedon_undo of each, the newest first
 //   an answer     agent_lockedon_settle on one of the 200, and the mark on one person, looked at and taken off
+//   by hand       with 1,000 more marks held: adding somebody marked, joining their double, and a name put right
 // Every person, home, email and number is invented. Makes one scratch database from a stand-in (SR_TEMPLATE, default lc_tpl: tests/leads-cards-build.sh
 // makes it), puts 099 and 107 on it (SR_107: another copy of 107, to see this fail on slower code), and drops it at the end.
 // Run (under a minute): TZ=Pacific/Auckland node onboarding/tests/pipeline-map-speed.js [people, 3000] [homes, 2000] [waiting, 200] [names, 200]
@@ -58,6 +59,15 @@ try {
   ok(+psql("select count(*) from public.lockedon_records where kind = 'mark' and state = 'check'") === 16, 'the people who share a marked number are not all asked about: ' + psql("select count(*) from public.lockedon_records where kind = 'mark' and state = 'check'"));
   call('the list again, with more waiting', 'public.agent_lockedon()'); const x = L.checks[5]; call('an answer', `public.agent_lockedon_settle('${x.id}', ${J({ mark: [x.asks[0].options[0].id] })})`);
   const c1 = x.asks[0].options[0].id, g = call('the mark on one person', `public.agent_lockedon_mark('${c1}')`); ok(g.on, 'the answer did not mark them'); call('taking it off', `public.agent_lockedon_lift('${c1}', ${g.waits.length})`);
+  // by hand, with 1,000 more marks held for people not here (every marked person LockedOn has who isn't in the portal is one): adding somebody marked, giving a
+  // name to somebody saved with a number only, and joining two records when one is marked
+  psql(`${me}do $h$ declare i int; n text; begin for i in 1 .. 1000 loop n := 'Ira Rbsheld' || chr(97 + i % 26) || chr(97 + i / 26 % 26) || chr(97 + i / 676); perform public.lockedon_mark_hold(null, array['rbsbulk' || i || '@example.com'], array['021 5' || 100000 + i], null, public.lockedon_fit(array[n])); end loop; end $h$; analyze public.lockedon_records;`);
+  const lead = (what, no, o) => call(what, `public.agent_lead_create(${J(Object.assign({ kind: 'seller', address: `${no} Rbshand Street, Rbvale` }, o))})`), whose = no => psql(`select c.id from public.leads l join public.properties p on p.id = l.property_id join public.crm_contacts c on c.id = l.contact_id where p.address ilike '${no} Rbshand%'`), st = id => psql(`select status from public.crm_contacts where id = '${id}'`);
+  lead('adding somebody marked', 1, { name: 'Ira Rbsheldfaa', email: 'rbsbulk5@example.com', phone: '021 5100005' }); const m1 = whose(1); ok(st(m1) === 'do_not_contact', 'adding somebody marked did not mark them: ' + st(m1));
+  lead('adding somebody else with their number', 2, { name: 'Zed Rbsother', phone: '021 5100005' }); const m2 = whose(2); ok(m2 && m2 !== m1, 'the second is not a record of its own');
+  const seen = psql(`${me}select 'A:' || (public.agent_double_get('person', '${m2}', '${m1}')->>'seen');`).split('A:')[1], jn = call('joining the two', `public.agent_person_double_join('${m2}', '${m1}', '${seen}')`); ok(jn.state === 'joined' && st(m2) === 'do_not_contact', 'the join did not carry the mark: ' + JSON.stringify(jn).slice(0, 200) + ' ' + st(m2));
+  lead('adding a number with no name', 3, { phone: '021 5100009', name: 'Zed Rbsnobody' }); const m3 = whose(3); ok(st(m3) === 'active', 'another name was marked');
+  call('a name put right', `public.agent_contact_save('${m3}', ${J({ name: 'Ira Rbsheldjaa' })})`); ok(st(m3) === 'do_not_contact', 'the name put right did not mark them: ' + st(m3));
   for (const p of [1, 0]) call(`Undo of part ${p + 1}`, `public.agent_lockedon_undo('${runs[p]}')`);
 } catch (e) { failed = String(e.message || e); } finally { const d = sh(DR, ['--if-exists', DB]); if (d.c !== 0 && !failed) failed = 'the scratch database was not dropped: ' + d.e; }
 took.forEach(([w, ms]) => { if (ms > LIMIT) bad.push(`${w} took ${ms} ms, more than ${LIMIT}`); });
