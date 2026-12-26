@@ -1271,8 +1271,9 @@ begin
   -- what is kept: the details only while the row waits for Tim, and its mark only when nobody has it yet (one on a person is theirs: Tim may take it off them)
   f := jsonb_strip_nulls(jsonb_build_object('appraisal_on', nullif(public.lockedon_text(r, 'appraisal_on', 10), ''), 'listed_on', nullif(public.lockedon_text(r, 'listed_on', 10), ''), 'keep', case when keep then true end,
       'ak', case when res = 'check' or (pid is not null and (ch ? 'address' or ch ? 'property')) then ak end));
+  -- (lent: the row says nothing of a mark itself, and only waits with the one its LockedOn number, email or phone is held or marked by)
   if res = 'check' then f := f || jsonb_strip_nulls(jsonb_build_object('address', nullif(ad, ''), 'name', nullif(public.lockedon_text(r, 'name', 200), ''), 'email', nullif(public.lockedon_text(r, 'email', 200), ''), 'phone', nullif(public.lockedon_text(r, 'phone', 40), ''),
-      'client_id', nullif(public.lockedon_text(r, 'client_id', 200), ''), 'dnc', case when dnc and mark_ is distinct from 'carried' then true end, 'stage', nullif(r->>'stage', ''), 'status', case when clash then nullif(st, '') end, 'choices', case when ch <> '{}'::jsonb then ch end)) || public.lockedon_more(r); end if;
+      'client_id', nullif(public.lockedon_text(r, 'client_id', 200), ''), 'dnc', case when dnc and mark_ is distinct from 'carried' then true end, 'lent', case when dnc and mark_ is distinct from 'carried' and else_ is null and (not own_ or r ? 'lent') then true end, 'stage', nullif(r->>'stage', ''), 'status', case when clash then nullif(st, '') end, 'choices', case when ch <> '{}'::jsonb then ch end)) || public.lockedon_more(r); end if;
   made := case when made ? 'filled' and made->'filled' = '{}'::jsonb then made - 'filled' else made end;
   if p_settling then dp := rec.digest; end if;
   if cid is null and res <> 'check' then dp := split_part(dp, ':', 1); end if;
@@ -1535,6 +1536,8 @@ begin
     else update public.lockedon_records set state = 'out', reason = 'Not in the portal', digest = '', asks = '[]'::jsonb, fields = fields - array['name', 'email', 'phone', 'more', 'client_id'] where id = x.id; end if;
   end loop;
   for b in select z from jsonb_array_elements(marks) z loop
+    -- (one the row was only lent is still where it came from: LockedOn never said it of whoever this row names)
+    if b ? 'lent' and coalesce(public.lockedon_flag_row(b) = 'yes', false) then continue; end if;
     if public.lockedon_mark_put(b, public.lockedon_mark(b || '{"undone":true}', null), rn.at, 'file') = 'none' then raise exception '% is marked do not contact, with only their name to go by. Taking this import out would lose the mark, so it stays', coalesce(nullif(b->>'name', ''), 'Someone'); end if;
   end loop;
   -- (one of those marks may have come with the name alone, before another row said who they are)
