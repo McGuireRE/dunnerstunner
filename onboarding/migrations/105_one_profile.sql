@@ -1,7 +1,8 @@
 -- 105 (holding number: the next free one is taken at go-live). ONE PROFILE PER PERSON AND PER PROPERTY.
 -- Brief: onboarding/ONE-PROFILE-PLAN.md. Written ahead of the screens; NOT applied anywhere but a local copy.
--- Needs 081 (person_find_text, person_interests_json) live first. Additive: five new functions. No table, column, check, trigger, policy or
--- existing function changes, and nothing stored changes when it is applied.
+-- Needs 099 (person_find_text, agent_people_cards) live first. Additive: five new functions, and one line in agent_people_cards, whose goals now
+-- say why they closed (closed_reason), so the page can leave out one joined to another. No table, column, check, trigger or policy changes, and
+-- nothing stored changes when it is applied.
 --
 -- The Lead tag is not stored. A person carries it while crm_contacts.relationship is 'lead' and a goal of theirs is open; a home while it is
 -- profile only and a seller goal on it is open and not yet a file. The one place that says so is src/lead-tag-core.js, from what these
@@ -103,7 +104,7 @@ end $$;
 -- ── 4. Properties: every home once, files and the ones from leads ────────────────────────────────────────────────────────────────────
 -- A goal closed by joining it to another (097) is left out here and above: the one kept is there.
 -- listed: a file, a home with a goal (open or closed) or one someone owns now. A home only looked at by someone is found by searching, so an
--- open home elsewhere never fills the list. find: the address, the lead's words, and each person's names, numbers and emails (081).
+-- open home elsewhere never fills the list. find: the address, the lead's words, and each person's names, numbers and emails (099).
 create function public.agent_home_cards() returns jsonb language plpgsql stable security definer set search_path = public as $$
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
@@ -133,6 +134,17 @@ begin
   end loop;
   return k;
 end $$;
+
+-- ── 6. agent_people_cards (099, 101): its goals say why they closed ───────────────────────────────────────────────────────────────────
+-- Patched where it stands, so whatever another job last did to that function is kept. Stops if the line isn't there once
+do $k$ declare def text; ln text := '''became_file_at'', l.became_file_at, ''contact_id'', l.contact_id,';
+begin
+  if to_regprocedure('public.agent_people_cards()') is null then raise exception '105: put 099 (the Leads and People tiles) live first'; end if;
+  def := pg_get_functiondef('public.agent_people_cards()'::regprocedure);
+  if def like '%''closed_reason'', l.closed_reason%' then return; end if;
+  if (length(def) - length(replace(def, ln, ''))) <> length(ln) then raise exception '105: agent_people_cards isn''t the shape it was written for'; end if;
+  execute replace(def, ln, ln || ' ''closed_reason'', l.closed_reason,');
+end $k$;
 
 revoke all on function public.agent_profile_kept(text, uuid), public.agent_person_signups(uuid), public.agent_person_lead(uuid, jsonb), public.agent_home_profile(uuid), public.agent_home_cards() from public, anon;
 grant execute on function public.agent_profile_kept(text, uuid), public.agent_person_signups(uuid), public.agent_person_lead(uuid, jsonb), public.agent_home_profile(uuid), public.agent_home_cards() to authenticated;

@@ -1,5 +1,5 @@
 -- Rollback test for migrations 105 (one profile) and 106 (the circle and header pictures). Run with onboarding/tests/one-profile-rollback.js, which
--- puts both migrations inside the block, runs the checks and then raises, which undoes it all. Needs 081 and 082 applied first (locally:
+-- puts both migrations inside the block, runs the checks and then raises, which undoes it all. Needs 099 and 082 applied first (locally:
 -- tests/one-profile-build.sh makes op_tpl). The answer is the message: "ok" and a count; anything after "WRONG" is a check that failed.
 -- Made-up people only (Rbop names, example.com emails, 021 000 numbers). Nothing sends email or texts; a row in storage.objects stands in for a file.
 set local statement_timeout = '20s';
@@ -14,13 +14,13 @@ begin
   -- what must be exactly as it was once both are applied
   base := jsonb_build_object('contacts', (select md5(coalesce(string_agg(to_jsonb(c)::text, ',' order by c.id), '')) from public.crm_contacts c), 'homes', (select md5(coalesce(string_agg(to_jsonb(c)::text, ',' order by c.id), '')) from public.properties c),
     'docs', (select md5(coalesce(string_agg(to_jsonb(c)::text, ',' order by c.id), '')) from public.property_documents c), 'leads', (select md5(coalesce(string_agg(to_jsonb(c)::text, ',' order by c.id), '')) from public.leads c),
-    'fns', (select md5(string_agg(p.oid::regprocedure::text || md5(p.prosrc) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname <> 'double_known'),
+    'fns', (select md5(string_agg(p.oid::regprocedure::text || md5(p.prosrc) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname not in ('double_known', 'agent_people_cards')),
     'pol', (select md5(string_agg(p::text, ',' order by p::text)) from pg_policies p where p.schemaname = 'public'), 'trg', (select md5(string_agg(pg_get_triggerdef(t.oid), ',' order by t.oid)) from pg_trigger t where not t.tgisinternal));
   x := (select max(oid)::text from pg_proc); upd := null;
   execute $mig$__MIGRATION__$mig$;
   after0 := jsonb_build_object('contacts', (select md5(coalesce(string_agg((to_jsonb(c) - 'picture_look')::text, ',' order by c.id), '')) from public.crm_contacts c), 'homes', (select md5(coalesce(string_agg(to_jsonb(c)::text, ',' order by c.id), '')) from public.properties c),
     'docs', (select md5(coalesce(string_agg((to_jsonb(c) - 'video_path' - 'video_mime' - 'video_bytes')::text, ',' order by c.id), '')) from public.property_documents c), 'leads', (select md5(coalesce(string_agg(to_jsonb(c)::text, ',' order by c.id), '')) from public.leads c),
-    'fns', (select md5(string_agg(p.oid::regprocedure::text || md5(p.prosrc) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.oid <= x::oid and p.proname <> 'double_known'),
+    'fns', (select md5(string_agg(p.oid::regprocedure::text || md5(p.prosrc) || coalesce(p.proacl::text, ''), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.oid <= x::oid and p.proname not in ('double_known', 'agent_people_cards')),
     'pol', (select md5(string_agg(p::text, ',' order by p::text)) from pg_policies p where p.schemaname = 'public'), 'trg', (select md5(string_agg(pg_get_triggerdef(t.oid), ',' order by t.oid)) from pg_trigger t where not t.tgisinternal and t.tgname not in ('guard_photo_video', 'person_card_look')));
   n := n + 1; if base <> after0 then bad := bad || 'applying it changed something already there: ' || (select string_agg(e.key, ' ') from jsonb_each(base) e where after0->e.key <> e.value) || '; '; end if;
   -- who may call what
@@ -35,6 +35,9 @@ begin
     n := n + 1; begin execute js; bad := bad || 'a stranger could: ' || js || '; '; exception when others then if sqlerrm <> 'Agent only' then bad := bad || js || ' said ' || sqlerrm || '; '; end if; end;
   end loop;
   perform set_config('request.jwt.claims', agent, true);
+  -- the people cards' goals say why they closed, once, and nothing else about that function moved
+  n := n + 1; select pg_get_functiondef('public.agent_people_cards()'::regprocedure) into x;
+  if (length(x) - length(replace(x, '''closed_reason'', l.closed_reason,', ''))) <> length('''closed_reason'', l.closed_reason,') then bad := bad || 'closed_reason on the people cards; '; end if;
   -- what 097 must know about: every new pointer at a person, home or goal is on its list
   if to_regprocedure('public.double_known(text)') is not null then
     n := n + 1; select string_agg(c.relname || '.' || a.attname, ' ') into x from pg_constraint q join pg_class c on c.oid = q.conrelid join pg_attribute a on a.attrelid = c.oid and a.attnum = any (q.conkey) where q.contype = 'f' and c.relname in ('home_looks', 'crm_contacts', 'property_documents')
@@ -200,7 +203,7 @@ begin
   end loop;
   n := n + 1; begin perform public.agent_profile_picture(mere, p1, 'circle', '{}'); bad := bad || 'two profiles at once; '; exception when others then null; end;
   n := n + 1; begin perform public.agent_profile_picture(null, null, 'circle', '{}'); bad := bad || 'no profile; '; exception when others then null; end;
-  -- a person: the circle is 081's picture, with Undo; the header can be a photo of their home, never of someone else's
+  -- a person: the circle is 099's picture, with Undo; the header can be a photo of their home, never of someone else's
   r := public.agent_profile_picture(mere, null, 'circle', jsonb_build_object('doc', d[4], 'zoom', 2)); n := n + 1; if (select card_doc_id from public.crm_contacts where id = mere) is distinct from d[4] or r->'circle'->>'zoom' <> '2.00' or r->'circle'->>'auto' <> 'false' then bad := bad || 'a person''s circle: ' || r::text || '; '; end if;
   n := n + 1; select count(*) into i from public.crm_contact_changes where contact_id = mere and what = 'picture'; perform public.agent_profile_picture(mere, null, 'circle', jsonb_build_object('doc', d[4], 'zoom', 2.5)); if i <> 1 or i <> (select count(*) from public.crm_contact_changes where contact_id = mere and what = 'picture') then bad := bad || 'moving a picture fills their history; '; end if;
   r := public.agent_profile_picture(mere, null, 'circle', '{"none":true}'); n := n + 1; if r->'circle' <> 'null'::jsonb or (select card_doc_id from public.crm_contacts where id = mere) is not null then bad := bad || 'a person showing none; '; end if;

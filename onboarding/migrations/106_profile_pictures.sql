@@ -1,7 +1,7 @@
 -- 106 (holding number: the next free one is taken at go-live). A CIRCLE PICTURE AND A FULL-WIDTH HEADER ON EVERY PERSON AND PROPERTY
 -- (Tim, 25 December 2026, 2:38pm: "in the same manner as the appraisal header. Make it image and video compatible").
 -- Brief: onboarding/ONE-PROFILE-PLAN.md, part 5. Written ahead of the screens; NOT applied anywhere but a local copy. Goes live with 105.
--- Needs 081 (crm_contacts.card_doc_id, agent_person_card), 082 (property_documents.position) and 097 (double_known) live first.
+-- Needs 099 (crm_contacts.card_doc_id, agent_person_card), 082 (property_documents.position) and 097 (double_known) live first.
 --
 --   property_documents.video_path/_mime/_bytes   a photo that moves: the row is an ordinary photo (the video's still, with its preview), and the
 --                              video sits beside it. So order, previews, tiles, lists, joins and Remove all work as for any photo, and whatever
@@ -9,7 +9,7 @@
 --   profile-video              private bucket: MP4, WebM or MOV up to 50 MB (as the appraisal's). Tim only; nothing is overwritten or deleted.
 --   crm_contacts.picture_look, home_looks.look   what Tim picked: {circle: {...}, header: {...}}, each {doc} or {clip} (the Header
 --                              library's, header only) or {none: true}, with where it sits: x, y, zoom, bright. Empty means "Choose for me".
---                              A person's circle is still 081's card_doc_id ("Use as their picture"); picture_look only says where it sits.
+--                              A person's circle is still 099's card_doc_id ("Use as their picture"); picture_look only says where it sits.
 --                              A home's sits in a table of its own, which only the functions here can read: a vendor can read the whole row of their
 --                              own property, so it can't be a column there.
 --   person_card_look           trigger: choosing a person's picture anywhere clears an older "Show none" or position for the circle.
@@ -148,7 +148,7 @@ create function public.person_circle(p_contact uuid) returns jsonb language plpg
 declare c jsonb; d uuid;
 begin
   select coalesce(x.picture_look->'circle', '{}'::jsonb) into c from public.crm_contacts x where x.id = p_contact;
-  d := public.person_card_doc(p_contact);   -- 081
+  d := public.person_card_doc(p_contact);   -- 099
   if d is not null then return public.pic_json(d, case when c->>'doc' = d::text then c else '{}'::jsonb end, false); end if;
   if c ? 'none' then return null; end if;
   select x.id into d from public.property_documents x where x.contact_id = p_contact and x.kind = 'Photo' and x.archived_at is null and x.thumb_path is not null order by x.created_at desc, x.id limit 1;
@@ -229,7 +229,7 @@ begin
     end loop;
   end if;
   if p_contact is not null then
-    if p_slot = 'circle' and cd is distinct from d then perform public.agent_person_card(p_contact, d); end if;   -- 081: their picture everywhere, kept in their changes with Undo
+    if p_slot = 'circle' and cd is distinct from d then perform public.agent_person_card(p_contact, d); end if;   -- 099: their picture everywhere, kept in their changes with Undo
     update public.crm_contacts c set picture_look = case when v = '{}'::jsonb then c.picture_look - p_slot else c.picture_look || jsonb_build_object(p_slot, v) end
      where c.id = p_contact and coalesce(c.picture_look->p_slot, '{}'::jsonb) is distinct from v;
     return public.person_pics(p_contact);
