@@ -733,7 +733,8 @@ begin
   if coalesce(cardinality(ns), 0) = 0 then return; end if;
   for m in select x.kind, x.value, x.value_norm from public.crm_contact_methods x where not marked_ and x.contact_id = p_contact and x.kind in ('email', 'mobile', 'phone') and case when p_method is null then x.source = 'lead' else x.id = p_method end order by x.created_at, x.id loop
     if exists (select 1 from public.crm_contact_methods o join public.lockedon_records q on q.kind = 'mark' and q.lockedon_id = 'not:' || case when m.kind = 'email' then 'email:' else 'phone:' end || public.lockedon_code(m.value_norm) and q.fields->'who' ? o.contact_id::text
-        where o.contact_id <> p_contact and o.value_norm = m.value_norm and public.lockedon_fits(public.lockedon_fit_of(o.contact_id), public.lockedon_fit_of(p_contact))) then continue; end if;
+        where o.contact_id <> p_contact and o.value_norm = m.value_norm and public.lockedon_fits(public.lockedon_fit_of(o.contact_id), public.lockedon_fit_of(p_contact)))
+      and not exists (select 1 from public.crm_contact_methods o where o.contact_id <> p_contact and o.value_norm = m.value_norm and public.lockedon_marked_by(o.contact_id) and public.lockedon_fits(public.lockedon_fit_of(o.contact_id), public.lockedon_fit_of(p_contact))) then continue; end if;   -- (unless one of those is marked now)
     foreach n in array ns loop
       if public.lockedon_would(jsonb_build_object('name', n, case when m.kind = 'email' then 'email' else 'phone' end, m.value), p_contact) = 'yes' then perform public.lockedon_no_contact(p_contact, null); return; end if;
     end loop;
@@ -1018,8 +1019,9 @@ begin
   update public.lockedon_records set state = 'matched', reason = '', asks = '[]'::jsonb, fields = '{"dnc":true}'::jsonb || public.lockedon_gave(fields, r), contact_id = p_contact where kind = 'client' and lockedon_id = public.lockedon_mark_key(r) and state = 'check' and fields->>'dnc' = 'true'
     -- (only a question about them: one that waits on this number under another name is still somebody else's)
     and coalesce(public.lockedon_fits(public.lockedon_fit(array[public.lockedon_text(fields, 'name', 200)]), public.lockedon_fit(array[public.lockedon_text(r, 'name', 200)])), true);
-  -- (it waited in two people's names, and this row is one of them alone: the other has the mark still, by the email and number it gave)
-  if found and public.person_joint(public.lockedon_text(x.fields, 'name', 200)) and public.lockedon_text(r, 'name', 200) <> '' and not public.person_joint(public.lockedon_text(r, 'name', 200)) then
+  -- (it waited in two people's names, and this row is one of them alone; or in a name, and this row gives none: whoever else it names and reaches here has
+  -- the mark still, by the email and number it gave)
+  if found and public.lockedon_text(x.fields, 'name', 200) <> '' and (public.lockedon_text(r, 'name', 200) = '' or (public.person_joint(public.lockedon_text(x.fields, 'name', 200)) and not public.person_joint(public.lockedon_text(r, 'name', 200)))) then
     perform public.lockedon_mark_others(x.fields - array['choices', 'gave'], p_contact); end if;
 end $$;
 -- what is kept of a mark he leaves out: what it is known again by, and whose name it was, all as codes
