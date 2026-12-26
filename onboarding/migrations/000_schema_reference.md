@@ -2164,6 +2164,76 @@ changes. Needs 068, 070 and 077 (all live). Nothing here sends anything.
 Tests: tests/area-reports-rollback.js/.sql (the live practice run reads tests/area-reports-practice.sql, built from it: rebuild after any change to
 086), tests/area-reports-race.js, tests/area-reports.test.js, area-report-page.test.js, area-report-fn.test.js.
 
+## 101_contact_chips.sql (Contact chips: who he met, in a few taps, 25 December 2026; written and tested on a local copy holding everything to 099, NOT applied)
+It goes live AFTER 099 (Pipeline views): it calls `agent_person_tag(uuid, text, boolean)` and needs 099's wider `how_met` check. It opens with a guard that
+stops when that function is missing, or when any of the nine functions it replaces is not the text it was written from (md5 of `prosrc`); if another job
+has changed one of the nine, rebase 101 on the new text and change the md5. It makes no table and no key to people, homes or goals, so 097's `double_known` is as it was.
+- `tap_list_extras.hidden` (default false): a STANDARD chip he has hidden is a row with hidden true. His own chips are rows with hidden false.
+  Readers leave out `archived_at` rows, then take hidden rows as "leave this standard chip off". `agent_tap_hide(list, item, on)`,
+  `agent_tap_rename(list, from, to)` (his own only: the old row is set aside, the new one added or brought back; nothing deleted). The four
+  `met_who` chips can't be hidden. Lists `met_how`, `met_who`, `met_sit` (property-lists.js).
+  Part 2: the same panel edits `comp_lifted`, `comp_held`, `room_features`, `ideal_for` and every First visit fact with chips, by its profile key,
+  but `property_type` for `pType` (list names are small letters only). Homes, rooms and visits keep the words tapped; no saved row is rewritten.
+- `crm_communications`: channel gains `event`; `client_key` (unique where set, as `leads.client_key`); `met` jsonb, the chips exactly as tapped at
+  that meeting (`how`, `who`, `sit`, `run`, `run_kind`, `street`, `place`, `owns`), never changed after; `met_said` jsonb, what the save had to tell
+  him (`consent`, `potential_seller`, `kept_found`, `new_person`, `file_ended`, `ended_since`, `onto`), so the same key sent again says the same; `met_tidied_at`. `source` is `met`.
+- `person_links.source` gains `met` (`source_id` = the touch): made for everyone saved WITHOUT a lead, and carries their "Same person?" question. A
+  Might sell keeps the lead's own row (`lead`) and question. A `met` row has no role: living somewhere is not a part on a property.
+- `crm_property_links`: `occupier` with source `met` is where they live (never an owner, never logged as a change, never stops an archive). "They own
+  it" is `owner` with source `relab_tim` and the note "Told you when you met, ...", so he can remove it as any he typed.
+- `met_lives_end(contact)` (internal; called by `agent_met_save` and `met_person_join`): where they are the current owner, their `occupier` link from a
+  meeting is ended with today's date and kept. `agent_met_about`'s `lives` also leaves out any home they own now.
+- `agent_met_save(p)`: one meeting, one transaction. The same `client_key` again answers with the same meeting and `already_saved`. Might sell goes
+  through `agent_lead_create`; everyone else through `person_find` and `lead_possible_same`. Saves the touch, the chips as tags, how they met (only
+  when none), the home link, and "Happy to get updates" as a yes. Sends nothing. The answer's `onto` is the name of the record he already had
+  (null for someone new).
+- A name already at that address with a number that is not one of theirs (`met_name_here`) is a new person with a "Same person?", for Might sell too
+  (the question is then on the lead). The one who has the number is that person. `person_find` and quick capture are as they were.
+- A yes is never recorded over a no (`met_consent`, answering `consent: 'kept_out'`). A no (`met_no`) is `marketing_consent` opted_out, `status`
+  do_not_contact, or any way to reach them with `opted_out_at`: on them, on the person asked about, on every live record with their name, or on
+  any record, archived too, sharing their number, email or handle.
+- `agent_met_add(touch, {name, sit})`, `agent_met_tidy()`, `agent_met_tidied(touch, on)`: To tidy on Home (the last 30 days, no name or nothing on
+  where things stand). Done (`on` true) takes off every meeting of that person; false puts back the ones that Done took off. `agent_met_doubts(contact default null)`, `agent_met_about(contact)`: "Same person?" for Home, and what the person's page adds.
+- "Same person" about someone saved from a meeting (a `met` question, or a lead's question when that person has any meeting) is all or nothing:
+  099's `person_join_take(link)` takes every row, the meeting's included, at once and without waiting; `met_person_join(new, kept, file link)` refuses, before
+  anything moves, when either is archived, or when the new record is on a property file, an agreement, an offer, a Questions before we meet, a lawyer link, an AML file or The
+  Quiet List, then moves every meeting, where they live and every lead (`lead_person_join` for each, else 097's `person_join_rest`), clears or repoints the questions, and
+  `met_carry` brings how they met (when the kept record has none) and a no in any of its three ways (a yes only when nothing there says no).
+  Not from the check for doubles (097): it has set `custom.joined_to` first, so each question it answers is answered as 099 does.
+  This goes for a question from ANY source about someone with a meeting (review 2); a file's own row moves first, so its words are then "is also on ...".
+  Homes: each one the new record owns now is owned by the kept one, an ended link opened again (kept as an `owns_add` change; a `lead` link becomes
+  `relab_tim` when that is what he was told), with two exceptions that stay ended: `met_file_ended(contact, property)`, the ended link came from a
+  file, or the file lists them as `former`; and (review 3) one not older than what the newer record says, `met_owned_at(new, property)` not after
+  `met_ended_at(link)`. "Potential seller" isn't carried when only meetings about such homes gave it and neither record owns another home now.
+  A no goes across by 083's `person_carry_no`, the one rule (called by `met_carry`, and by the answer itself for everyone). The answer for these has
+  `said`: `file_ended` and `ended_since` (addresses), `tag_off`, `emails_no`.
+- `met_owned_at(contact, property)` (review 3): when they were last said to own it. The latest of: a meeting there with `owns`, or a Might sell (its
+  `occurred_at`, never when it arrived); an `owns_add`/`owns_remove` change Tim made by hand that left it current; a seller lead there with no meeting
+  (`created_at`). Records joined into this one count (`custom.joined_to`). With none of those, the earliest `created_at` of the link.
+- `met_ended_at(link)`: the `at` of the link's last `owns_*` change when that left it ended (exact); for a `lead` link, or with no such line, the row's
+  `updated_at` (never earlier than the truth, so what can't be told stays ended). An `ended_on` still to come counts as that day.
+- `crm_contact_changes.copies` on an `owns_add` written by a meeting or a join says where it came from: `[{table: crm_communications | crm_contacts, id}]`.
+  `met_owned_at` leaves those out (they are dated when they were saved), so keep the marker if you write one. Undo ignores it.
+- `agent_met_save` uses the same test before it opens an ended link: a meeting kept on the phone and sent after he ended it changes nothing, and
+  `ended_since` says so. A home a file's own question says they own is the file's: always opened, by the file's word, and with no `owns_add` change
+  (nor is one kept when either link's source is a file), so Undo can't end a link a file holds.
+- A refusal undoes the whole answer, and its words say why. A question about someone archived is not listed (`agent_met_doubts`,
+  `agent_met_about`, the save's answer, and `lead_doubts_json` for a lead from a meeting) but is kept, so it is asked again once they are back.
+- Internal: `met_no`, `met_name_here`, `met_consent`, `met_answer`, `met_person_join`, `met_carry`, `met_known`, `met_lives_end`, `met_file_ended`, `met_owned_at`, `met_ended_at`.
+- Replaced from 099's texts (or live's), each changed line marked 101: `agent_tap_extra` (adding a hidden chip shows it again), `agent_person_link_resolve`
+  (anyone saved from a meeting, whatever the question's source, above; every other question exactly as before), `person_join_take` (a meeting's rows too),
+  `agent_people` and `agent_people_cards` (people saved from a meeting; one with no name also has `met_known`'s `how`, `met_on`, `place` and `number`, and is
+  found by the place and by "name not known"), `agent_person_archive` (`met` links don't hold them), `lead_doubts_json` (a lead from a meeting doesn't ask
+  about someone archived), `lead_tile_json` (`last_touch` leaves out anything internal: only told about, or seen online), `lead_possible_same` (words for
+  someone with no name). Someone he met stays on People when the file at that address is removed.
+  They can then be archived; if the file is brought back later they stay archived (their owner link is there), until he brings them back from the foot of People.
+  On a database with JIT on, `agent_people_cards` slows above about 3,000 people; live has it off (checked 26 December 2026).
+- A Might sell's lead has `source` (099) from how they met. Every tag goes through 099's `agent_person_tag`, so each is in the person's changes, with Undo.
+- LOCK ORDER: `met-key:<key>` first, then as quick capture and 072: people are taken with `contact_take` (nowait, 8 tries, then "Busy, try again").
+Tests: tests/contact-chips-rollback.js/.sql (local), contact-chips-practice.sql (built from them, for the live practice run), contact-chips-race.js
+(both on the copy leads-cards-build.sh makes, with 099 on), contact-chips.test.js, contact-chips-signal.test.js,
+contact-chips-edit.test.js, contact-chips-lists.test.js (part 2), contact-chips-review.test.js, contact-chips-review2.test.js, contact-chips-review3.test.js (set-up shared in contact-chips-kit.js).
+
 ## 090_sale_wording.sql (Honest wording for sale texts; applied 25 December 2026 as 20261224235918, from commit 6a06e0f)
 From onboarding/SALE-WORDING-PLAN.md. A sale is known once it is published, not the moment it sells, so no text or page says otherwise. Two
 functions, each word for word from 078 but for the lines marked `-- 090`; no table, column, trigger, policy or grant.

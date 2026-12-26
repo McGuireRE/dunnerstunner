@@ -1436,9 +1436,9 @@ body.apv-present main { max-width: 760px; padding-bottom: 48px; }
 .cmp-chip[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
 .cmp-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cmp-chip:disabled { cursor: default; }
-.cmp-scale .cmp-more, .cmp-own > summary { display: inline-block; min-height: 44px; padding: 10px 0 4px; }
-.cmp-own { margin: 2px 0 0; }
-.cmp-own > summary { list-style: none; cursor: pointer; color: var(--accent); text-decoration: underline; font-size: 14.5px; }
+.cmp-scale .cmp-more { display: inline-block; min-height: 44px; padding: 10px 0 4px; }
+.cmp-own { margin: 6px 0 0; }
+.cmp-own > summary { display: inline-block; list-style: none; font-size: 14.5px; box-sizing: border-box; }
 .cmp-own > summary::-webkit-details-marker { display: none; }
 .cmp-own .fv-own input { width: 100%; box-sizing: border-box; }
 .cmp-scale .cmp-hint { margin: 6px 0 0; color: var(--muted); }
@@ -2374,6 +2374,9 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .cap-box { margin: 0 0 12px; overflow-wrap: anywhere; }
 .cap-box .cap-sum { margin: 0; }
 .cap-card { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 6px; }
+#pNeeds .needs li:has(> .btn-note) { flex-wrap: wrap; }   /* why a tap was refused, across the whole row */
+#pNeeds .needs li > .btn-note { flex: 1 1 100%; margin: 0; }
+.cap-only .cap-card:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
 .cap-card p { margin: 0 0 4px; }
 .cap-card .toolbar { margin-top: 4px; }
 .cap-shot { display: block; max-width: 100%; max-height: 140px; border-radius: 8px; margin: 4px 0; }
@@ -2959,6 +2962,72 @@ button.pr-tick { cursor: pointer; -webkit-tap-highlight-color: transparent; touc
   .pr-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; align-items: start; }
   #prReply, #prRes { max-width: 720px; }
 }
+/* 101: chip rows with + Add, the "Edit these chips" panel, and out and about (runs, the capture screen, To tidy) */
+.chip-set .ichip { min-height: 44px; min-width: 44px; }
+.chip-set .ichip span { border-radius: 999px; padding: 9px 14px; }
+.chip-add { font: inherit; font-weight: 500; min-height: 44px; padding: 9px 14px; border: 1px dashed var(--muted); border-radius: 999px; background: none; color: var(--muted); cursor: pointer; }
+.chip-add:focus-visible, .chip-edit:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chip-picks > .btn-note, .chip-set .fv-chips > .btn-note { flex: 1 1 100%; margin: 0; }
+.chip-editrow .chip-edit { min-height: 44px; font-size: 15px; }
+.chip-addbox[hidden], #mtStBox[hidden], #chipNewBox[hidden], .td-ed[hidden], .mt-own[hidden], #mtDiffRow[hidden] { display: none; }
+.chip-addbox .toolbar { display: flex; gap: 12px; align-items: center; }
+.chip-sheet .chip-for { margin: 0; }
+.chip-eds { list-style: none; margin: 0; padding: 0; }
+.chip-eds + p.small { margin: 10px 0; }
+.chip-eds li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 52px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.chip-eds .t { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; }
+.chip-eds .needbtns { flex-wrap: nowrap; }
+.chip-eds .btn { font-size: 15px; min-height: 44px; padding: 8px 14px; border-radius: 999px; }
+.chip-eds .btn.link { padding: 8px 4px; }
+.chip-eds li.off .t { color: var(--muted); }
+.chip-eds li.ren label, .chip-eds li.ren input, .chip-eds .btn-note { flex: 1 1 100%; margin: 0; }
+.chip-eds li.ren { padding: 10px 0; }
+.chip-yours { font-size: 13px; font-weight: 600; color: var(--ok-text); background: var(--ok-soft); border-radius: 999px; padding: 1px 9px; }
+/* stays at the foot of the panel, so Done is one tap away however long the list */
+.chip-sheet .tl-sheet-in { padding-bottom: 0; }
+.chip-foot { position: sticky; bottom: 0; margin-top: 8px; padding: 10px 0 calc(16px + env(safe-area-inset-bottom, 0px)); background: var(--surface); border-top: 1px solid var(--line); }
+.chip-foot .btn-note { flex: none; }
+.chip-foot > p { margin: 0 0 8px; }
+.chip-btns { display: flex; gap: 10px; }
+.chip-btns .btn { flex: 1 1 0; min-width: 0; }
+.mt-page h2 { font-size: 17px; margin: 16px 0 8px; }
+.mt-page h2 .small { font-weight: 400; }
+.mt-run { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; background: var(--accent-soft); border-radius: 10px; padding: 6px 6px 6px 12px; margin: 10px 0 0; overflow-wrap: anywhere; }
+.mt-run > span:first-child { flex: 1 1 150px; min-width: 0; }
+.mt-run .btn { min-height: 44px; padding: 8px 14px; font-size: 15px; background-color: var(--surface); box-sizing: border-box; }
+.mt-run .btn.primary { background: var(--accent-fill); color: var(--on-accent); }
+.mt-card .mt-run { margin: 0; background: none; padding: 0; }
+.mt-card .mt-run .needbtns { flex: 0 1 auto; justify-content: flex-start; }
+#ldList .p-head .needbtns { flex: none; flex-wrap: nowrap; }
+@media (max-width: 480px) { #ldList .p-head .needbtns .btn { padding: 11px 12px; font-size: 15px; } .mt-card .mt-run .needbtns { flex: 1 1 100%; gap: 6px; } .mt-card .mt-run .btn { padding: 8px 11px; font-size: 14.5px; } }
+.mt-card h3 { margin: 0 0 2px; }
+.mt-card { margin-top: 14px; }
+.mt-starts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.mt-starts a, .mt-run a { text-decoration: none; }
+.mt-starts .btn { min-height: 44px; padding: 10px 14px; font-size: 15px; box-sizing: border-box; }
+.mt-nosig { font-size: 14px; font-weight: 600; color: var(--warn); background: var(--warn-soft); border-radius: 8px; padding: 6px 10px; margin: 8px 0 0; }
+.mt-said { font-size: 14.5px; font-weight: 500; color: var(--ok-text); margin: 8px 0 0; overflow-wrap: anywhere; }
+.mt-addr { display: flex; align-items: center; gap: 8px; }
+.mt-addr input { flex: 0 0 84px; width: 84px; }
+.mt-abc { flex: none; min-height: 44px; min-width: 44px; padding: 6px 8px; font-size: 14px; }
+.mt-street { min-width: 0; overflow-wrap: anywhere; }
+.mt-under { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 8px; }
+.mt-under .chip, .mt-under .btn { min-height: 44px; box-sizing: border-box; }
+.mt-own input { width: 20px; height: 20px; }
+.mt-save { position: relative; }
+.mt-save .btn { flex: 1 1 0; }
+#mtWhere:empty { display: none; }
+body:has(main > #mtPage) .off-bar { display: none; }
+.td-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.td-tags .ld-tag { margin: 0; }
+.td-list li { flex-wrap: wrap; }
+.td-list .needbtns { justify-content: flex-start; }
+.td-list .needbtns .btn { min-height: 44px; padding: 8px 11px; font-size: 14.5px; }
+.td-ed { flex: 1 1 100%; min-width: 0; }
+.td-ed h3 { font-size: 16px; margin: 12px 0 6px; }
+#ppMet > :first-child { margin-top: 0; } #ppMet > :last-child { margin-bottom: 0; }
+#ppMet p.small { margin: 6px 0; }
+@media (min-width: 900px) { body.pnav-on #pHome > .mt-card { margin: 0 0 14px; } }
 /* The directory (Lawyers and Agents): the For-sale list's rows, the open row's facts under it; the whole frame on a laptop, one line a row */
 .dir-tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; flex: 0 0 auto; max-width: 45%; }
 .dir-tags .pill { white-space: nowrap; }
