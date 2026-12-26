@@ -92,7 +92,10 @@ Joining or changing any record. DwellHub. The client's pages. Pictures on client
   changed that function's shape by go-live, 106 stops and says so. Nothing else is replaced. When two homes or people are joined, the kept one's picks stay (except that a person showing no picture takes the other record's picked one, as 099's join does), and a pick that no longer fits falls back to "Choose for me".
 - A pick moves `updated_at` on a person, as every edit does, and never on a home.
 - Tests: `bash tests/one-profile-build.sh` (makes `op_tpl`), `node tests/one-profile-rollback.js`, `node tests/one-profile-race.js`, `node tests/lead-tag-rules.test.js`;
-  the pages: `one-profile-screens.test.js`, `one-profile-pictures.test.js`.
+  the pages: `one-profile-screens`, `one-profile-pictures`, `one-profile-diary` and `one-profile-review` (`.test.js`).
+- The Diary (109): one block per page, with the goals' own entries in it; an open goal's quick taps stand in for the page's own.
+- `agent_person_reach` decides whether Call, Text and Email show. It knows of a do not contact (here, in Prospecting or in LockedOn), a no to emails, and a
+  number that asked the texts to stop. No answer from it means no buttons.
 
 ## 8. Going live, and undo
 1. Everything in the start condition is live. Refit on that main, take the next free numbers, run every test, full review again after any change.
