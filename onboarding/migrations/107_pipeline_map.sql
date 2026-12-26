@@ -35,7 +35,7 @@
 -- What a LockedOn row may do: fill a blank, never change a filled value; make a seller lead (never a property file) when the home and the
 -- person are both certain; carry a do-not-contact mark across, never lift one (one Tim takes
 -- off himself comes back only when LockedOn says "do not contact" of them again). A mark goes on somebody by LockedOn's number, or by an email or
--- number with a name that fits; somebody of another name who only shares one is asked about, with nothing sent to them meanwhile. Every email and number
+-- number with a name that fits; somebody of another name who only shares one is asked about, with no email or call to them meanwhile. Every email and number
 -- of a marked row counts, and it goes on everyone it reaches whose name fits. Three new triggers keep it so for what Tim does by hand: lockedon_back (a marked person
 -- he archives, or brings back, is still do not contact), lockedon_added (an email or number added, or put back by Undo) and lockedon_renamed (a name put on, or changed). Anything else waits in "To check" for Tim's tap. A home that is
 -- sold, settled, live, for sale or under offer never makes a lead (lockedon_never), whatever is chosen for its word.
@@ -673,7 +673,7 @@ begin
     where q.kind = 'mark' and q.lockedon_id = p_contact::text and z.a is not null and q.fields->'by' is distinct from z.a;
   return new_;
 end $$;
--- someone who only shares a marked person's email or phone number: nothing goes to them until Tim says whether they are the marked one (To check)
+-- someone who only shares a marked person's email or phone number: no email or call until Tim says whether they are the marked one (To check). A letter isn't held
 create function public.lockedon_ask(p_contact uuid, r jsonb) returns boolean language sql security definer set search_path = public as $$
   select public.lockedon_close(p_contact, case when z.n = '{}' then public.lockedon_asked(r) when public.lockedon_flag(public.lockedon_said(r, p_contact) - 'client_id') is distinct from 'ask' then z.n else public.lockedon_asked(r) || z.n end)
     from (select array(select 'number:' || public.lockedon_text(r, 'client_id', 200) where public.lockedon_number(public.lockedon_said(r, p_contact)) = 'ask'

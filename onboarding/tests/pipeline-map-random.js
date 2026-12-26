@@ -7,6 +7,8 @@
 //   One of the same name alone is not forgiven by that. A home is its whole address, and nobody without a name is marked by a name.
 //   nobody is marked who shouldn't be: each person marked has LockedOn's number of a mark, or its email or phone with a name that fits (worked out here,
 //   not by the database), or Tim said it was them, or they were joined to somebody marked. Someone who only shares an email or phone is asked about.
+//   nobody here is left open whose name, and email or phone, are a marked one's, whoever put them there and whenever: they are marked, or he is being asked
+//   (not one he took the mark off, or said it is not). A letter batch never says send for somebody marked, archived or not.
 //   everything of a marked person's is closed, and of one he is being asked about: what he has put there himself since, what an Undo put back, and after a
 //   join too. Somebody marked, archived and brought back is do not contact.
 //   what he takes off opens just what the mark closed; who said no themselves stays closed; who he says is not the marked one is not asked about again.
@@ -17,7 +19,8 @@
 // it), puts on 099, 101 and 103 where they are missing, then 107 (SR_107: another copy of it, to see this fail on older code), and drops them at the end.
 // Run (a minute or two a hundred): TZ=Pacific/Auckland node onboarding/tests/pipeline-map-random.js [how many, 100] [first seed, 1] [steps, 20]
 // Seeds from 3000000 on also have more than one email and number in a row, LockedOn numbers given to somebody else, people brought back from the archive, and
-// his own edits undone. A list of seeds, with commas, in place of the first runs just those.
+// his own edits undone. Seeds from 4000000 on also have people he meets, with a name or without, a name put on somebody or changed, and somebody archived and then a
+// letter batch in their name; and a few LockedOn numbers used under one name after another, half the time. A list of seeds, with commas, in place of the first runs just those.
 // One seed by itself, with every step printed: node onboarding/tests/pipeline-map-random.js 1 <seed> 20 all (rows in place of all: with LockedOn's rows too)
 // SR_PREFIX goes in front of the databases' names; SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js. Named .js, not .test.js, so
 // run-all.js doesn't run it (it needs PostgreSQL).
