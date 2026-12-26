@@ -429,7 +429,9 @@ __MIGRATION__
   r2 := public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'person', 'id', du2), jsonb_build_object('kind', 'property', 'id', h3)));
   CHECK((select count(*) from public.crm_communication_links where communication_id = m1) = 1 and public.met_answer(m1)->>'contact_id' = du2::text and public.met_answer(m1)->>'property_id' = h3::text, 'put onto somebody else: To tidy names them, and where');
   CHECK(jsonb_array_length(r2->'tags') = 2 and r2->'tags' @> jsonb_build_array(jsonb_build_object('kind', 'person', 'id', du2), jsonb_build_object('kind', 'property', 'id', h3)) and not exists (select 1 from public.crm_communication_links where communication_id = m1 and (contact_id = x1 or property_id = x2)), 'and put onto somebody else, nothing of the first is left');
-  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rb Vi Sample","place":"Rvhill"}');
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rb Vi Sample","place":"Rvhill"}'); du := (r->>'contact_id')::uuid;
+  perform public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'person', 'id', du2), jsonb_build_object('kind', 'property', 'id', h3), jsonb_build_object('kind', 'person', 'id', du)));
+  CHECK(public.met_answer(m1)->>'contact_id' = du2::text and public.met_answer(m1)->>'property_id' = h3::text, 'somebody added after a meeting was put right: it stays with the ones it was put right to');
   CHECK(public.agent_diary_get((r->>'id')::uuid)->'met'->>'place' = 'Rvhill' and public.agent_diary_list('{"q":"rvhill"}')->'entries'->0->>'id' = r->>'id', 'someone met with only a suburb: the entry says it, and is found by it');
   r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb it was her sister', 'corrects', r->>'id'));
   CHECK(r->>'channel' = 'note' and r->>'direction' = 'internal', 'a correction is a note, never a second call');
@@ -448,6 +450,11 @@ __MIGRATION__
   perform public.agent_diary_tags(m1, '[]'::jsonb); perform public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', j1))); perform public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', j1), jsonb_build_object('kind', 'property', 'id', h1), jsonb_build_object('kind', 'property', 'id', h3)));
   perform public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', j1), jsonb_build_object('kind', 'property', 'id', h1), jsonb_build_object('kind', 'property', 'id', h3), jsonb_build_object('kind', 'person', 'id', du), jsonb_build_object('kind', 'person', 'id', du2)));
   CHECK(public.met_answer(m1) = r and jsonb_array_length(public.agent_diary_get(m1)->'tags') = 5, 'all taken off, then put back bit by bit with others: the first three are together again');
+  -- the lead moved to another home since: its home there is the meeting's, even with the first one tagged beside it
+  update public.leads set property_id = h3 where id = j1;
+  perform public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', j1), jsonb_build_object('kind', 'property', 'id', h1), jsonb_build_object('kind', 'property', 'id', h3), jsonb_build_object('kind', 'person', 'id', du)));
+  CHECK(public.met_answer(m1)->>'property_id' = h3::text and public.met_answer(m1)->>'lead_id' = j1::text, 'its lead moved to another home: that home is the pair');
+  update public.leads set property_id = h1 where id = j1; perform public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', j1), jsonb_build_object('kind', 'property', 'id', h1), jsonb_build_object('kind', 'person', 'id', du)));
   if du <> x1 then
     select l.id into l3 from public.person_links l where l.contact_id = du and l.doubt_contact_id = x1 and l.doubt is not null limit 1;
     if l3 is null then update public.person_links set doubt = 'Rb same?', doubt_contact_id = x1, matched_by = 'new' where source = 'lead' and source_id = j1 returning id into l3; end if;

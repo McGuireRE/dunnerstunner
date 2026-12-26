@@ -500,7 +500,7 @@ end $$;
 -- Puts the tags right. p_tags is the whole new list. The words and times never change, and what the tags were is kept.
 -- A tag whose record was removed stays: it is part of the history.
 create function public.agent_diary_tags(p_id uuid, p_tags jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
-declare was jsonb; tags jsonb; had jsonb; org jsonb; pe uuid; ho uuid; le uuid; made timestamptz;
+declare was jsonb; tags jsonb; had jsonb; org jsonb; cur jsonb; pe uuid; ho uuid; le uuid; made timestamptz;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if not exists (select 1 from public.crm_communications where id = p_id) then raise exception 'Entry not found'; end if;
@@ -522,15 +522,22 @@ begin
   had := public.diary_tags_json(p_id);
   was := (select coalesce(jsonb_agg(jsonb_build_object('kind', x->'kind', 'id', x->'id')), '[]'::jsonb) from jsonb_array_elements(had) x where x->>'id' is not null);
   if was @> tags and tags @> was then return public.diary_json(p_id, true); end if;
+  -- the pair a meeting has now, before its rows are made again
+  cur := public.diary_tags_clean((select jsonb_agg(jsonb_build_object('kind', k.key, 'id', k.value)) from jsonb_each_text((select jsonb_strip_nulls(jsonb_build_object('person', x.contact_id, 'property', x.property_id, 'lead', x.lead_id)) from public.crm_communication_links x
+    where x.communication_id = p_id and x.contact_id is not null and (x.property_id is not null or x.lead_id is not null) order by x.created_at, x.id limit 1)) k));
   update public.crm_communication_links set contact_id = null, property_id = null, lead_id = null, offer_id = null where communication_id = p_id and gone <> '{}'::jsonb;
   delete from public.crm_communication_links where communication_id = p_id and gone = '{}'::jsonb;
   perform public.diary_tags_put(p_id, tags);
   -- a meeting (101) says who was met, where, and which lead on one row, and 101 reads them together. Of each kind it is the only one tagged now, or
-  -- else the one the meeting was saved with (its tags before they were first changed), so taking one off and putting it back changes nothing.
+  -- else the one the meeting was saved with (its tags before they were first changed), so taking one off and putting it back changes nothing, or
+  -- else the one it is paired with now. The lead it was saved with brings its own home first: that lead may have been moved since.
   select created_at into made from public.crm_communications where id = p_id and met is not null;
   if found then
     org := public.diary_tags_clean((select jsonb_agg(x) from jsonb_array_elements(coalesce((select c.before from public.diary_tag_changes c where c.communication_id = p_id order by c.at, c.id limit 1), had)) x where x->>'id' is not null));
-    pe := public.diary_tag_one(tags, org, 'person'); ho := public.diary_tag_one(tags, org, 'property'); le := public.diary_tag_one(tags, org, 'lead');
+    pe := coalesce(public.diary_tag_one(tags, org, 'person'), public.diary_tag_one(tags, cur, 'person'));
+    if not cur @> jsonb_build_array(jsonb_build_object('kind', 'person', 'id', pe)) then cur := '[]'::jsonb; end if;
+    le := coalesce(public.diary_tag_one(tags, org, 'lead'), public.diary_tag_one(tags, cur, 'lead'));
+    ho := coalesce((select l.property_id from public.leads l where l.id = le and org @> jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', le)) and tags @> jsonb_build_array(jsonb_build_object('kind', 'property', 'id', l.property_id))), public.diary_tag_one(tags, org, 'property'), public.diary_tag_one(tags, cur, 'property'));
     if pe is not null then
       update public.crm_communication_links set lead_id = null where communication_id = p_id and gone = '{}'::jsonb and contact_id is null and offer_id is null and lead_id = le and property_id is not null and property_id is distinct from ho;   -- that lead's own home, tagged too, keeps its row
       delete from public.crm_communication_links where communication_id = p_id and gone = '{}'::jsonb and contact_id is null and offer_id is null and (property_id is null or property_id = ho) and (lead_id is null or lead_id = le);

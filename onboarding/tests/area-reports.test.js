@@ -145,7 +145,7 @@ const seed = () => ({
       await ctx.close();
     }
     // 100: a save refused only because his sign-in code is due waits, asks for the code, and goes by itself after it
-    { const { ctx, p } = await mk('light'); await p.goto(PB + 'leads/L1'); await p.click('[data-armake]'); await p.waitForSelector('#arSetup'); await p.waitForTimeout(600); const n0 = errs.length;
+    { const { ctx, p } = await mk('light'); await p.goto(PB + 'leads/' + L1); await p.click('[data-armake]'); await p.waitForSelector('#arSetup'); await p.waitForTimeout(600); const n0 = errs.length;
       await p.evaluate(ag => localStorage.setItem('mockFactors', JSON.stringify([{ id: 'fac-a', user_id: 'agent-1', friendly_name: 'First device', factor_type: 'totp', status: 'verified', created_at: '2026-01-05T00:00:00Z', code: '111111' }])), AGENT);
       await p.fill('#arFor', 'Robin Rbwaits'); await p.waitForSelector('#lkCover #lkCode'); expect(await p.locator('#arSetup [aria-invalid="true"]').count() === 0 && (await db(p)).area_reports[0].for_name !== 'Robin Rbwaits', 'the code is due: nothing marked as wrong, nothing sent');
       await p.fill('#lkCode', '111111'); await p.waitForFunction(() => !document.querySelector('#lkCover')); await saved(p); expect((await db(p)).area_reports[0].for_name === 'Robin Rbwaits' && await p.inputValue('#arFor') === 'Robin Rbwaits', 'then it saves by itself');

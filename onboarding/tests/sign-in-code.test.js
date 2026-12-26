@@ -72,6 +72,14 @@ require('./portal-security-rig.js')(async (S, step) => {
       expect(what === 'buyers' ? !out.buyersAfter.waits && !out.buyersAfter.err : out.ticksAfter.join() !== 'waiting', '5b: then it goes by itself: ' + JSON.stringify(out[what + 'After'])); await ctx.close(); }
   });
 
+  await step('5c a diary note waits too', async () => {
+    const ctx = await mk(), p = await ctx.newPage(); ctx.quietErr = /./; await S.signIn(p); await p.goto(PB + 'diary/new'); await wait(p, 1200);
+    const notes = async () => ((await S.db(p)).crm_communications || []).filter(x => x.summary === 'Sample note waiting').length;
+    await p.fill('#dyWords', 'Sample note waiting'); await p.click('#dyNew label:has(input[name="dyHow"][value="note"])'); await p.click('#dyNext'); await wait(p, 900); await S.set(p, { mockFactors: factors() }); await p.click('#dySave');
+    expect(await S.until(p, () => (document.querySelector('#lkPane') || { dataset: {} }).dataset.pane === 'code'), '5c: the code is asked for'); expect((await notes()) === 0, '5c: nothing sent yet');
+    await p.fill('#lkCode', '111111'); await S.until(p, () => !document.querySelector('#lkCover') && !document.querySelector('#codePage')); await wait(p, 2500); expect((await notes()) === 1, '5c: once the code is in it goes by itself, once: ' + await notes()); await ctx.close();
+  });
+
   await step('6 no signal', async () => {
     const ctx = await mk(), p = await ctx.newPage(); const o = due(); o.also.mrePortalAgent = S.AGENT; o.also.fakeOffline = '1'; o.also.mockOffline = '1'; await S.signIn(p, o); await p.goto(PB); expect(await S.until(p, () => document.querySelector('#pHome') && document.querySelector('#offBar')) && !(await p.$('#codePage')), '6: opens from the phone, no code asked with no signal');
     await p.click('#pSetUp a'); await S.until(p, () => document.querySelector('#secCode')); expect(/needs signal/.test(await S.text(p, '#secCode')) && !!(await p.$('#secLock')), '6: the lock\'s settings work, the code\'s say they need signal'); await p.click('#pNav a'); await wait(p, 500);

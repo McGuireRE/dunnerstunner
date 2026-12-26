@@ -92,3 +92,4 @@ doc-prefill back; leave the tables (entries stay readable as touches on the pers
 - A meeting saved with Contact chips (101) is a Diary entry: 101's `client_key` column is shared, its chips show on the entry, and only 101's two later notes (`met_said` once, `met_tidied_at`) can still be written on it.
 - A meeting says who, where and which lead on one link row, which 101 reads for ownership. Fixing its tags makes that row again from the only one of each kind, or else the one it was saved with.
 - "Last in touch" on the tiles and the map leaves out corrections and area reports marked "Not sent after all". A correction is always a note.
+- Known limits, both only when a meeting arrived late and "Same person" is tapped afterwards: a home, person or lead taken off a meeting and left off is no longer read as part of it, so an ownership ended in between can come back; and joining two leads made that way does the same (older, 101's `met_owned_at`, without the Diary too).
