@@ -137,5 +137,9 @@ portal tab as in SALES-UPDATE-RUN.md. The skill and the Sheet are changed only o
 - [ ] Whose a "do not contact" is: when the letter's person has been put away in People, the page doesn't show the question. The letter itself is still held back.
 - [ ] Whose a "do not contact" is: until Tim answers "Is this ... in People?" on the letter's page, a letter elsewhere to that record's own name can still be sent. Answer every one
   of them before filing the next batch.
-- [ ] Two letters to one address kept as two people: she asks on the first only, and Tim says yes on the second's page. The first letter's person is then no longer asked about.
+- [ ] Two letters to one address kept as two people: she asks on the first only, and Tim says yes on the second's page. The first letter's person is then no longer asked about. It stays so if she asks again on the first.
+- [ ] Before any screen or import sends a typed "do not contact" (names and an address or a person, not a letter), as none does now: one typed for names already held on somebody's record
+  should cover that record again, or ask; one in her own name should outlast the link that first put it on; and a bare name with no address shouldn't stamp everybody who holds it.
+- [ ] A letter with no person, when two people already hold the same names at that address: asked again there, only the older one's own name is held again.
+- [ ] A lift that waited behind a request made at the same moment takes its time from before the wait (`now()`); `clock_timestamp()` would be exact.
 - [ ] A check of those fixes, then go-live with Tim's say-so.
