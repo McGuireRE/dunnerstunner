@@ -172,10 +172,23 @@ function tests for `lockedon-feed` and the point-only mode; a rollback test, rac
   later in the same file he is asked.
 - "Same person" and the doubles page both carry LockedOn's mark, number and rows to the one kept. An import that only filled the one put away can still
   be undone; one that made the person or home joined stays.
-- He can take a mark off on the person's own page. When another row in To check says the same of them it is named first, and he takes it off both or keeps
-  both. Just what the mark closed opens again; their own no to emails stays. It comes back only when LockedOn says "do not contact" of them again.
+- He can take a mark off on the person's own page. When another row in To check says the same of them it is named first, and he takes it off both or taps
+  "Leave the mark on". Just what the mark closed opens again; their own no to emails stays. It comes back only when LockedOn says "do not contact" of them again.
 - While the mark is on somebody it wins: a yes to emails he records is refused, and the message says how to take the mark off.
 - A row in To check says "LockedOn says do not contact" before he taps, beside each person it would mark, and the answer names whoever it marked or closed.
+- Every email and phone column in the file is read (Mobile, Home Phone, Work Phone, Phone 2 and the like). The first filled one goes on the person; on a marked
+  row all of them count, for finding somebody and for closing. Columns lists which are "Also read for this" and which are "Not used" (an agent's, a lawyer's, a
+  tenant's, a fax). A New Zealand number that Excel took the first nought off gets it back, and "+64 (0)21" and "0064" read as the same number.
+- One marked row can mark more than one person: everyone it reaches whose name fits. The answer names them. One of another name is asked about.
+- A second person's columns ("Vendor 2 Do Not Contact") never count against the first. When the row names the second person their mark goes by their own
+  name, email and phone; when it can't say who they are, the check list tells him. A second person with no mark is not brought in.
+- Somebody he adds by hand, or an email or phone he adds to somebody, that a mark covers is added with emails off, and one line says so with the way to take it off. Not
+  said for people added on a property file, "around them", or from a capture kept on the phone and sent later: they are closed all the same.
+- A marked person brought back from the archive is still do not contact, and an email or phone put back by Undo comes back closed.
+- A choice in To check says when that person is marked already.
+- A home whose marked row names nobody, or has an email or number that can't be read, is listed by its address or name before Bring them in.
+- Known, and left as they are: a father and son with one name and one landline (both are marked); a mark with no name or details at all; a yes on a public form,
+  turned back by LockedOn's next message; marks with only a name, after an archive.
 - The whole rule for these marks is one table, in `migrations/000_schema_reference.md` under 101.
 - First visit still gives the email of somebody who said no to marketing emails or is do not contact, and says so beside it ("Said no to marketing
   emails", "Do not contact"): an agreement is not marketing. An address closed any other way stays hidden.

@@ -2099,7 +2099,7 @@ Tests: tests/area-reports-rollback.js/.sql (the live practice run reads tests/ar
 Tim's go-ahead to build 25 December 2026, 9:56am. Goes on after 099. Replaces eight functions, each its own
 text with only the lines marked `-- 101` added: `person_join_carry`, `person_join_take` (099), `person_carry_no` (083), `double_known`,
 `double_take`, `agent_home_double_join`, `agent_goal_double_join` (097) and `agent_lead_people_for` (061). It stops by itself, with nothing
-changed, when any is not as the migration before left it. Adds one trigger to `council_lookups`, and `lockedon_wins` to `crm_contacts` and `crm_contact_methods`. A later migration that replaces any of them must start from 101's text.
+changed, when any is not as the migration before left it. Adds one trigger to `council_lookups`, `lockedon_wins` to `crm_contacts` and `crm_contact_methods`, `lockedon_back` to `crm_contacts` and `lockedon_added` to `crm_contact_methods`. A later migration that replaces any of them must start from 101's text.
 - `map_key(address)`: one home's key, from the portal's own address matching. The same words as `sales_prop_key` with a space for the bar,
   and an address written without a comma has one too. Null with no number or no street. `map_key_street`: the number and street alone.
 - `map_points`: one row per address (`addr_key`): `lon`, `lat` (wkid 4326), `came_from` (lookup, finder, hand), `matched`, `state` (found,
@@ -2137,7 +2137,8 @@ changed, when any is not as the migration before left it. Adds one trigger to `c
 - LockedOn fills blanks only. `lockedon_never(status)`: sold, settled, live, for sale, on the market, under offer or contract, conditional
   or unconditional never makes a lead. A new prospect is a seller lead on a profile-only place, "LockedOn" in its note, `lockedon_added_at`
   set; never a property file. `lockedon_person_is` decides the person: the LockedOn number, else the one holder of the email or number with
-  a name that fits; anything less is check. Details it adds are marked found, in LockedOn, so nothing is sent on the strength of them.
+  a name that fits; anything less is check. A row's first email and number are looked at, and its others (`more`: `{email: [], phone: []}`) only for a
+  marked row when neither of those is here. Details it adds are marked found, in LockedOn, so nothing is sent on the strength of them.
 - Do not contact, one rule: a mark is always in at least one of three places, and no message and no Undo takes it out of the last of them.
   On a person (`lockedon_no_contact`: `crm_contacts.status` do_not_contact, `marketing_consent` opted_out, every method opted out; an archived
   person too, who is still marked when brought back). Waiting in To check, when there is someone here to ask about. Or held
@@ -2162,7 +2163,7 @@ changed, when any is not as the migration before left it. Adds one trigger to `c
 - The mark on a person is a `lockedon_records` row of kind `mark`, `lockedon_id` the person's id: `matched` (on them), `check` (he is being
   asked, `asks` [{ask: marked}]) or `out`. `fields`: `closed` (each email and number it closed, and when), `was` (their status), `change` (the line on
   their page that holds what they had said about emails), `ways` (what he is asked about, as codes). `agent_lockedon_settle(id, {same: true | false})`
-  answers one. "Not them" is remembered in rows `not:email:<code>`, `not:phone:<code>` and `not:name:<code>`, by the name it was said of.
+  answers one. "Not them" is remembered in rows `not:email:<code>`, `not:phone:<code>`, `not:name:<code>` and `not:number:<LockedOn number>`, by the name it was said of.
 - `agent_lockedon_mark(person)`: `{on, ask, own, ways, waits}` for their page, null with none. `waits` lists the rows in To check that say the same of
   them (`lockedon_waiting`). `agent_lockedon_lift(person, how many of those he was told of)` refuses when the number has changed, and takes the mark off them
   and off those rows: just what it closed opens, their answer to emails goes back to what it was, and nothing kept here puts it back. Their own no to
@@ -2178,25 +2179,38 @@ an email or a phone number.
 | What arrives | What is on record | What happens | Where |
 |---|---|---|---|
 | A row that says do not contact | One person: their LockedOn number, or their email or phone with a name that fits | The mark goes on them; everything of theirs closes | `lockedon_person_is`, `lockedon_mark`, `lockedon_no_contact` |
+| The same | More than one person its emails and phones reach (one has the email, another the phone, or any other in the row), and the name fits | On each of them, and the answer names them all | `lockedon_mark_others` |
+| The same | It goes on somebody whose name fits, and somebody of another name has another of its emails or phones | That one is closed and asked about in To check, unless the marked person has that very email or phone too, or he has said it is not them | `lockedon_mark_others` |
+| The same | More than one email or phone in the row | Each counts, for finding, closing and holding (`more`) | `lockedon_all`, `lockedon_each` |
+| The same | An email or phone somebody here has, who he has said is not them | It is held beside them, for the marked name | `lockedon_not_theirs`, `lockedon_mark_hold` |
 | The same | A LockedOn number Tim has said is somebody's, under another name | Theirs only when the number holds a mark, or the row gives an email or phone of theirs; else the mark is kept apart from them | `lockedon_mark` |
 | The same | Somebody shares the email or phone under another name, or has only the same name, or the name is two people's | It waits in To check, with everyone it could be to pick from | `lockedon_who`, `lockedon_client_put` |
 | The same | Nobody | Held by each way it gave, with the name as a code. With only a name: a question of its own, or, new in a file, said to be nowhere | `lockedon_mark_put`, `lockedon_mark_hold`, `lockedon_mark_own` |
 | The same | The very same row still waits | The row is marked again, even if Tim had taken it off that row | `lockedon_property_put` |
 | The same | Nothing but do not contact: no name and no way | It waits with its home's row while that row says no more; it is nobody's, so it is passed to nobody | `lockedon_property_put` |
-| A row that says nothing of it | A mark held or waiting, by the same LockedOn number, or an email or phone with a name that fits, or with no name on it and nobody else here | The row counts as marked | `lockedon_flag` |
-| The same | A marked email or phone, under another name, or a person here with no name | They come in closed, and To check asks if it is them | `lockedon_flag`, `lockedon_ask` |
-| The same | A mark Tim took off this very person | Nothing: it stays off | `lockedon_not_for`, `lockedon_off_them` |
+| A row that says nothing of it | A mark held or waiting, by the LockedOn number, an email or a phone with a name that fits, or with no name on it and nobody else here | The row counts as marked | `lockedon_flag` |
+| The same | A marked LockedOn number, email or phone, under another name, or a person here with no name | They come in closed, and To check asks if it is them | `lockedon_flag`, `lockedon_number`, `lockedon_ask` |
+| The same | A mark Tim took off this very person | Nothing: it stays off. If the row also gives an email or phone marked under another name, he is asked | `lockedon_not_for`, `lockedon_off_them` |
 | A row naming somebody else | A marked row that waited there | The mark finds its own place first | `lockedon_mark_move` |
-| A LockedOn number now under another name | It held a mark | The mark goes to the email or phone it came with; it stays on the number as well when it was given for somebody else too (`gave`) | `lockedon_number_moved`, from `lockedon_feed` and `lockedon_client_put` |
+| A LockedOn number now under another name | It held a mark | The mark goes to the email or phone it came with; it stays on the number as well when it was given for somebody else too (`gave`) | `lockedon_number_moved`, from `lockedon_feed`, `lockedon_client_put` and `lockedon_property_put` |
+| A later row with that LockedOn number that gives less | A marked question waits on it, about an email or phone the later row leaves out | It goes on asking | `lockedon_client_put` |
+| A LockedOn number now under another name, marked | He left the first name's question out | The new name's mark is a question of its own | `lockedon_client_put` |
+| Tim adds somebody, or an email or phone to them, or Undo puts one back | They are marked or being asked about | It is closed with the rest, and opens with the rest when the mark comes off | `lockedon_added` |
+| Tim adds somebody, or an email or phone to them | A mark held by it, in a name that fits | The mark goes on them, and the page says "Added with emails off" with the way to take it off. Under another name nothing happens | `lockedon_added` |
+| A marked person brought back from the archive | The mark | They come back do not contact | `lockedon_back` |
 | Tim says who a row is, or Keep just yours | The row, or something kept, is a mark for them | He is told before (`says`, `dnc`) and after (`marked`, `asking`) | `agent_lockedon`, `agent_lockedon_settle` |
-| Tim takes it off | Other rows wait that say the same | Refused until he has been told of them; then off all, or he keeps all | `lockedon_waiting`, `agent_lockedon_lift` |
-| The same | It is somebody else's too | It stays for them, and is not this person's any more (`not:` rows, `who`) | `agent_lockedon_lift` |
+| Tim takes it off | Other rows wait that say the same | Refused until he has been told of them; then off all, or he leaves the mark on | `lockedon_waiting`, `agent_lockedon_lift` |
+| The same | It is somebody else's too, or came with no name and is on somebody else, or was only met on an email or phone this person never had | It stays for them, and is not this person's any more (`not:` rows, `who`) | `agent_lockedon_lift`, `lockedon_marks_of` |
 | Tim records a yes, or opens an address | The mark, or its question, is on them | Refused: the mark wins, and he is told how to take it off | `lockedon_wins` |
 | Undo, a delete in LockedOn, or a join | A mark on what goes | It finds its place first, or the Undo is refused; a join carries it to the one kept | `agent_lockedon_undo`, `lockedon_feed`, `lockedon_carry` |
 
 Fields that hold it: `dnc`; `nm` (whose name, as codes), `any` (it came with none), `m` (which mark brought which name), `by` (what said it, on the person's
 own mark row; and what he left out), `left`, `gave` (on a LockedOn number: the names its mark was given for, as codes; `lockedon_gave_rest` is what is left of them without one person, so lifting for one keeps another's), and on `not:` rows `nm` (names it is
 not) or `who` (people it is not).
+
+**Known, and left as they are.** A father and son with one name and one landline are one person to every rule here: both are marked, and he is told both. A mark with
+no name and no details at all is nobody's. A yes on a public form is turned back by LockedOn's next message that says do not contact. A mark held by a name alone does not
+find somebody again after they have been archived. The feed (`fn/lockedon_feed_handler.ts`) reads one email and one phone from a message; only the file has more.
 
 **A smaller shape, proposed and not built.** Most of the faults found came from one mark being kept in several rows (number, email, phone, details, the
 person's own, the waiting row's flag) that must change together. One row per mark, holding every way it was given and the one person it is on, with the waiting row
