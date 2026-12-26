@@ -73,9 +73,9 @@ const seed = () => ({
     await signIn(p, AGENT); await go(p, 'appraisals');
     out[scheme + 'Chips'] = await chips(p);
     expect(out[scheme + 'Chips'] === 'Drafts 3|Sent 1|Archived 0|Removed 0', scheme + ' chips with counts: ' + out[scheme + 'Chips']);
-    const rows = await p.$$eval('#apvRows tr[data-apvrow]', t => t.map(r => r.querySelector('td').innerText.replace(/\s+/g, ' ').trim() + ' / ' + r.querySelector('.pill').textContent));
+    const rows = await p.$$eval('#apvRows li[data-apvrow]', t => t.map(r => r.querySelector('.lt-t').innerText.replace(/\s+/g, ' ').trim() + ' / ' + r.querySelector('.lt-kind').textContent));
     out[scheme + 'Rows'] = rows;
-    expect(rows.length === 3 && /^3 Example Road Pine Hill · Owner Two · updated today \/ Draft$/.test(rows[0]) && /^No address yet no owner yet · updated \d+ \w+( \d{4})? \/ Draft$/.test(rows[1]) && /^7 Practice Lane Dalmore · no owner yet · updated \d+ \w+( \d{4})? \/ Draft$/.test(rows[2]), scheme + ' rows: address, suburb, owner, when, Draft: ' + JSON.stringify(rows));
+    expect(rows.length === 3 && /^3 Example Road Pine Hill · Owner Two Updated today \/ Draft$/.test(rows[0]) && /^No address yet no owner yet Updated \d+ \w+( \d{4})? \/ Draft$/.test(rows[1]) && /^7 Practice Lane Dalmore · no owner yet Updated \d+ \w+( \d{4})? \/ Draft$/.test(rows[2]), scheme + ' rows: address, suburb, owner, when, Draft: ' + JSON.stringify(rows));
     expect(await p.$$eval('#apvRows .apv-act', t => t.every(x => x.hidden)), scheme + ' the actions start folded');
     expect(!!(await p.$('#apvNewRow a[data-plink="appraisals/new"]')) && (await p.textContent('#apvNewRow a')) === '+ New', scheme + ' one + New at the top');
     const libs = await p.$$eval('#apvLibs a', a => a.map(x => x.textContent));
@@ -101,8 +101,8 @@ const seed = () => ({
     expect((await chips(p)) === 'Drafts 3|Sent 1|Archived 0|Removed 0' && (await db(p)).record_shelf.length === 0, scheme + ' back on the list');
     // a sent one: archive only, and nothing of it changes
     await tab(p, 'sent'); await more(p, 'AV9');
-    const sentRow = await p.$eval('#apvRows tr[data-apvrow="AV9"]', r => r.innerText.replace(/\s+/g, ' ').trim());
-    expect(/^9 Trial Terrace Liberton · Owner Three · sent \d+ \w+( \d{4})? Sent/.test(sentRow), scheme + ' a sent row: ' + sentRow);
+    const sentRow = await p.$eval('#apvRows li[data-apvrow="AV9"] .lt-t', r => r.innerText.replace(/\s+/g, ' ').trim());
+    expect(/^9 Trial Terrace Liberton · Owner Three Sent \d+ \w+( \d{4})?$/.test(sentRow), scheme + ' a sent row: ' + sentRow);
     expect((await actsOf(p, 'AV9')).join('|') === 'Open|Their copy|Archive' && /so it can't be deleted\. Archiving takes it off this list; their link and sealed copy stay as they are/.test(await p.textContent('#apvAct-AV9')), scheme + ' a sent row has no Delete: ' + (await actsOf(p, 'AV9')));
     if (scheme === 'light') await shot(p, 'sent');
     const before = await db(p);
