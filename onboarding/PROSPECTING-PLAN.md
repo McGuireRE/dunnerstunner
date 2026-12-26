@@ -29,7 +29,7 @@ that person in every later batch, at any address; (6) one address keeps its whol
 - Who on the title a "do not contact" is for unless Tim says otherwise (`askers` in every answer): the ordinary people. A trustee company, a lawyer named
   with two others or an agent is on other families' titles too, so counts only when nobody else is named, or when he ticks it. `outreach_rows.aside` keeps who
   was set aside on filing and why, and "Who asked?" says so in a line. Once he has chosen "Keep all names" on a letter, its lawyer is ticked like the others.
-- `outreach_stops`: do not contact: names as given, folded names, address, contact_id when known, why, when, lifted_at. Never deleted.
+- `outreach_stops`: do not contact: names as given, folded names, address, contact_id when known, why, when, lifted_at, unmarked_at. Never deleted.
 RLS on all: is_agent() reads, nobody writes directly. Functions security definer, search_path public, is_agent() first, revoked from public, anon.
 
 ## Functions
@@ -75,7 +75,8 @@ RLS on all: is_agent() reads, nobody writes directly. Functions security definer
   touch?" starts with nobody ticked; left like that, the number stays on the letter, and a line says so.
 - `agent_outreach_stop(p jsonb)` / lifting it. A person's page shows "Do not contact, asked 3 Nov" when their record has one (contact_id only).
 - `agent_outreach_sweep()`: people marked "do not contact" or as having died in People. The first holds their letters back as a request does, with the words "Marked do
-  not contact in People". The second only puts them "to check", and never reads as a request. Run before the list is read and by every filing; each person once, so a lift stays.
+  not contact in People". The second only puts them "to check", and never reads as a request. Run before the list is read (the page waits four seconds at most) and by every filing; once
+  for each time they are marked, so a lift stays. A death taken off in People comes off the letters too; a "do not contact" stays until Tim lifts it. A changed name is covered.
 - `agent_outreach_results(p_kind)`: each batch and all: letters, delivered, replies, leads, appointments set and run, listed, sold, replies per 100 delivered.
 Locks: read memory of the repo's lock order in 061 to 072 and `onboarding/tests/*race*`: one order everywhere; Tim's phone and laptop at once is normal.
 
@@ -99,7 +100,7 @@ Locks: read memory of the repo's lock order in 061 to 072 and `onboarding/tests/
 - Untrusted text escaped everywhere. NZ English, no em dashes, light and dark, no sideways scroll at 390.
 
 ## Tests
-Database: rollback block, race test, live practice block (ends by raising, leaves nothing, well inside 20 seconds), as the newest jobs do. Page: a browser
+Database: rollback block, race test, live practice block in two files, run one after the other (each ends by raising, leaves nothing, well inside 20 seconds), as the newest jobs do. Page: a browser
 test for every screen with the mock behaving as the database does, no signal included; existing menu, route, Home and leads tests updated only
 where the menu's name changes. Pictures at 390 and 1280, light and dark.
 
@@ -118,4 +119,6 @@ portal tab as in SALES-UPDATE-RUN.md. The skill and the Sheet are changed only o
 - [x] Found on the way: "Make a lead" from a flyer drop was refused once 099 is on (its source list has no flyer). It now saves as Other, and still says "Flyer drop".
 - [x] An independent review of this, the fourth review's fixes (58602f4) and the join: nine findings, all dealt with (tests/outreach-rollback.sql, outreach-race.js,
   outreach-parity.js, prospecting-joins.test.js).
+- [x] A sixth review of those fixes: thirteen findings, all dealt with. A request reaches the person's own record however the title writes them; asked or marked again after a lift
+  holds again, under every name; a death taken off comes off; a trust's letter with a death and a lawyer on it can be finished; a slow answer holds no page up.
 - [ ] A check of those fixes, then go-live with Tim's say-so.
