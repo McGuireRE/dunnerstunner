@@ -1,0 +1,30 @@
+# Tell Claude: technical notes
+
+The plan itself is Tim's central build plan (Suggestion box, Big idea "Tell Claude"; Request queue row of 26 Dec 2026). These are notes only.
+Drawing: https://claude.ai/artifact/2JjfC68vry1Kz21ovZj6Qq. Tim, 26 Dec 2026: look and rules approved 6:01pm and 6:15pm; "Build it, test first" 6:16pm.
+
+## 1. The test (built, not live)
+`fn/tell_claude_test.ts` with `fn/tell_claude_test_tools.ts`, deployed as `tell-claude-test`, JWT check OFF. Three tools on made-up people:
+find_person, add_note, photo_link. No sign-in, no secret, no database, nothing kept. Each answer has a random check word, also logged with the
+tool's name, so what Tim hears can be matched to a real call. What is said is never logged. It shuts itself on 31 January 2027.
+Test: `onboarding/tests/tell-claude-test-fn.test.js`. Also run for real on 26 Dec with the official client libraries, versions 1 and 2.
+
+Going live is one function deploy pinned to the commit. No migration, and nothing on the portal's pages changes. Undo: delete the function.
+
+What it must answer, each marked yes or no in the central plan:
+1. Typed, Claude app on the phone. 2. By voice, on the phone. 3. In Claude Duet. 4. With two people called Pat, does it ask which one?
+5. Does the photo link open the portal already signed in? 6. How often does Claude stop to ask permission before using it?
+
+Setting up (once, in a computer's browser: the phone app can use a connection but not add one, per https://claude.com/docs/connectors/faq):
+claude.ai, Settings, Connectors, Add custom connector, name "Portal test", address
+`https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/tell-claude-test`.
+
+## 2. The real one (waits for Contact chips, One profile, Portal security and the Diary to be live)
+- Signs in as Tim through Supabase Auth's OAuth 2.1 server (https://supabase.com/docs/guides/ai-tools/byo-mcp). On 26 Dec the project already
+  signs with ES256, which that needs; the OAuth server itself is off, and it needs a consent page on the portal. Portal security's second step
+  (aal2 in is_agent()) must hold for these sign-ins too. Not proven: check it first.
+- Adds only. Person changes through 072's change history and Undo; property changes to property_events; photos by a link into the portal's own
+  uploader, signed in. Never an undoable note through agent_lead_touch once the Diary is live (touches lock for good), and never
+  agent_lead_save (it replaces the whole notes field).
+- Calls and meetings: a Diary draft Tim locks. Changing, removing or sending: a yes on the portal, never in the chat.
+- Out of reach: signing, ID checks, offers, DwellHub.
