@@ -30,7 +30,7 @@ require('./portal-security-rig.js')(async (S, step) => {
 
   // ── 2. twenty minutes, never sooner; what is covered, and what comes back ──
   await step('2 cover', async () => {
-    const ctx = await mk(), p = await ctx.newPage(); await S.signIn(p); await p.goto(PB); await wait(p, 900); await S.lockSet(p, { ms: 1000 }); await p.click('#pNav a:has-text("Leads")'); await wait(p, 700); await p.click('a[data-plink="leads/new"]'); await S.until(p, () => document.querySelector('#ldNotes')); await wait(p, 900);
+    const ctx = await mk(), p = await ctx.newPage(); await S.signIn(p); await p.goto(PB); await wait(p, 900); await S.lockSet(p, { ms: 1000 }); await p.click('#pNav a[data-plink="prospecting"]'); await wait(p, 700); await p.click('a[data-plink="leads/new"]'); await S.until(p, () => document.querySelector('#ldNotes')); await wait(p, 900);
     await p.fill('#ldNotes', 'Half typed sample'); await p.evaluate(() => { const n = document.querySelector('#ldNotes'); n.focus(); n.setSelectionRange(4, 4); window.__keys = 0; ['keydown', 'click', 'pointerdown', 'wheel', 'input', 'focusin'].forEach(t => document.addEventListener(t, () => { window.__keys++; }, true));
       // things that sit above a page: a dialog of the page's own, the photo viewer's kind of layer, a toast
       const d = document.createElement('dialog'); d.id = 'tDlg'; d.textContent = 'Vera Sample in a dialog'; document.body.appendChild(d); d.showModal(); const l = document.createElement('div'); l.id = 'tTop'; l.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:red'; l.textContent = 'Vera Sample on top'; document.body.appendChild(l);

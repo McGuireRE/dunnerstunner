@@ -77,7 +77,7 @@ const seed = () => ({
       const side = () => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
       const txt = s => p.evaluate(s => (document.querySelector(s) || {}).innerText || '', s);
       const db = () => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
-      const go = async (path, ms) => { await p.goto(PB + path); await p.waitForTimeout(ms || 1000); await p.evaluate(() => { document.querySelectorAll('#pf-around, #pfHistory').forEach(x => { x.open = true; }); }); };   // 105: around them and History are folds of the page
+      const go = async (path, ms) => { await p.goto(PB + path); await p.waitForTimeout(ms || 1000); await p.evaluate(() => { document.querySelectorAll('#pf-around').forEach(x => { x.open = true; }); }); };   // 105: around them is a fold of the page
       const pen = label => p.click(`#ppCard .pp-pen[aria-label="${label}"]`);
       const noteAt = (fact, words) => p.waitForFunction(([f, w]) => { const n = document.querySelector(`#ppCard [data-fact="${f}"] .btn-note`); return !!n && !n.hidden && n.textContent === w; }, [fact, words], { timeout: 5000 }).then(() => true, () => false);
       const said = async sel => p.evaluate(s => [...document.querySelectorAll(s + ' .btn-note')].filter(n => !n.hidden).map(n => n.textContent).join(' | '), sel);

@@ -162,7 +162,7 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
       const st = await p.evaluate(() => ({ disp: getComputedStyle(document.querySelector('.pf-two')).display, prop: document.querySelector('#pf-prop').open, own: document.querySelector('#pf-own').open, pos: getComputedStyle(document.querySelector('.pf-side')).position,
         order: [...document.querySelectorAll('.pf-page [data-pfold]')].map(e => e.dataset.pfold).join(',') }));
       expect(st.disp === 'block' && st.prop && !st.own && st.pos === 'static', `${t} property file: plain stack, only Property open (${JSON.stringify(st)})`);
-      expect(/^(tl,)?fv,apr,buy,cp,area,off,(forms,)?prop,own,(insp,)?(cr,)?files,imp,stage,hist/.test(st.order), `${t} property file: folds in today's order (${st.order})`); }
+      expect(/^(tl,)?dy,fv,apr,buy,cp,area,off,(forms,)?prop,own,(insp,)?(cr,)?files,imp,stage,hist/.test(st.order), `${t} property file: folds in today's order (${st.order})`); }
     if (w === 390) await snap(p, 'property-390');
     await go(p, 'leads/' + LEAD.id, 1800); await narrowMain(p, `${t} lead`);
     { const l = await r(p, '.pp-l1'), rr = await r(p, '.pp-side'); stacked(l, rr, `${t} lead`); expect(await p.evaluate(() => getComputedStyle(document.querySelector('.pp-two')).display) === 'block', `${t} lead: not a grid`); }

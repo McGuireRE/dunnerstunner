@@ -7,7 +7,7 @@ const errs = [], out = {};
   const b = await chromium.launch(), ok = (c, m) => { if (!c) errs.push(m); };
   for (const scheme of ['light', 'dark']) {
     const T = await H.open(b, { width: 390, scheme, errs }), p = T.p, S = scheme + ': ', chips = () => T.all('#ppTags .pt-tag'), list = () => T.all('#ptList li'), ints = () => T.all('#piList li .what');
-    const undo = async t => { await p.evaluate(() => { document.querySelector('#pfHistory').open = true; document.querySelector('#ppChanges').open = true; }); await p.click(`#ppChanges li:has-text("${t}") [data-undo]`); await T.wait(300); const y = await p.$('#ppChanges [data-undoyes]'); if (y) await y.click(); await T.wait(1100); };
+    const undo = async t => { await p.evaluate(() => { document.querySelector('#ppChanges').open = true; }); await p.click(`#ppChanges li:has-text("${t}") [data-undo]`); await T.wait(300); const y = await p.$('#ppChanges [data-undoyes]'); if (y) await y.click(); await T.wait(1100); };
     await T.go('people/C3', 1400);
 
     // ── tags ──
