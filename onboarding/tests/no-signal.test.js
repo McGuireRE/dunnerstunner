@@ -270,7 +270,7 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
     await p.evaluate(() => { localStorage.setItem('fakeOffline', '1'); localStorage.setItem('mockOffline', '1'); localStorage.setItem('callLog', '[]'); });
     await go(p, '', 2500);
     out.offHome = { bar: await text(p, '#offBar'), needs: await text(p, '#pNeeds') };
-    expect(/^No signal\./.test(out.offHome.bar) && !!(await p.$('#pHome')) && /needs signal/.test(out.offHome.needs) && !(await p.$('#pNeeds .loading')) && !(await p.$('#slowBoot')), '7: Home opens with the No signal line and nothing loading: ' + JSON.stringify(out.offHome));
+    expect(out.offHome.bar === 'No signal. Quick capture, Out and about, letter batches and the First visit work; the rest opens when the signal returns.' && !!(await p.$('#pHome')) && /needs signal/.test(out.offHome.needs) && !(await p.$('#pNeeds .loading')) && !(await p.$('#slowBoot')), '7: Home opens with the No signal line and nothing loading: ' + JSON.stringify(out.offHome));
     expect(!(await p.evaluate(() => JSON.parse(localStorage.getItem('callLog') || '[]'))).some(x => /^rpc:/.test(x)), '7: nothing asked of the database');
     expect(await p.isVisible('#pNav'), '7: the menu is there');
     // quick capture works
@@ -283,7 +283,7 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
     expect(/^This needs signal\./.test(out.needsSignal) && !(await p.$('#main .loading')), '7: a page that needs the records: ' + out.needsSignal);
     await p.click('#pNav a[data-plink="people"]'); await wait(p, 800);
     expect(!!(await p.$('#pNeedsSignal')), '7: People needs signal too');
-    await p.click('#pNav a[data-plink="leads"]'); await wait(p, 800);
+    await p.click('#pNav a[data-plink="prospecting"]'); await wait(p, 800);
     expect(/Your leads need signal/.test(await text(p, '#ldListOff')) && /1 capture kept on this phone/.test(await text(p, '[data-capbox] .cap-sum')), '7: Leads shows what is kept on the phone');
     // the First visit works from the phone
     await go(p, 'processes/first-visit', 1800);

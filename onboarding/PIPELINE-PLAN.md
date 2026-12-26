@@ -1,0 +1,148 @@
+# Pipeline views (technical notes)
+
+Technical notes only. The one plan is Tim's central build plan (CLAUDE.md). Thread "Pipeline views 25Dec".
+
+Go-ahead: Tim, 7:45am NZDT 25 Dec 2026 (voice): "Can you coordinate running all the other tasks at the same time? And then have
+them built, and then from there it's just a matter of updating the database sequentially." Both storyboards were approved before it:
+Leads cards (22 Dec 7:24am "Yes to all. Storyboard nailed it ..."; 10:09am "9 yes 10 yes 11 yes 12 yes 13 ok 14 ok") and the pipeline
+map (17 Dec 1:27pm "that's all yes"; 1:37pm card "One-off import, then feed"; 19 Dec 12:45pm "1. yes 2. yes 3. yes 4. yes").
+A build only. The practice run needs his "ready", going live his "put it live".
+
+Storyboards (project files, read their HTML): `/mnt/project-files/leads-cards/storyboard.html`, `/mnt/project-files/pipeline-map/storyboard.html`.
+
+Three parts, in order, on one branch: **A1** tiles, search, filters, sources, signs, tags, interest, People tiles. **A2** map (Property
+and People views), suburbs, What's nearby, appraisals and coming listings beside leads, LockedOn import and feed. **B** the Gantt for one
+home and all homes, with touch points and ties, from the shared timeline (073, `window.TLC`); it never keeps its own dates.
+
+Other threads change this repository at the same time. Keep edits inside the Leads and People screens and the person page. Migration
+numbers are provisional until go-live.
+
+## Part A1
+
+### Rules that hold
+- 8 Dec: one tile per person with all their goals; the main goal's picture and "+1 more". A goal with no person is its own tile. A goal
+  shared by several people shows once, under the person to connect with first.
+- Source is separate from Selling / Buying. The Buying and Sales report chips stay (9 or more buyer leads remain).
+- Only Tim sees any of it. Nothing here sends anything. No vendor-callable function may return any of it.
+- Every change to a person is logged in `crm_contact_changes`, with Undo (072's rule).
+- The free note `came_from` stays beside the source. Sales report leads are still recognised by `came_from`.
+
+### Database: `099_leads_cards.sql` (additive; NOT applied)
+Goes on last: 085, 086, 089, 091, 092, 083, 095, 096 and 097 are live; then 082 (photos), 098 (Your campaign), 081_directory, and this. It carries tags, interests, pictures, sources and signs through
+both roads to a join: "Same person" (083) and the check for doubles (097).
+Read each live function body first (`pg_get_functiondef`, read only) and replace from it, changing only what is needed.
+1. One source list, keys and labels: spotted "Spotted it", letter "Golden Letters", door_knocking "Door knocking", event "Event",
+   community_group "Community group", referral "Referral", relationship "Relationship", online "Online", sales_report "Sales report",
+   phone "Phoned in", open_home "Open home", other "Other". `crm_contacts.how_met`'s check widens to it (`letter` keeps its key and
+   takes the label Golden Letters: no row uses it on live; the migration refuses to run if any does). One immutable SQL function holds
+   the keys and both checks use it.
+2. `leads.source text` (null or in the list), `leads.signs text[] not null default '{}'` (each of: vacant "Looks vacant", skip "Skip out
+   the front", tidy "Tidy-ups", garden "Garden or landscaping", building "Building works", scaffolding "Scaffolding", painting "Painting
+   and touch-ups", other "Other"; no repeats). `agent_lead_create` and `agent_lead_save` take both. A person `agent_lead_create` or
+   `agent_lead_person` newly makes gets `how_met` from the lead's source when theirs is empty; an existing person's is never changed.
+3. `agent_lead_sources(p jsonb)`: an array of {id, source}, all or nothing, sets only leads whose source is still null. For the tick list
+   of suggested sources for existing notes. The suggestion is worked out in the page; nothing is saved without Tim's tap.
+4. The sales report's own lead maker sets source 'sales_report' if that can be done with a one-line change to the live body; otherwise
+   agent_leads reads such a lead as sales_report while its source is null. Say which you chose. Another thread is changing 079's
+   functions (`report_public_*`): prefer the second.
+5. Tags on `crm_tags` and `crm_contact_tags` (both empty): a unique index on the folded name (lower, trimmed, single spaces), names 1 to 40
+   characters. `agent_tags()` lists them with how many people; `agent_person_tag(p_contact, p_name, p_on)` finds or makes the tag by its
+   folded name, adds or removes it, logs it. Contact chips (another thread) will save "who they are" through this same function.
+6. Interested in: `crm_property_links` with roles enquirer (Enquired), open_home_attendee (Open home) and a new role `viewing` (Private
+   viewing), the date in `started_on`. `agent_person_interest(p_contact, p)`: add {how, on, property_id | address | for_sale_id} or
+   remove {id}. The same how on the same home again keeps the later date. An address or a home for sale finds or makes the place exactly
+   as `agent_contact_owns` does, so there is one record per property. Check every reader of `crm_property_links` (owners, person page,
+   archive, removals, timeline triggers): interest must never read as owning, start a timeline, or list a home as a lead or a file.
+7. `crm_contacts.card_doc_id` and `agent_person_card(p_contact, p_doc)`: as `agent_lead_card`, for a photo filed with that person.
+8. `agent_leads()` also returns source, signs, last touch, open task count and overdue count, the people's tags and interests, and a
+   lower-case `find` text (names, place, address, came_from, notes, said, told_by, phones with spaces removed, emails).
+   `agent_people_cards()`: everyone not archived and not only on removed files, leads included: name, relationship, how_met, date added,
+   homes, tags, interests, picked picture, their lead's picture, find. `agent_people()` stays as it is.
+9. `crm_contact_changes.what` gains tag_add, tag_remove, interest_add, interest_remove, picture; `agent_person_change_undo` undoes each.
+New functions: security definer, `search_path = public`, `is_agent()` first, revoked from public and anon. Lock order: see
+`onboarding/tests/sales-report-race.js` and use one lead, then its people. Every UPDATE and DELETE has a WHERE.
+
+### Pages
+- Leads: search box, Filter button (a dot when changed), source row (All, then each source with a count, only sources in use plus the
+  one chosen), Selling / Buying / Sales report chips, Tiles | List switch (Tiles default; List is today's rows). Search, source, chips and
+  filters combine, with "2 of 9 match" and Clear all. Filter panel as storyboard screen 3: Open / Closed / All (replaces the bottom fold;
+  "Now a property file" keeps its button), starts from (person, property, description), tipped off by, still to find (owner, address,
+  photo), date added (with pick dates), tags, interested in, suburb, and Arrange by (next step due, most tasks outstanding, longest since
+  last in touch, date added newest or oldest, suburb, date closed). The tile's small line shows what it is arranged by. The choices stay
+  on that phone (localStorage, read inside try/catch); search text does not.
+- Tile: picture first (the existing card picture engine, its camera square when there is none), kind, source, name or place, one line.
+  Two across at 390, more on a laptop. No sideways page scroll at 390; the source row scrolls inside itself.
+- New lead (screen 4): camera first, start from a person, a property or a description, source chips, sign chips, a line of detail. Offline
+  captures (060) carry source, signs and the photo rules already there. Address matching and "It's a different property" unchanged.
+- Lead page (screen 5): the kind, source and signs, editable; Find the address; Add the owner.
+- A "Suggest sources" card on Leads while any lead has a note and no source: each lead, its note, the suggested source, a tick (off until
+  he ticks, with Tick all), Save.
+- People: tiles with the same search and filters (Everyone, Leads, Contacts, Clients; how met; tags; interested in; date added; suburb).
+  A person on two files is one tile. People on a file with no person record still show. Archived fold stays.
+- Person page: Tags (type-ahead from existing tags, then New tag), Interested in (add with how and date, remove), and "Use as their
+  picture" on a photo filed with them.
+
+### Tests
+A browser test per area against the mock (extend the mock to behave as the database does), a rollback test on the local stand-in in the
+style of `contact-profiles-rollback.js`, and a practice block for live (`leads-cards-practice.sql`). Invented people only.
+
+## Part A2: map, suburbs, What's nearby, LockedOn
+
+Tim's go-ahead: his tap, 9:56am NZDT 25 Dec 2026, "Yes, build all three parts". A build only.
+Goes live after part A1. Migration `082_pipeline_map.sql` (a holding number, and taken now by `082_photos.sql`: choose the next free one; needs 099).
+
+### Rules that hold
+- Buyer-safe is on every time the map opens, and after the app was in the background. While it is on, the page shows, and the page's own
+  HTML holds, no name, house number, price, note, tag or photo: only the kind, the street, the suburb and rough timing. The dot is moved
+  to a fixed spot near the home, so the map does not point at a house. People view shows no dots while it is on, and says why.
+- Leads, appraisals and coming listings sit in one list, map and count (his 17 Dec "that's all yes"). Buyers are counted by suburb and
+  are never on the map. A buyer lead's suburbs are read only from what is recorded; nothing is guessed.
+- One record per property and per person. Interest never reads as owning. Only Tim sees any of it. Nothing is sent to anyone, and nothing
+  is written back to LockedOn. Nothing is shared with DwellHub.
+- The portal's own values always win. LockedOn fills a blank; it never changes a filled one.
+
+### Records (rows in the plan's Records map before go-live)
+1. `map_points`: one row per address, keyed by the portal's own address key (the function the matching already uses): longitude, latitude,
+   where it came from (lookup, finder, by hand), what it matched, found or not found, when. Properties, leads, people and LockedOn records
+   all read it, so an address is looked up once. Filled first from the points already in `council_lookups.result.point` (wkid 4326 only).
+2. `lockedon_records`: one row per LockedOn id and kind (property, client, inspection): the few fields used (not the whole payload; never a
+   commission, sale advice or solicitor), when LockedOn said it, state (new, matched, added, to check, left out), and the property, person
+   or lead it belongs to. It makes a repeat harmless and an older message never overwrites a newer one.
+
+### Map points
+The property lookup function (`fn/property_lookup_core.ts`) already finds an address with the regional council, then the city council.
+Add a point-only mode there; no second geocoder. The page asks for missing points a few at a time while the map is open. A weak or double
+answer is not placed: it goes in "Not on the map yet", where Tim picks one or drops a pin.
+
+### Pages
+- Leads: a row Tiles | List | Map | Suburbs (Timeline joins it in part B). Search, source, chips and filters apply to all of them. The
+  colour key (Lead, Appraisal, Coming to market) hides and shows each kind. Work out each kind from what the portal already holds: an open
+  seller lead; a property with an appraisal and no countersigned agreement; a countersigned agreement not yet live. One home shows once,
+  at its furthest stage.
+- Map: Leaflet, kept in the repository and loaded only when the map opens. Property | People switch. Tap a dot for its card; with
+  Buyer-safe off: house number, owner, note, Open and What's nearby. Homes at one spot share a dot with a count.
+- Background: LINZ Basemaps. Terms read 25 Dec 2026: attribution always visible and linked; the open key runs out after 90 days, a site
+  key does not. The tile address and key are a setting in the database, never in this repository. With none set, or when tiles fail, the
+  map still works on a plain background with suburb names, and says so in one line.
+- Suburbs: biggest first, a bar of the three kinds, buyers counted under it; a tap opens the map there.
+- What's nearby: a button on a lead, an appraisal and a property file: 1 km, a button for 2 km, nearest first.
+
+### LockedOn
+- One-off import: a page where Tim adds the file LockedOn exports (CSV; Excel if the portal already reads it). The columns are matched by
+  their headings, shown for him to correct. Nobody has seen a real export yet, so no fixed layout is assumed. Then a check list before
+  anything is saved: already here, new, to check, left out, with counts. Statuses are LockedOn's own words from the file, each with his
+  choice of Lead, Appraisal, Coming to market or Leave out. Nothing is saved until he taps Bring them in. A run can be undone while
+  nothing else has been added to what it made.
+- Matching: a property by its address key. A person by email or mobile with a name that fits, through the portal's own matching. A name on
+  its own, or a number shared by two people, is "to check", never joined. A do-not-contact mark is carried across and never lifted.
+- A new prospect becomes a seller lead with "LockedOn" in its note and the "Added to LockedOn" date set. A sold, settled or live LockedOn
+  listing never makes a lead.
+- Feed: edge function `lockedon-feed`, called by Zapier with a secret kept in the database's app secrets. It takes the property status
+  change, new client and new inspection messages. Same matching. Doubtful ones wait in "To check", with one line on Home's Needs you.
+- Open home visits: only when the person is already in the portal and matched for certain. Saved as Interested in, Open home, with its
+  date. Anyone else's visit is dropped, not kept.
+- The Zaps are made at go-live, in Tim's own Zapier account, on his "put it live".
+
+### Tests
+Browser tests with invented homes and local tiles (no call to LINZ), including a check that Buyer-safe leaves nothing private in the HTML;
+function tests for `lockedon-feed` and the point-only mode; a rollback test, race test and practice block as in part A1.
