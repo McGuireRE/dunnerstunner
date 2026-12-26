@@ -704,6 +704,7 @@ begin
     create function pg_temp.rbj_marked(p_name text, p_status text) returns uuid language sql as $f$ insert into public.crm_contacts (kind, display_name, lead_source, relationship, status) values ('person', p_name, 'other', 'contact', p_status) returning id $f$;
     create function pg_temp.rbj_same(p_go uuid, p_keep uuid) returns void language plpgsql as $f$ declare l uuid; begin
       insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (p_go, 'offer_signer', gen_random_uuid(), 'new', 'Same number as Rb', p_keep) returning id into l; perform public.agent_person_link_resolve(l, true); end $f$;
+    -- @@c
     -- 1. the title has the name another way: only he can say it is them (outreach_whose), and when he does it holds for the record's own name too
     st := concat_ws(' | ', pg_temp.rbj_ask('a', 'J Rbsixa', 'Rbjane Rbsixa', '{""}', '{J Rbsixa,Rbjane Rbsixa}'), pg_temp.rbj_ask('b', 'Rbjane Rbsixbmaiden', 'Rbjane Rbsixbwed', '{""}', '{Rbjane Rbsixbmaiden,Rbjane Rbsixbwed}'), pg_temp.rbj_ask('c', 'Rbsixc Holdings Limited', 'Rbann Rbsixd', '{""}', '{Rbsixc Holdings Limited,Rbann Rbsixd}'),
       pg_temp.rbj_ask('d', 'R Rbsixe and M Rbsixe', 'Rbmia Rbsixe', '{""}', '{R Rbsixe and M Rbsixe,Rbmia Rbsixe}'), pg_temp.rbj_ask('e', 'R Rbsixf and M Rbsixf', 'Rbmia Rbsixf', '{R Rbsixf,M Rbsixf}', '{M Rbsixf,Rbmia Rbsixf}'));
@@ -734,6 +735,7 @@ begin
     st := concat_ws(' | ', pg_temp.rbj_ask('rg', 'Rbann Rbeveng', 'Rbann Rbeveng', '{""}', '{Rbann Rbeveng}'), pg_temp.rbj_ask('rh', 'Rbann Rbevenh and Rbben Rbevenh', 'Rbann Rbevenh', '{Rbann Rbevenh}', '{Rbann Rbevenh,Rbben Rbevenh}'), pg_temp.rbj_ask('ri', 'Rbann Rbeveni and Rbben Rbeveni', 'Rbben Rbeveni', '{""}', '{Rbben Rbeveni}'));
     e := 'true, false, left_out stop | true, false, left_out stop, send | true, false, left_out stop';
     out := out || 'a name that is plainly theirs still goes on their record by itself: ' || (st = e) || case when st = e then '' else ' [' || st || ']' end || '; ';
+    -- @@d
     -- (the ninth review) letters to one address under one title, each kept as one of p_people (letter 1 as the first), and what happens to them in turn: "1 ask" (a reply, saved twice as a phone
     -- with no signal does), "1 ask Name", "1 button", "1 yes" (to every question on that page), "1 lift Name" (off that person's record), "1 own" (one on the record's own name, put on and lifted),
     -- "1 unlink". Then the questions left on each page, the stops that hold for the title's names, and a new letter to each person's own name
