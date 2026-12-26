@@ -29,7 +29,7 @@ const home = i => `${100 + i} Rbs${String.fromCharCode(97 + i % 20)}way Street, 
 let failed = '';
 try {
   let r = sh(CR, ['-T', T, DB]); if (r.c !== 0) throw new Error(r.e);
-  if (psql("select to_regclass('public.crm_sources') is null") === 't') psql(mig('099_leads_cards.sql'));
+  if (psql("select not exists (select 1 from pg_proc where proname = 'agent_people_cards')") === 't') psql(mig('099_leads_cards.sql'));
   if (psql("select to_regprocedure('public.met_person_join(uuid,uuid,uuid)') is null") === 't') psql(mig('101_contact_chips.sql'));
   if (psql("select to_regclass('public.outreach_rows') is null") === 't') psql(mig('103_outreach.sql'));
   psql(process.env.SR_107 ? fs.readFileSync(process.env.SR_107, 'utf8') : mig('107_pipeline_map.sql'));
