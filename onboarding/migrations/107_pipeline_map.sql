@@ -1907,8 +1907,8 @@ begin
   if gd.state = 'matched' or gt.state = 'matched' then   -- (one he put on himself is still his)
     perform set_config('app.dnc_hand', case when (gd.state = 'matched' and not gd.fields ? 'hand') or (gt.state = 'matched' and not gt.fields ? 'hand') then '' else 'on' end, true);
     perform public.lockedon_no_contact(p_target, null); perform set_config('app.dnc_hand', '', true);
-    if (gd.state = 'matched' and (gd.fields ? 'too' or not gd.fields ? 'hand')) or (gt.state = 'matched' and (gt.fields ? 'too' or not gt.fields ? 'hand')) then   -- (LockedOn had said it of one of them)
-      update public.lockedon_records set fields = fields || '{"too":true}' where kind = 'mark' and lockedon_id = p_target::text and state = 'matched' and fields ? 'hand'; end if;
+    if (gd.state = 'matched' and (gd.fields ? 'too' or not gd.fields ? 'hand')) or (gt.state = 'matched' and (gt.fields ? 'too' or not gt.fields ? 'hand')) then   -- (LockedOn had said it of one of them, and he of either)
+      update public.lockedon_records set fields = fields || '{"hand":true,"too":true}' where kind = 'mark' and lockedon_id = p_target::text and state = 'matched' and (coalesce(gd.state = 'matched' and gd.fields ? 'hand', false) or coalesce(gt.state = 'matched' and gt.fields ? 'hand', false)); end if;
   elsif 'check' in (gd.state, gt.state) then   -- (he is being asked about either: what came across just now closes too)
     perform public.lockedon_close(p_target, array(select distinct w from jsonb_array_elements_text(coalesce(gd.fields->'ways', '[]'::jsonb) || coalesce(gt.fields->'ways', '[]'::jsonb)) w order by 1)); end if;
   -- (the doubles page has made them do not contact already, and copied their closed addresses here: what those were before is with the newer one)

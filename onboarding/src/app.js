@@ -13031,7 +13031,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const leadTellsOn = () => { if (!LEAD_TELLS) { LEAD_TELLS = true; tileStore('mreLeadTells', true); } };
   // 107: Map, Suburbs, What's nearby and LockedOn (pipeline-ui.js), with what this file already has for them
   const PUI = window.PIPEUI({ $, $$, esc, sb, okId, atBtn, toast, hush: hushAll, main, top, header, actions, shortDay: t => shortDay(t), nzDayOf, around: d => window.TLC.around(d), at: () => CUR, plink: (p, t, c) => plink(p, t, c), portalNav: p => portalNav(p),
-    leadCall: (b, n, a, w) => leadCall(b, n, a, w), lastErr: () => leadCall.last || null, dncTag: id => dncTag(id), whoseHTML: l => homeWhose(l),
+    leadCall: (b, n, a, w) => leadCall(b, n, a, w), lastErr: () => leadCall.last || null, dncTag: id => dncTag(id), dncLoad: () => dncLoad(), dncMiss: () => dncMiss(), whoseHTML: l => homeWhose(l),
     // a home's picture is the one its tile shows: the same rule, from the pictures read for the page he is on (D)
     leadPic: (l, D) => { const fr = LEADS && LEADS.docs === D ? LEADS.fresh.get(leadOwnKey(l)) : '', d = fr ? null : leadTilePic(l, D); return fr ? `<img class="lt-img" src="${esc(fr)}" alt="">` : d ? picHTML(d, '') : ''; }, thumbs: () => tileThumbs(),
     picsOf: async list => { const [by, byC] = await Promise.all([leadPicsLoad([...new Set(list.map(l => l.property_id).filter(okId))], 'property_id'), leadPicsLoad([...new Set(list.flatMap(leadCids))], 'contact_id')]); return { by, byC }; },
@@ -13213,12 +13213,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // the closed ones, and those now property files, as their one-line rows (Show: Closed or All, in the List view)
     const closedRow = l => `<li data-lead="${esc(l.id)}"><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(leadPlace(l))}</strong>`)}<span class="small">${l.name ? `<span translate="no">${dncTag(l.contact_id)}${esc(l.name)}</span> · ` : ''}${l.became_file_at ? 'Now a property file' : esc(lbl(LEAD_CLOSED, l.closed_reason) || 'Closed')}</span></div>${l.became_file_at && okId(l.property_id) ? `<span class="needbtns">${plink('properties/' + l.property_id, 'Property file', 'btn ghost')}</span>` : ''}</li>`;
     main().innerHTML = `<div class="view-pad" id="ldList"><div id="ldHd">${head}${tileFindHTML('ld', 'Search names, places, notes', st, q0)}</div>${PX ? '<div id="ldPv" class="no-print"></div>' : ''}
-      ${dncMiss()}<div id="ldTop"></div><div id="ldSugAt">${leadSuggestHTML(all0)}</div><div id="ldOut"></div>${PX ? `<p class="small ld-lofoot" id="ldFoot">${plink('leads/lockedon', PX.waiting ? `LockedOn: ${+PX.waiting} to check` : 'LockedOn')}</p>` : ''}</div>`;
+      <div id="ldMiss">${dncMiss()}</div><div id="ldTop"></div><div id="ldSugAt">${leadSuggestHTML(all0)}</div><div id="ldOut"></div>${PX ? `<p class="small ld-lofoot" id="ldFoot">${plink('leads/lockedon', PX.waiting ? `LockedOn: ${+PX.waiting} to check` : 'LockedOn')}</p>` : ''}</div>`;
     const box = $('#ldList');
     // 107: the map and the suburbs draw into the same place as the tiles. While Buyer-safe is on, all that could name anyone (the search and
     // its words, the filters, the sources, the captures) is taken out of the page in both, and comes back as it was when it is off. Going between
     // the two keeps it as it is; coming from Tiles or List turns it on
-    const topAt = $('#ldTop'), panelAt = $('#ldFp'), suggestAt = $('#ldSugAt'), veil = PUI.veil([$('#ldHd'), topAt, suggestAt, $('#ldFoot')].filter(Boolean));
+    const topAt = $('#ldTop'), panelAt = $('#ldFp'), suggestAt = $('#ldSugAt'), veil = PUI.veil([$('#ldHd'), $('#ldMiss'), topAt, suggestAt, $('#ldFoot')].filter(Boolean));
     const inMap = () => !!PX && (st.view === 'map' || st.view === 'suburbs'), inTime = () => timed && st.view === 'timeline'; let map = null, homes = [], goals = [], homesOf_ = 0, focus = null;
     const narrowed = () => !!L.q.trim() || TL.panelOn(st, TL.leadNone).length > 0 || !!st.src || st.tab !== 'all';
     const mapLine = safe => { const onMap = st.view === 'map'; return [st.show === 'closed' ? (onMap ? 'Closed leads are not on the map.' : 'Closed leads are not counted here.') : st.tab === 'buyer' ? (onMap ? 'Buyers are never on the map. Suburbs counts them.' : 'Only buyers, by the suburbs they are looking in.') : homes.length === homesOf_ && homes.length ? `${homes.length} home${homes.length === 1 ? '' : 's'}.` : `Showing ${homes.length} of ${homesOf_} homes.`, narrowed() && safe ? 'Your filters still apply.' : ''].filter(Boolean).join(' '); };
