@@ -940,7 +940,7 @@ body.portal .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 /* Screen economy (Tim, 3 December 2026): the whole portal is his alone, so the plain "Only you see this" label goes from every
    portal page. Labels that say more (until you issue it, review only, read-only for a lawyer) and the words beside private notes stay. */
 body.portal .agent-flag.af-plain { display: none !important; }
-/* Properties in the portal: chips with counts (no count tiles), one + New with a short menu, compact rows */
+/* Properties in the portal: chips with counts (no count tiles), one + New with a short menu, picture tiles (.lt) */
 .p-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .p-head h1 { margin-bottom: 0; }
 .p-menu { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 0 auto; width: max-content; max-width: 100%; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 20px rgb(0 0 0 / .14); }
@@ -954,10 +954,12 @@ body.portal .tbl tr.click td:first-child strong { display: block; }
 body.portal .tbl .p-sub { display: block; }
 body.portal .tbl tr.click td:nth-child(3) { text-align: right; }
 body.portal .tbl tr:last-child td { border-bottom: 0; }
-/* 058: removals. A row's "more" button and the actions it opens (Appraisals), the button that removes, and the Removed lists */
+/* 058: removals. A tile's "more" button and the actions it opens (Appraisals), the button that removes, and the Removed lists */
 .apv-more { font-size: 20px; line-height: 1; padding: 6px 12px; min-height: 44px; min-width: 44px; }
+.lt > .apv-more { position: absolute; z-index: 2; top: 4px; right: 4px; background: var(--surface); }
+#apvRows.lt-grid { grid-auto-flow: row dense; }   /* the tiles after an open one close the gap beside it */
+.apv-act { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; background: var(--accent-soft); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
 .apv-act[hidden] { display: none; }
-.apv-act > td { background: var(--accent-soft); }
 .apv-act .toolbar { flex-wrap: wrap; }
 .btn.btn-danger { color: var(--accent-fill); border-color: var(--accent-fill); }
 #apvRows td strong, #pOffList td strong { display: block; }
@@ -2643,8 +2645,6 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
   body.pnav-on .pp-two > .pp-side { grid-column: 2; grid-row: 1 / span 2; }
   body.pnav-on .pp-two > :first-child > :first-child, body.pnav-on .pp-two > .pp-side > :first-child { margin-top: 0; }
   /* the lists: one line a row */
-  body.pnav-on #pPropList .tbl td:nth-child(n+3) { white-space: nowrap; }
-  body.pnav-on #pPropList .tbl td:nth-child(4) { padding-left: 18px; }
   body.pnav-on #pPeople .needs li { display: grid; grid-template-columns: 320px minmax(0, 1fr); column-gap: 24px; align-items: center; }
   body.pnav-on #pPeople .needs .needbtns { justify-content: flex-start; }
   body.pnav-on .sl-row { align-items: center; }
