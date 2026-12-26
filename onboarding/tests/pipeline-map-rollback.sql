@@ -1,7 +1,7 @@
 -- Rollback test for migration 107 (the pipeline on a map, suburbs, What's nearby, LockedOn). Run with
 -- onboarding/tests/pipeline-map-rollback.js, which puts the whole migration inside the block, so one statement applies it, runs the checks
 -- and then raises, which undoes it all. Nothing is kept: no table, index, function, trigger, secret or row.
--- It is cut into four pieces (the marks @@1 to @@4: see pipeline-map-rollback.js), each with the same head and end, to stay well inside live's 20 seconds.
+-- It is cut into nine pieces (the marks @@1 to @@9: see pipeline-map-rollback.js), each with the same head and end, to stay well inside live's 20 seconds.
 -- Each check ends "true" when it is right; "false", or words in CAPITALS, mean something was wrong; the first line counts them.
 -- Needs 099, 101 and 103 applied first. On live it waits at most 3 seconds for any lock, then stops with everything as it was. Written to run as the practice run on LIVE (once Tim says "ready", by the thread, never the builder) as well as
 -- on the local stand-in. It only reads what is already there (to show nothing stored changes) and writes invented rows of its own inside the
@@ -401,6 +401,8 @@ begin
   out := out || 'as the import left it, it comes off: ' || (j->>'leads' = '1' and (select count(*) from public.crm_contact_methods where contact_id = c2) = 1) || '; ';
   begin perform public.agent_lockedon_undo(run_); out := out || 'UNDONE TWICE; '; exception when others then null; end;
 
+  -- @@2
+  sec := (select value from public.app_secrets where name = 'lockedon_feed');
   -- ── the second review: a mark outlives every Undo, held by whatever it came with ──
   begin   -- a marked row still waiting when its import is undone, with an email and a number and no LockedOn number
     j := pg_temp.rb_in('[{"n":1,"id":"RBS1","status":"Rb not a word yet","address":"9101 Rbmap Street, Rbvale","name":"Ada Rbsone","email":"rb-pm-ada@example.com","phone":"021 000 0101","dnc":"Yes"},{"n":2,"id":"RBS1b","status":"Rb gone","address":"9102 Rbmap Street, Rbvale","name":"Abe Rbsone","phone":"021 000 0102","dnc":"Yes"}]'::jsonb);
@@ -527,6 +529,8 @@ begin
     out := out || '9. every import that can be undone is listed, however many: ' || (jsonb_array_length(public.agent_lockedon()->'runs') = (select count(*) from public.lockedon_runs where undone_at is null) and (select count(*) from public.lockedon_runs where undone_at is null) > 6) || '; ';
   exception when others then out := out || 'PEOPLE NOT HERE WENT WRONG (' || sqlerrm || '); '; end;
 
+  -- @@3
+  sec := (select value from public.app_secrets where name = 'lockedon_feed');
   -- ── the third review: no waiting mark is lost, and the same person elsewhere is not an ordinary lead ──
   begin   -- 1. two imports: someone at a home, then a marked person at it, and the second undone
     j := pg_temp.rb_in('[{"n":1,"id":"RBT1","status":"Rb prospect","address":"9301 Rbmap Street, Rbvale","name":"Ann Rbtone","email":"rb-pm-ann@example.com"}]'::jsonb);
@@ -649,7 +653,7 @@ begin
     ok := pg_temp.rb_p(c1) = 'active unknown 1' and pg_temp.rb_p(c2) = 'do_not_contact opted_out 0 matched'; perform pg_temp.rb_in('[{"n":1,"id":"RBN95","status":"Rb gone","address":"9895 Rbmap Street, Rbvale","name":"Xia and Yan Rbyfiftytwo","phone":"021 000 1852","client_id":"RBYC52","dnc":"Yes"}]'::jsonb);
     out := out || 'N8. taken off one of the two, and LockedOn says it of both again: back on them: ' || pg_temp.rb_ok(ok and pg_temp.rb_p(c1) = 'do_not_contact opted_out 0 matched') || '; ';
   exception when others then out := out || 'A MARK FOR TWO PEOPLE WENT WRONG (' || sqlerrm || '); '; end;
-  -- @@2
+  -- @@4
   -- ── the fourth review: nobody is marked without Tim being told, a mark can be taken off, and both roads of a join carry it ──
   begin   -- 3. somebody else with a marked person's phone or email
     j := pg_temp.rb_in('[{"n":1,"id":"RBU1","status":"Rb gone","address":"9401 Rbmap Street, Rbvale","name":"Una Rbuone","email":"rb-pmu-share@example.com","phone":"021 000 0601","dnc":"Yes"}]'::jsonb);
@@ -846,6 +850,7 @@ begin
     else out := out || 'THE TWO GOALS WERE NOT OFFERED; '; end if;
   exception when others then out := out || 'DOUBLES OF A HOME WENT WRONG (' || sqlerrm || '); '; end;
 
+  -- @@5
   begin   -- N5. found by the random sequences
     -- what he says is not them stays said when he corrects their name
     perform pg_temp.rb_feed('{"id":"RBYC25","name":"Tam Rbytwentysix","email":"rby-sue@example.com","dnc":"Yes"}');
@@ -922,7 +927,7 @@ begin
     perform pg_temp.rb_in(j); c3 := pg_temp.rb_at('9869 Rbmap Street, Rbvale'); ok := pg_temp.rb_p(c3) = 'do_not_contact opted_out 0 matched'; perform public.agent_lockedon_lift(c3, jsonb_array_length(public.agent_lockedon_mark(c3)->'waits')); ok := ok and pg_temp.rb_p(c3) = 'active unknown 2'; perform pg_temp.rb_in(j);
     out := out || 'N7. the same marked file again: the mark is back on them, and the question is not lost without a word: ' || pg_temp.rb_ok(ok and pg_temp.rb_p(c3) = 'do_not_contact opted_out 0 matched') || '; ';
   exception when others then out := out || 'THE LAST OF WHAT THE RANDOM SEQUENCES FOUND WENT WRONG (' || sqlerrm || '); '; end;
-  -- @@3
+  -- @@6
   -- ── the fifth review: one rule for every mark (the table in 000_schema_reference.md), and each case that broke it ──
   begin   -- 1. a marked record with no name of its own fits nobody's name
     insert into public.crm_contacts (kind, display_name, relationship) values ('person', '', 'lead') returning id into c1; perform public.lead_method(c1, 'phone', '021 000 0700', null, 'given', null, null);
@@ -1031,6 +1036,7 @@ begin
     out := out || 'T4. a row with no name says do not contact too, before he answers: ' || pg_temp.rb_ok((j->>'says')::boolean and not (j->'fields') ? 'dnc' and jsonb_array_length(j2->'marked') = 1) || '; ';
   exception when others then out := out || 'THE CASES BESIDES WENT WRONG (' || sqlerrm || '); '; end;
 
+  -- @@7
   begin   -- a mark taken off goes from all that it was held by, an email or number they do not have here too, and nobody else's goes with it
     perform pg_temp.rb_in('[{"n":1,"id":"RBW40","status":"Rb gone","address":"9560 Rbmap Street, Rbvale","name":"Rae Rbwthirty","email":"rb-pmw-rae@example.com","phone":"021 000 0710","client_id":"RBWC40","dnc":"Yes"}]'::jsonb);
     perform pg_temp.rb_in('[{"n":1,"id":"RBW41","status":"Rb prospect","address":"9561 Rbmap Street, Rbvale","name":"Rae Rbwthirty","email":"rb-pmw-rae@example.com"}]'::jsonb); c1 := pg_temp.rb_at('9561 Rbmap Street, Rbvale'); x := pg_temp.rb_p(c1); perform public.agent_lockedon_lift(c1);
@@ -1190,7 +1196,7 @@ begin
     j := pg_temp.rb_in('[{"n":1,"id":"RBN116","status":"Rb prospect","address":"9916 Rbmap Street, Rbvale","name":"Dot and Eli Rbyseventyseven","email":"rby-dot@example.com","phone":"021 000 1877","client_id":"RBYC76"}]'::jsonb); ok := j#>>'{rows,0,dnc}' = 'waits'; perform public.agent_lockedon_undo((j->>'run')::uuid);
     out := out || 'N8. a row that only had a marked number, in two other people''s names, undone: they are not marked, and the marked one is: ' || pg_temp.rb_ok(ok and pg_temp.rb_p(c1) = 'active unknown 2' and pg_temp.rb_p(pg_temp.rb_at('9914 Rbmap Street, Rbvale')) = 'do_not_contact opted_out 0 matched') || '; ';
   exception when others then out := out || 'MARKS A NUMBER LENT WENT WRONG (' || sqlerrm || '); '; end;
-  -- @@4
+  -- @@8
   -- ── one marked row, more than one person or more than one way (the fifth review) ──
   begin
     -- M1. the row's email is on one record and its phone on another, and both have the name
@@ -1370,6 +1376,7 @@ begin
     out := out || 'M10. a choice in To check says when it is marked already: ' || pg_temp.rb_ok((select bool_or(o->>'id' = c1::text and o->>'on' = 'true') and bool_or(o->>'id' = c2::text and o->>'on' = 'false') from jsonb_array_elements(j->'asks') a, jsonb_array_elements(a->'options') o where a->>'ask' = 'person')) || '; ';
   exception when others then out := out || 'ONE ROW AND MORE THAN ONE PERSON WENT WRONG (' || sqlerrm || '); '; end;
 
+  -- @@9
   -- ── the sixth review: somebody named, archived or saved after the mark was held, a LockedOn number under another name, and the letters ──
   -- (a letter batch of one, as Prospecting files it, and what its row says; and whoever a met save made)
   execute $f$create function pg_temp.rb_letter(p_key text, p_at text, p_who text) returns text language plpgsql as $g$ begin
