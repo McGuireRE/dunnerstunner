@@ -5023,6 +5023,14 @@ function repoLinkInvoke(o){ if(offline()) return Promise.resolve({data:null,erro
     const bl=(window.__repoBlobs||{})[b_.path]; return ok({url:bl?URL.createObjectURL(bl):PNG1,expires_in:600}); }
   const path=String(b_.path||''); if(!repoCanRead(path)) return Promise.resolve({data:null,error:{name:'FunctionsHttpError',message:'Edge Function returned a non-2xx status code',status:403}});
   const bl=(window.__repoBlobs||{})[path]; return ok({url:bl?URL.createObjectURL(bl):PNG1,expires_in:600}); }
+// 106: the private bucket for a profile's videos (profile_video_agent_read, profile_video_agent_add): Tim only, beside its photo, nothing written over
+const PVB='profile-video';
+function profVideoBucket(){ return {
+  upload:async(p,blob,o)=>{ logCall('up:'+PVB+':'+p); if(offline()) return netFail(); if(!isAgentMe()||!/^(people|properties)\/[^/]+\/photos\/[0-9a-f-]{36}\.(mp4|webm|mov)$/.test(p)) return bad('new row violates row-level security policy');
+    if(SO()[p]) return {data:null,error:{message:'The resource already exists',statusCode:'409'}}; const mime=(o&&o.contentType)||blob.type; if(!['video/mp4','video/webm','video/quicktime'].includes(mime)) return bad('mime type '+mime+' is not supported');
+    if(blob.size>52428800) return bad('The object exceeded the maximum allowed size'); SO()[p]={size:blob.size,mime,bucket:PVB}; (window.__repoBlobs||={})[p]=blob; await blobKeep(p,blob); save(); return ok({path:p}); },
+  createSignedUrl:p=>offline()?netFail():isAgentMe()&&!noLink(p)&&(SO()[p]||{}).bucket===PVB?ok({signedUrl:linkOf(p)}):bad('Object not found'),
+  createSignedUrls:ps=>offline()?netFail():ok((ps||[]).map(p=>isAgentMe()&&!noLink(p)&&(SO()[p]||{}).bucket===PVB?{path:p,signedUrl:linkOf(p),error:null}:{path:p,signedUrl:null,error:'Object not found'})) }; }
 function repoBucket(){ return {
   upload:async(p,blob,o)=>{ logCall('up:'+p); const slow=+localStorage.getItem('mockUploadDelay')||0; if(slow) await new Promise(r=>setTimeout(r,slow)); if(offline()) return netFail(); if(!isAgentMe()) return bad('new row violates row-level security policy');
     const f=String(p).split('/'); if(!(f[0]==='library'||(['properties','people'].includes(f[0])&&['docs','photos'].includes(f[2])))) return bad('new row violates row-level security policy');   // 051: Tim's library folder too; 063: the people folder (repo_agent_add_person)
@@ -6471,7 +6479,7 @@ window.supabase={createClient(){ return {
     if(n==='notify'&&o.body.type==='form_signed'){ const fm=(DB.property_forms||[]).find(x=>x.id===o.body.form_id); if(fm&&fm.status==='signed'&&(fm.kind==='healthy_homes'||fm.countersigned_at)&&!fm.document_id&&fm.agreement_id===o.body.agreement_id){ const d={id:uid(),property_id:fm.property_id,kind:fm.kind==='healthy_homes'?'Healthy Homes checklist and statement':'Vendor Declaration',name:(fm.kind==='healthy_homes'?'Healthy-Homes-Checklist-and-Statement':'Vendor-Declaration')+'.pdf',path:'properties/'+fm.property_id+'/generated/'+fm.id+'.pdf',source:'generated',created_by:'system',created_at:now(),bucket:'private',folder:'agency'}; (DB.property_documents||=[]).push(d); fm.document_id=d.id; save(); } }
     if(n==='notify'&&o.body.type==='contact') return contactNotify(o.body);
     return ok({ok:true});}},
-  storage:{from(b){ if(b===RB) return repoBucket(); if(b===AMB) return apprBucket(); if(b===AVB) return videoBucket(); if(b===SPB) return sitePublicBucket(); if(b===HLB_M) return headerLibBucket(); if(b===SLB) return salesBucket(); return{upload:(p)=>ok({path:p}),createSignedUrl:()=>ok({signedUrl:PNG1})}}},
+  storage:{from(b){ if(b===RB) return repoBucket(); if(b===PVB) return profVideoBucket(); if(b===AMB) return apprBucket(); if(b===AVB) return videoBucket(); if(b===SPB) return sitePublicBucket(); if(b===HLB_M) return headerLibBucket(); if(b===SLB) return salesBucket(); return{upload:(p)=>ok({path:p}),createSignedUrl:()=>ok({signedUrl:PNG1})}}},
   auth:{storageKey:'mocksession',   // 060: where the sign-in is kept on the device (the real client's own key), read by the portal opening with no signal
     // 060: mockSessionNetErr = '1': the sign-in refresh fails for want of signal (no session, with an error); mockSessionGone = '1': a plain "no session"
     // window.__authL: a test fires one as the real client would: window.__authL.forEach(f=>f('SIGNED_OUT',null))
