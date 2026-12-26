@@ -12,7 +12,7 @@ const { chromium } = require('playwright'); const H = require('./tiles-help.js')
 const errs = [], out = {};
 (async () => {
   const b = await chromium.launch(), ok = (c, m) => { if (!c) errs.push(m); };
-  const doc = (id, own, thumb, extra) => Object.assign({ id, property_id: null, contact_id: null, kind: 'Photo', title: '', name: id + '.jpg', path: thumb.replace('.jpg', '-full.jpg'), thumb_path: thumb, bucket: 'property-files', mime_type: 'image/svg+xml', size: 900, archived_at: null, shared_at: null, created_at: H.ago(8), updated_at: H.ago(8), source: 'agent' }, own, extra || {});
+  const doc = (id, own, thumb, extra) => Object.assign({ id, property_id: null, contact_id: null, kind: 'Photo', title: '', name: id + '.jpg', path: thumb.replace('.jpg', '-full.jpg'), thumb_path: thumb, bucket: 'property-files', mime_type: 'image/svg+xml', size: 900, archived_at: null, shared_at: null, created_at: H.ago(8), updated_at: H.ago(8), source: 'uploaded' }, own, extra || {});
   // Ben's home: D5 (8 days old), then E1 (older) and E2 (newest). The previews are drawn pictures of tiles-help.js
   const seed = more => () => { const s = H.seed(); s.property_documents.push(doc('E1', { property_id: 'R5' }, 'R4/photos/p1.jpg', { created_at: H.ago(20) }), doc('E2', { property_id: 'R5' }, 'R6/photos/p1.jpg', { created_at: H.ago(1) }));
     s.property_documents.forEach(d => { s.storage_objects[d.path] = s.storage_objects[d.thumb_path] = { bucket: 'property-files', mime: 'image/svg+xml', size: 900 }; }); if (more) more(s); return s; };

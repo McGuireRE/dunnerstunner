@@ -31,9 +31,11 @@
   // the goals Leads lists, each told whose tile it is on (l.at): an open one is there while its person or its home carries the tag, a closed one is
   // there to look back at. filed: the homes on the page as property files already, whose own tile says it
   function listed(leads, filed) { const has = filed || new Set(), out = [];
-    (leads || []).forEach(l => { if (l.home) return out.push(l); const [t] = tiles([l], 'all'); if (!t) return;
+    (leads || []).forEach(l => { if (l.home) return out.push(l); let [t] = tiles([l], 'all');
+      if (!t && isOpen(l) && l.became_file_at && l.closed_reason !== 'joined') [t] = tiles([Object.assign({}, l, { status: 'closed' })], 'closed');   // now a property file: still among the closed, to look back at
+      if (!t) return;
       const p = t.kind === 'person' ? peopleOf(l).find(x => x.contact_id === t.id) : null;
-      const held = isOpen(l) && !!l.became_file_at && !has.has(l.property_id);   // no dot on the map: its home is past being a lead
+      const held = !!holder(l) && !!l.became_file_at && !has.has(l.property_id);   // no dot on the map: its home is past being a lead
       out.push(Object.assign(l, held ? { pk: '' } : {}, { held, at: { key: t.key, cid: p ? p.contact_id : null, name: p ? p.name || '' : '', rel: p ? p.relationship : null, to: tileTo(t) } })); });
     return out; }
 

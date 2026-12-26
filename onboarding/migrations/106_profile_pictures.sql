@@ -110,16 +110,18 @@ create function public.home_pic_fits(p_property uuid, p_doc uuid) returns boolea
   select exists (select 1 from public.property_documents d where d.id = p_doc and d.property_id = p_property and d.archived_at is null and d.thumb_path is not null and d.source = 'uploaded'
     and d.kind in ('Photo', 'Post or listing screenshot'))
 $$;
--- circle: the one picked; else the picture picked for its open goal's card (063); else its first photo, in the home's one order (082).
+-- circle: the one picked; else the picture picked for its open goal's card (063); else its first photo, in the home's one order (082), or the newest when it has none.
 -- header: the one picked; else the first photo that isn't in the circle; else the photo that is. A screenshot is only a header if picked.
 create function public.home_pics(p_property uuid) returns jsonb language plpgsql stable set search_path = public as $$
-declare k jsonb; c jsonb; h jsonb; pics uuid[]; cd uuid; ca boolean := true; cj jsonb; hj jsonb; hd uuid;
+declare k jsonb; c jsonb; h jsonb; pics uuid[]; cd uuid; ca boolean := true; cj jsonb; hj jsonb; hd uuid; ord boolean;
 begin
   k := coalesce((select x.look from public.home_looks x where x.property_id = p_property), '{}'::jsonb);
   if not exists (select 1 from public.properties p where p.id = p_property) then return jsonb_build_object('circle', null, 'header', null); end if;
   c := coalesce(k->'circle', '{}'::jsonb); h := coalesce(k->'header', '{}'::jsonb);
+  -- a home he has put in order (082): that order. One he hasn't: the newest first, as its tile has always shown
+  ord := exists (select 1 from public.property_documents d where d.property_id = p_property and d.kind = 'Photo' and d.source <> 'generated' and d.archived_at is null and d.position is not null);
   pics := array(select d.id from public.property_documents d where d.property_id = p_property and d.kind = 'Photo' and d.source = 'uploaded' and d.archived_at is null and d.thumb_path is not null
-    order by d.position nulls last, coalesce(d.taken_at, d.created_at), d.created_at, d.id);
+    order by d.position nulls last, case when ord then coalesce(d.taken_at, d.created_at) end, case when not ord then d.created_at end desc, d.created_at, d.id);
   if c ? 'doc' and public.home_pic_fits(p_property, (c->>'doc')::uuid) then cd := (c->>'doc')::uuid; ca := false;
   elsif not c ? 'none' then
     select public.lead_card_doc(l.id) into cd from public.leads l where l.property_id = p_property and l.kind = 'seller' and l.status = 'open' and public.lead_card_doc(l.id) is not null order by l.created_at desc, l.id limit 1;
