@@ -1,4 +1,4 @@
-// How long migration 101's LockedOn page takes with a full portal, on a LOCAL PostgreSQL stand-in only (never the live project). A call has 8 seconds
+// How long migration 107's LockedOn page takes with a full portal, on a LOCAL PostgreSQL stand-in only (never the live project). A call has 8 seconds
 // before the database stops it, so each must be well inside that here: under 4 seconds (LIMIT), with 3,000 people, 2,000 homes with a lead at each, 200
 // questions waiting in To check, 300 do-not-contact marks held or on somebody, and a file part of 100 rows, the most the page sends, with 200 marks from
 // earlier parts that gave only a name, the most it sends too: every one of them somebody here, then nobody.
@@ -8,7 +8,7 @@
 //   Undo          agent_lockedon_undo of each, the newest first
 //   an answer     agent_lockedon_settle on one of the 200, and the mark on one person, looked at and taken off
 // Every person, home, email and number is invented. Makes one scratch database from a stand-in (SR_TEMPLATE, default lc_tpl: tests/leads-cards-build.sh
-// makes it), puts 099 and 101 on it (SR_101: another copy of 101, to see this fail on slower code), and drops it at the end.
+// makes it), puts 099 and 107 on it (SR_107: another copy of 107, to see this fail on slower code), and drops it at the end.
 // Run (under a minute): TZ=Pacific/Auckland node onboarding/tests/pipeline-map-speed.js [people, 3000] [homes, 2000] [waiting, 200] [names, 200]
 // SR_PREFIX goes in front of the databases' names; SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js. Named .js, not .test.js, so
 // run-all.js doesn't run it (it needs PostgreSQL).
@@ -29,8 +29,10 @@ const home = i => `${100 + i} Rbs${String.fromCharCode(97 + i % 20)}way Street, 
 let failed = '';
 try {
   let r = sh(CR, ['-T', T, DB]); if (r.c !== 0) throw new Error(r.e);
-  if (psql("select to_regclass('public.crm_sources') is null") === 't') psql(mig('099_leads_cards.sql'));
-  psql(process.env.SR_101 ? fs.readFileSync(process.env.SR_101, 'utf8') : mig('101_pipeline_map.sql'));
+  if (psql("select not exists (select 1 from pg_proc where proname = 'agent_people_cards')") === 't') psql(mig('099_leads_cards.sql'));
+  if (psql("select to_regprocedure('public.met_person_join(uuid,uuid,uuid)') is null") === 't') psql(mig('101_contact_chips.sql'));
+  if (psql("select to_regclass('public.outreach_rows') is null") === 't') psql(mig('103_outreach.sql'));
+  psql(process.env.SR_107 ? fs.readFileSync(process.env.SR_107, 'utf8') : mig('107_pipeline_map.sql'));
   const ppl = Array.from({ length: +PEOPLE }, (_, i) => Object.assign({ i }, who(i))), hs = Array.from({ length: +HOMES }, (_, i) => ({ i, a: home(i) }));
   psql(`${me}insert into public.crm_contacts (kind, display_name, lead_source, relationship, marketing_consent) select 'person', x->>'name', 'rbs' || (x->>'i'), 'lead', 'unknown' from jsonb_array_elements(${J(ppl)}) x;
     insert into public.crm_contact_methods (contact_id, kind, value, source) select c.id, k, x->>k2, 'rb' from jsonb_array_elements(${J(ppl)}) x join public.crm_contacts c on c.lead_source = 'rbs' || (x->>'i') cross join (values ('email', 'email'), ('mobile', 'phone')) v(k, k2);

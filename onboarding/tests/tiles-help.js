@@ -67,7 +67,7 @@ async function open(b, o) {
   await ctx.route(PK + '/portal**', r => r.fulfill({ status: 200, contentType: 'text/html', body: shell }));
   await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
   await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
-  // 101: Leaflet from this repository, and a street map drawn here (never the real one: anything asked of a LINZ address is a fault)
+  // 107: Leaflet from this repository, and a street map drawn here (never the real one: anything asked of a LINZ address is a fault)
   await ctx.route(PK + '/onboarding/assets/leaflet/**', r => { const f = path.join(__dirname, '..', 'assets', 'leaflet', path.basename(new URL(r.request().url()).pathname)); return fs.existsSync(f) && !(o.net || {}).noLeaflet ? r.fulfill({ contentType: f.endsWith('.css') ? 'text/css' : 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: read(f) }) : r.fulfill({ status: 404, body: '' }); });
   await ctx.route('https://tiles.example.test/**', r => (o.net || {}).noTiles ? r.fulfill({ status: 500, body: '' }) : r.fulfill({ contentType: 'image/svg+xml', body: TILE }));
   await ctx.route(/linz\.govt\.nz/, r => { o.errs.push('the real LINZ map was asked for'); return r.abort(); });

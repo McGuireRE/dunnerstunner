@@ -1,4 +1,4 @@
-// 101: what the map tests share (pipeline-map, pipeline-leads, pipeline-near, pipeline-lockedon): one invented world with places on the map.
+// 107: what the map tests share (pipeline-map, pipeline-leads, pipeline-near, pipeline-lockedon): one invented world with places on the map.
 // The streets, people and spots are made up. Not a test itself.
 const H = require('./tiles-help.js'); const { place, person, lead, on, step, ago, day } = H;
 const TILES = JSON.stringify({ url: 'https://tiles.example.test/{z}/{x}/{y}.png', attribution: 'Drawn for the tests, CC BY 4.0', attribution_url: 'https://tiles.example.test/terms', max_zoom: 19 });

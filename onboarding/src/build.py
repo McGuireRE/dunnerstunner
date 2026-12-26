@@ -15,6 +15,7 @@ appr = read('appraisal-core.js')   # appraisal views (032): draws an appraisal r
 lbx = read('lightbox-core.js')
 drg = read('drag-order-core.js')   # the shared drag-to-reorder engine (Tim, 15 December 2026)
 stp = read('step-scale-core.js')   # the shared step scale (066, Tim, 16 December 2026: the seven-step comparison on the comparables)
+uns = read('unsaved-core.js')   # what is typed on a page and not saved yet (Tim, 26 December 2026), for the question asked on leaving
 qa = read('qa-core.js')   # the question engine (050): Your priorities, and later presentation mode and appointment confirmations   # the shared photo viewer (Tim, 30 November 2026): any page's photos open full screen
 mkt = read('market-core.js')   # LW3 phase C (034): the price dots and the market charts, shared with the Quarterly market update
 plists, fvcore = read('property-lists.js'), read('fv-core.js')
@@ -23,8 +24,8 @@ cpn = read('campaign-core.js')   # Your campaign: the four pickers, the lengths 
 shp = read('share-core.js')   # 082: the sales report's link picture, the screen Tim picks its photo on
 byd = read('buyers-core.js')   # 085: Buyer development (the story, the words that can't go in advertising, what an appraisal or agreement carries)
 arc = read('area-report-core.js')   # 086: the area report's one drawing, for Tim's preview and for the public page (area-report/index.html)
-pipe, pipeui = read('pipeline-core.js'), read('pipeline-ui.js')   # 101: the pipeline map, suburbs, What's nearby and LockedOn (rules, then the pages)
-ptime = read('pipeline-time.js')   # 102: touch points and ties on a home's timeline, and every home's timeline on Leads
+pipe, pipeui = read('pipeline-core.js'), read('pipeline-ui.js')   # 107: the pipeline map, suburbs, What's nearby and LockedOn (rules, then the pages)
+ptime = read('pipeline-time.js')   # 108: touch points and ties on a home's timeline, and every home's timeline on Leads
 tlc = read('timeline-core.js')   # 073: the shared timeline engine (stages, dates, plan from a date, the one-home Gantt, the seller's words)
 for k, f in [('__LOGO_LIGHT__', 'logo-light.png'), ('__LOGO_DARK__', 'logo-dark.png')]:
     body = body.replace(k, 'data:image/png;base64,' + base64.b64encode(open(os.path.join(here, f), 'rb').read()).decode())
@@ -83,6 +84,9 @@ html = f'''<!doctype html>
 {stp}
 </script>
 <script>
+{uns}
+</script>
+<script>
 {qa}
 </script>
 <script>
@@ -135,7 +139,7 @@ print('built', os.path.normpath(out), len(html), 'bytes')
 
 # The portal bundle: the styles and page markup go in first, then each script runs as its own script element, in the same
 # order as index.html, so the app behaves the same. It runs only after the shell has said it is the portal (window.MRE_PORTAL).
-parts = [strings, i18n, repo, offers, qr, draft, sign, nego, mail, lbx, drg, stp, qa, mkt, appr, plists, fvcore, tlc, tiles, shp, byd, arc, cpn, pipe, pipeui, ptime, js]   # every script of index.html, in its order (the signing and negotiation cores too)
+parts = [strings, i18n, repo, offers, qr, draft, sign, nego, mail, lbx, drg, stp, uns, qa, mkt, appr, plists, fvcore, tlc, tiles, shp, byd, arc, cpn, pipe, pipeui, ptime, js]   # every script of index.html, in its order (the signing and negotiation cores too)
 bundle = ('/* McGuire Real Estate portal: built by onboarding/src/build.py from onboarding/src. Do not edit by hand. */\n'
           '(function () {\n'
           '  if (!window.MRE_PORTAL) return;\n'
@@ -276,7 +280,7 @@ PERMALINK = 'https://portal.dunnerstunner.co.nz/sales-report/'
 # once a picture is really there: apply 082, put the portal live, Tim saves one, `node onboarding/tests/share-picture-check.js` says yes, and only
 # then set this to 1, build, and publish sales-report/index.html (here and in McGuireRE/portal). To go back: 0, build, publish.
 # The number goes on the end of the address. Facebook keeps a picture by its address, so if it holds on to an old photo, add 1, build, publish.
-SHARE_PICTURE = 0
+SHARE_PICTURE = 1
 SHARE_IMAGE = PERMALINK + 'share.jpg' if not SHARE_PICTURE else sb_url + '/storage/v1/object/public/site-public/share/sales-report.jpg?v=' + str(SHARE_PICTURE)
 SHARE_ALT = 'Dunedin Sales Report: every home sold in Dunedin, suburb by suburb, beside ' + ('an aerial photo of the city and harbour' if not SHARE_PICTURE else 'a photo of Dunedin')
 srp = read('sales-report.html')
