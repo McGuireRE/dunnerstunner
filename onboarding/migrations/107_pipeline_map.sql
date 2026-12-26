@@ -1757,6 +1757,10 @@ begin
     -- (one that came with no name as well, and is on somebody else here: it stays theirs)
     elsif x.lockedon_id ~ '^(email|phone):' and theirs is not null then
       update public.lockedon_records set fields = jsonb_build_object('dnc', true, 'any', true, 'm', theirs), state = 'out', reason = 'Not in the portal', contact_id = null where id = x.id;
+    -- (and one that was a way to somebody else who is still marked, by the same row: it is theirs from now on, in their own name)
+    elsif x.lockedon_id ~ '^(email|phone):' and exists (select 1 from public.lockedon_records o where o.kind = 'mark' and o.state = 'matched' and o.lockedon_id <> p_contact::text and o.fields->'by' ? x.lockedon_id) then
+      oth := (select o.lockedon_id::uuid from public.lockedon_records o where o.kind = 'mark' and o.state = 'matched' and o.lockedon_id <> p_contact::text and o.fields->'by' ? x.lockedon_id order by o.said_at, o.id limit 1);
+      update public.lockedon_records set fields = public.lockedon_nm('{"dnc":true}', public.lockedon_fit_of(oth), null), state = 'matched', reason = '', contact_id = oth where id = x.id;
     elsif x.lockedon_id ~ '^(email|phone|mark):' then delete from public.lockedon_records where id = x.id;
     -- (a LockedOn number whose mark was given for somebody else as well stays held for them)
     elsif public.lockedon_gave_rest(x.fields, f, x.contact_id is not distinct from p_contact or x.lockedon_id = c.lockedon_client_id) is not null then
