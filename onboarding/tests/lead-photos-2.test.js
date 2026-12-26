@@ -61,7 +61,7 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
       line: (document.querySelector('#ldStripN') || {}).textContent || '', fold: (document.querySelector('#ldRepoN') || {}).textContent || '' }));
     const fold = () => p.evaluate(() => [...document.querySelectorAll('#repoSaved .repo-item')].map(x => ({ doc: x.dataset.doc, on: !!x.querySelector('.ld-oncard'), pick: !!x.querySelector('[data-rp-card]'), share: !!x.querySelector('[data-rp-share]') })));
     await p.goto(PB);
-    await p.evaluate(([s, ag]) => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: ag } })); localStorage.setItem('mockdb', JSON.stringify(s)); localStorage.setItem('councilResults', '{}'); }, [seed(), AGENT]);
+    await p.evaluate(([s, ag]) => { localStorage.clear(); localStorage.setItem('mreLeadsView', '{"view":"list"}'); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: ag } })); localStorage.setItem('mockdb', JSON.stringify(s)); localStorage.setItem('councilResults', '{}'); }, [seed(), AGENT]);
     await go('leads');
     // a drawn picture (never a real place), made in the page so the uploader has real JPEG bytes to shrink and fingerprint
     const jpgBytes = async (sky, wall, roof) => Buffer.from(await p.evaluate(async ([sky, wall, roof]) => { const c = document.createElement('canvas'); c.width = 1200; c.height = 900; const g = c.getContext('2d');
@@ -218,10 +218,13 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     const dO = await docsP(pO1), oOld = dO[0], oNew = dO[1];
     expect((await strip()).tiles[0].doc === oNew.id, 'seller: the newest photo on the card before a pick');
     await p.click('#ldRepo > summary'); await wait(p, 300);
-    expect(!!(await p.$(`#repoSaved .repo-item[data-doc="${oNew.id}"] .ld-oncard`)) && !!(await p.$(`#repoSaved .repo-item[data-doc="${oOld.id}"] [data-rp-card]`)) && !!(await p.$('#repoSaved [data-rp-share]')), 'seller: "On the card" and "Show on the card" in the fold; a place\'s photo can still be shared');
+    const tag = id => p.$eval(`#repoPhotos [data-ord="${id}"] .ord-pic`, e => /On the card/.test(e.textContent));   // 082: a place's photos are tiles; the dots open one photo's own buttons
+    const tagNew = await tag(oNew.id); await p.click(`#repoPhotos [data-ord-more="${oNew.id}"]`); await wait(p, 200); const onNew = !!(await p.$('#repoOne .ld-oncard')) && !(await p.$('#repoOne [data-rp-card]'));
+    await p.click(`#repoPhotos [data-ord-more="${oOld.id}"]`); await wait(p, 200);
+    expect(tagNew && onNew && !(await tag(oOld.id)) && !!(await p.$(`#repoSaved .repo-item[data-doc="${oOld.id}"] [data-rp-card]`)) && !!(await p.$('#repoSaved [data-rp-share]')), 'seller: "On the card" and "Show on the card" in the fold; a place\'s photo can still be shared');
     await p.click(`#repoSaved .repo-item[data-doc="${oOld.id}"] [data-rp-card]`); await wait(p, 1000);
     s = await strip(); f = await fold();
-    expect((await db()).leads.find(l => l.id === o1.id).card_doc_id === oOld.id && s.tiles[0].doc === oOld.id && s.tiles[0].on && f[0].doc === oOld.id && f[0].on, 'seller: the pick is first and On the card in the strip and the fold');
+    expect((await db()).leads.find(l => l.id === o1.id).card_doc_id === oOld.id && s.tiles[0].doc === oOld.id && s.tiles[0].on && f.length === 1 && f[0].doc === oOld.id && f[0].on && (await tag(oOld.id)) && !(await tag(oNew.id)), 'seller: the pick is first and On the card in the strip and the fold');
     await nav('leads');
     await p.waitForFunction(id => { const i = document.querySelector(`#ldRows li[data-lead="${id}"] img.ld-pic`); return !!i && !!i.getAttribute('src'); }, o1.id, { timeout: 8000 }).catch(() => null);
     expect((await listPic(o1.id)).doc === oOld.id, 'seller: the Leads list shows the pick');
@@ -292,8 +295,8 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
 
     // 15. (second review) the property file, reached by a tap from a buyer goal, a person page or a seller goal, draws exactly as it
     // did before part 2: every folder and item, no "On the card", no "Show on the card"; and back on the buyer goal, only the person's files
-    const pfile = () => p.evaluate(() => ({ items: [...document.querySelectorAll('#repoSaved .repo-item')].map(x => x.dataset.doc).sort(), folders: [...document.querySelectorAll('#repoSaved .repo-folder')].map(x => x.dataset.folder).sort(),
-      oncard: document.querySelectorAll('.ld-oncard, .repo-item.on-card').length, pick: document.querySelectorAll('[data-rp-card]').length, share: document.querySelectorAll('#repoSaved [data-rp-share]').length, kindSel: !!document.querySelector('select#repoKind'),
+    const pfile = () => p.evaluate(() => ({ items: [...document.querySelectorAll('#repoSaved .repo-item, #repoPhotos .ord-tile')].map(x => x.dataset.doc || x.dataset.ord).sort(), folders: [...document.querySelectorAll('#repoSaved .repo-folder')].map(x => x.dataset.folder).sort(),
+      oncard: document.querySelectorAll('.ld-oncard, .repo-item.on-card, #repoPhotos .ord-ok').length, pick: document.querySelectorAll('[data-rp-card]').length, share: document.querySelectorAll('#repoSaved [data-rp-share], #repoPhotos [data-ord-more]').length, kindSel: !!document.querySelector('select#repoKind'),
       take: /Take photos/.test((document.querySelector('#repo label:has([data-repo-in="camera"])') || {}).textContent || ''), shot: !!document.querySelector('#repo [data-repo-in="shot"]') }));
     await go('properties/P1', 2000); const fresh = await pfile();
     expect(fresh.items.join() === [P1PH, P1LIM].sort().join() && fresh.folders.join() === 'council,photos' && !fresh.oncard && !fresh.pick && fresh.share === 2 && fresh.kindSel && fresh.take && !fresh.shot, 'property file (fresh): its photo and LIM in their folders, shareable, the kind list, no card marks: ' + JSON.stringify(fresh));

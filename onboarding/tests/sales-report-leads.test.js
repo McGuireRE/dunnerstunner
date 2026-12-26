@@ -77,7 +77,7 @@ const seed = () => ({
     for (const scheme of ['light', 'dark']) {
       const { ctx, p } = await mk(390, scheme);
       await p.goto(PB);
-      await p.evaluate(([s, ag]) => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: ag } })); localStorage.setItem('mockdb', JSON.stringify(s)); }, [seed(), AGENT]);
+      await p.evaluate(([s, ag]) => { localStorage.clear(); localStorage.setItem('mreLeadsView', '{"view":"list"}'); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: ag } })); localStorage.setItem('mockdb', JSON.stringify(s)); }, [seed(), AGENT]);
       await p.goto(PB); await p.waitForTimeout(1200);
       const needs = await txt(p, '#pNeeds');
       expect(/Call them: they asked from the sales report/.test(needs), scheme + ': Home\'s Needs you shows the call request: ' + needs);
@@ -308,7 +308,7 @@ const seed = () => ({
         // stopped since: no morning text is promised
         [[G('a', 'failed', NO), Object.assign(G('s', 'note', null), { purpose: 'stop', ref_kind: null })], /First text not sent: this number has stopped our texts, so none goes\./]]) {
         await p.evaluate(([t, l]) => { const d = JSON.parse(localStorage.getItem('mockdb')); d.report_texts = d.report_texts.filter(x => x.id !== t.id).concat(t); d.text_log = d.text_log.filter(x => x.ref_id !== 'RT9').concat(l); localStorage.setItem('mockdb', JSON.stringify(d)); }, [RT, logs]);
-        await p.goto(PB + 'leads'); await p.waitForTimeout(600); await p.click('[data-ldtab="report"]'); await p.waitForSelector('#ldWaits [data-rswait="S9"]'); const w = await txt(p, '#ldWaits [data-rswait="S9"]');
+        await p.goto(PB + 'leads'); await p.waitForTimeout(600); if (await p.$('[data-ldtab="report"][aria-pressed="false"]')) await p.click('[data-ldtab="report"]'); await p.waitForSelector('#ldWaits [data-rswait="S9"]'); const w = await txt(p, '#ldWaits [data-rswait="S9"]');
         expect(want ? want.test(w) : !/First text/.test(w), scheme + ': 078 waiting to open, its first text ' + JSON.stringify(logs.map(x => x.status)) + ': ' + w); expect(!(await side(p)), scheme + ': 078 waiting to open: no sideways scroll');
         if (logs.length === 3) await p.locator('#ldWaits').screenshot({ path: 'sales_report_waiting_unsent_' + scheme + '.png' });
       }

@@ -8,6 +8,9 @@ import * as XLSX from "npm:xlsx@0.18.5";
 
 import { FIELD_KEYS, MAX_TOTAL, MODEL, NO_TOOL_ERROR, NO_TOOL_MESSAGE, SYSTEM, TOOL, TRANSLATE_KINDS, answerByTool, buildTranslateRequest, callAnthropic, logAiCall, readTranslateResult, toolUseOf } from "./prefill_shared.ts";
 import { type AiDeps, buyerCheck, draftPart, prioritiesPrefill, readReport } from "./appraisal_ai_handler.ts";
+import { buyerPlan } from "./buyer_plan_handler.ts";
+import { planForAd } from "./buyer_plan_shared.ts";
+import { buyerPlanInputs } from "./buyer_plan_inputs.ts";
 
 function b64(bytes: Uint8Array) { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); }
 export function docxText(bytes: Uint8Array) {
@@ -63,7 +66,10 @@ Deno.serve(async (req) => {
           const { data: visits } = await userClient.from("first_visits").select("notes").eq("property_id", a.property_id);
           const { data: rooms } = await userClient.from("property_rooms").select("base, tim_class, position, archived_at").eq("property_id", a.property_id);
           const prof = await userClient.rpc("agent_property_profile", { p_property: a.property_id });
-          return { appraisal: a, answers: answers || [], questions: questions || [], visitNotes: (visits || []).map((v: any) => v.notes).filter(Boolean),
+          // buyer development: the chosen buyers and headline angle for the advertisement, when the home has a plan (none, or not read: as before)
+          let plan: Record<string, unknown> | null = null;
+          if (body.part === "ad") try { const bd = await userClient.rpc("agent_buyers_get", { p_property: a.property_id }); if (!bd.error && bd.data) { const { data: ppl } = await userClient.from("property_people").select("legal_name, pref_name").eq("property_id", a.property_id); plan = planForAd(bd.data, { address: bd.data.address, people: ppl || [] }); } } catch (_) { plan = null; }
+          return { appraisal: a, plan, answers: answers || [], questions: questions || [], visitNotes: (visits || []).map((v: any) => v.notes).filter(Boolean),
             facts: (prof.data && prof.data.facts) || [], rooms: (rooms || []).map((r: any) => ({ base: r.base, tim_class: r.tim_class, position: r.position, archived: !!r.archived_at })), comps: comps || [] };
         },
         aiKey: () => key,
@@ -71,6 +77,14 @@ Deno.serve(async (req) => {
         logAi: (row, who_) => logAiCall(dbA, row, who_),
       };
       const out = body.mode === "appraisal_report" ? await readReport(deps, body, agent) : body.mode === "appraisal_draft" ? await draftPart(deps, body, agent) : body.mode === "priorities_prefill" ? await prioritiesPrefill(deps, body, agent) : await buyerCheck(deps, body, agent);
+      return json(out.body, out.status);
+    }
+
+    // Buyer development (buyer_plan_handler.ts): its two drafts, for one property. Same agent-only check, same key, every call logged.
+    if (body.mode === "buyer_plan") {
+      const { data: who } = await userClient.auth.getUser();
+      const dbB = admin();
+      const out = await buyerPlan({ inputs: (pid, part, withPhotos) => buyerPlanInputs(userClient, dbB, pid, part, withPhotos), aiKey: () => key, callModel: (request, ms) => callAnthropic(key, request, ms), logAi: (row, who_) => logAiCall(dbB, row, who_) }, body, String(who?.user?.email || "agent"));
       return json(out.body, out.status);
     }
 

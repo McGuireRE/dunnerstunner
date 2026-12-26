@@ -90,7 +90,8 @@ const SEED = () => ({ properties: [prop('P1', 'RB 3 Home Road, Rbvale'), prop('P
   const fingerDrag = async (p, from, to, holdMs) => { const a = await centre(p, from), z = await centre(p, to); await touch(p, 'pointerdown', a.x, a.y, 7); await wait(p, holdMs == null ? 500 : holdMs);
     const mid = await p.evaluate(() => !!document.querySelector('.ord-float')); for (let i = 1; i <= 8; i++) await touch(p, 'pointermove', a.x + (z.x - a.x) * i / 8, a.y + (z.y - a.y) * i / 8, 7); await touch(p, 'pointerup', z.x, z.y, 7); await wait(p, 300); return mid; };
   const ids = n => PH.slice(0, n).map(x => x[0]);
-  const choose = async (p, n) => { for (const id of ids(n)) { await tick(p, `[data-abp="${id}"]`); await wait(p, 120); } };
+  // 082: the chooser: tick the tiles, then one button adds them
+  const choose = async (p, n) => { for (const id of ids(n)) await p.click(`#absPhotos [data-ord-tick="${id}"]`); await p.click('.ord-selbar [data-ord-act="add"]'); await wait(p, 300); };
   const shotOrder = async (p, name, live) => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true });
     // mid-drag, the picture is of the screen as it is (a full-page picture would resize the window and move the photos under the pointer)
     if (live) return p.screenshot({ path: path.join(SHOTS, name), clip: { x: 0, y: 100, width: await p.evaluate(() => window.innerWidth), height: await p.evaluate(() => window.innerHeight - 100 - 70) } });
@@ -101,14 +102,14 @@ const SEED = () => ({ properties: [prop('P1', 'RB 3 Home Road, Rbvale'), prop('P
 
   // the mock hands back one tiny picture for every photo: in this test each thumbnail is swapped for a coloured, numbered one so the pictures for Tim look real
   const SWAP = `(() => { const C = ${JSON.stringify(COLS)}; const svg = n => 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="' + C[n % C.length] + '"/><rect x="40" y="170" width="320" height="90" fill="rgba(255,255,255,.35)"/><text x="200" y="130" font-size="90" text-anchor="middle" fill="#fff" font-family="sans-serif">' + n + '</text></svg>');
-    const fix = () => document.querySelectorAll('[data-ord] img, .abs-ph figure img').forEach(i => { const k = (i.closest('[data-ord]') || {}).dataset ? i.closest('[data-ord]').dataset.ord : (i.closest('figure').querySelector('[data-abp]') || {}).dataset.abp; const n = +String(k || '0').replace(/[^0-9]/g, ''); const u = svg(n); if (i.getAttribute('src') !== u) i.setAttribute('src', u); });
+    const fix = () => document.querySelectorAll('[data-ord] img').forEach(i => { const k = i.closest('[data-ord]').dataset.ord; const n = +String(k || '0').replace(/[^0-9]/g, ''); const u = svg(n); if (i.getAttribute('src') !== u) i.setAttribute('src', u); });
     new MutationObserver(fix).observe(document, { childList: true, subtree: true }); })();`;
   let X = await mk(390, 'light'), p = X.p; await X.ctx.addInitScript(SWAP); await picRoute(X.ctx);
   await signIn(p, mkSeed()); await p.goto(sections()); await wait(p, 1200);
-  out.imgSrc = await p.$eval('[data-abp="P01"]', e => (e.closest('figure').querySelector('img') || {}).src || null);
+  out.imgSrc = await p.$eval('#absPhotos [data-ord="P01"]', e => (e.querySelector('img') || {}).src || null);
   await choose(p, 11);
   // ── 1. the thumbnails, in order, with a number, the room or caption, and the first marked the main photo ──
-  expect(JSON.stringify(await order(p)) === JSON.stringify(ids(11)), 'the chosen photos are in the order ticked: ' + (await order(p)).join());
+  expect(JSON.stringify(await order(p)) === JSON.stringify(ids(11)), 'the chosen photos are in the home\'s order (the order taken, never moved yet): ' + (await order(p)).join());
   expect(!(await p.$('#absOrder li button[data-ord-mv="-1"]:not([aria-label^="Move earlier"])')) && !!(await p.$('#absOrder [data-ord] img')), 'each is a picture with a labelled move-earlier button');
   out.captions = await p.$$eval('#absOrder [data-ord]', l => l.map(x => x.querySelector('.ord-n').textContent + ':' + x.querySelector('.ord-cap').textContent));
   expect(out.captions.join() === '1:Kitchen, Bench,2:Living, Morning sun,3:,4:,5:Bedroom,6:,7:Bathroom, New vanity,8:,9:,10:Garden, Back lawn,11:', 'numbers, and the room and caption under each, nothing when there is none: ' + out.captions.join('|'));
@@ -173,7 +174,7 @@ const SEED = () => ({ properties: [prop('P1', 'RB 3 Home Road, Rbvale'), prop('P
   await p.click(`[data-ord="${o[4]}"] [data-ord-first]`); await wait(p, 200); o2 = await order(p); expect(o2[0] === o[4] && o2.slice(1).join() === o.filter(x => x !== o[4]).join(), 'Make main puts it first, the rest keep their order');
   expect(/Saved/.test(await saveSections(p) || '') && JSON.stringify(await saved(p)) === JSON.stringify(o2), 'saved after Make main');
   const rm = o2[3]; await p.click(`[data-ord="${rm}"] [data-ord-rm]`); await wait(p, 300); const o3 = await order(p);
-  expect(o3.length === o2.length - 1 && !o3.includes(rm) && !(await p.isChecked(`[data-abp="${rm}"]`)), 'Remove unticks the photo above and takes it out of the order');
+  expect(o3.length === o2.length - 1 && !o3.includes(rm) && !!(await p.$(`#absPhotos [data-ord-tick="${rm}"]`)), 'Remove takes it out of the order, and it can be ticked again above');
   expect(o3.join() === o2.filter(x => x !== rm).join(), 'the others stay in order');
   expect(/Saved/.test(await saveSections(p) || '') && JSON.stringify(await saved(p)) === JSON.stringify(o3), 'saved after Remove');
   expect(await noUndefined(p), 'still no "undefined"'); expect(!(await side(p)), '390 px: no sideways scroll after the moves');

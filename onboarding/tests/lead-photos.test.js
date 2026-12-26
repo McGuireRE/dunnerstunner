@@ -46,7 +46,7 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
       await p.screenshot({ path: path.join(OUT, `${name}-${scheme}.png`) });
     };
     await p.goto(PB);
-    await p.evaluate(([s, ag]) => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: ag } })); localStorage.setItem('mockdb', JSON.stringify(s)); localStorage.setItem('councilResults', '{}'); }, [seed(), AGENT]);
+    await p.evaluate(([s, ag]) => { localStorage.clear(); localStorage.setItem('mreLeadsView', '{"view":"list"}'); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: ag } })); localStorage.setItem('mockdb', JSON.stringify(s)); localStorage.setItem('councilResults', '{}'); }, [seed(), AGENT]);
     await go('leads');
     // a drawn picture (never a real place), made in the page so the uploader has real JPEG bytes to shrink and fingerprint
     const jpgBytes = async (sky, wall, roof) => Buffer.from(await p.evaluate(async ([sky, wall, roof]) => { const c = document.createElement('canvas'); c.width = 1200; c.height = 900; const g = c.getContext('2d');
@@ -106,17 +106,21 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     expect(strip.tiles.length === 3 && strip.tiles[0].first && strip.tiles[0].on && strip.tiles[0].img && strip.tiles[0].doc === newestPhoto.id, `strip: the newest photo is first and marked On the card (${JSON.stringify(strip.tiles)})`);
     expect(strip.tiles.filter(t => t.on).length === 1 && strip.tiles[1].img && !strip.tiles[1].isDoc && strip.tiles[2].isDoc && /LIM report/.test(strip.tiles[2].text), `strip: then the other photo, then the document by its kind (${JSON.stringify(strip.tiles.slice(1))})`);
     expect(/^2 photos, 1 document · Only you see these/.test(strip.line) && strip.fold === '3', `strip: the count line and the fold's count agree (${strip.line} / ${strip.fold})`);
-    expect(await p.evaluate(() => document.querySelectorAll('#repoSaved .repo-item').length) === 3, 'lead: the fold below lists the same three records');
+    expect(await p.evaluate(() => document.querySelectorAll('#repoSaved .repo-item, #repoPhotos .ord-tile').length) === 3, 'lead: the fold below lists the same three records');
     await snap('2-seller-lead-strip', null, 0);
     // a picture opens in the shared photo viewer; a document opens as it does from the fold; See all opens the fold
     await p.click('#ldPics .ld-ptile.first'); await wait(p, 700);
     expect(await p.evaluate(() => { const l = document.querySelector('.lbx'); return !!l && !l.hidden && /1 of 2/.test(l.querySelector('.lbx-at').textContent); }), 'strip: a picture opens in the photo viewer with the lead\'s pictures');
     await p.keyboard.press('Escape'); await wait(p, 300);
+    // opened again 7 minutes later, it asks for new links (one lasts 10): mockLinkAt says when each was made
+    const clock = await p.evaluate(() => { localStorage.setItem('mockLinkAt', '1'); window.__now = Date.now; Date.now = () => window.__now() + 420000; return true; }); await p.click('#ldPics .ld-ptile.first'); await wait(p, 700);
+    expect(clock && await p.evaluate(() => Date.now() - +(document.querySelector('.lbx-img').getAttribute('src').split('#at=')[1] || 0) < 60000), 'strip: the viewer opened again later uses new links');
+    await p.keyboard.press('Escape'); await wait(p, 300); await p.evaluate(() => { localStorage.removeItem('mockLinkAt'); Date.now = window.__now; });
     expect(await p.evaluate(() => !document.querySelector('#ldRepo').open), 'lead: the fold starts closed');
     await p.click('#ldStripN [data-strip-more]'); await wait(p, 400);
     expect(await p.evaluate(() => document.querySelector('#ldRepo').open), 'strip: See all opens the fold');
     // removing the card's photo in the fold hands the card to the next one
-    await p.click(`#repoSaved .repo-item[data-doc="${newestPhoto.id}"] [data-rp-archive]`); await wait(p, 1200);
+    await p.click(`#repoPhotos [data-ord-more="${newestPhoto.id}"]`); await wait(p, 200); await p.click(`#repoSaved .repo-item[data-doc="${newestPhoto.id}"] [data-rp-archive]`); await wait(p, 1200);
     const after = await p.evaluate(() => ({ on: (document.querySelector('#ldPics .ld-ptile .ld-pon') || { parentNode: { dataset: {} } }).parentNode.dataset.stripDoc, n: document.querySelectorAll('#ldPics .ld-ptile').length, line: document.querySelector('#ldStripN').textContent }));
     expect(after.n === 2 && after.on && after.on !== newestPhoto.id && /^1 photo, 1 document/.test(after.line), `strip: a removed photo leaves it, and the next photo is on the card (${JSON.stringify(after)})`);
     // more than four: three tiles and a count that opens the fold

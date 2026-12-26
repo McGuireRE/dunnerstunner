@@ -22,7 +22,8 @@ function kindOf(req) {
   // 068: the public Dunedin Sales Report (sales-report/, its own small page) is never the portal: its address is left to the browser,
   // so a stranger's link on Tim's own phone opens the report and not the portal's kept shell
   // (078: and the sale texts' own page, sale-texts/, the same)
-  if (req.mode === "navigate") return u.href.startsWith(scopeUrl()) && !["sales-report/", "sale-texts/"].some(f => u.href.startsWith(new URL(f, scopeUrl()).href)) ? "page" : null;
+  // (086: and an area report Tim sent, area/<link>, with its own page area-report/)
+  if (req.mode === "navigate") return u.href.startsWith(scopeUrl()) && !["sales-report/", "sale-texts/", "area-report/", "area/"].some(f => u.href.startsWith(new URL(f, scopeUrl()).href)) ? "page" : null;
   const bare = u.origin + u.pathname;
   if (CODE.includes(bare)) return "code";
   if (u.origin === PK && /^\/onboarding\/assets\/fonts\/[a-z0-9-]+\.woff2$/.test(u.pathname)) return "font";

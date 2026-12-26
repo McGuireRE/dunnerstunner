@@ -9,10 +9,10 @@
 <meta property="og:title" content="What sold in Dunedin: the Dunedin Sales Report">
 <meta property="og:description" content="Every home sold in every Dunedin suburb over the last 12 months, with prices, photos and a chart for your suburb. Free, from Tim McGuire.">
 <meta property="og:url" content="https://portal.dunnerstunner.co.nz/sales-report/">
-<meta property="og:image" content="https://portal.dunnerstunner.co.nz/sales-report/share.jpg">
+<meta property="og:image" content="https://hwpwyjxhdvlqrjwzxzqz.supabase.co/storage/v1/object/public/site-public/share/sales-report.jpg?v=1">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Dunedin Sales Report: every home sold in Dunedin, suburb by suburb, beside an aerial photo of the city and harbour">
+<meta property="og:image:alt" content="Dunedin Sales Report: every home sold in Dunedin, suburb by suburb, beside a photo of Dunedin">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://portal.dunnerstunner.co.nz/sales-report/">
 <link rel="preconnect" href="https://hwpwyjxhdvlqrjwzxzqz.supabase.co" crossorigin>
@@ -536,6 +536,7 @@ html { scroll-padding-top: 56px; }
     box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
     box.innerHTML = '<div class="lbx-top"><span class="lbx-at" aria-live="polite"></span><button type="button" class="lbx-btn lbx-x" aria-label="Close">×</button></div>'
       + '<figure class="lbx-fig"><div class="lbx-stage"><img class="lbx-img" alt=""></div><figcaption class="lbx-cap"></figcaption></figure>'
+      + '<div class="lbx-panel" hidden></div>'
       + '<button type="button" class="lbx-btn lbx-prev" aria-label="Previous photo">‹</button><button type="button" class="lbx-btn lbx-next" aria-label="Next photo">›</button>';
     document.body.appendChild(box);
     box.addEventListener('click', e => {
@@ -543,7 +544,7 @@ html { scroll-padding-top: 56px; }
       if (t.closest('.lbx-x')) return close();
       if (t.closest('.lbx-prev')) return go(-1);
       if (t.closest('.lbx-next')) return go(1);
-      if (!t.closest('.lbx-img, .lbx-cap, .lbx-at')) close();
+      if (!t.closest('.lbx-img, .lbx-cap, .lbx-at, .lbx-panel')) close();
     });
     let x0 = null, y0 = null;
     box.addEventListener('touchstart', e => { if (e.touches.length !== 1) { x0 = null; return; } x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
@@ -553,8 +554,8 @@ html { scroll-padding-top: 56px; }
       if (e.key === 'Escape') { e.preventDefault(); close(); return; }
       if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); return; }
       if (e.key === 'ArrowRight') { e.preventDefault(); go(1); return; }
-      if (e.key === 'Tab') {   // focus stays inside: the buttons that show, in order
-        const f = [...box.querySelectorAll('.lbx-btn')].filter(b => !b.hidden && b.offsetParent !== null);
+      if (e.key === 'Tab') {   // focus stays inside: the buttons that show, and a chart's panel (so the arrow keys can scroll it) and its table, in order
+        const f = [...box.querySelectorAll('.lbx-btn, .lbx-panel, .lbx-panel summary')].filter(b => !b.hidden && b.offsetParent !== null);
         if (!f.length) return; const i = f.indexOf(document.activeElement);
         e.preventDefault(); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
       }
@@ -562,18 +563,25 @@ html { scroll-padding-top: 56px; }
     document.addEventListener('focusin', e => { if (st && !box.contains(e.target)) box.querySelector('.lbx-x').focus(); });
   }
   function show() {
-    const it = st.items[st.i], n = st.items.length, img = box.querySelector('.lbx-img');
-    img.src = it.src; img.alt = it.alt || '';
+    const it = st.items[st.i], n = st.items.length, img = box.querySelector('.lbx-img'), pan = box.querySelector('.lbx-panel'), ch = !!it.html, what = ch ? 'chart' : 'photo';
+    box.classList.toggle('chart', ch); pan.hidden = !ch; box.querySelector('.lbx-fig').hidden = ch;
+    if (ch) {
+      img.removeAttribute('src'); img.alt = ''; pan.className = 'lbx-panel' + (st.panelClass ? ' ' + st.panelClass : ''); pan.tabIndex = 0; pan.innerHTML = '';
+      const h = document.createElement('h2'); h.textContent = it.title || ''; pan.setAttribute('aria-label', it.title || 'Chart'); pan.setAttribute('role', 'region'); pan.appendChild(h);
+      if (it.sub) { const s = document.createElement('p'); s.className = 'lbx-sub'; s.textContent = it.sub; pan.appendChild(s); }
+      const d = document.createElement('div'); d.className = 'lbx-chart'; d.innerHTML = typeof it.html === 'function' ? it.html(window.innerWidth >= 700) : it.html; pan.appendChild(d); pan.scrollTop = 0;
+    } else { pan.innerHTML = ''; img.src = it.src; img.alt = it.alt || ''; }
+    box.querySelector('.lbx-prev').setAttribute('aria-label', 'Previous ' + what); box.querySelector('.lbx-next').setAttribute('aria-label', 'Next ' + what);
     box.querySelector('.lbx-cap').textContent = it.caption || '';
     box.querySelector('.lbx-at').textContent = n > 1 ? (st.i + 1) + ' of ' + n : '';
     box.querySelectorAll('.lbx-prev, .lbx-next').forEach(b => { b.hidden = n < 2; });
     box.dataset.i = String(st.i);
   }
   function open(o) {
-    const items = ((o && o.items) || []).filter(x => x && x.src); if (!items.length) return false;
+    const items = ((o && o.items) || []).filter(x => x && (x.src || x.html)); if (!items.length) return false;
     if (!box) build();
     if (st) close(true);
-    st = { items, i: Math.max(0, Math.min(items.length - 1, +o.start || 0)), opener: o.opener || document.activeElement, onClose: o.onClose, overflow: document.documentElement.style.overflow };
+    st = { items, i: Math.max(0, Math.min(items.length - 1, +o.start || 0)), panelClass: o.panelClass || '', opener: o.opener || document.activeElement, onClose: o.onClose, overflow: document.documentElement.style.overflow };
     box.setAttribute('aria-label', o.label || 'Photos');
     show(); box.hidden = false;
     document.documentElement.style.overflow = 'hidden';   // the page behind stays where it is
@@ -581,10 +589,10 @@ html { scroll-padding-top: 56px; }
     box.querySelector('.lbx-x').focus();
     return true;
   }
-  function go(d) { if (!st) return; const n = st.items.length; st.i = ((st.i + d) % n + n) % n; show(); }
+  function go(d) { if (!st || st.items.length < 2) return; const n = st.items.length; st.i = ((st.i + d) % n + n) % n; show(); }
   function close(quiet) {
     if (!st) return; const s = st; st = null;
-    box.hidden = true; document.documentElement.style.overflow = s.overflow || ''; document.documentElement.classList.remove('lbx-on');
+    box.hidden = true; box.querySelector('.lbx-panel').innerHTML = ''; document.documentElement.style.overflow = s.overflow || ''; document.documentElement.classList.remove('lbx-on');
     if (!quiet && s.opener && s.opener.focus && document.contains(s.opener)) s.opener.focus({ preventScroll: true });
     if (typeof s.onClose === 'function') try { s.onClose(s.i); } catch (_) { }
   }
@@ -616,180 +624,11 @@ html { scroll-padding-top: 56px; }
   }
   const bar = (x, y, w, h, cls, title) => { h = Math.max(0, h); const r = Math.min(4, w / 2, h);
     return '<path class="' + cls + '" d="M' + x + ',' + (y + h) + 'V' + (y + r) + 'Q' + x + ',' + y + ' ' + (x + r) + ',' + y + 'H' + (x + w - r) + 'Q' + (x + w) + ',' + y + ' ' + (x + w) + ',' + (y + r) + 'V' + (y + h) + 'Z"><title>' + esc(title) + '</title></path>'; };
-  const table = (head, rows) => '<details class="mk-table"><summary>See the figures</summary><table class="apv-tbl"><thead><tr>' + head.map(h => '<th scope="col">' + esc(h) + '</th>').join('') + '</tr></thead><tbody>'
+  const table = (head, rows, open) => '<details class="mk-table"' + (open ? ' open' : '') + '><summary>See the figures</summary><table class="apv-tbl"><thead><tr>' + head.map(h => '<th scope="col">' + esc(h) + '</th>').join('') + '</tr></thead><tbody>'
     + rows.map(r => '<tr>' + r.map((c, j) => '<td data-h="' + esc(head[j]) + '">' + esc(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table></details>';
   const W = 340;   // the drawing's own width; it scales to its box
-
-  const STATUS = { sold: 'Sold', listed: 'On the market', context: 'For context only, not comparable' };   // the same words as the cards
-  const STATUS_W = STATUS;
-  function dots(points, ranges, o) {
-    const old = !!(o && o.oldWords);
-    const pts = (points || []).filter(p => p && +p.price > 0), rs = (ranges || []).filter(r => r && +r.low > 0 && +r.high > +r.low);
-    if (!pts.length) return '';
-    const vals = pts.map(p => +p.price).concat(...rs.map(r => [+r.low, +r.high]));
-    let lo = Math.min(...vals), hi = Math.max(...vals); const pad = Math.max((hi - lo) * 0.08, hi * 0.02); lo = Math.max(0, lo - pad); hi += pad;
-    const draw = (Wd, cls) => {
-    const L = 14, R = Wd - 14, x = v => L + (v - lo) / (hi - lo) * (R - L), rad = 10;
-    const levels = [], placed = pts.slice().sort((a, b) => a.price - b.price).map(p => { const cx = x(p.price); let k = 0;
-      while ((levels[k] || []).some(o => Math.abs(o - cx) < rad * 2 + 2)) k++; (levels[k] = levels[k] || []).push(cx); return { p, cx, k }; });
-    const nl = Math.max(1, levels.length), top = rs.length ? 30 : 12, base = top + nl * (rad * 2 + 4), H = base + 30;
-    const labOf = (r, i) => rs.length > 1 ? (r.option || 'Range ' + (i + 1)) : 'My range: ' + dollars(r.low) + ' to ' + dollars(r.high);
-    const labX = (r, i) => { const half = labOf(r, i).length * 3.1, mid = (x(r.low) + x(r.high)) / 2; return Math.max(L + half, Math.min(R - half, mid)); };
-    const bands = rs.map((r, i) => '<g class="mk-range" data-range="' + esc(r.key || i) + '"><rect x="' + x(r.low).toFixed(1) + '" y="' + (top - 4) + '" width="' + Math.max(2, x(r.high) - x(r.low)).toFixed(1) + '" height="' + (base - top + 8) + '" rx="4"><title>' + esc((r.option || 'My range') + ': ' + dollars(r.low) + ' to ' + dollars(r.high)) + '</title></rect>'
-      + '<text class="mk-range-lab" x="' + labX(r, i).toFixed(1) + '" y="' + (top - 10) + '" text-anchor="middle">' + esc(labOf(r, i)) + '</text></g>').join('');
-    const tk = ticks(lo, hi, Wd > 500 ? 8 : 4).filter(v => v >= lo && v <= hi);
-    const axis = '<line class="mk-axis" x1="' + L + '" x2="' + R + '" y1="' + (base + 4) + '" y2="' + (base + 4) + '"/>' + tk.map(v => '<text class="mk-tick" x="' + x(v).toFixed(1) + '" y="' + (base + 20) + '" text-anchor="middle">' + esc(short(v)) + '</text>').join('');
-    const marks = placed.map(({ p, cx, k }) => { const cy = base - rad - 2 - k * (rad * 2 + 4), st = STATUS[p.status] ? p.status : 'sold';
-      return '<g class="mk-dot ' + st + '" data-n="' + esc(p.n) + '" data-price="' + esc(p.price) + '"><circle cx="' + cx.toFixed(1) + '" cy="' + cy + '" r="' + rad + '"/><text x="' + cx.toFixed(1) + '" y="' + (cy + 3.5) + '" text-anchor="middle">' + esc(p.n) + '</text>'
-        + '<title>' + esc(p.n + '. ' + (p.label || '') + ': ' + dollars(p.price) + ', ' + STATUS[st].toLowerCase() + (p.when ? ' (' + p.when + ')' : '')) + '</title></g>'; }).join('');
-    return '<svg class="mk-v ' + cls + '" viewBox="0 0 ' + Wd + ' ' + H + '" width="100%" preserveAspectRatio="xMidYMid meet">' + bands + axis + marks + '</svg>';
-    };
-    const used = ['sold', 'listed', 'context'].filter(s => pts.some(p => (STATUS[p.status] ? p.status : 'sold') === s));
-    const legend = '<p class="mk-legend">' + used.map(s => '<span><i class="mk-key ' + s + '"></i>' + esc(STATUS[s]) + '</span>').join('') + (rs.length ? '<span><i class="mk-key range"></i>' + (old ? (rs.length > 1 ? 'My ranges, shaded' : 'My range, shaded') : rs.length > 1 ? 'The ranges' : 'The range') + '</span>' : '') + '</p>';
-    return '<figure class="mk-fig mk-dots" role="img" aria-label="Each comparable\'s price as a numbered dot' + (rs.length ? (old ? ', with my range shaded' : rs.length > 1 ? ', with the ranges shaded' : ', with the range shaded') : '') + '">'
-      + draw(W, 'n') + draw(760, 'w') + legend
-      + table(['No.', 'Comparable', 'Price', 'Status'], pts.map(p => [String(p.n), p.label || '', dollars(p.price), STATUS[STATUS[p.status] ? p.status : 'sold']])) + '</figure>';
-  }
-
-  const SHAPE = { sold: 'round dots', listed: 'squares', context: 'diamonds' };
   const dayMs = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null; };
-  function scatter(points, ranges, o) {
-    const pts = (points || []).filter(p => p && +p.price > 0 && dayMs(p.date) != null), rs = (ranges || []).filter(r => r && +r.low > 0 && +r.high > +r.low);
-    if (!pts.length) return '';
-    const STATUS = o && o.listed ? Object.assign({}, STATUS_W, { listed: o.listed }) : STATUS_W;
-    const stOf = p => STATUS[p.status] ? p.status : 'sold';
-    const vals = pts.map(p => +p.price).concat(...rs.map(r => [+r.low, +r.high]));
-    let lo = Math.min(...vals), hi = Math.max(...vals); const pad = Math.max((hi - lo) * 0.1, hi * 0.03); lo = Math.max(0, lo - pad); hi += pad;
-    const ds = pts.map(p => dayMs(p.date)); let d0 = Math.min(...ds), d1 = Math.max(...ds);
-    const dpad = Math.max((d1 - d0) * 0.06, 20 * 864e5); d0 -= dpad; d1 += dpad;
-    const draw = (Wd, cls) => {
-      const wide = Wd > 500, L = wide ? 58 : 50, R = Wd - 14, T = 12, H = wide ? 300 : 236, B = H - 30, rad = wide ? 11 : 10;
-      const x = t => L + (t - d0) / (d1 - d0) * (R - L), y = v => B - (v - lo) / (hi - lo) * (B - T);
-      const yt = ticks(lo, hi, wide ? 5 : 4).filter(v => v >= lo && v <= hi);
-      const grid = yt.map(v => '<line class="mk-grid" x1="' + L + '" x2="' + R + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"/><text class="mk-tick" x="' + (L - 6) + '" y="' + (y(v) + 4).toFixed(1) + '" text-anchor="end">' + esc(short(v)) + '</text>').join('');
-      const a = new Date(d0), b = new Date(d1), m0 = a.getUTCFullYear() * 12 + a.getUTCMonth() + 1, m1 = b.getUTCFullYear() * 12 + b.getUTCMonth();
-      const most = wide ? 7 : 4, step = [1, 2, 3, 6, 12, 24].find(k => Math.floor((m1 - m0) / k) + 1 <= most) || 24, xt = [];
-      for (let i = Math.ceil(m0 / step) * step; i <= m1; i += step) xt.push(i);
-      const xlab = xt.map(i => { const t = Date.UTC(Math.floor(i / 12), i % 12, 1); return '<line class="mk-axis" x1="' + x(t).toFixed(1) + '" x2="' + x(t).toFixed(1) + '" y1="' + B + '" y2="' + (B + 4) + '"/><text class="mk-tick" x="' + x(t).toFixed(1) + '" y="' + (B + 18) + '" text-anchor="middle">' + esc(MONTHS[i % 12].slice(0, 3) + ' ' + Math.floor(i / 12)) + '</text>'; }).join('');
-      const axis = '<line class="mk-axis" x1="' + L + '" x2="' + R + '" y1="' + B + '" y2="' + B + '"/>' + xlab;
-      const bands = rs.map((r, i) => { const yt0 = y(+r.high), yb0 = y(+r.low), lab = rs.length > 1 ? (r.option || 'Range ' + (i + 1)) : 'The range';
-        const ly = yb0 - yt0 >= 17 ? yt0 + 13 : yt0 - 4;
-        return '<g class="mk-range" data-range="' + esc(r.key || i) + '" data-low="' + esc(r.low) + '" data-high="' + esc(r.high) + '"><rect x="' + L + '" y="' + yt0.toFixed(1) + '" width="' + (R - L) + '" height="' + Math.max(2, yb0 - yt0).toFixed(1) + '"><title>' + esc(lab + ': ' + dollars(r.low) + ' to ' + dollars(r.high)) + '</title></rect>'
-          + '<text class="mk-range-lab" x="' + (L + 6) + '" y="' + ly.toFixed(1) + '">' + esc(lab) + '</text></g>'; }).join('');
-      const placed = [];
-      const marks = pts.slice().sort((p, q) => dayMs(p.date) - dayMs(q.date) || p.price - q.price).map(p => {
-        const cy = y(+p.price), x0 = x(dayMs(p.date)); let cx = x0;
-        for (let k = 1; k < 12 && placed.some(o => Math.abs(o.cx - cx) < rad * 2 && Math.abs(o.cy - cy) < rad * 2); k++) cx = Math.max(L + rad, Math.min(R - rad, x0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (rad * 2 + 1)));
-        placed.push({ cx, cy }); const st = stOf(p), X = cx.toFixed(1), Y = cy.toFixed(1), s = rad - 1;
-        const shape = st === 'listed' ? '<rect class="mk-shape" x="' + (cx - s).toFixed(1) + '" y="' + (cy - s).toFixed(1) + '" width="' + 2 * s + '" height="' + 2 * s + '" rx="2"/>'
-          : st === 'context' ? '<path class="mk-shape" d="M' + X + ',' + (cy - rad - 2).toFixed(1) + 'L' + (cx + rad + 2).toFixed(1) + ',' + Y + 'L' + X + ',' + (cy + rad + 2).toFixed(1) + 'L' + (cx - rad - 2).toFixed(1) + ',' + Y + 'Z"/>'
-          : '<circle class="mk-shape" cx="' + X + '" cy="' + Y + '" r="' + rad + '"/>';
-        return '<g class="mk-dot ' + st + '" data-n="' + esc(p.n) + '" data-price="' + esc(p.price) + '" data-date="' + esc(String(p.date).slice(0, 10)) + '" data-shape="' + (st === 'listed' ? 'square' : st === 'context' ? 'diamond' : 'circle') + '">' + shape
-          + '<text x="' + X + '" y="' + (cy + 3.5).toFixed(1) + '" text-anchor="middle">' + esc(p.n) + '</text><title>' + esc(p.n + '. ' + (p.label || '') + ': ' + dollars(p.price) + ', ' + STATUS[st].toLowerCase() + (p.when ? ' (' + p.when + ')' : '')) + '</title></g>'; }).join('');
-      return '<svg class="mk-v ' + cls + '" viewBox="0 0 ' + Wd + ' ' + H + '" width="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="' + esc(desc) + '">' + bands + grid + axis + marks + '</svg>';
-    };
-    const used = ['sold', 'listed', 'context'].filter(s => pts.some(p => stOf(p) === s));
-    const desc = 'Price evidence: ' + (pts.length === 1 ? 'one comparable' : pts.length + ' comparables') + ', each placed by its price, up the side, and its date, along the bottom, and numbered as on its card. '
-      + used.map((s, i) => { const w = (s === 'sold' ? 'sold homes' : s === 'listed' ? (o && o.listed ? 'homes ' + o.listed.toLowerCase() : 'homes on the market') : 'homes for context only') + ' are ' + SHAPE[s]; return i ? w : w.charAt(0).toUpperCase() + w.slice(1); }).join(', ') + '.'
-      + (rs.length === 1 ? ' The range, ' + dollars(rs[0].low) + ' to ' + dollars(rs[0].high) + ', is shaded across the chart.' : rs.length ? ' The ranges are shaded across the chart: ' + rs.map((r, i) => (r.option || 'Range ' + (i + 1)) + ', ' + dollars(r.low) + ' to ' + dollars(r.high)).join('; ') + '.' : '');
-    const legend = '<p class="mk-legend">' + used.map(s => '<span><i class="mk-key ' + s + ' mk-shape-key"></i>' + esc(STATUS[s]) + '</span>').join('') + (rs.length ? '<span><i class="mk-key range"></i>' + (rs.length > 1 ? 'The ranges' : 'The range') + '</span>' : '') + '</p>';
-    return '<figure class="mk-fig mk-dots mk-scatter">' + draw(W, 'n') + draw(760, 'w') + legend
-      + table(['No.', 'Comparable', 'Price', 'Date', 'Status'], pts.slice().sort((p, q) => (+p.n || 0) - (+q.n || 0)).map(p => [String(p.n), p.label || '', dollars(p.price), p.when || longDate(p.date), STATUS[stOf(p)]])) + '</figure>';
-  }
 
-  function pickArea(months, prefer) {
-    const areas = {}; (months || []).forEach(m => { if (m && m.area) areas[m.area] = (areas[m.area] || 0) + 1; });
-    const names = Object.keys(areas), low = s => String(s || '').trim().toLowerCase();
-    return names.find(a => prefer && low(a) === low(prefer)) || names.find(a => low(a) === 'dunedin') || names.find(a => low(a) === 'dunedin city')
-      || names.sort((a, b) => areas[b] - areas[a] || (a < b ? -1 : 1))[0] || '';
-  }
-  const mIndex = d => { const x = ym(d); return x ? x.y * 12 + x.m - 1 : null; };
-  const mOf = i => Math.floor(i / 12) + '-' + String(i % 12 + 1).padStart(2, '0') + '-01';
-  function lastYear(months, area) {
-    const rows = (months || []).filter(m => m && m.area === area && ym(m.month)); if (!rows.length) return [];
-    const by = {}; rows.forEach(m => { by[mIndex(m.month)] = m; });
-    const idx = Object.keys(by).map(Number), hi = Math.max(...idx), lo = Math.max(Math.min(...idx), hi - 11), out = [];
-    for (let i = lo; i <= hi; i++) out.push(by[i] || { area, month: mOf(i), missing: true });
-    return out;
-  }
-  const runs = pts => pts.reduce((a, p) => { const r = a[a.length - 1]; if (r && p.i === r[r.length - 1].i + 1) r.push(p); else a.push([p]); return a; }, []);
-  const xs = n => { const L = 56, R = W - 16, step = n > 1 ? (R - L) / (n - 1) : 0; return i => n > 1 ? L + i * step : (L + R) / 2; };
-  const every = n => n > 8 ? 3 : n > 5 ? 2 : 1;
-  function yAxis(lo, hi, y, fmt) { return ticks(lo, hi, 3).filter(v => v >= lo && v <= hi).map(v => '<line class="mk-grid" x1="44" x2="' + (W - 8) + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"/><text class="mk-tick" x="40" y="' + (y(v) + 4).toFixed(1) + '" text-anchor="end">' + esc(fmt(v)) + '</text>').join(''); }
-  function xLabels(ms, X, yb) { const k = every(ms.length); return ms.map((m, i) => (i % k === (ms.length - 1) % k) ? '<text class="mk-tick" x="' + X(i).toFixed(1) + '" y="' + yb + '" text-anchor="middle">' + esc(monthShort(m.month)) + '</text>' : '').join(''); }
-  function medianChart(ms, ranges) {
-    const pts = ms.map((m, i) => ({ i, m })).filter(o => +o.m.median > 0); if (pts.length < 2) return '';
-    const H = 190, T = 14, B = H - 30, X = xs(ms.length);
-    const rg = (ranges || []).filter(r => r && +r.low > 0 && +r.high > +r.low), ref = rg.length === 1 ? rg[0] : null;
-    const vals = pts.flatMap(o => [+o.m.median, +o.m.lower_quartile || +o.m.median, +o.m.upper_quartile || +o.m.median]).concat(ref ? [+ref.low, +ref.high] : []);
-    let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.12 || hi * 0.05; lo = Math.max(0, lo - pad); hi += pad;
-    const y = v => B - (v - lo) / (hi - lo) * (B - T);
-    const spread = pts.filter(o => +o.m.lower_quartile > 0 && +o.m.upper_quartile > 0);
-    const band = runs(spread).filter(r => r.length >= 2).map(r => '<path class="mk-spread" d="M' + r.map(o => X(o.i).toFixed(1) + ',' + y(+o.m.upper_quartile).toFixed(1)).join('L') + 'L' + r.slice().reverse().map(o => X(o.i).toFixed(1) + ',' + y(+o.m.lower_quartile).toFixed(1)).join('L') + 'Z"><title>The middle half of sales each month (the lower to the upper end)</title></path>').join('');
-    const line = runs(pts).filter(r => r.length >= 2).map(r => '<path class="mk-line" d="M' + r.map(o => X(o.i).toFixed(1) + ',' + y(+o.m.median).toFixed(1)).join('L') + '"/>').join('');
-    const marks = pts.map(o => '<circle class="mk-pt" cx="' + X(o.i).toFixed(1) + '" cy="' + y(+o.m.median).toFixed(1) + '" r="4"><title>' + esc(monthName(o.m.month) + ': median ' + dollars(o.m.median) + (spread.includes(o) ? ', middle half ' + dollars(o.m.lower_quartile) + ' to ' + dollars(o.m.upper_quartile) : '')) + '</title></circle>').join('');
-    const last = pts[pts.length - 1];
-    const lab = '<text class="mk-val" x="' + Math.min(W - 12, X(last.i)).toFixed(1) + '" y="' + (y(+last.m.median) - 10).toFixed(1) + '" text-anchor="end">' + esc(short(last.m.median)) + '</text>';
-    const refs = ref ? [+ref.low, +ref.high].map(v => '<line class="mk-ref" x1="44" x2="' + (W - 8) + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"><title>' + esc('My range: ' + dollars(ref.low) + ' to ' + dollars(ref.high)) + '</title></line>').join('')
-      + '<text class="mk-ref-lab" x="' + (W - 8) + '" y="' + (y(+ref.high) - 5).toFixed(1) + '" text-anchor="end">My range</text>' : '';
-    const legend = '<p class="mk-legend"><span><i class="mk-key line"></i>Median</span><span><i class="mk-key spread"></i>Middle half of sales</span>' + (ref ? '<span><i class="mk-key ref"></i>My range</span>' : '') + '</p>';
-    return '<figure class="mk-fig" data-chart="median"><figcaption><strong>Median sale price, and the spread around it</strong><span>The line is the median each month; the shading is the middle half of sales (the spread).</span></figcaption>'
-      + '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Median sale price by month, with the spread shaded">' + yAxis(lo, hi, y, short) + band + refs + line + marks + lab + xLabels(ms, X, H - 10) + '</svg>' + legend
-      + table(['Month', 'Median', 'Lower end', 'Upper end'], ms.map(m => m.missing ? [monthName(m.month), 'No figures', '', ''] : [monthName(m.month), m.median ? dollars(m.median) : '', m.lower_quartile ? dollars(m.lower_quartile) : '', m.upper_quartile ? dollars(m.upper_quartile) : ''])) + '</figure>';
-  }
-  function barChart(ms, key, o) {
-    const pts = ms.map((m, i) => ({ i, m, v: m[key] })).filter(p => !p.m.missing && p.v != null && isFinite(+p.v)); if (pts.length < 2) return '';
-    const H = 170, T = 16, B = H - 30, X = xs(ms.length), hi = Math.max(1, ...pts.map(p => +p.v)) * 1.12, y = v => B - v / hi * (B - T);
-    const bw = Math.max(6, Math.min(22, (W - 60) / ms.length - 4));
-    const bars = pts.map((p, j) => bar(+(X(p.i) - bw / 2).toFixed(1), +y(+p.v).toFixed(1), bw, +(B - y(+p.v)).toFixed(1), 'mk-bar' + (j === pts.length - 1 ? ' last' : ''), monthName(p.m.month) + ': ' + o.fmt(p.v))).join('');
-    const last = pts[pts.length - 1];
-    const lab = '<text class="mk-val" x="' + X(last.i).toFixed(1) + '" y="' + (y(+last.v) - 5).toFixed(1) + '" text-anchor="middle">' + esc(o.fmt(last.v)) + '</text>';
-    return '<figure class="mk-fig" data-chart="' + esc(key) + '"><figcaption><strong>' + esc(o.title) + '</strong><span>' + esc(o.sub) + '</span></figcaption>'
-      + '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="' + esc(o.title) + ' by month">' + yAxis(0, hi, y, v => String(Math.round(v))) + '<line class="mk-axis" x1="44" x2="' + (W - 8) + '" y1="' + B + '" y2="' + B + '"/>' + bars + lab + xLabels(ms, X, H - 10) + '</svg>'
-      + table(['Month', o.title], ms.map(m => [monthName(m.month), m.missing ? 'No figures' : m[key] != null ? o.fmt(m[key]) : ''])) + '</figure>';
-  }
-  function bandsChart(m, ranges) {
-    const bs = ((m && m.bands) || []).filter(b => b && isFinite(+b.count)); if (!bs.length) return '';
-    const rs = (ranges || []).filter(r => r && +r.low > 0 && +r.high > +r.low), peak = Math.max(1, ...bs.map(b => +b.count));
-    const lo = b => +b.from > 0, hi = b => b.to != null && +b.to > 0;
-    const label = b => lo(b) && hi(b) ? short(b.from) + ' to ' + short(b.to) : hi(b) ? 'Under ' + short(b.to) : lo(b) ? short(b.from) + ' and over' : 'All prices';
-    const touches = b => rs.some(r => (!hi(b) || +r.low < +b.to) && (!lo(b) || +r.high > +b.from));
-    return '<figure class="mk-fig" data-chart="bands"><figcaption><strong>Where sales landed</strong><span>Homes sold in each price band, ' + esc(monthName(m.month)) + '.' + (rs.length ? ' My range is marked.' : '') + '</span></figcaption>'
-      + '<div class="mk-bands">' + bs.map(b => { const on = touches(b); return '<div class="mk-band' + (on ? ' on' : '') + '" title="' + esc(label(b) + ': ' + b.count + ' sold') + '"><span class="mk-band-lab">' + esc(label(b)) + '</span><span class="mk-band-bar"><i style="width:' + Math.max(2, Math.round(+b.count / peak * 100)) + '%"></i></span><span class="mk-band-n">' + esc(b.count) + (on ? ' <em>My range</em>' : '') + '</span></div>'; }).join('') + '</div>'
-      + table(rs.length ? ['Price band', 'Homes sold', 'My range'] : ['Price band', 'Homes sold'], bs.map(b => rs.length ? [label(b), String(b.count), touches(b) ? 'Yes' : ''] : [label(b), String(b.count)])) + '</figure>';
-  }
-  const SOURCES = { reinz: 'REINZ', other: 'other published figures' };
-  function libNote(ms, withBands, area) {
-    const fromLib = ms.some(m => m && m.spread_from === 'library'), bandsLib = !!(withBands && withBands.bands_from === 'library');
-    const rec = 'the ' + area + ' home sales McGuire Real Estate keeps on file.';
-    const more = ' That list usually holds more sales than the monthly totals above, so the price bands can add up to more homes than the "Homes sold" figure.';
-    if (fromLib && bandsLib) return esc(' The middle half of sales and the price bands are worked out from ' + rec + more);
-    if (fromLib) return esc(' The middle half of sales is worked out from ' + rec);
-    if (bandsLib) return esc(' The price bands are worked out from ' + rec + more);
-    return '';
-  }
-  function report(months, ranges, o) {
-    o = o || {}; const area = pickArea(months, o.area), ms = lastYear(months, area); if (!ms.length) return '';
-    const latest = ms[ms.length - 1], withBands = ms.slice().reverse().find(m => (m.bands || []).length);
-    const got = ms.map(m => m.gathered_at).filter(Boolean).sort().pop();
-    const srcs = Array.from(new Set(ms.filter(m => !m.missing).map(m => SOURCES[m.source] || SOURCES.other)));
-    const lede = latest.median ? 'In ' + monthName(latest.month) + ' the median sale price in ' + area + ' was ' + dollars(latest.median)
-      + (latest.sales != null ? ', from ' + latest.sales + ' sales' : '') + (latest.days_to_sell != null ? ', and homes took ' + latest.days_to_sell + ' days to sell at the median' : '') + '.' : '';
-    const charts = medianChart(ms, ranges)
-      + barChart(ms, 'days_to_sell', { title: 'Days to sell', sub: 'The median number of days from listing to sale.', fmt: v => Math.round(v) + ' days' })
-      + barChart(ms, 'sales', { title: 'Homes sold each month', sub: 'How many homes sold in ' + area + '.', fmt: v => Math.round(v) + ' sold' })
-      + (withBands ? bandsChart(withBands, ranges) : '');
-    if (!lede && !charts) return '';   // no figure to show: no report at all, not an empty one (Tim, 28 November 2026)
-    const lastWith = k => ms.slice().reverse().find(m => !m.missing && m[k] != null && isFinite(+m[k]) && +m[k] > 0);
-    const tl = [['median', 'Median sale price', m => dollars(m.median)], ['days_to_sell', 'Median days to sell', m => String(Math.round(m.days_to_sell))], ['sales', 'Homes sold', m => Math.round(m.sales).toLocaleString('en-NZ')]]
-      .map(([k, label, fmt]) => { const m = lastWith(k); return m ? [label, fmt(m), monthName(m.month)] : null; }).filter(Boolean);
-    const q = ms.slice().reverse().find(m => !m.missing && +m.lower_quartile > 0 && +m.upper_quartile > +m.lower_quartile);
-    if (q) tl.push(['Middle half of sales', short(q.lower_quartile) + ' to ' + short(q.upper_quartile), monthName(q.month)]);
-    const tiles = tl.length ? '<div class="mk-tiles">' + tl.map(([k, v, s]) => '<div class="mk-tile"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div><div class="s">' + esc(s) + '</div></div>').join('') + '</div>' : '';
-    return '<div class="mk-report" data-area="' + esc(area) + '">' + (lede ? '<p class="mk-lede">' + esc(lede) + '</p>' : '') + tiles
-      + '<div class="mk-grid">' + charts + '</div>'
-      + '<p class="apv-note mk-src">Source: ' + esc(srcs.join(' and ')) + ', figures to ' + esc(monthName(latest.month)) + (got ? ', gathered ' + esc(longDate(got)) : '') + '.' + libNote(ms, withBands, area) + '</p></div>';
-  }
   function yearSales(rows, o) {
     o = o || {};
     const pts = (rows || []).filter(p => p && +p.price > 0 && dayMs(p.date) != null);
@@ -824,7 +663,7 @@ html { scroll-padding-top: 56px; }
     const legend = '<p class="mk-legend"><span><i class="mk-key on"></i>' + esc(o.onWords || 'Picked out') + '</span><span><i class="mk-key dot"></i>' + esc(o.restWords || 'Every other sale') + '</span><span>Tap a dot for the sale</span></p>';
     return '<figure class="mk-fig mk-dots mk-year">' + draw(W, 'n') + draw(760, 'w') + legend + '</figure>';
   }
-  window.MKT = { dots, scatter, SHAPE, report, pickArea, lastYear, ticks, short, monthName, longDate, STATUS, SOURCES, yearSales };
+  window.MKT = { ticks, short, monthName, longDate, yearSales };
 })();
 
 </script>

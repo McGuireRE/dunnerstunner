@@ -275,8 +275,8 @@ dropped (nothing calls it: page, functions, mock).
   label or the icons does.
 - Opening from closed with no signal (`portalOffline`): only when the phone holds a stored sign-in (the Supabase client's own storage
   key) whose email is the one this phone last confirmed as the agent with the database (`mrePortalAgent`, set at each sign-in with
-  signal, removed at sign-out). Then Home shows "No signal. Quick capture and the First visit work; the rest opens when the signal
-  returns." at the top of every page, "+ New lead", the kept captures, and Needs you from the phone only ("The rest of this list needs
+  signal, removed at sign-out). Then Home shows "No signal. Quick capture, Out and about, letter batches and the First visit work;
+  the rest opens when the signal returns." at the top of every page, "+ New lead", the kept captures, and Needs you from the phone only ("The rest of this list needs
   signal."). Quick capture keeps; the First visit works from its own phone copy (its reads of the database are skipped while opened
   offline); Leads shows the kept captures and "Your leads need signal"; every other page is "This needs signal. It opens by itself when
   the signal returns." Nothing is read from the database while offline (every database call a page makes answers at once as "no signal",

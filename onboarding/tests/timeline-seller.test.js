@@ -110,7 +110,7 @@ let B = null;
 
   // ── 3. Settings: his templates ──
   await p.goto(PB + 'settings/timeline'); await wait(1500);
-  expect((await p.$$('#tlTpls .tl-tpl[data-kind="segment"]')).length === 5 && (await p.$$('#tlTpls .tl-tpl[data-kind="whole"]')).length === 3, 'Settings lists five segments and three whole homes');
+  expect((await p.$$('#tlTpls .tl-tpl[data-kind="segment"]')).length === 16 && (await p.$$('#tlTpls .tl-tpl[data-kind="whole"]')).length === 3, 'Settings lists sixteen segments (five, and the eleven for Your campaign) and three whole homes');
   await p.click('[data-tpl="nurture"] > summary'); await wait(200);
   await p.fill('[data-tpl="nurture"] [data-tn]', 'RB Nurture, my way');
   const n0 = (await p.$$('[data-tpl="nurture"] [data-trow]')).length;
