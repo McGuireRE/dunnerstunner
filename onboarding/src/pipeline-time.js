@@ -1,4 +1,4 @@
-// Pipeline views, part B (102; onboarding/PIPELINE-PLAN.md): a home's touch points and what it is tied in with, on its own timeline page, and
+// Pipeline views, part B (108; onboarding/PIPELINE-PLAN.md): a home's touch points and what it is tied in with, on its own timeline page, and
 // every home's timeline at once on Leads. All paths lead to the one home: a row here opens that home's timeline page, and nothing here keeps or
 // changes a date. The stages are drawn with the shared timeline engine (timeline-core.js, TLC). app.js hands in what it already has (H).
 //
@@ -10,7 +10,7 @@
     const link = (pid, text, cls) => okId(pid) ? plink(`properties/${pid}/timeline/chart`, text || 'Its timeline', cls || 'btn ghost lt-file') : '';
     const wide = () => document.body.classList.contains('pnav-on') && matchMedia('(min-width: 900px)').matches;
 
-    // ── what was read. null: a database without 102. Everything here is then left out and the pages are as they were. false: it didn't load ──
+    // ── what was read. null: a database without 108. Everything here is then left out and the pages are as they were. false: it didn't load ──
     const none = e => e && (e.code === 'PGRST202' || /could not find the function/i.test(e.message || '')) ? null : false;
     async function load() { try { const { data, error } = await sb.rpc('agent_home_timelines'); if (error || !data || !Array.isArray(data.homes)) return none(error); data.by = new Map(data.homes.map(h => [h.property_id, h])); return data; } catch (e) { return none(e); } }
     async function ask(pid) { try { const { data, error } = await sb.rpc('agent_home_ties', { p_property: pid }); return error || !data || !Array.isArray(data.ties) ? none(error) : data; } catch (e) { return none(e); } }
@@ -79,7 +79,7 @@
           return { id: p.id, name: nameOf({ address: p.address, place: word.get(p.id) }), near: st && su ? 0 : su ? 1 : 2, say: st && su ? 'Same street' : su ? 'Same suburb' : '' }; }).sort((a, b) => a.near - b.near || a.name.localeCompare(b.name, 'en-NZ', { numeric: true }));
       } catch (_) { if (box.isConnected) box.innerHTML = '<p>The homes didn\'t load. Check you have signal, then try again.</p>'; return; }
       if (!box.isConnected) return; let pick = '';
-      box.innerHTML = `<p class="small">For what no record says. Homes the same people own or want are tied in by themselves.</p><label class="f" for="htQ">Which home?</label><input type="text" inputmode="search" id="htQ" autocomplete="off" placeholder="Street or number"><div id="htL" class="ht-opts" role="radiogroup" aria-label="Which home?"></div>
+      box.innerHTML = `<p class="small">For what no record says. Homes the same people own or want are tied in by themselves.</p><label class="f" for="htQ">Which home?</label><input type="text" inputmode="search" data-nodirty id="htQ" autocomplete="off" placeholder="Street or number"><div id="htL" class="ht-opts" role="radiogroup" aria-label="Which home?"></div>
         <label class="f" for="htW">How are they tied?</label><input type="text" id="htW" maxlength="300" placeholder="A neighbour who may sell after them"><div class="toolbar"><button type="button" class="btn primary" id="htGo">Tie them in</button></div>`;
       const q = $('#htQ', d), list = () => { const f = l.filter(x => x.id !== pick && TL.findIn(q.value, x.name.toLowerCase())), on = l.find(x => x.id === pick), m = (on ? [on] : []).concat(f.slice(0, 7));
         $('#htL', d).innerHTML = m.map(x => `<label class="ht-opt"><input type="radio" name="htO" value="${esc(x.id)}"${x.id === pick ? ' checked' : ''}><span translate="no">${esc(x.name)}</span><span class="small">${x.say}</span></label>`).join('') + (f.length > 7 ? `<p class="small">${f.length - 7} more. Type part of the address to find one.</p>` : m.length ? '' : '<p class="small">No other home on record matches.</p>'); };

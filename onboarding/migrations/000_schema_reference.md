@@ -2243,6 +2243,40 @@ Tests: tests/contact-chips-rollback.js/.sql (local), contact-chips-practice.sql 
 (both on the copy leads-cards-build.sh makes, with 099 on), contact-chips.test.js, contact-chips-signal.test.js,
 contact-chips-edit.test.js, contact-chips-lists.test.js (part 2), contact-chips-review.test.js, contact-chips-review2.test.js, contact-chips-review3.test.js (set-up shared in contact-chips-kit.js).
 
+## 108_pipeline_timelines.sql (Every home's timeline at once, touch points and homes tied together, part B, 25 December 2026; written and tested on the local stand-in only, NOT applied)
+From onboarding/PIPELINE-PLAN.md, part B. Goes on after 107_pipeline_map (so after 099, 101 Contact chips and 103 Outreach too), and stops by itself without it. Additive. Gives up after 5 seconds, with nothing changed, when a table it needs is busy (`lock_timeout`). No date is kept here: stages, target and steps are read from
+073's tables, and changed only through its own functions.
+- `property_ties`: Tim's own "these two are tied", for what no record says. `property_id`, `other_id`, `words` (his, 1 to 300), `made_at`, `made_by`,
+  `ended_at`, `ended_by`. One row a pair whichever way round (a unique index on the two in order); ended, never deleted; tied again uses the
+  same row with the new words. Tim reads it; only `agent_home_tie` and the trigger below write. A home deleted takes its ties.
+- `agent_home_timelines()`: one call for all. `homes`: each open home (`property_homes_open`, by `agent_pipeline`'s own rule,
+  its colour too: a file by its agreement, a lead by the stage chosen for LockedOn's word) with its open round's
+  stage, target, dated stages and touch points from today on (open tasks of the home, its leads and its people; steps not done); `ties`:
+  pairs of those homes; `lengths`: the templates', for the ghosts; `today`: New Zealand's.
+- `agent_home_ties(property)`: one home's `ties`, each with `why` (`hand` his words, `wants` an owner of one is interested in the other, `owns` one
+  person owns both, `told` the owner of one told him of the lead at the other, `people` two owners linked in `crm_relationships`), its
+  `ended` ones, its open `tasks`, and what was `made`: calls, meetings, door knocks and open homes since the file was last reopened, the newest 60.
+  `same`: any other open home at the same address (107's `map_key`), with its timeline's dated steps; the page asks for that one's tasks and calls itself.
+- Whose: an owner is on the file (`property_people`) or a current owner or vendor link. Once the file is at `settled` they tie it to nothing (that rule is
+  in `property_tie_rows` only), and its own touch points stay. A person's own tasks,
+  calls and visits count at a home for its owners and for the `owner` and `co_owner` on its open seller lead, and only when they name no home or lead.
+- `agent_home_tie({do: add|remove|undo, ...})`: add locks both homes and gives up at once ("being changed just now. Try again") if either is
+  held, so it cannot deadlock with a lead being joined to another record.
+- `property_ties_follow` (trigger on `leads`, after `property_id` changes): a lead joined to the record already at its address takes its ties along.
+  It never stops the save: a fault goes to `shared_record_log`.
+- `property_ties_move(old, new)`: every tie of one home onto another, ended ones too: one row a pair (the row on the new one stands, or opens again with the
+  words that came if it was off), and a tie between the two ends. The trigger uses it, and so does a join on the doubles page.
+- 097's doubles know of it, by lines marked `-- 108` in three functions: `double_known` (both columns move, so a join locks them, sees one changed, and
+  keeps which it moved in the shelf row's `joined.moved`), `double_plan` (how many move, the words that come off where both are tied to one home) and
+  `agent_home_double_join`. The migration stops if any of the three is not the one before it (`double_plan` 103's, the other two 107's), so a later migration that replaces any of them must start from 108's text.
+- Internal, called by no one: `property_ties_move`, `property_owners_now`, `property_touch_people`, `property_homes_open`, `property_place_key`, `property_tie_rows`.
+- `property_ties` points at homes only, so joining two people or two goals moves none of it; what the records say of the one kept (`owns`, `people` and the rest) is read afresh.
+- A tie counts as something added to a home, whichever home it was written on and also once it is taken off, so an import that made the home (`agent_lockedon_undo`) then refuses to come out.
+- What earlier jobs save shows only by the rules above. Contact chips (101): someone met by a door knock, at an open home or by a phone call is one of `made`, at the home noted with them, or with none at the homes they own; an event, a portal
+  enquiry, someone told of or spotted, and any other way are not. Outreach (103): a letter or flyer is not a touch point; a reply made a lead is a lead with a step, so that step is.
+Tests: tests/pipeline-time-rollback.js/.sql (the live practice run reads tests/pipeline-time-practice.sql, built from it), tests/pipeline-time-race.js;
+tests/pipeline-time.test.js, pipeline-time-home.test.js, pipeline-time-campaign.test.js (beside Your campaign), pipeline-time-finds.test.js, pipeline-time-review.test.js and pipeline-time-core.test.js in the browser.
+
 ## 107_pipeline_map.sql (the pipeline on a map, suburbs, What's nearby and LockedOn, part A2, 25 December 2026; written and tested on the local stand-in only, NOT applied)
 Tim's go-ahead to build 25 December 2026, 9:56am. Goes on after 099, 101 (Contact chips) and 103 (Outreach); 101 and 103 left `person_join_take`, and 103 left `double_known`, `double_take` and `agent_goal_double_join`, with lines of their own, all kept. Replaces eight functions, each its own
 text with only the lines marked `-- 107` added: `person_join_carry`, `person_join_take` (099), `person_carry_no` (083), `double_known`,
@@ -2404,37 +2438,6 @@ only pointing at it, would make taking off, moving and joining one change each. 
   still used somewhere else it stays, with its rows, and only the no and the mark go across. An import whose person or home has been joined can't be undone when the import made it. While an import runs, "Same person" says "Busy, try again".
 Tests: tests/pipeline-map-rollback.js/.sql (the live practice run reads its four pieces, one after the other: tests/pipeline-map-practice.sql, -2, -3 and -4, built from it), tests/pipeline-map-race.js,
 tests/pipeline-map-random.js (random sequences from fixed seeds, joins, people met, names added later, archives and letter batches included: no mark lost, nobody wrongly marked, nobody left open whose name and email or phone are a marked one's, a marked person all closed), tests/pipeline-map-speed.js.
-
-## 102_pipeline_timelines.sql (Every home's timeline at once, touch points and homes tied together, part B, 25 December 2026; written and tested on the local stand-in only, NOT applied)
-From onboarding/PIPELINE-PLAN.md, part B. Goes on last, after 099_leads_cards and 101 (so after 082 photos, 097 and 098 too). Additive; 102 is a holding number. No date is kept here: stages, target and steps are read from
-073's tables, and changed only through its own functions.
-- `property_ties`: Tim's own "these two are tied", for what no record says. `property_id`, `other_id`, `words` (his, 1 to 300), `made_at`, `made_by`,
-  `ended_at`, `ended_by`. One row a pair whichever way round (a unique index on the two in order); ended, never deleted; tied again uses the
-  same row with the new words. Tim reads it; only `agent_home_tie` and the trigger below write. A home deleted takes its ties.
-- `agent_home_timelines()`: one call for all. `homes`: each open home (`property_homes_open`, by `agent_pipeline`'s own rule,
-  its colour too: a file by its agreement, a lead by the stage chosen for LockedOn's word) with its open round's
-  stage, target, dated stages and touch points from today on (open tasks of the home, its leads and its people; steps not done); `ties`:
-  pairs of those homes; `lengths`: the templates', for the ghosts; `today`: New Zealand's.
-- `agent_home_ties(property)`: one home's `ties`, each with `why` (`hand` his words, `wants` an owner of one is interested in the other, `owns` one
-  person owns both, `told` the owner of one told him of the lead at the other, `people` two owners linked in `crm_relationships`), its
-  `ended` ones, its open `tasks`, and what was `made`: calls, meetings, door knocks and open homes since the file was last reopened, the newest 60.
-  `same`: any other open home at the same address (101's `map_key`), with its timeline's dated steps; the page asks for that one's tasks and calls itself.
-- Whose: an owner is on the file (`property_people`) or a current owner or vendor link. Once the file is at `settled` they tie it to nothing (that rule is
-  in `property_tie_rows` only), and its own touch points stay. A person's own tasks,
-  calls and visits count at a home for its owners and for the `owner` and `co_owner` on its open seller lead, and only when they name no home or lead.
-- `agent_home_tie({do: add|remove|undo, ...})`: add locks both homes and gives up at once ("being changed just now. Try again") if either is
-  held, so it cannot deadlock with a lead being joined to another record.
-- `property_ties_follow` (trigger on `leads`, after `property_id` changes): a lead joined to the record already at its address takes its ties along.
-  It never stops the save: a fault goes to `shared_record_log`.
-- `property_ties_move(old, new)`: every tie of one home onto another, ended ones too: one row a pair (the row on the new one stands, or opens again with the
-  words that came if it was off), and a tie between the two ends. The trigger uses it, and so does a join on the doubles page.
-- 097's doubles know of it, by lines marked `-- 102` in three functions: `double_known` (both columns move, so a join locks them, sees one changed, and
-  keeps which it moved in the shelf row's `joined.moved`), `double_plan` (how many move, the words that come off where both are tied to one home) and
-  `agent_home_double_join`. The migration stops if any of the three is not the one before it (`double_plan` 098's, the other two 101's).
-- Internal, called by no one: `property_ties_move`, `property_owners_now`, `property_touch_people`, `property_homes_open`, `property_place_key`, `property_tie_rows`.
-- A tie counts as something added to a home, so an import that made the home (`agent_lockedon_undo`) then refuses to come out.
-Tests: tests/pipeline-time-rollback.js/.sql (the live practice run reads tests/pipeline-time-practice.sql, built from it), tests/pipeline-time-race.js;
-tests/pipeline-time.test.js, pipeline-time-home.test.js, pipeline-time-campaign.test.js (beside Your campaign), pipeline-time-finds.test.js, pipeline-time-review.test.js and pipeline-time-core.test.js in the browser.
 
 ## 090_sale_wording.sql (Honest wording for sale texts; applied 25 December 2026 as 20261224235918, from commit 6a06e0f)
 From onboarding/SALE-WORDING-PLAN.md. A sale is known once it is published, not the moment it sells, so no text or page says otherwise. Two

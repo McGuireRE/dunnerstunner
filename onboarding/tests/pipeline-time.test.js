@@ -1,7 +1,7 @@
-// 102, part B: every home's timeline at once, on Leads, with invented homes. One row a home at its furthest stage, a line for today, a touch point
+// 108, part B: every home's timeline at once, on Leads, with invented homes. One row a home at its furthest stage, a line for today, a touch point
 // a diamond, tied homes joined down the side; Weeks, Months and Year; the chart moves sideways in its own box, the names stay put and the page never
 // moves; the same search, kinds, chips and filters; Likely go-live in Arrange by on every view; on a laptop the home picked beside the list. Not
-// there while Buyer-safe is on; a database without 102 has Leads as 101 left it. SHOTS=folder keeps the pictures.
+// there while Buyer-safe is on; a database without 108 has Leads as 107 left it. SHOTS=folder keeps the pictures.
 const { chromium } = require('playwright'), path = require('path'); const H = require('./pipeline-time-help.js');
 const errs = [], out = {};
 (async () => {
@@ -49,7 +49,7 @@ const errs = [], out = {};
     await T.ctx.close(); }
   // what he chose is kept: the view and how much time fits
   { const T = await H.open(b, { width: 390, scheme: 'light', errs }); await T.go('leads', 1300); await T.view('timeline'); await T.p.click('[data-htzoom="year"]'); await T.go('people', 700); await T.p.reload(); await T.wait(1500); await T.go('leads', 1300); ok(await T.has('#htAll') && await T.p.$eval('[data-htzoom="year"]', e => e.getAttribute('aria-pressed')) === 'true', 'the timeline and the year are kept'); await T.ctx.close(); }
-  // a database without 102
-  { const T = await H.open(b, { width: 390, scheme: 'light', errs }); await T.p.evaluate(() => localStorage.setItem('mockNo102', '1')); await T.go('leads', 1300); ok((await T.all('[data-tf="view"]')).join() === 'Tiles,List,Map,Suburbs' && !(await T.has('[data-tf="by"][data-v="golive"]')), 'without 102 Leads is as 082 left it: ' + await T.all('[data-tf="view"]')); await T.view('list'); ok(!/live/i.test(await T.txt('#ldOut')), 'and says nothing of go-live'); await T.ctx.close(); }
+  // a database without 108
+  { const T = await H.open(b, { width: 390, scheme: 'light', errs }); await T.p.evaluate(() => localStorage.setItem('mockNo108', '1')); await T.go('leads', 1300); ok((await T.all('[data-tf="view"]')).join() === 'Tiles,List,Map,Suburbs' && !(await T.has('[data-tf="by"][data-v="golive"]')), 'without 108 Leads is as 082 left it: ' + await T.all('[data-tf="view"]')); await T.view('list'); ok(!/live/i.test(await T.txt('#ldOut')), 'and says nothing of go-live'); await T.ctx.close(); }
   await b.close(); console.log(JSON.stringify({ out, errs }, null, 1)); if (errs.length) process.exit(1);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -12373,7 +12373,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return !abs || abs.stop();
   }
   // the menu, the up link and every portal link: a new history entry, then the page
-  // 102: where he is on Leads' Timeline is kept with that page's own entry in the history, so Back returns him to it (viewLeads), however he left:
+  // 108: where he is on Leads' Timeline is kept with that page's own entry in the history, so Back returns him to it (viewLeads), however he left:
   // shortly after scrolling stops, when it is drawn again, and as he goes. A menu tap or a link to Leads is a new visit, at the top. While the
   // timelines are loading, or didn't load, the place already kept stays. SCROLLED: when anything last moved
   let NAV_AT = null, SCROLLED = 0;
@@ -12528,7 +12528,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (!(await leaveOk())) { try { history.pushState({ portal: CUR }, '', PORTAL_BASE + CUR); } catch (_) { } return; }   // stay put
       NAV_AT = path === 'leads' && e.state && e.state.at || null; portalOpen(path);
     });
-    document.addEventListener('scroll', () => { SCROLLED = Date.now(); if (CUR === 'leads') placeLater(); }, { capture: true, passive: true });   // 102: the page, or the timelines' own box
+    document.addEventListener('scroll', () => { SCROLLED = Date.now(); if (CUR === 'leads') placeLater(); }, { capture: true, passive: true });   // 108: the page, or the timelines' own box
     let q = false; const later = () => { if (q) return; q = true; Promise.resolve().then(() => { q = false; portalChrome(); }); };
     new MutationObserver(later).observe(main(), { childList: true, subtree: true });
     new MutationObserver(later).observe($('#actions'), { attributes: true, attributeFilter: ['hidden'] });
@@ -13101,7 +13101,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return pick(own, l.card_doc_id) || pick(mine, l.person_card_doc_id) || leadCardPic(own) || leadCardPic(mine) || null;
   }
   const picHTML = (d, own) => `<img class="lt-img" data-ldpic="${esc(own || '')}" data-lth="${esc(d.thumb_path)}" data-bk="${esc(d.bucket || RBUCKET)}" data-doc="${esc(d.id)}" loading="lazy" decoding="async" alt="">`;
-  // 102: when a home may go live, in words. Leads doesn't wait for the timelines, so they can still be on their way, or not have loaded
+  // 108: when a home may go live, in words. Leads doesn't wait for the timelines, so they can still be on their way, or not have loaded
   const leadLiveSay = l => l.golive ? esc(l.golive.say) : !l.pk ? '' : LEADS.tl === false ? 'Go-live didn\'t load' : 'Go-live loading...';
   // the tile's last line says what the tiles are arranged by
   function leadByHTML(c, by) {
@@ -13147,7 +13147,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   async function viewLeads(q0) {
     q0 = typeof q0 === 'string' ? q0 : '';   // the search words, when the page is read again under him
-    let at = NAV_AT; NAV_AT = null;   // 102: where he was on the timelines, when he came Back to them. Kept until a chart is drawn, so not lost when they don't load the first time
+    let at = NAV_AT; NAV_AT = null;   // 108: where he was on the timelines, when he came Back to them. Kept until a chart is drawn, so not lost when they don't load the first time
     const placed = () => { if (!at || $('#htWait')) return false; const ok = PT.back(at); at = null; return ok; };
     header('Leads', '', 0); actions(false);
     const head = `<span class="agent-flag af-plain">Only you see this</span>
@@ -13160,14 +13160,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // waiting to open, and, on the Sales report chip, where people look from
     const rsGet = async (fn) => { try { const { data, error } = await sb.rpc(fn); return !error && Array.isArray(data) ? data : []; } catch (_) { return []; } };
     const st = TL.readBack(TL.leadNone, tileStore('mreLeadsView')); if (st.view === 'map' || st.view === 'suburbs') hushAll();
-    // 102: the timelines are asked for now, but waited for only when what he looks at needs them: Timeline, or Tiles or List arranged by Likely
+    // 108: the timelines are asked for now, but waited for only when what he looks at needs them: Timeline, or Tiles or List arranged by Likely
     // go-live. TX: undefined while they are on their way, null on a database without them, false when they didn't load
     let TX; const wantsTime = () => st.view === 'timeline' || st.by === 'golive' && (st.view === 'tiles' || st.view === 'list'), timeP = PT.load();
     const [all0, rsFollow, rsWait, PX, early] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting'), PUI.load(), wantsTime() ? timeP : undefined]); TX = early;
     if (!$('#main .loading')) return;
     // 107: the property files at Appraisal or Coming to market sit with the leads. Without 107, Leads is only the leads
     const all = PX ? PUI.join(all0, PX) : all0; if (!PX) { st.off = []; if (st.view === 'map' || st.view === 'suburbs') st.view = 'tiles'; }
-    // 102: the Timeline view, and Likely go-live to arrange by. Offered from the start, so nothing moves when the timelines arrive. On a database
+    // 108: the Timeline view, and Likely go-live to arrange by. Offered from the start, so nothing moves when the timelines arrive. On a database
     // without them, neither is
     let timed = !!PX; const timeIs = x => { TX = x; timed = !!PX && x !== null; if (x && timed) PT.goLives(all, x); if (!timed) { if (st.view === 'timeline') st.view = 'tiles'; if (st.by === 'golive') st.by = 'due'; } }; timeIs(TX);
     LEADS_BY = new Map(all.map(l => [l.id, l]));   // 063: each goal's people and picked card picture, for its picture
@@ -13231,7 +13231,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const open = pics ? shown : shown.map(c => Object.assign({}, c, { goals: c.goals.filter(TL.isOpen) })).filter(c => c.goals.length), done = pics ? [] : shown.flatMap(c => c.goals.filter(g => !TL.isOpen(g)));
       const fill = () => { if (open.length) (pics ? tiles : rows).put($('#ldRows'), open); if (pics) tileThumbs(); else leadPicsPaint(typed && L.docs); };
       if (typed && open.length && $('#ldRows') && !done.length && !$('#ldClosed')) return fill();
-      if (timed && TX === false && st.by === 'golive' && open.length) out.push('<div class="card note tight" id="ldLiveGone"><p class="small" style="margin:0" role="status">The go-live dates didn\'t load. Check you have signal, then try again.</p><div class="toolbar"><button type="button" class="btn ghost" data-htagain>Try again</button></div></div>');   // 102
+      if (timed && TX === false && st.by === 'golive' && open.length) out.push('<div class="card note tight" id="ldLiveGone"><p class="small" style="margin:0" role="status">The go-live dates didn\'t load. Check you have signal, then try again.</p><div class="toolbar"><button type="button" class="btn ghost" data-htagain>Try again</button></div></div>');   // 108
       if (pics) { if (open.length) out.push('<ul class="lt-grid" id="ldRows"></ul>'); }
       else {
         if (open.length) out.push('<div class="card tight"><ul class="needs ld-rows" id="ldRows"></ul></div>');
@@ -13245,7 +13245,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (LEADS !== L || !box.isConnected) return; L.docs = { by, byC }; if (st.view === 'tiles' || st.todo.length) draw(); if (map && map.pics) map.pics(); };   // the List view reads its own small pictures
     tileWire({ box, st, none: TL.leadNone, key: 'mreLeadsView', q: v => { L.q = v; }, draw });
     leadSuggestWire(viewLeads);
-    // 102: the timelines arriving after the page is drawn. Only a page showing them is drawn again: never the Map or Suburbs, so never one with
+    // 108: the timelines arriving after the page is drawn. Only a page showing them is drawn again: never the Map or Suburbs, so never one with
     // Buyer-safe on, never under a finger, and never while the page is moving. A touch that becomes a scroll has its pointer cancelled while the finger
     // is still down, so a touch is over only when the finger lifts (heard on what was touched, which gets it even once it is off the page)
     let down = false, held = null, tm = 0; const moving = () => Date.now() - SCROLLED < 200, rest = () => { clearTimeout(tm); tm = setTimeout(() => { if (down || !held) return; if (moving()) return rest(); const f = held; held = null; f(); }, 120); };
@@ -13257,7 +13257,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       return () => { if (!k && !to || f.isConnected) return; const b = to ? $$('#ldOut a').find(a => a.getAttribute('href') === to) : $$(f.tagName, box).find(x => x.dataset[k] === f.dataset[k] && x.dataset.v === f.dataset.v); if (b) b.focus({ preventScroll: true }); }; };
     // again: he tapped Try again, so the keyboard goes to what came
     const timeIn = (x, again) => { if (LEADS !== L || !box.isConnected) return; if (down || moving()) { held = () => timeIn(x, again); if (!down) rest(); return; } const on = wantsTime(); timeIs(x); L.tl = TX;
-      if (!on) { if (PX && !timed && !inMap()) { if (panelAt.hidden) drawPanel(); if (!$('#ldPv').contains(document.activeElement)) drawViews(); } return; }   // a database without 102: neither is offered after all
+      if (!on) { if (PX && !timed && !inMap()) { if (panelAt.hidden) drawPanel(); if (!$('#ldPv').contains(document.activeElement)) drawViews(); } return; }   // a database without 108: neither is offered after all
       const back = spot(); draw(!timed); placed(); back(); const b = again && document.activeElement === document.body && $('#ldOut .ht-box, #ldOut [data-htagain], #ldRows a'); if (b) b.focus({ preventScroll: true }); };
     if (TX === undefined) timeP.then(x => timeIn(x));
     box.addEventListener('click', async e => { if (!e.target.closest('[data-htagain]')) return; TX = L.tl = undefined; draw(); timeIn(await PT.load(), true); });

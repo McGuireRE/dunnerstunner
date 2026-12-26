@@ -2935,7 +2935,7 @@ body.tl-showing main { max-width: 760px; padding-top: 28px; padding-bottom: 48px
 .tlg-tip { margin-top: 6px; font-size: 13px; font-weight: 600; }
 .tlg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tl-pv { margin: 10px 0 4px; }
-/* 102: touch points on the chart. To do is a solid diamond, a step an open one, what is done a dot; overdue is red */
+/* 108: touch points on the chart. To do is a solid diamond, a step an open one, what is done a dot; overdue is red */
 .tlg-mark { position: absolute; top: 50%; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; transform: rotate(45deg); background: var(--ink); box-shadow: 0 0 0 1.5px var(--surface); border-radius: 2px; pointer-events: none; }
 .tlg-mark.step { background: var(--surface); border: 2px solid var(--ink); }
 .tlg-mark.made { width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--ok); border: 0; }
@@ -9918,7 +9918,7 @@ window.JOURNEY_MEDIA_HINTS = {
   'use strict';
   const BOXES = 'input:not([type="hidden"]):not([type="file"]), textarea, select, [contenteditable="true"]';
   const PAGE_SAVE = /\b(save|done|send|confirm|finish|publish)\b/i, PART_SAVE = /\b(save|done|send|confirm|finish|publish|add|create|make|keep|use|record|update|mark|apply|approve|accept|ok|yes)\b/i;
-  const READS = /_(get|list|read|near|needs|status|usage|cached|library|medians|months|signups|runs|brief|doubles|reports|suburbs|for)$|^(is_agent|agent_leads|agent_people|agent_doubles|agent_people_cards|agent_pipeline|agent_lockedon|agent_lockedon_check|agent_lockedon_mark|agent_tags|agent_met_about|agent_met_doubts|agent_met_tidy)$/;
+  const READS = /_(get|list|read|near|needs|status|usage|cached|library|medians|months|signups|runs|brief|doubles|reports|suburbs|for)$|^(is_agent|agent_leads|agent_people|agent_doubles|agent_people_cards|agent_pipeline|agent_home_timelines|agent_home_ties|agent_lockedon|agent_lockedon_check|agent_lockedon_mark|agent_tags|agent_met_about|agent_met_doubts|agent_met_tidy)$/;
   const READ_FNS = /^(doc-prefill|appraisal-fetch|property-lookup)$/;   // these read, look up or draft: nothing is saved by them
   const DRAFTS = /^(write_clause|draft)$/;   // nor by these, asked of a function that does other things too
   const TABLE = 'table';
@@ -12705,11 +12705,11 @@ window.JOURNEY_MEDIA_HINTS = {
 //                               hold, then drag; a tap opens the stage (o.onTap); o.onChange(changed) after a drag; o.follow() says
 //                               whether later bars move with it. Bars are buttons: Enter opens the stage, so keyboard users change dates
 //                               in the stage sheet's date fields.
-//                               m.marks (102, Tim's own page only): touch points on the lines, [{ day, kind 'task'|'step'|'made', stage?, late? }].
+//                               m.marks (108, Tim's own page only): touch points on the lines, [{ day, kind 'task'|'step'|'made', stage?, late? }].
 //   TLC.markStage(m, k)         whose line a touch point sits on: a step's own stage; else the stage dated over that day, else the one the home is at.
 //   TLC.goLive(rows, stage, today)   likely go-live, the start of Campaign: { day, conf, words } ("about 3 Feb", "3 Feb", "since 3 Feb",
 //                               "was about 3 Feb"), or { day: null, words: 'no date yet' }. say: a whole phrase, "Go-live about 3 Feb".
-//   TLC.line(m, r)              one home on one row (102, every home at once): the parts of gantt's own bars that fall inside r.
+//   TLC.line(m, r)              one home on one row (108, every home at once): the parts of gantt's own bars that fall inside r.
 //   TLC.ticks(r, by)            the marks along the top of that chart: by 'week', 'month' or 'year'.
 //   TLC.month(iso)              a month as weeks of days (Monday first) for the stage calendar (screen 8).
 //   TLC.calItems(v)             the dated lines of a seller's view for a calendar: each dated step, and the running method's finish (once, where a step says the same); each with
@@ -13020,7 +13020,7 @@ window.JOURNEY_MEDIA_HINTS = {
   const HOWS = [['enquired', 'Enquired'], ['open_home', 'Open home'], ['viewing', 'Private viewing']];
   const ADDED = [['', 'Any time'], ['week', 'This week'], ['month', 'This month'], ['3m', 'Last 3 months'], ['pick', 'Pick dates']];
   const TODO = [['owner', 'Owner'], ['address', 'Address'], ['photo', 'Photo']];
-  const LEAD_BY = [['due', 'Next step due'], ['tasks', 'Most tasks outstanding'], ['touch', 'Longest since last in touch'], ['new', 'Date added, newest'], ['old', 'Date added, oldest'], ['suburb', 'Suburb'], ['golive', 'Likely go-live'], ['closed', 'Date closed']];   // golive needs 102
+  const LEAD_BY = [['due', 'Next step due'], ['tasks', 'Most tasks outstanding'], ['touch', 'Longest since last in touch'], ['new', 'Date added, newest'], ['old', 'Date added, oldest'], ['suburb', 'Suburb'], ['golive', 'Likely go-live'], ['closed', 'Date closed']];   // golive needs 108
   const PEOPLE_BY = [['name', 'Name'], ['new', 'Date added, newest'], ['old', 'Date added, oldest'], ['suburb', 'Suburb'], ['interest', 'Latest interest']];
   const word = (list, k) => (list.find(x => x[0] === k) || ['', ''])[1];
 
@@ -14102,7 +14102,7 @@ window.JOURNEY_MEDIA_HINTS = {
     const safeName = g => [g.street, g.suburb].filter(Boolean).join(', ') || 'Street not certain';
 
     // ── the row of views, the colour key ──
-    // time (102): Timeline is one of them, except while Buyer-safe is on over the Map or Suburbs, which doesn't cover it
+    // time (108): Timeline is one of them, except while Buyer-safe is on over the Map or Suburbs, which doesn't cover it
     const viewsHTML = (st, time) => `<div class="pv-views" role="group" aria-label="How they show">${[['tiles', 'Tiles'], ['list', 'List'], ['map', 'Map'], ['suburbs', 'Suburbs']].concat(time && !(SAFE && ['map', 'suburbs'].includes(st.view)) ? [['timeline', 'Timeline']] : []).map(([k, t]) => H.tfChip(st, 'view', k, t)).join('')}</div>
       <div class="pv-key" role="group" aria-label="Tap a kind to hide it, and again to show it">${P.KINDS.map(([k, t]) => H.tfChip(st, 'off', k, dot(k) + t)).join('')}</div>`;
 
@@ -14409,7 +14409,7 @@ window.JOURNEY_MEDIA_HINTS = {
 
 </script>
 <script>
-// Pipeline views, part B (102; onboarding/PIPELINE-PLAN.md): a home's touch points and what it is tied in with, on its own timeline page, and
+// Pipeline views, part B (108; onboarding/PIPELINE-PLAN.md): a home's touch points and what it is tied in with, on its own timeline page, and
 // every home's timeline at once on Leads. All paths lead to the one home: a row here opens that home's timeline page, and nothing here keeps or
 // changes a date. The stages are drawn with the shared timeline engine (timeline-core.js, TLC). app.js hands in what it already has (H).
 //
@@ -14421,7 +14421,7 @@ window.JOURNEY_MEDIA_HINTS = {
     const link = (pid, text, cls) => okId(pid) ? plink(`properties/${pid}/timeline/chart`, text || 'Its timeline', cls || 'btn ghost lt-file') : '';
     const wide = () => document.body.classList.contains('pnav-on') && matchMedia('(min-width: 900px)').matches;
 
-    // ── what was read. null: a database without 102. Everything here is then left out and the pages are as they were. false: it didn't load ──
+    // ── what was read. null: a database without 108. Everything here is then left out and the pages are as they were. false: it didn't load ──
     const none = e => e && (e.code === 'PGRST202' || /could not find the function/i.test(e.message || '')) ? null : false;
     async function load() { try { const { data, error } = await sb.rpc('agent_home_timelines'); if (error || !data || !Array.isArray(data.homes)) return none(error); data.by = new Map(data.homes.map(h => [h.property_id, h])); return data; } catch (e) { return none(e); } }
     async function ask(pid) { try { const { data, error } = await sb.rpc('agent_home_ties', { p_property: pid }); return error || !data || !Array.isArray(data.ties) ? none(error) : data; } catch (e) { return none(e); } }
@@ -14490,7 +14490,7 @@ window.JOURNEY_MEDIA_HINTS = {
           return { id: p.id, name: nameOf({ address: p.address, place: word.get(p.id) }), near: st && su ? 0 : su ? 1 : 2, say: st && su ? 'Same street' : su ? 'Same suburb' : '' }; }).sort((a, b) => a.near - b.near || a.name.localeCompare(b.name, 'en-NZ', { numeric: true }));
       } catch (_) { if (box.isConnected) box.innerHTML = '<p>The homes didn\'t load. Check you have signal, then try again.</p>'; return; }
       if (!box.isConnected) return; let pick = '';
-      box.innerHTML = `<p class="small">For what no record says. Homes the same people own or want are tied in by themselves.</p><label class="f" for="htQ">Which home?</label><input type="text" inputmode="search" id="htQ" autocomplete="off" placeholder="Street or number"><div id="htL" class="ht-opts" role="radiogroup" aria-label="Which home?"></div>
+      box.innerHTML = `<p class="small">For what no record says. Homes the same people own or want are tied in by themselves.</p><label class="f" for="htQ">Which home?</label><input type="text" inputmode="search" data-nodirty id="htQ" autocomplete="off" placeholder="Street or number"><div id="htL" class="ht-opts" role="radiogroup" aria-label="Which home?"></div>
         <label class="f" for="htW">How are they tied?</label><input type="text" id="htW" maxlength="300" placeholder="A neighbour who may sell after them"><div class="toolbar"><button type="button" class="btn primary" id="htGo">Tie them in</button></div>`;
       const q = $('#htQ', d), list = () => { const f = l.filter(x => x.id !== pick && TL.findIn(q.value, x.name.toLowerCase())), on = l.find(x => x.id === pick), m = (on ? [on] : []).concat(f.slice(0, 7));
         $('#htL', d).innerHTML = m.map(x => `<label class="ht-opt"><input type="radio" name="htO" value="${esc(x.id)}"${x.id === pick ? ' checked' : ''}><span translate="no">${esc(x.name)}</span><span class="small">${x.say}</span></label>`).join('') + (f.length > 7 ? `<p class="small">${f.length - 7} more. Type part of the address to find one.</p>` : m.length ? '' : '<p class="small">No other home on record matches.</p>'); };
@@ -26949,7 +26949,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return !abs || abs.stop();
   }
   // the menu, the up link and every portal link: a new history entry, then the page
-  // 102: where he is on Leads' Timeline is kept with that page's own entry in the history, so Back returns him to it (viewLeads), however he left:
+  // 108: where he is on Leads' Timeline is kept with that page's own entry in the history, so Back returns him to it (viewLeads), however he left:
   // shortly after scrolling stops, when it is drawn again, and as he goes. A menu tap or a link to Leads is a new visit, at the top. While the
   // timelines are loading, or didn't load, the place already kept stays. SCROLLED: when anything last moved
   let NAV_AT = null, SCROLLED = 0;
@@ -27104,7 +27104,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (!(await leaveOk())) { try { history.pushState({ portal: CUR }, '', PORTAL_BASE + CUR); } catch (_) { } return; }   // stay put
       NAV_AT = path === 'leads' && e.state && e.state.at || null; portalOpen(path);
     });
-    document.addEventListener('scroll', () => { SCROLLED = Date.now(); if (CUR === 'leads') placeLater(); }, { capture: true, passive: true });   // 102: the page, or the timelines' own box
+    document.addEventListener('scroll', () => { SCROLLED = Date.now(); if (CUR === 'leads') placeLater(); }, { capture: true, passive: true });   // 108: the page, or the timelines' own box
     let q = false; const later = () => { if (q) return; q = true; Promise.resolve().then(() => { q = false; portalChrome(); }); };
     new MutationObserver(later).observe(main(), { childList: true, subtree: true });
     new MutationObserver(later).observe($('#actions'), { attributes: true, attributeFilter: ['hidden'] });
@@ -27677,7 +27677,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return pick(own, l.card_doc_id) || pick(mine, l.person_card_doc_id) || leadCardPic(own) || leadCardPic(mine) || null;
   }
   const picHTML = (d, own) => `<img class="lt-img" data-ldpic="${esc(own || '')}" data-lth="${esc(d.thumb_path)}" data-bk="${esc(d.bucket || RBUCKET)}" data-doc="${esc(d.id)}" loading="lazy" decoding="async" alt="">`;
-  // 102: when a home may go live, in words. Leads doesn't wait for the timelines, so they can still be on their way, or not have loaded
+  // 108: when a home may go live, in words. Leads doesn't wait for the timelines, so they can still be on their way, or not have loaded
   const leadLiveSay = l => l.golive ? esc(l.golive.say) : !l.pk ? '' : LEADS.tl === false ? 'Go-live didn\'t load' : 'Go-live loading...';
   // the tile's last line says what the tiles are arranged by
   function leadByHTML(c, by) {
@@ -27723,7 +27723,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   async function viewLeads(q0) {
     q0 = typeof q0 === 'string' ? q0 : '';   // the search words, when the page is read again under him
-    let at = NAV_AT; NAV_AT = null;   // 102: where he was on the timelines, when he came Back to them. Kept until a chart is drawn, so not lost when they don't load the first time
+    let at = NAV_AT; NAV_AT = null;   // 108: where he was on the timelines, when he came Back to them. Kept until a chart is drawn, so not lost when they don't load the first time
     const placed = () => { if (!at || $('#htWait')) return false; const ok = PT.back(at); at = null; return ok; };
     header('Leads', '', 0); actions(false);
     const head = `<span class="agent-flag af-plain">Only you see this</span>
@@ -27736,14 +27736,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // waiting to open, and, on the Sales report chip, where people look from
     const rsGet = async (fn) => { try { const { data, error } = await sb.rpc(fn); return !error && Array.isArray(data) ? data : []; } catch (_) { return []; } };
     const st = TL.readBack(TL.leadNone, tileStore('mreLeadsView')); if (st.view === 'map' || st.view === 'suburbs') hushAll();
-    // 102: the timelines are asked for now, but waited for only when what he looks at needs them: Timeline, or Tiles or List arranged by Likely
+    // 108: the timelines are asked for now, but waited for only when what he looks at needs them: Timeline, or Tiles or List arranged by Likely
     // go-live. TX: undefined while they are on their way, null on a database without them, false when they didn't load
     let TX; const wantsTime = () => st.view === 'timeline' || st.by === 'golive' && (st.view === 'tiles' || st.view === 'list'), timeP = PT.load();
     const [all0, rsFollow, rsWait, PX, early] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting'), PUI.load(), wantsTime() ? timeP : undefined]); TX = early;
     if (!$('#main .loading')) return;
     // 107: the property files at Appraisal or Coming to market sit with the leads. Without 107, Leads is only the leads
     const all = PX ? PUI.join(all0, PX) : all0; if (!PX) { st.off = []; if (st.view === 'map' || st.view === 'suburbs') st.view = 'tiles'; }
-    // 102: the Timeline view, and Likely go-live to arrange by. Offered from the start, so nothing moves when the timelines arrive. On a database
+    // 108: the Timeline view, and Likely go-live to arrange by. Offered from the start, so nothing moves when the timelines arrive. On a database
     // without them, neither is
     let timed = !!PX; const timeIs = x => { TX = x; timed = !!PX && x !== null; if (x && timed) PT.goLives(all, x); if (!timed) { if (st.view === 'timeline') st.view = 'tiles'; if (st.by === 'golive') st.by = 'due'; } }; timeIs(TX);
     LEADS_BY = new Map(all.map(l => [l.id, l]));   // 063: each goal's people and picked card picture, for its picture
@@ -27807,7 +27807,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const open = pics ? shown : shown.map(c => Object.assign({}, c, { goals: c.goals.filter(TL.isOpen) })).filter(c => c.goals.length), done = pics ? [] : shown.flatMap(c => c.goals.filter(g => !TL.isOpen(g)));
       const fill = () => { if (open.length) (pics ? tiles : rows).put($('#ldRows'), open); if (pics) tileThumbs(); else leadPicsPaint(typed && L.docs); };
       if (typed && open.length && $('#ldRows') && !done.length && !$('#ldClosed')) return fill();
-      if (timed && TX === false && st.by === 'golive' && open.length) out.push('<div class="card note tight" id="ldLiveGone"><p class="small" style="margin:0" role="status">The go-live dates didn\'t load. Check you have signal, then try again.</p><div class="toolbar"><button type="button" class="btn ghost" data-htagain>Try again</button></div></div>');   // 102
+      if (timed && TX === false && st.by === 'golive' && open.length) out.push('<div class="card note tight" id="ldLiveGone"><p class="small" style="margin:0" role="status">The go-live dates didn\'t load. Check you have signal, then try again.</p><div class="toolbar"><button type="button" class="btn ghost" data-htagain>Try again</button></div></div>');   // 108
       if (pics) { if (open.length) out.push('<ul class="lt-grid" id="ldRows"></ul>'); }
       else {
         if (open.length) out.push('<div class="card tight"><ul class="needs ld-rows" id="ldRows"></ul></div>');
@@ -27821,7 +27821,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (LEADS !== L || !box.isConnected) return; L.docs = { by, byC }; if (st.view === 'tiles' || st.todo.length) draw(); if (map && map.pics) map.pics(); };   // the List view reads its own small pictures
     tileWire({ box, st, none: TL.leadNone, key: 'mreLeadsView', q: v => { L.q = v; }, draw });
     leadSuggestWire(viewLeads);
-    // 102: the timelines arriving after the page is drawn. Only a page showing them is drawn again: never the Map or Suburbs, so never one with
+    // 108: the timelines arriving after the page is drawn. Only a page showing them is drawn again: never the Map or Suburbs, so never one with
     // Buyer-safe on, never under a finger, and never while the page is moving. A touch that becomes a scroll has its pointer cancelled while the finger
     // is still down, so a touch is over only when the finger lifts (heard on what was touched, which gets it even once it is off the page)
     let down = false, held = null, tm = 0; const moving = () => Date.now() - SCROLLED < 200, rest = () => { clearTimeout(tm); tm = setTimeout(() => { if (down || !held) return; if (moving()) return rest(); const f = held; held = null; f(); }, 120); };
@@ -27833,7 +27833,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       return () => { if (!k && !to || f.isConnected) return; const b = to ? $$('#ldOut a').find(a => a.getAttribute('href') === to) : $$(f.tagName, box).find(x => x.dataset[k] === f.dataset[k] && x.dataset.v === f.dataset.v); if (b) b.focus({ preventScroll: true }); }; };
     // again: he tapped Try again, so the keyboard goes to what came
     const timeIn = (x, again) => { if (LEADS !== L || !box.isConnected) return; if (down || moving()) { held = () => timeIn(x, again); if (!down) rest(); return; } const on = wantsTime(); timeIs(x); L.tl = TX;
-      if (!on) { if (PX && !timed && !inMap()) { if (panelAt.hidden) drawPanel(); if (!$('#ldPv').contains(document.activeElement)) drawViews(); } return; }   // a database without 102: neither is offered after all
+      if (!on) { if (PX && !timed && !inMap()) { if (panelAt.hidden) drawPanel(); if (!$('#ldPv').contains(document.activeElement)) drawViews(); } return; }   // a database without 108: neither is offered after all
       const back = spot(); draw(!timed); placed(); back(); const b = again && document.activeElement === document.body && $('#ldOut .ht-box, #ldOut [data-htagain], #ldRows a'); if (b) b.focus({ preventScroll: true }); };
     if (TX === undefined) timeP.then(x => timeIn(x));
     box.addEventListener('click', async e => { if (!e.target.closest('[data-htagain]')) return; TX = L.tl = undefined; draw(); timeIn(await PT.load(), true); });

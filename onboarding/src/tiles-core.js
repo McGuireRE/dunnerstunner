@@ -10,7 +10,7 @@
   const HOWS = [['enquired', 'Enquired'], ['open_home', 'Open home'], ['viewing', 'Private viewing']];
   const ADDED = [['', 'Any time'], ['week', 'This week'], ['month', 'This month'], ['3m', 'Last 3 months'], ['pick', 'Pick dates']];
   const TODO = [['owner', 'Owner'], ['address', 'Address'], ['photo', 'Photo']];
-  const LEAD_BY = [['due', 'Next step due'], ['tasks', 'Most tasks outstanding'], ['touch', 'Longest since last in touch'], ['new', 'Date added, newest'], ['old', 'Date added, oldest'], ['suburb', 'Suburb'], ['golive', 'Likely go-live'], ['closed', 'Date closed']];   // golive needs 102
+  const LEAD_BY = [['due', 'Next step due'], ['tasks', 'Most tasks outstanding'], ['touch', 'Longest since last in touch'], ['new', 'Date added, newest'], ['old', 'Date added, oldest'], ['suburb', 'Suburb'], ['golive', 'Likely go-live'], ['closed', 'Date closed']];   // golive needs 108
   const PEOPLE_BY = [['name', 'Name'], ['new', 'Date added, newest'], ['old', 'Date added, oldest'], ['suburb', 'Suburb'], ['interest', 'Latest interest']];
   const word = (list, k) => (list.find(x => x[0] === k) || ['', ''])[1];
 

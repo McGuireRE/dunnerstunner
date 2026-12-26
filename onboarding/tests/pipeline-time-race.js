@@ -1,4 +1,4 @@
-// Race test for migration 102 (homes tied together), on a LOCAL PostgreSQL stand-in only (never the live project). Two real sessions at the
+// Race test for migration 108 (homes tied together), on a LOCAL PostgreSQL stand-in only (never the live project). Two real sessions at the
 // same moment; the first of each pair pauses 0.8 s with its work done but not kept, the second starts 0.3 s in.
 //   pair      the same pair added from both homes at once: one row, the second is told they are tied already.
 //   off       the same tie taken off twice at once: once done, once refused.
@@ -7,9 +7,12 @@
 //             the tie is on the joined record or was refused, never left on the empty place.
 //   doubles   two records of one home joined on the doubles page (097) against a tie being added at the one that goes, one of its ties being taken off, and
 //             another home it is tied to being joined at the same moment, each way round: no deadlock, and no open tie on the file that went.
+//   stops     (not a race) 108 put on where one of the three functions it replaces has been changed since: it stops by itself, and nothing is changed.
+//   undo      LockedOn's Undo (107) of the import that made a home against a tie being added there, each way round: the home is gone and the tie refused, or
+//             the import stays and the tie with it. A tie written on the other home holds it too, and so does one taken off since. With none, it is undone.
 // It also times the two readers with 300 open homes on the chart.
-// Makes a scratch database from a stand-in (SR_TEMPLATE, default lc_tpl: tests/leads-cards-build.sh makes it), puts on 099, 101 and 102 (each only when it is not there yet), then invented rows, and drops it after.
-// Run: TZ=Pacific/Auckland node onboarding/tests/pipeline-time-race.js   (SR_PREFIX, SR_PSQL, SR_CREATEDB, SR_DROPDB as in pipeline-map-race.js; SR_102 is another copy of the migration to try).
+// Makes a scratch database from a stand-in (SR_TEMPLATE, default lc_tpl: tests/leads-cards-build.sh makes it), puts on 099, 101, 103, 107 and 108 (each only when it is not there yet), then invented rows, and drops it after.
+// Run: TZ=Pacific/Auckland node onboarding/tests/pipeline-time-race.js   (SR_PREFIX, SR_PSQL, SR_CREATEDB, SR_DROPDB as in pipeline-map-race.js; SR_108 is another copy of the migration to try).
 // Named .js, not .test.js, so run-all.js doesn't run it (it needs PostgreSQL).
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
 const T = process.env.SR_TEMPLATE || 'lc_tpl', DB = (process.env.SR_PREFIX || 'race_') + process.pid;
@@ -29,8 +32,12 @@ const add = (x, y, w) => `select public.agent_home_tie('{"do":"add","property":"
 (async () => {
   execFileSync(C0, [...CA, '-T', T, DB], { cwd: '/tmp' });
   try {
-    for (const [f, has] of [['099_leads_cards.sql', "to_regprocedure('public.agent_people_cards()')"], ['101_pipeline_map.sql', "to_regclass('public.map_points')"], ['102_pipeline_timelines.sql', "to_regclass('public.property_ties')"]]) { if (await one(`select ${has} is not null`) === 't') continue;
-      const m = await psql('begin;' + fs.readFileSync(f.startsWith('102') && process.env.SR_102 || path.join(__dirname, '..', 'migrations', f), 'utf8') + 'commit;'); if (m.c) throw new Error(f + ' did not apply: ' + m.e); }
+    for (const [f, has] of [['099_leads_cards.sql', "to_regprocedure('public.agent_people_cards()')"], ['101_contact_chips.sql', "to_regprocedure('public.met_person_join(uuid,uuid,uuid)')"], ['103_outreach.sql', "to_regclass('public.outreach_rows')"], ['107_pipeline_map.sql', "to_regclass('public.map_points')"], ['108_pipeline_timelines.sql', "to_regclass('public.property_ties')"]]) { if (await one(`select ${has} is not null`) === 't') continue;
+      const sql = fs.readFileSync(f.startsWith('108') && process.env.SR_108 || path.join(__dirname, '..', 'migrations', f), 'utf8');
+      if (f.startsWith('108')) for (const [n, a] of [['double_known', 'text'], ['double_plan', 'text,uuid,uuid'], ['agent_home_double_join', 'uuid,uuid,text']]) {   // with one line more in its text
+        const r = await psql(`begin; do $$ begin execute replace(pg_get_functiondef('public.${n}(${a})'::regprocedure), case when '${n}' = 'double_known' then '  select x.col' else E'\\nbegin\\n' end, case when '${n}' = 'double_known' then '  select /* newer */ x.col' else E'\\nbegin\\n  perform 1;\\n' end); end $$;` + sql + 'commit;'), w = said(r);
+        ok(r.c !== 0 && w.startsWith('STOPPED: ' + n + '(') && await one(`select to_regclass('public.property_ties') is null`) === 't', 'stops: ' + n + ': ' + (w || r.e.slice(0, 200))); out.stops = (out.stops || 0) + 1; }
+      const m = await psql('begin;' + sql + 'commit;'); if (m.c) throw new Error(f + ' did not apply: ' + m.e); }
     const a = await home(9201), b = await home(9202), rows = () => one(`select count(*) || ' ' || count(*) filter (where ended_at is null) from public.property_ties where '${a.place}' in (property_id, other_id) and '${b.place}' in (property_id, other_id)`);
     let r = await race(add(a.place, b.place, 'One'), add(b.place, a.place, 'Two')); out.pair = `${await rows()}, ${said(r[1])}`; ok(r[0].c === 0 && out.pair === '1 1, Those two homes are tied already', 'pair: ' + out.pair);
     const id = await one(`select id from public.property_ties limit 1`);
@@ -59,6 +66,15 @@ const add = (x, y, w) => `select public.agent_home_tie('{"do":"add","property":"
       const again_ = [st[0] === 'joined' ? 'joined' : await as(join(k, g, await seen(k, g))), st[1] === 'joined' ? 'joined' : await as(join(k2, g2, await seen(k2, g2)))].join();
       const at = await one(`select count(*) from public.property_ties where ended_at is null and '${k}' in (property_id, other_id) and '${k2}' in (property_id, other_id)`); if (!i) out['doubles, both ends'] = `${at} between the two kept`;
       ok(st.includes('joined') && !r.some(x => /deadlock/i.test(x.e)) && again_ === 'joined,joined' && at === '1' && await open(g, g2) === '0', `doubles, both ends ${i}: ${at} ${again_} ${JSON.stringify(st)}`); }
+    // LockedOn's Undo
+    const bring = async no => { const f = { said_at: '2026-12-20T00:00:00Z', words: { prospect: 'lead' }, rows: [{ n: 1, id: 'RT' + no, status: 'Prospect', address: `${no} Rbrace Street, Rbvale` }] }, q = `'${JSON.stringify(f)}'::jsonb`;
+      const run = await as(`select public.agent_lockedon_import(${q} || jsonb_build_object('mark', public.agent_lockedon_check(${q})->>'mark'))->>'run';`); return { run, place: await one(`select id from public.properties where address = '${no} Rbrace Street, Rbvale'`) }; };
+    const undo = x => `select public.agent_lockedon_undo('${x.run}');`, there = x => one(`select count(*) from public.properties where id = '${x.place}'`);
+    for (const flip of [false, true]) { const m = await bring(flip ? 9502 : 9501), U = undo(m), A = add(m.place, a.place, 'Rb undo'); r = await race(flip ? A : U, flip ? U : A); const s = `${await there(m)} home, ${await open(m.place)} tie, ${said(r[1])}`; out['undo' + (flip ? ', tie first' : '')] = s;
+      ok(r[0].c === 0 && s === (flip ? '1 home, 1 tie, Something has been added at 9502 Rbrace Street, Rbvale since, so this import stays' : '0 home, 0 tie, One of the two homes is being changed just now. Try again'), 'undo: ' + s); }
+    { const m = await bring(9503), n = await bring(9504), t = await as(add(b.place, m.place, 'Rb from the other')); let u = await psql(tx(undo(m))); const first = said(u); await as(does('remove', t)); u = await psql(tx(undo(m)));
+      out['undo, written on the other'] = first; ok(/^Something has been added at 9503/.test(first) && /^Something has been added at 9503/.test(said(u)) && await there(m) === '1', 'undo, written on the other, then taken off: ' + first + ' | ' + said(u));
+      u = await psql(tx(undo(n))); ok(u.c === 0 && await there(n) === '0', 'undo, with no tie: ' + said(u)); }
     // 300 homes, each with dates, steps and a task, one in three tied
     await as(`select count(public.agent_lead_create(jsonb_build_object('kind', 'seller', 'address', (20000 + g) || ' Rbmany Street, Rbvale', 'name', 'Rbmany P' || g || 'x', 'email', 'rb-many-' || g || '@example.com'))) from generate_series(1, 300) g;`);
     await one(`insert into public.timeline_stages (timeline_id, stage, starts_on, ends_on) select t.id, s, current_date + s * 20, current_date + s * 20 + 18 from public.property_timelines t, generate_series(2, 5) s where t.closed_at is null on conflict (timeline_id, stage) do update set starts_on = excluded.starts_on, ends_on = excluded.ends_on;

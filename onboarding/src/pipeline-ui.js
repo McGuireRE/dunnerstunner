@@ -65,7 +65,7 @@
     const safeName = g => [g.street, g.suburb].filter(Boolean).join(', ') || 'Street not certain';
 
     // ── the row of views, the colour key ──
-    // time (102): Timeline is one of them, except while Buyer-safe is on over the Map or Suburbs, which doesn't cover it
+    // time (108): Timeline is one of them, except while Buyer-safe is on over the Map or Suburbs, which doesn't cover it
     const viewsHTML = (st, time) => `<div class="pv-views" role="group" aria-label="How they show">${[['tiles', 'Tiles'], ['list', 'List'], ['map', 'Map'], ['suburbs', 'Suburbs']].concat(time && !(SAFE && ['map', 'suburbs'].includes(st.view)) ? [['timeline', 'Timeline']] : []).map(([k, t]) => H.tfChip(st, 'view', k, t)).join('')}</div>
       <div class="pv-key" role="group" aria-label="Tap a kind to hide it, and again to show it">${P.KINDS.map(([k, t]) => H.tfChip(st, 'off', k, dot(k) + t)).join('')}</div>`;
 

@@ -1,6 +1,6 @@
-// 102 beside Your campaign (098), with an invented home and people. A. Tim's timeline page with a campaign planned: the road and its campaign line
+// 108 beside Your campaign (098), with an invented home and people. A. Tim's timeline page with a campaign planned: the road and its campaign line
 // first, then the chart, then touch points and Tied in with, then the nine stages; his own next step is not lost among the campaign's; one way to
-// Your campaign. B. His Your campaign page and "Show the campaign" (the sellers may be beside him) have nothing of 102. C. The sellers' own Your
+// Your campaign. B. His Your campaign page and "Show the campaign" (the sellers may be beside him) have nothing of 108. C. The sellers' own Your
 // campaign: nothing of it in the page or in what is sent, and its three functions refuse them. SHOTS=folder keeps the pictures.
 const path = require('path'), K = require('./campaign-seed.js'); const { P1, TIM, OWNER, PB, OB, day, wait, db, signIn, side, has, text } = K; const out = {};
 const P2 = '22222222-bbbb-4bbb-8bbb-0000000000d2', T1 = '99999999-aaaa-4aaa-8aaa-0000000000d1', TIE = '99999999-aaaa-4aaa-8aaa-0000000000d2';

@@ -1,8 +1,9 @@
--- Rollback test for migration 102 (every home's timeline at once, touch points, ties). Run with onboarding/tests/pipeline-time-rollback.js,
+set local statement_timeout = '20s';
+-- Rollback test for migration 108 (every home's timeline at once, touch points, ties). Run with onboarding/tests/pipeline-time-rollback.js,
 -- which puts the whole migration inside the block, so one statement applies it, runs the checks and then raises, which undoes it all. Nothing
 -- is kept: no table, index, function, trigger or row.
 -- Each check ends "true" when it is right; "false", or words in CAPITALS, mean something was wrong; the first line counts them.
--- Needs 101 applied first. Written to run as the practice run on LIVE (once Tim says "ready", by the thread, never the builder) as well as on
+-- Needs 099, 101, 103 and 107 applied first. On live it waits at most 3 seconds for any lock, then stops with everything as it was. Written to run as the practice run on LIVE (once Tim says "ready", by the thread, never the builder) as well as on
 -- the local stand-in. It only reads what is already there (to show nothing stored changes) and writes invented rows of its own inside the
 -- block (names Rbsomething, emails at example.com, addresses "9nnn Rbtime Street, Rbvale"), all undone by the final raise. Nothing is emailed
 -- or texted. It prints true or false only: never a name, number, address or email from a real row.
@@ -12,18 +13,22 @@ declare out text := ''; j jsonb; j2 jsonb; x text; n int; ok boolean; t text; td
   stranger text := '{"email":"rb-pt-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
   tims text[] := array['agent_home_timelines', 'agent_home_ties', 'agent_home_tie'];
   inner_ text[] := array['property_owners_now', 'property_touch_people', 'property_homes_open', 'property_place_key', 'property_tie_rows', 'property_ties_move', 'property_ties_follow'];
-  joins_ text[] := array['double_known', 'double_plan', 'agent_home_double_join'];   -- 097's and 101's, with lines marked 102 added (compared without their whole-line comments, which the practice run leaves out)
+  joins_ text[] := array['double_known', 'double_plan', 'agent_home_double_join'];   -- 097's, two of them as 107 left them and double_plan as 103 did, with lines marked 108 added (compared without their whole-line comments, which the practice run leaves out)
   held text[] := array['properties', 'leads', 'crm_contacts', 'crm_property_links', 'crm_relationships', 'crm_tasks', 'crm_communications', 'property_timelines', 'timeline_steps', 'property_people', 'agreements', 'signatures'];
   fns_before text; join_before text; trg_before text; pol_before text; before_ jsonb := '{}';
   a uuid; b uuid; c uuid; d uuid; f uuid; g uuid; la uuid; lb uuid; lc uuid; ld uuid; ca uuid; cb uuid; cc uuid; ta uuid; tie_ uuid; tie1 uuid; tie2 uuid; ev uuid; ld2 uuid; h1 uuid;
   s1 uuid; n1 uuid; n2 uuid; l1 uuid; l2 uuid; ce uuid; cz uuid; cy uuid; w1 uuid; k1 uuid; k2 uuid; o1 uuid; o2 uuid; o3 uuid; o4 uuid; lz uuid; seen text;
 begin
+  perform set_config('lock_timeout', '3s', true);
   if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) is distinct from '760e3d102c39745128881f89f0bf8534' then
     raise exception 'STOPPED: the signing guard is not the one expected (md5 %), so nothing was run', md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)); end if;
-  if to_regclass('public.map_points') is null then raise exception 'STOPPED: 101 is not here, so 102 was not run'; end if;
-  if to_regclass('public.property_ties') is not null then raise exception 'STOPPED: 102 is already applied here'; end if;
+  if to_regprocedure('public.agent_people_cards()') is null then raise exception 'STOPPED: 099 is not here, so 108 was not run'; end if;
+  if to_regprocedure('public.met_person_join(uuid,uuid,uuid)') is null then raise exception 'STOPPED: 101 (Contact chips) goes live before this, so nothing was run'; end if;
+  if to_regclass('public.outreach_rows') is null then raise exception 'STOPPED: 103 (Prospecting) goes live before this, so nothing was run'; end if;
+  if to_regclass('public.map_points') is null then raise exception 'STOPPED: 107 (the pipeline on a map) goes live before this, so nothing was run'; end if;
+  if to_regclass('public.property_ties') is not null then raise exception 'STOPPED: 108 is already applied here'; end if;
 
-  -- ── before 102 ──
+  -- ── before 108 ──
   select string_agg(p.proname || ':' || md5(pg_get_functiondef(p.oid)) || ':' || coalesce(p.proacl::text, ''), ',' order by p.oid) into fns_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and not p.proname = any (joins_);
   select string_agg(p.proname || ':' || regexp_replace(regexp_replace(pg_get_functiondef(p.oid), '\n\s*--[^\n]*', '', 'g'), '\s+', ' ', 'g') || ':' || coalesce(p.proacl::text, ''), ',' order by p.oid) into join_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (joins_);
   select string_agg(tgrelid::regclass::text || '.' || tgname || ':' || md5(pg_get_triggerdef(oid)) || tgenabled::text, ',' order by tgrelid::regclass::text, tgname) into trg_before from pg_trigger where not tgisinternal;
@@ -32,8 +37,8 @@ begin
     execute format('select md5(coalesce(string_agg(to_jsonb(q)::text, ''|'' order by q.id), '''')) from public.%I q', t) into x; before_ := before_ || jsonb_build_object(t, x);
   end loop;
 
-  execute $mig$do $$ begin if to_regclass('public.map_points') is null then raise exception '102 needs 101 first'; end if; end $$;
-set local lock_timeout = '5s';
+  execute $mig$set local lock_timeout = '5s';
+do $$ begin if to_regclass('public.map_points') is null then raise exception 'STOPPED: 108 goes on after 107 (the pipeline on a map), and 107 is not here. Nothing was changed. Put 107 on first'; end if; end $$;
 
 create table public.property_ties (
   id uuid primary key default gen_random_uuid(),
@@ -49,7 +54,7 @@ create table public.property_ties (
   check (property_id <> other_id),
   check (ended_by is null or ended_at is not null)
 );
-comment on table public.property_ties is '102: two homes tied together by Tim, in his words, for what no other record says. One row per pair. property_id: the home the words were written on. A tie taken off is ended, never deleted. Ties the portal can read from its own records are not kept here (property_tie_rows).';
+comment on table public.property_ties is '108: two homes tied together by Tim, in his words, for what no other record says. One row per pair. property_id: the home the words were written on. A tie taken off is ended, never deleted. Ties the portal can read from its own records are not kept here (property_tie_rows).';
 create unique index property_ties_pair on public.property_ties (least(property_id, other_id), greatest(property_id, other_id));
 create index property_ties_property on public.property_ties (property_id);
 create index property_ties_other on public.property_ties (other_id);
@@ -234,17 +239,13 @@ end $$;
 create trigger property_ties_follow after update of property_id on public.leads for each row execute function public.property_ties_follow();
 
 do $guard$ declare x record; begin   -- (compared without their whole-line comments)
-  for x in select * from (values ('double_known(text)', 'a662a566a3c61516343338a50846e0cd'), ('double_plan(text,uuid,uuid)', 'cbf9b154b248cdace818323ef6df5fb4'), ('agent_home_double_join(uuid,uuid,text)', '745b7c1d8fb15b607f0a6cc342d3932a')) q(f, m) loop
+  for x in select * from (values ('double_known(text)', 'cbb09b1643e2f440ed82495648bebde1'), ('double_plan(text,uuid,uuid)', '9c3b8825fb415ba85f6b1d563b9389ae'), ('agent_home_double_join(uuid,uuid,text)', '88c09590253ae6ac2b909d4018b88de6')) q(f, m) loop
     if (select md5(regexp_replace(p.prosrc, E'\n[ \t]*--[^\n]*', '', 'g')) from pg_proc p where p.oid = to_regprocedure('public.' || x.f)) is distinct from x.m then
-      raise exception 'STOPPED: % is not the one the migrations before this left, so 102 would undo a change to it. Nothing was changed. Read it again and put 102''s marked lines into it', x.f; end if;
+      raise exception 'STOPPED: % is not the one the migrations before this left, so 108 would undo a change to it. Nothing was changed. Read it again and put 108''s marked lines into it', x.f; end if;
   end loop;
 end $guard$;
-CREATE OR REPLACE FUNCTION public.double_known(p_kind text)
- RETURNS TABLE(col text, does text, note text)
- LANGUAGE sql
- IMMUTABLE
- SET search_path TO 'public'
-AS $function$
+create or replace function public.double_known(p_kind text) returns table (col text, does text, note text)
+language sql immutable set search_path = public as $$
   select x.col, x.does, x.note from (values
     ('person', 'agreement_people.contact_id', 'moves', 'only on a draft nobody has signed; a sent or signed one makes that person the one to keep'),
     ('person', 'aml_files.contact_id', 'stops', 'an ID check'),
@@ -263,6 +264,8 @@ AS $function$
     ('person', 'lead_people.contact_id', 'moves', 'their goals; on a goal with both, the two rows become one'),
     ('person', 'leads.contact_id', 'moves', 'their goals'),
     ('person', 'leads.told_by_contact_id', 'moves', 'who told Tim'),
+    ('person', 'outreach_rows.contact_id', 'moves', 'letters and flyers they answered; what happened to each stays in its own history'),   -- 103
+    ('person', 'outreach_stops.contact_id', 'moves', 'a "do not contact": every one goes with them and holds as it did, and it then holds for both names'),   -- 103
     ('person', 'person_links.contact_id', 'moves', 'which row in the portal is them'),
     ('person', 'person_links.doubt_contact_id', 'moves', 'a "Same person?" waiting on them'),
     ('person', 'property_document_events.contact_id', 'stays', 'history, and it never changes'),
@@ -271,7 +274,7 @@ AS $function$
     ('person', 'qa_answers.contact_id', 'moves', 'their answers to the portal''s questions'),
     ('person', 'ql_listings.vendor_contact_id', 'moves', 'a Quiet List home they are selling'),
     ('person', 'report_signups.contact_id', 'moves', 'the sales report and sale texts sign-up; the sign-up itself is not touched, so nobody is texted twice'),
-    ('person', 'lockedon_records.contact_id', 'moves', 'what LockedOn has said of them; its do-not-contact mark is on the person kept'),   -- 101
+    ('person', 'lockedon_records.contact_id', 'moves', 'what LockedOn has said of them; its do-not-contact mark is on the person kept'),   -- 107
     ('home', 'agreements.property_id', 'stays', 'a draft never moves: its address, facts and people would go onto the home kept at its next save. So the home with one is kept, unless both have one'),
     ('home', 'appraisal_doc_opens.property_id', 'stops', 'a sent appraisal that was opened'),
     ('home', 'appraisal_events.property_id', 'stops', 'a sent appraisal'),
@@ -323,17 +326,18 @@ AS $function$
     ('home', 'property_timelines.property_id', 'stays', 'a home holds one timeline, and the home kept has its own'),
     ('home', 'qa_answers.property_id', 'moves', 'answers Tim filled in, where the home kept has none to that question'),
     ('home', 'ql_listings.property_id', 'stops', 'marketing has started'),
-    ('home', 'lockedon_records.property_id', 'moves', 'what LockedOn has said of the home'),   -- 101
-    ('home', 'property_ties.property_id', 'moves', 'homes he tied to it; one row a pair, so one already on the home kept stands'),   -- 102
-    ('home', 'property_ties.other_id', 'moves', 'homes he tied to it, written on the other one'),   -- 102
+    ('home', 'lockedon_records.property_id', 'moves', 'what LockedOn has said of the home'),   -- 107
+    ('home', 'property_ties.property_id', 'moves', 'homes he tied to it; one row a pair, so one already on the home kept stands'),   -- 108
+    ('home', 'property_ties.other_id', 'moves', 'homes he tied to it, written on the other one'),   -- 108
     ('goal', 'area_reports.lead_id', 'moves', 'area reports made for it; a copy already sent never changes'),
     ('goal', 'crm_communication_links.lead_id', 'moves', 'calls and visits'),
     ('goal', 'crm_profiles.lead_id', 'moves', 'what they want; where the goal kept already has it, it goes into the notes'),
     ('goal', 'crm_tasks.lead_id', 'moves', 'steps; a goal has one open step, so where both do, the second goes into the notes'),
     ('goal', 'lead_people.lead_id', 'moves', 'people not already on the goal kept'),
+    ('goal', 'outreach_rows.lead_id', 'moves', 'the letter or flyer the goal came from'),   -- 103
     ('goal', 'property_notes.lead_id', 'moves', 'notes about the home'),
     ('goal', 'report_signups.lead_id', 'moves', 'the sign-up the goal came from; nothing is sent'),
-    ('goal', 'lockedon_records.lead_id', 'moves', 'what LockedOn has said of it'),   -- 101
+    ('goal', 'lockedon_records.lead_id', 'moves', 'what LockedOn has said of it'),   -- 107
     ('home', 'record_shelf.record_id', 'stays', 'the shelf itself: the file that goes is put on it'),
     ('home', 'qa_answers.source_ref', 'moves', 'who they had in mind for the home, kept under the home itself; it goes with its answer'),
     ('home', 'offer_hits.property_id', 'stops', 'an offer form that was opened'),
@@ -342,7 +346,8 @@ AS $function$
     ('home', 'doubles_told_apart.a', 'stays', 'a pair already told apart'), ('home', 'doubles_told_apart.b', 'stays', 'a pair already told apart'),
     ('goal', 'doubles_told_apart.a', 'stays', 'a pair already told apart'), ('goal', 'doubles_told_apart.b', 'stays', 'a pair already told apart')
   ) x(kind, col, does, note) where x.kind = p_kind
-$function$;
+$$;
+
 create or replace function public.double_plan(p_kind text, p_keep uuid, p_go uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare m text[] := '{}'; s text[] := '{}'; e text[] := '{}'; no text := ''; x text; n int; k int; kn text; gc public.crm_contacts; kc public.crm_contacts; kp public.properties; gp public.properties; gl public.leads; kl public.leads; r record; formal boolean; came text[]; had text[];
@@ -363,6 +368,9 @@ begin
     select count(distinct y.property_id) into n from public.crm_property_links y where y.contact_id = p_go and y.is_current; if n > 0 then m := m || public.double_n(n, 'home they are linked to', 'homes they are linked to'); end if;
     select count(*) into n from public.crm_relationships y where (y.from_contact_id = p_go and y.to_contact_id <> p_keep) or (y.to_contact_id = p_go and y.from_contact_id <> p_keep); if n > 0 then m := m || public.double_n(n, 'person around them', 'people around them'); end if;
     select count(*) into n from public.area_reports y where y.contact_id = p_go; if n > 0 then m := m || public.double_n(n, 'area report', 'area reports'); end if;
+    select count(*) into n from public.outreach_rows y where y.contact_id = p_go; if n > 0 then m := m || public.double_n(n, 'letter or flyer', 'letters and flyers'); end if;   -- 103
+    select count(*) into n from public.outreach_stops y where y.contact_id = p_go and y.lifted_at is null and y.kind = 'asked'; if n > 0 then m := m || public.double_n(n, 'request not to be contacted', 'requests not to be contacted'); end if;   -- 103
+    if public.outreach_join_words(p_go, p_keep) <> '' then s := s || public.outreach_join_words(p_go, p_keep); end if;   -- 103
     if exists (select 1 from public.report_signups y where y.contact_id = p_go) then m := m || 'the sales report sign-up'::text; end if;
     if public.person_join_words(p_go, p_keep) <> '' then s := s || ('Where the two differ, ' || kn || ' keeps what is there and the other goes in the notes: ' || public.person_join_words(p_go, p_keep) || '.'); end if;
     if gc.marketing_consent = 'opted_out' or kc.marketing_consent = 'opted_out' or (kc.marketing_consent = 'opted_in' and (gc.status = 'do_not_contact' or exists (select 1 from public.crm_contact_methods y where y.contact_id = p_go and y.kind = 'email' and y.opted_out_at is not null))) or (gc.status = 'do_not_contact' and kc.status = 'deceased') then s := s || 'One of them said no to emails from you, so that stays a no.'::text; end if;
@@ -405,12 +413,12 @@ begin
     if n > 0 then s := s || (case when n = 1 then 'One answer is on both. The other one''s stays' else n || ' answers are on both. The other one''s stay' end || ' on the file in Removed.'); end if;
     select count(*) into n from public.appraisal_views y where y.property_id = p_go; if n > 0 then m := m || public.double_n(n, 'draft appraisal', 'draft appraisals'); end if;
     select count(*) into n from public.area_reports y where y.property_id = p_go; if n > 0 then m := m || public.double_n(n, 'area report', 'area reports'); end if;
-    select count(*) into n from public.property_ties y cross join lateral (select case when y.property_id = p_go then y.other_id else y.property_id end o) q where y.ended_at is null and p_go in (y.property_id, y.other_id) and q.o <> p_keep and not public.property_is_removed(q.o)   -- 102
-       and not exists (select 1 from public.property_ties z where z.ended_at is null and p_keep in (z.property_id, z.other_id) and q.o in (z.property_id, z.other_id)); if n > 0 then m := m || public.double_n(n, 'tie to another home', 'ties to other homes'); end if;   -- 102
-    for r in select q.w, coalesce(nullif(btrim(h.address), ''), 'a home with no address yet') ad from public.property_ties y cross join lateral (select case when y.property_id = p_go then y.other_id else y.property_id end o, rtrim(y.words, '. ') w) q join public.properties h on h.id = q.o where y.ended_at is null and p_go in (y.property_id, y.other_id) and not public.property_is_removed(q.o)   -- 102
-               and exists (select 1 from public.property_ties z where z.ended_at is null and p_keep in (z.property_id, z.other_id) and q.o in (z.property_id, z.other_id) and q.o <> p_keep) order by h.address, y.id loop   -- 102
-      s := s || ('Both are tied to ' || r.ad || '. The words on the one you keep stay, and the other one''s come off: ' || r.w || '.'); end loop;   -- 102
-    if exists (select 1 from public.property_ties y where y.ended_at is null and p_go in (y.property_id, y.other_id) and p_keep in (y.property_id, y.other_id)) then s := s || 'The two are tied to each other. That tie comes off.'::text; end if;   -- 102
+    select count(*) into n from public.property_ties y cross join lateral (select case when y.property_id = p_go then y.other_id else y.property_id end o) q where y.ended_at is null and p_go in (y.property_id, y.other_id) and q.o <> p_keep and not public.property_is_removed(q.o)   -- 108
+       and not exists (select 1 from public.property_ties z where z.ended_at is null and p_keep in (z.property_id, z.other_id) and q.o in (z.property_id, z.other_id)); if n > 0 then m := m || public.double_n(n, 'tie to another home', 'ties to other homes'); end if;   -- 108
+    for r in select q.w, coalesce(nullif(btrim(h.address), ''), 'a home with no address yet') ad from public.property_ties y cross join lateral (select case when y.property_id = p_go then y.other_id else y.property_id end o, rtrim(y.words, '. ') w) q join public.properties h on h.id = q.o where y.ended_at is null and p_go in (y.property_id, y.other_id) and not public.property_is_removed(q.o)   -- 108
+               and exists (select 1 from public.property_ties z where z.ended_at is null and p_keep in (z.property_id, z.other_id) and q.o in (z.property_id, z.other_id) and q.o <> p_keep) order by h.address, y.id loop   -- 108
+      s := s || ('Both are tied to ' || r.ad || '. The words on the one you keep stay, and the other one''s come off: ' || r.w || '.'); end loop;   -- 108
+    if exists (select 1 from public.property_ties y where y.ended_at is null and p_go in (y.property_id, y.other_id) and p_keep in (y.property_id, y.other_id)) then s := s || 'The two are tied to each other. That tie comes off.'::text; end if;   -- 108
     if no = '' and public.home_holds(p_go, 'buyers') then s := s || 'Both have a buyer plan. The other one''s stays on the file in Removed.'::text; end if;
     if no = '' and public.campaign_package_there(p_go) then s := s || (case when public.campaign_package_there(p_keep) then 'Both have a marketing package. The other one''s stays on the file in Removed.'
       else 'The marketing package chosen on the other one stays on the file in Removed. Choose it again on the one you keep.' end); end if;   -- 098
@@ -443,6 +451,7 @@ begin
     if exists (select 1 from public.crm_profiles y where y.lead_id = p_go and public.want_words(y) <> '') then
       if exists (select 1 from public.crm_profiles y where y.lead_id = p_keep) then s := s || 'Both say what they want. The one you keep stays, and the other goes in the notes.'::text; else m := m || 'what they want'::text; end if; end if;
     select count(*) into n from public.area_reports y where y.lead_id = p_go; if n > 0 then m := m || public.double_n(n, 'area report', 'area reports'); end if;
+    select count(*) into n from public.outreach_rows y where y.lead_id = p_go; if n > 0 then m := m || public.double_n(n, 'letter or flyer', 'letters and flyers'); end if;   -- 103
     if gl.lockedon_added_at is not null then s := s || 'Nothing on LockedOn changes.'::text; end if;
   end if;
   if no = '' then
@@ -451,6 +460,7 @@ begin
   end if;
   return jsonb_build_object('ok', no = '', 'why', no, 'moves', to_jsonb(m), 'stays', to_jsonb(s), 'emails', to_jsonb(e));
 end $$;
+
 CREATE OR REPLACE FUNCTION public.agent_home_double_join(p_keep uuid, p_go uuid, p_seen text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -490,8 +500,8 @@ begin
     select x.contact_id, p_keep, x.role, x.is_current, x.started_on, x.ended_on, x.notes, x.source from public.crm_property_links x where x.property_id = p_go on conflict (contact_id, property_id, role) do nothing;
   update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where property_id = p_go and is_current;
   update public.leads set property_id = p_keep, place = left(btrim(kp.address), 300), became_file_at = case when not kp.profile_only and became_file_at is null and status = 'open' then now() else became_file_at end where property_id = p_go;
-  perform public.lockedon_repoint('property_id', p_go, p_keep);   -- 101: what LockedOn has said of it
-  perform public.property_ties_move(p_go, p_keep);   -- 102: the homes he tied to it. The leads moved just above may have taken them already (property_ties_follow), and then there is nothing left to do
+  perform public.lockedon_repoint('property_id', p_go, p_keep);   -- 107: what LockedOn has said of it
+  perform public.property_ties_move(p_go, p_keep);   -- 108: the homes he tied to it. The leads moved just above may have taken them already (property_ties_follow), and then there is nothing left to do
   update public.crm_tasks set property_id = p_keep where property_id = p_go;
   update public.crm_communication_links x set property_id = p_keep where x.property_id = p_go
      and not exists (select 1 from public.crm_communication_links y where y.communication_id = x.communication_id and y.property_id = p_keep and y.contact_id is not distinct from x.contact_id and y.role = x.role);
@@ -529,17 +539,18 @@ end $function$;
 revoke all on function public.agent_home_timelines(), public.agent_home_ties(uuid), public.agent_home_tie(jsonb) from public, anon;
 grant execute on function public.agent_home_timelines(), public.agent_home_ties(uuid), public.agent_home_tie(jsonb) to authenticated;
 revoke all on function public.property_owners_now(), public.property_touch_people(), public.property_homes_open(), public.property_place_key(uuid), public.property_tie_rows(uuid), public.property_ties_move(uuid, uuid), public.property_ties_follow() from public, anon, authenticated;$mig$;
+  perform set_config('lock_timeout', '3s', true);   -- (the migration has its own, 5 seconds)
 
-  -- ── applying 102 changes nothing already here ──
+  -- ── applying 108 changes nothing already here ──
   foreach t in array held loop
     execute format('select md5(coalesce(string_agg(to_jsonb(q)::text, ''|'' order by q.id), '''')) from public.%I q', t) into x;
     out := out || 'no row of ' || t || ' changed: ' || (x = before_->>t) || '; ';
   end loop;
   select string_agg(p.proname || ':' || md5(pg_get_functiondef(p.oid)) || ':' || coalesce(p.proacl::text, ''), ',' order by p.oid) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and not p.proname = any (tims || inner_ || joins_);
   out := out || 'no other function, or its grants, changed: ' || (x = fns_before) || '; ';
-  select string_agg(p.proname || ':' || regexp_replace(regexp_replace(pg_get_functiondef(p.oid), '\n(\s*--|[^\n]*-- 102)[^\n]*', '', 'g'), '\s+', ' ', 'g') || ':' || coalesce(p.proacl::text, ''), ',' order by p.oid) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (joins_);
-  out := out || 'the three it replaces are as they were, but for lines marked 102: ' || (x = join_before) || '; ';
-  out := out || 'the functions 102 makes are the ones named: ' || ((select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (tims || inner_)) = cardinality(tims || inner_)) || '; ';
+  select string_agg(p.proname || ':' || regexp_replace(regexp_replace(pg_get_functiondef(p.oid), '\n(\s*--|[^\n]*-- 108)[^\n]*', '', 'g'), '\s+', ' ', 'g') || ':' || coalesce(p.proacl::text, ''), ',' order by p.oid) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (joins_);
+  out := out || 'the three it replaces are as they were, but for lines marked 108: ' || (x = join_before) || '; ';
+  out := out || 'the functions 108 makes are the ones named: ' || ((select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (tims || inner_)) = cardinality(tims || inner_)) || '; ';
   select string_agg(tgrelid::regclass::text || '.' || tgname || ':' || md5(pg_get_triggerdef(oid)) || tgenabled::text, ',' order by tgrelid::regclass::text, tgname) into x from pg_trigger where not tgisinternal and tgname not in ('touch_property_ties', 'property_ties_follow');
   out := out || 'no other trigger changed: ' || (x = trg_before) || '; ';
   select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.schemaname, q.tablename, q.policyname), '')) into x from pg_policies q where q.tablename <> 'property_ties';
@@ -548,7 +559,7 @@ revoke all on function public.property_owners_now(), public.property_touch_peopl
       from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (tims)) || '; ';
   out := out || 'the inner ones: nobody, search path public: ' || (select bool_and('search_path=public' = any (p.proconfig) and not has_function_privilege('authenticated', p.oid, 'EXECUTE') and not has_function_privilege('anon', p.oid, 'EXECUTE'))
       from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (inner_)) || '; ';
-  out := out || 'nothing 102 makes is open to everyone: ' || (not exists (select 1 from pg_proc p, aclexplode(p.proacl) q where p.pronamespace = 'public'::regnamespace and p.proname = any (tims || inner_) and q.grantee = 0)
+  out := out || 'nothing 108 makes is open to everyone: ' || (not exists (select 1 from pg_proc p, aclexplode(p.proacl) q where p.pronamespace = 'public'::regnamespace and p.proname = any (tims || inner_) and q.grantee = 0)
       and (select bool_and(p.proacl is not null) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (tims || inner_))) || '; ';
   out := out || 'the table: row security on, read only: ' || (select c0.relrowsecurity and has_table_privilege('authenticated', c0.oid, 'SELECT') and not has_table_privilege('authenticated', c0.oid, 'INSERT') and not has_table_privilege('authenticated', c0.oid, 'UPDATE') and not has_table_privilege('authenticated', c0.oid, 'DELETE') and not has_table_privilege('anon', c0.oid, 'SELECT')
       from pg_class c0 where c0.oid = 'public.property_ties'::regclass) || '; ';
@@ -810,6 +821,32 @@ revoke all on function public.property_owners_now(), public.property_touch_peopl
       out := out || 'doubles ' || n || ': a tie left on the file that went can''t be opened: ' || coalesce((x = 'One of the two homes is in Removed. Bring it back first'), false) || '; ';
     exception when others then out := out || 'DOUBLES WENT WRONG ' || n || ' (' || sqlerrm || '); '; end;
   end loop;
+
+  -- ── two people, and two goals, joined on the doubles page: his own ties are of homes, so none moves, and what the records say follows them ──
+  begin
+    insert into public.properties (address, stage, profile_only) values ('9061 Rbtime Street, Rbvale', 'appraisal', false) returning id into o1; insert into public.properties (address, stage, profile_only) values ('9062 Rbtime Street, Rbvale', 'appraisal', false) returning id into o2;
+    insert into public.crm_contacts (kind, display_name) values ('person', 'Gil Rbtimeseven') returning id into cy; insert into public.crm_contacts (kind, display_name) values ('person', 'Gil Rbtimeseven') returning id into cz;
+    insert into public.crm_contact_methods (contact_id, kind, value) values (cy, 'email', 'rb-pt-gil@example.com'), (cz, 'email', 'rb-pt-gil@example.com');
+    insert into public.crm_property_links (contact_id, property_id, role) values (cy, o1, 'owner'), (cz, o2, 'owner');
+    tie1 := (public.agent_home_tie(jsonb_build_object('do', 'add', 'property', o1, 'other', c, 'words', 'Rb stays put'))->>'id')::uuid;
+    select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) into x from public.property_ties q;
+    j := public.agent_home_ties(o1)->'ties';
+    j2 := public.agent_person_double_join(cy, cz, public.agent_double_get('person', cy, cz)->>'seen');
+    out := out || 'two people joined: his own ties are as they were, and their two homes are tied by them: ' || coalesce(j2->>'state' = 'joined' and not exists (select 1 from jsonb_array_elements(j) q where q->>'property_id' = o2::text) and x = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.property_ties q)
+      and exists (select 1 from jsonb_array_elements(public.agent_home_ties(o1)->'ties') q, jsonb_array_elements(q->'why') w where q->>'property_id' = o2::text and w->>'kind' = 'owns'), false) || '; ';
+    insert into public.leads (kind, place, property_id, contact_id) values ('seller', '9061 Rbtime Street, Rbvale', o1, cy) returning id into l1; insert into public.leads (kind, place, property_id, contact_id) values ('seller', '9061 Rbtime Street, Rbvale', o1, cy) returning id into l2;
+    select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) into x from public.property_ties q;
+    j2 := public.agent_goal_double_join(l1, l2, public.agent_double_get('goal', l1, l2)->>'seen');
+    out := out || 'two goals joined: the home''s ties are as they were: ' || coalesce(j2->>'state' = 'joined' and x = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.property_ties q) and exists (select 1 from jsonb_array_elements(public.agent_home_ties(o1)->'ties') q where q->>'property_id' = c::text), false) || '; ';
+  exception when others then out := out || 'JOINING PEOPLE OR GOALS WENT WRONG (' || sqlerrm || '); '; end;
+
+  -- ── someone met on a run (101): by the rule there already, a door knock at a home is one of its visits; an event is not ──
+  begin
+    perform public.agent_met_save('{"how":"Door knock","who":"Just met","name":"Hal Rbtimeeight","address":"9023 Rbtime Street, Rbvale","at":"2026-12-20T02:00:00Z","note":"Rb at the door"}');
+    perform public.agent_met_save('{"how":"Event","who":"Just met","name":"Ida Rbtimenine","address":"9023 Rbtime Street, Rbvale","at":"2026-12-20T03:00:00Z","note":"Rb at the fair"}');
+    j := public.agent_home_ties(n2)->'made';
+    out := out || 'someone met at the door is a visit at that home, someone met at an event is not: ' || ((select count(*) from jsonb_array_elements(j) q where q->>'channel' = 'door_knock' and q->>'summary' = 'Rb at the door' and q->>'who' = 'Hal Rbtimeeight') = 1 and not exists (select 1 from jsonb_array_elements(j) q where q->>'summary' like '%Rb at the fair%')) || '; ';
+  exception when others then out := out || 'SOMEONE MET WENT WRONG (' || sqlerrm || '); '; end;
 
   -- ── reading changes nothing, and nobody else reads it ──
   select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) into x from public.property_timelines q; perform public.agent_home_timelines(), public.agent_home_ties(a);

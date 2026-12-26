@@ -1,4 +1,4 @@
-// 102, part B, what the second review found, each with a check that fails without its fix (PORTAL_BUNDLE tries an older portal.js), with invented homes
+// 108, part B, what the second review found, each with a check that fails without its fix (PORTAL_BUNDLE tries an older portal.js), with invented homes
 // and people: a settled home keeps its seller's own touch points; the keyboard's place when the timelines arrive; a touch that becomes a scroll, and a
 // page still moving, are never drawn over; Back to where he was last, and after they didn't load the first time; the Map and Suburbs never wait for
 // them; Try again on the tiles; and two records of one home joined on the doubles page. SHOTS=folder keeps the pictures.
