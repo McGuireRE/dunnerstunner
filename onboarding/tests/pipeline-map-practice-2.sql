@@ -307,7 +307,8 @@ begin
   for x in select q.fields, q.state, q.contact_id from public.lockedon_records q where q.kind = 'client' and q.lockedon_id = cl and q.fields->>'dnc' = 'true' and not public.lockedon_not_for(cl, r)
       union all select q.fields, q.state, null from public.lockedon_records q where q.state = 'check' and q.fields->>'dnc' = 'true' and public.lockedon_text(q.fields, 'client_id', 200) = cl loop
     fit := coalesce(fit, public.lockedon_fit(array[public.lockedon_text(r, 'name', 200)]));
-    ns := coalesce(x.fields->'gave', '[]'::jsonb) || coalesce(x.fields->'nm', '[]'::jsonb) || public.lockedon_fit(array[public.lockedon_text(x.fields, 'name', 200)]) || public.lockedon_fit_of(x.contact_id);
+    ns := coalesce(x.fields->'gave', '[]'::jsonb) || coalesce(x.fields->'nm', '[]'::jsonb) || public.lockedon_fit(array[public.lockedon_text(x.fields, 'name', 200)])
+      || case when not x.fields ? 'gave' or public.lockedon_marked_by(x.contact_id) then public.lockedon_fit_of(x.contact_id) else '[]' end;   -- (given for somebody else, the one who only has the number is not whose it is)
     if x.fields ? 'any' or ns @> '[{"o":"?"}]' or coalesce(public.lockedon_fits(ns, fit), true) then return 'yes'; end if;
     ask := true;
   end loop;
@@ -1374,7 +1375,7 @@ begin
     'waits', (select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('name', nullif(public.lockedon_text(w.fields, 'name', 200), ''), 'address', nullif(public.lockedon_text(w.fields, 'address', 300), ''))) order by w.said_at, w.id), '[]'::jsonb) from public.lockedon_waiting(c.id) w where g.state = 'matched')) from public.crm_contacts c where c.id = p_contact);
 end $$;
 create function public.agent_lockedon_lift(p_contact uuid, p_waiting int default 0) returns jsonb language plpgsql security definer set search_path = public as $$
-declare c public.crm_contacts; g public.lockedon_records; x public.lockedon_records; f jsonb; rest jsonb; ks text[]; bs text[]; n int; own boolean; ws uuid[]; wk text[]; ns text[]; mine boolean; more jsonb; theirs jsonb; part_ text[];
+declare c public.crm_contacts; g public.lockedon_records; x public.lockedon_records; f jsonb; rest jsonb; ks text[]; bs text[]; n int; own boolean; ws uuid[]; wk text[]; ns text[]; mine boolean; more jsonb; theirs jsonb; part_ text[]; kept jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   perform pg_advisory_xact_lock(hashtext('lockedon'));
@@ -1398,6 +1399,7 @@ begin
   bs := array(select public.lockedon_code('by|' || m.value_norm) from public.crm_contact_methods m where m.contact_id = p_contact and m.kind in ('email', 'mobile', 'phone') and public.lockedon_reach(m.kind, m.value) <> '');
   part_ := array(select distinct k.key from public.lockedon_records q cross join lateral jsonb_each(q.fields->'m') k cross join lateral jsonb_array_elements(q.fields->'nm') z where q.kind = 'client' and q.state <> 'check' and (q.contact_id = p_contact or q.lockedon_id = any (ks))
     and k.key <> all (ns) and k.value ? coalesce(z->>'f', z->>'o') and public.lockedon_fits(jsonb_build_array(z), f));
+  kept := (select jsonb_agg(z) from public.lockedon_records q cross join lateral jsonb_array_elements(public.lockedon_gave_rest(q.fields, f, true)) z where q.kind = 'client' and q.lockedon_id = any (ns) and z->>'o' <> '?' and public.lockedon_fits(jsonb_build_array(z), f) is false);
   for x in select * from public.lockedon_records q where q.kind = 'client' and q.state <> 'check' and q.fields->>'dnc' = 'true' and (q.contact_id = p_contact or q.lockedon_id = c.lockedon_client_id or q.lockedon_id = any (ks) or q.fields->'by' ?| bs
       or (q.contact_id is null and (q.lockedon_id = any (ns) or q.fields->'m' ?| (ns || part_)))) order by q.id for update loop
     mine := x.contact_id is not distinct from p_contact or x.lockedon_id = any (ks || ns) or coalesce(x.fields->'by' ?| bs, false);
@@ -1405,6 +1407,10 @@ begin
       where y.value = '[]' or y.value - coalesce(o.gone, '{}') <> '[]');
     rest := (select jsonb_agg(z) from jsonb_array_elements(x.fields->'nm') z where not ((mine or x.fields->'m' ?| part_) and coalesce(public.lockedon_fits(jsonb_build_array(z), f), not exists (select 1 from jsonb_each(more) y where y.value ? coalesce(z->>'f', z->>'o'))))
       and (exists (select 1 from jsonb_each(more) y where y.value ? coalesce(z->>'f', z->>'o')) or not exists (select 1 from jsonb_each(x.fields->'m') y where y.value ? coalesce(z->>'f', z->>'o'))));
+    if kept is not null and not mine then
+      rest := (select jsonb_agg(z) from jsonb_array_elements(x.fields->'nm') z where coalesce(rest @> jsonb_build_array(z), false) or (public.lockedon_fits(jsonb_build_array(z), kept) and public.lockedon_fits(jsonb_build_array(z), f) is false));
+      more := more || coalesce((select jsonb_object_agg(q.key, q.v) from (select y.key, (select jsonb_agg(w) from jsonb_array_elements(y.value) w where exists (select 1 from jsonb_array_elements(rest) z where coalesce(z->>'f', z->>'o') = w #>> '{}')) v from jsonb_each(x.fields->'m') y where y.key = any (ns)) q where q.v is not null), '{}');
+    end if;
     theirs := (select jsonb_object_agg(y.key, y.value) from jsonb_each(more) y where y.value = '[]' and exists (select 1 from public.lockedon_records o where o.kind = 'mark' and o.state = 'matched' and o.lockedon_id <> p_contact::text and o.fields->'by' ? y.key));
     if rest is null and not mine and more <> '{}'::jsonb then update public.lockedon_records set fields = fields || jsonb_build_object('m', more) where id = x.id;
     elsif rest is not null then   -- somebody else's too: it stays theirs

@@ -1299,6 +1299,16 @@ begin
     perform pg_temp.rb_feed('{"id":"RBYC15","name":"Kit Rbyfourteen","phone":"021 000 1814"}');
     out := out || 'N3. no number is marked with nobody''s name beside it: ' || pg_temp.rb_ok(pg_temp.rb_p(c2) = 'do_not_contact opted_out 0 matched' and not exists (select 1 from public.lockedon_records where kind = 'client' and lockedon_id ~ '^RBYC' and fields->>'dnc' = 'true' and jsonb_array_length(coalesce(fields->'gave', '[]')) = 0)) || '; ';
     out := out || 'N3. each of theirs asks about another name: ' || pg_temp.rb_ok(public.lockedon_flag('{"name":"Lou Rbyfifteen","client_id":"RBYC14"}') = 'ask' and public.lockedon_flag('{"name":"Lou Rbyfifteen","client_id":"RBYC15"}') = 'ask' and public.lockedon_flag('{"name":"Kit Rbyfourteen","client_id":"RBYC15"}') = 'yes') || '; ';
+    -- one number for two marked people, one after the other, and the mark taken off the second
+    perform pg_temp.rb_feed('{"id":"RBYC16","name":"May Rbysixteen","email":"rby-may@example.com","dnc":"Yes"}');
+    perform pg_temp.rb_in('[{"n":1,"id":"RBY26","status":"Rb prospect","address":"9826 Rbmap Street, Rbvale","name":"Nic Rbyseventeen","email":"rby-nic@example.com","client_id":"RBYC16","dnc":"Yes"}]'::jsonb); c3 := pg_temp.rb_at('9826 Rbmap Street, Rbvale');
+    ok := pg_temp.rb_p(c3) = 'do_not_contact opted_out 0 matched'; perform public.agent_lockedon_lift(c3, 0);
+    out := out || 'N3. taken off one of two that had a number, the other''s stays held by the email it came with: ' || pg_temp.rb_ok(ok and pg_temp.rb_p(c3) = 'active unknown 1' and pg_temp.rb_p(pg_temp.rb_lead('9827 Rbmap Street, Rbvale', 'May Rbysixteen', 'rby-may@example.com', null)) = 'do_not_contact opted_out 0 matched') || '; ';
+    -- taken off somebody, and their number then given, marked, to another name
+    perform pg_temp.rb_in('[{"n":1,"id":"RBY27","status":"Rb prospect","address":"9828 Rbmap Street, Rbvale","name":"Pat Rbyeighteen","phone":"021 000 1818","client_id":"RBYC18","dnc":"Yes"}]'::jsonb); c4 := pg_temp.rb_at('9828 Rbmap Street, Rbvale'); perform public.agent_lockedon_lift(c4, 0);
+    perform pg_temp.rb_met('{"phone":"021 000 1819"}'); perform pg_temp.rb_in('[{"n":1,"id":"RBY28","status":"Rb gone","name":"Rex Rbynineteen","phone":"021 000 1819","client_id":"RBYC18","dnc":"Yes"}]'::jsonb);
+    perform pg_temp.rb_in('[{"n":1,"id":"RBY29","status":"Rb prospect","address":"9828 Rbmap Street, Rbvale","name":"Pat Rbyeighteen","client_id":"RBYC19"}]'::jsonb);
+    out := out || 'N3. a number marked for another name since does not mark the one it was taken off: ' || pg_temp.rb_ok(not public.lockedon_marked_by(c4) and (select status = 'active' from public.crm_contacts where id = c4)) || '; ';
   exception when others then out := out || 'A NUMBER UNDER ANOTHER NAME WENT WRONG (' || sqlerrm || '); '; end;
   begin   -- N4. archived and the letters
     c1 := pg_temp.rb_lead('9830 Rbmap Street, Rbvale', 'Meg Rbytwenty', null, '021 000 1820'); perform pg_temp.rb_feed('{"id":"RBYC20","name":"Meg Rbytwenty","phone":"021 000 1820","dnc":"Yes"}');

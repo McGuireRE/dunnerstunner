@@ -23,6 +23,10 @@
 //             import whose home has been joined to another is refused its Undo, and nothing is changed by the try.
 //   hidden    (not a race) what he did himself between two imports still holds the first one, though the second and its Undo have written on the same
 //             lead since: his words on it, and a lead of his own at that home.
+//   saved     somebody marked is added, and somebody else is given the marked one's name, while a message or an import has LockedOn's lock: he never waits,
+//             and the next message or import marks them.
+//   letters   (not a race) across real transactions: the letters' own stop, put on somebody an import marked, does not hold that import's Undo, and goes
+//             on holding the letters after it. A stop he put on himself does hold it.
 // Makes a scratch database from a stand-in (SR_TEMPLATE, default lc_tpl: tests/leads-cards-build.sh makes it), puts on 099 and 107 (099 only when it
 // is not there yet), then invented rows.
 // SR_PREFIX names the scratch database (default race_). SR_107 is another copy of the migration to try, to see a check fail on older code.
@@ -152,6 +156,19 @@ const feed = (o) => `select public.lockedon_feed((select value from public.app_s
       const A1 = await bring([row(1, 'RH' + no, no)]); await wait(20); const l = await one(`select lead_id from public.lockedon_records where lockedon_id = 'RH${no}'`); await as(his(l)); await wait(20); const s0 = await one(snap);
       const B1 = await bring([row(1, 'RH' + (no + 1), no, { name: 'Yao Rbracehidden' + no, email: `rb-race-yao${no}@example.com` })]); await wait(20); await as(undo(B1)); await wait(20); ok(await one(snap) === s0, `hidden, ${k}: the second import undone left something`);
       const u = await psql(tx(undo(A1))); out['hidden' + no] = (u.e.match(/ERROR: +([^\n]*)/) || [])[1] || 'UNDONE'; ok(u.c && /^Something has been added .*so this import stays$/.test(out['hidden' + no]) && await one(snap) === s0, `hidden, ${k}: ${out['hidden' + no]}`); }
+    // saved
+    for (const [k, byFile, rename] of [['a message, somebody added', false, false], ['a message, a name put on', false, true], ['an import, somebody added', true, false], ['an import, a name put on', true, true]]) {
+      const no = 9240 + 4 * (+byFile * 2 + +rename), nm = 'Zoe Rbracesaved' + no, ph = '021 000 ' + no, id = 'RCS' + no, by = `c.id in (select contact_id from public.crm_contact_methods where value_norm = '021000${no}')`;
+      let cid = ''; if (rename) { await as(`select public.agent_met_save('{"how":"Door knock","who":"Just met","phone":"${ph}"}');`); cid = await one(`select id from public.crm_contacts c where ${by}`); }
+      const A3 = byFile ? await marked([row(1, 'R' + no, no, { status: 'Sold', name: nm, phone: ph, client_id: id, dnc: 'Yes' })]) : feed({ type: 'client', id, said_at: AT, name: nm, phone: ph, dnc: true });
+      const t0 = Date.now(), p1 = psql(tx(A3, 1.5)); await wait(300); const b = await psql(tx(rename ? `select public.agent_contact_save('${cid}', '{"name":"${nm}"}');` : `select public.agent_lead_create('{"kind":"seller","address":"${no + 1} Rbrace Street, Rbvale","name":"${nm}","phone":"${ph}"}');`)), quick = Date.now() - t0 < 1400; fine([await p1, b], 'saved, ' + k); ok(quick, `saved, ${k}: he waited for it`);
+      const st = `select string_agg(c.status || ' ' || c.marketing_consent || ' ' || (select count(*) from public.crm_contact_methods m where m.contact_id = c.id and m.opted_out_at is null), ',') from public.crm_contacts c where ${by}`, was = await one(st); if (byFile) await bring([row(1, 'R' + (no + 2), no + 2)]); else await psql(feed({ type: 'client', id: 'RCSX' + no, said_at: AT, name: 'Abe Rbraceelse' }));
+      const now = await one(st); ok(now === 'do_not_contact opted_out 0' && await one(`select count(*) from public.lockedon_records where state = 'new'`) === '0', `saved, ${k}: ${was}, then ${now}`); out['saved' + no] = `${was}, then ${now}`; }
+    // letters
+    { const send = async no => { await as(`select public.agent_outreach_file('${JSON.stringify({ format: 'mre.outreach/1', batch: 'rb-race-' + no, name: 'Rb race', kind: 'letter', suburb: 'Rbvale', rows: [{ address: `${no} Rbrace Street, Rbvale`, names: 'Abel Rbraceletter' + no }] })}'::jsonb);`); return one(`select x.send || ' ' || x.why from public.outreach_rows x join public.outreach_batches b on b.id = x.batch_id where b.batch_key = 'rb-race-${no}'`); };
+      const mk = no => [row(1, 'R' + no, no, { name: 'Abel Rbraceletter' + no, phone: '021 000 ' + no, dnc: 'Yes' })], R8 = await bring(mk(9260)); await wait(20); await as('select public.agent_outreach_sweep();'); await wait(20);
+      ok(await one(`select kind from public.outreach_stops where names = 'Abel Rbraceletter9260'`) === 'status', 'letters: the portal\'s own stop is there'); const u8 = await psql(tx(undo(R8))); ok(u8.c === 0 && await one(`select count(*) from public.crm_contacts where display_name = 'Abel Rbraceletter9260'`) === '0', 'letters: its own stop held the Undo: ' + u8.e.slice(0, 200)); out.letters = await send(9260); ok(out.letters === 'left_out stop', 'letters: after the Undo: ' + out.letters);
+      const R9 = await bring(mk(9262)); await wait(20); const c9 = await one(`select id from public.crm_contacts where display_name = 'Abel Rbraceletter9262'`); await as(`select public.agent_outreach_stop('${JSON.stringify({ names: 'Abel Rbraceletter9262', contact_id: c9, why: 'asked' })}'::jsonb);`); const u9 = await psql(tx(undo(R9))); out.lettersHis = (u9.e.match(/ERROR: +([^\n]*)/) || [])[1]; ok(u9.c && /^Something has been added to .*so this import stays$/.test(out.lettersHis), 'letters: his own stop did not hold the Undo: ' + out.lettersHis); }
   } catch (e) { errs.push(String(e.message || e)); } finally { execFileSync(D0, [...DA, DB], { cwd: '/tmp' }); }
   console.log(JSON.stringify({ out, errs }, null, 1)); process.exit(errs.length ? 1 : 0);
 })();
