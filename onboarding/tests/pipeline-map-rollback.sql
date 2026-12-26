@@ -1159,6 +1159,18 @@ begin
     out := out || 'M4. only a question is left for somebody it was taken off: it is asked, never marked: ' || pg_temp.rb_ok(public.lockedon_flag(j) = 'yes' and public.lockedon_would(j, c1) = 'ask' and public.lockedon_mark(j, null) ? 'off' and pg_temp.rb_p(c1) like 'active%') || '; ';
   exception when others then out := out || 'ONE ROW AND MORE THAN ONE PERSON WENT WRONG (' || sqlerrm || '); '; end;
   begin
+    -- (found by the random test) a mark for one name on a LockedOn number goes on somebody of another name who has that number, and an Undo then takes them out
+    perform pg_temp.rb_in('[{"n":1,"id":"RBX71","status":"Rb prospect","address":"9747 Rbmap Street, Rbvale","name":"Ike Rbxthirtyfive","email":"rbx-ike35@example.com","client_id":"RBXC71","dnc":"Yes"},{"n":2,"id":"RBX72","status":"Rb gone","address":"9748 Rbmap Street, Rbvale","name":"Joy Rbxthirtysix","client_id":"RBXC71","dnc":"Yes"}]'::jsonb);
+    c1 := pg_temp.rb_at('9747 Rbmap Street, Rbvale'); ok := pg_temp.rb_p(c1) like 'do_not_contact%'; perform public.agent_lockedon_undo((select r.id from public.lockedon_runs r where r.undone_at is null order by r.n desc limit 1));
+    out := out || 'M4. a LockedOn number keeps every name it was marked for, when the person it was on is taken out again: ' || pg_temp.rb_ok(ok and not exists (select 1 from public.crm_contacts c where c.id = c1) and public.lockedon_flag('{"name":"Joy Rbxthirtysix","client_id":"RBXC71"}') = 'yes' and public.lockedon_flag('{"name":"Ike Rbxthirtyfive","client_id":"RBXC71"}') = 'yes') || '; ';
+  exception when others then out := out || 'ONE ROW AND MORE THAN ONE PERSON WENT WRONG (' || sqlerrm || '); '; end;
+  begin
+    -- (found by the random test) a couple's mark goes on somebody of neither name, by a LockedOn number that is marked and theirs: the couple's names stay on their numbers
+    perform pg_temp.rb_in('[{"n":1,"id":"RBX73","status":"Rb prospect","address":"9749 Rbmap Street, Rbvale","name":"Kay Rbxthirtyseven","email":"rbx-kay37@example.com","client_id":"RBXC73","dnc":"Yes"}]'::jsonb); c1 := pg_temp.rb_at('9749 Rbmap Street, Rbvale');
+    perform pg_temp.rb_in('[{"n":1,"id":"RBX74","status":"Rb gone","address":"9750 Rbmap Street, Rbvale","name":"Lyn and Max Rbxthirtyeight","phone":"021 000 1738","client_id":"RBXC73","dnc":"Yes","more":{"phone":["021 000 1739"]}}]'::jsonb);
+    out := out || 'M4. a couple''s mark that went on somebody of neither name still knows the couple by each number: ' || pg_temp.rb_ok(pg_temp.rb_p(c1) like 'do_not_contact%' and public.lockedon_flag('{"name":"Lyn Rbxthirtyeight","phone":"021 000 1738"}') = 'yes' and public.lockedon_flag('{"name":"Max Rbxthirtyeight","phone":"021 000 1739"}') = 'yes') || '; ';
+  exception when others then out := out || 'ONE ROW AND MORE THAN ONE PERSON WENT WRONG (' || sqlerrm || '); '; end;
+  begin
     -- M5. a marked person archived and brought back
     c1 := pg_temp.rb_lead('9719 Rbmap Street, Rbvale', 'Lou Rbxthirteen', 'rbx-lou13@example.com', '021 000 1713'); perform public.agent_lockedon_mark(c1);
     perform pg_temp.rb_in('[{"n":1,"id":"RBX20","status":"Rb gone","address":"9720 Rbmap Street, Rbvale","name":"Lou Rbxthirteen","email":"rbx-lou13@example.com","dnc":"Yes"}]'::jsonb); x := pg_temp.rb_p(c1);

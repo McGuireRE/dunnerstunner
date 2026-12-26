@@ -604,9 +604,9 @@ end $$;
 create function public.lockedon_mark_ways(p_contact uuid, p_r jsonb) returns void language plpgsql security definer set search_path = public as $$
 declare k text; f jsonb := public.lockedon_fit_of(p_contact); mk text := case when p_r is not null and public.lockedon_text(p_r, 'client_id', 200) || public.lockedon_text(p_r, 'email', 200) || public.lockedon_text(p_r, 'phone', 40) <> '' then public.lockedon_mark_key(p_r) end;
 begin
-  -- (of two people in one name only the one it is: the other is not marked by this)
+  -- (of two people in one name only the one it is: the other is not marked by this. When it is neither, on somebody by the LockedOn number alone, both names are kept)
   -- (and a row with no mark of its own that he has said is them under another name: that name is not a marked one)
-  if jsonb_array_length(f) = 0 or (not public.person_joint(public.lockedon_text(p_r, 'name', 200)) and (public.lockedon_marked(p_r, 'dnc') or public.lockedon_fits(public.lockedon_fit(array[public.lockedon_text(p_r, 'name', 200)]), f))) then f := f || public.lockedon_fit(array[public.lockedon_text(p_r, 'name', 200)]); end if;
+  if jsonb_array_length(f) = 0 or (public.lockedon_marked(p_r, 'dnc') and public.lockedon_fits(public.lockedon_fit(array[public.lockedon_text(p_r, 'name', 200)]), f) = false) or (not public.person_joint(public.lockedon_text(p_r, 'name', 200)) and (public.lockedon_marked(p_r, 'dnc') or public.lockedon_fits(public.lockedon_fit(array[public.lockedon_text(p_r, 'name', 200)]), f))) then f := f || public.lockedon_fit(array[public.lockedon_text(p_r, 'name', 200)]); end if;
   for k in select q.k || public.lockedon_code(q.v) from (select 'email:' k, unnest(public.lockedon_all(p_r, 'email')) v union select 'phone:', unnest(public.lockedon_all(p_r, 'phone'))
       union select case when m.kind = 'email' then 'email:' else 'phone:' end, public.lockedon_reach(case when m.kind = 'email' then 'email' else 'mobile' end, m.value) from public.crm_contact_methods m where m.contact_id = p_contact and m.kind in ('email', 'mobile', 'phone')) q where q.v <> '' order by 1 loop
     insert into public.lockedon_records as q (kind, lockedon_id, fields, said_at, state, contact_id, came) values ('client', k, public.lockedon_nm('{"dnc":true}', f, mk), 'epoch', 'matched', p_contact, 'file')
@@ -648,8 +648,9 @@ create function public.lockedon_no_contact(p_contact uuid, p_client text, p_r js
 declare new_ boolean;
 begin
   perform public.lockedon_mark_hold(p_client, null, null, p_contact, null);
-  -- (in their own name, so it is still known whose it was once they have gone)
-  if p_client <> '' and public.lockedon_fits(public.lockedon_fit(array[public.lockedon_text(p_r, 'name', 200)]), public.lockedon_fit_of(p_contact)) then update public.lockedon_records set fields = fields || public.lockedon_gave(fields, p_r) where kind = 'client' and lockedon_id = p_client; end if;
+  -- (in their own name, so it is still known whose it was once they have gone; and in another name beside theirs, when LockedOn has given the number for both)
+  if p_client <> '' and public.lockedon_text(p_r, 'name', 200) <> '' then update public.lockedon_records set fields = fields || public.lockedon_gave(fields, p_r) where kind = 'client' and lockedon_id = p_client
+    and (public.lockedon_fits(public.lockedon_fit(array[public.lockedon_text(p_r, 'name', 200)]), public.lockedon_fit_of(p_contact)) or public.lockedon_fits(fields->'gave', public.lockedon_fit_of(p_contact))); end if;
   perform public.lockedon_mark_ways(p_contact, p_r);
   new_ := public.lockedon_close(p_contact, null);
   -- (what said it: taken off, none of those says it again, though somebody else may have them too)
