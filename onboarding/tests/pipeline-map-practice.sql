@@ -1026,7 +1026,7 @@ begin
     end if;
   end if;
   if cid is not null and fl = 'ask' and not dnc and (public.lockedon_on(cid)).state = 'check' then
-    why := concat_ws('. ', nullif(why, ''), 'LockedOn says do not contact for someone ' || case when public.lockedon_number(r) = 'ask' then 'else with this LockedOn number' when public.lockedon_nameless(r - 'client_id') then 'of this name' else 'else with this email or number' end || ', so emails and calls to them are off until you say in To check if it is them (letters stop only in the marked name or at that address)'); end if;
+    why := concat_ws('. ', nullif(why, ''), 'LockedOn says do not contact for someone ' || case when public.lockedon_number(r) = 'ask' then 'else with this LockedOn number' when public.lockedon_nameless(r - 'client_id') then 'of this name' else 'else with this email or number' end || ', so emails and calls to them are off until you say in To check if it is them (letters stop only in the marked name)'); end if;
   if ch->>'person' = 'none' then keep := true; end if;   -- "Leave the person off", said once, holds for this home too
   if dnc and mark_ is null then
     if cid is not null and not coalesce(mk ? 'unsure', false) then perform public.lockedon_mark_done(r, cid); mark_ := 'carried'; elsif res = 'check' then mark_ := 'waits'; else mark_ := public.lockedon_mark_put(r, coalesce(mk, public.lockedon_mark(r, null)), p_said, p_came, else_); end if;
@@ -1124,7 +1124,7 @@ declare x jsonb; w jsonb := '[]'::jsonb; ppl text[]; ad text; ky text; wo text[]
 begin
   if jsonb_typeof(p_rows) is distinct from 'array' then return w; end if;
   for x in select z from jsonb_array_elements(p_rows) with ordinality q(z, o) where o <= 100 and jsonb_typeof(z) = 'object' and public.lockedon_marked(z, 'dnc') order by o loop
-    ppl := array(select t from unnest(public.outreach_people(to_jsonb(regexp_replace(public.lockedon_text(x, 'name', 200), '\s*\+\s*', ' & ', 'g')))) with ordinality q(t, o) where position(' ' in public.directory_fold(t)) > 0 order by o);
+    ppl := array(select t from unnest(public.outreach_people(to_jsonb(regexp_replace(public.lockedon_text(x, 'name', 200), '\s*\+\s*', ' & ', 'g')))) with ordinality q(t, o) where position(' ' in public.directory_fold(t)) > 0 and public.directory_fold(t) !~ '^((to|the|and|or|new|current|registered|property|home|homeowners?|house|owners?|occupiers?|occupants?|residents?|tenants?|householders?|vendors?|sellers?|unknown|not|known|no|name)( |$))+$' order by o);
     ppl := public.outreach_askers(ppl, public.outreach_aside(ppl, '{}', '{}'));
     ad := case when x->>'type' = 'inspection' then '' else public.lead_addr(public.lockedon_text(x, 'address', 300)) end; ky := case when length(ad) >= 3 then public.outreach_key(ad, '') end;
     if cardinality(ppl) = 0 and ky is null then continue; end if;
@@ -1144,11 +1144,11 @@ begin
   with n as materialized (select distinct string_to_array(public.directory_fold(v), ' ') t from jsonb_array_elements(p_want) z cross join lateral jsonb_array_elements_text(z->'people') v),
     c as materialized (select k.id, string_to_array(public.directory_fold(concat_ws(' ', k.display_name, k.legal_name, k.first_name, k.preferred_name, k.last_name)), ' ') t from public.crm_contacts k
       where k.status = 'do_not_contact' and not coalesce(k.custom, '{}'::jsonb) ?| array['joined_to', 'outreach_to'])
-  select coalesce(array_agg(distinct public.directory_fold(m.t)), '{}') into on_ from c cross join lateral unnest(public.outreach_person_names(array[c.id])) m(t) where exists (select 1 from n where n.t <@ c.t);
+  select coalesce(array_agg(distinct public.directory_fold(m.t)), '{}') into on_ from c cross join lateral unnest(public.outreach_person_names(public.outreach_person_all(c.id))) m(t) where exists (select 1 from n where n.t <@ c.t);
   for x in select z from jsonb_array_elements(p_want) with ordinality q(z, o) order by o loop
     ppl := array(select jsonb_array_elements_text(x->'people')); f := public.outreach_stop_folds(x->>'names', ppl); ky := x->>'key';
-    if f <@ on_ or exists (select 1 from public.outreach_stops s where s.folds = f and s.kind <> 'died' and case when s.lifted_at is null then s.kind = 'status' or ky is null or s.addr_key = ky
-        else s.why = 'LockedOn: do not contact' and s.addr_key is not distinct from ky end) then continue; end if;
+    if f <@ on_ or exists (select 1 from public.outreach_stops s where (s.folds = f or (ppl = array[x->>'address'] and s.folds = array[public.directory_fold(s.address)] and s.addr_key = ky)) and s.kind <> 'died' and case when s.lifted_at is null then s.kind = 'status' or ky is null or s.addr_key = ky
+        else s.why = 'LockedOn: do not contact' and (ky is null or s.addr_key is null or public.outreach_place(s.addr_key) = public.outreach_place(ky)) end) then continue; end if;
     bs := bs || public.outreach_stop_apply(public.outreach_stop_put(x->>'names', ppl, x->>'address', ky, null, null, 'LockedOn: do not contact', null), null);
   end loop;
   perform public.outreach_settle(bs);
@@ -2021,10 +2021,12 @@ insert into public.app_secrets (name, value) values ('lockedon_feed', encode(ext
 insert into public.app_secrets (name, value) values ('lockedon_codes', encode(extensions.gen_random_bytes(32), 'hex')) on conflict (name) do nothing;
 
 create function public.lockedon_feed(p_secret text, p jsonb) returns jsonb language plpgsql security definer set search_path = public set jit = off as $$
-declare r jsonb; lt jsonb := public.lockedon_letters_take(jsonb_build_array(p));
+declare r jsonb; lt jsonb := '[]'::jsonb;
 begin
+  if sha256(convert_to(coalesce(p_secret, ''), 'UTF8')) = (select sha256(convert_to(s.value, 'UTF8')) from public.app_secrets s where s.name = 'lockedon_feed') then lt := public.lockedon_letters_take(jsonb_build_array(p)); end if;
   r := public.lockedon_message(p_secret, p);
-  if not r ? 'refused' then perform public.lockedon_letters_put(lt); perform public.lockedon_looks(); end if;
+  if coalesce(r->>'refused', 'on') = 'on' then perform public.lockedon_letters_put(lt); end if;   -- (a visit with a wrong day: its mark is kept all the same)
+  if not r ? 'refused' then perform public.lockedon_looks(); end if;
   return r;
 end $$;
 create function public.lockedon_message(p_secret text, p jsonb) returns jsonb language plpgsql security definer set search_path = public set jit = off as $$
