@@ -329,7 +329,7 @@ begin
   for x in select q.state, q.contact_id, q.lockedon_id = ke as mail, q.fields from public.lockedon_records q where q.kind = 'client' and q.fields->>'dnc' = 'true' and q.lockedon_id in (ke, kh) and not public.lockedon_not_for(q.lockedon_id, r) loop
     free_ := x.state <> 'matched' or cardinality(case when x.mail then public.lockedon_holders(em, null) else public.lockedon_holders(null, ph) end) = 0;
     if nm <> '' then fit := coalesce(fit, public.lockedon_fit(array[raw])); end if;
-    f := (nm = '' and not (no_ and x.fields ? 'nm')) or coalesce(public.lockedon_fits(x.fields->'nm', fit), false) or (jsonb_array_length(public.lockedon_fit_of(x.contact_id)) > 0 and coalesce(public.person_name_fits(x.contact_id, raw, true), false));
+    f := (nm = '' and not (no_ and x.fields ? 'nm')) or coalesce(public.lockedon_fits(x.fields->'nm', fit), false) or (nm <> '' and jsonb_array_length(public.lockedon_fit_of(x.contact_id)) > 0 and coalesce(public.person_name_fits(x.contact_id, raw, true), false));
     any_ := not two and (x.fields ? 'any' or (public.lockedon_fits(x.fields->'nm', fit) is null and not (no_ and x.fields ? 'nm')));
     if free_ and (f or any_) then return 'yes'; end if;
     if not free_ then   -- somebody here has it, and the mark is on them: theirs when the name fits; when it came with no name, only Tim can say
@@ -3155,6 +3155,12 @@ revoke all on function public.map_keys(text), public.map_key(text), public.map_k
     perform pg_temp.rb_in('[{"n":1,"id":"RBX76","status":"Rb gone","address":"9755 Rbmap Street, Rbvale","name":"Oli Rbxfortythree","email":"rbx-oli43@example.com","dnc":"Yes"}]'::jsonb); perform public.agent_lockedon_lift(c3, (select count(*)::int from public.lockedon_waiting(c3)));
     perform public.lockedon_mark_own('{"name":"Oli Rbxfortythree"}', now(), 'file', 'held');
     out := out || 'M4. a couple''s row he says is them does not ask again by a name he has taken the mark off: ' || pg_temp.rb_ok(public.lockedon_flag('{"name":"Oli Rbxfortythree"}') = 'ask' and public.lockedon_would('{"name":"Oli and Pat Rbxfortythree","client_id":"RBXC76"}', c3) is null) || '; ';
+  exception when others then out := out || 'ONE ROW AND MORE THAN ONE PERSON WENT WRONG (' || sqlerrm || '); '; end;
+  begin
+    -- (found by the random test) somebody here with no name, and a number held in a marked person's name: only he can say
+    perform pg_temp.rb_feed('{"id":"RBXC77","name":"Quin Rbxfortyfour","phone":"021 000 1744","dnc":"Yes"}'); c1 := pg_temp.rb_lead('9756 Rbmap Street, Rbvale', 'Quin Rbxfortyfour', null, '021 000 1744'); x := pg_temp.rb_p(c1);
+    perform pg_temp.rb_in('[{"n":1,"id":"RBX78","status":"Rb prospect","address":"9757 Rbmap Street, Rbvale","email":"rbx-noname45@example.com","client_id":"RBXC78"}]'::jsonb); c2 := pg_temp.rb_at('9757 Rbmap Street, Rbvale');
+    out := out || 'M7. a blank name is not a name that fits: ' || pg_temp.rb_ok(x like 'do_not_contact%' and pg_temp.rb_p(c2) like 'active%' and public.lockedon_would('{"phone":"021 000 1744"}', c2) is distinct from 'yes') || '; ';
   exception when others then out := out || 'ONE ROW AND MORE THAN ONE PERSON WENT WRONG (' || sqlerrm || '); '; end;
   begin
     -- M5. a marked person archived and brought back

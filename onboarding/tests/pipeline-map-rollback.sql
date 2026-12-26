@@ -1186,6 +1186,12 @@ begin
     out := out || 'M4. a couple''s row he says is them does not ask again by a name he has taken the mark off: ' || pg_temp.rb_ok(public.lockedon_flag('{"name":"Oli Rbxfortythree"}') = 'ask' and public.lockedon_would('{"name":"Oli and Pat Rbxfortythree","client_id":"RBXC76"}', c3) is null) || '; ';
   exception when others then out := out || 'ONE ROW AND MORE THAN ONE PERSON WENT WRONG (' || sqlerrm || '); '; end;
   begin
+    -- (found by the random test) somebody here with no name, and a number held in a marked person's name: only he can say
+    perform pg_temp.rb_feed('{"id":"RBXC77","name":"Quin Rbxfortyfour","phone":"021 000 1744","dnc":"Yes"}'); c1 := pg_temp.rb_lead('9756 Rbmap Street, Rbvale', 'Quin Rbxfortyfour', null, '021 000 1744'); x := pg_temp.rb_p(c1);
+    perform pg_temp.rb_in('[{"n":1,"id":"RBX78","status":"Rb prospect","address":"9757 Rbmap Street, Rbvale","email":"rbx-noname45@example.com","client_id":"RBXC78"}]'::jsonb); c2 := pg_temp.rb_at('9757 Rbmap Street, Rbvale');
+    out := out || 'M7. a blank name is not a name that fits: ' || pg_temp.rb_ok(x like 'do_not_contact%' and pg_temp.rb_p(c2) like 'active%' and public.lockedon_would('{"phone":"021 000 1744"}', c2) is distinct from 'yes') || '; ';
+  exception when others then out := out || 'ONE ROW AND MORE THAN ONE PERSON WENT WRONG (' || sqlerrm || '); '; end;
+  begin
     -- M5. a marked person archived and brought back
     c1 := pg_temp.rb_lead('9719 Rbmap Street, Rbvale', 'Lou Rbxthirteen', 'rbx-lou13@example.com', '021 000 1713'); perform public.agent_lockedon_mark(c1);
     perform pg_temp.rb_in('[{"n":1,"id":"RBX20","status":"Rb gone","address":"9720 Rbmap Street, Rbvale","name":"Lou Rbxthirteen","email":"rbx-lou13@example.com","dnc":"Yes"}]'::jsonb); x := pg_temp.rb_p(c1);

@@ -396,7 +396,7 @@ begin
     free_ := x.state <> 'matched' or cardinality(case when x.mail then public.lockedon_holders(em, null) else public.lockedon_holders(null, ph) end) = 0;
     if nm <> '' then fit := coalesce(fit, public.lockedon_fit(array[raw])); end if;
     -- f: the name is theirs (a marked record here with no name of its own fits nobody's: 028's rule would say yes to any). any_: it came with no name
-    f := (nm = '' and not (no_ and x.fields ? 'nm')) or coalesce(public.lockedon_fits(x.fields->'nm', fit), false) or (jsonb_array_length(public.lockedon_fit_of(x.contact_id)) > 0 and coalesce(public.person_name_fits(x.contact_id, raw, true), false));
+    f := (nm = '' and not (no_ and x.fields ? 'nm')) or coalesce(public.lockedon_fits(x.fields->'nm', fit), false) or (nm <> '' and jsonb_array_length(public.lockedon_fit_of(x.contact_id)) > 0 and coalesce(public.person_name_fits(x.contact_id, raw, true), false));
     any_ := not two and (x.fields ? 'any' or (public.lockedon_fits(x.fields->'nm', fit) is null and not (no_ and x.fields ? 'nm')));
     if free_ and (f or any_) then return 'yes'; end if;
     if not free_ then   -- somebody here has it, and the mark is on them: theirs when the name fits; when it came with no name, only Tim can say
