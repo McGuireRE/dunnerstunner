@@ -639,6 +639,15 @@ begin
     select id into rid from public.crm_contact_methods where contact_id = c2; perform public.agent_contact_method(c2, jsonb_build_object('remove', true, 'id', rid));
     perform pg_temp.rb_in('[{"n":1,"id":"RBN89","status":"Rb gone","address":"9890 Rbmap Street, Rbvale","client_id":"RBYC50"}]'::jsonb);
     out := out || 'N8. a marked question that can only be one person now, and a row with its number alone: they are marked, not let go: ' || pg_temp.rb_ok(ok and pg_temp.rb_p(c1) = 'do_not_contact opted_out 0 matched') || '; ';
+    -- the marked one was renamed here, and then marks in another name came on their number; the mark is taken off them
+    perform pg_temp.rb_in('[{"n":1,"id":"RBN93","status":"Rb prospect","address":"9893 Rbmap Street, Rbvale","name":"Gil Rbyfiftynine","client_id":"RBYC59","dnc":"Yes"}]'::jsonb); c4 := pg_temp.rb_at('9893 Rbmap Street, Rbvale'); perform public.agent_contact_save(c4, '{"name":"Hal Rbysixtyone"}');
+    perform pg_temp.rb_in('[{"n":1,"id":"RBN94","status":"Rb prospect","address":"9893 Rbmap Street, Rbvale","name":"Isa and Jed Rbysixty","phone":"021 000 1860","client_id":"RBYC59","dnc":"Yes"}]'::jsonb); ok := pg_temp.rb_p(c4) = 'do_not_contact opted_out 0 matched';
+    perform public.agent_lockedon_lift(c4, jsonb_array_length(public.agent_lockedon_mark(c4)->'waits')); perform public.agent_met_save('{"how":"Rb door","who":"Rb met","name":"Isa Rbysixty","phone":"021 000 1860"}');
+    out := out || 'N8. the same when he had renamed the marked one before the other name came: the other one is still marked: ' || pg_temp.rb_ok(ok and pg_temp.rb_p(c4) like 'active unknown %' and pg_temp.rb_p((select id from public.crm_contacts where display_name = 'Isa Rbysixty')) = 'do_not_contact opted_out 0 matched') || '; ';
+    -- taken off one of the two, and LockedOn says it of both again, on the other's number
+    c2 := pg_temp.rb_at('9880 Rbmap Street, Rbvale'); c1 := (select contact_id from public.leads where place = '9881 Rbmap Street, Rbvale'); perform public.agent_lockedon_lift(c1, jsonb_array_length(public.agent_lockedon_mark(c1)->'waits'));
+    ok := pg_temp.rb_p(c1) = 'active unknown 1' and pg_temp.rb_p(c2) = 'do_not_contact opted_out 0 matched'; perform pg_temp.rb_in('[{"n":1,"id":"RBN95","status":"Rb gone","address":"9895 Rbmap Street, Rbvale","name":"Xia and Yan Rbyfiftytwo","phone":"021 000 1852","client_id":"RBYC52","dnc":"Yes"}]'::jsonb);
+    out := out || 'N8. taken off one of the two, and LockedOn says it of both again: back on them: ' || pg_temp.rb_ok(ok and pg_temp.rb_p(c1) = 'do_not_contact opted_out 0 matched') || '; ';
   exception when others then out := out || 'A MARK FOR TWO PEOPLE WENT WRONG (' || sqlerrm || '); '; end;
   -- @@2
   -- ── the fourth review: nobody is marked without Tim being told, a mark can be taken off, and both roads of a join carry it ──

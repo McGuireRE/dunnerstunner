@@ -663,7 +663,7 @@ begin
   perform public.lockedon_mark_hold(p_client, null, null, p_contact, null);
   -- (in their own name, so it is still known whose it was once they have gone; and in another name beside theirs, when LockedOn has given the number for both)
   if p_client <> '' and public.lockedon_text(p_r, 'name', 200) <> '' then update public.lockedon_records set fields = fields || public.lockedon_gave(fields, p_r) where kind = 'client' and lockedon_id = p_client
-    and (public.lockedon_fits(public.lockedon_fit(array[public.lockedon_text(p_r, 'name', 200)]), public.lockedon_fit_of(p_contact)) or public.lockedon_fits(fields->'gave', public.lockedon_fit_of(p_contact))); end if;
+    and (public.lockedon_fits(public.lockedon_fit(array[public.lockedon_text(p_r, 'name', 200)]), public.lockedon_fit_of(p_contact)) or public.lockedon_fits(fields->'gave', public.lockedon_fit_of(p_contact)) or (public.lockedon_marked(p_r, 'dnc') and fields ? 'gave')); end if;
   -- (and when no row has said whose it is, theirs: the number's mark is never nobody's)
   if p_client <> '' and jsonb_array_length(public.lockedon_fit_of(p_contact)) > 0 then update public.lockedon_records set fields = fields || jsonb_build_object('gave', public.lockedon_fit_of(p_contact)) where kind = 'client' and lockedon_id = p_client and not fields ? 'gave';
   -- (they have no name here, and the row says nothing of a mark itself: the name kept beside the email or phone that brought it)
@@ -955,7 +955,7 @@ begin
   -- (a row for two people in one name: the other of the two, here with an email or number it gives, is marked too. Nobody is asked about by it)
   if public.person_joint(nm) then
     for x in select c.id from public.crm_contacts c where c.id = any (public.lockedon_holding(r)) and c.id <> p_contact and exists (select 1 from unnest(public.lockedon_names(nm)) n where public.lockedon_fits(public.lockedon_fit(array[n]), public.lockedon_fit_of(c.id)))
-        and exists (select 1 from unnest(public.lockedon_asked(r)) k where k = any (public.lockedon_keys(c.id)) and not public.lockedon_not_for(k, jsonb_build_object('for', c.id))) order by c.created_at, c.id loop
+        and exists (select 1 from unnest(public.lockedon_asked(r)) k where k = any (public.lockedon_keys(c.id)) and (p_theirs or not public.lockedon_not_for(k, jsonb_build_object('for', c.id)))) order by c.created_at, c.id loop
       perform public.lockedon_no_contact(x.id, null, r); on_ := on_ || x.id; end loop;
     -- (and one of them is nobody here yet: held by the email and number that nobody here has, for when they are)
     if exists (select 1 from unnest(public.lockedon_names(nm)) n where not exists (select 1 from unnest(on_) o where public.lockedon_fits(public.lockedon_fit(array[n]), public.lockedon_fit_of(o)))) then
