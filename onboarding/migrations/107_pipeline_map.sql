@@ -656,7 +656,7 @@ begin
       case when ask and nm then 'LockedOn says do not contact for someone of this name, with only the name to go by' when ask and nu then 'LockedOn says do not contact for someone with the same LockedOn number, under another name' when ask then 'LockedOn says do not contact for someone with the same email or phone number, under another name' else '' end, case when ask then '[{"ask":"marked"}]'::jsonb else '[]'::jsonb end, p_contact, 'file')
   on conflict (kind, lockedon_id) do update set state = excluded.state, reason = excluded.reason, asks = excluded.asks, contact_id = excluded.contact_id, said_at = excluded.said_at,
     fields = jsonb_strip_nulls(jsonb_build_object('closed', case when q.state = 'out' then '[]'::jsonb else coalesce(q.fields->'closed', '[]'::jsonb) end || shut, 'was', case when q.state = 'out' then excluded.fields->'was' else q.fields->'was' end,
-      'change', coalesce(excluded.fields->'change', case when q.state <> 'out' then q.fields->'change' end), 'by', q.fields->'by', 'hand', case when q.state = 'matched' then q.fields->'hand' else excluded.fields->'hand' end, 'ways', case when ask then (select jsonb_agg(distinct w) from jsonb_array_elements(coalesce(q.fields->'ways', '[]'::jsonb) || to_jsonb(p_ways)) w) end));
+      'change', coalesce(excluded.fields->'change', case when q.state <> 'out' then q.fields->'change' end), 'by', q.fields->'by', 'hand', case when q.state = 'matched' then q.fields->'hand' else excluded.fields->'hand' end, 'too', case when q.state = 'matched' then q.fields->'too' end, 'ways', case when ask then (select jsonb_agg(distinct w) from jsonb_array_elements(coalesce(q.fields->'ways', '[]'::jsonb) || to_jsonb(p_ways)) w) end));
   return a is distinct from b;
 end $$;
 -- put a mark on a person, archived or not, and against what it came with (p_client, p_r). True when it was new to them
@@ -676,6 +676,8 @@ begin
   -- (what said it: taken off, none of those says it again, though somebody else may have them too)
   update public.lockedon_records q set fields = q.fields || jsonb_build_object('by', z.a) from (select jsonb_agg(distinct k) a from (select k from public.lockedon_records m cross join lateral jsonb_array_elements_text(m.fields->'by') k where m.kind = 'mark' and m.lockedon_id = p_contact::text union select unnest(public.lockedon_asked(p_r)) union select p_client union select public.lockedon_mark_key(p_r)) y where k <> '' and k not like 'name:%') z
     where q.kind = 'mark' and q.lockedon_id = p_contact::text and z.a is not null and q.fields->'by' is distinct from z.a;
+  -- (Tim had marked them himself, and now LockedOn says so too: he is told that before he takes it off)
+  if public.lockedon_marked(p_r, 'dnc') then update public.lockedon_records set fields = fields || '{"too":true}' where kind = 'mark' and lockedon_id = p_contact::text and state = 'matched' and fields ? 'hand' and not fields ? 'too'; end if;
   return new_;
 end $$;
 -- someone who only shares a marked person's email or phone number: no email or call until Tim says whether they are the marked one (To check). A letter is held only in the marked name or at that home (5a)
@@ -1750,7 +1752,7 @@ create function public.lockedon_waiting(p_contact uuid) returns setof public.loc
 $$;
 -- the mark on one person, for their own page: on (it is on them), ask (he is being asked if it is them), own (they said no to emails themselves too, and
 -- that stays), ways (how many of their emails and numbers it closed and would open), waits (the rows in To check that say the same of them, each by
--- the name and address it has: he is told of them before he takes it off), hand (only when Tim put it on himself). Null when there is none
+-- the name and address it has: he is told of them before he takes it off), hand (only when Tim put it on himself), too (LockedOn has said it since as well). Null when there is none
 create function public.agent_lockedon_mark(p_contact uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare g public.lockedon_records;
 begin
@@ -1759,7 +1761,7 @@ begin
   if g.id is null or g.state = 'out' then return null; end if;
   return (select jsonb_build_object('on', g.state = 'matched', 'ask', g.state = 'check', 'own', c.marketing_consent = 'opted_out' and not public.lockedon_ours(c.consent_source),
     'ways', (select count(*) from public.crm_contact_methods m join jsonb_to_recordset(g.fields->'closed') z(id uuid, at timestamptz) on m.id = z.id and m.opted_out_at = z.at where m.contact_id = c.id),
-    'waits', (select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('name', nullif(public.lockedon_text(w.fields, 'name', 200), ''), 'address', nullif(public.lockedon_text(w.fields, 'address', 300), ''))) order by w.said_at, w.id), '[]'::jsonb) from public.lockedon_waiting(c.id) w where g.state = 'matched')) || case when g.fields ? 'hand' then '{"hand":true}'::jsonb else '{}'::jsonb end from public.crm_contacts c where c.id = p_contact);
+    'waits', (select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('name', nullif(public.lockedon_text(w.fields, 'name', 200), ''), 'address', nullif(public.lockedon_text(w.fields, 'address', 300), ''))) order by w.said_at, w.id), '[]'::jsonb) from public.lockedon_waiting(c.id) w where g.state = 'matched')) || case when g.fields ? 'hand' then '{"hand":true}'::jsonb else '{}'::jsonb end || case when g.fields ?& '{hand,too}' then '{"too":true}'::jsonb else '{}'::jsonb end from public.crm_contacts c where c.id = p_contact);
 end $$;
 -- Tim takes LockedOn's mark off somebody: what it closed opens again, and only that (lockedon_open), and nothing kept here puts it back on them. A mark
 -- kept beside it for somebody of another name stays. Another row in To check that says the same of them would put it back, so he is told of each first, and
@@ -1905,6 +1907,8 @@ begin
   if gd.state = 'matched' or gt.state = 'matched' then   -- (one he put on himself is still his)
     perform set_config('app.dnc_hand', case when (gd.state = 'matched' and not gd.fields ? 'hand') or (gt.state = 'matched' and not gt.fields ? 'hand') then '' else 'on' end, true);
     perform public.lockedon_no_contact(p_target, null); perform set_config('app.dnc_hand', '', true);
+    if (gd.state = 'matched' and (gd.fields ? 'too' or not gd.fields ? 'hand')) or (gt.state = 'matched' and (gt.fields ? 'too' or not gt.fields ? 'hand')) then   -- (LockedOn had said it of one of them)
+      update public.lockedon_records set fields = fields || '{"too":true}' where kind = 'mark' and lockedon_id = p_target::text and state = 'matched' and fields ? 'hand'; end if;
   elsif 'check' in (gd.state, gt.state) then   -- (he is being asked about either: what came across just now closes too)
     perform public.lockedon_close(p_target, array(select distinct w from jsonb_array_elements_text(coalesce(gd.fields->'ways', '[]'::jsonb) || coalesce(gt.fields->'ways', '[]'::jsonb)) w order by 1)); end if;
   -- (the doubles page has made them do not contact already, and copied their closed addresses here: what those were before is with the newer one)

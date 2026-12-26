@@ -2364,7 +2364,7 @@ changed, when any is not as the migration before left it. Adds one trigger to `c
   `Do not contact, marked by you`. When LockedOn already marks them nothing changes. Off: `agent_lockedon_lift`, and a do not contact with no mark behind it goes back to active.
   Refused while a question about them waits in To check, and for somebody archived. Nothing is ever sent to LockedOn. The page shows a red DNC beside anybody whose status is
   do_not_contact: People, Leads, the lead and their own page. `lockedon_ours(words)` says whether a No to emails is one of these marks' and not the person's own.
-- `agent_lockedon_mark(person)`: `{on, ask, own, ways, waits}` (and `hand`, when Tim marked them himself) for their page, null with none. `waits` lists the rows in To check that say the same of
+- `agent_lockedon_mark(person)`: `{on, ask, own, ways, waits}` (and `hand`, when Tim marked them himself; `too`, when LockedOn has said it since as well) for their page, null with none. `waits` lists the rows in To check that say the same of
   them (`lockedon_waiting`). `agent_lockedon_lift(person, how many of those he was told of)` refuses when the number has changed, and takes the mark off them
   and off those rows: just what it closed opens, their answer to emails goes back to what it was, and nothing kept here puts it back. Their own no to
   emails (any no whose words are not LockedOn's) stays a no, though the phone the mark closed opens. LockedOn saying "do not contact" of them again puts
