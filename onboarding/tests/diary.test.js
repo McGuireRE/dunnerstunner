@@ -133,7 +133,7 @@ const WORDS = 'Rang Jo about 12 Example Street.\n\nShe <i>said</i> "maybe" in au
     await p.fill('#dyQ', 'neighbour'); await wait(900); expect((await p.$$('#dyList li')).length === 1 && !!(await p.$(`li[data-dy="${id}"]`)), '8: found by a chip'); await p.fill('#dyQ', ''); await wait(900); await p.click('[data-dyf="in_person"]'); await wait(900); expect(!!(await p.$(`li[data-dy="${id}"]`)), '8: an event is in person');
     await go('diary/' + id); expect(/^Event, Bea Sample/.test(await text('#dyEntry .dy-h')) && (await p.$$('#dyEntry .dy-card .dy-met .pill')).length === 2, '8: and on its own page'); await k.shot('met_entry');
     const row = async () => (await k.db()).crm_communication_links.filter(x => x.communication_id === id), was = await row(); await p.click('text=Fix the tags'); await wait(); await p.fill('#dyFind', '14 example'); await wait(300); await p.click('[data-dyfind]'); await p.click('#dyTagSave'); await wait(1000);
-    const now = await row(); expect(was.length === 1 && now.length === 2 && now.some(x => x.id === was[0].id && x.contact_id === bea && x.property_id === was[0].property_id), '8: adding a place leaves who and where on their one row: ' + JSON.stringify(now));
+    const now = await row(); expect(was.length === 1 && now.length === 2 && now.some(x => x.contact_id === bea && x.property_id === was[0].property_id), '8: adding a place leaves who and where on their one row: ' + JSON.stringify(now));
     await go('people/' + bea, 1800); expect((await p.$$(`#ppPage [data-dy="${id}"]`)).length === 1 && ((await text('#ppPage')).match(/Asked about/g) || []).length === 1, '8: their page says it once'); await k.shot('met_person');
     await k.ctx.close();
   });

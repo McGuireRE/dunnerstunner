@@ -113,7 +113,7 @@ grant select on public.crm_communications, public.crm_communication_links to aut
 create table public.diary_tag_changes (
   id uuid primary key default gen_random_uuid(),
   communication_id uuid not null references public.crm_communications(id),
-  at timestamptz not null default now(),
+  at timestamptz not null default clock_timestamp(),
   by text not null check (length(by) <= 254),
   before jsonb not null check (jsonb_typeof(before) = 'array'),   -- [{kind, id, label}]
   after jsonb not null check (jsonb_typeof(after) = 'array')
@@ -297,12 +297,17 @@ begin
     values (p_entry, p, case when t.kind = 'lead' then t.id end, case when t.kind = 'offer' then t.id end, 'about', 'manual');
   end loop;
   insert into public.crm_communication_links (communication_id, property_id, role, matched_by) select p_entry, x, 'about', 'manual' from unnest(props) x where not (x = any (used));
-  insert into public.crm_communication_links (communication_id, contact_id, role, matched_by)
-  select p_entry, (x->>'id')::uuid, 'about', 'manual' from jsonb_array_elements(p_tags) x where x->>'kind' = 'person' and x->>'id' is not null;
+  insert into public.crm_communication_links (communication_id, contact_id, role, matched_by, created_at)
+  select p_entry, (x->>'id')::uuid, 'about', 'manual', clock_timestamp() from jsonb_array_elements(p_tags) x where x->>'kind' = 'person' and x->>'id' is not null;
   for g in select x->>'kind' kind, x->>'label' label from jsonb_array_elements(p_tags) x where x->>'id' is null loop
     insert into public.crm_communication_links (communication_id, role, matched_by, gone) values (p_entry, 'about', 'manual', jsonb_build_object(g.kind, g.label));
   end loop;
 end $$;
+
+create function public.diary_tag_one(p_tags jsonb, p_org jsonb, p_kind text) returns uuid language sql immutable security definer set search_path = public as $$
+  select (x->>'id')::uuid from jsonb_array_elements(p_tags) x where x->>'kind' = p_kind
+    and ((select count(*) from jsonb_array_elements(p_tags) y where y->>'kind' = p_kind) = 1 or p_org @> jsonb_build_array(jsonb_build_object('kind', p_kind, 'id', x->>'id'))) limit 1
+$$;
 
 create function public.diary_take(p_tags jsonb, p_lead uuid) returns void language plpgsql security definer set search_path = public as $$
 begin
@@ -443,7 +448,7 @@ begin
 end $$;
 
 create function public.agent_diary_tags(p_id uuid, p_tags jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
-declare was jsonb; tags jsonb; had jsonb; mt record;
+declare was jsonb; tags jsonb; had jsonb; org jsonb; pe uuid; ho uuid; le uuid; made timestamptz;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if not exists (select 1 from public.crm_communications where id = p_id) then raise exception 'Entry not found'; end if;
@@ -465,17 +470,17 @@ begin
   was := (select coalesce(jsonb_agg(jsonb_build_object('kind', x->'kind', 'id', x->'id')), '[]'::jsonb) from jsonb_array_elements(had) x where x->>'id' is not null);
   if was @> tags and tags @> was then return public.diary_json(p_id, true); end if;
   update public.crm_communication_links set contact_id = null, property_id = null, lead_id = null, offer_id = null where communication_id = p_id and gone <> '{}'::jsonb;
-  select x.id, jsonb_strip_nulls(jsonb_build_object('person', x.contact_id, 'property', x.property_id, 'lead', x.lead_id)) as held into mt from public.crm_communication_links x join public.crm_communications m on m.id = x.communication_id
-   where x.communication_id = p_id and m.met is not null and x.contact_id is not null and x.offer_id is null and x.gone = '{}'::jsonb and (x.property_id is not null or x.lead_id is not null)
-     and tags @> (select jsonb_agg(jsonb_build_object('kind', k.key, 'id', k.value)) from jsonb_each(jsonb_strip_nulls(jsonb_build_object('person', x.contact_id, 'property', x.property_id, 'lead', x.lead_id))) k) order by x.created_at, x.id limit 1;
-  delete from public.crm_communication_links where communication_id = p_id and gone = '{}'::jsonb and id is distinct from mt.id;
-  perform public.diary_tags_put(p_id, case when mt.id is null then tags else (select coalesce(jsonb_agg(x), '[]'::jsonb) from jsonb_array_elements(tags) x where mt.held->>(x->>'kind') is distinct from x->>'id') end);
-  if mt.id is null and exists (select 1 from public.crm_communications where id = p_id and met is not null)
-    and (select count(*) filter (where x->>'kind' = 'person') = 1 and count(*) filter (where x->>'kind' = 'property') <= 1 and count(*) filter (where x->>'kind' = 'lead') <= 1
-           and count(*) filter (where x->>'kind' = 'offer') = 0 and count(*) > 1 from jsonb_array_elements(tags) x) then
-    delete from public.crm_communication_links where communication_id = p_id and gone = '{}'::jsonb and contact_id is null;
-    update public.crm_communication_links set property_id = (select (x->>'id')::uuid from jsonb_array_elements(tags) x where x->>'kind' = 'property'),
-      lead_id = (select (x->>'id')::uuid from jsonb_array_elements(tags) x where x->>'kind' = 'lead') where communication_id = p_id and gone = '{}'::jsonb;
+  delete from public.crm_communication_links where communication_id = p_id and gone = '{}'::jsonb;
+  perform public.diary_tags_put(p_id, tags);
+  select created_at into made from public.crm_communications where id = p_id and met is not null;
+  if found then
+    org := public.diary_tags_clean((select jsonb_agg(x) from jsonb_array_elements(coalesce((select c.before from public.diary_tag_changes c where c.communication_id = p_id order by c.at, c.id limit 1), had)) x where x->>'id' is not null));
+    pe := public.diary_tag_one(tags, org, 'person'); ho := public.diary_tag_one(tags, org, 'property'); le := public.diary_tag_one(tags, org, 'lead');
+    if pe is not null then
+      update public.crm_communication_links set lead_id = null where communication_id = p_id and gone = '{}'::jsonb and contact_id is null and offer_id is null and lead_id = le and property_id is not null and property_id is distinct from ho;   -- that lead's own home, tagged too, keeps its row
+      delete from public.crm_communication_links where communication_id = p_id and gone = '{}'::jsonb and contact_id is null and offer_id is null and (property_id is null or property_id = ho) and (lead_id is null or lead_id = le);
+      update public.crm_communication_links set property_id = ho, lead_id = le, created_at = made where communication_id = p_id and gone = '{}'::jsonb and contact_id = pe;   -- the first of its rows, as it was
+    end if;
   end if;
   insert into public.diary_tag_changes (communication_id, by, before, after) values (p_id, coalesce(auth.jwt()->>'email', 'agent'),
     (select coalesce(jsonb_agg(x - 'removed'), '[]'::jsonb) from jsonb_array_elements(had) x), (select coalesce(jsonb_agg(x - 'removed'), '[]'::jsonb) from jsonb_array_elements(public.diary_tags_json(p_id)) x));   -- (R1) with the names
@@ -1246,6 +1251,13 @@ end $x$;
   perform public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'person', 'id', x1)));
   r2 := public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'person', 'id', x1), jsonb_build_object('kind', 'property', 'id', x2)));
   if coalesce(((select count(*) from public.crm_communication_links where communication_id = m1) = 1 and exists (select 1 from public.crm_communication_links where communication_id = m1 and contact_id = x1 and property_id = x2) and public.met_owned_at(x1, x2) = tw), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the home taken off a meeting and put back: who and where are together again'); end if;
+  -- with a second person, or a second home, tagged as well: the two the meeting was saved with are the pair
+  perform public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'person', 'id', x1), jsonb_build_object('kind', 'person', 'id', du2)));
+  perform public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'person', 'id', du2), jsonb_build_object('kind', 'person', 'id', x1), jsonb_build_object('kind', 'property', 'id', x2)));
+  if coalesce(((select count(*) from public.crm_communication_links where communication_id = m1 and contact_id = x1 and property_id = x2) = 1 and public.met_answer(m1)->>'contact_id' = x1::text and public.met_owned_at(x1, x2) = tw), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a home put back on a meeting with a couple: it is with the one he met'); end if;
+  perform public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'person', 'id', x1), jsonb_build_object('kind', 'property', 'id', h3)));
+  perform public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'person', 'id', x1), jsonb_build_object('kind', 'property', 'id', h3), jsonb_build_object('kind', 'property', 'id', x2)));
+  if coalesce(((select count(*) from public.crm_communication_links where communication_id = m1 and contact_id = x1 and property_id = x2) = 1 and jsonb_array_length(public.agent_diary_get(m1)->'tags') = 3 and public.met_answer(m1)->>'property_id' = x2::text), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('another home tried, then the first put back beside it: the first is the pair, and both are tagged'); end if;
   r2 := public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'person', 'id', du2), jsonb_build_object('kind', 'property', 'id', h3)));
   if coalesce(((select count(*) from public.crm_communication_links where communication_id = m1) = 1 and public.met_answer(m1)->>'contact_id' = du2::text and public.met_answer(m1)->>'property_id' = h3::text), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('put onto somebody else: To tidy names them, and where'); end if;
   if coalesce((jsonb_array_length(r2->'tags') = 2 and r2->'tags' @> jsonb_build_array(jsonb_build_object('kind', 'person', 'id', du2), jsonb_build_object('kind', 'property', 'id', h3)) and not exists (select 1 from public.crm_communication_links where communication_id = m1 and (contact_id = x1 or property_id = x2))), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and put onto somebody else, nothing of the first is left'); end if;
@@ -1258,6 +1270,16 @@ end $x$;
   m1 := (r->>'id')::uuid; du := (r->>'contact_id')::uuid; j1 := (r->>'lead_id')::uuid; h1 := (r->>'property_id')::uuid;
   r2 := public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', j1), jsonb_build_object('kind', 'person', 'id', du), jsonb_build_object('kind', 'property', 'id', h1), jsonb_build_object('kind', 'property', 'id', h3)));
   if coalesce((jsonb_array_length(r2->'tags') = 4 and public.met_answer(m1)->>'lead_id' = j1::text and public.met_answer(m1)->>'property_id' = h1::text and public.met_answer(m1)->>'contact_id' = du::text), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('a place added to a meeting that made a lead: it still answers with its lead'); end if;
+  r := public.met_answer(m1);
+  perform public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'person', 'id', du), jsonb_build_object('kind', 'lead', 'id', j1)));
+  perform public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'person', 'id', du), jsonb_build_object('kind', 'lead', 'id', j1), jsonb_build_object('kind', 'property', 'id', h1)));
+  if coalesce((public.met_answer(m1) = r and (select count(*) from public.crm_communication_links where communication_id = m1) = 1), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('the home taken off a meeting with a lead and put back: as it was'); end if;
+  perform public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'person', 'id', du), jsonb_build_object('kind', 'property', 'id', h1)));
+  perform public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'person', 'id', du), jsonb_build_object('kind', 'property', 'id', h1), jsonb_build_object('kind', 'lead', 'id', j1)));
+  if coalesce((public.met_answer(m1) = r and (select count(*) from public.crm_communication_links where communication_id = m1) = 1), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('and its lead taken off and put back: as it was'); end if;
+  perform public.agent_diary_tags(m1, '[]'::jsonb); perform public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', j1))); perform public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', j1), jsonb_build_object('kind', 'property', 'id', h1), jsonb_build_object('kind', 'property', 'id', h3)));
+  perform public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', j1), jsonb_build_object('kind', 'property', 'id', h1), jsonb_build_object('kind', 'property', 'id', h3), jsonb_build_object('kind', 'person', 'id', du), jsonb_build_object('kind', 'person', 'id', du2)));
+  if coalesce((public.met_answer(m1) = r and jsonb_array_length(public.agent_diary_get(m1)->'tags') = 5), false) then n_ok := n_ok + 1; else bad := bad || E'\n' || upper('all taken off, then put back bit by bit with others: the first three are together again'); end if;
   if du <> x1 then
     select l.id into l3 from public.person_links l where l.contact_id = du and l.doubt_contact_id = x1 and l.doubt is not null limit 1;
     if l3 is null then update public.person_links set doubt = 'Rb same?', doubt_contact_id = x1, matched_by = 'new' where source = 'lead' and source_id = j1 returning id into l3; end if;

@@ -90,5 +90,5 @@ doc-prefill back; leave the tables (entries stay readable as touches on the pers
 ## Fitted onto batches 1 and 2 (27 December 2026)
 - Its number is 109. It goes on after 107, 108 (Pipeline views) and 100 (Portal security), and stops by itself if any of the eight functions it replaces has changed.
 - A meeting saved with Contact chips (101) is a Diary entry: 101's `client_key` column is shared, its chips show on the entry, and only 101's two later notes (`met_said` once, `met_tidied_at`) can still be written on it.
-- A meeting says who, where and which lead on one link row, which 101 reads for ownership. Fixing its tags keeps that row, or makes one again when one person and one place are left.
+- A meeting says who, where and which lead on one link row, which 101 reads for ownership. Fixing its tags makes that row again from the only one of each kind, or else the one it was saved with.
 - "Last in touch" on the tiles and the map leaves out corrections and area reports marked "Not sent after all". A correction is always a note.
