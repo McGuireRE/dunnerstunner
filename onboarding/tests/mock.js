@@ -851,7 +851,9 @@ const LEAD_RPCS=['agent_lead_create','agent_lead_save','agent_lead_person','agen
   // 099
   'agent_lead_sources','agent_tags','agent_person_tag','agent_person_interest','agent_person_card','agent_people_cards',
   // 101: contact chips
-  'agent_met_save','agent_met_add','agent_met_tidy','agent_met_tidied','agent_met_doubts','agent_met_about'];
+  'agent_met_save','agent_met_add','agent_met_tidy','agent_met_tidied','agent_met_doubts','agent_met_about',
+  // 105 and 106: one profile, and its two pictures
+  'agent_person_signups','agent_person_lead','agent_home_profile','agent_home_cards','agent_profile_kept','agent_profile_pics','agent_profile_picture','agent_profile_circles','agent_photo_video'];
 // 071 (review) text_stopped: the newest stop or lift note for the number decides (a stop wins a tie)
 function textStopped(to){ const n=(DB.text_log||[]).filter(g=>g.to_norm===to&&g.status==='note'&&(g.purpose==='stop'||g.purpose==='stop_lifted'))
   .sort((x,y)=>x.created_at<y.created_at?1:x.created_at>y.created_at?-1:(x.purpose==='stop'?-1:1))[0]; return !!n&&n.purpose==='stop'; }
@@ -1703,9 +1705,72 @@ function leadRpc(name,a,me){
       // 107: an address only LockedOn's mark closed is still theirs, and what they have said goes beside it
       const g=loOnMark(c)||{}, em=ms.find(m=>m.kind==='email'&&m.got!=='found'&&(!m.opted_out_at||(['matched','check'].includes(g.state)&&((g.fields||{}).closed||[]).some(z=>z.id===m.id&&z.at===m.opted_out_at)))), ph=ms.find(m=>['mobile','phone'].includes(m.kind));
       return {contact_id:c,name:ctName(ct),email:em?em.value:null,no:ct.status==='do_not_contact'||g.state==='matched'?'contact':g.state==='check'?'ask':ct.marketing_consent==='opted_out'?'emails':null,phone:ph?ph.value:null,lead_id:l,part:part||null}; }).filter(Boolean)); }
+  { const r=profRpc(name,a,me); if(r!==undefined) return r; }   // 105 and 106
   // (060: agent_lead_met is dropped; a call to it is an unknown function, as on the database)
   return bad('unknown rpc '+name);
   }catch(e){ return e.details?Promise.resolve({data:null,error:{message:e.message,details:e.details}}):bad(e.message); } }   // 072: a refusal's detail, as PostgREST sends it
+// ── 105 and 106: one profile per person and per property, and its two pictures (mirrors migrations/105_one_profile.sql and 106_profile_pictures.sql) ──
+const PF_LOOK=['enquirer','open_home_attendee','viewing','prospective_buyer'], pfJoined=l=>l.closed_reason==='joined', pfOpen=l=>l.status==='open';
+function pfHomePeople(pid){ const raw=[], put=(cid,nm,how,cur,first,rk,at)=>raw.push({cid:cid?personKept(cid):null,nm,how,cur,first,rk,at:at||''});   // property_people_all
+  (DB.property_people||[]).filter(x=>x.property_id===pid).forEach(x=>put(x.contact_id,x.legal_name,(x.role||'owner')==='former'?'owner':x.role||'owner',x.role!=='former',false,0,x.created_at));
+  CPL().filter(x=>x.property_id===pid&&!PF_LOOK.includes(x.role)).forEach(x=>put(x.contact_id,null,x.role,!!x.is_current,false,2,x.created_at));
+  LD().filter(l=>l.property_id===pid&&!pfJoined(l)).forEach(l=>LPP().filter(x=>x.lead_id===l.id).forEach(x=>put(x.contact_id,null,x.part,pfOpen(l),!!x.connect_first&&pfOpen(l),1,x.created_at)));
+  const one=new Map(); raw.forEach(r=>{ const k=r.cid||'n:'+String(r.nm||'').trim().toLowerCase(); if(k==='n:') return; const o=one.get(k); if(!o){ one.set(k,Object.assign({},r,{hows:[r.how]})); return; }
+    if(!o.hows.includes(r.how)) o.hows.push(r.how); o.nm=o.nm||r.nm; o.cur=o.cur||r.cur; o.first=o.first||r.first; o.rk=Math.min(o.rk,r.rk); o.at=o.at<r.at?o.at:r.at; });
+  return [...one.values()].map(o=>({o,c:o.cid?CT().find(x=>x.id===o.cid):null})).filter(({o,c})=>!o.cid||(c&&!c.archived_at)).sort(({o:a},{o:b})=>(b.cur-a.cur)||(b.first-a.first)||(a.rk-b.rk)||uCmp(a.at,b.at))
+    .map(({o,c})=>({id:c?c.id:null,name:(c&&ctName(c))||o.nm||'',relationship:c?ctRel(c):null,how:o.hows.sort(),now:!!o.cur,connect_first:!!o.first})); }
+const pfHomeGoals=(p,full)=>LD().filter(l=>l.property_id===p.id&&!pfJoined(l)).sort((x,y)=>(pfOpen(y)-pfOpen(x))||uCmp(y.created_at,x.created_at)||uCmp(x.id,y.id)).map(l=>{ const t=CTK().filter(k=>k.lead_id===l.id&&!k.done_at).sort((x,y)=>uCmp(x.due_at||'',y.due_at||''))[0];
+  return Object.assign({id:l.id,kind:l.kind,status:l.status,place:l.place,became_file_at:l.became_file_at||null,contact_id:l.contact_id||null,profile_only:!!p.profile_only,property_id:p.id,people:leadPeopleJson(l.id)},
+    full?{closed_at:l.closed_at||null,closed_reason:l.closed_reason||null,step:t?{id:t.id,title:t.title,due_at:t.due_at}:null}:{}); });
+const pfFits=(pid,id)=>PD().some(d=>d.id===id&&d.property_id===pid&&!d.archived_at&&d.thumb_path&&d.source==='uploaded'&&['Photo','Post or listing screenshot'].includes(d.kind));   // home_pic_fits
+const pfMove=(look,auto)=>auto?{}:Object.fromEntries(Object.entries(look||{}).filter(([k])=>['x','y','zoom','bright'].includes(k)));
+const pfPic=(id,look,auto)=>{ const d=PD().find(x=>x.id===id); if(!d) return null; const o={doc:d.id,path:d.path,thumb:d.thumb_path,video:d.video_path,video_mime:d.video_mime,video_bytes:d.video_bytes,auto}; Object.keys(o).forEach(k=>o[k]==null&&delete o[k]); return Object.assign(o,pfMove(look,auto)); };
+const pfClip=(id,look)=>{ const h=(DB.header_clips||[]).find(x=>x.id===id); if(!h) return null; const o={clip:h.id,path:h.path,still:h.still_path,video_mime:h.mime_type,video_bytes:h.size_bytes,credit:h.credit,auto:false}; Object.keys(o).forEach(k=>o[k]==null&&delete o[k]); return Object.assign(o,pfMove(look,false)); };
+function pfHomePics(pid){ const K=((DB.home_looks||[]).find(x=>x.property_id===pid)||{}).look||{}, c=K.circle||{}, h=K.header||{}, pics=homeOrd(pid).filter(d=>!d.archived_at&&d.thumb_path&&d.source==='uploaded').map(d=>d.id); let cd=null, ca=true, hj=null;
+  if(c.doc&&pfFits(pid,c.doc)){ cd=c.doc; ca=false; }
+  else if(!('none' in c)){ const l=LD().filter(x=>x.property_id===pid&&x.kind==='seller'&&pfOpen(x)&&x.card_doc_id&&leadCardFits(x,x.card_doc_id)).sort((x,y)=>uCmp(y.created_at,x.created_at))[0]; cd=l?l.card_doc_id:pics[0]||null; }
+  if(h.doc&&pfFits(pid,h.doc)) hj=pfPic(h.doc,h,false); else if(h.clip) hj=pfClip(h.clip,h);
+  if(!hj&&!('none' in h)){ const d=pics.find(x=>x!==cd)||pics[0]; if(d) hj=pfPic(d,{},true); }
+  return {circle:cd?pfPic(cd,c,ca):null,header:hj}; }
+const pfHomesOf=cid=>{ const z=[]; LD().filter(l=>l.kind==='seller'&&pfOpen(l)&&l.property_id&&LPP().some(x=>x.lead_id===l.id&&x.contact_id===cid&&['owner','co_owner'].includes(x.part))).forEach(l=>z.push({p:l.property_id,r:1,at:l.created_at||''}));   // person_pic_homes
+  CPL().filter(x=>x.contact_id===cid&&x.role==='owner'&&x.is_current).forEach(x=>z.push({p:x.property_id,r:2,at:x.created_at||''}));
+  return [...new Set(z.filter(x=>!propRemoved(x.p)).sort((x,y)=>(x.r-y.r)||uCmp(y.at,x.at)||uCmp(x.p,y.p)).map(x=>x.p))]; };
+function pfCircle(cid){ const c=CT().find(x=>x.id===cid)||{}, k=(c.picture_look||{}).circle||{}, d=lcCard(cid); if(d) return pfPic(d,k.doc===d?k:{},false); if('none' in k) return null;
+  const f=PD().filter(x=>x.contact_id===cid&&x.kind==='Photo'&&!x.archived_at&&x.thumb_path).sort((x,y)=>uCmp(y.created_at,x.created_at)||uCmp(x.id,y.id))[0]; return f?pfPic(f.id,{},true):null; }
+function pfPersonPics(cid){ const h=((CT().find(x=>x.id===cid)||{}).picture_look||{}).header||{}, homes=pfHomesOf(cid); let hj=null;
+  if(h.doc&&(lcCardFits(cid,h.doc)||homes.some(p=>pfFits(p,h.doc)))) hj=pfPic(h.doc,h,false); else if(h.clip) hj=pfClip(h.clip,h);
+  if(!hj&&!('none' in h)) for(const p of homes){ const x=pfHomePics(p).header; if(x){ hj=Object.assign(x,{auto:true,home:p}); break; } }
+  return {circle:pfCircle(cid),header:hj}; }
+function profRpc(name,a,me){ const P=id=>CT().find(x=>x.id===id&&!x.archived_at), H=id=>propRemoved(id)?null:PT().find(x=>x.id===id), one=()=>{ if(!a.p_contact===!a.p_property) throw new Error('One person or one property'); };
+  if(name==='agent_person_signups'){ if(!P(a.p_contact)) return bad('Person not found'); const mine=(DB.report_signups||[]).filter(s=>s.contact_id&&s.lead_id&&personKept(s.contact_id)===a.p_contact), ls=[...new Set(mine.map(s=>s.lead_id))];
+    return Promise.all(ls.map(l=>leadRpc('agent_report_signups',{p_lead:l},me).then(r=>(r.data||[]).filter(e=>mine.some(m=>m.id===e.id)).map(e=>Object.assign({},e,{lead_id:l}))))).then(z=>({data:z.flat().sort((x,y)=>uCmp(y.created_at,x.created_at)),error:null})); }
+  if(name==='agent_person_lead'){ const p=a.p||{}, tmp=p.temperature||null, was=Array.isArray(p.tasks)?p.tasks:[]; if(tmp&&!['dormant','warming','timeframe','in_transaction'].includes(tmp)) return bad('Choose how warm they are from the list'); const c=P(a.p_contact); if(!c) return bad('Person not found');
+    if(['customer','client'].includes(ctRel(c))) return bad(`They are a ${ctRel(c)}, so they can't be a lead`); if((DB.agreement_people||[]).some(x=>x.contact_id===c.id)) return bad('They are on an agreement, so they stay a contact');
+    if(!LD().some(l=>pfOpen(l)&&(l.contact_id===c.id||LPP().some(x=>x.lead_id===l.id&&x.contact_id===c.id)))) return bad('Add a goal for them first'); if(ctRel(c)==='lead') return ok({contact_id:c.id,relationship:'lead',temperature:ctTemp(c),again:true});
+    const day=Date.now()-864e5, since=c.contact_since, undo=!!since&&Date.parse(since)>day, ls=LD().filter(l=>l.contact_id===c.id&&pfOpen(l)); c.relationship='lead'; if(tmp) c.temperature=tmp; if(undo) c.contact_since=null; ls.forEach(l=>leadStamp(l.id));
+    ls.forEach(l=>{ if(CTK().some(t=>t.lead_id===l.id&&!t.done_at)) return; const t=CTK().filter(t=>t.lead_id===l.id&&/^report_trail:/.test(t.source||'')&&t.done_at&&((undo&&Math.abs(Date.parse(t.done_at)-Date.parse(since))<2000)||(was.includes(t.id)&&Date.parse(t.done_at)>day))).sort((x,y)=>uCmp(y.done_at,x.done_at))[0]; if(t) t.done_at=null; });
+    save(); return ok({contact_id:c.id,relationship:'lead',temperature:ctTemp(c),goals:ls.length,undone:undo}); }
+  if(name==='agent_home_profile'){ const p=H(a.p_property); if(!p) return bad('Property not found');
+    return ok({id:p.id,address:p.address,profile_only:!!p.profile_only,stage:p.stage||null,people:pfHomePeople(p.id),goals:pfHomeGoals(p,true),
+      interested:CPL().filter(x=>x.property_id===p.id&&x.is_current&&PF_LOOK.includes(x.role)&&P(x.contact_id)).sort((x,y)=>uCmp(y.started_on||'',x.started_on||'')).map(x=>({id:x.contact_id,name:ctName(P(x.contact_id)),how:x.role,on:x.started_on||null}))}); }
+  if(name==='agent_home_cards') return ok(PT().filter(p=>!propRemoved(p.id)).map(p=>{ const people=pfHomePeople(p.id), goals=pfHomeGoals(p,false);
+    return {id:p.id,address:p.address,stage:p.stage||null,profile_only:!!p.profile_only,updated_at:p.updated_at||p.created_at||null,people,goals,listed:!p.profile_only||goals.length>0||CPL().some(x=>x.property_id===p.id&&x.role==='owner'&&x.is_current),
+      find:[p.address,...LD().filter(l=>l.property_id===p.id&&!pfJoined(l)).flatMap(l=>[l.place,l.came_from]),...people.map(x=>x.id?lcFind(x.id):x.name)].filter(Boolean).join(' ').toLowerCase()}; }).sort((x,y)=>uCmp(y.updated_at||'',x.updated_at||'')||uCmp(x.id,y.id)));
+  if(name==='agent_profile_kept'){ if(a.p_kind==='person') return ok(personKept(a.p_id)); if(!['home','goal'].includes(a.p_kind)) return bad('A person, a home or a goal'); let k=a.p_id;
+    for(let i=0;i<10;i++){ const nx=a.p_kind==='home'?((SHELF().find(s=>s.kind==='property'&&s.record_id===k&&s.state==='removed')||{}).kept||{}).joined_to:((LD().find(l=>l.id===k)||{}).joined||{}).to; if(!nx||nx===k) break; k=nx; } return ok(k); }
+  if(name==='agent_profile_pics'){ one(); const n=K=>({circle:'none' in (K.circle||{}),header:'none' in (K.header||{})}); if(a.p_contact){ const c=P(a.p_contact); if(!c) return bad('Person not found'); return ok(Object.assign(pfPersonPics(c.id),{homes:pfHomesOf(c.id),none:n(c.picture_look||{})})); }
+    if(!H(a.p_property)) return bad('Property not found'); return ok(Object.assign(pfHomePics(a.p_property),{none:n(((DB.home_looks||[]).find(x=>x.property_id===a.p_property)||{}).look||{})})); }
+  if(name==='agent_profile_picture'){ one(); const s=a.p_slot, p=a.p||{}; if(!['circle','header'].includes(s)) return bad('The circle or the header'); if(p.doc&&p.clip) return bad('Pick one picture'); if(p.clip&&s==='circle') return bad('A Header library clip goes in the header');
+    const c=a.p_contact?P(a.p_contact):null; if(a.p_contact&&!c) return bad('Person not found'); if(a.p_property&&!H(a.p_property)) return bad('Property not found'); let v={};
+    if(p.doc){ if(!c){ if(!pfFits(a.p_property,p.doc)) return bad("That picture is not one of this home's"); } else if(!lcCardFits(c.id,p.doc)&&!(s==='header'&&pfHomesOf(c.id).some(h=>pfFits(h,p.doc)))) return bad('That picture is not filed with them'); v={doc:p.doc}; }
+    else if(p.clip){ if(!(DB.header_clips||[]).some(h=>h.id===p.clip&&!h.archived_at)) return bad('That clip is not in the Header library now'); v={clip:p.clip}; } else if(p.none===true) v={none:true};
+    if(p.doc||p.clip) for(const k of ['x','y','zoom','bright']) if(typeof p[k]==='number'){ const [lo,hi]=k==='zoom'?[1,3]:k==='bright'?[.5,1.5]:[0,100]; if(p[k]<lo||p[k]>hi) return bad('That is further than the picture can move'); v[k]=Math.round(p[k]*100)/100; }
+    const put=K=>{ K=Object.assign({},K); if(Object.keys(v).length) K[s]=v; else delete K[s]; return K; };
+    if(c){ if(s==='circle'&&(c.card_doc_id||null)!==(p.doc||null)) lcPersonCard({p_contact:c.id,p_doc:p.doc||null},me); c.picture_look=put(c.picture_look); save(); return ok(pfPersonPics(c.id)); }
+    const L=(DB.home_looks||=[]); let r=L.find(x=>x.property_id===a.p_property); if(!r) L.push(r={property_id:a.p_property,look:{}}); r.look=put(r.look); save(); return ok(pfHomePics(a.p_property)); }
+  if(name==='agent_profile_circles'){ const o={people:{},homes:{}}; CT().filter(c=>!c.archived_at).forEach(c=>{ const x=pfCircle(c.id); if(x) o.people[c.id]=x; }); PT().filter(p=>!propRemoved(p.id)).forEach(p=>{ const x=pfHomePics(p.id).circle; if(x) o.homes[p.id]=x; }); return ok(o); }
+  if(name==='agent_photo_video'){ const d=PD().find(x=>x.id===a.p_doc&&!x.archived_at); if(!d) return bad('Picture not found'); if(!a.p_path) return bad("The video hasn't arrived yet"); if(d.video_path===a.p_path) return ok({id:d.id,existing:true});
+    const o=SO()[a.p_path]; if(!o) return bad("The video hasn't arrived yet"); d.video_path=a.p_path; d.video_mime=o.mime||o.type||'video/mp4'; d.video_bytes=+o.size||null; save(); return ok({id:d.id,existing:false}); } }
 // ── 101: contact chips (mirrors migrations/101_contact_chips.sql): one meeting saved in one step; its tags go through 099's lcPersonTag ──
 // met_known: with no name, what he can know them by; {} for anyone with a name
 const metKnown=c=>ctName(c).trim()?{}:{how:c.how_met||null,met_on:c.met_on||null,
