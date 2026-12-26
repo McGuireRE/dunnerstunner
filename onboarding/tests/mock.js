@@ -1814,7 +1814,7 @@ function rpc(name,a,o){ logCall('rpc:'+name); if(o&&(o.get||o.head)) urlArg('rpc
   try{ const w=(JSON.parse(localStorage.getItem('mockSlowRpc')||'null')||{})[name]; if(w&&!(o&&o._late)) return new Promise(r=>setTimeout(r,w)).then(()=>rpc(name,a,Object.assign({},o,{_late:true}))); }catch(_){}
   if(SHELF_RPCS.includes(name)) return shelfRpc(name,a||{},S&&S.user);   // 058
   // 103: "Same person": either is marked "do not contact" and not swept yet: put on before anything moves, while the record still says so
-  if(name==='agent_person_link_resolve'&&a&&a.p_same&&!offline()&&isAgentMe()){ const l=PLK().find(x=>x.id===a.p_link); if(l&&l.doubt&&l.doubt_contact_id) oStRun([l.contact_id,l.doubt_contact_id]); }
+  if(name==='agent_person_link_resolve'&&a&&a.p_same&&!offline()&&isAgentMe()){ const l=PLK().find(x=>x.id===a.p_link); if(l&&l.doubt&&l.doubt_contact_id&&!((l.source==='met'||metTouched(l.contact_id))&&((CT().find(x=>x.id===l.contact_id)||{}).custom||{}).joined_to!==l.doubt_contact_id&&metJoinNo(l,l.contact_id,l.doubt_contact_id))) oStRun([l.contact_id,l.doubt_contact_id]); }   // (101: not when that join is refused, as nothing of it is kept)
   if(DBL_RPCS.includes(name)) return dblRpc(name,a||{},S&&S.user);   // 097
   if(BD_RPCS.includes(name)) return bdRpc(name,a||{});   // 085
   if(TL_RPCS.includes(name)) return tlRpc(name,a||{},S&&S.user);   // 073: its writers save for themselves; a read stores nothing else

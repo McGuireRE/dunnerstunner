@@ -270,7 +270,7 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
     await p.evaluate(() => { localStorage.setItem('fakeOffline', '1'); localStorage.setItem('mockOffline', '1'); localStorage.setItem('callLog', '[]'); });
     await go(p, '', 2500);
     out.offHome = { bar: await text(p, '#offBar'), needs: await text(p, '#pNeeds') };
-    expect(/^No signal\./.test(out.offHome.bar) && !!(await p.$('#pHome')) && /needs signal/.test(out.offHome.needs) && !(await p.$('#pNeeds .loading')) && !(await p.$('#slowBoot')), '7: Home opens with the No signal line and nothing loading: ' + JSON.stringify(out.offHome));
+    expect(out.offHome.bar === 'No signal. Quick capture, Out and about, letter batches and the First visit work; the rest opens when the signal returns.' && !!(await p.$('#pHome')) && /needs signal/.test(out.offHome.needs) && !(await p.$('#pNeeds .loading')) && !(await p.$('#slowBoot')), '7: Home opens with the No signal line and nothing loading: ' + JSON.stringify(out.offHome));
     expect(!(await p.evaluate(() => JSON.parse(localStorage.getItem('callLog') || '[]'))).some(x => /^rpc:/.test(x)), '7: nothing asked of the database');
     expect(await p.isVisible('#pNav'), '7: the menu is there');
     // quick capture works
