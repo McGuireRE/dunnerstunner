@@ -810,6 +810,58 @@ begin
     else out := out || 'THE TWO GOALS WERE NOT OFFERED; '; end if;
   exception when others then out := out || 'DOUBLES OF A HOME WENT WRONG (' || sqlerrm || '); '; end;
 
+  begin   -- N5. found by the random sequences
+    -- what he says is not them stays said when he corrects their name
+    perform pg_temp.rb_feed('{"id":"RBYC25","name":"Tam Rbytwentysix","email":"rby-sue@example.com","dnc":"Yes"}');
+    perform pg_temp.rb_in('[{"n":1,"id":"RBY40","status":"Rb prospect","address":"9840 Rbmap Street, Rbvale","name":"Sue Rbytwentyfive","email":"rby-sue@example.com"}]'::jsonb); c1 := pg_temp.rb_at('9840 Rbmap Street, Rbvale');
+    select id into rid from public.lockedon_records where kind = 'mark' and lockedon_id = c1::text and state = 'check'; perform public.agent_lockedon_settle(rid, '{"same":false}'); ok := rid is not null and pg_temp.rb_p(c1) = 'active unknown 1';
+    perform public.agent_contact_save(c1, '{"name":"Una Rbytwentyseven"}'); perform pg_temp.rb_in('[{"n":1,"id":"RBY40","status":"Rb prospect","address":"9840 Rbmap Street, Rbvale","name":"Una Rbytwentyseven","email":"rby-sue@example.com"}]'::jsonb);
+    out := out || 'N5. somebody he said it is not, renamed: he is not asked again: ' || pg_temp.rb_ok(ok and pg_temp.rb_p(c1) = 'active unknown 1') || '; ';
+    perform public.agent_contact_save(c1, '{"name":"Tam Rbytwentysix"}');
+    out := out || 'N5. renamed to the marked name, they are marked: ' || pg_temp.rb_ok(pg_temp.rb_p(c1) = 'do_not_contact opted_out 0 matched') || '; ';
+    -- a marked row with somebody else's LockedOn number
+    perform pg_temp.rb_in('[{"n":1,"id":"RBY41","status":"Rb prospect","address":"9841 Rbmap Street, Rbvale","name":"Vic Rbytwentyeight","email":"rby-vic@example.com","client_id":"RBYC28","dnc":"Yes"}]'::jsonb); c2 := pg_temp.rb_at('9841 Rbmap Street, Rbvale');
+    c3 := pg_temp.rb_lead('9842 Rbmap Street, Rbvale', 'Wyn Rbytwentynine', null, '021 000 1829'); perform pg_temp.rb_in('[{"n":1,"id":"RBY42","status":"Rb gone","address":"9848 Rbmap Street, Rbvale","name":"Wyn Rbytwentynine","phone":"021 000 1829","client_id":"RBYC28","dnc":"Yes"}]'::jsonb);
+    out := out || 'N5. a marked row under a number that is somebody else''s marks the one it names too: ' || pg_temp.rb_ok(pg_temp.rb_p(c2) = 'do_not_contact opted_out 0 matched' and pg_temp.rb_p(c3) = 'do_not_contact opted_out 0 matched') || '; ';
+    perform public.agent_lockedon_lift(c3, jsonb_array_length(public.agent_lockedon_mark(c3)->'waits')); ok := pg_temp.rb_p(c3) = 'active unknown 1'; perform pg_temp.rb_in('[{"n":1,"id":"RBY42","status":"Rb gone","address":"9848 Rbmap Street, Rbvale","name":"Wyn Rbytwentynine","phone":"021 000 1829","client_id":"RBYC28","dnc":"Yes"}]'::jsonb);
+    out := out || 'N5. taken off that one, and given again for them: marked again: ' || pg_temp.rb_ok(ok and pg_temp.rb_p(c3) = 'do_not_contact opted_out 0 matched') || '; ';
+    -- a question about one email, and LockedOn gives another in its place
+    c4 := pg_temp.rb_lead('9843 Rbmap Street, Rbvale', 'Xan Rbythirty', 'rby-xan@example.com', null); perform pg_temp.rb_feed('{"id":"RBYC31","name":"Yve Rbythirtyone","email":"rby-xan@example.com","dnc":"Yes"}'); perform pg_temp.rb_feed('{"id":"RBYC31","name":"Yve Rbythirtyone","email":"rby-yve@example.com"}');
+    out := out || 'N5. a question about an email goes on when LockedOn gives another in its place: ' || pg_temp.rb_ok((select state = 'check' and fields->>'email' = 'rby-yve@example.com' and fields->'more'->'email' = '["rby-xan@example.com"]' from public.lockedon_records where kind = 'client' and lockedon_id = 'RBYC31')) || '; ';
+    out := out || 'N5. so the marked one is marked by the first of them still: ' || pg_temp.rb_ok(pg_temp.rb_p(pg_temp.rb_lead('9844 Rbmap Street, Rbvale', 'Yve Rbythirtyone', 'rby-xan@example.com', null)) = 'do_not_contact opted_out 0 matched') || '; ';
+    -- a number that is somebody's here, its mark for another name, and a row with the number and no name
+    perform pg_temp.rb_in('[{"n":1,"id":"RBY45","status":"Rb prospect","address":"9845 Rbmap Street, Rbvale","name":"Abe Rbythirtytwo","client_id":"RBYC32"}]'::jsonb); c1 := pg_temp.rb_at('9845 Rbmap Street, Rbvale');
+    perform pg_temp.rb_feed('{"id":"RBYC32","name":"Zed Rbythirtythree","phone":"021 000 1833","dnc":"Yes"}');
+    ok := pg_temp.rb_p(c1) not like '%matched'; perform pg_temp.rb_in('[{"n":1,"id":"RBY46","status":"Rb gone","address":"9846 Rbmap Street, Rbvale","email":"rby-abe@example.com","client_id":"RBYC32"}]'::jsonb);
+    out := out || 'N5. a row with the number and no name never marks the one who has it for another name''s mark: they are asked about: ' || pg_temp.rb_ok(ok and pg_temp.rb_p(c1) = 'active opted_out 0 check') || '; ';
+    out := out || 'N5. and the other name''s mark is still held by the phone it came with: ' || pg_temp.rb_ok(pg_temp.rb_p(pg_temp.rb_lead('9847 Rbmap Street, Rbvale', 'Zed Rbythirtythree', null, '021 000 1833')) = 'do_not_contact opted_out 0 matched') || '; ';
+  exception when others then out := out || 'WHAT THE RANDOM SEQUENCES FOUND WENT WRONG (' || sqlerrm || '); '; end;
+
+  begin   -- N6. and more of them
+    -- the same, and the row says do not contact itself, while a question about the other name waits on the number
+    perform pg_temp.rb_in('[{"n":1,"id":"RBZ50","status":"Rb prospect","address":"9850 Rbmap Street, Rbvale","name":"Bea Rbythirtyfour","client_id":"RBYC34"}]'::jsonb); c1 := pg_temp.rb_at('9850 Rbmap Street, Rbvale');
+    perform pg_temp.rb_feed('{"id":"RBYC34","name":"Cy Rbythirtyfive","email":"rby-cy@example.com","dnc":"Yes"}'); perform pg_temp.rb_in('[{"n":1,"id":"RBZ51","status":"Rb gone","email":"rby-cy@example.com","client_id":"RBYC34","dnc":"Yes"}]'::jsonb);
+    out := out || 'N6. a marked row with the number and no name, when the number''s mark was another name''s: they are asked about, not marked: ' || pg_temp.rb_ok(pg_temp.rb_p(c1) = 'active opted_out 0 check' and (select state = 'check' and fields->>'dnc' = 'true' from public.lockedon_records where kind = 'client' and lockedon_id = 'RBYC34')) || '; ';
+    out := out || 'N6. and the other name''s mark is not lost: ' || pg_temp.rb_ok(pg_temp.rb_p(pg_temp.rb_lead('9852 Rbmap Street, Rbvale', 'Cy Rbythirtyfive', 'rby-cy@example.com', null)) = 'do_not_contact opted_out 0 matched') || '; ';
+    -- a mark for two people in one name waits in a home's row, and he takes it off one of them
+    perform pg_temp.rb_in('[{"n":1,"id":"RBZ53","status":"Rb prospect","address":"9853 Rbmap Street, Rbvale","name":"Dov Rbythirtysix","email":"rby-dov@example.com","phone":"021 000 1836"}]'::jsonb); c2 := pg_temp.rb_at('9853 Rbmap Street, Rbvale');
+    perform pg_temp.rb_in('[{"n":1,"id":"RBZ53","status":"Rb prospect","address":"9853 Rbmap Street, Rbvale","name":"Ada and Dov Rbythirtysix","email":"rby-ada@example.com","phone":"021 000 1836","dnc":"Yes"}]'::jsonb);
+    c4 := pg_temp.rb_lead('9855 Rbmap Street, Rbvale', 'Ada and Dov Rbythirtysix', null, '021 000 1836'); c3 := pg_temp.rb_lead('9854 Rbmap Street, Rbvale', 'Ada Rbythirtysix', 'rby-ada@example.com', null);
+    ok := pg_temp.rb_p(c3) = 'do_not_contact opted_out 0 matched' and pg_temp.rb_p(c2) not like '%matched'; perform public.agent_lockedon_lift(c3, jsonb_array_length(public.agent_lockedon_mark(c3)->'waits'));
+    out := out || 'N6. a mark for two people taken off one, and off the row that waits: the other is marked: ' || pg_temp.rb_ok(ok and pg_temp.rb_p(c3) = 'active unknown 1' and pg_temp.rb_p(c2) = 'do_not_contact opted_out 0 matched') || '; ';
+    -- an email LockedOn gave, that he took off them; the mark comes for it; he puts it back
+    perform pg_temp.rb_in('[{"n":1,"id":"RBZ56","status":"Rb prospect","address":"9856 Rbmap Street, Rbvale","name":"Eli Rbythirtyseven","email":"rby-eli@example.com"}]'::jsonb); c1 := pg_temp.rb_at('9856 Rbmap Street, Rbvale');
+    select id into rid from public.crm_contact_methods where contact_id = c1; perform public.agent_contact_method(c1, jsonb_build_object('remove', true, 'id', rid));
+    perform pg_temp.rb_feed('{"id":"RBYC37","name":"Eli Rbythirtyseven","email":"rby-eli@example.com","dnc":"Yes"}'); ok := pg_temp.rb_p(c1) not like '%matched';
+    select id into rid from public.crm_contact_changes where contact_id = c1 and what = 'method_remove' order by at desc limit 1; perform public.agent_person_change_undo(rid, true);
+    out := out || 'N6. an email LockedOn gave, put back by his Undo after the mark came for it: marked: ' || pg_temp.rb_ok(ok and pg_temp.rb_p(c1) = 'do_not_contact opted_out 0 matched') || '; ';
+    -- somebody marked joined to a record with no name: the name goes with them, and the mark comes off as it went on
+    c2 := pg_temp.rb_lead('9857 Rbmap Street, Rbvale', 'Fay Rbythirtyeight', 'rby-fay@example.com', '021 000 1838'); perform pg_temp.rb_feed('{"id":"RBYC38","name":"Fay Rbythirtyeight","email":"rby-fay@example.com","phone":"021 000 1838","dnc":"Yes"}');
+    c3 := (public.agent_met_save('{"how":"Rb door","who":"Rb met","phone":"021 000 1838"}')->>'contact_id')::uuid; j := public.agent_double_get('person', c3, c2);
+    ok := j->>'state' = 'ready' and pg_temp.rb_p(c2) = 'do_not_contact opted_out 0 matched'; perform public.agent_person_double_join(c3, c2, j->>'seen'); ok := ok and pg_temp.rb_p(c3) = 'do_not_contact opted_out 0 matched';
+    perform public.agent_lockedon_lift(c3, jsonb_array_length(public.agent_lockedon_mark(c3)->'waits'));
+    out := out || 'N6. somebody marked joined to a record with no name, and the mark taken off: open again: ' || pg_temp.rb_ok(ok and pg_temp.rb_p(c3) like 'active unknown %' and pg_temp.rb_p(c3) not like '% 0') || '; ';
+  exception when others then out := out || 'MORE OF WHAT THE RANDOM SEQUENCES FOUND WENT WRONG (' || sqlerrm || '); '; end;
   -- @@3
   -- ── the fifth review: one rule for every mark (the table in 000_schema_reference.md), and each case that broke it ──
   begin   -- 1. a marked record with no name of its own fits nobody's name
@@ -1334,7 +1386,6 @@ begin
     update public.outreach_stops set lifted_at = null where contact_id = c3; j := public.agent_lockedon_undo((j->>'run')::uuid);
     out := out || 'N4. undone, they go, and the letters stay stopped in their name: ' || pg_temp.rb_ok(j->>'leads' = '1' and not exists (select 1 from public.crm_contacts where id = c3) and pg_temp.rb_letter('rby-4', '9834 Rbmap Street, Rbvale', 'Oli Rbytwentytwo') = 'left_out stop') || '; ';
   exception when others then out := out || 'THE ARCHIVE AND THE LETTERS WENT WRONG (' || sqlerrm || '); '; end;
-
   -- @@end
   -- ── signed records ──
   out := out || 'the signing guard is the same: ' || (md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = '760e3d102c39745128881f89f0bf8534') || '; ';

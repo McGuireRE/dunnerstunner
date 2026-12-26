@@ -7,8 +7,8 @@
 // (all four, again after any change to 107 or to this test) and execute each, one after the other, on the local stand-in or, once Tim says "ready"
 // and 099, 101 and 103 are live, as the practice run on live. Each puts the whole migration on, checks that nothing already there changed, runs its
 // share of the checks and raises at the end, so nothing is kept: 1 the map, the pipeline, the import, the feed and the first three reviews, 2 the
-// fourth review (nobody marked without Tim being told, and joins), 3 the fifth review (one rule for every mark), 4 one row for more than one person,
-// and somebody named, archived or saved after the mark was held.
+// fourth review (nobody marked without Tim being told, and joins) and what the random sequences found, 3 the fifth review (one rule for every mark), 4 one
+// row for more than one person, and somebody named, archived or saved after the mark was held.
 // --all runs every piece in one go, for the stand-in only. (Named .js, not .test.js, so run-all.js doesn't run it.)
 const fs = require('fs'), path = require('path');
 const src = fs.readFileSync(path.join(__dirname, '..', 'migrations', '107_pipeline_map.sql'), 'utf8');
