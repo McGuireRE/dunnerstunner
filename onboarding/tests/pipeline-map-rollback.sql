@@ -1486,6 +1486,11 @@ begin
     c2 := pg_temp.rb_lead('9910 Rbmap Street, Rbvale', 'Yve Rbyseventythree', 'rby-yve@example.com', null); perform pg_temp.rb_feed('{"id":"RBYC73","name":"Yve and Zed Rbyseventythree","email":"rby-yve@example.com","phone":"021 000 1873"}');
     ok := (select state from public.lockedon_records where kind = 'client' and lockedon_id = 'RBYC73') = 'check'; perform pg_temp.rb_in('[{"n":1,"id":"RBN111","status":"Rb prospect","address":"9911 Rbmap Street, Rbvale","name":"Zed Rbyseventythree","client_id":"RBYC73","dnc":"Yes"}]'::jsonb);
     out := out || 'N8. a marked row for one of two people a question with no mark named: the other is not marked by it: ' || pg_temp.rb_ok(ok and pg_temp.rb_p(c2) = 'active unknown 1' and pg_temp.rb_p(pg_temp.rb_at('9911 Rbmap Street, Rbvale')) = 'do_not_contact opted_out 0 matched') || '; ';
+    -- a marked LockedOn number, and a row of its with an email and no name: the email is held in the marked one's name, so somebody of another name is not marked by it
+    perform pg_temp.rb_feed('{"id":"RBYC74","name":"Abe Rbyseventyfour","phone":"021 000 1874","dnc":"Yes"}'); perform pg_temp.rb_in('[{"n":1,"id":"RBN112","status":"Rb gone","address":"9912 Rbmap Street, Rbvale","email":"rby-abe@example.com","client_id":"RBYC74"}]'::jsonb);
+    c1 := pg_temp.rb_lead('9913 Rbmap Street, Rbvale', 'Bea Rbyseventyfive', 'rby-abe@example.com', null); perform public.agent_contact_save(c1, '{"name":"Bea Rbyseventyfive"}'); ok := pg_temp.rb_p(c1) = 'active unknown 1'; perform public.agent_contact_save(c1, '{"name":"Abe Rbyseventyfour"}');
+    x := 'email:' || public.lockedon_code('rby-abe@example.com');
+    out := out || 'N8. a marked number gives an email with no name: it is held in the marked one''s name, not in nobody''s: ' || pg_temp.rb_ok((select fields->'nm' is not null and not fields ? 'any' from public.lockedon_records where lockedon_id = x) and ok and pg_temp.rb_p(c1) = 'do_not_contact opted_out 0 matched') || '; ';
   exception when others then out := out || 'MARKS IN TWO NAMES WENT WRONG (' || sqlerrm || '); '; end;
   -- @@end
   -- ── signed records ──
