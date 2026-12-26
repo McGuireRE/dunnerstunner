@@ -3,7 +3,7 @@
 The plan itself is Tim's central build plan (Suggestion box, Big idea "Tell Claude"; Request queue row of 26 Dec 2026). These are notes only.
 Drawing: https://claude.ai/artifact/2JjfC68vry1Kz21ovZj6Qq. Tim, 26 Dec 2026: look and rules approved 6:01pm and 6:15pm; "Build it, test first" 6:16pm.
 
-## 1. The test (built, not live)
+## 1. The test (live 26 Dec 2026, 6:20pm; passed 27 Dec)
 `fn/tell_claude_test.ts` with `fn/tell_claude_test_tools.ts`, deployed as `tell-claude-test`, JWT check OFF. Three tools on made-up people:
 find_person, add_note, photo_link. No sign-in, no secret, no database, nothing kept. Each answer has a random check word, also logged with the
 tool's name, so what Tim hears can be matched to a real call. What is said is never logged. It shuts itself on 31 January 2027.
@@ -16,8 +16,12 @@ What it must answer, each marked yes or no in the central plan:
 5. Does the photo link open the portal already signed in? 6. How often does Claude stop to ask permission before using it?
 
 Setting up (once, in a computer's browser: the phone app can use a connection but not add one, per https://claude.com/docs/connectors/faq):
-claude.ai, Settings, Connectors, Add custom connector, name "Portal test", address
+claude.ai/customize/connectors, Add, Add custom connector, No sign-in, name "Portal test", address
 `https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/tell-claude-test`.
+
+Results, 27 Dec, each matched to the function's log: typed works; voice on the phone works; the photo link opens the installed portal app,
+signed in. Duet not tried. Learnt: voice did not read out the check word though told to every time, so whatever Tim must know also goes on the
+portal's Home card. Try the link again once Portal security's lock is live.
 
 ## 2. The real one (waits for Contact chips, One profile, Portal security and the Diary to be live)
 - Signs in as Tim through Supabase Auth's OAuth 2.1 server (https://supabase.com/docs/guides/ai-tools/byo-mcp). On 26 Dec the project already
