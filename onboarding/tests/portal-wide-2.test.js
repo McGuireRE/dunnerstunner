@@ -87,7 +87,9 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     await snap(p, `person-${shotKey}`);
     // the lists
     await go(p, 'properties'); await wideMain(p, w, `${tag} Properties`);
-    { const rows = await p.$$eval('tr[data-prop]', els => els.map(e => { const x = e.getBoundingClientRect(), c = e.cells[2].getBoundingClientRect(); return { w: x.width, h: x.height, pillRight: c.right }; })); expect(rows.length === 2 && rows.every(x => x.w > 900 || w < 1000) && rows.every(x => x.h < 90), `${tag} Properties: one line a property (${JSON.stringify(rows)})`); }
+    const tilesOk = async (sel, n, what) => { const rows = await p.$$eval(sel + ' > li.lt', els => els.map(e => { const x = e.getBoundingClientRect(); return { h: x.height, w: x.width, pic: e.querySelector('.lt-pic').getBoundingClientRect().height }; })), cols = await p.$eval(sel, e => getComputedStyle(e).gridTemplateColumns.split(' ').length);
+      expect(rows.length >= n && rows.every(x => x.w < 420 && x.pic > 80 && x.h < 420) && cols >= 3, `${tag} ${what}: picture tiles, three or more across (${cols}, ${JSON.stringify(rows)})`); };
+    await tilesOk('#pPropTiles', 2, 'Properties');
     await snap(p, `properties-${shotKey}`);
     await go(p, 'people'); await wideMain(p, w, `${tag} People`);
     { const rows = await p.$$eval('#pPeopleList > li', els => els.map(e => { const x = e.getBoundingClientRect(), a = e.querySelector('.lt-pic').getBoundingClientRect(), t = e.querySelector('.lt-t').getBoundingClientRect(); return { h: x.height, w: x.width, pic: a.height, under: t.top >= a.bottom - 1 }; }));
@@ -95,7 +97,7 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
       expect(rows.length >= 1 && rows.every(x => x.under && x.w < 420 && x.pic > 80 && x.h < 420) && cols >= 3, `${tag} People: picture tiles, three or more across (${cols}, ${JSON.stringify(rows)})`); }
     await snap(p, `people-${shotKey}`);
     await go(p, 'appraisals'); await wideMain(p, w, `${tag} Appraisals`);
-    { const rows = await p.$$eval('tr[data-apvrow]', els => els.map(e => e.getBoundingClientRect().height)); expect(rows.length >= 1 && rows.every(h => h < 90), `${tag} Appraisals: one line an appraisal (${rows})`); }
+    await tilesOk('#apvRows', 1, 'Appraisals');
     await snap(p, `appraisals-${shotKey}`);
     await go(p, 'appraisals/sales'); await wideMain(p, w, `${tag} Sales library`);
     { const rows = await p.$$eval('#slList .sl-row', els => els.map(e => { const x = e.getBoundingClientRect(), s = e.querySelector('strong').getBoundingClientRect(), sm = e.querySelector('.sl-what > .small:not(.sl-facts)').getBoundingClientRect(), pl = e.querySelector('.sl-pills').getBoundingClientRect(); return { h: x.height, sr: s.right, sml: sm.left, pl: pl.left, st: s.top, smt: sm.top }; }));

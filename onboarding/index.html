@@ -948,7 +948,7 @@ body.portal .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 /* Screen economy (Tim, 3 December 2026): the whole portal is his alone, so the plain "Only you see this" label goes from every
    portal page. Labels that say more (until you issue it, review only, read-only for a lawyer) and the words beside private notes stay. */
 body.portal .agent-flag.af-plain { display: none !important; }
-/* Properties in the portal: chips with counts (no count tiles), one + New with a short menu, compact rows */
+/* Properties in the portal: chips with counts (no count tiles), one + New with a short menu, picture tiles (.lt) */
 .p-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .p-head h1 { margin-bottom: 0; }
 .p-menu { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 0 auto; width: max-content; max-width: 100%; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 20px rgb(0 0 0 / .14); }
@@ -962,10 +962,12 @@ body.portal .tbl tr.click td:first-child strong { display: block; }
 body.portal .tbl .p-sub { display: block; }
 body.portal .tbl tr.click td:nth-child(3) { text-align: right; }
 body.portal .tbl tr:last-child td { border-bottom: 0; }
-/* 058: removals. A row's "more" button and the actions it opens (Appraisals), the button that removes, and the Removed lists */
+/* 058: removals. A tile's "more" button and the actions it opens (Appraisals), the button that removes, and the Removed lists */
 .apv-more { font-size: 20px; line-height: 1; padding: 6px 12px; min-height: 44px; min-width: 44px; }
+.lt > .apv-more { position: absolute; z-index: 2; top: 4px; right: 4px; background: var(--surface); }
+#apvRows.lt-grid { grid-auto-flow: row dense; }   /* the tiles after an open one close the gap beside it */
+.apv-act { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; background: var(--accent-soft); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
 .apv-act[hidden] { display: none; }
-.apv-act > td { background: var(--accent-soft); }
 .apv-act .toolbar { flex-wrap: wrap; }
 .btn.btn-danger { color: var(--accent-fill); border-color: var(--accent-fill); }
 #apvRows td strong, #pOffList td strong { display: block; }
@@ -2794,8 +2796,6 @@ button.ps-row:hover { border-color: var(--accent); }
   body.pnav-on .pp-two > .pp-side { grid-column: 2; grid-row: 1 / span 2; }
   body.pnav-on .pp-two > :first-child > :first-child, body.pnav-on .pp-two > .pp-side > :first-child { margin-top: 0; }
   /* the lists: one line a row */
-  body.pnav-on #pPropList .tbl td:nth-child(n+3) { white-space: nowrap; }
-  body.pnav-on #pPropList .tbl td:nth-child(4) { padding-left: 18px; }
   body.pnav-on #pPeople .needs li { display: grid; grid-template-columns: 320px minmax(0, 1fr); column-gap: 24px; align-items: center; }
   body.pnav-on #pPeople .needs .needbtns { justify-content: flex-start; }
   body.pnav-on .sl-row { align-items: center; }
@@ -14279,7 +14279,7 @@ window.JOURNEY_MEDIA_HINTS = {
 
     // ── LockedOn ── what waits for him, the file, and what was brought in
     const ISWORD = { here: 'Already here', new: 'New', check: 'To check', out: 'Left out' }, FACT = { address: 'Address', name: 'Name', email: 'Email', phone: 'Phone' };
-    const day = t => H.shortDay(t), PART = 100;   // rows at a time: 107's lockedon_run takes no more, so a part is done well inside the time a call has
+    const day = t => H.shortDay(t), PART = 100, MARKS = 20;   // rows at a time, and marks in them, as each one is looked for in every letter filed: 107's lockedon_run takes no more, so a part is done well inside the time a call has
     // the database stops a call that runs too long, and keeps nothing of it. Said in plain words, and the button is still there to try again
     const tooLong = e => !!e && (e.code === '57014' || /statement timeout|canceling statement/i.test(e.message || ''));
     async function call(btn, name, args, busy, undone) { const r = await H.leadCall(btn, name, args, busy); if (!r && tooLong(H.lastErr()) && btn.isConnected) atBtn(btn, `That took too long and was stopped, so ${undone || 'nothing was saved'}. Try it again.`, 'err'); return r; }
@@ -14303,7 +14303,7 @@ window.JOURNEY_MEDIA_HINTS = {
         return `<span class="small lo-dnc" data-losays>${a && !f.dnc ? 'LockedOn says do not contact of the ones marked so below.' : lead + (a ? 'The mark goes on whoever you say this is.' : 'The mark stays with this person, whatever you choose here.')}</span>`; };
       const askHTML = (x, a) => { const name = v => `<span translate="no">${esc(v)}</span>`, o = a.options || [], fresh = () => b({ person: 'new' }, 'Someone new' + mayMark(x, a.new_dnc)) + b({ person: 'none' }, 'Leave the person off');
         // someone here with only the email, number or name of a person LockedOn marks: the mark is theirs only if he says so
-        if (a.ask === 'marked') return `<p class="small lo-q">Is this the person LockedOn means? Emails and calls to them are off until you say. Letters stop only in the marked name or at that address.</p><div class="chip-row">${b({ same: true }, 'Yes, it is them')}${b({ same: false }, 'No, not them')}</div>`;
+        if (a.ask === 'marked') return `<p class="small lo-q">Is this the person LockedOn means? Emails and calls to them are off until you say. Letters stop only in the marked name.</p><div class="chip-row">${b({ same: true }, 'Yes, it is them')}${b({ same: false }, 'No, not them')}</div>`;
         if (a.ask === 'address') return `<label class="f">The address<input type="text" data-nodirty data-load maxlength="300" value="${esc((x.fields || {}).address || '')}" placeholder="12 Example Street, Suburb"></label><div class="chip-row"><button type="button" class="chip" data-loadgo>Use this address</button></div>`;
         if (a.ask === 'property' && !o.length) return `<div class="chip-row">${b({ property: 'different' }, 'It is a home of its own')}</div>`;   // the home it was like has gone since
         if (a.ask === 'property') return `<p class="small lo-q">Is it one of these homes?</p><div class="chip-row">${o.map(p => b({ property: p.id }, 'Yes, ' + name(H.tileAddr(p.label)))).join('')}${b({ property: 'different' }, 'No, a different home')}</div>`;
@@ -14321,7 +14321,7 @@ window.JOURNEY_MEDIA_HINTS = {
           ${asks.map(a => askHTML(x, a)).join('')}<div class="chip-row">${seen ? b({ seen: true }, 'Seen, nothing to change', true) : ''}${b({ out: true }, 'Leave it out')}</div></div></li>`; }).join('')}</ul></section>` : ''; }
       async function settle(btn, id, body) { const r = await call(btn, 'agent_lockedon_settle', { p_id: id, p: body }); if (!r) return; const d = await read(); if (!ok()) return; if (d) { D = d; wait(); runs(); }
         // whoever his answer marked, or closed until he says, by name: never without a word
-        const on = r.marked || [], ask = r.asking || [], told = (on.length ? ` Marked do not contact: ${people(on)}.` : '') + (ask.length ? ` Emails and calls to ${ask.join(' and ')} are off until you say in To check if it is them. Letters stop only in the marked name or at that address.` : '');
+        const on = r.marked || [], ask = r.asking || [], told = (on.length ? ` Marked do not contact: ${people(on)}.` : '') + (ask.length ? ` Emails and calls to ${ask.join(' and ')} are off until you say in To check if it is them. Letters stop only in the marked name.` : '');
         toast(((body.same === true ? on.length ? '' : 'Marked do not contact.' : body.same === false ? 'Saved. What the mark had closed is open again.' : r.is === 'new' ? 'Brought in as a lead.' : r.is === 'out' ? 'Left out.' : r.is === 'check' ? 'Saved. One more question.' : 'Done.') + (r.why && ['new', 'here'].includes(r.is) ? ` ${r.why}.` : '') + told).trim()); }
       $('#loWait').addEventListener('click', e => { const li = e.target.closest('[data-lo]'), a = e.target.closest('[data-loa]'), g = e.target.closest('[data-loadgo]'), m = e.target.closest('[data-lomark]'); if (!li) return;
         if (m) { const ids = $$('[data-lowho]:checked', li).map(i => i.value); return ids.length ? settle(m, li.dataset.lo, { mark: ids }) : atBtn(m, 'Tick who it is first.', 'err'); }
@@ -14341,7 +14341,7 @@ window.JOURNEY_MEDIA_HINTS = {
       const pick = msg => { F = null; box.innerHTML = `<h2>Bring in a file</h2><p class="small">Add the file you exported from LockedOn, saved as a CSV. If it is an Excel file, open it, choose Save As, then CSV. Nothing is saved until you have seen the check list.</p>
         <label class="btn primary file-btn">Choose the file<input type="file" accept=".csv,text/csv,text/plain" data-nodirty id="loPick"></label>${msg ? `<p class="btn-note" data-kind="err" role="alert">${esc(msg)}</p>` : ''}`; };
       // F.read: every column that is read, from the ones chosen. A marked second person is a row of their own (_of the one they are on), numbered after all the lines
-      const rowsNow = () => { F.read = P.reads(F.head, F.cols); let n = F.rows.length; return F.rows.flatMap((r, i) => P.rowsOf(r, F.read, i + 1).map((o, k) => k ? Object.assign(o, { n: ++n }) : o)); }, part = () => F.all.slice(F.at, F.at + PART);
+      const rowsNow = () => { F.read = P.reads(F.head, F.cols); let n = F.rows.length; return F.rows.flatMap((r, i) => P.rowsOf(r, F.read, i + 1).map((o, k) => k ? Object.assign(o, { n: ++n }) : o)); }, partEnd = at => { let i = at, m = 0; while (i < F.all.length && i - at < PART && (F.all[i].dnc ? ++m : m) <= MARKS) i++; return i; }, part = () => F.all.slice(F.at, partEnd(F.at));
       // whose number a plain "ID" is, which only he can say: not used until he does. And a number of a home's that stands beside two
       const idHTML = () => { const i = F.ask, now = i < 0 ? '' : ['client_id', 'id'].find(f => F.cols[f] === i) || '', col = i >= 0 ? i : F.cols.id, two = P.twoHomes(F.rows, F.cols, col), h = n => `"<span translate="no">${esc(F.head[n])}</span>"`, r = i < 0 ? null : F.rows.find(x => x[i]);
         return (i < 0 ? '' : `<label class="f lo-idis" id="loIdIs"><span>Under ${h(i)}${r ? `, such as <span translate="no">${esc(String(r[i]).slice(0, 40))}</span>` : ''}: is this the person's number, or the property's?</span><select data-nodirty data-loid><option value="">Don't use it</option><option value="client_id"${now === 'client_id' ? ' selected' : ''}>The person's</option><option value="id"${now === 'id' ? ' selected' : ''}>The property's</option></select></label>`)
@@ -14367,16 +14367,16 @@ window.JOURNEY_MEDIA_HINTS = {
       const named = l => [...new Set(l.filter(Boolean))].map(n => `<span translate="no">${esc(n)}</span>`).join(', ');
       const lostHTML = (R, by) => { const lost = R.rows.filter(r => r.dnc === 'none').map(r => by.get(r.n) || {}), none = lost.filter(x => x.name && !x._had).map(x => x.name), late = (R.earlier || []).filter(x => x.dnc && x.dnc !== 'none').map(x => x.name), at = x => H.tileAddr((x._of || x).address) || 'Row ' + (x._of || x).n;
         const bare = lost.filter(x => !x.name && !x._had).map(at), had = lost.filter(x => x._had), two = part().filter(x => x._two), p = t => `<p class="small">${t}</p>`;
-        const l = [none.length && p(`<strong>Marked do not contact, with only a name:</strong> ${named(none)}. Nobody here has that name, so the portal can't keep the mark, except that letters in their full name or to that home stop. If they come in later, mark them yourself.`),
+        const l = [none.length && p(`<strong>Marked do not contact, with only a name:</strong> ${named(none)}. Nobody here has that name, so the portal can't keep the mark. Letters stop where the file gives a full name, but if they come in later, mark them yourself.`),
           bare.length && p(`<strong>Marked do not contact, with nobody named:</strong> ${named(bare)}. The portal can't keep the mark. If you know who it is, mark them yourself.`),
           two.length && p(`<strong>The second person there is marked do not contact</strong> (${named(two.flatMap(x => x._two))}), and the file says nothing else of them: ${named(two.map(at))}. The mark is not put on the first person. If you know who it is, mark them yourself.`),
           had.length && p(`<strong>Marked do not contact, with something in the file that can't be read as an email or a number:</strong> ${had.map(x => `${named([x.name || at(x)])}, under ${named(x._had)}`).join('; ')}. As it is, the portal can't keep the mark. Choose the right column under Columns, or mend it in the file, then look again.`)].filter(Boolean).join('');
         return `${late.length ? `<p class="small lo-late" id="loLate">Marked do not contact in an earlier part, with only a name: ${named(late)}. Somebody of that name is here now, so To check will ask if it is them.</p>` : ''}${l ? `<div class="card note tight lo-lost" id="loLost">${l}</div>` : ''}`; };
       // one row of the check list. A second person's says whose home it is, and whom the mark goes on when that is more than one
       const rowHTML = (r, x) => { const two = x._of, t = two ? x.name || x.email || x.phone || 'Name not known' : H.tileAddr(x.address) || x.name || 'Row ' + r.n, mk = r.marked || [], as = r.asking || [];
-        return `<li><div class="what"><strong translate="no">${esc(t)}</strong><span class="small"${two ? '' : ' translate="no"'}>${two ? `The second person at <span translate="no">${esc(H.tileAddr(two.address) || 'row ' + two.n)}</span>, read only for the mark` : esc([x.address && x.name, x.status && `"${x.status}"`].filter(Boolean).join(' · '))}</span>${r.why && !(two && r.is === 'out') ? `<span class="small">${esc(r.why)}</span>` : ''}${x.dnc ? `<span class="small lo-dnc">Do not contact${r.dnc ? ': ' + saysOf(r, x) : ''}</span>` : ''}${mk.length ? `<span class="small lo-dnc" data-lomarked>It goes on <span translate="no">${esc(people(mk))}</span>.</span>` : ''}${as.length ? `<span class="small lo-dnc" data-loasking><span translate="no">${esc(people(as))}</span> has the same email or number under another name. Emails and calls to them are off until you say in To check if it is them. Letters stop only in the marked name or at that address.</span>` : ''}</div></li>`; };
-      function check(R) { F.R = R; const by = new Map(part().map(r => [r.n, r])), parts = Math.ceil(F.all.length / PART), now = F.at / PART + 1, more = F.at + PART < F.all.length;
-        box.innerHTML = `<h2>Check list${parts > 1 ? ` <span class="small">Part ${now} of ${parts}, ${PART} rows at a time</span>` : ''}</h2><p class="small">Nothing is saved yet.</p>${markLine(R, by)}
+        return `<li><div class="what"><strong translate="no">${esc(t)}</strong><span class="small"${two ? '' : ' translate="no"'}>${two ? `The second person at <span translate="no">${esc(H.tileAddr(two.address) || 'row ' + two.n)}</span>, read only for the mark` : esc([x.address && x.name, x.status && `"${x.status}"`].filter(Boolean).join(' · '))}</span>${r.why && !(two && r.is === 'out') ? `<span class="small">${esc(r.why)}</span>` : ''}${x.dnc ? `<span class="small lo-dnc">Do not contact${r.dnc ? ': ' + saysOf(r, x) : ''}</span>` : ''}${mk.length ? `<span class="small lo-dnc" data-lomarked>It goes on <span translate="no">${esc(people(mk))}</span>.</span>` : ''}${as.length ? `<span class="small lo-dnc" data-loasking><span translate="no">${esc(people(as))}</span> has the same email or number under another name. Emails and calls to them are off until you say in To check if it is them. Letters stop only in the marked name.</span>` : ''}</div></li>`; };
+      function check(R) { F.R = R; const by = new Map(part().map(r => [r.n, r])), more = partEnd(F.at) < F.all.length; let parts = 0, now = 1; for (let i = 0; i < F.all.length; i = partEnd(i)) { parts++; if (i < F.at) now++; }
+        box.innerHTML = `<h2>Check list${parts > 1 ? ` <span class="small">Part ${now} of ${parts}, up to ${PART} rows at a time</span>` : ''}</h2><p class="small">Nothing is saved yet.</p>${markLine(R, by)}
           ${['new', 'check', 'here', 'out'].map(k => { const l = R.rows.filter(r => r.is === k), say = { new: 'become leads', check: 'one by one, after', here: 'only blanks are filled', out: 'no lead is made' }[k];
             return `<details class="lo-grp" data-log="${k}"${k === 'new' && l.length && l.length <= 12 ? ' open' : ''}><summary>${ISWORD[k]} <strong>${R.counts[k]}</strong> <span class="small">${say}</span></summary>${l.length ? `<ul class="needs">${l.map(r => rowHTML(r, by.get(r.n) || {})).join('')}</ul>` : ''}</details>`; }).join('')}
           ${lostHTML(R, by)}<div class="toolbar"><button type="button" class="btn primary" id="loIn"${R.counts.new + R.counts.check + R.counts.here + R.counts.out ? '' : ' disabled'}>Bring them in</button><button type="button" class="btn link" data-loback>Change the columns or words</button></div>`;
@@ -14399,7 +14399,7 @@ window.JOURNEY_MEDIA_HINTS = {
         if (btn.id === 'loCheck' || btn.id === 'loNext') return look(btn);
         if (btn.id !== 'loIn') return;
         const r = await call(btn, 'agent_lockedon_import', { p: Object.assign(body(), { mark: F.R.mark }) }, 'Bringing them in...', 'none of this part was brought in'); if (!r || !ok()) return;
-        const c = r.counts, rows = new Map(part().map(x => [x.n, x.name])); F.names = [...new Set((r.earlier || []).filter(x => x.dnc === 'none').map(x => x.name).concat((r.rows || []).filter(x => x.dnc === 'none').map(x => rows.get(x.n))).filter(Boolean))].slice(-200); F.at += PART; const more = F.at < F.all.length; box.innerHTML = `<h2>Brought in</h2><p id="loDone">${n_(c.new, 'new lead')}, ${c.here} already here, ${c.check} to check, ${c.out} left out.</p><div class="toolbar">${more ? `<button type="button" class="btn primary" id="loNext">Check the next ${Math.min(PART, F.all.length - F.at)}</button>` : plink('leads', 'See them on Leads', 'btn primary')}<button type="button" class="btn link" data-loother>Bring in another file</button></div>`;
+        const c = r.counts, rows = new Map(part().map(x => [x.n, x.name])); F.names = [...new Set((r.earlier || []).filter(x => x.dnc === 'none').map(x => x.name).concat((r.rows || []).filter(x => x.dnc === 'none').map(x => rows.get(x.n))).filter(Boolean))].slice(-200); F.at = partEnd(F.at); const more = F.at < F.all.length; box.innerHTML = `<h2>Brought in</h2><p id="loDone">${n_(c.new, 'new lead')}, ${c.here} already here, ${c.check} to check, ${c.out} left out.</p><div class="toolbar">${more ? `<button type="button" class="btn primary" id="loNext">Check the next ${partEnd(F.at) - F.at}</button>` : plink('leads', 'See them on Leads', 'btn primary')}<button type="button" class="btn link" data-loother>Bring in another file</button></div>`;
         const d = await read(); if (ok() && d) { D = d; wait(); runs(); } });
     }
     // Home's Needs you: one line, however many wait
@@ -19209,6 +19209,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const shown = inRemoved ? [] : props.filter(grp(DASH_FILTER)[2]);
     const latestAg = p => (p.agreements || []).slice().sort((a, b) => a.created_at < b.created_at ? 1 : -1)[0];
     const owners = p => (p.property_people || []).filter(x => (x.role || 'owner') === 'owner').slice().sort((a, b) => a.position - b.position).map(x => callName(x) || x.legal_name).filter(Boolean).join(', ');
+    // the portal: a picture tile a home, its stage on the picture; the street in bold, then the suburb and owners, then the reference and when it last changed
+    const tile = r => { const la = latestAg(r), a = tileAddr(r.address), cut = a.indexOf(','), street = (cut > 0 ? a.slice(0, cut) : a) || '(no address yet)', rest = cut > 0 ? a.slice(cut + 1).trim() : '';
+      const l1 = [rest, owners(r), la && la.ref].filter(Boolean).map(t => `<span translate="no">${esc(t)}</span>`).join(' · ');
+      return `<li class="lt" data-prop="${esc(r.id)}"><div class="lt-pic">${homePicSlot(r.id, street, r.pic)}<span class="lt-kind">${esc(stageName(r.stage))}</span></div>
+        <div class="lt-t">${plink('properties/' + r.id, `<strong translate="no">${esc(street)}</strong>`, 'lt-go')}${l1 ? `<span class="lt-l">${l1}</span>` : ''}<span class="lt-by">Updated ${esc(shortDay(r.updated_at))}</span></div></li>`; };
     main().innerHTML = `<div class="view-pad"${PORTAL ? ' id="pPropList"' : ''}>
       <span class="agent-flag af-plain">Only you see this</span>
       ${PORTAL ? `<div class="p-head"><h1>Properties</h1><button class="btn primary" type="button" id="pNew" aria-haspopup="true" aria-expanded="false" aria-controls="pNewMenu">+ New</button></div>
@@ -19226,12 +19231,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${inRemoved ? `<div style="margin-top:10px" id="pOffList">${offs.map(s => `<div class="card tight"><strong translate="no">${esc(s.label || 'No address yet')}</strong><span class="small p-sub">${shelfJoined(s) ? shelfJoined(s) + ' ' + esc(shortDay(s.at)) + '.' : `Removed ${esc(shortDay(s.at))}. ${esc(shelfLeft(s.at))}`}</span>${shelfWith(s) ? `<span class="small p-sub">${esc(shelfWith(s))}</span>` : ''}${shelfJoined(s) ? '' : `
         <div class="toolbar" style="margin:8px 0 0"><button class="btn ghost" type="button" data-pback="${esc(s.record_id)}">Bring it back</button></div>`}</div>`).join('')}</div>
       <p class="small" style="margin-top:10px">A removed file waits here for ${SHELF_DAYS} days. After that it stays hidden for good. Nothing in it is wiped.</p>` : ''}
-      ${inRemoved ? '' : shown.length ? `<div class="card tight" style="overflow-x:auto;margin-top:10px"><table class="tbl"><thead><tr><th>Property</th><th>Owners</th><th>Where it's up to</th><th class="hide-sm">Updated</th></tr></thead><tbody>
+      ${inRemoved ? '' : shown.length ? PORTAL ? `<ul class="lt-grid" id="pPropTiles">${shown.map(tile).join('')}</ul>` : `<div class="card tight" style="overflow-x:auto;margin-top:10px"><table class="tbl"><thead><tr><th>Property</th><th>Owners</th><th>Where it's up to</th><th class="hide-sm">Updated</th></tr></thead><tbody>
       ${shown.map(r => { const la = latestAg(r);
-        // the portal: street in bold on one line, then the rest of the address, owners and reference; the stage on the right
-        const a = String(r.address || ''), cut = a.indexOf(','), street = cut > 0 ? a.slice(0, cut) : a, rest = cut > 0 ? a.slice(cut + 1).trim() : '';
-        const first = PORTAL ? `<strong translate="no">${esc(street || '(no address yet)')}</strong><span class="small p-sub">${[rest ? `<span translate="no">${esc(rest)}</span>` : '', owners(r) ? `<span translate="no">${esc(owners(r))}</span>` : '', la ? esc(la.ref) : ''].filter(Boolean).join(' · ')}</span>`
-          : `<strong>${esc(r.address || '(no address yet)')}</strong>${la ? `<br><span class="small">${esc(la.ref)}</span>` : ''}`;
+        const first = `<strong>${esc(r.address || '(no address yet)')}</strong>${la ? `<br><span class="small">${esc(la.ref)}</span>` : ''}`;
         return `<tr class="click" data-prop="${r.id}" ${la ? `data-ag="${la.id}"` : ''} ${(r.prelistings || [])[0] ? `data-plrow="${r.prelistings[0].id}"` : ''}><td>${first}</td><td class="p-own">${esc(owners(r) || '–')}</td><td>${stagePill(r.stage)}</td><td class="small hide-sm">${esc(fmtDT(r.updated_at))}</td></tr>`; }).join('')}
       </tbody></table></div>` : `<div class="card note tight" style="margin-top:10px"><p class="small" style="margin:0">${props.length ? 'None here.' : PORTAL ? 'No properties yet. Start one from + New.' : 'No properties yet. Start with Questions before we meet or Let\'s agree.'}</p></div>`}
       ${PORTAL ? '' : '<div class="toolbar"><button class="btn ghost" type="button" id="newInsp">Disclosures check</button><button class="btn ghost" type="button" id="newPl">Questions before we meet</button><button class="btn primary" type="button" id="newAg">Let\'s agree: new agreement</button></div>'}
@@ -19251,6 +19253,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#newPl').addEventListener('click', () => viewPrelistingAgent(null));
     $('#newInsp').addEventListener('click', viewInspectStart);
     $$('tr[data-prop]').forEach(tr => tr.addEventListener('click', () => viewProperty(tr.dataset.prop)));
+    if ($('#pPropTiles')) homeTilePics($('#pPropTiles'));
     // (097: a file joined to another has no button: it says where its things are now)
     $$('[data-pback]').forEach(b => b.addEventListener('click', async () => {
       b.disabled = true; let r; try { r = await sb.rpc('agent_property_shelve', { p_id: b.dataset.pback, p_action: 'restore' }); } catch (e) { r = { error: e }; }
@@ -27683,6 +27686,25 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const picHTML = (d, own) => `<img class="lt-img" data-ldpic="${esc(own || '')}" data-lth="${esc(d.thumb_path)}" data-bk="${esc(d.bucket || RBUCKET)}" data-doc="${esc(d.id)}" loading="lazy" decoding="async" alt="">`;
   // 108: when a home may go live, in words. Leads doesn't wait for the timelines, so they can still be on their way, or not have loaded
   const leadLiveSay = l => l.golive ? esc(l.golive.say) : !l.pk ? '' : LEADS.tl === false ? 'Go-live didn\'t load' : 'Go-live loading...';
+  // Properties and Appraisals as the same tiles (Tim, 27 December 2026: "I would like this look applied to all profile cards under properties
+  // and appraisals too"). A tile is drawn at once with homePicSlot, then homeTilePics puts in each home's picture, as leadCardPic chooses it
+  // (picked: a picture's id, when one is chosen for the home). A home with none has the camera, whose photo goes through the one uploader onto
+  // the home; an appraisal with no home on file has a plain house
+  const HOUSE_SVG = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 11 12 4l8.5 7M6 9.5V20h12V9.5M10 20v-6h4v6"/></svg>';
+  const homePicSlot = (pid, name, picked) => `<span class="lt-slot" data-homepic="${okId(pid) ? esc(pid) : ''}" data-name="${esc(name)}" data-picked="${esc(picked || '')}"></span>`;
+  async function homeTilePics(box) {
+    const slots = $$('[data-homepic]', box), by = await leadPicsLoad([...new Set(slots.map(s => s.dataset.homepic).filter(okId))], 'property_id'); if (!box.isConnected) return;
+    slots.forEach(s => { const pid = s.dataset.homepic, d = pid && leadCardPic(by.get(pid), s.dataset.picked);
+      s.outerHTML = d ? picHTML(d, pid) : !pid ? `<span class="lt-ini">${HOUSE_SVG}</span>`
+        : `<label class="lt-cam file-btn" data-ldpic="${esc(pid)}" title="Take a photo" aria-label="Take a photo of ${esc(s.dataset.name)}">${CAM_SVG}<input type="file" accept="image/*" capture="environment" data-homecam="${esc(pid)}"></label>`; });
+    tileThumbs();
+    $$('[data-homecam]', box).forEach(inp => inp.addEventListener('change', async () => {
+      const files = Array.from(inp.files || []), pid = inp.dataset.homecam, cams = () => $$('label.lt-cam', box).filter(x => x.dataset.ldpic === pid); inp.value = ''; if (!files.length) return;
+      cams().forEach(x => x.classList.add('busy'));
+      const r = await rqAdd(files, { pid, kind: 'Photo' }), it = r && r.keys.length ? RQ.items.get(r.keys[0]) : null, th = it ? rqThumb(it) : '';
+      cams().forEach(x => { if (th) x.outerHTML = `<img class="lt-img" data-ldpic="${esc(pid)}" src="${esc(th)}" alt="">`; else x.classList.remove('busy'); });   // two appraisals of one home both show it
+      if (r && r.added && navigator.onLine === false) toast('Kept on this phone. It sends by itself when the signal returns.'); }));
+  }
   // the tile's last line says what the tiles are arranged by
   function leadByHTML(c, by) {
     const l = c.main, say = (t, cls) => `<span class="lt-by${cls ? ' ' + cls : ''}">${t}</span>`;
@@ -28746,7 +28768,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const mk = $('#ppMark', card); if (mk) (async () => {
       let m = null; try { const { data, error } = await sb.rpc('agent_lockedon_mark', { p_contact: c.id }); if (!error) m = data; } catch (_) { }
       if (!m || !mk.isConnected) return; const n = +m.ways || 0, wt = m.waits || [], offText = !wt.length ? 'Take the mark off' : wt.length === 1 ? 'Take it off both' : 'Take it off them all', ways = `${n === 1 ? 'the one email or number' : `the ${n} emails and numbers`} it closed`;
-      mk.innerHTML = `<span class="k">LockedOn</span><span class="v" id="ppMarkSay">${m.ask ? 'Somebody LockedOn marks do not contact has the same email, number or name. Emails and calls to this person are off until you say if it is them. Letters stop only in the marked name or at that address.' :'LockedOn says do not contact, so nothing goes to them.'}</span>
+      mk.innerHTML = `<span class="k">LockedOn</span><span class="v" id="ppMarkSay">${m.ask ? 'Somebody LockedOn marks do not contact has the same email, number or name. Emails and calls to this person are off until you say if it is them. Letters stop only in the marked name.' :'LockedOn says do not contact, so nothing goes to them.'}</span>
         ${m.ask ? plink('leads/lockedon', 'Answer it in To check', 'btn ghost') : `<span class="small" id="ppMarkWhat">${m.own ? `They have said no to emails themselves too, and that stays.${n ? ` Taking the mark off opens ${ways}, so you can ring them or write to them yourself.` : ''}` : `Taking the mark off opens ${n ? ways + ', and nothing else' : 'emails from you to them again; it had closed no email or number'}.`} LockedOn itself isn't changed, and if it says do not contact about them again, the mark comes back.</span><span class="small" id="ppMarkLetters">Letters are separate. If Prospecting has stopped letters to them, they stay stopped until you lift that there.</span>${
           // another row in To check says the same of them, and would put it back: he is told which before he takes it off, and it comes off all or none
           wt.length ? `<span class="small" id="ppMarkWaits"><strong>${wt.length === 1 ? 'Another row from LockedOn says the same of them' : `${wt.length} more rows from LockedOn say the same of them`}</strong>, and waits in ${plink('leads/lockedon', 'To check')}: ${wt.map(w => `<span translate="no">${esc([w.name, w.address].filter(Boolean).join(', ') || 'a row with no name')}</span>`).join('; ')}. Left there, it would put the mark back.</span>` : ''}
@@ -29934,12 +29956,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       await sb.rpc('agent_appraisal_purge', { p_id: id, p_dry: false });
     } catch (_) { } } } finally { APV_SWEEPING = false; }
   }
-  // Appraisals: compact rows under four chips (Drafts, Sent, Archived, Removed), one "more" button a row, and the libraries in one fold
+  // Appraisals: picture tiles under the chips Drafts, Sent and Archived, one "more" button a tile; Removed as plain rows; the libraries in one fold
   let APV_TAB = 'drafts';
   async function viewPortalAppraisals(keep) {
     header('Appraisals', '', 0); actions(false);
     if (keep !== true) main().innerHTML = '<div class="loading">Loading...</div>';
-    let rows = []; try { rows = (await must(sb.from('appraisal_views').select('id,title,address,status,updated_at,prepared_for').order('updated_at', { ascending: false }))) || []; } catch (_) { rows = []; }
+    let rows = []; try { rows = (await must(sb.from('appraisal_views').select('id,property_id,title,address,status,updated_at,prepared_for').order('updated_at', { ascending: false }))) || []; } catch (_) { rows = []; }
     const shelf = await shelfRows('appraisal');
     let snaps = []; try { const { data, error } = await sb.from('appraisal_snapshots').select('appraisal_id,sent_at'); if (!error && Array.isArray(data)) snaps = data; } catch (_) { }
     // what the database will refuse to delete even though it was never sent: an update of a sent appraisal, and one that Questions
@@ -29956,7 +29978,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!lists[APV_TAB]) APV_TAB = 'drafts';
     const TABS = [['drafts', 'Drafts'], ['sent', 'Sent'], ['archived', 'Archived'], ['removed', 'Removed']];
     const cut = a => { a = String(a || '').trim(); const i = a.indexOf(','); return i > 0 ? [a.slice(0, i).trim(), a.slice(i + 1).split(',')[0].trim()] : [a, '']; };
-    const row = r => { const [street, suburb] = cut(r.address), sent = r.status === 'sent', when = sent && sentOn(r.id) ? 'sent ' + shortDay(sentOn(r.id)) : 'updated ' + shortDay(r.updated_at), arch = APV_TAB === 'archived';
+    const row = r => { const [street, suburb] = cut(r.address), sent = r.status === 'sent', when = sent && sentOn(r.id) ? 'Sent ' + shortDay(sentOn(r.id)) : 'Updated ' + shortDay(r.updated_at), arch = APV_TAB === 'archived';
       const t0 = (r.title || '').trim(), name = street || (/^market appraisal$/i.test(t0) ? '' : t0) || 'No address yet';   // as appraisal_shelf_label names it
       const acts = [plink(`appraisals/${r.id}`, 'Open', 'btn ghost'), sent ? plink(`appraisals/${r.id}/copy`, 'Their copy', 'btn ghost') : plink(`appraisals/${r.id}/present`, 'Present', 'btn ghost'),
         `<button class="btn ghost" type="button" data-apvdo="${arch ? 'unarchive' : 'archive'}" data-id="${esc(r.id)}">${arch ? 'Back to the list' : 'Archive'}</button>`,
@@ -29964,10 +29986,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const why = sent ? `Sent${sentOn(r.id) ? ' ' + esc(shortDay(sentOn(r.id))) : ''}, so it can't be deleted. ${arch ? 'It is archived: off your list, with their link and sealed copy as they are.' : 'Archiving takes it off this list; their link and sealed copy stay as they are.'}`
         : noDel.has(r.id) ? 'It can\'t be deleted: it is an update of an appraisal already sent, or Questions before we meet were started from it. It can be archived.'
         : `Never sent, so it can be deleted. It sits in Removed for ${SHELF_DAYS} days first.`;
-      return `<tr class="click" data-apvrow="${esc(r.id)}"><td><strong translate="no">${esc(name)}</strong><span class="small p-sub">${[suburb ? `<span translate="no">${esc(suburb)}</span>` : '', (r.prepared_for || '').trim() ? `<span translate="no">${esc(r.prepared_for.trim())}</span>` : 'no owner yet', esc(when)].filter(Boolean).join(' · ')}</span></td>
-        <td><span class="pill ${sent ? 'signed' : 'of-draft'}">${sent ? 'Sent' : 'Draft'}</span></td>
-        <td style="text-align:right;white-space:nowrap"><button class="btn ghost apv-more" type="button" aria-label="More for ${esc(name)}" aria-expanded="false" aria-controls="apvAct-${esc(r.id)}" data-apvmore="${esc(r.id)}">&#8943;</button></td></tr>
-        <tr class="apv-act" id="apvAct-${esc(r.id)}" hidden><td colspan="3"><div class="toolbar" style="margin:0">${acts}</div><p class="small" style="margin:8px 0 0">${why}</p></td></tr>`; };
+      // its actions open on a line of their own under the tile's row (the grid closes the gap beside the tile)
+      return `<li class="lt" data-apvrow="${esc(r.id)}"><div class="lt-pic">${homePicSlot(r.property_id, name)}<span class="lt-kind">${sent ? 'Sent' : 'Draft'}</span></div>
+        <div class="lt-t">${plink('appraisals/' + r.id, `<strong translate="no">${esc(name)}</strong>`, 'lt-go')}<span class="lt-l">${[suburb ? `<span translate="no">${esc(suburb)}</span>` : '', (r.prepared_for || '').trim() ? `<span translate="no">${esc(r.prepared_for.trim())}</span>` : 'no owner yet'].filter(Boolean).join(' · ')}</span><span class="lt-by">${esc(when)}</span></div>
+        <button class="btn ghost apv-more" type="button" aria-label="More for ${esc(name)}" aria-expanded="false" aria-controls="apvAct-${esc(r.id)}" data-apvmore="${esc(r.id)}">&#8943;</button></li>
+        <li class="apv-act" id="apvAct-${esc(r.id)}" hidden><strong translate="no">${esc(name)}</strong><div class="toolbar" style="margin:6px 0 0">${acts}</div><p class="small" style="margin:8px 0 0">${why}</p></li>`; };
     const gone = s => { const withFile = !!(s.kept || {}).with_property;
       return `<tr><td><strong translate="no">${esc(s.label || 'No address yet')}</strong><span class="small p-sub">Removed ${esc(shortDay(s.at))}${withFile ? ' with its property file' : ''} · gone for good on ${esc(shortDay(shelfGoneOn(s.at)))}</span></td>
         <td style="text-align:right">${withFile ? plink('properties', 'Its file', 'btn link') : `<button class="btn ghost" type="button" style="white-space:nowrap" data-apvdo="restore" data-id="${esc(s.record_id)}">Bring back</button>`}</td></tr>`; };
@@ -29975,7 +29998,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = `<div class="view-pad" id="apvList"><span class="agent-flag af-plain">Only you see this</span>
       <div class="p-head" id="apvNewRow"><h1>Appraisals</h1>${plink('appraisals/new', '+ New', 'btn primary')}</div>
       <div class="chip-row" role="tablist">${TABS.map(([k, l]) => `<button class="chip" type="button" role="tab" aria-selected="${APV_TAB === k}" data-apvtab="${k}" style="${APV_TAB === k ? 'border-color:var(--accent);background:var(--accent-soft)' : ''}">${l} <span class="small">${lists[k].length}</span></button>`).join('')}</div>
-      ${cur.length ? `<div class="card tight" style="margin-top:10px"><table class="tbl" style="width:100%" id="apvRows"><tbody>${body}</tbody></table></div>`
+      ${cur.length ? APV_TAB === 'removed' ? `<div class="card tight" style="margin-top:10px"><table class="tbl" style="width:100%" id="apvRows"><tbody>${body}</tbody></table></div>` : `<ul class="lt-grid" id="apvRows">${body}</ul>`
         : `<div class="card note tight" style="margin-top:10px"><p class="small" style="margin:0">${rows.length || shelf.length ? 'None here.' : 'No appraisals here yet. Start one from + New.'}</p></div>`}
       ${APV_TAB === 'removed' ? `<p class="small" style="margin-top:10px">Removed appraisals wait here for ${SHELF_DAYS} days, then they are deleted for good.</p>` : ''}
       <p class="small no-print" style="margin-top:10px">${plink('area-reports', 'Area reports')}: a year of sales around a home, made for one person.</p>
@@ -29983,11 +30006,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="pfold-b"><div class="toolbar">${plink('appraisals/templates', 'Templates', 'btn ghost')}${plink('appraisals/documents', 'Standard documents', 'btn ghost')}${plink('appraisals/sales', 'Sales library', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}${plink('appraisals/reviews', 'Google reviews', 'btn ghost')}${plink('settings/about', 'About and contact', 'btn ghost')}${plink('settings/report-picture', 'Sales report picture', 'btn ghost')}</div></div></details>
     </div>`;
     $$('[data-apvtab]').forEach(b => b.addEventListener('click', () => { APV_TAB = b.dataset.apvtab; viewPortalAppraisals(true); }));
-    // a row opens its appraisal; its "more" button opens the row's own actions (one row's at a time)
-    $$('[data-apvmore]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); const mine = $('#apvAct-' + b.dataset.apvmore), was = !mine.hidden;
+    // a tile opens its appraisal; its "more" button opens its own actions (one tile's at a time)
+    if (APV_TAB !== 'removed' && cur.length) homeTilePics($('#apvRows'));
+    $$('[data-apvmore]').forEach(b => b.addEventListener('click', () => { const mine = $('#apvAct-' + b.dataset.apvmore), was = !mine.hidden;
       $$('#apvRows .apv-act').forEach(x => { x.hidden = true; }); $$('[data-apvmore]').forEach(x => x.setAttribute('aria-expanded', 'false'));
       mine.hidden = was; b.setAttribute('aria-expanded', String(!was)); }));
-    $$('tr[data-apvrow]').forEach(tr => tr.addEventListener('click', e => { if (e.target.closest('button, a')) return; portalNav('appraisals/' + tr.dataset.apvrow); }));
     const DONE = { archive: 'Archived', unarchive: 'Back on your list', remove: `Removed. You have ${SHELF_DAYS} days to bring it back.`, restore: 'Brought back' };
     $$('[data-apvdo]').forEach(b => b.addEventListener('click', async () => {
       b.disabled = true; let r; try { r = await sb.rpc('agent_appraisal_shelve', { p_id: b.dataset.id, p_action: b.dataset.apvdo }); } catch (e) { r = { error: e }; }
