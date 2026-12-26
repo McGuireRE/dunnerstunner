@@ -1751,6 +1751,10 @@ begin
   end loop;
   perform public.lockedon_not_them(array(select public.lockedon_name_way(v.v) from (values (c.display_name), (c.legal_name), (c.preferred_name)) v(v) where btrim(v.v) <> ''), p_contact);   -- (and a mark with only their name is not theirs again, though it may be somebody else's)
   -- (and the other of two people in one name keeps the mark: on them, when they are here with that email or phone, else held by it, or a question of its own)
+  -- (he has just said those are not this one's mark, so having the same phone or email is no reason not to hold it beside them)
+  if two is not null then
+    insert into public.lockedon_records as q (kind, lockedon_id, fields, said_at, state, came) select 'mark', 'not:' || k, jsonb_build_object('who', jsonb_build_array(p_contact)), now(), 'out', 'file' from unnest(wk) k where k ~ '^(email|phone):'
+    on conflict (kind, lockedon_id) do update set fields = q.fields || jsonb_build_object('who', coalesce(q.fields->'who', '[]'::jsonb) - p_contact::text || jsonb_build_array(p_contact)); end if;
   for one in select z from jsonb_array_elements(two) z loop
     select array_agg(h) into ws2 from unnest(public.lockedon_holding(one)) h where h <> p_contact and public.lockedon_fits(public.lockedon_fit(array[one->>'name']), public.lockedon_fit_of(h));
     if ws2 is not null then foreach oth in array ws2 loop perform public.lockedon_no_contact(oth, null, one); end loop;
