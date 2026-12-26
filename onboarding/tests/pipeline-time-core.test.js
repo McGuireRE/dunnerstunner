@@ -1,0 +1,24 @@
+// 108: the rules the timelines draw by (timeline-core.js, tiles-core.js), with no page: likely go-live and its words, whose line a touch point
+// sits on, one home on one row, the marks along the top, arranging by go-live, and that a chart given no touch points is drawn exactly as before.
+const fs = require('fs'), path = require('path'), vm = require('vm');
+const errs = [], ok = (c, m) => { if (!c) errs.push(m); }, eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), `${m}: ${JSON.stringify(a)}`);
+const ctx = vm.createContext({ Intl, Date, Math, JSON, console }); ctx.window = ctx; ['timeline-core.js', 'tiles-core.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8'), ctx));
+const C = ctx.TLC, TL = ctx.TILES, T = '2027-01-10', go = (s, st) => { const g = C.goLive(s ? [Object.assign({ stage: 5 }, s)] : [], st || 3, T); return [g.day, g.words, g.say]; };
+eq(go({ starts_on: '2027-02-03' }), ['2027-02-03', 'about 3 Feb', 'Go-live about 3 Feb'], 'an estimate says about');
+eq(go({ starts_on: '2027-02-03', start_confirmed: true }), ['2027-02-03', '3 Feb', 'Go-live 3 Feb'], 'a confirmed one does not');
+eq(go(null), [null, 'no date yet', 'No go-live date yet'], 'none'); eq(go({ ends_on: '2027-03-01' })[0], null, 'only an end is not a go-live');
+eq(go({ starts_on: '2027-01-02' })[1], 'was about 2 Jan', 'one gone by says so'); eq(go({ starts_on: '2027-01-02', start_confirmed: true }, 5)[2], 'On the market since 2 Jan', 'at Campaign'); eq(go({ starts_on: '2028-02-03' })[1], 'about 3 Feb 2028', 'a far one has its year');
+const m = { stages: [{ stage: 1, starts_on: '2026-11-20', ends_on: '2026-12-10', start_confirmed: true, end_confirmed: true }, { stage: 3, starts_on: '2026-12-10', ends_on: '2027-01-20' }, { stage: 5, starts_on: '2027-02-03', ends_on: '2027-03-01' }], current: 3, today: T, target_kind: 'none', lengths: {} };
+eq([['2027-02-10'], ['2027-01-12'], ['2026-12-01'], ['2027-01-25'], ['2027-02-10', 4]].map(([day, stage]) => C.markStage(m, { day, stage })), [5, 3, 1, 3, 4], 'a touch point sits on the stage dated over it, else the one it is at; a step on its own');
+const plain = C.gantt.html(Object.assign({ editable: true }, m)); eq(C.gantt.html(Object.assign({ editable: true, marks: [] }, m)) === plain, true, 'no touch points: drawn exactly as before'); ok(!/tlg-mark/.test(plain), 'and no diamond');
+const marked = C.gantt.html(Object.assign({ marks: [{ day: '2027-02-10', kind: 'task' }, { day: '2026-12-01', kind: 'made' }, { day: '2027-01-05', kind: 'task', late: true }, { day: '2025-01-01', kind: 'made' }] }, m)); eq((marked.match(/tlg-mark [a-z ]+/g) || []).sort(), ['tlg-mark made', 'tlg-mark task', 'tlg-mark task late'], 'each on the chart, and one before it starts is only in the list');
+eq(C.range(Object.assign({ marks: [{ day: '2027-09-10', kind: 'task' }] }, m)).to >= '2027-09-10' && C.range(Object.assign({ marks: [{ day: '2029-09-10', kind: 'task' }] }, m)).to < '2028-01-01', true, 'one ahead makes room, up to a year');
+// one row
+const r = { from: '2026-12-01', to: '2027-06-01', days: C.diff('2026-12-01', '2027-06-01') }, b = C.line(m, r); eq(b.map(x => [x.n, x.kind]), [[1, 'bar'], [3, 'bar'], [4, 'ghost'], [5, 'bar'], [6, 'dot'], [7, 'ghost'], [8, 'ghost']], 'the stages on one row');
+ok(b.every(x => x.left >= 0 && x.left + (x.width || 0) <= 100.001), 'nothing is drawn outside the chart'); eq(C.line(m, { from: '2026-12-15', to: '2027-06-01', days: C.diff('2026-12-15', '2027-06-01') }).some(x => x.n === 1), false, 'a stage that ended before it is left out');
+const op = C.line({ stages: [{ stage: 2, starts_on: '2027-01-02' }], current: 2, open_ended: true, today: T, lengths: {} }, r), o2 = op.find(x => x.kind === 'open'), g0 = op.find(x => x.kind === 'ghost'); ok(Math.abs(o2.left + o2.width - g0.left) < 0.01, 'nurturing stops where the ghosts begin');
+eq(C.ticks(r, 'month').map(t => t.label), ['Dec', 'Jan 2027', 'Feb', 'Mar', 'Apr', 'May'], 'months, with the year at January'); const wk = C.ticks(r, 'week'); eq([wk[0].label, wk[1].label, wk.every(t => new Date(t.day + 'T12:00:00Z').getUTCDay() === 1)], ['7 Dec', '14 Dec', true], 'weeks are Mondays');
+// arranging
+const l = (id, day, x) => Object.assign({ id, golive: day === undefined ? null : { day }, created_at: '2026-12-0' + id }, x), by = TL.leadOrder('golive', {}); eq([l(1, null), l(2, '2027-04-01'), l(3), l(4, '2027-02-01')].sort(by).map(x => x.id), [4, 2, 3, 1], 'soonest first, no date last');
+ok(TL.LEAD_BY.some(x => x[0] === 'golive' && x[1] === 'Likely go-live') && TL.readBack(TL.leadNone, '{"view":"timeline","by":"golive"}').view === 'timeline', 'both are kept on the phone'); eq(TL.readBack(TL.leadNone, '{"view":"gantt"}').view, 'tiles', 'an unknown view is not');
+console.log(JSON.stringify({ checked: "timeline rules", errs }, null, 1)); process.exit(errs.length ? 1 : 0);

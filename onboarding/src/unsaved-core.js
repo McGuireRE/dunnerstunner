@@ -11,6 +11,7 @@
 //     .watch(answer, sent, name, quiet)   a call to the database that may save something: sent is what went with it. Gives answer back as it
 //                         was. quiet: background work (the upload queue), which no press or box is behind: only the words that went count
 //     .last(), .box(id), .kept(box)   for a page that keeps each change itself: the box just changed, or one by its id, and that it has been kept
+//     .gone(part)         a part of the page is about to be put away unsaved, by his own Close: what was typed in it goes with it
 //     .clear()            everything on the page is saved, or the page has gone
 //     .any()              whether anything typed is still on the page and not saved
 // A box is saved when a call succeeds and: what is in the box went with it, whole; or a Save (or Done, Send, Add) button for that part of the page,
@@ -21,7 +22,7 @@
   'use strict';
   const BOXES = 'input:not([type="hidden"]):not([type="file"]), textarea, select, [contenteditable="true"]';
   const PAGE_SAVE = /\b(save|done|send|confirm|finish|publish)\b/i, PART_SAVE = /\b(save|done|send|confirm|finish|publish|add|create|make|keep|use|record|update|mark|apply|approve|accept|ok|yes)\b/i;
-  const READS = /_(get|list|read|near|needs|status|usage|cached|library|medians|months|signups|runs|brief|doubles|reports|suburbs|for)$|^(is_agent|agent_leads|agent_people|agent_doubles|agent_people_cards|agent_tags|agent_met_about|agent_met_doubts|agent_met_tidy)$/;
+  const READS = /_(get|list|read|near|needs|status|usage|cached|library|medians|months|signups|runs|brief|doubles|reports|suburbs|for)$|^(is_agent|agent_leads|agent_people|agent_doubles|agent_people_cards|agent_pipeline|agent_home_timelines|agent_home_ties|agent_lockedon|agent_lockedon_check|agent_lockedon_mark|agent_tags|agent_met_about|agent_met_doubts|agent_met_tidy)$/;
   const READ_FNS = /^(doc-prefill|appraisal-fetch|property-lookup)$/;   // these read, look up or draft: nothing is saved by them
   const DRAFTS = /^(write_clause|draft)$/;   // nor by these, asked of a function that does other things too
   const TABLE = 'table';
@@ -120,7 +121,9 @@
     const kept = r => { if (r && recs.get(r.key) === r) recs.delete(r.key); };
     // a table's insert, update and upsert, watched like a call
     function table(q) { ['insert', 'update', 'upsert'].forEach(k => { if (q && typeof q[k] === 'function') { const f = q[k].bind(q); q[k] = (sent, ...x) => watch(f(sent, ...x), sent, TABLE); } }); return q; }
-    return { typed, before, changed, pressed, refused, last, box, kept, watch, table, clear: () => { recs.clear(); if (press) press.gone = []; }, any: () => Array.from(recs.values()).some(live) };
+    // a part of the page put away for good (a sheet closed without saving), before it is taken off the page
+    const gone = part => { safe(() => recs.forEach((r, k) => { const x = now(r); if (part.contains(x && x !== LOST ? x : r.el)) recs.delete(k); })); };
+    return { typed, before, changed, pressed, gone, refused, last, box, kept, watch, table, clear: () => { recs.clear(); if (press) press.gone = []; }, any: () => Array.from(recs.values()).some(live) };
   }
   root_.UNSAVED = { make, went, leaves };
   if (typeof module !== 'undefined' && module.exports) module.exports = root_.UNSAVED;
