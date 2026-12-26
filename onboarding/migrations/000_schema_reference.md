@@ -1909,8 +1909,9 @@ functions, and eight functions that join two records replaced with only lines ma
   before it screens, and the page calls `agent_outreach_sweep()` before it reads the list and the letters to check, waiting four seconds at most; nothing new, no lock. A join runs it first for its
   two people. No trigger on `crm_contacts`: a save there holds the person, and this lock comes first. A name of one word can't be matched, so isn't swept (nor asked about again).
 - WHOSE a stop is (`outreach_whose`): the letter's `contact_id`, when that person's name fits somebody who asked (`outreach_theirs`), or when everyone on the title it could be for (`outreach_askers`)
-  has asked, now or earlier, and the person isn't plainly another one on the title (`outreach_not_theirs`): so it is theirs with an initial, a maiden name or a company on the title. A request by
-  one of a couple that no name settles is nobody's; `agent_outreach_row` marks it `ask`, and the page asks "Is this ... in People?" of the letter's own person first. A stop with a person also goes on
+  has asked, now or earlier, and there is only the one of them (an initial, a maiden name or a company on the title), or the person's name could be one of those (`outreach_maybe`). Never when
+  their name fits somebody on the title who isn't one of those asking (`outreach_not_theirs`). Otherwise it is nobody's: a request by one of a couple that no name settles, a tenant's record, a record
+  that could be either of two; `agent_outreach_row` marks it `ask`, unless they are plainly another one on the title, and the page asks "Is this ... in People?" of the letter's own person first. A stop with a person also goes on
   for their other names (`outreach_person_cover`), those of records joined into theirs included; unlinking one covers them again from the others that are theirs.
   A name Tim lifted stays lifted (`outreach_names_left`), until that person asks again under any of their names: one put on for another name is dated as the one it came from, so it is no new request.
 - RLS on all four: `is_agent()` reads; nobody, the service role included, writes a table directly.

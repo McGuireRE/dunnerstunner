@@ -709,7 +709,7 @@ begin
         order by coalesce(o.delivered_on, ob.printed_on, ob.created_at::date) desc, ob.created_at desc), '[]'::jsonb)
       from public.outreach_rows o join public.outreach_batches ob on ob.id = o.batch_id where o.addr_key = r.addr_key and o.id <> r.id),
     'stops', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'names', s.names, 'asked_on', s.asked_on, 'contact_id', s.contact_id, 'kind', s.kind, 'here', s.addr_key is not distinct from r.addr_key,
-        'ask', s.contact_id is null and r.contact_id is not null and not public.outreach_not_theirs(r, s.folds)) order by s.asked_on desc, s.id), '[]'::jsonb)
+        'ask', s.contact_id is null and r.contact_id is not null and (not public.outreach_not_theirs(r, s.folds) or public.outreach_theirs(s.folds, array[r.contact_id]))) order by s.asked_on desc, s.id), '[]'::jsonb)
       from public.outreach_stops s where s.lifted_at is null and exists (select 1 from jsonb_array_elements(r.flags) f where f->>'stop' = s.id::text and f->>'code' = 'stop' and not coalesce((f->>'ok')::boolean, false))),
     'lead', (select jsonb_build_object('id', l.id, 'place', coalesce(nullif(p.address, ''), l.place), 'status', l.status) from public.leads l left join public.properties p on p.id = l.property_id where l.id = r.lead_id),
     'contact', (select jsonb_build_object('id', c.id, 'name', public.contact_who(c), 'archived', c.archived_at is not null) from public.crm_contacts c where c.id = r.contact_id),
@@ -1116,15 +1116,20 @@ create function public.outreach_theirs(p_folds text[], p_ids uuid[]) returns boo
   select exists (select 1 from unnest(p_folds) s(t), unnest(public.outreach_folds(public.outreach_person_names(p_ids))) n(t) where public.outreach_same(s.t, n.t) or (position(' ' in s.t) = 0 and s.t = split_part(n.t, ' ', 1)))
     or exists (select 1 from public.crm_contacts c, unnest(p_folds) s(t) where c.id = any (p_ids) and btrim(coalesce(c.last_name, '')) = '' and position(' ' in public.directory_fold(c.display_name)) = 0 and public.directory_fold(c.display_name) = split_part(s.t, ' ', 1) and s.t <> '')
 $$;
--- the person a letter was kept as, when a "do not contact" under these names on it is theirs: their name says so, or everyone on the title it could be for
--- (outreach_askers) has asked, now or earlier, so it is theirs however the title writes them (an initial, a maiden name, a company). When only one of a
--- couple asked and no name settles which of them the record is, nobody's: he is asked on the page. (outreach_not_theirs: they are plainly another one on the title)
+-- the person a letter was kept as, when a "do not contact" under these names on it is theirs. Never when their name fits somebody else on the title
+-- who isn't one of these names (outreach_not_theirs): a record that could be either of two people is for Tim to say. Otherwise: their name says so; or
+-- everyone on the title it could be for (outreach_askers) has asked, now or earlier, and there is only the one of them (so it is theirs however the title
+-- writes them: an initial, a maiden name, a company), or their name could be one of those (outreach_maybe: an initial, a short form that starts the same).
+-- Anything else is nobody's, so a tenant's record never gets the owners' request: he is asked on the page ('ask' in agent_outreach_row), unless they
+-- are plainly another one on the title and their name is not one of those who asked.
 create function public.outreach_not_theirs(r public.outreach_rows, p_folds text[]) returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from unnest(public.outreach_folds(r.people)) x(t) where x.t <> all (p_folds) and public.outreach_theirs(array[x.t], array[r.contact_id]))
 $$;
 create function public.outreach_whose(r public.outreach_rows, p_folds text[]) returns uuid language sql stable security definer set search_path = public as $$
-  select case when public.outreach_theirs(p_folds, array[r.contact_id]) or (not public.outreach_not_theirs(r, p_folds) and not exists (select 1 from unnest(public.outreach_folds(public.outreach_askers(r.people, r.aside, r.name_choice))) x(t) where x.t <> all (p_folds)
-    and not exists (select 1 from public.outreach_stops s where s.row_id = r.id and s.lifted_at is null and x.t = any (s.folds)))) then r.contact_id end
+  select case when not public.outreach_not_theirs(r, p_folds) and (public.outreach_theirs(p_folds, array[r.contact_id]) or (
+    not exists (select 1 from unnest(public.outreach_folds(q.a)) x(t) where x.t <> all (p_folds) and not exists (select 1 from public.outreach_stops s where s.row_id = r.id and s.lifted_at is null and x.t = any (s.folds)))
+    and (cardinality(q.a) < 2 or exists (select 1 from unnest(public.outreach_folds(q.a)) x(t), unnest(public.outreach_folds(public.outreach_person_names(array[r.contact_id]))) n(t) where public.outreach_maybe(x.t, n.t))))) then r.contact_id end
+  from (select public.outreach_askers(r.people, r.aside, r.name_choice) a) q
 $$;
 -- of these names, the ones with no "do not contact" yet on any of those records (p_own: on that one), without a name whose own one Tim lifted:
 -- that stays lifted, unless they have asked since, under whichever of their names (or did at p_since, when the one being saved isn't in a name of theirs)
@@ -1163,7 +1168,8 @@ end $$;
 -- Someone People has as "do not contact" gets a stop of their own, with no address; someone it has as having died, a mark that sends a letter to
 -- "to check" and is never a request. Once for each time they are marked: what Tim lifts stays lifted while they stay marked. Marked no longer, the sweep
 -- says so on it (unmarked_at): a "do not contact" still holds until Tim lifts it, a death comes off, as nobody asked for anything, and marked again they get a
--- new one. One put away in People still counts, unless they were joined into another record. No trigger does this: the page and each filing ask for it.
+-- new one. One put away in People still counts only once swept: putting them away writes over the mark (agent_person_archive), so one marked and put away
+-- before any sweep is not known here. A record joined into another never gets its own. No trigger does this: the page and each filing ask for it.
 --
 -- Who is to have one now, and under which names: all of theirs, or, when they have one that still holds, any name they have come to go by since
 -- (since: when that one was put on, for a new name is no new request). A record with no full name on it is never here. p_ids: only these records.

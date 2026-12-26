@@ -128,4 +128,6 @@ portal tab as in SALES-UPDATE-RUN.md. The skill and the Sheet are changed only o
   `crm_communications.met` (`run`, `run_kind`, `street`, `place`, `how`, `who`, `sit`; none of 101's answers gives `run_kind` or `street`), and a list of runs under Outreach drawn from it.
 - [ ] For Tim to decide, not built: the capture screen has no "do not contact" chip, and says nothing when the person met has a "do not contact" from a letter. "Happy to get updates" is
   kept off by a no on their record in People (`met_no`), not by one that is only in `outreach_stops`. The letters stay held back either way.
+- [ ] Archiving somebody marked do not contact in People before any sweep loses the mark: `agent_person_archive` writes over the status. To be fixed before any screen or import can set that status.
+- [ ] "Happy to get updates" at the door doesn't look at a letter's "do not contact" (`outreach_stops`).
 - [ ] A check of those fixes, then go-live with Tim's say-so.
