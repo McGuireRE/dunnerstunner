@@ -1893,7 +1893,7 @@ The job is in the private repository McGuireRE/dunnerstunner-copy; this is the p
 - Cron `portal-copy-watch` (:07 and :37) calls `portal-copy` only when an email is due; its secret is `app_secrets.portal_copy_cron`.
 Tests: tests/portal-copy-rollback.js/.sql (builds portal-copy-practice.sql), tests/portal-copy-fn.test.js, tests/portal-copy.test.js.
 
-## 082 Photos on the appraisal (the photos bundle, December 2026; tested on a local PostgreSQL stand-in, NOT yet on the live project. The migration goes in before the page that uses it)
+## 082 Photos on the appraisal (the photos bundle, December 2026; APPLIED to live 26 December 2026, 9:03am NZDT, as 20261225200328, from commit ef31fd4; page live as main 6a295e9)
 One migration for the bundle, in sections; each part adds its own here. It gives up after 5 seconds if it can't have its locks (`lock_timeout`).
 Undoing any of it starts with the old page; the wider `source` check stays for good, as sent photos may say `library`.
 - Section 1, previews. `appraisal_media.thumb_path` (null allowed, up to 500): the photo's small copy (400 px, JPEG), always

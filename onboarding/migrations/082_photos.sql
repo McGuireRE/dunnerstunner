@@ -1,5 +1,5 @@
 -- 082: photos on the appraisal: small previews, and where a photo came from (Tim, December 2026). The brief: onboarding/PHOTOS-PLAN.md.
--- NOT applied. Written and tested on the local stand-in only (tests/photos-rollback.js; the practice run is tests/photos-practice.sql).
+-- APPLIED to live 26 December 2026 as 20261225200328 (tests/photos-rollback.js; the practice run is tests/photos-practice.sql).
 -- One migration for the whole photos bundle, in sections: a later part adds its own section at the end, and its own checks to the tests.
 --
 -- SECTION 1. Previews.

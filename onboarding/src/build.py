@@ -265,7 +265,7 @@ PERMALINK = 'https://portal.dunnerstunner.co.nz/sales-report/'
 # once a picture is really there: apply 082, put the portal live, Tim saves one, `node onboarding/tests/share-picture-check.js` says yes, and only
 # then set this to 1, build, and publish sales-report/index.html (here and in McGuireRE/portal). To go back: 0, build, publish.
 # The number goes on the end of the address. Facebook keeps a picture by its address, so if it holds on to an old photo, add 1, build, publish.
-SHARE_PICTURE = 0
+SHARE_PICTURE = 1
 SHARE_IMAGE = PERMALINK + 'share.jpg' if not SHARE_PICTURE else sb_url + '/storage/v1/object/public/site-public/share/sales-report.jpg?v=' + str(SHARE_PICTURE)
 SHARE_ALT = 'Dunedin Sales Report: every home sold in Dunedin, suburb by suburb, beside ' + ('an aerial photo of the city and harbour' if not SHARE_PICTURE else 'a photo of Dunedin')
 srp = read('sales-report.html')
