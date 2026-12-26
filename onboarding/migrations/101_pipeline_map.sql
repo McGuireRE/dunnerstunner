@@ -456,7 +456,7 @@ $$;
 -- kept by who they are, not by the name: another person of that name is still asked about)
 create function public.lockedon_would(r jsonb, p_contact uuid) returns text language sql stable set search_path = public as $$
   select case when public.lockedon_marked(r, 'dnc') or 'yes' in (q.fl, q.own) then 'yes'
-    when q.own = 'ask' or (q.fl = 'ask' and (public.lockedon_number(public.lockedon_said(r, p_contact)) = 'ask' or exists (select 1 from unnest(public.lockedon_asked(r)) w where not exists (select 1 from public.lockedon_records k where k.kind = 'mark' and k.lockedon_id = 'not:' || w and k.fields->'who' ? p_contact::text)))) then 'ask' end
+    when q.own = 'ask' or (q.fl = 'ask' and (public.lockedon_number(public.lockedon_said(r, p_contact)) = 'ask' or exists (select 1 from unnest(public.lockedon_asked(r)) w where not exists (select 1 from public.lockedon_records k where k.kind = 'mark' and k.fields->'who' ? p_contact::text and (k.lockedon_id = 'not:' || w or (w like 'name:%' and k.lockedon_id = 'not:' || public.lockedon_name_way(public.lockedon_text(public.lockedon_said(r, p_contact), 'name', 200)))))))) then 'ask' end
     from (select public.lockedon_flag(public.lockedon_said(r, p_contact)) fl, public.lockedon_own_number(p_contact) own) q
 $$;
 -- the stage chosen for a status word last time Tim chose one
@@ -717,6 +717,9 @@ begin
     update public.crm_contact_methods set opted_out_at = at_ where id = new.id;
     update public.lockedon_records q set fields = q.fields || jsonb_build_object('closed', (select coalesce(jsonb_agg(z), '[]'::jsonb) from jsonb_array_elements(coalesce(q.fields->'closed', '[]'::jsonb)) z where z->>'id' <> new.id::text) || jsonb_build_object('id', new.id, 'at', at_)) where q.id = g.id;
   elsif new.kind in ('email', 'mobile', 'phone') and (tg_op = 'UPDATE' or new.source = 'lead') and new.found_where is distinct from 'LockedOn' and pg_try_advisory_xact_lock(hashtext('lockedon')) then
+    -- (nor when it is on another record of theirs already, that he has taken the mark off: a join brings it across)
+    if exists (select 1 from public.crm_contact_methods m join public.lockedon_records n on n.kind = 'mark' and n.lockedon_id = 'not:' || case when new.kind = 'email' then 'email:' else 'phone:' end || public.lockedon_code(new.value_norm) and n.fields->'who' ? m.contact_id::text
+        where m.contact_id <> new.contact_id and m.value_norm = new.value_norm and public.lockedon_fits(public.lockedon_fit_of(m.contact_id), public.lockedon_fit_of(new.contact_id))) then return null; end if;
     if public.lockedon_would(jsonb_build_object('name', (select coalesce(nullif(c.display_name, ''), nullif(c.legal_name, ''), c.preferred_name) from public.crm_contacts c where c.id = new.contact_id), case when new.kind = 'email' then 'email' else 'phone' end, new.value), new.contact_id) = 'yes' then
       perform public.lockedon_no_contact(new.contact_id, null); end if;
   end if;
@@ -1669,6 +1672,9 @@ end $guard$;
 create function public.lockedon_carry(p_dup uuid, p_target uuid) returns boolean language plpgsql security definer set search_path = public as $$
 declare d public.crm_contacts; t public.crm_contacts; gd public.lockedon_records := public.lockedon_on(p_dup); gt public.lockedon_records := public.lockedon_on(p_target); b jsonb; own_ jsonb;
 begin
+  -- (a mark he has taken off one of them is off the one kept too, unless either is marked now)
+  if coalesce(gd.state, 'out') = 'out' and coalesce(gt.state, 'out') = 'out' then
+    update public.lockedon_records set fields = fields || jsonb_build_object('who', (fields->'who') || jsonb_build_array(p_target)) where kind = 'mark' and lockedon_id like 'not:%' and fields->'who' ? p_dup::text and not fields->'who' ? p_target::text; end if;
   if gd.id is null and gt.id is null then return false; end if;
   select * into d from public.crm_contacts where id = p_dup; select * into t from public.crm_contacts where id = p_target;
   -- the newer one's own closed addresses, before anything below closes more

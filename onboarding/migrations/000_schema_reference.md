@@ -2202,7 +2202,7 @@ an email or a phone number.
 | Tim takes it off | Other rows wait that say the same | Refused until he has been told of them; then off all, or he leaves the mark on | `lockedon_waiting`, `agent_lockedon_lift` |
 | The same | It is somebody else's too, or came with no name and is on somebody else, or was only met on an email or phone this person never had | It stays for them, and is not this person's any more (`not:` rows, `who`) | `agent_lockedon_lift`, `lockedon_marks_of` |
 | Tim records a yes, or opens an address | The mark, or its question, is on them | Refused: the mark wins, and he is told how to take it off | `lockedon_wins` |
-| Undo, a delete in LockedOn, or a join | A mark on what goes | It finds its place first, or the Undo is refused; a join carries it to the one kept | `agent_lockedon_undo`, `lockedon_feed`, `lockedon_carry` |
+| Undo, a delete in LockedOn, or a join | A mark on what goes | It finds its place first, or the Undo is refused; a join carries it to the one kept, and what he has taken off one of them stays off the one kept | `agent_lockedon_undo`, `lockedon_feed`, `lockedon_carry` |
 
 Fields that hold it: `dnc`; `nm` (whose name, as codes), `any` (it came with none), `m` (which mark brought which name), `by` (what said it, on the person's
 own mark row; and what he left out), `left`, `gave` (on a LockedOn number: the names its mark was given for, as codes; `lockedon_gave_rest` is what is left of them without one person, so lifting for one keeps another's), and on `not:` rows `nm` (names it is
