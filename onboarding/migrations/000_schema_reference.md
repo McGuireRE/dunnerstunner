@@ -1894,8 +1894,7 @@ The job is in the private repository McGuireRE/dunnerstunner-copy; this is the p
 Tests: tests/portal-copy-rollback.js/.sql (builds portal-copy-practice.sql), tests/portal-copy-fn.test.js, tests/portal-copy.test.js.
 
 ## 099_leads_cards.sql (Leads and People as picture tiles, part A1, 25 December 2026; written and tested on a local stand-in with every job that goes live before it, NOT applied)
-GOES ON LAST. 085, 086, 089, 091, 092, 083, 095, 096 and 097 are live; still to go before it are 082 (photos), 098 (Your campaign) and
-081_directory (Lawyers and Agents), then 099. It needs 083 and 097; the other three it neither needs nor touches. Its `agent_person_link_resolve` is 083's text (body md5 `501e2fee05ad478c982b1d7bc99fd665`) with two lines
+Every job before it is live (082, 098 and 081_directory included), so 099 is next. It needs 083 and 097; the other three it neither needs nor touches. Its `agent_person_link_resolve` is 083's text (body md5 `501e2fee05ad478c982b1d7bc99fd665`) with two lines
 marked 099, and its three joins of doubles are 097's (`agent_person_double_join` `06f44a8468555540368ac159210fdee7`, `agent_home_double_join`
 `dc94219d4841d5512f27982ec17e6874`, `agent_goal_double_join` `7b5664891f554a8f5b9885aadea9adb4`) with two or three lines each. It stops by itself, in
 words, when 083 or 097 is not there or one of the four has changed since. None of those jobs replaces another function of 099's (098 replaces 097's
@@ -1964,7 +1963,7 @@ Tests: tests/leads-cards-build.sh makes the local copies (every job before 099, 
 practice run reads tests/leads-cards-practice.sql, built from it), tests/leads-cards-race.js (both roads to a join),
 tests/leads-cards-same-person.js (083's own tests again with 095 to 097, 082 and 099 on top, and what may differ).
 
-## 082 Photos on the appraisal (the photos bundle, December 2026; tested on a local PostgreSQL stand-in, NOT yet on the live project. The migration goes in before the page that uses it)
+## 082 Photos on the appraisal (the photos bundle, December 2026; APPLIED to live 26 December 2026, 9:03am NZDT, as 20261225200328, from commit ef31fd4; page live as main 6a295e9)
 One migration for the bundle, in sections; each part adds its own here. It gives up after 5 seconds if it can't have its locks (`lock_timeout`).
 Undoing any of it starts with the old page; the wider `source` check stays for good, as sent photos may say `library`.
 - Section 1, previews. `appraisal_media.thumb_path` (null allowed, up to 500): the photo's small copy (400 px, JPEG), always
