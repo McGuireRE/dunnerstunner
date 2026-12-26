@@ -19383,7 +19383,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // nobody is signed in now (100): whatever stands over the page goes with it, before the sign-in page is drawn. What waits on this device stays
   function overClear() {
     if (OVER_DROP) { OVER_DROP(); BUY.cur = null; }
-    [window.LBX, window.QA].forEach(x => { if (x && x.isOpen) x.close(true); }); closeAbout();
+    [window.LBX, window.QA].forEach(x => { if (x && x.isOpen) x.close(true); }); closeAbout(); document.body.classList.remove('dv-lock');   // (a document full screen goes with the page it is on)
   }
   function pageOver(o) {
     if ($('.bd-over')) return; const from = document.activeElement, W = document.createElement('div'); W.id = o.id; W.className = 'bd-over'; W.setAttribute('role', 'dialog'); W.setAttribute('aria-modal', 'true'); W.setAttribute('aria-label', o.label);
@@ -30198,7 +30198,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     }
     if (last) arTidy(q, last);
     if (note) { q.note = note; const a = document.activeElement; if (a && a.closest('#arSetup')) { AR_DRAW = true; try { a.blur(); } finally { AR_DRAW = false; } } }   // what was in his box was about the last home
-    q.sending = null; if (q.down) { clearTimeout(q.t); q.t = setTimeout(() => arFlush(id), AR_AGAIN); }
+    q.sending = null; if (q.down) { clearTimeout(q.t); const again = () => { if (IS_AGENT) arFlush(id); else q.t = setTimeout(again, AR_AGAIN); }; q.t = setTimeout(again, AR_AGAIN); }   // signed out: kept until he is back in
     if (!AR_SAVED || AR_SAVED.id !== id) return;
     if (last) AR_SAVED = last; if (AR_DONE && last) AR_DONE(sent);
     arMarks(id); arTell(id);
