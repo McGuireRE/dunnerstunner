@@ -85,7 +85,7 @@ require('./contact-chips-kit.js')('contact-chips', async T => {
     await go(p, 'people/C1', 1000); expect(/Same person as Jo Sample, saved when you met \(Phone call, today, 5 Weak Road, Kenmure\)\?/.test(await text(p, '#ppMet')), '3: and on the record he had: ' + await text(p, '#ppMet'));
     await go(p, '', 1200); expect(/Same person as Jo Sample\?/.test(await text(p, '#pNeeds')), '3: and on Home'); await p.click('#pNeeds button:has-text("Same person")'); await wait(p, 1200);
     d = await db(p); expect(d.crm_contacts[1].archived_at && !d.crm_contacts[0].archived_at && tagsOf(d, 'C1').includes('Just met') && d.crm_communication_links[0].contact_id === 'C1' && d.crm_contacts[0].marketing_consent === 'opted_out' && d.crm_contacts[0].how_met === 'phone' && !/Same person as/.test(await text(p, '#pNeeds')), '3: joined: the touch, the chips and how you met on the record he had, the no kept');
-    await go(p, 'people/' + n.id, 1000); expect(/was joined to Jo Sample/.test(await text(p, '#ppJoined')), '3: the joined record says so'); await ctx.close();
+    await go(p, 'people/' + n.id, 1000); expect(/was joined to this record/.test(await text(p, '#ppJoined')) && /people\/C1$/.test(await p.evaluate(() => location.pathname)), '3: the joined record\'s address opens the one he had, and says so'); await ctx.close();
   });
 
   // ── 4. the 12 hours; another run; leaving with something typed ──

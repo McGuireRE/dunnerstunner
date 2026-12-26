@@ -91,14 +91,14 @@ const wait = (p, ms) => p.waitForTimeout(ms || 600);
     const rpc = (name, args) => p.evaluate(async ([n, a]) => { const r = await window.supabase.createClient('x', 'y').rpc(n, a); return { data: r.data, err: r.error ? r.error.message : null }; }, [name, args]);
     await p.goto(PB + 'leads'); await wait(p, 1000);
     const lkr = await rpc('agent_lead_create', { p: { kind: 'seller', address: '1 Wilkinson Street, Liberton', notes: 'Invented seller for the pictures', name: 'Sample Owner', phone: '021 555 0142' } }); const lk = lkr.data || {}; expect(!lkr.err, 'lead: ' + lkr.err);
-    await p.goto(PB + 'leads/' + lk.id); await wait(p, 2600);
+    await p.goto(PB + 'properties/' + lk.property_id); await wait(p, 2600);
     await p.click('#ldCouncilFold summary'); await wait(p, 400);
     expect((await p.textContent('#ldCouncil [data-cr-keep]')) === 'Keep these on this lead' && /You typed/.test(await p.textContent('#ldCouncil [data-cr-dccwarn]')), 'lead: keep button and warning');
     await shot(p, '#ldCouncilFold', 'lead-keep-light.png', 760);
     // the card is long (every value): its buttons, with "Keep these on this lead", in a picture of their own
     await shot(p, '#ldCouncil [data-cr-card] .toolbar:has([data-cr-keep])', 'lead-keep-button-light.png', 200);
     const lp = (await rpc('agent_lead_create', { p: { kind: 'seller', address: '20 Thames Street', notes: 'Invented seller for the pictures', name: 'Sample Owner Two', phone: '021 555 0143' } })).data;
-    await p.goto(PB + 'leads/' + lp.id); await wait(p, 2800);
+    await p.goto(PB + 'properties/' + lp.property_id); await wait(p, 2800);
     out.pickSum = (await p.textContent('#ldCouncilSum')).trim();
     expect(out.pickSum === 'Public records: needs your pick' && !(await p.$eval('#ldCouncilFold', e => e.open)), 'lead: folded line: ' + out.pickSum);
     // the folded line with a little of the profile around it

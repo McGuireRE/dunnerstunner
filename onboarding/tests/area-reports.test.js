@@ -62,8 +62,8 @@ const seed = () => ({
     for (const scheme of ['light', 'dark']) {
       const { ctx, p } = await mk(scheme), shot = n => p.screenshot({ path: `area_${n}_${scheme}.png`, fullPage: true });
       // from the lead
-      await p.goto(PB + 'leads/L2'); await p.waitForSelector('#ldPage'); expect(await p.locator('[data-armake]').count() === 0, 'a buyer\'s lead has no button: their person does');
-      await p.goto(PB + 'leads/L1'); await p.waitForSelector('[data-armake]'); await wide(p, 'the lead'); await shot('lead');
+      await p.goto(PB + 'leads/L2'); await p.waitForSelector('#ldPage'); expect(await p.locator('#ldPage [data-armake]').count() === 0, 'a buyer\'s goal has no button of its own: their page does');
+      await p.goto(PB + 'properties/P1'); await p.waitForSelector('[data-armake]'); await wide(p, 'the lead'); await shot('lead');
       await p.click('[data-armake]'); await p.waitForSelector('#arSetup'); expect(/^area-reports\/[^/]+\/setup$/.test(at(p)), 'the steps have addresses: ' + at(p)); const RID = at(p).split('/')[1];
       let t = await T(p, '#arSetup'); has(t, ['Robin Rbtest', '10 Rbsample Street, Rbvale', 'Rbvale (main)', 'in the past year. Type both prices', 'Rb gardens · Rb A.', 'Not saved yet'], 'set up');
       expect(await p.inputValue('#arLow') === '' && await p.inputValue('#arHigh') === '' && await p.inputValue('#arBed') === '3', 'the price boxes start empty; what is on record is there');
@@ -82,7 +82,7 @@ const seed = () => ({
       await p.fill('#arBook', 'http://rb'); await p.click('#arBookSave'); await p.waitForFunction(() => /Paste the whole link/.test(document.querySelector('#arBookFold').innerText)); await p.fill('#arBook', 'https://book.example.com/rb'); await p.click('#arBookSave'); await p.waitForFunction(() => /every seller's report/.test(document.querySelector('#arBookFold').innerText));
       await wide(p, 'set up'); await shot('setup');
       // the draft is kept: from the lead again, the same one
-      await p.goto(PB + 'leads/L1'); await p.waitForSelector('.ar-lines li'); expect(/Draft/.test(await T(p, '.ar-slot')), 'a line on the lead'); await p.click('[data-armake]'); await p.waitForSelector('#arSetup'); expect(at(p) === `area-reports/${RID}/setup` && await p.inputValue('#arLow') === '600,000', 'the same draft opens again');
+      await p.goto(PB + 'properties/P1'); await p.waitForSelector('.ar-lines li'); expect(/Draft/.test(await T(p, '.ar-slot')), 'a line on the lead'); await p.click('[data-armake]'); await p.waitForSelector('#arSetup'); expect(at(p) === `area-reports/${RID}/setup` && await p.inputValue('#arLow') === '600,000', 'the same draft opens again');
       // check the sales
       await p.click('#arNext'); await p.waitForSelector('#arSales'); t = await T(p, '#arSales'); has(t, ['4 sales in range', 'Bare section', 'No photos', 'Add photos', 'Have a look: one is a bare section and one has no photos', '4 photo tiles', 'Saint Rbclair'], 'check the sales');
       expect(await p.locator('[data-artick]:checked').count() === 4 && !/\bworth\b/i.test(t), 'every sale starts ticked');
@@ -103,7 +103,7 @@ const seed = () => ({
       await wide(p, 'send'); await shot('send'); await p.check('input[name="arHow"][value="text"]'); await p.click('#arSent'); await p.waitForSelector('#arIsSent');
       d = await db(p); const touch = (d.crm_communications || []).filter(c => c.source === 'area_report'); expect(/Sent today, by text/.test(await T(p, '#arIsSent')) && d.leads[0].prospective_seller_at && d.leads[0].status === 'open' && !d.leads[0].connected_at && touch.length === 1 && touch[0].channel === 'sms' && touch[0].summary === 'Sent an area report: Rbvale, for 10 Rbsample Street', 'marked, the lead still a lead, one touch: ' + JSON.stringify(touch));
       expect(!(d.email_log || []).length && !(d.text_log || []).length, 'the portal sent nothing');
-      await p.goto(PB + 'leads/L1'); await p.waitForSelector('#ldProspective'); expect(/Prospective seller/.test(await T(p, '.ar-slot')) && /Sent an area report/.test(await T(p, '#ldPage')), 'the lead shows the mark, and the touch'); await shot('lead_sent');
+      await p.goto(PB + 'properties/P1'); await p.waitForSelector('#ldProspective'); expect(/Prospective seller/.test(await T(p, '.ar-slot')) && /Sent an area report/.test(await T(p, '#ldPage')), 'the lead shows the mark, and the touch'); await shot('lead_sent');
       await p.goto(PB + 'area-reports/' + RID); await p.click('#arUnsent'); await p.waitForSelector('#arSent'); d = await db(p); expect(!d.leads[0].prospective_seller_at && !(d.crm_communications || []).some(c => c.source === 'area_report') && !d.crm_contacts[0].last_contacted_at, '"Not sent after all" takes the mark and the touch back');
       await p.click('#arSent'); await p.waitForSelector('#arIsSent');
       // off and on
@@ -142,7 +142,7 @@ const seed = () => ({
     { const { ctx, p } = await mk('light'); let d, t; const ar = async i => (await db(p)).area_reports[i || 0], facts = async () => (await db(p)).property_fact_values.map(v => v.property_id + ':' + v.key + '=' + v.value).join(), msg = () => T(p, '#arMsg'), set = (k, v) => p.evaluate(([k, v]) => v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v), [k, v]);
       const slow = async (q, text) => { await p.click(q); await p.fill(q, ''); for (const ch of text) { await p.keyboard.type(ch); await p.waitForTimeout(650); } };
       // typed key by key, with a pause after each
-      await p.goto(PB + 'leads/L1'); await p.click('[data-armake]'); await p.waitForSelector('#arSetup'); const was = await facts();
+      await p.goto(PB + 'properties/P1'); await p.click('[data-armake]'); await p.waitForSelector('#arSetup'); const was = await facts();
       await slow('#arFloor', '125'); await slow('#arLand', '600'); await saved(p); expect(await facts() === was && (await ar()).subject.floor_m2 === 125 && (await ar()).subject.land_m2 === 600, 'typed slowly: nothing part-typed on the property: ' + await facts());
       // one wrong box: the good ones typed with it are kept, it stays as typed and marked, and Next waits
       await p.evaluate(() => { const put = (q, v) => { const e = document.querySelector(q); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }; put('#arLow', '600000'); put('#arHigh', '700000'); put('#arBed', '4'); put('#arFor', 'Robin and Kim Rbtest'); put('#arFloor', '12o'); });
@@ -184,7 +184,7 @@ const seed = () => ({
       const last = await p.evaluate(async id => { const c = window.supabase.createClient('x', 'y'), go = (i, on) => c.rpc('agent_area_report_sent', { p_id: i, p_how: 'link', p_on: on }), nap = () => new Promise(r => setTimeout(r, 5)); await go(id, true); await nap(); await go('AR2', true); await nap(); await go(id, false); await go('AR2', false); return JSON.parse(localStorage.getItem('mockdb')).crm_contacts.find(x => x.id === 'C2').last_contacted_at || null; }, BID); expect(last === null, 'both taken back: no false last contact: ' + last);
 
       // ── the second review ── quick taps while a save is on its way: on he goes, and to the new range
-      await p.goto(PB + 'leads/L1'); await p.waitForSelector('[data-armake]'); await p.click('[data-armake]'); await p.waitForSelector('#arSetup'); const LID = at(p).split('/')[1], lr = async () => (await db(p)).area_reports.find(r => r.id === LID), copies = async () => (await db(p)).area_report_copies.filter(c => c.report_id === LID).length;
+      await p.goto(PB + 'properties/P1'); await p.waitForSelector('[data-armake]'); await p.click('[data-armake]'); await p.waitForSelector('#arSetup'); const LID = at(p).split('/')[1], lr = async () => (await db(p)).area_reports.find(r => r.id === LID), copies = async () => (await db(p)).area_report_copies.filter(c => c.report_id === LID).length;
       await p.fill('#arLow', '1000'); await p.fill('#arHigh', '2000'); await saved(p); await set('mockSlowRpc', '{"agent_area_report_save":500}');
       await p.fill('#arLow', '600000'); await p.waitForTimeout(700); await p.fill('#arHigh', '700000'); await p.waitForTimeout(100); await p.click('.ar-steps a:has-text("Sales")'); await p.waitForSelector('#arSales'); expect(/4 sales in range/.test(await T(p, '#arSales')), 'the step above, tapped mid-save: the new range: ' + await T(p, '#arSales h1'));
       await p.locator('[data-artick="S2"]').uncheck(); await p.waitForTimeout(650); await p.locator('[data-artick="S1"]').uncheck(); await p.click('#arNext'); await p.waitForSelector('#arPreview .arp h1'); expect(await p.locator('.atile').count() === 2, 'two unticked, then Preview at once: it goes on, both left out'); await set('mockSlowRpc', null);

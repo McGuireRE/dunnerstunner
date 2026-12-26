@@ -43,7 +43,7 @@ const seed = () => { const db = { properties: [], property_people: [], agreement
         await p.goto(PB + 'leads/L' + i); await p.click(same ? '.ld-doubt [data-dsame]' : '.ld-doubt [data-dother]');
         await p.waitForFunction(m => document.body.innerText.includes(m), same ? JOINED : 'Kept as two people.');
         await p.waitForTimeout(4500);   // longer than a passing message lasts: the line is still on the page
-        const lines = await p.$$eval('#ldGoalPeople [data-nocame]', ls => ls.map(l => l.innerText)), d = await db(), k = d.crm_contacts.find(x => x.id === 'K' + i), n = d.crm_contacts.find(x => x.id === 'N' + i), h = (d.crm_contact_changes || []).filter(x => x.contact_id === k.id && x.what === 'consent');
+        const lines = await p.$$eval('#main [data-nocame]', ls => ls.map(l => l.innerText)), d = await db(), k = d.crm_contacts.find(x => x.id === 'K' + i), n = d.crm_contacts.find(x => x.id === 'N' + i), h = (d.crm_contact_changes || []).filter(x => x.contact_id === k.id && x.what === 'consent');
         out.joins.push([scheme, f, lines, k.marketing_consent, k.status, !!n.archived_at]);
         expect(JSON.stringify(lines) === JSON.stringify(told ? [LINE] : []), at + 'the one line, only when a yes became a no: ' + JSON.stringify(lines));
         expect(k.marketing_consent === (told || f === 'already no' ? 'opted_out' : 'opted_in') && k.status === (f === 'do not contact' ? 'do_not_contact' : 'active') && (f !== 'already no' || k.consent_source === 'Rn first no'), at + 'the record he had: ' + JSON.stringify(k));

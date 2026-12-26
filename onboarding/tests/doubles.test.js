@@ -82,7 +82,7 @@ const seed = extra => Object.assign({
     await pick(p, 'C2'); expect(/The note and 1 email move across to Sam Sample\..*sam\.two@example\.com and sam@example\.com/.test(await text(p, '#dblPlan')), scheme + ' the email that comes across is named: ' + await text(p, '#dblPlan'));
     await p.click('#dblJoin'); await wait(p, 1300); let d = await db(p), c1 = d.crm_contacts.find(x => x.id === 'C1');
     expect(c1.archived_at && c1.custom.joined_to === 'C2' && /Rang about the garden/.test(d.crm_contacts.find(x => x.id === 'C2').notes || '') && await p.evaluate(() => location.pathname) === '/portal/doubles' && !(await p.$('[data-dbl="person"]')), scheme + ' joined, back to the list');
-    await go(p, 'people/C1', 1100); expect(/^This record was joined to Sam Sample when you said they were the same person\. Everything on it is there now\.$/.test(await text(p, '#ppJoined')), scheme + ' the old record says which it joined: ' + await text(p, '#ppJoined'));
+    await go(p, 'people/C1', 1100); expect(/^Sam was joined to this record when you said they were the same person\. Everything is here\.$/.test(await text(p, '#ppJoined')) && /people\/C2/.test(await p.evaluate(() => location.pathname)), scheme + ' the old address opens the one he kept (105), and says so: ' + await text(p, '#ppJoined'));
     // ── picture 7: two homes ──
     await go(p, 'doubles/home/H1/H2', 1100);
     expect(/Same home\? 1 of 2/.test(await text(p, '#dblOne')) && JSON.stringify(await lines(p, '.dbl-side')) === JSON.stringify(['14 Sample Street 27 photos 1 open goal More on this one', '14 Sample Street, Sampleton No photos 1 closed goal']), scheme + ' two homes: ' + JSON.stringify(await lines(p, '.dbl-side')));
@@ -91,7 +91,7 @@ const seed = extra => Object.assign({
     expect(d.property_documents.length === 27 && d.property_documents.every(x => x.property_id === 'H2') && d.leads.filter(l => l.property_id === 'H2').length === 2, scheme + ' the photos and goals moved');
     await go(p, 'properties', 1300); await p.click('#main [data-filter="removed"]'); await wait(p); let rem = await text(p, '#pOffList > .card');
     expect(rem === '14 Sample Street Joined to 14 Sample Street, Sampleton today.' && !(await p.$('[data-pback]')), scheme + ' Removed says it was joined, with no Bring it back: ' + rem); expect(!(await side(p)), scheme + ' Removed: no sideways scroll'); await shot(p, '8-removed-joined', scheme);
-    await go(p, 'properties/H1', 1200); expect(/^Joined to 14 Sample Street, Sampleton today, when you said they were the same home\. Properties$/.test(await text(p, '#pfGone .card')) && !(await p.$('#pfBringBack')), scheme + ' and an old link says so: ' + await text(p, '#pfGone'));
+    await go(p, 'properties/H1', 1200); expect(await p.evaluate(() => location.pathname) === '/portal/properties/H2' && !!(await p.$('[data-pf-head][data-id="H2"]')) && !(await p.$('#pfBringBack')), scheme + ' and an old link opens the home he kept (105): ' + await p.evaluate(() => location.pathname));
     let r = await rpc(p, 'agent_property_shelve', { p_id: 'H1', p_action: 'restore' }); expect(/^This file was joined to 14 Sample Street, Sampleton, so it stays in Removed$/.test(r.err || ''), scheme + ' the database holds to it: ' + r.err);
     // ── two goals: told apart, put back, then joined ──
     await go(p, 'doubles/goal/G3/G4', 1100); await pick(p, 'G4');
@@ -101,7 +101,7 @@ const seed = extra => Object.assign({
     expect(/Pat Example, selling, twice Left as two today Check again/.test(await text(p, '#dblTold')) && !(await side(p)), scheme + ' kept in a fold: ' + await text(p, '#dblTold')); await shot(p, '10-left-as-two', scheme); await p.click('[data-dblback]'); await wait(p, 1200);
     expect(!!(await p.$('[data-dbl="goal"]')) && !(await p.$('#dblTold')), scheme + ' and can be put back'); await go(p, 'doubles/goal/G3/G4', 1100); await pick(p, 'G4'); await p.click('#dblJoin'); await wait(p, 1300); d = await db(p);
     const g3 = d.leads.find(l => l.id === 'G3'), g4 = d.leads.find(l => l.id === 'G4'); expect(g3.status === 'closed' && g3.closed_reason === 'joined' && d.crm_tasks[0].lead_id === 'G4' && /its notes: Keen before winter/.test(g4.notes), scheme + ' joined: ' + JSON.stringify([g3.closed_reason, g4.notes]));
-    await go(p, 'leads/G3', 1300); expect(/Closed: Joined to another goal/.test(await text(p, '.ld-sub')) && !(await p.$('#ldReopen')) && await p.$eval('.ld-tail a', x => x.getAttribute('data-plink')) === 'leads/G4', scheme + ' the other says so, with no Reopen');
+    await go(p, 'leads/G3', 1300); expect(/\/goals\/G4$/.test(await p.evaluate(() => location.pathname)) && !!(await p.$('[data-goal="G4"][open] #ldPage')) && !(await p.$('[data-goal="G3"]')), scheme + ' the other\'s address opens the goal he kept (105): ' + await p.evaluate(() => location.pathname));
     r = await rpc(p, 'agent_lead_reopen', { p_id: 'G3' }); expect(/joined to another one, so it stays closed/.test(r.err || ''), scheme + ' and the database holds to it');
     await go(p, 'doubles/goal/G3/G4', 1000); expect(/not a pair to check any more/.test(await text(p, '#dblGone')), scheme + ' an old link to a joined pair'); await go(p, 'doubles', 900); expect(/Nothing to check/.test(await text(p, '#dblList')), scheme + ' nothing left');
     // the list itself fails to load

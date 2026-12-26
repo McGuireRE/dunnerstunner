@@ -77,7 +77,7 @@ const seed = () => ({
       const side = () => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
       const txt = s => p.evaluate(s => (document.querySelector(s) || {}).innerText || '', s);
       const db = () => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
-      const go = async (path, ms) => { await p.goto(PB + path); await p.waitForTimeout(ms || 1000); };
+      const go = async (path, ms) => { await p.goto(PB + path); await p.waitForTimeout(ms || 1000); await p.evaluate(() => { document.querySelectorAll('#pf-around, #pfHistory').forEach(x => { x.open = true; }); }); };   // 105: around them and History are folds of the page
       const pen = label => p.click(`#ppCard .pp-pen[aria-label="${label}"]`);
       const noteAt = (fact, words) => p.waitForFunction(([f, w]) => { const n = document.querySelector(`#ppCard [data-fact="${f}"] .btn-note`); return !!n && !n.hidden && n.textContent === w; }, [fact, words], { timeout: 5000 }).then(() => true, () => false);
       const said = async sel => p.evaluate(s => [...document.querySelectorAll(s + ' .btn-note')].filter(n => !n.hidden).map(n => n.textContent).join(' | '), sel);
@@ -88,11 +88,11 @@ const seed = () => ({
       const signed0 = await db().then(d => JSON.stringify([d.agreement_people.find(x => x.id === 'AP1'), d.signatures, d.appraisal_snapshots]));
 
       // ── the tiles, in order, each with its pen ──
-      const keys = await p.$$eval('#ppCard .pf-facts > .pf-fact > .k', ks => ks.map(k => k.childNodes[0].textContent.trim()));
-      expect(keys.slice(0, 7).join('|') === 'Name|Likes to be called|Legal name|Lead or contact|Temperature|How you met|Emails from you' && keys.includes('Notes') && !keys.includes('Firm'), S + 'the tiles in order (no Firm until one is set): ' + keys.join('|'));
+      const keys = await p.$$eval('#pfContact .pf-facts > .pf-fact > .k', ks => ks.map(k => k.childNodes[0].textContent.trim()));
+      expect(keys.slice(0, 4).join('|') === 'Name|Likes to be called|Legal name|Temperature' && !keys.includes('How you met') && /How you met/.test(await txt('#pfContact .pp-adds')) && /Contact|Lead/.test(await txt('#ppRel')) && !keys.includes('Firm'), S + 'the tiles in order (no Firm until one is set): ' + keys.join('|'));
       const pens = await p.$$eval('#ppCard .pp-pen', bs => bs.map(b => b.getAttribute('aria-label')));
-      expect(['Change name', 'Change what they like to be called', 'Change legal name', 'Change temperature', 'Change how you met', 'Change emails from you', 'Change email sam.ritchie@example.nz', 'Change mobile 021 000 0001', 'Change notes'].every(l => pens.includes(l)) && !(await p.$('[data-fact] .pp-pen[aria-label="Change lead or contact"]')), S + 'a pen on each fact Tim can change, none on Lead or contact: ' + pens.join('|'));
-      expect((await txt('#ppCard [data-fact="how"]')).includes('Not noted') && (await txt('#ppCard [data-fact="consent"]')).includes('Not asked') && /Main/.test(await txt('#ppCard [data-fact="m:M1"]')) && !/Main/.test(await txt('#ppCard [data-fact="m:M3"]')), S + 'How you met "Not noted", Emails from you "Not asked", Main on the main email only');
+      expect(['Change name', 'Change what they like to be called', 'Change legal name', 'Change temperature', 'Change emails from you', 'Change email sam.ritchie@example.nz', 'Change mobile 021 000 0001', 'Change notes'].every(l => pens.includes(l)) && !(await p.$('[data-fact] .pp-pen[aria-label="Change lead or contact"]')), S + 'a pen on each fact Tim can change, none on Lead or contact: ' + pens.join('|'));
+      expect((await txt('#ppCard [data-fact="consent"]')).includes('Not asked') && /Main/.test(await txt('#ppCard [data-fact="m:M1"]')) && !/Main/.test(await txt('#ppCard [data-fact="m:M3"]')), S + 'Emails from you "Not asked", Main on the main email only');
       expect(!(await side()), S + 'the person page, no sideways scroll at 390');
       await p.screenshot({ path: 'contact_profiles_page_' + scheme + '.png', fullPage: true });
 
@@ -133,14 +133,14 @@ const seed = () => ({
       expect(await noteAt('temp', 'Saved.') && (await txt('#ppTemp')) === 'Warming', S + 'temperature: saved, the tile says Warming');
 
       // ── how you met: a chip is needed; a date and a note; Clear ──
-      await pen('Change how you met');
+      await p.click('#pfContact .pp-adds [data-pen="how"]');   // 105: a blank fact waits behind Add a detail
       expect((await p.$$('#ppEd input[name="ppHowV"]')).length === 12 && (await txt('#ppEd')).includes('Phoned in'), S + 'how you met: the twelve sources a lead has (099)');
       await p.click('#ppHSave'); await p.waitForTimeout(200);
       expect(/Choose how you met/.test(await txt('#ppEd')), S + 'how you met: a chip first');
       await p.click('#ppEd label.chip:has(input[value="open_home"])'); await p.fill('#ppHowOn', '2026-12-05'); await p.fill('#ppHowNote', 'Rbvale open home'); await p.click('#ppHSave');
       expect(await noteAt('how', 'Saved.') && /Open home, .*5 December 2026, Rbvale open home/.test(await txt('#ppHow')), S + 'how you met: the tile: ' + await txt('#ppHow'));
       await pen('Change how you met'); await p.click('#ppHClear');
-      expect(await noteAt('how', 'Cleared.') && (await txt('#ppHow')) === 'Not noted' && (await db()).crm_contacts.find(x => x.id === 'C1').how_met == null, S + 'how you met: Clear takes it off');
+      expect(!(await p.$('#ppHow')) && /How you met/.test(await txt('#pfContact .pp-adds')) && (await db()).crm_contacts.find(x => x.id === 'C1').how_met == null, S + 'how you met: Clear takes it off');
 
       // ── emails from you: Yes with how and when (noon that day in New Zealand); Not asked hides them ──
       await pen('Change emails from you');
@@ -430,7 +430,7 @@ const seed = () => ({
 
       // ── the lead page: the same pens; a sign-in email with no appraisal sent; the line to their page ──
       await go('leads/L2', 1300);
-      expect(await p.$eval('#ppKept a', a => a.getAttribute('data-plink')) === 'people/C2' && (await txt('#ppKept')) === 'Every change is kept on their page' && !(await p.$('#ppChanges')), S + 'lead page: "Every change is kept on their page" links to them; no Changes fold here');
+      expect(/people\/C2/.test(await p.evaluate(() => location.pathname)) && !!(await p.$('#ppChanges')), S + 'a lead\'s address opens their one page, with the Changes fold (105)');
       await pen('Change email aroha@example.nz'); await p.fill('#ppMEVal', 'aroha.b@example.nz'); await p.click('#ppMESave'); await p.waitForSelector('#ppMEYes');
       expect(!(await txt('#ppMEAsk')).includes('appraisal') && (await txt('#ppMEAsk')).includes('Change the email Aroha Bennett uses for their property pages?'), S + 'lead page: the confirm with no appraisal line: ' + await txt('#ppMEAsk'));
       await p.click('#ppMEYes');

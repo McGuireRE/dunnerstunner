@@ -64,7 +64,7 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
     await p.screenshot({ path: path.join(SHOTS, name + '.png') });
   };
 
-  // ── 6. a slow list refresh and a slow "Show on the card" that answer after he has moved to another lead ──
+  // ── 6. a slow list refresh and a slow pick for the circle (106) that answer after he has moved to another home ──
   try {
     const { ctx, p } = await mk(); await signIn(p); await go(p, 'leads');
     const a = await rpc(p, 'agent_lead_create', { p: { kind: 'seller', address: '8 Invented Street, Mosgiel, Dunedin' } });
@@ -74,15 +74,14 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
       d.property_documents = [doc('aaaaaaaa-0000-4000-8000-000000000001', pa, 1), doc('aaaaaaaa-0000-4000-8000-000000000002', pa, 2), doc('aaaaaaaa-0000-4000-8000-000000000003', pa, 3),
         doc('bbbbbbbb-0000-4000-8000-000000000001', pz, 4), doc('bbbbbbbb-0000-4000-8000-000000000002', pz, 5)];
       localStorage.setItem('mockdb', JSON.stringify(d)); }, [a.property_id, z.property_id]);
-    const zOld = 'bbbbbbbb-0000-4000-8000-000000000002';
-    await rpc(p, 'agent_lead_card', { p_id: z.id, p_doc: zOld });   // the second lead shows its older picture, by his pick
     const zPage = () => p.evaluate(() => ({ lead: (document.getElementById('ldPage') || {}).dataset?.lead, count: (document.getElementById('ldRepoN') || {}).textContent,
       strip: [...document.querySelectorAll('#ldPics [data-strip-doc]')].map(x => x.dataset.stripDoc.slice(0, 1) + x.dataset.stripDoc.slice(-1)),
       // 082: a place's photos are tiles; the dots open one photo's own buttons
       list: [...document.querySelectorAll('#repoPhotos [data-ord]')].map(x => x.dataset.ord.slice(0, 1) + x.dataset.ord.slice(-1)),
-      on: [...document.querySelectorAll('#repoPhotos [data-ord]')].filter(x => /On the card/.test(x.querySelector('.ord-pic').textContent)).map(x => x.dataset.ord.slice(0, 1) + x.dataset.ord.slice(-1)) }));
+      circle: (document.querySelector('[data-pf-circle] img') || {}).src || '' }));
+    await nav(p, 'leads/' + z.id, 1500); const z0 = (await zPage()).circle; expect(!!z0, '6: the second home has a circle picture');
     const openFold = () => p.evaluate(() => { document.getElementById('ldRepo').open = true; });
-    const right = v => v.lead === z.id && v.count === '2' && v.strip.join() === 'b2,b1' && v.list.join() === 'b2,b1' && v.on.join() === 'b2';
+    const right = v => v.lead === z.id && v.count === '2' && v.strip.join() === 'b1,b2' && v.list.join() === 'b2,b1' && v.circle === z0;
     // the refresh after Remove is slow; he opens the other lead before it answers
     await nav(p, 'leads/' + a.id); await openFold();
     await set(p, 'mockReadDelay', 'property_documents:1800');
@@ -93,14 +92,14 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
     await wait(p, 1800);
     out.refresh = await zPage();
     expect(right(out.refresh), '6: a late list refresh left the other lead\'s count, strip and list alone: ' + JSON.stringify(out.refresh));
-    // "Show on the card" is slow; he opens the other lead before it answers
+    // a pick for the circle is slow; he opens the other home before it answers
     await nav(p, 'leads/' + a.id); await openFold();
-    await set(p, 'mockSlowRpc', JSON.stringify({ agent_lead_card: 1800 }));
-    await p.click('#repoPhotos [data-ord-more="aaaaaaaa-0000-4000-8000-000000000002"]'); await p.click('#repoOne [data-rp-card]'); await wait(p, 150);
+    await set(p, 'mockSlowRpc', JSON.stringify({ agent_profile_picture: 1800 }));
+    await p.click('[data-pf-circle]'); await wait(p, 900); await p.click('label:has(input[value="doc:aaaaaaaa-0000-4000-8000-000000000002"])'); await wait(p, 150);
     await nav(p, 'leads/' + z.id, 700); await wait(p, 1900);
     out.card = await zPage();
-    expect(right(out.card), '6: a late "Show on the card" left the other lead\'s card picture alone: ' + JSON.stringify(out.card));
-    expect((await db(p)).leads.find(l => l.id === a.id).card_doc_id === 'aaaaaaaa-0000-4000-8000-000000000002', '6: the pick itself was still saved on the first lead');
+    expect(right(out.card), '6: a late pick left the other home\'s circle alone: ' + JSON.stringify(out.card));
+    const cp = (await rpc(p, 'agent_profile_pics', { p_contact: null, p_property: a.property_id })); expect(((cp.circle || {}).doc) === 'aaaaaaaa-0000-4000-8000-000000000002', '6: the pick itself was still saved on the first home: ' + JSON.stringify(cp.circle));
     await ctx.close();
   } catch (e) { errs.push('6 crashed: ' + e.message); }
 

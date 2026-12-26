@@ -7,7 +7,7 @@ const errs = [], out = {};
   const b = await chromium.launch(), ok = (c, m) => { if (!c) errs.push(m); };
   for (const scheme of ['light', 'dark']) {
     const T = await H.open(b, { width: 390, scheme, errs }), p = T.p, S = scheme + ': ', chips = () => T.all('#ppTags .pt-tag'), list = () => T.all('#ptList li'), ints = () => T.all('#piList li .what');
-    const undo = async t => { await p.evaluate(() => { document.querySelector('#ppChanges').open = true; }); await p.click(`#ppChanges li:has-text("${t}") [data-undo]`); await T.wait(300); const y = await p.$('#ppChanges [data-undoyes]'); if (y) await y.click(); await T.wait(1100); };
+    const undo = async t => { await p.evaluate(() => { document.querySelector('#pfHistory').open = true; document.querySelector('#ppChanges').open = true; }); await p.click(`#ppChanges li:has-text("${t}") [data-undo]`); await T.wait(300); const y = await p.$('#ppChanges [data-undoyes]'); if (y) await y.click(); await T.wait(1100); };
     await T.go('people/C3', 1400);
 
     // ── tags ──
@@ -38,9 +38,9 @@ const errs = [], out = {};
     const pic = async (page, sel) => { await T.go(page, 1400); return p.$eval(sel + ' img.lt-img', e => e.dataset.doc).catch(() => ''); };
     ok(await pic('people', '[data-contact="C1"]') === 'D2' && await pic('leads', '[data-person="C1"]') === 'D2', S + 'People and Leads show it'); await T.go('people/C1', 1400); await undo('icture'); ok(await pic('people', '[data-contact="C1"]') === 'D1', S + 'Undo goes back to the newest');
     await T.rpc('agent_person_card', { p_contact: 'C1', p_doc: 'D2' }); await T.go('people/C1', 1400); await photos(); await p.click('[data-doc="D2"] [data-rp-me]'); await T.wait(900); ok(await pic('people', '[data-contact="C1"]') === 'D1', S + 'and so does Stop using');
-    await T.go('leads/L7', 1400); ok(!(await T.has('[data-rp-me]')), S + 'a lead\'s page has no such button');
+    await T.go('properties/R1', 1400); ok(await T.has('#hmPage') && !(await T.has('[data-rp-me]')), S + 'a home\'s page has no such button');
     // ── how he met them: the one list ──
-    await T.go('people/C3', 1200); await p.click('[aria-label^="Change how you met"]').catch(() => errs.push(S + 'the pen for how you met')); await T.wait(300); out.how = await p.$$eval('#ppCard [role="radiogroup"] label, #ppCard .chip-row label', l => l.map(x => x.textContent.trim())); out.how = out.how.filter(x => !/gave it|found it/.test(x)); ok(out.how.length === 12 && out.how.includes('Golden Letters') && out.how.includes('Community group'), S + 'the same twelve sources as a lead: ' + JSON.stringify(out.how));
+    await T.go('people/C3', 1200); await p.click('[aria-label^="Change how you met"]').catch(() => errs.push(S + 'the pen for how you met')); await T.wait(300); out.how = await p.$$eval('#ppEd [role="radiogroup"] label, #ppEd .chip-row label', l => l.map(x => x.textContent.trim())); out.how = out.how.filter(x => !/gave it|found it/.test(x)); ok(out.how.length === 12 && out.how.includes('Golden Letters') && out.how.includes('Community group'), S + 'the same twelve sources as a lead: ' + JSON.stringify(out.how));
     await T.ctx.close();
   }
   // ── Enter takes the tag typed in full, or makes it: never a longer one that has it inside (review) ──

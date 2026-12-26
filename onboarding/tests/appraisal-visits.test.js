@@ -158,14 +158,16 @@ let B = null;
   await shot('#apSent h3', 'sent_card_light');
 
   // ── 8. the lead's history and the person's: each visit theirs, by date among the touches; nothing on the lead or person changed ──
-  await p.goto(PB + 'leads/' + LEAD); await wait(1800);
+  // 105: the goal opened on the home's own page has everyone's visits; a person's page has only their own (below)
+  const homeGoal = async () => { await p.goto(PB + 'properties/' + P1); await wait(1800); await p.evaluate(() => { document.querySelector('#pf-lead').open = true; }); if (!(await p.$('#ldTouches'))) await p.click(`[data-goal="${LEAD}"] > summary`); await wait(900); };
+  await homeGoal();
   const lt = await p.$$eval('#ldTouches li', l => l.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
   out.leadHistory = lt.slice(0, 4).concat(['...', lt.length + ' lines']);
   const lv = lt.filter(x => /^Opened the appraisal/.test(x));
   expect(lv.length === 13 && lv.filter(x => /Robin/.test(x)).length === 12 && lv.filter(x => /Casey/.test(x)).length === 1, 'the lead: all 13 visits, each with the person\'s name (two people on it): ' + lv.length);
   expect(lv.every(x => /Their visit/.test(x)) && /Opened the appraisal \(version 2\)/.test(lv[0]) && lv[0] === 'Opened the appraisal (version 2) today, 3:50am · Robin Their visit', 'worded as their visit, version and time: ' + lv[0]);
   expect(/^Call/.test(lt[lt.length - 1]) && /RB talked through the appraisal/.test(lt[lt.length - 1]), 'Tim\'s own touch is still there, by its date (oldest, last): ' + lt[lt.length - 1]);
-  expect(/Touches and appraisal visits/.test(await txt('#ldTouches h2')), 'the heading says it holds visits too');
+  expect(/Touches and appraisal visits/.test(await txt('#ldTouches h3')), 'the heading says it holds visits too');
   // review: a long history folds after the newest ten, and every visit names who it was, whatever the lead's people (a co-owner the
   // appraisal also went to, or a former owner, must never read as the lead's own person)
   expect((await p.$$eval('#ldTouches > ul.ld-touches > li', l => l.length)) === 10 && /Show the other 4/.test(await txt('#ldTouches details.ld-fold summary')), 'the lead history folds after ten');
@@ -190,7 +192,7 @@ let B = null;
   await p.clock.setFixedTime(at(1000)); await p.goto(PB); await p.evaluate(x => { localStorage.setItem('mockdb', x.db); localStorage.setItem('mocksession', x.s); localStorage.setItem('mockAgents', x.a); }, snap);
   await p.goto(PB); await wait(1800); expect(!(await side()), 'Home (dark): no sideways scroll'); await shot('#pNeeds', 'needs_you_dark');
   await p.goto(PB + 'appraisals/' + AV2); await wait(1800); expect(!(await side()), 'the appraisal page (dark): no sideways scroll'); await shot('#apSent h3', 'sent_card_dark');
-  await p.goto(PB + 'leads/' + LEAD); await wait(1800); expect(!(await side()), 'the lead page (dark): no sideways scroll'); await shot('#ldTouches', 'lead_history_dark');
+  await homeGoal(); expect(!(await side()), 'the lead page (dark): no sideways scroll'); await shot('#ldTouches', 'lead_history_dark');
   await p.goto(PB + 'people/' + ROBIN); await wait(1800); expect(!(await side()), 'the person page (dark): no sideways scroll'); await shot('#ppCard .ld-touches', 'person_history_dark');
   const ink = await p.evaluate(() => { const li = document.querySelector('.ld-visit'); if (!li) return null; const c = getComputedStyle(li).color, bg = getComputedStyle(document.body).backgroundColor; return { c, bg }; });
   out.darkInk = ink;
