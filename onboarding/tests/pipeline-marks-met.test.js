@@ -23,7 +23,9 @@ const errs = [], out = {};
     out.tidy = await toast(); x = await c('Vic Namelater'); ok(/LockedOn says do not contact for this [a-z ]+\. Added with emails off\./.test(out.tidy) && !/said no to emails before/.test(out.tidy) && shut(x), w + 'and the name after: ' + out.tidy + JSON.stringify(x)); await side('Home');
 
     // ── kept from a letter's reply ──
-    await T.rpc('agent_outreach_file', { p_batch: { format: 'mre.outreach/1', batch: 'rb-marks', name: 'Rb marks', kind: 'letter', suburb: 'Kaikorai', rows: [{ address: '141 Brandnew Street', names: 'Wes Lettered' }] } }); let d = await T.db(); const r = d.outreach_rows.find(y => /141 Brandnew/.test(y.address)); await T.rpc('agent_outreach_reply', { p: { row: r.id, how: 'called', said: 'later', phone: '021 555 0903', client_key: 'rbmarks-1' } });
+    await T.rpc('agent_outreach_file', { p_batch: { format: 'mre.outreach/1', batch: 'rb-marks', name: 'Rb marks', kind: 'letter', suburb: 'Kaikorai', rows: [{ address: '141 Brandnew Street', names: 'Wes Lettered' }] } }); let d = await T.db(); const r = d.outreach_rows.find(y => /141 Brandnew/.test(y.address)); ok(r.send + ' ' + r.why === 'left_out stop' && /^Wes Lettered \(marked in LockedOn\)$/.test((d.outreach_stops.find(y => y.id === r.flags[0].stop) || {}).names), w + 'their letter is left out, by the name LockedOn gave: ' + JSON.stringify(r.flags));
+    await T.rpc('agent_outreach_stop', { p: { stop: r.flags[0].stop, lift: true } });   // he lifts it, and they answer
+    await T.rpc('agent_outreach_reply', { p: { row: r.id, how: 'called', said: 'later', phone: '021 555 0903', client_key: 'rbmarks-1' } });
     await T.go(`prospecting/batch/${r.batch_id}/${r.id}`, 1200); await p.click('#prGo-contact'); await T.wait(1200); out.next = await toast(); x = await c('Wes Lettered'); ok(/^Saved in People\. LockedOn says do not contact for this phone number\. Added with emails off\./.test(out.next) && shut(x), w + 'kept from a letter: ' + out.next + JSON.stringify(x)); await side('the letter');
 
     // ── renamed on their page, and what is said of letters there ──

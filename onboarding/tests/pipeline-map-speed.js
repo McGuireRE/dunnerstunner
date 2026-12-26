@@ -8,6 +8,7 @@
 //   Undo          agent_lockedon_undo of each, the newest first
 //   an answer     agent_lockedon_settle on one of the 200, and the mark on one person, looked at and taken off
 //   by hand       with 1,000 more marks held: adding somebody marked, joining their double, and a name put right
+//   the letters   500 letters filed, and a part with a mark in every row, each of them on one of those letters
 // Every person, home, email and number is invented. Makes one scratch database from a stand-in (SR_TEMPLATE, default lc_tpl: tests/leads-cards-build.sh
 // makes it), puts 099 and 107 on it (SR_107: another copy of 107, to see this fail on slower code), and drops it at the end.
 // Run (under a minute): TZ=Pacific/Auckland node onboarding/tests/pipeline-map-speed.js [people, 3000] [homes, 2000] [waiting, 200] [names, 200]
@@ -68,6 +69,10 @@ try {
   const seen = psql(`${me}select 'A:' || (public.agent_double_get('person', '${m2}', '${m1}')->>'seen');`).split('A:')[1], jn = call('joining the two', `public.agent_person_double_join('${m2}', '${m1}', '${seen}')`); ok(jn.state === 'joined' && st(m2) === 'do_not_contact', 'the join did not carry the mark: ' + JSON.stringify(jn).slice(0, 200) + ' ' + st(m2));
   lead('adding a number with no name', 3, { phone: '021 5100009', name: 'Zed Rbsnobody' }); const m3 = whose(3); ok(st(m3) === 'active', 'another name was marked');
   call('a name put right', `public.agent_contact_save('${m3}', ${J({ name: 'Ira Rbsheldjaa' })})`); ok(st(m3) === 'do_not_contact', 'the name put right did not mark them: ' + st(m3));
+  // letters: 500 filed, and a part of the file with a mark in every row, each naming somebody who is on one of them
+  psql(`${me}select public.agent_outreach_file(${J({ format: 'mre.outreach/1', batch: 'rbs-letters', name: 'Rbs', kind: 'letter', suburb: 'Rbvale', rows: Array.from({ length: 500 }, (_, i) => ({ address: `${1 + i} Rbsletter Street, Rbvale`, names: `${who(i).name.replace('field', 'gate')}` })) })}) is null; analyze;`);
+  const all = { said_at: new Date(Date.now() - 6e4).toISOString(), words: { old: 'out' }, rows: Array.from({ length: 100 }, (_, i) => ({ n: i + 1, id: 'RBSL' + i, status: 'Old', address: `${1 + i} Rbsletter Street, Rbvale`, name: who(i).name.replace('field', 'gate'), phone: '021 4' + (100000 + i), dnc: 'Yes' })) }, chk = call('a check, every row marked', `public.agent_lockedon_check(${J(all)})`);
+  call('bringing it in, 500 letters filed', `public.agent_lockedon_import(${J(Object.assign({ mark: chk.mark }, all))})`); ok(psql("select count(*) from public.outreach_rows where why = 'stop'") === '100', 'the letters were not stopped: ' + psql("select count(*) from public.outreach_rows where why = 'stop'"));
   for (const p of [1, 0]) call(`Undo of part ${p + 1}`, `public.agent_lockedon_undo('${runs[p]}')`);
 } catch (e) { failed = String(e.message || e); } finally { const d = sh(DR, ['--if-exists', DB]); if (d.c !== 0 && !failed) failed = 'the scratch database was not dropped: ' + d.e; }
 took.forEach(([w, ms]) => { if (ms > LIMIT) bad.push(`${w} took ${ms} ms, more than ${LIMIT}`); });
