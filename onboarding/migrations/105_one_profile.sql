@@ -1,6 +1,6 @@
 -- 105 (holding number: the next free one is taken at go-live). ONE PROFILE PER PERSON AND PER PROPERTY.
 -- Brief: onboarding/ONE-PROFILE-PLAN.md. Written ahead of the screens; NOT applied anywhere but a local copy.
--- Needs 099 (person_find_text, agent_people_cards) live first. Additive: five new functions, and one line in agent_people_cards, whose goals now
+-- Needs 099 (person_find_text, agent_people_cards) live first. 107 (lockedon_on) too. Additive: seven new functions (one internal), and one line in agent_people_cards, whose goals now
 -- say why they closed (closed_reason), so the page can leave out one joined to another. No table, column, check, trigger or policy changes, and
 -- nothing stored changes when it is applied.
 --
@@ -49,6 +49,7 @@ begin
     perform pg_sleep(least(0.05 * 2 ^ (i - 1), 0.4) * (0.8 + random() * 0.4));
   end loop;
   if c.id is null or c.archived_at is not null then raise exception 'Person not found'; end if;
+  if c.status in ('do_not_contact', 'deceased') then raise exception 'They are marked %, so they stay off Leads', case c.status when 'deceased' then 'as having died' else 'do not contact' end; end if;
   if c.relationship in ('customer', 'client') then raise exception 'They are a %, so they can''t be a lead', c.relationship; end if;
   if exists (select 1 from public.agreement_people a where a.contact_id = p_contact) then raise exception 'They are on an agreement, so they stay a contact'; end if;
   if not exists (select 1 from public.leads l where l.status = 'open' and (l.contact_id = p_contact or exists (select 1 from public.lead_people x where x.lead_id = l.id and x.contact_id = p_contact))) then
@@ -64,6 +65,22 @@ begin
     and ((undo and t.done_at = c.contact_since) or (t.id = any (was) and t.done_at > now() - interval '1 day'))
     and not exists (select 1 from public.crm_tasks o where o.lead_id = t.lead_id and o.done_at is null) order by t.lead_id, t.done_at desc, t.id);
   return jsonb_build_object('contact_id', p_contact, 'relationship', 'lead', 'temperature', coalesce(tmp, c.temperature), 'goals', n, 'undone', undo);
+end $$;
+
+-- ── 2b. Whether the quick Call, Text and Email buttons may show for them ──────────────────────────────────────────────────────────────
+-- None for someone marked do not contact or as having died, with a do-not-contact in Prospecting that still stands (103), or with a mark of
+-- LockedOn's, answered or waiting to be (107). Email: not after a no to emails. text_no: their numbers that asked the sale texts to stop (071).
+-- Which number or email, and whether each one is open, is the page's, from agent_person_get. Only an answer that says yes shows a button.
+create function public.agent_person_reach(p_contact uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare c public.crm_contacts; ok boolean;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  select * into c from public.crm_contacts where id = p_contact and archived_at is null;
+  if c.id is null then raise exception 'Person not found'; end if;
+  ok := c.status not in ('do_not_contact', 'deceased') and not exists (select 1 from public.outreach_stops s where s.contact_id = c.id and s.lifted_at is null)
+    and coalesce((public.lockedon_on(c.id)).state, '') not in ('matched', 'check');
+  return jsonb_build_object('ok', ok, 'email', ok and c.marketing_consent is distinct from 'opted_out',
+    'text_no', (select coalesce(jsonb_agg(m.id order by m.id), '[]'::jsonb) from public.crm_contact_methods m where m.contact_id = c.id and m.kind in ('mobile', 'phone') and public.text_stopped(public.report_text_e164(m.value))));
 end $$;
 
 -- ── 3. One property's profile: who is on it, its goals, who was interested ───────────────────────────────────────────────────────────
@@ -139,6 +156,7 @@ end $$;
 -- Patched where it stands, so whatever another job last did to that function is kept. Stops if the line isn't there once
 do $k$ declare def text; ln text := '''became_file_at'', l.became_file_at, ''contact_id'', l.contact_id,';
 begin
+  if to_regclass('public.outreach_stops') is null or to_regprocedure('public.lockedon_on(uuid)') is null then raise exception '105: put 103 and 107 live first'; end if;
   if to_regprocedure('public.agent_people_cards()') is null then raise exception '105: put 099 (the Leads and People tiles) live first'; end if;
   def := pg_get_functiondef('public.agent_people_cards()'::regprocedure);
   if def like '%''closed_reason'', l.closed_reason%' then return; end if;
@@ -146,6 +164,6 @@ begin
   execute replace(def, ln, ln || ' ''closed_reason'', l.closed_reason,');
 end $k$;
 
-revoke all on function public.agent_profile_kept(text, uuid), public.agent_person_signups(uuid), public.agent_person_lead(uuid, jsonb), public.agent_home_profile(uuid), public.agent_home_cards() from public, anon;
-grant execute on function public.agent_profile_kept(text, uuid), public.agent_person_signups(uuid), public.agent_person_lead(uuid, jsonb), public.agent_home_profile(uuid), public.agent_home_cards() to authenticated;
+revoke all on function public.agent_person_reach(uuid), public.agent_profile_kept(text, uuid), public.agent_person_signups(uuid), public.agent_person_lead(uuid, jsonb), public.agent_home_profile(uuid), public.agent_home_cards() from public, anon;
+grant execute on function public.agent_person_reach(uuid), public.agent_profile_kept(text, uuid), public.agent_person_signups(uuid), public.agent_person_lead(uuid, jsonb), public.agent_home_profile(uuid), public.agent_home_cards() to authenticated;
 revoke all on function public.property_people_all(uuid) from public, anon, authenticated;

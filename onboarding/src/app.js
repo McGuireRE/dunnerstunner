@@ -14724,7 +14724,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const pFile = !!p && !p.profile_only;
     const apVis = mode !== 'person' && p && okId(p.id) ? await apVisitsFor({ property: p.id }) : [];   // 070: visits to the appraisals Tim sent for this place (a person's own are in their Diary)
     // 100: the page's one Diary block has the entries: the person's, or the home's. Only a goal on neither has a block of its own
-    const dyB = mode === 'who' ? { key: 'lead:' + d.id, label: leadPlace(d), all: true, vo: { who: true }, known: [], filters: [{ lead: d.id }] } : null; if (dyB) dyB.res = await dyRead(dyB.filters);
+    const dyB = mode === 'who' ? { key: 'lead:' + d.id, label: leadPlace(d), all: true, vo: { who: true }, known: [], filters: [{ lead: d.id }].concat([...new Set((d.people || []).map(x => x.id).filter(okId))].map(x => ({ person: x }))) } : null; if (dyB) dyB.res = await dyRead(dyB.filters);
     return { d, mode, me: me || '', p, c, pFile, rsu, apVis, dyB };
   }
   function goalBodyHTML(G) {
@@ -14843,8 +14843,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (r) redraw(r.going === false ? 'Their texts are back on, but none go to anyone while texting is switched off or paused.' : 'Texts are back on. They get one when a sale is next published in their suburbs.'); }));
   }
   // after: what he is shown once something is saved, the page drawn again with this goal still open
-  function goalBodyWire(G, redraw) {
+  function goalBodyWire(G, whole) {
     const { d, mode, p, c, pFile } = G, id = d.id, gp = Array.isArray(d.people) ? d.people : [];
+    // drawing the whole page again would lose what he has typed elsewhere on it and not saved: then only this goal is drawn again, in its place
+    const redraw = async m => { const det = ($('#ldPage') || document.body).closest('.pf-goal'), b = det && $('.pf-gb', det); if (!b || det.dataset.goal !== id || !goalTyped(main(), '#ldPage')) return whole(m);
+      const d2 = await goalGet(id), G2 = d2 ? await goalMore(d2, mode, G.me) : null; if (!b.isConnected || !det.open) return; if (!G2) { if (typeof m === 'string') toast(m); return; }
+      if (d2.closed_reason === 'joined') return whole(m);
+      b.innerHTML = goalBodyHTML(G2); goalBodyWire(G2, whole); dyBlockLoad();
+      const g = Object.assign(goalOf(d2), { step: (d2.steps || []).find(s => !s.done_at) || null }), line = $('summary .pf-gs > .small', det); if (line) { line.innerHTML = esc(goalState(g)) + (g.status === 'open' && !g.became_file_at ? ' · ' + leadStepTxt(g) : ''); line.classList.toggle('due', g.status === 'open' && !!leadDue(g)); }
+      if (typeof m === 'string') toast(m); };
     leadAboutWire(d);   // 099
     if (G.rsu.length) signupWire(redraw);
     if ($('#ldPage #ldAddrFold')) ldAddrWire(d, redraw);
@@ -14855,7 +14862,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // whom it was with (as chosen; by default the person to connect with first) and the place, as agent_lead_touch did
     const dyT = () => { const tw = $('#ldTouchWho'), w = tw && okId(tw.value) ? gp.find(x => x.id === tw.value) : gp.find(x => x.connect_first) || gp[0] || c;
       return [{ kind: 'lead', id: d.id, label: String(d.place || '').trim() || (d.kind === 'buyer' ? 'Buyer lead' : 'Seller lead'), sub: d.kind === 'buyer' ? 'Buyer lead' : 'Seller lead' }].concat(w && okId(w.id) ? [{ kind: 'person', id: w.id, label: w.name || '', sub: LEAD_REL[w.relationship] || 'Contact' }] : [], p && okId(p.id) ? [{ kind: 'property', id: p.id, label: p.address || '', sub: pFile ? 'Property file' : 'Their place' }] : []); };
-    $$('[data-touch]').forEach(b => b.addEventListener('click', () => dyTap(b, b.dataset.touch, { source: 'lead', tags: dyT(), words: $('#ldTouchSum').value, clear: () => { const s = $('#ldTouchSum'); if (s) s.value = ''; JDIRTY = false; }, sent: redraw })));
+    $$('[data-touch]').forEach(b => b.addEventListener('click', () => dyTap(b, b.dataset.touch, { source: 'lead', tags: dyT(), words: $('#ldTouchSum').value, clear: () => { const s = $('#ldTouchSum'); if (s) s.value = ''; if (!goalTyped(main())) JDIRTY = false; }, sent: redraw })));
     $$('#ldPage [data-dynote]').forEach(b => b.addEventListener('click', () => { const s = $('#ldTouchSum'), line = s ? s.value : '';   // a line he had begun goes with him; anything else typed on the page is still asked about
       if (!$$('#main input, #main textarea').some(x => x !== s && !/^(checkbox|radio)$/.test(x.type) && x.value !== x.defaultValue)) JDIRTY = false; dyNoteFrom('lead', id, dyT(), line); }));
     if (G.dyB) dyBlockSet(G.dyB);
@@ -14907,7 +14914,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (mode !== 'file') { tlMount($('#ldPage #tlCard'), p && p.id); if (mode !== 'person') arMount(); }   // 073: the place's timeline (a seller's lead); 086: its area reports
   }
   // a goal is changed inside another page, so a box in it he has typed in and not saved is asked about before that goal is put away
-  const goalTyped = body => $$('input,textarea,select', body).some(x => !x.hasAttribute('data-nodirty') && x.type !== 'file' && x.type !== 'hidden' && (x.type === 'checkbox' || x.type === 'radio' ? x.checked !== x.defaultChecked : x.tagName === 'SELECT' ? !!x.options.length && ![...x.options].some(o => o.selected && o.defaultSelected) && x.selectedIndex > 0 : x.value !== x.defaultValue));
+  // but: a part of body not to look in
+  const goalTyped = (body, but) => $$('input,textarea,select', body).some(x => !(but && x.closest(but)) && !x.hasAttribute('data-nodirty') && x.type !== 'file' && x.type !== 'hidden' && (x.type === 'checkbox' || x.type === 'radio' ? x.checked !== x.defaultChecked : x.tagName === 'SELECT' ? !!x.options.length && ![...x.options].some(o => o.selected && o.defaultSelected) && x.selectedIndex > 0 : x.value !== x.defaultValue));
   const goalState = g => g.became_file_at ? 'Now a property file' : g.status === 'closed' ? 'Closed' + (g.closed_reason ? ': ' + lbl(LEAD_CLOSED, g.closed_reason) : '') : 'Open';
   // the goals, each a line that opens in place. o: { open: the goal open now, body: its body already drawn, me: whose page (not named under "With") }
   const goalsHTML = (goals, o) => goals.map(g => { const on = g.id === o.open, due = g.status === 'open' && leadDue(g), others = (g.others || (g.people || []).map(x => ({ id: x.contact_id, name: x.name }))).filter(x => (x.id || x.contact_id) !== o.me).map(x => x.name || 'Name not known');
@@ -14931,6 +14939,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const at = CUR, d = await goalGet(id); if (CUR !== at) return;   // Tim has moved on
     if (!d) return viewPortalMissing();
     if (d.closed_reason === 'joined' && okId((d.joined || {}).to) && d.joined.to !== id) { setAddr('leads/' + d.joined.to, 'replace'); return viewLead(d.joined.to, msg); }   // 097: the goal he kept
+    // agent_lead_get doesn't say who on it is archived. An archived person has no page to land on: the home then, or the goal by itself
+    { const ids = [...new Set((Array.isArray(d.people) ? d.people : []).concat(d.person || []).map(x => x.id).filter(okId))]; if (ids.length) { try { const gone = new Set(((await must(sb.from('crm_contacts').select('id,archived_at').in('id', ids))) || []).filter(x => x.archived_at).map(x => x.id)); (d.people || []).forEach(x => { x.archived = gone.has(x.id); }); d.alone = ids.every(x => gone.has(x)); } catch (_) { } if (CUR !== at) return; } }
     const p = d.property || null, to = LTAG.goalTo(goalOf(d)).split('/');
     if (to[0] === 'people') { setAddr(to.join('/'), 'replace'); portalView('person'); GOAL_HAD = d; return viewPerson(to[1], msg); }
     if (to[0] === 'properties') { setAddr(to.join('/'), 'replace'); portalView('viewProperty'); if (!p || p.profile_only) { GOAL_HAD = d; return viewHome(to[1], msg, id); } PF_FOLDS = { id: to[1], open: new Set(['lead', 'prop']) }; PF_GOAL = id; await RAW.viewProperty(to[1]); pfReveal($('#pf-lead')); return; }
@@ -14941,7 +14951,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   let GOAL_HAD = null, PF_GOAL = '';   // the goal just read by viewLead, so the page it opens doesn't read it again; and the one to open on a property file
   // agent_lead_get's answer in the shape LTAG reads
-  const goalOf = d => ({ id: d.id, kind: d.kind, status: d.status, became_file_at: d.became_file_at, closed_reason: d.closed_reason, property_id: (d.property || {}).id || null, profile_only: (d.property || {}).profile_only, contact_id: d.contact_id || (d.person || {}).id || null, name: (d.person || {}).name, relationship: (d.person || {}).relationship,
+  const goalOf = d => ({ id: d.id, kind: d.kind, status: d.status, became_file_at: d.became_file_at, closed_reason: d.closed_reason, property_id: (d.property || {}).id || null, profile_only: (d.property || {}).profile_only, contact_id: d.alone ? null : d.contact_id || (d.person || {}).id || null, name: (d.person || {}).name, relationship: (d.person || {}).relationship,
     people: (Array.isArray(d.people) ? d.people : []).map(x => ({ contact_id: x.id, name: x.name, relationship: x.relationship, connect_first: x.connect_first, archived: x.archived })) });
 
   // 061: "Their goals" (picture 2): each goal with its Sell or Buy tag, the place (opens the lead), its state and next step, and for a
@@ -15070,8 +15080,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     PFU.again(); toast(docId ? 'This picture is in their circle and on their tile now.' : 'Taken off. Their circle and tile show the newest picture.'); }
   // 105: the quick ways to reach them, one of each: their main one first, never one that is opted out, and for a lead never an email he only found
   function ppReachHTML(c) {
-    if (c.status === 'do_not_contact') return '';
-    const pick = kinds => (c.methods || []).filter(m => kinds.includes(m.kind) && !m.opted_out && String(m.value || '').trim() && !(m.kind === 'email' && m.got === 'found' && c.relationship === 'lead')).sort((a, b) => (b.is_primary ? 1 : 0) - (a.is_primary ? 1 : 0))[0];
+    // R: agent_person_reach, which knows of a do-not-contact, a no to emails, and a number that asked the texts to stop. No answer, no buttons
+    const R = c.reach || {}, noText = Array.isArray(R.text_no) ? R.text_no : []; if (R.ok !== true) return '';
+    const pick = kinds => (c.methods || []).filter(m => kinds.includes(m.kind) && !m.opted_out && !(kinds.length === 1 && noText.includes(m.id)) && (m.kind !== 'email' || R.email === true) &&String(m.value || '').trim() && !(m.kind === 'email' && m.got === 'found' && c.relationship === 'lead')).sort((a, b) => (b.is_primary ? 1 : 0) - (a.is_primary ? 1 : 0))[0];
     const tel = m => String(m.value).replace(/[^0-9+]/g, ''), call = pick(['mobile', 'phone']), text = pick(['mobile']), mail = pick(['email']);
     const b = (href, t) => `<a class="btn ghost" href="${esc(href)}">${t}</a>`, out = [call && tel(call) && b('tel:' + tel(call), 'Call'), text && tel(text) && b('sms:' + tel(text), 'Text'), mail && b('mailto:' + String(mail.value).trim(), 'Email')].filter(Boolean);
     return out.length ? `<div class="toolbar pf-reach no-print" id="pfReach">${out.join('')}</div>` : '';
@@ -15101,11 +15112,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // Diary (never an entry). 101: what a meeting saved about them. 105: their own sign-ups on the sales report, and the property files they are on
     // 100: the Diary, in a card of its own. A buyer's goal has no home to show an entry that names only the goal, so it shows here
     const dyB = { key: 'person:' + cid, label: c.name || '', vo: { addr: true }, filters: [{ person: cid }].concat(goals.filter(g => g.kind === 'buyer' && okId(g.id)).map(g => ({ lead: g.id }))) };
-    const [pdocs, apv, met, sus, G, files, dyR] = await Promise.all([(async () => { try { return (await must(sb.from('property_documents').select('*').eq('contact_id', cid).order('created_at', { ascending: false }))) || []; } catch (_) { return []; } })(),
+    const [pdocs, apv, met, sus, G, files, dyR, reach] = await Promise.all([(async () => { try { return (await must(sb.from('property_documents').select('*').eq('contact_id', cid).order('created_at', { ascending: false }))) || []; } catch (_) { return []; } })(),
       apVisitsFor({ emails: (c.methods || []).filter(m => m.kind === 'email').map(m => m.value) }), read('agent_met_about', { p_contact: cid }), read('agent_person_signups', { p_contact: cid }),
-      (async () => { const d = !gid ? null : GOAL_HAD && GOAL_HAD.id === gid ? GOAL_HAD : await goalGet(gid); GOAL_HAD = null; return d ? goalMore(d, 'person', cid) : null; })(), ppFilesOf(c), dyRead(dyB.filters)]);
+      (async () => { const d = !gid ? null : GOAL_HAD && GOAL_HAD.id === gid ? GOAL_HAD : await goalGet(gid); GOAL_HAD = null; return d ? goalMore(d, 'person', cid) : null; })(), ppFilesOf(c), dyRead(dyB.filters), read('agent_person_reach', { p_contact: cid })]);
     if (!onPage(at)) return;   // the store's list is drawn with its own view below, and wired with it after
-    c.apVisits = apv; c.files = files; dyB.visits = apv; dyB.res = dyR;
+    c.apVisits = apv; c.files = files; c.reach = reach; dyB.visits = apv; dyB.res = dyR;
     const pview = Object.assign({ cid, cids: [cid] }, Array.isArray(c.tags) ? { me: { id: cid, card_doc_id: c.card_doc_id || null } } : {});   // 099: me, for "Use as their picture"
     const n = (k, one, many) => `${k} ${k === 1 ? one : many}`, near = (c.around || []).map(r => r.other_name || 'Someone');
     main().innerHTML = `<div class="view-pad ld-page" id="ppPage">${PFU.headHTML({ kind: 'person', id: cid, name: c.name, sub: `<span class="pill${c.relationship === 'lead' ? '' : ' okp'}" id="ppRel">${esc(LEAD_REL[c.relationship] || 'Contact')}</span>${openG.length ? ` <span>${n(openG.length, 'goal', 'goals')} open</span>` : ''}` })}

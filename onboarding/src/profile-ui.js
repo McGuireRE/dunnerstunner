@@ -111,14 +111,18 @@
         const mime = file.type in EXT ? file.type : /\.mp4$/i.test(file.name) ? 'video/mp4' : /\.webm$/i.test(file.name) ? 'video/webm' : /\.mov$/i.test(file.name) ? 'video/quicktime' : '';
         if (navigator.onLine === false) return say('This needs signal. Nothing has changed.', true);
         let photo = file; if (video) { if (!mime) return say('Videos must be MP4, WebM or MOV.', true); if (file.size > MAX) return say('That video is over 50 MB. Trim it on your phone first, then add it.', true);
-          say('Taking a still from the video...'); let st = null; try { st = await H.still(file); } catch (_) { } if (!here()) return;
+          say('Taking a still from the video...'); let st = null; try { st = await H.still(file); } catch (_) { }
           if (!st || !st.blob) return say('A still couldn\'t be taken from that video on this device. Try it on your phone, or save it as MP4.', true);
           photo = new File([st.blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg', lastModified: file.lastModified || Date.now() }); }
         say(video ? 'Sending the video...' : 'Sending the photo...');
         const r = await H.add([photo], o.kind === 'person' ? { cid: o.id, kind: 'Photo' } : { pid: o.id, kind: 'Photo' }), it = r && (r.items || [])[0]; if (!it) return say((r && r.refused && r.refused[0]) || 'Not added. Try again.', true);
-        await H.settled([it]); if (!here()) return; if (!it.doc_id) return say(it.error || 'It is kept on this phone and sends by itself. Pick it here once it has.', true);
+        // from here on it is filed whether or not this page is still up: a tap that draws the page again, or a move to another, must never lose the video
+        await H.settled([it]); if (!it.doc_id) return say(it.error || (video ? 'A still of it is kept on this phone and sends by itself. The video isn\'t: add it again when you have signal.' : 'It is kept on this phone and sends by itself. Pick it here once it has.'), true);
         wait = null; let ok = true; if (video) { const w = { doc: it.doc_id, path: it.path.replace(/\.jpg$/i, '.' + EXT[mime]), file, mime }; ok = await sendVideo(w); if (!ok) wait = w; }
-        if (!here()) return; slot = which; opts = null; await save(null, { doc: it.doc_id }, ok ? 'Saved.' : 'Its still picture is showing.'); await load(); if (here() && !box.hidden) { const was = ($('#pfPicsSaid') || {}).textContent; draw(); const p = $('#pfPicsSaid'); if (p) p.textContent = was || ''; }
+        if (!here()) { let r2; try { r2 = await sb.rpc('agent_profile_picture', Object.assign(args(o), { p_slot: which, p: { doc: it.doc_id } })); } catch (e) { r2 = { error: e }; }
+          if (!ok) toast(`The video for ${o.name || 'that page'} didn't send. Its still picture is filed. Add the video again under Pictures.`, 'err'); else if (r2.error) toast(`Filed for ${o.name || 'that page'}, but not picked. Pick it under Pictures.`, 'err');
+          if (LAST && LAST.id === o.id && ($('#pfPics') || {}).hidden) mount(LAST); return; }
+        slot = which; opts = null; await save(null, { doc: it.doc_id }, ok ? 'Saved.' : 'Its still picture is showing.'); await load(); if (here() && !box.hidden) { const was = ($('#pfPicsSaid') || {}).textContent; draw(); const p = $('#pfPicsSaid'); if (p) p.textContent = was || ''; }
       }
       box.addEventListener('change', async e => { const i = e.target;
         if (i.id === 'pfPicAdd') { const f = i.files && i.files[0]; i.value = ''; if (f) await add(f); return; }

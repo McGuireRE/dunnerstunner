@@ -236,6 +236,8 @@ begin
      where c.id = p_contact and coalesce(c.picture_look->p_slot, '{}'::jsonb) is distinct from v;
     return public.person_pics(p_contact);
   end if;
+  -- "Choose for me" where nothing was ever picked keeps nothing: no empty row for 107's Undo to take for something added since
+  if v = '{}'::jsonb and not exists (select 1 from public.home_looks x where x.property_id = p_property) then return public.home_pics(p_property); end if;
   insert into public.home_looks as x (property_id, look) values (p_property, case when v = '{}'::jsonb then v else jsonb_build_object(p_slot, v) end)
     on conflict (property_id) do update set look = case when v = '{}'::jsonb then x.look - p_slot else x.look || jsonb_build_object(p_slot, v) end where coalesce(x.look->p_slot, '{}'::jsonb) is distinct from v;
   return public.home_pics(p_property);

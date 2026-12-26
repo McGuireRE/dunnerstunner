@@ -9,7 +9,7 @@ declare bad text := ''; n int := 0; r jsonb; r2 jsonb; x text; i int; js text;
   stranger text := '{"email":"rbop-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
   sha text := repeat('ab', 32); base jsonb; after0 jsonb;
   l1 uuid; l2 uuid; l3 uuid; p1 uuid; p2 uuid; mere uuid; sam uuid; ana uuid; kept uuid; dup uuid; s1 uuid; s2 uuid; t1 uuid; t2 uuid; t3 uuid; f uuid; pf uuid;
-  k uuid[] := array(select gen_random_uuid() from generate_series(1, 8)); d uuid[] := '{}'; clip uuid := gen_random_uuid(); dd uuid; upd timestamptz;
+  k uuid[] := array(select gen_random_uuid() from generate_series(1, 8)); d uuid[] := '{}'; dd3 uuid[]; kk3 uuid[]; clip uuid := gen_random_uuid(); dd uuid; upd timestamptz;
 begin
   -- what must be exactly as it was once both are applied
   base := jsonb_build_object('contacts', (select md5(coalesce(string_agg(to_jsonb(c)::text, ',' order by c.id), '')) from public.crm_contacts c), 'homes', (select md5(coalesce(string_agg(to_jsonb(c)::text, ',' order by c.id), '')) from public.properties c),
@@ -27,7 +27,7 @@ begin
   n := n + 1; select string_agg(p.proname, ' ') into x from pg_proc p where p.oid in ('public.property_people_all(uuid)'::regprocedure, 'public.home_pics(uuid)'::regprocedure, 'public.person_pics(uuid)'::regprocedure, 'public.person_circle(uuid)'::regprocedure, 'public.person_pic_homes(uuid)'::regprocedure,
       'public.home_pic_fits(uuid,uuid)'::regprocedure, 'public.pic_json(uuid,jsonb,boolean)'::regprocedure, 'public.pic_clip_json(uuid,jsonb)'::regprocedure, 'public.guard_photo_video()'::regprocedure, 'public.person_card_look()'::regprocedure) and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute'));
   if x is not null then bad := bad || 'open to be called: ' || x || '; '; end if;
-  n := n + 1; select string_agg(p.proname, ' ') into x from pg_proc p where p.proname in ('agent_person_signups', 'agent_person_lead', 'agent_home_profile', 'agent_home_cards', 'agent_photo_video', 'agent_profile_pics', 'agent_profile_picture', 'agent_profile_circles', 'agent_profile_kept') and (has_function_privilege('anon', p.oid, 'execute') or not has_function_privilege('authenticated', p.oid, 'execute'));
+  n := n + 1; select string_agg(p.proname, ' ') into x from pg_proc p where p.proname in ('agent_person_reach', 'agent_person_signups', 'agent_person_lead', 'agent_home_profile', 'agent_home_cards', 'agent_photo_video', 'agent_profile_pics', 'agent_profile_picture', 'agent_profile_circles', 'agent_profile_kept') and (has_function_privilege('anon', p.oid, 'execute') or not has_function_privilege('authenticated', p.oid, 'execute'));
   if x is not null then bad := bad || 'grants: ' || x || '; '; end if;
   perform set_config('request.jwt.claims', stranger, true);
   for js in select unnest(array['select public.agent_person_signups(gen_random_uuid())', 'select public.agent_person_lead(gen_random_uuid())', 'select public.agent_home_profile(gen_random_uuid())', 'select public.agent_home_cards()', 'select public.agent_photo_video(gen_random_uuid(), ''x'')',
@@ -159,6 +159,18 @@ begin
   begin perform public.agent_profile_kept('cat', p1); bad := bad || 'kept, of anything; '; exception when others then null; end;
   n := n + 1; begin perform public.agent_home_profile(gen_random_uuid()); bad := bad || 'no such home opened; '; exception when others then null; end;
 
+  -- ── the quick buttons: never for someone who said no ──
+  r := public.agent_person_reach(mere); n := n + 1; if r <> '{"ok":true,"email":true,"text_no":[]}'::jsonb then bad := bad || 'reach, nothing said: ' || r::text || '; '; end if;
+  update public.crm_contacts set marketing_consent = 'opted_out' where id = mere; r := public.agent_person_reach(mere); n := n + 1; if r->>'ok' <> 'true' or r->>'email' <> 'false' then bad := bad || 'reach, a no to emails: ' || r::text || '; '; end if;
+  update public.crm_contacts set status = 'do_not_contact' where id = mere; r := public.agent_person_reach(mere); n := n + 1; if r->>'ok' <> 'false' or r->>'email' <> 'false' then bad := bad || 'reach, do not contact: ' || r::text || '; '; end if;
+  n := n + 1; begin perform public.agent_person_lead(mere, '{}'); bad := bad || 'someone marked do not contact put back on Leads; '; exception when others then if sqlerrm not like 'They are marked do not contact%' then bad := bad || 'in other words: ' || sqlerrm || '; '; end if; end;
+  update public.crm_contacts set status = 'active', marketing_consent = 'unknown' where id = mere;
+  dd := public.outreach_stop_put('Rbop Someone', array['Rbop Someone'], '1 Rbop Way', null, mere, null, 'Asked at the door', current_date);
+  r := public.agent_person_reach(mere); n := n + 1; if r->>'ok' <> 'false' then bad := bad || 'reach, a stop from Prospecting: ' || r::text || '; '; end if;
+  perform public.outreach_stop_lift(array[dd]); r := public.agent_person_reach(mere); n := n + 1; if r->>'ok' <> 'true' then bad := bad || 'reach, the stop lifted: ' || r::text || '; '; end if;
+  insert into public.crm_contact_methods (contact_id, kind, value, source) values (mere, 'mobile', '021 000 7788', 'tim') returning id into dd;
+  perform public.text_stop_number(public.report_text_e164('021 000 7788'), 'tim', 'STOP'); r := public.agent_person_reach(mere); n := n + 1; if r->'text_no' <> jsonb_build_array(dd) or r->>'ok' <> 'true' then bad := bad || 'reach, a number that asked the texts to stop: ' || r::text || '; '; end if;
+
   -- ── 106: pictures ──
   n := n + 1; if public.agent_profile_pics(null, p1) - 'none' <> '{"circle":null,"header":null}'::jsonb or public.agent_profile_pics(mere, null)->'header' <> 'null'::jsonb then bad := bad || 'a picture from nowhere: ' || public.agent_profile_pics(mere, null)::text || '; '; end if;
   -- three photos on the home, one of Mere, one on Ana's home, one on the looked-at home
@@ -168,6 +180,9 @@ begin
     r := jsonb_build_object('key', k[i], 'kind', 'Photo', 'name', i || '.jpg', 'path', x || '.jpg', 'thumb_path', x || '.thumb.jpg', 'mime_type', 'image/jpeg', 'size_bytes', 2048, 'sha256', sha, 'taken_at', '2026-01-0' || i || 'T10:00:00Z');
     d := d || ((case when i = 4 then public.agent_repo_add_person(mere, r) else public.agent_repo_add(case when i <= 3 then p1 when i = 5 then p2 else pf end, r) end)->>'id')::uuid;
   end loop;
+  -- filed in one go, so all at one instant, when their ids decide (real ones have a time each): the home's three are named here in that order
+  select array_agg(z.id order by z.id), array_agg(z.key order by z.id) into dd3, kk3 from unnest(d[1:3], k[1:3]) z(id, key); d := dd3 || d[4:6]; k := kk3 || k[4:8];
+  n := n + 1; perform public.agent_profile_picture(null, p2, 'header', '{}'); if exists (select 1 from public.home_looks where property_id = p2) then bad := bad || '"Choose for me" kept an empty row; '; end if;
   r := public.agent_profile_pics(null, p1); n := n + 1; if r->'circle'->>'doc' <> d[1]::text or r->'header'->>'doc' <> d[2]::text or r->'circle'->>'auto' <> 'true' then bad := bad || 'first and second: ' || r::text || '; '; end if;
   r := public.agent_profile_pics(null, p2); n := n + 1; if r->'circle'->>'doc' <> d[5]::text or r->'header'->>'doc' <> d[5]::text then bad := bad || 'one photo does both; '; end if;
   r := public.agent_profile_pics(mere, null); n := n + 1; if r->'circle'->>'doc' <> d[4]::text or r->'header'->>'doc' <> d[2]::text or r->'header'->>'home' <> p1::text then bad := bad || 'a person''s: ' || r::text || '; '; end if;

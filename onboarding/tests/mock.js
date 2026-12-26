@@ -853,7 +853,7 @@ const LEAD_RPCS=['agent_lead_create','agent_lead_save','agent_lead_person','agen
   // 101: contact chips
   'agent_met_save','agent_met_add','agent_met_tidy','agent_met_tidied','agent_met_doubts','agent_met_about',
   // 105 and 106: one profile, and its two pictures
-  'agent_person_signups','agent_person_lead','agent_home_profile','agent_home_cards','agent_profile_kept','agent_profile_pics','agent_profile_picture','agent_profile_circles','agent_photo_video'];
+  'agent_person_reach','agent_person_signups','agent_person_lead','agent_home_profile','agent_home_cards','agent_profile_kept','agent_profile_pics','agent_profile_picture','agent_profile_circles','agent_photo_video'];
 // 071 (review) text_stopped: the newest stop or lift note for the number decides (a stop wins a tie)
 function textStopped(to){ const n=(DB.text_log||[]).filter(g=>g.to_norm===to&&g.status==='note'&&(g.purpose==='stop'||g.purpose==='stop_lifted'))
   .sort((x,y)=>x.created_at<y.created_at?1:x.created_at>y.created_at?-1:(x.purpose==='stop'?-1:1))[0]; return !!n&&n.purpose==='stop'; }
@@ -1746,11 +1746,14 @@ function profRpc(name,a,me){ const P=id=>CT().find(x=>x.id===id&&!x.archived_at)
   if(name==='agent_person_signups'){ if(!P(a.p_contact)) return bad('Person not found'); const mine=(DB.report_signups||[]).filter(s=>s.contact_id&&s.lead_id&&personKept(s.contact_id)===a.p_contact), ls=[...new Set(mine.map(s=>s.lead_id))];
     return Promise.all(ls.map(l=>leadRpc('agent_report_signups',{p_lead:l},me).then(r=>(r.data||[]).filter(e=>mine.some(m=>m.id===e.id)).map(e=>Object.assign({},e,{lead_id:l}))))).then(z=>({data:z.flat().sort((x,y)=>uCmp(y.created_at,x.created_at)),error:null})); }
   if(name==='agent_person_lead'){ const p=a.p||{}, tmp=p.temperature||null, was=Array.isArray(p.tasks)?p.tasks:[]; if(tmp&&!['dormant','warming','timeframe','in_transaction'].includes(tmp)) return bad('Choose how warm they are from the list'); const c=P(a.p_contact); if(!c) return bad('Person not found');
+    if(['do_not_contact','deceased'].includes(c.status)) return bad(`They are marked ${c.status==='deceased'?'as having died':'do not contact'}, so they stay off Leads`);
     if(['customer','client'].includes(ctRel(c))) return bad(`They are a ${ctRel(c)}, so they can't be a lead`); if((DB.agreement_people||[]).some(x=>x.contact_id===c.id)) return bad('They are on an agreement, so they stay a contact');
     if(!LD().some(l=>pfOpen(l)&&(l.contact_id===c.id||LPP().some(x=>x.lead_id===l.id&&x.contact_id===c.id)))) return bad('Add a goal for them first'); if(ctRel(c)==='lead') return ok({contact_id:c.id,relationship:'lead',temperature:ctTemp(c),again:true});
     const day=Date.now()-864e5, since=c.contact_since, undo=!!since&&Date.parse(since)>day, ls=LD().filter(l=>l.contact_id===c.id&&pfOpen(l)); c.relationship='lead'; if(tmp) c.temperature=tmp; if(undo) c.contact_since=null; ls.forEach(l=>leadStamp(l.id));
     ls.forEach(l=>{ if(CTK().some(t=>t.lead_id===l.id&&!t.done_at)) return; const t=CTK().filter(t=>t.lead_id===l.id&&/^report_trail:/.test(t.source||'')&&t.done_at&&((undo&&Math.abs(Date.parse(t.done_at)-Date.parse(since))<2000)||(was.includes(t.id)&&Date.parse(t.done_at)>day))).sort((x,y)=>uCmp(y.done_at,x.done_at))[0]; if(t) t.done_at=null; });
     save(); return ok({contact_id:c.id,relationship:'lead',temperature:ctTemp(c),goals:ls.length,undone:undo}); }
+  if(name==='agent_person_reach'){ const c=P(a.p_contact); if(!c) return bad('Person not found'); const lo=(DB.lockedon_records||[]).find(x=>x.kind==='mark'&&x.lockedon_id===c.id), okk=!['do_not_contact','deceased'].includes(c.status)&&!(DB.outreach_stops||[]).some(s=>s.contact_id===c.id&&!s.lifted_at)&&!['matched','check'].includes((lo||{}).state);
+    return ok({ok:okk,email:okk&&c.marketing_consent!=='opted_out',text_no:(DB.crm_contact_methods||[]).filter(m=>m.contact_id===c.id&&['mobile','phone'].includes(m.kind)&&textStopped(metDigits(m.value).replace(/^0/,'+64'))).map(m=>m.id)}); }
   if(name==='agent_home_profile'){ const p=H(a.p_property); if(!p) return bad('Property not found');
     return ok({id:p.id,address:p.address,profile_only:!!p.profile_only,stage:p.stage||null,people:pfHomePeople(p.id),goals:pfHomeGoals(p,true),
       interested:CPL().filter(x=>x.property_id===p.id&&x.is_current&&PF_LOOK.includes(x.role)&&P(x.contact_id)).sort((x,y)=>uCmp(y.started_on||'',x.started_on||'')).map(x=>({id:x.contact_id,name:ctName(P(x.contact_id)),how:x.role,on:x.started_on||null}))}); }
@@ -1768,7 +1771,7 @@ function profRpc(name,a,me){ const P=id=>CT().find(x=>x.id===id&&!x.archived_at)
     if(p.doc||p.clip) for(const k of ['x','y','zoom','bright']) if(typeof p[k]==='number'){ const [lo,hi]=k==='zoom'?[1,3]:k==='bright'?[.5,1.5]:[0,100]; if(p[k]<lo||p[k]>hi) return bad('That is further than the picture can move'); v[k]=Math.round(p[k]*100)/100; }
     const put=K=>{ K=Object.assign({},K); if(Object.keys(v).length) K[s]=v; else delete K[s]; return K; };
     if(c){ if(s==='circle'&&(c.card_doc_id||null)!==(p.doc||null)) lcPersonCard({p_contact:c.id,p_doc:p.doc||null},me); c.picture_look=put(c.picture_look); save(); return ok(pfPersonPics(c.id)); }
-    const L=(DB.home_looks||=[]); let r=L.find(x=>x.property_id===a.p_property); if(!r) L.push(r={property_id:a.p_property,look:{}}); r.look=put(r.look); save(); return ok(pfHomePics(a.p_property)); }
+    const L=(DB.home_looks||=[]); let r=L.find(x=>x.property_id===a.p_property); if(!r&&!Object.keys(v).length) return ok(pfHomePics(a.p_property)); if(!r) L.push(r={property_id:a.p_property,look:{}}); r.look=put(r.look); save(); return ok(pfHomePics(a.p_property)); }
   if(name==='agent_profile_circles'){ const o={people:{},homes:{}}; CT().filter(c=>!c.archived_at).forEach(c=>{ const x=pfCircle(c.id); if(x) o.people[c.id]=x; }); PT().filter(p=>!propRemoved(p.id)).forEach(p=>{ const x=pfHomePics(p.id).circle; if(x) o.homes[p.id]=x; }); return ok(o); }
   if(name==='agent_photo_video'){ const d=PD().find(x=>x.id===a.p_doc&&!x.archived_at); if(!d) return bad('Picture not found'); if(!a.p_path) return bad("The video hasn't arrived yet"); if(d.video_path===a.p_path) return ok({id:d.id,existing:true});
     const o=SO()[a.p_path]; if(!o) return bad("The video hasn't arrived yet"); d.video_path=a.p_path; d.video_mime=o.mime||o.type||'video/mp4'; d.video_bytes=+o.size||null; save(); return ok({id:d.id,existing:false}); } }
