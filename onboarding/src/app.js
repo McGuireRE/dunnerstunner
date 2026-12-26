@@ -12667,7 +12667,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const j = $('#dblJoin'); if (j) j.addEventListener('click', async () => {
       if (!keep) return; const go = S.find(s => s.id !== keep).id; stop(true); atBtn(j, 'Joining...', 'busy');
       let r; try { r = await sb.rpc(K.join, { p_keep: keep, p_go: go, p_seen: d.seen }); } catch (e) { r = { error: e }; }
-      if (!r.error && r.data && r.data.state === 'joined') GONE_CACHE = null;
+      if (!r.error && r.data && r.data.state === 'joined') { GONE_CACHE = null; if (kind === 'person') outAfresh(); }   // a "do not contact" may now hold for another name
       if (!here()) return;
       if (r.error || !r.data) { stop(false); return atBtn(j, 'Not joined: ' + dblBusy(r.error), 'err'); }
       if (r.data.state === 'joined') { toast('Joined.'); return portalNav('doubles'); }
@@ -13790,10 +13790,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // person saved as someone new, the person already on record, "Same person" (the goal, its step and its touches move to the one on
   // record) and "Someone else" (both stay). Used on the lead, on quick capture's saved view and from Home.
   const doubtRowHTML = x => `<div class="ld-doubt" data-doubt="${esc(x.link_id)}"><p class="small"><strong>Same person as <span translate="no">${esc(x.other_name || 'someone')}</span>, the record you already had?</strong> ${qm((x.doubt || 'They may be someone you already had.') + ' Nothing is joined until you say. "Same person" moves this goal, its step and its touches from the record you just saved to the record you already had; "Someone else" keeps them as two people.')}</p>
+    <p class="small ld-dnc">If either has "do not contact", joined it holds for both names, unless you have lifted one.</p>
     <div class="toolbar"><button class="btn ghost" type="button" data-dsame="${esc(x.link_id)}">Same person</button><button class="btn link" type="button" data-dother="${esc(x.link_id)}">Someone else</button></div></div>`;
   function doubtWire(box, after) {
     $$('[data-dsame],[data-dother]', box).forEach(b => b.addEventListener('click', async () => { const same = !!b.dataset.dsame;
-      const r = await leadCall(b, 'agent_person_link_resolve', { p_link: b.dataset.dsame || b.dataset.dother, p_same: same }); if (!r) return;
+      const r = await leadCall(b, 'agent_person_link_resolve', { p_link: b.dataset.dsame || b.dataset.dother, p_same: same }); if (!r) return; if (same) outAfresh();   // a "do not contact" may now hold for another name
       // 083: the newer record had a no (their answer, an address opted out, or do not contact) and the one he had said yes: the no came across, and he is told in a line that stays on the page, true for each of those
       after(same ? 'Joined: one person now, with their goals together.' : 'Kept as two people.', r.said && r.said.emails_no ? '<p class="small" role="status" data-nocame>The newer record had a no to emails or was marked do not contact, so Emails from you says No now.</p>' : ''); }));
   }
@@ -18315,9 +18316,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (r.came_back_on) return p('Came back', 'warnp'); if (r.undelivered) return p('Couldn\'t deliver', 'warnp'); if (r.delivered_on) return p('Delivered', 'okp'); if (r.not_sent) return p('Not sent', 'of-off');
     return r.send === 'check' ? p('To check', 'warnp') : r.send === 'left_out' ? p('Left out', 'of-off') : p('Not delivered yet', 'of-off');
   }
-  const outLeftWhy = r => r.not_sent ? 'Closed, not sent' : r.send === 'check' ? 'Check this one first' : 'Left out: ' + ({ agent: 'a real estate agent lives here', stop: 'asked not to be contacted', maybe: 'may have asked not to be contacted', lately: 'written to in the last six months', twice: 'in another batch already' }[r.why] || 'your choice');
+  // held back only because People says "do not contact", not because anyone said so on a letter
+  const outMarked = r => { const F = (r.flags || []).filter(f => !f.ok && f.code === r.why); return F.length > 0 && F.every(f => f.marked); };
+  const outLeftWhy = r => r.not_sent ? 'Closed, not sent' : r.send === 'check' ? 'Check this one first' : 'Left out: ' + ({ agent: 'a real estate agent lives here', stop: outMarked(r) ? 'marked do not contact in People' : 'asked not to be contacted', maybe: outMarked(r) ? 'may be marked do not contact in People' : 'may have asked not to be contacted', died: 'marked as having died in People', lately: 'written to in the last six months', twice: 'in another batch already' }[r.why] || 'your choice');
   const outSub = r => { const nm = r.names_on_letter || r.names || '';
-    if (!r.delivered_on && !r.said && r.send === 'left_out') return `${{ agent: 'An agent\'s home', stop: 'Asked not to be contacted', maybe: 'May have asked not to be contacted', lately: 'Written to in the last six months', twice: 'In another batch already' }[r.why] || 'Your choice'}. ${r.batch}`;
+    if (!r.delivered_on && !r.said && r.send === 'left_out') return `${{ agent: 'An agent\'s home', stop: outMarked(r) ? 'Marked do not contact in People' : 'Asked not to be contacted', maybe: outMarked(r) ? 'May be marked do not contact in People' : 'May have asked not to be contacted', died: 'Marked as having died in People', lately: 'Written to in the last six months', twice: 'In another batch already' }[r.why] || 'Your choice'}. ${r.batch}`;
     return `${nm ? nm + '. ' : ''}${r.batch}${r.said && r.replied_at ? `, ${r.how ? lbl(OUT_HOW, r.how).toLowerCase() + ' ' : ''}${shortDay(r.replied_at)}` : r.delivered_on ? ', ' + outDay(r.delivered_on) : ''}`; };
 
   // left and right arrows (and Home and End) go from tab to tab
@@ -18429,10 +18432,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // who may be written to has just changed (a stop saved, lifted, or answered with "Different person"). It can touch letters in any batch, so
   // every batch kept on this phone goes at once, the ones in memory too, and they are read afresh. Ticks not sent yet are in their own store
   // and stay. If the signal goes before they are read again, a batch says it isn't on this phone: better that than a letter offered to someone
-  // who asked for none. A batch on screen is read again where it is (the check page does its own)
+  // who asked for none. A batch on screen, or the check of one, is read again where it is
   async function outAfresh() {
     OUT.ver++; PR.found = null; if (!$('#prPage, #prCheck')) PR.open = null;
-    await outQueue(() => outStore('kept', 'readwrite', s => s.clear())); outListRead(bgRpc); if ($('#prPage') && PR.open) prOpenLoad(PR.open.id);
+    await outQueue(() => outStore('kept', 'readwrite', s => s.clear())); outListRead(bgRpc); if ($('#prPage') && PR.open) prOpenLoad(PR.open.id); else if ($('#prCheck') && PR.recheck) PR.recheck();
   }
   // letters the database has just answered with, onto the batch on screen and onto every copy this phone keeps of a batch they are in, open or
   // not. A copy that can't be brought up to date is dropped: better none than one that shows a letter still to walk after it has gone.
@@ -18459,7 +18462,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const sk = d.skipped || [], late = d.ok && (t.what === 'delivered' || t.what === 'rest') ? (t.rows || [t.row]).map(id => now_.get(id)).filter(x => x && x.why === 'stop' && x.delivered_on) : [];
       if (sk.length && PR.rest && PR.rest.batch === t.batch) { PR.rest.rows = PR.rest.rows.filter(id => !sk.some(x => x.row === id)); if (!PR.rest.rows.length) PR.rest = null; }
       c.reason = !d.ok ? `${d.why || 'It didn\'t save'}.${t.what === 'delivered' || t.what === 'not_delivered' ? ' Your tick wasn\'t saved.' : ''}`
-        : [sk.length ? `${sk.length === 1 ? 'This one wasn\'t' : 'These weren\'t'} marked delivered. ${sk.map(x => `${x.address}: ${low(x.why)}.`).join(' ')}` : '', late.length ? `Delivered${t.what === 'rest' ? ` to ${names(late)}` : ''}, and they have since asked not to be contacted. It is counted, and nothing more goes to them.` : ''].filter(Boolean).join(' ');
+        : [sk.length ? `${sk.length === 1 ? 'This one wasn\'t' : 'These weren\'t'} marked delivered. ${sk.map(x => `${x.address}: ${low(x.why)}.`).join(' ')}` : '', late.length ? `Delivered${t.what === 'rest' ? ` to ${names(late)}` : ''}, and they ${late.every(x => (x.flags || []).every(f => f.code !== 'stop' || f.ok || f.marked)) ? 'are now marked do not contact in People' : 'have since asked not to be contacted'}. It is counted, and nothing more goes to them.` : ''].filter(Boolean).join(' ');
       if (c.reason) { c.state = 'refused'; bad.push(c); } else gone.push(c.key); });
     outMerge(r.data.rows); await outDel(gone); if (bad.length) await outPut(bad); prPaintTicks();
     return gone.length || bad.length ? 'ok' : 'net';
@@ -18520,9 +18523,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (r.error && !PR.list) { $('#prList').innerHTML = `<div class="card warnc tight" id="prListErr"><p class="small" style="margin:0">${netErr(r.error) ? 'Your batches didn\'t load. Check you have signal, then open this page again.' : 'Your batches didn\'t load: ' + esc(r.error.message || 'try again.')}</p></div>`; return; }
     prListPaint();
   }
+  // anyone marked "do not contact", or as having died, in People since: held against the letters before they are read. When that changed any,
+  // the copies on this phone go, as after any stop (outAfresh). It didn't go through: the letters are read as they are, and it is asked again next time.
+  // An answer that is slow holds no page up: after four seconds they are read as they are, and if it then says it changed any, read again
+  async function outSweep(rpc) {
+    const ep = OUT.epoch, added = r => !!(r && !r.error && r.data && +r.data.added); let late = false;
+    const p = Promise.resolve().then(() => rpc('agent_outreach_sweep', {})).catch(() => null); p.then(r => { if (late && added(r) && ep === OUT.epoch) outAfresh(); });
+    const r = await within(p, 4000, 'late'); if (r === 'late') { late = true; return false; } if (!added(r)) return false;
+    OUT.ver++; PR.found = null; await outQueue(() => outStore('kept', 'readwrite', s => s.clear())); return true;
+  }
   // the batches read and kept; nothing back when he signed out while they were read
   async function outListRead(rpc) {
-    const ep = OUT.epoch; let r, v; for (let i = 0; i < 4; i++) { v = OUT.ver; try { r = await rpc('agent_outreach', { p_q: '', p_opts: {} }); } catch (e) { r = { error: e }; } if (v === OUT.ver || r.error) break; }
+    const ep = OUT.epoch; let r, v; if (await outSweep(rpc) && ep === OUT.epoch && $('#prPage') && PR.open) prOpenLoad(PR.open.id); for (let i = 0; i < 4; i++) { v = OUT.ver; try { r = await rpc('agent_outreach', { p_q: '', p_opts: {} }); } catch (e) { r = { error: e }; } if (v === OUT.ver || r.error) break; }
     if (ep !== OUT.epoch) return null;
     if (!r.error && r.data) { PR.list = r.data; PR.listAt = null; outKeep('list', r.data, ep); outDrop(ep); outAhead(); }
     return r;
@@ -18624,6 +18636,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       : f.code === 'trustee' ? `${who} ${many ? 'are lawyers' : 'is a lawyer'}, named with ${OUT_NUM[+f.others] || +f.others || ''} ${+f.others === 1 ? 'other' : 'others'}, so likely ${many ? 'trustees' : 'a trustee'}.`
       : f.code === 'lately' ? `A letter was delivered here ${outDay(f.on)} (${f.batch}), under six months ago.`
       : f.code === 'twice' ? `A letter to this address is still to go in ${f.batch}.`
+      : f.code === 'died' ? `${who} is marked as having died in People.${f.maybe ? ' This may be the same person.' : ''}`
+      : f.marked ? `${who} is marked do not contact in People.${f.code === 'maybe' ? ' This may be the same person.' : ''}`
       : f.code === 'stop' ? `${who} asked not to be contacted, ${outDay(f.on)}${f.here ? '' : ', at another address'}.`
       : f.code === 'maybe' ? (f.here ? `Someone at this address asked not to be contacted, ${outDay(f.on)}.${/^\d/.test(who) ? '' : ` It was ${who}.`}` : f.near ? `Someone at ${f.near} asked not to be contacted, ${outDay(f.on)}. It may be this address.` : `${who} asked not to be contacted, ${outDay(f.on)}, at another address. This may be the same person.`) : '';
   }
@@ -18631,17 +18645,20 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const outFlagLines = r => (r.flags || []).filter(f => !f.ok).map(f => esc(outFlagText(f))).join('<br>') || 'You said this is a different person.';
   function outCheckActs(r) {
     if (r.delivered_on || r.outcome) return '';
-    const F = r.flags || [], has = c => F.some(f => f.code === c), open = F.filter(f => (f.code === 'stop' || f.code === 'maybe') && !f.ok && okId(f.stop)), stop = open.filter(f => f.code === 'stop'), b = (d, t, on, first) => `<button class="btn ${on || first ? 'primary' : 'ghost'}" type="button" data-decide="${d}" data-row="${esc(r.id)}" id="dec-${d}-${esc(r.id)}" aria-pressed="${!!on}">${t}</button>`;
+    const F = r.flags || [], has = c => F.some(f => f.code === c), open = F.filter(f => ['stop', 'maybe', 'died'].includes(f.code) && !f.ok && okId(f.stop)), stop = open.filter(f => f.code === 'stop'), b = (d, t, on, first) => `<button class="btn ${on || first ? 'primary' : 'ghost'}" type="button" data-decide="${d}" data-row="${esc(r.id)}" id="dec-${d}-${esc(r.id)}" aria-pressed="${!!on}">${t}</button>`;
     // each "Different person" answers for one who asked, and says which when there is more than one
-    const other = open.map(f => `<button class="btn ghost" type="button" data-decide="different" data-row="${esc(r.id)}" data-stop="${esc(f.stop)}" id="dec-different-${esc(r.id)}-${esc(f.stop)}">Different person${open.length > 1 ? `<span class="small"> from <span translate="no">${esc(andList((f.who || []).map(String)))}</span>, ${esc(outDay(f.on))}</span>` : ''}</button>`).join('');
+    const other = open.map(f => `<button class="btn ghost" type="button" data-decide="different" data-row="${esc(r.id)}" data-stop="${esc(f.stop)}" id="dec-different-${esc(r.id)}-${esc(f.stop)}">Different person${open.length > 1 ? `<span class="small"> from <span translate="no">${esc(andList((f.who || []).map(String)))}</span>${f.code === 'died' || f.marked ? '' : `, ${esc(outDay(f.on))}`}</span>` : ''}</button>`).join('');
     if (stop.length) return `<div class="pr-pair"><span class="pill warnp">Left out</span>${stop.some(f => f.here) ? '' : other}</div>`;
-    if (open.length) return `<div class="pr-pair">${b('leave_out', 'Leave out', r.send_choice === 'leave_out', !r.send_choice)}${other}</div>`;
+    const law = has('trustee') ? `<div class="pr-pair">${b('lawyer_off', 'Leave the lawyer off', r.name_choice === 'off', !r.name_choice)}${b('all_names', 'Keep all names', r.name_choice === 'all')}</div>` : '';
+    // (someone who has died never asked for anything: the letter may still go, to the other owner or the family; then the lawyer on it is the last question)
+    if (open.length) { const died = open.every(f => f.code === 'died'); return `<div class="pr-pair">${b('leave_out', 'Leave out', r.send_choice === 'leave_out', !r.send_choice)}${died ? b('send', 'Send anyway', r.send_choice === 'send') : ''}${other}</div>${died && r.send_choice === 'send' ? law : ''}`; }
     const old = has('agent') || has('lately') || has('twice');
-    return `${old || F.some(f => f.ok) ? `<div class="pr-pair">${b('leave_out', 'Leave out', r.send_choice === 'leave_out', old && !r.send_choice)}${b('send', old ? 'Send anyway' : 'Send it', r.send_choice === 'send' || (!old && r.send_choice !== 'leave_out'))}</div>` : ''}${has('trustee') && r.send_choice !== 'leave_out' ? `<div class="pr-pair">${b('lawyer_off', 'Leave the lawyer off', r.name_choice === 'off', !r.name_choice)}${b('all_names', 'Keep all names', r.name_choice === 'all')}</div>` : ''}`;
+    return `${old || F.some(f => f.ok) ? `<div class="pr-pair">${b('leave_out', 'Leave out', r.send_choice === 'leave_out', old && !r.send_choice)}${b('send', old ? 'Send anyway' : 'Send it', r.send_choice === 'send' || (!old && r.send_choice !== 'leave_out'))}</div>` : ''}${r.send_choice !== 'leave_out' ? law : ''}`;
   }
   async function viewOutreachCheck(id) {
     header('Check before you print', '', 0); actions(false); const me = ++PR.page; main().innerHTML = '<div class="loading">Loading...</div>';
-    let r; try { r = await sb.rpc('agent_outreach_batch', { p_id: id }); } catch (e) { r = { error: e }; } if (me !== PR.page || !$('#main .loading')) return;
+    if (await outSweep(sb.rpc.bind(sb))) outAfresh(); if (me !== PR.page) return;   // (it changed some: the copies on this phone are filled again too)
+    let r; for (let i = 0; i < 4; i++) { const v = OUT.ver; try { r = await sb.rpc('agent_outreach_batch', { p_id: id }); } catch (e) { r = { error: e }; } if (v === OUT.ver || r.error) break; } if (me !== PR.page || !$('#main .loading')) return;
     if (r.error || !r.data) return viewPortalMissing(netErr(r.error) ? 'This page didn\'t open. Check you have signal, then try again.' : undefined);
     PR.open = r.data; PR.openAt = null; const first = new Set(r.data.rows.filter(x => x.send === 'check').map(x => x.id));
     main().innerHTML = `<div class="view-pad pr" id="prCheck"><div class="p-head"><h1 translate="no">${esc(r.data.name)}</h1><span class="small pr-count" id="prCheckN"></span></div><div id="prCheckNote" role="status"></div><div id="prCheckList" class="pr-grid"></div></div>`;
@@ -18650,9 +18667,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $('#prCheckNote').innerHTML = n ? `<div class="card note tight"><p><strong>${n} to check</strong> before this batch is ready</p></div>` : `<div class="card okc tight" id="prCheckDone"><p>Nothing left to check. This batch is ready to print and walk.</p><div class="toolbar">${plink('prospecting/batch/' + O.id, 'Open the batch', 'btn primary')}</div></div>`;
       $('#prCheckList').innerHTML = F.map(x => `<div class="card tight pr-chk" data-chk="${esc(x.id)}"><h3 translate="no">${esc(x.address)}</h3><p class="small">${outFlagLines(x)}</p>${x.names_on_letter !== x.names && x.names_on_letter ? `<p class="small">On the letter: <span translate="no">${esc(x.names_on_letter)}</span></p>` : ''}${outCheckActs(x)}<p class="small pr-chkgo">${plink(`prospecting/batch/${O.id}/${x.id}`, 'Open this address')}</p></div>`).join('') || '<p class="small">No agents, lawyers acting as trustees, or people who asked not to be contacted were found in this batch.</p>'; };
     draw(); top();
+    const paint = fid => { draw(); const nb = fid && document.getElementById(fid); if (nb) nb.focus({ preventScroll: true }); };
+    // read again where it is, when who may be written to has just changed (outAfresh)
+    PR.recheck = async () => { const v = OUT.ver; let q; try { q = await bgRpc('agent_outreach_batch', { p_id: id }); } catch (_) { q = {}; } if (!q.data || v !== OUT.ver || me !== PR.page || !$('#prCheck')) return; const moved = JSON.stringify(PR.open.rows) !== JSON.stringify(q.data.rows); PR.open = q.data; if (moved) paint((document.activeElement || {}).id); };
     $('#prCheck').addEventListener('click', async e => { const b = e.target.closest('[data-decide]'); if (!b) return; const id2 = b.id, x = await leadCall(b, 'agent_outreach_decide', { p_row: b.dataset.row, p: Object.assign({ do: b.dataset.decide }, b.dataset.stop ? { stop: b.dataset.stop } : {}) }); if (!x || !$('#prCheck') || me !== PR.page) return;
-      const paint = () => { draw(); const nb = document.getElementById(id2); if (nb) nb.focus({ preventScroll: true }); }; outMerge([x]); paint(); if (b.dataset.decide !== 'different') return;
-      await outAfresh(); const v = OUT.ver; let q; try { q = await bgRpc('agent_outreach_batch', { p_id: id }); } catch (_) { q = {}; } if (q.data && v === OUT.ver && me === PR.page && $('#prCheck')) { const moved = JSON.stringify(PR.open.rows) !== JSON.stringify(q.data.rows); PR.open = q.data; if (moved) paint(); } });
+      outMerge([x]); paint(id2); if (b.dataset.decide === 'different') outAfresh(); });
   }
 
   /* someone replied (screen 3): find the letter by the address, a name or the number, then what they said. Nothing typed is lost if it doesn't save */
@@ -18710,8 +18729,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       case 'reply': return [d.how ? lbl(OUT_HOW, d.how) + '.' : '', d.said ? lbl(OUT_SAID, d.said) + '.' : '', d.note || '', [d.phone, d.email].filter(Boolean).join(', ')].filter(Boolean).join(' ') || 'Replied';
       case 'appointment_set': return off ? 'Appraisal booking taken off' : `Appraisal booked for ${outDay(e.on_date)}`; case 'appointment_run': return off ? 'Appraisal done taken off' : 'Appraisal done'; case 'listed': return off ? 'Listed taken off' : 'Listed'; case 'sold': return off ? 'Sold taken off' : 'Sold';
       case 'lead': return 'Made a lead'; case 'contact': return 'Kept as a contact'; case 'closed': return d.why === 'stop' ? 'Closed: do not contact' : d.why === 'not_sent' ? 'Closed, not sent' : 'Closed'; case 'reopened': return 'Opened again';
-      case 'left_out': return 'Left out: asked not to be contacted';
-      case 'decided': return { leave_out: 'You left it out', send: 'You chose to send it', lawyer_off: 'The lawyer left off the letter', all_names: 'All names kept on the letter', different: 'You said it is a different person', maybe: 'Held to check: they may have asked not to be contacted', lifted: '"Do not contact" lifted' }[d.do] || 'Checked';
+      case 'left_out': return d.marked ? 'Left out: marked do not contact in People' : 'Left out: asked not to be contacted';
+      case 'decided': return { leave_out: 'You left it out', send: 'You chose to send it', lawyer_off: 'The lawyer left off the letter', all_names: 'All names kept on the letter', different: 'You said it is a different person', maybe: d.marked ? 'Held to check: they may be marked do not contact in People' : 'Held to check: they may have asked not to be contacted', died: `Held to check: ${d.who || 'someone'} is marked as having died in People`, lifted: d.died ? 'No longer marked as having died in People' : '"Do not contact" lifted' }[d.do] || 'Checked';
       default: return String(e.kind || '');
     }
   }
@@ -18738,9 +18757,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <ol class="pr-tl" id="prTl">${evs.map(([e, l], i) => `<li${i > 5 && evs.length > 8 ? ' hidden' : ''}><strong>${esc(outWhen(e))}</strong><span>${esc(outEvent(e, l))}${l !== r && e.kind !== 'added' ? ` <span class="small" translate="no">(${esc(l.batch)})</span>` : ''}</span></li>`).join('')}</ol>
       ${evs.length > 8 ? `<p class="pr-tlmore"><button class="btn link" type="button" id="prTlAll">Show all ${evs.length}</button></p>` : ''}
       </div><div>
-      ${stops.map(s => `<div class="card warnc tight" data-stop="${esc(s.id)}"><p><strong>Do not contact</strong>, asked ${esc(outDay(s.asked_on))}: <span translate="no">${esc(s.names)}</span>${s.here ? '' : ' (at another address)'}</p>
+      ${stops.map(s => `<div class="card warnc tight" data-stop="${esc(s.id)}"><p><strong>Do not contact</strong>, ${s.kind === 'status' ? 'marked in People' : 'asked ' + esc(outDay(s.asked_on))}: <span translate="no">${esc(s.names)}</span>${s.here || s.kind === 'status' ? '' : ' (at another address)'}</p>
         <div class="toolbar"><button class="btn ghost" type="button" data-lift="${esc(s.id)}" id="lift-${esc(s.id)}">They have changed their mind</button>${s.contact_id ? plink('people/' + s.contact_id, 'Open their page', 'btn ghost') : ''}</div>
-        ${s.contact_id ? '' : people.slice(0, 3).map(p => `<p class="small">Is this <span translate="no">${esc(p.name)}</span> in People? <button class="btn link" type="button" data-stoplink="${esc(s.id)}" data-cid="${esc(p.id)}" id="slink-${esc(s.id)}-${esc(p.id)}">Yes, show it on their page</button></p>`).join('')}</div>`).join('')}
+        ${s.contact_id ? '' : (s.ask && known && r.contact && okId(r.contact.id) ? [r.contact].concat(people.filter(p => p.id !== r.contact.id)) : people).slice(0, 3).map(p => `<p class="small">Is this <span translate="no">${esc(p.name)}</span> in People? <button class="btn link" type="button" data-stoplink="${esc(s.id)}" data-cid="${esc(p.id)}" id="slink-${esc(s.id)}-${esc(p.id)}">Yes, show it on their page</button></p>`).join('')}</div>`).join('')}
       ${r.lead ? `<div class="card okc tight" id="prIsLead"><p>${r.lead.status === 'open' ? 'This is a lead now.' : 'This became a lead.'}</p><div class="toolbar">${plink('leads/' + r.lead.id, 'Open the lead', 'btn primary')}</div></div>` : ''}
       ${r.contact && !r.lead ? `<div class="card okc tight" id="prIsContact"><p><span translate="no">${esc(r.contact.name || 'They')}</span> ${gone ? 'was kept in People, and has been put away there since' : 'is in People'}.</p><div class="toolbar">${plink('people/' + r.contact.id, 'Open their page', 'btn ghost')}</div></div>` : ''}
       ${!r.delivered_on && !r.outcome && (r.flags || []).some(f => f.code !== 'stop' || !f.here) ? `<div class="card tight" id="prRowCheck"><p class="small">${outFlagLines(r)}</p>${outCheckActs(r)}</div>` : ''}
@@ -18765,7 +18784,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const b = e.target.closest('button'); if (!b) return; const D = b.dataset;
       if (b.id === 'prTlAll') { $$('#prTl li[hidden]').forEach(x => { x.hidden = false; }); b.parentNode.remove(); return; }
       if (D.lift) { if (D.sure !== '1') { D.sure = '1'; b.textContent = 'Tap again: letters may go to them'; return; } if (await leadCall(b, 'agent_outreach_stop', { p: { stop: D.lift, lift: true } })) { await outAfresh(); again(); } return; }
-      if (D.stoplink) { if (await leadCall(b, 'agent_outreach_stop', { p: { stop: D.stoplink, contact_id: D.cid } })) again(); return; }
+      if (D.stoplink) { if (await leadCall(b, 'agent_outreach_stop', { p: { stop: D.stoplink, contact_id: D.cid } })) { await outAfresh(); again(); } return; }   // it holds for their other names now too
       if (D.decide) { const x = await leadCall(b, 'agent_outreach_decide', { p_row: r.id, p: Object.assign({ do: D.decide }, D.stop ? { stop: D.stop } : {}) }); if (x) { if (D.decide === 'different') await outAfresh(); else outMerge([x]); again(); } return; }
       if (D.box) { const on = b.getAttribute('aria-pressed') === 'true', x = await leadCall(b, 'agent_outreach_mark', { p: { ticks: [Object.assign({ row: r.id, on: outToday() }, outStamp([r]), on ? (D.box === 'came_back' ? { what: 'came_back', off: true } : { what: 'undo' }) : { what: D.box })] } });
         if (!x) return; const d = (x.done || [])[0] || {}; if (!d.ok) return atBtn(b, d.why || 'Not saved. Try again.', 'err'); outMerge(x.rows); again(); return; }
@@ -18800,11 +18819,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     await load();
   }
 
-  // a person's page: "Do not contact, asked 3 Nov", only when a stop is on their own record
+  // a person's page: "Do not contact, asked 3 Nov", only when a stop is on their own record. One under another name says whose it is, one from
+  // People's own mark says that, and one for the same person's other name says who asked, with their other page when there still is one
   async function outPersonStop(cid) {
-    let L = []; try { const { data, error } = await sb.from('outreach_stops').select('id,asked_on,contact_id,lifted_at').eq('contact_id', cid).is('lifted_at', null).order('asked_on', { ascending: false }).limit(1); if (!error) L = data || []; } catch (_) { }
-    const h = $('#ppPage h1'); if (!L.length || !h || CUR !== 'people/' + cid || $('#ppStop')) return;
-    h.insertAdjacentHTML('afterend', `<p id="ppStop" class="pr-stop"><span class="pill warnp">Do not contact, asked ${esc(outDay(L[0].asked_on))}</span></p>`);
+    let L = []; try { const { data, error } = await sb.from('outreach_stops').select('id,names,why,kind,asked_on,contact_id,lifted_at').eq('contact_id', cid).is('lifted_at', null).order('asked_on', { ascending: false }).limit(20); if (!error) L = (data || []).filter(x => x.kind !== 'died'); } catch (_) { }
+    const at = () => { const h = $('#ppPage h1'); return h && CUR === 'people/' + cid && !$('#ppStop') ? h : null; }; if (!L.length || !at()) return;
+    const me = leadFoldP(at().textContent), W = me.split(' '), two = / and |&/.test(at().textContent), own = x => { const n = leadFoldP(x.names), w = n.split(' '); return n === me || (!two && W.length === 1 && w[0] === me) || (!two && w.length > 1 && W.length > 1 && (w.every(t => W.includes(t)) || W.every(t => w.includes(t)))); };
+    const rank = x => x.kind === 'status' ? 2 : own(x) ? 0 : 1, s = L.slice().sort((a, b) => rank(a) - rank(b))[0], m = /^The same person as (.+), who (asked not to be contacted|is marked do not contact in People)$/.exec(s.why || '');
+    let other = null; if (m) { try { const { data } = await sb.from('outreach_stops').select('contact_id,names,lifted_at').eq('names', m[1]).is('lifted_at', null).limit(20); other = (data || []).map(x => x.contact_id).find(x => okId(x) && x !== cid); } catch (_) { } }
+    const h = at(); if (!h) return;
+    h.insertAdjacentHTML('afterend', `<p id="ppStop" class="pr-stop"><span class="pill warnp">${s.kind === 'status' ? 'Do not contact, marked in People' : own(s) || m ? `Do not contact, asked ${esc(outDay(s.asked_on))}` : `Do not contact <span translate="no">${esc(s.names)}</span>, asked ${esc(outDay(s.asked_on))}`}</span>${m ? ` <span class="small" id="ppStopWho">${m[2][0] === 'a' ? 'Asked' : 'Marked'} as <span translate="no">${esc(m[1])}</span>.${other ? ' ' + plink('people/' + other, 'Open that page') : ''}</span>` : ''}</p>`);
   }
 
   /* a phone as he typed it: a link to tap only for what is plainly a New Zealand number, so a tap never rings a stranger. Two numbers, each

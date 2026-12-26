@@ -43,7 +43,8 @@ const seed = extra => Object.assign({
   };
   const wait = (p, ms) => p.waitForTimeout(ms || 700), flat = s => String(s || '').replace(/\s+/g, ' ').trim();
   const side = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
-  const signIn = async (p, email, s) => { await p.goto(PB); await wait(p, 1200); await p.evaluate(([s, e, ag]) => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: e === ag ? 'agent-1' : 'v-1', email: e } })); localStorage.setItem('mockdb', JSON.stringify(s)); }, [s, email, AGENT]); };
+  const signIn = async (p, email, s) => { await p.goto(PK + '/catalogue.js');   // a page of this site with no portal on it, so nothing still being read there writes over the new sample data
+    await p.evaluate(([s, e, ag]) => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: e === ag ? 'agent-1' : 'v-1', email: e } })); localStorage.setItem('mockdb', JSON.stringify(s)); }, [s, email, AGENT]); };
   const go = async (p, a, ms) => { await p.goto(PB + a); await wait(p, ms || 1300); };
   const db = p => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
   const setDb = (p, fn, arg) => p.evaluate(([f, a]) => { const d = window.__mockDB; (new Function('d', 'a', f))(d, a); localStorage.setItem('mockdb', JSON.stringify(d)); }, [fn, arg]);

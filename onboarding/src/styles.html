@@ -2943,6 +2943,11 @@ button.pr-tick { cursor: pointer; -webkit-tap-highlight-color: transparent; touc
   .pr-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; align-items: center; }
   .pr-top[hidden] { display: none; }
   body.pr-b .pr-top { display: grid; }
+  /* a tighter top, so seven one-goal leads fit under it on a laptop with no scrolling */
+  .pr-title { font-size: 34px; }
+  .pr-top .pr-headrow { margin-bottom: 0; }
+  .pr-top .pr-find { margin: 4px 0; }
+  .pr-top:not([hidden]) ~ main { padding-top: 6px; }
   .pr-top .pr-headrow, .pr-top #prFound { grid-column: 1 / -1; }
   #prFound .pr-cards { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   #prPage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); column-gap: 28px; align-items: start; }
