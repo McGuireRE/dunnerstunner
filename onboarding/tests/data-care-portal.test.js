@@ -183,7 +183,7 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
     const { ctx, p, dialogs } = await mk(); await signIn(p); await go(p, 'leads');
     const a = await rpc(p, 'agent_lead_create', { p: { kind: 'seller', address: '14 Accept Road, Kenmure, Dunedin' } });
     const open = async () => { await nav(p, 'leads/' + a.id, 0); await p.waitForSelector('#ldProfile [data-pfct]', { timeout: 8000 }); await wait(p, 600); };
-    const leave = async () => { dialogs.length = 0; await p.click('#pNav a[data-plink="leads"]'); await wait(p, 900); return dialogs.filter(m => /not saved yet/.test(m)).length; };
+    const leave = async () => { dialogs.length = 0; await p.click('#pNav a[data-plink="prospecting"]'); await wait(p, 900); return dialogs.filter(m => /not saved yet/.test(m)).length; };
     await open(); await p.uncheck('#ldProfile [data-pfct="capital_value"]');
     out.askedProfile = await leave();
     expect(out.askedProfile === 0 && !(await p.$('#ldPage')), '11: unticking a council value, then leaving, asks nothing: ' + out.askedProfile);

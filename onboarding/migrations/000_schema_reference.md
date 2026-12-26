@@ -1881,6 +1881,85 @@ Tests: tests/address-questions-rollback.js/.sql (the live practice run reads tes
 `--all-of-077` and `--all-of-078` run the older jobs' own tests with 079 on top, local only), tests/text-signup-race.js (cases r and s),
 tests/text-signup.test.js, text-signup-fn.test.js, sales-report-leads.test.js.
 
+## Outreach: letters and flyer drops (Prospecting, PROSPECTING-PLAN.md; written and tested on the local stand-in only, NOT yet on the live project)
+Migration `103_outreach.sql`, after `099_leads_cards.sql` and then `101_contact_chips.sql` (and so after 083, 097, 098 and the directory); it stops by itself when one is missing. New tables and
+functions, and eight functions that join two records replaced with only lines marked 103 added (JOINS, below). Nothing here emails, texts or leaves the portal.
+- `outreach_batches` (`batch_key` unique; kind letter or flyer; `finished_at` worked out by `outreach_settle`) and `outreach_rows` (one per address per
+  batch, `addr_key` from `sales_addr_key`). A row makes no property, person, lead or timeline: `lead_id` and `contact_id` are filled only by
+  `agent_outreach_next`. `send` (send, check, left_out) and `why` are worked out from `flags`, `send_choice` and `name_choice` by `outreach_send_set`; `names` is the
+  title, `names_on_letter` is what is printed. The delivered, came back and later-on dates are worked out from the events (`outreach_fold_row`).
+  `aside`: the names on the title a "do not contact" isn't for unless Tim ticks them, each with why (`outreach_aside`: company, a lawyer named with two others, agent).
+  `outreach_askers` works out the rest (everyone, when nobody else is named; the lawyer too once `name_choice` is all), given in every answer as `askers`.
+  Still to walk is `outreach_to_walk` (a reply ends it, ticked or not). `outreach_not_sent`: closed without going (the tracker's `not_sent`), left out of every count.
+- `outreach_events`: append only (`no_change`). `at` is when it was tapped, so ticks may come late, twice or out of order; `client_key` unique.
+  `device` and `tap_no` are the phone's own count of its taps: with the newest tap the page had seen, they set the order whatever its clock says (`outreach_tap_at`).
+- `outreach_stops`: do not contact. Lifted (`lifted_at`), never deleted. `kind`: asked (somebody asked, or Tim said so), status (People
+  says do not contact) or died (People says they have died). `from_stop`: put on only because that stop was linked to a person; it comes off when the link does. `unmarked_at`: on one from People, when that person was found marked no longer. `asked_again_at`: the last time they asked again (a reply, the button, or Tim's own entry; never a filing or a mark) while this
+  one still held, so no second was put on; empty until then. Holds for the name at any address and for the row that asked, whatever a row's state:
+  each match is a flag on the row (`stop`: left out; `maybe` and `died`: to check; all with the stop's id), and "Different person" answers one of them (`ok`).
+  A flag from People has `marked: true`. A `died` flag is never a request: it only holds the letter to check, "Send anyway" answers it, and no join carries it to another name.
+  One on a looser match (an initial, the same address) has `maybe: true`. What is said of a letter held only by People's mark says "marked", never "asked" (`outreach_held_words`).
+  `outreach_stop_level` is the one place that says what matches; `folds` and `name_words` on the row, and
+  on the stop, are kept only to make it quick: `outreach_words` holds each word and each whole name, also with surnames joined and with no spaces, so two
+  spellings of one name always share one.
+- PEOPLE MARKED (`crm_contacts.status` do_not_contact or deceased): the sweep puts on one stop, with no address, for each time a person is marked (`outreach_status_left`), so
+  what Tim lifts stays lifted while they stay marked. While one still holds, any name they have come to go by since gets one too, dated as the first. Marked no longer, the sweep sets
+  `unmarked_at` (`outreach_status_gone`): a "do not contact" still holds until Tim lifts it, a death comes off and its letters are settled, as nobody asked; marked again, they get a
+  new one. A death stays when they are only put away in People (that writes over the status), or when "Same person" brought a record into theirs.
+  `outreach_status_put` writes the stops, `outreach_status_run(ids)` puts them on or takes them off every letter, `outreach_status_sweep()` is that with the lock. `agent_outreach_file` does it
+  before it screens, and the page calls `agent_outreach_sweep()` before it reads the list and the letters to check, waiting four seconds at most; nothing new, no lock. A join runs it first for its
+  two people. No trigger on `crm_contacts`: a save there holds the person, and this lock comes first. A name of one word can't be matched, so isn't swept (nor asked about again).
+- WHOSE a stop is (`outreach_whose`): the letter's `contact_id`, only when that person's name fits somebody who asked (`outreach_theirs`) and nobody on the title who isn't one of those asking
+  (`outreach_not_theirs`). Otherwise it is nobody's, however few are on the title and whoever has asked before: one owner with their tenant's record, an initial, a married name, a short form
+  ("Jo" for "John"), a company, a title with no names, a record that could be either of two; `agent_outreach_row` marks it `ask`, unless they are plainly another one on the title, and the page asks "Is this ... in People?" of the letter's own person first. A stop with a person also goes on
+  for their other names (`outreach_person_cover`), those of records joined into theirs included; unlinking one covers them again from the others that are theirs.
+  A name Tim lifted stays lifted (`outreach_names_left`), until that person asks again under any of their names: one put on for another name is dated as the last request on the one it came from
+  (`asked_again_at`, or `created_at`), so it is no new request. A yes that comes late goes by that time too: it holds a name lifted before she last asked, not one lifted since.
+  HIS YES IS REMEMBERED: when a stop for exactly the names now asking, at this address, still holds and is on the letter's person (or it is this letter's own, or the letter has no person), it is
+  that person asking again. Once that stop is lifted or unlinked he is asked again, and a yes for one name never answers for another, nor for more or fewer names.
+- TWO LETTERS TO ONE ADDRESS, KEPT AS TWO PEOPLE: `outreach_stop_put` uses a stop that holds already only when it is this letter's own, or on this letter's person, or not on anybody and
+  its letter was kept as the same person (a letter with no person uses any, as does Tim's own entry one that is on nobody). Otherwise this letter gets its own, so its person is asked about too. Both hold every letter they fit, so
+  lifting such a request takes two taps. In `agent_outreach_row`, `twin` marks the ones a page doesn't ask about, because another for the same names and address is on this letter's person, or asks: one question a page.
+- RLS on all four: `is_agent()` reads; nobody, the service role included, writes a table directly.
+- `agent_outreach_file(p_batch)`: files a batch (`mre.outreach/1`, see PROSPECTING-RUN.md), all or none, and again changes nothing. Screens new letters against
+  `directory_licensees_read()` (own people aside), `directory_lawyers_read()` (three or more names on the title), stops, and letters to that address in the last six months
+  or still to go in another batch. `one_word` in its answer names the rows whose name is one word only, which can't be screened.
+- `agent_outreach(p_q, p_opts)`, `agent_outreach_batch(p_id)`, `agent_outreach_row(p_id)`, `agent_outreach_results(p_kind)`: the readers.
+- `agent_outreach_mark(p)`: ticks and "mark the rest" (its answer's `skipped` names each letter it didn't mark, and why). `agent_outreach_reply(p)`, `agent_outreach_decide(p_row, p)`, `agent_outreach_stop(p)` (add or lift).
+- `agent_outreach_next(p_row, p)`: lead (through `agent_lead_create`), contact, or close. Twice does nothing. `outreach_reach` puts the reply's number and
+  email (through `agent_contact_method`) on the record of whoever got in touch (`name`): the person used or anyone on the lead whose name fits, or the person used
+  when the title names one ordinary person. Not when somebody else on the title has it already; then, and when nobody fits, it stays on the row.
+- LOCK ORDER: the advisory lock `public.outreach` (filing, a stop, lifting one, a reply that is a stop), rows by id, the leads side's own locks, batches by id.
+  A stop takes the asking row and every row it matches first, in id order (`outreach_stop_hold`). A tick takes no advisory lock.
+  A join has the people or goals first and these after, the other way round, so it NEVER WAITS for them: `outreach_join_take` (called by `double_take` and
+  `person_join_take`) holds everything the join writes here or lets go of it all and tries again, then "Busy, try again".
+- JOINS (103). `double_known` has `outreach_rows.contact_id`, `outreach_stops.contact_id` (person) and `outreach_rows.lead_id` (goal), all "moves". Replaced, each from
+  its latest text: `double_known`, `double_take` (097), `double_side`, `double_plan` (098), `agent_person_double_join`, `agent_goal_double_join` (099), `person_join_take`,
+  `agent_person_link_resolve` (101, its own lines kept). The migration stops when the body of one is not the text it was written from.
+  `outreach_person_join(go, keep, gone)` is the one place a join of people writes here, for the check for doubles and for EVERY kind of "Same person" question,
+  one about somebody met (101) included: `met_person_join` and `met_carry` move everything else, then `agent_person_link_resolve` does the letters, once, at its end.
+  The newer record archived: its letters and every stop (lifted ones too) go to the one kept. Still needed by something else: its letters stay on it, but for one whose
+  lead moved, and each of the two pages has its own stop when either had one (the added one's page says "Asked as ..." and opens the other). No stop is changed, merged or lifted. A stop goes by names, so when neither
+  record's stops cover a name either goes by (a married name, a legal name) one more is put on for it, same day, "The same person as ..., who asked not
+  to be contacted". So lifting one person's request may take two taps. Only a stop whose names fit one of the two is carried on; every stop still moves.
+  A name whose own stop was lifted on either record gets none, unless that person has asked since, under any of their names. Someone marked in People and not swept yet is swept as the join starts. A record saved under a joint name gives only the names in it that fit
+  the other record. A stop with no `contact_id` holds by its names as before, and no join links it; linking it to a person later covers their other names
+  too (`from_stop`), and unlinking takes those off.
+  `custom.outreach_to` on a record "Same person" archived says where it went, when 063's `joined_to` doesn't. A letter or a stop saved while a join runs
+  follows it (`outreach_person_now`, `outreach_lead_now`). Events are never touched: `data.lead_id` and `data.contact_id` are the ids of the day.
+- UNDOING 103: put back `double_side` and `double_plan` from 098, `double_known` and `double_take` from 097, `agent_person_double_join` and
+  `agent_goal_double_join` from 099, and `person_join_take` and `agent_person_link_resolve` from 101, BEFORE dropping anything here.
+  Then drop every function named `outreach_*` or `agent_outreach*` and the four tables (stops, events, rows, batches, in that order), in one transaction. `asked_again_at` goes with its table. Tried on the
+  stand-in on 26 December 2026: the schema is then the same as with 099 and 101 alone. It takes the letters, ticks, replies and every "do not contact" with it, so copy those out first. The sweep changes nothing
+  in `crm_contacts`; joins leave `custom.outreach_to` on records "Same person" archived, which nothing else reads. The page needs its version from before Prospecting too.
+  Running 097, 098, 099 or 101's own text of those eight again once 103 is live takes the 103 lines out without a word: run 103's "joining, replaced" part straight after.
+  Undoing 101 comes after undoing 103, never before: 101's undo puts 099's `person_join_take` and `agent_person_link_resolve` back, and 103's text of them calls `met_person_join`.
+- A lead made from a flyer has `source` other (099's list has no flyer), and a letter's has letter; `came_from` says "Flyer drop" or "Golden Letter" and the batch.
+Tests: tests/outreach-rollback.js/.sql (the four live practice files, tests/outreach-practice.sql and outreach-practice-2.sql to -4.sql, are made from them, each a share of the checks: make all four again after any change to either),
+tests/outreach-race.js, tests/outreach-parity.js (the mock held to the real functions, joins, links and marked people included; both local only), tests/prospecting.test.js, prospecting-joins.test.js,
+tests/doubles.test.js. All on tests/outreach-db.js (the stand-in of tests/leads-cards-build.sh with 099, 101 and 103); `node tests/outreach-db.js 097` runs 097's own checks on
+top of 103, `node tests/outreach-db.js 101` runs 101's, `SR_ALSO=101_contact_chips.sql,103_outreach.sql` runs 099's races on top of it, and `SR_ALSO=103_outreach.sql` 101's. `tests/outreach-db.js` runs both practice files, says how long each takes and whether they are current. The practice run on live needs 099 and 101 live first; run the two one after the other; they try a sample of the names.
+
 ## The nightly portal copy (080)
 The job is in the private repository McGuireRE/dunnerstunner-copy; this is the portal's side. Notes: onboarding/NIGHTLY-COPY-PLAN.md.
 - Role `portal_copy`: reads everything (`pg_read_all_data`, bypassrls), changes nothing, and can't sign in except while a copy runs.
@@ -1892,6 +1971,76 @@ The job is in the private repository McGuireRE/dunnerstunner-copy; this is the p
   function). `agent_copy_alert_seen(id)`: Tim's Done. `copy_role_close` and `copy_watch_check` are nobody's (cron runs the check as owner).
 - Cron `portal-copy-watch` (:07 and :37) calls `portal-copy` only when an email is due; its secret is `app_secrets.portal_copy_cron`.
 Tests: tests/portal-copy-rollback.js/.sql (builds portal-copy-practice.sql), tests/portal-copy-fn.test.js, tests/portal-copy.test.js.
+
+## 099_leads_cards.sql (Leads and People as picture tiles, part A1, 25 December 2026; written and tested on a local stand-in with every job that goes live before it, NOT applied)
+Every job before it is live (082, 098 and 081_directory included), so 099 is next. It needs 083 and 097; the other three it neither needs nor touches. Its `agent_person_link_resolve` is 083's text (body md5 `501e2fee05ad478c982b1d7bc99fd665`) with two lines
+marked 099, and its three joins of doubles are 097's (`agent_person_double_join` `06f44a8468555540368ac159210fdee7`, `agent_home_double_join`
+`dc94219d4841d5512f27982ec17e6874`, `agent_goal_double_join` `7b5664891f554a8f5b9885aadea9adb4`) with two or three lines each. It stops by itself, in
+words, when 083 or 097 is not there or one of the four has changed since. None of those jobs replaces another function of 099's (098 replaces 097's
+`double_side` and `double_plan`, which 099 leaves alone). No key 098, 081_directory or 099 adds points at a person, home or goal that `double_known`
+doesn't know, so none of the three adds a line there; a job that adds such a key adds its own line. Tim approved the storyboard 22 December 2026. Refuses to run if
+anyone's `how_met` is `letter`.
+- `crm_sources()` is the one source list (spotted, letter, door_knocking, event, community_group, referral, relationship, online,
+  sales_report, phone, open_home, other): `leads.source` and `crm_contacts.how_met` both check against it. Words: `contact_how_word`
+  (letter reads "Golden Letters"), and `TILES.SOURCES` in `src/tiles-core.js`.
+- `leads.source` (null or on the list) and `leads.signs` (what tipped Tim off, `lead_sign_keys()`: vacant, skip, tidy, garden, building,
+  scaffolding, painting, other; no repeats). `came_from` stays beside them as his own words. `agent_lead_create` and `agent_lead_save` take
+  both. A lead whose `came_from` starts "Dunedin sales report" READS as sales_report while its own source is null (`lead_source_read`, in
+  `agent_leads` and `agent_lead_get`): the report's own functions are unchanged. Someone made NEW on a lead as the person to connect with or
+  an owner takes its source as `how_met`; anyone already on record, and people around them (a lawyer, who told you), never do.
+- `agent_lead_sources([{id, source}])`: the suggested sources Tim ticks, all or nothing, only onto leads with none.
+- Tags: `crm_tags` is unique on `crm_tag_fold(name)` (lower case of `crm_tag_clean`: every Unicode space, the non-breaking one included, is
+  one ordinary space, whatever the database's locale; what nobody can see is taken out: U+200B to U+200D, U+2060, U+FEFF, the soft hyphen
+  U+00AD and the direction marks U+200E, U+200F, U+202A to U+202E and U+2066 to U+2069; accents are stored one way, NFC), 1 to 40 characters. Both are immutable, as the index needs. `TILES.tagClean` and `TILES.tagFold` in
+  `src/tiles-core.js` do the same on the page. `agent_tags()` lists them with how many people; `agent_person_tag(contact, name, on)` is the
+  ONE way to tag a person (Contact chips saves through it too).
+- Interested in: `crm_property_links` with role enquirer (Enquired), open_home_attendee (Open home) or viewing (Private viewing, new), the
+  date in `started_on`, source `tim`. `agent_person_interest(contact, {how: enquired|open_home|viewing, on, property_id|address|for_sale_id,
+  different} | {remove, id})`. It holds the home's own row (for key share) before it reads whether the home is in Removed and before the person's rows,
+  and so does the Undo of an interest or an owner taken off: one saved or put back while its home is being joined into another (097) waits, then is
+  refused, instead of landing on the home that went. One record per place: a loose match is refused with detail `property:<id>` until Tim chooses it or says it is
+  different. INTEREST IS NOT OWNING: any new reader of `crm_property_links` must name the roles it means. `agent_person_archive` leaves
+  these roles out; `agent_lead_use_record` carries them (the later date kept). A removed interest can't be undone once its place
+  is gone, in Removed, or has no address (`agent_lead_use_record` empties the old place's).
+- "Same person": `person_join_carry(dup, target)` (internal) carries tags, interests (the later date for the same how and home) and the
+  picked picture to the person kept. `agent_person_link_resolve` calls it once for EVERY kind of question (a file, an agreement, an offer,
+  a lawyer's link, a lead), when the duplicate has nothing left and is archived, before its links end, and after 083's `person_carry_no` (a no
+  comes across on every join, the newer record archived or not; the rest only when it is archived).
+  LOCKS, one rule: ONE JOIN AT A TIME, THEN EVERYTHING AT ONCE OR NOTHING. (1) 083's `person-same` lock, waited for while nothing else is held.
+  (2) `person_join_take(link)` (internal) takes every row the join is about to write or point at, for each kind of question, in one block that
+  never waits: the question's row; both people FOR UPDATE; their links and the open questions naming the newer one; ways to reach them,
+  property links, wants and answers; the newer one's rows on files and Questions before we meet; the row the question is about; for an
+  agreement the file's rows, whoever those are linked to, their property links and the home's open timeline (098's `campaign_person_off` notes there); for a goal the leads, their people, who it is connected
+  with, and what goes with the duplicate; and `person_find`'s lock for their emails. If any is held elsewhere it lets go of all of it and tries
+  again, about 2 s, then "Busy, try again" with nothing kept. (3) The join: every lock it asks for is one it holds already, 083's own takes
+  (the questions, `contact_take` on both) included. Those are left in on purpose: they protect the no by themselves if (2) is ever changed.
+  Anything new the join writes must be taken in (2) too. With 099 on, some of what 083's section lists as left is closed: a save that has written
+  a question naming the newer record is waited for, a file save of both people can't deadlock with a join, and answers to Questions before
+  we meet sent during a join wait for it. 083's undo steps are for before 099 goes on: after it they would take 099's two lines out of the
+  join as well. 097's undo can go on after 099 (tried: 099's own join is left as it is), but PUTTING 097 BACK afterwards needs four more things, or later
+  jobs are undone without a word: see 097's section. `lead_person_join` is 097's, not touched by 099; its last part,
+  `person_join_rest`, now moves area reports, so (2) takes those too. Photos are moved only by
+  `lead_person_join` and the check for doubles: on the other kinds of question they stay with the archived record, as before 099, so the kept person's picture is left alone there.
+  A save that waited for a join: most land on the person kept. Some are refused: one made on the newer record's own page (a tag, an interest, a
+  number) says "Person not found", as that record is archived. One matched only by a name, or saved against the newer record while the join
+  runs, can still land on the archived one, as on live today.
+- The check for doubles (097), the second road to a join. `agent_person_double_join` calls `person_join_carry` too: an interest in a home both have, the
+  same how, keeps the later date (097 alone kept the earlier), and the picked picture comes across even when no question links the two.
+  Tags came across already. `agent_home_double_join`: someone interested in both homes the same way has one interest on the home kept, with the
+  later date. `agent_goal_double_join`: the kept goal's empty source is filled, the signs of both are kept once each, and a source that differs goes in its
+  notes as "source: ...", beside the other goal's note. All three go by what the goal READS as (`lead_source_read`): one that is the sales report's only by its
+  words leaves the kept goal's source empty when those words come across too (they read by themselves), and sets `sales_report` when the kept goal has
+  words of its own, which stay. `double_plan` doesn't count tags, the picked picture, source and signs, so with nothing else to move the page that
+  compares two people or two goals says "Only small details are left" and which, never that nothing moves. Removing a file (096) deletes no row 099 adds: an interest in a removed home is hidden until the home is put back.
+- `crm_contacts.card_doc_id`: the picture picked for them (`agent_person_card`), read through `person_card_doc` only while it is still a
+  picture filed with them.
+- `agent_leads()` also gives source, signs, last_touch, tasks_open, tasks_overdue, task_ids, task_late_ids, tags, interests,
+  person_card_doc_id and `find` (lower-case search text; numbers as digits only). `agent_people_cards()`: everyone not archived and not only
+  on removed files, leads included. `agent_people()` is as it was.
+- `crm_contact_changes.what` gains tag_add, tag_remove, interest_add, interest_remove, picture, each with Undo.
+Tests: tests/leads-cards-build.sh makes the local copies (every job before 099, in go-live order). tests/leads-cards-rollback.js/.sql (the live
+practice run reads tests/leads-cards-practice.sql, built from it), tests/leads-cards-race.js (both roads to a join),
+tests/leads-cards-same-person.js (083's own tests again with 095 to 097, 082 and 099 on top, and what may differ).
 
 ## 082 Photos on the appraisal (the photos bundle, December 2026; APPLIED to live 26 December 2026, 9:03am NZDT, as 20261225200328, from commit ef31fd4; page live as main 6a295e9)
 One migration for the bundle, in sections; each part adds its own here. It gives up after 5 seconds if it can't have its locks (`lock_timeout`).
@@ -1968,7 +2117,7 @@ saying Yes. No table, trigger or policy changes, and nothing stored changes when
   and nothing kept. The records are taken before the newer one's answer is read, so a No being saved at that moment is waited for. The questions
   come after everything in the function that can wait, so holding them can't make a deadlock.
   Left: a question written by a save that is still running when a join ends can name the archived record. A file save of both people at the same
-  moment as a join, or "I've connected" on the newer one's lead, can still deadlock, as before 083. A split question is deleted, as before 083, when
+  moment as a join can still deadlock, as before 083 (099 closes that). A split question is deleted, as before 083, when
   both people are on one goal and the kept one was added to it (`lead_person_join`). A join that waits holds up other joins, never anything else. And a chain is only followed through
   a record the join archives: when the middle one stays, a later no reaches that one, not the first. A question keeps its old sentence, which can
   name the archived record by name.
@@ -2023,6 +2172,76 @@ changes. Needs 068, 070 and 077 (all live). Nothing here sends anything.
   anything else; a visit's advisory lock (`area_report_visit:<id>`) is taken alone.
 Tests: tests/area-reports-rollback.js/.sql (the live practice run reads tests/area-reports-practice.sql, built from it: rebuild after any change to
 086), tests/area-reports-race.js, tests/area-reports.test.js, area-report-page.test.js, area-report-fn.test.js.
+
+## 101_contact_chips.sql (Contact chips: who he met, in a few taps, 25 December 2026; written and tested on a local copy holding everything to 099, NOT applied)
+It goes live AFTER 099 (Pipeline views): it calls `agent_person_tag(uuid, text, boolean)` and needs 099's wider `how_met` check. It opens with a guard that
+stops when that function is missing, or when any of the nine functions it replaces is not the text it was written from (md5 of `prosrc`); if another job
+has changed one of the nine, rebase 101 on the new text and change the md5. It makes no table and no key to people, homes or goals, so 097's `double_known` is as it was.
+- `tap_list_extras.hidden` (default false): a STANDARD chip he has hidden is a row with hidden true. His own chips are rows with hidden false.
+  Readers leave out `archived_at` rows, then take hidden rows as "leave this standard chip off". `agent_tap_hide(list, item, on)`,
+  `agent_tap_rename(list, from, to)` (his own only: the old row is set aside, the new one added or brought back; nothing deleted). The four
+  `met_who` chips can't be hidden. Lists `met_how`, `met_who`, `met_sit` (property-lists.js).
+  Part 2: the same panel edits `comp_lifted`, `comp_held`, `room_features`, `ideal_for` and every First visit fact with chips, by its profile key,
+  but `property_type` for `pType` (list names are small letters only). Homes, rooms and visits keep the words tapped; no saved row is rewritten.
+- `crm_communications`: channel gains `event`; `client_key` (unique where set, as `leads.client_key`); `met` jsonb, the chips exactly as tapped at
+  that meeting (`how`, `who`, `sit`, `run`, `run_kind`, `street`, `place`, `owns`), never changed after; `met_said` jsonb, what the save had to tell
+  him (`consent`, `potential_seller`, `kept_found`, `new_person`, `file_ended`, `ended_since`, `onto`), so the same key sent again says the same; `met_tidied_at`. `source` is `met`.
+- `person_links.source` gains `met` (`source_id` = the touch): made for everyone saved WITHOUT a lead, and carries their "Same person?" question. A
+  Might sell keeps the lead's own row (`lead`) and question. A `met` row has no role: living somewhere is not a part on a property.
+- `crm_property_links`: `occupier` with source `met` is where they live (never an owner, never logged as a change, never stops an archive). "They own
+  it" is `owner` with source `relab_tim` and the note "Told you when you met, ...", so he can remove it as any he typed.
+- `met_lives_end(contact)` (internal; called by `agent_met_save` and `met_person_join`): where they are the current owner, their `occupier` link from a
+  meeting is ended with today's date and kept. `agent_met_about`'s `lives` also leaves out any home they own now.
+- `agent_met_save(p)`: one meeting, one transaction. The same `client_key` again answers with the same meeting and `already_saved`. Might sell goes
+  through `agent_lead_create`; everyone else through `person_find` and `lead_possible_same`. Saves the touch, the chips as tags, how they met (only
+  when none), the home link, and "Happy to get updates" as a yes. Sends nothing. The answer's `onto` is the name of the record he already had
+  (null for someone new).
+- A name already at that address with a number that is not one of theirs (`met_name_here`) is a new person with a "Same person?", for Might sell too
+  (the question is then on the lead). The one who has the number is that person. `person_find` and quick capture are as they were.
+- A yes is never recorded over a no (`met_consent`, answering `consent: 'kept_out'`). A no (`met_no`) is `marketing_consent` opted_out, `status`
+  do_not_contact, or any way to reach them with `opted_out_at`: on them, on the person asked about, on every live record with their name, or on
+  any record, archived too, sharing their number, email or handle.
+- `agent_met_add(touch, {name, sit})`, `agent_met_tidy()`, `agent_met_tidied(touch, on)`: To tidy on Home (the last 30 days, no name or nothing on
+  where things stand). Done (`on` true) takes off every meeting of that person; false puts back the ones that Done took off. `agent_met_doubts(contact default null)`, `agent_met_about(contact)`: "Same person?" for Home, and what the person's page adds.
+- "Same person" about someone saved from a meeting (a `met` question, or a lead's question when that person has any meeting) is all or nothing:
+  099's `person_join_take(link)` takes every row, the meeting's included, at once and without waiting; `met_person_join(new, kept, file link)` refuses, before
+  anything moves, when either is archived, or when the new record is on a property file, an agreement, an offer, a Questions before we meet, a lawyer link, an AML file or The
+  Quiet List, then moves every meeting, where they live and every lead (`lead_person_join` for each, else 097's `person_join_rest`), clears or repoints the questions, and
+  `met_carry` brings how they met (when the kept record has none) and a no in any of its three ways (a yes only when nothing there says no).
+  Not from the check for doubles (097): it has set `custom.joined_to` first, so each question it answers is answered as 099 does.
+  This goes for a question from ANY source about someone with a meeting (review 2); a file's own row moves first, so its words are then "is also on ...".
+  Homes: each one the new record owns now is owned by the kept one, an ended link opened again (kept as an `owns_add` change; a `lead` link becomes
+  `relab_tim` when that is what he was told), with two exceptions that stay ended: `met_file_ended(contact, property)`, the ended link came from a
+  file, or the file lists them as `former`; and (review 3) one not older than what the newer record says, `met_owned_at(new, property)` not after
+  `met_ended_at(link)`. "Potential seller" isn't carried when only meetings about such homes gave it and neither record owns another home now.
+  A no goes across by 083's `person_carry_no`, the one rule (called by `met_carry`, and by the answer itself for everyone). The answer for these has
+  `said`: `file_ended` and `ended_since` (addresses), `tag_off`, `emails_no`.
+- `met_owned_at(contact, property)` (review 3): when they were last said to own it. The latest of: a meeting there with `owns`, or a Might sell (its
+  `occurred_at`, never when it arrived); an `owns_add`/`owns_remove` change Tim made by hand that left it current; a seller lead there with no meeting
+  (`created_at`). Records joined into this one count (`custom.joined_to`). With none of those, the earliest `created_at` of the link.
+- `met_ended_at(link)`: the `at` of the link's last `owns_*` change when that left it ended (exact); for a `lead` link, or with no such line, the row's
+  `updated_at` (never earlier than the truth, so what can't be told stays ended). An `ended_on` still to come counts as that day.
+- `crm_contact_changes.copies` on an `owns_add` written by a meeting or a join says where it came from: `[{table: crm_communications | crm_contacts, id}]`.
+  `met_owned_at` leaves those out (they are dated when they were saved), so keep the marker if you write one. Undo ignores it.
+- `agent_met_save` uses the same test before it opens an ended link: a meeting kept on the phone and sent after he ended it changes nothing, and
+  `ended_since` says so. A home a file's own question says they own is the file's: always opened, by the file's word, and with no `owns_add` change
+  (nor is one kept when either link's source is a file), so Undo can't end a link a file holds.
+- A refusal undoes the whole answer, and its words say why. A question about someone archived is not listed (`agent_met_doubts`,
+  `agent_met_about`, the save's answer, and `lead_doubts_json` for a lead from a meeting) but is kept, so it is asked again once they are back.
+- Internal: `met_no`, `met_name_here`, `met_consent`, `met_answer`, `met_person_join`, `met_carry`, `met_known`, `met_lives_end`, `met_file_ended`, `met_owned_at`, `met_ended_at`.
+- Replaced from 099's texts (or live's), each changed line marked 101: `agent_tap_extra` (adding a hidden chip shows it again), `agent_person_link_resolve`
+  (anyone saved from a meeting, whatever the question's source, above; every other question exactly as before), `person_join_take` (a meeting's rows too),
+  `agent_people` and `agent_people_cards` (people saved from a meeting; one with no name also has `met_known`'s `how`, `met_on`, `place` and `number`, and is
+  found by the place and by "name not known"), `agent_person_archive` (`met` links don't hold them), `lead_doubts_json` (a lead from a meeting doesn't ask
+  about someone archived), `lead_tile_json` (`last_touch` leaves out anything internal: only told about, or seen online), `lead_possible_same` (words for
+  someone with no name). Someone he met stays on People when the file at that address is removed.
+  They can then be archived; if the file is brought back later they stay archived (their owner link is there), until he brings them back from the foot of People.
+  On a database with JIT on, `agent_people_cards` slows above about 3,000 people; live has it off (checked 26 December 2026).
+- A Might sell's lead has `source` (099) from how they met. Every tag goes through 099's `agent_person_tag`, so each is in the person's changes, with Undo.
+- LOCK ORDER: `met-key:<key>` first, then as quick capture and 072: people are taken with `contact_take` (nowait, 8 tries, then "Busy, try again").
+Tests: tests/contact-chips-rollback.js/.sql (local), contact-chips-practice.sql (built from them, for the live practice run), contact-chips-race.js
+(both on the copy leads-cards-build.sh makes, with 099 on), contact-chips.test.js, contact-chips-signal.test.js,
+contact-chips-edit.test.js, contact-chips-lists.test.js (part 2), contact-chips-review.test.js, contact-chips-review2.test.js, contact-chips-review3.test.js (set-up shared in contact-chips-kit.js).
 
 ## 090_sale_wording.sql (Honest wording for sale texts; applied 25 December 2026 as 20261224235918, from commit 6a06e0f)
 From onboarding/SALE-WORDING-PLAN.md. A sale is known once it is published, not the moment it sells, so no text or page says otherwise. Two
@@ -2163,6 +2382,10 @@ remove-file.test.js, removals.test.js.
   joined file; `agent_lead_reopen` (from 061) won't reopen a joined goal; `lead_person_join` (from 063) shares its tail with the new join.
 - Needs 083: `agent_person_double_join` takes its `person-same` lock before any row and calls `person_carry_no` once, so a no to emails follows the
   one rule, linked or not. A "This name looks like more than one person" question stays open on the person kept, asking about nobody else.
+- PUTTING 097 BACK after an undo, once later jobs are live, brings back its own text of six functions they changed. Straight after it, in this order:
+  082's `guard_property_document`, 098's `double_side` and `double_plan`, 099's section 7b (the three joins), 101's `person_join_take` and `agent_person_link_resolve` and, once 103 is live, 103's "joining,
+  replaced" part (not tried). Tried locally, before 103: then every
+  function, trigger, check and policy is as it was. The undo steps are in DATA-CARE-PLAN.md, "Migration 097".
 Tests: data-care-2-rollback.js 097 (doubles-rollback.sql), doubles-practice.sql (the run for live, built from it; needs 096 on first), doubles-race.js,
 data-care-2-undo.js and data-care-2-undo-check.js, doubles.test.js.
 

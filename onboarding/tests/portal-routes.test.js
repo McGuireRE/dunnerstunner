@@ -136,7 +136,7 @@ const out = {}; const errs = [];
   // what the menu and up link should be on each: [current menu item, up link] (null: none). In person: no menu and no up link.
   const UP = { '': ['Home', null], 'properties': ['Properties', null], 'properties/P1': ['Properties', 'properties'], 'properties/P1/agreement/A1': ['Properties', 'properties/P1'],
     'properties/P1/offers/O1/correct': ['Properties', 'properties/P1/offers/O1'], 'properties/P1/offers/clauses': ['Properties', 'properties/P1/offers'], 'properties/P1/offers/blank/B1': ['Properties', 'properties/P1/offers'], 'properties/P1/offers/O1/draft/D1': ['Properties', 'properties/P1/offers/O1'], 'processes/inspection': [null, ''], 'processes/first-visit': [null, ''],
-    'people': ['People', null], 'processes': ['Home', null], 'leads': ['Leads', null], 'leads/new': ['Leads', 'leads'], 'properties/P2/agreement/A2/edit': 'inperson', 'properties/P2/agreement/new': 'inperson', 'processes/agreement': 'inperson' };
+    'people': ['People', null], 'processes': ['Home', null], 'leads': ['Prospecting', null], 'leads/new': ['Prospecting', 'leads'], 'properties/P2/agreement/A2/edit': 'inperson', 'properties/P2/agreement/new': 'inperson', 'processes/agreement': 'inperson' };
   out.direct = {};
   for (const [addr, check] of Object.entries(T)) {
     await open(p, addr, addr.includes('inspection') ? 1000 : 800);
@@ -157,7 +157,7 @@ const out = {}; const errs = [];
   // People: the names already on property files, each with its property, linking to it, and a short note
   await open(p, 'people');
   out.people = await p.$$eval('#pPeopleList li', l => l.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
-  expect(out.people.length === 3 && out.people.some(x => /Carol Contact.*Contact.*3 Early Street/.test(x)) && out.people.some(x => /Vera Vendor.*goes by Vee.*12 Pine Hill Road/.test(x)), 'People lists everyone with their property: ' + JSON.stringify(out.people));
+  expect(out.people.length === 3 && out.people.some(x => /Carol Contact.*Contact.*3 Early Street/.test(x)) && out.people.some(x => /Vera Vendor.*12 Pine Hill Road.*goes by Vee/.test(x)), 'People lists everyone with their property: ' + JSON.stringify(out.people));
   out.peopleLinks = await p.$$eval('#pPeopleList a[data-plink^="people/"]', l => l.length);
   expect(out.peopleLinks === 3, '059: each name opens their profile (people/<id>): ' + out.peopleLinks);
   await p.fill('#pPeopleQ', 'early'); await wait(p, 200);
@@ -182,7 +182,7 @@ const out = {}; const errs = [];
   await p.click('[data-agopen]'); await wait(p, 700); out.m3 = await at(p);
   await p.click('#pUp'); await wait(p, 700); out.m4 = await at(p);
   await menu('People'); out.m5 = await at(p);
-  await menu('Leads'); out.m6 = await at(p);
+  await menu('Prospecting'); out.m6 = await at(p);
   await menu('Home'); await p.click('#pSoon summary'); await wait(p, 200);
   out.deskApart = await p.$eval('#soonDesk', e => /Separate from listing/.test(e.textContent));
   expect(out.deskApart, 'Desktop analysis is still said to be apart from the listing steps (Tim, 26 November 2026)');
@@ -245,7 +245,7 @@ const out = {}; const errs = [];
     // 059: the two Coming soon items sit in a fold at the foot of Start (no page of their own now), closed; the pills wrap with no sideways scroll
     expect(!!(await p.$('#pStart + #pSoon')) && !(await p.$eval('#pSoon', d => d.open)) && /Improvements and preparation assessment/.test(await p.textContent('#pSoon')) && /Desktop analysis/.test(await p.textContent('#pSoon')), `${scheme} Home: the Coming soon items in a closed fold under Start`);
     // (Tim, 8 Dec 2026) the Look up row under Start: Sales library, with its balloon, then Lawyers and agents; the seven Start pills are unchanged
-    expect(!!(await p.$('#pSoon + #pLookUp')) && (await p.$$eval('#pLookUp .p-step a', l => l.map(x => x.textContent.trim()))).join('|') === 'Sales library|Lawyers and agents' && /Every sale on record, with your corrections and notes/.test(await p.getAttribute('#pLookUp .qm', 'data-qm') || '') && (await p.$$('#pStart .p-step')).length === 7, `${scheme} Home: the Look up row with the Sales library button, under Start`);
+    expect(!!(await p.$('#pSoon + #pLookUp')) && (await p.$$eval('#pLookUp .p-step a', l => l.map(x => x.textContent.trim()))).join('|') === 'Sales library|Lawyers and agents|Someone replied' && /Every sale on record, with your corrections and notes/.test(await p.getAttribute('#pLookUp .qm', 'data-qm') || '') && (await p.$$('#pStart .p-step')).length === 7, `${scheme} Home: the Look up row with the Sales library button, under Start`);
     expect(await p.$$eval('#pLookUp .p-step', l => l.every(s => s.getBoundingClientRect().right <= 390)), `${scheme} Home: the Look up button sits inside the screen`);
     expect(!(await side(p)), `${scheme} Home: no sideways scroll at 390 px`);
     o.rows = await p.$$eval('#pStart .p-step', l => new Set(l.map(s => Math.round(s.getBoundingClientRect().top))).size);
@@ -254,7 +254,7 @@ const out = {}; const errs = [];
     // Needs you is untouched, and the footer menu is as it was
     expect(/Write their updated plan/.test(await p.textContent('#pNeeds')) && !!(await p.$('#pNeeds [data-need]')), `${scheme} Home: Needs you still lists what needs Tim`);
     out.menuText = await p.$$eval('#pNav a', l => l.map(a => a.textContent.trim()));
-    expect(JSON.stringify(out.menuText) === JSON.stringify(['Home', 'Properties', 'People', 'Leads', 'Appraisals']), `${scheme} 059: the footer menu has Leads in the Processes place: ${JSON.stringify(out.menuText)}`);
+    expect(JSON.stringify(out.menuText) === JSON.stringify(['Home', 'Properties', 'People', 'Prospecting', 'Appraisals']), `${scheme} 059: the footer menu has Prospecting in the Processes place: ${JSON.stringify(out.menuText)}`);
     // the old Processes address opens Home
     await open(p, 'processes');
     expect((await at(p)) === '/portal/' && !!(await p.$('#pHome')) && !(await p.$('#pProc')), `${scheme} 059: /processes opens Home: ${await at(p)}`);
@@ -273,7 +273,7 @@ const out = {}; const errs = [];
   expect(asked.length === 1 && (await at(p)) === '/portal/properties/P3', 'up link: asked');
   asked = []; await p.goBack(); await wait(p, 700);
   expect(asked.length === 1 && (await at(p)) === '/portal/properties/P3' && (await p.inputValue('#pfAddr')) === '7 Quiet Lane, Dunedin North', 'back: asked, and staying puts the address back: ' + (await at(p)));
-  answer = true; asked = []; await p.click('#pNav a:has-text("Leads")'); await wait(p, 700);
+  answer = true; asked = []; await p.click('#pNav a:has-text("Prospecting")'); await wait(p, 700);
   expect(asked.length === 1 && (await at(p)) === '/portal/leads', 'going anyway: the page changes');
   await p.goBack(); await wait(p, 700); expect((await at(p)) === '/portal/properties/P3', 'and back again');
   await p.fill('#pfAddr', 'x'); answer = false; asked = []; await p.goForward(); await wait(p, 700);
@@ -426,8 +426,8 @@ const out = {}; const errs = [];
   await p.goto(PR + 'properties/P1'); await wait(p, 800);
   out.rootLinks = await p.$$eval('#pNav a', l => l.map(a => a.getAttribute('href')));
   c = await chrome(p);
-  expect(JSON.stringify(out.rootLinks) === JSON.stringify(['/', '/properties', '/people', '/leads', '/appraisals']) && c.up === '/properties', 'at the root the menu and up link have no /portal/: ' + JSON.stringify(out.rootLinks) + ' ' + c.up);
-  await p.click('#pNav a:has-text("Leads")'); await wait(p, 600); expect((await at(p)) === '/leads', 'root: the menu moves to /leads');
+  expect(JSON.stringify(out.rootLinks) === JSON.stringify(['/', '/properties', '/people', '/prospecting', '/appraisals']) && c.up === '/properties', 'at the root the menu and up link have no /portal/: ' + JSON.stringify(out.rootLinks) + ' ' + c.up);
+  await p.click('#pNav a:has-text("Prospecting")'); await wait(p, 600); expect((await at(p)) === '/leads', 'root: the menu moves to /leads');
   await p.goto(PR + 'processes'); await wait(p, 800); expect((await at(p)) === '/', 'root: /processes opens Home');
   await p.click('#pSoon summary'); await wait(p, 200);
   await shot(p, 'root_home_soon_390_dark');
