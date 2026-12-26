@@ -37,7 +37,10 @@
   // LW0: calls started while a press is live are counted, so the button pressed can say it is working (see busyTrack). A plain promise is
   // counted from now until it settles; a query builder (the real client) from when it is awaited. bgRpc is the same call, never counted:
   // background work (the disclosures check saving, the upload queue) uses it and reports in its own place.
-  const bgRpc = sb.rpc.bind(sb);
+  // TYPED: what is typed on the page and not saved yet (unsaved-core.js). Every call that may save something is watched, so a box that has
+  // been saved never brings up "not saved yet" when he leaves (Tim, 26 December 2026)
+  const TYPED = UNSAVED.make({ root: () => document.getElementById('main') });
+  const rpc0 = sb.rpc.bind(sb), bgRpc = (...a) => TYPED.watch(rpc0(...a), a[1], a[0], true);   // background work: only words that went with it are taken as saved
   // 060: the portal opened from closed with no signal, on a phone that already holds Tim's sign-in (portalOffline). While on, nothing is
   // read from the database: every call the pages make answers at once as "no signal" (it would otherwise wait on the sign-in refresh),
   // and pages work from the phone's own stores or say they need signal. bgRpc is left as it is: only the return of the signal
@@ -47,12 +50,12 @@
   const AGENT_MARK = 'mrePortalAgent';
   const offAns = () => ({ data: null, error: { message: 'Failed to fetch (no signal)' } });
   const offQuery = () => { const q = new Proxy(function () { }, { get: (t, k) => k === 'then' ? (ok, no) => Promise.resolve(offAns()).then(ok, no) : () => q, apply: () => q }); return q; };
-  { const from0 = sb.from.bind(sb); sb.from = (...a) => OFF.on ? offQuery() : from0(...a); }
+  { const from0 = sb.from.bind(sb); sb.from = (...a) => OFF.on ? offQuery() : TYPED.table(from0(...a)); }
   (() => { const wrap = r => { if (!r || typeof r.then !== 'function') return r;
       if (r instanceof Promise) { const c = busyTrack(true); return r.finally(() => busyTrack(false, c)); }
       const t = r.then.bind(r); r.then = (ok, no) => { const c = busyTrack(true); return t(v => { busyTrack(false, c); return ok ? ok(v) : v; }, e => { busyTrack(false, c); if (no) return no(e); throw e; }); }; return r; };
-    sb.rpc = (...a) => OFF.on ? Promise.resolve(offAns()) : wrap(bgRpc(...a));
-    if (sb.functions && sb.functions.invoke) { const inv = sb.functions.invoke.bind(sb.functions); sb.functions.invoke = (...a) => OFF.on ? Promise.resolve(offAns()) : wrap(inv(...a)); } })();
+    sb.rpc = (...a) => OFF.on ? Promise.resolve(offAns()) : wrap(TYPED.watch(rpc0(...a), a[1], a[0]));
+    if (sb.functions && sb.functions.invoke) { const inv = sb.functions.invoke.bind(sb.functions); sb.functions.invoke = (...a) => OFF.on ? Promise.resolve(offAns()) : wrap(TYPED.watch(inv(...a), a[1] && a[1].body, a[0])); } })();
 
   /* ───────── helpers ───────── */
   const $ = (s, el = document) => el.querySelector(s);
@@ -133,6 +136,7 @@
   // the problem, so it is never somewhere else on the page. kind: 'busy', 'ok' or 'err'. Under the button's row of buttons if it has one.
   function atBtn(btn, msg, kind) {
     if (!btn) { if (msg) toast(msg, kind === 'err' ? 'err' : 'ok'); return null; }
+    if (kind === 'err') TYPED.refused(btn);
     // one note per button: found by the button's id, or kept with a button that has none (so two buttons never share a note)
     atBtn.notes ||= new WeakMap();
     let n = btn.id ? document.getElementById('bn-' + btn.id) : atBtn.notes.get(btn), fresh = false;
@@ -7948,7 +7952,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
 
   /* ═════════ JOURNEY MAP (phase 3): the nine-stop selling pathway. Vendors open it from the top bar (a panel over whatever they were doing, so nothing typed is lost); Tim sees it as a tile on each property ═════════ */
-  let JREADY = false, JOPENER = null, JVIEW = {}, JDIRTY = false;   // JVIEW: the vendor's current screen; JDIRTY: something typed on it since it was drawn
+  let JREADY = false, JOPENER = null, JVIEW = {}, JDIRTY = false;   // JVIEW: the vendor's current screen
+  // JDIRTY: false once a page is drawn or saves; true when a page itself says it holds a change to save; 'typed' when a box was changed, and
+  // then TYPED knows whether that box has been saved since. Everything that asks before leaving asks through unsavedNow().
+  const unsavedNow = () => { if (!JDIRTY) TYPED.clear(); return JDIRTY === true || (!!JDIRTY && TYPED.any()); };
+  const leaveTyped = () => !unsavedNow() || confirm(trs('You have typed something on this page that is not saved yet. If you go to another page it will be lost. Go anyway?'));
   const JCTX = { pid: null };   // the property the vendor is looking at right now, if a screen has said so
   const JSTOPS = [
     { t: 'Thinking of selling', say: 'This is where it starts: Tim gives you an appraisal of your property, and you tell him what matters to you about selling. Nothing is signed at this stage.' },
@@ -8177,7 +8185,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function jGo(k) {
     const l = JLINKS[k]; if (!l) return;
     if (l.same && l.same()) return closeJourney();   // already on that page: leave it exactly as it is
-    if (JDIRTY && !confirm(trs('You have typed something on this page that is not saved yet. If you go to another page it will be lost. Go anyway?'))) return;
+    if (!leaveTyped()) return;
     closeJourney();
     try { await l.go(); } catch (e) { console.error(e); }
   }
@@ -8188,7 +8196,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   const jActivate = k => JLINKS[k] ? jGo(k) : jReveal(k);
   // an Accept tick box (the council values, the public records card) is a choice of what to use, not typing: nothing is lost by leaving
-  document.addEventListener('input', e => { if (PORTAL && (e.target.type === 'file' || (e.target.closest && e.target.closest('[data-nodirty]')))) return; if (e.target.matches && e.target.matches('[data-pfct], [data-cr-tick]')) return; if (e.target.closest && e.target.closest('#main')) JDIRTY = true; });
+  // (nor is a search box: what was looked for is nothing to save)
+  const typedCounts = e => { const t = e.target; return !!(t && t.closest && t.closest('#main')) && !(PORTAL && (t.type === 'file' || t.type === 'search' || t.closest('[data-nodirty]'))) && !t.matches('[data-pfct], [data-cr-tick]'); };
+  // all in the first pass, before a page's own listener for the same change saves it or sets JDIRTY itself
+  document.addEventListener('beforeinput', e => { if (!typedCounts(e)) return; if (!JDIRTY) TYPED.clear(); TYPED.before(e); }, true);
+  document.addEventListener('input', e => { if (!typedCounts(e)) return; if (!JDIRTY) TYPED.clear(); TYPED.typed(e); if (!JDIRTY) JDIRTY = 'typed'; }, true);
+  document.addEventListener('change', e => { if (typedCounts(e)) TYPED.changed(e); }, true);
+  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('button, label.btn'); if (b) TYPED.pressed(b); }, true);
   $('#journeyBtn').addEventListener('click', openJourney);
   $('#journey').addEventListener('click', async e => {
     if (e.target.closest('#jClose')) return closeJourney();
@@ -8385,7 +8399,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     try { await l.go(); } catch (e) { console.error(e); }
   }
   function jMore(i) {   // "Read more" in the vendor's panel
-    if (JDIRTY && !confirm(trs('You have typed something on this page that is not saved yet. If you go to another page it will be lost. Go anyway?'))) return;
+    if (!leaveTyped()) return;
     closeJourney(); pNav(i);
   }
   $('#main').addEventListener('click', async e => {
@@ -11298,7 +11312,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
      Later passes (not built here): GT2 recording with consent and GT3 AI field suggestions hook in at FV_HOOKS. */
   const FV_HOOKS = { record: null, suggest: null };   // GT2 and GT3 fill these; the page shows nothing for them until then
   const FV_SECS = [['', 'Start'], ['who', "Who's here"], ['rooms', 'Room by room'], ['property', 'The property'], ['documents', 'Documents'], ['buyers', 'Ideal buyers'], ['finish', 'Now or come back?']];
-  const FVS = { db: null, mem: new Map(), cur: null, running: new Set(), again: new Set(), extras: null, saveT: null, syncT: null, noStore: false };
+  const FVS = { db: null, mem: new Map(), cur: null, running: new Set(), again: new Set(), extras: null, saveT: null, syncT: null, noStore: false, boxes: [] };
   const fvMe = () => String((SESSION && SESSION.user && SESSION.user.email) || '').toLowerCase();
   function fvDb() {
     if (!FVS.db) FVS.db = new Promise((res, rej) => {
@@ -11324,7 +11338,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // a change: kept on the phone at once (a moment later while typing), then sent when there is signal
   function fvTouch(v, item, now) {
     if (item) { item.rev = (item.rev || 0) + 1; delete item.err; delete item.errRev; }
-    clearTimeout(FVS.saveT); const go = () => { fvPut(v).then(() => { fvSyncPaint(v); fvSyncSoon(v); }); };
+    const box = TYPED.last(); if (box) FVS.boxes.push(box);   // the box this change came from: once it is kept on the phone, leaving loses nothing
+    clearTimeout(FVS.saveT); const go = () => { const L = FVS.boxes.splice(0); fvPut(v).then(() => { if (!FVS.noStore) L.forEach(TYPED.kept); fvSyncPaint(v); fvSyncSoon(v); }); };
     if (now) go(); else FVS.saveT = setTimeout(go, 350);
     fvSyncPaint(v);
   }
@@ -11915,7 +11930,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         let props = []; try { props = JSON.parse(localStorage.getItem('fvProps') || '[]'); } catch (_) { }
         const norm = s => String(s || '').toLowerCase().replace(/[,.]/g, ' ').replace(/\s+/g, ' ').trim(), same = props.find(p => norm(p.address) === norm(a));
         if (same) v.pid = same.id; else if (!v.pid) v.pid = fvUid();
-        fvPut(v).then(() => { $('h1', main()).textContent = a; fvSaveNote(v, as, 'Address saved. '); });
+        const box = TYPED.box('fvAddrEdit');
+        fvPut(v).then(() => { if (!FVS.noStore) TYPED.kept(box); $('h1', main()).textContent = a; fvSaveNote(v, as, 'Address saved. '); });
       });
     }
     if (sec === 'who') {
@@ -12340,7 +12356,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (T && !T.locked && $('.ttabs') && T.ag && ($('#tAddr') ? $('#tAddr').value.trim() : T.ag.address)) { try { tCollect(); if (await tSave()) JDIRTY = false; } catch (_) { } }
     if ($('#main .insp')) { try { inspFlush(); } catch (_) { } JDIRTY = false; }
     const abs = ABS_OPEN && ABS_OPEN.here() ? ABS_OPEN : null; if (abs) await abs.settle();   // 082: a save already on its way there finishes first
-    if (JDIRTY && !confirm(trs('You have typed something on this page that is not saved yet. If you go to another page it will be lost. Go anyway?'))) return false;
+    if (!leaveTyped()) return false;
     return !abs || abs.stop();
   }
   // the menu, the up link and every portal link: a new history entry, then the page
@@ -12495,7 +12511,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     ['pointerdown', 'keydown', 'click'].forEach(t => document.addEventListener(t, e => { if (e.isTrusted) ROUTE_OPENING = null; }, true));   // a page Tim moves to himself is a new history entry, even while another is loading
     try { history.scrollRestoration = 'manual'; } catch (_) { }   // every page starts at the top, as it does when opened from a button
     // leaving the portal altogether (reload, closing the tab, back to a page opened separately): the browser's own question
-    window.addEventListener('beforeunload', e => { if (IS_AGENT && (JDIRTY || (ABS_OPEN && ABS_OPEN.going()) || $('#main .sig-wrap .unsaved') || Object.keys(ARQS).some(arLeft))) { e.preventDefault(); e.returnValue = ''; } });
+    window.addEventListener('beforeunload', e => { if (IS_AGENT && (unsavedNow() || (ABS_OPEN && ABS_OPEN.going()) || $('#main .sig-wrap .unsaved') || Object.keys(ARQS).some(arLeft))) { e.preventDefault(); e.returnValue = ''; } });
   }
   // after sign-in: the address on screen, or the one asked for before the sign-in link, or an unfinished inspection, or Home
   async function portalBoot() {
@@ -17590,7 +17606,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function viewReportPicture() {
     header('Sales report picture', '', 0); actions(false); document.body.classList.remove('apv-present');
     if (!IS_AGENT) return viewPortalMissing();
-    return SHAREPIC.view({ main: main(), sb, esc, atBtn, netErr, uuid: ngUuid, image: rqImage, upload: rqUpload, edge: CMP_EDGE, lib: HLB, pub: SITE_BUCKET, site: ONBOARDING_URL.replace(/onboarding\/$/, ''), page: AP_SALES_REPORT });
+    return SHAREPIC.view({ main: main(), sb, esc, atBtn, netErr, uuid: ngUuid, image: rqImage, upload: rqUpload, edge: CMP_EDGE, lib: HLB, pub: SITE_BUCKET, site: ONBOARDING_URL.replace(/onboarding\/$/, ''), page: AP_SALES_REPORT, saved: () => { JDIRTY = false; } });
   }
   // one message sent through "Send a message", for Tim: shown escaped, as written
   async function viewContactMessage(id) {
@@ -20517,7 +20533,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (PORTAL) return;   // the portal has no journey pages; its addresses are paths, not #
     if (pitchRoute()) {
       // the Back button into the journey page must not throw away what a vendor has typed: ask first, as Read more does, and if they say no stay put
-      if (!PITCH_ON && JDIRTY && !confirm(trs('You have typed something on this page that is not saved yet. If you go to another page it will be lost. Go anyway?'))) { try { history.replaceState(null, '', e.oldURL || (location.pathname + location.search)); } catch (_) { } return; }
+      if (!PITCH_ON && !leaveTyped()) { try { history.replaceState(null, '', e.oldURL || (location.pathname + location.search)); } catch (_) { } return; }
       viewPitch();
     } else if (PITCH_ON) boot().catch(console.error);
   });

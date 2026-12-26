@@ -90,4 +90,12 @@ require('./contact-chips-kit.js')('contact-chips-review3', async T => {
     await rpc(p, 'agent_met_save', { p: { how: 'Door knock', who: 'Might sell', name: 'Rex', phone: '021 000 0010', property_id: 'PF' } }); await rpc(p, 'agent_property_shelve', { p_id: 'PF', p_action: 'remove' }); expect(await tile('Rex'), '6: a might sell met there too'); const u = await tile('Ivy'); expect(!!u && !/14 Sample Street/.test(u) && !(await side(p)), '6: still there when the file is removed: ' + u);
     const l = await rpc(p, 'agent_met_save', { p: { how: 'Someone told me', who: 'Might sell', name: 'Ned', place: 'Kenmure' } }), g = await rpc(p, 'agent_leads', {}); expect((Array.isArray(g) ? g : []).some(x => x.id === l.lead_id && !x.last_touch), '6: only told about: never in touch'); await ctx.close();
   });
+  // the question asked on leaving (unsaved-core.js, 26 December 2026): never after a save or an edit of the chips, always with a door half typed
+  await part('7', async () => {
+    const { ctx, p } = await mk({ run }), leave = async () => { p._asked.length = 0; await p.evaluate(() => { [...document.querySelectorAll('a')].find(x => /^People$/.test(x.textContent.trim())).click(); }); await wait(p, 900); return p._asked.length; };
+    await go(p, 'leads/met', 900); await door(p, '30', 'Una', '', 'Neighbour'); expect((await leave()) === 0, '7: saved: nothing asked'); expect((await at(p)) === 'people', '7: and gone there');
+    await go(p, 'leads/met', 900); await p.fill('#mtFirst', 'Vic'); expect((await leave()) === 1, '7: a name typed and not saved: asked');
+    await go(p, 'leads/met', 900); await p.fill('#mtFirst', 'Vic'); await rpc(p, 'agent_met_tidy', {}); expect((await leave()) === 1, '7: a read in between saves nothing');
+    await go(p, 'leads/met', 900); await p.click('text=Edit these chips'); await wait(p, 500); await p.click('text=Hide >> nth=0'); await wait(p, 600); await p.evaluate(() => [...document.querySelectorAll('button')].filter(x => x.textContent.trim() === 'Done' && x.offsetParent).pop().click()); await wait(p, 500); expect((await leave()) === 0, '7: a chip hidden is saved: nothing asked'); await ctx.close();
+  });
 });
