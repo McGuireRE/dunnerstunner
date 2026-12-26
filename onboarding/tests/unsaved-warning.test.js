@@ -94,8 +94,8 @@ const out = {}, errs = [], expect = (c, m) => { if (!c) errs.push(m); };
 
   // About and contact: a page that keeps its own "holds a change" mark still asks, and lets go when saved
   await p.goto(PB + 'settings/about'); await p.waitForSelector('#spPage'); await wait(); asked = [];
-  const box = '#spPage input[type="text"]'; await p.click(box); await p.keyboard.type('x'); stay = true; await nav('leads'); once('a detail changed and not saved'); expect(await at() === 'settings/about', 'and he can stay'); stay = false;
-  await p.click('#spSave'); await p.waitForFunction(() => /^Saved/.test((document.getElementById('bn-spSave') || {}).textContent || '')); await nav('leads'); none('details saved');
+  const box = '#spPage input[type="text"]'; await p.click(box); await p.keyboard.type('x'); stay = true; await nav('prospecting'); once('a detail changed and not saved'); expect(await at() === 'settings/about', 'and he can stay'); stay = false;
+  await p.click('#spSave'); await p.waitForFunction(() => /^Saved/.test((document.getElementById('bn-spSave') || {}).textContent || '')); await nav('prospecting'); none('details saved');
 
   // a lead: made, then its notes
   const id = await p.evaluate(async () => { const r = await window.supabase.createClient('x', 'y').rpc('agent_lead_create', { p: { kind: 'seller', name: 'Owner Sample', address: '12 Sample Place, Kenmure, Dunedin' } }); return r.data && r.data.id; });
@@ -112,7 +112,7 @@ const out = {}, errs = [], expect = (c, m) => { if (!c) errs.push(m); };
   await p.click('#fvAddrEdit'); await p.keyboard.type('12 Sample Place'); await wait(600); stay = true; await nav('people'); once('an address typed and not yet saved with its button'); stay = false;
   await ctx.setOffline(true); await p.click('#fvAddrSave'); await p.waitForFunction(() => /Saved on this phone/.test((document.getElementById('bn-fvAddrSave') || {}).textContent || '')); await wait(300); await nav('people'); none('the address, saved on the phone with no signal'); await ctx.setOffline(false);
   // a search is nothing to save
-  asked = []; await p.goto(PB + 'people'); await wait(900); asked = []; await nav('leads'); none('just looking around');
+  asked = []; await p.goto(PB + 'people'); await wait(900); asked = []; await nav('prospecting'); none('just looking around');
   await b.close();
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
 })().catch(e => { console.log(JSON.stringify(Object.assign(out, { errs: errs.concat('crashed: ' + e.message) }), null, 1)); process.exit(1); });
