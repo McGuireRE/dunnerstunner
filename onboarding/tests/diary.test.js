@@ -1,4 +1,4 @@
-// The Diary's screens (100; onboarding/DIARY-PLAN.md), against the mock database, with made-up people and places only. Covers: the menu and
+// The Diary's screens (109; onboarding/DIARY-PLAN.md), against the mock database, with made-up people and places only. Covers: the menu and
 // the Diary by day, with an old touch marked "From before the diary"; a new entry (how is asked, who and where suggested and never ticked for
 // him, a different house number never suggested, a double tap makes one entry, the words kept exactly and shown as typed, never as HTML);
 // a draft that survives a reload, one for each place he starts from; a day with no time never showing one, and a day still to come refused;

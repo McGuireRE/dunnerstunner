@@ -1,4 +1,4 @@
-// The Diary's shared rules (100, src/diary-core.js), on their own in Node: New Zealand days and times (daylight saving on both sides, whatever
+// The Diary's shared rules (109, src/diary-core.js), on their own in Node: New Zealand days and times (daylight saving on both sides, whatever
 // clock the machine keeps), a day with no time never showing one, "Recorded 2 days later", when the phone saved it, his words kept as typed,
 // the 40 words, the headings, and who and where suggested from his words (a different house number is never suggested). Made-up people only.
 const fs = require('fs'), path = require('path');
@@ -36,7 +36,7 @@ eq([D.head(many(2)).rest, D.head(many(3)).rest, D.head(many(5)).rest], [' with P
 eq(D.clean('  One\r\nTwo\rThree \t\n\n'), '  One\nTwo\nThree \t\n\n', 'line endings alike, nothing trimmed'); eq(D.clean(' \n\t '), '', 'only spaces is nothing'); eq(D.clean('a\u0007b\u007fc'), 'abc', 'characters no keyboard types');
 eq([D.len('a\u{1F600}b'), D.count('  one two\nthree ')], [3, 3], 'counting');
 eq([D.isLong('w '.repeat(39)), D.isLong('w '.repeat(40))], [false, true], 'forty words');
-const ex = D.excerpt('word '.repeat(100), 100); expect(ex.more && ex.text.length <= 100 && /word$/.test(ex.text), 'cut between words: ' + ex.text.slice(-12)); eq(D.excerpt('short\nnote'), { text: 'short\nnote', more: false }, 'a short one is whole');
+const ex = D.excerpt('word '.repeat(109), 100); expect(ex.more && ex.text.length <= 100 && /word$/.test(ex.text), 'cut between words: ' + ex.text.slice(-12)); eq(D.excerpt('short\nnote'), { text: 'short\nnote', more: false }, 'a short one is whole');
 
 // who and where
 const P = (id, name, sub, links, more) => ({ kind: 'person', id, label: name, sub, names: [name].concat(more || []), links: links || [] }), Q = (id, ad) => ({ kind: 'property', id, label: ad, address: ad, sub: 'Property file', links: [] });

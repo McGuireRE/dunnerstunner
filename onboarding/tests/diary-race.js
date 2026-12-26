@@ -1,4 +1,4 @@
-// Race test for migration 100 (the Diary), on a LOCAL PostgreSQL stand-in only (never the live project). Real sessions at the same moment.
+// Race test for migration 109 (the Diary), on a LOCAL PostgreSQL stand-in only (never the live project). Real sessions at the same moment.
 //   a   the phone sends one note twice at once: one entry, the same answer to both.
 //   b   a note about a person while Tim is saying "Same person" and joining them to another: no deadlock, and the note is on the kept person.
 //   c   a note with a next step while Tim changes that lead's next step: no deadlock, neither step written over the other.
@@ -16,11 +16,11 @@
 //   o   an entry's tags put right while a join holds them and then goes for the person he chose: no deadlock.
 //   p   an area report marked sent while its lead moves to the record already kept: its entry is about the place kept.
 // Control: a without the key's lock must fail, so the test sees it when there is one.
-// Makes a scratch database from the stand-in (SR_TEMPLATE, default tx098: cp_tpl from tests/campaign-build.sh with 098 on it), applies 100, then invented people (Rbd names).
+// Makes a scratch database from the stand-in (SR_TEMPLATE, default dy_tpl, from tests/diary-build.sh), applies 109, then invented people (Rbd names).
 // Run: node onboarding/tests/diary-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js). Named .js, not .test.js, so
 // run-all.js doesn't run it (it needs PostgreSQL).
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
-const T = process.env.SR_TEMPLATE || 'tx098', DB = 'diaryrace_' + process.pid;
+const T = process.env.SR_TEMPLATE || 'dy_tpl', DB = 'diaryrace_' + process.pid;
 const cmd = (v, d) => (process.env[v] || d).split(' ');
 const [P0, ...PA] = cmd('SR_PSQL', 'sudo -u postgres psql'), [C0, ...CA] = cmd('SR_CREATEDB', 'sudo -u postgres createdb'), [D0, ...DA] = cmd('SR_DROPDB', 'sudo -u postgres dropdb');
 const psql = sql => new Promise(res => { const p = spawn(P0, [...PA, '-d', DB, '-Atq', '-v', 'ON_ERROR_STOP=1', '-f', '-'], { cwd: '/tmp' }); let o = '', e = ''; p.stdout.on('data', d => o += d); p.stderr.on('data', d => e += d); p.on('close', c => res({ c, o: o.trim(), e: e.trim() })); p.stdin.end(sql); });
@@ -37,8 +37,8 @@ const HOLD = 'select pg_sleep(0.8) \\g /dev/null';
 (async () => {
   execFileSync(C0, [...CA, '-T', T, DB], { cwd: '/tmp' });
   try {
-    const m = await psql('begin;' + fs.readFileSync(path.join(__dirname, '..', 'migrations', '100_diary.sql'), 'utf8') + ';commit;');
-    if (m.c) throw new Error('100 did not apply: ' + m.e);
+    const m = await psql('begin;' + fs.readFileSync(path.join(__dirname, '..', 'migrations', '109_diary.sql'), 'utf8') + ';commit;');
+    if (m.c) throw new Error('109 did not apply: ' + m.e);
     const mary = await person('Rbd Mary'), dup = await person('Rbd Mary S'), ned = await person('Rbd Ned'), pid = await one(`insert into public.properties (address) values ('1 Rbd Road') returning id;`);
     const lead = await one(`insert into public.leads (kind, place, property_id, contact_id) values ('seller', '1 Rbd Road', '${pid}', '${mary}') returning id;`);
     const P = i => ({ kind: 'person', id: i }), pl = { kind: 'property', id: pid }, L = { kind: 'lead', id: lead };

@@ -1,4 +1,4 @@
-// The Diary (100, onboarding/DIARY-PLAN.md): the rules its screens share. Plain logic, no page and no database, so the Diary, the person,
+// The Diary (109, onboarding/DIARY-PLAN.md): the rules its screens share. Plain logic, no page and no database, so the Diary, the person,
 // property and lead pages, Home and the tests all read the same ones. Every day and time is New Zealand's, wherever the phone is.
 //
 //   DY.CH / DY.HOW            how it happened, in plain words; HOW is the row of choices on the add screen

@@ -1,4 +1,4 @@
-// The Diary's guiding questions and accounts (100), against the mock database and a mock of the AI's answers, with made-up people and places
+// The Diary's guiding questions and accounts (109), against the mock database and a mock of the AI's answers, with made-up people and places
 // only. Covers: 40 words or more opens "A few gaps" and 39 does not; the words are already saved and locked by then; answers kept as he typed
 // them, any question or all of them skipped, a reload keeping what he had typed; the AI off, failed, or with nothing to ask, each in plain
 // words; an account written up from his words, "Not recorded" shown as a gap, a line to check, the personal note never in it; it counts only

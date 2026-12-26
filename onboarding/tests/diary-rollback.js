@@ -1,10 +1,10 @@
-// Builds the rollback test for migration 100 (the Diary, passes 1 and 2): the whole migration goes inside the test's DO block. Run:
+// Builds the rollback test for migration 109 (the Diary, passes 1 and 2): the whole migration goes inside the test's DO block. Run:
 //   node onboarding/tests/diary-rollback.js > <file>.sql
 // and execute the output on the local stand-in (tests/timeline2-standin.sql's chain, then 074 to 078 as real migrations) or, once Tim says
-// "ready", as the practice run on live (tests/diary-practice.sql is this output kept in the repository: rebuild it after any change to 100
+// "ready", as the practice run on live (tests/diary-practice.sql is this output kept in the repository: rebuild it after any change to 109
 // or to diary-rollback.sql). It raises at the end, so nothing is kept. (Named .js, not .test.js, so run-all.js doesn't run it.)
 const fs = require('fs'), path = require('path');
-const src = fs.readFileSync(path.join(__dirname, '..', 'migrations', '100_diary.sql'), 'utf8');
+const src = fs.readFileSync(path.join(__dirname, '..', 'migrations', '109_diary.sql'), 'utf8');
 // whole-line comments are left out to keep the statement small
 const mig = src.split('\n').filter(l => !/^\s*--/.test(l)).join('\n').trim();
 for (const tag of ['$mig$', '$t$']) if (mig.includes(tag)) throw new Error('tag clash ' + tag);

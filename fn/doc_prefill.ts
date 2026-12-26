@@ -32,7 +32,7 @@ Deno.serve(async (req) => {
     const key = (Deno.env.get("ANTHROPIC_API_KEY") || "").trim();
     const body = await req.json();
 
-    // 100 (diary_ai_handler.ts): the Diary's guiding questions and tidied account. The entry is read by the database, never from the request.
+    // 109 (diary_ai_handler.ts): the Diary's guiding questions and tidied account. The entry is read by the database, never from the request.
     if (body.mode === "diary_questions" || body.mode === "diary_account") {
       const { data: who } = await userClient.auth.getUser(); const dbD = admin();
       const out = await diaryAi({

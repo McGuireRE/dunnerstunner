@@ -1,4 +1,4 @@
-// The Diary with no signal, and never losing his words (100), against the mock database, with made-up people and places only. Covers: an
+// The Diary with no signal, and never losing his words (109), against the mock database, with made-up people and places only. Covers: an
 // entry is on the phone before the box is cleared; written with no signal it waits, shown with its words, and sends once by itself; a day
 // "Just now" or "Earlier today" stays the right day when it is sent days later, or when the page was left open over midnight; a reply lost
 // after it saved: sent again with the same key, one entry; records that are busy: it waits and goes again; a refusal keeps the entry with its

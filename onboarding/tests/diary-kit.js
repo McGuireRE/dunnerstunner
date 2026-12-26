@@ -1,4 +1,4 @@
-// What the Diary's browser tests share (100): the built portal at 390 px against the mock database, with made-up people and places only.
+// What the Diary's browser tests share (109): the built portal at 390 px against the mock database, with made-up people and places only.
 // Not a test itself: diary.test.js, diary-no-signal.test.js and diary-account.test.js use it.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..'), rd = f => fs.readFileSync(f, 'utf8');

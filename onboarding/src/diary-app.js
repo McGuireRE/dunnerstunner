@@ -1,4 +1,4 @@
-  /* ───────── 100: the Diary (onboarding/DIARY-PLAN.md; Tim, 25 December 2026: "Yes to 1 2 3 4 6. No to 5.") ─────────
+  /* ───────── 109: the Diary (onboarding/DIARY-PLAN.md; Tim, 25 December 2026: "Yes to 1 2 3 4 6. No to 5.") ─────────
      What was said or done, in Tim's own words, locked with when it happened and when it was recorded. A diary entry IS a touch. The shared
      rules (days and times, headings, who and where from his words) are in diary-core.js (window.DY).
      His words are never lost: what he types is kept on this phone as he types it (a draft, one for each place he started from); "Save and
@@ -376,7 +376,7 @@
   const dyListArgs = x => ({ p: Object.assign({ limit: 40 }, DYL.filter ? { filter: DYL.filter } : {}, DYL.q ? { q: DYL.q } : {}, x) });
   async function dyListLoad(quiet) {
     const s = ++DYL.seq, box = $('#dyList'); if (!box) return; if (!quiet) { box.innerHTML = '<div class="loading">Loading...</div>'; $('#dyMore').innerHTML = ''; }
-    const r = await dyAsk('agent_diary_list', dyListArgs(quiet && DYL.entries.length > 40 ? { limit: Math.min(100, DYL.entries.length + 1) } : {})); if (s !== DYL.seq || !$('#dyList')) return;
+    const r = await dyAsk('agent_diary_list', dyListArgs(quiet && DYL.entries.length > 40 ? { limit: Math.min(109, DYL.entries.length + 1) } : {})); if (s !== DYL.seq || !$('#dyList')) return;
     if (r.error || !r.data) { if (quiet) return; DYL.entries = []; box.innerHTML = `<div class="card note tight" id="dyListOff"><p class="small" style="margin:0">${dyOff() || netErr(r.error) ? 'The entries already saved need signal to show. A new one can be written now.' : 'The entries didn\'t load: ' + esc(dySaid(r.error))}</p><div class="toolbar"><button class="btn ghost" type="button" id="dyAgain">Try again</button></div></div>`; $('#dyAgain').addEventListener('click', () => dyListLoad()); return; }
     DYL.entries = r.data.entries || []; DYL.more = !!r.data.more; DYL.n = +r.data.to_approve || 0; dyListDraw();
   }

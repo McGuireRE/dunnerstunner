@@ -1,4 +1,4 @@
-// The Diary (100) with a slow photo, and with the portal open in two tabs, against the mock database with made-up people and places only.
+// The Diary (109) with a slow photo, and with the portal open in two tabs, against the mock database with made-up people and places only.
 // Covers: a photo still being got ready holds Next, then goes on by itself, and is on the entry; several, one of them no good; a page closed
 // and opened again while a photo is being got ready keeps the photo and the newer words; an entry sent by another tab still sends its photo;
 // two new notes in two tabs are both kept, whichever is saved first; a second copy opened as a correction says what goes in, and its photo is

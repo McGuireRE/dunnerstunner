@@ -1,4 +1,4 @@
-// Tests of doc-prefill's Diary modes (100): fn/diary_ai_handler.ts and its model code in fn/prefill_shared.ts, with fakes for the database and
+// Tests of doc-prefill's Diary modes (109): fn/diary_ai_handler.ts and its model code in fn/prefill_shared.ts, with fakes for the database and
 // the model (no model is ever called, nothing is written). Covers: a bad id refused; the entry read from the database only; no words, no
 // key and a failed, cut-off or wordless answer all soft and logged, with nothing saved; Haiku for the questions, Sonnet for the account; the
 // words sent as data, never instructions; only checklist headings, each once, never a question already asked, six at most; an account

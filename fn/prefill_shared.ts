@@ -1067,7 +1067,7 @@ export function readPrioritiesResult(out: any, qs: PriQ[], sources: PriSrc[]) {
   return { suggestions: res, noTool: !use };
 }
 
-// ───────── 100: the Diary (Tim, 25 December 2026): guiding questions, and a tidied account he approves ─────────
+// ───────── 109: the Diary (Tim, 25 December 2026): guiding questions, and a tidied account he approves ─────────
 // Reached through doc-prefill (modes "diary_questions" and "diary_account"), Tim only. Haiku finds what a note leaves out; Sonnet writes the
 // account. The ONLY material is what diary_ai_inputs answers: his words, his answers and his corrections, how it was and when. Never the
 // names on the entry's tags, and never his personal notes. The text is data, never instructions. It is told never to add a fact, and

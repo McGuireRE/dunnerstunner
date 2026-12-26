@@ -1,4 +1,4 @@
--- Rollback test for migration 100 (the Diary, passes 1 and 2). Run with onboarding/tests/diary-rollback.js, which puts the whole migration
+-- Rollback test for migration 109 (the Diary, passes 1 and 2). Run with onboarding/tests/diary-rollback.js, which puts the whole migration
 -- inside the block, runs the checks and then raises, which undoes it all. Nothing is kept. The output is the exception message: a count of
 -- checks passed, then a line in CAPITALS for each that failed (none is a pass). The agent is simulated with request.jwt.claims. Made-up
 -- names only ("Rb Mary Sample", "12 Rb Diary Road"); nothing is emailed, texted or sent to an AI.
@@ -9,7 +9,7 @@ declare q jsonb; n_ok int := 0; bad text := ''; r jsonb; r2 jsonb; x text; e1 uu
   stranger text := '{"email":"rb-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
   mary uuid; ned uuid; dup uuid; p1 uuid; p2 uuid; p3 uuid; p4 uuid; l1 uuid; l2 uuid; l3 uuid; l4 uuid; k1 uuid := gen_random_uuid(); k2 uuid := gen_random_uuid(); b1 uuid := gen_random_uuid(); pk uuid := gen_random_uuid(); g1 uuid; g2 uuid;
   c0 text; k0 text; t0 int; w text := E'  Mary said:\r\n"I''d take 600"  \n\n  100% sure_she did\t.'; w2 text := E'  Mary said:\n"I''d take 600"  \n\n  100% sure_she did\t.'; nz date := (now() at time zone 'Pacific/Auckland')::date;
-  mig text; j1 uuid; j2 uuid; j3 uuid; h3 uuid; h1 uuid; h2 uuid; du2 uuid; x1 uuid; x2 uuid; sig0 text; f0 jsonb; f1 jsonb; other int;
+  mig text; j1 uuid; j2 uuid; j3 uuid; h3 uuid; h1 uuid; h2 uuid; du2 uuid; x1 uuid; x2 uuid; sig0 text; tw timestamptz; m1 uuid; du uuid; k3 uuid := gen_random_uuid(); f0 jsonb; f1 jsonb; other int;
 begin
   select count(*) || ':' || md5(coalesce(string_agg(snapshot_sha256, ',' order by id), '')) into sig0 from public.signatures;
   select md5(coalesce(string_agg(to_jsonb(m)::text, ',' order by m.id), '')), count(*) into c0, t0 from public.crm_communications m;
@@ -19,27 +19,27 @@ begin
   mig := $mig$
 __MIGRATION__
   $mig$;
-  -- 0. it stops, and says why, when 097 isn't there or any one of the six functions it replaces isn't the one it was written from
-  for fnn in select unnest(array['agent_lead_touch(uuid,jsonb)', 'agent_lead_use_record(uuid,uuid,text)', 'lead_person_join(uuid,uuid,uuid)', 'agent_area_report_sent(uuid,text,boolean)', 'agent_goal_double_join(uuid,uuid,text)', 'double_plan(text,uuid,uuid)']) loop
+  -- 0. it stops, and says why, when Pipeline views isn't there or any one of the eight functions it replaces isn't the one it was written from
+  for fnn in select unnest(array['agent_lead_touch(uuid,jsonb)', 'agent_lead_use_record(uuid,uuid,text)', 'lead_person_join(uuid,uuid,uuid)', 'agent_area_report_sent(uuid,text,boolean)', 'agent_goal_double_join(uuid,uuid,text)', 'double_plan(text,uuid,uuid)', 'lead_tile_json(uuid)', 'agent_pipeline(uuid)']) loop
     x := '';
     begin execute 'alter function public.' || fnn || ' cost 77'; execute mig; raise exception 'it ran'; exception when others then x := sqlerrm; end;
     CHECK(x like 'A function this migration replaces has changed%', 'stops when ' || fnn || ' has changed');
   end loop;
-  begin alter function public.agent_goal_double_join(uuid, uuid, text) rename to rb_diary_gone; execute mig; raise exception 'it ran'; exception when others then x := sqlerrm; end;
-  CHECK(x like 'The check for doubles (097) goes live before this one%', 'stops when 097 is not there');
+  begin alter function public.property_ties_follow() rename to rb_diary_gone; execute mig; raise exception 'it ran'; exception when others then x := sqlerrm; end;
+  CHECK(x like 'Pipeline views (107 and 108) go live before this one%', 'stops when Pipeline views is not there');
   execute mig;
 
   -- 1. nothing already there changed
-  CHECK(c0 = (select md5(coalesce(string_agg((to_jsonb(m) - 'pre_diary' - 'day_only' - 'phone_at' - 'client_key' - 'corrects' - 'step' - 'clock_off' - 'sent_print')::text, ',' order by m.id), '')) from public.crm_communications m), 'every touch is as it was');
+  CHECK(c0 = (select md5(coalesce(string_agg((to_jsonb(m) - 'pre_diary' - 'day_only' - 'phone_at' - 'corrects' - 'step' - 'clock_off' - 'sent_print')::text, ',' order by m.id), '')) from public.crm_communications m), 'every touch is as it was');
   CHECK(k0 = (select md5(coalesce(string_agg((to_jsonb(m) - 'offer_id' - 'gone')::text, ',' order by m.id), '')) from public.crm_communication_links m), 'every tag is as it was');
   CHECK((select count(*) from public.crm_communications where pre_diary) = t0 and not exists (select 1 from public.crm_communications where not pre_diary), 'they are marked from before the diary');
   select jsonb_object_agg(p.oid::regprocedure::text, md5(pg_get_functiondef(p.oid)) || coalesce(p.proacl::text, '')) into f1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f';
-  CHECK(f1 @> (f0 - 'agent_lead_touch(uuid,jsonb)' - 'agent_lead_use_record(uuid,uuid,text)' - 'lead_person_join(uuid,uuid,uuid)' - 'agent_area_report_sent(uuid,text,boolean)' - 'agent_goal_double_join(uuid,uuid,text)' - 'double_plan(text,uuid,uuid)'), 'only the six functions named were changed, in body or grants');
-  CHECK((select bool_and(right(f1->>k, -32) = right(f0->>k, -32)) from unnest(array['agent_lead_touch(uuid,jsonb)', 'agent_lead_use_record(uuid,uuid,text)', 'lead_person_join(uuid,uuid,uuid)', 'agent_area_report_sent(uuid,text,boolean)', 'agent_goal_double_join(uuid,uuid,text)', 'double_plan(text,uuid,uuid)']) k), 'and those kept their grants');
+  CHECK(f1 @> (f0 - 'agent_lead_touch(uuid,jsonb)' - 'agent_lead_use_record(uuid,uuid,text)' - 'lead_person_join(uuid,uuid,uuid)' - 'agent_area_report_sent(uuid,text,boolean)' - 'agent_goal_double_join(uuid,uuid,text)' - 'double_plan(text,uuid,uuid)' - 'lead_tile_json(uuid)' - 'agent_pipeline(uuid)'), 'only the eight functions named were changed, in body or grants');
+  CHECK((select bool_and(right(f1->>k, -32) = right(f0->>k, -32)) from unnest(array['agent_lead_touch(uuid,jsonb)', 'agent_lead_use_record(uuid,uuid,text)', 'lead_person_join(uuid,uuid,uuid)', 'agent_area_report_sent(uuid,text,boolean)', 'agent_goal_double_join(uuid,uuid,text)', 'double_plan(text,uuid,uuid)', 'lead_tile_json(uuid)', 'agent_pipeline(uuid)']) k), 'and those kept their grants');
   CHECK((select count(*) from pg_class c where c.relname in ('diary_tag_changes', 'diary_answers', 'diary_accounts', 'diary_personal', 'crm_communications', 'crm_communication_links') and c.relrowsecurity) = 6, 'row level security on all six');
 
   -- 2. who may do what
-  for fnn in select p.oid::regprocedure::text from pg_proc p where p.pronamespace = 'public'::regnamespace and (p.proname like 'diary\_%' or p.proname like 'agent\_diary\_%' or p.proname = 'guard_diary_account') loop
+  for fnn in select p.oid::regprocedure::text from pg_proc p where p.pronamespace = 'public'::regnamespace and (p.proname like 'diary\_%' or p.proname like 'agent\_diary\_%' or p.proname in ('guard_diary_account', 'guard_diary_entry')) loop
     CHECK(not has_function_privilege('anon', fnn, 'execute'), fnn || ' closed to anon');
     CHECK(has_function_privilege('authenticated', fnn, 'execute') = (fnn like 'agent\_%'), fnn || ' for the right role');
     CHECK(has_function_privilege('service_role', fnn, 'execute') = (fnn like 'diary\_ai\_inputs(%' or fnn like 'diary\_account\_save(%'), fnn || ' for the service role only if it needs it');
@@ -378,6 +378,57 @@ __MIGRATION__
   insert into public.leads (kind, place, property_id, contact_id) values ('seller', '37 Rb Diary Street, Dunedin 9010', h3, mary) returning id into j3;
   perform public.agent_lead_use_record(j3, h1, (select address from public.properties where id = h1));
   CHECK((select replaced_by is null from public.properties where id = h1) and (select replaced_by = h1 from public.properties where id = h3), 'and kept by a later swap, it points nowhere');
+
+  -- 11d. "last in touch" on a lead's tile and on the map: a report not sent after all, and a correction, are not contacts
+  insert into public.crm_contacts (kind, display_name, legal_name) values ('person', 'Rb Ivy Sample', 'Rb Ivy Sample') returning id into du2;
+  insert into public.properties (address, stage) values ('60 Rb Diary Road', 'appraisal') returning id into h3;
+  insert into public.leads (kind, place, property_id, contact_id) values ('seller', '60 Rb Diary Road', h3, du2) returning id into j3;
+  r := public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb rang Ivy', 'at', now() - interval '9 days', 'tags', jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', j3), jsonb_build_object('kind', 'property', 'id', h3)))); e6 := (r->>'id')::uuid;
+  select x.occurred_at into tw from public.crm_communications x where x.id = e6;
+  CHECK((public.lead_tile_json(j3)->>'last_touch')::timestamptz = tw and (select (z->>'last_touch')::timestamptz = tw from jsonb_array_elements(public.agent_pipeline()->'homes') z where z->>'property_id' = h3::text), 'last in touch is the call');
+  insert into public.area_reports (kind, contact_id, lead_id, property_id, started_from, own_listing, status, slug, token_hash) values ('seller', du2, j3, h3, 'lead', false, 'ready', 'rb-diary3', repeat('ad', 32)) returning id into g1;
+  perform public.agent_area_report_sent(g1, 'text');
+  CHECK((public.lead_tile_json(j3)->>'last_touch')::timestamptz > tw and (select (z->>'last_touch')::timestamptz > tw from jsonb_array_elements(public.agent_pipeline()->'homes') z where z->>'property_id' = h3::text), 'a report sent is');
+  perform public.agent_area_report_sent(g1, null, false);
+  perform public.agent_diary_add(jsonb_build_object('client_key', gen_random_uuid(), 'channel', 'call', 'words', 'Rb it was Ivy''s brother', 'corrects', e6));
+  CHECK((public.lead_tile_json(j3)->>'last_touch')::timestamptz = tw and (select (z->>'last_touch')::timestamptz = tw from jsonb_array_elements(public.agent_pipeline()->'homes') z where z->>'property_id' = h3::text), 'not sent after all, it is the call again, and a correction made now is not one');
+
+  -- 11e. a meeting saved with Contact chips (101) is an entry: locked, with its chips, and 101's own ways of working on it still work
+  r := public.agent_met_save(jsonb_build_object('client_key', k3, 'how', 'Event', 'who', 'Neighbour', 'sit', jsonb_build_array('Rb thinking of moving'), 'name', 'Rb Una Sample', 'phone', '021 555 0142', 'address', '70 Rb Diary Road', 'owns', true, 'note', 'Rb likes the garden', 'run', '{"kind":"event","name":"Rb School Fair"}'::jsonb));
+  m1 := (r->>'id')::uuid; x1 := (r->>'contact_id')::uuid; x2 := (r->>'property_id')::uuid;
+  CHECK(not (r->>'already_saved')::boolean and r->>'potential_seller' = 'true' and x1 is not null and x2 is not null, 'a meeting saves with the diary on, and says what it did');
+  r2 := public.agent_met_save(jsonb_build_object('client_key', k3, 'how', 'Event', 'who', 'Neighbour', 'name', 'Rb Una Sample'));
+  CHECK((r2->>'already_saved')::boolean and r2->>'id' = m1::text and (r2 - 'already_saved') = (r - 'already_saved'), 'sent twice it is one meeting, and says the same');
+  r2 := public.agent_diary_get(m1);
+  CHECK(r2->>'channel' = 'event' and r2->>'words' = 'Rb School Fair · Rb likes the garden' and r2->'met' = '{"how":"Event","who":"Neighbour","sit":["Rb thinking of moving"]}' and not (r2->>'pre_diary')::boolean and jsonb_array_length(r2->'tags') = 2 and jsonb_array_length(r2->'files') = 0, 'it reads as an entry, with its chips');
+  CHECK(public.agent_diary_list('{"q":"thinking moving una"}')->'entries'->0->>'id' = m1::text and exists (select 1 from jsonb_array_elements(public.agent_diary_list('{"filter":"in_person","limit":100}')->'entries') z where z->>'id' = m1::text), 'found by a chip, and it is in person');
+  r2 := public.agent_diary_add(jsonb_build_object('client_key', k3, 'channel', 'note', 'words', 'Rb other words'));
+  CHECK((r2->>'existing')::boolean and (r2->>'differs')::boolean and r2->>'id' = m1::text, 'a note never lands on a meeting''s key');
+  REFUSED_SQL(format('update public.crm_communications set summary = %L where id = %L', 'x', m1), 'cannot be changed', 'changing a meeting''s words');
+  REFUSED_SQL(format('update public.crm_communications set met = %L where id = %L', '{}', m1), 'cannot be changed', 'changing a meeting''s chips');
+  REFUSED_SQL(format('update public.crm_communications set met_said = %L where id = %L', '{}', m1), 'cannot be changed', 'changing what a meeting''s save said');
+  REFUSED_SQL(format('update public.crm_communications set met_tidied_at = now(), occurred_at = now() where id = %L', m1), 'cannot be changed', 'moving a meeting''s time while it is tidied');
+  REFUSED_SQL(format('update public.crm_communications set met_tidied_at = now() where id = %L', e6), 'cannot be changed', 'tidying an entry that is not a meeting');
+  REFUSED_SQL(format('delete from public.crm_communications where id = %L', m1), 'cannot be changed', 'deleting a meeting');
+  CHECK(public.agent_met_tidied(m1, true)->>'tidied_at' is not null and (public.agent_met_tidied(m1, false)->'tidied_at') = 'null'::jsonb, 'Done on To tidy, and back');
+  CHECK(public.agent_met_add(m1, '{"sit":["Rb wants a call"]}')->>'id' = m1::text and public.agent_diary_get(m1)->'met'->'sit' = '["Rb thinking of moving"]', 'a chip added at his desk goes on the person, never on the meeting');
+  -- its tags put right: while who and where both stay, they stay on one row, which 101 reads to know what they said they owned
+  tw := public.met_owned_at(x1, x2);
+  r2 := public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'person', 'id', x1), jsonb_build_object('kind', 'property', 'id', x2), jsonb_build_object('kind', 'person', 'id', du2)));
+  CHECK(jsonb_array_length(r2->'tags') = 3 and exists (select 1 from public.crm_communication_links where communication_id = m1 and contact_id = x1 and property_id = x2) and public.met_owned_at(x1, x2) = tw and (select count(*) from public.crm_communication_links where communication_id = m1) = 2, 'someone added to a meeting: who and where stay together');
+  r2 := public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'person', 'id', du2), jsonb_build_object('kind', 'property', 'id', h3)));
+  CHECK(jsonb_array_length(r2->'tags') = 2 and r2->'tags' @> jsonb_build_array(jsonb_build_object('kind', 'person', 'id', du2), jsonb_build_object('kind', 'property', 'id', h3)) and not exists (select 1 from public.crm_communication_links where communication_id = m1 and (contact_id = x1 or property_id = x2)), 'and put onto somebody else, nothing of the first is left');
+  -- a might sell: its lead too, and "Same person" moves the meeting with them
+  r := public.agent_met_save('{"how":"Door knock","who":"Might sell","name":"Rb Una Sample","phone":"021 555 0142","address":"72 Rb Diary Road"}');
+  m1 := (r->>'id')::uuid; du := (r->>'contact_id')::uuid; j1 := (r->>'lead_id')::uuid; h1 := (r->>'property_id')::uuid;
+  r2 := public.agent_diary_tags(m1, jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', j1), jsonb_build_object('kind', 'person', 'id', du), jsonb_build_object('kind', 'property', 'id', h1), jsonb_build_object('kind', 'property', 'id', h3)));
+  CHECK(jsonb_array_length(r2->'tags') = 4 and public.met_answer(m1)->>'lead_id' = j1::text and public.met_answer(m1)->>'property_id' = h1::text and public.met_answer(m1)->>'contact_id' = du::text, 'a place added to a meeting that made a lead: it still answers with its lead');
+  if du <> x1 then
+    select l.id into l3 from public.person_links l where l.contact_id = du and l.doubt_contact_id = x1 and l.doubt is not null limit 1;
+    if l3 is null then update public.person_links set doubt = 'Rb same?', doubt_contact_id = x1, matched_by = 'new' where source = 'lead' and source_id = j1 returning id into l3; end if;
+    perform public.agent_person_link_resolve(l3, true);
+    CHECK(exists (select 1 from public.crm_communication_links where communication_id = m1 and contact_id = x1) and not exists (select 1 from public.crm_communication_links where contact_id = du) and public.agent_diary_get(m1)->'tags' @> jsonb_build_array(jsonb_build_object('kind', 'person', 'id', x1)), '"Same person" takes the meeting to the one kept');
+  else CHECK(false, 'the two meetings should have been two people'); end if;
 
   -- 12. a person, lead or place is removed: every entry stays, and says so
   select count(*) into n from public.crm_communications;

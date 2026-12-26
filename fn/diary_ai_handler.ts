@@ -1,4 +1,4 @@
-// The Diary modes of the doc-prefill edge function (100; onboarding/DIARY-PLAN.md). fn/doc_prefill.ts is the deployed entry and checks the
+// The Diary modes of the doc-prefill edge function (109; onboarding/DIARY-PLAN.md). fn/doc_prefill.ts is the deployed entry and checks the
 // caller is Tim (is_agent) before either runs. Tested by onboarding/tests/diary-fn.test.js with fakes (no model, no database).
 //   diary_questions: Haiku reads one entry and answers the few questions it leaves open. Nothing is saved: a question is kept only with
 //                    Tim's answer, or his skip (agent_diary_answer).
