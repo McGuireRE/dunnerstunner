@@ -675,7 +675,7 @@ begin
     where q.kind = 'mark' and q.lockedon_id = p_contact::text and z.a is not null and q.fields->'by' is distinct from z.a;
   return new_;
 end $$;
--- someone who only shares a marked person's email or phone number: no email or call until Tim says whether they are the marked one (To check). A letter isn't held
+-- someone who only shares a marked person's email or phone number: no email or call until Tim says whether they are the marked one (To check). A letter is held only in the marked name or at that home (5a)
 create function public.lockedon_ask(p_contact uuid, r jsonb) returns boolean language sql security definer set search_path = public as $$
   select public.lockedon_close(p_contact, case when z.n = '{}' then public.lockedon_asked(r) when public.lockedon_flag(public.lockedon_said(r, p_contact) - 'client_id') is distinct from 'ask' then z.n else public.lockedon_asked(r) || z.n end)
     from (select array(select 'number:' || public.lockedon_text(r, 'client_id', 200) where public.lockedon_number(public.lockedon_said(r, p_contact)) = 'ask'
@@ -1259,7 +1259,7 @@ begin
     end if;
   end if;
   if cid is not null and fl = 'ask' and not dnc and (public.lockedon_on(cid)).state = 'check' then
-    why := concat_ws('. ', nullif(why, ''), 'LockedOn says do not contact for someone ' || case when public.lockedon_number(r) = 'ask' then 'else with this LockedOn number' when public.lockedon_nameless(r - 'client_id') then 'of this name' else 'else with this email or number' end || ', so emails and calls to them are off until you say in To check if it is them (a letter isn''t held)'); end if;
+    why := concat_ws('. ', nullif(why, ''), 'LockedOn says do not contact for someone ' || case when public.lockedon_number(r) = 'ask' then 'else with this LockedOn number' when public.lockedon_nameless(r - 'client_id') then 'of this name' else 'else with this email or number' end || ', so emails and calls to them are off until you say in To check if it is them (letters stop only in the marked name)'); end if;
   if ch->>'person' = 'none' then keep := true; end if;   -- "Leave the person off", said once, holds for this home too
   -- a mark whose person is not certain: on the person made just now, in this row while it waits, or found its own place
   if dnc and mark_ is null then
@@ -1372,6 +1372,51 @@ begin
   perform public.lockedon_looks();   -- (whoever he saved while this, or another, was under way)
   return jsonb_build_object('rows', res, 'counts', cn, 'marks', mk, 'earlier', ea, 'mark', md5(ea::text || (select string_agg(concat_ws(':', q->>'n', q->>'is', q->>'person', q->>'why', q->>'dnc', q->>'marked', q->>'asking'), '|' order by o) from jsonb_array_elements(res) with ordinality z(q, o))));
 end $$;
+-- ── 5a. Letters stop too ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+-- Somebody LockedOn marks do not contact is not sent a letter or a flyer either, in the portal or not: a "do not contact" of Prospecting's own (103,
+-- outreach_stops), in the name LockedOn gives and at the home's address, tied to no person. Whoever is marked in People has one from 103's own sweep and gets no
+-- second. It stays until he lifts it in Prospecting, whatever becomes of the import or the mark, and one he has lifted is not put on again.
+-- (All of it is these two functions and the calls to them in lockedon_feed, agent_lockedon_import and agent_lockedon_undo.)
+-- First, before LockedOn's own lock, as 103 has it: its lock, then every letter these names and addresses bear on, in id order. Answers what to put on:
+-- {names, people, address, key} for each. A name of one word says nothing by itself, so then only the address is held, and "The Owner" is nobody's; the home somebody visited is not theirs
+create function public.lockedon_letters_take(p_rows jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare x jsonb; w jsonb := '[]'::jsonb; ppl text[]; ad text; ky text; wo text[];
+begin
+  if jsonb_typeof(p_rows) is distinct from 'array' then return w; end if;
+  for x in select z from jsonb_array_elements(p_rows) with ordinality q(z, o) where o <= 100 and jsonb_typeof(z) = 'object' and public.lockedon_marked(z, 'dnc') order by o loop
+    ppl := array(select t from unnest(public.outreach_people(to_jsonb(regexp_replace(public.lockedon_text(x, 'name', 200), '\s*\+\s*', ' & ', 'g')))) with ordinality q(t, o) where position(' ' in public.directory_fold(t)) > 0 and public.directory_fold(t) !~ '^((to|the|and|or|new|current|registered|property|home|homeowners?|house|owners?|occupiers?|occupants?|residents?|tenants?|householders?|vendors?|sellers?|unknown|not|known|no|name)( |$))+$' order by o);
+    ppl := public.outreach_askers(ppl, public.outreach_aside(ppl, '{}', '{}'));
+    ad := case when x->>'type' = 'inspection' then '' else public.lead_addr(public.lockedon_text(x, 'address', 300)) end; ky := case when length(ad) >= 3 then public.outreach_key(ad, '') end;
+    if cardinality(ppl) = 0 and ky is null then continue; end if;
+    x := jsonb_build_object('names', coalesce(nullif(array_to_string(ppl, ' and '), ''), ad) || ' (marked in LockedOn)', 'people', case when cardinality(ppl) = 0 then array[ad] else ppl end, 'address', case when ky is null then '' else ad end, 'key', ky);
+    if not w @> jsonb_build_array(x) then w := w || jsonb_build_array(x); end if;
+  end loop;
+  if jsonb_array_length(w) = 0 then return w; end if;
+  perform pg_advisory_xact_lock(hashtext('public.outreach'));
+  -- (every letter that shares a word of a name, or a number and street: more than are stopped, in one look. Which ones they are is worked out once, at the end)
+  wo := public.outreach_words('', array(select t from jsonb_array_elements(w) z cross join lateral unnest(public.outreach_folds(array(select jsonb_array_elements_text(z->'people')))) t));
+  perform 1 from public.outreach_rows r where r.name_words && wo or split_part(r.addr_key, '|', 1) = any (array(select public.outreach_place(z->>'key') from jsonb_array_elements(w) z where z->>'key' is not null)) order by r.id for update;
+  return w;
+end $$;
+-- and last, once it is known who the marks are on
+create function public.lockedon_letters_put(p_want jsonb) returns void language plpgsql security definer set search_path = public as $$
+declare x jsonb; ppl text[]; f text[]; ky text; bs uuid[] := '{}'; on_ text[];
+begin
+  if jsonb_array_length(p_want) = 0 then return; end if;
+  -- (whoever is marked in People, by each name 103 stops their letters for: only those whose names have every word of one of these)
+  with n as materialized (select distinct string_to_array(public.directory_fold(v), ' ') t from jsonb_array_elements(p_want) z cross join lateral jsonb_array_elements_text(z->'people') v),
+    c as materialized (select k.id, string_to_array(public.directory_fold(concat_ws(' ', k.display_name, k.legal_name, k.first_name, k.preferred_name, k.last_name)), ' ') t from public.crm_contacts k
+      where k.status = 'do_not_contact' and not coalesce(k.custom, '{}'::jsonb) ?| array['joined_to', 'outreach_to'])
+  select coalesce(array_agg(distinct public.directory_fold(m.t)), '{}') into on_ from c cross join lateral unnest(public.outreach_person_names(public.outreach_person_all(c.id))) m(t) where exists (select 1 from n where n.t <@ c.t);
+  for x in select z from jsonb_array_elements(p_want) with ordinality q(z, o) order by o loop
+    ppl := array(select jsonb_array_elements_text(x->'people')); f := public.outreach_stop_folds(x->>'names', ppl); ky := x->>'key';
+    if f <@ on_ or exists (select 1 from public.outreach_stops s where (s.folds = f or (ppl = array[x->>'address'] and s.folds = array[public.directory_fold(s.address)] and s.addr_key = ky)) and s.kind <> 'died' and case when s.lifted_at is null then s.kind = 'status' or ky is null or s.addr_key = ky
+        else s.why = 'LockedOn: do not contact' and (ky is null or s.addr_key is null or public.outreach_place(s.addr_key) = public.outreach_place(ky)) end) then continue; end if;
+    bs := bs || public.outreach_stop_apply(public.outreach_stop_put(x->>'names', ppl, x->>'address', ky, null, null, 'LockedOn: do not contact', null), null);
+  end loop;
+  perform public.outreach_settle(bs);
+end $$;
+
 -- the check list: the import itself, done and then undone, so what it says is what Bring them in will do. Nothing is kept.
 create function public.agent_lockedon_check(p jsonb) returns jsonb language plpgsql security definer set search_path = public set jit = off as $$
 declare r jsonb;
@@ -1385,12 +1430,14 @@ begin
 end $$;
 -- Bring them in: all of it or none, and only what the check list said (mark)
 create function public.agent_lockedon_import(p jsonb) returns jsonb language plpgsql security definer set search_path = public set jit = off as $$
-declare r jsonb; run uuid := gen_random_uuid();
+declare r jsonb; run uuid := gen_random_uuid(); lt jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if coalesce(p->>'mark', '') = '' then raise exception 'Look at the check list first'; end if;
+  lt := public.lockedon_letters_take(p->'rows');
   r := public.lockedon_run(p, run);
   if r->>'mark' is distinct from p->>'mark' then raise exception 'Something changed since the check list. Look at it again, then bring them in'; end if;
+  perform public.lockedon_letters_put(lt);
   return r || jsonb_build_object('run', run);
 end $$;
 
@@ -1430,9 +1477,10 @@ end $$;
 -- alone has nowhere else to go, so that Undo is refused. Rows Tim has settled since are his, and stay.
 create function public.agent_lockedon_undo(p_run uuid) returns jsonb language plpgsql security definer set search_path = public set jit = off as $$
 declare rn public.lockedon_runs; e jsonb; m jsonb; q jsonb; ok_ timestamptz[]; later timestamptz[]; leads_ uuid[]; people_ uuid[]; homes_ uuid[]; u uuid; cid uuid; lid uuid; mt public.crm_contact_methods; x public.lockedon_records; w public.lockedon_records; b jsonb;
-  marks jsonb := '[]'::jsonb; holds jsonb := '[]'::jsonb; names_ text[]; no_ boolean; v text; his_ uuid[];
+  marks jsonb := '[]'::jsonb; holds jsonb := '[]'::jsonb; names_ text[]; no_ boolean; v text; his_ uuid[]; lt jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
+  if exists (select 1 from public.lockedon_runs k cross join lateral jsonb_array_elements(k.made) z where k.id = p_run and z->'made' ? 'contact') then perform pg_advisory_xact_lock(hashtext('public.outreach')); end if;   -- (the letters' lock comes first)
   perform pg_advisory_xact_lock(hashtext('lockedon'));
   select * into rn from public.lockedon_runs where id = p_run for update;
   if rn.id is null or rn.undone_at is not null then raise exception 'That import is not there now'; end if;
@@ -1441,6 +1489,8 @@ begin
   leads_ := array(select distinct (z->'made'->>'lead')::uuid from jsonb_array_elements(rn.made) z where z->'made' ? 'lead');
   people_ := array(select distinct (z->'made'->>'contact')::uuid from jsonb_array_elements(rn.made) z where z->'made' ? 'contact');
   homes_ := array(select distinct (z->'made'->>'property')::uuid from jsonb_array_elements(rn.made) z where z->'made' ? 'property');
+  -- (the marked people it made go, and letters stay stopped in their name)
+  lt := public.lockedon_letters_take((select jsonb_agg(jsonb_build_object('name', n.t, 'dnc', true) order by n.t) from public.crm_contacts c cross join lateral unnest(public.outreach_person_names(array[c.id])) n(t) where c.id = any (people_) and c.status = 'do_not_contact'));
   -- everything it made or was put on is held first, so a step being added at this moment is either seen below or refused
   perform 1 from public.leads l where l.id = any (leads_) or l.id in (select (z->>'lead')::uuid from jsonb_array_elements(rn.made) z) order by l.id for update;
   perform 1 from public.crm_contacts c where c.id = any (people_) order by c.id for update;
@@ -1543,6 +1593,7 @@ begin
   -- (one of those marks may have come with the name alone, before another row said who they are)
   foreach v in array names_ loop perform public.lockedon_mark_own(jsonb_build_object('name', v), rn.at, 'file', 'held'); end loop;
   for b in select z from jsonb_array_elements(holds) z loop perform public.lockedon_mark_hold(b->>'c', array[b->>'e'], array[b->>'p'], null, b->'fit', b->>'k'); end loop;
+  perform public.lockedon_letters_put(lt);
   update public.lockedon_runs set undone_at = now(), made = '[]'::jsonb, his = array(select unnest(his) union select unnest(his_)) where id = rn.id;
   return jsonb_build_object('undone', rn.rows, 'leads', cardinality(leads_), 'people', cardinality(people_), 'homes', cardinality(homes_));
 end $$;
@@ -2365,9 +2416,11 @@ insert into public.app_secrets (name, value) values ('lockedon_codes', encode(ex
 -- role only, and only with the secret. A repeat is harmless; an older message never overwrites a newer one. (lockedon_message does it; then whoever
 -- Tim saved while a message or import was under way is looked at.)
 create function public.lockedon_feed(p_secret text, p jsonb) returns jsonb language plpgsql security definer set search_path = public set jit = off as $$
-declare r jsonb;
+declare r jsonb; lt jsonb := '[]'::jsonb;
 begin
+  if sha256(convert_to(coalesce(p_secret, ''), 'UTF8')) = (select sha256(convert_to(s.value, 'UTF8')) from public.app_secrets s where s.name = 'lockedon_feed') then lt := public.lockedon_letters_take(jsonb_build_array(p)); end if;
   r := public.lockedon_message(p_secret, p);
+  if coalesce(r->>'refused', 'on') = 'on' then perform public.lockedon_letters_put(lt); end if;   -- (a visit with a wrong day: its mark is kept all the same)
   if not r ? 'refused' then perform public.lockedon_looks(); end if;
   return r;
 end $$;
@@ -2527,7 +2580,7 @@ grant execute on function public.lockedon_feed(text, jsonb) to service_role;
 revoke all on function public.map_keys(text), public.map_key(text), public.map_key_street(text), public.map_point_put(text, text, double precision, double precision, text, text, jsonb), public.map_point_json(public.map_points), public.map_same_house(text, text), public.map_point_from_lookup(),
   public.lockedon_never(text), public.lockedon_text(jsonb, text, int), public.lockedon_word_stage(text), public.lockedon_name(uuid), public.lockedon_just_made(uuid), public.lockedon_homes(), public.lockedon_person_is(jsonb, uuid), public.lockedon_no_contact(uuid, text, jsonb), public.lockedon_mark_ways(uuid, jsonb),
   public.lockedon_person_fill(uuid, jsonb), public.lockedon_person_make(jsonb), public.lockedon_lead_person(uuid, uuid, text), public.lockedon_property_put(jsonb, timestamptz, jsonb, text, uuid, boolean), public.lockedon_take(jsonb, jsonb),
-  public.lockedon_run(jsonb, uuid), public.lockedon_his(), public.lockedon_touched(regclass, uuid, timestamptz[]), public.lockedon_hold(regclass, uuid, timestamptz[], timestamptz[], text), public.lockedon_marked(jsonb, text), public.lockedon_flagged(jsonb), public.lockedon_not_for(text, jsonb), public.lockedon_off_them(jsonb, uuid), public.lockedon_code(text), public.lockedon_reach(text, text), public.lockedon_holders(text, text), public.lockedon_names(text), public.lockedon_who(jsonb, jsonb), public.lockedon_details(jsonb),
+  public.lockedon_letters_take(jsonb), public.lockedon_letters_put(jsonb), public.lockedon_run(jsonb, uuid), public.lockedon_his(), public.lockedon_touched(regclass, uuid, timestamptz[]), public.lockedon_hold(regclass, uuid, timestamptz[], timestamptz[], text), public.lockedon_marked(jsonb, text), public.lockedon_flagged(jsonb), public.lockedon_not_for(text, jsonb), public.lockedon_off_them(jsonb, uuid), public.lockedon_code(text), public.lockedon_reach(text, text), public.lockedon_holders(text, text), public.lockedon_names(text), public.lockedon_who(jsonb, jsonb), public.lockedon_details(jsonb),
   public.lockedon_held(jsonb), public.lockedon_client_put(jsonb, text, boolean, jsonb, timestamptz, text), public.lockedon_mark_key(jsonb), public.lockedon_mark(jsonb, uuid), public.lockedon_mark_done(jsonb, uuid), public.lockedon_fit_all(uuid), public.lockedon_gave(jsonb, jsonb), public.lockedon_whose(jsonb), public.lockedon_gave_rest(jsonb, jsonb, boolean), public.lockedon_number_moved(public.lockedon_records, jsonb), public.lockedon_mark_put(jsonb, jsonb, timestamptz, text, text), public.lockedon_mark_move(public.lockedon_records, text), public.lockedon_mark_own(jsonb, timestamptz, text, text), public.lockedon_alone(public.lockedon_records), public.lockedon_away(uuid), public.lockedon_nameless(jsonb), public.lockedon_by(jsonb), public.lockedon_marked_by(uuid), public.lockedon_join(uuid, uuid), public.lockedon_mark_hold(text, text[], text[], uuid, jsonb, text, boolean), public.lockedon_fit(text[]), public.lockedon_fits(jsonb, jsonb), public.lockedon_fit_of(uuid), public.lockedon_nm(jsonb, jsonb, text), public.lockedon_flag(jsonb), public.lockedon_said(jsonb, uuid), public.lockedon_name_way(text), public.lockedon_flag_row(jsonb), public.lockedon_alike(text[]), public.lockedon_couple(uuid, text), public.lockedon_would(jsonb, uuid), public.lockedon_shut(public.crm_contact_methods), public.lockedon_settle(uuid, jsonb), public.lockedon_waiting(uuid), public.lockedon_keys(uuid), public.lockedon_marks_of(uuid), public.lockedon_asked(jsonb), public.lockedon_others(jsonb, text, jsonb), public.lockedon_wins(), public.lockedon_on(uuid), public.lockedon_why(boolean), public.lockedon_close(uuid, text[]), public.lockedon_ask(uuid, jsonb), public.lockedon_open(uuid, text), public.lockedon_not_them(text[], uuid), public.lockedon_left(jsonb), public.lockedon_carry(uuid, uuid), public.lockedon_repoint(text, uuid, uuid),
   public.lockedon_not_theirs(text, uuid[], jsonb), public.lockedon_all(jsonb, text), public.lockedon_more(jsonb), public.lockedon_with(jsonb, jsonb), public.lockedon_each(jsonb), public.lockedon_holding(jsonb), public.lockedon_number(jsonb), public.lockedon_own_number(uuid), public.lockedon_mark_others(jsonb, uuid, boolean), public.lockedon_named(jsonb), public.lockedon_back(), public.lockedon_added(), public.lockedon_renamed(), public.lockedon_look(uuid, uuid, jsonb), public.lockedon_look_now(uuid, uuid, jsonb), public.lockedon_looks(), public.lockedon_message(text, jsonb),
   public.lockedon_as_left(public.lockedon_records), public.lockedon_method_left(public.crm_contact_methods) from public, anon, authenticated;

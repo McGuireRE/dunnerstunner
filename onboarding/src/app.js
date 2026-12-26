@@ -14424,7 +14424,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const mk = $('#ppMark', card); if (mk) (async () => {
       let m = null; try { const { data, error } = await sb.rpc('agent_lockedon_mark', { p_contact: c.id }); if (!error) m = data; } catch (_) { }
       if (!m || !mk.isConnected) return; const n = +m.ways || 0, wt = m.waits || [], offText = !wt.length ? 'Take the mark off' : wt.length === 1 ? 'Take it off both' : 'Take it off them all', ways = `${n === 1 ? 'the one email or number' : `the ${n} emails and numbers`} it closed`;
-      mk.innerHTML = `<span class="k">LockedOn</span><span class="v" id="ppMarkSay">${m.ask ? 'Somebody LockedOn marks do not contact has the same email, number or name. Emails and calls to this person are off until you say if it is them. A letter isn\'t held.' :'LockedOn says do not contact, so nothing goes to them.'}</span>
+      mk.innerHTML = `<span class="k">LockedOn</span><span class="v" id="ppMarkSay">${m.ask ? 'Somebody LockedOn marks do not contact has the same email, number or name. Emails and calls to this person are off until you say if it is them. Letters stop only in the marked name.' :'LockedOn says do not contact, so nothing goes to them.'}</span>
         ${m.ask ? plink('leads/lockedon', 'Answer it in To check', 'btn ghost') : `<span class="small" id="ppMarkWhat">${m.own ? `They have said no to emails themselves too, and that stays.${n ? ` Taking the mark off opens ${ways}, so you can ring them or write to them yourself.` : ''}` : `Taking the mark off opens ${n ? ways + ', and nothing else' : 'emails from you to them again; it had closed no email or number'}.`} LockedOn itself isn't changed, and if it says do not contact about them again, the mark comes back.</span><span class="small" id="ppMarkLetters">Letters are separate. If Prospecting has stopped letters to them, they stay stopped until you lift that there.</span>${
           // another row in To check says the same of them, and would put it back: he is told which before he takes it off, and it comes off all or none
           wt.length ? `<span class="small" id="ppMarkWaits"><strong>${wt.length === 1 ? 'Another row from LockedOn says the same of them' : `${wt.length} more rows from LockedOn say the same of them`}</strong>, and waits in ${plink('leads/lockedon', 'To check')}: ${wt.map(w => `<span translate="no">${esc([w.name, w.address].filter(Boolean).join(', ') || 'a row with no name')}</span>`).join('; ')}. Left there, it would put the mark back.</span>` : ''}
@@ -21081,7 +21081,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   I18N.init(); I18N.setHooks({ pick: c => chooseLang(c) });
   if (APP_TRANSLATION) { const l0 = readLocalLang(); if (l0 && l0 !== 'en') chooseLang(l0, { fromRecord: true }); }
 
-  // still "Loading..." after 20 seconds: say so, with a way out, rather than a blank wait
-  setTimeout(() => { const m = main(); const l = m && m.querySelector(':scope > .loading'); if (l && m.children.length === 1) m.innerHTML = `<div class="login-card" id="slowBoot"><h1>Still loading</h1><p class="lede">This is taking longer than it should. Check you have signal, then reload. If it keeps happening, close the other tabs of this site and try again.</p><div class="toolbar"><button class="btn primary" type="button" id="slowReload">Reload</button></div></div>`; const b = $('#slowReload'); if (b) b.addEventListener('click', () => location.reload()); }, 20000);
+  // still "Loading..." after 20 seconds: say so, with a way out, rather than a blank wait. The 20 seconds are counted for each wait of its
+  // own, from when that "Loading..." came up: one count from the opening caught whichever page he had just tapped (Tim, 27 December 2026).
+  // The "Loading..." stays on the page, out of sight, because a page draws only while it is there: a late answer still replaces this message.
+  { const lone = () => { const m = main(), l = m && m.querySelector(':scope > .loading'); return l && m.children.length === 1 ? l : null; }; let on = null, t = null;
+    const slow = l => { if (lone() !== l) return; l.style.display = 'none';
+      l.insertAdjacentHTML('afterend', `<div class="login-card" id="slowBoot"><h1>Still loading</h1><p class="lede">This is taking longer than it should. Check you have signal, then reload. If it keeps happening, close the other tabs of this site and try again.</p><div class="toolbar"><button class="btn primary" type="button" id="slowReload">Reload</button></div></div>`);
+      $('#slowReload').addEventListener('click', () => location.reload()); };
+    const look = () => { const l = lone(); if (l === on) return; clearTimeout(t); on = l; if (l) t = setTimeout(slow, 20000, l); };
+    if (main()) { new MutationObserver(look).observe(main(), { childList: true }); look(); } }
   boot().catch(e => { console.error(e); main().innerHTML = `<div class="login-card"><h1>Something went wrong</h1><p class="lede">Please refresh the page. If it keeps happening, call Tim on 027 562 7207.</p></div>`; });
 })();

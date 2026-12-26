@@ -15,7 +15,7 @@ declare out text := ''; j jsonb; j2 jsonb; j3 jsonb; x text; y text; n int; fnn 
   stranger text := '{"email":"rb-pm-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
   tims text[] := array['agent_pipeline', 'agent_map_point', 'agent_lockedon', 'agent_lockedon_check', 'agent_lockedon_import', 'agent_lockedon_undo', 'agent_lockedon_settle', 'agent_lockedon_mark', 'agent_lockedon_lift'];
   inner_ text[] := array['map_keys', 'map_key', 'map_key_street', 'map_point_put', 'map_point_json', 'map_point_from_lookup', 'lockedon_never', 'lockedon_text', 'lockedon_word_stage', 'lockedon_name', 'lockedon_just_made', 'lockedon_homes', 'lockedon_person_is', 'lockedon_no_contact',
-    'lockedon_person_fill', 'lockedon_person_make', 'lockedon_lead_person', 'lockedon_property_put', 'lockedon_take', 'lockedon_run', 'lockedon_touched',
+    'lockedon_person_fill', 'lockedon_person_make', 'lockedon_lead_person', 'lockedon_property_put', 'lockedon_take', 'lockedon_letters_take', 'lockedon_letters_put', 'lockedon_run', 'lockedon_touched',
     'map_same_house', 'lockedon_marked', 'lockedon_flagged', 'lockedon_not_for', 'lockedon_off_them', 'lockedon_details', 'lockedon_held', 'lockedon_client_put', 'lockedon_mark_key', 'lockedon_mark', 'lockedon_mark_done', 'lockedon_fit_all', 'lockedon_gave', 'lockedon_gave_rest', 'lockedon_number_moved', 'lockedon_mark_put', 'lockedon_mark_move', 'lockedon_mark_hold', 'lockedon_code', 'lockedon_reach', 'lockedon_holders', 'lockedon_names', 'lockedon_who', 'lockedon_as_left', 'lockedon_method_left', 'lockedon_hold', 'lockedon_his',
     'lockedon_not_theirs', 'lockedon_all', 'lockedon_more', 'lockedon_with', 'lockedon_each', 'lockedon_holding', 'lockedon_number', 'lockedon_own_number', 'lockedon_mark_others', 'lockedon_named', 'lockedon_back', 'lockedon_added', 'lockedon_whose', 'lockedon_renamed', 'lockedon_look', 'lockedon_look_now', 'lockedon_looks', 'lockedon_message',
     'lockedon_away', 'lockedon_nameless', 'lockedon_by', 'lockedon_mark_ways', 'lockedon_mark_own', 'lockedon_alone', 'lockedon_marked_by', 'lockedon_join',
@@ -1026,7 +1026,7 @@ begin
     end if;
   end if;
   if cid is not null and fl = 'ask' and not dnc and (public.lockedon_on(cid)).state = 'check' then
-    why := concat_ws('. ', nullif(why, ''), 'LockedOn says do not contact for someone ' || case when public.lockedon_number(r) = 'ask' then 'else with this LockedOn number' when public.lockedon_nameless(r - 'client_id') then 'of this name' else 'else with this email or number' end || ', so emails and calls to them are off until you say in To check if it is them (a letter isn''t held)'); end if;
+    why := concat_ws('. ', nullif(why, ''), 'LockedOn says do not contact for someone ' || case when public.lockedon_number(r) = 'ask' then 'else with this LockedOn number' when public.lockedon_nameless(r - 'client_id') then 'of this name' else 'else with this email or number' end || ', so emails and calls to them are off until you say in To check if it is them (letters stop only in the marked name)'); end if;
   if ch->>'person' = 'none' then keep := true; end if;   -- "Leave the person off", said once, holds for this home too
   if dnc and mark_ is null then
     if cid is not null and not coalesce(mk ? 'unsure', false) then perform public.lockedon_mark_done(r, cid); mark_ := 'carried'; elsif res = 'check' then mark_ := 'waits'; else mark_ := public.lockedon_mark_put(r, coalesce(mk, public.lockedon_mark(r, null)), p_said, p_came, else_); end if;
@@ -1119,6 +1119,41 @@ begin
   perform public.lockedon_looks();   -- (whoever he saved while this, or another, was under way)
   return jsonb_build_object('rows', res, 'counts', cn, 'marks', mk, 'earlier', ea, 'mark', md5(ea::text || (select string_agg(concat_ws(':', q->>'n', q->>'is', q->>'person', q->>'why', q->>'dnc', q->>'marked', q->>'asking'), '|' order by o) from jsonb_array_elements(res) with ordinality z(q, o))));
 end $$;
+create function public.lockedon_letters_take(p_rows jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare x jsonb; w jsonb := '[]'::jsonb; ppl text[]; ad text; ky text; wo text[];
+begin
+  if jsonb_typeof(p_rows) is distinct from 'array' then return w; end if;
+  for x in select z from jsonb_array_elements(p_rows) with ordinality q(z, o) where o <= 100 and jsonb_typeof(z) = 'object' and public.lockedon_marked(z, 'dnc') order by o loop
+    ppl := array(select t from unnest(public.outreach_people(to_jsonb(regexp_replace(public.lockedon_text(x, 'name', 200), '\s*\+\s*', ' & ', 'g')))) with ordinality q(t, o) where position(' ' in public.directory_fold(t)) > 0 and public.directory_fold(t) !~ '^((to|the|and|or|new|current|registered|property|home|homeowners?|house|owners?|occupiers?|occupants?|residents?|tenants?|householders?|vendors?|sellers?|unknown|not|known|no|name)( |$))+$' order by o);
+    ppl := public.outreach_askers(ppl, public.outreach_aside(ppl, '{}', '{}'));
+    ad := case when x->>'type' = 'inspection' then '' else public.lead_addr(public.lockedon_text(x, 'address', 300)) end; ky := case when length(ad) >= 3 then public.outreach_key(ad, '') end;
+    if cardinality(ppl) = 0 and ky is null then continue; end if;
+    x := jsonb_build_object('names', coalesce(nullif(array_to_string(ppl, ' and '), ''), ad) || ' (marked in LockedOn)', 'people', case when cardinality(ppl) = 0 then array[ad] else ppl end, 'address', case when ky is null then '' else ad end, 'key', ky);
+    if not w @> jsonb_build_array(x) then w := w || jsonb_build_array(x); end if;
+  end loop;
+  if jsonb_array_length(w) = 0 then return w; end if;
+  perform pg_advisory_xact_lock(hashtext('public.outreach'));
+  wo := public.outreach_words('', array(select t from jsonb_array_elements(w) z cross join lateral unnest(public.outreach_folds(array(select jsonb_array_elements_text(z->'people')))) t));
+  perform 1 from public.outreach_rows r where r.name_words && wo or split_part(r.addr_key, '|', 1) = any (array(select public.outreach_place(z->>'key') from jsonb_array_elements(w) z where z->>'key' is not null)) order by r.id for update;
+  return w;
+end $$;
+create function public.lockedon_letters_put(p_want jsonb) returns void language plpgsql security definer set search_path = public as $$
+declare x jsonb; ppl text[]; f text[]; ky text; bs uuid[] := '{}'; on_ text[];
+begin
+  if jsonb_array_length(p_want) = 0 then return; end if;
+  with n as materialized (select distinct string_to_array(public.directory_fold(v), ' ') t from jsonb_array_elements(p_want) z cross join lateral jsonb_array_elements_text(z->'people') v),
+    c as materialized (select k.id, string_to_array(public.directory_fold(concat_ws(' ', k.display_name, k.legal_name, k.first_name, k.preferred_name, k.last_name)), ' ') t from public.crm_contacts k
+      where k.status = 'do_not_contact' and not coalesce(k.custom, '{}'::jsonb) ?| array['joined_to', 'outreach_to'])
+  select coalesce(array_agg(distinct public.directory_fold(m.t)), '{}') into on_ from c cross join lateral unnest(public.outreach_person_names(public.outreach_person_all(c.id))) m(t) where exists (select 1 from n where n.t <@ c.t);
+  for x in select z from jsonb_array_elements(p_want) with ordinality q(z, o) order by o loop
+    ppl := array(select jsonb_array_elements_text(x->'people')); f := public.outreach_stop_folds(x->>'names', ppl); ky := x->>'key';
+    if f <@ on_ or exists (select 1 from public.outreach_stops s where (s.folds = f or (ppl = array[x->>'address'] and s.folds = array[public.directory_fold(s.address)] and s.addr_key = ky)) and s.kind <> 'died' and case when s.lifted_at is null then s.kind = 'status' or ky is null or s.addr_key = ky
+        else s.why = 'LockedOn: do not contact' and (ky is null or s.addr_key is null or public.outreach_place(s.addr_key) = public.outreach_place(ky)) end) then continue; end if;
+    bs := bs || public.outreach_stop_apply(public.outreach_stop_put(x->>'names', ppl, x->>'address', ky, null, null, 'LockedOn: do not contact', null), null);
+  end loop;
+  perform public.outreach_settle(bs);
+end $$;
+
 create function public.agent_lockedon_check(p jsonb) returns jsonb language plpgsql security definer set search_path = public set jit = off as $$
 declare r jsonb;
 begin
@@ -1130,12 +1165,14 @@ begin
   return r;
 end $$;
 create function public.agent_lockedon_import(p jsonb) returns jsonb language plpgsql security definer set search_path = public set jit = off as $$
-declare r jsonb; run uuid := gen_random_uuid();
+declare r jsonb; run uuid := gen_random_uuid(); lt jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if coalesce(p->>'mark', '') = '' then raise exception 'Look at the check list first'; end if;
+  lt := public.lockedon_letters_take(p->'rows');
   r := public.lockedon_run(p, run);
   if r->>'mark' is distinct from p->>'mark' then raise exception 'Something changed since the check list. Look at it again, then bring them in'; end if;
+  perform public.lockedon_letters_put(lt);
   return r || jsonb_build_object('run', run);
 end $$;
 
@@ -1163,9 +1200,10 @@ end $$;
 
 create function public.agent_lockedon_undo(p_run uuid) returns jsonb language plpgsql security definer set search_path = public set jit = off as $$
 declare rn public.lockedon_runs; e jsonb; m jsonb; q jsonb; ok_ timestamptz[]; later timestamptz[]; leads_ uuid[]; people_ uuid[]; homes_ uuid[]; u uuid; cid uuid; lid uuid; mt public.crm_contact_methods; x public.lockedon_records; w public.lockedon_records; b jsonb;
-  marks jsonb := '[]'::jsonb; holds jsonb := '[]'::jsonb; names_ text[]; no_ boolean; v text; his_ uuid[];
+  marks jsonb := '[]'::jsonb; holds jsonb := '[]'::jsonb; names_ text[]; no_ boolean; v text; his_ uuid[]; lt jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
+  if exists (select 1 from public.lockedon_runs k cross join lateral jsonb_array_elements(k.made) z where k.id = p_run and z->'made' ? 'contact') then perform pg_advisory_xact_lock(hashtext('public.outreach')); end if;   -- (the letters' lock comes first)
   perform pg_advisory_xact_lock(hashtext('lockedon'));
   select * into rn from public.lockedon_runs where id = p_run for update;
   if rn.id is null or rn.undone_at is not null then raise exception 'That import is not there now'; end if;
@@ -1174,6 +1212,7 @@ begin
   leads_ := array(select distinct (z->'made'->>'lead')::uuid from jsonb_array_elements(rn.made) z where z->'made' ? 'lead');
   people_ := array(select distinct (z->'made'->>'contact')::uuid from jsonb_array_elements(rn.made) z where z->'made' ? 'contact');
   homes_ := array(select distinct (z->'made'->>'property')::uuid from jsonb_array_elements(rn.made) z where z->'made' ? 'property');
+  lt := public.lockedon_letters_take((select jsonb_agg(jsonb_build_object('name', n.t, 'dnc', true) order by n.t) from public.crm_contacts c cross join lateral unnest(public.outreach_person_names(array[c.id])) n(t) where c.id = any (people_) and c.status = 'do_not_contact'));
   perform 1 from public.leads l where l.id = any (leads_) or l.id in (select (z->>'lead')::uuid from jsonb_array_elements(rn.made) z) order by l.id for update;
   perform 1 from public.crm_contacts c where c.id = any (people_) order by c.id for update;
   perform 1 from public.properties c where c.id = any (homes_) order by c.id for update;
@@ -1266,6 +1305,7 @@ begin
   end loop;
   foreach v in array names_ loop perform public.lockedon_mark_own(jsonb_build_object('name', v), rn.at, 'file', 'held'); end loop;
   for b in select z from jsonb_array_elements(holds) z loop perform public.lockedon_mark_hold(b->>'c', array[b->>'e'], array[b->>'p'], null, b->'fit', b->>'k'); end loop;
+  perform public.lockedon_letters_put(lt);
   update public.lockedon_runs set undone_at = now(), made = '[]'::jsonb, his = array(select unnest(his) union select unnest(his_)) where id = rn.id;
   return jsonb_build_object('undone', rn.rows, 'leads', cardinality(leads_), 'people', cardinality(people_), 'homes', cardinality(homes_));
 end $$;
@@ -1981,9 +2021,11 @@ insert into public.app_secrets (name, value) values ('lockedon_feed', encode(ext
 insert into public.app_secrets (name, value) values ('lockedon_codes', encode(extensions.gen_random_bytes(32), 'hex')) on conflict (name) do nothing;
 
 create function public.lockedon_feed(p_secret text, p jsonb) returns jsonb language plpgsql security definer set search_path = public set jit = off as $$
-declare r jsonb;
+declare r jsonb; lt jsonb := '[]'::jsonb;
 begin
+  if sha256(convert_to(coalesce(p_secret, ''), 'UTF8')) = (select sha256(convert_to(s.value, 'UTF8')) from public.app_secrets s where s.name = 'lockedon_feed') then lt := public.lockedon_letters_take(jsonb_build_array(p)); end if;
   r := public.lockedon_message(p_secret, p);
+  if coalesce(r->>'refused', 'on') = 'on' then perform public.lockedon_letters_put(lt); end if;   -- (a visit with a wrong day: its mark is kept all the same)
   if not r ? 'refused' then perform public.lockedon_looks(); end if;
   return r;
 end $$;
@@ -2124,7 +2166,7 @@ grant execute on function public.lockedon_feed(text, jsonb) to service_role;
 revoke all on function public.map_keys(text), public.map_key(text), public.map_key_street(text), public.map_point_put(text, text, double precision, double precision, text, text, jsonb), public.map_point_json(public.map_points), public.map_same_house(text, text), public.map_point_from_lookup(),
   public.lockedon_never(text), public.lockedon_text(jsonb, text, int), public.lockedon_word_stage(text), public.lockedon_name(uuid), public.lockedon_just_made(uuid), public.lockedon_homes(), public.lockedon_person_is(jsonb, uuid), public.lockedon_no_contact(uuid, text, jsonb), public.lockedon_mark_ways(uuid, jsonb),
   public.lockedon_person_fill(uuid, jsonb), public.lockedon_person_make(jsonb), public.lockedon_lead_person(uuid, uuid, text), public.lockedon_property_put(jsonb, timestamptz, jsonb, text, uuid, boolean), public.lockedon_take(jsonb, jsonb),
-  public.lockedon_run(jsonb, uuid), public.lockedon_his(), public.lockedon_touched(regclass, uuid, timestamptz[]), public.lockedon_hold(regclass, uuid, timestamptz[], timestamptz[], text), public.lockedon_marked(jsonb, text), public.lockedon_flagged(jsonb), public.lockedon_not_for(text, jsonb), public.lockedon_off_them(jsonb, uuid), public.lockedon_code(text), public.lockedon_reach(text, text), public.lockedon_holders(text, text), public.lockedon_names(text), public.lockedon_who(jsonb, jsonb), public.lockedon_details(jsonb),
+  public.lockedon_letters_take(jsonb), public.lockedon_letters_put(jsonb), public.lockedon_run(jsonb, uuid), public.lockedon_his(), public.lockedon_touched(regclass, uuid, timestamptz[]), public.lockedon_hold(regclass, uuid, timestamptz[], timestamptz[], text), public.lockedon_marked(jsonb, text), public.lockedon_flagged(jsonb), public.lockedon_not_for(text, jsonb), public.lockedon_off_them(jsonb, uuid), public.lockedon_code(text), public.lockedon_reach(text, text), public.lockedon_holders(text, text), public.lockedon_names(text), public.lockedon_who(jsonb, jsonb), public.lockedon_details(jsonb),
   public.lockedon_held(jsonb), public.lockedon_client_put(jsonb, text, boolean, jsonb, timestamptz, text), public.lockedon_mark_key(jsonb), public.lockedon_mark(jsonb, uuid), public.lockedon_mark_done(jsonb, uuid), public.lockedon_fit_all(uuid), public.lockedon_gave(jsonb, jsonb), public.lockedon_whose(jsonb), public.lockedon_gave_rest(jsonb, jsonb, boolean), public.lockedon_number_moved(public.lockedon_records, jsonb), public.lockedon_mark_put(jsonb, jsonb, timestamptz, text, text), public.lockedon_mark_move(public.lockedon_records, text), public.lockedon_mark_own(jsonb, timestamptz, text, text), public.lockedon_alone(public.lockedon_records), public.lockedon_away(uuid), public.lockedon_nameless(jsonb), public.lockedon_by(jsonb), public.lockedon_marked_by(uuid), public.lockedon_join(uuid, uuid), public.lockedon_mark_hold(text, text[], text[], uuid, jsonb, text, boolean), public.lockedon_fit(text[]), public.lockedon_fits(jsonb, jsonb), public.lockedon_fit_of(uuid), public.lockedon_nm(jsonb, jsonb, text), public.lockedon_flag(jsonb), public.lockedon_said(jsonb, uuid), public.lockedon_name_way(text), public.lockedon_flag_row(jsonb), public.lockedon_alike(text[]), public.lockedon_couple(uuid, text), public.lockedon_would(jsonb, uuid), public.lockedon_shut(public.crm_contact_methods), public.lockedon_settle(uuid, jsonb), public.lockedon_waiting(uuid), public.lockedon_keys(uuid), public.lockedon_marks_of(uuid), public.lockedon_asked(jsonb), public.lockedon_others(jsonb, text, jsonb), public.lockedon_wins(), public.lockedon_on(uuid), public.lockedon_why(boolean), public.lockedon_close(uuid, text[]), public.lockedon_ask(uuid, jsonb), public.lockedon_open(uuid, text), public.lockedon_not_them(text[], uuid), public.lockedon_left(jsonb), public.lockedon_carry(uuid, uuid), public.lockedon_repoint(text, uuid, uuid),
   public.lockedon_not_theirs(text, uuid[], jsonb), public.lockedon_all(jsonb, text), public.lockedon_more(jsonb), public.lockedon_with(jsonb, jsonb), public.lockedon_each(jsonb), public.lockedon_holding(jsonb), public.lockedon_number(jsonb), public.lockedon_own_number(uuid), public.lockedon_mark_others(jsonb, uuid, boolean), public.lockedon_named(jsonb), public.lockedon_back(), public.lockedon_added(), public.lockedon_renamed(), public.lockedon_look(uuid, uuid, jsonb), public.lockedon_look_now(uuid, uuid, jsonb), public.lockedon_looks(), public.lockedon_message(text, jsonb),
   public.lockedon_as_left(public.lockedon_records), public.lockedon_method_left(public.crm_contact_methods) from public, anon, authenticated;$mig$;
@@ -2227,7 +2269,7 @@ revoke all on function public.map_keys(text), public.map_key(text), public.map_k
     out := out || 'N3. a second number of theirs, marked by the email alone, keeps their name with it: ' || pg_temp.rb_ok((select fields->>'dnc' = 'true' and fields->'gave' = public.lockedon_fit(array['Hal Rbyten']) from public.lockedon_records where kind = 'client' and lockedon_id = 'RBYC11')) || '; ';
     j := pg_temp.rb_in('[{"n":1,"id":"RBY20","status":"Rb prospect","address":"9820 Rbmap Street, Rbvale","name":"Cal Rbyeleven","client_id":"RBYC11"}]'::jsonb); c1 := pg_temp.rb_at('9820 Rbmap Street, Rbvale');
     out := out || 'N3. somebody of another name under it is asked about, never marked: ' || pg_temp.rb_ok(pg_temp.rb_p(c1) = 'active opted_out 0 check') || '; ';
-    out := out || 'N3. and the check list says emails and calls, and that a letter is not held: ' || pg_temp.rb_ok(j->'rows'->0->>'why' like '%do not contact for someone else with this LockedOn number, so emails and calls to them are off until you say in To check if it is them (a letter isn''t held)%') || '; ';
+    out := out || 'N3. and the check list says emails and calls, and which letters stop: ' || pg_temp.rb_ok(j->'rows'->0->>'why' like '%do not contact for someone else with this LockedOn number, so emails and calls to them are off until you say in To check if it is them (letters stop only in the marked name)%') || '; ';
     out := out || 'N3. while their own name under it is marked: ' || pg_temp.rb_ok(public.lockedon_flag('{"name":"Hal Rbyten","client_id":"RBYC11"}') = 'yes') || '; ';
     -- by a file, where the number comes first and the mark after it
     perform pg_temp.rb_in('[{"n":1,"id":"RBY22","status":"Rb gone","address":"9822 Rbmap Street, Rbvale","name":"Ida Rbytwelve","email":"rby-ida@example.com","client_id":"RBYC12"},{"n":2,"id":"RBY23","status":"Rb gone","address":"9823 Rbmap Street, Rbvale","name":"Ida Rbytwelve","email":"rby-ida@example.com","client_id":"RBYC13","dnc":"Yes"}]'::jsonb);
@@ -2306,6 +2348,59 @@ revoke all on function public.map_keys(text), public.map_key(text), public.map_k
     ok := jsonb_array_length(public.agent_lockedon_mark(c1)->'waits') = 1; perform public.agent_lockedon_lift(c1, jsonb_array_length(public.agent_lockedon_mark(c1)->'waits')); ok := ok and pg_temp.rb_p(c3) = 'active unknown 1'; perform public.agent_contact_save(c3, '{"name":"Von Rbyseventyone"}');
     out := out || 'N8. taken off somebody, and a row that waited gave the phone of a third: that phone still knows the one the row names: ' || pg_temp.rb_ok(ok and pg_temp.rb_p(c1) = 'active unknown 0' and pg_temp.rb_p(c3) = 'do_not_contact opted_out 0 matched') || '; ';
   exception when others then out := out || 'MARKS IN TWO NAMES WENT WRONG (' || sqlerrm || '); '; end;
+  begin   -- N9. letters stop too, for whoever LockedOn marks, in the portal or not
+    execute $f$create function pg_temp.rb_stops(p_who text) returns text language sql as $g$ select coalesce(string_agg(concat_ws(' ', s.kind, case when s.lifted_at is null then 'on' else 'off' end, case when s.addr_key is null then '-' else 'at' end, case when s.contact_id is null then 'nobody' else 'them' end), ', ' order by s.created_at, s.addr_key), 'none')
+      from public.outreach_stops s where public.directory_fold(p_who) = any (s.folds) $g$$f$;
+    ok := pg_temp.rb_letter('rby-10', '9950 Rbzed Street, Rbvale', 'Una Rbzseventy') = 'send ';
+    perform pg_temp.rb_feed('{"id":"RBZC70","name":"Rbzseventy, Una","phone":"021 000 1970","dnc":"Yes"}');
+    out := out || 'N9. somebody not here, marked by a message: a stop in their name, tied to nobody: ' || pg_temp.rb_ok(ok and pg_temp.rb_stops('Una Rbzseventy') = 'asked on - nobody') || '; ';
+    out := out || 'N9. a letter still to go is left out, and so is one filed after: ' || pg_temp.rb_ok((select x.send || ' ' || x.why from public.outreach_rows x join public.outreach_batches b on b.id = x.batch_id where b.batch_key = 'rby-10') = 'left_out stop' and pg_temp.rb_letter('rby-11', '9951 Rbzed Street, Rbvale', 'Una Rbzseventy') = 'left_out stop') || '; ';
+    perform pg_temp.rb_feed('{"id":"RBZC70","name":"Una Rbzseventy","phone":"021 000 1970","email":"rbz-una@example.com","dnc":"Yes"}');
+    out := out || 'N9. said again, no second one: ' || pg_temp.rb_ok(pg_temp.rb_stops('Una Rbzseventy') = 'asked on - nobody') || '; ';
+    perform public.agent_outreach_stop(jsonb_build_object('stop', (select s.id from public.outreach_stops s where 'una rbzseventy' = any (s.folds)), 'lift', true)); perform pg_temp.rb_feed('{"id":"RBZC70","name":"Una Rbzseventy","phone":"021 000 1971","dnc":"Yes"}');
+    out := out || 'N9. one he has lifted stays lifted, and letters go again: ' || pg_temp.rb_ok(pg_temp.rb_stops('Una Rbzseventy') = 'asked off - nobody' and pg_temp.rb_letter('rby-12', '9952 Rbzed Street, Rbvale', 'Una Rbzseventy') = 'send ') || '; ';
+    perform pg_temp.rb_feed('{"id":"RBZC71","name":"Vic Rbzseventyone","phone":"021 000 1972"}'); perform pg_temp.rb_feed('{"id":"RBZC72","name":"Wyn","phone":"021 000 1973","dnc":"Yes"}');
+    out := out || 'N9. none for somebody not marked, nor for a first name alone: ' || pg_temp.rb_ok(pg_temp.rb_stops('Vic Rbzseventyone') = 'none' and pg_temp.rb_stops('Wyn') = 'none') || '; ';
+    perform public.lockedon_feed('not the secret', '{"type":"client","id":"RBZC73","name":"Xan Rbzseventythree","phone":"021 000 1974","dnc":"Yes"}'::jsonb || jsonb_build_object('said_at', now()));
+    out := out || 'N9. a message refused puts none on: ' || pg_temp.rb_ok(pg_temp.rb_stops('Xan Rbzseventythree') = 'none') || '; ';
+    -- lifted, and said again with the home or without it, or with the suburb left off: still lifted
+    perform pg_temp.rb_in('[{"n":1,"id":"RBZ60","status":"Rb gone","address":"9970 Rbzed Street, Rbvale","name":"Lev Rbzsixty","phone":"021 000 1960","dnc":"Yes"}]'::jsonb); perform public.agent_outreach_stop(jsonb_build_object('stop', (select s.id from public.outreach_stops s where 'lev rbzsixty' = any (s.folds)), 'lift', true));
+    perform pg_temp.rb_feed('{"id":"RBZC60","name":"Lev Rbzsixty","phone":"021 000 1960","dnc":"Yes"}'); out := out || 'N9. lifted, and said again with no address: ' || pg_temp.rb_ok(pg_temp.rb_stops('Lev Rbzsixty') = 'asked off at nobody') || '; ';
+    perform pg_temp.rb_in('[{"n":1,"id":"RBZ61","status":"Rb gone","address":"9971 Rbzed Street, Rbvale","name":"Lev Rbzsixty","phone":"021 000 1960","dnc":"Yes"}]'::jsonb); out := out || 'N9. at another home it is a new one: ' || pg_temp.rb_ok(pg_temp.rb_stops('Lev Rbzsixty') = 'asked off at nobody, asked on at nobody') || '; ';
+    perform pg_temp.rb_in('[{"n":1,"id":"RBZ62","status":"Rb gone","address":"9972 Rbzed Street, Rbvale","name":"The Owner","dnc":"Yes"}]'::jsonb);
+    perform pg_temp.rb_in('[{"n":1,"id":"RBZ63","status":"Rb gone","address":"9975 Rbzed Street, Rbvale","name":"The Owner/Occupier","dnc":"Yes"}]'::jsonb); perform public.agent_outreach_stop(jsonb_build_object('stop', (select s.id from public.outreach_stops s where s.address like '9975 Rbzed%'), 'lift', true));
+    perform pg_temp.rb_in('[{"n":1,"id":"RBZ63","status":"Rb gone","address":"9975 Rbzed St, Rbvale","name":"The Owner/Occupier","dnc":"Yes"}]'::jsonb); out := out || 'N9. a home alone, lifted, and said again with the street written another way: ' || pg_temp.rb_ok((select count(*) = 1 from public.outreach_stops s where s.address like '9975 Rbzed%')) || '; ';
+    out := out || 'N9. "The Owner" is nobody, and only that home is held: ' || pg_temp.rb_ok(pg_temp.rb_letter('rby-21', '9973 Rbzed Street, Rbvale', 'The Owner') = 'send ' and pg_temp.rb_letter('rby-22', '9972 Rbzed Street, Rbvale', 'Mo Rbzsomebody') = 'check maybe') || '; ';
+    -- a couple in one name with another record of one of them joined into it: 103 holds letters for that one alone, so the other, marked by name, gets a stop
+    c1 := pg_temp.rb_lead('9974 Rbzed Street, Rbvale', 'Noa and Ora Rbzseventy', null, '021 000 1961'); insert into public.crm_contacts (kind, display_name, status, archived_at, custom) values ('person', 'Noa Rbzseventy', 'archived', now(), jsonb_build_object('joined_to', c1));
+    update public.crm_contacts set status = 'do_not_contact' where id = c1; perform public.agent_outreach_sweep(); ok := pg_temp.rb_stops('Ora Rbzseventy') = 'none' and pg_temp.rb_stops('Noa Rbzseventy') = 'status on - them';
+    perform pg_temp.rb_feed('{"id":"RBZC62","name":"Ora Rbzseventy","email":"rbz-ora@example.com","dnc":"Yes"}'); out := out || 'N9. the other one of a couple whose first is joined in: stopped by name: ' || pg_temp.rb_ok(ok and pg_temp.rb_stops('Ora Rbzseventy') = 'asked on - nobody') || '; ';
+    -- a visit: the name is held, the home they went to isn't
+    perform pg_temp.rb_feed('{"type":"inspection","id":"RBZI70","on":"2026-01-05","address":"9953 Rbzed Street, Rbvale","name":"Yan Rbzseventyfour","phone":"021 000 1975","dnc":"Yes"}');
+    out := out || 'N9. somebody marked who came to an open home: held by name, and that home''s letters still go: ' || pg_temp.rb_ok(pg_temp.rb_stops('Yan Rbzseventyfour') = 'asked on - nobody' and pg_temp.rb_letter('rby-13', '9953 Rbzed Street, Rbvale', 'Zed Rbyowner') = 'send ') || '; ';
+    -- a file: the check list keeps nothing; a home left out, two people in one name, a name alone, no name, and somebody made here and marked
+    j := '[{"n":1,"id":"RBZ70","status":"Rb gone","address":"9954 Rbzed Street, Rbvale","name":"Abe and Bly Rbzseventyfive","phone":"021 000 1976","dnc":"Yes"},{"n":2,"id":"RBZ71","status":"Rb gone","address":"9955 Rbzed Street, Rbvale","name":"Cat Rbzseventysix","dnc":"Yes"},{"n":3,"id":"RBZ72","status":"Rb gone","address":"9956 Rbzed Street, Rbvale","name":"Dov","dnc":"Yes"},
+      {"n":4,"id":"RBZ73","status":"Rb prospect","address":"9957 Rbzed Street, Rbvale","name":"Eli Rbzseventyseven","phone":"021 000 1977","dnc":"Yes"},{"n":5,"id":"RBZ74","status":"Rb prospect","address":"9958 Rbzed Street, Rbvale","name":"Fay Rbzseventyeight","phone":"021 000 1978"}]'::jsonb;
+    perform public.agent_lockedon_check(jsonb_build_object('rows', j, 'words', '{"rb prospect":"lead","rb gone":"out"}'::jsonb, 'said_at', clock_timestamp()));
+    out := out || 'N9. the check list puts none on: ' || pg_temp.rb_ok(not exists (select 1 from public.outreach_stops s where s.address like '995% Rbzed%')) || '; ';
+    j := pg_temp.rb_in(j);
+    out := out || 'N9. a home left out, its two people marked: both names, and the address: ' || pg_temp.rb_ok(pg_temp.rb_stops('Abe Rbzseventyfive') = 'asked on at nobody' and pg_temp.rb_stops('Bly Rbzseventyfive') = 'asked on at nobody' and pg_temp.rb_letter('rby-14', '9959 Rbzed Street, Rbvale', 'Bly Rbzseventyfive') = 'left_out stop') || '; ';
+    out := out || 'N9. another name at that address is for him to check: ' || pg_temp.rb_ok(pg_temp.rb_letter('rby-15', '9954 Rbzed Street, Rbvale', 'Gil Rbynewowner') = 'check maybe') || '; ';
+    out := out || 'N9. a name alone, that nothing else here can keep the mark by: ' || pg_temp.rb_ok(j#>>'{rows,1,dnc}' = 'none' and pg_temp.rb_stops('Cat Rbzseventysix') = 'asked on at nobody') || '; ';
+    out := out || 'N9. a first name alone at an address: only that address is held: ' || pg_temp.rb_ok(pg_temp.rb_stops('Dov') = 'none' and pg_temp.rb_letter('rby-16', '9956 Rbzed Street, Rbvale', 'Hal Rbyelse') = 'check maybe' and pg_temp.rb_letter('rby-17', '9960 Rbzed Street, Rbvale', 'Dov Rbyelse') = 'send ') || '; ';
+    perform public.agent_outreach_sweep();
+    out := out || 'N9. somebody brought in and marked has the one from People and no second, and nobody else has any: ' || pg_temp.rb_ok(pg_temp.rb_stops('Eli Rbzseventyseven') = 'status on - them' and pg_temp.rb_stops('Fay Rbzseventyeight') = 'none') || '; ';
+    perform public.agent_lockedon_undo((j->>'run')::uuid);
+    out := out || 'N9. undone, every one of them stays: ' || pg_temp.rb_ok(pg_temp.rb_stops('Eli Rbzseventyseven') = 'status on - nobody' and pg_temp.rb_stops('Abe Rbzseventyfive') = 'asked on at nobody' and pg_temp.rb_stops('Cat Rbzseventysix') = 'asked on at nobody') || '; ';
+    -- undone before Prospecting has looked at People: it is put on then, in the name of whoever goes
+    j := pg_temp.rb_in('[{"n":1,"id":"RBZ75","status":"Rb prospect","address":"9961 Rbzed Street, Rbvale","name":"Ivo Rbzseventynine","phone":"021 000 1979","dnc":"Yes"}]'::jsonb); ok := pg_temp.rb_stops('Ivo Rbzseventynine') = 'none'; perform public.agent_lockedon_undo((j->>'run')::uuid);
+    out := out || 'N9. somebody brought in, marked, and taken out again before Prospecting had looked: letters stay stopped: ' || pg_temp.rb_ok(ok and pg_temp.rb_stops('Ivo Rbzseventynine') = 'asked on - nobody' and pg_temp.rb_letter('rby-18', '9962 Rbzed Street, Rbvale', 'Ivo Rbzseventynine') = 'left_out stop') || '; ';
+    -- asked about, not marked: only the marked name is held
+    perform pg_temp.rb_feed('{"id":"RBZC80","name":"Ken Rbzeightyone","phone":"021 000 1980","dnc":"Yes"}'); perform pg_temp.rb_in('[{"n":1,"id":"RBZ80","status":"Rb prospect","address":"9963 Rbzed Street, Rbvale","name":"Jan Rbzeighty","phone":"021 000 1980"}]'::jsonb); c1 := pg_temp.rb_at('9963 Rbzed Street, Rbvale');
+    out := out || 'N9. somebody asked about under another name can be sent a letter, and the marked one cannot: ' || pg_temp.rb_ok(pg_temp.rb_p(c1) = 'active opted_out 0 check' and pg_temp.rb_letter('rby-19', '9963 Rbzed Street, Rbvale', 'Jan Rbzeighty') = 'send ' and pg_temp.rb_letter('rby-20', '9964 Rbzed Street, Rbvale', 'Ken Rbzeightyone') = 'left_out stop') || '; ';
+    out := out || 'N9. where it came from is said in Prospecting: ' || pg_temp.rb_ok(exists (select 1 from public.outreach_stops where names = 'Ken Rbzeightyone (marked in LockedOn)' and why = 'LockedOn: do not contact')) || '; ';
+  exception when others then out := out || 'THE LETTERS WENT WRONG (' || sqlerrm || '); '; end;
+
   -- ── signed records ──
   out := out || 'the signing guard is the same: ' || (md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = '760e3d102c39745128881f89f0bf8534') || '; ';
   select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into x from public.signatures q;
