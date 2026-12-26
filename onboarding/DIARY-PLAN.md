@@ -76,8 +76,11 @@ with the same rules (locked words, same key twice, refusals in the same words). 
 weakened. Local database: `diary-rollback.js` (practice run) and `diary-race.js`.
 
 ## Go-live
-Not before portal security is live. Migration first, then the page, then doc-prefill (verify_jwt true, as now). Undo: put the page and
-doc-prefill back; leave the tables (entries stay readable as touches on the person and lead pages).
+After Pipeline views (107, 108) and Portal security (100). Practice run first, on Tim's "ready": `tests/diary-practice.sql` in one call (about 1.5 s
+on the stand-in, 20 s cut-off), after those three are on; it raises at the end and keeps nothing, and should say "314 checks passed, none failed".
+Then migration 109, then the page (one push for the batch), then `doc-prefill` pinned to the commit (verify_jwt as it is now). No new secret, bucket or
+scheduled job. Undo: put the page and doc-prefill back and leave the database as it is: entries stay readable as touches on the person and lead
+pages, and nothing written is lost.
 
 097 (doubles) is live, and 109 is fitted onto it (25 December 2026):
 - 109 carries 097's `lead_person_join` and `agent_goal_double_join`, with their live fingerprints in the guard (eight functions in all, checked against live 26 December with 098 on, with `double_plan` for one sentence).
