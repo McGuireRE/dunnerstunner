@@ -6,7 +6,7 @@
 //
 //   SHAREPIC.view(k)   the screen, at settings/report-picture. k holds what app.js already has and this file never makes again: main (the
 //        page's element), sb, esc, atBtn, netErr, uuid, image and upload (the one shrinker and the one uploader), edge (a photo's longest
-//        side), lib and pub (the two storage buckets), site (the address the report and its assets are served from) and page (the report's)
+//        side), lib and pub (the two storage buckets), saved (called once a picture is saved), site (the address the report and its assets are served from) and page (the report's)
 //   SHAREPIC.draw(canvas, { photo, frame, credit })   the finished picture, drawn; crop and credit are its two sums, on their own
 // Kept: the photos privately, in header-library under photos/ (only Tim can open them); what is known of each (its credit, its size) on the
 // one site_profile row, written only by agent_site_photo; the finished picture in site-public at PATH. A save replaces that one file and
@@ -111,7 +111,7 @@
       try { await k.upload(PATH, blob, 'image/jpeg', k.pub, { upsert: true, cacheControl: '60' }); }
       catch (e) { return say(b, k.netErr(e) ? 'We couldn\'t tell if that saved. Check you have signal, then press Save again. Until it saves, people see the last picture.' : 'Not saved: ' + String((e && e.message) || 'try again').replace(/\.$/, '') + '. People still see the last picture.', 'err'); }
       let noted = true; try { await call('used', x ? { key: x.key } : {}); } catch (_) { noted = false; }
-      if (!here()) return; library(); $('#shBack').hidden = true; $('#shSave').hidden = noted;
+      if (!here()) return; if (noted && k.saved) k.saved(); library(); $('#shBack').hidden = true; $('#shSave').hidden = noted;
       $('#shCap').textContent = live === false ? 'Saved, and kept ready for the report.' : 'Saved. This is what people see now.';
       say(b, (live === false ? 'Saved. It takes over once the report page has been updated.' : 'Saved. It shows on new shares within a few minutes. For Facebook, tap Refresh on Facebook.') + (noted ? '' : ' Your library didn\'t mark which photo it was. Press Save again to mark it.'), 'ok');
     }
