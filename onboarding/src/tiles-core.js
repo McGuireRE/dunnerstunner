@@ -10,15 +10,15 @@
   const HOWS = [['enquired', 'Enquired'], ['open_home', 'Open home'], ['viewing', 'Private viewing']];
   const ADDED = [['', 'Any time'], ['week', 'This week'], ['month', 'This month'], ['3m', 'Last 3 months'], ['pick', 'Pick dates']];
   const TODO = [['owner', 'Owner'], ['address', 'Address'], ['photo', 'Photo']];
-  const LEAD_BY = [['due', 'Next step due'], ['tasks', 'Most tasks outstanding'], ['touch', 'Longest since last in touch'], ['new', 'Date added, newest'], ['old', 'Date added, oldest'], ['suburb', 'Suburb'], ['closed', 'Date closed']];
+  const LEAD_BY = [['due', 'Next step due'], ['tasks', 'Most tasks outstanding'], ['touch', 'Longest since last in touch'], ['new', 'Date added, newest'], ['old', 'Date added, oldest'], ['suburb', 'Suburb'], ['golive', 'Likely go-live'], ['closed', 'Date closed']];   // golive needs 108
   const PEOPLE_BY = [['name', 'Name'], ['new', 'Date added, newest'], ['old', 'Date added, oldest'], ['suburb', 'Suburb'], ['interest', 'Latest interest']];
   const word = (list, k) => (list.find(x => x[0] === k) || ['', ''])[1];
 
   // what the filters say when nothing is chosen; view and by are how it is shown, the rest is what is kept
-  const leadNone = () => ({ view: 'tiles', src: '', tab: 'all', show: 'open', start: '', signs: [], todo: [], added: '', from: '', to: '', tags: [], home: '', suburb: '', by: 'due' });
+  const leadNone = () => ({ view: 'tiles', src: '', tab: 'all', show: 'open', start: '', signs: [], todo: [], added: '', from: '', to: '', tags: [], home: '', suburb: '', by: 'due', off: [] });
   const peopleNone = () => ({ who: 'all', how: '', added: '', from: '', to: '', tags: [], home: '', suburb: '', by: 'name' });
   // a stored choice read back: only what is known, so an older or damaged one never breaks the page
-  const KNOWN = { view: ['tiles', 'list'], src: SOURCES, how: SOURCES, tab: ['all', 'seller', 'buyer', 'report'], show: ['open', 'closed', 'all'], start: STARTS, signs: SIGNS, todo: TODO, added: ADDED, who: ['all', 'lead', 'contact', 'client'] };
+  const KNOWN = { view: ['tiles', 'list', 'map', 'suburbs', 'timeline'], off: ['lead', 'appr', 'list'], src: SOURCES, how: SOURCES, tab: ['all', 'seller', 'buyer', 'report'], show: ['open', 'closed', 'all'], start: STARTS, signs: SIGNS, todo: TODO, added: ADDED, who: ['all', 'lead', 'contact', 'client'] };
   const keyIn = (list, v) => list.some(x => (Array.isArray(x) ? x[0] : x) === v);
   const readBack = (none, raw) => { const out = none(), n0 = none(); let j = null; try { j = JSON.parse(raw || 'null'); } catch (_) { }
     if (j && typeof j === 'object') Object.keys(out).forEach(k => { const v = j[k]; if (Array.isArray(out[k])) { if (Array.isArray(v)) out[k] = v.filter(x => typeof x === 'string').slice(0, 40); } else if (typeof v === 'string') out[k] = v.slice(0, 120);
@@ -26,11 +26,11 @@
       if (Array.isArray(out[k])) out[k] = out[k].filter(x => keyIn(ok, x)); else if (out[k] && !keyIn(ok, out[k])) out[k] = n0[k]; });
     return out; };
   // the filters in the panel that are not as they start (the dot on the Filter button); the source row, chips and view are on the page itself
-  const panelOn = (st, none) => { const n = none(); return Object.keys(n).filter(k => !['view', 'src', 'tab', 'who', 'from', 'to'].includes(k)).filter(k => JSON.stringify(st[k]) !== JSON.stringify(n[k])); };
+  const panelOn = (st, none) => { const n = none(); return Object.keys(n).filter(k => !['view', 'src', 'tab', 'who', 'from', 'to', 'off'].includes(k)).filter(k => JSON.stringify(st[k]) !== JSON.stringify(n[k])); };
 
   // a goal starts from a person once there is one, else from its address, else it is only a description
   const hasAddress = l => !!String((l && l.address) || '').trim();
-  const startOf = l => l.contact_id ? 'person' : hasAddress(l) || (l.property_id && l.profile_only === false) ? 'property' : 'description';
+  const startOf = l => l.home ? 'property' : l.contact_id ? 'person' : hasAddress(l) || (l.property_id && l.profile_only === false) ? 'property' : 'description';
   const isReport = l => /^Dunedin sales report/.test(l.came_from || '');
   const sourceOf = l => l.source || (isReport(l) ? 'sales_report' : '');
   const isOpen = l => l.status === 'open' && !l.became_file_at;
@@ -52,6 +52,8 @@
   // does one goal stay? skip: leave one filter out (for the counts on that filter's own chips). ctx: { q, suburbs(l), photo(l), now }
   function leadFits(l, st, ctx, skip) { ctx = ctx || {}; const on = k => k !== skip;
     if (on('show') && !(st.show === 'all' || (st.show === 'closed' ? !isOpen(l) : isOpen(l)))) return false;
+    if (l.dup && st.show !== 'closed') return false;   // 107: its home is here as a property file, at a further stage (pipeline-ui.js, join)
+    if ((st.off || []).length && l.pk && st.off.includes(l.pk)) return false;   // the colour key: a kind he has tapped off. A buyer has none
     if (on('src') && st.src && sourceOf(l) !== st.src) return false;
     if (on('tab') && st.tab !== 'all' && !(st.tab === 'report' ? sourceOf(l) === 'sales_report' || isReport(l) : l.kind === st.tab)) return false;
     if (st.start && startOf(l) !== st.start) return false;
@@ -70,12 +72,14 @@
     return { due, tasks: (a, b) => (b.tasks_open || 0) - (a.tasks_open || 0) || (b.tasks_overdue || 0) - (a.tasks_overdue || 0) || due(a, b),
       // never in touch counts from the day it was added
       touch: (a, b) => cmp(a.last_touch || a.created_at || '', b.last_touch || b.created_at || '') || due(a, b),
-      new: newest, old: (a, b) => -newest(a, b), suburb: (a, b) => cmp(sub(a), sub(b)) || due(a, b), closed: (a, b) => cmp(b.closed_at || b.became_file_at || '', a.closed_at || a.became_file_at || '') || due(a, b) }[by] || due; }
+      new: newest, old: (a, b) => -newest(a, b), suburb: (a, b) => cmp(sub(a), sub(b)) || due(a, b),
+      // the start of Campaign (l.golive, TLC.goLive), soonest first; a home with no date, and a buyer, last
+      golive: (a, b) => cmp((a.golive || {}).day || '~', (b.golive || {}).day || '~') || due(a, b), closed: (a, b) => cmp(b.closed_at || b.became_file_at || '', a.closed_at || a.became_file_at || '') || due(a, b) }[by] || due; }
 
   // one tile per person (Tim, 8 December 2026), under the person to connect with first; a goal with nobody on it is its own. all: every
   // goal the page has; keep: the ones that stay. A tile shows the first that stays, and counts the person's others in the same state
-  function leadTiles(all, keep, order, scope) { const by = new Map(), out = [], key = l => l.contact_id || 'lead:' + l.id;
-    keep.forEach(l => { const k = key(l); let c = by.get(k); if (!c) { c = { key: k, cid: l.contact_id || null, name: l.name, rel: l.relationship, goals: [], more: 0 }; by.set(k, c); out.push(c); } c.goals.push(l); });
+  function leadTiles(all, keep, order, scope) { const by = new Map(), out = [], key = l => l.home ? l.id : l.contact_id || 'lead:' + l.id;   // 107: a property file is a tile of its own, never folded into a person's
+    keep.forEach(l => { const k = key(l); let c = by.get(k); if (!c) { c = { key: k, cid: (!l.home && l.contact_id) || null, name: l.name, rel: l.relationship, goals: [], more: 0 }; by.set(k, c); out.push(c); } c.goals.push(l); });
     all.forEach(l => { const c = by.get(key(l)); if (c && (!scope || scope(l))) (c.all ||= []).push(l); });   // read once, however many tiles there are
     out.forEach(c => { c.goals.sort((a, b) => (isOpen(a) ? 0 : 1) - (isOpen(b) ? 0 : 1) || order(a, b)); c.main = c.goals[0]; c.all ||= []; c.more = Math.max(0, c.all.length - 1); });
     return out.sort((a, b) => order(a.main, b.main)); }

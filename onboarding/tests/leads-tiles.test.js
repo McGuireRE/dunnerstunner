@@ -11,7 +11,9 @@ const errs = [], out = {};
   const names = () => T.all('#ldRows .lt-go'), tap = async (k, v) => { await p.locator(`[data-tf="${k}"][data-v="${v}"]`).first().click(); await T.wait(200); }, said = () => T.txt('.lt-said');
   const is = async (want, m) => { const n = await names(); ok(JSON.stringify([...n].sort()) === JSON.stringify([...want].sort()), `${m}: ${JSON.stringify(n)}`); };
   const S3 = '3 Sample Road, Saint Clair', E14 = '14 Example Street, Mornington', CH = 'Over the road from Brighton Beach, next to the chapel', I8 = '8 Invented Lane, Mornington', ANA = 'Ana Sample', BEN = 'Ben Invented', GUS = 'Gus Pretend';
-  await T.go('leads', 1500);
+  // 107 puts the homes at Appraisal and Coming to market on this page as well (pipeline-leads.test.js). Here, a database without it: Leads is
+  // exactly as 099 made it
+  await p.evaluate(() => localStorage.setItem('mockNo107', '1')); await T.go('leads', 1500);
 
   // ── the tiles ──
   out.tiles = await T.all('#ldRows > li.lt');
@@ -87,7 +89,7 @@ const errs = [], out = {};
 
   // ── an older database: agent_leads as before 099 (no sources, no words to search) still shows its leads ──
   const O = await H.open(b, { width: 390, scheme: 'dark', errs, seed: () => { const s = H.seed(); s.leads.forEach(l => { delete l.source; delete l.signs; }); return s; } });
-  await O.p.evaluate(() => { window.__old = 1; }); await O.ctx.addInitScript(() => { const t = setInterval(() => { if (!window.supabase || window.supabase.__w) return; const c0 = window.supabase.createClient; window.supabase.__w = 1; clearInterval(t);
+  await O.p.evaluate(() => { window.__old = 1; localStorage.setItem('mockNo107', '1'); }); await O.ctx.addInitScript(() => { const t = setInterval(() => { if (!window.supabase || window.supabase.__w) return; const c0 = window.supabase.createClient; window.supabase.__w = 1; clearInterval(t);
     window.supabase.createClient = (...a) => { const c = c0(...a), r0 = c.rpc.bind(c); c.rpc = async (n, x) => { const r = await r0(n, x); if (n === 'agent_leads' && Array.isArray(r.data)) r.data = r.data.map(l => { const o = Object.assign({}, l); ['source', 'signs', 'last_touch', 'tasks_open', 'tasks_overdue', 'task_ids', 'task_late_ids', 'tags', 'interests', 'person_card_doc_id', 'find'].forEach(k => delete o[k]); return o; }); return r; }; return c; }; }, 1); });
   await O.go('leads', 1500); ok((await O.p.$$('#ldRows > li.lt')).length === 7 && !(await O.has('#ldSug')) && !(await O.has('#ldSrc')), 'an older database: the tiles show, with no source row and nothing to suggest'); await O.p.fill('#ldQ', 'mornington'); await O.wait(200); ok((await O.p.$$('#ldRows > li.lt')).length === 3, 'and search works from the names and places');
   await O.ctx.close();
