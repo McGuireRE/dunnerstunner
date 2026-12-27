@@ -246,10 +246,10 @@ begin
   r := pg_temp.go('add_contact', jsonb_build_object('who', 'person:' || who2, 'how', 'email', 'value', 'odd.rbtc@example.com')); perform pg_temp.ck('whose email it is isn''t told ' || r::text, r->>'words' like 'That email is already on someone else%' and r::text !~ '877');
   perform pg_temp.ck('nor their number bit by bit', pg_temp.go('find', '{"words":"0877"}')->'ok'->'found' = '[]');
   update public.claude_connections set writes = 0, reads = 0 where off_at is null;   -- not the hourly limit's turn yet
-  -- an email Claude added that an agreement now uses: it stays, and Claude isn't told which home. Tim is
+  -- (its own ref, so a practice run doesn't use up one of the real agreement numbers) an email Claude added that an agreement now uses: it stays, and Claude isn't told which home. Tim is
   perform pg_temp.tim('aal2', uid, ag); r := public.agent_lead_create('{"kind":"buyer","place":"Rbtc Bay","name":"Ari Rbtcagree"}'); v := (r->'person'->>'contact_id')::uuid; perform public.agent_lead_close((r->>'id')::uuid, 'other', '');
   r2 := pg_temp.go('add_contact', jsonb_build_object('who', 'person:' || v, 'how', 'email', 'value', 'ari.rbtc@example.com')); f := (r2->'ok'->>'id')::uuid;
-  insert into public.agreements (property_id, address, status) values (home1, '14 Rbtc Sample Street, Mosgiel, Dunedin', 'sent') returning id into m; insert into public.agreement_people (agreement_id, position, legal_name, email, contact_id) values (m, 1, 'Ari Rbtcagree', 'ari.rbtc@example.com', v);
+  insert into public.agreements (property_id, address, status, ref) values (home1, '14 Rbtc Sample Street, Mosgiel, Dunedin', 'sent', 'RBTC-1') returning id into m; insert into public.agreement_people (agreement_id, position, legal_name, email, contact_id) values (m, 1, 'Ari Rbtcagree', 'ari.rbtc@example.com', v);
   r := pg_temp.go('undo', jsonb_build_object('id', f)); perform pg_temp.ck('undo says nothing of the agreement ' || r::text, r->>'words' = 'That is in use on the portal now, so it stays. Tim can change it on their page');
   perform pg_temp.tim('aal2', uid, ag); h := pg_temp.no(format('select public.agent_claude_undo(%L)', f)); perform pg_temp.ck('Tim is told which ' || h, h like '%agreement in progress for 14 Rbtc%');
   -- two people joined into the one Claude made: what the first one had stays held back
