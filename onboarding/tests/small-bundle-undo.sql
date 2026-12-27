@@ -4,7 +4,7 @@
 set local lock_timeout = '5s';
 do $x$ declare f text; begin
   foreach f in array array['public.report_look()', 'public.agent_site_profile_save(jsonb)', 'public.double_plan(text,uuid,uuid)', 'public.person_join_take(uuid)', 'public.lead_person_join(uuid,uuid,uuid)'] loop
-    if md5(pg_get_functiondef(f::regprocedure)) <> (case f when 'public.report_look()' then '28e0b9b800f7bf91db4816d99f32c284' when 'public.agent_site_profile_save(jsonb)' then '37515fcc903e9e5086d85360aba2229e' when 'public.double_plan(text,uuid,uuid)' then '8ca86f0074737efa73315dd6f2d4b9a7' when 'public.person_join_take(uuid)' then '6632c176f4b13362f26da6130b88f5e6' when 'public.lead_person_join(uuid,uuid,uuid)' then '288eb00f87e2e6fb9c0d5338ce451af0' end) then raise exception '% isn''t as 112 left it, so putting the old one back would lose later work', f; end if;
+    if md5(pg_get_functiondef(f::regprocedure)) <> (case f when 'public.report_look()' then '28e0b9b800f7bf91db4816d99f32c284' when 'public.agent_site_profile_save(jsonb)' then '9608fb0bd178d4c2f2331655aceaea17' when 'public.double_plan(text,uuid,uuid)' then '8ca86f0074737efa73315dd6f2d4b9a7' when 'public.person_join_take(uuid)' then '6632c176f4b13362f26da6130b88f5e6' when 'public.lead_person_join(uuid,uuid,uuid)' then '16e4087573397fd165dd5984fc5d97e0' end) then raise exception '% isn''t as 112 left it, so putting the old one back would lose later work', f; end if;
   end loop;
 end $x$;
 

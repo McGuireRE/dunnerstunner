@@ -83,7 +83,7 @@ begin
     if length(one) > (case when k in ('office', 'website') then 200 else 80 end) then raise exception 'That is too long: %', k; end if;
     if k = 'website' and one <> '' and one !~ '^(https?://)?[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(/[^[:space:]"''<>]*)?$' then raise exception 'That website does not look right'; end if;
     if k = 'facebook' and one <> '' and one !~ '^[A-Za-z0-9.]{3,50}$' then raise exception 'That Facebook page name does not look right'; end if;
-    if k = 'facebook' and (lower(one) ~ '^(profile\.php|people|pages|share|groups|events|watch|(.*\.)?(facebook|fb)\.com)$' or one !~ '[A-Za-z0-9]') then raise exception 'That Facebook page name does not look right'; end if;
+    if k = 'facebook' and one <> '' and (lower(one) ~ '^(.*\.php|people|pages|share|groups|events|watch|photo|reel|marketplace|(.*\.)?(facebook|fb|messenger|instagram)\.com|(fb|m)\.me)$' or one !~ '[A-Za-z0-9]') then raise exception 'That Facebook page name does not look right'; end if;
   end loop;
   if jsonb_typeof(coalesce(p->'channels', '[]'::jsonb)) <> 'array' then raise exception 'Not a list of ways to reach you'; end if;
   for ch in select value from jsonb_array_elements(coalesce(p->'channels', '[]'::jsonb)) loop
@@ -359,7 +359,7 @@ begin
   update public.person_links set contact_id = p_target, updated_at = now() where source = 'lead_person' and source_id = d.id and contact_id = p_dup;
   update public.person_links set contact_id = p_target, updated_at = now() where source = 'lead' and source_id = p_lead and contact_id = p_dup;
   update public.leads set contact_id = p_target where id = p_lead and contact_id = p_dup;
-  if l.status = 'open' or exists (select 1 from public.crm_contacts x where x.id = p_target and x.relationship <> 'lead') then   -- 112: a goal closed while connected keeps its day when the one kept is a lead
+  if l.status = 'open' then   -- 112: a closed goal stays as it closed; opening it again works its day out
   perform public.lead_stamp_connected(p_lead);   -- (R2) joined onto a contact: the goal is connected
   end if;   -- 112
   if up then   -- 112: and their other open goals. A closed one stays as it closed, as "I've connected" leaves it

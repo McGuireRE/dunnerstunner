@@ -18323,7 +18323,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (row.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(row.email)) { atBtn(btn, 'That email address doesn\'t look right.', 'err'); return false; }
       if (row.phone && !/^\+?[0-9 ()-]{6,30}$/.test(row.phone)) { atBtn(btn, 'That phone number doesn\'t look right.', 'err'); return false; }
       if (card && row.website && !/^(https?:\/\/)?[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(\/[^\s"'<>]*)?$/.test(row.website)) { atBtn(btn, 'That website doesn\'t look right. Use an address such as example.co.nz.', 'err'); return false; }
-      if (card && row.facebook && (!/^[A-Za-z0-9.]{3,50}$/.test(row.facebook) || /^(profile\.php|people|pages|share|groups|events|watch|(.*\.)?(facebook|fb)\.com|\.+)$/i.test(row.facebook))) { atBtn(btn, 'That Facebook page name doesn\'t look right. It is the part after facebook.com/ in the page\'s address.', 'err'); return false; }
+      if (card && row.facebook && (!/^[A-Za-z0-9.]{3,50}$/.test(row.facebook) || /^(.*\.php|people|pages|share|groups|events|watch|photo|reel|marketplace|(.*\.)?(facebook|fb|messenger|instagram)\.com|(fb|m)\.me|\.+)$/i.test(row.facebook))) { atBtn(btn, 'That Facebook page name doesn\'t look right. It is the part after facebook.com/ in the page\'s address.', 'err'); return false; }
       btn.disabled = true; atBtn(btn, 'Saving...', 'busy');
       const { data, error } = await sb.rpc('agent_site_profile_save', { p: Object.assign({ name: row.name, licence: row.licence, phone: row.phone, email: row.email, photo_path: st.photo_path, about: st.about, channels: st.channels },
         card ? { role: row.role, company: row.company, office: row.office, website: row.website, facebook: row.facebook } : {}) });
