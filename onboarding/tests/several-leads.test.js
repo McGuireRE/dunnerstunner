@@ -190,6 +190,11 @@ const seed0 = seed; const seedAll = () => { const s = seed0(); more.forEach(x =>
   expect(g2.person.doubt_contact === 'DD', 'the doubt is raised again for a second capture');
   await go('leads/' + g2.id, 1500); await p.click('#ldGoalPeople [data-dother]'); await wait(1000);
   d = await db(); expect(d.leads.find(l => l.id === g2.id).contact_id === g2.person.contact_id && !d.crm_contacts.find(c => c.id === g2.person.contact_id).archived_at && !(await p.$('.ld-doubt')), '"Someone else": two people, the doubt cleared');
+  // (112) "I've connected" on the newer record isn't undone by "Same person": the one kept, still a lead, becomes a contact, and both goals say so
+  const k1 = (await rpc('agent_lead_create', { p: { kind: 'buyer', place: 'Rbsb Hill', name: 'Kit Kept', phone: '021 000 0881' } })).data, k2 = (await rpc('agent_lead_create', { p: { kind: 'buyer', place: 'Rbsb Vale', name: 'Kit Kept', phone: '021 000 0881' } })).data;
+  await rpc('agent_person_connect', { p_contact: k2.person.contact_id }); await go('leads/' + k2.id, 1500); await p.click('#ldGoalPeople [data-dsame]'); await wait(1200); d = await db();
+  out.kept = [k1, k2].map(g => { const l = d.leads.find(x => x.id === g.id); return [l.contact_id === k1.person.contact_id, !!l.connected_at].join(); }).join(' ') + ' ' + d.crm_contacts.find(c => c.id === k1.person.contact_id).relationship;
+  expect(k2.person.doubt_contact === k1.person.contact_id && out.kept === 'true,true true,true contact' && /Connected/.test(await txt('.ld-sub')), '(112) "Same person" keeps "I\'ve connected": ' + out.kept);
   // (review F2) the same name is a doubt whatever the details (a different number too); a shared value under another name is a doubt
   const g3 = (await rpc('agent_lead_create', { p: { kind: 'seller', place: 'Opoho', name: 'Dev Builder', phone: '021 555 0777' } })).data;
   expect(g3.person.doubt_contact === dev && /^Same name as Dev Builder/.test(g3.person.doubt), 'the same name with a different number is a doubt now: ' + g3.person.doubt);

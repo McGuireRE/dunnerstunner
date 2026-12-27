@@ -94,6 +94,11 @@ const seed = extra => Object.assign({
     await go(p, 'properties/H1', 1200); expect(await p.evaluate(() => location.pathname) === '/portal/properties/H2' && !!(await p.$('[data-pf-head][data-id="H2"]')) && !(await p.$('#pfBringBack')), scheme + ' and an old link opens the home he kept (105): ' + await p.evaluate(() => location.pathname));
     let r = await rpc(p, 'agent_property_shelve', { p_id: 'H1', p_action: 'restore' }); expect(/^This file was joined to 14 Sample Street, Sampleton, so it stays in Removed$/.test(r.err || ''), scheme + ' the database holds to it: ' + r.err);
     // ── two goals: told apart, put back, then joined ──
+    // (112) a step on both: his own goes in the notes, and the sales report's reminder is ticked off, as that is what happens to it
+    for (const [source, says] of [['tim', 'The one you keep stays, and the other goes in the notes.'], ['report_trail:30', 'The one you keep stays. The other is an automatic reminder, so it is ticked off.']]) {
+      await setDb(p, 'd.crm_tasks = d.crm_tasks.filter(t => t.id !== "S9").concat({ id: "S9", lead_id: "G4", title: "Follow up", due_at: a.at, done_at: null, created_at: a.at, source: a.source });', { at: ago(-9), source });
+      await go(p, 'doubles/goal/G3/G4', 1100); await pick(p, 'G3'); const w = await text(p, '#dblPlan'); expect(w.includes('Both have a next step. ' + says), scheme + ' a step on both, ' + source + ': ' + w); }
+    await setDb(p, 'd.crm_tasks = d.crm_tasks.filter(t => t.id !== "S9");');
     await go(p, 'doubles/goal/G3/G4', 1100); await pick(p, 'G4');
     expect(/^The notes and the next step move to the goal you keep\. The other closes as joined\./.test(await text(p, '#dblPlan')) && /Pat Example, selling 9 Example Road, Sampleton\. Same person, same home\. Tap the one to keep\./.test(await text(p, '#dblOne')), scheme + ' two goals: ' + await text(p, '#dblOne')); expect(!(await side(p)), scheme + ' goals: no sideways scroll'); await shot(p, '9-same-goal', scheme);
     await p.click('#dblNot'); await wait(p, 1200); expect(/^Possible doubles \? Nothing to check\. No person, home or goal looks to be on record twice\. Left as two 1$/.test(await text(p, '#dblList')) && (await db(p)).doubles_told_apart.length === 1, scheme + ' not the same is remembered: ' + await text(p, '#dblList'));

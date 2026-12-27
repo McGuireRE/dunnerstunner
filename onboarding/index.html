@@ -34810,6 +34810,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let row = null; try { const d = await must(sb.from('site_profile').select('*')); row = Array.isArray(d) ? d[0] : d; } catch (_) { row = null; }
     if (!$('#main .loading')) return;
     row = row || { name: '', licence: '', phone: '', email: '', photo_path: null, about: {}, channels: [] };
+    const card = 'role' in row, CARD_URL = SB_URL + '/functions/v1/contact-card/' + (String(row.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'contact') + '.vcf', chOn = (...ks) => (row.channels || []).some(c => ks.includes(c.key) && c.on);   // 112
     const st = { photo_path: row.photo_path || null, about: { tim: Object.assign({ heading: '', body: '', image_path: null }, (row.about || {}).tim || {}), agency: Object.assign({ heading: '', body: '', image_path: null }, (row.about || {}).agency || {}) },
       channels: Object.keys(CHANNELS).map(k => Object.assign({ key: k, on: false, value: '' }, (row.channels || []).find(c => c.key === k) || {})).sort((a, b) => { const ia = (row.channels || []).findIndex(c => c.key === a.key), ib = (row.channels || []).findIndex(c => c.key === b.key); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); }) };
     const draw = () => {
@@ -34820,6 +34821,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <label class="f" for="spName" style="margin-top:0">Name</label><input type="text" id="spName" maxlength="80" value="${esc(row.name)}">
           <label class="f" for="spLic">Licence line <span class="opt">(optional)</span></label><input type="text" id="spLic" maxlength="160" value="${esc(row.licence)}" placeholder="Licensed salesperson, REAA 2008">
           <div class="row2"><div><label class="f" for="spPhone">Phone</label><input type="tel" id="spPhone" maxlength="30" value="${esc(row.phone)}"></div><div><label class="f" for="spEmail">Email</label><input type="email" id="spEmail" maxlength="254" value="${esc(row.email)}"></div></div></div>
+        ${card ? `<h2>Your contact card ${qm('What "Save my contact" on the Dunedin Sales Report puts in someone\'s phone: your picture, your details above, these, and each message app switched on below. Leave a box empty and it isn\'t on the card.')}</h2><div class="card tight">
+          <div class="row2"><div><label class="f" for="spRole" style="margin-top:0">Role</label><input type="text" id="spRole" maxlength="80" value="${esc(row.role)}"></div><div><label class="f" for="spCompany" style="margin-top:0">Company</label><input type="text" id="spCompany" maxlength="80" value="${esc(row.company)}"></div></div>
+          <label class="f" for="spOffice">Office address</label><input type="text" id="spOffice" maxlength="200" value="${esc(row.office)}" placeholder="Street, suburb and postcode">
+          <div class="row2"><div><label class="f" for="spWebsite">Website</label><input type="text" inputmode="url" autocapitalize="none" id="spWebsite" maxlength="200" value="${esc(row.website)}"></div><div><label class="f" for="spFacebook">Facebook page name</label><input type="text" autocapitalize="none" id="spFacebook" maxlength="200" value="${esc(row.facebook)}"></div></div>
+          ${row.name && ((row.phone && chOn('call', 'text')) || (row.email && chOn('email'))) ? `<p style="margin:12px 0 0"><a class="btn ghost" id="spCard" href="${esc(CARD_URL)}">See my card</a></p>` : ''}</div>` : ''}
         <h2>Ways to reach you ${qm('Each one you switch on shows as a button, in this order. One with no detail doesn\'t show. "Send a message" is a short form for people signed in to your pages; you read the messages on Needs you, and you get an email for each.')}</h2><div class="card tight">
           <ol class="sp-ch">${st.channels.map((c, i) => { const d = CHANNELS[c.key], arr = up => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${up ? 'M12 19V5' : 'M12 5v14'}"/><path d="${up ? 'm5 12 7-7 7 7' : 'm19 12-7 7-7-7'}"/></svg>`;
             // one row per way (screen economy pass 4): a switch, its name, and the arrows; its detail shows only while it is switched on
@@ -34836,15 +34842,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     };
     const read = () => { $$('[data-ch-on]').forEach(x => { const c = st.channels.find(y => y.key === x.dataset.chOn); c.on = x.checked; }); $$('[data-ch-val]').forEach(x => { st.channels.find(y => y.key === x.dataset.chVal).value = x.value.trim(); });
       ['tim', 'agency'].forEach(k => { st.about[k].heading = $('#spH-' + k).value.trim(); st.about[k].body = $('#spB-' + k).value.trim(); });
-      row.name = $('#spName').value.trim(); row.licence = $('#spLic').value.trim(); row.phone = $('#spPhone').value.trim(); row.email = $('#spEmail').value.trim(); };
+      row.name = $('#spName').value.trim(); row.licence = $('#spLic').value.trim(); row.phone = $('#spPhone').value.trim(); row.email = $('#spEmail').value.trim();
+      // 112: the card's own boxes. A whole Facebook address is kept as the page's name
+      if (card) { row.role = $('#spRole').value.trim(); row.company = $('#spCompany').value.trim(); row.office = $('#spOffice').value.trim(); row.website = $('#spWebsite').value.trim();
+        row.facebook = $('#spFacebook').value.trim().replace(/^(https?:\/\/)?([a-z]+\.)?(facebook|fb)\.com\//i, '').replace(/^@/, '').replace(/[/?#].*$/, ''); $('#spFacebook').value = row.facebook; } };
     const save = async (btn, okMsg) => {
       read();
       const badCh = st.channels.find(c => c.on && CHANNELS[c.key].re && c.value && !CHANNELS[c.key].re.test(c.value));
       if (badCh) { atBtn(btn, 'That ' + CHANNELS[badCh.key].label + ' detail doesn\'t look right. ' + (badCh.key === 'whatsapp' || badCh.key === 'signal' ? 'Use the phone number, such as +64 27 000 0000.' : badCh.key === 'discord' ? 'Use the invite code only, not the whole link.' : 'Use the username only, not the whole link.'), 'err'); return false; }
       if (row.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(row.email)) { atBtn(btn, 'That email address doesn\'t look right.', 'err'); return false; }
       if (row.phone && !/^\+?[0-9 ()-]{6,30}$/.test(row.phone)) { atBtn(btn, 'That phone number doesn\'t look right.', 'err'); return false; }
+      if (card && row.website && !/^(https?:\/\/)?[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(\/[^\s"'<>]*)?$/.test(row.website)) { atBtn(btn, 'That website doesn\'t look right. Use an address such as example.co.nz.', 'err'); return false; }
+      if (card && row.facebook && (!/^[A-Za-z0-9.]{3,50}$/.test(row.facebook) || /^(.*\.php|people|pages|share|groups|events|watch|photo|reel|marketplace|(.*\.)?(facebook|fb|messenger|instagram)\.com|(fb|m)\.me|\.+)$/i.test(row.facebook))) { atBtn(btn, 'That Facebook page name doesn\'t look right. It is the part after facebook.com/ in the page\'s address.', 'err'); return false; }
       btn.disabled = true; atBtn(btn, 'Saving...', 'busy');
-      const { data, error } = await sb.rpc('agent_site_profile_save', { p: { name: row.name, licence: row.licence, phone: row.phone, email: row.email, photo_path: st.photo_path, about: st.about, channels: st.channels } });
+      const { data, error } = await sb.rpc('agent_site_profile_save', { p: Object.assign({ name: row.name, licence: row.licence, phone: row.phone, email: row.email, photo_path: st.photo_path, about: st.about, channels: st.channels },
+        card ? { role: row.role, company: row.company, office: row.office, website: row.website, facebook: row.facebook } : {}) });
       btn.disabled = false;
       if (error || !data) { atBtn(btn, netErr(error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((error && error.message) || 'try again.'), 'err'); return false; }
       JDIRTY = false; SITE = null; SITE_P = null; await siteReady(); atBtn(btn, okMsg || 'Saved. Every page uses it now.', 'ok'); return true;
