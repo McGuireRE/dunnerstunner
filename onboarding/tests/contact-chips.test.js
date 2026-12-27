@@ -9,8 +9,8 @@ require('./contact-chips-kit.js')('contact-chips', async T => {
   // ── 1. from Home: a door knocking run, a neighbour, then the next door ──
   await part('1', async () => {
     const { ctx, p } = await mk(); await go(p, '', 1200); await pic(p, 'home');
-    const card = await text(p, '#mtCard'); expect(/^Out and about\? ?Start a run and each person you meet takes a few taps\. It keeps how you met and the street or event between people\. ?Door knockingAn eventJust one person$/.test(card), '1: the card on Home: ' + card);
-    expect(!/Open home/.test(card), '1: no Open home start button'); expect(!(await small(p, '#mtCard .btn')).length && !(await side(p)), '1: the starts are 44 px, no sideways scroll');
+    expect((await text(p, '[data-phtile="out"] span')).startsWith('Out and about'), '1: the tile names it'); await p.click('[data-phtile="out"]'); const card = await text(p, '#mtCard'); expect(/^Each person takes a few taps\. It keeps the street or event between people\. ?Door knocking ?An event ?Just one person$/.test(card), '1: the card on Home: ' + card);
+    expect(!/Open home/.test(card), '1: no Open home start button'); expect((await p.$$('#mtCard a')).length === 3 && !(await small(p, '#mtCard a')).length && !(await side(p)), '1: the starts are 44 px, no sideways scroll');
     await p.click('#mtCard a[data-plink="leads/met/door"]'); await wait(p); expect(await at(p) === 'leads/met/door' && await text(p, 'h1') === 'Door knocking', '1: it asks for the street');
     await p.click('#mtGo'); await wait(p, 200); expect(/Type the street first/.test(await text(p, '#bn-mtGo')), '1: the street is needed');
     await p.fill('#mtName', '14 Sample Street'); await p.click('#mtGo'); await wait(p, 200); expect(/Just the street here/.test(await text(p, '#bn-mtGo')), '1: only the street, not a house');
@@ -41,7 +41,7 @@ require('./contact-chips-kit.js')('contact-chips', async T => {
     await p.click('#mtStGo'); await p.fill('#mtStNew', 'Example Lane, Kenmure'); await p.click('#mtStUse'); await wait(p, 200); expect(await text(p, '#mtStreet') === 'Example Lane, Kenmure' && /Example Lane, Kenmure · 2 saved/.test(await text(p, '#mtRun')), '1: Change street, the same run');
     await chip(p, 'met_who', 'Might sell'); await wait(p, 100); expect(!(await p.isVisible('#mtOwnW')) && /Saves a lead/.test(await text(p, '#mtWhere')), '1: Might sell saves a lead, and needs no They own it'); await p.fill('#mtNo', '2'); await p.click('#mtDone'); await wait(p, 1200);
     d = await db(p); expect(d.leads.length === 1 && d.leads[0].place === '2 Example Lane, Kenmure' && d.leads[0].contact_id === d.crm_contacts[2].id && /Example Lane/.test(d.leads[0].came_from), '1: the lead, with a person even with no name');
-    expect(await at(p) === '' && await text(p, '#mtCard h3') === 'Out and about?' && !(await p.evaluate(() => Object.keys(localStorage).some(k => /^metRun:/.test(k)))), '1: Save, done ends the run and opens Home');
+    expect(await at(p) === '' && !(await p.$('#mtRun')) && !(await p.$('.ph-tile.on')) && !(await p.evaluate(() => Object.keys(localStorage).some(k => /^metRun:/.test(k)))), '1: Save, done ends the run and opens Home');
     // To tidy on Home: the two with gaps, not Pat
     out.tidy = await text(p, '#tdSum'); expect(out.tidy === '2 people from today have no name or no "where things stand".' && !/Pat/.test(await text(p, '#pTidy')) && /No name · 2 Example Lane/.test(await text(p, '#pTidy')) && /Door knock, today · Might sell · on Leads/.test(await text(p, '#pTidy')), '1: To tidy: ' + await text(p, '#pTidy')); await pic(p, 'tidy');
     const li = `#pTidy li:has-text("16A Sample Street")`; await p.click(li + ' [data-tdname]'); await pic(p, 'tidy-open'); expect(!(await small(p, '#pTidy .btn, #pTidy .ichip')).length && !(await side(p)), '1: To tidy at 390 px, 44 px taps: ' + await small(p, '#pTidy .btn, #pTidy .ichip'));
@@ -69,7 +69,7 @@ require('./contact-chips-kit.js')('contact-chips', async T => {
     await p.click('[data-chipset="met_who"] [data-chipadd]'); await p.fill('[data-chipset="met_who"] .chip-addbox input', 'Tradesperson'); await p.click('[data-chipset="met_who"] [data-chipaddgo]'); await wait(p, 700); expect((await on(p, 'met_who')).join() === 'Tradesperson', '2: his own who chip');
     await p.fill('#mtFirst', 'Kit'); await p.click('#mtNext'); await wait(p, 900); d = await db(p); expect(!(d.leads || []).length && tagsOf(d, d.crm_contacts[1].id).join() === 'Moving to Sample Bay,Tradesperson', '2: his own who chip saves a person');
     // the run line on Home while it is on; End run
-    await go(p, '', 1000); expect(/Run: Sample School Fair · 2 saved/.test(await text(p, '#mtCard')) && !/Out and about\?/.test(await text(p, '#pHome')), '2: Home shows the run'); await pic(p, 'home-run'); await p.click('#mtCard [data-metend]'); await wait(p, 900); expect(/Out and about\?/.test(await text(p, '#mtCard')), '2: End run from Home'); await ctx.close();
+    await go(p, '', 1000); expect(/Run: Sample School Fair · 2 saved/.test(await text(p, '#mtCard')) && !/Each person takes/.test(await text(p, '#pHome')), '2: Home shows the run'); await pic(p, 'home-run'); await p.click('#mtCard [data-metend]'); await wait(p, 900); expect(!(await p.$('#mtRun')) && /Each person takes/.test(await p.textContent('#mtCard')), '2: End run from Home'); await ctx.close();
   });
 
   // ── 3. one person; a refusal keeps every word; a look-alike address; Same person? on Home and on the page ──

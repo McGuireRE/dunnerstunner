@@ -906,7 +906,7 @@ table.sum.of-sum td:first-child, table.sum.of-dates td:first-child { width: 40%;
 /* the portal (PORTAL-PLAN.md P1): the footer menu and the up link. These elements exist only in the portal. */
 .pnav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 7; background: var(--surface); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); }
 .pnav[hidden] { display: none; }
-.pnav-in { max-width: 640px; margin: 0 auto; display: grid; grid-template-columns: repeat(6, minmax(min-content, 1fr)); padding-left: max(4px, env(safe-area-inset-left, 0px)); padding-right: max(4px, env(safe-area-inset-right, 0px)); }
+.pnav-in { max-width: 640px; margin: 0 auto; display: grid; grid-template-columns: repeat(5, minmax(min-content, 1fr)); padding-left: max(4px, env(safe-area-inset-left, 0px)); padding-right: max(4px, env(safe-area-inset-right, 0px)); }
 .pnav a { display: flex; align-items: center; justify-content: center; min-height: 54px; padding: 0 4px; font-size: 15px; font-weight: 600; color: var(--muted); text-decoration: none; border-top: 3px solid transparent; text-align: center; }
 @media (max-width: 440px) { .pnav a { font-size: 13px; padding: 0 1px; letter-spacing: -0.1px; } }
 .pnav a[aria-current="page"] { color: var(--ink); border-top-color: var(--accent); }
@@ -1072,14 +1072,8 @@ body.portal .needs .needbtns > :not(.rowgo) { position: relative; z-index: 1; }
 body.portal .needs li:has(.rowgo):not(:has([data-needdone], [data-needgive])) { flex-wrap: nowrap; }   /* only rows that open: other lists (people, the header library) keep their own buttons and wrapping */
 .home-tile.soon { cursor: default; border-style: dashed; }   /* no opacity: the text keeps at least 4.5:1 contrast */
 .home-tile.soon:hover { transform: none; border-color: var(--line); }
-.p-short { display: flex; flex-wrap: wrap; gap: 8px; }
-.p-short a { display: inline-block; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 8px 14px; font-weight: 600; font-size: 15px; text-decoration: none; }
 /* Home's Start row: each of the seven steps is one pill, number then name then its question mark (Tim, 4 December 2026) */
 .p-start-note { margin: -4px 0 10px; }
-.p-short .p-step { display: inline-flex; align-items: center; max-width: 100%; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding-right: 8px; }
-.p-short .p-step a { display: inline-flex; align-items: center; gap: 7px; border: 0; background: none; border-radius: 999px 0 0 999px; padding: 8px 6px 8px 12px; min-height: 38px; box-sizing: border-box; }
-.p-short .p-step a:hover { color: var(--accent); }
-.p-step .n { flex: none; font-size: 13px; font-weight: 600; color: var(--muted); min-width: 1ch; }
 /* old "back to" buttons: the up link replaces them in the portal */
 body.portal #pfBack, body.portal #toList, body.portal #toProp, body.portal #fBack, body.portal #plBack, body.portal #plProp, body.portal #ofBackP, body.portal #drBack, body.portal #drBk, body.portal #drLibBack, body.portal #drRvBack, body.portal #insProp { display: none !important; }
 @media print { .pnav, .p-up-row { display: none !important; } }
@@ -2477,9 +2471,6 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .sec-l .sec-k { font-weight: 600; } .sec-l .sec-v { margin-left: auto; color: var(--muted); font-size: 15.5px; } .sec-l .btn { padding: 9px 16px; min-height: 44px; }
 .sec-qr { width: 220px; max-width: 100%; margin: 10px auto; padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: 10px; } .sec-qr svg { display: block; width: 100%; height: auto; }
 #secCode .lk-code { margin: 10px 0 14px; } #secCode details summary { padding: 12px 0; }
-/* Home's Look up row (Tim, 8 Dec 2026): one compact row under Start, the Start pills' style */
-.p-lookup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 14px 0 0; }
-.p-lookk { font-size: 14px; font-weight: 600; color: var(--muted); }
 .ld-around > .pf-edit:first-child { margin-top: 4px; }
 /* 099: Leads and People as picture tiles (Tim, 22 December 2026). Two across on a phone; the source row and the filter rows scroll
    inside themselves, never the page. The camera and the Property file button sit above the tile's own link. */
@@ -2753,7 +2744,6 @@ button.ps-row:hover { border-color: var(--accent); }
   body.pnav-on #ldRows.ld-rows .ld-pic { flex-basis: 44px; width: 44px; height: 44px; }
   /* a narrow desktop window (900 to 1100 px): a smaller gap and font so the menu stays clear of the logo and the controls */
   @media (max-width: 1099px) { body.pnav-on .pnav a { padding: 0 8px; font-size: 15px; } body.pnav-on .pnav-in { gap: 0; } }
-  @media (max-width: 979px) { body.pnav-on .pnav a { padding: 0 5px; } }   /* six in the menu since the Diary */
   /* with no menu at the foot, its room goes: a normal bottom space, the step bar and the toast sit at the bottom again */
   body.pnav-on main { padding-bottom: 140px; }
   body.pnav-on .actions { bottom: 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
@@ -2767,10 +2757,6 @@ button.ps-row:hover { border-color: var(--accent); }
   body.pnav-on #ldRows .ld-meta { max-width: none; justify-content: flex-start; }
   body.pnav-on #ldRows .ld-goals { margin: 0; }
   body.pnav-on #ldRows .ld-goals > li { padding: 3px 0; }
-  /* Home: Needs you on the left, Start on the right, top-aligned */
-  body.pnav-on #pHome { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); column-gap: 40px; align-items: start; }
-  body.pnav-on #pHome > :not(.ph-col) { grid-column: 1 / -1; }
-  body.pnav-on #pHome .ph-col > h2:first-child { margin-top: 0; }
 }
 /* Wide layout, steps 2 and 3 (Tim, 20 December 2026): the files, the lists and the appraisal working screens. Same rules as step 1: Tim's portal
    pages only (body.pnav-on), screen only, 900 px and up. Under that, and on every vendor, buyer, signing, sealed and print page, nothing changes:
@@ -3111,7 +3097,7 @@ body.tl-showing main { max-width: 760px; padding-top: 28px; padding-bottom: 48px
 .pr-find input { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-height: 48px; }
 .pr-find .btn { flex: 0 0 auto; }
 .pr-find input::-webkit-search-cancel-button { display: none; }
-@media (max-width: 440px) { .pnav-in { grid-template-columns: repeat(6, auto); } }   /* "Prospecting" is the longest: each label takes the room it needs */
+@media (max-width: 440px) { .pnav-in { grid-template-columns: repeat(5, auto); } }   /* "Prospecting" is the longest: each label takes the room it needs */
 .pr-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
 .pr-tabs button { font: inherit; font-weight: 600; min-height: 44px; border: 0; border-radius: 9px; background: none; color: var(--muted); cursor: pointer; }
 .pr-tabs button[aria-selected="true"] { background: var(--surface); color: var(--accent); box-shadow: 0 1px 3px rgb(0 0 0 / .14); }
@@ -3281,7 +3267,73 @@ body:has(main > #mtPage) .off-bar { display: none; }
 .td-ed h3 { font-size: 16px; margin: 12px 0 6px; }
 #ppMet > :first-child { margin-top: 0; } #ppMet > :last-child { margin-bottom: 0; }
 #ppMet p.small { margin: 6px 0; }
-@media (min-width: 900px) { body.pnav-on #pHome > .mt-card { margin: 0 0 14px; } }
+/* Home and the Diary, one page (Tim's drawing): three picture tiles, then the Diary and the Feed. Under 900 px one side at a time,
+   by the switch; from 900 px both, the Diary on the left. The tiles' pictures keep their own colours in light and dark. */
+.ph-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ph-tile { display: flex; flex-direction: column; min-width: 0; padding: 0; overflow: hidden; font: inherit; font-weight: 600; line-height: 1.2; text-align: center; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 14px; cursor: pointer; }
+.ph-tile svg { display: block; flex: none; width: 100%; height: 84px; }
+.ph-tile > span { display: block; padding: 10px 2px 11px; font-size: 15.5px; overflow-wrap: anywhere; }
+.ph-tile small { display: none; margin-top: 3px; font-size: 14px; font-weight: 400; color: var(--muted); }
+.ph-tile.on small { display: block; }   /* a run is on: the tile names it on a phone too */
+.ph-tile[aria-expanded="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.ph-tile:focus-visible, .ph-seg button:focus-visible, .ph-rows a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ph-panel { margin-top: 12px; padding: 4px 14px 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.ph-panel[hidden] { display: none; }
+.ph-panel p { margin: 8px 0 4px; color: var(--muted); font-size: 15px; }
+.ph-panel > .mt-card, .ph-panel > #mtCard.card { margin: 8px 0 4px; padding: 0; border: 0; background: none; }
+.ph-rows .p-step { display: block; }
+.ph-rows .p-step + .p-step { border-top: 1px solid var(--line); }
+.ph-rows a { display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 6px 0; color: var(--ink); text-decoration: none; }
+.ph-rows a::after { content: "\203A"; margin-left: auto; color: var(--muted); font-size: 22px; }
+.ph-rows i { flex: none; width: 12px; font-style: normal; font-weight: 500; color: var(--muted); }
+.ph-rows a > span { min-width: 0; overflow-wrap: anywhere; }
+.ph-rows b { display: block; font-weight: 600; }
+.ph-rows small { display: block; font-size: 14px; line-height: 1.3; color: var(--muted); }
+.ph-seg { display: grid; grid-template-columns: 1fr 1fr; margin-top: 20px; padding: 3px; background: var(--line); border-radius: 12px; }
+.ph-seg button { min-height: 46px; font: inherit; font-weight: 600; color: var(--ink); background: none; border: 0; border-radius: 10px; cursor: pointer; }
+.ph-seg button[aria-pressed="true"] { background: var(--surface); }
+.ph-n { display: inline-block; min-width: 22px; margin-left: 6px; padding: 0 6px; font: 600 14px/22px var(--body); text-align: center; vertical-align: middle; color: var(--on-accent); background: var(--accent-fill); border-radius: 99px; }
+.ph-n:empty { display: none; }
+.ph-cols { margin-top: 14px; }
+.ph-col { min-width: 0; }
+.ph-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; margin-bottom: 8px; }
+.ph-head h2 { margin: 0; font-size: 30px; }
+#pHome .ph-head a.btn { display: inline-flex; flex: none; align-items: center; min-height: 44px; box-sizing: border-box; padding: 0 16px; font-size: 15px; line-height: 1; text-decoration: none; }
+.ph-feed h3 { margin: 14px 0 6px; font: 600 16px var(--body); }
+.ph-feed h3:focus { outline: none; }
+.ph-feed .card { margin: 6px 0; }
+.ph-feed .needs li { flex-wrap: wrap; }
+.ph-feed .needs .what { flex: 1 1 160px; }
+.ph-diary .dy-tabs { gap: 6px; }
+.ph-diary .dy-tabs .chip { min-height: 44px; padding: 6px 11px; }
+@media (max-width: 899px) { #pHome[data-tab="feed"] .ph-diary, #pHome[data-tab="diary"] .ph-feed, .ph-feed > .ph-head { display: none; } }
+@media (min-width: 900px) {
+  .ph-tiles { gap: 20px; }
+  .ph-tile svg { height: 132px; }
+  .ph-tile > span { padding: 13px; font-size: 19px; }
+  .ph-tile small { display: block; font-size: 15px; }
+  .ph-rows { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 32px; }
+  .ph-rows .p-step + .p-step { border-top: 0; }
+  .ph-seg { display: none; }
+  .ph-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 36px; align-items: start; margin-top: 20px; }
+}
+/* the portal's account button and its menu (body.acct-on), and Home's header: the logo, the greeting and the button */
+.acct, .hdr-hi { display: none; }
+body.acct-on .acct { display: inline-flex; position: relative; }
+body.acct-on #signOut, body.acct-on #themeBtn, body.acct-on #hdrAvatar { display: none; }
+.acct-btn { width: 44px; height: 44px; flex: none; padding: 0; overflow: hidden; font: 600 16px var(--body); color: var(--surface); background: var(--ink); border: 0; border-radius: 50%; cursor: pointer; }
+body .brand .acct .acct-btn img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.acct-btn:focus-visible, .acct-menu :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.acct-menu { position: absolute; right: 0; top: 52px; z-index: 8; width: 230px; max-width: calc(100vw - 32px); padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .2); }
+.acct-menu[hidden] { display: none; }
+.acct-menu > * { display: flex; align-items: center; width: 100%; min-height: 46px; box-sizing: border-box; padding: 0 12px; font: inherit; font-size: 16px; text-align: left; text-decoration: none; color: var(--ink); background: none; border: 0; border-radius: 8px; cursor: pointer; }
+.acct-menu > [hidden] { display: none; }
+.acct-menu > *:hover { background: var(--accent-soft); }
+body.home-on .hdr-hi { display: block; font: 500 23px/1 var(--display); white-space: nowrap; }
+body.home-on header.top :is(.bar, .sub-row) { display: none; }
+@media (max-width: 380px) { body.home-on .hdr-hi { font-size: 20px; } body.home-on .brand > img { height: 28px; } }
+@media (min-width: 900px) and (max-width: 1099px) { body.pnav-on.home-on .hdr-hi { display: none; } }
+@media print { .hdr-hi { display: none !important; } }
 /* 109: the Diary (src/diary-app.js). Phone first: one column, chips and buttons big enough for a thumb, his words as he typed them */
 .dy-pad { --dy-tint: #EEEAE4; }
 :root[data-theme="dark"] .dy-pad { --dy-tint: #2E2C2A; }

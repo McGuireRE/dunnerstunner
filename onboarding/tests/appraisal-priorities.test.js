@@ -293,7 +293,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   // ── E. Tim's card, the triangle and Needs you ──
   await signIn(p, TIM, dv);
   await p.goto(PB); await wait(p, 2000);
-  out.needs = await p.evaluate(() => ((document.querySelector('#pNeeds') || {}).textContent || '').includes('Robin finished Your priorities'));
+  out.needs = await p.evaluate(() => ((document.querySelector('#pNewsList') || {}).textContent || '').includes('Robin finished Your priorities'));
   expect(out.needs, 'a Needs you item when a vendor finishes');
   // Tim changes nothing on a sent appraisal; a later version could change the wording: his card shows what they saw
   await edit(p, `d.appraisal_views.find(v => v.id === '${AV}').setup.priorities.qs[0].text = 'RB a later wording';`);
@@ -327,7 +327,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   // Done takes it off Needs you
   await p.evaluate(() => { const b = [...document.querySelectorAll('[data-pri-seen]')][0]; if (b) b.click(); }); await wait(p, 600);
   await p.goto(PB); await wait(p, 2000);
-  out.needs2 = await p.evaluate(() => ((document.querySelector('#pNeeds') || {}).textContent || '').includes('Robin finished Your priorities'));
+  out.needs2 = await p.evaluate(() => ((document.querySelector('#pHome .ph-feed') || {}).textContent || '').includes('Robin finished Your priorities'));
   expect(!out.needs2, 'Done takes it off Needs you');
 
   // ── a copy sealed before (look 7) keeps its closing line ──

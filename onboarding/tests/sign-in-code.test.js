@@ -82,7 +82,7 @@ require('./portal-security-rig.js')(async (S, step) => {
 
   await step('6 no signal', async () => {
     const ctx = await mk(), p = await ctx.newPage(); const o = due(); o.also.mrePortalAgent = S.AGENT; o.also.fakeOffline = '1'; o.also.mockOffline = '1'; await S.signIn(p, o); await p.goto(PB); expect(await S.until(p, () => document.querySelector('#pHome') && document.querySelector('#offBar')) && !(await p.$('#codePage')), '6: opens from the phone, no code asked with no signal');
-    await p.click('#pSetUp a'); await S.until(p, () => document.querySelector('#secCode')); expect(/needs signal/.test(await S.text(p, '#secCode')) && !!(await p.$('#secLock')), '6: the lock\'s settings work, the code\'s say they need signal'); await p.click('#pNav a'); await wait(p, 500);
+    await p.click('#acctBtn'); await p.click('#acctMenu a'); await S.until(p, () => document.querySelector('#secCode')); expect(/needs signal/.test(await S.text(p, '#secCode')) && !!(await p.$('#secLock')), '6: the lock\'s settings work, the code\'s say they need signal'); await p.click('#pNav a'); await wait(p, 500);
     await S.set(p, { fakeOffline: null, mockOffline: null }); await p.evaluate(() => window.dispatchEvent(new Event('online'))); expect(await S.until(p, () => (document.querySelector('#lkPane') || { dataset: {} }).dataset.pane === 'code'), '6: the signal returns: the code is asked for'); expect((await ls(p, 'mrePortalAgent')) === S.AGENT, '6: the mark is kept'); await p.fill('#lkCode', '111111'); expect(await S.until(p, () => !document.querySelector('#lkCover') && !document.querySelector('#offBar')), '6: and it carries on with signal'); await ctx.close();
   });
 

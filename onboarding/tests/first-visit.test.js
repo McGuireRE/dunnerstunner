@@ -66,7 +66,7 @@ const expect = (c, m) => { if (!c) errs.push(m); };
       // ── 1. Home's Start (059: the Processes page is gone, its address opens Home): First visit is real, and opens its start page ──
       await p.goto(PB + 'processes'); await wait(800);
       expect(!(await p.$('#soonFirst')) && !!(await p.$('#pStart [data-step="homeFirst"] a')), tag + ': the First visit step is real, not "Coming soon"');
-      await p.click('#pStart [data-step="homeFirst"] a'); await wait(700);
+      await p.click('[data-phtile="start"]'); await p.click('#pStart [data-step="homeFirst"] a'); await wait(700);
       expect((await at()) === '/portal/processes/first-visit' && !!(await p.$('#fvStartNone')), tag + ': processes/first-visit opens the start: ' + (await at()));
       expect(/From an appointment/.test(await p.textContent('#fvStart')) && !!(await p.$('[data-fvpl="L2"]')), tag + ': an appointment to start from');
       await sideAll('start');

@@ -136,9 +136,9 @@ const SEED = () => ({ properties: [{ id: P1, address: ADDR, ownership: {}, descr
   await seller(JO); expect(/Opened today, 2:00pm/.test(await txt('#apvShares')), 'Jo sees it was opened: ' + await txt('#apvShares')); await look('06-who-can-see', '#apvShare');
 
   // Tim: Needs you, the card, sharing for a seller
-  await portal('', 1800); let nd = await txt('#pNeeds');
+  await portal('', 1800); let nd = await txt('#pHome .ph-feed');
   expect(/Jo Bennett shared the appraisal with Sam Taylor \(lawyer, Sample Law\)/.test(nd) && /Sam Taylor, Jo's lawyer opened it/.test(nd) && /Sam Taylor asked for changes/.test(nd) && /Please check the floor area/.test(nd) && /Make an updated version/.test(nd) && /Reply by email/.test(nd), 'Needs you: ' + nd);
-  await look('09-needs-you', '#pNeeds');
+  expect(/opened it/.test(await txt('#pNewsList')) && /asked for changes/.test(await txt('#pNeeds')), 'an open is News, an ask for changes needs him'); await look('09-needs-you', '#pHome .ph-feed');
   await portal('appraisals/' + AV, 1600); let card = await txt('#apSent');
   expect(/Sam Taylor, Jo's lawyer \(Sample Law\): opened once, last .*Open until 14 February/.test(card) && /Jo Bennett: opened (2|3) times/.test(card) && /Sam Taylor asked for changes/.test(card), 'the card: ' + card);
   expect(await p.$eval('[data-apchange] a', a => a.href).then(h => h.startsWith('mailto:sam%40samplelaw')), 'reply by email'); await look('07-tim-card', '#apSent', { at: '#apVisits', block: 'center' });

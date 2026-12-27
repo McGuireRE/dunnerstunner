@@ -220,8 +220,8 @@ const dialogs = []; let dlgNo = false;
   // ── 6. Tim: Needs you, then an updated version ──
   await p.evaluate(w => localStorage.setItem('mocksession', JSON.stringify({ user: w })), TIM);
   await p.goto(PB); await wait(p, 1500);
-  const needs = await p.textContent('#pNeeds'); out.needs = needs.replace(/\s+/g, ' ').slice(0, 400);
-  expect(/Robin pressed "I'd like to proceed"/.test(needs) && /Robin built their own marketing plan/.test(needs), 'Needs you: what they did');
+  const needs = await p.textContent('#pNeeds'), news = await p.textContent('#pNewsList'); out.needs = (needs + ' ' + news).replace(/\s+/g, ' ').slice(0, 400);
+  expect(/Robin pressed "I'd like to proceed"/.test(needs) && /Robin built their own marketing plan/.test(news), 'Needs you and News: what they did');
   const nd = await p.$$eval('#pNeeds li', l => l.findIndex(x => /I'd like to proceed/.test(x.textContent)));
   await p.click(`#pNeeds li:nth-child(${nd + 1}) [data-needdone]`); await wait(p, 1200);
   expect(!/Robin pressed "I'd like to proceed"/.test(await p.textContent('#pNeeds')), 'ticked Done: off the list');

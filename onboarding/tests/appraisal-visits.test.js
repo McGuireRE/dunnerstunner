@@ -114,25 +114,25 @@ let B = null;
 
   // ── 6. Home's Needs you: one line for Robin (3 visits), one for Casey (a first visit, as before) ──
   await p.clock.setFixedTime(at(180)); await as(TIM); await p.goto(PB); await wait(1800);
-  let needs = await p.$$eval('#pNeeds li', l => l.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+  let needs = await p.$$eval('#pNewsList li', l => l.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
   out.needs = needs.filter(x => /Rbvisit|Robin|Casey/.test(x));
   const robinLines = needs.filter(x => /Robin/.test(x)), caseyLines = needs.filter(x => /Casey/.test(x));
   expect(robinLines.length === 1 && /Robin opened the appraisal again/.test(robinLines[0]) && /3 visits since you last looked, latest 21 Dec 2026, 4:20/.test(robinLines[0]), 'Needs you: one line for Robin with the count and the latest: ' + JSON.stringify(robinLines));
   expect(caseyLines.length === 1 && /Casey opened it/.test(caseyLines[0]) && /Their appraisal, 21 Dec 2026, 3:05/.test(caseyLines[0]), 'Needs you: Casey\'s first visit reads as before: ' + JSON.stringify(caseyLines));
   expect(!(await side()), 'Home: no sideways scroll at 390 px');
-  await shot('#pNeeds', 'needs_you_light');
+  await shot('#pHome .ph-feed', 'needs_you_light');
   // Done on Robin's line marks all three seen in one call
-  const robinDone = await p.$$eval('#pNeeds li', l => { const i = l.findIndex(x => /Robin opened the appraisal again/.test(x.textContent)); const b = i >= 0 && l[i].querySelector('[data-needdone]'); return b ? b.dataset.needdone : null; });
+  const robinDone = await p.$$eval('#pNewsList li', l => { const i = l.findIndex(x => /Robin opened the appraisal again/.test(x.textContent)); const b = i >= 0 && l[i].querySelector('[data-needdone]'); return b ? b.dataset.needdone : null; });
   expect(robinDone != null, 'Robin\'s line has Done');
   if (robinDone != null) { await p.click(`[data-needdone="${robinDone}"]`); await wait(1500); }
   d = await db(); o = opens(d);
   expect(o.filter(e => e.actor === OWNER).every(e => e.seen_at) && o.filter(e => e.actor === CONTACT).every(e => !e.seen_at), 'Done: every one of Robin\'s visits seen, Casey\'s not');
-  needs = await p.$$eval('#pNeeds li', l => l.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+  needs = await p.$$eval('#pNewsList li', l => l.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
   expect(!needs.some(x => /Robin/.test(x)) && needs.some(x => /Casey opened it/.test(x)), 'Robin\'s line gone, Casey\'s still there');
   // a later visit brings Robin's line back, as that visit
   await visit(OWNER, 270);
   await p.clock.setFixedTime(at(280)); await as(TIM); await p.goto(PB); await wait(1800);
-  needs = await p.$$eval('#pNeeds li', l => l.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+  needs = await p.$$eval('#pNewsList li', l => l.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
   out.needsLater = needs.filter(x => /Robin/.test(x));
   expect(out.needsLater.length === 1 && /Robin opened the appraisal again/.test(out.needsLater[0]) && /Visit 4, 21 Dec 2026, 6:30/.test(out.needsLater[0]), 'a later visit: the line back as "Visit 4": ' + JSON.stringify(out.needsLater));
 
@@ -191,7 +191,7 @@ let B = null;
   const snap = await p.evaluate(() => ({ db: localStorage.getItem('mockdb'), s: localStorage.getItem('mocksession'), a: localStorage.getItem('mockAgents') }));
   await ctx.close(); ({ ctx, p } = await mk('dark'));
   await p.clock.setFixedTime(at(1000)); await p.goto(PB); await p.evaluate(x => { localStorage.setItem('mockdb', x.db); localStorage.setItem('mocksession', x.s); localStorage.setItem('mockAgents', x.a); }, snap);
-  await p.goto(PB); await wait(1800); expect(!(await side()), 'Home (dark): no sideways scroll'); await shot('#pNeeds', 'needs_you_dark');
+  await p.goto(PB); await wait(1800); expect(!(await side()), 'Home (dark): no sideways scroll'); await shot('#pHome .ph-feed', 'needs_you_dark');
   await p.goto(PB + 'appraisals/' + AV2); await wait(1800); expect(!(await side()), 'the appraisal page (dark): no sideways scroll'); await shot('#apSent h3', 'sent_card_dark');
   await homeGoal(); expect(!(await side()), 'the lead page (dark): no sideways scroll'); await shot('#ldVisits', 'lead_history_dark');
   await p.goto(PB + 'people/' + ROBIN); await wait(1800); expect(!(await side()), 'the person page (dark): no sideways scroll'); await shot('#ppCard .ld-touches', 'person_history_dark');

@@ -69,7 +69,7 @@
   }
   async function dyShotDrop(key, hold) { if (await dyShotHeld(key, hold)) { RQ.items.delete(key); try { await rqDel(key); } catch (_) { } } }
   // an entry sent while a page that lists entries is open: the list is read again (never one with something being typed on it)
-  function dySavedOne(c) { clearTimeout(dySavedOne.t); dySavedOne.t = setTimeout(() => { if (OFF.on) return; if (CUR === 'diary' && $('#dyList')) return dyListLoad(true); if (DYB.key && $('[data-dyblock]')) dyBlockLoad(); if (c && c.p.corrects && CUR === 'diary/' + c.p.corrects && $('#dyEntry') && !(document.activeElement || {}).matches?.('#dyEntry textarea')) viewDiaryEntry(c.p.corrects, true); }, 350); }
+  function dySavedOne(c) { clearTimeout(dySavedOne.t); dySavedOne.t = setTimeout(() => { if (OFF.on) return; if ((CUR === '' || CUR === 'diary') && $('#dyList')) return dyListLoad(true); if (DYB.key && $('[data-dyblock]')) dyBlockLoad(); if (c && c.p.corrects && CUR === 'diary/' + c.p.corrects && $('#dyEntry') && !(document.activeElement || {}).matches?.('#dyEntry textarea')) viewDiaryEntry(c.p.corrects, true); }, 350); }
 
   // ── the ones still on this phone, wherever they belong: data-dykept = '' (all), 'person:<id>' and so on, 'corrects:<id>', or 'line'
   const dyWhenOf = p => p.on ? DY.dayText(p.on) : p.at ? DY.when(p.at) : '';
@@ -112,7 +112,7 @@
   });
 
   // the signal is back while the Diary is open and its list never came: read it now
-  window.addEventListener('online', () => setTimeout(() => { if (CUR === 'diary' && $('#dyListOff')) dyListLoad(); }, 1500));
+  window.addEventListener('online', () => setTimeout(() => { if ((CUR === '' || CUR === 'diary') && $('#dyListOff')) dyListLoad(); }, 1500));
 
   // ── drafts: what he is typing, kept on this phone as he types. One for each place he starts from (origin: '', 'person:<id>', ...)
   let DY_OPEN = null, DY_SEED = null, DY_LIVE = null;   // DY_LIVE: the note on the page now, { d, draw }
@@ -357,16 +357,18 @@
 
   // ── the Diary tab: by day, newest first
   const DYL = { filter: '', q: '', entries: [], more: false, n: 0, seq: 0, busy: false };
-  const DY_FILTERS = [['', 'Everything'], ['calls', 'Calls'], ['in_person', 'In person'], ['to_approve', 'To approve']];
-  async function viewDiary() {
-    header('Diary', '', 0); actions(false);
-    main().innerHTML = `<div class="view-pad dy-pad" id="dyPage"><div class="p-head dy-top"><h1>Diary</h1>${plink('diary/new', '+ New entry', 'btn link')}</div>
+  const DY_FILTERS = [['', 'All'], ['calls', 'Calls'], ['in_person', 'In person'], ['to_approve', 'To approve']];
+  // the Diary and Home are one page (viewPortalHome in app.js): this is its Diary side, drawn and wired there
+  function viewDiary() { return viewPortalHome(); }
+  const dyColHTML = () => `<section class="ph-col ph-diary dy-pad" id="dyPage" aria-labelledby="d-diary"><div class="ph-head"><h2 id="d-diary">Diary</h2>${plink('diary/new', 'Write a note', 'btn primary')}</div>
       <label class="sr" for="dyQ">Search words, people or properties</label><input type="search" id="dyQ" data-nodirty autocomplete="off" maxlength="200" placeholder="Search words, people or properties" value="${esc(DYL.q)}">
       <div class="chip-row ld-tabs dy-tabs" role="group" aria-label="Show">${DY_FILTERS.map(([k, t]) => `<button class="chip" type="button" data-dyf="${k}" aria-pressed="${DYL.filter === k}">${t}</button>`).join('')}</div>
-      <div data-dykept=""></div><div id="dyDrafts"></div><div id="dyList"><div class="loading">Loading...</div></div><div id="dyMore"></div></div>`;
-    $('#dyQ').addEventListener('input', () => { clearTimeout(DYL.t); DYL.t = setTimeout(() => { const q = $('#dyQ'); if (q && CUR === 'diary') { DYL.q = q.value.trim(); dyListLoad(); } }, 350); });
+      <div data-dykept=""></div><div id="dyDrafts"></div><div id="dyList"><div class="loading">Loading...</div></div><div id="dyMore"></div></section>`;
+  // gives back the list's own loading
+  function dyColWire() {
+    $('#dyQ').addEventListener('input', () => { clearTimeout(DYL.t); DYL.t = setTimeout(() => { const q = $('#dyQ'); if (q && (CUR === '' || CUR === 'diary')) { DYL.q = q.value.trim(); dyListLoad(); } }, 350); });
     $$('[data-dyf]').forEach(b => b.addEventListener('click', () => { DYL.filter = b.dataset.dyf; $$('[data-dyf]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); dyListLoad(); }));
-    dyPaint(); dyDraftsDraw(); top(); await dyListLoad();
+    dyPaint(); dyDraftsDraw(); return dyListLoad();
   }
   async function dyDraftsDraw() {
     await dyAll(); const box = $('#dyDrafts'); if (!box) return; const L = dyDrafts().filter(d => !(d.replaces && CAP.mem.has(d.replaces)));   // one being put right shows with its entry above
@@ -395,9 +397,9 @@
     const row = e => { const meta = [e.day_only ? '' : DY.time(e.happened_at)].concat(dyWhere(e, e.tags)).filter(Boolean).join(', '), n = (e.files || []).filter(f => !f.removed).length;
       return `<li data-dy="${esc(e.id)}">${plink('diary/' + e.id, dyHeadHTML(e, e.tags), 'dy-row')}${e.met && e.words === DY.kind(e) ? '' : dyWordsHTML(e.words)}${dyMetHTML(e)}<span class="small" translate="no">${esc(meta)}${n ? `${meta ? ' · ' : ''}${n} photo${n === 1 ? '' : 's'}` : ''}</span>${e.to_approve ? '<span class="pill lead-pill">Account to approve</span>' : ''}${e.pre_diary ? '<span class="pill">From before the diary</span>' : ''}</li>`; };
     box.innerHTML = days.length ? days.map(g => `<h2 class="dy-day">${esc(DY.dayHead(g.k, today))}</h2><section class="card tight" aria-label="${esc(DY.dayHead(g.k, today))}"><ul class="dy-rows">${g.L.map(row).join('')}</ul></section>`).join('')
-      : `<div class="card note tight"><p class="small" style="margin:0">${DYL.q ? 'Nothing matches those words.' : DYL.filter === 'to_approve' ? 'No accounts to approve.' : DYL.filter ? 'Nothing here yet.' : 'Nothing in the diary yet. Tap "+ New entry" to write the first.'}</p></div>`;
+      : `<div class="card note tight"><p class="small" style="margin:0">${DYL.q ? 'Nothing matches those words.' : DYL.filter === 'to_approve' ? 'No accounts to approve.' : DYL.filter ? 'Nothing here yet.' : 'Nothing in the diary yet. Tap "Write a note" to write the first.'}</p></div>`;
     $('#dyMore').innerHTML = DYL.more ? '<div class="toolbar dy-older"><button class="btn ghost" type="button" id="dyOlder">Show older entries</button></div>' : '';
-    const b = $('#dyOlder'); if (b) { b.addEventListener('click', dyListMore); if (window.IntersectionObserver) { const o = new IntersectionObserver(x => { if (x.some(y => y.isIntersecting) && window.scrollY > 0) { o.disconnect(); dyListMore(); } }, { rootMargin: '200px' }); o.observe(b); } }
+    const b = $('#dyOlder'); if (b) { b.addEventListener('click', dyListMore); if (window.IntersectionObserver) { const o = new IntersectionObserver(x => { if (x.some(y => y.isIntersecting) && window.scrollY > 0 && !window.matchMedia('(min-width: 900px)').matches) { /* two columns: only the button loads more */ o.disconnect(); dyListMore(); } }, { rootMargin: '200px' }); o.observe(b); } }
   }
 
   // ── one entry

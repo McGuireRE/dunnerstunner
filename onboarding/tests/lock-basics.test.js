@@ -130,7 +130,7 @@ require('./portal-security-rig.js')(async (S, step) => {
   // ── 6. settings/security, before and after; Lock now; two tabs; the browser's own question; signing out ──
   await step('6 settings', async () => {
     const ctx = await mk(); await ctx.addInitScript(() => { const c = window.confirm; window.confirm = m => /25 minutes/.test(m) ? (localStorage.setItem('shift', String((+localStorage.getItem('shift') || 0) + 25)), true) : c.call(window, m); });   // a question he answers Yes to 25 minutes later
-    const p = await ctx.newPage(); await S.signIn(p); await p.goto(PB); await wait(p, 900); await p.click('#pSetUp a'); await S.until(p, () => document.querySelector('#secPage')); expect((await p.evaluate(() => location.pathname)) === '/portal/settings/security' && (await p.getAttribute('#pUp', 'href')) === '/portal/', '6: linked from Home, its own address, up to Home');
+    const p = await ctx.newPage(); await S.signIn(p); await p.goto(PB); await wait(p, 900); await p.click('#acctBtn'); await p.click('#acctMenu a'); await S.until(p, () => document.querySelector('#secPage')); expect((await p.evaluate(() => location.pathname)) === '/portal/settings/security' && (await p.getAttribute('#pUp', 'href')) === '/portal/', '6: linked from Home, its own address, up to Home');
     const f = await S.finger(ctx, p); await p.click('#secSet'); await pin(p, '482615'); await wait(p, 200); await pin(p, '482615'); await S.until(p, () => document.querySelector('[data-lk="biono"]')); await p.click('[data-lk="biono"]'); await S.until(p, () => document.querySelector('#secPin'));
     expect(/PIN ?Set/.test(await S.text(p, '#secLock')) && !!(await p.$('#secBioOn')), '6: set: PIN, and fingerprint can be added'); await p.click('#secBioOn'); expect(await S.until(p, () => document.querySelector('#secBioOff')) && (await f.creds()).length === 1, '6: added'); await p.click('#secBioOff'); expect(await S.until(p, () => document.querySelector('#secBioOn')), '6: and removed');
     expect(!(await S.side(p)), '6: no sideways scroll'); out.short = await p.$$eval('#secPage .btn', l => l.filter(x => x.getBoundingClientRect().height < 44).map(x => x.textContent)); expect(!out.short.length, '6: 44 px targets: ' + out.short);
@@ -143,7 +143,7 @@ require('./portal-security-rig.js')(async (S, step) => {
     const a = await p.evaluate(() => confirm('Delete this sample? (25 minutes)')); expect(a === false && !!(await pane(p)), '6: a question left open for 25 minutes: the answer counts as No, and the page is covered'); await pin(p, '739104'); await S.until(p, () => !document.querySelector('#lkCover'));
     expect((await p.evaluate(() => confirm('Quick one?'))) === true, '6: an answer in good time counts');
     // his own Sign out takes the lock off this device
-    await p.click('#signOut'); await S.until(p, () => document.querySelector('#loginEmail')); await wait(p, 300); out.left = await p.evaluate(() => Object.keys(localStorage).filter(k => /^mreLock/.test(k))); expect(!out.left.length, '6: Sign out removes the lock\'s settings: ' + out.left); await ctx.close();
+    await p.click('#acctBtn'); await p.click('#acctOut'); await S.until(p, () => document.querySelector('#loginEmail')); await wait(p, 300); out.left = await p.evaluate(() => Object.keys(localStorage).filter(k => /^mreLock/.test(k))); expect(!out.left.length, '6: Sign out removes the lock\'s settings: ' + out.left); await ctx.close();
   });
 
   // ── 7. packages: the same for Tim; vendors have none of it: no cover, no styles, no listeners, no extra call ──

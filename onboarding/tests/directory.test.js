@@ -57,7 +57,7 @@ const SEED = { properties: [], property_people: [], agreements: [], agreement_pe
 
   // ── phone, light: from Home, empty, then loaded ──
   let X = await mk(390), p = X.p; await signIn(p, TIM, SEED); await open(p, '');
-  await p.click('#pLookUp [data-look="directory"] a'); await wait(p, 900);
+  await p.click('[data-phtile="look"]'); await p.click('#pLookUp [data-look="directory"] a'); await wait(p, 900);
   expect((await at(p)) === '/portal/directory' && (await txt(p, '#dirPage h1')) === 'Lawyers and agents', 'Home\'s Look up row opens the lawyers: ' + await at(p));
   expect((await txt(p, '#dirLine')) === 'No lawyers loaded yet.' && !(await p.isVisible('#dirFind')) && !(await p.isVisible('#dirChips')), 'empty before the first load: ' + await txt(p, '#dirLine'));
   await shot(p, 'empty_390_light'); await p.click('#dirTab-agents'); await wait(p, 800);
