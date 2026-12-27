@@ -143,9 +143,9 @@ commonest case (sign up on a phone, open the email on a laptop). That, and every
 16. **A repeat whose lead Tim closes later:** its answers stay on its row, and its call still emails him, saying the lead is closed.
 17. **Nothing that was ever opened is deleted** by the 30 day clean-up, so an unchecked mobile given for a call is still there months later.
 18. **A stop** (on the page, by STOP, or Tim's) of a checked number stops every sale text request for that number, on any row. On the page it also ends every other number of
-    that person's: the second one of choice 12, and those of their other phones that have opened the link under the same name. A phone that only typed the email ends its own only,
+    that person's: the second one of choice 12, those of their other phones that have opened the link under the same name, and those on an older sign-up with the same confirmed email and name. A phone that only typed the email ends its own only,
     and someone else with that email theirs only. A stopped number typed by someone else gets no text; Tim sees "No text went" on that lead. Its own holder turns them on
-    again from any report of theirs, or asks Tim ("Turn texts back on"), and from then on it is a number like any other.
+    again from a report of theirs that has that number, or asks Tim ("Turn texts back on"), and from then on it is a number like any other.
     **The limit by network** (rule 5): the first text on a sign-up made from the same network that day is that form's own, so ten people at an open home all get their
     report and their text. Past the limit the card says "Texts are very busy just now. Please try again tomorrow.", and a call is kept for Tim with no text.
 19. **A known email is never the busy one:** the form does not touch the known lead. A note there is left out when Tim has the lead just then, and a call's step is made
@@ -170,8 +170,8 @@ One profile (105 and 106) goes first: 110 replaces 105's `agent_person_signups`,
 number, another phone, another name). Undo that one with 105's own text. Another phone's texts are on "What they get from you" only once it is known to
 be theirs; until then they are in the fold "From the sales report", which is open whenever there is something to confirm.
 1. Read the live md5s: the practice block stops by itself if a function isn't the one 110 was written from (then rebuild 110 from the live text).
-2. The practice run: `tests/report-ways-in-practice.sql` in one go, at a quiet time. It keeps nothing. "all 231 checks passed" is good.
-3. Save the text of the 19 live functions (for the undo), then apply 110. The page and door that are live now keep working: they email the link and
+2. The practice run: `tests/report-ways-in-practice.sql` in one go, at a quiet time. It keeps nothing. "all 235 checks passed" is good.
+3. Save the text of the 19 live functions and 105's `agent_person_signups` (for the undo), then apply 110. The page and door that are live now keep working: they email the link and
    say "Check your email". (A sign-up is a lead, "Email not confirmed", from this step on.)
 4. Main, and the page copied to McGuireRE/portal.
 5. The `sales-report` function pinned to the commit, sign-in check off. From then on the report opens at once.
@@ -191,5 +191,7 @@ empty an unconfirmed email, the check would refuse it, and every new sign-up wou
 - another phone's row has no lead (nor has the row with a phone's own texts, choice 12), so what it gives is refused. Its sale texts go on, but leave Tim's screen: he could stop them only by its STOP, or with the new functions back.
   A stop on the report then ends the sign-up's own number only, not the second one or another phone's;
 - a stopped number that someone else types on the card is texted again (once), and the card has no limit by network, as before 110.
+
+`agent_person_signups` goes back to the text saved too (105 can't be run again over it); a person's page then leaves out the rows kept beside a sign-up.
 
 `report-ways-in-older.js` makes such rows, puts the old functions back and checks each of these.

@@ -30788,7 +30788,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const rsTxSt = (t, call, off, held, unsent) => t.status === 'waiting' && unsent ? 'waiting (no text went: whoever has this number has stopped these texts)' : t.status === 'checked' ? (call ? 'mobile checked ' + rsDayShort(t.checked_at) : off ? 'on (texting is switched off)'
       : held ? 'on (texting is paused: replies to texts could not be read)' : 'on since ' + rsDayShort(t.checked_at))
     : t.status === 'waiting' ? 'waiting' + (call ? ' (the call text, not tapped yet)' : ' (texted, not tapped yet)' + (held && !off ? ' (texting is paused: replies to texts could not be read)' : ''))   // (fifth review) held: said on waiting too
-    : t.status === 'unchecked' ? 'unchecked (the text was not tapped within 7 days; nothing more goes)'
+    : t.status === 'unchecked' ? unsent ? 'not on (no text went: whoever has this number has stopped these texts)' : 'unchecked (the text was not tapped within 7 days; nothing more goes)'
     : t.status === 'stopped' ? 'stopped (' + (t.stop_how === 'reply' ? 'replied STOP ' : t.stop_how === 'tim' ? 'you stopped texts to this number ' : 'stopped on their report ') + rsDayShort(t.stopped_at) + ')' : '';
   const rsTextsV = t => {
     if (!t) return '';

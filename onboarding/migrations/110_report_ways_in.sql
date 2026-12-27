@@ -128,10 +128,13 @@ create or replace function public.report_joined(s public.report_signups) returns
   select s.repeat_of is not null and s.email_proven_at is not null and not public.report_other(s)
 $$;
 -- every row a stop with this code ends: all the texts asked for on the sign-up, its companion and the person's other phones that have opened the link.
+-- With them, the same on any other sign-up of theirs, the same confirmed email under the same name (a lead Tim closed, then the form again).
 -- A phone that only typed the email: its own only. (Someone else with that email, report_other: their own row only)
 create or replace function public.report_texts_rows(p_token text, s public.report_signups) returns uuid[] language sql stable security definer set search_path to 'public' as $$
   select case when public.report_phone_only(p_token, s) or public.report_other(s) then array[public.report_texts_row(p_token, s)]
-    else (select array_agg(x.id) from public.report_signups k join public.report_signups x on x.id in (k.id, k.texts_row) or (x.repeat_of = k.id and public.report_joined(x)) where k.id = coalesce(s.repeat_of, s.id)) end
+    else (select array_agg(x.id) from public.report_signups k join public.report_signups x on x.id in (k.id, k.texts_row) or (x.repeat_of = k.id and public.report_joined(x))
+        where k.id = coalesce(s.repeat_of, s.id) or (k.repeat_of is null and public.report_name_key(k) = public.report_name_key(s)
+          and public.report_signup_email(k) = (select public.report_signup_email(b) from public.report_signups b where b.id = coalesce(s.repeat_of, s.id)))) end
 $$;
 -- the name to greet with. A phone reads the name typed on it. The email and its link go to whoever has that email, so when it has been given under
 -- two names they greet nobody by name. (Never told to a phone that only typed the email)
