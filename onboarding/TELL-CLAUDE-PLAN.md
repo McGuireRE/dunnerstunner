@@ -82,8 +82,8 @@ it made, and its state (in, waiting, undone, done, no). A note lives there and n
   open leads (name, place, buyer or seller), homes (the address only) and people who aren't leads (the name only, found by name or whole phone
   number, never by street). Their own home is told only when two people in the answer share a name. This is needed to file a note on someone who
   isn't a lead, to avoid doubles, and to ask which one is meant.
-  A lead Claude starts on someone already there doesn't open the phone, email or home notes kept before it (it reads
-  back only a number or email Claude was given itself, or one added on their page since, unless Tim has an open lead of his own for them), and a namesake Claude makes doesn't
+  On a lead Claude started, only a phone or email
+  Claude was given itself is read back, unless Tim has an open lead of his own for them; home notes from before the lead never are; and a namesake Claude makes doesn't
   bring out the first one's home. Refusals from the portal's
   older functions that name someone or their agreement are swapped for plain ones. Claude is also told do not contact, archived, and whether a number, email, or name at a home is already there.
 

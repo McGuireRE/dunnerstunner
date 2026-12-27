@@ -403,21 +403,19 @@ create function public.claude_lead_open(l public.leads) returns boolean language
 create function public.claude_made_them(p_contact uuid) returns boolean language sql stable security definer set search_path to 'public' as $$
   select exists (select 1 from public.claude_filings f where f.kind = 'lead' and f.made->>'person' = p_contact::text and (f.made->>'person_made')::boolean) $$;
 
--- a lead Claude started doesn't open what was on the portal before it. Unless Tim has an open lead of his own for them (or joined one into this), what is
--- read back is what Claude was told, and what was added on their page since the lead began. Notes on its home from before it are never read
+-- a lead Claude started doesn't open what else the portal holds. Unless Tim has an open lead of his own for them (or joined one into this), the only number
+-- or email read back is one Claude was given itself, about them or on that lead. Notes on its home from before the lead are never read
 create function public.claude_started(l public.leads) returns boolean language sql stable security definer set search_path to 'public' as $$
   select exists (select 1 from public.claude_filings f where f.kind = 'lead' and f.made->>'lead' = l.id::text) $$;
-create function public.claude_held(l public.leads) returns timestamptz language sql stable security definer set search_path to 'public' as $$
-  select l.created_at where public.claude_started(l) and not exists (select 1 from public.leads x where x.contact_id = l.contact_id and public.claude_lead_open(x) and not public.claude_started(x))
+create function public.claude_held(l public.leads) returns boolean language sql stable security definer set search_path to 'public' as $$
+  select public.claude_started(l) and not exists (select 1 from public.leads x where x.contact_id = l.contact_id and public.claude_lead_open(x) and not public.claude_started(x))
     and not exists (select 1 from public.leads x where x.id in (select (y->0->>'id')::uuid from jsonb_array_elements(public.claude_same('lead', l.id)) y) and not public.claude_started(x)) $$;
 
--- is this number or email held back? Only two kinds aren't: one Claude was given itself, and one added by hand since then, which the history shows. So a copy
--- made by joining two people, whatever its day, stays held
-create function public.claude_kept(m public.crm_contact_methods, p_since timestamptz) returns boolean language sql stable security definer set search_path to 'public' as $$
-  select p_since is not null
-    and not exists (select 1 from public.crm_contact_changes h where h.contact_id = m.contact_id and h.target = m.id and h.what = 'method_add' and h.undo_of is null and h.at >= p_since)
-    and not exists (select 1 from public.claude_filings f where (f.kind = 'contact' and f.made->>'value' = m.value)
-      or (f.kind = 'lead' and (f.made->>'person_made')::boolean and m.value_norm = case when m.kind = 'email' then public.crm_norm_value('email', f.detail->>'email') else public.crm_norm_value('phone', f.detail->>'phone') end)) $$;
+-- was Claude given this number or email itself, for that person or on that lead?
+create function public.claude_given(l public.leads, m public.crm_contact_methods) returns boolean language sql stable security definer set search_path to 'public' as $$
+  select exists (select 1 from public.claude_filings f where f.kind in ('contact', 'lead') and (f.kind = 'contact' or (f.made->>'person_made')::boolean)
+    and (f.tags @> jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', l.id)) or f.made->>'person' in (select x->0->>'id' from jsonb_array_elements(public.claude_same('person', l.contact_id)) x))
+    and case when m.kind = 'email' then lower(coalesce(f.made->>'value', f.detail->>'email', '')) = m.value_norm else public.crm_norm_value('phone', coalesce(f.made->>'value', f.detail->>'phone')) = m.value_norm end) $$;
 
 -- the home (or homes) they own now. Told only to tell two people of one name apart
 create function public.claude_home_of(p_contact uuid) returns text language sql stable security definer set search_path to 'public' as $$
@@ -451,11 +449,11 @@ begin
 end $$;
 
 create function public.claude_basics(p_lead uuid) returns jsonb language plpgsql stable security definer set search_path to 'public' as $$
-declare l public.leads; ad text; k text; nt record; since timestamptz;
+declare l public.leads; ad text; k text; nt record; held boolean;
 begin
   select * into l from public.leads where id = p_lead;
   if l.id is null or not public.claude_lead_open(l) then raise exception 'Only an open lead can be read back. Open their page on the portal instead'; end if;
-  since := public.claude_held(l);
+  held := public.claude_held(l);
   select nullif(btrim(address), '') into ad from public.properties where id = l.property_id;
   k := public.sales_prop_key(ad);
   select v.words, v.at into nt from (
@@ -463,10 +461,10 @@ begin
       union all select f.words, f.at from public.claude_filings f where f.kind = 'note' and f.state = 'in' and f.tags @> any (array(select jsonb_array_elements(public.claude_same('lead', l.id))))
       union all select l.notes, l.created_at where btrim(l.notes) <> '') v order by v.at desc limit 1;
   return jsonb_strip_nulls(jsonb_build_object('ref', 'lead:' || l.id, 'lead_kind', l.kind, 'name', public.claude_name(l.contact_id), 'address', coalesce(ad, nullif(btrim(l.place), '')),
-    'phones', (select jsonb_agg(m.value order by m.is_primary desc, m.created_at) from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind in ('mobile', 'phone') and m.opted_out_at is null and not public.claude_kept(m, since)),
-    'emails', (select jsonb_agg(m.value order by m.is_primary desc, m.created_at) from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind = 'email' and m.opted_out_at is null and not public.claude_kept(m, since)),
-    'on_the_portal', (select 'They have a phone or email on the portal that is not read back here. Tim can open their page' where exists (select 1 from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind in ('mobile', 'phone', 'email') and public.claude_kept(m, since))),
-    'left_out', (select count(*) || case count(*) when 1 then ' number or email' else ' numbers or emails' end || ' they asked not to be contacted on' from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind in ('mobile', 'phone', 'email') and m.opted_out_at is not null and not public.claude_kept(m, since) having count(*) > 0),
+    'phones', (select jsonb_agg(m.value order by m.is_primary desc, m.created_at) from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind in ('mobile', 'phone') and m.opted_out_at is null and (not held or public.claude_given(l, m))),
+    'emails', (select jsonb_agg(m.value order by m.is_primary desc, m.created_at) from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind = 'email' and m.opted_out_at is null and (not held or public.claude_given(l, m))),
+    'on_the_portal', (select 'They have a phone or email on the portal that is not read back here. Tim can open their page' where exists (select 1 from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind in ('mobile', 'phone', 'email') and held and not public.claude_given(l, m))),
+    'left_out', (select count(*) || case count(*) when 1 then ' number or email' else ' numbers or emails' end || ' they asked not to be contacted on' from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind in ('mobile', 'phone', 'email') and m.opted_out_at is not null and (not held or public.claude_given(l, m)) having count(*) > 0),
     'do_not_contact', case when public.claude_no_contact(l.contact_id) then true end,
     'last_note', left(nt.words, 600), 'last_note_on', to_char(nt.at at time zone 'Pacific/Auckland', 'YYYY-MM-DD'),
     'next_step', public.claude_step_now(l.id)));
@@ -477,7 +475,7 @@ declare n int := case when coalesce(p->>'days', '') ~ '^\d{1,2}$' then (p->>'day
 begin
   select jsonb_agg(x order by d, x->>'ref') into o from (
     select t.due_at d, jsonb_strip_nulls(jsonb_build_object('ref', 'lead:' || l.id, 'name', public.claude_name(l.contact_id), 'place', nullif(btrim(l.place), ''), 'step', t.title, 'due_on', to_char(t.due_at at time zone 'Pacific/Auckland', 'YYYY-MM-DD'),
-        'phone', (select m.value from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind in ('mobile', 'phone') and m.opted_out_at is null and not public.claude_kept(m, public.claude_held(l)) order by m.is_primary desc, m.created_at limit 1),
+        'phone', (select m.value from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind in ('mobile', 'phone') and m.opted_out_at is null and (not public.claude_held(l) or public.claude_given(l, m)) order by m.is_primary desc, m.created_at limit 1),
         'do_not_contact', case when public.claude_no_contact(l.contact_id) then true end)) x
       from public.crm_tasks t join public.leads l on l.id = t.lead_id where t.done_at is null and public.claude_lead_open(l) and (t.due_at at time zone 'Pacific/Auckland')::date <= up order by t.due_at, l.id limit 21) z;
   return jsonb_build_object('due', coalesce((select jsonb_agg(x order by i) from jsonb_array_elements(o) with ordinality v(x, i) where i <= 20), '[]'::jsonb), 'more', coalesce(jsonb_array_length(o), 0) > 20, 'up_to', to_char(up, 'YYYY-MM-DD'));
