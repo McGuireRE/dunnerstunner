@@ -20563,7 +20563,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   I18N.init(); I18N.setHooks({ pick: c => chooseLang(c) });
   if (APP_TRANSLATION) { const l0 = readLocalLang(); if (l0 && l0 !== 'en') chooseLang(l0, { fromRecord: true }); }
 
-  // still "Loading..." after 20 seconds: say so, with a way out, rather than a blank wait
-  setTimeout(() => { const m = main(); const l = m && m.querySelector(':scope > .loading'); if (l && m.children.length === 1) m.innerHTML = `<div class="login-card" id="slowBoot"><h1>Still loading</h1><p class="lede">This is taking longer than it should. Check you have signal, then reload. If it keeps happening, close the other tabs of this site and try again.</p><div class="toolbar"><button class="btn primary" type="button" id="slowReload">Reload</button></div></div>`; const b = $('#slowReload'); if (b) b.addEventListener('click', () => location.reload()); }, 20000);
+  // still "Loading..." after 20 seconds: say so, with a way out, rather than a blank wait. The 20 seconds are counted for each wait of its
+  // own, from when that "Loading..." came up: one count from the opening caught whichever page he had just tapped (Tim, 27 December 2026).
+  // The "Loading..." stays on the page, out of sight, because a page draws only while it is there: a late answer still replaces this message.
+  { const lone = () => { const m = main(), l = m && m.querySelector(':scope > .loading'); return l && m.children.length === 1 ? l : null; }; let on = null, t = null;
+    const slow = l => { if (lone() !== l) return; l.style.display = 'none';
+      l.insertAdjacentHTML('afterend', `<div class="login-card" id="slowBoot"><h1>Still loading</h1><p class="lede">This is taking longer than it should. Check you have signal, then reload. If it keeps happening, close the other tabs of this site and try again.</p><div class="toolbar"><button class="btn primary" type="button" id="slowReload">Reload</button></div></div>`);
+      $('#slowReload').addEventListener('click', () => location.reload()); };
+    const look = () => { const l = lone(); if (l === on) return; clearTimeout(t); on = l; if (l) t = setTimeout(slow, 20000, l); };
+    if (main()) { new MutationObserver(look).observe(main(), { childList: true }); look(); } }
   boot().catch(e => { console.error(e); main().innerHTML = `<div class="login-card"><h1>Something went wrong</h1><p class="lede">Please refresh the page. If it keeps happening, call Tim on 027 562 7207.</p></div>`; });
 })();
