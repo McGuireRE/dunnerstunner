@@ -83,7 +83,8 @@ it made, and its state (in, waiting, undone, done, no). A note lives there and n
   number, never by street). Their own home is told only when two people in the answer share a name. This is needed to file a note on someone who
   isn't a lead, to avoid doubles, and to ask which one is meant.
   A lead Claude starts on someone already there doesn't open the phone, email or home notes kept before it, and a namesake Claude makes doesn't
-  bring out the first one's home. Claude is also told do not contact, and whether a number, email, or name at a home is already there.
+  bring out the first one's home. Refusals from the portal's
+  older functions that name someone or their agreement are swapped for plain ones. Claude is also told do not contact, archived, and whether a number, email, or name at a home is already there.
 
 **The connection.** PKCE S256; one return address, Claude's own; no secret, one fixed client; a code lasts five minutes and works once; a
 pass lasts an hour; a renewal changes each time, and an old one used again ends the connection. Approving needs Tim's sign-in and his

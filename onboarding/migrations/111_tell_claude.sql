@@ -118,6 +118,10 @@ end $$;
 -- a name or street without its macrons and accents, to compare: said aloud, Tāwhara and Tawhara are one name
 create function public.claude_plain(p text) returns text language sql immutable set search_path to 'public' as $$ select regexp_replace(normalize(coalesce(p, ''), NFD), U&'[\0300-\036F]', '', 'g') $$;
 
+-- a whole phone number's digits, without the 0 or 64 in front; nothing when that isn't a whole number
+create function public.claude_digits(p text) returns text language sql immutable set search_path to 'public' as $$
+  select case when length(regexp_replace(d, '^(64|0)', '')) >= 7 then regexp_replace(d, '^(64|0)', '') when length(d) >= 7 and d !~ '^0' then d else '' end from (select regexp_replace(coalesce(p, ''), '\D', '', 'g') d) z $$;
+
 -- where Claude may be sent back to: the one address its own documents give, and no other (the same one is in fn/tell_claude_core.ts)
 create function public.claude_redirect_ok(p text) returns boolean language sql immutable set search_path to 'public' as $$ select coalesce(p = 'https://claude.ai/api/mcp/auth_callback', false) $$;
 
@@ -157,8 +161,9 @@ end $$;
 create function public.claude_tag(p_tags jsonb, p_kind text) returns uuid language sql stable set search_path to 'public' as $$ select (x->>'id')::uuid from jsonb_array_elements(p_tags) with ordinality v(x, n) where x->>'kind' = p_kind and x->>'id' is not null order by n limit 1 $$;
 
 -- a name to give Claude: never an email or a phone number kept where a name should be. (Tim himself sees it as it is.)
+create function public.claude_a_name(n text) returns text language sql immutable set search_path to 'public' as $$ select case when n like '%@%' or length(regexp_replace(n, '\D', '', 'g')) >= 6 then null else n end $$;
 create function public.claude_name(p_contact uuid) returns text language sql stable security definer set search_path to 'public' as $$
-  select case when not public.is_agent() and (n like '%@%' or length(regexp_replace(n, '\D', '', 'g')) >= 6) then 'Name not known' else n end from (select public.person_shown(p_contact) n) z $$;
+  select case when public.is_agent() then n else coalesce(public.claude_a_name(n), 'Name not known') end from (select public.person_shown(p_contact) n) z $$;
 
 -- the names to show for a filing's tags, as they are now
 create function public.claude_names(p_tags jsonb) returns jsonb language plpgsql stable security definer set search_path to 'public' as $$
@@ -233,7 +238,9 @@ begin
   if not exists (select 1 from public.crm_contacts where id = p_contact and archived_at is null) then raise exception 'That person is archived, so nothing can be added to them'; end if;
   nv := public.crm_norm_value(k, v);
   if exists (select 1 from public.crm_contact_methods x where x.contact_id = p_contact and x.value_norm = nv and ((k = 'email') = (x.kind = 'email'))) then raise exception 'That is already on their record'; end if;
-  if k = 'email' then perform public.contact_email_other(p_contact, v); end if;
+  if k = 'email' then   -- the portal's own refusal says whose it is, so it isn't passed on
+    begin perform public.contact_email_other(p_contact, v); exception when raise_exception then raise exception 'That email is already on someone else''s record. Tim can sort that out on the portal'; end;
+  end if;
   mid := public.lead_method(p_contact, k, v, null, case k when 'email' then 'found' else 'given' end, case k when 'email' then 'Told to Claude' end, null);
   perform public.claude_mark_look(p_contact, mid);
   select * into m from public.crm_contact_methods where id = mid;
@@ -300,7 +307,11 @@ begin
     perform public.contact_take(ch.contact_id, true);
     if not exists (select 1 from public.crm_contacts where id = ch.contact_id and archived_at is null) or not public.contact_change_open(ch.id) then raise exception 'That was changed since, so it stays. Change it on their page'; end if;
     s0 := public.contact_change_state(ch.contact_id, ch.what, ch.target);
-    r := public.contact_method_remove(ch.contact_id, ch.target, false);
+    begin r := public.contact_method_remove(ch.contact_id, ch.target, false);
+    exception when raise_exception then   -- the portal's own refusal can name an agreement and its home: Tim is told that, Claude isn't
+      if p_by <> 'claude' then raise; end if;
+      raise exception 'That is in use on the portal now, so it stays. Tim can change it on their page';
+    end;
     perform public.contact_change_put(ch.contact_id, ch.what, ch.target, 'Undid: ' || ch.label, coalesce(s0, '{}'::jsonb), '{}'::jsonb, '[]'::jsonb, ch.id);
   elsif f.state = 'in' and f.kind = 'lead' then
     select * into l from public.leads where id = (md->>'lead')::uuid for update;
@@ -388,16 +399,21 @@ end $$;
 -- leads it may read: open, and not a property file yet
 create function public.claude_lead_open(l public.leads) returns boolean language sql stable set search_path to 'public' as $$ select l.status = 'open' and l.became_file_at is null and l.joined is null $$;
 
+-- was this person made by Claude? A second person of the same name made that way tells nobody where the first one lives
+create function public.claude_made_them(p_contact uuid) returns boolean language sql stable security definer set search_path to 'public' as $$
+  select exists (select 1 from public.claude_filings f where f.kind = 'lead' and f.made->>'person' = p_contact::text and (f.made->>'person_made')::boolean) $$;
+
 -- a lead Claude started doesn't open what was on the portal before it. If the person was there already (and has no open lead of Tim's own), the numbers
 -- and emails kept before that lead stay on the portal; and notes on its home from before it always do. Null when nothing is held back
 create function public.claude_started(l public.leads) returns boolean language sql stable security definer set search_path to 'public' as $$
   select exists (select 1 from public.claude_filings f where f.kind = 'lead' and f.made->>'lead' = l.id::text) $$;
 create function public.claude_held(l public.leads) returns timestamptz language sql stable security definer set search_path to 'public' as $$
-  select l.created_at where public.claude_started(l) and not exists (select 1 from public.leads x where x.contact_id = l.contact_id and public.claude_lead_open(x) and not public.claude_started(x)) $$;
+  select case when public.claude_made_them(l.contact_id) then (select c.created_at from public.crm_contacts c where c.id = l.contact_id) else l.created_at end where public.claude_started(l) and not exists (select 1 from public.leads x where x.contact_id = l.contact_id and public.claude_lead_open(x) and not public.claude_started(x)) $$;
 
--- was this person made by Claude? A second person of the same name made that way tells nobody where the first one lives
-create function public.claude_made_them(p_contact uuid) returns boolean language sql stable security definer set search_path to 'public' as $$
-  select exists (select 1 from public.claude_filings f where f.kind = 'lead' and f.made->>'person' = p_contact::text and (f.made->>'person_made')::boolean) $$;
+-- was this number or email kept before then? Joining two people copies it with a new day, so the records joined into this one are asked too
+create function public.claude_kept(m public.crm_contact_methods, p_since timestamptz) returns boolean language sql stable security definer set search_path to 'public' as $$
+  select p_since is not null and (m.created_at < p_since or exists (select 1 from public.crm_contact_methods o where o.contact_id in (select (x->0->>'id')::uuid from jsonb_array_elements(public.claude_same('person', m.contact_id)) x)
+    and (o.kind = 'email') = (m.kind = 'email') and o.value_norm = m.value_norm and o.created_at < p_since)) $$;
 
 -- the home (or homes) they own now. Told only to tell two people of one name apart
 create function public.claude_home_of(p_contact uuid) returns text language sql stable security definer set search_path to 'public' as $$
@@ -407,11 +423,11 @@ create function public.claude_home_of(p_contact uuid) returns text language sql 
 -- (Tim's limit, 28 Dec 2026: a lead's basics.) Someone who isn't an open lead is found by name or whole number only, and only their name is given, so a street
 -- never says who lives there. Their own home is told only when two in the answer share a name, so he can say which
 create function public.claude_find(p jsonb) returns jsonb language plpgsql stable security definer set search_path to 'public' as $$
-declare q text := lower(btrim(regexp_replace(public.claude_plain(p->>'words'), '[[:cntrl:][:space:],]+', ' ', 'g'))); w text[]; dg text := regexp_replace(q, '\D', '', 'g'); o jsonb;
+declare q text := lower(btrim(regexp_replace(public.claude_plain(p->>'words'), '[[:cntrl:][:space:],]+', ' ', 'g'))); w text[]; dg text := ''; o jsonb;
 begin
   if length(q) < 2 or length(q) > 100 then raise exception 'Give a name, a street or a phone number to look for'; end if;
   w := array(select x from unnest(string_to_array(q, ' ')) x where x <> '' limit 8);
-  if q !~ '^[0-9 +().-]+$' or length(dg) < 7 then dg := ''; elsif length(regexp_replace(dg, '^(64|0)', '')) >= 7 then dg := regexp_replace(dg, '^(64|0)', ''); end if;   -- still a whole number without its 0 or 64
+  if q ~ '^[0-9 +().-]+$' then dg := public.claude_digits(q); end if;
   with hit as (
     select 'lead:' || l.id as ref, 'lead' as what, 1 as o, public.claude_name(l.contact_id) as name, coalesce(nullif(btrim(l.place), ''), h.address, '') as place, l.kind as lead_kind, l.contact_id as cid, l.property_id as pid
       from public.leads l left join public.properties h on h.id = l.property_id where public.claude_lead_open(l)
@@ -422,11 +438,11 @@ begin
     select 'home:' || h.id, 'home', 3, '', h.address, null, null, h.id from public.properties h where btrim(h.address) <> '' and not public.property_is_removed(h.id)
   ), m as (
     select hit.* from hit where case when dg <> '' then hit.cid is not null and exists (select 1 from public.crm_contact_methods y where y.contact_id = hit.cid and y.kind in ('mobile', 'phone') and right(regexp_replace(y.value, '\D', '', 'g'), length(dg)) = dg)
-      else not exists (select 1 from unnest(w) x where strpos(lower(public.claude_plain(hit.name || ' ' || hit.place || ' ' || coalesce((select concat_ws(' ', case when c.legal_name not like '%@%' then c.legal_name end, case when c.preferred_name not like '%@%' then c.preferred_name end) from public.crm_contacts c where c.id = hit.cid), ''))), x) = 0) end
+      else not exists (select 1 from unnest(w) x where strpos(lower(public.claude_plain(hit.name || ' ' || hit.place || ' ' || coalesce((select concat_ws(' ', public.claude_a_name(c.legal_name), public.claude_a_name(c.preferred_name)) from public.crm_contacts c where c.id = hit.cid), ''))), x) = 0) end
   ), top as (select m.*, row_number() over (order by m.o, m.name, m.place, m.ref) as i from m where not (m.what = 'person' and exists (select 1 from m m2 where m2.what = 'lead' and m2.cid = m.cid)) order by i limit 9)
   -- two in this very answer who share a name, the other not one Claude made
   select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('ref', z.ref, 'what', z.what, 'name', nullif(z.name, ''), 'place', case when z.what <> 'person' then nullif(z.place, '')
-      when z.name <> 'Name not known' and exists (select 1 from top t where t.i <= 8 and t.cid <> z.cid and lower(t.name) = lower(z.name) and not public.claude_made_them(t.cid)) then public.claude_home_of(z.cid) end, 'lead_kind', z.lead_kind)) order by z.i) into o from top z;
+      when z.name <> 'Name not known' and exists (select 1 from top t where t.i <= 8 and t.cid <> z.cid and lower(public.claude_plain(t.name)) = lower(public.claude_plain(z.name)) and not public.claude_made_them(t.cid)) then public.claude_home_of(z.cid) end, 'lead_kind', z.lead_kind)) order by z.i) into o from top z;
   return jsonb_build_object('found', coalesce((select jsonb_agg(x order by n) from jsonb_array_elements(o) with ordinality v(x, n) where n <= 8), '[]'::jsonb), 'more', coalesce(jsonb_array_length(o), 0) > 8);
 end $$;
 
@@ -443,10 +459,10 @@ begin
       union all select f.words, f.at from public.claude_filings f where f.kind = 'note' and f.state = 'in' and f.tags @> any (array(select jsonb_array_elements(public.claude_same('lead', l.id))))
       union all select l.notes, l.created_at where btrim(l.notes) <> '') v order by v.at desc limit 1;
   return jsonb_strip_nulls(jsonb_build_object('ref', 'lead:' || l.id, 'lead_kind', l.kind, 'name', public.claude_name(l.contact_id), 'address', coalesce(ad, nullif(btrim(l.place), '')),
-    'phones', (select jsonb_agg(m.value order by m.is_primary desc, m.created_at) from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind in ('mobile', 'phone') and m.opted_out_at is null and (since is null or m.created_at >= since)),
-    'emails', (select jsonb_agg(m.value order by m.is_primary desc, m.created_at) from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind = 'email' and m.opted_out_at is null and (since is null or m.created_at >= since)),
-    'on_the_portal', (select 'Their phone or email from before this lead is on their page on the portal, not here' where exists (select 1 from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind in ('mobile', 'phone', 'email') and m.created_at < since)),
-    'left_out', (select count(*) || case count(*) when 1 then ' number or email' else ' numbers or emails' end || ' they asked not to be contacted on' from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind in ('mobile', 'phone', 'email') and m.opted_out_at is not null and (since is null or m.created_at >= since) having count(*) > 0),
+    'phones', (select jsonb_agg(m.value order by m.is_primary desc, m.created_at) from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind in ('mobile', 'phone') and m.opted_out_at is null and not public.claude_kept(m, since)),
+    'emails', (select jsonb_agg(m.value order by m.is_primary desc, m.created_at) from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind = 'email' and m.opted_out_at is null and not public.claude_kept(m, since)),
+    'on_the_portal', (select 'Their phone or email from before this lead is on their page on the portal, not here' where exists (select 1 from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind in ('mobile', 'phone', 'email') and public.claude_kept(m, since))),
+    'left_out', (select count(*) || case count(*) when 1 then ' number or email' else ' numbers or emails' end || ' they asked not to be contacted on' from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind in ('mobile', 'phone', 'email') and m.opted_out_at is not null and not public.claude_kept(m, since) having count(*) > 0),
     'do_not_contact', case when public.claude_no_contact(l.contact_id) then true end,
     'last_note', left(nt.words, 600), 'last_note_on', to_char(nt.at at time zone 'Pacific/Auckland', 'YYYY-MM-DD'),
     'next_step', public.claude_step_now(l.id)));
@@ -457,7 +473,7 @@ declare n int := case when coalesce(p->>'days', '') ~ '^\d{1,2}$' then (p->>'day
 begin
   select jsonb_agg(x order by d, x->>'ref') into o from (
     select t.due_at d, jsonb_strip_nulls(jsonb_build_object('ref', 'lead:' || l.id, 'name', public.claude_name(l.contact_id), 'place', nullif(btrim(l.place), ''), 'step', t.title, 'due_on', to_char(t.due_at at time zone 'Pacific/Auckland', 'YYYY-MM-DD'),
-        'phone', (select m.value from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind in ('mobile', 'phone') and m.opted_out_at is null and (public.claude_held(l) is null or m.created_at >= public.claude_held(l)) order by m.is_primary desc, m.created_at limit 1),
+        'phone', (select m.value from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind in ('mobile', 'phone') and m.opted_out_at is null and not public.claude_kept(m, public.claude_held(l)) order by m.is_primary desc, m.created_at limit 1),
         'do_not_contact', case when public.claude_no_contact(l.contact_id) then true end)) x
       from public.crm_tasks t join public.leads l on l.id = t.lead_id where t.done_at is null and public.claude_lead_open(l) and (t.due_at at time zone 'Pacific/Auckland')::date <= up order by t.due_at, l.id limit 21) z;
   return jsonb_build_object('due', coalesce((select jsonb_agg(x order by i) from jsonb_array_elements(o) with ordinality v(x, i) where i <= 20), '[]'::jsonb), 'more', coalesce(jsonb_array_length(o), 0) > 20, 'up_to', to_char(up, 'YYYY-MM-DD'));
@@ -496,14 +512,14 @@ begin
     o := public.claude_ref(p->>'person'); if o->>'kind' <> 'person' then raise exception 'Use the ref of a person'; end if; cid := (o->>'id')::uuid;
   elsif nm <> '' or ph <> '' or em <> '' then
     -- anyone it could be is asked about, never guessed
-    dg := regexp_replace(regexp_replace(ph, '\D', '', 'g'), '^(64|0)', '');
+    dg := public.claude_digits(ph);
     with z as (select c.id, c.archived_at is not null as away, case when em <> '' and exists (select 1 from public.crm_contact_methods m where m.contact_id = c.id and m.kind = 'email' and m.value_norm = em) then 'email'
                               when dg <> '' and exists (select 1 from public.crm_contact_methods m where m.contact_id = c.id and m.kind in ('mobile', 'phone') and right(regexp_replace(m.value, '\D', '', 'g'), length(dg)) = dg) then 'phone'
                               else public.claude_alike(c, nm) end as same
               from public.crm_contacts c where c.archived_at is null or c.archived_by <> 'Claude'),   -- not one joined into another (no archived_by), nor one Claude's own Undo put away
          top as (select z.*, public.claude_name(z.id) as name, array_position(array['email', 'phone', 'name', 'a name like it'], z.same) o from z where z.same is not null order by o, z.away, z.id limit 8)
     select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('ref', case when not y.away then 'person:' || y.id end, 'name', y.name, 'same', y.same, 'archived', case when y.away then true end, 'do_not_contact', case when public.claude_no_contact(y.id) then true end,
-             'place', case when y.name <> 'Name not known' and exists (select 1 from top t where t.id <> y.id and lower(t.name) = lower(y.name) and not public.claude_made_them(t.id)) then public.claude_home_of(y.id) end)) order by y.o, y.id) into o   -- two of one name: their home tells him which
+             'place', case when y.name <> 'Name not known' and exists (select 1 from top t where t.id <> y.id and lower(public.claude_plain(t.name)) = lower(public.claude_plain(y.name)) and not public.claude_made_them(t.id)) then public.claude_home_of(y.id) end)) order by y.o, y.id) into o   -- two of one name: their home tells him which
       from top y;
     key := public.claude_print('who|' || lower(public.claude_plain(nm)) || '|' || dg || '|' || coalesce((select string_agg(coalesce(x->>'ref', x->>'name'), ',' order by coalesce(x->>'ref', x->>'name')) from jsonb_array_elements(o) x), ''));   -- the name, and who it was asked about
     if newp and exists (select 1 from jsonb_array_elements(o) x where x->>'same' = 'email' and x ? 'ref') then raise exception 'That email is already on someone''s record, so a new person can''t have it. Leave the email off, or use that person'; end if;
