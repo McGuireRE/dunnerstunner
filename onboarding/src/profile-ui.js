@@ -123,7 +123,8 @@
         if (!here()) { const nowP = await read('agent_profile_pics', args(o)); let r2; try { r2 = !nowP ? { error: true } : sig(nowP) !== had ? {} : await sb.rpc('agent_profile_picture', Object.assign(args(o), { p_slot: which, p: { doc: it.doc_id } })); } catch (e) { r2 = { error: e }; }
           if (!ok) toast(`The video for ${o.name || 'that page'} didn't send. Its still picture is filed. Add the video again under Pictures.`, 'err'); else if (r2.error) toast(`Filed for ${o.name || 'that page'}, but not picked. Pick it under Pictures.`, 'err');
           if (LAST && LAST.id === o.id && ($('#pfPics') || {}).hidden) mount(LAST); return; }
-        slot = which; opts = null; await save(null, { doc: it.doc_id }, ok ? 'Saved.' : 'Its still picture is showing.'); await load(); if (here() && !box.hidden) { const was = ($('#pfPicsSaid') || {}).textContent; draw(); const p = $('#pfPicsSaid'); if (p) p.textContent = was || ''; }
+        const same = sig(S.pics) === had, on = slot; opts = null;   // something else picked while it was going: that stays
+        if (same) { slot = which; await save(null, { doc: it.doc_id }, ok ? 'Saved.' : 'Its still picture is showing.'); } else { slot = on; const at = $('#pfPicsSaid'); if (at) at.textContent = 'Filed. What you picked since is still showing.'; } await load(); if (here() && !box.hidden) { const was = ($('#pfPicsSaid') || {}).textContent; draw(); const p = $('#pfPicsSaid'); if (p) p.textContent = was || ''; }
       }
       box.addEventListener('change', async e => { const i = e.target;
         if (i.id === 'pfPicAdd') { const f = i.files && i.files[0]; i.value = ''; if (f) await add(f); return; }
