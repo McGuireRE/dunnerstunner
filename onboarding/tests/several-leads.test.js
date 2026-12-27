@@ -96,7 +96,8 @@ const seed0 = seed; const seedAll = () => { const s = seed0(); more.forEach(x =>
   await go('leads/' + g1.id, 1500); await p.fill('#ldTouchSum', 'Left a message'); await p.click('[data-touch="call"]'); await wait(900);
   const onBuy = (await rpc('agent_lead_get', { p_id: gBuy.id })).data.touches, onPerson = (await rpc('agent_person_get', { p_contact: mary })).data.touches;
   expect(onBuy.length === 1 && onBuy[0].summary === 'Left a message' && onPerson.length === 1, 'the touch from one goal shows on the other and once on the person');
-  await go('people/' + mary, 1200); expect(/Each touch is logged once and shows on all/.test(await txt('#ppPage')), 'the person says a touch shows on all their goals');
+  await go('people/' + mary, 1200); expect(/Each entry with them is written once and shows on all \d goals/.test(await txt('#ppPage')), 'the person says an entry shows on all their goals');
+  expect((await p.$$('#ppDiary li[data-dy]')).length === 1 && /Left a message/.test(await txt('#ppDiary')), '(100) and the person\'s Diary shows it, once');
 
   // ── 5. Working together: three people, parts, connect first ──
   await go('leads/' + g1.id, 1500);
@@ -112,7 +113,8 @@ const seed0 = seed; const seedAll = () => { const s = seed0(); more.forEach(x =>
   // a touch with Ned shows on this goal and on Ned, not on Mary's other goals
   await p.selectOption('#ldTouchWho', ned); await p.click('[data-touch="door_knock"]'); await wait(900);
   d = await db(); const knock = d.crm_communications.find(m => m.channel === 'door_knock');
-  expect(d.crm_communication_links.find(x => x.communication_id === knock.id).contact_id === ned, '"With" logs the touch with that person');
+  const kl = d.crm_communication_links.filter(x => x.communication_id === knock.id);   // 100: the person and the lead each have their own row
+  expect(JSON.stringify(kl.map(x => x.contact_id).filter(Boolean)) === JSON.stringify([ned]) && kl.some(x => x.lead_id === g1.id), '"With" logs the touch with that person, and only them, on this goal');
   const buyTouches = (await rpc('agent_lead_get', { p_id: gBuy.id })).data.touches;
   expect(buyTouches.length === 1 && !buyTouches.some(t => t.channel === 'door_knock'), '(review) a touch with Ned stays off Mary\'s other goals');
   // ── 3. Connecting is about the person; it does not connect the others ──
