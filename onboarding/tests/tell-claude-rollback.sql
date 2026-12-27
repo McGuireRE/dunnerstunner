@@ -246,10 +246,10 @@ begin
   r := pg_temp.go('add_contact', jsonb_build_object('who', 'person:' || who2, 'how', 'email', 'value', 'odd.rbtc@example.com')); perform pg_temp.ck('whose email it is isn''t told ' || r::text, r->>'words' like 'That email is already on someone else%' and r::text !~ '877');
   perform pg_temp.ck('nor their number bit by bit', pg_temp.go('find', '{"words":"0877"}')->'ok'->'found' = '[]');
   update public.claude_connections set writes = 0, reads = 0 where off_at is null;   -- not the hourly limit's turn yet
-  -- an email Claude added that an agreement now uses: it stays, and Claude isn't told which home. Tim is
+  -- (its own ref, so a practice run doesn't use up one of the real agreement numbers) an email Claude added that an agreement now uses: it stays, and Claude isn't told which home. Tim is
   perform pg_temp.tim('aal2', uid, ag); r := public.agent_lead_create('{"kind":"buyer","place":"Rbtc Bay","name":"Ari Rbtcagree"}'); v := (r->'person'->>'contact_id')::uuid; perform public.agent_lead_close((r->>'id')::uuid, 'other', '');
   r2 := pg_temp.go('add_contact', jsonb_build_object('who', 'person:' || v, 'how', 'email', 'value', 'ari.rbtc@example.com')); f := (r2->'ok'->>'id')::uuid;
-  insert into public.agreements (property_id, address, status) values (home1, '14 Rbtc Sample Street, Mosgiel, Dunedin', 'sent') returning id into m; insert into public.agreement_people (agreement_id, position, legal_name, email, contact_id) values (m, 1, 'Ari Rbtcagree', 'ari.rbtc@example.com', v);
+  insert into public.agreements (property_id, address, status, ref) values (home1, '14 Rbtc Sample Street, Mosgiel, Dunedin', 'sent', 'RBTC-1') returning id into m; insert into public.agreement_people (agreement_id, position, legal_name, email, contact_id) values (m, 1, 'Ari Rbtcagree', 'ari.rbtc@example.com', v);
   r := pg_temp.go('undo', jsonb_build_object('id', f)); perform pg_temp.ck('undo says nothing of the agreement ' || r::text, r->>'words' = 'That is in use on the portal now, so it stays. Tim can change it on their page');
   perform pg_temp.tim('aal2', uid, ag); h := pg_temp.no(format('select public.agent_claude_undo(%L)', f)); perform pg_temp.ck('Tim is told which ' || h, h like '%agreement in progress for 14 Rbtc%');
   -- two people joined into the one Claude made: what the first one had stays held back
@@ -270,6 +270,8 @@ begin
   perform pg_temp.ck('what is due says there is another number ' || r::text, exists (select 1 from jsonb_array_elements(r->'ok'->'due') q where q->>'ref' = 'lead:' || (r2->'ok'->'made'->>'lead') and q ? 'phone' and q ? 'on_the_portal'));
   r := pg_temp.go('ask_tim', jsonb_build_object('what', 'change_contact', 'who', 'person:' || m, 'value', '021 555 0843', 'new_value', '021 555 0846')); perform pg_temp.tim('aal2', uid, ag); perform public.agent_claude_yes((r->'ok'->>'id')::uuid, '{}');
   r := pg_temp.go('read_lead', jsonb_build_object('lead', 'lead:' || (r2->'ok'->'made'->>'lead'))); perform pg_temp.ck('a number put right through Claude is read back ' || r::text, r->'ok'->'phones' @> '["021 555 0846"]' and jsonb_array_length(r->'ok'->'phones') = 2);
+  r2 := pg_temp.go('new_lead', '{"kind":"buyer","name":"Wyn Rbtcwords","address":"Rbtc Bay"}'); perform pg_temp.tim('aal2', uid, ag); perform public.agent_contact_method((r2->'ok'->'made'->>'person')::uuid, '{"add":true,"kind":"phone","value":"ask sister Ann","got":"given"}');
+  r := pg_temp.go('read_lead', jsonb_build_object('lead', 'lead:' || (r2->'ok'->'made'->>'lead'))); perform pg_temp.ck('words he kept as a phone stay held ' || r::text, not r->'ok' ? 'phones' and r->'ok' ? 'on_the_portal');
   -- part of a number is nobody's; two of one name but for a macron are told apart
   perform pg_temp.ck('part of a number asks about nobody', not (pg_temp.go('new_lead', '{"kind":"buyer","name":"Zed Rbtcpart","phone":"0 550843"}')->'ok') ? 'could_be');
   perform pg_temp.tim('aal2', uid, ag); foreach h in array array[U&'Hemi Rbtcm\0101ori|86', 'Hemi Rbtcmaori|87'] loop r := public.agent_lead_create(jsonb_build_object('kind', 'seller', 'address', split_part(h, '|', 2) || ' Rbtc Held Lane, Rbvale', 'name', split_part(h, '|', 1))); perform public.agent_lead_close((r->>'id')::uuid, 'other', ''); end loop;
