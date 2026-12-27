@@ -7,6 +7,7 @@
 // the file; that a lead's property appears in no list of files (Properties, Home, People, Forms, Draft an offer) and is marked "On your
 // leads" in the pickers; that nothing on a lead writes the lists that open a vendor's page, and a vendor reaches none of it; the menu
 // and the old Processes address; and no sideways scroll at 390 px in light and dark.
+const plus = require('./add-kit.js');
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const bundle = fs.readFileSync(path.join(__dirname, '..', 'portal.js'), 'utf8');
@@ -115,10 +116,10 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await shot(p, 'lead_390');
 
   // ── 3. Enrich at the desk: an avenue, notes and what they want, someone around them, a property they own ──
-  await p.click('#ppAddM summary'); await p.selectOption('#ppMKind', 'social'); await p.fill('#ppMLabel', 'Messenger'); await p.fill('#ppMValue', 'owner.one.sample');
+  await plus(p, '#ppAddM'); await p.selectOption('#ppMKind', 'social'); await p.fill('#ppMLabel', 'Messenger'); await p.fill('#ppMValue', 'owner.one.sample');
   await p.check('input[name="ppMGot"][value="found"]'); await p.fill('#ppMWhere', 'Kenmure community group'); await p.click('#ppMSave'); await wait(p, 900);
   expect(/Messenger/.test(await txt(p, '#ppCard')) && /owner\.one\.sample/.test(await txt(p, '#ppCard')), 'a social avenue with its platform');
-  await p.click('#ppEdit summary'); await p.fill('#ppNotes', 'Met at the school fair'); await p.fill('#ppMot', 'Moving north'); await p.fill('#ppTime', 'Before winter'); await p.fill('#ppHope', '850,000');
+  await plus(p, '#ppEdit'); await p.fill('#ppNotes', 'Met at the school fair'); await p.fill('#ppMot', 'Moving north'); await p.fill('#ppTime', 'Before winter'); await p.fill('#ppHope', '850,000');
   await p.click('#ppSave'); await wait(p, 1000);
   expect(/Moving north/.test(await txt(p, '#ppCard')) && /\$850,000/.test(await txt(p, '#ppCard')), 'what they want, as a seller');
   d = await db(p);
@@ -126,12 +127,12 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   expect(prof && prof.property_id === null, 'a lead\'s want is saved with no property');
   expect(!(d.qa_answers || []).some(a => a.source === 'seller_profile' && a.property_id), 'qa_from_profile: nothing second-hand reaches the property\'s answers');
   await go(p, 'properties/' + P1L, 1500);
-  await p.click('#ldAddP summary'); await p.selectOption('#ldPAs', 'partner'); await p.fill('#ldPName', 'Partner One'); await p.fill('#ldPPhone', '021 555 0101'); await p.click('#ldPSave'); await wait(p, 900);
+  await plus(p, '#ldAddP'); await p.selectOption('#ldPAs', 'partner'); await p.fill('#ldPName', 'Partner One'); await p.fill('#ldPPhone', '021 555 0101'); await p.click('#ldPSave'); await wait(p, 900);
   expect(/Partner One/.test(await txt(p, '#ldPeople')) && /Partner/.test(await txt(p, '#ldPeople')), 'the partner is their own person on the lead');
   // (061) another owner is added on the goal with their part ("Add someone and their part"), no longer in the people-around fold
-  await p.click('#ldGpAdd summary'); await p.selectOption('#lgpPart', 'co_owner'); await p.fill('#lgpName', 'Owner Two'); await p.fill('#lgpEmail', 'owner.two@example.com'); await p.click('#lgpSave'); await wait(p, 900);
+  await plus(p, '#ldGpAdd'); await p.selectOption('#lgpPart', 'co_owner'); await p.fill('#lgpName', 'Owner Two'); await p.fill('#lgpEmail', 'owner.two@example.com'); await p.click('#lgpSave'); await wait(p, 900);
   await go(p, 'leads/' + L1.id, 1500);
-  await p.click('#ppAddOwn summary'); await p.fill('#ppOAddr', '3 Former Street, Liberton, Dunedin'); await p.uncheck('#ppONow'); await p.fill('#ppOFrom', '2015-02-01'); await p.fill('#ppOTo', '2020-06-30'); await p.click('#ppOSave'); await wait(p, 900);
+  await plus(p, '#ppAddOwn'); await p.fill('#ppOAddr', '3 Former Street, Liberton, Dunedin'); await p.uncheck('#ppONow'); await p.fill('#ppOFrom', '2015-02-01'); await p.fill('#ppOTo', '2020-06-30'); await p.click('#ppOSave'); await wait(p, 900);
   out.owns = await txt(p, '#ppOwns');
   expect(/3 Former Street/.test(out.owns) && /Owned before/.test(out.owns) && /Relab, typed by you/.test(out.owns), 'everything they own, with the source: ' + out.owns);
   d = await db(p);
@@ -347,7 +348,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   expect(out.vCapture.mark === null, '(second review) capture leaves the vendor\'s unmarked email unmarked: ' + JSON.stringify(out.vCapture));
   if (rv.person && rv.person.contact_id === 'VV') { await go(p, 'leads/' + rv.id, 1200); expect(!(await p.$('#ppCard .ld-hint')), '(second review) an unmarked email shows no "Found, not given" hint'); }
   // by "Add a way to reach them" on their page
-  await go(p, 'people/VV', 1200); await p.click('#ppAddM summary'); await p.selectOption('#ppMKind', 'email'); await p.fill('#ppMValue', 'vendor.four@example.com');
+  await go(p, 'people/VV', 1200); await plus(p, '#ppAddM'); await p.selectOption('#ppMKind', 'email'); await p.fill('#ppMValue', 'vendor.four@example.com');
   await p.check('input[name="ppMGot"][value="found"]'); await p.fill('#ppMWhere', 'Relab'); await p.click('#ppMSave'); await wait(p, 1000);
   expect((await vMark()) === null, '(second review) "Add a way to reach them" leaves it unmarked: ' + (await vMark()));
   // after a join: a lead record holding the same email marked found, joined into theirs
@@ -365,7 +366,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   expect(rg2.person && rg2.person.contact_id === gc && rg2.person.kept_found === true && (await gMark()) === 'found', '(third review) captured again with the default, it stays found and says so: ' + JSON.stringify([rg2.person, await gMark()]));
   r0 = await rpc(p, 'agent_contact_method', { p_contact: gc, p: { kind: 'email', value: 'given.later@example.com', got: 'given' } });
   expect(!r0.err && r0.data.kept_found === true && (await gMark()) === 'found', '(third review) added again as given, it stays found: ' + (await gMark()));
-  await go(p, 'people/' + gc, 1200); await p.click('#ppAddM summary'); await p.selectOption('#ppMKind', 'email'); await p.fill('#ppMValue', 'given.later@example.com'); await p.click('#ppMSave');
+  await go(p, 'people/' + gc, 1200); await plus(p, '#ppAddM'); await p.selectOption('#ppMKind', 'email'); await p.fill('#ppMValue', 'given.later@example.com'); await p.click('#ppMSave');
   await p.waitForFunction(() => /You already have this as found/.test(document.body.textContent), null, { timeout: 4000 }).catch(() => null);
   expect(/You already have this as found/.test(await p.evaluate(() => document.body.textContent)) && (await gMark()) === 'found', '(third review) the page says "You already have this as found"');
   await wait(p, 600); const gm = (await db(p)).crm_contact_methods.find(m => m.contact_id === gc && m.value_norm === 'given.later@example.com');
