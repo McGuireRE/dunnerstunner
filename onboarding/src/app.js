@@ -15111,7 +15111,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#pgDiff').addEventListener('click', () => { diff = true; add(); });
     // "Start a lead" on a place they own that has no goal yet: the goal is made at once, for them, at that place
     $$('[data-startlead]').forEach(b => b.addEventListener('click', async () => { const r = await leadCall(b, 'agent_lead_create', { p: { kind: 'seller', contact_id: c.id, property_id: b.dataset.startlead } });
-      if (r && okId(r.id)) { setAddr('people/' + c.id + '/goals/' + r.id, 'replace'); redraw('Lead started.'); } }));
+      if (r && okId(r.id)) { if (!onPage('people/' + c.id)) return toast('Lead started.'); setAddr('people/' + c.id + '/goals/' + r.id, 'replace'); redraw('Lead started.'); } }));
   }
   // 101: what meeting them saved, that no other part of the page says: a possible match (either side of it), where they live (never listed as
   // owning it), and their yes to updates, which sends nothing by itself

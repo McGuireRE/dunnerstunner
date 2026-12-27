@@ -82,7 +82,11 @@ begin
   if c.id is null then raise exception 'Person not found'; end if;
   ok := c.status not in ('do_not_contact', 'deceased') and not exists (select 1 from public.outreach_stops s where s.contact_id = c.id and s.lifted_at is null and (s.kind <> 'status' or coalesce(s.why, '') like 'The same person as %'
       or not exists (select 1 from public.crm_contact_changes h where h.contact_id = c.id and h.what = 'consent' and h.at >= s.created_at and h.label like 'You took %do not contact off%')))
-    and coalesce((public.lockedon_on(c.id)).state, '') not in ('matched', 'check');
+    and coalesce((public.lockedon_on(c.id)).state, '') not in ('matched', 'check')
+    -- his Undo of taking the mark off puts back their no and not the mark (072's Undo knows only the no): hidden till he marks them and takes it off, or records a yes
+    and not (c.marketing_consent = 'opted_out' and exists (select 1 from public.crm_contact_changes h where h.contact_id = c.id and h.what = 'consent' and h.label like 'You took %do not contact off%'
+      and exists (select 1 from public.crm_contact_changes u where u.undo_of = h.id)
+      and not exists (select 1 from public.crm_contact_changes l where l.contact_id = c.id and l.what = 'consent' and l.id <> h.id and l.at >= h.at and l.label like 'You took %do not contact off%' and not exists (select 1 from public.crm_contact_changes u where u.undo_of = l.id))));
   return jsonb_build_object('ok', ok, 'email', ok and c.marketing_consent is distinct from 'opted_out',
     'text_no', (select coalesce(jsonb_agg(m.id order by m.id), '[]'::jsonb) from public.crm_contact_methods m where m.contact_id = c.id and ((m.kind = 'mobile' and public.report_text_e164(m.value) is null)
       or (m.kind in ('mobile', 'phone') and public.text_stopped(public.report_text_e164(m.value))))));
