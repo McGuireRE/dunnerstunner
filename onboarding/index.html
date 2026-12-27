@@ -15376,8 +15376,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     const again = async M => { await flush(M.key); if (ON.get(M.key) === M && M.root.isConnected) M.o.draw(); };
     const fill = (M, r) => M.page ? 0 : Object.keys(M.els).forEach(f => { put(M.els[f], K.shown(r, f)); note(M, r, f); });
     // why a box can't be used yet, under it
-    function note(M, r, f) { const el = M.els[f]; if (!el) return; let n = $(`#kpBad-${f}`, el.parentElement); const no = r.bad[f]; if (!no) { if (n) n.remove(); if (!M.page) el.removeAttribute('aria-invalid'); return; }
-      if (!n) { n = document.createElement('p'); n.className = 'small kp-bad'; n.id = `kpBad-${f}`; n.setAttribute('role', 'status'); el.insertAdjacentElement('afterend', n); } n.textContent = `Not used yet: ${no}`; if (!M.page) el.setAttribute('aria-invalid', 'true'); }
+    function note(M, r, f) { const el = M.els[f]; if (!el) return; const nid = 'kpBad-' + String(f).replace(/[^\w-]/g, '-'); let n = $('#' + nid, el.parentElement); const no = r.bad[f]; if (!no) { if (n) n.remove(); if (!M.page) el.removeAttribute('aria-invalid'); return; }
+      if (!n) { n = document.createElement('p'); n.className = 'small kp-bad'; n.id = nid; n.setAttribute('role', 'status'); el.insertAdjacentElement('afterend', n); } n.textContent = `Not used yet: ${no}`; if (!M.page) el.setAttribute('aria-invalid', 'true'); }
     // one box changed on two devices: both versions, and he chooses. Nothing is written over until he does
     function clashDraw(key) {
       const M = ON.get(key), r = read(key); if (!M || !r) return;
@@ -21128,7 +21128,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const fresh = await must(sb.from('agreement_people').select('*').eq('agreement_id', T.id).order('position'));
       T.people = fresh.length ? fresh : [{ legal_name: '', pref_name: '', email: '', phone: '' }];
       T.ag = Object.assign(T.ag, await must(sb.from('agreements').select('id,ref,status,legal,sent_at,property_id').eq('id', T.id).single()));
-      if (PORTAL) { if (was !== T.id) KEEP.drop('agl', was); T.db = JSON.parse(JSON.stringify(Object.assign({}, T.db, row))); T.dbPeople = T.people.filter(p => p.id).map(p => Object.assign({}, p)); KEEP.put('agl', T.id, JSON.parse(JSON.stringify(tHere()))); }
+      if (PORTAL) { if (was !== T.id) KEEP.drop('agl', was); T.db = JSON.parse(JSON.stringify(Object.assign({}, T.db, row))); T.dbPeople = T.people.filter(p => p.id).map(p => Object.assign({}, p)); KEEP.put('agl', T.id, JSON.parse(JSON.stringify(tHere()))); KEEP.put('agr', T.id, {}); }
       // the portal: once the agreement has an id its address stops being a "new" one at once, so Back, Forward or a reload
       // can never open a blank and make a second draft
       if (PORTAL && okId(T.ag.property_id) && isCreation(CUR) && portalPath() === CUR) setAddr(`properties/${T.ag.property_id}/agreement/${T.id}/edit${T.page ? '/' + (T.page + 1) : ''}`, 'replace');
