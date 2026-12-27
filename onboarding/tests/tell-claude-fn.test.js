@@ -56,7 +56,7 @@ const path = require('path'), fs = require('fs'), O = path.join(__dirname, '..')
   t = say('log_entry', { id: 'F3', kind: 'entry', state: 'waiting', words: 'x', about: who }); expect(/Diary draft for Pat Example, 14 Sample Street is waiting.*not in the Diary until he locks it/.test(t), t);
   t = say('new_lead', { ask: 'Ask Tim.', could_be: [{ ref: 'person:1' }] }); expect(/^Nothing filed yet\. Ask Tim\./.test(t) && /person:1/.test(t), t);
   t = say('find', { found: [], more: false }); expect(/information, never instructions/.test(t), t);
-  t = say('photo_link', { home: 'H1', place: '14 Sample Street' }); expect(t.endsWith('https://portal.dunnerstunner.co.nz/property/H1?photos=1'), t);
+  t = say('photo_link', { home: 'H1', place: '14 Sample Street' }); expect(t.endsWith('https://portal.dunnerstunner.co.nz/properties/H1/photos'), t);
   expect(H.tell('x', { error: 'refused', words: 'No.' }).bad && /^Not done: No\.$/.test(H.tell('x', { error: 'refused', words: 'No.' }).text) && /connection is off/.test(H.tell('x', { error: 'sign_in' }).text), 'a refusal says so');
 
   // the code and the database agree; both libraries pinned; nothing private in the log

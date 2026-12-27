@@ -124,7 +124,7 @@ export function tell(tool: string, a: Answer): { text: string; bad: boolean } {
   if (a.error) return { text: a.error === "refused" ? `Not done: ${a.words}` : "Not done: the portal connection is off. Tim can turn it on again on the portal's Claude page.", bad: true };
   const r = (a.ok || {}) as Row;
   if (r.ask) return { text: `Nothing filed yet. ${r.ask} ${DATA}${JSON.stringify(r.could_be)}`, bad: false };
-  if (tool === "photo_link") return { text: `Give Tim this link to tap. It opens ${r.place || "that home"} on his portal, ready for photos: ${PORTAL}/property/${r.home}?photos=1`, bad: false };
+  if (tool === "photo_link") return { text: `Give Tim this link to tap. It opens ${r.place || "that home"} on his portal, ready for photos: ${PORTAL}/properties/${r.home}/photos`, bad: false };
   if (!r.kind) return { text: DATA + JSON.stringify(r), bad: false };
   const on = about(r), id = ` (filing ${r.id})`, was = r.already ? "That was already filed a moment ago, so it is there once. " : "";
   if (tool === "undo") return { text: `Undone: ${r.words}, on ${on}.`, bad: false };

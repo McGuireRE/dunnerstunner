@@ -48,7 +48,7 @@ const dir = process.env.CLIENT_DIR || '/tmp/cl', imp = f => import(path.join(dir
     t = await call('add_step', { who: ref, words: 'Ring to book a visit', due_on: new Date(Date.now() + 20 * 864e5).toISOString().slice(0, 10) }); ok(/^Filed/.test(t), t);
     t = await call('read_lead', { lead: ref }); ok(/021 555 0142/.test(t) && /Roof redone/.test(t) && /Ring to book/.test(t), t); t = await call('due', { days: 30 }); ok(/Ring to book/.test(t), t);
     t = await call('log_entry', { about: [ref], how: 'call', words: 'Closer to family' }); ok(/waiting on Tim's Home/.test(t), t); t = await call('ask_tim', { what: 'remove_contact', who: ref, value: '021 555 0142' }); ok(/^Not done yet/.test(t), t);
-    t = await call('photo_link', { home: ref }); ok(/\/property\/[0-9a-f-]{36}\?photos=1$/.test(t), t); t = await call('undo', {}); ok(/^Undone: Remove 021/.test(t), t); t = await call('add_note', { about: ['lead:nope'], words: 'x' }); ok(/^ERR Not done/.test(t), t);
+    t = await call('photo_link', { home: ref }); ok(/\/properties\/[0-9a-f-]{36}\/photos$/.test(t), t); t = await call('undo', {}); ok(/^Undone: Remove 021/.test(t), t); t = await call('add_note', { about: ['lead:nope'], words: 'x' }); ok(/^ERR Not done/.test(t), t);
     const bad = await k.callTool({ name: 'add_note', arguments: { about: [], words: '' } }).catch(e => e); ok(bad.isError || bad.message, 'a call with nothing in it');
     // the pass runs out: Claude renews it by itself, and carries on
     const old = kept.tokens.access_token; sql("update public.claude_passes set ends_at = now() - interval '1 second' where kind = 'access';"); t = await call('find', { words: 'alex' }); ok(/lead:/.test(t) && kept.tokens.access_token !== old, 'renewed by itself');
