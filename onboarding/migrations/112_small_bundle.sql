@@ -6,7 +6,7 @@
 --   2. Joining two goals (double_plan): when the step on the one that goes is the sales report's own reminder, the page says it is ticked off, which is
 --      what happens (069's report_trail_stop, as the goal closes), and no longer that it goes in the notes.
 --   3. "Same person" on a lead (lead_person_join) carries the higher standing and the earlier day to the one kept, as Possible doubles does, so
---      "I've connected" is never undone by it. person_join_take holds the kept one's goals for it, wherever the question came from.
+--      the goal it is about never loses "I've connected". person_join_take holds the kept one's goals for it, wherever the question came from.
 -- Changed lines say 112. The five functions are otherwise word for word the live ones (read 28 December 2026); create or replace keeps owner and grants.
 -- LOCKS: nothing new is waited for. The rows 3 writes are taken by person_join_take (Same person) or double_take (Possible doubles) before anything is changed.
 -- UNDO: the page first, then the old text of the five (tests/small-bundle-undo.sql). The columns can stay: nothing else reads them.
@@ -82,6 +82,7 @@ begin
     if length(one) > (case when k in ('office', 'website') then 200 else 80 end) then raise exception 'That is too long: %', k; end if;
     if k = 'website' and one <> '' and one !~ '^(https?://)?[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(/[^[:space:]"''<>]*)?$' then raise exception 'That website does not look right'; end if;
     if k = 'facebook' and one <> '' and one !~ '^[A-Za-z0-9.]{3,50}$' then raise exception 'That Facebook page name does not look right'; end if;
+    if k = 'facebook' and lower(one) = 'profile.php' then raise exception 'That Facebook page name does not look right'; end if;
   end loop;
   if jsonb_typeof(coalesce(p->'channels', '[]'::jsonb)) <> 'array' then raise exception 'Not a list of ways to reach you'; end if;
   for ch in select value from jsonb_array_elements(coalesce(p->'channels', '[]'::jsonb)) loop
@@ -341,7 +342,7 @@ begin
       relationship = case when array_position(ranks, gn.relationship) > array_position(ranks, kp.relationship) then gn.relationship else kp.relationship end
     from public.crm_contacts gn where kp.id = p_target and gn.id = p_dup
       and (least(kp.contact_since, gn.contact_since) is distinct from kp.contact_since or array_position(ranks, gn.relationship) > array_position(ranks, kp.relationship));
-  up := found;
+  up := found and exists (select 1 from public.crm_contacts x where x.id = p_target and x.relationship <> 'lead');   -- two leads: only the day moves, and no goal's day is touched
   select * into d from public.lead_people where lead_id = p_lead and contact_id = p_dup for update;
   select * into t from public.lead_people where lead_id = p_lead and contact_id = p_target for update;
   if d.id is not null and t.id is not null then

@@ -1375,7 +1375,7 @@ function leadPersonJoin(lid,dup,to){ if(!lid||!dup||!to||dup===to) return; const
   const kp=CT().find(x=>x.id===to), gn=CT().find(x=>x.id===dup), rk=c=>['lead','contact','customer','client'].indexOf(ctRel(c)); let up=false;
   if(kp&&gn){ if(gn.contact_since&&(!kp.contact_since||Date.parse(gn.contact_since)<Date.parse(kp.contact_since))){ kp.contact_since=gn.contact_since; up=true; } if(rk(gn)>rk(kp)){ kp.relationship=gn.relationship||'contact'; up=true; } }
   const l=LD().find(x=>x.id===lid); if(l){ if(l.contact_id===dup) l.contact_id=to; if(l.told_by_contact_id===dup) l.told_by_contact_id=to; leadStamp(lid); }   // (R2) joined onto a contact: connected
-  if(up) LD().filter(x=>x.contact_id===to&&x.id!==lid&&(x.status==='open'||x.connected_at)).forEach(x=>leadStamp(x.id));   // 112
+  if(up&&ctRel(kp)!=='lead') LD().filter(x=>x.contact_id===to&&x.id!==lid&&(x.status==='open'||x.connected_at)).forEach(x=>leadStamp(x.id));   // 112
   CTK().filter(x=>x.lead_id===lid&&x.contact_id===dup).forEach(x=>{ x.contact_id=to; });
   const moveTouch=x=>{ if(!CCL().some(y=>y.communication_id===x.communication_id&&y.contact_id===to&&(y.property_id||null)===(x.property_id||null)&&y.role===x.role)) x.contact_id=to; };
   CCL().filter(x=>x.lead_id===lid&&x.contact_id===dup).forEach(moveTouch);

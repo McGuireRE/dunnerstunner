@@ -40,6 +40,7 @@ export function place(v: unknown) {
 }
 // a line is 75 bytes at most; what is over goes on the next, after a space, and never in the middle of a letter
 export function fold(line: string) {
+  if (/^[\x20-\x7e]*$/.test(line)) return line.length <= 75 ? line : [line.slice(0, 75), ...(line.slice(75).match(/.{1,74}/g) || []).map((x) => " " + x)].join("\r\n");   // plain letters, so his picture is quick
   const enc = new TextEncoder(); if (enc.encode(line).length <= 75) return line;
   const out: string[] = []; let cur = "", size = 0;
   for (const ch of line) { const n = enc.encode(ch).length; if (size + n > 75) { out.push(cur); cur = " "; size = 1; } cur += ch; size += n; }
@@ -94,7 +95,8 @@ export function makeHandler(d: Deps) {
     if (!c || !str(c.name)) return say("Not found", 404);
     const file = str(c.name).normalize("NFD").replace(/[\u0300-\u036f]+/g, "").replace(/[^A-Za-z0-9]+/g, " ").trim() || "Contact";
     // inline, not attachment: an iPhone then shows the card itself, with its own button to keep it
-    return new Response(vcard(c, await face(c.photo_path)), { headers: { "Content-Type": "text/vcard; charset=utf-8", "Content-Disposition": `inline; filename="${file}.vcf"`, "Cache-Control": "public, max-age=300", ...always } });
+    // no-cache: what is switched off in About and contact is off the next card, not five minutes later
+    return new Response(req.method === "HEAD" ? null : vcard(c, await face(c.photo_path)), { headers: { "Content-Type": "text/vcard; charset=utf-8", "Content-Disposition": `inline; filename="${file}.vcf"`, "Cache-Control": "no-cache", ...always } });
   };
   return async (req: Request): Promise<Response> => {
     const r = await answer(req);

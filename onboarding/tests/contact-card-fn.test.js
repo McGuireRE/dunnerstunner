@@ -14,7 +14,7 @@ const path = require('path');
 
   // ── the card ──
   let r = await get(), raw = await r.text(), L = raw.replace(/\r\n /g, '').split('\r\n');
-  expect(r.status === 200 && r.headers.get('content-type') === 'text/vcard; charset=utf-8' && r.headers.get('content-disposition') === 'inline; filename="Rbsb Aroha Maori Agent.vcf"' && /noindex/.test(r.headers.get('x-robots-tag')) && !r.headers.get('set-cookie'), 'a contact card, shown rather than saved to Files: ' + JSON.stringify([...r.headers]));
+  expect(r.status === 200 && r.headers.get('content-type') === 'text/vcard; charset=utf-8' && r.headers.get('content-disposition') === 'inline; filename="Rbsb Aroha Maori Agent.vcf"' && /noindex/.test(r.headers.get('x-robots-tag')) && !r.headers.get('set-cookie') && r.headers.get('cache-control') === 'no-cache', 'a contact card, shown rather than saved to Files: ' + JSON.stringify([...r.headers]));
   expect(raw.startsWith('BEGIN:VCARD\r\nVERSION:3.0\r\n') && raw.endsWith('\r\nEND:VCARD\r\n') && !/[^\r]\n/.test(raw) && raw.split('\r\n').every(l => Buffer.byteLength(l) <= 75), 'the standard\'s lines, 75 bytes at most');
   const want = ['N:M\u0101ori-Agent;Rbsb Aroha;;;', 'FN:Rbsb Aroha M\u0101ori-Agent', 'ORG:Rb\\; Real\\, Estate', 'TITLE:Real Estate Agent', 'TEL;TYPE=CELL,VOICE:+64210000111', 'EMAIL;TYPE=INTERNET,WORK:rbsb@example.com',
     'ADR;TYPE=WORK:;;Ground Floor\\, 1 Rbsb Street;Central Rbvale;;9999;New Zealand', 'item1.URL:https://example.com', 'item1.X-ABLabel:Website', 'item2.URL:https://wa.me/64210000111', 'item2.X-ABLabel:WhatsApp', 'item3.URL:https://m.me/rbsb.me', 'item3.X-ABLabel:Messenger',
@@ -28,6 +28,7 @@ const path = require('path');
   const pl = v => { const a = H.place(v); return [a.street, a.town, a.code].join('/'); };
   expect(pl('1 Rb Street') === '1 Rb Street//' && pl('1 Rb Street, Rbvale') === '1 Rb Street/Rbvale/' && pl('Level 2, 1 Rb Street, Rbvale, 9999') === 'Level 2, 1 Rb Street/Rbvale/9999' && pl('') === '//', 'an address written another way');
   expect(H.intl('+61 400 000 000') === '+61400000000' && H.intl('(021) 000-0111') === '+64210000111' && H.intl('') === '', 'numbers');
+  const big = 'x'.repeat(500000), at0 = Date.now(), fb = H.fold(big); expect(fb.replace(/\r\n /g, '') === big && fb.split('\r\n').every(l => l.length <= 75) && Date.now() - at0 < 400 && H.fold('x'.repeat(75)).length === 75 && H.fold('\u0101'.repeat(38)).split('\r\n').length === 2, 'a big picture is folded quickly and whole');
 
   // ── his picture never holds the card up ──
   card = CARD();
@@ -36,7 +37,7 @@ const path = require('path');
   asked = []; card.photo_path = '../private/x.jpg'; c = await read(); expect(asked.join() === 'card' && !/PHOTO/.test(c.raw), 'only a picture of his own is ever fetched: ' + asked); card = CARD();
 
   // ── the door ──
-  t += 60000; r = await get('tim-mcguire.vcf', { method: 'HEAD' }); expect(r.status === 200 && !(await r.text()) && /vcard/.test(r.headers.get('content-type')), 'a look without the card');
+  t += 60000; asked = []; r = await get('tim-mcguire.vcf', { method: 'HEAD' }); expect(r.status === 200 && asked.join() === 'card' && !(await r.text()) && /vcard/.test(r.headers.get('content-type')), 'a look without the card');
   asked = []; for (const bad of ['', 'tim', 'tim.vcf/', 'tim.vcf.html', '%27.vcf', 'a'.repeat(81) + '.vcf']) { r = await get(bad); expect(r.status === 404 && !asked.length, 'not the card\'s address: ' + bad.slice(0, 20)); }
   r = await get('tim.vcf', { method: 'POST', body: 'x' }); expect(r.status === 405 && r.headers.get('allow') === 'GET, HEAD' && !asked.length, 'nothing is taken in');
   card = null; r = await get(); expect(r.status === 404, 'no card yet'); card = CARD();

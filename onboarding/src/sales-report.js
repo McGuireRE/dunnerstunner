@@ -354,16 +354,16 @@
     const box = $('svCard'), foot = $('svFoot'), c = (D.look || {}).contact || {}, k = c.card;
     if (!box) return;
     if (!k || !/\/sales-report$/.test(C.fn || '')) { box.innerHTML = ''; if (foot) foot.innerHTML = ''; return; }
-    const href = C.fn.replace(/sales-report$/, 'contact-card/') + (slug(c.name || '') || 'contact') + '.vcf', a = (id, cls) => `<a class="${cls}" id="${id}" href="${esc(href)}">Save my contact</a>`;
+    const href = C.fn.replace(/sales-report$/, 'contact-card/') + (slug(c.name || '') || 'contact') + '.vcf', a = (id, cls, at) => `<a class="${cls}" id="${id}" href="${esc(href)}"${svTap === at ? ' aria-describedby="svHow"' : ''}>Save my contact</a>`;
     const on = [c.phone && 'mobile', c.email && 'email', k.whatsapp && 'WhatsApp', k.office && 'office'].filter(Boolean), list = on.length > 1 ? on.slice(0, -1).join(', ') + ' and ' + on[on.length - 1] : on[0];
-    const pic = /^profile\/[A-Za-z0-9._-]{1,80}$/.test(String(c.photo_path || '')) ? C.pub + c.photo_path : '', how = at => svTap === at ? `<p class="small sv-how" role="status">${esc(svHow())}</p>` : '';
-    box.innerHTML = svWas() || svTap ? `<div class="sv-done">${how('top')}<p class="small">Need my details again? ${a('svGo', 'linkbtn')}</p></div>`
+    const pic = /^profile\/[A-Za-z0-9._-]{1,80}$/.test(String(c.photo_path || '')) ? C.pub + c.photo_path : '', how = at => svTap === at ? `<p class="small sv-how" id="svHow">${esc(svHow())}</p>` : '';
+    box.innerHTML = svWas() || svTap ? `<div class="sv-done">${how('top')}<p class="small">Need my details again? ${a('svGo', 'linkbtn', 'top')}</p></div>`
       : `<div class="card txt" id="svBox"><div class="sv-who">${pic ? `<img src="${esc(pic)}" alt="" width="72" height="72">` : ''}<div><h3>${esc(c.name || '')}</h3>${[k.role, k.company].filter(Boolean).map(t => `<p>${esc(t)}</p>`).join('')}</div></div>
-        <div class="row">${a('svGo', 'btn')}</div><p class="fine">Adds my ${list} to your contacts in one go${c.phone ? ', so you know who\'s calling' : ''}.</p></div>`;
-    if (foot) foot.innerHTML = `<div class="row">${a('svGo2', 'btn ghost')}</div>${how('foot')}`;
-    // the link does its own work; the box changes just after, and the same link keeps the focus
+        <div class="row">${a('svGo', 'btn', 'top')}</div><p class="fine">Adds my ${list} to your contacts in one go${c.phone ? ', so you know who\'s calling' : ''}.</p></div>`;
+    if (foot) foot.innerHTML = `<div class="row">${a('svGo2', 'btn ghost', 'foot')}</div>${how('foot')}`;
+    // the link does its own work; the box changes just after, and the same link keeps the focus (a screen reader then reads the help with it), unless they have moved on
     [['svGo', 'top'], ['svGo2', 'foot']].forEach(([id, at]) => { const g = $(id); if (g) g.addEventListener('click', () => setTimeout(() => {
-      svTap = at; try { localStorage.setItem(SAVED, '1'); } catch (e) { } contactCard(); if ($(id)) $(id).focus({ preventScroll: true }); }, 400)); });
+      svTap = at; try { localStorage.setItem(SAVED, '1'); } catch (e) { } const on = document.activeElement, stay = !on || on === document.body || on === g; contactCard(); if (stay && $(id)) $(id).focus({ preventScroll: true }); }, 400)); });
   }
   function landing() {
     cur = null; $('pick').value = '';
