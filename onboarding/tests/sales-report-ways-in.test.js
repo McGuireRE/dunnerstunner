@@ -35,7 +35,10 @@ function door(b) {
     if (r1) { r1.same = true; if (r1.texts.state !== 'none') { s.texts = r1.texts; r1.texts = { state: 'none', mobile: null }; } } }   // that phone's texts are theirs now
     return report(s, !!byP); }
   if (b.action === 'texts') { s.texts = b.stop ? { state: 'stopped', mobile: s.texts.mobile } : { state: 'on', suburb: b.suburbs[0], suburbs: b.suburbs, mobile: b.mobile || s.texts.mobile }; return { ok: true, texts: Object.assign({ on: true, ask: ASK_T }, s.texts) }; }
-  if (b.action === 'text_email') { if (!byP || s.same) return { ok: true, open: true }; s.wall = false; s.email = b.email.toLowerCase(); s.failed = !!s.failNext; delete s.failNext; return { ok: true, open: true, now: true, mailed: !s.failed }; }
+  if (b.action === 'text_email') { if (!byP || s.same) return { ok: true, open: true }; 
+    const em = b.email.toLowerCase(); let k = s; s.wall = false;   // the email it leaves is confirmed, or another phone gave it: a sign-up and a code of its own
+    if (em !== s.email && (s.confirmed || S.some(x => x.repeat === s))) k = add({ first_name: s.first, email: em }); else s.email = em;
+    k.failed = !!s.failNext; delete s.failNext; return { ok: true, open: true, now: true, token: k.phone, mailed: !k.failed }; }
   if (b.action === 'more') { if (b.consent) { if (byP && !s.same) return { ok: true, more: report(s, true).more }; s.consent = true; } if (b.address) s.more.address = true; if (b.timing) s.more.timing = b.timing; return { ok: true, more: report(s, !!byP).more }; }
   return { error: 'Bad request' };
 }
@@ -112,6 +115,13 @@ function door(b) {
     { const c2 = await ctx0(), q = await go(c2, '#r=' + S[2].mail); await q.waitForSelector('#tiles, .subs'); expect(S[2].confirmed && !(await q.$('#inBand')), 'their link on another phone: the report, confirmed'); await c2.close(); }
     await p.reload(); await p.waitForSelector('#inBand'); expect(JSON.stringify([await text(p, '#inBand'), await text(p, '#moreSteps'), await text(p, '#txCard')]) === JSON.stringify(b4), 'opened elsewhere: this phone reads the same as before');
     await p.click('#inAgain'); await p.waitForFunction(() => /Sent again to/.test(document.querySelector('#inBand').innerText)); expect(last('text_email').token === S[2].phone, 'and "Send it again" answers the same');
+    // "Use a different email" now: the door gives a new code, which the page keeps; what it shows is the same as after a plain change of email
+    { const change = async (q, em) => { await q.click('#inOther'); await q.fill('#inEm', em); await q.click('#inGo'); await q.waitForFunction(e => (document.querySelector('#inBand') || {}).innerText.includes('Sent again to ' + e), em); await q.waitForSelector('#txBox'); return JSON.stringify([await text(q, '#inBand'), await text(q, '#main'), await text(q, '#moreSteps')]).split(em).join('X'); };
+      const n0 = calls.length, moved = await change(p, 'rb-moved@example.com'), did = calls.slice(n0).map(c => c.action + ':' + (c.token || '').slice(0, 4)), me = S[S.length - 1]; expect(me.email === 'rb-moved@example.com' && me.phone !== S[2].phone && await keptP(p) === me.phone, 'a different email when the first is confirmed elsewhere: the new code is kept');
+      const c2 = await ctx0(), q = await go(c2); await q.waitForSelector('#wallForm'); await fill(q, 'rb-slip@example.com', 'Tom'); await q.waitForSelector('#inBand'); const n1 = calls.length, own = S[S.length - 1], slip = await change(q, 'rb-slipped@example.com'), did2 = calls.slice(n1).map(c => c.action + ':' + (c.token || '').slice(0, 4));
+      expect(await keptP(q) === own.phone && moved === slip, 'and the page reads the same as after a plain change: ' + moved + ' ' + slip); expect(did.filter(x => /^(text_email|report)/.test(x)).join() === `text_email:${S[2].phone.slice(0, 4)},report:${me.phone.slice(0, 4)}` && did2.filter(x => /^(text_email|report)/.test(x)).length === 2, 'the report is asked for afresh either way: ' + did + ' ' + did2);
+      await p.reload(); await p.waitForSelector('#inBand'); expect(last('report').token === me.phone && /rb-moved@example\.com/.test(await text(p, '#inBand')), 'a reload goes on with the new code');
+      next.text_email = () => ({ ok: true, open: true, now: true, mailed: true }); await q.click('#inAgain'); await q.waitForFunction(() => /Sent again to/.test(document.querySelector('#inBand').innerText)); expect(await keptP(q) === own.phone, 'an answer with no code (an older door): the page keeps its own'); await c2.close(); S[2] = me; }
     S[2].same = true; await p.click('#inAgain'); await p.waitForSelector('#inBand', { state: 'detached' }); await ctx.close();   // opened on this phone itself, in another tab
     ctx = await ctx0(); next.signup = body => { const s = add(body); s.failed = true; return { ok: true, token: s.phone, mailed: false }; }; p = await go(ctx); await p.waitForSelector('#wallForm'); await fill(p, 'rb-fail@example.com'); await p.waitForSelector('#inBand'); expect(/didn't go/.test(await text(p, '#inBand')) && await p.isVisible('.subs'), 'a first email that did not go: in anyway'); await ctx.close();
 

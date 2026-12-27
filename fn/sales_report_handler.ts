@@ -24,7 +24,9 @@
 //   text_email: (078) "Email me the report", from the pages a text opens: one email, with the person's own token. The database keeps it as
 //            asked for only; it becomes theirs when the link in that email is opened. The answer is the same whether or not the email is
 //            known, at the same fixed time, with the email sent (and a failure recorded) in the background, and never carries the emailed link. (110) The
-//            report opens at once (open and now: true), with mailed as signup's; also "Send it again" and "Use a different email". open alone: their report is open already, nothing sent.
+//            report opens at once (open and now: true), with mailed as signup's; also "Send it again" and "Use a different email".
+//            The answer always carries this phone's code (token): the one it had, or a new one when it now has a sign-up of its own. open without
+//            now: their report is open already, nothing sent.
 //   report:  the whole report, with the person's own link (the token). (078) Someone with no proven email (limited: true) gets who they
 //            are, their texts and the public counts, and no row of it: the database decides that, for every action here. The first open makes the person and the lead, or joins them
 //            to someone on record by the proven email only. (110) An email confirmed on a lead Tim has closed: he is emailed once, after the
@@ -215,8 +217,16 @@ const TIMING: Record<string, string> = { soon: "In the next 6 months", year: "In
 // brought forward; false on a lead he closed or made a file) and connected (he has already connected with them), from report_public_more
 // (078) appraisal: they tapped "Ask Tim for a free appraisal" on a page their sale text opens
 // (071) mobile_checked: true, the number was checked by a text link; false, not yet; missing, not said (a mobile given on the old form)
+// (110) repeat: asked on another phone that typed the email of a lead he has. What became of its step on that lead (report_known_step)
+const REPEAT_CALL: Record<string, string> = {
+  step: "The lead with that email is on Needs you now. What this phone gave is on that lead, under From the sales report.",
+  file: "No step was made, because you have made the lead with that email a file. What this phone gave is on that lead, under From the sales report.",
+  closed: "No step was made, because the lead with that email is closed or removed. This email has what this phone gave.",
+  busy: "What this phone gave is on the lead with that email, under From the sales report. If that lead isn't on Needs you, this call is not a step there yet.",
+};
 export function callEmail(p: any): { subject: string; html: string } {
   p = p && typeof p === "object" ? p : {};
+  const other = typeof p.repeat === "string" && p.repeat !== "";   // 110
   const checked = p.mobile_checked === true ? " (checked by text)" : p.mobile_checked === false ? " (not checked yet)" : "";   // 071
   const rows: [string, string][] = [
     ["Mobile", p.mobile ? `<a href="tel:${esc(String(p.mobile).replace(/[^0-9+]/g, ""))}">${esc(p.mobile)}</a>${checked}` : ""],
@@ -231,8 +241,8 @@ export function callEmail(p: any): { subject: string; html: string } {
     subject: `${p.appraisal === true ? "Sale texts" : "Sales report"}: ${String(p.name || "Someone")} asked you to call`,
     html: box(`<p>${esc(p.name || "Someone")} asked you to call them ${p.appraisal === true ? "about a free appraisal, from your home sale texts." : "from the Dunedin Sales Report."}</p>
 <table style="border-collapse:collapse;width:100%">${rows.map(([k, v]) => `<tr><td style="padding:6px 10px 6px 0;border-bottom:1px solid #E4E0DA;color:#6E6A65;vertical-align:top;white-space:nowrap">${k}</td><td style="padding:6px 0;border-bottom:1px solid #E4E0DA">${v}</td></tr>`).join("")}</table>
-<p>${p.repeat === true ? `${p.same === true ? "They asked on another phone of theirs (it has opened the link we emailed)." : "They asked on a phone that hasn't opened the link we emailed, so who they are is not confirmed."} ${p.step === true ? "The lead with that email is on Needs you now." : "No step was made, because you have made the lead with that email a file."} What they gave is on that lead, under From the sales report, as another phone. Nothing else on the lead was changed.` : p.step === true ? "They are on Needs you, with the call as their next step." : "No step was made, because you have closed this lead or made it a file."} Open Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>
-<p style="color:#6E6A65;font-size:13.5px">${p.repeat === true ? "Check who they are when you call." : p.connected === true ? "You have already connected with them." : "They are a lead until you tap \"I've connected\"."} Nothing has gone to LockedOn or ActivePipe from the report.</p>`),
+<p>${other ? REPEAT_CALL[p.repeat] || REPEAT_CALL.busy : (p.phone === true ? "They asked on the phone that signed up. The email was confirmed on another device. " : "") + (p.step === true ? "They are on Needs you, with the call as their next step." : "No step was made, because you have closed this lead or made it a file.")} Open Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>
+<p style="color:#6E6A65;font-size:13.5px">${other ? "They asked on a phone that hasn't opened the link we emailed, so who they are is not confirmed. Check when you call." : p.connected === true ? "You have already connected with them." : "They are a lead until you tap \"I've connected\"."} Nothing has gone to LockedOn or ActivePipe from the report.</p>`),
   };
 }
 
@@ -722,11 +732,12 @@ export function makeHandler(d: Deps) {
       if (error) return json({ ok: false, error: plain(error.message || "") }, 400);
       if (!data) return json({ ok: false, reason: "error" });
       if (data.ok !== true) return json({ ok: false, reason: data.reason === "too_many_emails" || REASONS.includes(data.reason) ? data.reason : "closed" });
-      if (data.open === true) return json({ ok: true, open: true });   // their report is open already (the link was opened on another device)
+      const mine = typeof data.phone === "string" && TOKEN_RE.test(data.phone) ? { token: data.phone } : {};   // 110: this phone's own code, never the emailed one
+      if (data.open === true) return json({ ok: true, open: true, ...mine });   // their report is open already
       if (data.now === true) {   // 110: the report is open to this phone from now on
         const mailed = data.send === true ? await sendLink(req, data) : true;
         await onTheDot(t0);
-        return json({ ok: true, open: true, now: true, mailed });
+        return json({ ok: true, open: true, now: true, ...mine, mailed });
       }
       if (data.send === true) await afterwards(() => sendLink(req, data));
       await onTheDot(t0);

@@ -355,11 +355,13 @@ const path = require('path');
     freeMail(); await Promise.all(bg); expect(calls.some(c => c[0] === 'report_public_mailed' && c[1].p_error === 'late'), '110: and what became of it is still written down');
 
     // an email given on a sale text's page, sent again, or changed
-    calls = []; mails = []; answer.report_public_text_email = made({ now: true, phone: undefined }); a = await J2(h2, { action: 'text_email', token: PHONE, email: 'rb-robin@example.com' });
-    expect(JSON.stringify(a) === '{"ok":true,"open":true,"now":true,"mailed":true}' && mails.length === 1 && mails[0][1].html.includes('#r=' + TOK), '110: text_email opens the report at once: ' + JSON.stringify(a));
+    calls = []; mails = []; answer.report_public_text_email = made({ now: true }); a = await J2(h2, { action: 'text_email', token: PHONE, email: 'rb-robin@example.com' });
+    expect(JSON.stringify(a) === '{"ok":true,"open":true,"now":true,"token":"' + PHONE + '","mailed":true}' && mails.length === 1 && mails[0][1].html.includes('#r=' + TOK), '110: text_email opens the report at once: ' + JSON.stringify(a));
     mailFail = true; a = await J2(h2, { action: 'text_email', token: PHONE, email: 'rb-robin@example.com' }); expect(a.open === true && a.mailed === false, '110: text_email: a failed send said'); mailFail = false; mails = [];
     answer.report_public_text_email = made({ now: true, send: false }); a = await J2(h2, { action: 'text_email', token: PHONE, email: 'rb-robin@example.com' }); expect(a.open === true && a.mailed === true && !mails.length, '110: text_email: past three a day nothing goes');
     answer.report_public_text_email = made({}); a = await J2(h2, { action: 'text_email', token: PHONE, email: 'rb-robin@example.com' }); expect(JSON.stringify(a) === '{"ok":true}' && mails.length === 1, '110: text_email with an old database: as before'); mails = [];
+    answer.report_public_text_email = made({ now: true, phone: 'N'.repeat(43) }); a = await J2(h2, { action: 'text_email', token: PHONE, email: 'rb-robin@example.com' }); expect(a.token === 'N'.repeat(43) && Object.keys(a).join() === 'ok,open,now,token,mailed' && !JSON.stringify(a).includes(TOK), '110: text_email: a new code is given in the same shape, and never the emailed one: ' + JSON.stringify(a)); mails = [];
+    answer.report_public_text_email = { data: { ok: true, open: true, send: false, phone: PHONE }, error: null }; a = await J2(h2, { action: 'text_email', token: PHONE, email: 'rb-robin@example.com' }); expect(JSON.stringify(a) === '{"ok":true,"open":true,"token":"' + PHONE + '"}' && !mails.length, '110: text_email: open already, with its code: ' + JSON.stringify(a));
     delete answer.report_public_text_email; delete answer.report_public_signup;
 
     // a reader of Tim's emails: the rows with the open, photos by the tag, and nothing kept
@@ -400,10 +402,12 @@ const path = require('path');
     let e = H.callEmail({ name: 'Rb <b>', email: null, email_typed: 'rb-typed@example.com', mobile: '029 9999 9901', via: 'online', step: true }).html;
     expect(e.includes('rb-typed@example.com (typed, not confirmed)') && !e.includes('mailto:') && e.includes('They are on Needs you') && !/\u2014|\u2013/.test(e), '110: a call with a typed email: ' + e);
     // a phone that typed a known email: only what is true (the lead's step, or none because it is a file; where the answers are)
-    e = H.callEmail({ name: 'Rb', email_typed: 'rb-typed@example.com', repeat: true, step: true, noted: false }).html;
-    expect(/hasn't opened the link we emailed, so who they are is not confirmed/.test(e) && /The lead with that email is on Needs you now/.test(e) && /under From the sales report, as another phone/.test(e) && !/lead's notes/.test(e) && !/closed this lead/.test(e) && !/connected/.test(e) && !/\u2014|\u2013/.test(e), '110: a call from a phone that typed a known email: ' + e);
-    e = H.callEmail({ name: 'Rb', email_typed: 'rb-typed@example.com', repeat: true, step: false }).html; expect(/No step was made, because you have made the lead with that email a file/.test(e) && !/Needs you/.test(e), '110: and when the lead is a file: ' + e);
-    e = H.callEmail({ name: 'Rb', email_typed: 'rb-typed@example.com', repeat: true, same: true, step: true }).html; expect(/another phone of theirs/.test(e) && !/not confirmed\./.test(e), '110: and on a phone that has opened the link: ' + e);
+    e = H.callEmail({ name: 'Rb', email_typed: 'rb-typed@example.com', repeat: 'step', step: true }).html;
+    expect(/hasn't opened the link we emailed, so who they are is not confirmed/.test(e) && /The lead with that email is on Needs you now/.test(e) && /under From the sales report\./.test(e) && !/lead's notes/.test(e) && !/closed this lead/.test(e) && !/connected/.test(e) && !/\u2014|\u2013/.test(e), '110: a call from a phone that typed a known email: ' + e);
+    e = H.callEmail({ name: 'Rb', email_typed: 'rb-typed@example.com', repeat: 'file', step: false }).html; expect(/No step was made, because you have made the lead with that email a file/.test(e) && !/Needs you/.test(e), '110: and when the lead is a file: ' + e);
+    e = H.callEmail({ name: 'Rb', email_typed: 'rb-typed@example.com', repeat: 'closed', step: false }).html; expect(/No step was made, because the lead with that email is closed or removed\. This email has what this phone gave\./.test(e) && !/Needs you|on that lead/.test(e), '110: and when the lead is closed: ' + e);
+    e = H.callEmail({ name: 'Rb', email_typed: 'rb-typed@example.com', repeat: 'busy', step: false }).html; expect(/If that lead isn't on Needs you, this call is not a step there yet/.test(e) && !/closed|a file/.test(e), '110: and when he had that lead just then: ' + e);
+    e = H.callEmail({ name: 'Rb', email: 'rb@example.com', phone: true, step: true }).html; expect(/They asked on the phone that signed up\. The email was confirmed on another device\. They are on Needs you/.test(e) && !/another phone|not confirmed/.test(e), '110: the phone that signed up, its email confirmed elsewhere: ' + e);
     expect(H.callEmail({ name: 'Rb', email: 'rb@example.com' }).html.includes('mailto:rb@example.com'), '110: a confirmed email is a link, as before');
   }
 

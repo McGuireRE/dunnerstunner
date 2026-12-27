@@ -306,6 +306,8 @@
   }
   /* ───────── (110) "You're in": at the top of the report on the phone that gave the email, until it is closed or this phone opens the emailed link ───────── */
   const HI = 'mreSalesHi', hiKey = m => token.slice(0, 8) + ':' + m.to;
+  // (110) every answer about an email carries this phone's code, the one it had or a new one: whichever it is, it is kept (an older door gives none)
+  const take = j => { if (j && j.ok === true && TOKEN.test(j.token || '')) { token = j.token; before = ''; kept.set(token); } };
   const hiShut = m => { try { return localStorage.getItem(HI) === hiKey(m); } catch (e) { return false; } };
   // o: again (just sent once more), other (typing a different email), err
   function welcome(o) {
@@ -327,6 +329,9 @@
       if (j && j.reason === 'busy') { await pause(1500); j = await call(ask); }
       if (!$('inBox')) return;
       if (!j || j.ok !== true) { welcome({ other: o.other, err: sorry(j) }); if (o.other) $('inEm').value = em; return; }
+      take(j);
+      // a different email: the report is asked for afresh, whatever the answer was
+      if (o.other) { const f = await call({ action: 'report', token }); if (!$('inBox')) return; if (f && f.ok === true) { D = f; report(); } }
       // no "now": this phone itself has opened the emailed link (in another tab, say), so there is nothing to send. Opened anywhere else, the
       // door answers as it always did: a phone that only typed the email is never told
       D.mail = j.now === true ? { to: em.toLowerCase(), failed: j.mailed === false } : null; welcome({ again: true });
@@ -747,14 +752,14 @@
       if (j && j.reason === 'busy') { await pause(1500); j = await call({ action: 'text_email', token, email: em }); }
       // they went back meanwhile
       if (mode !== 'early' || !$('mailGo')) return;
-      if (j && j.ok === true && j.open === true) { Y.open = true; await showReport(); if (mode === 'report') hello(); return; }
+      if (j && j.ok === true && j.open === true) { take(j); Y.open = true; await showReport(); if (mode === 'report') hello(); return; }
       if (!j || j.ok !== true) { go.disabled = false; go.textContent = 'Show me the report'; err.textContent = sorry(j); err.hidden = false; return; }
       step('sent', em);
     });
     if ($('mailAgain')) $('mailAgain').addEventListener('click', async () => {
       $('mailAgain').disabled = true;
       const j = await call({ action: 'text_email', token, email: o.em });
-      if (j && j.ok === true && j.open === true) { Y.open = true; return showReport(); }
+      if (j && j.ok === true && j.open === true) { take(j); Y.open = true; return showReport(); }
       if ($('mailMsg')) $('mailMsg').textContent = j && j.ok === true ? 'On its way again.' : sorry(j);
     });
     if ($('mailOther')) $('mailOther').addEventListener('click', () => { step('email', o.em); });
