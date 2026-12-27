@@ -231,6 +231,24 @@ begin
   perform pg_temp.tim('aal2', uid, ag); m := (select id from public.leads where contact_id = v); perform public.agent_lead_step(m, jsonb_build_object('title', 'Rbtc one', 'due_on', x)); r := pg_temp.go('add_step', jsonb_build_object('who', 'lead:' || m, 'words', 'Rbtc two', 'due_on', x)); update public.claude_filings set detail = detail || '{"due_on":"2026-01-02"}' where id = (r->'ok'->>'id')::uuid;
   perform pg_temp.tim('aal2', uid, ag); perform pg_temp.ck('a day gone by', pg_temp.no(format('select public.agent_claude_yes(%L)', r->'ok'->>'id')) like 'That day has gone now%');
 
+  update public.claude_connections set writes = 0 where off_at is null;   -- the hour's limit is tried in 13
+  -- 12h. the third review. Two leads for one new person, undone newest first; and a second person of the same name
+  r := pg_temp.go('new_lead', '{"kind":"seller","name":"Ida Rbtctwice","address":"51 Rbtc Twice Road, Rbvale"}'); f := (r->'ok'->>'id')::uuid; v := (r->'ok'->'made'->>'person')::uuid; lead2 := (r->'ok'->'made'->>'lead')::uuid;
+  r2 := pg_temp.go('new_lead', jsonb_build_object('kind', 'buyer', 'person', 'person:' || v, 'address', 'Rbtc Bay')); perform pg_temp.ck('the first waits for the second', pg_temp.go('undo', jsonb_build_object('id', f))->>'words' like 'More was filed%');
+  perform pg_temp.go('undo', '{}'); r := pg_temp.go('new_lead', '{"kind":"seller","name":"Ida Rbtctwice","address":"52 Rbtc Twice Road, Rbvale","new_person":"true"}'); r := pg_temp.go('new_lead', '{"kind":"seller","name":"Ida Rbtctwice","address":"52 Rbtc Twice Road, Rbvale","new_person":"true"}');
+  perform pg_temp.ck('another of the same name ' || r::text, (r->'ok'->'made'->>'person_made')::boolean); perform pg_temp.go('undo', '{}');
+  r := pg_temp.go('undo', jsonb_build_object('id', f)); perform pg_temp.ck('then the first undoes ' || r::text, r->'ok'->>'state' = 'undone');
+  r := pg_temp.go('new_lead', '{"kind":"seller","name":"Una Rbtcother","address":"51 Rbtc Twice Road, Rbvale"}'); perform pg_temp.tim('aal2', uid, ag); perform pg_temp.ck('not back beside another lead there', pg_temp.no(format('select public.agent_claude_undo(%L, true)', f)) like 'Another lead is open for that home%');
+  -- "somebody else" is for the people it was asked about, not for ever
+  perform pg_temp.ck('a third is asked about again', pg_temp.go('new_lead', '{"kind":"buyer","name":"Una Rbtcother","new_person":"true"}')->'ok' ? 'ask');
+  -- an owner Tim has said something about since is his
+  perform pg_temp.tim('aal2', uid, ag); r := public.agent_lead_create('{"kind":"buyer","place":"Rbtc Bay","name":"Olive Rbtcowner"}'); v := (r->'person'->>'contact_id')::uuid; r := pg_temp.go('new_lead', jsonb_build_object('kind', 'seller', 'person', 'person:' || v, 'address', '53 Rbtc Twice Road, Rbvale'));
+  update public.crm_property_links set notes = 'He said so' where contact_id = v; perform pg_temp.ck('his word on who owns it stays', pg_temp.go('undo', '{}')->>'words' like 'Something was added or changed%' and (select is_current from public.crm_property_links where contact_id = v));
+  -- a step for a lead that has closed since
+  perform pg_temp.tim('aal2', uid, ag); m := (r->'ok'->'made'->>'lead')::uuid; perform public.agent_lead_step(m, jsonb_build_object('title', 'Rbtc one', 'due_on', x)); r := pg_temp.go('add_step', jsonb_build_object('who', 'lead:' || m, 'words', 'Rbtc two', 'due_on', x)); perform pg_temp.tim('aal2', uid, ag); perform public.agent_lead_close(m, 'other', '');
+  perform pg_temp.ck('a closed lead''s step is left', pg_temp.no(format('select public.agent_claude_yes(%L)', r->'ok'->>'id')) like 'That lead is closed now%');
+  perform pg_temp.ck('a number pasted with odd spaces', pg_temp.go('add_contact', jsonb_build_object('who', 'person:' || v, 'how', 'phone', 'value', U&'021\00A0555\00A00533')) ? 'ok');
+
   -- 13. renewals, and turning it off
   h := encode(sha256('renew-b'::bytea), 'hex');
   perform pg_temp.ck('renew', (public.claude_pass_renew(RN, encode(sha256('pass-b'::bytea), 'hex'), h)->>'ok')::boolean);

@@ -108,7 +108,7 @@ create function public.claude_print(p text) returns text language sql immutable 
 
 -- an email or a phone number, or a plain refusal. Plain characters only: Tim says yes to what he can read
 create function public.claude_way(p_how text, p text) returns text language plpgsql immutable set search_path to 'public' as $$
-declare v text := btrim(regexp_replace(coalesce(p, ''), '[[:cntrl:]]', ' ', 'g'));
+declare v text := btrim(regexp_replace(coalesce(p, ''), U&'[[:cntrl:]\00A0\202F]', ' ', 'g'));
 begin
   if p_how = 'email' then v := lower(v); if length(v) > 200 or v !~ '^[a-z0-9.!#$%&''*+/=?^_`{|}~-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$' then raise exception 'That does not look like an email address'; end if;
   elsif v !~ '^\+?[0-9 ()./-]{6,30}$' or length(regexp_replace(v, '\D', '', 'g')) not between 7 and 15 then raise exception 'That does not look like a phone number'; end if;
@@ -253,16 +253,22 @@ create function public.claude_step_now(p_lead uuid) returns jsonb language sql s
 
 -- a print of a lead as it stands, with every row that points at it; and of the person made for it, with every row that points at them. The tables are
 -- found, not listed, so something added to the portal later counts too. Undo compares it: any difference is somebody's newer work, and the lead stays.
--- A change to the person that was undone again is no difference; nor is an empty column a later migration adds
+-- What was itself undone is no difference (a change to the person; another lead of Claude's); nor is an empty column a later migration adds
 create function public.claude_seen(p_lead uuid, p_person uuid) returns text language plpgsql stable security definer set search_path to 'public' as $$
-declare o text; r record; j text; who uuid;
+declare o text; r record; j text; who uuid; off_ text[]; offp text[]; ends text[];
 begin
-  o := coalesce((select jsonb_strip_nulls(to_jsonb(l) - 'updated_at')::text from public.leads l where l.id = p_lead), '') || coalesce((select jsonb_strip_nulls(to_jsonb(c) - 'updated_at')::text from public.crm_contacts c where c.id = p_person), '');
+  off_ := array(select l.id::text from public.leads l where l.id <> p_lead and l.status = 'closed' and l.closed_note = 'Undone: Claude had started it');   -- one opened again since has lost that note, and counts
+  offp := array(select x.id::text from public.lead_people x where x.lead_id::text = any (off_));
+  ends := array(select concat(f.made->>'person', '|', f.made->>'home') from public.claude_filings f where f.kind = 'lead' and f.state = 'undone' and f.made->>'lead' = any (off_) and (f.made->>'owner_ended')::boolean);
+  o := coalesce((select jsonb_strip_nulls(to_jsonb(l) - 'updated_at')::text from public.leads l where l.id = p_lead), '') || coalesce((select jsonb_strip_nulls(to_jsonb(c) - 'updated_at')::text from public.crm_contacts c where c.id = p_person), '')
+    || coalesce((select jsonb_strip_nulls(to_jsonb(x) - 'updated_at')::text from public.leads l join public.crm_property_links x on x.contact_id = l.contact_id and x.property_id = l.property_id and x.role = 'owner' and x.source = 'lead' where l.id = p_lead), '');
   for r in select c.conrelid::regclass::text as t, a.attname as col, c.confrelid = 'public.leads'::regclass as is_lead from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
       where c.contype = 'f' and c.confrelid in ('public.leads'::regclass, 'public.crm_contacts'::regclass) order by 1, 2 loop
     who := case when r.is_lead then p_lead else p_person end; continue when who is null;
-    execute format('select string_agg(j, '','' order by j) from (select jsonb_strip_nulls(to_jsonb(x) - ''updated_at'')::text j from %s x where x.%I = $1%s) z', r.t, r.col,
-      case when r.t = 'crm_contact_changes' then ' and x.undo_of is null and not exists (select 1 from public.crm_contact_changes u where u.undo_of = x.id)' else '' end) into j using who;
+    execute format('select string_agg(j::text, '','' order by j::text) from (select jsonb_strip_nulls(to_jsonb(x) - ''updated_at'') j from %s x where x.%I = $1%s) z where not coalesce(j->>''lead_id'' = any ($2), false)', r.t, r.col,
+      case r.t when 'crm_contact_changes' then ' and x.undo_of is null and not exists (select 1 from public.crm_contact_changes u where u.undo_of = x.id)' when 'leads' then ' and not x.id::text = any ($2)'
+        when 'person_links' then ' and not ((x.source = ''lead'' and x.source_id::text = any ($2)) or (x.source = ''lead_person'' and x.source_id::text = any ($3)))'
+        when 'crm_property_links' then ' and not (not x.is_current and concat(x.contact_id, ''|'', x.property_id) = any ($4))' else '' end) into j using who, off_, offp, ends;
     if j is not null then o := o || '|' || r.t || '.' || r.col || '=' || j; end if;
   end loop;
   return public.claude_print(o);
@@ -472,7 +478,7 @@ begin
     select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('ref', case when not y.away then 'person:' || y.id end, 'name', public.person_shown(y.id), 'same', y.same, 'archived', case when y.away then true end, 'do_not_contact', case when public.claude_no_contact(y.id) then true end,
              'place', (select string_agg(distinct nullif(btrim(h.address), ''), ' and ') from public.crm_property_links x join public.properties h on h.id = x.property_id where x.contact_id = y.id and x.is_current))) order by y.o, y.id) into o
       from (select z.*, array_position(array['email', 'phone', 'name', 'a name like it'], z.same) o from z where z.same is not null order by o, z.away, z.id limit 8) y;
-    key := public.claude_print('who|' || lower(public.claude_plain(nm)) || '|' || dg);
+    key := public.claude_print('who|' || lower(public.claude_plain(nm)) || '|' || dg || '|' || coalesce((select string_agg(coalesce(x->>'ref', x->>'name'), ',' order by coalesce(x->>'ref', x->>'name')) from jsonb_array_elements(o) x), ''));   -- the name, and who it was asked about
     if newp and exists (select 1 from jsonb_array_elements(o) x where x->>'same' = 'email' and x ? 'ref') then raise exception 'That email is already on someone''s record, so a new person can''t have it. Leave the email off, or use that person'; end if;
     -- "somebody else" counts only once it was asked: said straight away, nobody has looked at who it could be
     if o is not null and not (newp and key = any (seen_)) then perform public.claude_asked(key); return jsonb_build_object('ask', 'Someone on the portal could be this person. Ask Tim whether it is them. If it is, call new_lead again with their ref as person. If they are archived, Tim brings them back on the portal first. If they are marked do not contact, tell him so. If it is somebody else, call it again with new_person true.', 'could_be', o); end if;
@@ -700,7 +706,9 @@ begin
     if coalesce((md->>'person_archived')::boolean, false) and exists (select 1 from public.crm_contacts where id = (md->>'person')::uuid and archived_at is not null) then perform public.agent_person_restore((md->>'person')::uuid); end if;
     if coalesce((md->>'owner_ended')::boolean, false) then update public.crm_property_links set is_current = true, ended_on = null where contact_id = (md->>'person')::uuid and property_id = (md->>'home')::uuid and role = 'owner' and source = 'lead' and not is_current; end if;
     md := md - 'person_archived' - 'owner_ended';
-    if (select status from public.leads where id = (md->>'lead')::uuid) = 'closed' then perform public.agent_lead_reopen(lid); end if;
+    if (select status from public.leads where id = (md->>'lead')::uuid) = 'closed' then
+      if exists (select 1 from public.leads a join public.leads b on b.property_id = a.property_id and b.id <> a.id and b.kind = 'seller' where a.id = lid and a.kind = 'seller' and public.claude_lead_open(b)) then raise exception 'Another lead is open for that home now, so this one stays closed'; end if;
+      perform public.agent_lead_reopen(lid); end if;
     if same then update public.claude_filings set seen = public.claude_seen(lid, who) where id = f.id; end if;
   end if;
   update public.claude_filings set state = st, made = md, settled_at = null, settled_by = null where id = f.id returning * into f;
@@ -733,7 +741,8 @@ begin
     r := public.agent_contact_method(i, jsonb_build_object('edit', jsonb_build_object('id', f.detail->>'method', 'value', f.detail->>'new_value', 'confirm', coalesce((p->>'confirm') = 'true', false))));
     if r ? 'needs_confirm' then return public.claude_shown(f) || jsonb_build_object('needs_confirm', r->'needs_confirm'); end if;
   elsif f.detail->>'what' = 'change_step' then
-    i := public.claude_tag(public.diary_tags_clean(f.tags), 'lead'); perform 1 from public.leads where id = i for update;
+    i := public.claude_tag(public.diary_tags_clean(f.tags), 'lead'); perform 1 from public.leads where id = i and status = 'open' for update;
+    if not found then raise exception 'That lead is closed now, so its next step was left as it is'; end if;
     if coalesce(public.claude_step_now(i), 'null'::jsonb) is distinct from coalesce(f.detail->'was', 'null'::jsonb) then raise exception 'The next step on that lead was changed since Claude asked, so nothing was done. Look at the lead'; end if;
     if (f.detail->>'due_on')::date < (now() at time zone 'Pacific/Auckland')::date then raise exception 'That day has gone now, so nothing was done. Set the next step on the lead'; end if;
     perform public.agent_lead_step(i, jsonb_build_object('title', f.detail->>'title', 'due_on', f.detail->>'due_on'));
