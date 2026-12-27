@@ -2355,11 +2355,16 @@ changed, when any is not as the migration before left it. Adds one trigger to `c
   says counts. It outlives an import's Undo, the answers in To check and the mark; he lifts it in Prospecting, and once lifted it is not put on again for the same name, unless both give a home and they are different ones (so somebody else of that name, marked later with no address, is not stopped by name: they wait in To check or are held by email and phone).
   One marked first and brought into People later has both, and he lifts each. While somebody is marked in People, letters to their home in another name still go; so do those to a second person's home, as the file's second person is sent without it. In "Ann Sample and Ben" only Ann is read. The page sends no more than 20 marks in a part, as each is looked for in every letter filed.
   Prospecting's lock is taken before LockedOn's. Speed: 500 letters and 100 marks in one part is in `tests/pipeline-map-speed.js`; it grows with both.
-- Somebody marked is stopped in Prospecting too, by 103's own trigger. Taking LockedOn's mark off leaves that stop: letters start again only when he lifts it
-  there, and their page says so.
+- Somebody marked is stopped in Prospecting too, by 103's own trigger. Taking the mark off leaves that stop: letters start again only when he lifts it
+  there, or with "Let letters go again" on their page.
 - `look:<person>:<id>` rows (kind `mark`, state `new`; `fields`: `look` who, `way` the email or number, `was` the names before, as codes): somebody Tim saved while
   an import or message had LockedOn's lock, so not looked at then (`lockedon_look_now`). Each import and message looks at them once its own work is done (`lockedon_looks`), and the row goes. No row holds a detail.
-- `agent_lockedon_mark(person)`: `{on, ask, own, ways, waits}` for their page, null with none. `waits` lists the rows in To check that say the same of
+- DNC (Tim, 27 December 2026). `agent_contact_dnc(person, on, how many waiting rows he was told of)` is his own switch, on anybody's page. On: the same mark, kept and
+  carried the same way (status do_not_contact, every way to reach them closed, 103's stop on their letters), only the words say it was him: `fields.hand` true, why
+  `Do not contact, marked by you`. When LockedOn already marks them nothing changes. Off: `agent_lockedon_lift`, and a do not contact with no mark behind it goes back to active.
+  Refused while a question about them waits in To check, and for somebody archived. Nothing is ever sent to LockedOn. The page shows a red DNC beside anybody whose status is
+  do_not_contact: People, Leads, the lead and their own page. `lockedon_ours(words)` says whether a No to emails is one of these marks' and not the person's own.
+- `agent_lockedon_mark(person)`: `{on, ask, own, ways, waits}` (and `hand`, when Tim marked them himself; `too`, when LockedOn has said it since as well) for their page, null with none. `waits` lists the rows in To check that say the same of
   them (`lockedon_waiting`). `agent_lockedon_lift(person, how many of those he was told of)` refuses when the number has changed, and takes the mark off them
   and off those rows: just what it closed opens, their answer to emails goes back to what it was, and nothing kept here puts it back. Their own no to
   emails (any no whose words are not LockedOn's) stays a no, though the phone the mark closed opens. LockedOn saying "do not contact" of them again puts
@@ -2404,6 +2409,7 @@ an email or a phone number.
 | Tim archives a marked person | The mark | Archived (`archived_at`), and `status` stays do_not_contact, so a letter batch filed after still leaves them out | `lockedon_back` |
 | A marked person brought back from the archive | The mark | They come back do not contact. It can be taken off once they are back, not before | `lockedon_back` |
 | Tim says who a row is, or Keep just yours | The row, or something kept, is a mark for them | He is told before (`says`, `dnc`) and after (`marked`, `asking`) | `agent_lockedon`, `agent_lockedon_settle` |
+| Tim marks somebody himself (`Mark DNC`) | Nothing, or LockedOn's mark already | The same mark, in his name; LockedOn's stays as it is. LockedOn isn't told | `agent_contact_dnc` |
 | Tim takes it off | Other rows wait that say the same | Refused until he has been told of them; then off all, or he leaves the mark on | `lockedon_waiting`, `agent_lockedon_lift` |
 | The same | A row it came off was a question about somebody else too: two people in one name, or another name on their number | The other one keeps it: marked, when they are here with that email or phone; else held by it, beside whoever else here has it, or a question of its own | `agent_lockedon_lift`, `lockedon_look` |
 | The same | The row that marked them marked somebody else too, by another of its ways | That one stays marked, and is known by the email or phone it gave from now on | `agent_lockedon_lift` |
