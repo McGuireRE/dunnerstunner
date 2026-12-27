@@ -12,6 +12,10 @@
 // (078, onboarding/TEXT-SIGNUP-PLAN.md) What a text's link opens: one home with its price, or "Your texts are on", then "see more": their
 // report at once when their email is proven, else the email step. The door decides what each may see (with no proven email, never a row of
 // the report). The code is kept only in this tab's history, never in the address bar, so a reload shows the same home and Back works.
+// (110, onboarding/REPORT-WAYS-IN-PLAN.md) The ways in. From Tim's emails (the door has the list of ?from= tags): the report, nothing to fill
+// in, with "Want this for next time?" under it. Everyone else: a name and an email, and the report opens at once on this phone, with a code of
+// its own; the emailed link proves the email and gets them back in later. "You're in" at the top says where the link went. The email step of a
+// sale text's pages opens it at once too. The tag leaves the address bar once the report is open.
 // (079, onboarding/ADDRESS-QUESTIONS-PLAN.md) Before the email step: do they own a home here, then their address, or one somewhere else.
 (function () {
   'use strict';
@@ -43,6 +47,16 @@
   { const m = /^#r=([A-Za-z0-9_-]{43})$/.exec(location.hash); if (m) { before = token === m[1] ? '' : token; token = m[1]; kept.set(token); place({ b: before }); } }
   { const q = new URLSearchParams(location.search), s = q.get('s');
     if (s !== null) { q.delete('s'); const rest = q.toString(); history.replaceState(CODE.test(s) ? { s } : null, '', location.pathname + (rest ? '?' + rest : '') + location.hash); } }
+
+  // (110) this phone came from one of Tim's emails: kept under its own name (never the link's), so it goes straight in next time
+  const reader = { key: 'mreSalesReader', get() { try { return localStorage.getItem(this.key) || ''; } catch (e) { return ''; } }, set(v) { try { localStorage.setItem(this.key, v); } catch (e) { } } };
+  const myTag = () => (X.from ? tag : reader.get());   // where a sign-up came from: this visit's tag; with none, the email they first came from
+  // the tag leaves the address bar once a report is open, so a copied address asks the next person for their email. This tab keeps it (TXF)
+  function dropFrom() {
+    const q = new URLSearchParams(location.search); if (!q.has('from')) return;
+    q.delete('from'); const rest = q.toString(); history.replaceState(history.state, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+  }
+  const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
   // one strict email shape, the same as the door's (fn/sales_report_handler.ts EMAIL_RE) and the database's (068), on the lower-cased email
   const EMAIL_OK = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/;
@@ -183,23 +197,29 @@
     }
   }
   let lastForm = null, panel = null;
-  function wall(focus) {
-    const e = cur, box = $('wall'); if (!box) return;
+  // (110) the name typed on this phone, for "Use a different email" on another day
+  const NAME = 'mreSalesName', nameGet = () => { try { return JSON.parse(localStorage.getItem(NAME)) || {}; } catch (e) { return {}; } }, nameSet = v => { try { if (v) localStorage.setItem(NAME, JSON.stringify(v)); else localStorage.removeItem(NAME); } catch (e) { } };
+  // other: (110) "Use a different email", in the message at the top of a report (o: em, one typed already). The form again, like any other time
+  function wall(focus, other) {
+    const e = cur, box = $(other ? 'inWall' : 'wall'); if (!box) return;
     // a suburb chosen while typing keeps what was typed
-    const was = $('wallForm'); if (was) lastForm = Object.assign({}, lastForm, { first_name: was.elements.first_name.value, last_name: was.elements.last_name.value, email: was.elements.email.value });
-    box.innerHTML = `<div class="lockline"><b>${e ? esc(plural(e.n, 'home sale', 'home sales') + ' in ' + e.name) : 'Every sale, suburb by suburb'}</b><br>Addresses, prices and photos are free. Tell us where to send your link.</div>
-      <h2 id="wallH">Where should we send your report?</h2><p class="small">It takes 20 seconds. Your link arrives by email.</p>
+    const was = $('wallForm'); if (other) lastForm = Object.assign({ first_name: D.first_name }, nameGet(), { email: other.em }); else if (was) lastForm = Object.assign({}, lastForm, { first_name: was.elements.first_name.value, last_name: was.elements.last_name.value, email: was.elements.email.value });
+    // (110) next: under the report of someone from Tim's emails, for next time
+    const next = !!D.reader, GO = next ? 'Email me my link' : 'Show me the report';
+    box.innerHTML = (other ? `<h2 id="wallH">Use a different email</h2><p class="small">Your report starts afresh with it. Anything you've asked for already still stands, but won't show here.</p>` : next ? `<h2 id="wallH">Want this for next time?</h2><p class="small">Leave your name and email and we'll send you a link of your own. You can have texts about sales near you, too.</p>`
+      : `<div class="lockline"><b>${e ? esc(plural(e.n, 'home sale', 'home sales') + ' in ' + e.name) : 'Every sale, suburb by suburb'}</b><br>Addresses, prices and photos, all free.</div>
+      <h2 id="wallH">See the full report now</h2><p class="small">It opens as soon as you tap. We'll email you the link too.</p>`) + `
       <form id="wallForm" novalidate>
         <div class="split"><div><label class="f" for="fn">First name</label><input class="t" id="fn" name="first_name" autocomplete="given-name" required maxlength="60"></div>
         <div><label class="f" for="ln">Last name</label><input class="t" id="ln" name="last_name" autocomplete="family-name" required maxlength="60"></div></div>
         <label class="f" for="em">Email</label><input class="t" id="em" name="email" type="email" autocomplete="email" inputmode="email" required maxlength="254">
-        <fieldset><legend>I'm mainly (optional)</legend><div class="seg">${[['buying', 'Buying'], ['selling', 'Selling'], ['curious', 'Just curious']].map(([v, t]) => `<label><input type="radio" name="mainly" value="${v}">${t}</label>`).join('')}</div></fieldset>
-        <div class="chk"><input type="checkbox" id="ok" name="wants"><label for="ok" id="okWords">I'd also like ${tim1()}'s monthly Dunedin market update. You can say yes to it on your report.</label></div>
+        ${next ? '' : `<fieldset><legend>I'm mainly (optional)</legend><div class="seg">${[['buying', 'Buying'], ['selling', 'Selling'], ['curious', 'Just curious']].map(([v, t]) => `<label><input type="radio" name="mainly" value="${v}">${t}</label>`).join('')}</div></fieldset>
+        <div class="chk"><input type="checkbox" id="ok" name="wants"><label for="ok" id="okWords">I'd also like ${tim1()}'s monthly Dunedin market update. You can say yes to it on your report.</label></div>`}
         <div class="hp" aria-hidden="true"><label for="website">Leave this empty</label><input type="text" id="website" name="website" tabindex="-1" autocomplete="off"></div>
         <p class="err" id="wallErr" role="alert" hidden></p>
         <div class="ask" id="nameAsk" hidden><p id="nameQ"></p><div class="row"><button class="btn ghost" type="button" id="nameFix">Fix my name</button><button class="btn" type="button" id="nameYes">Yes, that's my name</button></div></div>
-        <button class="btn" type="submit" id="wallGo" style="width:100%">Email me the report</button>
-        <p class="small" style="margin-top:10px">${esc(privacyName)} at McGuire Real Estate keeps your details to send you this report and to follow up about it. The market update is only sent if you say yes to it on your report.</p>
+        <button class="btn" type="submit" id="wallGo" style="width:100%">${GO}</button>${other ? '<button class="btn ghost" type="button" id="inNo" style="width:100%;margin-top:8px">Cancel</button>' : ''}
+        <p class="small" style="margin-top:10px">${esc(privacyName)} at McGuire Real Estate keeps your details to send you this report and to follow up about it.${next ? '' : ' The market update is only sent if you say yes to it on your report.'}</p>
       </form>`;
     if (lastForm) { const f = $('wallForm'); ['first_name', 'last_name', 'email'].forEach(k => { f.elements[k].value = lastForm[k] || ''; }); }
     // (071) the name question: asked once a send, when a name looks like initials. "Yes" sends the names as typed.
@@ -209,7 +229,8 @@
     const send = async () => {
       const f = $('wallForm'), err = $('wallErr'), go = $('wallGo');
       const v = { action: 'signup', first_name: cleanName(f.elements.first_name.value), last_name: cleanName(f.elements.last_name.value), email: f.elements.email.value.trim(),
-        mainly: (f.querySelector('input[name="mainly"]:checked') || {}).value || '', wants: f.elements.wants.checked, via, tag, stamp: '', website: f.elements.website.value };
+        mainly: (f.querySelector('input[name="mainly"]:checked') || {}).value || '', wants: !!(f.elements.wants && f.elements.wants.checked), via, tag: myTag(), stamp: '', now: true, old: other ? token : undefined,   // 110: now: this page can open the report at once; old: the code it had, for Tim's notes only
+         website: f.elements.website.value };
       const miss = nameMiss(v.first_name, v.last_name) || (v.email.length > 254 || !EMAIL_OK.test(v.email.toLowerCase()) ? 'Please check your email address' : '');
       $('nameAsk').hidden = true;
       if (miss) { err.textContent = miss; err.hidden = false; return; }
@@ -220,27 +241,44 @@
         return;
       }
       nameOk = '';
-      go.disabled = true; go.textContent = 'Sending…';
-      v.stamp = await freshStamp();
-      const j = await call(v);
-      go.disabled = false; go.textContent = 'Email me the report';
-      if (!j || j.ok !== true) { err.textContent = sorry(j); err.hidden = false; return; }
-      lastForm = v; sent(v);
+      go.disabled = true; go.textContent = next ? 'One moment…' : 'Opening your report…';
+      v.stamp = await freshStamp(); lastForm = v;
+      let j = await call(v);
+      if (j && j.reason === 'busy') { await pause(1500); j = await call(v); }
+      if (j && j.ok === true && !TOKEN.test(j.token || '')) { if (other) { D.mail = { to: v.email.toLowerCase() }; welcome(); } else sent(v); return; }   // a door from before 110: the link is only in the email
+      if (j && j.ok === true) { const t = j.token; j = await goIn(t); if (token === t) nameSet({ first_name: v.first_name, last_name: v.last_name }); }
+      if (j === true) return;
+      // (drawn again meanwhile, when they chose a suburb: it is said on the form that is there now)
+      const b = $('wallGo'), e = $('wallErr'); if (!b) return;
+      b.disabled = false; b.textContent = GO; e.textContent = sorry(j); e.hidden = false;
     };
     $('wallForm').addEventListener('submit', ev => { ev.preventDefault(); send(); });
     $('nameYes').addEventListener('click', () => { const f = $('wallForm'); nameOk = cleanName(f.elements.first_name.value) + '\n' + cleanName(f.elements.last_name.value); $('nameAsk').hidden = true; send(); });
     if (focus) { $('wallBand').scrollIntoView({ block: 'start' }); }
   }
+  // (110) in at once, with this phone's own code. True when they are in; else why not (the form is still there, as they filled it in)
+  async function goIn(t) {
+    const ask = { action: 'report', token: t };
+    let j = await call(ask);
+    if (j && j.reason === 'busy') { await pause(1500); j = await call(ask); }
+    // taken for a robot (a page left open for days, say), so nothing was kept: a new stamp, and they tap again
+    if (j && j.reason === 'closed') { const o = await call({ action: 'open' }); if (o && o.ok === true) X.setStamp(o.stamp); return { ok: false, reason: 'error' }; }
+    token = t; before = ''; kept.set(t); panel = null; txDone(); txStoppedNow = txAlready = false; history.replaceState(null, '', location.pathname + location.search + location.hash);   // the suburb they chose stays
+    if (!j || j.ok !== true) { failed(j); return true; }   // the report itself didn't load just now: "Try again" opens it
+    D = j; look(j.look); report(); hello();
+    return true;
+  }
+  function hello() { const b = $('inBand'); if (!b) { window.scrollTo(0, 0); return; } b.scrollIntoView({ block: 'start' }); $('inH').focus({ preventScroll: true }); }
   function sent(v) {
     // (078) one way in at a time: their own report has the texts card
-    $('txPanel').hidden = true;
+    if ($('txPanel')) $('txPanel').hidden = true;
     $('wall').innerHTML = `<div class="sent" role="status"><h2 tabindex="-1" id="sentH">Check your email, ${esc(v.first_name)}</h2>
       <p>We've sent your link to <b>${esc(v.email)}</b>. It opens the full report on any device, and it keeps working, so you can come back any time.</p>
       <p class="small">It can take a minute or two. If it isn't there, check your spam or promotions folder.</p>
       <p><button class="btn ghost" type="button" id="again">Send it again</button> <button class="btn ghost" type="button" id="other">Use a different email</button></p><p class="small" id="againMsg" role="status"></p></div>`;
     $('sentH').focus();
     $('again').addEventListener('click', async () => { $('again').disabled = true; lastForm.stamp = await freshStamp(); const j = await call(lastForm); $('againMsg').textContent = j && j.ok ? 'Sent again.' : sorry(j); });
-    $('other').addEventListener('click', () => { $('txPanel').hidden = !panel; wall(); });
+    $('other').addEventListener('click', () => { if ($('txPanel')) $('txPanel').hidden = !panel; wall(); });
   }
 
   /* ───────── the report ───────── */
@@ -265,9 +303,43 @@
     E = entries(null, R); DMED = R.length ? med(R.map(x => x.p)) : 0;
     // (077) from a text: open on the suburb it was about (a #suburb in the address wins)
     if (landOn) { const e = E.find(x => x.name === landOn); if (e && !hashSlug()) history.replaceState(null, '', location.pathname + location.search + '#' + e.slug); landOn = ''; }
+    dropFrom(); welcome();
     route();
     moreSteps();
   }
+  /* ───────── (110) "You're in": at the top of the report on the phone that gave the email, until it is closed or this phone opens the emailed link ───────── */
+  const HI = 'mreSalesHi', hiKey = m => token.slice(0, 8) + ':' + m.to;
+  const hiShut = m => { try { return localStorage.getItem(HI) === hiKey(m); } catch (e) { return false; } };
+  // o: again (asked for once more), other (the form for a different email; em, one typed already), err. What it says is so whether or not that
+  // address has had its 3 for today: the door doesn't say, as that would tell a stranger the email is known
+  function welcome(o) {
+    o = o || {}; const m = D.mail; let b = $('inBand');
+    if (!m || !m.to || (!o.other && hiShut(m))) { if (b) b.remove(); return; }
+    if (!b) { main.insertAdjacentHTML('beforebegin', '<section class="band" id="inBand"><div class="wrap"><div class="in-box" id="inBox"></div></div></section>'); b = $('inBand'); }
+    if (o.other) { $('inBox').innerHTML = '<div id="inWall"></div>'; wall(false, o); $('inNo').addEventListener('click', () => { welcome(); if ($('inOther')) $('inOther').focus(); }); $('em').focus(); return; }
+    const to = `<b>${esc(m.to)}</b>`, name = D.first_name ? ', ' + esc(D.first_name) : '';
+    $('inBox').innerHTML = `<button class="in-x" type="button" id="inX" aria-label="Close this message">×</button><h2 tabindex="-1" id="inH">You're in${name}. Here's your report.</h2>
+      ${m.failed ? `<p class="err" role="status">The email with your link to ${to} didn't go. Send it again, so you can come back any time.</p>`
+        : `<p role="status">${o.again ? `Another is on its way to ${to}, unless it has had 3 from us today.` : `Your link to come back any time goes to ${to}.`}</p><p class="small">If it isn't there in a few minutes, look in junk, spam or promotions.</p>`}
+      <div class="row"><button class="btn ghost" type="button" id="inAgain">Send it again</button><button class="btn ghost" type="button" id="inOther">Use a different email</button></div>
+      <p class="err" id="inErr" role="alert"${o.err ? '' : ' hidden'}>${esc(o.err || '')}</p>`;
+    $('inX').addEventListener('click', () => { try { localStorage.setItem(HI, hiKey(m)); } catch (e) { } b.remove(); });
+    $('inAgain').addEventListener('click', async () => {
+      const btn = $('inAgain'), ask = { action: 'text_email', token, email: m.to };
+      btn.disabled = true; btn.textContent = 'Sending…';
+      let j = await call(ask);
+      if (j && j.reason === 'busy') { await pause(1500); j = await call(ask); }
+      if ($('inAgain') !== btn) return;
+      if (!j || j.ok !== true) return welcome({ err: sorry(j) });
+      // no "now": this phone itself has opened the emailed link (in another tab, say), so there is nothing to send. Opened anywhere else, the
+      // door answers as it always did: a phone that only typed the email is never told
+      D.mail = j.now === true ? { to: m.to, failed: j.mailed === false } : null; welcome({ again: true });
+    });
+    $('inOther').addEventListener('click', () => welcome({ other: true }));
+  }
+  // (110) a reader from Tim's emails: a line to the form under the report
+  const nextLink = () => D.reader ? '<p class="small" id="nextP" style="margin:14px 0 0">Want this for next time? <button class="linkbtn" type="button" id="nextGo">Get a link of your own</button></p>' : '';
+  document.addEventListener('click', ev => { if (ev.target.closest('#nextGo') && $('wall')) { $('wall').scrollIntoView({ block: 'start' }); $('fn').focus({ preventScroll: true }); } });
   function landing() {
     cur = null; $('pick').value = '';
     $('kick').textContent = 'Dunedin Sales Report'; $('h1').textContent = 'A year of home sales, suburb by suburb';
@@ -275,7 +347,7 @@
     const figs = [[D.R.length.toLocaleString('en-NZ'), 'homes sold across Dunedin in the past year'], [money(DMED), 'home median across Dunedin'], [String(E.length), 'suburbs and areas with sales'], [days.length ? Math.round(med(days)) + ' days' : 'n/a', 'median time to sell']];
     main.innerHTML = `<section class="band"><div class="wrap"><p class="lede">${D.first_name ? 'Hi ' + esc(D.first_name) + '. ' : ''}Pick a suburb to see every home that sold there over the 12 months to ${esc(longDate(D.to))}: the key figures, a chart of prices, the most recent sales with photos, and the full list.</p>
       <div class="figs">${figs.map(([v, k]) => `<div class="fg"><div class="v">${esc(v)}</div><div class="k">${esc(k)}</div></div>`).join('')}</div>
-      <div id="txCard"></div>
+      <div id="txCard"></div>${nextLink()}
       ${subList(e => plural(e.R.length, 'sale', 'sales') + (e.R.length > 2 ? ' · median ' + money(med(e.R.map(x => x.p))) : '') + (e.note ? ' · ' + esc(e.note) : ''))}</div></section>`;
     wireFind(); textsCard();
   }
@@ -294,7 +366,7 @@
     main.innerHTML = `<section class="band"><div class="wrap">
       <p class="lede">Every home that sold in ${esc(nm)} over the 12 months to ${esc(longDate(D.to))}${multi ? ' (' + esc(e.subs.join(', ')) + ', counted together because buyers treat them as one market)' : ''}. The most recent sales are picked out, and you can switch to any price band.</p>
       <div class="figs">${figs.map(([v, k]) => `<div class="fg"><div class="v">${esc(v)}</div><div class="k">${esc(k)}</div></div>`).join('')}</div>
-      <div id="txCard"></div>
+      <div id="txCard"></div>${nextLink()}
       <div id="chart" style="margin-top:22px"></div><p class="saleat" id="saleAt" role="status" aria-live="polite"></p>
     </div></section>
     <section class="band alt"><div class="wrap">
@@ -346,7 +418,8 @@
   }
   async function photos(ids, sub) {
     ids.forEach(id => askedPhotos.add(id));
-    const j = await call({ action: 'photos', token, ids, suburb: sub });
+    if (D.reader && !ids.length) return;   // 110: nothing is kept about a reader, so there is nothing to note
+    const j = await call(D.reader ? { action: 'photos', from: D.reader, ids } : { action: 'photos', token, ids, suburb: sub });
     if (!j || j.ok !== true) { ids.forEach(id => { P[id] = []; }); }
     else ids.forEach(id => { P[id] = Array.isArray(j.photos && j.photos[id]) ? j.photos[id] : []; });
     if (cur && ids.length) ids.forEach(id => { const el = document.querySelector(`#tiles [data-id="${CSS.escape(id)}"]`), x = cur.R.find(r => r.id === id); if (el && x) el.closest('.tile').outerHTML = tileHtml(x); });
@@ -369,6 +442,7 @@
   function textsCard(msg) {
     const box = $('txCard'), T = D.texts || {};
     if (!box) return;
+    if (D.reader) { box.innerHTML = ''; return; }   // 110: asked once they have a link of their own
     const st = T.state;
     if (T.on !== true) {
       const h = T.ask && T.ask.heading ? `<h3>${esc(T.ask.heading)}</h3>` : '';
@@ -449,6 +523,8 @@
   function moreSteps() {
     let band = $('moreBand');
     if (!band) { main.insertAdjacentHTML('afterend', '<section class="band" id="moreBand"><div class="wrap more-steps" id="moreSteps"></div></section>'); band = $('moreBand'); }
+    // (110) a reader from Tim's emails: "Want this for next time?" (the same sign-up), and nothing else
+    if (D.reader) { $('moreSteps').innerHTML = '<div class="wall" id="wall"></div>'; wall(); return; }
     const m = D.more || {};
     // on a shared device: forget the link here and go back to the open page
     const forget = `<p class="small forget">Not ${esc(D.first_name || 'you')}? <button class="linkbtn" type="button" id="forget">Forget this link on this device</button></p>`;
@@ -459,7 +535,9 @@
     const ask = D.consent_ask || {}, tim = tim1();
     const upd = m.consent ? `<div class="card" id="updCard"><h3>${tim}'s monthly market update</h3><p class="ok" role="status">Thanks. ${tim} has your yes to the monthly Dunedin market update.</p></div>`
       : ask.button && m.email !== false ? `<div class="card${m.wants ? ' soft upd-first' : ''}" id="updCard"><h3>Would you like ${tim}'s monthly Dunedin market update?</h3>
-        <button class="btn" type="button" id="updYes">${esc(ask.button)}</button><p class="small" id="updNote" style="margin-top:8px">${esc(ask.note || '')}</p><p class="err" id="updErr" role="alert" hidden></p></div>` : '';
+        <button class="btn" type="button" id="updYes">${esc(ask.button)}</button><p class="small" id="updNote" style="margin-top:8px">${esc(ask.note || '')}</p><p class="err" id="updErr" role="alert" hidden></p></div>`
+      // (110) it is an email, so it waits until theirs is confirmed; said only to someone who ticked for it
+      : m.wants && D.mail ? `<div class="card soft upd-first" id="updCard"><h3>${tim}'s monthly market update</h3><p>One more step: open the link in the email we've sent you, and say yes there.</p></div>` : '';
     $('moreSteps').innerHTML = (m.wants && !m.consent ? upd : '') + `<div class="card soft"><h3>Want it about your own street?</h3>
       ${m.address ? `<p class="ok" role="status">Thanks. ${esc(privacyName)} has your address.</p>` : `<p>Add your address and when you might move, and ${tim1()} can pick out the sales most like your home for you.</p>`}
       <form id="moreForm" novalidate>${m.address ? '' : '<label class="f" for="ad">Your address</label><input class="t" id="ad" autocomplete="street-address" maxlength="300" placeholder="12 Sample Street, Mornington">'}
@@ -520,7 +598,7 @@
   };
   function wireForget() {
     if (!$('forget')) return;
-    $('forget').addEventListener('click', () => { kept.set(''); token = ''; place(null); location.reload(); });
+    $('forget').addEventListener('click', () => { kept.set(''); nameSet(); token = ''; place(null); location.reload(); });
   }
 
   /* ───────── (078, second part) the pages a text opens ───────── */
@@ -594,9 +672,9 @@
         : `<p class="lede">${tim1()} can pick out the sales most like your home.</p><form class="card" id="adForm" novalidate><label class="f" for="adIn" style="margin-top:0">Your address</label><input class="t" id="adIn" autocomplete="street-address" maxlength="300" placeholder="12 Sample Street, Roslyn">
         <p class="err" id="adErr" role="alert" style="margin-top:10px" hidden></p><button class="btn wide" type="submit" id="adGo">Next</button><p class="skip"><button class="linkbtn" type="button" id="skip">Skip for now</button></p></form>`);
     } else if (view === 'email') {
-      html = `<h1 tabindex="-1">Where should we send your report?</h1><p class="lede">Every home sold ${sub ? `in ${esc(sub)} and across Dunedin` : 'across Dunedin'} in the past year, with prices.</p>${note}
+      html = `<h1 tabindex="-1">See the full report now</h1><p class="lede">Every home sold ${sub ? `in ${esc(sub)} and across Dunedin` : 'across Dunedin'} in the past year, with prices. It opens as soon as you tap, and we'll email you the link too.</p>${note}
         <form class="card" id="mailForm" novalidate><label class="f" for="mailEm" style="margin-top:0">Email</label><input class="t" id="mailEm" type="email" autocomplete="email" inputmode="email" required maxlength="254" value="${esc(o.em || '')}">
-        <p class="err" id="mailErr" role="alert" style="margin-top:10px" hidden></p><button class="btn wide" type="submit" id="mailGo">Email me the report</button><p class="fine">Your link arrives by email. We already have your name and mobile.</p></form>`;
+        <p class="err" id="mailErr" role="alert" style="margin-top:10px" hidden></p><button class="btn wide" type="submit" id="mailGo">Show me the report</button><p class="fine">We already have your name and mobile.</p></form>`;
     } else if (view === 'sent') {
       html = `<div role="status"><h1 tabindex="-1">Check your email${name}</h1><p class="lede">Your link is on its way${o.em ? ` to <b>${esc(o.em)}</b>` : ''}. It opens the full report on any device, and it keeps working, so you can come back any time.</p></div>
         <p class="small" style="margin:12px 0 0">It can take a minute or two. If it isn't there, check your spam or promotions folder.</p>
@@ -660,13 +738,16 @@
       if (soon()) return;
       const em = $('mailEm').value.trim(), err = $('mailErr'), go = $('mailGo');
       if (em.length > 254 || !EMAIL_OK.test(em.toLowerCase())) { err.textContent = 'Please check your email address'; err.hidden = false; $('mailEm').focus(); return; }
-      err.hidden = true; go.disabled = true; go.textContent = 'Sending…';
+      err.hidden = true; go.disabled = true; go.textContent = 'Opening your report…';
       again();
-      const j = await call({ action: 'text_email', token, email: em });
+      let j = await call({ action: 'text_email', token, email: em });
+      if (j && j.reason === 'busy') { await pause(1500); j = await call({ action: 'text_email', token, email: em }); }
       // they went back meanwhile
       if (mode !== 'early' || !$('mailGo')) return;
-      if (j && j.ok === true && j.open === true) { Y.open = true; return showReport(); }
-      if (!j || j.ok !== true) { go.disabled = false; go.textContent = 'Email me the report'; err.textContent = sorry(j); err.hidden = false; return; }
+      if (j && j.ok === true && j.open === true) { Y.open = true; await showReport(); if (mode === 'report') hello(); return; }
+      // (110) back on this page after the report opened: that one keeps its email, and a different one is the form again
+      if (j && j.reason === 'other_email') { await showReport(); if (mode === 'report') welcome({ other: true, em }); return; }
+      if (!j || j.ok !== true) { go.disabled = false; go.textContent = 'Show me the report'; err.textContent = sorry(j); err.hidden = false; return; }
       step('sent', em);
     });
     if ($('mailAgain')) $('mailAgain').addEventListener('click', async () => {
@@ -776,9 +857,9 @@
     if (j && j.ok === true && j.limited === true) { showEarly(Object.assign({ view: 'on', open: false }, j), st, BEFORE); return; }
     if (j && j.ok === true) { D = j; Y = null; look(j.look); leaveEarly(); report(); return; }
     // (078) an emailed link that is closed, on a device that held another before it: that one is put back, and says so if it can
-    if (j && j.reason === 'closed' && before) { token = before; before = ''; kept.set(token); BEFORE = 'That emailed link isn\'t working any more. You can ask for a new one below.'; return load(); }
+    if (j && j.reason === 'closed' && before) { token = before; before = ''; kept.set(token); BEFORE = 'That emailed link isn\'t working any more. Give your email again and the report opens.'; return load(); }
     document.body.classList.remove('early'); wxLoad();
-    if (j && j.reason === 'closed') { kept.set(''); token = ''; place(null); return open('That link isn\'t working any more. Ask for a new one below and it comes straight to your email.'); }
+    if (j && j.reason === 'closed') { kept.set(''); token = ''; place(null); return open('That link isn\'t working any more. Give your name and email below and the report opens again.'); }
     failed(j);
   }
   let BEFORE = '';
@@ -806,11 +887,13 @@
   });
   // a text's link that isn't live: it may have expired, or its number may have stopped our texts, which signing up again doesn't undo. The
   // page can't tell which, and doesn't say.
-  const TX_OLD = 'That text link has expired or been turned off. Ask for your report below and it comes straight to your email.';
+  const TX_OLD = 'That text link has expired or been turned off. Give your name and email below and your report opens straight away.';
   async function open(note) {
-    const j = await call({ action: 'open' });
+    // (110) with where they came in: the door answers a reader of Tim's emails with the report itself (reader), and this phone remembers it
+    const from = reader.get() || X.from, j = await call(from ? { action: 'open', from } : { action: 'open' });
     if (!j || j.ok !== true) return failed(j);
     D = j; X.setStamp(j.stamp); look(j.look);
+    if (j.reader === true && Array.isArray(j.rows)) { D.reader = from; reader.set(from); report(); return; }
     if (note === TX_OLD && D.texts && D.texts.on === true) {
       const c = (D.look || {}).contact || {}, nm = String(c.name || 'Tim').split(' ')[0];
       note += (D.texts.signup === true ? ' For home sale texts, sign up under it.' : '') + ' If you\'ve stopped our texts, signing up won\'t turn them back on: ' + (c.phone ? 'call or text ' + nm + ' on ' + c.phone : 'get in touch with ' + nm) + '.';

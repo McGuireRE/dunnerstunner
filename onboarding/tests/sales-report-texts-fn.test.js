@@ -205,7 +205,7 @@ const path = require('path'), fs = require('fs');
     replies: async () => inbox,
     confirm: async (ids) => { confirmed.push(...ids); return true; },
   };
-  const h = H.makeHandler({ cors: {}, rpc: db, sign: async () => ({}), mail: async (kind, msg) => { mails.push([kind, msg]); if (mailFail) throw new Error('SMTP down'); }, texts });
+  const h = H.makeHandler({ cors: {}, rpc: db, sign: async () => ({}), mail: async (kind, msg) => { mails.push([kind, msg]); if (mailFail) throw new Error('SMTP down'); }, texts, signupMs: 0 });
   const post = (body, headers) => h(new Request('https://x.supabase.co/functions/v1/sales-report', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.7' }, headers || {}), body: JSON.stringify(body) }));
   const reset = () => { calls = []; mails = []; sent = []; confirmed = []; };
   let r, j;
@@ -370,6 +370,18 @@ const path = require('path'), fs = require('fs');
   expect(j.ok === true && j.mobile.mobile === '029 9999 9902' && j.mobile.checked === false && sent.length === 1 && sent[0].purpose === 'report_call' && sent[0].log_id === 'rb-log-call', 'more: the call saved, then its one text sent');
   const cm = mails.find(m => m[0] === 'sales_report_call');
   expect(cm && cm[1].html.includes('tel:02999999902') && cm[1].html.includes('(not checked yet)'), 'more: Tim\'s email gives the number, "not checked yet"');
+  // 110: a text to a number typed here counts with the forms: an IPv6 caller's /48 goes with it, as the forms send it; none for IPv4, or a stop
+  { const was = [answer.report_public_texts, answer.report_public_more], v6 = { 'x-forwarded-for': '2001:db8:1:2::9' }, given = () => calls.find(c => c[0] === 'report_public_texts')[1];
+    reset(); await post({ action: 'texts', token: TOK, suburbs: ['Rbvale'], mobile: '029 9999 9902' }, v6); expect(given().p.wide === '2001:db8:1::/48' && given().p_net === '2001:db8:1:2::/64', '110 the card: an IPv6 network\'s wider key: ' + JSON.stringify(given()));
+    reset(); await post({ action: 'more', token: TOK, call: true, mobile: '029 9999 9902' }, v6); expect(given().p.wide === '2001:db8:1::/48', '110 a call: the same: ' + JSON.stringify(given()));
+    reset(); await post({ action: 'texts', token: TOK, stop: true }, v6); expect(JSON.stringify(given().p) === '{"stop":"true"}', '110 a stop: never counted');
+    // a number that is sent nothing (its holder has stopped these texts) answers as one that is: the same words, no sooner
+    const hq = H.makeHandler({ cors: {}, rpc: db, sign: async () => ({}), mail: async () => { }, texts, signupMs: 200 }), took = async b => { const t = Date.now(), x = await (await hq(new Request('https://x/f', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.7' }, body: JSON.stringify(Object.assign({ token: TOK }, b)) }))).text(); return [x, Date.now() - t]; };
+    const T = send => ({ data: { ok: true, texts: { on: true, state: 'waiting', mobile: '029 9999 9902', texted: true }, send, already_texted: false }, error: null }), C = send => ({ data: { ok: true, mobile: '029 9999 9902', checked: false, send }, error: null }), q_ = { log_id: 'rb-log-q', to: '+642999999902', body: 'rb', purpose: 'report_first' };
+    for (const [b, make] of [[{ action: 'texts', suburbs: ['Rbvale'], mobile: '029 9999 9902' }, T], [{ action: 'more', call: true, mobile: '029 9999 9902' }, C]]) {
+      reset(); answer.report_public_texts = make(q_); const a1 = await took(b), n1 = sent.length; reset(); answer.report_public_texts = make(null); const a2 = await took(b);
+      expect(n1 === 1 && !sent.length && a1[0] === a2[0] && [a1, a2].every(x => x[1] >= 195 && x[1] < 390), '110 ' + b.action + ': a stopped number answers as any other, at the same time: ' + JSON.stringify([a1, a2])); }
+    [answer.report_public_texts, answer.report_public_more] = was; }
   // (fifth review) the call's text refused by the site's cap: the call still goes to Tim, and the day's first refusal emails him the cap
   answer.report_public_texts = { data: { ok: true, mobile: '029 9999 9902', checked: false, send: null, tell_tim: true, tell: 'cap', limit: 200, used: 200, tim_email: 'rb-agent@example.com' }, error: null };
   reset(); r = await post({ action: 'more', token: TOK, call: true, mobile: '029 9999 9902' }); j = await r.json();

@@ -110,6 +110,10 @@ const PK = 'https://packages.dunnerstunner.co.nz', PB = PK + '/portal/', OB = PK
 
   // ── 3. a purchaser's turn on Tim's device: in person ──
   process.stderr.write('step 3\n');
+  // (his device has the lock set, PIN 482615: it must not cover a purchaser's turn, and must cover once they hand it back)
+  await p.evaluate(async () => { const C = window.MRELOCK.core, salt = C.unb('c2FtcGxlc2FsdHNhbXBsZQ=='); localStorage.setItem('mreLock', JSON.stringify({ v: 1, who: JSON.parse(localStorage.getItem('mocksession')).user.email, salt: C.b64(salt), hash: C.b64(await C.pinHash('482615', salt, 600000)), iter: 600000, made: '', cred: null })); localStorage.setItem('mreLockAt', String(Date.now())); });
+  await p.reload(); await p.waitForSelector('#sgView', { timeout: 30000 }); await wait();
+  const later = m => p.evaluate(m => { window.__now = window.__now || Date.now.bind(Date); Date.now = () => window.__now() + m * 60000; window.dispatchEvent(new Event('focus')); }, m), covered = () => p.evaluate(() => { const d = document.querySelector('#lkCover'); return !!d && d.matches(':modal'); });
   await p.click('#sgSigners [data-signer="1"] [data-turn]'); await p.waitForSelector('#sgFlow'); await wait();
   const turnAddr = `${signAddr}/turn/${signer1.id}`;
   expect(await at() === turnAddr, 'a turn: properties/<p>/offers/<o>/signing/<s>/turn/<signer>: ' + await at());
@@ -124,6 +128,7 @@ const PK = 'https://packages.dunnerstunner.co.nz', PB = PK + '/portal/', OB = PK
   expect(await p.evaluate(vp => ['#sgSig', '#sgInit'].every(s => { const el = document.querySelector(s); return !!el && el.matches(vp); }), VP), 'the pads on screen match it');
   await draw('#sgSig', 1);
   c = await chrome(); expect(!c.nav && !c.up, 'drawing on the purchaser\'s pad: still in person');
+  await later(45); await wait(1500); expect(!(await covered()), "45 minutes into a purchaser's turn: the lock doesn't cover it");
   await draw('#sgInit', 4); await p.click('#sgDrawGo'); await p.waitForSelector('#sgPlaces');
   expect(await p.$('#sgTools'), "on Tim's device the page can be marked (the marking canvas is the signer's too)");
   await tapAll(); await p.selectOption('#sgIdType', 'passport'); await tick('#sgSaw'); await p.click('#sgFinishGo');
@@ -132,7 +137,10 @@ const PK = 'https://packages.dunnerstunner.co.nz', PB = PK + '/portal/', OB = PK
   c = await chrome(); out.cover = (await p.textContent('#main')).replace(/\s+/g, ' ').trim();
   expect(!c.nav && !c.up && !(await p.$('#sgView')) && !/Testbuyer|Vendorperson|example\.com|021|022/.test(out.cover), 'after the turn: a cover only, with no menu, no up link, no offer and no one\'s details: ' + out.cover);
   await p.goBack(); await wait(600); expect(await p.$('#sgHandback'), 'Back stays on the cover');
-  await p.click('#sgImTim');
+  await later(70); await wait(1500); expect(!(await covered()), 'waiting to be handed back: still nothing of his to cover');
+  await p.click('#sgImTim'); await p.waitForSelector('#lkCover', { timeout: 5000 }).catch(() => null); expect(await covered(), "handed back: his PIN before anything of his");
+  for (const n of '482615') await p.click(`#lkCover [data-lk-n="${n}"]`); await p.waitForFunction(() => !document.querySelector('#lkCover'), null, { timeout: 8000 }).catch(() => null); expect(!(await covered()), 'the PIN opens it');
+  await p.evaluate(() => { Date.now = window.__now; ['mreLock', 'mreLockAt'].forEach(k => localStorage.removeItem(k)); });
   await p.waitForSelector('#sgView', { timeout: 30000 });
   await p.waitForFunction(() => (JSON.parse(localStorage.getItem('mockdb')).offer_rounds || []).length > 0, null, { timeout: 30000 }).catch(() => null); await wait(1200);   // Round 1 locks straight after (in person)
   expect(await at() === signAddr, 'the turn finished: back on the signing, and the turn\'s address replaced: ' + await at());

@@ -9,6 +9,10 @@ import base64, json, os
 here = os.path.dirname(os.path.abspath(__file__))
 read = lambda f: open(os.path.join(here, f)).read()
 css, body, js = read('styles.html'), read('body.html'), read('app.js')
+# 100: the Diary's screens are kept in their own file and go into app.js where its marker is, so they share everything app.js has
+DIARY_MARK = '  /* __DIARY_APP__ */\n'
+assert js.count(DIARY_MARK) == 1, 'app.js: expected one __DIARY_APP__ marker, found ' + str(js.count(DIARY_MARK))
+js = js.replace(DIARY_MARK, read('diary-app.js'))
 strings, i18n, repo = read('strings.js'), read('i18n.js'), read('repo-core.js')
 offers, qr, draft, sign, nego, mail = read('offers-core.js'), read('qr.js'), read('draft-core.js'), read('sign-core.js'), read('nego-core.js'), read('mail-core.js')
 appr = read('appraisal-core.js')   # appraisal views (032): draws an appraisal record
@@ -19,11 +23,17 @@ uns = read('unsaved-core.js')   # what is typed on a page and not saved yet (Tim
 qa = read('qa-core.js')   # the question engine (050): Your priorities, and later presentation mode and appointment confirmations   # the shared photo viewer (Tim, 30 November 2026): any page's photos open full screen
 mkt = read('market-core.js')   # LW3 phase C (034): the price dots and the market charts, shared with the Quarterly market update
 plists, fvcore = read('property-lists.js'), read('fv-core.js')
+tiles = read('tiles-core.js')   # 099: Leads and People tiles: the source list, signs, search, filters, order and suggestions
 cpn = read('campaign-core.js')   # Your campaign: the four pickers, the lengths to plan back with, the programme by week
 shp = read('share-core.js')   # 082: the sales report's link picture, the screen Tim picks its photo on
 byd = read('buyers-core.js')   # 085: Buyer development (the story, the words that can't go in advertising, what an appraisal or agreement carries)
 arc = read('area-report-core.js')   # 086: the area report's one drawing, for Tim's preview and for the public page (area-report/index.html)
+pipe, pipeui = read('pipeline-core.js'), read('pipeline-ui.js')   # 107: the pipeline map, suburbs, What's nearby and LockedOn (rules, then the pages)
+ltag, profui = read('lead-tag-core.js'), read('profile-ui.js')   # 105: the Lead tag's rules; 106: the circle picture and header on a person's or a home's page
+ptime = read('pipeline-time.js')   # 108: touch points and ties on a home's timeline, and every home's timeline on Leads
 tlc = read('timeline-core.js')   # 073: the shared timeline engine (stages, dates, plan from a date, the one-home Gantt, the seller's words)
+dyc = read('diary-core.js')   # 100: the Diary's shared rules (days and times, headings, who and where from his words)
+lck = read('lock-core.js')   # portal security (100): the lock and the sign-in code, shared with the Quiet List's page (which loads this file itself)
 for k, f in [('__LOGO_LIGHT__', 'logo-light.png'), ('__LOGO_DARK__', 'logo-dark.png')]:
     body = body.replace(k, 'data:image/png;base64,' + base64.b64encode(open(os.path.join(here, f), 'rb').read()).decode())
 # The light/dark switch (Tim, 30 November 2026, 1:53pm: "a sitewide light/darkmode switch please"): the choice remembered on this
@@ -102,6 +112,9 @@ html = f'''<!doctype html>
 {tlc}
 </script>
 <script>
+{tiles}
+</script>
+<script>
 {shp}
 </script>
 <script>
@@ -110,6 +123,27 @@ html = f'''<!doctype html>
 </script>
 <script>
 {arc}
+</script>
+<script>
+{dyc}
+</script>
+<script>
+{pipe}
+</script>
+<script>
+{pipeui}
+</script>
+<script>
+{ltag}
+</script>
+<script>
+{profui}
+</script>
+<script>
+{ptime}
+</script>
+<script>
+{lck}
 </script>
 <script>
 {js}
@@ -124,7 +158,7 @@ print('built', os.path.normpath(out), len(html), 'bytes')
 
 # The portal bundle: the styles and page markup go in first, then each script runs as its own script element, in the same
 # order as index.html, so the app behaves the same. It runs only after the shell has said it is the portal (window.MRE_PORTAL).
-parts = [strings, i18n, repo, offers, qr, draft, sign, nego, mail, lbx, drg, stp, uns, qa, mkt, appr, plists, fvcore, tlc, shp, byd, arc, cpn, js]   # every script of index.html, in its order (the signing and negotiation cores too)
+parts = [strings, i18n, repo, offers, qr, draft, sign, nego, mail, lbx, drg, stp, uns, qa, mkt, appr, plists, fvcore, tlc, tiles, shp, byd, arc, cpn, pipe, pipeui, ltag, profui, ptime, lck, dyc, js]   # every script of index.html, in its order (the signing and negotiation cores too)
 bundle = ('/* McGuire Real Estate portal: built by onboarding/src/build.py from onboarding/src. Do not edit by hand. */\n'
           '(function () {\n'
           '  if (!window.MRE_PORTAL) return;\n'

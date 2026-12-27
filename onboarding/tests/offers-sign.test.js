@@ -162,7 +162,15 @@ const GUIDES = { sale_purchase: { file: 'rea-sale-purchase-guide-2022-en.pdf', v
 
   // ── 4. purchaser 2 marks the page on Tim's screen: a line through text; signing holds; Tim re-approves; then a reinstatement and a note ──
   process.stderr.write('step 4\n');
-  await turnStart(p, 2); await agreeReadDraw(p, 2);
+  // (packages: the lock is set, PIN 482615, and 45 minutes have gone. A turn draws itself again after each step, with "Loading..." in between: never covered)
+  await turnStart(p, 2);
+  await p.evaluate(async () => { const C = window.MRELOCK.core, salt = C.unb('c2FtcGxlc2FsdHNhbXBsZQ=='); localStorage.setItem('mreLock', JSON.stringify({ v: 1, who: JSON.parse(localStorage.getItem('mocksession')).user.email, salt: C.b64(salt), hash: C.b64(await C.pinHash('482615', salt, 600000)), iter: 600000, made: '', cred: null })); localStorage.setItem('mreLockAt', String(Date.now()));
+    window.__covers = 0; window.__loads = 0; new MutationObserver(() => { if (document.querySelector('#lkCover')) window.__covers++; if (document.querySelector('#main > .loading')) window.__loads++; }).observe(document.body, { childList: true, subtree: true });
+    const n = Date.now.bind(Date); window.__now = n; Date.now = () => n() + 45 * 60000; window.dispatchEvent(new Event('focus')); });
+  expect(await p.evaluate(() => window.MRELOCK.waiting() && !window.MRELOCK.covered()), 'packages: 45 minutes into a turn, the lock waits');
+  await agreeReadDraw(p, 2);
+  out.turnLock = await p.evaluate(() => [window.__covers, window.__loads, localStorage.getItem('mreLockAt')]); expect(out.turnLock[0] === 0 && out.turnLock[1] > 0 && out.turnLock[2] === '0', 'packages: the turn drew itself again and was never covered: ' + out.turnLock);
+  await p.evaluate(() => { Date.now = window.__now; ['mreLock', 'mreLockAt'].forEach(k => localStorage.removeItem(k)); });
   const markCycle = async (tool, act) => {
     await p.selectOption('#sgPgPick', '2'); await p.waitForSelector('#sgPage .dr-pg[data-page="2"]');
     await p.click(`[data-tool="${tool}"]`); await p.waitForSelector(tool === 'reinstate' ? '#sgPage .sg-mark' : '#sgPage .sg-draw', { state: 'attached' });

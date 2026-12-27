@@ -7,10 +7,10 @@
 //   photo     two homes joined while a photo is on its way to the one that goes: it lands on the one kept, or is refused in plain words
 //   goals     the same two goals joined each way round, and a step saved on one meanwhile
 //   control   opposite again with both locks taken out (its own, and 083's one join at a time): it goes wrong, so the test can see it
-// Run: bash onboarding/tests/data-care-build.sh, then TZ=Pacific/Auckland node onboarding/tests/doubles-race.js   (DJ_TEMPLATE names another copy;
+// Run: bash onboarding/tests/data-care-build.sh, then TZ=Pacific/Auckland node onboarding/tests/doubles-race.js   (DJ_TEMPLATE names another copy, DJ_PREFIX the scratch one;
 // 096 is put on first when it isn't there). Invented rows only ("Rdrace"). Named .js, not .test.js, so run-all.js doesn't run it.
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
-const T = process.env.DJ_TEMPLATE || 'dj_tpl', DB = 'djrace_' + process.pid, S = (c, a) => execFileSync('sudo', ['-u', 'postgres', c, ...a], { cwd: '/tmp', stdio: ['ignore', 'pipe', 'pipe'] });
+const T = process.env.DJ_TEMPLATE || 'dj_tpl', DB = (process.env.DJ_PREFIX || 'djrace_') + process.pid, S = (c, a) => execFileSync('sudo', ['-u', 'postgres', c, ...a], { cwd: '/tmp', stdio: ['ignore', 'pipe', 'pipe'] });
 const psql = sql => new Promise(res => { const p = spawn('sudo', ['-u', 'postgres', 'psql', '-d', DB, '-Atq', '-v', 'ON_ERROR_STOP=1', '-v', 'VERBOSITY=verbose', '-f', '-'], { cwd: '/tmp' }); let o = '', e = '';
   p.stdout.on('data', d => o += d); p.stderr.on('data', d => e += d); p.on('close', c => res({ c, o: o.trim(), e: e.split('\n').filter(l => /ERROR/.test(l)).join(' ').slice(0, 300) })); p.stdin.end(sql); });
 const wait = ms => new Promise(r => setTimeout(r, ms)), errs = [], out = {}, ok = (c, m) => { if (!c) errs.push(m); };

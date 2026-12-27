@@ -46,7 +46,7 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
       await p.screenshot({ path: path.join(OUT, `${name}-${scheme}.png`) });
     };
     await p.goto(PB);
-    await p.evaluate(([s, ag]) => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: ag } })); localStorage.setItem('mockdb', JSON.stringify(s)); localStorage.setItem('councilResults', '{}'); }, [seed(), AGENT]);
+    await p.evaluate(([s, ag]) => { localStorage.clear(); localStorage.setItem('mreLeadsView', '{"view":"list"}'); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: ag } })); localStorage.setItem('mockdb', JSON.stringify(s)); localStorage.setItem('councilResults', '{}'); }, [seed(), AGENT]);
     await go('leads');
     // a drawn picture (never a real place), made in the page so the uploader has real JPEG bytes to shrink and fingerprint
     const jpgBytes = async (sky, wall, roof) => Buffer.from(await p.evaluate(async ([sky, wall, roof]) => { const c = document.createElement('canvas'); c.width = 1200; c.height = 900; const g = c.getContext('2d');
@@ -90,20 +90,20 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     expect(await p.evaluate(sel => { const i = document.querySelector(sel + ' img.ld-pic'); return !!i && !!i.getAttribute('src') && !document.querySelector(sel + ' [data-ldcam]'); }, li(m2.id)), 'camera square: the picture replaces the square');
 
     // 3. a seller lead: the strip under the heading, with Add photo and Add document; both file onto the lead's place
-    await nav('leads/' + o1.id);
-    expect(await p.evaluate(() => location.pathname.startsWith('/portal/leads/')), 'nav: a portal link opens the lead without a reload');
+    await nav('properties/' + pO1);   // 105: a home's photos are on the home's one page
+    expect(await p.evaluate(() => location.pathname.startsWith('/portal/properties/')) && !!(await p.$('#hmPage')), 'nav: a portal link opens the home without a reload');
     expect(!!(await p.$('#ldStrip [data-repo-in="camera"][capture]')) && !!(await p.$('#ldStrip [data-repo-in="files"]')), 'lead: the strip has Add photo and Add document');
-    expect(await p.evaluate(() => { const s = document.querySelector('#ldStrip'), sub = document.querySelector('#ldPage .ld-sub'), work = document.querySelector('#ldWork'); return !!s && sub.compareDocumentPosition(s) === 4 && s.compareDocumentPosition(work) === 4; }), 'lead: the strip sits under the heading, above the next step');
+    expect(await p.evaluate(() => { const s = document.querySelector('#ldStrip'), g = document.querySelector('#hmGoals'), r = document.querySelector('#ldRepo'); return !!s && g.compareDocumentPosition(s) === 4 && s.compareDocumentPosition(r) === 4; }), 'home: the strip leads the home\'s own facts and files, after its lead');
     expect(/No photos or documents yet/.test(await p.textContent('#ldStripN')) && (await p.$$('#ldPics .ld-ptile')).length === 0, 'lead: an empty strip says so');
     await p.setInputFiles('#ldStrip [data-repo-in="camera"]', [await jpg('front.jpg'), await jpg('back.jpg', '#C9DDF0', '#F3EFE8', '#6E4B3A')]); await waitDocs(pO1, 2);
     await p.setInputFiles('#ldStrip [data-repo-in="files"]', [{ name: 'LIM 2026.pdf', mimeType: 'application/pdf', buffer: pdf }]); await waitDocs(pO1, 3);
     const d3 = await docs(pO1);
     expect(d3.length === 3 && d3.filter(x => x.kind === 'Photo').length === 2 && d3.some(x => x.kind === 'LIM report') && d3.every(x => x.source === 'uploaded' && !x.shared_at), `lead: two photos and the LIM filed on the place, none shared (${JSON.stringify(d3.map(x => x.kind))})`);
     await p.waitForFunction(() => document.querySelectorAll('#ldPics button.ld-ptile').length === 3 && !document.querySelector('#ldPics [data-strip-wait]'), null, { timeout: 8000 }).catch(() => null);
-    const strip = await p.evaluate(() => ({ tiles: [...document.querySelectorAll('#ldPics .ld-ptile')].map(t => ({ doc: t.dataset.stripDoc || '', first: t.classList.contains('first'), on: !!t.querySelector('.ld-pon'), img: !!(t.querySelector('img') && t.querySelector('img').getAttribute('src')), isDoc: t.classList.contains('doc'), text: t.textContent.trim() })),
+    const strip = await p.evaluate(() => ({ tiles: [...document.querySelectorAll('#ldPics .ld-ptile')].map(t => ({ doc: t.dataset.stripDoc || '', first: t.classList.contains('first'), on: t.classList.contains('first'), img: !!(t.querySelector('img') && t.querySelector('img').getAttribute('src')), isDoc: t.classList.contains('doc'), text: t.textContent.trim() })),
       line: document.querySelector('#ldStripN').textContent, fold: document.querySelector('#ldRepoN').textContent }));
     const newestPhoto = d3.filter(x => x.kind === 'Photo').sort((a, b) => a.created_at < b.created_at ? 1 : -1)[0];
-    expect(strip.tiles.length === 3 && strip.tiles[0].first && strip.tiles[0].on && strip.tiles[0].img && strip.tiles[0].doc === newestPhoto.id, `strip: the newest photo is first and marked On the card (${JSON.stringify(strip.tiles)})`);
+    expect(strip.tiles.length === 3 && strip.tiles[0].first && strip.tiles[0].on && strip.tiles[0].img && strip.tiles[0].doc === newestPhoto.id, `strip: the newest photo is first, the one on its tile (${JSON.stringify(strip.tiles)})`);
     expect(strip.tiles.filter(t => t.on).length === 1 && strip.tiles[1].img && !strip.tiles[1].isDoc && strip.tiles[2].isDoc && /LIM report/.test(strip.tiles[2].text), `strip: then the other photo, then the document by its kind (${JSON.stringify(strip.tiles.slice(1))})`);
     expect(/^2 photos, 1 document · Only you see these/.test(strip.line) && strip.fold === '3', `strip: the count line and the fold's count agree (${strip.line} / ${strip.fold})`);
     expect(await p.evaluate(() => document.querySelectorAll('#repoSaved .repo-item, #repoPhotos .ord-tile').length) === 3, 'lead: the fold below lists the same three records');
@@ -121,7 +121,7 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     expect(await p.evaluate(() => document.querySelector('#ldRepo').open), 'strip: See all opens the fold');
     // removing the card's photo in the fold hands the card to the next one
     await p.click(`#repoPhotos [data-ord-more="${newestPhoto.id}"]`); await wait(p, 200); await p.click(`#repoSaved .repo-item[data-doc="${newestPhoto.id}"] [data-rp-archive]`); await wait(p, 1200);
-    const after = await p.evaluate(() => ({ on: (document.querySelector('#ldPics .ld-ptile .ld-pon') || { parentNode: { dataset: {} } }).parentNode.dataset.stripDoc, n: document.querySelectorAll('#ldPics .ld-ptile').length, line: document.querySelector('#ldStripN').textContent }));
+    const after = await p.evaluate(() => ({ on: (document.querySelector('#ldPics .ld-ptile.first') || { dataset: {} }).dataset.stripDoc, n: document.querySelectorAll('#ldPics .ld-ptile').length, line: document.querySelector('#ldStripN').textContent }));
     expect(after.n === 2 && after.on && after.on !== newestPhoto.id && /^1 photo, 1 document/.test(after.line), `strip: a removed photo leaves it, and the next photo is on the card (${JSON.stringify(after)})`);
     // more than four: three tiles and a count that opens the fold
     await p.setInputFiles('#ldStrip [data-repo-in="camera"]', [await jpg('a.jpg'), await jpg('b.jpg', '#D5E4EC', '#DDE5DA', '#4F5B66'), await jpg('c.jpg', '#C9DDF0', '#F3EFE8', '#6E4B3A')]); await waitDocs(pO1, 6);
@@ -130,12 +130,12 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     expect(!(await sideways()), 'lead: no sideways scroll with a full strip');
 
     // 4. a screenshot of the post is the card's picture only until there is a photo
-    await nav('leads/' + m1.id);
+    await nav('properties/' + pM1);
     await p.click('#ldRepo > summary'); await wait(p, 300);
     await p.setInputFiles('#repo [data-repo-in="shot"]', [await jpg('post.jpg', '#fff', '#C9D3E0', '#5B6573')]); await waitDocs(pM1, 1);
     expect((await docs(pM1))[0].kind === 'Post or listing screenshot', 'lead: the screenshot is filed as the post\'s screenshot');
-    await p.waitForFunction(() => !!document.querySelector('#ldPics button.ld-ptile .ld-pon'), null, { timeout: 8000 }).catch(() => null);
-    expect(!!(await p.$('#ldPics button.ld-ptile.first .ld-pon')), 'strip: with no photo, the post\'s screenshot is on the card');
+    await p.waitForFunction(() => !!document.querySelector('#ldPics button.ld-ptile.first'), null, { timeout: 8000 }).catch(() => null);
+    expect(!!(await p.$('#ldPics button.ld-ptile.first')), 'strip: with no photo, the post\'s screenshot is on the card');
 
     // 5. back on the Leads list: each place shows its own newest picture; a place with none keeps its camera square
     await nav('leads');
@@ -148,7 +148,7 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     // 6. a buyer lead with a person has the strip and the fold since part 2 (lead-photos-2.test.js tests them), and the property
     // file's own page is as it was
     await go('leads/' + a2.id, 1500);
-    expect(!!(await p.$('#ldStrip')) && !!(await p.$('#ldRepo')), 'buyer lead: the strip and the fold (part 2)');
+    expect(!(await p.$('#ldStrip')) && !!(await p.$('#ppPage #ldRepo [data-repo-in="camera"]')), 'buyer: their files are the fold on their one page (105)');
     await go('properties/P1', 1500);
     expect(!(await p.$('#ldStrip')) && !!(await p.$('#pf-files')), 'property file: its Photos and documents tile is unchanged, with no lead strip');
     await ctx.close();

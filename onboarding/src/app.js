@@ -76,7 +76,12 @@
   // Translations screen, and no automatic translating of plans and variations while this is false.
   const APP_TRANSLATION = false;
   const trs = (s, v) => I18N.tr(s, v);   // wording built in pieces (for example a spoken label) goes through the same approved translations
-  function toastOnly(msg) { if (document.body.classList.contains('tl-showing')) return; const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(() => t.hidden = true, 3200); }
+  // 107: over a page with Buyer-safe on, only a message known to name nobody shows, and once the box hides nothing is left in it. how: true for
+  // such a message, or how long the box stays in ms, for one that takes longer to read
+  function toastOnly(msg, how) { if (document.body.classList.contains('tl-showing') || (how !== true && PUI.quiet())) return; const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(toastOff, how > 1 ? how : 3200); }
+  function toastOff() { const t = $('#toast'); clearTimeout(toast._t); t.hidden = true; t.textContent = ''; }
+  // all that sits over the page and can hold a name goes when Buyer-safe turns on: the message, and anything opened on top
+  function hushAll() { toastOff(); qmClose(); [window.LBX, window.QA].forEach(x => { if (x && x.isOpen) x.close(true); }); }
   // LW0, Tim's standing rule (26 November 2026): what a button is doing or has done shows at that button, never only in a toast or
   // elsewhere on the page. Every button Tim or a vendor presses (outside the top bar, the footer menu and the Back and Continue bar) is
   // remembered; while the database or a function is working for it, "Saving..." (or the button's data-busy) shows just under it; a
@@ -115,20 +120,21 @@
   // A message the page would have shown in a toast goes under the button just pressed. If the page redraws, it follows the button onto
   // the new page. It falls back to the toast if the button is gone for good, or if another button is pressed before it found a place.
   // kind: 'ok' (the default) or 'err', always given by the caller (never guessed from the words).
-  function toast(msg, kind) {
-    if (!msg || !pressLive()) return toastOnly(msg);
+  // how: true when the message is known to name nobody (Buyer-safe), or how long the toast stays in ms, for a message that takes longer to read
+  function toast(msg, kind, how) {
+    if (!msg || !pressLive()) return toastOnly(msg, how);
     const key = btnKey(LAST_BTN), at0 = LAST_AT, k = kind === 'err' ? 'err' : 'ok';
     let tgt = LAST_BTN, done = false;
     const place = () => { if (!tgt || !tgt.isConnected) tgt = key ? document.querySelector(key) : null; if (!tgt || !tgt.isConnected || tgt.closest(BTN_SKIP)) return false;
       atBtn(tgt, msg, k); if (LAST_AT === at0) LAST_BTN = tgt; return true; };
     done = place();
     const ticks = [80, 450, 1300, 2600];
-    ticks.forEach((ms, i) => setTimeout(() => {
-      if (LAST_AT !== at0) { if (!done) { done = true; toastOnly(msg); } return; }   // a newer press: an unplaced message still shows
+    ticks.forEach((after, i) => setTimeout(() => {
+      if (LAST_AT !== at0) { if (!done) { done = true; toastOnly(msg, how); } return; }   // a newer press: an unplaced message still shows
       if (tgt && tgt.isConnected && btnNote(tgt)) { done = true; return; }          // still there, with this message or a newer one
       done = place();
-      if (!done && i === ticks.length - 1) { done = true; toastOnly(msg); }
-    }, ms));
+      if (!done && i === ticks.length - 1) { done = true; toastOnly(msg, how); }
+    }, after));
   }
   window.__btnFeedback = { toast: (m, k) => toast(m, k) };   // for the tests: the same routing a page's own message takes
   // what a button is doing, or what it did, shown right under that button (Tim, 26 November 2026): "Drafting...", then the result or
@@ -350,7 +356,7 @@
     return V;
   }
   function header(name, count, pct) {
-    const wasPitch = PITCH_ON; PITCH_ON = false; document.title = DEFAULT_TITLE;   // every other screen leaves the journey page and its title behind
+    lkPage(name); const wasPitch = PITCH_ON; PITCH_ON = false; document.title = DEFAULT_TITLE;   // every other screen leaves the journey page and its title behind
     document.body.classList.remove('apv-present');   // an appraisal's presentation mode ends with any other screen (Show the campaign: tlShowEnd)
     if (IS_AGENT) { try { localStorage.removeItem('inspOpen'); } catch (_) { } inspTidy(); }
     if (IS_AGENT || wasPitch) setAgentNav(); $('#stepName').textContent = name || ''; JDIRTY = false; $('#stepName').dataset.count = count || ''; $('#stepCount').textContent = count || ''; $('#barFill').style.width = (pct || 0) + '%'; }
@@ -365,7 +371,8 @@
   $('#back').addEventListener('click', () => onBack && onBack());
   $('#next').addEventListener('click', async () => { if (!onNext) return; const b = $('#next'); b.disabled = true; try { await onNext(); } finally { b.disabled = false; } });
   function top() { if (document.body.classList.contains('tl-showing')) return;   // a page finishing late behind Show the campaign: leave the sellers where they are
-    window.scrollTo({ top: 0 }); const h = $('h1', main()); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); } }
+    window.scrollTo({ top: 0 }); if (document.activeElement && document.activeElement.matches('#prTop [role="tab"]')) return;   // Prospecting: moving along the tabs with the arrow keys stays on the tabs
+    const h = $('h1', main()); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); } }
   async function must(p) { const c = busyTrack(true); let r; try { r = await p; } finally { busyTrack(false, c); } const { data, error } = r; if (error) { console.error(error); toast(error.message || 'Something went wrong', 'err'); throw error; } return data; }
   async function sha256(text) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)); return Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, '0')).join(''); }
   const callName = p => (p.pref_name || '').trim() || (p.legal_name || '').trim().split(/\s+/)[0] || '';
@@ -804,11 +811,17 @@
     siteReady();   // 038: Tim's picture in the header and his About, public (no property data is read), never waited on
     closeJourney(); JCTX.pid = null; JREADY = false;
     IS_AGENT = false; setAgentNav();
-    if (!SESSION) { JREADY = true; setAgentNav(); if (PORTAL) return viewLogin(); return pitchRoute() ? viewPitch() : viewLogin(); }   // the journey pages are public: no sign-in, and no data read (the portal has no public pages)
+    // the letter batches kept on this phone go whenever nobody is signed in, however that came about (not when the sign-in is still here and only the signal failed)
+    if (PORTAL && !SESSION && !(got.error && offSession())) outForget();
+    if (!SESSION) { overClear(); JREADY = true; setAgentNav(); if (PORTAL) { viewLogin(); return LK.stop(); } pitchRoute() ? viewPitch() : viewLogin(); return LK.stop(); }   // the journey pages are public: no sign-in, and no data read (the portal has no public pages)
     let qlr = null; try { qlr = localStorage.getItem('qlReturn'); localStorage.removeItem('qlReturn'); } catch (_) { }
     if (qlr) { try { const u = new URL(qlr); if (u.origin === location.origin && u.pathname !== location.pathname) return location.replace(qlr); } catch (_) { } }
-    IS_AGENT = !!(await must(sb.rpc('is_agent'))); JREADY = true; setAgentNav();
-    try { if (PORTAL && IS_AGENT) localStorage.setItem(AGENT_MARK, String(SESSION.user.email || '').toLowerCase()); else if (PORTAL) localStorage.removeItem(AGENT_MARK); } catch (_) { }   // 060
+    if (LK.codeDue(SESSION)) return viewCode();   // 100: his account has a sign-in code and this sign-in hasn't given it. Read from the sign-in itself, so a vendor's path has no call and no wait
+    const mine = !!(await must(sb.rpc('is_agent')));
+    if (!mine) { if (await lkStale()) return; LK.because(null); }
+    IS_AGENT = mine; if (IS_AGENT) lkArm(); if (LK_OUT) return; JREADY = true; setAgentNav();   // 100: covered before anything of his is drawn
+    try { if (IS_AGENT) localStorage.setItem(AGENT_MARK, String(SESSION.user.email || '').toLowerCase()); else if (PORTAL) localStorage.removeItem(AGENT_MARK); } catch (_) { }   // 060
+    if (PORTAL && !IS_AGENT) outForget();   // and when someone else signs in here
     if (PORTAL && !IS_AGENT) return viewPortalNotAgent();   // the portal is Tim's alone: vendors keep their own page
     if (IS_AGENT) rqSignedIn();   // photos and documents waiting on this phone for this sign-in carry on sending
     if (IS_AGENT) agentEnglish(); else await within(syncLangRecord(), 3000);   // never wait on the language: English first, the translation arrives when it does
@@ -826,27 +839,198 @@
     if (IS_AGENT) { const io = inspOpenGet(); if (io) { const [iid, sec] = io.split(':'); if (sec !== 'finish') return viewInspection(iid, +sec || 0); await viewInspection(iid); return INS && INS.id === iid ? viewInspectionFinish() : undefined; } inspSyncAll(); return viewAgentHome(); }
     return viewVendorHome();
   }
-  sb.auth.onAuthStateChange((ev, s) => { if (ev === 'SIGNED_IN' && !SESSION) { SESSION = s; boot(); } if (ev === 'SIGNED_OUT') {
-    SESSION = null;
-    // a real sign-out reached while opened with no signal: that state is over, and its "No signal" bar goes with it
-    if (OFF.on) { OFF.on = false; OFF.needed = false; clearInterval(OFF.t); offBar(); IS_AGENT = false; }
-    boot(); } });
+  sb.auth.onAuthStateChange((ev, s) => { if (ev === 'SIGNED_IN' && !SESSION) { SESSION = s; boot(); } if (ev === 'SIGNED_OUT') { if (LK_OUT) return; if (IS_AGENT || $('#codePage')) LK.because('gone'); SESSION = null; if (LK.covered()) return lkLeave();
+      // a real sign-out reached while opened with no signal: that state is over, and its "No signal" bar goes with it
+      if (OFF.on) { OFF.on = false; OFF.needed = false; clearInterval(OFF.t); offBar(); IS_AGENT = false; }
+      boot(); }
+    if (ev === 'MFA_CHALLENGE_VERIFIED' && s && SESSION) { SESSION = s; setTimeout(lkCoded, 0); } else if (s && IS_AGENT && LK.codeDue(s)) setTimeout(() => lkCode(s), 0); });
   $('#signOut').addEventListener('click', async () => {
+    if ($('#codePage')) { LK.forget(); return lkEnded(); }   // 100: at the code page nothing can be sent first, so nothing is cleared
     const waiting = pendingAll();
     if (waiting && !window.confirm(`${waiting} inspection ${waiting === 1 ? 'answer hasn\'t' : 'answers haven\'t'} been saved yet. If you sign out now, ${waiting === 1 ? 'it is' : 'they are'} lost. Sign out anyway?`)) return;
     const files = rqWaiting();
     if (files && !window.confirm(`${files} ${files === 1 ? 'photo or document is' : 'photos or documents are'} still to send. ${files === 1 ? 'It stays' : 'They stay'} on this phone and ${files === 1 ? 'sends' : 'send'} next time you sign in. Sign out now?`)) return;
     // 060: quick captures kept on this phone stay there (as photos waiting do) and save next time he signs in here
-    const caps = IS_AGENT ? (await capAll()).filter(c => c.state !== 'file').length : 0;
+    const caps = IS_AGENT ? (await capAll()).filter(c => !['file', 'said'].includes(c.state)).length : 0;   // 101: 'said' has saved
     if (caps && !window.confirm(`${caps} ${caps === 1 ? 'capture is' : 'captures are'} kept on this phone and not saved yet. ${caps === 1 ? 'It stays' : 'They stay'} on this phone and ${caps === 1 ? 'saves' : 'save'} next time you sign in. Sign out now?`)) return;
+    // 100: diary entries not sent yet, and notes not finished: they stay on this phone, and only this sign-in ever sees or sends them
+    const dys = IS_AGENT && PORTAL ? (await dyAll()).length : 0, dfs = IS_AGENT && PORTAL ? dyDrafts().filter(d => !(d.replaces && CAP.mem.has(d.replaces))).length : 0;
+    if ((dys || dfs) && !window.confirm(`${[dys ? `${dys} diary ${dys === 1 ? 'entry' : 'entries'} not sent yet` : '', dfs ? `${dfs} diary ${dfs === 1 ? 'note' : 'notes'} not finished` : ''].filter(Boolean).join(' and ')} on this phone. ${dys + dfs === 1 ? 'It stays' : 'They stay'} here for next time you sign in, and nobody else's sign-in sends ${dys + dfs === 1 ? 'it' : 'them'}. Sign out now?`)) return;
+    // and letterbox ticks not sent yet, the same
+    const kept = IS_AGENT ? await outAll() : [], ticks = kept.filter(c => c.state === 'waiting').length, told = kept.length - ticks;
+    if (kept.length && !window.confirm(`${ticks ? `${ticks} letterbox ${ticks === 1 ? 'tick is' : 'ticks are'} kept on this phone and not saved yet. ${ticks === 1 ? 'It stays' : 'They stay'} on this phone and ${ticks === 1 ? 'saves' : 'save'} next time you sign in. ` : ''}${told ? `${told} letterbox ${told === 1 ? 'tick' : 'ticks'} didn't go as you tapped ${told === 1 ? 'it' : 'them'}. Why is in Prospecting, and stays there until you tap OK. ` : ''}Sign out now?`)) return;
     const bds = IS_AGENT ? buyWaiting() : 0;   // 085: the same for buyer development
     if (bds && !window.confirm(`Buyer development for ${bds === 1 ? 'a home isn\'t' : bds + ' homes isn\'t'} saved yet. ${Object.keys(BUY.mem).length ? 'This browser can\'t keep a copy, so your changes are lost if you sign out now. Sign out anyway?' : 'Your changes stay on this device until you sign in here again. Sign out now?'}`)) return;
     INS_EPOCH++;   // a save still on its way finishes without writing anything back to the phone
     try { inspIds().forEach(id => localStorage.removeItem('inspQ:' + id)); localStorage.removeItem('inspOpen'); localStorage.removeItem(AGENT_MARK); } catch (_) { }
     INS = null; Object.keys(INS_STATE).forEach(k => { delete INS_STATE[k]; });
+    outForget();   // the letter batches kept on this phone to walk with no signal go; ticks not sent yet stay, as captures do
     const wasOff = OFF.on || navigator.onLine === false; OFF.on = false; offBar();
     // with no signal the sign-in is taken off this phone only (the server is told next time it signs out with signal)
-    IS_AGENT = false; setAgentNav(); await (wasOff ? sb.auth.signOut({ scope: 'local' }) : sb.auth.signOut()); location.hash = ''; });
+    const agent = IS_AGENT; IS_AGENT = false; setAgentNav(); await (agent ? lkAuthOut(wasOff) : wasOff ? sb.auth.signOut({ scope: 'local' }) : sb.auth.signOut()); if (agent) LK.forget(); if (SESSION && agent) { SESSION = null; boot(); } location.hash = ''; });
+
+  /* ───────── portal security (100, SECURITY-PLAN.md): the lock and the sign-in code ─────────
+     The cover, the PIN, the fingerprint or face check and the code form are lock-core.js (window.MRELOCK, shared with the Quiet List's page).
+     Here is only what this app knows: when a page is Tim's, when someone is signing on his device, what waits on the device, and settings/security. */
+  const LK = window.MRELOCK;
+  let LK_OUT = false;   // this page is signing the device out itself, keeping what waits on it
+  let LK_MINE = false;  // this page has been his since it was opened (never true on a vendor's)
+  // someone is signing on this device. The portal already knows (portalInPerson). On packages: the same pages (the appointment, signing a
+  // variation together, one signer's turn and the "hand it back" page), the journey, and a vendor's pad once it is drawn on. A page Tim only has open is not.
+  // A signed agreement opened to read (T.locked) is not either. A signer's turn holds while it draws itself again too (LK_TURN), and a pad only
+  // until another page opens (LK_PAD: the pad and its page's name; lkPage, called by header()).
+  let LK_PAD = null, LK_TURN = false;
+  const lkInPerson = () => PORTAL ? portalInPerson() : PITCH_ON || !!($('#journey') && !$('#journey').hidden) || !!$('#main [data-vcv], #main #sgFlow, #main #sgHandback') || !!(T && !T.locked && $('#main .ttabs')) || (LK_TURN && !!$('#main > .loading')) || !!(LK_PAD && $(LK_PAD.q));
+  function lkPage(name) { if (LK_PAD && LK_PAD.page !== (name || '')) LK_PAD = null; if (name !== 'Signing') LK_TURN = false; }
+  if (!PORTAL) document.addEventListener('pointerdown', e => { if (!IS_AGENT) return; const w = e.target.closest && e.target.closest('.sig-wrap'), cv = w && w.querySelector('canvas'), q = cv && VENDOR_PADS.split(', ').find(q => cv.matches(q)); if (q) LK_PAD = { q, page: $('#stepName').textContent }; }, true);
+  function lkArm() {
+    LK_MINE = true;
+    LK.start({ who: String((SESSION && SESSION.user && SESSION.user.email) || '').toLowerCase(), session: SESSION, hold: lkInPerson, toast: toastOnly, signOut: lkKeepOut, leave: lkLeave,
+      changed: () => { if ($('#secPage')) viewSecurity(); }, gone: () => setTimeout(() => { if (IS_AGENT && !lkStored()) { IS_AGENT = false; lkLeave(); } }, 1200) });
+  }
+  const lkStored = () => { try { return !!localStorage.getItem(sb.auth.storageKey); } catch (_) { return false; } };
+  // the sign-in really leaves this device, also when the server can't be told (the library keeps it when its call fails)
+  async function lkAuthOut(local) {
+    try { await within(sb.auth.signOut(local ? { scope: 'local' } : undefined), 6000, null); } catch (_) { }
+    try { if (sb.auth.storageKey) localStorage.removeItem(sb.auth.storageKey); } catch (_) { }
+  }
+  // five wrong PINs, a forgotten PIN, or "Sign out on this device" at the code: this device only, and nothing waiting on it is cleared
+  // (inspection answers, the open inspection, captures, photos and first visits all stay for the next sign-in), unlike the Sign out button
+  async function lkKeepOut() {
+    LK_OUT = true; try { inspFlush(); } catch (_) { }
+    if (PORTAL) portalRemember();
+    JDIRTY = false; IS_AGENT = false; try { localStorage.removeItem(AGENT_MARK); } catch (_) { }
+    await lkAuthOut(true);
+  }
+  function lkLeave() {
+    SESSION = null; IS_AGENT = false;
+    if (navigator.onLine !== false || OFF.on) return location.reload();   // (a portal opened with no signal opens again from the phone)
+    LK_OUT = false; ['#toast', '#journey'].forEach(q => { const el = $(q); if (el) el.hidden = true; }); boot();   // no signal: a reload might bring nothing back, so the sign-in page is drawn here
+  }
+  // the code page: after the emailed link, before anything asks whether he is the agent (so "This page is for Tim" never shows, and the
+  // mark that lets the portal open with no signal is kept)
+  function viewCode(factors) {
+    header('', '', 0); actions(false); JREADY = true; if (PORTAL) portalChrome();
+    main().innerHTML = '<div class="login-card" id="codePage"></div>';
+    LK.codeForm($('#codePage'), { sb, session: SESSION, factors, onOk: lkCoded, onEnded: lkEnded });
+  }
+  // this sign-in was ended by a code typed on another device, or he signs out at the code page: nothing waiting on this device is cleared
+  async function lkEnded() { await lkKeepOut(); lkLeave(); }
+  // a code fell due while he works (a device taken off, or a sign-in made before the code was set up): asked for over the page, which stays as it is
+  const lkCode = (s, factors) => { if (IS_AGENT) LK.needCode({ sb, session: s, factors, onOk: lkCoded, onOut: true }); };
+  // the code is in, here or in another tab: the code page carries on in; a page he was on stays, and what waited is sent
+  function lkCoded() {
+    if ($('#codePage')) { if (lkCoded.on) return; lkCoded.on = true; return boot().finally(() => { lkCoded.on = false; }); }
+    lkRefused.p = null; LK.codeDone(); if (OFF.on) return portalResume();
+    if (IS_AGENT) { rqSignedIn(); fvSyncAll(); buySyncAll(); inspSyncAll(); capSendAll(); outBack(); }
+  }
+  // The database says "not the agent", or refuses his work, on a device it last confirmed as his: this sign-in may be older than the code. The
+  // server is asked what the account has now (never for anyone else): { due, factors } or { gone } when this sign-in has ended.
+  async function lkAsk() {
+    const g = await sb.auth.getSession(), s = g.data && g.data.session; if (!s) return { gone: !g.error || !lkStored() };
+    if (LK.codeDue(s)) return { due: true, s };
+    const u = await within(sb.auth.getUser(), 15000, { error: { message: 'timeout' } });
+    if (u.error) return { gone: !lkStored(), net: lkStored() };
+    const f = (u.data && u.data.user && u.data.user.factors) || [];
+    return { due: LK.codeDue(s, f), s, factors: f };
+  }
+  async function lkStale() {
+    let mark = ''; try { mark = localStorage.getItem(AGENT_MARK) || ''; } catch (_) { }
+    if (!mark || mark !== String((SESSION.user && SESSION.user.email) || '').toLowerCase()) return false;
+    LK.because('gone'); const a = await lkAsk(); if (!a.gone) LK.because(null);   // (said before asking: the answer itself may draw the sign-in page)
+    if (a.due) { viewCode(a.factors); return true; }
+    if (a.gone) { if (SESSION) { SESSION = null; await boot(); } return true; }
+    if (a.net) throw new Error('no answer');
+    return false;
+  }
+  // a save the database refused as "not Tim" while this page is his: true when it is only waiting for the code (then it is asked for)
+  const LK_NO = /agent only|only tim can|row-level security/i;
+  async function lkRefused(e) {
+    if (!LK_NO.test(String((e && e.message) || e || ''))) return false;
+    if (!IS_AGENT) return LK_MINE && (LK_OUT || !SESSION || !lkStored());   // his sign-in ended while this was on its way: it waits for the next one
+    if (!lkRefused.p || Date.now() - lkRefused.at > 30000) { lkRefused.at = Date.now(); lkRefused.p = lkAsk().catch(() => ({})); }
+    const a = await lkRefused.p; if (a.due) lkCode(a.s, a.factors);
+    return !!(a.due || a.gone);   // (ended from another device: the sign-in page is on its way, and it waits for the next sign-in)
+  }
+
+  /* settings/security: this device's lock, and the sign-in code */
+  const SEC_SAY = ['First device', 'Second device', 'Third device', 'Fourth device', 'Fifth device', 'Sixth device'];
+  async function viewSecurity(at) {
+    header('Lock and sign-in code', '', 0); actions(false); document.body.classList.remove('apv-present');
+    if (!IS_AGENT) return PORTAL ? viewPortalMissing() : boot();
+    const L = LK.state(), bio = L.set && !L.bio ? await LK.bioCan() : false; if (!IS_AGENT) return;
+    const row = (k, v, b) => `<li><span class="sec-k">${k}</span><span class="sec-v">${v}</span>${b || ''}</li>`;
+    main().innerHTML = `<div class="view-pad" id="secPage"><span class="agent-flag af-plain">Only you see this</span><h1>Lock and sign-in code</h1>
+      <h2>This device's lock</h2><div class="card tight" id="secLock">${!L.can ? '<p class="small" style="margin:0">This browser is too old for the lock. Update it, or use another one.</p>' : !L.set
+        ? `<p style="margin:0 0 10px">No lock on this device yet. With one, your pages here are covered after 20 minutes without a touch.</p><button class="btn primary" type="button" id="secSet">Set up the lock</button>`
+        : `<p style="margin:0 0 4px">Your pages here are covered after 20 minutes without a touch. While someone is signing on this device it waits until they finish.</p>
+          <ul class="sec-l">${row('PIN', 'Set', '<button class="btn ghost" type="button" id="secPin">Change</button>')}${L.bio ? row('Fingerprint or face', 'On', '<button class="btn ghost" type="button" id="secBioOff">Remove</button>') : bio ? row('Fingerprint or face', 'Off', '<button class="btn ghost" type="button" id="secBioOn">Add</button>') : row('Fingerprint or face', 'Not on this device')}</ul>
+          <button class="btn primary" type="button" id="secNow">Lock now</button>`}</div>
+      <h2>Your sign-in code</h2><div class="card tight" id="secCode"><p class="small" style="margin:0" id="secWait">Looking...</p></div>
+      ${PORTAL ? '' : '<div class="toolbar"><button class="btn ghost" type="button" id="secBack">Back</button></div>'}</div>`;
+    const on = (id, f) => { const b = $(id); if (b) b.addEventListener('click', f); };
+    on('#secSet', () => LK.setUp()); on('#secPin', () => LK.change()); on('#secNow', () => LK.lockNow()); on('#secBack', () => viewAgentHome());
+    on('#secBioOff', () => { if (confirm('Remove fingerprint or face from this device? Your PIN still opens it.')) LK.bioRemove(); });
+    on('#secBioOn', async e => { const b = e.currentTarget; atBtn(b, 'Follow what your device asks...', 'busy'); try { await LK.bioAdd(); } catch (_) { atBtn(b, 'That wasn\'t set up. Try again.', 'err'); } });
+    if (!at) top();
+    secCode(at);
+  }
+  async function secCode(at) {
+    const box = () => $('#secCode'); let r = null; if (!box()) return;
+    if (OFF.on || navigator.onLine === false) { box().innerHTML = '<p class="small" style="margin:0">This part needs signal.</p>'; return; }
+    try { r = await within(sb.auth.mfa.listFactors(), 15000, null); } catch (_) { }
+    if (!box()) return;
+    if (!r || r.error || !r.data) { box().innerHTML = '<p class="small" style="margin:0 0 8px">Couldn\'t read this just now.</p><button class="btn ghost" type="button" id="secAgain">Try again</button>'; $('#secAgain').addEventListener('click', () => secCode()); return; }
+    const all = r.data.all || [], F = LK.verified(all).sort((a, b) => a.created_at < b.created_at ? -1 : 1), n = F.length;
+    const li = F.map((f, i) => `<li><span class="sec-k">${esc(f.friendly_name || SEC_SAY[i] || 'A device')}</span><span class="sec-v">Done${f.created_at ? ', added ' + esc(fmtDate(f.created_at)) : ''}</span>${n > 2 ? `<button class="btn ghost" type="button" id="secOff_${i}" data-secoff="${esc(f.id)}">Remove</button>` : ''}</li>`).join('');
+    if (!n) box().innerHTML = `<p style="margin:0 0 8px">Signing in then takes your emailed link and six numbers from an app on your phone, so your email alone is not enough. It is asked once each time a device signs in.</p>
+      <p class="small">The app is free and needs no account. iPhones have one built in (Passwords). On other phones, Google Authenticator or Microsoft Authenticator will do. You set it up on two devices, so a lost phone never locks you out. There is no other way back in.</p>
+      <div class="card warnc tight"><p class="small" style="margin:0"><strong>Before you start:</strong> this signs out every other device. Each one has to sign in again with the code, the Asus included, or the Saturday sales update stops.</p></div>
+      <button class="btn primary" type="button" id="secStart">Set up your code</button>`;
+    else box().innerHTML = `<p style="margin:0 0 4px">${n > 1 ? 'On. It is asked each time a device signs in. Two devices, so a lost phone never locks you out.' : '<strong>Now add a second device.</strong> There is no other way back in if this phone is lost.'}</p>
+      <ul class="sec-l">${li}${n < 2 ? '<li><span class="sec-k">Second device</span><span class="sec-v">Not yet</span></li>' : ''}</ul>
+      ${n < 2 ? '<p class="small">Use another phone or tablet with a code app on it. Adding it can sign out your other devices again, so do it now, before you sign them back in.</p>' : '<p class="small">Changing phones? Add the new one, then remove the old one. Adding a device can sign out your other devices, the Asus included.</p>'}
+      <p class="small">Signing in on more than one device? Finish one, link and code, before you open the link on the next.</p>
+      ${n < 6 ? `<button class="btn ${n < 2 ? 'primary' : 'ghost'}" type="button" id="secStart">${n < 2 ? 'Add the second device' : 'Add another device'}</button>` : ''}`;
+    $('#secStart') && $('#secStart').addEventListener('click', e => secEnrol(all, n, e.currentTarget));
+    $$('[data-secoff]', box()).forEach(b => b.addEventListener('click', async () => {
+      if (!confirm('Remove this device? Its numbers stop working. Your others carry on.')) return;
+      atBtn(b, 'Removing...', 'busy'); const x = await within(sb.auth.mfa.unenroll({ factorId: b.dataset.secoff }), 20000, { error: { message: 'timeout' } });
+      if (x.error) return atBtn(b, 'Not removed. Check you have signal, then try again.', 'err');
+      try { await within(sb.auth.refreshSession(), 15000, null); } catch (_) { } secCode();
+    }));
+    if (at) { const h = $('#secCode'); h.setAttribute('tabindex', '-1'); h.focus(); }
+  }
+  // the square to scan (drawn here, never by an outside service), the key to copy, and the six numbers that prove it worked
+  async function secEnrol(all, n, btn) {
+    atBtn(btn, 'Getting your square...', 'busy');
+    const names = all.filter(f => f.status === 'verified').map(f => f.friendly_name), name = SEC_SAY.find(x => !names.includes(x)) || 'Device ' + (n + 1);
+    let r; try {
+      for (const f of all.filter(x => x.status !== 'verified')) await within(sb.auth.mfa.unenroll({ factorId: f.id }), 15000, null);   // one started and not finished before
+      r = await within(sb.auth.mfa.enroll({ factorType: 'totp', friendlyName: name, issuer: 'McGuire portal' }), 20000, { error: { message: 'timeout' } });
+    } catch (e) { r = { error: e }; }
+    if (!$('#secCode')) return;
+    if (r.error || !r.data) return atBtn(btn, 'Didn\'t start. Check you have signal, then try again.', 'err');
+    const id = r.data.id, key = r.data.totp.secret; let sq = ''; try { sq = window.QR.svg(r.data.totp.uri, { label: 'The square to scan with your code app' }); } catch (_) { }
+    $('#secCode').innerHTML = `<h3 id="secH" tabindex="-1">${n ? 'Add ' + esc(name.toLowerCase()) : 'Set up your code'}</h3>
+      <p style="margin:0 0 6px">${sq ? `Open the code app on ${n ? 'the other device' : 'your phone'} and scan this square.` : 'Copy this key into your code app.'}</p>${sq ? `<div class="sec-qr">${sq}</div>` : ''}
+      <details class="small"${sq ? '' : ' open'}><summary>On that phone already? Copy the key instead</summary><p style="margin:6px 0">In the app, add an account by typing in a key. Name it "McGuire portal".</p><p class="copybox" id="secKey" translate="no">${esc(key.replace(/(.{4})/g, '$1 ').trim())}</p><button class="btn ghost" type="button" id="secCopy">Copy the key</button></details>
+      <p style="margin:12px 0 0">Then type the six numbers it shows.</p>${LK.boxes('secNum')}
+      <button class="btn primary" type="button" id="secGo">Continue</button> <button class="btn link" type="button" id="secStop">Not now</button>`;
+    $('#secH').focus({ preventScroll: true }); $('#secCode').scrollIntoView({ block: 'start' });
+    $('#secCopy').addEventListener('click', async e => { const b = e.currentTarget; try { await navigator.clipboard.writeText(key); atBtn(b, 'Copied', 'ok'); } catch (_) { atBtn(b, 'Couldn\'t copy. Press and hold the key instead.', 'err'); } });
+    $('#secStop').addEventListener('click', async () => { try { await within(sb.auth.mfa.unenroll({ factorId: id }), 8000, null); } catch (_) { } secCode(); });
+    const go = async () => {
+      const inp = $('#secNum'), b = $('#secGo'), code = LK.paint(inp); if (b.disabled) return;
+      if (code.length !== 6) return atBtn(b, 'Type all six numbers.', 'err');
+      b.disabled = true; atBtn(b, 'Checking...', 'busy'); const err = await LK.verify(sb, id, code); if (!$('#secGo')) return; b.disabled = false;
+      if (LK.isEnded(err)) return LK.ended({ onEnded: lkEnded });
+      if (err) { inp.value = ''; LK.paint(inp); return atBtn(b, LK.codeWords(err), 'err'); }
+      viewSecurity(true); toastOnly(n ? 'That device is added' : 'Your code is on. Now add a second device.');
+    };
+    $('#secNum').addEventListener('input', () => { LK.paint($('#secNum')); }); $('#secNum').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+    $('#secGo').addEventListener('click', go);
+  }
 
   function viewLogin() {
     header('', '', 0); actions(false); const cs = $('#capSent'); if (cs) cs.remove();
@@ -857,6 +1041,7 @@
         <p class="lede">Your campaign is private to you. Enter the email address Tim has for you, and we'll email you a link to sign in. No password needed.</p>` : tlOpenPeek() ? `<h1>Your timeline</h1>
         <p class="lede">Your timeline is private to you. Enter the email address Tim has for you, and we'll email you a link to sign in. No password needed.</p>` : `<h1>Your agency agreement</h1>
         <p class="lede">Enter the email address Tim has for you. We'll email you a link to sign in. No password needed.</p>`}
+        ${(w => w ? `<div class="card note tight" id="loginWhy"><p class="small" style="margin:0">${esc(w)}</p></div>` : '')(LK.whyNote())}
         ${(() => { try { return localStorage.getItem('pendingCampaign') ? '<div class="card note tight"><p class="small" style="margin:0">Campaign ready. Sign in as Tim to start a listing with it.</p></div>' : ''; } catch (_) { return ''; } })()}
         <label class="f" for="loginEmail">Email</label>
         <input type="email" id="loginEmail" autocomplete="email" inputmode="email">
@@ -1596,6 +1781,9 @@ function lawyerForm(id, title, blurb) {
       must(sb.from('agreements').select('id,ref,status,created_at,signed_at,countersigned_at,agreement_people(id,legal_name,pref_name,signed_at,id_verified_at)').eq('property_id', id).order('created_at', { ascending: false })),
     ]);
     p.ownership ||= {}; p.description ||= {}; p.disclosures ||= {};
+    // 105: everyone on it, each a link to their page, and its goals, which open in the Lead fold. lgo: the one asked for (viewLead), else the first open one
+    const PH = PORTAL ? await homeGet(id) : null, lgs = PH ? homeGoals(PH) : [], lasked = PF_GOAL; PF_GOAL = ''; const lgo = lgs.some(g => g.id === lasked) ? lasked : (lgs.find(g => g.status === 'open') || {}).id || '';
+    const LG = lgo ? await (async () => { const d = GOAL_HAD && GOAL_HAD.id === lgo ? GOAL_HAD : await goalGet(lgo); GOAL_HAD = null; return d ? goalMore(d, 'file') : null; })() : null;
     const inForce = ags.filter(a => !['ended', 'cancelled'].includes(a.status)), live = inForce[0] || null, govAg = inForce.find(a => a.status === 'countersigned') || null;   // ags are newest first
     let pforms = []; if (live) { try { const { data, error } = await sb.from('property_forms').select('*').eq('agreement_id', live.id); if (!error) pforms = data || []; } catch (_) { } }
     let pinsp = []; try { const { data, error } = await sb.from('property_inspections').select('id,status,started_at,finished_at,sent_at,facts,declaration').eq('property_id', id).order('started_at', { ascending: false }); if (!error) pinsp = (data || []).filter(x => !p.cycle_at || x.started_at >= p.cycle_at); } catch (_) { }
@@ -1712,18 +1900,21 @@ function lawyerForm(id, title, blurb) {
       const sell = offTile ? 'off' : aprTile ? 'apr' : 'fv';
       const chips = [[sell, 'Selling'], ['prop', 'Property'], ['own', 'Owners'], inspTile && ['insp', 'Disclosures'], ['files', 'Files']].filter(Boolean);
       main().innerHTML = `<div class="view-pad pf-page">
+      ${PFU.headHTML({ kind: 'home', id, name: p.address || 'Address to come' })}
       ${backBar}
-      <h1>${esc(p.address || 'Address to come')}</h1>
-      <p class="pf-stage">${stagePill(p.stage)} <span class="small">since ${esc(fmtDT(p.stage_at))}</span>${moving ? ' <button class="chip" type="button" id="pfMove" aria-controls="pf-stage">Move to…</button>' : ''}</p>
+      <p class="pf-stage">${stagePill(p.stage)} <span class="small">since ${esc(fmtDT(p.stage_at))}</span>${moving ? ' <button class="chip" type="button" id="pfMove" aria-controls="pf-stage">Move to…</button>' : ''}${PORTAL && p.address ? ' ' + PUI.nearBtn(p.id, 'chip pl-near no-print') : ''}</p>
       ${reopen}
       <div class="pf-two">
       <div class="pf-top">
       ${nextTile}
+      ${PH && ((PH.people || []).length || (PH.interested || []).length) ? homePeopleHTML(PH) : ''}
       ${flagsCard}
       <div class="pf-jump no-print" role="group" aria-label="Jump to">${chips.map(([k, l]) => `<button class="chip" type="button" data-pfjump="${k}">${l}</button>`).join('')}</div>
       </div>
       <div class="pfolds pf-l1">
         ${fold('tl', 'Timeline', 'Loading...', tlTile, 'keep-h')}
+        ${lgs.length ? fold('lead', lgs.length === 1 ? 'Lead' : 'Leads', lgs.length === 1 ? goalState(lgs[0]) : `${lgs.length}, ${lgs.filter(g => g.status === 'open').length} open`, `<div class="pfold-b" id="pfLeads">${goalsHTML(lgs, { open: lgo, body: LG ? goalBodyHTML(LG) : lgo ? '<p class="small" role="status">This goal didn\'t load. Check you have signal, then tap it again.</p>' : '' })}</div>`, 'no-print') : ''}
+        ${fold('dy', `Diary ${qm('What was said or done here, in your own words, with the leads and offers on this property. Only you see it. What the portal did by itself (offers, visits, emails, changes) stays in its own lists.')}`, 'Loading...', `<div class="card tight dy-list" id="pfDiary">${dyTapsHTML()}<div data-dykept="property:${esc(id)}"></div><div data-dyblock="property:${esc(id)}"><p class="small" role="status">Loading...</p></div></div>`)}
         ${fold('fv','First visit', pfv.length ? `${n(pfv.length, 'visit', 'visits')} · last ${fmtDate(pfv[0].started_at)}` : 'None yet', fvTile)}
         ${fold('apr', 'Appraisal report', papr.length ? `${n(papr.length, 'report', 'reports')} · updated ${fmtDate(papr[0].updated_at)}` : 'None yet', aprTile)}
         ${PORTAL ? fold('buy', 'Buyer development', 'Loading...', buyTileHTML(id)) : ''}
@@ -1753,6 +1944,9 @@ function lawyerForm(id, title, blurb) {
       $$('.pfold').forEach(f => { const s = f.querySelector(':scope > summary'), q = f.classList.contains('keep-h') ? null : f.querySelector(':scope > .card > h3:first-child .qm, :scope > section > h2:first-child .qm'); if (q) s.insertBefore(q, s.querySelector('.pfold-f'));
         f.addEventListener('toggle', () => { if (PF_FOLDS.id === id) PF_FOLDS.open[f.open ? 'add' : 'delete'](f.dataset.pfold); }); });
       $$('[data-pfjump]').forEach(b => b.addEventListener('click', () => pfReveal($('#pf-' + b.dataset.pfjump))));
+      PFU.mount({ kind: 'home', id, name: p.address });   // 106 (read, never waited on)
+      { let on = lgo; const again = m => { PF_GOAL = on; return RAW.viewProperty(id).then(() => { pfReveal($('#pf-lead')); if (typeof m === 'string') toast(m); }); };
+        goalsWire($('#pfLeads'), { mode: 'file', me: '', addr: g => { on = g; return CUR; }, redraw: () => again }); if (LG) goalBodyWire(LG, again); }
       const mv = $('#pfMove'); if (mv) mv.addEventListener('click', () => pfReveal($('#stgTile')));
       const rmWire = () => {
         const keep = $('#pfKeep'); if (keep) keep.addEventListener('click', () => { const d = $('#pf-rm'); if (d) { d.open = false; const s = $('summary', d); if (s) s.focus(); } });
@@ -1777,6 +1971,10 @@ function lawyerForm(id, title, blurb) {
     $('#pfBack').addEventListener('click', viewAgentDashboard);
     $$('[data-agopen]').forEach(b => b.addEventListener('click', () => viewAgentDetail(b.dataset.agopen)));
     fvTileWire(id);
+    // 100: the property's diary, read after the page is drawn; its folded line says how many and when the last was
+    if ($('#pfDiary')) { const more = r => { const f = $('#pf-dy .pfold-f'); if (!f || !r) return; const E = r.entries; f.textContent = r.err && !E.length ? 'Didn\'t load' : !E.length ? 'Nothing yet' : `${E.length}${r.more ? '+' : ''} ${E.length === 1 ? 'entry' : 'entries'} · last ${DY.dayText(DY.day(E[0].happened_at))}`; };
+      dyHomeSet(id, p.address, lgs, { drawn: more });
+      dyPageWire('property', id, [{ kind: 'property', id, label: p.address || '', sub: 'Property file' }], m => { toastOnly(m); dyBlockLoad(); }); }
     tlMount($('#tlCard'), id);   // 073 (read after the page is drawn; never waited on)
     buyTileFact(id);   // 085, the same way
     arMount();   // 086: its area reports
@@ -1807,7 +2005,7 @@ function lawyerForm(id, title, blurb) {
         if (PF.people.some(x => x.email && !EMAIL_RE.test(x.email.trim()))) return atBtn($('#pfSave'), 'Check the email addresses.', 'err');
         const sv = $('#pfSave');
         try { await propSave(); } catch (e) { atBtn(sv, e && e.plain ? e.message : /fetch|network|signal/i.test((e && e.message) || '') || !navigator.onLine ? 'Not saved yet. Everything you typed is still here. Check you have signal, then tap Save again.' : 'Not saved yet: ' + ((e && e.message) || 'something went wrong') + '. Everything you typed is still here.', 'err'); return; }
-        toast('Saved'); viewProperty(id);
+        toast('Saved'); const put = goalHold(), at = CUR; PF_GOAL = ($('#pfLeads #ldPage') || { dataset: {} }).dataset.lead || ''; Promise.resolve(viewProperty(id)).then(() => { if (CUR === at) goalSaid(put()); });   // 105: what is half typed in the lead here stays
       });
     }
     top();
@@ -2003,7 +2201,7 @@ function lawyerForm(id, title, blurb) {
       if (!RQ.items.has(it.key)) { it.state = 'gone'; rqPaint(); return netErr(e) ? 'net' : 'fail'; }   // taken off the phone while it was sending
       it.tries = (it.tries || 0) + 1;
       if (netErr(e)) { it.state = 'waiting'; it.error = ''; }
-      else if ((authErr(e) && !/Only Tim/.test(String(e.message || ''))) || (it.ap && rqNotTim(e))) { it.state = 'waiting'; it.auth = true; it.error = 'Sign in again to send it. It sends by itself once you have.'; }
+      else if (await lkRefused(e) || (authErr(e) && !/Only Tim/.test(String(e.message || ''))) || (it.ap && rqNotTim(e))) { it.state = 'waiting'; it.auth = true; it.error = 'Sign in again to send it. It sends by itself once you have.'; }
       else { it.state = 'failed'; it.error = String((e && e.message) || e || 'Something went wrong'); }
       try { await rqPut(it); } catch (_) { }
       rqPaint();
@@ -2081,26 +2279,25 @@ function lawyerForm(id, title, blurb) {
   const kindOptions = sel => REPO.FOLDERS.map(([f, fname]) => `<optgroup label="${esc(fname)}">${REPO.KINDS.filter(k => k[1] === f).map(k => `<option value="${esc(k[0])}" ${k[0] === sel ? 'selected' : ''}>${esc(k[0])}</option>`).join('')}</optgroup>`).join('');
   const roomOptions = sel => `<option value="">Not noted</option>${REPO.ROOMS.map(r => `<option ${r === sel ? 'selected' : ''}>${esc(r)}</option>`).join('')}`;
   const repoDate = d => d.issued_on ? fmtDate(d.issued_on + 'T12:00:00') : fmtDate(d.taken_at || d.created_at);
-  // 063: a picture that can be a goal's card: a photo or a post screenshot with a preview, not removed
+  // 063: a picture that can be someone's circle: a photo or a post screenshot with a preview, not removed
   const repoCardable = d => !d.archived_at && !!d.thumb_path && (d.kind === 'Photo' || d.kind === LEAD_SHOT);
-  // o (063): { card } only on a goal's page, card the id of the picture its card shows now (null: none yet). Anything else (no o, or
-  // the index a .map passes) draws the item exactly as before part 2: no "Show on the card", no "On the card"
+  // o: { me } only on a person's page (099). A home's picture is chosen under Pictures at the top of its page (106)
   function repoItemHTML(d, o) {
     const gen = d.source === 'generated', here = d.bucket === RBUCKET, can = here && REPO.shareable(d.kind, d.source), fo = d.folder || REPO.folderOf(d.kind);
-    const onGoal = !!o && typeof o === 'object' && 'card' in o, card = onGoal ? o.card : null;
-    const person = !!d.contact_id, pick = onGoal && repoCardable(d), on = pick && !!card && d.id === card;   // 063: a person's file is never shared
-    return `<div class="repo-item${on ? ' on-card' : ''}" data-doc="${esc(d.id)}">
+    const person = !!d.contact_id;   // 063: a person's file is never shared
+    const me = !!o && typeof o === 'object' && o.me && repoCardable(d) ? o.me : null, mine = !!me && me.card_doc_id === d.id;   // 099: "Use as their picture"
+    return `<div class="repo-item" data-doc="${esc(d.id)}">
       <div class="repo-row">
         ${d.thumb_path ? `<img class="repo-th" data-th="${esc(d.thumb_path)}" data-bk="${esc(d.bucket || 'private')}" alt="">` : `<span class="repo-ic" aria-hidden="true">${repoIcon(d.mime_type || (/\.pdf$/i.test(d.name) ? 'application/pdf' : ''))}</span>`}
         <div class="repo-t"><strong>${esc(d.title || d.name)}</strong>
           <span class="small">${esc(person && d.kind === 'Other' ? 'Document' : d.kind || 'Kind not chosen')} · ${esc(repoDate(d))}${d.size_bytes ? ' · ' + esc(REPO.sizeText(d.size_bytes)) : ''}${d.room ? ' · ' + esc(d.room) : ''}</span>
           ${d.caption ? `<span class="small">${esc(d.caption)}</span>` : ''}
-          <span class="repo-badges">${on ? '<span class="status done ld-oncard">On the card</span>' : ''}${gen ? '<span class="src-badge">Signed record, kept as filed</span>' : ''}${d.shared_at ? '<span class="status done">Shared with the vendors</span>' : ''}${!fo && !gen ? '<span class="src-badge">Choose a kind to sort it</span>' : ''}</span>
+          <span class="repo-badges">${mine ? '<span class="status done">Their picture</span>' : ''}${gen ? '<span class="src-badge">Signed record, kept as filed</span>' : ''}${d.shared_at ? '<span class="status done">Shared with the vendors</span>' : ''}${!fo && !gen ? '<span class="src-badge">Choose a kind to sort it</span>' : ''}</span>
         </div>
       </div>
       <div class="toolbar repo-acts">
         <button class="btn link" type="button" data-rp-open>Open</button>
-        ${pick && !on ? '<button class="btn link" type="button" data-rp-card>Show on the card</button>' : ''}
+        ${me ? `<button class="btn link" type="button" data-rp-me="${mine ? '' : esc(d.id)}">${mine ? 'Stop using as their picture' : 'Use as their picture'}</button>` : ''}
         ${gen ? '' : `<button class="btn link" type="button" data-rp-edit>Details</button>`}
         ${gen || person ? '' : can ? `<button class="btn link" type="button" data-rp-share="${d.shared_at ? 'off' : 'on'}">${d.shared_at ? 'Stop sharing' : 'Share with the vendors'}</button>` : `<span class="small repo-never">${!here ? 'Dropped in for reading, so not shared' : !fo ? 'Choose a kind to share it' : 'Never shared'}</span>`}
         ${gen ? '' : `<button class="btn link" type="button" data-rp-archive>Remove</button>`}
@@ -2108,10 +2305,8 @@ function lawyerForm(id, title, blurb) {
       <div class="repo-edit" hidden></div>
     </div>`;
   }
-  // 063: view, the page's own extras, always passed in (never read from REPO_VIEW at draw time): view.lead (a goal: its id and picked
-  // card picture) only on a lead's page; view.cid only on a person's own files. No view: a property's store, as before part 2.
-  // The picture a goal's card shows now (null: none), or undefined when this is not a goal's page
-  const repoCardId = (docs, view) => view && view.lead && okId(view.lead.id) ? ((leadCardPic(docs, view.lead.card_doc_id) || {}).id || null) : undefined;
+  // 063: view, the page's own extras, always passed in (never read from REPO_VIEW at draw time): view.cid only on a person's own files. No
+  // view: a home's store
   // a person's files in three plain groups (they have no folders of a property file)
   const REPO_PERSON_GROUPS = [['Photo', 'Photos'], ['Post or listing screenshot', 'Screenshots of posts'], ['Other', 'Documents']];
   // ── 080 (Tim, 15 December 2026: one order for a home's photos, "set uniformly and updated everywhere, from wherever the selection is
@@ -2138,20 +2333,18 @@ function lawyerForm(id, title, blurb) {
   }
   // the property file's photos (a seller lead's too: the same store). A tap opens one; the dots on a tile open its own Details, Share and
   // Remove (repoOne); Select ticks several (homePicker)
-  function repoPhotosHTML(list, card) {
+  function repoPhotosHTML(list) {
     const can = list.length > 0;
-    return `<div class="repo-photos" id="repoPhotos"><div class="repo-phtop"><p class="small">Drag to set the order. Tap one to open it. ${qm('One order for this home, used everywhere: the mockup listing, the first visit, what you share with the vendors and a lead\'s card. The first is the main photo. On a phone, press and hold a photo, then drag it, or use the arrows. A photo you have never moved sits after the ones you have, in the order taken. An appraisal already sent keeps the order it was sent with. The three dots on a photo open its details, sharing and Remove.')}</p>${can ? '<button class="btn ghost" type="button" data-ord-start="home" id="repoSelect">Select</button>' : ''}</div>
+    return `<div class="repo-photos" id="repoPhotos"><div class="repo-phtop"><p class="small">Drag to set the order. Tap one to open it. ${qm('One order for this home, used everywhere: the mockup listing, the first visit, what you share with the vendors and its picture in your lists. The first is the main photo. On a phone, press and hold a photo, then drag it, or use the arrows. A photo you have never moved sits after the ones you have, in the order taken. An appraisal already sent keeps the order it was sent with. The three dots on a photo open its details, sharing and Remove.')}</p>${can ? '<button class="btn ghost" type="button" data-ord-start="home" id="repoSelect">Select</button>' : ''}</div>
       <p class="small repo-ordnote" id="repoOrdNote" role="status" aria-live="polite">${esc(REPO_ORD.note || '')}</p>
       ${photoRoomsHTML(list, { id: 'repoG', cls: 'repo-ord', sel: 'home', picking: !!(REPO_PK && REPO_PK.on), main: list[0].id, first: { tag: 'Main', more: ' photo', title: 'Main photo', btn: 'Main', make: 'Make main photo' }, more: 'Details, sharing and Remove' },
-        d => ({ th: d.thumb_path || d.path, full: d.thumb_path ? d.path : '', bk: d.bucket || 'private', tags: [card && d.id === card ? { t: 'On the card', ok: 1 } : null, d.shared_at ? { t: 'Shared' } : null].filter(Boolean) }))}</div>`;
+        d => ({ th: d.thumb_path || d.path, full: d.thumb_path ? d.path : '', bk: d.bucket || 'private', tags: d.shared_at ? [{ t: 'Shared' }] : [] }))}</div>`;
   }
   function repoSavedHTML(docs, view) {
-    const live = docs.filter(d => !d.archived_at), gone = docs.filter(d => d.archived_at), card = repoCardId(live, view), onGoal = card !== undefined, tiles = view && view.cid ? [] : homePhotos(live);
-    const first = list => card ? list.filter(d => d.id === card).concat(list.filter(d => d.id !== card)) : list;   // the card's picture is listed first
+    const live = docs.filter(d => !d.archived_at), gone = docs.filter(d => d.archived_at), tiles = view && view.cid ? [] : homePhotos(live);
     const groups = (view && view.cid ? REPO_PERSON_GROUPS.map(([k, name]) => [k === 'Photo' ? 'photos' : k === 'Other' ? 'other' : 'shots', name, live.filter(d => d.kind === k)])
-      : REPO.FOLDERS.map(([f, name]) => [f, name, live.filter(d => (d.folder || REPO.folderOf(d.kind)) === f)]).concat([[null, 'Not sorted yet', live.filter(d => !(d.folder || REPO.folderOf(d.kind)))]])).filter(g => g[2].length)
-      .sort((a, b) => (b[2].some(d => d.id === card) ? 1 : 0) - (a[2].some(d => d.id === card) ? 1 : 0));
-    return `${groups.map(([f, name, list]) => `<details class="card tight repo-folder" data-folder="${esc(f || 'none')}" open><summary><strong>${esc(name)}</strong> <span class="small">${list.length}</span>${f === 'agency' ? ' <span class="small">(never in the property file download)</span>' : ''}</summary>${f === 'photos' && tiles.length ? repoPhotosHTML(tiles, card) : ''}${first(list).filter(d => !tiles.includes(d)).map(d => onGoal ? repoItemHTML(d, { card }) : repoItemHTML(d)).join('')}</details>`).join('')}
+      : REPO.FOLDERS.map(([f, name]) => [f, name, live.filter(d => (d.folder || REPO.folderOf(d.kind)) === f)]).concat([[null, 'Not sorted yet', live.filter(d => !(d.folder || REPO.folderOf(d.kind)))]])).filter(g => g[2].length);
+    return `${groups.map(([f, name, list]) => `<details class="card tight repo-folder" data-folder="${esc(f || 'none')}" open><summary><strong>${esc(name)}</strong> <span class="small">${list.length}</span>${f === 'agency' ? ' <span class="small">(never in the property file download)</span>' : ''}</summary>${f === 'photos' && tiles.length ? repoPhotosHTML(tiles) : ''}${list.filter(d => !tiles.includes(d)).map(d => repoItemHTML(d, view && view.me ? { me: view.me } : undefined)).join('')}</details>`).join('')}
       ${!live.length ? '<p class="small">Nothing filed yet.</p>' : ''}
       ${gone.length ? `<details class="card tight repo-gone"><summary class="small">Removed (${gone.length})</summary>${gone.map(d => `<div class="fact"><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span style="overflow-wrap:anywhere">${esc(d.title || d.name)} <span class="small">${esc(d.kind || '')}</span></span><button class="btn link" type="button" data-rp-restore="${esc(d.id)}">Restore</button></div></div>`).join('')}</details>` : ''}`;
   }
@@ -2244,7 +2437,7 @@ function lawyerForm(id, title, blurb) {
     const id = REPO_VIEW && REPO_VIEW.one, was = $('#repoOne'); if (was) was.remove();
     $$('#repoPhotos [data-ord-more]').forEach(b => b.setAttribute('aria-expanded', String(b.dataset.ordMore === id)));
     const b = id && $$('#repoPhotos [data-ord-more]').find(x => x.dataset.ordMore === id), d = id && REPO_VIEW.docs.find(x => x.id === id && !x.archived_at); if (id && !d) REPO_VIEW.one = null; if (!b || !d || (REPO_PK && REPO_PK.on)) return;
-    const card = repoCardId(REPO_VIEW.docs.filter(x => !x.archived_at), REPO_VIEW), p = document.createElement('div'); p.id = 'repoOne'; p.className = 'repo-one'; p.innerHTML = card !== undefined ? repoItemHTML(d, { card }) : repoItemHTML(d);
+    const p = document.createElement('div'); p.id = 'repoOne'; p.className = 'repo-one'; p.innerHTML = repoItemHTML(d);
     b.closest('.ord-grid').insertAdjacentElement('afterend', p); repoThumbs(); repoEds();
     if (focus) { p.scrollIntoView({ block: 'nearest' }); const o = $('[data-rp-open]', p); if (o) o.focus({ preventScroll: true }); }
   }
@@ -2371,7 +2564,7 @@ function lawyerForm(id, title, blurb) {
       const card = e.target.closest('[data-doc]'); if (!card) return;
       const d = REPO_VIEW.docs.find(x => x.id === card.dataset.doc); if (!d) return;
       if (e.target.closest('[data-rp-open]')) return repoOpen(d);
-      const pc = e.target.closest('[data-rp-card]'); if (pc) return leadCardPick(pc, d.id);   // 063
+      const pm = e.target.closest('[data-rp-me]'); if (pm) return personPicPick(pm, pm.dataset.rpMe || null);   // 099
       const sh = e.target.closest('[data-rp-share]');
       if (sh) { sh.disabled = true; const on = sh.dataset.rpShare === 'on'; try { await must(sb.rpc('agent_repo_share', { p_id: d.id, p_on: on })); toast(on ? 'Shared. The vendors can open it from their page.' : 'No longer shared.'); } catch (_) { } return repoRefresh(pid); }
       if (e.target.closest('[data-rp-archive]')) {
@@ -3049,7 +3242,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${HOME_TILES}
       </div>
       <p class="small" id="homeNeeds">Your agreements and questions before we meet are on the <a href="#" id="homeDash">Dashboard</a>.</p>
+      <p class="small"><button class="btn link" type="button" id="homeSec">Lock and sign-in code</button></p>
     </div>`;
+    $('#homeSec').addEventListener('click', () => viewSecurity());
     $('#homeBegin').addEventListener('click', () => viewPrelistingAgent(null));
     $('#homeAgree').addEventListener('click', () => viewTable(null));
     $('#homeInspect').addEventListener('click', viewInspectStart);
@@ -3089,12 +3284,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     try { const sa = (await must(sb.from('storage_alerts').select('id,kind,used_bytes,limit_bytes,pct,raised_at,seen_at').is('seen_at', null).order('raised_at'))) || [];
       sa.filter(x => okId(x.id)).forEach(x => needs.push({ what: (x.kind === 'database' ? 'The database' : 'Photos and files') + ' at ' + (+x.pct) + '% of your plan', where: 'Space used', sub: slGB(x.used_bytes) + ' of ' + slGB(x.limit_bytes) + ', ' + fmtDT(x.raised_at) + '. Time to look at the plan or tidy up.', hot: true,
         go: () => PORTAL ? portalNav('appraisals/sales') : null, done: async () => { const { error } = await sb.rpc('agent_storage_alert_seen', { p_id: x.id }); if (error) throw error; } })); } catch (_) { }
-    // 080: the nightly copy kept in Auckland: a night, the monthly test restore or the clean-up there needs a look. The next good run ticks it
+    // Migration 080, the nightly copy kept in Auckland: a night, the monthly test restore or the clean-up there needs a look. The next good run ticks it
     // off by itself. There is nothing to open in the portal, so the line has no Open button
     try { const { data: ca, error } = await sb.from('copy_alerts').select('id,kind,last_good_at,raised_at,seen_at').is('seen_at', null).order('raised_at');
       if (!error) (ca || []).filter(x => okId(x.id)).forEach(x => needs.push({ what: x.kind === 'copy' ? "Last night's copy of the portal needs a look" : x.kind === 'test' ? "The test restore of the portal's copy needs a look" : 'The clean-up of the older copies has stopped', where: 'Nightly copy',
         sub: (x.last_good_at ? (x.kind === 'test' ? 'Last passed ' : 'Last good copy ') + fmtDT(x.last_good_at) : 'Not passed yet') + '. Older copies are kept. Tell Claude: "check the nightly copy".', hot: true,
         done: async () => { const { error: e } = await sb.rpc('agent_copy_alert_seen', { p_id: x.id }); if (e) throw e; } })); } catch (_) { }
+    // 107: what LockedOn said that only he can match, in one line
+    if (PORTAL) (await PUI.needs()).forEach(n => needs.push(n));
     // 062 SL2: the Sales library update run: a run failed, none finished in 10 days, or a month's count still differs from REINZ
     try { const { data: R, error } = await sb.rpc('agent_sales_runs'); if (!error && R) slrNeeds(R).forEach(n => needs.push(n)); } catch (_) { }
     // the Dunedin market figures have fallen behind (the Saturday run brings them in): one line, gone as soon as a newer month is loaded
@@ -3219,11 +3416,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     });
     // 059: a lead's next step, due today or earlier (open leads that are not files yet), from the same list as Leads
     if (PORTAL) { const LS = await leadsLoad();
+      // 110: a sales report lead whose email is typed but not confirmed says so here too (read only while one of them is on this list)
+      let typed = new Map();
+      if (LS.some(l => /^Dunedin sales report/.test(l.came_from || '') && ((l.doubts || []).length || (l.status === 'open' && !l.became_file_at && leadDue(l))))) {
+        try { const { data, error } = await sb.rpc('agent_report_follow'); if (!error && Array.isArray(data)) typed = rsTypedBy(data); } catch (_) { } }
+      const typedOf = l => typed.has(l.id) ? '. Email not confirmed: ' + typed.get(l.id) : '';
       // 061: a person saved as someone new who may be someone already on record: waits for Tim's tap on the lead
-      LS.forEach(l => (l.doubts || []).forEach(q => needs.push({ what: `Same person as ${q.other_name || 'someone'}?`, where: `${q.name || 'Name not known'}, the person you just saved on a lead`, sub: 'Lead, ' + leadPlace(l), hot: true, doubt: q.link_id, go: () => portalNav('leads/' + l.id) })));
+      LS.forEach(l => (l.doubts || []).forEach(q => needs.push({ what: `Same person as ${q.other_name || 'someone'}?`, where: `${q.name || 'Name not known'}, the person you just saved on a lead`, sub: 'Lead, ' + leadPlace(l) + typedOf(l), hot: true, doubt: q.link_id, go: () => portalNav('leads/' + l.id) })));
       LS.filter(l => l.status === 'open' && !l.became_file_at && leadDue(l)).forEach(l => needs.push({
-      what: l.step.title, where: leadPlace(l), sub: 'Lead, ' + (nzDayOf(l.step.due_at) < nzDayOf(Date.now()) ? 'was due ' : 'due ') + shortDay(l.step.due_at), leadStep: l.id,
+      what: l.step.title, where: leadPlace(l), sub: 'Lead, ' + (nzDayOf(l.step.due_at) < nzDayOf(Date.now()) ? 'was due ' : 'due ') + shortDay(l.step.due_at) + typedOf(l), leadStep: l.id,
       go: () => portalNav('leads/' + l.id), done: async () => { await must(sb.rpc('agent_lead_step', { p_id: l.id, p: { done: true } })); } }));
+      (await dyNeeds()).forEach(n => needs.push(n));    // 100: the diary's accounts to approve and its next steps due
+      (await metNeeds()).forEach(n => needs.push(n));   // 101: someone he met who may be someone he already had
       (await capNeeds()).forEach(n => needs.push(n));   // 060: kept quick captures that need his tap (they live on this phone)
       const dn = dblNeed(((await dblList()) || {}).pairs || []); if (dn) needs.push(dn); }   // 097: possible doubles, one line, only while there are some
     return { props, rows, pls: pls.filter(p => p.status !== 'closed'), needs };
@@ -3342,7 +3546,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const h = d.querySelector('#tlSheetH'); if (h) h.focus({ preventScroll: true });
     return d;
   }
-  function tlSheetClose(keep) { const d = $('#tlSheet'); if (d) d.remove(); if (!keep && TLV) { TLV.sheet = null; TLV.calSel = null; if (d) tlFocus(TLV.foc); } }
+  // closed for good, what was typed in it is put away with it: nothing is left to ask about on leaving. keep: another sheet takes its place
+  function tlSheetClose(keep) { const d = $('#tlSheet'); if (d && !keep) TYPED.gone(d); if (d) d.remove(); if (!keep && TLV) { TLV.sheet = null; TLV.calSel = null; if (d) tlFocus(TLV.foc); } }
 
   /* the timeline page: properties/<id>/timeline (and /templates, /plan to open with that sheet) */
   // the records the road's stops are read from (the same ones the sellers' Journey panel reads); null when they don't all load
@@ -3357,11 +3562,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     } catch (_) { return null; }
   }
   async function tlLoad(pid, tid) {
-    const roadP = tlRoadLoad(pid);
+    const roadP = tlRoadLoad(pid), homeP = PT.home(pid);   // 084: its touch points and ties
     let T = null; try { const { data, error } = await sb.rpc('agent_timeline_get', { p_property: pid, p_timeline: tid || null }); if (!error && data) T = data; } catch (_) { }
     if (!T) return null;
     let evs = []; try { const { data, error } = await sb.from('property_events').select('at,actor,kind,detail').eq('property_id', pid).eq('kind', 'timeline_stage').order('at', { ascending: false }); if (!error) evs = (data || []).filter(e => (e.detail || {}).timeline === T.timeline.id); } catch (_) { }
-    return { T, evs, road: await roadP };
+    return { T, evs, road: await roadP, home: await homeP };
   }
   async function viewTimeline(pid, sheet, tid) {
     header('Timeline', '', 0); actions(false); document.body.classList.remove('apv-present');
@@ -3375,9 +3580,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const same = TLV && TLV.pid === pid && TLV.tid === got.T.timeline.id;
     // back on the page: Undo is still offered only when nothing has changed meanwhile (a Move from Needs you, or on another device)
     const as = T => JSON.stringify([T.timeline.stage_at, T.stages, T.steps, T.methods]);
-    TLV = { pid, tid: got.T.timeline.id, T: got.T, evs: got.evs, tpls, road: got.road, signed: tlSignedAg(got.road), undo: same && as(TLV.T) === as(got.T) ? TLV.undo : [], follow: same ? TLV.follow : true, sheet: null, calSel: null, pick: null, all: false, mv: null, foc: null, fileNote: false };
+    TLV = { pid, tid: got.T.timeline.id, T: got.T, evs: got.evs, tpls, road: got.road, home: got.home, signed: tlSignedAg(got.road), undo: same && as(TLV.T) === as(got.T) ? TLV.undo : [], follow: same ? TLV.follow : true, sheet: null, calSel: null, pick: null, all: false, mv: null, foc: null, fileNote: false };
     tlDraw(); top();
     if (TL_SHOWN === pid) { TL_SHOWN = null; tlFocus('#tlRoad [data-tlshow]', true); }   // back from Show the campaign: at its button
+    else if (sheet === 'chart') { const g = $('#tlGantt'); g.style.scrollMarginTop = '118px'; g.scrollIntoView(); g.style.scrollMarginTop = ''; }   // 084: from Its timeline on Leads, at the chart, clear of the header
     if (got.T.timeline.closed_at) return;
     if (sheet === 'templates') tlTemplatesSheet(); else if (sheet === 'plan') tlPlanSheet();
   }
@@ -3386,7 +3592,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function tlRefresh(msg, foc) {
     if (!TLV) return; const V = TLV, got = await tlLoad(V.pid, V.tid); if (!$('#tlPage') || TLV !== V) return;
     if (!got) { if (msg) toast(`${msg} The page didn't read again: open it again to see the change.`); return; }
-    TLV.T = got.T; TLV.evs = got.evs; if (got.road) { TLV.road = got.road; TLV.signed = tlSignedAg(got.road); } TLV.stale = false; TLV.mv = null;
+    TLV.T = got.T; TLV.evs = got.evs; PT.took(TLV, got.home); if (got.road) { TLV.road = got.road; TLV.signed = tlSignedAg(got.road); } TLV.stale = false; TLV.mv = null;
     const was = document.activeElement, held = foc || tlSel(was) || (was === document.body ? TLV.foc : null), y = window.scrollY; tlDraw(); window.scrollTo(0, y);
     if (TLV.sheet) TLV.sheet(); else if (held && !tlFocus(held, !!foc)) { const h = $('#tlPage h1'); h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
     if (msg) toast(msg);
@@ -3528,7 +3734,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   function tlGanttHTML(T, editable) {
     const tl = T.timeline;
-    return TLC.gantt.html({ stages: T.stages, current: +tl.stage, today: T.today, target_kind: tl.target_kind, target_date: tl.target_kind !== 'none' ? tl.target_date : null, open_ended: tl.open_ended, lengths: tlLengths(), editable });
+    return TLC.gantt.html({ stages: T.stages, current: +tl.stage, today: T.today, target_kind: tl.target_kind, target_date: tl.target_kind !== 'none' ? tl.target_date : null, open_ended: tl.open_ended, lengths: tlLengths(), editable, marks: PT.marks(T, TLV.home) });
   }
   function tlDraw() {
     const T = TLV.T, tl = T.timeline, ro = !!tl.closed_at, cur = +tl.stage, pid = TLV.pid;
@@ -3547,11 +3753,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <section class="card tight tl-gcard" id="tlGantt">
         <div class="tl-ghead"><h2>Their date</h2><span class="small" id="tlTarget">${esc(tlTargetWords(tl))}</span></div>
         ${ro ? '' : `<div class="toolbar tl-gbtns"><button class="btn ghost" type="button" data-tlplan>Plan from a date</button><button class="btn ghost" type="button" data-tltpl>Templates</button>${PORTAL ? plink(`properties/${pid}/campaign`, 'Your campaign', 'btn ghost') : ''}</div>
-        <div class="chip-row tl-gtools" role="radiogroup" aria-label="When you drag a bar"><label class="chip"><input type="radio" name="tlFollow" value="1"${TLV.follow ? ' checked' : ''}>Later bars move with it</label><label class="chip"><input type="radio" name="tlFollow" value="0"${TLV.follow ? '' : ' checked'}>Move this bar only</label><button class="btn ghost" type="button" id="tlUndo"${TLV.undo.length ? '' : ' disabled'}>Undo</button></div>`}
+        <div class="chip-row tl-gtools" role="radiogroup" aria-label="When you drag a bar" data-nodirty><label class="chip"><input type="radio" name="tlFollow" value="1"${TLV.follow ? ' checked' : ''}>Later bars move with it</label><label class="chip"><input type="radio" name="tlFollow" value="0"${TLV.follow ? '' : ' checked'}>Move this bar only</label><button class="btn ghost" type="button" id="tlUndo"${TLV.undo.length ? '' : ' disabled'}>Undo</button></div>`}
         <div id="tlG">${tlGanttHTML(T, !ro)}</div>
         <p class="small tl-over${ov ? ' bad' : ''}" id="tlOver" role="status">${ov ? `${ov} day${ov === 1 ? '' : 's'} past their date. Shorten a stage or move it earlier.` : ''}</p>
-        ${ro ? '' : '<p class="small tl-hint">Drag a bar to move it, or an end to stretch it (on a phone, press and hold first). Tap a bar to see it as a calendar. Negotiate never has a date: offers can\'t be promised.</p>'}
-      </section>
+        ${ro ? '' : '<p class="small tl-hint">Drag a bar to move it, or an end to stretch it (on a phone, press and hold first). Tap a bar to see it as a calendar. Negotiate never has a date: offers can\'t be promised.</p>'}${!ro && TLV.home ? PT.keyHTML : ''}
+      </section>${ro ? '' : PT.pageHTML(TLV)}
       <div class="tl-two"><div class="tl-main">
       <section class="card tight" id="tlStages"><h2>The nine stages</h2>
         <ul class="tl-rows tl-rows-btn">${TLC.STAGES.map(S => { const r = TLC.row(T, S.n), st = stepsOf(S.n), dn = st.filter(x => x.done_at).length;
@@ -3588,7 +3794,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-tlround]', page).forEach(b => b.addEventListener('click', () => { if (b.dataset.tlround !== T.timeline.id) viewTimeline(TLV.pid, null, b.dataset.tlround); }));
     $$('[data-tlstage]', page).forEach(b => b.addEventListener('click', () => tlStageSheet(+b.dataset.tlstage)));
     if (ro) return;
-    tlSugWire(page, T, m => tlRefresh(m)); tlRoadWire(); tlBackWire();
+    tlSugWire(page, T, m => tlRefresh(m)); tlRoadWire(); tlBackWire(); PT.pageWire(TLV);
     $$('[data-tlplan]', page).forEach(b => b.addEventListener('click', () => tlPlanSheet()));
     $$('[data-tltpl]', page).forEach(b => b.addEventListener('click', () => tlTemplatesSheet()));
     $$('[data-tlnext]', page).forEach(b => b.addEventListener('click', () => tlNextSheet()));
@@ -3919,7 +4125,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let r = buyRead(pid); if (!r || !BUYD.pending(r)) return 'ok';
     if (r.stale) return 'stale'; if (r.err && !manual) return 'err'; if (fvOffline()) { BUY.off[pid] = true; buyPaint(); return 'offline'; }
     let done; BUY.running[pid] = new Promise(x => { done = x; }); buyPaint(); let state = 'ok', ask = false;
-    const fail = (e, undo) => { if (netErr(e)) { BUY.off[pid] = true; state = 'offline'; return; } const x = buyRead(pid); if (undo) BUYD.unsend(x); x.err = String((e && e.message) || 'try again.'); buyWrite(x); state = 'err'; };
+    const fail = async (e, undo) => { if (netErr(e) || await lkRefused(e)) {   // 100: refused only because his code is due: it waits, as with no signal
+ BUY.off[pid] = true; state = 'offline'; return; } const x = buyRead(pid); if (undo) BUYD.unsend(x); x.err = String((e && e.message) || 'try again.'); buyWrite(x); state = 'err'; };
     try {
       if (r.err) { r.err = ''; buyWrite(r); }
       for (let n = 0; n < 12 && state === 'ok'; n++) {
@@ -3927,13 +4134,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const s = BUYD.nextSend(r, fvUid);
         if (s) {
           buyWrite(r); let q; try { q = await bgRpc('agent_buyers_save', BUYD.sendArgs(r, s)); } catch (e) { q = { error: e }; }
-          if (q.error || !q.data) { fail(q.error, true); break; }
+          if (q.error || !q.data) { await fail(q.error, true); break; }
           r = buyRead(pid); BUYD.sent(r, s.id, q.data); buyWrite(r); BUY.off[pid] = false; if (r.stale) state = 'stale'; continue;
         }
         const k = Object.keys(r.words).find(x => r.words[x].other === undefined); if (k === undefined) { if (Object.keys(r.words).length) ask = true; break; }   // their words still to settle: not saved, whatever else is
         const w = Object.assign({}, r.words[k]); let q; try { q = await bgRpc('agent_buyers_words', { p_property: pid, p_person: k || null, p_value: w.v, p_was: w.was }); } catch (e) { q = { error: e }; }
         if (q.error && /isn't on this property file/.test(String(q.error.message || ''))) { r = buyRead(pid); BUYD.wordsGone(r, k); buyWrite(r); state = 'stale'; break; }
-        if (q.error || !q.data) { fail(q.error, false); break; }
+        if (q.error || !q.data) { await fail(q.error, false); break; }
         r = buyRead(pid); BUYD.wordsSent(r, k, w.v, q.data); buyWrite(r); BUY.off[pid] = false; if (r.words[k] && r.words[k].other !== undefined) state = 'stale';
       }
       if (state === 'ok' && BUY.cur && BUY.cur.pid === pid) BUY.cur.old = false;
@@ -4158,11 +4365,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // a page full screen over the one he is on, closing back to the same place. Back and Escape close it too. o: { id, label, html, mount(host, close, W),
   // shut() } (085 for buyer development; 098 for Your campaign and his read while presenting: one at a time)
+  let OVER_DROP = null;
+  // nobody is signed in now (100): whatever stands over the page goes with it, before the sign-in page is drawn. What waits on this device stays
+  function overClear() {
+    if (OVER_DROP) { OVER_DROP(); BUY.cur = null; }
+    [window.LBX, window.QA].forEach(x => { if (x && x.isOpen) x.close(true); }); closeAbout(); document.body.classList.remove('dv-lock');   // (a document full screen goes with the page it is on)
+  }
   function pageOver(o) {
     if ($('.bd-over')) return; const from = document.activeElement, W = document.createElement('div'); W.id = o.id; W.className = 'bd-over'; W.setAttribute('role', 'dialog'); W.setAttribute('aria-modal', 'true'); W.setAttribute('aria-label', o.label);
     W.innerHTML = o.html; const kids = [...document.body.children].filter(x => !['SCRIPT', 'STYLE'].includes(x.tagName) && !x.inert && x.id !== 'toast'); kids.forEach(x => { x.inert = true; }); document.body.appendChild(W); document.documentElement.classList.add('bd-lock');
     let shut = false; const back = () => { if (!shut) finish(); };
-    const finish = async () => { shut = true; window.removeEventListener('popstate', back); W.remove(); kids.forEach(x => { x.inert = false; }); document.documentElement.classList.remove('bd-lock'); if (from && from.isConnected) from.focus({ preventScroll: true }); if (o.shut) await o.shut(); };
+    const drop = () => { shut = true; OVER_DROP = null; window.removeEventListener('popstate', back); W.remove(); kids.forEach(x => { x.inert = false; }); document.documentElement.classList.remove('bd-lock'); }; OVER_DROP = drop;
+    const finish = async () => { drop(); if (from && from.isConnected) from.focus({ preventScroll: true }); if (o.shut) await o.shut(); };
     try { history.pushState({ portal: CUR, bd: 1 }, '', location.href); } catch (_) { } window.addEventListener('popstate', back);
     let going = false; const close = () => { if (shut || going) return; if (history.state && history.state.bd) { going = true; history.back(); } else finish(); };   // a second tap on Done goes back no further
     W.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.defaultPrevented && !DRAGORD.dragging()) { e.preventDefault(); close(); } });
@@ -4219,8 +4433,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const ids = [...new Set((c.owns || []).filter(x => x.is_current !== false).map(x => x.property_id).concat((c.goals || []).filter(g => g.kind === 'seller').map(g => g.property_id)).filter(okId))];
     if (!ids.length) return;
     let rows = []; try { const { data, error } = await sb.rpc('agent_timelines_brief', { p_properties: ids }); if (!error && Array.isArray(data)) rows = data.filter(r => okId(r.property_id)); } catch (_) { }
-    const host = $('#ppPage .pp-l1'); if (!rows.length || !host || $('#ppTl')) return;
-    host.insertAdjacentHTML('afterbegin', `<div class="card tight" id="ppTl"><h2>Selling</h2><ul class="needs">${rows.map(r => `<li><div class="what">${plink('properties/' + r.property_id + '/timeline', `<strong translate="no">${esc(r.address || 'Their home')}</strong>`)}<span class="small">Stage ${+r.stage} of 9: ${esc(TLC.name(+r.stage))}</span></div></li>`).join('')}</ul></div>`);
+    const host = $('#ppGoals'); if (!rows.length || !host || $('#ppTl')) return;
+    host.insertAdjacentHTML('beforebegin', `<div class="card tight" id="ppTl"><h2>Selling</h2><ul class="needs">${rows.map(r => `<li><div class="what">${plink('properties/' + r.property_id + '/timeline', `<strong translate="no">${esc(r.address || 'Their home')}</strong>`)}<span class="small">Stage ${+r.stage} of 9: ${esc(TLC.name(+r.stage))}</span></div></li>`).join('')}</ul></div>`);
   }
 
   /* screen 4: the seller's own timeline (?timeline=<property>) */
@@ -4243,7 +4457,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (PORTAL && CUR !== `properties/${pid}/timeline/show`) return;   // Tim has moved on while it was opening
     tlShowEnd(); header('', '', 0); actions(false);
     if (!IS_AGENT || !okId(pid)) return PORTAL ? viewPortalMissing() : viewVendorHome();
-    document.body.classList.add('tl-showing'); { const t = $('#toast'); t.hidden = true; t.textContent = ''; }   // (and none lands while it shows: toastOnly)
+    document.body.classList.add('tl-showing'); toastOff();   // (and none lands while it shows: toastOnly)
     if (PORTAL) portalChrome();
     // back to where it came from; but if a page finishing late has set its own address meanwhile, straight to the timeline
     const done = () => { const from = TL_SHOW_FROM; TL_SHOW_FROM = false;
@@ -4592,27 +4806,41 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-needdone]').forEach(b => b.addEventListener('click', async () => { b.disabled = true; try { await needs[+b.dataset.needdone].done(); toast('Ticked off'); redraw(); } catch (_) { b.disabled = false; } }));
     // 067: an item's own buttons (the For-sale list's "Show it as a recent sale" and "Leave it"): each says what it did, or why not
     $$('[data-needact]').forEach(b => b.addEventListener('click', async () => { const [i, j] = b.dataset.needact.split(':').map(Number), x = ((needs[i] || {}).acts || [])[j]; if (!x) return;
-      b.disabled = true; try { await x.run(); toast(x.said || 'Done'); redraw(); } catch (e) { b.disabled = false; atBtn(b, netErr(e) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((e && e.message) || 'try again.'), 'err'); } }));
+      b.disabled = true; try { await x.run(); toast(x.said || 'Done', 'ok', x.ms); redraw(); } catch (e) { b.disabled = false; atBtn(b, netErr(e) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((e && e.message) || 'try again.'), 'err'); } }));
     $$('[data-needgo]').forEach(b => b.addEventListener('click', () => { const [i, j] = b.dataset.needgo.split(':').map(Number); needs[i].goes[j].go(b); }));   // 092: a button that opens something and leaves the item waiting
   }
   let DASH_FILTER = 'all';
   async function viewAgentDashboard() {
     header(PORTAL ? 'Properties' : 'Dashboard', '', 0); actions(false); setAgentNav('dash');   // in the portal this is Properties: the Needs you list is on Home
     main().innerHTML = '<div class="loading">Loading...</div>';
-    const { props, needs } = await dashData();
+    const [{ props, needs }] = await Promise.all([dashData(), PORTAL ? dncLoad() : null]);
     // 058: files in Removed (portal only): their own chip while there are any, with Bring back for 30 days
     const offs = PORTAL ? (await shelfRows('property')).filter(s => s.state === 'removed' && !shelfDue(s)).sort((a, b) => a.at < b.at ? 1 : -1) : [];
     if (DASH_FILTER === 'removed' && !offs.length) DASH_FILTER = 'all';
     const inRemoved = DASH_FILTER === 'removed';
+    // 105: every home once: the property files, and beside them the homes from leads and the ones people own, so each has its page here too.
+    // Null when it didn't answer: only the files, as before
+    const cards = PORTAL ? await (async () => { try { const { data, error } = await sb.rpc('agent_home_cards'); return !error && Array.isArray(data) ? data.filter(x => okId(x.id)) : null; } catch (_) { return null; } })() : null;
+    const cardOf = new Map((cards || []).map(x => [x.id, x])), onFile = new Set(props.map(p => p.id)), more = (cards || []).filter(x => x.profile_only && !onFile.has(x.id)).map(x => Object.assign({ home: true, lead: LTAG.homeTagged(x.goals) }, x));
+    if (DASH_FILTER === 'lead' && !more.some(x => x.lead)) DASH_FILTER = 'all';
     const grp = k => STAGE_GROUPS.find(g => g[0] === k) || STAGE_GROUPS[0];
-    const count = k => props.filter(grp(k)[2]).length;
-    const shown = inRemoved ? [] : props.filter(grp(DASH_FILTER)[2]);
+    const inGroup = k => props.filter(grp(k)[2]).concat(k === 'all' ? more.filter(x => x.listed) : k === 'lead' ? more.filter(x => x.lead) : []).filter(x => k !== 'lead' || x.home);
+    const count = k => inGroup(k).length;
+    const byNew = (a, b) => String(a.updated_at || '') < String(b.updated_at || '') ? 1 : -1, shown = inRemoved ? [] : more.length ? inGroup(DASH_FILTER).sort(byNew) : inGroup(DASH_FILTER);
     const latestAg = p => (p.agreements || []).slice().sort((a, b) => a.created_at < b.created_at ? 1 : -1)[0];
     const owners = p => (p.property_people || []).filter(x => (x.role || 'owner') === 'owner').slice().sort((a, b) => a.position - b.position).map(x => callName(x) || x.legal_name).filter(Boolean).join(', ');
+    // the portal: a picture tile a home, its stage on the picture; the street in bold, then the suburb and owners, then the reference and when it last changed
+    // a home from a lead or on someone's page: Lead while it carries the tag, its place in his words when it has no address, and whose it is
+    const homeOwners = r => (r.people || []).filter(x => x.now !== false && (x.how || []).some(h => h === 'owner' || h === 'co_owner')).filter(x => x.name).map(x => dncTag(x.id) + esc(x.name)).slice(0, 2).join(' and ') || 'Owner not known';   // (escaped)
+    const placeOf = r => ((r.goals || []).find(g => String(g.place || '').trim()) || {}).place || '';
+    const tile = r => { const la = latestAg(r), a = tileAddr(r.address || (r.home ? placeOf(r) : '')), cut = r.address ? a.indexOf(',') : -1, street = (cut > 0 ? a.slice(0, cut) : a) || (r.home ? 'Address not known yet' : '(no address yet)'), rest = cut > 0 ? a.slice(cut + 1).trim() : '';
+      const l1 = [esc(rest), r.home ? homeOwners(r) : esc(owners(r)), esc((la && la.ref) || '')].filter(Boolean).map(t => `<span translate="no">${t}</span>`).join(' · ');
+      return `<li class="lt" data-prop="${esc(r.id)}"><div class="lt-pic">${homePicSlot(r.id, street, r.pic)}<span class="lt-kind">${esc(r.home ? (r.lead ? 'Lead' : 'Home on record') : stageName(r.stage))}</span></div>
+        <div class="lt-t">${plink('properties/' + r.id, `<strong translate="no">${esc(street)}</strong>`, 'lt-go')}${l1 ? `<span class="lt-l">${l1}</span>` : ''}<span class="lt-by">Updated ${esc(shortDay(r.updated_at))}</span></div></li>`; };
     main().innerHTML = `<div class="view-pad"${PORTAL ? ' id="pPropList"' : ''}>
       <span class="agent-flag af-plain">Only you see this</span>
       ${PORTAL ? `<div class="p-head"><h1>Properties</h1><button class="btn primary" type="button" id="pNew" aria-haspopup="true" aria-expanded="false" aria-controls="pNewMenu">+ New</button></div>
-      <div class="p-menu" id="pNewMenu" hidden><button class="btn ghost" type="button" id="newInsp">Disclosures check</button><button class="btn ghost" type="button" id="newPl">Questions before we meet</button><button class="btn ghost" type="button" id="newAg">Let's agree: new agreement</button></div>` : '<h1>Dashboard</h1>'}
+      <div class="p-menu" id="pNewMenu" hidden><button class="btn ghost" type="button" id="newInsp">Disclosures check</button><button class="btn ghost" type="button" id="newPl">Questions before we meet</button><button class="btn ghost" type="button" id="newAg">Let's agree: new agreement</button></div>${more.length ? dncMiss() : ''}` : '<h1>Dashboard</h1>'}
       ${PORTAL ? '' : `<div class="stats">
         ${PORTAL ? '' : `<button class="stat ${needs.length ? 'hot' : ''}" type="button" data-jump="needs"><div class="n">${needs.length}</div><div class="l">Need you</div></button>`}
         <button class="stat" type="button" data-filter="before"><div class="n">${count('before')}</div><div class="l">Before signing</div></button>
@@ -4622,16 +4850,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${PORTAL ? '' : `<h2 id="d-needs">Needs you</h2>
       ${needsHTML(needs)}
       <h2 id="d-props">Properties</h2>`}
-      <div class="chip-row" role="tablist">${STAGE_GROUPS.map(([k, l]) => `<button class="chip" type="button" role="tab" aria-selected="${DASH_FILTER === k}" data-filter="${k}" style="${DASH_FILTER === k ? 'border-color:var(--accent);background:var(--accent-soft)' : ''}">${l} <span class="small">${count(k)}</span></button>`).join('')}${offs.length ? `<button class="chip" type="button" role="tab" aria-selected="${inRemoved}" data-filter="removed" style="${inRemoved ? 'border-color:var(--accent);background:var(--accent-soft)' : ''}">Removed <span class="small">${offs.length}</span></button>` : ''}</div>
+      ${PORTAL && !inRemoved && (props.length || more.length) ? '<div class="lt-find no-print" style="margin-bottom:10px"><input type="search" id="pPropQ" data-nodirty autocomplete="off" enterkeyhint="search" placeholder="Search addresses and owners" aria-label="Search addresses and owners"></div>' : ''}
+      <div class="chip-row" role="tablist">${STAGE_GROUPS.concat(more.some(x => x.lead) ? [['lead', 'Leads']] : []).map(([k, l]) => `<button class="chip" type="button" role="tab" aria-selected="${DASH_FILTER === k}" data-filter="${k}" style="${DASH_FILTER === k ? 'border-color:var(--accent);background:var(--accent-soft)' : ''}">${l} <span class="small">${count(k)}</span></button>`).join('')}${offs.length ? `<button class="chip" type="button" role="tab" aria-selected="${inRemoved}" data-filter="removed" style="${inRemoved ? 'border-color:var(--accent);background:var(--accent-soft)' : ''}">Removed <span class="small">${offs.length}</span></button>` : ''}</div>
       ${inRemoved ? `<div style="margin-top:10px" id="pOffList">${offs.map(s => `<div class="card tight"><strong translate="no">${esc(s.label || 'No address yet')}</strong><span class="small p-sub">${shelfJoined(s) ? shelfJoined(s) + ' ' + esc(shortDay(s.at)) + '.' : `Removed ${esc(shortDay(s.at))}. ${esc(shelfLeft(s.at))}`}</span>${shelfWith(s) ? `<span class="small p-sub">${esc(shelfWith(s))}</span>` : ''}${shelfJoined(s) ? '' : `
         <div class="toolbar" style="margin:8px 0 0"><button class="btn ghost" type="button" data-pback="${esc(s.record_id)}">Bring it back</button></div>`}</div>`).join('')}</div>
       <p class="small" style="margin-top:10px">A removed file waits here for ${SHELF_DAYS} days. After that it stays hidden for good. Nothing in it is wiped.</p>` : ''}
-      ${inRemoved ? '' : shown.length ? `<div class="card tight" style="overflow-x:auto;margin-top:10px"><table class="tbl"><thead><tr><th>Property</th><th>Owners</th><th>Where it's up to</th><th class="hide-sm">Updated</th></tr></thead><tbody>
+      ${inRemoved ? '' : shown.length ? PORTAL ? '<p class="small" id="pPropNone" role="status" hidden>No homes match.</p><ul class="lt-grid" id="pPropTiles"></ul>' : `<div class="card tight" style="overflow-x:auto;margin-top:10px"><table class="tbl"><thead><tr><th>Property</th><th>Owners</th><th>Where it's up to</th><th class="hide-sm">Updated</th></tr></thead><tbody>
       ${shown.map(r => { const la = latestAg(r);
-        // the portal: street in bold on one line, then the rest of the address, owners and reference; the stage on the right
-        const a = String(r.address || ''), cut = a.indexOf(','), street = cut > 0 ? a.slice(0, cut) : a, rest = cut > 0 ? a.slice(cut + 1).trim() : '';
-        const first = PORTAL ? `<strong translate="no">${esc(street || '(no address yet)')}</strong><span class="small p-sub">${[rest ? `<span translate="no">${esc(rest)}</span>` : '', owners(r) ? `<span translate="no">${esc(owners(r))}</span>` : '', la ? esc(la.ref) : ''].filter(Boolean).join(' · ')}</span>`
-          : `<strong>${esc(r.address || '(no address yet)')}</strong>${la ? `<br><span class="small">${esc(la.ref)}</span>` : ''}`;
+        const first = `<strong>${esc(r.address || '(no address yet)')}</strong>${la ? `<br><span class="small">${esc(la.ref)}</span>` : ''}`;
         return `<tr class="click" data-prop="${r.id}" ${la ? `data-ag="${la.id}"` : ''} ${(r.prelistings || [])[0] ? `data-plrow="${r.prelistings[0].id}"` : ''}><td>${first}</td><td class="p-own">${esc(owners(r) || '–')}</td><td>${stagePill(r.stage)}</td><td class="small hide-sm">${esc(fmtDT(r.updated_at))}</td></tr>`; }).join('')}
       </tbody></table></div>` : `<div class="card note tight" style="margin-top:10px"><p class="small" style="margin:0">${props.length ? 'None here.' : PORTAL ? 'No properties yet. Start one from + New.' : 'No properties yet. Start with Questions before we meet or Let\'s agree.'}</p></div>`}
       ${PORTAL ? '' : '<div class="toolbar"><button class="btn ghost" type="button" id="newInsp">Disclosures check</button><button class="btn ghost" type="button" id="newPl">Questions before we meet</button><button class="btn primary" type="button" id="newAg">Let\'s agree: new agreement</button></div>'}
@@ -4651,6 +4877,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#newPl').addEventListener('click', () => viewPrelistingAgent(null));
     $('#newInsp').addEventListener('click', viewInspectStart);
     $$('tr[data-prop]').forEach(tr => tr.addEventListener('click', () => viewProperty(tr.dataset.prop)));
+    // the search: an address, an owner's name, number or email, a reference, or a lead's words. A home only looked at by someone is found here too
+    if ($('#pPropTiles')) { const ul = $('#pPropTiles'), keep = tileKeep(tile, r => r.id), q = $('#pPropQ'), extra = DASH_FILTER === 'all' ? more.filter(x => !x.listed) : [];
+      const find = r => [(cardOf.get(r.id) || {}).find || [r.address, ...(r.property_people || []).map(x => [x.legal_name, x.pref_name].join(' '))].join(' '), ...(r.agreements || []).map(x => x.ref)].filter(Boolean).join(' ').toLowerCase();
+      const draw = () => { const w = q ? q.value.trim() : '', list = w ? shown.concat(extra).filter(r => TL.findIn(w, find(r))) : shown; keep.put(ul, list); $('#pPropNone').hidden = list.length > 0; if ($('[data-homepic]', ul)) homeTilePics(ul); };
+      if (q) q.addEventListener('input', draw); draw(); }
     // (097: a file joined to another has no button: it says where its things are now)
     $$('[data-pback]').forEach(b => b.addEventListener('click', async () => {
       b.disabled = true; let r; try { r = await sb.rpc('agent_property_shelve', { p_id: b.dataset.pback, p_action: 'restore' }); } catch (e) { r = { error: e }; }
@@ -6549,7 +6780,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const msg = String(res.error.message || 'try again'), m = msg.match(/^Not saved \(([fdn]):([A-Za-z]+)\):\s*(.*)$/);
       if (netErr(res.error)) { INS_STATE[id] = { kind: 'net' }; return 'net'; }
       if (/Too much to save at once/.test(msg) && n > 1) { INS_LIMIT[id] = Math.max(1, Math.floor(n / 2)); INS_STATE[id] = { kind: 'ok' }; return 'split'; }
-      if (authErr(res.error)) { INS_STATE[id] = { kind: 'auth' }; return 'auth'; }
+      if (authErr(res.error)) { INS_STATE[id] = { kind: 'auth' }; lkRefused(res.error); return 'auth'; }
       if (m && m[2] in ((sent[P_KIND[m[1]]]) || {})) {   // only the answer the server named is dropped; everything else stays and goes again
         const kind = P_KIND[m[1]], k = m[2];
         if (!isame(cur.pending[kind][k], sent[kind][k])) { INS_STATE[id] = { kind: 'ok' }; return 'refused'; }   // changed since: the new answer goes instead
@@ -10348,7 +10579,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $('#sgImTim').addEventListener('click', () => { SG_HANDBACK = null; if (PORTAL) { INPERSON_VIEW = false; portalChrome(); } viewSigning(sid, opts); });
       top(); return;
     }
-    main().innerHTML = '<div class="loading">Loading...</div>';
+    LK_TURN = false; main().innerHTML = '<div class="loading">Loading...</div>';
     const g = await must(sb.from('offer_signings').select('*').eq('id', sid).single());
     const sgDrafts = (await ofSafe(sb.from('offer_mail_drafts').select('*').eq('signing_id', sid).order('created_at'))) || [];   // its emails (drafts and sent)
     const [o, p, d, signers, taps, marks, reviews, asks, rounds] = await Promise.all([must(sb.from('property_offers').select('*').eq('id', g.offer_id).single()), must(sb.from('properties').select('id,address').eq('id', g.property_id).single()),
@@ -10752,7 +10983,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const sgLastOf = list => { const l = (list || []).slice().sort((a, z) => a.at < z.at ? 1 : a.at > z.at ? -1 : (String(a.ref) < String(z.ref) ? 1 : -1))[0]; if (!l) return null; const o = Object.assign({}, l); delete o.ref; return o; };
   // in person: one purchaser's turn on Tim's device
   async function viewSignTurn(sid, signerId) {
-    header('Signing', '', 0); actions(false);
+    header('Signing', '', 0); actions(false); LK_TURN = true;
     main().innerHTML = '<div class="loading">Loading...</div>';
     const g = await must(sb.from('offer_signings').select('*').eq('id', sid).single());
     // what stands (026): taps and changes not undone, the initials places of changes that stand, and the signer's drawing as it stands
@@ -11354,8 +11585,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // an item held on this phone goes to its property now on file: the property id and the paths corrected, then it may send (the First
   // visit's photos, and 060's quick capture screenshot)
-  async function rqRehome(it, pid) {
-    if (it.pid !== pid) { const p = REPO.paths(pid, it.key, it.kind, it.name, it.mime, !!it.thumb_path); it.pid = pid; it.path = p.path; it.thumb_path = p.thumb; }
+  // 099: cid, a buyer's kept photo goes with the person the capture made (063: a buyer's files are filed with the person)
+  async function rqRehome(it, pid, cid) {
+    if (cid) { const p = REPO.paths(cid, it.key, it.kind, it.name, it.mime, !!it.thumb_path, 'people'); it.pid = null; it.cid = cid; it.path = p.path; it.thumb_path = p.thumb; }
+    else if (it.pid !== pid) { const p = REPO.paths(pid, it.key, it.kind, it.name, it.mime, !!it.thumb_path); it.pid = pid; it.path = p.path; it.thumb_path = p.thumb; }
+    it.hold = null; try { await rqPut(it); } catch (_) { }
+  }
+  // 100: the same for a diary photo that sits with a person
+  async function rqRehomePerson(it, cid) {
+    if (it.cid !== cid) { const p = REPO.paths(cid, it.key, it.kind, it.name, it.mime, !!it.thumb_path, 'people'); it.cid = cid; it.pid = null; it.path = p.path; it.thumb_path = p.thumb; }
     it.hold = null; try { await rqPut(it); } catch (_) { }
   }
   // send what has changed, one item at a time. A network failure stops it (it tries again when the signal returns); any other answer
@@ -11371,7 +11609,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (item && !manual && item.errRev === rev) return 'skip';
       let r; try { r = await bgRpc(name, args); } catch (e) { r = { error: e }; }
       if (r.error) {
-        if (netErr(r.error)) { state = 'offline'; throw 'net'; }
+        if (netErr(r.error) || await lkRefused(r.error)) { state = 'offline'; throw 'net'; }   // 100: refused only because his code is due: it all waits, as with no signal
         if (item) { item.err = String(r.error.message || r.error); item.errRev = rev; } else v.err = String(r.error.message || r.error);
         state = 'err'; return 'err';
       }
@@ -11445,16 +11683,20 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function fvExtras() {
     if (FVS.extras) return FVS.extras;
     let L = null; try { L = JSON.parse(localStorage.getItem('fvExtras') || 'null'); } catch (_) { }
-    FVS.extras = L || {};
+    FVS.extras = L || {}; try { FVS.hid = JSON.parse(localStorage.getItem('fvHidden') || 'null') || {}; } catch (_) { FVS.hid = {}; }
     if (OFF.on) return FVS.extras;   // 060: opened with no signal: the phone's own copy
-    try { const { data, error } = await sb.from('tap_list_extras').select('list,item,archived_at'); if (!error && Array.isArray(data)) { const o = {}; data.filter(x => !x.archived_at).forEach(x => { (o[x.list] ||= []).push(x.item); }); FVS.extras = o; localStorage.setItem('fvExtras', JSON.stringify(o)); } } catch (_) { }
+    // 101: a standard chip he has hidden is a row too (hidden true); every column is read, so this works before 101 is live as well
+    try { const { data, error } = await sb.from('tap_list_extras').select('*'); if (!error && Array.isArray(data)) { const o = {}, h = {}; data.filter(x => !x.archived_at).forEach(x => { ((x.hidden ? h : o)[x.list] ||= []).push(x.item); }); FVS.extras = o; FVS.hid = h; fvKeepLists(); } } catch (_) { }
     return FVS.extras;
   }
-  const fvList = (name, base) => { const ex = (FVS.extras || {})[name] || []; return base.concat(ex.filter(x => !base.some(b => b.toLowerCase() === x.toLowerCase()))); };
+  const fvKeepLists = () => { try { localStorage.setItem('fvExtras', JSON.stringify(FVS.extras || {})); localStorage.setItem('fvHidden', JSON.stringify(FVS.hid || {})); } catch (_) { } };
+  const lowIn = (L, x) => (L || []).some(b => String(b).toLowerCase() === String(x).toLowerCase());
+  const fvList = (name, base) => { const ex = (FVS.extras || {})[name] || [], hid = (FVS.hid || {})[name] || []; return base.filter(b => !lowIn(hid, b)).concat(ex.filter(x => !lowIn(base, x))); };
   async function fvAddExtra(name, item, btn) {
     const it = String(item || '').replace(/\s+/g, ' ').trim(); if (!it) { atBtn(btn, 'Type the item first.', 'err'); return false; }
     FVS.extras ||= {}; (FVS.extras[name] ||= []); if (!FVS.extras[name].some(x => x.toLowerCase() === it.toLowerCase())) FVS.extras[name].push(it);
-    try { localStorage.setItem('fvExtras', JSON.stringify(FVS.extras)); } catch (_) { }
+    if (FVS.hid && FVS.hid[name]) FVS.hid[name] = FVS.hid[name].filter(x => !lowIn([it], x));   // 101: a hidden standard chip added again is shown again
+    fvKeepLists();
     // the client's rpc has .then only (no .catch): awaited inside try, or the save throws before it is sent (17 Dec 2026)
     let error = null; try { ({ error } = await bgRpc('agent_tap_extra', { p_list: name, p_item: it, p_on: true })); } catch (e) { error = e; }
     const msg = error ? (netErr(error) ? `Added on this phone. "${it}" joins your list for good once you have signal and add it again.` : 'Added here, but not to your list: ' + (error.message || error)) : `Added "${it}" to your list.`, kind = error && !netErr(error) ? 'err' : 'ok';
@@ -11483,7 +11725,108 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     ${o.dict === false ? '' : `<div class="toolbar fv-dict"><button class="btn link" type="button" data-fvdict id="${id}_d">Dictate</button></div>`}</div>`;
   const fvChips = (name, list, cur, o = {}) => `<div class="ipick fv-chips" data-fvchips="${esc(name)}">${list.map(x => { const [val, lab] = Array.isArray(x) ? x : [x, x];
     return `<label class="ichip"><input type="${o.one ? 'radio' : 'checkbox'}" name="fvc_${esc(name)}" value="${esc(val)}" ${(o.one ? cur === val : (cur || []).includes(val)) ? 'checked' : ''}><span>${esc(lab)}</span></label>`; }).join('')}</div>`;
-  const fvOwn = name => `<div class="fv-own"><input type="text" maxlength="80" placeholder="Add your own" data-fvown-in="${esc(name)}" aria-label="Add your own item"><div class="toolbar"><button class="btn ghost" type="button" data-fvown="${esc(name)}" id="fvown_${esc(name)}">Add</button></div></div>`;
+  const fvOwn = name => `<div class="fv-own"><input type="text" maxlength="80" placeholder="Add your own" data-fvown-in="${esc(name)}" aria-label="Add your own item"><div class="toolbar"><button class="btn ghost" type="button" data-fvown="${esc(name)}" id="fvown_${esc(name)}">Add</button></div></div>${chipEditLink(name)}`;
+  // the chips to draw: the list on offer, and whatever is already tapped here that it no longer offers (hidden, removed or renamed since),
+  // in the words it was tapped with. What isn't drawn can't be tapped, and would be lost at the next tap, so nothing tapped is ever left out
+  const chipsWith = (L, on) => { const T = [].concat(on || []).filter(x => typeof x === 'string' && x), all = L.map(x => T.find(t => t.toLowerCase() === x.toLowerCase()) || x); return all.concat([...new Set(T)].filter(t => !all.includes(t))); };
+
+  /* ───────── 101: a row of chips with "+ Add", and the "Edit these chips" panel (storyboard 17 December 2026, screen 7) ─────────
+     One panel for every tap list he can add to: the contact chips, Comparables and the First visit (Tim, 25 December 2026, "Yes to all").
+     To give another list the panel: add its line to CHIP_SETS and put chipEditLink('<list>') under its chips; the panel tells the page it
+     is finished with a "chipsdone" event (detail: the list and the names changed). Standard chips are hidden and shown again, never
+     renamed; his own are renamed or removed (mayRename is the one place to change that). Whoever or whatever is already marked keeps the
+     words he tapped (chipsWith). Anything worked out from a list (the hints, the counts, the agreement's chattels, the drafting) reads what
+     is saved, never the list on offer. stay: chips that can't be hidden, and why. max: a contact chip is saved as a tag, so it is 40
+     characters at most; the others are 80. */
+  const CHIP_SETS = {
+    met_how: { title: 'How you met', base: PLISTS.MET_HOW, marked: 'People', max: 40 },
+    met_who: { title: 'Who they are', base: PLISTS.MET_WHO, marked: 'People', max: 40, stay: PLISTS.MET_WHO, why: 'These four decide where the person is saved, so they stay. A chip of your own saves a person, as "Just met" does.' },
+    met_sit: { title: 'Where things stand', base: PLISTS.MET_SIT, marked: 'People', max: 40 },
+    comp_lifted: { title: 'What lifted this home', base: PLISTS.COMP_LIFTED, marked: 'Homes', max: 80 },
+    comp_held: { title: 'What held this home back', base: PLISTS.COMP_HELD, marked: 'Homes', max: 80 },
+    room_features: { title: 'Features of a room', base: PLISTS.ROOM_FEATURES, marked: 'Rooms', max: 80 },
+    ideal_for: { title: 'Ideal for', base: PLISTS.IDEAL_FOR, marked: 'Homes', max: 80 },
+  };
+  PLISTS.FACTS.forEach(f => { if (f[3]) CHIP_SETS[PLISTS.listOf(f[0])] = { title: f[1], base: f[3], marked: 'Homes', max: 80, fact: f[0] }; });   // every chip list on the First visit's property step
+  const mayRename = standard => !standard;
+  // id: only where one page has the same list several times (Comparables), so the keyboard goes back to the right one
+  const chipEditLink = (name, id) => `<div class="chip-editrow"><button class="btn link chip-edit" type="button" data-chipedit="${esc(name)}"${id ? ` id="${esc(id)}"` : ''}>Edit these chips</button></div>`;
+  // one row: the chips (one: only one can be tapped), "+ Add" with its box, and the link. A tapped chip stays on its row until this save, even
+  // if it has just been hidden or removed
+  const chipIn = (name, cur, one) => { const S = CHIP_SETS[name], on = (one ? [cur] : cur || []).filter(Boolean), all = chipsWith(fvList(name, S.base), on);
+    return fvChips(name, all, one ? cur : on, { one }).replace(/<\/div>$/, `<button type="button" class="chip-add" data-chipadd aria-expanded="false">+ Add</button></div>`)
+      + `<div class="fv-own chip-addbox" data-nodirty hidden><input type="text" maxlength="${S.max}" placeholder="Your own chip" aria-label="${esc('Your own chip for ' + S.title)}"><div class="toolbar"><button class="btn ghost" type="button" data-chipaddgo>Add</button><button class="btn link" type="button" data-chipaddx>Cancel</button></div></div>${chipEditLink(name)}`; };
+  const chipRow = (name, cur, one) => `<div class="chip-set" data-chipset="${esc(name)}"${one ? ' data-one="1"' : ''}>${chipIn(name, cur, one)}</div>`;
+  const chipOn = box => box ? $$('.fv-chips input:checked', box).map(i => i.value) : [];
+  // the row drawn again, its tapped chips kept (map: a chip renamed just now)
+  function chipRedraw(box, cur, map) { const one = !!box.dataset.one, on = (cur || chipOn(box)).map(x => (map && map.get(x.toLowerCase())) || x); box.innerHTML = chipIn(box.dataset.chipset, one ? on[on.length - 1] || null : on, one); }
+  async function chipAddGo(box, btn) {
+    const name = box.dataset.chipset, S = CHIP_SETS[name], inp = $('.chip-addbox input', box), it = inp.value.replace(/\s+/g, ' ').trim(); if (!it) return atBtn(btn, 'Type the chip first.', 'err');
+    const have = fvList(name, S.base).find(x => x.toLowerCase() === it.toLowerCase()); let res = null;
+    if (!have) { btn.disabled = true; atBtn(btn, 'Adding...', 'busy'); res = await fvAddExtra(name, S.base.find(x => x.toLowerCase() === it.toLowerCase()) || it, btn); if (!box.isConnected) return; }
+    chipRedraw(box, (box.dataset.one ? [] : chipOn(box)).concat(have || S.base.find(x => x.toLowerCase() === it.toLowerCase()) || it)); box.dispatchEvent(new Event('change', { bubbles: true }));
+    const add = $('[data-chipadd]', box); if (add) { atBtn(add, res ? res.msg : 'You have that one already, so it is tapped for you.', res ? res.kind : 'ok'); add.focus({ preventScroll: true }); }
+  }
+  // the panel itself: his own chips, the standard ones, the hidden ones
+  async function chipsEdit(name, opener) {
+    const S = CHIP_SETS[name]; if (!S) return; await fvExtras(); const old = $('#chipSheet'); if (old) old.remove();
+    const map = new Map(), d = document.createElement('div'); d.className = 'tl-sheet chip-sheet'; d.id = 'chipSheet'; d.dataset.nodirty = '1';
+    let ren = null;   // the one of his being renamed
+    const mine = () => ((FVS.extras || {})[name] || []).filter(x => !lowIn(S.base, x)), hid = () => S.base.filter(b => lowIn((FVS.hid || {})[name], b));
+    const li = (x, cls, btns) => `<li data-chip="${esc(x)}"${cls ? ` class="${cls}"` : ''}><span class="t"><span translate="no">${esc(x)}</span>${cls === 'mine' ? ' <span class="chip-yours">yours</span>' : ''}</span>${btns}</li>`;
+    const draw = () => {
+      const M = mine(), H = hid(), St = S.base.filter(b => !lowIn(H, b));
+      $('.tl-sheet-b', d).innerHTML = `<p class="small chip-for">${esc(S.title)}</p>
+        <h3>Your chips</h3>${M.length ? `<ul class="chip-eds" id="chipMine">${M.map(x => ren === x ? `<li data-chip="${esc(x)}" class="ren"><label class="f" for="chipRen">New name for "${esc(x)}"</label><input type="text" id="chipRen" maxlength="${S.max}" value="${esc(x)}" autocomplete="off"><span class="needbtns"><button class="btn primary" type="button" data-chipren>Save</button><button class="btn link" type="button" data-chiprenx>Cancel</button></span></li>`
+          : li(x, 'mine', `<span class="needbtns">${mayRename(false) ? '<button class="btn ghost" type="button" data-chiprengo>Rename</button>' : ''}<button class="btn ghost" type="button" data-chiprm>Remove</button></span>`)).join('')}</ul>` : '<p class="small" id="chipNone">None of your own yet.</p>'}
+        <h3>Standard chips</h3>${S.why ? `<p class="small">${esc(S.why)}</p>` : ''}<ul class="chip-eds" id="chipStd">${St.map(x => li(x, '', lowIn(S.stay, x) ? '<span class="small">Always shown</span>' : '<span class="needbtns"><button class="btn ghost" type="button" data-chiphide>Hide</button></span>')).join('')}</ul>
+        ${H.length ? `<h3>Hidden</h3><ul class="chip-eds" id="chipHid">${H.map(x => li(x, 'off', '<span class="needbtns"><button class="btn ghost" type="button" data-chipshow>Show again</button></span>')).join('')}</ul>` : ''}
+        <p class="small">${esc(S.marked)} you've already marked keep the chips you tapped.</p>
+        <div class="chip-foot"><p class="btn-note" id="chipSaid" role="status" data-kind="ok" hidden></p><p class="small" id="chipNoSig" role="status" hidden>No signal. Changing your chips needs signal, so do it when you're back in range. What you tap still saves on its page.</p>
+          <div class="fv-own" id="chipNewBox" hidden><input type="text" id="chipNew" maxlength="${S.max}" placeholder="Your own chip" aria-label="Your own chip"><div class="toolbar"><button class="btn ghost" type="button" data-chipnew>Add</button></div></div>
+          <div class="chip-btns"><button class="btn ghost" type="button" id="chipAddOne">+ Add a chip</button><button class="btn primary" type="button" id="chipDone">Done</button></div></div>`; sig();
+    };
+    const sig = () => { const n = $('#chipNoSig', d); if (n) n.hidden = !fvOffline(); };
+    const at = x => $$('.chip-eds li', d).find(l => l.dataset.chip === x);
+    // said at the chip; and, where that is off the screen (a long list: a hidden chip goes to the foot of it), above Done, so the list
+    // never jumps and he can carry on down it
+    const say = (x, msg) => { const l = at(x), b = l && $('button', l); if (b) { atBtn(b, msg, 'ok'); b.focus({ preventScroll: true }); } else $('#chipSheetH', d).focus({ preventScroll: true });
+      const r = l && l.getBoundingClientRect(), top = $('.tl-sheet-top', d).getBoundingClientRect().bottom, foot = $('.chip-foot', d).getBoundingClientRect().top; if (!r || r.top < top || r.bottom > foot) { const n = $('#chipSaid', d); n.textContent = x ? `${x}: ${msg.charAt(0).toLowerCase()}${msg.slice(1)}` : msg; n.hidden = false; } };
+    // the page underneath may have something typed on it: a change here is not that being saved
+    const call = async (b, fn, args) => { const dirty = JDIRTY, r = await leadCall(b, fn, args); JDIRTY = dirty; return r; };
+    const set = (k, x, on) => { const L = ((FVS[k] ||= {})[name] ||= []); FVS[k][name] = L.filter(y => !lowIn([x], y)); if (on) FVS[k][name].push(x); };
+    const close = () => { ['online', 'offline'].forEach(t => window.removeEventListener(t, sig)); d.remove(); $$(`[data-chipset="${name}"]`).forEach(b => chipRedraw(b, null, map)); document.dispatchEvent(new CustomEvent('chipsdone', { detail: { list: name, renamed: map } }));
+      const o = opener && opener.isConnected ? opener : (opener && opener.id && document.getElementById(opener.id)) || $(`[data-chipedit="${name}"]`); if (o) o.focus({ preventScroll: true }); };
+    d.innerHTML = '<div class="tl-sheet-in" role="dialog" aria-modal="true" aria-labelledby="chipSheetH"><div class="tl-sheet-top"><h2 id="chipSheetH" tabindex="-1">Edit these chips</h2></div><div class="tl-sheet-b"></div></div>';
+    draw(); ['online', 'offline'].forEach(t => window.addEventListener(t, sig)); main().appendChild(d); $('#chipSheetH', d).focus({ preventScroll: true });
+    d.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); if (ren) { ren = null; draw(); } else close(); }
+      if (e.key === 'Enter' && e.target.id === 'chipRen') { e.preventDefault(); $('[data-chipren]', d).click(); } if (e.key === 'Enter' && e.target.id === 'chipNew') { e.preventDefault(); $('[data-chipnew]', d).click(); }
+      // the keyboard stays in the panel while it is open
+      if (e.key === 'Tab') { const F = $$('button,input', d).filter(x => !x.disabled && x.offsetParent), a = document.activeElement; if (!F.length) return; if (e.shiftKey && (a === F[0] || a.id === 'chipSheetH')) { e.preventDefault(); F[F.length - 1].focus(); } else if (!e.shiftKey && a === F[F.length - 1]) { e.preventDefault(); F[0].focus(); } } });
+    d.addEventListener('click', async e => {
+      if (e.target === d) return close(); const b = e.target.closest && e.target.closest('button'); if (!b) return; const l = b.closest('[data-chip]'), x = l && l.dataset.chip, k = b.dataset;
+      if (b.id === 'chipDone') return close();
+      if (b.id === 'chipAddOne') { $('#chipNewBox', d).hidden = false; $('#chipNew', d).focus(); return; }
+      if (k.chiprengo !== undefined) { ren = x; draw(); const i = $('#chipRen', d); i.focus(); i.select(); return; }
+      if (k.chiprenx !== undefined) { ren = null; draw(); const l2 = at(x); if (l2) $('button', l2).focus(); return; }
+      if (k.chipren !== undefined) { const to = $('#chipRen', d).value.replace(/\s+/g, ' ').trim(); if (!to) return atBtn(b, 'Type the new name.', 'err'); if (to === x) { ren = null; draw(); return; }
+        if (to.toLowerCase() !== x.toLowerCase() && lowIn(S.base.concat(mine()), to)) return atBtn(b, lowIn(hid(), to) ? 'That is a standard chip you have hidden. Tap "Show again" on it instead.' : 'You already have that chip.', 'err');
+        if (!(await call(b, 'agent_tap_rename', { p_list: name, p_from: x, p_to: to }))) return;
+        FVS.extras[name] = FVS.extras[name].map(y => lowIn([x], y) ? to : y); [...map].forEach(([a, v]) => { if (v === x) map.set(a, to); }); map.set(x.toLowerCase(), to); fvKeepLists(); ren = null; draw(); return say(to, `Renamed. ${S.marked} already marked "${x}" keep that word.`); }
+      if (k.chiprm !== undefined) { if (!(await call(b, 'agent_tap_extra', { p_list: name, p_item: x, p_on: false }))) return; set('extras', x, false); fvKeepLists(); draw(); return say(null, `"${x}" is off your chips. Add it again any time.`); }
+      if (k.chiphide !== undefined || k.chipshow !== undefined) { const on = k.chiphide !== undefined; if (!(await call(b, 'agent_tap_hide', { p_list: name, p_item: x, p_on: on }))) return; set('hid', x, on); fvKeepLists(); draw(); return say(x, on ? 'Hidden from your chips.' : 'Back on your chips.'); }
+      if (k.chipnew !== undefined) { const i = $('#chipNew', d), it = i.value.replace(/\s+/g, ' ').trim(); if (!it) return atBtn(b, 'Type the chip first.', 'err');
+        if (lowIn(fvList(name, S.base), it)) return atBtn(b, 'You already have that chip.', 'err'); if (lowIn(hid(), it)) return atBtn(b, 'That is a standard chip you have hidden. Tap "Show again" on it instead.', 'err');
+        if (!(await call(b, 'agent_tap_extra', { p_list: name, p_item: it, p_on: true }))) return; set('extras', it, true); fvKeepLists(); draw(); return say(it, 'Added to your chips.'); }
+    });
+  }
+  document.addEventListener('click', e => {
+    const t = e.target.closest && e.target.closest('[data-chipadd],[data-chipaddgo],[data-chipaddx],[data-chipedit]'); if (!t || !IS_AGENT) return; const k = t.dataset, box = t.closest('[data-chipset]');
+    if (k.chipedit) return chipsEdit(k.chipedit, t); if (!box) return; const add = $('[data-chipadd]', box), ab = $('.chip-addbox', box);
+    if (k.chipaddgo !== undefined) return chipAddGo(box, t);
+    const open = k.chipadd !== undefined && ab.hidden; ab.hidden = !open; add.setAttribute('aria-expanded', String(open)); if (open) $('input', ab).focus(); else { $('input', ab).value = ''; add.focus({ preventScroll: true }); }
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches && e.target.matches('.chip-addbox input')) { e.preventDefault(); $('[data-chipaddgo]', e.target.closest('.chip-addbox')).click(); } });
 
   // the start: from an address (a property on file, or a new one), an appointment (Questions before we meet), or nothing at all.
   // Addresses on file are kept on this phone too, so a visit started without signal still finds its property.
@@ -11628,6 +11971,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     a.value = value; fvTouch(v, a);
   }
   const fvName = p => p.name || p.email || p.phone || 'Someone';
+  // 107: a no is not a no to an agency agreement, so the address still comes; what they have said shows beside it
+  const FV_NO = { contact: 'Do not contact', ask: 'May be do not contact: see To check', emails: 'Said no to marketing emails' };
   function fvSecHTML(v, sec, nb) {
     if (sec === '') return `
       <h2>Start</h2>
@@ -11684,7 +12029,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h3>Let's imagine the ideal buyers</h3>
       ${PLISTS.IDEAL_BUYER.map(([q, t]) => fvField('fvq_' + q, esc(t), fvAns(v, who, q), { attrs: `data-fvq="${q}"`, area: false, max: 500 })).join('')}
       <h3>Ideal for</h3>
-      ${fvChips('ideal_for', fvList('ideal_for', PLISTS.IDEAL_FOR), fvAns(v, who, 'ideal_for') || [])}
+      ${fvIdealHTML(v, who)}
       ${fvOwn('ideal_for')}
       <h3>Buyer development</h3>${buyVisitHTML(v)}`;
     }
@@ -11726,12 +12071,22 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="row2 stack"><div><label class="f" for="${id}n">Name</label><input type="text" id="${id}n" data-fvpf="name" maxlength="200" value="${esc(p.name || '')}" placeholder="As they introduce themselves"></div>
         <div><label class="f" for="${id}ph">Phone</label><input type="tel" id="${id}ph" data-fvpf="phone" maxlength="40" value="${esc(p.phone || '')}"></div></div>
       <label class="f" for="${id}e">Email <span class="opt">(optional)</span></label><input type="email" id="${id}e" data-fvpf="email" maxlength="200" value="${esc(p.email || '')}">
+      ${FV_NO[p.no] ? `<p class="small fv-no" data-fvno="${esc(p.no)}"><strong>${FV_NO[p.no]}</strong></p>` : ''}
       <div class="ipick fv-toggles"><label class="ichip"><input type="checkbox" data-fvpb="owner" ${p.owner !== false ? 'checked' : ''}><span>Owner</span></label><label class="ichip"><input type="checkbox" data-fvpb="dm" ${p.dm ? 'checked' : ''}><span>Decides</span></label></div>
       ${fvField(id + 'w', 'Why they want to talk <span class="opt">(only you see this)</span>', fvAns(v, p.key, 'why_talk'), { attrs: `data-fvpq="why_talk"`, rows: 2 })}
       ${fvField(id + 'h', 'Client heart: motivation, family, worries <span class="opt">(only you see this)</span>', fvAns(v, p.key, 'client_heart'), { attrs: `data-fvpq="client_heart"`, rows: 2 })}
       ${p.err ? `<p class="small rq-err">${esc(p.err)}</p>` : p.sent && !p.filed ? '<p class="small">Add a name or email to file them to the person record.</p>' : ''}
     </div>`;
   }
+  // the two tap lists that are not facts: a room's features, and who the home is ideal for
+  const fvFeatHTML = r => fvChips('feat_' + r.id, chipsWith(fvList('room_features', PLISTS.ROOM_FEATURES), r.features), r.features || []);
+  const fvIdealHTML = (v, who) => { const on = fvAns(v, who, 'ideal_for') || []; return fvChips('ideal_for', chipsWith(fvList('ideal_for', PLISTS.IDEAL_FOR), on), on); };
+  // "Edit these chips" done on the First visit: only that list's chips are drawn again, from what is saved, so the place on the page and
+  // anything half typed stay. A renamed chip keeps its old words where it was tapped, beside the new one, untapped
+  document.addEventListener('chipsdone', e => { const n = e.detail.list, v = FVS.cur && $('#fvPage') ? FVS.mem.get(FVS.cur) : null; if (!v) return;
+    if (n === 'room_features') { const el = $('.fv-room.open [data-fvchips^="feat_"]'), r = el && v.rooms.find(x => 'feat_' + x.id === el.dataset.fvchips); if (r) el.outerHTML = fvFeatHTML(r); }
+    else if (n === 'ideal_for') { const el = $('[data-fvchips="ideal_for"]'); if (el) el.outerHTML = fvIdealHTML(v, $('#fvWho').value); }
+    else if ((CHIP_SETS[n] || {}).fact) fvRedrawFact(v, CHIP_SETS[n].fact); });
   const fvHabitable = base => !!PLISTS.roomSort(base)[2];
   // the top box: bedrooms (his call), the listing's wording, and what else the rooms count (Facts flow)
   function fvBedsHTML(v) {
@@ -11761,7 +12116,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${fvField(id + 't', 'Your compliance note <span class="opt">(why it isn\'t called a bedroom)</span>', r.tim_note, { attrs: 'data-fvrf="tim_note"', rows: 2 })}
         ${fvField(id + 'v', 'The vendor\'s view', r.vendor_view, { attrs: 'data-fvrf="vendor_view"', rows: 2 })}</details>` : ''}
       <h3>Features</h3>
-      ${fvChips('feat_' + r.id, fvList('room_features', PLISTS.ROOM_FEATURES), r.features || [])}
+      ${fvFeatHTML(r)}
       ${fvOwn('room_features')}
       <h3>Photos</h3>
       <label class="f" for="${id}c">Caption for the next photos <span class="opt">(optional)</span></label><input type="text" id="${id}c" maxlength="200" data-fvcap placeholder="For example the view from the window">
@@ -11777,16 +12132,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   function fvFactHTML(v, k) {
     const f = PLISTS.FACTS.find(x => x[0] === k); if (!f) return '';
-    const [, label, kind, list] = f, sh = FVC.factShown(v, k, PLISTS), cur = sh.value, fromRooms = PLISTS.ROOM_DERIVED.includes(k);
+    const [, label, kind, list] = f, nm = PLISTS.listOf(k), sh = FVC.factShown(v, k, PLISTS), cur = sh.value, fromRooms = PLISTS.ROOM_DERIVED.includes(k);
     // Facts flow: a count the rooms work out shows where it came from; his own change wins and shows a * (only he sees the portal)
     const src = !fromRooms ? '' : sh.own ? `Yours${sh.rooms != null && String(sh.rooms) !== String(cur) ? ` (rooms say ${esc(Array.isArray(sh.rooms) ? sh.rooms.join(', ') : sh.rooms)})` : ''}` : sh.rooms != null ? (k === 'garaging' ? 'From the garage' : 'From your rooms') : '';
     if (kind === 'count') return `<div class="fv-count" data-fvfact="${k}"><span class="fv-count-l">${esc(label)}${src ? `<br><span class="small fv-src">${src}</span>` : ''}</span><span class="fv-step-ctl"><button class="btn ghost" type="button" data-fvcnt="-1" aria-label="One fewer ${esc(label)}">−</button><output aria-live="polite">${ijblank(cur) ? 'not noted' : esc(String(cur)) + (sh.own && fromRooms ? '*' : '')}</output><button class="btn ghost" type="button" data-fvcnt="1" aria-label="One more ${esc(label)}">+</button>${!fromRooms || sh.own ? `<button class="btn link" type="button" data-fvcnt="0">${fromRooms ? 'Back to your rooms' : 'Clear'}</button>` : ''}</span></div>`;
     if (kind === 'chattels') {
       const have = (cur || []).map(FVC.chattelRead);
-      return `<div class="fv-fact" data-fvfact="${k}"><h3>${esc(label)}</h3>${fvChips(k, fvList(k, list), have.map(x => x[0]))}
-        <div class="fv-chatn">${have.map(([nm, n]) => `<span class="fv-chat" data-fvchat="${esc(nm)}">${esc(nm)} <button class="btn link" type="button" data-fvchn="-1" aria-label="One fewer">−</button><output>${n}</output><button class="btn link" type="button" data-fvchn="1" aria-label="One more">+</button></span>`).join('')}</div>${fvOwn(k)}</div>`;
+      return `<div class="fv-fact" data-fvfact="${k}"><h3>${esc(label)}</h3>${fvChips(k, chipsWith(fvList(nm, list), have.map(x => x[0])), have.map(x => x[0]))}
+        <div class="fv-chatn">${have.map(([nm, n]) => `<span class="fv-chat" data-fvchat="${esc(nm)}">${esc(nm)} <button class="btn link" type="button" data-fvchn="-1" aria-label="One fewer">−</button><output>${n}</output><button class="btn link" type="button" data-fvchn="1" aria-label="One more">+</button></span>`).join('')}</div>${fvOwn(nm)}</div>`;
     }
-    return `<div class="fv-fact" data-fvfact="${k}"><h3>${esc(label)}</h3>${src ? `<p class="small fv-src">${src}${sh.own ? '*' : ''}${sh.own ? ` <button class="btn link" type="button" data-fvback="${k}">Back to your rooms</button>` : ''}</p>` : ''}${fvChips(k, fvList(k, list), kind === 'one' ? (cur || '') : (cur || []), { one: kind === 'one' })}${kind === 'one' ? `<div class="toolbar"><button class="btn link" type="button" data-fvoneclear="${k}" id="fvoc_${k}">Clear</button></div>` : ''}${fvOwn(k)}</div>`;
+    return `<div class="fv-fact" data-fvfact="${k}"><h3>${esc(label)}</h3>${src ? `<p class="small fv-src">${src}${sh.own ? '*' : ''}${sh.own ? ` <button class="btn link" type="button" data-fvback="${k}">Back to your rooms</button>` : ''}</p>` : ''}${fvChips(k, chipsWith(fvList(nm, list), cur), kind === 'one' ? (cur || '') : (cur || []), { one: kind === 'one' })}${kind === 'one' ? `<div class="toolbar"><button class="btn link" type="button" data-fvoneclear="${k}" id="fvoc_${k}">Clear</button></div>` : ''}${fvOwn(nm)}</div>`;
   }
 
   function fvWire(v, sec) {
@@ -11843,9 +12198,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         // 061: every person on the lead, each with their part; they are filed by their existing record (their person_links row on this
         // property), so nobody becomes a second record. Someone who is not an owner (a neighbour, a developer) is filed as in touch.
         const own = x => !x.part || ['owner', 'co_owner'].includes(x.part);
-        box.innerHTML = `<h3>From your lead</h3><p class="small">Tap anyone who is here. Their name and number come with them; an email only if they gave it to you.</p>${lp.map(x => `<div class="card tight fv-carry"><div><strong translate="no">${esc(x.name || 'Someone')}</strong><br><span class="small">${esc(x.part ? lbl(LEAD_PART, x.part) : 'Owner')}, from your lead</span></div><button class="btn ghost" type="button" data-fvlead="${esc(x.contact_id)}">Here</button></div>`).join('')}`;
+        box.innerHTML = `<h3>From your lead</h3><p class="small">Tap anyone who is here. Their name and number come with them; an email only if they gave it to you.</p>${lp.map(x => `<div class="card tight fv-carry"><div><strong translate="no">${esc(x.name || 'Someone')}</strong><br><span class="small">${esc(x.part ? lbl(LEAD_PART, x.part) : 'Owner')}, from your lead${x.email ? `<br><span translate="no">${esc(x.email)}</span>` : ''}</span>${FV_NO[x.no] ? `<br><span class="small fv-no" data-fvno="${esc(x.no)}"><strong>${FV_NO[x.no]}</strong></span>` : ''}</div><button class="btn ghost" type="button" data-fvlead="${esc(x.contact_id)}">Here</button></div>`).join('')}`;
         const here = (b, x, name) => {
-          v.people.push({ key: fvUid(), name, email: x.email || '', phone: x.phone || '', owner: own(x), dm: null, here: true, lead_contact: x.contact_id, rev: 1, srev: 0 });
+          v.people.push({ key: fvUid(), name, email: x.email || '', phone: x.phone || '', owner: own(x), dm: null, here: true, lead_contact: x.contact_id, no: x.no || '', rev: 1, srev: 0 });
           // Tim, 7 Dec 2026: "Here" marks them present only; a person stays a lead until he taps "I've connected".
           fvTouch(v, null, true); atBtn(b, 'Added as here.', 'ok'); setTimeout(() => fvDraw(v), 400); };
         $$('[data-fvlead]', box).forEach(b => b.addEventListener('click', () => { const x = lp.find(y => y.contact_id === b.dataset.fvlead);
@@ -11883,8 +12238,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const cls = $(`[data-fvchips="class_${CSS.escape(r.id)}"]`, card);
         if (cls) $$('input', cls).forEach(i => i.addEventListener('change', () => { r.tim_class = i.value; fvTouch(v, r, true); fvBedsPaint(v); }));
         const cc = $('[data-fvclear]', card); if (cc) cc.addEventListener('click', () => { r.tim_class = ''; $$('input', cls).forEach(i => { i.checked = false; }); fvTouch(v, r, true); fvBedsPaint(v); atBtn(cc, 'Your call on this room is cleared.', 'ok'); });
-        const ft = $(`[data-fvchips="feat_${CSS.escape(r.id)}"]`, card);
-        $$('input', ft).forEach(i => i.addEventListener('change', () => { r.features = $$('input:checked', ft).map(x => x.value); fvTouch(v, r, true); }));
+        // on the card, not on each chip: "Edit these chips" draws the chips again
+        card.addEventListener('change', e => { const ft = e.target.closest('[data-fvchips]'); if (!ft || ft.dataset.fvchips !== 'feat_' + r.id) return; r.features = $$('input:checked', ft).map(x => x.value); fvTouch(v, r, true); });
         // a garage's cars (Tim's answer 2): fills Garaging (cars) on the property step; tap the chosen one again to clear it
         $$('[data-fvcar]', card).forEach(b => b.addEventListener('click', () => { const c = +b.dataset.fvcar; r.cars = +r.cars === c ? null : c; fvTouch(v, r, true); fvDraw(v);
           atBtn($(`[data-fvcars="${CSS.escape(r.id)}"]`), r.cars ? `Garage for ${r.cars}${c === 4 ? ' or more' : ''}.` : 'Cars cleared.', 'ok'); }));
@@ -11901,7 +12256,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           if (ar.dataset.armed !== '1') { ar.dataset.armed = '1'; ar.textContent = 'Yes, take it off'; return atBtn(ar, 'It is kept on file, just off the list. Tap again to take it off.', 'ok'); }
           r.archived = true; FVS.openRoom = null; fvTouch(v, r, true); fvDraw(v); atBtn($('#fvAddRoom'), `${r.label} taken off the list.`, 'ok');
         });
-        fvOwnWire(card, (name, it) => { if (name === 'room_features') { r.features = (r.features || []).concat([it]); fvTouch(v, r, true); fvDraw(v); } });
+        fvOwnWire(card, (name, it) => { if (name === 'room_features') { r.features = tapOn(r.features, it); fvTouch(v, r, true); fvDraw(v); } });
       }
     }
     if (sec === 'property') {
@@ -11925,9 +12280,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const who = () => $('#fvWho').value;
       $('#fvWho').addEventListener('change', () => { v.who = who(); fvPut(v); fvDraw(v); });
       $$('[data-fvq]').forEach(i => i.addEventListener('input', () => fvSetAns(v, who() === 'all' ? null : who(), i.dataset.fvq, i.value.trim() ? i.value : null)));
-      const ch = $('[data-fvchips="ideal_for"]');
-      $$('input', ch).forEach(i => i.addEventListener('change', () => fvSetAns(v, who() === 'all' ? null : who(), 'ideal_for', $$('input:checked', ch).map(x => x.value))));
-      fvOwnWire(sec$, (name, it) => { const cur = fvAns(v, who(), 'ideal_for') || []; fvSetAns(v, who() === 'all' ? null : who(), 'ideal_for', cur.concat([it])); fvDraw(v); });
+      sec$.addEventListener('change', e => { const ch = e.target.closest('[data-fvchips="ideal_for"]'); if (ch) fvSetAns(v, who() === 'all' ? null : who(), 'ideal_for', $$('input:checked', ch).map(x => x.value)); });
+      fvOwnWire(sec$, (name, it) => { fvSetAns(v, who() === 'all' ? null : who(), 'ideal_for', tapOn(fvAns(v, who(), 'ideal_for'), it)); fvDraw(v); });
     }
     if (sec === 'finish') {
       $$('[data-fvdec]').forEach(b => b.addEventListener('click', () => {
@@ -11947,7 +12301,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       viewPrelistingAgent(null, v.pid);
     });
   }
-  function fvRedrawFact(v, k) { const box = $(`[data-fvfact="${k}"]`); if (!box) return; box.outerHTML = fvFactHTML(v, k); const nb = $(`[data-fvfact="${k}"]`); if (!nb) return;
+  function fvRedrawFact(v, k) { const box = $(`[data-fvfact="${k}"]`); if (!box) return; const half = ($('[data-fvown-in]', box) || {}).value; box.outerHTML = fvFactHTML(v, k); const nb = $(`[data-fvfact="${k}"]`); if (!nb) return;
+    if (half) $('[data-fvown-in]', nb).value = half;   // something of his own half typed stays typed
     if ((PLISTS.FACTS.find(x => x[0] === k) || [])[2] === 'count') fvWireCount(v, nb); else fvWireFactsOnly(v, nb); }
   // a count starts from what is shown (his own, or what the rooms say); a change makes it his. "Back to your rooms" lets the rooms say it again
   function fvWireCount(v, box) {
@@ -11966,12 +12321,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const nm = c.dataset.fvchat; st.value = (st.value || []).map(s => { const [a, n] = FVC.chattelRead(s); return a === nm ? FVC.chattelText(a, Math.max(1, Math.min(99, n + +b.dataset.fvchn))) : s; });
       $('output', c).textContent = FVC.chattelRead(st.value.find(s => FVC.chattelRead(s)[0] === nm))[1]; fvTouch(v, st, true); fvChatAgPaint(v); })));
     const oc = $('[data-fvoneclear]', box); if (oc) oc.addEventListener('click', () => { $$('input', chips).forEach(i => { i.checked = false; }); st.value = null; fvTouch(v, st, true); atBtn(oc, 'Cleared.', 'ok'); });
-    fvOwnWire(box, (name, it) => { if (kind === 'one') st.value = it; else st.value = (st.value || []).concat([kind === 'chattels' ? FVC.chattelText(it, 1) : it]); fvTouch(v, st, true); fvRedrawFact(v, k); });
+    fvOwnWire(box, (name, it) => { if (kind === 'one') st.value = it; else if (kind === 'chattels') { if (!lowIn((st.value || []).map(s => FVC.chattelRead(s)[0]), it)) st.value = (st.value || []).concat([it]); } else st.value = tapOn(FVC.factShown(v, k, PLISTS).value, it); fvTouch(v, st, true); fvRedrawFact(v, k); if (/^chattels_/.test(k)) fvChatAgPaint(v); });
   }
+  // what is tapped with one more on it, never the same one twice
+  const tapOn = (cur, it) => lowIn(cur, it) ? cur : (cur || []).concat([it]);
   function fvOwnWire(scope, after) {
     $$('[data-fvown]', scope).forEach(b => { if (b._w) return; b._w = 1; b.addEventListener('click', async () => {
       const name = b.dataset.fvown, inp = $(`[data-fvown-in="${CSS.escape(name)}"]`, b.closest('.fv-own')), it = (inp.value || '').replace(/\s+/g, ' ').trim();
-      const res = await fvAddExtra(name, it, b); if (!res) return; inp.value = ''; const keep = b.id; after(name, it); const nb = keep && document.getElementById(keep); if (nb && nb !== b) atBtn(nb, res.msg, res.kind);   // the page redrew: the message follows the button
+      const res = await fvAddExtra(name, it, b); if (!res) return; inp.value = ''; const keep = b.id;
+      after(name, fvList(name, (CHIP_SETS[name] || {}).base || []).find(x => lowIn([it], x)) || it);   // a chip he has already is tapped in its own words
+      const nb = keep && document.getElementById(keep); if (nb && nb !== b) atBtn(nb, res.msg, res.kind);   // the page redrew: the message follows the button
     }); });
   }
   function fvBedsPaint(v) { const el = $('#fvBeds'); if (el) el.innerHTML = fvBedsHTML(v); }
@@ -12011,21 +12370,24 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let p = location.pathname; try { p = decodeURI(p); } catch (_) { }
     if (p === PORTAL_BASE.replace(/\/$/, '')) return '';
     if (p.indexOf(PORTAL_BASE) !== 0) return '';
-    return p.slice(PORTAL_BASE.length).replace(/^index\.html$/, '').replace(/\/+$/, '');
+    p = p.slice(PORTAL_BASE.length).replace(/^index\.html$/, '').replace(/\/+$/, '');
+    // 100: the add screen says who or where it was opened from (diary/new?person=<id>); no other page has anything after a question mark
+    if (p === 'diary/new') { const m = /[?&](person|property|lead|corrects)=([A-Za-z0-9_-]{1,64})(?:&|$)/.exec(location.search); if (m) return `${p}?${m[1]}=${m[2]}`; }
+    return p;
   }
   // the page asked for before signing in, kept on this device for an hour, so the sign-in link brings Tim back to it
   function portalRemember() { const p = portalPath(); try { if (p) localStorage.setItem('portalReturn', JSON.stringify({ p, at: Date.now() })); else localStorage.removeItem('portalReturn'); } catch (_) { } }
-  function portalReturnTake() { try { const r = JSON.parse(localStorage.getItem('portalReturn') || 'null'); localStorage.removeItem('portalReturn'); if (r && typeof r.p === 'string' && Date.now() - r.at < 3600000 && /^[A-Za-z0-9_\/-]{1,300}$/.test(r.p)) return r.p; } catch (_) { } return ''; }
+  function portalReturnTake() { try { const r = JSON.parse(localStorage.getItem('portalReturn') || 'null'); localStorage.removeItem('portalReturn'); if (r && typeof r.p === 'string' && Date.now() - r.at < 3600000 && /^[A-Za-z0-9_\/-]{1,300}(\?(person|property|lead|corrects)=[A-Za-z0-9_-]{1,64})?$/.test(r.p)) return r.p; } catch (_) { } return ''; }
   function setAddr(path, mode) {
     const url = PORTAL_BASE + path;
-    if (location.pathname !== url || location.search || location.hash) { try { history[mode === 'push' && CUR !== null && CUR !== path ? 'pushState' : 'replaceState']({ portal: path }, '', url); } catch (_) { } }
+    if (location.pathname + location.search !== url || location.hash) { try { history[mode === 'push' && CUR !== null && CUR !== path ? 'pushState' : 'replaceState']({ portal: path }, '', url); } catch (_) { } }
     if (path !== CUR) padStartedSet(null);
     CUR = path; portalChrome();
   }
   // a page sets its own address: the first time after it opens it goes into the history as that opening said; after that it replaces
   function portalAt(path) { if (!PORTAL || path == null) return; const mode = NAV_FRESH || 'replace'; NAV_FRESH = null; setAddr(path, mode); }
   // set-up screens a page moves on from (an offer's signing set-up, presenting a round, a signer's turn): the next page takes their place
-  const isCreation = p => /\/new$/.test(p || '') || /^appraisals\/new\/[A-Za-z0-9_-]+$/.test(p || '') || p === 'processes/agreement' || p === 'processes/appraisal' || /\/offers\/[^/]+\/(draft\/[^/]+\/sign|present|signing\/[^/]+\/turn\/[^/]+)$/.test(p || '');
+  const isCreation = p => /\/new(\?|$)/.test(p || '') || /^appraisals\/new\/[A-Za-z0-9_-]+$/.test(p || '') || p === 'processes/agreement' || p === 'processes/appraisal' || /\/offers\/[^/]+\/(draft\/[^/]+\/sign|present|signing\/[^/]+\/turn\/[^/]+)$/.test(p || '');
   function portalView(name) { INPERSON_VIEW = IN_PERSON_VIEWS.includes(name); }
   // the property (and other ids) a page belongs to, looked up once and remembered
   const ROWS = {};
@@ -12094,7 +12456,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 073: the home's timeline, and the same page opened with its Templates or Plan from a date sheet
     R('properties/:id/timeline', 'timeline', p => viewTimeline(p)),
     R('properties/:id/timeline/show', 'timelineShow', p => viewTimelineShow(p)),   // 075: Show the campaign, for the sellers in the room
-    R('properties/:id/timeline/(templates|plan)','timeline', (p, s) => viewTimeline(p, s)),
+    R('properties/:id/timeline/(templates|plan|chart)','timeline', (p, s) => viewTimeline(p, s)),
     R('properties/:id/buyers', 'buyers', p => viewBuyers(p)),   // 085: Buyer development
     R('properties/:id/campaign(?:/(calendar|buyers|package|programme))?', 'campaign', (p, s) => viewCampaign(p, s)),   // 098: Your campaign
     R('properties/:id/agreement', 'viewAgentDetail', async p => {
@@ -12133,16 +12495,35 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       return RAW.viewSignTurn(g, t); }),
     R('properties/:id/offers/:id/present', 'viewRoundPresent', async (p, o) => { const r = await rowOf('property_offers', o, 'id,property_id'); return r && r.property_id === p ? RAW.viewRoundPresent(o) : viewPortalMissing(); }),
     R('properties/:id/offers/:id', 'viewOfferAgent', (p, o) => RAW.viewOfferAgent(o)),
+    // 100: the Diary (src/diary-app.js). The add screen before diary/:id, which would take "new" as an id
+    R('diary', 'diary', () => viewDiary()),
+    R('diary/new(?:\\?(person|property|lead|corrects)=:id)?', 'diaryNew', (k, id) => viewDiaryNew(k, id)),
+    R('diary/:id', 'diaryEntry', e => viewDiaryEntry(e)),
+    R('diary/:id/tags', 'diaryTags', e => viewDiaryTags(e)),
+    R('diary/:id/gaps', 'diaryGaps', e => viewDiaryGaps(e)),
+    R('diary/:id/account', 'diaryAccount', e => viewDiaryAccount(e)),
     R('people', 'people', () => viewPortalPeople()),
-    R('people/:id', 'person', c => viewPerson(c)),   // 059: the person half of the shared profile page
+    R('people/:id', 'person', c => viewPerson(c)),   // 059, 105: the one page for a person
+    R('people/:id/goals/:id', 'person', c => viewPerson(c)),   // the same page, with that goal open (viewPerson reads it from the address)
     // 059: Leads takes the Processes place in the menu. The old Processes address opens Home (its steps are on Home's Start);
     // every process page keeps its own address.
     R('processes', 'home', () => { setAddr('', 'replace'); return viewPortalHome(); }),
+    // Prospecting: Outreach, with Leads as its other tab (which keeps its own address). The menu opens the tab last used
+    R('prospecting', 'prospecting', () => { PR.q = ''; const t = prTab(); setAddr(t === 'leads' ? 'leads' : 'prospecting/outreach', 'replace'); return t === 'leads' ? viewLeads() : viewOutreach(null); }),
+    R('prospecting/outreach', 'outreach', () => viewOutreach(null)),
+    R('prospecting/reply(?:/([A-Za-z0-9_-]{1,64}))?', 'outreachReply', r => viewOutreachReply(r)),
+    R('prospecting/results', 'outreachResults', () => viewOutreachResults()),
+    R('prospecting/batch/:id', 'outreach', b => viewOutreach(b)),
+    R('prospecting/batch/:id/check', 'outreachCheck', b => viewOutreachCheck(b)),   // before :id/:id, which would take "check" as an address
+    R('prospecting/batch/:id/:id', 'outreachRow', (b, r) => viewOutreachRow(b, r)),
     // 097: the check for doubles: the list, and one pair side by side
     R('doubles', 'doubles', () => viewDoubles()),
     R('doubles/(person|home|goal)/:id/:id', 'double', (k, a, b) => viewDouble(k, a, b)),
     R('leads', 'leads', () => viewLeads()),
     R('leads/new', 'leadNew', () => viewLeadNew()),   // before leads/:id, which would take "new" as an id
+    R('leads/lockedon', 'lockedon', () => PUI.viewLockedOn()),   // 107: both before leads/:id too
+    R('leads/near/:id', 'near', p => PUI.viewNear(p)),
+    R('leads/met(?:/(door|event|one))?', 'met', m => viewMet(m || '')),   // 101: out and about (before leads/:id too)
     R('leads/:id', 'lead', l => viewLead(l)),
     R('processes/appraisal', 'viewPrelistingAgent', () => RAW.viewPrelistingAgent(null)),
     R('processes/agreement', 'viewTable', () => RAW.viewTable(null)),
@@ -12184,6 +12565,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('settings/about', 'siteSettings', () => viewSiteSettings()),   // 038: Tim's About and contact, for every page
     R('settings/report-picture', 'reportPicture', () => viewReportPicture()),   // 080: the sales report's link picture
     R('messages/:id', 'contactMessage', m => viewContactMessage(m)),   // 038: a message sent through "Send a message"
+    R('settings/security', 'security', () => viewSecurity()),   // 100: the lock on this device, and the sign-in code
     R('settings/dwellhub', 'dwellhub', () => viewDwellhub()),   // 056: the DwellHub connection
     R('settings/timeline', 'timelineTemplates', () => viewTimelineTemplates()),   // 073: Tim's timeline templates
     R('dwellhub/callback', 'dwellhub', () => viewDwellhubBack()),   // 056: back from DwellHub's approval page (the exact return address)
@@ -12205,7 +12587,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (pm && !OFF.on && (await propsGoneQuick()).has(pm[1]) && await propGoneShow(pm[1])) return;   // (060: opened with no signal, a First visit on the phone opens as it is)
       await hit[2](...hit[0].slice(1)); }
     catch (e) { console.error(e); if (CUR === path) tlShowEnd(), viewPortalMissing('This page didn\'t open. Check you have signal, then try again.'); }
-    finally { if (ROUTE_OPENING === tok) ROUTE_OPENING = null; portalChrome(); }
+    finally { if (ROUTE_OPENING === tok) ROUTE_OPENING = null; dyMissing(); portalChrome(); }
   }
   // leaving a page: the appointment saves what's typed (as the old top bar did); inspection answers are saved as they're tapped;
   // anything else typed and not saved asks first (the same warning vendors see)
@@ -12219,8 +12601,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return !abs || abs.stop();
   }
   // the menu, the up link and every portal link: a new history entry, then the page
+  // 108: where he is on Leads' Timeline is kept with that page's own entry in the history, so Back returns him to it (viewLeads), however he left:
+  // shortly after scrolling stops, when it is drawn again, and as he goes. A menu tap or a link to Leads is a new visit, at the top. While the
+  // timelines are loading, or didn't load, the place already kept stays. SCROLLED: when anything last moved
+  let NAV_AT = null, SCROLLED = 0;
+  function placeKeep() { clearTimeout(placeLater.t); try {
+    if (CUR !== 'leads' || portalPath() !== CUR || !$('#ldOut') || !LEADS) return; const was = history.state || {}, at = PT.place();
+    if (!at && (LEADS.st.view === 'timeline' || !was.at)) return; const o = Object.assign({}, was, { portal: CUR, at }); if (!at) delete o.at;
+    if (JSON.stringify(o.at) !== JSON.stringify(was.at)) history.replaceState(o, ''); } catch (_) { } }
+  const placeLater = () => { clearTimeout(placeLater.t); placeLater.t = setTimeout(placeKeep, 250); };
   async function portalNav(path, sigAsked) {
     if (!(await leaveOk(sigAsked))) { ABS_GO = null; return; }   // he stayed: a way-in link tapped just now must not scroll a later visit
+    NAV_AT = null; if (path !== CUR) placeKeep();
     try { if (path !== CUR) history.pushState({ portal: path }, '', PORTAL_BASE + path); } catch (_) { }
     return portalOpen(path);
   }
@@ -12244,11 +12636,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if ((m = new RegExp(`^appraisals/${id}/(present|setup|comps|sections|send|copy|withdraw)$`).exec(path))) return [`appraisals/${m[1]}`, 'Appraisal'];
     if (new RegExp(`^appraisals/${id}$`).test(path)) return ['appraisals', 'Appraisals'];
     if (/^processes\/.+/.test(path)) return ['', 'Home'];   // 059: the process pages go up to Home, where their steps now are
+    if ((m = new RegExp(`^diary/${id}/(tags|gaps|account)$`).exec(path))) return [`diary/${m[1]}`, 'Diary entry'];   // 100 (the add screen has its own Close)
+    if (new RegExp(`^diary/(?!new$)${id}$`).test(path)) return ['diary', 'Diary'];
     if (/^people\/.+/.test(path)) return ['people', 'People'];
     if (/^leads\/.+/.test(path)) return ['leads', 'Leads'];
+    if ((m = new RegExp(`^prospecting/batch/${id}/${id}$`).exec(path))) return [`prospecting/batch/${m[1]}`, 'Batch'];
+    if (/^prospecting\/(?!outreach$).+/.test(path)) return ['prospecting/outreach', 'Prospecting'];
     if (path === 'doubles') return ['', 'Home'];
     if (/^doubles\/.+/.test(path)) return ['doubles', 'Possible doubles'];
-    if (path === 'translations' || path === 'settings/about' || path === 'settings/timeline' || /^messages\//.test(path)) return ['', 'Home'];
+    if (path === 'translations' || path === 'settings/about' || path === 'settings/security' || path === 'settings/timeline' || /^messages\//.test(path)) return ['', 'Home'];
     if (/^directory(\/|$)/.test(path)) return ['', 'Home'];
     if (path === 'settings/report-picture') return ['appraisals', 'Appraisals'];
     if (path === 'settings/dwellhub' || path === 'dwellhub/callback') return ['appraisals/sales', 'Sales library'];
@@ -12271,7 +12667,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   /* 075: the progress bar (TIMELINE-2-PLAN.md section 4): the nine stages at the top of each of Tim's pages about one property, drawn here once
      for all of them, above the page itself (never inside it, so never in print, a presentation or a sealed record). BAR_PAGES lists the pages.
      One light read each time a page opens; a page never waits for it, and with no timeline, or no answer, there is simply no bar */
-  const BAR_PAGES = [/^properties\/([^/]+)(?:\/(?:offers|documents|records|agreement|buyers|campaign(?:\/[a-z]+)?|timeline(?:\/(?:templates|plan))?))?$/,
+  const BAR_PAGES = [/^properties\/([^/]+)(?:\/(?:offers|documents|records|agreement|buyers|campaign(?:\/[a-z]+)?|timeline(?:\/(?:templates|plan|chart))?))?$/,
     /^properties\/([^/]+)\/(?:agreement\/(?!new$)[^/]+|appraisal\/[^/]+|aml\/[^/]+|variations\/[^/]+(?:\/issue)?|forms\/[^/]+)$/,
     /^properties\/([^/]+)\/offers\/(?:new|clauses|blank\/[^/]+|[^/]+(?:\/(?:correct|draft\/[^/]+(?:\/sign)?|signing\/[^/]+))?)$/, /^appraisals\/new\/([^/]+)$/];
   const BAR_APPR = /^appraisals\/(?!(?:new|headers|documents|market|sales|for-sale|reviews|templates)(?:\/|$))([^/]+)(\/(?:setup|sections|comps|send))?$/;
@@ -12317,19 +12713,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (nav) {
       nav.hidden = !on || inp || stepBar;
       const sec = CUR == null ? null : CUR.split('/')[0];
-      $$('a', nav).forEach(a => { const here = sec !== null && a.dataset.plink === (sec === 'translations' ? '-' : sec); if (here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+      $$('a', nav).forEach(a => { const here = sec !== null && a.dataset.plink === (sec === 'translations' ? '-' : sec === 'leads' ? 'prospecting' : sec); if (here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     }
     const u = on && !inp ? upOf(CUR) : null;
     if (upRow && up) { upRow.hidden = !u; if (u) { up.href = PORTAL_BASE + u[0]; up.dataset.plink = u[0]; up.querySelector('span').textContent = u[1]; } }
     const ex = $('#pExitRow'); if (ex) ex.hidden = !(on && !INPERSON_VIEW && padInPerson());   // signing a form in person: its own way out
     document.body.classList.toggle('pnav-on', !!nav && !nav.hidden);
     document.body.classList.toggle('pup-on', !!u);
+    prFrame(on && !inp);   // Prospecting's title, search and tabs, above Outreach and Leads
   }
   function portalMount() {
     const up = document.createElement('div'); up.className = 'p-up-row no-print'; up.id = 'pUpRow'; up.hidden = true;
     up.innerHTML = '<a class="p-up" id="pUp" href="' + esc(PORTAL_BASE) + '" data-plink=""><b aria-hidden="true">‹</b><span></span></a>';   // the arrow, then the words
     main().parentNode.insertBefore(up, main());
     const pb = document.createElement('div'); pb.className = 'p-up-row p-bar-row no-print'; pb.id = 'pBar'; pb.hidden = true; main().parentNode.insertBefore(pb, main());
+    const pr = document.createElement('div'); pr.className = 'p-up-row pr-top no-print'; pr.id = 'prTop'; pr.hidden = true; main().parentNode.insertBefore(pr, main());
     const ex = document.createElement('div'); ex.className = 'p-up-row no-print'; ex.id = 'pExitRow'; ex.hidden = true;
     ex.innerHTML = '<button class="btn ghost" type="button" id="pExit">Stop signing here</button>';
     main().parentNode.insertBefore(ex, main());
@@ -12343,7 +12741,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     hb.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg>';
     $('#actions .actions-in').prepend(hb); hb.addEventListener('click', () => portalNav(''));
     const nav = document.createElement('nav'); nav.className = 'pnav no-print'; nav.id = 'pNav'; nav.setAttribute('aria-label', 'Portal menu'); nav.hidden = true;
-    nav.innerHTML = `<div class="pnav-in">${[['', 'Home'], ['properties', 'Properties'], ['people', 'People'], ['leads', 'Leads'], ['appraisals', 'Appraisals']].map(([p, t]) => plink(p, t)).join('')}</div>`;   // 059: Leads takes the Processes place
+    nav.innerHTML = `<div class="pnav-in">${[['', 'Home'], ['diary', 'Diary'], ['properties', 'Properties'], ['people', 'People'], ['prospecting', 'Prospecting'], ['appraisals', 'Appraisals']].map(([p, t]) => plink(p, t)).join('')}</div>`;   // 059: Leads took the Processes place; it is now a tab of Prospecting; 100: the Diary, next to Home
     document.body.appendChild(nav);
     // any portal link: a plain click moves within the portal (with the unsaved-work check); a new tab or window opens the address itself
     document.addEventListener('click', e => {
@@ -12351,15 +12749,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       e.preventDefault(); portalNav(a.dataset.plink);
     });
-    window.addEventListener('popstate', async () => {
+    window.addEventListener('popstate', async e => {
       if (!IS_AGENT || !SESSION) return;
       const path = portalPath(); if (path === CUR && !$('#tlShowHost')) return;   // (a page finishing late behind Show the campaign may have set its own address: Back still leaves)
       // in person (a vendor may be holding the tablet): back and forward never leave the page. Its own buttons are the way out.
       // (Show the campaign has its own Done, and a page that finished late behind it must not hold it open.)
       if (!$('#tlShowHost') && portalInPerson()) { try { history.pushState({ portal: CUR }, '', PORTAL_BASE + CUR); } catch (_) { } toast('Use the buttons on this page to finish or to save and close.'); return; }
       if (!(await leaveOk())) { try { history.pushState({ portal: CUR }, '', PORTAL_BASE + CUR); } catch (_) { } return; }   // stay put
-      portalOpen(path);
+      NAV_AT = path === 'leads' && e.state && e.state.at || null; portalOpen(path);
     });
+    document.addEventListener('scroll', () => { SCROLLED = Date.now(); if (CUR === 'leads') placeLater(); }, { capture: true, passive: true });   // 108: the page, or the timelines' own box
     let q = false; const later = () => { if (q) return; q = true; Promise.resolve().then(() => { q = false; portalChrome(); }); };
     new MutationObserver(later).observe(main(), { childList: true, subtree: true });
     new MutationObserver(later).observe($('#actions'), { attributes: true, attributeFilter: ['hidden'] });
@@ -12370,7 +12769,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // after sign-in: the address on screen, or the one asked for before the sign-in link, or an unfinished inspection, or Home
   async function portalBoot() {
-    inspSyncAll(); fvSyncAll(); buySyncAll(); capSendAll();   // 060: quick captures kept on this phone send when the portal opens
+    inspSyncAll(); fvSyncAll(); buySyncAll(); capSendAll(); outSendAll().then(outFresh);   // 060: quick captures kept on this phone send when the portal opens
     let path = portalPath();
     const back = portalReturnTake();
     if (!path && back) { path = back; try { history.replaceState({ portal: path }, '', PORTAL_BASE + path); } catch (_) { } }
@@ -12396,25 +12795,25 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     } catch (_) { return null; }
   }
   // pages that work from the phone alone
-  const offOk = path => path === '' || path === 'leads' || path === 'leads/new' || /^processes\/first-visit(\/|$)/.test(path) || /^properties\/[A-Za-z0-9_-]{1,64}\/first-visit\/(?!new$)[A-Za-z0-9_-]{1,64}(\/|$)/.test(path)
+  const offOk = path => path === '' || path === 'settings/security' || path === 'leads' || path === 'leads/new' || path === 'diary' || /^diary\/new(\?|$)/.test(path) || /^leads\/met(\/(door|event|one))?$/.test(path) || /^prospecting(\/outreach|\/batch\/[A-Za-z0-9_-]{1,64})?$/.test(path) || /^processes\/first-visit(\/|$)/.test(path) || /^properties\/[A-Za-z0-9_-]{1,64}\/first-visit\/(?!new$)[A-Za-z0-9_-]{1,64}(\/|$)/.test(path)
     || buyHas((/^properties\/([A-Za-z0-9_-]{1,64})\/buyers$/.exec(path) || [])[1]);   // 085: Buyer development, once it has opened on this device
   // the one line at the top of every page while it is on
   function offBar() {
     let b = $('#offBar');
     if (!OFF.on) { if (b) b.remove(); return; }
     if (!b) { b = document.createElement('p'); b.id = 'offBar'; b.className = 'off-bar no-print'; b.setAttribute('role', 'status'); main().parentNode.insertBefore(b, main()); }
-    b.textContent = 'No signal. Quick capture and the First visit work; the rest opens when the signal returns.';
+    b.textContent = 'No signal. Quick capture, Out and about, diary notes, letter batches and the First visit work; the rest opens when the signal returns.';
   }
   function viewNeedsSignal() {
     header('', '', 0); actions(false);
     main().innerHTML = `<div class="view-pad" id="pNeedsSignal"><span class="agent-flag af-plain">Only you see this</span>
       <p class="lede">This needs signal. It opens by itself when the signal returns.</p>
-      <div class="toolbar">${plink('leads/new', '+ New lead', 'btn primary')}${plink('', 'Home', 'btn ghost')}</div></div>`;
+      <div class="toolbar">${plink('leads/new', '+ New lead', 'btn primary')}${plink('diary/new' + dyCtx(CUR), 'Write a note', 'btn ghost')}${plink('', 'Home', 'btn ghost')}</div></div>`;
     top();
   }
   async function portalOffline() {
     const s = offSession(); if (!s) return viewLogin();
-    OFF.on = true; SESSION = s; IS_AGENT = true; JREADY = true;
+    OFF.on = true; SESSION = s; IS_AGENT = true; JREADY = true; lkArm(); if (LK_OUT) return;   // 100: the lock holds with no signal too; a code that is due is asked for when the signal returns
     $('#signOut').hidden = false; setAgentNav(); offBar();
     clearInterval(OFF.t); OFF.t = setInterval(portalResume, 30000);   // a phone that says it has signal but had none: tried again every 30 seconds
     CUR = null;
@@ -12433,15 +12832,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // tried again on the next online event or the 30 second tick. Only a plain "no session" answer, with signal, goes to sign-in.
       if (!s && (g.error || navigator.onLine === false)) return;
       if (!s) { OFF.on = false; clearInterval(OFF.t); offBar(); SESSION = null; IS_AGENT = false; return boot(); }   // the sign-in has gone: the sign-in page
+      if (LK.codeDue(s)) return lkCode(s);   // 100: asked for over the page; nothing is read or sent until it is in, then this runs again
       const a = await within(bgRpc('is_agent'), 15000, { error: { message: 'timeout' } });
       if (!OFF.on || a.error) return;
+      if (!a.data) { const k = await lkAsk(); if (k.net || !OFF.on) return; if (k.due) return lkCode(k.s, k.factors); }
       OFF.on = false; clearInterval(OFF.t); offBar();
       SESSION = s; IS_AGENT = !!a.data;
       if (!IS_AGENT) return boot();
       try { localStorage.setItem(AGENT_MARK, String(s.user.email || '').toLowerCase()); } catch (_) { }
-      setAgentNav(); siteReady(); rqSignedIn(); fvSyncAll(); buySyncAll(); inspSyncAll(); capSendAll();
+      setAgentNav(); siteReady(); rqSignedIn(); fvSyncAll(); buySyncAll(); inspSyncAll(); capSendAll(); outBack();
       // a page that needed signal, Home and the Leads list open again with the records; work on screen stays as it is
-      if (OFF.needed || CUR === '' || CUR === 'leads') { OFF.needed = false; portalOpen(CUR || ''); }
+      if (OFF.needed || CUR === '' || CUR === 'leads' || CUR === 'diary') { OFF.needed = false; portalOpen(CUR || ''); }
     } finally { OFF.resuming = false; }
   }
   ['online', 'offline'].forEach(t => window.addEventListener(t, () => { const l = $('#loginOff'); if (l) l.hidden = navigator.onLine !== false; if (t === 'online' && OFF.on) portalResume(); }));
@@ -12460,21 +12861,26 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = `<div class="view-pad" id="pHome">
       <span class="agent-flag af-plain">Only you see this</span>
       <h1>${h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening'}, Tim</h1>
-      ${OFF.on ? `<div class="toolbar" id="pOffNew">${plink('leads/new', '+ New lead', 'btn primary')}</div><div data-capbox="line"></div>` : ''}
+      ${OFF.on ? `<div class="toolbar" id="pOffNew">${plink('leads/new', '+ New lead', 'btn primary')}${plink('diary/new', 'Write a note', 'btn ghost')}</div><div data-capbox="line"></div><div data-dykept="line"></div>` : ''}
+      ${metRun() ? metCardHTML() : ''}
       <div class="ph-col ph-needs"><h2 id="d-needs">Needs you</h2>
-      <div id="pNeeds"><div class="loading">Loading...</div></div></div>
+      <div id="pNeeds"><div class="loading">Loading...</div></div>
+      ${OFF.on ? '' : '<div data-capbox="said"></div>'}<div id="pTidy"></div>
+      ${metRun() ? '' : metCardHTML()}</div>
       <div class="ph-col ph-start"><h2>Start</h2>
       <p class="small p-start-note" id="pStartNote">Listing, in order. Tap a question mark for what each one does.</p>
       <div class="p-short" id="pStart">${PROC_STEPS.map(([id, path, tile], i) => { const s = procStepText(tile); return `<span class="p-step" data-step="${id}">${plink(path, `<b class="n" aria-hidden="true">${i + 1}</b>${esc(s.name)}`)}${qm(s.desc)}</span>`; }).join('')}</div>
       <details class="p-soon" id="pSoon"><summary>Coming soon</summary>${PROC_SOON.map(([id, name, desc]) => `<p class="small" id="${id}"><strong>${esc(name)}</strong>. ${esc(desc)}</p>`).join('')}</details>
       ${/* Tim, 8 Dec 2026: "make the sales library accessible via a button under the dashboard. I regularly need to check when i am chatting with people." One compact row of look-ups (room for more later), the Start pills' style; with no signal the page says it needs signal, as every page that reads records does */ ''}
-      <div class="p-lookup" id="pLookUp"><span class="p-lookk">Look up</span><div class="p-short"><span class="p-step" data-look="sales">${plink('appraisals/sales', 'Sales library')}${qm('Every sale on record, with your corrections and notes. Handy while you are talking with someone.')}</span><span class="p-step" data-look="directory">${plink('directory', 'Lawyers and agents')}${qm('Every Dunedin lawyer and real estate agent on the registers, with your corrections.')}</span></div></div></div>
+      <div class="p-lookup" id="pLookUp"><span class="p-lookk">Look up</span><div class="p-short"><span class="p-step" data-look="sales">${plink('appraisals/sales', 'Sales library')}${qm('Every sale on record, with your corrections and notes. Handy while you are talking with someone.')}</span><span class="p-step" data-look="directory">${plink('directory', 'Lawyers and agents')}${qm('Every Dunedin lawyer and real estate agent on the registers, with your corrections.')}</span><span class="p-step" data-look="reply">${plink('prospecting/reply', 'Someone replied')}${qm('Someone answered a letter or a flyer. Find the letter by the address, a name or their number, and note what they said.')}</span></div></div>
+      <div class="p-lookup" id="pSetUp"><span class="p-lookk">Settings</span><div class="p-short"><span class="p-step" data-look="security">${plink('settings/security', 'Lock and sign-in code')}${qm('Cover this device after 20 minutes, and ask for a code from your phone when a device signs in.')}</span></div></div></div>
     </div>`;
     top();
     if (OFF.on) {   // 060: opened with no signal: only what this phone holds (kept captures that need his tap), and the rest says so
       capPaint(); const mine = await capNeeds(); const box = $('#pNeeds'); if (!box) return;
       box.innerHTML = (mine.length ? needsHTML(mine) : '') + '<p class="small" id="pNeedsOff">The rest of this list needs signal.</p>'; needsWire(mine, viewAgentHome); return;
     }
+    TIDY_ALL = false; metTidy(); capPaint();   // 101: people met with a gap, under Needs you; and what a kept meeting had to say when it saved
     const { needs } = await dashData();
     const box = $('#pNeeds'); if (!box) return;   // Tim has moved on
     box.innerHTML = needsHTML(needs);
@@ -12516,6 +12922,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     </div>`;
     top();
   }
+  // 101: what someone with no name is known by, in a few words: where, a number, or how he met them
+  const ppKnown = c => [c.place, c.number].filter(Boolean).join(', ') || (c.how ? ppHowTxt({ how_met: c.how, met_on: c.met_on }) : '');
   // People: for now, the people already on the property files. The full people database comes in the next part of the portal.
   async function viewPortalPeople() {
     header('People', '', 0); actions(false);
@@ -12523,32 +12931,65 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const safe = async q => { try { return (await must(q)) || []; } catch (_) { return []; } };
     // 059: the person record too. A name opens their profile (people/<id>); contacts not on any file are listed as well. Never anyone
     // still a lead, never the people of a file in Removed, never a lead's property.
-    const [props, people, gone, cts, arch] = await Promise.all([safe(sb.from('properties').select('id,address,profile_only')), safe(sb.from('property_people').select('id,property_id,contact_id,legal_name,pref_name,role,position')), propsGone(),
+    // 099 (Tim, 22 December 2026): picture tiles, one a person, with search and filters; leads show here too, under their own chip.
+    // cards null: a database before 099, so the page is made from the plain list and the files as before
+    const [props, people, gone, cts, arch, cards] = await Promise.all([safe(sb.from('properties').select('id,address,profile_only')), safe(sb.from('property_people').select('id,property_id,contact_id,legal_name,pref_name,role,position')), propsGone(),
       (async () => { try { const { data, error } = await sb.rpc('agent_people'); return !error && Array.isArray(data) ? data : []; } catch (_) { return []; } })(),
       // 061: the people Tim archived himself, in a fold at the foot with "Bring back" (a database without 061 answers nothing here)
-      (async () => { try { const { data, error } = await sb.rpc('agent_people_archived'); return !error && Array.isArray(data) ? data.filter(x => okId(x.id)) : []; } catch (_) { return []; } })()]);
+      (async () => { try { const { data, error } = await sb.rpc('agent_people_archived'); return !error && Array.isArray(data) ? data.filter(x => okId(x.id)) : []; } catch (_) { return []; } })(),
+      (async () => { try { const { data, error } = await sb.rpc('agent_people_cards'); return !error && Array.isArray(data) ? data.filter(x => okId(x.id)) : null; } catch (_) { return null; } })(), dncLoad()]);
     if (!$('#main .loading')) return;
     const addr = pid => (props.find(p => p.id === pid) || {}).address || 'Property';
-    const lead = new Set(props.filter(p => p.profile_only).map(p => p.id)), notLead = new Set(cts.map(c => c.id));
-    // a name on a file opens its person's profile, unless that person is still a lead (the list itself is what it was)
-    const ppIds = [...new Set(people.map(x => x.contact_id).filter(okId))];
-    if (ppIds.length) { try { const { data, error } = await sb.from('crm_contacts').select('id,relationship').in('id', ppIds); if (!error && Array.isArray(data)) data.forEach(c => { if ((c.relationship || 'contact') !== 'lead') notLead.add(c.id); }); } catch (_) { } }
-    const ROLE = { owner: 'Owner', contact: 'Contact', former: 'Earlier owner' }, REL = { contact: 'Contact', customer: 'Customer', client: 'Client' };
-    const list = people.filter(x => okId(x.property_id) && !gone.has(x.property_id) && !lead.has(x.property_id) && ((x.legal_name || '').trim() || (x.pref_name || '').trim()))   // 058: not the people on a file in Removed
-      .map(x => ({ x, name: (x.legal_name || '').trim() || (x.pref_name || '').trim(), cid: okId(x.contact_id) && notLead.has(x.contact_id) ? x.contact_id : null }));
-    const shown = new Set(list.map(r => r.cid).filter(Boolean));
-    cts.filter(c => okId(c.id) && !shown.has(c.id) && String(c.name || '').trim()).forEach(c => list.push({ x: null, name: String(c.name).trim(), cid: c.id, rel: c.relationship }));
-    list.sort((a, b) => a.name.localeCompare(b.name, 'en-NZ', { sensitivity: 'base' }));
-    const nameOf = r => r.cid ? plink(`people/${r.cid}`, `<strong translate="no">${esc(r.name)}</strong>`, 'p-person') : `<strong translate="no">${esc(r.name)}</strong>`;
-    main().innerHTML = `<div class="view-pad" id="pPeople"><span class="agent-flag af-plain">Only you see this</span><h1>People ${qm('The owners and contacts on your property files, and the people who have become contacts from your leads. Tap a name for their profile. Anyone still a lead is on Leads. People you archived are in the Archived fold at the foot, where you can bring them back.')}</h1>
-      ${list.length ? `<label class="f" for="pPeopleQ">Find a person or property</label><input type="search" id="pPeopleQ" data-nodirty autocomplete="off">
-      <div class="card tight"><ul class="needs" id="pPeopleList">${list.map(r => { const x = r.x; return x ? `<li data-q="${esc((r.name + ' ' + (x.pref_name || '') + ' ' + addr(x.property_id)).toLowerCase())}"><div class="what">${nameOf(r)}<span class="small">${esc(ROLE[x.role || 'owner'] || 'Owner')}${x.pref_name && x.pref_name.trim() && x.pref_name.trim() !== r.name ? ', goes by <span translate="no">' + esc(x.pref_name.trim()) + '</span>' : ''}</span></div><span class="needbtns">${plink(`properties/${x.property_id}`, `<span translate="no">${esc(addr(x.property_id))}</span>`, 'btn ghost')}</span></li>`
-        : `<li data-q="${esc(r.name.toLowerCase())}" data-contact="${esc(r.cid)}"><div class="what">${nameOf(r)}<span class="small">${esc(REL[r.rel] || 'Contact')}</span></div></li>`; }).join('')}</ul></div>
-      <p class="small" id="pPeopleNone" hidden>No one matches.</p>` : '<div class="card tight"><p class="small" style="margin:0">No people on the property files yet.</p></div>'}
+    const lead = new Set(props.filter(p => p.profile_only).map(p => p.id));
+    // 058: not the people on a file in Removed, nor a lead's own place
+    const onFile = people.filter(x => okId(x.property_id) && !gone.has(x.property_id) && !lead.has(x.property_id) && ((x.legal_name || '').trim() || (x.pref_name || '').trim()))
+      .map(x => ({ contact_id: okId(x.contact_id) ? x.contact_id : null, name: (x.legal_name || '').trim() || (x.pref_name || '').trim(), pref: (x.pref_name || '').trim(), role: x.role || 'owner', property_id: x.property_id, address: addr(x.property_id) }));
+    // 101 (review 1): one with no name has a tile too, by what is known of them, so nobody he saved is lost. One nothing at all is known of stays off
+    const all = TL.peopleAll(cards || cts.filter(c => okId(c.id)).map(c => ({ id: c.id, name: c.name, relationship: c.relationship, how: c.how, met_on: c.met_on, place: c.place, number: c.number, find: [c.name || 'name not known', c.place, String(c.number || '').replace(/\D/g, '')].filter(Boolean).join(' ').toLowerCase() })), onFile).filter(p => String(p.name || '').trim() || p.leads.length || ppKnown(p));
+    const st = TL.readBack(TL.peopleNone, tileStore('mrePeopleView')), subBy = new Map(all.map(p => [p, [...new Set(p.homes.concat(p.leads || []).map(h => String(APPR.suburbOf(h.address) || '').trim()).filter(Boolean))]]));
+    let q = '', docs = null; const ctx = { q: '', suburbs: p => subBy.get(p) };
+    const REL = { lead: 'Lead', contact: 'Contact', customer: 'Customer', client: 'Client' }, PART = { contact: 'Contact for', former: 'Earlier owner of' };
+    // the picture: the one he picked, then the newest filed with them, then their lead's or their home's; no picture, their initials
+    const picOf = p => { if (!docs) return null; const round = docs.circles && p.id && docs.circles.people.get(p.id); if (round) return { d: round }; const mine = (p.id && docs.byC.get(p.id)) || [], live = (list, id) => id && list.find(x => x.id === id && !x.archived_at && x.thumb_path);
+      const own = live(mine, p.card_doc_id) || leadCardPic(mine); if (own) return { d: own }; const gl = (p.leads || []).filter(l => TL.isOpen(l)).concat((p.leads || []).filter(l => !TL.isOpen(l)));
+      for (const l of gl) { const d = okId(l.property_id) && leadCardPic(docs.by.get(l.property_id), l.card_doc_id); if (d) return { d }; }
+      for (const h of p.homes) { const d = leadCardPic(docs.by.get(h.property_id)); if (d) return { d, home: true }; } return null; };
+    const intTxt = i => `${TL.word(TL.HOWS, i.how)} ${i.on ? esc(shortDay(i.on + 'T12:00:00+12:00')) : ''}`.trim();
+    // 101: with no name, where they were met (unless the tile says that home already) and a number, else how and when he met them
+    const known = (p, here) => { const t = here.some(h => h.address === p.place) || (p.leads || []).some(l => [l.address, l.place].includes(p.place)) ? p.number || '' : ppKnown(p); return t ? `<span translate="no">${esc(t)}</span>` : ''; };
+    const tile = p => { const pic = picOf(p), here = p.homes.slice(0, 2), l0 = (p.leads || []).find(TL.isOpen), i = TL.interestOf(p, st), by = st.by;
+      const home = h => { const t = `<span translate="no">${esc(tileAddr(h.address))}</span>`; return (PART[h.part] ? PART[h.part] + ' ' : '') + (h.profile_only ? t : plink('properties/' + h.property_id, t, 'lt-home')); };
+      const l1 = [here.map(home).join(', ') + (p.homes.length > 2 ? ` + ${p.homes.length - 2} more` : ''), !here.length && l0 ? `${l0.kind === 'buyer' ? 'Buying' : 'Selling'}${l0.address || l0.place ? ' · <span translate="no">' + esc(tileAddr(l0.address || l0.place)) + '</span>' : ''}` : '', p.pref ? `goes by <span translate="no">${esc(p.pref)}</span>` : '',
+        String(p.name || '').trim() ? '' : known(p, here)].filter(Boolean).join(' · ');
+      const tags = (p.tags || []).map(t => t.name), l2 = by === 'new' || by === 'old' ? (p.created_at ? 'Added ' + esc(shortDay(p.created_at)) : 'On a property file') : by === 'suburb' ? esc(ctx.suburbs(p)[0] || 'Suburb not known') : i && (by === 'interest' || st.home) ? intTxt(i) : by === 'interest' ? 'No interest noted' : '';
+      const l3 = [l2, tags.length ? `<span translate="no">${esc(tags.slice(0, 3).join(', '))}${tags.length > 3 ? ' + ' + (tags.length - 3) : ''}</span>` : ''].filter(Boolean).join(' · ');
+      const name = `<strong translate="no">${dncTag(p.id)}${esc(p.name || 'Name not known')}</strong>`, to = p.id ? 'people/' + p.id : 'properties/' + p.homes[0].property_id;
+      return `<li class="lt"${p.id ? ` data-contact="${esc(p.id)}"` : ' data-onfile'}><div class="lt-pic">${pic ? picHTML(pic.d, '') : docs ? `<span class="lt-ini" aria-hidden="true">${esc(TL.initials(p.name))}</span>` : ''}<span class="lt-kind">${p.onfile ? 'On a file' : REL[p.relationship] || 'Contact'}</span>${p.how_met ? `<span class="lt-src">${esc(TL.word(TL.SOURCES, p.how_met))}</span>` : ''}</div>
+        <div class="lt-t">${plink(to, name, 'lt-go')}${l1 ? `<span class="lt-l">${l1}</span>` : ''}${l3 ? `<span class="lt-by">${l3}</span>` : ''}</div></li>`; };
+    main().innerHTML = `<div class="view-pad" id="pPeople"><span class="agent-flag af-plain">Only you see this</span><h1>People ${qm('Everyone you know, one tile each: your leads, contacts and clients, and the owners and contacts on your property files. Tap a tile for their profile, or a property for its file. Filter finds who came to a home, or everyone with a tag. People you archived are in the Archived fold at the foot, where you can bring them back.')}</h1>${dncMiss()}
+      ${all.length ? `${tileFindHTML('pPeople', 'Search names, places, notes', st, '')}<div id="pPeopleTop"></div><div id="pPeopleOut"></div>` : '<div class="card tight"><p class="small" style="margin:0">No people yet.</p></div>'}
       ${arch.length ? `<details class="card tight" id="pArchived"><summary>Archived <span class="small">${arch.length}</span></summary><ul class="needs">${arch.map(x => `<li data-archived="${esc(x.id)}"><div class="what"><strong translate="no">${esc(x.name || 'Name not known')}</strong><span class="small">Archived ${esc(shortDay(x.archived_at))}</span></div><span class="needbtns"><button class="btn ghost" type="button" data-restore="${esc(x.id)}">Bring back</button></span></li>`).join('')}</ul></details>` : ''}
     </div>`;
     $$('[data-restore]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_person_restore', { p_contact: b.dataset.restore })) { toast('Brought back.'); viewPortalPeople(); } }));
-    const qb = $('#pPeopleQ'); if (qb) qb.addEventListener('input', () => { const v = qb.value.trim().toLowerCase(); let n = 0; $$('#pPeopleList li').forEach(li => { const show = !v || li.dataset.q.includes(v); li.hidden = !show; if (show) n++; }); $('#pPeopleNone').hidden = n > 0; });
+    if (all.length) {
+      const box = $('#pPeople'), WHO = [['all', 'Everyone'], ['lead', 'Leads'], ['contact', 'Contacts'], ['client', 'Clients']];
+      // typed: only the search words changed, so the filters, the order, the counts and the tiles already made are kept
+      const tiles = tileKeep(tile, p => p), nobody = TL.peopleNone(); let kept = [], tabs = '', of = 0;
+      const draw = (panel, typed) => {
+        if (panel) $('#pPeopleFp').innerHTML = `<div class="p-head"><h2>Filter</h2><button class="btn ghost" type="button" data-tfdone>Done</button></div>
+          ${tfRow('How you met', tfPick(st, 'how', [['', 'Any']].concat(TL.SOURCES)))}${tfRow('Tags', tfTags(st, all.flatMap(p => (p.tags || []).map(t => t.name))))}${tfRow('Interested in', tfHome(st, homesOf(all), 'pPeopleHome'))}
+          ${tfRow('Date added', tfPick(st, 'added', TL.ADDED))}${tfDates(st)}${tfRow('Suburb', tfSuburb(st, [...new Set(all.flatMap(p => ctx.suburbs(p)))]))}${tfRow('Arrange by', tfPick(st, 'by', TL.PEOPLE_BY))}`;
+        if (!typed) { const nW = k => all.filter(p => TL.peopleFits(p, Object.assign(TL.peopleNone(), { who: k }), {})).length; tiles.clear(); of = nW(st.who);
+          kept = all.filter(p => TL.peopleFits(p, st, ctx)).sort(TL.peopleOrder(st.by, ctx, st)); tabs = `<div class="lt-tabs">${WHO.map(([k, t]) => tfChip(st, 'who', k, t, nW(k))).join('')}</div>`; }
+        const fits = q.trim() ? kept.filter(p => TL.peopleFits(p, nobody, { q })) : kept, on = !!q.trim() || st.who !== 'all' || TL.panelOn(st, TL.peopleNone).length > 0;
+        $('#pPeopleTop').innerHTML = tabs + tileSaidHTML(fits.length, of, 'person', 'people', tfActive(Object.assign({ signs: [], todo: [] }, st)), on);
+        if (!fits.length) $('#pPeopleOut').innerHTML = '<p class="small" id="pPeopleNone">No one matches.</p>';
+        else { if (!$('#pPeopleList')) $('#pPeopleOut').innerHTML = '<ul class="lt-grid" id="pPeopleList"></ul>'; tiles.put($('#pPeopleList'), fits); }
+        tileThumbs(); };
+      tileWire({ box, st, none: TL.peopleNone, key: 'mrePeopleView', q: v => { q = v; }, draw });
+      const ids = list => [...new Set(list.filter(okId))];
+      Promise.all([leadPicsLoad(ids(all.flatMap(p => p.homes.map(h => h.property_id).concat((p.leads || []).map(l => l.property_id)))), 'property_id'), leadPicsLoad(ids(all.map(p => p.id)), 'contact_id'), PFU.circles()]).then(([by, byC, circles]) => { if (!box.isConnected) return; docs = { by, byC, circles }; draw(); });
+    }
     top();
   }
   /* ───────── 097: the check for doubles (DATA-CARE-PLAN.md, Part 4; the drawing's pictures 4 to 7, Tim said yes) ─────────
@@ -12620,14 +13061,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const plan = () => { const s = S.find(x => x.id === keep), k = s.keep, mail = k.emails || [];
       const to = kind === 'person' ? 'across to ' + (s.name || 'the one you keep') : kind === 'home' ? 'to the one you keep' : 'to the goal you keep';
       const then = kind === 'person' ? 'The other record goes to the archive.' : kind === 'home' ? 'The other goes to Removed, marked as joined.' : 'The other closes as joined.';
-      return `<div class="card okc tight"><p class="small" style="margin:0" translate="no">${k.moves.length ? esc(dblMoves(k.moves, to)) : 'There is nothing else to move.'} ${then}</p>${k.stays.map(x => `<p class="small" style="margin:6px 0 0">${esc(x)}</p>`).join('')}${mail.length ? `<p class="small" style="margin:6px 0 0" id="dblMail">Anyone signing in with ${mail.length === 1 ? 'this email' : 'these emails'} can ${kind === 'home' ? 'open what is shared on the file you keep' : 'read the answers this person gave'}: <span translate="no">${esc(andList(mail))}</span>.</p>` : ''}</div>
+      // 099: with nothing the database counts, a join still brings what it doesn't list (tags, signs, a source, a picture, a blank filled in), so it says so
+      const small = kind === 'person' ? `Only small details are left: any tags come across to ${esc(s.name || 'the one you keep')}, and blanks there are filled from the other one.`
+        : goal ? 'Only small details are left: what tipped you off is kept from both, blanks on the goal you keep are filled from the other one, and a different source goes in its notes.' : 'Only small details are left: anyone listed as owning it or interested in it comes across.';
+      return `<div class="card okc tight"><p class="small" style="margin:0" translate="no">${k.moves.length ? esc(dblMoves(k.moves, to)) : small} ${then}</p>${k.stays.map(x => `<p class="small" style="margin:6px 0 0">${esc(x)}</p>`).join('')}${mail.length ? `<p class="small" style="margin:6px 0 0" id="dblMail">Anyone signing in with ${mail.length === 1 ? 'this email' : 'these emails'} can ${kind === 'home' ? 'open what is shared on the file you keep' : 'read the answers this person gave'}: <span translate="no">${esc(andList(mail))}</span>.</p>` : ''}</div>
       <p class="small" style="margin:0 0 8px">${goal ? '' : `Anything signed or sent keeps the ${kind === 'home' ? 'address' : 'name'} it was signed with. `}Joining can't be undone with a tap.</p>`; };
     $$('input[name="dblKeep"]').forEach(i => i.addEventListener('change', () => { keep = i.value; $('#dblPlan').innerHTML = plan(); $('#dblJoin').disabled = false; atBtn($('#dblJoin'), ''); }));
     const stop = on => { $$('#dblOne input, #dblJoin, #dblNot').forEach(x => { x.disabled = on || (x.name === 'dblKeep' && !(S.find(s => s.id === x.value) || { keep: {} }).keep.ok) || (x.id === 'dblJoin' && !keep); }); };
     const j = $('#dblJoin'); if (j) j.addEventListener('click', async () => {
       if (!keep) return; const go = S.find(s => s.id !== keep).id; stop(true); atBtn(j, 'Joining...', 'busy');
       let r; try { r = await sb.rpc(K.join, { p_keep: keep, p_go: go, p_seen: d.seen }); } catch (e) { r = { error: e }; }
-      if (!r.error && r.data && r.data.state === 'joined') GONE_CACHE = null;
+      if (!r.error && r.data && r.data.state === 'joined') { GONE_CACHE = null; if (kind === 'person') outAfresh(); }   // a "do not contact" may now hold for another name
       if (!here()) return;
       if (r.error || !r.data) { stop(false); return atBtn(j, 'Not joined: ' + dblBusy(r.error), 'err'); }
       if (r.data.state === 'joined') { toast('Joined.'); return portalNav('doubles'); }
@@ -12664,23 +13108,28 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // 061 (review F5): a shared goal is connected only when its person to connect with first is a contact; until then, how many are
   const leadConnN = people => { const n = (people || []).length, k = (people || []).filter(x => x.relationship && x.relationship !== 'lead').length; return n > 1 && k ? `${k} of ${n} connected` : ''; };
   // the others (andList is the shared one below) on a shared goal, by name ("With Ned Neighbour and Dev Builder")
-  const leadWith = (people, me) => { const o = (people || []).filter(x => x.contact_id !== me).map(x => x.name || 'Name not known'); return o.length ? 'With ' + andList(o) : ''; };
+  const leadWith = (people, me) => { const o = dncNames((people || []).filter(x => x.contact_id !== me)); return o.length ? 'With ' + andList(o) : ''; };   // (ready for the page: escaped, with DNC beside whoever has it)
+  const homeWhose = l => dncNames((l.people || []).filter(p => p.name).slice(0, 2)).join(' and ') || 'Owner not known';   // (as PUI.whose, the same way)
   const lbl = (list, k) => (list.find(x => x[0] === k) || [k, k || ''])[1];
   const nzDayOf = t => new Date(t).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
   const leadDue = l => !!(l && l.step && l.step.due_at) && nzDayOf(l.step.due_at) <= nzDayOf(Date.now());
   const leadPlace = l => String((l && (l.address || (l.property || {}).address || l.place)) || '').trim() || (l && l.kind === 'buyer' ? 'Buyer' : 'Place not noted');
   const looksLikeAddress = v => /^\s*((flat|unit|lot)\s*)?\d/i.test(String(v || ''));
-  async function leadsLoad() { try { const { data, error } = await sb.rpc('agent_leads'); return !error && Array.isArray(data) ? data.filter(l => okId(l.id)) : []; } catch (_) { return []; } }
+  async function leadsLoad() { try { const { data, error } = await sb.rpc('agent_leads'); if (!error && Array.isArray(data) && data.some(l => 'signs' in l)) leadTellsOn(); return !error && Array.isArray(data) ? data.filter(l => okId(l.id)) : []; } catch (_) { return []; } }
   // a press: "Saving..." under the button while the database works; its own words under the button if it refuses
-  async function leadCall(btn, name, args, busy) {
+  // took (105): for a Save that makes several calls, which boxes this one carries (goalLanded)
+  async function leadCall(btn, name, args, busy, took) {
     if (btn) { btn.disabled = true; atBtn(btn, busy || 'Saving...', 'busy'); }
     let r; try { r = await sb.rpc(name, args); } catch (e) { r = { error: e }; }
     if (btn) btn.disabled = false;
     leadCall.last = r.error || null;   // the refusal, for a caller that offers a way out
     if (r.error) { if (btn) atBtn(btn, netErr(r.error) ? 'Not saved. Check you have signal, then try again.' : (r.error.message || 'Not saved. Try again.'), 'err'); return null; }
-    JDIRTY = false;
+    if (r.data && r.data.needs_confirm) { goalRefire(); return r.data; }   // asked about first: nothing is saved yet
+    JDIRTY = false; goalLanded(btn, took);   // 105: on the one page for a person or a home, what else is half typed still counts
     return r.data == null ? {} : r.data;
   }
+  // a price or bedrooms box with anything but a number in it: the database would leave it out without a word, so he is told first
+  const wantNotNum = (btn, ids) => { const x = ids.map(i => $('#' + i)).find(e => e && /[^\d]/.test(e.value.replace(/[$,\s]/g, ''))); if (x) { atBtn(btn, /Beds$/.test(x.id) ? 'Type bedrooms as a number, like 3.' : 'Type the price as a number, like 700000.', 'err'); x.focus(); } return !!x; };
   const leadStepTxt = l => l.step ? `${esc(l.step.title)} · ${esc(shortDay(l.step.due_at))}` : 'No next step';
 
   // Leads (061, Tim 8 December 2026: "one card per person, their goals listed inside"): chips All, Selling, Buying (counts are people);
@@ -12699,20 +13148,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // unless he picked another; with no order set, the newest as before
   const leadCardPic = (docs, picked) => { const live = (docs || []).filter(x => !x.archived_at && x.thumb_path && (x.kind === 'Photo' || x.kind === LEAD_SHOT)), home = homePhotos(live);   // docs: newest first
     return (picked && live.find(x => x.id === picked)) || (home.some(x => x.position) && home[0]) || live.find(x => x.kind === 'Photo') || live.find(x => x.kind === LEAD_SHOT) || null; };
-  // "Show on the card" (a seller or buyer goal's page): needs signal; with none it says so and nothing changes
-  async function leadCardPick(btn, docId) {
-    if (!REPO_VIEW || !REPO_VIEW.lead) return;
-    if (navigator.onLine === false || OFF.on) return atBtn(btn, 'This needs signal. Nothing has changed.', 'err');
-    const goal = REPO_VIEW.lead.id;
-    const r = await leadCall(btn, 'agent_lead_card', { p_id: goal, p_doc: docId }, 'Changing...');
-    if (!r || !REPO_VIEW || !REPO_VIEW.lead || REPO_VIEW.lead.id !== goal) return;   // he has moved to another goal: that page is left as it is
-    REPO_VIEW.lead.card_doc_id = okId(r.card_doc_id) ? r.card_doc_id : docId;
-    repoDraw(); toast('This picture shows on the card now.');
-  }
   // all of a page's thumbnails are asked for together, their links kept a few minutes so a repaint doesn't ask again (repoLinks)
   async function leadThumbs() {
     const L = $$('img[data-lth]').map(img => ({ img, p: img.dataset.lth, b: img.dataset.bk || RBUCKET })); L.forEach(x => x.img.removeAttribute('data-lth'));
     try { const u = await repoLinks(L); L.forEach(x => { if (u.get(x.p)) x.img.src = u.get(x.p); }); } catch (_) { }
+  }
+  // 099: a page of tiles asks for all its pictures' links at once (repoLinks, which keeps them), then the browser loads each as it comes into view
+  async function tileThumbs() {
+    const left = () => $$('img.lt-img[data-lth]'), put = u => left().forEach(i => { const v = u.get(i.dataset.lth); if (v) { i.removeAttribute('data-lth'); i.src = v; } });
+    const all = left().map(i => ({ p: i.dataset.lth, b: i.dataset.bk || RBUCKET })); if (!all.length) return;
+    try { put(await repoLinks(all)); return; } catch (e) { if (netErr(e)) return; }
+    for (const x of all) { try { put(await repoLinks([x])); } catch (e) { if (netErr(e)) return; } }   // the store would not link them together: one at a time
   }
   // col: 'property_id' (a seller's place) or (063) 'contact_id' (the people on a buyer's goal)
   async function leadPicsLoad(ids, col) {
@@ -12732,11 +13178,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return !own ? '<span class="ld-pic gap" aria-hidden="true"></span>'
       : `<label class="ld-pic none file-btn" data-ldpic="${esc(own)}" data-ldlead="${esc(l.id)}" title="Take a photo" aria-label="Take a photo for ${esc(leadPlace(l))}">${CAM_SVG}<input type="file" accept="image/*" capture="environment" data-ldcam="${esc(own)}"></label>`; };
   let LEADS_BY = new Map();   // the goals on the Leads list now, by id (their people and picked card picture)
-  async function leadPicsPaint() {
+  // D: the files already read for this list, while he only types a search; without it they are read now
+  async function leadPicsPaint(D) {
     const slots = $$('#ldRows label[data-ldpic]'); if (!slots.length) return;
     const pids = [...new Set(slots.map(s => s.dataset.ldpic).filter(k => !k.startsWith('c:')))];
     const cids = [...new Set(slots.filter(s => s.dataset.ldpic.startsWith('c:')).flatMap(s => leadCids(LEADS_BY.get(s.dataset.ldlead) || {})))];
-    const [by, byC] = await Promise.all([leadPicsLoad(pids, 'property_id'), leadPicsLoad(cids, 'contact_id')]); if (!$('#ldRows')) return;
+    const [by, byC] = D ? [D.by, D.byC] : await Promise.all([leadPicsLoad(pids, 'property_id'), leadPicsLoad(cids, 'contact_id')]); if (!$('#ldRows')) return;
     $$('#ldRows label[data-ldpic]').forEach(s => { const k = s.dataset.ldpic, l = LEADS_BY.get(s.dataset.ldlead) || {};
       const docs = k.startsWith('c:') ? leadCids(l).flatMap(c => byC.get(c) || []).sort((a, b) => a.created_at < b.created_at ? 1 : -1) : by.get(k);
       const d = leadCardPic(docs, l.card_doc_id); if (!d || s.classList.contains('busy')) return;
@@ -12755,7 +13202,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const leadIsPic = x => !!x.thumb_path || /^image\//.test(x.mime_type || '');
   function leadStripPaint() {
     const box = document.getElementById('ldPics'); if (!box || !REPO_VIEW) return;
-    const pid = REPO_VIEW.pid, live = (REPO_VIEW.docs || []).filter(x => !x.archived_at), card = leadCardPic(live, REPO_VIEW.lead && REPO_VIEW.lead.card_doc_id), have = new Set((REPO_VIEW.docs || []).map(x => x.id));   // removed ones too: a file removed is not "still on this phone"
+    const pid = REPO_VIEW.pid, live = (REPO_VIEW.docs || []).filter(x => !x.archived_at), card = leadCardPic(live), have =new Set((REPO_VIEW.docs || []).map(x => x.id));   // removed ones too: a file removed is not "still on this phone"
     // on this phone and not yet in the list above: waiting, sending, failed, or saved a moment ago
     const mine = [...RQ.items.values()].filter(x => rqOwner(x) === pid && !(x.doc_id && have.has(x.doc_id))).sort((a, b) => a.added_at < b.added_at ? 1 : -1);
     // 080: the home's photos in its one order, then its other pictures newest first (a buyer's files, with no home, newest first as before)
@@ -12766,15 +13213,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const tiles = mine.map(it => { const th = rqThumb(it), s = say(it); return `<span class="ld-ptile${th ? '' : ' doc'}" data-strip-wait="${esc(it.key)}">${th ? `<img src="${esc(th)}" alt="">` : `<span>${esc(repoIcon(it.mime))}</span>`}${s ? `<span class="ld-pwait">${s}</span>` : ''}</span>`; })
       .concat((card ? [card] : []).concat(pics.filter(x => x !== card && x.thumb_path), pics.filter(x => x !== card && !x.thumb_path)).map(x => {   // pictures before documents
         const name = esc(x.title || x.name || 'file');
-        return x.thumb_path ? `<button type="button" class="ld-ptile${x === card ? ' first' : ''}" data-strip-doc="${esc(x.id)}" aria-label="Open ${name}"><img data-lth="${esc(x.thumb_path)}" data-bk="${esc(x.bucket || 'private')}" alt="">${x === card ? '<span class="ld-pon">On the card</span>' : ''}</button>`
+        return x.thumb_path ? `<button type="button" class="ld-ptile${x === card ? ' first' : ''}" data-strip-doc="${esc(x.id)}" aria-label="Open ${name}"><img data-lth="${esc(x.thumb_path)}" data-bk="${esc(x.bucket || 'private')}" alt=""></button>`
           : `<button type="button" class="ld-ptile doc" data-strip-doc="${esc(x.id)}" aria-label="Open ${name}"><span>${esc(repoIcon(x.mime_type || (/\.pdf$/i.test(x.name || '') ? 'application/pdf' : '')))}</span><span>${esc(String(x.kind && x.kind !== 'Other' ? x.kind : (x.title || x.name || '')).slice(0, 24))}</span></button>`; }));
     const total = tiles.length;
     box.innerHTML = (total > LEAD_STRIP_MAX ? tiles.slice(0, LEAD_STRIP_MAX - 1).concat(`<button type="button" class="ld-ptile more" data-strip-more aria-label="Show all ${total}">+${total - (LEAD_STRIP_MAX - 1)}</button>`) : tiles).join('');
     const nP = live.filter(x => x.kind === 'Photo').length, nD = live.length - nP, nW = mine.filter(x => x.state !== 'saved').length;
     const count = [nP ? `${nP} photo${nP === 1 ? '' : 's'}` : '', nD ? `${nD} document${nD === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ') || 'No photos or documents yet';
-    // 063: a buyer's goal says whom they are filed with (the person to connect with first, by first name), as the approved picture does
-    const withP = REPO_VIEW.cid ? ` · Filed with <span translate="no">${esc((REPO_VIEW.lead && REPO_VIEW.lead.first) || 'them')}</span>, as a buyer has no place` : '';
-    const line = document.getElementById('ldStripN'); if (line) line.innerHTML = `${esc(count)}${withP} · Only you see these${nW ? ` · ${nW} still on this phone` : ''}${live.length ? ' · <button class="btn link" type="button" data-strip-more>See all</button>' : ''}`;
+    const line = document.getElementById('ldStripN'); if (line) line.innerHTML = `${esc(count)} · Only you see these${nW ? ` · ${nW} still on this phone` : ''}${live.length ? ' · <button class="btn link" type="button" data-strip-more>See all</button>' : ''}`;
     const n = document.getElementById('ldRepoN'); if (n) n.textContent = String(live.length);
     leadThumbs();
   }
@@ -12786,72 +13231,304 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const live = (REPO_VIEW.docs || []).filter(x => !x.archived_at), d = live.find(x => x.id === b.dataset.stripDoc); if (!d) return;
       if (!leadIsPic(d) || !window.LBX) return repoOpen(d);
       // a picture opens in the shared photo viewer, with the lead's other pictures to swipe through, in the strip's own order
-      const home = homePhotos(live), card = leadCardPic(live, REPO_VIEW.lead && REPO_VIEW.lead.card_doc_id); let pics = [...new Set((card ? [card] : []).concat(home, live))].filter(leadIsPic); b.disabled = true;
+      const home = homePhotos(live), card = leadCardPic(live); let pics = [...new Set((card ? [card] : []).concat(home, live))].filter(leadIsPic); b.disabled = true;
       try { const u = await repoLinks(pics.map(x => ({ b: x.bucket || 'private', p: x.path })), LINK_NEW); if (!u.get(d.path)) throw new Error('no link'); pics = pics.filter(x => u.get(x.path));
         const items = pics.map(x => ({ src: u.get(x.path), alt: x.title || x.name || '', caption: [x.title || x.name, x.kind].filter(Boolean).join(' · ') }));
-        LBX.open({ items, start: Math.max(0, pics.indexOf(d)), label: 'Photos and pictures on this lead', opener: b }); }
-      catch (err) { toast(netErr(err) ? 'No signal. It opens once the signal returns.' : 'It couldn\'t be opened. Try again.', 'err'); }
+        // 107: the links can take a while. Not over another page he has gone to since, and never over one that is Buyer-safe
+        if (b.isConnected && !PUI.quiet()) LBX.open({ items, start: Math.max(0, pics.indexOf(d)), label: 'Photos and pictures on this lead', opener: b }); }
+      catch (err) { if (b.isConnected && !PUI.quiet()) toast(netErr(err) ? 'No signal. It opens once the signal returns.' : 'It couldn\'t be opened. Try again.', 'err'); }
       b.disabled = false;
     });
     leadStripPaint();
   }
 
-  let LEADS_TAB = 'all';
-  async function viewLeads() {
+  // 099 (Tim, 22 December 2026: "Storyboard nailed it"): Leads and People as picture tiles. The rules are in tiles-core.js (TILES); here,
+  // the pieces both pages draw with: the filter chips, the removable chips for what is on, and the one press handler. What he chooses is kept
+  // on this phone (not the search words); a phone that keeps nothing starts as normal each time.
+  const TL = window.TILES;
+  const tileStore = (k, st) => { try { if (!st) return localStorage.getItem(k); localStorage.setItem(k, JSON.stringify(st)); } catch (_) { } return null; };
+  // whether this database holds a lead's source and signs (099). Once it has said yes that is remembered here, so New lead asks for them with no signal
+  let LEAD_TELLS = tileStore('mreLeadTells') === 'true';
+  const leadTellsOn = () => { if (!LEAD_TELLS) { LEAD_TELLS = true; tileStore('mreLeadTells', true); } };
+  // 107: Map, Suburbs, What's nearby and LockedOn (pipeline-ui.js), with what this file already has for them
+  const PUI = window.PIPEUI({ $, $$, esc, sb, okId, atBtn, toast, hush: hushAll, main, top, header, actions, shortDay: t => shortDay(t), nzDayOf, around: d => window.TLC.around(d), at: () => CUR, plink: (p, t, c) => plink(p, t, c), portalNav: p => portalNav(p),
+    leadCall: (b, n, a, w) => leadCall(b, n, a, w), lastErr: () => leadCall.last || null, dncTag: id => dncTag(id), dncLoad: () => dncLoad(), dncMiss: () => dncMiss(), whoseHTML: l => homeWhose(l),
+    // a home's picture is the one its tile shows: the same rule, from the pictures read for the page he is on (D)
+    leadPic: (l, D) => { const fr = LEADS && LEADS.docs === D ? LEADS.fresh.get(leadOwnKey(l)) : '', d = fr ? null : leadTilePic(l, D); return fr ? `<img class="lt-img" src="${esc(fr)}" alt="">` : d ? picHTML(d, '') : ''; }, thumbs: () => tileThumbs(),
+    picsOf: async list => { const [by, byC] = await Promise.all([leadPicsLoad([...new Set(list.map(l => l.property_id).filter(okId))], 'property_id'), leadPicsLoad([...new Set(list.flatMap(leadCids))], 'contact_id')]); return { by, byC }; },
+    leadsLoad: () => leadsLoad(), tfChip: (...a) => tfChip(...a), tileAddr: a => tileAddr(a), missing: m => viewPortalMissing(m), itsTime: (pid, cls) => PT.link(pid, '', cls) });
+  // 106: the circle and the header at the top of a person's and a property's page (profile-ui.js)
+  const PFU = window.PROFILE({ $, $$, esc, sb, atBtn, toast, netErr, links: l => repoLinks(l), clipList: () => hlList(), play: root => abWireVideos(root), still: f => hlStillOf(f), add: (f, ctx) => rqAdd(f, ctx), settled: items => rqSettled(items), upload: (p, b, m, k) => rqUpload(p, b, m, k) });
+  // 108: a home's touch points and ties on its timeline page, and every home's timeline on Leads (pipeline-time.js)
+  const PT = window.PIPETIME({ $, $$, esc, sb, okId, atBtn, toast, plink: (p, t, c) => plink(p, t, c), portalNav: p => portalNav(p), leadCall: (b, n, a, w) => leadCall(b, n, a, w), tileAddr: a => tileAddr(a), whose: l => PUI.whose(l), sheet: (t, b) => tlSheet(t, b), sheetClose: () => tlSheetClose() });
+  // off (107) keeps the kinds tapped off, so its chips read the other way round
+  const tfOn = (st, k, v) => k === 'off' ? !st.off.includes(v) : Array.isArray(st[k]) ? (v ? st[k].includes(v) : !st[k].length) : st[k] === v;
+  const tfChip = (st, k, v, text, n, more) => `<button class="chip lt-chip" type="button" data-tf="${k}" data-v="${esc(v)}" aria-pressed="${tfOn(st, k, v)}"${more || ''}>${text}${n == null ? '' : ` <span class="small">${n}</span>`}</button>`;
+  const tfPick = (st, k, list) => list.map(([v, t]) => tfChip(st, k, v, esc(t))).join('');
+  const tfRow = (label, inner) => `<div class="lt-frow" role="group" aria-label="${esc(label)}"><span class="lt-fk">${esc(label)}</span><div class="lt-fv">${inner}</div></div>`;
+  const tfDates = st => `<span class="lt-dates" data-tfdates${st.added === 'pick' ? '' : ' hidden'}><label>From <input type="date" data-nodirty data-tfi="from" value="${esc(st.from)}"></label><label>To <input type="date" data-nodirty data-tfi="to" value="${esc(st.to)}"></label></span>`;
+  const tfHome = (st, homes, id) => `<input type="text" id="${id}" data-nodirty data-tfi="home" list="${id}L" autocomplete="off" placeholder="Any home or street" aria-label="A home or street they were interested in" value="${esc(st.home)}"><datalist id="${id}L">${homes.map(h => `<option value="${esc(h)}"></option>`).join('')}</datalist>`;
+  const tfSuburb = (st, subs) => `<select data-nodirty data-tfi="suburb" aria-label="Suburb"><option value="">Any suburb</option>${[...new Set(subs.concat(st.suburb || []))].sort((a, b) => a.localeCompare(b, 'en-NZ')).map(s => `<option${s === st.suburb ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select>`;
+  const tfTags = (st, tags) => { const l = [...new Set(tags.concat(st.tags))].sort((a, b) => a.localeCompare(b, 'en-NZ', { sensitivity: 'base' })); return l.length ? tfPick(st, 'tags', [['', 'Any']].concat(l.map(t => [t, t]))) : '<span class="small">No tags yet. Add one on a person\'s page.</span>'; };
+  const homesOf = list => [...new Set(list.flatMap(x => (x.interests || []).map(i => i.address)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'en-NZ', { numeric: true }));
+  const tfDay = d => d ? shortDay(d + 'T12:00:00+12:00') : '';
+  // what the filters say, a chip each with a cross to take it off
+  function tfActive(st) {
+    const o = [], w = (list, k) => TL.word(list, k), add = (k, v, t) => o.push(`<button class="chip lt-chip lt-x" type="button" data-tfx="${k}" data-v="${esc(v)}" aria-label="Take off: ${esc(t)}"><span translate="no">${esc(t)}</span> <span aria-hidden="true">×</span></button>`);
+    if (st.show === 'closed') add('show', '', 'Closed'); if (st.show === 'all') add('show', '', 'Open and closed');
+    if (st.start) add('start', '', 'Starts from: ' + w(TL.STARTS, st.start)); if (st.how) add('how', '', 'Met: ' + w(TL.SOURCES, st.how));
+    (st.signs || []).forEach(k => add('signs', k, w(TL.SIGNS, k))); (st.todo || []).forEach(k => add('todo', k, 'To find: ' + w(TL.TODO, k)));
+    if (st.added && !(st.added === 'pick' && !st.from && !st.to)) add('added', '', 'Added: ' + (st.added === 'pick' ? [tfDay(st.from) || 'any', tfDay(st.to) || 'today'].join(' to ') : w(TL.ADDED, st.added).toLowerCase()));
+    st.tags.forEach(t => add('tags', t, 'Tag: ' + t)); if (st.home) add('home', '', 'Interested in: ' + st.home); if (st.suburb) add('suburb', '', st.suburb);
+    return o.join(''); }
+  // P: { box, st, none, key, q (get and set), draw(what) }. what: 'panel' when the panel itself must be drawn again
+  function tileWire(P) {
+    const box = P.box, set = (k, v) => { P.st[k] = v; };
+    const done = whole => { tileStore(P.key, P.st); const a = document.activeElement, was = a && a.dataset && a.dataset.tf ? [a.dataset.tf, a.dataset.v] : null; P.draw(whole);
+      $$('[data-tf]', box).forEach(b => b.setAttribute('aria-pressed', String(tfOn(P.st, b.dataset.tf, b.dataset.v)))); $$('[data-tfdates]', box).forEach(x => { x.hidden = P.st.added !== 'pick'; });
+      const f = $('[data-tffilter]', box), n = TL.panelOn(P.st, P.none).length; if (f) { f.classList.toggle('on', n > 0); f.setAttribute('aria-label', n ? 'Filter, changed' : 'Filter'); }   // 101: not on the page while Buyer-safe is on
+      if (was && !a.isConnected) { const b = $$('[data-tf]', box).find(x => x.dataset.tf === was[0] && x.dataset.v === was[1]); if (b) b.focus({ preventScroll: true }); } };
+    box.addEventListener('click', e => { const t = s => { const b = e.target.closest(s); return b && box.contains(b) ? b : null; }; let b;
+      if ((b = t('[data-tf]'))) { const k = b.dataset.tf, v = b.dataset.v, now = P.st[k];
+        set(k, Array.isArray(now) ? (!v ? [] : now.includes(v) ? now.filter(x => x !== v) : now.concat(v)) : now === v && k !== 'view' ? P.none()[k] : v); return done(); }
+      if ((b = t('[data-tfx]'))) { const k = b.dataset.tfx, now = P.st[k]; set(k, Array.isArray(now) ? now.filter(x => x !== b.dataset.v) : P.none()[k]); return done(true); }
+      if (t('[data-tfclear]')) { const view = P.st.view; Object.assign(P.st, P.none()); if (view) P.st.view = view; P.q(''); const s = $('[data-tfq]', box); if (s) s.value = ''; return done(true); }
+      if (t('[data-tffilter]') || t('[data-tfdone]')) { const p = $('.lt-fp', box), f = $('[data-tffilter]', box), open = p.hidden; p.hidden = !open; f.setAttribute('aria-expanded', String(open)); if (!open) { f.focus({ preventScroll: true }); f.scrollIntoView({ block: 'nearest' }); } } });
+    box.addEventListener('input', e => { const i = e.target;
+      if (i.matches('[data-tfq]')) { P.q(i.value); return P.draw(false, true); }   // only the search words changed
+      if (i.matches('[data-tfi]')) { set(i.dataset.tfi, i.value.trim()); clearTimeout(tileWire.t); if (i.type === 'text') tileWire.t = setTimeout(() => { if (box.isConnected) done(); }, 120); else done(); } });   // a short pause while he types a street
+    done(true);
+  }
+  // the tiles kept while he types, so a key never draws them all again: each is made once, then taken out of the list and put back. html(x) makes
+  // one <li>, key(x) says which it is. clear() when anything but the search words changes, as what the tiles say may have changed too
+  function tileKeep(html, key) {
+    const has = new Map();
+    return { clear: () => has.clear(), put: (ul, list) => {
+      const miss = list.filter(x => !has.has(key(x))), t = document.createElement('template');
+      if (miss.length) { t.innerHTML = miss.map(html).join(''); [...t.content.children].forEach((n, i) => has.set(key(miss[i]), n)); }
+      const want = list.map(x => has.get(key(x))), stay = new Set(want); [...ul.children].forEach(n => { if (!stay.has(n)) n.remove(); });
+      let at = ul.firstChild; want.forEach(n => { if (n === at) at = at.nextSibling; else ul.insertBefore(n, at); }); } };
+  }
+  // the search box with Filter beside it, and the panel under them
+  const tileFindHTML = (id, words, st, q) => `<div class="lt-find no-print"><input type="search" id="${id}Q" data-nodirty data-tfq autocomplete="off" enterkeyhint="search" placeholder="${esc(words)}" aria-label="${esc(words)}" value="${esc(q)}"><button class="btn ghost lt-fbtn" type="button" id="${id}Filter" data-tffilter aria-expanded="false" aria-controls="${id}Fp">Filter</button></div>
+    <div class="card tight lt-fp no-print" id="${id}Fp" hidden></div>`;
+  const tileSaidHTML = (n, of, one, many, chips, on) => on ? `<div class="lt-said" role="status"><span class="small">${n} of ${of} ${of === 1 ? one : many} match${n === 1 ? 'es' : ''}.</span> <button class="btn link" type="button" data-tfclear>Clear all</button></div>${chips ? `<div class="lt-ons">${chips}</div>` : ''}` : '';
+
+  // the Leads page as it is now: what was read, the filters, the search words, and photos just taken (shown from the phone's own copy)
+  let LEADS = null;
+  // an address as a tile says it: every one is in Dunedin unless it says otherwise, so the city is left off
+  const tileAddr = a => String(a || '').trim().replace(/,?\s+Dunedin(\s+\d{4})?$/i, '');
+  // whose files a new photo on a tile goes with: the place, or the person when the lead has no place ('c:<person>')
+  const leadOwnKey = l => okId(l.property_id) ? l.property_id : okId(l.contact_id) ? 'c:' + l.contact_id : '';
+  // the tile's picture: the one he picked for this lead, then the one he picked for the person, then the newest on the lead, then the newest of the person
+  function leadTilePic(l, D) {
+    if (!D) return null;
+    // 106: the picture in the circle on their page is the one on their tile
+    const C = D.circles, cid = l.at && !l.home ? l.at.cid : null, round = C && ((cid && C.people.get(cid)) || (okId(l.property_id) && C.homes.get(l.property_id))); if (round) return round;
+    const mine = okId(l.contact_id) ? D.byC.get(l.contact_id) || [] : [];
+    const own = okId(l.property_id) ? D.by.get(l.property_id) || [] : l.kind === 'buyer' ? leadCids(l).flatMap(c => D.byC.get(c) || []).sort((a, b) => a.created_at < b.created_at ? 1 : -1) : [];
+    const pick = (docs, id) => id && docs.find(x => x.id === id && !x.archived_at && x.thumb_path);
+    return pick(own, l.card_doc_id) || pick(mine, l.person_card_doc_id) || leadCardPic(own) || leadCardPic(mine) || null;
+  }
+  const picHTML = (d, own) => `<img class="lt-img" data-ldpic="${esc(own || '')}" data-lth="${esc(d.thumb_path)}" data-bk="${esc(d.bucket || RBUCKET)}" data-doc="${esc(d.id)}" loading="lazy" decoding="async" alt="">`;
+  // 108: when a home may go live, in words. Leads doesn't wait for the timelines, so they can still be on their way, or not have loaded
+  const leadLiveSay = l => l.golive ? esc(l.golive.say) : !l.pk ? '' : LEADS.tl === false ? 'Go-live didn\'t load' : 'Go-live loading...';
+  // Properties and Appraisals as the same tiles (Tim, 27 December 2026: "I would like this look applied to all profile cards under properties
+  // and appraisals too"). A tile is drawn at once with homePicSlot, then homeTilePics puts in each home's picture, as leadCardPic chooses it
+  // (picked: a picture's id, when one is chosen for the home). A home with none has the camera, whose photo goes through the one uploader onto
+  // the home; an appraisal with no home on file has a plain house
+  const HOUSE_SVG = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 11 12 4l8.5 7M6 9.5V20h12V9.5M10 20v-6h4v6"/></svg>';
+  const homePicSlot = (pid, name, picked) => `<span class="lt-slot" data-homepic="${okId(pid) ? esc(pid) : ''}" data-name="${esc(name)}" data-picked="${esc(picked || '')}"></span>`;
+  async function homeTilePics(box) {
+    const slots = $$('[data-homepic]', box), [by, round] = await Promise.all([leadPicsLoad([...new Set(slots.map(s => s.dataset.homepic).filter(okId))], 'property_id'), PFU.circles()]); if (!box.isConnected) return;
+    slots.forEach(s => { const pid = s.dataset.homepic, d = pid && ((round && round.homes.get(pid)) || leadCardPic(by.get(pid), s.dataset.picked));   // 106: the picture in the circle on its page
+      s.outerHTML = d ? picHTML(d, pid) : !pid ? `<span class="lt-ini">${HOUSE_SVG}</span>`
+        : `<label class="lt-cam file-btn" data-ldpic="${esc(pid)}" title="Take a photo" aria-label="Take a photo of ${esc(s.dataset.name)}">${CAM_SVG}<input type="file" accept="image/*" capture="environment" data-homecam="${esc(pid)}"></label>`; });
+    tileThumbs();
+    $$('[data-homecam]:not([data-on])', box).forEach(inp => { inp.dataset.on = '1'; inp.addEventListener('change', async () => {   // once each: the list is drawn again as he searches
+      const files = Array.from(inp.files || []), pid = inp.dataset.homecam, cams = () => $$('label.lt-cam', box).filter(x => x.dataset.ldpic === pid); inp.value = ''; if (!files.length) return;
+      cams().forEach(x => x.classList.add('busy'));
+      const r = await rqAdd(files, { pid, kind: 'Photo' }), it = r && r.keys.length ? RQ.items.get(r.keys[0]) : null, th = it ? rqThumb(it) : '';
+      cams().forEach(x => { if (th) x.outerHTML = `<img class="lt-img" data-ldpic="${esc(pid)}" src="${esc(th)}" alt="">`; else x.classList.remove('busy'); });   // two appraisals of one home both show it
+      if (r && r.added && navigator.onLine === false) toast('Kept on this phone. It sends by itself when the signal returns.'); }); });
+  }
+  // the tile's last line says what the tiles are arranged by
+  function leadByHTML(c, by) {
+    const l = c.main, say = (t, cls) => `<span class="lt-by${cls ? ' ' + cls : ''}">${t}</span>`;
+    if (l.became_file_at && by !== 'new' && by !== 'old') return say('Now a property file');
+    if (!TL.isOpen(l) && by !== 'new' && by !== 'old') return say(`Closed ${l.closed_at ? esc(shortDay(l.closed_at)) : ''} · ${esc(lbl(LEAD_CLOSED, l.closed_reason) || 'Closed')}`);
+    if (by === 'tasks') { const t = TL.tileTasks(c.goals); return say(t.open ? `${t.open} task${t.open === 1 ? '' : 's'} to do${t.late ? `, ${t.late} overdue` : ''}` : 'No tasks to do', t.late ? 'late' : ''); }
+    if (by === 'touch') return say(l.last_touch ? 'Last in touch ' + esc(shortDay(l.last_touch)) : 'Not in touch yet');
+    if (by === 'new' || by === 'old') return say('Added ' + esc(shortDay(l.created_at)));
+    if (by === 'golive') return say(leadLiveSay(l) || 'Buying, so no go-live');
+    if (by === 'suburb') return say(esc(LEADS.ctx.suburbs(l)[0] || 'Suburb not known'));
+    const s = l.step, d = s && nzDayOf(s.due_at), t = nzDayOf(Date.now());
+    return !s ? say('No next step') : d < t ? say(`Overdue: ${esc(s.title)}`, 'late') : say(`${esc(s.title)} · ${esc(shortDay(s.due_at))}`, d === t ? 'late' : '');
+  }
+  function leadTileHTML(c) {
+    const st = LEADS.st, l = c.main, own = leadOwnKey(l), d = leadTilePic(l, LEADS.docs), fr = LEADS.fresh.get(own), start = TL.startOf(l), src = TL.sourceOf(l), signs = (l.signs || []).map(k => TL.word(TL.SIGNS, k)).filter(Boolean);
+    const place = tileAddr(l.address || l.place), kind =l.kind === 'buyer' ? 'Buying' : 'Selling';
+    const bits = l.home ? [] : c.cid ? [c.rel && c.rel !== 'lead' ? 'Connected' : '', kind + (c.more ? ` + ${c.more} more` : ''), place && place !== c.name ? place : l.kind === 'seller' ? 'Address not known yet' : '']
+      : l.kind === 'buyer' ? ['Buying', 'Name not known'] : [signs.slice(0, 2).join(', ')], owner = l.home || !c.cid && l.kind !== 'buyer' ? homeWhose(l) : '';   // (homeWhose: escaped, with DNC beside whoever has it)
+    const f = TL.isReport(l) ? LEADS.rsBy.get(l.id) : null, lives = f ? rsLivesHTML(f.lives, f.looked_at) : '', typed = rsTypedHTML(LEADS.rsTyped.get(l.id));   // 110
+    const cam = !own ? '' : `<label class="lt-cam file-btn" data-ldpic="${esc(own)}" data-ldlead="${esc(l.id)}" title="Take a photo" aria-label="Take a photo for ${esc(c.cid ? c.name || 'this person' : leadPlace(l))}">${CAM_SVG}<input type="file" accept="image/*" capture="environment" data-ldcam="${esc(own)}"></label>`;
+    return `<li class="lt" data-lead="${esc(l.id)}"${c.cid ? ` data-person="${esc(c.cid)}"` : ''}><div class="lt-pic">${fr ? `<img class="lt-img" data-ldpic="${esc(own)}" src="${esc(fr)}" alt="">` : d ? picHTML(d, own) : LEADS.docs ? cam : ''}<span class="lt-kind">${TL.word(TL.STARTS, start)}</span>${l.pk && TL.isOpen(l) ? PUI.tag(l.pk) : ''}${src ? `<span class="lt-src">${esc(TL.word(TL.SOURCES, src))}</span>` : ''}</div>
+      <div class="lt-t">${plink(leadPath(l), `<strong translate="no">${dncTag(c.cid)}${esc(c.cid ?c.name || 'Name not known' : place || leadPlace(l))}</strong>`, 'lt-go')}<span class="lt-l" translate="no">${bits.filter(Boolean).map(esc).concat(owner || []).join(' · ')}</span>${lives ? `<span class="lt-l">${lives}</span>` : ''}${typed ? `<span class="lt-l ld-typed">${typed}</span>` : ''}${(l.doubts || []).length ? '<span class="lt-by late">Same person? Check on the lead</span>' : ''}${leadByHTML(c, st.by)}${l.became_file_at && okId(l.property_id) ? plink('properties/' + l.property_id, 'Property file', 'btn ghost lt-file') : ''}${PT.link((c.goals.find(g => g.kind === 'seller' && TL.isOpen(g)) || {}).property_id, '', 'lt-time')}${PUI.itsLead(l)}</div></li>`;
+  }
+  const leadPath = l => l.home ? 'properties/' + l.home : l.at ? l.at.to : LTAG.goalTo(l);   // 107: a home at Appraisal or Coming to market opens its property file; 105: the person at that goal, or the home
+  // "Suggest sources": leads with a note and no source yet. Nothing is ticked until he ticks it, and nothing is saved until Save
+  function leadSuggestHTML(all) {
+    const l = TL.toSuggest(all).filter(x => 'source' in x); if (!l.length) return '';   // a database without 099gives no source to fill
+    return `<details class="card tight lt-sug" id="ldSug"><summary>Suggest sources <span class="small">${l.length} lead${l.length === 1 ? ' has' : 's have'} a note but no source</span></summary>
+      <p class="small">Your note stays as it is. Tick the ones that are right, change any that aren't, then Save.</p>
+      <label class="lt-tickall"><input type="checkbox" data-nodirty id="ldSugAll"> Tick all</label>
+      <ul class="needs">${l.map(x => { const s = TL.suggest(x.came_from); return `<li data-sug="${esc(x.id)}"><label class="lt-tick"><input type="checkbox" data-nodirty data-sugon${s ? '' : ' disabled'} aria-label="Use this source for ${esc(x.name || leadPlace(x))}"></label><div class="what"><strong translate="no">${esc(x.name || leadPlace(x))}</strong><span class="small" translate="no">"${esc(x.came_from)}"</span><select data-nodirty data-sugsrc aria-label="Source for ${esc(x.name || leadPlace(x))}"><option value="">Choose a source</option>${TL.SOURCES.map(([k, t]) => `<option value="${k}"${k === s ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div></li>`; }).join('')}</ul>
+      <div class="toolbar"><button class="btn primary" type="button" id="ldSugSave">Save</button></div></details>`;
+  }
+  function leadSuggestWire(redo) {
+    const box = $('#ldSug'); if (!box) return;
+    const ticks = () => $$('[data-sugon]', box).filter(x => !x.disabled), say = () => { const n = ticks().filter(x => x.checked).length; $('#ldSugSave').textContent = n ? `Save ${n}` : 'Save'; $('#ldSugAll').checked = n > 0 && n === ticks().length; };
+    box.addEventListener('change', e => { if (e.target.id === 'ldSugAll') ticks().forEach(x => { x.checked = e.target.checked; });
+      if (e.target.matches('[data-sugsrc]')) { const t = $('[data-sugon]', e.target.closest('li')); t.disabled = !e.target.value; t.checked = !!e.target.value; } say(); });
+    $('#ldSugSave').addEventListener('click', async e => { const b = e.currentTarget, p = $$('[data-sug]', box).filter(li => $('[data-sugon]', li).checked).map(li => ({ id: li.dataset.sug, source: $('[data-sugsrc]', li).value }));
+      if (!p.length) return atBtn(b, 'Tick the ones to save first.', 'err');
+      const r = await leadCall(b, 'agent_lead_sources', { p }); if (!r) return; const n = +r.saved || 0; toast(`${n} source${n === 1 ? '' : 's'} saved.`); redo(); });
+  }
+  async function viewLeads(q0) {
+    q0 = typeof q0 === 'string' ? q0 : '';   // the search words, when the page is read again under him
+    let at = NAV_AT; NAV_AT = null;   // 108: where he was on the timelines, when he came Back to them. Kept until a chart is drawn, so not lost when they don't load the first time
+    const placed = () => { if (!at || $('#htWait')) return false; const ok = PT.back(at); at = null; return ok; };
     header('Leads', '', 0); actions(false);
     const head = `<span class="agent-flag af-plain">Only you see this</span>
-      <div class="p-head"><h1>Leads ${qm('Each card is a person, with their goals: a place they may sell or what they want to buy. Each goal is its own lead, with its own next step and its own ending. A goal shared by several people shows once, under the person to connect with first. A lead becomes a property file when you start a First visit or an appraisal from it. Sellers who come to you go straight to People.')}</h1>${plink('leads/new', '+ New', 'btn primary')}</div>
+      <div class="p-head"><h1>Leads ${qm('The people and homes that carry the Lead tag. Tap one for its page; it is the same page People and Properties open. A person leaves when you tap "I\'ve connected". A home leaves when you start a First visit or an appraisal on it. A person with several goals has one tile, and "+ 1 more" counts the others. Tap a source to see only those; tap it again to go back.')}</h1><span class="needbtns">${plink('leads/met', 'Out and about', 'btn ghost')}${plink('leads/new', '+ New', 'btn primary')}</span></div>
       <div data-capbox></div>`;   // 060: quick captures kept on this phone, at the top
+    PUI.stop(); PUI.safeOn();   // 107: a map left open is put away before the page is read again, and Buyer-safe is on when he comes to one
     if (OFF.on) { main().innerHTML = `<div class="view-pad" id="ldList">${head}<p class="small" id="ldListOff">Your leads need signal. They show here when it returns.</p></div>`; capPaint(); top(); return; }
     main().innerHTML = '<div class="loading">Loading...</div>';
     // 069: the sales report's follow-up beside the leads (Tim only): Lives in and looking at for each sales report lead, the sign-ups
     // waiting to open, and, on the Sales report chip, where people look from
     const rsGet = async (fn) => { try { const { data, error } = await sb.rpc(fn); return !error && Array.isArray(data) ? data : []; } catch (_) { return []; } };
-    const [all, rsFollow, rsWait, rsMoves] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting'), LEADS_TAB === 'report' ? rsGet('agent_report_moves') : []]);
+    const st = TL.readBack(TL.leadNone, tileStore('mreLeadsView')); if (st.view === 'map' || st.view === 'suburbs') hushAll();
+    // 108: the timelines are asked for now, but waited for only when what he looks at needs them: Timeline, or Tiles or List arranged by Likely
+    // go-live. TX: undefined while they are on their way, null on a database without them, false when they didn't load
+    let TX; const wantsTime = () => st.view === 'timeline' || st.by === 'golive' && (st.view === 'tiles' || st.view === 'list'), timeP = PT.load();
+    const [all0, rsFollow, rsWait, PX, early] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting'), PUI.load(), wantsTime() ? timeP : undefined, dncLoad()]); TX = early;
     if (!$('#main .loading')) return;
+    // 107: the property files at Appraisal or Coming to market sit with the leads. Without 107, Leads is only the leads
+    // 105: Leads is the people and homes that carry the Lead tag (Tim, 25 December 2026), so an open goal of someone connected isn't here
+    const all1 = PX ? PUI.join(all0, PX) : all0, all = LTAG.listed(all1, new Set(all1.filter(l => l.home).map(l => l.home))); if (!PX) { st.off = []; if (st.view === 'map' || st.view === 'suburbs') st.view = 'tiles'; }
+    // 108: the Timeline view, and Likely go-live to arrange by. Offered from the start, so nothing moves when the timelines arrive. On a database
+    // without them, neither is
+    let timed = !!PX; const timeIs = x => { TX = x; timed = !!PX && x !== null; if (x && timed) PT.goLives(all, x); if (!timed) { if (st.view === 'timeline') st.view = 'tiles'; if (st.by === 'golive') st.by = 'due'; } }; timeIs(TX);
     LEADS_BY = new Map(all.map(l => [l.id, l]));   // 063: each goal's people and picked card picture, for its picture
     const rsBy = new Map(rsFollow.filter(x => x && x.lead_id).map(x => [x.lead_id, x]));
-    const isRS = l => /^Dunedin sales report/.test(l.came_from || '');
-    if (LEADS_TAB === 'report' && !all.some(isRS) && !rsWait.length) LEADS_TAB = 'all';
-    const open = all.filter(l => l.status === 'open' && !l.became_file_at), done = all.filter(l => l.status !== 'open' || l.became_file_at);
-    const order = (a, b) => (a.step ? 0 : 1) - (b.step ? 0 : 1) || (a.step && b.step ? (a.step.due_at < b.step.due_at ? -1 : 1) : 0) || (a.created_at < b.created_at ? 1 : -1);
-    // one card per person (the goal's person to connect with first); a goal with no person yet is its own card
-    const cards = [], byP = new Map();
-    open.forEach(l => { const k = okId(l.contact_id) ? l.contact_id : 'lead:' + l.id; let c = byP.get(k);
-      if (!c) { c = { cid: okId(l.contact_id) ? l.contact_id : null, name: l.name, rel: l.relationship, goals: [] }; byP.set(k, c); cards.push(c); } c.goals.push(l); });
-    const fits = (g, k) => k === 'all' || (k === 'report' ? isRS(g) : g.kind === k);
-    const has = (c, k) => c.goals.some(g => fits(g, k));
-    const n = k => cards.filter(c => has(c, k)).length;
-    const shown = cards.filter(c => has(c, LEADS_TAB)).map(c => Object.assign({}, c, { goals: c.goals.filter(g => fits(g, LEADS_TAB)).sort(order) })).sort((a, b) => order(a.goals[0], b.goals[0]));
-    const stepLine = l => `<span class="small ld-step${leadDue(l) ? ' due' : ''}">${leadStepTxt(l)}</span>`;
-    const livesLine = l => { const f = rsBy.get(l.id), t = f ? rsLivesHTML(f.lives, f.looked_at) : ''; return t ? `<span class="small ld-lives">${t}</span>` : ''; };
+    const isRS = TL.isReport, hasRS = all.some(isRS) || rsWait.length > 0;
+    if (st.tab === 'report' && !hasRS) st.tab = 'all';
+    // a place's suburb is in its address; a buyer or a description speaks of one when its words name a suburb the other leads are in
+    const adSub = l => { const a = TL.hasAddress(l) ? l.address : looksLikeAddress(l.place) ? l.place : ''; return a ? String(APPR.suburbOf(a) || '').trim() : ''; };
+    const subs = [...new Set(all.map(adSub).filter(Boolean))], subBy = new Map(all.map(l => { const s = adSub(l), f = ' ' + String(l.find || l.place || '').toLowerCase().replace(/[^\p{L}\d]+/gu, ' ') + ' '; return [l.id, s ? [s] : TL.hasAddress(l) ? [] : subs.filter(x => f.includes(' ' + x.toLowerCase() + ' '))]; }));
+    const rsTyped = rsTypedBy(rsFollow);   // 110: the emails typed on the report and not confirmed yet
+    const L = LEADS = { st, all, rsBy, rsTyped, tl: TX, docs: null, fresh: new Map(), q: q0, moves: null, ctx: { q: '', suburbs: l => subBy.get(l.id) || [], photo: l => LEADS.fresh.has(leadOwnKey(l)) || !!leadTilePic(l, LEADS.docs) } };
+    const only = part => Object.assign(TL.leadNone(), part), any = only({ show: 'all' }), keepOf = s => all.filter(l => TL.leadFits(l, s, L.ctx));   // without the search words (L.ctx.q stays empty)
+    const tilesOf = (s, keep) => { const shows = only({ show: s.show }); return TL.leadTiles(all, keep || keepOf(s), TL.leadOrder(s.by, L.ctx), l => TL.leadFits(l, shows, {})); };
+    const stepLine = l => `<span class="small ld-step${leadDue(l) ? ' due' : ''}">${leadStepTxt(l)}</span>${st.by === 'golive' && l.pk ? `<span class="small ld-live">${leadLiveSay(l)}</span>` : ''}`;
+    const livesLine = l => { const f = rsBy.get(l.id), t = f ? rsLivesHTML(f.lives, f.looked_at) : '', e = rsTypedHTML(rsTyped.get(l.id)); return (t ? `<span class="small ld-lives">${t}</span>` : '') + (e ? `<span class="small ld-lives ld-typed">${e}</span>` : ''); };
     // Lead photos part 1: the picture slot first, then the goal's lines as they were
-    const goal = (c, l) => `<li data-lead="${esc(l.id)}"><div class="ld-grow">${leadPicSlot(l)}<div class="ld-gtxt"><span class="ld-g">${leadTag(l.kind)}${plink('leads/' + l.id, `<strong translate="no">${esc(c.cid ? leadPlace(l) : (l.contact_id || l.kind === 'buyer' ? 'Name not known' : 'Owner not known'))}</strong>`, 'ld-go')}</span>${stepLine(l)}${isRS(l) ? `${livesLine(l)}<span class="small ld-src">${esc(l.came_from)}</span>` : ''}${(l.doubts || []).length ? '<span class="small ld-doubtmark">Same person? Check on the lead</span>' : ''}${(l.people || []).length > 1 ? `<span class="small ld-with" translate="no">${esc(leadWith(l.people, l.contact_id))}${!l.connected_at && leadConnN(l.people) ? ' · ' + leadConnN(l.people) : ''}</span>` : ''}</div></div></li>`;
-    const card = c => { const g0 = c.goals[0], nm = c.cid ? `${plink('people/' + c.cid, `<strong translate="no">${esc(c.name || 'Name not known')}</strong>`, 'ld-who')}` : plink('leads/' + g0.id, `<strong translate="no">${esc(leadPlace(g0))}</strong>`, 'ld-who');
-      return `<li class="ld-card"${c.cid ? ` data-person="${esc(c.cid)}"` : ''}><div class="ld-head">${nm}<span class="ld-meta">${c.cid && c.rel && c.rel !== 'lead' ? '<span class="pill okp ld-conn">Connected</span>' : ''}${c.goals.length > 1 ? `<span class="small">${c.goals.length} goals</span>` : ''}</span></div><ul class="ld-goals">${c.goals.map(l => goal(c, l)).join('')}</ul></li>`; };
-    main().innerHTML = `<div class="view-pad" id="ldList">${head}
-      <div class="chip-row ld-tabs" role="tablist">${[['all', 'All'], ['seller', 'Selling'], ['buyer', 'Buying']].concat(all.some(isRS) || rsWait.length ? [['report', 'Sales report']] : []).map(([k, t]) => `<button class="chip" type="button" role="tab" data-ldtab="${k}" aria-selected="${LEADS_TAB === k}">${t} <span class="small">${n(k) + (k === 'report' ? rsWait.length : 0)}</span></button>`).join('')}</div>
-      ${shown.length ? `<div class="card tight"><ul class="needs ld-rows" id="ldRows">${shown.map(card).join('')}</ul></div>` : LEADS_TAB === 'report' ? '' : `<div class="card note tight"><p class="small" style="margin:0">${LEADS_TAB === 'buyer' ? 'No buyers yet.' : LEADS_TAB === 'seller' ? 'No sellers yet.' : 'No leads yet.'} Capture one with + New.</p></div>`}
-      ${LEADS_TAB === 'report' ? rsReportPartHTML(rsWait, rsMoves) : ''}
-      ${done.length ? `<details class="card tight" id="ldClosed"><summary>Closed, and now property files <span class="small">${done.length}</span></summary><ul class="needs">${done.map(l => `<li data-lead="${esc(l.id)}"><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(leadPlace(l))}</strong>`)}<span class="small">${l.name ? `<span translate="no">${esc(l.name)}</span> · ` : ''}${l.became_file_at ? 'Now a property file' : esc(lbl(LEAD_CLOSED, l.closed_reason) || 'Closed')}</span></div>${l.became_file_at && okId(l.property_id) ? `<span class="needbtns">${plink('properties/' + l.property_id, 'Property file', 'btn ghost')}</span>` : ''}</li>`).join('')}</ul></details>` : ''}
-    </div>`;
-    $$('[data-ldtab]').forEach(b => b.addEventListener('click', () => { LEADS_TAB = b.dataset.ldtab; viewLeads(); }));
+    const goal = (c, l) => `<li data-lead="${esc(l.id)}"><div class="ld-grow">${leadPicSlot(l)}<div class="ld-gtxt"><span class="ld-g">${leadTag(l.kind)}${plink(leadPath(l), `<strong translate="no">${l.home ? homeWhose(l) : esc(c.cid ? leadPlace(l) : (l.contact_id || l.kind === 'buyer' ? 'Name not known' : 'Owner not known'))}</strong>`, 'ld-go')}</span>${stepLine(l)}${isRS(l) ? `${livesLine(l)}<span class="small ld-src">${esc(l.came_from)}</span>` : ''}${(l.doubts || []).length ? '<span class="small ld-doubtmark">Same person? Check on the lead</span>' : ''}${(l.people || []).length > 1 ? `<span class="small ld-with" translate="no">${leadWith(l.people, l.contact_id)}${!l.connected_at && leadConnN(l.people) ? ' · ' + leadConnN(l.people) : ''}</span>` : ''}</div></div></li>`;
+    const card = c => { const g0 = c.goals[0], nm = c.cid ? `${plink('people/' + c.cid, `<strong translate="no">${dncTag(c.cid)}${esc(c.name || 'Name not known')}</strong>`, 'ld-who')}` : plink(leadPath(g0), `<strong translate="no">${esc(leadPlace(g0))}</strong>`, 'ld-who');
+      return `<li class="ld-card"${c.cid ? ` data-person="${esc(c.cid)}"` : ''}><div class="ld-head">${nm}<span class="ld-meta">${PX && c.goals.some(l => l.pk) ? PUI.tag(c.goals.reduce((k, l) => window.PIPE.rank(l.pk) > window.PIPE.rank(k) ? l.pk : k, '')) : ''}${c.cid && c.rel && c.rel !== 'lead' ? '<span class="pill okp ld-conn">Connected</span>' : ''}${c.goals.length > 1 ? `<span class="small">${c.goals.length} goals</span>` : ''}</span></div><ul class="ld-goals">${c.goals.map(l => goal(c, l)).join('')}</ul></li>`; };
+    // the closed ones, and those now property files, as their one-line rows (Show: Closed or All, in the List view)
+    const closedRow = l => `<li data-lead="${esc(l.id)}"><div class="what">${plink(leadPath(l), `<strong translate="no">${esc(leadPlace(l))}</strong>`)}<span class="small">${l.name ? `<span translate="no">${dncTag(l.contact_id)}${esc(l.name)}</span> · ` : ''}${l.became_file_at ? 'Now a property file' : esc(lbl(LEAD_CLOSED, l.closed_reason) || 'Closed')}</span></div>${l.became_file_at && okId(l.property_id) ? `<span class="needbtns">${plink('properties/' + l.property_id, 'Property file', 'btn ghost')}</span>` : ''}</li>`;
+    main().innerHTML = `<div class="view-pad" id="ldList"><div id="ldHd">${head}${tileFindHTML('ld', 'Search names, places, notes', st, q0)}</div>${PX ? '<div id="ldPv" class="no-print"></div>' : ''}
+      <div id="ldMiss">${dncMiss()}</div><div id="ldTop"></div><div id="ldSugAt">${leadSuggestHTML(all0)}</div><div id="ldOut"></div>${PX ? `<p class="small ld-lofoot" id="ldFoot">${plink('leads/lockedon', PX.waiting ? `LockedOn: ${+PX.waiting} to check` : 'LockedOn')}</p>` : ''}</div>`;
+    const box = $('#ldList');
+    // 107: the map and the suburbs draw into the same place as the tiles. While Buyer-safe is on, all that could name anyone (the search and
+    // its words, the filters, the sources, the captures) is taken out of the page in both, and comes back as it was when it is off. Going between
+    // the two keeps it as it is; coming from Tiles or List turns it on
+    const topAt = $('#ldTop'), panelAt = $('#ldFp'), suggestAt = $('#ldSugAt'), veil = PUI.veil([$('#ldHd'), $('#ldMiss'), topAt, suggestAt, $('#ldFoot')].filter(Boolean));
+    const inMap = () => !!PX && (st.view === 'map' || st.view === 'suburbs'), inTime = () => timed && st.view === 'timeline'; let map = null, homes = [], goals = [], homesOf_ = 0, focus = null;
+    const narrowed = () => !!L.q.trim() || TL.panelOn(st, TL.leadNone).length > 0 || !!st.src || st.tab !== 'all';
+    const mapLine = safe => { const onMap = st.view === 'map'; return [st.show === 'closed' ? (onMap ? 'Closed leads are not on the map.' : 'Closed leads are not counted here.') : st.tab === 'buyer' ? (onMap ? 'Buyers are never on the map. Suburbs counts them.' : 'Only buyers, by the suburbs they are looking in.') : homes.length === homesOf_ && homes.length ? `${homes.length} home${homes.length === 1 ? '' : 's'}.` : `Showing ${homes.length} of ${homesOf_} homes.`, narrowed() && safe ? 'Your filters still apply.' : ''].filter(Boolean).join(' '); };
+    const mapOut = shown => { goals = shown.flatMap(c => c.goals); homes = PUI.groups(goals, PX);
+      if (map && map.kind === st.view && map.host.isConnected) return map.redraw(true);
+      const o = { X: PX, all: () => homes, goals: () => goals, dots: () => homes, docs: () => L.docs, line: mapLine, onSafe: on => { veil(on); if (on) drawViews(); else { capPaint(); drawTop(); } } }, onMap = st.view === 'map';
+      $('#ldOut').innerHTML = `<div class="pm" id="${onMap ? 'ldMap' : 'ldSubs'}"></div>`; map = onMap ? PUI.mount($('#ldMap'), Object.assign(o, { focus })) : PUI.suburbs($('#ldSubs'), o); focus = null; };
+    box.addEventListener('click', e => { const b = e.target.closest('[data-ps]'); if (!b) return; focus = { key: b.dataset.ps, name: b.querySelector('strong').textContent }; const m = $('[data-tf="view"][data-v="map"]', box); if (m) m.click(); top(); });
+    // the source row, the kind chips with the Tiles or List switch, and what is on. A source's count is its tiles under the kind chosen,
+    // a kind's its tiles under the source chosen; search and the filters don't move them ("2 of 9 match")
+    // typed: only the search words changed, so the filters, the counts and the tiles already made are kept
+    const tiles = tileKeep(leadTileHTML, c => c.goals.map(g => g.id).join()), rows = tileKeep(card, c => c.goals.map(g => g.id).join()); let kept = [], base = 0;
+    const drawTyped = () => { const shown = tilesOf(st, L.q.trim() ? kept.filter(l => TL.leadFits(l, any, { q: L.q })) : kept), on = narrowed() || st.off.length > 0;
+      if (PX) homesOf_ = PUI.groups(all.filter(l => TL.leadFits(l, only({}), L.ctx)), PX).length;
+      const nh = inMap() || inTime() ? PUI.groups(shown.flatMap(c => c.goals), PX).length : 0;   // the map, the suburbs and the timeline count homes
+      $('#ldSaid', topAt).innerHTML = inMap() || inTime() ? tileSaidHTML(nh, homesOf_, 'home', 'homes', tfActive(st), on) : tileSaidHTML(shown.length, base, 'lead', 'leads', tfActive(st), on); return shown; };
+    const drawViews = () => { if (PX) $('#ldPv').innerHTML = PUI.viewsHTML(st, timed); };
+    const drawTop = () => { drawViews();
+      const row = $('#ldSrc', topAt), left = row ? row.scrollLeft : 0, count = part => tilesOf(only(Object.assign({ show: st.show }, part))).length;
+      const inSrc = k => count({ tab: st.tab, src: k }), inTab = k => count({ src: st.src, tab: k }) + (k === 'report' && (!st.src || st.src === 'sales_report') ? rsWait.length : 0);
+      const used = TL.SOURCES.filter(([k]) => k === st.src || all.some(l => TL.sourceOf(l) === k && TL.leadFits(l, only({ show: st.show }), {})));
+      const kinds = [['seller', 'Selling'], ['buyer', 'Buying']].concat(hasRS ? [['report', 'Sales report']] : []);
+      kept = keepOf(st); base = count({ src: st.src, tab: st.tab }); tiles.clear(); rows.clear();
+      topAt.innerHTML = `${used.length ? `<p class="lt-k" id="ldSrcK">Where they came from</p><div class="lt-scroll" id="ldSrc" role="group" aria-labelledby="ldSrcK">${tfChip(st, 'src', '', 'All', inSrc(''))}${used.map(([k, t]) => tfChip(st, 'src', k, esc(t), inSrc(k))).join('')}</div>` : ''}
+        <div class="lt-tabs ld-tabs">${kinds.map(([k, t]) => tfChip(st, 'tab', k, t, inTab(k), ` data-ldtab="${k}"`)).join('')}${PX ? '' : `<span class="lt-sw" role="group" aria-label="How they show">${tfChip(st, 'view', 'tiles', 'Tiles')}${tfChip(st, 'view', 'list', 'List')}</span>`}</div><div id="ldSaid"></div>`;
+      const now = $('#ldSrc', topAt); if (now) now.scrollLeft = left; return drawTyped(); };
+    const drawPanel = () => { panelAt.innerHTML = `<div class="p-head"><h2>Filter</h2><button class="btn ghost" type="button" data-tfdone>Done</button></div>
+      ${tfRow('Show', tfPick(st, 'show', [['open', 'Open'], ['closed', 'Closed'], ['all', 'All']]))}${tfRow('Starts from', tfPick(st, 'start', [['', 'Any']].concat(TL.STARTS)))}${tfRow('Tipped off by', tfPick(st, 'signs', [['', 'Any sign']].concat(TL.SIGNS)))}
+      ${tfRow('Still to find', tfPick(st, 'todo', TL.TODO))}${tfRow('Date added', tfPick(st, 'added', TL.ADDED))}${tfDates(st)}${tfRow('Tags', tfTags(st, all.flatMap(l => (l.tags || []).map(t => t.name))))}
+      ${tfRow('Interested in', tfHome(st, homesOf(all), 'ldHome'))}${tfRow('Suburb', tfSuburb(st, subs))}${tfRow('Arrange by', tfPick(st, 'by', TL.LEAD_BY.filter(x => timed || x[0] !== 'golive')))}`; };
+    const drawOut = (shown, typed) => { placeLater(); if (!inTime()) at = null; if (inMap()) return mapOut(shown); if (map) { PUI.stop(); PUI.safeOn(); map = null; veil(false); capPaint(); }
+      if (inTime()) return PT.draw($('#ldOut'), { D: TX, place: at, homes: PUI.groups(shown.flatMap(c => c.goals), PX), empty: st.tab === 'buyer' ? 'Buyers have no timeline here.' : st.show === 'closed' ? 'Closed leads are not on the timeline.' : narrowed() || st.off.length ? 'No homes match.' : 'No homes yet. Capture a lead with + New.' });
+      const none = !all.length || (!L.q.trim() && !st.src && !st.off.length && !TL.panelOn(st, TL.leadNone).length), out = [], pics = st.view === 'tiles';
+      const open = pics ? shown : shown.map(c => Object.assign({}, c, { goals: c.goals.filter(TL.isOpen) })).filter(c => c.goals.length), done = pics ? [] : shown.flatMap(c => c.goals.filter(g => !TL.isOpen(g)));
+      const fill = () => { if (open.length) (pics ? tiles : rows).put($('#ldRows'), open); if (pics) tileThumbs(); else leadPicsPaint(typed && L.docs); };
+      if (typed && open.length && $('#ldRows') && !done.length && !$('#ldClosed')) return fill();
+      if (timed && TX === false && st.by === 'golive' && open.length) out.push('<div class="card note tight" id="ldLiveGone"><p class="small" style="margin:0" role="status">The go-live dates didn\'t load. Check you have signal, then try again.</p><div class="toolbar"><button type="button" class="btn ghost" data-htagain>Try again</button></div></div>');   // 108
+      if (pics) { if (open.length) out.push('<ul class="lt-grid" id="ldRows"></ul>'); }
+      else {
+        if (open.length) out.push('<div class="card tight"><ul class="needs ld-rows" id="ldRows"></ul></div>');
+        if (done.length) out.push(`<div class="card tight" id="ldClosed"><h2 class="ld-rshead">Closed, and now property files <span class="small">${done.length}</span></h2><ul class="needs">${done.map(closedRow).join('')}</ul></div>`); }
+      if (!shown.length && st.tab !== 'report') out.push(`<div class="card note tight"><p class="small" style="margin:0">${none ? (st.tab === 'buyer' ? 'No buyers yet.' : st.tab === 'seller' ? 'No sellers yet.' : 'No leads yet.') + ' Capture one with + New.' : 'No leads match.'}</p></div>`);
+      if (st.tab === 'report') { out.push(rsReportPartHTML(rsWait, L.moves || []));
+        if (!L.moves) { L.moves = []; rsGet('agent_report_moves').then(m => { L.moves = m; if (LEADS === L && st.tab === 'report' && box.isConnected) draw(); }); } }
+      $('#ldOut').innerHTML = out.join(''); fill(); };
+    const draw = (panel, typed) => { if (!timed) timeIs(TX); if (panel) drawPanel(); drawOut(typed ? drawTyped() : drawTop(), typed); };
+    const docsIn = async () => { const [by, byC, circles] = await Promise.all([leadPicsLoad([...new Set(all.map(l => l.property_id).filter(okId))], 'property_id'), leadPicsLoad([...new Set(all.flatMap(leadCids))], 'contact_id'), PFU.circles()]);
+      if (LEADS !== L || !box.isConnected) return; L.docs = { by, byC, circles }; if (st.view === 'tiles' || st.todo.length) draw(); if (map && map.pics) map.pics(); };   // the List view reads its own small pictures
+    tileWire({ box, st, none: TL.leadNone, key: 'mreLeadsView', q: v => { L.q = v; }, draw });
+    leadSuggestWire(viewLeads);
+    // 108: the timelines arriving after the page is drawn. Only a page showing them is drawn again: never the Map or Suburbs, so never one with
+    // Buyer-safe on, never under a finger, and never while the page is moving. A touch that becomes a scroll has its pointer cancelled while the finger
+    // is still down, so a touch is over only when the finger lifts (heard on what was touched, which gets it even once it is off the page)
+    let down = false, held = null, tm = 0; const moving = () => Date.now() - SCROLLED < 200, rest = () => { clearTimeout(tm); tm = setTimeout(() => { if (down || !held) return; if (moving()) return rest(); const f = held; held = null; f(); }, 120); };
+    const lift = () => { if (down) { down = false; rest(); } }, off = e => { if (!e.touches.length) lift(); };
+    box.addEventListener('pointerdown', () => { down = true; }); ['pointerup', 'pointercancel', 'pointerleave'].forEach(k => box.addEventListener(k, e => { if (e.pointerType !== 'touch') lift(); }));
+    box.addEventListener('touchstart', e => ['touchend', 'touchcancel'].forEach(k => e.target.addEventListener(k, off, { passive: true })), { passive: true });
+    // where the keyboard is, put back on the same link, chip or button once the page is drawn again
+    const spot = () => { const f = document.activeElement, k = f && box.contains(f) && ['tf', 'tfx', 'tfclear', 'ldcam'].find(x => f.dataset[x] != null), to = f && f.closest('#ldOut a') && f.getAttribute('href');
+      return () => { if (!k && !to || f.isConnected) return; const b = to ? $$('#ldOut a').find(a => a.getAttribute('href') === to) : $$(f.tagName, box).find(x => x.dataset[k] === f.dataset[k] && x.dataset.v === f.dataset.v); if (b) b.focus({ preventScroll: true }); }; };
+    // again: he tapped Try again, so the keyboard goes to what came
+    const timeIn = (x, again) => { if (LEADS !== L || !box.isConnected) return; if (down || moving()) { held = () => timeIn(x, again); if (!down) rest(); return; } const on = wantsTime(); timeIs(x); L.tl = TX;
+      if (!on) { if (PX && !timed && !inMap()) { if (panelAt.hidden) drawPanel(); if (!$('#ldPv').contains(document.activeElement)) drawViews(); } return; }   // a database without 108: neither is offered after all
+      const back = spot(); draw(!timed); placed(); back(); const b = again && document.activeElement === document.body && $('#ldOut .ht-box, #ldOut [data-htagain], #ldRows a'); if (b) b.focus({ preventScroll: true }); };
+    if (TX === undefined) timeP.then(x => timeIn(x));
+    box.addEventListener('click', async e => { if (!e.target.closest('[data-htagain]')) return; TX = L.tl = undefined; draw(); timeIn(await PT.load(), true); });
     // 069: where people look from: a tap on a line shows who
-    $$('[data-mv]').forEach(b => b.addEventListener('click', () => { const w = b.nextElementSibling, on = b.getAttribute('aria-expanded') !== 'true'; b.setAttribute('aria-expanded', String(on)); if (w) w.hidden = !on; }));
+    box.addEventListener('click', e => { const b = e.target.closest('[data-mv]'); if (!b) return; const w = b.nextElementSibling, on = b.getAttribute('aria-expanded') !== 'true'; b.setAttribute('aria-expanded', String(on)); if (w) w.hidden = !on; });
     // the camera square on a goal with no picture: the photo goes through the one uploader onto the lead's place (063: or with a buyer), and shows at once
     // from the phone's own copy (it sends by itself if there is no signal just now)
-    const rows = $('#ldRows'); if (rows) rows.addEventListener('change', async e => {
+    $('#ldOut').addEventListener('change', async e => {
       const inp = e.target.closest && e.target.closest('[data-ldcam]'); if (!inp) return;
       const files = Array.from(inp.files || []), pid = inp.dataset.ldcam, slot = inp.closest('[data-ldpic]'); inp.value = ''; if (!files.length || !slot) return;
       slot.classList.add('busy');
       // 063: on a buyer's goal ('c:<person>') the photo is filed with the person to connect with first
       const r = await rqAdd(files, pid.startsWith('c:') ? { cid: pid.slice(2), kind: 'Photo' } : { pid, kind: 'Photo' }), it = r && r.keys.length ? RQ.items.get(r.keys[0]) : null, th = it ? rqThumb(it) : '';
-      if (!slot.isConnected) return;
-      if (th) slot.outerHTML = `<img class="ld-pic" data-ldpic="${esc(pid)}" src="${esc(th)}" alt="">`; else { slot.classList.remove('busy'); if (r && r.added) leadPicsPaint(); }
+      if (th) L.fresh.set(pid, th);   // stays on the tile while he searches and filters
+      if (!box.isConnected) return;   // a tile a search has taken out of the list is put back later, so it is painted too
+      if (th) slot.outerHTML = `<img class="${slot.classList.contains('lt-cam') ? 'lt-img' : 'ld-pic'}" data-ldpic="${esc(pid)}" src="${esc(th)}" alt="">`; else { slot.classList.remove('busy'); if (r && r.added) { if (st.view === 'tiles') docsIn(); else leadPicsPaint(); } }
       if (r && r.added && navigator.onLine === false) toast('Kept on this phone. It sends by itself when the signal returns.');
     });
-    leadPicsPaint();
-    capPaint(); top();
+    docsIn();
+    capPaint(); if (!placed()) top();
   }
 
   // Quick capture (Tim: "Quick capture, enrich later"): seller or buyer, a place or address, a line of notes, a link, a screenshot.
@@ -12863,30 +13540,56 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // Save carries a fresh key made here, so a send repeated after a lost reply is the same lead.
     header('New lead', '', 0); actions(false);
     let chosen = null, shot = null, fromCap = null;
-    const from = CAP_OPEN; CAP_OPEN = null;   // 060: a kept capture the database refused, put back here to fix ("Open it")
-    main().innerHTML = `<div class="view-pad" id="ldNew"><span class="agent-flag af-plain">Only you see this</span><h1>New lead</h1>
+    const from = capMet(CAP_OPEN) ? null : CAP_OPEN; CAP_OPEN = null;   // 060: a kept capture the database refused, put back here to fix ("Open it"); 101: never someone he met, who has a form of their own
+    // 099 (Tim, 22 December 2026): the photo first, then what he starts from (a person, a property or only a description), where it came
+    // from and what tipped him off. A place is always a seller's; Selling or Buying is asked only of a person
+    let start = 'property', src = '', signs = [];
+    const chips = (attr, list, name) => `<div class="lt-scroll" role="group" aria-label="${esc(name)}">${list.map(([k, t]) => `<button class="chip lt-chip" type="button" ${attr}="${k}" aria-pressed="false">${esc(t)}</button>`).join('')}</div>`;
+    main().innerHTML = `<div class="view-pad" id="ldNew"><span class="agent-flag af-plain">Only you see this</span><div class="p-head"><h1>New lead</h1>${plink('leads', 'Cancel', 'btn ghost ln-cancel')}</div>
       <div data-capbox></div>
       ${from ? `<p class="small ld-fromcap" id="ldFromCap">From a capture kept on this phone${from.reason ? ` (it didn't save: ${esc(from.reason)})` : ''}. It stays kept until you save it here.</p>` : ''}
-      <div class="chip-row" role="radiogroup" aria-label="Seller or buyer"><label class="chip"><input type="radio" name="ldKind" value="seller" checked>A seller I spotted</label><label class="chip"><input type="radio" name="ldKind" value="buyer">A buyer looking</label></div>
-      <label class="f" for="ldPlace">Place or address</label><input type="text" id="ldPlace" maxlength="300" autocomplete="off" placeholder="12 Sample Place, Kenmure, or just Kenmure">
+      <div id="ldShotRow"><label class="ln-shot file-btn" id="ldShotBox"><img id="ldShotPic" alt="The picture you chose" hidden><span class="ln-shott"><strong id="ldShotT">Take or add a photo</strong><span class="small" id="ldShotOpt">optional</span></span><input type="file" accept="image/*" id="ldShot"></label>
+        <p class="small ln-shotn"><span id="ldShotName"></span><button class="btn link" type="button" id="ldShotOff" hidden>Take it off</button></p></div>
+      <p class="lt-k">I'm starting from</p><div class="ln-start" role="group" aria-label="I'm starting from">${[['person', 'A person'], ['property', 'A property'], ['description', 'A description']].map(([k, t]) => `<button class="chip lt-chip" type="button" data-ldfrom="${k}" aria-pressed="false">${t}</button>`).join('')}</div>
+      <div class="chip-row" id="ldKindRow" role="radiogroup" aria-label="Seller or buyer" hidden><label class="chip"><input type="radio" name="ldKind" value="seller" checked>May be selling</label><label class="chip"><input type="radio" name="ldKind" value="buyer">Looking to buy</label></div>
+      <div id="ldWhoTop"></div>
+      <label class="f" for="ldPlace" id="ldPlaceL"></label><input type="text" id="ldPlace" maxlength="300" autocomplete="off">
       <p class="small" id="ldNoSig"${navigator.onLine === false || OFF.on ? '' : ' hidden'}>No signal. Matches are checked when it sends.</p>
       <div id="ldMatches"></div><p class="small ld-was" id="ldWasFile" hidden></p>
-      <label class="f" for="ldNotes">A line of notes</label><textarea id="ldNotes" rows="2" maxlength="20000"></textarea>
+      <div id="ldSrcRow" hidden><p class="lt-k">Where it came from</p>${chips('data-ldsrc', TL.SOURCES.filter(x => x[0] !== 'sales_report'), 'Where it came from')}</div>
+      <div id="ldSignRow" hidden><p class="lt-k">What tipped you off <span class="ln-any">(tap any)</span></p>${chips('data-ldsign', TL.SIGNS, 'What tipped you off')}</div>
+      <label class="f" for="ldNotes">A line of detail <span class="opt">(optional)</span></label><textarea id="ldNotes" rows="2" maxlength="20000"></textarea>
       <label class="f" for="ldLink">Link to the post or listing <span class="opt">(optional)</span></label><input type="url" id="ldLink" maxlength="1000" inputmode="url" placeholder="https://">
-      <div class="toolbar" id="ldShotRow"><label class="btn ghost file-btn">Add a screenshot<input type="file" accept="image/*" id="ldShot"></label><span class="small" id="ldShotName"></span></div>
-      <p class="small" id="ldBuyerNote" hidden>A buyer has no property yet, so keep the link and paste their words in the notes. Files come later.</p>
+      <p class="small" id="ldBuyerNote" hidden>A buyer has no property yet, so a photo is filed with the person: add their name. Paste their words in the detail.</p>
+      <div id="ldWhoEnd"></div>
       <details class="pf-edit" id="ldWho"><summary>Who, if you know</summary>
         <label class="f" for="ldName">Name</label><input type="text" id="ldName" maxlength="200" autocomplete="off">
         <div class="row2 stack"><div><label class="f" for="ldEmail">Email</label><input type="email" id="ldEmail" maxlength="200" autocomplete="off"></div><div><label class="f" for="ldPhone">Phone</label><input type="tel" id="ldPhone" maxlength="40" autocomplete="off"></div></div>
         <div class="row2 stack"><div><label class="f" for="ldSocial">Message them on</label><input type="text" id="ldSocial" maxlength="300" autocomplete="off" placeholder="Their profile name or link"></div><div><label class="f" for="ldSocialL">Platform</label><input type="text" id="ldSocialL" maxlength="60" list="ldSocialList" placeholder="Messenger"><datalist id="ldSocialList">${LEAD_SOCIAL.map(s => `<option value="${esc(s)}">`).join('')}</datalist></div></div>
         <div class="chip-row" role="radiogroup" aria-label="How you got their details"><label class="chip"><input type="radio" name="ldGot" value="given" checked>They gave me these</label><label class="chip"><input type="radio" name="ldGot" value="found">I found these</label></div>
         <label class="f" for="ldWhere">Where you found them <span class="opt">(if found)</span></label><input type="text" id="ldWhere" maxlength="200" placeholder="Facebook profile, Relab, a letterbox">
-        <div class="row2 stack"><div><label class="f" for="ldFrom">Where it came from</label><input type="text" id="ldFrom" maxlength="200" placeholder="Facebook group, Trade Me, word of mouth"></div><div><label class="f" for="ldTold">Who told you</label><input type="text" id="ldTold" maxlength="200"></div></div>
+        <div class="row2 stack"><div><label class="f" for="ldFrom">A note on where it came from</label><input type="text" id="ldFrom" maxlength="200" placeholder="Which group, round or event"></div><div><label class="f" for="ldTold">Who told you</label><input type="text" id="ldTold" maxlength="200"></div></div>
       </details>
       <div class="toolbar"><button class="btn primary" type="button" id="ldSave">Save lead</button></div>
       <div class="toolbar" id="ldRefDiffRow" style="display:none"><button class="btn ghost" type="button" id="ldRefDiff">It's a different property</button></div>
     </div>`;
     const kind = () => ($('input[name="ldKind"]:checked') || {}).value || 'seller';
+    const pressed = () => { $$('[data-ldfrom]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ldfrom === start))); $$('[data-ldsrc]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ldsrc === src))); $$('[data-ldsign]').forEach(b => b.setAttribute('aria-pressed', String(signs.includes(b.dataset.ldsign)))); };
+    // what the page asks for, by what he starts from; anything typed stays where it is
+    const setStart = s => { start = s; const who = $('#ldWho'), per = s === 'person', at = $(per ? '#ldWhoTop' : '#ldWhoEnd'); if (who.parentElement !== at) at.appendChild(who); if (per) who.open = true;
+      $('#ldKindRow').hidden = !per; if (!per && kind() === 'buyer') $('input[name="ldKind"][value="seller"]').checked = true;
+      $('#ldPlaceL').innerHTML = per ? 'Their place, or where they are looking <span class="opt">(if you know)</span>' : s === 'property' ? 'Address, or as much as you know' : 'Describe it';
+      $('#ldPlace').placeholder = s === 'description' ? 'The house over the road, next to the chapel' : '12 Sample Place, Kenmure, or just Kenmure'; pressed(); forKind(); };
+    const forKind = () => { const b = kind() === 'buyer'; $('#ldBuyerNote').hidden = !b; $('#ldSrcRow').hidden = !LEAD_TELLS; $('#ldSignRow').hidden = b || !LEAD_TELLS; $('#ldMatches').hidden = b || start === 'description'; };
+    $('#ldNew').addEventListener('click', e => { const b = e.target.closest('[data-ldfrom],[data-ldsrc],[data-ldsign]'); if (!b) return; leaveKept(); JDIRTY = true;
+      if (b.dataset.ldfrom) { setStart(b.dataset.ldfrom); return wasFile(); }
+      if (b.dataset.ldsrc) src = src === b.dataset.ldsrc ? '' : b.dataset.ldsrc; else { const k = b.dataset.ldsign; signs = signs.includes(k) ? signs.filter(x => x !== k) : signs.concat(k); } pressed(); });
+    // whether the photo can be read, looked at as soon as it is chosen by the same rules it is filed by: '' when it can, else why not
+    let shotUrl = '', shotRead = null;
+    const setShot = f => { shot = f || null; shotRead = shot ? rqPrepare(shot, { pid: null, kind: leadShotKind(shot) }).then(() => '', e => e.message || 'This picture couldn\'t be read.') : null; shotPaint(); };
+    const shotPaint = () => { const im = $('#ldShotPic'); if (shotUrl) { try { URL.revokeObjectURL(shotUrl); } catch (_) { } shotUrl = ''; } if (shot) { try { shotUrl = URL.createObjectURL(shot); } catch (_) { } }
+      im.hidden = !shotUrl; if (shotUrl) im.src = shotUrl; else im.removeAttribute('src'); $('#ldShotBox').classList.toggle('has', !!shot); $('#ldShotT').textContent = shot ? 'Change it' : 'Take or add a photo'; $('#ldShotOpt').hidden = !!shot; $('#ldShotName').textContent = shot ? shot.name : ''; $('#ldShotOff').hidden = !shot; };
+    $('#ldShotOff').addEventListener('click', () => { $('#ldShot').value = ''; setShot(null); });
     // the same matching as the later save and the Appraisal and address flow: an exact or loose match is offered, and a second record is
     // saved only after "It's a different property"
     const po = { input: $('#ldPlace'), box: $('#ldMatches'), props: [], attr: 'ld-prop', pick: 'Use this one', differId: 'ldDiffer',
@@ -12894,7 +13597,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const pick = addrPicker(po);
     let removed = [];
     // a Removed file's old address, still within its 30 days: said with the date before he saves (he can carry on)
-    const wasFile = () => { const box = $('#ldWasFile'); if (!box) return; const a = addrNorm($('#ldPlace').value), s = a.length >= 3 && kind() === 'seller' ? removed.find(x => addrNorm((x.kept || {}).address) === a || APPR.addrMatch((x.kept || {}).address || '', $('#ldPlace').value) === 'same') : null;
+    const wasFile = () => { const box = $('#ldWasFile'); if (!box) return; const a = addrNorm($('#ldPlace').value), s = a.length >= 3 && kind() === 'seller' && start !== 'description' ? removed.find(x => addrNorm((x.kept || {}).address) === a || APPR.addrMatch((x.kept || {}).address || '', $('#ldPlace').value) === 'same') : null;
       box.hidden = !s; box.textContent = s ? `This address was a property file you removed on ${shortDay(s.at)}. You can bring it back from Properties, under Removed, until ${shortDay(shelfGoneOn(s.at))}. Saving here starts a lead instead, and the file then can't come back while the lead has the address.` : ''; };
     // the database's refusal of a loose match ("Choose it, or say it is a different property") when the records on file never came
     // (weak signal): the records are read again and the match shown, and "It's a different property" is offered beside the refusal
@@ -12905,7 +13608,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // The kept card keeps its own copy of the screenshot. From then on nothing he types or picks is cleared: his first input on any
     // field turns Save back on and removes only the kept card. A screenshot is never uploaded onto a property file.
     let keptView = false;
-    const clearForm = () => { shot = null; chosen = null; $('#ldShot').value = ''; $('#ldShotName').textContent = '';
+    const clearForm = () => { chosen = null; src = ''; signs = []; $('#ldShot').value = ''; setShot(null); pressed();
       ['ldPlace', 'ldNotes', 'ldLink', 'ldName', 'ldEmail', 'ldPhone', 'ldSocial', 'ldSocialL', 'ldWhere', 'ldFrom', 'ldTold'].forEach(i => { $('#' + i).value = ''; }); const g = $('input[name="ldGot"][value="given"]'); if (g) g.checked = true;
       forceDiff = false; refRow.style.display = 'none'; wasFile(); pick.draw(); };
     const leaveKept = () => { if (!keptView) return; keptView = false; const k = $('#ldShotKept'); if (k) k.remove(); $('#ldSave').disabled = false; };
@@ -12918,32 +13621,46 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (from) {   // 060: everything the kept capture held, back in the form; it stays kept on the phone until this saves or is kept again
       const q = from.p || {}, set = (id, x) => { const el = $('#' + id); if (el && x != null) el.value = x; };
       const kr = $(`input[name="ldKind"][value="${q.kind === 'buyer' ? 'buyer' : 'seller'}"]`); if (kr) kr.checked = true;
-      set('ldPlace', from.place || q.address || q.place || ''); set('ldNotes', q.notes); set('ldLink', q.link); set('ldFrom', q.came_from); set('ldTold', q.told_by);
+      src = TL.word(TL.SOURCES, q.source) ? q.source : ''; signs = (Array.isArray(q.signs) ? q.signs : []).filter(k => TL.word(TL.SIGNS, k));
+      setStart(['person', 'property', 'description'].includes(from.start) ? from.start : q.kind === 'buyer' ? 'person' : 'property'); if (kr) { kr.checked = true; forKind(); }
+      set('ldPlace', q.address || q.place || (okId(q.property_id) || !from.start ? from.place : '') || ''); set('ldNotes', q.notes); set('ldLink', q.link); set('ldFrom', q.came_from); set('ldTold', q.told_by);
       set('ldName', q.name); set('ldEmail', q.email); set('ldPhone', q.phone); set('ldSocial', q.social); set('ldSocialL', q.social_label); set('ldWhere', q.email_where);
       const gr = $(`input[name="ldGot"][value="${q.email_got === 'found' ? 'found' : 'given'}"]`); if (gr) gr.checked = true;
       if (q.name || q.email || q.phone || q.social || q.came_from || q.told_by) $('#ldWho').open = true;
       if (okId(q.property_id)) chosen = q.property_id;
       fromCap = from.key;
       const it = from.shot ? RQ.items.get(from.shot) : null;
-      if (it && it.blob) { try { shot = new File([it.blob], it.name || 'screenshot', { type: it.mime }); $('#ldShotName').textContent = shot.name; } catch (_) { } }
-    }
+      if (it && it.blob) { try { setShot(new File([it.blob], it.name || 'screenshot', { type: it.mime })); } catch (_) { } }
+    } else setStart('property');
+    // a database without 099has nowhere to keep a source or signs, so they are not asked for; until it has said yes once on this phone, it is asked
+    const askTells = async () => { if (LEAD_TELLS || OFF.on || navigator.onLine === false) return; try { const { data, error } = await sb.rpc('agent_tags'); if (!error && Array.isArray(data)) { leadTellsOn(); if ($('#ldSrcRow')) forKind(); } } catch (_) { } };
+    askTells(); window.addEventListener('online', () => { if ($('#ldSrcRow')) askTells(); });
     (async () => {
       if (!(await readProps()) && (OFF.on || navigator.onLine === false)) return;   // 060: no signal, nothing to read
       removed = (await shelfRows('property')).filter(s => s.state === 'removed' && !shelfDue(s) && String((s.kept || {}).address || '').trim());
       if ($('#ldNew')) { pick.draw(); wasFile(); }
     })();
-    $$('input[name="ldKind"]').forEach(r => r.addEventListener('change', () => { const b = kind() === 'buyer'; $('#ldShotRow').style.display = b ? 'none' : ''; $('#ldBuyerNote').hidden = !b; $('#ldMatches').hidden = b; }));
-    if (from && kind() === 'buyer') { $('#ldShotRow').style.display = 'none'; $('#ldBuyerNote').hidden = false; $('#ldMatches').hidden = true; }
-    $('#ldShot').addEventListener('change', () => { shot = ($('#ldShot').files || [])[0] || null; $('#ldShotName').textContent = shot ? shot.name : ''; });
+    $$('input[name="ldKind"]').forEach(r => r.addEventListener('change', forKind));
+    $('#ldShot').addEventListener('change', () => setShot(($('#ldShot').files || [])[0]));
     $('#ldSave').addEventListener('click', async () => {
       const b = $('#ldSave'), v = $('#ldPlace').value.replace(/\s+/g, ' ').trim(), k = kind();
       const p = { kind: k, notes: $('#ldNotes').value.trim(), link: $('#ldLink').value.trim(), came_from: $('#ldFrom').value.trim(), told_by: $('#ldTold').value.trim(),
         name: $('#ldName').value.trim(), email: $('#ldEmail').value.trim(), phone: $('#ldPhone').value.trim(), social: $('#ldSocial').value.trim(), social_label: $('#ldSocialL').value.trim() };
       const got = ($('input[name="ldGot"]:checked') || {}).value || 'given'; p.email_got = p.phone_got = p.social_got = got; if (got === 'found') p.email_where = p.phone_where = p.social_where = $('#ldWhere').value.trim();
-      if (k === 'seller' && chosen) p.property_id = chosen;
-      else if (k === 'seller' && looksLikeAddress(v)) { const st = pick.state(), blk = forceDiff && !st.exact ? null : addrPickerBlock(st); if (blk) return atBtn(b, blk, 'err'); p.address = v; if (st.differ || forceDiff) p.different = true; }
+      if (src) p.source = src; if (k === 'seller' && signs.length) p.signs = signs.slice();   // 099
+      if (k === 'seller' && chosen && start !== 'description') p.property_id = chosen;
+      else if (k === 'seller' && start !== 'description' && looksLikeAddress(v)) { const st = pick.state(), blk = forceDiff && !st.exact ? null : addrPickerBlock(st); if (blk) return atBtn(b, blk, 'err'); p.address = v; if (st.differ || forceDiff) p.different = true; }
       else p.place = v;
       if (p.link && !/^https?:\/\//i.test(p.link)) return atBtn(b, 'A link starts with https://', 'err');
+      // a photo that can't be read is never what a lead is saved on: with nothing else typed nothing is saved and the form stays; with something
+      // typed the lead is saved without it, and he is told (pic: the photo that goes with this save)
+      const told = p.property_id || p.address || [p.place, p.notes, p.link, p.name, p.email, p.phone, p.social].some(Boolean); let pic = shot, lost = '';
+      if (pic) { b.disabled = true; atBtn(b, 'Looking at the photo...', 'busy'); lost = await shotRead; b.disabled = false; if (!b.isConnected) return; atBtn(b, ''); if (lost) pic = null; }
+      if (lost && !told) return atBtn(b, `Not saved. ${lost} Choose another photo, or type a line about it.`, 'err');
+      const lostSay = lost ? `The photo was not kept. ${lost}` : '';
+      if (k === 'buyer' && pic && ![p.name, p.email, p.phone, p.social].some(Boolean)) return atBtn(b, 'Add their name, so the photo can be filed with them, or take the photo off.', 'err');
+      // 099: a photo is enough to start with (Tim: "The image often forms the most identifiable part of the profile until I explore more")
+      if (k === 'seller' && pic && !told) p.place = `Photo taken ${new Date().toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', timeZone: 'Pacific/Auckland' })}`;
       // 060: a fresh key made on this phone for every Save: sent again (after a lost reply, or kept and sent later) it is the same lead
       // (after the review) a capture back from the phone ("Open it") keeps ITS key: if its first send had in fact saved (an answer that
       // was not a lost signal, after the database had finished), this Save is that same lead, never a second one
@@ -12951,11 +13668,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const keepIt = async () => {
         b.disabled = true; atBtn(b, 'Keeping it on this phone...', 'busy');
         const old = fromCap ? CAP.mem.get(fromCap) : null;
-        let c; try { c = await capKeep(p, k === 'seller' ? shot : null, v || p.name || p.notes.slice(0, 60)); }   // the same key: it takes the old record's place
+        let c; try { c = await capKeep(p, pic, v || p.name || p.notes.slice(0, 60) || p.place, { start }); }   // the same key: it takes the old record's place
         catch (e) { b.disabled = false; return atBtn(b, 'Not kept: ' + ((e && e.message) || 'something went wrong') + '. Everything you typed is still here.', 'err'); }
         if (fromCap) { if (old && old.shot && old.shot !== c.shot) capShotGone(old.shot, fromCap); fromCap = null; const fc = $('#ldFromCap'); if (fc) fc.remove(); }
         b.disabled = false; JDIRTY = false; clearForm(); capPaint();
-        const said = atBtn(b, 'Kept on this phone. It saves by itself when the signal returns. Ready for the next one.', 'ok'); if (said) said.dataset.cap = c.key; $('#ldPlace').focus();   // the line goes once that one has sent
+        const said = atBtn(b, ['Kept on this phone. It saves by itself when the signal returns.', lostSay, 'Ready for the next one.'].filter(Boolean).join(' '), lost ? 'err' : 'ok'); if (said && !lost) said.dataset.cap = c.key; $('#ldPlace').focus();   // the line goes once that one has sent; one that says a photo was not kept stays
       };
       if (navigator.onLine === false || OFF.on) return keepIt();
       const r = await leadCall(b, 'agent_lead_create', { p });
@@ -12968,24 +13685,29 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       }
       if (!r || !okId(r.id)) return;
       // (third review) quick capture never writes onto a property file: at a file's address the screenshot stays here, with where to add it
-      if (shot && r.file && okId(r.property_id)) {
+      if (pic && r.file && okId(r.property_id)) {
         JDIRTY = false; b.disabled = true; atBtn(b, ''); $('#ldRefDiffRow').style.display = 'none'; keptView = true;
         const box = document.createElement('div'); box.className = 'card okc tight'; box.id = 'ldShotKept';
-        box.innerHTML = `${r.already_saved ? '<p class="small" id="ldCapAgain" style="margin:0 0 6px">This capture had already saved, so this is that lead. Any change you made just now is not on it: open the lead to change it.</p>' : ''}<p class="small" style="margin:0 0 6px">Lead saved. This address is a property file, so the screenshot stays here: add it on the file if you want it kept. ${plink('properties/' + r.property_id, 'Open the property file')} · ${plink('leads/' + r.id, 'Open the lead')}</p><img alt="Your screenshot" style="max-width:100%;max-height:240px;border-radius:8px" src="${URL.createObjectURL(shot)}"><div id="ldCapDoubt"></div>`;
+        box.innerHTML = `${r.already_saved ? '<p class="small" id="ldCapAgain" style="margin:0 0 6px">This capture had already saved, so this is that lead. Any change you made just now is not on it: open the lead to change it.</p>' : ''}<p class="small" style="margin:0 0 6px">Lead saved. This address is a property file, so the ${leadShotKind(shot) === 'Photo' ? 'photo' : 'screenshot'} stays here: add it on the file if you want it kept. ${plink('properties/' + r.property_id, 'Open the property file')} · ${plink('leads/' + r.id, 'Open the lead')}</p><img alt="Your ${leadShotKind(shot) === 'Photo' ? 'photo' : 'screenshot'}" style="max-width:100%;max-height:240px;border-radius:8px" src="${URL.createObjectURL(shot)}"><div id="ldCapDoubt"></div>`;
         // 061: the "Same person?" row here too, when the new person may be someone already on record
         if (r.person && r.person.doubt_contact) (async () => { try { const { data } = await sb.rpc('agent_lead_get', { p_id: r.id }); const q = (data && data.doubts) || [], el = $('#ldCapDoubt'); if (!el || !q.length) return; el.innerHTML = q.map(doubtRowHTML).join(''); doubtWire(el, (m, no) => { el.innerHTML = `<p class="small">${esc(m)}</p>${no}`; }); } catch (_) { } })();
         b.closest('.toolbar').after(box); clearForm(); $('#ldPlace').focus(); return;
       }
-      if (shot && okId(r.property_id)) rqAdd([shot], { pid: r.property_id, kind: LEAD_SHOT });   // the one store, on the lead's property; it uploads by itself
+      if (pic && okId(r.property_id)) rqAdd([pic], { pid: r.property_id, kind: leadShotKind(pic) });   // the one store, on the lead's property; it uploads by itself
+      else if (pic && k === 'buyer' && r.person && okId(r.person.contact_id)) rqAdd([pic], { cid: r.person.contact_id, kind: leadShotKind(pic) });   // 099: a buyer's goes with the person
       const kept = r.person && r.person.kept_found, again = !!r.already_saved;
       JDIRTY = false; setAddr('leads/' + r.id, 'replace'); viewLead(r.id).then(() => { if (!$('#ldPage')) return;
+        if (lost) $('#ldPage .ld-sub').insertAdjacentHTML('afterend', `<div class="card warnc tight" id="ldPhotoLost" role="status"><p class="small" style="margin:0">Lead saved. ${esc(lostSay)} You can add another here.</p></div>`);
         if (again) toast('This capture had already saved, so this is that lead. Any change you made just now is not on it: change it here.');
         else if (kept) toast('You already have this as found. It stays found until you mark it given.');
-        else if (r.person && r.person.doubt_contact) toast('Saved. They may be someone you already had: answer "Same person?" on this lead.'); });
+        else if (r.person && r.person.doubt_contact) toast('Saved. They may be someone you already had: answer "Same person?" on this lead.');
+        if (r.person) dncTell(r.person.contact_id, p, r.person.matched_by !== 'new'); });
     });
     $('#ldRefDiff').addEventListener('click', () => { forceDiff = true; refRow.style.display = 'none'; $('#ldSave').click(); });
-    capPaint(); top(); $('#ldPlace').focus();
+    capPaint(); top(); if (window.matchMedia('(min-width: 900px)').matches) $('#ldPlace').focus();   // 099: on a phone the photo comes first, so the keyboard waits
   }
+  // 099: what a picture on a new lead is filed as: a phone's screenshot is a PNG (or says so in its name), anything else is a photo
+  const leadShotKind = f => /png|webp/i.test((f && f.type) || '') || /screen ?shot/i.test((f && f.name) || '') ? LEAD_SHOT : 'Photo';
 
   /* ───────── 060: quick captures kept on this phone (Tim, 7 December 2026: "Yes. Save offline") ─────────
      The First visit's pattern (IndexedDB 'mre-fv': kept on the phone first, sent by itself on the online event, every 30 seconds, when
@@ -12996,7 +13718,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
      file's address it stays here, shown with the same line as the kept view, until he taps Done. Kept captures belong to the sign-in
      that made them and stay on the phone at sign-out (as photos waiting do), sending next time that sign-in opens the portal.
      States: waiting (for signal), sending, tap (the database found a place that looks the same: "Same place" or "It's a different
-     property"), refused (another reason, said plainly, with "Open it"), file (saved; its screenshot stays here). */
+     property"), refused (another reason, said plainly, with "Open it"), file (saved; its screenshot stays here), said (101: a meeting,
+     saved; what the save had to tell him, until Done). */
   let CAP_OPEN = null;
   const CAP = { db: null, mem: new Map(), running: false, again: false, noStore: false, urls: new Map() };
   const capMe = () => String((SESSION && SESSION.user && SESSION.user.email) || '').toLowerCase();
@@ -13014,14 +13737,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function capPut(c) { CAP.mem.set(c.key, c); try { await capStore('readwrite', s => s.put(JSON.parse(JSON.stringify(c)))); c.memOnly = false; } catch (_) { c.memOnly = true; CAP.noStore = true; } }
   async function capDel(key) { CAP.mem.delete(key); try { await capStore('readwrite', s => s.delete(key)); } catch (_) { CAP.noStore = true; } }
   // the phone's copy, read afresh (another tab may have sent one); one being sent here keeps its place
-  async function capAll() {
+  // capRead: everything on the phone, the diary's entries too (100: type 'diary', in the same store). capAll: the quick captures, this sign-in's
+  const capAll = async () => (await capRead()).filter(c => c.by && c.by === capMe() && c.type !== 'diary').sort((a, b) => a.at < b.at ? -1 : 1);
+  async function capRead() {
     let L = null; try { L = (await capStore('readonly', s => s.getAll())) || []; } catch (_) { CAP.noStore = true; }
     if (L) { const m = new Map(); L.forEach(c => { const here = CAP.mem.get(c.key); m.set(c.key, here || (c.state === 'sending' ? Object.assign(c, { state: 'waiting' }) : c)); }); CAP.mem.forEach((c, k) => { if (c.memOnly) m.set(k, c); }); CAP.mem = m; }
-    return [...CAP.mem.values()].filter(c => c.by && c.by === capMe()).sort((a, b) => a.at < b.at ? -1 : 1);
+    return [...CAP.mem.values()];
   }
-  async function capKeep(p, shot, place) {
-    const c = { key: p.client_key, by: capMe(), at: new Date().toISOString(), p: JSON.parse(JSON.stringify(p)), place: String(place || '').trim(), state: 'waiting', reason: '', match: '', shot: null };
-    if (shot) { const r = await rqAdd([shot], { pid: null, kind: LEAD_SHOT, hold: 'cap:' + c.key }); c.shot = (r.keys || [])[0] || null; }
+  // 101: someone he met on a run is kept in the same store with the function that saves it (fn); a quick capture has none and goes to quick
+  // capture's own, as it always did. start (099): what the new lead started from, for the form if it comes back
+  const CAP_FN = ['agent_lead_create', 'agent_met_save'], capFn = c => CAP_FN.includes(c.fn) ? c.fn : CAP_FN[0], capMet = c => !!c && c.fn === 'agent_met_save';
+  async function capKeep(p, shot, place, { start, fn, busy } = {}) {
+    const c = { key: p.client_key, by: capMe(), at: p.at || new Date().toISOString(), fn: fn || CAP_FN[0], p: JSON.parse(JSON.stringify(p)), place: String(place || '').trim(), start: start || '', state: 'waiting', reason: '', match: '', shot: null, busy: !!busy };
+    if (shot) { const r = await rqAdd([shot], { pid: null, kind: leadShotKind(shot), hold: 'cap:' + c.key }); c.shot = (r.keys || [])[0] || null; }
     // (after the review) the browser is asked to keep this site's storage, so kept captures are less likely to be cleared when the phone
     // runs short of space (as the upload queue asks when a file is added)
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { }); } catch (_) { }
@@ -13038,14 +13766,24 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (c && c.shot) await capShotGone(c.shot, key);
     capPaint();
   }
+  // 101: the database was busy with the same record, not a refusal and not the signal: "Busy, try again", or two saves that met (a deadlock, or
+  // a wait that ran out). Nothing was kept there, so the same capture simply goes again
+  const capBusy = e => /^Busy, try again|deadlock detected|due to (lock|statement) timeout|could not obtain lock|could not serialize/i.test(String((e && e.message) || e || '')) || ['40P01', '40001', '55P03', '57014'].includes(e && e.code);
+  // (review 3) busy every time is a fault, not somebody else saving: after ten tries, or a quarter of an hour and at least three (a phone that was
+  // shut meanwhile tried nothing), it stops and needs him, as one that didn't save. Its key is the same, so it is still one save
+  const capStuck = c => c.tries >= 10 || (c.tries >= 3 && Date.now() - c.busyAt > 15 * 6e4);
   // one send; 'net' stops the round (no signal), anything else lets the next one go
   async function capSend(c) {
-    c.state = 'sending'; c.reason = ''; capPaint();
-    let r; try { r = await bgRpc('agent_lead_create', { p: c.p }); } catch (e) { r = { error: e }; }
+    c.state = 'sending'; c.reason = ''; c.busy = false; capPaint();
+    let r; try { r = await bgRpc(capFn(c), { p: c.p }); } catch (e) { r = { error: e }; }
     if (r.error) {
       const m = String(r.error.message || r.error || '');
+      if (capBusy(r.error)) {   // 101: someone else is saving to the same person this second: the next round sends it, until it has been busy too often
+        c.tries = (+c.tries || 0) + 1; c.busyAt = +c.busyAt || Date.now(); const stop = capStuck(c); c.state = stop ? 'refused' : 'waiting'; c.busy = !stop;
+        if (stop) c.reason = `The record was busy every time (${c.tries} tries), so it stopped trying. It is still kept here. Open it and save it again.`;
+        await capPut(c); capPaint(); return stop ? 'fail' : 'busy'; }
       if (netErr(r.error)) { c.state = 'waiting'; await capPut(c); capPaint(); return 'net'; }
-      if (authErr(r.error)) { c.state = 'waiting'; c.reason = 'Sign in again to send it. It sends by itself once you have.'; await capPut(c); capPaint(); return 'net'; }
+      if (authErr(r.error)) { lkRefused(r.error); c.state = 'waiting'; c.reason = 'Sign in again to send it. It sends by itself once you have.'; await capPut(c); capPaint(); return 'net'; }
       const lm = /looks like one on record as "(.*)"\. Choose it/i.exec(m);
       if (lm && !c.p.different && !c.p.property_id) { c.state = 'tap'; c.match = lm[1]; }
       else { c.state = 'refused'; c.reason = m || 'Something went wrong'; }
@@ -13060,24 +13798,30 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       c.state = 'file'; c.lead = d.id; c.pid = d.property_id; c.reason = ''; await capPut(c);
     } else {
       if (held && okId(d.property_id)) { await rqRehome(it, d.property_id); rqPaint(); rqPump(); }   // to the lead's property; it uploads by itself
-      else if (held) { RQ.items.delete(it.key); try { await rqDel(it.key); } catch (_) { } }      // a buyer has no property to hold it
-      await capDel(c.key);
+      else if (held && d.person && okId(d.person.contact_id)) { await rqRehome(it, null, d.person.contact_id); rqPaint(); rqPump(); }   // 099: a buyer's goes with the person
+      else if (held) { RQ.items.delete(it.key); try { await rqDel(it.key); } catch (_) { } }      // a buyer with no name has nobody to hold it (the form asks for a name first)
+      // 101 (review 1): what the save had to tell him, which he'd have read at the button with signal: shown until Done, never sent again
+      const mark = capMet(c) ? await metMark(d, d.contact_id, { phone: !!c.p.phone }, d.onto != null || !!d.kept_found) : [], say = capMet(c) ? metSays(d).concat(mark).join(' ') : '';
+      if (say) { c.state = 'said'; c.reason = say; await capPut(c); } else await capDel(c.key);
     }
-    capLineDown(c.key); capSaid(c, d.id);
+    capLineDown(c.key); capSaid(c, d);
     capPaint(); capSavedOne(); return 'ok';
   }
   // the "Kept on this phone" line under Save, taken down once the capture it speaks of is no longer waiting
   function capLineDown(key) { const n = btnNote($('#ldSave')); if (n && n.dataset.cap === key && /^Kept on this phone/.test(n._msg || '')) { n.hidden = true; n._msg = ''; n.textContent = ''; } }
   // a kept capture that has just sent itself: said where he is, with the way to the lead. It stays while he stays on that page
-  function capSaid(c, leadId) {
+  function capSaid(c, d) {
     if (!PORTAL) return;
     let box = $('#capSent');
     if (!box) { box = document.createElement('div'); box.id = 'capSent'; box.className = 'cap-sent no-print'; box.setAttribute('role', 'status'); main().parentNode.insertBefore(box, main()); }
     box.dataset.at = CUR || '';
-    box.insertAdjacentHTML('beforeend', `<p>Saved to Leads: ${plink('leads/' + leadId, `<span translate="no">${esc(c.place || (c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Place not noted'))}</span>`)}</p>`);
+    // 101: people he met are one line however many there were, with the way to the person when it is one
+    if (capMet(c)) { let p = $('[data-capmet]', box); const n = p ? +p.dataset.capmet + 1 : 1; if (!p) { p = document.createElement('p'); box.appendChild(p); } p.dataset.capmet = n;
+      p.innerHTML = n > 1 ? `${n} people you met saved.` : `Saved: ${okId(d.lead_id) || okId(d.contact_id) ? plink(okId(d.lead_id) ? 'leads/' + d.lead_id : 'people/' + d.contact_id, `<span translate="no">${esc(metWords(c.p, c.place))}</span>`) : esc(metWords(c.p, c.place))}`; return; }
+    box.insertAdjacentHTML('beforeend', `<p>Saved to Leads: ${plink('leads/' + d.id, `<span translate="no">${esc(c.place || (c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Place not noted'))}</span>`)}</p>`);
   }
   // a capture saved while the Leads list is on screen: the list is read again
-  function capSavedOne() { clearTimeout(capSavedOne.t); capSavedOne.t = setTimeout(() => { if (CUR === 'leads' && $('#ldList') && !OFF.on) viewLeads(); }, 400); }
+  function capSavedOne() { clearTimeout(capSavedOne.t); capSavedOne.t = setTimeout(() => { if (CUR === 'leads' && $('#ldList') && !OFF.on) viewLeads(LEADS && LEADS.q); }, 400); }   // 099: a search being typed stays
   // every kept capture waiting, one at a time; a second call while one runs makes it go round again
   async function capSendAll() {
     if (!IS_AGENT || OFF.on) return;
@@ -13086,71 +13830,268 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     try {
       do {
         CAP.again = false;
-        for (const c of await capAll()) {
+        for (const c of (await capAll()).concat(await dyAll()).sort((a, b) => a.at < b.at ? -1 : 1)) {   // 100: the diary's entries go in the same round, oldest first
           if (c.state !== 'waiting') continue;
           if (navigator.onLine === false) break;
-          if ((await capSend(c)) === 'net') break;
+          if ((await (c.type === 'diary' ? dySend(c) : capSend(c))) === 'net') break;
         }
       } while (CAP.again && navigator.onLine !== false);
-    } finally { CAP.running = false; capPaint(); }
+    } finally { CAP.running = false; capPaint(); [...DY_WAIT.keys()].forEach(k => dyTell(k, { net: true })); }
   }
   // Home's Needs you: kept captures that need his tap (or didn't save), from this phone
   async function capNeeds() {
     if (!IS_AGENT) return [];
-    return (await capAll()).filter(c => c.state === 'tap' || c.state === 'refused').map(c => ({ what: c.state === 'tap' ? 'Kept capture: same place or a different property?' : 'Kept capture didn\'t save', where: c.place || 'Place not noted', sub: 'On this phone, ' + fmtDT(c.at), hot: true, capture: c.key, go: () => portalNav('leads') }));
+    return (await capAll()).filter(c => c.state === 'tap' || c.state === 'refused').map(c => ({ what: c.state === 'tap' ? 'Kept capture: same place or a different property?' : 'Kept capture didn\'t save', where: c.place || 'Place not noted', sub: 'On this phone, ' + fmtDT(c.at), hot: true, capture: c.key, go: () => portalNav('leads') }))
+      .concat((await dyAll()).filter(c => c.state === 'refused').map(c => ({ what: 'Diary entry didn\'t save', where: (c.tags || []).map(t => t.label).filter(Boolean).join(', '), sub: 'On this phone, ' + fmtDT(c.at), hot: true, diaryKept: c.key, go: () => portalNav('diary') })));
   }
   const capWhen = c => fmtDT(c.at);
-  const capSay = c => c.state === 'sending' ? 'Saving' : c.state === 'tap' ? 'Needs your tap' : c.state === 'refused' ? 'Didn\'t save' : c.state === 'file' ? 'Saved' : navigator.onLine === false || OFF.on ? 'Waiting for signal' : 'Waiting';
+  const capSay = c => c.state === 'sending' ? 'Saving' : c.state === 'tap' ? 'Needs your tap' : c.state === 'refused' ? 'Didn\'t save' : c.state === 'file' ? 'Saved' : navigator.onLine === false || OFF.on ? 'Waiting for signal' : c.busy ? 'Trying again' : 'Waiting';
   // the line, the fold of kept captures, and those that need him, shown open
   function capPaint() {
+    dyPaint();   // 100: the diary's own boxes
     const boxes = $$('[data-capbox]'); if (!boxes.length || !IS_AGENT) return;
     (async () => {
       const L = await capAll(); await rqLoad();
-      const wait = L.filter(c => c.state === 'waiting' || c.state === 'sending'), tap = L.filter(c => c.state === 'tap'), bad = L.filter(c => c.state === 'refused'), file = L.filter(c => c.state === 'file');
+      const wait = L.filter(c => c.state === 'waiting' || c.state === 'sending'), tap = L.filter(c => c.state === 'tap'), bad = L.filter(c => c.state === 'refused'), file = L.filter(c => c.state === 'file'), said = L.filter(c => c.state === 'said'), F = L.filter(c => c.state !== 'said');
       const off = navigator.onLine === false || OFF.on, n = wait.length, w1 = n === 1;
-      const parts = [];
-      if (n) parts.push(CAP.running && !off ? `Saving ${n} kept ${w1 ? 'capture' : 'captures'}...` : `${n} ${w1 ? 'capture' : 'captures'} kept on this phone. ${w1 ? 'It saves' : 'They save'} when the signal returns.`);
+      const parts = [], bz = off ? 0 : wait.filter(c => c.busy).length, ns = n - bz, caps = k => `${k} ${k === 1 ? 'capture' : 'captures'}`;   // 101: with signal, one waiting because its record was busy says that, never that it waits for signal
+      if (n && CAP.running && !off) parts.push(`Saving ${n} kept ${w1 ? 'capture' : 'captures'}...`);
+      else { if (ns) parts.push(`${caps(ns)} kept on this phone. ${ns === 1 ? 'It saves' : 'They save'} when the signal returns.`); if (bz) parts.push(`${caps(bz)} kept on this phone. ${bz === 1 ? 'The record was busy, so it tries again by itself' : 'The records were busy, so they try again by themselves'} shortly.`); }
       if (tap.length) parts.push(`${tap.length} ${tap.length === 1 ? 'needs' : 'need'} your tap.`);
       if (bad.length) parts.push(`${bad.length} didn't save.`);
-      if (file.length) parts.push(`${file.length} saved, with a screenshot to add on the file.`);
-      if (CAP.noStore && L.length) parts.push('This browser can\'t keep them if the page closes, so keep it open until they are saved.');
-      const pic = c => { const it = c.shot ? RQ.items.get(c.shot) : null; if (!it || !it.blob) return ''; let u = CAP.urls.get(c.shot); if (!u) { try { u = URL.createObjectURL(it.blob); CAP.urls.set(c.shot, u); } catch (_) { return ''; } } return `<img class="cap-shot" alt="Your screenshot" src="${esc(u)}">`; };
+      const shotWord = c => (RQ.items.get(c.shot) || {}).kind === 'Photo' ? 'photo' : 'screenshot';   // 099: a quick capture carries either
+      if (file.length) parts.push(`${file.length} saved, with a ${file.every(c => shotWord(c) === 'photo') ? 'photo' : 'screenshot'} to add on the file.`);
+      if (said.length) parts.push(`${said.length} saved, with something to tell you.`);
+      if (CAP.noStore && F.length) parts.push('This browser can\'t keep them if the page closes, so keep it open until they are saved.');
+      const pic = c => { const it = c.shot ? RQ.items.get(c.shot) : null; if (!it || !it.blob) return ''; let u = CAP.urls.get(c.shot); if (!u) { try { u = URL.createObjectURL(it.blob); CAP.urls.set(c.shot, u); } catch (_) { return ''; } } return `<img class="cap-shot" alt="Your ${shotWord(c)}" src="${esc(u)}">`; };
       const where = c => `<strong translate="no">${esc(c.place || (c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Place not noted'))}</strong>`;
       const card = c => c.state === 'tap' ? `<div class="cap-card" data-cap="${esc(c.key)}"><p class="small">${where(c)} looks like one on record as "<span translate="no">${esc(c.match)}</span>". Is it the same place?</p>
           <div class="toolbar"><button class="btn primary" type="button" data-cap-same="${esc(c.key)}" id="capSame_${esc(c.key)}">Same place</button><button class="btn ghost" type="button" data-cap-diff="${esc(c.key)}" id="capDiff_${esc(c.key)}">It's a different property</button></div></div>`
         : c.state === 'refused' ? `<div class="cap-card" data-cap="${esc(c.key)}"><p class="small">${where(c)}: <span class="rq-err">${esc(c.reason)}</span></p>
           <div class="toolbar"><button class="btn primary" type="button" data-cap-open="${esc(c.key)}" id="capOpen_${esc(c.key)}">Open it</button><button class="btn link" type="button" data-cap-drop="${esc(c.key)}" id="capDrop_${esc(c.key)}">Don't keep</button></div></div>`
-        : `<div class="cap-card" data-cap="${esc(c.key)}"><p class="small">${where(c)}: lead saved. This address is a property file, so the screenshot stays here: add it on the file if you want it kept. ${plink('properties/' + c.pid, 'Open the property file')} · ${plink('leads/' + c.lead, 'Open the lead')}</p>${pic(c)}
+        : c.state === 'said' ? `<div class="cap-card cap-said" data-cap="${esc(c.key)}"><p class="small"><strong translate="no">${esc(metWords(c.p, c.place))}</strong>: saved. ${esc(c.reason)}</p>
+          <div class="toolbar"><button class="btn ghost" type="button" data-cap-done="${esc(c.key)}" id="capDone_${esc(c.key)}">Done</button></div></div>`
+        : `<div class="cap-card" data-cap="${esc(c.key)}"><p class="small">${where(c)}: lead saved. This address is a property file, so the ${shotWord(c)} stays here: add it on the file if you want it kept. ${plink('properties/' + c.pid, 'Open the property file')} · ${plink('leads/' + c.lead, 'Open the lead')}</p>${pic(c)}
           <div class="toolbar"><button class="btn ghost" type="button" data-cap-done="${esc(c.key)}" id="capDone_${esc(c.key)}">Done</button></div></div>`;
       const html = !L.length ? '' : `<div class="card tight cap-box" role="region" aria-label="Captures kept on this phone">
         <p class="small cap-sum" role="status">${esc(parts.join(' '))}${n && !off && !CAP.running ? ' <button class="btn link" type="button" data-cap-send>Send now</button>' : ''}</p>
-        ${tap.concat(bad, file).map(card).join('')}
-        <details class="cap-fold"><summary>Kept on this phone <span class="small">${L.length}</span></summary><ul class="cap-list">${L.map(c => `<li data-cap-row="${esc(c.key)}"><span class="cap-t">${where(c)}<span class="small">${c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Seller'} · ${esc(capWhen(c))}${c.shot ? ' · with a screenshot' : ''}${c.reason && c.state === 'waiting' ? ' · ' + esc(c.reason) : ''}</span></span><span class="rq-chip">${esc(capSay(c))}</span></li>`).join('')}</ul></details></div>`;
-      // on Home (data-capbox="line") only the line and the fold: what needs him is on Needs you there
-      $$('[data-capbox]').forEach(box => { const open = !!$('details.cap-fold[open]', box); box.innerHTML = html; if (box.dataset.capbox === 'line') $$('.cap-card', box).forEach(x => x.remove()); if (open) { const f = $('details.cap-fold', box); if (f) f.open = true; } });
+        ${tap.concat(bad, file, said).map(card).join('')}
+        ${!F.length ? '' : `<details class="cap-fold"><summary>Kept on this phone <span class="small">${F.length}</span></summary><ul class="cap-list">${F.map(c => `<li data-cap-row="${esc(c.key)}"><span class="cap-t">${where(c)}<span class="small">${esc(capMet(c) ? c.p.who || 'Someone you met' : c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Seller')} · ${esc(capWhen(c))}${c.shot ? ` · with a ${shotWord(c)}` : ''}${c.reason && c.state === 'waiting' ? ' · ' + esc(c.reason) : ''}</span></span><span class="rq-chip">${esc(capSay(c))}</span></li>`).join('')}</ul></details>`}</div>`;
+      // on Home with no signal (data-capbox="line") only the line and the fold: what needs him is on Needs you there. What a saved one had to
+      // tell him shows on both, and is all Home shows with signal (data-capbox="said")
+      $$('[data-capbox]').forEach(box => { if (box.dataset.capbox === 'said') { box.innerHTML = said.length ? `<div class="card tight cap-box cap-only" role="region" aria-label="Kept on this phone, now saved">${said.map(card).join('')}</div>` : ''; return; }
+        const open = !!$('details.cap-fold[open]', box); box.innerHTML = html; if (box.dataset.capbox === 'line') $$('.cap-card:not(.cap-said)', box).forEach(x => x.remove()); if (open) { const f = $('details.cap-fold', box); if (f) f.open = true; } });
     })();
   }
   document.addEventListener('click', async e => {
     const t = e.target.closest && e.target.closest('[data-cap-send],[data-cap-same],[data-cap-diff],[data-cap-open],[data-cap-drop],[data-cap-done]'); if (!t || !IS_AGENT) return;
     if (t.dataset.capSend !== undefined) return capSendAll();
     const key = t.dataset.capSame || t.dataset.capDiff || t.dataset.capOpen || t.dataset.capDrop || t.dataset.capDone, c = CAP.mem.get(key); if (!c || c.by !== capMe()) return;
-    if (t.dataset.capOpen) { CAP_OPEN = c; return portalNav('leads/new'); }
+    if (t.dataset.capOpen) { CAP_OPEN = c; return portalNav(capMet(c) ? 'leads/met/one' : 'leads/new'); }
     if (t.dataset.capDone) return capDrop(key);
     if (t.dataset.capDrop) { if (!window.confirm('Don\'t keep this capture? It is taken off this phone and isn\'t saved.')) return; return capDrop(key); }
     if (navigator.onLine === false || OFF.on) return atBtn(t, 'This needs signal. It waits here until you have it.', 'err');
-    if (t.dataset.capDiff) { c.p.different = true; c.state = 'waiting'; c.match = ''; await capPut(c); atBtn(t, 'Saving as a different property...', 'busy'); return capSendAll(); }
+    if (t.dataset.capDiff) { c.p.different = true; c.tries = 0; c.busyAt = 0; c.state = 'waiting'; c.match = ''; await capPut(c); atBtn(t, 'Saving as a different property...', 'busy'); return capSendAll(); }
     // "Same place": the record the database named, chosen exactly as the picker chooses it (the lead uses that record, not the typed address)
     atBtn(t, 'Finding that record...', 'busy');
     // (after the review) the oldest at that address, as the database chose it (order by created_at limit 1)
     let rows = null; try { const { data, error } = await sb.from('properties').select('id,address').eq('address', c.match).order('created_at', { ascending: true }).limit(1); if (!error) rows = data || []; } catch (_) { }
     if (rows == null) return atBtn(t, 'Not saved. Check you have signal, then try again.', 'err');
     const pr = rows.find(x => okId(x.id)); if (!pr) return atBtn(t, 'That record isn\'t there now. Tap "It\'s a different property", or open your Leads again.', 'err');
-    c.p.property_id = pr.id; delete c.p.address; delete c.p.place; delete c.p.different; c.place = pr.address || c.place; c.state = 'waiting'; c.match = '';
+    c.p.property_id = pr.id; delete c.p.address; delete c.p.place; delete c.p.different; c.place = pr.address || c.place; c.tries = 0; c.busyAt = 0; c.state = 'waiting'; c.match = '';
     await capPut(c); atBtn(t, 'Saving with that record...', 'busy'); capSendAll();
   });
   window.addEventListener('online', () => { capPaint(); if (IS_AGENT && !OFF.on) capSendAll(); });
   window.addEventListener('offline', capPaint);
   setInterval(() => { if (IS_AGENT && !OFF.on && navigator.onLine !== false) capSendAll(); }, 30000);
+
+  /* __DIARY_APP__ */
+
+  /* ───────── 101: out and about (storyboard 17 December 2026, answered "yes"): each person he meets in a few taps ─────────
+     A run (Door knocking or An event) remembers how he met them and the street or the event, so the next person is a house number and
+     the chips. It lives on this phone, for this sign-in, survives a reload, and ends by itself 12 hours after it started. One person is one
+     agent_met_save, with the time he tapped Save and a key made here; with no signal it waits in the same store as quick capture.
+     leads/met is the run that is on (or the three starts when none is), leads/met/door and /event start one, leads/met/one is one person. */
+  const MET_RUN_MS = 12 * 36e5, MET_KIND = { door: { how: 'Door knock', h: 'Door knocking', ask: 'Which street?', ph: 'Sample Street, Kenmure', what: 'street' }, event: { how: 'Event', h: 'At an event', ask: 'What is the event?', ph: 'Sample School Fair', what: 'event' } };
+  const metKey = () => 'metRun:' + capMe(); let MET_MEM = null;
+  function metRun() {
+    let r = null; try { r = JSON.parse(localStorage.getItem(metKey()) || 'null'); } catch (_) { } r = r || (MET_MEM && MET_MEM.by === capMe() ? MET_MEM : null);
+    if (!r || !MET_KIND[r.kind] || !String(r.name || '').trim()) return null;
+    if (!(Date.now() - r.at < MET_RUN_MS)) { metRunSet(null); return null; }
+    return r;
+  }
+  function metRunSet(r) { MET_MEM = r ? Object.assign({ by: capMe() }, r) : null; try { if (r) localStorage.setItem(metKey(), JSON.stringify(r)); else localStorage.removeItem(metKey()); } catch (_) { } }
+  const metRunLine = (r, btns) => `<div class="mt-run" id="mtRun"><span>Run: <b translate="no">${esc(r.name)}</b> · <span id="mtN">${+r.n || 0} saved</span></span><span class="needbtns">${btns}</span></div>`;
+  const metStarts = () => `<div class="mt-starts">${plink('leads/met/door', 'Door knocking', 'btn ghost')}${plink('leads/met/event', 'An event', 'btn ghost')}${plink('leads/met/one', 'Just one person', 'btn ghost')}</div>`;
+  // the card on Home, and on leads/met when no run is on
+  const metCardHTML = () => { const r = metRun(); return r ? `<div class="card tight mt-card" id="mtCard">${metRunLine(r, `${plink('leads/met', 'Carry on', 'btn primary')}${plink('leads/met/one', 'Just one person', 'btn ghost')}<button class="btn ghost" type="button" data-metend>End run</button>`)}</div>`
+    : `<div class="card tight mt-card" id="mtCard"><h3>Out and about?</h3><p class="small">Start a run and each person you meet takes a few taps. It keeps how you met and the street or event between people.</p>${metStarts()}</div>`; };
+  async function metEnd(b) { const r = metRun(); if (!(await leaveOk())) return; JDIRTY = false; metRunSet(null); if (r) toastOnly(`Run ended: ${+r.n || 0} saved.`); if (CUR === '') return viewPortalHome(); portalNav(''); }
+  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-metend]'); if (b && IS_AGENT) metEnd(b); });
+  // the street or the event, asked once
+  function metStart(kind) {
+    const K = MET_KIND[kind], r = metRun(); header(K.h, '', 0); actions(false);
+    main().innerHTML = `<div class="view-pad mt-page" id="mtStart" data-nodirty><span class="agent-flag af-plain">Only you see this</span><h1>${K.h}</h1>
+      ${r ? `<p class="small" id="mtOther">Starting this ends your run at <b translate="no">${esc(r.name)}</b>. The ${+r.n || 0} you saved stay saved.</p>` : ''}
+      <label class="f" for="mtName">${K.ask}</label><input type="text" id="mtName" maxlength="120" autocomplete="off" autocapitalize="words" placeholder="${K.ph}">
+      ${kind === 'door' ? '<p class="small">The street and suburb. At each door you type only the number.</p>' : ''}
+      <div class="toolbar"><button class="btn primary" type="button" id="mtGo">Start</button></div></div>`;
+    const go = () => { const v = $('#mtName').value.replace(/\s+/g, ' ').trim(), b = $('#mtGo'), bad = metStreetBad(kind, v); if (bad) return atBtn(b, bad, 'err');
+      metRunSet({ kind, name: v, at: Date.now(), n: 0 }); setAddr('leads/met', 'replace'); portalChrome(); viewMet(''); };
+    $('#mtGo').addEventListener('click', go); $('#mtName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } }); top(); $('#mtName').focus();
+  }
+  const metStreetBad = (kind, v) => v.length < 3 ? (kind === 'door' ? 'Type the street first.' : 'Name the event first.') : kind === 'door' && /^\d/.test(v) && !/^\d+(st|nd|rd|th)\b/i.test(v) ? 'Just the street here. You type each house number at the door.' : '';
+  // what he just saved, in a few words: "14 Sample Street, Pat"
+  const metWords = (p, place) => [...new Set([String(place || '').split(',')[0].trim(), p.name])].filter(Boolean).join(', ') || p.phone || 'Someone you met';
+  // what a save has to tell him, the same at the button, on a kept meeting that saves later, and when one is sent twice: they went onto a
+  // record he already had, by its name, and a yes to emails that wasn't noted because of an earlier no
+  const metNo = r => r.consent === 'kept_out' ? ['They, or someone with their name or number, said no to emails before, so no yes was noted.'] : [];
+  // 107: or LockedOn's do-not-contact mark closed them, now or before: that is said, with where it comes off, and never an earlier no they didn't
+  // give. typed: { email, phone } he put in; known: they, or their email or number, were here already. '' for r.consent is what metNo reads as nothing to say
+  const metMark = async (r, id, typed, known) => { const t = typed || {}, say = await dncAdded(id, t.email || t.phone ? t : { phone: true }, known || !(t.email || t.phone)); if (say) r.consent = ''; return say ? [say + (/until you say/.test(say) ? '' : ' You can take the mark off on their page.')] : []; };
+  const metFile = r => (Array.isArray(r.file_ended) ? r.file_ended : []).filter(Boolean);   // the homes a property file says they no longer own
+  const metSince = r => (Array.isArray(r.ended_since) ? r.ended_since : []).filter(Boolean);   // (review 3) the homes marked as no longer theirs since that meeting (or it can't be told which came first)
+  const metSays = r => (r.onto != null ? [`They went onto the record you already had${r.onto ? ': ' + r.onto : ''}.`] : []).concat(metFile(r).length ? [`A property file says they no longer own ${andList(metFile(r))}, so this didn't mark them as its owner or a potential seller.`] : [],
+    metSince(r).length ? [`Their record already says they no longer own ${andList(metSince(r))}, so this didn't mark them as its owner or a potential seller.`] : [], metNo(r));
+  // what "Same person" has to tell him beyond "Joined" (the answer's said), for someone met on a run: '' when there is nothing
+  const metJoined = d => { const s = (d && d.said) || {}, F = metFile(s), N = metSince(s), off = s.tag_off ? ' and "Potential seller" was left off' : ''; return (F.length ? [`A property file says they no longer own ${andList(F)}, so that stays${N.length ? '' : off}.`] : []).concat(N.length ? [`The record you already had says they no longer own ${andList(N)}, so that stays${off}.`] : []).join(' '); };
+  const NO_CAME = 'The newer record had a no to emails or was marked do not contact, so Emails from you says No now.';   // 083's words, wherever the join is tapped
+  async function viewMet(mode) {
+    const from = capMet(CAP_OPEN) ? CAP_OPEN : null; CAP_OPEN = null;   // a kept meeting the database refused, put back here to fix ("Open it")
+    let run = from || mode === 'one' ? null : metRun();
+    if (!from && (mode === 'door' || mode === 'event')) { if (!run || run.kind !== mode) return metStart(mode); setAddr('leads/met', 'replace'); portalChrome(); }
+    if (!from && !mode && !run) { header('Out and about', '', 0); actions(false); main().innerHTML = `<div class="view-pad mt-page" id="mtPick"><span class="agent-flag af-plain">Only you see this</span><h1>Out and about</h1>${metCardHTML()}<div data-capbox></div></div>`; capPaint(); top(); return; }
+    const K = run ? MET_KIND[run.kind] : null, door = !!run && run.kind === 'door', q = from ? from.p || {} : {}; let fromKey = from ? from.key : null, fromAt = from ? q.at || from.at : null;
+    const ready = fvExtras();   // his own chips: the phone's copy at once, the list on record a moment later
+    header(K ? K.h : 'Someone you met', '', 0); actions(false);
+    main().innerHTML = `<div class="view-pad mt-page" id="mtPage"><span class="agent-flag af-plain">Only you see this</span><h1>${K ? K.h : from ? 'Someone you met' : 'Just one person'}</h1>
+      <p class="mt-nosig" id="mtNoSig" role="status" hidden>No signal. Saves stay on this phone and send by themselves.</p>
+      ${run ? metRunLine(run, '<button class="btn ghost" type="button" data-metend>End run</button>') : ''}
+      ${from ? `<p class="small ld-fromcap" id="mtFrom">From ${esc(shortDay(from.at))}, kept on this phone${from.reason ? ` (it didn't save: ${esc(from.reason)})` : ''}. It stays kept until you save it here.</p>` : ''}
+      <h2>How you met</h2>${chipRow('met_how', from ? q.how : K ? K.how : null, true)}
+      <h2>Who they are</h2>${chipRow('met_who', q.who || null, true)}
+      <h2>Where things stand <span class="small">(tap any)</span></h2>${chipRow('met_sit', Array.isArray(q.sit) ? q.sit : [], false)}
+      ${door ? `<label class="f" for="mtNo">Address</label><div class="mt-addr"><input type="text" id="mtNo" inputmode="numeric" maxlength="20" autocomplete="off" placeholder="No." aria-label="House number"><button class="btn ghost mt-abc" type="button" id="mtAbc" aria-label="Type letters, for a number like 14A or 2/14">A/b</button><span class="mt-street" id="mtStreet" translate="no">${esc(run.name)}</span></div>`
+        : `<label class="f" for="mtAddr">${run ? 'Where they live <span class="opt">(if they said)</span>' : 'Address <span class="opt">(if they said)</span>'}</label><input type="text" id="mtAddr" maxlength="300" autocomplete="off" placeholder="12 Sample Place, Kenmure, or just Kenmure">`}
+      <div class="mt-under"><label class="chip mt-own" id="mtOwnW"><input type="checkbox" id="mtOwn">They own it</label>${door ? '<button class="btn link" type="button" id="mtStGo" aria-expanded="false" aria-controls="mtStBox">Change street</button>' : ''}</div>
+      ${door ? '<div class="fv-own" id="mtStBox" data-nodirty hidden><input type="text" id="mtStNew" maxlength="120" autocomplete="off" aria-label="The next street" placeholder="The next street"><div class="toolbar"><button class="btn ghost" type="button" id="mtStUse">Use this street</button></div></div>' : ''}
+      <p class="small" id="mtOnRec" hidden></p><div id="mtMatches"></div>
+      <div class="row2"><div><label class="f" for="mtFirst">First name</label><input type="text" id="mtFirst" maxlength="200" autocomplete="off" autocapitalize="words"></div><div><label class="f" for="mtPhone">Phone</label><input type="tel" id="mtPhone" maxlength="40" autocomplete="off"></div></div>
+      <label class="f" for="mtNote">A word more <span class="opt">(optional)</span></label><input type="text" id="mtNote" maxlength="2000" autocomplete="off" placeholder="Anything the chips don't say">
+      <p class="small" id="mtWhere" role="status"></p>
+      <div class="toolbar mt-save">${run ? '<button class="btn primary" type="button" id="mtNext">Save, next</button><button class="btn ghost" type="button" id="mtDone">Save, done</button>' : '<button class="btn primary" type="button" id="mtNext">Save</button>'}</div>
+      <div class="toolbar" id="mtDiffRow" hidden><button class="btn ghost" type="button" id="mtDiff">It's a different property</button></div>
+      <div data-capbox></div></div>`;
+    const here = () => !!$('#mtPage'), row = n => $(`[data-chipset="${n}"]`), tapped = n => chipOn(row(n));
+    // the typed place: a house number on the run's street, or the box. A line with no number in it is a place (a suburb), never a property
+    const typed = () => { if (door) { const n = $('#mtNo').value.replace(/\s+/g, ' ').trim(); return n ? `${n} ${run.name}` : ''; } return $('#mtAddr').value.replace(/\s+/g, ' ').trim(); };
+    const isAddr = () => /\d/.test(typed()), might = () => (tapped('met_who')[0] || '').toLowerCase() === 'might sell';
+    // the records on file, as quick capture reads them: the same address goes with its record by itself (as the save does); one that only
+    // looks the same waits for his tap
+    let props = [], chosen = okId(q.property_id) ? q.property_id : null, forceDiff = q.different === true; const box = $(door ? '#mtNo' : '#mtAddr');
+    const po = { input: { get value() { return isAddr() && !chosen ? typed() : ''; }, addEventListener: (t, f) => box.addEventListener(t, f) }, box: $('#mtMatches'), attr: 'mt-prop', pick: 'Use this one', differId: 'mtDiffer',
+      get props() { const v = typed(); return props.filter(p => addrNorm(p.address) !== addrNorm(v) && APPR.addrMatch(p.address, v) === 'same'); },
+      onPick: id => { const p = props.find(x => x.id === id); chosen = id; if (!door && p) box.value = p.address; pick.draw(); paint(); } };
+    const paint = () => {
+      const v = typed(), ex = chosen ? props.find(p => p.id === chosen) : isAddr() ? props.find(p => addrNorm(p.address) === addrNorm(v)) : null, r = $('#mtOnRec'), m = might(), who = tapped('met_who')[0];
+      r.hidden = !ex && !chosen; r.innerHTML = ex ? `Already on record as <span translate="no">${esc(ex.address)}</span>. This goes with it.` : chosen ? 'This goes with the record you chose.' : '';
+      $('#mtOwnW').hidden = m; const own = !m && $('#mtOwn').checked && !!v;
+      $('#mtWhere').textContent = !who ? '' : m ? 'Saves a lead, and the person.' : own ? 'Saves a person marked Potential seller, not a lead.' : 'Saves a person, not a lead.'; };
+    const pick = addrPicker(po);
+    box.addEventListener('input', () => { chosen = null; forceDiff = false; $('#mtDiffRow').hidden = true; pick.draw(); paint(); });
+    const readProps = async () => { if (OFF.on || navigator.onLine === false) return false; try { props = (await must(sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }))) || []; await markLeadProps(props); return true; } catch (_) { return false; } };
+    // (once the signal is back, what was said when it was kept no longer says it waits for signal)
+    const sigLine = () => { const n = $('#mtNoSig'), off = navigator.onLine === false || OFF.on; if (n) n.hidden = !off; if (!off) ['mtSaid', 'bn-mtNext'].forEach(i => { const x = $('#' + i), t = 'It sends when the signal is back.'; if (x && x.textContent.endsWith(t)) x.textContent = x.textContent.replace(t, 'It sends by itself.'); }); }; ['online', 'offline'].forEach(t => window.addEventListener(t, sigLine)); sigLine();
+    if (from) { const set = (id, x) => { if (x) $('#' + id).value = x; }; set('mtAddr', q.address || (chosen ? from.place : q.place) || ''); set('mtFirst', q.name); set('mtPhone', q.phone); set('mtNote', q.note); $('#mtOwn').checked = !!q.owns; pick.draw(); }
+    const clear = () => { [door ? 'mtNo' : 'mtAddr', 'mtFirst', 'mtPhone', 'mtNote'].forEach(i => { $('#' + i).value = ''; }); $('#mtOwn').checked = false; chosen = null; forceDiff = false; $('#mtDiffRow').hidden = true;
+      if (door) $('#mtNo').setAttribute('inputmode', 'numeric'); chipRedraw(row('met_how'), K ? [K.how] : []); chipRedraw(row('met_who'), []); chipRedraw(row('met_sit'), []); pick.draw(); paint(); };
+    $('#mtPage').addEventListener('change', paint);
+    if (door) {
+      $('#mtAbc').addEventListener('click', () => { const i = $('#mtNo'); i.blur(); i.setAttribute('inputmode', 'text'); i.focus(); });
+      $('#mtStGo').addEventListener('click', e => { const b = $('#mtStBox'); b.hidden = !b.hidden; e.target.setAttribute('aria-expanded', String(!b.hidden)); if (!b.hidden) $('#mtStNew').focus(); });
+      const use = () => { const v = $('#mtStNew').value.replace(/\s+/g, ' ').trim(), bad = metStreetBad('door', v); if (bad) return atBtn($('#mtStUse'), bad, 'err'); run = Object.assign({}, metRun() || run, { name: v }); metRunSet(run);
+        $('#mtStreet').textContent = v; $('#mtRun b').textContent = v; $('#mtStNew').value = ''; $('#mtStBox').hidden = true; $('#mtStGo').setAttribute('aria-expanded', 'false'); chosen = null; pick.draw(); paint(); $('#mtNo').focus(); };
+      $('#mtStUse').addEventListener('click', use); $('#mtStNew').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); use(); } });
+    }
+    let busy = false;
+    const save = async (b, done) => {
+      if (busy) return; const v = typed(), how = tapped('met_how')[0], who = tapped('met_who')[0];
+      const p = { client_key: fromKey || crypto.randomUUID(), at: fromAt || new Date().toISOString(), how: how || '', who: who || '', sit: tapped('met_sit'), name: $('#mtFirst').value.trim(), phone: $('#mtPhone').value.trim(), note: $('#mtNote').value.trim() };
+      if (!how) return atBtn(b, 'Tap how you met.', 'err'); if (!who) return atBtn(b, 'Tap who they are.', 'err');
+      if (!v && !chosen && !p.name && !p.phone && !p.note) return atBtn(b, door ? 'Add a house number, a name, a number to call or a word more.' : 'Add a name, a number to call, where they live or a word more.', 'err');
+      if (door && v && !isAddr()) return atBtn(b, 'Check the house number.', 'err');
+      if (p.phone && !/\d{5}/.test(p.phone.replace(/[^0-9+]/g, ''))) return atBtn(b, 'Check the phone number.', 'err');
+      if (run) { p.run = { kind: run.kind, name: run.name }; if (door) p.street = run.name; } else if (from && q.run) { p.run = q.run; if (q.street) p.street = q.street; }
+      if (chosen) p.property_id = chosen;
+      else if (v && isAddr()) { const st = pick.state(); if (st.same && !st.differ && !forceDiff) return atBtn(b, 'This address looks like one on record. Choose it under the address, or tap "It\'s a different property".', 'err'); p.address = v; if (st.differ || forceDiff) p.different = true; }
+      else if (v) p.place = v; else if (door) p.place = run.name;
+      if (!might() && $('#mtOwn').checked && (v || chosen)) p.owns = true;
+      const words = metWords(p, v || (chosen && from ? from.place : '') || ''), old = fromKey ? CAP.mem.get(fromKey) : null;
+      // saved, or kept: the run counts one more, and it is ready for the next person (or, done, back to Home)
+      const after = async (msg, r) => {
+        JDIRTY = false; const one = !run; if (fromKey) { if (r) await capDrop(fromKey); fromKey = null; fromAt = null; const f = $('#mtFrom'); if (f) f.remove(); }
+        if (run) { run = Object.assign({}, metRun() || run); run.n = (+run.n || 0) + 1; metRunSet(done ? null : run); }
+        const long = Math.max(3200, msg.length * 55);   // time to read it all
+        if (done) { portalNav(''); return toastOnly(msg, long); }
+        if (one && r) { portalNav(okId(r.lead_id) ? 'leads/' + r.lead_id : 'people/' + r.contact_id).then(() => toastOnly(msg, long)); return; }
+        clear(); if (run) $('#mtN').textContent = run.n + ' saved'; atBtn(b, msg, 'ok'); capPaint();
+        // the next person starts at the top of the page, so what was saved is said there too (the button's own note is off the screen by then)
+        window.scrollTo({ top: 0 }); let s = $('#mtSaid'); if (!s) { s = document.createElement('p'); s.id = 'mtSaid'; s.className = 'mt-said'; ($('#mtRun') || $('#mtPage h1')).after(s); } s.textContent = msg;
+      };
+      const keep = async busyRec => { atBtn(b, 'Keeping it on this phone...', 'busy');   // busyRec: two saves met at the same record, so it goes again by itself, with signal
+        try { await capKeep(p, null, v || (chosen && old ? old.place : '') || p.name || p.phone || p.note.slice(0, 60), { fn: 'agent_met_save', busy: busyRec === true }); } catch (e) { return atBtn(b, 'Not kept: ' + ((e && e.message) || 'something went wrong') + '. Everything you typed is still here.', 'err'); }
+        if (busyRec === true) setTimeout(capSendAll, 2500);
+        await after(`Kept on this phone: ${words}. ${busyRec === true ? 'The record was busy, so it sends by itself shortly.' : 'It sends when the signal is back.'}`, null); };
+      busy = true; $$('.mt-save .btn').forEach(x => { x.disabled = true; });
+      try {
+        if (navigator.onLine === false || OFF.on) return await keep();
+        const r = await leadCall(b, 'agent_met_save', { p }); if (!here()) return;
+        if (!r && capBusy(leadCall.last) && !/^Busy/i.test(leadCall.last.message || '')) return await keep(true);   // a deadlock, or a wait that ran out: never his to read. "Busy, try again" says itself, with every word still here
+        if (!r && netErr(leadCall.last)) return await keep();   // the signal dropped: it may or may not have saved; sent later with its key, it is one person
+        if (!r) { if (/looks like one on record/i.test(String((leadCall.last || {}).message || ''))) { if (await readProps() && here()) pick.draw(); $('#mtDiffRow').hidden = !!pick.state().same; } return; }
+        const mark = await metMark(r, r.contact_id, { phone: !!p.phone }, r.onto != null || !!r.kept_found); if (!here()) return;
+        await after([r.already_saved ?`${words} had already saved, so nothing was added twice. A change you made just now is not on it.` : `Saved: ${words}.`].concat(metSays(r), mark, r.doubt ? ['They may be someone you already had: Home asks you.'] : []).join(' '), r);
+      } finally { busy = false; $$('.mt-save .btn').forEach(x => { x.disabled = false; }); }
+    };
+    $('#mtNext').addEventListener('click', e => save(e.currentTarget, false)); if ($('#mtDone')) $('#mtDone').addEventListener('click', e => save(e.currentTarget, true));
+    $('#mtDiff').addEventListener('click', () => { forceDiff = true; $('#mtDiffRow').hidden = true; $('#mtNext').click(); });
+    JDIRTY = false; paint(); capPaint(); top();
+    ready.then(() => { if (here()) $$('#mtPage [data-chipset]').forEach(b => { if ($('.chip-addbox', b).hidden) chipRedraw(b); }); });
+    readProps().then(ok => { if (ok && here()) { pick.draw(); paint(); } });
+  }
+
+  /* To tidy, on Home (storyboard 5): people met in the last 30 days with no name, or nothing on where things stand, until Done. Three show;
+     the rest are one tap away. A name and the chips save together (agent_met_add), "Happy to get updates" by the same rule as at the door. */
+  let TIDY_ALL = false;
+  async function metTidy() {
+    const host = $('#pTidy'); if (!host) return; let L = []; try { const { data, error } = await sb.rpc('agent_met_tidy'); if (!error && Array.isArray(data)) L = data.filter(x => okId(x.id) && okId(x.contact_id)); } catch (_) { }
+    if (!L.length) { host.innerHTML = ''; return; } await Promise.all([fvExtras(), dncLoad()]); if (!host.isConnected) return;
+    const today = L.every(x => nzDayOf(x.at) === nzDayOf(Date.now())), n = L.length, show = TIDY_ALL ? L : L.slice(0, 3);
+    host.innerHTML = `<h2>To tidy</h2><p class="small" id="tdSum">${n} ${n === 1 ? 'person' : 'people'} ${today ? 'from today' : 'you met'} ${n === 1 ? 'has' : 'have'} no name or no "where things stand".</p>${dncMiss()}
+      <div class="card tight"><ul class="needs td-list">${show.map(x => `<li data-tidy="${esc(x.id)}"><div class="what">${plink('people/' + x.contact_id, `<strong translate="no">${dncTag(x.contact_id)}${esc(x.name || 'No name')}${x.place ? ' · ' + esc(String(x.place).split(',')[0]) : ''}</strong>`)}
+        <span class="small">${esc([x.run && x.how === 'Event' ? x.run : x.how, shortDay(x.at)].filter(Boolean).join(', '))} · ${esc(x.who)}${okId(x.lead_id) ? ` · ${plink('leads/' + x.lead_id, 'on Leads')}` : ''}</span>
+        ${(x.tags || []).length ? `<span class="td-tags" translate="no">${x.tags.map(t => `<span class="ld-tag">${esc(t)}</span>`).join('')}</span>` : ''}</div>
+        <span class="needbtns">${x.needs_name ? '<button class="btn ghost" type="button" data-tdname>Add a name</button>' : ''}${x.needs_sit ? '<button class="btn ghost" type="button" data-tdsit>Where things stand</button>' : ''}<button class="btn ghost" type="button" data-tddone>Done</button></span>
+        <div class="td-ed" data-nodirty hidden>${x.needs_name ? `<label class="f" for="tdN_${esc(x.id)}">Name</label><input type="text" id="tdN_${esc(x.id)}" maxlength="200" autocomplete="off" autocapitalize="words">` : ''}${x.needs_sit ? `<h3>Where things stand <span class="small">(tap any)</span></h3>${chipRow('met_sit', [], false)}` : ''}
+          <div class="toolbar"><button class="btn primary" type="button" data-tdsave>Save</button></div></div></li>`).join('')}</ul></div>${n > show.length ? `<div class="toolbar"><button class="btn link" type="button" id="tdMore">Show the other ${n - show.length}</button></div>` : ''}`;
+  }
+  document.addEventListener('click', async e => {
+    const b = e.target.closest && e.target.closest('#pTidy button'); if (!b || !IS_AGENT) return; const k = b.dataset, li = b.closest('[data-tidy]');
+    if (b.id === 'tdMore') { TIDY_ALL = true; return metTidy(); } if (!li) return; const id = li.dataset.tidy, ed = $('.td-ed', li);
+    if (k.tdname !== undefined || k.tdsit !== undefined) { const nm = $('input[id^="tdN_"]', ed), to = k.tdname !== undefined ? nm : $('.fv-chips input', ed); ed.hidden = !(ed.hidden || (to && to !== document.activeElement && k.tdname !== undefined)); if (!ed.hidden && to) to.focus(); return; }
+    if (k.tddone !== undefined) { if (await leadCall(b, 'agent_met_tidied', { p_touch: id, p_on: true })) { await metTidy(); toastOnly('Tidied.'); } return; }
+    if (k.tdsave !== undefined) { const nm = $('input[id^="tdN_"]', ed), p = { name: nm ? nm.value.trim() : '', sit: chipOn($('[data-chipset]', ed)) }; if (!p.name && !p.sit.length) return atBtn(b, 'Add a name or tap a chip first.', 'err');
+      const r = await leadCall(b, 'agent_met_add', { p_touch: id, p }); if (!r) return;
+      const mark = await metMark(r, r.contact_id, null, true), msg = ['Saved.'].concat(metNo(r), mark, r.doubt ? ['They may be someone you already had: Needs you asks.'] : []).join(' '); if (r.doubt && CUR === '') { await viewPortalHome(); } else await metTidy(); toastOnly(msg, Math.max(3200, msg.length * 55)); }
+  });
+  // "Same person?" from a meeting, for Home's Needs you: a possible match always waits for his tap; nothing joins two people by itself
+  async function metNeeds() {
+    let L = []; try { const { data, error } = await sb.rpc('agent_met_doubts'); if (!error && Array.isArray(data)) L = data.filter(x => okId(x.link_id) && okId(x.contact_id)); } catch (_) { }
+    const run = (x, same) => async function () { const { data, error } = await sb.rpc('agent_person_link_resolve', { p_link: x.link_id, p_same: same }); if (error) throw error; if (same) outAfresh();   // a "do not contact" may now hold for another name
+      const more = same ? [metJoined(data), data && data.said && data.said.emails_no ? NO_CAME : ''].filter(Boolean).join(' ') : ''; if (more) { this.said += ' ' + more; this.ms = Math.max(3200, this.said.length * 55); } };
+    return L.map(x => ({ what: x.other_id ? `Same person as ${x.other_name || 'someone'}?` : 'Is this one person?', where: [x.name || 'Name not known', x.place].filter(Boolean).join(', '), sub: `${x.how}, ${shortDay(x.at)}. ${x.doubt || ''}${x.other_id ? ' ' + DNC_BOTH : ''}`.trim(), hot: true, doubt: x.link_id, go: () => portalNav('people/' + x.contact_id),
+      acts: (x.other_id ? [{ label: 'Same person', run: run(x, true), said: 'Joined: one person now.' }] : []).concat([{ label: x.other_id ? 'Someone else' : 'Keep as it is', run: run(x, false), said: 'Kept as they are.' }]) }));
+  }
 
   // the property half of the profile page (written so the property file can adopt it): the address, the property profile, public records
   // (the lookup runs by itself and its values land on the profile as council values; Tim's ticking is unchanged), past sales from the
@@ -13162,28 +14103,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return `<section class="card tight ld-prop" id="ldProp"><h2>The property ${qm('The same record a property file uses: its profile, public records, photos and documents and your notes. When you start a First visit or an appraisal from this lead, this becomes the property file with all of it.')}</h2>
       ${file ? `<p class="small">This is a property file now. ${plink('properties/' + p.id, 'Open the property file')}</p>` : ''}
       <div class="pf-facts"><div class="pf-fact w"><span class="k">Address</span><span class="v" translate="no" id="ldAddrV">${esc(p.address || 'Not known yet')}</span></div></div>
-      ${file ? '' : `<details class="pf-edit" id="ldAddrFold"><summary>${p.address ? 'Change the address' : 'Add the street address'}</summary><label class="f" for="ldAddr">Street address</label><input type="text" id="ldAddr" maxlength="300" value="${esc(p.address || '')}" placeholder="Street, suburb, Dunedin"><div class="toolbar"><button class="btn primary" type="button" id="ldAddrSave">Save the address</button></div></details>`}
+      ${file || !d.id ? '' : ldAddrHTML(p)}
       <div id="ldProfile">${profileGridHTML(facts, [], p.id)}</div>
-      <details class="pf-edit" id="ldCouncilFold"><summary id="ldCouncilSum">${crAddrOk(String(p.address || '')) ? 'Public records' : 'Public records: looked up once there is a street address'}</summary><div id="ldCouncil"></div></details>
+      ${d.id ? `<details class="pf-edit" id="ldCouncilFold"><summary id="ldCouncilSum">${crAddrOk(String(p.address || '')) ? 'Public records' : 'Public records: looked up once there is a street address'}</summary><div id="ldCouncil"></div></details>` : ''}
       <div class="pf-facts">
         <div class="pf-fact w"><span class="k">Past sales here</span><span class="v ld-v" id="ldSales">Looking...</span></div>
-        <div class="pf-fact w"><span class="k">Notes on the place ${qm('Private notes on this address, kept in the one home for notes on an address (the Sales library shows them too). Needs a street address.')}</span><span class="v ld-v" id="ldPNotes">${(d.place_notes || []).map(n => `<span class="ld-note"><span class="ld-when">${esc(shortDay(n.created_at))}</span> ${esc(n.body)}</span>`).join('') || 'None yet'}</span></div>
+        ${!d.id ? '' : `<div class="pf-fact w"><span class="k">Notes on the place ${qm('Private notes on this address, kept in the one home for notes on an address (the Sales library shows them too). Needs a street address.')}</span><span class="v ld-v" id="ldPNotes">${(d.place_notes || []).map(n => `<span class="ld-note"><span class="ld-when">${esc(shortDay(n.created_at))}</span> ${esc(n.body)}</span>`).join('') || 'None yet'}</span></div>`}
       </div>
       ${d.note_key ? `<details class="pf-edit" id="ldPNoteFold"><summary>Add a note on the place</summary><textarea id="ldPNote" rows="2" maxlength="4000"></textarea><div class="toolbar"><button class="btn primary" type="button" id="ldPNoteSave">Save the note</button></div></details>` : ''}
     </section>
     <details class="card tight ld-repo" id="ldRepo"><summary>Photos and documents <span class="small" id="ldRepoN">${(docs || []).filter(x => !x.archived_at).length}</span></summary>${repoSectionHTML(p.id, docs, { lead: true, view })}</details>`;
   }
   async function profPropWire(d, redraw, repoX) {
-    const p = d.property; if (!p) return;
-    const a = $('#ldAddrSave'); if (a) a.addEventListener('click', async () => { const r = await leadCall(a, 'agent_lead_save', { p_id: d.id, p: { address: $('#ldAddr').value } }); if (r) return redraw('Address saved.');
-      // 061: the address is already a place on record that is not a property file (on your leads, or on someone's profile): "Use that
-      // record" points this lead at it, on his tap only, so the place keeps one record
-      const m = /already on record as "(.*)", a place that is not a property file/i.exec(String((leadCall.last || {}).message || '')); if (!m) return;
-      if (!$('#ldUseRow')) a.closest('.toolbar').insertAdjacentHTML('afterend', '<div class="toolbar" id="ldUseRow"><button class="btn ghost" type="button" id="ldUse">Use that record</button></div>');
-      $('#ldUse').onclick = async () => { const b = $('#ldUse'); let rows = null;
-        try { const { data, error } = await sb.from('properties').select('id,address').eq('address', m[1]).order('created_at', { ascending: true }).limit(1); if (!error) rows = data || []; } catch (_) { }
-        const pr = (rows || []).find(x => okId(x.id)); if (!pr) return atBtn(b, rows == null ? 'Not saved. Check you have signal, then try again.' : 'That record isn\'t there now. Open the lead again.', 'err');
-        if (await leadCall(b, 'agent_lead_use_record', { p_id: d.id, p_property: pr.id, p_address: $('#ldAddr').value })) redraw('This lead uses that record now, so the place keeps one record.'); }; });
+    const p = d.property; if (!p) return; ldAddrWire(d, redraw);
     const n = $('#ldPNoteSave'); if (n) n.addEventListener('click', async () => { const r = await leadCall(n, 'agent_lead_note', { p_id: d.id, p_body: $('#ldPNote').value }); if (r) redraw('Note saved.'); });
     const box = $('#ldProfile'), wireProf = () => {
       $$('[data-profuse]', box).forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_profile_choose', { p_property: p.id, p_key: b.dataset.profuse, p_value_id: b.dataset.vid })) redraw('Used.'); }));
@@ -13195,8 +14127,26 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // public records (after the review): with a street address, the lookup runs by itself (the stored one when there is one). While
     // this is a lead's profile, what came back is recorded on the profile BESIDE (never chosen). Nothing is written to the property
     // until Tim uses a value, with Accept or "Use this" on the profile (agent_profile_choose writes it, as on any file), or the card's Accept.
+    // 105: only with a goal here (d.id): what a lookup finds is kept beside through its goal
+    profRecords(d, redraw, wireProf);
+  }
+  // the street address of a goal's home: on the home's page, and on the person's goal while there is none
+  const ldAddrHTML = p => `<details class="pf-edit" id="ldAddrFold"><summary>${p.address ? 'Change the address' : 'Add the street address'}</summary><label class="f" for="ldAddr">Street address</label><input type="text" id="ldAddr" maxlength="300" value="${esc(p.address || '')}" placeholder="Street, suburb, Dunedin"><div class="toolbar"><button class="btn primary" type="button" id="ldAddrSave">Save the address</button></div></details>`;
+  function ldAddrWire(d, redraw) {
+    const a = $('#ldAddrSave'); if (a) a.addEventListener('click', async () => { const r = await leadCall(a, 'agent_lead_save', { p_id: d.id, p: { address: $('#ldAddr').value } }); if (r) return redraw('Address saved.');
+      // 061: the address is already a place on record that is not a property file (on your leads, or on someone's profile): "Use that
+      // record" points this lead at it, on his tap only, so the place keeps one record
+      const m = /already on record as "(.*)", a place that is not a property file/i.exec(String((leadCall.last || {}).message || '')); if (!m) return;
+      if (!$('#ldUseRow')) a.closest('.toolbar').insertAdjacentHTML('afterend', '<div class="toolbar" id="ldUseRow"><button class="btn ghost" type="button" id="ldUse">Use that record</button></div>');
+      $('#ldUse').onclick = async () => { const b = $('#ldUse'); let rows = null;
+        try { const { data, error } = await sb.from('properties').select('id,address').eq('address', m[1]).order('created_at', { ascending: true }).limit(1); if (!error) rows = data || []; } catch (_) { }
+        const pr = (rows || []).find(x => okId(x.id)); if (!pr) return atBtn(b, rows == null ? 'Not saved. Check you have signal, then try again.' : 'That record isn\'t there now. Open the lead again.', 'err');
+        if (await leadCall(b, 'agent_lead_use_record', { p_id: d.id, p_property: pr.id, p_address: $('#ldAddr').value })) { const said = 'This lead uses that record now, so the place keeps one record.'; if (!/^properties\//.test(CUR || '')) return redraw(said); setAddr('leads/' + d.id, 'replace'); viewLead(d.id).then(() => toast(said)); } }; });   // on the home's page: the home it has moved to
+  }
+  function profRecords(d, redraw, wireProf) {
+    const p = d.property;
     const cb = $('#ldCouncil');
-    if (cb && crAddrOk(String(p.address || ''))) {
+    if (cb && d.id && crAddrOk(String(p.address || ''))) {
       (async () => {
         let lastPick = false;
         if (p.profile_only) {
@@ -13246,38 +14196,44 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // kept on their page (people/<id>), with Undo. Lead or contact still changes only by "I've connected". o: { lead, leadId } on a lead's
   // page (the found email hint), { page } on people/<id>
   const PP_PEN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
-  const PP_HOW = [['door_knocking', 'Door knocking'], ['open_home', 'Open home'], ['event', 'Event'], ['referral', 'Referral'], ['sales_report', 'Sales report'], ['online', 'Online'], ['letter', 'Letter'], ['phone', 'Phone call'], ['other', 'Other']];
+  const PP_HOW = TL.SOURCES;   // 099: the one source list, for a lead's source and how he met someone
   const PP_YES = [['opted_in', 'Yes'], ['opted_out', 'No'], ['unknown', 'Not asked']];
   const ppPen = (key, what, ctl) => `<button class="pp-pen" type="button" data-pen="${esc(key)}" aria-label="${esc('Change ' + what)}" aria-expanded="false" aria-controls="${ctl || 'ppEd'}">${PP_PEN}</button>`;
   const ppConsentTxt = c => c.marketing_consent === 'opted_in' || c.marketing_consent === 'opted_out'
     ? [c.marketing_consent === 'opted_in' ? 'Yes' : 'No', c.consent_source, c.consent_at ? dayText(nzDayOf(c.consent_at)) : ''].filter(Boolean).join(', ') : 'Not asked';
   const ppHowTxt = c => c.how_met ? [lbl(PP_HOW, c.how_met), c.met_on ? dayText(String(c.met_on).slice(0, 10)) : '', c.how_met_note || ''].filter(Boolean).join(', ') : 'Not noted';
   const ppWhen = t => { const s = shortDay(t); return (s === 'today' ? 'Today' : s) + ', ' + apTime(t); };
-  function profPersonHTML(c, o) {
-    if (!c) return '';
-    o = o || {};
+  const ppFact = (key, k, v, pen, wide, vid) => `<div class="pf-fact pp-f${wide ? ' w' : ''}" data-fact="${esc(key)}"><span class="k">${esc(k)}</span><span class="v"${vid ? ` id="${vid}"` : ''}>${v}</span>${pen}</div>`;
+  // 105: the page's own sections, each fact once: Properties, Contact, Notes. Blank facts wait behind "Add a detail"
+  function profPersonHTML(c) {
     const mkind = m => m.kind === 'social' && m.label ? m.label : lbl(LEAD_MKIND, m.kind);
     const how = m => m.got === 'found' ? `Found${m.found_where ? ' on ' + esc(m.found_where) : ''}${m.found_on ? ', ' + esc(shortDay(m.found_on + 'T12:00:00')) : ''}` : m.got === 'given' ? 'Given' : '';
+    const files = (c.files || []).filter(f => !(c.owns || []).some(x => x.property_id === f.property_id));   // on a property file's own people, with no record of owning it
     const wants = c.wants || [], want = t => wants.find(w => w.type === t) || {};
     const ws = want('seller'), wb = want('buyer');
     const wantFacts = [ws.motivation && ['Motivation', ws.motivation, 'seller'], ws.timeframe && ['Timeframe', ws.timeframe, 'seller'], ws.price_expectation != null && ['Price hopes', money(+ws.price_expectation), 'seller'], ws.note && ['Seller note', ws.note, 'seller'],
       (wb.price_min != null || wb.price_max != null) && ['Price range', [wb.price_min, wb.price_max].map(v => v == null ? '' : money(+v)).join(' to '), 'buyer'], (wb.suburbs || []).length && ['Areas', wb.suburbs.join(', '), 'buyer'], wb.bedrooms_min != null && ['Bedrooms', wb.bedrooms_min + ' or more', 'buyer'], wb.note && ['Wish-list', wb.note, 'buyer']].filter(Boolean);
     const owns = c.owns || [], nm = `<span translate="no">${esc(c.name || 'Name not known')}</span>`;
-    const fact = (key, k, v, pen, wide, vid) => `<div class="pf-fact pp-f${wide ? ' w' : ''}" data-fact="${esc(key)}"><span class="k">${esc(k)}</span><span class="v"${vid ? ` id="${vid}"` : ''}>${v}</span>${pen}</div>`;
-    return `<section class="card tight ld-person" id="ppCard" data-contact="${esc(c.id)}">
-      <h2>${o.page ? 'Contact' : 'Person to connect with'} ${qm('One person record, shared by Leads and People. Tap a pen to change that fact; every change is kept on their page, with Undo. Every way to reach them is marked given or found. Nothing here sends anything.')}</h2>
+    const fact = ppFact, adds = [!c.preferred_name && ['names', 'what they like to be called'], !c.legal_name && ['names', 'legal name'], !c.how_met && ['how', 'how you met']].filter(Boolean);
+    return `<section class="card tight" id="pfProps"><h2>Properties</h2>
+      ${owns.length ? `<ul class="needs" id="ppOwns">${owns.map(x => `<li data-own="${esc(x.id)}"><div class="what">${okId(x.property_id) ? plink('properties/' + x.property_id, `<strong translate="no">${esc(x.address || 'No address yet')}</strong>`) : `<strong translate="no">${esc(x.address || 'No address yet')}</strong>`}<span class="small">${x.is_current ? 'Owns now' : 'Owned before'}${x.profile_only ? '' : ' · Property file'}${x.started_on && x.ended_on ? ' · ' + esc(dayText(x.started_on) + ' to ' + dayText(x.ended_on)) : x.started_on ? ' · since ' + esc(dayText(x.started_on)) : x.ended_on ? ' · until ' + esc(dayText(x.ended_on)) : ''}${/^Told you when you met/.test(x.notes || '') ? '' : x.source === 'relab_tim' ? ' · Relab, typed by you ' + esc(shortDay(x.created_at)) : x.source === 'lead' ? ' · From your lead' : ''}${x.notes ? ' · ' + esc(x.notes) : ''}</span></div><span class="needbtns">${x.profile_only && !okId(x.goal_id) && x.is_current && 'goals' in c ? `<button class="btn ghost" type="button" data-startlead="${esc(x.property_id)}">Start a lead</button>` : ''}${x.source === 'relab_tim' ? `<button class="btn link" type="button" data-ownrm="${esc(x.id)}">Remove</button>` : ''}</span></li>`).join('')}</ul>` : files.length ? '' : '<p class="small">Nothing recorded yet.</p>'}
+      ${files.length ? `<ul class="needs" id="ppFiles">${files.map(f => `<li data-pfile="${esc(f.property_id)}"><div class="what">${plink('properties/' + f.property_id, `<strong translate="no">${esc(f.address || 'No address yet')}</strong>`)}<span class="small">${f.role === 'former' ? 'Earlier owner' : f.role === 'contact' ? 'Contact' : 'Owner'} · Property file</span></div></li>`).join('')}</ul>` : ''}
+      <details class="pf-edit" id="ppAddOwn"><summary>Add a property they own or owned</summary>
+        <label class="f" for="ppOAddr">Address</label><input type="text" id="ppOAddr" maxlength="300" autocomplete="off">
+        <label class="chip" style="margin-top:10px"><input type="checkbox" id="ppONow" checked>They own it now</label>
+        <div class="row2 stack"><div><label class="f" for="ppOFrom">From</label><input type="date" id="ppOFrom"></div><div><label class="f" for="ppOTo">To</label><input type="date" id="ppOTo"></div></div>
+        <label class="f" for="ppONote">Anything else</label><input type="text" id="ppONote" maxlength="1000">
+        <div class="toolbar"><button class="btn primary" type="button" id="ppOSave">Add</button></div></details></section>
+    <section class="card tight ld-person" id="pfContact"><h2>Contact</h2>
       <div class="pf-facts">
-        ${fact('names', 'Name', o.page ? nm : plink('people/' + c.id, nm), ppPen('names', 'name'), true)}
-        ${fact('names', 'Likes to be called', `<span translate="no">${esc(c.preferred_name || 'Not noted')}</span>`, ppPen('names', 'what they like to be called'))}
-        ${fact('names', 'Legal name', `<span translate="no">${esc(c.legal_name || 'Not noted')}</span>`, ppPen('names', 'legal name'))}
+        ${fact('names', 'Name', nm, ppPen('names', 'name'), true)}
+        ${c.preferred_name ? fact('names', 'Likes to be called', `<span translate="no">${esc(c.preferred_name)}</span>`, ppPen('names', 'what they like to be called')) : ''}
+        ${c.legal_name ? fact('names', 'Legal name', `<span translate="no">${esc(c.legal_name)}</span>`, ppPen('names', 'legal name')) : ''}
         ${c.organisation_name ? fact('names', 'Firm', `<span translate="no">${esc(c.organisation_name)}</span>`, ppPen('names', 'firm'), true) : ''}
-        <div class="pf-fact"><span class="k">Lead or contact</span><span class="v" id="ppRel">${esc(LEAD_REL[c.relationship] || 'Contact')}</span></div>
         ${fact('temp', 'Temperature', esc(LEAD_TEMP[c.temperature] || 'Dormant'), ppPen('temp', 'temperature'), false, 'ppTemp')}
-        ${fact('how', 'How you met', esc(ppHowTxt(c)), ppPen('how', 'how you met'), false, 'ppHow')}
-        ${fact('consent', 'Emails from you', esc(ppConsentTxt(c)), ppPen('consent', 'emails from you'), false, 'ppConsent')}
-        ${(c.methods || []).map(m => `<div class="pf-fact w pp-f" data-method="${esc(m.id)}" data-fact="m:${esc(m.id)}"><span class="k">${esc(mkind(m))}${m.is_primary ? ' <span class="ld-tag pp-tag">Main</span>' : ''}${m.opted_out ? ' <span class="ld-tag pp-tag">Opted out</span>' : ''}</span><span class="v" translate="no">${esc(m.value)} <span class="small ld-how">${how(m)}</span></span>${o.lead && m.kind === 'email' && m.got === 'found' ? '<span class="small ld-hint">Found, not given. Call, letter or message first.</span>' : ''}${m.got === 'found' ? ` <button class="btn link ld-given" type="button" data-mgiven="${esc(m.id)}">They've given me this now</button>` : ''}${ppPen('m:' + m.id, mkind(m).toLowerCase() + ' ' + m.value)}</div>`).join('')}
-        ${fact('notes', 'Notes', esc(c.notes || 'None yet'), ppPen('notes', 'notes', 'ppEdit') + (wantFacts.length ? '' : '<span class="small pp-addwant"><button class="btn link" type="button" id="ppAddWant" aria-controls="ppEdit">+ Add what they want</button></span>'), true, 'ppNotesV')}
-        ${wantFacts.map(([k, v, t]) => fact('want:' + t, k, esc(v), ppPen('want:' + t, 'what they want', 'ppEdit'))).join('')}
+        ${c.how_met ? fact('how', 'How you met', esc(ppHowTxt(c)), ppPen('how', 'how you met'), false, 'ppHow') : ''}
+        ${(c.methods || []).map(m => `<div class="pf-fact w pp-f" data-method="${esc(m.id)}" data-fact="m:${esc(m.id)}"><span class="k">${esc(mkind(m))}${m.is_primary ? ' <span class="ld-tag pp-tag">Main</span>' : ''}${m.opted_out ? ' <span class="ld-tag pp-tag">Opted out</span>' : ''}</span><span class="v" translate="no">${esc(m.value)} <span class="small ld-how">${how(m)}</span></span>${c.relationship === 'lead' && m.kind === 'email' && m.got === 'found' ? '<span class="small ld-hint">Found, not given. Call, letter or message first.</span>' : ''}${m.got === 'found' ? ` <button class="btn link ld-given" type="button" data-mgiven="${esc(m.id)}">They've given me this now</button>` : ''}${ppPen('m:' + m.id, mkind(m).toLowerCase() + ' ' + m.value)}</div>`).join('')}
+        ${adds.length ? `<div class="pf-fact w pp-adds"><span class="k">Add a detail</span><span class="v">${adds.map(([k, t]) => `<button class="btn link" type="button" data-pen="${k}" aria-label="Add ${t}" aria-expanded="false" aria-controls="ppEd">${t.charAt(0).toUpperCase() + t.slice(1)}</button>`).join('')}</span></div>` : ''}
       </div>
       <details class="pf-edit" id="ppAddM"><summary>Add a way to reach them</summary>
         <div class="row2 stack"><div><label class="f" for="ppMKind">What</label><select id="ppMKind">${LEAD_MKIND.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></div>
@@ -13285,7 +14241,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <label class="f" for="ppMValue">Details</label><input type="text" id="ppMValue" maxlength="300" autocomplete="off">
         <div class="chip-row" role="radiogroup" aria-label="Given or found"><label class="chip"><input type="radio" name="ppMGot" value="given" checked>They gave it</label><label class="chip"><input type="radio" name="ppMGot" value="found">I found it</label></div>
         <label class="f" for="ppMWhere">Where you found it <span class="opt">(if found)</span></label><input type="text" id="ppMWhere" maxlength="200">
-        <div class="toolbar"><button class="btn primary" type="button" id="ppMSave">Add</button></div><p class="small" id="ppMWho" hidden></p></details>
+        <div class="toolbar"><button class="btn primary" type="button" id="ppMSave">Add</button></div><p class="small" id="ppMWho" hidden></p></details></section>
+    <section class="card tight" id="pfNotes"><h2>Notes</h2>
+      <div class="pf-facts">
+        ${fact('notes', 'On them', esc(c.notes || 'None yet'), ppPen('notes', 'notes', 'ppEdit') + (wantFacts.length ? '' : '<span class="small pp-addwant"><button class="btn link" type="button" id="ppAddWant" aria-controls="ppEdit">+ Add what they want</button></span>'), true, 'ppNotesV')}
+        ${wantFacts.map(([k, v, t]) => fact('want:' + t, k, esc(v), ppPen('want:' + t, 'what they want', 'ppEdit'))).join('')}
+      </div>
       <details class="pf-edit" id="ppEdit"><summary>Notes and what they want</summary>
         <label class="f" for="ppNotes">Notes on them</label><textarea id="ppNotes" rows="3" maxlength="20000">${esc(c.notes || '')}</textarea>
         <h3>If selling</h3><div class="row2 stack"><div><label class="f" for="ppMot">Motivation</label><input type="text" id="ppMot" maxlength="1000" value="${esc(ws.motivation || '')}"></div><div><label class="f" for="ppTime">Timeframe</label><input type="text" id="ppTime" maxlength="200" value="${esc(ws.timeframe || '')}"></div></div>
@@ -13294,27 +14255,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="row2 stack"><div><label class="f" for="ppAreas">Areas</label><input type="text" id="ppAreas" maxlength="400" value="${esc((wb.suburbs || []).join(', '))}" placeholder="Kenmure, Mornington"></div><div><label class="f" for="ppBeds">Bedrooms at least</label><input type="text" id="ppBeds" inputmode="numeric" maxlength="2" value="${esc(wb.bedrooms_min != null ? String(wb.bedrooms_min) : '')}"></div></div>
         <label class="f" for="ppWish">Wish-list</label><input type="text" id="ppWish" maxlength="2000" value="${esc(wb.note || '')}">
         <div class="toolbar"><button class="btn primary" type="button" id="ppSave">Save</button></div></details>
-      <h3>Everything they own ${qm('Now or before, from your Relab lookups typed in for now. Each place is kept as a profile, never a property file, until you start work on it.')}</h3>
-      ${owns.length ? `<ul class="needs" id="ppOwns">${owns.map(x => `<li data-own="${esc(x.id)}"><div class="what"><strong translate="no">${esc(x.address || 'No address yet')}</strong><span class="small">${x.is_current ? 'Owns now' : 'Owned before'}${x.started_on && x.ended_on ? ' · ' + esc(dayText(x.started_on) + ' to ' + dayText(x.ended_on)) : x.started_on ? ' · since ' + esc(dayText(x.started_on)) : x.ended_on ? ' · until ' + esc(dayText(x.ended_on)) : ''}${x.source === 'relab_tim' ? ' · Relab, typed by you ' + esc(shortDay(x.created_at)) : x.source === 'lead' ? ' · From your lead' : ''}${x.notes ? ' · ' + esc(x.notes) : ''}</span></div><span class="needbtns">${x.profile_only ? (okId(x.goal_id) ? (x.goal_id !== o.leadId ? plink('leads/' + x.goal_id, 'Goal', 'btn ghost') : '') : x.is_current && o.page && 'goals' in c ? `<button class="btn ghost" type="button" data-startlead="${esc(x.property_id)}">Start a lead</button>` : okId(x.lead_id) && x.lead_id !== o.leadId ? plink('leads/' + x.lead_id, 'Lead', 'btn ghost') : '') : plink('properties/' + x.property_id, 'Property file', 'btn ghost')}${x.source === 'relab_tim' ? `<button class="btn link" type="button" data-ownrm="${esc(x.id)}">Remove</button>` : ''}</span></li>`).join('')}</ul>` : '<p class="small">Nothing recorded yet.</p>'}
-      <details class="pf-edit" id="ppAddOwn"><summary>Add a property they own or owned</summary>
-        <label class="f" for="ppOAddr">Address</label><input type="text" id="ppOAddr" maxlength="300" autocomplete="off">
-        <label class="chip" style="margin-top:10px"><input type="checkbox" id="ppONow" checked>They own it now</label>
-        <div class="row2 stack"><div><label class="f" for="ppOFrom">From</label><input type="date" id="ppOFrom"></div><div><label class="f" for="ppOTo">To</label><input type="date" id="ppOTo"></div></div>
-        <label class="f" for="ppONote">Anything else</label><input type="text" id="ppONote" maxlength="1000">
-        <div class="toolbar"><button class="btn primary" type="button" id="ppOSave">Add</button></div></details>
-      ${o.page ? profPersonMoreHTML(c) : ''}
-      ${o.lead ? `<p class="small pp-kept" id="ppKept">${plink('people/' + c.id, 'Every change is kept on their page')}</p>` : ''}
     </section>`;
   }
-  // on people/<id> only: who is around them (072: added and taken off here too), the touches with them, their leads, and every change
-  // kept (072), with Undo
-  function profPersonMoreHTML(c) {
-    return `<h3>People around them</h3>${(c.around || []).length ? `<ul class="needs" id="ppAround">${c.around.map(r => `<li data-around="${esc(r.id)}"><div class="what">${plink('people/' + r.other_id, `<strong translate="no">${esc(r.other_name || 'Someone')}</strong>`)}<span class="small">${esc(lbl(LEAD_AROUND, r.as))}${r.from_me ? '' : ' (of theirs)'}</span></div><span class="needbtns"><button class="btn link ld-rm" type="button" data-arrm="${esc(r.id)}">Remove</button></span></li>`).join('')}</ul>` : '<p class="small" id="ppAroundNone">None recorded yet.</p>'}
+  // a folded part of a person's or a home's page, kept open or shut while its page is drawn again
+  let PROF_FOLDS = { id: '', open: new Set() };
+  const profFold = (id, key, title, fact, html, dom) => { if (PROF_FOLDS.id !== id) PROF_FOLDS = { id, open: new Set() }; return `<details class="pfold" id="${dom || 'pf-' + key}" data-profold="${key}"${PROF_FOLDS.open.has(key) ? ' open' : ''}><summary><span class="pfold-t">${title}</span>${fact ? `<small class="pfold-f">${esc(fact)}</small>` : ''}</summary><div class="pfold-b">${html}</div></details>`; };
+  const profFoldsWire = id => $$('[data-profold]').forEach(f => f.addEventListener('toggle', () => { if (PROF_FOLDS.id === id && f.isConnected) PROF_FOLDS.open[f.open ? 'add' : 'delete'](f.dataset.profold); }));
+  // 072: who is around them, added and taken off here too
+  function ppAroundHTML(c) {
+    return `${(c.around || []).length ? `<ul class="needs" id="ppAround">${c.around.map(r => `<li data-around="${esc(r.id)}"><div class="what">${plink('people/' + r.other_id, `<strong translate="no">${dncTag(r.other_id)}${esc(r.other_name || 'Someone')}</strong>`)}<span class="small">${esc(lbl(LEAD_AROUND, r.as))}${r.from_me ? '' : ' (of theirs)'}</span></div><span class="needbtns"><button class="btn link ld-rm" type="button" data-arrm="${esc(r.id)}">Remove</button></span></li>`).join('')}</ul>` : '<p class="small" id="ppAroundNone">None recorded yet.</p>'}
       <div class="small pp-argo"><button class="btn link" type="button" id="ppArGo" aria-expanded="false" aria-controls="ppArBox">+ Add someone around them</button></div>
-      <div class="pf-edit pp-ar" id="ppArBox" hidden></div>
-      <h3>Touches${(c.apVisits || []).length ? ' and appraisal visits' : ''}</h3>${leadTouchesHTML(c.touches || [], c.apVisits || [], { addr: true })}
-      ${(c.goals || []).length > 1 && (c.touches || []).length ? `<p class="small pp-goalnote">Each touch is logged once and shows on all ${c.goals.length} goals.</p>` : ''}
-      ${!('goals' in c) && (c.leads || []).length ? `<h3>Leads</h3><ul class="needs">${c.leads.map(l => `<li><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(l.place || (l.kind === 'buyer' ? 'Buyer' : 'Place not noted'))}</strong>`)}<span class="small">${l.became_file_at ? 'Now a property file' : l.status === 'closed' ? 'Closed' : l.connected_at ? 'Connected' : 'Open'}</span></div></li>`).join('')}</ul>` : ''}
+      <div class="pf-edit pp-ar" id="ppArBox" hidden></div>`;
+  }
+  // every change made to their record (072), with Undo
+  function ppHistoryHTML(c) {
+    return `${!('goals' in c) && (c.leads || []).length ? `<h3>Leads</h3><ul class="needs">${c.leads.map(l => `<li><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(l.place || (l.kind === 'buyer' ? 'Buyer' : 'Place not noted'))}</strong>`)}<span class="small">${l.became_file_at ? 'Now a property file' : l.status === 'closed' ? 'Closed' : l.connected_at ? 'Connected' : 'Open'}</span></div></li>`).join('')}</ul>` : ''}
       ${ppChangesHTML(c)}`;
   }
   // 072: the "Add someone around them" form, put in on first open only (so its choices are not part of the card until then)
@@ -13339,12 +14294,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // theirs (o.who: their name, always on a lead page, so a co-owner's or a former owner's visit never reads as the lead's own person;
   // o.addr: the address, on the person page). A visit is never a touch.
   const leadTouchesHTML = (ts, vs, o) => { o = o || {}; vs = vs || [];
-    const rows = ts.map(t => ({ at: t.occurred_at, h: `<li><strong>${esc(lbl(LEAD_CH, t.channel))}</strong> <span class="small">${esc(shortDay(t.occurred_at))}${t.summary ? ' · ' + esc(t.summary) : ''}</span></li>` }))
+    const rows = ts.slice()   // 100: the diary's own lines ({ at, h }, from dyListHTML)
       .concat(vs.map(v => ({ at: v.at, h: `<li class="ld-visit" data-apvisit="${esc(v.id)}"><strong>Opened the appraisal (version ${esc(v.version)})</strong> <span class="small">${esc(shortDay(v.at) + ', ' + apTime(v.at))}${o.who ? ' · <span translate="no">' + esc(v.who) + '</span>' : ''}${o.addr && v.address ? ' · <span translate="no">' + esc(v.address) + '</span>' : ''}</span> <span class="pill">Their visit</span></li>` })));
     if (vs.length) rows.sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
-    if (!rows.length) return '<p class="small">No touches yet.</p>';
-    // 070 review: a keen vendor's many visits fold after the newest ten, as on the Sent card
-    const top = vs.length && rows.length > 10 ? rows.slice(0, 10) : rows, rest = rows.length > top.length ? rows.slice(top.length) : [];
+    if (!rows.length) return '<p class="small">Nothing in the diary yet.</p>';
+    // 070 review: a keen vendor's many visits fold after the newest ten, as on the Sent card (100: and so does a long diary)
+    const top = rows.length > 10 ? rows.slice(0, 10) : rows, rest = rows.length > top.length ? rows.slice(top.length) : [];
     return `<ul class="ld-touches">${top.map(r => r.h).join('')}</ul>${rest.length ? `<details class="pf-edit ld-fold"><summary>Show the other ${rest.length}</summary><ul class="ld-touches">${rest.map(r => r.h).join('')}</ul></details>` : ''}`; };
   const apTime = t => new Date(t).toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Pacific/Auckland' }).replace(/\s/g, '').toLowerCase();
   // 070: a vendor's visits to the appraisals Tim sent, read from appraisal_events (his own select) by the lead's property or by the
@@ -13366,6 +14321,29 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // 072: a refusal's "person:<id>" (an email on someone else's record, a doubt) and the link to their page it gives, under the refusal
   const ppPersonOf = e => { const m = e && /^person:([A-Za-z0-9_-]{1,64})$/.exec(String(e.details || '')); return m ? m[1] : null; };
   const ppWhoLink = el => { const id = ppPersonOf(leadCall.last); if (!el) return; el.hidden = !id; el.innerHTML = id ? plink('people/' + id, 'Open their page') : ''; };
+  // DNC: everyone People has as do not contact, whoever marked them, read as each page that names people opens, and the red tag beside their name
+  let DNC = new Set(), DNC_MISS = false;
+  const dncLoad = async () => { const out = new Set(); DNC_MISS = true; try { for (let at = null; ;) { let q = sb.from('crm_contacts').select('id').eq('status', 'do_not_contact'); if (at) q = q.gt('id', at);
+    const { data, error } = await q.order('id').limit(1000); if (error) return; (data || []).forEach(x => out.add(x.id)); if ((data || []).length < 1000) break; at = data[data.length - 1].id; } DNC = out; DNC_MISS = false; } catch (_) { } };
+  // it couldn't be read: said at the top of the page, so a missing tag is never taken for a yes
+  const dncMiss = () => DNC_MISS ? '<p class="small dnc-miss" role="status">Who is marked do not contact couldn\'t be read just now, so a DNC may be missing here. Load the page again before you contact anyone.</p>' : '';
+  const dncNames = people => (people || []).map(p => dncTag(p.contact_id) + esc(p.name || 'Name not known'));   // names, each with its own tag
+  // Prospecting looks at People at once when he switches it, so a letter to them is held now (its page looks again by itself if this doesn't get through)
+  const dncLetters = () => { outAfresh(); Promise.resolve().then(() => sb.rpc('agent_outreach_sweep', {})).catch(() => { }); };
+  const dncTag = id => DNC.has(id) ? '<abbr class="dnc" title="Do not contact">DNC</abbr> ' : '';
+  // 107: somebody Tim has just added, or an email or number he put on somebody, that LockedOn's do-not-contact mark covers: one plain line, and '' when
+  // there is no mark, or no 107. typed: { email, phone } as he typed them; known: they were here already, so the mark may be theirs from before
+  const dncAdded = async (id, typed, known) => {
+    const e = !!(typed && typed.email), p = !!(typed && typed.phone); if (!okId(id) || !(e || p)) return '';
+    let m = null; try { const { data, error } = await sb.rpc('agent_lockedon_mark', { p_contact: id }); if (!error) m = data; } catch (_) { }
+    if (!m) return ''; if (m.hand) return 'You marked them do not contact. Added with emails off.';
+    if (m.ask) return 'You are being asked in To check if they are somebody LockedOn marks do not contact. Added with emails off until you say.';
+    return `LockedOn says do not contact for ${known ? 'this person' : e && p ? 'this email or phone number' : e ? 'this email' : 'this phone number'}. Added with emails off.`;
+  };
+  const dncTell = async (id, typed, known) => {
+    const say = await dncAdded(id, typed, known), at = $('#ldPage .ld-sub'); if (!say || !at) return; const old = $('#ldDnc'); if (old) old.remove();
+    at.insertAdjacentHTML('afterend', `<div class="card warnc tight" id="ldDnc" role="status"><p class="small" style="margin:0">${esc(say)} ${plink('people/' + id, 'Take DNC off on their page')}</p></div>`);
+  };
   function profPersonWire(c, redraw) {
     if (!c) return;
     const num = v => String(v || '').replace(/[$,\s]/g, '');
@@ -13374,17 +14352,22 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const got = ($('input[name="ppMGot"]:checked') || {}).value || 'given';
       const r = await leadCall(ms, 'agent_contact_method', { p_contact: c.id, p: { kind: $('#ppMKind').value, label: $('#ppMLabel').value.trim(), value: $('#ppMValue').value.trim(), got, where: got === 'found' ? $('#ppMWhere').value.trim() : '' } });
       ppWhoLink($('#ppMWho'));   // (review 2) an email on someone else's record: the link to them
-      if (r) redraw(r.kept_found ? 'You already have this as found. It stays found until you mark it given.' : 'Added.'); });
+      if (!r) return; const kd = $('#ppMKind').value, dnc = await dncAdded(c.id, { email: kd === 'email', phone: kd === 'mobile' || kd === 'phone' }, c.status === 'do_not_contact');
+      await redraw(r.kept_found ? 'You already have this as found. It stays found until you mark it given.' : 'Added.');
+      // (the note by the button is in a fold, closed again now: this one stays, above their details, where the mark comes off)
+      if (dnc && $('#ppCard')) $('#ppCard').insertAdjacentHTML('beforebegin', `<div class="card warnc tight" id="ppDnc" role="status"><p class="small" style="margin:0">${esc(dnc)}</p></div>`); });
     // (third review) the one way a found avenue becomes given: Tim says so, on that avenue
     $$('[data-mgiven]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_contact_method', { p_contact: c.id, p: { given_now: true, id: b.dataset.mgiven } })) redraw('Marked given.'); }));
+    const wantsIn = new Set();   // what a Save that stopped half way did save, which c doesn't know of
     const sv = $('#ppSave'); if (sv) sv.addEventListener('click', async () => {
+      if (wantNotNum(sv, ['ppHope', 'ppMin', 'ppMax', 'ppBeds'])) return;
       const seller = { type: 'seller', motivation: $('#ppMot').value.trim(), timeframe: $('#ppTime').value.trim(), price_expectation: num($('#ppHope').value) };
       const buyer = { type: 'buyer', price_min: num($('#ppMin').value), price_max: num($('#ppMax').value), suburbs: $('#ppAreas').value.split(',').map(s => s.trim()).filter(Boolean), bedrooms_min: num($('#ppBeds').value), note: $('#ppWish').value.trim() };
-      if (!(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { notes: $('#ppNotes').value.trim() } }))) return;
-      const had = t => (c.wants || []).some(w => w.type === t);
-      if ((seller.motivation || seller.timeframe || seller.price_expectation || had('seller')) && !(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { want: seller } }))) return;
-      if ((buyer.price_min || buyer.price_max || buyer.suburbs.length || buyer.bedrooms_min || buyer.note || had('buyer')) && !(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { want: buyer } }))) return;
-      redraw('Saved.'); });
+      if (!(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { notes: $('#ppNotes').value.trim() } }, '', /^ppNotes$/))) return;
+      const had = t => wantsIn.has(t) || (c.wants || []).some(w => w.type === t);
+      if (seller.motivation || seller.timeframe || seller.price_expectation || had('seller')) { if (!(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { want: seller } }, '', /^pp(Mot|Time|Hope)$/))) return; wantsIn.add('seller'); }
+      if ((buyer.price_min || buyer.price_max || buyer.suburbs.length || buyer.bedrooms_min || buyer.note || had('buyer')) && !(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { want: buyer } }, '', /^pp(Min|Max|Areas|Beds|Wish)$/))) return;
+      goalLanded(sv); redraw('Saved.'); });
     const os = $('#ppOSave'); if (os) os.addEventListener('click', async () => {
       const r = await leadCall(os, 'agent_contact_owns', { p_contact: c.id, p: { address: $('#ppOAddr').value, current: $('#ppONow').checked, started_on: $('#ppOFrom').value, ended_on: $('#ppOTo').value, notes: $('#ppONote').value.trim() } });
       if (r) redraw('Added.'); });
@@ -13397,7 +14380,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const card = $('#ppCard'); if (!card) return;
     const who = c.name || '', pen1 = key => $(`[data-pen="${key}"]`, card);
     const mkind = m => m.kind === 'social' && m.label ? m.label : lbl(LEAD_MKIND, m.kind);
-    const said = (key, msg) => Promise.resolve(redraw()).then(() => { const b = $(`#ppCard [data-pen="${key}"]`); if (b) atBtn(b, msg, 'ok'); else toast(msg); });
+    const said = (key, msg) => Promise.resolve(redraw()).then(() => { const b = onPage('people/' + c.id) && $(`#ppCard [data-pen="${key}"]`); if (b) atBtn(b, msg, 'ok'); else toast(msg); });
     const copiedMsg = (list, verb) => (list || []).length ? `${verb}. Also changed on the property file for ${andList(list)}.` : verb + '.';
     const personOf = ppPersonOf, whoLink = ppWhoLink;   // a refusal's "person:<id>", and the link to them
     const bar = (id, extra) => `<div class="toolbar"><button class="btn primary" type="button" id="${id}">Save</button>${extra || ''}<button class="btn link" type="button" data-edcancel>Cancel</button></div>`;
@@ -13459,6 +14442,26 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         $$('input[name="ppConV"]', box).forEach(r => r.addEventListener('change', () => { $('#ppConMore', box).hidden = picked(box, 'ppConV') === 'unknown'; }));
         const sv = $('#ppCSave', box); sv.addEventListener('click', async () => { const st = picked(box, 'ppConV');
           if (await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { consent: st === 'unknown' ? { state: st } : { state: st, how: $('#ppConHow', box).value.trim(), on: $('#ppConOn', box).value } } })) said('consent', 'Saved.'); }); }); });
+    // 107: DNC, do not contact: put on by LockedOn, or by him here (Tim, 27 December 2026: "Mark the contact cLearly with DNC. Allow me to manually change
+    // it. No need to feed that back to lockedon"), or a question about LockedOn's. Taken off, what it closed opens again, and only that; a no of their own
+    // stays. A database without 107 answers nothing, and nothing shows
+    const mk = $('#ppMark', card); if (mk) (async () => {
+      let m = null; try { const { data, error } = await sb.rpc('agent_lockedon_mark', { p_contact: c.id }); if (error) return; m = data; } catch (_) { return; }
+      if (!mk.isConnected) return;
+      if (!m && !DNC.has(c.id) && DNC_MISS) return;   // (it can't be told: the line at the top of the page says so)
+      if (!m && !DNC.has(c.id)) { mk.innerHTML = '<span class="k">Do not contact</span><span class="v" id="ppMarkSay">No</span><span class="small" id="ppMarkWhat">Marking them stops calls, letters and marketing emails. Emails about a property file of theirs still go. You can take it off again here. LockedOn isn\'t told.</span><button class="btn ghost" type="button" id="ppMarkOn">Mark DNC</button>'; mk.hidden = false;
+        $('#ppMarkOn', mk).addEventListener('click', async e => { if (await leadCall(e.currentTarget, 'agent_contact_dnc', { p_contact: c.id, p_on: true })) { DNC.add(c.id); dncLetters(); if (!onPage('people/' + c.id)) return toast('Marked DNC.'); ppReachOff();   // at once, whether or not the page can be read again
+          mk.innerHTML = `<span class="k">Do not contact</span><span class="v" id="ppMarkSay">${dncTag(c.id)}You marked them do not contact.</span>`; const hd = $('#ppPage [data-pf-head]'); if (hd && !$('#ppDncTag')) hd.insertAdjacentHTML('afterend', ppDncLine(c.id)); said('consent', 'Marked DNC.'); } }); return; }
+      if (!m) m = { on: true, hand: true, own: c.marketing_consent === 'opted_out', bare: true };   // (do not contact with no mark behind it, as from a record joined before 107)
+      const n = +m.ways || 0, wt = m.waits || [], offText = !wt.length ? 'Take DNC off' : wt.length === 1 ? 'Take it off both' : 'Take it off them all', ways = `${n === 1 ? 'the one email or number' : `the ${n} emails and numbers`} it closed`;
+      mk.innerHTML = `<span class="k">Do not contact</span><span class="v" id="ppMarkSay">${m.ask ? 'Somebody LockedOn marks do not contact has the same email, number or name. Emails and calls to this person are off until you say if it is them. Letters stop only in the marked name.' : m.bare ? `${dncTag(c.id)}They are marked do not contact.` : m.hand ? `${dncTag(c.id)}You marked them do not contact${m.too ? ', and LockedOn says so too' : ''}.` : `${dncTag(c.id)}LockedOn says do not contact.`} ${m.ask ? '' : 'No calls, letters or marketing emails go to them.'}</span>
+        ${m.ask ? plink('leads/lockedon', 'Answer it in To check', 'btn ghost') : `<span class="small" id="ppMarkWhat">${m.own ? `They have said no to emails themselves too, and that stays.${n ? ` Taking DNC off opens ${ways}, so you can ring them or write to them yourself.` : ''}` : `Taking DNC off opens ${n ? ways + ', and nothing else' : 'emails from you to them again; it had closed no email or number'}.`} LockedOn isn't told, and if it says do not contact about them ${m.hand && !m.too ? 'itself' : 'again'}, DNC comes back.</span><span class="small" id="ppMarkLetters">Letters are separate. Once they have stopped, they stay stopped until you let them go again.</span>${
+          // another row in To check says the same of them, and would put it back: he is told which before he takes it off, and it comes off all or none
+          wt.length ? `<span class="small" id="ppMarkWaits"><strong>${wt.length === 1 ? 'Another row from LockedOn says the same of them' : `${wt.length} more rows from LockedOn say the same of them`}</strong>, and waits in ${plink('leads/lockedon', 'To check')}: ${wt.map(w => `<span translate="no">${esc([w.name, w.address].filter(Boolean).join(', ') || 'a row with no name')}</span>`).join('; ')}. Left there, it would put DNC back.</span>` : ''}
+          <button class="btn ghost" type="button" id="ppMarkOff">${offText}</button>${wt.length ? '<button class="btn link" type="button" id="ppMarkKeep">Leave DNC on</button>' : ''}`}`;
+      mk.hidden = false; const keep = $('#ppMarkKeep', mk); if (keep) keep.addEventListener('click', () => atBtn(keep, 'Nothing changed. They stay do not contact.', 'ok'));
+      const b = $('#ppMarkOff', mk); if (b) b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to take it off'; return; }
+        const r = await leadCall(b, 'agent_contact_dnc', { p_contact: c.id, p_on: false, p_waiting: wt.length }); if (!r) return; DNC.delete(c.id); dncLetters(); said('consent', (r.waiting ? 'DNC is off, there and in To check.' : 'DNC is off.') + (r.own ? ' Their own no to emails stays.' : '')); }); })();
     // a way to reach them: its value (and platform), Main, Opted out, Remove. A sign-in email says so first, and asks before it changes.
     (c.methods || []).forEach(m => { const pen = pen1('m:' + m.id); if (!pen) return;
       // (review) the note says what this email opens: their pages for the places, and their answers to Tim's questions
@@ -13480,7 +14483,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           if (!r) return whoLink($('#ppMEWho', box));
           if (r.needs_confirm) { atBtn(btn, ''); ask.hidden = false; ask.innerHTML = askHTML(r, 'id="ppMEYes"');
             const y = $('#ppMEYes', box); y.addEventListener('click', () => go(y, true)); $('[data-askno]', ask).addEventListener('click', () => { ask.hidden = true; ask.innerHTML = ''; sv.focus(); }); y.focus(); return; }
-          said('m:' + m.id, copiedMsg(r.copied_to, 'Saved')); };
+          // 107: a new email or number that LockedOn marks do not contact closes them: it says so, and the mark's own lines are on this page
+          const dnc = val !== m.value && c.status !== 'do_not_contact' ? (await dncAdded(c.id, { email: m.kind === 'email', phone: m.kind === 'mobile' || m.kind === 'phone' }, false)).replace('Added with', 'Saved with') : '';
+          said('m:' + m.id, [copiedMsg(r.copied_to, 'Saved'), dnc].filter(Boolean).join(' ')); };
         sv.addEventListener('click', () => { $('#ppMEWho', box).hidden = true; go(sv, false); });
         rm.addEventListener('click', async () => { if (rm.dataset.sure !== '1') { rm.dataset.sure = '1'; rm.textContent = 'Tap again to remove'; return; }
           const r = await leadCall(rm, 'agent_contact_method', { p_contact: c.id, p: { remove: true, id: m.id } });
@@ -13549,13 +14554,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // 061: "Same person?" (Tim: a possible match always waits for his tap; nothing joins two people by itself). One compact row: the
   // person saved as someone new, the person already on record, "Same person" (the goal, its step and its touches move to the one on
   // record) and "Someone else" (both stay). Used on the lead, on quick capture's saved view and from Home.
+  const DNC_BOTH = 'If either has "do not contact", joined it holds for both names, unless you have lifted one.';   // said before the tap, wherever the join is asked
   const doubtRowHTML = x => `<div class="ld-doubt" data-doubt="${esc(x.link_id)}"><p class="small"><strong>Same person as <span translate="no">${esc(x.other_name || 'someone')}</span>, the record you already had?</strong> ${qm((x.doubt || 'They may be someone you already had.') + ' Nothing is joined until you say. "Same person" moves this goal, its step and its touches from the record you just saved to the record you already had; "Someone else" keeps them as two people.')}</p>
+    <p class="small ld-dnc">${DNC_BOTH}</p>
     <div class="toolbar"><button class="btn ghost" type="button" data-dsame="${esc(x.link_id)}">Same person</button><button class="btn link" type="button" data-dother="${esc(x.link_id)}">Someone else</button></div></div>`;
   function doubtWire(box, after) {
     $$('[data-dsame],[data-dother]', box).forEach(b => b.addEventListener('click', async () => { const same = !!b.dataset.dsame;
-      const r = await leadCall(b, 'agent_person_link_resolve', { p_link: b.dataset.dsame || b.dataset.dother, p_same: same }); if (!r) return;
+      const r = await leadCall(b, 'agent_person_link_resolve', { p_link: b.dataset.dsame || b.dataset.dother, p_same: same }); if (!r) return; if (same) outAfresh();   // a "do not contact" may now hold for another name
       // 083: the newer record had a no (their answer, an address opted out, or do not contact) and the one he had said yes: the no came across, and he is told in a line that stays on the page, true for each of those
-      after(same ? 'Joined: one person now, with their goals together.' : 'Kept as two people.', r.said && r.said.emails_no ? '<p class="small" role="status" data-nocame>The newer record had a no to emails or was marked do not contact, so Emails from you says No now.</p>' : ''); }));
+      // 101: metJoined, what else joining someone he met has to tell him
+      after(same ? ['Joined: one person now, with their goals together.', metJoined(r)].filter(Boolean).join(' ') : 'Kept as two people.', r.said && r.said.emails_no ? `<p class="small" role="status" data-nocame>${NO_CAME}</p>` : ''); }));
   }
   // 068: one sign-up from the Dunedin Sales Report, as facts (the lead's page, "From the sales report")
   const RS_MAINLY = { buying: 'Mainly buying', selling: 'Mainly selling', curious: 'Just curious' };
@@ -13569,6 +14577,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       : lv.source === 'tick' ? 'Lives in ? (Relab finds to tick on the lead)' : lv.source === 'wait' ? 'Lives in ? (Relab check to come)' : '';
     const look = at.length ? `${where ? 'looking at' : 'Looking at'} <b translate="no">${esc(at.join(', '))}</b>` : '';
     return [where, look].filter(Boolean).join(', '); };
+  // 110: a sign-up is a lead as soon as the report opens for them, so its email is only what someone typed until the link sent to it is
+  // opened. It is shown to read, as text (never a mailto, never handed to anything that sends), and goes once the database says it is theirs.
+  // The database sends email_typed only while that email really is not confirmed: with two goals joined, never for one confirmed on the other.
+  const rsTypedBy = list => new Map((list || []).filter(x => x && x.lead_id && x.email_typed).map(x => [x.lead_id, String(x.email_typed)]));   // by lead, the newest one last
+  const rsTypedHTML = e => e ? `<b>Email not confirmed</b>: <span translate="no">${esc(e)}</span>` : '';
   // 069: the Sales report chip on Leads, under the cards: the sign-ups never opened (dashed, nothing made from them) and where people
   // look from (lives-in suburb to looked-at suburb, last 90 days; a tap on a line shows who)
   // where a sign-up came in (078: also the sale texts' own page, or its panel on the public report), with the tag on its link
@@ -13596,16 +14609,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // (third review) the sold texts while texting is switched off (texts_on false): "on (texting is switched off)", never "on since"
   // (fourth review) while texts are held (replies starved, or not read cleanly for 2 hours): "on (texting is paused: replies to texts could not be read)";
   // (fifth review) a waiting request says so too
-  const rsTxSt = (t, call, off, held) => t.status === 'checked' ? (call ? 'mobile checked ' + rsDayShort(t.checked_at) : off ? 'on (texting is switched off)'
+  // 110: unsent: its text did not go, because whoever has that number has stopped these texts (a note in the texts' log in its place)
+  const rsTxSt = (t, call, off, held, unsent) => t.status === 'waiting' && unsent ? 'waiting (no text went: whoever has this number has stopped these texts)' : t.status === 'checked' ? (call ? 'mobile checked ' + rsDayShort(t.checked_at) : off ? 'on (texting is switched off)'
       : held ? 'on (texting is paused: replies to texts could not be read)' : 'on since ' + rsDayShort(t.checked_at))
     : t.status === 'waiting' ? 'waiting' + (call ? ' (the call text, not tapped yet)' : ' (texted, not tapped yet)' + (held && !off ? ' (texting is paused: replies to texts could not be read)' : ''))   // (fifth review) held: said on waiting too
-    : t.status === 'unchecked' ? 'unchecked (the text was not tapped within 7 days; nothing more goes)'
+    : t.status === 'unchecked' ? unsent ? 'not on (no text went: whoever has this number has stopped these texts)' : 'unchecked (the text was not tapped within 7 days; nothing more goes)'
     : t.status === 'stopped' ? 'stopped (' + (t.stop_how === 'reply' ? 'replied STOP ' : t.stop_how === 'tim' ? 'you stopped texts to this number ' : 'stopped on their report ') + rsDayShort(t.stopped_at) + ')' : '';
   const rsTextsV = t => {
     if (!t) return '';
     const c = t.call && typeof t.call === 'object' ? t.call : null, sold = !!(t.suburb && t.status);
     const said = sold && t.consent_at ? ` <span class="small">Said yes ${esc(rsDayShort(t.consent_at))}: "${esc(t.consent_words || '')}"</span>` : '';
-    const callV = c ? (sold ? `<br><span class="small">The call's mobile <span translate="no">${esc(c.mobile || '')}</span>: ${esc(rsTxSt(c, true))}</span>` : esc(rsTxSt(c, true))) : '';
+    const unsent = p => ((Array.isArray(t.sent) ? t.sent : []).find(x => x.purpose === p) || {}).status === 'note';   // 110: the newest of its kind
+    const callV = c ? (sold ? `<br><span class="small">The call's mobile <span translate="no">${esc(c.mobile || '')}</span>: ${esc(rsTxSt(c, true, false, false, unsent('report_call')))}</span>` : esc(rsTxSt(c, true, false, false, unsent('report_call')))) : '';
     // 071 (review): a number that asked to stop is never texted again, from any sign-up; else Tim can stop it here (lifted only on his say-so, in the database)
     const allStopped = [sold ? t.number_stopped : null, c ? c.number_stopped : null].filter(x => x !== null).every(Boolean);
     const stopN = allStopped ? ' <span class="small ld-txstopped">This number has asked us to stop texting it. Nothing more goes to it.</span>'
@@ -13615,18 +14630,35 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const startN = sold && t.sid && t.status === 'stopped' && t.checked_at ? ` <button class="btn link" type="button" data-rstxstart="${esc(t.sid)}" data-rstxmark="${esc(t.stop_mark || '')}">Turn texts back on</button>${t.last_stop_at ? ` <span class="small" data-rslast>Last stopped ${esc(rsDayShort(t.last_stop_at))}, ${esc(new Date(t.last_stop_at).toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Pacific/Auckland' }).replace(/\s/g, '').toLowerCase())}.</span>` : ''}` : '';
     // 077: every suburb they chose (a page still on the older database: the one)
     const subs = Array.isArray(t.suburbs) && t.suburbs.length ? t.suburbs : [t.suburb];
-    return (sold ? `<b translate="no">${esc(subs.join(', '))}</b>, ` + esc(rsTxSt(t, false, t.texts_on === false, t.held === true)) + said : '<span class="small">No sold texts asked for.</span> ') + callV + stopN + startN;
+    return (sold ? `<b translate="no">${esc(subs.join(', '))}</b>, ` + esc(rsTxSt(t, false, t.texts_on === false, t.held === true, unsent('report_first'))) + said : '<span class="small">No sold texts asked for.</span> ') + callV + stopN + startN;
   };
   const RS_TXT = { report_first: 'First text', report_sold: 'Sold text', report_call: 'Call text', report_again: 'Signed up again' };   // report_again (078): asked again while already on; the text only carries their own link
   const rsSentV = t => {
     const list = t && Array.isArray(t.sent) ? t.sent.slice(0, 5) : [];
     if (!list.length) return '';
-    return `<ul class="ld-texts">${list.map(x => `<li><span class="small">${esc(rsDayShort(x.at))} · ${esc(RS_TXT[x.purpose] || 'Text')} · ${esc(x.status === 'sent' ? 'sent' : x.status === 'failed' ? 'failed' + (x.error ? ': ' + x.error : '') : x.status === 'unknown' ? 'no answer from the sender (it may have gone)' : 'sending')}</span><br><span translate="no">${esc(x.body || '')}</span></li>`).join('')}</ul>`;
+    return `<ul class="ld-texts">${list.map(x => `<li><span class="small">${esc(rsDayShort(x.at))} · ${esc(RS_TXT[x.purpose] || 'Text')} · ${esc(x.status === 'sent' ? 'sent' : x.status === 'failed' ? 'failed' + (x.error ? ': ' + x.error : '') : x.status === 'unknown' ? 'no answer from the sender (it may have gone)' : x.status === 'note' ? 'not sent' : 'sending')}</span><br><span translate="no">${esc(x.body || '')}</span></li>`).join('')}</ul>`;
   };
   // 079: what they said on their sale texts' pages before the email: own_home ('in <suburb>', 'elsewhere' in Dunedin, 'no') and own_away
   // (one outside Dunedin, asked only after 'no'). Not asked, or a page on the older database: nothing. Never a mark against the lead.
   const rsOwns = s => s.own_away === 'yes' && (s.own_home || 'no') === 'no' ? 'somewhere else' : { elsewhere: 'elsewhere in Dunedin', no: 'not in Dunedin' }[s.own_home] || s.own_home || '';
-  function reportSignupHTML(s) {
+  // 105: "What they get from you", near the top of a person's page: emails, then each sign-up's sale texts with their switch, and what the sign-up
+  // said in a fold. On a person's own sign-ups only (agent_person_signups), never a co-owner's
+  function personGetsHTML(c, sus) {
+    const texts = s => { const t = s.texts && typeof s.texts === 'object' ? s.texts : null; return t ? rsTextsV(Object.assign({ sid: okId(s.id) ? s.id : '' }, t)) : ''; };
+    // 110: another phone that typed their email, or someone else with it, isn't known to be them: its texts are in the fold, under its own heading
+    const theirs = s => !s.another || !s.other_name && !!s.same, any = (sus || []).filter(s => theirs(s) && texts(s));
+    const tick = s => s.relab_state === 'found' && s.relab_pick == null && (s.relab_finds || []).length;
+    return `<section class="card tight" id="pfTexts"><h2>What they get from you</h2><div class="pf-facts">
+      ${ppFact('consent', 'Emails from you', esc(ppConsentTxt(c)), ppPen('consent', 'emails from you'), true, 'ppConsent')}
+      <div class="pf-fact w" id="ppMark" hidden></div>
+      ${any.length ? any.map(s => `<div class="pf-fact w pf-txt" data-signup="${esc(s.id)}"><span class="k">Sale texts${any.length > 1 ? ', signed up ' + esc(rsDay(s.created_at)) : ''}</span><span class="v">${texts(s)}</span></div>`).join('') : `<div class="pf-fact w"><span class="k">Sale texts</span><span class="v" id="pfNoTexts">${sus ? 'Not asked for' : 'Not loaded. Open this page again when you have signal'}</span></div>`}
+      </div>
+      ${(sus || []).length ? `<details class="pf-edit ld-report" id="ldReport"${sus.some(s => tick(s) || s.email_typed || s.another) ? ' open' : ''}><summary>From the sales report</summary>${sus.map(s => reportSignupHTML(s, theirs(s), Object.assign({}, c.reach, { no: (c.methods || []).filter(m => m.opted_out).map(m => rsSame(m.value)) }))).join('')}</details>` : ''}</section>`;
+  }
+  // above: its texts are drawn by personGetsHTML already. R: agent_person_reach's answer, on a person's page: their email and mobile are plain words
+  // where they are not to be contacted (R.no: or that one address or number isn't), and links otherwise
+  const rsSame = v => /@/.test(v || '') ? String(v).trim().toLowerCase() : String(v || '').replace(/[^0-9+]/g, '').replace(/^\+64/, '0');
+  function reportSignupHTML(s, above, R) {
     const f = (k, v, w) => v ? `<div class="pf-fact${w ? ' w' : ''}"><span class="k">${k}</span><span class="v" style="font-weight:400">${v}</span></div>` : '';
     // 069: Lives in, Relab's finds (to tick once) and the note when Relab's home differs from the one they typed
     const lv = s.lives || {}, finds = Array.isArray(s.relab_finds) ? s.relab_finds : [], fa = x => x ? [x.address, x.suburb].filter(Boolean).join(', ') : '';
@@ -13635,6 +14667,35 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // (second review) the mobile shown: a checked one first (the call's, then the sold texts'), else the call's, the sold texts', the form's
     const t = s.texts && typeof s.texts === 'object' ? s.texts : null, tc = t && t.call && typeof t.call === 'object' ? t.call : null;
     const mx = [tc, t].find(x => x && x.mobile && x.checked_at) || [tc, t].find(x => x && x.mobile) || null, mob = (mx && mx.mobile) || s.mobile;
+    const mobV = mob ? `${R && (R.ok !== true || R.no.includes(rsSame(mob))) ? esc(mob) : `<a href="tel:${esc(String(mob).replace(/[^0-9+]/g, ''))}">${esc(mob)}</a>`}${mx ? ` <span class="small">(${mx.checked_at ? 'checked by text' : 'not checked yet'})</span>` : ''}` : '';
+    const askV = s.call_asked_at ? esc(rsDay(s.call_asked_at) + (s.call_mailed_at ? ', you were emailed' : s.call_mail_error ? ', the email to you failed' : '')) : '';
+    // 110: another phone on which someone typed this lead's email. What it gave is here and in the notes only, never on the person or the lead;
+    // its texts are stopped, and turned back on, as any other's. same: it has since opened the link sent to that email, so its answers are on
+    // the lead; only texts the sign-up had no room for are left here. other_name: under another name, so someone else, here from their first tap;
+    // confirmed: they have opened that link too, and what they give stays here. companion: no other phone at all, but a second number from the one
+    // that signed up, given after another came through the emailed link
+    const nameO = esc(((s.first_name || '') + ' ' + (s.last_name || '')).trim()), sureO = s.other_name && s.confirmed;
+    if (s.another) return `<div class="ld-rs2" data-rsother="${esc(s.id)}"><h3>${s.companion ? 'Another number from the phone that signed up' : s.same ? 'Another phone of theirs' : s.other_name ? `<span translate="no">${nameO}</span>, ${sureO ? 'confirmed' : 'not confirmed'}` : 'Another phone, not confirmed'}</h3>
+      <p class="small">${s.companion ? 'The phone that signed up gave this mobile after another was given through the link we emailed, so both are kept. ' + (s.same ? 'That phone has opened the link too, so both numbers are theirs, and stopping the texts on their report stops both.' : 'That phone has not opened the link itself yet, so this number may not be theirs.')
+        : s.same ? 'They have opened the link we emailed on this phone too, so it is them. Anything shown here is this phone\'s own, such as texts to another mobile, and is not part of the sign-up above.'
+        : sureO ? 'Gave this lead\'s email under another name on another phone, and has opened the link we sent to it, so the email is theirs too. What they gave is kept here, and is not put down as anyone else\'s.'
+        : s.other_name ? 'Gave this lead\'s email under another name on another phone, and has not opened the link we sent to it. What they gave is kept here, and changed nothing else on this lead.'
+        : 'Someone typed this lead\'s email on another phone and has not opened the link we sent to it, so it may not be them. What they gave is kept here, and changed nothing else on this lead.'}</p><div class="pf-facts ld-rs">`
+      + f('Name', nameO)
+      + f('Asked for it', esc(rsDay(s.created_at)))
+      + f('Came in', esc(rsCameIn(s)))
+      + f('Email', s.email_typed && !s.companion ? `<span class="ld-typed" translate="no">${esc(s.email_typed)}</span> <span class="small">(${s.confirmed ? 'confirmed' : 'typed'})</span>` : '', true)
+      + f('Mobile', mobV)
+      + f('Asked you to call', askV)
+      + f('Texts', above ? '' : rsTextsV(t && Object.assign({ sid: okId(s.id) ? s.id : '' }, t)), true)
+      + f('Texts sent', rsSentV(t), true)
+      + f('Says', esc(RS_MAINLY[s.mainly] || ''))
+      + f('Suburbs looked at', esc((s.suburbs_viewed || []).map(rsSuburb).join(', ')), true)
+      + f('Owns a home', esc(rsOwns(s)))
+      + f('Their address', esc(s.address || ''), true)
+      + f('Thinking of moving', esc(RS_TIMING[s.timing] || ''))
+      + f('Market update', s.consent ? esc('Said yes on their report, ' + rsDay(s.consent_at) + ': "' + (s.consent_words || '') + '". Add them yourself: nobody\'s record was changed') : '', true)
+      + '</div></div>';
     const livesV = lv.source === 'typed' ? esc(lv.address) + ' <span class="small">(the address they gave)</span>' : lv.source === 'relab' ? esc(lv.address) + ' <span class="small">(from Relab, you ticked it)</span>'
       : lv.source === 'none' ? 'Not an owner on Relab' : lv.source === 'tick' ? 'Tick their home from Relab\'s finds below' : lv.source === 'wait' ? 'Waiting for Relab: looked up once, by your Relab run' : '';
     const relabV = s.relab_pick != null && s.relab_pick >= 0 ? esc('You ticked ' + fa(finds[s.relab_pick]) + ', ' + rsDay(s.relab_ticked_at))
@@ -13648,84 +14709,147 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       + f('Asked for it', esc(rsDay(s.created_at)))
       + f('Came in', esc(rsCameIn(s)))
       + f('Name', esc(((s.first_name || '') + ' ' + (s.last_name || '')).trim()))
-      + f('Email', s.email ? `<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>` : 'Not given: they signed up for the sale texts with a mobile only' + (s.email_asked_at ? '. Asked for the full report by email ' + esc(rsDay(s.email_asked_at)) + ', not opened yet' : ''), true)   // 078: the address itself shows once the email is opened
-      + f('Mobile', mob ? `<a href="tel:${esc(String(mob).replace(/[^0-9+]/g, ''))}">${esc(mob)}</a>${mx ? ` <span class="small">(${mx.checked_at ? 'checked by text' : 'not checked yet'})</span>` : ''}` : '')
-      + f('Texts', rsTextsV(t && Object.assign({ sid: okId(s.id) ? s.id : '' }, t)), true)
+      + f('Email', s.email ? (R && (R.email !== true || R.no.includes(rsSame(s.email))) ? `<span translate="no">${esc(s.email)}</span>` : `<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>`) : s.email_typed   // 110: typed, not confirmed: text only
+          ? `<span class="ld-typed">${rsTypedHTML(s.email_typed)}</span> <span class="small">This is what they typed. It becomes their email here once they open the link we sent to it.</span>` : s.email_elsewhere ? `<span translate="no">${esc(s.email_elsewhere)}</span> <span class="small">(confirmed on another sign-up on this lead)</span>` : 'Not given: they signed up for the sale texts with a mobile only' + (s.email_asked_at ? '. Asked for the full report by email ' + esc(rsDay(s.email_asked_at)) + ', not opened yet' : ''), true)   // 078: the address itself shows once the email is opened
+      + f('Mobile', mobV)
+      + f('Texts', above ? '' : rsTextsV(t && Object.assign({ sid: okId(s.id) ? s.id : '' }, t)), true)
       + f('Texts sent', rsSentV(t), true)
       + f('Says', esc(RS_MAINLY[s.mainly] || ''))
-      + f(s.email ? 'Opened the report' : 'Opened their link', s.opened_at ? esc(rsDay(s.opened_at) + (s.open_count > 1 ? ', ' + s.open_count + ' times, last ' + rsDay(s.last_opened_at) : '')) : 'Not yet', true)
+      + f(s.email || s.email_typed || s.email_elsewhere ? 'Opened the report' : 'Opened their link', s.opened_at ? esc(rsDay(s.opened_at) + (s.open_count > 1 ? ', ' + s.open_count + ' times, last ' + rsDay(s.last_opened_at) : '')) : 'Not yet', true)
       + f('Suburbs looked at', esc((s.suburbs_viewed || []).map(rsSuburb).join(', ')), true)
       + f('Owns a home', esc(rsOwns(s)))   // 079
       + f('Their address', esc(s.address || ''), true)
       + f('Thinking of moving', esc(RS_TIMING[s.timing] || ''))
-      + f('Asked you to call', s.call_asked_at ? esc(rsDay(s.call_asked_at) + (s.call_mailed_at ? ', you were emailed' : s.call_mail_error ? ', the email to you failed' : '')) : '')
+      + f('Asked you to call', askV)
       // the form's tick is only "wanted"; the yes is their own tap on their report (any opt-out or do not contact stays: see the notes)
       + f('Market update', esc(s.consent ? 'Said yes on their report, ' + rsDay(s.consent_at) + ': "' + (s.consent_words || '') + '"'
           : s.wants_update ? 'Ticked "would like it" on the form, but has not said yes on their report yet, so nothing is sent' : 'Not asked for'), true)
       + (s.dismissed_at ? f('This goal', esc('Gone since ' + rsDay(s.dismissed_at) + '. Their link still opens the report; nothing is made again.'), true) : '')
       + '</div>' + pick;
   }
+  // 099 (storyboard screen 5): what this lead starts from, where it came from and what tipped him off, and the two things still to find. A
+  // tap on a chip saves it at once. What it starts from is read, never stored: add the owner and it is a person, find the address and it is
+  // a property. A database without 099(no signs in the answer) shows the page as it was
+  const leadKindOf = (d, c) => TL.startOf({ contact_id: c && c.id, address: (d.property || {}).address, property_id: (d.property || {}).id, profile_only: (d.property || {}).profile_only });
+  function leadAboutHTML(d, c, pFile) {
+    if (!('signs' in d)) return '';
+    const src = TL.sourceOf(d), sell = d.kind === 'seller', signs = d.signs || [], p = d.property, noAddr = sell && p && !pFile && !TL.hasAddress(p), noOwner = sell && !c;
+    const ed = (key, label, list, on, any) => `<div class="pf-fact w la-ed" id="laEd-${key}" role="group" aria-label="${esc(label)}" hidden><div class="chip-row">${list.map(([k, t]) => `<button class="chip lt-chip" type="button" data-la="${key}" data-v="${k}" aria-pressed="${on(k)}">${esc(t)}</button>`).join('')}</div>${any ? `<p class="small">${any}</p>` : ''}</div>`;
+    const pen = (key, what) => `<button class="pp-pen" type="button" data-lapen="${key}" aria-label="${esc('Change ' + what)}" aria-expanded="false" aria-controls="laEd-${key}">${PP_PEN}</button>`;
+    return `<section class="card tight ld-about" id="ldAbout" aria-label="About this lead"><div class="pf-facts">
+      <div class="pf-fact pp-f${sell ? '' : ' w'}"><span class="k">Source</span><span class="v" id="laSrcV">${leadSourceTxt(d)}</span>${pen('source', 'where it came from')}</div>
+      ${sell ? `<div class="pf-fact pp-f"><span class="k">Tipped off by</span><span class="v" id="laSignsV">${leadSignsTxt(signs)}</span>${pen('signs', 'what tipped you off')}</div>` : ''}
+      ${ed('source', 'Where it came from', TL.SOURCES, k => k === src, 'Tap the one it is, or tap it again to take it off. Your own note is under Edit the sighting.')}${sell ? ed('signs', 'What tipped you off', TL.SIGNS, k => signs.includes(k), '') : ''}
+      ${noAddr ? '<div class="pf-fact w la-find" id="laAddr"><span class="k">Address</span><span class="v">Not known yet</span><button class="btn ghost" type="button" id="laAddrGo">Find the address</button></div>' : ''}
+      ${noOwner ? '<div class="pf-fact w la-find" id="laOwner"><span class="k">Owner</span><span class="v">Not known yet</span><button class="btn ghost" type="button" id="laOwnerGo">Add the owner</button></div>' : ''}
+    </div></section>`;
+  }
+  const leadSourceTxt = d => { const t = TL.word(TL.SOURCES, TL.sourceOf(d)), n = String(d.came_from || '').trim(); return [t ? esc(t) : '', n && n.toLowerCase() !== t.toLowerCase() ? `<span class="${t ? 'small' : ''}">${esc(n)}</span>` : ''].filter(Boolean).join(' · ') || 'Not noted'; };
+  const leadSignsTxt = s => esc((s || []).map(k => TL.word(TL.SIGNS, k)).filter(Boolean).join(', ') || 'Not noted');
+  function leadAboutWire(d) {
+    const box = $('#ldAbout'); if (!box) return;
+    const openAt = (fold, field) => { const f = $(fold); if (!f) return; f.open = true; f.scrollIntoView({ block: 'center' }); const n = $(field); if (n) n.focus({ preventScroll: true }); };
+    // Every tap counts: the chips change at once, one save goes at a time, and taps made meanwhile go after it as one newest state. show: what the
+    // chips say; known: what the database last said it holds; unsure: sent, but no answer came, so sent again whatever it looks like. A save that
+    // fails (with nothing newer to send) asks the database what it holds, as a reply can be lost after saving, and the chips go back to that
+    const show = { source: TL.sourceOf(d), signs: (d.signs || []).slice() }, known = { source: show.source, signs: show.signs.slice() }, unsure = new Set(), differ = k => String(show[k]) !== String(known[k]);
+    let last = null, again = false, saving = null;
+    const take = r => { if (!r || !('signs' in r)) return false; d.source = r.source || null; d.signs = r.signs || []; known.source = TL.sourceOf(d); known.signs = d.signs.slice(); unsure.clear(); return true; };
+    const paint = () => { if (!box.isConnected) return; const src = show.source || (TL.isReport(d) ? 'sales_report' : ''); $('#laSrcV').innerHTML = leadSourceTxt(Object.assign({}, d, { source: src || null })); const v = $('#laSignsV'); if (v) v.innerHTML = leadSignsTxt(show.signs);
+      $$('[data-la]', box).forEach(x => x.setAttribute('aria-pressed', String(x.dataset.la === 'source' ? x.dataset.v === src : show.signs.includes(x.dataset.v)))); };
+    const back = () => { show.source = known.source; show.signs = known.signs.slice(); paint(); };
+    const say = (msg, kind) => { if (box.isConnected) atBtn(last, msg, kind); else if (kind === 'err') toast(msg, 'err'); };
+    const save = async () => { for (;;) {
+      again = false; const p = {}; ['source', 'signs'].forEach(k => { if (unsure.has(k) || differ(k)) p[k] = Array.isArray(show[k]) ? show[k].slice() : show[k]; });
+      if (!Object.keys(p).length) return say('Saved.', 'ok');   // tapped on and off again: it holds that already
+      const r = await leadCall(null, 'agent_lead_save', { p_id: d.id, p }), err = leadCall.last;
+      if (r) { if (!take(r)) Object.assign(known, p); if (again) continue; back(); return say('Saved.', 'ok'); }
+      Object.keys(p).forEach(k => unsure.add(k)); if (again) continue;
+      let held = null; try { const { data, error } = await sb.rpc('agent_lead_get', { p_id: d.id }); if (!error && data) held = data; } catch (_) { }
+      if (again) continue;
+      if (take(held) && !differ('source') && !differ('signs')) { back(); return say('Saved.', 'ok'); }   // only the reply was lost
+      unsure.clear(); back(); return say(`${netErr(err) ? 'Not saved. Check you have signal, then try again.' : (err && err.message) || 'Not saved. Try again.'} These are back to what is saved.`, 'err');
+    } };
+    box.addEventListener('click', e => { const pen = e.target.closest('[data-lapen]'), b = e.target.closest('[data-la]');
+      if (e.target.closest('#laAddrGo')) return openAt('#ldAddrFold', '#ldAddr'); if (e.target.closest('#laOwnerGo')) return openAt('#ldAddP', '#ldPName');
+      if (pen) { const ed = $('#laEd-' + pen.dataset.lapen), on = ed.hidden; ed.hidden = !on; pen.setAttribute('aria-expanded', String(on)); return; }
+      if (!b) return;
+      const v = b.dataset.v; if (b.dataset.la === 'source') show.source = show.source === v ? '' : v; else show.signs = TL.SIGNS.map(x => x[0]).filter(k => (k === v) !== show.signs.includes(k));
+      if (last && last !== b) atBtn(last, ''); last = b; paint(); atBtn(b, 'Saving...', 'busy'); again = true;
+      if (!saving) { saving = save().finally(() => { saving = null; LA_SAVES.delete(d.id); }); LA_SAVES.set(d.id, saving); } });
+  }
+  const LA_SAVES = new Map();   // the saves of a lead's source and signs under way, by lead, so its page is never read again before they land
   // a lead's page: the status and what to do next at the top, the sighting, the property half and the person half
-  async function viewLead(id, msg) {
-    header('Lead', '', 0); actions(false);
-    if (!msg) main().innerHTML = '<div class="loading">Loading...</div>';
-    let d = null; try { const { data, error } = await sb.rpc('agent_lead_get', { p_id: id }); if (!error && data) d = data; } catch (_) { }
-    if (!d) return viewPortalMissing();
+  // 105 (Tim, 25 December 2026: "I want all paths leading to Rome. There is one profile per person ... The same should apply to properties"): a goal has
+  // no page of its own. Its body is one piece, drawn in place on the person's page ('person'), on a home that is only a profile ('home'), on a property
+  // file ('file'), or alone only while nobody and no home is known ('who'). Only one is open at a time, so its boxes keep their ids.
+  const goalGet = async id => { if (LA_SAVES.has(id)) await LA_SAVES.get(id); try { const { data, error } = await sb.rpc('agent_lead_get', { p_id: id }); return !error && data ? data : null; } catch (_) { return null; } };
+  // what goes with it, for where it is drawn: { d, mode, me, p, c, pFile, rsu, apVis }. me: whose page this is
+  async function goalMore(d, mode, me) {
     // 068: a lead from the Dunedin Sales Report: what they gave and did there (the tick and its words, where they came in, the suburbs
     // they looked at, their optional answers and the call request), read with agent_report_signups
-    let rsu = [];
-    if (/^Dunedin sales report/.test(d.came_from || '')) { try { const { data } = await sb.rpc('agent_report_signups', { p_lead: id }); if (Array.isArray(data)) rsu = data; } catch (_) { } }
-    const p = d.property, c = d.person;
+    let rsu = []; const p = d.property, c = d.person;
+    if (mode !== 'person' && !c && /^Dunedin sales report/.test(d.came_from || '')) { try { const { data } = await sb.rpc('agent_report_signups', { p_lead: d.id }); if (Array.isArray(data)) rsu = data; } catch (_) { } }   // with a person, on their page
     // a place that is a property file (it became one, or was captured at a file's address): the file keeps its photos, documents,
     // notes and profile; this page keeps the sighting, its people and touches, and one link to the file (second review)
     const pFile = !!p && !p.profile_only;
-    // 063: a buyer's goal shows the files of everyone on it; a new one goes with the person to connect with first. With no person yet,
-    // nothing can be filed: the page asks who this is first
-    const bc = d.kind === 'buyer' && !p && okId(d.contact_id) ? d.contact_id : null;
-    const bcids = bc ? [...new Set((Array.isArray(d.people) ? d.people.map(x => x.id) : []).concat([bc]).filter(okId))] : [];
-    const docsOf = q => (async () => { try { return (await must(q.order('created_at', { ascending: false }))) || []; } catch (_) { return []; } })();
-    const [facts, docs, pc, apVis] = await Promise.all([p && !pFile ? profileLoad(p.id) : [], p && !pFile ? docsOf(sb.from('property_documents').select('*').eq('property_id', p.id)) : bc ? docsOf(sb.from('property_documents').select('*').in('contact_id', bcids)) : [],
-      c ? (async () => { try { const { data, error } = await sb.rpc('agent_person_get', { p_contact: c.id }); return !error && data ? data : c; } catch (_) { return c; } })() : null,
-      p && okId(p.id) ? apVisitsFor({ property: p.id }) : []]);   // 070: visits to the appraisals Tim sent for this place
-    if (CUR !== 'leads/' + id) return;   // Tim has moved on
+    const apVis = mode !== 'person' && p && okId(p.id) ? await apVisitsFor({ property: p.id }) : [];   // 070: visits to the appraisals Tim sent for this place (a person's own are in their Diary)
+    if (mode === 'who' || mode === 'file') await dncLoad();   // (a person's and a home's page read it themselves)
+    // 100: the page's one Diary block has the entries: the person's, or the home's. Only a goal on neither has a block of its own
+    const dyB = mode === 'who' ? { key: 'lead:' + d.id, label: leadPlace(d), all: true, vo: { who: true }, known: [], filters: [{ lead: d.id }].concat([...new Set((d.people || []).map(x => x.id).filter(okId))].map(x => ({ person: x }))) } : null; if (dyB) dyB.res = await dyRead(dyB.filters);
+    return { d, mode, me: me || '', p, c, pFile, rsu, apVis, dyB };
+  }
+  function goalBodyHTML(G) {
+    const { d, mode, me, p, c, pFile, rsu, apVis, dyB } = G, onP = mode === 'person';
     const open = d.status === 'open', file = !!d.became_file_at || (p && !p.profile_only), step = (d.steps || []).find(s => !s.done_at) || null;
     const placeOk = p && crAddrOk(String(p.address || ''));
-    const who = x => `<li><div class="what">${plink('people/' + x.id, `<strong translate="no">${esc(x.name || 'Name not known')}</strong>`)}<span class="small">${esc(x.as ? lbl(LEAD_AROUND, x.as) : 'Owner')} · ${esc(LEAD_REL[x.relationship] || 'Contact')}${(x.methods || []).length ? ' · ' + esc(x.methods.map(m => m.value).join(', ')) : ''}</span></div></li>`;
+    const who = x => `<li><div class="what">${plink('people/' + x.id, `<strong translate="no">${dncTag(x.id)}${esc(x.name || 'Name not known')}</strong>`)}<span class="small">${esc(x.as ? lbl(LEAD_AROUND, x.as) : 'Owner')} · ${esc(LEAD_REL[x.relationship] || 'Contact')}${(x.methods || []).length ? ' · ' + esc(x.methods.map(m => m.value).join(', ')) : ''}</span></div></li>`;
     // 061: the people on this goal, each with their part; one is the person to connect with first (picture 4)
     const gp = Array.isArray(d.people) ? d.people : (c ? [Object.assign({}, c, { part: d.kind === 'buyer' ? 'buyer' : 'owner', connect_first: true })] : []);
     const doubts = d.doubts || [];
-    // 063: lead, the goal and its picked card picture ("Show on the card"); on a buyer's goal, whom a new file goes with (cid) and whose
-    // files show (cids)
-    const ldCard = { id: d.id, card_doc_id: d.card_doc_id || null, first: String((c && c.name) || '').trim().split(/\s+/)[0] || '' };
-    const repoX = bc ? { cid: bc, cids: bcids, lead: ldCard } : { lead: ldCard };
-    REPO_VIEW = p && !pFile ? Object.assign({ pid: p.id, docs }, repoX) : bc ? Object.assign({ pid: 'c:' + bc, docs }, repoX) : null;
-    main().innerHTML = `<div class="view-pad ld-page" id="ldPage" data-lead="${esc(d.id)}"><span class="agent-flag af-plain">Only you see this</span>
-      <h1 translate="no">${esc(leadPlace(d))}</h1>
-      <p class="small ld-sub">${d.kind === 'buyer' ? 'A buyer looking' : 'A seller you spotted'} · ${gp.length > 1 ? `${gp.length} people working together${!d.connected_at && leadConnN(gp) ? ' · ' + leadConnN(gp) : ''}` : 'captured ' + esc(shortDay(d.created_at))}${d.connected_at ? ' · <span class="pill okp">Connected</span>' : ''}${!open ? ' · <span class="pill">Closed: ' + esc(lbl(LEAD_CLOSED, d.closed_reason)) + '</span>' : ''}${d.became_file_at ? ' · <span class="pill okp">Now a property file</span>' : ''}</p>
-      <div class="ld-two"><div class="ld-l">
-      ${(p && !pFile) || bc ? leadStripHTML() : d.kind === 'buyer' && !p ? '<p class="small ld-nowho" id="ldNoWho"><button class="btn link" type="button" id="ldNoWhoGo">Add who this is to file photos and documents here</button></p>' : ''}
-      ${pFile ? `<div class="card okc tight" id="ldFileCard"><p class="small" style="margin:0">${d.became_file_at ? `This lead became a property file ${(() => { const s = shortDay(d.became_file_at), nz = x => new Date(x).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }); return s === 'today' ? 'today' : nz(d.became_file_at) === nz(Date.now() - 864e5) ? 'yesterday' : 'on ' + esc(s); })()}.` : 'This place is a property file.'} Its photos, documents, notes and profile are kept on the file.</p><div class="toolbar" style="margin:6px 0 0">${plink('properties/' + p.id, 'Open the property file', 'btn ghost')}</div></div>` : ''}
+    const noAddr = onP && d.kind === 'seller' && p && !pFile && !String(p.address || '').trim();
+    // the people around them, the touches and the steps done, or (on a person's page, which has those itself) only who told him about it
+    const told = `<details class="pf-edit" id="ldAddP"><summary>${onP ? 'Add who told you about it' : c ? 'Add someone around them' : 'signs' in d && d.kind === 'seller' ? 'Add the owner, or the person to connect with' : 'Add the person to connect with'}</summary>
+          ${onP ? '<input type="hidden" id="ldPAs" value="told_by">' : c ? `<label class="f" for="ldPAs">Who are they</label><select id="ldPAs">${LEAD_AROUND.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}<option value="told_by">Told you about it</option></select>` : '<input type="hidden" id="ldPAs" value="main">'}
+          <label class="f" for="ldPName">Name</label><input type="text" id="ldPName" maxlength="200" autocomplete="off">
+          <div class="row2 stack"><div><label class="f" for="ldPEmail">Email</label><input type="email" id="ldPEmail" maxlength="200" autocomplete="off"></div><div><label class="f" for="ldPPhone">Phone</label><input type="tel" id="ldPPhone" maxlength="40" autocomplete="off"></div></div>
+          <div class="chip-row" role="radiogroup" aria-label="Given or found"><label class="chip"><input type="radio" name="ldPGot" value="given" checked>They gave these</label><label class="chip"><input type="radio" name="ldPGot" value="found">I found these</label></div>
+          <label class="f" for="ldPWhere">Where you found them <span class="opt">(if found)</span></label><input type="text" id="ldPWhere" maxlength="200">
+          <div class="toolbar"><button class="btn primary" type="button" id="ldPSave">Add</button></div></details>`;
+    const past = (d.steps || []).some(s => s.done_at) ? `<details class="pf-edit" id="ldDone"><summary>Steps done</summary><ul class="needs">${d.steps.filter(s => s.done_at).map(s => `<li><div class="what"><strong>${esc(s.title)}</strong><span class="small">Done ${esc(shortDay(s.done_at))}</span></div></li>`).join('')}</ul></details>` : '';
+    const aroundOf = () => onP ? told : `
+        ${c ? '' : `<p class="small ld-line" id="ppNone"><strong>Person to connect with:</strong> ${d.kind === 'buyer' ? 'name not known yet' : 'owner not known yet'}</p>`}
+        ${(d.around || []).length || (!Array.isArray(d.people) && (d.owners || []).length) ? `<h3>People around them ${qm('The people around the person you are connecting with first: partner, family, who referred them and so on. Each is their own person, with their own page. The people working on this goal are under People on this goal.')}</h3><ul class="needs">${(Array.isArray(d.people) ? [] : (d.owners || [])).map(who).concat((d.around || []).map(who)).join('')}</ul>` : ''}
+        ${told}
+        ${dyB ? `<div id="ldTouches"><h3>Diary</h3><div data-dykept="${esc(dyB.key)}"></div><div data-dyblock="${esc(dyB.key)}"></div></div>` : apVis.length && mode === 'file' ? `<div id="ldVisits"><h3>Appraisal visits</h3>${leadTouchesHTML([], apVis, { who: true })}</div>` : ''}`;
+    return `<div class="ld-page ld-body" id="ldPage" data-lead="${esc(d.id)}">
+      <p class="small ld-sub">${gp.some(x => DNC.has(x.id)) ? dncTag(gp.find(x => DNC.has(x.id)).id) : ''}${'signs' in d ?`<span class="ld-tag" id="ldKindTag">${TL.word(TL.STARTS, leadKindOf(d, c))}</span>` : ''}${d.kind === 'buyer' ? 'A buyer looking' : 'A seller you spotted'} · ${gp.length > 1 ? `${gp.length} people working together${!d.connected_at && leadConnN(gp) ? ' · ' + leadConnN(gp) : ''}` : 'captured ' + esc(shortDay(d.created_at))}${d.connected_at ? ' · <span class="pill okp">Connected</span>' : ''}${!open ? ' · <span class="pill">Closed: ' + esc(lbl(LEAD_CLOSED, d.closed_reason)) + '</span>' : ''}${d.became_file_at ? ' · <span class="pill okp">Now a property file</span>' : ''}</p>${mode === 'who' || mode === 'file' ? dncMiss() : ''}
+      ${d.kind === 'buyer' && !p && !c ? '<p class="small ld-nowho" id="ldNoWho"><button class="btn link" type="button" id="ldNoWhoGo">Add who this is to file photos and documents here</button></p>' : ''}
+      ${onP && p && !pFile && d.kind === 'seller' ? `<div class="toolbar ld-tohome">${plink('properties/' + p.id, 'Open the property', 'btn ghost')}</div>` : ''}
+      ${pFile && mode !== 'file' ? `<div class="card okc tight" id="ldFileCard"><p class="small" style="margin:0">${d.became_file_at ? `This lead became a property file ${(() => { const s = shortDay(d.became_file_at), nz = x => new Date(x).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }); return s === 'today' ? 'today' : nz(d.became_file_at) === nz(Date.now() - 864e5) ? 'yesterday' : 'on ' + esc(s); })()}.` : 'This place is a property file.'} Its photos, documents, notes and profile are kept on the file.</p><div class="toolbar" style="margin:6px 0 0">${plink('properties/' + p.id, 'Open the property file', 'btn ghost')}</div></div>` : ''}
+      ${leadAboutHTML(d, c, pFile)}
+      ${noAddr ? ldAddrHTML(p) : ''}
       <section class="card tight ld-work" id="ldWork">
         <div class="ld-next"><span class="k">Next step</span> <span class="v" id="ldStepV">${step ? `${esc(step.title)} <span class="small">${esc(shortDay(step.due_at))}</span>` : 'None set'}</span>${open && step ? ' <button class="btn link" type="button" id="ldStepDone">Done</button>' : ''}</div>
         ${open ? `<details class="pf-edit" id="ldStepFold"><summary>${step ? 'Change the next step' : 'Set the next step'}</summary>
           <div class="row2 stack"><div><label class="f" for="ldStepT">What</label><input type="text" id="ldStepT" maxlength="200" value="${esc(step ? step.title : '')}" placeholder="Call after the weekend"></div>
           <div><label class="f" for="ldStepD">When</label><input type="date" id="ldStepD" value="${esc(step ? nzDayOf(step.due_at) : nzDayOf(Date.now()))}"></div></div>
           <div class="toolbar"><button class="btn primary" type="button" id="ldStepSave">Save the step</button></div></details>
-        <input type="text" id="ldTouchSum" maxlength="2000" placeholder="Log a touch: a line about it (optional), then tap how" aria-label="A line about the touch">
-        ${gp.length > 1 ? `<div class="ld-twho"><label class="small" for="ldTouchWho">With</label><select id="ldTouchWho">${gp.map(x => `<option value="${esc(x.id)}"${x.connect_first ? ' selected' : ''}>${esc(x.name || 'Name not known')}</option>`).join('')}</select></div>` : ''}
-        <div class="chip-row ld-touch">${LEAD_CH.slice(0, 5).map(([k, t]) => `<button class="chip" type="button" data-touch="${k}">${t}</button>`).join('')}<details class="ld-more"><summary class="chip">More</summary>${LEAD_CH.slice(5).map(([k, t]) => `<button class="chip" type="button" data-touch="${k}">${t}</button>`).join('')}</details>${qm('One tap logs a touch now. Nothing is sent: this is your record. To a lead, email only if they started it or invited it; otherwise call, knock, write or message.')}</div>` : ''}
-        ${open ? `<div class="toolbar ld-start">${!file && d.kind === 'seller' && p ? `<button class="btn primary" type="button" data-ldstart="fv">First visit</button>${placeOk ? '<button class="btn ghost" type="button" data-ldstart="ap">Appraisal report</button>' : ''}` : ''}</div>
+        <input type="text" id="ldTouchSum" placeholder="Log a touch: a line about it (optional), then tap how" aria-label="A line about the touch">
+        ${gp.length > 1 ? `<div class="ld-twho"><label class="small" for="ldTouchWho">With</label><select id="ldTouchWho" data-nodirty>${gp.map(x => `<option value="${esc(x.id)}"${x.connect_first ? ' selected' : ''}>${esc(x.name || 'Name not known')}</option>`).join('')}</select></div>` : ''}
+        <div class="chip-row ld-touch">${LEAD_CH.slice(0, 5).map(([k, t]) => `<button class="chip" type="button" data-touch="${k}">${t}</button>`).join('')}<details class="ld-more"><summary class="chip">More</summary>${LEAD_CH.slice(5).map(([k, t]) => `<button class="chip" type="button" data-touch="${k}">${t}</button>`).join('')}</details><button class="chip dy-write" type="button" data-dynote>Write a note</button>${qm('One tap puts it in the diary now, with or without a line. "Write a note" opens the diary for more: when it was, a photo, a next step. Nothing is sent: this is your record. To a lead, email only if they started it or invited it; otherwise call, knock, write or message.')}</div>` : ''}
+        ${open ? `<div class="toolbar ld-start">${!file && d.kind === 'seller' && p ? `<button class="btn primary" type="button" data-ldstart="fv">First visit</button>${placeOk ? '<button class="btn ghost" type="button" data-ldstart="ap">Appraisal report</button>' : ''}` : ''}${d.kind === 'seller' && placeOk ? PUI.nearBtn(p.id, 'btn ghost') : ''}</div>
         ${!file && d.kind === 'seller' && p && !placeOk ? '<p class="small ld-line">An appraisal needs the street address.</p>' : ''}
         <div class="card note tight ld-ask" id="ldStartAsk" hidden><p class="small" style="margin:0 0 6px" id="ldStartQ"></p><div class="toolbar" style="margin:0"><button class="btn primary" type="button" id="ldStartGo">Start</button><button class="btn ghost" type="button" id="ldStartNo">Not yet</button></div></div>` : ''}
-        ${d.kind === 'seller' ? arSlot('lead', d.id, open) : ''}
-        <div class="toolbar ld-tail">${d.connected_at ? `<label class="chip ld-lo"><input type="checkbox" id="ldLocked" ${d.lockedon_added_at ? 'checked' : ''}>Added to LockedOn${d.lockedon_added_at ? ' <span class="small">' + esc(shortDay(d.lockedon_added_at)) + '</span>' : ''}</label>` : ''}${open ? '' : d.closed_reason === 'joined' ? (okId((d.joined || {}).to) ? plink('leads/' + d.joined.to, 'Open the goal you kept', 'btn ghost') : '') : '<button class="btn ghost" type="button" id="ldReopen">Reopen</button>'}</div>
+        ${d.kind === 'seller' && !onP && mode !== 'file' ? arSlot('lead', d.id, open) : ''}
+        <div class="toolbar ld-tail">${d.connected_at ? `<label class="chip ld-lo"><input type="checkbox" id="ldLocked" ${d.lockedon_added_at ? 'checked' : ''}>Added to LockedOn${d.lockedon_added_at ? ' <span class="small">' + esc(shortDay(d.lockedon_added_at)) + '</span>' : ''}</label>` : ''}${open ? '' : d.closed_reason === 'joined' ? (okId((d.joined || {}).to) ? plink('leads/' + d.joined.to, 'Open the goal you kept', 'btn ghost') : '') : '<button class="btn ghost" type="button" id="ldReopen">Reopen</button><button class="btn ghost" type="button" data-dynote>Write a note</button>'}</div>
         ${open ? `<details class="pf-edit" id="ldCloseFold"><summary>Close this lead</summary><div class="chip-row" role="radiogroup" aria-label="Why">${LEAD_CLOSE.map(([k, t]) => `<label class="chip"><input type="radio" name="ldWhy" value="${k}">${t}</label>`).join('')}</div>
           <label class="f" for="ldWhyNote">A note <span class="opt">(optional)</span></label><input type="text" id="ldWhyNote" maxlength="1000"><div class="toolbar"><button class="btn primary" type="button" id="ldCloseGo">Close it</button></div></details>` : ''}
-        ${p && okId(p.id) && d.kind === 'seller' ? tlCardSlot(p.id, true) : ''}
+        ${p && okId(p.id) && d.kind === 'seller' && mode !== 'file' ? tlCardSlot(p.id, true) : ''}
+        ${past}
       </section>
-      </div><div class="ld-r">
       ${gp.length || doubts.length ? `<section class="card tight" id="ldGoalPeople"><h2>People on this goal ${qm('Each person is their own record, with their part in this goal. "Connect first" is the one you are working with first. "I\'ve connected" is about that person: it makes them a contact and covers every goal of theirs. Connecting with one person does not connect the others.')}</h2>
-        <ul class="needs">${gp.map(x => `<li class="ld-pp" data-gp="${esc(x.id)}"><div class="ld-head">${plink('people/' + x.id, `<strong translate="no">${esc(x.name || 'Name not known')}</strong>`, 'ld-who')}${x.relationship === 'lead' ? `<button class="btn link" type="button" data-pconnect="${esc(x.id)}"${x.connect_first ? ' id="ldConnect"' : ''}>I've connected</button>` : '<span class="pill okp ld-conn">Connected</span>'}</div>
+        <ul class="needs">${gp.map(x => `<li class="ld-pp" data-gp="${esc(x.id)}"><div class="ld-head">${x.id === me ? `<strong class="ld-who" translate="no">${dncTag(x.id)}${esc(x.name || 'Name not known')}</strong>` : plink('people/' + x.id, `<strong translate="no">${dncTag(x.id)}${esc(x.name || 'Name not known')}</strong>`, 'ld-who')}${x.id === me ? '' : x.relationship === 'lead' ?`<button class="btn link" type="button" data-pconnect="${esc(x.id)}"${x.connect_first ? ' id="ldConnect"' : ''}>I've connected</button>` : '<span class="pill okp ld-conn">Connected</span>'}</div>
           <span class="small ld-pline">${esc(lbl(LEAD_PART, x.part) || 'Owner')}${x.connect_first ? ' · Connect first' : ''} · ${esc(LEAD_REL[x.relationship] || 'Contact')}</span>
           ${doubts.filter(q => q.contact_id === x.id).map(doubtRowHTML).join('')}
           ${open && gp.length > 1 ? `<details class="ld-pmore"><summary>Change</summary><div class="row2 stack"><div><label class="f" for="gpPart-${esc(x.id)}">Their part</label><select id="gpPart-${esc(x.id)}">${LEAD_PART.map(([k, t]) => `<option value="${k}"${k === x.part ? ' selected' : ''}>${t}</option>`).join('')}</select></div></div>
@@ -13740,20 +14864,20 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <label class="f" for="lgpPart">Their part</label><select id="lgpPart">${LEAD_PART.map(([k, t]) => `<option value="${k}"${k === (d.kind === 'buyer' ? 'co_buyer' : 'co_owner') ? ' selected' : ''}>${t}</option>`).join('')}</select>
           <div class="toolbar"><button class="btn primary" type="button" id="lgpSave">Add</button></div></details>` : ''}
         ${gp.length > 1 ? '<p class="small ld-goalsfoot">Connecting with one person does not connect the others.</p>' : ''}
-        <div id="ldPeople" class="ld-around">${aroundOf()}</div></section>` : ''}
+        ${onP ? '' : `<div id="ldPeople" class="ld-around">${aroundOf()}</div>`}</section>` : ''}
       <section class="card tight ld-seen" id="ldSeen"><h2>The sighting</h2>
         ${c && wantWords(d.want) ? `<div class="pf-facts"><div class="pf-fact w"><span class="k">What they want for this goal ${qm('Each goal keeps its own. Changing it never changes another goal of theirs or what is on their own record. Change it under Edit the sighting.')}</span><span class="v ld-v" id="ldWantV">${esc(wantWords(d.want))}</span></div></div>` : ''}
         <div class="pf-facts">
-          ${d.came_from ? `<div class="pf-fact"><span class="k">Where it came from</span><span class="v">${esc(d.came_from)}</span></div>` : ''}
-          ${d.told_by || d.told_by_person ? `<div class="pf-fact"><span class="k">Who told you</span><span class="v">${d.told_by_person ? plink('people/' + d.told_by_person.id, esc(d.told_by_person.name)) : esc(d.told_by)}</span></div>` : ''}
+          ${d.came_from && !('signs' in d) ? `<div class="pf-fact"><span class="k">Where it came from</span><span class="v">${esc(d.came_from)}</span></div>` : ''}
+          ${d.told_by || d.told_by_person ? `<div class="pf-fact"><span class="k">Who told you</span><span class="v">${d.told_by_person ? plink('people/' + d.told_by_person.id, dncTag(d.told_by_person.id) + esc(d.told_by_person.name)) : esc(d.told_by)}</span></div>` : ''}
           ${d.link ? `<div class="pf-fact w"><span class="k">Link</span><span class="v"><a href="${esc(d.link)}" target="_blank" rel="noopener noreferrer">${esc(d.link.replace(/^https?:\/\//, '').slice(0, 60))}</a></span></div>` : ''}
           ${d.said ? `<div class="pf-fact w"><span class="k">What they said</span><span class="v" style="font-weight:400;white-space:pre-wrap">${esc(d.said)}</span></div>` : ''}
           <div class="pf-fact w"><span class="k">Your notes</span><span class="v" style="font-weight:400;white-space:pre-wrap" id="ldNotesV">${esc(d.notes || 'None yet')}</span></div>
         </div>
-        ${rsu.length ? `<details class="pf-edit ld-report" id="ldReport" open><summary>From the sales report</summary>${rsu.map(reportSignupHTML).join('')}</details>` : ''}
+        ${rsu.length ? `<details class="pf-edit ld-report" id="ldReport" open><summary>From the sales report</summary>${rsu.map(s => reportSignupHTML(s)).join('')}</details>` : ''}
         <details class="pf-edit" id="ldSeenFold"><summary>Edit the sighting</summary>
           <label class="f" for="ldEPlace">Place</label><input type="text" id="ldEPlace" maxlength="300" value="${esc(d.place || '')}">
-          <div class="row2 stack"><div><label class="f" for="ldEFrom">Where it came from</label><input type="text" id="ldEFrom" maxlength="200" value="${esc(d.came_from || '')}"></div><div><label class="f" for="ldETold">Who told you</label><input type="text" id="ldETold" maxlength="200" value="${esc(d.told_by || '')}"></div></div>
+          <div class="row2 stack"><div><label class="f" for="ldEFrom">${'signs' in d ? 'A note on where it came from' : 'Where it came from'}</label><input type="text" id="ldEFrom" maxlength="200" value="${esc(d.came_from || '')}"></div><div><label class="f" for="ldETold">Who told you</label><input type="text" id="ldETold" maxlength="200" value="${esc(d.told_by || '')}"></div></div>
           <label class="f" for="ldELink">Link</label><input type="url" id="ldELink" maxlength="1000" value="${esc(d.link || '')}">
           <label class="f" for="ldESaid">What they said <span class="opt">(paste their words)</span></label><textarea id="ldESaid" rows="3" maxlength="4000">${esc(d.said || '')}</textarea>
           <label class="f" for="ldENotes">Your notes</label><textarea id="ldENotes" rows="4" maxlength="20000">${esc(d.notes || '')}</textarea>
@@ -13767,46 +14891,61 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <label class="f" for="lwNote">${sel ? 'A note' : 'Wish-list'}</label><input type="text" id="lwNote" maxlength="2000" value="${v(0, w.note)}">
           <div class="toolbar"><button class="btn primary" type="button" id="lwSave">Save for this goal</button></div>`; })() : ''}
         </details>
+        ${onP ? told : ''}
       </section>
-      ${pFile ? '' : p ? profPropHTML(d, facts, docs, repoX) : bc ? `<details class="card tight ld-repo" id="ldRepo"><summary>Photos and documents <span class="small" id="ldRepoN">${docs.filter(x => !x.archived_at).length}</span></summary>${repoSectionHTML('c:' + bc, docs, { person: true, view: repoX })}</details>` : ''}
-      ${pc ? profPersonHTML(pc, { lead: true, leadId: d.id }) : ''}
-      ${gp.length || doubts.length ? '' : `<section class="card tight" id="ldPeople">${aroundOf()}</section>`}
-      </div></div>
+      ${onP || gp.length || doubts.length ? '' : `<section class="card tight" id="ldPeople">${aroundOf()}</section>`}
     </div>`;
-    // 061: the people around them, the touches and the steps done: inside People on this goal when there is one (one card fewer on the
-    // phone), else their own card as before
-    function aroundOf() { return `
-        ${pc ? '' : `<p class="small ld-line" id="ppNone"><strong>Person to connect with:</strong> ${d.kind === 'buyer' ? 'name not known yet' : 'owner not known yet'}</p>`}
-        ${(d.around || []).length || (!Array.isArray(d.people) && (d.owners || []).length) ? `<h2>People around them ${qm('The people around the person you are connecting with first: partner, family, who referred them and so on. Each is their own person, in your person record only; nothing opens a page for them. The people working on this goal are under People on this goal.')}</h2><ul class="needs">${(Array.isArray(d.people) ? [] : (d.owners || [])).map(who).concat((d.around || []).map(who)).join('')}</ul>` : ''}
-        <details class="pf-edit" id="ldAddP"><summary>${c ? 'Add someone around them' : 'Add the person to connect with'}</summary>
-          ${c ? `<label class="f" for="ldPAs">Who are they</label><select id="ldPAs">${LEAD_AROUND.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}<option value="told_by">Told you about it</option></select>` : '<input type="hidden" id="ldPAs" value="main">'}
-          <label class="f" for="ldPName">Name</label><input type="text" id="ldPName" maxlength="200" autocomplete="off">
-          <div class="row2 stack"><div><label class="f" for="ldPEmail">Email</label><input type="email" id="ldPEmail" maxlength="200" autocomplete="off"></div><div><label class="f" for="ldPPhone">Phone</label><input type="tel" id="ldPPhone" maxlength="40" autocomplete="off"></div></div>
-          <div class="chip-row" role="radiogroup" aria-label="Given or found"><label class="chip"><input type="radio" name="ldPGot" value="given" checked>They gave these</label><label class="chip"><input type="radio" name="ldPGot" value="found">I found these</label></div>
-          <label class="f" for="ldPWhere">Where you found them <span class="opt">(if found)</span></label><input type="text" id="ldPWhere" maxlength="200">
-          <div class="toolbar"><button class="btn primary" type="button" id="ldPSave">Add</button></div></details>
-        <div id="ldTouches">${(d.touches || []).length || apVis.length ? `<h2>Touches${apVis.length ? ' and appraisal visits' : ''}</h2>${leadTouchesHTML(d.touches || [], apVis, { who: true })}` : '<p class="small ld-line"><strong>Touches:</strong> none yet</p>'}
-        ${(d.steps || []).some(s => s.done_at) ? `<details class="pf-edit"><summary>Steps done</summary><ul class="needs">${d.steps.filter(s => s.done_at).map(s => `<li><div class="what"><strong>${esc(s.title)}</strong><span class="small">Done ${esc(shortDay(s.done_at))}</span></div></li>`).join('')}</ul></details>` : ''}</div>`; }
-    const redraw = m => viewLead(id, m || true).then(() => { if (typeof m === 'string' && $('#ldPage')) toast(m); });
-    // the next step, a touch in one tap, connect, LockedOn, close and reopen
+  }
+  // the sales report's and the sale texts' own taps, wherever a sign-up shows (a person's page, or a home's goal with nobody on it yet)
+  function signupWire(redraw) {
     // 069: Tim's tick on Relab's finds (once): a home, or None of these
     $$('[data-rstick]').forEach(b => b.addEventListener('click', async () => { const none = b.dataset.rsc === '-1';
       const r = await leadCall(b, 'agent_report_relab_tick', { p_signup: b.dataset.rstick, p_choice: Number(b.dataset.rsc) });
       if (!r) return; if (r.ok === false) return atBtn(b, 'That was busy for a moment. Please tap again.', 'err');
       redraw(none ? 'Kept: none of these is their home.' : r.linked ? 'Ticked. That home is Lives in, with them as its owner on this lead.' : (r.lives || {}).source === 'typed' ? 'Ticked. The address they gave stays as Lives in.' : 'Ticked. See the line in your notes.'); }));
+    // 110: the texts shown have gone since (another phone's joined the sign-up's when it opened the emailed link): one sentence for either button
+    const rsGone = (b, r) => { if (!r && /^(No texts for them|Their number was never checked|This page is out of date)/.test(String((leadCall.last || {}).message || ''))) atBtn(b, 'This page is out of date. Reload it and try again.', 'err'); return r; };
     // 071 (review): "Stop texts to this number" (asked once on the button itself, then stopped for good from every sign-up)
     $$('[data-rstxstop]').forEach(b => b.addEventListener('click', async () => {
       if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to stop all texts to this number'; return; }
-      const r = await leadCall(b, 'agent_report_text_stop', { p_signup: b.dataset.rstxstop }, 'Stopping...');
+      const r = rsGone(b, await leadCall(b, 'agent_report_text_stop', { p_signup: b.dataset.rstxstop }, 'Stopping...'));
       if (r) redraw('Texts stopped to this number. Nothing more goes to it from the sales report.'); }));
     // 078: and back on, for someone who has asked Tim (the same two taps; nothing is sent)
     $$('[data-rstxstart]').forEach(b => b.addEventListener('click', async () => {
       if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Only if they\'ve asked you to. Tap again to turn their texts back on'; return; }
-      const r = await leadCall(b, 'agent_report_text_start', { p_signup: b.dataset.rstxstart, p_stop: b.dataset.rstxmark || null }, 'Turning on...');
+      const r = rsGone(b, await leadCall(b, 'agent_report_text_start', { p_signup: b.dataset.rstxstart, p_stop: b.dataset.rstxmark || null }, 'Turning on...'));
       if (r) redraw(r.going === false ? 'Their texts are back on, but none go to anyone while texting is switched off or paused.' : 'Texts are back on. They get one when a sale is next published in their suburbs.'); }));
+  }
+  // after: what he is shown once something is saved, the page drawn again with this goal still open
+  function goalBodyWire(G, whole) {
+    const { d, mode, p, c, pFile } = G, id = d.id, gp = Array.isArray(d.people) ? d.people : [];
+    // drawing the whole page again would lose what he has typed elsewhere on it and not saved: then only this goal is drawn again, in its place
+    const redraw = async m => {
+      // a property file clears itself before it is read again, so what is typed is held from here; the other pages hold it as they draw
+      const back = async () => { if (mode !== 'file') return whole(m); const at = CUR, put = goalDraw(true); await whole(m); if (CUR === at) goalSaid(put()); };
+      const det = ($('#ldPage') || document.body).closest('.pf-goal'), b = det && $('.pf-gb', det); if (!b || det.dataset.goal !== id || !goalTyped(main(), '#ldPage')) return back();
+      const d2 = await goalGet(id), G2 = d2 ? await goalMore(d2, mode, G.me) : null; if (!b.isConnected || !det.open) return;
+      // saved, but it can't be read back: what went with it is empty again (someone added), or now the saved words, and the rest still counts as typed
+      if (!G2) return goalSaid(goalSettle(), m);
+      // the goal has moved: joined to another, or the person whose page this is has come off it (or been joined to someone else)
+      if (d2.closed_reason === 'joined' || (G.me && Array.isArray(d2.people) && !d2.people.some(x => x.id === G.me))) return back();
+      const put = goalHold(); b.innerHTML = goalBodyHTML(G2); goalBodyWire(G2, whole); const lost = put(); dyBlockLoad();
+      const g = Object.assign(goalOf(d2), { step: (d2.steps || []).find(s => !s.done_at) || null }), line = $('summary .pf-gs > .small', det); if (line) { line.innerHTML = esc(goalState(g)) + (g.status === 'open' && !g.became_file_at ? ' · ' + leadStepTxt(g) : ''); line.classList.toggle('due', g.status === 'open' && !!leadDue(g)); }
+      goalSaid(lost, m); };
+    leadAboutWire(d);   // 099
+    if (G.rsu.length) signupWire(redraw);
+    if ($('#ldPage #ldAddrFold')) ldAddrWire(d, redraw);
+    // the next step, a touch in one tap, connect, LockedOn, close and reopen
     const sd = $('#ldStepDone'); if (sd) sd.addEventListener('click', async () => { if (await leadCall(sd, 'agent_lead_step', { p_id: id, p: { done: true } })) redraw('Ticked off.'); });
     const ss = $('#ldStepSave'); if (ss) ss.addEventListener('click', async () => { const t = $('#ldStepT').value.trim(); if (!t) return atBtn(ss, 'Say what the step is.', 'err'); if (await leadCall(ss, 'agent_lead_step', { p_id: id, p: { title: t, due_on: $('#ldStepD').value } })) redraw('Next step saved.'); });
-    $$('[data-touch]').forEach(b => b.addEventListener('click', async () => { const tw = $('#ldTouchWho'); if (await leadCall(b, 'agent_lead_touch', { p_id: id, p: Object.assign({ channel: b.dataset.touch, summary: $('#ldTouchSum').value.trim() }, tw && okId(tw.value) ? { contact_id: tw.value } : {}) }, 'Logging...')) redraw(lbl(LEAD_CH, b.dataset.touch) + ' logged.'); }));
+    // 100: a touch in one tap is a diary entry now (agent_diary_add), kept on the phone first, so it works with no signal. It carries this lead,
+    // whom it was with (as chosen; by default the person to connect with first) and the place, as agent_lead_touch did
+    const dyT = () => { const tw = $('#ldTouchWho'), w = tw && okId(tw.value) ? gp.find(x => x.id === tw.value) : gp.find(x => x.connect_first) || gp[0] || c;
+      return [{ kind: 'lead', id: d.id, label: String(d.place || '').trim() || (d.kind === 'buyer' ? 'Buyer lead' : 'Seller lead'), sub: d.kind === 'buyer' ? 'Buyer lead' : 'Seller lead' }].concat(w && okId(w.id) ? [{ kind: 'person', id: w.id, label: w.name || '', sub: LEAD_REL[w.relationship] || 'Contact' }] : [], p && okId(p.id) ? [{ kind: 'property', id: p.id, label: p.address || '', sub: pFile ? 'Property file' : 'Their place' }] : []); };
+    $$('[data-touch]').forEach(b => b.addEventListener('click', () => dyTap(b, b.dataset.touch, { source: 'lead', tags: dyT(), words: $('#ldTouchSum').value, clear: () => { const s = $('#ldTouchSum'); if (s) s.value = ''; JDIRTY = false; goalRefire(); }, sent: redraw })));
+    $$('#ldPage [data-dynote]').forEach(b => b.addEventListener('click', () => { const s = $('#ldTouchSum'), line = s ? s.value : '';   // a line he had begun goes with him; anything else typed on the page is still asked about
+      if (!$$('#main input, #main textarea').some(x => x !== s && !/^(checkbox|radio)$/.test(x.type) && x.value !== x.defaultValue)) JDIRTY = false; dyNoteFrom('lead', id, dyT(), line); }));
+    if (G.dyB) dyBlockSet(G.dyB);
     // starting a First visit or an appraisal makes this the property file: asked once, in the page, before it happens
     const ask = $('#ldStartAsk'); let goTo = null;
     $$('[data-ldstart]').forEach(b => b.addEventListener('click', () => { const fv = b.dataset.ldstart === 'fv';
@@ -13820,22 +14959,25 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-ppart]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_lead_people_set', { p_id: id, p_contact: b.dataset.ppart, p: { part: $('#gpPart-' + b.dataset.ppart).value } })) redraw('Part saved.'); }));
     $$('[data-pfirst]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_lead_people_set', { p_id: id, p_contact: b.dataset.pfirst, p: { connect_first: true } })) redraw('They are the one to connect with first now.'); }));
     $$('[data-poff]').forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to take them off'; return; } if (await leadCall(b, 'agent_lead_people_set', { p_id: id, p_contact: b.dataset.poff, p: { remove: true } })) redraw('Taken off this goal. Their record stays.'); }));
-    doubtWire($('#ldGoalPeople') || document, (m, no) => redraw(m).then(() => { const g = $('#ldGoalPeople'); if (no && g) $('h2', g).insertAdjacentHTML('afterend', no); }));
-    const lw = $('#lwSave'); if (lw) lw.addEventListener('click', async () => { const num = x => String(($('#' + x) || {}).value || '').replace(/[$,\s]/g, '');
+    doubtWire($('#ldGoalPeople') || document, (m, no) => redraw(m).then(() => { const at = $('#ldGoalPeople h2') || $('#main [data-pf-head]'); if (no && at) at.insertAdjacentHTML('afterend', no); }));   // the goal can have moved off this page with the answer
+    const lw = $('#lwSave'); if (lw) lw.addEventListener('click', async () => { if (wantNotNum(lw, ['lwHope', 'lwMin', 'lwMax', 'lwBeds'])) return; const num = x => String(($('#' + x) || {}).value || '').replace(/[$,\s]/g, '');
       const q = d.kind === 'seller' ? { motivation: $('#lwMot').value.trim(), timeframe: $('#lwTime').value.trim(), price_expectation: num('lwHope'), note: $('#lwNote').value.trim() }
         : { price_min: num('lwMin'), price_max: num('lwMax'), suburbs: $('#lwAreas').value.split(',').map(x => x.trim()).filter(Boolean), bedrooms_min: num('lwBeds'), note: $('#lwNote').value.trim() };
       if (await leadCall(lw, 'agent_lead_want', { p_id: id, p: q })) redraw('Saved for this goal.'); });
     const ga = $('#ldGpAdd'); if (ga) {
       // the person picker: people already on record (contacts on People, and people on your other leads), read when the fold opens
       ga.addEventListener('toggle', async () => { const sel = $('#lgpWho'); if (!ga.open || sel.dataset.loaded) return; sel.dataset.loaded = '1';
-        const known = new Map(); (await leadsLoad()).forEach(l => (l.people || []).forEach(x => { if (okId(x.contact_id) && !gp.some(y => y.id === x.contact_id)) known.set(x.contact_id, x.name); }));
-        try { const { data } = await sb.rpc('agent_people'); (data || []).forEach(x => { if (okId(x.id) && !gp.some(y => y.id === x.id)) known.set(x.id, x.name); }); } catch (_) { }
-        [...known].filter(([, n]) => String(n || '').trim()).sort((a, b) => a[1].localeCompare(b[1], 'en-NZ')).forEach(([k, n]) => { const o = document.createElement('option'); o.value = k; o.textContent = n; sel.appendChild(o); }); });
+        // 101 (review 1): one with no name is offered by what is known of them
+        const known = new Map(), put = (k, n, by) => { if (okId(k) && !gp.some(y => y.id === k)) known.set(k, String(n || '').trim() || ['Name not known', by].filter(Boolean).join(', ')); };
+        (await leadsLoad()).forEach(l => (l.people || []).forEach(x => put(x.contact_id, x.name, leadPlace(l))));
+        try { const { data } = await sb.rpc('agent_people'); (data || []).forEach(x => put(x.id, x.name, ppKnown(x))); } catch (_) { }
+        [...known].sort((a, b) => a[1].localeCompare(b[1], 'en-NZ')).forEach(([k, n]) => { const o = document.createElement('option'); o.value = k; o.textContent = n; sel.appendChild(o); }); });
       $('#lgpWho').addEventListener('change', () => { $('#lgpNew').hidden = !!$('#lgpWho').value; });
       $('#lgpSave').addEventListener('click', async () => { const b = $('#lgpSave'), cid = $('#lgpWho').value, got = ($('input[name="lgpGot"]:checked') || {}).value || 'given', where = got === 'found' ? $('#lgpWhere').value.trim() : '';
         const q = okId(cid) ? { contact_id: cid, part: $('#lgpPart').value } : { part: $('#lgpPart').value, name: $('#lgpName').value.trim(), email: $('#lgpEmail').value.trim(), phone: $('#lgpPhone').value.trim(), email_got: got, phone_got: got, email_where: where, phone_where: where };
         const r = await leadCall(b, 'agent_lead_people_add', { p_id: id, p: q });
-        if (r) redraw(r.doubt ? 'Added. They may be someone you already had: answer "Same person?" on this goal.' : r.kept_found ? 'Added. You already have this as found. It stays found until you mark it given.' : r.matched_by && r.matched_by !== 'new' ? 'Added: already in your person record, so the same person.' : 'Added.'); });
+        if (!r) return; await redraw(r.doubt ? 'Added. They may be someone you already had: answer "Same person?" on this goal.' : r.kept_found ? 'Added. You already have this as found. It stays found until you mark it given.' : r.matched_by && r.matched_by !== 'new' ? 'Added: already in your person record, so the same person.' : 'Added.');
+        dncTell(r.contact_id, q, r.matched_by !== 'new'); });
     }
     const lo = $('#ldLocked'); if (lo) lo.addEventListener('change', async () => { if (await leadCall(lo, 'agent_lead_lockedon', { p_id: id, p_on: lo.checked })) redraw(lo.checked ? 'Ticked: added to LockedOn.' : 'Unticked.'); });
     const cg = $('#ldCloseGo'); if (cg) cg.addEventListener('click', async () => { const why = ($('input[name="ldWhy"]:checked') || {}).value; if (!why) return atBtn(cg, 'Choose why.', 'err'); if (await leadCall(cg, 'agent_lead_close', { p_id: id, p_reason: why, p_note: $('#ldWhyNote').value.trim() })) redraw('Closed. It is under Closed on Leads.'); });
@@ -13843,29 +14985,116 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const es = $('#ldESave'); if (es) es.addEventListener('click', async () => { const link = $('#ldELink').value.trim(); if (link && !/^https?:\/\//i.test(link)) return atBtn(es, 'A link starts with https://', 'err');
       if (await leadCall(es, 'agent_lead_save', { p_id: id, p: { place: $('#ldEPlace').value.trim(), came_from: $('#ldEFrom').value.trim(), told_by: $('#ldETold').value.trim(), link, said: $('#ldESaid').value.trim(), notes: $('#ldENotes').value.trim() } })) redraw('Saved.'); });
     const ps = $('#ldPSave'); if (ps) ps.addEventListener('click', async () => { const got = ($('input[name="ldPGot"]:checked') || {}).value || 'given', where = got === 'found' ? $('#ldPWhere').value.trim() : '';
-      const r = await leadCall(ps, 'agent_lead_person', { p_id: id, p: { as: $('#ldPAs').value, name: $('#ldPName').value.trim(), email: $('#ldPEmail').value.trim(), phone: $('#ldPPhone').value.trim(), email_got: got, phone_got: got, email_where: where, phone_where: where } });
-      if (r) redraw(r.kept_found ? 'Added. You already have this as found. It stays found until you mark it given.' : r.doubt ? 'Added. ' + r.doubt : r.matched_by && r.matched_by !== 'new' ? 'Added: already in your person record, so the same person.' : 'Added.'); });
-    if (p && !pFile) { leadStripWire(); await profPropWire(d, redraw, repoX); }   // the strip first, so repoWire wires its Add photo and Add document too
-    else if (bc) { leadStripWire(); repoWire('c:' + bc, docs, repoX); }   // 063: a buyer's goal, filed with the person
+      const typed = { email: $('#ldPEmail').value.trim(), phone: $('#ldPPhone').value.trim() };
+      const r = await leadCall(ps, 'agent_lead_person', { p_id: id, p: { as: $('#ldPAs').value, name: $('#ldPName').value.trim(), ...typed, email_got: got, phone_got: got, email_where: where, phone_where: where } });
+      if (!r) return; await redraw(r.kept_found ? 'Added. You already have this as found. It stays found until you mark it given.' : r.doubt ? 'Added. ' + r.doubt : r.matched_by && r.matched_by !== 'new' ? 'Added: already in your person record, so the same person.' : 'Added.');
+      dncTell(r.contact_id, typed, r.matched_by !== 'new'); });
     // 063: a buyer's goal with no person yet: the line opens "Add the person to connect with"
     const nw = $('#ldNoWhoGo'); if (nw) nw.addEventListener('click', () => { const f = $('#ldAddP'); if (!f) return; f.open = true; f.scrollIntoView({ block: 'start' }); const n = $('#ldPName'); if (n) n.focus(); });
-    if (pc) profPersonWire(pc, redraw);
-    tlMount($('#tlCard'), p && p.id);   // 073: the place's timeline (a seller's lead)
-    arMount();   // 086: their area reports
-    if (msg !== true && typeof msg !== 'string') top();
+    if (mode !== 'file') { tlMount($('#ldPage #tlCard'), p && p.id); if (mode !== 'person') arMount(); }   // 073: the place's timeline (a seller's lead); 086: its area reports
   }
+  // a goal is changed inside another page, so a box in it he has typed in and not saved is asked about before that goal is put away
+  // but: a part of body not to look in
+  const goalTyped = (body, but) => goalBoxes(body, but).length > 0;
+  // the page is about to be drawn again after a save: what is half typed on it and wasn't part of that save is held at that very moment, and put back
+  // in the same boxes by the answer, with their folds open, so nothing typed is lost and leaving still asks. The boxes each Save on these pages takes
+  // (a button that isn't here takes none; the pens' editor and "Add someone around them" take their own). A new Save with boxes on one of them goes here
+  const GOAL_TOOK = { ldStepSave: /^ldStep/, ldPSave: /^ldP(?!Note)/, ldCloseGo: /^ldWhy/, lgpSave: /^lgp/, ldESave: /^ldE/, lwSave: /^lw/, ldAddrSave: /^ldAddr/, ldUse: /^ldAddr/, ldPNoteSave: /^ldPNote/,
+    ppMSave: /^ppM(Kind|Label|Value|Got|Where)$/, ppSave: /^pp(Notes|Mot|Time|Hope|Min|Max|Areas|Beds|Wish)$/, ppOSave: /^ppO/, pgSave: /^pg/, piSave: /^pi/, piDiff: /^pi/ };
+  const goalKey = x => x.type === 'radio' ? x.name : x.id, goalVal = x => x.type === 'radio' || x.type === 'checkbox' ? String(x.checked) : x.value;
+  // PRESSED: what the boxes of a Save held when it was pressed, so that one with several calls sends one lot of words. SENT: what a box held when it
+  // was saved, kept with the box itself: however many saves are under way, a box still holding that is saved, and one typed in since isn't
+  const PRESSED = new WeakMap(), SENT = new WeakMap(), goalGone = x => SENT.has(x) && SENT.get(x) === goalVal(x);
+  function goalTook(btn) {
+    const own = btn.closest('#ppEd, #ppArBox'), k = btn.dataset.ppart, r = GOAL_TOOK[btn.id];
+    return new Map(!own && !k && !r ? [] : $$('input,textarea,select', own || main()).filter(x => own || (k ? goalKey(x) === 'gpPart-' + k : r.test(goalKey(x)))).map(x => [x, goalVal(x)]));
+  }
+  if (PORTAL) document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('#main button'); if (!b || !$('#ldPage, #ppPage, #hmPage')) return; const s = b.id === 'pgDiff' ? $('#pgSave') : b; if (s) PRESSED.set(s, goalTook(s)); }, true);
+  // a save by this button has landed (no button: it took no boxes). took: this call carried only these of its boxes; the rest are still to go
+  function goalLanded(btn, took) {
+    const inG = !!(btn && btn.closest && btn.closest('#ldPage')); if (!inG && !$('#ppPage, #hmPage, #ldAlone')) return;
+    if (btn && btn.closest) (PRESSED.get(btn) || goalTook(btn)).forEach((v, x) => { if (!took || took.test(goalKey(x))) SENT.set(x, v); }); goalRefire();
+  }
+  // saved, but the page can't be read again: the boxes that added something are empty again, so it can't be added twice, and the rest hold what is saved
+  function goalSettle() {
+    $$('input,textarea,select', main()).filter(goalGone).forEach(x => { const add = /^(ldP|lgp|ldWhy|pg|pi|ppM(?!E)|ppO|ppAr)/.test(goalKey(x));
+      if (x.tagName === 'SELECT') [...x.options].forEach(o => { if (add) o.selected = o.defaultSelected; else o.defaultSelected = o.selected; });
+      else if (x.type === 'radio' || x.type === 'checkbox') { if (add) x.checked = x.defaultChecked; else x.defaultChecked = x.checked; }
+      else if (add) x.value = x.defaultValue; else x.defaultValue = x.value; });
+    ppReachOff(); JDIRTY = false; goalRefire(); return 0;
+  }
+  // what a box was drawn with. A box now drawn with something else is another person's, or has been saved since, so what was typed over the old words
+  // never goes over it: it is counted as lost, and he is told
+  const goalWas = x => x.tagName === 'SELECT' ? ([...x.options].find(o => o.defaultSelected) || x.options[0] || {}).value || '' : x.type === 'radio' || x.type === 'checkbox' ? '' : x.defaultValue;
+  // after a redraw: his words for it, or that something couldn't be kept
+  const goalSaid = (lost, m) => { if (lost) toast('Saved. Something half typed on this page couldn\'t be kept.', 'err'); else if (typeof m === 'string') toast(m); };
+  // (called straight before a page is drawn) redrawn: false for a page just come to, which has nothing to keep
+  const goalDraw = redrawn => redrawn ? goalHold(true) : () => 0;
+  // not held: a tick that saves by itself, the council's own ticks (used at once, or not at all), and what has been saved
+  const goalMine = x => goalKey(x) !== 'ldLocked' && !x.closest('#ldCouncil') && (!!goalKey(x) || !/^(radio|checkbox)$/.test(x.type)) && !goalGone(x);
+  function goalHold(all) {
+    const g = $('#ldPage'), gid = g ? g.dataset.lead : '';
+    const kept = goalBoxes(all ? main() : g || document.createElement('i')).filter(goalMine).map(x => ({ in: !!x.closest('#ldPage'), k: goalKey(x), radio: x.type === 'radio', tick: x.type === 'checkbox', on: x.checked, v: x.value, was: SENT.has(x) ? SENT.get(x) : goalWas(x), t: x.tagName === 'SELECT' ? (x.selectedOptions[0] || {}).textContent || '' : '' }));
+    return () => { let lost = 0; const now = $('#ldPage'), told = [];
+      kept.forEach(h => { if (h.radio && !h.on) return; const box = h.in ? (now && now.dataset.lead === gid ? now : null) : main(), x = box && h.k ? $$('input,textarea,select', box).find(e => h.radio ? e.type === 'radio' && e.name === h.k && e.value === h.v : e.id === h.k) : null;
+        if (!x) { lost++; return; } if (!h.radio && !h.tick) { if (goalWas(x) === h.v) return; if (goalWas(x) && goalWas(x).trim() !== h.was.trim()) { lost++; return; } }
+        if (h.k === 'lgpWho' && ![...x.options].some(o => o.value === h.v)) x.add(new Option(h.t, h.v));   // the people to pick from are read when its fold opens
+        if (h.radio || h.tick) x.checked = h.on; else { x.value = h.v; if (x.value !== h.v) lost++; } if (/^(pg|lgp)/.test(h.k) && (h.radio || x.tagName === 'SELECT')) told.push(x);
+        for (let d = x.closest('details'); d; d = d.parentElement.closest('details')) d.open = true; });
+      told.forEach(x => x.dispatchEvent(new Event('change', { bubbles: true })));   // which boxes show goes by these; none of them saves by itself
+      JDIRTY = false; goalRefire(); return lost; };   // counted afresh, so a box that has gone isn't asked about
+  }
+  // a save says the whole page is saved: what is still half typed is counted again
+  const goalRefire = () => goalBoxes(main()).filter(goalMine).forEach(x => x.dispatchEvent(new Event('input', { bubbles: true })));
+  const goalBoxes = (body, but) => $$('input,textarea,select', body).filter(x =>!(but && x.closest(but)) && !x.hasAttribute('data-nodirty') && x.type !== 'file' && x.type !== 'hidden' && (x.type === 'checkbox' || x.type === 'radio' ? x.checked !== x.defaultChecked : x.tagName === 'SELECT' ? !!x.options.length && ![...x.options].some(o => o.selected && o.defaultSelected) && x.selectedIndex > 0 : x.value !== x.defaultValue));
+  const goalState = g => g.became_file_at ? 'Now a property file' : g.status === 'closed' ? 'Closed' + (g.closed_reason ? ': ' + lbl(LEAD_CLOSED, g.closed_reason) : '') : 'Open';
+  // the goals, each a line that opens in place. o: { open: the goal open now, body: its body already drawn, me: whose page (not named under "With") }
+  const goalsHTML = (goals, o) => goals.map(g => { const on = g.id === o.open, due = g.status === 'open' && leadDue(g), others = (g.others || (g.people || []).map(x => ({ id: x.contact_id, name: x.name }))).filter(x => (x.id || x.contact_id) !== o.me).map(x => dncTag(x.id || x.contact_id) + esc(x.name || 'Name not known'));   // (escaped, with DNC beside whoever has it)
+    return `<details class="pf-goal" data-goal="${esc(g.id)}"${on ? ' open' : ''}><summary><span class="pf-gs">${leadTag(g.kind)}<strong${g.home && !others.length ? '' : ' translate="no"'}>${!g.home ? esc(leadPlace(g)) : others.length ? andList(others) : esc(g.kind === 'buyer' ? 'Buyer not known yet' : 'Owner not known yet')}</strong><span class="small${due ? ' due' : ''}">${esc(goalState(g))}${g.status === 'open' && !g.became_file_at ? ' · ' + leadStepTxt(g) : ''}</span>${others.length && !g.home ? `<span class="small" translate="no">With ${andList(others)}</span>` : ''}${g.want && wantWords(g.want) ? `<span class="small pp-gwant">Wants: ${esc(wantWords(g.want))}</span>` : ''}</span></summary><div class="pf-gb">${on ? o.body || '' : ''}</div></details>`; }).join('');
+  // a tap on a goal opens it here and puts away the one that was open. o: { mode, me, addr(goal or '') the page's address with it open, redraw(goal) }
+  function goalsWire(box, o) {
+    if (!box) return;
+    const away = det => { const b = $('.pf-gb', det); if (goalTyped(b) && !confirm(trs('You have typed something in this goal that is not saved yet. If you put it away it will be lost. Go on?'))) return false; TYPED.gone(b); det.open = false; b.innerHTML = ''; return true; };
+    box.addEventListener('click', async e => { const s = e.target.closest('.pf-goal > summary'); if (!s) return; e.preventDefault();
+      const det = s.parentElement, was = $$('.pf-goal[open]', box), id = det.dataset.goal; if (was.some(x => !away(x))) return;
+      if (was.includes(det)) { if (o.addr) setAddr(o.addr(''), 'replace'); return; }
+      const b = $('.pf-gb', det), nav = NAV_SEQ; det.open = true; b.innerHTML = '<div class="loading">Loading...</div>'; if (o.addr) setAddr(o.addr(id), 'replace');
+      const d = await goalGet(id), G = d ? await goalMore(d, o.mode, o.me) : null; if (nav !== NAV_SEQ || !b.isConnected || !det.open || $('#ldPage', box)) return;
+      if (!G) { b.innerHTML = '<p class="small" role="status">This goal didn\'t load. Check you have signal, then tap it again.</p>'; return; }
+      b.innerHTML = goalBodyHTML(G); goalBodyWire(G, o.redraw(id)); });
+  }
+  // leads/<id>: where a goal lives now. The address is replaced, so Back never bounces and an old link or email keeps working
+  async function viewLead(id, msg) {
+    header('Lead', '', 0); actions(false); if (msg) goalRefire();   // drawn again: what is half typed still counts meanwhile
+    if (!msg) main().innerHTML = '<div class="loading">Loading...</div>';
+    const at = CUR, d = await goalGet(id); if (CUR !== at) return;   // Tim has moved on
+    if (!d && msg && $('#ldAlone')) return goalSettle(); if (!d) return viewPortalMissing();
+    if (d.closed_reason === 'joined' && okId((d.joined || {}).to) && d.joined.to !== id) { setAddr('leads/' + d.joined.to, 'replace'); return viewLead(d.joined.to, msg); }   // 097: the goal he kept
+    // agent_lead_get doesn't say who on it is archived. An archived person has no page to land on: the home then, or the goal by itself
+    { const ids = [...new Set((Array.isArray(d.people) ? d.people : []).concat(d.person || []).map(x => x.id).filter(okId))]; if (ids.length) { try { const gone = new Set(((await must(sb.from('crm_contacts').select('id,archived_at').in('id', ids))) || []).filter(x => x.archived_at).map(x => x.id)); (d.people || []).forEach(x => { x.archived = gone.has(x.id); }); d.alone = ids.every(x => gone.has(x)); } catch (_) { } if (CUR !== at) return; } }
+    const p = d.property || null, to = LTAG.goalTo(goalOf(d)).split('/');
+    if (to[0] === 'people') { setAddr(to.join('/'), 'replace'); portalView('person'); GOAL_HAD = d; return viewPerson(to[1], msg); }
+    if (to[0] === 'properties') { setAddr(to.join('/'), 'replace'); portalView('viewProperty'); if (!p || p.profile_only) { GOAL_HAD = d; return viewHome(to[1], msg, id); } PF_FOLDS = { id: to[1], open: new Set(['lead', 'prop']) }; PF_GOAL = id; await RAW.viewProperty(to[1]); pfReveal($('#pf-lead')); return; }
+    const G = await goalMore(d, 'who'); if (CUR !== at) return;
+    const held = goalDraw(!!msg);
+    main().innerHTML = `<div class="view-pad ld-page" id="ldAlone"><span class="agent-flag af-plain">Only you see this</span><h1 translate="no">${esc(leadPlace(d))}</h1>${goalBodyHTML(G)}</div>`;
+    goalBodyWire(G, m => viewLead(id, m || true).then(lost => { if (lost !== undefined) goalSaid(lost, m); }));
+    if (msg !== true && typeof msg !== 'string') top();
+    return held();
+  }
+  let GOAL_HAD = null, PF_GOAL = '';   // the goal just read by viewLead, so the page it opens doesn't read it again; and the one to open on a property file
+  // agent_lead_get's answer in the shape LTAG reads
+  const goalOf = d => ({ id: d.id, kind: d.kind, status: d.status, became_file_at: d.became_file_at, closed_reason: d.closed_reason, property_id: (d.property || {}).id || null, profile_only: (d.property || {}).profile_only, contact_id: d.alone ? null : d.contact_id || (d.person || {}).id || null, name: (d.person || {}).name, relationship: (d.person || {}).relationship,
+    people: (Array.isArray(d.people) ? d.people : []).map(x => ({ contact_id: x.id, name: x.name, relationship: x.relationship, connect_first: x.connect_first, archived: x.archived })) });
 
   // 061: "Their goals" (picture 2): each goal with its Sell or Buy tag, the place (opens the lead), its state and next step, and for a
   // shared goal who else is on it. "Add a goal" (picture 3): sell a place they own with no goal yet, another address, or one whose
   // address is not known yet; or buy, with what they want. Their details are already here, so nothing is typed twice.
-  function personGoalsHTML(c) {
-    const goals = c.goals || [], ws = (c.wants || []).find(w => w.type === 'buyer') || {};
-    const state = g => g.became_file_at ? 'Now a property file' : g.status === 'closed' ? 'Closed' + (g.closed_reason ? ': ' + lbl(LEAD_CLOSED, g.closed_reason) : '') : 'Open';
+  function personGoalsHTML(c, o) {
+    const goals = (c.goals || []).filter(g => g.closed_reason !== 'joined'), ws = (c.wants || []).find(w => w.type === 'buyer') || {};
     const free = (c.owns || []).filter(x => x.is_current && x.profile_only && !okId(x.goal_id) && String(x.address || '').trim());
-    const row = g => { const due = g.status === 'open' && leadDue(g); const others = (g.others || []).map(o => o.name || 'Name not known');
-      return `<li data-goal="${esc(g.id)}"><div class="what ld-gl">${leadTag(g.kind)}${plink('leads/' + g.id, `<strong translate="no">${esc(leadPlace(g))}</strong>`)}<span class="small${due ? ' due' : ''}">${esc(state(g))}${g.status === 'open' && !g.became_file_at ? ' · ' + leadStepTxt(g) : ''}</span>${others.length ? `<span class="small" translate="no">With ${esc(andList(others))}</span>` : ''}${g.want && wantWords(g.want) ? `<span class="small pp-gwant">Wants: ${esc(wantWords(g.want))}</span>` : ''}</div></li>`; };
-    return `<section class="card tight" id="ppGoals"><h2>Their goals ${qm('Each goal is its own lead: a place they may sell or what they want to buy, with its own next step and its own ending. Closing one never touches the others. A touch is logged once on the person and shows on all their goals.')}</h2>
-      ${goals.length ? `<ul class="needs">${goals.map(row).join('')}</ul>` : '<p class="small">No goals yet.</p>'}
+    return `<section class="card tight" id="ppGoals"><h2>Goals ${qm('Each goal is its own lead: a place they may sell or what they want to buy, with its own next step and its own ending. Tap one to open it here. Closing one never touches the others. A touch is logged once on the person and shows on all their goals.')}</h2>
+      ${goals.length ? goalsHTML(goals, { open: o.open, body: o.body, me: c.id }) : '<p class="small">No goals yet.</p>'}
       <details class="pf-edit" id="ppAddGoal"><summary>Add a goal</summary>
         <p class="small" style="margin:6px 0">Their details are already here. Nothing to retype.</p>
         <div class="chip-row" role="radiogroup" aria-label="What is the goal"><label class="chip"><input type="radio" name="pgKind" value="seller" checked>Sell a place</label><label class="chip"><input type="radio" name="pgKind" value="buyer">Buy</label></div>
@@ -13881,89 +15110,271 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="toolbar" id="pgDiffRow" hidden><button class="btn ghost" type="button" id="pgDiff">It's a different property</button></div></details>
     </section>`;
   }
+  // 105: the page of one person or one home, wherever it was opened from: its address, with or without a goal in it
+  const onPage = at => CUR === at || String(CUR || '').startsWith(at + '/goals/');
+  // a goal that was added, but whose wants or next step didn't go: { cid, r, want, step }, whose and which goal, and which of them are still to go.
+  // The button then saves only those, on that goal: what the goal is, and what has saved, can't be changed here. Kept while he is on their page,
+  // however often it is drawn again, so a second tap never makes a second goal
+  let GOAL_PART = null;
+  function goalPartShow() {
+    const b = $('#pgSave'), P = GOAL_PART; if (!b || !P) return;
+    $$(['input[name="pgKind"], input[name="pgPlace"], #pgAddr, #pgPlaceT', P.want ? '' : '#pgBuy input', P.step ? '' : '#pgStep, #pgDue'].filter(Boolean).join(), $('#ppAddGoal')).forEach(x => { x.disabled = true; });
+    $('#pgDiffRow').hidden = $('#pgSell').hidden = true; $('#ppAddGoal').open = true; b.textContent = 'Save the rest';
+    atBtn(b, `The goal is added, but ${P.want && P.step ? 'what they want and the next step' : P.want ? 'what they want' : 'the next step'} didn't save. Tap "Save the rest" to try again.`, 'err');
+  }
   function personGoalsWire(c, redraw) {
     if (!$('#ppGoals')) return;
     const kind = () => ($('input[name="pgKind"]:checked') || {}).value || 'seller', place = () => ($('input[name="pgPlace"]:checked') || {}).value || 'other';
-    const show = () => { const b = kind() === 'buyer'; $('#pgSell').hidden = b; $('#pgBuy').hidden = !b; $('#pgOther').hidden = b || place() !== 'other'; $('#pgUnknown').hidden = b || place() !== 'unknown'; $('#pgDiffRow').hidden = true; };
+    const mine = () => GOAL_PART && GOAL_PART.cid === c.id ? GOAL_PART : null;
+    const show = () => { const b = kind() === 'buyer'; $('#pgSell').hidden = b || !!mine(); $('#pgBuy').hidden = !b; $('#pgOther').hidden = b || place() !== 'other'; $('#pgUnknown').hidden = b || place() !== 'unknown'; $('#pgDiffRow').hidden = true; };
     $$('input[name="pgKind"], input[name="pgPlace"]').forEach(r => r.addEventListener('change', show));
     const num = v => String(v || '').replace(/[$,\s]/g, '');
     let diff = false;
     const add = async () => {
-      const b = $('#pgSave'), k = kind(), q = { kind: k, contact_id: c.id };
+      let part = mine(); const b = $('#pgSave'), k = kind(), q = { kind: k, contact_id: c.id };
       const step = $('#pgStep').value.trim(), due = $('#pgDue').value;
       if (step && !due) return atBtn(b, 'Choose the day for the next step.', 'err');
+      if (k === 'buyer' && wantNotNum(b, ['pgBMin', 'pgBMax', 'pgBBeds'])) return;
       let want = null;
-      if (k === 'seller') { const pl = place();
+      if (part && k === 'seller');   // it is added already
+      else if (k === 'seller') { const pl = place();
         if (pl !== 'other' && pl !== 'unknown' && okId(pl)) q.property_id = pl;
         else if (pl === 'other') { const a = $('#pgAddr').value.replace(/\s+/g, ' ').trim(); if (a.length < 3) return atBtn(b, 'Type the address, or choose "Address not known yet".', 'err'); q.address = a; if (diff) q.different = true; }
         else q.place = $('#pgPlaceT').value.trim() || 'Address not known yet'; }
       else { const areas = $('#pgBArea').value.split(',').map(x => x.trim()).filter(Boolean), beds = num($('#pgBBeds').value);
         q.place = [areas.join(', '), beds ? beds + ' bedrooms or more' : ''].filter(Boolean).join(', ') || 'Buying';
         want = { type: 'buyer', price_min: num($('#pgBMin').value), price_max: num($('#pgBMax').value), suburbs: areas, bedrooms_min: beds, note: $('#pgBWish').value.trim() }; }
-      const r = await leadCall(b, 'agent_lead_create', { p: q });
+      const r = part ? part.r : await leadCall(b, 'agent_lead_create', { p: q }, '', /^pg(Place|Addr|PlaceT)$/);
       if (!r) { if (/looks like one on record/i.test(String((leadCall.last || {}).message || ''))) $('#pgDiffRow').hidden = false; return; }
+      part = part || { cid: c.id, r, want: true, step: true };
       // (review F4) saved on this goal only: another goal's wants and their own record's stay as they are
-      if (want && (want.price_min || want.price_max || want.suburbs.length || want.bedrooms_min || want.note) && okId(r.id)) await leadCall(b, 'agent_lead_want', { p_id: r.id, p: want });
-      if (step && okId(r.id)) await leadCall(b, 'agent_lead_step', { p_id: r.id, p: { title: step, due_on: due } });
-      diff = false; redraw(r.file ? 'Goal added. That address is a property file, so it shows as one.' : 'Goal added.');
+      if (part.want && want && (want.price_min || want.price_max || want.suburbs.length || want.bedrooms_min || want.note) && okId(r.id)) part.want = !(await leadCall(b, 'agent_lead_want', { p_id: r.id, p: want }, '', /^pgB/)); else part.want = false;
+      if (part.step && step && okId(r.id)) part.step = !(await leadCall(b, 'agent_lead_step', { p_id: r.id, p: { title: step, due_on: due } }, '', /^pg(Step|Due)$/)); else part.step = false;
+      if (part.want || part.step) { if (!onPage('people/' + c.id)) return toast('The goal is added, but not all of it saved. Check it on their page.', 'err'); GOAL_PART = part; return goalPartShow(); }
+      GOAL_PART = null; if (okId(r.id) && onPage('people/' + c.id)) setAddr('people/' + c.id + '/goals/' + r.id, 'replace');   // it opens once the page is drawn again
+      goalLanded(b); diff = false; redraw(r.file ? 'Goal added. That address is a property file, so it shows as one.' : 'Goal added.');
     };
-    $('#pgSave').addEventListener('click', add);
+    if (mine()) goalPartShow(); $('#pgSave').addEventListener('click', add);
     $('#pgDiff').addEventListener('click', () => { diff = true; add(); });
     // "Start a lead" on a place they own that has no goal yet: the goal is made at once, for them, at that place
     $$('[data-startlead]').forEach(b => b.addEventListener('click', async () => { const r = await leadCall(b, 'agent_lead_create', { p: { kind: 'seller', contact_id: c.id, property_id: b.dataset.startlead } });
-      if (r && okId(r.id)) { toast('Lead started.'); portalNav('leads/' + r.id); } }));
+      if (r && okId(r.id)) { if (!onPage('people/' + c.id)) return toast('Lead started.'); setAddr('people/' + c.id + '/goals/' + r.id, 'replace'); redraw('Lead started.'); } }));
   }
-  // people/<id>: the person half of the same profile page, for anyone in the person record
-  async function viewPerson(cid, msg) {
-    header('Person', '', 0); actions(false);
-    if (!msg) main().innerHTML = '<div class="loading">Loading...</div>';
-    let c = null; try { const { data, error } = await sb.rpc('agent_person_get', { p_contact: cid }); if (!error && data) c = data; } catch (_) { }
-    // (review F1) a record joined to another person says so and links there, in place of opening as missing
-    if (c && c.archived && c.joined_to && okId(c.joined_to.id) && CUR === 'people/' + cid) { main().innerHTML = `<div class="view-pad ld-page" id="ppPage"><span class="agent-flag af-plain">Only you see this</span><h1 translate="no">${esc(c.name || 'Name not known')}</h1>
-      <div class="card note tight" id="ppJoined"><p class="small" style="margin:0">This record was joined to ${plink('people/' + c.joined_to.id, `<span translate="no">${esc(c.joined_to.name || 'the person')}</span>`)} when you said they were the same person. Everything on it is there now.</p></div></div>`; top(); return; }
+  // 101: what meeting them saved, that no other part of the page says: a possible match (either side of it), where they live (never listed as
+  // owning it), and their yes to updates, which sends nothing by itself
+  function metAboutHTML(c, m) {
+    if (!m) return ''; const out = [], L = m.met || [];
+    (m.doubts || []).filter(x => okId(x.link_id)).forEach(x => { const mine = x.contact_id === c.id, o = mine ? x.other_name : x.name, met = `${esc(x.how)}, ${esc(shortDay(x.at))}${x.place ? ', <span translate="no">' + esc(x.place) + '</span>' : ''}`;
+      out.push(`<div class="ld-doubt" data-doubt="${esc(x.link_id)}"><p class="small"><strong>${!x.other_id ? 'Is this one person?' : mine ? `Same person as <span translate="no">${esc(o || 'someone')}</span>, the record you already had?` : `Same person as <span translate="no">${esc(o || 'someone with no name')}</span>, saved when you met (${met})?`}</strong> ${qm((x.doubt || 'They may be someone you already had.') + (x.other_id ? ' Nothing is joined until you say. "Same person" moves everything on the newer record to the one you already had; "Someone else" keeps them as two people.' : ''))}</p>${x.other_id ? `<p class="small ld-dnc">${DNC_BOTH}</p>` : ''}
+        <div class="toolbar">${x.other_id ? `<button class="btn ghost" type="button" data-dsame="${esc(x.link_id)}">Same person</button>` : ''}<button class="btn link" type="button" data-dother="${esc(x.link_id)}">${x.other_id ? 'Someone else' : 'Keep as it is'}</button></div></div>`); });
+    const lives = (m.lives || []).map(x => x.file && okId(x.property_id) ? plink('properties/' + x.property_id, `<span translate="no">${esc(x.address)}</span>`) : `<span translate="no">${esc(x.address)}</span>`), said = !lives.length && !(c.owns || []).some(x => x.is_current) ? (L.find(x => x.place) || {}).place : '';
+    if (lives.length || said) out.push(`<p class="small" id="ppLives">Lives: ${lives.length ? lives.join(', ') : `<span translate="no">${esc(said)}</span>`} <span class="ld-how">(from when you met, not listed as owning it)</span></p>`);
+    const y = L.find(x => (x.sit || []).some(s => String(s).toLowerCase() === 'happy to get updates'));
+    if (y) { const at = ({ 'door knock': 'at the door', 'open home': 'at the open home', event: 'at the event' })[String(y.how || '').toLowerCase()] || 'when you met'; out.push(`<p class="small" id="ppHappy">Happy to get updates was tapped ${at}, ${esc(shortDay(y.at))}. ${c.marketing_consent === 'opted_out' ? 'They have said no to emails, so that stays.' : c.marketing_consent === 'opted_in' ? 'Nothing is sent until you choose.' : 'No yes to emails is on their record.'}</p>`); }
+    return out.length ? `<div class="card tight" id="ppMet">${out.join('')}</div>` : '';
+  }
+  // 099 (storyboard screen 3c): their tags, and the homes they enquired about, came to an open home of or viewed. Every change is kept on
+  // their page with Undo, as the rest of their record is. A database without 099gives no tags, and the card is not drawn
+  const PP_X = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg>';
+  function personTagsHTML(c) {
+    if (!Array.isArray(c.tags)) return '';
+    const ints = c.interests || [];
+    return `<section class="card tight" id="ppTags"><h2>Tags ${qm('Your own words for people: the church, the gym, a street. Type a few letters and the tags you already use come up first, so one word never becomes two. Filter People or Leads by any tag.')}</h2>
+      <div class="chip-row pt-chips">${c.tags.map(t => `<button class="chip lt-chip pt-tag" type="button" data-tagoff="${esc(t.name)}" aria-label="Take off the tag ${esc(t.name)}"><span translate="no">${esc(t.name)}</span> ${PP_X}</button>`).join('')}<button class="chip lt-chip" type="button" id="ptAdd" aria-expanded="false" aria-controls="ptBox">+ Add a tag</button></div>
+      <div id="ptBox" hidden><input type="text" id="ptQ" data-nodirty maxlength="40" autocomplete="off" autocapitalize="words" enterkeyhint="done" placeholder="Type a tag" aria-label="Type a tag"><ul class="needs pt-list" id="ptList"></ul></div>
+      <h3>Interested in ${qm('Homes they enquired about, came to an open home of, or viewed. Filter People by a home to see everyone who came. A home not on record yet gets its one record here, so the place never has two.')}</h3>
+      ${ints.length ? `<ul class="needs" id="piList">${ints.map(i => `<li data-int="${esc(i.id)}"><div class="what">${i.profile_only ? `<strong translate="no">${esc(i.address || 'No address yet')}</strong>` : plink('properties/' + i.property_id, `<strong translate="no">${esc(i.address || 'No address yet')}</strong>`)}<span class="small">${esc(TL.word(TL.HOWS, i.how))}${i.on ? ' ' + esc(shortDay(i.on + 'T12:00:00+12:00')) : ''}</span></div><span class="needbtns"><button class="btn link ld-rm" type="button" data-intoff="${esc(i.id)}">Remove</button></span></li>`).join('')}</ul>` : '<p class="small" id="piNone">Nothing noted yet.</p>'}
+      <details class="pf-edit" id="piAdd"><summary>Add a home they were interested in</summary>
+        <label class="f" for="piAddr">Which home</label><input type="text" id="piAddr" maxlength="300" autocomplete="off" placeholder="14 Example Street, Mornington"><div id="piMatches"></div>
+        <div class="chip-row" role="radiogroup" aria-label="How they were interested">${TL.HOWS.map(([k, t], i) => `<label class="chip"><input type="radio" name="piHow" value="${k}"${i === 1 ? ' checked' : ''}>${esc(t)}</label>`).join('')}</div>
+        <label class="f" for="piOn">When</label><input type="date" id="piOn" max="${esc(nzDayOf(Date.now()))}" value="${esc(nzDayOf(Date.now()))}">
+        <div class="toolbar"><button class="btn primary" type="button" id="piSave">Add</button></div><div id="piDiffRow" hidden><div class="toolbar"><button class="btn ghost" type="button" id="piDiff">It's a different property</button></div></div></details>
+    </section>`;
+  }
+  let PT_OPEN = '';   // whose tag box stays open while he adds several in a row
+  function personTagsWire(c, redraw) {
+    const box = $('#ppTags'); if (!box) return;
+    const add = $('#ptAdd'), tb = $('#ptBox'), q = $('#ptQ'), ul = $('#ptList'), norm = TL.tagFold, has = new Set(c.tags.map(t => norm(t.name))); let known = null, busy = false;
+    // the tag typed in full comes first, whatever else has it inside; data-tagenter: what Enter takes, that tag or the new one, never a longer one
+    const draw = () => { const t = norm(q.value), isIt = x => norm(x.name) === t, hits = (known || []).filter(x => !has.has(norm(x.name)) && norm(x.name).includes(t)).sort((a, b) => (isIt(b) ? 1 : 0) - (isIt(a) ? 1 : 0) || (norm(b.name).startsWith(t) ? 1 : 0) - (norm(a.name).startsWith(t) ? 1 : 0) || (b.people || 0) - (a.people || 0)).slice(0, 8), same = has.has(t) || (known || []).some(isIt), typed = esc(TL.tagClean(q.value));
+      ul.innerHTML = hits.map(x => `<li><button class="pt-pick" type="button" data-tagon="${esc(x.name)}"${isIt(x) ? ' data-tagenter' : ''}><span translate="no">${esc(x.name)}</span><span class="small">${x.people || 0} ${x.people === 1 ? 'person' : 'people'}</span></button></li>`).join('')
+        + (t && !same ? `<li><button class="pt-pick" type="button" data-tagon="${typed}" data-tagenter><span>New tag "<span translate="no">${typed}</span>"</span><span aria-hidden="true">+</span></button></li>` : t && has.has(t) ? '<li class="small">They have that tag.</li>' : !hits.length && !t ? '<li class="small">Type the first one.</li>' : ''); };
+    const open = async () => { tb.hidden = false; add.setAttribute('aria-expanded', 'true'); q.focus({ preventScroll: true }); if (!known) { try { const { data, error } = await sb.rpc('agent_tags'); known = !error && Array.isArray(data) ? data : []; } catch (_) { known = []; } if (!q.isConnected) return; } draw(); };
+    const set = async (btn, name, on) => { if (busy) return; busy = true; const r = await leadCall(btn, 'agent_person_tag', { p_contact: c.id, p_name: name, p_on: on }); busy = false; if (!r) return; PT_OPEN = on ? c.id : ''; redraw(); };
+    add.addEventListener('click', () => { if (tb.hidden) return open(); tb.hidden = true; PT_OPEN = ''; add.setAttribute('aria-expanded', 'false'); });
+    q.addEventListener('input', draw);
+    q.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); add.click(); return add.focus(); } if (e.key === 'Enter') { e.preventDefault(); const b = $('[data-tagenter]', ul); if (b) b.click(); } });
+    box.addEventListener('click', e => { const on = e.target.closest('[data-tagon]'), off = e.target.closest('[data-tagoff]'); if (on) set(on, on.dataset.tagon, true); if (off) set(off, off.dataset.tagoff, false); });
+    if (PT_OPEN === c.id) open();
+    // Interested in: the same matching as a new lead, so a place already on record is chosen, never made twice
+    let chosen = null, diff = false; const po = { input: $('#piAddr'), box: $('#piMatches'), props: [], attr: 'pi-prop', pick: 'This home', differId: 'piDiffer', onPick: (id, b) => { chosen = id; const p = po.props.find(x => x.id === id); $('#piAddr').value = (p && p.address) || $('#piAddr').value; $('#piDiffRow').hidden = true; po.box.innerHTML = '<p class="small" id="piChosen">Already on file. It stays one record.</p>'; } };
+    const pick = addrPicker(po);
+    $('#piAddr').addEventListener('input', () => { chosen = null; diff = false; $('#piDiffRow').hidden = true; });
+    $('#piAdd').addEventListener('toggle', async e => { if (!e.target.open || po.props.length) return; try { const d = await must(sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false })); po.props = await markLeadProps((d || []).filter(x => String(x.address || '').trim())); if ($('#piAddr')) pick.draw(); } catch (_) { } });
+    const save = async b => { const v = $('#piAddr').value.replace(/\s+/g, ' ').trim(), s = pick.state(), same = s.exact || (!s.differ && !diff ? s.same : null);
+      if (!v) return atBtn(b, 'Type the home\'s address.', 'err');
+      if (!chosen && !s.exact && same) return atBtn(b, 'This address looks like one on file. Choose it under the address, or tap "It\'s a different property".', 'err');
+      const p = { how: ($('input[name="piHow"]:checked') || {}).value, on: $('#piOn').value }; if (chosen || s.exact) p.property_id = chosen || s.exact.id; else { p.address = v; if (s.differ || diff) p.different = true; }
+      const r = await leadCall(b, 'agent_person_interest', { p_contact: c.id, p }); if (r) return redraw('Added.');
+      if (/looks like one on record/i.test(String((leadCall.last || {}).message || ''))) $('#piDiffRow').hidden = false; };
+    $('#piSave').addEventListener('click', e => save(e.currentTarget)); $('#piDiff').addEventListener('click', e => { diff = true; save(e.currentTarget); });
+    $$('[data-intoff]', box).forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; return; } if (await leadCall(b, 'agent_person_interest', { p_contact: c.id, p: { remove: true, id: b.dataset.intoff } })) redraw('Removed.'); }));
+  }
+  // "Use as their picture" on a photo filed with them (storyboard screen 7), and off again
+  async function personPicPick(btn, docId) {
+    if (!REPO_VIEW || !REPO_VIEW.me) return; if (navigator.onLine === false || OFF.on) return atBtn(btn, 'This needs signal. Nothing has changed.', 'err');
+    const r = await leadCall(btn, 'agent_person_card', { p_contact: REPO_VIEW.me.id, p_doc: docId }, 'Changing...'); if (!r || !REPO_VIEW || !REPO_VIEW.me) return;
+    REPO_VIEW.me.card_doc_id = r.card_doc_id || null; const box = document.getElementById('repoSaved'); if (box) { box.innerHTML = repoSavedHTML(REPO_VIEW.docs, REPO_VIEW); repoThumbs(); }
+    PFU.again(); toast(docId ? 'This picture is in their circle and on their tile now.' : 'Taken off. Their circle and tile show the newest picture.'); }
+  // 105: the quick ways to reach them, one of each: their main one first, never one that is opted out, and for a lead never an email he only found
+  function ppReachHTML(c) {
+    // R: agent_person_reach, which knows of a do-not-contact, a no to emails, and a number that asked the texts to stop. No answer, no buttons
+    const R = c.reach || {}, noText = Array.isArray(R.text_no) ? R.text_no : []; if (R.ok !== true) return '';
+    const pick = kinds => (c.methods || []).filter(m => kinds.includes(m.kind) && !m.opted_out && !(kinds.length === 1 && noText.includes(m.id)) && (m.kind !== 'email' || R.email === true) &&String(m.value || '').trim() && !(m.kind === 'email' && m.got === 'found' && c.relationship === 'lead')).sort((a, b) => (b.is_primary ? 1 : 0) - (a.is_primary ? 1 : 0))[0];
+    const tel = m => String(m.value).replace(/[^0-9+]/g, ''), call = pick(['mobile', 'phone']), text = pick(['mobile']), mail = pick(['email']);
+    const b = (href, t) => `<a class="btn ghost" href="${esc(href)}">${t}</a>`, out = [call && tel(call) && b('tel:' + tel(call), 'Call'), text && tel(text) && b('sms:' + tel(text), 'Text'), mail && b('mailto:' + String(mail.value).trim(), 'Email')].filter(Boolean);
+    return out.length ? `<div class="toolbar pf-reach no-print" id="pfReach">${out.join('')}</div>` : '';
+  }
+  // the buttons go when a mark is put on, and when the page can't be read again after a save: the save may have closed one of them
+  const ppReachOff = () => { const r = $('#pfReach'); if (r) r.remove(); };
+  const ppDncLine = id => DNC.has(id) ? `<p class="pp-dnc" id="ppDncTag">${dncTag(id)}<strong>Do not contact.</strong> No calls, letters or marketing emails.</p>` : '';
+  // "I've connected", and back. PF_CONN: whom he has just connected with on this page, and how things stood, so Undo puts it back as it was
+  let PF_CONN = null, PF_SHUT = '';   // PF_SHUT: the page whose open goal he put away himself, so it isn't opened again under him
+  function ppConnectHTML(c, openG) {
+    if (c.relationship === 'lead') return `<div class="card tight pf-conn" id="pfLead"><p class="small" style="margin:0">Still a lead${openG.length > 1 ? `, with ${openG.length} goals open` : ''}. ${qm('Tap "I\'ve connected" once you have spoken. They become a contact, come off Leads, and every goal of theirs is marked connected. Their goals and next steps stay.')}</p><button class="btn primary" type="button" id="pfConnect">I've connected</button></div>`;
+    return PF_CONN && PF_CONN.cid === c.id && c.relationship === 'contact' ? `<div class="card okc tight pf-conn" id="pfConnected" role="status"><p class="small" style="margin:0">Connected. They are a contact now, and off Leads.</p>${openG.length ? '<button class="btn ghost" type="button" id="pfUndo">Undo</button>' : ''}</div>` : '';
+  }
+  // people/<id>: the one page for a person, wherever they are opened from (105); people/<id>/goals/<goal> is the same page with that goal open.
+  // was: the name on a record joined to this one, when its old address was opened
+  async function viewPerson(cid, msg, was) {
+    header('Person', '', 0); actions(false); if (msg) goalRefire(); const at = 'people/' + cid;
+    if (!msg) { main().innerHTML = '<div class="loading">Loading...</div>'; PF_CONN = null; PF_SHUT = ''; GOAL_PART = null; }
+    const read = async (name, a) => { try { const { data, error } = await sb.rpc(name, a); return error ? null : data; } catch (_) { return null; } };
+    const c = await read('agent_person_get', { p_contact: cid }); if (!onPage(at)) return;
+    // (review F1) a record joined to another person opens that person, and says so
+    if (c && c.archived && c.joined_to && okId(c.joined_to.id) && c.joined_to.id !== cid) { const g = String(CUR).slice(at.length); if (GOAL_PART && GOAL_PART.cid === cid) GOAL_PART.cid = c.joined_to.id; setAddr('people/' + c.joined_to.id + (/^\/goals\//.test(g) ? g : ''), 'replace'); return viewPerson(c.joined_to.id, msg, c.name || 'a record with no name'); }
+    if (!c && msg && $('#ppPage')) return goalSettle();   // saved, but it can't be read back: the page stays as it is
     if (!c || c.archived) return viewPortalMissing();
-    if (CUR !== 'people/' + cid) return;
-    // 063: the photos and documents that sit with them (a buyer's), in one compact fold; no goal here, so no "Show on the card"
-    let pdocs = []; try { pdocs = (await must(sb.from('property_documents').select('*').eq('contact_id', cid).order('created_at', { ascending: false }))) || []; } catch (_) { }
-    // 070: their visits to appraisals Tim sent them, by their email addresses, shown among the touches (never a touch)
-    c.apVisits = await apVisitsFor({ emails: (c.methods || []).filter(m => m.kind === 'email').map(m => m.value) });
-    if (CUR !== 'people/' + cid) return;   // the store's list is drawn with its own view below, and wired with it after
-    // 061: their goals (each its own lead), open first; "Still a lead. 3 goals open." when there are several, a link when there is one
-    const goals = c.goals || [], openG = goals.filter(g => g.status === 'open' && !g.became_file_at);
-    const banner = c.relationship !== 'lead' ? '' : !('goals' in c) ? `Still a lead. ${(c.leads || []).length ? plink('leads/' + c.leads[0].id, 'Open their lead') : ''}`
-      : openG.length > 1 ? `Still a lead. ${openG.length} goals open.` : openG.length === 1 ? `Still a lead. ${plink('leads/' + openG[0].id, 'Open their lead')}` : 'Still a lead.';
-    main().innerHTML = `<div class="view-pad ld-page" id="ppPage"><span class="agent-flag af-plain">Only you see this</span><h1 translate="no">${esc(c.name || 'Name not known')}</h1>
-      <div class="pp-two"><div class="pp-l1">
-      ${banner ? `<div class="card note tight" id="ppBanner"><p class="small" style="margin:0">${banner}</p></div>` : ''}
-      ${'goals' in c ? personGoalsHTML(c) : ''}
+    const goals = (c.goals || []).filter(g => g.closed_reason !== 'joined'), openG = goals.filter(g => g.status === 'open');
+    // the goal open now: the one in the address (or the one it was joined to), else the first open one, unless he has put it away
+    let gid = String(CUR).slice(at.length + 7); const has = id => goals.some(g => g.id === id);
+    if (gid && !has(gid)) { gid = await read('agent_profile_kept', { p_kind: 'goal', p_id: gid }) || ''; if (!onPage(at)) return; if (!has(gid)) gid = ''; setAddr(gid ? at + '/goals/' + gid : at, 'replace'); }
+    if (!gid && PF_SHUT !== cid) gid = (openG.find(g => !g.became_file_at) || openG[0] || {}).id || '';
+    // 063: the photos and documents that sit with them. 070: their visits to appraisals Tim sent them, by their email addresses, shown among the
+    // Diary (never an entry). 101: what a meeting saved about them. 105: their own sign-ups on the sales report, and the property files they are on
+    // 100: the Diary, in a card of its own. A buyer's goal has no home to show an entry that names only the goal, so it shows here
+    const dyB = { key: 'person:' + cid, label: c.name || '', vo: { addr: true }, filters: [{ person: cid }].concat(goals.filter(g => g.kind === 'buyer' && okId(g.id)).map(g => ({ lead: g.id }))) };
+    const [pdocs, apv, met, sus, G, files, dyR, reach] = await Promise.all([(async () => { try { return (await must(sb.from('property_documents').select('*').eq('contact_id', cid).order('created_at', { ascending: false }))) || []; } catch (_) { return []; } })(),
+      apVisitsFor({ emails: (c.methods || []).filter(m => m.kind === 'email').map(m => m.value) }), read('agent_met_about', { p_contact: cid }), read('agent_person_signups', { p_contact: cid }),
+      (async () => { const d = !gid ? null : GOAL_HAD && GOAL_HAD.id === gid ? GOAL_HAD : await goalGet(gid); GOAL_HAD = null; return d ? goalMore(d, 'person', cid) : null; })(), ppFilesOf(c), dyRead(dyB.filters), read('agent_person_reach', { p_contact: cid }), dncLoad()]);
+    if (!onPage(at)) return;   // the store's list is drawn with its own view below, and wired with it after
+    c.apVisits = apv; c.files = files; c.reach = reach; dyB.visits = apv; dyB.res = dyR;
+    const pview = Object.assign({ cid, cids: [cid] }, Array.isArray(c.tags) ? { me: { id: cid, card_doc_id: c.card_doc_id || null } } : {});   // 099: me, for "Use as their picture"
+    const n = (k, one, many) => `${k} ${k === 1 ? one : many}`, near = (c.around || []).map(r => r.other_name || 'Someone');
+    const held = goalDraw(!!msg);
+    main().innerHTML = `<div class="view-pad ld-page" id="ppPage">${PFU.headHTML({ kind: 'person', id: cid, name: c.name, sub: `<span class="pill${c.relationship === 'lead' ? '' : ' okp'}" id="ppRel">${esc(LEAD_REL[c.relationship] || 'Contact')}</span>${openG.length ? ` <span>${n(openG.length, 'goal', 'goals')} open</span>` : ''}` })}
+      ${ppDncLine(cid)}${dncMiss()}
+      ${was ? `<div class="card note tight" id="ppJoined"><p class="small" style="margin:0"><span translate="no">${esc(was)}</span> was joined to this record when you said they were the same person. Everything is here.</p></div>` : ''}
+      <div id="ppCard" data-contact="${esc(cid)}"><div class="pp-two"><div class="pp-l1">
+      ${ppReachHTML(c)}${ppConnectHTML(c, openG)}
+      ${metAboutHTML(c, met)}
+      ${personGetsHTML(c, Array.isArray(sus) ? sus : null)}
+      ${personGoalsHTML(c, { open: gid, body: G ? goalBodyHTML(G) : gid ? '<p class="small" role="status">This goal didn\'t load. Check you have signal, then tap it again.</p>' : '' })}
       ${arSlot('person', cid, true, true)}
       </div><div class="pp-side">
-      ${profPersonHTML(c, { page: true })}
+      ${profPersonHTML(c)}
+      ${personTagsHTML(c)}
       </div><div class="pp-l2">
-      <details class="card tight ld-repo" id="ldRepo"><summary>Photos and documents <span class="small" id="ldRepoN">${pdocs.filter(x => !x.archived_at).length}</span></summary>${repoSectionHTML('c:' + cid, pdocs, { person: true, view: { cid, cids: [cid] } })}</details>
-      ${'goals' in c ? `<details class="card tight pf-edit" id="ppArchive"><summary>Archive this person</summary><p class="small">For someone you no longer need on record. They go from People to its Archived fold, where you can bring them back. Nothing is deleted. Only for someone on no property file, agreement, offer or open goal.</p><div class="toolbar"><button class="btn ghost" type="button" id="ppArchiveGo">Archive them</button></div></details>` : ''}
-      </div></div></div>`;
-    const redrawP = m => viewPerson(cid, m || true).then(() => { if (typeof m === 'string' && $('#ppPage')) toast(m); });
+      <section class="card tight dy-list" id="ppDiary"><h2>Diary${apv.length ? ' and appraisal visits' : ''}</h2>${dyTapsHTML()}<div data-dykept="${esc(dyB.key)}"></div><div data-dyblock="${esc(dyB.key)}"></div>
+        ${goals.length > 1 ? `<p class="small pp-goalnote">Each entry with them is written once and shows on all ${goals.length} goals.</p>` : ''}</section>
+      ${profFold(cid, 'around', 'People around them', near.length ? near.slice(0, 2).join(', ') + (near.length > 2 ? ` + ${near.length - 2} more` : '') : 'None yet', ppAroundHTML(c))}
+      <section class="card tight" id="pfHistory">${ppHistoryHTML(c)}</section>
+      <details class="card tight ld-repo" id="ldRepo"><summary>Photos and documents <span class="small" id="ldRepoN">${pdocs.filter(x => !x.archived_at).length}</span></summary>${repoSectionHTML('c:' + cid, pdocs, { person: true, view: pview })}</details>
+      ${c.relationship === 'contact' && openG.length && !(PF_CONN && PF_CONN.cid === cid) ? `<details class="card tight pf-edit" id="ppAgain"><summary>Make them a lead again</summary><p class="small">Puts them back on Leads, with their open ${openG.length === 1 ? 'goal' : 'goals'}. Nothing else changes.</p><div class="toolbar"><button class="btn ghost" type="button" id="ppAgainGo">Make them a lead</button></div></details>` : ''}
+      <details class="card tight pf-edit" id="ppArchive"><summary>Archive this person</summary><p class="small">For someone you no longer need on record. They go from People to its Archived fold, where you can bring them back. Nothing is deleted. Only for someone on no property file, agreement, offer or open goal.</p><div class="toolbar"><button class="btn ghost" type="button" id="ppArchiveGo">Archive them</button></div></details>
+      </div></div></div></div>`;
+    const redrawP = m => !onPage(at) ? Promise.resolve() : viewPerson(cid, m || true).then(lost => { if (lost !== undefined) goalSaid(lost, m); });
+    PFU.mount({ kind: 'person', id: cid, name: c.name, changed: pics => { const me = REPO_VIEW && REPO_VIEW.me; if (!me || me.id !== cid) return; me.card_doc_id = pics.circle && !pics.circle.auto ? pics.circle.doc || null : null; repoDraw(); } });   // 106 (read, never waited on)
+    profFoldsWire(cid);
+    dyBlockSet(dyB); dyPageWire('person', cid, [{ kind: 'person', id: cid, label: c.name || '', sub: LEAD_REL[c.relationship] || 'Contact' }], redrawP);
     profPersonWire(c, redrawP);
     personGoalsWire(c, redrawP);
-    repoWire('c:' + cid, pdocs, { cid, cids: [cid] });   // 063
+    goalsWire($('#ppGoals'), { mode: 'person', me: cid, addr: g => { PF_SHUT = g ? '' : cid; return g ? at + '/goals/' + g : at; }, redraw: () => redrawP });
+    if (G) goalBodyWire(G, m => { if (CUR === at) setAddr(at + '/goals/' + gid, 'replace'); return redrawP(m); });   // the same goal stays open, closed or not
+    if ((sus || []).length) signupWire(redrawP);
+    const cn = $('#pfConnect'); if (cn) cn.addEventListener('click', async () => { const had = { cid, temperature: c.temperature || 'dormant', tasks: openG.map(g => (g.step || {}).id).filter(okId) };
+      if (await leadCall(cn, 'agent_person_connect', { p_contact: cid })) { PF_CONN = had; redrawP().then(() => { const u = $('#pfUndo') || $('#pfConnected'); if (u && u.focus) u.focus({ preventScroll: true }); }); } });
+    const un = $('#pfUndo'); if (un) un.addEventListener('click', async () => { if (await leadCall(un, 'agent_person_lead', { p_contact: cid, p: { temperature: PF_CONN.temperature, tasks: PF_CONN.tasks } }, 'Undoing...')) { PF_CONN = null; redrawP('Undone: they are a lead again.'); } });
+    const la = $('#ppAgainGo'); if (la) la.addEventListener('click', async () => { if (await leadCall(la, 'agent_person_lead', { p_contact: cid, p: {} })) redrawP('They are a lead again, and on Leads.'); });
+    if ($('#ppMet')) doubtWire($('#ppMet'), (m, stay) => redrawP(m).then(() => { const h = $('#ppPage [data-pf-head]'); if (h && stay) h.insertAdjacentHTML('afterend', stay); }));   // 101
+    personTagsWire(c, redrawP);   // 099
+    repoWire('c:' + cid, pdocs, pview);   // 063
     tlPersonStage(c);   // 073: the stage of the home they are selling (read, never waited on)
+    outPersonStop(cid);   // Prospecting: "Do not contact, asked 3 Nov", when their record has one (read, never waited on)
     arMount();   // 086: their area reports
     const ag = $('#ppArchiveGo'); if (ag) ag.addEventListener('click', async () => { if (ag.dataset.sure !== '1') { ag.dataset.sure = '1'; ag.textContent = 'Tap again to archive'; return; }
       if (await leadCall(ag, 'agent_person_archive', { p_contact: cid })) { toast('Archived. They are under Archived on People.'); portalNav('people'); } });
     if (msg !== true && typeof msg !== 'string') top();
+    return held();
   }
 
-  // a lead's property opened at its property-file address: its lead, or (a place someone owns, recorded on their profile) a note
-  async function leadPropShow(p) {
-    const ls = (await leadsLoad()).filter(l => l.property_id === p.id);
-    const l = ls.find(x => x.status === 'open') || ls[0];
-    if (l) { setAddr('leads/' + l.id, 'replace'); return viewLead(l.id); }
-    header('Property', '', 0); actions(false);
-    main().innerHTML = `<div class="view-pad" id="pfProfileOnly"><span class="agent-flag af-plain">Only you see this</span><h1 translate="no">${esc(p.address || 'Property')}</h1>
-      <div class="card note tight"><p class="small" style="margin:0">This place is on someone's profile, not a property file. It becomes a file when you start a First visit, an appraisal or a disclosures check on it.</p></div></div>`;
-    top();
+  // the property files they are on that their own list of homes doesn't have (a contact for one, or an owner typed on the file), never one in Removed
+  async function ppFilesOf(c) {
+    try { const own = new Set((c.owns || []).map(x => x.property_id)), rows = ((await must(sb.from('property_people').select('property_id,role').eq('contact_id', c.id))) || []).filter(x => okId(x.property_id) && !own.has(x.property_id)); if (!rows.length) return [];
+      const [ps, gone] = await Promise.all([must(sb.from('properties').select('id,address').in('id', [...new Set(rows.map(x => x.property_id))])), propsGone()]);
+      return (ps || []).filter(p => !gone.has(p.id)).map(p => ({ property_id: p.id, address: p.address, role: (rows.find(x => x.property_id === p.id && x.role !== 'former') || rows.find(x => x.property_id === p.id)).role })); } catch (_) { return []; }
   }
+  // 105: everyone on a home, each a link to their page, with every way they are on it; those it has moved on from after the rest. H: agent_home_profile
+  const HOME_HOW = [['owner', 'Owner'], ['co_owner', 'Owner, selling together'], ['contact', 'Contact'], ['occupier', 'Lives here'], ['tenant', 'Tenant']];
+  function homePeopleHTML(H) {
+    const how = x => [...new Set((x.how || []).map(k => HOME_HOW.some(y => y[0] === k) ? lbl(HOME_HOW, k) : lbl(LEAD_PART, k)))].map(t => x.now === false ? 'Earlier: ' + t.toLowerCase() : t).concat(x.connect_first ? ['Connect first'] : [], x.id && LEAD_REL[x.relationship] ? [LEAD_REL[x.relationship]] : []).join(' · ');
+    const nm = x => `<strong translate="no">${dncTag(x.id)}${esc(x.name || ['Name not known', x.number].filter(Boolean).join(', '))}</strong>`, li = x => `<li><div class="what">${okId(x.id) ? plink('people/' + x.id, nm(x)) : nm(x)}<span class="small">${esc(how(x))}</span></div></li>`, P = H.people || [], I = H.interested || [];
+    return `<section class="card tight" id="hmPeople" data-pf-people><h2>People</h2>${P.length ? `<ul class="needs">${P.map(li).join('')}</ul>` : '<p class="small" id="hmNobody">Owner not known yet.</p>'}
+      ${I.length ? `<h3>Interested in it</h3><ul class="needs" id="hmInterested">${I.map(x => `<li><div class="what">${plink('people/' + x.id, nm(x))}<span class="small">${esc(TL.word(TL.HOWS, x.how) || 'Interested')}${x.on ? ' ' + esc(shortDay(x.on + 'T12:00:00+12:00')) : ''}</span></div></li>`).join('')}</ul>` : ''}</section>`;
+  }
+  // with a number for anyone with no name, so two of them can be told apart (101, review 1)
+  async function homeGet(pid) {
+    let H = null; try { const { data, error } = await sb.rpc('agent_home_profile', { p_property: pid }); if (!error && data) H = data; } catch (_) { } if (!H) return null;
+    const bare = (H.people || []).concat(H.interested || []).filter(x => okId(x.id) && !String(x.name || '').trim());
+    if (bare.length) try { const { data } = await sb.from('crm_contact_methods').select('contact_id,kind,value,is_primary').in('contact_id', bare.map(x => x.id)); bare.forEach(x => { x.number = ((data || []).filter(m => m.contact_id === x.id && ['mobile', 'phone'].includes(m.kind)).sort((a, b) => (b.is_primary ? 1 : 0) - (a.is_primary ? 1 : 0))[0] || {}).value || ''; }); } catch (_) { }
+    return H;
+  }
+  const homeGoals = H => (H.goals || []).map(g => Object.assign({}, g, { address: H.address, home: true }));
+  // properties/<id> for a home that is not a property file: its one page (105). goal: the one to show open
+  async function viewHome(pid, msg, goal) {
+    header('Property', '', 0); actions(false); if (msg) goalRefire(); const at = 'properties/' + pid, here = () => CUR === at;
+    if (!msg) { main().innerHTML = '<div class="loading">Loading...</div>'; PF_SHUT = ''; }
+    const safe = async (q, none) => { try { return (await must(q)) || none; } catch (_) { return none; } };
+    const [H, p0, docs, facts] = await Promise.all([homeGet(pid), safe(sb.from('properties').select('*').eq('id', pid).single(), null), safe(sb.from('property_documents').select('*').eq('property_id', pid).order('created_at', { ascending: false }), []), profileLoad(pid), dncLoad()]);
+    if (!here()) return; if ((!H || !p0) && msg && $('#hmPage')) return goalSettle(); if (!H || !p0) return viewPortalMissing(); if (!p0.profile_only) return RAW.viewProperty(pid);
+    const goals = homeGoals(H), openG = goals.filter(g => g.status === 'open'), gid = goals.some(g => g.id === goal) ? goal : PF_SHUT === pid ? '' : (openG[0] || {}).id || '', main1 = gid || (openG[0] || goals[0] || {}).id;
+    // the goal its notes and public records are kept through: the one open now, else its newest
+    const d = !main1 ? null : GOAL_HAD && GOAL_HAD.id === main1 ? GOAL_HAD : await goalGet(main1); GOAL_HAD = null; const G = d && gid ? await goalMore(d, 'home') : null; if (!here()) return;
+    const hvis = G ? G.apVis : await apVisitsFor({ property: pid }); if (!here()) return;
+    const D = d && d.property ? d : { property: Object.assign({ found: {}, description: {} }, p0) }, owner = (H.people || []).find(x => okId(x.id) && x.now !== false && (x.how || []).some(k => k === 'owner' || k === 'co_owner')), title = String(p0.address || '').trim() || (goals[0] || {}).place || 'No address yet';
+    REPO_VIEW = { pid, docs }; goal = gid;   // the store's list is drawn with REPO_VIEW; goal: the one open, kept as he opens and shuts them
+    const held = goalDraw(!!msg);
+    main().innerHTML = `<div class="view-pad ld-page" id="hmPage">${PFU.headHTML({ kind: 'home', id: pid, name: title, sub: `<span class="pill" id="hmTag">${LTAG.homeTagged(goals) ? 'Lead' : 'Home on record'}</span>${openG.length > 1 ? ` <span>${openG.length} goals open</span>` : ''}` })}${dncMiss()}
+      <div class="pp-two"><div class="pp-l1">
+      ${homePeopleHTML(H)}
+      ${goals.length ? `<section class="card tight" id="hmGoals"><h2>${goals.length === 1 ? 'The lead' : 'Leads here'}</h2>${goalsHTML(goals, { open: gid, body: G ? goalBodyHTML(G) : gid ? '<p class="small" role="status">This goal didn\'t load. Check you have signal, then tap it again.</p>' : '' })}</section>` : ''}
+      ${openG.length ? '' : `<div class="card note tight" id="hmStart"><p class="small" style="margin:0">${goals.length ? 'No lead is open here.' : 'This place is on record, with no lead on it and no property file.'}</p><div class="toolbar" style="margin:6px 0 0"><button class="btn ghost" type="button" id="hmStartGo">Start a lead</button></div></div>`}
+      <section class="card tight dy-list" id="hmDiary"><h2>Diary${hvis.length ? ' and appraisal visits' : ''}</h2>${dyTapsHTML()}<div data-dykept="property:${esc(pid)}"></div><div data-dyblock="property:${esc(pid)}"><p class="small" role="status">Loading...</p></div></section>
+      </div><div class="pp-side">
+      ${leadStripHTML()}
+      ${profPropHTML(D, facts, docs, {})}
+      </div></div></div>`;
+    const redraw = m => !here() ? Promise.resolve() : viewHome(pid, m || true, goal).then(lost => { if (lost !== undefined) goalSaid(lost, m); });
+    PFU.mount({ kind: 'home', id: pid, name: title });
+    dyHomeSet(pid, title, goals, { visits: hvis }); dyPageWire('property', pid, [{ kind: 'property', id: pid, label: p0.address || title, sub: 'Their place' }], m => { toastOnly(m); dyBlockLoad(); });   // 100 (read, never waited on)
+    goalsWire($('#hmGoals'), { mode: 'home', me: '', addr: g => { PF_SHUT = g ? '' : pid; goal = g; return at; }, redraw: () => redraw });
+    if (G) goalBodyWire(G, redraw);
+    const sl = $('#hmStartGo'); if (sl) sl.addEventListener('click', async () => { const r = await leadCall(sl, 'agent_lead_create', { p: Object.assign({ kind: 'seller', property_id: pid }, owner ? { contact_id: owner.id } : {}) }); if (r && okId(r.id)) { goal = r.id; redraw('Lead started.'); } });
+    if (msg !== true && typeof msg !== 'string') top();
+    leadStripWire(); const wired = profPropWire(D, redraw, {}), lost = held(); await wired; return lost;   // the strip first, so repoWire wires its Add photo and Add document too
+  }
+  // a home that is not a property file, opened at its address
+  const leadPropShow = p => viewHome(p.id);
 
   /* ───────── 086: Area reports (onboarding/AREA-REPORTS-PLAN.md; Tim's decisions of 25 December 2026) ─────────
      A year of sales around a home, made for one named person from their lead, their page in People or the property, and sent by Tim
@@ -13990,7 +15401,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (b) b.addEventListener('click', () => arStart(b, from, id));
     const rows = await arList({ [from === 'person' ? 'p_contact' : 'p_' + from]: id }); if (!el.isConnected || !rows) return;
     const since = rows.map(r => r.prospective_seller_at).find(Boolean);
-    $('.ar-lines', el).innerHTML = (from === 'lead' && since ? `<p class="small" style="margin:6px 0 0"><span class="pill okp" id="ldProspective">Prospective seller</span> since ${esc(shortDay(since))}</p>` : '')
+    $('.ar-lines', el).innerHTML = ((from === 'lead' || from === 'person') && since ? `<p class="small" style="margin:6px 0 0"><span class="pill okp" id="ldProspective">Prospective seller</span> since ${esc(shortDay(since))}</p>` : '')
       + (rows.length ? `<ul class="needs">${rows.map(r => arRowHTML(r)).join('')}</ul>` : '');
     const f = el.closest('.pfold'), ff = f && f.querySelector(':scope > summary .pfold-f'); if (ff) ff.textContent = rows.length ? `${arN(rows.length, 'report', 'reports')} · ${arStand(rows[0])}` : 'None yet';
   }
@@ -14115,14 +15526,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (!g.error && g.data && okId(g.data.id)) { AR_ABOUT.forEach(k => { delete x[k]; }); todo.unshift(x); moved(g.data); continue; }
         r = g;
       }
-      if (r.error && netErr(r.error)) { q.patch = Object.assign({}, x, ...todo, q.patch); q.down = true; break; }
+      if (r.error && (netErr(r.error) || await lkRefused(r.error))) { q.patch = Object.assign({}, x, ...todo, q.patch); q.down = true; break; }   // 100: or his code is due
       if (ks.length > 1) { todo = ks.sort((a, b) => (b === 'address') - (a === 'address')).map(k => ({ [k]: x[k] })); continue; }   // the address first: the home's facts are its own
       const k = ks[0], why = String(arErrText(r.error)).replace(/\.\s*$/, ''); if (k in q.patch) continue;   // typed over since: that one is on its way
       q.bad[k] = AR_PICK[k] ? { v: x[k], why: /^That (clip|review) /.test(why) ? why : 'Tap the button below to try again' } : { v: k === 'suburbs' ? q.sub : x[k], why };
     }
     if (last) arTidy(q, last);
     if (note) { q.note = note; const a = document.activeElement; if (a && a.closest('#arSetup')) { AR_DRAW = true; try { a.blur(); } finally { AR_DRAW = false; } } }   // what was in his box was about the last home
-    q.sending = null; if (q.down) { clearTimeout(q.t); q.t = setTimeout(() => arFlush(id), AR_AGAIN); }
+    q.sending = null; if (q.down) { clearTimeout(q.t); const again = () => { if (IS_AGENT) arFlush(id); else q.t = setTimeout(again, AR_AGAIN); }; q.t = setTimeout(again, AR_AGAIN); }   // signed out: kept until he is back in
     if (!AR_SAVED || AR_SAVED.id !== id) return;
     if (last) AR_SAVED = last; if (AR_DONE && last) AR_DONE(sent);
     arMarks(id); arTell(id);
@@ -14436,6 +15847,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // a property file in Removed, opened from an old link: what happened to it, and Bring back while it can be
   async function propGoneShow(id) {
     const s = (await shelfRows('property')).find(x => x.record_id === id && x.state === 'removed'); if (!s) return false;
+    // 105: joined to another home (097): that home opens, at its own address
+    if (shelfJoined(s) && CUR === 'properties/' + id) { let k = null; try { const { data, error } = await sb.rpc('agent_profile_kept', { p_kind: 'home', p_id: id }); if (!error) k = data; } catch (_) { }
+      if (CUR !== 'properties/' + id) return true; if (okId(k) && k !== id) { setAddr('properties/' + k, 'replace'); await RAW.viewProperty(k); return true; } }
     header('Property file', '', 0); actions(false);
     const joined = shelfJoined(s), late = shelfDue(s) || !!joined;
     main().innerHTML = `<div class="view-pad" id="pfGone"><h1 translate="no">${esc(s.label || 'Property file')}</h1>
@@ -14490,12 +15904,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       await sb.rpc('agent_appraisal_purge', { p_id: id, p_dry: false });
     } catch (_) { } } } finally { APV_SWEEPING = false; }
   }
-  // Appraisals: compact rows under four chips (Drafts, Sent, Archived, Removed), one "more" button a row, and the libraries in one fold
+  // Appraisals: picture tiles under the chips Drafts, Sent and Archived, one "more" button a tile; Removed as plain rows; the libraries in one fold
   let APV_TAB = 'drafts';
   async function viewPortalAppraisals(keep) {
     header('Appraisals', '', 0); actions(false);
     if (keep !== true) main().innerHTML = '<div class="loading">Loading...</div>';
-    let rows = []; try { rows = (await must(sb.from('appraisal_views').select('id,title,address,status,updated_at,prepared_for').order('updated_at', { ascending: false }))) || []; } catch (_) { rows = []; }
+    let rows = []; try { rows = (await must(sb.from('appraisal_views').select('id,property_id,title,address,status,updated_at,prepared_for').order('updated_at', { ascending: false }))) || []; } catch (_) { rows = []; }
     const shelf = await shelfRows('appraisal');
     let snaps = []; try { const { data, error } = await sb.from('appraisal_snapshots').select('appraisal_id,sent_at'); if (!error && Array.isArray(data)) snaps = data; } catch (_) { }
     // what the database will refuse to delete even though it was never sent: an update of a sent appraisal, and one that Questions
@@ -14512,7 +15926,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!lists[APV_TAB]) APV_TAB = 'drafts';
     const TABS = [['drafts', 'Drafts'], ['sent', 'Sent'], ['archived', 'Archived'], ['removed', 'Removed']];
     const cut = a => { a = String(a || '').trim(); const i = a.indexOf(','); return i > 0 ? [a.slice(0, i).trim(), a.slice(i + 1).split(',')[0].trim()] : [a, '']; };
-    const row = r => { const [street, suburb] = cut(r.address), sent = r.status === 'sent', when = sent && sentOn(r.id) ? 'sent ' + shortDay(sentOn(r.id)) : 'updated ' + shortDay(r.updated_at), arch = APV_TAB === 'archived';
+    const row = r => { const [street, suburb] = cut(r.address), sent = r.status === 'sent', when = sent && sentOn(r.id) ? 'Sent ' + shortDay(sentOn(r.id)) : 'Updated ' + shortDay(r.updated_at), arch = APV_TAB === 'archived';
       const t0 = (r.title || '').trim(), name = street || (/^market appraisal$/i.test(t0) ? '' : t0) || 'No address yet';   // as appraisal_shelf_label names it
       const acts = [plink(`appraisals/${r.id}`, 'Open', 'btn ghost'), sent ? plink(`appraisals/${r.id}/copy`, 'Their copy', 'btn ghost') : plink(`appraisals/${r.id}/present`, 'Present', 'btn ghost'),
         `<button class="btn ghost" type="button" data-apvdo="${arch ? 'unarchive' : 'archive'}" data-id="${esc(r.id)}">${arch ? 'Back to the list' : 'Archive'}</button>`,
@@ -14520,10 +15934,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const why = sent ? `Sent${sentOn(r.id) ? ' ' + esc(shortDay(sentOn(r.id))) : ''}, so it can't be deleted. ${arch ? 'It is archived: off your list, with their link and sealed copy as they are.' : 'Archiving takes it off this list; their link and sealed copy stay as they are.'}`
         : noDel.has(r.id) ? 'It can\'t be deleted: it is an update of an appraisal already sent, or Questions before we meet were started from it. It can be archived.'
         : `Never sent, so it can be deleted. It sits in Removed for ${SHELF_DAYS} days first.`;
-      return `<tr class="click" data-apvrow="${esc(r.id)}"><td><strong translate="no">${esc(name)}</strong><span class="small p-sub">${[suburb ? `<span translate="no">${esc(suburb)}</span>` : '', (r.prepared_for || '').trim() ? `<span translate="no">${esc(r.prepared_for.trim())}</span>` : 'no owner yet', esc(when)].filter(Boolean).join(' · ')}</span></td>
-        <td><span class="pill ${sent ? 'signed' : 'of-draft'}">${sent ? 'Sent' : 'Draft'}</span></td>
-        <td style="text-align:right;white-space:nowrap"><button class="btn ghost apv-more" type="button" aria-label="More for ${esc(name)}" aria-expanded="false" aria-controls="apvAct-${esc(r.id)}" data-apvmore="${esc(r.id)}">&#8943;</button></td></tr>
-        <tr class="apv-act" id="apvAct-${esc(r.id)}" hidden><td colspan="3"><div class="toolbar" style="margin:0">${acts}</div><p class="small" style="margin:8px 0 0">${why}</p></td></tr>`; };
+      // its actions open on a line of their own under the tile's row (the grid closes the gap beside the tile)
+      return `<li class="lt" data-apvrow="${esc(r.id)}"><div class="lt-pic">${homePicSlot(r.property_id, name)}<span class="lt-kind">${sent ? 'Sent' : 'Draft'}</span></div>
+        <div class="lt-t">${plink('appraisals/' + r.id, `<strong translate="no">${esc(name)}</strong>`, 'lt-go')}<span class="lt-l">${[suburb ? `<span translate="no">${esc(suburb)}</span>` : '', (r.prepared_for || '').trim() ? `<span translate="no">${esc(r.prepared_for.trim())}</span>` : 'no owner yet'].filter(Boolean).join(' · ')}</span><span class="lt-by">${esc(when)}</span></div>
+        <button class="btn ghost apv-more" type="button" aria-label="More for ${esc(name)}" aria-expanded="false" aria-controls="apvAct-${esc(r.id)}" data-apvmore="${esc(r.id)}">&#8943;</button></li>
+        <li class="apv-act" id="apvAct-${esc(r.id)}" hidden><strong translate="no">${esc(name)}</strong><div class="toolbar" style="margin:6px 0 0">${acts}</div><p class="small" style="margin:8px 0 0">${why}</p></li>`; };
     const gone = s => { const withFile = !!(s.kept || {}).with_property;
       return `<tr><td><strong translate="no">${esc(s.label || 'No address yet')}</strong><span class="small p-sub">Removed ${esc(shortDay(s.at))}${withFile ? ' with its property file' : ''} · gone for good on ${esc(shortDay(shelfGoneOn(s.at)))}</span></td>
         <td style="text-align:right">${withFile ? plink('properties', 'Its file', 'btn link') : `<button class="btn ghost" type="button" style="white-space:nowrap" data-apvdo="restore" data-id="${esc(s.record_id)}">Bring back</button>`}</td></tr>`; };
@@ -14531,7 +15946,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = `<div class="view-pad" id="apvList"><span class="agent-flag af-plain">Only you see this</span>
       <div class="p-head" id="apvNewRow"><h1>Appraisals</h1>${plink('appraisals/new', '+ New', 'btn primary')}</div>
       <div class="chip-row" role="tablist">${TABS.map(([k, l]) => `<button class="chip" type="button" role="tab" aria-selected="${APV_TAB === k}" data-apvtab="${k}" style="${APV_TAB === k ? 'border-color:var(--accent);background:var(--accent-soft)' : ''}">${l} <span class="small">${lists[k].length}</span></button>`).join('')}</div>
-      ${cur.length ? `<div class="card tight" style="margin-top:10px"><table class="tbl" style="width:100%" id="apvRows"><tbody>${body}</tbody></table></div>`
+      ${cur.length ? APV_TAB === 'removed' ? `<div class="card tight" style="margin-top:10px"><table class="tbl" style="width:100%" id="apvRows"><tbody>${body}</tbody></table></div>` : `<ul class="lt-grid" id="apvRows">${body}</ul>`
         : `<div class="card note tight" style="margin-top:10px"><p class="small" style="margin:0">${rows.length || shelf.length ? 'None here.' : 'No appraisals here yet. Start one from + New.'}</p></div>`}
       ${APV_TAB === 'removed' ? `<p class="small" style="margin-top:10px">Removed appraisals wait here for ${SHELF_DAYS} days, then they are deleted for good.</p>` : ''}
       <p class="small no-print" style="margin-top:10px">${plink('area-reports', 'Area reports')}: a year of sales around a home, made for one person.</p>
@@ -14539,11 +15954,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="pfold-b"><div class="toolbar">${plink('appraisals/templates', 'Templates', 'btn ghost')}${plink('appraisals/documents', 'Standard documents', 'btn ghost')}${plink('appraisals/sales', 'Sales library', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}${plink('appraisals/reviews', 'Google reviews', 'btn ghost')}${plink('settings/about', 'About and contact', 'btn ghost')}${plink('settings/report-picture', 'Sales report picture', 'btn ghost')}</div></div></details>
     </div>`;
     $$('[data-apvtab]').forEach(b => b.addEventListener('click', () => { APV_TAB = b.dataset.apvtab; viewPortalAppraisals(true); }));
-    // a row opens its appraisal; its "more" button opens the row's own actions (one row's at a time)
-    $$('[data-apvmore]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); const mine = $('#apvAct-' + b.dataset.apvmore), was = !mine.hidden;
+    // a tile opens its appraisal; its "more" button opens its own actions (one tile's at a time)
+    if (APV_TAB !== 'removed' && cur.length) homeTilePics($('#apvRows'));
+    $$('[data-apvmore]').forEach(b => b.addEventListener('click', () => { const mine = $('#apvAct-' + b.dataset.apvmore), was = !mine.hidden;
       $$('#apvRows .apv-act').forEach(x => { x.hidden = true; }); $$('[data-apvmore]').forEach(x => x.setAttribute('aria-expanded', 'false'));
       mine.hidden = was; b.setAttribute('aria-expanded', String(!was)); }));
-    $$('tr[data-apvrow]').forEach(tr => tr.addEventListener('click', e => { if (e.target.closest('button, a')) return; portalNav('appraisals/' + tr.dataset.apvrow); }));
     const DONE = { archive: 'Archived', unarchive: 'Back on your list', remove: `Removed. You have ${SHELF_DAYS} days to bring it back.`, restore: 'Brought back' };
     $$('[data-apvdo]').forEach(b => b.addEventListener('click', async () => {
       b.disabled = true; let r; try { r = await sb.rpc('agent_appraisal_shelve', { p_id: b.dataset.id, p_action: b.dataset.apvdo }); } catch (e) { r = { error: e }; }
@@ -16976,6 +18391,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // writing whatever is wanted when its turn comes, so a second tap while one is saving is never lost), busy (saves still to answer),
   // note (the last thing said about it). CMP_MORE: the comparables whose second chip list Tim opened. CMP_SC_UI: the screen now drawn.
   const CMP_SC = {}, CMP_MORE = {}, CMP_OWN_OPEN = {};
+  document.addEventListener('chipsdone', function cmpChipsAgain(e) { if (!['comp_lifted', 'comp_held'].includes(e.detail.list) || !CMP_SC_UI || !$('#cmpPage')) return;
+    // a reason of his own half typed under a comparable stays there
+    CMP_SC_UI.comps.forEach(c => { if (!CMP_SC[c.id]) return; const half = $$(`#cmpScale-${CSS.escape(c.id)} [data-fvown-in]`).filter(i => i.value).map(i => [i.dataset.fvownIn, i.value]);
+      CMP_SC_UI.draw(c.id); half.forEach(([n, v]) => { const i = $(`#cmpScale-${CSS.escape(c.id)} [data-fvown-in="${n}"]`); if (i) { i.closest('details').open = true; i.value = v; } }); }); });
   let CMP_SC_UI = null;
   const CMP_STEPS = [[-3, 'Much inferior'], [-2, 'Inferior'], [-1, 'Slightly inferior'], [0, 'Comparable'], [1, 'Slightly superior'], [2, 'Superior'], [3, 'Much superior']];
   const CMP_SC_KEYS = ['compare_step', 'compare_lifted', 'compare_held', 'compare_ticked'];
@@ -17220,8 +18639,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const pillsHTML = c => `<span class="cmp-pills" id="cmpPills-${esc(c.id)}"><span class="pill">${esc(stName(c.status))}</span>${c.sale_id ? `<a class="pill sl-pill" href="${esc(PORTAL_BASE + 'appraisals/sales/' + c.sale_id)}" data-plink="${esc('appraisals/sales/' + c.sale_id)}">From the Sales library</a>` : ''}${c.sold_by_tim ? '<span class="pill">Sold by Tim</span>' : ''}${c.shown === false ? '<span class="pill warnp">Hidden</span>' : ''}${APPR.cmpShown(c) ? '<span class="pill okp">Comparison ticked</span>' : ''}${APPR.adHidden(c) && String(c.ad_text || '').trim() ? '<span class="pill warnp cmp-adhid">Advert hidden</span>' : ''}</span>`;
     const scaleHTML = c => {
       const S = CMP_SC[c.id] || { want: cmpScOf(c) }, s = S.want, step = s.compare_step, cid = esc(c.id), listed = c.status === 'listed', hasT = cmpHasText(c);
-      const withTapped = (list, on) => list.concat(on.filter(x => !list.some(y => y.toLowerCase() === x.toLowerCase())));   // a tapped chip no longer on his list still shows
-      const L = withTapped(fvList('comp_lifted', PLISTS.COMP_LIFTED), s.compare_lifted), H = withTapped(fvList('comp_held', PLISTS.COMP_HELD), s.compare_held);
+      const L = chipsWith(fvList('comp_lifted', PLISTS.COMP_LIFTED), s.compare_lifted), H = chipsWith(fvList('comp_held', PLISTS.COMP_HELD), s.compare_held);   // a tapped chip no longer on his list still shows
       const liftHead = step != null && step < 0 && smaller(c) ? 'Smaller than theirs, yet stronger. What lifted it?' : 'What lifted this home?', heldHead = 'What held this home back?';
       const says = step == null ? (ro ? 'Not set.' : 'Not set yet. Tap where their home sits.') : 'Theirs is ' + CMP_STEPS.find(x => x[0] === step)[1].toLowerCase();
       const scale = STEPSCALE.html({ id: 'cmpStp-' + c.id, steps: CMP_STEPS, value: step, ends: ['Inferior', 'Comparable', 'Superior'], labelledby: 'cmpScH-' + c.id, disabled: ro });
@@ -17232,7 +18650,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         + (s.compare_held.some(x => APPR.heldKind(x) === 'out') ? `<p class="small cmp-hint" id="cmpHintOut-${cid}">A reason about a hazard, the surroundings or insurance is left out of the draft.</p>` : ''));
       const section = k => { const isL = k === 'l', list = isL ? L : H, on = isL ? s.compare_lifted : s.compare_held, name = isL ? 'comp_lifted' : 'comp_held';
         return `<h4 id="cmpChH-${k}-${cid}">${esc(isL ? liftHead : heldHead)}</h4><div class="cmp-chips" role="group" aria-labelledby="cmpChH-${k}-${cid}" data-cmp-chips="${k}">${list.map(x => `<button type="button" class="cmp-chip" data-cmp-chip="${k}" data-v="${esc(x)}" aria-pressed="${on.includes(x)}">${esc(x)}</button>`).join('')}</div>`
-          + `<details class="cmp-own" data-cmp-own="${k}"${CMP_OWN_OPEN[c.id] === k ? ' open' : ''}><summary>Add your own</summary><div class="fv-own"><input type="text" maxlength="80" placeholder="Your own reason" data-fvown-in="${name}" aria-label="Your own reason for this list"><div class="toolbar"><button class="btn ghost" type="button" data-fvown="${name}" id="cmpOwn-${k}-${cid}">Add</button></div></div></details>`
+          + `<details class="cmp-own" data-cmp-own="${k}"${CMP_OWN_OPEN[c.id] === k ? ' open' : ''}><summary class="chip-add" aria-label="Add your own reason">+ Add</summary><div class="fv-own"><input type="text" maxlength="80" placeholder="Your own reason" data-fvown-in="${name}" aria-label="Your own reason for this list"><div class="toolbar"><button class="btn ghost" type="button" data-fvown="${name}" id="cmpOwn-${k}-${cid}">Add</button></div></div></details>${chipEditLink(name, `cmpEd-${k}-${c.id}`)}`
           + (isL ? (s.compare_lifted.some(x => APPR.NEVER_NAMED.test(x)) ? `<p class="small cmp-hint" id="cmpHintLift-${cid}">A reason that names a building, consent or drainage matter is left out of the draft.</p>` : '') : heldHints()); };
       const first = step == null || step <= 0 ? 'l' : 'h', second = first === 'l' ? 'h' : 'l';
       const showSecond = CMP_MORE[c.id] || (second === 'l' ? s.compare_lifted : s.compare_held).length > 0;
@@ -17445,7 +18863,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         CMP_SC[cid].tickText = String(c2.compare_text || '');   // the words he is looking at as he ticks
         scChange(cid, { compare_ticked: tk.checked }, 'tick'); });
     };
-    CMP_SC_UI = { comps, html: scaleHTML, pills: pillsHTML, wire: scWire };
+    // "Edit these chips" done: every comparable on this screen is drawn again from what is tapped on it (cmpChipsAgain). Nothing is saved
+    CMP_SC_UI = { comps, html: scaleHTML, pills: pillsHTML, wire: scWire, draw: scDraw };
     comps.forEach(c => scWire(c, document.getElementById('cmpScale-' + c.id)));
     // 038: the AI drafts how a comparable compares with their home (Sonnet, through doc-prefill). The draft goes in unticked, so the
     // vendor sees nothing until Tim reads, changes and ticks it; a weak point of their home goes to his private note on the comparable.
@@ -17932,6 +19351,573 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (CMP_EDIT && $('#cmpEditor')) { const f = $('#cfAddr'); if (f) f.focus({ preventScroll: true }); $('#cmpEditor').scrollIntoView({ block: 'nearest' }); cmpTypedBack(typed); }
   }
 
+  /* ───────── Prospecting: Outreach, with Leads as its other tab (onboarding/PROSPECTING-PLAN.md) ─────────
+     Tim, 25 December 2026: "Build it, all as recommended". A batch of letters or flyers is made and printed through Claude and files itself
+     here (PROSPECTING-RUN.md); this page walks it, notes who replied and, by his tap only, makes a lead or a contact of one. Everything is
+     read through the agent_outreach functions. Tim only.
+     The frame (#prTop: the title, one search over both, the two tabs) sits above #main, so the Leads page is shown as it is, by its own view. */
+  const PR = { q: '', seq: 0, page: 0, kind: 'all', list: null, listAt: null, open: null, openAt: null, cant: false, rest: null, found: null, leads: null, resKind: 'letter', resOpen: null };
+  const OUT_HOW = [['called', 'Called'], ['texted', 'Texted'], ['emailed', 'Emailed'], ['in_person', 'In person']];
+  const OUT_SAID = [['offer', 'Open to an offer'], ['later', 'Maybe later'], ['appraisal', 'Wants an appraisal'], ['not_selling', 'Not selling'], ['came_back', 'Letter came back'], ['stop', 'Do not contact']];
+  const OUT_WHY = ['No letterbox', 'Locked gate', 'A dog', 'Couldn\'t find it'];
+  const prTab = () => { try { return localStorage.getItem('prospectingTab') === 'outreach' ? 'outreach' : 'leads'; } catch (_) { return 'leads'; } };
+  const prTabKeep = t => { try { localStorage.setItem('prospectingTab', t); } catch (_) { } };
+  const prWide = () => { try { return window.matchMedia('(min-width: 900px)').matches; } catch (_) { return false; } };
+  const outDay = d => d ? shortDay(d + 'T00:00:00Z') : '';   // a date with no time: the same day in New Zealand
+  const outToday = () => nzDayOf(Date.now());
+  const outN = (n, one, many) => `${(+n || 0).toLocaleString('en-NZ')} ${+n === 1 ? one : many}`;
+  const outThing = k => k === 'flyer' ? 'Flyer' : 'Letter';
+  const outFull = r => r.full || (r.suburb && !leadFoldP(r.address).endsWith(leadFoldP(r.suburb)) ? `${r.address}, ${r.suburb}` : r.address);
+  const outDirty = () => { PR.leads = null; };
+  // words as the search compares them: no macrons, no marks, and the short forms of a street's last word
+  const leadFoldP = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const OUT_SHORT = { street: 'st', road: 'rd', avenue: 'ave', terrace: 'tce', place: 'pl', crescent: 'cres', drive: 'dr', lane: 'ln', highway: 'hwy', court: 'ct', close: 'cl', square: 'sq', parade: 'pde' };
+  const outShort = w => OUT_SHORT[w] || w;
+  // the pill on a letter, wherever it is listed
+  function outPill(r) {
+    const p = (t, c) => `<span class="pill ${c}">${esc(t)}</span>`;
+    if (r.outcome === 'lead') return p('Lead', 'okp'); if (r.outcome === 'contact') return p('In People', 'okp');
+    if (r.why === 'stop' && (!r.delivered_on || r.said)) return p('Do not contact', 'warnp'); if (r.said === 'stop') return p('Do not contact, since lifted', 'of-off');
+    if (r.said) return p(lbl(OUT_SAID, r.said), r.said === 'not_selling' ? 'of-off' : 'lead-pill');
+    if (r.came_back_on) return p('Came back', 'warnp'); if (r.undelivered) return p('Couldn\'t deliver', 'warnp'); if (r.delivered_on) return p('Delivered', 'okp'); if (r.not_sent) return p('Not sent', 'of-off');
+    return r.send === 'check' ? p('To check', 'warnp') : r.send === 'left_out' ? p('Left out', 'of-off') : p('Not delivered yet', 'of-off');
+  }
+  // held back only because People says "do not contact", not because anyone said so on a letter
+  const outMarked = r => { const F = (r.flags || []).filter(f => !f.ok && f.code === r.why); return F.length > 0 && F.every(f => f.marked); };
+  const outLeftWhy = r => r.not_sent ? 'Closed, not sent' : r.send === 'check' ? 'Check this one first' : 'Left out: ' + ({ agent: 'a real estate agent lives here', stop: outMarked(r) ? 'marked do not contact in People' : 'asked not to be contacted', maybe: outMarked(r) ? 'may be marked do not contact in People' : 'may have asked not to be contacted', died: 'marked as having died in People', lately: 'written to in the last six months', twice: 'in another batch already' }[r.why] || 'your choice');
+  const outSub = r => { const nm = r.names_on_letter || r.names || '';
+    if (!r.delivered_on && !r.said && r.send === 'left_out') return `${{ agent: 'An agent\'s home', stop: outMarked(r) ? 'Marked do not contact in People' : 'Asked not to be contacted', maybe: outMarked(r) ? 'May be marked do not contact in People' : 'May have asked not to be contacted', died: 'Marked as having died in People', lately: 'Written to in the last six months', twice: 'In another batch already' }[r.why] || 'Your choice'}. ${r.batch}`;
+    return `${nm ? nm + '. ' : ''}${r.batch}${r.said && r.replied_at ? `, ${r.how ? lbl(OUT_HOW, r.how).toLowerCase() + ' ' : ''}${shortDay(r.replied_at)}` : r.delivered_on ? ', ' + outDay(r.delivered_on) : ''}`; };
+
+  // left and right arrows (and Home and End) go from tab to tab
+  function prKeys(box, go) { box.addEventListener('keydown', e => { const L = $$('[role="tab"]', box), i = L.indexOf(document.activeElement), n = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: L.length - 1 }[e.key]; if (i < 0 || n === undefined) return; e.preventDefault(); const b = L[(n + L.length) % L.length]; if (b !== L[i]) { b.focus({ preventScroll: true }); go(b); } }); }
+  /* the frame, kept in step with the address (portalChrome calls it on every change, so it draws only when the tab does) */
+  function prFrame(on) {
+    const el = $('#prTop'); if (!el) return;
+    const p = CUR || '', tab = p === 'leads' ? 'leads' : /^prospecting\/(outreach|batch\/[^/]+)$/.test(p) ? 'outreach' : '', show = on && !!tab && !$('#pMissing, #pNotAgent, #pNeedsSignal'), batch = show && p.startsWith('prospecting/batch/');
+    document.body.classList.toggle('pr-b', batch); document.body.classList.toggle('pr-finding', show && !!PR.q);
+    if (el.hidden === show) el.hidden = !show; if (!show) return;
+    if (el.dataset.tab !== tab || !el.firstChild) {
+      el.dataset.tab = tab;
+      // (the Leads page has its own + New)
+      el.innerHTML = `<div class="p-head pr-headrow"><p class="pr-title" role="heading" aria-level="1">Prospecting</p>${tab === 'outreach' ? plink('leads/new', '+ New', 'btn primary') : ''}</div>
+        <form class="pr-find" role="search" id="prFind"><input type="search" id="prQ" data-nodirty maxlength="200" autocomplete="off" enterkeyhint="search" placeholder="Suburb, street or name" aria-label="Search your letters and leads by suburb, street or name"><button class="btn ghost" type="button" id="prClear" hidden>Clear</button></form>
+        <div class="pr-tabs" role="tablist" aria-label="Outreach or Leads">${[['outreach', 'Outreach', 'prospecting/outreach'], ['leads', 'Leads', 'leads']].map(([k, t, to]) => `<button type="button" role="tab" id="prTab-${k}" data-prtab="${to}" aria-selected="${k === tab}" tabindex="${k === tab ? 0 : -1}">${t}</button>`).join('')}</div>
+        <div id="prFound" aria-live="polite"></div>`;
+      if (PR.tabKey) { PR.tabKey = false; $(`#prTab-${tab}`).focus({ preventScroll: true }); }   // moved by an arrow key: the keyboard stays on the tabs
+      prKeys($('.pr-tabs', el), b => { PR.tabKey = true; b.click(); }); prTabKeep(tab); $('#prFind').addEventListener('submit', e => { e.preventDefault(); prLook(0); });
+      $('#prQ').addEventListener('input', () => prLook(280)); $('#prClear').addEventListener('click', () => { $('#prQ').value = ''; prLook(0); $('#prQ').focus(); });
+      $$('[data-prtab]', el).forEach(b => b.addEventListener('click', () => { PR.q = ''; PR.found = null; if (b.dataset.prtab === CUR) prFrameQ(); else portalNav(b.dataset.prtab); }));
+      prFrameQ();
+    } else if (el._q !== PR.q) prFrameQ();
+  }
+  // the search box and what it found, as they were (coming back from a letter it found, too)
+  function prFrameQ() { const el = $('#prTop'), i = $('#prQ'); if (!i) return; el._q = PR.q; if (document.activeElement !== i || !PR.q) i.value = PR.q; $('#prClear').hidden = !PR.q; document.body.classList.toggle('pr-finding', !!PR.q); if (PR.q) prFindGo(); else { PR.seq++; $('#prFound').innerHTML = ''; } }
+  function prLook(ms) { clearTimeout(prLook.t); prLook.t = setTimeout(() => { const i = $('#prQ'); if (!i) return; const q = i.value.trim().slice(0, 200); if (q === PR.q) return; PR.q = q; prFrameQ(); }, ms); }
+  // one search over both: the letters from the database, the leads from the list the Leads page reads
+  async function prFindGo() {
+    const q = PR.q, s = ++PR.seq, box = () => (s === PR.seq ? $('#prFound') : null); if (!box()) return;
+    if (PR.found && PR.found.q === q && PR.found.at > Date.now() - 20000) return prFoundPaint(PR.found);
+    if (OFF.on || navigator.onLine === false) { box().innerHTML = '<p class="small" id="prFindOff">Searching needs signal.</p>'; return; }
+    if (!box().firstChild) box().innerHTML = '<p class="small">Searching...</p>';
+    if (!PR.leads || PR.leads.at < Date.now() - 60000) PR.leads = { at: Date.now(), p: leadsLoad() };
+    let r; try { r = await sb.rpc('agent_outreach', { p_q: q, p_opts: { limit: 60 } }); } catch (e) { r = { error: e }; }
+    const leads = await PR.leads.p; if (!box()) return;
+    if (r.error || !r.data) { box().innerHTML = `<div class="card warnc tight" id="prFindErr"><p class="small" style="margin:0">${netErr(r.error) ? 'The search didn\'t go through. Check you have signal, then try again.' : 'The search didn\'t go through: ' + esc((r.error && r.error.message) || 'try again.')}</p></div>`; return; }
+    const W = leadFoldP(q).split(' ').filter(Boolean);
+    const hit = l => { const h = ' ' + leadFoldP([l.address, (l.property || {}).address, l.place, l.name, (l.people || []).map(x => x.name).join(' ')].join(' ')) + ' '; return W.length && W.every(w => h.includes(' ' + w) || h.includes(' ' + outShort(w) + ' ')); };
+    const num = l => /^\d+$/.test(W[0] || '') && leadFoldP(leadPlace(l)).split(' ')[0] === W[0] ? 0 : 1;
+    PR.found = { q, at: Date.now(), total: +r.data.total || 0, rows: (r.data.rows || []).filter(x => okId(x.id) && okId(x.batch_id)), leads: (leads || []).filter(hit).sort((a, b) => num(a) - num(b)) };
+    prFoundPaint(PR.found);
+  }
+  function prFoundPaint(F) {
+    const box = $('#prFound'); if (!box) return;
+    const card = (to, a, pill, sub, id) => `<li>${plink(to, `<span class="fs-what"><strong translate="no">${esc(a)}</strong><span class="small">${sub}</span></span>${pill}`, 'fs-row')}</li>`;
+    const saidOf = l => { const r = F.rows.find(x => x.lead_id === l.id && x.said); return l.became_file_at ? '<span class="pill okp">Property file</span>' : l.status !== 'open' ? '<span class="pill of-off">Closed</span>' : r ? `<span class="pill lead-pill">${esc(lbl(OUT_SAID, r.said))}</span>` : `<span class="pill lead-pill">${l.kind === 'buyer' ? 'Buying' : 'Selling'}</span>`; };
+    box.innerHTML = !F.rows.length && !F.leads.length ? `<p class="small" id="prNone">Nothing here for "<span translate="no">${esc(F.q)}</span>". No letter, flyer or lead matches.</p>`
+      : `${F.leads.length ? `<h2 class="pr-lab" id="prFoundLeads">Leads, ${F.leads.length}</h2><ul class="fs-list pr-cards">${F.leads.slice(0, 40).map(l => card('leads/' + l.id, leadPlace(l), saidOf(l), `${l.name ? `<span translate="no">${esc(l.name)}</span>. ` : ''}${l.status === 'open' && !l.became_file_at ? leadStepTxt(l) : 'The history is on the lead'}`)).join('')}</ul>` : ''}
+        ${F.rows.length ? `<h2 class="pr-lab" id="prFoundOut">Outreach, ${F.total.toLocaleString('en-NZ')}</h2><ul class="fs-list pr-cards">${F.rows.map(r => card(`prospecting/batch/${r.batch_id}/${r.id}`, outFull(r), outPill(r), `<span translate="no">${esc(outSub(r))}</span>`)).join('')}</ul>${F.total > F.rows.length ? `<p class="small">The first ${F.rows.length} are shown. Add another word to narrow it.</p>` : ''}` : ''}`;
+  }
+
+  /* ticks kept on the phone and sent later: quick capture's pattern (capKeep, capSend, capSendAll), in its own IndexedDB 'mre-outreach'.
+     'ticks' holds each tap until the database has it, with its own key and the moment it was tapped, so sent twice it is one tap and sent late
+     the newest still wins; 'kept' holds the last read of the batches, so a batch opens and stays open with no signal. Both belong to the
+     sign-in that made them. States: waiting, refused (said plainly, until he taps OK). */
+  const OUT = { db: null, mem: new Map(), running: false, again: false, noStore: false, ver: 0, epoch: 0, q: Promise.resolve() };
+  // this phone's own count of its taps: whatever its clock says, or if it is put right between two of them, they keep the order he made them in.
+  // seen: the newest tap the page had been told of on that letter, so taking one off always comes after it
+  const outCount = () => { let d = OUT.dev, n = OUT.n || 0; try { d = d || localStorage.getItem('prDevice'); n = Math.max(n, +localStorage.getItem('prTaps') || 0); } catch (_) { } d = OUT.dev = d || ngUuid(); n = OUT.n = n + 1; try { localStorage.setItem('prDevice', d); localStorage.setItem('prTaps', String(n)); } catch (_) { } return { device: d, n }; };
+  const outStamp = rows => { const s = rows.map(r => r && r.ticked_at).filter(Boolean).sort((a, b) => Date.parse(b) - Date.parse(a))[0]; return Object.assign({ client_key: ngUuid(), at: new Date().toISOString() }, outCount(), s ? { seen: s } : {}); };
+  function outDb() {
+    if (!OUT.db) OUT.db = new Promise((res, rej) => {
+      try { const r = indexedDB.open('mre-outreach', 1); r.onupgradeneeded = () => { ['ticks', 'kept'].forEach(s => { if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, { keyPath: 'key' }); }); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }
+      catch (e) { rej(e); }
+    });
+    return OUT.db;
+  }
+  async function outStore(name, mode, fn) {
+    const db = await outDb();
+    return new Promise((res, rej) => { const tx = db.transaction(name, mode); let out; const q = fn(tx.objectStore(name)); if (q) q.onsuccess = () => { out = q.result; }; tx.oncomplete = () => res(out); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('aborted')); });
+  }
+  async function outPut(L) { L.forEach(c => OUT.mem.set(c.key, c)); try { await outStore('ticks', 'readwrite', s => { L.forEach(c => s.put(JSON.parse(JSON.stringify(Object.assign({}, c, { memOnly: false }))))); }); L.forEach(c => { c.memOnly = false; c.stored = true; }); } catch (_) { L.forEach(c => { c.memOnly = true; }); OUT.noStore = true; } }
+  async function outDel(keys) { keys.forEach(k => OUT.mem.delete(k)); try { await outStore('ticks', 'readwrite', s => { keys.forEach(k => s.delete(k)); }); } catch (_) { OUT.noStore = true; } }
+  const outMine = () => [...OUT.mem.values()].filter(c => c.by && c.by === capMe()).sort((a, b) => a.n - b.n);
+  // the phone's copy, read afresh (another tab may have sent some, or kept more)
+  async function outAll() {
+    let L = null; const had = new Map([...OUT.mem].filter(([, c]) => c.stored)); try { L = (await outStore('ticks', 'readonly', s => s.getAll())) || []; } catch (_) { OUT.noStore = true; }
+    if (L) { const there = new Set(L.map(c => c.key)); L.forEach(c => { if (!OUT.mem.has(c.key) && !had.has(c.key)) OUT.mem.set(c.key, Object.assign(c, { stored: true })); }); had.forEach((c, k) => { if (!there.has(k)) OUT.mem.delete(k); }); }
+    return outMine();
+  }
+  // ep: OUT.epoch as it was when the reading began. Signing out moves it on, so an answer still on its way then is never written back.
+  const outKeepNow = (what, data, ep, at) => { const me = capMe(), d = JSON.parse(JSON.stringify(data)), ok = () => ep === OUT.epoch && IS_AGENT && !!me; return ok() ? outStore('kept', 'readwrite', s => ok() ? s.put({ key: me + ':' + what, by: me, at: at || new Date().toISOString(), data: d }) : null) : Promise.resolve(); };
+  const outQueue = fn => (OUT.q = OUT.q.then(fn).catch(() => { }));   // one change to the kept copies at a time, in order
+  const outKeep = (what, data, ep) => { const d = JSON.parse(JSON.stringify(data)); return outQueue(() => outKeepNow(what, d, ep)); };
+  async function outKept(what) { try { const k = await outStore('kept', 'readonly', s => s.get(capMe() + ':' + what)); return k && k.by === capMe() ? k : null; } catch (_) { return null; } }
+  const outForget = () => { OUT.epoch++; PR.page++; PR.seq++; clearTimeout(outAhead.t); clearTimeout(prLook.t); PR.list = PR.open = PR.found = PR.leads = null; PR.q = ''; const top_ = $('#prTop'); if (top_) { top_.hidden = true; top_.innerHTML = ''; } outStore('kept', 'readwrite', s => s.clear()).catch(() => { }); };
+  // one tap (or "the rest", rows being the letters his page showed): kept first, painted, then sent
+  async function outTick(taps) {
+    const on = outToday();
+    const L = taps.map(([what, r, x]) => { const s = outStamp(what === 'rest' ? r.rows.filter(y => x.rows.includes(y.id)) : [r]), key = s.client_key, t = Object.assign({ what, on }, s, what === 'rest' ? { batch: r.id, rows: x.rows } : { row: r.id }, x && x.why !== undefined ? { why: x.why } : {}); return { key, by: capMe(), at: s.at, n: s.n, t, place: what === 'rest' ? r.name : r.address, state: 'waiting', reason: '' }; });
+    L.forEach(c => OUT.mem.set(c.key, c)); outPaint(); prPaintTicks();
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { }); } catch (_) { }
+    await outPut(L); outPaint(); outSendAll();
+  }
+  // the letters as they stand with the taps this phone still holds
+  function outOver(rows) {
+    const Q = outMine().filter(c => c.state === 'waiting'); if (!Q.length) return rows;
+    const by = new Map(rows.map(r => [r.id, r])), out = new Map(), get = id => { if (!out.has(id)) { if (!by.has(id)) return null; out.set(id, Object.assign({}, by.get(id))); } return out.get(id); };
+    Q.forEach(({ t }) => (t.what === 'rest' ? t.rows : [t.row]).forEach(id => { const r = get(id); if (!r || (t.what === 'rest' && !r.to_walk)) return;
+      r.delivered_on = t.what === 'delivered' || t.what === 'rest' ? t.on : null; r.undelivered = t.what === 'not_delivered' ? t.why || 'Couldn\'t deliver' : ''; r.came_back_on = null; r.waiting = true;
+      r.to_walk = r.send === 'send' && !r.delivered_on && !r.undelivered && !r.outcome && !r.replied_at; }));
+    return rows.map(r => out.get(r.id) || r);
+  }
+  // the counts a batch shows, worked out from its letters (as outreach_batch_json does)
+  const outCounts = (b, rows) => { const n = f => rows.filter(f).length; return Object.assign({}, b, { total: n(r => (r.send === 'send' && !r.not_sent) || r.delivered_on), delivered: n(r => r.delivered_on), to_walk: n(r => r.to_walk), undelivered: n(r => r.undelivered), came_back: n(r => r.came_back_on),
+    replies: n(r => r.replied_at), to_check: n(r => r.send === 'check' && !r.delivered_on && !r.outcome), left_out: n(r => r.send === 'left_out' && !r.delivered_on) }); };
+  const outFin = b => !b.to_walk && !b.to_check && (b.delivered || b.finished_at) ? b.finished_at || new Date().toISOString() : null;
+  // who may be written to has just changed (a stop saved, lifted, or answered with "Different person"). It can touch letters in any batch, so
+  // every batch kept on this phone goes at once, the ones in memory too, and they are read afresh. Ticks not sent yet are in their own store
+  // and stay. If the signal goes before they are read again, a batch says it isn't on this phone: better that than a letter offered to someone
+  // who asked for none. A batch on screen, or the check of one, is read again where it is
+  async function outAfresh() {
+    OUT.ver++; PR.found = null; if (!$('#prPage, #prCheck')) PR.open = null;
+    await outQueue(() => outStore('kept', 'readwrite', s => s.clear())); outListRead(bgRpc); if ($('#prPage') && PR.open) prOpenLoad(PR.open.id); else if ($('#prCheck') && PR.recheck) PR.recheck();
+  }
+  // letters the database has just answered with, onto the batch on screen and onto every copy this phone keeps of a batch they are in, open or
+  // not. A copy that can't be brought up to date is dropped: better none than one that shows a letter still to walk after it has gone.
+  function outMerge(rows) {
+    PR.found = null; rows = (rows || []).filter(r => r && okId(r.id) && okId(r.batch_id)); if (!rows.length) return; OUT.ver++;
+    const ep = OUT.epoch, by = new Map(rows.map(r => [r.id, r])), put = B => { const L = B.rows.map(r => { const x = by.get(r.id); return x ? Object.assign({}, r, Object.fromEntries(Object.keys(r).filter(k => k in x).map(k => [k, x[k]]))) : r; }); return Object.assign(outCounts(B, L), { rows: L }); };
+    const line = (list, B) => { const b = list && (list.batches || []).find(x => x.id === B.id); if (b) { Object.assign(b, outCounts({}, B.rows)); b.finished_at = outFin(b); } return !!b; };
+    if (PR.open && rows.some(r => r.batch_id === PR.open.id)) { PR.open = put(PR.open); prListFromOpen(); }
+    new Set(rows.map(r => r.batch_id)).forEach(id => outQueue(async () => {
+      if (ep !== OUT.epoch) return; const drop = () => outStore('kept', 'readwrite', s => s.delete(capMe() + ':batch:' + id));
+      const k = await outKept('batch:' + id); if (!k) return;
+      try { const B = put(k.data); await outKeepNow('batch:' + id, B, ep, k.at); if (ep !== OUT.epoch) return; if (!PR.open || PR.open.id !== id) line(PR.list, B); const l = await outKept('list'); if (l && line(l.data, B)) await outKeepNow('list', l.data, ep, l.at); } catch (_) { await drop(); }
+    }));
+  }
+  async function outSend(part) {
+    let r; try { r = await within(bgRpc('agent_outreach_mark', { p: { ticks: part.map(c => c.t) } }), 30000, { error: { message: 'timeout' } }); } catch (e) { r = { error: e }; }
+    if (r.error || !r.data) { const m = String((r.error && r.error.message) || 'No answer');   // whatever went wrong, every tap stays here and is tried again
+      if (r.error) lkRefused(r.error);   // 100: refused only because his code is due: it is asked for
+      const say = netErr(r.error) ? '' : authErr(r.error) ? 'Sign in again to send them. They send by themselves once you have.' : m; part.forEach(c => { c.reason = say; }); await outPut(part); return 'net'; }
+    const by = new Map((r.data.done || []).map(d => [d.client_key, d])), gone = [], bad = [];
+    // what didn't go as he tapped it is said until he taps OK: a tick refused, letters "the rest" couldn't mark, and one that was in the
+    // letterbox before they asked for none (saved here since he had no signal then, and counted)
+    const now_ = new Map((r.data.rows || []).map(x => [x.id, x])), names = L => andList(L.map(x => x.address)), low = t => t.charAt(0).toLowerCase() + t.slice(1);
+    part.forEach(c => { const d = by.get(c.key), t = c.t; if (!d) return;
+      const sk = d.skipped || [], late = d.ok && (t.what === 'delivered' || t.what === 'rest') ? (t.rows || [t.row]).map(id => now_.get(id)).filter(x => x && x.why === 'stop' && x.delivered_on) : [];
+      if (sk.length && PR.rest && PR.rest.batch === t.batch) { PR.rest.rows = PR.rest.rows.filter(id => !sk.some(x => x.row === id)); if (!PR.rest.rows.length) PR.rest = null; }
+      c.reason = !d.ok ? `${d.why || 'It didn\'t save'}.${t.what === 'delivered' || t.what === 'not_delivered' ? ' Your tick wasn\'t saved.' : ''}`
+        : [sk.length ? `${sk.length === 1 ? 'This one wasn\'t' : 'These weren\'t'} marked delivered. ${sk.map(x => `${x.address}: ${low(x.why)}.`).join(' ')}` : '', late.length ? `Delivered${t.what === 'rest' ? ` to ${names(late)}` : ''}, and they ${late.every(x => (x.flags || []).every(f => f.code !== 'stop' || f.ok || f.marked)) ? 'are now marked do not contact in People' : 'have since asked not to be contacted'}. It is counted, and nothing more goes to them.` : ''].filter(Boolean).join(' ');
+      if (c.reason) { c.state = 'refused'; bad.push(c); } else gone.push(c.key); });
+    outMerge(r.data.rows); await outDel(gone); if (bad.length) await outPut(bad); prPaintTicks();
+    return gone.length || bad.length ? 'ok' : 'net';
+  }
+  // one round at a time; a tap while it runs makes it go round again
+  async function outSendAll() {
+    if (!IS_AGENT || OFF.on) return;
+    if (OUT.running) { OUT.again = true; return; }
+    OUT.running = true;
+    try {
+      do {
+        OUT.again = false; const L = (await outAll()).filter(c => c.state === 'waiting');
+        while (L.length && navigator.onLine !== false) if ((await outSend(L.splice(0, 100))) === 'net') { L.length = 0; OUT.again = false; }
+      } while (OUT.again && navigator.onLine !== false);
+    } finally { OUT.running = false; outPaint(); }
+  }
+  // the signal is back: send what is kept, then read again what is on screen, in place, and what is kept on this phone
+  async function outBack() { if (!IS_AGENT) return; await outSendAll(); if (OFF.on) return; const pg = $('#prPage'), id = pg ? pg.dataset.open : ''; if (pg && (!id || prWide())) prListLoad(); else outFresh(); if (id) prOpenLoad(id); }
+  // the line that says what is still on this phone, and anything the database refused
+  function outPaint() {
+    const boxes = $$('[data-prkept]'); if (!boxes.length || !IS_AGENT) return;
+    const L = outMine(), wait = L.filter(c => c.state === 'waiting'), bad = L.filter(c => c.state === 'refused'), n = wait.length, off = navigator.onLine === false || OFF.on, why = (wait.find(c => c.reason) || {}).reason || '';
+    const html = !bad.length && (!n || (OUT.running && !off)) ? '' : `<div class="card tight cap-box" role="region" aria-label="Kept on this phone">
+      ${n ? `<p class="small cap-sum" role="status">${outN(n, 'tick', 'ticks')} kept on this phone, waiting for signal. ${n === 1 ? 'It saves' : 'They save'} by ${n === 1 ? 'itself' : 'themselves'}.${why ? ' ' + esc(why) : ''}${OUT.noStore ? ' This browser can\'t keep them if the page closes, so keep it open until they are saved.' : ''}${off ? '' : ' <button class="btn link" type="button" data-out-send>Send now</button>'}</p>` : ''}
+      ${bad.map(c => `<div class="cap-card"><p class="small"><strong translate="no">${esc(c.place)}</strong>: <span class="rq-err">${esc(c.reason)}</span></p><div class="toolbar"><button class="btn ghost" type="button" data-out-ok="${esc(c.key)}">OK</button></div></div>`).join('')}</div>`;
+    boxes.forEach(b => { if (b._h !== html) { b._h = html; b.innerHTML = html; } });
+  }
+  document.addEventListener('click', async e => {
+    const t = e.target.closest && e.target.closest('[data-out-send],[data-out-ok]'); if (!t || !IS_AGENT) return;
+    if (t.dataset.outSend !== undefined) return outSendAll();
+    await outDel([t.dataset.outOk]); outPaint(); prPaintTicks();
+  });
+  window.addEventListener('online', () => { outPaint(); outBack(); }); window.addEventListener('offline', () => { outPaint(); prPaintTicks(); });
+  // the portal left open and brought back to the front: the same, since a stop may have been made on the laptop meanwhile. Once a minute at most
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible' || !IS_AGENT || OFF.on || navigator.onLine === false || Math.abs(Date.now() - (outBack.at || 0)) < 60000) return; outBack.at = Date.now(); outBack(); });
+  setInterval(() => { if (IS_AGENT && !OFF.on && navigator.onLine !== false && OUT.mem.size) outSendAll(); }, 30000);
+
+  /* the batches (screen 1) and the batch being walked (screen 2): one page, side by side on a laptop; on a phone the address says which */
+  async function viewOutreach(id) {
+    header('Prospecting', '', 0); actions(false); document.body.classList.remove('apv-present');
+    const me = ++PR.page; if (id) PR.q = ''; if (id && (!PR.open || PR.open.id !== id)) PR.open = null; if (!id && !prWide()) PR.open = null; PR.cant = false; PR.rest = null;
+    main().innerHTML = `<div class="view-pad pr" id="prPage" data-open="${esc(id || '')}"><div class="pr-l">
+        ${plink('prospecting/reply', 'Someone replied', 'btn primary pr-full')}
+        ${id ? '' : '<div data-prkept></div>'}<div id="prList"><div class="loading">Loading...</div></div></div>
+      <div class="pr-r" id="prR">${id && !PR.open ? '<div class="loading">Loading...</div>' : ''}</div></div>`;
+    $('#prPage').addEventListener('click', prClick); prFrame(true); top(); await outAll(); if (me !== PR.page) return;
+    if (PR.open) prPaintOpen(); outPaint();
+    if (id) { prOpenLoad(id, me); if (!prWide()) return; }
+    await prListLoad(me);
+    if (!id && prWide() && me === PR.page && $('#prPage') && PR.list) { const b = PR.list.batches.find(x => x.to_walk) || PR.list.batches[0]; if (b) prOpenLoad(b.id, me); }   // a laptop: the one to walk next, already open
+  }
+  const prHere = me => (!me || me === PR.page) && !!$('#prPage');
+  async function prListLoad(me) {
+    if (!PR.list) { const k = await outKept('list'); if (k && !PR.list) { PR.list = k.data; PR.listAt = k.at; } } if (!prHere(me)) return;
+    if (PR.list) prListPaint();
+    if (OFF.on) { if (!PR.list) $('#prList').innerHTML = '<p class="small" id="prListOff">Your batches need signal. They show here when it returns.</p>'; return; }
+    const r = await outListRead(sb.rpc.bind(sb)); if (!r || !prHere(me)) return;
+    if (r.error && !PR.list) { $('#prList').innerHTML = `<div class="card warnc tight" id="prListErr"><p class="small" style="margin:0">${netErr(r.error) ? 'Your batches didn\'t load. Check you have signal, then open this page again.' : 'Your batches didn\'t load: ' + esc(r.error.message || 'try again.')}</p></div>`; return; }
+    prListPaint();
+  }
+  // anyone marked "do not contact", or as having died, in People since: held against the letters before they are read. When that changed any,
+  // the copies on this phone go, as after any stop (outAfresh). It didn't go through: the letters are read as they are, and it is asked again next time.
+  // An answer that is slow holds no page up: after four seconds they are read as they are, and if it then says it changed any, read again
+  async function outSweep(rpc) {
+    const ep = OUT.epoch, added = r => !!(r && !r.error && r.data && +r.data.added); let late = false;
+    const p = Promise.resolve().then(() => rpc('agent_outreach_sweep', {})).catch(() => null); p.then(r => { if (late && added(r) && ep === OUT.epoch) outAfresh(); });
+    const r = await within(p, 4000, 'late'); if (r === 'late') { late = true; return false; } if (!added(r)) return false;
+    OUT.ver++; PR.found = null; await outQueue(() => outStore('kept', 'readwrite', s => s.clear())); return true;
+  }
+  // the batches read and kept; nothing back when he signed out while they were read
+  async function outListRead(rpc) {
+    const ep = OUT.epoch; let r, v; if (await outSweep(rpc) && ep === OUT.epoch && $('#prPage') && PR.open) prOpenLoad(PR.open.id); for (let i = 0; i < 4; i++) { v = OUT.ver; try { r = await rpc('agent_outreach', { p_q: '', p_opts: {} }); } catch (e) { r = { error: e }; } if (v === OUT.ver || r.error) break; }
+    if (ep !== OUT.epoch) return null;
+    if (!r.error && r.data) { PR.list = r.data; PR.listAt = null; outKeep('list', r.data, ep); outDrop(ep); outAhead(); }
+    return r;
+  }
+  // batches still to walk are kept on the phone ahead of time, so one opens at the letterbox with no signal: the first five, and any other he
+  // has opened. Every copy that isn't about to be read again goes as soon as the list is read: somebody may have asked not to be contacted
+  // since, on the laptop, and their letter may have been the last one to walk. Ticks not sent yet are in their own store and stay
+  const outBatchKeys = async () => { const pre = capMe() + ':batch:'; return ((await outStore('kept', 'readonly', s => s.getAllKeys())) || []).filter(k => String(k).startsWith(pre)).map(k => k.slice(pre.length)); };
+  const outDrop = ep => outQueue(async () => { if (ep !== OUT.epoch) return; const had = await outBatchKeys(), me = capMe();
+    OUT.ahead = (PR.list && PR.list.batches || []).filter(b => b.to_walk).map(b => b.id).filter((id, i) => i < 5 || had.includes(id));
+    await outStore('kept', 'readwrite', s => { had.filter(id => !OUT.ahead.includes(id)).forEach(id => s.delete(me + ':batch:' + id)); }); });
+  // read again every time, however new the copy
+  function outAhead() { clearTimeout(outAhead.t); outAhead.t = setTimeout(async () => { const ep = OUT.epoch; await OUT.q;
+    for (const id of OUT.ahead || []) { if (OFF.on || navigator.onLine === false || !IS_AGENT || ep !== OUT.epoch) return;
+      const v = OUT.ver; try { const { data, error } = await bgRpc('agent_outreach_batch', { p_id: id }); if (error) return; if (v !== OUT.ver) return outAhead(); if (data) await outKeep('batch:' + id, data, ep); } catch (_) { return; } }   // (a tick landed while it was read: this copy is older than the tick, so they are read again)
+  }, 1200); }
+  // the portal has just opened, or the signal is back, on whatever page: if letters are kept on this phone, the list is read quietly, which
+  // drops or replaces every copy, the one still in memory from a batch he has left too. Nothing kept and none in memory, nothing read
+  async function outFresh() { if (!IS_AGENT || OFF.on) return; let kept = []; try { kept = await outBatchKeys(); } catch (_) { } if (!kept.length && !PR.open) return;
+    const r = await outListRead(bgRpc); if (r && !r.error && !$('#prPage, #prCheck')) PR.open = null; }
+  const outState = b => b.to_check ? ['To check', 'warnp'] : b.finished_at && !b.total ? ['Not sent', 'of-off'] : b.finished_at || (!b.to_walk && b.delivered) ? ['Delivered', 'okp'] : b.delivered || b.undelivered ? ['Delivering', 'lead-pill'] : ['Ready to walk', 'of-off'];
+  const outBar = b => `<span class="pr-bar" aria-hidden="true"><i style="width:${b.total ? Math.round(100 * b.delivered / b.total) : 0}%"></i></span>`;
+  function prListPaint() {
+    const box = $('#prList'), D = PR.list; if (!box || !D) return;
+    const B = (D.batches || []).filter(b => okId(b.id)), N = (D.next || []).filter(x => okId(x.id) && okId(x.batch_id)), done = b => ['Delivered', 'Not sent'].includes(outState(b)[0]), here = $('#prPage').dataset.open || (prWide() && PR.open ? PR.open.id : '');
+    const fits = { all: () => true, letter: b => b.kind === 'letter', flyer: b => b.kind === 'flyer', done }, L = B.filter(fits[PR.kind] || fits.all);
+    const at = x => plink(`prospecting/batch/${x.batch_id}/${x.id}`, `<span translate="no">${esc(x.address)}</span>`);
+    const html = `${N.length ? `<div class="card note tight pr-next" id="prNext"><p><strong>${N.length === 1 ? '1 reply needs' : N.length + ' replies need'} a next step.</strong> ${N.length < 5 ? andList(N.map(at)) : N.slice(0, 3).map(at).join(', ') + `, and <button class="btn link" type="button" data-prnextall>${N.length - 3} more</button>`}</p>${N.length < 5 ? '' : `<ul id="prNextAll" hidden>${N.slice(3).map(x => `<li>${at(x)}</li>`).join('')}</ul>`}</div>` : ''}
+      ${PR.listAt ? `<p class="small" id="prListKept">From this phone, ${esc(fmtDT(PR.listAt))}.</p>` : ''}
+      ${B.length ? `<div class="chip-row ld-tabs" role="group" aria-label="Which batches">${[['all', 'All'], ['letter', 'Letters'], ['flyer', 'Flyer drops'], ['done', 'Finished']].map(([k, t]) => `<button class="chip" type="button" data-prkind="${k}" aria-pressed="${PR.kind === k}">${t}</button>`).join('')}</div>` : ''}
+      ${L.length ? `<ul class="fs-list pr-batches" id="prBatches">${L.map(b => { const [t, c] = outState(b); return `<li data-batch="${esc(b.id)}">${plink('prospecting/batch/' + b.id, `<span class="pr-bh"><strong translate="no">${esc(b.name)}</strong><span class="pill ${c}">${t}</span></span>${outBar(b)}<span class="pr-bh small"><span>${b.kind === 'flyer' ? 'Flyer drop' : 'Letters'}, ${b.delivered} of ${b.total} delivered</span><span>${b.replies ? outN(b.replies, 'reply', 'replies') : ''}</span></span>`, 'pr-batch' + (here === b.id ? ' on' : ''))}</li>`; }).join('')}</ul>`
+        : `<div class="card note tight" id="prEmpty"><p class="small" style="margin:0">${B.length ? 'None of those yet.' : 'No batches yet. Ask Claude to prospect an area: the letters are made there, and the batch lands here by itself, ready to walk.'}</p></div>`}
+      ${B.length ? `<div class="toolbar">${plink('prospecting/results', 'What\'s working', 'btn ghost')}</div>` : ''}`;
+    if (box._h !== html || !box.firstElementChild || box.querySelector('.loading')) { box._h = html; box.innerHTML = html; }   // the same as on screen: left alone, so a press isn't lost
+  }
+  // the batch open beside the list: its line in the list says the same
+  function prListFromOpen() { const O = PR.open; if (!O || !PR.list) return; const b = PR.list.batches.find(x => x.id === O.id); if (!b) return; Object.assign(b, outCounts({}, outOver(O.rows))); b.finished_at = outFin(b); prListPaint(); }
+  async function prOpenLoad(id, me) {
+    if (!PR.open || PR.open.id !== id) { const k = await outKept('batch:' + id); if (!prHere(me)) return; if (k) { PR.open = k.data; PR.openAt = k.at; prPaintOpen(); } else PR.open = null; }
+    if (OFF.on) { if (!PR.open) $('#prR').innerHTML = '<p class="small" id="prOpenOff">This batch isn\'t on this phone yet. It opens when the signal returns.</p>'; return; }
+    const ep = OUT.epoch; let r, v; for (let i = 0; i < 4; i++) { v = OUT.ver; try { r = await sb.rpc('agent_outreach_batch', { p_id: id }); } catch (e) { r = { error: e }; } if (v === OUT.ver || r.error) break; }   // ticks landed while it was read: read it again
+    if (ep !== OUT.epoch || !prHere(me)) return;
+    if (r.error || !r.data) { if (PR.open && PR.open.id === id && netErr(r.error)) return $('#prCount') ? prPaintTicks() : prPaintOpen(); PR.open = null;
+      $('#prR').innerHTML = `<div class="card warnc tight" id="prOpenErr"><p class="small" style="margin:0">${netErr(r.error) ? 'This batch didn\'t load. Check you have signal, then open it again.' : esc((r.error && r.error.message) || 'This batch didn\'t load. Try again.')}</p></div>`; return; }
+    // the same letters in the same order are on screen already: only the lines that changed are drawn again, so a press, or the "Why?" he has open, isn't lost
+    const lay = B => JSON.stringify([B.name, B.rows.map(x => [x.id, x.street, x.side])]), on = !!$('#prCount') && !!PR.open && PR.open.id === id && lay(PR.open) === lay(r.data);
+    PR.open = r.data; PR.openAt = null; outKeep('batch:' + id, r.data, ep); if (on) { const k = $('#prOpenKept'); if (k) k.remove(); prPaintTicks(); outPaint(); } else prPaintOpen(); if (prWide()) prListPaint();
+  }
+  function outRowHTML(r) {
+    const nm = r.names_on_letter || r.names, off = navigator.onLine === false || OFF.on, out = (r.send !== 'send' || r.not_sent) && !r.delivered_on, fixed = !!(r.came_back_on || (r.delivered_on && (r.replied_at || r.outcome)));   // one that has gone and been answered is taken off on its own page, not by a slip of the thumb here; one answered but never ticked can be
+    const bits = out ? [esc(outLeftWhy(r))] : [nm ? `<span translate="no">${esc(nm)}</span>` : '', r.undelivered ? `Couldn't deliver${r.undelivered !== 'Couldn\'t deliver' ? ': ' + esc(r.undelivered.toLowerCase()) : ''}` : '', r.came_back_on ? 'Letter came back' : '', r.said ? esc(lbl(OUT_SAID, r.said)) : '', r.note ? esc(r.note) : '', r.waiting && off ? 'Waiting for signal' : ''].filter(Boolean);
+    const body = `<span class="pr-box" aria-hidden="true">${r.undelivered ? '×' : '✓'}</span><span class="pr-wt"><strong translate="no">${esc(r.address)}</strong><span class="small">${bits.join('. ')}</span></span>`;
+    return `${out || fixed ? `<div class="pr-tick${out ? ' off' : ''}${r.delivered_on ? ' on' : ''}">${body}</div>` : `<button type="button" class="pr-tick${r.undelivered ? ' cant' : ''}" data-tick="${esc(r.id)}" aria-pressed="${!!r.delivered_on}">${body}</button>`}${plink(`prospecting/batch/${r.batch_id}/${r.id}`, '<span aria-hidden="true">›</span>', 'pr-go').replace('<a ', `<a aria-label="Open ${esc(r.address)}" `)}`;
+  }
+  function prPaintOpen() {
+    const box = $('#prR'), O = PR.open; if (!box || !O) return;
+    const rows = outOver(O.rows), groups = []; rows.forEach(r => { const g = [r.street, r.side].filter(Boolean).join(', '); if (!groups.length || groups[groups.length - 1].g !== g) groups.push({ g, rows: [] }); groups[groups.length - 1].rows.push(r); });
+    box.innerHTML = `<div class="p-head"><h1 translate="no" class="pr-bname">${esc(O.name)}</h1><span class="small pr-count" id="prCount" role="status"></span></div><div id="prOpenBar"></div>
+      ${PR.openAt ? `<p class="small" id="prOpenKept">From this phone, ${esc(fmtDT(PR.openAt))}.</p>` : ''}<div data-prkept></div><div id="prToCheck"></div>
+      ${groups.map(({ g, rows: L }) => `${g ? `<h2 class="pr-lab">${esc(g)}</h2>` : ''}<ul class="pr-walk">${L.map(r => `<li data-wk="${esc(r.id)}"></li>`).join('')}</ul>`).join('')}
+      <div id="prActs"></div>`;
+    prPaintTicks(); outPaint();
+  }
+  // after a tap: only the lines that changed are drawn again, so the page never moves under his thumb
+  function prPaintTicks() {
+    const O = PR.open, box = $('#prR'); if (!O || !box || !$('#prCount')) return;
+    const rows = outOver(O.rows), C = outCounts(O, rows), by = new Map(rows.map(r => [r.id, r]));
+    $$('[data-wk]', box).forEach(li => { const r = by.get(li.dataset.wk); if (!r) return; const h = outRowHTML(r); if (li._h === h) return; const f = li.contains(document.activeElement) && document.activeElement.matches('[data-tick]'); li._h = h; li.innerHTML = h; if (f) { const b = $('[data-tick]', li); if (b) b.focus({ preventScroll: true }); } });
+    $('#prCount').textContent = `${C.delivered} of ${C.total}`; $('#prOpenBar').innerHTML = outBar(C); box.classList.toggle('pr-canton', !!PR.cant);
+    const chk = C.to_check ?`<div class="card note tight"><p><strong>${C.to_check} to check</strong> before this batch is ready</p><div class="toolbar">${plink(`prospecting/batch/${O.id}/check`, 'Check them', 'btn primary')}</div></div>` : '', tc = $('#prToCheck'); if (tc._h !== chk) { tc._h = chk; tc.innerHTML = chk; }
+    const w = C.to_walk, acts = PR.cant ? `<div class="card note tight" id="prCantHow" role="status"><p>Tap the one you couldn't deliver.</p><div class="toolbar"><button class="btn ghost" type="button" id="prCantStop">Never mind</button></div></div>`
+      : `${PR.rest && PR.rest.batch === O.id ? `<div class="card okc tight" id="prRestDone" role="status"><p>${outN(PR.rest.rows.length, 'letterbox', 'letterboxes')} marked delivered today. <button class="btn link" type="button" id="prRestUndo">Undo</button></p></div>` : ''}
+        ${w ? `<button class="btn primary pr-full" type="button" id="prRest">Mark the rest delivered today</button><button class="btn ghost pr-full" type="button" id="prCant">Couldn't deliver one</button>` : C.delivered ? `<div class="card okc tight" id="prAllDone"><p class="small" style="margin:0">${C.to_check ? 'The ones ready to go are all delivered.' : 'All done. Nothing left to walk in this batch.'}</p></div>` : ''}
+        ${C.to_check || !O.rows.some(r => (r.flags || []).length) ? '' : `<p class="small">${plink(`prospecting/batch/${O.id}/check`, 'What was checked before printing')}</p>`}`, a = $('#prActs');
+    if (a._h !== acts) { a._h = acts; a.innerHTML = acts; }
+    if (prWide()) prListFromOpen();
+  }
+  function prClick(e) {
+    const t = e.target.closest('button'); if (!t) return; const O = PR.open, row = id => O && outOver(O.rows).find(r => r.id === id);
+    if (t.dataset.prkind) { PR.kind = t.dataset.prkind; prListPaint(); const b = $(`[data-prkind="${PR.kind}"]`); if (b) b.focus({ preventScroll: true }); return; }
+    if (t.dataset.prnextall !== undefined) { $('#prNextAll').hidden = !$('#prNextAll').hidden; return; }
+    if (t.id === 'prCant') { PR.cant = true; return prPaintTicks(); }
+    if (t.id === 'prCantStop') { PR.cant = false; $$('.pr-why').forEach(x => x.remove()); return prPaintTicks(); }
+    if (t.id === 'prRest') { const L = outOver(O.rows).filter(r => r.to_walk).map(r => r.id); if (!L.length) return; PR.rest = { batch: O.id, rows: L }; return outTick([['rest', O, { rows: L }]]); }
+    if (t.id === 'prRestUndo') { const L = PR.rest.rows.map(row).filter(r => r && r.delivered_on); PR.rest = null; return outTick(L.map(r => ['undo', r])); }
+    if (t.dataset.why !== undefined) { const r = row(t.dataset.row); PR.cant = false; $$('.pr-why').forEach(x => x.remove()); if (r) outTick([['not_delivered', r, { why: t.dataset.why }]]); return; }
+    if (!t.dataset.tick) return; const r = row(t.dataset.tick); if (!r) return; PR.rest = null;
+    if (PR.cant) { $$('.pr-why').forEach(x => x.remove());
+      t.closest('li').insertAdjacentHTML('beforeend', `<div class="pr-why"><p class="small">Why? One tap, then carry on.</p><div class="chip-row">${OUT_WHY.map(w => `<button class="chip" type="button" data-why="${esc(w)}" data-row="${esc(r.id)}">${esc(w)}</button>`).join('')}<button class="chip" type="button" data-why="" data-row="${esc(r.id)}">Just couldn't</button></div></div>`); return; }
+    outTick([[r.delivered_on || r.undelivered ? 'undo' : 'delivered', r]]);
+  }
+
+  /* check before you print (screen 7): what the filing found against the Lawyers and Agents lists, the people who asked not to be contacted
+     and the letters of the last six months. Tim decides each one; his choice stays changeable until the letter is delivered. */
+  const OUT_NUM = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+  function outFlagText(f) {
+    const who = andList((f.who || []).map(String)), many = (f.who || []).length > 1;
+    return f.code === 'agent' ? `${who} ${many ? 'are real estate agents' : 'is a real estate agent'}. Their own home.`
+      : f.code === 'trustee' ? `${who} ${many ? 'are lawyers' : 'is a lawyer'}, named with ${OUT_NUM[+f.others] || +f.others || ''} ${+f.others === 1 ? 'other' : 'others'}, so likely ${many ? 'trustees' : 'a trustee'}.`
+      : f.code === 'lately' ? `A letter was delivered here ${outDay(f.on)} (${f.batch}), under six months ago.`
+      : f.code === 'twice' ? `A letter to this address is still to go in ${f.batch}.`
+      : f.code === 'died' ? `${who} is marked as having died in People.${f.maybe ? ' This may be the same person.' : ''}`
+      : f.marked ? `${who} is marked do not contact in People.${f.code === 'maybe' ? ' This may be the same person.' : ''}`
+      : f.code === 'stop' ? `${who} asked not to be contacted, ${outDay(f.on)}${f.here ? '' : ', at another address'}.`
+      : f.code === 'maybe' ? (f.here ? `Someone at this address asked not to be contacted, ${outDay(f.on)}.${/^\d/.test(who) ? '' : ` It was ${who}.`}` : f.near ? `Someone at ${f.near} asked not to be contacted, ${outDay(f.on)}. It may be this address.` : `${who} asked not to be contacted, ${outDay(f.on)}, at another address. This may be the same person.`) : '';
+  }
+  // everything still open on a letter, a line each (one he has said is a different person is answered)
+  const outFlagLines = r => (r.flags || []).filter(f => !f.ok).map(f => esc(outFlagText(f))).join('<br>') || 'You said this is a different person.';
+  function outCheckActs(r) {
+    if (r.delivered_on || r.outcome) return '';
+    const F = r.flags || [], has = c => F.some(f => f.code === c), open = F.filter(f => ['stop', 'maybe', 'died'].includes(f.code) && !f.ok && okId(f.stop)), stop = open.filter(f => f.code === 'stop'), b = (d, t, on, first) => `<button class="btn ${on || first ? 'primary' : 'ghost'}" type="button" data-decide="${d}" data-row="${esc(r.id)}" id="dec-${d}-${esc(r.id)}" aria-pressed="${!!on}">${t}</button>`;
+    // each "Different person" answers for one who asked, and says which when there is more than one
+    const other = open.map(f => `<button class="btn ghost" type="button" data-decide="different" data-row="${esc(r.id)}" data-stop="${esc(f.stop)}" id="dec-different-${esc(r.id)}-${esc(f.stop)}">Different person${open.length > 1 ? `<span class="small"> from <span translate="no">${esc(andList((f.who || []).map(String)))}</span>${f.code === 'died' || f.marked ? '' : `, ${esc(outDay(f.on))}`}</span>` : ''}</button>`).join('');
+    if (stop.length) return `<div class="pr-pair"><span class="pill warnp">Left out</span>${stop.some(f => f.here) ? '' : other}</div>`;
+    const law = has('trustee') ? `<div class="pr-pair">${b('lawyer_off', 'Leave the lawyer off', r.name_choice === 'off', !r.name_choice)}${b('all_names', 'Keep all names', r.name_choice === 'all')}</div>` : '';
+    // (someone who has died never asked for anything: the letter may still go, to the other owner or the family; then the lawyer on it is the last question)
+    if (open.length) { const died = open.every(f => f.code === 'died'); return `<div class="pr-pair">${b('leave_out', 'Leave out', r.send_choice === 'leave_out', !r.send_choice)}${died ? b('send', 'Send anyway', r.send_choice === 'send') : ''}${other}</div>${died && r.send_choice === 'send' ? law : ''}`; }
+    const old = has('agent') || has('lately') || has('twice');
+    return `${old || F.some(f => f.ok) ? `<div class="pr-pair">${b('leave_out', 'Leave out', r.send_choice === 'leave_out', old && !r.send_choice)}${b('send', old ? 'Send anyway' : 'Send it', r.send_choice === 'send' || (!old && r.send_choice !== 'leave_out'))}</div>` : ''}${r.send_choice !== 'leave_out' ? law : ''}`;
+  }
+  async function viewOutreachCheck(id) {
+    header('Check before you print', '', 0); actions(false); const me = ++PR.page; main().innerHTML = '<div class="loading">Loading...</div>';
+    if (await outSweep(sb.rpc.bind(sb))) outAfresh(); if (me !== PR.page) return;   // (it changed some: the copies on this phone are filled again too)
+    let r; for (let i = 0; i < 4; i++) { const v = OUT.ver; try { r = await sb.rpc('agent_outreach_batch', { p_id: id }); } catch (e) { r = { error: e }; } if (v === OUT.ver || r.error) break; } if (me !== PR.page || !$('#main .loading')) return;
+    if (r.error || !r.data) return viewPortalMissing(netErr(r.error) ? 'This page didn\'t open. Check you have signal, then try again.' : undefined);
+    PR.open = r.data; PR.openAt = null; const first = new Set(r.data.rows.filter(x => x.send === 'check').map(x => x.id));
+    main().innerHTML = `<div class="view-pad pr" id="prCheck"><div class="p-head"><h1 translate="no">${esc(r.data.name)}</h1><span class="small pr-count" id="prCheckN"></span></div><div id="prCheckNote" role="status"></div><div id="prCheckList" class="pr-grid"></div></div>`;
+    const draw = () => { const O = PR.open, F = O.rows.filter(x => (x.flags || []).length && !x.delivered_on && !x.not_sent).sort((a, b) => (first.has(a.id) ? 0 : 1) - (first.has(b.id) ? 0 : 1)), n = O.rows.filter(x => x.send === 'check' && !x.outcome).length;
+      $('#prCheckN').textContent = outN(O.total + n, O.kind === 'flyer' ? 'flyer' : 'letter', O.kind === 'flyer' ? 'flyers' : 'letters');
+      $('#prCheckNote').innerHTML = n ? `<div class="card note tight"><p><strong>${n} to check</strong> before this batch is ready</p></div>` : `<div class="card okc tight" id="prCheckDone"><p>Nothing left to check. This batch is ready to print and walk.</p><div class="toolbar">${plink('prospecting/batch/' + O.id, 'Open the batch', 'btn primary')}</div></div>`;
+      $('#prCheckList').innerHTML = F.map(x => `<div class="card tight pr-chk" data-chk="${esc(x.id)}"><h3 translate="no">${esc(x.address)}</h3><p class="small">${outFlagLines(x)}</p>${x.names_on_letter !== x.names && x.names_on_letter ? `<p class="small">On the letter: <span translate="no">${esc(x.names_on_letter)}</span></p>` : ''}${outCheckActs(x)}<p class="small pr-chkgo">${plink(`prospecting/batch/${O.id}/${x.id}`, 'Open this address')}</p></div>`).join('') || '<p class="small">No agents, lawyers acting as trustees, or people who asked not to be contacted were found in this batch.</p>'; };
+    draw(); top();
+    const paint = fid => { draw(); const nb = fid && document.getElementById(fid); if (nb) nb.focus({ preventScroll: true }); };
+    // read again where it is, when who may be written to has just changed (outAfresh)
+    PR.recheck = async () => { const v = OUT.ver; let q; try { q = await bgRpc('agent_outreach_batch', { p_id: id }); } catch (_) { q = {}; } if (!q.data || v !== OUT.ver || me !== PR.page || !$('#prCheck')) return; const moved = JSON.stringify(PR.open.rows) !== JSON.stringify(q.data.rows); PR.open = q.data; if (moved) paint((document.activeElement || {}).id); };
+    $('#prCheck').addEventListener('click', async e => { const b = e.target.closest('[data-decide]'); if (!b) return; const id2 = b.id, x = await leadCall(b, 'agent_outreach_decide', { p_row: b.dataset.row, p: Object.assign({ do: b.dataset.decide }, b.dataset.stop ? { stop: b.dataset.stop } : {}) }); if (!x || !$('#prCheck') || me !== PR.page) return;
+      outMerge([x]); paint(id2); if (b.dataset.decide === 'different') outAfresh(); });
+  }
+
+  /* someone replied (screen 3): find the letter by the address, a name or the number, then what they said. Nothing typed is lost if it doesn't save */
+  async function viewOutreachReply(rowId) {
+    header('Someone replied', '', 0); actions(false); const me = ++PR.page; let R0 = null, seq = 0, key = ngUuid();
+    main().innerHTML = `<div class="view-pad pr" id="prReply"><h1>Someone replied</h1>
+      <div class="pr-find" id="prRepFind"><input type="search" id="prRepQ" data-nodirty maxlength="200" autocomplete="off" placeholder="Address, name or phone number" aria-label="Find the letter by address, name or phone number"></div>
+      <div id="prRepFound" aria-live="polite"></div>
+      <div id="prRepForm" hidden>
+        <fieldset class="pr-set"><legend>How</legend><div class="chip-row" role="radiogroup" aria-label="How they got in touch">${OUT_HOW.map(([k, t], i) => `<label class="chip"><input type="radio" name="prHow" value="${k}"${i ? '' : ' checked'}>${t}</label>`).join('')}</div></fieldset>
+        <fieldset class="pr-set"><legend>What they said</legend><div class="chip-row" role="radiogroup" aria-label="What they said">${OUT_SAID.map(([k, t]) => `<label class="chip"><input type="radio" name="prSaid" value="${k}">${t}</label>`).join('')}</div></fieldset>
+        <div id="prWhoBox" hidden><fieldset class="pr-set"><legend>Who asked?</legend><div class="chip-row" id="prWho"></div><p class="small" id="prWhoNot" hidden></p></fieldset><p class="small">They are left out of every letter from now on, at any address.</p></div>
+        <div id="prApptBox" hidden><label class="f" for="prAppt">Day of the appraisal <span class="opt">(if it's booked)</span></label><input type="date" id="prAppt"></div>
+        <h2 class="pr-lab">Phone and a note</h2>
+        <input type="tel" id="prPhone" maxlength="40" autocomplete="off" placeholder="Phone number" aria-label="Phone number">
+        <input type="email" id="prEmail" maxlength="200" autocomplete="off" placeholder="Email" aria-label="Email" hidden>
+        <textarea id="prNote" rows="2" maxlength="4000" placeholder="Anything worth remembering" aria-label="Anything worth remembering"></textarea>
+        <button class="btn primary pr-full" type="button" id="prRepSave">Save</button></div></div>`;
+    top(); const here = () => me === PR.page && !!$('#prReply'), said = () => ($('input[name="prSaid"]:checked') || {}).value || '';
+    const pick = r => { if (R0 && R0.id !== r.id) key = ngUuid(); R0 = r; $('#prRepFind').hidden = true; $('#prRepForm').hidden = false;
+      $('#prRepFound').innerHTML = `<div class="card tight pr-picked" id="prPicked"><div><strong translate="no">${esc(outFull(r))}</strong><span class="small">${r.names ? `<span translate="no">${esc(r.names)}</span>. ` : ''}${r.delivered_on ? `${outThing(r.kind)} delivered ${esc(outDay(r.delivered_on))}` : `${esc(r.batch)}, not marked delivered`}</span></div><button class="btn link" type="button" id="prRepOther">Not this one</button></div>`;
+      $('#prRepOther').addEventListener('click', () => { $('#prRepFind').hidden = false; $('#prRepForm').hidden = true; $('#prRepFound').innerHTML = ''; look(); $('#prRepQ').focus(); });
+      if (!$('#prPhone').value) $('#prPhone').value = r.phone || ''; if (!$('#prEmail').value) $('#prEmail').value = r.email || '';
+      const P = r.people || [], ask = r.askers || P; $('#prWho').innerHTML = P.map(n => `<label class="chip"><input type="checkbox" value="${esc(n)}"${ask.includes(n) ? ' checked' : ''}><span translate="no">${esc(n)}</span></label>`).join(''); whoNot(); show(); };
+    // the ones on the title he may want to tick, and why they aren't
+    const whoNot = () => { const A = R0.aside || {}, off = $$('#prWho input:not(:checked)').map(i => i.value).filter(n => A[n]), say = [['lawyer', 'on the lawyers list'], ['agent', 'on the agents list'], ['company', off.filter(n => A[n] === 'company').length > 1 ? 'companies or trusts' : 'a company or trust']].map(([k, t]) => { const L = off.filter(n => A[n] === k).map(n => `<span translate="no">${esc(n)}</span>`); return L.length ? `${andList(L)} ${L.length > 1 ? 'are' : 'is'} ${t}` : ''; }).filter(Boolean);
+      $('#prWhoNot').hidden = !off.length; $('#prWhoNot').innerHTML = off.length ? `Not ticked: ${andList(say)}. Tick them if they asked.` : ''; };
+    $('#prWho').addEventListener('change', whoNot);
+    const show = () => { const s = said(), h = ($('input[name="prHow"]:checked') || {}).value; $('#prWhoBox').hidden = s !== 'stop'; $('#prWhoBox fieldset').hidden = (R0 && R0.people || []).length < 2; $('#prApptBox').hidden = s !== 'appraisal'; $('#prEmail').hidden = h !== 'emailed' && !$('#prEmail').value; };
+    const look = async () => { const q = $('#prRepQ').value.trim(), s = ++seq; if (!q) { $('#prRepFound').innerHTML = '<p class="small">Type a bit of the address, their name or their number.</p>'; return; }
+      let r; try { r = await sb.rpc('agent_outreach', { p_q: q, p_opts: { limit: 12 } }); } catch (e) { r = { error: e }; } if (s !== seq || !here() || $('#prRepFind').hidden) return;
+      if (r.error || !r.data) { $('#prRepFound').innerHTML = `<p class="small rq-err" id="prRepErr">${netErr(r.error) ? 'The search didn\'t go through. Check you have signal, then try again.' : esc((r.error && r.error.message) || 'Try again.')}</p>`; return; }
+      const L = r.data.rows || [];
+      $('#prRepFound').innerHTML = L.length ? `<ul class="fs-list pr-cards">${L.map((x, i) => `<li><button type="button" class="fs-row" data-pick="${i}"><span class="fs-what"><strong translate="no">${esc(outFull(x))}</strong><span class="small" translate="no">${esc(outSub(x))}</span></span>${outPill(x)}</button></li>`).join('')}</ul>${+r.data.total > L.length ? `<p class="small">${+r.data.total - L.length} more. Add another word to narrow it.</p>` : ''}` : `<p class="small" id="prRepNone">No letter matches. If they aren't on a batch, ${plink('leads/new', 'start a new lead')}.</p>`;
+      $$('[data-pick]').forEach(b => b.addEventListener('click', () => pick(L[+b.dataset.pick]))); };
+    let t = null; $('#prRepQ').addEventListener('input', () => { clearTimeout(t); t = setTimeout(look, 280); });
+    $$('input[name="prHow"], input[name="prSaid"]').forEach(i => i.addEventListener('change', show));
+    $('#prRepSave').addEventListener('click', async e => { const b = e.currentTarget, s = said(); if (!s) return atBtn(b, 'Tap what they said first.', 'err'); if (!R0) return;
+      const who = [...$$('#prWho input:checked')].map(i => i.value); if (s === 'stop' && (R0.people || []).length && !who.length) return atBtn(b, 'Tap who asked not to be contacted.', 'err');
+      const r = await leadCall(b, 'agent_outreach_reply', { p: Object.assign({ row: R0.id, how: $('input[name="prHow"]:checked').value, said: s, note: $('#prNote').value.trim(), phone: $('#prPhone').value.trim(), email: $('#prEmail').value.trim(), client_key: key }, s === 'appraisal' && $('#prAppt').value ? { appointment: $('#prAppt').value } : {}, s === 'stop' && who.length ? { who } : {}) });
+      if (!r) return; if (s === 'stop') await outAfresh(); else outMerge([r]); if (!here()) return; outDirty(); const to = `prospecting/batch/${r.batch_id}/${r.id}`; setAddr(to, 'replace'); portalOpen(to); });
+    if (rowId) { let r; try { r = await sb.rpc('agent_outreach_row', { p_id: rowId }); } catch (e) { r = { error: e }; } if (!here()) return; if (r.error || !r.data) return viewPortalMissing(); pick(r.data); }
+    else { look(); $('#prRepQ').focus({ preventScroll: true }); }
+  }
+
+  /* one address (screen 4): what was sent and said, oldest letter included, and, once they have replied, Tim's choice of what happens next */
+  const OUT_KIND = [['appointment_set', 'Appraisal booked', 'appointment_on'], ['appointment_run', 'Appraisal done', 'appointment_run_on'], ['listed', 'Listed', 'listed_on'], ['sold', 'Sold', 'sold_on']];
+  // what can be marked at the letterbox now, and what can be taken off; nothing new on a letter that is held back
+  const outDelivery = r => [['delivered', 'Delivered', !!r.delivered_on, r.send === 'send'], ['not_delivered', 'Couldn\'t deliver', !!r.undelivered, r.send === 'send' && !r.delivered_on], ['came_back', `${outThing(r.kind)} came back`, !!r.came_back_on, !!r.delivered_on]].filter(x => x[2] || x[3]);
+  function outEvent(e, r) {
+    const d = e.data || {}, th = outThing(r.kind), off = d.off === true, note = d.note ? ' ' + d.note : '';
+    switch (e.kind) {
+      case 'added': return `Added to ${r.batch}`; case 'delivered': return `${th} delivered`; case 'not_delivered': return `Couldn't deliver${d.why && d.why !== 'Couldn\'t deliver' ? ': ' + d.why.toLowerCase() : ''}`;
+      case 'undone': return 'Tick taken off'; case 'came_back': return off ? `"${th} came back" taken off` : `${th} came back.${note}`; case 'called': return 'You called';
+      case 'reply': return [d.how ? lbl(OUT_HOW, d.how) + '.' : '', d.said ? lbl(OUT_SAID, d.said) + '.' : '', d.note || '', [d.phone, d.email].filter(Boolean).join(', ')].filter(Boolean).join(' ') || 'Replied';
+      case 'appointment_set': return off ? 'Appraisal booking taken off' : `Appraisal booked for ${outDay(e.on_date)}`; case 'appointment_run': return off ? 'Appraisal done taken off' : 'Appraisal done'; case 'listed': return off ? 'Listed taken off' : 'Listed'; case 'sold': return off ? 'Sold taken off' : 'Sold';
+      case 'lead': return 'Made a lead'; case 'contact': return 'Kept as a contact'; case 'closed': return d.why === 'stop' ? 'Closed: do not contact' : d.why === 'not_sent' ? 'Closed, not sent' : 'Closed'; case 'reopened': return 'Opened again';
+      case 'left_out': return d.marked ? 'Left out: marked do not contact in People' : 'Left out: asked not to be contacted';
+      case 'decided': return { leave_out: 'You left it out', send: 'You chose to send it', lawyer_off: 'The lawyer left off the letter', all_names: 'All names kept on the letter', different: 'You said it is a different person', maybe: d.marked ? 'Held to check: they may be marked do not contact in People' : 'Held to check: they may have asked not to be contacted', died: `Held to check: ${d.who || 'someone'} is marked as having died in People`, lifted: d.died ? 'No longer marked as having died in People' : '"Do not contact" lifted' }[d.do] || 'Checked';
+      default: return String(e.kind || '');
+    }
+  }
+  const outWhen = e => { const tm = nzDayOf(e.at) === e.on_date || e.kind === 'appointment_set' ? e.at : null, d = tm ? nzDayOf(tm) : e.on_date; return d === outToday() ? 'Today' + (tm ? ', ' + new Date(tm).toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit', timeZone: 'Pacific/Auckland' }).replace(' ', '') : '') : outDay(d); };
+  async function viewOutreachRow(bid, id) {
+    header('Prospecting', '', 0); actions(false); const me = ++PR.page; main().innerHTML = '<div class="loading">Loading...</div>';
+    let r; try { r = await sb.rpc('agent_outreach_row', { p_id: id }); } catch (e) { r = { error: e }; } if (me !== PR.page) return;
+    if (r.error || !r.data || r.data.batch_id !== bid) return viewPortalMissing(r.error && netErr(r.error) ? 'This page didn\'t open. Check you have signal, then try again.' : undefined);
+    outRowDraw(r.data, me); top();
+  }
+  function outRowDraw(r, me, st) {
+    st = st || {}; const M = r.matches || {}, people = (M.people || []).filter(x => okId(x.id)), homes = (M.homes || []).filter(x => okId(x.id)), leads = (M.leads || []).filter(x => okId(x.id)), stops = (r.stops || []).filter(x => okId(x.id)), stopHere = r.why === 'stop', gone = !!(r.contact && r.contact.archived), known = r.contact_id && !gone;   // gone: the person it was kept as has been put away in People since
+    const evs = (r.events || []).map(e => [e, r]).concat((r.letters || []).flatMap(l => (l.events || []).map(e => [e, l]))).sort((a, b) => a[0].at < b[0].at ? 1 : a[0].at > b[0].at ? -1 : (b[0].seq || 0) - (a[0].seq || 0));
+    const nL = (r.letters || []).length, choose = !stopHere && r.outcome !== 'lead' && !!(r.replied_at || r.outcome === 'contact') && r.outcome !== 'closed', names = r.people || [];
+    const radio = (n, v, t, on) => `<label class="chip"><input type="radio" name="${n}" value="${esc(v)}" data-nodirty${on ? ' checked' : ''}>${t}</label>`;
+    const useLead = choose && leads.length && !r.outcome, own = (r.askers || names).filter(n => (r.aside || {})[n] !== 'company'), mum = own.length > 1 && !!(r.phone || r.email), first = own[0] || names[0], itIs = r.phone && r.email ? ['number and email', 'go', 'they stay'] : [r.phone ? 'number' : 'email', 'goes', 'it stays'], askP = choose && people.length && !known, askH = choose && homes.length;
+    const pickCard = (d, t, s, rec) => `<button type="button" class="pr-pick${rec ? ' rec' : ''}" data-next="${d}" id="prGo-${d}"><strong>${t}</strong><span class="small">${s}</span></button>`;
+    main().innerHTML = `<div class="view-pad pr" id="prRow" data-row="${esc(r.id)}"><div class="p-head"><h1 translate="no">${esc(r.address)}</h1>${outPill(r)}</div>
+      <p class="small pr-rsub">${r.suburb ? `<span translate="no">${esc(r.suburb)}</span>. ` : ''}${r.names ? `<span translate="no">${esc(r.names)}</span>. ` : ''}${plink('prospecting/batch/' + r.batch_id, `<span translate="no">${esc(r.batch)}</span>`)}${r.names_on_letter && r.names_on_letter !== r.names ? `. On the letter: <span translate="no">${esc(r.names_on_letter)}</span>` : ''}</p>
+      ${r.phone || r.email ? `<p class="small pr-reach">${r.phone ? outTel(r.phone) : ''}${r.phone && r.email ? ' · ' : ''}${r.email ? `<a href="${esc(dirMailto(r.email))}" translate="no">${esc(r.email)}</a>` : ''}</p>` : ''}
+      ${r.note ? `<p class="small" id="prRowNote">${esc(r.note)}</p>` : ''}
+      <div class="pr-rowtwo"><div>
+      ${nL ? `<p class="small" id="prLetters" style="margin:12px 0 0">This address has ${nL + 1} letters and flyers on record. All of them are here.</p>` : ''}
+      <ol class="pr-tl" id="prTl">${evs.map(([e, l], i) => `<li${i > 5 && evs.length > 8 ? ' hidden' : ''}><strong>${esc(outWhen(e))}</strong><span>${esc(outEvent(e, l))}${l !== r && e.kind !== 'added' ? ` <span class="small" translate="no">(${esc(l.batch)})</span>` : ''}</span></li>`).join('')}</ol>
+      ${evs.length > 8 ? `<p class="pr-tlmore"><button class="btn link" type="button" id="prTlAll">Show all ${evs.length}</button></p>` : ''}
+      </div><div>
+      ${stops.map(s => `<div class="card warnc tight" data-stop="${esc(s.id)}"><p><strong>Do not contact</strong>, ${s.kind === 'status' ? 'marked in People' : 'asked ' + esc(outDay(s.asked_on))}: <span translate="no">${esc(s.names)}</span>${s.here || s.kind === 'status' ? '' : ' (at another address)'}</p>
+        <div class="toolbar"><button class="btn ghost" type="button" data-lift="${esc(s.id)}" id="lift-${esc(s.id)}">They have changed their mind</button>${s.contact_id ? plink('people/' + s.contact_id, 'Open their page', 'btn ghost') : ''}</div>
+        ${s.contact_id || s.twin ? '' : (s.ask && known && r.contact && okId(r.contact.id) ? [r.contact].concat(people.filter(p => p.id !== r.contact.id)) : people).slice(0, 3).map(p => `<p class="small">Is this <span translate="no">${esc(p.name)}</span> in People? <button class="btn link" type="button" data-stoplink="${esc(s.id)}" data-cid="${esc(p.id)}" id="slink-${esc(s.id)}-${esc(p.id)}">Yes, show it on their page</button></p>`).join('')}</div>`).join('')}
+      ${r.lead ? `<div class="card okc tight" id="prIsLead"><p>${r.lead.status === 'open' ? 'This is a lead now.' : 'This became a lead.'}</p><div class="toolbar">${plink('leads/' + r.lead.id, 'Open the lead', 'btn primary')}</div></div>` : ''}
+      ${r.contact && !r.lead ? `<div class="card okc tight" id="prIsContact"><p><span translate="no">${esc(r.contact.name || 'They')}</span> ${gone ? 'was kept in People, and has been put away there since' : 'is in People'}.</p><div class="toolbar">${plink('people/' + r.contact.id, 'Open their page', 'btn ghost')}</div></div>` : ''}
+      ${!r.delivered_on && !r.outcome && (r.flags || []).some(f => f.code !== 'stop' || !f.here) ? `<div class="card tight" id="prRowCheck"><p class="small">${outFlagLines(r)}</p>${outCheckActs(r)}</div>` : ''}
+      ${choose ? `<h2 class="pr-lab">What happens next</h2>
+        ${useLead ? `<div class="card okc tight" id="prHasLead"><p>There is a lead for this home already. Use that one?</p><div class="chip-row">${leads.map((l, i) => radio('prLead', l.id, `Use <span translate="no">${esc(l.place)}</span>`, !i)).join('')}${radio('prLead', '', 'Make a new one')}</div></div>` : ''}
+        ${askP ? `<div class="card okc tight" id="prHasPerson"><p>${people.length === 1 ? `<span translate="no">${esc(people[0].name || 'Someone with that number or email')}</span> is already in People. Use that record?` : 'These people are already in People. Use one of them?'}</p><div class="chip-row">${people.map((p, i) => radio('prPerson', p.id, `${people.length === 1 ? 'Yes, use it' : `<span translate="no">${esc(p.name || 'No name')}</span>`}`, !i && (p.by_name || people.length === 1))).join('')}${radio('prPerson', '', 'Someone else')}</div></div>` : ''}
+        ${names.length > 1 ? `<fieldset class="pr-set" id="prWhichName"><legend>Who got in touch?</legend><div class="chip-row">${names.map((n, i) => radio('prName', n, `<span translate="no">${esc(n)}</span>`, !mum && n === first)).join('')}</div>${mum ? `<p class="small" id="prNobody">Tap who it was and the ${itIs[0]} ${itIs[1]} on their record. If you don't tap one, ${itIs[2]} on this letter.</p>` : ''}</fieldset>` : names.length ? '' : `<label class="f" for="prNameTyped">Their name <span class="opt">(if you know it)</span></label><input type="text" id="prNameTyped" maxlength="200" autocomplete="off" data-nodirty>`}
+        ${askH || st.homeLike ? `<div class="card okc tight" id="prHasHome"><p>${st.homeLike ? `This looks like "<span translate="no">${esc(st.homeLike)}</span>", a home already in the portal.` : `<span translate="no">${esc(homes[0].address)}</span> is already in the portal${homes[0].file ? ' as a property file' : ''}.`} Use that record?</p><div class="chip-row">${st.homeLike ? radio('prHome', 'like', 'Yes, use it', true) : homes.map((h, i) => radio('prHome', h.id, homes.length === 1 ? 'Yes, use it' : `<span translate="no">${esc(h.address)}</span>`, !i)).join('')}${radio('prHome', '', 'A different home')}</div></div>` : ''}
+        ${pickCard('lead', 'Make a lead', 'They might sell. It gets a next step on Home.', true)}
+        <details class="pr-step"><summary>Choose the next step</summary><label class="f" for="prStep">Next step</label><input type="text" id="prStep" maxlength="200" data-nodirty autocomplete="off" placeholder="${r.said === 'appraisal' ? 'Book the appraisal' : 'Call back'}"><label class="f" for="prStepOn">When</label><input type="date" id="prStepOn" data-nodirty min="${outToday()}"><p class="small">Left empty, it is ${r.said === 'appraisal' ? '"Book the appraisal"' : '"Call back"'} tomorrow.</p></details>
+        ${r.outcome === 'contact' ? '' : pickCard('contact', 'Keep as a contact', 'Good to know, no plans to sell yet.') + pickCard('close', 'Close it', 'Nothing to follow up. The history stays here.')}`
+        : r.outcome === 'closed' && !stopHere ? '<div class="toolbar"><button class="btn ghost" type="button" data-next="reopen" id="prGo-reopen">Open it again</button></div>' : ''}
+      ${stopHere ? '' : `<div class="toolbar">${plink('prospecting/reply/' + r.id, r.replied_at ? 'They got in touch again' : 'Someone replied', r.replied_at ? 'btn ghost' : 'btn primary')}</div>`}
+      ${outDelivery(r).length ? `<fieldset class="pr-set" id="prDelivery"><legend>The letterbox</legend><div class="chip-row">${outDelivery(r).map(([k, t, on]) => `<button class="chip" type="button" data-box="${k}" id="box-${k}" aria-pressed="${on}">${t}</button>`).join('')}</div><p class="small">Tap one to mark it, again to take it off.</p></fieldset>` : ''}
+      <details class="card tight" id="prLater"${r.appointment_on || r.listed_on || r.sold_on || r.appointment_run_on ? ' open' : ''}><summary>Appraisal, listed, sold</summary><p class="small">Counted in What's working. Tap one to mark it, again to take it off.</p>
+        <div class="chip-row">${OUT_KIND.map(([k, t, f]) => `<button class="chip" type="button" data-later="${k}" id="later-${k}" aria-pressed="${!!r[f]}">${t}${r[f] ? ` ${esc(outDay(r[f]))}` : ''}</button>`).join('')}</div><label class="f" for="prLaterOn">Day</label><input type="date" id="prLaterOn" data-nodirty value="${outToday()}"></details>
+      </div></div></div>`;
+    const here = () => me === PR.page && !!$('#prRow'), val = n => { const i = $(`input[name="${n}"]:checked`); return i ? i.value : null; };
+    const again = async (s2, note) => { let x; try { x = await sb.rpc('agent_outreach_row', { p_id: r.id }); } catch (_) { x = {}; } if (!x.data || !here()) return; outRowDraw(x.data, me, s2); if (note) atBtn(document.getElementById(note[0]), note[1], 'err'); };
+    const useLeadOn = () => { const v = val('prLead'); ['#prHasPerson', '#prHasHome'].forEach(q => { const x = $(q); if (x) x.hidden = !!v; }); }; $$('input[name="prLead"]').forEach(i => i.addEventListener('change', useLeadOn)); useLeadOn();
+    $('#prRow').addEventListener('click', async e => {
+      const b = e.target.closest('button'); if (!b) return; const D = b.dataset;
+      if (b.id === 'prTlAll') { $$('#prTl li[hidden]').forEach(x => { x.hidden = false; }); b.parentNode.remove(); return; }
+      if (D.lift) { if (D.sure !== '1') { D.sure = '1'; b.textContent = 'Tap again: letters may go to them'; return; } if (await leadCall(b, 'agent_outreach_stop', { p: { stop: D.lift, lift: true } })) { await outAfresh(); again(); } return; }
+      if (D.stoplink) { if (await leadCall(b, 'agent_outreach_stop', { p: { stop: D.stoplink, contact_id: D.cid } })) { await outAfresh(); again(); } return; }   // it holds for their other names now too
+      if (D.decide) { const x = await leadCall(b, 'agent_outreach_decide', { p_row: r.id, p: Object.assign({ do: D.decide }, D.stop ? { stop: D.stop } : {}) }); if (x) { if (D.decide === 'different') await outAfresh(); else outMerge([x]); again(); } return; }
+      if (D.box) { const on = b.getAttribute('aria-pressed') === 'true', x = await leadCall(b, 'agent_outreach_mark', { p: { ticks: [Object.assign({ row: r.id, on: outToday() }, outStamp([r]), on ? (D.box === 'came_back' ? { what: 'came_back', off: true } : { what: 'undo' }) : { what: D.box })] } });
+        if (!x) return; const d = (x.done || [])[0] || {}; if (!d.ok) return atBtn(b, d.why || 'Not saved. Try again.', 'err'); outMerge(x.rows); again(); return; }
+      if (D.later) { const f = OUT_KIND.find(k => k[0] === D.later)[2], on = $('#prLaterOn').value || outToday(), x = await leadCall(b, 'agent_outreach_mark', { p: { ticks: [Object.assign({ row: r.id, what: D.later }, outStamp([r]), r[f] ? { off: true } : { on })] } });
+        if (!x) return; const d = (x.done || [])[0] || {}; if (!d.ok) return atBtn(b, d.why || 'Not saved. Try again.', 'err'); outMerge(x.rows); again(); return; }
+      if (!D.next) return; const p = { do: D.next };
+      if (D.next === 'lead' || D.next === 'contact') {
+        const typed = $('#prNameTyped') && $('#prNameTyped').value.trim(), nm = val('prName') || typed; if (nm) p.name = nm; const ld = D.next === 'lead' ? val('prLead') : null, pe = val('prPerson');
+        if (ld) p.lead_id = ld; else { if (askP) { if (pe === null) return atBtn(b, 'Tap whether it is one of the people already in People.', 'err'); if (pe) p.contact_id = pe; else p.someone_else = true; } else if (known) p.contact_id = r.contact_id;
+          if (D.next === 'lead') { const h = val('prHome'); if (h === '') p.different_home = true; else if (h === 'like') { let rows = null; try { const { data, error } = await sb.from('properties').select('id,address').eq('address', st.homeLike).order('created_at', { ascending: true }).limit(1); if (!error) rows = data || []; } catch (_) { } if (!rows || !rows[0]) return atBtn(b, rows ? 'That record isn\'t there now. Tap "A different home".' : 'Not saved. Check you have signal, then try again.', 'err'); p.property_id = rows[0].id; } else if (h) p.property_id = h; } }
+        if (D.next === 'lead') { const s = $('#prStep').value.trim(), on = $('#prStepOn').value; if (s) p.step = s; if (on) p.step_on = on; }
+      }
+      const x = await leadCall(b, 'agent_outreach_next', { p_row: r.id, p }, D.next === 'lead' ? 'Making the lead...' : 'Saving...');
+      if (!x) { const m = String((leadCall.last && leadCall.last.message) || ''), like = /looks like one on record as "(.*)"\. Choose it/i.exec(m); if (like && !p.property_id && !p.different_home) return again({ homeLike: like[1] }, [b.id, 'Say whether it is the same home, then tap again.']); if (/already in People/i.test(m)) again(st, [b.id, m]); return; }
+      // 107: whoever it went on, when LockedOn's do-not-contact mark covers them (their phone or email from the reply, in their name)
+      const put = (D.next === 'lead' || D.next === 'contact') && x.contact && okId(x.contact.id), mark = put ? (await metMark({}, x.contact.id, { email: !!r.email, phone: !!r.phone }, !!(p.contact_id || p.lead_id))).join(' ') : '';
+      if (!here()) return; outMerge([x]); outDirty(); outRowDraw(x, me); top(); const say = t => mark ? toastOnly(`${t}${/\.$/.test(t) ? '' : '.'} ${mark}`, Math.max(3200, (t + mark).length * 55)) : toast(t);
+      if (D.next === 'lead' && x.lead) say(x.already ? 'It was a lead already.' : 'Lead made. Its next step is on Home.'); else if (D.next === 'contact' && x.contact) say(x.maybe_same ? `Saved. They may be the same person as someone in People: ${x.maybe_same}` : 'Saved in People.'); });
+  }
+
+  /* what's working (screen 8): the tracker's top figures, a batch a line, counted from the ticks and replies */
+  async function viewOutreachResults() {
+    header('Results', '', 0); actions(false); const me = ++PR.page;
+    main().innerHTML = `<div class="view-pad pr" id="prRes"><h1>Results</h1><div class="chip-row ld-tabs" role="tablist">${[['letter', 'Letters'], ['flyer', 'Flyer drops']].map(([k, t]) => `<button class="chip" type="button" role="tab" data-reskind="${k}" aria-selected="${PR.resKind === k}">${t}</button>`).join('')}</div><div id="prResBody"><div class="loading">Loading...</div></div></div>`;
+    top(); const word = k => k === 'flyer' ? 'flyers' : 'letters';
+    const load = async () => { const k = PR.resKind; let r; try { r = await sb.rpc('agent_outreach_results', { p_kind: k }); } catch (e) { r = { error: e }; } const box = $('#prResBody'); if (me !== PR.page || !box || k !== PR.resKind) return;
+      if (r.error || !r.data) { box.innerHTML = `<div class="card warnc tight" id="prResErr"><p class="small" style="margin:0">${netErr(r.error) ? 'The figures didn\'t load. Check you have signal, then try again.' : esc((r.error && r.error.message) || 'Try again.')}</p></div>`; return; }
+      const B = r.data.batches || [], A = r.data.all || {}; if (!B.length) { box.innerHTML = `<div class="card note tight" id="prResNone"><p class="small" style="margin:0">No ${k === 'flyer' ? 'flyer drops' : 'letters'} yet.</p></div>`; return; }
+      const draw = () => { box.innerHTML = `<table class="pr-res" id="prResTbl"><thead><tr><th scope="col">Batch</th><th scope="col">Delivered</th><th scope="col">Replies</th><th scope="col">Leads</th></tr></thead><tbody>${B.map(b => { const on = PR.resOpen === b.id; return `<tr data-res="${esc(b.id)}"><th scope="row"><button type="button" class="btn link" data-resopen="${esc(b.id)}" id="res-${esc(b.id)}" aria-expanded="${on}"><span translate="no">${esc(b.name)}</span></button></th><td>${b.delivered}</td><td>${b.replies}</td><td>${b.leads}</td></tr>${on ? `<tr class="pr-resmore"><td colspan="4"><p class="small">${[outN(b.appointments, 'appointment', 'appointments'), `${b.run} done`, `${b.listed} listed`, `${b.sold} sold`].join(', ')}.${b.came_back ? ` ${b.came_back} came back.` : ''}${b.per100 == null ? '' : ` ${outN(b.per100, 'reply', 'replies')} for every 100.`}</p>${plink('prospecting/batch/' + b.id, 'Open the batch')}</td></tr>` : ''}`; }).join('')}<tr class="pr-all"><th scope="row">All</th><td>${A.delivered}</td><td>${A.replies}</td><td>${A.leads}</td></tr></tbody></table>
+        <p class="small" id="prPer100">${A.per100 == null ? '' : `${outN(A.per100, 'reply', 'replies')} for every 100 ${word(k)}. `}Tap a batch for appointments, listings and sales.</p>`;
+        $$('[data-resopen]').forEach(b => b.addEventListener('click', () => { PR.resOpen = PR.resOpen === b.dataset.resopen ? null : b.dataset.resopen; draw(); const n = $('#res-' + b.dataset.resopen); if (n) n.focus({ preventScroll: true }); })); }; draw(); };
+    prKeys($('#prRes [role="tablist"]'), b => b.click());
+    $$('[data-reskind]').forEach(b => b.addEventListener('click', () => { PR.resKind = b.dataset.reskind; PR.resOpen = null; $$('[data-reskind]').forEach(x => x.setAttribute('aria-selected', String(x === b))); load(); }));
+    await load();
+  }
+
+  // a person's page: "Do not contact, asked 3 Nov", only when a stop is on their own record. One under another name says whose it is, one from
+  // People's own mark says that, and one for the same person's other name says who asked, with their other page when there still is one
+  async function outPersonStop(cid) {
+    let L = []; try { const { data, error } = await sb.from('outreach_stops').select('id,names,why,kind,asked_on,contact_id,lifted_at').eq('contact_id', cid).is('lifted_at', null).order('asked_on', { ascending: false }).limit(20); if (!error) L = (data || []).filter(x => x.kind !== 'died'); } catch (_) { }
+    const at = () => { const h = $('#ppPage h1'); return h && onPage('people/' + cid) && !$('#ppStop') ? h : null; }; if (!L.length || !at()) return;
+    const me = leadFoldP(at().textContent), W = me.split(' '), two = / and |&/.test(at().textContent), own = x => { const n = leadFoldP(x.names), w = n.split(' '); return n === me || (!two && W.length === 1 && w[0] === me) || (!two && w.length > 1 && W.length > 1 && (w.every(t => W.includes(t)) || W.every(t => w.includes(t)))); };
+    const rank = x => x.kind === 'status' ? 2 : own(x) ? 0 : 1, s = L.slice().sort((a, b) => rank(a) - rank(b))[0], m = /^The same person as (.+), who (asked not to be contacted|is marked do not contact in People)$/.exec(s.why || '');
+    let other = null; if (m) { try { const { data } = await sb.from('outreach_stops').select('contact_id,names,lifted_at').eq('names', m[1]).is('lifted_at', null).limit(20); other = (data || []).map(x => x.contact_id).find(x => okId(x) && x !== cid); } catch (_) { } }
+    const h = at(); if (!h) return;
+    const top1 = h.closest('[data-pf-head]') || h;
+    // the one that came from DNC itself: the tag says it while it is on. Taken off since, letters are still stopped, and he can let them go again here
+    if (s.kind === 'status') { if (DNC.has(cid) || DNC_MISS) return;
+      top1.insertAdjacentHTML('afterend', '<p id="ppStop" class="pr-stop"><span class="pill warnp">Letters to them are still stopped</span> <button class="btn link" type="button" id="ppLetGo">Let letters go again</button></p>');
+      $('#ppLetGo').addEventListener('click', async e => { const b = e.currentTarget; await dncLoad();   // (marked since this page opened, by LockedOn or on another device: never let go then)
+        if (DNC_MISS) return atBtn(b, 'Nothing changed. Whether they are marked do not contact couldn\'t be read just now. Try again.', 'err');
+        if (DNC.has(cid)) return atBtn(b, 'Nothing changed. They have been marked do not contact since you opened this page.', 'err');
+        if (!(await leadCall(b, 'agent_outreach_sweep', {}))) return;   // (first, so it knows the mark is off: marked again, their letters stop again)
+        for (const x of L.filter(y => y.kind === 'status')) if (!(await leadCall(b, 'agent_outreach_stop', { p: { stop: x.id, lift: true } }))) return;
+        outAfresh(); const l = $('#ppStop'); if (l) l.remove(); if (!onPage('people/' + cid)) return toast('Letters to them can go again.');
+        const lost = await viewPerson(cid, true); if (lost !== undefined) goalSaid(lost, 'Letters to them can go again.'); }); return; }
+    top1.insertAdjacentHTML('afterend', `<p id="ppStop" class="pr-stop"><span class="pill warnp">${own(s) || m ? `Do not contact, asked ${esc(outDay(s.asked_on))}` : `Do not contact <span translate="no">${esc(s.names)}</span>, asked ${esc(outDay(s.asked_on))}`}</span>${m ? ` <span class="small" id="ppStopWho">${m[2][0] === 'a' ? 'Asked' : 'Marked'} as <span translate="no">${esc(m[1])}</span>.${other ? ' ' + plink('people/' + other, 'Open that page') : ''}</span>` : ''}</p>`);
+  }
+
+  /* a phone as he typed it: a link to tap only for what is plainly a New Zealand number, so a tap never rings a stranger. Two numbers, each
+     plain, are a link each; an extension or anything else in the way is left as words. Seven digits alone are a Dunedin landline here,
+     because every letter in Prospecting goes to a Dunedin address. The rest is the directory's own rule (dirDial, dirTel, dirMailto, below),
+     which never takes seven digits alone: its people are not all here. */
+  const outDial = t => { const d = /^[\d\s().\u2010-\u2013-]+$/.test(t) ? t.replace(/\D/g, '') : ''; return dirDial(t) || (/^[2-9]\d{6}$/.test(d) ? '+643' + d : ''); };
+  const outTel = t => dirTel(String(t), outDial);
+
   /* ───────── The directory: Lawyers and Agents, part 1 (onboarding/DIRECTORY-PLAN.md) ─────────
      Tim, 10 December 2026: "The lawyers and competing agents spreadsheets should be available site wide as tables". The records come from the
      two registers through agent_directory_refresh (DIRECTORY-RUN.md); this page looks them up and corrects them. Everything is read
@@ -17955,7 +19941,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // numbers, each plain, are a link each; an extension, a number with no area code, or anything else in the way is left as words
   const DIR_NZ = /^0(?:[34679][2-9]\d{6}|21\d{6,8}|2[02-9]\d{7,8}|(?:800|508)\d{6,7})$/;
   const dirDial = t => { if (!/^\s*\+?[\d\s().\u2010-\u2013-]+$/.test(t)) return ''; let d = t.replace(/[^\d+]/g, ''); d = d.replace(/^(?:\+|00)?64(?=0?[2-9]\d{7})0?/, '0'); return DIR_NZ.test(d) ? '+64' + d.slice(1) : ''; };
-  const dirTel = t => { const bits = t.split(/(\s*(?:[\/,;|&]|\bor\b|\band\b)\s*)/i), nums = bits.map((x, i) => i % 2 ? '' : dirDial(x));
+  const dirTel = (t, dial = dirDial) => { const bits = t.split(/(\s*(?:[\/,;|&]|\bor\b|\band\b)\s*)/i), nums = bits.map((x, i) => i % 2 ? '' : dial(x));
     return nums.every((x, i) => i % 2 || x) ? bits.map((x, i) => i % 2 ? esc(x) : `<a href="tel:${nums[i]}" translate="no">${esc(x)}</a>`).join('') : `<span translate="no">${esc(t)}</span>`; };
   // the whole of it is the address: a "?" in one never starts a subject or a hidden copy
   const dirMailto = t => 'mailto:' + encodeURIComponent(t).replace(/%40/g, '@');
@@ -19244,7 +21230,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   I18N.init(); I18N.setHooks({ pick: c => chooseLang(c) });
   if (APP_TRANSLATION) { const l0 = readLocalLang(); if (l0 && l0 !== 'en') chooseLang(l0, { fromRecord: true }); }
 
-  // still "Loading..." after 20 seconds: say so, with a way out, rather than a blank wait
-  setTimeout(() => { const m = main(); const l = m && m.querySelector(':scope > .loading'); if (l && m.children.length === 1) m.innerHTML = `<div class="login-card" id="slowBoot"><h1>Still loading</h1><p class="lede">This is taking longer than it should. Check you have signal, then reload. If it keeps happening, close the other tabs of this site and try again.</p><div class="toolbar"><button class="btn primary" type="button" id="slowReload">Reload</button></div></div>`; const b = $('#slowReload'); if (b) b.addEventListener('click', () => location.reload()); }, 20000);
+  // still "Loading..." after 20 seconds: say so, with a way out, rather than a blank wait. The 20 seconds are counted for each wait of its
+  // own, from when that "Loading..." came up: one count from the opening caught whichever page he had just tapped (Tim, 27 December 2026).
+  // The "Loading..." stays on the page, out of sight, because a page draws only while it is there: a late answer still replaces this message.
+  { const lone = () => { const m = main(), l = m && m.querySelector(':scope > .loading'); return l && m.children.length === 1 ? l : null; }; let on = null, t = null;
+    const slow = l => { if (lone() !== l) return; l.style.display = 'none';
+      l.insertAdjacentHTML('afterend', `<div class="login-card" id="slowBoot"><h1>Still loading</h1><p class="lede">This is taking longer than it should. Check you have signal, then reload. If it keeps happening, close the other tabs of this site and try again.</p><div class="toolbar"><button class="btn primary" type="button" id="slowReload">Reload</button></div></div>`);
+      $('#slowReload').addEventListener('click', () => location.reload()); };
+    const look = () => { const l = lone(); if (l === on) return; clearTimeout(t); on = l; if (l) t = setTimeout(slow, 20000, l); };
+    if (main()) { new MutationObserver(look).observe(main(), { childList: true }); look(); } }
   boot().catch(e => { console.error(e); main().innerHTML = `<div class="login-card"><h1>Something went wrong</h1><p class="lede">Please refresh the page. If it keeps happening, call Tim on 027 562 7207.</p></div>`; });
 })();

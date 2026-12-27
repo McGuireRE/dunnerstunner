@@ -70,7 +70,7 @@ const out = {}; const errs = [];
     await shot(p, `home_${scheme}`);
     expect(o.homeFlags === 0, scheme + ' Home: the plain label is gone: ' + o.homeFlags);
     expect(JSON.stringify(o.start) === JSON.stringify([['First visit', 'processes/first-visit'], ['Appraisal report', 'appraisals/new'], ['Questions before we meet', 'processes/appraisal'], ['Disclosures check', 'processes/inspection'], ["Let's agree", 'processes/agreement'], ['Forms', 'processes/forms'], ['Draft an offer', 'processes/offer']]), scheme + ' Home: seven Start links: ' + JSON.stringify(o.start));
-    expect(JSON.stringify(o.lookUp) === JSON.stringify([['Sales library', 'appraisals/sales'], ['Lawyers and agents', 'directory']]), scheme + ' Home: two Look up links under Start, the Sales library and Lawyers and agents: ' + JSON.stringify(o.lookUp));
+    expect(JSON.stringify(o.lookUp) === JSON.stringify([['Sales library', 'appraisals/sales'], ['Lawyers and agents', 'directory'], ['Someone replied', 'prospecting/reply']]), scheme + ' Home: three Look up links under Start, the Sales library, Lawyers and agents and Someone replied: ' + JSON.stringify(o.lookUp));
     expect(o.needs.length >= 2 && o.needs.every(n => n.go && n.name === 'Open' && n.fs === '0px'), scheme + ' Home: each item keeps its Open button for screen readers, shown as a chevron: ' + JSON.stringify(o.needs));
     expect(!o.homeSide, scheme + ' Home: no sideways scroll');
     // a tap on the words of a row (not on the chevron) opens it
@@ -121,18 +121,18 @@ const out = {}; const errs = [];
     expect(!o.stepFoot.nav && o.stepFoot.bar && o.stepFoot.home && o.stepFoot.barBottom === 844 && o.stepFoot.homeW >= 44 && !(await side(p)), scheme + ' step page: one bar at the foot, with Home: ' + JSON.stringify(o.stepFoot));
     await p.click('#actHome'); await wait(p, 900); o.homeFromStep = [await at(p), await foot()];
     expect(o.homeFromStep[0] === '/portal/' && o.homeFromStep[1].nav && !o.homeFromStep[1].home, scheme + ' Home in the step bar goes Home, and the menu comes back: ' + JSON.stringify(o.homeFromStep));
-    // Properties: no count tiles; chips carry the counts; one + New with a short menu; compact rows that open
+    // Properties: no count tiles; chips carry the counts; one + New with a short menu; tiles that open
     await open(p, 'properties', 900);
     o.props = await p.evaluate(() => ({ stats: document.querySelectorAll('#main .stats, #main .stat').length, chips: Array.from(document.querySelectorAll('#main .chip-row .chip')).map(c => c.textContent.replace(/\s+/g, ' ').trim()), menuShut: document.getElementById('pNewMenu').hidden,
-      head: !!document.querySelector('#main thead') && getComputedStyle(document.querySelector('#main thead')).display, rows: Array.from(document.querySelectorAll('#main tr[data-prop]')).map(r => [r.querySelector('strong').textContent, r.querySelector('.p-sub') ? r.querySelector('.p-sub').textContent : '', Math.round(r.getBoundingClientRect().height)]), toolbar: !!document.querySelector('#main .toolbar #newAg') }));
-    expect(o.props.stats === 0 && JSON.stringify(o.props.chips) === JSON.stringify(['All 2', 'Before signing 1', 'Signed 1', 'Finished 0']) && o.props.menuShut && o.props.head === 'none' && !o.props.toolbar, scheme + ' Properties: chips with counts, no tiles, + New shut: ' + JSON.stringify(o.props));
-    expect(o.props.rows.length === 2 && o.props.rows.every(r => !/,/.test(r[0]) && /Dunedin/.test(r[1]) && r[2] <= 90) && o.props.rows.some(r => /Owner One|Onie/.test(r[1]) && /MRE-2026-1001/.test(r[1])), scheme + ' Properties: street on its own line, the rest below, compact: ' + JSON.stringify(o.props.rows));
+      head: !!document.querySelector('#main thead') && getComputedStyle(document.querySelector('#main thead')).display, rows: Array.from(document.querySelectorAll('#main li[data-prop]')).map(r => [r.querySelector('strong').textContent, (r.querySelector('.lt-l') || {}).textContent || '', Math.round(r.getBoundingClientRect().height)]), toolbar: !!document.querySelector('#main .toolbar #newAg') }));
+    expect(o.props.stats === 0 && JSON.stringify(o.props.chips) === JSON.stringify(['All 2', 'Before signing 1', 'Signed 1', 'Finished 0']) && o.props.menuShut && !o.props.head && !o.props.toolbar, scheme + ' Properties: chips with counts, no count tiles, + New shut: ' + JSON.stringify(o.props));
+    expect(o.props.rows.length === 2 && o.props.rows.every(r => !/,/.test(r[0]) && r[1] && !/Dunedin/.test(r[1]) && r[2] <= 300) && o.props.rows.some(r => /Owner One|Onie/.test(r[1]) && /MRE-2026-1001/.test(r[1])), scheme + ' Properties: street on its own line, the rest below, on a tile: ' + JSON.stringify(o.props.rows));
     await p.click('#pNew'); await wait(p, 200); o.newMenu = await p.$$eval('#pNewMenu:not([hidden]) button', l => l.map(b => b.textContent)); await shot(p, `properties_${scheme}`);
     expect(JSON.stringify(o.newMenu) === JSON.stringify(['Disclosures check', 'Questions before we meet', "Let's agree: new agreement"]) && !(await side(p)), scheme + ' + New opens a short menu: ' + JSON.stringify(o.newMenu));
     await p.click('#main h1'); await wait(p, 200); expect(await p.$eval('#pNewMenu', m => m.hidden), scheme + ' a tap elsewhere shuts the menu');
     await p.click('#pNew'); await wait(p, 200); await p.click('#newPl'); await wait(p, 900); o.newGo = await at(p);
     expect(o.newGo === '/portal/processes/appraisal', scheme + ' + New, Questions before we meet: starts it: ' + o.newGo);
-    await open(p, 'properties', 900); await p.click('tr[data-prop="P1"]'); await wait(p, 900);
+    await open(p, 'properties', 900); await p.click('li[data-prop="P1"]'); await wait(p, 900);
     expect((await at(p)) === '/portal/properties/P1', scheme + ' a row opens its property');
     // the property file: explanations under question marks
     // ── pass 2: the property file folds ──
@@ -145,12 +145,12 @@ const out = {}; const errs = [];
         h: Math.round(m.querySelector('.pf-page').getBoundingClientRect().height), rowH: Math.max(...Array.from(m.querySelectorAll('.pfold:not([open])')).map(f => Math.round(f.getBoundingClientRect().height))) }; });
     o.folds = await folds(); await shot(p, `property_${scheme}`);
     expect(!o.pf.strip && /^On the market since /.test(o.pf.stage) && o.pf.move && o.pf.next, scheme + ' property file: one stage line with Move to, and the next step open: ' + JSON.stringify(o.pf));
-    expect(JSON.stringify(o.pf.chips) === JSON.stringify(['Selling', 'Property', 'Owners', 'Disclosures', 'Files']) && !o.pf.h2.length && !o.pf.limitsShown && o.pf.dwellhub, scheme + ' property file: jump chips, no long headings or explanations: ' + JSON.stringify(o.pf));
-    expect(JSON.stringify(o.folds.map(f => f[0])) === JSON.stringify(['tl', 'fv', 'apr', 'buy', 'cp', 'area', 'off', 'forms', 'prop', 'own', 'insp', 'cr', 'files', 'stage', 'hist', 'rm']) && o.folds.every(f => f[3] === (f[0] === 'prop')), scheme + ' property file: every tile folds, only Property open: ' + JSON.stringify(o.folds));
+    expect(JSON.stringify(o.pf.chips) === JSON.stringify(['Selling', 'Property', 'Owners', 'Disclosures', 'Files']) && JSON.stringify(o.pf.h2) === '["People"]' && !o.pf.limitsShown && o.pf.dwellhub, scheme + ' property file: jump chips, no long headings or explanations: ' + JSON.stringify(o.pf));
+    expect(JSON.stringify(o.folds.map(f => f[0])) === JSON.stringify(['tl', 'dy', 'fv', 'apr', 'buy', 'cp', 'area', 'off', 'forms', 'prop', 'own', 'insp', 'cr', 'files', 'stage', 'hist', 'rm']) && o.folds.every(f => f[3] === (f[0] === 'prop')), scheme + ' property file: every tile folds, only Property open: ' + JSON.stringify(o.folds));
     const ff = Object.fromEntries(o.folds.map(f => [f[0], f]));
     expect(ff.off[2] === 'Form off · no offers' && ff.own[2] === 'Onie' && ff.insp[2] === 'Started, not finished' && ff.cr[2] === 'Not looked up' && ff.files[2] === 'None yet' && ff.stage[1] === 'Stage' && ff.stage[2] === 'On the market' && ff.hist[2] === 'Agreement countersigned' && ff.forms[2] === '0 of 1 signed' && ff.rm[2] === 'Kept', scheme + ' property file: each folded line carries its key fact: ' + JSON.stringify(o.folds));
     expect(ff.prop[4] && ff.cr[4] && ff.files[4], scheme + ' property file: explanations sit on the folded lines: ' + JSON.stringify(o.folds));
-    expect(o.pf.h <= 844 * 1.8 && o.pf.rowH <= 60, scheme + ' property file: under two phone screens (it was 6.6), one line per folded tile: ' + JSON.stringify([o.pf.h, o.pf.rowH]));
+    expect(o.pf.h <= 844 * 2.2 && o.pf.rowH <= 60, scheme + ' property file: about two phone screens with the full-width header Tim asked for on 25 December and the Diary line (it was 6.6), one line per folded tile: ' + JSON.stringify([o.pf.h, o.pf.rowH]));
     // a question mark on a folded line opens its balloon, not the tile
     await p.tap('#pf-files > summary .qm'); await wait(p, 200); o.pfTip = await tip(p);
     expect(o.pfTip && /25 MB each/.test(o.pfTip.text) && /Only you see these until you share one/.test(o.pfTip.text) && !(await p.$eval('#pf-files', f => f.open)), scheme + ' the photos balloon keeps the privacy line and leaves the tile shut: ' + JSON.stringify(o.pfTip));

@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
 <title>Dunedin Sales Report · McGuire Real Estate</title>
 <meta name="description" content="Every home sold in every Dunedin suburb over the last 12 months, with prices, photos and a chart for your suburb. Free, from Tim McGuire, McGuire Real Estate.">
 <meta property="og:type" content="website">
@@ -110,6 +111,16 @@ legend { font-size: 14.5px; padding: 0; margin: 0 0 6px; }
 [data-look="fun"] .err { color: var(--accent); }
 .ok { color: var(--ok-text); font-weight: 600; }
 .sent { max-width: 34em; }
+/* (110) "You're in", at the top of the report */
+#inBand { padding-bottom: 0; }
+.in-box { position: relative; border: 1px solid var(--accent); border-radius: 14px; background: var(--accent-soft); padding: 16px; max-width: 44em; }
+.in-box h2 { margin: 0 40px 6px 0; }
+.in-box p { margin: 0; overflow-wrap: anywhere; }
+.in-box .small { margin-top: 4px; }
+.in-box .err { margin-top: 8px; }
+.in-box .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.in-x { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; font: 26px/1 var(--body); color: var(--ink); background: none; border: 0; cursor: pointer; }
+[data-look="fun"] .in-box { border: 2px solid var(--ink); border-radius: 0; }
 /* the report */
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
 .chips button { font: 500 14.5px var(--body); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 7px 13px; cursor: pointer; min-height: 40px; }

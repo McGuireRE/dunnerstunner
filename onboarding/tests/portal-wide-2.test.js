@@ -75,26 +75,32 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     await snap(p, `property-${shotKey}`);
     // a jump chip and a fold still work
     await p.click('[data-pfjump="files"]'); await wait(p, 500); expect(await p.evaluate(() => document.querySelector('#pf-files').open), `${tag} property file: the Files chip opens its fold`);
-    // the lead
+    // a lead's old address: the person's page, with that goal open (105)
     await go(p, 'leads/' + LEAD.id, 1800); await wideMain(p, w, `${tag} lead`);
-    { const l = await r(p, '.ld-l'), rr = await r(p, '.ld-r'), work = await r(p, '#ldWork'), h1 = await r(p, '#ldPage h1');
+    { const l = await r(p, '.pp-l1'), rr = await r(p, '.pp-side'), work = await r(p, '#ldWork'), h = await r(p, '[data-pf-head]');
       beside(l, rr, `${tag} lead: the work and the facts`); expect(l.w > rr.w && work.l >= l.l - 1 && work.r <= l.r + 1, `${tag} lead: the next step is in the left column`);
-      expect(await p.evaluate(() => !!document.querySelector('.ld-r #ldSeen') && !!document.querySelector('.ld-r #ldGoalPeople')), `${tag} lead: the sighting and the people are on the right`); expect(h1.b <= l.t + 1, `${tag} lead: heading above both`); }
+      expect(await p.evaluate(() => !!document.querySelector('[data-goal][open] #ldSeen') && !!document.querySelector('[data-goal][open] #ldGoalPeople')), `${tag} lead: the sighting and the people are in the goal`); expect(h.b <= l.t + 1 && h.l <= 1 && h.r >= w - 20, `${tag} lead: the header is full width, above both`); }
     await snap(p, `lead-${shotKey}`);
+    // the home from a lead: one page too
+    await go(p, 'properties/' + LEAD.property_id, 1800); await wideMain(p, w, `${tag} home`);
+    { const a = await r(p, '#hmPage .pp-l1'), s = await r(p, '#hmPage .pp-side'); beside(a, s, `${tag} home: the lead and the facts`); expect(a.w > s.w, `${tag} home: left wider`); }
     // the person
     await go(p, 'people/' + LEAD.person.contact_id, 1800); await wideMain(p, w, `${tag} person`);
     { const a = await r(p, '.pp-l1'), s = await r(p, '.pp-side'); beside(a, s, `${tag} person: goals and details`); expect(a.w > s.w, `${tag} person: left wider`); }
     await snap(p, `person-${shotKey}`);
     // the lists
     await go(p, 'properties'); await wideMain(p, w, `${tag} Properties`);
-    { const rows = await p.$$eval('tr[data-prop]', els => els.map(e => { const x = e.getBoundingClientRect(), c = e.cells[2].getBoundingClientRect(); return { w: x.width, h: x.height, pillRight: c.right }; })); expect(rows.length === 2 && rows.every(x => x.w > 900 || w < 1000) && rows.every(x => x.h < 90), `${tag} Properties: one line a property (${JSON.stringify(rows)})`); }
+    const tilesOk = async (sel, n, what) => { const rows = await p.$$eval(sel + ' > li.lt', els => els.map(e => { const x = e.getBoundingClientRect(); return { h: x.height, w: x.width, pic: e.querySelector('.lt-pic').getBoundingClientRect().height }; })), cols = await p.$eval(sel, e => getComputedStyle(e).gridTemplateColumns.split(' ').length);
+      expect(rows.length >= n && rows.every(x => x.w < 420 && x.pic > 80 && x.h < 420) && cols >= 3, `${tag} ${what}: picture tiles, three or more across (${cols}, ${JSON.stringify(rows)})`); };
+    await tilesOk('#pPropTiles', 2, 'Properties');
     await snap(p, `properties-${shotKey}`);
     await go(p, 'people'); await wideMain(p, w, `${tag} People`);
-    { const rows = await p.$$eval('#pPeopleList > li', els => els.map(e => { const x = e.getBoundingClientRect(), a = e.querySelector('.what').getBoundingClientRect(), n = e.querySelector('.needbtns'); return { h: x.height, w: x.width, wl: a.left, wr: a.right, nl: n ? n.getBoundingClientRect().left : null, nt: n ? n.getBoundingClientRect().top : null, at: a.top, ab: a.bottom }; }));
-      expect(rows.length >= 1 && rows.every(x => x.h < 80 && (x.nl === null || (x.nl >= x.wr && x.nt < x.ab))), `${tag} People: name left, property beside it, one line (${JSON.stringify(rows)})`); }
+    { const rows = await p.$$eval('#pPeopleList > li', els => els.map(e => { const x = e.getBoundingClientRect(), a = e.querySelector('.lt-pic').getBoundingClientRect(), t = e.querySelector('.lt-t').getBoundingClientRect(); return { h: x.height, w: x.width, pic: a.height, under: t.top >= a.bottom - 1 }; }));
+      const cols = await p.$eval('#pPeopleList', e => getComputedStyle(e).gridTemplateColumns.split(' ').length);
+      expect(rows.length >= 1 && rows.every(x => x.under && x.w < 420 && x.pic > 80 && x.h < 420) && cols >= 3, `${tag} People: picture tiles, three or more across (${cols}, ${JSON.stringify(rows)})`); }
     await snap(p, `people-${shotKey}`);
     await go(p, 'appraisals'); await wideMain(p, w, `${tag} Appraisals`);
-    { const rows = await p.$$eval('tr[data-apvrow]', els => els.map(e => e.getBoundingClientRect().height)); expect(rows.length >= 1 && rows.every(h => h < 90), `${tag} Appraisals: one line an appraisal (${rows})`); }
+    await tilesOk('#apvRows', 1, 'Appraisals');
     await snap(p, `appraisals-${shotKey}`);
     await go(p, 'appraisals/sales'); await wideMain(p, w, `${tag} Sales library`);
     { const rows = await p.$$eval('#slList .sl-row', els => els.map(e => { const x = e.getBoundingClientRect(), s = e.querySelector('strong').getBoundingClientRect(), sm = e.querySelector('.sl-what > .small:not(.sl-facts)').getBoundingClientRect(), pl = e.querySelector('.sl-pills').getBoundingClientRect(); return { h: x.height, sr: s.right, sml: sm.left, pl: pl.left, st: s.top, smt: sm.top }; }));
@@ -156,16 +162,16 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
       const st = await p.evaluate(() => ({ disp: getComputedStyle(document.querySelector('.pf-two')).display, prop: document.querySelector('#pf-prop').open, own: document.querySelector('#pf-own').open, pos: getComputedStyle(document.querySelector('.pf-side')).position,
         order: [...document.querySelectorAll('.pf-page [data-pfold]')].map(e => e.dataset.pfold).join(',') }));
       expect(st.disp === 'block' && st.prop && !st.own && st.pos === 'static', `${t} property file: plain stack, only Property open (${JSON.stringify(st)})`);
-      expect(/^(tl,)?fv,apr,buy,cp,area,off,(forms,)?prop,own,(insp,)?(cr,)?files,imp,stage,hist/.test(st.order), `${t} property file: folds in today's order (${st.order})`); }
+      expect(/^(tl,)?dy,fv,apr,buy,cp,area,off,(forms,)?prop,own,(insp,)?(cr,)?files,imp,stage,hist/.test(st.order), `${t} property file: folds in today's order (${st.order})`); }
     if (w === 390) await snap(p, 'property-390');
     await go(p, 'leads/' + LEAD.id, 1800); await narrowMain(p, `${t} lead`);
-    { const l = await r(p, '.ld-l'), rr = await r(p, '.ld-r'); stacked(l, rr, `${t} lead`); expect(await p.evaluate(() => getComputedStyle(document.querySelector('.ld-two')).display) === 'block', `${t} lead: not a grid`); }
+    { const l = await r(p, '.pp-l1'), rr = await r(p, '.pp-side'); stacked(l, rr, `${t} lead`); expect(await p.evaluate(() => getComputedStyle(document.querySelector('.pp-two')).display) === 'block', `${t} lead: not a grid`); }
     await go(p, 'people/' + LEAD.person.contact_id, 1800); await narrowMain(p, `${t} person`);
     { const a = await r(p, '.pp-l1'), s = await r(p, '.pp-side'), c = await r(p, '.pp-l2'); stacked(a, s, `${t} person: goals then details`); stacked(s, c, `${t} person: details then files`); }
     for (const pg of ['properties', 'people', 'appraisals', 'appraisals/sales']) { await go(p, pg); await narrowMain(p, `${t} ${pg}`); }
     { const ok = await p.evaluate(() => { const w = document.querySelector('.sl-what'); return getComputedStyle(w).display === 'flex'; }); expect(ok, `${t} Sales library: row content stacks as before`); }
     await go(p, 'appraisals/sales'); { const d = await p.evaluate(() => getComputedStyle(document.querySelector('.sl-what')).display); expect(d !== 'grid', `${t} Sales library: not a grid (${d})`); }
-    await go(p, 'people'); { const d = await p.evaluate(() => getComputedStyle(document.querySelector('#pPeopleList > li')).display); expect(d === 'flex', `${t} People: rows are as before (${d})`); }
+    await go(p, 'people'); { const d = await p.evaluate(() => getComputedStyle(document.querySelector('#pPeopleList')).gridTemplateColumns.split(' ').length); expect(d === 2 || d === 3, `${t} People: tiles, two across on a phone, three on a tablet (${d})`); }
     for (const [route, grp] of [['appraisals/AVM/setup', '.aps-cols'], ['appraisals/AVM/sections', '.abs-cols']]) {
       await go(p, route, 1800); await narrowMain(p, `${t} ${route}`);
       const g = await p.evaluate(s => { const c = document.querySelector(s); return { cc: getComputedStyle(c).columnCount, gd: getComputedStyle(c.firstElementChild).display }; }, grp); expect(g.cc === 'auto' && g.gd === 'block', `${t} ${route}: one column, plain blocks (${JSON.stringify(g)})`);

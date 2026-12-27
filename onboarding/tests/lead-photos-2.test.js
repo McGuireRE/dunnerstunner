@@ -61,7 +61,7 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
       line: (document.querySelector('#ldStripN') || {}).textContent || '', fold: (document.querySelector('#ldRepoN') || {}).textContent || '' }));
     const fold = () => p.evaluate(() => [...document.querySelectorAll('#repoSaved .repo-item')].map(x => ({ doc: x.dataset.doc, on: !!x.querySelector('.ld-oncard'), pick: !!x.querySelector('[data-rp-card]'), share: !!x.querySelector('[data-rp-share]') })));
     await p.goto(PB);
-    await p.evaluate(([s, ag]) => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: ag } })); localStorage.setItem('mockdb', JSON.stringify(s)); localStorage.setItem('councilResults', '{}'); }, [seed(), AGENT]);
+    await p.evaluate(([s, ag]) => { localStorage.clear(); localStorage.setItem('mreLeadsView', '{"view":"list"}'); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: ag } })); localStorage.setItem('mockdb', JSON.stringify(s)); localStorage.setItem('councilResults', '{}'); }, [seed(), AGENT]);
     await go('leads');
     // a drawn picture (never a real place), made in the page so the uploader has real JPEG bytes to shrink and fingerprint
     const jpgBytes = async (sky, wall, roof) => Buffer.from(await p.evaluate(async ([sky, wall, roof]) => { const c = document.createElement('canvas'); c.width = 1200; c.height = 900; const g = c.getContext('2d');
@@ -81,25 +81,19 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     expect(okIds([ana, cam, bea, dup]) && dup !== bea && (b2.person.doubt_contact === bea), `set-up: people made, the second Bea waits on "Same person?" (${JSON.stringify(b2.person)})`);
     const pO1 = (await rpc('agent_lead_get', { p_id: o1.id })).property.id;
 
-    // 1. a buyer goal: the strip under the heading, filed with the person to connect with first, and the fold at the foot
+    // 1. a buyer's goal opens on their one page (105): their files are its Photos and documents fold, filed with them. No strip, no place
+    const openFold = async () => { await p.evaluate(() => { document.querySelector('#ldRepo').open = true; document.querySelectorAll('#ldRepo details:not(.repo-item)').forEach(d => { d.open = true; }); }); await wait(p, 300); };
+    const said = () => p.evaluate(() => (document.querySelector('#ldRepo') || {}).innerText || ''), foldN = async () => (await p.textContent('#ldRepoN')).trim();
     await nav('leads/' + a1.id);
-    expect(!!(await p.$('#ldStrip [data-repo-in="camera"][capture]')) && !!(await p.$('#ldStrip [data-repo-in="files"]')) && !!(await p.$('#ldRepo #repo [data-repo-in="shot"]')), 'buyer: the strip has Add photo and Add document, the fold a screenshot of the post');
-    expect(await p.evaluate(() => { const s = document.querySelector('#ldStrip'), sub = document.querySelector('#ldPage .ld-sub'), work = document.querySelector('#ldWork'), f = document.querySelector('#ldRepo'), seen = document.querySelector('#ldSeen');
-      return !!s && sub.compareDocumentPosition(s) === 4 && s.compareDocumentPosition(work) === 4 && !!f && seen.compareDocumentPosition(f) === 4 && !f.open; }), 'buyer: the strip under the heading, the fold below the sighting and closed');
-    expect(/^No photos or documents yet · Filed with Ana, as a buyer has no place · Only you see these/.test((await strip()).line), 'buyer: an empty strip says so, and whom files go with: ' + (await strip()).line);
-    await p.setInputFiles('#ldStrip [data-repo-in="camera"]', [await jpg('back.jpg', '#C9DDF0', '#F3EFE8', '#6E4B3A')]); await waitN('contact_id', ana, 1); await settle();
-    expect(/^1 photo · Filed with Ana, as a buyer has no place · Only you see these/.test((await strip()).line), 'buyer: "1 photo": ' + (await strip()).line);
-    await p.setInputFiles('#ldStrip [data-repo-in="camera"]', [await jpg('front.jpg')]); await waitN('contact_id', ana, 2); await settle();
-    const s2 = await strip();
-    expect(/^2 photos · Filed with Ana, as a buyer has no place · Only you see these · See all$/.test(s2.line) && s2.fold === '2', 'buyer: the approved count line "2 photos · Filed with Ana, as a buyer has no place · Only you see these": ' + JSON.stringify(s2));
+    expect((await p.evaluate(() => location.pathname)) === `/portal/people/${ana}/goals/${a1.id}` && !(await p.$('#ldStrip')) && !!(await p.$('#ppPage #ldRepo #repo [data-repo-in="camera"]')) && !!(await p.$('#ldRepo #repo [data-repo-in="files"]')) && !!(await p.$('#ldRepo #repo [data-repo-in="shot"]')), 'buyer: their page has Add photo, Add document and a screenshot of the post in its one fold');
+    expect(await p.evaluate(() => { const f = document.querySelector('#ldRepo'), seen = document.querySelector('#ldSeen'); return !!f && seen.compareDocumentPosition(f) === 4 && !f.open; }) && (await foldN()) === '0', 'buyer: the fold is below the goal, closed, and says none yet');
+    await openFold();
+    await p.setInputFiles('#ldRepo [data-repo-in="camera"]', [await jpg('back.jpg', '#C9DDF0', '#F3EFE8', '#6E4B3A')]); await waitN('contact_id', ana, 1);
+    await p.setInputFiles('#ldRepo [data-repo-in="camera"]', [await jpg('front.jpg')]); await waitN('contact_id', ana, 2);
     let dA = await docsC(ana);
     const photoOld = dA[0], photoNew = dA[1];
-    expect(s2.tiles.length === 2 && s2.tiles[0].doc === photoNew.id && s2.tiles[0].first && s2.tiles[0].on && s2.tiles.filter(t => t.on).length === 1, 'buyer: the newest photo is first and On the card: ' + JSON.stringify(s2.tiles));
-    await snap('1-buyer-goal-strip', null, 0);
-    await p.setInputFiles('#ldStrip [data-repo-in="files"]', [{ name: 'Wish list.pdf', mimeType: 'application/pdf', buffer: pdf }]); await waitN('contact_id', ana, 3); await settle();
-    expect(/^2 photos, 1 document · Filed with Ana/.test((await strip()).line), 'buyer: "2 photos, 1 document": ' + (await strip()).line);
-    await p.click('#ldRepo > summary'); await wait(p, 300);
-    await p.setInputFiles('#ldRepo [data-repo-in="shot"]', [await jpg('post.jpg', '#fff', '#C9D3E0', '#5B6573')]); await waitN('contact_id', ana, 4); await settle();
+    await p.setInputFiles('#ldRepo [data-repo-in="files"]', [{ name: 'Wish list.pdf', mimeType: 'application/pdf', buffer: pdf }]); await waitN('contact_id', ana, 3);
+    await p.setInputFiles('#ldRepo [data-repo-in="shot"]', [await jpg('post.jpg', '#fff', '#C9D3E0', '#5B6573')]); await waitN('contact_id', ana, 4);
     dA = await docsC(ana);
     const docA = dA.find(x => x.kind === 'Other'), shotA = dA.find(x => x.kind === 'Post or listing screenshot');
     const pathOk = x => x.contact_id === ana && x.property_id == null && x.bucket === 'property-files' && x.source === 'uploaded' && !x.shared_at && !x.read_result && !x.inspection_id;
@@ -107,49 +101,39 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     expect(dA.filter(x => x.kind === 'Photo').every(x => x.path === `people/${ana}/photos/${x.client_key}.jpg` && x.thumb_path === `people/${ana}/photos/${x.client_key}.thumb.jpg`), 'buyer: each photo under people/<person>/photos/<key>.jpg with its preview beside it');
     expect(!!docA && new RegExp(`^people/${ana}/docs/${docA.client_key}-Wish-list\\.pdf$`).test(docA.path) && !docA.thumb_path, 'buyer: Add document files a plain document under people/<person>/docs: ' + (docA && docA.path));
     expect(!!shotA && shotA.path.startsWith(`people/${ana}/docs/${shotA.client_key}-`) && shotA.thumb_path === `people/${ana}/docs/${shotA.client_key}.thumb.jpg`, 'buyer: Screenshot of the post files as the post\'s screenshot under people/<person>/docs: ' + (shotA && shotA.path));
-    expect(/^2 photos, 2 documents · Filed with Ana/.test((await strip()).line), 'buyer: the screenshot counts with the documents, as on a seller lead: ' + (await strip()).line);
+    await p.waitForFunction(() => document.querySelectorAll('#repoSaved .repo-item').length === 4, null, { timeout: 8000 }).catch(() => null);
 
-    // 2. the fold: the card's picture first with "On the card", "Show on the card" on each other picture, no Share on a person's file
-    let f = await fold();
-    expect(f.length === 4 && f[0].doc === photoNew.id && f[0].on && !f[0].pick, 'fold: the card\'s picture is listed first with "On the card": ' + JSON.stringify(f));
-    expect(f.filter(x => x.pick).map(x => x.doc).sort().join() === [photoOld.id, shotA.id].sort().join() && !f.find(x => x.doc === docA.id).pick, 'fold: "Show on the card" on the other photo and the screenshot, not the document');
+    // 2. the fold: "Use as their picture" on each picture, no Share on a person's file
+    await openFold(); let f = await fold();
+    expect(f.length === 4 && !(await p.$('[data-rp-card]')) && (await p.$$('#repoSaved [data-rp-me]')).length === 3 && !(await p.$(`#repoSaved .repo-item[data-doc="${docA.id}"] [data-rp-me]`)), 'fold: "Use as their picture" on both photos and the screenshot, not the document: ' + JSON.stringify(f));
     expect(f.every(x => !x.share) && !(await p.$('#ldRepo [data-rp-share]')) && !(await p.$('#ldRepo select#repoKind')) && !(await p.$('#ldRepo .repo-never')), 'fold: no Share, no kind list, nothing about sharing on a person\'s file');
     await p.click(`#repoSaved .repo-item[data-doc="${docA.id}"] [data-rp-edit]`); await wait(p, 300);
     const kinds = await p.$$eval(`#repoSaved .repo-item[data-doc="${docA.id}"] [data-re="kind"] option`, o => o.map(x => x.value));
     expect(kinds.join('|') === 'Photo|Post or listing screenshot|Other' && !(await p.$(`#repoSaved .repo-item[data-doc="${docA.id}"] [data-re="room"]`)), 'fold: a person\'s file offers only its three kinds and no room: ' + kinds.join('|'));
     await p.click(`#repoSaved .repo-item[data-doc="${docA.id}"] [data-re-cancel]`);
-    await snap('2-buyer-fold-show-on-card', '#repoSaved', 60);
+    await snap('2-buyer-fold', '#repoSaved', 60);
 
-    // 3. picking the card picture on a buyer goal: the screenshot; the strip, the fold and the database follow
-    await p.click(`#repoSaved .repo-item[data-doc="${shotA.id}"] [data-rp-card]`); await wait(p, 1000);
-    let d = await db();
-    expect(d.leads.find(l => l.id === a1.id).card_doc_id === shotA.id && !d.leads.find(l => l.id === a2.id).card_doc_id, 'pick: the goal holds the screenshot, the other goal nothing');
-    f = await fold(); let s = await strip();
-    expect(f[0].doc === shotA.id && f[0].on && f.filter(x => x.on).length === 1 && f.find(x => x.doc === photoNew.id).pick, 'pick: the fold lists the screenshot first, "On the card"; the newest photo can be picked again: ' + JSON.stringify(f));
-    expect(s.tiles[0].doc === shotA.id && s.tiles[0].first && s.tiles[0].on && s.tiles.filter(x => x.on).length === 1, 'pick: the strip shows the screenshot first, "On the card": ' + JSON.stringify(s.tiles));
-    // with no signal "Show on the card" says so and nothing changes
-    await p.evaluate(() => localStorage.setItem('mockOffline', '1')); await ctx.setOffline(true); await wait(p, 300);
-    await p.click(`#repoSaved .repo-item[data-doc="${photoOld.id}"] [data-rp-card]`); await wait(p, 600);
+    // 3. picking their picture: the circle, the fold and the database follow; with no signal it says so and nothing changes
+    const picked = async () => (await db()).crm_contacts.find(c => c.id === ana).card_doc_id || null;
+    await openFold(); await p.click(`#repoSaved .repo-item[data-doc="${shotA.id}"] [data-rp-me]`); await wait(p, 1200);
+    expect((await picked()) === shotA.id && !!(await p.$('[data-pf-circle].has img')), 'pick: the person holds the screenshot, and it is in the circle');
+    await p.evaluate(() => localStorage.setItem('mockOffline', '1')); await ctx.setOffline(true); await wait(p, 300); await openFold();
+    await p.click(`#repoSaved .repo-item[data-doc="${photoOld.id}"] [data-rp-me]`); await wait(p, 600);
     const offMsg = await p.evaluate(() => document.body.textContent.includes('This needs signal. Nothing has changed.'));
     await ctx.setOffline(false); await p.evaluate(() => { localStorage.removeItem('mockOffline'); window.dispatchEvent(new Event('online')); }); await wait(p, 400);
-    expect(offMsg && (await db()).leads.find(l => l.id === a1.id).card_doc_id === shotA.id && (await fold())[0].doc === shotA.id, 'pick: with no signal it says so plainly and changes nothing');
+    expect(offMsg && (await picked()) === shotA.id, 'pick: with no signal it says so plainly and changes nothing');
 
-    // 4. Ana's second goal shows the same files, with its own pick
+    // 4. Ana's second goal is the same page, with the same files
     await nav('leads/' + a2.id);
-    s = await strip();
-    expect(s.tiles[0].doc === photoNew.id && s.tiles[0].on && /^2 photos, 2 documents · Filed with Ana/.test(s.line), 'second goal: the same files, the newest photo on its card (no pick yet): ' + JSON.stringify(s));
-    await p.click('#ldRepo > summary'); await wait(p, 300);
-    await p.click(`#repoSaved .repo-item[data-doc="${photoOld.id}"] [data-rp-card]`); await wait(p, 1000);
-    d = await db();
-    expect(d.leads.find(l => l.id === a2.id).card_doc_id === photoOld.id && d.leads.find(l => l.id === a1.id).card_doc_id === shotA.id, 'second goal: its own pick, the first goal\'s unchanged');
+    expect((await p.evaluate(() => location.pathname)) === `/portal/people/${ana}/goals/${a2.id}` && (await foldN()) === '4', 'second goal: the same page and files');
 
-    // 5. the Leads list: each buyer goal shows its own card picture; a buyer goal with no person keeps the space
+    // 5. the Leads list: a buyer's picture is their circle's; a buyer goal with no person keeps the space
     await nav('leads');
-    await p.waitForFunction(() => [...document.querySelectorAll('#ldRows img.ld-pic')].filter(i => i.getAttribute('src')).length >= 2, null, { timeout: 8000 }).catch(() => null);
+    await p.waitForFunction(() => [...document.querySelectorAll('#ldRows img.ld-pic')].filter(i => i.getAttribute('src')).length >= 1, null, { timeout: 8000 }).catch(() => null);
     const li = id => `#ldRows .ld-goals > li[data-lead="${id}"]`;
     const listPic = async id => p.evaluate(sel => { const l = document.querySelector(sel), i = l && l.querySelector('img.ld-pic'); return { doc: i ? i.dataset.doc : '', img: !!(i && i.getAttribute('src')), cam: !!(l && l.querySelector('[data-ldcam]')), gap: !!(l && l.querySelector('.ld-pic.gap')) }; }, li(id));
-    let L1 = await listPic(a1.id), L2 = await listPic(a2.id), LN = await listPic(n1.id), LC = await listPic(c1.id);
-    expect(L1.img && L1.doc === shotA.id && L2.img && L2.doc === photoOld.id, `list: each of Ana's goals shows its own pick (${JSON.stringify([L1, L2])})`);
+    let L1 = await listPic(a1.id), LN = await listPic(n1.id), LC = await listPic(c1.id);
+    expect(L1.img && L1.doc, 'list: a buyer\'s goal shows a picture of theirs: ' + JSON.stringify(L1));
     expect(LN.gap && !LN.cam && !LN.img, 'list: the buyer goal with no person keeps the space, with no camera');
     expect(LC.cam && !LC.img && !!(await p.$(`${li(c1.id)} label.ld-pic.none[data-ldpic="c:${cam}"] input[data-ldcam="c:${cam}"][capture]`)), 'list: a buyer goal with a person and no picture has the camera square');
     // the camera square on a buyer goal files the photo with that person
@@ -160,33 +144,25 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     await wait(p, 3500);   // the toast from the last pick goes first
     await snap('3-leads-list-buyer-pictures', `#ldRows li[data-person="${ana}"]`, 230);
 
-    // 6. a removed picked picture: the card falls back to the newest photo
-    await nav('leads/' + a2.id);
-    await p.click('#ldRepo > summary'); await wait(p, 300);
-    await p.click(`#repoSaved .repo-item[data-doc="${photoOld.id}"] [data-rp-archive]`); await wait(p, 1200);
-    s = await strip();
-    expect(s.tiles[0].doc === photoNew.id && s.tiles[0].on, 'removed pick: the strip falls back to the newest photo: ' + JSON.stringify(s.tiles));
-    expect((await fold())[0].doc === photoNew.id && (await fold())[0].on, 'removed pick: so does the fold');
-    await nav('leads');
-    await p.waitForFunction(id => { const i = document.querySelector(`#ldRows li[data-lead="${id}"] img.ld-pic`); return !!i && !!i.getAttribute('src'); }, a2.id, { timeout: 8000 }).catch(() => null);
-    L2 = await listPic(a2.id);
-    expect(L2.doc === photoNew.id, 'removed pick: the Leads list falls back too: ' + JSON.stringify(L2));
+    // 6. a removed picked picture: the circle falls back to the newest one left
+    await nav('leads/' + a2.id); await openFold();
+    await p.click(`#repoSaved .repo-item[data-doc="${shotA.id}"] [data-rp-archive]`); await wait(p, 1200);
+    const now = (await rpc('agent_profile_pics', { p_contact: ana, p_property: null })).circle;
+    expect(!!now && now.doc === photoNew.id, 'removed pick: the circle falls back to the newest photo: ' + JSON.stringify(now));
 
-    // 7. a photo taken with no signal on a buyer goal waits on the phone, with the person, and files itself with them later
-    await nav('leads/' + a1.id);
+    // 7. a photo taken with no signal waits on the phone, with the person, and files itself with them later
+    await nav('leads/' + a1.id); await openFold();
     const before = (await docsC(ana)).length;
     await p.evaluate(() => localStorage.setItem('mockOffline', '1')); await ctx.setOffline(true); await wait(p, 300);
-    await p.setInputFiles('#ldStrip [data-repo-in="camera"]', [await jpg('no-signal.jpg', '#E8D7C9', '#F3EFE8', '#5B4A3A')]); await wait(p, 1500);
-    s = await strip();
+    await p.setInputFiles('#ldRepo [data-repo-in="camera"]', [await jpg('no-signal.jpg', '#E8D7C9', '#F3EFE8', '#5B4A3A')]); await wait(p, 1500);
     const q = await p.evaluate(() => new Promise(res => { const r = indexedDB.open('mre-repo', 1); r.onsuccess = () => { const g = r.result.transaction('queue', 'readonly').objectStore('queue').getAll(); g.onsuccess = () => res(g.result.map(x => ({ cid: x.cid, pid: x.pid, state: x.state, path: x.path }))); g.onerror = () => res([]); }; r.onerror = () => res([]); }));
-    expect((await docsC(ana)).length === before && s.tiles.some(t => /Waiting for signal/.test(t.wait)) && /1 still on this phone/.test(s.line), 'no signal: nothing filed, the strip shows it waiting on this phone: ' + JSON.stringify(s));
+    expect((await docsC(ana)).length === before && /Waiting for signal/.test(await said()), 'no signal: nothing filed, the fold shows it waiting on this phone: ' + (await said()).slice(0, 300));
     expect(q.length === 1 && q[0].cid === ana && !q[0].pid && q[0].path.startsWith(`people/${ana}/photos/`), 'no signal: the phone keeps it with the person: ' + JSON.stringify(q));
     await ctx.setOffline(false); await p.evaluate(() => { localStorage.removeItem('mockOffline'); window.dispatchEvent(new Event('online')); });
-    await waitN('contact_id', ana, before + 1); await settle();
+    await waitN('contact_id', ana, before + 1);
     const late = (await docsC(ana)).filter(x => !x.archived_at).pop();
     expect((await docsC(ana)).length === before + 1 && late.kind === 'Photo' && late.contact_id === ana && late.property_id == null && late.path === q[0].path, 'signal back: it files itself with the person');
-    s = await strip();
-    expect(!s.tiles.some(t => t.wait) && s.tiles[0].doc === shotA.id && s.tiles[0].on, 'signal back: nothing waiting; the picked screenshot stays on the card');
+    expect(!/Waiting for signal/.test(await said()), 'signal back: nothing waiting');
 
     // 8. a buyer goal with nobody yet: no uploader, one line that opens "Add the person to connect with"
     await nav('leads/' + n1.id);
@@ -203,7 +179,7 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     expect(!!(await p.$('#ppPage #ldRepo')) && (await p.textContent('#ldRepoN')).trim() === String(live.length) && !(await p.evaluate(() => document.querySelector('#ldRepo').open)), 'person: a closed fold, its count the files with them: ' + live.length);
     await p.click('#ldRepo > summary'); await wait(p, 400);
     const pf = await fold();
-    expect(pf.length === live.length && pf.every(x => !x.pick && !x.on && !x.share), 'person: their files listed, with no "Show on the card" and no Share');
+    expect(pf.length === live.length && pf.every(x => !x.share) && !(await p.$('[data-rp-card]')), 'person: their files listed, with no "Show on the card" and no Share');
     expect(/Add photo/.test(await p.textContent('#ldRepo label:has([data-repo-in="camera"])')) && /Add document/.test(await p.textContent('#ldRepo label:has([data-repo-in="files"])')), 'person: Add photo and Add document');
     await p.setInputFiles('#ldRepo [data-repo-in="files"]', [{ name: 'Pre-approval.pdf', mimeType: 'application/pdf', buffer: pdf }]); await waitN('contact_id', ana, live.length + 2);
     await p.waitForFunction(n => document.querySelectorAll('#repoSaved .repo-item').length >= n, live.length + 1, { timeout: 8000 }).catch(() => null);
@@ -211,36 +187,30 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     expect(pd.kind === 'Other' && pd.contact_id === ana && pd.path.startsWith(`people/${ana}/docs/`) && (await p.$$('#repoSaved .repo-item')).length === live.length + 1 && (await p.textContent('#ldRepoN')).trim() === String(live.length + 1), 'person: a document added here is filed with them and listed');
     await snap('4-person-page-fold', '#repoSaved', 260);
 
-    // 10. picking on a seller goal: the place's pictures; the Leads list shows the pick
-    await nav('leads/' + o1.id);
+    // 10. a seller's goal: the photos are the home's, on its own page; the Leads list shows the home's newest
+    await nav('properties/' + pO1);
     await p.setInputFiles('#ldStrip [data-repo-in="camera"]', [await jpg('o-front.jpg'), await jpg('o-back.jpg', '#C9DDF0', '#F3EFE8', '#6E4B3A')]); await waitN('property_id', pO1, 2); await settle();
     await p.waitForFunction(() => document.querySelectorAll('#ldPics button.ld-ptile').length === 2, null, { timeout: 8000 }).catch(() => null);
     const dO = await docsP(pO1), oOld = dO[0], oNew = dO[1];
-    expect((await strip()).tiles[0].doc === oNew.id, 'seller: the newest photo on the card before a pick');
-    await p.click('#ldRepo > summary'); await wait(p, 300);
-    const tag = id => p.$eval(`#repoPhotos [data-ord="${id}"] .ord-pic`, e => /On the card/.test(e.textContent));   // 082: a place's photos are tiles; the dots open one photo's own buttons
-    const tagNew = await tag(oNew.id); await p.click(`#repoPhotos [data-ord-more="${oNew.id}"]`); await wait(p, 200); const onNew = !!(await p.$('#repoOne .ld-oncard')) && !(await p.$('#repoOne [data-rp-card]'));
-    await p.click(`#repoPhotos [data-ord-more="${oOld.id}"]`); await wait(p, 200);
-    expect(tagNew && onNew && !(await tag(oOld.id)) && !!(await p.$(`#repoSaved .repo-item[data-doc="${oOld.id}"] [data-rp-card]`)) && !!(await p.$('#repoSaved [data-rp-share]')), 'seller: "On the card" and "Show on the card" in the fold; a place\'s photo can still be shared');
-    await p.click(`#repoSaved .repo-item[data-doc="${oOld.id}"] [data-rp-card]`); await wait(p, 1000);
-    s = await strip(); f = await fold();
-    expect((await db()).leads.find(l => l.id === o1.id).card_doc_id === oOld.id && s.tiles[0].doc === oOld.id && s.tiles[0].on && f.length === 1 && f[0].doc === oOld.id && f[0].on && (await tag(oOld.id)) && !(await tag(oNew.id)), 'seller: the pick is first and On the card in the strip and the fold');
+    expect((await strip()).tiles[0].doc === oNew.id, 'seller: the newest photo leads the strip');
+    await p.click('#ldRepo > summary'); await wait(p, 300); await p.click(`#repoPhotos [data-ord-more="${oOld.id}"]`); await wait(p, 200);
+    expect(!(await p.$('[data-rp-card]')) && !(await p.$('[data-rp-me]')) && !!(await p.$('#repoSaved [data-rp-share]')), 'seller: a place\'s photo can still be shared; its picture is chosen in the header (106)');
     await nav('leads');
     await p.waitForFunction(id => { const i = document.querySelector(`#ldRows li[data-lead="${id}"] img.ld-pic`); return !!i && !!i.getAttribute('src'); }, o1.id, { timeout: 8000 }).catch(() => null);
-    expect((await listPic(o1.id)).doc === oOld.id, 'seller: the Leads list shows the pick');
+    expect((await listPic(o1.id)).doc === oNew.id, 'seller: the Leads list shows it');
 
     // 11. "Same person": the duplicate's photo comes across to the kept person, kept where it was stored
     await nav('leads/' + b2.id);
-    await p.setInputFiles('#ldStrip [data-repo-in="camera"]', [await jpg('twin.jpg', '#D9E6D0', '#F0EBE0', '#7A5A44')]); await waitN('contact_id', dup, 1);
+    await openFold(); await p.setInputFiles('#ldRepo [data-repo-in="camera"]', [await jpg('twin.jpg', '#D9E6D0', '#F0EBE0', '#7A5A44')]); await waitN('contact_id', dup, 1);
     const tw = (await docsC(dup))[0];
     expect(!!tw && tw.path.startsWith(`people/${dup}/photos/`), 'same person: the photo is filed with the record just saved');
-    await p.click('#ldGoalPeople [data-dsame]'); await wait(p, 1500);
+    await p.locator('[data-dsame]').first().click(); await wait(p, 1500);
     d = await db();
     const moved = d.property_documents.find(x => x.id === tw.id);
     expect(moved.contact_id === bea && moved.path === tw.path && !d.property_documents.some(x => x.contact_id === dup) && !!d.crm_contacts.find(c => c.id === dup).archived_at, 'same person: the file is the kept person\'s now, stored where it was');
     expect(d.property_document_events.some(e => e.document_id === tw.id && e.kind === 'changed' && e.contact_id === bea && e.detail.person && e.detail.person.from === dup && e.detail.person.to === bea), 'same person: the store\'s record says who it moved from and to');
     await nav('leads/' + b1.id);
-    expect((await strip()).tiles.some(t => t.doc === tw.id), 'same person: Bea\'s other goal shows the photo');
+    expect((await fold()).some(t => t.doc === tw.id), 'same person: Bea\'s page shows the photo');
 
     // 12. what a person's file can never be (the database refuses, as 063's guard does)
     const ref = async (name, args) => (await call(name, args)).err || '';
@@ -276,8 +246,7 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     expect((await cardOf(a2.id)) === null, 'fits: a removed pick reads as none on agent_leads');
     await nav('leads/' + a1.id);
     const newestA = (await docsC(ana)).filter(x => !x.archived_at && x.kind === 'Photo' && x.thumb_path).pop();
-    s = await strip();
-    expect(!s.tiles.some(t => t.doc === dc[0].id) && s.tiles[0].doc === newestA.id && s.tiles[0].on, 'fits: the page treats the stale pick as none and shows the newest photo: ' + JSON.stringify(s.tiles));
+    { const now = (await rpc('agent_profile_pics', { p_contact: ana, p_property: null })).circle; expect(!!now && now.doc === newestA.id && !(await fold()).some(t => t.doc === dc[0].id), 'fits: the page treats the stale pick as none and shows the newest photo: ' + JSON.stringify(now)); }
     await nav('leads');
     await p.waitForFunction(id => { const i = document.querySelector(`#ldRows li[data-lead="${id}"] img.ld-pic`); return !!i && !!i.getAttribute('src'); }, a1.id, { timeout: 8000 }).catch(() => null);
     expect((await listPic(a1.id)).doc === newestA.id, 'fits: the Leads list shows the newest photo too');

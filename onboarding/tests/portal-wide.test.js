@@ -39,7 +39,7 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
   const portal = async (w, h, scheme) => {
     const { ctx, p } = await mk(w, h, scheme);
     await p.goto(PB);
-    await p.evaluate(([s, ag]) => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: ag } })); localStorage.setItem('mockdb', JSON.stringify(s)); localStorage.setItem('councilResults', '{}'); }, [seed(), AGENT]);
+    await p.evaluate(([s, ag]) => { localStorage.clear(); localStorage.setItem('mreLeadsView', '{"view":"list"}'); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: ag } })); localStorage.setItem('mockdb', JSON.stringify(s)); localStorage.setItem('councilResults', '{}'); }, [seed(), AGENT]);
     await p.goto(PB + 'leads'); await wait(p, 1000);
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
     const mary = await rpc(p, 'agent_lead_create', { p: { kind: 'seller', address: '12 Sample Road, Brighton, Dunedin', name: 'Mary Sample', phone: '021 555 0101' } });
@@ -72,7 +72,7 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
   });
   const frameChecks = async (p, w, tag) => {
     const x = await bar(p);
-    expect(x.links.length === 5, `${tag}: five menu links`);
+    expect(x.links.length === 6, `${tag}: six menu links, the Diary with them (100)`);
     expect(x.links.every(l => l.t < 80 && l.b - l.t >= 43.5), `${tag}: menu links sit in the top band and are 44 px tall (${JSON.stringify(x.links[0])})`);
     expect(x.navPos === 'fixed' && x.navPE === 'none' && x.linkPE === 'auto', `${tag}: menu box lets clicks through, links take them (${x.navPos} ${x.navPE} ${x.linkPE})`);
     expect(x.curUnder === '3px' && x.curTop === '0px', `${tag}: the current page has a 3 px underline, no top border (${x.curUnder} ${x.curTop})`);

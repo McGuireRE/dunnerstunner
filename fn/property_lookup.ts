@@ -12,6 +12,7 @@ import { makeDbRoute, makeHandler } from "./property_lookup_handler.ts";
 // maps.orc.govt.nz resets connections from the edge runtime (18 November 2026), while the database reaches it with pg_net: when a
 // direct connection fails, its GETs go through orc_http_start and orc_http_result (migration 015, service role only), and a direct
 // try is made again later (ROUTE_MEMO_MS in property_lookup_core.ts).
+const userClient = (authorization: string) => createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: authorization } } });
 const ORC_BY_DATABASE = makeDbRoute((fn, args) => admin().rpc(fn, args) as any);
 
 Deno.serve(makeHandler({
@@ -20,13 +21,14 @@ Deno.serve(makeHandler({
   routes: { "maps.orc.govt.nz": ORC_BY_DATABASE },
   agent: async (authorization) => {
     if (!authorization) return null;
-    const uc = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: authorization } } });
+    const uc = userClient(authorization);
     const { data: isAgent } = await uc.rpc("is_agent");
     if (!isAgent) return null;
     const { data } = await uc.auth.getUser();
     return data?.user?.email || "agent";
   },
   propertyExists: async (id) => { const { data } = await admin().from("properties").select("id").eq("id", id).maybeSingle(); return !!data; },
+  putPoint: async (authorization, p) => await userClient(authorization).rpc("agent_map_point", { p }) as any,
   recent: async (askedNorm, sinceIso) => {
     const { data } = await admin().from("council_lookups").select("id, created_at, status, property_id, result").eq("asked_norm", askedNorm).gte("created_at", sinceIso).order("created_at", { ascending: false }).limit(20);
     return data || [];

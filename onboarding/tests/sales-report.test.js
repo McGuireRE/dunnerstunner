@@ -511,7 +511,7 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     ({ ctx, p, perr } = await open({ url: URL0 + '?s=Rb_code-0001&from=sms' }));
     await p.waitForSelector('#txBox');
     expect(calls[0].action === 'text_open' && calls[0].code === 'Rb_code-0001' && calls[1].action === 'report' && calls[1].token === TOK, '071 code link: swapped for their own link, then the report: ' + calls.map(c => c.action).join(','));
-    expect(await p.evaluate(() => localStorage.getItem('mreSalesReport')) === TOK && await p.evaluate(() => location.search) === '?from=sms', '071 code link: the link kept on this device, ?s= taken out of the address bar (the tag stays)');
+    expect(await p.evaluate(() => localStorage.getItem('mreSalesReport')) === TOK && await p.evaluate(() => location.search) === '' && await p.evaluate(() => sessionStorage.getItem('mreSalesFrom')) === 'sms', '071 code link: the link kept on this device, ?s= taken out of the address bar (110: and the tag, kept by this tab)');
     expect(/Texts on for Rbvale\./.test(await p.textContent('#txBox')), '071 code link: the card says texts are on');
     expect(await p.evaluate(() => location.hash) === '#rbvale' && await p.textContent('#h1') !== 'A year of home sales, suburb by suburb', '077 code link: opens on the suburb the text was about: ' + await p.textContent('#h1'));
     await ctx.close();
@@ -594,7 +594,7 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
       await ctx.route(PK + '/portal/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
       await ctx.route('https://portal.dunnerstunner.co.nz/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
       await p.goto(start); await p.waitForSelector('#subList');
-      expect(p.url() === host + '/sales-report/?from=print' && calls.some(c => c.action === 'report' && c.token === TOK), 'the shell sends ' + start.split('#')[0] + ' to the page, with its tag and link: ' + p.url());
+      expect(p.url() === host + '/sales-report/' && await p.evaluate(() => sessionStorage.getItem('mreSalesFrom')) === 'print' && calls.some(c => c.action === 'report' && c.token === TOK), 'the shell sends ' + start.split('#')[0] + ' to the page, with its tag and link: ' + p.url());
       await ctx.close();
     }
     // ── review fixes ──
