@@ -403,17 +403,21 @@ create function public.claude_lead_open(l public.leads) returns boolean language
 create function public.claude_made_them(p_contact uuid) returns boolean language sql stable security definer set search_path to 'public' as $$
   select exists (select 1 from public.claude_filings f where f.kind = 'lead' and f.made->>'person' = p_contact::text and (f.made->>'person_made')::boolean) $$;
 
--- a lead Claude started doesn't open what was on the portal before it. If the person was there already (and has no open lead of Tim's own), the numbers
--- and emails kept before that lead stay on the portal; and notes on its home from before it always do. Null when nothing is held back
+-- a lead Claude started doesn't open what was on the portal before it. Unless Tim has an open lead of his own for them (or joined one into this), what is
+-- read back is what Claude was told, and what was added on their page since the lead began. Notes on its home from before it are never read
 create function public.claude_started(l public.leads) returns boolean language sql stable security definer set search_path to 'public' as $$
   select exists (select 1 from public.claude_filings f where f.kind = 'lead' and f.made->>'lead' = l.id::text) $$;
 create function public.claude_held(l public.leads) returns timestamptz language sql stable security definer set search_path to 'public' as $$
-  select case when public.claude_made_them(l.contact_id) then (select c.created_at from public.crm_contacts c where c.id = l.contact_id) else l.created_at end where public.claude_started(l) and not exists (select 1 from public.leads x where x.contact_id = l.contact_id and public.claude_lead_open(x) and not public.claude_started(x)) $$;
+  select l.created_at where public.claude_started(l) and not exists (select 1 from public.leads x where x.contact_id = l.contact_id and public.claude_lead_open(x) and not public.claude_started(x))
+    and not exists (select 1 from public.leads x where x.id in (select (y->0->>'id')::uuid from jsonb_array_elements(public.claude_same('lead', l.id)) y) and not public.claude_started(x)) $$;
 
--- was this number or email kept before then? Joining two people copies it with a new day, so the records joined into this one are asked too
+-- is this number or email held back? Only two kinds aren't: one Claude was given itself, and one added by hand since then, which the history shows. So a copy
+-- made by joining two people, whatever its day, stays held
 create function public.claude_kept(m public.crm_contact_methods, p_since timestamptz) returns boolean language sql stable security definer set search_path to 'public' as $$
-  select p_since is not null and (m.created_at < p_since or exists (select 1 from public.crm_contact_methods o where o.contact_id in (select (x->0->>'id')::uuid from jsonb_array_elements(public.claude_same('person', m.contact_id)) x)
-    and (o.kind = 'email') = (m.kind = 'email') and o.value_norm = m.value_norm and o.created_at < p_since)) $$;
+  select p_since is not null
+    and not exists (select 1 from public.crm_contact_changes h where h.contact_id = m.contact_id and h.target = m.id and h.what = 'method_add' and h.undo_of is null and h.at >= p_since)
+    and not exists (select 1 from public.claude_filings f where (f.kind = 'contact' and f.made->>'value' = m.value)
+      or (f.kind = 'lead' and (f.made->>'person_made')::boolean and m.value_norm = case when m.kind = 'email' then public.crm_norm_value('email', f.detail->>'email') else public.crm_norm_value('phone', f.detail->>'phone') end)) $$;
 
 -- the home (or homes) they own now. Told only to tell two people of one name apart
 create function public.claude_home_of(p_contact uuid) returns text language sql stable security definer set search_path to 'public' as $$
@@ -461,7 +465,7 @@ begin
   return jsonb_strip_nulls(jsonb_build_object('ref', 'lead:' || l.id, 'lead_kind', l.kind, 'name', public.claude_name(l.contact_id), 'address', coalesce(ad, nullif(btrim(l.place), '')),
     'phones', (select jsonb_agg(m.value order by m.is_primary desc, m.created_at) from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind in ('mobile', 'phone') and m.opted_out_at is null and not public.claude_kept(m, since)),
     'emails', (select jsonb_agg(m.value order by m.is_primary desc, m.created_at) from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind = 'email' and m.opted_out_at is null and not public.claude_kept(m, since)),
-    'on_the_portal', (select 'Their phone or email from before this lead is on their page on the portal, not here' where exists (select 1 from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind in ('mobile', 'phone', 'email') and public.claude_kept(m, since))),
+    'on_the_portal', (select 'They have a phone or email on the portal that is not read back here. Tim can open their page' where exists (select 1 from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind in ('mobile', 'phone', 'email') and public.claude_kept(m, since))),
     'left_out', (select count(*) || case count(*) when 1 then ' number or email' else ' numbers or emails' end || ' they asked not to be contacted on' from public.crm_contact_methods m where m.contact_id = l.contact_id and m.kind in ('mobile', 'phone', 'email') and m.opted_out_at is not null and not public.claude_kept(m, since) having count(*) > 0),
     'do_not_contact', case when public.claude_no_contact(l.contact_id) then true end,
     'last_note', left(nt.words, 600), 'last_note_on', to_char(nt.at at time zone 'Pacific/Auckland', 'YYYY-MM-DD'),
