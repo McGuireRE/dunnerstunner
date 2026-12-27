@@ -1908,7 +1908,7 @@ function lawyerForm(id, title, blurb) {
       <div class="pf-top">
       ${nextTile}
       ${PH && ((PH.people || []).length || (PH.interested || []).length) ? homePeopleHTML(PH) : ''}
-      ${flagsCard}
+      ${flagsCard}${PORTAL ? CLU.slot('property', id) : ''}
       <div class="pf-jump no-print" role="group" aria-label="Jump to">${chips.map(([k, l]) => `<button class="chip" type="button" data-pfjump="${k}">${l}</button>`).join('')}</div>
       </div>
       <div class="pfolds pf-l1">
@@ -1978,6 +1978,7 @@ function lawyerForm(id, title, blurb) {
     tlMount($('#tlCard'), id);   // 073 (read after the page is drawn; never waited on)
     buyTileFact(id);   // 085, the same way
     arMount();   // 086: its area reports
+    if (PORTAL) CLU.about(() => { if (leaveTyped()) RAW.viewProperty(id); });   // 111
     wireStageTile(id, p, inForce);
     offersTileWire(p, OFX);
     crWireProperty(p);
@@ -12374,12 +12375,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (p.indexOf(PORTAL_BASE) !== 0) return '';
     p = p.slice(PORTAL_BASE.length).replace(/^index\.html$/, '').replace(/\/+$/, '');
     // 100: the add screen says who or where it was opened from (diary/new?person=<id>); no other page has anything after a question mark
+    // 111: and Claude's own request to be approved, when Claude sent him here (claude?connect=<its challenge>&state=<its words>)
+    if (p === 'claude') { const q = new URLSearchParams(location.search), c = q.get('connect') || ''; if (/^[A-Za-z0-9_-]{43}$/.test(c)) return `claude?connect=${c}&state=${encodeURIComponent((q.get('state') || '').slice(0, 2000))}`; }
     if (p === 'diary/new') { const m = /[?&](person|property|lead|corrects)=([A-Za-z0-9_-]{1,64})(?:&|$)/.exec(location.search); if (m) return `${p}?${m[1]}=${m[2]}`; }
     return p;
   }
   // the page asked for before signing in, kept on this device for an hour, so the sign-in link brings Tim back to it
   function portalRemember() { const p = portalPath(); try { if (p) localStorage.setItem('portalReturn', JSON.stringify({ p, at: Date.now() })); else localStorage.removeItem('portalReturn'); } catch (_) { } }
-  function portalReturnTake() { try { const r = JSON.parse(localStorage.getItem('portalReturn') || 'null'); localStorage.removeItem('portalReturn'); if (r && typeof r.p === 'string' && Date.now() - r.at < 3600000 && /^[A-Za-z0-9_\/-]{1,300}(\?(person|property|lead|corrects)=[A-Za-z0-9_-]{1,64})?$/.test(r.p)) return r.p; } catch (_) { } return ''; }
+  function portalReturnTake() { try { const r = JSON.parse(localStorage.getItem('portalReturn') || 'null'); localStorage.removeItem('portalReturn'); if (r && typeof r.p === 'string' && Date.now() - r.at < 3600000 && /^[A-Za-z0-9_\/-]{1,300}(\?(person|property|lead|corrects)=[A-Za-z0-9_-]{1,64}|\?connect=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9._~!'()*%-]{0,9000})?$/.test(r.p)) return r.p; } catch (_) { } return ''; }
   function setAddr(path, mode) {
     const url = PORTAL_BASE + path;
     if (location.pathname + location.search !== url || location.hash) { try { history[mode === 'push' && CUR !== null && CUR !== path ? 'pushState' : 'replaceState']({ portal: path }, '', url); } catch (_) { } }
@@ -12568,6 +12571,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('settings/report-picture', 'reportPicture', () => viewReportPicture()),   // 080: the sales report's link picture
     R('messages/:id', 'contactMessage', m => viewContactMessage(m)),   // 038: a message sent through "Send a message"
     R('settings/security', 'security', () => viewSecurity()),   // 100: the lock on this device, and the sign-in code
+    // 111: Claude: approve it, see it, turn it off. And the photo link's landing: the home itself, with one card at the top
+    R('claude(?:\\?connect=([A-Za-z0-9_-]{43})&state=([A-Za-z0-9._~!\'()*%-]{0,9000}))?', 'claude', (c, s) => { let st = ''; try { st = decodeURIComponent(s || ''); } catch (_) { } return CLU.view(c, st); }),
+    R('properties/:id/photos', 'viewProperty', async p => { setAddr('properties/' + p, 'replace'); await RAW.viewProperty(p); const h = $('#main .pf-ht h1'); if (CUR === 'properties/' + p && h) CLU.photos(p, h.textContent.trim()); }),
     R('settings/dwellhub', 'dwellhub', () => viewDwellhub()),   // 056: the DwellHub connection
     R('settings/timeline', 'timelineTemplates', () => viewTimelineTemplates()),   // 073: Tim's timeline templates
     R('dwellhub/callback', 'dwellhub', () => viewDwellhubBack()),   // 056: back from DwellHub's approval page (the exact return address)
@@ -12647,7 +12653,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (/^prospecting\/(?!outreach$).+/.test(path)) return ['prospecting/outreach', 'Prospecting'];
     if (path === 'doubles') return ['', 'Home'];
     if (/^doubles\/.+/.test(path)) return ['doubles', 'Possible doubles'];
-    if (path === 'translations' || path === 'settings/about' || path === 'settings/security' || path === 'settings/timeline' || /^messages\//.test(path)) return ['', 'Home'];
+    if (path === 'claude' || path === 'translations' || path === 'settings/about' || path === 'settings/security' || path === 'settings/timeline' || /^messages\//.test(path)) return ['', 'Home'];
     if (/^directory(\/|$)/.test(path)) return ['', 'Home'];
     if (path === 'settings/report-picture') return ['appraisals', 'Appraisals'];
     if (path === 'settings/dwellhub' || path === 'dwellhub/callback') return ['appraisals/sales', 'Sales library'];
@@ -12884,7 +12890,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="ph-panel" id="pTileLook" hidden><div class="ph-rows" id="pLookUp">${homeRow('data-look="sales"', 'appraisals/sales', 'Sales library', 'Every sale on record')}${homeRow('data-look="directory"', 'directory', 'Lawyers and agents', 'Every one on the registers')}${homeRow('data-look="reply"', 'prospecting/reply', 'Someone replied', 'To a letter or a flyer')}</div></div>`;
   }
   // the Feed: what needs him, then the news (what a vendor did that asks nothing of him). Done and the like redraw this and nothing else.
-  let HOME_SEQ = 0;
+  let HOME_SEQ = 0, HOME_N = 0;   // HOME_N: how many need him, without what waits from Claude (111), which has its own cards above the rest
+  function homeCount() { const w = OFF.on ? 0 : CLU.waiting(), n = HOME_N + w, ok = $('#pNeeds > .okc'); $$('[data-phn]').forEach(x => { x.textContent = n || ''; }); if (ok) ok.hidden = w > 0; }
   async function homeFeed() {
     const s = ++HOME_SEQ, box = $('#pNeeds'); if (!box) return;
     let tidy = null;
@@ -12893,10 +12900,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 060: opened with no signal: only what this phone holds (kept captures that need his tap), and the rest says so
     const needs = OFF.on ? await capNeeds() : (await dashData()).needs;
     if (s !== HOME_SEQ || $('#pNeeds') !== box) return;   // Tim has moved on
-    const now = n => !n.news, count = needs.filter(now).length, news = needs.filter(n => n.news), had = box.contains(document.activeElement) || $('#pNews').contains(document.activeElement);
-    box.innerHTML = OFF.on ? (needs.length ? needsHTML(needs) : '') + '<p class="small" id="pNeedsOff">The rest of this list needs signal.</p>' : needsHTML(count ? needs : [], now);
+    const now = n => !n.news, mine = needs.filter(now).length, news = needs.filter(n => n.news), had = box.contains(document.activeElement) || $('#pNews').contains(document.activeElement);
+    box.innerHTML = OFF.on ? (needs.length ? needsHTML(needs) : '') + '<p class="small" id="pNeedsOff">The rest of this list needs signal.</p>' : needsHTML(mine ? needs : [], now);
     $('#pNews').hidden = !news.length; $('#pNewsList').innerHTML = news.length ? needsHTML(needs, n => n.news) : '';
-    $$('[data-phn]').forEach(x => { x.textContent = count || ''; });
+    HOME_N = mine; homeCount();
     needsWire(needs, homeFeed);
     if (had) $('#d-needs').focus({ preventScroll: true });
     await tidy;
@@ -12917,8 +12924,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="ph-cols">${dyColHTML()}
         <section class="ph-col ph-feed" aria-labelledby="d-feed"><div class="ph-head"><h2 id="d-feed">Feed<span class="ph-n" data-phn></span></h2></div>
           <h3 id="d-needs" tabindex="-1">Needs you</h3>
-          <div id="pNeeds"><div class="loading">Loading...</div></div>
-          ${OFF.on ? '' : '<div data-capbox="said"></div>'}<div id="pTidy"></div>
+          <div id="pClaudeW"></div><div id="pNeeds"><div class="loading">Loading...</div></div>
+          ${OFF.on ? '' : '<div data-capbox="said"></div>'}<div id="pTidy"></div><div id="pClaude"></div>
           <div id="pNews" hidden><h3>News</h3><div id="pNewsList"></div></div>
         </section>
       </div></div>
@@ -12931,7 +12938,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $$('[data-phtab]', page).forEach(x => x.setAttribute('aria-pressed', String(x === b))); setAddr(t === 'diary' ? 'diary' : '', 'replace'); }));
     const list = dyColWire();
     top(); SRCH.home($('#phRest'));   // 114: while there are words, what was found stands in place of the rest
-    await Promise.all([list, homeFeed()]);
+    HOME_N = 0; await Promise.all([list, homeFeed(), OFF.on ? null : CLU.home(homeCount)]);
   }
   // Processes: every way to start something
   function viewPortalProcesses() {
@@ -13306,6 +13313,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     leadsLoad: () => leadsLoad(), tfChip: (...a) => tfChip(...a), tileAddr: a => tileAddr(a), missing: m => viewPortalMissing(m), itsTime: (pid, cls) => PT.link(pid, '', cls) });
   // 106: the circle and the header at the top of a person's and a property's page (profile-ui.js)
   const PFU = window.PROFILE({ $, $$, esc, sb, atBtn, toast, netErr, links: l => repoLinks(l), clipList: () => hlList(), play: root => abWireVideos(root), still: f => hlStillOf(f), add: (f, ctx) => rqAdd(f, ctx), settled: items => rqSettled(items), upload: (p, b, m, k) => rqUpload(p, b, m, k) });
+  // 111: Tell Claude, Tim's side (claude-ui.js)
+  const CLU = window.CLAUDEUI({ $, $$, esc, sb, okId, atBtn, toast, netErr, main, top, header, actions, address: SB_URL + '/functions/v1/tell-claude', at: () => CUR, plink: (p, t, c) => plink(p, t, c), setAddr: (p, m) => setAddr(p, m), go: u => location.assign(u), shortDay: t => shortDay(t), fmtDT: t => fmtDT(t), nzIntl: p => nzIntl(p),
+    refused: e => { if (e) lkRefused(e); }, gone: el => TYPED.gone(el), diary: () => { if ($('#dyList')) dyListLoad(true); }, addPhotos: (files, pid) => rqAdd(files, { pid, kind: 'Photo' }) });
   // 108: a home's touch points and ties on its timeline page, and every home's timeline on Leads (pipeline-time.js)
   const PT = window.PIPETIME({ $, $$, esc, sb, okId, atBtn, toast, plink: (p, t, c) => plink(p, t, c), portalNav: p => portalNav(p), leadCall: (b, n, a, w) => leadCall(b, n, a, w), tileAddr: a => tileAddr(a), whose: l => PUI.whose(l), sheet: (t, b) => tlSheet(t, b), sheetClose: () => tlSheetClose() });
   // 114: one search bar (search-ui.js): Home's, and the magnifier's beside his picture
@@ -14881,7 +14891,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${leadAboutHTML(d, c, pFile)}
       ${noAddr ? ldAddrHTML(p) : ''}
       <section class="card tight ld-work" id="ldWork">
-        <div class="ld-next"><span class="k">Next step</span> <span class="v" id="ldStepV">${step ? `${esc(step.title)} <span class="small">${esc(shortDay(step.due_at))}</span>` : 'None set'}</span>${open && step ? ' <button class="btn link" type="button" id="ldStepDone">Done</button>' : ''}</div>
+        <div class="ld-next"><span class="k">Next step</span> <span class="v" id="ldStepV" data-step="${esc(step && okId(step.id) ? step.id : '')}">${step ? `${esc(step.title)} <span class="small">${esc(shortDay(step.due_at))}</span>` : 'None set'}</span>${open && step ? ' <button class="btn link" type="button" id="ldStepDone">Done</button>' : ''}</div>
         ${open ? `<details class="pf-edit" id="ldStepFold"><summary>${step ? 'Change the next step' : 'Set the next step'}</summary>
           <div class="row2 stack"><div><label class="f" for="ldStepT">What</label><input type="text" id="ldStepT" maxlength="200" value="${esc(step ? step.title : '')}" placeholder="Call after the weekend"></div>
           <div><label class="f" for="ldStepD">When</label><input type="date" id="ldStepD" value="${esc(step ? nzDayOf(step.due_at) : nzDayOf(Date.now()))}"></div></div>
@@ -14983,7 +14993,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const put = goalHold(); b.innerHTML = goalBodyHTML(G2); goalBodyWire(G2, whole); const lost = put(); dyBlockLoad();
       const g = Object.assign(goalOf(d2), { step: (d2.steps || []).find(s => !s.done_at) || null }), line = $('summary .pf-gs > .small', det); if (line) { line.innerHTML = esc(goalState(g)) + (g.status === 'open' && !g.became_file_at ? ' · ' + leadStepTxt(g) : ''); line.classList.toggle('due', g.status === 'open' && !!leadDue(g)); }
       goalSaid(lost, m); };
-    leadAboutWire(d);   // 099
+    leadAboutWire(d); CLU.tags();   // 099, 111
     if (G.rsu.length) signupWire(redraw);
     if ($('#ldPage #ldAddrFold')) ldAddrWire(d, redraw);
     // the next step, a touch in one tap, connect, LockedOn, close and reopen
@@ -15128,8 +15138,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (to[0] === 'properties') { setAddr(to.join('/'), 'replace'); portalView('viewProperty'); if (!p || p.profile_only) { GOAL_HAD = d; return viewHome(to[1], msg, id); } PF_FOLDS = { id: to[1], open: new Set(['lead', 'prop']) }; PF_GOAL = id; await RAW.viewProperty(to[1]); pfReveal($('#pf-lead')); return; }
     const G = await goalMore(d, 'who'); if (CUR !== at) return;
     const held = goalDraw(!!msg);
-    main().innerHTML = `<div class="view-pad ld-page" id="ldAlone"><span class="agent-flag af-plain">Only you see this</span><h1 translate="no">${esc(leadPlace(d))}</h1>${goalBodyHTML(G)}</div>`;
-    goalBodyWire(G, m => viewLead(id, m || true).then(lost => { if (lost !== undefined) goalSaid(lost, m); }));
+    main().innerHTML = `<div class="view-pad ld-page" id="ldAlone"><span class="agent-flag af-plain">Only you see this</span><h1 translate="no">${esc(leadPlace(d))}</h1>${goalBodyHTML(G)}${CLU.slot('lead', id)}</div>`;
+    CLU.about(m => viewLead(id, m)); goalBodyWire(G, m => viewLead(id, m || true).then(lost => { if (lost !== undefined) goalSaid(lost, m); }));
     if (msg !== true && typeof msg !== 'string') top();
     return held();
   }
@@ -15331,7 +15341,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${metAboutHTML(c, met)}
       ${personGetsHTML(c, Array.isArray(sus) ? sus : null)}
       ${personGoalsHTML(c, { open: gid, body: G ? goalBodyHTML(G) : gid ? '<p class="small" role="status">This goal didn\'t load. Check you have signal, then tap it again.</p>' : '' })}
-      ${arSlot('person', cid, true, true)}
+      ${CLU.slot('person', cid)}${arSlot('person', cid, true, true)}
       </div><div class="pp-side">
       ${profPersonHTML(c)}
       ${personTagsHTML(c)}
@@ -15362,7 +15372,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     repoWire('c:' + cid, pdocs, pview);   // 063
     tlPersonStage(c);   // 073: the stage of the home they are selling (read, never waited on)
     outPersonStop(cid);   // Prospecting: "Do not contact, asked 3 Nov", when their record has one (read, never waited on)
-    arMount();   // 086: their area reports
+    arMount(); CLU.about(redrawP);   // 086: their area reports; 111: what Claude filed about them
     const ag = $('#ppArchiveGo'); if (ag) ag.addEventListener('click', async () => { if (ag.dataset.sure !== '1') { ag.dataset.sure = '1'; ag.textContent = 'Tap again to archive'; return; }
       if (await leadCall(ag, 'agent_person_archive', { p_contact: cid })) { toast('Archived. They are under Archived on People.'); portalNav('people'); } });
     if (msg !== true && typeof msg !== 'string') top();
@@ -15409,6 +15419,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="pp-two"><div class="pp-l1">
       ${homePeopleHTML(H)}
       ${goals.length ? `<section class="card tight" id="hmGoals"><h2>${goals.length === 1 ? 'The lead' : 'Leads here'}</h2>${goalsHTML(goals, { open: gid, body: G ? goalBodyHTML(G) : gid ? '<p class="small" role="status">This goal didn\'t load. Check you have signal, then tap it again.</p>' : '' })}</section>` : ''}
+      ${CLU.slot('property', pid)}
       ${openG.length ? '' : `<div class="card note tight" id="hmStart"><p class="small" style="margin:0">${goals.length ? 'No lead is open here.' : 'This place is on record, with no lead on it and no property file.'}</p><div class="toolbar" style="margin:6px 0 0"><button class="btn ghost" type="button" id="hmStartGo">Start a lead</button></div></div>`}
       <section class="card tight dy-list" id="hmDiary"><h2>Diary${hvis.length ? ' and appraisal visits' : ''}</h2>${dyTapsHTML()}<div data-dykept="property:${esc(pid)}"></div><div data-dyblock="property:${esc(pid)}"><p class="small" role="status">Loading...</p></div></section>
       </div><div class="pp-side">
@@ -15416,7 +15427,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${profPropHTML(D, facts, docs, {})}
       </div></div></div>`;
     const redraw = m => !here() ? Promise.resolve() : viewHome(pid, m || true, goal).then(lost => { if (lost !== undefined) goalSaid(lost, m); });
-    PFU.mount({ kind: 'home', id: pid, name: title });
+    PFU.mount({ kind: 'home', id: pid, name: title }); CLU.about(redraw);   // 111 (read, never waited on)
     dyHomeSet(pid, title, goals, { visits: hvis }); dyPageWire('property', pid, [{ kind: 'property', id: pid, label: p0.address || title, sub: 'Their place' }], m => { toastOnly(m); dyBlockLoad(); });   // 100 (read, never waited on)
     goalsWire($('#hmGoals'), { mode: 'home', me: '', addr: g => { PF_SHUT = g ? '' : pid; goal = g; return at; }, redraw: () => redraw });
     if (G) goalBodyWire(G, redraw);
@@ -18176,11 +18187,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const hi = document.createElement('span'); hi.className = 'hdr-hi'; hi.id = 'hdrHi'; hi.setAttribute('aria-hidden', 'true'); hi.setAttribute('translate', 'no');
     const w = document.createElement('span'); w.className = 'acct no-print'; w.setAttribute('data-no-tr', '');
     w.innerHTML = `<button type="button" class="acct-btn" id="acctBtn" aria-haspopup="true" aria-expanded="false" aria-controls="acctMenu" aria-label="Your menu">T</button>
-      <div class="acct-menu" id="acctMenu" hidden><button type="button" id="acctAbout" hidden>About and contact</button>${plink('settings/security', 'Lock and sign-in code')}<button type="button" data-theme-toggle data-theme-word>Dark mode</button><button type="button" id="acctOut">Sign out</button></div>`;
+      <div class="acct-menu" id="acctMenu" hidden><button type="button" id="acctAbout" hidden>About and contact</button>${plink('settings/security', 'Lock and sign-in code')}${plink('claude', 'Claude')}<button type="button" data-theme-toggle data-theme-word>Dark mode</button><button type="button" id="acctOut">Sign out</button></div>`;
     host.append(hi, w); SRCH.button(host, w);
     $('#acctBtn').addEventListener('click', () => { const m = $('#acctMenu'); if (!m.hidden) return acctClose(); ACCT_AT = CUR; $('#acctAbout').hidden = !(SITE && (SITE.photo_url || APPR.aboutTabs().length)); m.hidden = false; $('#acctBtn').setAttribute('aria-expanded', 'true'); themeShow(); });
     $('#acctAbout').addEventListener('click', () => { acctClose(); openAbout($('#acctBtn')); });
-    $('#acctMenu a').addEventListener('click', () => acctClose());
+    $$('#acctMenu a').forEach(a => a.addEventListener('click', () => acctClose()));
     $('#acctOut').addEventListener('click', () => { acctClose(); $('#signOut').click(); });   // the one Sign out, with everything it asks first
     document.addEventListener('click', e => { if (!(e.target.closest && e.target.closest('.acct'))) acctClose(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#acctMenu').hidden) { e.preventDefault(); acctClose(true); } });

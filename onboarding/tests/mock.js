@@ -2083,7 +2083,9 @@ async function searchRpc(a){
     const ac=DAC().filter(x=>x.communication_id===m.id&&x.approved_at).sort((x,y)=>y.version-x.version)[0], names=[...new Set(who.map(x=>x[1]&&keptP(x[1])).filter(Boolean))];   // never diary_personal
     both(who,m.id,{k:'diary',a:m.corrects?'correction':m.channel,at:m.occurred_at,to:'diary/'+(m.corrects||m.id),w:names.map(c=>({id:c.id,n:dyName(c)})),t:[m.summary,m.subject,Object.values(m.met||{}).flat().filter(x=>typeof x==='string').join(', '),DAN().filter(x=>x.communication_id===m.id).map(x=>x.answer).join('\n'),ac&&ac.body]}); });
   T('first_visits').forEach(v=>put(v.property_id,null,v.id,{k:'visit',a:'notes',at:v.started_at,to:`properties/${v.property_id}/first-visit/${v.id}`,t:[v.notes]}));
-  T('qa_answers').forEach(x=>{ if(typeof x.value==='string') put(x.property_id,x.property_id?null:x.contact_id,x.id,{k:'answer:'+x.source,a:((T('qa_questions').find(y=>y.key===x.question_key)||{}).text)||'',at:x.answered_at,t:[x.value]}); });
+  T('qa_answers').forEach(x=>{ if(typeof x.value==='string') put(x.property_id,x.property_id?null:x.contact_id,x.id,{k:'answer:'+x.source,a:((T('qa_questions').find(y=>y.key===x.question_key)||{}).text)||'',at:x.answered_at,private:x.question_key==='client_heart',t:[x.value]}); });
+  T('property_notes').filter(n=>!n.removed_at).forEach(n=>put((PT().find(h=>keptH(h.id)===h&&slPropKey(h.address)===n.prop_key)||{}).id||(LD().find(l=>l.id===n.lead_id)||{}).property_id,null,n.id,{k:'homenote',a:n.audience,at:n.created_at,private:n.audience==='private',t:[n.body]}));
+  ((DB.claude||{}).filings||[]).filter(f=>f.kind==='note'&&f.state==='in').forEach(f=>{ const who=(f.about||[]).flatMap(g=>{ if(g.kind==='property') return [[g.id,null]]; if(g.kind==='person') return [[null,g.id]]; const l=LD().find(y=>y.id===g.id); return l?[[l.property_id,null],[null,l.contact_id]].concat(T('lead_people').filter(y=>y.lead_id===l.id).map(y=>[null,y.contact_id])):[]; }).filter(x=>x[0]||x[1]); if(who.length) both(who,null,{k:'claude',at:f.at,t:[f.words]}); });   // 111's notes, while they stand
   T('crm_tasks').forEach(t=>both([[t.property_id,null],[null,t.contact_id]],t.id,{k:'step',a:t.done_at?'done':'todo',at:t.done_at||t.due_at,t:[t.title,t.notes]}));
   T('appraisal_views').filter(v=>!T('record_shelf').some(s=>s.kind==='appraisal'&&s.record_id===v.id&&s.state==='removed')).forEach(v=>{ let h=''; const hit=[['',[v.title,v.prepared_for&&'for '+v.prepared_for,v.address].filter(Boolean).join(', ')]].concat((v.sections||[]).map(s=>{ if(s.type==='heading') h=s.text||''; return [h,typeof s.text==='string'?s.text:(s.items||[]).filter(x=>typeof x==='string').join('. ')]; })).find(x=>S1.has(x[1],q));
     if(hit) put(v.property_id,null,v.id,{k:'appraisal',a:hit[0],at:v.updated_at,to:'appraisals/'+v.id,t:[hit[1]]}); put(v.property_id,null,v.id,{k:'pricing',at:v.updated_at,to:'appraisals/'+v.id,private:true,t:[v.private_notes]});
@@ -2099,6 +2101,27 @@ async function searchRpc(a){
   let law=[]; for(const list of ['lawyers','agents']){ const r=await dirRpc('agent_directory',{p_list:list,p_q:'',p_opts:{limit:1000}},S&&S.user); ((r.data||{}).rows||[]).forEach(x=>{ const sub=list==='lawyers'?x.firm||'':[x.agency,x.office].filter(Boolean).join(', '); if(S1.has(x.name+' '+sub+' '+(list==='lawyers'?x.phone||'':''),q)) law.push({list,id:x.id,name:x.name,sub,top:S1.has(x.name,q)}); }); }
   law.sort((a,b)=>(b.top-a.top)||(a.name<b.name?-1:1)); const lt=await outRpc('agent_outreach',{p_q:q,p_opts:{limit:1}},S&&S.user), sl=await slRpc('agent_sales_library',{p_filter:{q}},S&&S.user);
   return ok({q,only:null,total,found,people:{n:law.length,rows:law.slice(0,20)},also:{letters:+((lt.data||{}).total)||0,sales:+((sl.data||{}).total)||0}}); }
+// 111: Tell Claude, Tim's side: the shapes agent_claude_* answer with (the rules themselves are tested on a real database, tell-claude-rollback.sql).
+// DB.claude = {conn:{on_at,last_used_at,off_at,off_why}|null, filings:[...], codes:[]}; with no DB.claude it is a database without 111
+const CL_RPCS=['agent_claude_approve','agent_claude_off','agent_claude_state','agent_claude_home','agent_claude_about','agent_claude_undo','agent_claude_yes','agent_claude_no'];
+function clRpc(name,a){ if(offline()) return bad('Failed to fetch'); if(!isAgentMe()) return bad('Agent only'); const C=DB.claude; if(!C) return bad('Could not find the function public.'+name+' in the schema cache');
+  const F=C.filings||=[], f=F.find(x=>x.id===a.p_id), today=t=>nzDate(t)===nzDate(Date.now()), state=()=>{ const c=C.conn||{}, w={}; ['note','contact','step','lead','entry','ask'].forEach(k=>{ w[k]=F.filter(x=>x.kind===k).length; }); w.undone=F.filter(x=>x.state==='undone').length;
+    return {on:!!c.on_at&&!c.off_at,since:c.on_at||null,last_used_at:c.last_used_at||null,off_at:c.off_at||null,off_why:c.off_why||null,week:w}; };
+  if(name==='agent_claude_state') return ok(state());
+  if(name==='agent_claude_off'){ if(C.conn&&!C.conn.off_at){ C.conn.off_at=stamp(); C.conn.off_why='tim'; } save(); return ok(state()); }
+  if(name==='agent_claude_approve'){ const p=a.p||{}; if(p.redirect!=='https://claude.ai/api/mcp/auth_callback') return bad('That didn\'t come from Claude, so it wasn\'t connected'); if(!/^[A-Za-z0-9_-]{43}$/.test(p.challenge||'')||!/^[0-9a-f]{64}$/.test(p.print||'')) return bad('That link is not complete. Start again in Claude'); (C.codes||=[]).push(p); save(); return ok({ok:true}); }
+  if(name==='agent_claude_home') return ok({waiting:F.filter(x=>x.state==='waiting'),today:F.filter(x=>today(x.at)&&['in','undone'].includes(x.state)).reverse()});
+  if(name==='agent_claude_about') return ok(F.filter(x=>['in','done'].includes(x.state)&&(x.about||[]).some(t=>t.kind===a.p_kind&&t.id===a.p_id)).reverse());
+  if(!f) return bad('That is not something Claude filed');
+  const step=()=>(DB.crm_tasks||[]).find(t=>t.id===(f.made||{}).task);
+  if(name==='agent_claude_undo'){ if(a.p_back){ if(f.state==='undone'){ f.state=f.was||'in'; if(f.kind==='step'&&f.task) DB.crm_tasks.push(f.task); } } else if(f.state!=='undone'){ if(!['in','waiting'].includes(f.state)) return bad('That one is settled, so it can\'t be undone from here'); f.was=f.state; f.state='undone'; if(f.kind==='step'&&step()){ f.task=step(); DB.crm_tasks=DB.crm_tasks.filter(t=>t!==f.task); } } save(); return ok(f); }
+  if(f.state!=='waiting') return bad('That one isn\'t waiting any more');
+  if(name==='agent_claude_no'){ f.state='no'; save(); return ok(f); }
+  const p=a.p||{}, d=f.detail||{}; if(d.signin&&!p.confirm) return ok(Object.assign({},f,{needs_confirm:'signin'}));
+  if(f.kind==='entry'){ const w='words' in p?p.words:f.words; if(!String(w).trim()) return bad('Write a few words first'); return Promise.resolve(diaryRpc('agent_diary_add',{p:{client_key:f.id,channel:d.how,words:w,on:d.on,tags:f.about.map(t=>({kind:t.kind,id:t.id})),source:'diary'}})).then(r=>{ if(r.error) return r; f.words=w; f.state='done'; f.made={entry:r.data.id}; save(); return ok(f); }); }
+  if(d.what==='remove_contact') DB.crm_contact_methods=(DB.crm_contact_methods||[]).filter(m=>m.id!==d.method);
+  if(d.what==='change_contact'){ const m=(DB.crm_contact_methods||[]).find(x=>x.id===d.method); if(m) m.value=d.new_value; }
+  f.state='done'; save(); return ok(f); }
 function rpc(name,a,o){ logCall('rpc:'+name); if(o&&(o.get||o.head)) urlArg('rpc:'+name,'args',a); try{ if(localStorage.getItem('mockFailRpc')===name) return bad('Failed to fetch'); if(localStorage.getItem('mockFaultRpc')===name) return bad('made-up database fault'); }catch(_){}
   // mockFailNth = '<function name>:<n>': only the n-th call to it since it was set fails (the signal drops for one call); it clears itself after
   try{ const f=(localStorage.getItem('mockFailNth')||'').split(':'); if(f[0]===name){ const c=(+localStorage.getItem('mockFailNthSeen')||0)+1; localStorage.setItem('mockFailNthSeen',String(c)); if(c===+f[1]){ localStorage.removeItem('mockFailNth'); localStorage.removeItem('mockFailNthSeen'); return bad('Failed to fetch'); } } }catch(_){}   // mockFailRpc = a function name: calling it fails, as with no signal
@@ -2107,6 +2130,7 @@ function rpc(name,a,o){ logCall('rpc:'+name); if(o&&(o.get||o.head)) urlArg('rpc
   // mockSlowRpc = {name: ms}: that function answers late (a slow connection)
   try{ const w=(JSON.parse(localStorage.getItem('mockSlowRpc')||'null')||{})[name]; if(w&&!(o&&o._late)) return new Promise(r=>setTimeout(r,w)).then(()=>rpc(name,a,Object.assign({},o,{_late:true}))); }catch(_){}
   if(name==='agent_search') return searchRpc(JSON.parse(JSON.stringify(a||{})));   // 114
+  if(CL_RPCS.includes(name)) return clRpc(name,JSON.parse(JSON.stringify(a||{})));   // 111
   if(SHELF_RPCS.includes(name)) return shelfRpc(name,a||{},S&&S.user);   // 058
   // 103: "Same person": either is marked "do not contact" and not swept yet: put on before anything moves, while the record still says so
   if(name==='agent_person_link_resolve'&&a&&a.p_same&&!offline()&&isAgentMe()){ const l=PLK().find(x=>x.id===a.p_link); if(l&&l.doubt&&l.doubt_contact_id&&!((l.source==='met'||metTouched(l.contact_id))&&((CT().find(x=>x.id===l.contact_id)||{}).custom||{}).joined_to!==l.doubt_contact_id&&metJoinNo(l,l.contact_id,l.doubt_contact_id))) oStRun([l.contact_id,l.doubt_contact_id]); }   // (101: not when that join is refused, as nothing of it is kept)

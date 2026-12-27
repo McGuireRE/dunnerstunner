@@ -37,7 +37,7 @@
 
   // what a line is called. how: the Diary's own word for a channel
   const REACH = { mobile: 'Mobile', phone: 'Phone', email: 'Email', address: 'Address', website: 'Website', social: 'Social' };
-  const PLAIN = { notes: 'Your notes', tag: 'Tag', met: 'How you met', want: 'What they want', aka: 'Also known as', title: 'Owners on the title', check: 'Disclosures check, your notes', file: 'File', offer: 'Offer', pricing: 'Appraisal, your pricing notes' };
+  const PLAIN = { notes: 'Your notes', claude: 'Your note, filed by Claude', tag: 'Tag', met: 'How you met', want: 'What they want', aka: 'Also known as', title: 'Owners on the title', check: 'Disclosures check, your notes', file: 'File', offer: 'Offer', pricing: 'Appraisal, your pricing notes' };
   const LEAD = { said: 'What tipped you off', notes: 'Lead notes', place: 'Lead, where', told: 'Lead, told by', signs: 'Lead, what you saw', closed: 'Lead, why it closed' };
   const THEIRS = { questionnaire: 'Questions before we meet', appraisal_priorities: 'Your priorities', appointment_confirmation: 'Before you met', seller_profile: 'Seller profile', quiet_list_seller_form: 'The Quiet List', quiet_list_listing: 'The Quiet List' };
   const and = L => L.length < 2 ? L.join('') : L.slice(0, -1).join(', ') + ' and ' + L[L.length - 1];

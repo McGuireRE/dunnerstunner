@@ -103,7 +103,7 @@ const small = (p, s) => p.$$eval(s, l => l.filter(e => e.getClientRects().length
     expect(await seen(p, '#acctBtn') && await p.textContent('#acctBtn') === 'T' && await p.getAttribute('#acctBtn', 'aria-label') === 'Your menu' && await p.getAttribute('#acctBtn', 'aria-haspopup') === 'true', '3: the round button');
     expect(!(await seen(p, '#signOut')) && !(await seen(p, '#themeBtn')) && !(await seen(p, '#hdrAvatar')), '3: the header\'s own buttons stand aside');
     await p.click('#acctBtn'); expect(await p.getAttribute('#acctBtn', 'aria-expanded') === 'true' && await seen(p, '#acctMenu'), '3: it opens');
-    out.acct = await p.$$eval('#acctMenu > *', l => l.filter(x => !x.hidden).map(x => x.textContent)); expect(JSON.stringify(out.acct) === JSON.stringify(['Lock and sign-in code', 'Dark mode', 'Sign out']), '3: no About with no picture or words: ' + out.acct);
+    out.acct = await p.$$eval('#acctMenu > *', l => l.filter(x => !x.hidden).map(x => x.textContent)); expect(JSON.stringify(out.acct) === JSON.stringify(['Lock and sign-in code', 'Claude', 'Dark mode', 'Sign out']), '3: no About with no picture or words: ' + out.acct);
     expect(!(await small(p, '#acctMenu > *')).length, '3: 44 px rows');
     await p.click('#acctMenu [data-theme-toggle]'); expect(await p.evaluate(() => document.documentElement.getAttribute('data-theme')) === 'dark' && await text('#acctMenu [data-theme-toggle]') === 'Light mode', '3: dark, and the words follow');
     await p.screenshot({ path: path.join(__dirname, 'out', 'home_menu_dark.png') });

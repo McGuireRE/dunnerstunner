@@ -22,7 +22,7 @@
   'use strict';
   const BOXES = 'input:not([type="hidden"]):not([type="file"]), textarea, select, [contenteditable="true"]';
   const PAGE_SAVE = /\b(save|done|send|confirm|finish|publish)\b/i, PART_SAVE = /\b(save|done|send|confirm|finish|publish|add|create|make|keep|use|record|update|mark|apply|approve|accept|ok|yes)\b/i;
-  const READS = /_(get|list|read|near|needs|status|usage|cached|library|medians|months|signups|runs|brief|doubles|reports|suburbs|for)$|^(is_agent|agent_leads|agent_people|agent_doubles|agent_people_cards|agent_pipeline|agent_home_timelines|agent_home_ties|agent_lockedon|agent_lockedon_check|agent_lockedon_mark|agent_tags|agent_met_about|agent_met_doubts|agent_met_tidy|agent_home_profile|agent_home_cards|agent_person_reach|agent_profile_kept|agent_profile_pics|agent_profile_circles)$/;
+  const READS = /_(get|list|read|near|needs|status|usage|cached|library|medians|months|signups|runs|brief|doubles|reports|suburbs|for)$|^(is_agent|agent_leads|agent_people|agent_doubles|agent_people_cards|agent_pipeline|agent_home_timelines|agent_home_ties|agent_lockedon|agent_lockedon_check|agent_lockedon_mark|agent_tags|agent_met_about|agent_met_doubts|agent_met_tidy|agent_home_profile|agent_home_cards|agent_person_reach|agent_profile_kept|agent_profile_pics|agent_profile_circles|agent_claude_home|agent_claude_about|agent_claude_state)$/;
   const READ_FNS = /^(doc-prefill|appraisal-fetch|property-lookup)$/;   // these read, look up or draft: nothing is saved by them
   const DRAFTS = /^(write_clause|draft)$/;   // nor by these, asked of a function that does other things too
   const TABLE = 'table';

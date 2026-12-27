@@ -78,6 +78,17 @@ const small = (p, s) => p.$$eval(s, l => l.filter(e => e.getClientRects().length
     await go('people/' + ID.ARI, 1500); await p.click('#hdrFind'); await wait(300); expect(/only this person/.test(await text('.only')) && await p.inputValue('#srQ2') === '', 'over: another page starts clean'); await type('parking'); expect(/off-street parking/.test(await text('#srOver')), 'over: this person\'s'); await p.keyboard.press('Escape'); await k.ctx.close();
   });
 
+  await part('private', async () => {
+    const s = seed(), at = new Date().toISOString(), k = await K.kit(b, errs), { p, wait, text, go } = k, about = [{ kind: 'property', id: ID.P12 }, { kind: 'person', id: ID.JO }], note = (id, words, state) => ({ id, kind: 'note', state, at, words, about, made: {}, detail: {} });
+    s.claude = { conn: { on_at: at }, filings: [note('CN1', 'They mentioned a marmalade cat over tea', 'in'), note('CN2', 'Marmalade taken back', 'undone')], codes: [] };
+    s.qa_answers = [{ id: 'QH', question_key: 'client_heart', property_id: ID.P12, value: 'Marmalade Hearttalk worry', source: 'first_visit', source_ref: X.FV, answered_at: at }];
+    s.property_notes = [{ id: 'PN1', prop_key: '12 example st|testville', audience: 'private', body: 'Marmalade Onlymine', created_at: at }, { id: 'PN2', prop_key: '12 example st|testville', audience: 'prospects', body: 'Marmalade Forprospects', created_at: at }];
+    await k.signIn(s); await go(''); await find(k, 'marmalade'); const h = `[data-srhit="h${ID.P12}"]`; if (await p.$(h + ' [data-srmore]')) { await p.click(h + ' [data-srmore]'); await wait(200); } out.claude = await text(h);
+    expect(/Your note, filed by Claude/.test(out.claude) && /marmalade cat/.test(out.claude) && /Hearttalk/.test(out.claude) && /Onlymine/.test(out.claude), 'private: on Home, everything: ' + out.claude); expect(!/taken back/.test(await text('[data-srres]')), 'private: a note taken back is not found'); expect(/marmalade cat/.test(await text(`[data-srhit="p${ID.JO}"]`)), 'private: Claude\'s note under the person too');
+    await go('properties/' + ID.P12, 1500); await p.click('#hdrFind'); await wait(300); await p.fill('#srQ2', 'marmalade'); await wait(700); out.folded = await text('#srOver');
+    expect(/2 private notes/.test(out.folded) && /marmalade cat/.test(out.folded) && /Forprospects/.test(out.folded) && !/Hearttalk|Onlymine/.test(out.folded), 'private: only this home: two folded: ' + out.folded); await p.click('[data-srshow]'); await wait(200); expect(/Hearttalk/.test(await text('#srOver')) && /Onlymine/.test(await text('#srOver')), 'private: shown on a tap'); await k.ctx.close();
+  });
+
   await part('never', async () => {
     const k = await K.kit(b, errs), { p, wait, go } = k; await k.signIn(seed());
     // a page a client is looking at: Show the campaign, presenting, and in person all take the header's own buttons away with this one

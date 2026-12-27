@@ -109,7 +109,7 @@ begin
     from public.property_inspections i cross join lateral jsonb_each(case when jsonb_typeof(i.notes) = 'object' then i.notes else '{}'::jsonb end) e where jsonb_typeof(e.value) = 'string';
   -- his notes on an address: on its home; on its lead; on the sale it was written beside
   return query with pk as materialized (select p.id, public.sales_prop_key(p.address) key from public.properties p where btrim(p.address) <> '' and not public.property_is_removed(p.id))
-    select coalesce(h.id, l.property_id), case when h.id is null and l.property_id is null then l.contact_id end, coalesce(s.id, l.id), 'homenote', n.audience, null::jsonb, n.created_at, case when h.id is null and l.id is not null then 'leads/' || l.id when h.id is null and s.id is not null then 'appraisals/sales/' || s.id end, false, array[n.body], null::uuid, null::timestamptz
+    select coalesce(h.id, l.property_id), case when h.id is null and l.property_id is null then l.contact_id end, coalesce(s.id, l.id), 'homenote', n.audience, null::jsonb, n.created_at, case when h.id is null and l.id is not null then 'leads/' || l.id when h.id is null and s.id is not null then 'appraisals/sales/' || s.id end, n.audience = 'private', array[n.body], null::uuid, null::timestamptz
     from public.property_notes n left join public.leads l on l.id = n.lead_id
     left join lateral (select pk.id from pk where pk.key = n.prop_key order by pk.id limit 1) h on true
     left join lateral (select ms.id from public.market_sales ms where h.id is null and l.id is null and (ms.addr_key = n.prop_key or n.prop_key = 'sale:' || ms.id) order by ms.sold_on desc, ms.id limit 1) s on true
@@ -141,6 +141,15 @@ begin
         (select q.body from public.diary_accounts q where q.communication_id = e.id and q.approved_at is not null order by q.version desc limit 1)], null::uuid, null::timestamptz
     from e left join v on v.communication_id = e.tags_of;
 
+  -- a note Claude filed for him (111), while it stands: under whoever it is about. One he took back is not read
+  return query with f as (select z.id, z.at, z.words, z.tags from public.claude_filings z where z.kind = 'note' and z.state = 'in' and btrim(z.words) <> ''),
+    g as (select f.id, e.v->>'kind' kd, public.diary_uuid(e.v->>'id') i from f cross join lateral jsonb_array_elements(case when jsonb_typeof(f.tags) = 'array' then f.tags else '[]'::jsonb end) e(v)),
+    v as (select g.id, g.i pp, null::uuid cc from g where g.kd = 'property' and g.i is not null union select g.id, null, g.i from g where g.kd = 'person' and g.i is not null
+          union select g.id, l.property_id, null from g join public.leads l on l.id = g.i where g.kd = 'lead' and l.property_id is not null
+          union select g.id, null, l.contact_id from g join public.leads l on l.id = g.i where g.kd = 'lead' and l.contact_id is not null
+          union select g.id, null, lp.contact_id from g join public.lead_people lp on lp.lead_id = g.i where g.kd = 'lead')
+    select v.pp, v.cc, f.id, 'claude', '', null::jsonb, f.at, null::text, false, array[f.words], null::uuid, null::timestamptz from f join v on v.id = f.id;
+
   -- the first visit's notes, and what was asked and answered: on a visit, on the forms sellers fill in, and Your priorities
   return query select v.property_id, null::uuid, v.id, 'visit', x.a, null::jsonb, v.started_at, 'properties/{pid}/first-visit/' || v.id, false, array[x.t], null::uuid, null::timestamptz
     from public.first_visits v cross join lateral (values ('notes', v.notes), ('next', v.next_note)) x(a, t) where btrim(coalesce(x.t, '')) <> '';
@@ -148,7 +157,7 @@ begin
       case x.source when 'first_visit' then (select 'properties/' || case when v.pp is null then public.diary_home_kept(f.property_id)::text else '{pid}' end || '/first-visit/' || f.id from public.first_visits f where f.id = x.source_ref)
         when 'questionnaire' then (select 'properties/' || case when x.property_id = r.property_id and v.pp is not null then '{pid}' else r.property_id::text end || '/appraisal/' || r.id from public.prelistings r where r.id = x.source_ref and r.property_id is not null)
         when 'appraisal_priorities' then (select 'appraisals/' || s.appraisal_id from public.appraisal_priorities r join public.appraisal_snapshots s on s.id = r.snapshot_id where r.id = x.source_ref) end,
-      false, array[case when x.source = 'appraisal_priorities' then nullif(concat_ws('. ', x.value->>'choice', x.value->>'text'), '') else public.search_walk(x.value) end], null::uuid, null::timestamptz
+      x.question_key = 'client_heart', array[case when x.source = 'appraisal_priorities' then nullif(concat_ws('. ', x.value->>'choice', x.value->>'text'), '') else public.search_walk(x.value) end], null::uuid, null::timestamptz
     from public.qa_answers x left join public.qa_questions q on q.key = x.question_key
     cross join lateral (select x.property_id pp, null::uuid cc where x.property_id is not null union all select null, x.contact_id where x.contact_id is not null) v
    where x.property_id is null or not public.property_is_removed(x.property_id) or v.pp is not null;
