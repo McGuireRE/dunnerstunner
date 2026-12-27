@@ -56,6 +56,10 @@ begin
   -- "Use a different email": the same form, with the code this phone had
   create function pg_temp.rw_form2(old text, ln text, em text, net text, fn text default 'Rwtest') returns jsonb language sql as $f$
     select public.report_public_signup(jsonb_build_object('first_name', fn, 'last_name', ln, 'email', em, 'old', old, 'stamp', public.report_stamp(((extract(epoch from clock_timestamp()) - 10) * 1000)::bigint)), net) $f$;
+  -- does an answer show a made-up mobile (029 9999 dddd)? The last four digits anywhere but in the public sales rows, whose thousands of random ids hold
+  -- any four digits by chance on live; and the whole number anywhere at all
+  create function pg_temp.rw_shows(x jsonb, d text) returns int language sql as $f$
+    select position(d in (x - 'rows')::text) + position('2999999' || right(d, 3) in regexp_replace(x::text, '[ -]', '', 'g')) $f$;
   create function pg_temp.rw_text(e text, net text) returns jsonb language plpgsql as $f$
   declare g public.text_log; k text := substr(md5(random()::text), 1, 12);   -- (the log never keeps the code itself, so the newest text gets one the check knows)
   begin
@@ -82,6 +86,8 @@ begin
       || ((select count(*) from g where coalesce(notes, '') || said ~* 'not confirmed|(?<!confirmed since: )another phone gave|may be the email') + (select count(*) from t where title ~* 'not confirmed|another phone')
         + (select count(*) from public.person_links where contact_id in (select id from p) and doubt is not null) + (select count(*) from g, jsonb_array_elements(pg_temp.rw_tim(g.id)) e where e->>'email_typed' is not null or e->>'another' = 'true')) || ' marked' $f$;
 
+  CHECK(pg_temp.rw_shows('{"rows": [["ab970812"]], "texts": {"mobile": "029 9999 9708"}}', '9708') > 0 and pg_temp.rw_shows('{"m": "ends 9708"}', '9708') > 0 and pg_temp.rw_shows('{"rows": [["+64 29 9999 9708"]]}', '9708') > 0
+    and pg_temp.rw_shows('{"rows": [["ab970812"]], "texts": {"mobile": null}}', '9708') = 0, 'the check for a mobile showing: finds one, and is not fooled by a sale''s id');
   -- ── the readers of Tim's emails: one list ──
   CHECK((select bool_and(public.report_tag_reader(t)) from unnest(array['email', 'newsletter', 'activepipe', 'email-2026', 'activepipe-spring', 'EMAIL']) t), 'his emails'' tags go straight in');
   CHECK((select not bool_or(public.report_tag_reader(t)) from unnest(array['', null, 'print', 'print-letters', 'text', 'front', 'website', 'facebook', 'emails', 'email_', 'newsletter-2', 'my-email', 'activepipes', 'email 1']) t), 'every other tag, and none, gets the form');
@@ -145,7 +151,7 @@ begin
   CHECK((select count(*) = 2 from public.crm_contact_methods where contact_id = s.contact_id and value_norm in ('rw-two@example.com', '02999999702')), 'journey 2: the email and the checked mobile are on their record');
   j := public.report_public_report(mt, 'rw-net-12');
   CHECK(j->'more' @> '{"address": true, "timing": "year", "call": true, "email": true}' and j->'texts'->>'state' = 'on' and j->'texts'->>'hidden' = 'true' and j->'texts'->'suburbs' = '["Rwvale", "Rwhill"]'::jsonb, 'journey 2: the laptop knows all of it is given');
-  CHECK(j::text !~ '9702|2 Rwtwo Street', 'journey 2: and shows neither the mobile nor the address');
+  CHECK(pg_temp.rw_shows(j, '9702') = 0 and position('2 Rwtwo Street' in j::text) = 0, 'journey 2: and shows neither the mobile nor the address');
   j := public.report_public_report(tk, 'rw-net-11'); CHECK(j->'more' @> '{"address": true, "timing": "year", "call": true, "email": false}' and j->'texts'->>'mobile' = '029 9999 9702' and j->'mail'->>'to' = 'rw-two@example.com', 'journey 2: the phone has its own, and is not told the link was opened');
 
   -- 3. the same, but given on the laptop; then the link is opened on the phone
@@ -204,7 +210,7 @@ begin
   -- 8. a reader from before (068, one code only) types their email on a new phone and opens the link there
   insert into public.report_signups (id, token_hash, first_name, last_name, email, mobile, mobile_norm, via, net_hash) select x, public.report_token_hash(public.report_token(x)), 'Rwtest', 'Rweight', 'rw-eight@example.com', '029 9999 9708', '02999999708', 'online', repeat('b', 64) from (select gen_random_uuid() x) y returning * into s;
   mt := public.report_token(s.id); j := public.report_public_report(mt, 'rw-net-22'); select * into s from public.report_signups where id = s.id; CHECK(jsonb_array_length(j->'rows') > 0 and not (j ? 'mail') and j->'more'->>'email' = 'true' and j->'texts'->>'mobile' = '029 9999 9708' and s.lead_id is not null and s.instant_at is null, 'journey 8: their old link opens as it did');
-  j := pg_temp.rw_in('Rweight', 'rw-eight@example.com', 'rw-net-23'); tk := j->>'phone'; CHECK(j->>'token' = mt and tk <> mt and position('9708' in public.report_public_report(tk, 'rw-net-23')::text) = 0, 'journey 8: their own link by email, and nothing of theirs on the new phone');
+  j := pg_temp.rw_in('Rweight', 'rw-eight@example.com', 'rw-net-23'); tk := j->>'phone'; CHECK(j->>'token' = mt and tk <> mt and pg_temp.rw_shows(public.report_public_report(tk, 'rw-net-23'), '9708') = 0, 'journey 8: their own link by email, and nothing of theirs on the new phone');
   perform public.report_public_more(tk, 'rw-net-23', '{"timing": "soon", "address": "8 Rweight Street, Rwvale"}'); j := public.report_public_report_kept(mt, 'rw-net-23', tk);
   CHECK(j->'more' @> '{"address": true, "timing": "soon", "email": true}' and j->'texts'->>'mobile' = '029 9999 9708' and public.report_public_report(tk, 'rw-net-23')->'more'->>'timing' = 'soon', 'journey 8: opened there: the old report, with the new answers');
   perform public.report_public_more(mt, 'rw-net-23', '{"consent": true}'); CHECK(pg_temp.rw_end('Rweight') = '1 person, 1 lead, 1 listed, 1 step, 0 marked' and (select consent and phone_says is null from public.report_signups where id = s.id), 'journey 8: one person, one lead, nothing marked, and a yes counts');
@@ -275,7 +281,7 @@ begin
   CHECK(length(tr[1]) > 3000 and tr[1] = tr[2], 'never opened, and opened by its owner: every answer to the typist is the same, to the byte');
   CHECK(tr[1] = tr[3], 'a sign-up of its own, and another phone of a known one: the same too');
   if tr[1] <> tr[2] or tr[1] <> tr[3] then out := out || E'\n[A] ' || tr[1] || E'\n[B] ' || tr[2] || E'\n[C] ' || tr[3] || E'\n'; end if;
-  j := public.report_public_report(mt, 'rw-net-34'); CHECK(position('9732' in j::text) = 0 and position('Rwtyped' in j::text) = 0 and position('9730' in tr[2]) = 0 and position('Rwhome' in tr[2]) = 0, 'neither sees the other''s mobile or address');
+  j := public.report_public_report(mt, 'rw-net-34'); CHECK(pg_temp.rw_shows(j, '9732') = 0 and position('Rwtyped' in j::text) = 0 and position('9730' in tr[2]) = 0 and position('Rwhome' in tr[2]) = 0, 'neither sees the other''s mobile or address');
   CHECK((select status = 'checked' and by_mail from public.report_texts where signup_id = s.id and mobile_e164 = '+642999999730') and exists (select 1 from public.report_signups x join public.report_texts y on y.signup_id = x.id where x.repeat_of = s.id and y.mobile_e164 = '+642999999732') and j->'texts'->>'state' = 'on' and j->'texts'->>'mobile' = '029 9999 9730', 'the phone''s number is kept beside the owner''s, whose texts go on');
   CHECK((select e->>'another' = 'true' and e->'texts'->>'mobile' = '029 9999 9732' from jsonb_array_elements(pg_temp.rw_tim(s.lead_id)) with ordinality x(e, o) where o = 2) and jsonb_array_length(pg_temp.rw_tim(s.lead_id)) = 2, 'and Tim sees both');
   select * into l from public.leads where id = s2.lead_id; j := pg_temp.rw_tim(s2.lead_id);
@@ -292,7 +298,7 @@ begin
   -- the owner's stop does not reach the typist's page, and the typist can't stop a number given through the link
   j := pg_temp.rw_in('Rwstop', 'rw-stop@example.com', 'rw-net-38'); tk := j->>'phone'; mt := j->>'token'; perform public.report_public_report(mt, 'rw-net-39'); perform public.report_public_texts(mt, 'rw-net-39', '{"suburbs": ["Rwvale"], "mobile": "029 9999 9734"}');
   j2 := public.report_public_texts(tk, 'rw-net-38', '{"stop": true}'); j3 := public.report_public_texts(tk, 'rw-net-38', '{"call": true}');
-  CHECK(j2->'texts'->>'state' = 'none' and j3->'mobile' = 'null'::jsonb and (j2::text || j3::text) !~ '9734' and (select status = 'waiting' and by_mail from public.report_texts where mobile_e164 = '+642999999734'), 'the phone can neither stop nor learn a number given through the link');
+  CHECK(j2->'texts'->>'state' = 'none' and j3->'mobile' = 'null'::jsonb and pg_temp.rw_shows(j2 - 'id', '9734') = 0 and pg_temp.rw_shows(j3 - 'id', '9734') = 0 and (select status = 'waiting' and by_mail from public.report_texts where mobile_e164 = '+642999999734'), 'the phone can neither stop nor learn a number given through the link');
 
   delete from public.offer_hits where kind like 'report%';
   -- B. a lead Tim has closed: whoever gives the email next is new. First, one never confirmed
@@ -353,7 +359,7 @@ begin
   -- an old code that is not a phone's own, or no code: nothing is written, and the answer is the same
   select md5(string_agg(id || coalesce(notes, '') || said, '|' order by id)) into snap from public.leads; n := (select count(*) from public.leads);
   foreach mt in array array['nonsense', repeat('A', 43), (j->>'token'), ''] loop j3 := pg_temp.rw_form2(mt, 'Rwcode', 'rw-code' || n || '@example.com', 'rw-net-51' || n); n := n + 1; CHECK((select string_agg(k, ',' order by k) from jsonb_object_keys(j3) k) = (select string_agg(k, ',' order by k) from jsonb_object_keys(j) k), 'an old code that proves nothing changes no answer'); end loop;
-  CHECK(snap = (select md5(string_agg(id || coalesce(notes, '') || said, '|' order by id)) from public.leads where contact_id not in (select id from public.crm_contacts where last_name = 'Rwcode')), 'and writes nothing on any lead');
+  CHECK(snap = (select md5(string_agg(id || coalesce(notes, '') || said, '|' order by id)) from public.leads where contact_id is null or contact_id not in (select id from public.crm_contacts where last_name = 'Rwcode')), 'and writes nothing on any lead');   -- (live has leads with no person yet)
   select * into s from public.report_signups where email_ask = 'rw-ann1@example.com'; for n in 1 .. 14 loop perform pg_temp.rw_form2(j->>'phone', 'Rwmany' || chr(96 + n), 'rw-many' || n || '@example.com', 'rw-net-52' || n); end loop;
   CHECK((select (length(notes) - length(replace(notes, 'has since given another email', ''))) / length('has since given another email') = 10 from public.leads where id = s.lead_id), 'one line a sign-up, and ten a day at most');
   -- a sale text reader: the first email in place, with its 3 a day; after that the form
@@ -643,6 +649,6 @@ begin
   REFUSED(update public.report_signups set phone_says = '[]' where last_name = 'Rwtypb', 'report_signups_instant_check', 'answers that are not a list of answers');
   REFUSED(perform public.report_signup_join((select id from public.report_signups where last_name = 'Rwfile')), 'A repeat has no lead', 'joining a repeat');
 
-  out := case when bad = 0 then 'all ' || good || ' checks passed' else 'PROBLEMS: ' || bad || ' of ' || (good + bad) end || E'\n' || out;
+  out := case when bad = 0 then 'all ' || good || ' checks passed' else 'PROBLEMS: ' || bad || ' of ' || (good + bad) || ': ' || coalesce((select string_agg(x, '; ') from regexp_split_to_table(out, '; ') x where x ~ '(IS WRONG|WAS ALLOWED|FAILED IN OTHER WORDS)'), '') end || E'\n' || out;   -- what is wrong comes first, so a shortened answer still names it
   raise exception 'ROLLBACK %', out;
 end $t$;
