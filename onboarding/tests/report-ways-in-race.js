@@ -13,14 +13,13 @@
 //            first: the lead says so before it closes, and there is nothing to tell.
 //   late     Tim closes the lead at the very moment the same email is typed on another phone: the form does not wait for him, so that phone is one of
 //            a lead closed since: its call still emails him, saying the lead is closed. The next to type it is new, with a lead of their own.
-//   change   a phone changes its email while two more people give the old one. With another phone on it already: the old sign-up, its lead and its
-//            link stay, and the phone has a new sign-up. With none: a typing slip, moved in place, and the next to give the old email is new. With
-//            none until the form gets there first: as the first.
-//   swap     two phones change to each other's email at once: no deadlock, and each has a lead and a link of its own.
+//   change   "Use a different email" (the form, with the phone's old code) while two more people give the old one: always a new sign-up with a lead
+//            and a link of its own, the old one as it was, and "Same person?" asked, whichever goes first and whoever else has the old email.
+//   swap     two phones change to each other's email at once: no deadlock, and each goes on with a report of its own.
 //   join     another phone opens the emailed link in two tabs while the first phone gives an address: no deadlock, one lead, every answer on it.
 //   stop     one checked number on two sign-ups: stopped on the page while a STOP reply lands, and while Tim taps Stop, and while the daily run
 //            picks its texts: no deadlock, both requests stopped, and no run after it picks another (one it had picked already may go).
-// Control (to show the test sees a deadlock when there is one): "resend" with "Send it again" made to wait for the email's lock.
+// Control (to show the test sees a deadlock when there is one): "resend" with "Send it again" holding its sign-up for update, as a form can't share.
 // Makes a scratch database from the stand-in (SR_TEMPLATE, default lv_tpl: lc_tpl from tests/leads-cards-build.sh with 099, 101 and 103 put on),
 // applies 110, then invented rows (Rwrace names). Nothing is sent.
 // Run: TZ=Pacific/Auckland node onboarding/tests/report-ways-in-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js)
@@ -43,7 +42,7 @@ const copyFn = async (sig, name, edits) => {
   await q1(def + ';');
 };
 let net = 0;
-const form = (fn, last_, em) => `select public.${fn}(jsonb_build_object('first_name', 'Rwrace', 'last_name', '${last_}', 'email', '${em}', 'stamp', public.report_stamp(((extract(epoch from clock_timestamp()) - 10) * 1000)::bigint)), 'rw-race-${++net}', false, null);`;
+const form = (fn, last_, em, old) => `select public.${fn}(jsonb_build_object('first_name', 'Rwrace', 'last_name', '${last_}', 'email', '${em}', 'old', '${old || ''}', 'stamp', public.report_stamp(((extract(epoch from clock_timestamp()) - 10) * 1000)::bigint)), 'rw-race-${++net}', false, null);`;
 const tally = em => q1(`select count(*) filter (where repeat_of is null and lead_id is not null) || '|' || count(*) filter (where repeat_of is not null and lead_id is null) || '|' || count(distinct token_hash) || '|' || (select count(*) from public.leads l where exists (select 1 from public.report_signups s where s.lead_id = l.id and s.email_ask = '${em}')) from public.report_signups where email_ask = '${em}'`);
 
 (async () => {
@@ -55,10 +54,9 @@ const tally = em => q1(`select count(*) filter (where repeat_of is null and lead
       insert into public.market_sales (suburb, sold_on, price, source, address, days_to_sell, created_at) values ('Rwvale', current_date - 9, 600000, 'other', '20 Rwexample Street', 12, now() - interval '2 days'); delete from public.report_cache where id = 1; select public.report_cache_fresh();`);
     const SIG = 'public.report_public_signup(jsonb,text,boolean,text)', END = '  return public.report_link_send(s);';
     await copyFn(SIG, 'rw_form_slow', [[END, '  perform pg_sleep(0.8);\n' + END]]);
-    const AGAIN = 'public.report_public_text_email(text,text,text)', TAKE = "      if not pg_try_advisory_xact_lock(hashtext('report-signup:' || em))", MOVED = '  perform public.report_hit(\'report_send\', \'sig:\' || s.id::text);';
-    await copyFn(AGAIN, 'rw_again_slow', [[TAKE, '      perform pg_sleep(0.8);\n' + TAKE]]);
-    await copyFn(AGAIN, 'rw_again_ctl', [[TAKE, "      perform pg_sleep(0.8); perform pg_advisory_xact_lock(hashtext('report-signup:' || em));\n" + TAKE]]);
-    await copyFn(AGAIN, 'rw_change_slow', [[MOVED, '  perform pg_sleep(0.8);\n' + MOVED]]);
+    const AGAIN = 'public.report_public_text_email(text,text,text)', TAKE = "  perform pg_advisory_xact_lock(hashtext('report-signup:' || em));";
+    await copyFn(AGAIN, 'rw_again_slow', [[TAKE, '  perform pg_sleep(0.8);\n' + TAKE]]);
+    await copyFn(AGAIN, 'rw_again_ctl', [[TAKE, '  perform pg_sleep(0.8);\n' + TAKE], ['where id = s.id for no key update;', 'where id = s.id for update;']]);
     const HID = '  if public.report_texts_hidden(p_token, s) then hid'; await copyFn('public.report_public_texts(text,text,jsonb)', 'rw_texts_slow', [[HID, '  perform pg_sleep(0.8);\n' + HID]]);
     await copyFn('public.report_public_report(text,text)', 'rw_open_slow', [["      if was = 'busy' then", "      perform pg_sleep(0.8); if was = 'busy' then"]]);
 
@@ -89,13 +87,13 @@ const tally = em => q1(`select count(*) filter (where repeat_of is null and lead
     {
       const em = 'rw-tim@example.com', first = J(await psql(form('report_public_signup', 'Rwtim', em))), lead = await q1(`select lead_id from public.report_signups where id = '${first.id}'`);
       const hold = () => psql(`begin; select 1 from public.leads where id = '${lead}' for update; select 1 from public.crm_tasks where lead_id = '${lead}' for update; select pg_sleep(3); commit; select '{"ok":true}';`);
-      const tim = hold(); await wait(300); const t0 = Date.now(), made = await psql(form('report_public_signup', 'Rwtimb', em)), rep = J(made), gave = await psql(`select public.report_public_more('${rep.phone}', 'rw-race-t', '{"address": "3 Rwrace Road, Rwvale", "call": true}');`), ms = Date.now() - t0, held = await tim;
+      const tim = hold(); await wait(300); const t0 = Date.now(), made = await psql(form('report_public_signup', 'Rwtim', em)), rep = J(made), gave = await psql(`select public.report_public_more('${rep.phone}', 'rw-race-t', '{"address": "3 Rwrace Road, Rwvale", "call": true}');`), ms = Date.now() - t0, held = await tim;
       const kept = await q1(`select address || '|' || (call_asked_at is not null) || '|' || (select coalesce(notes, '') || (select count(*) from public.crm_tasks where lead_id = '${lead}' and done_at is null) from public.leads where id = '${lead}') from public.report_signups where id = '${rep.id}'`);
       await q1(`select public.report_public_mailed('${rep.id}', 'call', null)`); const step = await q1(`select title from public.crm_tasks where lead_id = '${lead}' and done_at is null`);
       await q1(`select public.report_public_report('${first.token}', 'rw-race-t2') is null`);   // (confirmed on a laptop first)
       const tim2 = hold(); await wait(300); const kept_ = () => psql(`select public.report_public_report_kept('${first.token}', 'rw-race-t', '${rep.phone}') - 'rows' - 'look';`), open1 = J(await kept_()); await tim2; const mid = await q1(`select address from public.report_signups where id = '${first.id}'`), open2 = J(await kept_());
       const rec = { case: 'tim', tim: res(held), form: res(made), answers: res(gave), ms, why: (J(gave).person || {}).repeat, kept, step, opened: open1.ok, mid, after: await q1(`select s.address || '|' || (l.property_id is not null) || '|' || (select string_agg(title, ',') from public.crm_tasks where lead_id = l.id and done_at is null) || '|' || (select count(*) from public.leads x join public.report_signups y on y.lead_id = x.id where y.email_ask = '${em}') from public.report_signups s join public.leads l on l.id = s.lead_id where s.id = '${first.id}'`) };
-      ok(!dl([held, made, gave]) && rep.ok && rep.send && J(gave).ok && ms < 2500 && rec.why === 'busy' && kept === '3 Rwrace Road, Rwvale|true|1' && /^Call Rwrace\. Another phone asked for a call too, not confirmed: Rwrace Rwtimb$/.test(step) && open1.ok && mid === '' && open2.more.address === true && rec.after === '3 Rwrace Road, Rwvale|true|Call Rwrace|1', 'tim: ' + JSON.stringify(rec)); out.cases.push(rec);
+      ok(!dl([held, made, gave]) && rep.ok && rep.send && J(gave).ok && ms < 2500 && rec.why === 'busy' && kept === '3 Rwrace Road, Rwvale|true|1' && /^Call Rwrace\. Another phone asked for a call too, not confirmed: Rwrace Rwtim$/.test(step) && open1.ok && mid === '' && open2.more.address === true && rec.after === '3 Rwrace Road, Rwvale|true|Call Rwrace|1', 'tim: ' + JSON.stringify(rec)); out.cases.push(rec);
     }
     const AS = `select set_config('request.jwt.claims', json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text, false);`;
     const shut = (lead, slow) => `${AS} begin; select public.agent_lead_close('${lead}', 'other', ''); select pg_sleep(${slow}); commit; select '{"ok":true}';`;
@@ -113,21 +111,21 @@ const tally = em => q1(`select count(*) filter (where repeat_of is null and lead
       const rec = { case: 'late', tim: res(rs[0]), form: res(rs[1]), after: await tally(em), why: (call.person || {}).repeat, open: await q1(`select l.status || '|' || (l.id <> '${x.lead}') from public.report_signups s join public.leads l on l.id = s.lead_id where s.id = '${next_.id}'`) };
       ok(!dl(rs) && !rs[0].c && J(rs[1]).ok && rec.after === '2|1|3|2' && rec.why === 'closed' && rec.open === 'open|true', 'late: ' + JSON.stringify(rec)); out.cases.push(rec);
     }
-    for (const [name, k, had] of [['another phone on it, the change first', 1, true], ['another phone on it, the form first', 2, true], ['a slip, the change first', 3, false], ['a slip, the form first', 4, false]]) {
-      const em = `rw-chg${k}@example.com`, to = `rw-chg${k}b@example.com`, x = await one('Rwchg', em); if (had) await psql(form('report_public_signup', 'Rwchgr', em));
-      const early = k % 2 === 1, change = `select public.${early ? 'rw_change_slow' : 'report_public_text_email'}('${x.phone}', 'rw-race-g', '${to}');`, f = l => form(early ? 'report_public_signup' : 'rw_form_slow', l, em);
-      const a = psql(early ? change : f('Rwchga')); if (early) await wait(300); const b = psql(f(early ? 'Rwchga' : 'Rwchgb')); if (!early) await wait(300); const c = psql(early ? f('Rwchgb') : change), rs = await Promise.all([a, b, c]), ch = J(rs[early ? 0 : 2]), forms = rs.filter((_, i) => i !== (early ? 0 : 2)).map(J);
+    for (const [name, k, had] of [['another phone on it, the change first', 1, true], ['another phone on it, the form first', 2, true], ['nobody else, the change first', 3, false], ['nobody else, the form first', 4, false]]) {
+      const em = `rw-chg${k}@example.com`, to = `rw-chg${k}b@example.com`, x = await one('Rwchg', em); if (had) await psql(form('report_public_signup', 'Rwchg', em));
+      const early = k % 2 === 1, change = form(early ? 'rw_form_slow' : 'report_public_signup', 'Rwchgnew' + 'abcd'[k - 1], to, x.phone), f = l => form(early ? 'report_public_signup' : 'rw_form_slow', l, em);
+      const a = psql(early ? change : f('Rwchg')); if (early) await wait(300); const b = psql(f(early ? 'Rwchg' : 'Rwchgb')); if (!early) await wait(300); const c = psql(early ? f('Rwchgb') : change), rs = await Promise.all([a, b, c]), ch = J(rs[early ? 0 : 2]), forms = rs.filter((_, i) => i !== (early ? 0 : 2)).map(J);
       const link = J(await psql(`select public.report_public_report('${x.token}', 'rw-race-h') - 'rows' - 'look';`)), page = J(await psql(`select public.report_public_report('${ch.phone}', 'rw-race-h') - 'rows' - 'look';`));
-      const rec = { case: 'change, ' + name, rs: rs.map(res), old: await tally(em), moved: await tally(to), link: link.ok || link.reason, moves: ch.phone !== x.phone, stays: await q1(`select email_ask || '|' || (lead_id = '${x.lead}') from public.report_signups where id = '${x.id}'`), same: forms.every(y => y.token === x.token), one: forms[0].token === forms[1].token, page: (page.mail || {}).to,
+      const rec = { case: 'change, ' + name, rs: rs.map(res), old: await tally(em), moved: await tally(to), link: link.ok || link.reason, moves: ch.phone !== x.phone, stays: await q1(`select email_ask || '|' || (lead_id = '${x.lead}') from public.report_signups where id = '${x.id}'`), same: forms.every(y => y.token === x.token), page: (page.mail || {}).to,
         asked: await q1(`select count(*) from public.person_links where doubt like 'Same phone as Rwrace Rwchg,%' and source_id in (select lead_id from public.report_signups where email_ask = '${to}')`) };
-      const slip = k === 3; ok(!dl(rs) && rs.every(r => J(r).ok) && rec.one && rec.page === to && rec.moved === '1|0|1|1' && rec.moves === !slip && rec.stays === (slip ? to : em) + '|true' && rec.old === (slip ? '1|1|2|1' : had ? '1|3|4|1' : '1|2|3|1') && rec.link === (slip ? 'closed' : true) && rec.same === !slip && rec.asked === (slip ? '0' : '1'), 'change: ' + JSON.stringify(rec)); out.cases.push(rec);
+      ok(!dl(rs) && rs.every(r => J(r).ok) && rec.page === to && rec.moved === '1|0|1|1' && rec.moves && rec.stays === em + '|true' && rec.old === (had ? '1|3|4|1' : '1|2|3|1') && rec.link === true && rec.same && rec.asked === '1', 'change: ' + JSON.stringify(rec)); out.cases.push(rec);
     }
     {
       const [ea, eb] = ['rw-swapa@example.com', 'rw-swapb@example.com'], x = await one('Rwswapa', ea), y = await one('Rwswapb', eb);
-      const go = (who, em) => `select public.rw_again_slow('${who.phone}', 'rw-race-s', '${em}');`, rs = await race(go(x, eb), go(y, ea), 100);
-      const seen = await Promise.all(rs.map(r => psql(`select public.report_public_report('${J(r).token}', 'rw-race-s') - 'rows' - 'look';`)));
-      const rec = { case: 'swap', a: res(rs[0]), b: res(rs[1]), after: await q1(`select string_agg(email_ask || ':' || (lead_id is not null) || ':' || (email_proven_at is not null), '|' order by email_ask) || '|' || count(distinct lead_id) || '|' || count(distinct email_token_hash) from public.report_signups where email_ask in ('${ea}', '${eb}') and repeat_of is null`) };
-      ok(!dl(rs) && J(rs[0]).now && J(rs[1]).now && J(rs[0]).token !== J(rs[1]).token && seen.every(s => J(s).ok) && rec.after === `${ea}:true:true|${eb}:true:true|2|2`, 'swap: ' + JSON.stringify(rec)); out.cases.push(rec);
+      const go = (who, l, em) => form('rw_form_slow', l, em, who.phone), rs = await race(go(x, 'Rwswapa', eb), go(y, 'Rwswapb', ea), 100);
+      const seen = await Promise.all(rs.map(r => psql(`select public.report_public_report('${J(r).phone}', 'rw-race-s') - 'rows' - 'look';`)));
+      const rec = { case: 'swap', a: res(rs[0]), b: res(rs[1]), after: [await tally(ea), await tally(eb)] };
+      ok(!dl(rs) && rs.every(r => J(r).ok) && J(rs[0]).token === y.token && J(rs[1]).token === x.token && seen.every(s => J(s).ok) && rec.after.join() === '1|1|2|1,1|1|2|1', 'swap: ' + JSON.stringify(rec)); out.cases.push(rec);
     }
     {
       const em = 'rw-join@example.com', x = await one('Rwjoin', em), rep = J(await psql(form('report_public_signup', 'Rwjoin', em)));
