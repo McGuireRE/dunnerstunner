@@ -15,12 +15,13 @@ const look = { header: null, review: null, contact: { name: 'Rb Agent', licence:
 const ASK_T = { heading: 'Know what\'s sold near you', line: 'A short text when a sale is published.', button: 'Text me about sales near me', words: 'By tapping, you agree to texts.', call_words: 'We\'ll text you to confirm.' }, ASK = { button: 'Yes, send me the update', note: 'Once a month.' };
 const READS = t => /^(email|newsletter|activepipe)$|^(email|activepipe)-/.test(t || '');
 
-// the pretend door: sign-ups kept as 110 keeps them. code: a phone's own code (P...) or an emailed one (M...)
+// the pretend door: sign-ups kept as 110 keeps them. code: a phone's own code (P...) or an emailed one (M...). A phone that has not opened the
+// emailed link itself is answered the same whether or not it has been opened anywhere else
 let S = [], calls = [], next = {}; const code = (k, n) => (k + String(n).padStart(3, '0')).padEnd(43, 'x');
 const reset = () => { S = []; calls = []; next = {}; };
-const add = b => { const n = S.length + 1, em = b.email.toLowerCase(), known = S.find(s => !s.repeat && s.email === em), s = { n, phone: code('P', n), mail: code('M', n), first: b.first_name, email: em, wants: b.wants, tag: b.tag, via: b.via, repeat: known, confirmed: false, more: { address: false, timing: null, call: false } }; S.push(s); return s; };
+const add = b => { const n = S.length + 1, em = b.email.toLowerCase(), known = S.find(s => !s.repeat && s.email === em), s = { n, phone: code('P', n), mail: code('M', n), first: b.first_name, email: em, wants: b.wants, tag: b.tag, via: b.via, repeat: known, confirmed: false, texts: { state: 'none', mobile: null }, more: { address: false, timing: null, call: false } }; S.push(s); return s; };
 const report = (s, byPhone) => { const only = byPhone && !s.same; return { ok: true, first_name: s.first, from: day(365), to: today, rows, groups: [], look, consent_ask: ASK, more: Object.assign({}, s.more, { wants: !!s.wants, consent: !!s.consent && !only, email: s.confirmed && !only, off: false }),
-  texts: { on: true, ask: ASK_T, state: 'none', mobile: null }, ...(byPhone && !s.confirmed ? { mail: { to: s.email, failed: !!s.failed } } : {}) }; };
+  texts: Object.assign({ on: true, ask: ASK_T }, s.texts), ...(only ? { mail: { to: s.email, failed: !!s.failed } } : {}) }; };
 function door(b) {
   calls.push(b); const T = { on: true, ask: ASK_T, signup: true };
   if (next[b.action]) { const f = next[b.action]; delete next[b.action]; const r = f(b); if (r) return r; }
@@ -30,8 +31,11 @@ function door(b) {
   if (b.action === 'photos') { if (!s && !(b.from && READS(b.from) && !b.token)) return { ok: false, reason: 'closed' }; const p = {}; b.ids.forEach(i => { p[i] = [SB + '/storage/v1/object/sign/sales-library/' + i + '.jpg']; }); return { ok: true, photos: p }; }
   if (b.action === 'text_open') { const n = add({ first_name: 'Robin', email: '', tag: '' }); n.wall = true; return { ok: true, token: n.phone, suburb: 'Rbvale', view: 'on', open: false, first_name: 'Robin', home: null, others: [], texts: { on: true, ask: ASK_T, state: 'on', suburb: 'Rbvale', suburbs: ['Rbvale'] }, suburbs: { Rbvale: 9 }, groups: [], more: { own: 'no', away: 'no', call: false, off: false, email: false }, look: { contact: look.contact } }; }
   if (!s) return { ok: false, reason: 'closed' };
-  if (b.action === 'report') { if (byM) { s.confirmed = true; s.failed = false; if (b.mine === s.phone) { s.same = true; return Object.assign(report(s, true), { mine: true }); } } return report(s, !!byP); }
-  if (b.action === 'text_email') { if (s.confirmed) return { ok: true, open: true }; s.wall = false; s.email = b.email.toLowerCase(); s.failed = !!s.failNext; delete s.failNext; return { ok: true, open: true, now: true, mailed: !s.failed }; }
+  if (b.action === 'report') { if (byM) { s.confirmed = true; const r1 = S.find(x => x.repeat === s && x.phone === b.mine); if (b.mine === s.phone) { s.same = true; s.failed = false; return Object.assign(report(s, true), { mine: true }); }
+    if (r1) { r1.same = true; if (r1.texts.state !== 'none') { s.texts = r1.texts; r1.texts = { state: 'none', mobile: null }; } } }   // that phone's texts are theirs now
+    return report(s, !!byP); }
+  if (b.action === 'texts') { s.texts = b.stop ? { state: 'stopped', mobile: s.texts.mobile } : { state: 'on', suburb: b.suburbs[0], suburbs: b.suburbs, mobile: b.mobile || s.texts.mobile }; return { ok: true, texts: Object.assign({ on: true, ask: ASK_T }, s.texts) }; }
+  if (b.action === 'text_email') { if (!byP || s.same) return { ok: true, open: true }; s.wall = false; s.email = b.email.toLowerCase(); s.failed = !!s.failNext; delete s.failNext; return { ok: true, open: true, now: true, mailed: !s.failed }; }
   if (b.action === 'more') { if (b.consent) { if (byP && !s.same) return { ok: true, more: report(s, true).more }; s.consent = true; } if (b.address) s.more.address = true; if (b.timing) s.more.timing = b.timing; return { ok: true, more: report(s, !!byP).more }; }
   return { error: 'Bad request' };
 }
@@ -91,13 +95,24 @@ function door(b) {
     ctx = await ctx0(); p = await go(ctx); await p.waitForSelector('#wallForm'); await fill(p, 'rb-brand-new@example.com', 'Tom'); await p.waitForSelector('#inBand'); const fresh = [await text(p, '#inBand'), await text(p, '#main'), await text(p, '#moreSteps')];
     expect(JSON.stringify(known).split('rb-sarah@example.com').join('X') === JSON.stringify(fresh).split('rb-brand-new@example.com').join('X') && !/Sarah/.test(JSON.stringify(known).split('rb-sarah@example.com').join('')), 'a known email and a new one look the same');
 
+    // ── another phone with that email turns texts on, then opens the emailed link: their report has the texts, to change or stop ──
+    { const c2 = await ctx0(), q = await go(c2, '#rbvale'); await q.waitForSelector('#wallForm'); await fill(q, 'rb-sarah@example.com', 'Tom'); await q.waitForSelector('#inBand'); await q.waitForSelector('#txBox #txMo'); const me = S[S.length - 1]; await q.fill('#txBox #txMo', '029 9999 9902');
+      await q.click('#txGo'); await q.waitForSelector('#txStop'); expect(me.repeat === S[0] && me.texts.state === 'on', 'a repeat turns its own texts on');
+      const q2 = await go(c2, '#r=' + S[0].mail); await q2.waitForSelector('#txStop'); expect(/^Texts on for|Texts on for/.test(await text(q2, '#txBox')) && await keptP(q2) === S[0].mail && !(await q2.$('#inBand')) && last('report').mine === me.phone, 'their link on that phone: the texts are on their report: ' + await text(q2, '#txBox'));
+      await q2.click('#txStop'); await q2.waitForFunction(() => /Texts are off/.test(document.querySelector('#txBox').innerText)); expect(last('texts').token === S[0].mail && S[0].texts.state === 'stopped', 'and can be stopped there'); await c2.close(); S.pop(); }
+
     // ── send it again, a different email, and an email that didn't go ──
     await p.click('#inAgain'); await p.waitForFunction(() => /Sent again to/.test(document.querySelector('#inBand').innerText)); expect(last('text_email').token === S[2].phone && last('text_email').email === 'rb-brand-new@example.com', 'send it again');
     await p.click('#inOther'); await p.fill('#inEm', 'nope'); await p.click('#inGo'); expect(/check your email/i.test(await text(p, '#inErr')), 'a different email is checked first'); expect(!(await side(p)), 'the different email form fits');
     S[2].failNext = true; await p.fill('#inEm', 'RB-Other@example.com'); await p.click('#inGo'); await p.waitForFunction(() => /didn't go/.test(document.querySelector('#inBand').innerText));
     expect(S[2].email === 'rb-other@example.com' && /The email with your link to rb-other@example\.com didn't go\. Send it again/.test(await text(p, '#inBand')) && await p.isVisible('#tiles, .subs'), 'an email that did not go is said; the report stays open'); await p.screenshot({ path: 'sales_report_ways_failed_390.png' });
     next.text_email = () => ({ ok: false, reason: 'too_many_emails' }); await p.click('#inAgain'); await p.waitForSelector('#inErr:not([hidden])'); expect(/most we send in a day/.test(await text(p, '#inErr')), 'three a day');
-    S[2].confirmed = true; await p.click('#inAgain'); await p.waitForSelector('#inBand', { state: 'detached' }); await ctx.close();   // opened elsewhere meanwhile
+    // the link opened on another phone meanwhile: this one is not told, by what it shows, by "Send it again" or by a reload
+    S[2].failed = false; await p.reload(); await p.waitForSelector('#inBand'); const b4 = [await text(p, '#inBand'), await text(p, '#moreSteps'), await text(p, '#txCard')];
+    { const c2 = await ctx0(), q = await go(c2, '#r=' + S[2].mail); await q.waitForSelector('#tiles, .subs'); expect(S[2].confirmed && !(await q.$('#inBand')), 'their link on another phone: the report, confirmed'); await c2.close(); }
+    await p.reload(); await p.waitForSelector('#inBand'); expect(JSON.stringify([await text(p, '#inBand'), await text(p, '#moreSteps'), await text(p, '#txCard')]) === JSON.stringify(b4), 'opened elsewhere: this phone reads the same as before');
+    await p.click('#inAgain'); await p.waitForFunction(() => /Sent again to/.test(document.querySelector('#inBand').innerText)); expect(last('text_email').token === S[2].phone, 'and "Send it again" answers the same');
+    S[2].same = true; await p.click('#inAgain'); await p.waitForSelector('#inBand', { state: 'detached' }); await ctx.close();   // opened on this phone itself, in another tab
     ctx = await ctx0(); next.signup = body => { const s = add(body); s.failed = true; return { ok: true, token: s.phone, mailed: false }; }; p = await go(ctx); await p.waitForSelector('#wallForm'); await fill(p, 'rb-fail@example.com'); await p.waitForSelector('#inBand'); expect(/didn't go/.test(await text(p, '#inBand')) && await p.isVisible('.subs'), 'a first email that did not go: in anyway'); await ctx.close();
 
     // ── busy for a moment, and someone taken for a robot ──

@@ -304,7 +304,7 @@
     route();
     moreSteps();
   }
-  /* ───────── (110) "You're in": at the top of the report on the phone that gave the email, until it is closed or the email is confirmed ───────── */
+  /* ───────── (110) "You're in": at the top of the report on the phone that gave the email, until it is closed or this phone opens the emailed link ───────── */
   const HI = 'mreSalesHi', hiKey = m => token.slice(0, 8) + ':' + m.to;
   const hiShut = m => { try { return localStorage.getItem(HI) === hiKey(m); } catch (e) { return false; } };
   // o: again (just sent once more), other (typing a different email), err
@@ -327,7 +327,8 @@
       if (j && j.reason === 'busy') { await pause(1500); j = await call(ask); }
       if (!$('inBox')) return;
       if (!j || j.ok !== true) { welcome({ other: o.other, err: sorry(j) }); if (o.other) $('inEm').value = em; return; }
-      // no "now": their link has been opened somewhere meanwhile, so the email is confirmed and there is nothing to send
+      // no "now": this phone itself has opened the emailed link (in another tab, say), so there is nothing to send. Opened anywhere else, the
+      // door answers as it always did: a phone that only typed the email is never told
       D.mail = j.now === true ? { to: em.toLowerCase(), failed: j.mailed === false } : null; welcome({ again: true });
     };
     if ($('inAgain')) $('inAgain').addEventListener('click', () => send(m.to, $('inAgain')));
