@@ -1,6 +1,6 @@
 // Home and the Diary as one page (Tim's drawing, "Build it"), against the mock database, with made-up people and places only. Covers:
 // the menu of five; '' shows the Feed and 'diary' the Diary, the address following the switch, kept through a refresh; the diary's
-// search and filter cleared on '' and kept on 'diary'; the three tiles, one panel at a time; a run on; the news split off Needs you,
+// filter cleared on '' and kept on 'diary'; the three tiles, one panel at a time; a run on; the news split off Needs you,
 // and Done redrawing only the feed; the account menu (About, lock, light or dark, Sign out with what it asks), gone in person, outside
 // the portal and on sign-in pages; with no signal; 360, 390, 900, 1000 and 1280 px, light and dark, 44 px targets.
 const path = require('path');
@@ -51,24 +51,24 @@ const small = (p, s) => p.$$eval(s, l => l.filter(e => e.getClientRects().length
     await p.reload(); await wait(1200); expect(await k.where() === 'diary' && await p.getAttribute('#pHome', 'data-tab') === 'diary', '1: a refresh keeps the Diary');
     await p.click('[data-phtab="feed"]'); await wait(200); expect(await k.where() === '' && await seen(p, '.ph-feed'), '1: and back to the Feed');
 
-    // the search and filter: kept on 'diary', cleared on ''
-    await p.click('[data-phtab="diary"]'); await p.fill('#dyQ', 'golden'); await wait(900); await p.click('[data-dyf="calls"]'); await wait(500);
+    // the filter: kept on 'diary', cleared on '' (the diary's own search box went with 114: Home's one bar, tests/search.test.js)
+    await p.click('[data-phtab="diary"]'); await p.click('[data-dyf="calls"]'); await wait(500);
     await p.click('#dyPage .ph-head a'); await wait(); expect(await k.where() === 'diary/new' && await lit() === 'Home', '1: Write a note, Home lit');
-    await p.goBack(); await wait(1000); expect(await k.where() === 'diary' && await p.inputValue('#dyQ') === 'golden' && await p.getAttribute('[data-dyf="calls"]', 'aria-pressed') === 'true', '1: back on diary they stay');
-    await p.click('[data-dyf=""]'); await wait(500); await p.fill('#dyQ', ''); await wait(900); await p.click('#dyList li a'); await wait(900);
+    await p.goBack(); await wait(1000); expect(await k.where() === 'diary' && await p.getAttribute('[data-dyf="calls"]', 'aria-pressed') === 'true', '1: back on diary it stays');
+    await p.click('[data-dyf=""]'); await wait(900); await p.click('#dyList li a'); await wait(900);
     expect(await lit() === 'Home' && await text('#pUp') === '‹ Diary' || /Diary/.test(await text('#pUp')), '1: an entry has its up link to Diary, Home lit');
     await p.click('#pUp'); await wait(900); expect(await k.where() === 'diary' && !!(await p.$('#pHome[data-tab="diary"]')), '1: the up link comes to the Diary side');
-    await p.fill('#dyQ', 'golden'); await wait(900); await p.click('#pNav a[data-plink=""]'); await wait(1200);
-    expect(await p.getAttribute('#pHome', 'data-tab') === 'feed' && await p.inputValue('#dyQ') === '' && await p.getAttribute('[data-dyf=""]', 'aria-pressed') === 'true', '1: Home clears the search');
+    await p.click('[data-dyf="calls"]'); await wait(900); await p.click('#pNav a[data-plink=""]'); await wait(1200);
+    expect(await p.getAttribute('#pHome', 'data-tab') === 'feed' && await p.getAttribute('[data-dyf=""]', 'aria-pressed') === 'true', '1: Home clears the filter');
 
     // Done redraws the feed only
-    await p.click('[data-phtab="diary"]'); await p.fill('#dyQ', 'golden'); await wait(900); await p.click('[data-phtab="feed"]'); await wait(200);
+    await p.click('[data-phtab="diary"]'); await wait(300); await p.click('[data-phtab="feed"]'); await wait(200);
     await p.evaluate(() => { document.querySelector('#dyList li').__same = 1; });
     await p.click('#pNewsList [data-needdone]'); await wait(1200);
     expect(!(await seen(p, '#pNews')) && (await p.$$('#pNeeds .needs li')).length === 1 && !!(await k.db()).appraisal_priorities[0].seen_at, '1: Done on news: gone, and only it');
     await p.click('#pNeeds [data-needdone]'); await wait(1200);
     expect(/Nothing waiting on you\./.test(await text('#pNeeds')) && await text('[data-phtab="feed"] .ph-n') === '' && !(await seen(p, '[data-phtab="feed"] .ph-n')), '1: nothing left, and no count at none');
-    expect(await p.evaluate(() => document.querySelector('#dyList li').__same === 1) && await p.inputValue('#dyQ') === 'golden' && await k.where() === '', '1: the diary was not redrawn');
+    expect(await p.evaluate(() => document.querySelector('#dyList li').__same === 1) && await k.where() === '', '1: the diary was not redrawn');
     await k.ctx.close();
   });
 

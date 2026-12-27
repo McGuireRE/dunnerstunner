@@ -3334,6 +3334,60 @@ body.home-on header.top :is(.bar, .sub-row) { display: none; }
 @media (max-width: 380px) { body.home-on .hdr-hi { font-size: 20px; } body.home-on .brand > img { height: 28px; } }
 @media (min-width: 900px) and (max-width: 1099px) { body.pnav-on.home-on .hdr-hi { display: none; } }
 @media print { .hdr-hi { display: none !important; } }
+/* 114: one search bar (src/search-ui.js): Home's, and the magnifier's over any other page */
+.sr-bar { --sr-mark: #FFE0A3; font-size: 16px; line-height: 1.45; }
+:root[data-theme="dark"] .sr-bar { --sr-mark: #6B4A12; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .sr-bar { --sr-mark: #6B4A12; } }
+.sr-bar .find { position: relative; margin: 0 0 14px; }
+.sr-bar .find input { display: block; width: 100%; min-height: 54px; margin: 0; padding: 0 50px 0 48px; font: 17px var(--body); color: var(--ink); background: var(--surface); border: 2px solid var(--ink); border-radius: 14px; -webkit-appearance: none; appearance: none; box-sizing: border-box; }
+.sr-bar .find input::-webkit-search-cancel-button { display: none; }
+.sr-bar .find input::placeholder { color: var(--muted); opacity: 1; }
+.sr-bar .find input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sr-bar .find > svg { position: absolute; left: 15px; top: 16px; width: 22px; height: 22px; pointer-events: none; }
+.sr-bar .find .x { position: absolute; right: 5px; top: 5px; width: 44px; height: 44px; padding: 0; font-size: 24px; line-height: 1; color: var(--muted); background: none; border: 0; cursor: pointer; }
+.sr-bar .find .x[hidden] { display: none; }
+.sr-bar .res h3 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 18px 0 8px; font: 600 16px var(--body); }
+.sr-bar .res h3 small { font-weight: 400; font-size: 14.5px; color: var(--muted); }
+.sr-bar .hit { overflow: hidden; margin-bottom: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.sr-bar .hit > * { display: block; width: 100%; min-height: 48px; margin: 0; padding: 11px 14px; box-sizing: border-box; font: inherit; text-align: left; text-decoration: none; color: inherit; background: none; border: 0; overflow-wrap: anywhere; }
+.sr-bar .hit > :is(a, button) { cursor: pointer; }
+.sr-bar .hit > :is(a, button):hover { background: var(--accent-soft); }
+.sr-bar :is(.hit > *, .also):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sr-bar .hit > .who { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+.sr-bar .hit > .who::after { content: "\203A"; font-size: 22px; color: var(--muted); }
+.sr-bar .hit b { font-weight: 600; }
+.sr-bar .who b { display: block; }
+.sr-bar .who small { display: block; font-size: 14.5px; line-height: 1.3; color: var(--muted); }
+.sr-bar .pt { display: grid; place-items: center; width: 44px; height: 44px; overflow: hidden; font-weight: 600; font-size: 15px; background: var(--line); border-radius: 50%; }
+.sr-bar .pt svg { display: block; width: 44px; height: 44px; }
+.sr-bar .hit > .ln { font-size: 15.5px; line-height: 1.4; }
+.sr-bar .hit > * + .ln { border-top: 1px solid var(--line); }
+.sr-bar .hit > .ln small { display: block; margin-bottom: 1px; font-size: 14px; color: var(--muted); }
+.sr-bar .hit > .ln.more { font-weight: 600; color: var(--accent); }
+.sr-bar mark { padding: 0 1px; color: inherit; background: var(--sr-mark); border-radius: 3px; }
+.sr-bar .also { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 50px; padding: 4px 0; box-sizing: border-box; color: inherit; text-decoration: none; border-top: 1px solid var(--line); }
+.sr-bar .also:last-child { border-bottom: 1px solid var(--line); }
+.sr-bar .only { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; padding: 8px 8px 8px 14px; font-size: 15px; line-height: 1.3; background: var(--accent-soft); border-radius: 12px; }
+.sr-bar .only .btn { flex: none; min-height: 44px; padding: 0 14px; font-size: 15px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); }
+.sr-bar .off { padding: 14px; background: var(--accent-soft); border-radius: 12px; }
+.sr-bar .off p { margin: 0; }
+.sr-bar .off .btn { margin-top: 10px; min-height: 44px; }
+.sr-chips.chip-row { gap: 7px; margin: 0 0 4px; }
+.sr-chips .chip { min-height: 44px; }
+.hdr-find { display: none; flex: none; width: 44px; height: 44px; padding: 10px; color: var(--ink); background: none; border: 0; border-radius: 10px; cursor: pointer; }
+.hdr-find svg { display: block; width: 24px; height: 24px; }
+.hdr-find:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+body.acct-on:not(.home-on) .hdr-find:not([hidden]) { display: block; }
+.bd-over .sr-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; }
+.sr-top h2 { margin: 0; }
+@media (min-width: 900px) {
+  .sr-bar .find { margin-bottom: 22px; }
+  .sr-bar .find input { min-height: 60px; font-size: 19px; }
+  .sr-bar .find > svg { top: 19px; } .sr-bar .find .x { top: 8px; }
+  .sr-bar .two { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 0 36px; align-items: start; }
+  .sr-bar .two section:first-child h3 { margin-top: 6px; }
+  .bd-over > .view-pad.sr-page { max-width: 1180px; }
+}
 /* 109: the Diary (src/diary-app.js). Phone first: one column, chips and buttons big enough for a thumb, his words as he typed them */
 .dy-pad { --dy-tint: #EEEAE4; }
 :root[data-theme="dark"] .dy-pad { --dy-tint: #2E2C2A; }
