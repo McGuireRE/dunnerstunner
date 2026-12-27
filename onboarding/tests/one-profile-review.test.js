@@ -37,6 +37,21 @@ const world = () => { const s = seed(), m = (id, contact_id, kind, value) => ({ 
       ok(await leave() === 1, S + 'leaving still asks: ' + asked); await edit(d => { Object.assign(d.crm_contacts.find(x => x.id === 'C1'), { relationship: 'lead' }); });
       await T.go('people/C1/goals/L1', 1500); await type('ldENotes', 'a whole note'); await tap('#ldESave'); ok(await val('ldENotes') === 'a whole note' && await leave() === 0, S + 'saved: leaving doesn\'t ask');
       await T.go('people/C1/goals/L1', 1500); await type('ldStepT', 'half a step'); await tap('#ldCloseGo'); await p.$eval('input[name="ldWhy"]', e => { e.checked = true; }); await tap('#ldCloseGo', 0); await p.waitForFunction(() => /couldn't be kept/.test(document.body.textContent), null, { timeout: 6000 }).catch(() => errs.push(S + 'what has nowhere to go back to is said')); await T.go('people/C1/goals/L1', 1300); await tap('#ldReopen');
+      // saved elsewhere on the page: what is half typed in the goal stays, and leaving asks
+      await type('ldENotes', 'half in the goal'); await type('ppNotes', 'Likes a garden'); await tap('#ppSave', 1800); ok(await val('ldENotes') === 'half in the goal' && await val('ppNotes') === 'Likes a garden' && await leave() === 1, S + 'their own notes saved: ' + await val('ldENotes') + ' / asked ' + asked);
+      // "Add a goal" half filled in for a buyer, then connected: still the buyer's boxes
+      await edit(d => { d.crm_contacts.find(x => x.id === 'C1').relationship = 'lead'; }); await T.go('people/C1/goals/L1', 1500); await tap('input[name="pgKind"][value="buyer"]', 100); const shown = () => p.$$eval('[id^="pg"]', l => l.filter(e => !e.closest('[hidden]')).map(e => e.id).join()); const was = await shown(); await tap('#pfConnect', 1800); ok(await p.isChecked('input[name="pgKind"][value="buyer"]') && await shown() === was, S + 'a goal half added keeps its own boxes: ' + was + ' / ' + await shown());
+      await edit(d => { d.crm_contacts.find(x => x.id === 'C1').relationship = 'lead'; });
+      // the street address, saved from the goal: said plainly
+      await T.go('people/C1/goals/L1', 1500); await type('ldAddr', '77 Made Up Road, Dunedin'); await tap('#ldAddrSave', 0); await p.waitForFunction(() => /Address saved|couldn't be kept/.test(document.querySelector('#toast').textContent), null, { timeout: 6000 }).catch(() => {}); ok(/Address saved/.test(await T.txt('#toast')), S + 'the address: ' + await T.txt('#toast'));
+      // whom a touch was with is not something typed
+      await T.go('people/C2/goals/L6', 1500); await p.$eval('#ldTouchWho', e => { e.value = 'C5'; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }); await type('ldTouchSum', 'Rang them'); await tap('[data-touch="call"]', 2000); ok(await leave() === 0, S + 'a touch logged: leaving doesn\'t ask');
+      // saved, but the goal can't be read back: the rest still counts as typed, and what was saved doesn't
+      await T.go('people/C1/goals/L1', 1500); await type('ppNotes', 'half a word on them'); await type('ldPName', 'Someone Told'); await p.evaluate(() => localStorage.setItem('mockFailRpc', 'agent_lead_get')); await tap('#ldPSave', 1500); await p.evaluate(() => localStorage.removeItem('mockFailRpc')); ok(await val('ldPName') === '' && await val('ppNotes') === 'half a word on them' && await leave() === 1, S + 'saved and not read back: ' + await val('ldPName') + ' / asked ' + asked);
+      // the join puts both sets of notes on the one kept: words typed over the old ones never go over those
+      await edit(d => { const o = (x, n) => { d.crm_contacts.find(c => c.id === x).notes = n; }; o('C5', 'Kept notes'); o('C6', 'Joined notes'); });
+      const before = await T.db(); await T.go('people/C6/goals/L7', 1500); await type('ppNotes', 'Joined notes, and more'); await tap('[data-dsame]', 0); await p.waitForFunction(() => /couldn't be kept/.test(document.querySelector('#toast').textContent), null, { timeout: 6000 }).catch(() => errs.push(S + 'same person: not told that his words weren\'t kept')); await T.wait(300);
+      ok(/^people\/C5/.test(at()) && /Kept notes/.test(await val('ppNotes')) && !/and more/.test(await val('ppNotes')), S + 'same person: the kept notes are there: ' + await val('ppNotes')); await edit((d, x) => { Object.keys(x).forEach(k => { d[k] = x[k]; }); }, before);
       // "Same person" inside the goal, with something half typed on the page: he lands on the one kept, and the goal with them
       await T.go('people/C6/goals/L7', 1500); await type('ldENotes', 'half a note'); await tap('[data-dsame]', 2500); ok(/^people\/C5/.test(at()) && await val('ldENotes') === 'half a note', S + 'same person: ' + at() + ' ' + await val('ldENotes')); await T.go('people/C1', 1300);
 
@@ -58,6 +73,9 @@ const world = () => { const s = seed(), m = (id, contact_id, kind, value) => ({ 
         await p.$eval('[data-half]', e => { e.value = ''; }); await p.$eval('#ldStepT', e => { e.value = 'Ring in the morning'; }); await p.$eval('#ldStepSave', e => e.click()); await T.wait(1500); ok(!(await T.has('[data-half]')) && /Ring in the morning/.test(await T.txt('#ldPage')), S + page + ': nothing half typed: the whole page is drawn again');
       }
 
+      // a property file: its own Save keeps what is half typed in the lead on it
+      await T.go('properties/R8', 1800); await type('ldENotes', 'half in the lead'); const sv = await T.has('#pfSave'); if (sv) await tap('#pfSave', 2500); ok(sv && await val('ldENotes') === 'half in the lead' && await leave() === 1, S + 'the file saved: ' + sv + ' ' + await val('ldENotes') + ' / asked ' + asked);
+
       // ── a video still going when the page is drawn again, and when he goes to another ──
       await T.go('properties/R3', 1500);
       const clip = Buffer.from(await p.evaluate(async () => { const c = document.createElement('canvas'); c.width = 320; c.height = 180; const g = c.getContext('2d'), r = new MediaRecorder(c.captureStream(20), { mimeType: 'video/webm' }), parts = []; r.ondataavailable = e => parts.push(e.data); let n = 0; const t = setInterval(() => { g.fillStyle = n++ % 2 ? '#5A7F9C' : '#9C7F5A'; g.fillRect(0, 0, 320, 180); }, 50);
@@ -71,6 +89,9 @@ const world = () => { const s = seed(), m = (id, contact_id, kind, value) => ({ 
       // drawn again, and another picked while it was going: his newer pick stays
       await p.evaluate(() => localStorage.removeItem('mockUploadDelay')); await edit(d => { d.crm_contacts.find(x => x.id === 'C1').relationship = 'lead'; }); await send('people/C1', 5); await tap('#pfConnect', 1000); await T.rpc('agent_profile_picture', { p_contact: 'C1', p_property: null, p_slot: 'header', p: { doc: 'D2' } }); await T.wait(5000);
       ok((await header({ p_contact: 'C1' })).doc === 'D2' && await got({ contact_id: 'C1' }) === 2, S + 'the newer pick stays, and the video is filed: ' + JSON.stringify(await header({ p_contact: 'C1' })));
+      // or "Show none" while it was going
+      await T.rpc('agent_profile_picture', { p_contact: 'C1', p_property: null, p_slot: 'header', p: {} }); await edit(d => { d.crm_contacts.find(x => x.id === 'C1').relationship = 'lead'; }); await p.evaluate(() => localStorage.removeItem('mockUploadDelay')); await send('people/C1', 6); await tap('#pfConnect', 1000); await T.rpc('agent_profile_picture', { p_contact: 'C1', p_property: null, p_slot: 'header', p: { none: true } }); await T.wait(5000);
+      ok(!(await header({ p_contact: 'C1' })).doc && await got({ contact_id: 'C1' }) === 3, S + 'Show none stays: ' + JSON.stringify(await header({ p_contact: 'C1' })));
       // it didn't go, and he has moved on: he is told
       await send('properties/R2', 3); await p.evaluate(() => { localStorage.setItem('mockFailRpc', 'agent_photo_video'); history.pushState(null, '', '/portal/people'); dispatchEvent(new PopStateEvent('popstate')); });
       await p.waitForFunction(() => /didn't send\. Its still picture is filed/.test(document.body.textContent), null, { timeout: 8000 }).catch(() => errs.push(S + 'moved on, and not told that the video didn\'t send')); await p.evaluate(() => { localStorage.removeItem('mockFailRpc'); localStorage.removeItem('mockUploadDelay'); });

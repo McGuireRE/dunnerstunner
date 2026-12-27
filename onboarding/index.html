@@ -14879,7 +14879,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
       // the video goes under its still's own name; "already there" when sent again means it arrived
       async function sendVideo(w) { try { await H.upload(w.path, w.file, w.mime, VIDEO); const { error } = await sb.rpc('agent_photo_video', { p_doc: w.doc, p_path: w.path }); if (error) throw error; return true; } catch (_) { return false; } }
       async function add(file) {
-        const say = (t, bad) => { const w = here() && $('#pfPicWait'); if (w) w.textContent = t; else if (bad) toast(here() ? t : `${o.name || 'The other page'}: ${t}`, 'err'); }, which = slot, sig = x => JSON.stringify(x && !x.auto ? [x.doc || '', x.clip || ''] : 'auto'), had = sig(S.pics[which]), video = /^video\//.test(file.type) || /\.(mp4|webm|mov)$/i.test(file.name);
+        const say = (t, bad) => { const w = here() && $('#pfPicWait'); if (w) w.textContent = t; else if (bad) toast(here() ? t : `${o.name || 'The other page'}: ${t}`, 'err'); }, which = slot, sig = p => JSON.stringify((p.none || {})[which] ? 'none' : p[which] && !p[which].auto ? [p[which].doc || '', p[which].clip || ''] : 'auto'), had = sig(S.pics), video = /^video\//.test(file.type) || /\.(mp4|webm|mov)$/i.test(file.name);
         const mime = file.type in EXT ? file.type : /\.mp4$/i.test(file.name) ? 'video/mp4' : /\.webm$/i.test(file.name) ? 'video/webm' : /\.mov$/i.test(file.name) ? 'video/quicktime' : '';
         if (navigator.onLine === false) return say('This needs signal. Nothing has changed.', true);
         let photo = file; if (video) { if (!mime) return say('Videos must be MP4, WebM or MOV.', true); if (file.size > MAX) return say('That video is over 50 MB. Trim it on your phone first, then add it.', true);
@@ -14892,7 +14892,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
         await H.settled([it]); if (!it.doc_id) return say(it.error || (video ? 'A still of it is kept on this phone and sends by itself. The video isn\'t: add it again when you have signal.' : 'It is kept on this phone and sends by itself. Pick it here once it has.'), true);
         wait = null; let ok = true; if (video) { const w = { doc: it.doc_id, path: it.path.replace(/\.jpg$/i, '.' + EXT[mime]), file, mime }; ok = await sendVideo(w); if (!ok) wait = w; }
         // the page has been drawn again, or he has gone to another: it is still his pick, unless he has picked something else since
-        if (!here()) { const nowP = await read('agent_profile_pics', args(o)); let r2; try { r2 = nowP && sig(nowP[which]) !== had ? {} : await sb.rpc('agent_profile_picture', Object.assign(args(o), { p_slot: which, p: { doc: it.doc_id } })); } catch (e) { r2 = { error: e }; }
+        if (!here()) { const nowP = await read('agent_profile_pics', args(o)); let r2; try { r2 = !nowP ? { error: true } : sig(nowP) !== had ? {} : await sb.rpc('agent_profile_picture', Object.assign(args(o), { p_slot: which, p: { doc: it.doc_id } })); } catch (e) { r2 = { error: e }; }
           if (!ok) toast(`The video for ${o.name || 'that page'} didn't send. Its still picture is filed. Add the video again under Pictures.`, 'err'); else if (r2.error) toast(`Filed for ${o.name || 'that page'}, but not picked. Pick it under Pictures.`, 'err');
           if (LAST && LAST.id === o.id && ($('#pfPics') || {}).hidden) mount(LAST); return; }
         slot = which; opts = null; await save(null, { doc: it.doc_id }, ok ? 'Saved.' : 'Its still picture is showing.'); await load(); if (here() && !box.hidden) { const was = ($('#pfPicsSaid') || {}).textContent; draw(); const p = $('#pfPicsSaid'); if (p) p.textContent = was || ''; }
@@ -17538,7 +17538,7 @@ function lawyerForm(id, title, blurb) {
         if (PF.people.some(x => x.email && !EMAIL_RE.test(x.email.trim()))) return atBtn($('#pfSave'), 'Check the email addresses.', 'err');
         const sv = $('#pfSave');
         try { await propSave(); } catch (e) { atBtn(sv, e && e.plain ? e.message : /fetch|network|signal/i.test((e && e.message) || '') || !navigator.onLine ? 'Not saved yet. Everything you typed is still here. Check you have signal, then tap Save again.' : 'Not saved yet: ' + ((e && e.message) || 'something went wrong') + '. Everything you typed is still here.', 'err'); return; }
-        toast('Saved'); viewProperty(id);
+        toast('Saved'); const put = goalHold(); PF_GOAL = ($('#pfLeads #ldPage') || { dataset: {} }).dataset.lead || ''; Promise.resolve(viewProperty(id)).then(() => goalPut(put));   // 105: what is half typed in the lead here stays
       });
     }
     top();
@@ -30776,10 +30776,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${c.marketing_consent === 'opted_out' ? '<div class="pf-fact w" id="ppMark" hidden></div>' : ''}
       ${any.length ? any.map(s => `<div class="pf-fact w pf-txt" data-signup="${esc(s.id)}"><span class="k">Sale texts${any.length > 1 ? ', signed up ' + esc(rsDay(s.created_at)) : ''}</span><span class="v">${texts(s)}</span></div>`).join('') : `<div class="pf-fact w"><span class="k">Sale texts</span><span class="v" id="pfNoTexts">${sus ? 'Not asked for' : 'Not loaded. Open this page again when you have signal'}</span></div>`}
       </div>
-      ${(sus || []).length ? `<details class="pf-edit ld-report" id="ldReport"${sus.some(tick) ? ' open' : ''}><summary>From the sales report</summary>${sus.map(s => reportSignupHTML(s, true, c.reach || {})).join('')}</details>` : ''}</section>`;
+      ${(sus || []).length ? `<details class="pf-edit ld-report" id="ldReport"${sus.some(tick) ? ' open' : ''}><summary>From the sales report</summary>${sus.map(s => reportSignupHTML(s, true, Object.assign({}, c.reach, { no: (c.methods || []).filter(m => m.opted_out).map(m => rsSame(m.value)) }))).join('')}</details>` : ''}</section>`;
   }
   // above: its texts are drawn by personGetsHTML already. R: agent_person_reach's answer, on a person's page: their email and mobile are plain words
-  // where they are not to be contacted, and links otherwise
+  // where they are not to be contacted (R.no: or that one address or number isn't), and links otherwise
+  const rsSame = v => /@/.test(v || '') ? String(v).trim().toLowerCase() : String(v || '').replace(/[^0-9+]/g, '').replace(/^\+64/, '0');
   function reportSignupHTML(s, above, R) {
     const f = (k, v, w) => v ? `<div class="pf-fact${w ? ' w' : ''}"><span class="k">${k}</span><span class="v" style="font-weight:400">${v}</span></div>` : '';
     // 069: Lives in, Relab's finds (to tick once) and the note when Relab's home differs from the one they typed
@@ -30802,8 +30803,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       + f('Asked for it', esc(rsDay(s.created_at)))
       + f('Came in', esc(rsCameIn(s)))
       + f('Name', esc(((s.first_name || '') + ' ' + (s.last_name || '')).trim()))
-      + f('Email', s.email ? (R && R.email !== true ? `<span translate="no">${esc(s.email)}</span>` : `<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>`) : 'Not given: they signed up for the sale texts with a mobile only' + (s.email_asked_at ? '. Asked for the full report by email ' + esc(rsDay(s.email_asked_at)) + ', not opened yet' : ''), true)   // 078: the address itself shows once the email is opened
-      + f('Mobile', mob ? `${R && R.ok !== true ? esc(mob) : `<a href="tel:${esc(String(mob).replace(/[^0-9+]/g, ''))}">${esc(mob)}</a>`}${mx ? ` <span class="small">(${mx.checked_at ? 'checked by text' : 'not checked yet'})</span>` : ''}` : '')
+      + f('Email', s.email ? (R && (R.email !== true || R.no.includes(rsSame(s.email))) ? `<span translate="no">${esc(s.email)}</span>` : `<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>`) : 'Not given: they signed up for the sale texts with a mobile only' + (s.email_asked_at ? '. Asked for the full report by email ' + esc(rsDay(s.email_asked_at)) + ', not opened yet' : ''), true)   // 078: the address itself shows once the email is opened
+      + f('Mobile', mob ? `${R && (R.ok !== true || R.no.includes(rsSame(mob))) ? esc(mob) : `<a href="tel:${esc(String(mob).replace(/[^0-9+]/g, ''))}">${esc(mob)}</a>`}${mx ? ` <span class="small">(${mx.checked_at ? 'checked by text' : 'not checked yet'})</span>` : ''}` : '')
       + f('Texts', above ? '' : rsTextsV(t && Object.assign({ sid: okId(s.id) ? s.id : '' }, t)), true)
       + f('Texts sent', rsSentV(t), true)
       + f('Says', esc(RS_MAINLY[s.mainly] || ''))
@@ -30927,7 +30928,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <div><label class="f" for="ldStepD">When</label><input type="date" id="ldStepD" value="${esc(step ? nzDayOf(step.due_at) : nzDayOf(Date.now()))}"></div></div>
           <div class="toolbar"><button class="btn primary" type="button" id="ldStepSave">Save the step</button></div></details>
         <input type="text" id="ldTouchSum" placeholder="Log a touch: a line about it (optional), then tap how" aria-label="A line about the touch">
-        ${gp.length > 1 ? `<div class="ld-twho"><label class="small" for="ldTouchWho">With</label><select id="ldTouchWho">${gp.map(x => `<option value="${esc(x.id)}"${x.connect_first ? ' selected' : ''}>${esc(x.name || 'Name not known')}</option>`).join('')}</select></div>` : ''}
+        ${gp.length > 1 ? `<div class="ld-twho"><label class="small" for="ldTouchWho">With</label><select id="ldTouchWho" data-nodirty>${gp.map(x => `<option value="${esc(x.id)}"${x.connect_first ? ' selected' : ''}>${esc(x.name || 'Name not known')}</option>`).join('')}</select></div>` : ''}
         <div class="chip-row ld-touch">${LEAD_CH.slice(0, 5).map(([k, t]) => `<button class="chip" type="button" data-touch="${k}">${t}</button>`).join('')}<details class="ld-more"><summary class="chip">More</summary>${LEAD_CH.slice(5).map(([k, t]) => `<button class="chip" type="button" data-touch="${k}">${t}</button>`).join('')}</details><button class="chip dy-write" type="button" data-dynote>Write a note</button>${qm('One tap puts it in the diary now, with or without a line. "Write a note" opens the diary for more: when it was, a photo, a next step. Nothing is sent: this is your record. To a lead, email only if they started it or invited it; otherwise call, knock, write or message.')}</div>` : ''}
         ${open ? `<div class="toolbar ld-start">${!file && d.kind === 'seller' && p ? `<button class="btn primary" type="button" data-ldstart="fv">First visit</button>${placeOk ? '<button class="btn ghost" type="button" data-ldstart="ap">Appraisal report</button>' : ''}` : ''}${d.kind === 'seller' && placeOk ? PUI.nearBtn(p.id, 'btn ghost') : ''}</div>
         ${!file && d.kind === 'seller' && p && !placeOk ? '<p class="small ld-line">An appraisal needs the street address.</p>' : ''}
@@ -31009,14 +31010,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function goalBodyWire(G, whole) {
     const { d, mode, p, c, pFile } = G, id = d.id, gp = Array.isArray(d.people) ? d.people : [];
     // drawing the whole page again would lose what he has typed elsewhere on it and not saved: then only this goal is drawn again, in its place
-    const back = async (m, all) => { const put = goalHold(all), r = await whole(m); if (put()) toast('Saved. Something half typed on this page couldn\'t be kept.', 'err'); return r; };
-    const redraw = async m => { const det =($('#ldPage') || document.body).closest('.pf-goal'), b = det && $('.pf-gb', det); if (!b || det.dataset.goal !== id || !goalTyped(main(), '#ldPage')) return back(m);
-      const d2 = await goalGet(id), G2 = d2 ? await goalMore(d2, mode, G.me) : null; if (!b.isConnected || !det.open) return; if (!G2) { if (typeof m === 'string') toast(m); return; }
+    const redraw = async m => { const btn = leadCall.btn; leadCall.btn = null;   // the press this answers, taken before anything else can be pressed
+      const back = async all => { const put = goalHold(all, btn), r = await whole(m); goalPut(put); return r; };
+      const det = ($('#ldPage') || document.body).closest('.pf-goal'), b = det && $('.pf-gb', det); if (!b || det.dataset.goal !== id || !goalTyped(main(), '#ldPage')) return back();
+      const d2 = await goalGet(id), G2 = d2 ? await goalMore(d2, mode, G.me) : null; if (!b.isConnected || !det.open) return;
+      // saved, but it can't be read back: what went with it is empty again (someone added), or now the saved words, and the rest still counts as typed
+      if (!G2) { const took = goalTook(btn); if (took) goalBoxes(b).filter(x => took.test(goalKey(x))).forEach(x => { if (x.type === 'radio' || x.type === 'checkbox' || x.tagName === 'SELECT') return; if (/^(ldP|lgp)/.test(x.id)) x.value = x.defaultValue; else x.defaultValue = x.value; }); goalRefire(); if (typeof m === 'string') toast(m); return; }
       // the goal has moved: joined to another, or the person whose page this is has come off it (or been joined to someone else)
-      if (d2.closed_reason === 'joined' || (G.me && Array.isArray(d2.people) && !d2.people.some(x => x.id === G.me))) return back(m, true);
-      const put = goalHold(); b.innerHTML = goalBodyHTML(G2); goalBodyWire(G2, whole); put(); dyBlockLoad();
+      if (d2.closed_reason === 'joined' || (G.me && Array.isArray(d2.people) && !d2.people.some(x => x.id === G.me))) return back(true);
+      const put = goalHold(false, btn); b.innerHTML = goalBodyHTML(G2); goalBodyWire(G2, whole); const lost = put(); dyBlockLoad();
       const g = Object.assign(goalOf(d2), { step: (d2.steps || []).find(s => !s.done_at) || null }), line = $('summary .pf-gs > .small', det); if (line) { line.innerHTML = esc(goalState(g)) + (g.status === 'open' && !g.became_file_at ? ' · ' + leadStepTxt(g) : ''); line.classList.toggle('due', g.status === 'open' && !!leadDue(g)); }
-      if (typeof m === 'string') toast(m); };
+      if (lost) goalPut(() => lost); else if (typeof m === 'string') toast(m); };
     leadAboutWire(d);   // 099
     if (G.rsu.length) signupWire(redraw);
     if ($('#ldPage #ldAddrFold')) ldAddrWire(d, redraw);
@@ -31083,13 +31087,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const goalTyped = (body, but) => goalBoxes(body, but).length > 0;
   // the page is about to be drawn again after a save. What is half typed in the open goal (all: anywhere on the page) and wasn't part of that save is
   // held, and put back in the same boxes by the answer, with their folds open, so nothing typed is lost and leaving still asks. The boxes each save took:
-  const GOAL_TOOK = { ldStepSave: /^ldStep/, ldPSave: /^ldP/, ldCloseGo: /^ldWhy/, lgpSave: /^lgp/, ldESave: /^ldE/, lwSave: /^lw/ };
-  function goalHold(all) {
-    const g = $('#ldPage'), gid = g ? g.dataset.lead : '', b = leadCall.btn, took = b && (GOAL_TOOK[b.id] || (b.dataset.ppart ? { test: k => k === 'gpPart-' + b.dataset.ppart } : null)); leadCall.btn = null;
-    const key = x => x.type === 'radio' ? x.name : x.id, kept = goalBoxes(all ? main() : g || document.createElement('i')).filter(x => key(x) !== 'ldLocked' && !(took && took.test(key(x)))).map(x => ({ in: !!x.closest('#ldPage'), k: key(x), radio: x.type === 'radio', tick: x.type === 'checkbox', on: x.checked, v: x.value }));
-    return () => { let lost = 0; const now = $('#ldPage');
+  const GOAL_TOOK = { ldStepSave: /^ldStep/, ldPSave: /^ldP/, ldCloseGo: /^ldWhy/, lgpSave: /^lgp/, ldESave: /^ldE/, lwSave: /^lw/, ldAddrSave: /^ldAddr/, ldUse: /^ldAddr/ };
+  const goalTook = b => b && (GOAL_TOOK[b.id] || (b.dataset.ppart ? { test: k => k === 'gpPart-' + b.dataset.ppart } : null)) || null, goalKey = x => x.type === 'radio' ? x.name : x.id;
+  // what a box was drawn with. A box now drawn with something else is another person's, or has been saved since, so what was typed over the old words
+  // never goes over it: it is counted as lost, and he is told
+  const goalWas = x => x.tagName === 'SELECT' ? ([...x.options].find(o => o.defaultSelected) || x.options[0] || {}).value || '' : x.type === 'radio' || x.type === 'checkbox' ? '' : x.defaultValue;
+  const goalPut = put => { if (put()) toast('Saved. Something half typed on this page couldn\'t be kept.', 'err'); };
+  function goalHold(all, b) {
+    const g = $('#ldPage'), gid = g ? g.dataset.lead : '', took = goalTook(b);
+    const kept = goalBoxes(all ? main() : g || document.createElement('i')).filter(x => goalKey(x) !== 'ldLocked' && !(took && took.test(goalKey(x)))).map(x => ({ in: !!x.closest('#ldPage'), k: goalKey(x), radio: x.type === 'radio', tick: x.type === 'checkbox', on: x.checked, v: x.value, was: goalWas(x) }));
+    return () => { let lost = 0; const now = $('#ldPage'), told = [];
       kept.forEach(h => { if (h.radio && !h.on) return; const box = h.in ? (now && now.dataset.lead === gid ? now : null) : main(), x = box && h.k ? $$('input,textarea,select', box).find(e => h.radio ? e.type === 'radio' && e.name === h.k && e.value === h.v : e.id === h.k) : null;
-        if (!x) { lost++; return; } if (h.radio || h.tick) x.checked = h.on; else { x.value = h.v; if (x.value !== h.v) lost++; } for (let d = x.closest('details'); d; d = d.parentElement.closest('details')) d.open = true; });
+        if (!x) { lost++; return; } if (!h.radio && !h.tick) { if (goalWas(x) === h.v) return; if (goalWas(x) !== h.was) { lost++; return; } }
+        if (h.radio || h.tick) x.checked = h.on; else { x.value = h.v; if (x.value !== h.v) lost++; } if (/^(pg|lgp)/.test(h.k) && (h.radio || x.tagName === 'SELECT')) told.push(x);
+        for (let d = x.closest('details'); d; d = d.parentElement.closest('details')) d.open = true; });
+      told.forEach(x => x.dispatchEvent(new Event('change', { bubbles: true })));   // which boxes show goes by these; none of them saves by itself
       goalRefire(); return lost; };
   }
   // a save says the whole page is saved: what is still half typed is counted again
@@ -31318,15 +31330,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${c.relationship === 'contact' && openG.length && !(PF_CONN && PF_CONN.cid === cid) ? `<details class="card tight pf-edit" id="ppAgain"><summary>Make them a lead again</summary><p class="small">Puts them back on Leads, with their open ${openG.length === 1 ? 'goal' : 'goals'}. Nothing else changes.</p><div class="toolbar"><button class="btn ghost" type="button" id="ppAgainGo">Make them a lead</button></div></details>` : ''}
       <details class="card tight pf-edit" id="ppArchive"><summary>Archive this person</summary><p class="small">For someone you no longer need on record. They go from People to its Archived fold, where you can bring them back. Nothing is deleted. Only for someone on no property file, agreement, offer or open goal.</p><div class="toolbar"><button class="btn ghost" type="button" id="ppArchiveGo">Archive them</button></div></details>
       </div></div></div></div>`;
-    const redrawP = m => viewPerson(cid, m || true).then(() => { if (typeof m === 'string' && $('#ppPage')) toast(m); });
-    const redrawAll = async m => { const put = goalHold(true); await redrawP(m); if (put()) toast('Saved. Something half typed on this page couldn\'t be kept.', 'err'); };   // connected, and back: nothing typed was part of it
+    // three ways to draw it again: redrawG for the open goal, which holds its own; redrawP after a save elsewhere on the page, which keeps what is half
+    // typed in the goal; redrawAll, connected and back, when nothing typed was part of the save
+    const redrawG = m => viewPerson(cid, m || true).then(() => { if (typeof m === 'string' && $('#ppPage')) toast(m); });
+    const redrawP = async m => { const put = goalHold(); await redrawG(m); goalPut(put); }, redrawAll = async m => { const put = goalHold(true); await redrawG(m); goalPut(put); };
     PFU.mount({ kind: 'person', id: cid, name: c.name, changed: pics => { const me = REPO_VIEW && REPO_VIEW.me; if (!me || me.id !== cid) return; me.card_doc_id = pics.circle && !pics.circle.auto ? pics.circle.doc || null : null; repoDraw(); } });   // 106 (read, never waited on)
     profFoldsWire(cid);
     dyBlockSet(dyB); dyPageWire('person', cid, [{ kind: 'person', id: cid, label: c.name || '', sub: LEAD_REL[c.relationship] || 'Contact' }], redrawP);
     profPersonWire(c, redrawP);
     personGoalsWire(c, redrawP);
-    goalsWire($('#ppGoals'), { mode: 'person', me: cid, addr: g => { PF_SHUT = g ? '' : cid; return g ? at + '/goals/' + g : at; }, redraw: () => redrawP });
-    if (G) goalBodyWire(G, m => { if (CUR === at) setAddr(at + '/goals/' + gid, 'replace'); return redrawP(m); });   // the same goal stays open, closed or not
+    goalsWire($('#ppGoals'), { mode: 'person', me: cid, addr: g => { PF_SHUT = g ? '' : cid; return g ? at + '/goals/' + g : at; }, redraw: () => redrawG });
+    if (G) goalBodyWire(G, m => { if (CUR === at) setAddr(at + '/goals/' + gid, 'replace'); return redrawG(m); });   // the same goal stays open, closed or not
     if ((sus || []).length) signupWire(redrawP);
     const cn = $('#pfConnect'); if (cn) cn.addEventListener('click', async () => { const had = { cid, temperature: c.temperature || 'dormant', tasks: openG.map(g => (g.step || {}).id).filter(okId) };
       if (await leadCall(cn, 'agent_person_connect', { p_contact: cid })) { PF_CONN = had; redrawAll().then(() => { const u = $('#pfUndo') || $('#pfConnected'); if (u && u.focus) u.focus({ preventScroll: true }); }); } });
@@ -31388,11 +31402,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${leadStripHTML()}
       ${profPropHTML(D, facts, docs, {})}
       </div></div></div>`;
-    const redraw = m => viewHome(pid, m || true, goal).then(() => { if (typeof m === 'string' && $('#hmPage')) toast(m); });
+    const redrawG = m => viewHome(pid, m || true, goal).then(() => { if (typeof m === 'string' && $('#hmPage')) toast(m); });
+    const redraw = async m => { const put = goalHold(); await redrawG(m); goalPut(put); };   // after a save elsewhere on the page: what is half typed in the goal stays
     PFU.mount({ kind: 'home', id: pid, name: title });
     dyHomeSet(pid, title, goals, { visits: hvis }); dyPageWire('property', pid, [{ kind: 'property', id: pid, label: p0.address || title, sub: 'Their place' }], m => { toastOnly(m); dyBlockLoad(); });   // 100 (read, never waited on)
-    goalsWire($('#hmGoals'), { mode: 'home', me: '', addr: g => { PF_SHUT = g ? '' : pid; goal = g; return at; }, redraw: () => redraw });
-    if (G) goalBodyWire(G, redraw);
+    goalsWire($('#hmGoals'), { mode: 'home', me: '', addr: g => { PF_SHUT = g ? '' : pid; goal = g; return at; }, redraw: () => redrawG });
+    if (G) goalBodyWire(G, redrawG);
     const sl = $('#hmStartGo'); if (sl) sl.addEventListener('click', async () => { const r = await leadCall(sl, 'agent_lead_create', { p: Object.assign({ kind: 'seller', property_id: pid }, owner ? { contact_id: owner.id } : {}) }); if (r && okId(r.id)) { goal = r.id; redraw('Lead started.'); } });
     if (msg !== true && typeof msg !== 'string') top();
     leadStripWire(); await profPropWire(D, redraw, {});   // the strip first, so repoWire wires its Add photo and Add document too
