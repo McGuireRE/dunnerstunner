@@ -25,7 +25,7 @@ const SWAPS = { 'text-signup': [
   ["l.said like '%: Asked for the full report by email and opened it: rb-su-right@example.com.'", "l.said like '%: Confirmed their email: rb-su-right@example.com.'"],
   // the form with that email: a row for that phone only, pointing at theirs
   ["(j->>'id')::uuid = s.id and j->>'token' = tk3 and", "(select repeat_of = s.id and lead_id is null and contact_id is null from public.report_signups where id = (j->>'id')::uuid) and j->>'token' = tk3 and"],
-  ["array['contact', 'email', 'first_name', 'id', 'ok', 'send', 'token']", "array['contact', 'email', 'first_name', 'id', 'now', 'ok', 'send', 'token']"],
+  ["array['contact', 'email', 'first_name', 'id', 'ok', 'send', 'token']", "array['contact', 'email', 'first_name', 'id', 'now', 'ok', 'phone', 'send', 'token']"],
   // the fourth email in a day: still nothing sent, and the report opens on what was typed
   ["not j ? 'token' and (select email_ask is null from public.report_signups where id = s.id)", `j->>'now' = 'true' and (select email_ask = ${TAKEN} and email_proven_at is null and email is null from public.report_signups where id = s.id)`],
   // asked for again on the phone whose email is confirmed: answered as it was before that (it is never told), here its three for the day are used
@@ -46,15 +46,14 @@ const ROWS_ = `update public.offer_settings set texts_on = true, texts_replies_c
   update public.report_signups set created_at = now() - interval '31 days', email_asked_at = now() - interval '31 days', last_opened_at = now() where last_name = 'Rwlate';
   insert into public.rw_undo select 'text', public.report_public_texts(j->>'phone', 'rw-undo-3', '{"suburbs": ["Rwvale"], "mobile": "029 9999 9780"}') from public.rw_undo where k = 'repeat';
   insert into public.rw_undo select 'text2', public.report_public_texts(j->>'phone', 'rw-undo-4', '{"suburbs": ["Rwvale"], "mobile": "029 9999 9781"}') from public.rw_undo where k = 'apart';
-  select public.report_public_report(j->>'token', 'rw-undo-5') is null from public.rw_undo where k = 'apart';`;
+  select public.report_public_report(j->>'token', 'rw-undo-5') is null from public.rw_undo where k = 'apart'; select public.report_public_more(j->>'token', 'rw-undo-5', '{"timing": "year"}') is null from public.rw_undo where k = 'apart';`;
 const code = k => `(select j->>'${k.split('.')[1]}' from public.rw_undo where k = '${k.split('.')[0]}')`, lead = `(select lead_id from public.report_signups where last_name = 'Rwfirst')`;
-const BEFORE = [['with 110 the late link opens', `public.report_public_report(${code('late2.token')}, 'rw-undo-6')->>'ok' = 'true'`], ['with 110 Tim sees the texts of the other phone', `jsonb_array_length(public.agent_report_signups(${lead})) = 2`]];
+const BEFORE = [['with 110 a phone is not told what was given through the link', `public.report_public_report(${code('apart.phone')}, 'rw-undo-4')->'more'->'timing' = 'null'::jsonb`], ['with 110 the late link opens', `public.report_public_report(${code('late2.token')}, 'rw-undo-6')->>'ok' = 'true'`], ['with 110 Tim sees the texts of the other phone', `jsonb_array_length(public.agent_report_signups(${lead})) = 2`]];
 const AFTER = [['an emailed link not opened within 30 days says closed', `public.report_public_report(${code('late.token')}, 'rw-undo-6')->>'reason' = 'closed'`],
   ['the phone whose email is not confirmed sees the public counts only', `public.report_public_report(${code('first.phone')}, 'rw-undo-2')->>'limited' = 'true'`],
   ['a link still within its 30 days opens', `public.report_public_report(${code('first.token')}, 'rw-undo-7')->>'ok' = 'true'`],
   ['then its phone has the whole report', `public.report_public_report(${code('first.phone')}, 'rw-undo-2')->>'limited' is null`],
-  ['the links already given to a phone taken apart still open', `public.report_public_report(${code('apart.phone')}, 'rw-undo-4')->>'ok' = 'true' and public.report_public_report(${code('apart.token')}, 'rw-undo-5')->>'ok' = 'true'`],
-  ['the link in its next text would say closed: made from the wrong id', `public.report_by_token(public.report_token((select id from public.report_signups where repeat_of is not null and last_name = 'Rwapart'))) is null`],
+  ['a phone whose link was opened elsewhere sees the whole of its sign-up, what was given through that link too', `public.report_public_report(${code('apart.phone')}, 'rw-undo-4')->'more'->>'timing' = 'year' and public.report_public_report(${code('apart.token')}, 'rw-undo-5')->>'ok' = 'true'`],
   ['the texts of another phone go on but leave the screen', `jsonb_array_length(public.agent_report_signups(${lead})) = 1 and (select count(*) = 1 from public.report_texts where mobile_e164 = '+642999999780' and status <> 'stopped')`]];
 const errs = [], ran = [];
 const drop = () => { for (const d of [DB, OLD, PLAIN, UNDO]) psql('postgres', `drop database if exists ${d};`); };

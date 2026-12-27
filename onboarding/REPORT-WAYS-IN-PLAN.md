@@ -22,9 +22,10 @@ Every tag still reaches the sign-up and lead exactly as today, and survives a re
 ## The rules that keep it safe
 1. **What is typed proves nothing.** An unconfirmed email never finds, joins, changes or shows an existing person, sign-up or lead.
 2. **The answer never says whether an email is already known.** Same shape, same code length, same words, for a new and a known email.
-3. **The phone's code is never the emailed link's code.** The door returns only the phone's own. Someone who typed another person's email
-   sees sales and only what they typed themselves, even after that person opens the link. The emailed link never shows a mobile typed on
-   the phone (078's rule).
+3. **The phone's code is never the emailed link's code, and a code never moves between rows.** The door returns only the phone's own. The phone that
+   signed up stays on its sign-up and goes on adding to its lead, before and after the email is confirmed, wherever the link was opened. Neither
+   code hears of the other: the phone is not told that the link was opened, nor what was given through it, until it opens the link itself; the link is told what
+   was answered (so nobody is asked twice on a laptop), never the address or the mobile (078's rule).
 4. **Email readers have no sign-up behind them:** rows, figures, photos, public look. No texts card state, no "more" answers, nothing kept.
    The page offers "Want this for next time?" (name and email), which is the same sign-up; the mobile is asked only after that.
 5. The robot guard, the limits by network and the caps stay. The open view and its photos have limits of their own, by network.
@@ -35,10 +36,10 @@ which puts a proven email on the same sign-up, person and lead, and asks "Same p
 
 - **New email** (no sign-up has it, proven): a new sign-up with `email` empty and `email_ask` the typed email; person and lead made at
   once (a NEW person always, without the email on their record, never matched); the phone's code returned; the emailed code sent.
-- **Known email** (a sign-up already has it): a new sign-up row for this phone only, `repeat_of` the known one, with no person and no lead.
-  The email carries the known sign-up's own link, as today. What this phone then gives (a mobile, a call, an address) becomes one dated
-  line in the known lead's notes, "not confirmed", capped, and changes nothing else. Its row goes after 30 days without a visit.
-- An unconfirmed sign-up asked for again with the same email from another phone is also a repeat, of the first.
+- **Known email** (a sign-up with an open lead already has it, confirmed or not): a new sign-up row for this phone only, a repeat (`repeat_of` the known
+  one), with no person and no lead. The email carries the known sign-up's own link, as today. What this phone gives is kept on its row, with a dated
+  "not confirmed" line in the known lead's notes and, for a call, a step due now; nothing else changes. When this phone opens the emailed link it is the
+  same person, and what it gave goes on the sign-up and lead through the normal steps.
 - `report_signup_wall` opens on a new column (`instant_at`) set when an email is given on the form or on a text's pages. Rows from before
   keep their behaviour. The emailed code of a form sign-up doesn't stop after 30 days, and its `email_ask` is kept, because the email says
   the link is theirs to keep. The clean-up in `report_signup_guard` must respect both.
@@ -61,15 +62,17 @@ which puts a proven email on the same sign-up, person and lead, and asks "Same p
   Tim, clearly as typed, and is never offered as a confirmed address to anything that sends.
 
 ## Shared engines and records
-Reuses the sales report door, 078's email proof, the texts card, person matching, the email sender. No new table: two columns on
-`report_signups` (`instant_at`, `repeat_of`).
+Reuses the sales report door, 078's email proof, the texts card, person matching, the email sender. No new table: four columns on
+`report_signups` and one on `report_texts` (choice 1).
 
 ## Going live (when its batch comes)
 Migration 110, then main (and the page copied to McGuireRE/portal), then the `sales-report` function pinned to the commit with its sign-in
-check still off. Undo: the function back to its last commit, the page reverted; the two columns stay.
+check still off. Undo: the function back to its last commit, the page reverted; the columns stay.
 
 ## What was built (27 December 2026, on branch claude/project-thread-ecjbsi; nothing applied, nothing deployed)
-- **Database:** `migrations/110_report_ways_in.sql`, 18 live functions changed from their live text, 17 small ones and 3 for the door added.
+Simplified the same day, after a second review: an earlier version put the phone on a row of its own when its link was opened elsewhere, which broke the
+commonest case (sign up on a phone, open the email on a laptop). That, and every moving of codes, is gone.
+- **Database:** `migrations/110_report_ways_in.sql`, 18 live functions changed from their live text, 16 small ones and 3 for the door added.
 - **Door:** `fn/sales_report_handler.ts` (`sales_report.ts` didn't need changing).
 - **Page:** `src/sales-report.js` and `.html`. The sale texts page only shares the styles.
 - **Tim's side:** "Email not confirmed" with the typed email on the lead's page, its tile, its row in the list, and its lines in Needs you. On the
@@ -79,45 +82,48 @@ check still off. Undo: the function back to its last commit, the page reverted; 
   `sales-report.test.js` keeps the old door on purpose: it proves the new page works against it.
 
 ### Choices made
-1. **Three more columns.** `mail_gave` lists what came through the emailed link, and marks a phone that opened that link itself (the same person: it
-   sees everything). `code_id` and `mail_id` keep a code already given out working when a phone, or an email, moves to another row (see 12 and 14).
+1. **Five columns.** On `report_signups`: `instant_at` (the report opened at once), `repeat_of` (this row is another phone's), `phone_says` (once the email is confirmed on
+   another device: what the phone itself has answered, which is all it is told) and `tell_tim` (confirmed on a closed lead, he is not emailed yet). On
+   `report_texts`: `by_mail` (this number was given through the emailed link, so the phone is not told of it).
 2. **What counts as a known email:** one on a sign-up whose lead is there and OPEN (a lead that became a file counts while it is open). Once Tim has closed
    the lead, whoever gives that email next is new: their own sign-up, person, lead and link, and "Same person?" when they confirm. The older links go on
    working. An old sign-up that was never opened is not a known one: they become a lead now.
-3. **Two phones, or a double tap:** one lead. The second is a repeat of the first.
-4. **"Use a different email":** a sign-up keeps its own person and lead and the new address gets the link. A repeat follows the address it now
-   gives, or becomes a lead of its own when nobody has it. A sign-up asks for at most 3 emails a day. When other phones gave the old address
-   too, see 14.
+3. **Two phones, a double tap, or the form sent again because its answer was lost:** one lead. The second is a repeat of the first.
+4. **"Use a different email":** a typing slip, put right in place (same row, person, lead and code, and a new link) while the email it leaves is not confirmed and no
+   other phone gave it. Otherwise that sign-up, its lead, call, texts and links stay as they are, and the phone gets a new sign-up and code with its name, address, timing and
+   home answers. Tim is asked "Same person?" and a line on the old lead says whose email it may be. The answer always carries a code and the page always
+   asks for the report again, so the screen is the same either way, but for texts or a call it had asked for: they stay with the old lead. A repeat
+   follows the email it now gives, or becomes a lead of its own when nobody has it. A phone asks for at most 3 emails a day.
 5. **Past 3 emails a day to one address** nothing more is sent, the report still opens, and the page says what it always says: saying otherwise would
    tell a stranger the address is known.
 6. **The market update** on an unconfirmed phone says "One more step: open the link in your email", in place of the button. It is also refused by
    the database from a phone that only typed the email.
-7. **Once Tim has said "Same person",** what the phone types changes nothing on the record that was already his.
-8. **Tim's call email** from an unconfirmed sign-up shows the email as "(typed, not confirmed)", as text.
+7. **Once Tim has said "Same person",** what the phone types changes nothing on the record that was already his. It goes in the lead's words.
+8. **Tim's call email** from an unconfirmed sign-up shows the email as "(typed, not confirmed)", as text. From the phone that signed up, after the email was confirmed on
+   another device, it says so. From a repeat it says who they are is not confirmed, and what became of the step: made, not made because the lead is a file, or closed.
 9. **Readers' limits:** 240 openings and 600 photo calls an hour for one network. Past that they get the form, not an error.
 10. **A sale text's sign-up that gives its email:** its emailed link no longer stops after 30 days either, as the email says it is theirs to keep.
 11. **The door waits at most 4 seconds** for the email to go before answering, so a slow email never holds the report back.
-
-After the review (27 December 2026, eight findings):
-
-12. **One rule for a phone that only typed the email:** when the emailed link is opened anywhere else, that phone goes on as a repeat with a row of its own, taking its
-    code, its answers and its texts with it. So nothing it sends reaches the confirmed person or lead, the owner's report never shows its answers, and it
-    is never told: its page, "Send it again" and its limits stay the same. What it gave before then stays on Tim's lead. A sale text's sign-up is the
-    exception: its number was checked by text, so the lead is that phone's already (078's rule), and it stays one sign-up.
-13. **What a repeat gives is kept on its own row, and Tim sees it on the lead** ("Another phone, not confirmed"), whether or not the notes had room for the line. So
-    "Thanks" is always true, and refusing it, which would hint that the email is known, is never needed. A call is also a step due now on the open lead,
-    worded "not confirmed" (Tim's own step keeps his words and comes forward; a lead that is a file gets none, and his email says so). If his email about it
-    fails, the lead says so. A repeat's row, with what it gave, goes 30 days after its last visit unless a number was checked; the line in the notes stays.
-14. **"Use a different email" when other phones gave the old one too:** the first of them gets a person and lead of its own, the others are its repeats, and the links already sent
-    to that email open its report. With no other phone, the old link says it isn't working, as before.
+12. **One number a sign-up for the sale texts.** When the phone gives a different mobile from one given through the emailed link, the phone's takes its place, and the lead's
+    words keep the other one. The same number typed on both is both's.
+13. **What a repeat gives** Tim sees on the lead ("Another phone, not confirmed"), whether or not the notes had room for the line. A call is also a step due now on the open lead,
+    worded "not confirmed" (Tim's own step keeps his words and comes forward; a file or closed lead gets none, and his email says so). If his email about it
+    fails, the lead says so.
+14. **A repeat's phone that opens the emailed link:** its address, timing, home answers and call go wherever the sign-up has none (an address the lead already has another of is a line), its texts join as one
+    request for a number, its step becomes the ordinary call step, and the notes say "confirmed since". A call already emailed to Tim is not emailed again.
+    Texts to a different number stay on that phone's row, and it can still stop them.
 15. **An email confirmed on a lead Tim has closed:** the lead stays closed and he gets one email with a link to it, tried again at the next opening if it didn't go. The
     lead's words say the email was confirmed. No step is made, because Needs you is for open leads.
-16. **A repeat's phone that later opens the emailed link:** its texts join the person's report, as one request for a number, so no sale is texted twice. If each has texts to a
-    different number, that phone keeps its own code and texts.
-17. **A repeat whose lead Tim closes** becomes a lead of its own with the next thing it gives.
+16. **A repeat whose lead Tim closes later:** its answers stay on its row, and its call still emails him, saying the lead is closed.
+17. **Nothing that was ever opened is deleted** by the 30 day clean-up, so an unchecked mobile given for a call is still there months later.
+18. **A stop** (on the page, by STOP, or Tim's) of a checked number stops every sale text request for that number, on any row.
+19. **A known email is never the busy one:** the form does not touch the known lead. A note there is left out when Tim has the lead just then, and a call's step is made
+    once his email about it has gone.
+20. **Tim's stop or turn back on, when the texts have moved since he opened the page:** "This page is out of date. Reload it and try again." It is said by his page, so his two
+    database functions did not need replacing.
 
 ### What the brief had differently
-- Two columns became five (choice 1).
+- Two columns became five (choice 1). A repeat's row no longer goes after 30 days (choice 17).
 - The page's tests are in their own new file, not in `sales-report.test.js`.
 - "The form uses 078's model now": it does, but 078's rule that a phone may be told everything about its own sign-up had to be narrowed (choice 1).
 - The market update card has words of its own; the brief only said its button waits.
@@ -125,7 +131,7 @@ After the review (27 December 2026, eight findings):
 
 ### Going live
 1. Read the live md5s: the practice block stops by itself if a function isn't the one 110 was written from (then rebuild 110 from the live text).
-2. The practice run: `tests/report-ways-in-practice.sql` in one go, at a quiet time. It keeps nothing. "all 161 checks passed" is good.
+2. The practice run: `tests/report-ways-in-practice.sql` in one go, at a quiet time. It keeps nothing. "all 158 checks passed" is good.
 3. Save the text of the 18 live functions (for the undo), then apply 110. The page and door that are live now keep working: they email the link and
    say "Check your email". (A sign-up is a lead, "Email not confirmed", from this step on.)
 4. Main, and the page copied to McGuireRE/portal.
@@ -141,8 +147,7 @@ meanwhile open from their emailed links. Only if the database itself is at fault
 drop the checks `report_signups_instant_check` and `report_signups_reach_check` in the same step. Without that, 078's own 30 day clean-up would
 empty an unconfirmed email, the check would refuse it, and every new sign-up would stop. The columns stay. With the old functions back:
 - an emailed link not opened within 30 days says it is closed, though its email promised it was theirs to keep, and the clean-up then empties that email for good;
-- a phone whose email is not confirmed sees the public counts only, until the emailed link is opened;
-- another phone's row has no lead, so what it gives is refused. Its sale texts go on, but leave Tim's screen: he could stop them only by its STOP, or with the new functions back;
-- the links a phone taken apart already has still open, but the link in its next text says closed.
+- a phone whose email is not confirmed sees the public counts only, until the emailed link is opened, and then the whole of its sign-up, what was given through that link too;
+- another phone's row has no lead, so what it gives is refused. Its sale texts go on, but leave Tim's screen: he could stop them only by its STOP, or with the new functions back.
 
 `report-ways-in-older.js` makes such rows, puts the old functions back and checks each of these.

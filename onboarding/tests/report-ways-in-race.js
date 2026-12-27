@@ -19,7 +19,7 @@
 //   swap     two phones change to each other's email at once: no deadlock, and each has a lead and a link of its own.
 //   join     another phone opens the emailed link in two tabs while the first phone gives an address: no deadlock, one lead, every answer on it.
 //   stop     one checked number on two sign-ups: stopped on the page while a STOP reply lands, and while Tim taps Stop, and while the daily run
-//            picks its texts: no deadlock, both requests stopped, nothing texted after (a text the run had already picked may go).
+//            picks its texts: no deadlock, both requests stopped, and no run after it picks another (one it had picked already may go).
 // Control (to show the test sees a deadlock when there is one): "resend" with "Send it again" made to wait for the email's lock.
 // Makes a scratch database from the stand-in (SR_TEMPLATE, default lv_tpl: lc_tpl from tests/leads-cards-build.sh with 099, 101 and 103 put on),
 // applies 110, then invented rows (Rwrace names). Nothing is sent.
@@ -140,8 +140,8 @@ const tally = em => q1(`select count(*) filter (where repeat_of is null and lead
       const e = `+6429999997${k}${pageFirst ? 1 : 2}`, m = `029 9999 97${k}${pageFirst ? 1 : 2}`, x = await one('Rwstop', `rw-stop${k}${pageFirst}@example.com`), y = await one('Rwstopb', `rw-stopb${k}${pageFirst}@example.com`);
       await q1(`insert into public.report_texts (signup_id, kind, suburb, suburbs, mobile, mobile_e164, status, checked_at, consent_words, consent_at, seen_to) select v::uuid, 'sold', 'Rwvale', '{Rwvale}', '${m}', '${e}', 'checked', now(), 'Rw', now(), now() - interval '4 days' from unnest(array['${x.id}', '${y.id}']) v;`);
       const page = `select public.${pageFirst ? 'rw_texts_slow' : 'report_public_texts'}('${x.phone}', 'rw-race-p', '{"stop": true}');`, rs = await (pageFirst ? race(page, other(e, y.id)) : race(other(e, y.id), page, 10));
-      const rec = { case: 'stop, ' + name + (pageFirst ? ', the page first' : ', the page second'), a: res(rs[0]), b: res(rs[1]), after: await q1(`select string_agg(status, '|') || '|' || (select count(*) from public.text_log where to_norm = '${e}' and status = 'queued') from public.report_texts where mobile_e164 = '${e}'`) };
-      ok(!dl(rs) && rs.every(r => !r.c && J(r).ok) && (rec.after === 'stopped|stopped|0' || (k === 3 && !pageFirst && rec.after === 'stopped|stopped|1')), 'stop: ' + JSON.stringify(rec)); out.cases.push(rec);
+      const rec = { case: 'stop, ' + name + (pageFirst ? ', the page first' : ', the page second'), a: res(rs[0]), b: res(rs[1]), after: await q1(`select string_agg(status, '|') || '|' || (select count(*) from public.text_log where to_norm = '${e}' and status = 'queued') from public.report_texts where mobile_e164 = '${e}'`), later: await q1(`select public.report_texts_run() is null; select count(*) from public.text_log where to_norm = '${e}' and status = 'queued'`).then(o => o.split('\n').pop()) };
+      ok(!dl(rs) && rs.every(r => !r.c && J(r).ok) && (rec.after === 'stopped|stopped|0' || (k === 3 && rec.after === 'stopped|stopped|1')) && rec.later === rec.after.split('|')[2], 'stop: ' + JSON.stringify(rec)); out.cases.push(rec);
     }
   } catch (e) { errs.push('crashed: ' + (e.stack || e)); }
   finally { try { execFileSync(D0, [...DA, DB], { cwd: '/tmp' }); } catch (e) { errs.push('could not drop ' + DB); } }

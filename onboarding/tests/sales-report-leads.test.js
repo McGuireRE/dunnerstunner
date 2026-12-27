@@ -221,7 +221,7 @@ const seed = () => ({
         await p.click(RSTXT); await p.click(RSTXT); await p.waitForFunction(() => /They've stopped again since you opened this\. Reload the page to see it\./.test(document.querySelector('#ldReport').innerText));
         { const d = await dbOf(); expect(mark1 && lifts(d) === n0 && d.report_texts.find(x => x.id === 'RT1').status === 'stopped' && !(await side(p)), '078: a stop since his page was opened: refused at the button, nothing lifted'); }
         await p.locator('#ldReport').screenshot({ path: 'sales_report_lead_texts_again_light.png' });
-        for (const v of [undefined, null, '', mark1]) { const x = await rpc('agent_report_text_start', { p_signup: 'S1', p_stop: v }); expect(x && x.error && (v ? /stopped again since you opened this/ : /^This page is out of date\. Reload it and try again\.$/).test(x.error.message), '078: no value, or an older one, is refused: ' + JSON.stringify([v, x])); }
+        for (const v of [undefined, null, '', mark1]) { const x = await rpc('agent_report_text_start', { p_signup: 'S1', p_stop: v }); expect(x && x.error && (v ? /stopped again since you opened this/ : /^This page is out of date\. Reload it, then try again\.$/).test(x.error.message), '078: no value, or an older one, is refused: ' + JSON.stringify([v, x])); }
         await p.goto(PB + 'leads/L1'); await p.waitForSelector(RSTXT); const mark2 = await p.getAttribute(RSTXT, 'data-rstxmark');
         // one more STOP reply while it is stopped already: no new note, only the reply, and the page's value is another
         // (its time is on the page too, else he'd see the older stop's date and nothing new)
@@ -354,11 +354,16 @@ const seed = () => ({
       expect(ids.join() === 'S6,S8' && !/Rbphone|9 Rbother|9906/.test(own), scheme + ': 110 other phones: after the lead\'s own, only those that gave something: ' + ids);
       expect(/^Another phone, not confirmed/.test(o6) && /so it may not be them/.test(o6) && /Alex Rbphone/.test(o6) && o6.includes(TYPED) && /9 Rbother Street, Rbvale/.test(o6) && /In the next 6 months/.test(o6) && /, the email to you failed/.test(o6) && /029 9999 9906 \(checked by text\)/.test(o6) && /Rbvale, on since /.test(o6) && !/Market update|Lives in|mailto/.test(o6 + await p.innerHTML('[data-rsother="S6"]')),
         scheme + ': 110 another phone: what it gave, the call email that failed, its texts: ' + o6);
-      expect(/^Another phone of theirs/.test(o8) && /so its answers are on this lead\. Its texts are to another mobile, or were stopped/.test(o8) && /029 9999 9908/.test(o8) && !/not confirmed/.test(o8), scheme + ': 110 a phone that opened the link: ' + o8);
+      expect(/^Another phone of theirs/.test(o8) && /so it is them\. Anything shown here is this phone.s own/.test(o8) && /029 9999 9908/.test(o8) && !/not confirmed/.test(o8), scheme + ': 110 a phone that opened the link: ' + o8);
       expect(!(await side(p)), scheme + ': 110 other phones: no sideways scroll'); await p.locator('#ldReport').screenshot({ path: 'sales_report_other_phone_' + scheme + '.png' });
       const B6 = '[data-rsother="S6"] ', rt6 = () => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')).report_texts.find(x => x.id === 'RT6'));
+      // 110: its texts joined the sign-up's since the page was opened: one sentence, whichever button, and nothing changes
+      const gone = on => p.evaluate(on => { const d = JSON.parse(localStorage.getItem('mockdb')); d.report_texts.forEach(x => { if (on ? x.signup_id === 'S6x' : x.id === 'RT6') x.signup_id = on ? 'S6' : 'S6x'; }); localStorage.setItem('mockdb', JSON.stringify(d)); }, on);
+      const stale = async (btn, l) => { await gone(false); await p.click(B6 + btn); await p.click(B6 + btn); await p.waitForFunction(() => /This page is out of date\. Reload it and try again\./.test(document.body.innerText)); expect(!/No texts for them|never checked, so/.test(await p.innerText('body')), scheme + ': 110 out of date, ' + l); await gone(true); await p.reload(); await p.waitForSelector('[data-rsother="S6"]'); };
+      await stale('[data-rstxstop]', 'stop');
       await p.click(B6 + '[data-rstxstop]'); await p.click(B6 + '[data-rstxstop]'); await p.waitForFunction(s => /asked us to stop texting it/.test((document.querySelector(s) || {}).innerText || ''), B6);
       expect((await rt6()).status === 'stopped' && (await rt6()).stop_how === 'tim', scheme + ': 110 Tim stops another phone\'s texts');
+      await stale('[data-rstxstart]', 'turn back on');
       await p.click(B6 + '[data-rstxstart]'); await p.click(B6 + '[data-rstxstart]'); await p.waitForFunction(s => /Rbvale, on since /.test((document.querySelector(s) || {}).innerText || ''), B6);
       expect((await rt6()).status === 'checked' && !(await rt6()).stopped_at, scheme + ': 110 and turns them back on');
       // 110: two goals joined, their two sign-ups on one lead, the same email confirmed on one: nowhere does it say "Email not confirmed". A

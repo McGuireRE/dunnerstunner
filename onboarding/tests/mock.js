@@ -1554,7 +1554,7 @@ function leadRpc(name,a,me){
         sent:(DB.text_log||[]).filter(g=>g.ref_kind==='report_texts'&&(g.ref_id===t.id||(c&&g.ref_id===c.id))).sort((x,y)=>x.created_at<y.created_at?1:-1).slice(0,5).map(g=>({at:g.created_at,status:g.status,purpose:g.purpose,body:g.body,error:g.error||null}))}; })()})));
   // 071 (review) agent_report_text_stop: Tim's "Stop texts to this number" (text_stop_number: a 'stop' note once, every request with the number stopped)
   // (second review) every number of the sign-up: its sold request's and its call's
-  if(name==='agent_report_text_stop'){ const ts=(DB.report_texts||[]).filter(x=>x.signup_id===a.p_signup); if(!ts.length) return bad('This page is out of date. Reload it and try again.');   // 110
+  if(name==='agent_report_text_stop'){ const ts=(DB.report_texts||[]).filter(x=>x.signup_id===a.p_signup); if(!ts.length) return bad('No texts for them to stop');
     const nums=[...new Set(ts.map(t=>t.mobile_e164))].filter(v=>!textStopped(v)); if(!nums.length) return ok({ok:true,again:true,stopped:0});
     let n=0; nums.forEach(v=>{ (DB.text_log||=[]).push({id:uid(),to_norm:v,body:'Tim stopped texts to this number on the lead ('+me.email+')',purpose:'stop',status:'note',ref_kind:null,ref_id:null,error:null,created_at:now()});
       (DB.report_texts||[]).forEach(x=>{ if(x.mobile_e164===v&&x.status!=='stopped'){ x.status='stopped'; x.stopped_at=now(); x.stop_how='tim'; x.pending_to=null; n++; } }); });
@@ -1562,11 +1562,10 @@ function leadRpc(name,a,me){
   // 078 agent_report_text_start: Tim's "Turn texts back on": the sold request with a checked number, a 'stop_lifted' note just after the stop it lifts, nothing sent.
   // Only the stop his page was showing (p_stop, the stop_mark above); going: false while texting is off or held
   if(name==='agent_report_text_start'){ const t=(DB.report_texts||[]).find(x=>x.signup_id===a.p_signup&&(x.kind||'sold')==='sold');
-    if(!t) return bad('This page is out of date. Reload it and try again.');   // 110
-    if(!t.checked_at) return bad('Their number was never checked, so there are no texts to turn back on');
+    if(!t||!t.checked_at) return bad('Their number was never checked, so there are no texts to turn back on');
     const os=(Array.isArray(DB.offer_settings)?DB.offer_settings[0]:DB.offer_settings)||{}, going=!!os.texts_on&&!os.texts_replies_starved_at&&!!os.texts_replies_clean_at&&Date.now()-Date.parse(os.texts_replies_clean_at)<=2*3600e3;
     if(t.status!=='stopped') return ok({ok:true,again:true,going});
-    if(!a.p_stop) return bad('This page is out of date. Reload it and try again.');
+    if(!a.p_stop) return bad('This page is out of date. Reload it, then try again.');
     if(a.p_stop!==textStopMark(t.mobile_e164,t.stopped_at)) return bad("They've stopped again since you opened this. Reload the page to see it.");
     const last=Math.max(Date.parse(t.stopped_at),...(DB.text_log||[]).filter(g=>g.to_norm===t.mobile_e164&&g.status==='note'&&g.purpose==='stop').map(g=>Date.parse(g.created_at)));
     (DB.text_log||=[]).push({id:uid(),to_norm:t.mobile_e164,body:'Tim turned texts back on for this number on the lead at '+new Date().toLocaleString('en-NZ',{timeZone:'Pacific/Auckland'})+', as they asked him to ('+me.email+')',purpose:'stop_lifted',status:'note',ref_kind:null,ref_id:null,error:null,created_at:new Date(last+1).toISOString()});

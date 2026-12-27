@@ -8,7 +8,7 @@ do $t$
 declare out text := ''; good int := 0; bad int := 0; j jsonb; j2 jsonb; j3 jsonb; r record; s public.report_signups; s2 public.report_signups; s3 public.report_signups; l public.leads; l2 public.leads; c public.crm_contacts; pl public.person_links; q public.report_texts;
   today date := (now() at time zone 'Pacific/Auckland')::date; stamp text; tk text; tk2 text; mt text; snap text; cid uuid; lid uuid; n int; tr text[]; ph text[];
   mine text[] := array['report_public_signup', 'report_signup_guard', 'report_signup_wall', 'report_signup_join', 'report_email_proven', 'report_public_report', 'report_public_report_kept', 'report_public_more', 'report_public_texts', 'report_texts_shown',
-    'report_texts_page', 'report_public_text_open', 'report_text_proven', 'report_public_text_email', 'report_public_mailed', 'agent_report_signups', 'agent_report_follow', 'agent_report_moves', 'agent_report_text_stop', 'agent_report_text_start'];
+    'report_texts_page', 'report_public_text_open', 'report_text_proven', 'report_public_text_email', 'report_public_mailed', 'agent_report_signups', 'agent_report_follow', 'agent_report_moves'];
   helpers text[] := array['report_tag_reader', 'report_signup_known', 'report_mail_code', 'report_phone_only', 'report_seen', 'report_texts_hidden', 'report_call_now', 'report_email_typed', 'report_signup_own', 'report_signup_put', 'report_link_send',
     'report_known_note', 'report_known_step', 'report_answers_put', 'report_text_replaced', 'report_repeat_join'];
   doors text[] := array['report_public_open_from', 'report_public_photos_from', 'report_public_notice'];
@@ -361,13 +361,7 @@ begin
   j2 := pg_temp.rw_in('Rwrude', 'rw-rude@example.com', 'rw-net-62'); update public.text_log set created_at = created_at - interval '2 days' where to_norm = '+642999999753'; perform public.report_public_texts(j2->>'phone', 'rw-net-62', '{"suburbs": ["Rwvale"], "mobile": "029 9999 9753"}'); perform public.report_public_texts(j2->>'phone', 'rw-net-62', '{"stop": true}');
   CHECK((select status = 'checked' from public.report_texts where signup_id = (j->>'id')::uuid), 'a number only typed, never checked, stops nobody else''s');
 
-  -- E. Tim's page gone out of date
-  perform set_config('request.jwt.claims', agent, true); j := pg_temp.rw_in('Rwbare', 'rw-bare@example.com', 'rw-net-63');
-  REFUSED(perform public.agent_report_text_stop((j->>'id')::uuid), 'This page is out of date. Reload it and try again.', 'Tim''s stop with no texts there now');
-  REFUSED(perform public.agent_report_text_start((j->>'id')::uuid, 'x'), 'This page is out of date. Reload it and try again.', 'and his turn back on');
-  perform set_config('request.jwt.claims', '', true);
-
-  -- F. another phone's texts meet the sign-up's when it opens the link: one number becomes one request; two numbers stay two
+  -- E. another phone's texts meet the sign-up's when it opens the link: one number becomes one request; two numbers stay two
   delete from public.offer_hits where kind like 'report%'; update public.text_log set created_at = created_at - interval '3 days' where created_at > now() - interval '3 days';
   j := pg_temp.rw_in('Rwboth', 'rw-both@example.com', 'rw-net-64'); mt := j->>'token'; tk := j->>'phone'; j2 := pg_temp.rw_in('Rwboth', 'rw-both@example.com', 'rw-net-65'); tk2 := j2->>'phone';
   perform public.report_public_texts(tk, 'rw-net-64', '{"suburbs": ["Rwvale"], "mobile": "029 9999 9760"}'); update public.text_log set status = 'sent', sent_at = now(), created_at = created_at - interval '3 days' where to_norm = '+642999999760';
@@ -382,7 +376,7 @@ begin
   j := pg_temp.rw_in('Rwhome', 'rw-house@example.com', 'rw-net-67'); perform public.report_public_more(pg_temp.rw_in('Rwson', 'rw-house@example.com', 'rw-net-68')->>'phone', 'rw-net-68', '{"timing": "soon"}'); j2 := pg_temp.rw_in('Rwhome', 'rw-house@example.com', 'rw-net-69'); perform public.report_public_more(j2->>'phone', 'rw-net-69', '{"timing": "year"}'); perform public.report_public_report_kept(j->>'token', 'rw-net-69', j2->>'phone');
   CHECK((select notes like '%not confirmed: another phone gave the email rw-house@example.com as Rwtest Rwson.%' and notes like '%confirmed since: another phone of theirs gave the email rw-house@example.com as Rwtest Rwhome.%' from public.leads where id = (select lead_id from public.report_signups where id = (j->>'id')::uuid)), 'only the phone that opened it is confirmed');
 
-  -- G. a call from another phone, whatever state the lead is in
+  -- F. a call from another phone, whatever state the lead is in
   delete from public.offer_hits where kind like 'report%';
   j := pg_temp.rw_in('Rwcall', 'rw-call@example.com', 'rw-net-70'); select * into s from public.report_signups where id = (j->>'id')::uuid; j2 := pg_temp.rw_in('Rwcaller', 'rw-call@example.com', 'rw-net-71', 'Rwpat'); tk2 := j2->>'phone'; update public.leads set notes = repeat('x', 15001) where id = s.lead_id;
   perform public.report_public_texts(tk2, 'rw-net-71', '{"call": true, "mobile": "029 9999 9770"}'); j3 := public.report_public_more(tk2, 'rw-net-71', '{"call": true, "address": "4 Rwcall Road, Rwvale"}');
@@ -396,14 +390,14 @@ begin
   j2 := pg_temp.rw_in('Rwfile', 'rw-call@example.com', 'rw-net-72'); update public.leads set became_file_at = now() where id = s.lead_id; j3 := public.report_public_more(j2->>'phone', 'rw-net-72', '{"call": true}'); CHECK(j3->'person'->>'repeat' = 'file' and j3->'person'->>'step' = 'false', 'a lead that is a file gets no step from it, and Tim''s email says so');
   for n in 1 .. 14 loop perform public.report_public_more(j2->>'phone', 'rw-net-72', jsonb_build_object('address', n || ' Rwspam Road, Rwvale')); end loop; CHECK((select (length(notes) - length(replace(notes, 'not confirmed: ', ''))) / length('not confirmed: ') from public.leads where id = s.lead_id) = 10, 'at most ten lines a day');
 
-  -- H. the robot guard and the limits
+  -- G. the robot guard and the limits
   select count(*) into n from public.report_signups;
   j := public.report_public_signup(jsonb_build_object('first_name', 'Rwtest', 'last_name', 'Rwbot', 'email', 'rw-bot@example.com', 'stamp', stamp), 'rw-net-73', true); CHECK(j->>'reason' = 'spam' and (select count(*) from public.report_signups) = n, 'a robot: nothing kept');
   REFUSED(perform pg_temp.rw_in('Rwbad', 'a@b', 'rw-net-74'), 'Please check your email address', 'a bad email');
   for n in 1 .. 4 loop j := pg_temp.rw_in('Rwcap', 'rw-cap@example.com', 'rw-net-75' || n); end loop; CHECK(j->>'send' = 'false' and j->>'reason' = 'already_sent' and public.report_public_report(j->>'phone', 'rw-net-754')->>'ok' = 'true', 'a fourth email a day to one address is not sent; the report still opens');
   for n in 1 .. 6 loop j := pg_temp.rw_in('Rwnet', 'rw-net' || n || '@example.com', 'rw-net-76'); end loop; CHECK(j->>'reason' = 'busy_network', 'five sign-ups in ten minutes from one place');
 
-  -- I. two goals joined, one sign-up confirmed: "Email not confirmed" only for an email that isn't
+  -- H. two goals joined, one sign-up confirmed: "Email not confirmed" only for an email that isn't
   j := public.report_public_signup(jsonb_build_object('first_name', 'Rwtest', 'last_name', 'Rwjoina', 'email', 'rw-goal@example.com', 'stamp', stamp), 'rw-net-74'); update public.leads set status = 'closed', closed_at = now(), closed_reason = 'other' where id = (select lead_id from public.report_signups where id = (j->>'id')::uuid);
   j2 := public.report_public_signup(jsonb_build_object('first_name', 'Rwtest', 'last_name', 'Rwjoinb', 'email', 'rw-goal@example.com', 'stamp', stamp), 'rw-net-75'); perform public.report_public_report(j2->>'token', 'rw-net-76'); select * into s2 from public.report_signups where id = (j2->>'id')::uuid;
   update public.report_signups set lead_id = s2.lead_id where id = (j->>'id')::uuid; perform set_config('request.jwt.claims', agent, true);

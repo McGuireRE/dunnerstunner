@@ -3,52 +3,31 @@
 --   Tim's emails open the report with nothing to fill in. Everyone else gives a name and an email, and the report opens at once on that
 --   phone. The email then carries a link that proves the email is theirs and gets them back in later. A sign-up is a lead straight away.
 --
--- WHAT IS TYPED PROVES NOTHING. The phone is given a code of its own (report_token), never the one in the email (report_email_token, 078), so
---   holding the phone proves nothing about the email. The typed email (email_ask) is on the sign-up only: never on a person, never matched.
---     the email typed                                    what is made                                             what the email carries
---     no sign-up has it, or its lead is closed           a sign-up, a NEW person and a lead                       the sign-up's own emailed link
---     a sign-up with an OPEN lead has it, proven or not   a row for this phone only (repeat_of), no person or lead  that sign-up's own link
---   The door's answer is the same for both. A CODE NEVER MOVES BETWEEN ROWS.
--- THE PHONE THAT SIGNED UP stays on its sign-up for good. It made the lead, so what it gives goes on that lead and person through the normal
---   steps, before and after the email is confirmed, wherever the link was opened (after: "(from the phone that signed up)" in the lead's words).
--- WHEN THE EMAILED LINK IS FIRST OPENED (report_email_proven, 078): the email goes on the same sign-up, person and lead, and Tim is asked "Same
---   person?" when someone else has it. Nothing joins anyone by itself. On a lead he has closed, he is emailed once and it stays closed.
---   The link is told what was answered, never the address or the mobile itself (078's rule). The phone is not told that the link was opened, nor
---   what was given through it (phone_says, by_mail), until it opens the link itself.
--- ANOTHER PHONE with a known email (a repeat): what it gives is kept on its own row, which Tim sees on the known lead as "another phone, not
---   confirmed", with a dated line in the lead's notes and, for a call, a step due now that says so. When its phone opens the emailed link it is the
---   same person: its answers, call and texts go on the sign-up and the lead (report_repeat_join).
--- "USE A DIFFERENT EMAIL": on the same sign-up while its email is not confirmed and no other phone gave it (a typing slip). Otherwise that sign-up,
---   its lead and its links stay as they are, and the phone goes on with a new sign-up and a new code (report_public_text_email).
+-- THE RULES
+--   What is typed proves nothing. The phone has a code of its own (report_token), never the emailed link's (report_email_token, 078). The typed
+--     email (email_ask) is on the sign-up only: never on a person, never matched, until its link is opened (report_email_proven).
+--   A code never moves between rows. The phone that signed up stays on its sign-up for good: it made the lead, so what it gives goes on it
+--     through the normal steps, before and after the email is confirmed, wherever the link was opened.
+--   Neither code hears of the other. The link is told what was answered, never the address or the mobile (078). The phone is not told that the link
+--     was opened, nor what was given through it (phone_says, by_mail), until it opens the link itself.
+--   Another phone with an email whose lead is OPEN is a repeat: a row of its own, no person or lead, shown to Tim as "another phone, not
+--     confirmed". The door's answer is the same. When it opens the emailed link it is the same person (report_repeat_join).
+--   "Use a different email" is a typing slip, put right in place, unless the email it leaves is confirmed or another phone gave it too: then that
+--     sign-up stays as it is, and the phone goes on with a new one and a new code (report_public_text_email).
 --
--- New columns:
---   report_signups.instant_at   when an email was given and the report opened at once. Empty on every row from before: those keep their behaviour.
---   report_signups.repeat_of    the sign-up that already had this email. This row is one phone's only, with no person and no lead.
---   report_signups.phone_says   once the email is confirmed on another device: what the phone itself has answered, which is all it is told.
---   report_signups.tell_tim     the email was confirmed on a lead he had closed, and he has not been emailed yet.
---   report_texts.by_mail        this number was given through the emailed link, so the phone is not told of it.
--- New functions (nobody can call the small ones; the three public ones are the service role's only):
---   report_public_open_from, report_public_photos_from   the report and its photos for a reader of Tim's emails: no sign-up, nothing kept, own limits
---   report_public_notice   for the door: who confirmed on a closed lead, for one email to Tim
---   the small ones, each rule above in one place (section 2)
--- Changed, everything else word for word from the live functions (create or replace keeps owner, grants, security definer and search_path), 20:
+-- report_public_open_from, report_public_photos_from and report_public_notice are the service role's only; nobody can call the small ones. The
+--   changed functions are otherwise word for word the live ones (create or replace keeps owner, grants, security definer and search_path), 18:
 --   report_public_signup, report_signup_guard, report_signup_wall, report_signup_join, report_email_proven, report_public_report,
---   report_public_report_kept, report_public_more, report_public_texts, report_texts_shown, report_texts_page,
---   report_public_text_open, report_text_proven, report_public_text_email, report_public_mailed, agent_report_signups, agent_report_follow,
---   agent_report_moves, agent_report_text_stop, agent_report_text_start.
+--   report_public_report_kept, report_public_more, report_public_texts, report_texts_shown, report_texts_page, report_public_text_open,
+--   report_text_proven, report_public_text_email, report_public_mailed, agent_report_signups, agent_report_follow, agent_report_moves.
 --
 -- LOCK ORDER. The form waits for the email's lock only (report-signup:<email>), holding nothing. Tim's rows, and everything in
 --   report_public_text_email and report_repeat_join, are taken without waiting, inside a block that lets go and tries again, then answers "busy" with
 --   nothing made. A known email never answers "busy" where a new one would not: a repeat's line in the lead's notes is left out when Tim has that
 --   lead just then, and its call step is tried again once his email about it has gone. A stop on the page takes the number's text-stop lock before
 --   any request row, as text_stop_number and "turn back on" do.
--- UNDO: the door's function and the page go back; the database can stay (the old door never uses the phone's code). Only if the live functions
---   themselves are put back: drop report_signups_instant_check and report_signups_reach_check with them, or 078's 30 day clean-up, which empties
---   an email not confirmed, is refused by them and every new sign-up stops. The columns stay. 078's functions then treat these sign-ups as theirs:
---   an emailed link not opened within 30 days says "closed" (its email promised it was theirs to keep), and that clean-up empties it for good; a
---   phone whose email is not confirmed sees no more than the public counts until the emailed link is opened, and from then on the whole of its
---   sign-up, what was given through that link too; and a repeat's row has no lead, so what it gives is refused, and its sale texts go on but leave
---   Tim's screen, so he can only stop them by its STOP or with the new functions back.
+-- UNDO: the door and the page go back; the database can stay. Only if the live functions themselves are put back: drop report_signups_instant_check
+--   and report_signups_reach_check with them, or every new sign-up stops. What the old functions then do with these rows is in the brief (Undo).
 
 -- 1. the columns
 alter table public.report_signups add column if not exists instant_at timestamptz;
@@ -947,53 +926,6 @@ begin
           select p.fr, p.tt, count(*) n, jsonb_agg(jsonb_build_object('lead_id', p.lead_id, 'name', p.nm) order by p.nm) who
             from (select q.fr, v.tt, q.lead_id, q.nm from q cross join lateral unnest(q.sv) as v(tt)) p
            group by p.fr, p.tt order by count(*) desc, p.fr, p.tt limit 30) m);
-end $function$;
-
-CREATE OR REPLACE FUNCTION public.agent_report_text_stop(p_signup uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public'
-AS $function$
-declare v text; n int := 0; k int := 0;
-begin
-  if not public.is_agent() then raise exception 'Agent only'; end if;
-  if not exists (select 1 from public.report_texts where signup_id = p_signup) then raise exception 'This page is out of date. Reload it and try again.'; end if;   -- 110: another phone's texts may have joined the sign-up's since
-  for v in select distinct mobile_e164 from public.report_texts where signup_id = p_signup loop
-    if not public.text_stopped(v) then
-      n := n + public.text_stop_number(v, 'tim', 'Tim stopped texts to this number on the lead (' || left(coalesce(auth.jwt()->>'email', 'agent'), 254) || ')');
-      k := k + 1;
-    end if;
-  end loop;
-  if k = 0 then return jsonb_build_object('ok', true, 'again', true, 'stopped', 0); end if;
-  return jsonb_build_object('ok', true, 'stopped', n);
-end $function$;
-
-CREATE OR REPLACE FUNCTION public.agent_report_text_start(p_signup uuid, p_stop text DEFAULT NULL::text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public'
-AS $function$
-declare r public.report_texts; going boolean := coalesce((select texts_on from public.offer_settings limit 1), false) and not public.report_texts_held();
-begin
-  if not public.is_agent() then raise exception 'Agent only'; end if;
-  perform 1 from public.report_signups where id = p_signup for update;
-  perform pg_advisory_xact_lock(hashtext('report-texts:' || p_signup::text));
-  select * into r from public.report_texts where signup_id = p_signup and kind = 'sold';
-  if r.id is null then raise exception 'This page is out of date. Reload it and try again.'; end if;   -- 110: as above
-  perform pg_advisory_xact_lock(hashtext('text-stop:' || r.mobile_e164));
-  select * into r from public.report_texts where id = r.id for update;
-  if r.checked_at is null then raise exception 'Their number was never checked, so there are no texts to turn back on'; end if;
-  if r.status <> 'stopped' then return jsonb_build_object('ok', true, 'again', true, 'going', going); end if;
-  if coalesce(p_stop, '') = '' then raise exception 'This page is out of date. Reload it and try again.'; end if;
-  if p_stop is distinct from public.report_text_stop_mark(r.mobile_e164, r.stopped_at) then raise exception 'They''ve stopped again since you opened this. Reload the page to see it.'; end if;
-  insert into public.text_log (to_norm, body, purpose, status, created_at) values (r.mobile_e164,
-    'Tim turned texts back on for this number on the lead at ' || to_char(clock_timestamp() at time zone 'Pacific/Auckland', 'FMHH12:MIam, FMDD Mon YYYY')
-      || ', as they asked him to (' || left(coalesce(auth.jwt()->>'email', 'agent'), 254) || ')', 'stop_lifted', 'note',
-    greatest(r.stopped_at, (select max(g.created_at) from public.text_log g where g.to_norm = r.mobile_e164 and g.status = 'note' and g.purpose = 'stop')) + interval '1 microsecond');
-  update public.report_texts set status = 'checked', stopped_at = null, stop_how = null, seen_to = now(), pending_to = null where id = r.id;
-  return jsonb_build_object('ok', true, 'going', going);
 end $function$;
 
 CREATE OR REPLACE FUNCTION public.report_public_texts(p_token text, p_net text, p jsonb)

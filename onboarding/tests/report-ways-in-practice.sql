@@ -9,7 +9,7 @@ do $t$
 declare out text := ''; good int := 0; bad int := 0; j jsonb; j2 jsonb; j3 jsonb; r record; s public.report_signups; s2 public.report_signups; s3 public.report_signups; l public.leads; l2 public.leads; c public.crm_contacts; pl public.person_links; q public.report_texts;
   today date := (now() at time zone 'Pacific/Auckland')::date; stamp text; tk text; tk2 text; mt text; snap text; cid uuid; lid uuid; n int; tr text[]; ph text[];
   mine text[] := array['report_public_signup', 'report_signup_guard', 'report_signup_wall', 'report_signup_join', 'report_email_proven', 'report_public_report', 'report_public_report_kept', 'report_public_more', 'report_public_texts', 'report_texts_shown',
-    'report_texts_page', 'report_public_text_open', 'report_text_proven', 'report_public_text_email', 'report_public_mailed', 'agent_report_signups', 'agent_report_follow', 'agent_report_moves', 'agent_report_text_stop', 'agent_report_text_start'];
+    'report_texts_page', 'report_public_text_open', 'report_text_proven', 'report_public_text_email', 'report_public_mailed', 'agent_report_signups', 'agent_report_follow', 'agent_report_moves'];
   helpers text[] := array['report_tag_reader', 'report_signup_known', 'report_mail_code', 'report_phone_only', 'report_seen', 'report_texts_hidden', 'report_call_now', 'report_email_typed', 'report_signup_own', 'report_signup_put', 'report_link_send',
     'report_known_note', 'report_known_step', 'report_answers_put', 'report_text_replaced', 'report_repeat_join'];
   doors text[] := array['report_public_open_from', 'report_public_photos_from', 'report_public_notice'];
@@ -17,7 +17,7 @@ declare out text := ''; good int := 0; bad int := 0; j jsonb; j2 jsonb; j3 jsonb
   others_before text; others_after text; meta_before text; meta_after text; trg_before text; trg_after text; rows_before text; rows_after text;
 begin
   perform set_config('lock_timeout', '3s', true);
-  if exists (select 1 from (values ('agent_report_follow', '53270212f0d20be86177dc64bdec49a0'), ('agent_report_moves', 'a7bd9b1c437dfc14c46de8b12a736506'), ('agent_report_signups', '1c12b282e79d75c291d7af75b86c766e'), ('agent_report_text_start', 'e9ebf0ab2049441bf59fa2b412d8962d'), ('agent_report_text_stop', '7c4c53ecd3a4cc41771294098bda23b3'), ('report_email_proven', '7876bfe8b631155cdacf67cd3011bb44'), ('report_public_mailed', '655e4cfc1182e9d6523a3294f85ff650'), ('report_public_more', 'e21c8040295904fbda3c163e7f5486f2'), ('report_public_report', '6c942ceee35aa315044f05f225266139'), ('report_public_report_kept', '3dd2a3a688c5258058a7227e89173182'), ('report_public_signup', 'e37e8a1afc42cd954378cd08d736b6d6'), ('report_public_text_email', 'cbaed427990681e8ae93d414bd76dd6f'), ('report_public_text_open', '684e3849ee6c5f5927c59226e41a75eb'), ('report_public_texts', '98c6940487eb4ab373d5dbaca444f1c2'), ('report_signup_guard', '2cadc4b871855c8183c365e078fd159f'), ('report_signup_join', '46bd224d2b3eab138d7c639dee84a84b'), ('report_signup_wall', '3265cca37614ddd31b3a19cdd49ef61c'), ('report_text_proven', 'bc1064a2e61be88356c8f2a4f82469b4'), ('report_texts_page', 'a5fe549c73bb5c8a5c1f7bfa939f1e61'), ('report_texts_shown', 'c406c2d80d5b5795dfb46b6edf5e4219')) x(n, m) where (select string_agg(md5(p.prosrc), ',') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = x.n) is distinct from x.m) then
+  if exists (select 1 from (values ('agent_report_follow', '53270212f0d20be86177dc64bdec49a0'), ('agent_report_moves', 'a7bd9b1c437dfc14c46de8b12a736506'), ('agent_report_signups', '1c12b282e79d75c291d7af75b86c766e'), ('report_email_proven', '7876bfe8b631155cdacf67cd3011bb44'), ('report_public_mailed', '655e4cfc1182e9d6523a3294f85ff650'), ('report_public_more', 'e21c8040295904fbda3c163e7f5486f2'), ('report_public_report', '6c942ceee35aa315044f05f225266139'), ('report_public_report_kept', '3dd2a3a688c5258058a7227e89173182'), ('report_public_signup', 'e37e8a1afc42cd954378cd08d736b6d6'), ('report_public_text_email', 'cbaed427990681e8ae93d414bd76dd6f'), ('report_public_text_open', '684e3849ee6c5f5927c59226e41a75eb'), ('report_public_texts', '98c6940487eb4ab373d5dbaca444f1c2'), ('report_signup_guard', '2cadc4b871855c8183c365e078fd159f'), ('report_signup_join', '46bd224d2b3eab138d7c639dee84a84b'), ('report_signup_wall', '3265cca37614ddd31b3a19cdd49ef61c'), ('report_text_proven', 'bc1064a2e61be88356c8f2a4f82469b4'), ('report_texts_page', 'a5fe549c73bb5c8a5c1f7bfa939f1e61'), ('report_texts_shown', 'c406c2d80d5b5795dfb46b6edf5e4219')) x(n, m) where (select string_agg(md5(p.prosrc), ',') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = x.n) is distinct from x.m) then
     raise exception 'STOPPED: one of the functions is not the body 110 was written from, so nothing was run'; end if;
   if exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (helpers || doors)) then raise exception 'STOPPED: 110 is here already'; end if;
   select md5(string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid)) into others_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (mine);
@@ -806,53 +806,6 @@ begin
            group by p.fr, p.tt order by count(*) desc, p.fr, p.tt limit 30) m);
 end $function$;
 
-CREATE OR REPLACE FUNCTION public.agent_report_text_stop(p_signup uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public'
-AS $function$
-declare v text; n int := 0; k int := 0;
-begin
-  if not public.is_agent() then raise exception 'Agent only'; end if;
-  if not exists (select 1 from public.report_texts where signup_id = p_signup) then raise exception 'This page is out of date. Reload it and try again.'; end if;   -- 110: another phone's texts may have joined the sign-up's since
-  for v in select distinct mobile_e164 from public.report_texts where signup_id = p_signup loop
-    if not public.text_stopped(v) then
-      n := n + public.text_stop_number(v, 'tim', 'Tim stopped texts to this number on the lead (' || left(coalesce(auth.jwt()->>'email', 'agent'), 254) || ')');
-      k := k + 1;
-    end if;
-  end loop;
-  if k = 0 then return jsonb_build_object('ok', true, 'again', true, 'stopped', 0); end if;
-  return jsonb_build_object('ok', true, 'stopped', n);
-end $function$;
-
-CREATE OR REPLACE FUNCTION public.agent_report_text_start(p_signup uuid, p_stop text DEFAULT NULL::text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public'
-AS $function$
-declare r public.report_texts; going boolean := coalesce((select texts_on from public.offer_settings limit 1), false) and not public.report_texts_held();
-begin
-  if not public.is_agent() then raise exception 'Agent only'; end if;
-  perform 1 from public.report_signups where id = p_signup for update;
-  perform pg_advisory_xact_lock(hashtext('report-texts:' || p_signup::text));
-  select * into r from public.report_texts where signup_id = p_signup and kind = 'sold';
-  if r.id is null then raise exception 'This page is out of date. Reload it and try again.'; end if;   -- 110: as above
-  perform pg_advisory_xact_lock(hashtext('text-stop:' || r.mobile_e164));
-  select * into r from public.report_texts where id = r.id for update;
-  if r.checked_at is null then raise exception 'Their number was never checked, so there are no texts to turn back on'; end if;
-  if r.status <> 'stopped' then return jsonb_build_object('ok', true, 'again', true, 'going', going); end if;
-  if coalesce(p_stop, '') = '' then raise exception 'This page is out of date. Reload it and try again.'; end if;
-  if p_stop is distinct from public.report_text_stop_mark(r.mobile_e164, r.stopped_at) then raise exception 'They''ve stopped again since you opened this. Reload the page to see it.'; end if;
-  insert into public.text_log (to_norm, body, purpose, status, created_at) values (r.mobile_e164,
-    'Tim turned texts back on for this number on the lead at ' || to_char(clock_timestamp() at time zone 'Pacific/Auckland', 'FMHH12:MIam, FMDD Mon YYYY')
-      || ', as they asked him to (' || left(coalesce(auth.jwt()->>'email', 'agent'), 254) || ')', 'stop_lifted', 'note',
-    greatest(r.stopped_at, (select max(g.created_at) from public.text_log g where g.to_norm = r.mobile_e164 and g.status = 'note' and g.purpose = 'stop')) + interval '1 microsecond');
-  update public.report_texts set status = 'checked', stopped_at = null, stop_how = null, seen_to = now(), pending_to = null where id = r.id;
-  return jsonb_build_object('ok', true, 'going', going);
-end $function$;
-
 CREATE OR REPLACE FUNCTION public.report_public_texts(p_token text, p_net text, p jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -1580,13 +1533,7 @@ grant execute on function public.report_public_open_from(text, text), public.rep
   j2 := pg_temp.rw_in('Rwrude', 'rw-rude@example.com', 'rw-net-62'); update public.text_log set created_at = created_at - interval '2 days' where to_norm = '+642999999753'; perform public.report_public_texts(j2->>'phone', 'rw-net-62', '{"suburbs": ["Rwvale"], "mobile": "029 9999 9753"}'); perform public.report_public_texts(j2->>'phone', 'rw-net-62', '{"stop": true}');
   if coalesce(((select status = 'checked' from public.report_texts where signup_id = (j->>'id')::uuid)), false) then out := out || 'a number only typed, never checked, stops nobody else''s; '; good := good + 1; else bad := bad + 1; out := out || 'A NUMBER ONLY TYPED, NEVER CHECKED, STOPS NOBODY ELSE''S IS WRONG; '; end if;
 
-  -- E. Tim's page gone out of date
-  perform set_config('request.jwt.claims', agent, true); j := pg_temp.rw_in('Rwbare', 'rw-bare@example.com', 'rw-net-63');
-  begin perform public.agent_report_text_stop((j->>'id')::uuid); bad := bad + 1; out := out || 'TIM''S STOP WITH NO TEXTS THERE NOW WAS ALLOWED; '; exception when others then if position('This page is out of date. Reload it and try again.' in sqlerrm) > 0 then out := out || 'tim''s stop with no texts there now: refused; '; good := good + 1; else bad := bad + 1; out := out || 'TIM''S STOP WITH NO TEXTS THERE NOW FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
-  begin perform public.agent_report_text_start((j->>'id')::uuid, 'x'); bad := bad + 1; out := out || 'AND HIS TURN BACK ON WAS ALLOWED; '; exception when others then if position('This page is out of date. Reload it and try again.' in sqlerrm) > 0 then out := out || 'and his turn back on: refused; '; good := good + 1; else bad := bad + 1; out := out || 'AND HIS TURN BACK ON FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
-  perform set_config('request.jwt.claims', '', true);
-
-  -- F. another phone's texts meet the sign-up's when it opens the link: one number becomes one request; two numbers stay two
+  -- E. another phone's texts meet the sign-up's when it opens the link: one number becomes one request; two numbers stay two
   delete from public.offer_hits where kind like 'report%'; update public.text_log set created_at = created_at - interval '3 days' where created_at > now() - interval '3 days';
   j := pg_temp.rw_in('Rwboth', 'rw-both@example.com', 'rw-net-64'); mt := j->>'token'; tk := j->>'phone'; j2 := pg_temp.rw_in('Rwboth', 'rw-both@example.com', 'rw-net-65'); tk2 := j2->>'phone';
   perform public.report_public_texts(tk, 'rw-net-64', '{"suburbs": ["Rwvale"], "mobile": "029 9999 9760"}'); update public.text_log set status = 'sent', sent_at = now(), created_at = created_at - interval '3 days' where to_norm = '+642999999760';
@@ -1601,7 +1548,7 @@ grant execute on function public.report_public_open_from(text, text), public.rep
   j := pg_temp.rw_in('Rwhome', 'rw-house@example.com', 'rw-net-67'); perform public.report_public_more(pg_temp.rw_in('Rwson', 'rw-house@example.com', 'rw-net-68')->>'phone', 'rw-net-68', '{"timing": "soon"}'); j2 := pg_temp.rw_in('Rwhome', 'rw-house@example.com', 'rw-net-69'); perform public.report_public_more(j2->>'phone', 'rw-net-69', '{"timing": "year"}'); perform public.report_public_report_kept(j->>'token', 'rw-net-69', j2->>'phone');
   if coalesce(((select notes like '%not confirmed: another phone gave the email rw-house@example.com as Rwtest Rwson.%' and notes like '%confirmed since: another phone of theirs gave the email rw-house@example.com as Rwtest Rwhome.%' from public.leads where id = (select lead_id from public.report_signups where id = (j->>'id')::uuid))), false) then out := out || 'only the phone that opened it is confirmed; '; good := good + 1; else bad := bad + 1; out := out || 'ONLY THE PHONE THAT OPENED IT IS CONFIRMED IS WRONG; '; end if;
 
-  -- G. a call from another phone, whatever state the lead is in
+  -- F. a call from another phone, whatever state the lead is in
   delete from public.offer_hits where kind like 'report%';
   j := pg_temp.rw_in('Rwcall', 'rw-call@example.com', 'rw-net-70'); select * into s from public.report_signups where id = (j->>'id')::uuid; j2 := pg_temp.rw_in('Rwcaller', 'rw-call@example.com', 'rw-net-71', 'Rwpat'); tk2 := j2->>'phone'; update public.leads set notes = repeat('x', 15001) where id = s.lead_id;
   perform public.report_public_texts(tk2, 'rw-net-71', '{"call": true, "mobile": "029 9999 9770"}'); j3 := public.report_public_more(tk2, 'rw-net-71', '{"call": true, "address": "4 Rwcall Road, Rwvale"}');
@@ -1615,14 +1562,14 @@ grant execute on function public.report_public_open_from(text, text), public.rep
   j2 := pg_temp.rw_in('Rwfile', 'rw-call@example.com', 'rw-net-72'); update public.leads set became_file_at = now() where id = s.lead_id; j3 := public.report_public_more(j2->>'phone', 'rw-net-72', '{"call": true}'); if coalesce((j3->'person'->>'repeat' = 'file' and j3->'person'->>'step' = 'false'), false) then out := out || 'a lead that is a file gets no step from it, and tim''s email says so; '; good := good + 1; else bad := bad + 1; out := out || 'A LEAD THAT IS A FILE GETS NO STEP FROM IT, AND TIM''S EMAIL SAYS SO IS WRONG; '; end if;
   for n in 1 .. 14 loop perform public.report_public_more(j2->>'phone', 'rw-net-72', jsonb_build_object('address', n || ' Rwspam Road, Rwvale')); end loop; if coalesce(((select (length(notes) - length(replace(notes, 'not confirmed: ', ''))) / length('not confirmed: ') from public.leads where id = s.lead_id) = 10), false) then out := out || 'at most ten lines a day; '; good := good + 1; else bad := bad + 1; out := out || 'AT MOST TEN LINES A DAY IS WRONG; '; end if;
 
-  -- H. the robot guard and the limits
+  -- G. the robot guard and the limits
   select count(*) into n from public.report_signups;
   j := public.report_public_signup(jsonb_build_object('first_name', 'Rwtest', 'last_name', 'Rwbot', 'email', 'rw-bot@example.com', 'stamp', stamp), 'rw-net-73', true); if coalesce((j->>'reason' = 'spam' and (select count(*) from public.report_signups) = n), false) then out := out || 'a robot: nothing kept; '; good := good + 1; else bad := bad + 1; out := out || 'A ROBOT: NOTHING KEPT IS WRONG; '; end if;
   begin perform pg_temp.rw_in('Rwbad', 'a@b', 'rw-net-74'); bad := bad + 1; out := out || 'A BAD EMAIL WAS ALLOWED; '; exception when others then if position('Please check your email address' in sqlerrm) > 0 then out := out || 'a bad email: refused; '; good := good + 1; else bad := bad + 1; out := out || 'A BAD EMAIL FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
   for n in 1 .. 4 loop j := pg_temp.rw_in('Rwcap', 'rw-cap@example.com', 'rw-net-75' || n); end loop; if coalesce((j->>'send' = 'false' and j->>'reason' = 'already_sent' and public.report_public_report(j->>'phone', 'rw-net-754')->>'ok' = 'true'), false) then out := out || 'a fourth email a day to one address is not sent; the report still opens; '; good := good + 1; else bad := bad + 1; out := out || 'A FOURTH EMAIL A DAY TO ONE ADDRESS IS NOT SENT; THE REPORT STILL OPENS IS WRONG; '; end if;
   for n in 1 .. 6 loop j := pg_temp.rw_in('Rwnet', 'rw-net' || n || '@example.com', 'rw-net-76'); end loop; if coalesce((j->>'reason' = 'busy_network'), false) then out := out || 'five sign-ups in ten minutes from one place; '; good := good + 1; else bad := bad + 1; out := out || 'FIVE SIGN-UPS IN TEN MINUTES FROM ONE PLACE IS WRONG; '; end if;
 
-  -- I. two goals joined, one sign-up confirmed: "Email not confirmed" only for an email that isn't
+  -- H. two goals joined, one sign-up confirmed: "Email not confirmed" only for an email that isn't
   j := public.report_public_signup(jsonb_build_object('first_name', 'Rwtest', 'last_name', 'Rwjoina', 'email', 'rw-goal@example.com', 'stamp', stamp), 'rw-net-74'); update public.leads set status = 'closed', closed_at = now(), closed_reason = 'other' where id = (select lead_id from public.report_signups where id = (j->>'id')::uuid);
   j2 := public.report_public_signup(jsonb_build_object('first_name', 'Rwtest', 'last_name', 'Rwjoinb', 'email', 'rw-goal@example.com', 'stamp', stamp), 'rw-net-75'); perform public.report_public_report(j2->>'token', 'rw-net-76'); select * into s2 from public.report_signups where id = (j2->>'id')::uuid;
   update public.report_signups set lead_id = s2.lead_id where id = (j->>'id')::uuid; perform set_config('request.jwt.claims', agent, true);
