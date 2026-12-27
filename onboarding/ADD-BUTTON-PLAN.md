@@ -17,6 +17,7 @@ is as it was. What it opens carries `add-src` and is out of sight until open. Te
 | Person: Tags | a chip and a line | + with a menu |
 | Person: People around them | 1 line | "+ Add" (the card is a fold, whose own + opens it) |
 | Lead, goal: People, The sighting | 2 lines | + (a menu when both apply) |
+| Goal with no address | 1 line | gone: "Find the address" above it already opens the same box |
 | Home: The property | 2 lines | + (a menu when both apply) |
 | Property file: owners; timeline: steps | 1 line each | "+ Add" |
 | Agreement: sellers, other agencies, interested buyers | 3 lines | "+ Add" |
@@ -25,9 +26,25 @@ is as it was. What it opens carries `add-src` and is out of sight until open. Te
 
 Why two shapes: on a card the + sits with the heading. In a list being filled in, the new blank line lands at the foot, so the button stays there.
 
+## Then: red Edit, Change, Remove, Up and Down words, on Tim's own pages only
+
+The project conversation's call, 28 December 2026 (a small choice, for Tim to see in the batch summary). `ADDER.pen` puts a pen at the top right,
+beside the +; `ADDER.icon` is a pen, bin or arrow on a row. Every icon keeps its word for a screen reader, has a tooltip, and is 44 px to tap.
+
+| Icon | Where |
+|---|---|
+| Pen | The next step (a + while there is none), the sighting, a person's part in a goal, a home's address, a timeline step, a likely buyer, "Edit these chips" on every chip list; the property file's facts ("Edit" with a pen) |
+| Bin | A home owned or of interest, someone around a person, a way to reach them, a public record, a file, a timeline step or template, a likely buyer, a priorities question, a comparable, a header picture, a further term |
+| Arrows | Further terms, and in the appraisal set-up: recommendations, sections, key documents, questions |
+
+**A bin is only for what asks first or can be put back**, exactly as it did: "Tap again to remove" shows in words, or a question box, or Undo.
+
 ## Left as they are
 
 - Links that go somewhere (an address, Open, a name).
 - Buttons that are already buttons (Add photo, Add a comparable, Add a question).
-- What clients see: the agreement and offer steps, Questions before we meet, the sales report. Tim to say.
-- Red words that aren't "add": Edit the sighting, Set or Change the next step, Change the address (a pen would suit), and Remove, Up and Down on rows (small icons would suit). Tim to say.
+- What clients see: the agreement and offer steps, Questions before we meet, the sales report. They use a page once, so words are clearer.
+- Where one tap takes something away with no question and no Undo, the word Remove stays, so a slip on a small icon can't lose it: a person, buyer or
+  agency being typed into an agreement, an owner, an appraisal part, recommendation or key document, a line heard, a template step, a sale note,
+  a suburb group, a photo taken off, a space, a room.
+- "Change street" (beside "They own it", so a pen there would look like it changes that), "Take them off this goal", and the sale advert's fold.

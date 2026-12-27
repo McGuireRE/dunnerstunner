@@ -144,7 +144,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await p.fill('#ldTouchSum', 'Nobody home, left a card'); await p.click('[data-touch="door_knock"]'); await wait(p, 900);
   expect(/Door knock/.test(await txt(p, '#ppDiary')) && /left a card/.test(await txt(p, '#ppDiary')), 'a door knock logged in one tap');
   d = await db(p); expect((d.crm_communications || []).length === 1 && (d.crm_communication_links || [])[0].lead_id === L1.id && !(d.email_log || []).length, 'the touch is a record only: nothing sent');
-  await p.click('#ldStepFold summary'); await p.fill('#ldStepT', 'Call after the open home'); await p.fill('#ldStepD', nzToday()); await p.click('#ldStepSave'); await wait(p, 900);
+  await plus(p, '#ldStepFold'); await p.fill('#ldStepT', 'Call after the open home'); await p.fill('#ldStepD', nzToday()); await p.click('#ldStepSave'); await wait(p, 900);
   expect(/Call after the open home/.test(await txt(p, '#ldStepV')), 'one next step with a date');
   await go(p, '', 1200);
   out.needs = await txt(p, '#pNeeds');

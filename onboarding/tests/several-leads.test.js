@@ -126,7 +126,7 @@ const seed0 = seed; const seedAll = () => { const s = seed0(); more.forEach(x =>
   expect(/Contact$/.test(await txt(`#ldGoalPeople li[data-gp="${mary}"] .ld-pline`)) && !!(await p.$('#pfConnected')) && !!(await p.$(`[data-pconnect="${ned}"]`)), 'Mary shows Connected; Ned keeps his own "I\'ve connected"');
   // connect first moves to Ned (from the page)
   await go('people/' + mary + '/goals/' + g1.id, 1500);
-  await p.click(`li[data-gp="${ned}"] .ld-pmore summary`); await p.click(`[data-pfirst="${ned}"]`); await wait(1000);
+  await plus(p, '#gpMore-' + ned); await p.click(`[data-pfirst="${ned}"]`); await wait(1000);
   d = await db(); expect(d.leads.find(l => l.id === g1.id).contact_id === ned && d.lead_people.filter(x => x.lead_id === g1.id && x.connect_first).length === 1, 'connect first changes, and the lead follows');
   // (review F5) the goal is connected only when its person to connect with first is a contact: Ned is still a lead
   expect(!d.leads.find(l => l.id === g1.id).connected_at && /1 of 3 connected/.test(await txt('.ld-sub')) && !(await p.$('#ldLocked')), 'with Ned (a lead) to connect first, the shared goal is not connected: "1 of 3 connected"');
@@ -267,7 +267,7 @@ const seed0 = seed; const seedAll = () => { const s = seed0(); more.forEach(x =>
   await p.fill('#pgBArea', 'Roslyn'); await p.fill('#pgBBeds', '4'); await p.fill('#pgBMax', '900000'); await p.click('#pgSave'); await wait(1200);
   d = await db(); const gBuy2 = d.leads.find(l => l.kind === 'buyer' && l.contact_id === mary && l.place === 'Roslyn, 4 bedrooms or more');
   expect(gBuy2 && (d.crm_profiles.find(w => w.lead_id === gBuy2.id) || {}).price_max === 900000 && (d.crm_profiles.find(w => w.lead_id === gBuy.id) || {}).bedrooms_min === 3, 'a second buyer goal keeps its own wants; the first goal\'s are unchanged');
-  await go('leads/' + g1.id, 1500); await p.click('#ldSeenFold summary'); await p.fill('#lwMot', 'Downsizing'); await p.click('#lwSave'); await wait(1000); d = await db();
+  await go('leads/' + g1.id, 1500); await plus(p, '#ldSeenFold'); await p.fill('#lwMot', 'Downsizing'); await p.click('#lwSave'); await wait(1000); d = await db();
   expect((d.crm_profiles.find(w => w.lead_id === g1.id) || {}).motivation === 'Downsizing' && /Downsizing/.test(await txt('#ldWantV')) && (d.crm_profiles.find(w => w.lead_id === gBuy.id) || {}).bedrooms_min === 3 && !d.crm_profiles.some(w => w.contact_id === mary && !w.lead_id), 'the seller goal\'s wants are its own, edited on the lead; nothing else changes');
   await go('people/' + mary, 1200); out.goalWants = await txt('#ppGoals');
   expect(/Wants: .*3\+ bedrooms/.test(out.goalWants) && /Wants: .*900,000/.test(out.goalWants), 'the person page shows each goal\'s wants with the goal: ' + out.goalWants);
@@ -292,7 +292,7 @@ const seed0 = seed; const seedAll = () => { const s = seed0(); more.forEach(x =>
 
   // ── "Use that record" ──
   await rpc('agent_contact_owns', { p_contact: ned, p: { address: '7 Record Street, Mosgiel, Dunedin' } });
-  await go('leads/' + gThird.id, 1500); await p.click('#ldAddrFold summary'); await p.fill('#ldAddr', '7 Record St, Mosgiel, Dunedin'); await p.click('#ldAddrSave'); await wait(900);
+  await go('leads/' + gThird.id, 1500); await p.click('#laAddrGo'); await p.fill('#ldAddr', '7 Record St, Mosgiel, Dunedin'); await p.click('#ldAddrSave'); await wait(900);
   expect(/a place that is not a property file/.test(await txt('#ldAddrFold')) && !!(await p.$('#ldUse')), 'an address held by a place that is not a file: "Use that record" is offered');
   await p.click('#ldUse'); await wait(1200); d = await db();
   const rec = d.properties.find(x => x.address === '7 Record Street, Mosgiel, Dunedin');

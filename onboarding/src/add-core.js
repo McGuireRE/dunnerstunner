@@ -5,15 +5,25 @@
 //   ADDER.head(titleHTML, items)   the heading row: the h2 and its +. No items (or none that hold): just the h2
 //   ADDER.btn(items)               the + alone
 //   ADDER.pill(attrs, label)       "+ Add" at the foot of a list being filled in, where the next blank line appears. label: said in full to a screen reader
+//   ADDER.head(title, items, pen)  the same with a pen before the +, for what is there already. pen: one item, or false
+//   ADDER.pen(item)                the pen alone. A tap opens the fold it names, a second tap puts it away
+//   ADDER.icon(kind, attrs, word, full)   a small icon in place of a red word on a row. kind: 'bin', 'up', 'down' or 'pen'. The word stays in the
+//                                  button for a screen reader, and full (what it does, to what) is its tooltip. A button that asks "Tap again
+//                                  to remove" (data-sure) shows those words as soon as it asks. A bin is only for what asks first or can be
+//                                  put back: where one tap takes something away for good, the word "Remove" stays
 // items: [[label, selector, focus?], ...], anything false left out. selector: a <details> or a button in the same card; focus: the box to land in
 (function () {
   'use strict';
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const PLUS = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+  const PEN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+  const low = t => t.charAt(0).toLowerCase() + t.slice(1);
+  const pen = it => it ? `<button class="add-btn add-pen no-print" type="button" data-adder="${esc(JSON.stringify([it]))}" aria-label="${esc('Change ' + low(it[0]))}" title="${esc('Change ' + low(it[0]))}" aria-expanded="false">${PEN}</button>` : '';
+  const icon = (kind, attrs, word, full) => `<button class="btn link ic ic-${kind}" type="button" ${attrs} title="${esc(full || word)}">${esc(word)}</button>`;
   const btn = items => { const L = (items || []).filter(Boolean); if (!L.length) return '';
-    const one = L.length === 1, say = one ? 'Add ' + L[0][0].charAt(0).toLowerCase() + L[0][0].slice(1) : 'Add';
+    const one = L.length === 1, say = one ? 'Add ' + low(L[0][0]) : 'Add';
     return `<button class="add-btn no-print" type="button" data-adder="${esc(JSON.stringify(L))}" aria-label="${esc(say)}" title="${esc(say)}"${one ? '' : ' aria-haspopup="menu"'} aria-expanded="false">${PLUS}</button>`; };
-  const head = (title, items) => { const b = btn(items); return b ? `<div class="add-head"><h2>${title}</h2>${b}</div>` : `<h2>${title}</h2>`; };
+  const head = (title, items, p) => { const b = pen(p) + btn(items); return b ? `<div class="add-head"><h2>${title}</h2>${p ? `<span class="add-two">${b}</span>` : b}</div>` : `<h2>${title}</h2>`; };
   const pill = (attrs, label) => `<button class="add-pill" type="button" ${attrs} aria-label="${esc(label)}">${PLUS}<span>Add</span></button>`;
 
   const itemsOf = b => { try { return JSON.parse(b.dataset.adder) || []; } catch (_) { return []; } };
@@ -56,5 +66,5 @@
     if (itemsOf(b).length === 1) b.setAttribute('aria-expanded', String(d.open));
     const a = document.activeElement; if (!d.open && (a === document.body || d.contains(a))) b.focus({ preventScroll: true }); }, true);
 
-  window.ADDER = { btn, head, pill };
+  window.ADDER = { btn, head, pill, pen, icon };
 })();
