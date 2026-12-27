@@ -127,10 +127,15 @@ export function tell(tool: string, a: Answer): { text: string; bad: boolean } {
   if (tool === "photo_link") return { text: `Give Tim this link to tap. It opens ${r.place || "that home"} on his portal, ready for photos: ${PORTAL}/properties/${r.home}/photos`, bad: false };
   if (!r.kind) return { text: DATA + JSON.stringify(r), bad: false };
   const on = about(r), id = ` (filing ${r.id})`, was = r.already ? "That was already filed a moment ago, so it is there once. " : "";
-  if (tool === "undo") return { text: `Undone: ${r.words}, on ${on}.`, bad: false };
+  if (tool === "undo") {
+    const b = r.before_it as Row | undefined;
+    if (r.already) return { text: `That one was undone already: ${r.words}, on ${on}. Nothing else was changed.${b ? ` If Tim means the one before it (${b.words}), undo it by its filing id ${b.id}.` : ""}`, bad: false };
+    return { text: `Undone: ${r.words}, on ${on}.${r.kind === "lead" ? " The lead is closed. If it had an address, the home stays in Properties." : ""}`, bad: false };
+  }
+  const no = r.do_not_contact ? "Tell Tim: they are marked do not contact on the portal. " : "";
   if (r.state === "waiting") {
     if (r.kind === "entry") return { text: `${was}A Diary draft for ${on} is waiting on Tim's Home. It is not in the Diary until he locks it there.${id}`, bad: false };
     return { text: `${was}${r.waiting_because ? r.waiting_because + " " : ""}Not done yet. It is waiting for Tim's yes on his portal's Home: ${r.words}${id}`, bad: false };
   }
-  return { text: `${was}Filed on ${on}: ${r.words}. ${r.not_added ? r.not_added + " " : ""}Tim can say "undo that".${id}`, bad: false };
+  return { text: `${was}Filed on ${on}: ${r.words}. ${no}${r.not_added ? r.not_added + " " : ""}Tim can say "undo that".${id}`, bad: false };
 }

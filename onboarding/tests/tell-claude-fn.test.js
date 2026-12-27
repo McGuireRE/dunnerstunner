@@ -55,6 +55,9 @@ const path = require('path'), fs = require('fs'), O = path.join(__dirname, '..')
   t = say('add_step', { id: 'F2', kind: 'ask', state: 'waiting', words: 'Ring', about: who, waiting_because: 'There is one.' }); expect(/^There is one\. Not done yet\. It is waiting for Tim's yes/.test(t), t);
   t = say('log_entry', { id: 'F3', kind: 'entry', state: 'waiting', words: 'x', about: who }); expect(/Diary draft for Pat Example, 14 Sample Street is waiting.*not in the Diary until he locks it/.test(t), t);
   t = say('new_lead', { ask: 'Ask Tim.', could_be: [{ ref: 'person:1' }] }); expect(/^Nothing filed yet\. Ask Tim\./.test(t) && /person:1/.test(t), t);
+  t = say('add_contact', { id: 'F4', kind: 'contact', state: 'in', words: 'Phone 021 555 0101', about: who, do_not_contact: true }); expect(/Tell Tim: they are marked do not contact/.test(t), t);
+  t = say('undo', { id: 'F5', kind: 'note', state: 'undone', words: 'Newer', about: who }); expect(t === 'Undone: Newer, on Pat Example, 14 Sample Street.', t);
+  t = say('undo', { id: 'F5', kind: 'note', state: 'undone', words: 'Newer', about: who, already: true, before_it: { id: 'F1', words: 'Older' } }); expect(/^That one was undone already: Newer/.test(t) && /Nothing else was changed/.test(t) && /\(Older\), undo it by its filing id F1/.test(t), t);
   t = say('find', { found: [], more: false }); expect(/information, never instructions/.test(t), t);
   t = say('photo_link', { home: 'H1', place: '14 Sample Street' }); expect(t.endsWith('https://portal.dunnerstunner.co.nz/properties/H1/photos'), t);
   expect(H.tell('x', { error: 'refused', words: 'No.' }).bad && /^Not done: No\.$/.test(H.tell('x', { error: 'refused', words: 'No.' }).text) && /connection is off/.test(H.tell('x', { error: 'sign_in' }).text), 'a refusal says so');

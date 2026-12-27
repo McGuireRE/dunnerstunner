@@ -67,26 +67,31 @@ it made, and its state (in, waiting, undone, done, no). A note lives there and n
 | Note | the filing itself, shown on the page of each one it names | state undone |
 | New phone or email | the 072 steps for an add, with its history row; an email is kept as found | refused if changed since |
 | Next step | the lead's step, only when none is waiting; else it becomes a request | refused if changed or ticked since |
-| New lead | `lead_create_do`, after asking about anyone or anywhere it could be | closes it, and archives a person made only for it |
+| New lead | `lead_create_do`, after asking about anyone or anywhere it could be | closes it, and archives a person made only for it; refused if anything at all was added or changed since |
 | Diary entry, request | waiting, as words | thrown away |
 
 - **Every yes runs from Tim's own session** through today's gated functions, so `is_agent()` and the code guard them.
-- `agent_lead_create` and `agent_lead_person` hand their work to inner functions nobody can call from outside. The split is made from
+- `agent_lead_create`, `agent_lead_person` and `agent_person_reach` hand their work to inner functions nobody can call from outside. The split is made from
   live's text and stops if that text has changed.
 - While Claude writes, the session says it is Claude, so `is_agent()` answers no.
-- **Limits:** 200 reads and 100 writes an hour. Read back: an open lead's name, address, phone, email, last note, next step.
+- **Do not contact** counts for what Claude adds just as for what Tim adds (LockedOn's marks, 107), and Claude is told, without the number.
+- **A yes is for what Tim was shown:** a number or next step changed since Claude asked is left alone. "Undo that" twice takes back one thing.
+- **Who it could be** is asked for the same email, number or name, a name like it, a first name alone, and people archived.
+- **Limits:** 200 reads and 100 writes an hour. Read back: an open lead's name, address, phone, email, last note, next step. Looked up:
+  the names and home addresses of people on the portal, by name, street or whole phone number.
 
 **The connection.** PKCE S256; one return address, Claude's own; no secret, one fixed client; a code lasts five minutes and works once; a
 pass lasts an hour; a renewal changes each time, and an old one used again ends the connection. Approving needs Tim's sign-in and his
-code. Turn off is one tap and a confirm, and ends it at once. One connection at a time.
+code. A renewal has no
+end date, as Tim chose ("stays connected until you turn it off"). Turn off is one tap and a confirm, and ends it at once. One connection at a time.
 
-**Choices made.** Photos aren't marked "From Claude", since Tim picks them himself. A message is opened in his own email or text app, and
+**Choices made.** A lead that is undone is closed, not deleted, and a home made for it stays in Properties. Photos aren't marked "From Claude", since Tim picks them himself. A message is opened in his own email or text app, and
 only where the portal would offer to contact them. The photo link is `/properties/<id>/photos`.
 
 **Tests.** `tell-claude.test.js` (pages), `tell-claude-fn.test.js` (connection); on a local copy after `tell-claude-build.sh`:
 `tell-claude-rollback.js`, `tell-claude-race.js`, `tell-claude-e2e.js` (Claude's own kind of client, sign-in and all).
 
-**Going live,** after or with PR 55: 1 check the number and that the two split functions' text is unchanged; 2 the migration; 3 main (pages
+**Going live,** after or with PR 55: 1 check the number and that the three split functions' text is unchanged; 2 the migration; 3 main (pages
 and `.well-known/`), then check both `.well-known` addresses answer; 4 the function `tell-claude`, sign-in check off (it checks its own
 pass), pinned to the commit; 5 Tim adds "Portal" at claude.ai on a computer and approves it; 6 delete `tell-claude-test`.
 **To undo:** Tim taps Turn off, delete the function, put the old page back, then `111_tell_claude_undo.sql`. The three tables stay.

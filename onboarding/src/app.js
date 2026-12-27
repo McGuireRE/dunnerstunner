@@ -12376,7 +12376,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     p = p.slice(PORTAL_BASE.length).replace(/^index\.html$/, '').replace(/\/+$/, '');
     // 100: the add screen says who or where it was opened from (diary/new?person=<id>); no other page has anything after a question mark
     // 111: and Claude's own request to be approved, when Claude sent him here (claude?connect=<its challenge>&state=<its words>)
-    if (p === 'claude') { const q = new URLSearchParams(location.search), c = q.get('connect') || ''; if (/^[A-Za-z0-9_-]{43}$/.test(c)) return `claude?connect=${c}&state=${encodeURIComponent((q.get('state') || '').slice(0, 1000))}`; }
+    if (p === 'claude') { const q = new URLSearchParams(location.search), c = q.get('connect') || ''; if (/^[A-Za-z0-9_-]{43}$/.test(c)) return `claude?connect=${c}&state=${encodeURIComponent((q.get('state') || '').slice(0, 2000))}`; }
     if (p === 'diary/new') { const m = /[?&](person|property|lead|corrects)=([A-Za-z0-9_-]{1,64})(?:&|$)/.exec(location.search); if (m) return `${p}?${m[1]}=${m[2]}`; }
     return p;
   }

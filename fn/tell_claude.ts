@@ -14,8 +14,8 @@ const DAY = z.string().max(10).describe("A date as YYYY-MM-DD, New Zealand time.
 const LOOK = { readOnlyHint: true, destructiveHint: false, openWorldHint: false }, ADD = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 type Tool = [name: string, title: string, description: string, shape: Record<string, z.ZodTypeAny>, hints: typeof LOOK | typeof ADD];
 const TOOLS: Tool[] = [
-  ["find", "Find someone or somewhere", "Find a lead, person or home on Tim's portal by name, street or phone number. Always do this before filing. If more than one could be the one Tim means, ask him which.", { words: z.string().max(100).describe("A name, a street, or a phone number") }, LOOK],
-  ["read_lead", "Read a lead's basics", "Read back an open lead: name, address, phone, email, last note and next step.", { lead: REF }, LOOK],
+  ["find", "Find someone or somewhere", "Find a lead, person or home on Tim's portal by name, street or whole phone number. Always do this before filing. If more than one could be the one Tim means, ask him which.", { words: z.string().max(100).describe("A name, a street, or a phone number") }, LOOK],
+  ["read_lead", "Read a lead's basics", "Read back an open lead: name, address, phone, email, last note and next step. If it says do not contact, tell Tim.", { lead: REF }, LOOK],
   ["due", "Who is due a call", "The open leads with a next step due by today, or within some days.", { days: z.number().int().min(0).max(60).optional().describe("How many days ahead. Leave out for today and overdue") }, LOOK],
   ["add_note", "Add a note", "Add a note to a person, a home or a lead. For something Tim knows or noticed. For a call, visit or message that happened, use log_entry.", { about: z.array(REF).min(1).max(8), words: z.string().min(1).max(4000).describe("The note, in Tim's words, tidied") }, ADD],
   ["add_contact", "Add a phone or email", "Add a new phone number or email beside the ones already there. It never replaces the old one.", { who: REF, how: z.enum(["phone", "email"]), value: z.string().max(200) }, ADD],
@@ -31,7 +31,7 @@ const TOOLS: Tool[] = [
     what: z.enum(["remove_contact", "change_contact", "change_step", "message", "other"]), who: REF, value: z.string().max(200).optional().describe("The phone or email it is about, as it is now"), new_value: z.string().max(200).optional(),
     how: z.enum(["email", "text"]).optional().describe("For a message"), words: z.string().max(4000).optional().describe("The message, the new next step, or what Tim is to decide"), due_on: DAY.optional().describe("For a next step") }, ADD],
   ["photo_link", "Get a link for photos", "When Tim has photos for a home: gives a link that opens that home on his portal, ready to add them.", { home: REF }, LOOK],
-  ["undo", "Undo", "Take back something you filed. With no filing id it takes back the last one.", { id: z.string().max(40).optional().describe("The filing id you were given") }, ADD],
+  ["undo", "Undo", "Take back something you filed. With no filing id it takes back the last thing filed, and only that. For an older one, give its filing id.", { id: z.string().max(40).optional().describe("The filing id you were given") }, ADD],
 ];
 
 const mcp = (req: Request, pass: string) => createMcpHandler(() => {

@@ -15066,7 +15066,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
           <span class="needbtns"><button class="btn primary" type="button" data-clyes>${ed == null ? 'Lock it' : 'Save and lock it'}</button>${ed == null ? '<button class="btn ghost" type="button" data-cledit>Change it</button>' : ''}<button class="btn link" type="button" data-clno>Leave it out</button></span></li>`; }
       const a = ASK[d.what] || ASK.other, S = SEND.get(f.id), sure = SURE.get(f.id);
       const h = d.what === 'message' ? (d.how === 'text' ? 'Text to send' : 'Email to send') : d.what === 'change_step' ? 'Change the next step?' : d.what === 'other' ? 'Claude is asking' : '';
-      return `<li class="cl-wait" data-cl="${esc(f.id)}"><div class="what">${h ? `<strong>${h}</strong>${words(f.words)}` : `<strong translate="no">${esc(f.words)}</strong>`}${d.what === 'change_step' && d.due_on ? `<span class="small">For ${esc(dayTxt(d.due_on))}. It takes the place of the one there now.</span>` : ''}${who && h ? `<span class="small">${d.what === 'message' ? 'To ' : ''}${who}${S && S.to ? `, <span translate="no">${esc(S.to)}</span>` : ''}</span>` : ''}${S && S.say ? `<span class="small">${esc(S.say)}</span>` : ''}${sure ? `<span class="small cl-sure" role="status">${esc(sure)}</span>` : ''}</div>
+      return `<li class="cl-wait" data-cl="${esc(f.id)}"><div class="what">${h ? `<strong>${h}</strong>${words(f.words)}` : `<strong translate="no">${esc(f.words)}</strong>`}${d.what === 'change_step' && d.due_on ? `<span class="small">For ${esc(dayTxt(d.due_on))}.${d.was && d.was.title ? ` It takes the place of <span translate="no">${esc(d.was.title)}</span>, ${esc(dayTxt(d.was.due_on))}.` : ''}</span>` : ''}${who && h ? `<span class="small">${d.what === 'message' ? 'To ' : ''}${who}${S && S.to ? `, <span translate="no">${esc(S.to)}</span>` : ''}</span>` : ''}${S && S.say ? `<span class="small">${esc(S.say)}</span>` : ''}${sure ? `<span class="small cl-sure" role="status">${esc(sure)}</span>` : ''}</div>
         <span class="needbtns">${S && S.href ? `<a class="btn primary" href="${esc(S.href)}" data-clsend>${d.how === 'text' ? 'Open the text' : 'Open the email'}</a>` : ''}<button class="btn ${S && S.href ? 'ghost' : 'primary'}" type="button" data-clyes>${sure ? 'Change it anyway' : a[0]}</button><button class="btn ghost" type="button" data-clno>${a[1]}</button></span></li>`;
     }
     function draw() {
@@ -15109,13 +15109,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
     function tags() { $$('#main [data-step]').forEach(v => { const on = !!v.dataset.step && STEPS.includes(v.dataset.step), t = $('.cl-tag', v); if (on && !t) v.insertAdjacentHTML('beforeend', ' ' + pill); else if (!on && t) t.remove(); }); }
 
     // ── the page "Claude" ──
-    const LIMITS = `<div class="card tight cl-can"><h2>What Claude can do</h2><ul><li>Add notes, phone numbers, emails, next steps and new leads. Each one has an Undo.</li><li>Put Diary entries and requests on your Home, where they wait for your yes.</li><li>Read an open lead's basics back to you: name, address, phone, email, last note and next step.</li></ul>
+    const LIMITS = `<div class="card tight cl-can"><h2>What Claude can do</h2><ul><li>Add notes, phone numbers, emails, next steps and new leads. Each one has an Undo.</li><li>Put Diary entries and requests on your Home, where they wait for your yes.</li><li>Look up the names and home addresses of people on the portal, so it files things in the right place.</li><li>Read an open lead's basics back to you: name, address, phone, email, last note and next step.</li></ul>
       <h2>What it can't do</h2><p>Send, sign, lock, delete or replace anything, or open the rest of the portal.</p></div>`;
     const b64 = a => btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     function viewAsk(challenge, state) {
       const back = q => { const u = new URL(CALLBACK); Object.entries(q).forEach(([k, v]) => u.searchParams.set(k, v)); if (state) u.searchParams.set('state', state); return u.href; };
       H.main().innerHTML = `<div class="view-pad cl-page" id="clAsk"><h1>Connect Claude</h1><p class="lede">Only approve this if you just tapped Connect in Claude.</p>${LIMITS}
-        <p>Anyone using your Claude account could read those basics and add notes. It stays connected until you turn it off here.</p><p class="small" id="clTakes" hidden>This takes over from the connection you have now.</p>
+        <p>Anyone using your Claude account could look those up and add things. It stays connected until you turn it off here.</p><p class="small" id="clTakes" hidden>This takes over from the connection you have now.</p>
         <div class="toolbar"><button class="btn primary" type="button" id="clYes">Approve</button><button class="btn ghost" type="button" id="clNot">Not now</button></div></div>`;
       H.top(); read('agent_claude_state').then(s => { const x = $('#clTakes'); if (x && s && s.on) x.hidden = false; });
       const leave = (u, say) => { H.setAddr('claude', 'replace'); H.main().innerHTML = `<div class="view-pad cl-page" id="clGone"><h1>${say}</h1><p>Taking you back to Claude.</p><p><a href="${esc(u)}">Tap here if it doesn't open</a></p></div>`; H.go(u); };
@@ -28143,7 +28143,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     p = p.slice(PORTAL_BASE.length).replace(/^index\.html$/, '').replace(/\/+$/, '');
     // 100: the add screen says who or where it was opened from (diary/new?person=<id>); no other page has anything after a question mark
     // 111: and Claude's own request to be approved, when Claude sent him here (claude?connect=<its challenge>&state=<its words>)
-    if (p === 'claude') { const q = new URLSearchParams(location.search), c = q.get('connect') || ''; if (/^[A-Za-z0-9_-]{43}$/.test(c)) return `claude?connect=${c}&state=${encodeURIComponent((q.get('state') || '').slice(0, 1000))}`; }
+    if (p === 'claude') { const q = new URLSearchParams(location.search), c = q.get('connect') || ''; if (/^[A-Za-z0-9_-]{43}$/.test(c)) return `claude?connect=${c}&state=${encodeURIComponent((q.get('state') || '').slice(0, 2000))}`; }
     if (p === 'diary/new') { const m = /[?&](person|property|lead|corrects)=([A-Za-z0-9_-]{1,64})(?:&|$)/.exec(location.search); if (m) return `${p}?${m[1]}=${m[2]}`; }
     return p;
   }
