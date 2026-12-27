@@ -28645,15 +28645,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const looksLikeAddress = v => /^\s*((flat|unit|lot)\s*)?\d/i.test(String(v || ''));
   async function leadsLoad() { try { const { data, error } = await sb.rpc('agent_leads'); if (!error && Array.isArray(data) && data.some(l => 'signs' in l)) leadTellsOn(); return !error && Array.isArray(data) ? data.filter(l => okId(l.id)) : []; } catch (_) { return []; } }
   // a press: "Saving..." under the button while the database works; its own words under the button if it refuses
-  async function leadCall(btn, name, args, busy) {
+  // took (105): for a Save that makes several calls, which boxes this one carries (goalLanded)
+  async function leadCall(btn, name, args, busy, took) {
     if (btn) { btn.disabled = true; atBtn(btn, busy || 'Saving...', 'busy'); }
     let r; try { r = await sb.rpc(name, args); } catch (e) { r = { error: e }; }
     if (btn) btn.disabled = false;
     leadCall.last = r.error || null;   // the refusal, for a caller that offers a way out
     if (r.error) { if (btn) atBtn(btn, netErr(r.error) ? 'Not saved. Check you have signal, then try again.' : (r.error.message || 'Not saved. Try again.'), 'err'); return null; }
-    JDIRTY = false; goalLanded(btn);   // 105: on the one page for a person or a home, what else is half typed still counts
+    if (r.data && r.data.needs_confirm) { goalRefire(); return r.data; }   // asked about first: nothing is saved yet
+    JDIRTY = false; goalLanded(btn, took);   // 105: on the one page for a person or a home, what else is half typed still counts
     return r.data == null ? {} : r.data;
   }
+  // a price or bedrooms box with anything but a number in it: the database would leave it out without a word, so he is told first
+  const wantNotNum = (btn, ids) => { const x = ids.map(i => $('#' + i)).find(e => e && /[^\d]/.test(e.value.replace(/[$,\s]/g, ''))); if (x) { atBtn(btn, /Beds$/.test(x.id) ? 'Type bedrooms as a number, like 3.' : 'Type the price as a number, like 700000.', 'err'); x.focus(); } return !!x; };
   const leadStepTxt = l => l.step ? `${esc(l.step.title)} · ${esc(shortDay(l.step.due_at))}` : 'No next step';
 
   // Leads (061, Tim 8 December 2026: "one card per person, their goals listed inside"): chips All, Selling, Buying (counts are people);
@@ -30501,13 +30505,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // (third review) the one way a found avenue becomes given: Tim says so, on that avenue
     $$('[data-mgiven]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_contact_method', { p_contact: c.id, p: { given_now: true, id: b.dataset.mgiven } })) redraw('Marked given.'); }));
     const sv = $('#ppSave'); if (sv) sv.addEventListener('click', async () => {
+      if (wantNotNum(sv, ['ppHope', 'ppMin', 'ppMax', 'ppBeds'])) return;
       const seller = { type: 'seller', motivation: $('#ppMot').value.trim(), timeframe: $('#ppTime').value.trim(), price_expectation: num($('#ppHope').value) };
       const buyer = { type: 'buyer', price_min: num($('#ppMin').value), price_max: num($('#ppMax').value), suburbs: $('#ppAreas').value.split(',').map(s => s.trim()).filter(Boolean), bedrooms_min: num($('#ppBeds').value), note: $('#ppWish').value.trim() };
-      if (!(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { notes: $('#ppNotes').value.trim() } }))) return;
+      if (!(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { notes: $('#ppNotes').value.trim() } }, '', /^ppNotes$/))) return;
       const had = t => (c.wants || []).some(w => w.type === t);
-      if ((seller.motivation || seller.timeframe || seller.price_expectation || had('seller')) && !(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { want: seller } }))) return;
-      if ((buyer.price_min || buyer.price_max || buyer.suburbs.length || buyer.bedrooms_min || buyer.note || had('buyer')) && !(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { want: buyer } }))) return;
-      redraw('Saved.'); });
+      if ((seller.motivation || seller.timeframe || seller.price_expectation || had('seller')) && !(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { want: seller } }, '', /^pp(Mot|Time|Hope)$/))) return;
+      if ((buyer.price_min || buyer.price_max || buyer.suburbs.length || buyer.bedrooms_min || buyer.note || had('buyer')) && !(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { want: buyer } }, '', /^pp(Min|Max|Areas|Beds|Wish)$/))) return;
+      goalLanded(sv); redraw('Saved.'); });
     const os = $('#ppOSave'); if (os) os.addEventListener('click', async () => {
       const r = await leadCall(os, 'agent_contact_owns', { p_contact: c.id, p: { address: $('#ppOAddr').value, current: $('#ppONow').checked, started_on: $('#ppOFrom').value, ended_on: $('#ppOTo').value, notes: $('#ppONote').value.trim() } });
       if (r) redraw('Added.'); });
@@ -31051,7 +31056,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-pfirst]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_lead_people_set', { p_id: id, p_contact: b.dataset.pfirst, p: { connect_first: true } })) redraw('They are the one to connect with first now.'); }));
     $$('[data-poff]').forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to take them off'; return; } if (await leadCall(b, 'agent_lead_people_set', { p_id: id, p_contact: b.dataset.poff, p: { remove: true } })) redraw('Taken off this goal. Their record stays.'); }));
     doubtWire($('#ldGoalPeople') || document, (m, no) => redraw(m).then(() => { const at = $('#ldGoalPeople h2') || $('#main [data-pf-head]'); if (no && at) at.insertAdjacentHTML('afterend', no); }));   // the goal can have moved off this page with the answer
-    const lw = $('#lwSave'); if (lw) lw.addEventListener('click', async () => { const num = x => String(($('#' + x) || {}).value || '').replace(/[$,\s]/g, '');
+    const lw = $('#lwSave'); if (lw) lw.addEventListener('click', async () => { if (wantNotNum(lw, ['lwHope', 'lwMin', 'lwMax', 'lwBeds'])) return; const num = x => String(($('#' + x) || {}).value || '').replace(/[$,\s]/g, '');
       const q = d.kind === 'seller' ? { motivation: $('#lwMot').value.trim(), timeframe: $('#lwTime').value.trim(), price_expectation: num('lwHope'), note: $('#lwNote').value.trim() }
         : { price_min: num('lwMin'), price_max: num('lwMax'), suburbs: $('#lwAreas').value.split(',').map(x => x.trim()).filter(Boolean), bedrooms_min: num('lwBeds'), note: $('#lwNote').value.trim() };
       if (await leadCall(lw, 'agent_lead_want', { p_id: id, p: q })) redraw('Saved for this goal.'); });
@@ -31101,10 +31106,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return new Map(!own && !k && !r ? [] : $$('input,textarea,select', own || main()).filter(x => own || (k ? goalKey(x) === 'gpPart-' + k : r.test(goalKey(x)))).map(x => [x, goalVal(x)]));
   }
   if (PORTAL) document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('#main button'); if (!b || !$('#ldPage, #ppPage, #hmPage')) return; const s = b.id === 'pgDiff' ? $('#pgSave') : b; if (s) PRESSED.set(s, goalTook(s)); }, true);
-  // a save by this button has landed (no button: it took no boxes)
-  function goalLanded(btn) {
+  // a save by this button has landed (no button: it took no boxes). took: this call carried only these of its boxes; the rest are still to go
+  function goalLanded(btn, took) {
     const inG = !!(btn && btn.closest && btn.closest('#ldPage')); if (!inG && !$('#ppPage, #hmPage, #ldAlone')) return;
-    if (btn && btn.closest) (PRESSED.get(btn) || goalTook(btn)).forEach((v, x) => SENT.set(x, v)); goalRefire();
+    if (btn && btn.closest) (PRESSED.get(btn) || goalTook(btn)).forEach((v, x) => { if (!took || took.test(goalKey(x))) SENT.set(x, v); }); goalRefire();
   }
   // saved, but the page can't be read again: the boxes that added something are empty again, so it can't be added twice, and the rest hold what is saved
   function goalSettle() {
@@ -31209,26 +31214,33 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const show = () => { const b = kind() === 'buyer'; $('#pgSell').hidden = b; $('#pgBuy').hidden = !b; $('#pgOther').hidden = b || place() !== 'other'; $('#pgUnknown').hidden = b || place() !== 'unknown'; $('#pgDiffRow').hidden = true; };
     $$('input[name="pgKind"], input[name="pgPlace"]').forEach(r => r.addEventListener('change', show));
     const num = v => String(v || '').replace(/[$,\s]/g, '');
-    let diff = false;
+    // part: the goal was added, but its wants or next step didn't go: { r, want, step }, which of them are still to go. The button then saves only
+    // those, on that goal, and what the goal is can't be changed
+    let diff = false, part = null;
     const add = async () => {
       const b = $('#pgSave'), k = kind(), q = { kind: k, contact_id: c.id };
       const step = $('#pgStep').value.trim(), due = $('#pgDue').value;
       if (step && !due) return atBtn(b, 'Choose the day for the next step.', 'err');
+      if (k === 'buyer' && wantNotNum(b, ['pgBMin', 'pgBMax', 'pgBBeds'])) return;
       let want = null;
-      if (k === 'seller') { const pl = place();
+      if (part && k === 'seller');   // it is added already
+      else if (k === 'seller') { const pl = place();
         if (pl !== 'other' && pl !== 'unknown' && okId(pl)) q.property_id = pl;
         else if (pl === 'other') { const a = $('#pgAddr').value.replace(/\s+/g, ' ').trim(); if (a.length < 3) return atBtn(b, 'Type the address, or choose "Address not known yet".', 'err'); q.address = a; if (diff) q.different = true; }
         else q.place = $('#pgPlaceT').value.trim() || 'Address not known yet'; }
       else { const areas = $('#pgBArea').value.split(',').map(x => x.trim()).filter(Boolean), beds = num($('#pgBBeds').value);
         q.place = [areas.join(', '), beds ? beds + ' bedrooms or more' : ''].filter(Boolean).join(', ') || 'Buying';
         want = { type: 'buyer', price_min: num($('#pgBMin').value), price_max: num($('#pgBMax').value), suburbs: areas, bedrooms_min: beds, note: $('#pgBWish').value.trim() }; }
-      const r = await leadCall(b, 'agent_lead_create', { p: q });
+      const r = part ? part.r : await leadCall(b, 'agent_lead_create', { p: q }, '', /^pg(Place|Addr|PlaceT)$/);
       if (!r) { if (/looks like one on record/i.test(String((leadCall.last || {}).message || ''))) $('#pgDiffRow').hidden = false; return; }
-      if (okId(r.id)) setAddr('people/' + c.id + '/goals/' + r.id, 'replace');   // it opens once the page is drawn again
+      part = part || { r, want: true, step: true };
       // (review F4) saved on this goal only: another goal's wants and their own record's stay as they are
-      if (want && (want.price_min || want.price_max || want.suburbs.length || want.bedrooms_min || want.note) && okId(r.id)) await leadCall(b, 'agent_lead_want', { p_id: r.id, p: want });
-      if (step && okId(r.id)) await leadCall(b, 'agent_lead_step', { p_id: r.id, p: { title: step, due_on: due } });
-      diff = false; redraw(r.file ? 'Goal added. That address is a property file, so it shows as one.' : 'Goal added.');
+      if (part.want && want && (want.price_min || want.price_max || want.suburbs.length || want.bedrooms_min || want.note) && okId(r.id)) part.want = !(await leadCall(b, 'agent_lead_want', { p_id: r.id, p: want }, '', /^pgB/)); else part.want = false;
+      if (part.step && step && okId(r.id)) part.step = !(await leadCall(b, 'agent_lead_step', { p_id: r.id, p: { title: step, due_on: due } }, '', /^pg(Step|Due)$/)); else part.step = false;
+      if (part.want || part.step) { if (!b.isConnected) return; $$('input[name="pgKind"], input[name="pgPlace"], #pgAddr, #pgPlaceT').forEach(x => { x.disabled = true; }); $('#pgDiffRow').hidden = true; b.textContent = 'Save the rest';
+        return atBtn(b, `The goal is added, but ${part.want && part.step ? 'what they want and the next step' : part.want ? 'what they want' : 'the next step'} didn't save. Tap "Save the rest" to try again.`, 'err'); }
+      part = null; if (okId(r.id) && onPage('people/' + c.id)) setAddr('people/' + c.id + '/goals/' + r.id, 'replace');   // it opens once the page is drawn again
+      goalLanded(b); diff = false; redraw(r.file ? 'Goal added. That address is a property file, so it shows as one.' : 'Goal added.');
     };
     $('#pgSave').addEventListener('click', add);
     $('#pgDiff').addEventListener('click', () => { diff = true; add(); });
