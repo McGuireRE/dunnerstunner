@@ -269,7 +269,7 @@ begin
     execute format('select string_agg(j::text, '','' order by j::text) from (select jsonb_strip_nulls(to_jsonb(x) - ''updated_at'') j from %s x where x.%I = $1%s) z where not coalesce(j->>''lead_id'' = any ($2), false)', r.t, r.col,
       case r.t when 'crm_contact_changes' then ' and x.undo_of is null and not exists (select 1 from public.crm_contact_changes u where u.undo_of = x.id)' when 'leads' then ' and not x.id::text = any ($2)'
         when 'person_links' then ' and not ((x.source = ''lead'' and x.source_id::text = any ($2)) or (x.source = ''lead_person'' and x.source_id::text = any ($3)))'
-        when 'crm_property_links' then ' and not (not x.is_current and concat(x.contact_id, ''|'', x.property_id) = any ($4))' else '' end) into j using who, off_, offp, ends;
+        when 'crm_property_links' then ' and not (not x.is_current and x.role = ''owner'' and x.source = ''lead'' and concat(x.contact_id, ''|'', x.property_id) = any ($4))' else '' end) into j using who, off_, offp, ends;
     if j is not null then o := o || '|' || r.t || '.' || r.col || '=' || j; end if;
   end loop;
   return public.claude_print(o);
@@ -492,6 +492,7 @@ begin
       if hm is not null and newh and key = any (seen_) then hm := null; end if;
       if hm is not null then perform public.claude_asked(key); return jsonb_build_object('ask', 'A home on the portal looks like this address. Ask Tim whether it is the same one. If it is, call new_lead again with that exact address. If not, call it again with different_home true.', 'could_be', jsonb_build_array(jsonb_build_object('ref', 'home:' || hm, 'place', w))); end if;
     end if;
+    if hm is not null then perform 1 from public.properties where id = hm for no key update; end if;   -- one at a time for a home (Put back holds it too)
     if hm is not null and not (select profile_only from public.properties where id = hm) then raise exception 'That address is already a property file, so it can''t be a new lead. Add a note to the home instead (home:%)', hm; end if;
     if hm is not null and exists (select 1 from public.leads l where l.property_id = hm and l.kind = 'seller' and public.claude_lead_open(l)) then
       raise exception 'There is already an open lead for that home. Use it instead (lead:%)', (select l.id from public.leads l where l.property_id = hm and l.kind = 'seller' and public.claude_lead_open(l) order by l.created_at desc limit 1); end if;
@@ -703,12 +704,12 @@ begin
     md := public.claude_method_add(public.claude_tag(public.diary_tags_clean(f.tags), 'person'), f.detail->>'how', f.detail->>'value');
   elsif st = 'in' and f.kind = 'lead' then
     lid := (md->>'lead')::uuid; who := case when coalesce((md->>'person_made')::boolean, false) then (md->>'person')::uuid end;
+    i := (select property_id from public.leads where id = lid); perform 1 from public.properties where id = i for no key update;   -- one at a time for a home, before anything of it is touched
     same := f.seen_off is not distinct from public.claude_seen(lid, who);   -- nothing touched while it was undone: what comes back is still only Claude's
     if coalesce((md->>'person_archived')::boolean, false) and exists (select 1 from public.crm_contacts where id = (md->>'person')::uuid and archived_at is not null) then perform public.agent_person_restore((md->>'person')::uuid); end if;
     if coalesce((md->>'owner_ended')::boolean, false) then update public.crm_property_links set is_current = true, ended_on = null where contact_id = (md->>'person')::uuid and property_id = (md->>'home')::uuid and role = 'owner' and source = 'lead' and not is_current; end if;
     md := md - 'person_archived' - 'owner_ended';
     if (select status from public.leads where id = (md->>'lead')::uuid) = 'closed' then
-      i := (select property_id from public.leads where id = lid); perform 1 from public.properties where id = i for update;   -- one at a time for a home
       if exists (select 1 from public.leads a join public.properties h on h.id = a.property_id where a.id = lid and a.kind = 'seller' and not h.profile_only) then raise exception 'That home is a property file now, so this lead stays closed'; end if;
       if exists (select 1 from public.leads a join public.leads b on b.property_id = a.property_id and b.id <> a.id and b.kind = 'seller' where a.id = lid and a.kind = 'seller' and public.claude_lead_open(b)) then raise exception 'Another lead is open for that home now, so this one stays closed'; end if;
       perform public.agent_lead_reopen(lid); end if;
