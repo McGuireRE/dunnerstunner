@@ -187,6 +187,11 @@ begin
   r := public.agent_person_reach(mere); n := n + 1; if r->>'ok' <> 'true' or r->>'email' <> 'false' then bad := bad || 'reach, a yes and then a no to emails: ' || r::text || '; '; end if;
   -- LockedOn's question answered "not them", and that undone: hidden, by the source of the no
   update public.crm_contacts set consent_source = public.lockedon_why(true) where id = mere; r := public.agent_person_reach(mere); n := n + 1; if r->>'ok' <> 'false' then bad := bad || 'reach, a no of the mark''s come back: ' || r::text || '; '; end if;
+  -- the whole way round, with their own no there first: asked, "not them", undone
+  update public.crm_contacts set marketing_consent = 'opted_out', consent_source = 'They told me', consent_at = now() where id = mere;
+  perform public.lockedon_close(mere, array(select (case when m.kind = 'email' then 'email|' else 'phone|' end) || m.value_norm from public.crm_contact_methods m where m.contact_id = mere and m.value_norm is not null)); r := public.agent_person_reach(mere); n := n + 1; if r->>'ok' <> 'false' then bad := bad || 'reach, asked about: ' || r::text || '; '; end if;
+  perform public.agent_lockedon_settle((select g.id from public.lockedon_records g where g.kind = 'mark' and g.lockedon_id = mere::text), '{"same": false}'); r := public.agent_person_reach(mere); n := n + 1; if r->>'ok' <> 'true' then bad := bad || 'reach, not them: ' || r::text || '; '; end if;
+  perform public.agent_person_change_undo((select h.id from public.crm_contact_changes h where h.contact_id = mere and h.label like 'You said they are not%' order by h.at desc limit 1)); r := public.agent_person_reach(mere); n := n + 1; if r->>'ok' <> 'false' then bad := bad || 'reach, not them, undone: ' || r::text || '; '; end if;
   update public.crm_contacts set marketing_consent = 'unknown', consent_source = null, consent_at = null where id = mere;
   -- a mark from before 107, with nothing behind it, wiped by archiving: their stop still says so
   insert into public.crm_contacts (display_name, status) values ('Rbop Older', 'do_not_contact') returning id into dd; perform public.agent_outreach_sweep(); perform public.agent_person_archive(dd); perform public.agent_person_restore(dd);
