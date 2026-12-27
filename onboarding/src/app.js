@@ -13396,6 +13396,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     { const N = { 'c:ask': 'The price for the commission example', 'c:flat': 'The commission', 'c:thr': 'The commission', 'c:pct': 'The commission', 'c:aboveAmt': 'The commission', 'c:start': 'The commencement date', 'c:method': 'The method of sale', 'c:title': 'The title reference', 'c:owners': 'The registered owners', campaign: 'The marketing campaign', schedule: 'The steps', address: 'The address', people: 'Who\'s selling', 'a:pLove': 'What buyers will love' }, FIG = ['c:ask', 'c:flat', 'c:thr', 'c:pct', 'c:aboveAmt', 'c:apprUrl', 'c:start'];
       const field = f => ({ label: N[f] || 'An answer in the agreement', say: v => typeof v === 'boolean' ? (v ? 'Ticked' : 'Not ticked') : KEEP_SAY(v), type: FIG.includes(f) ? 'fig' : 'words', both: /^a:.*(Detail|Other|pLove)$/.test(f) });
       KEEP.kind('agr', { field, send: (id, s) => agKeepSend(id, s) }); KEEP.kind('agl', { local: true, field }); }
+    // the Sales library and the for-sale list feed the public report, the sale texts and his appraisals, so a correction is still his tap
+    KEEP.kind('sale', { local: true, field: f => ({ label: { why: 'Why', ad: 'The advert', note: 'A new note' }[f] || SL_LABEL[f] }) });
+    KEEP.kind('fsale', { local: true, field: f => ({ label: (FS_BOXES.find(x => x[0] === f) || [])[2] }) });
     KEEP.kind('absw', { local: true, fields: { lines: AF('What I heard from you'), adTitle: AF('The advertisement\'s title'), adBody: AF('The advertisement'), buyText: AF('The ideal buyers'), buyTags: AF('Ideal for'), pv: AF('Your video link'), notes: AF('Private notes') } });
     KEEP.kind('tpl', { check: apsKeepCheck(true), send: (id, s) => apsKeepSend(id, s, true), fields: Object.assign({ name: AF('The template\'s name'), suburbs: AF('The suburbs it suits', v => (v || []).join(', ')) }, both) }); }
   // what a person or a lead wants, as the boxes hold it
@@ -20517,10 +20520,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // on the market can't be used on it (the database refuses two open listings of one home), so it isn't offered
   const fsAutoHeld = h => h.status === 'withdrawn' && h.newer_open === true;
   let FS_FILTER = { status: 'for_sale', q: '', page: 0 }, FS_OPEN = null;
+  const FS_BOXES = [['address', 'fsAddr', 'Address'], ['suburb', 'fsSub', 'Suburb'], ['method', 'fsMethod', 'Marketing method'], ['price', 'fsPrice', 'Advertised price'], ['listed_on', 'fsListed', 'Date listed'], ['listing_id', 'fsLid', 'REINZ listing number'], ['bedrooms', 'fsBeds', 'Bedrooms'], ['bathrooms', 'fsBaths', 'Bathrooms'],
+    ['living_areas', 'fsLiving', 'Living areas'], ['agency', 'fsAgency', 'Agency'], ['floor_m2', 'fsFloor', 'Floor area'], ['land_m2', 'fsLand', 'Land'], ['note', 'fsNote', 'Your private note']];
   const FS_FILTERS = [['for_sale', 'For sale'], ['to_check', 'To check'], ['sold', 'Sold'], ['withdrawn', 'Withdrawn'], ['all', 'All']];
   async function viewForSaleList(keep, flash) {
     header('For-sale list', '', 0); actions(false); document.body.classList.remove('apv-present');
-    if (!keep) { FS_OPEN = null; main().innerHTML = '<div class="loading">Loading...</div>'; }
+    if (!keep) { FS_OPEN = null; main().innerHTML = '<div class="loading">Loading...</div>';
+      const j = KEEP.jump('fsale'); if (j) { FS_OPEN = j.id; FS_FILTER = { status: 'all', q: j.srv.address || '', page: 0 }; } }   // from Home: straight to the home he was part way through
     let res = null, err = null;
     try { const r = await sb.rpc('agent_for_sale_list', { p_filter: FS_FILTER }); res = r.data; err = r.error; } catch (e) { err = e; }
     if (!keep && !$('#main .loading')) return;
@@ -20569,6 +20575,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const fsPv = $('#fsPrev'), fsNx = $('#fsNext'); if (fsPv) fsPv.addEventListener('click', () => fsGoPage(pg - 1)); if (fsNx) fsNx.addEventListener('click', () => fsGoPage(pg + 1));
     $$('[data-fs-open]').forEach(b => b.addEventListener('click', () => { FS_OPEN = FS_OPEN === b.dataset.fsOpen ? null : b.dataset.fsOpen; const y = window.scrollY; viewForSaleList(true).then(() => window.scrollTo(0, y)); }));
     const h = rows.find(x => x.id === FS_OPEN); if (!h) return;
+    // 113: what he types here is kept on this device until he taps Save, and until then nobody else sees a word of it
+    KEEP.mount({ kind: 'fsale', id: h.id, name: 'For-sale list: ' + h.address, path: 'appraisals/for-sale', srv: Object.fromEntries(FS_BOXES.map(([k]) => [k, h[k] == null ? '' : String(h[k])])), boxes: Object.fromEntries(FS_BOXES.map(([k, i]) => [k, '#' + i])), slot: '#fsKeepNone', area: '#fsPage', top: '#fsEd > .row2' });
     const send = async (b, fields, said) => { b.disabled = true; atBtn(b, 'Saving...', 'busy'); let r; try { r = await sb.rpc('agent_for_sale_save', { p_id: h.id, p_fields: fields }); } catch (e) { r = { error: e }; }
       b.disabled = false; if (r.error || !r.data) return atBtn(b, netErr(r.error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((r.error && r.error.message) || 'try again.'), 'err');
       // a save can find the home's sale already filed (a listing number, date or address that fits it): said so. A sold home whose
@@ -20579,6 +20587,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         : h.status === 'sold' && r.data.status === 'for_sale' ? 'Saved. That sale no longer fits this home, so it is back on the market and offered on your appraisals again.'
         : h.status === 'sold' && r.data.status === 'withdrawn' ? 'Saved. That sale no longer fits this home, and the home is on your list again under a newer listing, so this older listing is kept as withdrawn.'
         : said;
+      if (b.id === 'fsSave') KEEP.forget('fsale', h.id, FS_BOXES.map(([k]) => k));
       const y = window.scrollY; await viewForSaleList(true, msg); window.scrollTo(0, y); };
     // only the figures he changed go, so only they become his corrections
     const num = s => { const t = s.replace(/[$,\s]/g, ''); return t === '' ? null : /^[0-9]+(\.[0-9]+)?$/.test(t) ? +t : NaN; };
@@ -20588,7 +20597,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const bad = pairs.find(([, x]) => Number.isNaN(x)); if (bad) return atBtn(b, 'Use numbers only for ' + (FS_FIELD[bad[0]] || bad[0]) + '.', 'err');
       pairs.forEach(([k, x]) => { const was = h[k] == null ? (['address', 'suburb', 'method', 'agency'].includes(k) ? '' : null) : h[k]; if (String(x == null ? '' : x) !== String(was == null ? '' : was)) f[k] = x; });
       if ($('#fsNote').value !== (h.note || '')) f.note = $('#fsNote').value;
-      if (!Object.keys(f).length) return atBtn(b, 'Nothing changed.', 'ok');
+      if (!Object.keys(f).length) { KEEP.forget('fsale', h.id, FS_BOXES.map(([k]) => k)); return atBtn(b, 'Nothing changed.', 'ok'); }
       send(b, f, 'Saved. Your corrections stay on the list.'); });
     const st = $('#fsStill'); if (st) st.addEventListener('click', () => send(st, { answer: 'still' }, 'Thanks: still for sale. It won\'t ask again for 12 weeks.'));
     const wd = $('#fsWd'); if (wd) wd.addEventListener('click', () => send(wd, { answer: 'withdrawn' }, 'Marked withdrawn. It is no longer offered on your appraisals.'));
@@ -20614,6 +20623,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // The figures (screen economy pass 4, Tim, 4 December 2026): each figure once, in two columns; one pen unlocks every figure, with one
     // optional Why and one Save; the usual source is said once at the foot and only a different one shows under its figure; a figure Tim
     // corrected carries an asterisk, and a tap on it shows the library's own value, his note and the way back. Only Tim sees this page.
+    // 113: a figure, an advert or a note he hasn't saved yet is kept on this device, and the figures open again if he left them part way
+    const held = KEEP.peek('sale', id) || {}, FIGS = SL_ORDER.concat('why'); if (!keep && FIGS.some(k => k in held)) SL_EDIT = true;
     const editing = !!SL_EDIT, srcStr = k => { const so = srcOf(k); return 'From ' + so.name + (so.at ? ', ' + slShort(so.at) : ''); };
     const tally = {}; SL_ORDER.forEach(k => { if (!cor[k] && !slBlank(s[k])) { const w = srcStr(k); tally[w] = (tally[w] || 0) + 1; } });
     const usual = Object.keys(tally).sort((x, y) => tally[y] - tally[x])[0] || '', once = usual && tally[usual] >= 2 ? usual : '';
@@ -20675,8 +20686,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // what each box holds as it opens, read back from the box itself and tidied exactly as Save tidies it, so a figure nobody touched
     // can never look changed (a stored line break or trailing space is dropped by the box, not by Tim)
     $$('[data-sl-in]').forEach(i => { const v = i.value.trim(); i.dataset.was = i.dataset.slIn in SL_NUM ? v.replace(/[$,\s]/g, '') : v; });
+    KEEP.mount({ kind: 'sale', id, name: 'Sale: ' + (s.address || ''), path: 'appraisals/sales/' + id, srv: Object.assign(Object.fromEntries(SL_ORDER.map(k => [k, inVal(k)])), { why: '', ad: s.ad_text || '', note: '' }),
+      boxes: Object.assign(Object.fromEntries(SL_ORDER.map(k => [k, '#slIn-' + k])), { why: '#slEditNote', ad: '#slAdIn', note: '#slNote' }), slot: '#slKeepNone', area: '#slSale', top: '#slSale h1' });
+    if ('ad' in held) $('#slAdEdit').open = true;
     $$('[data-sl-star]').forEach(b => b.addEventListener('click', () => { const d = $('#slDet-' + b.dataset.slStar); if (!d) return; d.hidden = !d.hidden; b.setAttribute('aria-expanded', String(!d.hidden)); }));
-    const ec = $('#slEditCancel'); if (ec) ec.addEventListener('click', () => { SL_EDIT = null; again(); });
+    const ec = $('#slEditCancel'); if (ec) ec.addEventListener('click', () => { SL_EDIT = null; KEEP.forget('sale', id, FIGS); again(); });
     // one Save for every figure changed: each goes through the same agent_sale_correct as before, in the page's order, with the one note.
     // A figure that saved is marked as it goes, so a second press after a failure never sends it twice.
     const es = $('#slEditSave'); if (es) es.addEventListener('click', async () => { const changes = [];
@@ -20690,11 +20704,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         // a failure part-way says how many did save, with or without signal, so Tim never thinks nothing changed
         if (r.error || !r.data) { es.disabled = false; if (done) dhNudge();
           return atBtn(es, (done ? done + ' saved. ' : '') + SL_LABEL[k] + ' not saved' + (netErr(r.error) ? '. Check you have signal, then try again.' : ': ' + ((r.error && r.error.message) || 'try again.')), 'err'); }
-        i.dataset.was = v; done++; last = k; }
-      dhNudge(); SL_EDIT = null; again(['slPen', done === 1 ? 'Saved. Your ' + SL_LABEL[last].toLowerCase() + ' shows wherever this sale appears.' : 'Saved ' + done + ' corrections. They show wherever this sale appears.', 'ok']); });
+        i.dataset.was = v; done++; last = k; KEEP.put('sale', id, { [k]: i.value }); }
+      dhNudge(); SL_EDIT = null; KEEP.forget('sale', id, FIGS); again(['slPen', done === 1 ? 'Saved. Your ' + SL_LABEL[last].toLowerCase() + ' shows wherever this sale appears.' : 'Saved ' + done + ' corrections. They show wherever this sale appears.', 'ok']); });
     const as_ = $('#slAdSave'); if (as_) as_.addEventListener('click', async () => { const v = $('#slAdIn').value.trim(); if (v === String(s.ad_text || '').trim()) return atBtn(as_, 'Nothing changed, so nothing to save.', 'err');
       as_.disabled = true; atBtn(as_, 'Saving...', 'busy'); let r; try { r = await sb.rpc('agent_sale_correct', { p_id: id, p_field: 'ad_text', p_value: v, p_note: '' }); } catch (e) { r = { error: e }; } as_.disabled = false;
-      if (r.error || !r.data) return fail(as_, r.error); dhNudge(); again(['slPen', 'Saved. A comparable already picked keeps the advert it has.', 'ok']); });
+      if (r.error || !r.data) return fail(as_, r.error); dhNudge(); KEEP.forget('sale', id, ['ad']); again(['slPen', 'Saved. A comparable already picked keeps the advert it has.', 'ok']); });
     $$('[data-sl-undo]').forEach(b => b.addEventListener('click', async () => { const k = b.dataset.slUndo; b.disabled = true; atBtn(b, 'Saving...', 'busy');
       const { data, error } = await sb.rpc('agent_sale_correct', { p_id: id, p_field: k, p_value: null, p_note: '' }); b.disabled = false;
       if (error || !data) return fail(b, error); dhNudge(); again(['slPen', 'Back to the library\'s own value. Your correction is kept on record.', 'ok']); }));
@@ -20710,7 +20724,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#slNoteAdd').addEventListener('click', async e => { const b = e.currentTarget, body = $('#slNote').value.trim(), aud = (($('input[name="slAud"]:checked') || {}).value) || 'private';
       if (!body) return atBtn(b, 'Write the note first.', 'err'); b.disabled = true; atBtn(b, 'Saving...', 'busy');
       const { data, error } = await sb.rpc('agent_property_note_add', { p_sale: id, p_body: body, p_audience: aud }); b.disabled = false;
-      if (error || !data) return fail(b, error); again(['slNoteAdd', aud === 'prospects' ? 'Added. It can show on reports and appraisals.' : 'Added. Only you see it.', 'ok']); });
+      if (error || !data) return fail(b, error); KEEP.forget('sale', id, ['note']); again(['slNoteAdd', aud ==='prospects' ? 'Added. It can show on reports and appraisals.' : 'Added. Only you see it.', 'ok']); });
     $$('[data-sl-aud]').forEach(b => b.addEventListener('click', async () => { b.disabled = true; const to = b.dataset.to;
       const { data, error } = await sb.rpc('agent_property_note_set', { p_id: b.dataset.slAud, p_body: null, p_audience: to }); b.disabled = false;
       if (error || !data) return fail(b, error); again(['slNoteAdd', to === 'prospects' ? 'That note is now visible to prospects.' : 'That note is now private.', 'ok']); }));
