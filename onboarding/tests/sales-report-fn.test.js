@@ -30,7 +30,7 @@ const path = require('path');
   };
   const h = H.makeHandler({ cors: (req) => ({ 'Access-Control-Allow-Origin': H.SITES.includes(req.headers.get('Origin') || '') ? req.headers.get('Origin') : H.SITES[0] }), rpc: db,
     sign: async (bucket, paths, secs) => { signs.push([bucket, paths, secs]); const o = {}; for (const p of paths) if (!p.includes('missing')) o[p] = 'https://rb.supabase.co/storage/v1/object/sign/' + bucket + '/' + p + '?token=t'; return o; },
-    mail: async (kind, msg) => { mails.push([kind, msg]); if (mailFail) throw new Error('SMTP down'); } });
+    mail: async (kind, msg) => { mails.push([kind, msg]); if (mailFail) throw new Error('SMTP down'); }, signupMs: 0 });
   const post = (body, headers) => h(new Request('https://x.supabase.co/functions/v1/sales-report', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json', 'x-forwarded-for': '6.6.6.6, 203.0.113.7', Origin: 'https://portal.dunnerstunner.co.nz' }, headers || {}), body: typeof body === 'string' ? body : JSON.stringify(body) }));
 
   let r = await h(new Request('https://x/f', { method: 'OPTIONS', headers: { Origin: 'https://packages.dunnerstunner.co.nz' } }));
@@ -353,6 +353,14 @@ const path = require('path');
     a = await J2(mk({ background: (w) => bg.push(w), linkWaitMs: 60, mail: () => new Promise((_, no) => { freeMail = () => no(new Error('late')); }) }), NOW);
     expect(a.ok === true && a.token === PHONE && a.mailed === true && Date.now() - t < 1500 && !calls.some(c => c[0] === 'report_public_mailed'), '110: a sender that hangs: the report opens anyway: ' + JSON.stringify(a));
     freeMail(); await Promise.all(bg); expect(calls.some(c => c[0] === 'report_public_mailed' && c[1].p_error === 'late'), '110: and what became of it is still written down');
+
+    // an address that has had its three emails today (nothing is sent) answers no sooner than one whose email is slow to go, on the form and on "Send it again"
+    for (const [fnName, body, extra] of [['report_public_signup', NOW, {}], ['report_public_text_email', { action: 'text_email', token: PHONE, email: 'rb-robin@example.com' }, { now: true }]]) for (const ms of [20, 150, 700]) {
+      const kept_ = [], slow = mk({ signupMs: 300, background: (w) => kept_.push(w), mail: () => new Promise(r2 => setTimeout(r2, ms)) }), one = async (o) => { answer[fnName] = made(Object.assign({}, extra, o)); const t2 = Date.now(), x = await go(slow, body); return [x.text, Date.now() - t2]; };
+      const went = await one({}), capped = await one({ send: false, reason: 'already_sent' }); await Promise.all(kept_);
+      expect(went[0] === capped[0] && [went, capped].every(x => x[1] >= 295 && x[1] < 560), '110: ' + fnName + ', a sender taking ' + ms + ' ms: the same answer at the same time as an address past its three a day: ' + JSON.stringify([went[1], capped[1]]));
+    }
+    mails = []; delete answer.report_public_text_email;
 
     // an email given on a sale text's page, sent again, or changed
     calls = []; mails = []; answer.report_public_text_email = made({ now: true }); a = await J2(h2, { action: 'text_email', token: PHONE, email: 'rb-robin@example.com' });

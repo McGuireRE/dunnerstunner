@@ -1885,8 +1885,9 @@ tests/text-signup.test.js, text-signup-fn.test.js, sales-report-leads.test.js.
 The brief is `REPORT-WAYS-IN-PLAN.md`; the migration's own header has the model. After 079 (and after 078, whose emailed code it reuses).
 - `report_signups` gains `instant_at` (an email was given on the form or on a sale text's pages, and the report opened at once; empty on every row
   from before), `repeat_of` (the sign-up that already had the email typed: this row is one phone's only, never a person or a lead), `phone_says` (the email
-  was confirmed on another device: what the phone that typed it has answered itself, which is all it is told, and `texts_row`: the repeat row that holds
-  that phone's own number and texts once the link has given a number (`report_texts_apart`; its code is never given out); emptied when it opens the link) and `tell_tim`
+  was confirmed on another device: what the phone that typed it has answered itself, which is all it is told, and `tx_suburbs`, its texts' suburbs as it knows them once the link has
+  changed them; emptied when it opens the link), `texts_row` (the companion: the repeat row that holds that phone's own number and texts once the link has given a number,
+  `report_texts_apart`; its code is never given out; kept for good) and `tell_tim`
   (confirmed on a lead Tim had closed, he is not emailed yet). `report_texts` gains `by_mail` (this number was given through the emailed link).
 - A CODE NEVER MOVES BETWEEN ROWS, and a sign-up whose report is open never changes its email: `report_public_text_email` answers a different one `other_email`, whatever is so of either.
   "Use a different email" is `report_public_signup` again, with the phone's old code as `p.old` (the door passes a code's shape only): `report_phone_moved` leaves a line on the old
@@ -1902,11 +1903,17 @@ The brief is `REPORT-WAYS-IN-PLAN.md`; the migration's own header has the model.
   asks "Same person?" when someone else has it. What a repeat's phone gives stays on its own row, with a dated "not confirmed" line in the known lead's notes
   (`report_known_note`: 10 a day, never past the notes' length) and, for a call, a step due now (`report_known_step`), and nothing else, until
   that phone opens the emailed link: `report_repeat_join` then puts it on the sign-up and lead (such a repeat has `email_proven_at`; only texts the sign-up had no room for are left on it).
-- TWO NAMES ON ONE EMAIL ARE TWO PEOPLE (`report_other(s)`, by `report_name_key`: capitals, spaces and accents don't count). A repeat under another name is noted on the lead at once,
+- TWO NAMES ON ONE EMAIL ARE TWO PEOPLE (`report_other(s)`, by `report_name_key`: capitals, spaces and accents don't count, but where the first name ends does). A repeat under another name is noted on the lead at once,
   keeps everything on its own row for good, confirmed or not, and may hold its own market update yes: never copy it to the lead's person. `report_joined(s)` is a confirmed repeat under the
   same name. `report_greet(token, s)` is the only name to greet with: null once an email has two.
 - A STOP IS NEVER LOST: never delete or write over a `report_texts` row that has one. A number given in place of a stopped, checked one leaves a `page_stop` note in `text_log` (with the old yes and its
-  time), which `report_text_page_stopped` counts until a later checked request for that number.
+  time), which `report_text_page_stopped` counts until a later checked request for that number. A stop on the page ends every row in `report_texts_rows(token, s)`: the sign-up, its companion and the
+  person's other confirmed phones (a phone that only typed the email, or another name: its own). Which row a card is about is `report_texts_row(token, s, call)`: never assume it is the sign-up's.
+- A STOPPED NUMBER TYPED BY SOMEONE ELSE is sent nothing (`report_text_quiet`): `text_log` gets a `note` row with purpose `report_first` or `report_call` in its place (`report_text_unsent`), which counts as a
+  text only while the number is stopped. So `text_log` rows of those purposes are not all texts: leave out `status = 'note'`.
+- LIMITS BY NETWORK are in one place, `report_net_full(n, nw)`: the forms' 5 in 10 minutes, 10 a day and 20 a day a /48. A text to a number typed on the card or with a call counts in the same
+  `report_signup` and `report_wide` hits (`report_net_text`; the door passes `p.wide` for IPv6), but for the first on a sign-up made from that network that day, which is that form's own.
+- LOCKS: `report-net:<net>` first (forms, card), then `report-signup:<email>`, then rows. `report_public_text_email` takes the email's before its row.
 - `report_public_report` gives `notice: true` when there is an email confirmed on a closed lead to tell Tim of: THE DOOR TAKES IT OFF, asks `report_public_notice(token)` (service role
   only: id, name, lead_name when it was opened under another name, email, lead_id, tim_email) and records the send with `report_public_mailed(id, 'closed', error)`.
 - Clean-up (`report_signup_guard`): no row that was ever opened is deleted, and an email given on the form has no 30 day end.
@@ -1917,7 +1924,7 @@ The brief is `REPORT-WAYS-IN-PLAN.md`; the migration's own header has the model.
   network, then the form) and `report_public_photos_from(p_net, p_tag, p_ids)` (600 an hour, 24 at a time). `report_tag_reader(t)` is the one list
   of tags: email, newsletter, activepipe, email-..., activepipe-.... `offer_hits.kind` takes `report_reader` and `report_reader_photos`.
 - Tim: `agent_report_signups` and `agent_report_follow` give `email_typed` (typed, not confirmed; null once it is, on this sign-up or another of the lead's). Show it as text only.
-  `agent_report_signups` also lists repeats, last, that have another name or gave anything: `another: true`, `other_name`, `confirmed` when that phone has opened the link, `same` when it did under the same name; `email_elsewhere`: the email is confirmed on
+  `agent_report_signups` also lists repeats, last, that have another name or gave anything: `another: true`, `other_name`, `confirmed` when that phone has opened the link, `same` when it did under the same name; `companion`: no other phone, but a second number from the one that signed up; `email_elsewhere`: the email is confirmed on
   another sign-up of the lead. `agent_report_text_stop` and `_start` work on their ids. In a call's answer, `person.repeat` is what became of its step: step, file, closed or busy;
   `person.phone`: asked on the phone that signed up, its email confirmed elsewhere.
 Tests: tests/report-ways-in-rollback.js/.sql (the practice run reads tests/report-ways-in-practice.sql, built from it), report-ways-in-door.js (the real door on the real functions), report-ways-in-race.js,

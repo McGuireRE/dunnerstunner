@@ -2,8 +2,9 @@
 // same moment, each case on its own invented people.
 //   two      two phones give one new email at once: one lead, the other phone a repeat of it, each with its own code.
 //   tap      the same form sent twice at once (a double tap): one lead.
-//   resend   "Send it again" holds the sign-up and then wants the email's lock, while the form for that email has the lock and wants the
-//            sign-up: no deadlock, both land.
+//   resend   "Send it again" and the form for that email at once: no deadlock, both land.
+//   again    "Send it again" on a second phone while the emailed link is opened there for the first time, whichever is first: no deadlock, both land.
+//   limit    eight forms and texts cards from one network at once: five go, as five in ten minutes one after another would.
 //   opened   the emailed link is opened while the same email is typed on another phone: no deadlock, both land, one lead, one repeat.
 //   doubt    Tim holds the person the new one shares a name with: the form waits and tries again, holding nothing he wants, and lands.
 //   tim      Tim holds the known lead: the form with its email still goes in (as a new email's would), and so do that phone's answers and call. The
@@ -19,7 +20,7 @@
 //   join     another phone opens the emailed link in two tabs while the first phone gives an address: no deadlock, one lead, every answer on it.
 //   stop     one checked number on two sign-ups: stopped on the page while a STOP reply lands, and while Tim taps Stop, and while the daily run
 //            picks its texts: no deadlock, both requests stopped, and no run after it picks another (one it had picked already may go).
-// Control (to show the test sees a deadlock when there is one): "resend" with "Send it again" holding its sign-up for update, as a form can't share.
+// Controls (to show the test sees a deadlock when there is one): "resend" and "again" with "Send it again" as it was: its sign-up held, then the email's lock.
 // Makes a scratch database from the stand-in (SR_TEMPLATE, default lv_tpl: lc_tpl from tests/leads-cards-build.sh with 099, 101 and 103 put on),
 // applies 110, then invented rows (Rwrace names). Nothing is sent.
 // Run: TZ=Pacific/Auckland node onboarding/tests/report-ways-in-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js)
@@ -54,10 +55,11 @@ const tally = em => q1(`select count(*) filter (where repeat_of is null and lead
       insert into public.market_sales (suburb, sold_on, price, source, address, days_to_sell, created_at) values ('Rwvale', current_date - 9, 600000, 'other', '20 Rwexample Street', 12, now() - interval '2 days'); delete from public.report_cache where id = 1; select public.report_cache_fresh();`);
     const SIG = 'public.report_public_signup(jsonb,text,boolean,text)', END = '  return public.report_link_send(s);';
     await copyFn(SIG, 'rw_form_slow', [[END, '  perform pg_sleep(0.8);\n' + END]]);
-    const AGAIN = 'public.report_public_text_email(text,text,text)', TAKE = "  perform pg_advisory_xact_lock(hashtext('report-signup:' || em));";
-    await copyFn(AGAIN, 'rw_again_slow', [[TAKE, '  perform pg_sleep(0.8);\n' + TAKE]]);
-    await copyFn(AGAIN, 'rw_again_ctl', [[TAKE, '  perform pg_sleep(0.8);\n' + TAKE], ['where id = s.id for no key update;', 'where id = s.id for update;']]);
-    const HID = '  if public.report_texts_hidden(p_token, s) then hid'; await copyFn('public.report_public_texts(text,text,jsonb)', 'rw_texts_slow', [[HID, '  perform pg_sleep(0.8);\n' + HID]]);
+    const AGAIN = 'public.report_public_text_email(text,text,text)', LOCK = "perform pg_advisory_xact_lock(hashtext('report-signup:' || em));", TAKE = `  if public.report_email_ok(em) then ${LOCK} end if;\n`, ROW = 'where id = s.id for no key update;';
+    await copyFn(AGAIN, 'rw_again_slow', [[TAKE, TAKE + '  perform pg_sleep(0.8);\n']]);
+    await copyFn(AGAIN, 'rw_again_ctl', [[TAKE, ''], [ROW, `where id = s.id for update; perform pg_sleep(0.8); ${LOCK}`]]);
+    const STOP = "  if coalesce(p->>'stop', '') = 'true' then\n"; await copyFn('public.report_public_texts(text,text,jsonb)', 'rw_texts_slow', [[STOP, '  perform pg_sleep(0.8);\n' + STOP]]);
+    const KEPT = "  if j->>'ok' is distinct from 'true' then return j; end if;"; await copyFn('public.report_public_report_kept(text,text,text)', 'rw_kept_slow', [[KEPT, '  perform pg_sleep(0.8);\n' + KEPT]]);
     await copyFn('public.report_public_report(text,text)', 'rw_open_slow', [["      if was = 'busy' then", "      perform pg_sleep(0.8); if was = 'busy' then"]]);
 
     for (const [name, a, b] of [['two', 'Rwtwoa', 'Rwtwob'], ['tap', 'Rwtap', 'Rwtap']]) {
@@ -71,6 +73,20 @@ const tally = em => q1(`select count(*) filter (where repeat_of is null and lead
       const rec = { case: 'resend', fn, again: res(rs[0]), form: res(rs[1]) };
       if (fn === 'rw_again_ctl') { ok(dl(rs), 'control resend: the deadlock is seen: ' + JSON.stringify(rec)); out.controls.push(rec); continue; }
       rec.after = await tally(em); ok(!dl(rs) && J(rs[0]).now && J(rs[1]).ok && rec.after === '1|1|2|1', 'resend: ' + JSON.stringify(rec)); out.cases.push(rec);
+    }
+    for (const [name, k, again, kept, openFirst] of [['the button first', 1, 'rw_again_slow', 'report_public_report_kept', false], ['the link first', 2, 'report_public_text_email', 'rw_kept_slow', true], ['control', 3, 'rw_again_ctl', 'report_public_report_kept', false]]) {
+      const em = `rw-send${k}@example.com`, first = J(await psql(form('report_public_signup', 'Rwsend', em))), rep = J(await psql(form('report_public_signup', 'Rwsend', em)));
+      const open_ = fn => `select public.${fn}('${first.token}', 'rw-race-g', '${rep.phone}') - 'rows' - 'look';`, press = `select public.${again}('${rep.phone}', 'rw-race-g', '${em}');`, rs = await (openFirst ? race(open_(kept), press) : race(press, open_(kept)));
+      const rec = { case: 'again, ' + name, a: res(rs[0]), b: res(rs[1]) };
+      if (k === 3) { ok(dl(rs), 'control again: the deadlock is seen: ' + JSON.stringify(rec)); out.controls.push(rec); continue; }
+      await psql(open_('report_public_report_kept')); rec.after = await q1(`select count(*) || '|' || count(email_proven_at) from public.report_signups where email_ask = '${em}'`);
+      ok(!dl(rs) && rs.every(r => J(r).ok) && rec.after === '2|2', 'again: ' + JSON.stringify(rec)); out.cases.push(rec);
+    }
+    {
+      const who = []; for (let i = 1; i <= 4; i++) who.push(J(await psql(form('report_public_signup', 'Rwlimit' + 'abcd'[i - 1], `rw-limit${i}@example.com`))));
+      const rs = await Promise.all(who.flatMap((x, i) => [psql(`select public.report_public_texts('${x.phone}', 'rw-race-one', '{"suburbs": ["Rwvale"], "mobile": "029 9999 960${i}"}');`), psql(form('report_public_signup', 'Rwlimitn' + 'abcd'[i], `rw-limitn${i}@example.com`).replace(/'rw-race-\d+'/, "'rw-race-one'"))]));
+      const rec = { case: 'limit', rs: rs.map(res), went: rs.filter(r => J(r).ok).length, texts: await q1(`select count(*) from public.text_log where to_norm like '+64299999960%'`), forms: await q1(`select count(*) from public.report_signups where email_ask like 'rw-limitn%'`) };
+      ok(!dl(rs) && rs.every(r => !r.c) && rec.went === 5 && +rec.texts + +rec.forms === 5 && rs.filter(r => !J(r).ok).every(r => ['busy_texts', 'busy_network'].includes(J(r).reason)), 'limit: ' + JSON.stringify(rec)); out.cases.push(rec);
     }
     {
       const em = 'rw-opened@example.com', first = J(await psql(form('report_public_signup', 'Rwopened', em)));

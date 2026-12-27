@@ -10,7 +10,7 @@ declare out text := ''; good int := 0; bad int := 0; j jsonb; j2 jsonb; j3 jsonb
   mine text[] := array['report_public_signup', 'report_signup_guard', 'report_signup_wall', 'report_signup_join', 'report_email_proven', 'report_public_report', 'report_public_report_kept', 'report_public_more', 'report_public_texts', 'report_texts_shown',
     'report_texts_page', 'report_public_text_open', 'report_text_proven', 'report_text_page_stopped', 'report_public_text_email', 'report_public_mailed', 'agent_report_signups', 'agent_report_follow', 'agent_report_moves'];
   helpers text[] := array['report_tag_reader', 'report_signup_known', 'report_mail_code', 'report_phone_only', 'report_seen', 'report_texts_hidden', 'report_call_now', 'report_email_typed', 'report_signup_own', 'report_name_key', 'report_other', 'report_joined', 'report_greet', 'report_link_send',
-    'report_lead_line', 'report_known_note', 'report_phone_moved', 'report_known_step', 'report_texts_apart', 'report_repeat_join'];
+    'report_lead_line', 'report_known_note', 'report_phone_moved', 'report_known_step', 'report_texts_apart', 'report_repeat_join', 'report_texts_row', 'report_texts_rows', 'report_net_full', 'report_net_text', 'report_text_quiet', 'report_text_unsent'];
   doors text[] := array['report_public_open_from', 'report_public_photos_from', 'report_public_notice'];
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   others_before text; others_after text; meta_before text; meta_after text; trg_before text; trg_after text; rows_before text; rows_after text;
@@ -30,11 +30,11 @@ begin
   select md5(string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid)) into others_after from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (mine || helpers || doors);
   select string_agg(p.oid::regprocedure::text || p.proowner || coalesce(p.proacl::text, '') || p.prosecdef || coalesce(p.proconfig::text, '') || p.provolatile::text, ',' order by p.oid) into meta_after from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (mine);
   select md5(string_agg(tgrelid::regclass::text || tgname || pg_get_triggerdef(oid), ',' order by tgrelid::regclass::text, tgname)) || (select md5(string_agg(to_jsonb(x)::text, '|' order by x.schemaname, x.tablename, x.policyname)) from pg_policies x) into trg_after from pg_trigger where not tgisinternal;
-  select md5(coalesce(string_agg((to_jsonb(x) - array['instant_at', 'repeat_of', 'phone_says', 'tell_tim'])::text, '|' order by x.id), '')) into rows_after from public.report_signups x;
+  select md5(coalesce(string_agg((to_jsonb(x) - array['instant_at', 'repeat_of', 'phone_says', 'texts_row', 'tell_tim'])::text, '|' order by x.id), '')) into rows_after from public.report_signups x;
   CHECK(others_before = others_after, 'no other function changed');
   CHECK(meta_before = meta_after, 'the changed ones keep their owner, grants and security');
   CHECK(trg_before = trg_after, 'no trigger or policy changed');
-  CHECK(rows_before = rows_after and not exists (select 1 from public.report_signups where instant_at is not null or repeat_of is not null or phone_says is not null or tell_tim) and not exists (select 1 from public.report_texts where by_mail), 'every sign-up from before is as it was');
+  CHECK(rows_before = rows_after and not exists (select 1 from public.report_signups where instant_at is not null or repeat_of is not null or phone_says is not null or texts_row is not null or tell_tim) and not exists (select 1 from public.report_texts where by_mail), 'every sign-up from before is as it was');
   CHECK((select count(*) = 3 and bool_and(has_function_privilege('service_role', p.oid, 'execute')) and not bool_or(has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute')) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (doors)), 'the three for the door are the service role''s only');
   CHECK((select count(*) = cardinality(helpers) and not bool_or(has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('service_role', p.oid, 'execute')) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (helpers)), 'nobody can call the small ones');
 
@@ -388,7 +388,7 @@ begin
   j2 := pg_temp.rw_in('Rwboth', 'rw-both@example.com', 'rw-net-66'); tk2 := j2->>'phone'; perform public.report_public_texts(tk2, 'rw-net-66', '{"suburbs": ["Rwhill"], "mobile": "029 9999 9761"}'); perform public.report_public_more(tk2, 'rw-net-66', '{"timing": "soon"}');
   j3 := public.report_public_report_kept(mt, 'rw-net-66', tk2); j := pg_temp.rw_tim((select lead_id from public.report_signups where email = 'rw-both@example.com'));
   CHECK(j3->>'mine' = 'true' and j3->'more'->>'timing' = 'soon' and j3->'texts'->>'mobile' = '029 9999 9761' and public.report_public_report(mt, 'rw-net-65')->'texts'->>'state' = 'stopped' and jsonb_array_length(j) = 3 and j->2->>'same' = 'true' and j->2->'timing' = 'null'::jsonb, 'two numbers: the answers join, that phone keeps its own number, and Tim sees it as theirs');
-  CHECK(public.report_public_texts(tk2, 'rw-net-66', '{"stop": true}')->'texts'->>'state' = 'stopped' and (select count(*) = 1 from public.report_texts where mobile_e164 = '+642999999760' and status = 'checked'), 'and can still stop it, by itself');
+  j := public.report_public_texts(tk2, 'rw-net-66', '{"stop": true}'); CHECK(j->'texts'->>'state' = 'stopped' and not exists (select 1 from public.report_texts where mobile_e164 in ('+642999999760', '+642999999761') and status <> 'stopped'), 'and its stop ends every number of theirs');
   -- a household: someone else's phone gave the email under another name and did not open the link
   j := pg_temp.rw_in('Rwhome', 'rw-house@example.com', 'rw-net-67'); perform public.report_public_more(pg_temp.rw_in('Rwson', 'rw-house@example.com', 'rw-net-68')->>'phone', 'rw-net-68', '{"timing": "soon"}'); j2 := pg_temp.rw_in('Rwhome', 'rw-house@example.com', 'rw-net-69'); perform public.report_public_more(j2->>'phone', 'rw-net-69', '{"timing": "year"}'); perform public.report_public_report_kept(j->>'token', 'rw-net-69', j2->>'phone');
   CHECK((select notes like '%not confirmed: another phone gave the email rw-house@example.com as Rwtest Rwson.%' and notes like '%confirmed since: another phone gave the email rw-house@example.com as Rwtest Rwhome.%' from public.leads where id = (select lead_id from public.report_signups where id = (j->>'id')::uuid)), 'only the phone that opened it is confirmed');
@@ -463,7 +463,8 @@ begin
   perform public.report_public_texts(tk, 'rw-net-89', '{"suburbs": ["Rwvale"], "mobile": "029 9999 9790"}');
   CHECK(public.report_text_page_stopped('+642999999789') and not public.text_stopped('+642999999789') and (select body like 'Stopped on their report, % Said yes %: By tapping, you agree%' from public.text_log where to_norm = '+642999999789' and purpose = 'page_stop'), 'their own number changed after a stop: the stop, and what they had said yes to, are kept');
   j2 := pg_temp.rw_in('Rwlater', 'rw-later@example.com', 'rw-net-90'); update public.text_log set created_at = created_at - interval '3 days' where to_norm = '+642999999789' and status <> 'note'; perform public.report_public_texts(j2->>'phone', 'rw-net-90', '{"suburbs": ["Rwvale"], "mobile": "029 9999 9789"}'); CHECK(public.report_text_page_stopped('+642999999789'), 'somebody else only typing it does not lift it');
-  update public.text_log set created_at = created_at - interval '1 minute' where to_norm = '+642999999789' and purpose = 'page_stop'; perform pg_temp.rw_text('+642999999789', 'rw-net-90'); CHECK(not public.report_text_page_stopped('+642999999789'), 'its own text''s link opened does');
+  CHECK((select x.status = 'note' from public.text_log x where x.to_norm = '+642999999789' order by x.created_at desc, x.sent_at nulls first limit 1) and not exists (select 1 from public.text_log x where x.to_norm = '+642999999789' and x.status = 'queued'), 'and no text goes to it');
+  update public.text_log set created_at = created_at - interval '1 minute' where to_norm = '+642999999789' and purpose = 'page_stop'; j3 := public.report_public_texts(tk, 'rw-net-89', '{"suburbs": ["Rwvale"], "mobile": "029 9999 9789"}'); CHECK(j3->'texts'->>'state' = 'on' and j3->'send' = 'null'::jsonb and not public.report_text_page_stopped('+642999999789'), 'its own owner giving it again, on the report whose text it opened, does');
 
   -- K. the limits hold whatever is pressed, in whatever order: one place for a day, then one address from everywhere
   delete from public.offer_hits where kind like 'report%'; select count(*) into n from public.leads; snap := n::text; select count(*) into n from public.report_signups; ph := array[]::text[];
@@ -480,6 +481,114 @@ begin
     j := pg_temp.rw_in('Rwtarget', 'rw-target@example.com', 'rw-net-92' || i, case when i % 2 = 0 then 'Rwbob' else 'Rwtest' end); perform public.report_public_text_email(j->>'phone', 'rw-net-93' || i, 'rw-target@example.com'); perform pg_temp.rw_form2(j->>'phone', 'Rwtarget', 'rw-target@example.com', 'rw-net-94' || i);
   end loop;
   CHECK((select count(*) = 3 from public.offer_hits where kind = 'report_send' and net not like 'sig:%'), 'one address, from 36 places: three emails a day');
+
+  -- L. a phone's own live texts stay on its report once it has opened the emailed link, and one stop there ends every number on the sign-up
+  delete from public.offer_hits where kind like 'report%'; update public.text_log set created_at = created_at - interval '3 days' where created_at > now() - interval '3 days';
+  -- signs up on a phone; the link is opened on a laptop, which asks with number A (tapped or not); the phone asks with B and taps its text; then the phone opens the link
+  create function pg_temp.rw_nums(ln text, tapped boolean, opened boolean) returns jsonb language plpgsql as $f$
+  declare a jsonb := pg_temp.rw_in(ln, 'rw-' || lower(ln) || '@example.com', 'rw-l-' || ln); k int := (select count(*) from public.report_signups); ma text := '029 9996 ' || (1000 + k); mb text := '029 9995 ' || (1000 + k); j jsonb;
+  begin
+    perform public.report_public_report(a->>'token', 'rw-ll-' || ln); perform public.report_public_texts(a->>'token', 'rw-ll-' || ln, jsonb_build_object('suburbs', jsonb_build_array('Rwvale'), 'mobile', ma)); if tapped then perform pg_temp.rw_text(public.report_text_e164(ma), 'rw-ll-' || ln); end if;
+    perform public.report_public_texts(a->>'phone', 'rw-l-' || ln, jsonb_build_object('suburbs', jsonb_build_array('Rwhill'), 'mobile', mb)); perform pg_temp.rw_text(public.report_text_e164(mb), 'rw-l-' || ln);
+    if opened then j := public.report_public_report_kept(a->>'token', 'rw-l-' || ln, a->>'phone'); end if;
+    return jsonb_build_object('id', a->>'id', 'phone', a->>'phone', 'link', a->>'token', 'a', ma, 'b', mb, 'ea', public.report_text_e164(ma), 'eb', public.report_text_e164(mb), 'j', j->'texts');
+  end $f$;
+  -- what is still on or waiting, on a sign-up and every phone of its email
+  create function pg_temp.rw_live(x uuid) returns text language sql as $f$
+    select coalesce(string_agg(t.mobile || ' ' || t.status, ', ' order by t.mobile), 'none') from public.report_texts t join public.report_signups s on s.id = t.signup_id where t.kind = 'sold' and t.status <> 'stopped' and (s.id = x or s.repeat_of = x) $f$;
+  for i in 0 .. 3 loop
+    j := pg_temp.rw_nums('Rwnum' || chr(97 + i), i % 2 = 0, true); lid := (j->>'id')::uuid; mt := case when i < 2 then j->>'phone' else j->>'link' end; j2 := public.report_public_report(j->>'phone', 'rw-net-100');
+    CHECK(j->'j'->>'state' = 'on' and j->'j'->>'mobile' = j->>'b' and j->'j'->'suburbs' = '["Rwhill"]'::jsonb and j2->'texts'->>'state' = 'on' and j2->'texts'->>'mobile' = j->>'b', 'the phone still sees its own number once it has opened the link');
+    j3 := public.report_public_texts(mt, 'rw-net-100', '{"stop": true}');
+    CHECK(j3->'texts'->>'state' = 'stopped' and pg_temp.rw_live(lid) = 'none' and public.report_public_report(j->>'phone', 'rw-net-100')->'texts'->>'state' = 'stopped' and public.report_public_report(j->>'link', 'rw-net-100')->'texts'->>'state' = 'stopped', 'a stop there, from either code, ends every number on the sign-up');
+    if pg_temp.rw_live(lid) <> 'none' then out := out || '[shown as ' || (j3->'texts'->>'state') || ', still going: ' || pg_temp.rw_live(lid) || '] '; end if;
+    j3 := public.report_public_texts(j->>'phone', 'rw-net-100', '{"suburbs": ["Rwhill"]}'); CHECK(j3->'texts'->>'state' = 'on' and j3->'texts'->>'mobile' = j->>'b' and j3->'send' = 'null'::jsonb, 'and that phone turns its own on again at once, with no text');
+  end loop;
+  -- one of the two stopped by a STOP reply: the card shows the one that goes on, never "stopped"
+  j := pg_temp.rw_nums('Rwnumr', true, true); perform public.text_stop_number(j->>'eb', 'reply', 'STOP'); j2 := public.report_public_report(j->>'phone', 'rw-net-101')->'texts'; CHECK(j2->>'state' = 'on' and j2->>'mobile' = j->>'a', 'its own number stopped by a reply: the card shows the other, still on');
+  perform public.report_public_texts(j->>'phone', 'rw-net-101', '{"stop": true}'); CHECK(pg_temp.rw_live((j->>'id')::uuid) = 'none', 'and stops it');
+  j := pg_temp.rw_nums('Rwnums', true, true); perform public.text_stop_number(j->>'ea', 'reply', 'STOP'); j2 := public.report_public_report(j->>'link', 'rw-net-101'); CHECK(j2->'texts'->>'state' = 'on' and j2->'texts'->>'hidden' = 'true' and position(j->>'b' in j2::text) = 0, 'on the link, with its number stopped by a reply: on, and the phone''s number not told');
+  j3 := public.report_public_texts(j->>'link', 'rw-net-101', '{"suburbs": ["Rwvale", "Rwhill"]}'); CHECK(j3->>'ok' = 'true' and position(j->>'b' in j3::text) = 0 and (select suburbs = '{Rwvale,Rwhill}' from public.report_texts where mobile_e164 = j->>'eb'), 'its suburbs are changed there, and the number still not told');
+  -- before the phone has opened the link: its stop is its own only; the link's ends both. Its text's link opens on its own code, before and after
+  j := pg_temp.rw_nums('Rwnumu', true, false); perform public.report_public_texts(j->>'phone', 'rw-net-102', '{"stop": true}'); CHECK(pg_temp.rw_live((j->>'id')::uuid) = (j->>'a') || ' checked', 'a phone that only typed the email stops its own number, and no other');
+  j := pg_temp.rw_nums('Rwnumv', true, false); perform public.report_public_texts(j->>'link', 'rw-net-102', '{"stop": true}'); CHECK(pg_temp.rw_live((j->>'id')::uuid) = 'none', 'the link''s stop ends the phone''s number too');
+  j := pg_temp.rw_nums('Rwnumw', false, true); perform public.report_text_queue((select id from public.report_texts where mobile_e164 = j->>'eb'), j->>'eb', 'Rw', 'report_sold', 'rw', null); j2 := pg_temp.rw_text(j->>'eb', 'rw-net-103');
+  CHECK(j2->>'token' = j->>'phone' and j2->'texts'->>'state' = 'on' and j2->'texts'->>'mobile' = j->>'b', 'its next text opens its own report, on its own code');
+  j3 := pg_temp.rw_text(j->>'ea', 'rw-net-103'); CHECK(j3->'texts'->>'state' = 'on', 'and the other number''s text, tapped, says on'); perform public.report_public_texts(j->>'phone', 'rw-net-103', '{"stop": true}'); CHECK(pg_temp.rw_live((j->>'id')::uuid) = 'none', 'one stop still ends both');
+  -- the same for a call: a number given through the link does not take the place of the phone's own
+  j := pg_temp.rw_in('Rwnumc', 'rw-numc@example.com', 'rw-net-104'); perform public.report_public_report(j->>'token', 'rw-net-105'); perform public.report_public_texts(j->>'token', 'rw-net-105', '{"call": true, "mobile": "029 9994 0001"}'); perform public.report_public_texts(j->>'phone', 'rw-net-104', '{"call": true, "mobile": "029 9994 0002"}'); perform public.report_public_report_kept(j->>'token', 'rw-net-104', j->>'phone');
+  CHECK(public.report_public_texts(j->>'phone', 'rw-net-104', '{"call": true}')->>'mobile' = '029 9994 0002' and public.report_public_report(j->>'phone', 'rw-net-104')->'texts'->>'call_mobile' = '029 9994 0002', 'a call asked for on the phone uses the phone''s own number');
+
+  -- M. the texts card counts with the forms: ten a day from one network, and 20 from one IPv6 /48
+  delete from public.offer_hits where kind like 'report%'; update public.text_log set created_at = created_at - interval '3 days' where created_at > now() - interval '3 days'; ph := array[]::text[];
+  for i in 1 .. 45 loop ph := ph || (pg_temp.rw_in('Rwsaved', 'rw-saved' || i || '@example.com', 'rw-saved-' || i)->>'phone'); if i % 9 = 0 then delete from public.offer_hits where kind like 'report%'; end if; end loop;
+  update public.report_signups set created_at = created_at - interval '9 days', instant_at = instant_at - interval '9 days', opened_at = opened_at - interval '9 days', last_opened_at = last_opened_at - interval '9 days', email_asked_at = email_asked_at - interval '9 days' where last_name = 'Rwsaved';
+  delete from public.offer_hits where kind like 'report%'; tr := array[]::text[]; snap := '';
+  for d in 1 .. 3 loop
+    n := 0;
+    for i in 1 .. 72 loop   -- every 20 minutes, by every way there is
+      mt := '02' || (29990000 + d * 100 + i);
+      j := case i % 4 when 0 then public.report_public_text_signup(jsonb_build_object('first_name', 'Rwtest', 'last_name', 'Rwpress', 'mobile', mt, 'suburbs', jsonb_build_array('Rwvale'), 'stamp', stamp), 'rw-net-110')
+        when 1 then public.report_public_texts(ph[1 + (i + d * 72) % 45], 'rw-net-110', jsonb_build_object('call', true, 'mobile', mt)) else public.report_public_texts(ph[1 + (i + d * 72) % 45], 'rw-net-110', jsonb_build_object('suburbs', jsonb_build_array('Rwvale'), 'mobile', mt)) end;
+      if j ? 'send' and j->'send' <> 'null'::jsonb then n := n + 1; perform public.text_log_result((j->'send'->>'log_id')::uuid, 'rwp-' || d || '-' || i, null); end if;
+      if i % 4 = 1 and not (j->>'ok' = 'true' and j->>'mobile' = mt) then snap := 'a call was lost'; end if;
+      update public.offer_hits set at = at - interval '20 minutes' where kind like 'report%'; update public.text_log set created_at = created_at - interval '20 minutes' where created_at > now() - interval '9 days';
+    end loop;
+    tr := tr || n::text;
+  end loop;
+  CHECK((select bool_and(x::int between 1 and 10) from unnest(tr) x), 'one network, 45 saved codes, 216 presses over three days: never more than ten texts a day'); out := out || '[texts a day: ' || array_to_string(tr, ', ') || '] '; CHECK(snap = '', 'and every call was kept for Tim');
+  delete from public.offer_hits where kind like 'report%'; insert into public.offer_hits (kind, net, at) select 'report_signup', public.offer_net('rw-net-111'), now() - interval '1 hour' from generate_series(1, 10);
+  CHECK(public.report_public_texts(ph[1], 'rw-net-111', '{"suburbs": ["Rwhill"], "mobile": "029 9993 0001"}') - 'texts' @> '{"ok": false, "reason": "busy_texts"}'::jsonb and not exists (select 1 from public.report_texts where mobile_e164 = '+642999930001'), 'past it: try again tomorrow, and nothing kept');
+  j := public.report_public_texts(ph[1], 'rw-net-111', '{"call": true, "mobile": "029 9993 0002"}'); CHECK(j->>'ok' = 'true' and j->'send' = 'null'::jsonb and j->>'mobile' = '029 9993 0002', 'a call past it is kept, with no text');
+  delete from public.offer_hits where kind like 'report%'; n := 0;
+  for i in 1 .. 25 loop j := public.report_public_texts(ph[10 + i], 'rw-net-112-' || i, jsonb_build_object('suburbs', jsonb_build_array('Rwvale'), 'mobile', '029 9992 ' || (1000 + i), 'wide', '2001:db8:9::/48')); if j ? 'send' and j->'send' <> 'null'::jsonb then n := n + 1; end if; end loop;
+  CHECK(n = 20, 'one IPv6 /48, 25 of its networks: 20 texts a day, as the form');
+  -- an open home on one wifi: each person signs up and gives a mobile inside the report. Nobody is stopped before the form stops them
+  delete from public.offer_hits where kind like 'report%'; n := 0;
+  for i in 1 .. 11 loop
+    j := pg_temp.rw_in('Rwopenhome', 'rw-openhome' || i || '@example.com', 'rw-net-113');
+    if j->>'ok' = 'true' then j2 := public.report_public_texts(j->>'phone', 'rw-net-113', jsonb_build_object('suburbs', jsonb_build_array('Rwvale'), 'mobile', '029 9991 ' || (1000 + i))); if j2 ? 'send' and j2->'send' <> 'null'::jsonb then n := n + 1; end if; end if;
+    update public.offer_hits set at = at - interval '15 minutes' where kind like 'report%'; update public.report_signups set created_at = created_at - interval '15 minutes' where last_name = 'Rwopenhome';
+  end loop;
+  CHECK(n = 10 and j->>'reason' = 'busy_network', 'an open home on one wifi: ten sign up and all ten get their text; the eleventh is stopped by the form');
+  delete from public.offer_hits where kind like 'report%'; n := 0; for i in 1 .. 4 loop j := pg_temp.rw_in('Rwquick', 'rw-quick' || i || '@example.com', 'rw-net-114'); j2 := public.report_public_texts(j->>'phone', 'rw-net-114', jsonb_build_object('suburbs', jsonb_build_array('Rwvale'), 'mobile', '029 9990 ' || (1000 + i))); if j2 ? 'send' and j2->'send' <> 'null'::jsonb then n := n + 1; end if; end loop;
+  CHECK(n = 4 and pg_temp.rw_in('Rwquick', 'rw-quickfive@example.com', 'rw-net-114')->>'ok' = 'true', 'four in the same few minutes, and a fifth still signs up');
+  j2 := public.report_public_texts(j->>'phone', 'rw-net-114', '{"suburbs": ["Rwvale"], "mobile": "029 9990 2000"}'); CHECK(j2->>'reason' = 'busy_texts', 'a second number from the same sign-up counts like one more form');
+
+  -- N. a number stopped on the page, typed by someone else: nothing goes to it, and their screen is any number's
+  delete from public.offer_hits where kind like 'report%'; update public.text_log set created_at = created_at - interval '3 days' where created_at > now() - interval '3 days';
+  j := pg_temp.rw_in('Rwheld', 'rw-held@example.com', 'rw-net-120'); tk := j->>'phone'; perform public.report_public_texts(tk, 'rw-net-120', '{"suburbs": ["Rwvale"], "mobile": "029 9989 0001"}'); perform pg_temp.rw_text('+642999890001', 'rw-net-120'); perform public.report_public_texts(tk, 'rw-net-120', '{"stop": true}');
+  update public.text_log set created_at = created_at - interval '40 days' where to_norm = '+642999890001';
+  -- everything a phone is told that types this number on the card, and for a call; then another phone that asks for a call first
+  create function pg_temp.rw_types(ln text, mob text) returns text language plpgsql as $f$
+  declare a jsonb := pg_temp.rw_in(ln, 'rw-' || lower(ln) || '@example.com', 'rw-t-' || ln); r jsonb := '[]'; x jsonb; card jsonb := jsonb_build_object('suburbs', jsonb_build_array('Rwvale'), 'mobile', mob); ring jsonb := jsonb_build_object('call', true, 'mobile', mob);
+  begin
+    foreach x in array array[card, jsonb_build_object('suburbs', jsonb_build_array('Rwhill'), 'mobile', mob), '{"stop": true}', card, ring]::jsonb[] loop r := r || jsonb_build_array(public.report_public_texts(a->>'phone', 'rw-t-' || ln, x) - 'send'); end loop;
+    r := r || jsonb_build_array(public.report_public_report(a->>'phone', 'rw-t-' || ln)->'texts'); update public.text_log set created_at = created_at - interval '3 days' where to_norm = public.report_text_e164(mob);
+    a := pg_temp.rw_in(ln || 'b', 'rw-' || lower(ln) || 'b@example.com', 'rw-t-' || ln); foreach x in array array[ring, card]::jsonb[] loop r := r || jsonb_build_array(public.report_public_texts(a->>'phone', 'rw-t-' || ln, x) - 'send'); end loop;
+    return replace((r || jsonb_build_array(public.report_public_report(a->>'phone', 'rw-t-' || ln)->'texts'))::text, mob, 'MOBILE');
+  end $f$;
+  tr := array[pg_temp.rw_types('Rwany', '029 9989 0002'), pg_temp.rw_types('Rwstoppedno', '029 9989 0001')]; CHECK(tr[1] = tr[2] and tr[1] like '%"texted": true%' and tr[1] like '%"already_texted": true%' and tr[1] like '%texted_today%', 'typing a stopped number, and any other: every answer is the same');
+  if tr[1] <> tr[2] then out := out || E'\n[A] ' || tr[1] || E'\n[B] ' || tr[2] || E'\n'; end if;
+  CHECK((select count(*) = 2 from public.text_log where to_norm = '+642999890002' and status = 'queued') and not exists (select 1 from public.text_log where to_norm = '+642999890001' and status = 'queued'), 'texts to the other number, and none to the stopped one');
+  j2 := pg_temp.rw_tim((select lead_id from public.report_signups where last_name = 'Rwstoppedno'))->0->'texts'; CHECK(j2->'sent'->0->>'status' = 'note' and j2->'sent'->0->>'body' = 'No text went: whoever has this number has stopped these texts.', 'and Tim can see that none went');
+  j2 := public.report_public_texts(tk, 'rw-net-120', '{"suburbs": ["Rwvale"], "mobile": "029 9989 0001"}'); CHECK(j2->'texts'->>'state' = 'on' and j2->'send' = 'null'::jsonb and not public.report_text_page_stopped('+642999890001'), 'its own owner turns them on again from their own report, at once');
+  -- on their other phone, which has its own number, and has opened the link; then after Tim's "Turn texts back on"
+  j3 := pg_temp.rw_in('Rwheld', 'rw-held@example.com', 'rw-net-121'); perform public.report_public_texts(j3->>'phone', 'rw-net-121', '{"suburbs": ["Rwvale"], "mobile": "029 9989 0003"}'); perform public.report_public_report_kept(j->>'token', 'rw-net-121', j3->>'phone'); perform public.report_public_texts(tk, 'rw-net-120', '{"stop": true}');
+  j2 := public.report_public_texts(j3->>'phone', 'rw-net-121', '{"suburbs": ["Rwhill"], "mobile": "029 9989 0001"}'); CHECK(j2->'texts'->>'state' = 'on' and j2->'send' = 'null'::jsonb, 'and from their other phone, once it has opened the link');
+  perform public.report_public_texts(tk, 'rw-net-120', '{"stop": true}'); select * into q from public.report_texts where signup_id = (j->>'id')::uuid and kind = 'sold';
+  perform set_config('request.jwt.claims', agent, true); j2 := public.agent_report_text_start((j->>'id')::uuid, public.report_text_stop_mark(q.mobile_e164, q.stopped_at)); perform set_config('request.jwt.claims', '', true);
+  CHECK(j2->>'ok' = 'true' and public.report_public_report(tk, 'rw-net-120')->'texts'->>'state' = 'on', 'Tim turns them back on: on');
+  j2 := public.report_public_texts(pg_temp.rw_in('Rwnewheld', 'rw-newheld@example.com', 'rw-net-122')->>'phone', 'rw-net-122', '{"suburbs": ["Rwvale"], "mobile": "029 9989 0001"}'); CHECK(j2->'send'->>'to' = '+642999890001', 'and then a new sign-up that types it is texted, as any number');
+
+  -- O. the smaller ones
+  j := pg_temp.rw_in('Rwsub', 'rw-sub@example.com', 'rw-net-130'); tk := j->>'phone'; mt := j->>'token'; perform public.report_public_texts(tk, 'rw-net-130', '{"suburbs": ["Rwvale"], "mobile": "029 9988 0001"}'); perform pg_temp.rw_text('+642999880001', 'rw-net-130'); j2 := public.report_public_report(tk, 'rw-net-130');
+  perform public.report_public_report(mt, 'rw-net-131'); j3 := public.report_public_texts(mt, 'rw-net-131', '{"suburbs": ["Rwhill", "Rwvale"]}'); CHECK(j3->'texts'->'suburbs' = '["Rwhill", "Rwvale"]'::jsonb and (select suburbs = '{Rwhill,Rwvale}' from public.report_texts where mobile_e164 = '+642999880001'), 'suburbs changed through the link: changed');
+  CHECK(public.report_public_report(tk, 'rw-net-130') = j2, 'and the phone that only typed the email is not shown it'); j3 := public.report_public_texts(tk, 'rw-net-130', '{"suburbs": ["Rwvale"]}'); CHECK(j3->'texts' = j2->'texts' and (select suburbs = '{Rwvale}' from public.report_texts where mobile_e164 = '+642999880001'), 'its own change is the one that counts from then on');
+  perform public.report_public_texts(mt, 'rw-net-131', '{"suburbs": ["Rwhill"]}'); CHECK(public.report_public_report_kept(mt, 'rw-net-130', tk)->'texts'->'suburbs' = '["Rwhill"]'::jsonb and public.report_public_report(tk, 'rw-net-130')->'texts'->'suburbs' = '["Rwhill"]'::jsonb, 'once it opens the link itself it is shown');
+  j := pg_temp.rw_in('Easton', 'rw-ann@example.com', 'rw-net-132', 'Ann'); j2 := pg_temp.rw_in('Aston', 'rw-ann@example.com', 'rw-net-133', 'Anne'); CHECK((select public.report_other(x) from public.report_signups x where x.id = (j2->>'id')::uuid), 'Ann Easton is not Anne Aston');
+  j := pg_temp.rw_nums('Rwcomp', true, false); lid := (select lead_id from public.report_signups where id = (j->>'id')::uuid); j2 := pg_temp.rw_tim(lid)->1; perform public.report_public_report_kept(j->>'link', 'rw-net-134', j->>'phone'); j3 := pg_temp.rw_tim(lid)->1;
+  CHECK(j2->>'companion' = 'true' and j3->>'companion' = 'true' and j2->'texts'->>'mobile' = j->>'b' and (select notes like '%: another number from the phone that signed up. It gave the mobile ' || (j->>'b') || ', checked by text.%' and notes not like '%another phone%' and notes not like '%not confirmed%' from public.leads where id = lid), 'the phone''s own number beside the link''s: Tim is told it is another number from the phone that signed up');
 
   -- ── what the table itself refuses ──
   REFUSED(insert into public.report_signups (token_hash, first_name, last_name, via, net_hash) values (repeat('a', 64), 'Rwtest', 'Rwnone', 'online', repeat('b', 64)), 'report_signups_reach_check', 'a form sign-up with no email at all');

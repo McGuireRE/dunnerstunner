@@ -14227,7 +14227,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // (third review) the sold texts while texting is switched off (texts_on false): "on (texting is switched off)", never "on since"
   // (fourth review) while texts are held (replies starved, or not read cleanly for 2 hours): "on (texting is paused: replies to texts could not be read)";
   // (fifth review) a waiting request says so too
-  const rsTxSt = (t, call, off, held) => t.status === 'checked' ? (call ? 'mobile checked ' + rsDayShort(t.checked_at) : off ? 'on (texting is switched off)'
+  // 110: unsent: its text did not go, because whoever has that number has stopped these texts (a note in the texts' log in its place)
+  const rsTxSt = (t, call, off, held, unsent) => t.status === 'waiting' && unsent ? 'waiting (no text went: whoever has this number has stopped these texts)' : t.status === 'checked' ? (call ? 'mobile checked ' + rsDayShort(t.checked_at) : off ? 'on (texting is switched off)'
       : held ? 'on (texting is paused: replies to texts could not be read)' : 'on since ' + rsDayShort(t.checked_at))
     : t.status === 'waiting' ? 'waiting' + (call ? ' (the call text, not tapped yet)' : ' (texted, not tapped yet)' + (held && !off ? ' (texting is paused: replies to texts could not be read)' : ''))   // (fifth review) held: said on waiting too
     : t.status === 'unchecked' ? 'unchecked (the text was not tapped within 7 days; nothing more goes)'
@@ -14236,7 +14237,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!t) return '';
     const c = t.call && typeof t.call === 'object' ? t.call : null, sold = !!(t.suburb && t.status);
     const said = sold && t.consent_at ? ` <span class="small">Said yes ${esc(rsDayShort(t.consent_at))}: "${esc(t.consent_words || '')}"</span>` : '';
-    const callV = c ? (sold ? `<br><span class="small">The call's mobile <span translate="no">${esc(c.mobile || '')}</span>: ${esc(rsTxSt(c, true))}</span>` : esc(rsTxSt(c, true))) : '';
+    const unsent = p => ((Array.isArray(t.sent) ? t.sent : []).find(x => x.purpose === p) || {}).status === 'note';   // 110: the newest of its kind
+    const callV = c ? (sold ? `<br><span class="small">The call's mobile <span translate="no">${esc(c.mobile || '')}</span>: ${esc(rsTxSt(c, true, false, false, unsent('report_call')))}</span>` : esc(rsTxSt(c, true, false, false, unsent('report_call')))) : '';
     // 071 (review): a number that asked to stop is never texted again, from any sign-up; else Tim can stop it here (lifted only on his say-so, in the database)
     const allStopped = [sold ? t.number_stopped : null, c ? c.number_stopped : null].filter(x => x !== null).every(Boolean);
     const stopN = allStopped ? ' <span class="small ld-txstopped">This number has asked us to stop texting it. Nothing more goes to it.</span>'
@@ -14246,13 +14248,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const startN = sold && t.sid && t.status === 'stopped' && t.checked_at ? ` <button class="btn link" type="button" data-rstxstart="${esc(t.sid)}" data-rstxmark="${esc(t.stop_mark || '')}">Turn texts back on</button>${t.last_stop_at ? ` <span class="small" data-rslast>Last stopped ${esc(rsDayShort(t.last_stop_at))}, ${esc(new Date(t.last_stop_at).toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Pacific/Auckland' }).replace(/\s/g, '').toLowerCase())}.</span>` : ''}` : '';
     // 077: every suburb they chose (a page still on the older database: the one)
     const subs = Array.isArray(t.suburbs) && t.suburbs.length ? t.suburbs : [t.suburb];
-    return (sold ? `<b translate="no">${esc(subs.join(', '))}</b>, ` + esc(rsTxSt(t, false, t.texts_on === false, t.held === true)) + said : '<span class="small">No sold texts asked for.</span> ') + callV + stopN + startN;
+    return (sold ? `<b translate="no">${esc(subs.join(', '))}</b>, ` + esc(rsTxSt(t, false, t.texts_on === false, t.held === true, unsent('report_first'))) + said : '<span class="small">No sold texts asked for.</span> ') + callV + stopN + startN;
   };
   const RS_TXT = { report_first: 'First text', report_sold: 'Sold text', report_call: 'Call text', report_again: 'Signed up again' };   // report_again (078): asked again while already on; the text only carries their own link
   const rsSentV = t => {
     const list = t && Array.isArray(t.sent) ? t.sent.slice(0, 5) : [];
     if (!list.length) return '';
-    return `<ul class="ld-texts">${list.map(x => `<li><span class="small">${esc(rsDayShort(x.at))} · ${esc(RS_TXT[x.purpose] || 'Text')} · ${esc(x.status === 'sent' ? 'sent' : x.status === 'failed' ? 'failed' + (x.error ? ': ' + x.error : '') : x.status === 'unknown' ? 'no answer from the sender (it may have gone)' : 'sending')}</span><br><span translate="no">${esc(x.body || '')}</span></li>`).join('')}</ul>`;
+    return `<ul class="ld-texts">${list.map(x => `<li><span class="small">${esc(rsDayShort(x.at))} · ${esc(RS_TXT[x.purpose] || 'Text')} · ${esc(x.status === 'sent' ? 'sent' : x.status === 'failed' ? 'failed' + (x.error ? ': ' + x.error : '') : x.status === 'unknown' ? 'no answer from the sender (it may have gone)' : x.status === 'note' ? 'not sent' : 'sending')}</span><br><span translate="no">${esc(x.body || '')}</span></li>`).join('')}</ul>`;
   };
   // 079: what they said on their sale texts' pages before the email: own_home ('in <suburb>', 'elsewhere' in Dunedin, 'no') and own_away
   // (one outside Dunedin, asked only after 'no'). Not asked, or a page on the older database: nothing. Never a mark against the lead.
@@ -14271,17 +14273,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 110: another phone on which someone typed this lead's email. What it gave is here and in the notes only, never on the person or the lead;
     // its texts are stopped, and turned back on, as any other's. same: it has since opened the link sent to that email, so its answers are on
     // the lead; only texts the sign-up had no room for are left here. other_name: under another name, so someone else, here from their first tap;
-    // confirmed: they have opened that link too, and what they give stays here
+    // confirmed: they have opened that link too, and what they give stays here. companion: no other phone at all, but a second number from the one
+    // that signed up, given after another came through the emailed link
     const nameO = esc(((s.first_name || '') + ' ' + (s.last_name || '')).trim()), sureO = s.other_name && s.confirmed;
-    if (s.another) return `<div class="ld-rs2" data-rsother="${esc(s.id)}"><h3>${s.same ? 'Another phone of theirs' : s.other_name ? `<span translate="no">${nameO}</span>, ${sureO ? 'confirmed' : 'not confirmed'}` : 'Another phone, not confirmed'}</h3>
-      <p class="small">${s.same ? 'They have opened the link we emailed on this phone too, so it is them. Anything shown here is this phone\'s own, such as texts to another mobile, and is not part of the sign-up above.'
+    if (s.another) return `<div class="ld-rs2" data-rsother="${esc(s.id)}"><h3>${s.companion ? 'Another number from the phone that signed up' : s.same ? 'Another phone of theirs' : s.other_name ? `<span translate="no">${nameO}</span>, ${sureO ? 'confirmed' : 'not confirmed'}` : 'Another phone, not confirmed'}</h3>
+      <p class="small">${s.companion ? 'The phone that signed up gave this mobile after another was given through the link we emailed, so both are kept. ' + (s.same ? 'That phone has opened the link too, so both numbers are theirs, and stopping the texts on their report stops both.' : 'That phone has not opened the link itself yet, so this number may not be theirs.')
+        : s.same ? 'They have opened the link we emailed on this phone too, so it is them. Anything shown here is this phone\'s own, such as texts to another mobile, and is not part of the sign-up above.'
         : sureO ? 'Gave this lead\'s email under another name on another phone, and has opened the link we sent to it, so the email is theirs too. What they gave is kept here, and is not put down as anyone else\'s.'
         : s.other_name ? 'Gave this lead\'s email under another name on another phone, and has not opened the link we sent to it. What they gave is kept here, and changed nothing else on this lead.'
         : 'Someone typed this lead\'s email on another phone and has not opened the link we sent to it, so it may not be them. What they gave is kept here, and changed nothing else on this lead.'}</p><div class="pf-facts ld-rs">`
       + f('Name', nameO)
       + f('Asked for it', esc(rsDay(s.created_at)))
       + f('Came in', esc(rsCameIn(s)))
-      + f('Email', s.email_typed ? `<span class="ld-typed" translate="no">${esc(s.email_typed)}</span> <span class="small">(${s.confirmed ? 'confirmed' : 'typed'})</span>` : '', true)
+      + f('Email', s.email_typed && !s.companion ? `<span class="ld-typed" translate="no">${esc(s.email_typed)}</span> <span class="small">(${s.confirmed ? 'confirmed' : 'typed'})</span>` : '', true)
       + f('Mobile', mobV)
       + f('Asked you to call', askV)
       + f('Texts', rsTextsV(t && Object.assign({ sid: okId(s.id) ? s.id : '' }, t)), true)

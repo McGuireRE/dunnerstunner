@@ -12,7 +12,7 @@
 //            as "wants" only: a tick typed into this anonymous form is never consent.
 //            (110) the report opens at once: the answer carries this phone's own code (token), never the emailed link's, and whether the
 //            email went (mailed). The email typed is not confirmed until its link is opened. The answer is the same, at the same fixed time,
-//            for a known email and a new one; a robot gets a code that opens nothing. Only a page that says it knows how (now: true) is given
+//            for a known email and a new one, and one that has had its three emails today; a robot gets a code that opens nothing. Only a page that says it knows how (now: true) is given
 //            the code: one saved from before says "Check your email", as it did. "Use a different email" is this same form, with the code this
 //            phone had (old): for Tim's notes only, and nothing in the answer or its limits changes with it.
 //   text_signup: (078, onboarding/TEXT-SIGNUP-PLAN.md) the sale texts' own sign-up, from its page or the panel on the public report: name,
@@ -41,7 +41,8 @@
 //            says which of these are answered, never the address or the suburb.
 //   texts:   (071, onboarding/SALES-TEXTS-PLAN.md) "Know the moment a home sells near you" on their report: ask (suburbs, mobile),
 //            change the suburbs (077: one or more), or stop. The first text goes at once through the Texting engine (fn/texts.ts). Off (texts_on false,
-//            or the texting secrets missing): only a stop is taken.
+//            or the texting secrets missing): only a stop is taken. (110) A text to a number typed on the card, or with a call, counts with the forms
+//            (ten a day by network, all together). A number its holder has stopped is sent nothing, and the page is told, at the same time, what it is told of any.
 //   text_open: a code from a text (?s=): the person's own link (the token), the number is checked, and (077) the suburb the text was about.
 //            (078) And the page it opens (view): one home with its price and the text's other homes by address only, or "Your texts are on".
 //   texts_run, texts_replies: (071) only from the database's own cron jobs, with the x-texts-secret header (the secret is made by
@@ -425,10 +426,9 @@ export function makeHandler(d: Deps) {
   };
   // (078) the answer at one fixed time: signupMs after it was asked, or, when the database itself took longer than that, at the next full
   // step of it (never "as soon as it's done", which would say how much there was to do)
-  const onTheDot = async (t0: number) => {
-    const ms = d.signupMs ?? SIGNUP_MS, took = Date.now() - t0;
-    if (ms > 0) await new Promise((r) => setTimeout(r, Math.max(1, Math.ceil(took / ms)) * ms - took));
-  };
+  const dueAt = (t0: number) => { const ms = d.signupMs ?? SIGNUP_MS; return ms > 0 ? t0 + Math.max(1, Math.ceil((Date.now() - t0) / ms)) * ms : 0; };   // 0: no fixed time (tests)
+  const until = async (due: number) => { const left = due - Date.now(); if (left > 0) await new Promise((r) => setTimeout(r, left)); };
+  const onTheDot = (t0: number) => until(dueAt(t0));
   // (078) the sending, after the answer where the runtime can; else before it, so what became of it is always written down. A fault in it
   // never reaches the page.
   const afterwards = async (work: () => Promise<unknown>) => {
@@ -436,9 +436,9 @@ export function makeHandler(d: Deps) {
     if (d.background) { try { d.background(p); return; } catch (_) { /* wait for it here */ } }
     await p;
   };
-  // (110) the emailed link, and what became of it written down. True when it went, or is still on its way after linkWaitMs (then the work is
-  // carried on after the answer, and a failure shows on their report the next time it is opened)
-  const sendLink = async (req: Request, data: any): Promise<boolean> => {
+  // (110) the emailed link, and what became of it written down. True when it went, or is still on its way after linkWaitMs, or at due, the answer's
+  // own time (then the work is carried on after the answer, and a failure shows on their report the next time it is opened)
+  const sendLink = async (req: Request, data: any, due = 0): Promise<boolean> => {
     const work = (async () => {
       const m = linkEmail(String(data.first_name || ""), linkFor(req, String(data.token)), data.contact);
       let mailError: string | null = null;
@@ -450,12 +450,20 @@ export function makeHandler(d: Deps) {
       try {
         d.background(work);
         let timer: any;
-        const went = await Promise.race([work, new Promise<boolean>((r) => { timer = setTimeout(() => r(true), d.linkWaitMs ?? LINK_WAIT_MS); })]);
+        const most = d.linkWaitMs ?? LINK_WAIT_MS, wait = due ? Math.min(most, Math.max(0, due - Date.now())) : most;
+        const went = await Promise.race([work, new Promise<boolean>((r) => { timer = setTimeout(() => r(true), wait); })]);
         clearTimeout(timer);
         return went;
       } catch (_) { /* wait for it here */ }
     }
     return await work;
+  };
+  // (110) for a page that opens the report at once: did the email go. The answer's time is settled before the email is sent, so an address that
+  // has had its three today (nothing is sent) answers no sooner than one whose email is slow to go
+  const mailedOnTheDot = async (req: Request, data: any, t0: number): Promise<boolean> => {
+    const due = dueAt(t0), mailed = data.send === true ? await sendLink(req, data, due) : true;   // not sent: a robot, or three to this address today already
+    await until(due);
+    return mailed;
   };
   // (110) an email confirmed on a lead he has closed: Tim's one email for each. When it can't go, the next opening of that link tries again
   const tellClosed = async (token: string) => {
@@ -646,8 +654,7 @@ export function makeHandler(d: Deps) {
       const now = body.now === true, phone = typeof data.phone === "string" && TOKEN_RE.test(data.phone) ? data.phone : "";
       // 110: this page opens the report at once. The answer is one shape at one time, whether the email is known, new, or a robot's
       if (now && (phone || data.reason === "spam")) {
-        const mailed = data.send === true ? await sendLink(req, data) : true;   // not sent: a robot, or three to this address today already
-        await onTheDot(t0);
+        const mailed = await mailedOnTheDot(req, data, t0);
         return json({ ok: true, token: phone || fakeToken(), mailed });
       }
       // a page saved from before 110, or a database from before it: the link is only in the email
@@ -736,8 +743,7 @@ export function makeHandler(d: Deps) {
       const mine = typeof data.phone === "string" && TOKEN_RE.test(data.phone) ? { token: data.phone } : {};   // 110: this phone's own code, never the emailed one
       if (data.open === true) return json({ ok: true, open: true, ...mine });   // their report is open already
       if (data.now === true) {   // 110: the report is open to this phone from now on
-        const mailed = data.send === true ? await sendLink(req, data) : true;
-        await onTheDot(t0);
+        const mailed = await mailedOnTheDot(req, data, t0);
         return json({ ok: true, open: true, now: true, ...mine, mailed });
       }
       if (data.send === true) await afterwards(() => sendLink(req, data));
@@ -760,7 +766,7 @@ export function makeHandler(d: Deps) {
 
     // (071) the card: ask (suburbs, mobile), change the suburbs, or stop
     if (action === "texts") {
-      const p: Record<string, string | string[]> = {};
+      const t0 = Date.now(), p: Record<string, string | string[]> = {};
       if (body.stop === true) p.stop = "true";
       else {
         if (!textsReady()) return json({ ok: false, reason: "off" });
@@ -768,6 +774,7 @@ export function makeHandler(d: Deps) {
         // 077: every suburb they chose (an older page sends only suburb); the database checks each against the report's own list
         if (Array.isArray(body.suburbs)) p.suburbs = body.suburbs.slice(0, 201).map((x: unknown) => str(x, 120));
         p.mobile = str(body.mobile, 40);
+        const wide = reportWide(req); if (wide) p.wide = wide;   // 110: an IPv6 caller's /48, as the forms: a text to a number typed here counts with them
       }
       const { data, error } = await rpc("report_public_texts", { p_token: token, p_net: net, p });
       if (error) return json({ ok: false, error: plain(error.message || "") }, 400);
@@ -779,6 +786,7 @@ export function makeHandler(d: Deps) {
       const sent = await sendQueued(data.send, "report_first");   // unknown (a timeout): shown as texted, never sent again by itself
       if (sent) await tellTexts();   // 078
       if (sent === "failed") await tellRefused();   // 078
+      if (typeof p.mobile === "string" && p.mobile.trim()) await onTheDot(t0);   // 110: a number that is sent nothing (its holder has stopped these texts) answers no sooner
       const texts = textsOut(data.texts);
       if (sent === "failed") return json({ ok: false, error: TEXT_FAILED, texts: Object.assign(texts, { texted: false }) });   // (second review) as a reload says it
       // (second review) a number this request has texted before: no second text; the page asks them to tap the link in that text
@@ -796,7 +804,7 @@ export function makeHandler(d: Deps) {
     }
 
     if (action === "more") {
-      const p: Record<string, string> = {};
+      const t0 = Date.now(), p: Record<string, string> = {};
       if (typeof body.address === "string" && body.address.trim()) p.address = body.address.slice(0, 400);
       if (typeof body.timing === "string" && body.timing) p.timing = body.timing.slice(0, 20);
       // (079) do they own a home (here, in the suburb the page asked about; elsewhere; no), and one outside Dunedin. The database checks both,
@@ -808,8 +816,9 @@ export function makeHandler(d: Deps) {
       // (071) a call: the mobile first (kept, and texted once with their code link when it isn't checked yet); none at all, refused
       let call: any = null;
       if (p.call) {
+        const wide = reportWide(req);   // 110: as the card
         // (third review) ready: the door's texting secrets, so no call text (and no words kept with it) when they are missing
-        const c = await rpc("report_public_texts", { p_token: token, p_net: net, p: { call: "true", mobile: str(body.mobile, 40), ready: textsReady() ? "true" : "false" } });
+        const c = await rpc("report_public_texts", { p_token: token, p_net: net, p: { call: "true", mobile: str(body.mobile, 40), ready: textsReady() ? "true" : "false", ...(wide ? { wide } : {}) } });
         if (c.error) return json({ ok: false, error: plain(c.error.message || "") }, 400);
         if (!c.data) return json({ ok: false, reason: "error" });
         if (c.data.ok !== true) return json({ ok: false, reason: REASONS.includes(c.data.reason) ? c.data.reason : "closed" });
@@ -838,6 +847,7 @@ export function makeHandler(d: Deps) {
         }
         await rpc("report_public_mailed", { p_id: data.id, p_kind: "call", p_error: mailError });   // Needs you shows it either way
       }
+      if (call && str(body.mobile, 40).trim()) await onTheDot(t0);   // 110: as the card
       return json({ ok: true, more: data.more || {}, mobile: call ? Object.assign({ checked: call.checked === true }, call.hidden === true ? { hidden: true } : { mobile: call.mobile }) : undefined });   // 078: hidden: asked with an emailed link, never told the mobile
     }
 
