@@ -197,13 +197,16 @@
     }
   }
   let lastForm = null, panel = null;
-  function wall(focus) {
-    const e = cur, box = $('wall'); if (!box) return;
+  // (110) the name typed on this phone, for "Use a different email" on another day
+  const NAME = 'mreSalesName', nameGet = () => { try { return JSON.parse(localStorage.getItem(NAME)) || {}; } catch (e) { return {}; } }, nameSet = v => { try { if (v) localStorage.setItem(NAME, JSON.stringify(v)); else localStorage.removeItem(NAME); } catch (e) { } };
+  // other: (110) "Use a different email", in the message at the top of a report (o: em, one typed already). The form again, like any other time
+  function wall(focus, other) {
+    const e = cur, box = $(other ? 'inWall' : 'wall'); if (!box) return;
     // a suburb chosen while typing keeps what was typed
-    const was = $('wallForm'); if (was) lastForm = Object.assign({}, lastForm, { first_name: was.elements.first_name.value, last_name: was.elements.last_name.value, email: was.elements.email.value });
+    const was = $('wallForm'); if (other) lastForm = Object.assign({ first_name: D.first_name }, nameGet(), { email: other.em }); else if (was) lastForm = Object.assign({}, lastForm, { first_name: was.elements.first_name.value, last_name: was.elements.last_name.value, email: was.elements.email.value });
     // (110) next: under the report of someone from Tim's emails, for next time
     const next = !!D.reader, GO = next ? 'Email me my link' : 'Show me the report';
-    box.innerHTML = (next ? `<h2 id="wallH">Want this for next time?</h2><p class="small">Leave your name and email and we'll send you a link of your own. You can have texts about sales near you, too.</p>`
+    box.innerHTML = (other ? `<h2 id="wallH">Use a different email</h2><p class="small">Your report starts afresh with it. Anything you've asked for already still stands, but won't show here.</p>` : next ? `<h2 id="wallH">Want this for next time?</h2><p class="small">Leave your name and email and we'll send you a link of your own. You can have texts about sales near you, too.</p>`
       : `<div class="lockline"><b>${e ? esc(plural(e.n, 'home sale', 'home sales') + ' in ' + e.name) : 'Every sale, suburb by suburb'}</b><br>Addresses, prices and photos, all free.</div>
       <h2 id="wallH">See the full report now</h2><p class="small">It opens as soon as you tap. We'll email you the link too.</p>`) + `
       <form id="wallForm" novalidate>
@@ -215,7 +218,7 @@
         <div class="hp" aria-hidden="true"><label for="website">Leave this empty</label><input type="text" id="website" name="website" tabindex="-1" autocomplete="off"></div>
         <p class="err" id="wallErr" role="alert" hidden></p>
         <div class="ask" id="nameAsk" hidden><p id="nameQ"></p><div class="row"><button class="btn ghost" type="button" id="nameFix">Fix my name</button><button class="btn" type="button" id="nameYes">Yes, that's my name</button></div></div>
-        <button class="btn" type="submit" id="wallGo" style="width:100%">${GO}</button>
+        <button class="btn" type="submit" id="wallGo" style="width:100%">${GO}</button>${other ? '<button class="btn ghost" type="button" id="inNo" style="width:100%;margin-top:8px">Cancel</button>' : ''}
         <p class="small" style="margin-top:10px">${esc(privacyName)} at McGuire Real Estate keeps your details to send you this report and to follow up about it.${next ? '' : ' The market update is only sent if you say yes to it on your report.'}</p>
       </form>`;
     if (lastForm) { const f = $('wallForm'); ['first_name', 'last_name', 'email'].forEach(k => { f.elements[k].value = lastForm[k] || ''; }); }
@@ -226,7 +229,7 @@
     const send = async () => {
       const f = $('wallForm'), err = $('wallErr'), go = $('wallGo');
       const v = { action: 'signup', first_name: cleanName(f.elements.first_name.value), last_name: cleanName(f.elements.last_name.value), email: f.elements.email.value.trim(),
-        mainly: (f.querySelector('input[name="mainly"]:checked') || {}).value || '', wants: !!(f.elements.wants && f.elements.wants.checked), via, tag: myTag(), stamp: '', now: true,   // 110: now: this page can open the report at once
+        mainly: (f.querySelector('input[name="mainly"]:checked') || {}).value || '', wants: !!(f.elements.wants && f.elements.wants.checked), via, tag: myTag(), stamp: '', now: true, old: other ? token : undefined,   // 110: now: this page can open the report at once; old: the code it had, for Tim's notes only
          website: f.elements.website.value };
       const miss = nameMiss(v.first_name, v.last_name) || (v.email.length > 254 || !EMAIL_OK.test(v.email.toLowerCase()) ? 'Please check your email address' : '');
       $('nameAsk').hidden = true;
@@ -242,8 +245,8 @@
       v.stamp = await freshStamp(); lastForm = v;
       let j = await call(v);
       if (j && j.reason === 'busy') { await pause(1500); j = await call(v); }
-      if (j && j.ok === true && !TOKEN.test(j.token || '')) { sent(v); return; }   // a door from before 110: the link is only in the email
-      if (j && j.ok === true) j = await goIn(j.token);
+      if (j && j.ok === true && !TOKEN.test(j.token || '')) { if (other) { D.mail = { to: v.email.toLowerCase() }; welcome(); } else sent(v); return; }   // a door from before 110: the link is only in the email
+      if (j && j.ok === true) { const t = j.token; j = await goIn(t); if (token === t) nameSet({ first_name: v.first_name, last_name: v.last_name }); }
       if (j === true) return;
       // (drawn again meanwhile, when they chose a suburb: it is said on the form that is there now)
       const b = $('wallGo'), e = $('wallErr'); if (!b) return;
@@ -260,7 +263,7 @@
     if (j && j.reason === 'busy') { await pause(1500); j = await call(ask); }
     // taken for a robot (a page left open for days, say), so nothing was kept: a new stamp, and they tap again
     if (j && j.reason === 'closed') { const o = await call({ action: 'open' }); if (o && o.ok === true) X.setStamp(o.stamp); return { ok: false, reason: 'error' }; }
-    token = t; before = ''; kept.set(t); panel = null; history.replaceState(null, '', location.pathname + location.search + location.hash);   // the suburb they chose stays
+    token = t; before = ''; kept.set(t); panel = null; txDone(); txStoppedNow = txAlready = false; history.replaceState(null, '', location.pathname + location.search + location.hash);   // the suburb they chose stays
     if (!j || j.ok !== true) { failed(j); return true; }   // the report itself didn't load just now: "Try again" opens it
     D = j; look(j.look); report(); hello();
     return true;
@@ -306,44 +309,33 @@
   }
   /* ───────── (110) "You're in": at the top of the report on the phone that gave the email, until it is closed or this phone opens the emailed link ───────── */
   const HI = 'mreSalesHi', hiKey = m => token.slice(0, 8) + ':' + m.to;
-  // (110) every answer about an email carries this phone's code, the one it had or a new one: whichever it is, it is kept (an older door gives none)
-  const take = j => { if (j && j.ok === true && TOKEN.test(j.token || '')) { token = j.token; before = ''; kept.set(token); } };
   const hiShut = m => { try { return localStorage.getItem(HI) === hiKey(m); } catch (e) { return false; } };
-  // o: again (just sent once more), other (typing a different email), err
+  // o: again (asked for once more), other (the form for a different email; em, one typed already), err. What it says is so whether or not that
+  // address has had its 3 for today: the door doesn't say, as that would tell a stranger the email is known
   function welcome(o) {
     o = o || {}; const m = D.mail; let b = $('inBand');
-    if (!m || !m.to || hiShut(m)) { if (b) b.remove(); return; }
+    if (!m || !m.to || (!o.other && hiShut(m))) { if (b) b.remove(); return; }
     if (!b) { main.insertAdjacentHTML('beforebegin', '<section class="band" id="inBand"><div class="wrap"><div class="in-box" id="inBox"></div></div></section>'); b = $('inBand'); }
+    if (o.other) { $('inBox').innerHTML = '<div id="inWall"></div>'; wall(false, o); $('inNo').addEventListener('click', () => { welcome(); if ($('inOther')) $('inOther').focus(); }); $('em').focus(); return; }
     const to = `<b>${esc(m.to)}</b>`, name = D.first_name ? ', ' + esc(D.first_name) : '';
     $('inBox').innerHTML = `<button class="in-x" type="button" id="inX" aria-label="Close this message">×</button><h2 tabindex="-1" id="inH">You're in${name}. Here's your report.</h2>
       ${m.failed ? `<p class="err" role="status">The email with your link to ${to} didn't go. Send it again, so you can come back any time.</p>`
-        : `<p role="status">${o.again ? `Sent again to ${to}.` : `We've also emailed the link to ${to} so you can come back any time.`}</p><p class="small">Can't see it? Look in spam or promotions.</p>`}
-      ${o.other ? '<form id="inForm" novalidate><label class="f" for="inEm">Your email</label><input class="t" id="inEm" type="email" autocomplete="email" inputmode="email" maxlength="254"><div class="row"><button class="btn" type="submit" id="inGo">Send my link there</button><button class="btn ghost" type="button" id="inNo">Cancel</button></div></form>'
-        : '<div class="row"><button class="btn ghost" type="button" id="inAgain">Send it again</button><button class="btn ghost" type="button" id="inOther">Use a different email</button></div>'}
+        : `<p role="status">${o.again ? `Another is on its way to ${to}, unless it has had 3 from us today.` : `Your link to come back any time goes to ${to}.`}</p><p class="small">If it isn't there in a few minutes, look in junk, spam or promotions.</p>`}
+      <div class="row"><button class="btn ghost" type="button" id="inAgain">Send it again</button><button class="btn ghost" type="button" id="inOther">Use a different email</button></div>
       <p class="err" id="inErr" role="alert"${o.err ? '' : ' hidden'}>${esc(o.err || '')}</p>`;
     $('inX').addEventListener('click', () => { try { localStorage.setItem(HI, hiKey(m)); } catch (e) { } b.remove(); });
-    const send = async (em, btn) => {
+    $('inAgain').addEventListener('click', async () => {
+      const btn = $('inAgain'), ask = { action: 'text_email', token, email: m.to };
       btn.disabled = true; btn.textContent = 'Sending…';
-      const ask = { action: 'text_email', token, email: em };
       let j = await call(ask);
       if (j && j.reason === 'busy') { await pause(1500); j = await call(ask); }
-      if (!$('inBox')) return;
-      if (!j || j.ok !== true) { welcome({ other: o.other, err: sorry(j) }); if (o.other) $('inEm').value = em; return; }
-      take(j);
-      // a different email: the report is asked for afresh, whatever the answer was
-      if (o.other) { const f = await call({ action: 'report', token }); if (!$('inBox')) return; if (f && f.ok === true) { D = f; report(); } }
+      if ($('inAgain') !== btn) return;
+      if (!j || j.ok !== true) return welcome({ err: sorry(j) });
       // no "now": this phone itself has opened the emailed link (in another tab, say), so there is nothing to send. Opened anywhere else, the
       // door answers as it always did: a phone that only typed the email is never told
-      D.mail = j.now === true ? { to: em.toLowerCase(), failed: j.mailed === false } : null; welcome({ again: true });
-    };
-    if ($('inAgain')) $('inAgain').addEventListener('click', () => send(m.to, $('inAgain')));
-    if ($('inOther')) $('inOther').addEventListener('click', () => { welcome({ other: true }); $('inEm').focus(); });
-    if ($('inNo')) $('inNo').addEventListener('click', () => { welcome(); $('inOther').focus(); });
-    if ($('inForm')) $('inForm').addEventListener('submit', ev => {
-      ev.preventDefault(); const em = $('inEm').value.trim();
-      if (em.length > 254 || !EMAIL_OK.test(em.toLowerCase())) { $('inErr').textContent = 'Please check your email address'; $('inErr').hidden = false; $('inEm').focus(); return; }
-      send(em, $('inGo'));
+      D.mail = j.now === true ? { to: m.to, failed: j.mailed === false } : null; welcome({ again: true });
     });
+    $('inOther').addEventListener('click', () => welcome({ other: true }));
   }
   // (110) a reader from Tim's emails: a line to the form under the report
   const nextLink = () => D.reader ? '<p class="small" id="nextP" style="margin:14px 0 0">Want this for next time? <button class="linkbtn" type="button" id="nextGo">Get a link of your own</button></p>' : '';
@@ -606,7 +598,7 @@
   };
   function wireForget() {
     if (!$('forget')) return;
-    $('forget').addEventListener('click', () => { kept.set(''); token = ''; place(null); location.reload(); });
+    $('forget').addEventListener('click', () => { kept.set(''); nameSet(); token = ''; place(null); location.reload(); });
   }
 
   /* ───────── (078, second part) the pages a text opens ───────── */
@@ -752,14 +744,16 @@
       if (j && j.reason === 'busy') { await pause(1500); j = await call({ action: 'text_email', token, email: em }); }
       // they went back meanwhile
       if (mode !== 'early' || !$('mailGo')) return;
-      if (j && j.ok === true && j.open === true) { take(j); Y.open = true; await showReport(); if (mode === 'report') hello(); return; }
+      if (j && j.ok === true && j.open === true) { Y.open = true; await showReport(); if (mode === 'report') hello(); return; }
+      // (110) back on this page after the report opened: that one keeps its email, and a different one is the form again
+      if (j && j.reason === 'other_email') { await showReport(); if (mode === 'report') welcome({ other: true, em }); return; }
       if (!j || j.ok !== true) { go.disabled = false; go.textContent = 'Show me the report'; err.textContent = sorry(j); err.hidden = false; return; }
       step('sent', em);
     });
     if ($('mailAgain')) $('mailAgain').addEventListener('click', async () => {
       $('mailAgain').disabled = true;
       const j = await call({ action: 'text_email', token, email: o.em });
-      if (j && j.ok === true && j.open === true) { take(j); Y.open = true; return showReport(); }
+      if (j && j.ok === true && j.open === true) { Y.open = true; return showReport(); }
       if ($('mailMsg')) $('mailMsg').textContent = j && j.ok === true ? 'On its way again.' : sorry(j);
     });
     if ($('mailOther')) $('mailOther').addEventListener('click', () => { step('email', o.em); });

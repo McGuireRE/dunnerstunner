@@ -6,26 +6,26 @@
 -- THE RULES
 --   What is typed proves nothing. The phone has a code of its own (report_token), never the emailed link's (report_email_token, 078). The typed
 --     email (email_ask) is on the sign-up only: never on a person, never matched, until its link is opened (report_email_proven).
---   A code never moves between rows. The phone that signed up stays on its sign-up for good: it made the lead, so what it gives goes on it
---     through the normal steps, before and after the email is confirmed, wherever the link was opened.
+--   A code never moves between rows, and a sign-up whose report is open never changes its email. "Use a different email" is the form again, with the
+--     form's own limits: always a new row, a new code and a fresh report, whatever is so of the old email (report_phone_moved tells Tim).
 --   Neither code hears of the other. The link is told what was answered, never the address or the mobile (078). The phone is not told that the link
---     was opened, nor what was given through it (phone_says, by_mail), until it opens the link itself.
---   Another phone with an email whose lead is OPEN is a repeat: a row of its own, no person or lead, shown to Tim as "another phone, not
---     confirmed". The door's answer is the same. When it opens the emailed link it is the same person (report_repeat_join).
---   "Use a different email" is a typing slip, put right in place, unless the email it leaves is confirmed or another phone gave it too: then that
---     sign-up stays as it is, and the phone goes on with a new one and a new code (report_public_text_email).
+--     was opened, nor what was given through it (phone_says), until it opens the link itself. Nor can it touch a number given there (report_texts_apart).
+--   Another phone with an email whose lead is OPEN is a repeat: a row of its own, no person or lead, and the door's answer is the same. When it opens
+--     the emailed link under the SAME name it is the same person (report_repeat_join). Under ANOTHER name (report_other) it is someone else for good:
+--     Tim sees them from the first tap, and nothing they give is put down as the first person's.
+--   A stop is never lost: no request with one is deleted, and one whose request takes another number is kept (report_text_page_stopped).
 --
 -- report_public_open_from, report_public_photos_from and report_public_notice are the service role's only; nobody can call the small ones. The
---   changed functions are otherwise word for word the live ones (create or replace keeps owner, grants, security definer and search_path), 18:
+--   changed functions are otherwise word for word the live ones (create or replace keeps owner, grants, security definer and search_path), 19:
 --   report_public_signup, report_signup_guard, report_signup_wall, report_signup_join, report_email_proven, report_public_report,
 --   report_public_report_kept, report_public_more, report_public_texts, report_texts_shown, report_texts_page, report_public_text_open,
---   report_text_proven, report_public_text_email, report_public_mailed, agent_report_signups, agent_report_follow, agent_report_moves.
+--   report_text_proven, report_text_page_stopped, report_public_text_email, report_public_mailed, agent_report_signups, agent_report_follow, agent_report_moves.
 --
--- LOCK ORDER. The form waits for the email's lock only (report-signup:<email>), holding nothing. Tim's rows, and everything in
---   report_public_text_email and report_repeat_join, are taken without waiting, inside a block that lets go and tries again, then answers "busy" with
---   nothing made. A known email never answers "busy" where a new one would not: a repeat's line in the lead's notes is left out when Tim has that
---   lead just then, and its call step is tried again once his email about it has gone. A stop on the page takes the number's text-stop lock before
---   any request row, as text_stop_number and "turn back on" do.
+-- LOCK ORDER. The form waits for the email's lock only (report-signup:<email>), holding nothing; "Send it again" holds its own sign-up, for no key
+--   update, which a form only pointing at that row never waits for. Tim's rows are taken without waiting, inside a block that lets go and tries
+--   again, then answers "busy" with nothing made. A known email never answers "busy" where a new one would not: a line in a lead's notes is left out
+--   when Tim has that lead just then, and a call's step is tried again once his email about it has gone. A stop on the page takes the number's
+--   text-stop lock before any request row, as text_stop_number and "turn back on" do.
 -- UNDO: the door and the page go back; the database can stay. Only if the live functions themselves are put back: drop report_signups_instant_check
 --   and report_signups_reach_check with them, or every new sign-up stops. What the old functions then do with these rows is in the brief (Undo).
 
@@ -39,9 +39,11 @@ alter table public.report_signups add constraint report_signups_instant_check ch
   and (phone_says is null or (jsonb_typeof(phone_says) = 'object' and email_proven_at is not null)));
 comment on column public.report_signups.instant_at is 'When the report opened at once on an email typed (110). The email is not confirmed until email_proven_at.';
 comment on column public.report_signups.repeat_of is 'The sign-up that already had the email typed (110): this row is one phone''s only, never a person or a lead.';
-comment on column public.report_signups.phone_says is 'The email was confirmed on another device (110): what the phone that typed it has answered itself, which is all it is told. Emptied when it opens the emailed link.';
+comment on column public.report_signups.phone_says is 'The email was confirmed on another device (110): what the phone that typed it has answered itself, which is all it is told, and texts_row, the row with that phone''s own number once the link has given one. Emptied when it opens the emailed link.';
 comment on column public.report_signups.tell_tim is 'The email was confirmed on a lead Tim had closed, and he has not been emailed yet (110).';
 comment on column public.report_texts.by_mail is 'This number was given through the emailed link (110): never told to the phone that typed the email.';
+alter table public.text_log drop constraint text_log_check2;   -- a page's stop kept as a note (report_text_page_stopped)
+alter table public.text_log add constraint text_log_check2 check (status <> 'note' or (purpose = any (array['stop', 'stop_lifted', 'page_stop']) and to_norm ~ '^\+642[0-9]{7,9}$'));
 create index if not exists report_signups_email_ask on public.report_signups (email_ask) where email_ask is not null;
 create index if not exists report_signups_repeat_of on public.report_signups (repeat_of) where repeat_of is not null;
 -- a form sign-up may have only the email typed
@@ -97,17 +99,25 @@ create or replace function public.report_signup_own(s public.report_signups, p_c
   select exists (select 1 from public.crm_contacts x where x.id = p_contact and x.created_at >= s.created_at)
      and not exists (select 1 from public.crm_contacts d where d.custom->>'joined_to' = p_contact::text)
 $$;
--- one more phone, with the email it typed (the caller has that email's lock): a sign-up with its person and lead, or, when an open lead already
--- has the email, a row of its own. Tim's rows are only taken for a new lead, so a known email is never the slower or the busier of the two
-create or replace function public.report_signup_put(p_email text, p_net text, p jsonb) returns public.report_signups language plpgsql security definer set search_path to 'public' as $$
-declare s public.report_signups; nid uuid := gen_random_uuid();
-begin
-  insert into public.report_signups (id, token_hash, first_name, last_name, mobile, mobile_norm, mainly, wants_update, via, tag, net_hash, email_ask, email_token_hash, email_asked_at, instant_at, opened_at, repeat_of)
-  values (nid, public.report_token_hash(public.report_token(nid)), p->>'first_name', p->>'last_name', p->>'mobile', p->>'mobile_norm', p->>'mainly', (p->>'wants')::boolean, p->>'via', p->>'tag', p_net,
-    p_email, public.report_token_hash(public.report_email_token(nid, p_email)), now(), now(), now(), (public.report_signup_known(p_email)).id) returning * into s;
-  if s.repeat_of is null then perform public.report_signup_join(nid); select * into s from public.report_signups where id = nid; end if;   -- the lead, straight away
-  return s;
-end $$;
+-- WHO TYPED IT. Two names are one person's when they read the same but for capitals, spaces and accents
+create or replace function public.report_name_key(s public.report_signups) returns text language sql immutable set search_path to 'public' as $$
+  select regexp_replace(normalize(lower(s.first_name || s.last_name), NFKD), '[\u0300-\u036f\s]', '', 'g')
+$$;
+-- a repeat under another name: someone else with that email (a partner, or whoever really has it). It stays a row of its own for good, and nothing it
+-- gives is ever put down as the first person's
+create or replace function public.report_other(s public.report_signups) returns boolean language sql stable security definer set search_path to 'public' as $$
+  select exists (select 1 from public.report_signups k where k.id = s.repeat_of and public.report_name_key(k) <> public.report_name_key(s))
+$$;
+-- a repeat under the same name whose phone has opened the emailed link: the same person, so it is their report from then on
+create or replace function public.report_joined(s public.report_signups) returns boolean language sql stable security definer set search_path to 'public' as $$
+  select s.repeat_of is not null and s.email_proven_at is not null and not public.report_other(s)
+$$;
+-- the name to greet with. A phone reads the name typed on it. The email and its link go to whoever has that email, so when it has been given under
+-- two names they greet nobody by name. (Never told to a phone that only typed the email)
+create or replace function public.report_greet(p_token text, s public.report_signups) returns text language sql stable security definer set search_path to 'public' as $$
+  select case when (s.token_hash = public.report_token_hash(p_token) and s.email_token_hash is not null)
+    or not exists (select 1 from public.report_signups r where (r.email = coalesce(s.email, s.email_ask) or r.email_ask = coalesce(s.email, s.email_ask)) and public.report_name_key(r) <> public.report_name_key(s)) then s.first_name end
+$$;
 -- what the door needs once that is done: phone, this phone's code; token, the emailed link's, for the email only; id, this phone's row, where a
 -- failed send is kept. An address is sent at most 3 of these a day: past that the report still opens, and nothing more is sent
 create or replace function public.report_link_send(s public.report_signups) returns jsonb language plpgsql security definer set search_path to 'public' as $$
@@ -115,107 +125,115 @@ declare mailn text := public.offer_net('mail:' || s.email_ask); capped boolean :
 begin
   if not capped then perform public.report_hit('report_send', mailn); end if;
   return jsonb_build_object('ok', true, 'send', not capped, 'id', s.id, 'phone', public.report_token(s.id), 'token', public.report_mail_code(s),
-    'first_name', (select k.first_name from public.report_signups k where k.id = coalesce(s.repeat_of, s.id)), 'email', s.email_ask, 'contact', public.report_look()->'contact') || case when capped then jsonb_build_object('reason', 'already_sent') else '{}'::jsonb end;
+    'first_name', (select public.report_greet(null, k) from public.report_signups k where k.id = coalesce(s.repeat_of, s.id)), 'email', s.email_ask, 'contact', public.report_look()->'contact') || case when capped then jsonb_build_object('reason', 'already_sent') else '{}'::jsonb end;
 end $$;
--- one line for Tim in the known lead's notes, from a repeat. A nicety (what it gave is on its own row, which he sees on the lead): left out on a
--- lead that is closed, or that he has just now, past 10 lines a day, or once the notes are long
-create or replace function public.report_known_note(s public.report_signups, p_words text) returns void language plpgsql security definer set search_path to 'public' as $$
-declare l public.leads; nt text; line text; pre text := 'Sales report, ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY') || ', not confirmed: ';
+-- one dated line in a lead's notes. A nicety (Tim sees every row it is about on the lead): left out while he has that lead, past 10 a day, or once the
+-- notes are long
+create or replace function public.report_lead_line(p_lead uuid, p_line text) returns void language plpgsql security definer set search_path to 'public' as $$
+declare nt text; pre text := 'Sales report, ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY');
 begin
-  select x.* into l from public.leads x where x.id = (select k.lead_id from public.report_signups k where k.id = s.repeat_of) for no key update nowait;
-  nt := coalesce(l.notes, '');
-  line := pre || 'another phone gave the email ' || s.email_ask || ' as ' || s.first_name || ' ' || s.last_name || '. It ' || left(p_words, 700);
-  if l.status is distinct from 'open' or position(line in nt) > 0 or length(nt) > 15000 or (length(nt) - length(replace(nt, pre, ''))) / length(pre) >= 10 then return; end if;
-  update public.leads set notes = concat_ws(E'\n', nullif(nt, ''), line) where id = l.id;
+  select coalesce(x.notes, '') into nt from public.leads x where x.id = p_lead for no key update nowait;
+  if nt is null or position(pre || p_line in nt) > 0 or length(nt) > 15000 or (length(nt) - length(replace(nt, pre, ''))) / length(pre) >= 10 then return; end if;
+  update public.leads set notes = concat_ws(E'\n', nullif(nt, ''), pre || p_line) where id = p_lead;
 exception when lock_not_available then null;
 end $$;
--- and "Ask Tim to call me" from a repeat: a step due now on the known lead, so it is on Needs you, saying it is not confirmed. One open step a lead:
+-- from a repeat, on the known lead: that it is there, under its name, and (p_words) what it gave
+create or replace function public.report_known_note(s public.report_signups, p_words text default null) returns void language sql security definer set search_path to 'public' as $$
+  select public.report_lead_line((select k.lead_id from public.report_signups k where k.id = s.repeat_of), case when s.email_proven_at is null then ', not' else ',' end || ' confirmed: another phone gave the email '
+    || s.email_ask || ' as ' || s.first_name || ' ' || s.last_name || '.' || coalesce(' It ' || left(p_words, 700), ''))
+$$;
+-- "Use a different email" is the form again: a new sign-up like any other, with the phone's old code beside it (p_old). When that code is a report's
+-- that opened at once on another email, Tim gets a line on the lead it leaves, and "Same person?" on the new one unless a question waits there
+-- already. Nothing of it is ever in the answer; whatever he has just then is left out
+create or replace function public.report_phone_moved(p_old text, s public.report_signups) returns void language plpgsql security definer set search_path to 'public' as $$
+declare o public.report_signups; k public.report_signups; cid uuid;
+begin
+  select * into o from public.report_signups where token_hash = public.report_token_hash(p_old) and instant_at is not null and email_ask <> s.email_ask;
+  select * into k from public.report_signups where id = coalesce(o.repeat_of, o.id);
+  if k.lead_id is null then return; end if;
+  perform public.report_lead_line(k.lead_id, ': the phone that gave the email ' || o.email_ask || ' as ' || o.first_name || ' ' || o.last_name || ' has since given another email, ' || s.email_ask || '.');
+  if s.lead_id is null or public.report_other(o) then return; end if;
+  -- (the record its own sign-up made, or the one Tim's "Same person" has put on the lead since)
+  select x.id into cid from public.crm_contacts x where x.id in (k.contact_id, (select l.contact_id from public.leads l where l.id = k.lead_id)) and x.archived_at is null and x.id <> s.contact_id
+   order by x.id = k.contact_id desc limit 1 for key share nowait;
+  if cid is not null then
+    update public.person_links set doubt = 'Same phone as ' || o.first_name || ' ' || o.last_name || ', who first gave another email. Check whether they are the same person.', doubt_contact_id = cid, updated_at = now()
+     where source = 'lead' and source_id = s.lead_id and doubt is null;
+  end if;
+exception when lock_not_available then null;
+end $$;
+-- and "Ask Tim to call me" from a repeat: a step due now on the known lead, so it is on Needs you, under the name that asked. One open step a lead:
 -- Tim's own keeps his words and only comes forward; the report's own follow-up says who else asked, and goes on after as before. What became of it,
--- for his email: step, file, closed (or the lead is gone), busy. With p_title: the ask is no longer "not confirmed", so that step says this instead
-create or replace function public.report_known_step(s public.report_signups, p_title text default null) returns text language plpgsql security definer set search_path to 'public' as $$
-declare l public.leads; t public.crm_tasks; nm text := s.first_name || ' ' || s.last_name; own text := left('Call ' || nm || ': asked on another phone, not confirmed', 200); more text := '. Another phone asked for a call too, not confirmed: ' || nm; ttl text;
+-- for his email: step, file, closed (or the lead is gone), busy. p_opened: that phone has just opened the emailed link, so the step's words say so
+create or replace function public.report_known_step(s public.report_signups, p_opened boolean default false) returns text language plpgsql security definer set search_path to 'public' as $$
+declare l public.leads; t public.crm_tasks; nm text := s.first_name || ' ' || s.last_name; own text := 'Call ' || nm || ': asked on another phone'; more text := '. Another phone asked for a call too'; nc text := ', not confirmed'; ttl text;
 begin
   select x.* into l from public.leads x where x.id = (select k.lead_id from public.report_signups k where k.id = s.repeat_of) for no key update nowait;
   if l.status is distinct from 'open' then return 'closed'; end if;
   if l.became_file_at is not null then return 'file'; end if;
   select * into t from public.crm_tasks where lead_id = l.id and done_at is null for no key update nowait;
-  if p_title is null then
+  if p_opened then
+    ttl := case when public.report_other(s) then replace(replace(t.title, own || nc, own), more || nc || ': ' || nm, more || ': ' || nm)
+      else replace(replace(t.title, own || nc, 'Call them: they asked from the sales report'), more || nc || ': ' || nm, '') end;
+  else
     if l.contact_id is not null then perform 1 from public.crm_contacts where id = l.contact_id for key share nowait; end if;
     if l.property_id is not null then perform 1 from public.properties where id = l.property_id for key share nowait; end if;
-    if t.id is null then insert into public.crm_tasks (title, due_at, contact_id, property_id, source, lead_id) values (own, now(), l.contact_id, l.property_id, 'sales_report', l.id); return 'step'; end if;
-    if t.source like 'report\_trail:%' and position('not confirmed' in t.title) = 0 then ttl := left(t.title || more, 200); end if;
+    if s.email_proven_at is not null then nc := ''; end if;
+    if t.id is null then insert into public.crm_tasks (title, due_at, contact_id, property_id, source, lead_id) values (left(own || nc, 200), now(), l.contact_id, l.property_id, 'sales_report', l.id); return 'step'; end if;
+    if (t.source like 'report\_trail:%' or t.title like 'Call them: they asked from the sales report%' or t.title like 'Call %: asked on another phone%') and position(nm in t.title) = 0 then ttl := t.title || more || nc || ': ' || nm; end if;
     update public.crm_tasks set due_at = now() where id = t.id and (due_at is null or due_at > now());
-  else
-    ttl := case when t.title = own then left(p_title, 200) when right(t.title, length(more)) = more then left(t.title, -length(more)) end;
   end if;
-  if ttl is not null then
-    update public.crm_tasks set title = ttl where id = t.id;
+  if ttl <> t.title then
+    update public.crm_tasks set title = left(ttl, 200) where id = t.id;
     update public.crm_tasks set source = t.source where id = t.id;   -- (new words make a step Tim's own, report_trail_mine; these aren't his)
   end if;
   return 'step';
 exception when lock_not_available then return 'busy';
 end $$;
--- what one row has answered, put on another through the normal steps (report_public_more, with that one's code): only what that one has none of, an
--- address always (a second one is a line), and the call while it is waiting, with whether Tim was emailed about it (never a second email). Raises
--- lock_not_available when Tim has the lead: the caller lets go of everything
-create or replace function public.report_answers_put(x public.report_signups, p_id uuid, p_code text) returns void language plpgsql security definer set search_path to 'public' as $$
-declare k public.report_signups; asked boolean; p jsonb;
+-- A number given through the emailed link while the phone that typed the email has not opened it: from then on that phone's own texts and mobile go on
+-- a row of their own (a repeat; phone_says keeps which, texts_row), with its own code never given out. So neither ever takes the other's place, ends
+-- its texts or loses its stop, and the phone sees only its own, as it would with any other email
+create or replace function public.report_texts_apart(p_id uuid) returns void language plpgsql security definer set search_path to 'public' as $$
+declare nid uuid := gen_random_uuid();
 begin
-  select * into k from public.report_signups where id = p_id;
-  asked := public.report_call_now(x) and not public.report_call_now(k);
-  p := jsonb_strip_nulls(jsonb_build_object('address', nullif(x.address, ''), 'timing', case when k.timing is null then x.timing end, 'call', case when asked then 'true' end, 'away', case when k.own_away is null then x.own_away end)
-    || case when k.own_home is null and x.own_home like 'in %' then jsonb_build_object('own', 'here', 'own_in', substr(x.own_home, 4)) when k.own_home is null then jsonb_build_object('own', x.own_home) else '{}' end);
-  if p = '{}' then return; end if;
-  if public.report_public_more(p_code, '', p)->>'ok' is distinct from 'true' then raise exception using errcode = 'lock_not_available', message = 'The lead is busy'; end if;
-  if asked then update public.report_signups set call_asked_at = x.call_asked_at, call_mailed_at = x.call_mailed_at, call_mail_error = x.call_mail_error where id = p_id; end if;
+  insert into public.report_signups (id, token_hash, first_name, last_name, via, way_in, tag, net_hash, email_ask, email_token_hash, email_asked_at, instant_at, opened_at, repeat_of)
+  select nid, public.report_token_hash(public.report_token(nid)), x.first_name, x.last_name, x.via, 'report', x.tag, x.net_hash, x.email_ask, public.report_token_hash(public.report_email_token(nid, x.email_ask)), now(), now(), now(), x.id from public.report_signups x where x.id = p_id and x.phone_says is not null and not x.phone_says ? 'texts_row';
+  if found then update public.report_signups set phone_says = phone_says || jsonb_build_object('texts_row', nid) where id = p_id; end if;
 end $$;
--- a request whose number is given through the emailed link gives way to one from the phone that signed up (one request a sign-up, 071): the lead's
--- words keep the number, so Tim never loses it. False when he has that lead just now: nothing is changed, and the page tries again
-create or replace function public.report_text_replaced(p_req uuid) returns boolean language plpgsql security definer set search_path to 'public' as $$
-declare r public.report_texts; l public.leads;
-begin
-  if p_req is null then return true; end if;
-  select * into r from public.report_texts where id = p_req;
-  select * into l from public.leads where id = (select s.lead_id from public.report_signups s where s.id = r.signup_id) for no key update nowait;
-  update public.leads set said = left(btrim(coalesce(said, '') || ' ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon') || ': The phone that signed up gave another mobile ' || case r.kind when 'call' then 'for the call' else 'for the sale texts' end
-    || ', in place of ' || r.mobile || case when r.checked_at is not null then ' (checked by text)' else '' end || ' given through the emailed link.'), 4000) where id = l.id;
-  delete from public.report_texts where id = r.id;
-  return true;
-exception when lock_not_available then return false;
-end $$;
--- A REPEAT WHOSE PHONE HAS OPENED THE EMAILED LINK is the same person: its answers, its call and its texts go on the known sign-up and its lead. A
--- number they already have texts to is never asked for twice; a different one, or a stopped one, stays on the repeat's row, where Tim sees it as
--- another phone of theirs. Nothing waits; when Tim has the lead nothing is changed, and the next opening does it
+-- A REPEAT WHOSE PHONE HAS OPENED THE EMAILED LINK. Under the same name it is the same person: its answers, its call and its texts go on the known
+-- sign-up and its lead, each where that has none of its own; texts it has no room for stay on the repeat's row, with their stop and their yes. Under
+-- another name everything stays on its own row, and only Tim's notes and step now say it is confirmed. Nothing waits; when Tim has the lead nothing is
+-- changed, and the next opening does it
 create or replace function public.report_repeat_join(p_id uuid) returns void language plpgsql security definer set search_path to 'public' as $$
-declare x public.report_signups; k public.report_signups; r public.report_texts; t public.report_texts;
+declare x public.report_signups; k public.report_signups; r public.report_texts; other boolean; asked boolean; p jsonb; w text;
 begin
   select * into x from public.report_signups where id = p_id for update nowait;
   select * into k from public.report_signups where id = x.repeat_of for update nowait;
   if k.lead_id is null then return; end if;
-  if x.more_at is not null then
-    perform public.report_answers_put(x, k.id, public.report_mail_code(k));
-    if x.call_asked_at is not null then perform public.report_known_step(x, 'Call them: they asked from the sales report'); end if;
-    -- their lines in the notes are confirmed now (unless someone else typed the same name and email)
-    if not exists (select 1 from public.report_signups o where o.repeat_of = k.id and o.email_proven_at is null and lower(o.first_name || ' ' || o.last_name) = lower(x.first_name || ' ' || x.last_name)) then
-      update public.leads set notes = replace(notes, ', not confirmed: another phone gave the email ' || x.email_ask || ' as ' || x.first_name || ' ' || x.last_name || '.', ', confirmed since: another phone of theirs gave the email ' || x.email_ask || ' as ' || x.first_name || ' ' || x.last_name || '.') where id = k.lead_id;
-    end if;
+  perform 1 from public.leads where id = k.lead_id for no key update nowait;
+  other := public.report_other(x);
+  if x.more_at is not null and not other then
+    -- through the normal steps (report_public_more, with the emailed link's code): only what they have none of, an address always (a second one is a
+    -- line), and the call while it is waiting, with whether Tim was emailed about it (never a second email)
+    asked := public.report_call_now(x) and not public.report_call_now(k);
+    p := jsonb_strip_nulls(jsonb_build_object('address', nullif(x.address, ''), 'timing', case when k.timing is null then x.timing end, 'call', case when asked then 'true' end, 'away', case when k.own_away is null then x.own_away end)
+      || case when k.own_home is null and x.own_home like 'in %' then jsonb_build_object('own', 'here', 'own_in', substr(x.own_home, 4)) when k.own_home is null then jsonb_build_object('own', x.own_home) else '{}' end);
+    if p <> '{}' and public.report_public_more(public.report_mail_code(k), '', p)->>'ok' is distinct from 'true' then raise exception using errcode = 'lock_not_available', message = 'The lead is busy'; end if;
+    if asked then update public.report_signups set call_asked_at = x.call_asked_at, call_mailed_at = x.call_mailed_at, call_mail_error = x.call_mail_error where id = k.id; end if;
   end if;
+  if x.call_asked_at is not null then perform public.report_known_step(x, true); end if;
+  -- its lines in the notes are confirmed now (unless someone else gave something under the same name and email)
+  if not exists (select 1 from public.report_signups o where o.repeat_of = k.id and o.email_proven_at is null and public.report_name_key(o) = public.report_name_key(x) and (o.more_at is not null or exists (select 1 from public.report_texts t where t.signup_id = o.id))) then
+    w := ' confirmed: another phone gave the email ' || x.email_ask || ' as ' || x.first_name || ' ' || x.last_name || '.';
+    update public.leads set notes = replace(notes, ', not' || w, ',' || replace(w, 'confirmed:', 'confirmed since:')) where id = k.lead_id and position(', not' || w in notes) > 0;
+  end if;
+  if other then return; end if;
   update public.report_signups set wants_update = wants_update or x.wants_update, mainly = coalesce(mainly, x.mainly) where id = k.id;
   for r in select * from public.report_texts where signup_id = x.id for update nowait loop
-    select * into t from public.report_texts where signup_id = k.id and kind = r.kind for update nowait;
-    if t.id is null then
-      update public.report_texts set signup_id = k.id, by_mail = true, proven_at = null where id = r.id;
-      t := r;
-    elsif t.mobile_e164 = r.mobile_e164 and 'stopped' not in (r.status, t.status) and r.pending_to is null then
-      update public.report_texts set suburbs = case when kind = 'sold' then (t.suburbs || array(select e from unnest(r.suburbs) with ordinality u(e, o) where not e = any (t.suburbs) order by o))[1:200] end,
-        status = case when 'checked' in (r.status, t.status) then 'checked' else t.status end, checked_at = coalesce(t.checked_at, r.checked_at), proven_at = case when t.checked_at is null then null else t.proven_at end,
-        call_words = coalesce(call_words, r.call_words), call_words_at = case when call_words is null then r.call_words_at else call_words_at end,
-        seen_to = least(t.seen_to, r.seen_to), last_text_at = greatest(t.last_text_at, r.last_text_at) where id = t.id;   -- (a sale this number was texted is never texted to it again: report_texts_run)
-      update public.text_log set ref_id = t.id where ref_kind = 'report_texts' and ref_id = r.id;   -- the texts sent stay on the list, and their links work
-      delete from public.report_texts where id = r.id;
-    else continue;
-    end if;
-    if coalesce(t.checked_at, r.checked_at) is not null then perform public.report_text_proven(t.id); end if;   -- the checked number on their record
+    if exists (select 1 from public.report_texts t where t.signup_id = k.id and t.kind = r.kind) or (k.phone_says is not null and public.report_texts_hidden(public.report_mail_code(k), k)) then continue; end if;
+    update public.report_texts set signup_id = k.id, by_mail = k.phone_says is not null, proven_at = null where id = r.id;
+    if k.phone_says is not null then perform public.report_texts_apart(k.id); end if;
+    if r.checked_at is not null then perform public.report_text_proven(r.id); end if;   -- the checked number on their record
   end loop;
   update public.report_signups set address = '', timing = null, own_home = null, own_away = null, call_asked_at = null, call_mailed_at = null, call_mail_error = null, more_at = null where id = x.id;
 exception when lock_not_available then null;
@@ -237,13 +255,21 @@ CREATE OR REPLACE FUNCTION public.report_texts_shown(p_token text, s report_sign
  STABLE SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-  select x || case when public.report_texts_hidden(p_token, s) then jsonb_build_object('mobile', null, 'call_mobile', null, 'hidden', true)   -- 110: in one place
-      -- 110: the phone that typed the email hears only of its own number, never of one given through the emailed link (one request of each kind, so its own is the other one)
-      when public.report_phone_only(p_token, s) and exists (select 1 from public.report_texts m where m.signup_id = s.id and m.by_mail) then
-        (select jsonb_build_object('mobile', coalesce(o.mobile, s.mobile), 'call_mobile', coalesce(o.mobile, s.mobile), 'call_checked', o.checked_at is not null)
-             || case when o.kind = 'sold' then '{}'::jsonb else '{"state": "none", "unchecked": false, "suburb": null, "suburbs": null, "checked": false, "texted": false, "number_stopped": false}' end
-           from (select 1) one left join public.report_texts o on o.signup_id = s.id and not o.by_mail)
-      else '{}'::jsonb end from public.report_texts_state(s.id) x
+  select x || case when public.report_texts_hidden(p_token, s) then jsonb_build_object('mobile', null, 'call_mobile', null, 'hidden', true) else '{}'::jsonb end   -- 110: in one place
+    from public.report_texts_state(case when public.report_phone_only(p_token, s) then coalesce((s.phone_says->>'texts_row')::uuid, s.id) else s.id end) x   -- 110: the phone hears only of its own number (report_texts_apart)
+$function$;
+
+-- 110: a stop is never lost: one whose request has taken another number since is a note in the texts' log, until that number is turned on again by
+-- someone who has proven it
+CREATE OR REPLACE FUNCTION public.report_text_page_stopped(p_e164 text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select exists (select 1 from public.report_texts x where x.kind = 'sold' and x.mobile_e164 = p_e164 and x.status = 'stopped' and x.checked_at is not null)
+    or exists (select 1 from public.text_log g where g.to_norm = p_e164 and g.status = 'note' and g.purpose = 'page_stop'
+      and not exists (select 1 from public.report_texts x where x.kind = 'sold' and x.mobile_e164 = p_e164 and x.status = 'checked' and x.consent_at > g.created_at))
 $function$;
 
 CREATE OR REPLACE FUNCTION public.report_texts_page(s report_signups)
@@ -305,7 +331,7 @@ CREATE OR REPLACE FUNCTION public.report_public_signup(p jsonb, p_net text, p_sp
 AS $function$
 declare n text := public.offer_net(p_net); fn text; ln text; em text; mo text; mn text; ml text; vi text; tg text; wants boolean; g jsonb;   -- 078: age moved to the guard
   nw text := case when coalesce(btrim(p_wide), '') <> '' then public.offer_net('wide:' || p_wide) end;   -- an IPv6 caller's /48 (the door gives it), else none
-  s public.report_signups;   -- 110: the emailed link is made in report_link_send
+  s public.report_signups; nid uuid;   -- 110: the emailed link is made in report_link_send
 begin
   if jsonb_typeof(p) is distinct from 'object' then raise exception 'Please fill in the form'; end if;
   g := public.report_signup_guard(n, nw, p->>'stamp', p_spam);   -- 078: 068's guards, shared with the sale texts' sign-up
@@ -326,18 +352,24 @@ begin
   wants := coalesce(p->>'wants', '') = 'true';   -- the form's tick: wanted, never consent (that is given on the report)
   perform public.report_hit('report_signup', n);   -- 110: counted first, whatever comes of it
   if nw is not null then perform public.report_hit('report_wide', nw); end if;
-  -- 110: the report opens at once on this phone, with a code of its own (report_signup_put). The one wait is for the email's lock, holding nothing;
-  -- the rest is taken without waiting and tried again (LOCK ORDER, above)
+  -- 110: the report opens at once on this phone, with a code of its own: a sign-up with its person and lead, or, when an open lead already has the
+  -- email, a row of its own (a repeat). The one wait is for the email's lock, holding nothing; the rest is taken without waiting and tried again
+  -- (LOCK ORDER, above), and Tim's rows only for a new lead, so a known email is never the slower or the busier of the two
   for i in 1 .. 8 loop
     begin
       perform pg_advisory_xact_lock(hashtext('report-signup:' || em));   -- one email at a time
-      s := public.report_signup_put(em, n, jsonb_build_object('first_name', fn, 'last_name', ln, 'mobile', mo, 'mobile_norm', mn, 'mainly', ml, 'wants', wants, 'via', vi, 'tag', tg));
+      nid := gen_random_uuid();
+      insert into public.report_signups (id, token_hash, first_name, last_name, mobile, mobile_norm, mainly, wants_update, via, tag, net_hash, email_ask, email_token_hash, email_asked_at, instant_at, opened_at, repeat_of)
+      values (nid, public.report_token_hash(public.report_token(nid)), fn, ln, mo, mn, ml, wants, vi, tg, n, em, public.report_token_hash(public.report_email_token(nid, em)), now(), now(), now(), (public.report_signup_known(em)).id) returning * into s;
+      if s.repeat_of is null then perform public.report_signup_join(nid); select * into s from public.report_signups where id = nid;   -- the lead, straight away
+      elsif public.report_other(s) then perform public.report_known_note(s); end if;   -- another name on the same email: Tim sees it now
       exit;
     exception when lock_not_available then
       if i = 8 then return jsonb_build_object('ok', false, 'reason', 'busy'); end if;   -- nothing made: the page tries again
     end;
     perform pg_sleep(least(0.05 * 2 ^ (i - 1), 0.4) * (0.8 + random() * 0.4));
   end loop;
+  if p ? 'old' then perform public.report_phone_moved(p->>'old', s); end if;   -- "Use a different email": for Tim only
   return public.report_link_send(s);
 end $function$;
 
@@ -567,8 +599,8 @@ begin
     if public.offer_hit_count('report_bad', n, null, interval '1 hour') < 30 then perform public.report_hit('report_bad', n); end if;
     return jsonb_build_object('ok', false, 'reason', 'closed');
   end if;
-  -- 110: another phone that gave a known email, and has opened its link since: the same person, so it has their report
-  if s.repeat_of is not null and s.email_proven_at is not null then
+  -- 110: another phone that gave a known email under the same name, and has opened its link since: the same person, so it has their report
+  if public.report_joined(s) then
     perform public.report_repeat_join(s.id);
     r := public.report_public_report(public.report_mail_code(s), p_net);
     if r->>'ok' = 'true' and exists (select 1 from public.report_texts x where x.signup_id = s.id) then r := r || jsonb_build_object('texts', public.report_texts_state(s.id)); end if;   -- its own number, which could not be made one with theirs
@@ -599,7 +631,7 @@ begin
     return jsonb_build_object('ok', true, 'limited', true, 'first_name', s.first_name, 'from', w.from_on, 'to', w.to_on) || public.report_texts_page(s);
   end if;
   select c.rows into r from public.report_cache c where c.id = 1;
-  return jsonb_build_object('ok', true, 'first_name', s.first_name, 'from', w.from_on, 'to', w.to_on, 'rows', coalesce(r, '[]'::jsonb), 'groups', public.report_groups(),
+  return jsonb_build_object('ok', true, 'first_name', public.report_greet(p_token, s), 'from', w.from_on, 'to', w.to_on, 'rows', coalesce(r, '[]'::jsonb), 'groups', public.report_groups(),
     'look', public.report_look(), 'consent_ask', public.report_consent_ask(),
     'more', jsonb_build_object('address', v.address <> '', 'timing', v.timing, 'call', public.report_call_now(v), 'consent', v.consent, 'wants', v.wants_update, 'off', v.lead_id is null and v.repeat_of is null, 'email', public.report_signup_email(v) is not null),   -- 071: a comma, not the end
     'texts', public.report_texts_shown(p_token, s))
@@ -615,7 +647,7 @@ CREATE OR REPLACE FUNCTION public.report_public_report_kept(p_token text, p_net 
  SET search_path TO 'public'
 AS $function$
 declare j jsonb := public.report_public_report(p_token, p_net); h text := public.report_token_hash(p_token); hk text := public.report_token_hash(p_kept);
-  x public.report_signups; y public.report_signups;   -- 110: x, this phone's own; y, the one whose emailed link was opened (never found by another phone's code: that proves nothing)
+  x public.report_signups; y public.report_signups; other boolean;   -- 110: x, this phone's own; y, the one whose emailed link was opened (never found by another phone's code: that proves nothing)
 begin
   if j->>'ok' is distinct from 'true' then return j; end if;
   select * into y from public.report_signups where email_token_hash = h or (token_hash = h and email_token_hash is null and email is not null);
@@ -625,12 +657,20 @@ begin
     -- 110: the phone that typed the email has opened its link: the same person, so its own code sees everything from now on
     update public.report_signups set phone_says = null where id = x.id and phone_says is not null;
     update public.report_texts set by_mail = false where signup_id = x.id and by_mail;
+    if x.phone_says ? 'texts_row' then   -- its own number, if it gave one meanwhile (report_texts_apart), is theirs too
+      update public.report_signups set email_proven_at = now() where id = (x.phone_says->>'texts_row')::uuid; perform public.report_repeat_join((x.phone_says->>'texts_row')::uuid);
+    end if;
     return j || jsonb_build_object('mine', true, 'texts', public.report_texts_shown(p_kept, public.report_by_token(p_kept)));
   elsif x.repeat_of = y.id then
-    -- 110: another phone that gave this email: what it gave goes on their sign-up and lead (report_repeat_join, on every opening until it is done)
-    update public.report_signups set email_proven_at = now() where id = x.id and email_proven_at is null;
-    j := public.report_public_report(p_kept, p_net);
-    return j || case when exists (select 1 from public.report_signups z where z.id = x.id and (z.more_at is not null or exists (select 1 from public.report_texts t where t.signup_id = z.id))) then jsonb_build_object('mine', true) else '{}'::jsonb end;
+    -- 110: another phone that gave this email (report_repeat_join, on every opening until it is done). Under another name it goes on with its own
+    -- report; on a lead Tim has closed he is told of the one who opened the link, by the name they gave (report_public_notice)
+    other := public.report_other(x);
+    if x.email_proven_at is null then
+      update public.report_signups set email_proven_at = now(), tell_tim = other and exists (select 1 from public.leads l where l.id = y.lead_id and l.status <> 'open') where id = x.id returning * into x;
+      if x.tell_tim then update public.report_signups set tell_tim = false where id = y.id and email_proven_at = now(); end if;
+    end if;
+    perform public.report_repeat_join(x.id);
+    return public.report_public_report(p_kept, p_net) || case when other or exists (select 1 from public.report_signups z where z.id = x.id and (z.more_at is not null or exists (select 1 from public.report_texts t where t.signup_id = z.id))) then jsonb_build_object('mine', true) else '{}'::jsonb end;
   elsif x.instant_at is not null and x.repeat_of is null and x.email_proven_at is null and x.email_ask = public.report_signup_email(y) then
     -- 110: this phone's own, newer sign-up gave the same email (Tim had closed the older one's lead): this link proves it for that one too
     if public.report_email_proven(x.id, x.email_token_hash) = 'done' then
@@ -683,6 +723,7 @@ begin
     perform pg_sleep(least(0.05 * 2 ^ (i - 1), 0.4) * (0.8 + random() * 0.4));
   end loop;
   select * into s from public.report_signups where id = (select x.signup_id from public.report_texts x where x.id = r.id);   -- 110
+  if exists (select 1 from public.report_signups x where x.id = s.repeat_of and x.phone_says->>'texts_row' = s.id::text) then select * into s from public.report_signups where id = s.repeat_of; end if;   -- 110: that phone's own number (report_texts_apart): its own report
   wall := public.report_signup_wall(s);
   perform public.report_cache_fresh();
   if g.purpose = 'report_sold' and coalesce(cardinality(g.sale_ids), 0) > 0 then
@@ -700,9 +741,9 @@ begin
       opened_at = coalesce(opened_at, now()), last_opened_at = now(), open_count = open_count + 1 where id = s.id returning * into s;
   end if;
   -- 110: a number given through the emailed link opens with that link's code, never the phone's that typed the email
-  tk := case when r.by_mail and s.email_proven_at is not null then public.report_mail_code(s) else public.report_token(s.id) end;
+  tk := case when r.by_mail then public.report_mail_code(s) else public.report_token(s.id) end;
   return jsonb_build_object('ok', true, 'token', tk, 'suburb', g.lands,   -- 077: the suburb the text was about, for the page to open on
-    'view', vw, 'open', not wall, 'first_name', s.first_name, 'home', home, 'others', others, 'gone', g.purpose = 'report_sold' and home is null) || public.report_texts_page(public.report_seen(tk, s)) || jsonb_build_object('texts', public.report_texts_shown(tk, s));   -- 110: only what that code may see
+    'view', vw, 'open', not wall, 'first_name', public.report_greet(tk, s), 'home', home, 'others', others, 'gone', g.purpose = 'report_sold' and home is null) || public.report_texts_page(public.report_seen(tk, s)) || jsonb_build_object('texts', public.report_texts_shown(tk, s));   -- 110: only what that code may see
 end $function$;
 
 CREATE OR REPLACE FUNCTION public.report_text_proven(p_req uuid)
@@ -779,79 +820,29 @@ CREATE OR REPLACE FUNCTION public.report_public_text_email(p_token text, p_net t
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-declare s public.report_signups; em text := lower(btrim(coalesce(p_email, ''))); ch boolean; o public.report_signups; k uuid; nms text; l public.leads; pl public.person_links; cid uuid; t0 timestamptz := clock_timestamp();   -- 110: from ch on
+declare s public.report_signups; em text := lower(btrim(coalesce(p_email, ''))); n text := public.offer_net(p_net);
 begin
   s := public.report_by_token(p_token);
   if s.id is null or s.opened_at is null then return jsonb_build_object('ok', false, 'reason', 'closed'); end if;
-  -- 110: also from a report that opened at once: "Send it again", or "Use a different email". Whoever has shown the email is theirs has nothing to
-  -- send; the phone that only typed it is never told that its link has been opened, so it is answered as before. The answer always has this
-  -- phone's code (phone): its own again, or a new one
+  -- 110: also "Send it again", from a report that opened at once. Whoever has shown the email is theirs has nothing to send; the phone that only
+  -- typed it is never told that its link has been opened, so it is answered as before
   if not public.report_signup_wall(s) and not public.report_phone_only(p_token, s) then return jsonb_build_object('ok', true, 'open', true, 'send', false, 'phone', p_token); end if;
   if not public.report_email_ok(em) then raise exception 'Please check your email address'; end if;
-  -- 110: everything is taken without waiting, this sign-up first, and tried again (LOCK ORDER, at the top). Two people changing to each other's
-  -- email at once would otherwise wait for each other
-  for i in 1 .. 8 loop
-    begin
-      select * into s from public.report_signups where id = s.id for update nowait;
-      if s.id is null then return jsonb_build_object('ok', false, 'reason', 'closed'); end if;
-      if not public.report_signup_wall(s) and not public.report_phone_only(p_token, s) then return jsonb_build_object('ok', true, 'open', true, 'send', false, 'phone', p_token); end if;   -- opened meanwhile
-      if public.offer_hit_count('report_send', 'sig:' || s.id::text, null, interval '1 day') >= 3 then return jsonb_build_object('ok', false, 'reason', 'too_many_emails'); end if;
-      ch := s.email_ask is distinct from em; o := s;
-      if not pg_try_advisory_xact_lock(hashtext('report-signup:' || em)) or (ch and s.email_ask is not null and not pg_try_advisory_xact_lock(hashtext('report-signup:' || s.email_ask))) then
-        raise exception using errcode = 'lock_not_available', message = 'The email is busy';
-      end if;
-      if ch and (s.email_proven_at is not null or exists (select 1 from public.report_signups x where x.repeat_of = s.id)) then
-        -- the email it leaves is confirmed, or another phone gave it too: that sign-up, its lead and its links stay as they are, and this phone
-        -- goes on with a sign-up of its own under the email it now gives, with the name and the answers it already gave (never a call or a number)
-        s := public.report_signup_put(em, o.net_hash, jsonb_build_object('first_name', o.first_name, 'last_name', o.last_name, 'mainly', o.mainly, 'wants', o.wants_update, 'via', o.via, 'tag', o.tag));
-        insert into public.offer_hits (kind, net, at) select h.kind, 'sig:' || s.id::text, h.at from public.offer_hits h where h.kind = 'report_send' and h.net = 'sig:' || o.id::text;   -- its 3 a day go with it
-        o := public.report_seen(p_token, o); o.call_asked_at := null;
-        perform public.report_answers_put(o, s.id, public.report_token(s.id));
-        select * into o from public.report_signups where id = o.id;
-        select string_agg(distinct x.first_name || ' ' || x.last_name, ', ') into nms from public.report_signups x where x.repeat_of = o.id and lower(x.first_name || x.last_name) <> lower(o.first_name || o.last_name);
-        begin   -- a line on the lead it leaves. Only that: when Tim has that lead just now, it is left out in the end
-          select * into l from public.leads where id = o.lead_id for no key update nowait;
-          update public.leads set notes = left(concat_ws(E'\n', nullif(l.notes, ''), 'Sales report, ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY') || ': the phone that signed up as ' || o.first_name || ' ' || o.last_name || ' has since given another email, ' || em || '.'
-            || case when nms is not null then ' ' || o.email_ask || ' may be the email of ' || nms || ', who typed it on another phone.' when o.email_proven_at is not null then ' ' || o.email_ask || ' was opened on another device, so it may be someone else''s.' else '' end), 20000) where id = l.id;
-        exception when lock_not_available then if i < 4 then raise; end if;
-        end;
-        -- two people from one phone: Tim is asked. A question the new one's name had already raised about someone else goes in the notes
-        if s.lead_id is not null then
-          select x.id into cid from public.crm_contacts x where x.id in (o.contact_id, l.contact_id) and x.archived_at is null and x.id <> s.contact_id order by x.id = o.contact_id desc limit 1;
-          if cid is not null then
-            perform 1 from public.crm_contacts x where x.id = cid for key share nowait;
-            select * into pl from public.person_links x where x.source = 'lead' and x.source_id = s.lead_id;
-            if pl.doubt is not null and pl.doubt_contact_id is distinct from cid then update public.leads set notes = concat_ws(E'\n', nullif(notes, ''), 'Sales report: ' || pl.doubt) where id = s.lead_id; end if;
-            update public.person_links set doubt = 'Same phone as ' || o.first_name || ' ' || o.last_name || ', who first gave another email. Check whether they are the same person.', doubt_contact_id = cid, updated_at = now() where id = pl.id;
-          end if;
-        end if;
-      else
-        -- a typing slip, or the same email again: the same sign-up, person and lead, with a new emailed link when the email is new
-        if s.repeat_of is not null and ch then k := (public.report_signup_known(em)).id; else k := s.repeat_of; end if;   -- a repeat follows the email it now gives
-        update public.report_signups set email_ask = em, email_token_hash = public.report_token_hash(public.report_email_token(id, em)), email_asked_at = now(), instant_at = coalesce(instant_at, now()), repeat_of = k, send_error = null
-         where id = s.id returning * into s;   -- the report opens now
-        if o.repeat_of is not null and ch then
-          perform public.report_known_step(o, 'Call ' || o.first_name || ' ' || o.last_name || ': asked on another phone, which has since given another email');
-          if k is null then   -- nobody has it: a sign-up of its own, with what it gave
-            update public.report_signups set address = '', timing = null, own_home = null, own_away = null, call_asked_at = null, call_mailed_at = null, call_mail_error = null where id = s.id;
-            perform public.report_signup_join(s.id);
-            perform public.report_answers_put(o, s.id, p_token);
-            update public.report_texts set proven_at = null where signup_id = s.id;
-            perform public.report_text_proven(x.id) from public.report_texts x where x.signup_id = s.id and x.checked_at is not null;
-          elsif public.report_call_now(s) then perform public.report_known_step(s);
-          end if;
-          select * into s from public.report_signups where id = s.id;
-        end if;
-      end if;
-      exit;
-    exception when lock_not_available then
-      if i = 8 or clock_timestamp() - t0 > interval '4 seconds' then return jsonb_build_object('ok', false, 'reason', 'busy'); end if;
-      s := public.report_by_token(p_token);
-      if s.id is null then return jsonb_build_object('ok', false, 'reason', 'closed'); end if;
-    end;
-    perform pg_sleep(least(0.05 * 2 ^ (i - 1), 0.4) * (0.8 + random() * 0.4));
-  end loop;
+  select * into s from public.report_signups where id = s.id for no key update;   -- 110: (a form with this email only points at this row, so neither waits for the other)
+  if s.id is null then return jsonb_build_object('ok', false, 'reason', 'closed'); end if;
+  if not public.report_signup_wall(s) and not public.report_phone_only(p_token, s) then return jsonb_build_object('ok', true, 'open', true, 'send', false, 'phone', p_token); end if;   -- opened meanwhile
+  -- 110: once the report is open its email stands: a different one is the form again (report_public_signup, with that one's limits), whatever is so of
+  -- either email. And sending again counts as filling in the form does, so one network never gets more emails out of us than the form allows it
+  if s.instant_at is not null then
+    if em is distinct from s.email_ask then return jsonb_build_object('ok', false, 'reason', 'other_email'); end if;
+    if public.offer_hit_count('report_signup', n, null, interval '1 day') + public.offer_hit_count('report_spam', n, null, interval '1 day') >= 10 then return jsonb_build_object('ok', false, 'reason', 'busy_network'); end if;
+  end if;
+  if public.offer_hit_count('report_send', 'sig:' || s.id::text, null, interval '1 day') >= 3 then return jsonb_build_object('ok', false, 'reason', 'too_many_emails'); end if;
   perform public.report_hit('report_send', 'sig:' || s.id::text);
+  if s.instant_at is not null then perform public.report_hit('report_signup', n); end if;   -- 110
+  perform pg_advisory_xact_lock(hashtext('report-signup:' || em));
+  update public.report_signups set email_ask = em, email_token_hash = public.report_token_hash(public.report_email_token(id, em)), email_asked_at = now(), instant_at = coalesce(instant_at, now()), send_error = null
+   where id = s.id returning * into s;   -- 110: the report opens now
   return public.report_link_send(s) || jsonb_build_object('now', true);   -- 110: now: the report is open to this phone
 end $function$;
 
@@ -872,7 +863,7 @@ begin
       'email_asked_at', case when s.email_proven_at is null then s.email_asked_at end)   -- 078: asked for the full report by email, not opened yet (the email itself is not shown until it is)
       || jsonb_build_object('email_typed', case when s.repeat_of is null then public.report_email_typed(s) else s.email_ask end,   -- 110: typed, not confirmed: to read, never to send to
            'email_elsewhere', case when s.repeat_of is null and s.email is null and s.email_proven_at is null and s.instant_at is not null and public.report_email_typed(s) is null then s.email_ask end,   -- 110: confirmed on another sign-up of this lead (two goals joined)
-           'another', s.repeat_of is not null, 'same', s.repeat_of is not null and s.email_proven_at is not null)   -- 110: another phone that gave this lead's email; same: it has opened the emailed link, so it is theirs
+           'another', s.repeat_of is not null, 'same', public.report_joined(s), 'other_name', public.report_other(s), 'confirmed', s.email_proven_at is not null)   -- 110: another phone that gave this lead's email; confirmed: it has opened the emailed link; same: and under the same name, so it is theirs
       -- 069: Relab's finds and Tim's tick, and Lives in
       || jsonb_build_object('relab_state', s.relab_state, 'relab_finds', s.relab_finds, 'relab_looked_at', s.relab_looked_at, 'relab_pick', s.relab_pick,
            'relab_ticked_at', s.relab_ticked_at, 'lives', public.report_lives_in(s, (select public.report_suburb_lib())))   -- 071: the texts follow (this line no longer closes the list)
@@ -892,7 +883,7 @@ begin
            from (select 1) one left join public.report_texts t on t.signup_id = s.id and t.kind = 'sold' left join public.report_texts c on c.signup_id = s.id and c.kind = 'call'))   -- 071
       order by s.repeat_of is not null, s.created_at), '[]'::jsonb)   -- 071. 110: other phones last
     from public.report_signups s where s.lead_id = p_lead
-      or (s.repeat_of in (select k.id from public.report_signups k where k.lead_id = p_lead) and (s.more_at is not null or exists (select 1 from public.report_texts x where x.signup_id = s.id))));   -- 110: another phone, once it has given anything: its sale texts (Tim can stop them here), a call, its answers
+      or (s.repeat_of in (select k.id from public.report_signups k where k.lead_id = p_lead) and (public.report_other(s) or s.more_at is not null or exists (select 1 from public.report_texts x where x.signup_id = s.id))));   -- 110: another phone, straight away under another name, else once it has given anything: its sale texts (Tim can stop them here), a call, its answers
 end $function$;
 
 CREATE OR REPLACE FUNCTION public.agent_report_follow()
@@ -938,30 +929,25 @@ declare s public.report_signups; r public.report_texts; c public.report_texts; e
   newnum boolean; owed boolean; again boolean; first_ boolean; fname text; w jsonb := public.report_texts_ask(); nhits int; pv text;
   proven boolean; recent boolean;   -- (third review)
   ents text[];   -- 077: every suburb they chose, in their order
-  po boolean; mail_ boolean; sig text; ty text; r0 uuid; c0 uuid;   -- 110: asked by the phone that typed the email; with the emailed link; whose 3 a day; the number typed; one given through the emailed link, which this one takes the place of
+  mail_ boolean; sig text;   -- 110: asked with the emailed link; whose 3 a day
   hid jsonb := '{}';   -- 078: hidden, when the page must not be told this number (it is for Tim's email only)
 begin
   if jsonb_typeof(p) is distinct from 'object' then raise exception 'Nothing to save'; end if;
   s := public.report_by_token(p_token);
   if s.id is null or s.opened_at is null then return jsonb_build_object('ok', false, 'reason', 'closed'); end if;
   -- 110: another phone that has opened the emailed link since, with nothing left of its own: it is their report's
-  if s.repeat_of is not null and s.email_proven_at is not null and not exists (select 1 from public.report_texts x where x.signup_id = s.id) then return public.report_public_texts(public.report_mail_code(s), p_net, p); end if;
+  if public.report_joined(s) and not exists (select 1 from public.report_texts x where x.signup_id = s.id) then return public.report_public_texts(public.report_mail_code(s), p_net, p); end if;
   -- (fourth review) the lock order (the top of this file): the sign-up row first (a new request row takes a key-share lock on it, so
   -- an opened link holding it while it waits for the advisory lock below would otherwise deadlock with this), then the advisory lock
   select * into s from public.report_signups where id = s.id for update;   -- 110: read again, now it is held
-  po := public.report_phone_only(p_token, s); mail_ := s.token_hash <> public.report_token_hash(p_token); sig := 'sig:' || s.id::text || case when mail_ then ':mail' else '' end;   -- 110: each code its own 3 a day, so neither hears of the other's
+  if public.report_phone_only(p_token, s) and s.phone_says ? 'texts_row' then return public.report_public_texts(public.report_token((s.phone_says->>'texts_row')::uuid), p_net, p); end if;   -- 110: a number was given through the emailed link: this phone's own has its own row, and it hears of no other (report_texts_apart)
+  mail_ := s.token_hash <> public.report_token_hash(p_token); sig := 'sig:' || s.id::text || case when mail_ then ':mail' else '' end;   -- 110: each code its own 3 a day, so neither hears of the other's
   perform pg_advisory_xact_lock(hashtext('report-texts:' || s.id::text));
   if coalesce(p->>'stop', '') = 'true' then perform pg_advisory_xact_lock(hashtext('text-stop:' || x.mobile_e164)) from public.report_texts x where x.signup_id = s.id and x.kind = 'sold'; end if;   -- 110: before any request row, as text_stop_number and Tim's "turn back on" do
   select * into r from public.report_texts where signup_id = s.id and kind = 'sold' for update;
   select * into c from public.report_texts where signup_id = s.id and kind = 'call' for update;
   on_ := coalesce((select texts_on from public.offer_settings limit 1), false) and not public.report_texts_held();   -- (third review) held: as off
   if public.report_texts_hidden(p_token, s) then hid := jsonb_build_object('hidden', true); end if;   -- 078. 110: in one place
-  if po then   -- 110: the phone hears nothing of a number given through the emailed link, and can't stop it. The same number typed here is its own too; another one takes its place below, once it is kept
-    ty := public.report_text_e164(p->>'mobile');
-    update public.report_texts set by_mail = false where signup_id = s.id and by_mail and mobile_e164 = ty;
-    if r.by_mail and r.mobile_e164 is distinct from ty then r0 := r.id; r := null; end if;
-    if c.by_mail and c.mobile_e164 is distinct from ty then c0 := c.id; c := null; end if;
-  end if;
   -- their own stop: always honoured. 078: and once more while stopped already (a page left open), so Tim's button never undoes one he hasn't seen
   if coalesce(p->>'stop', '') = 'true' then
     if r.id is not null then
@@ -976,11 +962,12 @@ begin
   -- someone else's: whoever opens it must not be able to move the texts, or Tim's call, to another number. Their phone's own link can.
   -- A stop is always honoured, whichever link asks, above; only their phone's own link turns them back on.)
   mo := case when public.report_signup_wall(s) or hid ? 'hidden' then '' else btrim(coalesce(p->>'mobile', '')) end;
+  if mail_ and mo <> '' then perform public.report_texts_apart(s.id); end if;   -- 110
   -- "Ask Tim to call me": the call's own row only (never the sold request)
   if coalesce(p->>'call', '') = 'true' then
     if mo = '' then
       -- a number of theirs already proven by a text link; else the one they gave last, not checked (or the old form's: nothing said)
-      select x.mobile into pv from public.report_texts x where x.signup_id = s.id and x.checked_at is not null and not (po and x.by_mail) order by x.checked_at desc limit 1;
+      select x.mobile into pv from public.report_texts x where x.signup_id = s.id and x.checked_at is not null order by x.checked_at desc limit 1;
       if pv is not null then return jsonb_build_object('ok', true, 'mobile', pv, 'checked', true, 'send', null) || hid; end if;
       return jsonb_build_object('ok', true, 'mobile', coalesce(c.mobile, r.mobile, s.mobile), 'checked', case when c.id is not null or r.id is not null then false end, 'send', null) || hid;
     end if;
@@ -990,11 +977,10 @@ begin
     if pv is null and public.report_text_proven_by(s.id, e164) then pv := mo; end if;   -- (third review) proven by an earlier link of theirs
     if pv is not null then return jsonb_build_object('ok', true, 'mobile', pv, 'checked', true, 'send', null); end if;   -- already proven: nothing sent
     if s.repeat_of is not null then perform public.report_known_note(s, 'gave the mobile ' || mo || ' for a call, not checked.'); end if;   -- 110: for Tim; it is on this row either way, which he sees on the lead
-    if not public.report_text_replaced(c0) then return jsonb_build_object('ok', false, 'reason', 'busy'); end if;   -- 110
     nhits := public.offer_hit_count('report_texts', sig, null, interval '1 day');   -- (review) counted toward the 3 a day
     perform public.report_hit('report_texts', sig);
     if c.id is null then
-      insert into public.report_texts (signup_id, kind, suburb, mobile, mobile_e164, status, by_mail) values (s.id, 'call', null, mo, e164, 'waiting', mail_) returning * into c;
+      insert into public.report_texts (signup_id, kind, suburb, mobile, mobile_e164, status, by_mail) values (s.id, 'call', null, mo, e164, 'waiting', mail_ and s.phone_says is not null) returning * into c;   -- 110: by_mail
     elsif c.mobile_e164 <> e164 then
       update public.report_texts set mobile = mo, mobile_e164 = e164, asked_at = now(), checked_at = null, proven_at = null, pending_to = null,
         status = 'waiting', stopped_at = null, stop_how = null,
@@ -1012,7 +998,7 @@ begin
       cap := public.report_text_cap();
       if cap is null then
         code := public.report_text_code();
-        fname := public.report_text_gsm(s.first_name);
+        fname := public.report_text_gsm(coalesce(public.report_greet(p_token, s), ''));   -- 110
         fname := case when fname = '' or fname ~ '\.[A-Za-z]' or length(fname) > 20 then '' else ' ' || fname end;
         snd := public.report_text_queue(c.id, e164, 'Thanks' || fname || '. Tim McGuire, McGuire Real Estate, will call you on this number soon. Your report: ' || public.report_text_link(code) || ' Reply STOP to end.',
           'report_call', code, null);
@@ -1055,13 +1041,15 @@ begin
     if cap is not null then return jsonb_build_object('ok', false, 'reason', 'busy_texts') || cap; end if;
   end if;
   if s.repeat_of is not null and newnum then perform public.report_known_note(s, 'gave the mobile ' || mo || ' for sale texts, not checked yet.'); end if;   -- 110: as above; said again, checked, when their text's link is opened (report_text_proven)
-  if not public.report_text_replaced(r0) then return jsonb_build_object('ok', false, 'reason', 'busy'); end if;   -- 110
   perform public.report_hit('report_texts', sig);
   -- (third review) a proven number is on at once: checked now (written as a checked mobile by report_text_proven, or by the daily run)
   if r.id is null then
     insert into public.report_texts (signup_id, kind, suburb, suburbs, mobile, mobile_e164, status, checked_at, consent_words, consent_at, seen_to, by_mail)
-    values (s.id, 'sold', ent, ents, mo, e164, case when proven then 'checked' else 'waiting' end, case when proven then now() end, w->>'words', now(), now(), mail_) returning * into r;   -- (third review) proven
+    values (s.id, 'sold', ent, ents, mo, e164, case when proven then 'checked' else 'waiting' end, case when proven then now() end, w->>'words', now(), now(), mail_ and s.phone_says is not null) returning * into r;   -- (third review) proven
   elsif newnum then
+    -- 110: the old number's stop is kept (report_text_page_stopped), with what they had said yes to
+    if r.status = 'stopped' and r.checked_at is not null then insert into public.text_log (to_norm, body, purpose, status, created_at) values (r.mobile_e164,
+      left('Stopped on their report, which has given another mobile since.' || coalesce(' Said yes ' || to_char(r.consent_at at time zone 'Pacific/Auckland', 'FMDD Mon YYYY, HH24:MI') || ': ' || r.consent_words, ''), 1600), 'page_stop', 'note', r.stopped_at); end if;
     update public.report_texts set suburb = ent, suburbs = ents, mobile = mo, mobile_e164 = e164, status = case when proven then 'checked' else 'waiting' end, asked_at = now(),   -- (third review) proven
       checked_at = case when proven then now() end, proven_at = null,   -- (third review) proven
       stopped_at = null, stop_how = null, consent_words = w->>'words', consent_at = now(), seen_to = now(), pending_to = null where id = r.id returning * into r;
@@ -1101,7 +1089,7 @@ declare n text := public.offer_net(p_net); s public.report_signups; l public.lea
 begin
   if jsonb_typeof(p) is distinct from 'object' then raise exception 'Nothing to save'; end if;
   s := public.report_by_token(p_token);
-  if s.repeat_of is not null and s.email_proven_at is not null then return public.report_public_more(public.report_mail_code(s), p_net, p); end if;   -- 110: another phone that has opened the emailed link since: it is theirs
+  if public.report_joined(s) then return public.report_public_more(public.report_mail_code(s), p_net, p); end if;   -- 110: another phone of theirs that has opened the emailed link since
   if s.id is null or s.opened_at is null or (s.lead_id is null and s.repeat_of is null) then return jsonb_build_object('ok', false, 'reason', 'closed'); end if;
   sig := 'sig:' || s.id::text || case when s.token_hash <> public.report_token_hash(p_token) then ':mail' else '' end;   -- 110: each code its own, so neither hears of the other's
   if public.offer_hit_count('report_more', sig, null, interval '1 hour') >= 20 then return jsonb_build_object('ok', false, 'reason', 'busy_network'); end if;
@@ -1123,7 +1111,7 @@ begin
         || coalesce((select x.suburbs from public.report_texts x where x.signup_id = s.id and x.kind = 'sold'), '{}')) e where e = p->>'own_in' limit 1), 'Dunedin');
   end if;
   -- 110: a repeat (a phone that typed an email a sign-up with an open lead already has): what it gives is kept on its own row, for its own page and
-  -- for Tim to see on the known lead, with one "not confirmed" line in that lead's notes. A call is a step due now there, and his email. Nothing else
+  -- for Tim to see on the known lead, with one line in that lead's notes, under its own name. A call is a step due now there, and his email. Nothing else
   -- of that person's changes, and nothing here waits for Tim or says "busy", which would hint that the email is known (report_known_note, _step)
   if s.repeat_of is not null then
     if a <> '' and lower(a) <> lower(s.address) then lines := lines || ', gave the address ' || a; end if;
@@ -1134,13 +1122,17 @@ begin
     update public.report_signups set address = case when a <> '' then a else address end, timing = coalesce(tm, timing), own_home = coalesce(ow, own_home), own_away = coalesce(aw, own_away),
       call_asked_at = case when callnew then now() else call_asked_at end, call_mailed_at = case when callnew then null else call_mailed_at end, call_mail_error = case when callnew then null else call_mail_error end,
       more_at = now() where id = s.id returning * into s;
+    if coalesce(p->>'consent', '') = 'true' and not s.consent and s.email_proven_at is not null then   -- someone else with that email, who has shown it is theirs: Tim adds them himself
+      update public.report_signups set consent = true, consent_at = now(), consent_words = public.report_consent_words() where id = s.id returning * into s;
+      lines := lines || ', said yes to your monthly market update';
+    end if;
     if lines <> '' then perform public.report_known_note(s, substr(lines, 3) || '.'); end if;
     if callnew then why := public.report_known_step(s); end if;
     return jsonb_build_object('ok', true, 'more', jsonb_build_object('address', s.address <> '', 'timing', s.timing, 'call', public.report_call_now(s), 'consent', s.consent, 'wants', s.wants_update,
         'own', case when s.own_home like 'in %' then 'here' else s.own_home end, 'away', s.own_away))
       || case when callnew then jsonb_build_object('call_new', true, 'id', s.id, 'lead_id', (select x.lead_id from public.report_signups x where x.id = s.repeat_of),
            'tim_email', (select nullif(x.email, '') from public.site_profile x where x.id),
-           'person', jsonb_build_object('name', s.first_name || ' ' || s.last_name, 'email', null, 'email_typed', s.email_ask, 'repeat', why, 'mobile', s.mobile, 'via', s.via, 'way_in', s.way_in, 'tag', s.tag, 'mainly', s.mainly,
+           'person', jsonb_build_object('name', s.first_name || ' ' || s.last_name, 'email', null, 'email_typed', s.email_ask, 'repeat', why, 'confirmed', s.email_proven_at is not null, 'mobile', s.mobile, 'via', s.via, 'way_in', s.way_in, 'tag', s.tag, 'mainly', s.mainly,
              'address', s.address, 'timing', s.timing, 'consent', s.consent, 'wants', s.wants_update, 'step', why = 'step', 'connected', false)) else '{}'::jsonb end;
   end if;
   -- (seventh review) Every row of Tim's records that these steps change or point at is taken in one go, WITHOUT WAITING: the lead,
@@ -1359,7 +1351,7 @@ begin
   elsif p_kind = 'call' then
     update public.report_signups set call_mailed_at = case when p_error is null then now() else call_mailed_at end, call_mail_error = left(p_error, 300) where id = p_id;
     -- 110: a repeat's step, when Tim had that lead just as they asked
-    perform public.report_known_step(x) from public.report_signups x where x.id = p_id and x.repeat_of is not null and x.email_proven_at is null and public.report_call_now(x);
+    perform public.report_known_step(x) from public.report_signups x where x.id = p_id and x.repeat_of is not null and not public.report_joined(x) and public.report_call_now(x);
   elsif p_kind = 'closed' then   -- 110: Tim knows (report_public_notice). When the email didn't go, the next opening tries again
     update public.report_signups set tell_tim = false where id = p_id and p_error is null;
   end if;
@@ -1371,9 +1363,10 @@ create or replace function public.report_public_notice(p_token text) returns jso
 declare s public.report_signups := public.report_by_token(p_token);
 begin
   if s.id is null then return '[]'::jsonb; end if;
-  update public.report_signups x set tell_tim = false where x.tell_tim and public.report_signup_email(x) = public.report_signup_email(s) and exists (select 1 from public.leads l where l.id = x.lead_id and l.status = 'open');
-  return (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'name', x.first_name || ' ' || x.last_name, 'email', public.report_signup_email(x), 'lead_id', x.lead_id, 'tim_email', (select nullif(p.email, '') from public.site_profile p where p.id)) order by x.created_at), '[]'::jsonb)
-    from public.report_signups x where x.tell_tim and public.report_signup_email(x) = public.report_signup_email(s));
+  update public.report_signups x set tell_tim = false from public.report_signups k join public.leads l on l.id = k.lead_id where x.tell_tim and k.id = coalesce(x.repeat_of, x.id) and l.status = 'open' and public.report_signup_email(x) = public.report_signup_email(s);
+  -- lead_name: when who confirmed it is not who that lead is for
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'name', x.first_name || ' ' || x.last_name, 'lead_name', case when x.repeat_of is not null then k.first_name || ' ' || k.last_name end, 'email', public.report_signup_email(x), 'lead_id', k.lead_id, 'tim_email', (select nullif(p.email, '') from public.site_profile p where p.id)) order by x.created_at), '[]'::jsonb)
+    from public.report_signups x join public.report_signups k on k.id = coalesce(x.repeat_of, x.id) where x.tell_tim and public.report_signup_email(x) = public.report_signup_email(s));
 end $$;
 
 -- 4. a reader of Tim's emails: the report as it is, with no sign-up. Nothing is kept about them but the count for the limits
@@ -1405,7 +1398,8 @@ end $$;
 -- 5. who may call the new ones (the changed ones keep theirs)
 revoke all on function public.report_tag_reader(text), public.report_signup_known(text), public.report_mail_code(public.report_signups), public.report_phone_only(text, public.report_signups),
   public.report_seen(text, public.report_signups), public.report_texts_hidden(text, public.report_signups), public.report_call_now(public.report_signups), public.report_email_typed(public.report_signups),
-  public.report_signup_own(public.report_signups, uuid), public.report_signup_put(text, text, jsonb), public.report_link_send(public.report_signups), public.report_known_note(public.report_signups, text),
-  public.report_known_step(public.report_signups, text), public.report_answers_put(public.report_signups, uuid, text), public.report_text_replaced(uuid), public.report_repeat_join(uuid) from public, anon, authenticated, service_role;
+  public.report_signup_own(public.report_signups, uuid), public.report_name_key(public.report_signups), public.report_other(public.report_signups), public.report_joined(public.report_signups),
+  public.report_greet(text, public.report_signups), public.report_link_send(public.report_signups), public.report_lead_line(uuid, text), public.report_known_note(public.report_signups, text), public.report_phone_moved(text, public.report_signups),
+  public.report_known_step(public.report_signups, boolean), public.report_texts_apart(uuid), public.report_repeat_join(uuid) from public, anon, authenticated, service_role;
 revoke all on function public.report_public_open_from(text, text), public.report_public_photos_from(text, text, uuid[]), public.report_public_notice(text) from public, anon, authenticated;
 grant execute on function public.report_public_open_from(text, text), public.report_public_photos_from(text, text, uuid[]), public.report_public_notice(text) to service_role;

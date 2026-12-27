@@ -13,7 +13,8 @@
 //            (110) the report opens at once: the answer carries this phone's own code (token), never the emailed link's, and whether the
 //            email went (mailed). The email typed is not confirmed until its link is opened. The answer is the same, at the same fixed time,
 //            for a known email and a new one; a robot gets a code that opens nothing. Only a page that says it knows how (now: true) is given
-//            the code: one saved from before says "Check your email", as it did.
+//            the code: one saved from before says "Check your email", as it did. "Use a different email" is this same form, with the code this
+//            phone had (old): for Tim's notes only, and nothing in the answer or its limits changes with it.
 //   text_signup: (078, onboarding/TEXT-SIGNUP-PLAN.md) the sale texts' own sign-up, from its page or the panel on the public report: name,
 //            mobile and suburbs, no email. The same bot guard, limits and spam answer as signup. One text goes (its link checks the number
 //            and opens "Your texts are on"). The page is told the same whatever the number: new, waiting, on or stopped, and always SIGNUP_MS
@@ -24,9 +25,9 @@
 //   text_email: (078) "Email me the report", from the pages a text opens: one email, with the person's own token. The database keeps it as
 //            asked for only; it becomes theirs when the link in that email is opened. The answer is the same whether or not the email is
 //            known, at the same fixed time, with the email sent (and a failure recorded) in the background, and never carries the emailed link. (110) The
-//            report opens at once (open and now: true), with mailed as signup's; also "Send it again" and "Use a different email".
-//            The answer always carries this phone's code (token): the one it had, or a new one when it now has a sign-up of its own. open without
-//            now: their report is open already, nothing sent.
+//            report opens at once (open and now: true), with mailed as signup's and this phone's own code (token); also "Send it again". A report
+//            that is open keeps its email: any other is "other_email", whatever that email is (the page has the form for it). open without
+//            now: they have shown the email is theirs, nothing sent.
 //   report:  the whole report, with the person's own link (the token). (078) Someone with no proven email (limited: true) gets who they
 //            are, their texts and the public counts, and no row of it: the database decides that, for every action here. The first open makes the person and the lead, or joins them
 //            to someone on record by the proven email only. (110) An email confirmed on a lead Tim has closed: he is emailed once, after the
@@ -226,11 +227,11 @@ const REPEAT_CALL: Record<string, string> = {
 };
 export function callEmail(p: any): { subject: string; html: string } {
   p = p && typeof p === "object" ? p : {};
-  const other = typeof p.repeat === "string" && p.repeat !== "";   // 110
+  const other = typeof p.repeat === "string" && p.repeat !== "", sure = p.confirmed === true;   // 110: sure: under another name, and that phone has opened the emailed link
   const checked = p.mobile_checked === true ? " (checked by text)" : p.mobile_checked === false ? " (not checked yet)" : "";   // 071
   const rows: [string, string][] = [
     ["Mobile", p.mobile ? `<a href="tel:${esc(String(p.mobile).replace(/[^0-9+]/g, ""))}">${esc(p.mobile)}</a>${checked}` : ""],
-    ["Email", p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : p.email_typed ? `${esc(p.email_typed)} (typed, not confirmed)` : ""],   // 110: never a link to write to until it is theirs
+    ["Email", p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : p.email_typed ? `${esc(p.email_typed)} ${sure ? "(confirmed, also given under another name)" : "(typed, not confirmed)"}` : ""],   // 110: never a link to write to until it is theirs
     ["Came in", esc(cameIn(p))],   // 078
     ["Says", esc(MAINLY[p.mainly] || "")],
     ["Address", esc(p.address || "")],
@@ -242,18 +243,18 @@ export function callEmail(p: any): { subject: string; html: string } {
     html: box(`<p>${esc(p.name || "Someone")} asked you to call them ${p.appraisal === true ? "about a free appraisal, from your home sale texts." : "from the Dunedin Sales Report."}</p>
 <table style="border-collapse:collapse;width:100%">${rows.map(([k, v]) => `<tr><td style="padding:6px 10px 6px 0;border-bottom:1px solid #E4E0DA;color:#6E6A65;vertical-align:top;white-space:nowrap">${k}</td><td style="padding:6px 0;border-bottom:1px solid #E4E0DA">${v}</td></tr>`).join("")}</table>
 <p>${other ? REPEAT_CALL[p.repeat] || REPEAT_CALL.busy : (p.phone === true ? "They asked on the phone that signed up. The email was confirmed on another device. " : "") + (p.step === true ? "They are on Needs you, with the call as their next step." : "No step was made, because you have closed this lead or made it a file.")} Open Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>
-<p style="color:#6E6A65;font-size:13.5px">${other ? "They asked on a phone that hasn't opened the link we emailed, so who they are is not confirmed. Check when you call." : p.connected === true ? "You have already connected with them." : "They are a lead until you tap \"I've connected\"."} Nothing has gone to LockedOn or ActivePipe from the report.</p>`),
+<p style="color:#6E6A65;font-size:13.5px">${other ? sure ? "They have opened the link we emailed, so the email is theirs too, but the lead with it is under another name." : "They asked on a phone that hasn't opened the link we emailed, so who they are is not confirmed. Check when you call." : p.connected === true ? "You have already connected with them." : "They are a lead until you tap \"I've connected\"."} Nothing has gone to LockedOn or ActivePipe from the report.</p>`),
   };
 }
 
 // (110) someone confirmed their email on a lead Tim had closed: told once, so it is never silent. Only he opens the lead again
 export function closedEmail(n: any): { subject: string; html: string } {
   n = n && typeof n === "object" ? n : {};
-  const name = String(n.name || "Someone");
+  const name = String(n.name || "Someone"), lead = n.lead_name ? `the lead with that email, ${esc(n.lead_name)}` : "their lead";   // lead_name: it is under another name
   return {
     subject: `Sales report: ${name} confirmed their email, on a lead you closed`,
     html: box(`<p>${esc(name)} opened the link in their Dunedin Sales Report email just now, so their email is confirmed: <a href="mailto:${esc(n.email)}">${esc(n.email)}</a></p>
-<p>You had already closed their lead, so it is still closed and no step was made. Their report works. If you want to call them, <a href="${PORTAL_URL + (ID_RE.test(String(n.lead_id || "")) ? "leads/" + n.lead_id : "leads")}">open their lead</a> and tap Reopen.</p>`),
+<p>You had already closed ${lead}, so it is still closed and no step was made. Their report works. If you want to call them, <a href="${PORTAL_URL + (ID_RE.test(String(n.lead_id || "")) ? "leads/" + n.lead_id : "leads")}">open ${n.lead_name ? "that" : "their"} lead</a> and tap Reopen.</p>`),
   };
 }
 
@@ -633,7 +634,7 @@ export function makeHandler(d: Deps) {
       const p = {
         first_name: str(body.first_name, 100), last_name: str(body.last_name, 100), email: str(body.email, 300).trim(), mobile: str(body.mobile, 40),
         mainly: str(body.mainly, 20), wants: body.wants === true ? "true" : "false", via: body.via === "print" ? "print" : "online",
-        tag: str(body.tag, 40), stamp: str(body.stamp, 60),
+        tag: str(body.tag, 40), stamp: str(body.stamp, 60), ...(TOKEN_RE.test(str(body.old, 60)) ? { old: str(body.old, 60) } : {}),   // 110: "Use a different email"
       };
       const wide = reportWide(req);   // an IPv6 caller's /48: a second daily key beside the /64 (none for IPv4)
       const { data, error } = await rpc("report_public_signup", { p, p_net: net, p_spam: spam, p_wide: wide || null });
@@ -731,7 +732,7 @@ export function makeHandler(d: Deps) {
       const { data, error } = await rpc("report_public_text_email", { p_token: token, p_net: net, p_email: em.trim() });
       if (error) return json({ ok: false, error: plain(error.message || "") }, 400);
       if (!data) return json({ ok: false, reason: "error" });
-      if (data.ok !== true) return json({ ok: false, reason: data.reason === "too_many_emails" || REASONS.includes(data.reason) ? data.reason : "closed" });
+      if (data.ok !== true) return json({ ok: false, reason: ["too_many_emails", "other_email", ...REASONS].includes(data.reason) ? data.reason : "closed" });
       const mine = typeof data.phone === "string" && TOKEN_RE.test(data.phone) ? { token: data.phone } : {};   // 110: this phone's own code, never the emailed one
       if (data.open === true) return json({ ok: true, open: true, ...mine });   // their report is open already
       if (data.now === true) {   // 110: the report is open to this phone from now on
