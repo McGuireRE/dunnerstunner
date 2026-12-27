@@ -250,7 +250,7 @@ begin
   j3 := public.report_public_report(j->>'token', 'rw-net-45'); select * into s from public.report_signups where id = s.id;
   CHECK(j3->>'ok' = 'true' and jsonb_array_length(j3->'rows') > 0 and j3->>'notice' = 'true' and s.email is null and s.email_proven_at is not null and public.report_signup_email(s) = 'rw-shut@example.com', 'the older link still works, with one confirmed address on each');
   CHECK((select status = 'closed' and said like '%Confirmed their email: rw-shut@example.com.' from public.leads where id = s.lead_id), 'the lead stays closed, and says so');
-  j3 := public.report_public_notice(j->>'token'); CHECK(jsonb_array_length(j3) = 1 and j3->0->>'id' = s.id::text and j3->0->>'name' = 'Rwtest Rwshut' and j3->0->>'email' = 'rw-shut@example.com', 'Tim is told who');
+  j3 := public.report_public_notice(j->>'token'); CHECK(jsonb_array_length(j3) = 1 and j3->0->>'id' = s.id::text and j3->0->>'name' = 'Rwtest Rwshut' and j3->0->>'email' = 'rw-shut@example.com' and j3->0->>'lead_id' = s.lead_id::text, 'Tim is told who, and which lead');
   perform public.report_public_mailed(s.id, 'closed', 'no'); CHECK(jsonb_array_length(public.report_public_notice(j->>'token')) = 1, 'an email that did not go is tried again');
   perform public.report_public_mailed(s.id, 'closed', null); CHECK(jsonb_array_length(public.report_public_notice(j->>'token')) = 0 and not (public.report_public_report(j->>'token', 'rw-net-45') ? 'notice'), 'and only once when it did');
   -- then one confirmed, then closed: two sign-ups with the one email, and the table's own rule on it
@@ -369,6 +369,7 @@ begin
   j2 := public.report_public_signup(jsonb_build_object('first_name', 'Rwtest', 'last_name', 'Rwjoinb', 'email', 'rw-goal@example.com', 'stamp', stamp), 'rw-net-75'); perform public.report_public_report(j2->>'token', 'rw-net-76'); select * into s2 from public.report_signups where id = (j2->>'id')::uuid;
   update public.report_signups set lead_id = s2.lead_id where id = (j->>'id')::uuid; perform set_config('request.jwt.claims', agent, true);
   CHECK((select count(*) = 2 and count(e->>'email_typed') = 0 from jsonb_array_elements(public.agent_report_follow()) e where e->>'lead_id' = s2.lead_id::text) and (select count(e->>'email_typed') = 0 from jsonb_array_elements(public.agent_report_signups(s2.lead_id)) e where e->>'another' = 'false'), 'the same email confirmed on the other one: nothing says it is not');
+  CHECK((select array_agg(e->>'email_elsewhere') from jsonb_array_elements(public.agent_report_signups(s2.lead_id)) e where e->>'email_elsewhere' is not null) = array['rw-goal@example.com'], 'and the lead page can say where it is confirmed');
   update public.report_signups set email_ask = 'rw-goal2@example.com' where id = (j->>'id')::uuid; CHECK((select count(e->>'email_typed') = 1 from jsonb_array_elements(public.agent_report_follow()) e where e->>'lead_id' = s2.lead_id::text), 'an email that really is not confirmed still says so'); perform set_config('request.jwt.claims', '', true);
 
   -- ── what the table itself refuses ──

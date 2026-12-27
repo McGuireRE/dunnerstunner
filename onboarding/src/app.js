@@ -14197,6 +14197,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return [where, look].filter(Boolean).join(', '); };
   // 110: a sign-up is a lead as soon as the report opens for them, so its email is only what someone typed until the link sent to it is
   // opened. It is shown to read, as text (never a mailto, never handed to anything that sends), and goes once the database says it is theirs.
+  // The database sends email_typed only while that email really is not confirmed: with two goals joined, never for one confirmed on the other.
   const rsTypedBy = list => new Map((list || []).filter(x => x && x.lead_id && x.email_typed).map(x => [x.lead_id, String(x.email_typed)]));   // by lead, the newest one last
   const rsTypedHTML = e => e ? `<b>Email not confirmed</b>: <span translate="no">${esc(e)}</span>` : '';
   // 069: the Sales report chip on Leads, under the cards: the sign-ups never opened (dashed, nothing made from them) and where people
@@ -14265,6 +14266,27 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // (second review) the mobile shown: a checked one first (the call's, then the sold texts'), else the call's, the sold texts', the form's
     const t = s.texts && typeof s.texts === 'object' ? s.texts : null, tc = t && t.call && typeof t.call === 'object' ? t.call : null;
     const mx = [tc, t].find(x => x && x.mobile && x.checked_at) || [tc, t].find(x => x && x.mobile) || null, mob = (mx && mx.mobile) || s.mobile;
+    const mobV = mob ? `<a href="tel:${esc(String(mob).replace(/[^0-9+]/g, ''))}">${esc(mob)}</a>${mx ? ` <span class="small">(${mx.checked_at ? 'checked by text' : 'not checked yet'})</span>` : ''}` : '';
+    const askV = s.call_asked_at ? esc(rsDay(s.call_asked_at) + (s.call_mailed_at ? ', you were emailed' : s.call_mail_error ? ', the email to you failed' : '')) : '';
+    // 110: another phone on which someone typed this lead's email. What it gave is here and in the notes only, never on the person or the lead;
+    // its texts are stopped, and turned back on, as any other's. same: it has since opened the link sent to that email
+    if (s.another) return `<div class="ld-rs2" data-rsother="${esc(s.id)}"><h3>${s.same ? 'Another phone of theirs' : 'Another phone, not confirmed'}</h3>
+      <p class="small">${s.same ? 'They have opened the link we emailed on this phone too. What it gave before that is kept here, and changed nothing on this lead.'
+        : 'Someone typed this lead\'s email on another phone and has not opened the link we sent to it, so it may not be them. What they gave is kept here, and changed nothing else on this lead.'}</p><div class="pf-facts ld-rs">`
+      + f('Name', esc(((s.first_name || '') + ' ' + (s.last_name || '')).trim()))
+      + f('Asked for it', esc(rsDay(s.created_at)))
+      + f('Came in', esc(rsCameIn(s)))
+      + f('Email', s.email_typed ? `<span class="ld-typed" translate="no">${esc(s.email_typed)}</span> <span class="small">(typed)</span>` : '', true)
+      + f('Mobile', mobV)
+      + f('Asked you to call', askV)
+      + f('Texts', rsTextsV(t && Object.assign({ sid: okId(s.id) ? s.id : '' }, t)), true)
+      + f('Texts sent', rsSentV(t), true)
+      + f('Says', esc(RS_MAINLY[s.mainly] || ''))
+      + f('Suburbs looked at', esc((s.suburbs_viewed || []).map(rsSuburb).join(', ')), true)
+      + f('Owns a home', esc(rsOwns(s)))
+      + f('Their address', esc(s.address || ''), true)
+      + f('Thinking of moving', esc(RS_TIMING[s.timing] || ''))
+      + '</div></div>';
     const livesV = lv.source === 'typed' ? esc(lv.address) + ' <span class="small">(the address they gave)</span>' : lv.source === 'relab' ? esc(lv.address) + ' <span class="small">(from Relab, you ticked it)</span>'
       : lv.source === 'none' ? 'Not an owner on Relab' : lv.source === 'tick' ? 'Tick their home from Relab\'s finds below' : lv.source === 'wait' ? 'Waiting for Relab: looked up once, by your Relab run' : '';
     const relabV = s.relab_pick != null && s.relab_pick >= 0 ? esc('You ticked ' + fa(finds[s.relab_pick]) + ', ' + rsDay(s.relab_ticked_at))
@@ -14279,17 +14301,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       + f('Came in', esc(rsCameIn(s)))
       + f('Name', esc(((s.first_name || '') + ' ' + (s.last_name || '')).trim()))
       + f('Email', s.email ? `<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>` : s.email_typed   // 110: typed, not confirmed: text only
-          ? `<span class="ld-typed">${rsTypedHTML(s.email_typed)}</span> <span class="small">This is what they typed. It becomes their email here once they open the link we sent to it.</span>` : 'Not given: they signed up for the sale texts with a mobile only' + (s.email_asked_at ? '. Asked for the full report by email ' + esc(rsDay(s.email_asked_at)) + ', not opened yet' : ''), true)   // 078: the address itself shows once the email is opened
-      + f('Mobile', mob ? `<a href="tel:${esc(String(mob).replace(/[^0-9+]/g, ''))}">${esc(mob)}</a>${mx ? ` <span class="small">(${mx.checked_at ? 'checked by text' : 'not checked yet'})</span>` : ''}` : '')
+          ? `<span class="ld-typed">${rsTypedHTML(s.email_typed)}</span> <span class="small">This is what they typed. It becomes their email here once they open the link we sent to it.</span>` : s.email_elsewhere ? `<span translate="no">${esc(s.email_elsewhere)}</span> <span class="small">(confirmed on another sign-up on this lead)</span>` : 'Not given: they signed up for the sale texts with a mobile only' + (s.email_asked_at ? '. Asked for the full report by email ' + esc(rsDay(s.email_asked_at)) + ', not opened yet' : ''), true)   // 078: the address itself shows once the email is opened
+      + f('Mobile', mobV)
       + f('Texts', rsTextsV(t && Object.assign({ sid: okId(s.id) ? s.id : '' }, t)), true)
       + f('Texts sent', rsSentV(t), true)
       + f('Says', esc(RS_MAINLY[s.mainly] || ''))
-      + f(s.email || s.email_typed ? 'Opened the report' : 'Opened their link', s.opened_at ? esc(rsDay(s.opened_at) + (s.open_count > 1 ? ', ' + s.open_count + ' times, last ' + rsDay(s.last_opened_at) : '')) : 'Not yet', true)
+      + f(s.email || s.email_typed || s.email_elsewhere ? 'Opened the report' : 'Opened their link', s.opened_at ? esc(rsDay(s.opened_at) + (s.open_count > 1 ? ', ' + s.open_count + ' times, last ' + rsDay(s.last_opened_at) : '')) : 'Not yet', true)
       + f('Suburbs looked at', esc((s.suburbs_viewed || []).map(rsSuburb).join(', ')), true)
       + f('Owns a home', esc(rsOwns(s)))   // 079
       + f('Their address', esc(s.address || ''), true)
       + f('Thinking of moving', esc(RS_TIMING[s.timing] || ''))
-      + f('Asked you to call', s.call_asked_at ? esc(rsDay(s.call_asked_at) + (s.call_mailed_at ? ', you were emailed' : s.call_mail_error ? ', the email to you failed' : '')) : '')
+      + f('Asked you to call', askV)
       // the form's tick is only "wanted"; the yes is their own tap on their report (any opt-out or do not contact stays: see the notes)
       + f('Market update', esc(s.consent ? 'Said yes on their report, ' + rsDay(s.consent_at) + ': "' + (s.consent_words || '') + '"'
           : s.wants_update ? 'Ticked "would like it" on the form, but has not said yes on their report yet, so nothing is sent' : 'Not asked for'), true)

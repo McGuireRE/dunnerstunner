@@ -1528,11 +1528,15 @@ function leadRpc(name,a,me){
     return Object.assign(lcTile(l),{id:l.id,kind:l.kind,status:l.status,place:l.place,property_id:l.property_id,address:p?p.address:null,profile_only:p?!!p.profile_only:null,contact_id:l.contact_id,name:c?ctName(c):null,connected_at:l.connected_at,lockedon_added_at:l.lockedon_added_at,became_file_at:l.became_file_at,closed_at:l.closed_at,closed_reason:l.closed_reason,created_at:l.created_at,updated_at:l.updated_at,step:t?{id:t.id,title:t.title,due_at:t.due_at}:null,
       relationship:c?ctRel(c):null,people:leadPeopleJson(l.id),doubts:leadDoubtsJson(l.id),card_doc_id:l.card_doc_id&&leadCardFits(l,l.card_doc_id)?l.card_doc_id:null,came_from:l.came_from||''}); }));   // 099: lcTile; 061; 063: card_doc_id while the pick still fits (lead_card_doc); 068: came_from
   // 068 agent_report_signups: the Dunedin Sales Report sign-ups behind a lead (report_signups, written only by the sales-report door), oldest first
-  if(name==='agent_report_signups') return ok((DB.report_signups||[]).filter(s=>s.lead_id===a.p_lead).sort((x,y)=>x.created_at<y.created_at?-1:1).map(s=>({id:s.id,first_name:s.first_name,last_name:s.last_name,email:s.email,mobile:s.mobile,mainly:s.mainly||null,
+  // 110 report_email_typed: null when that same email is confirmed on another sign-up of the lead. And other phones that typed the lead's email
+  // (repeat_of), once they have given anything, last
+  const rsUnproven=s=>{ const e=reportTyped(s); return e&&(DB.report_signups||[]).some(o=>o.id!==s.id&&o.lead_id===s.lead_id&&(o.email||(o.email_proven_at?o.email_ask:null))===e)?null:e; };
+  const rsRepeatOf=l=>s=>!!s.repeat_of&&(DB.report_signups||[]).some(k=>k.id===s.repeat_of&&k.lead_id===l)&&(!!s.more_at||(DB.report_texts||[]).some(x=>x.signup_id===s.id));
+  if(name==='agent_report_signups') return ok((DB.report_signups||[]).filter(s=>s.lead_id===a.p_lead||rsRepeatOf(a.p_lead)(s)).sort((x,y)=>(!!x.repeat_of-!!y.repeat_of)||(x.created_at<y.created_at?-1:1)).map(s=>({another:!!s.repeat_of,same:(s.mail_gave||[]).includes('same'),id:s.id,first_name:s.first_name,last_name:s.last_name,email:s.email,mobile:s.mobile,mainly:s.mainly||null,
     wants_update:!!s.wants_update,consent:!!s.consent,consent_at:s.consent_at||null,consent_words:s.consent_words||null,via:s.via,way_in:s.way_in||'report',tag:s.tag||'',created_at:s.created_at,opened_at:s.opened_at||null,last_opened_at:s.last_opened_at||null,open_count:s.open_count||0,
     suburbs_viewed:s.suburbs_viewed||[],address:s.address||'',own_home:s.own_home||null,own_away:s.own_away||null,timing:s.timing||null,call_asked_at:s.call_asked_at||null,call_mailed_at:s.call_mailed_at||null,call_mail_error:s.call_mail_error||null,
     dismissed_at:s.dismissed_at||null,email_asked_at:s.email_proven_at?null:(s.email_asked_at||null),   // 078: asked for the full report by email, not opened yet
-    email_typed:reportTyped(s),   // 110: typed, not confirmed: to read, never to send to
+    email_elsewhere:!s.repeat_of&&reportTyped(s)&&!rsUnproven(s)?reportTyped(s):null, email_typed:s.repeat_of?s.email_ask:rsUnproven(s),   // 110: typed, not confirmed: to read, never to send to
     // 069: Relab's finds and Tim's tick, and Lives in
     relab_state:s.relab_state||null,relab_finds:s.relab_finds||[],relab_looked_at:s.relab_looked_at||null,relab_pick:s.relab_pick??null,relab_ticked_at:s.relab_ticked_at||null,lives:reportLivesIn(s),
     // 071 (mirrors migrations/071_sales_texts.sql): the sold-near-me request (report_texts, one a sign-up) and its 5 newest texts (text_log), newest first
@@ -1604,7 +1608,7 @@ function leadRpc(name,a,me){
         else note=pre+'you ticked '+ad+' as their home. It is already on your leads, so this lead was not joined to it.'; } }
     if(note&&l) l.notes=[l.notes||'',note].filter(Boolean).join('\n');
     save(); return ok({ok:true,linked,lives:reportLivesIn(s)}); }
-  if(name==='agent_report_follow'){ const lib=reportSuburbLib(); return ok(RSU().filter(s=>s.lead_id).sort((x,y)=>x.created_at<y.created_at?-1:1).map(s=>({id:s.id,lead_id:s.lead_id,first_name:s.first_name,lives:reportLivesIn(s,lib),looked_at:s.suburbs_viewed||[],open_count:s.open_count||0,email_typed:reportTyped(s)}))); }
+  if(name==='agent_report_follow'){ const lib=reportSuburbLib(); return ok(RSU().filter(s=>s.lead_id).sort((x,y)=>x.created_at<y.created_at?-1:1).map(s=>({id:s.id,lead_id:s.lead_id,first_name:s.first_name,lives:reportLivesIn(s,lib),looked_at:s.suburbs_viewed||[],open_count:s.open_count||0,email_typed:rsUnproven(s)}))); }
   if(name==='agent_report_moves'){ const m=new Map(), lib=reportSuburbLib();
     RSU().filter(s=>s.opened_at&&!s.repeat_of&&Date.parse(s.created_at)>=Date.now()-90*864e5).forEach(s=>{ const fr=reportLivesIn(s,lib).suburb||'Unknown';
       (s.suburbs_viewed||[]).forEach(tt=>{ const k=fr+'|'+tt; if(!m.has(k)) m.set(k,{from:fr,to:tt,n:0,who:[]}); const e=m.get(k); e.n++; e.who.push({lead_id:s.lead_id,name:s.first_name+' '+s.last_name}); }); });

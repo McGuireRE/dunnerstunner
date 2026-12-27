@@ -341,6 +341,31 @@ const seed = () => ({
         d.crm_contact_methods.push({ id: 'M9', contact_id: 'C5', kind: 'email', value: e, value_norm: e, is_primary: true, got: 'given', source: 'lead' }); localStorage.setItem('mockdb', JSON.stringify(d)); }, TYPED);
       const v2 = await views('confirmed');
       expect(!/not confirmed/i.test(v2.needs + v2.row + v2.tile + v2.page) && v2.html.includes('mailto:' + TYPED) && /Call Alex/.test(v2.needs), scheme + ': 110 once the link is opened it is gone, and the email is theirs: ' + JSON.stringify([v2.needs, v2.row, v2.tile, v2.page]));
+      // 110: other phones that typed this lead's email: under the lead's own sign-up, marked not confirmed, with what each gave, a call whose email
+      // to Tim failed, and its texts, which he can stop and turn back on. One that gave nothing is not listed; one that opened the link is theirs
+      await p.evaluate(([e, a, b, w]) => { const d = JSON.parse(localStorage.getItem('mockdb')), R = (id, last, o) => Object.assign({ id, first_name: 'Alex', last_name: last, email: null, email_ask: e, instant_at: a, email_proven_at: null, repeat_of: 'S5', mail_gave: [], mobile: null, mainly: null, wants_update: false, consent: false, via: 'print', way_in: 'report', tag: 'sign',
+          created_at: a, opened_at: a, last_opened_at: a, open_count: 1, contact_id: null, lead_id: null, suburbs_viewed: [], address: '', timing: null, more_at: null }, o || {});
+        d.report_signups.push(R('S6', 'Rbphone', { more_at: b, address: '9 Rbother Street, Rbvale', timing: 'soon', call_asked_at: b, call_mail_error: 'SMTP down' }), R('S7', 'Rbquiet'), R('S8', 'Rbsame', { mail_gave: ['same'], more_at: b, timing: 'year' }));
+        d.report_texts.push({ id: 'RT6', signup_id: 'S6', kind: 'sold', suburb: 'Rbvale', suburbs: ['Rbvale'], mobile: '029 9999 9906', mobile_e164: '+642999999906', status: 'checked', consent_words: w, consent_at: a, asked_at: a, checked_at: a, stopped_at: null, stop_how: null });
+        localStorage.setItem('mockdb', JSON.stringify(d)); }, [TYPED, ago(20), ago(19), TXW]);
+      await p.goto(PB + 'leads/L5'); await p.waitForSelector('[data-rsother="S6"]');
+      const own = await txt(p, '#ldReport > .pf-facts'), o6 = await txt(p, '[data-rsother="S6"]'), o8 = await txt(p, '[data-rsother="S8"]'), ids = await p.$$eval('#ldReport [data-rsother]', l => l.map(x => x.dataset.rsother));
+      expect(ids.join() === 'S6,S8' && !/Rbphone|9 Rbother|9906/.test(own), scheme + ': 110 other phones: after the lead\'s own, only those that gave something: ' + ids);
+      expect(/^Another phone, not confirmed/.test(o6) && /so it may not be them/.test(o6) && /Alex Rbphone/.test(o6) && o6.includes(TYPED) && /9 Rbother Street, Rbvale/.test(o6) && /In the next 6 months/.test(o6) && /, the email to you failed/.test(o6) && /029 9999 9906 \(checked by text\)/.test(o6) && /Rbvale, on since /.test(o6) && !/Market update|Lives in|mailto/.test(o6 + await p.innerHTML('[data-rsother="S6"]')),
+        scheme + ': 110 another phone: what it gave, the call email that failed, its texts: ' + o6);
+      expect(/^Another phone of theirs/.test(o8) && !/not confirmed/.test(o8), scheme + ': 110 a phone that opened the link: ' + o8);
+      expect(!(await side(p)), scheme + ': 110 other phones: no sideways scroll'); await p.locator('#ldReport').screenshot({ path: 'sales_report_other_phone_' + scheme + '.png' });
+      const B6 = '[data-rsother="S6"] ', rt6 = () => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')).report_texts.find(x => x.id === 'RT6'));
+      await p.click(B6 + '[data-rstxstop]'); await p.click(B6 + '[data-rstxstop]'); await p.waitForFunction(s => /asked us to stop texting it/.test((document.querySelector(s) || {}).innerText || ''), B6);
+      expect((await rt6()).status === 'stopped' && (await rt6()).stop_how === 'tim', scheme + ': 110 Tim stops another phone\'s texts');
+      await p.click(B6 + '[data-rstxstart]'); await p.click(B6 + '[data-rstxstart]'); await p.waitForFunction(s => /Rbvale, on since /.test((document.querySelector(s) || {}).innerText || ''), B6);
+      expect((await rt6()).status === 'checked' && !(await rt6()).stopped_at, scheme + ': 110 and turns them back on');
+      // 110: two goals joined, their two sign-ups on one lead, the same email confirmed on one: nowhere does it say "Email not confirmed". A
+      // different email, really not confirmed, still says so
+      const two = async e => { await p.evaluate(e => { const d = JSON.parse(localStorage.getItem('mockdb')), n = Object.assign({}, d.report_signups.find(x => x.id === 'S5'), { id: 'S9B', email: null, email_proven_at: null, last_name: 'Rbinstant', contact_id: 'C5', lead_id: 'L5', email_ask: e, created_at: new Date().toISOString() });
+        d.report_signups = d.report_signups.filter(x => x.id !== 'S9B' && x.repeat_of !== 'S5').concat(n); localStorage.setItem('mockdb', JSON.stringify(d)); }, e); return views('joined'); };
+      const v3 = await two(TYPED); expect(![v3.needs, v3.row, v3.tile, v3.page].some(x => /not confirmed/i.test(x)) && v3.html.includes('mailto:' + TYPED) && /\(confirmed on another sign-up on this lead\)/.test(v3.page) && !/mobile only/.test(v3.page), scheme + ': 110 two goals joined, one confirmed: ' + JSON.stringify([v3.needs, v3.row, v3.tile, v3.page]));
+      const v4 = await two('rb-other-typed@example.com'); expect([v4.needs, v4.row, v4.tile, v4.page].every(x => x.includes('Email not confirmed: rb-other-typed@example.com')), scheme + ': 110 and another email that is not confirmed still says so: ' + JSON.stringify([v4.needs, v4.row, v4.tile, v4.page]));
       // nobody but Tim reads the sign-ups
       await p.evaluate(() => localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'v-1', email: 'rb-vendor@example.com' } }))); await p.goto(PB); await p.waitForTimeout(600);
       const r = await p.evaluate(async () => { const sb = window.supabase.createClient('x', 'y'); return sb.rpc('agent_report_signups', { p_lead: 'L1' }); });

@@ -909,6 +909,7 @@ begin
       'dismissed_at', s.dismissed_at,
       'email_asked_at', case when s.email_proven_at is null then s.email_asked_at end)   -- 078: asked for the full report by email, not opened yet (the email itself is not shown until it is)
       || jsonb_build_object('email_typed', case when s.repeat_of is null then public.report_email_typed(s) else s.email_ask end,   -- 110: typed, not confirmed: to read, never to send to
+           'email_elsewhere', case when s.repeat_of is null and s.email is null and s.email_proven_at is null and s.instant_at is not null and public.report_email_typed(s) is null then s.email_ask end,   -- 110: confirmed on another sign-up of this lead (two goals joined)
            'another', s.repeat_of is not null, 'same', 'same' = any (s.mail_gave))   -- 110: another phone that gave this lead's email; same: it has opened the emailed link, so it is theirs
       -- 069: Relab's finds and Tim's tick, and Lives in
       || jsonb_build_object('relab_state', s.relab_state, 'relab_finds', s.relab_finds, 'relab_looked_at', s.relab_looked_at, 'relab_pick', s.relab_pick,
@@ -1423,7 +1424,7 @@ declare s public.report_signups := public.report_by_token(p_token);
 begin
   if s.id is null then return '[]'::jsonb; end if;
   update public.report_signups x set mail_gave = array_remove(x.mail_gave, 'tell') where 'tell' = any (x.mail_gave) and public.report_signup_email(x) = public.report_signup_email(s) and exists (select 1 from public.leads l where l.id = x.lead_id and l.status = 'open');
-  return (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'name', x.first_name || ' ' || x.last_name, 'email', public.report_signup_email(x), 'tim_email', (select nullif(p.email, '') from public.site_profile p where p.id)) order by x.created_at), '[]'::jsonb)
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'name', x.first_name || ' ' || x.last_name, 'email', public.report_signup_email(x), 'lead_id', x.lead_id, 'tim_email', (select nullif(p.email, '') from public.site_profile p where p.id)) order by x.created_at), '[]'::jsonb)
     from public.report_signups x where 'tell' = any (x.mail_gave) and public.report_signup_email(x) = public.report_signup_email(s));
 end $$;
 

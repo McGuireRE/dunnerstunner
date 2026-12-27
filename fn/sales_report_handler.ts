@@ -243,7 +243,7 @@ export function closedEmail(n: any): { subject: string; html: string } {
   return {
     subject: `Sales report: ${name} confirmed their email, on a lead you closed`,
     html: box(`<p>${esc(name)} opened the link in their Dunedin Sales Report email just now, so their email is confirmed: <a href="mailto:${esc(n.email)}">${esc(n.email)}</a></p>
-<p>You had already closed their lead, so it is still closed and no step was made. Their report works. If you want to call them, open the lead under Closed in Leads and tap Reopen: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
+<p>You had already closed their lead, so it is still closed and no step was made. Their report works. If you want to call them, <a href="${PORTAL_URL + (ID_RE.test(String(n.lead_id || "")) ? "leads/" + n.lead_id : "leads")}">open their lead</a> and tap Reopen.</p>`),
   };
 }
 
