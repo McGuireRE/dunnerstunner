@@ -27818,14 +27818,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const askV = s.call_asked_at ? esc(rsDay(s.call_asked_at) + (s.call_mailed_at ? ', you were emailed' : s.call_mail_error ? ', the email to you failed' : '')) : '';
     // 110: another phone on which someone typed this lead's email. What it gave is here and in the notes only, never on the person or the lead;
     // its texts are stopped, and turned back on, as any other's. same: it has since opened the link sent to that email, so its answers are on
-    // the lead; only texts that could not be made one with the sign-up's are left here
-    if (s.another) return `<div class="ld-rs2" data-rsother="${esc(s.id)}"><h3>${s.same ? 'Another phone of theirs' : 'Another phone, not confirmed'}</h3>
+    // the lead; only texts the sign-up had no room for are left here. other_name: under another name, so someone else, here from their first tap;
+    // confirmed: they have opened that link too, and what they give stays here
+    const nameO = esc(((s.first_name || '') + ' ' + (s.last_name || '')).trim()), sureO = s.other_name && s.confirmed;
+    if (s.another) return `<div class="ld-rs2" data-rsother="${esc(s.id)}"><h3>${s.same ? 'Another phone of theirs' : s.other_name ? `<span translate="no">${nameO}</span>, ${sureO ? 'confirmed' : 'not confirmed'}` : 'Another phone, not confirmed'}</h3>
       <p class="small">${s.same ? 'They have opened the link we emailed on this phone too, so it is them. Anything shown here is this phone\'s own, such as texts to another mobile, and is not part of the sign-up above.'
+        : sureO ? 'Gave this lead\'s email under another name on another phone, and has opened the link we sent to it, so the email is theirs too. What they gave is kept here, and is not put down as anyone else\'s.'
+        : s.other_name ? 'Gave this lead\'s email under another name on another phone, and has not opened the link we sent to it. What they gave is kept here, and changed nothing else on this lead.'
         : 'Someone typed this lead\'s email on another phone and has not opened the link we sent to it, so it may not be them. What they gave is kept here, and changed nothing else on this lead.'}</p><div class="pf-facts ld-rs">`
-      + f('Name', esc(((s.first_name || '') + ' ' + (s.last_name || '')).trim()))
+      + f('Name', nameO)
       + f('Asked for it', esc(rsDay(s.created_at)))
       + f('Came in', esc(rsCameIn(s)))
-      + f('Email', s.email_typed ? `<span class="ld-typed" translate="no">${esc(s.email_typed)}</span> <span class="small">(typed)</span>` : '', true)
+      + f('Email', s.email_typed ? `<span class="ld-typed" translate="no">${esc(s.email_typed)}</span> <span class="small">(${s.confirmed ? 'confirmed' : 'typed'})</span>` : '', true)
       + f('Mobile', mobV)
       + f('Asked you to call', askV)
       + f('Texts', rsTextsV(t && Object.assign({ sid: okId(s.id) ? s.id : '' }, t)), true)
@@ -27835,6 +27839,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       + f('Owns a home', esc(rsOwns(s)))
       + f('Their address', esc(s.address || ''), true)
       + f('Thinking of moving', esc(RS_TIMING[s.timing] || ''))
+      + f('Market update', s.consent ? esc('Said yes on their report, ' + rsDay(s.consent_at) + ': "' + (s.consent_words || '') + '". Add them yourself: nobody\'s record was changed') : '', true)
       + '</div></div>';
     const livesV = lv.source === 'typed' ? esc(lv.address) + ' <span class="small">(the address they gave)</span>' : lv.source === 'relab' ? esc(lv.address) + ' <span class="small">(from Relab, you ticked it)</span>'
       : lv.source === 'none' ? 'Not an owner on Relab' : lv.source === 'tick' ? 'Tick their home from Relab\'s finds below' : lv.source === 'wait' ? 'Waiting for Relab: looked up once, by your Relab run' : '';

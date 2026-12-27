@@ -17,7 +17,7 @@ const READS = t => /^(email|newsletter|activepipe)$|^(email|activepipe)-/.test(t
 
 // the pretend door: sign-ups kept as 110 keeps them. code: a phone's own code (P...) or an emailed one (M...). A phone that has not opened the
 // emailed link itself is answered the same whether or not it has been opened anywhere else
-let S = [], calls = [], next = {}; const code = (k, n) => (k + String(n).padStart(3, '0')).padEnd(43, 'x');
+let S = [], calls = [], next = {}, noSignal = false; const code = (k, n) => (k + String(n).padStart(3, '0')).padEnd(43, 'x');
 const reset = () => { S = []; calls = []; next = {}; };
 const add = b => { const n = S.length + 1, em = b.email.toLowerCase(), known = S.find(s => !s.repeat && s.email === em), s = { n, phone: code('P', n), mail: code('M', n), first: b.first_name, email: em, wants: b.wants, tag: b.tag, via: b.via, repeat: known, confirmed: false, texts: { state: 'none', mobile: null }, more: { address: false, timing: null, call: false } }; S.push(s); return s; };
 const report = (s, byPhone) => { const only = byPhone && !s.same; return { ok: true, first_name: s.first, from: day(365), to: today, rows, groups: [], look, consent_ask: ASK, more: Object.assign({}, s.more, { wants: !!s.wants, consent: !!s.consent && !only, email: s.confirmed && !only, off: false }),
@@ -36,9 +36,8 @@ function door(b) {
     return report(s, !!byP); }
   if (b.action === 'texts') { s.texts = b.stop ? { state: 'stopped', mobile: s.texts.mobile } : { state: 'on', suburb: b.suburbs[0], suburbs: b.suburbs, mobile: b.mobile || s.texts.mobile }; return { ok: true, texts: Object.assign({ on: true, ask: ASK_T }, s.texts) }; }
   if (b.action === 'text_email') { if (!byP || s.same) return { ok: true, open: true }; 
-    const em = b.email.toLowerCase(); let k = s; s.wall = false;   // the email it leaves is confirmed, or another phone gave it: a sign-up and a code of its own
-    if (em !== s.email && (s.confirmed || S.some(x => x.repeat === s))) k = add({ first_name: s.first, email: em }); else s.email = em;
-    k.failed = !!s.failNext; delete s.failNext; return { ok: true, open: true, now: true, token: k.phone, mailed: !k.failed }; }
+    const em = b.email.toLowerCase(); if (!s.wall && em !== s.email) return { ok: false, reason: 'other_email' };   // an open report keeps its email, whatever is so of it
+    s.wall = false; s.email = em; s.failed = !!s.failNext; delete s.failNext; return { ok: true, open: true, now: true, token: s.phone, mailed: !s.failed }; }
   if (b.action === 'more') { if (b.consent) { if (byP && !s.same) return { ok: true, more: report(s, true).more }; s.consent = true; } if (b.address) s.more.address = true; if (b.timing) s.more.timing = b.timing; return { ok: true, more: report(s, !!byP).more }; }
   return { error: 'Bad request' };
 }
@@ -53,6 +52,7 @@ function door(b) {
     await ctx.route(SB + '/functions/v1/sales-report', async r => {
       const h = { 'Access-Control-Allow-Origin': PK, 'Access-Control-Allow-Headers': 'apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
       if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: h, body: 'ok' });
+      if (noSignal) return r.abort();
       return r.fulfill({ status: 200, headers: Object.assign({ 'Content-Type': 'application/json' }, h), body: JSON.stringify(door(JSON.parse(r.request().postData() || '{}'))) });
     });
     return ctx;
@@ -76,7 +76,7 @@ function door(b) {
     const su = calls.filter(c => c.action === 'signup');
     expect(su.length === 1 && su[0].now === true && su[0].via === 'print' && su[0].tag === 'print-letters' && S.length === 1, 'a double tap is one sign-up, with where they came from: ' + JSON.stringify(su));
     t = await text(p, '#inBand');
-    expect(/^×? ?You're in, Sarah\. Here's your report\. We've also emailed the link to rb-sarah@example\.com so you can come back any time\. Can't see it\? Look in spam or promotions\. Send it again Use a different email$/.test(t), 'You\'re in: ' + t);
+    expect(/^×? ?You're in, Sarah\. Here's your report\. Your link to come back any time goes to rb-sarah@example\.com\. If it isn't there in a few minutes, look in junk, spam or promotions\. Send it again Use a different email$/.test(t), 'You\'re in: ' + t);
     expect(await keptP(p) === S[0].phone && p.url() === URL0 + '#rbvale' && await p.evaluate(() => sessionStorage.getItem('mreSalesFrom')) === 'print-letters', 'this phone keeps its own code; the tag has left the address bar, and their suburb is open: ' + p.url());
     expect(!(await p.content()).includes(S[0].mail) && (await text(p, '#main')).includes('1 Rbvale Street') && await p.evaluate(() => document.activeElement.id) === 'inH', 'the sales are there, the emailed code nowhere');
     expect(await p.isVisible('#txMo') && !(await p.$('#wallForm')) && !(await p.$('#callMo')), 'the mobile is asked by the texts card, once');
@@ -104,24 +104,45 @@ function door(b) {
       const q2 = await go(c2, '#r=' + S[0].mail); await q2.waitForSelector('#txStop'); expect(/^Texts on for|Texts on for/.test(await text(q2, '#txBox')) && await keptP(q2) === S[0].mail && !(await q2.$('#inBand')) && last('report').mine === me.phone, 'their link on that phone: the texts are on their report: ' + await text(q2, '#txBox'));
       await q2.click('#txStop'); await q2.waitForFunction(() => /Texts are off/.test(document.querySelector('#txBox').innerText)); expect(last('texts').token === S[0].mail && S[0].texts.state === 'stopped', 'and can be stopped there'); await c2.close(); S.pop(); }
 
-    // ── send it again, a different email, and an email that didn't go ──
-    await p.click('#inAgain'); await p.waitForFunction(() => /Sent again to/.test(document.querySelector('#inBand').innerText)); expect(last('text_email').token === S[2].phone && last('text_email').email === 'rb-brand-new@example.com', 'send it again');
-    await p.click('#inOther'); await p.fill('#inEm', 'nope'); await p.click('#inGo'); expect(/check your email/i.test(await text(p, '#inErr')), 'a different email is checked first'); expect(!(await side(p)), 'the different email form fits');
-    S[2].failNext = true; await p.fill('#inEm', 'RB-Other@example.com'); await p.click('#inGo'); await p.waitForFunction(() => /didn't go/.test(document.querySelector('#inBand').innerText));
-    expect(S[2].email === 'rb-other@example.com' && /The email with your link to rb-other@example\.com didn't go\. Send it again/.test(await text(p, '#inBand')) && await p.isVisible('#tiles, .subs'), 'an email that did not go is said; the report stays open'); await p.screenshot({ path: 'sales_report_ways_failed_390.png' });
+    // ── send it again, and an email that didn't go. What it says is so whether or not that address has had its three for today ──
+    const again = (q, em) => q.waitForFunction(e => document.querySelector('#inBand').innerText.replace(/\s+/g, ' ').includes(`Another is on its way to ${e}, unless it has had 3 from us today.`), em);
+    await p.click('#inAgain'); await again(p, 'rb-brand-new@example.com'); expect(last('text_email').token === S[2].phone && last('text_email').email === 'rb-brand-new@example.com' && await keptP(p) === S[2].phone, 'send it again');
+    S[2].failNext = true; await p.click('#inAgain'); await p.waitForFunction(() => /didn't go/.test(document.querySelector('#inBand').innerText));
+    expect(/The email with your link to rb-brand-new@example\.com didn't go\. Send it again/.test(await text(p, '#inBand')) && await p.isVisible('#tiles, .subs'), 'an email that did not go is said; the report stays open'); await p.screenshot({ path: 'sales_report_ways_failed_390.png' });
     next.text_email = () => ({ ok: false, reason: 'too_many_emails' }); await p.click('#inAgain'); await p.waitForSelector('#inErr:not([hidden])'); expect(/most we send in a day/.test(await text(p, '#inErr')), 'three a day');
     // the link opened on another phone meanwhile: this one is not told, by what it shows, by "Send it again" or by a reload
     S[2].failed = false; await p.reload(); await p.waitForSelector('#inBand'); const b4 = [await text(p, '#inBand'), await text(p, '#moreSteps'), await text(p, '#txCard')];
     { const c2 = await ctx0(), q = await go(c2, '#r=' + S[2].mail); await q.waitForSelector('#tiles, .subs'); expect(S[2].confirmed && !(await q.$('#inBand')), 'their link on another phone: the report, confirmed'); await c2.close(); }
     await p.reload(); await p.waitForSelector('#inBand'); expect(JSON.stringify([await text(p, '#inBand'), await text(p, '#moreSteps'), await text(p, '#txCard')]) === JSON.stringify(b4), 'opened elsewhere: this phone reads the same as before');
-    await p.click('#inAgain'); await p.waitForFunction(() => /Sent again to/.test(document.querySelector('#inBand').innerText)); expect(last('text_email').token === S[2].phone, 'and "Send it again" answers the same');
-    // "Use a different email" now: the door gives a new code, which the page keeps; what it shows is the same as after a plain change of email
-    { const change = async (q, em) => { await q.click('#inOther'); await q.fill('#inEm', em); await q.click('#inGo'); await q.waitForFunction(e => (document.querySelector('#inBand') || {}).innerText.includes('Sent again to ' + e), em); await q.waitForSelector('#txBox'); return JSON.stringify([await text(q, '#inBand'), await text(q, '#main'), await text(q, '#moreSteps')]).split(em).join('X'); };
-      const n0 = calls.length, moved = await change(p, 'rb-moved@example.com'), did = calls.slice(n0).map(c => c.action + ':' + (c.token || '').slice(0, 4)), me = S[S.length - 1]; expect(me.email === 'rb-moved@example.com' && me.phone !== S[2].phone && await keptP(p) === me.phone, 'a different email when the first is confirmed elsewhere: the new code is kept');
-      const c2 = await ctx0(), q = await go(c2); await q.waitForSelector('#wallForm'); await fill(q, 'rb-slip@example.com', 'Tom'); await q.waitForSelector('#inBand'); const n1 = calls.length, own = S[S.length - 1], slip = await change(q, 'rb-slipped@example.com'), did2 = calls.slice(n1).map(c => c.action + ':' + (c.token || '').slice(0, 4));
-      expect(await keptP(q) === own.phone && moved === slip, 'and the page reads the same as after a plain change: ' + moved + ' ' + slip); expect(did.filter(x => /^(text_email|report)/.test(x)).join() === `text_email:${S[2].phone.slice(0, 4)},report:${me.phone.slice(0, 4)}` && did2.filter(x => /^(text_email|report)/.test(x)).length === 2, 'the report is asked for afresh either way: ' + did + ' ' + did2);
-      await p.reload(); await p.waitForSelector('#inBand'); expect(last('report').token === me.phone && /rb-moved@example\.com/.test(await text(p, '#inBand')), 'a reload goes on with the new code');
-      next.text_email = () => ({ ok: true, open: true, now: true, mailed: true }); await q.click('#inAgain'); await q.waitForFunction(() => /Sent again to/.test(document.querySelector('#inBand').innerText)); expect(await keptP(q) === own.phone, 'an answer with no code (an older door): the page keeps its own'); await c2.close(); S[2] = me; }
+    await p.click('#inAgain'); await again(p, 'rb-brand-new@example.com'); expect(last('text_email').token === S[2].phone, 'and "Send it again" answers the same');
+
+    // ── "Use a different email" is the form again: their name in it, the email empty; and the same whatever is so of the one it leaves ──
+    { const band = q => text(q, '#inBand'), had = await keptP(p), n0 = calls.length;
+      await p.click('#inOther'); await p.waitForSelector('#inBand #wallForm');
+      expect(await p.inputValue('#fn') === 'Tom' && await p.inputValue('#ln') === 'Rbtest' && await p.inputValue('#em') === '' && await p.evaluate(() => document.activeElement.id) === 'em' && (await p.$$('#wallForm')).length === 1, 'the form, with their name and no email');
+      t = await band(p); expect(/^Use a different email Your report starts afresh with it\. Anything you've asked for already still stands, but won't show here\./.test(t) && /Show me the report/.test(t) && !/\u2014|\u2013/.test(t), 'and it says what will happen: ' + t);
+      expect(!(await side(p)), 'the form at the top fits'); await p.screenshot({ path: 'sales_report_ways_other_390.png' });
+      // cancelled: the report they had, and nothing asked of the door
+      await p.click('#inNo'); await p.waitForSelector('#inOther'); expect(await band(p) === b4[0] && await keptP(p) === had && calls.length === n0 && await p.evaluate(() => document.activeElement.id) === 'inOther' && await p.isVisible('#tiles, .subs'), 'cancelled: as it was');
+      // refused, by the page, by the limits, and with no signal: said on the form, which stays filled in, and the report they had is still there
+      await p.click('#inOther'); const send = async em => { await p.fill('#em', em); await p.click('#wallGo'); await p.waitForSelector('#wallErr:not([hidden])'); return text(p, '#wallErr'); };
+      expect(/check your email/i.test(await send('nope')) && !calls.slice(n0).some(c => c.action === 'signup'), 'an email that is not one');
+      for (const reason of ['busy_network', 'busy_site']) { next.signup = () => ({ ok: false, reason }); const say = await send('rb-moved@example.com'); expect(say.length > 20 && await p.inputValue('#em') === 'rb-moved@example.com' && await keptP(p) === had && await p.isVisible('#tiles, .subs') && (await p.$('#wallGo:not([disabled])')), 'refused, ' + reason + ': ' + say); await p.evaluate(() => { document.querySelector('#wallErr').hidden = true; }); }
+      noSignal = true; const say = await send('rb-moved@example.com'); noSignal = false; expect(say.length > 20 && await keptP(p) === had && await p.isVisible('#tiles, .subs'), 'no signal: ' + say);
+      await p.click('#inNo'); await p.waitForSelector('#inOther'); await p.reload(); await p.waitForSelector('#inBand'); expect(last('report').token === had && await band(p) === b4[0], 'and after a reload it is the report they had');
+      // sent: the ordinary sign-up with the code it had beside it, a new code kept, and a fresh report
+      const change = async (q, em, first) => { await q.click('#inOther'); await q.fill('#em', em); if (first) await q.fill('#fn', first); await q.click('#wallGo'); await q.waitForFunction(e => ((document.querySelector('#inBand') || {}).innerText || '').includes('goes to ' + e), em, { timeout: 15000 }); await q.waitForSelector('#txBox'); return JSON.stringify([await band(q), await text(q, '#main'), await text(q, '#moreSteps')]).split(em).join('X'); };
+      const n1 = calls.length, moved = await change(p, 'rb-moved@example.com'), me = S[S.length - 1], did = calls.slice(n1).filter(c => ['signup', 'text_email', 'report'].includes(c.action)), sg = did[0];
+      expect(did.map(c => c.action).join() === 'signup,report' && sg.old === had && sg.first_name === 'Tom' && sg.last_name === 'Rbtest' && sg.email === 'rb-moved@example.com' && sg.now === true && sg.stamp && did[1].token === me.phone, 'sent: the form, with the old code: ' + JSON.stringify(did));
+      expect(me.email === 'rb-moved@example.com' && await keptP(p) === me.phone && me.phone !== had && S[2].email === 'rb-brand-new@example.com', 'a new sign-up and code; the old one as it was');
+      const c2 = await ctx0(), q = await go(c2); await q.waitForSelector('#wallForm'); await fill(q, 'rb-slip@example.com', 'Tom'); await q.waitForSelector('#inBand'); expect(!('old' in last('signup')), 'the first form carries no code');
+      await q.fill('#txBox #txMo', '029 9999 9903'); const n2 = calls.length, slip = await change(q, 'rb-slipped@example.com');
+      expect(moved === slip && calls.slice(n2).filter(c => ['signup', 'text_email', 'report'].includes(c.action)).map(c => c.action).join() === did.map(c => c.action).join() && await q.inputValue('#txBox #txMo') === '', 'the same page and the same calls, whether the email it leaves was opened elsewhere or never: ' + moved + ' ' + slip);
+      // the name corrected there is the name next time; forgotten with the link
+      await change(q, 'rb-slipped2@example.com', 'Thomas'); await q.reload(); await q.waitForSelector('#inOther'); await q.click('#inOther'); expect(await q.inputValue('#fn') === 'Thomas' && await q.inputValue('#ln') === 'Rbtest', 'the name typed last'); await q.click('#inNo');
+      await q.click('#forget'); await q.waitForSelector('#wallForm'); expect(await q.evaluate(() => localStorage.getItem('mreSalesName')) === null && await keptP(q) === null, 'forgotten on this device: the name too'); await c2.close();
+      await p.reload(); await p.waitForSelector('#inBand'); expect(last('report').token === me.phone && /rb-moved@example\.com/.test(await band(p)), 'a reload goes on with the new code');
+      next.text_email = () => ({ ok: true, open: true, now: true, mailed: true }); await p.click('#inAgain'); await again(p, 'rb-moved@example.com'); expect(await keptP(p) === me.phone, 'an answer with no code (an older door): the page keeps its own'); S[2] = me; }
     S[2].same = true; await p.click('#inAgain'); await p.waitForSelector('#inBand', { state: 'detached' }); await ctx.close();   // opened on this phone itself, in another tab
     ctx = await ctx0(); next.signup = body => { const s = add(body); s.failed = true; return { ok: true, token: s.phone, mailed: false }; }; p = await go(ctx); await p.waitForSelector('#wallForm'); await fill(p, 'rb-fail@example.com'); await p.waitForSelector('#inBand'); expect(/didn't go/.test(await text(p, '#inBand')) && await p.isVisible('.subs'), 'a first email that did not go: in anyway'); await ctx.close();
 
