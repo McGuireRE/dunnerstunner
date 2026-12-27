@@ -375,11 +375,35 @@ const path = require('path');
     calls = []; await J2(h2, { action: 'photos', token: TOK, from: 'email', ids: [ID1] }); expect(calls[0][0] === 'report_public_photos', '110: someone with a link of their own goes by it');
     delete answer.report_public_open_from; delete answer.report_public_photos_from;
 
+    // an email confirmed on a lead Tim has closed: he is emailed once, after the answer, and the page is told nothing of it
+    const KEPT = PHONE.replace('Ph3', 'Kp5'), open1 = { data: { ok: true, notice: true, rows: [], look: {}, more: {}, texts: null }, error: null }, who = { id: SID, name: 'Rbtest <b>Rbshut', email: 'rb-shut@example.com', tim_email: 'rb-tim@example.com' };
+    for (const [fnName, extra] of [['report_public_report', {}], ['report_public_report_kept', { mine: KEPT }]]) {
+      answer[fnName] = open1; answer.report_public_notice = { data: [who], error: null }; calls = []; mails = []; const bg2 = [];
+      a = await go(mk({ background: p => bg2.push(p) }), Object.assign({ action: 'report', token: TOK }, extra));
+      expect(JSON.parse(a.text).ok === true && !/notice|Rbshut|closed/.test(a.text) && bg2.length === 1, '110 closed lead, ' + fnName + ': the page is not told: ' + a.text); await Promise.all(bg2);
+      expect(calls[0][0] === fnName && calls.some(c => c[0] === 'report_public_notice' && c[1].p_token === TOK) && mails.length === 1 && mails[0][0] === 'sales_report_closed' && mails[0][1].to === 'rb-tim@example.com', '110 closed lead: Tim is emailed: ' + JSON.stringify(mails));
+      expect(/Rbtest &lt;b&gt;Rbshut/.test(mails[0][1].html) && /mailto:rb-shut@example.com/.test(mails[0][1].html) && /still closed and no step was made/.test(mails[0][1].html) && /tap Reopen/.test(mails[0][1].html) && !/\u2014|\u2013/.test(mails[0][1].subject + mails[0][1].html), '110 closed lead: what the email says: ' + mails[0][1].html);
+      expect(JSON.stringify(calls.filter(c => c[0] === 'report_public_mailed').map(c => c[1])) === JSON.stringify([{ p_id: SID, p_kind: 'closed', p_error: null }]), '110 closed lead: and marked told');
+      delete answer[fnName];
+    }
+    answer.report_public_report = open1; mailFail = true; calls = []; mails = []; a = await J2(h2, { action: 'report', token: TOK });
+    expect(a.ok === true && calls.some(c => c[0] === 'report_public_mailed' && c[1].p_kind === 'closed' && c[1].p_error === 'SMTP down'), '110 closed lead: one that did not go is kept for the next opening'); mailFail = false;
+    answer.report_public_notice = { data: [Object.assign({}, who, { tim_email: null })], error: null }; calls = []; mails = []; a = await J2(h2, { action: 'report', token: TOK });
+    expect(a.ok === true && !mails.length && !calls.some(c => c[0] === 'report_public_mailed'), '110 closed lead: with no address for Tim nothing is marked told');
+    answer.report_public_report = { data: Object.assign({}, open1.data, { notice: undefined }), error: null }; calls = []; a = await J2(h2, { action: 'report', token: TOK }); expect(a.ok === true && calls.length === 1, '110: any other opening asks nothing more');
+    delete answer.report_public_report; delete answer.report_public_notice; mails = [];
+    // sale texts from a phone whose rows are busy: said, so the page asks them to try again, never that it was kept
+    answer.report_public_texts = { data: { ok: false, reason: 'busy' }, error: null }; a = await J2(mk({ texts: { ready: () => true, send: async () => ({ ok: true }), replies: async () => [], confirm: async () => true } }), { action: 'texts', token: PHONE, suburbs: ['Rbvale'], mobile: '029 9999 9901' });
+    expect(a.ok === false && a.reason === 'busy', '110: texts: busy is said: ' + JSON.stringify(a)); delete answer.report_public_texts;
+
     // Tim's email about a call: a typed email is said to be only typed, and never a link to write to
     let e = H.callEmail({ name: 'Rb <b>', email: null, email_typed: 'rb-typed@example.com', mobile: '029 9999 9901', via: 'online', step: true }).html;
     expect(e.includes('rb-typed@example.com (typed, not confirmed)') && !e.includes('mailto:') && e.includes('They are on Needs you') && !/\u2014|\u2013/.test(e), '110: a call with a typed email: ' + e);
-    e = H.callEmail({ name: 'Rb', email_typed: 'rb-typed@example.com', repeat: true, step: false }).html;
-    expect(/nothing on that lead was changed/.test(e) && /notes, marked not confirmed/.test(e) && !/closed this lead/.test(e) && !/connected/.test(e) && !/\u2014|\u2013/.test(e), '110: a call from a phone that typed a known email: ' + e);
+    // a phone that typed a known email: only what is true (the lead's step, or none because it is a file; where the answers are)
+    e = H.callEmail({ name: 'Rb', email_typed: 'rb-typed@example.com', repeat: true, step: true, noted: false }).html;
+    expect(/hasn't opened the link we emailed, so who they are is not confirmed/.test(e) && /The lead with that email is on Needs you now/.test(e) && /under From the sales report, as another phone/.test(e) && !/lead's notes/.test(e) && !/closed this lead/.test(e) && !/connected/.test(e) && !/\u2014|\u2013/.test(e), '110: a call from a phone that typed a known email: ' + e);
+    e = H.callEmail({ name: 'Rb', email_typed: 'rb-typed@example.com', repeat: true, step: false }).html; expect(/No step was made, because you have made the lead with that email a file/.test(e) && !/Needs you/.test(e), '110: and when the lead is a file: ' + e);
+    e = H.callEmail({ name: 'Rb', email_typed: 'rb-typed@example.com', repeat: true, same: true, step: true }).html; expect(/another phone of theirs/.test(e) && !/not confirmed\./.test(e), '110: and on a phone that has opened the link: ' + e);
     expect(H.callEmail({ name: 'Rb', email: 'rb@example.com' }).html.includes('mailto:rb@example.com'), '110: a confirmed email is a link, as before');
   }
 

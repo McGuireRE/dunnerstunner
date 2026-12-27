@@ -27,7 +27,8 @@
 //            report opens at once (open and now: true), with mailed as signup's; also "Send it again" and "Use a different email". open alone: their report is open already, nothing sent.
 //   report:  the whole report, with the person's own link (the token). (078) Someone with no proven email (limited: true) gets who they
 //            are, their texts and the public counts, and no row of it: the database decides that, for every action here. The first open makes the person and the lead, or joins them
-//            to someone on record by the proven email only.
+//            to someone on record by the proven email only. (110) An email confirmed on a lead Tim has closed: he is emailed once, after the
+//            answer (closedEmail; tried again the next time the link is opened if it didn't go), and the page is told nothing of it.
 //   photos:  short-lived signed links to the stored photos of up to 24 of the report's sales, and the suburb being looked at.
 //   more:    the optional steps (address, timing, "Ask Tim to call me") and the market update yes (consent: their own tap on the
 //            button on their report, with their token). The first call request emails Tim once. (071) A call from someone with no
@@ -230,8 +231,19 @@ export function callEmail(p: any): { subject: string; html: string } {
     subject: `${p.appraisal === true ? "Sale texts" : "Sales report"}: ${String(p.name || "Someone")} asked you to call`,
     html: box(`<p>${esc(p.name || "Someone")} asked you to call them ${p.appraisal === true ? "about a free appraisal, from your home sale texts." : "from the Dunedin Sales Report."}</p>
 <table style="border-collapse:collapse;width:100%">${rows.map(([k, v]) => `<tr><td style="padding:6px 10px 6px 0;border-bottom:1px solid #E4E0DA;color:#6E6A65;vertical-align:top;white-space:nowrap">${k}</td><td style="padding:6px 0;border-bottom:1px solid #E4E0DA">${v}</td></tr>`).join("")}</table>
-<p>${p.repeat === true ? "Someone on another phone typed an email that one of your leads already has, so nothing on that lead was changed: what they gave is in the lead's notes, marked not confirmed." : p.step === true ? "They are on Needs you, with the call as their next step." : "No step was made, because you have closed this lead or made it a file."} Open Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>
+<p>${p.repeat === true ? `${p.same === true ? "They asked on another phone of theirs (it has opened the link we emailed)." : "They asked on a phone that hasn't opened the link we emailed, so who they are is not confirmed."} ${p.step === true ? "The lead with that email is on Needs you now." : "No step was made, because you have made the lead with that email a file."} What they gave is on that lead, under From the sales report, as another phone. Nothing else on the lead was changed.` : p.step === true ? "They are on Needs you, with the call as their next step." : "No step was made, because you have closed this lead or made it a file."} Open Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>
 <p style="color:#6E6A65;font-size:13.5px">${p.repeat === true ? "Check who they are when you call." : p.connected === true ? "You have already connected with them." : "They are a lead until you tap \"I've connected\"."} Nothing has gone to LockedOn or ActivePipe from the report.</p>`),
+  };
+}
+
+// (110) someone confirmed their email on a lead Tim had closed: told once, so it is never silent. Only he opens the lead again
+export function closedEmail(n: any): { subject: string; html: string } {
+  n = n && typeof n === "object" ? n : {};
+  const name = String(n.name || "Someone");
+  return {
+    subject: `Sales report: ${name} confirmed their email, on a lead you closed`,
+    html: box(`<p>${esc(name)} opened the link in their Dunedin Sales Report email just now, so their email is confirmed: <a href="mailto:${esc(n.email)}">${esc(n.email)}</a></p>
+<p>You had already closed their lead, so it is still closed and no step was made. Their report works. If you want to call them, open the lead under Closed in Leads and tap Reopen: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
   };
 }
 
@@ -332,7 +344,7 @@ ${named ? `<tr><td style="padding:6px 10px 6px 0;border-bottom:1px solid #E4E0DA
 // (seventh review) "busy": report and more could not take the rows of Tim's records they change within about 2 seconds (Tim working on
 // the same lead), so nothing was kept; the page tries once more, then asks the person to try again. Never a dead link.
 const REASONS = ["busy_network", "busy_site", "busy", "closed", "too_many"];
-const TEXT_REASONS = ["off", "too_many_texts", "texted_today", "number_stopped", "busy_texts", "busy_network", "closed", "phone_only"];   // 071; 078: phone_only, the emailed link can't turn stopped texts back on
+const TEXT_REASONS = ["off", "too_many_texts", "texted_today", "number_stopped", "busy_texts", "busy_network", "closed", "phone_only", "busy"];   // 071; 078: phone_only, the emailed link can't turn stopped texts back on; 110: busy, as report and more
 export const TEXT_FAILED = "We couldn't send the text just now. Please try again in a few minutes.";   // 071
 // (second review) a daily text the run had no time left to send: let go (its row says so), so the next run picks its sales up again
 export const RUN_LATER = "Not sent: the day's run ran out of time, so the next run sends it";
@@ -433,6 +445,17 @@ export function makeHandler(d: Deps) {
       } catch (_) { /* wait for it here */ }
     }
     return await work;
+  };
+  // (110) an email confirmed on a lead he has closed: Tim's one email for each. When it can't go, the next opening of that link tries again
+  const tellClosed = async (token: string) => {
+    const { data } = await rpc("report_public_notice", { p_token: token });
+    for (const n of Array.isArray(data) ? data : []) {
+      if (typeof n?.tim_email !== "string" || !n.tim_email) continue;
+      const m = closedEmail(n);
+      let mailError: string | null = null;
+      try { await d.mail("sales_report_closed", { to: n.tim_email, subject: m.subject, html: m.html }); } catch (e: any) { mailError = String(e?.message || e).slice(0, 300) || "failed"; }
+      await rpc("report_public_mailed", { p_id: n.id, p_kind: "closed", p_error: mailError });
+    }
   };
   // the stored photos' short-lived links
   const photosOut = async (found: any) => {
@@ -718,7 +741,9 @@ export function makeHandler(d: Deps) {
       // only the database's own "closed" means the link isn't live; an error keeps the person's link (they try again)
       if (error || !data) return json({ ok: false, reason: "error" });
       if (data.ok !== true) return json({ ok: false, reason: REASONS.includes(data.reason) ? data.reason : "closed" });
-      return json(Object.assign({}, data, { look: await lookOut(data.look), texts: textsOut(data.texts) }));   // 071: the card only when texting is set up
+      const { notice, ...shown } = data;   // 110: for Tim, never the page
+      if (notice === true) await afterwards(() => tellClosed(token));
+      return json(Object.assign({}, shown, { look: await lookOut(data.look), texts: textsOut(data.texts) }));   // 071: the card only when texting is set up
     }
 
     // (071) the card: ask (suburbs, mobile), change the suburbs, or stop
