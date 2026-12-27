@@ -146,7 +146,7 @@
     const reach = X.reach(c);
     $('aboutMe').innerHTML = `<h2>${esc(ab.heading || 'A bit about me')}</h2>${pic ? `<img class="me-pic" src="${esc(pic)}" alt="${esc(c.name || 'Tim')}" width="84" height="84">` : ''}`
       + String(ab.body || '').split(/\n\s*\n/).map(t => t.trim()).filter(Boolean).map(t => `<p>${esc(t)}</p>`).join('')
-      + (reach ? `<p>Any questions? ${reach}.</p>` : '');
+      + (reach ? `<p>Any questions? ${reach}.</p>` : '') + '<div id="svFoot"></div>';
     $('aboutBand').hidden = false;
     $('foot').textContent = 'Sale figures from REINZ, as held in McGuire Real Estate\'s records' + (D && D.latest ? ', to ' + longDate(D.latest) : '') + '. Homes only. Floor and land areas are as recorded at sale or by the council, and some were not recorded.'
       + (h ? ' Header video: ' + (h.credit || 'DunedinNZ') + '.' : '') + ' Prepared by ' + (c.name || 'Tim McGuire') + ', McGuire Real Estate Limited' + (c.licence ? ', ' + c.licence.replace(/\.$/, '') : '') + '.';
@@ -340,6 +340,31 @@
   // (110) a reader from Tim's emails: a line to the form under the report
   const nextLink = () => D.reader ? '<p class="small" id="nextP" style="margin:14px 0 0">Want this for next time? <button class="linkbtn" type="button" id="nextGo">Get a link of your own</button></p>' : '';
   document.addEventListener('click', ev => { if (ev.target.closest('#nextGo') && $('wall')) { $('wall').scrollIntoView({ block: 'start' }); $('fn').focus({ preventScroll: true }); } });
+  /* ───────── (112) "Save my contact": his card, for the phone's own contacts. The file comes from the contact-card door (fn/contact_card_handler.ts),
+     which reads it from About and contact each time. Under the headline figures until it is tapped, one line after that, and always at the foot
+     beside his photo. That it was tapped is kept on this phone only: nobody is told ───────── */
+  const SAVED = 'mreSavedContact', svWas = () => { try { return localStorage.getItem(SAVED) === '1'; } catch (e) { return false; } };
+  const svOld = svWas(); let svTap = '';   // tapped on an earlier visit; where it was tapped on this one: top or foot (from the foot, the box above stays as it is, so the page doesn't jump)
+  const svHow = () => { const u = navigator.userAgent || '';
+    if (/FBAN|FBAV|Instagram|MicroMessenger|; wv\)/.test(u)) return 'If nothing opened, open this page in your phone\'s own browser (it\'s in this app\'s menu) and tap it there.';
+    if (/iPhone|iPad|iPod/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1)) return 'When my card opens, scroll to the foot of it and tap Create New Contact.';
+    if (/Android/.test(u)) return 'If my card doesn\'t open by itself, open the file your phone just downloaded, then tap Save.';
+    return 'Open the file that just downloaded to add me to your contacts.'; };
+  function contactCard() {
+    const box = $('svCard'), foot = $('svFoot'), c = (D.look || {}).contact || {}, k = c.card;
+    if (!box) return;
+    if (!k || !/\/sales-report$/.test(C.fn || '')) { box.innerHTML = ''; if (foot) foot.innerHTML = ''; return; }
+    const href = C.fn.replace(/sales-report$/, 'contact-card/') + (slug(c.name || '') || 'contact') + '.vcf', a = (id, cls, at) => `<a class="${cls}" id="${id}" href="${esc(href)}"${svTap === at ? ' aria-describedby="svHow"' : ''}>Save my contact</a>`;
+    const on = [c.phone && 'mobile', c.email && 'email', k.whatsapp && 'WhatsApp', k.office && 'office'].filter(Boolean), list = on.length > 1 ? on.slice(0, -1).join(', ') + ' and ' + on[on.length - 1] : on[0];
+    const pic = /^profile\/[A-Za-z0-9._-]{1,80}$/.test(String(c.photo_path || '')) ? C.pub + c.photo_path : '', how = at => svTap === at ? `<p class="small sv-how" id="svHow">${esc(svHow())}</p>` : '';
+    box.innerHTML = svOld || svTap === 'top' ? `<div class="sv-done">${how('top')}<p class="small">Need my details again? ${a('svGo', 'linkbtn', 'top')}</p></div>`
+      : `<div class="card txt" id="svBox"><div class="sv-who">${pic ? `<img src="${esc(pic)}" alt="" width="72" height="72">` : ''}<div><h3>${esc(c.name || '')}</h3>${[k.role, k.company].filter(Boolean).map(t => `<p>${esc(t)}</p>`).join('')}</div></div>
+        <div class="row">${a('svGo', 'btn', 'top')}</div><p class="fine">Adds my ${list} to your contacts in one go${c.phone ? ', so you know who\'s calling' : ''}.</p></div>`;
+    if (foot) foot.innerHTML = `<div class="row">${a('svGo2', 'btn ghost', 'foot')}</div>${how('foot')}`;
+    // the link does its own work; the box changes just after, and the same link keeps the focus (a screen reader then reads the help with it), unless they have moved on
+    [['svGo', 'top'], ['svGo2', 'foot']].forEach(([id, at]) => { const g = $(id); if (g) g.addEventListener('click', () => setTimeout(() => {
+      svTap = at; try { localStorage.setItem(SAVED, '1'); } catch (e) { } const on = document.activeElement, stay = !on || on === document.body || on === g; contactCard(); if (stay && $(id)) $(id).focus({ preventScroll: true }); }, 400)); });
+  }
   function landing() {
     cur = null; $('pick').value = '';
     $('kick').textContent = 'Dunedin Sales Report'; $('h1').textContent = 'A year of home sales, suburb by suburb';
@@ -347,9 +372,9 @@
     const figs = [[D.R.length.toLocaleString('en-NZ'), 'homes sold across Dunedin in the past year'], [money(DMED), 'home median across Dunedin'], [String(E.length), 'suburbs and areas with sales'], [days.length ? Math.round(med(days)) + ' days' : 'n/a', 'median time to sell']];
     main.innerHTML = `<section class="band"><div class="wrap"><p class="lede">${D.first_name ? 'Hi ' + esc(D.first_name) + '. ' : ''}Pick a suburb to see every home that sold there over the 12 months to ${esc(longDate(D.to))}: the key figures, a chart of prices, the most recent sales with photos, and the full list.</p>
       <div class="figs">${figs.map(([v, k]) => `<div class="fg"><div class="v">${esc(v)}</div><div class="k">${esc(k)}</div></div>`).join('')}</div>
-      <div id="txCard"></div>${nextLink()}
+      <div id="svCard"></div><div id="txCard"></div>${nextLink()}
       ${subList(e => plural(e.R.length, 'sale', 'sales') + (e.R.length > 2 ? ' · median ' + money(med(e.R.map(x => x.p))) : '') + (e.note ? ' · ' + esc(e.note) : ''))}</div></section>`;
-    wireFind(); textsCard();
+    wireFind(); contactCard(); textsCard();
   }
   function suburb(e) {
     cur = e; showAll = false; scale(e); sel = { type: 'recent', key: 'recent' }; $('pick').value = e.slug;
@@ -366,7 +391,7 @@
     main.innerHTML = `<section class="band"><div class="wrap">
       <p class="lede">Every home that sold in ${esc(nm)} over the 12 months to ${esc(longDate(D.to))}${multi ? ' (' + esc(e.subs.join(', ')) + ', counted together because buyers treat them as one market)' : ''}. The most recent sales are picked out, and you can switch to any price band.</p>
       <div class="figs">${figs.map(([v, k]) => `<div class="fg"><div class="v">${esc(v)}</div><div class="k">${esc(k)}</div></div>`).join('')}</div>
-      <div id="txCard"></div>${nextLink()}
+      <div id="svCard"></div><div id="txCard"></div>${nextLink()}
       <div id="chart" style="margin-top:22px"></div><p class="saleat" id="saleAt" role="status" aria-live="polite"></p>
     </div></section>
     <section class="band alt"><div class="wrap">
@@ -387,7 +412,7 @@
       <p class="small" style="max-width:44em">Newest first. The sales picked out above carry a red edge.</p>
       <details id="allD"${R.length <= 60 ? ' open' : ''}><summary>All ${R.length} sales</summary><div class="scroll"><table class="t" id="tAll"></table></div></details>
     </div></section>`;
-    feature(); textsCard();
+    feature(); contactCard(); textsCard();
     // the suburb looked at is noted on their sign-up (Tim's "Suburbs looked at"), once a visit
     if (!seenSuburb.has(e.slug)) { seenSuburb.add(e.slug); photos([], e.slug); }
   }
