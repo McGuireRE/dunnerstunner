@@ -215,6 +215,33 @@ begin
   perform pg_temp.ck('two of one name, made as two', (r->'person'->>'contact_id')::uuid <> v);
   r := pg_temp.go('find', '{"words":"noa rbtcquiet"}'); perform pg_temp.ck('two of one name: their homes tell him which ' || r::text, (select array_agg(q->>'place' order by q->>'place') from jsonb_array_elements(r->'ok'->'found') q) = array['71 Rbtc Quiet Lane, Rbvale', '72 Rbtc Quiet Lane, Rbvale']);
   r := pg_temp.go('new_lead', '{"kind":"buyer","name":"Noa Rbtcquiet"}'); perform pg_temp.ck('and when a new lead asks ' || r::text, (select array_agg(q->>'place' order by q->>'place') from jsonb_array_elements(r->'ok'->'could_be') q) = array['71 Rbtc Quiet Lane, Rbvale', '72 Rbtc Quiet Lane, Rbvale']);
+  -- a lead Claude starts on somebody already there doesn't open what was kept before it
+  perform pg_temp.tim('aal2', uid, ag); r := public.agent_lead_create('{"kind":"seller","address":"81 Rbtc Held Lane, Rbvale","name":"Ola Rbtcheld","phone":"021 555 0811","email":"ola.rbtc@example.com"}'); v := (r->'person'->>'contact_id')::uuid; perform public.agent_lead_close((r->>'id')::uuid, 'other', '');
+  update public.leads set created_at = created_at - interval '1 day' where contact_id = v; update public.crm_contact_methods set created_at = created_at - interval '1 day' where contact_id = v;
+  insert into public.property_notes (prop_key, body, created_by, created_at) values (public.sales_prop_key('81 Rbtc Held Lane, Rbvale'), 'Rbtc old gossip', ag, now() - interval '1 day');
+  r2 := pg_temp.go('new_lead', jsonb_build_object('kind', 'seller', 'address', '81 Rbtc Held Lane, Rbvale', 'person', 'person:' || v)); m := (r2->'ok'->'made'->>'lead')::uuid;
+  r := pg_temp.go('read_lead', jsonb_build_object('lead', 'lead:' || m)); perform pg_temp.ck('Claude''s lead on somebody there: no phone, email or old note ' || r::text, r->'ok'->>'name' = 'Ola Rbtcheld' and r::text !~ '(555|@|gossip)' and r->'ok' ? 'on_the_portal');
+  perform pg_temp.go('add_step', jsonb_build_object('who', 'lead:' || m, 'words', 'Rbtc ring them', 'due_on', x)); r := pg_temp.go('due', '{"days":"99"}'); perform pg_temp.ck('nor in what is due ' || r::text, (select not q ? 'phone' from jsonb_array_elements(r->'ok'->'due') q where q->>'ref' = 'lead:' || m));
+  perform pg_temp.go('add_contact', jsonb_build_object('who', 'lead:' || m, 'how', 'phone', 'value', '021 555 0812')); r := pg_temp.go('read_lead', jsonb_build_object('lead', 'lead:' || m)); perform pg_temp.ck('a number added since is read ' || r::text, r->'ok'->'phones' = '["021 555 0812"]' and not r->'ok' ? 'emails');
+  perform pg_temp.tim('aal2', uid, ag); r2 := public.agent_lead_create(jsonb_build_object('kind', 'buyer', 'place', 'Rbtc Bay', 'contact_id', v));
+  r := pg_temp.go('read_lead', jsonb_build_object('lead', 'lead:' || m)); perform pg_temp.ck('once Tim has a lead of his own for them, their basics are read, not the old note ' || r::text, jsonb_array_length(r->'ok'->'phones') = 2 and r->'ok'->'emails' = '["ola.rbtc@example.com"]' and r::text !~ 'gossip');
+  r := pg_temp.go('read_lead', jsonb_build_object('lead', 'lead:' || (r2->>'id'))); perform pg_temp.ck('and from his own lead ' || r::text, r->'ok'->'emails' = '["ola.rbtc@example.com"]');
+  -- a second person of the same name, made by Claude, tells nobody where the first one lives
+  perform pg_temp.tim('aal2', uid, ag); r := public.agent_lead_create('{"kind":"seller","address":"82 Rbtc Held Lane, Rbvale","name":"Una Rbtctwin"}'); v := (r->'person'->>'contact_id')::uuid; perform public.agent_lead_close((r->>'id')::uuid, 'other', '');
+  h := '{"kind":"buyer","name":"Una Rbtctwin","address":"Rbtc Bay","new_person":"true"}'; perform pg_temp.go('new_lead', h::jsonb); r := pg_temp.go('new_lead', h::jsonb); perform pg_temp.ck('a second Una is made ' || r::text, (r->'ok'->'made'->>'person_made')::boolean);
+  r := pg_temp.go('find', '{"words":"una rbtctwin"}'); perform pg_temp.ck('and the first one''s home is not told ' || r::text, jsonb_array_length(r->'ok'->'found') = 2 and r::text !~ 'Held Lane');
+  r := pg_temp.go('new_lead', '{"kind":"seller","name":"Una Rbtctwin","address":"99 Rbtc Held Lane, Rbvale"}'); perform pg_temp.ck('nor when a new lead asks ' || r::text, jsonb_array_length(r->'ok'->'could_be') = 2 and r::text !~ '82 Rbtc');
+  -- no name, or an email where the name should be
+  insert into public.crm_contacts (display_name) values ('kai.rbtczed@example.com') returning id into v; insert into public.crm_contact_methods (contact_id, kind, value, value_norm) values (v, 'mobile', '021 555 0899', public.crm_norm_value('mobile', '021 555 0899'));
+  r := pg_temp.go('find', '{"words":"kai.rbtczed"}'); perform pg_temp.ck('an email for a name isn''t found by it ' || r::text, r->'ok'->'found' = '[]');
+  r := pg_temp.go('find', '{"words":"021 555 0899"}'); perform pg_temp.ck('nor told ' || r::text, r->'ok'->'found'->0->>'name' = 'Name not known' and r::text !~ '@');
+  insert into public.crm_contacts (display_name) values ('') returning id into m; insert into public.crm_property_links (contact_id, property_id, role, is_current) values (m, home1, 'owner', true);
+  r := pg_temp.go('find', '{"words":"name not known"}'); perform pg_temp.ck('nobody''s home by having no name ' || r::text, not exists (select 1 from jsonb_array_elements(r->'ok'->'found') q where q->>'what' = 'person' and q ? 'place'));
+  perform pg_temp.ck('a number is whole without its 0 or 64', pg_temp.go('find', '{"words":"6450899"}')->'ok'->'found' = '[]' and pg_temp.go('find', '{"words":"0 550899"}')->'ok'->'found' = '[]' and pg_temp.go('find', '{"words":"+64 21 555 0899"}')->'ok'->'found'->0->>'ref' = 'person:' || v);
+  -- a lead whose home became a file is no longer a way in
+  perform pg_temp.tim('aal2', uid, ag); r := public.agent_lead_create('{"kind":"seller","address":"83 Rbtc Held Lane, Rbvale","name":"Ivy Rbtcfile"}'); update public.leads set became_file_at = now() where id = (r->>'id')::uuid;
+  perform pg_temp.ck('a file''s lead takes nothing', pg_temp.go('add_note', jsonb_build_object('about', jsonb_build_array('lead:' || (r->>'id')), 'words', 'Rbtc'))->>'words' like 'That lead is closed, or%' and pg_temp.go('photo_link', jsonb_build_object('home', 'lead:' || (r->>'id')))->>'words' like 'That lead is closed, or%');
+  update public.claude_connections set writes = 0, reads = 0 where off_at is null;   -- not the hourly limit's turn yet
   -- find is by name, street or a whole number
   perform pg_temp.ck('an email finds nobody', pg_temp.go('find', '{"words":"rbtc@example"}')->'ok'->'found' = '[]' and pg_temp.go('find', '{"words":"555 06"}')->'ok'->'found' = '[]');
 
