@@ -39,7 +39,7 @@ begin
     n := n + 1; if public.report_look()->'contact'->'card' <> '{"role":"Real Estate Agent","company":"McGuire Real Estate","office":true,"whatsapp":true}' then bad := bad || 'the report''s card: ' || coalesce((public.report_look()->'contact'->'card')::text, 'none') || '; '; end if;
     perform public.agent_site_profile_save(keep || jsonb_build_object('role', '  Rbsb' || chr(10) || 'role ', 'company', 'Rb & Co', 'office', '', 'website', 'https://www.example.com/me', 'facebook', 'rbsb.page'));
     n := n + 1; if (select row(role, company, office, website, facebook)::text from public.site_profile where id) <> row('Rbsb role', 'Rb & Co', '', 'https://www.example.com/me', 'rbsb.page')::text or public.report_look()->'contact'->'card'->>'office' <> 'false' then bad := bad || 'saving the boxes; '; end if;
-    foreach f in array array['{"website":"javascript:alert(1)"}', '{"website":"not a website"}', '{"website":"example.com/\"x"}', '{"facebook":"a page"}', '{"facebook":"https://facebook.com/x"}', '{"facebook":"profile.php"}'] loop
+    foreach f in array array['{"website":"javascript:alert(1)"}', '{"website":"not a website"}', '{"website":"example.com/\"x"}', '{"facebook":"a page"}', '{"facebook":"https://facebook.com/x"}', '{"facebook":"profile.php"}', '{"facebook":"people"}', '{"facebook":"www.facebook.com"}', '{"facebook":"fb.com"}', '{"facebook":"..."}'] loop
       n := n + 1; begin perform public.agent_site_profile_save(keep || f::jsonb); bad := bad || 'took ' || f || '; '; exception when others then if sqlerrm not like '%does not look right' then bad := bad || f || ' said ' || sqlerrm || '; '; end if; end; end loop;
     foreach f in array array['role', 'company', 'office'] loop
       n := n + 1; begin perform public.agent_site_profile_save(keep || jsonb_build_object(f, repeat('x', 201))); bad := bad || 'too long ' || f || '; '; exception when others then if sqlerrm not like 'That is too long%' then bad := bad || f || ' said ' || sqlerrm || '; '; end if; end; end loop;
@@ -78,9 +78,22 @@ begin
   -- ── two leads, both connected once and put back since: only the earlier day moves, and a goal closed while connected keeps its own ──
   r := public.agent_lead_create('{"kind":"seller","address":"50 Rbsb Kept Road, Dunedin","name":"Rbsb Back One"}'); l2 := (r->>'id')::uuid; k := (r->'person'->>'contact_id')::uuid;
   r := public.agent_lead_create('{"kind":"seller","address":"51 Rbsb New Road, Dunedin","name":"Rbsb Back Two"}'); ld := (r->>'id')::uuid; d := (r->'person'->>'contact_id')::uuid;
-  update public.crm_contacts set contact_since = day2 where id = k; update public.crm_contacts set contact_since = day where id = d; update public.leads set status = 'closed', closed_at = now(), connected_at = day2 where id = l2;
+  update public.crm_contacts set contact_since = day2 where id = k; update public.crm_contacts set contact_since = day where id = d; update public.leads set status = 'closed', closed_at = now(), connected_at = day2 where id = l2; update public.leads set status = 'closed', closed_at = now(), connected_at = day where id = ld;
   update public.person_links set doubt = 'Same name', doubt_contact_id = k where source = 'lead' and source_id = ld returning id into lk; perform public.agent_person_link_resolve(lk, true);
-  n := n + 1; if (select relationship || contact_since::text from public.crm_contacts where id = k) is distinct from 'lead' || day::text or (select connected_at from public.leads where id = l2) is distinct from day2 or (select connected_at from public.leads where id = ld) is not null then bad := bad || 'two leads: a closed goal lost its day; '; end if;
+  n := n + 1; if (select relationship || contact_since::text from public.crm_contacts where id = k) is distinct from 'lead' || day::text or (select connected_at from public.leads where id = l2) is distinct from day2 or (select connected_at from public.leads where id = ld) is distinct from day then bad := bad || 'two leads: a closed goal lost its day; '; end if;
+  -- ── a closed goal older than the day that comes across keeps its own ──
+  r := public.agent_lead_create('{"kind":"seller","address":"52 Rbsb Kept Road, Dunedin","name":"Rbsb Early One"}'); l2 := (r->>'id')::uuid; k := (r->'person'->>'contact_id')::uuid;
+  r := public.agent_lead_create('{"kind":"seller","address":"53 Rbsb New Road, Dunedin","name":"Rbsb Early Two"}'); ld := (r->>'id')::uuid; d := (r->'person'->>'contact_id')::uuid;
+  update public.leads set status = 'closed', closed_at = day, connected_at = day where id = l2; perform public.agent_person_connect(d); update public.crm_contacts set contact_since = day2 where id = d;
+  update public.person_links set doubt = 'Same name', doubt_contact_id = k where source = 'lead' and source_id = ld returning id into lk; perform public.agent_person_link_resolve(lk, true);
+  n := n + 1; if (select relationship || contact_since::text from public.crm_contacts where id = k) is distinct from 'contact' || day2::text or (select connected_at from public.leads where id = l2) is distinct from day then bad := bad || 'an older closed goal moved; '; end if;
+  -- ── someone only met, a person on another's goal: the lead kept stays a lead, and their reminder stays ──
+  r := public.agent_lead_create('{"kind":"seller","address":"54 Rbsb Kept Road, Dunedin","name":"Rbsb Met One"}'); l2 := (r->>'id')::uuid; k := (r->'person'->>'contact_id')::uuid;
+  r := public.agent_lead_create('{"kind":"seller","address":"55 Rbsb New Road, Dunedin","name":"Rbsb Met Host"}'); ld := (r->>'id')::uuid;
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', 'Rbsb Met Two', 'met', 'unknown') returning id into d;
+  insert into public.lead_people (lead_id, contact_id, part) values (ld, d, 'owner') returning id into ln; delete from public.crm_tasks where lead_id = l2; insert into public.crm_tasks (title, due_at, lead_id, source) values ('Rbsb reminder', now() + interval '1 day', l2, 'report_trail:30');
+  insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (d, 'lead_person', ln, 'new', 'Same name', k) returning id into lk; perform public.agent_person_link_resolve(lk, true);
+  n := n + 1; if (select relationship from public.crm_contacts where id = k) <> 'lead' or (select connected_at from public.leads where id = l2) is not null or not exists (select 1 from public.crm_tasks where lead_id = l2 and done_at is null) then bad := bad || 'only met, and the lead is off; '; end if;
 
   -- ── Possible doubles: as it was ──
   r := public.agent_lead_create('{"kind":"seller","address":"60 Rbsb Kept Road, Dunedin","name":"Rbsb Twin"}'); l2 := (r->>'id')::uuid; k := (r->'person'->>'contact_id')::uuid;

@@ -23,8 +23,9 @@ plan is the central build plan. Thread "Small bundle 28Dec", branch `claude/proj
 `lead_person_join` moved the goal to the one kept and worked its connected day out from them, so a goal connected with the newer record lost it when the
 one kept was still a lead. It now carries the higher standing and the earlier day first, as Possible doubles always has, and works out the kept
 person's other goals again. How warm they are isn't changed. `person_join_take` holds those goals, so it never waits on another tap.
-Two leads joined stay leads, and no goal's day is touched. As with "I've connected" itself, a kept person who becomes a contact this way has any open
-sales report reminder ticked off. From a meeting's question, a closed goal of the newer one is dated as Possible doubles dates it.
+Two leads joined stay leads. A closed goal keeps its day as it closed, and only open goals are worked out again. Someone only met (a contact with no
+connected day) doesn't make a lead a contact. As with "I've connected" itself, a kept person who becomes a contact this way has any open
+sales report reminder ticked off. Joined onto a contact, a goal of the newer one is dated from them even if it is closed, as before and as Possible doubles does.
 Not covered, as before: someone met who has no goal (a plain "met" says nothing about "I've connected", so the one kept stays a lead; the rare one marked connected and left with no goal is the same); a question from a file, an agreement or an offer about someone never met, which doesn't go through `lead_person_join`.
 
 ## Checks
