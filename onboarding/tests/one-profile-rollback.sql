@@ -178,6 +178,16 @@ begin
   perform public.agent_person_change_undo((select h.id from public.crm_contact_changes h where h.contact_id = mere and h.label like 'You took %' order by h.at desc limit 1)); update public.outreach_stops set lifted_at = now() where contact_id = mere and lifted_at is null;
   r := public.agent_person_reach(mere); n := n + 1; if r->>'ok' <> 'false' or (select marketing_consent from public.crm_contacts where id = mere) <> 'opted_out' then bad := bad || 'reach, taking it off undone: ' || r::text || '; '; end if;
   perform public.agent_contact_dnc(mere, true); perform public.agent_contact_dnc(mere, false); r := public.agent_person_reach(mere); n := n + 1; if r->>'ok' <> 'true' then bad := bad || 'reach, marked and taken off after that: ' || r::text || '; '; end if;
+  -- the same, with their own no there first; then a yes brings the buttons back, and a later no to emails alone leaves them
+  update public.crm_contacts set marketing_consent = 'opted_out', consent_source = 'They told me', consent_at = now() where id = mere; perform public.agent_contact_dnc(mere, true); perform public.agent_contact_dnc(mere, false);
+  perform public.agent_person_change_undo((select h.id from public.crm_contact_changes h where h.contact_id = mere and h.label like 'You took %' order by h.at desc limit 1)); update public.outreach_stops set lifted_at = now() where contact_id = mere and lifted_at is null;
+  r := public.agent_person_reach(mere); n := n + 1; if r->>'ok' <> 'false' then bad := bad || 'reach, undone with their own no: ' || r::text || '; '; end if;
+  update public.crm_contacts set marketing_consent = 'opted_in', consent_source = 'They rang', consent_at = now() where id = mere; perform public.contact_change_put(mere, 'consent', null, 'Said yes', '{"state":"opted_out"}', '{"state":"opted_in"}');
+  update public.crm_contacts set marketing_consent = 'opted_out', consent_source = 'They told me', consent_at = now() where id = mere; perform public.contact_change_put(mere, 'consent', null, 'Said no', '{"state":"opted_in"}', '{"state":"opted_out"}');
+  r := public.agent_person_reach(mere); n := n + 1; if r->>'ok' <> 'true' or r->>'email' <> 'false' then bad := bad || 'reach, a yes and then a no to emails: ' || r::text || '; '; end if;
+  -- LockedOn's question answered "not them", and that undone: hidden, by the source of the no
+  update public.crm_contacts set consent_source = public.lockedon_why(true) where id = mere; r := public.agent_person_reach(mere); n := n + 1; if r->>'ok' <> 'false' then bad := bad || 'reach, a no of the mark''s come back: ' || r::text || '; '; end if;
+  update public.crm_contacts set marketing_consent = 'unknown', consent_source = null, consent_at = null where id = mere;
   -- a mark from before 107, with nothing behind it, wiped by archiving: their stop still says so
   insert into public.crm_contacts (display_name, status) values ('Rbop Older', 'do_not_contact') returning id into dd; perform public.agent_outreach_sweep(); perform public.agent_person_archive(dd); perform public.agent_person_restore(dd);
   r := public.agent_person_reach(dd); n := n + 1; if r->>'ok' <> 'false' or (select status from public.crm_contacts where id = dd) <> 'active' then bad := bad || 'reach, an old mark wiped by archiving: ' || r::text || '; '; end if;
