@@ -65,6 +65,21 @@ const world = () => { const s = seed(), m = (id, contact_id, kind, value) => ({ 
       // "Same person" inside the goal, with something half typed on the page: he lands on the one kept, and the goal with them
       await T.go('people/C6/goals/L7', 1500); await type('ldENotes', 'half a note'); await tap('[data-dsame]', 2500); ok(/^people\/C5/.test(at()) && await val('ldENotes') === 'half a note', S + 'same person: ' + at() + ' ' + await val('ldENotes')); await T.go('people/C1', 1300);
 
+      // ── two saves close together, and what a small button may count as its own ──
+      const lead = () => edit(d => { d.crm_contacts.find(x => x.id === 'C1').relationship = 'lead'; }), fail = n => p.evaluate(x => x ? localStorage.setItem('mockFailRpc', x) : localStorage.removeItem('mockFailRpc'), n || '');
+      await lead(); await T.go('people/C1/goals/L1', 1500); await slow({ agent_person_reach: 2500 }); await type('ppNotes', 'half words'); await type('ppMKind', 'phone'); await type('ppMValue', '03 555 0177'); await tap('#ppMSave', 1200); await tap('#pfConnect', 6500); await slow(null);
+      ok(await val('ppNotes') === 'half words' && await val('ppMValue') === '' && await leave() === 1, S + 'two saves close together: ' + await val('ppNotes') + ' / ' + await val('ppMValue') + ' / asked ' + asked);
+      await lead(); await T.go('people/C1/goals/L1', 1500); await type('ppMValue', '03 555 01'); await tap('[data-pen="names"]', 300); await type('ppNPref', 'Annie'); await tap('#ppNSave', 1500); ok(await val('ppMValue') === '03 555 01' && await leave() === 1, S + 'a name saved, a number half typed: ' + await val('ppMValue') + ' / asked ' + asked);
+      await T.go('people/C1/goals/L1', 1500); await type('piAddr', '12 Half Typed Street'); await tap('#ptAdd', 500); await type('ptQ', 'Surf'); await T.wait(200); await tap('#ptList [data-tagon]', 1500); ok(await val('piAddr') === '12 Half Typed Street' && await leave() === 1, S + 'a tag put on, a home half typed: ' + await val('piAddr') + ' / asked ' + asked);
+      // a save with several calls: what is typed on while they go is kept, and what was there at the press is what is saved
+      await T.go('people/C1/goals/L1', 1500); await slow({ agent_contact_save: 1200 }); await type('ppNotes', 'First'); await type('ppMot', 'moving'); await tap('#ppSave', 500); await type('ppNotes', 'First and more words'); await T.wait(4500); await slow(null);
+      ok(await val('ppNotes') === 'First and more words' && (await T.db()).crm_contacts.find(x => x.id === 'C1').notes === 'First' && await leave() === 1, S + 'typed on during a longer save: ' + await val('ppNotes') + ' / asked ' + asked);
+      // saved, but the page can't be read back: the box is empty, so a second tap can't save it twice
+      const notes = async () => JSON.stringify(await T.db()).split('Seen from the road').length - 1;
+      await T.go('properties/R3', 1500); await type('ldPNote', 'Seen from the road'); await fail('agent_home_profile'); await tap('#ldPNoteSave', 1500); await fail(); const once = await notes(); await tap('#ldPNoteSave', 1500); ok(once > 0 && await notes() === once && await val('ldPNote') === '' && await leave() === 0, S + 'a note on a home, not read back: ' + once + ' then ' + await notes() + ' / asked ' + asked);
+      // told that something couldn't be kept: leaving doesn't then ask about a box that has gone
+      await T.go('people/C1/goals/L1', 1500); await tap('[data-pen="names"]', 300); await type('ppNPref', 'Half'); await tap('#pfConnect', 1800); ok(!(await T.has('#ppNPref')) && await leave() === 0, S + 'after "couldn\'t be kept": asked ' + asked); await lead();
+
       // ── a goal whose person is archived ──
       await edit(d => { const t = new Date().toISOString(); ['C5', 'C6'].forEach(c => { d.crm_contacts.find(x => x.id === c).archived_at = t; }); d.leads.filter(l => l.id === 'L7').forEach(l => { l.status = 'closed'; l.closed_reason = 'no_reply'; l.closed_at = t; }); });
       await T.go('leads/L7', 1400); ok(await T.has('#ldAlone #ldPage') && /Closed/.test(await T.txt('#ldAlone')), S + 'a buyer\'s goal by itself: ' + at() + ' ' + (await T.txt('#main')).slice(0, 80)); ok(!(await T.side()), S + 'no sideways scroll');
