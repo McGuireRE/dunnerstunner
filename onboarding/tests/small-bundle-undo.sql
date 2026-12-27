@@ -1,5 +1,6 @@
 -- Puts back the five functions migration 112 replaced, exactly as they were on live on 28 December 2026. Only after the page is back (the sales report
 -- then shows no "Save my contact"). The five columns, site_card_line and contact_card_public stay: nothing reads them, and what Tim typed isn't lost.
+-- To put 112 back on after this, first take out its five "add column" lines and the update after them, as the columns are still there.
 -- NOT to be run once a later job has replaced one of the five: it stops by itself if one isn't 112's.
 set local lock_timeout = '5s';
 do $x$ declare f text; begin
