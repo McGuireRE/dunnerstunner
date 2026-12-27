@@ -126,7 +126,9 @@ __MIGRATION__
   REFUSED_SQL(format('update public.crm_communications set occurred_at = now() where id = %L', e1), 'cannot be changed or deleted', 'when it happened');
   REFUSED_SQL(format('update public.crm_communications set created_at = now() - interval ''1 day'' where id = %L', e1), 'cannot be changed or deleted', 'when it was recorded');
   REFUSED_SQL(format('delete from public.crm_communications where id = %L', e1), 'cannot be changed or deleted', 'deleting it');
-  REFUSED_SQL('truncate public.crm_communications cascade', 'cannot be changed or deleted', 'emptying the table');
+  -- (emptying is tried on one of 109's own new tables, never on the real one; the real one's guard is the same function, looked up)
+  REFUSED_SQL('truncate public.diary_answers', 'cannot be changed or deleted', 'emptying a table');
+  CHECK((select g.tgenabled = 'O' and g.tgfoid = 'public.no_change()'::regprocedure and pg_get_triggerdef(g.oid) like '%BEFORE TRUNCATE ON public.crm_communications%' from pg_trigger g where g.tgrelid = 'public.crm_communications'::regclass and g.tgname = 'crm_communications_no_truncate'), 'the entries table cannot be emptied');
   set local role authenticated;
   REFUSED_SQL(format('update public.crm_communications set summary = ''changed'' where id = %L', e1), 'permission denied', 'Tim, straight at the table');
   REFUSED_SQL('insert into public.crm_communications (channel, summary) values (''call'', ''forged'')', 'permission denied', 'Tim, a row with his own dates');
