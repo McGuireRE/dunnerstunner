@@ -174,7 +174,7 @@ One profile (105 and 106) goes first: 110 replaces 105's `agent_person_signups`,
 number, another phone, another name). Undo that one with 105's own text. Another phone's texts are on "What they get from you" only once it is known to
 be theirs; until then they are in the fold "From the sales report", which is open whenever there is something to confirm.
 1. Read the live md5s: the practice block stops by itself if a function isn't the one 110 was written from (then rebuild 110 from the live text).
-2. The practice run: `tests/report-ways-in-practice.sql` in one go, at a quiet time. It keeps nothing. "all 245 checks passed" is good.
+2. The practice run: `tests/report-ways-in-practice.sql` in one go, at a quiet time. It keeps nothing. "all 246 checks passed" is good. First run, 8:27am 28 Dec 2026 (105 and 106 put on first in the same block): 243 of 245, nothing kept. One of the two was the check's own fault (four digits found by chance in a sale's id), now corrected; the other's name was lost because the answer was cut short, so the answer now names what is wrong first. It needs one more run before go-live.
 3. Save the text of the 19 live functions and 105's `agent_person_signups` (for the undo), then apply 110. The page and door that are live now keep working: they email the link and
    say "Check your email". (A sign-up is a lead, "Email not confirmed", from this step on.)
 4. Main, and the page copied to McGuireRE/portal.
