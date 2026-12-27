@@ -49,42 +49,44 @@ Settled by Tim's card, 9:09am NZDT 28 Dec 2026 ("Yes, approve it once"; not a go
 - It is kept as a fingerprint only, is short lived with renewal, and Turn off ends it at once.
 - Those functions carry their own check of the pass, and hold only what the drawing allows: add, read basics, undo its own.
 
-## 4. Design draft for the real one (not built; to be checked against live's text when the build starts)
+## 4. What was built (28 December 2026; not live)
 
-One idea holds it together: Claude files, the portal's own engines do the writing, and one small record says what was filed.
+Claude files, the portal's own engines do the writing, and one small record says what was filed. The reasons are at the top of
+`migrations/111_tell_claude.sql`.
 
-**The record.** One new table for filings: kind, the person, home or lead, the words, what the engine made (table and id),
-state (in, waiting, undone, locked), a key so a repeat is not filed twice, the check word, and when. It gives the Home card,
-the "From Claude" marks, the counts and Undo. Before it is made: a Records map row, the doubles join (097) told to move its
-three pointers, the nightly copy told of it. Two more small tables hold the connection and its passes, fingerprints only.
+**Parts.** `migrations/111_tell_claude.sql` (111 is a holding number), its undo `111_tell_claude_undo.sql`; the function
+`fn/tell_claude.ts` with `fn/tell_claude_core.ts`; `.well-known/` at the root of this site (where Claude's app reads how to sign in);
+the pages `src/claude-ui.js`.
+
+**The record** is `claude_filings`: kind, words, who and where as tags (like a Diary entry's, so the doubles join needs no change), what
+it made, and its state (in, waiting, undone, done, no). A note lives there and nowhere else, so nothing of Tim's is written over.
+`claude_connections` and `claude_passes` hold the connection; passes are kept as prints only.
 
 | Claude files | Written by | Undo |
 | --- | --- | --- |
-| Note on a home or lead with a street address | `property_notes`, private | the note's own removed mark |
-| Note on a person, or a lead with no street address | the filing itself, shown among their notes | state undone |
-| New phone or email | the 072 engine, with its history row | `agent_person_change_undo`'s own rule |
-| Next step with a date | the lead step engine | take off that step only, if untouched since |
-| New lead | the lead create engine, after a person and home check | only while nothing else hangs on it, else say so |
-| Call or meeting | the filing, waiting | nothing is in the Diary yet, so throw the draft away |
-| Change, removal, message | the filing, waiting, as words only | throw it away |
+| Note | the filing itself, shown on the page of each one it names | state undone |
+| New phone or email | the 072 steps for an add, with its history row; an email is kept as found | refused if changed since |
+| Next step | the lead's step, only when none is waiting; else it becomes a request | refused if changed or ticked since |
+| New lead | `lead_create_do`, after asking about anyone or anywhere it could be | closes it, and archives a person made only for it |
+| Diary entry, request | waiting, as words | thrown away |
 
-- **Locking a Diary draft, and every yes, runs from Tim's own portal session** through today's gated functions
-  (`agent_diary_add` and the rest), so `is_agent()` and the code guard them. The pass can't reach them.
-- **Engines behind the gate.** Where today's function is gated, its body moves to an inner function that nobody can call from
-  outside, and the gated one becomes a thin wrapper, as 072 did. Start from live's text. Nothing sets a made-up sign-in.
-- **Undo by Claude** reaches its own filings only, and refuses where something newer sits on top.
-- **Two people match:** nothing is filed. The answer lists them by name and suburb, and Claude asks which one.
-- **Reading** gives name, address, phone, email, last note, next step, a few at a time. It never gives ID checks, agreements,
-  offers, private Diary additions, or anyone archived. Words read back are marked as data, not instructions.
-- **Limits:** a cap on filings and reads an hour, and a short length for words.
+- **Every yes runs from Tim's own session** through today's gated functions, so `is_agent()` and the code guard them.
+- `agent_lead_create` and `agent_lead_person` hand their work to inner functions nobody can call from outside. The split is made from
+  live's text and stops if that text has changed.
+- While Claude writes, the session says it is Claude, so `is_agent()` answers no.
+- **Limits:** 200 reads and 100 writes an hour. Read back: an open lead's name, address, phone, email, last note, next step.
 
-**The connection.** Our function answers the sign-in steps itself: discovery, register, approve, swap, renew, revoke.
-- PKCE S256 always. Redirects only to Claude's own published callback addresses (confirm them in Claude's docs when building).
-- Codes work once, taken with the row locked, and last a few minutes. Renewal passes change each time; an old one used again
-  ends the connection.
-- A function can't serve the `/.well-known/` path at the top of its host. Clients also try the address with the path added on
-  the end, which reaches the function; test that first with the official client, before building on it.
-- Only the function holds the key to the pass functions; they are closed to anon and authenticated.
+**The connection.** PKCE S256; one return address, Claude's own; no secret, one fixed client; a code lasts five minutes and works once; a
+pass lasts an hour; a renewal changes each time, and an old one used again ends the connection. Approving needs Tim's sign-in and his
+code. Turn off is one tap and a confirm, and ends it at once. One connection at a time.
 
-**Pages.** Home card and Claude page sit on the new Home (PR 55): settings live in the account menu there, so "Claude" goes there,
-not in the header. New Save buttons join GOAL_TOOK.
+**Choices made.** Photos aren't marked "From Claude", since Tim picks them himself. A message is opened in his own email or text app, and
+only where the portal would offer to contact them. The photo link is `/properties/<id>/photos`.
+
+**Tests.** `tell-claude.test.js` (pages), `tell-claude-fn.test.js` (connection); on a local copy after `tell-claude-build.sh`:
+`tell-claude-rollback.js`, `tell-claude-race.js`, `tell-claude-e2e.js` (Claude's own kind of client, sign-in and all).
+
+**Going live,** after or with PR 55: 1 check the number and that the two split functions' text is unchanged; 2 the migration; 3 main (pages
+and `.well-known/`), then check both `.well-known` addresses answer; 4 the function `tell-claude`, sign-in check off (it checks its own
+pass), pinned to the commit; 5 Tim adds "Portal" at claude.ai on a computer and approves it; 6 delete `tell-claude-test`.
+**To undo:** Tim taps Turn off, delete the function, put the old page back, then `111_tell_claude_undo.sql`. The three tables stay.
