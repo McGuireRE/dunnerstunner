@@ -41,7 +41,7 @@
       if (!G.length && !al.length) return waitHTML(st) || box(`Nothing found for &ldquo;${esc(st.of)}&rdquo;.`, 'Try fewer words, or just the start of a name.');
       const L = G.filter(g => st.chip === 'all' || g.k === st.chip), alH = al.length && st.chip === 'all' ? `<section><h3>Also in</h3>${al.map(([k, t, n]) => H.link(k === 'sales' ? 'appraisals/sales' : 'prospecting/outreach', `<span>${t}</span><b>${n.toLocaleString('en-NZ')}</b>`, 'also').replace('<a ', `<a data-sralso="${k}" `)).join('')}</section>` : '';
       const first = L.length ? groupHTML(L[0], st) : '', rest = L.slice(1).map(g => groupHTML(g, st)).join('') + alH;
-      return `${chips ? `<div class="chip-row sr-chips" role="group" aria-label="Show">${[['all', 'All']].concat(G.map(g => [g.k, g.name])).map(([k, t]) => `<button type="button" class="chip" data-srchip="${k}" aria-pressed="${st.chip === k}">${t}</button>`).join('')}</div>` : ''}${waitHTML(st)}${first && rest ? `<div class="two"><div>${first}</div><div>${rest}</div></div>` : `<div>${first}${rest}</div>`}`;
+      return `${chips ? `<div class="chip-row ld-tabs sr-chips" role="group" aria-label="Show">${[['all', 'All']].concat(G.map(g => [g.k, g.name])).map(([k, t]) => `<button type="button" class="chip" data-srchip="${k}" aria-pressed="${st.chip === k}">${t}</button>`).join('')}</div>` : ''}${waitHTML(st)}${first && rest ? `<div class="two"><div>${first}</div><div>${rest}</div></div>` : `<div>${first}${rest}</div>`}`;
     }
 
     // ── one bar. o: { only: { person | home } or null, onShow(on), go(path, prep): how a result is opened }

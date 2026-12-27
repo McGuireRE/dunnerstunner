@@ -68,7 +68,7 @@ begin
     from public.crm_contacts c join public.crm_contacts y on y.id = public.person_kept(c.id) and y.id <> c.id
    where c.archived_at is not null and position(' ' || public.directory_fold(public.contact_who(c)) || ' ' in ' ' || public.directory_fold(concat_ws(' ', y.display_name, y.legal_name, y.preferred_name, y.first_name, y.last_name)) || ' ') = 0;
 
-  return query select x.property_id, null::uuid, null::uuid, 'owner', x.role, null::jsonb, null::timestamptz, null::text, false, array[nullif(concat_ws(', ', nullif(x.legal_name, ''), nullif(nullif(x.pref_name, ''), x.legal_name)), ''), x.phone, x.email], null::uuid, null::timestamptz
+  return query select x.property_id, null::uuid, null::uuid, 'owner', x.role, null::jsonb, null::timestamptz, null::text, false, array[case when x.role <> 'owner' or (x.contact_id is not null and position(' ' || public.directory_fold(x.legal_name) || ' ' in ' ' || public.directory_fold((select public.contact_who(c) from public.crm_contacts c where c.id = public.person_kept(x.contact_id))) || ' ') = 0) then nullif(btrim(x.legal_name), '') end, case when position(' ' || public.directory_fold(x.pref_name) || ' ' in ' ' || public.directory_fold(x.legal_name) || ' ') = 0 then nullif(btrim(x.pref_name), '') end, x.phone, x.email], null::uuid, null::timestamptz
     from public.property_people x where x.role <> 'former';
   return query select p.id, null::uuid, null::uuid, 'title', '', null::jsonb, null::timestamptz, null::text, false, array[p.owners_on_title], null::uuid, null::timestamptz from public.properties p where btrim(coalesce(p.owners_on_title, '')) <> '';
   return query select f.property_id, null::uuid, null::uuid, 'fact', coalesce(pk.label, f.label, ''), null::jsonb, null::timestamptz, null::text, false, array[coalesce(nullif(btrim(f.display), ''), public.search_walk(f.value), '')], null::uuid, null::timestamptz
@@ -211,7 +211,7 @@ begin
   ln2 as (select ln.i, ln.k, ln.a, ln.w, ln.at, ln.private, ln.t, ln.grp, ln.ver, ln.rid, ln.hk, ln.pk, ln.f, case when ln.pk_ = 'h' and prof.id is null then replace(ln.go, 'properties/{pid}/first-visit/', 'processes/first-visit/') else ln.go end go, case when ln.pk_ = 'h' and prof.id is null then 'o' else ln.pk_ end g, case when ln.pk_ = 'h' and prof.id is null then ln.rid else ln.id end gid, prof.f pf
       from ln left join prof on prof.k = ln.pk_ and prof.id = ln.id
      where prof.id is not null or ln.pk_ = 'o' or (ln.pk_ = 'h' and not one and ln.rid is not null and ln.go is not null and (position('{pid}' in ln.go) = 0 or ln.go ~ '/first-visit/') and not exists (select 1 from ln z where z.pk_ = 'p' and z.rid = ln.rid and z.k = ln.k))),
-  hit as materialized (select x.*, row_number() over (partition by x.g, x.gid, x.k, x.a, x.f order by x.at desc nulls last, x.i) dup from ln2 x
+  hit as materialized (select x.*, row_number() over (partition by x.g, x.gid, x.k, x.a, x.f, x.at order by x.i) dup from ln2 x
      where x.f ~ any (rx) and not exists (select 1 from unnest(rx) r where not (x.f ~ r or coalesce(x.pf, '') ~ r))),
   ver as (select h.*, first_value(h.rid) over (partition by h.g, h.gid, h.grp order by h.ver desc, h.rid) newest, row_number() over (partition by h.g, h.gid, h.rid, case when h.k = 'appraisal' then 0 else h.i end order by h.i) sec from hit h where h.dup = 1),
   lines as (select v.*, row_number() over (partition by v.g, v.gid order by v.k = 'agreement' or v.k = 'offer', v.at desc nulls last, v.i) rn, count(*) over (partition by v.g, v.gid) n from ver v where v.grp is null or (v.rid = v.newest and v.sec = 1)),
@@ -403,6 +403,11 @@ grant execute on function public.agent_search(text, jsonb) to authenticated;
   if coalesce((pg_temp.qzf('qzdiarywords', 'p', p1, 'diary')->'line'->'w' = '["Wiremu Qzwhānau"]'::jsonb and jsonb_array_length(pg_temp.qzf('qzdiarywords', 'h', h1, 'diary')->'line'->'w') = 2), false) then out := out || 'a diary line says who with; '; good := good + 1; else bad := bad + 1; out := out || 'A DIARY LINE SAYS WHO WITH IS WRONG; '; end if;
   if coalesce(((select count(*) from jsonb_array_elements(public.agent_search('qzoldname')->'found')) = 1 and (select count(*) from jsonb_array_elements(public.agent_search('qzroomnotes')->'found')) = 1), false) then out := out || 'a joined person or home is only ever the one kept; '; good := good + 1; else bad := bad + 1; out := out || 'A JOINED PERSON OR HOME IS ONLY EVER THE ONE KEPT IS WRONG; '; end if;
   if coalesce((position('Qzremoved' in public.agent_search('qzstillshown')::text) = 0 and position('Qzgone Road' in public.agent_search('qzstillshown')::text) = 0), false) then out := out || 'an entry about a removed home doesn''t name it; '; good := good + 1; else bad := bad + 1; out := out || 'AN ENTRY ABOUT A REMOVED HOME DOESN''T NAME IT IS WRONG; '; end if;
+
+  insert into public.crm_communications (channel, summary, occurred_at) values ('call', 'Qzrang, no answer', now() - interval '6 days') returning id into e5; insert into public.crm_communication_links (communication_id, contact_id) values (e5, p1);
+  insert into public.crm_communications (channel, summary, occurred_at) values ('call', 'Qzrang, no answer', now() - interval '5 days') returning id into e5; insert into public.crm_communication_links (communication_id, contact_id) values (e5, p1);
+  if coalesce(((pg_temp.qzf('qzrang', 'p', p1, 'diary')->>'n')::int = 2), false) then out := out || 'the same words on two days are two lines; '; good := good + 1; else bad := bad + 1; out := out || 'THE SAME WORDS ON TWO DAYS ARE TWO LINES IS WRONG; '; end if;
+  select sum(s.n_tup_ins + s.n_tup_upd + s.n_tup_del) into n0 from pg_stat_xact_all_tables s;
 
   -- ── only this one ──
   j := public.agent_search('qzdiarywords', jsonb_build_object('person', pold));

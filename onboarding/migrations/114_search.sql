@@ -93,8 +93,8 @@ begin
     from public.crm_contacts c join public.crm_contacts y on y.id = public.person_kept(c.id) and y.id <> c.id
    where c.archived_at is not null and position(' ' || public.directory_fold(public.contact_who(c)) || ' ' in ' ' || public.directory_fold(concat_ws(' ', y.display_name, y.legal_name, y.preferred_name, y.first_name, y.last_name)) || ' ') = 0;
 
-  -- homes
-  return query select x.property_id, null::uuid, null::uuid, 'owner', x.role, null::jsonb, null::timestamptz, null::text, false, array[nullif(concat_ws(', ', nullif(x.legal_name, ''), nullif(nullif(x.pref_name, ''), x.legal_name)), ''), x.phone, x.email], null::uuid, null::timestamptz
+  -- homes (an owner's name is on the home's own name line, so here it is only what that doesn't say)
+  return query select x.property_id, null::uuid, null::uuid, 'owner', x.role, null::jsonb, null::timestamptz, null::text, false, array[case when x.role <> 'owner' or (x.contact_id is not null and position(' ' || public.directory_fold(x.legal_name) || ' ' in ' ' || public.directory_fold((select public.contact_who(c) from public.crm_contacts c where c.id = public.person_kept(x.contact_id))) || ' ') = 0) then nullif(btrim(x.legal_name), '') end, case when position(' ' || public.directory_fold(x.pref_name) || ' ' in ' ' || public.directory_fold(x.legal_name) || ' ') = 0 then nullif(btrim(x.pref_name), '') end, x.phone, x.email], null::uuid, null::timestamptz
     from public.property_people x where x.role <> 'former';
   return query select p.id, null::uuid, null::uuid, 'title', '', null::jsonb, null::timestamptz, null::text, false, array[p.owners_on_title], null::uuid, null::timestamptz from public.properties p where btrim(coalesce(p.owners_on_title, '')) <> '';
   -- the facts on its page: the one he chose for each, or the newest where he hasn't
@@ -255,7 +255,7 @@ begin
   ln2 as (select ln.i, ln.k, ln.a, ln.w, ln.at, ln.private, ln.t, ln.grp, ln.ver, ln.rid, ln.hk, ln.pk, ln.f, case when ln.pk_ = 'h' and prof.id is null then replace(ln.go, 'properties/{pid}/first-visit/', 'processes/first-visit/') else ln.go end go, case when ln.pk_ = 'h' and prof.id is null then 'o' else ln.pk_ end g, case when ln.pk_ = 'h' and prof.id is null then ln.rid else ln.id end gid, prof.f pf
       from ln left join prof on prof.k = ln.pk_ and prof.id = ln.id
      where prof.id is not null or ln.pk_ = 'o' or (ln.pk_ = 'h' and not one and ln.rid is not null and ln.go is not null and (position('{pid}' in ln.go) = 0 or ln.go ~ '/first-visit/') and not exists (select 1 from ln z where z.pk_ = 'p' and z.rid = ln.rid and z.k = ln.k))),
-  hit as materialized (select x.*, row_number() over (partition by x.g, x.gid, x.k, x.a, x.f order by x.at desc nulls last, x.i) dup from ln2 x
+  hit as materialized (select x.*, row_number() over (partition by x.g, x.gid, x.k, x.a, x.f, x.at order by x.i) dup from ln2 x
      where x.f ~ any (rx) and not exists (select 1 from unnest(rx) r where not (x.f ~ r or coalesce(x.pf, '') ~ r))),
   -- an appraisal with several versions: the newest that has it, and its own words once
   ver as (select h.*, first_value(h.rid) over (partition by h.g, h.gid, h.grp order by h.ver desc, h.rid) newest, row_number() over (partition by h.g, h.gid, h.rid, case when h.k = 'appraisal' then 0 else h.i end order by h.i) sec from hit h where h.dup = 1),

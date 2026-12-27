@@ -155,6 +155,11 @@ begin
   CHECK((select count(*) from jsonb_array_elements(public.agent_search('qzoldname')->'found')) = 1 and (select count(*) from jsonb_array_elements(public.agent_search('qzroomnotes')->'found')) = 1, 'a joined person or home is only ever the one kept');
   CHECK(position('Qzremoved' in public.agent_search('qzstillshown')::text) = 0 and position('Qzgone Road' in public.agent_search('qzstillshown')::text) = 0, 'an entry about a removed home doesn''t name it');
 
+  insert into public.crm_communications (channel, summary, occurred_at) values ('call', 'Qzrang, no answer', now() - interval '6 days') returning id into e5; insert into public.crm_communication_links (communication_id, contact_id) values (e5, p1);
+  insert into public.crm_communications (channel, summary, occurred_at) values ('call', 'Qzrang, no answer', now() - interval '5 days') returning id into e5; insert into public.crm_communication_links (communication_id, contact_id) values (e5, p1);
+  CHECK((pg_temp.qzf('qzrang', 'p', p1, 'diary')->>'n')::int = 2, 'the same words on two days are two lines');
+  select sum(s.n_tup_ins + s.n_tup_upd + s.n_tup_del) into n0 from pg_stat_xact_all_tables s;
+
   -- ── only this one ──
   j := public.agent_search('qzdiarywords', jsonb_build_object('person', pold));
   CHECK(j->'only'->>'id' = p1::text and jsonb_array_length(j->'found') = 1 and j->'found'->0->>'id' = p1::text and not (j ? 'people') and not (j ? 'also'), 'only this person, even by an old record''s id, and no lawyers or counts');
