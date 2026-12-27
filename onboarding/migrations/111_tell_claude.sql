@@ -411,11 +411,11 @@ create function public.claude_held(l public.leads) returns boolean language sql 
   select public.claude_started(l) and not exists (select 1 from public.leads x where x.contact_id = l.contact_id and public.claude_lead_open(x) and not public.claude_started(x))
     and not exists (select 1 from public.leads x where x.id in (select (y->0->>'id')::uuid from jsonb_array_elements(public.claude_same('lead', l.id)) y) and not public.claude_started(x)) $$;
 
--- was Claude given this number or email itself, for that person or on that lead?
+-- was Claude given this number or email itself, for that person or on that lead? (Words kept as a phone, with no digits, are never a match)
 create function public.claude_given(l public.leads, m public.crm_contact_methods) returns boolean language sql stable security definer set search_path to 'public' as $$
   select exists (select 1 from public.claude_filings f where (f.kind = 'contact' or (f.kind = 'lead' and (f.made->>'person_made')::boolean) or (f.kind = 'ask' and f.state = 'done' and f.detail->>'what' = 'change_contact'))
     and (f.tags @> jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', l.id)) or coalesce(f.made->>'person', f.detail->>'person') in (select x->0->>'id' from jsonb_array_elements(public.claude_same('person', l.contact_id)) x))
-    and case when m.kind = 'email' then lower(coalesce(f.made->>'value', f.detail->>'new_value', f.detail->>'email', '')) = m.value_norm else public.crm_norm_value('phone', coalesce(f.made->>'value', f.detail->>'new_value', f.detail->>'phone')) = m.value_norm end) $$;
+    and case when m.kind = 'email' then nullif(lower(coalesce(f.made->>'value', f.detail->>'new_value', f.detail->>'email')), '') = m.value_norm else nullif(public.crm_norm_value('phone', coalesce(f.made->>'value', f.detail->>'new_value', f.detail->>'phone')), '') = m.value_norm end) $$;
 
 -- the home (or homes) they own now. Told only to tell two people of one name apart
 create function public.claude_home_of(p_contact uuid) returns text language sql stable security definer set search_path to 'public' as $$
