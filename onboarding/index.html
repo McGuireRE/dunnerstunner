@@ -15316,7 +15316,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
             write(r); break;
           }
           OFFL[key] = false; const was = K.clashes(r).length; K.sent(r, s, q.data, Date.now()); write(r);
-          if (q.data.ok && M && M.o.saved) M.o.saved(Object.keys(r.srv).reduce((o, f) => { o[f] = K.shown(r, f); return o; }, {}));
+          if (q.data.ok && M && M.o.saved) M.o.saved(Object.keys(r.srv).reduce((o, f) => { o[f] = K.shown(r, f); return o; }, {}), Object.keys(s.p), r.srv);
           if (K.clashes(r).length > was) clashDraw(key);
         }
       } finally { delete RUN[key]; done(); }
@@ -17703,11 +17703,13 @@ function lawyerForm(id, title, blurb) {
     toast('Added to the property file. Check each one.');
     viewProperty(PF.p.id);
   }
-  async function propSave() {
+  // addrOnly (113, the portal's page): its facts have saved as he typed, so its Save carries the address and the owners, and never writes over them
+  async function propSave(addrOnly) {
     const p = PF.p, profFail = [];
-    await must(sb.from('properties').update({ address: p.address, title_ref: p.title_ref || null, owners_on_title: p.owners_on_title || null, ownership: p.ownership, description: p.description, disclosures: p.disclosures }).eq('id', p.id));
+    if (addrOnly) await must(sb.from('properties').update({ address: p.address }).eq('id', p.id));
+    else await must(sb.from('properties').update({ address: p.address, title_ref: p.title_ref || null, owners_on_title: p.owners_on_title || null, ownership: p.ownership, description: p.description, disclosures: p.disclosures }).eq('id', p.id));
     // LW0: what Tim typed here is his own entry on the property profile (chosen and ticked); the file already has it
-    if (PF.was) {
+    if (PF.was && !addrOnly) {
       const was = PF.was, changed = DESC_FIELDS.map(([k]) => k).filter(k => String(was.description[k] ?? '') !== String(p.description[k] ?? '')).map(k => [k, p.description[k] ?? null]);
       if ((was.title_ref || '') !== (p.title_ref || '')) changed.push(['title_ref', p.title_ref || null]);
       // a value that didn't reach the profile stays "changed", so the next Save sends it again; Tim is told under the button
@@ -17872,8 +17874,8 @@ function lawyerForm(id, title, blurb) {
         : `<label class="f" for="pfAddr" style="margin-top:0">Address</label><input type="text" id="pfAddr" value="${esc(p.address)}">
           <div class="row2 stack"><div><label class="f" for="pfTitle">Title reference</label><input type="text" id="pfTitle" value="${esc(p.title_ref || '')}"></div><div><label class="f" for="pfOwners">Registered owners <span class="opt">(from the title)</span></label><input type="text" id="pfOwners" value="${esc(p.owners_on_title || '')}"></div></div>
           <div class="row2">${DESC_FIELDS.slice(0, 6).map(([k, l]) => `<div><label class="f" for="pfd_${k}">${l}</label><input type="text" id="pfd_${k}" data-pfd="${k}" value="${dval(k)}"></div>`).join('')}</div>
-          <div class="row2 stack">${DESC_FIELDS.slice(6).map(([k, l]) => `<div><label class="f" for="pfd_${k}">${l}</label><input type="text" id="pfd_${k}" data-pfd="${k}" value="${dval(k)}"></div>`).join('')}</div>`}`;
-    const saveBar = locked ? '' : '<div class="toolbar"><button class="btn primary" type="button" id="pfSave">Save the property file</button></div>';
+          <div class="row2 stack">${DESC_FIELDS.slice(6).map(([k, l]) => `<div><label class="f" for="pfd_${k}">${l}</label><input type="text" id="pfd_${k}" data-pfd="${k}" value="${dval(k)}"></div>`).join('')}</div>${PORTAL ? '<div id="pfKeep"></div>' : ''}`}`;
+    const saveBar = locked ? '' : `<div class="toolbar"><button class="btn primary" type="button" id="pfSave">${PORTAL ? 'Save the address and owners' : 'Save the property file'}</button></div>`;
     const profWhy = 'Each fact once, with where it came from and when. Where two sources differ, both are shown and you choose.';
     const flagsCard = `${flags.length ? `<div class="card warnc"><h3>From the documents: talk these through</h3><ul class="small" style="margin:6px 0 0;padding-left:20px">${flags.map(f => `<li>${esc(f.text)} <span class="src-badge">From ${esc(f.source)}</span></li>`).join('')}</ul></div>` : ''}`;
     const fvTile = fvTileHTML(id, pfv), inspTile = inspTileHTML(pinsp), formsTile = formsTileHTML(pforms, live), stgTile = stageTileHTML(p, govAg, pevents), offTile = offersTileHTML(p, OFX), crTile = crTileHTML(p);
@@ -18027,7 +18029,7 @@ function lawyerForm(id, title, blurb) {
     profileCardDraw(id);
     if (!locked) {
       const readPeople = () => $$('.pfp').forEach(c => { const x = PF.people[+c.dataset.i]; $$('[data-pf]', c).forEach(inp => { if (x[inp.dataset.pf] !== inp.value) { x[inp.dataset.pf] = inp.value; x._dirty = true; } }); });
-      const readProp = () => { p.address = $('#pfAddr').value.trim(); p.title_ref = $('#pfTitle').value.trim(); p.owners_on_title = $('#pfOwners').value.trim(); $$('[data-pfd]').forEach(i => { const v = i.value.trim(); if (v) p.description[i.dataset.pfd] = v; else delete p.description[i.dataset.pfd]; }); };
+      const readProp = () => { p.address = $('#pfAddr').value.trim(); if (PORTAL) return; p.title_ref = $('#pfTitle').value.trim(); p.owners_on_title = $('#pfOwners').value.trim(); $$('[data-pfd]').forEach(i => { const v = i.value.trim(); if (v) p.description[i.dataset.pfd] = v; else delete p.description[i.dataset.pfd]; }); };
       const redraw = () => { $('#pfPeople').innerHTML = PF.people.map(person).join(''); wirePeople(); };
       const wirePeople = () => $$('[data-pfrm]').forEach(b => b.addEventListener('click', () => { readPeople(); const [x] = PF.people.splice(+b.dataset.pfrm, 1); if (x.id) PF.removed.push(x.id); redraw(); }));
       wirePeople();
@@ -18037,9 +18039,15 @@ function lawyerForm(id, title, blurb) {
         if (!p.address) return atBtn($('#pfSave'), 'Add the address.', 'err');
         if (PF.people.some(x => x.email && !EMAIL_RE.test(x.email.trim()))) return atBtn($('#pfSave'), 'Check the email addresses.', 'err');
         const sv = $('#pfSave');
-        try { await propSave(); } catch (e) { atBtn(sv, e && e.plain ? e.message : /fetch|network|signal/i.test((e && e.message) || '') || !navigator.onLine ? 'Not saved yet. Everything you typed is still here. Check you have signal, then tap Save again.' : 'Not saved yet: ' + ((e && e.message) || 'something went wrong') + '. Everything you typed is still here.', 'err'); return; }
+        try { if (PORTAL) await KEEP.flushAll(); await propSave(PORTAL); } catch (e) { atBtn(sv, e && e.plain ? e.message : /fetch|network|signal/i.test((e && e.message) || '') || !navigator.onLine ? 'Not saved yet. Everything you typed is still here. Check you have signal, then tap Save again.' : 'Not saved yet: ' + ((e && e.message) || 'something went wrong') + '. Everything you typed is still here.', 'err'); return; }
         toast('Saved'); const put = goalHold(), at = CUR; PF_GOAL = ($('#pfLeads #ldPage') || { dataset: {} }).dataset.lead || ''; Promise.resolve(viewProperty(id)).then(() => { if (CUR === at) goalSaid(put()); });   // 105: what is half typed in the lead here stays
       });
+      // 113: the home's facts save as he leaves each box. The address, and the owners (an email there lets that person in), keep their Save
+      if ($('#pfKeep')) { const boxes = Object.assign({ title_ref: '#pfTitle', owners_on_title: '#pfOwners' }, Object.fromEntries(DESC_FIELDS.map(([k]) => [k, '#pfd_' + k]))), of = k => k === 'title_ref' || k === 'owners_on_title' ? p[k] : p.description[k];
+        KEEP.mount({ kind: 'home', id, name: p.address || 'Address to come', path: 'properties/' + id, srv: Object.fromEntries(Object.keys(boxes).map(k => [k, of(k) == null ? '' : String(of(k))])), boxes, slot: '#pfKeep',
+          saved: (v, ks, srv) => { if (PF.p !== p) return; ks.forEach(k => { const x = srv[k]; if (k === 'title_ref' || k === 'owners_on_title') p[k] = x || ''; else if (x) p.description[k] = x; else delete p.description[k]; if (k === 'title_ref') PF.was.title_ref = x || ''; else if (k !== 'owners_on_title') PF.was.description = Object.assign({}, p.description);
+              const lg = (PF.legacy || []).find(y => y[0] === k); if (lg) lg[2] = x; const nt = $(`label[for="${boxes[k].slice(1)}"] .cr-badge`); if (nt) nt.remove(); });
+            const ae = document.activeElement; if (!ae || !ae.closest('#pfProfile')) profileCardDraw(id); } }); }
     }
     top();
   }
@@ -29356,7 +29364,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       send: (id, s) => bgRpc('agent_lead_keep', { p_id: id, p: s.p, p_was: s.was }) });
     KEEP.kind('person', { check, fields: Object.assign({ notes: F('Notes on them') }, wants('sell_'), wants('buy_')),
       send: (id, s) => bgRpc('agent_person_keep', { p_contact: id, p: s.p, p_was: s.was, p_visit: s.visit }),
-      settle: (id, visit) => { bgRpc('agent_person_keep_done', { p_contact: id, p_visit: visit }).then(() => { }, () => { }); } }); }
+      settle: (id, visit) => { bgRpc('agent_person_keep_done', { p_contact: id, p_visit: visit }).then(() => { }, () => { }); } });
+    // a home's facts: one entry on its profile for each box he leaves, never one for each key
+    KEEP.kind('home', { fields: Object.assign({ title_ref: F('Title reference', { type: 'fig' }), owners_on_title: F('Registered owners', { type: 'fig' }) }, Object.fromEntries(DESC_FIELDS.map(([k, l]) => [k, F(l, { type: 'fig' })]))),
+      send: (id, s) => bgRpc('agent_profile_keep', { p_property: id, p: s.p, p_was: s.was }) }); }
   // what a person or a lead wants, as the boxes hold it
   const wantBoxes = (p, w) => ({ [p + 'motivation']: w.motivation || '', [p + 'timeframe']: w.timeframe || '', [p + 'price_expectation']: w.price_expectation != null ? String(w.price_expectation) : '', [p + 'price_min']: w.price_min != null ? String(w.price_min) : '', [p + 'price_max']: w.price_max != null ? String(w.price_max) : '',
     [p + 'suburbs']: (w.suburbs || []).join(', '), [p + 'bedrooms_min']: w.bedrooms_min != null ? String(w.bedrooms_min) : '', [p + 'note']: w.note || '' });

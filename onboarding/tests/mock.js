@@ -362,6 +362,12 @@ function sharedRpc(name,a,me){
       save(); return ok({property_id:a.p_property,facts:profileRead(a.p_property,false)}); }
     { const vid=profileRecord(a.p_property,a.p_key,a.p_value,'tim',null,lwToday(),'Tim',null,me.email,'tim'); const c=PRF().find(x=>x.property_id===a.p_property&&x.key===a.p_key&&x.value_id===vid); if(c){ c.chosen_by='profile'; c.chosen_at=stamp(); } }
     profileWriteBack(a.p_property,a.p_key,jblank(a.p_value)?null:a.p_value); save(); return ok({property_id:a.p_property,facts:profileRead(a.p_property,false)}); }
+  // 113: the facts typed on the home's page, each only if it still holds what he began from
+  if(name==='agent_profile_keep') return (async()=>{ const P=()=>PT().find(x=>x.id===a.p_property), own=k=>k==='title_ref'||k==='owners_on_title', val=k=>{ const x=own(k)?P()[k]:(P().description||{})[k]; return x==null?'':String(x); }; if(!P()) return bad('Property not found');
+    const D=['pType','pBed','pBath','pFloor','pLand','pYear','pBuild','pPark','pHeat'], p=a.p||{}; for(const k of Object.keys(p)) if(!own(k)&&!D.includes(k)) return bad('Not a property fact');
+    const st=keepStale(Object.fromEntries(['title_ref','owners_on_title',...D].map(k=>[k,val(k)])),p,a.p_was); if(st) return {data:{ok:false,stale:st},error:null};
+    for(const k of Object.keys(p)){ const v=String(p[k]??'').trim(); if(v===val(k)) continue; if(k==='owners_on_title'){ P().owners_on_title=v||null; save(); continue; } const r=await sharedRpc('agent_profile_set',{p_property:a.p_property,p_key:k,p_value:v||null},me); if(r.error) return r; if(k==='title_ref') P().title_ref=v||null; else { const d=P().description||={}; if(v) d[k]=v; else delete d[k]; } save(); }
+    return {data:{ok:true,now:Object.fromEntries(Object.keys(p).map(k=>[k,val(k)]))},error:null}; })();
   if(name==='agent_person_link_resolve'){ const l=PLK().find(x=>x.id===a.p_link); if(!l) return bad('Not found'); if(!l.doubt) return bad('Nothing to check here');
     let said=null; if(a.p_same){ if(!l.doubt_contact_id) return bad('There is no other person to join this to');
       const old=l.contact_id, to=l.doubt_contact_id, lead=['lead','lead_person'].includes(l.source), mt=(l.source==='met'||metTouched(old))&&((CT().find(x=>x.id===old)||{}).custom||{}).joined_to!==to;   // 101: about someone saved from a meeting, wherever the question came from; not from the check for doubles (097), which has joined the rest already
@@ -4688,7 +4694,7 @@ function rpcInner(name,a){
   if(AR_RPCS.includes(name)) return areaRpc(name,a||{},me);   // 086: area reports
   if(name.startsWith('area_report_')) return bad('permission denied for function '+name);
   const mine=()=>DB.agreement_people.find(p=>p.agreement_id===a.a&&p.user_id===me.id);
-  if(['agent_property_profile','agent_profile_choose','agent_profile_tick','agent_profile_set','agent_person_link_resolve','my_property_profile'].includes(name)) return sharedRpc(name,a,me);
+  if(['agent_profile_keep','agent_property_profile','agent_profile_choose','agent_profile_tick','agent_profile_set','agent_person_link_resolve','my_property_profile'].includes(name)) return sharedRpc(name,a,me);
   if(name.startsWith('agent_fv_')||['agent_tap_extra','agent_tap_hide','agent_tap_rename'].includes(name)) return fvRpc(name,a,me);
   if(name.startsWith('agent_council_')) return councilRpc(name,a,me);
   if(name.startsWith('agent_appraisal_template')) return tplRpc(name,a,me);   // 048: appraisal templates

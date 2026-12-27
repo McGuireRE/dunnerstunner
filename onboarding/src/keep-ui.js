@@ -44,7 +44,7 @@
             write(r); break;
           }
           OFFL[key] = false; const was = K.clashes(r).length; K.sent(r, s, q.data, Date.now()); write(r);
-          if (q.data.ok && M && M.o.saved) M.o.saved(Object.keys(r.srv).reduce((o, f) => { o[f] = K.shown(r, f); return o; }, {}));
+          if (q.data.ok && M && M.o.saved) M.o.saved(Object.keys(r.srv).reduce((o, f) => { o[f] = K.shown(r, f); return o; }, {}), Object.keys(s.p), r.srv);
           if (K.clashes(r).length > was) clashDraw(key);
         }
       } finally { delete RUN[key]; done(); }
