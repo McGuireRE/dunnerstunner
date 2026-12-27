@@ -23,7 +23,7 @@
     const pre = () => `mre-keep:${H.me()}:`, full = key => pre() + key, blank = v => v == null || v === '';
     const raw = k => { if (MEM[k]) return MEM[k]; try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (_) { return null; } };
     const read = key => raw(full(key));
-    function write(r) { const k = full(r.key); try { if (K.idle(r) && !ON.has(r.key)) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(r)); delete MEM[k]; } catch (_) { MEM[k] = r; } }   // a full or blocked store: this tab's memory
+    function write(r) { const k = full(r.key); try { if (K.idle(r) && !ON.has(r.key) && !r.ends) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(r)); delete MEM[k]; } catch (_) { MEM[k] = r; } }   // a full or blocked store: this tab's memory
     const gone = key => { const k = full(key); delete MEM[k]; try { localStorage.removeItem(k); } catch (_) { } };
     function all() { const p = pre(), ks = new Set(Object.keys(MEM)); try { for (let i = 0; i < localStorage.length; i++) ks.add(localStorage.key(i)); } catch (_) { } return [...ks].filter(k => k && k.startsWith(p)).map(raw).filter(r => r && r.key && KINDS[r.kind]); }
     const here = () => matchMedia('(max-width: 899px)').matches ? 'phone' : 'laptop', other = () => 'your other device';
@@ -51,6 +51,7 @@
             write(r); break;
           }
           OFFL[key] = false; const was = K.clashes(r).length; K.sent(r, s, q.data, Date.now()); K.clashes(r).filter(f => (r.soft || {})[f]).forEach(f => K.pick(r, f, 'theirs')); write(r);   // a suggestion of the page's never argues with what he put there
+          if (q.data.ok && kind.settle) { r.ends = s.visit; write(r); }   // this visit is owed its one line in the history, when it ends
           if (q.data.ok && M && M.o.saved) M.o.saved(Object.keys(r.srv).reduce((o, f) => { o[f] = K.shown(r, f); return o; }, {}), Object.keys(s.p), r.srv, q.data);
           if (K.clashes(r).length > was) clashDraw(key);
         }
@@ -58,7 +59,7 @@
       paint(key);
     }
     const soon = (key, ms) => { clearTimeout(T[key]); T[key] = setTimeout(() => flush(key), ms); };
-    function sync() { if (!H.on() || H.offline()) return; all().forEach(r => { if (K.pending(r) && !r.err && K.waiting(r).some(f => !(f in r.other) && !(f in r.bad))) flush(r.key); }); }
+    function sync() { if (!H.on() || H.offline()) return; all().forEach(r => { if (r.ends && !K.pending(r)) return settle(r.key); if (K.pending(r) && !r.err && K.waiting(r).some(f => !(f in r.other) && !(f in r.bad))) flush(r.key); }); }
 
     /* ── the page ── */
     const boxOf = (M, f) => { const s = M.o.boxes[f]; return s ? $(s) : null; };
@@ -151,8 +152,10 @@
       const el = H.lineAt(); if (el) { el.hidden = true; el.textContent = ''; }
       // the next page may read what this one is sending: it waits for that, though not for long
       await Promise.race([Promise.all(L.map(letGo)), new Promise(x => setTimeout(x, 2500))]); }
-    function letGo(M) { const r = read(M.key); if (!r) return; const kind = KINDS[r.kind], visit = r.visit, id = r.id, typed = !!M.typedAt; write(r); delete TOOK[M.key];
-      return flush(M.key).then(() => { const x = read(M.key); if (kind.settle && typed && !(x && K.pending(x))) kind.settle(id, visit); }); }
+    function letGo(M) { const r = read(M.key); if (!r) return; write(r); delete TOOK[M.key];
+      return flush(M.key).then(() => settle(M.key)); }
+    // a visit has ended: its line is asked for until it is written (the page was closed, or there was no signal)
+    async function settle(key) { const r = read(key); if (!r || !r.ends || ON.has(key) || K.pending(r) || H.offline()) return; const v = r.ends; let q; try { q = await KINDS[r.kind].settle(r.id, v); } catch (e) { q = { error: e }; } const x = read(key); if (x && x.ends === v && !(q && q.error)) { delete x.ends; write(x); } }
     function start() {
       document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' ? away() : back()); window.addEventListener('pagehide', away); window.addEventListener('pageshow', back);
       window.addEventListener('online', sync); window.addEventListener('offline', () => ON.forEach((M, k) => paint(k)));

@@ -13380,7 +13380,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       send: (id, s) => bgRpc('agent_lead_keep', { p_id: id, p: s.p, p_was: s.was }) });
     KEEP.kind('person', { check, fields: Object.assign({ notes: F('Notes on them') }, wants('sell_'), wants('buy_')),
       send: (id, s) => bgRpc('agent_person_keep', { p_contact: id, p: s.p, p_was: s.was, p_visit: s.visit }),
-      settle: (id, visit) => { bgRpc('agent_person_keep_done', { p_contact: id, p_visit: visit }).then(() => { }, () => { }); } });
+      settle: (id, visit) => bgRpc('agent_person_keep_done', { p_contact: id, p_visit: visit }) });
     // a home's facts: one entry on its profile for each box he leaves, never one for each key
     KEEP.kind('home', { fields: Object.assign({ title_ref: F('Title reference', { type: 'fig' }), owners_on_title: F('Registered owners', { type: 'fig' }) }, Object.fromEntries(DESC_FIELDS.map(([k, l]) => [k, F(l, { type: 'fig' })]))),
       send: (id, s) => bgRpc('agent_profile_keep', { p_property: id, p: s.p, p_was: s.was }) });
@@ -13393,7 +13393,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ranges: AF('Your range', l => (l || []).map(r => `${r.option || 'A part'}: ${dollar(r.low)} to ${dollar(r.high)}`).join('\n'), { type: 'fig' }), campaign: AF('The campaign length', c => c && c.kind === 'weeks' ? c.weeks + ' weeks' : (APS_CAMPAIGN.find(x => x[0] === (c || {}).kind) || [])[1] || ''),
       methodText: AF('How you\'d sell it', 0, WB), startDate: AF('The proposed start date'), private_notes: AF('Private notes', 0, WB) }, both) });
     // a draft agreement: the agreement's own words for the ones he is likeliest to change on two devices
-    { const N = { 'c:ask': 'The price for the commission example', 'c:flat': 'The commission', 'c:thr': 'The commission', 'c:pct': 'The commission', 'c:aboveAmt': 'The commission', 'c:start': 'The commencement date', 'c:method': 'The method of sale', 'c:title': 'The title reference', 'c:owners': 'The registered owners', campaign: 'The marketing campaign', schedule: 'The steps', address: 'The address', people: 'Who\'s selling', 'a:pLove': 'What buyers will love' }, FIG = ['c:ask', 'c:flat', 'c:thr', 'c:pct', 'c:aboveAmt', 'c:apprUrl', 'c:start'];
+    { const N = { 'c:ask': 'The price for the commission example', 'c:flat': 'The commission', 'c:thr': 'The commission', 'c:pct': 'The commission', 'c:aboveAmt': 'The commission', 'c:start': 'The commencement date', 'c:method': 'The method of sale', 'c:title': 'The title reference', 'c:owners': 'The registered owners', campaign: 'The marketing campaign', schedule: 'The steps', address: 'The address', people: 'Who\'s selling', 'a:pLove': 'What buyers will love' }, 
+        // these go when he leaves the box, never half typed: the figures, and what the property's own file takes from the agreement
+        FIG = ['c:ask', 'c:flat', 'c:thr', 'c:pct', 'c:aboveAmt', 'c:apprUrl', 'c:start', 'c:title', 'c:owners', 'a:pLove', 'a:chatOther'].concat(DESC_FIELDS.map(([k]) => 'a:' + k));
       const field = f => ({ label: N[f] || 'An answer in the agreement', say: v => typeof v === 'boolean' ? (v ? 'Ticked' : 'Not ticked') : KEEP_SAY(v), type: FIG.includes(f) ? 'fig' : 'words', both: /^a:.*(Detail|Other|pLove)$/.test(f) });
       KEEP.kind('agr', { field, send: (id, s) => agKeepSend(id, s) }); KEEP.kind('agl', { local: true, field }); }
     // the Sales library and the for-sale list feed the public report, the sale texts and his appraisals, so a correction is still his tap
