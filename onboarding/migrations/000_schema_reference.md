@@ -2723,3 +2723,12 @@ Undo: 100_portal_security_undo.sql (is_agent() word for word as before, and the 
 Tests: tests/portal-security-rollback.js/.sql with portal-security-standin.sql (stand-in only; `timing` prints the speed of a large read
 before and after), tests/lock-basics.test.js, lock-signing-out.test.js, sign-in-code.test.js (shared: portal-security-rig.js), and the lock on a
 purchaser's turn in offers-portal.test.js.
+
+## 112_small_bundle.sql (Save my contact, the reminder's words, "Same person" keeps "I've connected"; built 28 December 2026, NOT applied; SMALL-BUNDLE-PLAN.md)
+- `site_profile` gains `role`, `company`, `office` (the office address's one home), `website`, `facebook` (the page's name): text, not null, default '', with
+  length checks. `agent_site_profile_save(p)` saves them, and leaves alone any that `p` doesn't name (a page from before 112).
+- `contact_card_public()` (service role only): what the `contact-card` function puts on the card, with off meaning off as in `site_profile_public()`, which
+  is unchanged; null when there is no name, or neither a phone nor an email. `site_card_line(text)`: one tidy line of text. `report_look()` gives
+  `contact.card` = `{role, company, office: bool, whatsapp: bool}`, or null.
+- `double_plan`: a sales report reminder on the goal that goes is said to be ticked off. `lead_person_join`: the higher relationship and the earlier
+  `contact_since` go to the one kept, and their other goals' `connected_at` follow. `person_join_take`: the kept one's goals are held in the "met" part too.
