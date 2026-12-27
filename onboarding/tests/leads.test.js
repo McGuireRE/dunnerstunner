@@ -672,7 +672,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   // (54 px) and nothing else until there is a report, so the limit moves by 0.1 more, to 4.1
   // 105 and 106 (Tim, 25 December 2026): the lead page and the person's page are one page now, under a full-width header, so its one limit is 5,
   // where the two pages together were about 7
-  expect(out.heights.lead <= 5.5, '(review) the person\'s one page (one goal open, two touches) is at most about five and a half phone screens: ' + out.heights.lead);
+  expect(out.heights.lead <= 5.7, '(review) the person\'s one page (one goal open, two touches, the DNC switch) is at most about five and a half phone screens: ' + out.heights.lead);
   await p.emulateMedia({ colorScheme: 'dark' }); out.heights.leadDark = await pic('lead_dark', 'leads/' + S1.id, 'dark', 2500);
   expect(!(await side(p)), 'dark lead page: no sideways scroll');
   await A.ctx.close();
