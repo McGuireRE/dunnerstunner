@@ -9,6 +9,8 @@ const answer = (T, fn) => T.ctx.addInitScript(src => { const f = new Function('r
   window.supabase.createClient = (...a) => { const c = c0(...a), r0 = c.rpc.bind(c); c.rpc = async (n, x) => f(n, await r0(n, x)); return c; }; }, 1); }, fn.toString());
 (async () => {
   const b = await chromium.launch(), ok = (c, m) => { if (!c) errs.push(m); };
+  // Cass was added three days ago (tiles-help.js) and a week starts on Monday, so Monday to Wednesday that was last week.
+  const CASS_THIS_WEEK = (new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }) + 'T00:00:00Z').getUTCDay() + 6) % 7 >= 3;
   const ANA = 'Ana Sample', BEN = 'Ben Invented', CASS = 'Cass Madeup', DEV = 'Dev Example', EVE = 'Eve Fakename', FAY = 'Fay Onfile', GUS = 'Gus Pretend', ALL = [ANA, BEN, CASS, DEV, EVE, FAY, GUS];
   for (const scheme of ['light', 'dark']) {
     const T = await H.open(b, { width: 390, scheme, errs }), p = T.p, S = scheme + ': ';
@@ -38,7 +40,7 @@ const answer = (T, fn) => T.ctx.addInitScript(src => { const f = new Function('r
     await p.click('#pPeopleFilter'); await T.wait(150); ok(JSON.stringify(await T.all('#pPeopleFp .lt-fk')) === JSON.stringify(['How you met', 'Tags', 'Interested in', 'Date added', 'Suburb', 'Arrange by']), S + 'the panel rows'); ok(!(await T.side()), S + 'no sideways scroll with the panel open');
     await tap('how', 'letter'); await is([GUS], 'how he met them'); await tap('how', ''); await tap('tags', 'Gym'); await is([ANA, EVE], 'a tag'); await tap('tags', 'Church'); await is([ANA, CASS, EVE], 'either of two tags'); await tap('tags', '');
     await p.fill('#pPeopleHome', '1 file'); await T.wait(200); await is([CASS, EVE], 'interested in a home'); ok(/^Open home \d+ \w+/.test(await T.txt('li[data-contact="C3"] .lt-by')) && /^Enquired /.test(await T.txt('li[data-contact="C5"] .lt-by')), S + 'and how, and when, on the tile');
-    await p.fill('#pPeopleHome', ''); await T.wait(150); await tap('added', 'week'); await is([CASS, FAY], 'added this week (Fay\'s record is made as the page of her file is)'); await tap('added', '');
+    await p.fill('#pPeopleHome', ''); await T.wait(150); await tap('added', 'week'); await is(CASS_THIS_WEEK ? [CASS, FAY] : [FAY], 'added this week (Fay\'s record is made as the page of her file is)'); await tap('added', '');
     await p.selectOption('#pPeopleFp [data-tfi="suburb"]', 'Brighton'); await T.wait(200); await is([BEN, EVE], 'a suburb, by their lead or home'); await p.click('[data-tfclear]'); await T.wait(200);
     await tap('by', 'interest'); ok((await names())[0] === CASS && (await names())[1] === EVE && /No interest noted/.test(await T.txt('li[data-contact="C1"] .lt-by')), S + 'arranged by newest interest'); await tap('by', 'new'); ok((await names()).slice(0, 2).join() === FAY + ',' + CASS && /^Added /.test(await T.txt('li[data-contact="C3"] .lt-by')), S + 'and by date added'); await tap('by', 'name');
 
