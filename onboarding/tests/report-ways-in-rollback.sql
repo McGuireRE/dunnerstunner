@@ -359,7 +359,7 @@ begin
   -- an old code that is not a phone's own, or no code: nothing is written, and the answer is the same
   select md5(string_agg(id || coalesce(notes, '') || said, '|' order by id)) into snap from public.leads; n := (select count(*) from public.leads);
   foreach mt in array array['nonsense', repeat('A', 43), (j->>'token'), ''] loop j3 := pg_temp.rw_form2(mt, 'Rwcode', 'rw-code' || n || '@example.com', 'rw-net-51' || n); n := n + 1; CHECK((select string_agg(k, ',' order by k) from jsonb_object_keys(j3) k) = (select string_agg(k, ',' order by k) from jsonb_object_keys(j) k), 'an old code that proves nothing changes no answer'); end loop;
-  CHECK(snap = (select md5(string_agg(id || coalesce(notes, '') || said, '|' order by id)) from public.leads where contact_id not in (select id from public.crm_contacts where last_name = 'Rwcode')), 'and writes nothing on any lead');
+  CHECK(snap = (select md5(string_agg(id || coalesce(notes, '') || said, '|' order by id)) from public.leads where contact_id is null or contact_id not in (select id from public.crm_contacts where last_name = 'Rwcode')), 'and writes nothing on any lead');   -- (live has leads with no person yet)
   select * into s from public.report_signups where email_ask = 'rw-ann1@example.com'; for n in 1 .. 14 loop perform pg_temp.rw_form2(j->>'phone', 'Rwmany' || chr(96 + n), 'rw-many' || n || '@example.com', 'rw-net-52' || n); end loop;
   CHECK((select (length(notes) - length(replace(notes, 'has since given another email', ''))) / length('has since given another email') = 10 from public.leads where id = s.lead_id), 'one line a sign-up, and ten a day at most');
   -- a sale text reader: the first email in place, with its 3 a day; after that the form
