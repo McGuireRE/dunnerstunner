@@ -53,7 +53,7 @@ create index claude_passes_connection on public.claude_passes (connection_id);
 
 create table public.claude_filings (
   id uuid primary key default gen_random_uuid(),
-  at timestamptz not null default now(),
+  at timestamptz not null default clock_timestamp(),
   kind text not null check (kind in ('note', 'contact', 'step', 'lead', 'entry', 'ask')),
   state text not null check (state in ('in', 'waiting', 'undone', 'done', 'no')),
   words text not null default '',
@@ -98,8 +98,8 @@ end $split$;
 -- ------------------------------------------------------------------ small ones, nobody's to call
 create function public.claude_print(p text) returns text language sql immutable set search_path to 'public' as $$ select encode(sha256(convert_to(coalesce(p, ''), 'UTF8')), 'hex') $$;
 
--- where Claude may be sent back to: its own address, and no other (the same two are in fn/tell_claude_core.ts)
-create function public.claude_redirect_ok(p text) returns boolean language sql immutable set search_path to 'public' as $$ select coalesce(p in ('https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback'), false) $$;
+-- where Claude may be sent back to: the one address its own documents give, and no other (the same one is in fn/tell_claude_core.ts)
+create function public.claude_redirect_ok(p text) returns boolean language sql immutable set search_path to 'public' as $$ select coalesce(p = 'https://claude.ai/api/mcp/auth_callback', false) $$;
 
 -- "lead:<id>" as a tag; the record it was joined into, when it was
 create function public.claude_ref(p text) returns jsonb language plpgsql stable security definer set search_path to 'public' as $$
@@ -490,6 +490,7 @@ declare c public.claude_connections; r jsonb; rd boolean := p_what in ('find', '
 begin
   select x.* into c from public.claude_connections x join public.claude_passes y on y.connection_id = x.id where y.print = p_pass and y.kind = 'access' and y.ends_at > now() for update of x;
   if c.id is null or c.on_at is null or c.off_at is not null then return jsonb_build_object('error', 'sign_in'); end if;
+  if p_what = 'here' then return jsonb_build_object('ok', true); end if;   -- only asking whether the pass still works
   if c.hour_at < now() - interval '1 hour' then c.hour_at := now(); c.reads := 0; c.writes := 0; end if;
   if (rd and c.reads >= 200) or (not rd and c.writes >= 100) then return jsonb_build_object('error', 'refused', 'words', 'That is a lot in one hour, so the portal is having a rest. Try again in a while.'); end if;
   update public.claude_connections set last_used_at = now(), hour_at = c.hour_at, reads = c.reads + rd::int, writes = c.writes + (not rd)::int where id = c.id;

@@ -1,0 +1,173 @@
+-- Migration 111 (Tell Claude) tried on made-up people, on the local copy only (tests/tell-claude-rollback.js says how). It raises at the end, so
+-- nothing is kept. The answer it raises starts with ROLLBACK and lists any check that failed first.
+do $t$
+declare bad text[] := '{}'; n int := 0; r jsonb; r2 jsonb; ag text; uid uuid := gen_random_uuid(); lead1 uuid; who1 uuid; home1 uuid; who2 uuid; lead2 uuid; f uuid; x text; i int; v uuid; c0 int; c1 int; m uuid; hm2 uuid;
+  P constant text := encode(sha256('pass-a'::bytea), 'hex'); RN constant text := encode(sha256('renew-a'::bytea), 'hex'); CD constant text := encode(sha256('code-a'::bytea), 'hex');
+  CH constant text := repeat('a', 43); RD constant text := 'https://claude.ai/api/mcp/auth_callback'; h text;
+begin
+  execute $mig$__MIGRATION__$mig$;
+  select email into ag from public.agents order by created_at limit 1;
+  create temp table tcres (k text, ok boolean) on commit drop;
+  create function pg_temp.ck(k text, ok boolean) returns void language sql as $q$ insert into tcres values ($1, coalesce($2, false)) $q$;
+  -- what a call refuses with, or '' when it doesn't
+  create function pg_temp.no(q text) returns text language plpgsql as $q$ begin execute q; return ''; exception when others then return sqlerrm; end $q$;
+  create function pg_temp.tim(aal text, uid uuid, em text) returns void language sql as $q$ select set_config('request.jwt.claims', jsonb_build_object('email', em, 'role', 'authenticated', 'aal', aal, 'sub', uid)::text, true) $q$;
+  create function pg_temp.go(w text, p jsonb) returns jsonb language sql as $q$ select public.claude_do(encode(sha256('pass-a'::bytea), 'hex'), w, p) $q$;
+
+  -- 1. approving: only Tim, only with the code, only back to Claude
+  insert into auth.mfa_factors (user_id, status) values (uid, 'verified');
+  perform pg_temp.tim('aal1', uid, ag);
+  perform pg_temp.ck('approve without the code', pg_temp.no(format('select public.agent_claude_approve(%L)', jsonb_build_object('redirect', RD, 'challenge', CH, 'print', CD))) = 'Agent only');
+  perform pg_temp.tim('aal1', gen_random_uuid(), ag);
+  perform pg_temp.ck('approve needs aal2 even with no factor', pg_temp.no(format('select public.agent_claude_approve(%L)', jsonb_build_object('redirect', RD, 'challenge', CH, 'print', CD))) like 'Sign in with your code%');
+  perform pg_temp.tim('aal2', uid, 'someone@example.com');
+  perform pg_temp.ck('approve by another', pg_temp.no(format('select public.agent_claude_approve(%L)', jsonb_build_object('redirect', RD, 'challenge', CH, 'print', CD))) = 'Agent only');
+  perform pg_temp.tim('aal2', uid, ag);
+  foreach x in array array['https://evil.example/cb', 'https://claude.com/api/mcp/auth_callback', 'https://claude.ai.evil.example/api/mcp/auth_callback', 'https://claude.ai/api/mcp/auth_callback?x=1', 'http://claude.ai/api/mcp/auth_callback', ''] loop
+    perform pg_temp.ck('redirect ' || x, pg_temp.no(format('select public.agent_claude_approve(%L)', jsonb_build_object('redirect', x, 'challenge', CH, 'print', CD))) like 'That didn''t come from Claude%'); end loop;
+  perform pg_temp.ck('short challenge', pg_temp.no(format('select public.agent_claude_approve(%L)', jsonb_build_object('redirect', RD, 'challenge', 'x', 'print', CD))) like 'That link is not complete%');
+  perform public.agent_claude_approve(jsonb_build_object('redirect', RD, 'challenge', CH, 'print', CD));
+  perform pg_temp.ck('not on before the swap', not (public.agent_claude_state()->>'on')::boolean);
+  -- 2. the code: once, with the right challenge and redirect
+  perform pg_temp.ck('unknown code', public.claude_pass_swap(repeat('0', 64), CH, RD, P, RN)->>'error' = 'invalid_grant');
+  perform pg_temp.ck('swap', (public.claude_pass_swap(CD, CH, RD, P, RN)->>'ok')::boolean);
+  perform pg_temp.ck('on', (public.agent_claude_state()->>'on')::boolean);
+  perform pg_temp.ck('is_agent is Tim', public.is_agent());
+
+  -- 3. made-up people and homes, made by Tim
+  r := public.agent_lead_create('{"kind":"seller","address":"14 Rbtc Sample Street, Mosgiel, Dunedin","name":"Pat Rbtcexample","phone":"021 555 0101","email":"pat.rbtc@example.com"}'); lead1 := (r->>'id')::uuid; who1 := (r->'person'->>'contact_id')::uuid; home1 := (r->>'property_id')::uuid;
+  r := public.agent_lead_create('{"kind":"buyer","place":"Rbtc Bay","name":"Kim Rbtcexample"}'); lead2 := (r->>'id')::uuid; who2 := (r->'person'->>'contact_id')::uuid;
+  perform pg_temp.ck('the split create still works for Tim', lead1 is not null and who1 is not null and home1 is not null and lead2 is not null);
+  perform pg_temp.ck('and says who made it', (select created_by from public.leads where id = lead1) = ag);
+
+  -- 4. finding and reading
+  r := pg_temp.go('find', '{"words":"pat rbtcexample"}'); perform pg_temp.ck('find by name ' || r::text, r->'ok'->'found'->0->>'ref' = 'lead:' || lead1 and jsonb_array_length(r->'ok'->'found') = 1);
+  perform pg_temp.ck('who writes is Claude, and is_agent says no', auth.jwt()->>'email' = 'Claude' and not public.is_agent());
+  r := pg_temp.go('find', '{"words":"rbtc sample"}'); perform pg_temp.ck('find by street ' || r::text, r->'ok'->'found' @> jsonb_build_array(jsonb_build_object('ref', 'lead:' || lead1), jsonb_build_object('ref', 'home:' || home1)));
+  r := pg_temp.go('find', '{"words":"+64 21 555 0101"}'); perform pg_temp.ck('find by number ' || r::text, r->'ok'->'found'->0->>'ref' = 'lead:' || lead1);
+  r := pg_temp.go('find', '{"words":"rbtcexample"}'); perform pg_temp.ck('two who match are both there', jsonb_array_length(r->'ok'->'found') = 2);
+  perform pg_temp.ck('find shows no phone or email', r::text !~ '555|@');
+  perform pg_temp.ck('find nothing', pg_temp.go('find', '{"words":"x"}')->>'error' = 'refused');
+  r := pg_temp.go('read_lead', jsonb_build_object('lead', 'lead:' || lead1)); perform pg_temp.ck('basics ' || r::text, r->'ok'->'phones' = '["021 555 0101"]' and r->'ok'->'emails' = '["pat.rbtc@example.com"]' and r->'ok'->>'address' like '14 Rbtc%');
+  perform pg_temp.ck('a person is not read', pg_temp.go('read_lead', jsonb_build_object('lead', 'person:' || who1))->>'error' = 'refused');
+  update public.leads set became_file_at = now() where id = lead2;
+  perform pg_temp.ck('a file''s lead is not read', pg_temp.go('read_lead', jsonb_build_object('lead', 'lead:' || lead2))->>'error' = 'refused');
+  perform pg_temp.ck('nor found as a lead', pg_temp.go('find', '{"words":"kim rbtcexample"}')->'ok'->'found'->0->>'what' = 'person');
+  update public.leads set became_file_at = null where id = lead2;
+
+  -- 5. a note: in at once, said twice is one, shows on the lead, the person and the home, and undoes
+  r := pg_temp.go('add_note', jsonb_build_object('about', jsonb_build_array('lead:' || lead1), 'words', 'Roof redone in 2019')); f := (r->'ok'->>'id')::uuid;
+  perform pg_temp.ck('note in ' || r::text, r->'ok'->>'state' = 'in' and jsonb_array_length(r->'ok'->'about') = 3);
+  r2 := pg_temp.go('add_note', jsonb_build_object('about', jsonb_build_array('lead:' || lead1), 'words', 'Roof redone in 2019')); perform pg_temp.ck('said twice is one', (r2->'ok'->>'id')::uuid = f and (r2->'ok'->>'already')::boolean);
+  perform pg_temp.ck('the last note is read back', pg_temp.go('read_lead', jsonb_build_object('lead', 'lead:' || lead1))->'ok'->>'last_note' = 'Roof redone in 2019');
+  perform pg_temp.tim('aal2', uid, ag);
+  perform pg_temp.ck('note on all three', jsonb_array_length(public.agent_claude_about('lead', lead1)) = 1 and jsonb_array_length(public.agent_claude_about('person', who1)) = 1 and jsonb_array_length(public.agent_claude_about('property', home1)) = 1 and jsonb_array_length(public.agent_claude_about('person', who2)) = 0);
+  perform pg_temp.ck('note on Home', public.agent_claude_home()->'today'->0->>'id' = f::text);
+  perform public.agent_claude_undo(f); perform pg_temp.ck('note undone', jsonb_array_length(public.agent_claude_about('lead', lead1)) = 0 and public.agent_claude_home()->'today'->0->>'state' = 'undone');
+  perform public.agent_claude_undo(f, true); perform pg_temp.ck('note put back', jsonb_array_length(public.agent_claude_about('lead', lead1)) = 1);
+
+  -- 6. a number and an email
+  r := pg_temp.go('add_contact', jsonb_build_object('who', 'lead:' || lead1, 'how', 'phone', 'value', '027 555 0199')); f := (r->'ok'->>'id')::uuid; m := (r->'ok'->'made'->>'method')::uuid;
+  perform pg_temp.ck('number added, the old one main ' || r::text, (select not is_primary and got = 'given' from public.crm_contact_methods where id = m) and (select count(*) from public.crm_contact_methods where contact_id = who1 and kind = 'mobile') = 2);
+  perform pg_temp.ck('its line in the history is Claude''s', (select by from public.crm_contact_changes where target = m) = 'Claude');
+  perform pg_temp.ck('there already', pg_temp.go('add_contact', jsonb_build_object('who', 'lead:' || lead1, 'how', 'phone', 'value', '+64 21 555 0101'))->>'words' = 'That is already on their record');
+  perform pg_temp.ck('not a number', pg_temp.go('add_contact', jsonb_build_object('who', 'lead:' || lead1, 'how', 'phone', 'value', 'ring the office'))->>'error' = 'refused');
+  r := pg_temp.go('undo', '{}'); perform pg_temp.ck('undo that ' || r::text, (r->'ok'->>'id')::uuid = f and not exists (select 1 from public.crm_contact_methods where id = m));
+  perform pg_temp.tim('aal2', uid, ag); perform public.agent_claude_undo(f, true); perform pg_temp.ck('number put back', (select count(*) from public.crm_contact_methods where contact_id = who1 and kind = 'mobile') = 2);
+  r := pg_temp.go('add_contact', jsonb_build_object('who', 'person:' || who1, 'how', 'email', 'value', 'New.Rbtc@Example.com')); perform pg_temp.ck('an email is found, never given', (select got from public.crm_contact_methods where contact_id = who1 and value_norm = 'new.rbtc@example.com') = 'found');
+  perform pg_temp.ck('someone else''s email', pg_temp.go('add_contact', jsonb_build_object('who', 'person:' || who2, 'how', 'email', 'value', 'pat.rbtc@example.com'))->>'words' like 'That email is on%');
+
+  -- 7. a next step: one at a time; a second waits for him
+  x := to_char((now() at time zone 'Pacific/Auckland')::date + 20, 'YYYY-MM-DD');
+  r := pg_temp.go('add_step', jsonb_build_object('who', 'person:' || who1, 'words', 'Ring about a visit', 'due_on', x)); f := (r->'ok'->>'id')::uuid;
+  perform pg_temp.ck('step in ' || r::text, r->'ok'->>'kind' = 'step' and (select title from public.crm_tasks where lead_id = lead1 and done_at is null) = 'Ring about a visit');
+  perform pg_temp.ck('due', jsonb_array_length(pg_temp.go('due', '{"days":"30"}')->'ok'->'due') >= 1 and not pg_temp.go('due', '{"days":"3"}')::text like '%Ring about a visit%');
+  r2 := pg_temp.go('add_step', jsonb_build_object('who', 'lead:' || lead1, 'words', 'Send the letter', 'due_on', x)); perform pg_temp.ck('a second waits ' || r2::text, r2->'ok'->>'kind' = 'ask' and r2->'ok'->>'state' = 'waiting' and (select title from public.crm_tasks where lead_id = lead1 and done_at is null) = 'Ring about a visit');
+  perform pg_temp.tim('aal2', uid, ag); perform public.agent_claude_yes((r2->'ok'->>'id')::uuid); perform pg_temp.ck('his yes changes it', (select title from public.crm_tasks where lead_id = lead1 and done_at is null) = 'Send the letter');
+  perform pg_temp.ck('a step changed since stays', pg_temp.no(format('select public.agent_claude_undo(%L)', f)) like 'That step was changed since%');
+  perform pg_temp.ck('a day gone', pg_temp.go('add_step', jsonb_build_object('who', 'lead:' || lead2, 'words', 'x', 'due_on', '2020-01-01'))->>'error' = 'refused');
+  r := pg_temp.go('add_step', jsonb_build_object('who', 'lead:' || lead2, 'words', 'Send homes', 'due_on', x)); r2 := pg_temp.go('undo', jsonb_build_object('id', r->'ok'->>'id')); perform pg_temp.ck('step undone', not exists (select 1 from public.crm_tasks where lead_id = lead2));
+  perform pg_temp.tim('aal2', uid, ag); perform public.agent_claude_undo((r->'ok'->>'id')::uuid, true); perform pg_temp.ck('step put back', (select count(*) from public.crm_tasks where lead_id = lead2 and done_at is null) = 1);
+
+  -- 8. a new lead: asks before a double, never guesses, undoes and comes back
+  select count(*) into c0 from public.leads;
+  r := pg_temp.go('new_lead', '{"kind":"seller","name":"pat  RBTCexample","address":"9 Rbtc Other Road, Mosgiel, Dunedin"}'); perform pg_temp.ck('asks about the same name ' || r::text, r->'ok'->'could_be'->0->>'ref' = 'person:' || who1 and r->'ok' ? 'ask');
+  r := pg_temp.go('new_lead', '{"kind":"seller","name":"Alex Rbtc","phone":"+64215550101","address":"9 Rbtc Other Road, Mosgiel, Dunedin"}'); perform pg_temp.ck('asks about the same number', r->'ok'->'could_be'->0->>'same' = 'phone');
+  r := pg_temp.go('new_lead', '{"kind":"seller","name":"Alex Rbtc","address":"14 Rbtc Sample St, Mosgiel, Dunedin"}'); perform pg_temp.ck('asks about the same home ' || r::text, r->'ok'->'could_be'->0->>'ref' = 'home:' || home1);
+  r := pg_temp.go('new_lead', '{"kind":"seller","name":"Alex Rbtc","address":"14 Rbtc Sample Street, Mosgiel, Dunedin"}'); perform pg_temp.ck('a home with an open lead ' || r::text, r->>'words' like 'There is already an open lead%');
+  r := pg_temp.go('new_lead', '{"kind":"seller","name":"Alex Rbtc","new_person":"true","email":"pat.rbtc@example.com","address":"9 Rbtc Other Road, Mosgiel, Dunedin"}'); perform pg_temp.ck('a new person can''t take an email', r->>'words' like 'That email is already%');
+  select count(*) into c1 from public.leads; perform pg_temp.ck('nothing made while asking', c0 = c1);
+  r := pg_temp.go('new_lead', '{"kind":"seller","name":"Alex Rbtc","phone":"021 555 0777","email":"alex.rbtc@example.com","address":"9 Rbtc Other Road, Mosgiel, Dunedin","how_met":"Met at the school fair","notes":"Might sell in winter"}'); f := (r->'ok'->>'id')::uuid; v := (r->'ok'->'made'->>'lead')::uuid;
+  perform pg_temp.ck('new lead ' || r::text, (select status = 'open' and came_from = 'Met at the school fair' and notes = 'Might sell in winter' and created_by = 'Claude' from public.leads where id = v) and (r->'ok'->'made'->>'person_made')::boolean);
+  perform pg_temp.ck('its email is found', (select got from public.crm_contact_methods where value_norm = 'alex.rbtc@example.com') = 'found');
+  r2 := pg_temp.go('undo', '{}'); perform pg_temp.ck('lead undone, the person with it ' || r2::text, (select status from public.leads where id = v) = 'closed' and (select archived_by from public.crm_contacts where id = (r->'ok'->'made'->>'person')::uuid) = 'Claude');
+  perform pg_temp.tim('aal2', uid, ag); r2 := public.agent_claude_undo(f, true); perform pg_temp.ck('lead put back', (select status from public.leads where id = v) = 'open' and (select archived_at is null from public.crm_contacts where id = (r->'ok'->'made'->>'person')::uuid));
+  r := pg_temp.go('new_lead', jsonb_build_object('kind', 'buyer', 'person', 'person:' || who1, 'address', 'Rbtc Valley', 'phone', '021 555 0333')); perform pg_temp.ck('a goal for someone known, their number left alone ' || r::text, r->'ok' ? 'not_added' and not (r->'ok'->'made'->>'person_made')::boolean);
+  r2 := pg_temp.go('undo', '{}'); perform pg_temp.ck('undone, and someone known is never archived', (select archived_at is null from public.crm_contacts where id = who1) and (select status from public.leads where id = (r->'ok'->'made'->>'lead')::uuid) = 'closed');
+
+  -- 9. a call: a draft, nothing in the Diary until he locks it
+  select count(*) into c0 from public.crm_communications;
+  r := pg_temp.go('log_entry', jsonb_build_object('about', jsonb_build_array('lead:' || lead1), 'how', 'call', 'words', 'Wants to be closer to family', 'next_step', 'Ring in autumn', 'next_step_due', x)); f := (r->'ok'->>'id')::uuid;
+  select count(*) into c1 from public.crm_communications; perform pg_temp.ck('a draft only', c0 = c1 and r->'ok'->>'state' = 'waiting');
+  perform pg_temp.ck('Claude can''t say yes', pg_temp.no(format('select public.agent_claude_yes(%L)', f)) = 'Agent only' and pg_temp.go('yes', jsonb_build_object('id', f))->>'error' = 'refused');
+  perform pg_temp.tim('aal1', uid, ag); perform pg_temp.ck('nor Tim without the code', pg_temp.no(format('select public.agent_claude_yes(%L)', f)) = 'Agent only');
+  perform pg_temp.tim('aal2', uid, ag); r2 := public.agent_claude_yes(f, '{"words":"Wants to be closer to family, he said"}');
+  perform pg_temp.ck('locked, in his words ' || r2::text, (select summary = 'Wants to be closer to family, he said' and channel = 'call' and day_only from public.crm_communications where client_key = f::text) and (select count(*) from public.crm_communication_links where communication_id = (r2->'made'->>'entry')::uuid) = 2);
+  perform public.agent_claude_yes(f); perform pg_temp.ck('locked once', (select count(*) from public.crm_communications where client_key = f::text) = 1);
+  perform pg_temp.ck('a locked entry has no undo', pg_temp.no(format('select public.agent_claude_undo(%L)', f)) like 'That one is settled%');
+
+  -- 10. what needs his yes
+  r := pg_temp.go('ask_tim', jsonb_build_object('what', 'remove_contact', 'who', 'person:' || who1, 'value', '021 5550101')); f := (r->'ok'->>'id')::uuid;
+  perform pg_temp.ck('removal waits ' || r::text, r->'ok'->>'words' = 'Remove 021 555 0101 from Pat Rbtcexample?' and exists (select 1 from public.crm_contact_methods where contact_id = who1 and value = '021 555 0101'));
+  perform pg_temp.tim('aal2', uid, ag); perform public.agent_claude_yes(f); perform pg_temp.ck('his yes removes it', not exists (select 1 from public.crm_contact_methods where contact_id = who1 and value = '021 555 0101'));
+  r := pg_temp.go('ask_tim', jsonb_build_object('what', 'change_contact', 'who', 'person:' || who1, 'value', '027 555 0199', 'new_value', '027 555 0200')); perform pg_temp.tim('aal2', uid, ag); perform public.agent_claude_yes((r->'ok'->>'id')::uuid); perform pg_temp.ck('his yes changes it', exists (select 1 from public.crm_contact_methods where contact_id = who1 and value = '027 555 0200'));
+  r := pg_temp.go('ask_tim', jsonb_build_object('what', 'message', 'who', 'person:' || who1, 'how', 'text', 'words', 'See you Friday')); perform pg_temp.tim('aal2', uid, ag); perform public.agent_claude_no((r->'ok'->>'id')::uuid); perform pg_temp.ck('a no', (select state from public.claude_filings where id = (r->'ok'->>'id')::uuid) = 'no');
+  update public.crm_contacts set status = 'do_not_contact' where id = who2; perform pg_temp.ck('no message to do not contact', pg_temp.go('ask_tim', jsonb_build_object('what', 'message', 'who', 'person:' || who2, 'how', 'text', 'words', 'Hi'))->>'error' = 'refused');
+  perform pg_temp.ck('and read_lead says so', (pg_temp.go('read_lead', jsonb_build_object('lead', 'lead:' || lead2))->'ok'->>'do_not_contact')::boolean);
+
+  -- 11. what isn't there, and what is off limits
+  foreach x in array array['delete', 'sign', 'send', 'sql', '', 'agent_diary_add'] loop perform pg_temp.ck('no such thing: ' || x, pg_temp.go(x, '{}')->>'error' = 'refused'); end loop;
+  perform pg_temp.ck('a made-up ref', pg_temp.go('add_note', jsonb_build_object('about', jsonb_build_array('offer:' || gen_random_uuid()), 'words', 'x'))->>'error' = 'refused' and pg_temp.go('add_note', jsonb_build_object('about', jsonb_build_array('lead:' || gen_random_uuid()), 'words', 'x'))->>'error' = 'refused');
+  r := pg_temp.go('photo_link', jsonb_build_object('home', 'lead:' || lead1)); perform pg_temp.ck('photo link', r->'ok'->>'home' = home1::text);
+  perform pg_temp.ck('no home, no link', pg_temp.go('photo_link', jsonb_build_object('home', 'lead:' || lead2))->>'error' = 'refused');
+
+  -- 12. joined records: what was filed follows
+  perform pg_temp.tim('aal2', uid, ag);
+  r := public.agent_lead_create('{"kind":"buyer","place":"Rbtc Hill","name":"Sam Rbtcjoin","phone":"021 555 0441"}'); v := (r->'person'->>'contact_id')::uuid; r2 := public.agent_lead_create('{"kind":"buyer","place":"Rbtc Dale","name":"Sam Rbtcjoin","phone":"021 555 0441"}'); hm2 := (r2->'person'->>'contact_id')::uuid;
+  perform pg_temp.go('add_note', jsonb_build_object('about', jsonb_build_array('person:' || hm2), 'words', 'Has a dog'));
+  perform pg_temp.tim('aal2', uid, ag); r := public.agent_person_double_join(v, hm2, public.agent_double_get('person', v, hm2)->>'seen');
+  perform pg_temp.ck('people joined ' || left(r::text, 300), r->>'state' = 'joined');
+  perform pg_temp.ck('the note follows', public.agent_claude_about('person', v)->0->>'words' = 'Has a dog' and public.agent_claude_about('person', v)->0->'about'->0->>'id' = v::text);
+
+  -- 13. renewals, and turning it off
+  h := encode(sha256('renew-b'::bytea), 'hex');
+  perform pg_temp.ck('renew', (public.claude_pass_renew(RN, encode(sha256('pass-b'::bytea), 'hex'), h)->>'ok')::boolean);
+  perform pg_temp.ck('asked again within two minutes', (public.claude_pass_renew(RN, encode(sha256('pass-c'::bytea), 'hex'), encode(sha256('renew-c'::bytea), 'hex'))->>'ok')::boolean);
+  perform pg_temp.ck('both passes work', pg_temp.go('due', '{}') ? 'ok' and public.claude_do(encode(sha256('pass-b'::bytea), 'hex'), 'due', '{}') ? 'ok');
+  perform pg_temp.ck('a renewal is not a pass', public.claude_do(h, 'due', '{}')->>'error' = 'sign_in' and public.claude_do(CD, 'due', '{}')->>'error' = 'sign_in' and public.claude_do(null, 'due', '{}')->>'error' = 'sign_in');
+  update public.claude_connections set writes = 100 where off_at is null; perform pg_temp.ck('a limit an hour', pg_temp.go('add_note', '{}')->>'words' like 'That is a lot%');
+  update public.claude_passes set used_at = now() - interval '3 minutes' where print = RN;
+  perform pg_temp.ck('an old renewal used again ends it', public.claude_pass_renew(RN, repeat('1', 64), repeat('2', 64))->>'error' = 'invalid_grant' and pg_temp.go('due', '{}')->>'error' = 'sign_in');
+  perform pg_temp.tim('aal2', uid, ag); perform pg_temp.ck('and says why', public.agent_claude_state()->>'off_why' = 'reused' and not (public.agent_claude_state()->>'on')::boolean);
+  h := encode(sha256('code-b'::bytea), 'hex'); perform public.agent_claude_approve(jsonb_build_object('redirect', RD, 'challenge', CH, 'print', h));
+  perform pg_temp.ck('wrong challenge burns the code', public.claude_pass_swap(h, repeat('b', 43), RD, repeat('3', 64), repeat('4', 64))->>'error' = 'invalid_grant' and public.claude_pass_swap(h, CH, RD, repeat('3', 64), repeat('4', 64))->>'error' = 'invalid_grant');
+  h := encode(sha256('code-c'::bytea), 'hex'); perform public.agent_claude_approve(jsonb_build_object('redirect', RD, 'challenge', CH, 'print', h)); update public.claude_passes set ends_at = now() - interval '1 second' where print = h;
+  perform pg_temp.ck('a code too late', public.claude_pass_swap(h, CH, RD, repeat('3', 64), repeat('4', 64))->>'error' = 'invalid_grant');
+  h := encode(sha256('code-d'::bytea), 'hex'); perform public.agent_claude_approve(jsonb_build_object('redirect', RD, 'challenge', CH, 'print', h)); perform public.claude_pass_swap(h, CH, RD, repeat('5', 64), repeat('6', 64));
+  perform pg_temp.ck('on again', (public.claude_do(repeat('5', 64), 'here', '{}')->>'ok')::boolean and public.claude_do(repeat('5', 64), 'due', '{}') ? 'ok');
+  perform pg_temp.tim('aal1', uid, ag); perform pg_temp.ck('off needs him too', pg_temp.no('select public.agent_claude_off()') = 'Agent only');
+  perform pg_temp.tim('aal2', uid, ag); perform public.agent_claude_off();
+  perform pg_temp.ck('off is off', public.claude_do(repeat('5', 64), 'here', '{}')->>'error' = 'sign_in' and public.claude_do(repeat('5', 64), 'due', '{}')->>'error' = 'sign_in' and public.claude_pass_renew(repeat('6', 64), repeat('7', 64), repeat('8', 64))->>'error' = 'invalid_grant');
+
+  -- 14. who can call what, and what they can see
+  perform pg_temp.ck('nobody outside calls the inside ones', not exists (select 1 from pg_proc p, unnest(array['anon', 'authenticated']) g where p.pronamespace = 'public'::regnamespace and (p.proname like 'claude\_%' or p.proname in ('lead_create_do', 'lead_person_do')) and has_function_privilege(g, p.oid, 'execute')));
+  perform pg_temp.ck('anon calls none of it', not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'agent\_claude\_%' and has_function_privilege('anon', p.oid, 'execute')));
+  perform pg_temp.ck('the service role has its four', (select array_agg(p.proname order by p.proname)::text from pg_proc p where p.pronamespace = 'public'::regnamespace and (p.proname like 'claude\_%' or p.proname in ('lead_create_do', 'lead_person_do')) and has_function_privilege('service_role', p.oid, 'execute')) = '{claude_do,claude_pass_end,claude_pass_renew,claude_pass_swap}');
+  perform pg_temp.ck('no table is open', not exists (select 1 from unnest(array['claude_connections', 'claude_passes', 'claude_filings']) t, unnest(array['anon', 'authenticated']) g where has_table_privilege(g, 'public.' || t, 'select, insert, update, delete')) and (select bool_and(relrowsecurity) from pg_class where oid in ('public.claude_connections'::regclass, 'public.claude_passes'::regclass, 'public.claude_filings'::regclass)));
+  perform pg_temp.ck('the split ones keep their grants', has_function_privilege('authenticated', 'public.agent_lead_create(jsonb)', 'execute') and has_function_privilege('authenticated', 'public.agent_lead_person(uuid, jsonb)', 'execute'));
+  perform set_config('request.jwt.claims', '{"email":"nobody@example.com","role":"authenticated"}', true);
+  perform pg_temp.ck('the split ones still check', pg_temp.no('select public.agent_lead_create(''{"kind":"buyer","place":"x"}'')') = 'Agent only' and pg_temp.no(format('select public.agent_lead_person(%L, ''{}'')', lead1)) = 'Agent only');
+
+  select count(*), coalesce(array_agg(k) filter (where not ok), '{}') into n, bad from tcres;
+  raise exception 'ROLLBACK % of % failed: %', cardinality(bad), n, bad;
+end $t$;
