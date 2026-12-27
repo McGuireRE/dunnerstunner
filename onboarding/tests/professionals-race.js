@@ -4,7 +4,7 @@
 //   name     two Adds of one name, no key: the second is asked, and makes nobody.
 //   join     a star or his line saved while the two people are being joined, each way round: nothing is lost and nothing deadlocks.
 //   storm    60 taps at once (stars, orders in opposite directions, lines, a trade renamed): no deadlock, and one sensible state after.
-//   file     agents' details filed during a register refresh: it waits, then is filed at the office they are at now.
+//   file     agents' details filed during a register refresh: it waits, then is kept as from the office it was read for.
 //   control  agent_professional_make with its lock taken out makes two people of one name, to show the test would see it.
 // Makes a scratch database from tc_tpl (tests/tell-claude-build.sh) and applies 115. Made-up people only. Nothing is emailed or texted.
 // Run: node onboarding/tests/professionals-race.js   (named .js, not .test.js, so run-all.js doesn't run it: it needs PostgreSQL)
@@ -49,13 +49,14 @@ const save = (id, p) => `select public.agent_professional_save('${id}', '${JSON.
     ids.push(J({ o: await one(T('Rbrace Storm', { starred: true })) }).contact_id); const arr = x => `array['${x.join("','")}']::uuid[]`, rev = [...ids].reverse();
     const acts = [`select public.agent_professional_order(${arr(ids)});`, `select public.agent_professional_order(${arr(rev)});`, save(ids[0], { starred: false }), save(ids[0], { starred: true }), save(ids[7], { why: 'Good' }), make('lawyer', law[1], { starred: true }),
       `select public.agent_trade_rename('Builders', 'Rbrace makers');`, `select public.agent_trade_rename('Rbrace makers', 'Builders');`, `select public.agent_contact_save('${ids[2]}', '{"notes":"x"}');`, 'select 1 from public.agent_professionals();', save(ids[7], { trades: ['Builders', 'Roofers'] }), `select public.agent_person_archive('${ids[3]}'); select public.agent_person_restore('${ids[3]}');`];
-    for (let k = 0; k < 5; k++) { const rs = await Promise.all(Array.from({ length: 12 }, (_, i) => psql(AGENT + acts[(i + k) % acts.length]))); ok(!dead(rs), 'storm: a deadlock'); const other = rs.filter(x => x.c && !/busy|Already archived|not archived|Person not found/i.test(x.e)); ok(!other.length, 'storm: ' + other.map(x => x.e).join(' | ').slice(0, 400)); }
+    for (let k = 0; k < 5; k++) { const rs = await Promise.all(Array.from({ length: 12 }, (_, i) => psql(AGENT + acts[(i + k) % acts.length]))); ok(!dead(rs), 'storm: a deadlock'); const other = rs.filter(x => x.c && !/busy|Already archived|not archived|Person not found|You already have/i.test(x.e)); ok(!other.length, 'storm: ' + other.map(x => x.e).join(' | ').slice(0, 400)); }
     ok(await one(`select count(*) || ',' || count(distinct lawyer_id) from public.professionals where lawyer_id is not null;`) === '8,8', 'storm: one row a lawyer');
 
     // agents' details during a refresh that moves them
     const ag = await one(`select id from public.licensees where name = 'Rbrace Agent';`);
-    r = await race(slow(batch('agents', 'rea', [{ name: 'Rbrace Agent', agency: 'Rbrace Realty', office: 'South', licence_number: '99911111' }])), `select public.agent_details_file('${JSON.stringify({ format: 'mre.agents/1', rows: [{ licensee_id: ag, phone: '021 999 9500', page: 'https://rbrace.example.com', read_on: today }] })}');`);
-    ok(clean(r) && await one(`select g.office from public.licensee_details d join public.agencies g on g.id = d.agency_id where d.licensee_id = '${ag}';`) === 'South', 'file: ' + r.map(x => x.e).join(''));
+    const north = await one(`select agency_id from public.licensees where id = '${ag}';`); await one(`select public.agent_professional_site('example.com', true, '${today}', '');`);
+    r = await race(slow(batch('agents', 'rea', [{ name: 'Rbrace Agent', agency: 'Rbrace Realty', office: 'South', licence_number: '99911111' }])), `select public.agent_details_file('${JSON.stringify({ format: 'mre.agents/1', rows: [{ licensee_id: ag, agency_id: north, phone: '021 999 9500', page: 'https://rbrace.example.com', read_on: today }] })}');`);
+    ok(clean(r) && await one(`select e->>'office' || '|' || (e->>'phone') || '|' || (e->'details'->>'was_at') from jsonb_array_elements(public.agent_professionals()->'rows') e where e->>'licensee_id' = '${ag}';`) === 'South||Rbrace Realty, North', 'file: ' + r.map(x => x.e).join(''));
 
     // the control
     const def = (await one(`select pg_get_functiondef('public.agent_professional_make(text, uuid, jsonb)'::regprocedure);`)).replace('public.agent_professional_make(', 'public.rb_nolock(').replace(/perform pg_advisory_xact_lock\(hashtext\('public.professionals'\)\);/, ''); if (/xact_lock\(hashtext\('public\.prof/.test(def)) throw new Error('the control still locks'); await one(def);

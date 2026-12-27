@@ -4,21 +4,23 @@
 --
 -- 1. professionals: what makes a person in crm_contacts a professional. One row a person, and exactly one of: a lawyer on the register (lawyers), an agent on
 --    the register (licensees), or a recommended trade. The person's name, numbers, notes, picture and history stay where they are for everyone, on the one
---    record (072, 105, 106). The register's side stays in the directory (081), read live and never copied, but for a work email and a mobile, which go
---    onto the person as "found" so that the portal's own matching knows them when they turn up on a file. A landline is not: a firm's people share one,
---    and the check for doubles (097) would take them for each other.
+--    record (072, 105, 106). The register's side stays in the directory (081) and is read live. A work email and a mobile also go onto the person as "found",
+--    so that the portal's own matching knows them when they turn up on a file; those copies are noted (copied) and never beat what the register or the website
+--    says now. A landline is not copied: a firm's people share one, and the check for doubles (097) would take them for each other.
 --    A competing agent can never be starred: the table refuses it.
 -- 2. A register lawyer or agent has no person until Tim stars them, adds a picture or writes a note: agent_professional_make then makes one, once,
---    however many taps, or says who they may already be and makes nothing until he answers. Nothing joins by itself.
+--    however many taps, or says who they may already be (someone he archived too) and makes nothing until he answers. Nothing joins by itself, nobody
+--    archived comes back by themselves, and "that's not them after all" takes the two apart again.
 -- 3. licensee_details: an agent's work phone and email from their agency's own website, with the page, the day, and the office they were at then. If they
---    have moved since, they are shown as from the old one, never as current. What Tim types himself always wins.
+--    have moved since, they are shown as from the old one, never as current. What Tim types himself always wins. Only from a site in professional_sites whose
+--    terms have been read and don't say no: anywhere else is refused.
 -- 4. lawyer_area_ideas: a speciality read on a firm's website, waiting for his tick. A tick saves it through 081's agent_directory_correct, so it outlasts
 --    every register refresh. One he turns down is kept, so it is never offered again.
 -- 5. Joining two people: person_join_carry (099, 107's text) gains one line, professional_join, which every way of joining goes through. double_known and
 --    double_plan (097; last 108, 103 or 112) gain a line each, put into the text that is there, whatever its last change, and it stops if it can't find its place.
 -- 6. A register refresh changes nothing here. A starred lawyer who has changed firm, or left the register, is marked until he taps that he has seen it.
 -- Nothing here sends anything. No referral payments (Tim, "1. None"), and the DwellHub share is a later step: nothing here is for it.
--- Additive: three new tables, all starting empty; no stored row changes.
+-- Additive: four new tables; no stored row changes. Only professional_sites starts with rows: the sites whose terms say no.
 --
 -- LOCKS. agent_professional_make holds one advisory lock (public.professionals) from its first line, so two taps make one person. Everything else takes the
 -- person first and then the professional's row, without waiting (professional_take: 8 tries, then "Busy, try again" with nothing kept). A join holds both people
@@ -44,7 +46,8 @@ create table public.professionals (
   position integer check (position between 1 and 100000),
   why text not null default '' check (length(why) <= 300),           -- his one line on them
   firm_seen uuid references public.law_firms(id),                     -- a starred lawyer: the firm they were at when he last looked,
-  gone_seen boolean not null default false,                           --   and whether they had left the register then
+  gone_seen timestamptz,                                              --   and the day they had left the register, if they had
+  copied text[] not null default '{}',                                -- 'email:..' and 'mobile:..' put on the person from the register or the website
   made_key text unique check (made_key ~ '^[A-Za-z0-9_-]{8,64}$'),    -- the page's own key for one "Add", so a second tap finds the first
   created_at timestamptz not null default now(),
   created_by text not null default '' check (length(created_by) <= 254),
@@ -79,16 +82,31 @@ create table public.lawyer_area_ideas (
   filed_at timestamptz not null default now(),
   filed_by text not null check (length(filed_by) <= 254),
   answer boolean,                                                      -- null: waiting; true: ticked; false: turned down
+  added boolean not null default false,                                -- the tick put it on their list, so undoing the tick takes it off
   answered_at timestamptz,
   answered_by text check (length(answered_by) <= 254),
   unique (lawyer_id, area_key),
   check ((answer is null) = (answered_at is null))
 );
 comment on table public.lawyer_area_ideas is '115: a speciality read on a firm''s own website, until Tim ticks it or turns it down. One turned down is never offered again.';
+create table public.professional_sites (
+  host text primary key check (host ~ '^[a-z0-9-]+(\.[a-z0-9-]+)+$'),   -- and everything under it
+  ok boolean not null,
+  read_on date not null,
+  note text not null default '' check (length(note) <= 300),
+  set_by text not null default '' check (length(set_by) <= 254),
+  set_at timestamptz not null default now()
+);
+comment on table public.professional_sites is '115: websites whose terms have been read, and whether they allow their people''s work details to be noted. Not here: not used.';
+insert into public.professional_sites (host, ok, read_on, note) values
+  ('trademe.co.nz', false, '2026-12-28', 'Terms bar taking data, by hand too'), ('trademe.nz', false, '2026-12-28', 'As trademe.co.nz'),
+  ('rea.govt.nz', false, '2026-12-28', 'Real Estate Agents Act 2008, sections 64, 69 and 70: what the register may be searched for'),
+  ('ljhooker.co.nz', false, '2026-12-28', 'Terms bar harvesting details about others'), ('ljhooker.com', false, '2026-12-28', 'As ljhooker.co.nz'), ('ljhooker.com.au', false, '2026-12-28', 'As ljhooker.co.nz'),
+  ('propertybrokers.co.nz', false, '2026-12-28', 'Personal, non-commercial use only'), ('pb.co.nz', false, '2026-12-28', 'As propertybrokers.co.nz');
 create index lawyer_area_ideas_waiting on public.lawyer_area_ideas (lawyer_id) where answer is null;
 
 do $$ declare t text; begin
-  foreach t in array array['professionals', 'licensee_details', 'lawyer_area_ideas'] loop
+  foreach t in array array['professionals', 'licensee_details', 'lawyer_area_ideas', 'professional_sites'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('create policy %I on public.%I for select to authenticated using (public.is_agent())', t || '_agent_read', t);
     execute format('revoke all on public.%I from public, anon, authenticated, service_role', t);
@@ -109,15 +127,36 @@ begin
   if cardinality(t) > 30 or exists (select 1 from unnest(t) x where length(x) > 80) then raise exception 'That list of trades is too long'; end if;
   return t;
 end $$;
--- the address of a page a detail was read from: never a site whose terms say no (read 28 December 2026), Trade Me, or the REA register
-create function public.professional_page_ok(p_url text) returns boolean language sql immutable set search_path = public as $$
-  select length(p_url) <= 500 and p_url ~* '^https?://[a-z0-9-]+(\.[a-z0-9-]+)+([/?#][^[:space:]<>"]*)?$'
-     and not exists (select 1 from unnest(array['trademe.co.nz', 'rea.govt.nz', 'ljhooker.co.nz', 'ljhooker.com', 'propertybrokers.co.nz', 'pb.co.nz']) d(h),
-       lower(regexp_replace(regexp_replace(p_url, '^https?://', '', 'i'), '[/?#].*$', '')) x(h) where x.h = d.h or right(x.h, length(d.h) + 1) = '.' || d.h)
+-- the address of a page a detail was read from: only on a site whose terms have been read and allow it, and never one under a site that says no
+create function public.professional_page_ok(p_url text) returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce(length(p_url) <= 500 and p_url ~* '^https?://[a-z0-9-]+(\.[a-z0-9-]+)+([/?#][^[:space:]<>"]*)?$' and (select bool_and(d.ok) from public.professional_sites d
+    where x.h = d.host or right(x.h, length(d.host) + 1) = '.' || d.host), false)
+    from (select lower(regexp_replace(regexp_replace(coalesce(p_url, ''), '^https?://', '', 'i'), '[/?#].*$', '')) h) x
+$$;
+create function public.agent_professional_site(p_host text, p_ok boolean, p_read_on date, p_note text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare h text := regexp_replace(regexp_replace(lower(btrim(coalesce(p_host, ''))), '^https?://', ''), '^www\.|[/?#].*$', '', 'g');
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  if h !~ '^[a-z0-9-]+(\.[a-z0-9-]+)+$' or h ~ '^(co|com|org|net|govt|ac)\.[a-z]{2}$' then raise exception 'That isn''t a website'; end if;
+  if p_ok is null or p_read_on is null or p_read_on > (now() at time zone 'Pacific/Auckland')::date then raise exception 'Say whether its terms allow it, and the day they were read'; end if;
+  insert into public.professional_sites as x (host, ok, read_on, note, set_by) values (h, p_ok, p_read_on, left(coalesce(p_note, ''), 300), left(coalesce(auth.jwt()->>'email', 'agent'), 254))
+    on conflict (host) do update set ok = excluded.ok, read_on = excluded.read_on, note = excluded.note, set_by = excluded.set_by, set_at = now();
+  return jsonb_build_object('host', h, 'ok', p_ok);
+end $$;
+-- a phone or email, unless it is one on the list of those closed; "" when it is
+create function public.professional_open(p_value text, p_shut text[]) returns text language sql immutable set search_path = public as $$
+  select case when coalesce(p_value, '') = '' or public.crm_norm_value(case when p_value like '%@%' then 'email' else 'phone' end, p_value) = any (coalesce(p_shut, '{}')) then '' else p_value end
+$$;
+-- every email and mobile that anybody on record opted out of, or that belongs to someone marked do not contact, who asked not to be contacted, or who has died;
+-- archived people too. A landline may be a whole firm's, so one person's no doesn't close it for the rest
+create function public.professional_shut() returns text[] language sql stable security definer set search_path = public as $$
+  select coalesce(array_agg(distinct m.value_norm), '{}') from public.crm_contact_methods m join public.crm_contacts c on c.id = m.contact_id
+   where coalesce(m.value_norm, '') <> '' and (m.kind = 'email' or m.value_norm like '02%')
+     and (m.opted_out_at is not null or c.status in ('do_not_contact', 'deceased') or exists (select 1 from public.outreach_stops o where o.contact_id = c.id and o.lifted_at is null and o.kind = 'asked'))
 $$;
 create function public.professional_state(w public.professionals) returns jsonb language sql stable set search_path = public as $$
   select jsonb_build_object('contact_id', w.contact_id, 'kind', public.professional_kind(w), 'lawyer_id', w.lawyer_id, 'licensee_id', w.licensee_id, 'trades', to_jsonb(w.trades), 'why', w.why,
-    'starred', w.starred_at is not null, 'position', w.position, 'business', coalesce((select c.organisation_name from public.crm_contacts c where c.id = w.contact_id), ''))
+    'starred', w.starred_at is not null, 'starred_at', w.starred_at, 'position', w.position, 'firm_seen', w.firm_seen, 'gone_seen', w.gone_seen, 'made_key', w.made_key, 'business', coalesce((select c.organisation_name from public.crm_contacts c where c.id = w.contact_id), ''))
 $$;
 -- these people and their professional's rows, in that order, held without waiting
 create function public.professional_take(p_contacts uuid[]) returns void language plpgsql set search_path = public as $$
@@ -136,52 +175,58 @@ end $$;
 
 -- ═══════════════ reading ═══════════════
 -- one row for everyone on either register now, everyone who has left it but has a profile here, and every trade. Someone archived off People is a register
--- row again until he brings them back. p_contact: only them.
---   phone, email   the way to reach them now: their own on their record first, then the register's or their agency's website's. Never one they opted out of,
---                  and neither for "do not contact" or someone who has died (no_contact says so)
+-- row again, with archived (their record) and no way to reach them, until he brings them back. p_contact: only them.
+--   phone, email   the way to reach them now: what Tim typed or was given first, then what the register or their agency's website says now, then a copy of
+--                  it. Never one they opted out of, nor one closed for somebody else on record (professional_shut), and neither for "do not contact" or
+--                  someone who has died (no_contact says so)
 --   details        an agent's: { page, read_on, was_at }: was_at, the office the details are from, when they have moved since; old_phone and old_email then
 --   moved          a starred lawyer: { was, now, gone } until he has seen it
---   ideas          specialities waiting for his tick
+--   ideas          specialities waiting for his tick, that they don't list themselves by now
 create function public.professional_rows(p_contact uuid default null) returns setof jsonb
 language sql stable security definer set search_path = public as $$
-  with w as materialized (
-    select x.*, public.contact_who(c) as nm, coalesce(btrim(c.organisation_name), '') as biz, c.status in ('do_not_contact', 'deceased') as dnc,
-      (select m.value from public.crm_contact_methods m where m.contact_id = c.id and m.kind in ('mobile', 'phone') and m.opted_out_at is null and m.bounced_at is null order by m.is_primary desc, m.kind, m.created_at, m.id limit 1) as ph,
-      (select m.value from public.crm_contact_methods m where m.contact_id = c.id and m.kind = 'email' and m.opted_out_at is null and m.bounced_at is null order by m.is_primary desc, m.created_at, m.id limit 1) as em,
+  with sh as materialized (select public.professional_shut() v),
+  w0 as materialized (
+    select x.*, c.archived_at is not null as away, public.contact_who(c) as nm, coalesce(btrim(c.organisation_name), '') as biz, c.status in ('do_not_contact', 'deceased') as dnc,
       array(select m.value_norm from public.crm_contact_methods m where m.contact_id = c.id and (m.opted_out_at is not null or m.bounced_at is not null)) as shut,
       (select string_agg(m.value, ' ') from public.crm_contact_methods m where m.contact_id = c.id) as every
-      from public.professionals x join public.crm_contacts c on c.id = x.contact_id where c.archived_at is null and (p_contact is null or c.id = p_contact)),
+      from public.professionals x join public.crm_contacts c on c.id = x.contact_id where p_contact is null or (c.id = p_contact and c.archived_at is null)),
+  w as materialized (
+    select x.*, (select m.value from public.crm_contact_methods m where m.contact_id = x.contact_id and m.kind in ('mobile', 'phone') and not m.value_norm = any (x.shut) and not ('mobile:' || m.value_norm = any (x.copied) and m.got = 'found') order by m.is_primary desc, m.kind, m.created_at, m.id limit 1) as ph,
+      (select m.value from public.crm_contact_methods m where m.contact_id = x.contact_id and m.kind = 'email' and not m.value_norm = any (x.shut) and not ('email:' || m.value_norm = any (x.copied) and m.got = 'found') order by m.is_primary desc, m.created_at, m.id limit 1) as em
+      from w0 x where not x.away),
   law as (
-    select l.*, w.id as wid, w.contact_id, w.nm, w.trades, w.starred_at, w.position, w.why, w.dnc, w.ph, w.em, w.shut, w.every, w.firm_seen, w.gone_seen
-      from public.directory_lawyers_read(true) l left join w on w.lawyer_id = l.id where case when p_contact is null then l.gone_at is null or w.id is not null else w.id is not null end),
+    select l.*, w.id as wid, w.contact_id, w.nm, w.starred_at, w.position, w.why, w.every, w.firm_seen, w.gone_seen, coalesce(w.dnc, false) as dnc, ar.contact_id as archived, coalesce(w.shut, '{}') || sh.v as shut, w.ph, w.em
+      from sh cross join public.directory_lawyers_read(true) l left join w on w.lawyer_id = l.id left join w0 ar on ar.lawyer_id = l.id and ar.away
+     where case when p_contact is null then l.gone_at is null or w.id is not null else w.id is not null end),
   ag as (
-    select a.*, w.id as wid, w.contact_id, w.nm, w.why, w.dnc, w.ph, w.em, w.shut, w.every, d.page_url, d.read_on, d.own_phone, d.own_email, d.phone as d_phone, d.email as d_email,
+    select a.*, w.id as wid, w.contact_id, w.nm, w.why, w.every, coalesce(w.dnc, false) as dnc, ar.contact_id as archived, coalesce(w.shut, '{}') || sh.v as shut, w.ph, w.em, d.page_url, d.read_on, d.own_phone, d.own_email, d.phone as d_phone, d.email as d_email,
       d.read_on is not null and d.agency_id is distinct from a.agency_id as old, d.agency_id as d_agency
-      from public.directory_licensees_read(true) a left join w on w.licensee_id = a.id left join public.licensee_details d on d.licensee_id = a.id
+      from sh cross join public.directory_licensees_read(true) a left join w on w.licensee_id = a.id left join w0 ar on ar.licensee_id = a.id and ar.away left join public.licensee_details d on d.licensee_id = a.id
      where case when p_contact is null then a.gone_at is null or w.id is not null else w.id is not null end)
-  select jsonb_build_object('key', 'l:' || l.id, 'kind', 'lawyer', 'lawyer_id', l.id, 'contact_id', l.contact_id, 'name', coalesce(l.nm, l.name), 'business', l.firm, 'areas', to_jsonb(l.areas), 'property', l.property,
-      'section', l.property_section, 'accredited', l.accredited, 'trades', '[]'::jsonb, 'starred', l.starred_at is not null, 'position', l.position, 'why', coalesce(l.why, ''), 'no_contact', coalesce(l.dnc, false),
-      'phone', case when l.dnc then '' else coalesce(l.ph, (select v.t from unnest(array[l.phone, l.firm_phone]) with ordinality v(t, o) where v.t <> '' and not public.crm_norm_value('phone', v.t) = any (coalesce(l.shut, '{}')) order by v.o limit 1), '') end,
-      'email', case when l.dnc then '' else coalesce(l.em, case when not lower(l.email) = any (coalesce(l.shut, '{}')) then l.email end, '') end,
+  select jsonb_build_object('key', 'l:' || l.id, 'kind', 'lawyer', 'lawyer_id', l.id, 'contact_id', l.contact_id, 'archived', l.archived, 'name', coalesce(l.nm, l.name), 'business', l.firm, 'areas', to_jsonb(l.areas), 'property', l.property,
+      'section', l.property_section, 'accredited', l.accredited, 'trades', '[]'::jsonb, 'starred', l.starred_at is not null, 'position', l.position, 'why', coalesce(l.why, ''), 'no_contact', l.dnc,
+      'phone', case when l.dnc or l.archived is not null then '' else coalesce(l.ph, nullif(public.professional_open(l.phone, l.shut), ''), public.professional_open(l.firm_phone, l.shut)) end,
+      'email', case when l.dnc or l.archived is not null then '' else coalesce(l.em, public.professional_open(l.email, l.shut)) end,
       'address', coalesce(nullif(l.address, ''), l.firm_address), 'gone', l.gone_at is not null, 'last_seen', l.last_seen, 'source', l.source,
-      'moved', case when l.starred_at is not null and (l.firm_seen is distinct from l.firm_id or (l.gone_at is not null and not l.gone_seen)) then
+      'moved', case when l.starred_at is not null and (l.firm_seen is distinct from l.firm_id or (l.gone_at is not null and l.gone_at is distinct from l.gone_seen)) then
         jsonb_build_object('was', coalesce((select public.directory_shown('firm', f.id, public.directory_raw(f))->'v'->>'name' from public.law_firms f where f.id = l.firm_seen), ''), 'now', l.firm, 'gone', l.gone_at is not null) end,
-      'ideas', (select coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'area', i.area, 'page', i.page_url, 'read_on', i.read_on) order by i.area_key), '[]'::jsonb) from public.lawyer_area_ideas i where i.lawyer_id = l.id and i.answer is null),
-      'find', concat_ws(' ', l.name, l.phone, l.email, l.firm_phone, l.every, l.why))
+      'ideas', (select coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'area', i.area, 'page', i.page_url, 'read_on', i.read_on) order by i.area_key), '[]'::jsonb) from public.lawyer_area_ideas i where i.lawyer_id = l.id and i.answer is null
+         and not exists (select 1 from unnest(l.areas) z(t) where public.directory_fold(z.t) = i.area_key)),
+      'find', concat_ws(' ', l.name, case when l.archived is null then concat_ws(' ', l.phone, l.email) end, l.firm_phone, l.every, l.why))
     from law l
   union all
-  select jsonb_build_object('key', 'a:' || a.id, 'kind', 'agent', 'licensee_id', a.id, 'contact_id', a.contact_id, 'name', coalesce(a.nm, a.name), 'business', a.agency, 'agency', a.agency, 'office', a.office, 'own', a.own,
-      'areas', '[]'::jsonb, 'property', false, 'trades', '[]'::jsonb, 'starred', false, 'position', null, 'why', coalesce(a.why, ''), 'no_contact', coalesce(a.dnc, false),
-      'phone', case when a.dnc then '' else coalesce(a.own_phone, a.ph, case when not a.old and not public.crm_norm_value('phone', a.d_phone) = any (coalesce(a.shut, '{}')) then a.d_phone end, '') end,
-      'email', case when a.dnc then '' else coalesce(a.own_email, a.em, case when not a.old and not lower(a.d_email) = any (coalesce(a.shut, '{}')) then a.d_email end, '') end,
+  select jsonb_build_object('key', 'a:' || a.id, 'kind', 'agent', 'licensee_id', a.id, 'contact_id', a.contact_id, 'archived', a.archived, 'name', coalesce(a.nm, a.name), 'business', a.agency, 'agency', a.agency, 'office', a.office, 'own', a.own,
+      'areas', '[]'::jsonb, 'property', false, 'trades', '[]'::jsonb, 'starred', false, 'position', null, 'why', coalesce(a.why, ''), 'no_contact', a.dnc,
+      'phone', case when a.dnc or a.archived is not null then '' when a.own_phone is not null then public.professional_open(a.own_phone, a.shut) else coalesce(a.ph, case when not a.old then public.professional_open(a.d_phone, a.shut) end, '') end,
+      'email', case when a.dnc or a.archived is not null then '' when a.own_email is not null then public.professional_open(a.own_email, a.shut) else coalesce(a.em, case when not a.old then public.professional_open(a.d_email, a.shut) end, '') end,
       'details', case when a.read_on is not null then jsonb_build_object('page', a.page_url, 'read_on', a.read_on) || case when a.old then jsonb_build_object('was_at', coalesce((select btrim(concat_ws(', ',
           public.directory_shown('agency', g.id, public.directory_raw(g))->'v'->>'agency', nullif(public.directory_shown('agency', g.id, public.directory_raw(g))->'v'->>'office', ''))) from public.agencies g where g.id = a.d_agency), 'another agency'))
-          || case when a.dnc then '{}'::jsonb else jsonb_build_object('old_phone', a.d_phone, 'old_email', a.d_email) end else '{}'::jsonb end end,
+          || case when a.dnc or a.archived is not null then '{}'::jsonb else jsonb_build_object('old_phone', public.professional_open(a.d_phone, a.shut), 'old_email', public.professional_open(a.d_email, a.shut)) end else '{}'::jsonb end end,
       'typed', a.own_phone is not null or a.own_email is not null, 'licence', a.licence_number, 'gone', a.gone_at is not null, 'last_seen', a.last_seen, 'source', a.source,
-      'find', concat_ws(' ', a.name, a.office, a.own_phone, a.own_email, a.d_phone, a.d_email, a.every, a.why))
+      'find', concat_ws(' ', a.name, a.office, case when a.archived is null then concat_ws(' ', a.own_phone, a.own_email, a.d_phone, a.d_email) end, a.every, a.why))
     from ag a
   union all
-  select jsonb_build_object('key', 'p:' || w.contact_id, 'kind', 'trade', 'contact_id', w.contact_id, 'name', w.nm, 'business', w.biz, 'areas', '[]'::jsonb, 'property', false, 'trades', to_jsonb(w.trades),
+  select jsonb_build_object('key', 'p:' || w.contact_id, 'kind', 'trade', 'contact_id', w.contact_id, 'archived', null, 'name', w.nm, 'business', w.biz, 'areas', '[]'::jsonb, 'property', false, 'trades', to_jsonb(w.trades),
       'starred', w.starred_at is not null, 'position', w.position, 'why', w.why, 'no_contact', w.dnc, 'phone', case when w.dnc then '' else coalesce(w.ph, '') end, 'email', case when w.dnc then '' else coalesce(w.em, '') end,
       'gone', false, 'find', concat_ws(' ', w.every, w.why))
     from w where cardinality(w.trades) > 0
@@ -203,31 +248,31 @@ end $$;
 
 -- ═══════════════ making a profile ═══════════════
 -- who among the people on record they may already be: the same email, the same number (a trade, or a mobile), or a name that fits. Never someone who is
--- another lawyer or agent on a register now
+-- another lawyer or agent on a register now. Someone he archived is shown as archived, to bring back first
 create function public.professional_maybe(p_kind text, p_name text, p_business text, p_email text, p_phone text) returns jsonb
 language sql stable security definer set search_path = public as $$
-  select coalesce(jsonb_agg(jsonb_build_object('id', q.id, 'name', q.nm, 'business', q.biz, 'relationship', q.relationship, 'why', q.why, 'here', q.here) order by q.rank, lower(q.nm), q.id), '[]'::jsonb) from (
+  select coalesce(jsonb_agg(jsonb_build_object('id', q.id, 'name', q.nm, 'business', q.biz, 'relationship', q.relationship, 'why', q.why, 'here', q.here, 'archived', q.away) order by q.away, q.rank, lower(q.nm), q.id), '[]'::jsonb) from (
     select z.*, case z.rank when 1 then 'Same email' when 2 then 'Same number' when 3 then 'Same name' else 'Same business' end as why from (
-      select c.id, public.contact_who(c) nm, coalesce(btrim(c.organisation_name), '') biz, c.relationship, exists (select 1 from public.professionals w where w.contact_id = c.id) as here,
+      select c.id, public.contact_who(c) nm, coalesce(btrim(c.organisation_name), '') biz, c.relationship, exists (select 1 from public.professionals w where w.contact_id = c.id) as here, c.archived_at is not null as away,
         case when coalesce(p_email, '') <> '' and exists (select 1 from public.crm_contact_methods m where m.contact_id = c.id and m.kind = 'email' and m.value_norm = lower(btrim(p_email))) then 1
              when coalesce(p_phone, '') <> '' and exists (select 1 from public.crm_contact_methods m where m.contact_id = c.id and m.kind in ('mobile', 'phone') and m.value_norm = public.crm_norm_value('phone', p_phone)) then 2
              when coalesce(p_name, '') <> '' and exists (select 1 from unnest(array[c.display_name, c.legal_name, c.preferred_name]) n(t) where btrim(coalesce(n.t, '')) <> '' and public.directory_name_fits(public.directory_fold(n.t), public.directory_fold(p_name))) then 3
              when coalesce(p_business, '') <> '' and public.directory_fold(p_business) in (public.directory_fold(nullif(btrim(c.organisation_name), '')), public.directory_fold(nullif(btrim(c.display_name), ''))) then 4 end as rank
         from public.crm_contacts c
-       where c.archived_at is null
+       where (c.archived_at is null or c.archived_by is not null)   -- 061: no archived_by, joined to somebody else
          and not exists (select 1 from public.professionals w left join public.lawyers l on l.id = w.lawyer_id left join public.licensees g on g.id = w.licensee_id where w.contact_id = c.id
                and case when p_kind = 'trade' then w.lawyer_id is not null or w.licensee_id is not null else (l.id is not null and l.gone_at is null) or (g.id is not null and g.gone_at is null) or cardinality(w.trades) > 0 end)) z
-     where z.rank is not null order by z.rank, lower(z.nm), z.id limit 5) q
+     where z.rank is not null order by z.away, z.rank, lower(z.nm), z.id limit 5) q
 $$;
 
 -- (internal) what he set on one professional, their person and row held already: { starred, position, why, trades, business, seen }
 create function public.professional_put(p_contact uuid, p jsonb) returns void language plpgsql security definer set search_path = public as $$
-declare w public.professionals; k text; b boolean; fid uuid; gone boolean; t text[];
+declare w public.professionals; k text; b boolean; fid uuid; gone timestamptz; t text[];
 begin
   select * into w from public.professionals where contact_id = p_contact;
   if w.id is null then raise exception 'They are not in Professionals'; end if;
   k := public.professional_kind(w);
-  if k = 'lawyer' then select l.firm_id, l.gone_at is not null into fid, gone from public.lawyers l where l.id = w.lawyer_id; end if;
+  if k = 'lawyer' then select l.firm_id, l.gone_at into fid, gone from public.lawyers l where l.id = w.lawyer_id; end if;
   if p ? 'why' then w.why := public.lead_text(p, 'why', 300); end if;
   if p ? 'trades' then
     if k <> 'trade' then raise exception 'Their work comes from the register'; end if;
@@ -240,16 +285,33 @@ begin
   if p ? 'starred' then
     b := public.contact_bool(p, 'starred'); if b is null then raise exception 'Say whether they are starred'; end if;
     if b and k = 'agent' then raise exception 'An agent can''t be a recommendation'; end if;
-    if b and w.starred_at is null then w.starred_at := now(); w.position := null; w.firm_seen := fid; w.gone_seen := coalesce(gone, false); end if;
+    if b and w.starred_at is null then w.starred_at := now(); w.position := null; w.firm_seen := fid; w.gone_seen := gone; end if;
     if not b then w.starred_at := null; w.position := null; end if;
   end if;
   if p ? 'position' and w.starred_at is not null then
     if coalesce(p->>'position', '') !~ '^([1-9][0-9]{0,4})?$' then raise exception 'That isn''t a place in the list'; end if;
     w.position := nullif(p->>'position', '')::integer;
   end if;
-  if coalesce(public.contact_bool(p, 'seen'), false) then w.firm_seen := fid; w.gone_seen := coalesce(gone, false); end if;
+  if coalesce(public.contact_bool(p, 'seen'), false) then w.firm_seen := fid; w.gone_seen := gone; end if;
   update public.professionals x set why = w.why, trades = w.trades, starred_at = w.starred_at, position = w.position, firm_seen = w.firm_seen, gone_seen = w.gone_seen, updated_at = now()
    where x.id = w.id and (x.why, x.trades, x.starred_at, x.position, x.firm_seen, x.gone_seen) is distinct from (w.why, w.trades, w.starred_at, w.position, w.firm_seen, w.gone_seen);
+end $$;
+
+-- a register entry that has gone and the new one for the same person: his ticks, the ones he turned down, and what he typed go with them
+create function public.professional_regrow(p_kind text, p_old uuid, p_new uuid) returns void language plpgsql security definer set search_path = public as $$
+declare c jsonb;
+begin
+  if p_old is null or p_new is null or p_old = p_new then return; end if;
+  perform pg_advisory_xact_lock(hashtext('public.directory'));
+  if p_kind = 'lawyer' then
+    select x.value into c from public.directory_corrections x where x.kind = 'lawyer' and x.record_id = p_old and x.field = 'areas' and x.cleared_at is null;
+    if c is not null and jsonb_array_length(c) > 0 then
+      perform public.agent_directory_correct('lawyer', p_new, 'areas', c || (public.directory_shown('lawyer', p_new, public.directory_record('lawyer', p_new)->'raw')->'v'->'areas')); end if;
+    update public.lawyer_area_ideas i set lawyer_id = p_new where i.lawyer_id = p_old and not exists (select 1 from public.lawyer_area_ideas z where z.lawyer_id = p_new and z.area_key = i.area_key);
+  else
+    insert into public.licensee_details as x (licensee_id, own_phone, own_email, own_at, own_by) select p_new, d.own_phone, d.own_email, d.own_at, d.own_by from public.licensee_details d where d.licensee_id = p_old and d.own_at is not null
+      on conflict (licensee_id) do update set own_phone = excluded.own_phone, own_email = excluded.own_email, own_at = excluded.own_at, own_by = excluded.own_by where x.own_at is null;
+  end if;
 end $$;
 
 -- One person for a register lawyer or agent (p_register), or a trade (none). p:
@@ -257,11 +319,12 @@ end $$;
 --              and nothing is made
 --   starred, why (and position, to undo)
 --   a trade:   name, business, phone, email, website, trades, key (the page's own, so a second tap finds the first)
--- Gives { state: 'made' | 'there', contact_id, row }.
+-- Gives { state: 'made' | 'there', contact_id, row }, or { state: 'archived', contact_id, name }: he archived them, so he brings them back first
+-- (agent_person_restore) and nothing is changed.
 create function public.agent_professional_make(p_kind text, p_register uuid, p jsonb default '{}'::jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare o jsonb := case when jsonb_typeof(p) = 'object' then p else '{}'::jsonb end; nm text; biz text := ''; em text := ''; ph text := ''; web text := ''; ky text; wh text; ond date; tr text[] := '{}'; gone boolean := false;
-  cid uuid; c public.crm_contacts; w public.professionals; l record; a record; d public.licensee_details; may jsonb; fid uuid; st text := 'made'; who text := left(coalesce(auth.jwt()->>'email', 'agent'), 254); held uuid;
+  cid uuid; c public.crm_contacts; w public.professionals; l record; a record; d public.licensee_details; may jsonb; fid uuid; shut text[]; cp text[] := '{}'; st text := 'made'; who text := left(coalesce(auth.jwt()->>'email', 'agent'), 254); held uuid;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if p_kind is null or p_kind not in ('lawyer', 'agent', 'trade') then raise exception 'Say whether they are a lawyer, an agent or a trade'; end if;
@@ -288,11 +351,13 @@ begin
     if w.id is null and cardinality(tr) = 0 then raise exception 'Choose what they do'; end if;
   end if;
 
-  -- here already: the same person, brought back if he had archived them
+  -- here already: the same person
   if w.id is not null then
+    perform public.professional_take(array[w.contact_id]);
+    select * into w from public.professionals where id = w.id;   -- read again once held: a join may have just moved it
     select * into c from public.crm_contacts where id = w.contact_id;
-    if c.archived_at is not null then perform public.agent_person_restore(c.id); end if;   -- it refuses one that was joined to another person
-    perform public.professional_take(array[c.id]);
+    if w.id is null then raise exception 'Busy, try again'; end if;
+    if c.archived_at is not null then return jsonb_build_object('state', 'archived', 'contact_id', c.id, 'name', public.contact_who(c)); end if;
     if p_kind <> 'trade' then perform public.professional_put(c.id, o - 'trades' - 'business'); end if;
     return jsonb_build_object('state', 'there', 'contact_id', c.id, 'row', public.agent_professional(c.id));
   end if;
@@ -301,6 +366,7 @@ begin
   if p_kind <> 'trade' and public.crm_norm_value('mobile', ph) not like '02%' then ph := ''; end if;
   if em <> '' and not public.directory_email_ok(em) then if p_kind = 'trade' then raise exception 'Check the email address'; end if; em := ''; end if;
   em := lower(em);
+  if p_kind <> 'trade' then shut := public.professional_shut(); em := public.professional_open(em, shut); ph := public.professional_open(ph, shut); end if;   -- closed for somebody on record: never put on anyone
   if ph <> '' and ph !~ '[0-9]' then raise exception 'That doesn''t look like a phone number'; end if;
 
   if coalesce(o->>'contact', '') <> '' then
@@ -308,7 +374,8 @@ begin
     perform public.contact_take(cid, false, '{}'::uuid[], '{}'::uuid[], case when em <> '' then 'lw0-person:' || em end);
     perform public.professional_take(array[cid]);
     select * into c from public.crm_contacts where id = cid;
-    if c.id is null or c.archived_at is not null then raise exception 'Person not found'; end if;
+    if c.id is null then raise exception 'Person not found'; end if;
+    if c.archived_at is not null then raise exception 'You archived %. Bring them back first', public.contact_who(c); end if;
     select * into w from public.professionals where contact_id = cid;
     if w.id is not null then
       -- the row their old register entry left behind is theirs again; anything else is somebody he should look at first
@@ -316,7 +383,8 @@ begin
         update public.professionals set trades = public.professional_trades(to_jsonb(w.trades || tr)), updated_at = now() where id = w.id; st := 'there';
       elsif p_kind <> 'trade' and (exists (select 1 from public.lawyers x where x.id = w.lawyer_id and x.gone_at is not null) or exists (select 1 from public.licensees x where x.id = w.licensee_id and x.gone_at is not null)) then
         update public.professionals set lawyer_id = case when p_kind = 'lawyer' then p_register end, licensee_id = case when p_kind = 'agent' then p_register end,
-          starred_at = case when p_kind = 'lawyer' then starred_at end, position = case when p_kind = 'lawyer' then position end, firm_seen = fid, gone_seen = false, updated_at = now() where id = w.id; st := 'there';
+          starred_at = case when p_kind = 'lawyer' then starred_at end, position = case when p_kind = 'lawyer' then position end, firm_seen = fid, gone_seen = null, updated_at = now() where id = w.id; st := 'there';
+        if (w.lawyer_id is not null) = (p_kind = 'lawyer') then perform public.professional_regrow(p_kind, coalesce(w.lawyer_id, w.licensee_id), p_register); end if;
       else raise exception '% is already here as %', public.contact_who(c), case public.professional_kind(w) when 'lawyer' then 'a lawyer on the register' when 'agent' then 'an agent on the register' else 'a recommended trade. Take them off Trades first' end; end if;
     end if;
   else
@@ -339,9 +407,16 @@ begin
   if em <> '' then
     held := public.contact_email_holder(cid, em);
     if held is not null and p_kind = 'trade' then perform public.contact_email_other(cid, em); end if;
-    if held is null then perform public.lead_method(cid, 'email', em, 'Work', case when p_kind = 'trade' then 'given' else 'found' end, wh, ond); end if;
+    if held is null then
+      if p_kind <> 'trade' and not exists (select 1 from public.crm_contact_methods m where m.contact_id = cid and m.kind = 'email' and m.value_norm = em) then cp := cp || ('email:' || em); end if;
+      perform public.lead_method(cid, 'email', em, 'Work', case when p_kind = 'trade' then 'given' else 'found' end, wh, ond);
+    end if;
   end if;
-  if ph <> '' then perform public.lead_method(cid, 'phone', ph, 'Work', case when p_kind = 'trade' then 'given' else 'found' end, wh, ond); end if;
+  if ph <> '' then
+    if p_kind <> 'trade' and not exists (select 1 from public.crm_contact_methods m where m.contact_id = cid and m.kind in ('mobile', 'phone') and m.value_norm = public.crm_norm_value('mobile', ph)) then cp := cp || ('mobile:' || public.crm_norm_value('mobile', ph)); end if;
+    perform public.lead_method(cid, 'phone', ph, 'Work', case when p_kind = 'trade' then 'given' else 'found' end, wh, ond);
+  end if;
+  if cardinality(cp) > 0 then update public.professionals set copied = copied || cp where contact_id = cid; end if;
   if web <> '' then perform public.lead_method(cid, 'website', web, null, 'given', null, null); end if;
   if p_kind = 'trade' and biz <> '' then update public.crm_contacts set organisation_name = biz where id = cid and coalesce(btrim(organisation_name), '') = ''; end if;
   perform public.professional_put(cid, o - 'trades' - 'business');
@@ -349,19 +424,40 @@ begin
 end $$;
 
 -- ═══════════════ what he sets ═══════════════
--- p as professional_put; or { off: true }: a trade leaves Professionals and stays in People, a lawyer or agent only loses their star and his line. before:
--- how they were, so Undo can put it back (a trade that was taken off: agent_professional_make with contact and before's own values)
+-- p as professional_put; or
+--   { off: true }    a trade leaves Professionals and stays in People; a lawyer or agent only loses their star and his line
+--   { apart: true }  this person is not that lawyer or agent after all: the register entry is on its own again, and the work email and mobile that came from
+--                    it go from the person (each kept as a change, with its own Undo); everything else of theirs stays
+--   { undo: before } just as it was, from what any of these gave back as before
 create function public.agent_professional_save(p_contact uuid, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
-declare w public.professionals; b jsonb;
+declare w public.professionals; b jsonb; u jsonb := p->'undo'; m record;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if jsonb_typeof(p) is distinct from 'object' then raise exception 'Nothing to save'; end if;
+  if p ? 'undo' and (jsonb_typeof(u) is distinct from 'object' or u->>'contact_id' is distinct from p_contact::text) then raise exception 'That can''t be undone'; end if;
+  if u is not null then perform pg_advisory_xact_lock(hashtext('public.professionals')); end if;   -- it may have to make the row again: agent_professional_make's lock, first as there
   perform public.professional_take(array[p_contact]);
   if not exists (select 1 from public.crm_contacts c where c.id = p_contact and c.archived_at is null) then raise exception 'Person not found'; end if;
   select * into w from public.professionals where contact_id = p_contact;
+  if u is not null then
+    if w.id is null then
+      perform public.agent_professional_make(u->>'kind', coalesce(u->>'lawyer_id', u->>'licensee_id')::uuid, jsonb_build_object('contact', p_contact, 'trades', u->'trades', 'key', u->>'made_key'));
+      select * into w from public.professionals where contact_id = p_contact;
+    end if;
+    if public.professional_kind(w) is distinct from u->>'kind' or coalesce(w.lawyer_id, w.licensee_id)::text is distinct from coalesce(u->>'lawyer_id', u->>'licensee_id') then raise exception 'That can''t be undone now: something else has changed'; end if;
+    b := public.professional_state(w);
+    perform public.professional_put(p_contact, jsonb_build_object('why', u->'why') || case when u->>'kind' = 'trade' then jsonb_build_object('trades', u->'trades', 'business', u->'business') else '{}'::jsonb end);
+    update public.professionals set starred_at = (u->>'starred_at')::timestamptz, position = (u->>'position')::integer, firm_seen = (u->>'firm_seen')::uuid, gone_seen = (u->>'gone_seen')::timestamptz, updated_at = now() where id = w.id;
+    return jsonb_build_object('before', b, 'row', public.agent_professional(p_contact));
+  end if;
   if w.id is null then raise exception 'They are not in Professionals'; end if;
   b := public.professional_state(w);
-  if coalesce(public.contact_bool(p, 'off'), false) then
+  if coalesce(public.contact_bool(p, 'apart'), false) then
+    if cardinality(w.trades) > 0 then raise exception 'A trade isn''t on a register'; end if;
+    delete from public.professionals where id = w.id;
+    for m in select x.id from public.crm_contact_methods x where x.contact_id = p_contact and x.got = 'found' and x.opted_out_at is null and x.kind || ':' || x.value_norm = any (w.copied) loop
+      perform public.agent_contact_method(p_contact, jsonb_build_object('remove', true, 'id', m.id)); end loop;
+  elsif coalesce(public.contact_bool(p, 'off'), false) then
     if cardinality(w.trades) > 0 then delete from public.professionals where id = w.id;
     else update public.professionals set starred_at = null, position = null, why = '', updated_at = now() where id = w.id; end if;
   else perform public.professional_put(p_contact, p); end if;
@@ -385,6 +481,9 @@ begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if a = '' or b = '' or length(a) > 80 or length(b) > 80 then raise exception 'Add up to 80 characters'; end if;
   perform pg_advisory_xact_lock(hashtext('public.professionals'));   -- nobody is added under the old word meanwhile
+  if public.directory_fold(a) <> public.directory_fold(b) and (exists (select 1 from public.professionals w, unnest(w.trades) t(t) where public.directory_fold(t.t) = public.directory_fold(b))
+      or exists (select 1 from public.tap_list_extras t where t.list = 'trades' and public.directory_fold(t.item) = public.directory_fold(b) and t.archived_at is null and not t.hidden)) then
+    raise exception 'You already have %. Two trades made one couldn''t be told apart again', b; end if;
   if a <> b then
     if exists (select 1 from public.tap_list_extras t where t.list = 'trades' and lower(btrim(t.item)) = lower(a) and t.archived_at is null and not t.hidden) then
       if lower(a) <> lower(b) and exists (select 1 from public.tap_list_extras t where t.list = 'trades' and lower(btrim(t.item)) = lower(b) and t.hidden) then   -- back to a standard one he had hidden
@@ -404,7 +503,8 @@ begin
 end $$;
 
 -- ═══════════════ agents' work details, from their agency's own website ═══════════════
--- { format: 'mre.agents/1', rows: [{ licensee_id, phone, email, page, read_on }] }. Each row is filed or skipped with why; read again, the newer reading stays
+-- { format: 'mre.agents/1', rows: [{ licensee_id, agency_id, phone, email, page, read_on }] }. agency_id: the office they were at when the
+-- page was read, so one filed after they moved is still from the old one. Each row is filed or skipped with why; read again, the newer reading stays
 create function public.agent_details_file(p_batch jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare e jsonb; i integer := 0; id_ uuid; ag uuid; gone timestamptz; d date; v_ph text; v_em text; pg text; why text; skipped jsonb := '[]'::jsonb; n integer := 0; same integer := 0; got boolean; who text := left(coalesce(auth.jwt()->>'email', 'agent'), 254);
 begin
@@ -418,8 +518,9 @@ begin
     begin id_ := (e->>'licensee_id')::uuid; exception when others then id_ := null; end;
     begin if coalesce(e->>'read_on', '') ~ '^\d{4}-\d{2}-\d{2}$' then d := (e->>'read_on')::date; end if; exception when others then d := null; end;
     v_ph := btrim(regexp_replace(coalesce(e->>'phone', ''), '\s+', ' ', 'g')); v_em := lower(btrim(coalesce(e->>'email', ''))); pg := btrim(coalesce(e->>'page', ''));
-    select p.agency_id, p.gone_at into ag, gone from public.licensees p where p.id = id_; got := found;
-    why := case when not got then 'not an agent in the directory' when gone is not null then 'no longer on the register' when not public.professional_page_ok(pg) then 'not a page these can come from'
+    select p.gone_at into gone from public.licensees p where p.id = id_; got := found;
+    begin select g.id into ag from public.agencies g where g.id = (e->>'agency_id')::uuid; exception when others then ag := null; end;
+    why := case when not got then 'not an agent in the directory' when gone is not null then 'no longer on the register' when ag is null then 'no office it was read for' when not public.professional_page_ok(pg) then 'not a page these can come from'
       when d is null or d > (now() at time zone 'Pacific/Auckland')::date then 'no day it was read' when v_ph = '' and v_em = '' then 'no phone or email'
       when v_ph <> '' and (length(v_ph) > 60 or v_ph !~ '[0-9]{3}') then 'that isn''t a phone number' when v_em <> '' and (length(v_em) > 254 or not public.directory_email_ok(v_em)) then 'that isn''t an email address'
       when exists (select 1 from public.licensee_details x where x.licensee_id = id_ and x.read_on > d) then 'a newer reading is here already' end;
@@ -486,10 +587,10 @@ begin
   cur := public.directory_shown('lawyer', x.lawyer_id, public.directory_record('lawyer', x.lawyer_id)->'raw')->'v'->'areas';
   has := exists (select 1 from jsonb_array_elements_text(cur) z(t) where public.directory_fold(z.t) = x.area_key);
   if p_yes and not has then perform public.agent_directory_correct('lawyer', x.lawyer_id, 'areas', cur || to_jsonb(x.area));
-  elsif x.answer and p_yes is distinct from true and has then
+  elsif x.added and p_yes is distinct from true and has then   -- never one that was on their list before the tick
     perform public.agent_directory_correct('lawyer', x.lawyer_id, 'areas', (select coalesce(jsonb_agg(z.t), '[]'::jsonb) from jsonb_array_elements_text(cur) z(t) where public.directory_fold(z.t) <> x.area_key));
   end if;
-  update public.lawyer_area_ideas set answer = p_yes, answered_at = case when p_yes is not null then now() end, answered_by = case when p_yes is not null then left(coalesce(auth.jwt()->>'email', 'agent'), 254) end where id = x.id;
+  update public.lawyer_area_ideas set answer = p_yes, added = coalesce(p_yes, false) and not has, answered_at = case when p_yes is not null then now() end, answered_by = case when p_yes is not null then left(coalesce(auth.jwt()->>'email', 'agent'), 254) end where id = x.id;
   return public.directory_shown('lawyer', x.lawyer_id, public.directory_record('lawyer', x.lawyer_id)->'raw');
 end $$;
 
@@ -507,7 +608,11 @@ begin
   if cardinality(a.trades) > 0 or cardinality(b.trades) > 0 then return 'One is on a register and the other is a recommended trade. Take that one off Trades first'; end if;
   return 'They are two different people on the registers of lawyers and agents';
 end $$;
-revoke all on function public.professional_join_no(uuid, uuid) from public, anon, authenticated;
+-- what he is told before a join, when a star won't come through it: an agent is never starred
+create function public.professional_join_says(p_dup uuid, p_target uuid) returns text language sql stable security definer set search_path = public as $$
+  select case when bool_or(w.starred_at is not null) and bool_or(w.licensee_id is not null and exists (select 1 from public.licensees g where g.id = w.licensee_id and g.gone_at is null))
+    then 'They are an agent on the register now, so the star goes.' else '' end from public.professionals w where w.contact_id in (p_dup, p_target)
+$$;
 -- the professional's side of the one that goes, onto the one kept. Both people are held FOR UPDATE by the join. The row that goes is kept whole on the
 -- archived record (custom.professional), so it can be put back by hand
 create function public.professional_join(p_dup uuid, p_target uuid) returns void language plpgsql security definer set search_path = public as $$
@@ -522,15 +627,17 @@ begin
   af := exists (select 1 from public.lawyers x where x.id = a.lawyer_id and x.gone_at is not null) or exists (select 1 from public.licensees x where x.id = a.licensee_id and x.gone_at is not null);
   bf := exists (select 1 from public.lawyers x where x.id = b.lawyer_id and x.gone_at is not null) or exists (select 1 from public.licensees x where x.id = b.licensee_id and x.gone_at is not null);
   delete from public.professionals where id = a.id;
-  k := b;
+  k := b; k.copied := b.copied || a.copied;
+  if af and not bf then perform public.professional_regrow(case when a.lawyer_id is not null then 'lawyer' else 'agent' end, coalesce(a.lawyer_id, a.licensee_id), case when a.lawyer_id is not null then b.lawyer_id else b.licensee_id end);
+  elsif bf and not af then perform public.professional_regrow(case when b.lawyer_id is not null then 'lawyer' else 'agent' end, coalesce(b.lawyer_id, b.licensee_id), case when b.lawyer_id is not null then a.lawyer_id else a.licensee_id end); end if;
   if bf and not af then k.lawyer_id := a.lawyer_id; k.licensee_id := a.licensee_id; k.trades := a.trades; k.firm_seen := a.firm_seen; k.gone_seen := a.gone_seen;
   elsif cardinality(a.trades) > 0 and cardinality(b.trades) > 0 then k.trades := (public.directory_areas(to_jsonb(b.trades || a.trades)))[1:30]; end if;
   -- a star on either stays, unless they are an agent now
   if k.licensee_id is not null then k.starred_at := null; k.position := null;
   else k.starred_at := least(b.starred_at, a.starred_at); k.position := case when b.starred_at is not null then b.position else a.position end;
-    if k.lawyer_id is not null and k.starred_at is not null and b.starred_at is null and k.lawyer_id = b.lawyer_id then select x.firm_id, x.gone_at is not null into k.firm_seen, k.gone_seen from public.lawyers x where x.id = k.lawyer_id; end if; end if;
+    if k.lawyer_id is not null and k.starred_at is not null and b.starred_at is null and k.lawyer_id = b.lawyer_id then select x.firm_id, x.gone_at into k.firm_seen, k.gone_seen from public.lawyers x where x.id = k.lawyer_id; end if; end if;
   k.why := coalesce(nullif(b.why, ''), a.why);
-  update public.professionals x set lawyer_id = k.lawyer_id, licensee_id = k.licensee_id, trades = k.trades, starred_at = k.starred_at, position = k.position, firm_seen = k.firm_seen, gone_seen = k.gone_seen, why = k.why, updated_at = now() where x.id = b.id;
+  update public.professionals x set lawyer_id = k.lawyer_id, licensee_id = k.licensee_id, trades = k.trades, starred_at = k.starred_at, position = k.position, firm_seen = k.firm_seen, gone_seen = k.gone_seen, why = k.why, copied = k.copied, updated_at = now() where x.id = b.id;
   if a.why <> '' and b.why <> '' and a.why <> b.why then
     update public.crm_contacts set notes = concat_ws(E'\n', nullif(notes, ''), 'From the record joined on ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY') || ', what you said of their work: ' || rtrim(a.why, '. ') || '.') where id = p_target; end if;
 end $$;
@@ -553,7 +660,7 @@ do $x$ declare r record; f text; begin
   for r in select * from (values
       ('public.double_known(text)', E'    -- homes: every foreign key to properties\n', E'    (\'person\', \'professionals.contact_id\', \'moves\', \'their place in Professionals: the star, the trades and what was said of their work\'),   -- 115\n', false),
       ('public.double_plan(text,uuid,uuid)', E'    if exists (select 1 from public.report_signups y where y.contact_id = p_go) then m := m || \'the sales report sign-up\'::text; end if;\n',
-        E'    if exists (select 1 from public.professionals y where y.contact_id = p_go) then m := m || \'their place in Professionals\'::text; end if;   -- 115\n    if no = \'\' then no := public.professional_join_no(p_go, p_keep); end if;   -- 115\n', true)) v(fn, place, line, after_) loop
+        E'    if exists (select 1 from public.professionals y where y.contact_id = p_go) then m := m || \'their place in Professionals\'::text; end if;   -- 115\n    if no = \'\' then no := public.professional_join_no(p_go, p_keep); end if;   -- 115\n    if public.professional_join_says(p_go, p_keep) <> \'\' then s := s || public.professional_join_says(p_go, p_keep); end if;   -- 115\n', true)) v(fn, place, line, after_) loop
     f := pg_get_functiondef(r.fn::regprocedure);
     if (length(f) - length(replace(f, r.place, ''))) <> length(r.place) then raise exception 'STOPPED: 115 can''t find its place in %', r.fn; end if;
     execute replace(f, r.place, case when r.after_ then r.place || r.line else r.line || r.place end);
@@ -562,8 +669,9 @@ end $x$;
 
 -- ═══════════════ privileges ═══════════════
 revoke all on function public.professional_kind(public.professionals), public.professional_trades(jsonb), public.professional_page_ok(text), public.professional_state(public.professionals), public.professional_take(uuid[]),
-  public.professional_rows(uuid), public.professional_maybe(text, text, text, text, text), public.professional_put(uuid, jsonb), public.professional_join(uuid, uuid) from public, anon, authenticated, service_role;
+  public.professional_rows(uuid), public.professional_maybe(text, text, text, text, text), public.professional_put(uuid, jsonb), public.professional_join(uuid, uuid),
+  public.professional_join_no(uuid, uuid), public.professional_join_says(uuid, uuid), public.professional_regrow(text, uuid, uuid), public.professional_open(text, text[]), public.professional_shut() from public, anon, authenticated, service_role;
 revoke all on function public.agent_professionals(), public.agent_professional(uuid), public.agent_professional_make(text, uuid, jsonb), public.agent_professional_save(uuid, jsonb), public.agent_professional_order(uuid[]), public.agent_trade_rename(text, text),
-  public.agent_details_file(jsonb), public.agent_details_set(uuid, jsonb), public.agent_area_ideas_file(jsonb), public.agent_area_idea(uuid, boolean) from public, anon;
+  public.agent_details_file(jsonb), public.agent_details_set(uuid, jsonb), public.agent_area_ideas_file(jsonb), public.agent_area_idea(uuid, boolean), public.agent_professional_site(text, boolean, date, text) from public, anon;
 grant execute on function public.agent_professionals(), public.agent_professional(uuid), public.agent_professional_make(text, uuid, jsonb), public.agent_professional_save(uuid, jsonb), public.agent_professional_order(uuid[]), public.agent_trade_rename(text, text),
-  public.agent_details_file(jsonb), public.agent_details_set(uuid, jsonb), public.agent_area_ideas_file(jsonb), public.agent_area_idea(uuid, boolean) to authenticated;
+  public.agent_details_file(jsonb), public.agent_details_set(uuid, jsonb), public.agent_area_ideas_file(jsonb), public.agent_area_idea(uuid, boolean), public.agent_professional_site(text, boolean, date, text) to authenticated;

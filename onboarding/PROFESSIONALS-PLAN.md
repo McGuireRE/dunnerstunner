@@ -20,17 +20,16 @@ Live is READ ONLY for this job until then. The repository is public: made-up nam
 crm_contacts and its methods, notes, changes and Undo (072); profile pictures (106); the tiles, `lt-grid`, `picHTML` and `tileKeep`; `DRAGORD`; the one Add button
 (`ADDER`, PR 58); `directory_corrections` for a lawyer's areas, which a register refresh already leaves alone; `directory_fold`; the doubles check.
 
-## Records (one migration, 115 as a holding number: 112 to 114 are other jobs')
-- `professionals`: contact_id (one row per person), kind (lawyer, agent, trade), lawyer_id or licensee_id (each at most once), trades, starred_at, position, why (his one
-  line). RLS on: the agent reads, nobody writes directly. Checks: an agent is never starred; a trade has no register row.
-- An agent's work phone and email: a small table beside `licensees`, with the address of the page they were read from, the day, and the agency they were at then. If the
-  agent has since moved agency, the details are shown as from the old one, never as current. His own correction always wins.
-- Suggested specialities wait in a table of their own until he ticks or turns down each. A tick saves through `agent_directory_correct`; one turned down never comes back.
-- The people-doubles join must carry a professional's row: two rows on one join keep the star and every trade. Tell Data care's check about each new table.
-- Functions: one reader for the page; star, order, trades and why; "make their profile" (idempotent, two taps make one person); file agents' details; file, tick and turn
-  down suggestions. All `security definer`, `search_path = public`, `is_agent()` first, nothing to anon. Take locks as portal-db-locking says.
-- A register refresh never changes a star, photo, note or speciality. A starred lawyer who changes firm or leaves the register gives one Needs you line.
-- Search everything (114) reads the directory: once it is settled, a professional and their register row must be ONE result there.
+## Records (migration 115, a holding number: 112 to 114 are other jobs'; it goes on after 112)
+The migration's header says what each table and function does. In short: `professionals` (one row a person, exactly one of lawyer, agent or trade; the table refuses
+a star on an agent), `licensee_details` (an agent's work phone and email, the page, the day and the office then), `lawyer_area_ideas` (specialities waiting for his tick), and
+`professional_sites` (whose terms have been read: a site that isn't there with a yes is refused). One line each goes into `person_join_carry`, `double_known` and `double_plan`.
+- What the register or website says now always beats the copy put on the person; what he typed or was given beats both; an opt-out, "do not contact" or a death beats everything.
+- Someone he archived is never brought back or made twice without asking: the page offers "Bring them back" (`agent_person_restore`), then tries again.
+- Every save gives back `before`; Undo is `agent_professional_save(contact, { undo: before })`.
+- Tests, on the local copy from `tests/tell-claude-build.sh`: `professionals-rollback.js` (the practice run too, with his "ready"), `professionals-race.js`, `professionals-undo.sql`.
+- Review 1 (28 Dec 2026): 4 must fix, 6 should fix, 5 minor; all fixed but one kept as documented (after the undo file, a join leaves the star on the archived record).
+- Once Search everything (114) is settled, a professional and their register row must be ONE result there.
 
 ## Page
 - `pros-core.js` holds the rules: `PROS` (headings, order, search, the Starred side, who also shows on People, the order after a drag). Test: `pros-core.test.js`.

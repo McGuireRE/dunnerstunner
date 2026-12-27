@@ -1,5 +1,6 @@
--- Takes migration 115 (Professionals) off. The page goes back first. Nothing he added is lost: the three tables stay, read by nothing, and the people he
--- added stay in People. 115 can't be applied again over the tables, so to start clean, drop them only once he says what is in them can go.
+-- Takes migration 115 (Professionals) off. The page goes back first. Nothing he added is lost: the four tables stay, read by nothing, and the people he
+-- added stay in People. While it is off, joining
+-- two people leaves the star and trades of the one that goes on its archived record. 115 can't be applied again over the tables, so to start clean, drop them only once he says what is in them can go.
 begin;
 set local lock_timeout = '5s';
 create or replace function public.person_join_carry(p_dup uuid, p_target uuid) returns void language plpgsql set search_path = public as $$
@@ -19,5 +20,6 @@ end $x$;
 drop function public.agent_professionals(), public.agent_professional_make(text, uuid, jsonb), public.agent_professional_save(uuid, jsonb), public.agent_professional_order(uuid[]), public.agent_trade_rename(text, text),
   public.agent_details_file(jsonb), public.agent_details_set(uuid, jsonb), public.agent_area_ideas_file(jsonb), public.agent_area_idea(uuid, boolean), public.agent_professional(uuid), public.professional_rows(uuid),
   public.professional_maybe(text, text, text, text, text), public.professional_put(uuid, jsonb), public.professional_join(uuid, uuid), public.professional_join_no(uuid, uuid), public.professional_take(uuid[]),
-  public.professional_state(public.professionals), public.professional_kind(public.professionals), public.professional_trades(jsonb), public.professional_page_ok(text);
+  public.professional_state(public.professionals), public.professional_kind(public.professionals), public.professional_trades(jsonb), public.professional_page_ok(text), public.agent_professional_site(text, boolean, date, text),
+  public.professional_join_says(uuid, uuid), public.professional_regrow(text, uuid, uuid), public.professional_open(text, text[]), public.professional_shut();
 commit;
