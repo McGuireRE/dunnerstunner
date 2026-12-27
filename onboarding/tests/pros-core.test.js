@@ -1,0 +1,30 @@
+// The Professionals rules (src/pros-core.js), on their own in Node: headings from the register's words, starred first in his order, the
+// search, the Starred side, who also shows on People, and the order after a drag. Made-up names only.
+const fs = require('fs'), path = require('path');
+const errs = [], out = {}; const expect = (c, m) => { if (!c) errs.push(m); };
+new Function(fs.readFileSync(path.join(__dirname, '..', 'src', 'pros-core.js'), 'utf8'))();
+const P = globalThis.PROS, keys = g => g.rows.map(r => r.key).join('');
+const law = (key, name, areas, o) => Object.assign({ key, name, business: 'Rb Law', kind: 'lawyer', areas }, o);
+const R = [law('a', 'Ana Rbtest', ['Property', 'Lending']), law('b', 'Bo Rbtest', ['Family'], { starred: true }), law('c', 'Cy Rbtest', []), law('d', 'Di Rbtest', [], { property: true }), law('e', 'Eve Rbtest', ['Property', 'Family'], { starred: true, position: 2 }),
+  law('f', 'Fay Rbtest', ['Property'], { starred: true, position: 1 }), law('g', 'Gus Rbtest', ['Immigration']), law('h', 'H\u0101na Rbtest', ['Company/Commercial', 'Bank/Finance']),
+  { key: 'p', name: 'Pat Rbpaint', business: 'Rb Painting', kind: 'trade', trades: ['Painters'], starred: true, find: '021 555 0101' }, { key: 'q', name: '', business: 'Rb Lighting', kind: 'trade', trades: ['Lighting'] }, { key: 'r', name: 'Ro Rbroof', kind: 'trade', trades: ['roofers'] },
+  { key: 'x', name: 'Xi Rbagent', kind: 'agent', agency: 'Rb Realty', starred: true }, { key: 'y', name: 'Al Rbagent', kind: 'agent', agency: 'Rb Realty' }, { key: 'z', name: 'Zed Rbagent', kind: 'agent', agency: 'An Agency' }];
+
+const L = P.groups(R, 'lawyer'), at = h => L.find(g => g.head === h);
+expect(L.map(g => g.head).join('|') === 'Property|Relationship and family|Business|Immigration|Not listed yet', 'headings in order, an unknown one kept, none listed last: ' + L.map(g => g.head).join('|'));
+expect(keys(at('Property')) === 'fead', 'starred first in his order, then A to Z, one listing Property twice once: ' + keys(at('Property')));
+expect(keys(at('Relationship and family')) === 'eb', 'a starred one not placed yet goes after those placed: ' + keys(at('Relationship and family')));
+expect(keys(at('Business')) === 'h' && keys(at('Not listed yet')) === 'c', 'two register words, one heading');
+expect(P.groups(R, 'lawyer', 'Property').length === 1, 'a chip keeps one heading');
+expect(P.heading('Property') === 'Property' && P.heading('Intellectual Property') === 'Intellectual property' && P.heading('Relationship and family') === 'Relationship and family' && P.heading('constructor') === 'constructor', 'intellectual property is not property, and his own headings stay');
+const T = P.groups(R, 'trade'); expect(T.map(g => g.head).join('|') === 'Painters|Roofers|Lighting', 'trades in the listed order, his own after: ' + T.map(g => g.head).join('|'));
+const A = P.groups(R, 'agent'); expect(A.map(g => g.head + ':' + keys(g)).join('|') === 'An Agency:z|Rb Realty:yx', 'agents by agency, and a star on one counts for nothing');
+expect(P.starGroups(R).map(g => g.head + ':' + keys(g)).join('|') === 'Lawyers:feb|Trades and services:p', 'the Starred side, each once, never an agent');
+const hit = q => R.filter(r => P.finds(q, r)).map(r => r.key).join('');
+expect(hit('relationship') === 'be' && hit('family') === 'be', 'either word finds them: ' + hit('relationship') + ' ' + hit('family'));
+expect(hit('hana') === 'h' && hit('rb paint') === 'p' && hit('5550101') === 'p' && hit('021 555') === 'p', 'macrons, part words and digits');
+expect(hit('') === R.map(r => r.key).join('') && hit('zzz') === '' && hit('...') === '', 'nothing typed keeps everyone; marks alone find no one');
+expect(!P.onPeople({ professional: true, relationship: 'contact' }) && P.onPeople({ professional: true, homes: [{}] }) && P.onPeople({ professional: true, relationship: 'lead' }) && P.onPeople({ relationship: 'contact' }), 'a professional who is also a client is on both sides');
+expect(P.reorder(R, 'lawyer', ['e', 'f']).join('') === 'efb', 'a drag under one heading leaves the rest in place');
+expect(P.reorder(R, 'lawyer', ['b', 'e']).join('') === 'fbe' && P.reorder(R, 'lawyer', ['zz', 'b']).join('') === 'feb', 'the ones not on screen keep theirs, and a stranger is ignored');
+out.errs = errs; console.log(JSON.stringify(out, null, 1).replace('"errs": [\n ]', '"errs": []'));
