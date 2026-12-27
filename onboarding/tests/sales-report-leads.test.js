@@ -358,7 +358,7 @@ const seed = () => ({
       expect(!(await side(p)), scheme + ': 110 other phones: no sideways scroll'); await p.locator('#ldReport').screenshot({ path: 'sales_report_other_phone_' + scheme + '.png' });
       const B6 = '[data-rsother="S6"] ', rt6 = () => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')).report_texts.find(x => x.id === 'RT6'));
       // 110: its texts joined the sign-up's since the page was opened: one sentence, whichever button, and nothing changes
-      const gone = on => p.evaluate(on => { const d = JSON.parse(localStorage.getItem('mockdb')); d.report_texts.forEach(x => { if (on ? x.signup_id === 'S6x' : x.id === 'RT6') x.signup_id = on ? 'S6' : 'S6x'; }); localStorage.setItem('mockdb', JSON.stringify(d)); }, on);
+      const gone = on => p.evaluate(on => { window.__mockDB.report_texts.forEach(x => { if (on ? x.signup_id === 'S6x' : x.id === 'RT6') x.signup_id = on ? 'S6' : 'S6x'; }); }, on);
       const stale = async (btn, l) => { await gone(false); await p.click(B6 + btn); await p.click(B6 + btn); await p.waitForFunction(() => /This page is out of date\. Reload it and try again\./.test(document.body.innerText)); expect(!/No texts for them|never checked, so/.test(await p.innerText('body')), scheme + ': 110 out of date, ' + l); await gone(true); await p.reload(); await p.waitForSelector('[data-rsother="S6"]'); };
       await stale('[data-rstxstop]', 'stop');
       await p.click(B6 + '[data-rstxstop]'); await p.click(B6 + '[data-rstxstop]'); await p.waitForFunction(s => /asked us to stop texting it/.test((document.querySelector(s) || {}).innerText || ''), B6);
