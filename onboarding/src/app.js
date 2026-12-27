@@ -3230,10 +3230,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     });
     // 059: a lead's next step, due today or earlier (open leads that are not files yet), from the same list as Leads
     if (PORTAL) { const LS = await leadsLoad();
+      // 110: a sales report lead whose email is typed but not confirmed says so here too (read only while one of them is on this list)
+      let typed = new Map();
+      if (LS.some(l => /^Dunedin sales report/.test(l.came_from || '') && ((l.doubts || []).length || (l.status === 'open' && !l.became_file_at && leadDue(l))))) {
+        try { const { data, error } = await sb.rpc('agent_report_follow'); if (!error && Array.isArray(data)) typed = rsTypedBy(data); } catch (_) { } }
+      const typedOf = l => typed.has(l.id) ? '. Email not confirmed: ' + typed.get(l.id) : '';
       // 061: a person saved as someone new who may be someone already on record: waits for Tim's tap on the lead
-      LS.forEach(l => (l.doubts || []).forEach(q => needs.push({ what: `Same person as ${q.other_name || 'someone'}?`, where: `${q.name || 'Name not known'}, the person you just saved on a lead`, sub: 'Lead, ' + leadPlace(l), hot: true, doubt: q.link_id, go: () => portalNav('leads/' + l.id) })));
+      LS.forEach(l => (l.doubts || []).forEach(q => needs.push({ what: `Same person as ${q.other_name || 'someone'}?`, where: `${q.name || 'Name not known'}, the person you just saved on a lead`, sub: 'Lead, ' + leadPlace(l) + typedOf(l), hot: true, doubt: q.link_id, go: () => portalNav('leads/' + l.id) })));
       LS.filter(l => l.status === 'open' && !l.became_file_at && leadDue(l)).forEach(l => needs.push({
-      what: l.step.title, where: leadPlace(l), sub: 'Lead, ' + (nzDayOf(l.step.due_at) < nzDayOf(Date.now()) ? 'was due ' : 'due ') + shortDay(l.step.due_at), leadStep: l.id,
+      what: l.step.title, where: leadPlace(l), sub: 'Lead, ' + (nzDayOf(l.step.due_at) < nzDayOf(Date.now()) ? 'was due ' : 'due ') + shortDay(l.step.due_at) + typedOf(l), leadStep: l.id,
       go: () => portalNav('leads/' + l.id), done: async () => { await must(sb.rpc('agent_lead_step', { p_id: l.id, p: { done: true } })); } }));
       (await metNeeds()).forEach(n => needs.push(n));   // 101: someone he met who may be someone he already had
       (await capNeeds()).forEach(n => needs.push(n));   // 060: kept quick captures that need his tap (they live on this phone)
@@ -13105,10 +13110,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const place = tileAddr(l.address || l.place), kind =l.kind === 'buyer' ? 'Buying' : 'Selling';
     const bits = c.cid ? [c.rel && c.rel !== 'lead' ? 'Connected' : '', kind + (c.more ? ` + ${c.more} more` : ''), place && place !== c.name ? place : l.kind === 'seller' ? 'Address not known yet' : '']
       : l.kind === 'buyer' ? ['Buying', 'Name not known'] : [signs.slice(0, 2).join(', '), 'Owner not known'];
-    const f = TL.isReport(l) ? LEADS.rsBy.get(l.id) : null, lives = f ? rsLivesHTML(f.lives, f.looked_at) : '';
-    const cam = !own ? '' : `<label class="lt-cam file-btn" data-ldpic="${esc(own)}" data-ldlead="${esc(l.id)}" title="Take a photo" aria-label="Take a photo for ${esc(c.cid ? c.name || 'this person' : leadPlace(l))}">${CAM_SVG}<input type="file" accept="image/*" capture="environment" data-ldcam="${esc(own)}"></label>`;
+    const f = TL.isReport(l) ? LEADS.rsBy.get(l.id) : null, lives = f ? rsLivesHTML(f.lives, f.looked_at) : '', typed = rsTypedHTML(LEADS.rsTyped.get(l.id));   // 110
+    const cam= !own ? '' : `<label class="lt-cam file-btn" data-ldpic="${esc(own)}" data-ldlead="${esc(l.id)}" title="Take a photo" aria-label="Take a photo for ${esc(c.cid ? c.name || 'this person' : leadPlace(l))}">${CAM_SVG}<input type="file" accept="image/*" capture="environment" data-ldcam="${esc(own)}"></label>`;
     return `<li class="lt" data-lead="${esc(l.id)}"${c.cid ? ` data-person="${esc(c.cid)}"` : ''}><div class="lt-pic">${fr ? `<img class="lt-img" data-ldpic="${esc(own)}" src="${esc(fr)}" alt="">` : d ? picHTML(d, own) : LEADS.docs ? cam : ''}<span class="lt-kind">${TL.word(TL.STARTS, start)}</span>${src ? `<span class="lt-src">${esc(TL.word(TL.SOURCES, src))}</span>` : ''}</div>
-      <div class="lt-t">${plink('leads/' + l.id, `<strong translate="no">${esc(c.cid ? c.name || 'Name not known' : place || leadPlace(l))}</strong>`, 'lt-go')}<span class="lt-l" translate="no">${esc(bits.filter(Boolean).join(' · '))}</span>${lives ? `<span class="lt-l">${lives}</span>` : ''}${(l.doubts || []).length ? '<span class="lt-by late">Same person? Check on the lead</span>' : ''}${leadByHTML(c, st.by)}${l.became_file_at && okId(l.property_id) ? plink('properties/' + l.property_id, 'Property file', 'btn ghost lt-file') : ''}</div></li>`;
+      <div class="lt-t">${plink('leads/' + l.id, `<strong translate="no">${esc(c.cid ? c.name || 'Name not known' : place || leadPlace(l))}</strong>`, 'lt-go')}<span class="lt-l" translate="no">${esc(bits.filter(Boolean).join(' · '))}</span>${lives ? `<span class="lt-l">${lives}</span>` : ''}${typed ? `<span class="lt-l ld-typed">${typed}</span>` : ''}${(l.doubts || []).length ? '<span class="lt-by late">Same person? Check on the lead</span>' : ''}${leadByHTML(c, st.by)}${l.became_file_at && okId(l.property_id) ? plink('properties/' + l.property_id, 'Property file', 'btn ghost lt-file') : ''}</div></li>`;
   }
   // "Suggest sources": leads with a note and no source yet. Nothing is ticked until he ticks it, and nothing is saved until Save
   function leadSuggestHTML(all) {
@@ -13149,11 +13154,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // a place's suburb is in its address; a buyer or a description speaks of one when its words name a suburb the other leads are in
     const adSub = l => { const a = TL.hasAddress(l) ? l.address : looksLikeAddress(l.place) ? l.place : ''; return a ? String(APPR.suburbOf(a) || '').trim() : ''; };
     const subs = [...new Set(all.map(adSub).filter(Boolean))], subBy = new Map(all.map(l => { const s = adSub(l), f = ' ' + String(l.find || l.place || '').toLowerCase().replace(/[^\p{L}\d]+/gu, ' ') + ' '; return [l.id, s ? [s] : TL.hasAddress(l) ? [] : subs.filter(x => f.includes(' ' + x.toLowerCase() + ' '))]; }));
-    const L = LEADS = { st, all, rsBy, docs: null, fresh: new Map(), q: q0, moves: null, ctx: { q: '', suburbs: l => subBy.get(l.id) || [], photo: l => LEADS.fresh.has(leadOwnKey(l)) || !!leadTilePic(l, LEADS.docs) } };
+    const rsTyped = rsTypedBy(rsFollow);   // 110: the emails typed on the report and not confirmed yet
+    const L = LEADS = { st, all, rsBy, rsTyped, docs: null, fresh: new Map(), q: q0, moves: null, ctx: { q: '', suburbs: l => subBy.get(l.id) || [], photo: l => LEADS.fresh.has(leadOwnKey(l)) || !!leadTilePic(l, LEADS.docs) } };
     const only = part => Object.assign(TL.leadNone(), part), any = only({ show: 'all' }), keepOf = s => all.filter(l => TL.leadFits(l, s, L.ctx));   // without the search words (L.ctx.q stays empty)
     const tilesOf = (s, keep) => { const shows = only({ show: s.show }); return TL.leadTiles(all, keep || keepOf(s), TL.leadOrder(s.by, L.ctx), l => TL.leadFits(l, shows, {})); };
     const stepLine = l => `<span class="small ld-step${leadDue(l) ? ' due' : ''}">${leadStepTxt(l)}</span>`;
-    const livesLine = l => { const f = rsBy.get(l.id), t = f ? rsLivesHTML(f.lives, f.looked_at) : ''; return t ? `<span class="small ld-lives">${t}</span>` : ''; };
+    const livesLine = l => { const f = rsBy.get(l.id), t = f ? rsLivesHTML(f.lives, f.looked_at) : '', e = rsTypedHTML(rsTyped.get(l.id)); return (t ? `<span class="small ld-lives">${t}</span>` : '') + (e ? `<span class="small ld-lives ld-typed">${e}</span>` : ''); };
     // Lead photos part 1: the picture slot first, then the goal's lines as they were
     const goal = (c, l) => `<li data-lead="${esc(l.id)}"><div class="ld-grow">${leadPicSlot(l)}<div class="ld-gtxt"><span class="ld-g">${leadTag(l.kind)}${plink('leads/' + l.id, `<strong translate="no">${esc(c.cid ? leadPlace(l) : (l.contact_id || l.kind === 'buyer' ? 'Name not known' : 'Owner not known'))}</strong>`, 'ld-go')}</span>${stepLine(l)}${isRS(l) ? `${livesLine(l)}<span class="small ld-src">${esc(l.came_from)}</span>` : ''}${(l.doubts || []).length ? '<span class="small ld-doubtmark">Same person? Check on the lead</span>' : ''}${(l.people || []).length > 1 ? `<span class="small ld-with" translate="no">${esc(leadWith(l.people, l.contact_id))}${!l.connected_at && leadConnN(l.people) ? ' · ' + leadConnN(l.people) : ''}</span>` : ''}</div></div></li>`;
     const card = c => { const g0 = c.goals[0], nm = c.cid ? `${plink('people/' + c.cid, `<strong translate="no">${esc(c.name || 'Name not known')}</strong>`, 'ld-who')}` : plink('leads/' + g0.id, `<strong translate="no">${esc(leadPlace(g0))}</strong>`, 'ld-who');
@@ -14189,6 +14195,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       : lv.source === 'tick' ? 'Lives in ? (Relab finds to tick on the lead)' : lv.source === 'wait' ? 'Lives in ? (Relab check to come)' : '';
     const look = at.length ? `${where ? 'looking at' : 'Looking at'} <b translate="no">${esc(at.join(', '))}</b>` : '';
     return [where, look].filter(Boolean).join(', '); };
+  // 110: a sign-up is a lead as soon as the report opens for them, so its email is only what someone typed until the link sent to it is
+  // opened. It is shown to read, as text (never a mailto, never handed to anything that sends), and goes once the database says it is theirs.
+  const rsTypedBy = list => new Map((list || []).filter(x => x && x.lead_id && x.email_typed).map(x => [x.lead_id, String(x.email_typed)]));   // by lead, the newest one last
+  const rsTypedHTML = e => e ? `<b>Email not confirmed</b>: <span translate="no">${esc(e)}</span>` : '';
   // 069: the Sales report chip on Leads, under the cards: the sign-ups never opened (dashed, nothing made from them) and where people
   // look from (lives-in suburb to looked-at suburb, last 90 days; a tap on a line shows who)
   // where a sign-up came in (078: also the sale texts' own page, or its panel on the public report), with the tag on its link
@@ -14268,12 +14278,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       + f('Asked for it', esc(rsDay(s.created_at)))
       + f('Came in', esc(rsCameIn(s)))
       + f('Name', esc(((s.first_name || '') + ' ' + (s.last_name || '')).trim()))
-      + f('Email', s.email ? `<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>` : 'Not given: they signed up for the sale texts with a mobile only' + (s.email_asked_at ? '. Asked for the full report by email ' + esc(rsDay(s.email_asked_at)) + ', not opened yet' : ''), true)   // 078: the address itself shows once the email is opened
+      + f('Email', s.email ? `<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>` : s.email_typed   // 110: typed, not confirmed: text only
+          ? `<span class="ld-typed">${rsTypedHTML(s.email_typed)}</span> <span class="small">This is what they typed. It becomes their email here once they open the link we sent to it.</span>` : 'Not given: they signed up for the sale texts with a mobile only' + (s.email_asked_at ? '. Asked for the full report by email ' + esc(rsDay(s.email_asked_at)) + ', not opened yet' : ''), true)   // 078: the address itself shows once the email is opened
       + f('Mobile', mob ? `<a href="tel:${esc(String(mob).replace(/[^0-9+]/g, ''))}">${esc(mob)}</a>${mx ? ` <span class="small">(${mx.checked_at ? 'checked by text' : 'not checked yet'})</span>` : ''}` : '')
       + f('Texts', rsTextsV(t && Object.assign({ sid: okId(s.id) ? s.id : '' }, t)), true)
       + f('Texts sent', rsSentV(t), true)
       + f('Says', esc(RS_MAINLY[s.mainly] || ''))
-      + f(s.email ? 'Opened the report' : 'Opened their link', s.opened_at ? esc(rsDay(s.opened_at) + (s.open_count > 1 ? ', ' + s.open_count + ' times, last ' + rsDay(s.last_opened_at) : '')) : 'Not yet', true)
+      + f(s.email || s.email_typed ? 'Opened the report' : 'Opened their link', s.opened_at ? esc(rsDay(s.opened_at) + (s.open_count > 1 ? ', ' + s.open_count + ' times, last ' + rsDay(s.last_opened_at) : '')) : 'Not yet', true)
       + f('Suburbs looked at', esc((s.suburbs_viewed || []).map(rsSuburb).join(', ')), true)
       + f('Owns a home', esc(rsOwns(s)))   // 079
       + f('Their address', esc(s.address || ''), true)

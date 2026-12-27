@@ -3,7 +3,7 @@
 // Needs you; the lead's page has "From the sales report" with what they gave and did there (where they came in, the tick with its
 // date and words, the suburbs looked at, the address and timing, the call and its email); a lead from anywhere else shows none of it;
 // a sign-up that shares a mobile and name with someone on record is a NEW person with the ordinary "Same person?" question (second
-// review: no join by mobile, no "Is this them?"), joined by Tim's one tap; (078) "Turn texts back on" for a stopped, checked number; no sideways scroll at 390 px in light and dark. Screenshots: tests/out/sales_report_lead_*.
+// review: no join by mobile, no "Is this them?"), joined by Tim's one tap; (078) "Turn texts back on" for a stopped, checked number; (110) "Email not confirmed" while an email is only typed; no sideways scroll at 390 px in light and dark. Screenshots: tests/out/sales_report_lead_*.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const bundle = fs.readFileSync(path.join(__dirname, '..', 'portal.js'), 'utf8');
@@ -312,6 +312,35 @@ const seed = () => ({
         expect(want ? want.test(w) : !/First text/.test(w), scheme + ': 078 waiting to open, its first text ' + JSON.stringify(logs.map(x => x.status)) + ': ' + w); expect(!(await side(p)), scheme + ': 078 waiting to open: no sideways scroll');
         if (logs.length === 3) await p.locator('#ldWaits').screenshot({ path: 'sales_report_waiting_unsent_' + scheme + '.png' });
       }
+      // 110: in straight from the form: a lead at once, the email only typed. "Email not confirmed" with it on the lead's page, its tile, its row
+      // and Needs you; as text, never a mailto, never on the person; all of it gone once their emailed link is opened
+      await p.evaluate(([a, b]) => { const d = JSON.parse(localStorage.getItem('mockdb'));
+        d.crm_contacts.push({ id: 'C5', kind: 'person', display_name: 'Alex Rbinstant', status: 'active', relationship: 'lead', marketing_consent: 'unknown', aml_status: 'none', created_at: a, updated_at: a });
+        d.leads.push({ id: 'L5', kind: 'buyer', status: 'open', place: '', property_id: null, contact_id: 'C5', came_from: 'Dunedin sales report, online', link: '', told_by: '', said: '', notes: '', connected_at: null, created_at: a, updated_at: a, created_by: 'sales report' });
+        d.lead_people.push({ id: 'LP5', lead_id: 'L5', contact_id: 'C5', part: 'buyer', connect_first: true, created_at: a });
+        d.person_links.push({ id: 'PL5', contact_id: 'C5', source: 'lead', source_id: 'L5', property_id: null, role: null, matched_by: 'new' });
+        d.crm_tasks.push({ id: 'T5', title: 'Call Alex', due_at: a, done_at: null, contact_id: 'C5', property_id: null, lead_id: 'L5', source: 'report_trail:1', created_at: a, updated_at: a });
+        d.report_signups.push({ id: 'S5', first_name: 'Alex', last_name: 'Rbinstant', email: null, email_ask: 'rb-typed.with.a.long.name@example.com', instant_at: a, email_proven_at: null, mobile: null, mainly: null, wants_update: false, consent: false, via: 'online', way_in: 'report', tag: 'website',
+          created_at: a, opened_at: a, last_opened_at: b, open_count: 1, contact_id: 'C5', lead_id: 'L5', suburbs_viewed: ['saint-clair'], address: '', timing: null });
+        localStorage.setItem('mockdb', JSON.stringify(d)); }, [ago(30), ago(29)]);
+      const TYPED = 'rb-typed.with.a.long.name@example.com', NOTC = 'Email not confirmed: ' + TYPED;
+      const views = async nm => { const v = {};
+        await p.goto(PB); await p.waitForFunction(() => /Call Alex/.test((document.querySelector('#pNeeds') || {}).innerText || '')); v.needs = await p.$$eval('#pNeeds li', ls => (ls.find(l => /Call Alex/.test(l.innerText)) || {}).innerText || ''); v.s1 = await side(p);
+        await p.goto(PB + 'leads'); await p.waitForSelector('li[data-lead="L5"]'); v.row = await txt(p, 'li[data-lead="L5"]'); v.other = await txt(p, 'li[data-lead="L1"]'); v.s2 = await side(p);
+        await p.evaluate(() => localStorage.setItem('mreLeadsView', '{"view":"tiles"}')); await p.goto(PB + 'leads'); await p.waitForSelector('li.lt[data-lead="L5"]'); v.tile = await txt(p, 'li.lt[data-lead="L5"]'); v.tileOther = await txt(p, 'li.lt[data-lead="L1"]'); v.s3 = await side(p);
+        await p.locator('li.lt[data-lead="L5"]').screenshot({ path: 'sales_report_' + nm + '_tile_' + scheme + '.png' });
+        await p.evaluate(() => localStorage.setItem('mreLeadsView', '{"view":"list"}'));
+        await p.goto(PB + 'leads/L5'); await p.waitForSelector('#ldReport'); await p.waitForTimeout(400); v.page = await txt(p, '#ldReport'); v.html = await p.innerHTML('#ldPage'); v.rest = (await txt(p, '#ldPage')).replace(v.page, ''); v.s4 = await side(p);
+        await p.locator('#ldReport').screenshot({ path: 'sales_report_' + nm + '_lead_' + scheme + '.png' }); return v; };
+      const v1 = await views('typed');
+      expect(v1.needs.includes(NOTC) && v1.row.includes(NOTC) && v1.tile.includes(NOTC) && v1.page.includes(NOTC), scheme + ': 110 "Email not confirmed" with the typed email on Needs you, the row, the tile and the lead: ' + JSON.stringify([v1.needs, v1.row, v1.tile, v1.page]));
+      expect(/This is what they typed\. It becomes their email here once they open the link we sent to it\./.test(v1.page) && /Opened the report/.test(v1.page) && !/Not given/.test(v1.page), scheme + ': 110 the lead says it is only typed: ' + v1.page);
+      expect(!/mailto:/.test(v1.html) && !v1.rest.includes(TYPED), scheme + ': 110 the typed email is text only: no link to write to it, and nowhere else on the page');
+      expect(!/not confirmed/.test(v1.other + v1.tileOther) && !v1.s1 && !v1.s2 && !v1.s3 && !v1.s4, scheme + ': 110 a confirmed lead says nothing; no sideways scroll: ' + JSON.stringify([v1.s1, v1.s2, v1.s3, v1.s4]));
+      await p.evaluate(e => { const d = JSON.parse(localStorage.getItem('mockdb')); Object.assign(d.report_signups.find(x => x.id === 'S5'), { email: e, email_ask: null, email_proven_at: new Date().toISOString() });
+        d.crm_contact_methods.push({ id: 'M9', contact_id: 'C5', kind: 'email', value: e, value_norm: e, is_primary: true, got: 'given', source: 'lead' }); localStorage.setItem('mockdb', JSON.stringify(d)); }, TYPED);
+      const v2 = await views('confirmed');
+      expect(!/not confirmed/i.test(v2.needs + v2.row + v2.tile + v2.page) && v2.html.includes('mailto:' + TYPED) && /Call Alex/.test(v2.needs), scheme + ': 110 once the link is opened it is gone, and the email is theirs: ' + JSON.stringify([v2.needs, v2.row, v2.tile, v2.page]));
       // nobody but Tim reads the sign-ups
       await p.evaluate(() => localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'v-1', email: 'rb-vendor@example.com' } }))); await p.goto(PB); await p.waitForTimeout(600);
       const r = await p.evaluate(async () => { const sb = window.supabase.createClient('x', 'y'); return sb.rpc('agent_report_signups', { p_lead: 'L1' }); });
