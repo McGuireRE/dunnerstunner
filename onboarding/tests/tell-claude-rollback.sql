@@ -205,6 +205,32 @@ begin
   -- find is by name, street or a whole number
   perform pg_temp.ck('an email finds nobody', pg_temp.go('find', '{"words":"rbtc@example"}')->'ok'->'found' = '[]' and pg_temp.go('find', '{"words":"555 06"}')->'ok'->'found' = '[]');
 
+  -- 12g. the second review. The same name at the same home is never quietly the person already there
+  perform pg_temp.tim('aal2', uid, ag); r := public.agent_lead_create('{"kind":"seller","address":"41 Rbtc Family Road, Rbvale","name":"Lee Rbtcfamily"}'); v := (r->'person'->>'contact_id')::uuid; perform public.agent_lead_close((r->>'id')::uuid, 'other', '');
+  h := '{"kind":"seller","address":"41 Rbtc Family Road, Rbvale","name":"Lee Rbtcfamily","phone":"021 555 0411","new_person":"true"}'; select count(*) into c0 from public.leads;
+  r := pg_temp.go('new_lead', h::jsonb); perform pg_temp.ck('somebody else, before anyone was asked: it asks ' || r::text, r->'ok'->'could_be'->0->>'ref' = 'person:' || v);
+  r := pg_temp.go('new_lead', h::jsonb); perform pg_temp.ck('and then nothing is filed on them ' || r::text, r->>'words' like 'Someone of that name is already on that home%' and (select count(*) from public.leads) = c0 and not exists (select 1 from public.crm_contact_methods where contact_id = v) and (select is_current from public.crm_property_links where contact_id = v));
+  r := pg_temp.go('new_lead', '{"kind":"seller","address":"42 Rbtc Family Road, Rbvale","name":"Lee Rbtcfamily","phone":"021 555 0411","new_person":"true"}'); perform pg_temp.ck('at another home it is a new person ' || r::text, (r->'ok'->'made'->>'person_made')::boolean and r->'ok'->'made'->>'person' <> v::text);
+  -- a slip put right leaves nothing behind, so the lead still undoes
+  f := (r->'ok'->>'id')::uuid; m := (r->'ok'->'made'->>'lead')::uuid; r2 := pg_temp.go('add_contact', jsonb_build_object('who', 'lead:' || m, 'how', 'phone', 'value', '021 555 0412')); perform pg_temp.go('undo', jsonb_build_object('id', r2->'ok'->>'id'));
+  r2 := pg_temp.go('add_step', jsonb_build_object('who', 'lead:' || m, 'words', 'Rbtc slip', 'due_on', x)); perform pg_temp.go('undo', jsonb_build_object('id', r2->'ok'->>'id'));
+  r2 := pg_temp.go('undo', jsonb_build_object('id', f)); perform pg_temp.ck('undone after a slip put right ' || r2::text, r2->'ok'->>'state' = 'undone'); perform pg_temp.tim('aal2', uid, ag); perform public.agent_claude_undo(f, true);
+  -- an edit to what the lead holds, not only something added
+  update public.lead_people set part = 'family' where lead_id = m; perform pg_temp.ck('their part changed: it stays', pg_temp.no(format('select public.agent_claude_undo(%L)', f)) like 'Something was added or changed%'); update public.lead_people set part = 'owner' where lead_id = m;
+  update public.crm_property_links set notes = 'Trust' where contact_id = (select contact_id from public.leads where id = m); perform pg_temp.ck('an owner line changed: it stays', pg_temp.no(format('select public.agent_claude_undo(%L)', f)) like 'Something was added or changed%'); update public.crm_property_links set notes = null where contact_id = (select contact_id from public.leads where id = m);
+  perform pg_temp.ck('both put back as they were: it undoes', (public.agent_claude_undo(f)->>'state') = 'undone');
+  -- the day an old ownership ended is put back
+  update public.crm_property_links set is_current = false, ended_on = '2025-03-01' where contact_id = v; r := pg_temp.go('new_lead', jsonb_build_object('kind', 'seller', 'person', 'person:' || v, 'address', '41 Rbtc Family Road, Rbvale')); perform pg_temp.ck('theirs again for the lead ' || r::text, (select is_current from public.crm_property_links where contact_id = v));
+  perform pg_temp.go('undo', '{}'); perform pg_temp.ck('and ended on its own day again', (select not is_current and ended_on = '2025-03-01' from public.crm_property_links where contact_id = v));
+  -- macrons, and characters nobody can see
+  perform pg_temp.tim('aal2', uid, ag); r := public.agent_lead_create(jsonb_build_object('kind', 'buyer', 'place', 'Rbtc Bay', 'name', U&'Mere T\0101wharerbtc')); v := (r->'person'->>'contact_id')::uuid;
+  perform pg_temp.ck('a macron left off is the same name', pg_temp.go('new_lead', '{"kind":"buyer","name":"Mere Tawharerbtc"}')->'ok'->'could_be'->0->>'ref' = 'person:' || v and pg_temp.go('find', '{"words":"mere tawharerbtc"}')->'ok'->'found'->0->>'name' = U&'Mere T\0101wharerbtc' and pg_temp.go('find', jsonb_build_object('words', U&'T\0101wharerbtc'))->'ok'->'found' <> '[]');
+  foreach h in array array[U&'p\0430t@example.com', 'a b@example.com', 'pat@example', 'pat@exa"mple.com'] loop perform pg_temp.ck('not a plain email: ' || h, pg_temp.go('add_contact', jsonb_build_object('who', 'person:' || v, 'how', 'email', 'value', h))->>'words' = 'That does not look like an email address'); end loop;
+  r := pg_temp.go('add_note', jsonb_build_object('about', jsonb_build_array('person:' || v), 'words', U&'Fine\202E\200B words')); perform pg_temp.ck('nothing unseen is kept', r->'ok'->>'words' = 'Fine words');
+  -- a day that has gone by the time he says yes
+  perform pg_temp.tim('aal2', uid, ag); m := (select id from public.leads where contact_id = v); perform public.agent_lead_step(m, jsonb_build_object('title', 'Rbtc one', 'due_on', x)); r := pg_temp.go('add_step', jsonb_build_object('who', 'lead:' || m, 'words', 'Rbtc two', 'due_on', x)); update public.claude_filings set detail = detail || '{"due_on":"2026-01-02"}' where id = (r->'ok'->>'id')::uuid;
+  perform pg_temp.tim('aal2', uid, ag); perform pg_temp.ck('a day gone by', pg_temp.no(format('select public.agent_claude_yes(%L)', r->'ok'->>'id')) like 'That day has gone now%');
+
   -- 13. renewals, and turning it off
   h := encode(sha256('renew-b'::bytea), 'hex');
   perform pg_temp.ck('renew', (public.claude_pass_renew(RN, encode(sha256('pass-b'::bytea), 'hex'), h)->>'ok')::boolean);

@@ -25,7 +25,7 @@ function seed(o) {
     let t = await k.text('#pClaude'); expect(/From Claude today/.test(t) && /Note Roof redone\./.test(t) && /Next step/.test(t) && /Ari <b>Example<\/b> and Jo Sample/.test(t), 'today: ' + t); expect(await p.locator('#pClaude img').count() === 0, 'words are never drawn as a page');
     t = await k.text('#pClaudeW'); expect(/Diary entry to lock Phone call with Ari <b>Example<\/b>/.test(t) && /Remove 021 555 0199/.test(t) && /To Ari .*, 021 555 0142/.test(t), 'waiting: ' + t);
     expect(await k.text('.ph-seg [data-phn]') === '5', 'the count has Claude\'s in it: ' + await k.text('.ph-seg [data-phn]')); expect(!(await p.locator('#pNeeds > .okc').isVisible().catch(() => false)), 'it never says nothing is waiting while something is');
-    await fine('Home'); await k.shot('claude_home');
+    expect(await p.locator(row(4) + ' a[href*="people/' + ID.ARI + '"]').count() === 1, 'a removal says whose it is, with a link to them'); await fine('Home'); await k.shot('claude_home');
     expect(await p.getAttribute(row(5) + ' [data-clsend]', 'href') === 'sms:+64215550142?&body=' + encodeURIComponent('Hi Ari, is Tuesday & 10am good?'), 'his own text, ready to send');
     // undo, put back
     await p.click(row(1) + ' [data-clundo]'); await k.wait(400); expect(await st(1) === 'undone' && /Undone Put back/.test(await k.text(row(1))), 'undone'); await p.click(row(1) + ' [data-clback]'); await k.wait(400); expect(await st(1) === 'in' && await p.locator(row(1) + ' [data-clundo]').count() === 1, 'put back');

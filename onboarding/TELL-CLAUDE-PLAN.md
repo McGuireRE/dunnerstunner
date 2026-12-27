@@ -76,7 +76,8 @@ it made, and its state (in, waiting, undone, done, no). A note lives there and n
 - While Claude writes, the session says it is Claude, so `is_agent()` answers no.
 - **Do not contact** counts for what Claude adds just as for what Tim adds (LockedOn's marks, 107), and Claude is told, without the number.
 - **A yes is for what Tim was shown:** a number or next step changed since Claude asked is left alone. "Undo that" twice takes back one thing.
-- **Who it could be** is asked for the same email, number or name, a name like it, a first name alone, and people archived.
+- **Who it could be** is asked for the same email, number or name (macrons or not), a name like it, a first name alone, and people
+  archived. "Somebody else" counts only after that was asked, and never files onto a person of the same name at the same home.
 - **Limits:** 200 reads and 100 writes an hour. Read back: an open lead's name, address, phone, email, last note, next step. Looked up:
   the names and home addresses of people on the portal, by name, street or whole phone number.
 
