@@ -168,6 +168,12 @@ begin
   dd := public.outreach_stop_put('Rbop Someone', array['Rbop Someone'], '1 Rbop Way', null, mere, null, 'Asked at the door', current_date);
   r := public.agent_person_reach(mere); n := n + 1; if r->>'ok' <> 'false' then bad := bad || 'reach, a stop from Prospecting: ' || r::text || '; '; end if;
   perform public.outreach_stop_lift(array[dd]); r := public.agent_person_reach(mere); n := n + 1; if r->>'ok' <> 'true' then bad := bad || 'reach, the stop lifted: ' || r::text || '; '; end if;
+  -- DNC put on by hand and taken off (107): nothing while it is on; off, the buttons are back though their letters stay stopped. The same mark on another
+  -- name of theirs still counts
+  perform public.agent_contact_dnc(mere, true); perform public.agent_outreach_sweep(); r := public.agent_person_reach(mere); n := n + 1; if r->>'ok' <> 'false' then bad := bad || 'reach, marked DNC: ' || r::text || '; '; end if;
+  perform public.agent_contact_dnc(mere, false); r := public.agent_person_reach(mere); n := n + 1; if r->>'ok' <> 'true' or not exists (select 1 from public.outreach_stops s where s.contact_id = mere and s.kind = 'status' and s.lifted_at is null) then bad := bad || 'reach, DNC off, letters still stopped: ' || r::text || '; '; end if;
+  update public.outreach_stops set why = 'The same person as Rbop Other, who is marked do not contact in People' where contact_id = mere and kind = 'status'; r := public.agent_person_reach(mere); n := n + 1; if r->>'ok' <> 'false' then bad := bad || 'reach, marked under another name: ' || r::text || '; '; end if;
+  update public.outreach_stops set lifted_at = now() where contact_id = mere and lifted_at is null; update public.crm_contacts set marketing_consent = 'unknown' where id = mere;
   insert into public.crm_contact_methods (contact_id, kind, value, source) values (mere, 'mobile', '021 000 7788', 'tim') returning id into dd;
   perform public.text_stop_number(public.report_text_e164('021 000 7788'), 'tim', 'STOP'); r := public.agent_person_reach(mere); n := n + 1; if r->'text_no' <> jsonb_build_array(dd) or r->>'ok' <> 'true' then bad := bad || 'reach, a number that asked the texts to stop: ' || r::text || '; '; end if;
   -- written a way that can't be checked against the stops: no Text to it, but only for a mobile

@@ -4808,7 +4808,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function viewAgentDashboard() {
     header(PORTAL ? 'Properties' : 'Dashboard', '', 0); actions(false); setAgentNav('dash');   // in the portal this is Properties: the Needs you list is on Home
     main().innerHTML = '<div class="loading">Loading...</div>';
-    const { props, needs } = await dashData();
+    const [{ props, needs }] = await Promise.all([dashData(), PORTAL ? dncLoad() : null]);
     // 058: files in Removed (portal only): their own chip while there are any, with Bring back for 30 days
     const offs = PORTAL ? (await shelfRows('property')).filter(s => s.state === 'removed' && !shelfDue(s)).sort((a, b) => a.at < b.at ? 1 : -1) : [];
     if (DASH_FILTER === 'removed' && !offs.length) DASH_FILTER = 'all';
@@ -4826,16 +4826,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const owners = p => (p.property_people || []).filter(x => (x.role || 'owner') === 'owner').slice().sort((a, b) => a.position - b.position).map(x => callName(x) || x.legal_name).filter(Boolean).join(', ');
     // the portal: a picture tile a home, its stage on the picture; the street in bold, then the suburb and owners, then the reference and when it last changed
     // a home from a lead or on someone's page: Lead while it carries the tag, its place in his words when it has no address, and whose it is
-    const homeOwners = r => (r.people || []).filter(x => x.now !== false && (x.how || []).some(h => h === 'owner' || h === 'co_owner')).map(x => x.name).filter(Boolean).slice(0, 2).join(' and ') || 'Owner not known';
+    const homeOwners = r => (r.people || []).filter(x => x.now !== false && (x.how || []).some(h => h === 'owner' || h === 'co_owner')).filter(x => x.name).map(x => dncTag(x.id) + esc(x.name)).slice(0, 2).join(' and ') || 'Owner not known';   // (escaped)
     const placeOf = r => ((r.goals || []).find(g => String(g.place || '').trim()) || {}).place || '';
     const tile = r => { const la = latestAg(r), a = tileAddr(r.address || (r.home ? placeOf(r) : '')), cut = r.address ? a.indexOf(',') : -1, street = (cut > 0 ? a.slice(0, cut) : a) || (r.home ? 'Address not known yet' : '(no address yet)'), rest = cut > 0 ? a.slice(cut + 1).trim() : '';
-      const l1 = [rest, r.home ? homeOwners(r) : owners(r), la && la.ref].filter(Boolean).map(t => `<span translate="no">${esc(t)}</span>`).join(' · ');
+      const l1 = [esc(rest), r.home ? homeOwners(r) : esc(owners(r)), esc((la && la.ref) || '')].filter(Boolean).map(t => `<span translate="no">${t}</span>`).join(' · ');
       return `<li class="lt" data-prop="${esc(r.id)}"><div class="lt-pic">${homePicSlot(r.id, street, r.pic)}<span class="lt-kind">${esc(r.home ? (r.lead ? 'Lead' : 'Home on record') : stageName(r.stage))}</span></div>
         <div class="lt-t">${plink('properties/' + r.id, `<strong translate="no">${esc(street)}</strong>`, 'lt-go')}${l1 ? `<span class="lt-l">${l1}</span>` : ''}<span class="lt-by">Updated ${esc(shortDay(r.updated_at))}</span></div></li>`; };
     main().innerHTML = `<div class="view-pad"${PORTAL ? ' id="pPropList"' : ''}>
       <span class="agent-flag af-plain">Only you see this</span>
       ${PORTAL ? `<div class="p-head"><h1>Properties</h1><button class="btn primary" type="button" id="pNew" aria-haspopup="true" aria-expanded="false" aria-controls="pNewMenu">+ New</button></div>
-      <div class="p-menu" id="pNewMenu" hidden><button class="btn ghost" type="button" id="newInsp">Disclosures check</button><button class="btn ghost" type="button" id="newPl">Questions before we meet</button><button class="btn ghost" type="button" id="newAg">Let's agree: new agreement</button></div>` : '<h1>Dashboard</h1>'}
+      <div class="p-menu" id="pNewMenu" hidden><button class="btn ghost" type="button" id="newInsp">Disclosures check</button><button class="btn ghost" type="button" id="newPl">Questions before we meet</button><button class="btn ghost" type="button" id="newAg">Let's agree: new agreement</button></div>${more.length ? dncMiss() : ''}` : '<h1>Dashboard</h1>'}
       ${PORTAL ? '' : `<div class="stats">
         ${PORTAL ? '' : `<button class="stat ${needs.length ? 'hot' : ''}" type="button" data-jump="needs"><div class="n">${needs.length}</div><div class="l">Need you</div></button>`}
         <button class="stat" type="button" data-filter="before"><div class="n">${count('before')}</div><div class="l">Before signing</div></button>
@@ -14352,13 +14352,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (dnc && $('#ppCard')) $('#ppCard').insertAdjacentHTML('beforebegin', `<div class="card warnc tight" id="ppDnc" role="status"><p class="small" style="margin:0">${esc(dnc)}</p></div>`); });
     // (third review) the one way a found avenue becomes given: Tim says so, on that avenue
     $$('[data-mgiven]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_contact_method', { p_contact: c.id, p: { given_now: true, id: b.dataset.mgiven } })) redraw('Marked given.'); }));
+    const wantsIn = new Set();   // what a Save that stopped half way did save, which c doesn't know of
     const sv = $('#ppSave'); if (sv) sv.addEventListener('click', async () => {
       if (wantNotNum(sv, ['ppHope', 'ppMin', 'ppMax', 'ppBeds'])) return;
       const seller = { type: 'seller', motivation: $('#ppMot').value.trim(), timeframe: $('#ppTime').value.trim(), price_expectation: num($('#ppHope').value) };
       const buyer = { type: 'buyer', price_min: num($('#ppMin').value), price_max: num($('#ppMax').value), suburbs: $('#ppAreas').value.split(',').map(s => s.trim()).filter(Boolean), bedrooms_min: num($('#ppBeds').value), note: $('#ppWish').value.trim() };
       if (!(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { notes: $('#ppNotes').value.trim() } }, '', /^ppNotes$/))) return;
-      const had = t => (c.wants || []).some(w => w.type === t);
-      if ((seller.motivation || seller.timeframe || seller.price_expectation || had('seller')) && !(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { want: seller } }, '', /^pp(Mot|Time|Hope)$/))) return;
+      const had = t => wantsIn.has(t) || (c.wants || []).some(w => w.type === t);
+      if ((seller.motivation || seller.timeframe || seller.price_expectation || had('seller')) && !(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { want: seller } }, '', /^pp(Mot|Time|Hope)$/))) return; else wantsIn.add('seller');
       if ((buyer.price_min || buyer.price_max || buyer.suburbs.length || buyer.bedrooms_min || buyer.note || had('buyer')) && !(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { want: buyer } }, '', /^pp(Min|Max|Areas|Beds|Wish)$/))) return;
       goalLanded(sv); redraw('Saved.'); });
     const os = $('#ppOSave'); if (os) os.addEventListener('click', async () => {
@@ -14443,7 +14444,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (!mk.isConnected) return;
       if (!m && !DNC.has(c.id) && DNC_MISS) return;   // (it can't be told: the line at the top of the page says so)
       if (!m && !DNC.has(c.id)) { mk.innerHTML = '<span class="k">Do not contact</span><span class="v" id="ppMarkSay">No</span><span class="small" id="ppMarkWhat">Marking them stops calls, letters and marketing emails. Emails about a property file of theirs still go. You can take it off again here. LockedOn isn\'t told.</span><button class="btn ghost" type="button" id="ppMarkOn">Mark DNC</button>'; mk.hidden = false;
-        $('#ppMarkOn', mk).addEventListener('click', async e => { if (await leadCall(e.currentTarget, 'agent_contact_dnc', { p_contact: c.id, p_on: true })) { DNC.add(c.id); dncLetters(); said('consent', 'Marked DNC.'); } }); return; }
+        $('#ppMarkOn', mk).addEventListener('click', async e => { if (await leadCall(e.currentTarget, 'agent_contact_dnc', { p_contact: c.id, p_on: true })) { DNC.add(c.id); dncLetters(); ppReachOff();   // at once, whether or not the page can be read again
+          mk.innerHTML = `<span class="k">Do not contact</span><span class="v" id="ppMarkSay">${dncTag(c.id)}You marked them do not contact.</span>`; const hd = $('#ppPage [data-pf-head]'); if (hd && !$('#ppDncTag')) hd.insertAdjacentHTML('afterend', ppDncLine(c.id)); said('consent', 'Marked DNC.'); } }); return; }
       if (!m) m = { on: true, hand: true, own: c.marketing_consent === 'opted_out', bare: true };   // (do not contact with no mark behind it, as from a record joined before 107)
       const n = +m.ways || 0, wt = m.waits || [], offText = !wt.length ? 'Take DNC off' : wt.length === 1 ? 'Take it off both' : 'Take it off them all', ways = `${n === 1 ? 'the one email or number' : `the ${n} emails and numbers`} it closed`;
       mk.innerHTML = `<span class="k">Do not contact</span><span class="v" id="ppMarkSay">${m.ask ? 'Somebody LockedOn marks do not contact has the same email, number or name. Emails and calls to this person are off until you say if it is them. Letters stop only in the marked name.' : m.bare ? `${dncTag(c.id)}They are marked do not contact.` : m.hand ? `${dncTag(c.id)}You marked them do not contact${m.too ? ', and LockedOn says so too' : ''}.` : `${dncTag(c.id)}LockedOn says do not contact.`} ${m.ask ? '' : 'No calls, letters or marketing emails go to them.'}</span>
@@ -14972,7 +14974,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (x.tagName === 'SELECT') [...x.options].forEach(o => { if (add) o.selected = o.defaultSelected; else o.defaultSelected = o.selected; });
       else if (x.type === 'radio' || x.type === 'checkbox') { if (add) x.checked = x.defaultChecked; else x.defaultChecked = x.checked; }
       else if (add) x.value = x.defaultValue; else x.defaultValue = x.value; });
-    JDIRTY = false; goalRefire(); return 0;
+    ppReachOff(); JDIRTY = false; goalRefire(); return 0;
   }
   // what a box was drawn with. A box now drawn with something else is another person's, or has been saved since, so what was typed over the old words
   // never goes over it: it is counted as lost, and he is told
@@ -15000,8 +15002,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const goalBoxes = (body, but) => $$('input,textarea,select', body).filter(x =>!(but && x.closest(but)) && !x.hasAttribute('data-nodirty') && x.type !== 'file' && x.type !== 'hidden' && (x.type === 'checkbox' || x.type === 'radio' ? x.checked !== x.defaultChecked : x.tagName === 'SELECT' ? !!x.options.length && ![...x.options].some(o => o.selected && o.defaultSelected) && x.selectedIndex > 0 : x.value !== x.defaultValue));
   const goalState = g => g.became_file_at ? 'Now a property file' : g.status === 'closed' ? 'Closed' + (g.closed_reason ? ': ' + lbl(LEAD_CLOSED, g.closed_reason) : '') : 'Open';
   // the goals, each a line that opens in place. o: { open: the goal open now, body: its body already drawn, me: whose page (not named under "With") }
-  const goalsHTML = (goals, o) => goals.map(g => { const on = g.id === o.open, due = g.status === 'open' && leadDue(g), others = (g.others || (g.people || []).map(x => ({ id: x.contact_id, name: x.name }))).filter(x => (x.id || x.contact_id) !== o.me).map(x => x.name || 'Name not known');
-    return `<details class="pf-goal" data-goal="${esc(g.id)}"${on ? ' open' : ''}><summary><span class="pf-gs">${leadTag(g.kind)}<strong${g.home && !others.length ? '' : ' translate="no"'}>${esc(!g.home ? leadPlace(g) : others.length ? andList(others) : g.kind === 'buyer' ? 'Buyer not known yet' : 'Owner not known yet')}</strong><span class="small${due ? ' due' : ''}">${esc(goalState(g))}${g.status === 'open' && !g.became_file_at ? ' · ' + leadStepTxt(g) : ''}</span>${others.length && !g.home ? `<span class="small" translate="no">With ${esc(andList(others))}</span>` : ''}${g.want && wantWords(g.want) ? `<span class="small pp-gwant">Wants: ${esc(wantWords(g.want))}</span>` : ''}</span></summary><div class="pf-gb">${on ? o.body || '' : ''}</div></details>`; }).join('');
+  const goalsHTML = (goals, o) => goals.map(g => { const on = g.id === o.open, due = g.status === 'open' && leadDue(g), others = (g.others || (g.people || []).map(x => ({ id: x.contact_id, name: x.name }))).filter(x => (x.id || x.contact_id) !== o.me).map(x => dncTag(x.id || x.contact_id) + esc(x.name || 'Name not known'));   // (escaped, with DNC beside whoever has it)
+    return `<details class="pf-goal" data-goal="${esc(g.id)}"${on ? ' open' : ''}><summary><span class="pf-gs">${leadTag(g.kind)}<strong${g.home && !others.length ? '' : ' translate="no"'}>${!g.home ? esc(leadPlace(g)) : others.length ? andList(others) : esc(g.kind === 'buyer' ? 'Buyer not known yet' : 'Owner not known yet')}</strong><span class="small${due ? ' due' : ''}">${esc(goalState(g))}${g.status === 'open' && !g.became_file_at ? ' · ' + leadStepTxt(g) : ''}</span>${others.length && !g.home ? `<span class="small" translate="no">With ${andList(others)}</span>` : ''}${g.want && wantWords(g.want) ? `<span class="small pp-gwant">Wants: ${esc(wantWords(g.want))}</span>` : ''}</span></summary><div class="pf-gb">${on ? o.body || '' : ''}</div></details>`; }).join('');
   // a tap on a goal opens it here and puts away the one that was open. o: { mode, me, addr(goal or '') the page's address with it open, redraw(goal) }
   function goalsWire(box, o) {
     if (!box) return;
@@ -15063,17 +15065,26 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // 105: the page of one person or one home, wherever it was opened from: its address, with or without a goal in it
   const onPage = at => CUR === at || String(CUR || '').startsWith(at + '/goals/');
+  // a goal that was added, but whose wants or next step didn't go: { cid, r, want, step }, whose and which goal, and which of them are still to go.
+  // The button then saves only those, on that goal: what the goal is, and what has saved, can't be changed here. Kept while he is on their page,
+  // however often it is drawn again, so a second tap never makes a second goal
+  let GOAL_PART = null;
+  function goalPartShow() {
+    const b = $('#pgSave'), P = GOAL_PART; if (!b || !P) return;
+    $$(['input[name="pgKind"], input[name="pgPlace"], #pgAddr, #pgPlaceT', P.want ? '' : '#pgBuy input', P.step ? '' : '#pgStep, #pgDue'].filter(Boolean).join(), $('#ppAddGoal')).forEach(x => { x.disabled = true; });
+    $('#pgDiffRow').hidden = $('#pgSell').hidden = true; $('#ppAddGoal').open = true; b.textContent = 'Save the rest';
+    atBtn(b, `The goal is added, but ${P.want && P.step ? 'what they want and the next step' : P.want ? 'what they want' : 'the next step'} didn't save. Tap "Save the rest" to try again.`, 'err');
+  }
   function personGoalsWire(c, redraw) {
     if (!$('#ppGoals')) return;
     const kind = () => ($('input[name="pgKind"]:checked') || {}).value || 'seller', place = () => ($('input[name="pgPlace"]:checked') || {}).value || 'other';
-    const show = () => { const b = kind() === 'buyer'; $('#pgSell').hidden = b; $('#pgBuy').hidden = !b; $('#pgOther').hidden = b || place() !== 'other'; $('#pgUnknown').hidden = b || place() !== 'unknown'; $('#pgDiffRow').hidden = true; };
+    const mine = () => GOAL_PART && GOAL_PART.cid === c.id ? GOAL_PART : null;
+    const show = () => { const b = kind() === 'buyer'; $('#pgSell').hidden = b || !!mine(); $('#pgBuy').hidden = !b; $('#pgOther').hidden = b || place() !== 'other'; $('#pgUnknown').hidden = b || place() !== 'unknown'; $('#pgDiffRow').hidden = true; };
     $$('input[name="pgKind"], input[name="pgPlace"]').forEach(r => r.addEventListener('change', show));
     const num = v => String(v || '').replace(/[$,\s]/g, '');
-    // part: the goal was added, but its wants or next step didn't go: { r, want, step }, which of them are still to go. The button then saves only
-    // those, on that goal, and what the goal is can't be changed
-    let diff = false, part = null;
+    let diff = false;
     const add = async () => {
-      const b = $('#pgSave'), k = kind(), q = { kind: k, contact_id: c.id };
+      let part = mine(); const b = $('#pgSave'), k = kind(), q = { kind: k, contact_id: c.id };
       const step = $('#pgStep').value.trim(), due = $('#pgDue').value;
       if (step && !due) return atBtn(b, 'Choose the day for the next step.', 'err');
       if (k === 'buyer' && wantNotNum(b, ['pgBMin', 'pgBMax', 'pgBBeds'])) return;
@@ -15088,16 +15099,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         want = { type: 'buyer', price_min: num($('#pgBMin').value), price_max: num($('#pgBMax').value), suburbs: areas, bedrooms_min: beds, note: $('#pgBWish').value.trim() }; }
       const r = part ? part.r : await leadCall(b, 'agent_lead_create', { p: q }, '', /^pg(Place|Addr|PlaceT)$/);
       if (!r) { if (/looks like one on record/i.test(String((leadCall.last || {}).message || ''))) $('#pgDiffRow').hidden = false; return; }
-      part = part || { r, want: true, step: true };
+      part = part || { cid: c.id, r, want: true, step: true };
       // (review F4) saved on this goal only: another goal's wants and their own record's stay as they are
       if (part.want && want && (want.price_min || want.price_max || want.suburbs.length || want.bedrooms_min || want.note) && okId(r.id)) part.want = !(await leadCall(b, 'agent_lead_want', { p_id: r.id, p: want }, '', /^pgB/)); else part.want = false;
       if (part.step && step && okId(r.id)) part.step = !(await leadCall(b, 'agent_lead_step', { p_id: r.id, p: { title: step, due_on: due } }, '', /^pg(Step|Due)$/)); else part.step = false;
-      if (part.want || part.step) { if (!b.isConnected) return; $$('input[name="pgKind"], input[name="pgPlace"], #pgAddr, #pgPlaceT').forEach(x => { x.disabled = true; }); $('#pgDiffRow').hidden = true; b.textContent = 'Save the rest';
-        return atBtn(b, `The goal is added, but ${part.want && part.step ? 'what they want and the next step' : part.want ? 'what they want' : 'the next step'} didn't save. Tap "Save the rest" to try again.`, 'err'); }
-      part = null; if (okId(r.id) && onPage('people/' + c.id)) setAddr('people/' + c.id + '/goals/' + r.id, 'replace');   // it opens once the page is drawn again
+      if (part.want || part.step) { if (!onPage('people/' + c.id)) return toast('The goal is added, but not all of it saved. Check it on their page.', 'err'); GOAL_PART = part; return goalPartShow(); }
+      GOAL_PART = null; if (okId(r.id) && onPage('people/' + c.id)) setAddr('people/' + c.id + '/goals/' + r.id, 'replace');   // it opens once the page is drawn again
       goalLanded(b); diff = false; redraw(r.file ? 'Goal added. That address is a property file, so it shows as one.' : 'Goal added.');
     };
-    $('#pgSave').addEventListener('click', add);
+    if (mine()) goalPartShow(); $('#pgSave').addEventListener('click', add);
     $('#pgDiff').addEventListener('click', () => { diff = true; add(); });
     // "Start a lead" on a place they own that has no goal yet: the goal is made at once, for them, at that place
     $$('[data-startlead]').forEach(b => b.addEventListener('click', async () => { const r = await leadCall(b, 'agent_lead_create', { p: { kind: 'seller', contact_id: c.id, property_id: b.dataset.startlead } });
@@ -15178,6 +15188,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const b = (href, t) => `<a class="btn ghost" href="${esc(href)}">${t}</a>`, out = [call && tel(call) && b('tel:' + tel(call), 'Call'), text && tel(text) && b('sms:' + tel(text), 'Text'), mail && b('mailto:' + String(mail.value).trim(), 'Email')].filter(Boolean);
     return out.length ? `<div class="toolbar pf-reach no-print" id="pfReach">${out.join('')}</div>` : '';
   }
+  // the buttons go when a mark is put on, and when the page can't be read again after a save: the save may have closed one of them
+  const ppReachOff = () => { const r = $('#pfReach'); if (r) r.remove(); };
+  const ppDncLine = id => DNC.has(id) ? `<p class="pp-dnc" id="ppDncTag">${dncTag(id)}<strong>Do not contact.</strong> No calls, letters or marketing emails.</p>` : '';
   // "I've connected", and back. PF_CONN: whom he has just connected with on this page, and how things stood, so Undo puts it back as it was
   let PF_CONN = null, PF_SHUT = '';   // PF_SHUT: the page whose open goal he put away himself, so it isn't opened again under him
   function ppConnectHTML(c, openG) {
@@ -15188,7 +15201,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // was: the name on a record joined to this one, when its old address was opened
   async function viewPerson(cid, msg, was) {
     header('Person', '', 0); actions(false); if (msg) goalRefire(); const at = 'people/' + cid;
-    if (!msg) { main().innerHTML = '<div class="loading">Loading...</div>'; PF_CONN = null; PF_SHUT = ''; }
+    if (!msg) { main().innerHTML = '<div class="loading">Loading...</div>'; PF_CONN = null; PF_SHUT = ''; GOAL_PART = null; }
     const read = async (name, a) => { try { const { data, error } = await sb.rpc(name, a); return error ? null : data; } catch (_) { return null; } };
     const c = await read('agent_person_get', { p_contact: cid }); if (!onPage(at)) return;
     // (review F1) a record joined to another person opens that person, and says so
@@ -15213,7 +15226,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const n = (k, one, many) => `${k} ${k === 1 ? one : many}`, near = (c.around || []).map(r => r.other_name || 'Someone');
     const held = goalDraw(!!msg);
     main().innerHTML = `<div class="view-pad ld-page" id="ppPage">${PFU.headHTML({ kind: 'person', id: cid, name: c.name, sub: `<span class="pill${c.relationship === 'lead' ? '' : ' okp'}" id="ppRel">${esc(LEAD_REL[c.relationship] || 'Contact')}</span>${openG.length ? ` <span>${n(openG.length, 'goal', 'goals')} open</span>` : ''}` })}
-      ${DNC.has(cid) ? `<p class="pp-dnc" id="ppDncTag">${dncTag(cid)}<strong>Do not contact.</strong> No calls, letters or marketing emails.</p>` : ''}${dncMiss()}
+      ${ppDncLine(cid)}${dncMiss()}
       ${was ? `<div class="card note tight" id="ppJoined"><p class="small" style="margin:0"><span translate="no">${esc(was)}</span> was joined to this record when you said they were the same person. Everything is here.</p></div>` : ''}
       <div id="ppCard" data-contact="${esc(cid)}"><div class="pp-two"><div class="pp-l1">
       ${ppReachHTML(c)}${ppConnectHTML(c, openG)}
@@ -19846,7 +19859,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (DNC.has(cid)) return atBtn(b, 'Nothing changed. They have been marked do not contact since you opened this page.', 'err');
         if (!(await leadCall(b, 'agent_outreach_sweep', {}))) return;   // (first, so it knows the mark is off: marked again, their letters stop again)
         for (const x of L.filter(y => y.kind === 'status')) if (!(await leadCall(b, 'agent_outreach_stop', { p: { stop: x.id, lift: true } }))) return;
-        outAfresh(); const l = $('#ppStop'); if (l) l.remove(); toast('Letters to them can go again.'); }); return; }
+        outAfresh(); const l = $('#ppStop'); if (l) l.remove(); if (!onPage('people/' + cid)) return toast('Letters to them can go again.');
+        const lost = await viewPerson(cid, true); if (lost !== undefined) goalSaid(lost, 'Letters to them can go again.'); }); return; }
     top1.insertAdjacentHTML('afterend', `<p id="ppStop" class="pr-stop"><span class="pill warnp">${own(s) || m ? `Do not contact, asked ${esc(outDay(s.asked_on))}` : `Do not contact <span translate="no">${esc(s.names)}</span>, asked ${esc(outDay(s.asked_on))}`}</span>${m ? ` <span class="small" id="ppStopWho">${m[2][0] === 'a' ? 'Asked' : 'Marked'} as <span translate="no">${esc(m[1])}</span>.${other ? ' ' + plink('people/' + other, 'Open that page') : ''}</span>` : ''}</p>`);
   }
 
