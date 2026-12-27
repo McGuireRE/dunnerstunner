@@ -30,7 +30,7 @@ require('./contact-chips-kit.js')('contact-chips-review3', async T => {
     // told him again since: they own it again, and nothing to say
     const s = await door(p, '14', 'Pat', '021 000 0001', 'Neighbour', true); expect(own(await db(p), 'C1').is_current && !/no longer own/.test(s), '1b: met since, they own it: ' + s);
     // review 4: it has saved, so signing out doesn't say it is waiting
-    expect((await kept(p)).some(c => c.state === 'said'), '1b: still there until Done'); const asked = []; p.on('dialog', d => asked.push(d.message())); await p.click('#signOut'); await wait(p, 900); expect(!asked.some(m => /not saved yet/.test(m)), '1b: signing out says nothing of a saved one: ' + asked.join('|')); await ctx.close();
+    expect((await kept(p)).some(c => c.state === 'said'), '1b: still there until Done'); const asked = []; p.on('dialog', d => asked.push(d.message())); await p.click('#acctBtn'); await p.click('#acctOut'); await wait(p, 900); expect(!asked.some(m => /not saved yet/.test(m)), '1b: signing out says nothing of a saved one: ' + asked.join('|')); await ctx.close();
   });
 
   // ── 2. only the record he already had was met; the newer one, from quick capture, said no ──

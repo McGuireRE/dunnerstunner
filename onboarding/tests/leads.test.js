@@ -70,7 +70,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   let A = await mk(390, 'light'), p = A.p;
   await signIn(p, AGENT); await go(p, 'leads');
   expect((await txt(p, '#ldList h1')).startsWith('Leads') && !!(await p.$('#ldList a[data-plink="leads/new"]')), 'Leads has its page and + New');
-  expect(JSON.stringify(await p.$$eval('#pNav a', l => l.map(a => a.textContent.trim()))) === JSON.stringify(['Home', 'Diary', 'Properties', 'People', 'Prospecting', 'Appraisals']), 'the menu: Prospecting in the Processes place, holding Leads, and the Diary after Home (100)');
+  expect(JSON.stringify(await p.$$eval('#pNav a', l => l.map(a => a.textContent.trim()))) === JSON.stringify(['Home', 'Properties', 'People', 'Prospecting', 'Appraisals']), 'the menu: Prospecting in the Processes place, holding Leads, and the Diary after Home (100)');
   await p.click('#ldList a[data-plink="leads/new"]'); await wait(p);
   expect((await at(p)) === '/portal/leads/new', 'quick capture has its own address');
   await p.fill('#ldPlace', '12 Sample Place, Kenmure, Dunedin');
@@ -630,7 +630,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
       if (addr === 'leads/' + L2.id) { for (const f of await p.$$('#ldPage details')) await f.evaluate(x => { x.open = true; }); }
       expect(!(await side(p)), `${scheme} ${addr || '(home)'}: no sideways scroll at 390 px`);
     }
-    await go(p, '', 1000); await p.click('#pSoon summary'); await wait(p, 200);
+    await go(p, '', 1000); await p.click('[data-phtile="start"]'); await p.click('#pSoon summary'); await wait(p, 200);
     expect(/Desktop analysis/.test(await txt(p, '#pSoon')), scheme + ': Home keeps the Coming soon items in a fold');
     await go(p, 'processes', 1000); expect((await at(p)) === '/portal/', scheme + ': the old Processes address opens Home');
     await go(p, 'leads/' + L2.id, 1200); await shot(p, 'place_only_390_' + scheme);

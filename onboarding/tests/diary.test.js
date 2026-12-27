@@ -15,11 +15,11 @@ const WORDS = 'Rang Jo about 12 Example Street.\n\nShe <i>said</i> "maybe" in au
   // ── 1. the list, and a new entry from start to finish ──
   await part('1', async () => {
     const k = await K.kit(b, errs), { p, wait, text, go } = k; await k.signIn(); await go('diary');
-    out.menu = await p.$$eval('#pNav a', l => l.map(a => a.textContent.trim())); expect(JSON.stringify(out.menu) === JSON.stringify(['Home', 'Diary', 'Properties', 'People', 'Prospecting', 'Appraisals']), '1: the menu: ' + out.menu);
-    expect(await p.$eval('#pNav a[aria-current="page"]', a => a.textContent.trim()) === 'Diary', '1: Diary is lit in the menu');
-    expect(await p.$$eval('#pNav a', l => l.every(a => { const r = a.getBoundingClientRect(); return r.left >= 0 && r.right <= 390 && r.height >= 44 && a.scrollWidth <= a.clientWidth + 1; })), '1: all six fit at 390 px, big enough for a thumb');
+    out.menu = await p.$$eval('#pNav a', l => l.map(a => a.textContent.trim())); expect(JSON.stringify(out.menu) === JSON.stringify(['Home', 'Properties', 'People', 'Prospecting', 'Appraisals']), '1: the menu: ' + out.menu);
+    expect(await p.$eval('#pNav a[aria-current="page"]', a => a.textContent.trim()) === 'Home', '1: the Diary is part of Home, which is lit');
+    expect(await p.$$eval('#pNav a', l => l.every(a => { const r = a.getBoundingClientRect(); return r.left >= 0 && r.right <= 390 && r.height >= 44 && a.scrollWidth <= a.clientWidth + 1; })), '1: all five fit at 390 px, big enough for a thumb');
     out.old = await text('#dyList li'); expect(/^Letter to Jo Sample Golden letter sent .*From before the diary$/.test(out.old), '1: a touch from before, marked: ' + out.old);
-    await p.click('text=+ New entry'); await wait(); expect(await k.where() === 'diary/new', '1: New entry has its own address');
+    await p.click('#dyPage .ph-head a'); await wait(); expect(await k.where() === 'diary/new', '1: Write a note has its own address');
     await p.fill('#dyWords', WORDS); await p.click('#dyNext'); expect(/Choose how it happened/.test(await text('#dyErr')) && !!(await p.$('#dyNew')), '1: how is asked, never guessed');
     await k.how('call'); expect(await text('#dyErr') === '', '1: and the line goes once he has chosen'); expect(/^Kept as .*, \d{1,2}:\d\d(am|pm)\.$/.test(await text('#dyWhenSay')), '1: "Just now" says the time it keeps: ' + await text('#dyWhenSay'));
     await k.shot('new'); await p.click('#dyNext'); await wait();
@@ -65,7 +65,7 @@ const WORDS = 'Rang Jo about 12 Example Street.\n\nShe <i>said</i> "maybe" in au
     await go('diary/new?person=' + ID.JO); expect(await k.where() === 'diary/new?person=' + ID.JO && await p.inputValue('#dyWords') === '', '3: from a person\'s page it is its own note'); await p.fill('#dyWords', 'Second'); await k.how('note'); await p.click('#dyNext'); await wait();
     expect(/Already ticked Jo Sample/.test(await text('#dyOn')) && await p.isChecked('#dyOn input'), '3: with them ticked already: ' + await text('#dyOn')); await p.click('#dyBack'); await wait(300); expect(await p.inputValue('#dyWords') === 'Second', '3: Back keeps it');
     await go('diary'); out.drafts = await text('#dyDrafts'); expect(/^Not finished/.test(out.drafts) && /Second/.test(out.drafts) && /Rang Jo/.test(out.drafts) && (await p.$$('[data-dycarry]')).length === 2, '3: both are under "Not finished": ' + out.drafts);
-    k.answer = false; k.asked.length = 0; await p.click('#signOut'); await wait(300); expect(k.asked.length === 1 && /2 diary notes not finished on this phone\. They stay here/.test(k.asked[0]) && !!(await p.$('#dyDrafts')), '3: signing out says they stay here, and No keeps him signed in: ' + JSON.stringify(k.asked)); k.asked.length = 0;
+    k.answer = false; k.asked.length = 0; await p.click('#acctBtn'); await p.click('#acctOut'); await wait(300); expect(k.asked.length === 1 && /2 diary notes not finished on this phone\. They stay here/.test(k.asked[0]) && !!(await p.$('#dyDrafts')), '3: signing out says they stay here, and No keeps him signed in: ' + JSON.stringify(k.asked)); k.asked.length = 0;
     k.answer = false; await p.click('[data-dybin="0"]'); await wait(300); expect((await p.$$('[data-dycarry]')).length === 2 && k.asked.length === 1, '3: "Don\'t keep" asks first'); k.answer = true;
     await p.click('li:has-text("Second") [data-dycarry]'); await wait(); expect(await p.inputValue('#dyWords') === 'Second', '3: "Carry on" opens it');
     // when it happened

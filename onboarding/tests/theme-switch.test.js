@@ -99,15 +99,18 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
 
 
   const side = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
-  const state = p => p.evaluate(() => { const b = Array.from(document.querySelectorAll('[data-theme-toggle]')).find(x => x.getClientRects().length > 0 && getComputedStyle(x).visibility !== 'hidden'), r = b && b.getBoundingClientRect();
+  // the portal's switch is in the account menu behind the round button: opened first, as Tim would
+  const menu = async p => { if (await p.isVisible('#acctBtn') && !(await p.isVisible('#acctMenu'))) await p.click('#acctBtn'); };
+  const flip = async p => { await menu(p); await p.click(await p.isVisible('#acctMenu') ? '#acctMenu [data-theme-toggle]' : '#themeBtn'); };
+  const state = async p => { await menu(p); return p.evaluate(() => { const b = Array.from(document.querySelectorAll('[data-theme-toggle]')).find(x => x.getClientRects().length > 0 && getComputedStyle(x).visibility !== 'hidden'), r = b && b.getBoundingClientRect();
     let stored = null; try { stored = localStorage.getItem('mreTheme'); } catch (_) { stored = 'BLOCKED'; }
-    return { theme: document.documentElement.getAttribute('data-theme'), bg: getComputedStyle(document.body).backgroundColor, pressed: b ? b.getAttribute('aria-pressed') : null, label: b ? b.getAttribute('aria-label') : null,
-      w: r ? Math.round(r.width) : 0, h: r ? Math.round(r.height) : 0, inHeader: !!(b && b.closest('header.top')), stored }; });
+    return { theme: document.documentElement.getAttribute('data-theme'), bg: getComputedStyle(document.body).backgroundColor, pressed: !b ? null : b.hasAttribute('data-theme-word') ? String(b.textContent === 'Light mode') : b.getAttribute('aria-pressed'), label: !b ? null : b.hasAttribute('data-theme-word') ? b.textContent : b.getAttribute('aria-label'),
+      w: r ? Math.round(r.width) : 0, h: r ? Math.round(r.height) : 0, inHeader: !!(b && b.closest('header.top')), stored }; }); };
   const DARK = 'rgb(24, 23, 22)';
   // the header on one row: every visible item (the logo, Journey, Sign out, the switch, Tim's picture) in the same row, none wrapping
   const oneRow = p => p.evaluate(() => { const items = [document.querySelector('.brand > img:not([hidden])')].concat(Array.from(document.querySelectorAll('.brand-right > *'))).filter(e => e && e.getClientRects().length && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0);
     const rs = items.map(e => { const r = e.getBoundingClientRect(); return { id: e.id || e.className, mid: Math.round(r.top + r.height / 2), w: Math.round(r.width), h: Math.round(r.height) }; });
-    const mids = rs.map(x => x.mid); return { rs, one: Math.max(...mids) - Math.min(...mids) <= 6, theme: rs.find(x => x.id === 'themeBtn'), av: rs.find(x => x.id === 'hdrAvatar'), jb: rs.find(x => x.id === 'journeyBtn') }; });
+    const mids = rs.map(x => x.mid); return { rs, one: Math.max(...mids) - Math.min(...mids) <= 6, theme: rs.find(x => x.id === 'themeBtn'), acct: rs.find(x => x.id === 'acct no-print'), av: rs.find(x => x.id === 'hdrAvatar'), jb: rs.find(x => x.id === 'journeyBtn') }; });
   const WRITE = () => { const d = JSON.parse(localStorage.getItem('mockdb')), r = d.appraisal_views[0];
     const w = window.APPR.writeStandard(r.setup, [{ key: 'A', option: 'Your home', low: 555000, high: 595000 }], { address: r.address, preparedOn: r.prepared_on, cat: { PACKAGES, ITEMS, CATALOGUE } });
     Object.assign(r, { sections: w.sections, fields: w.fields, title: w.title }); localStorage.setItem('mockdb', JSON.stringify(d)); };
@@ -120,8 +123,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
   expect(s.inHeader && s.pressed === 'false' && s.label === 'Dark mode' && s.theme === null && s.bg !== DARK && s.w >= 44 && s.h >= 40, 'portal, light device: the switch in the header, labelled, off, thumb-sized: ' + JSON.stringify(s));
   expect(!(await side(p)), 'the header with the switch: no sideways scroll at 390'); await shot(p, '390_light');
   out.rowPortal = await oneRow(p);
-  expect(out.rowPortal.one && out.rowPortal.theme && out.rowPortal.theme.w >= 44 && out.rowPortal.theme.h >= 40, 'portal at 390: the header on one row, the switch still thumb-sized: ' + JSON.stringify(out.rowPortal.rs));
-  await p.click('#themeBtn'); await wait(p, 300); s = await state(p); out.portal1 = s;
+  expect(out.rowPortal.one && out.rowPortal.acct && out.rowPortal.acct.w >= 44 && out.rowPortal.acct.h >= 40, 'portal at 390: the header on one row, the button to the switch still thumb-sized: ' + JSON.stringify(out.rowPortal.rs));
+  await flip(p); await wait(p, 300); s = await state(p); out.portal1 = s;
   out.apvDark = await p.evaluate(() => ({ doc: getComputedStyle(document.querySelector('#apvDoc .apv-doc') || document.body).color, cher: (() => { const t = document.querySelector('#apvDoc .apv-cher-a'); return t ? getComputedStyle(t).fill : null; })() }));
   expect(s.theme === 'dark' && s.pressed === 'true' && s.bg === DARK && s.stored === 'dark', 'switched on: dark, pressed, remembered on this device: ' + JSON.stringify(s));
   expect(out.apvDark.cher === 'rgb(226, 182, 99)', 'the appraisal follows it, the cherries label included: ' + JSON.stringify(out.apvDark));
@@ -130,7 +133,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
   out.prepaint = await p.evaluate(() => document.documentElement.getAttribute('data-theme')); await wait(p, 1500);
   s = await state(p); expect(out.prepaint === 'dark' && s.pressed === 'true' && s.bg === DARK, 'after a reload: dark from the start: ' + JSON.stringify([out.prepaint, s]));
   // print stays light
-  await p.emulateMedia({ media: 'print' }); out.printBg = await p.evaluate(() => getComputedStyle(document.body).backgroundColor); out.printBtn = await p.evaluate(() => getComputedStyle(document.querySelector('#themeBtn')).display); await p.emulateMedia({ media: 'screen' });
+  await p.emulateMedia({ media: 'print' }); out.printBg = await p.evaluate(() => getComputedStyle(document.body).backgroundColor); out.printBtn = await p.evaluate(() => Array.from(document.querySelectorAll('[data-theme-toggle]')).some(b => b.getClientRects().length) ? 'shown' : 'none'); await p.emulateMedia({ media: 'screen' });
   expect(out.printBg === 'rgb(255, 255, 255)' && out.printBtn === 'none', 'print: light, and no switch on paper: ' + JSON.stringify([out.printBg, out.printBtn]));
   // the presentation: its own switch, as the header gives way
   await p.goto(PB + 'appraisals/' + AV + '/present'); await wait(p, 1500);
@@ -188,8 +191,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
 
   // ── wide, Tim's portal home: the switch beside his picture ──
   X = await mk(1280); p = X.p; await signIn(p, TIM, dbNow); await p.goto(PB); await wait(p, 1500);
-  out.wide = await p.evaluate(() => { const b = document.querySelector('#themeBtn'), t = b.querySelector('.theme-t'); return { text: getComputedStyle(t).position !== 'absolute' ? t.textContent : '', next: b.nextElementSibling && b.nextElementSibling.id }; });
-  expect(out.wide.text === 'Dark mode' && out.wide.next === 'hdrAvatar', 'wide: "Dark mode" written out, beside Tim\'s picture: ' + JSON.stringify(out.wide));
+  await p.click('#acctBtn'); out.wide = await p.evaluate(() => { const b = document.querySelector('#acctMenu [data-theme-toggle]'); return { text: b.getClientRects().length ? b.textContent : '', header: !!document.querySelector('#themeBtn').getClientRects().length }; });
+  expect(out.wide.text === 'Dark mode' && !out.wide.header, 'wide: "Dark mode" written out, behind the round button and nowhere else: ' + JSON.stringify(out.wide));
   await shot(p, '1280_light'); await X.ctx.close();
   // the pre-paint script runs before the styles, in both shells
   const shellSrc = fs.readFileSync(path.join(ROOT, 'portal', 'index.html'), 'utf8'), pageSrc = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');

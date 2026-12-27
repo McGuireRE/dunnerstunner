@@ -914,7 +914,7 @@ table.sum.of-sum td:first-child, table.sum.of-dates td:first-child { width: 40%;
 /* the portal (PORTAL-PLAN.md P1): the footer menu and the up link. These elements exist only in the portal. */
 .pnav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 7; background: var(--surface); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); }
 .pnav[hidden] { display: none; }
-.pnav-in { max-width: 640px; margin: 0 auto; display: grid; grid-template-columns: repeat(6, minmax(min-content, 1fr)); padding-left: max(4px, env(safe-area-inset-left, 0px)); padding-right: max(4px, env(safe-area-inset-right, 0px)); }
+.pnav-in { max-width: 640px; margin: 0 auto; display: grid; grid-template-columns: repeat(5, minmax(min-content, 1fr)); padding-left: max(4px, env(safe-area-inset-left, 0px)); padding-right: max(4px, env(safe-area-inset-right, 0px)); }
 .pnav a { display: flex; align-items: center; justify-content: center; min-height: 54px; padding: 0 4px; font-size: 15px; font-weight: 600; color: var(--muted); text-decoration: none; border-top: 3px solid transparent; text-align: center; }
 @media (max-width: 440px) { .pnav a { font-size: 13px; padding: 0 1px; letter-spacing: -0.1px; } }
 .pnav a[aria-current="page"] { color: var(--ink); border-top-color: var(--accent); }
@@ -1080,14 +1080,8 @@ body.portal .needs .needbtns > :not(.rowgo) { position: relative; z-index: 1; }
 body.portal .needs li:has(.rowgo):not(:has([data-needdone], [data-needgive])) { flex-wrap: nowrap; }   /* only rows that open: other lists (people, the header library) keep their own buttons and wrapping */
 .home-tile.soon { cursor: default; border-style: dashed; }   /* no opacity: the text keeps at least 4.5:1 contrast */
 .home-tile.soon:hover { transform: none; border-color: var(--line); }
-.p-short { display: flex; flex-wrap: wrap; gap: 8px; }
-.p-short a { display: inline-block; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 8px 14px; font-weight: 600; font-size: 15px; text-decoration: none; }
 /* Home's Start row: each of the seven steps is one pill, number then name then its question mark (Tim, 4 December 2026) */
 .p-start-note { margin: -4px 0 10px; }
-.p-short .p-step { display: inline-flex; align-items: center; max-width: 100%; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding-right: 8px; }
-.p-short .p-step a { display: inline-flex; align-items: center; gap: 7px; border: 0; background: none; border-radius: 999px 0 0 999px; padding: 8px 6px 8px 12px; min-height: 38px; box-sizing: border-box; }
-.p-short .p-step a:hover { color: var(--accent); }
-.p-step .n { flex: none; font-size: 13px; font-weight: 600; color: var(--muted); min-width: 1ch; }
 /* old "back to" buttons: the up link replaces them in the portal */
 body.portal #pfBack, body.portal #toList, body.portal #toProp, body.portal #fBack, body.portal #plBack, body.portal #plProp, body.portal #ofBackP, body.portal #drBack, body.portal #drBk, body.portal #drLibBack, body.portal #drRvBack, body.portal #insProp { display: none !important; }
 @media print { .pnav, .p-up-row { display: none !important; } }
@@ -2485,9 +2479,6 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .sec-l .sec-k { font-weight: 600; } .sec-l .sec-v { margin-left: auto; color: var(--muted); font-size: 15.5px; } .sec-l .btn { padding: 9px 16px; min-height: 44px; }
 .sec-qr { width: 220px; max-width: 100%; margin: 10px auto; padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: 10px; } .sec-qr svg { display: block; width: 100%; height: auto; }
 #secCode .lk-code { margin: 10px 0 14px; } #secCode details summary { padding: 12px 0; }
-/* Home's Look up row (Tim, 8 Dec 2026): one compact row under Start, the Start pills' style */
-.p-lookup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 14px 0 0; }
-.p-lookk { font-size: 14px; font-weight: 600; color: var(--muted); }
 .ld-around > .pf-edit:first-child { margin-top: 4px; }
 /* 099: Leads and People as picture tiles (Tim, 22 December 2026). Two across on a phone; the source row and the filter rows scroll
    inside themselves, never the page. The camera and the Property file button sit above the tile's own link. */
@@ -2761,7 +2752,6 @@ button.ps-row:hover { border-color: var(--accent); }
   body.pnav-on #ldRows.ld-rows .ld-pic { flex-basis: 44px; width: 44px; height: 44px; }
   /* a narrow desktop window (900 to 1100 px): a smaller gap and font so the menu stays clear of the logo and the controls */
   @media (max-width: 1099px) { body.pnav-on .pnav a { padding: 0 8px; font-size: 15px; } body.pnav-on .pnav-in { gap: 0; } }
-  @media (max-width: 979px) { body.pnav-on .pnav a { padding: 0 5px; } }   /* six in the menu since the Diary */
   /* with no menu at the foot, its room goes: a normal bottom space, the step bar and the toast sit at the bottom again */
   body.pnav-on main { padding-bottom: 140px; }
   body.pnav-on .actions { bottom: 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
@@ -2775,10 +2765,6 @@ button.ps-row:hover { border-color: var(--accent); }
   body.pnav-on #ldRows .ld-meta { max-width: none; justify-content: flex-start; }
   body.pnav-on #ldRows .ld-goals { margin: 0; }
   body.pnav-on #ldRows .ld-goals > li { padding: 3px 0; }
-  /* Home: Needs you on the left, Start on the right, top-aligned */
-  body.pnav-on #pHome { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); column-gap: 40px; align-items: start; }
-  body.pnav-on #pHome > :not(.ph-col) { grid-column: 1 / -1; }
-  body.pnav-on #pHome .ph-col > h2:first-child { margin-top: 0; }
 }
 /* Wide layout, steps 2 and 3 (Tim, 20 December 2026): the files, the lists and the appraisal working screens. Same rules as step 1: Tim's portal
    pages only (body.pnav-on), screen only, 900 px and up. Under that, and on every vendor, buyer, signing, sealed and print page, nothing changes:
@@ -3119,7 +3105,7 @@ body.tl-showing main { max-width: 760px; padding-top: 28px; padding-bottom: 48px
 .pr-find input { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-height: 48px; }
 .pr-find .btn { flex: 0 0 auto; }
 .pr-find input::-webkit-search-cancel-button { display: none; }
-@media (max-width: 440px) { .pnav-in { grid-template-columns: repeat(6, auto); } }   /* "Prospecting" is the longest: each label takes the room it needs */
+@media (max-width: 440px) { .pnav-in { grid-template-columns: repeat(5, auto); } }   /* "Prospecting" is the longest: each label takes the room it needs */
 .pr-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
 .pr-tabs button { font: inherit; font-weight: 600; min-height: 44px; border: 0; border-radius: 9px; background: none; color: var(--muted); cursor: pointer; }
 .pr-tabs button[aria-selected="true"] { background: var(--surface); color: var(--accent); box-shadow: 0 1px 3px rgb(0 0 0 / .14); }
@@ -3289,7 +3275,73 @@ body:has(main > #mtPage) .off-bar { display: none; }
 .td-ed h3 { font-size: 16px; margin: 12px 0 6px; }
 #ppMet > :first-child { margin-top: 0; } #ppMet > :last-child { margin-bottom: 0; }
 #ppMet p.small { margin: 6px 0; }
-@media (min-width: 900px) { body.pnav-on #pHome > .mt-card { margin: 0 0 14px; } }
+/* Home and the Diary, one page (Tim's drawing): three picture tiles, then the Diary and the Feed. Under 900 px one side at a time,
+   by the switch; from 900 px both, the Diary on the left. The tiles' pictures keep their own colours in light and dark. */
+.ph-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ph-tile { display: flex; flex-direction: column; min-width: 0; padding: 0; overflow: hidden; font: inherit; font-weight: 600; line-height: 1.2; text-align: center; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 14px; cursor: pointer; }
+.ph-tile svg { display: block; flex: none; width: 100%; height: 84px; }
+.ph-tile > span { display: block; padding: 10px 2px 11px; font-size: 15.5px; overflow-wrap: anywhere; }
+.ph-tile small { display: none; margin-top: 3px; font-size: 14px; font-weight: 400; color: var(--muted); }
+.ph-tile.on small { display: block; }   /* a run is on: the tile names it on a phone too */
+.ph-tile[aria-expanded="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.ph-tile:focus-visible, .ph-seg button:focus-visible, .ph-rows a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ph-panel { margin-top: 12px; padding: 4px 14px 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.ph-panel[hidden] { display: none; }
+.ph-panel p { margin: 8px 0 4px; color: var(--muted); font-size: 15px; }
+.ph-panel > .mt-card, .ph-panel > #mtCard.card { margin: 8px 0 4px; padding: 0; border: 0; background: none; }
+.ph-rows .p-step { display: block; }
+.ph-rows .p-step + .p-step { border-top: 1px solid var(--line); }
+.ph-rows a { display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 6px 0; color: var(--ink); text-decoration: none; }
+.ph-rows a::after { content: "\203A"; margin-left: auto; color: var(--muted); font-size: 22px; }
+.ph-rows i { flex: none; width: 12px; font-style: normal; font-weight: 500; color: var(--muted); }
+.ph-rows a > span { min-width: 0; overflow-wrap: anywhere; }
+.ph-rows b { display: block; font-weight: 600; }
+.ph-rows small { display: block; font-size: 14px; line-height: 1.3; color: var(--muted); }
+.ph-seg { display: grid; grid-template-columns: 1fr 1fr; margin-top: 20px; padding: 3px; background: var(--line); border-radius: 12px; }
+.ph-seg button { min-height: 46px; font: inherit; font-weight: 600; color: var(--ink); background: none; border: 0; border-radius: 10px; cursor: pointer; }
+.ph-seg button[aria-pressed="true"] { background: var(--surface); }
+.ph-n { display: inline-block; min-width: 22px; margin-left: 6px; padding: 0 6px; font: 600 14px/22px var(--body); text-align: center; vertical-align: middle; color: var(--on-accent); background: var(--accent-fill); border-radius: 99px; }
+.ph-n:empty { display: none; }
+.ph-cols { margin-top: 14px; }
+.ph-col { min-width: 0; }
+.ph-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; margin-bottom: 8px; }
+.ph-head h2 { margin: 0; font-size: 30px; }
+.ph-head .btn { display: inline-flex; flex: none; align-items: center; min-height: 44px; box-sizing: border-box; padding: 6px 16px; font-size: 15px; text-decoration: none; }
+.ph-feed h3 { margin: 14px 0 6px; font: 600 16px var(--body); }
+.ph-feed h3:focus { outline: none; }
+.ph-feed .card { margin: 6px 0; }
+.ph-feed .needs li { flex-wrap: wrap; }
+.ph-feed .needs .what { flex: 1 1 210px; }
+.ph-diary .dy-tabs { gap: 6px; }
+.ph-diary .dy-tabs .chip { min-height: 44px; padding: 6px 11px; }
+@media (max-width: 899px) { #pHome[data-tab="feed"] .ph-diary, #pHome[data-tab="diary"] .ph-feed, .ph-feed > .ph-head { display: none; } }
+@media (min-width: 900px) {
+  .ph-tiles { gap: 20px; }
+  .ph-tile svg { height: 132px; }
+  .ph-tile > span { padding: 13px; font-size: 19px; }
+  .ph-tile small { display: block; font-size: 15px; }
+  .ph-rows { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 32px; }
+  .ph-rows .p-step + .p-step { border-top: 0; }
+  .ph-seg { display: none; }
+  .ph-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 36px; align-items: start; margin-top: 20px; }
+}
+/* the portal's account button and its menu (body.acct-on), and Home's header: the logo, the greeting and the button */
+.acct, .hdr-hi { display: none; }
+body.acct-on .acct { display: inline-flex; position: relative; }
+body.acct-on #signOut, body.acct-on #themeBtn, body.acct-on #hdrAvatar { display: none; }
+.acct-btn { width: 44px; height: 44px; flex: none; padding: 0; overflow: hidden; font: 600 16px var(--body); color: var(--surface); background: var(--ink); border: 0; border-radius: 50%; cursor: pointer; }
+body .brand .acct .acct-btn img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.acct-btn:focus-visible, .acct-menu :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.acct-menu { position: absolute; right: 0; top: 52px; z-index: 8; width: 230px; max-width: calc(100vw - 32px); padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .2); }
+.acct-menu[hidden] { display: none; }
+.acct-menu > * { display: flex; align-items: center; width: 100%; min-height: 46px; box-sizing: border-box; padding: 0 12px; font: inherit; font-size: 16px; text-align: left; text-decoration: none; color: var(--ink); background: none; border: 0; border-radius: 8px; cursor: pointer; }
+.acct-menu > [hidden] { display: none; }
+.acct-menu > *:hover { background: var(--accent-soft); }
+body.home-on .hdr-hi { display: block; font: 500 23px/1 var(--display); white-space: nowrap; }
+body.home-on header.top :is(.bar, .sub-row) { display: none; }
+@media (max-width: 380px) { body.home-on .hdr-hi { font-size: 20px; } body.home-on .brand > img { height: 28px; } }
+@media (min-width: 900px) and (max-width: 1099px) { body.pnav-on.home-on .hdr-hi { display: none; } }
+@media print { .hdr-hi { display: none !important; } }
 /* 109: the Diary (src/diary-app.js). Phone first: one column, chips and buttons big enough for a thumb, his words as he typed them */
 .dy-pad { --dy-tint: #EEEAE4; }
 :root[data-theme="dark"] .dy-pad { --dy-tint: #2E2C2A; }
@@ -18727,7 +18779,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the presentation's own switch (its header is hidden), bottom corner, screen only
   function themeFloat() { return '<button class="mode-btn theme-btn theme-float no-print" type="button" data-theme-toggle aria-pressed="false" aria-label="Dark mode" data-no-tr><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg><span class="theme-t">Dark mode</span></button>'; }
   const themeDark = () => { const t = document.documentElement.getAttribute('data-theme'); if (t === 'dark' || t === 'light') return t === 'dark'; try { return !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches); } catch (_) { return false; } };
-  const themeShow = () => { const d = themeDark(); $$('[data-theme-toggle]').forEach(b => { b.setAttribute('aria-pressed', d ? 'true' : 'false'); b.title = d ? 'Dark mode is on: tap for light' : 'Dark mode is off: tap for dark'; }); };
+  const themeShow = () => { const d = themeDark(); $$('[data-theme-toggle]').forEach(b => { if (b.dataset.themeWord !== undefined) { b.textContent = d ? 'Light mode' : 'Dark mode'; return; }   // the account menu's: its words say what a tap does
+    b.setAttribute('aria-pressed', d ? 'true' : 'false'); b.title = d ? 'Dark mode is on: tap for light' : 'Dark mode is off: tap for dark'; }); };
   document.addEventListener('click', e => { const b = e.target && e.target.closest ? e.target.closest('[data-theme-toggle]') : null; if (!b) return;
     const next = themeDark() ? 'light' : 'dark'; document.documentElement.setAttribute('data-theme', next);
     try { localStorage.setItem('mreTheme', next); } catch (_) { }   // a blocked store: this page only
@@ -18872,13 +18925,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (e.kind === 'opened') { const g = aVisits[e.chain_id + '|' + e.actor] || [e]; if (g[0] !== e) return;   // the newest visit stands for the group
         const n = +((e.detail || {}).visit) || 1, again = g.length > 1 || n > 1;
         needs.push({ what: (apEvWho(s, e) || 'A vendor') + ' ' + (again ? 'opened the appraisal again' : AP_EV.opened), where: (pr && pr.address) || 'Appraisal',
-          sub: g.length > 1 ? `${g.length} visits since you last looked, latest ${fmtDT(e.at)}` : again ? `Visit ${n}, ${fmtDT(e.at)}` : 'Their appraisal, ' + fmtDT(e.at), apEvent: e.id, apVisits: g.map(x => x.id),
+          sub: g.length > 1 ? `${g.length} visits since you last looked, latest ${fmtDT(e.at)}` : again ? `Visit ${n}, ${fmtDT(e.at)}` : 'Their appraisal, ' + fmtDT(e.at), news: true, apEvent: e.id, apVisits: g.map(x => x.id),
           go: apOpenPage(s.appraisal_id), done: async () => { await must(sb.rpc('agent_appraisal_events_seen', { p_ids: g.map(x => x.id) })); } });
         return; }
       // 098: a seller changed answers he already had: one line for each person, naming the questions and never the answers
       if (e.kind === 'answer_changed') { const g = aevs.filter(x => x.kind === e.kind && x.chain_id === e.chain_id && x.actor === e.actor); if (g[0] !== e) return;
         const qs = [...new Set(g.map(x => String((x.detail || {}).question || '')).filter(Boolean))];
-        needs.push({ what: (apWho(s, e.actor) || 'A seller') + ' changed ' + (qs.length > 1 ? qs.length + ' answers' : 'an answer'), where: (pr && pr.address) || 'Appraisal', sub: `${qs.join(' ')}${qs.length ? ' ' : ''}What they say now is on the appraisal, ${fmtDT(e.at)}`, apEvent: e.id,
+        needs.push({ what: (apWho(s, e.actor) || 'A seller') + ' changed ' + (qs.length > 1 ? qs.length + ' answers' : 'an answer'), where: (pr && pr.address) || 'Appraisal', sub: `${qs.join(' ')}${qs.length ? ' ' : ''}What they say now is on the appraisal, ${fmtDT(e.at)}`, news: true, apEvent: e.id,
           go: apOpenPage(s.appraisal_id), done: async () => { await must(sb.rpc('agent_appraisal_events_seen', { p_ids: g.map(x => x.id) })); } });
         return; }
       if (e.kind === 'change_asked') { const x = e.detail || {}, t = String(x.text || '').replace(/\s+/g, ' ').trim();   // 092
@@ -18886,7 +18939,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           goes: [{ label: 'Make an updated version', go: b => apNewVersion({ id: s.appraisal_id }, b) }, { label: 'Reply by email', go: () => { location.href = apReplyUrl(e, { address: pr && pr.address }); } }],
           done: async () => { await must(sb.rpc('agent_appraisal_events_seen', { p_ids: [e.id] })); } }); return; }
       const cur = e.kind === 'plan_built' ? aplans.find(p => p.chain_id === e.chain_id && p.email === e.actor) : null;
-      needs.push({ what: (apEvWho(s, e) || 'A vendor') + ' ' + apEvDid(s, e) + (e.kind === 'update_asked' && pr && pr.address ? ': ' + pr.address : ''), where: (pr && pr.address) || 'Appraisal', sub: cur && cur.created_at > e.at ? `Plan last changed ${fmtDT(cur.created_at)}${(cur.plan || {}).total != null ? ', ' + money(+cur.plan.total) + ' incl. GST' : ''}` : 'Their appraisal, ' + fmtDT(e.at), hot: e.kind === 'proceeded', apEvent: e.id,
+      needs.push({ what: (apEvWho(s, e) || 'A vendor') + ' ' + apEvDid(s, e) + (e.kind === 'update_asked' && pr && pr.address ? ': ' + pr.address : ''), where: (pr && pr.address) || 'Appraisal', sub: cur && cur.created_at > e.at ? `Plan last changed ${fmtDT(cur.created_at)}${(cur.plan || {}).total != null ? ', ' + money(+cur.plan.total) + ' incl. GST' : ''}` : 'Their appraisal, ' + fmtDT(e.at), hot: e.kind === 'proceeded', news: e.kind === 'plan_built', apEvent: e.id,
         go: apOpenPage(s.appraisal_id), done: async () => { await must(sb.rpc('agent_appraisal_events_seen', { p_ids: [e.id] })); } }); });
     // 050: a vendor finished Your priorities (until Tim ticks it Done); the portal takes no action toward them
     // 051: any batch of vendors' document opens now due goes to Tim by email (asked only when there is one; fire and forget)
@@ -18896,7 +18949,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const apri = (await quiet(sb.from('appraisal_priorities').select('id,chain_id,property_id,email,finished_at,seen_at').is('seen_at', null))).filter(r => r.finished_at);
     const apriSnaps = apri.length ? await quiet(sb.from('appraisal_snapshots').select('id,appraisal_id,chain_id,version,recipients').in('chain_id', [...new Set(apri.map(r => r.chain_id))])) : [];
     apri.forEach(r => { const pr = props.find(p => p.id === r.property_id), sn = apriSnaps.filter(x => x.chain_id === r.chain_id).sort((a, b) => b.version - a.version)[0];
-      needs.push({ what: (apWho(sn, r.email) || 'A vendor') + ' finished Your priorities', where: (pr && pr.address) || 'Appraisal', sub: 'Their answers and your triangle are on the appraisal',
+      needs.push({ what: (apWho(sn, r.email) || 'A vendor') + ' finished Your priorities', where: (pr && pr.address) || 'Appraisal', sub: 'Their answers and your triangle are on the appraisal', news: true,
         go: apOpenPage(sn ? sn.appraisal_id : r.chain_id), done: async () => { await must(sb.rpc('agent_priorities_seen', { p_id: r.id })); } }); });
     // an appraisal two weeks from going out of date (never before half its time has gone, 074), for a property not yet listed: the newest
     // version of each appraisal sent
@@ -20341,7 +20394,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
 
   // the "Needs you" list: on the Dashboard, and on the portal's Home
-  const needsHTML = needs => needs.length ? `<div class="card tight"><ul class="needs">${needs.map((n, i) => `<li><div class="what"><strong>${esc(n.what)}</strong><span class="small">${n.where ? esc(n.where) + ' · ' : ''}${esc(n.sub)}</span></div><span class="needbtns">${(n.goes || []).map((x, j) => `<button class="btn ghost" type="button" data-needgo="${i}:${j}">${esc(x.label)}</button>`).join('')}${(n.acts || []).map((x, j) =>`<button class="btn ${x.primary ? 'primary' : 'ghost'}" type="button" data-needact="${i}:${j}">${esc(x.label)}</button>`).join('')}${n.go ? `<button class="btn ${n.hot ? 'primary' : 'ghost'}${n.goText ? '' : ' rowgo'}" type="button" data-need="${i}">${esc(n.goText || 'Open')}</button>` : ''}${n.done ? `<button class="btn ghost" type="button" data-needdone="${i}">Done</button>` : ''}${n.give ? `<input type="date" data-needdate="${i}" value="${esc(new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }))}" aria-label="Date the written appraisal was given"><button class="btn primary" type="button" data-needgive="${i}">Written appraisal given</button>` : ''}</span></li>`).join('')}</ul></div>` : '<div class="card okc tight"><p class="small" style="margin:0">Nothing waiting on you.</p></div>';
+  // keep (Home's feed): which rows of the list to draw; each button still carries its place in the whole list, which needsWire reads
+  const needsHTML = (needs, keep) => (typeof keep === 'function' ? needs.some(keep) : needs.length) ? `<div class="card tight"><ul class="needs">${needs.map((n, i) => typeof keep === 'function' && !keep(n) ? '' : `<li><div class="what"><strong>${esc(n.what)}</strong><span class="small">${n.where ? esc(n.where) + ' · ' : ''}${esc(n.sub)}</span></div><span class="needbtns">${(n.goes || []).map((x, j) => `<button class="btn ghost" type="button" data-needgo="${i}:${j}">${esc(x.label)}</button>`).join('')}${(n.acts || []).map((x, j) =>`<button class="btn ${x.primary ? 'primary' : 'ghost'}" type="button" data-needact="${i}:${j}">${esc(x.label)}</button>`).join('')}${n.go ? `<button class="btn ${n.hot ? 'primary' : 'ghost'}${n.goText ? '' : ' rowgo'}" type="button" data-need="${i}">${esc(n.goText || 'Open')}</button>` : ''}${n.done ? `<button class="btn ghost" type="button" data-needdone="${i}">Done</button>` : ''}${n.give ? `<input type="date" data-needdate="${i}" value="${esc(new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }))}" aria-label="Date the written appraisal was given"><button class="btn primary" type="button" data-needgive="${i}">Written appraisal given</button>` : ''}</span></li>`).join('')}</ul></div>` : '<div class="card okc tight"><p class="small" style="margin:0">Nothing waiting on you.</p></div>';
   function needsWire(needs, redraw) {
     $$('[data-need]').forEach(b => b.addEventListener('click', () => needs[+b.dataset.need].go()));
     $$('[data-needgive]').forEach(b => b.addEventListener('click', async () => {
@@ -28247,10 +28301,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function portalChrome() {
     if (!PORTAL) return;
     if (document.body.classList.contains('tl-showing')) {   // Show the campaign: the sellers are looking, so none of the portal's own furniture is on the page
-      ['#pNav', '#pUpRow', '#pExitRow'].forEach(q => { const el = $(q); if (el) el.hidden = true; }); barSync(false); document.body.classList.remove('pnav-on', 'pup-on'); return;
+      ['#pNav', '#pUpRow', '#pExitRow'].forEach(q => { const el = $(q); if (el) el.hidden = true; }); barSync(false); document.body.classList.remove('pnav-on', 'pup-on', 'acct-on', 'home-on'); acctClose(); return;
     }
     const on = !!IS_AGENT && !!SESSION, inp = on && portalInPerson(); barSync(on && !inp);
     document.body.classList.toggle('portal', on);
+    acctSync(on && !inp && !document.body.classList.contains('apv-present') && !$('#codePage'));
     const nav = $('#pNav'), upRow = $('#pUpRow'), up = $('#pUp');
     // Screen economy (Tim, 3 December 2026): one bar at the foot at a time. On a step-by-step page (its Back and Continue bar
     // showing) the footer menu steps aside and the bar gains a Home button, which asks about unsaved work like the menu does.
@@ -28259,7 +28314,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (nav) {
       nav.hidden = !on || inp || stepBar;
       const sec = CUR == null ? null : CUR.split('/')[0];
-      $$('a', nav).forEach(a => { const here = sec !== null && a.dataset.plink === (sec === 'translations' ? '-' : sec === 'leads' ? 'prospecting' : sec); if (here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+      $$('a', nav).forEach(a => { const here = sec !== null && a.dataset.plink === (sec === 'translations' ? '-' : sec === 'leads' ? 'prospecting' : sec === 'diary' ? '' : sec); if (here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     }
     const u = on && !inp ? upOf(CUR) : null;
     if (upRow && up) { upRow.hidden = !u; if (u) { up.href = PORTAL_BASE + u[0]; up.dataset.plink = u[0]; up.querySelector('span').textContent = u[1]; } }
@@ -28287,8 +28342,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     hb.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg>';
     $('#actions .actions-in').prepend(hb); hb.addEventListener('click', () => portalNav(''));
     const nav = document.createElement('nav'); nav.className = 'pnav no-print'; nav.id = 'pNav'; nav.setAttribute('aria-label', 'Portal menu'); nav.hidden = true;
-    nav.innerHTML = `<div class="pnav-in">${[['', 'Home'], ['diary', 'Diary'], ['properties', 'Properties'], ['people', 'People'], ['prospecting', 'Prospecting'], ['appraisals', 'Appraisals']].map(([p, t]) => plink(p, t)).join('')}</div>`;   // 059: Leads took the Processes place; it is now a tab of Prospecting; 100: the Diary, next to Home
+    nav.innerHTML = `<div class="pnav-in">${[['', 'Home'], ['properties', 'Properties'], ['people', 'People'], ['prospecting', 'Prospecting'], ['appraisals', 'Appraisals']].map(([p, t]) => plink(p, t)).join('')}</div>`;   // 059: Leads took the Processes place; it is now a tab of Prospecting. The Diary is part of Home
     document.body.appendChild(nav);
+    acctMount();
     // any portal link: a plain click moves within the portal (with the unsaved-work check); a new tab or window opens the address itself
     document.addEventListener('click', e => {
       const a = e.target.closest && e.target.closest('a[data-plink]'); if (!a || !IS_AGENT) return;
@@ -28400,37 +28456,78 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const le = $('#loginErr'); if (le && NO_SIG_START.test(le.textContent)) le.textContent = '';
   });
 
-  // Home: what needs Tim, and today's shortcuts
+  // Home and the Diary are one page (Tim's drawing, "Build it"): the header, three picture tiles, then the Diary beside the Feed.
+  // '' shows the Feed and 'diary' the Diary; from 900 px both show, whichever the address. viewDiary (diary-app.js) comes here too.
+  const homeArt = (() => {
+    const house = (x, y, c, r, s = 1) => `<g transform="translate(${x} ${y}) scale(${s})"><path d="M0 22h40v30H0z" fill="${c}"/><path d="M-4 23 20 2l24 21z" fill="${r}"/><path d="M16 34h9v18h-9z" fill="${r}"/><path d="M4 29h8v8H4zM29 29h8v8h-8z" fill="#ffe3a8"/></g>`;
+    return {
+      out: `<svg viewBox="0 0 200 120" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="#f3b78c" d="M0 0h200v120H0z"/><circle cx="150" cy="34" r="15" fill="#fff1d6"/><path d="M0 74Q50 34 104 62T200 44v76H0z" fill="#39707a"/><path d="M0 104 200 62v58H0z" fill="#234e57"/>${house(28, 44, '#fff8ec', '#c23a25')}${house(82, 34, '#e9d9c0', '#2b2a28')}${house(136, 24, '#fff8ec', '#c23a25')}<path d="M0 116 200 78v14L30 120H0z" fill="#e4d3ba"/></svg>`,
+      start: `<svg viewBox="0 0 200 120" style="background:#c23a25" aria-hidden="true"><g transform="rotate(-5 90 64)"><rect x="58" y="16" width="68" height="94" rx="6" fill="#2b2a28"/><rect x="64" y="24" width="56" height="80" fill="#fffaf2"/><rect x="78" y="10" width="28" height="13" rx="4" fill="#e9b872"/><path d="M71 38h30M71 48h42M71 58h36" stroke="#c9bfb2" stroke-width="4"/><path d="M71 88q8-16 12-3t10-5 8 3 10-5" fill="none" stroke="#2b2a28" stroke-width="2.6"/></g><g transform="rotate(38 146 72)" fill="#ffd27d"><circle cx="146" cy="56" r="13"/><circle cx="146" cy="53" r="5" fill="#c23a25"/><path d="M143 68h6v34h-6zM149 86h8v5h-8zM149 95h6v5h-6z"/></g></svg>`,
+      look: `<svg viewBox="0 0 200 120" style="background:linear-gradient(#e9dcc6 76.6%,#cdbb9d 0)" aria-hidden="true">${house(14, 40, '#fff8ec', '#39707a')}${house(148, 40, '#fff8ec', '#39707a')}<path d="m126 84 28 26" stroke="#2b2a28" stroke-width="11" stroke-linecap="round"/><circle cx="100" cy="58" r="38" fill="#fff" stroke="#2b2a28" stroke-width="7"/>${house(77, 30, '#f3b78c', '#c23a25', 1.15)}</svg>`,
+    };
+  })();
+  // the Start rows' short words (the names are PROC_STEPS' own)
+  const HOME_SHORT = { homeFirst: 'Notes, rooms and photos, without signal too', homeReport: 'Your written opinion of price', homeBegin: 'Hear what matters to them first', homeInspect: 'Walk round with your phone',
+    homeAgree: 'The agency agreement', homeForms: 'Declarations and checklists', homeOffer: 'For a buyer who is ready' };
+  const homeRow = (attr, path, name, desc, n) => `<span class="p-step" ${attr}>${plink(path, `${n ? `<i class="n" aria-hidden="true">${n}</i>` : ''}<span><b class="ph-nm">${esc(name)}</b>${desc ? `<small>${esc(desc)}</small>` : ''}</span>`)}</span>`;
+  function homeTilesHTML() {
+    const r = metRun(), tile = (k, id, name, small, open) => `<button type="button" class="ph-tile${k === 'out' && r ? ' on' : ''}" data-phtile="${k}" aria-expanded="${!!open}" aria-controls="${id}">${homeArt[k]}<span>${name}<small>${small}</small></span></button>`;
+    return `<div class="ph-tiles">${tile('out', 'pTileOut', 'Out and about', r ? `Run: <b translate="no">${esc(r.name)}</b>` : 'Log who you meet', r)}${tile('start', 'pTileStart', 'Start', 'The seven listing steps')}${tile('look', 'pTileLook', 'Look up', 'Sales, agents, replies')}</div>
+      <div class="ph-panel" id="pTileOut"${r ? '' : ' hidden'}>${r ? metCardHTML() : `<div id="mtCard"><p>Each person takes a few taps. It keeps the street or event between people.</p><div class="ph-rows">${[['door', 'Door knocking'], ['event', 'An event'], ['one', 'Just one person']].map(([k, t]) => homeRow(`data-met="${k}"`, 'leads/met/' + k, t)).join('')}</div></div>`}</div>
+      <div class="ph-panel" id="pTileStart" hidden><p id="pStartNote">Listing, in order.</p>
+        <div class="ph-rows" id="pStart">${PROC_STEPS.map(([id, path, tile_], i) => homeRow(`data-step="${id}"`, path, procStepText(tile_).name, HOME_SHORT[id], i + 1)).join('')}</div>
+        <details class="p-soon" id="pSoon"><summary>Coming soon</summary>${PROC_SOON.map(([id, name, desc]) => `<p class="small" id="${id}"><strong>${esc(name)}</strong>. ${esc(desc)}</p>`).join('')}</details></div>
+      ${/* Tim, 8 Dec 2026: "make the sales library accessible via a button under the dashboard. I regularly need to check when i am chatting with people." It is first in Look up */ ''}
+      <div class="ph-panel" id="pTileLook" hidden><div class="ph-rows" id="pLookUp">${homeRow('data-look="sales"', 'appraisals/sales', 'Sales library', 'Every sale on record')}${homeRow('data-look="directory"', 'directory', 'Lawyers and agents', 'Every one on the registers')}${homeRow('data-look="reply"', 'prospecting/reply', 'Someone replied', 'To a letter or a flyer')}</div></div>`;
+  }
+  // the Feed: what needs him, then the news (what a vendor did that asks nothing of him). Done and the like redraw this and nothing else.
+  let HOME_SEQ = 0;
+  async function homeFeed() {
+    const s = ++HOME_SEQ, box = $('#pNeeds'); if (!box) return;
+    let tidy = null;
+    if (!OFF.on) { TIDY_ALL = false; tidy = metTidy(); }   // 101: people met with a gap, under Needs you
+    capPaint();   // and what a kept meeting had to say when it saved
+    // 060: opened with no signal: only what this phone holds (kept captures that need his tap), and the rest says so
+    const needs = OFF.on ? await capNeeds() : (await dashData()).needs;
+    if (s !== HOME_SEQ || $('#pNeeds') !== box) return;   // Tim has moved on
+    const now = n => !n.news, count = needs.filter(now).length, news = needs.filter(n => n.news), had = box.contains(document.activeElement) || $('#pNews').contains(document.activeElement);
+    box.innerHTML = OFF.on ? (needs.length ? needsHTML(needs) : '') + '<p class="small" id="pNeedsOff">The rest of this list needs signal.</p>' : needsHTML(count ? needs : [], now);
+    $('#pNews').hidden = !news.length; $('#pNewsList').innerHTML = news.length ? needsHTML(needs, n => n.news) : '';
+    $$('[data-phn]').forEach(x => { x.textContent = count || ''; });
+    needsWire(needs, homeFeed);
+    if (had) $('#d-needs').focus({ preventScroll: true });
+    await tidy;
+  }
   async function viewPortalHome() {
+    const tab = CUR === 'diary' ? 'diary' : 'feed';
     header('', '', 0); actions(false);
+    if (tab === 'feed') { DYL.filter = ''; DYL.q = ''; }   // on 'diary' they stay: other pages set them before going there
     const h = +new Date().toLocaleString('en-NZ', { hour: 'numeric', hour12: false, timeZone: 'Pacific/Auckland' });
-    main().innerHTML = `<div class="view-pad" id="pHome">
+    const press = t => `data-phtab="${t}" aria-pressed="${tab === t}"`;
+    main().innerHTML = `<div class="view-pad" id="pHome" data-tab="${tab}">
       <span class="agent-flag af-plain">Only you see this</span>
-      <h1>${h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening'}, Tim</h1>
+      <h1 class="sr">${h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening'}, Tim</h1>
       ${OFF.on ? `<div class="toolbar" id="pOffNew">${plink('leads/new', '+ New lead', 'btn primary')}${plink('diary/new', 'Write a note', 'btn ghost')}</div><div data-capbox="line"></div><div data-dykept="line"></div>` : ''}
-      ${metRun() ? metCardHTML() : ''}
-      <div class="ph-col ph-needs"><h2 id="d-needs">Needs you</h2>
-      <div id="pNeeds"><div class="loading">Loading...</div></div>
-      ${OFF.on ? '' : '<div data-capbox="said"></div>'}<div id="pTidy"></div>
-      ${metRun() ? '' : metCardHTML()}</div>
-      <div class="ph-col ph-start"><h2>Start</h2>
-      <p class="small p-start-note" id="pStartNote">Listing, in order. Tap a question mark for what each one does.</p>
-      <div class="p-short" id="pStart">${PROC_STEPS.map(([id, path, tile], i) => { const s = procStepText(tile); return `<span class="p-step" data-step="${id}">${plink(path, `<b class="n" aria-hidden="true">${i + 1}</b>${esc(s.name)}`)}${qm(s.desc)}</span>`; }).join('')}</div>
-      <details class="p-soon" id="pSoon"><summary>Coming soon</summary>${PROC_SOON.map(([id, name, desc]) => `<p class="small" id="${id}"><strong>${esc(name)}</strong>. ${esc(desc)}</p>`).join('')}</details>
-      ${/* Tim, 8 Dec 2026: "make the sales library accessible via a button under the dashboard. I regularly need to check when i am chatting with people." One compact row of look-ups (room for more later), the Start pills' style; with no signal the page says it needs signal, as every page that reads records does */ ''}
-      <div class="p-lookup" id="pLookUp"><span class="p-lookk">Look up</span><div class="p-short"><span class="p-step" data-look="sales">${plink('appraisals/sales', 'Sales library')}${qm('Every sale on record, with your corrections and notes. Handy while you are talking with someone.')}</span><span class="p-step" data-look="directory">${plink('directory', 'Lawyers and agents')}${qm('Every Dunedin lawyer and real estate agent on the registers, with your corrections.')}</span><span class="p-step" data-look="reply">${plink('prospecting/reply', 'Someone replied')}${qm('Someone answered a letter or a flyer. Find the letter by the address, a name or their number, and note what they said.')}</span></div></div>
-      <div class="p-lookup" id="pSetUp"><span class="p-lookk">Settings</span><div class="p-short"><span class="p-step" data-look="security">${plink('settings/security', 'Lock and sign-in code')}${qm('Cover this device after 20 minutes, and ask for a code from your phone when a device signs in.')}</span></div></div></div>
+      ${homeTilesHTML()}
+      <div class="ph-seg" role="group" aria-label="Show"><button type="button" ${press('feed')}>Feed<span class="ph-n" data-phn></span></button><button type="button" ${press('diary')}>Diary</button></div>
+      <div class="ph-cols">${dyColHTML()}
+        <section class="ph-col ph-feed" aria-labelledby="d-feed"><div class="ph-head"><h2 id="d-feed">Feed<span class="ph-n" data-phn></span></h2></div>
+          <h3 id="d-needs" tabindex="-1">Needs you</h3>
+          <div id="pNeeds"><div class="loading">Loading...</div></div>
+          ${OFF.on ? '' : '<div data-capbox="said"></div>'}<div id="pTidy"></div>
+          <div id="pNews" hidden><h3>News</h3><div id="pNewsList"></div></div>
+        </section>
+      </div>
     </div>`;
+    const page = $('#pHome');
+    $$('[data-phtile]', page).forEach(b => b.addEventListener('click', () => { const open = b.getAttribute('aria-expanded') !== 'true';
+      $$('[data-phtile]', page).forEach(x => { const on = open && x === b; x.setAttribute('aria-expanded', String(on)); $('#' + x.getAttribute('aria-controls')).hidden = !on; }); }));
+    // the switch (under 900 px): no redraw and no jump; the address follows, so a refresh or coming back shows the same side
+    $$('[data-phtab]', page).forEach(b => b.addEventListener('click', () => { const t = b.dataset.phtab; page.dataset.tab = t;
+      $$('[data-phtab]', page).forEach(x => x.setAttribute('aria-pressed', String(x === b))); setAddr(t === 'diary' ? 'diary' : '', 'replace'); }));
+    const list = dyColWire();
     top();
-    if (OFF.on) {   // 060: opened with no signal: only what this phone holds (kept captures that need his tap), and the rest says so
-      capPaint(); const mine = await capNeeds(); const box = $('#pNeeds'); if (!box) return;
-      box.innerHTML = (mine.length ? needsHTML(mine) : '') + '<p class="small" id="pNeedsOff">The rest of this list needs signal.</p>'; needsWire(mine, viewAgentHome); return;
-    }
-    TIDY_ALL = false; metTidy(); capPaint();   // 101: people met with a gap, under Needs you; and what a kept meeting had to say when it saved
-    const { needs } = await dashData();
-    const box = $('#pNeeds'); if (!box) return;   // Tim has moved on
-    box.innerHTML = needsHTML(needs);
-    needsWire(needs, viewAgentHome);
+    await Promise.all([list, homeFeed()]);
   }
   // Processes: every way to start something
   function viewPortalProcesses() {
@@ -29522,7 +29619,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   async function dyShotDrop(key, hold) { if (await dyShotHeld(key, hold)) { RQ.items.delete(key); try { await rqDel(key); } catch (_) { } } }
   // an entry sent while a page that lists entries is open: the list is read again (never one with something being typed on it)
-  function dySavedOne(c) { clearTimeout(dySavedOne.t); dySavedOne.t = setTimeout(() => { if (OFF.on) return; if (CUR === 'diary' && $('#dyList')) return dyListLoad(true); if (DYB.key && $('[data-dyblock]')) dyBlockLoad(); if (c && c.p.corrects && CUR === 'diary/' + c.p.corrects && $('#dyEntry') && !(document.activeElement || {}).matches?.('#dyEntry textarea')) viewDiaryEntry(c.p.corrects, true); }, 350); }
+  function dySavedOne(c) { clearTimeout(dySavedOne.t); dySavedOne.t = setTimeout(() => { if (OFF.on) return; if ((CUR === '' || CUR === 'diary') && $('#dyList')) return dyListLoad(true); if (DYB.key && $('[data-dyblock]')) dyBlockLoad(); if (c && c.p.corrects && CUR === 'diary/' + c.p.corrects && $('#dyEntry') && !(document.activeElement || {}).matches?.('#dyEntry textarea')) viewDiaryEntry(c.p.corrects, true); }, 350); }
 
   // ── the ones still on this phone, wherever they belong: data-dykept = '' (all), 'person:<id>' and so on, 'corrects:<id>', or 'line'
   const dyWhenOf = p => p.on ? DY.dayText(p.on) : p.at ? DY.when(p.at) : '';
@@ -29565,7 +29662,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   });
 
   // the signal is back while the Diary is open and its list never came: read it now
-  window.addEventListener('online', () => setTimeout(() => { if (CUR === 'diary' && $('#dyListOff')) dyListLoad(); }, 1500));
+  window.addEventListener('online', () => setTimeout(() => { if ((CUR === '' || CUR === 'diary') && $('#dyListOff')) dyListLoad(); }, 1500));
 
   // ── drafts: what he is typing, kept on this phone as he types. One for each place he starts from (origin: '', 'person:<id>', ...)
   let DY_OPEN = null, DY_SEED = null, DY_LIVE = null;   // DY_LIVE: the note on the page now, { d, draw }
@@ -29810,16 +29907,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
 
   // ── the Diary tab: by day, newest first
   const DYL = { filter: '', q: '', entries: [], more: false, n: 0, seq: 0, busy: false };
-  const DY_FILTERS = [['', 'Everything'], ['calls', 'Calls'], ['in_person', 'In person'], ['to_approve', 'To approve']];
-  async function viewDiary() {
-    header('Diary', '', 0); actions(false);
-    main().innerHTML = `<div class="view-pad dy-pad" id="dyPage"><div class="p-head dy-top"><h1>Diary</h1>${plink('diary/new', '+ New entry', 'btn link')}</div>
+  const DY_FILTERS = [['', 'All'], ['calls', 'Calls'], ['in_person', 'In person'], ['to_approve', 'To approve']];
+  // the Diary and Home are one page (viewPortalHome in app.js): this is its Diary side, drawn and wired there
+  function viewDiary() { return viewPortalHome(); }
+  const dyColHTML = () => `<section class="ph-col ph-diary dy-pad" id="dyPage" aria-labelledby="d-diary"><div class="ph-head"><h2 id="d-diary">Diary</h2>${plink('diary/new', 'Write a note', 'btn primary')}</div>
       <label class="sr" for="dyQ">Search words, people or properties</label><input type="search" id="dyQ" data-nodirty autocomplete="off" maxlength="200" placeholder="Search words, people or properties" value="${esc(DYL.q)}">
       <div class="chip-row ld-tabs dy-tabs" role="group" aria-label="Show">${DY_FILTERS.map(([k, t]) => `<button class="chip" type="button" data-dyf="${k}" aria-pressed="${DYL.filter === k}">${t}</button>`).join('')}</div>
-      <div data-dykept=""></div><div id="dyDrafts"></div><div id="dyList"><div class="loading">Loading...</div></div><div id="dyMore"></div></div>`;
-    $('#dyQ').addEventListener('input', () => { clearTimeout(DYL.t); DYL.t = setTimeout(() => { const q = $('#dyQ'); if (q && CUR === 'diary') { DYL.q = q.value.trim(); dyListLoad(); } }, 350); });
+      <div data-dykept=""></div><div id="dyDrafts"></div><div id="dyList"><div class="loading">Loading...</div></div><div id="dyMore"></div></section>`;
+  // gives back the list's own loading
+  function dyColWire() {
+    $('#dyQ').addEventListener('input', () => { clearTimeout(DYL.t); DYL.t = setTimeout(() => { const q = $('#dyQ'); if (q && (CUR === '' || CUR === 'diary')) { DYL.q = q.value.trim(); dyListLoad(); } }, 350); });
     $$('[data-dyf]').forEach(b => b.addEventListener('click', () => { DYL.filter = b.dataset.dyf; $$('[data-dyf]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); dyListLoad(); }));
-    dyPaint(); dyDraftsDraw(); top(); await dyListLoad();
+    dyPaint(); dyDraftsDraw(); return dyListLoad();
   }
   async function dyDraftsDraw() {
     await dyAll(); const box = $('#dyDrafts'); if (!box) return; const L = dyDrafts().filter(d => !(d.replaces && CAP.mem.has(d.replaces)));   // one being put right shows with its entry above
@@ -29848,9 +29947,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const row = e => { const meta = [e.day_only ? '' : DY.time(e.happened_at)].concat(dyWhere(e, e.tags)).filter(Boolean).join(', '), n = (e.files || []).filter(f => !f.removed).length;
       return `<li data-dy="${esc(e.id)}">${plink('diary/' + e.id, dyHeadHTML(e, e.tags), 'dy-row')}${e.met && e.words === DY.kind(e) ? '' : dyWordsHTML(e.words)}${dyMetHTML(e)}<span class="small" translate="no">${esc(meta)}${n ? `${meta ? ' · ' : ''}${n} photo${n === 1 ? '' : 's'}` : ''}</span>${e.to_approve ? '<span class="pill lead-pill">Account to approve</span>' : ''}${e.pre_diary ? '<span class="pill">From before the diary</span>' : ''}</li>`; };
     box.innerHTML = days.length ? days.map(g => `<h2 class="dy-day">${esc(DY.dayHead(g.k, today))}</h2><section class="card tight" aria-label="${esc(DY.dayHead(g.k, today))}"><ul class="dy-rows">${g.L.map(row).join('')}</ul></section>`).join('')
-      : `<div class="card note tight"><p class="small" style="margin:0">${DYL.q ? 'Nothing matches those words.' : DYL.filter === 'to_approve' ? 'No accounts to approve.' : DYL.filter ? 'Nothing here yet.' : 'Nothing in the diary yet. Tap "+ New entry" to write the first.'}</p></div>`;
+      : `<div class="card note tight"><p class="small" style="margin:0">${DYL.q ? 'Nothing matches those words.' : DYL.filter === 'to_approve' ? 'No accounts to approve.' : DYL.filter ? 'Nothing here yet.' : 'Nothing in the diary yet. Tap "Write a note" to write the first.'}</p></div>`;
     $('#dyMore').innerHTML = DYL.more ? '<div class="toolbar dy-older"><button class="btn ghost" type="button" id="dyOlder">Show older entries</button></div>' : '';
-    const b = $('#dyOlder'); if (b) { b.addEventListener('click', dyListMore); if (window.IntersectionObserver) { const o = new IntersectionObserver(x => { if (x.some(y => y.isIntersecting) && window.scrollY > 0) { o.disconnect(); dyListMore(); } }, { rootMargin: '200px' }); o.observe(b); } }
+    const b = $('#dyOlder'); if (b) { b.addEventListener('click', dyListMore); if (window.IntersectionObserver) { const o = new IntersectionObserver(x => { if (x.some(y => y.isIntersecting) && window.scrollY > 0 && !window.matchMedia('(min-width: 900px)').matches) { /* two columns: only the button loads more */ o.disconnect(); dyListMore(); } }, { rootMargin: '200px' }); o.observe(b); } }
   }
 
   // ── one entry
@@ -30101,7 +30200,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the card on Home, and on leads/met when no run is on
   const metCardHTML = () => { const r = metRun(); return r ? `<div class="card tight mt-card" id="mtCard">${metRunLine(r, `${plink('leads/met', 'Carry on', 'btn primary')}${plink('leads/met/one', 'Just one person', 'btn ghost')}<button class="btn ghost" type="button" data-metend>End run</button>`)}</div>`
     : `<div class="card tight mt-card" id="mtCard"><h3>Out and about?</h3><p class="small">Start a run and each person you meet takes a few taps. It keeps how you met and the street or event between people.</p>${metStarts()}</div>`; };
-  async function metEnd(b) { const r = metRun(); if (!(await leaveOk())) return; JDIRTY = false; metRunSet(null); if (r) toastOnly(`Run ended: ${+r.n || 0} saved.`); if (CUR === '') return viewPortalHome(); portalNav(''); }
+  async function metEnd(b) { const r = metRun(); if (!(await leaveOk())) return; JDIRTY = false; metRunSet(null); if (r) toastOnly(`Run ended: ${+r.n || 0} saved.`); if (CUR === '' || CUR === 'diary') return viewPortalHome(); portalNav(''); }
   document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-metend]'); if (b && IS_AGENT) metEnd(b); });
   // the street or the event, asked once
   function metStart(kind) {
@@ -30257,7 +30356,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (k.tddone !== undefined) { if (await leadCall(b, 'agent_met_tidied', { p_touch: id, p_on: true })) { await metTidy(); toastOnly('Tidied.'); } return; }
     if (k.tdsave !== undefined) { const nm = $('input[id^="tdN_"]', ed), p = { name: nm ? nm.value.trim() : '', sit: chipOn($('[data-chipset]', ed)) }; if (!p.name && !p.sit.length) return atBtn(b, 'Add a name or tap a chip first.', 'err');
       const r = await leadCall(b, 'agent_met_add', { p_touch: id, p }); if (!r) return;
-      const mark = await metMark(r, r.contact_id, null, true), msg = ['Saved.'].concat(metNo(r), mark, r.doubt ? ['They may be someone you already had: Needs you asks.'] : []).join(' '); if (r.doubt && CUR === '') { await viewPortalHome(); } else await metTidy(); toastOnly(msg, Math.max(3200, msg.length * 55)); }
+      const mark = await metMark(r, r.contact_id, null, true), msg = ['Saved.'].concat(metNo(r), mark, r.doubt ? ['They may be someone you already had: Needs you asks.'] : []).join(' '); if (r.doubt && (CUR === '' || CUR === 'diary')) await homeFeed(); else await metTidy(); toastOnly(msg, Math.max(3200, msg.length * 55)); }
   });
   // "Same person?" from a meeting, for Home's Needs you: a possible match always waits for his tap; nothing joins two people by itself
   async function metNeeds() {
@@ -34291,10 +34390,37 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     SITE_P = SITE_P || siteLoad().then(x => { if (!SITE) SITE_P = null; return x; }, () => { SITE_P = null; return {}; });
     return Promise.race([SITE_P, new Promise(res => setTimeout(() => res(null), SITE_WAIT))]);
   };
+  // The portal's account menu: the round button (his picture, else T) holds About and contact, the lock, the light or dark switch and
+  // Sign out. While it shows (body.acct-on, set by portalChrome) the header's own buttons for those stand aside. Never with vendors
+  // holding the device, on sign-in, code or lock pages, or outside the portal: there the header is as it always was.
+  let ACCT_AT = null;   // the address it was opened at: moving page closes it
+  function acctMount() {
+    const host = $('.brand-right'); if (!host) return;
+    const hi = document.createElement('span'); hi.className = 'hdr-hi'; hi.id = 'hdrHi'; hi.setAttribute('aria-hidden', 'true'); hi.setAttribute('translate', 'no');
+    const w = document.createElement('span'); w.className = 'acct no-print'; w.setAttribute('data-no-tr', '');
+    w.innerHTML = `<button type="button" class="acct-btn" id="acctBtn" aria-haspopup="true" aria-expanded="false" aria-controls="acctMenu" aria-label="Your menu">T</button>
+      <div class="acct-menu" id="acctMenu" hidden><button type="button" id="acctAbout" hidden>About and contact</button>${plink('settings/security', 'Lock and sign-in code')}<button type="button" data-theme-toggle data-theme-word>Dark mode</button><button type="button" id="acctOut">Sign out</button></div>`;
+    host.append(hi, w);
+    $('#acctBtn').addEventListener('click', () => { const m = $('#acctMenu'); if (!m.hidden) return acctClose(); ACCT_AT = CUR; $('#acctAbout').hidden = !(SITE && (SITE.photo_url || APPR.aboutTabs().length)); m.hidden = false; $('#acctBtn').setAttribute('aria-expanded', 'true'); themeShow(); });
+    $('#acctAbout').addEventListener('click', () => { acctClose(); openAbout($('#acctBtn')); });
+    $('#acctMenu a').addEventListener('click', () => acctClose());
+    $('#acctOut').addEventListener('click', () => { acctClose(); $('#signOut').click(); });   // the one Sign out, with everything it asks first
+    document.addEventListener('click', e => { if (!(e.target.closest && e.target.closest('.acct'))) acctClose(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#acctMenu').hidden) { e.preventDefault(); acctClose(true); } });
+  }
+  function acctClose(focus) { const m = $('#acctMenu'); if (!m || m.hidden) return; m.hidden = true; $('#acctBtn').setAttribute('aria-expanded', 'false'); if (focus) $('#acctBtn').focus(); }
+  // portalChrome: whether the menu shows, and Home's greeting beside it (Home's header is the logo, the greeting and the button)
+  function acctSync(on) {
+    const home = on && !!$('#pHome'), hi = $('#hdrHi');
+    document.body.classList.toggle('acct-on', on); document.body.classList.toggle('home-on', home);
+    if (hi) { const t = home ? $('#pHome h1').textContent : ''; if (hi.textContent !== t) hi.textContent = t; }
+    if (!on || CUR !== ACCT_AT) acctClose();
+  }
   // the header circle: on every page (vendor onboarding and the portal), opposite the logo. No picture: nothing.
   function siteHeader() {
     const b = $('#hdrAvatar'); if (!b) return;
     const u = SITE && SITE.photo_url; b.hidden = !u;
+    const a = $('#acctBtn'); if (a) { if (u) { a.innerHTML = '<img alt="">'; a.firstChild.src = u; } else a.textContent = 'T'; }
     if (u) { b.querySelector('img').src = u; b.setAttribute('aria-label', 'About and contact' + (SITE.name ? ': ' + SITE.name : '')); }
   }
   // each way to reach Tim as its service writes links; the page builds each one, nothing pasted is used as a link

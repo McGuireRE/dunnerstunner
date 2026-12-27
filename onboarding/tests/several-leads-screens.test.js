@@ -82,8 +82,9 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     const lk = (await rpc('agent_lead_get', { p_id: dd.id })).doubts[0].link_id; await rpc('agent_person_link_resolve', { p_link: lk, p_same: true });
     await go('people/' + dd.person.contact_id); await snap('8-joined-record', '#ppJoined');
     // (Tim, 8 Dec 2026) Home's Look up row: the Sales library a tap away; Needs you and the seven Start pills as they were
-    await go('', 1500); await snap('9-home-look-up', '#pStart');
-    expect((await p.$$('#pStart .p-step')).length === 7 && !!(await p.$('#pNeeds .needs, #pNeeds .card')), `${scheme} Home: Needs you and the seven Start pills are there`);
+    await go('', 1500); await p.click('[data-phtile="start"]'); await snap('9-home-look-up', '#pStart');
+    expect((await p.$$('#pStart .p-step')).length === 7 && !!(await p.$('#pNeeds .needs, #pNeeds .card')), `${scheme} Home: Needs you and the seven Start rows are there`);
+    await p.click('[data-phtile="look"]');
     await p.click('#pLookUp [data-look="sales"] a'); await wait(p, 1500);
     expect((await p.evaluate(() => location.pathname)) === '/portal/appraisals/sales', `${scheme} Look up: Sales library opens the Sales library`);
     await go('people/' + ana); await p.click('#ppArchive summary'); await wait(p, 300); await snap('6-archive-fold', '#ppArchive');

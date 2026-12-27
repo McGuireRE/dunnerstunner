@@ -65,14 +65,14 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     const links = [...document.querySelectorAll('#pNav a')].map(box);
     const logo = [...document.querySelectorAll('header.top .brand > img')].filter(vis).map(box)[0];
     const right = [...document.querySelectorAll('header.top .brand-right > *')].filter(vis).map(box);
-    const av = document.querySelector('.hdr-avatar'); const nav = document.querySelector('#pNav');
+    const av = document.querySelector('.acct-btn'); const nav = document.querySelector('#pNav');
     const cur = document.querySelector('#pNav a[aria-current="page"]');
     return { links, logo, right, av: av && vis(av) ? box(av) : null, navPos: getComputedStyle(nav).position, navPE: getComputedStyle(nav).pointerEvents, linkPE: getComputedStyle(document.querySelector('#pNav a')).pointerEvents,
       curUnder: cur ? getComputedStyle(cur).borderBottomWidth : null, curTop: cur ? getComputedStyle(cur).borderTopWidth : null, vh: innerHeight };
   });
   const frameChecks = async (p, w, tag) => {
     const x = await bar(p);
-    expect(x.links.length === 6, `${tag}: six menu links, the Diary with them (100)`);
+    expect(x.links.length === 5, `${tag}: five menu links, the Diary being part of Home`);
     expect(x.links.every(l => l.t < 80 && l.b - l.t >= 43.5), `${tag}: menu links sit in the top band and are 44 px tall (${JSON.stringify(x.links[0])})`);
     expect(x.navPos === 'fixed' && x.navPE === 'none' && x.linkPE === 'auto', `${tag}: menu box lets clicks through, links take them (${x.navPos} ${x.navPE} ${x.linkPE})`);
     expect(x.curUnder === '3px' && x.curTop === '0px', `${tag}: the current page has a 3 px underline, no top border (${x.curUnder} ${x.curTop})`);
@@ -107,10 +107,11 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
   };
   const homeChecks = async (p, tag) => {
     const m = await r(p, 'main'); expect(m.w > 640.5 && m.w >= Math.min(1148, (await p.evaluate(() => innerWidth)) - 2), `${tag}: Home uses the frame (main ${m.w})`);
-    const n = await r(p, '#pHome .ph-needs'), s = await r(p, '#pHome .ph-start');
-    expect(n && s && s.l > n.r && Math.abs(n.t - s.t) < 6, `${tag}: Needs you and Start side by side, top-aligned (${JSON.stringify([n, s])})`);
-    expect(n.w > s.w, `${tag}: Needs you wider than Start`);
-    const h1 = await r(p, '#pHome h1'); expect(h1 && h1.b <= n.t + 1, `${tag}: the greeting spans above both columns`);
+    const n = await r(p, '#pHome .ph-diary'), s = await r(p, '#pHome .ph-feed');
+    expect(n && s && s.l > n.r && Math.abs(n.t - s.t) < 6, `${tag}: Diary and Feed side by side, the Diary on the left, top-aligned (${JSON.stringify([n, s])})`);
+    expect(Math.abs(n.w - s.w) < 2, `${tag}: equal columns (${n.w}, ${s.w})`);
+    const t = await r(p, '#pHome .ph-tiles'); expect(t && t.b <= n.t + 1 && t.w >= s.r - n.l - 2, `${tag}: the tiles span above both columns`);
+    const w = await p.evaluate(() => innerWidth), hi = await r(p, '#hdrHi'); expect(w >= 1100 || w < 900 ? hi.w > 0 : hi.w === 0, `${tag}: the greeting is in the header, away between 900 and 1099 (${hi.w})`);
     expect(await noSide(p), `${tag}: Home sideways scroll`);
   };
 
@@ -170,9 +171,8 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
         if (w === 390) await snap(p, 'leads-390-light');
       }
       if (pg === '') {
-        const n = await r(p, '#pHome .ph-needs'), s = await r(p, '#pHome .ph-start'); expect(s.t >= n.b - 1 && Math.abs(s.l - n.l) < 2 && s.w > 300 - 1, `${tag}: Start below Needs you (${JSON.stringify([n, s])})`);
-        const g = await p.evaluate(() => { const h = document.querySelector('#pHome'); return [getComputedStyle(h).display, getComputedStyle(document.querySelector('#d-needs')).marginTop, getComputedStyle(document.querySelector('#pHome .ph-start > h2')).marginTop]; });
-        expect(g[0] !== 'grid' && g[1] === g[2], `${tag}: Home is not a grid, both headings keep the same margin (${g})`);
+        const n = await r(p, '#pHome .ph-diary'), s = await r(p, '#pHome .ph-feed'); expect(n.w === 0 && s.w > 300 - 1, `${tag}: one side at a time, the Feed first (${JSON.stringify([n, s])})`);
+        const t = await r(p, '#pHome .ph-tiles'), sw = await r(p, '#pHome .ph-seg'); expect(t.b <= sw.t && sw.b <= s.t + 1, `${tag}: tiles, then the switch, then the Feed`);
         if (w === 390) await snap(p, 'home-390-light');
       }
     }

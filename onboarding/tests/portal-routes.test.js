@@ -140,7 +140,7 @@ const out = {}; const errs = [];
   // what the menu and up link should be on each: [current menu item, up link] (null: none). In person: no menu and no up link.
   const UP = { '': ['Home', null], 'properties': ['Properties', null], 'properties/P1': ['Properties', 'properties'], 'properties/P1/agreement/A1': ['Properties', 'properties/P1'],
     'properties/P1/offers/O1/correct': ['Properties', 'properties/P1/offers/O1'], 'properties/P1/offers/clauses': ['Properties', 'properties/P1/offers'], 'properties/P1/offers/blank/B1': ['Properties', 'properties/P1/offers'], 'properties/P1/offers/O1/draft/D1': ['Properties', 'properties/P1/offers/O1'], 'processes/inspection': [null, ''], 'processes/first-visit': [null, ''],
-    'people': ['People', null], 'processes': ['Home', null], 'leads': ['Prospecting', null], 'leads/new': ['Prospecting', 'leads'], 'diary': ['Diary', null], 'diary/new': ['Diary', null], 'properties/P2/agreement/A2/edit': 'inperson', 'properties/P2/agreement/new': 'inperson', 'processes/agreement': 'inperson' };
+    'people': ['People', null], 'processes': ['Home', null], 'leads': ['Prospecting', null], 'leads/new': ['Prospecting', 'leads'], 'diary': ['Home', null], 'diary/new': ['Home', null], 'properties/P2/agreement/A2/edit': 'inperson', 'properties/P2/agreement/new': 'inperson', 'processes/agreement': 'inperson' };
   out.direct = {};
   for (const [addr, check] of Object.entries(T)) {
     await open(p, addr, addr.includes('inspection') ? 1000 : 800);
@@ -187,7 +187,7 @@ const out = {}; const errs = [];
   await p.click('#pUp'); await wait(p, 700); out.m4 = await at(p);
   await menu('People'); out.m5 = await at(p);
   await menu('Prospecting'); out.m6 = await at(p);
-  await menu('Home'); await p.click('#pSoon summary'); await wait(p, 200);
+  await menu('Home'); await p.click('[data-phtile="start"]'); await p.click('#pSoon summary'); await wait(p, 200);
   out.deskApart = await p.$eval('#soonDesk', e => /Separate from listing/.test(e.textContent));
   expect(out.deskApart, 'Desktop analysis is still said to be apart from the listing steps (Tim, 26 November 2026)');
   await p.click('#soonPrep'); await wait(p, 300); await p.click('#soonDesk'); await wait(p, 300);
@@ -229,36 +229,35 @@ const out = {}; const errs = [];
     A = await mk(390, scheme); p = A.p; await signIn(p, PB);
     // 059: the Processes page is gone (its address opens Home); each step's description is PROC_STEPS' tile text, read from Home
     await open(p, '');
-    const tiles = await p.$$eval('#pStart .p-step', l => l.map(s => ({ id: s.dataset.step, name: s.querySelector('a').textContent.replace(/^\d+/, ''), desc: (s.querySelector('.qm') || {}).dataset.qm })));
+    await p.click('[data-phtile="start"]');
+    const home = await p.$$eval('#pStart .p-step', l => l.map(s => { const a = s.querySelector('a'); return { name: a.querySelector('.ph-nm').textContent, n: a.querySelector('.n').textContent, path: a.getAttribute('data-plink'), desc: a.querySelector('small').textContent, id: s.dataset.step }; }));
     const tileGo = {}; STEPS.forEach(s => { tileGo[s[2]] = '/portal/' + s[1]; });
-    const home = await p.$$eval('#pStart .p-step', l => l.map(s => { const a = s.querySelector('a'), q = s.querySelector('.qm'); return { name: a.textContent.replace(/^\d+/, ''), n: a.querySelector('.n').textContent, path: a.getAttribute('data-plink'), desc: q ? q.dataset.qm : null, qmAfter: !!q && a.nextElementSibling === q }; }));
     const o = out.homeSteps[scheme] = { home, tileGo };
-    expect(JSON.stringify(home.map(h => [h.name, h.path])) === JSON.stringify(STEPS.map(s => [s[0], s[1]])), `${scheme} Home: seven Start buttons, in listing order, with the Processes names: ${JSON.stringify(home.map(h => h.name))}`);
-    expect(home.every((h, i) => h.n === String(i + 1) && h.qmAfter), `${scheme} Home: each has its step number first and its question mark after`);
-    expect(tiles.length === 7 && tiles.every((t, i) => t.name === STEPS[i][0] && t.id === STEPS[i][2] && home[i] && home[i].desc === t.desc && t.desc.length > 20), `${scheme} Home: each question mark holds the Processes tile's description: ${JSON.stringify(tiles.map(t => t.id))}`);
-    expect(/Listing, in order\. Tap a question mark for what each one does\./.test(await p.textContent('#pStartNote')) && (await p.$$eval('#pHome h2', l => l.map(h => h.textContent))).join('|') === 'Needs you|Start', `${scheme} Home: the short line under Start, and only the Needs you and Start headings`);
+    const SHORT = ['Notes, rooms and photos, without signal too', 'Your written opinion of price', 'Hear what matters to them first', 'Walk round with your phone', 'The agency agreement', 'Declarations and checklists', 'For a buyer who is ready'];
+    expect(JSON.stringify(home.map(h => [h.name, h.path])) === JSON.stringify(STEPS.map(s => [s[0], s[1]])), `${scheme} Home: seven Start rows, in listing order, with the Processes names: ${JSON.stringify(home.map(h => h.name))}`);
+    expect(home.every((h, i) => h.n === String(i + 1) && h.id === STEPS[i][2]), `${scheme} Home: each has its step number first`);
+    expect(home.every((h, i) => h.desc === SHORT[i]) && !(await p.$('#pHome .qm')), `${scheme} Home: each row says what it is, no question marks: ${JSON.stringify(home.map(h => h.desc))}`);
+    expect((await p.textContent('#pStartNote')) === 'Listing, in order.' && (await p.$$eval('#pHome h2', l => l.map(h => h.textContent.replace(/\d+$/, '')))).join('|') === 'Diary|Feed', `${scheme} Home: the short line over Start, and only the Diary and Feed headings`);
     // each button opens what its Processes tile opens
     for (let i = 0; i < 7; i++) {
-      await open(p, ''); await p.click(`#pStart .p-step:nth-child(${i + 1}) a`); await wait(p, 600);
+      await open(p, ''); await p.click('[data-phtile="start"]'); await p.click(`#pStart .p-step:nth-child(${i + 1}) a`); await wait(p, 600);
       expect((await at(p)) === '/portal/' + STEPS[i][1] && (await at(p)) === tileGo[STEPS[i][2]], `${scheme} Home: "${STEPS[i][0]}" opens what its Processes tile opens: ${await at(p)} vs ${tileGo[STEPS[i][2]]}`);
     }
-    // the question mark shows the description in a balloon and does not open the step
-    await open(p, ''); await p.tap('#pStart .p-step:nth-child(4) .qm'); await wait(p, 200);
-    const tip = await p.evaluate(() => { const t = document.getElementById('qmTip'); if (!t) return null; const r = t.getBoundingClientRect(); return { text: t.textContent, left: r.left, right: r.right }; });
-    expect(tip && tip.text === tiles[3].desc && tip.left >= 8 && tip.right <= 382 && (await at(p)) === '/portal/', `${scheme} Home: the question mark shows the tile's description inside the screen and stays on Home: ${JSON.stringify(tip)}`);
+    await open(p, ''); await p.click('[data-phtile="start"]');
     // 059: the two Coming soon items sit in a fold at the foot of Start (no page of their own now), closed; the pills wrap with no sideways scroll
     expect(!!(await p.$('#pStart + #pSoon')) && !(await p.$eval('#pSoon', d => d.open)) && /Improvements and preparation assessment/.test(await p.textContent('#pSoon')) && /Desktop analysis/.test(await p.textContent('#pSoon')), `${scheme} Home: the Coming soon items in a closed fold under Start`);
-    // (Tim, 8 Dec 2026) the Look up row under Start: Sales library, with its balloon, then Lawyers and agents; the seven Start pills are unchanged
-    expect(!!(await p.$('#pSoon + #pLookUp')) && (await p.$$eval('#pLookUp .p-step a', l => l.map(x => x.textContent.trim()))).join('|') === 'Sales library|Lawyers and agents|Someone replied' && /Every sale on record, with your corrections and notes/.test(await p.getAttribute('#pLookUp .qm', 'data-qm') || '') && (await p.$$('#pStart .p-step')).length === 7, `${scheme} Home: the Look up row with the Sales library button, under Start`);
+    // (Tim, 8 Dec 2026) Look up: Sales library first, then Lawyers and agents
+    await p.click('[data-phtile="look"]'); expect((await p.$$eval('#pLookUp .p-step a .ph-nm', l => l.map(x => x.textContent.trim()))).join('|') === 'Sales library|Lawyers and agents|Someone replied' && /Every sale on record/.test(await p.textContent('#pLookUp [data-look="sales"] small')) && (await p.$$('#pStart .p-step')).length === 7, `${scheme} Home: Look up, with the Sales library first`);
     expect(await p.$$eval('#pLookUp .p-step', l => l.every(s => s.getBoundingClientRect().right <= 390)), `${scheme} Home: the Look up button sits inside the screen`);
     expect(!(await side(p)), `${scheme} Home: no sideways scroll at 390 px`);
+    await p.click('[data-phtile="start"]');
     o.rows = await p.$$eval('#pStart .p-step', l => new Set(l.map(s => Math.round(s.getBoundingClientRect().top))).size);
-    expect(o.rows >= 3 && o.rows <= 5, `${scheme} Home: the pills wrap onto a few rows (${o.rows})`);
-    expect(await p.$$eval('#pStart .p-step', l => l.every(s => s.getBoundingClientRect().right <= 390 && s.getBoundingClientRect().left >= 0)), `${scheme} Home: every pill sits inside the screen`);
+    expect(o.rows === 7, `${scheme} Home: one row a step on a phone (${o.rows})`);
+    expect(await p.$$eval('#pStart .p-step', l => l.every(s => s.getBoundingClientRect().right <= 390 && s.getBoundingClientRect().left >= 0)), `${scheme} Home: every row sits inside the screen`);
     // Needs you is untouched, and the footer menu is as it was
     expect(/Write their updated plan/.test(await p.textContent('#pNeeds')) && !!(await p.$('#pNeeds [data-need]')), `${scheme} Home: Needs you still lists what needs Tim`);
     out.menuText = await p.$$eval('#pNav a', l => l.map(a => a.textContent.trim()));
-    expect(JSON.stringify(out.menuText) === JSON.stringify(['Home', 'Diary', 'Properties', 'People', 'Prospecting', 'Appraisals']), `${scheme} 059: the footer menu has Prospecting in the Processes place, and the Diary after Home (100): ${JSON.stringify(out.menuText)}`);
+    expect(JSON.stringify(out.menuText) === JSON.stringify(['Home', 'Properties', 'People', 'Prospecting', 'Appraisals']), `${scheme} 059: the footer menu has Prospecting in the Processes place, and the Diary is part of Home: ${JSON.stringify(out.menuText)}`);
     // the old Processes address opens Home
     await open(p, 'processes');
     expect((await at(p)) === '/portal/' && !!(await p.$('#pHome')) && !(await p.$('#pProc')), `${scheme} 059: /processes opens Home: ${await at(p)}`);
@@ -331,7 +330,7 @@ const out = {}; const errs = [];
   expect(!!(await p.$('.ttabs')) && !c.nav && await p.isVisible('#actHome') && c.up === '/portal/properties/P1/agreement/A1', 'review only (signed): step bar with Home, and up to the agreement: ' + JSON.stringify(c));
   // a new agreement: once saved its address is its own; Back, Forward and a reload never make a second draft or property file
   const count = async () => { const d = await db(p); return [d.agreements.length, d.properties.length]; };
-  await open(p, ''); await p.click('#pStart [data-step="homeAgree"] a'); await wait(p, 700);
+  await open(p, ''); await p.click('[data-phtile="start"]'); await p.click('#pStart [data-step="homeAgree"] a'); await wait(p, 700);
   expect((await at(p)) === '/portal/processes/agreement', 'Let\'s agree from Home');
   const before = await count();
   await p.fill('#tAddr', '21 Fresh Street, Dunedin');
@@ -344,11 +343,11 @@ const out = {}; const errs = [];
   await p.reload(); await wait(p, 900);
   expect(JSON.stringify(await count()) === JSON.stringify(made) && (await at(p)) === out.newAt && !!(await p.$('.ttab.on[data-tp="1"]')), 'reload: the same agreement page, no second draft: ' + JSON.stringify(await count()));
   // a new agreement with nothing saved: Leave without saving
-  await open(p, ''); await p.click('#pStart [data-step="homeAgree"] a'); await wait(p, 700); await p.fill('#tAddr', '99 Never Saved Road');
+  await open(p, ''); await p.click('[data-phtile="start"]'); await p.click('#pStart [data-step="homeAgree"] a'); await wait(p, 700); await p.fill('#tAddr', '99 Never Saved Road');
   answer = true; asked = []; await p.click('#tLeave'); await wait(p, 700);
   expect(asked.length === 1 && (await at(p)) === '/portal/' && JSON.stringify(await count()) === JSON.stringify(made), 'Leave without saving: asked, back at Home, nothing made: ' + (await at(p)));
   // a new agreement saved without changing page (page 1's "Save and close"), then Back, Forward and reload: still one of each
-  await open(p, ''); await p.click('#pStart [data-step="homeAgree"] a'); await wait(p, 700);
+  await open(p, ''); await p.click('[data-phtile="start"]'); await p.click('#pStart [data-step="homeAgree"] a'); await wait(p, 700);
   const before2 = await count(); await p.fill('#tAddr', '5 Second Street, Dunedin');
   await p.click('#back'); await wait(p, 900);
   const ag2 = (await db(p)).agreements.find(a => a.address === '5 Second Street, Dunedin'); const after2 = await count();
@@ -430,10 +429,10 @@ const out = {}; const errs = [];
   await p.goto(PR + 'properties/P1'); await wait(p, 800);
   out.rootLinks = await p.$$eval('#pNav a', l => l.map(a => a.getAttribute('href')));
   c = await chrome(p);
-  expect(JSON.stringify(out.rootLinks) === JSON.stringify(['/', '/diary', '/properties', '/people', '/prospecting', '/appraisals']) && c.up === '/properties', 'at the root the menu and up link have no /portal/: ' + JSON.stringify(out.rootLinks) + ' ' + c.up);
+  expect(JSON.stringify(out.rootLinks) === JSON.stringify(['/', '/properties', '/people', '/prospecting', '/appraisals']) && c.up === '/properties', 'at the root the menu and up link have no /portal/: ' + JSON.stringify(out.rootLinks) + ' ' + c.up);
   await p.click('#pNav a:has-text("Prospecting")'); await wait(p, 600); expect((await at(p)) === '/leads', 'root: the menu moves to /leads');
   await p.goto(PR + 'processes'); await wait(p, 800); expect((await at(p)) === '/', 'root: /processes opens Home');
-  await p.click('#pSoon summary'); await wait(p, 200);
+  await p.click('[data-phtile="start"]'); await p.click('#pSoon summary'); await wait(p, 200);
   await shot(p, 'root_home_soon_390_dark');
   out.soonContrast = await p.evaluate(() => {
     const rgb = s => s.match(/[\d.]+/g).slice(0, 3).map(Number), lum = c => { const v = c.map(x => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
