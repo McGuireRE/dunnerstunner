@@ -4702,6 +4702,9 @@ function rpcInner(name,a){
   if(name.startsWith('agent_fv_')||['agent_tap_extra','agent_tap_hide','agent_tap_rename'].includes(name)) return fvRpc(name,a,me);
   if(name.startsWith('agent_council_')) return councilRpc(name,a,me);
   if(name.startsWith('agent_appraisal_template')) return tplRpc(name,a,me);   // 048: appraisal templates
+  // 113: a draft agreement's terms, saving as he types: only from the record as the page saw it, never once anyone else can see it
+  if(name==='agent_agreement_keep'){ if(!isAgentMe()) return bad('Agent only'); const g=(DB.agreements||[]).find(x=>x.id===a.p_id); if(!g) return bad('Agreement not found'); if(g.status!=='draft'||(DB.agreement_people||[]).some(x=>x.agreement_id===g.id&&x.signed_at)||(DB.lawyer_links||[]).some(x=>x.agreement_id===g.id)) return bad('Someone else can see this agreement now, so it changes only when you save it');
+    if((g.updated_at||null)!==(a.p_seen||null)) return ok({ok:false,moved:true}); g.config=JSON.parse(JSON.stringify(a.p_config)); g.answers=JSON.parse(JSON.stringify(a.p_answers)); g.updated_at=new Date().toISOString(); save(); return ok({ok:true,row:JSON.parse(JSON.stringify(g))}); }
   if(name==='agent_appraisal_create'||name==='agent_appraisal_save'||name==='agent_appraisal_keep'||name==='agent_appraisal_suburb_sales') return appraisalRpc(name,a,me);   // 039: the past year's sales
   if(name==='agent_site_photo') return sitePhotoRpc(a||{});
   if(['site_profile_public','agent_site_profile_save','contact_send','agent_contact_done'].includes(name)) return siteRpc(name,a,me);

@@ -27,7 +27,7 @@
   }
   const shown = (r, f) => has(r.v, f) ? r.v[f] : r.srv[f];
   function edit(r, f, value, now) {
-    if (!has(r.open, f)) r.open[f] = shown(r, f);
+    if (!has(r.open, f)) r.open[f] = shown(r, f) === undefined ? null : shown(r, f);
     r.err = ''; delete r.bad[f]; r.at = now || r.at;
     if (!has(r.v, f)) { if (same(value, r.srv[f])) return r; r.base[f] = r.srv[f]; }
     r.v[f] = value;
