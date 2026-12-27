@@ -2066,6 +2066,27 @@ function diaryAiInvoke(b){ const w=+localStorage.getItem('diaryAiDelay')||0; if(
   if(md==='changed') return soft('changed','This entry changed while it was being written up. Open it again to see what is there now.');
   const r=Object.assign({body:'A tidied account.',gaps:[],flags:[]},JSON.parse(localStorage.getItem('diaryAccount')||'{}')), v=dyVers(m.id)[0], x={id:uid(),communication_id:m.id,version:v?v.version+1:1,made_by:'ai',model:'claude-sonnet-5-5',body:r.body,gaps:r.gaps,flags:r.flags,basis:dyBasis(m.id),made_at:stamp(),approved_at:null,approved_by:null};
   DAC().push(x); save(); return ok({ok:true,account_id:x.id}); }
+// 111: Tell Claude, Tim's side: the shapes agent_claude_* answer with (the rules themselves are tested on a real database, tell-claude-rollback.sql).
+// DB.claude = {conn:{on_at,last_used_at,off_at,off_why}|null, filings:[...], codes:[]}; with no DB.claude it is a database without 111
+const CL_RPCS=['agent_claude_approve','agent_claude_off','agent_claude_state','agent_claude_home','agent_claude_about','agent_claude_undo','agent_claude_yes','agent_claude_no'];
+function clRpc(name,a){ if(offline()) return bad('Failed to fetch'); if(!isAgentMe()) return bad('Agent only'); const C=DB.claude; if(!C) return bad('Could not find the function public.'+name+' in the schema cache');
+  const F=C.filings||=[], f=F.find(x=>x.id===a.p_id), today=t=>nzDate(t)===nzDate(Date.now()), state=()=>{ const c=C.conn||{}, w={}; ['note','contact','step','lead','entry','ask'].forEach(k=>{ w[k]=F.filter(x=>x.kind===k).length; }); w.undone=F.filter(x=>x.state==='undone').length;
+    return {on:!!c.on_at&&!c.off_at,since:c.on_at||null,last_used_at:c.last_used_at||null,off_at:c.off_at||null,off_why:c.off_why||null,week:w}; };
+  if(name==='agent_claude_state') return ok(state());
+  if(name==='agent_claude_off'){ if(C.conn&&!C.conn.off_at){ C.conn.off_at=stamp(); C.conn.off_why='tim'; } save(); return ok(state()); }
+  if(name==='agent_claude_approve'){ const p=a.p||{}; if(p.redirect!=='https://claude.ai/api/mcp/auth_callback') return bad('That didn\'t come from Claude, so it wasn\'t connected'); if(!/^[A-Za-z0-9_-]{43}$/.test(p.challenge||'')||!/^[0-9a-f]{64}$/.test(p.print||'')) return bad('That link is not complete. Start again in Claude'); (C.codes||=[]).push(p); save(); return ok({ok:true}); }
+  if(name==='agent_claude_home') return ok({waiting:F.filter(x=>x.state==='waiting'),today:F.filter(x=>today(x.at)&&['in','undone'].includes(x.state)).reverse()});
+  if(name==='agent_claude_about') return ok(F.filter(x=>['in','done'].includes(x.state)&&(x.about||[]).some(t=>t.kind===a.p_kind&&t.id===a.p_id)).reverse());
+  if(!f) return bad('That is not something Claude filed');
+  const step=()=>(DB.crm_tasks||[]).find(t=>t.id===(f.made||{}).task);
+  if(name==='agent_claude_undo'){ if(a.p_back){ if(f.state==='undone'){ f.state=f.was||'in'; if(f.kind==='step'&&f.task) DB.crm_tasks.push(f.task); } } else if(f.state!=='undone'){ if(!['in','waiting'].includes(f.state)) return bad('That one is settled, so it can\'t be undone from here'); f.was=f.state; f.state='undone'; if(f.kind==='step'&&step()){ f.task=step(); DB.crm_tasks=DB.crm_tasks.filter(t=>t!==f.task); } } save(); return ok(f); }
+  if(f.state!=='waiting') return bad('That one isn\'t waiting any more');
+  if(name==='agent_claude_no'){ f.state='no'; save(); return ok(f); }
+  const p=a.p||{}, d=f.detail||{}; if(d.signin&&!p.confirm) return ok(Object.assign({},f,{needs_confirm:'signin'}));
+  if(f.kind==='entry'){ const w='words' in p?p.words:f.words; if(!String(w).trim()) return bad('Write a few words first'); return Promise.resolve(diaryRpc('agent_diary_add',{p:{client_key:f.id,channel:d.how,words:w,on:d.on,tags:f.about.map(t=>({kind:t.kind,id:t.id})),source:'diary'}})).then(r=>{ if(r.error) return r; f.words=w; f.state='done'; f.made={entry:r.data.id}; save(); return ok(f); }); }
+  if(d.what==='remove_contact') DB.crm_contact_methods=(DB.crm_contact_methods||[]).filter(m=>m.id!==d.method);
+  if(d.what==='change_contact'){ const m=(DB.crm_contact_methods||[]).find(x=>x.id===d.method); if(m) m.value=d.new_value; }
+  f.state='done'; save(); return ok(f); }
 function rpc(name,a,o){ logCall('rpc:'+name); if(o&&(o.get||o.head)) urlArg('rpc:'+name,'args',a); try{ if(localStorage.getItem('mockFailRpc')===name) return bad('Failed to fetch'); if(localStorage.getItem('mockFaultRpc')===name) return bad('made-up database fault'); }catch(_){}
   // mockFailNth = '<function name>:<n>': only the n-th call to it since it was set fails (the signal drops for one call); it clears itself after
   try{ const f=(localStorage.getItem('mockFailNth')||'').split(':'); if(f[0]===name){ const c=(+localStorage.getItem('mockFailNthSeen')||0)+1; localStorage.setItem('mockFailNthSeen',String(c)); if(c===+f[1]){ localStorage.removeItem('mockFailNth'); localStorage.removeItem('mockFailNthSeen'); return bad('Failed to fetch'); } } }catch(_){}   // mockFailRpc = a function name: calling it fails, as with no signal
@@ -2073,6 +2094,7 @@ function rpc(name,a,o){ logCall('rpc:'+name); if(o&&(o.get||o.head)) urlArg('rpc
   try{ const fe=JSON.parse(localStorage.getItem('mockRpcError')||'null'); if(fe&&fe.name===name) return bad(fe.message); }catch(_){}
   // mockSlowRpc = {name: ms}: that function answers late (a slow connection)
   try{ const w=(JSON.parse(localStorage.getItem('mockSlowRpc')||'null')||{})[name]; if(w&&!(o&&o._late)) return new Promise(r=>setTimeout(r,w)).then(()=>rpc(name,a,Object.assign({},o,{_late:true}))); }catch(_){}
+  if(CL_RPCS.includes(name)) return clRpc(name,JSON.parse(JSON.stringify(a||{})));   // 111
   if(SHELF_RPCS.includes(name)) return shelfRpc(name,a||{},S&&S.user);   // 058
   // 103: "Same person": either is marked "do not contact" and not swept yet: put on before anything moves, while the record still says so
   if(name==='agent_person_link_resolve'&&a&&a.p_same&&!offline()&&isAgentMe()){ const l=PLK().find(x=>x.id===a.p_link); if(l&&l.doubt&&l.doubt_contact_id&&!((l.source==='met'||metTouched(l.contact_id))&&((CT().find(x=>x.id===l.contact_id)||{}).custom||{}).joined_to!==l.doubt_contact_id&&metJoinNo(l,l.contact_id,l.doubt_contact_id))) oStRun([l.contact_id,l.doubt_contact_id]); }   // (101: not when that join is refused, as nothing of it is kept)

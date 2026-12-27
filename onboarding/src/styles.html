@@ -3671,6 +3671,28 @@ body:has([data-pf-head]) { overflow-x: clip; }
 /* the switch for their texts is a button, not words in a line of words (Tim, 25 December 2026: "It needs clarity") */
 .pf-txt .btn.link { display: flex; align-items: center; justify-content: center; width: fit-content; min-height: 44px; margin-top: 8px; padding: 0 16px; border: 1px solid var(--accent); border-radius: 10px; text-decoration: none; font-weight: 600; }
 .pp-l2 > .pfold { margin: 0 0 10px; }
+/* 111: what Claude filed, and the page "Claude" */
+.cl-w { display: block; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15.5px; }
+.cl-un .cl-w { color: var(--muted); text-decoration: line-through; }
+.cl-names { margin: 0; }
+.ph-feed .cl-wait .what { flex: 1 1 100%; }
+.cl-wait textarea { margin: 6px 0; }
+.cl-wait > .needbtns { justify-content: flex-start; }
+.cl-sure { color: var(--ink); font-weight: 600; }
+.cl-slot h2 { margin-top: 0; }
+.cl-slot .needs li { align-items: flex-start; }
+.cl-slot .needs .what { min-width: 0; }
+.cl-slot .what .small, .cl-wait .what .small, #pClaude .what .small { display: block; }
+.cl-more > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; color: var(--accent); font-weight: 600; }
+.pill.cl-tag { background: var(--accent-soft); color: var(--ink); white-space: nowrap; }
+.cl-page h2 { margin-top: 0; font-size: 21px; }
+.cl-page .sec-l { margin-bottom: 4px; } .cl-page .sec-l li:last-child { border-bottom: 0; }
+.cl-page h2:not(:first-child) { margin-top: 14px; }
+.cl-can ul, .cl-how { margin: 0; padding-left: 20px; }
+.cl-can li, .cl-how li { margin: 6px 0; }
+.cl-can p { margin: 6px 0 0; }
+.cl-url { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.cl-url code { flex: 1 1 200px; min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; overflow-wrap: anywhere; user-select: all; }
 [data-pf-people] > h2 { margin-top: 0; }
 [data-pf-people] .needs { margin: 0; }
 [data-pf-people] .needs li { padding: 7px 0; }
