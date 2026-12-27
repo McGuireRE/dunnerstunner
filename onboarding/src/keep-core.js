@@ -16,6 +16,7 @@
   const same = (a, b) => JSON.stringify(norm(a)) === JSON.stringify(norm(b));
   // his own words come back: some boxes are kept by the database with their line breaks as spaces
   const echo = (a, b) => { const flat = x => typeof x === 'string' ? x.replace(/\s+/g, ' ') : x; return same(flat(a), flat(b)); };
+  const blank = x => { const n = norm(x); return n === '' || typeof n === 'object' && !Object.keys(n).length; };
   const recNew = (key, meta) => Object.assign({ key, name: '', path: '' }, meta, { visit: '', srv: {}, open: {}, v: {}, base: {}, tried: {}, other: {}, bad: {}, cut: null, err: '', saved: null, at: null });
   const drop = (r, f) => ['v', 'base', 'tried', 'other', 'bad'].forEach(k => { delete r[k][f]; });
   // the page opens (or is read again): what the database has now. A box with words of his still waiting keeps them, and what they began from
@@ -84,12 +85,13 @@
     const bad = Object.keys(r.bad)[0], where = 'this ' + (o.here || 'device');
     if (clashes(r).length) return ['warn', 'Two versions: choose one'];
     if (r.err) return ['err', 'Not saved: ' + r.err];
+    if (pending(r) && o.local) return ['warn', `Kept on ${where} until you save`];
     if (pending(r) && o.off) return ['warn', `No signal. Kept on ${where}`];
     if (bad) return ['warn', 'Kept, not used yet'];
     if (pending(r) || o.busy) return ['busy', 'Saving...'];
     return r.saved ? ['ok', 'Saved ' + o.time(r.saved)] : ['ok', ''];
   }
-  const API = { recNew, opened, shown, edit, pending, waiting, clashes, next, sent, failed, pick, changed, undo, redo, cut, finished, idle, line, same };
+  const API = { recNew, opened, shown, edit, pending, waiting, clashes, next, sent, failed, pick, changed, undo, redo, cut, finished, idle, line, same, blank };
   root.KEEPC = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);

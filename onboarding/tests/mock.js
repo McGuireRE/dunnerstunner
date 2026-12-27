@@ -2180,6 +2180,8 @@ function tplRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
     else { t=find(a.p_id); if(!t) return bad('Template not found'); if(t.archived_at) return bad('This template is archived. Restore it to change it');
       if(a.p_name!=null) t.name=nm; if(subs) t.suburbs=subs; if(st) t.setup=st; t.updated_at=now(); }
     save(); return ok(c(t)); }
+  if(name==='agent_appraisal_template_keep'){ const t=find(a.p_id); if(!t) return bad('Template not found'); if(!t.archived_at&&(t.updated_at||null)!==(a.p_seen||null)) return ok({ok:false,moved:true});   // 113
+    return Promise.resolve(tplRpc('agent_appraisal_template_save',a,me)).then(x=>x.error?x:{data:{ok:true,row:x.data},error:null}); }
   if(name==='agent_appraisal_template_duplicate'){ const t=find(a.p_id); if(!t) return bad('Template not found');
     const n={id:uid(),name:('Copy of '+t.name).slice(0,80),suburbs:[],setup:window.APPR.templateClean(t.setup),is_default:false,archived_at:null,created_at:now(),updated_at:now()}; TT().push(n); save(); return ok(c(n)); }
   if(name==='agent_appraisal_template_archive'){ const t=find(a.p_id); if(!t) return bad('Template not found'); const arch=a.p_archive!==false;
@@ -2206,6 +2208,8 @@ function appraisalRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
     AV().push(r); if(made&&likes.length) (DB.property_events||=[]).push({id:(DB.property_events||[]).length+1,property_id:pid,agreement_id:null,at:now(),actor:me.email,kind:'filed_as_different',detail:{address:addr,like:likes,appraisal_id:r.id}});
     save(); return ok({appraisal_id:r.id,property_id:pid,created_property:made}); }
   const r=AV().find(x=>x.id===a.p_id); if(!r) return bad('Appraisal not found');
+  // 113: the set-up saving as he types: only from the record as the page saw it
+  if(name==='agent_appraisal_keep'){ if(r.status!=='sent'&&(r.updated_at||null)!==(a.p_seen||null)) return ok({ok:false,moved:true}); return Promise.resolve(appraisalRpc('agent_appraisal_save',Object.assign({p_status:null},a),me)).then(x=>x.error?x:{data:{ok:true,row:x.data},error:null}); }
   if(r.status==='sent') return bad('This appraisal has been sent, and a sent copy never changes');
   const isObj_=x=>x&&typeof x==='object'&&!Array.isArray(x);
   if(a.p_setup!=null&&!isObj_(a.p_setup)) return bad('The set-up must be a set of choices'); if(a.p_fields!=null&&!isObj_(a.p_fields)) return bad('The figures must be a set of fields'); if(a.p_sections!=null&&!Array.isArray(a.p_sections)) return bad('The sections must be a list');
@@ -4698,7 +4702,7 @@ function rpcInner(name,a){
   if(name.startsWith('agent_fv_')||['agent_tap_extra','agent_tap_hide','agent_tap_rename'].includes(name)) return fvRpc(name,a,me);
   if(name.startsWith('agent_council_')) return councilRpc(name,a,me);
   if(name.startsWith('agent_appraisal_template')) return tplRpc(name,a,me);   // 048: appraisal templates
-  if(name==='agent_appraisal_create'||name==='agent_appraisal_save'||name==='agent_appraisal_suburb_sales') return appraisalRpc(name,a,me);   // 039: the past year's sales
+  if(name==='agent_appraisal_create'||name==='agent_appraisal_save'||name==='agent_appraisal_keep'||name==='agent_appraisal_suburb_sales') return appraisalRpc(name,a,me);   // 039: the past year's sales
   if(name==='agent_site_photo') return sitePhotoRpc(a||{});
   if(['site_profile_public','agent_site_profile_save','contact_send','agent_contact_done'].includes(name)) return siteRpc(name,a,me);
   if(['agent_comps_import','agent_comps_order','agent_market_import','agent_report_imported','agent_reviews_import','agent_review_tick','agent_market_sale_leave_out','agent_market_sales_review','agent_market_report_months','agent_header_clip_default','agent_header_clip_archive'].includes(name)) return lw3cRpc(name,a,me);

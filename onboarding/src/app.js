@@ -12591,7 +12591,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // open the page for an address (after sign-in, a typed or saved address, back and forward, the menu and links)
   async function portalOpen(path) {
     tlShowEnd();   // Show the campaign ends when an address opens, and only then
-    KEEP.leave();   // 113: what he typed on the page he leaves is sent as he goes
+    const left = KEEP.leave();   // 113: what he typed on the page he leaves is sent as he goes, and the next page waits for it, as it may read the same record
     const hit = ROUTES.map(([re, view, open]) => [re.exec(path), view, open]).find(x => x[0]);
     NAV_SEQ++; NAV_FRESH = null; CUR = path; PAD_STARTED = padStartedKept(path); portalView(hit ? hit[1] : '');
     { const cs = $('#capSent'); if (cs && cs.dataset.at !== path) cs.remove(); }   // "Saved to Leads" belonged to the page he was on
@@ -12600,7 +12600,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     OFF.needed = OFF.on && !offOk(path);
     if (OFF.needed) { portalChrome(); return viewNeedsSignal(); }
     const tok = {}; ROUTE_OPENING = tok;
-    try { portalChrome();
+    try { portalChrome(); await left; if (ROUTE_OPENING !== tok) return;
       // 058: every page of a property file in Removed (its agreement, its questions, a new check) shows the file's notice instead
       const pm = /^properties\/([A-Za-z0-9_-]{1,64})(?:\/|$)/.exec(path);
       if (pm && !OFF.on && (await propsGoneQuick()).has(pm[1]) && await propGoneShow(pm[1])) return;   // (060: opened with no signal, a First visit on the phone opens as it is)
@@ -13337,7 +13337,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       settle: (id, visit) => { bgRpc('agent_person_keep_done', { p_contact: id, p_visit: visit }).then(() => { }, () => { }); } });
     // a home's facts: one entry on its profile for each box he leaves, never one for each key
     KEEP.kind('home', { fields: Object.assign({ title_ref: F('Title reference', { type: 'fig' }), owners_on_title: F('Registered owners', { type: 'fig' }) }, Object.fromEntries(DESC_FIELDS.map(([k, l]) => [k, F(l, { type: 'fig' })]))),
-      send: (id, s) => bgRpc('agent_profile_keep', { p_property: id, p: s.p, p_was: s.was }) }); }
+      send: (id, s) => bgRpc('agent_profile_keep', { p_property: id, p: s.p, p_was: s.was }) });
+    // an appraisal's set-up, and a template's: each part of it is a box
+    const dollar = v => num(v) ? APPR.dollars(Math.round(num(v))) : 'no figure', named = (l, k) => (l.find(x => x.key === k) || {}).name || k, AF = (label, say, o) => Object.assign({ label, say: say || KEEP_SAY }, o);
+    const WB = { both: true }, both = { note: AF('Your note', 0, WB), priceWording: AF('Your price wording', 0, WB), method: AF('The sale method', v => named(APPR.METHODS, v)), basis: AF('The pricing basis'), plan: AF('The marketing plan', v => ((typeof PACKAGES !== 'undefined' ? PACKAGES : {})[v] || {}).name || 'Build your own'), plansOff: AF('The plans offered', v => 'Not offered: ' + KEEP_SAY(v)),
+      header: AF('The header', v => v === 'own' ? 'Use my own' : 'Leave it to Claude'), clip: AF('The header clip', () => 'Another clip from the library'), prep: AF('Before you sell'), order: AF('The order of the sections', v => (v || []).map(k => APPR.TPL_BLOCKS[k] || k).join(', ')), off: AF('The sections switched off', v => Object.keys(v || {}).map(k => APPR.TPL_BLOCKS[k] || k).join(', ')),
+      words: AF('The headings and standard wording'), dalmore: AF('Mention where you live', v => v === false ? 'Not mentioned' : 'Mentioned'), docs: AF('Key documents', v => (v || []).map(d => d.title).join(', ')), closer: AF('The closing panel'), priorities: AF('Your priorities') };
+    KEEP.kind('appr', { check: apsKeepCheck(false), send: (id, s) => apsKeepSend(id, s, false), fields: Object.assign({ tabs: AF('The tabs you have open', v => Object.keys(v || {}).filter(k => v[k]).join(', ') || 'None'), preparedFor: AF('Prepared for'), suburb: AF('The suburb'), suburbLink: AF('Your link to this suburb'),
+      ranges: AF('Your range', l => (l || []).map(r => `${r.option || 'A part'}: ${dollar(r.low)} to ${dollar(r.high)}`).join('\n'), { type: 'fig' }), campaign: AF('The campaign length', c => c && c.kind === 'weeks' ? c.weeks + ' weeks' : (APS_CAMPAIGN.find(x => x[0] === (c || {}).kind) || [])[1] || ''),
+      methodText: AF('How you\'d sell it', 0, WB), startDate: AF('The proposed start date'), private_notes: AF('Private notes', 0, WB) }, both) });
+    KEEP.kind('tpl', { check: apsKeepCheck(true), send: (id, s) => apsKeepSend(id, s, true), fields: Object.assign({ name: AF('The template\'s name'), suburbs: AF('The suburbs it suits', v => (v || []).join(', ')) }, both) }); }
   // what a person or a lead wants, as the boxes hold it
   const wantBoxes = (p, w) => ({ [p + 'motivation']: w.motivation || '', [p + 'timeframe']: w.timeframe || '', [p + 'price_expectation']: w.price_expectation != null ? String(w.price_expectation) : '', [p + 'price_min']: w.price_min != null ? String(w.price_min) : '', [p + 'price_max']: w.price_max != null ? String(w.price_max) : '',
     [p + 'suburbs']: (w.suburbs || []).join(', '), [p + 'bedrooms_min']: w.bedrooms_min != null ? String(w.bedrooms_min) : '', [p + 'note']: w.note || '' });
@@ -16246,11 +16255,54 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return t ? { id: t.id, isTemplate: true, name: t.name, suburbs: t.suburbs || [], is_default: !!t.is_default, archived_at: t.archived_at || null, setup: Object.assign({}, t.setup || {}, { v: 1 }),
       status: 'draft', address: '', title: t.name, fields: {}, private_notes: '' } : null;
   }
-  async function viewAppraisalSetup(id, tpl) {
+  // 113: the set-up saves as he types. Its boxes, as the record holds them (nothing kept: null), and a record with his values put in
+  function KEEP_SAY(v) { const out = []; const walk = x => { if (Array.isArray(x)) x.forEach(walk); else if (x && typeof x === 'object') Object.keys(x).forEach(k => { if (!['key', 'id', 'kind', 'std', 'doc', 'lib', 'type', 'counts', 'tag'].includes(k)) walk(x[k]); }); else if (typeof x === 'string' && x.trim() || typeof x === 'number') out.push(String(x).trim()); }; walk(v); return out.join('\n').slice(0, 1500); }
+  const APS_BOTH = ['note', 'priceWording', 'method', 'basis', 'plan', 'plansOff', 'header', 'prep', 'order', 'off', 'words', 'dalmore', 'docs', 'closer', 'priorities'], APS_OWN = ['tabs', 'preparedFor', 'suburb', 'suburbLink', 'campaign', 'methodText', 'startDate'];
+  function apsRaw(row, tpl) { const s = row.setup || {}, o = {}; APS_BOTH.concat(tpl ? [] : APS_OWN).forEach(k => { o[k] = s[k] == null ? null : s[k]; }); o.clip = (s.headerOpt || {}).clip || null;
+    if (tpl) { o.name = row.name || null; o.suburbs = row.suburbs || null; } else { const l = (row.fields || {}).ranges; o.ranges = Array.isArray(l) && l.length ? l.map(r => ({ key: r.key, option: r.option || '', low: r.low, high: r.high })) : null; o.private_notes = row.private_notes || null; }
+    return JSON.parse(JSON.stringify(o)); }
+  function apsPut(row, p, tpl) { const r = JSON.parse(JSON.stringify(row)), s = r.setup = Object.assign({}, r.setup, { v: 1 }); Object.keys(p).forEach(k => { const v = p[k];
+      if (k === 'ranges') r.fields = Object.assign({}, r.fields, { ranges: v || [] }); else if (k === 'private_notes' || k === 'name') r[k] = v || ''; else if (k === 'suburbs') r.suburbs = v || [];
+      else if (k === 'clip') { s.headerOpt = Object.assign({}, s.headerOpt, v && !tpl && (p.header || s.header) !== 'own' ? { url: '' } : {}); if (v) s.headerOpt.clip = v; else delete s.headerOpt.clip; } else if (v == null) delete s[k]; else s[k] = v; });
+    return r; }
+  const apsRanges = l => (l || []).map(r => ({ key: r.key, option: String(r.option || '').replace(/\s+/g, ' ').trim(), low: Math.round(num(r.low)), high: Math.round(num(r.high)) })), apsCat = () => ({ PACKAGES: typeof PACKAGES !== 'undefined' ? PACKAGES : {}, ITEMS: typeof ITEMS !== 'undefined' ? ITEMS : {}, CATALOGUE: typeof CATALOGUE !== 'undefined' ? CATALOGUE : [] });
+  // why one box can't be used yet: the page's own checks, with every other box in order
+  function apsKeepCheck(tpl) { return (k, v) => { if (k === 'private_notes' || k === 'clip') return ''; const s = { v: 1, campaign: { kind: 'standard' }, method: 'deadline', basis: 'comparables', plan: 'custom', note: '' };
+    if (tpl) return APPR.checkTemplate(k === 'name' ? v : 'A template', k === 'suburbs' ? v || [] : [], k === 'name' || k === 'suburbs' ? s : Object.assign(s, { [k]: v })) || (k === 'prep' ? apsPrepBad(v) : '');
+    return APPR.checkSetup(k === 'ranges' ? s : Object.assign(s, { [k]: v }), k === 'ranges' ? apsRanges(v) : [{ key: 'A', option: 'Your home', low: 1, high: 2 }]); }; }
+  const apsPrepBad = l => (l || []).some(x => !String(x.what || '').trim() && [x.why, x.cost, x.who].some(t => String(t || '').trim())) ? 'Each recommendation in Before you sell needs what to do.' : '';
+  // what he changed goes into the record as it is now, so a change made elsewhere to another part of it is never lost; a part changed on both
+  // devices comes back to him. Complete: the sections are written from it. Not complete yet: the set-up alone is kept, unless the sections are written
+  async function apsKeepSend(id, s, tpl) {
+    const same = window.KEEPC.same, none = window.KEEPC.blank;
+    for (let n = 0; n < 4; n++) {
+      const d = await must(sb.from(tpl ? 'appraisal_templates' : 'appraisal_views').select('*').eq('id', id)), row = Array.isArray(d) ? d[0] : d;
+      if (!row) return { error: { message: tpl ? 'This template has gone.' : 'This appraisal has gone.' } };
+      if (tpl ? row.archived_at : row.status === 'sent') return { error: { message: tpl ? 'This template is archived, so it can\'t be changed.' : 'This appraisal has been sent, and a sent copy never changes.' } };
+      const raw = apsRaw(row, tpl), stale = {}; Object.keys(s.p).forEach(k => { const a = raw[k], b = s.was[k]; if (!same(a, b) && !same(a, s.p[k]) && !(none(a) && none(b))) stale[k] = a; });
+      if (Object.keys(stale).length) return { data: { ok: false, stale } };
+      const p = Object.assign({}, s.p); if (p.prep) p.prep = p.prep.map(x => ({ what: x.what.replace(/\s+/g, ' ').trim(), why: x.why.replace(/\s+/g, ' ').trim(), cost: x.cost.replace(/\s+/g, ' ').trim(), who: x.who.replace(/\s+/g, ' ').trim(), tag: x.tag })).filter(x => x.what || x.why || x.cost || x.who); if (p.ranges) p.ranges = apsRanges(p.ranges);
+      const nx = apsPut(row, p, tpl); let r, w = null;
+      if (tpl) r = await sb.rpc('agent_appraisal_template_keep', { p_id: id, p_seen: row.updated_at, p_name: nx.name, p_suburbs: nx.suburbs, p_setup: nx.setup });
+      else {
+        const ranges = apsRanges((nx.fields || {}).ranges); let bad = APPR.checkSetup(nx.setup, ranges);
+        if (!bad) { w = APPR.writeStandard(nx.setup, ranges, { address: row.address, preparedOn: row.prepared_on, cat: apsCat() }); bad = APPR.sectionsProblem([w.sections, w.title, nx.setup.preparedFor]); }
+        if (bad) { if ((row.sections || []).length) return { error: { message: bad } }; w = null; }
+        r = await sb.rpc('agent_appraisal_keep', { p_id: id, p_seen: row.updated_at, p_setup: nx.setup, p_fields: w ? w.fields : 'ranges' in p ? nx.fields : null, p_sections: w ? w.sections : null, p_title: w ? w.title : null, p_prepared_for: 'preparedFor' in p ? nx.setup.preparedFor || '' : null, p_private_notes: 'private_notes' in p ? nx.private_notes : null });
+      }
+      if (r.error) return r; if (!r.data) return { error: { message: 'try again.' } }; if (r.data.moved) continue;
+      const now = apsRaw(r.data.row, tpl); return { data: { ok: true, now: Object.fromEntries(Object.keys(s.p).map(k => [k, now[k]])), row: r.data.row, written: !!w } };
+    }
+    return { error: { message: 'it is being changed on your other device. Try again.' } };
+  }
+  // given: the record as this page last had it, when the page is drawn again after an undo or a choice between two versions
+  async function viewAppraisalSetup(id, tpl, given) {
     header(tpl ? 'Template set-up' : 'Appraisal set-up', '', 0); actions(false);
     document.body.classList.remove('apv-present');
     main().innerHTML = '<div class="loading">Loading...</div>';
-    let rec = null; if (tpl) rec = await tplRec(id); else try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
+    let rec = null; if (given) rec = given; else if (tpl) rec = await tplRec(id); else try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
+    // 113: db is the record as the database has it; rec is drawn from, with what he typed and it hasn't taken yet put in
+    const db = rec, KK = tpl ? 'tpl' : 'appr'; if (rec && rec.setup && rec.setup.v && !(tpl ? rec.archived_at : rec.status === 'sent')) rec = apsPut(rec, KEEP.peek(KK, rec.id) || {}, tpl);
     // 048: the templates, for "Switch template" on an appraisal that isn't sent
     // (archived ones too, only to know which letter this appraisal started with; never offered)
     const tplsAll = tpl || !rec || rec.status === 'sent' ? [] : ((await tplList(true)) || []), tpls = tplsAll.filter(t => !t.archived_at);
@@ -16452,7 +16504,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${tpl ? '' : `<h2>Private notes</h2>
       <div class="card tight"><label class="f" for="apsPrivate" style="margin-top:0">Only you see these <span class="opt">(weak points of the home go here, never on their page)</span></label><textarea id="apsPrivate" rows="4">${esc(rec.private_notes || '')}</textarea></div>`}
       </div></div>
-      ${sent ? '' : `<div class="toolbar"><button class="btn primary" type="button" id="apsSave">${tpl ? 'Save the template' : 'Save and write the appraisal'}</button></div>`}
+      ${sent ? '' : `<div id="apsKeep"></div><div class="toolbar"><button class="btn primary" type="button" id="apsSave">${tpl ? 'Check the template' : 'Check it and write the appraisal'}</button></div>`}
       <div class="toolbar no-print" id="apsAfter">${tpl ? plink('appraisals/templates', 'All templates', 'btn ghost') + plink(`appraisals/templates/${rec.id}/sections`, 'Sections', 'btn ghost')
         : plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn ghost') + plink(`appraisals/${rec.id}/sections`, 'Sections', 'btn ghost') + plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}</div>
     </div>`;
@@ -16466,12 +16518,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const readDocs = () => { docs = docs.map((d, i) => Object.assign({}, d, { title: (($('#apsDocT' + i) || {}).value || d.title).replace(/\s+/g, ' ').trim() })); };
     const docMsg = (t, k) => { const m = $('#apsDocMsg'); m.textContent = t; m.dataset.kind = k || ''; };
     const redrawDocs = focusSel => { $('#apsDocList').innerHTML = docsHTML(); $('#apsDocAdd').innerHTML = docsAddHTML(); wireDocs(); rqPaint(); if (focusSel) { const n = $(focusSel); if (n) n.focus(); } };
-    const addDoc = d => { readDocs(); if (docs.length >= APPR.DOCS_MAX) { docMsg('Key documents holds up to ' + APPR.DOCS_MAX + ' documents.', 'err'); return false; } docs.push(d); JDIRTY = true; docMsg('Added. Save to keep it.', 'ok'); redrawDocs('#apsDocT' + (docs.length - 1)); return true; };
+    const addDoc = d => { readDocs(); if (docs.length >= APPR.DOCS_MAX) { docMsg('Key documents holds up to ' + APPR.DOCS_MAX + ' documents.', 'err'); return false; } docs.push(d); docMsg('Added.', 'ok'); redrawDocs('#apsDocT' + (docs.length - 1)); $('#apsPage .aps-cols').dispatchEvent(new Event('change')); return true; };   // (an upload lands on its own: the keeper is told)
     const wireDocs = () => {
       $$('[data-aps-doc-up], [data-aps-doc-down]').forEach(b => b.addEventListener('click', () => { readDocs(); const i = +(b.dataset.apsDocUp || b.dataset.apsDocDown), to = b.dataset.apsDocUp ? i - 1 : i + 1;
         docs.splice(to, 0, docs.splice(i, 1)[0]); JDIRTY = true; redrawDocs(`[data-doc-i="${to}"] ${b.dataset.apsDocUp ? '[data-aps-doc-up]' : '[data-aps-doc-down]'}`) || null; }));
       $$('[data-aps-doc-rm]').forEach(b => b.addEventListener('click', () => { readDocs(); const d = docs[+b.dataset.apsDocRm]; if (!d || (d.kind === 'std' && APPR.DOC_STD[d.std].locked)) return;
-        docs.splice(+b.dataset.apsDocRm, 1); JDIRTY = true; docMsg('Removed. Save to keep the change.', 'ok'); redrawDocs(); }));
+        docs.splice(+b.dataset.apsDocRm, 1); docMsg('Removed.', 'ok'); redrawDocs(); }));
       const sa = $('#apsDocStdAdd'); if (sa) sa.addEventListener('click', () => { const k = $('#apsDocStd').value; addDoc({ id: k, kind: 'std', std: k, title: APPR.DOC_STD[k].title }); });
       const ga = $('#apsDocLibAdd'); if (ga) ga.addEventListener('click', () => { const id = $('#apsDocLib').value, d = libs[id]; if (!d) return; addDoc({ id: 'g-' + id, kind: 'lib', lib: id, title: String(d.title).slice(0, APPR.DOC_TITLE_MAX) }); });
       const pa = $('#apsDocPdfAdd'); if (pa) pa.addEventListener('click', () => { const id = $('#apsDocPdf').value, d = pdfs[id]; if (!d) return; addDoc({ id: 'd-' + id, kind: 'file', doc: id, title: String(d.title || 'Document').slice(0, APPR.DOC_TITLE_MAX) }); });
@@ -16507,13 +16559,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         pri.qs.splice(to, 0, pri.qs.splice(i, 1)[0]); JDIRTY = true; redrawPri(`[data-pri-i="${to}"] ${b.dataset.apsPriUp ? '[data-aps-pri-up]' : '[data-aps-pri-down]'}`); }));
       $$('[data-aps-pri-rm]').forEach(b => b.addEventListener('click', () => { readPri(); const q = pri.qs[+b.dataset.apsPriRm];
         if (!confirm('Remove "' + (q.text || 'this question') + '"? Answers already given stay on file. To keep it for later, untick "Ask this question" instead.')) return;
-        pri.qs.splice(+b.dataset.apsPriRm, 1); JDIRTY = true; priMsg('Removed. Save to keep the change.', 'ok'); redrawPri(); }));
+        pri.qs.splice(+b.dataset.apsPriRm, 1); priMsg('Removed.', 'ok'); redrawPri(); }));
     };
     wirePri();
     $('#apsPriAdd').addEventListener('click', () => { readPri(); if (pri.qs.length >= QA.MAX_QS) { priMsg('Up to ' + QA.MAX_QS + ' questions.', 'err'); return; }
       pri.qs.push({ key: QA.newKey(), text: '', type: 'text', choices: [], tick: '', help: '', off: false, counts: 'none' }); JDIRTY = true; redrawPri('#apsPriQ' + (pri.qs.length - 1)); });
     $('#apsPriReset').addEventListener('click', () => { if (!confirm('Reset to the standard questions? Your own questions and wording here are replaced (answers already given stay on file). The title, opening line and thank-you are kept.')) return;
-      readPri(); pri.qs = QA.STANDARD(); JDIRTY = true; priMsg('The standard questions are back. Save to keep them.', 'ok'); redrawPri(); });
+      readPri(); pri.qs = QA.STANDARD(); priMsg('The standard questions are back.', 'ok'); redrawPri(); });
     $('#apsPriPreview').addEventListener('click', e => { readPri(); const bad = APPR.closerProblem({ priorities: pri }); if (bad) { priMsg(bad, 'err'); return; } QA.open({ set: pri, preview: true, opener: e.currentTarget }); });
     const readCloser = () => ({ heading: $('#apsCloseHeading').value.replace(/\s+/g, ' ').trim(), feeBlurb: $('#apsCloseBlurb').value.trim(), button: $('#apsCloseButton').value.replace(/\s+/g, ' ').trim(), signoff: $('#apsCloseSignoff').value.replace(/\s+/g, ' ').trim() });
     // the set-up's own parts this screen writes, for an appraisal and a template alike
@@ -16528,13 +16580,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('input[name="apsTplSw"]').forEach(r => r.addEventListener('change', async () => {
       const t = tpls.find(x => x.id === r.value), msg = $('#apsTplMsg'); if (!t) return;
       const from = tplNow ? tplsAll.find(x => x.id === tplNow.id) : null;
+      await KEEP.flushAll(); if (KEEP.peek(KK, rec.id)) { msg.textContent = 'Not switched: something you typed on this page isn\'t saved yet. Look for "Not used yet" below, or check you have signal.'; msg.dataset.kind = 'err'; $$('input[name="apsTplSw"]').forEach(x => { x.checked = !!(tplNow && x.value === tplNow.id); }); return; }
       if (!confirm(APPR.switchSummary(rec.setup, t, from).text)) { $$('input[name="apsTplSw"]').forEach(x => { x.checked = !!(tplNow && x.value === tplNow.id); }); return; }
       const next = APPR.applyTemplate(rec.setup, t, from), ranges = ((rec.fields || {}).ranges || []);
       const w = ranges.length && !APPR.checkSetup(next, ranges) ? APPR.writeStandard(next, ranges, { address: rec.address, preparedOn: rec.prepared_on, cat: { PACKAGES: typeof PACKAGES !== 'undefined' ? PACKAGES : {}, ITEMS: typeof ITEMS !== 'undefined' ? ITEMS : {}, CATALOGUE: typeof CATALOGUE !== 'undefined' ? CATALOGUE : [] } }) : null;
       msg.textContent = 'Switching...'; msg.dataset.kind = '';
       const { data, error } = await sb.rpc('agent_appraisal_save', { p_id: rec.id, p_setup: next, p_fields: w ? w.fields : null, p_sections: w ? w.sections : null, p_title: w ? w.title : null, p_prepared_for: null, p_private_notes: null, p_status: null });
       if (error || !data) { msg.textContent = netErr(error) ? 'Not switched. Check you have signal, then try again.' : 'Not switched: ' + ((error && error.message) || 'try again.'); msg.dataset.kind = 'err'; return; }
-      JDIRTY = false; return viewAppraisalSetup(rec.id);
+      KEEP.drop(KK, rec.id); JDIRTY = false; return viewAppraisalSetup(rec.id);
     }));
     const val = n => { const x = $(`input[name="${n}"]:checked`); return x ? x.value : ''; };
     const readParts = () => { parts = parts.map((r, i) => ({ key: r.key, option: ($('#apsPart' + i) || {}).value || '', low: ($('#apsLo' + i) || {}).value || '', high: ($('#apsHi' + i) || {}).value || '' })); };
@@ -16595,6 +16648,26 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true });
       return 'Not saved yet: "' + name + '" mentions fees. ' + msg + ' Everything else you changed is still here.'; };
     const sv = $('#apsSave');
+    // 113: every box of the page, as the record holds it; and the button's part, once its checks pass: what waits goes, then the whole page, so
+    // the choices he left as they were suggested are kept too
+    const readAll = () => { readPreps(); const one = s => $(s).value.replace(/\s+/g, ' ').trim(), c = Object.assign({ note: $('#apsNote').value.trim(), priceWording: $('#apsPriceWords').value.trim().slice(0, 1500), method: val('apsMethod') || 'deadline', basis: val('apsBasis') || 'comparables', plan: val('apsPlan') || null,
+        header: tpl ? 'claude' : val('apsHeader') || 'claude', prep: preps, clip: APPR.CLIP_ID.test(val('apsClip')) ? val('apsClip') : (S.headerOpt || {}).clip || null }, readCommon());
+      if (tpl) Object.assign(c, { name: one('#aptName'), suburbs: $('#aptSuburbs').value.split(',').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean) });
+      else { readParts(); const camp = val('apsCamp'), tabs = {}; APS_TABS.forEach(([k]) => { tabs[k] = !!$(`[data-aps-tab="${k}"]`).checked; });
+        Object.assign(c, { ranges: parts, tabs, preparedFor: one('#apsFor'), suburb: one('#apsSuburb'), suburbLink: APPR.isHill($('#apsSuburb').value) ? '' : one('#apsLink'), methodText: $('#apsMethodText').value.trim(), private_notes: $('#apsPrivate').value.trim(),
+          campaign: !camp ? null : camp === 'weeks' ? { kind: camp, weeks: Math.round(+$('#apsWeeks').value) || 0 } : { kind: camp } }); }
+      return JSON.parse(JSON.stringify(c)); };
+    const took = row => { Object.assign(db, row); Object.assign(rec, row); Object.assign(S, JSON.parse(JSON.stringify(row.setup || {}))); };
+    const putNow = async () => { sv.disabled = true; atBtn(sv, 'Saving...', 'busy'); let r;
+      try { await KEEP.flushAll(); if (KEEP.clash(KK, rec.id)) { sv.disabled = false; atBtn(sv, 'You changed something here on two devices. Choose which to keep first.', 'err'); return false; } r = await apsKeepSend(rec.id, { p: readAll(), was: apsRaw(db, tpl) }, tpl); } catch (e) { r = { error: e }; }
+      sv.disabled = false; if (r.error || !r.data) { atBtn(sv, netErr(r.error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((r.error && r.error.message) || 'try again.'), 'err'); return false; }
+      if (!r.data.ok) { atBtn(sv, 'This was changed on your other device while it was open here. Open the page again to see it.', 'err'); return false; }
+      took(r.data.row); JDIRTY = false; return true; };
+    if (sv) KEEP.mount({ kind: KK, id: rec.id, name: tpl ? 'Template: ' + db.name : 'Appraisal: ' + (rec.address || rec.title || ''), path: tpl ? 'appraisals/templates/' + rec.id : `appraisals/${rec.id}/setup`, srv: apsRaw(db, tpl), slot: '#apsKeep', area: '#apsPage .aps-cols', top: '#apsJumps', bare: ['ranges'], read: readAll,
+      at: Object.assign({ note: '#apsNote', priceWording: '#apsPriceWords', method: '#apsMethod', basis: '#apsBasis', plan: '#apsPlan', plansOff: '#apsOffer', header: '#apsHeader', clip: '#apsClipWrap', prep: '#apsPreps', order: '#apsOrder', off: '#apsOrder', words: '#apsW_closing', dalmore: '#apsW_closing', docs: '#apsDocList', closer: '#apsCloseSignoff', priorities: '#apsPriList' },
+        tpl ? { name: '#aptName', suburbs: '#aptSuburbs' } : { tabs: '#apsTabsMissing', preparedFor: '#apsFor', suburb: '#apsSuburb', suburbLink: '#apsLink', ranges: '#apsParts', campaign: '#apsWeeksWrap', methodText: '#apsMethodText', startDate: '#apsStart', private_notes: '#apsPrivate' }),
+      seen: () => { JDIRTY = false; }, saved: (v, ks, srv, data) => took(data.row),
+      draw: () => { const y = scrollY; viewAppraisalSetup(id, tpl, db).then(() => scrollTo(0, y)); } });
     // 048: a template saves its name, its suburbs and its set-up (set-up only: the database keeps nothing else)
     if (sv && tpl) sv.addEventListener('click', async () => {
       { const fe = feeField(); if (fe) { atBtn(sv, fe, 'err'); return; } }
@@ -16606,12 +16679,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (APPR.CLIP_ID.test(val('apsClip'))) next.headerOpt = Object.assign({}, S.headerOpt || {}, { clip: val('apsClip') });
       const bad = APPR.checkTemplate(name, subs, next) || ((next.prep || []).some(x => !x.what) ? 'Each recommendation in Before you sell needs what to do.' : '');
       if (bad) { atBtn(sv, bad, 'err'); return; }
-      sv.disabled = true; atBtn(sv, 'Saving...', 'busy');
-      const { data, error } = await sb.rpc('agent_appraisal_template_save', { p_id: rec.id, p_name: name, p_suburbs: subs, p_setup: next });
-      sv.disabled = false;
-      if (error || !data) { atBtn(sv, netErr(error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((error && error.message) || 'try again.'), 'err'); return; }
-      Object.assign(S, data.setup || next); rec.name = data.name; rec.suburbs = data.suburbs; JDIRTY = false;
-      atBtn(sv, 'Saved. New appraisals from this template start with these choices; appraisals already started keep their own.', 'ok');
+      if (await putNow()) atBtn(sv, 'Saved. New appraisals from this template start with these choices; appraisals already started keep their own.', 'ok');
     });
     else if (sv) sv.addEventListener('click', async () => {
       { const fe = feeField(); if (fe) { atBtn(sv, fe, 'err'); return; } }
@@ -16628,18 +16696,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const bad = APPR.checkSetup(next, ranges); if (bad) { atBtn(sv, bad, 'err'); return; }
       const w = APPR.writeStandard(next, ranges, { address: rec.address, preparedOn: rec.prepared_on, cat: { PACKAGES: typeof PACKAGES !== 'undefined' ? PACKAGES : {}, ITEMS: typeof ITEMS !== 'undefined' ? ITEMS : {}, CATALOGUE: typeof CATALOGUE !== 'undefined' ? CATALOGUE : [] } });
       const bad2 = APPR.sectionsProblem([w.sections, w.title, next.preparedFor]); if (bad2) { atBtn(sv, bad2, 'err'); return; }
-      sv.disabled = true; atBtn(sv, 'Saving...', 'busy');
-      const { data, error } = await sb.rpc('agent_appraisal_save', { p_id: rec.id, p_setup: next, p_fields: w.fields, p_sections: w.sections, p_title: w.title, p_prepared_for: next.preparedFor, p_private_notes: $('#apsPrivate').value.trim(), p_status: null });
-      sv.disabled = false;
-      if (error || !data) { atBtn(sv, netErr(error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((error && error.message) || 'try again.'), 'err'); return; }
-      Object.assign(rec, data); Object.assign(S, next); JDIRTY = false;
-      atBtn(sv, 'Saved. The appraisal is written in the agreed order: open it or present it below.', 'ok');
+      if (await putNow()) atBtn(sv, 'Saved. The appraisal is written in the agreed order: open it or present it below.', 'ok');
     });
     // 073: the home's timeline card, under the jump links (Tim's working screen for an appraisal)
     if (!tpl && okId(rec.property_id) && $('#apsJumps')) { $('#apsJumps').insertAdjacentHTML('afterend', tlCardSlot(rec.property_id, true, true)); tlMount($('#tlCard'), rec.property_id); }
     top();
   }
   // an appraisal written from its set-up: the page itself (the same drawing as the presentation), Tim's tools and his private notes
+  // 113: something he typed on the set-up isn't in the appraisal: no signal, or it can't be used as it stands
+  const apsKeptHTML = rec => KEEP.peek('appr', rec.id) ? `<div class="card warnc tight no-print" id="apsKept"><p class="small" style="margin:0">Something you typed on the set-up isn't in this appraisal yet. Your words are kept on this device. ${plink(`appraisals/${rec.id}/setup`, 'Open the set-up', 'btn link')}</p></div>` : '';
   async function apsShow(rec, present) {
     const bd = await buyFollow(rec);   // 085: a draft that uses buyer development follows it; a sent one is never touched
     const ev = await apvEvidence(rec);   // LW3 phase C: the comparables, their photos and the market report (none: drawn as phase A)
@@ -16664,7 +16729,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const mockWay = !present && !sent && (noPh || noAd) ? `<p class="small no-print" id="apvWay" style="margin:0 0 8px">${noPh ? 'No photos on the mockup yet. ' + wayLink('absHomeH', 'Choose photos') : ''}${noPh && noAd ? ' ' : ''}${noAd ? 'The advertisement is not ticked for them to see yet. ' + wayLink('absAdHead', 'Finish it') : ''}</p>` : '';
     ABS_GO = null;
     const tools = present ? '' : `<div class="toolbar no-print" id="apvTools">${sent ? '' : plink(`appraisals/${rec.id}/send`, sd && sd.snaps.length ? 'Send updated version' : 'Send to the vendor', 'btn primary')}${plink(`appraisals/${rec.id}/setup`, sent ? 'The set-up' : 'Change the set-up', sent ? 'btn ghost' : 'btn primary')}${plink(`appraisals/${rec.id}/sections`, 'Sections', 'btn ghost')}${qm('Their home as a mockup listing (photos, key details, the advertisement), what you heard, the ideal buyers and the other parts of the appraisal.')}${plink(`appraisals/${rec.id}/comps`, 'Comparables', 'btn ghost')}${okId(rec.property_id) ? '<button class="btn ghost" type="button" data-bdopen>Buyer development</button>' : ''}${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}<button class="btn ghost" type="button" id="apvPrint">Print</button></div>
-      ${mockWay}
+      ${present || sent ? '' : apsKeptHTML(rec)}${mockWay}
       ${prompts.length ? `<div class="card note tight no-print" id="apvPrompts">${prompts.map(p => `<p class="small" style="margin:0 0 6px">${p}</p>`).join('')}</div>` : ''}
       ${sd ? apPendingHTML(rec) + apSentHTML(rec, sd) : ''}
       ${present ? '' : '<section class="card no-print" id="apPri"><h2>Your priorities</h2><p class="small">Loading...</p></section>'}
@@ -16912,7 +16977,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h1>${isUpdate ? 'Send updated version' : 'Send to the vendor'}</h1>
       <p class="lede">For <strong translate="no">${esc(rec.address || rec.title)}</strong>. They sign in with their email and see a private copy. Once it's sent, this copy can't change: to change it later, you make an updated version.</p>
       ${isUpdate ? `<div class="card note tight"><p class="small" style="margin:0">They were sent version ${last.version} on ${esc(fmtDT(last.sent_at))}${sdGone ? ', and you have withdrawn it since' : ''}. Once you send this, everyone you choose sees this version instead.</p></div>` : ''}
-      ${apPendingHTML(rec)}
+      ${apsKeptHTML(rec)}${apPendingHTML(rec)}
       <h2>Who it goes to</h2>
       ${cands.length ? `<div id="apTo">${cands.map((c, i) => `<label class="choice cb"><input type="checkbox" data-apto="${i}" ${pre(c) ? 'checked' : ''}><span class="mark"></span><span><span class="ct" translate="no">${esc(c.name || c.email)}</span><span class="cd"><span translate="no">${esc(c.email)}</span> · ${esc(c.role)}</span></span></label>`).join('')}</div>`
         : '<div class="card warnc tight" id="apTo"><p class="small" style="margin:0">No one on this property has an email address yet. Add the owners on the property file first.</p></div>'}
