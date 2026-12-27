@@ -34,7 +34,9 @@
 --
 -- LOCK ORDER. The form waits for one lock only, the email's (report-signup:<email>), holding nothing. Everything after it is taken without
 --   waiting, inside a block that lets go and tries again (8 tries, at most about 2.4 s of pauses), then answers "busy" with nothing made.
--- UNDO: put the live functions back; the columns stay (rows made meanwhile keep their codes).
+-- UNDO: the door's function and the page go back; the database can stay (the old door never uses the phone's code). Only if the live functions
+--   themselves are put back: drop report_signups_instant_check and report_signups_reach_check with them, or 078's 30 day clean-up, which empties
+--   an email not confirmed, is refused by them and every new sign-up stops. The columns stay.
 
 -- 1. the columns
 alter table public.report_signups add column if not exists instant_at timestamptz;

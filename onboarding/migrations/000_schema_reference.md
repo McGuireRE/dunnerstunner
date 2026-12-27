@@ -1881,6 +1881,31 @@ Tests: tests/address-questions-rollback.js/.sql (the live practice run reads tes
 `--all-of-077` and `--all-of-078` run the older jobs' own tests with 079 on top, local only), tests/text-signup-race.js (cases r and s),
 tests/text-signup.test.js, text-signup-fn.test.js, sales-report-leads.test.js.
 
+## 110_report_ways_in.sql (The sales report's ways in, 27 December 2026; written and tested on the local stand-in only, NOT applied)
+The brief is `REPORT-WAYS-IN-PLAN.md`; the migration's own header has the model. After 079 (and after 078, whose emailed code it reuses).
+- `report_signups` gains `instant_at` (an email was given on the form or on a sale text's pages, and the report opened at once; empty on every row
+  from before), `repeat_of` (the sign-up that already had the email typed: this row is one phone's only, never a person or a lead) and
+  `mail_gave` (what was given through the emailed link, never told to the phone that typed the email; `same` once that phone opened the link).
+- A FORM SIGN-UP MAY NOW HAVE NO EMAIL: `email` is empty and `email_ask` is what was typed until `report_email_proven`. Never read `email_ask` as
+  someone's email, match on it or send to it (only the door does, with their own link). `report_signup_wall` still answers "is the report
+  open"; `report_signup_email(s)` is the confirmed email or null. `report_signups_reach_check` allows it with `instant_at`;
+  `report_signups_mobile_no_email` leaves out rows with `instant_at` (their mobile is typed, not proven).
+- A reader of `report_signups` that means "a person" or "a lead" leaves out `repeat_of is not null` (their `lead_id` and `contact_id` are always empty).
+- `report_signup_join` for a form row not confirmed yet always makes a NEW person, with no email on their record. `report_email_proven` puts it there, and
+  asks "Same person?" when someone else has it. What a repeat's phone gives is a dated "not confirmed" line in the known lead's notes
+  (`report_known_note`: 10 a day, never past the notes' length), and nothing else.
+- Clean-up (`report_signup_guard`): a repeat goes 30 days after its last visit unless a number was checked on it. An unconfirmed form sign-up is a lead,
+  so it stays, and its emailed link has no 30 day end.
+- `report_public_signup` also gives `phone` (this phone's own code); `token` stays the emailed link's, for the email only: THE DOOR MUST NEVER RETURN `token`.
+  `report_public_text_email` gives `now: true` when the report opened. `report_public_report` gives `mail` (`to`, `failed`) to the phone until confirmed.
+- Service role only: `report_public_open_from(p_net, p_tag)` (the whole report for a reader of Tim's emails: no sign-up, nothing kept; 240 an hour a
+  network, then the form) and `report_public_photos_from(p_net, p_tag, p_ids)` (600 an hour, 24 at a time). `report_tag_reader(t)` is the one list
+  of tags: email, newsletter, activepipe, email-..., activepipe-.... `offer_hits.kind` takes `report_reader` and `report_reader_photos`.
+- Tim: `agent_report_signups` and `agent_report_follow` give `email_typed` (typed, not confirmed; null once it is). Show it as text only.
+Tests: tests/report-ways-in-rollback.js/.sql (the practice run reads tests/report-ways-in-practice.sql, built from it), report-ways-in-race.js,
+report-ways-in-older.js (068, 069, 078 and 079's own checks with 110 on top), sales-report-ways-in.test.js, sales-report-fn.test.js,
+sales-report-leads.test.js.
+
 ## Outreach: letters and flyer drops (Prospecting, PROSPECTING-PLAN.md; written and tested on the local stand-in only, NOT yet on the live project)
 Migration `103_outreach.sql`, after `099_leads_cards.sql` and then `101_contact_chips.sql` (and so after 083, 097, 098 and the directory); it stops by itself when one is missing. New tables and
 functions, and eight functions that join two records replaced with only lines marked 103 added (JOINS, below). Nothing here emails, texts or leaves the portal.
