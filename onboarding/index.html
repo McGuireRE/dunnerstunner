@@ -3713,6 +3713,23 @@ body:has([data-pf-head]) { overflow-x: clip; }
   body.pnav-on .pf-circle { width: 116px; height: 116px; font-size: 44px; }
 }
 @media print { .pf-head { height: auto; min-height: 0; background: none; color: inherit; margin: 0 0 10px; } .pf-hbg, .pf-circle, .pf-head::after { display: none !important; } .pf-ht h1, .pf-hs { color: #000; text-shadow: none; } }
+/* 113: a page that saves as Tim types: the line at the top right, two versions of one box, and work he was cut off from */
+.p-up-row:has(.kp-line:not([hidden])) { display: flex; align-items: center; justify-content: space-between; gap: 12px; position: sticky; top: 0; z-index: 5; background: var(--bg); padding-bottom: 6px; }
+.kp-line { font-size: 14px; font-weight: 600; text-align: right; color: var(--muted); }
+.kp-line[data-kind="ok"] { color: var(--ok-text, var(--ok)); }
+.kp-line[data-kind="warn"] { color: var(--warn-text, var(--warn)); }
+.kp-line[data-kind="err"] { color: var(--err, var(--accent)); }
+.kp-foot { align-items: center; }
+.kp-bad { margin: 6px 0 0; color: var(--warn-text, var(--warn)); }
+.kp-clash { margin: 8px 0 0; }
+.kp-clash p, .kp-cut p { margin: 0; }
+.kp-clash .toolbar, .kp-cut .toolbar { margin: 8px 0 0; }
+.kp-other { padding: 8px 10px; margin: 6px 0 0 !important; background: var(--surface); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kp-cut { margin: 0 0 10px; }
+.kp-here { margin-left: 8px; font-size: 13px; color: var(--warn-text, var(--warn)); }
+.kp-h { margin-top: 0; }
+.kp-lost { flex: 1 1 100%; position: relative; z-index: 1; } .needs li:has(> .kp-lost) { flex-wrap: wrap; }
+@media print { .kp-cut, .kp-clash, .kp-foot { display: none !important; } }
 </style>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
@@ -15155,6 +15172,252 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 
 </script>
 <script>
+// Pages that save as Tim types (Tim, 28 December 2026: "I don't want to lose information if the screen is lost, someone interjects or calls,
+// or i forget to hit save. Maybe a confirm draft option so that i know that the work was interrupted").
+// The rules of one page's record, with nothing about the page or the database in here, so they are tested alone (keep-core.test.js).
+//
+// A record is one page's boxes: a lead, a person, a home's facts, a draft appraisal. It lives on the device, and holds
+//   srv    what the database is known to have in each box           open   what each box held when this visit began (for "Undo my changes")
+//   v      what he has typed and the database hasn't said it has    base   what the database had when he began that (it refuses the save if
+//   tried  words sent with no answer back: they may have landed            another device has changed it since)
+//   other  the other device's words, where both changed one box     bad    why a box can't be used yet; its words are kept all the same
+//   cut    { at, f }: he was cut off part way through, in box f. A reminder only: it never holds words back, and never stops him
+(function (root) {
+  'use strict';
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  // the same content whatever order the database keeps its keys in; nothing and an empty box are one thing
+  const norm = x => x == null ? '' : Array.isArray(x) ? x.map(norm) : typeof x === 'object' ? Object.keys(x).sort().reduce((o, k) => { const v = norm(x[k]); if (v !== '') o[k] = v; return o; }, {}) : typeof x === 'string' ? x.replace(/\r\n?/g, '\n').trim() : x;
+  const same = (a, b) => JSON.stringify(norm(a)) === JSON.stringify(norm(b));
+  // his own words come back: some boxes are kept by the database with their line breaks as spaces
+  const echo = (a, b) => { const flat = x => typeof x === 'string' ? x.replace(/\s+/g, ' ') : x; return same(flat(a), flat(b)); };
+  const recNew = (key, meta) => Object.assign({ key, name: '', path: '' }, meta, { visit: '', srv: {}, open: {}, v: {}, base: {}, tried: {}, other: {}, bad: {}, cut: null, err: '', saved: null, at: null });
+  const drop = (r, f) => ['v', 'base', 'tried', 'other', 'bad'].forEach(k => { delete r[k][f]; });
+  // the page opens (or is read again): what the database has now. A box with words of his still waiting keeps them, and what they began from
+  function opened(r, srv, visit) {
+    Object.keys(srv).forEach(f => { r.srv[f] = srv[f]; if (has(r.v, f) && same(r.v[f], srv[f])) drop(r, f); });
+    if (visit && visit !== r.visit) { r.visit = visit; r.open = {}; }
+    return r;
+  }
+  const shown = (r, f) => has(r.v, f) ? r.v[f] : r.srv[f];
+  function edit(r, f, value, now) {
+    if (!has(r.open, f)) r.open[f] = shown(r, f);
+    r.err = ''; delete r.bad[f]; r.at = now || r.at;
+    if (!has(r.v, f)) { if (same(value, r.srv[f])) return r; r.base[f] = r.srv[f]; }
+    r.v[f] = value;
+    // back to what the database has: nothing to save, unless words sent earlier may have landed or the other device's are still to settle
+    if (same(value, r.base[f]) && !has(r.tried, f) && !has(r.other, f)) drop(r, f);
+    return r;
+  }
+  const waiting = r => Object.keys(r.v);
+  const pending = r => waiting(r).length > 0;
+  const clashes = r => Object.keys(r.other);
+  // what goes now: check(f, value, all) says why a box can't be used yet, or ''. null: nothing can go
+  function next(r, check) {
+    const p = {}, was = {}; r.bad = {};
+    const all = Object.assign({}, r.srv, r.v);
+    waiting(r).forEach(f => { if (has(r.other, f)) return; const no = check ? check(f, r.v[f], all) : ''; if (no) { r.bad[f] = no; return; } p[f] = r.v[f]; was[f] = r.base[f] === undefined ? null : r.base[f]; });
+    const fs = Object.keys(p); if (!fs.length) return null;
+    fs.forEach(f => { (r.tried[f] = r.tried[f] || []).push(p[f]); if (r.tried[f].length > 6) r.tried[f].shift(); });
+    return { p, was, visit: r.visit };
+  }
+  // the database's answer. ok: what went is saved, and a box typed in since goes next. stale: { box: what it holds } for each that another
+  // device changed, and nothing was saved; words of his own that landed with their answer lost are not another device's
+  function sent(r, s, ans, now) {
+    if (ans && ans.ok) {
+      Object.keys(s.p).forEach(f => { const got = ans.now && has(ans.now, f) ? ans.now[f] : s.p[f]; r.srv[f] = got; delete r.tried[f];
+        if (!has(r.v, f)) return; if (same(r.v[f], s.p[f])) drop(r, f); else r.base[f] = got; });
+      r.saved = now || null; r.err = ''; return r;
+    }
+    const st = (ans && ans.stale) || {};
+    Object.keys(st).forEach(f => { r.srv[f] = st[f]; if (!has(r.v, f)) return;
+      if ((r.tried[f] || []).slice(0, -1).some(x => echo(x, st[f]))) { r.base[f] = st[f]; r.tried[f] = []; return; }
+      if (echo(r.v[f], st[f])) return drop(r, f); r.other[f] = st[f]; });
+    return r;
+  }
+  // refused by the database, or it couldn't be reached: the words stay. sure: it answered, so what went certainly did not land
+  function failed(r, s, msg, sure) { if (sure) Object.keys(s.p).forEach(f => { if (r.tried[f]) { r.tried[f].pop(); if (!r.tried[f].length) delete r.tried[f]; } }); r.err = msg || ''; return r; }
+  // his answer where two devices changed one box: 'mine', 'theirs', or 'both' (words only: this device's first)
+  function pick(r, f, how) {
+    if (!has(r.other, f)) return r; const t = r.other[f]; delete r.other[f]; delete r.tried[f]; r.srv[f] = t;
+    if (how === 'theirs') { drop(r, f); return r; }
+    r.base[f] = t; if (how === 'both') r.v[f] = [r.v[f], t].map(x => String(x == null ? '' : x).trim()).filter(Boolean).join('\n');
+    if (same(r.v[f], t)) drop(r, f);
+    return r;
+  }
+  // "Undo my changes": every box back to what it held when this visit began, saved like any other change. Gives what it took away, for "Put them back"
+  const changed = r => Object.keys(r.open).filter(f => !same(shown(r, f), r.open[f]));
+  function undo(r, now) { const took = {}; changed(r).forEach(f => { took[f] = shown(r, f); if (has(r.other, f)) pick(r, f, 'mine'); edit(r, f, r.open[f], now); }); return took; }
+  const redo = (r, took, now) => { Object.keys(took).forEach(f => edit(r, f, took[f], now)); return r; };
+  // cut off part way: a call, the screen locking, the page closing. The first time stands until he says it is finished
+  function cut(r, at, f) { if (!r.cut) r.cut = { at, f: f || '' }; return r; }
+  function finished(r) { r.cut = null; return r; }
+  // nothing to keep on the device: all saved, and nothing marked
+  const idle = r => !pending(r) && !r.cut;
+  // the one line at the top of the page: [kind, words]. o: { off: no signal, busy, here: 'phone' or 'laptop', time(at) }
+  function line(r, o) {
+    const bad = Object.keys(r.bad)[0], where = 'this ' + (o.here || 'device');
+    if (clashes(r).length) return ['warn', 'Two versions: choose one'];
+    if (r.err) return ['err', 'Not saved: ' + r.err];
+    if (pending(r) && o.off) return ['warn', `No signal. Kept on ${where}`];
+    if (bad) return ['warn', 'Kept, not used yet'];
+    if (pending(r) || o.busy) return ['busy', 'Saving...'];
+    return r.saved ? ['ok', 'Saved ' + o.time(r.saved)] : ['ok', ''];
+  }
+  const API = { recNew, opened, shown, edit, pending, waiting, clashes, next, sent, failed, pick, changed, undo, redo, cut, finished, idle, line, same };
+  root.KEEPC = API;
+  if (typeof module !== 'undefined' && module.exports) module.exports = API;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+// Pages that save as Tim types: the one copy of the store, the timer, the line at the top, the two-versions card, "Undo my changes", the mark for
+// work that was cut off, and Home's list of it. The rules of a record are keep-core.js's; what a page's boxes are and which call saves them is the
+// page's own (a kind). onboarding/AUTOSAVE-PLAN.md.
+//   const KEEP = window.KEEPUI(H)
+//     .kind(k, { fields: { box: { label, type } }, check(box, value, all), send(id, sent), settle(id, visit), hint })
+//                              type 'words' saves a second after he stops; 'fig' (a figure, a date, a link) only once he leaves the box, so half a
+//                              figure is never saved. send answers { data, error }, data as keep-core's sent() takes it
+//     .mount({ kind, id, name, path, srv, boxes: { box: selector }, slot, saved(values) })   the page is drawn: his kept words go back in its boxes
+//     .leave()                 the page is about to go: what waits is sent, and nothing is marked, as he left by his own tap
+//     .drop(kind, id)          this record is finished with (the lead closed, the appraisal sent): nothing of it is kept
+//     .home()                  fills Home's part (#pKeep)
+//     .waiting()               how many records hold words the database hasn't got, for signing out
+(function () {
+  const PAUSE = 900, AWAY = 60000;   // AWAY: gone from the screen this long, and he was cut off; back sooner, he only looked at something else
+  window.KEEPUI = function (H) {
+    const K = window.KEEPC, { $, $$, esc } = H, KINDS = {}, MEM = {}, ON = new Map(), RUN = {}, OFFL = {}, T = {}, TOOK = {}; let JUMP = '';
+    const pre = () => `mre-keep:${H.me()}:`, full = key => pre() + key, blank = v => v == null || v === '';
+    const raw = k => { if (MEM[k]) return MEM[k]; try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (_) { return null; } };
+    const read = key => raw(full(key));
+    function write(r) { const k = full(r.key); try { if (K.idle(r) && !ON.has(r.key)) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(r)); delete MEM[k]; } catch (_) { MEM[k] = r; } }   // a full or blocked store: this tab's memory
+    const gone = key => { const k = full(key); delete MEM[k]; try { localStorage.removeItem(k); } catch (_) { } };
+    function all() { const p = pre(), ks = new Set(Object.keys(MEM)); try { for (let i = 0; i < localStorage.length; i++) ks.add(localStorage.key(i)); } catch (_) { } return [...ks].filter(k => k && k.startsWith(p)).map(raw).filter(r => r && r.key && KINDS[r.kind]); }
+    const here = () => matchMedia('(max-width: 899px)').matches ? 'phone' : 'laptop', other = () => 'your other device';
+    const at = t => H.apTime(t), when = t => H.nzDay(t) === H.nzDay(Date.now()) ? at(t) : `${at(t)} on ${H.shortDay(t)}`;
+    const typeOf = (r, f) => ((KINDS[r.kind].fields[f] || {}).type) || 'words', labelOf = (r, f) => (KINDS[r.kind].fields[f] || {}).label || 'This';
+    // a price typed as $720,000 is kept as 720000, once it is a whole figure; anything else stays as typed, and is said to be wrong
+    const tidy = (r, f, v) => { if (typeOf(r, f) !== 'fig' || !(KINDS[r.kind].fields[f] || {}).money) return v; const n = String(v).replace(/[$,\s]/g, ''); return /^\d*$/.test(n) ? n : v; };
+
+    /* ── sending ── */
+    async function flush(key) {
+      while (RUN[key]) await RUN[key];
+      let r = read(key); if (!r || !K.pending(r)) return paint(key);
+      if (H.offline()) { OFFL[key] = true; return paint(key); }
+      let done; RUN[key] = new Promise(x => { done = x; }); const kind = KINDS[r.kind]; paint(key);
+      try {
+        for (let n = 0; n < 8; n++) {
+          r = read(key); if (!r) break;
+          const M = ON.get(key), typing = M && M.typing, s = K.next(r, (f, v, a) => f === typing && typeOf(r, f) === 'fig' ? 'typing' : kind.check ? kind.check(f, v, a) : '');
+          Object.keys(r.bad).forEach(f => { if (r.bad[f] === 'typing') delete r.bad[f]; }); write(r); if (!s) break;
+          let q; try { q = await kind.send(r.id, s); } catch (e) { q = { error: e }; }
+          r = read(key) || r;
+          if (q.error || !q.data) {
+            if (H.netErr(q.error) || await H.refused(q.error)) { OFFL[key] = true; K.failed(r, s, ''); } else { OFFL[key] = false; K.failed(r, s, String((q.error && q.error.message) || 'try again.'), true); }
+            write(r); break;
+          }
+          OFFL[key] = false; const was = K.clashes(r).length; K.sent(r, s, q.data, Date.now()); write(r);
+          if (q.data.ok && M && M.o.saved) M.o.saved(Object.keys(r.srv).reduce((o, f) => { o[f] = K.shown(r, f); return o; }, {}));
+          if (K.clashes(r).length > was) clashDraw(key);
+        }
+      } finally { delete RUN[key]; done(); }
+      paint(key);
+    }
+    const soon = (key, ms) => { clearTimeout(T[key]); T[key] = setTimeout(() => flush(key), ms); };
+    function sync() { if (!H.on() || H.offline()) return; all().forEach(r => { if (K.pending(r) && !r.err && K.waiting(r).some(f => !(f in r.other) && !(f in r.bad))) flush(r.key); }); }
+
+    /* ── the page ── */
+    const boxOf = (M, f) => { const s = M.o.boxes[f]; return s ? $(s) : null; };
+    const put = (el, v) => { const x = blank(v) ? '' : String(v); if (el.value !== x) el.value = x; };
+    function mount(o) {
+      const kind = KINDS[o.kind], key = `${o.kind}:${o.id}`, old = read(key), M = { o, key, typing: null, typedAt: 0, lastBox: '', els: {} };
+      const r = K.opened(old || K.recNew(key, {}), o.srv, ON.has(key) && old ? old.visit : H.uid()); Object.assign(r, { kind: o.kind, id: o.id, name: o.name || r.name, path: o.path || r.path });
+      const again = ON.get(key); if (again) { M.typedAt = again.typedAt; M.lastBox = again.lastBox; const was = (Object.values(again.els)[0] || document.body).closest('details'), s = $(o.slot), d = s && s.closest('details'); if (was && d && was !== d && was.open) d.open = true; }
+      ON.set(key, M); write(r);
+      Object.keys(o.boxes).forEach(f => { const el = boxOf(M, f); if (!el) return; M.els[f] = el; el.setAttribute('data-nodirty', ''); el.dataset.keep = f; put(el, K.shown(r, f));
+        el.addEventListener('input', () => { const x = read(key) || r; M.typing = f; M.typedAt = Date.now(); M.lastBox = f; delete TOOK[key]; K.edit(x, f, tidy(x, f, el.value), M.typedAt); write(x); note(M, x, f); paint(key); if (typeOf(x, f) === 'words') soon(key, PAUSE); });
+        el.addEventListener('focusout', () => { M.typing = null; const x = read(key); if (x && K.pending(x)) soon(key, 120); });
+        el.addEventListener('change', () => { if (el.tagName === 'SELECT' || el.type === 'date') { M.typing = null; soon(key, 120); } }); });
+      frame(M); banner(key); clashDraw(key); if (JUMP === key) { JUMP = ''; const c = $(`[data-kpcut="${CSS.escape(key)}"]`) || $('[data-kpclash]') || $(o.slot); setTimeout(() => { if (c && c.isConnected) c.scrollIntoView({ block: 'center' }); }, 60); } paint(key); if (K.pending(r)) soon(key, 200);
+      return r;
+    }
+    // the undo row under the boxes, where the Save button was
+    function frame(M) { const s = $(M.o.slot); if (!s) return; s.innerHTML = '<div class="toolbar kp-foot"><button class="btn ghost" type="button" data-kpundo hidden>Undo my changes</button><span class="small" data-kpsay role="status"></span></div>';
+      $('[data-kpundo]', s).addEventListener('click', () => { const r = read(M.key); if (!r) return; if (TOOK[M.key]) { K.redo(r, TOOK[M.key], Date.now()); delete TOOK[M.key]; } else TOOK[M.key] = K.undo(r, Date.now());
+        write(r); fill(M, r); clashDraw(M.key); paint(M.key); flush(M.key); }); }
+    const fill = (M, r) => Object.keys(M.els).forEach(f => { put(M.els[f], K.shown(r, f)); note(M, r, f); });
+    // why a box can't be used yet, under it
+    function note(M, r, f) { const el = M.els[f]; if (!el) return; let n = $(`#kpBad-${f}`, el.parentElement); const no = r.bad[f]; if (!no) { if (n) n.remove(); el.removeAttribute('aria-invalid'); return; }
+      if (!n) { n = document.createElement('p'); n.className = 'small kp-bad'; n.id = `kpBad-${f}`; n.setAttribute('role', 'status'); el.insertAdjacentElement('afterend', n); } n.textContent = `Not used yet: ${no}`; el.setAttribute('aria-invalid', 'true'); }
+    // one box changed on two devices: both versions, and he chooses. Nothing is written over until he does
+    function clashDraw(key) {
+      const M = ON.get(key), r = read(key); if (!M || !r) return;
+      Object.keys(M.els).forEach(f => { const el = M.els[f], old = $(`[data-kpclash="${f}"]`, el.parentElement); if (old) old.remove(); if (!(f in r.other)) return;
+        el.insertAdjacentHTML('afterend', `<div class="card warnc tight kp-clash" data-kpclash="${esc(f)}" role="group" aria-label="${esc('Two versions of ' + labelOf(r, f))}"><p class="small"><b>You also changed this on ${other()}.</b></p><p class="kp-other" translate="no">${blank(r.other[f]) ? '<i>Nothing: it was cleared there</i>' : esc(r.other[f])}</p>
+          <div class="toolbar"><button class="btn ghost" type="button" data-how="mine">Keep this one</button><button class="btn ghost" type="button" data-how="theirs">Use the other one</button>${typeOf(r, f) === 'words' && !blank(r.other[f]) ? '<button class="btn ghost" type="button" data-how="both">Keep both</button>' : ''}</div></div>`);
+        $$(`[data-kpclash="${f}"] [data-how]`, el.parentElement).forEach(b => b.addEventListener('click', () => { const x = read(key); K.pick(x, f, b.dataset.how); write(x); fill(M, x); clashDraw(key); paint(key); el.focus({ preventScroll: true }); flush(key); }));
+        const d = el.closest('details'); if (d) d.open = true; });
+    }
+    // "You were part way through this": where he was, and one tap to say it is finished
+    function banner(key) {
+      const M = ON.get(key), r = read(key), old = $(`[data-kpcut="${CSS.escape(key)}"]`), tag = $('.kp-here'); if (old) old.remove(); if (tag && M && Object.values(M.els).some(e => e.closest('details, section') && e.closest('details, section').contains(tag))) tag.remove();
+      if (!M || !r || !r.cut) return; const s = $(M.o.slot), top = s && (s.closest('details') || s.closest('section')); if (!top) return;
+      top.insertAdjacentHTML('beforebegin', `<div class="card warnc tight kp-cut" data-kpcut="${esc(key)}" role="status"><p class="small"><b>You were part way through this at ${esc(when(r.cut.at))}.</b> Everything you typed is here. Carry on, or say it's finished.</p><div class="toolbar"><button class="btn ghost" type="button" data-kpgo>Carry on</button><button class="btn ghost" type="button" data-kpfin>It's finished</button></div></div>`);
+      const el = M.els[r.cut.f], c = $(`[data-kpcut="${CSS.escape(key)}"]`), l = el && el.id && $(`label[for="${el.id}"]`); if (l) l.insertAdjacentHTML('beforeend', '<span class="kp-here">You were here</span>');
+      $('[data-kpgo]', c).addEventListener('click', () => { const d = top.closest('details'); if (d) d.open = true; if (el) { el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true }); } });
+      $('[data-kpfin]', c).addEventListener('click', () => { const x = read(key); if (!x) return; K.finished(x); write(x); M.typedAt = 0; banner(key); say(M, 'Marked finished.'); });
+    }
+    const say = (M, t) => { const e = $(M.o.slot + ' [data-kpsay]'); if (e) e.textContent = t; };
+    // the line at the top right, for every record on the page: the one that most needs him wins
+    const RANK = { err: 4, warn: 3, busy: 2, ok: 1 };
+    // a part of the page put away or drawn without its boxes (a goal folded shut) is no longer on the page: its words go, and it is let go of
+    // Given two seconds first: a page being drawn again puts its boxes straight back, and that is the same visit
+    const prune = () => ON.forEach((M, key) => { const L = Object.values(M.els); if (!L.length || L.some(e => e.isConnected)) { M.lost = 0; return; } M.typing = null;
+      if (!M.lost) { M.lost = Date.now(); setTimeout(prune, 2100); } else if (Date.now() - M.lost > 2000) { ON.delete(key); letGo(M); } });
+    function paint(key) {
+      prune();
+      const M = ON.get(key), r = M && read(key);
+      if (M && r) { Object.keys(M.els).forEach(f => note(M, r, f)); const u = $(M.o.slot + ' [data-kpundo]'); if (u) { const n = K.changed(r).length; u.hidden = !n && !TOOK[key]; u.textContent = TOOK[key] ? 'Put my changes back' : 'Undo my changes'; } }
+      const el = H.lineAt(); if (!el) return; let best = null;
+      ON.forEach((m, k) => { const x = read(k); if (!x) return; const l = K.line(x, { off: OFFL[k] || H.offline(), busy: !!RUN[k], here: here(), time: at }); if (m.typing && l[0] === 'busy' && !RUN[k] && typeOf(x, m.typing) === 'fig') l[1] = 'Saves when you leave the box'; if (l[1] && (!best || RANK[l[0]] > RANK[best[0]] || (l[0] === 'ok' && best[0] === 'ok' && (x.saved || 0) > best[2]))) best = [l[0], l[1], x.saved || 0]; });
+      el.hidden = !best; if (best) { el.dataset.kind = best[0]; if (el.textContent !== best[1]) el.textContent = best[1]; } else el.textContent = '';
+    }
+
+    /* ── cut off, and leaving ── */
+    let hid = null;
+    // only while he was in the middle of it: his cursor still in a box he had typed in, typing in the last minute, or words not yet saved
+    // (one page, one mark: what he typed in last)
+    function cutNow(t) { prune(); const L = [], last = Math.max(0, ...[...ON.values()].map(M => M.typedAt)); ON.forEach((M, key) => { const r = read(key); if (!r || r.cut || !M.typedAt || M.typedAt !== last) return; const inBox = M.lastBox && M.els[M.lastBox] === document.activeElement;
+      if (!inBox && t - M.typedAt > AWAY && !K.pending(r)) return; K.cut(r, M.typedAt, M.lastBox); write(r); L.push(key); }); return L; }
+    function away() { if (!H.on() || hid) return; const t = Date.now(); hid = { t, keys: cutNow(t) }; ON.forEach((M, key) => { clearTimeout(T[key]); flush(key); }); }
+    function back() { const h = hid; hid = null; if (!h) return; const quick = Date.now() - h.t < AWAY; h.keys.forEach(key => { if (quick) { const r = read(key); if (r) { K.finished(r); write(r); } } else banner(key); }); sync(); }
+    async function leave() { const L = [...ON.values()]; if (!L.length) return; hid = null; ON.clear(); L.forEach(M => clearTimeout(T[M.key]));
+      const el = H.lineAt(); if (el) { el.hidden = true; el.textContent = ''; }
+      L.forEach(letGo); }
+    function letGo(M) { const r = read(M.key); if (!r) return; const kind = KINDS[r.kind], visit = r.visit, id = r.id, typed = !!M.typedAt; write(r); delete TOOK[M.key];
+      flush(M.key).then(() => { const x = read(M.key); if (kind.settle && typed && !(x && K.pending(x))) kind.settle(id, visit); }); }
+    function start() {
+      document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' ? away() : back()); window.addEventListener('pagehide', away); window.addEventListener('pageshow', back);
+      window.addEventListener('online', sync); window.addEventListener('offline', () => ON.forEach((M, k) => paint(k)));
+      let locked = false; setInterval(() => { const l = H.locked(); if (l && !locked) cutNow(Date.now()).forEach(banner); locked = l; }, 2000); setInterval(sync, 20000);
+      window.addEventListener('storage', e => ON.forEach((M, key) => { if (e.key !== full(key)) return; const r = read(key); if (!r) return; Object.keys(M.els).forEach(f => { if (M.els[f] !== document.activeElement) put(M.els[f], K.shown(r, f)); }); paint(key); }));   // another tab on this device shares the record
+    }
+
+    /* ── Home ── */
+    function home() {
+      const box = $('#pKeep'); if (!box) return 0; const L = all().filter(r => r.cut || K.pending(r)).sort((a, b) => ((b.cut || {}).at || b.at || 0) - ((a.cut || {}).at || a.at || 0));
+      box.innerHTML = L.length ? `<h3 class="kp-h">Part way through</h3><ul class="needs">${L.map(r => `<li data-kp="${esc(r.key)}"><div class="what"><strong translate="no">${esc(r.name || 'A page')}</strong><span class="small">${esc(K.clashes(r).length ? 'Changed on two devices. Choose which to keep' : r.err ? 'Not saved: ' + r.err : r.cut ? `You were interrupted at ${when(r.cut.at)}. Your words are kept` : 'Kept on this device, not saved yet')}</span></div><span class="needbtns">${H.plink(r.path, 'Carry on', 'btn ghost rowgo')}${r.cut && !K.pending(r) ? '<button class="btn link" type="button" data-kpfin>It\'s finished</button>' : ''}</span>${r.err ? `<details class="kp-lost"><summary>What you typed</summary>${K.waiting(r).map(f => `<p class="small"><b>${esc(labelOf(r, f))}</b></p><p class="kp-other" translate="no">${esc(r.v[f])}</p>`).join('')}<button class="btn link" type="button" data-kpgone>Let it go</button></details>` : ''}</li>`).join('')}</ul>` : '';
+      $$('.rowgo', box).forEach(a => a.addEventListener('click', () => { JUMP = a.closest('[data-kp]').dataset.kp; }));   // straight to where he was, not the top of the page
+      $$('[data-kpfin]', box).forEach(b => b.addEventListener('click', () => { const key = b.closest('[data-kp]').dataset.kp, r = read(key); if (r) { K.finished(r); write(r); } home(); H.counted(); }));
+      // what can't be saved any more (the lead has gone, the person was joined to another): his words to copy, and a way to be rid of them
+      $$('[data-kpgone]', box).forEach(b => b.addEventListener('click', () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to remove these words'; return; } gone(b.closest('[data-kp]').dataset.kp); home(); H.counted(); }));
+      return L.length;
+    }
+    return { kind: (k, d) => { KINDS[k] = d; }, mount, leave, home, start, sync, flushAll: () => Promise.all([...ON.keys()].map(flush)), drop: (k, id) => { const key = `${k}:${id}`; ON.delete(key); clearTimeout(T[key]); gone(key); paint(key); }, waiting: () => all().filter(K.pending).length, has: (k, id) => ON.has(`${k}:${id}`), count: () => all().filter(r => r.cut || K.pending(r)).length };
+  };
+})();
+
+</script>
+<script>
 // Pipeline views, part B (108; onboarding/PIPELINE-PLAN.md): a home's touch points and what it is tied in with, on its own timeline page, and
 // every home's timeline at once on Leads. All paths lead to the one home: a row here opens that home's timeline page, and nothing here keeps or
 // changes a date. The stages are drawn with the shared timeline engine (timeline-core.js, TLC). app.js hands in what it already has (H).
@@ -16628,6 +16891,8 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     if (kept.length && !window.confirm(`${ticks ? `${ticks} letterbox ${ticks === 1 ? 'tick is' : 'ticks are'} kept on this phone and not saved yet. ${ticks === 1 ? 'It stays' : 'They stay'} on this phone and ${ticks === 1 ? 'saves' : 'save'} next time you sign in. ` : ''}${told ? `${told} letterbox ${told === 1 ? 'tick' : 'ticks'} didn't go as you tapped ${told === 1 ? 'it' : 'them'}. Why is in Prospecting, and stays there until you tap OK. ` : ''}Sign out now?`)) return;
     const bds = IS_AGENT ? buyWaiting() : 0;   // 085: the same for buyer development
     if (bds && !window.confirm(`Buyer development for ${bds === 1 ? 'a home isn\'t' : bds + ' homes isn\'t'} saved yet. ${Object.keys(BUY.mem).length ? 'This browser can\'t keep a copy, so your changes are lost if you sign out now. Sign out anyway?' : 'Your changes stay on this device until you sign in here again. Sign out now?'}`)) return;
+    const kps = IS_AGENT && PORTAL ? (await KEEP.flushAll(), KEEP.waiting()) : 0;   // 113: the same for a page that saves as he types
+    if (kps && !window.confirm(`What you typed on ${kps === 1 ? 'one page isn\'t' : kps + ' pages isn\'t'} saved yet. It stays on this device until you sign in here again. Sign out now?`)) return;
     INS_EPOCH++;   // a save still on its way finishes without writing anything back to the phone
     try { inspIds().forEach(id => localStorage.removeItem('inspQ:' + id)); localStorage.removeItem('inspOpen'); localStorage.removeItem(AGENT_MARK); } catch (_) { }
     INS = null; Object.keys(INS_STATE).forEach(k => { delete INS_STATE[k]; });
@@ -16689,7 +16954,7 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   function lkCoded() {
     if ($('#codePage')) { if (lkCoded.on) return; lkCoded.on = true; return boot().finally(() => { lkCoded.on = false; }); }
     lkRefused.p = null; LK.codeDone(); if (OFF.on) return portalResume();
-    if (IS_AGENT) { rqSignedIn(); fvSyncAll(); buySyncAll(); inspSyncAll(); capSendAll(); outBack(); }
+    if (IS_AGENT) { rqSignedIn(); fvSyncAll(); buySyncAll(); KEEP.sync(); inspSyncAll(); capSendAll(); outBack(); }
   }
   // The database says "not the agent", or refuses his work, on a device it last confirmed as his: this sign-in may be older than the code. The
   // server is asked what the account has now (never for anyone else): { due, factors } or { gone } when this sign-in has ended.
@@ -28348,6 +28613,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // open the page for an address (after sign-in, a typed or saved address, back and forward, the menu and links)
   async function portalOpen(path) {
     tlShowEnd();   // Show the campaign ends when an address opens, and only then
+    KEEP.leave();   // 113: what he typed on the page he leaves is sent as he goes
     const hit = ROUTES.map(([re, view, open]) => [re.exec(path), view, open]).find(x => x[0]);
     NAV_SEQ++; NAV_FRESH = null; CUR = path; PAD_STARTED = padStartedKept(path); portalView(hit ? hit[1] : '');
     { const cs = $('#capSent'); if (cs && cs.dataset.at !== path) cs.remove(); }   // "Saved to Leads" belonged to the page he was on
@@ -28500,7 +28766,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   function portalMount() {
     const up = document.createElement('div'); up.className = 'p-up-row no-print'; up.id = 'pUpRow'; up.hidden = true;
-    up.innerHTML = '<a class="p-up" id="pUp" href="' + esc(PORTAL_BASE) + '" data-plink=""><b aria-hidden="true">‹</b><span></span></a>';   // the arrow, then the words
+    up.innerHTML = '<a class="p-up" id="pUp" href="' + esc(PORTAL_BASE) + '" data-plink=""><b aria-hidden="true">‹</b><span></span></a><span class="kp-line" id="pKeepLine" role="status" hidden></span>';   // the arrow, then the words. 113: "Saved 10:52am", on a page that saves as he types
     main().parentNode.insertBefore(up, main());
     const pb = document.createElement('div'); pb.className = 'p-up-row p-bar-row no-print'; pb.id = 'pBar'; pb.hidden = true; main().parentNode.insertBefore(pb, main());
     const pr = document.createElement('div'); pr.className = 'p-up-row pr-top no-print'; pr.id = 'prTop'; pr.hidden = true; main().parentNode.insertBefore(pr, main());
@@ -28546,7 +28812,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // after sign-in: the address on screen, or the one asked for before the sign-in link, or an unfinished inspection, or Home
   async function portalBoot() {
-    inspSyncAll(); fvSyncAll(); buySyncAll(); capSendAll(); outSendAll().then(outFresh);   // 060: quick captures kept on this phone send when the portal opens
+    if (!portalBoot.kept) { portalBoot.kept = true; KEEP.start(); }
+    inspSyncAll(); fvSyncAll(); buySyncAll(); KEEP.sync(); capSendAll(); outSendAll().then(outFresh);   // 060: quick captures kept on this phone send when the portal opens
     let path = portalPath();
     const back = portalReturnTake();
     if (!path && back) { path = back; try { history.replaceState({ portal: path }, '', PORTAL_BASE + path); } catch (_) { } }
@@ -28617,7 +28884,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       SESSION = s; IS_AGENT = !!a.data;
       if (!IS_AGENT) return boot();
       try { localStorage.setItem(AGENT_MARK, String(s.user.email || '').toLowerCase()); } catch (_) { }
-      setAgentNav(); siteReady(); rqSignedIn(); fvSyncAll(); buySyncAll(); inspSyncAll(); capSendAll(); outBack();
+      setAgentNav(); siteReady(); rqSignedIn(); fvSyncAll(); buySyncAll(); KEEP.sync(); inspSyncAll(); capSendAll(); outBack();
       // a page that needed signal, Home and the Leads list open again with the records; work on screen stays as it is
       if (OFF.needed || CUR === '' || CUR === 'leads' || CUR === 'diary') { OFF.needed = false; portalOpen(CUR || ''); }
     } finally { OFF.resuming = false; }
@@ -28657,7 +28924,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // the Feed: what needs him, then the news (what a vendor did that asks nothing of him). Done and the like redraw this and nothing else.
   let HOME_SEQ = 0, HOME_N = 0;   // HOME_N: how many need him, without what waits from Claude (111), which has its own cards above the rest
-  function homeCount() { const w = OFF.on ? 0 : CLU.waiting(), n = HOME_N + w, ok = $('#pNeeds > .okc'); $$('[data-phn]').forEach(x => { x.textContent = n || ''; }); if (ok) ok.hidden = w > 0; }
+  function homeCount() { const w = (OFF.on ? 0 : CLU.waiting()) + KEEP.count(), n = HOME_N + w, ok = $('#pNeeds > .okc'); $$('[data-phn]').forEach(x => { x.textContent = n || ''; }); if (ok) ok.hidden = w > 0; }
   async function homeFeed() {
     const s = ++HOME_SEQ, box = $('#pNeeds'); if (!box) return;
     let tidy = null;
@@ -28689,7 +28956,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="ph-cols">${dyColHTML()}
         <section class="ph-col ph-feed" aria-labelledby="d-feed"><div class="ph-head"><h2 id="d-feed">Feed<span class="ph-n" data-phn></span></h2></div>
           <h3 id="d-needs" tabindex="-1">Needs you</h3>
-          <div id="pClaudeW"></div><div id="pNeeds"><div class="loading">Loading...</div></div>
+          <div id="pKeep"></div><div id="pClaudeW"></div><div id="pNeeds"><div class="loading">Loading...</div></div>
           ${OFF.on ? '' : '<div data-capbox="said"></div>'}<div id="pTidy"></div><div id="pClaude"></div>
           <div id="pNews" hidden><h3>News</h3><div id="pNewsList"></div></div>
         </section>
@@ -28702,7 +28969,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-phtab]', page).forEach(b => b.addEventListener('click', () => { const t = b.dataset.phtab; page.dataset.tab = t;
       $$('[data-phtab]', page).forEach(x => x.setAttribute('aria-pressed', String(x === b))); setAddr(t === 'diary' ? 'diary' : '', 'replace'); }));
     const list = dyColWire();
-    top();
+    top(); KEEP.home();
     HOME_N = 0; await Promise.all([list, homeFeed(), OFF.on ? null : CLU.home(homeCount)]);
   }
   // Processes: every way to start something
@@ -28939,6 +29206,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // took (105): for a Save that makes several calls, which boxes this one carries (goalLanded)
   async function leadCall(btn, name, args, busy, took) {
     if (btn) { btn.disabled = true; atBtn(btn, busy || 'Saving...', 'busy'); }
+    await KEEP.flushAll();   // 113: what he typed goes first, so closing, joining or drawing the page again comes after his words
     let r; try { r = await sb.rpc(name, args); } catch (e) { r = { error: e }; }
     if (btn) btn.disabled = false;
     leadCall.last = r.error || null;   // the refusal, for a caller that offers a way out
@@ -29078,6 +29346,22 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     leadsLoad: () => leadsLoad(), tfChip: (...a) => tfChip(...a), tileAddr: a => tileAddr(a), missing: m => viewPortalMissing(m), itsTime: (pid, cls) => PT.link(pid, '', cls) });
   // 106: the circle and the header at the top of a person's and a property's page (profile-ui.js)
   const PFU = window.PROFILE({ $, $$, esc, sb, atBtn, toast, netErr, links: l => repoLinks(l), clipList: () => hlList(), play: root => abWireVideos(root), still: f => hlStillOf(f), add: (f, ctx) => rqAdd(f, ctx), settled: items => rqSettled(items), upload: (p, b, m, k) => rqUpload(p, b, m, k) });
+  // 113: pages that save as Tim types (keep-ui.js, and keep-core.js for the rules): a lead's sighting and wants, a person's notes and wants
+  const KEEP = window.KEEPUI({ $, $$, esc, netErr, me: () => fvMe(), uid: () => fvUid(), on: () => IS_AGENT && !!SESSION, offline: () => fvOffline(), refused: e => lkRefused(e), locked: () => LK.locked(), lineAt: () => $('#pKeepLine'),
+    apTime: t => apTime(t), nzDay: t => nzDayOf(t), shortDay: t => shortDay(t), plink: (p, t, c) => plink(p, t, c), counted: () => homeCount() });
+  { const money = { type: 'fig', money: true }, F = (label, o) => Object.assign({ label }, o), price = v => v && !/^\d{1,9}$/.test(v) ? 'Type the price as a number, like 700000.' : '', beds = v => v && !/^\d{1,2}$/.test(v) ? 'Type bedrooms as a number, like 3.' : '';
+    const wants = p => ({ [p + 'motivation']: F('Motivation'), [p + 'timeframe']: F('Timeframe'), [p + 'price_expectation']: F('Price hopes', money), [p + 'price_min']: F('Price from', money), [p + 'price_max']: F('Price to', money), [p + 'suburbs']: F('Areas'), [p + 'bedrooms_min']: F('Bedrooms', { type: 'fig' }), [p + 'note']: F('Wish-list') });
+    const check = (f, v) => /price_/.test(f) ? price(String(v || '')) : /bedrooms_min$/.test(f) ? beds(String(v || '')) : f === 'link' && v && !/^https?:\/\//i.test(v.trim()) ? 'A link starts with https://' : '';
+    KEEP.kind('lead', { check, fields: Object.assign({ place: F('Place'), came_from: F('Where it came from'), told_by: F('Who told you'), link: F('Link', { type: 'fig' }), said: F('What they said'), notes: F('Your notes') }, wants('want_')),
+      send: (id, s) => bgRpc('agent_lead_keep', { p_id: id, p: s.p, p_was: s.was }) });
+    KEEP.kind('person', { check, fields: Object.assign({ notes: F('Notes on them') }, wants('sell_'), wants('buy_')),
+      send: (id, s) => bgRpc('agent_person_keep', { p_contact: id, p: s.p, p_was: s.was, p_visit: s.visit }),
+      settle: (id, visit) => { bgRpc('agent_person_keep_done', { p_contact: id, p_visit: visit }).then(() => { }, () => { }); } }); }
+  // what a person or a lead wants, as the boxes hold it
+  const wantBoxes = (p, w) => ({ [p + 'motivation']: w.motivation || '', [p + 'timeframe']: w.timeframe || '', [p + 'price_expectation']: w.price_expectation != null ? String(w.price_expectation) : '', [p + 'price_min']: w.price_min != null ? String(w.price_min) : '', [p + 'price_max']: w.price_max != null ? String(w.price_max) : '',
+    [p + 'suburbs']: (w.suburbs || []).join(', '), [p + 'bedrooms_min']: w.bedrooms_min != null ? String(w.bedrooms_min) : '', [p + 'note']: w.note || '' });
+  // the words shown above the boxes follow when their fold is shut, never while he types. sel: the fold; redraw: the page's own
+  const keepFold = (sel, redraw) => { const d = $(sel); let went = false; if (d) d.addEventListener('toggle', async () => { if (d.open || !went) return; went = false; await KEEP.flushAll(); if (d.isConnected && !d.open) redraw(); }); return () => { went = true; }; };
   // 111: Tell Claude, Tim's side (claude-ui.js)
   const CLU = window.CLAUDEUI({ $, $$, esc, sb, okId, atBtn, toast, netErr, main, top, header, actions, address: SB_URL + '/functions/v1/tell-claude', at: () => CUR, plink: (p, t, c) => plink(p, t, c), setAddr: (p, m) => setAddr(p, m), go: u => location.assign(u), shortDay: t => shortDay(t), fmtDT: t => fmtDT(t), nzIntl: p => nzIntl(p),
     refused: e => { if (e) lkRefused(e); }, gone: el => TYPED.gone(el), diary: () => { if ($('#dyList')) dyListLoad(true); }, addPhotos: (files, pid) => rqAdd(files, { pid, kind: 'Photo' }) });
@@ -30707,7 +30991,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <h3>If buying</h3><div class="row2 stack"><div><label class="f" for="ppMin">Price from ($)</label><input type="text" id="ppMin" inputmode="numeric" maxlength="12" value="${esc(wb.price_min != null ? String(wb.price_min) : '')}"></div><div><label class="f" for="ppMax">Price to ($)</label><input type="text" id="ppMax" inputmode="numeric" maxlength="12" value="${esc(wb.price_max != null ? String(wb.price_max) : '')}"></div></div>
         <div class="row2 stack"><div><label class="f" for="ppAreas">Areas</label><input type="text" id="ppAreas" maxlength="400" value="${esc((wb.suburbs || []).join(', '))}" placeholder="Kenmure, Mornington"></div><div><label class="f" for="ppBeds">Bedrooms at least</label><input type="text" id="ppBeds" inputmode="numeric" maxlength="2" value="${esc(wb.bedrooms_min != null ? String(wb.bedrooms_min) : '')}"></div></div>
         <label class="f" for="ppWish">Wish-list</label><input type="text" id="ppWish" maxlength="2000" value="${esc(wb.note || '')}">
-        <div class="toolbar"><button class="btn primary" type="button" id="ppSave">Save</button></div></details>
+        <div id="ppKeep"></div></details>
     </section>`;
   }
   // a folded part of a person's or a home's page, kept open or shut while its page is drawn again
@@ -30811,16 +31095,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (dnc && $('#ppCard')) $('#ppCard').insertAdjacentHTML('beforebegin', `<div class="card warnc tight" id="ppDnc" role="status"><p class="small" style="margin:0">${esc(dnc)}</p></div>`); });
     // (third review) the one way a found avenue becomes given: Tim says so, on that avenue
     $$('[data-mgiven]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_contact_method', { p_contact: c.id, p: { given_now: true, id: b.dataset.mgiven } })) redraw('Marked given.'); }));
-    const wantsIn = new Set();   // what a Save that stopped half way did save, which c doesn't know of
-    const sv = $('#ppSave'); if (sv) sv.addEventListener('click', async () => {
-      if (wantNotNum(sv, ['ppHope', 'ppMin', 'ppMax', 'ppBeds'])) return;
-      const seller = { type: 'seller', motivation: $('#ppMot').value.trim(), timeframe: $('#ppTime').value.trim(), price_expectation: num($('#ppHope').value) };
-      const buyer = { type: 'buyer', price_min: num($('#ppMin').value), price_max: num($('#ppMax').value), suburbs: $('#ppAreas').value.split(',').map(s => s.trim()).filter(Boolean), bedrooms_min: num($('#ppBeds').value), note: $('#ppWish').value.trim() };
-      if (!(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { notes: $('#ppNotes').value.trim() } }, '', /^ppNotes$/))) return;
-      const had = t => wantsIn.has(t) || (c.wants || []).some(w => w.type === t);
-      if (seller.motivation || seller.timeframe || seller.price_expectation || had('seller')) { if (!(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { want: seller } }, '', /^pp(Mot|Time|Hope)$/))) return; wantsIn.add('seller'); }
-      if ((buyer.price_min || buyer.price_max || buyer.suburbs.length || buyer.bedrooms_min || buyer.note || had('buyer')) && !(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { want: buyer } }, '', /^pp(Min|Max|Areas|Beds|Wish)$/))) return;
-      goalLanded(sv); redraw('Saved.'); });
+    // 113: their notes and what they want save as he types
+    if ($('#ppKeep')) { const went = keepFold('#ppEdit', () => redraw()), w = t => (c.wants || []).find(x => x.type === t) || {}, s = wantBoxes('sell_', w('seller')), b = wantBoxes('buy_', w('buyer'));
+      const boxes = { notes: '#ppNotes', sell_motivation: '#ppMot', sell_timeframe: '#ppTime', sell_price_expectation: '#ppHope', buy_price_min: '#ppMin', buy_price_max: '#ppMax', buy_suburbs: '#ppAreas', buy_bedrooms_min: '#ppBeds', buy_note: '#ppWish' }, all = Object.assign({ notes: c.notes || '' }, s, b);
+      KEEP.mount({ kind: 'person', id: c.id, name: c.name || ppKnown(c) || 'Name not known', path: 'people/' + c.id, srv: Object.fromEntries(Object.keys(boxes).map(k => [k, all[k]])), boxes, slot: '#ppKeep', saved: v => { went(); const n = $('#ppNotesV'); if (n) n.textContent = v.notes || 'None yet'; } }); }
     const os = $('#ppOSave'); if (os) os.addEventListener('click', async () => {
       const r = await leadCall(os, 'agent_contact_owns', { p_contact: c.id, p: { address: $('#ppOAddr').value, current: $('#ppONow').checked, started_on: $('#ppOFrom').value, ended_on: $('#ppOTo').value, notes: $('#ppONote').value.trim() } });
       if (r) redraw('Added.'); });
@@ -31334,15 +31612,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <label class="f" for="ldELink">Link</label><input type="url" id="ldELink" maxlength="1000" value="${esc(d.link || '')}">
           <label class="f" for="ldESaid">What they said <span class="opt">(paste their words)</span></label><textarea id="ldESaid" rows="3" maxlength="4000">${esc(d.said || '')}</textarea>
           <label class="f" for="ldENotes">Your notes</label><textarea id="ldENotes" rows="4" maxlength="20000">${esc(d.notes || '')}</textarea>
-          <div class="toolbar"><button class="btn primary" type="button" id="ldESave">Save</button></div>
           ${c ? (() => { const w = d.want || {}, sel = d.kind === 'seller', v = (k, x) => esc(x != null ? String(x) : '');
           return `<h3 id="ldWantH">What they want for this goal</h3>
           ${sel ? `<div class="row2 stack"><div><label class="f" for="lwMot">Motivation</label><input type="text" id="lwMot" maxlength="1000" value="${v(0, w.motivation)}"></div><div><label class="f" for="lwTime">Timeframe</label><input type="text" id="lwTime" maxlength="200" value="${v(0, w.timeframe)}"></div></div>
             <label class="f" for="lwHope">Price hopes ($)</label><input type="text" id="lwHope" inputmode="numeric" maxlength="12" value="${v(0, w.price_expectation)}">`
           : `<div class="row2 stack"><div><label class="f" for="lwMin">Price from ($)</label><input type="text" id="lwMin" inputmode="numeric" maxlength="12" value="${v(0, w.price_min)}"></div><div><label class="f" for="lwMax">Price to ($)</label><input type="text" id="lwMax" inputmode="numeric" maxlength="12" value="${v(0, w.price_max)}"></div></div>
             <div class="row2 stack"><div><label class="f" for="lwAreas">Areas</label><input type="text" id="lwAreas" maxlength="400" value="${esc((w.suburbs || []).join(', '))}"></div><div><label class="f" for="lwBeds">Bedrooms at least</label><input type="text" id="lwBeds" inputmode="numeric" maxlength="2" value="${v(0, w.bedrooms_min)}"></div></div>`}
-          <label class="f" for="lwNote">${sel ? 'A note' : 'Wish-list'}</label><input type="text" id="lwNote" maxlength="2000" value="${v(0, w.note)}">
-          <div class="toolbar"><button class="btn primary" type="button" id="lwSave">Save for this goal</button></div>`; })() : ''}
+          <label class="f" for="lwNote">${sel ? 'A note' : 'Wish-list'}</label><input type="text" id="lwNote" maxlength="2000" value="${v(0, w.note)}">`; })() : ''}
+          <div id="ldKeep"></div>
         </details>
         ${onP ? told : ''}
       </section>
@@ -31413,10 +31690,6 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-pfirst]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_lead_people_set', { p_id: id, p_contact: b.dataset.pfirst, p: { connect_first: true } })) redraw('They are the one to connect with first now.'); }));
     $$('[data-poff]').forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to take them off'; return; } if (await leadCall(b, 'agent_lead_people_set', { p_id: id, p_contact: b.dataset.poff, p: { remove: true } })) redraw('Taken off this goal. Their record stays.'); }));
     doubtWire($('#ldGoalPeople') || document, (m, no) => redraw(m).then(() => { const at = $('#ldGoalPeople h2') || $('#main [data-pf-head]'); if (no && at) at.insertAdjacentHTML('afterend', no); }));   // the goal can have moved off this page with the answer
-    const lw = $('#lwSave'); if (lw) lw.addEventListener('click', async () => { if (wantNotNum(lw, ['lwHope', 'lwMin', 'lwMax', 'lwBeds'])) return; const num = x => String(($('#' + x) || {}).value || '').replace(/[$,\s]/g, '');
-      const q = d.kind === 'seller' ? { motivation: $('#lwMot').value.trim(), timeframe: $('#lwTime').value.trim(), price_expectation: num('lwHope'), note: $('#lwNote').value.trim() }
-        : { price_min: num('lwMin'), price_max: num('lwMax'), suburbs: $('#lwAreas').value.split(',').map(x => x.trim()).filter(Boolean), bedrooms_min: num('lwBeds'), note: $('#lwNote').value.trim() };
-      if (await leadCall(lw, 'agent_lead_want', { p_id: id, p: q })) redraw('Saved for this goal.'); });
     const ga = $('#ldGpAdd'); if (ga) {
       // the person picker: people already on record (contacts on People, and people on your other leads), read when the fold opens
       ga.addEventListener('toggle', async () => { const sel = $('#lgpWho'); if (!ga.open || sel.dataset.loaded) return; sel.dataset.loaded = '1';
@@ -31435,8 +31708,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const lo = $('#ldLocked'); if (lo) lo.addEventListener('change', async () => { if (await leadCall(lo, 'agent_lead_lockedon', { p_id: id, p_on: lo.checked })) redraw(lo.checked ? 'Ticked: added to LockedOn.' : 'Unticked.'); });
     const cg = $('#ldCloseGo'); if (cg) cg.addEventListener('click', async () => { const why = ($('input[name="ldWhy"]:checked') || {}).value; if (!why) return atBtn(cg, 'Choose why.', 'err'); if (await leadCall(cg, 'agent_lead_close', { p_id: id, p_reason: why, p_note: $('#ldWhyNote').value.trim() })) redraw('Closed. It is under Closed on Leads.'); });
     const ro = $('#ldReopen'); if (ro) ro.addEventListener('click', async () => { if (await leadCall(ro, 'agent_lead_reopen', { p_id: id })) redraw('Reopened.'); });
-    const es = $('#ldESave'); if (es) es.addEventListener('click', async () => { const link = $('#ldELink').value.trim(); if (link && !/^https?:\/\//i.test(link)) return atBtn(es, 'A link starts with https://', 'err');
-      if (await leadCall(es, 'agent_lead_save', { p_id: id, p: { place: $('#ldEPlace').value.trim(), came_from: $('#ldEFrom').value.trim(), told_by: $('#ldETold').value.trim(), link, said: $('#ldESaid').value.trim(), notes: $('#ldENotes').value.trim() } })) redraw('Saved.'); });
+    // 113: the sighting and what they want save as he types
+    if ($('#ldKeep')) { const went = keepFold('#ldSeenFold', () => redraw()), W = c ? (d.kind === 'seller' ? { motivation: '#lwMot', timeframe: '#lwTime', price_expectation: '#lwHope', note: '#lwNote' } : { price_min: '#lwMin', price_max: '#lwMax', suburbs: '#lwAreas', bedrooms_min: '#lwBeds', note: '#lwNote' }) : {};
+      const all = wantBoxes('want_', d.want || {}), boxes = { place: '#ldEPlace', came_from: '#ldEFrom', told_by: '#ldETold', link: '#ldELink', said: '#ldESaid', notes: '#ldENotes' }, srv = Object.fromEntries(Object.keys(boxes).map(k => [k, d[k] || '']));
+      Object.keys(W).forEach(k => { boxes['want_' + k] = W[k]; srv['want_' + k] = all['want_' + k]; });
+      KEEP.mount({ kind: 'lead', id, name: leadPlace(d), path: 'leads/' + id, srv, boxes, slot: '#ldKeep', saved: v => { went(); const n = $('#ldNotesV'); if (n) n.textContent = v.notes || 'None yet'; } }); }
     const ps = $('#ldPSave'); if (ps) ps.addEventListener('click', async () => { const got = ($('input[name="ldPGot"]:checked') || {}).value || 'given', where = got === 'found' ? $('#ldPWhere').value.trim() : '';
       const typed = { email: $('#ldPEmail').value.trim(), phone: $('#ldPPhone').value.trim() };
       const r = await leadCall(ps, 'agent_lead_person', { p_id: id, p: { as: $('#ldPAs').value, name: $('#ldPName').value.trim(), ...typed, email_got: got, phone_got: got, email_where: where, phone_where: where } });
@@ -31452,8 +31728,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the page is about to be drawn again after a save: what is half typed on it and wasn't part of that save is held at that very moment, and put back
   // in the same boxes by the answer, with their folds open, so nothing typed is lost and leaving still asks. The boxes each Save on these pages takes
   // (a button that isn't here takes none; the pens' editor and "Add someone around them" take their own). A new Save with boxes on one of them goes here
-  const GOAL_TOOK = { ldStepSave: /^ldStep/, ldPSave: /^ldP(?!Note)/, ldCloseGo: /^ldWhy/, lgpSave: /^lgp/, ldESave: /^ldE/, lwSave: /^lw/, ldAddrSave: /^ldAddr/, ldUse: /^ldAddr/, ldPNoteSave: /^ldPNote/,
-    ppMSave: /^ppM(Kind|Label|Value|Got|Where)$/, ppSave: /^pp(Notes|Mot|Time|Hope|Min|Max|Areas|Beds|Wish)$/, ppOSave: /^ppO/, pgSave: /^pg/, piSave: /^pi/, piDiff: /^pi/ };
+  const GOAL_TOOK = { ldStepSave: /^ldStep/, ldPSave: /^ldP(?!Note)/, ldCloseGo: /^ldWhy/, lgpSave: /^lgp/, ldAddrSave: /^ldAddr/, ldUse: /^ldAddr/, ldPNoteSave: /^ldPNote/,
+    ppMSave: /^ppM(Kind|Label|Value|Got|Where)$/, ppOSave: /^ppO/, pgSave: /^pg/, piSave: /^pi/, piDiff: /^pi/ };
   const goalKey = x => x.type === 'radio' ? x.name : x.id, goalVal = x => x.type === 'radio' || x.type === 'checkbox' ? String(x.checked) : x.value;
   // PRESSED: what the boxes of a Save held when it was pressed, so that one with several calls sends one lot of words. SENT: what a box held when it
   // was saved, kept with the box itself: however many saves are under way, a box still holding that is saved, and one typed in since isn't

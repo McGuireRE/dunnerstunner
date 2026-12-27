@@ -14,6 +14,8 @@
   // the same content whatever order the database keeps its keys in; nothing and an empty box are one thing
   const norm = x => x == null ? '' : Array.isArray(x) ? x.map(norm) : typeof x === 'object' ? Object.keys(x).sort().reduce((o, k) => { const v = norm(x[k]); if (v !== '') o[k] = v; return o; }, {}) : typeof x === 'string' ? x.replace(/\r\n?/g, '\n').trim() : x;
   const same = (a, b) => JSON.stringify(norm(a)) === JSON.stringify(norm(b));
+  // his own words come back: some boxes are kept by the database with their line breaks as spaces
+  const echo = (a, b) => { const flat = x => typeof x === 'string' ? x.replace(/\s+/g, ' ') : x; return same(flat(a), flat(b)); };
   const recNew = (key, meta) => Object.assign({ key, name: '', path: '' }, meta, { visit: '', srv: {}, open: {}, v: {}, base: {}, tried: {}, other: {}, bad: {}, cut: null, err: '', saved: null, at: null });
   const drop = (r, f) => ['v', 'base', 'tried', 'other', 'bad'].forEach(k => { delete r[k][f]; });
   // the page opens (or is read again): what the database has now. A box with words of his still waiting keeps them, and what they began from
@@ -54,8 +56,8 @@
     }
     const st = (ans && ans.stale) || {};
     Object.keys(st).forEach(f => { r.srv[f] = st[f]; if (!has(r.v, f)) return;
-      if ((r.tried[f] || []).slice(0, -1).some(x => same(x, st[f]))) { r.base[f] = st[f]; r.tried[f] = []; return; }
-      if (same(r.v[f], st[f])) return drop(r, f); r.other[f] = st[f]; });
+      if ((r.tried[f] || []).slice(0, -1).some(x => echo(x, st[f]))) { r.base[f] = st[f]; r.tried[f] = []; return; }
+      if (echo(r.v[f], st[f])) return drop(r, f); r.other[f] = st[f]; });
     return r;
   }
   // refused by the database, or it couldn't be reached: the words stay. sure: it answered, so what went certainly did not land

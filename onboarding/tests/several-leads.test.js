@@ -245,7 +245,7 @@ const seed0 = seed; const seedAll = () => { const s = seed0(); more.forEach(x =>
   await rpc('agent_person_link_resolve', { p_link: (await rpc('agent_lead_get', { p_id: t2b.id })).data.doubts[0].link_id, p_same: true });
   d = await db(); const long = d.crm_contacts.find(c => c.id === lena).notes || '';
   expect(long.length > 20000 && /From the record joined on .*, their notes: b+\.$/.test(long), '(T2) everything typed is kept, on its own dated line: ' + long.length);
-  await go('people/' + lena, 1200); await p.click('#ppEdit summary'); await p.click('#ppSave'); await wait(1000);
+  await go('people/' + lena, 1200); await p.click('#ppEdit summary'); await wait(1000);
   r = await rpc('agent_contact_save', { p_contact: lena, p: { notes: long.replace(/\n/g, ' ').slice(0, long.length - 50) } });
   const r2 = await rpc('agent_contact_save', { p_contact: lena, p: { notes: long.replace(/\n/g, ' ') + ' and more' } });
   d = await db();
@@ -266,7 +266,7 @@ const seed0 = seed; const seedAll = () => { const s = seed0(); more.forEach(x =>
   await p.fill('#pgBArea', 'Roslyn'); await p.fill('#pgBBeds', '4'); await p.fill('#pgBMax', '900000'); await p.click('#pgSave'); await wait(1200);
   d = await db(); const gBuy2 = d.leads.find(l => l.kind === 'buyer' && l.contact_id === mary && l.place === 'Roslyn, 4 bedrooms or more');
   expect(gBuy2 && (d.crm_profiles.find(w => w.lead_id === gBuy2.id) || {}).price_max === 900000 && (d.crm_profiles.find(w => w.lead_id === gBuy.id) || {}).bedrooms_min === 3, 'a second buyer goal keeps its own wants; the first goal\'s are unchanged');
-  await go('leads/' + g1.id, 1500); await p.click('#ldSeenFold summary'); await p.fill('#lwMot', 'Downsizing'); await p.click('#lwSave'); await wait(1000); d = await db();
+  await go('leads/' + g1.id, 1500); await p.click('#ldSeenFold summary'); await p.fill('#lwMot', 'Downsizing'); await wait(1500); await p.click('#ldSeenFold > summary'); await wait(1500); d = await db();
   expect((d.crm_profiles.find(w => w.lead_id === g1.id) || {}).motivation === 'Downsizing' && /Downsizing/.test(await txt('#ldWantV')) && (d.crm_profiles.find(w => w.lead_id === gBuy.id) || {}).bedrooms_min === 3 && !d.crm_profiles.some(w => w.contact_id === mary && !w.lead_id), 'the seller goal\'s wants are its own, edited on the lead; nothing else changes');
   await go('people/' + mary, 1200); out.goalWants = await txt('#ppGoals');
   expect(/Wants: .*3\+ bedrooms/.test(out.goalWants) && /Wants: .*900,000/.test(out.goalWants), 'the person page shows each goal\'s wants with the goal: ' + out.goalWants);

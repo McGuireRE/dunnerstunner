@@ -119,7 +119,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await p.check('input[name="ppMGot"][value="found"]'); await p.fill('#ppMWhere', 'Kenmure community group'); await p.click('#ppMSave'); await wait(p, 900);
   expect(/Messenger/.test(await txt(p, '#ppCard')) && /owner\.one\.sample/.test(await txt(p, '#ppCard')), 'a social avenue with its platform');
   await p.click('#ppEdit summary'); await p.fill('#ppNotes', 'Met at the school fair'); await p.fill('#ppMot', 'Moving north'); await p.fill('#ppTime', 'Before winter'); await p.fill('#ppHope', '850,000');
-  await p.click('#ppSave'); await wait(p, 1000);
+  await wait(p, 1500); await p.click('#ppEdit > summary'); await wait(p, 1500);   // 113: saved as he types; the words on the page follow when the fold is shut
   expect(/Moving north/.test(await txt(p, '#ppCard')) && /\$850,000/.test(await txt(p, '#ppCard')), 'what they want, as a seller');
   d = await db(p);
   const prof = (d.crm_profiles || []).find(x => x.contact_id === c1.id && x.profile_type === 'seller');

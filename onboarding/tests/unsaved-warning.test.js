@@ -101,10 +101,11 @@ const out = {}, errs = [], expect = (c, m) => { if (!c) errs.push(m); };
   const id = await p.evaluate(async () => { const r = await window.supabase.createClient('x', 'y').rpc('agent_lead_create', { p: { kind: 'seller', name: 'Owner Sample', address: '12 Sample Place, Kenmure, Dunedin' } }); return r.data && r.data.id; });
   out.lead = !!id; await p.goto(PB + 'leads/' + id); await p.waitForSelector('#ldPage'); await wait();
   const say = async t => { await p.evaluate(() => { document.getElementById('ldSeenFold').open = true; }); await p.click('#ldENotes'); await p.keyboard.type(t); };
-  await set('mockFailRpc', 'agent_lead_save'); await say('Rang about the roof. '); await p.click('#ldESave'); await wait(); stay = true; await nav('people'); once('notes whose save failed'); stay = false;
-  await set('mockFailRpc', null); await p.click('#ldESave'); await wait(1200); expect(/Rang about the roof/.test(await p.$eval('#ldNotesV', x => x.textContent)), 'the notes are saved'); await nav('people'); none('notes saved, then the menu');
-  await p.goBack(); await p.waitForSelector('#ldPage'); await wait(); await say('More. '); stay = false; await p.reload(); await wait(1200); expect(asked.length === 1 && /^beforeunload/.test(asked[0]), 'a reload with typing on the page: the browser asks: ' + JSON.stringify(asked)); asked = [];
-  await p.waitForSelector('#ldPage'); await say('Again. '); await p.click('#ldESave'); await wait(1200); await p.reload(); await wait(1000); none('saved, then a reload');
+  // 113: they save as he types, so nothing is ever asked, and words whose save failed wait on the device
+  await set('mockFailRpc', 'agent_lead_keep'); await say('Rang about the roof. '); await wait(1300); await nav('people'); none('notes whose save failed: kept on the device'); await set('mockFailRpc', null);
+  await p.goBack(); await p.waitForSelector('#ldPage'); await wait(1800); expect(/Rang about the roof/.test(await p.$eval('#ldNotesV', x => x.textContent)), 'the notes are saved'); await nav('people'); none('notes saved, then the menu');
+  await p.goBack(); await p.waitForSelector('#ldPage'); await wait(); await say('More. '); await p.reload(); await wait(1500); none('a reload straight after typing'); expect(/More\./.test(await p.$eval('#ldENotes', x => x.value)), 'and the words are there');
+  await p.waitForSelector('#ldPage'); await say('Again. '); await wait(1300); await p.reload(); await wait(1000); none('saved, then a reload');
   // a First visit keeps every change on the phone as it is made: nothing to ask, but a box waiting for its own button still does
   await p.goto(PB + 'processes/first-visit'); await p.waitForSelector('#fvStartNone'); await p.click('#fvStartNone'); await p.waitForSelector('#fvNotes'); await wait(); asked = [];
   await p.click('#fvNotes'); await p.keyboard.type('ok'); await wait(900); await nav('people'); none('visit notes, two letters, no address yet (kept on the phone)');

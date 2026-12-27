@@ -861,6 +861,8 @@
     if (kept.length && !window.confirm(`${ticks ? `${ticks} letterbox ${ticks === 1 ? 'tick is' : 'ticks are'} kept on this phone and not saved yet. ${ticks === 1 ? 'It stays' : 'They stay'} on this phone and ${ticks === 1 ? 'saves' : 'save'} next time you sign in. ` : ''}${told ? `${told} letterbox ${told === 1 ? 'tick' : 'ticks'} didn't go as you tapped ${told === 1 ? 'it' : 'them'}. Why is in Prospecting, and stays there until you tap OK. ` : ''}Sign out now?`)) return;
     const bds = IS_AGENT ? buyWaiting() : 0;   // 085: the same for buyer development
     if (bds && !window.confirm(`Buyer development for ${bds === 1 ? 'a home isn\'t' : bds + ' homes isn\'t'} saved yet. ${Object.keys(BUY.mem).length ? 'This browser can\'t keep a copy, so your changes are lost if you sign out now. Sign out anyway?' : 'Your changes stay on this device until you sign in here again. Sign out now?'}`)) return;
+    const kps = IS_AGENT && PORTAL ? (await KEEP.flushAll(), KEEP.waiting()) : 0;   // 113: the same for a page that saves as he types
+    if (kps && !window.confirm(`What you typed on ${kps === 1 ? 'one page isn\'t' : kps + ' pages isn\'t'} saved yet. It stays on this device until you sign in here again. Sign out now?`)) return;
     INS_EPOCH++;   // a save still on its way finishes without writing anything back to the phone
     try { inspIds().forEach(id => localStorage.removeItem('inspQ:' + id)); localStorage.removeItem('inspOpen'); localStorage.removeItem(AGENT_MARK); } catch (_) { }
     INS = null; Object.keys(INS_STATE).forEach(k => { delete INS_STATE[k]; });
@@ -922,7 +924,7 @@
   function lkCoded() {
     if ($('#codePage')) { if (lkCoded.on) return; lkCoded.on = true; return boot().finally(() => { lkCoded.on = false; }); }
     lkRefused.p = null; LK.codeDone(); if (OFF.on) return portalResume();
-    if (IS_AGENT) { rqSignedIn(); fvSyncAll(); buySyncAll(); inspSyncAll(); capSendAll(); outBack(); }
+    if (IS_AGENT) { rqSignedIn(); fvSyncAll(); buySyncAll(); KEEP.sync(); inspSyncAll(); capSendAll(); outBack(); }
   }
   // The database says "not the agent", or refuses his work, on a device it last confirmed as his: this sign-in may be older than the code. The
   // server is asked what the account has now (never for anyone else): { due, factors } or { gone } when this sign-in has ended.
@@ -12581,6 +12583,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // open the page for an address (after sign-in, a typed or saved address, back and forward, the menu and links)
   async function portalOpen(path) {
     tlShowEnd();   // Show the campaign ends when an address opens, and only then
+    KEEP.leave();   // 113: what he typed on the page he leaves is sent as he goes
     const hit = ROUTES.map(([re, view, open]) => [re.exec(path), view, open]).find(x => x[0]);
     NAV_SEQ++; NAV_FRESH = null; CUR = path; PAD_STARTED = padStartedKept(path); portalView(hit ? hit[1] : '');
     { const cs = $('#capSent'); if (cs && cs.dataset.at !== path) cs.remove(); }   // "Saved to Leads" belonged to the page he was on
@@ -12733,7 +12736,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   function portalMount() {
     const up = document.createElement('div'); up.className = 'p-up-row no-print'; up.id = 'pUpRow'; up.hidden = true;
-    up.innerHTML = '<a class="p-up" id="pUp" href="' + esc(PORTAL_BASE) + '" data-plink=""><b aria-hidden="true">‹</b><span></span></a>';   // the arrow, then the words
+    up.innerHTML = '<a class="p-up" id="pUp" href="' + esc(PORTAL_BASE) + '" data-plink=""><b aria-hidden="true">‹</b><span></span></a><span class="kp-line" id="pKeepLine" role="status" hidden></span>';   // the arrow, then the words. 113: "Saved 10:52am", on a page that saves as he types
     main().parentNode.insertBefore(up, main());
     const pb = document.createElement('div'); pb.className = 'p-up-row p-bar-row no-print'; pb.id = 'pBar'; pb.hidden = true; main().parentNode.insertBefore(pb, main());
     const pr = document.createElement('div'); pr.className = 'p-up-row pr-top no-print'; pr.id = 'prTop'; pr.hidden = true; main().parentNode.insertBefore(pr, main());
@@ -12779,7 +12782,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // after sign-in: the address on screen, or the one asked for before the sign-in link, or an unfinished inspection, or Home
   async function portalBoot() {
-    inspSyncAll(); fvSyncAll(); buySyncAll(); capSendAll(); outSendAll().then(outFresh);   // 060: quick captures kept on this phone send when the portal opens
+    if (!portalBoot.kept) { portalBoot.kept = true; KEEP.start(); }
+    inspSyncAll(); fvSyncAll(); buySyncAll(); KEEP.sync(); capSendAll(); outSendAll().then(outFresh);   // 060: quick captures kept on this phone send when the portal opens
     let path = portalPath();
     const back = portalReturnTake();
     if (!path && back) { path = back; try { history.replaceState({ portal: path }, '', PORTAL_BASE + path); } catch (_) { } }
@@ -12850,7 +12854,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       SESSION = s; IS_AGENT = !!a.data;
       if (!IS_AGENT) return boot();
       try { localStorage.setItem(AGENT_MARK, String(s.user.email || '').toLowerCase()); } catch (_) { }
-      setAgentNav(); siteReady(); rqSignedIn(); fvSyncAll(); buySyncAll(); inspSyncAll(); capSendAll(); outBack();
+      setAgentNav(); siteReady(); rqSignedIn(); fvSyncAll(); buySyncAll(); KEEP.sync(); inspSyncAll(); capSendAll(); outBack();
       // a page that needed signal, Home and the Leads list open again with the records; work on screen stays as it is
       if (OFF.needed || CUR === '' || CUR === 'leads' || CUR === 'diary') { OFF.needed = false; portalOpen(CUR || ''); }
     } finally { OFF.resuming = false; }
@@ -12890,7 +12894,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // the Feed: what needs him, then the news (what a vendor did that asks nothing of him). Done and the like redraw this and nothing else.
   let HOME_SEQ = 0, HOME_N = 0;   // HOME_N: how many need him, without what waits from Claude (111), which has its own cards above the rest
-  function homeCount() { const w = OFF.on ? 0 : CLU.waiting(), n = HOME_N + w, ok = $('#pNeeds > .okc'); $$('[data-phn]').forEach(x => { x.textContent = n || ''; }); if (ok) ok.hidden = w > 0; }
+  function homeCount() { const w = (OFF.on ? 0 : CLU.waiting()) + KEEP.count(), n = HOME_N + w, ok = $('#pNeeds > .okc'); $$('[data-phn]').forEach(x => { x.textContent = n || ''; }); if (ok) ok.hidden = w > 0; }
   async function homeFeed() {
     const s = ++HOME_SEQ, box = $('#pNeeds'); if (!box) return;
     let tidy = null;
@@ -12922,7 +12926,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="ph-cols">${dyColHTML()}
         <section class="ph-col ph-feed" aria-labelledby="d-feed"><div class="ph-head"><h2 id="d-feed">Feed<span class="ph-n" data-phn></span></h2></div>
           <h3 id="d-needs" tabindex="-1">Needs you</h3>
-          <div id="pClaudeW"></div><div id="pNeeds"><div class="loading">Loading...</div></div>
+          <div id="pKeep"></div><div id="pClaudeW"></div><div id="pNeeds"><div class="loading">Loading...</div></div>
           ${OFF.on ? '' : '<div data-capbox="said"></div>'}<div id="pTidy"></div><div id="pClaude"></div>
           <div id="pNews" hidden><h3>News</h3><div id="pNewsList"></div></div>
         </section>
@@ -12935,7 +12939,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-phtab]', page).forEach(b => b.addEventListener('click', () => { const t = b.dataset.phtab; page.dataset.tab = t;
       $$('[data-phtab]', page).forEach(x => x.setAttribute('aria-pressed', String(x === b))); setAddr(t === 'diary' ? 'diary' : '', 'replace'); }));
     const list = dyColWire();
-    top();
+    top(); KEEP.home();
     HOME_N = 0; await Promise.all([list, homeFeed(), OFF.on ? null : CLU.home(homeCount)]);
   }
   // Processes: every way to start something
@@ -13172,6 +13176,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // took (105): for a Save that makes several calls, which boxes this one carries (goalLanded)
   async function leadCall(btn, name, args, busy, took) {
     if (btn) { btn.disabled = true; atBtn(btn, busy || 'Saving...', 'busy'); }
+    await KEEP.flushAll();   // 113: what he typed goes first, so closing, joining or drawing the page again comes after his words
     let r; try { r = await sb.rpc(name, args); } catch (e) { r = { error: e }; }
     if (btn) btn.disabled = false;
     leadCall.last = r.error || null;   // the refusal, for a caller that offers a way out
@@ -13311,6 +13316,22 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     leadsLoad: () => leadsLoad(), tfChip: (...a) => tfChip(...a), tileAddr: a => tileAddr(a), missing: m => viewPortalMissing(m), itsTime: (pid, cls) => PT.link(pid, '', cls) });
   // 106: the circle and the header at the top of a person's and a property's page (profile-ui.js)
   const PFU = window.PROFILE({ $, $$, esc, sb, atBtn, toast, netErr, links: l => repoLinks(l), clipList: () => hlList(), play: root => abWireVideos(root), still: f => hlStillOf(f), add: (f, ctx) => rqAdd(f, ctx), settled: items => rqSettled(items), upload: (p, b, m, k) => rqUpload(p, b, m, k) });
+  // 113: pages that save as Tim types (keep-ui.js, and keep-core.js for the rules): a lead's sighting and wants, a person's notes and wants
+  const KEEP = window.KEEPUI({ $, $$, esc, netErr, me: () => fvMe(), uid: () => fvUid(), on: () => IS_AGENT && !!SESSION, offline: () => fvOffline(), refused: e => lkRefused(e), locked: () => LK.locked(), lineAt: () => $('#pKeepLine'),
+    apTime: t => apTime(t), nzDay: t => nzDayOf(t), shortDay: t => shortDay(t), plink: (p, t, c) => plink(p, t, c), counted: () => homeCount() });
+  { const money = { type: 'fig', money: true }, F = (label, o) => Object.assign({ label }, o), price = v => v && !/^\d{1,9}$/.test(v) ? 'Type the price as a number, like 700000.' : '', beds = v => v && !/^\d{1,2}$/.test(v) ? 'Type bedrooms as a number, like 3.' : '';
+    const wants = p => ({ [p + 'motivation']: F('Motivation'), [p + 'timeframe']: F('Timeframe'), [p + 'price_expectation']: F('Price hopes', money), [p + 'price_min']: F('Price from', money), [p + 'price_max']: F('Price to', money), [p + 'suburbs']: F('Areas'), [p + 'bedrooms_min']: F('Bedrooms', { type: 'fig' }), [p + 'note']: F('Wish-list') });
+    const check = (f, v) => /price_/.test(f) ? price(String(v || '')) : /bedrooms_min$/.test(f) ? beds(String(v || '')) : f === 'link' && v && !/^https?:\/\//i.test(v.trim()) ? 'A link starts with https://' : '';
+    KEEP.kind('lead', { check, fields: Object.assign({ place: F('Place'), came_from: F('Where it came from'), told_by: F('Who told you'), link: F('Link', { type: 'fig' }), said: F('What they said'), notes: F('Your notes') }, wants('want_')),
+      send: (id, s) => bgRpc('agent_lead_keep', { p_id: id, p: s.p, p_was: s.was }) });
+    KEEP.kind('person', { check, fields: Object.assign({ notes: F('Notes on them') }, wants('sell_'), wants('buy_')),
+      send: (id, s) => bgRpc('agent_person_keep', { p_contact: id, p: s.p, p_was: s.was, p_visit: s.visit }),
+      settle: (id, visit) => { bgRpc('agent_person_keep_done', { p_contact: id, p_visit: visit }).then(() => { }, () => { }); } }); }
+  // what a person or a lead wants, as the boxes hold it
+  const wantBoxes = (p, w) => ({ [p + 'motivation']: w.motivation || '', [p + 'timeframe']: w.timeframe || '', [p + 'price_expectation']: w.price_expectation != null ? String(w.price_expectation) : '', [p + 'price_min']: w.price_min != null ? String(w.price_min) : '', [p + 'price_max']: w.price_max != null ? String(w.price_max) : '',
+    [p + 'suburbs']: (w.suburbs || []).join(', '), [p + 'bedrooms_min']: w.bedrooms_min != null ? String(w.bedrooms_min) : '', [p + 'note']: w.note || '' });
+  // the words shown above the boxes follow when their fold is shut, never while he types. sel: the fold; redraw: the page's own
+  const keepFold = (sel, redraw) => { const d = $(sel); let went = false; if (d) d.addEventListener('toggle', async () => { if (d.open || !went) return; went = false; await KEEP.flushAll(); if (d.isConnected && !d.open) redraw(); }); return () => { went = true; }; };
   // 111: Tell Claude, Tim's side (claude-ui.js)
   const CLU = window.CLAUDEUI({ $, $$, esc, sb, okId, atBtn, toast, netErr, main, top, header, actions, address: SB_URL + '/functions/v1/tell-claude', at: () => CUR, plink: (p, t, c) => plink(p, t, c), setAddr: (p, m) => setAddr(p, m), go: u => location.assign(u), shortDay: t => shortDay(t), fmtDT: t => fmtDT(t), nzIntl: p => nzIntl(p),
     refused: e => { if (e) lkRefused(e); }, gone: el => TYPED.gone(el), diary: () => { if ($('#dyList')) dyListLoad(true); }, addPhotos: (files, pid) => rqAdd(files, { pid, kind: 'Photo' }) });
@@ -14309,7 +14330,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <h3>If buying</h3><div class="row2 stack"><div><label class="f" for="ppMin">Price from ($)</label><input type="text" id="ppMin" inputmode="numeric" maxlength="12" value="${esc(wb.price_min != null ? String(wb.price_min) : '')}"></div><div><label class="f" for="ppMax">Price to ($)</label><input type="text" id="ppMax" inputmode="numeric" maxlength="12" value="${esc(wb.price_max != null ? String(wb.price_max) : '')}"></div></div>
         <div class="row2 stack"><div><label class="f" for="ppAreas">Areas</label><input type="text" id="ppAreas" maxlength="400" value="${esc((wb.suburbs || []).join(', '))}" placeholder="Kenmure, Mornington"></div><div><label class="f" for="ppBeds">Bedrooms at least</label><input type="text" id="ppBeds" inputmode="numeric" maxlength="2" value="${esc(wb.bedrooms_min != null ? String(wb.bedrooms_min) : '')}"></div></div>
         <label class="f" for="ppWish">Wish-list</label><input type="text" id="ppWish" maxlength="2000" value="${esc(wb.note || '')}">
-        <div class="toolbar"><button class="btn primary" type="button" id="ppSave">Save</button></div></details>
+        <div id="ppKeep"></div></details>
     </section>`;
   }
   // a folded part of a person's or a home's page, kept open or shut while its page is drawn again
@@ -14413,16 +14434,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (dnc && $('#ppCard')) $('#ppCard').insertAdjacentHTML('beforebegin', `<div class="card warnc tight" id="ppDnc" role="status"><p class="small" style="margin:0">${esc(dnc)}</p></div>`); });
     // (third review) the one way a found avenue becomes given: Tim says so, on that avenue
     $$('[data-mgiven]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_contact_method', { p_contact: c.id, p: { given_now: true, id: b.dataset.mgiven } })) redraw('Marked given.'); }));
-    const wantsIn = new Set();   // what a Save that stopped half way did save, which c doesn't know of
-    const sv = $('#ppSave'); if (sv) sv.addEventListener('click', async () => {
-      if (wantNotNum(sv, ['ppHope', 'ppMin', 'ppMax', 'ppBeds'])) return;
-      const seller = { type: 'seller', motivation: $('#ppMot').value.trim(), timeframe: $('#ppTime').value.trim(), price_expectation: num($('#ppHope').value) };
-      const buyer = { type: 'buyer', price_min: num($('#ppMin').value), price_max: num($('#ppMax').value), suburbs: $('#ppAreas').value.split(',').map(s => s.trim()).filter(Boolean), bedrooms_min: num($('#ppBeds').value), note: $('#ppWish').value.trim() };
-      if (!(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { notes: $('#ppNotes').value.trim() } }, '', /^ppNotes$/))) return;
-      const had = t => wantsIn.has(t) || (c.wants || []).some(w => w.type === t);
-      if (seller.motivation || seller.timeframe || seller.price_expectation || had('seller')) { if (!(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { want: seller } }, '', /^pp(Mot|Time|Hope)$/))) return; wantsIn.add('seller'); }
-      if ((buyer.price_min || buyer.price_max || buyer.suburbs.length || buyer.bedrooms_min || buyer.note || had('buyer')) && !(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { want: buyer } }, '', /^pp(Min|Max|Areas|Beds|Wish)$/))) return;
-      goalLanded(sv); redraw('Saved.'); });
+    // 113: their notes and what they want save as he types
+    if ($('#ppKeep')) { const went = keepFold('#ppEdit', () => redraw()), w = t => (c.wants || []).find(x => x.type === t) || {}, s = wantBoxes('sell_', w('seller')), b = wantBoxes('buy_', w('buyer'));
+      const boxes = { notes: '#ppNotes', sell_motivation: '#ppMot', sell_timeframe: '#ppTime', sell_price_expectation: '#ppHope', buy_price_min: '#ppMin', buy_price_max: '#ppMax', buy_suburbs: '#ppAreas', buy_bedrooms_min: '#ppBeds', buy_note: '#ppWish' }, all = Object.assign({ notes: c.notes || '' }, s, b);
+      KEEP.mount({ kind: 'person', id: c.id, name: c.name || ppKnown(c) || 'Name not known', path: 'people/' + c.id, srv: Object.fromEntries(Object.keys(boxes).map(k => [k, all[k]])), boxes, slot: '#ppKeep', saved: v => { went(); const n = $('#ppNotesV'); if (n) n.textContent = v.notes || 'None yet'; } }); }
     const os = $('#ppOSave'); if (os) os.addEventListener('click', async () => {
       const r = await leadCall(os, 'agent_contact_owns', { p_contact: c.id, p: { address: $('#ppOAddr').value, current: $('#ppONow').checked, started_on: $('#ppOFrom').value, ended_on: $('#ppOTo').value, notes: $('#ppONote').value.trim() } });
       if (r) redraw('Added.'); });
@@ -14936,15 +14951,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <label class="f" for="ldELink">Link</label><input type="url" id="ldELink" maxlength="1000" value="${esc(d.link || '')}">
           <label class="f" for="ldESaid">What they said <span class="opt">(paste their words)</span></label><textarea id="ldESaid" rows="3" maxlength="4000">${esc(d.said || '')}</textarea>
           <label class="f" for="ldENotes">Your notes</label><textarea id="ldENotes" rows="4" maxlength="20000">${esc(d.notes || '')}</textarea>
-          <div class="toolbar"><button class="btn primary" type="button" id="ldESave">Save</button></div>
           ${c ? (() => { const w = d.want || {}, sel = d.kind === 'seller', v = (k, x) => esc(x != null ? String(x) : '');
           return `<h3 id="ldWantH">What they want for this goal</h3>
           ${sel ? `<div class="row2 stack"><div><label class="f" for="lwMot">Motivation</label><input type="text" id="lwMot" maxlength="1000" value="${v(0, w.motivation)}"></div><div><label class="f" for="lwTime">Timeframe</label><input type="text" id="lwTime" maxlength="200" value="${v(0, w.timeframe)}"></div></div>
             <label class="f" for="lwHope">Price hopes ($)</label><input type="text" id="lwHope" inputmode="numeric" maxlength="12" value="${v(0, w.price_expectation)}">`
           : `<div class="row2 stack"><div><label class="f" for="lwMin">Price from ($)</label><input type="text" id="lwMin" inputmode="numeric" maxlength="12" value="${v(0, w.price_min)}"></div><div><label class="f" for="lwMax">Price to ($)</label><input type="text" id="lwMax" inputmode="numeric" maxlength="12" value="${v(0, w.price_max)}"></div></div>
             <div class="row2 stack"><div><label class="f" for="lwAreas">Areas</label><input type="text" id="lwAreas" maxlength="400" value="${esc((w.suburbs || []).join(', '))}"></div><div><label class="f" for="lwBeds">Bedrooms at least</label><input type="text" id="lwBeds" inputmode="numeric" maxlength="2" value="${v(0, w.bedrooms_min)}"></div></div>`}
-          <label class="f" for="lwNote">${sel ? 'A note' : 'Wish-list'}</label><input type="text" id="lwNote" maxlength="2000" value="${v(0, w.note)}">
-          <div class="toolbar"><button class="btn primary" type="button" id="lwSave">Save for this goal</button></div>`; })() : ''}
+          <label class="f" for="lwNote">${sel ? 'A note' : 'Wish-list'}</label><input type="text" id="lwNote" maxlength="2000" value="${v(0, w.note)}">`; })() : ''}
+          <div id="ldKeep"></div>
         </details>
         ${onP ? told : ''}
       </section>
@@ -15015,10 +15029,6 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-pfirst]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_lead_people_set', { p_id: id, p_contact: b.dataset.pfirst, p: { connect_first: true } })) redraw('They are the one to connect with first now.'); }));
     $$('[data-poff]').forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to take them off'; return; } if (await leadCall(b, 'agent_lead_people_set', { p_id: id, p_contact: b.dataset.poff, p: { remove: true } })) redraw('Taken off this goal. Their record stays.'); }));
     doubtWire($('#ldGoalPeople') || document, (m, no) => redraw(m).then(() => { const at = $('#ldGoalPeople h2') || $('#main [data-pf-head]'); if (no && at) at.insertAdjacentHTML('afterend', no); }));   // the goal can have moved off this page with the answer
-    const lw = $('#lwSave'); if (lw) lw.addEventListener('click', async () => { if (wantNotNum(lw, ['lwHope', 'lwMin', 'lwMax', 'lwBeds'])) return; const num = x => String(($('#' + x) || {}).value || '').replace(/[$,\s]/g, '');
-      const q = d.kind === 'seller' ? { motivation: $('#lwMot').value.trim(), timeframe: $('#lwTime').value.trim(), price_expectation: num('lwHope'), note: $('#lwNote').value.trim() }
-        : { price_min: num('lwMin'), price_max: num('lwMax'), suburbs: $('#lwAreas').value.split(',').map(x => x.trim()).filter(Boolean), bedrooms_min: num('lwBeds'), note: $('#lwNote').value.trim() };
-      if (await leadCall(lw, 'agent_lead_want', { p_id: id, p: q })) redraw('Saved for this goal.'); });
     const ga = $('#ldGpAdd'); if (ga) {
       // the person picker: people already on record (contacts on People, and people on your other leads), read when the fold opens
       ga.addEventListener('toggle', async () => { const sel = $('#lgpWho'); if (!ga.open || sel.dataset.loaded) return; sel.dataset.loaded = '1';
@@ -15037,8 +15047,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const lo = $('#ldLocked'); if (lo) lo.addEventListener('change', async () => { if (await leadCall(lo, 'agent_lead_lockedon', { p_id: id, p_on: lo.checked })) redraw(lo.checked ? 'Ticked: added to LockedOn.' : 'Unticked.'); });
     const cg = $('#ldCloseGo'); if (cg) cg.addEventListener('click', async () => { const why = ($('input[name="ldWhy"]:checked') || {}).value; if (!why) return atBtn(cg, 'Choose why.', 'err'); if (await leadCall(cg, 'agent_lead_close', { p_id: id, p_reason: why, p_note: $('#ldWhyNote').value.trim() })) redraw('Closed. It is under Closed on Leads.'); });
     const ro = $('#ldReopen'); if (ro) ro.addEventListener('click', async () => { if (await leadCall(ro, 'agent_lead_reopen', { p_id: id })) redraw('Reopened.'); });
-    const es = $('#ldESave'); if (es) es.addEventListener('click', async () => { const link = $('#ldELink').value.trim(); if (link && !/^https?:\/\//i.test(link)) return atBtn(es, 'A link starts with https://', 'err');
-      if (await leadCall(es, 'agent_lead_save', { p_id: id, p: { place: $('#ldEPlace').value.trim(), came_from: $('#ldEFrom').value.trim(), told_by: $('#ldETold').value.trim(), link, said: $('#ldESaid').value.trim(), notes: $('#ldENotes').value.trim() } })) redraw('Saved.'); });
+    // 113: the sighting and what they want save as he types
+    if ($('#ldKeep')) { const went = keepFold('#ldSeenFold', () => redraw()), W = c ? (d.kind === 'seller' ? { motivation: '#lwMot', timeframe: '#lwTime', price_expectation: '#lwHope', note: '#lwNote' } : { price_min: '#lwMin', price_max: '#lwMax', suburbs: '#lwAreas', bedrooms_min: '#lwBeds', note: '#lwNote' }) : {};
+      const all = wantBoxes('want_', d.want || {}), boxes = { place: '#ldEPlace', came_from: '#ldEFrom', told_by: '#ldETold', link: '#ldELink', said: '#ldESaid', notes: '#ldENotes' }, srv = Object.fromEntries(Object.keys(boxes).map(k => [k, d[k] || '']));
+      Object.keys(W).forEach(k => { boxes['want_' + k] = W[k]; srv['want_' + k] = all['want_' + k]; });
+      KEEP.mount({ kind: 'lead', id, name: leadPlace(d), path: 'leads/' + id, srv, boxes, slot: '#ldKeep', saved: v => { went(); const n = $('#ldNotesV'); if (n) n.textContent = v.notes || 'None yet'; } }); }
     const ps = $('#ldPSave'); if (ps) ps.addEventListener('click', async () => { const got = ($('input[name="ldPGot"]:checked') || {}).value || 'given', where = got === 'found' ? $('#ldPWhere').value.trim() : '';
       const typed = { email: $('#ldPEmail').value.trim(), phone: $('#ldPPhone').value.trim() };
       const r = await leadCall(ps, 'agent_lead_person', { p_id: id, p: { as: $('#ldPAs').value, name: $('#ldPName').value.trim(), ...typed, email_got: got, phone_got: got, email_where: where, phone_where: where } });
@@ -15054,8 +15067,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the page is about to be drawn again after a save: what is half typed on it and wasn't part of that save is held at that very moment, and put back
   // in the same boxes by the answer, with their folds open, so nothing typed is lost and leaving still asks. The boxes each Save on these pages takes
   // (a button that isn't here takes none; the pens' editor and "Add someone around them" take their own). A new Save with boxes on one of them goes here
-  const GOAL_TOOK = { ldStepSave: /^ldStep/, ldPSave: /^ldP(?!Note)/, ldCloseGo: /^ldWhy/, lgpSave: /^lgp/, ldESave: /^ldE/, lwSave: /^lw/, ldAddrSave: /^ldAddr/, ldUse: /^ldAddr/, ldPNoteSave: /^ldPNote/,
-    ppMSave: /^ppM(Kind|Label|Value|Got|Where)$/, ppSave: /^pp(Notes|Mot|Time|Hope|Min|Max|Areas|Beds|Wish)$/, ppOSave: /^ppO/, pgSave: /^pg/, piSave: /^pi/, piDiff: /^pi/ };
+  const GOAL_TOOK = { ldStepSave: /^ldStep/, ldPSave: /^ldP(?!Note)/, ldCloseGo: /^ldWhy/, lgpSave: /^lgp/, ldAddrSave: /^ldAddr/, ldUse: /^ldAddr/, ldPNoteSave: /^ldPNote/,
+    ppMSave: /^ppM(Kind|Label|Value|Got|Where)$/, ppOSave: /^ppO/, pgSave: /^pg/, piSave: /^pi/, piDiff: /^pi/ };
   const goalKey = x => x.type === 'radio' ? x.name : x.id, goalVal = x => x.type === 'radio' || x.type === 'checkbox' ? String(x.checked) : x.value;
   // PRESSED: what the boxes of a Save held when it was pressed, so that one with several calls sends one lot of words. SENT: what a box held when it
   // was saved, kept with the box itself: however many saves are under way, a box still holding that is saved, and one typed in since isn't

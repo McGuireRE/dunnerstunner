@@ -835,7 +835,7 @@ function dblRpc(name,a,me){ if(!me||!AGENTS.includes(me.email)) return bad('Agen
 // writes property_people, prelistings or agreement_people.
 const LEAD_TABLES=['leads','crm_relationships','crm_communications','crm_communication_links','crm_tasks','lead_people','crm_contact_changes','area_reports','area_report_copies','area_report_visits','diary_tag_changes','diary_answers','diary_accounts','diary_personal','map_points','lockedon_records','lockedon_runs','property_ties'];   // 061: lead_people; 072: crm_contact_changes; 080: area reports; the diary's four; 107: the three before the last; 108: property_ties
 const LD=()=>(DB.leads||=[]), CRR=()=>(DB.crm_relationships||=[]), CCM=()=>(DB.crm_communications||=[]), CCL=()=>(DB.crm_communication_links||=[]), CTK=()=>(DB.crm_tasks||=[]);
-const LEAD_RPCS=['agent_lead_create','agent_lead_save','agent_lead_person','agent_contact_save','agent_contact_method','agent_contact_owns','agent_lead_touch','agent_lead_step','agent_lead_close','agent_lead_reopen','agent_lead_connect','agent_lead_lockedon','agent_lead_council','agent_lead_note','agent_leads','agent_lead_get','agent_person_get','agent_people','agent_lead_people_for',
+const LEAD_RPCS=['agent_lead_keep','agent_person_keep','agent_person_keep_done','agent_lead_create','agent_lead_save','agent_lead_person','agent_contact_save','agent_contact_method','agent_contact_owns','agent_lead_touch','agent_lead_step','agent_lead_close','agent_lead_reopen','agent_lead_connect','agent_lead_lockedon','agent_lead_council','agent_lead_note','agent_leads','agent_lead_get','agent_person_get','agent_people','agent_lead_people_for',
   // 061
   'agent_lead_people_add','agent_lead_people_set','agent_person_connect','agent_lead_use_record','agent_person_archive','agent_person_restore','agent_people_archived','agent_lead_want',
   // 063
@@ -1133,6 +1133,14 @@ function personCarryNo(dup,to,by){ const d=CT().find(x=>x.id===dup), t=CT().find
   else if((was==='opted_in'&&(em||dnc))||(dnc&&!up&&st!=='do_not_contact')){ how='From the record joined on '+ccDay(ccToday())+': '+(em?'no to emails at '+em.value:'do not contact'); at=em&&em.opted_out_at; } else return false;
   const wb={state:was,how:t.consent_source??null,at:t.consent_at??null}, wa={state:'opted_out',how:how&&how.slice(0,200),at:at||new Date().toISOString()}; Object.assign(t,{marketing_consent:wa.state,consent_source:wa.how,consent_at:wa.at,updated_at:now()});
   ccPut(t.id,'consent',null,'Emails from you: '+CC_YES[was]+' to No'+(wa.how?', '+wa.how:'')+', '+ccDay(new Date(wa.at).toLocaleDateString('en-CA',{timeZone:'Pacific/Auckland'})),wb,wa,[],null,by); return was==='opted_in'; }
+// 113: the boxes of a want by their names on the page, which of them another device changed, and the whole want with his boxes put over it
+const keepWants=(x,w)=>Object.fromEntries([['motivation',w.motivation||''],['timeframe',w.timeframe||''],['price_expectation',w.price_expectation??''],['price_min',w.price_min??''],['price_max',w.price_max??''],['suburbs',(w.suburbs||[]).join(', ')],['bedrooms_min',w.bedrooms_min??''],['note',w.note||'']].map(([k,v])=>[x+k,String(v)]));
+function keepStale(all,p,was){ const st={}; Object.keys(p).forEach(k=>{ if(!(k in all)) throw new Error('Nothing to save'); const t=v=>String(v??'').replace(/\r\n?/g,'\n').trim(); if(t(all[k])!==t((was||{})[k])&&t(all[k])!==t(p[k])) st[k]=all[k]; }); return Object.keys(st).length?st:null; }
+function keepWanted(x,all,p){ if(!Object.keys(p).some(k=>k.startsWith(x))) return null; const w={}; Object.keys(all).filter(k=>k.startsWith(x)).forEach(k=>{ w[k.slice(x.length)]=k in p?p[k]:all[k]; }); w.suburbs=String(w.suburbs||'').split(',').map(s=>s.trim()).filter(Boolean); return w; }
+// one line in their history for a visit, when it ends: only: that visit; but: every visit but this one
+function keepDone(cid,but,only){ const V=(DB.keep_visits||=[]); V.filter(v=>v.contact_id===cid&&(only?v.visit===only:v.visit!==but)).forEach(v=>{ DB.keep_visits=DB.keep_visits.filter(x=>x!==v); const c=CT().find(x=>x.id===cid); if(!c) return;
+  if('notes' in v.was&&(v.was.notes??null)!==(c.notes??null)) ccPut(cid,'notes',null,v.was.notes==null?'Notes added':c.notes==null?'Notes cleared':'Notes changed',{notes:v.was.notes},{notes:c.notes??null},[],null,'agent');
+  ['seller','buyer'].forEach(t=>{ if(!(t in v.was)) return; const r=(DB.crm_profiles||[]).find(x=>x.contact_id===cid&&x.profile_type===t&&x.source==='lead'&&!x.lead_id); if(!r) return; const wb=v.was[t], wa=ccWant(r.id); if(!same(wa,wb)) ccPut(cid,'want',r.id,(t==='seller'?'What they want (selling) ':'What they want (buying) ')+(Object.keys(wb).length?'changed':'added'),wb,wa,[],null,'agent'); }); }); }
 // agent_contact_save: name, notes and want as before; names, temperature, how_met and consent new; each change kept
 function ccContactSave(a,me){ const c=CT().find(x=>x.id===a.p_contact&&!x.archived_at); if(!c) throw new Error('Person not found'); let p=a.p;
   if(!p||typeof p!=='object'||Array.isArray(p)) throw new Error('Nothing to save'); p=Object.assign({},p);
@@ -1455,6 +1463,22 @@ function leadRpc(name,a,me){
       const k0=slPropKey(pr.address), k1=slPropKey(ad); pr.address=ad; pr.updated_at=now(); if(!l.place) l.place=ad.slice(0,300);
       if(k0&&k1&&k0!==k1) PNT().filter(n=>n.lead_id===l.id&&n.prop_key===k0).forEach(n=>{ n.prop_key=k1; n.updated_at=now(); }); }   // notes from this lead move with it
     l.updated_at=now(); save(); return ok(l); }
+  // 113: saving as he types. Each box is saved only if it still holds what he began from (p_was); else nothing is, and what it holds comes back
+  if(name==='agent_lead_keep'){ const l=L(a.p_id), p=a.p||{}, all=Object.assign({},keepWants('want_',leadWantJson(l.id)||{}),Object.fromEntries(['place','came_from','link','told_by','said','notes'].map(k=>[k,l[k]||'']))), st=keepStale(all,p,a.p_was); if(st) return ok({ok:false,stale:st});
+    const own=Object.fromEntries(Object.entries(p).filter(([k])=>!k.startsWith('want_'))), w=keepWanted('want_',all,p); let r=null;
+    return (async()=>{ if(Object.keys(own).length){ r=await leadRpc('agent_lead_save',{p_id:l.id,p:own},me); if(r.error) return r; }
+      if(w){ r=await leadRpc('agent_lead_want',{p_id:l.id,p:w},me); if(r.error) return r; }
+      const n2=Object.assign({},keepWants('want_',leadWantJson(l.id)||{}),L(a.p_id)); return {data:{ok:true,now:Object.fromEntries(Object.keys(p).map(k=>[k,n2[k]||'']))},error:null}; })(); }
+  if(name==='agent_person_keep') return ccTx(()=>{ const c=CT().find(x=>x.id===a.p_contact&&!x.archived_at); if(!c) throw new Error('Person not found'); const p=a.p||{};
+    const want=t=>{ const r=(DB.crm_profiles||[]).find(x=>x.contact_id===c.id&&x.profile_type===t&&x.source==='lead'&&!x.lead_id); return r?ccWant(r.id):{}; }, nt=w=>Object.assign({},w,{note:(w.criteria||{}).note||w.notes||''}), read=()=>Object.assign({notes:c.notes||''},keepWants('sell_',nt(want('seller'))),keepWants('buy_',nt(want('buyer'))));
+    keepDone(c.id,a.p_visit); const all=read(), st=keepStale(all,p,a.p_was); if(st) return {ok:false,stale:st};
+    const V=(DB.keep_visits||=[]), b4={notes:c.notes??null,seller:want('seller'),buyer:want('buyer')}; let v=V.find(x=>x.contact_id===c.id&&x.visit===a.p_visit); if(!v) V.push(v={contact_id:c.id,visit:a.p_visit,was:{}});
+    const S=keepWanted('sell_',all,p), B=keepWanted('buy_',all,p), n=CCH().length;
+    if('notes' in p){ if(!('notes' in v.was)) v.was.notes=b4.notes; ccContactSave({p_contact:c.id,p:{notes:p.notes}},me); }
+    [['seller',S],['buyer',B]].forEach(([t,w])=>{ if(!w) return; if(!(t in v.was)) v.was[t]=b4[t]; ccContactSave({p_contact:c.id,p:{want:Object.assign({type:t},w)}},me); });
+    DB.crm_contact_changes=CCH().slice(0,n);   // one line for the visit, when it ends (keepDone)
+    const after=read(); return {ok:true,now:Object.fromEntries(Object.keys(p).map(k=>[k,after[k]]))}; });
+  if(name==='agent_person_keep_done') return ccTx(()=>{ keepDone(a.p_contact,null,a.p_visit); return {ok:true}; });
   // 072: each runs as one transaction (ccTx); every change is kept in crm_contact_changes
   if(name==='agent_contact_save') return ccTx(()=>ccContactSave(a,me));
   if(name==='agent_contact_method') return ccTx(()=>ccContactMethod(a,me));
