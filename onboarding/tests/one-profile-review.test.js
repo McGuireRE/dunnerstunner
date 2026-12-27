@@ -9,7 +9,8 @@ const world = () => { const s = seed(), m = (id, contact_id, kind, value) => ({ 
   s.person_links.push({ id: 'PLD', source: 'lead', source_id: 'L7', contact_id: 'C6', property_id: null, role: 'buyer', matched_by: 'new', doubt: 'They have the same name.', doubt_contact_id: 'C5', created_at: t }); return s; };
 (async () => {
   const b = await chromium.launch();
-  for (const [width, scheme] of [[390, 'light'], [1280, 'dark']]) {
+  // (the two widths side by side, each in its own window: one after the other takes ten minutes)
+  await Promise.all([[390, 'light'], [1280, 'dark']].map(async ([width, scheme]) => {
     const T = await open(b, { width, scheme, errs, seed: world }), p = T.p, S = `${width}: `, at = () => new URL(p.url()).pathname.replace(/^.*?\/portal\//, '');
     const edit = (fn, a) => p.evaluate(([f, x]) => { const d = JSON.parse(localStorage.getItem('mockdb')); (0, eval)('(' + f + ')')(d, x); localStorage.setItem('mockdb', JSON.stringify(d)); }, [String(fn), a]);
     let asked = 0; p.on('dialog', d => { if (/not saved yet/.test(d.message()) || d.type() === 'beforeunload') asked++; });
@@ -107,6 +108,11 @@ const world = () => { const s = seed(), m = (id, contact_id, kind, value) => ({ 
       // DNC: Call and Text go at once even when the page can't be read again, and come back when it is taken off
       await T.go('people/C1/goals/L1', 1500); ok(await T.has('#pfReach'), S + 'Call and Text to begin with'); await fail('agent_person_get'); await tap('#ppMarkOn', 1500); ok(!(await T.has('#pfReach')) && await T.has('#ppDncTag') && /You marked them/.test(await T.txt('#ppMark')), S + 'marked, not read again: ' + await T.txt('#ppMark')); await fail();
       await T.go('people/C1/goals/L1', 1500); ok(!(await T.has('#pfReach')), S + 'marked: none'); await tap('#ppMarkOff', 200); await tap('#ppMarkOff', 1800); ok(await T.has('#pfReach') && await T.has('#ppStop'), S + 'taken off: back, and letters are still stopped'); await tap('#ppLetGo', 2000); ok(await T.has('#pfReach') && !(await T.has('#ppStop')), S + 'letters let go');
+      // marked on a slow signal, and he has gone on to somebody else: nothing about it lands there
+      await T.go('people/C1/goals/L1', 1500); const r2 = await reach('C2'); await T.go('people/C1/goals/L1', 1500); await slow({ agent_contact_dnc: 2500 }); await tap('#ppMarkOn', 300); await p.evaluate(() => { history.pushState(null, '', '/portal/people/C2'); dispatchEvent(new PopStateEvent('popstate')); }); await T.wait(4500); await slow(null);
+      ok(/^people\/C2/.test(at()) && !(await T.has('#ppDncTag')) && await T.has('#pfReach') === !!r2 && !/Marked DNC/.test(await T.txt('#ppCard')), S + 'marked while he is on another page: ' + at()); await T.go('people/C1/goals/L1', 1500); ok(await T.has('#ppDncTag'), S + 'and it is on the right one'); await tap('#ppMarkOff', 200); await tap('#ppMarkOff', 1800); await tap('#ppLetGo', 2000);
+      // a second try sends no empty want
+      await edit(d => { d.crm_profiles = d.crm_profiles.filter(x => x.contact_id !== 'C1' || x.lead_id); }); await T.go('people/C1/goals/L1', 1500); await type('ppMin', '410000'); await nth('agent_contact_save:2'); await tap('#ppSave', 1500); await tap('#ppSave', 1800); const ws = (await T.db()).crm_profiles.filter(x => x.contact_id === 'C1' && !x.lead_id).map(x => x.profile_type).join(); ok(ws === 'buyer', S + 'only what he typed: ' + ws);
       // a marked person beside a home's lead, and on its tile in Properties
       await edit(d => { d.crm_contacts.find(x => x.id === 'C2').status = 'do_not_contact'; }); await T.go('properties', 1500); ok((await p.$$eval('#pPropList .lt:has(abbr.dnc)', l => l.length)) > 0 && !(await T.side()), S + 'DNC on the tile in Properties'); await T.go('properties/R3', 1500); const hs = await T.txt('#hmGoals summary'); ok(await T.has('#hmPeople abbr.dnc') === await T.has('#hmGoals summary abbr.dnc'), S + 'and on its lead: ' + hs); await edit(d => { d.crm_contacts.find(x => x.id === 'C2').status = 'active'; });
 
@@ -155,6 +161,6 @@ const world = () => { const s = seed(), m = (id, contact_id, kind, value) => ({ 
       await p.waitForFunction(() => /didn't send\. Its still picture is filed/.test(document.body.textContent), null, { timeout: 8000 }).catch(() => errs.push(S + 'moved on, and not told that the video didn\'t send')); await p.evaluate(() => { localStorage.removeItem('mockFailRpc'); localStorage.removeItem('mockUploadDelay'); });
     } catch (e) { errs.push(S + String(e.message || e).split('\n').slice(0, 3).join(' ') + ' ' + ((e.stack || '').match(/review\.test\.js:\d+/) || [''])[0]); }
     await T.ctx.close();
-  }
+  }));
   await b.close(); console.log(JSON.stringify(out, null, 1));
 })();

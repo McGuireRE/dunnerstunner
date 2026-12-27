@@ -69,7 +69,8 @@ end $$;
 
 -- ── 2b. Whether the quick Call, Text and Email buttons may show for them ──────────────────────────────────────────────────────────────
 -- None for someone marked do not contact or as having died, with a do-not-contact in Prospecting that still stands (103; but not the one People's
--- own mark made, which holds only their letters once that mark is off: 107), or with a mark of
+-- own mark made, once Tim has taken that mark off: it holds only their letters then, 107. Archiving can wipe a mark from before 107, and leaves
+-- only that stop to tell of it, so it still counts where nothing says he took the mark off), or with a mark of
 -- LockedOn's, answered or waiting to be (107). Email: not after a no to emails. text_no: their numbers that asked the sale texts to stop (071), and any mobile written
 -- in a way that can't be checked against those.
 -- Which number or email, and whether each one is open, is the page's, from agent_person_get. Only an answer that says yes shows a button.
@@ -79,7 +80,8 @@ begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   select * into c from public.crm_contacts where id = p_contact and archived_at is null;
   if c.id is null then raise exception 'Person not found'; end if;
-  ok := c.status not in ('do_not_contact', 'deceased') and not exists (select 1 from public.outreach_stops s where s.contact_id = c.id and s.lifted_at is null and (s.kind <> 'status' or coalesce(s.why, '') like 'The same person as %'))
+  ok := c.status not in ('do_not_contact', 'deceased') and not exists (select 1 from public.outreach_stops s where s.contact_id = c.id and s.lifted_at is null and (s.kind <> 'status' or coalesce(s.why, '') like 'The same person as %'
+      or not exists (select 1 from public.crm_contact_changes h where h.contact_id = c.id and h.what = 'consent' and h.at >= s.created_at and h.label like 'You took %do not contact off%')))
     and coalesce((public.lockedon_on(c.id)).state, '') not in ('matched', 'check');
   return jsonb_build_object('ok', ok, 'email', ok and c.marketing_consent is distinct from 'opted_out',
     'text_no', (select coalesce(jsonb_agg(m.id order by m.id), '[]'::jsonb) from public.crm_contact_methods m where m.contact_id = c.id and ((m.kind = 'mobile' and public.report_text_e164(m.value) is null)

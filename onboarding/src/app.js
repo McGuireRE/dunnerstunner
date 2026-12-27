@@ -14359,7 +14359,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const buyer = { type: 'buyer', price_min: num($('#ppMin').value), price_max: num($('#ppMax').value), suburbs: $('#ppAreas').value.split(',').map(s => s.trim()).filter(Boolean), bedrooms_min: num($('#ppBeds').value), note: $('#ppWish').value.trim() };
       if (!(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { notes: $('#ppNotes').value.trim() } }, '', /^ppNotes$/))) return;
       const had = t => wantsIn.has(t) || (c.wants || []).some(w => w.type === t);
-      if ((seller.motivation || seller.timeframe || seller.price_expectation || had('seller')) && !(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { want: seller } }, '', /^pp(Mot|Time|Hope)$/))) return; else wantsIn.add('seller');
+      if (seller.motivation || seller.timeframe || seller.price_expectation || had('seller')) { if (!(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { want: seller } }, '', /^pp(Mot|Time|Hope)$/))) return; wantsIn.add('seller'); }
       if ((buyer.price_min || buyer.price_max || buyer.suburbs.length || buyer.bedrooms_min || buyer.note || had('buyer')) && !(await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { want: buyer } }, '', /^pp(Min|Max|Areas|Beds|Wish)$/))) return;
       goalLanded(sv); redraw('Saved.'); });
     const os = $('#ppOSave'); if (os) os.addEventListener('click', async () => {
@@ -14374,7 +14374,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const card = $('#ppCard'); if (!card) return;
     const who = c.name || '', pen1 = key => $(`[data-pen="${key}"]`, card);
     const mkind = m => m.kind === 'social' && m.label ? m.label : lbl(LEAD_MKIND, m.kind);
-    const said = (key, msg) => Promise.resolve(redraw()).then(() => { const b = $(`#ppCard [data-pen="${key}"]`); if (b) atBtn(b, msg, 'ok'); else toast(msg); });
+    const said = (key, msg) => Promise.resolve(redraw()).then(() => { const b = onPage('people/' + c.id) && $(`#ppCard [data-pen="${key}"]`); if (b) atBtn(b, msg, 'ok'); else toast(msg); });
     const copiedMsg = (list, verb) => (list || []).length ? `${verb}. Also changed on the property file for ${andList(list)}.` : verb + '.';
     const personOf = ppPersonOf, whoLink = ppWhoLink;   // a refusal's "person:<id>", and the link to them
     const bar = (id, extra) => `<div class="toolbar"><button class="btn primary" type="button" id="${id}">Save</button>${extra || ''}<button class="btn link" type="button" data-edcancel>Cancel</button></div>`;
@@ -14444,7 +14444,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (!mk.isConnected) return;
       if (!m && !DNC.has(c.id) && DNC_MISS) return;   // (it can't be told: the line at the top of the page says so)
       if (!m && !DNC.has(c.id)) { mk.innerHTML = '<span class="k">Do not contact</span><span class="v" id="ppMarkSay">No</span><span class="small" id="ppMarkWhat">Marking them stops calls, letters and marketing emails. Emails about a property file of theirs still go. You can take it off again here. LockedOn isn\'t told.</span><button class="btn ghost" type="button" id="ppMarkOn">Mark DNC</button>'; mk.hidden = false;
-        $('#ppMarkOn', mk).addEventListener('click', async e => { if (await leadCall(e.currentTarget, 'agent_contact_dnc', { p_contact: c.id, p_on: true })) { DNC.add(c.id); dncLetters(); ppReachOff();   // at once, whether or not the page can be read again
+        $('#ppMarkOn', mk).addEventListener('click', async e => { if (await leadCall(e.currentTarget, 'agent_contact_dnc', { p_contact: c.id, p_on: true })) { DNC.add(c.id); dncLetters(); if (!onPage('people/' + c.id)) return toast('Marked DNC.'); ppReachOff();   // at once, whether or not the page can be read again
           mk.innerHTML = `<span class="k">Do not contact</span><span class="v" id="ppMarkSay">${dncTag(c.id)}You marked them do not contact.</span>`; const hd = $('#ppPage [data-pf-head]'); if (hd && !$('#ppDncTag')) hd.insertAdjacentHTML('afterend', ppDncLine(c.id)); said('consent', 'Marked DNC.'); } }); return; }
       if (!m) m = { on: true, hand: true, own: c.marketing_consent === 'opted_out', bare: true };   // (do not contact with no mark behind it, as from a record joined before 107)
       const n = +m.ways || 0, wt = m.waits || [], offText = !wt.length ? 'Take DNC off' : wt.length === 1 ? 'Take it off both' : 'Take it off them all', ways = `${n === 1 ? 'the one email or number' : `the ${n} emails and numbers`} it closed`;
@@ -15205,7 +15205,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const read = async (name, a) => { try { const { data, error } = await sb.rpc(name, a); return error ? null : data; } catch (_) { return null; } };
     const c = await read('agent_person_get', { p_contact: cid }); if (!onPage(at)) return;
     // (review F1) a record joined to another person opens that person, and says so
-    if (c && c.archived && c.joined_to && okId(c.joined_to.id) && c.joined_to.id !== cid) { const g = String(CUR).slice(at.length); setAddr('people/' + c.joined_to.id + (/^\/goals\//.test(g) ? g : ''), 'replace'); return viewPerson(c.joined_to.id, msg, c.name || 'a record with no name'); }
+    if (c && c.archived && c.joined_to && okId(c.joined_to.id) && c.joined_to.id !== cid) { const g = String(CUR).slice(at.length); if (GOAL_PART && GOAL_PART.cid === cid) GOAL_PART.cid = c.joined_to.id; setAddr('people/' + c.joined_to.id + (/^\/goals\//.test(g) ? g : ''), 'replace'); return viewPerson(c.joined_to.id, msg, c.name || 'a record with no name'); }
     if (!c && msg && $('#ppPage')) return goalSettle();   // saved, but it can't be read back: the page stays as it is
     if (!c || c.archived) return viewPortalMissing();
     const goals = (c.goals || []).filter(g => g.closed_reason !== 'joined'), openG = goals.filter(g => g.status === 'open');
@@ -15246,7 +15246,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${c.relationship === 'contact' && openG.length && !(PF_CONN && PF_CONN.cid === cid) ? `<details class="card tight pf-edit" id="ppAgain"><summary>Make them a lead again</summary><p class="small">Puts them back on Leads, with their open ${openG.length === 1 ? 'goal' : 'goals'}. Nothing else changes.</p><div class="toolbar"><button class="btn ghost" type="button" id="ppAgainGo">Make them a lead</button></div></details>` : ''}
       <details class="card tight pf-edit" id="ppArchive"><summary>Archive this person</summary><p class="small">For someone you no longer need on record. They go from People to its Archived fold, where you can bring them back. Nothing is deleted. Only for someone on no property file, agreement, offer or open goal.</p><div class="toolbar"><button class="btn ghost" type="button" id="ppArchiveGo">Archive them</button></div></details>
       </div></div></div></div>`;
-    const redrawP = m => viewPerson(cid, m || true).then(lost => { if (lost !== undefined) goalSaid(lost, m); });
+    const redrawP = m => !onPage(at) ? Promise.resolve() : viewPerson(cid, m || true).then(lost => { if (lost !== undefined) goalSaid(lost, m); });
     PFU.mount({ kind: 'person', id: cid, name: c.name, changed: pics => { const me = REPO_VIEW && REPO_VIEW.me; if (!me || me.id !== cid) return; me.card_doc_id = pics.circle && !pics.circle.auto ? pics.circle.doc || null : null; repoDraw(); } });   // 106 (read, never waited on)
     profFoldsWire(cid);
     dyBlockSet(dyB); dyPageWire('person', cid, [{ kind: 'person', id: cid, label: c.name || '', sub: LEAD_REL[c.relationship] || 'Contact' }], redrawP);
@@ -15317,7 +15317,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${leadStripHTML()}
       ${profPropHTML(D, facts, docs, {})}
       </div></div></div>`;
-    const redraw = m => viewHome(pid, m || true, goal).then(lost => { if (lost !== undefined) goalSaid(lost, m); });
+    const redraw = m => !here() ? Promise.resolve() : viewHome(pid, m || true, goal).then(lost => { if (lost !== undefined) goalSaid(lost, m); });
     PFU.mount({ kind: 'home', id: pid, name: title });
     dyHomeSet(pid, title, goals, { visits: hvis }); dyPageWire('property', pid, [{ kind: 'property', id: pid, label: p0.address || title, sub: 'Their place' }], m => { toastOnly(m); dyBlockLoad(); });   // 100 (read, never waited on)
     goalsWire($('#hmGoals'), { mode: 'home', me: '', addr: g => { PF_SHUT = g ? '' : pid; goal = g; return at; }, redraw: () => redraw });
