@@ -1529,10 +1529,12 @@ function leadRpc(name,a,me){
       relationship:c?ctRel(c):null,people:leadPeopleJson(l.id),doubts:leadDoubtsJson(l.id),card_doc_id:l.card_doc_id&&leadCardFits(l,l.card_doc_id)?l.card_doc_id:null,came_from:l.came_from||''}); }));   // 099: lcTile; 061; 063: card_doc_id while the pick still fits (lead_card_doc); 068: came_from
   // 068 agent_report_signups: the Dunedin Sales Report sign-ups behind a lead (report_signups, written only by the sales-report door), oldest first
   // 110 report_email_typed: null when that same email is confirmed on another sign-up of the lead. And other phones that typed the lead's email
-  // (repeat_of), once they have given anything, last
+  // (repeat_of), last: at once under another name (report_other: capitals, spaces and accents don't count), else once they have given anything
+  const rsName=s=>(String(s.first_name||'')+String(s.last_name||'')).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f\s]/g,'');
+  const rsOther=s=>!!s.repeat_of&&(DB.report_signups||[]).some(k=>k.id===s.repeat_of&&rsName(k)!==rsName(s));
   const rsUnproven=s=>{ const e=reportTyped(s); return e&&(DB.report_signups||[]).some(o=>o.id!==s.id&&o.lead_id===s.lead_id&&(o.email||(o.email_proven_at?o.email_ask:null))===e)?null:e; };
-  const rsRepeatOf=l=>s=>!!s.repeat_of&&(DB.report_signups||[]).some(k=>k.id===s.repeat_of&&k.lead_id===l)&&(!!s.more_at||(DB.report_texts||[]).some(x=>x.signup_id===s.id));
-  if(name==='agent_report_signups') return ok((DB.report_signups||[]).filter(s=>s.lead_id===a.p_lead||rsRepeatOf(a.p_lead)(s)).sort((x,y)=>(!!x.repeat_of-!!y.repeat_of)||(x.created_at<y.created_at?-1:1)).map(s=>({another:!!s.repeat_of,same:!!s.repeat_of&&!!s.email_proven_at,id:s.id,first_name:s.first_name,last_name:s.last_name,email:s.email,mobile:s.mobile,mainly:s.mainly||null,
+  const rsRepeatOf=l=>s=>!!s.repeat_of&&(DB.report_signups||[]).some(k=>k.id===s.repeat_of&&k.lead_id===l)&&(rsOther(s)||!!s.more_at||(DB.report_texts||[]).some(x=>x.signup_id===s.id));
+  if(name==='agent_report_signups') return ok((DB.report_signups||[]).filter(s=>s.lead_id===a.p_lead||rsRepeatOf(a.p_lead)(s)).sort((x,y)=>(!!x.repeat_of-!!y.repeat_of)||(x.created_at<y.created_at?-1:1)).map(s=>({another:!!s.repeat_of,same:!!s.repeat_of&&!!s.email_proven_at&&!rsOther(s),other_name:rsOther(s),confirmed:!!s.email_proven_at,id:s.id,first_name:s.first_name,last_name:s.last_name,email:s.email,mobile:s.mobile,mainly:s.mainly||null,
     wants_update:!!s.wants_update,consent:!!s.consent,consent_at:s.consent_at||null,consent_words:s.consent_words||null,via:s.via,way_in:s.way_in||'report',tag:s.tag||'',created_at:s.created_at,opened_at:s.opened_at||null,last_opened_at:s.last_opened_at||null,open_count:s.open_count||0,
     suburbs_viewed:s.suburbs_viewed||[],address:s.address||'',own_home:s.own_home||null,own_away:s.own_away||null,timing:s.timing||null,call_asked_at:s.call_asked_at||null,call_mailed_at:s.call_mailed_at||null,call_mail_error:s.call_mail_error||null,
     dismissed_at:s.dismissed_at||null,email_asked_at:s.email_proven_at?null:(s.email_asked_at||null),   // 078: asked for the full report by email, not opened yet

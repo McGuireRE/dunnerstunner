@@ -187,7 +187,8 @@ function door(b) {
       await fill(p, 'a-rather-long-invented-address-for-a-narrow-phone@example-of-a-long-name.example.com'); await p.waitForSelector('#inBand', { timeout: 15000 }); expect(!(await side(p)), `${lk} ${scheme} ${w}: You're in fits`);
       const m = await p.evaluate(() => { const L = c => { const a = c.match(/[\d.]+/g).map(Number).slice(0, 3).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * a[0] + .7152 * a[1] + .0722 * a[2]; }, box = document.querySelector('#inBox'), bg = getComputedStyle(box).backgroundColor, B = L(bg);
         const small = [...box.querySelectorAll('button')].filter(e => { const r = e.getBoundingClientRect(); return r.height < 40 || r.width < 40; }).length, low = [...box.querySelectorAll('h2, p, .in-x')].filter(e => e.offsetParent && !e.hidden).map(e => { const F = L(getComputedStyle(e).color); return (Math.max(F, B) + .05) / (Math.min(F, B) + .05); }); return { bg, small, low: Math.min(...low) }; });
-      expect(m.small === 0 && (m.low >= 4.5 || /, 0(\.\d+)?\)$/.test(m.bg)), `${lk} ${scheme} ${w}: easy to read and to tap: ` + JSON.stringify(m)); if (w === 390) await p.screenshot({ path: `sales_report_ways_${lk}_${scheme}.png` }); await ctx.close();
+      expect(m.small === 0 && (m.low >= 4.5 || /, 0(\.\d+)?\)$/.test(m.bg)), `${lk} ${scheme} ${w}: easy to read and to tap: ` + JSON.stringify(m)); if (w === 390) await p.screenshot({ path: `sales_report_ways_${lk}_${scheme}.png` });
+      await p.click('#inOther'); await p.waitForSelector('#inNo'); expect(!(await side(p)), `${lk} ${scheme} ${w}: the form in the message fits`); if (w === 390) await p.locator('#inBand').screenshot({ path: `sales_report_ways_other_${lk}_${scheme}.png` }); await ctx.close();
     }
     expect(!perr.length, 'no page errors: ' + perr.join(' | '));
   } catch (e) { errs.push('crashed: ' + e.stack); }
