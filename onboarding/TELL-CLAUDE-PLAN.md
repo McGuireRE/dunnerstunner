@@ -32,3 +32,19 @@ portal's Home card. Try the link again once Portal security's lock is live.
   agent_lead_save (it replaces the whole notes field).
 - Calls and meetings: a Diary draft Tim locks. Changing, removing or sending: a yes on the portal, never in the chat.
 - Out of reach: signing, ID checks, offers, DwellHub.
+
+## 3. Sign-in: what was checked, 28 Dec 2026
+
+Read only, nothing changed.
+
+- `is_agent()` (100) wants aal2 once a code is set up. Supabase's own OAuth server always gives its tokens aal1, even when
+  the approval was made with the code (supabase/auth issue 2838; the fix, PR 2869, was still open when last read). Live's
+  auth tables have no `session_id` on `oauth_authorizations`, which that fix adds. So `is_agent()` refuses those tokens, rightly.
+- Typing a code anywhere also ends aal1 sessions, OAuth ones included (issue 2801), so the connection would drop out.
+- `is_agent()` stays as it is, and no function pretends to be aal2 to get past it.
+
+Proposed, waiting on a yes: the connection has its own pass.
+- Approving it is a portal page, and the approval function checks `is_agent()`, so it needs the code.
+- The pass opens only Tell Claude's own functions. It is no use on any table, page or other function.
+- It is kept as a fingerprint only, is short lived with renewal, and Turn off ends it at once.
+- Those functions carry their own check of the pass, and hold only what the drawing allows: add, read basics, undo its own.
