@@ -79,7 +79,9 @@ it made, and its state (in, waiting, undone, done, no). A note lives there and n
 - **Who it could be** is asked for the same email, number or name (macrons or not), a name like it, a first name alone, and people
   archived. "Somebody else" counts only after that was asked, and never files onto a person of the same name at the same home.
 - **Limits:** 200 reads and 100 writes an hour. Read back: an open lead's name, address, phone, email, last note, next step. Looked up:
-  the names and home addresses of people on the portal, by name, street or whole phone number.
+  open leads (name, place, buyer or seller), homes (the address only) and people who aren't leads (the name only, found by name or whole phone
+  number, never by street). Their own home is told only when two people in the answer share a name. This is needed to file a note on someone who
+  isn't a lead, to avoid doubles, and to ask which one is meant.
 
 **The connection.** PKCE S256; one return address, Claude's own; no secret, one fixed client; a code lasts five minutes and works once; a
 pass lasts an hour; a renewal changes each time, and an old one used again ends the connection. Approving needs Tim's sign-in and his

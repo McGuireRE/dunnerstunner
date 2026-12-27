@@ -384,7 +384,13 @@ end $$;
 -- leads it may read: open, and not a property file yet
 create function public.claude_lead_open(l public.leads) returns boolean language sql stable set search_path to 'public' as $$ select l.status = 'open' and l.became_file_at is null and l.joined is null $$;
 
--- by name (theirs, or the one they go by), street, or a whole phone number. An email, or part of a number, finds nothing: this is not a way to try them out
+-- the home (or homes) they own now. Told only to tell two people of one name apart
+create function public.claude_home_of(p_contact uuid) returns text language sql stable security definer set search_path to 'public' as $$
+  select string_agg(distinct nullif(btrim(h.address), ''), ' and ') from public.crm_property_links x join public.properties h on h.id = x.property_id where x.contact_id = p_contact and x.is_current and x.role = 'owner' $$;
+
+-- by name (theirs, or the one they go by), street (a lead's or a home's), or a whole phone number. An email, or part of a number, finds nothing: this is not a way to try them out
+-- (Tim's limit, 28 Dec 2026: a lead's basics.) Someone who isn't an open lead is found by name or whole number only, and only their name is given, so a street
+-- never says who lives there. Their own home is told only when two in the answer share a name, so he can say which
 create function public.claude_find(p jsonb) returns jsonb language plpgsql stable security definer set search_path to 'public' as $$
 declare q text := lower(btrim(regexp_replace(public.claude_plain(p->>'words'), '[[:cntrl:][:space:],]+', ' ', 'g'))); w text[]; dg text := regexp_replace(q, '\D', '', 'g'); o jsonb;
 begin
@@ -395,15 +401,15 @@ begin
     select 'lead:' || l.id as ref, 'lead' as what, 1 as o, coalesce(public.person_shown(l.contact_id), 'Name not known') as name, coalesce(nullif(btrim(l.place), ''), h.address, '') as place, l.kind as lead_kind, l.contact_id as cid, l.property_id as pid
       from public.leads l left join public.properties h on h.id = l.property_id where public.claude_lead_open(l)
     union all
-    select 'person:' || c.id, 'person', 2, public.person_shown(c.id), coalesce((select string_agg(distinct nullif(btrim(h.address), ''), ' and ') from public.crm_property_links x join public.properties h on h.id = x.property_id where x.contact_id = c.id and x.is_current and x.role = 'owner'), ''), null, c.id, null
+    select 'person:' || c.id, 'person', 2, public.person_shown(c.id), '', null, c.id, null
       from public.crm_contacts c where c.archived_at is null
     union all
     select 'home:' || h.id, 'home', 3, '', h.address, null, null, h.id from public.properties h where btrim(h.address) <> '' and not public.property_is_removed(h.id)
   ), m as (
     select hit.* from hit where case when dg <> '' then hit.cid is not null and exists (select 1 from public.crm_contact_methods y where y.contact_id = hit.cid and y.kind in ('mobile', 'phone') and right(regexp_replace(y.value, '\D', '', 'g'), length(dg)) = dg)
       else not exists (select 1 from unnest(w) x where strpos(lower(public.claude_plain(hit.name || ' ' || hit.place || ' ' || coalesce((select concat_ws(' ', c.legal_name, c.preferred_name) from public.crm_contacts c where c.id = hit.cid), ''))), x) = 0) end)
-  select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('ref', z.ref, 'what', z.what, 'name', nullif(z.name, ''), 'place', nullif(z.place, ''), 'lead_kind', z.lead_kind)) order by z.o, z.name, z.place, z.ref) into o from (
-    select m.* from m where not (m.what = 'person' and exists (select 1 from m m2 where m2.what = 'lead' and m2.cid = m.cid)) order by m.o, m.name, m.place, m.ref limit 9) z;
+  select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('ref', z.ref, 'what', z.what, 'name', nullif(z.name, ''), 'place', case when z.what <> 'person' then nullif(z.place, '') when z.twin then public.claude_home_of(z.cid) end, 'lead_kind', z.lead_kind)) order by z.o, z.name, z.place, z.ref) into o from (
+    select m.*, exists (select 1 from m m3 where m3.cid <> m.cid and lower(m3.name) = lower(m.name)) as twin from m where not (m.what = 'person' and exists (select 1 from m m2 where m2.what = 'lead' and m2.cid = m.cid)) order by m.o, m.name, m.place, m.ref limit 9) z;
   return jsonb_build_object('found', coalesce((select jsonb_agg(x order by n) from jsonb_array_elements(o) with ordinality v(x, n) where n <= 8), '[]'::jsonb), 'more', coalesce(jsonb_array_length(o), 0) > 8);
 end $$;
 
@@ -477,8 +483,10 @@ begin
                               else public.claude_alike(c, nm) end as same
               from public.crm_contacts c where c.archived_at is null or c.archived_by <> 'Claude')   -- not one joined into another (no archived_by), nor one Claude's own Undo put away
     select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('ref', case when not y.away then 'person:' || y.id end, 'name', public.person_shown(y.id), 'same', y.same, 'archived', case when y.away then true end, 'do_not_contact', case when public.claude_no_contact(y.id) then true end,
-             'place', (select string_agg(distinct nullif(btrim(h.address), ''), ' and ') from public.crm_property_links x join public.properties h on h.id = x.property_id where x.contact_id = y.id and x.is_current))) order by y.o, y.id) into o
-      from (select z.*, array_position(array['email', 'phone', 'name', 'a name like it'], z.same) o from z where z.same is not null order by o, z.away, z.id limit 8) y;
+             'place', case when y.twin then public.claude_home_of(y.id) end)) order by y.o, y.id) into o
+      from (select z.*, array_position(array['email', 'phone', 'name', 'a name like it'], z.same) o,
+              exists (select 1 from z z2 where z2.same is not null and z2.id <> z.id and lower(public.person_shown(z2.id)) = lower(public.person_shown(z.id))) as twin   -- two of one name: their home tells him which
+            from z where z.same is not null order by o, z.away, z.id limit 8) y;
     key := public.claude_print('who|' || lower(public.claude_plain(nm)) || '|' || dg || '|' || coalesce((select string_agg(coalesce(x->>'ref', x->>'name'), ',' order by coalesce(x->>'ref', x->>'name')) from jsonb_array_elements(o) x), ''));   -- the name, and who it was asked about
     if newp and exists (select 1 from jsonb_array_elements(o) x where x->>'same' = 'email' and x ? 'ref') then raise exception 'That email is already on someone''s record, so a new person can''t have it. Leave the email off, or use that person'; end if;
     -- "somebody else" counts only once it was asked: said straight away, nobody has looked at who it could be

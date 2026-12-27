@@ -202,6 +202,19 @@ begin
   perform pg_temp.ck('another surname is another person', pg_temp.go('new_lead', '{"kind":"buyer","name":"Patrick Rbtcsomebodyelse"}')->'ok'->>'kind' = 'lead');
   update public.leads set status = 'closed', closed_at = now(), closed_reason = 'other' where contact_id = v; update public.crm_contacts set archived_at = now(), archived_by = ag, status = 'do_not_contact' where id = v;
   r := pg_temp.go('new_lead', '{"kind":"buyer","name":"Patrick Rbtclike"}'); perform pg_temp.ck('someone archived is asked about ' || r::text, r->'ok'->'could_be' @> '[{"archived":true,"do_not_contact":true,"same":"name"}]' and not (r->'ok'->'could_be'->0) ? 'ref');
+  -- someone who isn't a lead (Tim's limit, a lead's basics): only their name, never by street, and their home only when two share a name
+  perform pg_temp.tim('aal2', uid, ag); r := public.agent_lead_create('{"kind":"seller","address":"71 Rbtc Quiet Lane, Rbvale","name":"Noa Rbtcquiet","phone":"021 555 0711","email":"noa.rbtc@example.com"}'); v := (r->'person'->>'contact_id')::uuid; m := (r->>'property_id')::uuid; perform public.agent_lead_close((r->>'id')::uuid, 'other', '');
+  r := pg_temp.go('find', '{"words":"noa rbtcquiet"}'); perform pg_temp.ck('not a lead: the name and nothing more ' || r::text, r->'ok'->'found' = jsonb_build_array(jsonb_build_object('ref', 'person:' || v, 'what', 'person', 'name', 'Noa Rbtcquiet')));
+  r := pg_temp.go('find', '{"words":"021 555 0711"}'); perform pg_temp.ck('nor by their number ' || r::text, r->'ok'->'found' = jsonb_build_array(jsonb_build_object('ref', 'person:' || v, 'what', 'person', 'name', 'Noa Rbtcquiet')));
+  r := pg_temp.go('find', '{"words":"71 rbtc quiet lane"}'); perform pg_temp.ck('a street gives the home, not who lives there ' || r::text, r->'ok'->'found' = jsonb_build_array(jsonb_build_object('ref', 'home:' || m, 'what', 'home', 'place', '71 Rbtc Quiet Lane, Rbvale')));
+  perform pg_temp.ck('nor name and street together', pg_temp.go('find', '{"words":"noa quiet lane"}')->'ok'->'found' = '[]');
+  r := pg_temp.go('new_lead', '{"kind":"buyer","name":"Noa Rbtcquiet"}'); perform pg_temp.ck('could it be them: the name only ' || r::text, r->'ok'->'could_be' = jsonb_build_array(jsonb_build_object('ref', 'person:' || v, 'name', 'Noa Rbtcquiet', 'same', 'name')));
+  r := pg_temp.go('add_note', jsonb_build_object('about', jsonb_build_array('home:' || m), 'words', 'Rbtc gate is stiff')); perform pg_temp.ck('a note on the home doesn''t say who lives there ' || r::text, r::text !~ 'Noa');
+  r := pg_temp.go('add_note', jsonb_build_object('about', jsonb_build_array('person:' || v), 'words', 'Rbtc likes tea')); perform pg_temp.ck('nor a note on them where they live ' || r::text, r->'ok'->>'state' = 'in' and r::text !~ '(Quiet Lane|555|@)');
+  perform pg_temp.tim('aal2', uid, ag); r := public.agent_lead_create('{"kind":"seller","address":"72 Rbtc Quiet Lane, Rbvale","name":"Noa Rbtcquiet","new_person":true}'); perform public.agent_lead_close((r->>'id')::uuid, 'other', '');
+  perform pg_temp.ck('two of one name, made as two', (r->'person'->>'contact_id')::uuid <> v);
+  r := pg_temp.go('find', '{"words":"noa rbtcquiet"}'); perform pg_temp.ck('two of one name: their homes tell him which ' || r::text, (select array_agg(q->>'place' order by q->>'place') from jsonb_array_elements(r->'ok'->'found') q) = array['71 Rbtc Quiet Lane, Rbvale', '72 Rbtc Quiet Lane, Rbvale']);
+  r := pg_temp.go('new_lead', '{"kind":"buyer","name":"Noa Rbtcquiet"}'); perform pg_temp.ck('and when a new lead asks ' || r::text, (select array_agg(q->>'place' order by q->>'place') from jsonb_array_elements(r->'ok'->'could_be') q) = array['71 Rbtc Quiet Lane, Rbvale', '72 Rbtc Quiet Lane, Rbvale']);
   -- find is by name, street or a whole number
   perform pg_temp.ck('an email finds nobody', pg_temp.go('find', '{"words":"rbtc@example"}')->'ok'->'found' = '[]' and pg_temp.go('find', '{"words":"555 06"}')->'ok'->'found' = '[]');
 
