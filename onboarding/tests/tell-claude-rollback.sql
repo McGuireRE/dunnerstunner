@@ -239,6 +239,15 @@ begin
   perform pg_temp.ck('another of the same name ' || r::text, (r->'ok'->'made'->>'person_made')::boolean); perform pg_temp.go('undo', '{}');
   r := pg_temp.go('undo', jsonb_build_object('id', f)); perform pg_temp.ck('then the first undoes ' || r::text, r->'ok'->>'state' = 'undone');
   r := pg_temp.go('new_lead', '{"kind":"seller","name":"Una Rbtcother","address":"51 Rbtc Twice Road, Rbvale"}'); perform pg_temp.tim('aal2', uid, ag); perform pg_temp.ck('not back beside another lead there', pg_temp.no(format('select public.agent_claude_undo(%L, true)', f)) like 'Another lead is open for that home%');
+  -- a lead of theirs that was undone, and that Tim has worked on since, is his work
+  foreach h in array array['said', 'step', 'part', 'none'] loop
+    r := pg_temp.go('new_lead', format('{"kind":"seller","name":"%s Rbtcworked","address":"%s Rbtc Worked Road, Rbvale"}', initcap(h) || 'a', 200 + ascii(right(h, 1)))::jsonb); f := (r->'ok'->>'id')::uuid; v := (r->'ok'->'made'->>'person')::uuid;
+    r := pg_temp.go('new_lead', jsonb_build_object('kind', 'buyer', 'person', 'person:' || v, 'address', 'Rbtc Bay')); m := (r->'ok'->'made'->>'lead')::uuid; perform pg_temp.go('undo', '{}'); perform pg_temp.tim('aal2', uid, ag);
+    case h when 'said' then update public.leads set said = 'They told him' where id = m; when 'step' then perform public.agent_lead_step(m, jsonb_build_object('title', 'Rbtc his', 'due_on', x)); when 'part' then update public.lead_people set part = 'family' where lead_id = m; else null; end case;
+    perform pg_temp.ck('worked on since it was undone: ' || h, case when h = 'none' then pg_temp.no(format('select public.agent_claude_undo(%L)', f)) = '' else pg_temp.no(format('select public.agent_claude_undo(%L)', f)) like 'Something was added or changed%' and (select archived_at is null from public.crm_contacts where id = v) end);
+  end loop;
+  perform set_config('app.lead_make', 'on', true); update public.properties set profile_only = false where id = (select property_id from public.leads l join public.claude_filings z on z.made->>'lead' = l.id::text where z.id = f); perform set_config('app.lead_make', 'off', true);
+  perform pg_temp.ck('not back onto a property file', pg_temp.no(format('select public.agent_claude_undo(%L, true)', f)) like 'That home is a property file now%');
   -- "somebody else" is for the people it was asked about, not for ever
   perform pg_temp.ck('a third is asked about again', pg_temp.go('new_lead', '{"kind":"buyer","name":"Una Rbtcother","new_person":"true"}')->'ok' ? 'ask');
   -- an owner Tim has said something about since is his

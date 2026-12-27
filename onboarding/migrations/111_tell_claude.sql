@@ -66,7 +66,7 @@ create table public.claude_filings (
   tags jsonb not null default '[]'::jsonb,
   detail jsonb not null default '{}'::jsonb,
   made jsonb not null default '{}'::jsonb,     -- what it made: ids as text, never a pointer the joins would trip on
-  seen text, seen_off text,                    -- a lead's: its print as Claude left it, and as Undo left it (claude_seen)
+  seen text, seen_off text, seen_lead text,    -- a lead's prints (claude_seen): as Claude left it; as Undo left it; and that without its person
   print text not null,                         -- the same thing said twice within ten minutes is one filing
   settled_at timestamptz, settled_by text check (settled_by in ('tim', 'claude'))
 );
@@ -255,9 +255,10 @@ create function public.claude_step_now(p_lead uuid) returns jsonb language sql s
 -- found, not listed, so something added to the portal later counts too. Undo compares it: any difference is somebody's newer work, and the lead stays.
 -- What was itself undone is no difference (a change to the person; another lead of Claude's); nor is an empty column a later migration adds
 create function public.claude_seen(p_lead uuid, p_person uuid) returns text language plpgsql stable security definer set search_path to 'public' as $$
-declare o text; r record; j text; who uuid; off_ text[]; offp text[]; ends text[];
+declare o text; r record; j text; who uuid; off_ text[] := '{}'; offp text[]; ends text[];
 begin
-  off_ := array(select l.id::text from public.leads l where l.id <> p_lead and l.status = 'closed' and l.closed_note = 'Undone: Claude had started it');   -- one opened again since has lost that note, and counts
+  -- (another lead that was undone is skipped only while it is just as Undo left it: a word written on it since is his, and counts)
+  if p_person is not null then off_ := array(select f.made->>'lead' from public.claude_filings f where f.kind = 'lead' and f.state = 'undone' and f.made->>'lead' <> p_lead::text and f.seen_lead = public.claude_seen((f.made->>'lead')::uuid, null)); end if;
   offp := array(select x.id::text from public.lead_people x where x.lead_id::text = any (off_));
   ends := array(select concat(f.made->>'person', '|', f.made->>'home') from public.claude_filings f where f.kind = 'lead' and f.state = 'undone' and f.made->>'lead' = any (off_) and (f.made->>'owner_ended')::boolean);
   o := coalesce((select jsonb_strip_nulls(to_jsonb(l) - 'updated_at')::text from public.leads l where l.id = p_lead), '') || coalesce((select jsonb_strip_nulls(to_jsonb(c) - 'updated_at')::text from public.crm_contacts c where c.id = p_person), '')
@@ -309,7 +310,7 @@ begin
       end if;
       if exists (select 1 from public.claude_filings x where x.id <> f.id and x.state in ('in', 'waiting', 'done') and (x.tags @> jsonb_build_array(jsonb_build_object('kind', 'lead', 'id', l.id)) or (who is not null and x.tags @> jsonb_build_array(jsonb_build_object('kind', 'person', 'id', who))))) then
         raise exception 'More was filed on that lead after it was started. Undo that first, or close the lead on its page'; end if;
-      if f.seen is distinct from public.claude_seen(l.id, who) then raise exception 'Something was added or changed on that lead since, so it stays. You can close it on its page'; end if;
+      if f.seen is distinct from public.claude_seen(l.id, who) then raise exception 'Something was added or changed on that lead, or about them, since. So it stays. You can close it on its page'; end if;
       update public.leads set status = 'closed', closed_at = now(), closed_reason = 'other', closed_note = 'Undone: Claude had started it' where id = l.id;
       -- they are the owner of that home only because of this lead: that ends with it
       if coalesce((md->>'owner_made')::boolean, false) then
@@ -321,7 +322,7 @@ begin
         update public.crm_contacts set archived_at = now(), status = 'archived', archived_by = 'Claude' where id = who and archived_at is null;
         if found then md := md || jsonb_build_object('person_archived', true); end if;
       end if;
-      update public.claude_filings set seen_off = public.claude_seen(l.id, who) where id = f.id;
+      update public.claude_filings set seen_off = public.claude_seen(l.id, who), seen_lead = public.claude_seen(l.id, null) where id = f.id;
     end if;
   end if;
   update public.claude_filings set made = md || jsonb_build_object('undone_from', f.state), state = 'undone', settled_at = now(), settled_by = p_by where id = f.id returning * into f;
@@ -707,6 +708,8 @@ begin
     if coalesce((md->>'owner_ended')::boolean, false) then update public.crm_property_links set is_current = true, ended_on = null where contact_id = (md->>'person')::uuid and property_id = (md->>'home')::uuid and role = 'owner' and source = 'lead' and not is_current; end if;
     md := md - 'person_archived' - 'owner_ended';
     if (select status from public.leads where id = (md->>'lead')::uuid) = 'closed' then
+      i := (select property_id from public.leads where id = lid); perform 1 from public.properties where id = i for update;   -- one at a time for a home
+      if exists (select 1 from public.leads a join public.properties h on h.id = a.property_id where a.id = lid and a.kind = 'seller' and not h.profile_only) then raise exception 'That home is a property file now, so this lead stays closed'; end if;
       if exists (select 1 from public.leads a join public.leads b on b.property_id = a.property_id and b.id <> a.id and b.kind = 'seller' where a.id = lid and a.kind = 'seller' and public.claude_lead_open(b)) then raise exception 'Another lead is open for that home now, so this one stays closed'; end if;
       perform public.agent_lead_reopen(lid); end if;
     if same then update public.claude_filings set seen = public.claude_seen(lid, who) where id = f.id; end if;
