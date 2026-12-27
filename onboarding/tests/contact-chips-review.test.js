@@ -28,8 +28,8 @@ require('./contact-chips-kit.js')('contact-chips-review', async T => {
     await go(p, 'leads/' + d.leads[0].id, 1200); await p.evaluate(() => { document.querySelector('#ldGpAdd').open = true; }); await wait(p, 900); out.picker = await p.$$eval('#lgpWho option', L => L.map(x => x.textContent));
     expect(out.picker.some(x => /^Name not known, .*14 Sample Street/.test(x)) && out.picker.filter(x => /Name not known/.test(x)).length === 4, '1: the lead picker offers them: ' + JSON.stringify(out.picker));
     // an address says whose it is
-    await go(p, 'properties/' + a14.property_id, 1200); out.whose = await text(p, '#pfProfileOnly'); await pic(p, 'review-whose'); expect(/Lives here: Name not known, 021 000 0001/.test(out.whose) && !!(await p.$(`#pfProfileOnly a[data-plink="people/${a14.contact_id}"]`)) && !(await side(p)), '1: opening the address says who lives there: ' + out.whose);
-    await go(p, 'properties/' + a16.property_id, 1200); expect(/Owned by: Name not known/.test(await text(p, '#pfProfileOnly')) && !!(await p.$(`#pfProfileOnly a[data-plink="people/${a16.contact_id}"]`)), '1: or who owns it: ' + await text(p, '#pfProfileOnly')); await ctx.close();
+    await go(p, 'properties/' + a14.property_id, 1200); out.whose = await text(p, '#hmPeople'); await pic(p, 'review-whose'); expect(/Name not known, 021 000 0001 ?Lives here/.test(out.whose) && !!(await p.$(`#hmPeople a[data-plink="people/${a14.contact_id}"]`)) && !(await side(p)), '1: opening the address says who lives there: ' + out.whose);
+    await go(p, 'properties/' + a16.property_id, 1200); expect(/Name not known ?Owner/.test(await text(p, '#hmPeople')) && !!(await p.$(`#hmPeople a[data-plink="people/${a16.contact_id}"]`)), '1: or who owns it: ' + await text(p, '#hmPeople')); await ctx.close();
   });
 
   // ── item 2: a first name already at that address, with a number that isn't theirs ──

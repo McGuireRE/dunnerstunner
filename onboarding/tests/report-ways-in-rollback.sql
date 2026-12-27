@@ -19,7 +19,9 @@ begin
   if exists (select 1 from (values __MD5S__) x(n, m) where (select string_agg(md5(p.prosrc), ',') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = x.n) is distinct from x.m) then
     raise exception 'STOPPED: one of the functions is not the body 110 was written from, so nothing was run'; end if;
   if exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (helpers || doors)) then raise exception 'STOPPED: 110 is here already'; end if;
-  select md5(string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid)) into others_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (mine);
+  -- 105's, which goes on before 110 on live (the stand-in may not have it yet)
+  if exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = 'agent_person_signups' and md5(p.prosrc) <> '097fd6a7cfa54fe983bb677d52242752') then raise exception 'agent_person_signups is not the one 110 was written from'; end if;
+  select md5(string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid)) into others_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> 'agent_person_signups' and p.proname <> all (mine);
   select string_agg(p.oid::regprocedure::text || p.proowner || coalesce(p.proacl::text, '') || p.prosecdef || coalesce(p.proconfig::text, '') || p.provolatile::text, ',' order by p.oid) into meta_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (mine);
   select md5(string_agg(tgrelid::regclass::text || tgname || pg_get_triggerdef(oid), ',' order by tgrelid::regclass::text, tgname)) || (select md5(string_agg(to_jsonb(x)::text, '|' order by x.schemaname, x.tablename, x.policyname)) from pg_policies x) into trg_before from pg_trigger where not tgisinternal;
   select md5(coalesce(string_agg(to_jsonb(x)::text, '|' order by x.id), '')) into rows_before from public.report_signups x;
@@ -27,11 +29,11 @@ begin
   __MIGRATION__
 
   -- ── what it changes, and what it leaves ──
-  select md5(string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid)) into others_after from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (mine || helpers || doors);
+  select md5(string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid)) into others_after from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> 'agent_person_signups' and p.proname <> all (mine || helpers || doors);
   select string_agg(p.oid::regprocedure::text || p.proowner || coalesce(p.proacl::text, '') || p.prosecdef || coalesce(p.proconfig::text, '') || p.provolatile::text, ',' order by p.oid) into meta_after from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (mine);
   select md5(string_agg(tgrelid::regclass::text || tgname || pg_get_triggerdef(oid), ',' order by tgrelid::regclass::text, tgname)) || (select md5(string_agg(to_jsonb(x)::text, '|' order by x.schemaname, x.tablename, x.policyname)) from pg_policies x) into trg_after from pg_trigger where not tgisinternal;
   select md5(coalesce(string_agg((to_jsonb(x) - array['instant_at', 'repeat_of', 'phone_says', 'texts_row', 'tell_tim'])::text, '|' order by x.id), '')) into rows_after from public.report_signups x;
-  CHECK(others_before = others_after, 'no other function changed');
+  CHECK(others_before = others_after, 'no other function changed'); CHECK(has_function_privilege('authenticated', 'public.agent_person_signups(uuid)', 'execute') and not has_function_privilege('anon', 'public.agent_person_signups(uuid)', 'execute'), 'the person page''s own (105): signed-in only');
   CHECK(meta_before = meta_after, 'the changed ones keep their owner, grants and security');
   CHECK(trg_before = trg_after, 'no trigger or policy changed');
   CHECK(rows_before = rows_after and not exists (select 1 from public.report_signups where instant_at is not null or repeat_of is not null or phone_says is not null or texts_row is not null or tell_tim) and not exists (select 1 from public.report_texts where by_mail), 'every sign-up from before is as it was');
@@ -67,6 +69,12 @@ begin
   begin
     perform set_config('request.jwt.claims', json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text, true);
     x := public.agent_report_signups(p_lead); perform set_config('request.jwt.claims', '', true); return x;
+  end $f$;
+  create function pg_temp.rw_page(p_contact uuid) returns jsonb language plpgsql as $f$
+  declare x jsonb;
+  begin
+    perform set_config('request.jwt.claims', json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text, true);
+    x := public.agent_person_signups(p_contact); perform set_config('request.jwt.claims', '', true); return x;
   end $f$;
   create function pg_temp.rw_end(ln text) returns text language sql as $f$
     with p as (select * from public.crm_contacts where last_name = ln and archived_at is null), g as (select * from public.leads where contact_id in (select id from p)), t as (select * from public.crm_tasks where lead_id in (select id from g) and done_at is null)
@@ -431,6 +439,7 @@ begin
   CHECK((j - 'id' - 'phone' - 'token' - 'send') = (j2 - 'id' - 'phone' - 'token' - 'send' - 'reason') or j2->'first_name' = 'null'::jsonb, 'and only the email''s greeting is any different');
   j3 := public.report_public_more(tk2, 'rw-net-82', '{"address": "8 Rwduo Street, Rwvale", "timing": "soon", "own": "here", "own_in": "Rwvale", "call": true}'); perform public.report_public_texts(tk2, 'rw-net-82', '{"call": true, "mobile": "029 9999 9781"}'); perform public.report_public_texts(tk2, 'rw-net-82', '{"suburbs": ["Rwhill"], "mobile": "029 9999 9780"}'); perform pg_temp.rw_text('+642999999780', 'rw-net-82');
   CHECK(j3->'person'->>'name' = 'Rwbob Rwtwo' and (select title like '%Rwbob Rwtwo%' from public.crm_tasks where lead_id = s.lead_id and done_at is null), 'the call email and the step name who asked');
+  select jsonb_agg(x->>'last_name' order by o) into j3 from jsonb_array_elements(pg_temp.rw_page(s.contact_id)) with ordinality q(x, o); CHECK(j3 = '["O''Rwtoné", "Rwtwo"]'::jsonb, 'their own page (105): the sign-up, then the other name beside it');
   j := public.report_public_report(mt, 'rw-net-80'); j3 := public.report_public_report(tk, 'rw-net-80'); CHECK(j->>'ok' = 'true' and j->'first_name' = 'null'::jsonb and j3->>'first_name' = 'Rwjane' and public.report_public_report(tk2, 'rw-net-82')->>'first_name' = 'Rwbob', 'the emailed link greets nobody by name; each phone reads the name typed on it');
   j3 := public.report_public_report_kept(mt, 'rw-net-82', tk2); select * into s from public.report_signups where id = s.id; select * into s2 from public.report_signups where id = (j2->>'id')::uuid; select * into l from public.leads where id = s.lead_id;
   CHECK(j3->>'mine' = 'true' and j3->>'first_name' = 'Rwbob' and j3->'more' @> '{"address": true, "timing": "soon", "call": true}' and j3->'texts'->>'state' = 'on' and not (j3 ? 'mail'), 'when that phone opens the link it goes on with its own report, under its own name');

@@ -348,6 +348,7 @@
   }
   function close(quiet) {
     if (!st) return; const s = st; st = null; box.hidden = true; document.documentElement.style.overflow = s.overflow || ''; document.documentElement.classList.remove('qa-on');
+    box.querySelector('#qaBody').innerHTML = ''; box.querySelector('.qa-title').textContent = '';   // no question or name stays behind
     if (!quiet && s.opener && s.opener.focus && document.contains(s.opener)) s.opener.focus({ preventScroll: true });
   }
   window.QA = { STANDARD, STD_KEYS, TYPES, TYPE_NAMES, COUNTS, COUNT_NAMES, LEN, MAX_QS, MIN_CH, MAX_CH, DEFAULT_TITLE, DEFAULT_PREAMBLE, DEFAULT_THANKS, DEFAULT_TICK, OTHER_AGENTS_NOTE, LOCKED_TEXT,

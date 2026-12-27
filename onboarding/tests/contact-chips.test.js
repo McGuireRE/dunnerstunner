@@ -50,7 +50,7 @@ require('./contact-chips-kit.js')('contact-chips', async T => {
     d = await db(p); expect(d.crm_contacts[1].display_name === 'Robin Sample' && tagsOf(d, c2.id).includes('In a year or two') && /^1 person from today has/.test(await text(p, '#tdSum')), '1: a name and a chip, and they are off the list: ' + await text(p, '#tdSum'));
     await p.click('#pTidy [data-tddone]'); await wait(p, 700); expect(await text(p, '#pTidy') === '', '1: Done takes the last one off');
     // Pat's page
-    await go(p, 'people/' + c.id, 1200); await pic(p, 'person'); const pg = await text(p, '#ppPage'); expect(/Happy to get updates was tapped at the door, today\. Nothing is sent until you choose\./.test(pg) && /Lives: 14 Sample Street, Kenmure \(from when you met, not listed as owning it\)/.test(pg) && /Door knocking, .*Sample Street, Kenmure/.test(pg) && !/LockedOn/.test(pg), '1: the person page: ' + await text(p, '#ppMet'));
+    await go(p, 'people/' + c.id, 1200); await pic(p, 'person'); const pg = await text(p, '#ppPage'); expect(/Happy to get updates was tapped at the door, today\. Nothing is sent until you choose\./.test(pg) && /Lives: 14 Sample Street, Kenmure \(from when you met, not listed as owning it\)/.test(pg) && /Door knocking, .*Sample Street, Kenmure/.test(pg) && !/LockedOn/.test(pg.replace('LockedOn isn\'t told.', '')), '1: the person page: ' + await text(p, '#ppMet'));
     await go(p, 'people/' + c2.id, 1200); expect(/Told you when you met/.test(await text(p, '#ppOwns')) && !/Relab/.test(await text(p, '#ppOwns')), '1: what they own says how you know: ' + await text(p, '#ppOwns'));
     await go(p, 'people', 1000); expect(/Pat/.test(await text(p, '#main')) && /Robin Sample/.test(await text(p, '#main')), '1: both are in People'); await ctx.close();
   });
@@ -85,7 +85,7 @@ require('./contact-chips-kit.js')('contact-chips', async T => {
     await go(p, 'people/C1', 1000); expect(/Same person as Jo Sample, saved when you met \(Phone call, today, 5 Weak Road, Kenmure\)\?/.test(await text(p, '#ppMet')), '3: and on the record he had: ' + await text(p, '#ppMet'));
     await go(p, '', 1200); expect(/Same person as Jo Sample\?/.test(await text(p, '#pNeeds')), '3: and on Home'); await p.click('#pNeeds button:has-text("Same person")'); await wait(p, 1200);
     d = await db(p); expect(d.crm_contacts[1].archived_at && !d.crm_contacts[0].archived_at && tagsOf(d, 'C1').includes('Just met') && d.crm_communication_links[0].contact_id === 'C1' && d.crm_contacts[0].marketing_consent === 'opted_out' && d.crm_contacts[0].how_met === 'phone' && !/Same person as/.test(await text(p, '#pNeeds')), '3: joined: the touch, the chips and how you met on the record he had, the no kept');
-    await go(p, 'people/' + n.id, 1000); expect(/was joined to Jo Sample/.test(await text(p, '#ppJoined')), '3: the joined record says so'); await ctx.close();
+    await go(p, 'people/' + n.id, 1000); expect(/was joined to this record/.test(await text(p, '#ppJoined')) && /people\/C1$/.test(await p.evaluate(() => location.pathname)), '3: the joined record\'s address opens the one he had, and says so'); await ctx.close();
   });
 
   // ── 4. the 12 hours; another run; leaving with something typed ──

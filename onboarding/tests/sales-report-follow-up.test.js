@@ -55,7 +55,7 @@ const seed = () => ({
     return { ctx, p };
   };
   const side = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
-  const txt = (p, s) => p.evaluate(s => (document.querySelector(s) || {}).innerText || '', s);
+  const txt = (p, s) => p.evaluate(s => { const f = s === '#pfTexts' && document.querySelector('#ldReport'); if (f) f.open = true; return (document.querySelector(s) || {}).innerText || ''; }, s);   // 105: what the sign-up said is a fold under What they get from you
   const db = p => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
   try {
     for (const scheme of ['light', 'dark']) {
@@ -96,13 +96,13 @@ const seed = () => ({
       await p.screenshot({ path: 'report_follow_up_leads_' + scheme + '.png', fullPage: true });
       // the lead with an address typed and a different Relab home
       await p.goto(PB + 'leads/L2'); await p.waitForTimeout(1200);
-      const f2 = await txt(p, '#ldReport');
+      const f2 = await txt(p, '#pfTexts');
       expect(/Lives in Mosgiel, looking at Saint Clair/.test(f2) && /5 Rbtyped Road, Mosgiel \(the address they gave\)/.test(f2) && /Relab shows a different home: 9 Rbother Road, Rbdale/.test(f2), scheme + ': typed wins, with the note: ' + f2);
       await p.goto(PB + 'leads/L3'); await p.waitForTimeout(1200);
-      expect(/Not an owner on Relab/.test(await txt(p, '#ldReport')), scheme + ': not an owner on Relab');
+      expect(/Not an owner on Relab/.test(await txt(p, '#pfTexts')), scheme + ': not an owner on Relab');
       // the lead with Relab's finds to tick
       await p.goto(PB + 'leads/L1'); await p.waitForTimeout(1200);
-      const f1 = await txt(p, '#ldReport');
+      const f1 = await txt(p, '#pfTexts');
       expect(/Relab finds 3 owners with this name/.test(f1) && /12 Rbsample Street, Mosgiel/.test(f1) && /owned since 2016/.test(f1) && /None of these/.test(f1), scheme + ': the finds to tick: ' + f1);
       expect(!(await side(p)), scheme + ': the lead with finds, no sideways scroll at 390');
       await p.screenshot({ path: 'report_follow_up_finds_' + scheme + '.png', fullPage: true });
@@ -112,14 +112,14 @@ const seed = () => ({
         expect(s.relab_pick === 0 && l.kind === 'seller' && l.property_id && l.place === '12 Rbsample Street, Mosgiel' && d.crm_property_links.some(x => x.contact_id === 'C1' && x.property_id === l.property_id && x.role === 'owner')
           && d.crm_tasks.find(x => x.id === 'T1').property_id === l.property_id, 'the tick: a seller lead at that place, them its owner, the step moved with it');
         await p.waitForTimeout(600);
-        const f1b = await txt(p, '#ldReport');
+        const f1b = await txt(p, '#pfTexts');
         expect(/Lives in Mosgiel, looking at/.test(f1b) && /from Relab, you ticked it/.test(f1b) && !(await p.$('[data-rstick]')), 'after the tick: Lives in Mosgiel, no more to tick: ' + f1b);
       } else {
         await p.click('[data-rstick="S1"][data-rsc="-1"]'); await p.waitForFunction(() => /none of these is their home/.test(document.body.innerText));
         const d = await db(p);
         expect(d.report_signups.find(x => x.id === 'S1').relab_pick === -1 && d.leads.find(x => x.id === 'L1').kind === 'buyer', 'None of these: nothing linked');
         await p.waitForTimeout(600);
-        expect(/Not an owner on Relab/.test(await txt(p, '#ldReport')), 'None of these: Not an owner on Relab');
+        expect(/Not an owner on Relab/.test(await txt(p, '#pfTexts')), 'None of these: Not an owner on Relab');
       }
       // the trail: ticked off makes the week check, due 7 days after the sign-up
       await p.click('#ldStepDone'); await p.waitForFunction(() => /Ticked off/.test(document.body.innerText)); await p.waitForTimeout(600);
@@ -127,7 +127,7 @@ const seed = () => ({
       expect(wk && wk.title === 'Week check: call Robin' && wk.source === 'report_trail:7' && Math.abs(Date.parse(wk.due_at) - (Date.parse(su1.created_at) + 7 * 864e5)) < 1000, scheme + ': ticked off: the week check: ' + JSON.stringify(wk));
       expect(/Week check: call Robin/.test(await txt(p, '#ldStepV')), scheme + ': the lead shows the week check as its next step');
       // I've connected stops the trail
-      await p.click('[data-pconnect]'); await p.waitForTimeout(1200);
+      await p.click('#pfConnect'); await p.waitForTimeout(1200);
       d = await db(p);
       expect(!d.crm_tasks.some(x => x.lead_id === 'L1' && !x.done_at) && d.crm_tasks.filter(x => x.lead_id === 'L1').length === 2, scheme + ': "I\'ve connected": the trail stops, nothing follows');
       // closing stops it
@@ -231,7 +231,7 @@ const seed = () => ({
       await editStep('L1', 'Rbown: ring about the open home', day(2));
       d = await db(p); const t1 = d.crm_tasks.find(x => x.id === 'T1');
       expect(t1.source === 'lead' && t1.title === 'Rbown: ring about the open home', 'new words: Tim\'s own step now: ' + JSON.stringify(t1));
-      await p.click('[data-pconnect]'); await p.waitForTimeout(1200);
+      await p.click('#pfConnect'); await p.waitForTimeout(1200);
       d = await db(p);
       expect(d.crm_tasks.some(x => x.id === 'T1' && !x.done_at) && d.crm_tasks.filter(x => x.lead_id === 'L1').length === 1, 'new words, then "I\'ve connected": his step stays open, nothing made');
       // new words, then ticked: no week check

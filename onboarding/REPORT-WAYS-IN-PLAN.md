@@ -166,8 +166,11 @@ commonest case (sign up on a phone, open the email on a laptop). That, and every
 - "Print, texts and websites" and "can't tell" are one case in the code: every tag that isn't an email one.
 
 ### Going live
+One profile (105 and 106) goes first: 110 replaces 105's `agent_person_signups`, so a person's page also lists the rows kept beside a sign-up (a second
+number, another phone, another name). Undo that one with 105's own text. Another phone's texts are on "What they get from you" only once it is known to
+be theirs; until then they are in the fold "From the sales report", which is open whenever there is something to confirm.
 1. Read the live md5s: the practice block stops by itself if a function isn't the one 110 was written from (then rebuild 110 from the live text).
-2. The practice run: `tests/report-ways-in-practice.sql` in one go, at a quiet time. It keeps nothing. "all 229 checks passed" is good.
+2. The practice run: `tests/report-ways-in-practice.sql` in one go, at a quiet time. It keeps nothing. "all 231 checks passed" is good.
 3. Save the text of the 19 live functions (for the undo), then apply 110. The page and door that are live now keep working: they email the link and
    say "Check your email". (A sign-up is a lead, "Email not confirmed", from this step on.)
 4. Main, and the page copied to McGuireRE/portal.

@@ -89,12 +89,14 @@ style of `contact-profiles-rollback.js`, and a practice block for live (`leads-c
 ## Part A2: map, suburbs, What's nearby, LockedOn
 
 Tim's go-ahead: his tap, 9:56am NZDT 25 Dec 2026, "Yes, build all three parts". A build only.
-Goes live after part A1. Migration `082_pipeline_map.sql` (a holding number, and taken now by `082_photos.sql`: choose the next free one; needs 099).
+Goes live after part A1. Migration `107_pipeline_map.sql`, it goes on after `099_leads_cards.sql`, `101_contact_chips.sql` and `103_outreach.sql`.
 
 ### Rules that hold
-- Buyer-safe is on every time the map opens, and after the app was in the background. While it is on, the page shows, and the page's own
-  HTML holds, no name, house number, price, note, tag or photo: only the kind, the street, the suburb and rough timing. The dot is moved
-  to a fixed spot near the home, so the map does not point at a house. People view shows no dots while it is on, and says why.
+- Buyer-safe is one switch for the Map, Suburbs and What's nearby. It is on each time he comes to one of them from anywhere else, and after
+  the app was in the background, whatever was still being waited for. While it is on, the page shows, and the page's own HTML holds, no name,
+  house number, price, note, tag or photo: only the kind, the street, the suburb and rough timing, and a street or suburb only when it is
+  known to be one. The search box, source chips, filters and Suggest sources are out of the page. A dot stands in the middle of the home's
+  150 m square, so the map does not point at a house. Tiles and List are Tim's own pages and are not Buyer-safe. People view shows no dots while it is on, and says why.
 - Leads, appraisals and coming listings sit in one list, map and count (his 17 Dec "that's all yes"). Buyers are counted by suburb and
   are never on the map. A buyer lead's suburbs are read only from what is recorded; nothing is guessed.
 - One record per property and per person. Interest never reads as owning. Only Tim sees any of it. Nothing is sent to anyone, and nothing
@@ -108,6 +110,7 @@ Goes live after part A1. Migration `082_pipeline_map.sql` (a holding number, and
 2. `lockedon_records`: one row per LockedOn id and kind (property, client, inspection): the few fields used (not the whole payload; never a
    commission, sale advice or solicitor), when LockedOn said it, state (new, matched, added, to check, left out), and the property, person
    or lead it belongs to. It makes a repeat harmless and an older message never overwrites a newer one.
+3. `lockedon_runs`: one row per import, with what it made and filled, so each can be undone by itself.
 
 ### Map points
 The property lookup function (`fn/property_lookup_core.ts`) already finds an address with the regional council, then the city council.
@@ -135,6 +138,7 @@ answer is not placed: it goes in "Not on the map yet", where Tim picks one or dr
   nothing else has been added to what it made.
 - Matching: a property by its address key. A person by email or mobile with a name that fits, through the portal's own matching. A name on
   its own, or a number shared by two people, is "to check", never joined. A do-not-contact mark is carried across and never lifted.
+  A LockedOn number with a different address is asked about, never trusted.
 - A new prospect becomes a seller lead with "LockedOn" in its note and the "Added to LockedOn" date set. A sold, settled or live LockedOn
   listing never makes a lead.
 - Feed: edge function `lockedon-feed`, called by Zapier with a secret kept in the database's app secrets. It takes the property status
@@ -146,3 +150,139 @@ answer is not placed: it goes in "Not on the map yet", where Tim picks one or dr
 ### Tests
 Browser tests with invented homes and local tiles (no call to LINZ), including a check that Buyer-safe leaves nothing private in the HTML;
 function tests for `lockedon-feed` and the point-only mode; a rollback test, race test and practice block as in part A1.
+
+### As built, where it differs or adds
+- "At Appraisal" is read from the file's own stage, so a file at Appraisal whose report is not started is on the map too.
+- A person LockedOn sends who is not in the portal is not brought in by the feed; only the LockedOn number is kept.
+- The import reads CSV only (an Excel file gets a line on saving it as CSV), 100 rows at a time, each part with its own check list. A part that
+  takes too long says so in plain words and can be tried again from where it was.
+- What's nearby is on the property file (which covers its appraisal), on a seller lead and on the map's cards, not on the report page.
+- A Buyer-safe dot sits in the middle of a 150 m square that every home in it shares, so it is up to about 106 m from the home. The working
+  is public and gives away only the square. The map stops at zoom 16, and distances on What's nearby are between those spots.
+- Known streets and suburbs: those in the address the finder matched, the suburbs in his Sales library and suburb lists, and streets with a
+  sale in the library. Anything else says "Street not certain" or "Suburb not known" while Buyer-safe is on.
+- Do not contact: anything in such a column but a plain no is a mark, and every column about it is read. The page counts them and says what
+  became of each. A mark is carried first, to someone certain; someone unsure waits in To check, where he can tick more than one person (a
+  couple), and someone he has archived. A mark for nobody here is held by their LockedOn number, email and phone number, the last two as codes,
+  and is on them the day LockedOn sends them again. It outlives every Undo. Someone whose mark still waits, or whom he left out, is marked on
+  any other row too, by LockedOn's number, or by the email or phone with a name that fits.
+- Somebody of another name who only shares a marked person's email or phone is brought in with emails off, and he is asked if it is them. "Not them" is remembered.
+- A mark with only a name has nothing to be held by. While it waits, it becomes a question of its own when its row next says somebody else or is
+  deleted. Where his own tap would take it (Leave it out, Seen, Leave the person off, Keep just yours), the page tells him first. Where nobody of that name is here, the check list names them before Bring them in. If they come in
+  later in the same file he is asked.
+- "Same person" and the doubles page both carry LockedOn's mark, number and rows to the one kept. An import that only filled the one put away can still
+  be undone; one that made the person or home joined stays.
+- He can take a mark off on the person's own page. When another row in To check says the same of them it is named first, and he takes it off both or taps
+  "Leave the mark on". Just what the mark closed opens again; their own no to emails stays. It comes back only when LockedOn says "do not contact" of them again.
+- While the mark is on somebody it wins: a yes to emails he records is refused, and the message says how to take the mark off.
+- A row in To check says "LockedOn says do not contact" before he taps, beside each person it would mark, and the answer names whoever it marked or closed.
+- Every email and phone column in the file is read (Mobile, Home Phone, Work Phone, Phone 2 and the like). The first filled one goes on the person; on a marked
+  row all of them count, for finding somebody and for closing. Columns lists which are "Also read for this" and which are "Not used" (an agent's, a lawyer's, a
+  tenant's, a fax). A New Zealand number that Excel took the first nought off gets it back, and "+64 (0)21" and "0064" read as the same number.
+- One marked row can mark more than one person: everyone it reaches whose name fits. The answer names them. One of another name is asked about.
+- A second person's columns ("Vendor 2 Do Not Contact") never count against the first. When the row names the second person their mark goes by their own
+  name, email and phone; when it can't say who they are, the check list tells him. A second person with no mark is not brought in.
+- Somebody he adds by hand, or an email or phone he adds to somebody, that a mark covers is added with emails off, and one line says so with the way to take it off. Not
+  said for people added on a property file, "around them", or from a capture kept on the phone and sent later: they are closed all the same.
+- A marked person brought back from the archive is still do not contact, and an email or phone put back by Undo comes back closed.
+- A choice in To check says when that person is marked already.
+- A home whose marked row names nobody, or has an email or number that can't be read, is listed by its address or name before Bring them in.
+- Known, and left as they are: a father and son with one name and one landline (both are marked); a mark with no name or details at all; a yes on a public form,
+  turned back by LockedOn's next message; marks with only a name, after an archive.
+- The whole rule for these marks is one table, in `migrations/000_schema_reference.md` under 107.
+- First visit still gives the email of somebody who said no to marketing emails or is do not contact, and says so beside it ("Said no to marketing
+  emails", "Do not contact"): an agreement is not marketing. An address closed any other way stays hidden.
+- The map's cards and What's nearby show the home's own tile picture, first in his order; none with Buyer-safe on.
+- Whose number a column holds is read from its heading: one that says property is never a person's. For a plain "ID" the columns step asks
+  "is this the person's number, or the property's?", starting at "Don't use it". Two spellings of one address are one home, by the same key as the database.
+- An import is undone by itself, newest first: an older one waits while a later one still has the same home, person or row in it. It stays when
+  something has been added to it, when he has changed what it filled, when it answered a question waiting in To check, or when a
+  do-not-contact mark it brought came with only a name. Every import that can come out is listed, the newest five first. An import's own
+  record holds no name, email, number or address.
+- With Buyer-safe on, only the map's own messages may show over the page. Any other message, a photo and the questions close when it turns on,
+  and each leaves nothing behind in the page when it closes.
+- Rough timing under Buyer-safe: a month or season that is also a name (April, June, Summer) only counts by itself, after "in", "by", "before",
+  "around", "early", "late", "maybe" and the like, or with a year. "April wants to wait" and "maybe april sample" say nothing. "Before June" and
+  "Not before June" are said as they are.
+- A photo whose link is slow never opens over a page he has gone to since.
+- A file saved as UTF-16, or with a quotation mark never closed, is refused with the reason.
+- The feed answers 401 to everything until its secret is known good, the database being out of reach included, and stops reading at 8,000 bytes.
+- Without 107 the Leads page is exactly part A1's, and What's nearby shows nowhere.
+
+## Part B: timelines
+
+Tim's go-ahead: his tap, 9:56am NZDT 25 Dec 2026, "Yes, build all three parts". A build only. Goes live after part A2.
+Tim, 2:20pm to 2:30pm 25 Dec 2026: "I want all paths leading to Rome. There is one profile per person and everything can be accessed
+through that person", "The same should apply to properties", "Leads tab is just a filter for people or properties that have the lead tag."
+So one home's timeline sits on the property's own page, everything links there, and nothing is added to the separate lead page.
+
+### Rules that hold
+- Dates and stages are read from the shared timeline (073, 075) and changed only through its own functions. Nothing here keeps a date.
+- Drawn with `window.TLC` (`timeline-core.js`); what it lacks is added there, not copied.
+- An estimate looks like an estimate. Negotiate never has a date. A stage with no date is a grey ghost, never a made-up bar.
+- Only Tim sees touch points, ties and the all-homes view. No function a seller can call returns any of it. No buyer-safe version.
+
+### One home (storyboard moment 7)
+On the property's page, the Gantt that is there now also shows touch points on its lines: open tasks by their due day, calls and visits
+already made by their day, and the timeline's own dated steps. Under it, "Tied in with": other homes tied to this one, each opening that
+home, with Add and Remove. From a tile, a dot or What's nearby, "Its timeline" opens the property's page at that place.
+
+### Ties
+Read from what the portal already knows, and named with the reason: the same person on both homes (owns one, interested in the other); two
+people linked in `crm_relationships`; a lead told by the owner of another. Add a tie only for what no record can say ("a neighbour who
+said they would sell after them"): one new record, `property_ties` (two properties, his words, when, ended), one row per pair, with a row
+in the plan's Records map before go-live. Removing one keeps it as ended, with Undo.
+
+### All homes (storyboard moment 8)
+Timeline joins Tiles | List | Map | Suburbs on Leads. One row per home at its furthest stage, its bar through the stages, a line for today, a
+diamond for each touch point ahead, and a thin line joining tied homes. The same search, kinds, chips and filters apply. "Likely go-live" is
+the start of Campaign, confirmed or estimated, or "no date yet"; it becomes a choice in Arrange by on every view, soonest first and no date
+last. On a phone the names stay put and the chart moves sideways inside its own box; the page itself never does. On a laptop it uses the
+wide frame (wide layout step 4), with a picked home's timeline beside the list. Weeks | Months | Year. Buyer-safe does not cover this
+view, so it is never shown while Buyer-safe is on.
+
+### Database: `108_pipeline_timelines.sql` (goes on after 107)
+`property_ties`; one function giving every open home's stages, target, touch points and ties in one call (never one call a home); one for a
+home's ties; one to add, remove and undo a tie.
+
+### Tests
+Browser tests for both views against the mock, a rollback test, a race test if a lock is taken, and a practice block. Invented homes only.
+
+### As built, where it differs or adds
+- "The property's page" is the home's own timeline page, `properties/<id>/timeline`, where the Gantt already was. `.../timeline/chart` opens it at the
+  chart. The code is `pipeline-time.js`; the drawing's additions (marks, one-row bars, the axis, go-live) are in `timeline-core.js`.
+- One person owning both homes is a tie too. Two linked people count only when each owns one of the homes.
+- A home whose file is at Settled is no longer its seller's, so it ties to nothing through them. Sold but not settled still is. His own ties stay, and
+  so do the seller's own calls, visits and tasks on that home's page: only the ties go.
+- Whose touch points count at a home: its owners now, and the owners and co-owners on its open seller lead. Never an adviser, neighbour, developer or
+  family there. A call or visit noted with a person only is at their home when it names no home and no lead, as tasks are.
+- Two records at one address (a lead beside its file): the touch points of both show on either one's page, on its chart and on the one row of the
+  all-homes view, each thing once, and the page says so with a way to the other. The ties stay each record's own.
+- What doesn't load says so: on the home's page, after a save whose list can't be read again, and on Timeline in Leads (with Try again).
+- "Already made" means calls, meetings, door knocks and open homes: not texts, emails, letters or notes. The newest 60 since the file was last reopened.
+- A touch point sits on the stage whose dates cover it, else on the stage the home is at; a step sits on its own stage. One more than a year ahead is
+  in the list but not on the chart. An earlier round shows none.
+- Tap a row: on a laptop the home shows beside the list, with its touch points and ties to read; on a phone its page opens. Dates, Add and Remove are
+  only on its page. Weeks, Months or Year is remembered on the phone or laptop. The chart covers three months back to three years ahead.
+- Tied homes that are both on the list are joined by a line at the left of the names, at most four lines side by side; past that the row says "tied".
+- Touch points on the all-homes view are the ones ahead only, today included. An overdue one shows on the home's own page and in Leads' own lists.
+- Timeline is not offered at all while Buyer-safe is on over the map or Suburbs. Buyers and closed leads have no row, and it says so.
+- Likely go-live on tiles shows only when they are arranged by it; the List says it the same way.
+- Leads doesn't wait for the timelines unless it opens on Timeline or is arranged by Likely go-live. Timeline and Likely go-live are offered from the
+  start, so nothing moves when they arrive; the page is drawn again only when it shows them, never on the Map or Suburbs, never under a finger (a
+  scrolling one too) and never while the page is moving. The keyboard stays on the link or chip it was on. The Map and Suburbs never wait for them.
+- When they don't load, Tiles and List arranged by Likely go-live say so once above, with Try again.
+- Going Back to Timeline on Leads puts him at the same row and the same days. The place is kept with that page's entry in the browser's history. From
+  the menu it is a new visit, at the top and at today. The words in the search box are not kept, as on the other views.
+- A likely go-live gone by with the home not yet at Campaign reads "Was to go live about 15 Dec".
+- That place is saved shortly after scrolling stops, so it is his last one however he left, and it is kept until a chart is drawn, so a first load that
+  fails doesn't lose it.
+- Two records of one home joined on the doubles page (097): its ties go to the one kept, one row a pair. The page says how many, and which words come off
+  where both were tied to the same home; a tie between the two comes off. As with all that moves in a join, there is no tap to undo it.
+- Beside Your campaign (098): on the timeline page the road and its line on the campaign come first, then the chart, then Touch points and Tied in with,
+  then the nine stages. The Programme and the shot list are on Your campaign itself, one button away. A planned campaign's steps are touch points too, so
+  only the next four show and the rest fold away. Nothing of 108 is on Your campaign, his or the sellers', or on "Show the campaign".
+- Someone met on a run (Contact chips, 101) shows by the same rule: a door knock, an open home or a phone call is a visit made at the home noted with
+  them; an event is not. Letters and flyers (Outreach, 103) are not touch points; the step on a lead made from a reply is.
+- LockedOn's Undo (107) refuses once a home it made has been tied to another, from either end and also after the tie is taken off.
+- Without 108 Leads is part A2's, and the timeline page is 075's.

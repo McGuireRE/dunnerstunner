@@ -61,7 +61,7 @@ const STOPPED = B('old-stop', 'Rbold batch', 'letter', [{ address: '9 Madeup Ave
 
   // ── the menu and the two tabs ──
   let X = await mk(390), p = X.p; await signIn(p, TIM, SEED); await open(p, '');
-  expect((await all(p, '#pNav a')).join('|') === 'Home|Properties|People|Prospecting|Appraisals', 'the menu\'s Leads is Prospecting');
+  expect((await all(p, '#pNav a')).join('|') === 'Home|Diary|Properties|People|Prospecting|Appraisals', 'the menu\'s Leads is Prospecting');
   await p.click('#pNav a:has-text("Prospecting")'); await wait(p, 900);
   expect((await at(p)) === '/leads' && (await p.isVisible('#ldList')) && (await p.getAttribute('#prTab-leads', 'aria-selected')) === 'true', 'the first time it opens on Leads, shown by its own page');
   expect((await p.getAttribute('#pNav a[data-plink="prospecting"]', 'aria-current')) === 'page' && (await txt(p, '#prTop .pr-title')) === 'Prospecting', 'and lights Prospecting');
@@ -132,7 +132,7 @@ const STOPPED = B('old-stop', 'Rbold batch', 'letter', [{ address: '9 Madeup Ave
   expect((await txt(p, '#prHasPerson')).startsWith('Cee Placeholder is already in People. Use that record?') && (await all(p, '.pr-pick strong')).join('|') === 'Make a lead|Keep as a contact|Close it', 'the record in People is offered, and the three choices'); expect(!(await side(p)) && !(await p.evaluate(() => window.__evil)), 'an address: no sideways scroll, and words stay words'); await shot(p, '4_what_next_390_light');
   await open(p, 'prospecting/outreach'); expect((await txt(p, '#prNext')) === '1 reply needs a next step. 4 Sample Street', 'at the top of Outreach: ' + await txt(p, '#prNext')); await shot(p, '1_outreach_390_light'); await p.click('#prNext a'); await wait(p, 900);
   await p.click('#prGo-lead'); await wait(p, 1300); let D = await db(p), L = D.leads[0]; expect(D.leads.length === 1 && L.contact_id === 'C-PH' && L.came_from === 'Golden Letter, Hilltop 3' && /Open to an offer/.test(L.said) && D.crm_tasks.some(t => t.lead_id === L.id && t.title === 'Call back') && D.properties.length === 1, 'a lead on the record he already had, with where it came from, what they said and a next step'); expect((D.crm_contact_methods || []).filter(m => m.contact_id === 'C-PH' && /9001/.test(m.value)).length === 1, 'and the number they gave is on that record'); expect((await p.isVisible('#prIsLead')) && !(await p.$('.pr-pick')), 'and the letter points at it'); await shot(p, '4_made_a_lead_390_light');
-  await p.click('#prIsLead a'); await wait(p, 900); expect((await at(p)) === '/leads/' + L.id, 'Open the lead');
+  await p.click('#prIsLead a'); await wait(p, 900); expect(/^\/(people\/[^/]+\/goals\/[^/]+|properties\/[^/]+)$/.test(await at(p)) && await p.$(`[data-goal="${L.id}"][open]`), 'Open the lead: at its person or home, that goal open');
   // kept as a contact, with two on the title; then closed, and opened again
   const six = await rowAt(p, '6 ' + S); await open(p, 'prospecting/reply/' + six.id); await p.check('input[value="texted"]'); await p.check('input[value="later"]'); await p.fill('#prPhone', '021 000 9002'); await p.click('#prRepSave'); await wait(p, 1200);
   expect((await all(p, '#prWhichName .chip')).join('|') === 'Dee Rbinvented|Eve Rbinvented', 'who got in touch, of the two on the title'); await p.check('input[name="prName"][value="Eve Rbinvented"]'); await p.click('#prGo-contact'); await wait(p, 900); D = await db(p); const eve = D.crm_contacts.find(c => c.display_name === 'Eve Rbinvented');

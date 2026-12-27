@@ -3,7 +3,8 @@
 const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const read = f => fs.readFileSync(f, 'utf8');
-const bundle = read(path.join(__dirname, '..', 'portal.js')), shell = read(path.join(ROOT, 'portal', 'index.html')), cat = read(path.join(ROOT, 'catalogue.js')), mock = read(path.join(__dirname, 'mock.js'));
+// PORTAL_BUNDLE is another built portal.js to try, to see a check fail on older code
+const bundle = read(process.env.PORTAL_BUNDLE || path.join(__dirname, '..', 'portal.js')), shell = read(path.join(ROOT, 'portal', 'index.html')), cat = read(path.join(ROOT, 'catalogue.js')), mock = read(path.join(__dirname, 'mock.js'));
 const PK = 'https://packages.dunnerstunner.co.nz', PB = PK + '/portal/', AGENT = 'agent-test@example.com';
 const nz = t => new Date(t).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
 const ago = d => new Date(Date.now() - d * 864e5).toISOString(), day = d => nz(Date.now() + d * 864e5), noon = d => day(d) + 'T00:00:00Z';   // midday or so in New Zealand
@@ -16,12 +17,13 @@ const chapel = svg('<rect width="400" height="300" fill="#CFE4EA"/><rect y="230"
 const ART = { 'people/C1/photos/p1.jpg': face('#E8DCCB', '#4B3527'), 'people/C1/photos/p2.jpg': face('#D9E6DC', '#4B3527'), 'people/C6/photos/p1.jpg': face('#DCE6EF', '#B8923B'), 'R3/photos/p1.jpg': house('#D8E7F1', '#A2553F'), 'R5/photos/p1.jpg': house('#F0E4CC', '#4E5A63'),
   'R4/photos/p1.jpg': chapel, 'P1/photos/p1.jpg': house('#E3ECDF', '#6E4A7A'), 'R6/photos/p1.jpg': house('#E9E2F0', '#3F6E8F') };
 
+const TILE = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256"><rect width="256" height="256" fill="#EDE9E1"/><path d="M0 60H256M0 188H256M70 0V256M196 0V256" stroke="#fff" stroke-width="9"/><rect x="84" y="74" width="98" height="100" fill="#DCE6CF"/></svg>';
 const place = (id, address, extra) => Object.assign({ id, address, title_ref: null, owners_on_title: null, ownership: {}, description: {}, disclosures: {}, found: {}, provenance: {}, stage: 'appraisal', stage_at: ago(9), created_at: ago(9), updated_at: ago(9), profile_only: true }, extra || {});
 const person = (id, name, extra) => Object.assign({ id, kind: 'person', display_name: name, legal_name: null, preferred_name: null, first_name: null, last_name: null, organisation_name: null, status: 'active', relationship: 'lead', relationship_source: 'manual', temperature: 'dormant', temperature_source: 'manual', marketing_consent: 'unknown', aml_status: 'none', notes: '', how_met: null, created_at: ago(40), updated_at: ago(40), archived_at: null }, extra || {});
 const lead = (id, kind, extra) => Object.assign({ id, kind, status: 'open', place: '', property_id: null, contact_id: null, came_from: '', link: '', told_by: '', told_by_contact_id: null, said: '', notes: '', connected_at: null, lockedon_added_at: null, became_file_at: null, closed_at: null, closed_reason: null, closed_note: '', created_at: ago(20), updated_at: ago(20), created_by: AGENT, source: null, signs: [] }, extra || {});
 const on = (id, lead_id, contact_id, part, first) => ({ id, lead_id, contact_id, part, connect_first: first !== false, created_at: ago(20) });
 const step = (id, lead_id, title, d) => ({ id, lead_id, contact_id: null, title, due_at: noon(d), done_at: null, created_at: ago(5) });
-const pic = (id, own, p, extra) => Object.assign({ id, property_id: null, contact_id: null, kind: 'Photo', title: '', name: 'photo.jpg', path: p, thumb_path: p, bucket: 'property-files', mime_type: 'image/svg+xml', size: 900, archived_at: null, shared_at: null, created_at: ago(8), updated_at: ago(8), source: 'agent' }, own, extra || {});
+const pic = (id, own, p, extra) => Object.assign({ id, property_id: null, contact_id: null, kind: 'Photo', title: '', name: 'photo.jpg', path: p, thumb_path: p, bucket: 'property-files', mime_type: 'image/svg+xml', size: 900, archived_at: null, shared_at: null, created_at: ago(8), updated_at: ago(8), source: 'uploaded' }, own, extra || {});
 const seed = () => { const docs = [pic('D1', { contact_id: 'C1' }, 'people/C1/photos/p1.jpg', { title: 'Ana at the market' }), pic('D2', { contact_id: 'C1' }, 'people/C1/photos/p2.jpg', { title: 'Ana, older photo', created_at: ago(30) }), pic('D3', { property_id: 'R3' }, 'R3/photos/p1.jpg'), pic('D4', { property_id: 'R4' }, 'R4/photos/p1.jpg'),
   pic('D5', { property_id: 'R5' }, 'R5/photos/p1.jpg'), pic('D6', { contact_id: 'C6' }, 'people/C6/photos/p1.jpg'), pic('D7', { property_id: 'P1' }, 'P1/photos/p1.jpg'), pic('D8', { property_id: 'R6' }, 'R6/photos/p1.jpg')];
 return {
@@ -65,6 +67,10 @@ async function open(b, o) {
   await ctx.route(PK + '/portal**', r => r.fulfill({ status: 200, contentType: 'text/html', body: shell }));
   await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
   await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+  // 107: Leaflet from this repository, and a street map drawn here (never the real one: anything asked of a LINZ address is a fault)
+  await ctx.route(PK + '/onboarding/assets/leaflet/**', r => { const f = path.join(__dirname, '..', 'assets', 'leaflet', path.basename(new URL(r.request().url()).pathname)); return fs.existsSync(f) && !(o.net || {}).noLeaflet ? r.fulfill({ contentType: f.endsWith('.css') ? 'text/css' : 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: read(f) }) : r.fulfill({ status: 404, body: '' }); });
+  await ctx.route('https://tiles.example.test/**', r => (o.net || {}).noTiles ? r.fulfill({ status: 500, body: '' }) : r.fulfill({ contentType: 'image/svg+xml', body: TILE }));
+  await ctx.route(/linz\.govt\.nz/, r => { o.errs.push('the real LINZ map was asked for'); return r.abort(); });
   await ctx.addInitScript(art => { window.__repoBlobs = Object.fromEntries(Object.entries(art).map(([k, s]) => [k, new Blob([s], { type: 'image/svg+xml' })])); }, ART);
   const p = await ctx.newPage(), errs = o.errs, tag = (o.scheme || '') + (o.width || '');
   p.on('pageerror', e => errs.push(`${tag} page: ${e.message}`)); p.on('dialog', d => d.accept());
@@ -81,4 +87,4 @@ async function open(b, o) {
   await p.evaluate(([s, ag]) => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: ag } })); localStorage.setItem('mockdb', JSON.stringify(s)); localStorage.setItem('councilResults', '{}'); }, [(o.seed || seed)(), AGENT]);
   return T;
 }
-module.exports = { open, seed, ago, day, nz, PB, PK, AGENT };
+module.exports = { open, seed, place, person, lead, on, step, pic, ago, day, nz, PB, PK, AGENT };

@@ -72,7 +72,7 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
   });
   const frameChecks = async (p, w, tag) => {
     const x = await bar(p);
-    expect(x.links.length === 5, `${tag}: five menu links`);
+    expect(x.links.length === 6, `${tag}: six menu links, the Diary with them (100)`);
     expect(x.links.every(l => l.t < 80 && l.b - l.t >= 43.5), `${tag}: menu links sit in the top band and are 44 px tall (${JSON.stringify(x.links[0])})`);
     expect(x.navPos === 'fixed' && x.navPE === 'none' && x.linkPE === 'auto', `${tag}: menu box lets clicks through, links take them (${x.navPos} ${x.navPE} ${x.linkPE})`);
     expect(x.curUnder === '3px' && x.curTop === '0px', `${tag}: the current page has a 3 px underline, no top border (${x.curUnder} ${x.curTop})`);

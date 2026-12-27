@@ -2,7 +2,7 @@
 //   the picture   a home's photos have one order (082): its tile on Leads, and on People for someone met through it, shows its main photo, asks
 //                 for the small preview and not the full photo; the newest while no order is set; a picture he picked comes first, and once
 //                 that is removed the main photo again.
-//   joined goals  a goal closed as joined to another (097) says so on its tile, in the List view, and is never asked for a source.
+//   joined goals  a goal closed as joined to another (097) isn't on Leads, as the one kept is, and is never asked for a source.
 //   doubles       joining two people, two homes or two goals (097) keeps the tags, the interests (the later date), the picked picture, the source and
 //                 the signs, and the tiles and the filters show them on the one kept.
 //   comparing     the page that compares two people or two goals says what a join still brings when only tags, signs or a source differ, and a goal known
@@ -12,7 +12,7 @@ const { chromium } = require('playwright'); const H = require('./tiles-help.js')
 const errs = [], out = {};
 (async () => {
   const b = await chromium.launch(), ok = (c, m) => { if (!c) errs.push(m); };
-  const doc = (id, own, thumb, extra) => Object.assign({ id, property_id: null, contact_id: null, kind: 'Photo', title: '', name: id + '.jpg', path: thumb.replace('.jpg', '-full.jpg'), thumb_path: thumb, bucket: 'property-files', mime_type: 'image/svg+xml', size: 900, archived_at: null, shared_at: null, created_at: H.ago(8), updated_at: H.ago(8), source: 'agent' }, own, extra || {});
+  const doc = (id, own, thumb, extra) => Object.assign({ id, property_id: null, contact_id: null, kind: 'Photo', title: '', name: id + '.jpg', path: thumb.replace('.jpg', '-full.jpg'), thumb_path: thumb, bucket: 'property-files', mime_type: 'image/svg+xml', size: 900, archived_at: null, shared_at: null, created_at: H.ago(8), updated_at: H.ago(8), source: 'uploaded' }, own, extra || {});
   // Ben's home: D5 (8 days old), then E1 (older) and E2 (newest). The previews are drawn pictures of tiles-help.js
   const seed = more => () => { const s = H.seed(); s.property_documents.push(doc('E1', { property_id: 'R5' }, 'R4/photos/p1.jpg', { created_at: H.ago(20) }), doc('E2', { property_id: 'R5' }, 'R6/photos/p1.jpg', { created_at: H.ago(1) }));
     s.property_documents.forEach(d => { s.storage_objects[d.path] = s.storage_objects[d.thumb_path] = { bucket: 'property-files', mime: 'image/svg+xml', size: 900 }; }); if (more) more(s); return s; };
@@ -47,8 +47,8 @@ const errs = [], out = {};
   await J.go('leads', 1200); let d = await join('goal', 'L6', 'G1'); const k = d.leads.find(l => l.id === 'L6'); ok(k.source === 'letter' && k.signs.join() === 'vacant,skip,painting' && /source: Online/.test(k.notes) && /came from/.test(k.notes) === false, 'two goals: the kept one keeps its source, the other is in the notes, the signs of both: ' + JSON.stringify([k.source, k.signs, k.notes]));
   d = await join('goal', 'G2', 'L1'); const g2 = d.leads.find(l => l.id === 'G2'); ok(g2.source === 'referral' && g2.signs.join() === 'garden' && !/source:/.test(g2.notes), 'and one with no source takes the other\'s: ' + JSON.stringify([g2.source, g2.signs, g2.notes]));
   await J.go('leads', 1500); await p.click('#ldFilter').catch(() => {}); await J.wait(200); await tap('show', 'closed');
-  ok(/Closed .* · Joined to another goal/.test(await J.txt('li[data-lead="G1"]')) && !(await J.side()), 'its tile says it was joined: ' + await J.txt('li[data-lead="G1"]')); await tap('view', 'list');
-  ok(/Joined to another goal/.test(await J.txt('#ldClosed')), 'and so does the List view: ' + await J.txt('#ldClosed')); await tap('view', 'tiles'); await tap('show', 'open'); ok((await J.db()).leads.find(l => l.id === 'G1').source === 'online', 'the joined one is left as it was');
+  ok(!(await J.has('li[data-lead="G1"]')) && await J.has('li[data-lead="L9"]') && !(await J.side()), 'the joined one has no tile, as the one kept is here: ' + await J.all('#ldRows li')); await tap('view', 'list');
+  ok(!/Joined to another goal/.test(await J.txt('#ldClosed')) && /No reply/.test(await J.txt('#ldClosed')), 'nor a line in the List view: ' + await J.txt('#ldClosed')); await tap('view', 'tiles'); await tap('show', 'open'); ok((await J.db()).leads.find(l => l.id === 'G1').source === 'online', 'the joined one is left as it was');
   // with no source, only a note: the open ones are asked about, the joined one is not
   await p.evaluate(() => { const d = window.__mockDB; d.leads.find(l => l.id === 'G1').source = null; localStorage.setItem('mockdb', JSON.stringify(d)); }); await J.go('leads', 1400); ok(/2 leads have a note but no source/.test(await J.txt('#ldSug summary')) && !(await J.has('[data-sug="G1"]')), 'a joined goal is never asked for a source: ' + await J.txt('#ldSug summary'));
 

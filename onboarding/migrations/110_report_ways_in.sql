@@ -1462,3 +1462,17 @@ revoke all on function public.report_tag_reader(text), public.report_signup_know
   public.report_known_step(public.report_signups, boolean), public.report_texts_apart(uuid), public.report_repeat_join(uuid) from public, anon, authenticated, service_role;
 revoke all on function public.report_public_open_from(text, text), public.report_public_photos_from(text, text, uuid[]), public.report_public_notice(text) from public, anon, authenticated;
 grant execute on function public.report_public_open_from(text, text), public.report_public_photos_from(text, text, uuid[]), public.report_public_notice(text) to service_role;
+
+-- 6. a person's page (105): their sign-ups, and now the other rows kept beside each one (the phone's second number, another phone, another name), after
+-- it, as the lead shows them. Those rows have no person of their own (repeat_of), so 105's words alone would leave them off every page of Tim's
+create or replace function public.agent_person_signups(p_contact uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  if not exists (select 1 from public.crm_contacts where id = p_contact and archived_at is null) then raise exception 'Person not found'; end if;
+  return (with mine as (select s.id, s.lead_id from public.report_signups s where s.contact_id is not null and s.lead_id is not null and public.person_kept(s.contact_id) = p_contact)
+    select coalesce(jsonb_agg(e || jsonb_build_object('lead_id', g.lead_id) order by k.id is null, e->>'created_at' desc, e->>'id'), '[]'::jsonb)
+      from (select distinct lead_id from mine) g cross join lateral jsonb_array_elements(public.agent_report_signups(g.lead_id)) e left join mine k on k.id::text = e->>'id'
+     where k.id is not null or exists (select 1 from public.report_signups r join mine m on m.id = r.repeat_of where r.id::text = e->>'id'));
+end $$;
+revoke all on function public.agent_person_signups(uuid) from public, anon;
+grant execute on function public.agent_person_signups(uuid) to authenticated;
