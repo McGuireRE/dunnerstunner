@@ -1,0 +1,23 @@
+-- Takes migration 115 (Professionals) off. The page goes back first. Nothing he added is lost: the three tables stay, read by nothing, and the people he
+-- added stay in People. 115 can't be applied again over the tables, so to start clean, drop them only once he says what is in them can go.
+begin;
+set local lock_timeout = '5s';
+create or replace function public.person_join_carry(p_dup uuid, p_target uuid) returns void language plpgsql set search_path = public as $$
+begin
+  if p_dup is null or p_target is null or p_dup = p_target then return; end if;
+  insert into public.crm_contact_tags (contact_id, tag_id) select p_target, x.tag_id from public.crm_contact_tags x where x.contact_id = p_dup on conflict do nothing;
+  insert into public.crm_property_links as y (contact_id, property_id, role, is_current, started_on, notes, source)
+  select p_target, x.property_id, x.role, true, x.started_on, x.notes, x.source from public.crm_property_links x where x.contact_id = p_dup and x.role in ('enquirer', 'open_home_attendee', 'viewing') and x.is_current
+  on conflict (contact_id, property_id, role) do update set started_on = case when y.is_current then greatest(y.started_on, excluded.started_on) else excluded.started_on end, is_current = true, ended_on = null;
+  update public.crm_contacts t set card_doc_id = d.card_doc_id from public.crm_contacts d where t.id = p_target and d.id = p_dup and t.card_doc_id is null and public.person_card_fits(p_target, d.card_doc_id);
+  perform public.lockedon_join(p_dup, p_target);   -- 107: and what LockedOn has said of them
+end $$;
+-- double_known keeps its line while the table is there: a join of someone with a row in it would otherwise be refused, as the check for doubles asks
+do $x$ declare f text := pg_get_functiondef('public.double_plan(text,uuid,uuid)'::regprocedure); g text; begin
+  g := (select string_agg(l, E'\n' order by o) from regexp_split_to_table(f, E'\n') with ordinality q(l, o) where l !~ '-- 115$'); if g = f then raise exception 'double_plan has no line of 115''s'; end if; execute g;
+end $x$;
+drop function public.agent_professionals(), public.agent_professional_make(text, uuid, jsonb), public.agent_professional_save(uuid, jsonb), public.agent_professional_order(uuid[]), public.agent_trade_rename(text, text),
+  public.agent_details_file(jsonb), public.agent_details_set(uuid, jsonb), public.agent_area_ideas_file(jsonb), public.agent_area_idea(uuid, boolean), public.agent_professional(uuid), public.professional_rows(uuid),
+  public.professional_maybe(text, text, text, text, text), public.professional_put(uuid, jsonb), public.professional_join(uuid, uuid), public.professional_join_no(uuid, uuid), public.professional_take(uuid[]),
+  public.professional_state(public.professionals), public.professional_kind(public.professionals), public.professional_trades(jsonb), public.professional_page_ok(text);
+commit;

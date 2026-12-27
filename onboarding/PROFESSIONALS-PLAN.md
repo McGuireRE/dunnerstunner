@@ -13,13 +13,14 @@ Live is READ ONLY for this job until then. The repository is public: made-up nam
 5. Agents' work details come from their agency's own website, terms read first; a site that says no is skipped. Specialities for lawyers with none are suggested from
    their firm's website, and he ticks each one.
 6. DwellHub: agreed as a rule, NOT built here. Nothing in this job sends anything.
-OPEN: whether anyone he recommends pays him. The professional's row is where a referral note would go, as one more column.
+7. Nobody he recommends pays him or gives him anything for the work (Tim, 12:34pm NZDT 28 Dec 2026, "1. None"), so there is no referral note. High effort is approved for this
+   database part and later jobs like it (same message, "2. Yes, high").
 
 ## Reuse
 crm_contacts and its methods, notes, changes and Undo (072); profile pictures (106); the tiles, `lt-grid`, `picHTML` and `tileKeep`; `DRAGORD`; the one Add button
 (`ADDER`, PR 58); `directory_corrections` for a lawyer's areas, which a register refresh already leaves alone; `directory_fold`; the doubles check.
 
-## Records (one migration; number taken at the time, 112 to 114 are other jobs'). HELD: not started
+## Records (one migration, 115 as a holding number: 112 to 114 are other jobs')
 - `professionals`: contact_id (one row per person), kind (lawyer, agent, trade), lawyer_id or licensee_id (each at most once), trades, starred_at, position, why (his one
   line). RLS on: the agent reads, nobody writes directly. Checks: an agent is never starred; a trade has no register row.
 - An agent's work phone and email: a small table beside `licensees`, with the address of the page they were read from, the day, and the agency they were at then. If the
