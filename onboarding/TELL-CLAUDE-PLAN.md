@@ -43,8 +43,48 @@ Read only, nothing changed.
 - Typing a code anywhere also ends aal1 sessions, OAuth ones included (issue 2801), so the connection would drop out.
 - `is_agent()` stays as it is, and no function pretends to be aal2 to get past it.
 
-Proposed, waiting on a yes: the connection has its own pass.
+Settled by Tim's card, 9:09am NZDT 28 Dec 2026 ("Yes, approve it once"; not a go-live): the connection has its own pass.
 - Approving it is a portal page, and the approval function checks `is_agent()`, so it needs the code.
 - The pass opens only Tell Claude's own functions. It is no use on any table, page or other function.
 - It is kept as a fingerprint only, is short lived with renewal, and Turn off ends it at once.
 - Those functions carry their own check of the pass, and hold only what the drawing allows: add, read basics, undo its own.
+
+## 4. Design draft for the real one (not built; to be checked against live's text when the build starts)
+
+One idea holds it together: Claude files, the portal's own engines do the writing, and one small record says what was filed.
+
+**The record.** One new table for filings: kind, the person, home or lead, the words, what the engine made (table and id),
+state (in, waiting, undone, locked), a key so a repeat is not filed twice, the check word, and when. It gives the Home card,
+the "From Claude" marks, the counts and Undo. Before it is made: a Records map row, the doubles join (097) told to move its
+three pointers, the nightly copy told of it. Two more small tables hold the connection and its passes, fingerprints only.
+
+| Claude files | Written by | Undo |
+| --- | --- | --- |
+| Note on a home or lead with a street address | `property_notes`, private | the note's own removed mark |
+| Note on a person, or a lead with no street address | the filing itself, shown among their notes | state undone |
+| New phone or email | the 072 engine, with its history row | `agent_person_change_undo`'s own rule |
+| Next step with a date | the lead step engine | take off that step only, if untouched since |
+| New lead | the lead create engine, after a person and home check | only while nothing else hangs on it, else say so |
+| Call or meeting | the filing, waiting | nothing is in the Diary yet, so throw the draft away |
+| Change, removal, message | the filing, waiting, as words only | throw it away |
+
+- **Locking a Diary draft, and every yes, runs from Tim's own portal session** through today's gated functions
+  (`agent_diary_add` and the rest), so `is_agent()` and the code guard them. The pass can't reach them.
+- **Engines behind the gate.** Where today's function is gated, its body moves to an inner function that nobody can call from
+  outside, and the gated one becomes a thin wrapper, as 072 did. Start from live's text. Nothing sets a made-up sign-in.
+- **Undo by Claude** reaches its own filings only, and refuses where something newer sits on top.
+- **Two people match:** nothing is filed. The answer lists them by name and suburb, and Claude asks which one.
+- **Reading** gives name, address, phone, email, last note, next step, a few at a time. It never gives ID checks, agreements,
+  offers, private Diary additions, or anyone archived. Words read back are marked as data, not instructions.
+- **Limits:** a cap on filings and reads an hour, and a short length for words.
+
+**The connection.** Our function answers the sign-in steps itself: discovery, register, approve, swap, renew, revoke.
+- PKCE S256 always. Redirects only to Claude's own published callback addresses (confirm them in Claude's docs when building).
+- Codes work once, taken with the row locked, and last a few minutes. Renewal passes change each time; an old one used again
+  ends the connection.
+- A function can't serve the `/.well-known/` path at the top of its host. Clients also try the address with the path added on
+  the end, which reaches the function; test that first with the official client, before building on it.
+- Only the function holds the key to the pass functions; they are closed to anon and authenticated.
+
+**Pages.** Home card and Claude page sit on the new Home (PR 55): settings live in the account menu there, so "Claude" goes there,
+not in the header. New Save buttons join GOAL_TOOK.
