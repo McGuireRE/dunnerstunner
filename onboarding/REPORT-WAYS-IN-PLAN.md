@@ -147,7 +147,7 @@ commonest case (sign up on a phone, open the email on a laptop). That, and every
     and someone else with that email theirs only. A stopped number typed by someone else gets no text; Tim sees "No text went" on that lead. Its own holder turns them on
     again from a report of theirs that has that number, or asks Tim ("Turn texts back on"), and from then on it is a number like any other.
     A number a phone gave without ever opening its emailed link counts as checked for that phone only. Typed anywhere else after a stop it stays off with no text, even when it is the
-    same person on another device: they turn it on from that phone, or ask Tim.
+    same person on another device: they turn it on from that phone, or ask Tim. Never stopped, it gets an ordinary text to tap (the next day, if that number was texted today).
     Known limit: someone who gave an email already held under another name, turned texts on, and signed up afresh with a new number after that lead was closed has to
     stop each number (STOP by reply, or each report).
     **The limit by network** (rule 5): the first text on a sign-up made from the same network that day is that form's own, so ten people at an open home all get their
@@ -174,7 +174,7 @@ One profile (105 and 106) goes first: 110 replaces 105's `agent_person_signups`,
 number, another phone, another name). Undo that one with 105's own text. Another phone's texts are on "What they get from you" only once it is known to
 be theirs; until then they are in the fold "From the sales report", which is open whenever there is something to confirm.
 1. Read the live md5s: the practice block stops by itself if a function isn't the one 110 was written from (then rebuild 110 from the live text).
-2. The practice run: `tests/report-ways-in-practice.sql` in one go, at a quiet time. It keeps nothing. "all 244 checks passed" is good.
+2. The practice run: `tests/report-ways-in-practice.sql` in one go, at a quiet time. It keeps nothing. "all 245 checks passed" is good.
 3. Save the text of the 19 live functions and 105's `agent_person_signups` (for the undo), then apply 110. The page and door that are live now keep working: they email the link and
    say "Check your email". (A sign-up is a lead, "Email not confirmed", from this step on.)
 4. Main, and the page copied to McGuireRE/portal.

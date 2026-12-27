@@ -1004,7 +1004,7 @@ begin
   end if;
   -- from here ids is where a number may be proven already. One given by a phone that never opened its emailed link counts for that phone only: it may
   -- be someone else's, who typed the wrong email. (instant_at empty with an emailed code: a sale texts sign-up from before 110, where it isn't known)
-  ids := array(select x.id from public.report_signups x join public.report_signups b on b.id = coalesce(x.repeat_of, x.id) where x.id = any (ids) and (public.report_phone_only(p_token, o) or (b.phone_says is null and (b.instant_at is not null or b.email_token_hash is null))
+  ids := array(select x.id from public.report_signups x join public.report_signups b on b.id = coalesce(x.repeat_of, x.id) where x.id = any (ids) and (public.report_phone_only(p_token, o) or (x.id = o.id and not mail_) or (b.phone_says is null and (b.instant_at is not null or b.email_token_hash is null))
     or x.id not in (b.id, coalesce(b.texts_row, b.id)) or exists (select 1 from public.report_texts t where t.signup_id = x.id and t.by_mail)));
   if public.report_texts_hidden(p_token, s, call_) then hid := jsonb_build_object('hidden', true); end if;   -- 078. 110: in one place
   rid := public.report_texts_row(p_token, s, call_);
