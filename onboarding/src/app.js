@@ -2010,7 +2010,7 @@ function lawyerForm(id, title, blurb) {
         if (PF.people.some(x => x.email && !EMAIL_RE.test(x.email.trim()))) return atBtn($('#pfSave'), 'Check the email addresses.', 'err');
         const sv = $('#pfSave');
         try { if (PORTAL) await KEEP.flushAll(); await propSave(PORTAL); } catch (e) { atBtn(sv, e && e.plain ? e.message : /fetch|network|signal/i.test((e && e.message) || '') || !navigator.onLine ? 'Not saved yet. Everything you typed is still here. Check you have signal, then tap Save again.' : 'Not saved yet: ' + ((e && e.message) || 'something went wrong') + '. Everything you typed is still here.', 'err'); return; }
-        toast('Saved'); const put = goalHold(), at = CUR; PF_GOAL = ($('#pfLeads #ldPage') || { dataset: {} }).dataset.lead || ''; Promise.resolve(viewProperty(id)).then(() => { if (CUR === at) goalSaid(put()); });   // 105: what is half typed in the lead here stays
+        toast('Saved'); if ($('#pfEdit')) $('#pfEdit').open = false; const put = goalHold(), at = CUR; PF_GOAL = ($('#pfLeads #ldPage') || { dataset: {} }).dataset.lead || ''; Promise.resolve(viewProperty(id)).then(() => { if (CUR === at) goalSaid(put()); });   // 105: what is half typed in the lead here stays
       });
       // 113: the home's facts save as he leaves each box. The address, and the owners (an email there lets that person in), keep their Save
       if ($('#pfKeep')) { const boxes = Object.assign({ title_ref: '#pfTitle', owners_on_title: '#pfOwners' }, Object.fromEntries(DESC_FIELDS.map(([k]) => [k, '#pfd_' + k]))), of = k => k === 'title_ref' || k === 'owners_on_title' ? p[k] : p.description[k];
@@ -8230,11 +8230,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
 
   /* ═════════ JOURNEY MAP (phase 3): the nine-stop selling pathway. Vendors open it from the top bar (a panel over whatever they were doing, so nothing typed is lost); Tim sees it as a tile on each property ═════════ */
-  let JREADY = false, JOPENER = null, JVIEW = {}, JDIRTY = false;   // JVIEW: the vendor's current screen
+  let JREADY = false, JOPENER = null, JVIEW = {}, JDIRTY = false, JHELD = false;  // JVIEW: the vendor's current screen
   // JDIRTY: false once a page is drawn or saves; true when a page itself says it holds a change to save; 'typed' when a box was changed, and
   // then TYPED knows whether that box has been saved since. Everything that asks before leaving asks through unsavedNow().
-  const unsavedNow = () => { if (!JDIRTY) TYPED.clear(); return JDIRTY === true || (!!JDIRTY && TYPED.any()); };
-  const leaveTyped = () => !unsavedNow() || confirm(trs('You have typed something on this page that is not saved yet. If you go to another page it will be lost. Go anyway?'));
+  // 'page': the page said so itself, but only because a box was typed in. 113: in the portal, words that are all on the device (KEEP's page
+  // words) can be left without asking; a tick, a choice, or anything a page holds that isn't words (true) still asks
+  const unsavedNow = () => { if (!JDIRTY) TYPED.clear(); return JDIRTY === true || JDIRTY === 'page' || (!!JDIRTY && TYPED.any()); };
+  const leaveTyped = () => !unsavedNow() || (PORTAL && JDIRTY !== true && KEEP.wordsGo()) || confirm(trs('You have typed something on this page that is not saved yet. If you go to another page it will be lost. Go anyway?'));
   const JCTX = { pid: null };   // the property the vendor is looking at right now, if a screen has said so
   const JSTOPS = [
     { t: 'Thinking of selling', say: 'This is where it starts: Tim gives you an appraisal of your property, and you tell him what matters to you about selling. Nothing is signed at this stage.' },
@@ -8478,8 +8480,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const typedCounts = e => { const t = e.target; return !!(t && t.closest && t.closest('#main')) && !(PORTAL && (t.type === 'file' || t.type === 'search' || t.closest('[data-nodirty]'))) && !t.matches('[data-pfct], [data-cr-tick]'); };
   // all in the first pass, before a page's own listener for the same change saves it or sets JDIRTY itself
   document.addEventListener('beforeinput', e => { if (!typedCounts(e)) return; if (!JDIRTY) TYPED.clear(); TYPED.before(e); }, true);
-  document.addEventListener('input', e => { if (!typedCounts(e)) return; if (!JDIRTY) TYPED.clear(); TYPED.typed(e); if (!JDIRTY) JDIRTY = 'typed'; }, true);
-  document.addEventListener('change', e => { if (typedCounts(e)) TYPED.changed(e); }, true);
+  document.addEventListener('input', e => { JHELD = JDIRTY === true; if (!typedCounts(e)) return; if (!JDIRTY) TYPED.clear(); TYPED.typed(e); if (!JDIRTY) JDIRTY = 'typed'; }, true);
+  document.addEventListener('change', e => { JHELD = JDIRTY === true; if (typedCounts(e)) TYPED.changed(e); }, true);
+  // and once the page has had its say: a page that marks itself changed at a key in a box means that box (TYPED has it)
+  ['input', 'change'].forEach(k => window.addEventListener(k, e => { if (JDIRTY === true && !JHELD && typedCounts(e) && !/^(radio|checkbox|range|color)$/.test(e.target.type) && e.target.tagName !== 'SELECT') JDIRTY = 'page'; }));
   document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('button, label.btn'); if (b) TYPED.pressed(b); }, true);
   $('#journeyBtn').addEventListener('click', openJourney);
   $('#journey').addEventListener('click', async e => {
@@ -12650,7 +12654,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // 058: every page of a property file in Removed (its agreement, its questions, a new check) shows the file's notice instead
       const pm = /^properties\/([A-Za-z0-9_-]{1,64})(?:\/|$)/.exec(path);
       if (pm && !OFF.on && (await propsGoneQuick()).has(pm[1]) && await propGoneShow(pm[1])) return;   // (060: opened with no signal, a First visit on the phone opens as it is)
-      await hit[2](...hit[0].slice(1)); }
+      await hit[2](...hit[0].slice(1)); if (ROUTE_OPENING === tok || CUR === path) KEEP.wordsOpen(CUR); }
     catch (e) { console.error(e); if (CUR === path) tlShowEnd(), viewPortalMissing('This page didn\'t open. Check you have signal, then try again.'); }
     finally { if (ROUTE_OPENING === tok) ROUTE_OPENING = null; dyMissing(); portalChrome(); }
   }
@@ -12832,7 +12836,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     ['pointerdown', 'keydown', 'click'].forEach(t => document.addEventListener(t, e => { if (e.isTrusted) ROUTE_OPENING = null; }, true));   // a page Tim moves to himself is a new history entry, even while another is loading
     try { history.scrollRestoration = 'manual'; } catch (_) { }   // every page starts at the top, as it does when opened from a button
     // leaving the portal altogether (reload, closing the tab, back to a page opened separately): the browser's own question
-    window.addEventListener('beforeunload', e => { if (IS_AGENT && (unsavedNow() || (ABS_OPEN && ABS_OPEN.going()) || $('#main .sig-wrap .unsaved') || Object.keys(ARQS).some(arLeft))) { e.preventDefault(); e.returnValue = ''; } });
+    window.addEventListener('beforeunload', e => { if (IS_AGENT && ((unsavedNow() && !(JDIRTY !== true && KEEP.wordsKept())) || (ABS_OPEN && ABS_OPEN.going()) || $('#main .sig-wrap .unsaved') || Object.keys(ARQS).some(arLeft))) { e.preventDefault(); e.returnValue = ''; } });
   }
   // after sign-in: the address on screen, or the one asked for before the sign-in link, or an unfinished inspection, or Home
   async function portalBoot() {
@@ -13372,7 +13376,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const PFU = window.PROFILE({ $, $$, esc, sb, atBtn, toast, netErr, links: l => repoLinks(l), clipList: () => hlList(), play: root => abWireVideos(root), still: f => hlStillOf(f), add: (f, ctx) => rqAdd(f, ctx), settled: items => rqSettled(items), upload: (p, b, m, k) => rqUpload(p, b, m, k) });
   // 113: pages that save as Tim types (keep-ui.js, and keep-core.js for the rules): a lead's sighting and wants, a person's notes and wants
   const KEEP = window.KEEPUI({ $, $$, esc, netErr, me: () => fvMe(), uid: () => fvUid(), on: () => IS_AGENT && !!SESSION, offline: () => fvOffline(), refused: e => lkRefused(e), locked: () => LK.locked(), lineAt: () => $('#pKeepLine'),
-    apTime: t => apTime(t), nzDay: t => nzDayOf(t), shortDay: t => shortDay(t), plink: (p, t, c) => plink(p, t, c), counted: () => homeCount() });
+    apTime: t => apTime(t), nzDay: t => nzDayOf(t), shortDay: t => shortDay(t), plink: (p, t, c) => plink(p, t, c), counted: () => homeCount(),
+    // every other page's words, kept until its own Save. Not where the page has a store of its own (the diary, offers), nor sign-in codes, identity checks, or a form sellers fill in here
+    root: () => main(), path: () => CUR, dirty: () => !!JDIRTY, letGo: () => { if (JDIRTY === 'page') JDIRTY = 'typed'; }, typed: () => TYPED.list(), title: () => { const h = $('#main h1'), q = h && h.cloneNode(true); if (q) $$('button, .qm, .gx', q).forEach(x => x.remove()); return q ? q.textContent.replace(/\s+/g, ' ').trim().slice(0, 90) : ''; },
+    // where "You were part way through this" goes: under the page's heading, and under the whole row when the heading shares one with a button
+    under: () => { let e = $('#main h1'); while (e && e.parentElement && e.parentElement.id !== 'main' && (!e.nextElementSibling || /flex|grid/.test(getComputedStyle(e.parentElement).display))) e = e.parentElement; return (e && e.nextElementSibling) || $('#main > *'); }, keeps: p => !!p && !/^(diary|claude|settings\/security|dwellhub)(\/|\?|$)|\/(aml|forms|sign|signing|present|turn)(\/|$)|\/offers\/(?!clauses)/.test(p) });
   { const money = { type: 'fig', money: true }, F = (label, o) => Object.assign({ label }, o), price = v => v && !/^\d{1,9}$/.test(v) ? 'Type the price as a number, like 700000.' : '', beds = v => v && !/^\d{1,2}$/.test(v) ? 'Type bedrooms as a number, like 3.' : '';
     const wants = p => ({ [p + 'motivation']: F('Motivation'), [p + 'timeframe']: F('Timeframe'), [p + 'price_expectation']: F('Price hopes', money), [p + 'price_min']: F('Price from', money), [p + 'price_max']: F('Price to', money), [p + 'suburbs']: F('Areas'), [p + 'bedrooms_min']: F('Bedrooms', { type: 'fig' }), [p + 'note']: F('Wish-list') });
     const check = (f, v) => /price_/.test(f) ? price(String(v || '')) : /bedrooms_min$/.test(f) ? beds(String(v || '')) : f === 'link' && v && !/^https?:\/\//i.test(v.trim()) ? 'A link starts with https://' : '';
@@ -21113,7 +21121,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       S.home.details = offer.filter(x => factOn(x.key)).map(x => [x.label, x.value]); inOrder();
       // saved as it is on screen now: he may go on typing, ticking or moving photos while it saves (now_ tells afterwards whether he did)
       const w = abWrite(rec, JSON.parse(JSON.stringify(S))), ready = w.ready; if (w.bad) { atBtn(btn, w.bad, 'err'); return false; }
-      const now_ = () => JSON.stringify([S, notes, pvTyped]), asked = now_(), args = w.args(notes != null ? notes.trim() : null), chose = chosen(), moved = hoMoved, first = hoFirst; let placed = !moved || !pid; hoMoved = hoFirst = false;
+      const now_ = () => JSON.stringify([S, notes, pvTyped]), asked = now_(), went = wordsNow(), args = w.args(notes != null ? notes.trim() : null), chose = chosen(), moved = hoMoved, first = hoFirst; let placed = !moved || !pid; hoMoved = hoFirst = false;
       btn.disabled = true; atBtn(btn, 'Saving...', 'busy');
       const notSaved = e => { if (!placed) { hoMoved = hoMoved || moved; hoFirst = hoFirst || first; } btn = live(btn); btn.disabled = false; atBtn(btn, netErr(e) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((e && e.message) || 'try again.'), 'err'); return false; };
       // 080: a photo moved here moves for the whole home: the home's order first, so this appraisal is saved in it
@@ -21125,7 +21133,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         placed = want.length > 0; }
       const { data, error } = await sb.rpc('agent_appraisal_save', args);
       if (error || !data) return notSaved(error);
-      KEEP.put('absw', rec.id, absWords(data.setup || {}, data.private_notes, APPR.videoUrl(APPR.pvOf((data.setup || {}).pvideo))));
+      KEEP.put('absw', rec.id, absWords(data.setup || {}, data.private_notes, APPR.videoUrl(APPR.pvOf((data.setup || {}).pvideo))), went);
       // what he did while it saved stays on the screen, and stays unsaved
       if (!here()) return true;   // gone to another screen meanwhile: saved, and nothing here to draw
       btn = live(btn); read(); const more = !!hoMoved || now_() !== asked;

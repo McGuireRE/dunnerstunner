@@ -14,7 +14,9 @@ const world = () => { const s = seed(), m = (id, contact_id, kind, value) => ({ 
     const T = await open(b, { width, scheme, errs, seed: world }), p = T.p, S = `${width}: `, at = () => new URL(p.url()).pathname.replace(/^.*?\/portal\//, '');
     const edit = (fn, a) => p.evaluate(([f, x]) => { const d = JSON.parse(localStorage.getItem('mockdb')); (0, eval)('(' + f + ')')(d, x); localStorage.setItem('mockdb', JSON.stringify(d)); }, [String(fn), a]);
     let asked = 0; p.on('dialog', d => { if (/not saved yet/.test(d.message()) || d.type() === 'beforeunload') asked++; });
-    const leave = async () => { asked = 0; await p.evaluate(() => document.querySelector('#pNav a[data-plink="people"]').click()); await T.wait(900); return asked; };
+    const leave = async () => { asked = 0; await p.evaluate(() => document.querySelector('#pNav a[data-plink="people"]').click()); await T.wait(900);
+      // 113: what isn't saved is kept on the device under the page's address, so nothing is asked. Kept counts here as asking did: he can't lose it. And it is cleared, so the next check starts afresh
+      if (await p.evaluate(() => { const L = Object.keys(localStorage).filter(k => /page:/.test(k) && Object.keys(JSON.parse(localStorage.getItem(k)).v).length); L.forEach(k => localStorage.removeItem(k)); return L.length; })) asked++; return asked; };
     const type = (id, v) => p.$eval('#' + id, (e, x) => { for (let d = e.closest('details'); d; d = d.parentElement.closest('details')) d.open = true; e.value = x; e.dispatchEvent(new Event('input', { bubbles: true })); }, v), val = id => p.$eval('#' + id, e => e.value).catch(() => 'gone'), tap = async (s, ms) => { await p.$eval(s, e => e.click()); await T.wait(ms || 1500); };
     const reach = async c => { await T.go('people/' + c, 1300); return (await T.all('#pfReach a')).join(); };
     try {

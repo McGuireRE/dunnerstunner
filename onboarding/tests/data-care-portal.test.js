@@ -182,7 +182,7 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
     const { ctx, p, dialogs } = await mk(); await signIn(p); await go(p, 'leads');
     const a = await rpc(p, 'agent_lead_create', { p: { kind: 'seller', address: '14 Accept Road, Kenmure, Dunedin' } });
     const open = async () => { await nav(p, 'leads/' + a.id, 0); await p.waitForSelector('#ldProfile [data-pfct]', { timeout: 8000 }); await wait(p, 600); };
-    const leave = async () => { dialogs.length = 0; await p.click('#pNav a[data-plink="prospecting"]'); await wait(p, 900); return dialogs.filter(m => /not saved yet/.test(m)).length; };
+    const leave = async () => { dialogs.length = 0; await p.click('#pNav a[data-plink="prospecting"]'); await wait(p, 900); return dialogs.filter(m => /not saved yet/.test(m)).length + (await p.evaluate(() => { const L = Object.keys(localStorage).filter(k => /page:/.test(k) && Object.keys(JSON.parse(localStorage.getItem(k)).v).length); L.forEach(k => localStorage.removeItem(k)); return L.length; })); };   // 113: kept on the device counts as asking did
     await open(); await p.uncheck('#ldProfile [data-pfct="capital_value"]');
     out.askedProfile = await leave();
     expect(out.askedProfile === 0 && !(await p.$('#ldPage')), '11: unticking a council value, then leaving, asks nothing: ' + out.askedProfile);
@@ -191,7 +191,7 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
     expect(out.askedCard === 0 && !(await p.$('#ldPage')), '11: nor on the public records card: ' + out.askedCard);
     await open(); await p.fill('#ldTouchSum', 'typed and not saved');
     out.askedTyped = await leave();
-    expect(out.askedTyped === 1, '11: real typing still asks: ' + out.askedTyped);
+    expect(out.askedTyped === 1, '11: real typing is still noticed: ' + out.askedTyped);
     await ctx.close();
   } catch (e) { errs.push('11 crashed: ' + e.message); }
 
