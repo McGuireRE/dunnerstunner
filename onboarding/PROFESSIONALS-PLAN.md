@@ -80,8 +80,8 @@ somebody else's page.
 
 ## Practice run and go-live (only after Tim's "ready", then his "put it live" for a batch that lists this)
 Before it: 112 and 114 are live. 115 stops by itself if not.
-1. Practice: `node onboarding/tests/professionals-rollback.js` builds the block. Run it five times with `set local statement_timeout = '20s'; set local rb.part = '1/5';` (to
-   `'5/5'`) in the same call before it. Each answers `ROLLBACK 0 of <n> failed`: 94, 78, 52, 54, 55 (221 different checks). Two to four seconds each on a copy of live's size.
+1. Practice: `node onboarding/tests/professionals-rollback.js` builds the block. Run it six times with `set local statement_timeout = '20s'; set local rb.part = '1/6';` (to
+   `'6/6'`) in the same call before it. Each answers `ROLLBACK 0 of <n> failed`: 94, 78, 52, 54, 45, 38 (221 different checks). Two to four and a half seconds each on a copy of live's size.
    It leaves nothing behind. Read live's triggers on `lawyers`, `licensees`, `crm_contacts` and `crm_contact_methods` first and compare them with the copy.
 2. Migration 115, then the page (main). No edge function and no setting changes.
 3. Afterwards, as part of the same approval if the batch says so: gather the agents' work phones and emails from the sites the table above allows, reading the small agencies'
