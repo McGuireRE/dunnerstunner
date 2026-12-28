@@ -31075,7 +31075,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       : `<div class="card note tight"><p class="small" style="margin:0">${DYL.q ? 'Nothing matches those words.' : DYL.filter === 'to_approve' ? 'No accounts to approve.' : DYL.filter === 'deleted' ? 'Nothing is deleted.' : DYL.filter ? 'Nothing here yet.' : 'Nothing in the diary yet. Tap "Write a note" to write the first.'}</p></div>`;
     $('#dyMore').innerHTML = DYL.more ? '<div class="toolbar dy-older"><button class="btn ghost" type="button" id="dyOlder">Show older entries</button></div>' : '';
     // the ones he deleted: out of the way at the foot, and only when there are some
-    const D = $('#dyDeleted'), on = DYL.filter === 'deleted'; D.innerHTML = on ? '<p class="small">These are deleted. Open one to put it back. <button class="btn link" type="button" id="dyGoneGo">Show the diary</button></p>' : DYL.gone ? `<p class="small"><button class="btn link" type="button" id="dyGoneGo">Deleted entries (${DYL.gone})</button></p>` : '';
+    const D = $('#dyDeleted'), on = DYL.filter === 'deleted'; D.innerHTML = '';
+    if (on) box.insertAdjacentHTML('afterbegin', '<p class="small" id="dyGoneSay">These are deleted. Open one to put it back. <button class="btn link" type="button" id="dyGoneGo">Show the diary</button></p>'); else D.innerHTML = DYL.gone ? `<p class="small"><button class="btn link" type="button" id="dyGoneGo">Deleted entries (${DYL.gone})</button></p>` : '';
     const gb = $('#dyGoneGo'); if (gb) gb.addEventListener('click', async () => { DYL.filter = on ? '' : 'deleted'; $$('[data-dyf]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.dyf === DYL.filter))); await dyListLoad(); const pg = $('#dyPage'); if (pg) pg.scrollIntoView({ block: 'start' }); });
     const b = $('#dyOlder'); if (b) { b.addEventListener('click', dyListMore); if (window.IntersectionObserver) { const o = new IntersectionObserver(x => { if (x.some(y => y.isIntersecting) && window.scrollY > 0 && !window.matchMedia('(min-width: 900px)').matches) { /* two columns: only the button loads more */ o.disconnect(); dyListMore(); } }, { rootMargin: '200px' }); o.observe(b); } }
   }
@@ -31387,14 +31388,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const D = o.res || { entries: [] }, me = o.key.slice(o.key.indexOf(':') + 1);
     const line = e => { const T = (e.tags || []).filter(t => t.id !== me && !(o.known || []).includes(t.id)),   // known: what the page is about already says
        h = o.all ? dyHeadHTML(e, T) : `<strong>${esc(e.corrects ? 'Correction' : DY.kind(e))}</strong>`, others = o.all ? [] : T.filter(t => t.kind === 'person').map(dyLbl), pl = dyWhere(e, T);
-      return `<li data-dy="${esc(e.id)}">${plink('diary/' + e.id, h, 'dy-row')}<span class="small">, ${esc(o.known ? DY.dayText(DY.day(e.happened_at)) : DY.happened(e))}${others.length ? `, with <span translate="no">${esc(joinNames(others))}</span>` : ''}</span>${e.met && e.words === DY.kind(e) ? '' : dyWordsHTML(e.words)}${dyMetHTML(e)}${pl.length ? `<span class="small" translate="no">${esc(pl.join(', '))}</span>` : ''}${e.to_approve ? '<span class="pill lead-pill">Account to approve</span>' : e.approved_at ? e.approved_stale ? '<span class="pill lead-pill">Account approved, changed since</span>' : '<span class="pill okp">Account approved</span>' : ''}${e.sealed_at && !e.to_seal ? '<span class="pill">Sealed</span>' : ''}${e.pre_diary ? '<span class="pill">From before the diary</span>' : ''}${DY_JUST && DY_JUST.id === e.id && DY_JUST.on === CUR && e.deletable ? `<div class="toolbar"><button class="btn link" type="button" data-dyundo="${esc(e.seen)}">Undo: take this ${esc(DY_JUST.nm.toLowerCase())} off</button></div>` : ''}</li>`; };
+      return `<li data-dy="${esc(e.id)}">${plink('diary/' + e.id, h, 'dy-row')}<span class="small">, ${esc(o.known ? DY.dayText(DY.day(e.happened_at)) : DY.happened(e))}${others.length ? `, with <span translate="no">${esc(joinNames(others))}</span>` : ''}</span>${e.met && e.words === DY.kind(e) ? '' : dyWordsHTML(e.words)}${dyMetHTML(e)}${pl.length ? `<span class="small" translate="no">${esc(pl.join(', '))}</span>` : ''}${e.to_approve ? '<span class="pill lead-pill">Account to approve</span>' : e.approved_at ? e.approved_stale ? '<span class="pill lead-pill">Account approved, changed since</span>' : '<span class="pill okp">Account approved</span>' : ''}${e.sealed_at && !e.to_seal ? '<span class="pill">Sealed</span>' : ''}${e.pre_diary ? '<span class="pill">From before the diary</span>' : ''}</li>`; };
     const fail = !D.err ? '' : `<p class="small" data-dyfail>${netErr(D.err) ? 'The diary needs signal to show.' : 'The diary didn\'t load.'} <button class="btn link" type="button" data-dyreload>Try again</button></p>`;
     if (!o.res) return '<p class="small" role="status">Loading...</p>'; if (fail && !D.entries.length && !(o.visits || []).length) return fail;
     const of = D.offer; return fail + (of ? `<div class="card note tight" data-dyoffer><p class="small" style="margin:0">${DY_SEAL_SAY(of)}.</p><div class="toolbar">${plink('diary/seal/' + of.id, 'Choose what to seal', 'btn ghost')}</div></div>` : '') + leadTouchesHTML(D.entries.map(e => ({ at: e.happened_at, h: line(e) })), o.visits || [], o.vo) + (D.more ? `<p class="small"><button class="btn link" type="button" data-dyolder>Older entries are in the Diary</button></p>` : '');
   }
   function dyBlockDraw() { const el = $('[data-dyblock]'), o = DYB.o; if (!el || !o || el.dataset.dyblock !== o.key) return; el.innerHTML = dyListHTML(o); if (o.drawn) o.drawn(o.res);
-    $$('[data-dyundo]', el).forEach(b => b.addEventListener('click', async () => { const J = DY_JUST; if (!J) return; b.disabled = true; atBtn(b, 'Taking it off...', 'busy'); const r = await dyDelete({ id: J.id, seen: b.dataset.dyundo }); if (!b.isConnected || CUR !== J.on) return; b.disabled = false;
-      if (r.err) return atBtn(b, r.err, 'err'); if (r.changed) return portalNav('diary/' + J.id); DY_JUST = null; J.sent(J.nm + ' taken off.'); }));   // changed since, on another device: he reads it first
     $$('[data-dyreload]', el).forEach(b => b.addEventListener('click', dyBlockLoad)); $$('[data-dyolder]', el).forEach(b => b.addEventListener('click', () => { DYL.filter = ''; DYL.q = o.label || ''; portalNav('diary'); })); }
   async function dyBlockLoad() { const o = DYB.o; if (!o) return; const [r, f] = await Promise.all([dyRead(o.filters), o.home ? dyAsk('agent_diary_seal_offers', { p_home: o.home }) : null]); if (DYB.o !== o) return; if (o.keep) r.entries = r.entries.filter(o.keep); r.offer = f && Array.isArray(f.data) ? f.data[0] || null : null; o.res = r; dyBlockDraw(); }
   function dyBlockSet(o) { DYB.o = o; DYB.key = o.key; dyBlockDraw(); dyPaint(); }
@@ -31402,17 +31401,24 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const DY_TAPS = [['call', 'Call'], ['letter', 'Letter'], ['door_knock', 'Door knock'], ['sms', 'Text']];
   const dyTapsHTML = () => `<div class="chip-row ld-touch dy-taps">${DY_TAPS.map(([k, t]) => `<button class="chip" type="button" data-dytap="${k}">${t}</button>`).join('')}<button class="chip dy-write" type="button" data-dynote>Write a note</button></div>`;
   const DY_TAPPED = new Map();
-  let DY_JUST = null;   // the entry a tap has just made, while he is still on that page: its line offers Undo
+  // tapped by mistake (Tim, 28 December 2026): Undo under the chips themselves, for as long as that page stays as it was drawn. After that, Delete on the entry
+  function dyJust(e, nm, sent, chips) {
+    $$('[data-dyjust]').forEach(x => x.remove()); const row = $(chips), on = CUR; if (!row || !e || !e.deletable) return;
+    row.insertAdjacentHTML('afterend', `<div class="toolbar" data-dyjust><span class="small">${esc(nm)} logged.</span><button class="btn link" type="button" data-dyundo>Undo</button></div>`);
+    const b = $('[data-dyundo]'); b.addEventListener('click', async () => { b.disabled = true; atBtn(b, 'Taking it off...', 'busy'); const r = await dyDelete(e); if (!b.isConnected || CUR !== on) return; b.disabled = false;
+      if (r.err) return atBtn(b, r.err, 'err'); if (r.changed) return portalNav('diary/' + e.id);   // changed since, on another device: he reads it first
+      $$('[data-dyjust]').forEach(x => x.remove()); sent(nm + ' taken off.'); });
+  }
   // ctx { source, tags, words, clear(), sent(name) }
   async function dyTap(b, ch, ctx) {
     const k = CUR + '|' + ch, now = Date.now(); if (now - (DY_TAPPED.get(k) || 0) < 2000) return; const w = DY.clean(ctx.words || ''), nm = b.textContent.trim();
     if (!w && ['note', 'other'].includes(ch)) return atBtn(b, 'Write a few words first.', 'err'); if (DY.len(w) > DY.MAX) return atBtn(b, 'That is too long for one entry.', 'err');
-    DY_TAPPED.set(k, now); b.disabled = true; atBtn(b, 'Logging...', 'busy'); const at = new Date(now).toISOString(), here = CUR;
+    DY_TAPPED.set(k, now); b.disabled = true; atBtn(b, 'Logging...', 'busy'); const at = new Date(now).toISOString(), here = CUR, chips = b.closest('.dy-taps') ? '.dy-taps' : '#ldPage .ld-touch';
     const c = await dyQueue({ client_key: crypto.randomUUID(), channel: ch, words: w, source: ctx.source, at, at_clock: true, phone_at: at, tags: ctx.tags.map(t => ({ kind: t.kind, id: t.id, label: t.label || '' })), files: [] }, ctx.tags, []);
     if (!c.memOnly && ctx.clear) ctx.clear();
     const r = await dySendNow(c); if (c.memOnly && !r.id) CAP.mem.delete(c.key); else if (c.memOnly && ctx.clear) ctx.clear();
     DY_TAPPED.set(k, Date.now()); if (CUR !== here) return; b.disabled = false;
-    if (r.id) { DY_JUST = { id: r.id, on: CUR, nm, sent: ctx.sent }; atBtn(b, nm + ' logged.', 'ok'); return ctx.sent(nm + ' logged.'); }
+    if (r.id) { atBtn(b, nm + ' logged.', 'ok'); await ctx.sent(nm + ' logged.'); if (CUR === here) dyJust(r.entry, nm, ctx.sent, chips); return; }
     if (c.memOnly) return atBtn(b, (r.refused || 'Not logged. This browser can\'t keep it without signal.') + ' Try again when you have signal.', 'err');
     atBtn(b, r.refused ? 'It didn\'t save. The reason is with it below.' : 'Kept on this phone. It sends by itself when you have signal.', r.refused ? 'err' : 'ok');
   }

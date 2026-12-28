@@ -2756,10 +2756,17 @@ Additive and read only: five `stable` or `immutable` functions, no table, index,
 - `crm_communications` gains `sealed_at`, `sealed_by` (both or neither), `edited_at`, `edited_visit`. Null `sealed_at` is open. Rows already there stay open.
 - `diary_earlier`: what an entry said before, one row each time a visit takes over from another (a visit has several when two devices take turns), and before a wording an account was written on is changed. RLS on, Tim reads, only `agent_diary_edit` writes, never changed or deleted.
 - `guard_diary_entry` (109's trigger, replaced) lets through: 101's two meeting notes; sealing, once; and while open, new words, how or when, only from the visit
-  that changed it last, or with an exact copy of the wording being replaced already in `diary_earlier`. Never unsealed, never deleted, whoever writes.
+  that changed it last, or with an exact copy of the wording being replaced already in `diary_earlier`; and, never sealed, being deleted or put back with nothing else changed. Never unsealed, never dropped, whoever writes.
 - `agent_diary_edit(p_id, p, p_was, p_visit)`: boxes `words`, `how`, `day`, `time`, each with what it held: `{ok: true, now, entry}`, or `{ok: false, stale}` and nothing
   written. Moves "last in touch" on its people when it came from this entry. `agent_diary_seal(p_items [{id, seen}])`: `{sealed, changed}`.
 - `agent_diary_seal_offers(p_home)`: sold or settled files with open entries. `agent_diary_seal_later(p_home)`: "Not now", a `property_events` row of kind
   `diary_seal_later` (no from or to, so the stage history leaves it out).
 - Replaced as well: `diary_basis` (the same print unless changed since), `diary_json` (sealed_at, edited_at, editable, homes, to_seal, seen, earlier), `agent_diary_list`
-  (filter `open`), `agent_diary_account_approve` (its sentence). It stops if any of the five isn't 109's. Nobody may call `diary_seen`, `diary_boxes`, `diary_open_count`.
+  (filter `open`), `agent_diary_account_approve` (its sentence), `diary_ai_inputs` (no deleted corrections). It stops if any of the six isn't 109's. `search_rows` (114, 115) gets one
+  condition put into it as it stands. Nobody may call `diary_seen`, `diary_boxes`, `diary_open_count`, `diary_under`, `diary_last_touch`, `diary_link_back`.
+- Deleting: `removed_at`, `removed_by`, `removed_kept` ({links, names, tags, step}) on `crm_communications`, all or none, never with `sealed_at`.
+  `agent_diary_delete(p_id, p_seen)`: `{deleted, changed, entry}`; `changed` when it isn't as he saw it, and nothing is done. Takes its open corrections with it (the
+  same `removed_at`), its links, and its `crm_tasks` row while still to do and as written. `agent_diary_put_back(p_id)`: `{back, entry}`; follows a person, home or lead
+  joined to another since, and keeps the name of one gone for good. `diary_not_removed` (before insert on the entry's links, answers, accounts, private notes, tag
+  changes, earlier wordings and corrections) refuses anything new on a deleted one. `diary_under(entry)`: its corrections, less the deleted. `agent_diary_list`
+  gains the filter `deleted` and the count `deleted`; `diary_json` gains `deleted_at`, `deletable`, and `seen` on each correction.
