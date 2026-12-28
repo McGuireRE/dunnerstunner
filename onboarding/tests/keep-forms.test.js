@@ -25,7 +25,7 @@ const errs = [];
     await open(); await k.rpc('agent_profile_set', { p_property: ID.P12, p_key: 'pHeat', p_value: 'Heat pump' }); await p.fill('#pfd_pHeat', 'Log burner'); await p.click('#pfd_pBath'); await k.wait(700);
     expect((await home()).description.pHeat === 'Heat pump' && /You also changed this/.test(await k.text('.kp-clash')) && await p.locator('.kp-clash [data-how="both"]').count() === 0, 'two versions of a fact: ' + await line()); await p.click('.kp-clash [data-how="mine"]'); await k.wait(700); expect((await home()).description.pHeat === 'Log burner', 'his choice');
     // undo
-    await p.click('#pfKeep [data-kpundo]'); await k.wait(700); expect(!/Log burner/.test((await home()).description.pHeat || ''), 'undone: ' + (await home()).description.pHeat); await p.click('#pfKeep [data-kpundo]'); await k.wait(700); expect((await home()).description.pHeat === 'Log burner', 'put back');
+    await p.click('#pfKeepSlot [data-kpundo]'); await k.wait(700); expect(!/Log burner/.test((await home()).description.pHeat || ''), 'undone: ' + (await home()).description.pHeat); await p.click('#pfKeep [data-kpundo]'); await k.wait(700); expect((await home()).description.pHeat === 'Log burner', 'put back');
     // half typed as the screen goes: kept, and sent as he comes back
     await k.signal(false); await p.fill('#pfd_pYear', '1925'); await p.click('#pfd_pBath'); await k.wait(400); expect(/No signal\. Kept on this phone/.test(await line()), 'no signal: ' + await line()); await k.go(at, 2500); await k.signal(true); await k.wait(900); expect((await home()).description.pYear === '1925', 'sent once there is signal: ' + (await home()).description.pYear);
     await k.ctx.close();

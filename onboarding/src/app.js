@@ -360,7 +360,7 @@
     document.body.classList.remove('apv-present');   // an appraisal's presentation mode ends with any other screen (Show the campaign: tlShowEnd)
     if (IS_AGENT) { try { localStorage.removeItem('inspOpen'); } catch (_) { } inspTidy(); }
     if (PORTAL && IS_AGENT) { KEEP.wordsTurn(); TYPED.clear(); }   // 113: what is typed and not saved is on the device before the page is drawn over
-    if (IS_AGENT || wasPitch) setAgentNav(); $('#stepName').textContent = name || ''; JDIRTY = false;$('#stepName').dataset.count = count || ''; $('#stepCount').textContent = count || ''; $('#barFill').style.width = (pct || 0) + '%'; }
+    if (IS_AGENT || wasPitch) setAgentNav(); $('#stepName').textContent = name || ''; JDIRTY = false; $('#stepName').dataset.count = count || ''; $('#stepCount').textContent = count || ''; $('#barFill').style.width = (pct || 0) + '%'; }
   function actions(show, backLabel, nextLabel) {
     $('#actions').hidden = !show;
     if (!show) return;
@@ -1809,11 +1809,12 @@ function lawyerForm(id, title, blurb) {
     const at = STAGES.findIndex(s => s[0] === p.stage);
     const strip = STAGES.filter(s => s[0] !== 'withdrawn').map(([k, l], i) => `<span class="stg ${k === p.stage ? 'on' : i < at ? 'past' : ''}">${i < at && p.stage !== 'withdrawn' ? '✓ ' : ''}${esc(l)}</span>`).join('');
     const meet = pl && (pl.answers || {}).meet && pl.answers.meet.length ? pl.answers.meet.join(', ') : '';
+    let newP = 0; const pk = x => esc(x._k = x._k || x.id || 'new' + ++newP);   // 113: each owner's boxes keep their own names when one above them is removed
     const person = (x, i) => locked
       ? `<div class="fact"><div class="k">Owner ${i + 1}${x.source ? ` <span class="src-badge">From the ${esc(x.source === 'agent' ? 'file' : x.source)}</span>` : ''}</div><div class="v">${esc(x.legal_name || '(name to come)')}${x.pref_name ? ` <span class="small">(${esc(x.pref_name)})</span>` : ''}<br><span class="small">${esc([x.email, x.phone].filter(Boolean).join(' · ') || 'No contact details yet')}</span></div></div>`
-      : `<div class="card tight pfp" data-i="${i}" data-kpfor="Owner ${i + 1}${x.id ? ', ' + esc(x._orig_name || '') : ''}"><div style="display:flex;justify-content:space-between;align-items:baseline"><h3 style="margin:0">Owner ${i + 1}${x.source ? ` <span class="src-badge">From the ${esc(x.source === 'agent' ? 'file' : x.source)}</span>` : ''}</h3><button class="btn link" type="button" data-pfrm="${i}">Remove</button></div>
-        <div class="row2 stack"><div><label class="f" for="pfp${i}-n">Full legal name</label><input type="text" id="pfp${i}-n" data-pf="legal_name" value="${esc(x.legal_name)}"></div><div><label class="f" for="pfp${i}-g">Goes by</label><input type="text" id="pfp${i}-g" data-pf="pref_name" value="${esc(x.pref_name)}"></div></div>
-        <div class="row2 stack"><div><label class="f" for="pfp${i}-e">Email</label><input type="email" id="pfp${i}-e" data-pf="email" value="${esc(x.email)}" ${x.user_id ? 'readonly' : ''}></div><div><label class="f" for="pfp${i}-m">Mobile</label><input type="tel" id="pfp${i}-m" data-pf="phone" value="${esc(x.phone)}"></div></div></div>`;
+      : `<div class="card tight pfp" data-i="${i}" data-kpid="${pk(x)}" data-kpfor="Owner ${i + 1}${x.id ? ', ' + esc(x._orig_name || '') : ''}"><div style="display:flex;justify-content:space-between;align-items:baseline"><h3 style="margin:0">Owner ${i + 1}${x.source ? ` <span class="src-badge">From the ${esc(x.source === 'agent' ? 'file' : x.source)}</span>` : ''}</h3><button class="btn link" type="button" data-pfrm="${i}">Remove</button></div>
+        <div class="row2 stack"><div><label class="f" for="pfp-${pk(x)}-n">Full legal name</label><input type="text" id="pfp-${pk(x)}-n" data-pf="legal_name" value="${esc(x.legal_name)}"></div><div><label class="f" for="pfp-${pk(x)}-g">Goes by</label><input type="text" id="pfp-${pk(x)}-g" data-pf="pref_name" value="${esc(x.pref_name)}"></div></div>
+        <div class="row2 stack"><div><label class="f" for="pfp-${pk(x)}-e">Email</label><input type="email" id="pfp-${pk(x)}-e" data-pf="email" value="${esc(x.email)}" ${x.user_id ? 'readonly' : ''}></div><div><label class="f" for="pfp-${pk(x)}-m">Mobile</label><input type="tel" id="pfp-${pk(x)}-m" data-pf="phone" value="${esc(x.phone)}"></div></div></div>`;
     const dval = k => esc(p.description[k] || '');
     // the page's parts, made once and laid out two ways: the long page at /onboarding, and the folded page in the portal
     const backBar = '<div class="toolbar no-print"><button class="btn ghost" type="button" id="pfBack">Dashboard</button></div>';
@@ -1845,7 +1846,7 @@ function lawyerForm(id, title, blurb) {
         : `<label class="f" for="pfAddr" style="margin-top:0">Address</label><input type="text" id="pfAddr" value="${esc(p.address)}">
           <div class="row2 stack"><div><label class="f" for="pfTitle">Title reference</label><input type="text" id="pfTitle" value="${esc(p.title_ref || '')}"></div><div><label class="f" for="pfOwners">Registered owners <span class="opt">(from the title)</span></label><input type="text" id="pfOwners" value="${esc(p.owners_on_title || '')}"></div></div>
           <div class="row2">${DESC_FIELDS.slice(0, 6).map(([k, l]) => `<div><label class="f" for="pfd_${k}">${l}</label><input type="text" id="pfd_${k}" data-pfd="${k}" value="${dval(k)}"></div>`).join('')}</div>
-          <div class="row2 stack">${DESC_FIELDS.slice(6).map(([k, l]) => `<div><label class="f" for="pfd_${k}">${l}</label><input type="text" id="pfd_${k}" data-pfd="${k}" value="${dval(k)}"></div>`).join('')}</div>${PORTAL ? '<div id="pfKeep"></div>' : ''}`}`;
+          <div class="row2 stack">${DESC_FIELDS.slice(6).map(([k, l]) => `<div><label class="f" for="pfd_${k}">${l}</label><input type="text" id="pfd_${k}" data-pfd="${k}" value="${dval(k)}"></div>`).join('')}</div>${PORTAL ? '<div id="pfKeepSlot"></div>' : ''}`}`;
     const saveBar = locked ? '' : `<div class="toolbar"><button class="btn primary" type="button" id="pfSave">${PORTAL ? 'Save the address and owners' : 'Save the property file'}</button></div>`;
     const profWhy = 'Each fact once, with where it came from and when. Where two sources differ, both are shown and you choose.';
     const flagsCard = `${flags.length ? `<div class="card warnc"><h3>From the documents: talk these through</h3><ul class="small" style="margin:6px 0 0;padding-left:20px">${flags.map(f => `<li>${esc(f.text)} <span class="src-badge">From ${esc(f.source)}</span></li>`).join('')}</ul></div>` : ''}`;
@@ -2002,7 +2003,7 @@ function lawyerForm(id, title, blurb) {
       const readPeople = () => $$('.pfp').forEach(c => { const x = PF.people[+c.dataset.i]; $$('[data-pf]', c).forEach(inp => { if (x[inp.dataset.pf] !== inp.value) { x[inp.dataset.pf] = inp.value; x._dirty = true; } }); });
       const readProp = () => { p.address = $('#pfAddr').value.trim(); if (PORTAL) return; p.title_ref = $('#pfTitle').value.trim(); p.owners_on_title = $('#pfOwners').value.trim(); $$('[data-pfd]').forEach(i => { const v = i.value.trim(); if (v) p.description[i.dataset.pfd] = v; else delete p.description[i.dataset.pfd]; }); };
       const redraw = () => { $('#pfPeople').innerHTML = PF.people.map(person).join(''); wirePeople(); };
-      const wirePeople = () => $$('[data-pfrm]').forEach(b => b.addEventListener('click', () => { readPeople(); const [x] = PF.people.splice(+b.dataset.pfrm, 1); if (x.id) PF.removed.push(x.id); redraw(); }));
+      const wirePeople = () => $$('[data-pfrm]').forEach(b => b.addEventListener('click', () => { readPeople(); TYPED.gone(b.closest('.pfp')); const [x] = PF.people.splice(+b.dataset.pfrm, 1); if (x.id) PF.removed.push(x.id); redraw(); }));
       wirePeople();
       $('#pfAddP').addEventListener('click', () => { readPeople(); PF.people.push({ legal_name: '', pref_name: '', email: '', phone: '', source: 'agent' }); redraw(); });
       $('#pfSave').addEventListener('click', async () => {
@@ -2014,8 +2015,8 @@ function lawyerForm(id, title, blurb) {
         toast('Saved'); if ($('#pfEdit')) $('#pfEdit').open = false; const put = goalHold(), at = CUR; PF_GOAL = ($('#pfLeads #ldPage') || { dataset: {} }).dataset.lead || ''; Promise.resolve(viewProperty(id)).then(() => { if (CUR === at) goalSaid(put()); });   // 105: what is half typed in the lead here stays
       });
       // 113: the home's facts save as he leaves each box. The address, and the owners (an email there lets that person in), keep their Save
-      if ($('#pfKeep')) { const boxes = Object.assign({ title_ref: '#pfTitle', owners_on_title: '#pfOwners' }, Object.fromEntries(DESC_FIELDS.map(([k]) => [k, '#pfd_' + k]))), of = k => k === 'title_ref' || k === 'owners_on_title' ? p[k] : p.description[k];
-        KEEP.mount({ kind: 'home', id, name: p.address || 'Address to come', path: 'properties/' + id, srv: Object.fromEntries(Object.keys(boxes).map(k => [k, of(k) == null ? '' : String(of(k))])), boxes, slot: '#pfKeep',
+      if ($('#pfKeepSlot')) { const boxes = Object.assign({ title_ref: '#pfTitle', owners_on_title: '#pfOwners' }, Object.fromEntries(DESC_FIELDS.map(([k]) => [k, '#pfd_' + k]))), of = k => k === 'title_ref' || k === 'owners_on_title' ? p[k] : p.description[k];
+        KEEP.mount({ kind: 'home', id, name: p.address || 'Address to come', path: 'properties/' + id, srv: Object.fromEntries(Object.keys(boxes).map(k => [k, of(k) == null ? '' : String(of(k))])), boxes, slot: '#pfKeepSlot',
           saved: (v, ks, srv) => { if (PF.p !== p) return; ks.forEach(k => { const x = srv[k]; if (k === 'title_ref' || k === 'owners_on_title') p[k] = x || ''; else if (x) p.description[k] = x; else delete p.description[k]; if (k === 'title_ref') PF.was.title_ref = x || ''; else if (k !== 'owners_on_title') PF.was.description = Object.assign({}, p.description);
               const lg = (PF.legacy || []).find(y => y[0] === k); if (lg) lg[2] = x; const nt = $(`label[for="${boxes[k].slice(1)}"] .cr-badge`); if (nt) nt.remove(); });
             const ae = document.activeElement; if (!ae || !ae.closest('#pfProfile')) profileCardDraw(id); } }); }
@@ -3550,7 +3551,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function tlSheet(title, body, wire) {
     if (TLV && !$('#tlSheet')) { const s = tlSel(document.activeElement); if (s) TLV.foc = s; }   // closing gives the keyboard back to what opened it
     tlSheetClose(true); const host = $('#tlPage'); if (!host) return null;
-    const d = document.createElement('div'); d.className = 'tl-sheet'; d.id = 'tlSheet';
+    const d = document.createElement('div'); d.className = 'tl-sheet'; d.id = 'tlSheet'; d.dataset.kpfor = String(title).replace(/<[^>]*>/g, '');   // 113: every stage uses the same boxes
     d.innerHTML = `<div class="tl-sheet-in" role="dialog" aria-modal="true" aria-labelledby="tlSheetH"><div class="tl-sheet-top"><h2 id="tlSheetH" tabindex="-1">${title}</h2><button class="btn ghost" type="button" data-tlclose>Close</button></div><div class="tl-sheet-b">${body}</div></div>`;
     host.appendChild(d);
     d.addEventListener('click', e => { if (e.target === d || (e.target.closest && e.target.closest('[data-tlclose]'))) tlSheetClose(); });
@@ -5710,9 +5711,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const crDone = creqs.filter(r => r.status === 'processed').map(r => `<div class="card tight"><div class="small"><strong>Cancellation request</strong> from ${esc(r.requested_by)}, ${esc(fmtDT(r.requested_at))}${r.within_cooling_off ? ' (within cooling-off)' : ''}: ${r.outcome === 'cancelled' ? 'agreement cancelled' : 'continuing'} ${esc(fmtDT(r.processed_at))}.${r.reasons ? ' Reasons: ' + esc(r.reasons) + '.' : ''}${r.agent_notes ? ' Notes: ' + esc(r.agent_notes) : ''}</div></div>`).join('');
     const lawFwd = ['signed', 'countersigned', 'ended'].includes(ag.status) ? `<div class="no-print">${lawyerForm('afwd', 'Forward the signed agreement to a lawyer', 'Yours or anyone\'s. They get a read-only link for 90 days, and you get a copy of the email.')}</div>` : '';
     const coolCard = ag.cooling_off_until ? `<div class="card tight"><div class="facts"><div class="fact"><div class="k">All signed</div><div class="v">${esc(fmtDT(ag.signed_at))}</div></div><div class="fact"><div class="k">Cooling-off ends</div><div class="v">${esc(fmtDT(ag.cooling_off_until))}</div></div></div></div>` : '';
-    const adjCard = !pre ? `<div class="card no-print"><h3>Your adjustments</h3><p class="small">The signed terms are fixed, but you can keep these current.</p>
-        ${people.map(p => `<div class="row2 stack" data-pc="${p.id}"><div><label class="f" style="margin-top:0">${esc(p.legal_name || p.email)}: mobile</label><input type="tel" data-pcphone value="${esc(p.phone || '')}"></div><div><label class="f" style="margin-top:0">Goes by</label><input type="text" data-pcpref value="${esc(p.pref_name || '')}"></div></div>`).join('')}
-        <label class="f">Private notes <span class="opt">(only you see these)</span></label><textarea id="agNotes">${esc(cfg.agent_notes || '')}</textarea>
+    const adjCard = !pre ? `<div class="card no-print" data-kpfor="Your adjustments"><h3>Your adjustments</h3><p class="small">The signed terms are fixed, but you can keep these current.</p>
+        ${people.map(p => `<div class="row2 stack" data-pc="${p.id}" data-kpfor="${esc(p.legal_name || p.email)}"><div><label class="f" style="margin-top:0" for="pcm-${p.id}">${esc(p.legal_name || p.email)}: mobile</label><input type="tel" id="pcm-${p.id}" data-pcphone value="${esc(p.phone || '')}"></div><div><label class="f" style="margin-top:0" for="pcg-${p.id}">Goes by</label><input type="text" id="pcg-${p.id}" data-pcpref value="${esc(p.pref_name || '')}"></div></div>`).join('')}
+        <label class="f" for="agNotes">Private notes <span class="opt">(only you see these)</span></label><textarea id="agNotes">${esc(cfg.agent_notes || '')}</textarea>
         <div class="toolbar"><button class="btn primary" type="button" id="saveAdj">Save adjustments</button></div></div>` : '';
     const impFiles = (cfg.import || {}).files || [];
     const impDocs = impFiles.length ? `<h2>Documents you dropped in</h2><div class="card tight">${impFiles.map((f, i) => `<div class="fact"><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:10px;align-items:center"><span>${esc(f.name)}</span><button class="btn link no-print" type="button" data-impdoc="${i}">Open</button></div></div>`).join('')}${(cfg.import.flags || []).length ? `<p class="small" style="margin:10px 0 0"><strong>Raised from them:</strong> ${esc(cfg.import.flags.map(f => f.text).join(' '))}</p>` : ''}</div>` : '';
@@ -5858,7 +5859,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${descMissing.length ? `<p class="small pf-none">Not given: ${esc(descMissing.join(', '))}</p>` : ''}`;
       const lawBody = lawyers.length || lawFwd ? `<div class="pfold-b">${lawyerCards || '<p class="small">Not sent to a lawyer yet.</p>'}${lawFwd ? `<div class="toolbar no-print"><button class="btn ghost" type="button" id="agLawBtn">${lawyers.length ? 'Send to another lawyer' : 'Send to a lawyer'}</button></div><div id="agLawForm" hidden>${lawFwd}</div>` : ''}</div>` : '';
       const adjBody = adjCard ? `<div class="pfold-b">${people.map(p => `<div class="fact"><div class="k">${esc(p.legal_name || p.email)}</div><div class="v" style="font-weight:400">${esc([p.phone || 'No mobile', p.pref_name ? 'goes by ' + p.pref_name : ''].filter(Boolean).join(' · '))}</div></div>`).join('')}${cfg.agent_notes ? `<div class="fact"><div class="k">Private notes</div><div class="v" style="font-weight:400;white-space:pre-wrap">${esc(cfg.agent_notes)}</div></div>` : ''}
-        <div class="toolbar no-print"><button class="btn ghost" type="button" id="agAdjBtn">Change contact details or notes</button></div><div id="agAdjForm" hidden>${adjCard}</div></div>` : '';
+        <div class="toolbar no-print"><button class="btn ghost" type="button" id="agAdjBtn" aria-controls="agAdjForm">Change contact details or notes</button></div><div id="agAdjForm" hidden>${adjCard}</div></div>` : '';
       const chips = [['people', 'People'], afterSign && ['after', 'After signing'], lawBody && ['law', 'Lawyer'], ['desc', 'Description'], ['rec', 'Record']].filter(Boolean);
       main().innerHTML = `<div class="view-pad pf-page ag-page">
       ${backBar}
@@ -13390,7 +13391,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     sub: p => { if (p !== 'leads/met') return ''; const r = metRun(); return r ? `:${r.kind}:${r.name}` : ''; },
     typed: t => TYPED.list(t), title: () => { const h = $('#main h1'), q = h && h.cloneNode(true); if (q) $$('button, .qm, .gx', q).forEach(x => x.remove()); return q ? q.textContent.replace(/\s+/g, ' ').trim().slice(0, 90) : ''; },
     // where "You were part way through this" goes: under the page's heading, and under the whole row when the heading shares one with a button
-    under: () => { let e = $('#main h1'); while (e && e.parentElement && e.parentElement.id !== 'main' && (!e.nextElementSibling || /flex|grid/.test(getComputedStyle(e.parentElement).display))) e = e.parentElement; return (e && e.nextElementSibling) || $('#main > *'); }, keeps: p => !!p && !/^(diary|claude|settings\/security|dwellhub)(\/|\?|$)|\/(aml|forms|sign|signing|present|turn)(\/|$)|\/offers\/(?!clauses)/.test(p) });
+    under: () => { let e = $('#main h1'); const hd = e && e.closest('.pf-head'); if (hd && hd.nextElementSibling) return hd.nextElementSibling; while (e && e.parentElement && e.parentElement.id !== 'main' && (!e.nextElementSibling || /flex|grid/.test(getComputedStyle(e.parentElement).display))) e = e.parentElement; return (e && e.nextElementSibling) || $('#main > *'); }, keeps: p => !!p && !/^(diary|claude|settings\/security|dwellhub)(\/|\?|$)|\/inspection\/|\/(aml|forms|sign|signing|present|turn)(\/|$)|\/offers\/(?!clauses)/.test(p) });
   { const money = { type: 'fig', money: true }, F = (label, o) => Object.assign({ label }, o), price = v => v && !/^\d{1,9}$/.test(v) ? 'Type the price as a number, like 700000.' : '', beds = v => v && !/^\d{1,2}$/.test(v) ? 'Type bedrooms as a number, like 3.' : '';
     const wants = p => ({ [p + 'motivation']: F('Motivation'), [p + 'timeframe']: F('Timeframe'), [p + 'price_expectation']: F('Price hopes', money), [p + 'price_min']: F('Price from', money), [p + 'price_max']: F('Price to', money), [p + 'suburbs']: F('Areas'), [p + 'bedrooms_min']: F('Bedrooms', { type: 'fig' }), [p + 'note']: F('Wish-list') });
     const check = (f, v) => /price_/.test(f) ? price(String(v || '')) : /bedrooms_min$/.test(f) ? beds(String(v || '')) : f === 'link' && v && !/^https?:\/\//i.test(v.trim()) ? 'A link starts with https://' : '';
@@ -14564,7 +14565,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const shut = () => { if (!open) return null; const p = open.pen; open.box.remove(); p.setAttribute('aria-expanded', 'false'); open = null; return p; };
     const edit = (pen, html, wire) => {
       const was = shut(); if (was === pen) return pen.focus();   // the same pen again closes it
-      const box = document.createElement('div'); box.className = 'pf-fact w pp-ed'; box.id = 'ppEd'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', pen.getAttribute('aria-label'));
+      const box = document.createElement('div'); box.className = 'pf-fact w pp-ed'; box.id = 'ppEd'; box.dataset.kpid = pen.dataset.pen || ''; box.dataset.kpfor = pen.getAttribute('aria-label') || ''; box.setAttribute('role', 'group'); box.setAttribute('aria-label', pen.getAttribute('aria-label'));
       box.innerHTML = html; pen.closest('.pf-fact').insertAdjacentElement('afterend', box); pen.setAttribute('aria-expanded', 'true'); open = { box, pen };
       const close = () => { shut(); pen.focus(); };
       box.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); close(); } });
@@ -14987,7 +14988,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${(d.around || []).length || (!Array.isArray(d.people) && (d.owners || []).length) ? `<h3>People around them ${qm('The people around the person you are connecting with first: partner, family, who referred them and so on. Each is their own person, with their own page. The people working on this goal are under People on this goal.')}</h3><ul class="needs">${(Array.isArray(d.people) ? [] : (d.owners || [])).map(who).concat((d.around || []).map(who)).join('')}</ul>` : ''}
         ${told}
         ${dyB ? `<div id="ldTouches"><h3>Diary</h3><div data-dykept="${esc(dyB.key)}"></div><div data-dyblock="${esc(dyB.key)}"></div></div>` : apVis.length && mode === 'file' ? `<div id="ldVisits"><h3>Appraisal visits</h3>${leadTouchesHTML([], apVis, { who: true })}</div>` : ''}`;
-    return `<div class="ld-page ld-body" id="ldPage" data-lead="${esc(d.id)}">
+    return `<div class="ld-page ld-body" id="ldPage" data-lead="${esc(d.id)}" data-kpfor="${esc((d.kind === 'buyer' ? 'Buying' : 'Selling') + (c && c.name ? ', ' + c.name : ''))}">
       <p class="small ld-sub">${gp.some(x => DNC.has(x.id)) ? dncTag(gp.find(x => DNC.has(x.id)).id) : ''}${'signs' in d ?`<span class="ld-tag" id="ldKindTag">${TL.word(TL.STARTS, leadKindOf(d, c))}</span>` : ''}${d.kind === 'buyer' ? 'A buyer looking' : 'A seller you spotted'} · ${gp.length > 1 ? `${gp.length} people working together${!d.connected_at && leadConnN(gp) ? ' · ' + leadConnN(gp) : ''}` : 'captured ' + esc(shortDay(d.created_at))}${d.connected_at ? ' · <span class="pill okp">Connected</span>' : ''}${!open ? ' · <span class="pill">Closed: ' + esc(lbl(LEAD_CLOSED, d.closed_reason)) + '</span>' : ''}${d.became_file_at ? ' · <span class="pill okp">Now a property file</span>' : ''}</p>${mode === 'who' || mode === 'file' ? dncMiss() : ''}
       ${d.kind === 'buyer' && !p && !c ? '<p class="small ld-nowho" id="ldNoWho"><button class="btn link" type="button" id="ldNoWhoGo">Add who this is to file photos and documents here</button></p>' : ''}
       ${onP && p && !pFile && d.kind === 'seller' ? `<div class="toolbar ld-tohome">${plink('properties/' + p.id, 'Open the property', 'btn ghost')}</div>` : ''}
@@ -20016,7 +20017,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <textarea id="prNote" rows="2" maxlength="4000" placeholder="Anything worth remembering" aria-label="Anything worth remembering"></textarea>
         <button class="btn primary pr-full" type="button" id="prRepSave">Save</button></div></div>`;
     top(); const here = () => me === PR.page && !!$('#prReply'), said = () => ($('input[name="prSaid"]:checked') || {}).value || '';
-    const pick = r => { if (R0 && R0.id !== r.id) key = ngUuid(); R0 = r; $('#prRepFind').hidden = true; $('#prRepForm').hidden = false;
+    const pick = r => { if (R0 && R0.id !== r.id) key = ngUuid(); R0 = r; $('#prRepForm').dataset.kpid = r.id; $('#prRepForm').dataset.kpfor = outFull(r); $('#prRepFind').hidden = true; $('#prRepForm').hidden = false;
       $('#prRepFound').innerHTML = `<div class="card tight pr-picked" id="prPicked"><div><strong translate="no">${esc(outFull(r))}</strong><span class="small">${r.names ? `<span translate="no">${esc(r.names)}</span>. ` : ''}${r.delivered_on ? `${outThing(r.kind)} delivered ${esc(outDay(r.delivered_on))}` : `${esc(r.batch)}, not marked delivered`}</span></div><button class="btn link" type="button" id="prRepOther">Not this one</button></div>`;
       $('#prRepOther').addEventListener('click', () => { $('#prRepFind').hidden = false; $('#prRepForm').hidden = true; $('#prRepFound').innerHTML = ''; look(); $('#prRepQ').focus(); });
       if (!$('#prPhone').value) $('#prPhone').value = r.phone || ''; if (!$('#prEmail').value) $('#prEmail').value = r.email || '';
@@ -20212,7 +20213,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${differs ? `<span class="small dir-reg">${dirBlank(c.register) && type !== 'flag' ? 'The register has none.' : `The register says ${esc(dirText(c.register))}`}</span><button class="btn link" type="button" data-dir-un="${esc(f)}" data-kind="${esc(P.kind)}" data-id="${esc(P.id)}" id="dirUn-${esc(P.kind + '-' + f)}">Use the register's</button>` : ''}</div>`;
   }
   function dirFormHTML(P) {
-    return `<div class="card tight fs-ed" id="dirForm" data-kind="${esc(P.kind)}" data-kpfor="${esc(P.v.name || '')}">${P.n > 1 ? `<p class="small" id="dirAll" style="margin:0 0 6px">This changes the ${P.kind} for all ${P.n} of its people.</p>` : ''}
+    return `<div class="card tight fs-ed" id="dirForm" data-kind="${esc(P.kind)}" data-kpid="${esc(P.id)}" data-kpfor="${esc(P.v.name || '')}">${P.n > 1 ? `<p class="small" id="dirAll" style="margin:0 0 6px">This changes the ${P.kind} for all ${P.n} of its people.</p>` : ''}
       ${DIR_F[P.kind].map(([f, label, type]) => { const id = 'dirI-' + f, v = P.v[f];
         return type === 'flag' ? `<div class="chip-row"><label class="chip"><input type="checkbox" id="${id}"${v ? ' checked' : ''}>${esc(label)}</label></div>`
           : type === 'list' ? `<label class="f" for="${id}">${esc(label)} <span class="opt">(one on each line)</span></label><textarea id="${id}" rows="4">${esc((v || []).join('\n'))}</textarea>`

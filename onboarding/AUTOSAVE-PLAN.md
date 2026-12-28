@@ -33,7 +33,8 @@ Holds Tell Claude (111, live), Small bundle (112) and the Add buttons branch at 
 ## Settled while planning
 - `crm_contact_changes` can never be edited, and stays so. A person's notes would write a line for each pause, so 113 keeps the visit's
   starting words in a small table of its own and writes ONE line when the visit ends: on leaving. One cut short goes on if he is back on that person within
-  half an hour, on any device (so two devices in turn are one line). After that its line is written the next time anything is kept about anyone, dated when its last word was.
+  half an hour, on any device (so two devices in turn are one line). After that its line is written the next time any person's page keeps something or is left, dated when its last word was.
+  (A line written while the "Same person?" page is open makes it ask for another look before joining. Rare, and nothing is lost.)
 - 097's joins stop when something they don't know points at a person, so `double_known` is told about the visits ("stays": the line goes in the history of the record it was typed on).
 - A price or a number of bedrooms that isn't a number is refused, where today's Save leaves the box empty without saying.
 - A home's facts reach a seller's vendor declaration (`vdFromFile` fills it from the home's file), as they do with today's Save; the seller's pages show none of them otherwise.
@@ -50,11 +51,11 @@ Holds Tell Claude (111, live), Small bundle (112) and the Add buttons branch at 
 
 ## Tests
 `keep-core`, `keep-pages`, `keep-forms`, `keep-appraisal`, `keep-agreement`, `keep-sales`, `keep-tap`, `keep-return`, `unsaved-warning`. Some older tests end with exit 0 even when
-they list errors: read the `errs` list, as `run-all.js` does. Database: `bash onboarding/tests/autosave-build.sh`, then `autosave-rollback.js` (178 checks) and
+they list errors: read the `errs` list, as `run-all.js` does. Database: `bash onboarding/tests/autosave-build.sh`, then `autosave-rollback.js` (179 checks) and
 `autosave-race.js` (15), and with 113 in place `tell-claude-rollback.js` (206) and `data-care-2-rollback.js 097 --applied` (161).
 
 ## Practice run (with his "ready")
-The output of `node onboarding/tests/autosave-rollback.js` on live. It passes when it says `ROLLBACK 0 of 178 failed`; nothing is kept. It stands on
+The output of `node onboarding/tests/autosave-rollback.js` on live. It passes when it says `ROLLBACK 0 of 179 failed`; nothing is kept. It stands on
 what is live today (111) and doesn't need 112. Look afterwards: no table `crm_keep_visits`, and the last migration unchanged.
 
 ## Going live (with his "put it live")

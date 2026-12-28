@@ -13,7 +13,7 @@
 --   trigger stays where it is. The one exception is a person's notes and wants: agent_contact_save writes a line in their history each time, and a line
 --   can never be changed (crm_contact_changes_immutable), so typing would leave a line for each pause. Here the same two updates are made, and ONE line
 --   is written for a visit to the page, when it ends: as he leaves. One cut short (the page closed, no signal) goes on if he is back within half an hour,
---   on this device or another; after that its line is written the next time anything is kept about anyone, dated when its last word was.
+--   on this device or another; after that its line is written the next time any person's page keeps something or is left, dated when its last word was.
 --   tests/autosave-rollback.sql holds the two against each other.
 --
 -- NEVER BY ITSELF. No name, phone, email or address, nothing on an agreement that anyone else can see (sent, signed, or with a lawyer), nothing on a sent
@@ -99,6 +99,8 @@ begin
   p := public.keep_changed(cur, p);
   select coalesce(jsonb_object_agg(key, value) filter (where key not like 'want\_%'), '{}'::jsonb), coalesce(jsonb_object_agg(key, value) filter (where key like 'want\_%'), '{}'::jsonb) into own, w from jsonb_each(p);
   if own <> '{}'::jsonb then perform public.agent_lead_save(i, own); end if;
+  if w <> '{}'::jsonb and exists (select 1 from jsonb_each_text(cur) e where e.key ~ '^want_(price_|bedrooms_min$)' and not w ? e.key and e.value !~ case when e.key like '%bedrooms%' then '^[0-9]{0,2}$' else '^[0-9]{0,9}$' end) then
+    raise exception 'Type the price as a number, like 700000'; end if;   -- (a want is saved whole, and agent_lead_want would empty a figure it doesn't take: he puts it right first)
   if w <> '{}'::jsonb then perform public.agent_lead_want(i, public.keep_wanted('want_', cur, w)); end if;
   return jsonb_build_object('ok', true, 'now', public.keep_lead_now(i));
 end $function$;

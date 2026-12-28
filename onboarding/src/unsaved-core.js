@@ -64,12 +64,14 @@
     const live = r => { const el = now(r); if (!el) return false; if (r.cancelled && (el === LOST || !el.getClientRects().length)) return false; if (el === LOST) return true; const v = valueOf(el); return !(r.hasBase && v === r.base) && !(v === '' && r.value !== '' && !isChoice(el)); };
     function typed(e) {
       const el = e.target, key = keyOf(el), old = recs.get(key), r = { el, key, radio: el.type === 'radio' && el.name ? el.name : '', value: valueOf(el), at: ++n, when: Date.now(), left: 0, hasBase: false, base: null };
-      if (old) { r.hasBase = old.hasBase; r.base = old.base; }
+      if (old && !(old.el !== el && pre.has(el))) { r.hasBase = old.hasBase; r.base = old.base; }
       else if (el.type === 'checkbox') { r.hasBase = true; r.base = !el.checked; }
       else if (pre.has(el)) { r.hasBase = true; r.base = pre.get(el); }
       pre.delete(el); recs.delete(key); recs.set(key, r);   // the newest last
     }
-    function before(e) { const el = e.target; if (!recs.has(keyOf(el)) && !isChoice(el)) pre.set(el, valueOf(el)); }
+    // (a box by the same name with other words in it is another record's: a form that serves several is drawn again for each)
+    const other = (r, el) => el !== r.el && !r.radio && valueOf(el) !== r.value;
+    function before(e) { const el = e.target, r = recs.get(keyOf(el)); if ((!r || other(r, el)) && !isChoice(el)) pre.set(el, valueOf(el)); }
     function changed(e) { const r = recs.get(keyOf(e.target)); if (r) r.left = Date.now(); }
     function pressed(b) {
       const R = root(); if (!R || !R.contains(b)) { press = null; return; }   // a button over the page or in a bar is not the page's own Save
@@ -128,7 +130,7 @@
     // each box still unsaved: el is null when it has been drawn away. off: true for one he has put back as it was, or cancelled, or the page has
     // emptied; a box drawn again without his words is neither, and is left out. turning: the page is about to be drawn again, so what he cancelled goes
     const list = turning => Array.from(recs.values()).map(r => { const x = now(r), el = x && x !== LOST ? x : null;
-      if ((turning && r.cancelled) || !live(r)) return r.cancelled || !x || el === r.el ? { first: r.el, off: true } : null; return { el, first: r.el, choice: isChoice(r.el), value: el ? valueOf(el) : r.value, base: r.hasBase ? r.base : null, when: r.when }; }).filter(Boolean);
+      if ((turning && r.cancelled) || !live(r)) return r.cancelled || !x || el === r.el ? { first: r.el, off: true } : null; if (el && other(r, el)) return r.cancelled ? { first: r.el, off: true } : { el: null, first: r.el }; return { el, first: r.el, choice: isChoice(r.el), value: el ? valueOf(el) : r.value, base: r.hasBase ? r.base : null, when: r.when }; }).filter(Boolean);
     return { list, typed, before, changed, pressed, gone, refused, last, box, kept, watch, table, clear: () => { recs.clear(); if (press) press.gone = []; }, any: () => Array.from(recs.values()).some(live) };
   }
   root_.UNSAVED = { make, went, leaves };
