@@ -51,9 +51,9 @@
     function waitHTML(f) {
       const d = f.detail || {}, who = aboutHTML(f);
       if (f.kind === 'entry') { const ed = EDIT.get(f.id);
-        return `<li class="cl-wait" data-cl="${esc(f.id)}"><div class="what"><strong>Diary entry to lock</strong><span class="small">${esc(HOW[d.how] || 'Note')}${who ? ' with ' + who : ''}${d.on ? ' · ' + esc(dayTxt(d.on)) : ''}</span>
+        return `<li class="cl-wait" data-cl="${esc(f.id)}"><div class="what"><strong>Diary entry to check</strong><span class="small">${esc(HOW[d.how] || 'Note')}${who ? ' with ' + who : ''}${d.on ? ' · ' + esc(dayTxt(d.on)) : ''}</span>
           ${ed == null ? words(f.words) : `<label class="sr" for="clE-${esc(f.id)}">The entry</label><textarea id="clE-${esc(f.id)}" rows="5" maxlength="10000">${esc(ed)}</textarea>`}${d.step ? `<span class="small">Next step: <span translate="no">${esc(d.step.title)}</span>, ${esc(dayTxt(d.step.due_on))}</span>` : ''}</div>
-          <span class="needbtns"><button class="btn primary" type="button" data-clyes>${ed == null ? 'Lock it' : 'Save and lock it'}</button>${ed == null ? '<button class="btn ghost" type="button" data-cledit>Change it</button>' : ''}<button class="btn link" type="button" data-clno>Leave it out</button></span></li>`; }
+          <span class="needbtns"><button class="btn primary" type="button" data-clyes>${ed == null ? 'Keep it' : 'Save and keep it'}</button>${ed == null ? '<button class="btn ghost" type="button" data-cledit>Change it</button>' : ''}<button class="btn link" type="button" data-clno>Leave it out</button></span></li>`; }
       const a = ASK[d.what] || ASK.other, S = SEND.get(f.id), sure = SURE.get(f.id);
       const h = d.what === 'message' ? (d.how === 'text' ? 'Text to send' : 'Email to send') : d.what === 'change_step' ? 'Change the next step?' : d.what === 'other' ? 'Claude is asking' : '';
       return `<li class="cl-wait" data-cl="${esc(f.id)}"><div class="what">${h ? `<strong>${h}</strong>${words(f.words)}` : `<strong translate="no">${esc(f.words)}</strong>`}${d.what === 'change_step' && d.due_on ? `<span class="small">For ${esc(dayTxt(d.due_on))}.${d.was && d.was.title ? ` It takes the place of <span translate="no">${esc(d.was.title)}</span>, ${esc(dayTxt(d.was.due_on))}.` : ''}</span>` : ''}${who ? `<span class="small">${d.what === 'message' ? 'To ' : ''}${who}${S && S.to ? `, <span translate="no">${esc(S.to)}</span>` : ''}</span>` : ''}${S && S.say ? `<span class="small">${esc(S.say)}</span>` : ''}${sure ? `<span class="small cl-sure" role="status">${esc(sure)}</span>` : ''}</div>
@@ -77,7 +77,7 @@
       const r = await tap(b, yes ? 'agent_claude_yes' : 'agent_claude_no', yes ? { p_id: id, p } : { p_id: id }); if (!r) return;
       if (yes && r.needs_confirm) { SURE.set(id, 'They sign in with this email, so their own pages here would move to the new one.'); if ($('#pClaudeW')) draw(); return; }
       H.gone(li); EDIT.delete(id); SURE.delete(id); HOME.waiting = HOME.waiting.filter(x => x.id !== id);
-      toast(!yes ? (f.kind === 'entry' ? 'Left out of the Diary.' : 'Left as it was.') : f.kind === 'entry' ? 'Locked in the Diary.' : (ASK[(f.detail || {}).what] || ASK.other)[2]);
+      toast(!yes ? (f.kind === 'entry' ? 'Left out of the Diary.' : 'Left as it was.') : f.kind === 'entry' ? 'Kept in the Diary.' : (ASK[(f.detail || {}).what] || ASK.other)[2]);
       if (yes && f.kind === 'entry') H.diary(); if ($('#pClaudeW')) draw();
     }
     async function undoTap(e, done, list) {
@@ -100,7 +100,7 @@
 
     // ── the page "Claude" ──
     const LIMITS = `<div class="card tight cl-can"><h2>What Claude can do</h2><ul><li>Add notes, phone numbers, emails, next steps and new leads. Each one has an Undo.</li><li>Put Diary entries and requests on your Home, where they wait for your yes.</li><li>Look up people's names and homes' addresses, so it files things in the right place. If someone isn't a lead, it's told only their name, whether they're marked do not contact or archived, and their home if two people share that name. If you give it a number or email, it's told if that's already on someone.</li><li>Read an open lead's basics back to you: name, address, phone, email, last note and next step. On a lead Claude started, it reads back only the phone and email you gave it, unless you have your own lead open for that person.</li></ul>
-      <h2>What it can't do</h2><p>Send, sign, lock, delete or replace anything, or open the rest of the portal.</p></div>`;
+      <h2>What it can't do</h2><p>Send, sign, seal, delete or replace anything, or open the rest of the portal.</p></div>`;
     const b64 = a => btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     function viewAsk(challenge, state) {
       const back = q => { const u = new URL(CALLBACK); Object.entries(q).forEach(([k, v]) => u.searchParams.set(k, v)); if (state) u.searchParams.set('state', state); return u.href; };

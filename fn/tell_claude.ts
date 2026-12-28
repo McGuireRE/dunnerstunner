@@ -24,7 +24,7 @@ const TOOLS: Tool[] = [
     kind: z.enum(["seller", "buyer"]).describe("seller: might sell. buyer: wants to buy"), name: z.string().max(200).optional(), address: z.string().max(300).optional().describe("The home that might sell, or where a buyer is looking"),
     phone: z.string().max(40).optional(), email: z.string().max(200).optional(), how_met: z.string().max(200).optional(), notes: z.string().max(4000).optional(),
     person: REF.optional().describe("Only after Tim says it is someone already there: their ref"), new_person: z.boolean().optional().describe("Only after Tim says it is somebody else"), different_home: z.boolean().optional().describe("Only after Tim says it is a different home") }, ADD],
-  ["log_entry", "Draft a Diary entry", "Write up a call, visit or message that has already happened, as a draft. Tim locks it on his Home. It is not in the Diary until he does.", {
+  ["log_entry", "Draft a Diary entry", "Write up a call, visit or message that has already happened, as a draft. Tim keeps it on his Home. It is not in the Diary until he does.", {
     about: z.array(REF).min(1).max(8), how: z.enum(["call", "meeting", "sms", "email", "open_home", "door_knock", "letter", "direct_message", "note", "other"]), words: z.string().min(1).max(10000), on: DAY.optional().describe("The day it happened. Leave out for today"),
     next_step: z.string().max(200).optional(), next_step_due: DAY.optional() }, ADD],
   ["ask_tim", "Ask for Tim's yes", "For anything that isn't adding: remove or change a phone or email, change a next step, or prepare an email or text. It waits on Tim's portal for his yes. Nothing happens until then.", {

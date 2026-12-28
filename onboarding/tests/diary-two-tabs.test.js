@@ -12,7 +12,7 @@ const SLOW = () => { const f = window.createImageBitmap; window.createImageBitma
 const repo = p => p.evaluate(() => new Promise(res => { const r = indexedDB.open('mre-repo', 1); r.onupgradeneeded = () => r.result.createObjectStore('queue', { keyPath: 'key' }); r.onsuccess = () => { const q = r.result.transaction('queue').objectStore('queue').getAll(); q.onsuccess = () => { r.result.close(); res(q.result.map(x => ({ key: x.key, hold: x.hold }))); }; }; }));
 const mine = async k => (await k.db()).crm_communications.filter(m => !m.pre_diary);
 (async () => {
-  const b = await K.chromium.launch(), part = async (n, f) => { try { await f(); } catch (e) { errs.push(n + ' stopped: ' + e.message.slice(0, 500)); } };
+  const b = await K.chromium.launch(), part = async (n, f) => { if (process.argv[2] && !process.argv[2].split(',').includes(n)) return; try { await f(); } catch (e) { errs.push(n + ' stopped: ' + e.message.slice(0, 500)); } };
   const slow = async (o) => { const k = await K.kit(b, errs, o); await k.ctx.addInitScript(SLOW); await k.signIn(); return k; };
 
   // ── 1. a photo that takes its time ──
@@ -58,7 +58,7 @@ const mine = async k => (await k.db()).crm_communications.filter(m => !m.pre_dia
   // ── 5. approved, then added to; a line begun on a lead ──
   await part('5', async () => {
     const k = await K.kit(b, errs), { p, wait, text, go } = k; await k.signIn(); await go('diary/new?person=' + ID.JO); await k.write('Rang about the price', 'call'); const id = (await k.where()).split('/')[1]; await p.click('#dyWrite'); await wait(1500); await p.click('#dyApprove'); await wait(900);
-    await go('people/' + ID.JO, 1800); expect(/Account approved(?!,)/.test(await text('#ppDiary')), '5: approved'); await go('diary/new?corrects=' + id); await p.fill('#dyWords', 'No, wrong'); await p.click('#dySave'); await wait(1200); await go('people/' + ID.JO, 1800); expect(/Account approved, added to since/.test(await text('#ppDiary')), '5: her page says it was added to');
+    await go('people/' + ID.JO, 1800); expect(/Account approved(?!,)/.test(await text('#ppDiary')), '5: approved'); await go('diary/new?corrects=' + id); await p.fill('#dyWords', 'No, wrong'); await p.click('#dySave'); await wait(1200); await go('people/' + ID.JO, 1800); expect(/Account approved, changed since/.test(await text('#ppDiary')), '5: her page says it was added to');
     await go(`diary/${id}/account`); expect(/since you approved this/.test(await text('#dyStale')) && !/can't be approved/.test(await text('#dyStale')), '5: the account page too: ' + await text('#dyStale'));
     await go('leads/' + ID.LEAD, 1800); k.asked.length = 0; await p.fill('#ldTouchSum', 'He likes the bay'); await p.click('main [data-dynote]'); await wait(); expect(!k.asked.length && await k.where() === 'diary/new?lead=' + ID.LEAD && await p.inputValue('#dyWords') === 'He likes the bay', '5: the line goes with him, and nothing is asked: ' + k.asked.join()); await k.ctx.close();
   });
@@ -74,7 +74,7 @@ const mine = async k => (await k.db()).crm_communications.filter(m => !m.pre_dia
     await p.click('#pNav a[data-plink=""]'); await wait(); await p.click('[data-phtab="diary"]'); await wait(); await p.evaluate(id => { history.pushState({ portal: 'diary/new?lead=' + id }, '', '/portal/diary/new?lead=' + id); dispatchEvent(new PopStateEvent('popstate', { state: { portal: 'diary/new?lead=' + id } })); }, ID.LEAD); await p.waitForSelector('#dyWords'); expect(await p.inputValue('#dyWords') === '', '6: and the line isn\'t kept for later: ' + await p.inputValue('#dyWords')); await k.ctx.close();
   });
 
-  // ── 7. the suggestions arrive after "Save and lock" ──
+  // ── 7. the suggestions arrive after "Save" ──
   await part('7', async () => {
     const k = await K.kit(b, errs), { p, wait, text, go } = k; await k.signIn(); await k.set({ mockSlowRpc: { agent_people: 1500 } }); await go('diary/new?property=' + ID.P12); await p.fill('#dyWords', 'Quick one'); await k.how('open_home'); await p.setInputFiles('#dyPhoto', pic('q')); await wait(900); await p.click('#dyNext'); await p.waitForSelector('#dyWho'); await k.set({ mockSlowRpc: { agent_people: 1500, agent_diary_add: 2500 } }); await p.click('#dySave'); await wait(5000);
     await go('diary', 1500); const d = await k.db(); expect((await mine(k)).length === 1 && d.property_documents.length === 1 && !(await text('#dyDrafts')), '7: saved once, its photo filed, and nothing under Not finished: ' + await text('#dyDrafts')); await k.ctx.close();

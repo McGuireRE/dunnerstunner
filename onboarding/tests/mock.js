@@ -1972,7 +1972,16 @@ function leadRpcSync(name,a,me){ try{
 // four diary tables are Tim's to read. basis stands for the database's md5 of the words, the answers given and the corrections.
 // localStorage: mockDiaryBusy = n: the next n adds answer "Busy, try again". diaryAi = 'off' | 'fail' | 'nothing' | 'changed'; diaryQuestions
 // = the questions; diaryAccount = {body, gaps, flags}; diaryAiDelay = ms.
-const DIARY_RPCS=['agent_diary_add','agent_diary_get','agent_diary_list','agent_diary_tags','agent_diary_answer','agent_diary_personal','agent_diary_account_edit','agent_diary_account_approve','agent_diary_steps','agent_diary_step_done'];
+const DIARY_RPCS=['agent_diary_add','agent_diary_get','agent_diary_list','agent_diary_tags','agent_diary_answer','agent_diary_personal','agent_diary_account_edit','agent_diary_account_approve','agent_diary_steps','agent_diary_step_done','agent_diary_edit','agent_diary_seal','agent_diary_seal_offers','agent_diary_seal_later','agent_diary_delete','agent_diary_put_back'];
+// 116: an entry is open until he seals it; diary_earlier keeps what it said before each visit he changed it on. One he deleted has removed_at, and its
+// links and its reminder are in removed_kept to go back on
+const DY_GONE='This entry has been deleted. Put it back first', dyUnder=eid=>{ const m=CCM().find(x=>x.id===eid)||{}; return CCM().filter(c=>c.corrects===eid&&(c.removed_at||null)===(m.removed_at||null)); };
+const DEA=()=>(DB.diary_earlier||=[]), dyLines=eid=>CCM().filter(m=>m.id===eid).concat(dyUnder(eid)), dyOpen=eid=>dyLines(eid).some(m=>!m.sealed_at&&!m.removed_at), dyEditable=m=>!m.sealed_at&&!m.removed_at&&m.source!=='area_report';
+const dyLast=cid=>CCM().filter(y=>!y.corrects&&!['note','sighting'].includes(y.channel)&&y.direction!=='internal'&&!CCM().some(z=>z.corrects===y.id&&z.source==='area_report')&&CCL().some(l=>l.communication_id===y.id&&l.contact_id===cid)).map(y=>y.occurred_at).sort().pop()||null;
+const dySeen=eid=>{ const m=CCM().find(x=>x.id===eid)||{}; return dyHash(JSON.stringify([m.summary||null,m.channel,m.direction,m.occurred_at,!!m.day_only,dyUnder(eid).map(c=>c.id+(c.summary||'')).sort()])); };
+const nzClock=t=>new Date(t).toLocaleTimeString('en-GB',{timeZone:'Pacific/Auckland',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}), dyBoxes=m=>({words:m.summary||'',how:m.channel,day:nzDate(m.occurred_at),time:m.day_only?'':nzClock(m.occurred_at)});
+const nzAt=(d,t)=>{ for(const h of [12,13]){ const x=new Date(Date.parse(d+'T'+t+':00Z')-h*36e5); if(nzDate(x)===d&&nzClock(x)===t) return x.toISOString(); } throw new Error('The clocks went forward that morning, so that time was skipped. Check the time'); };
+const dyAbout=(eid,pid)=>CCL().some(x=>x.communication_id===eid&&(x.property_id===pid||(LD().find(l=>l.id===x.lead_id)||{}).property_id===pid||((DB.property_offers||[]).find(o=>o.id===x.offer_id)||{}).property_id===pid));
 const DAN=()=>(DB.diary_answers||=[]), DAC=()=>(DB.diary_accounts||=[]), DPE=()=>(DB.diary_personal||=[]), DTC=()=>(DB.diary_tag_changes||=[]);
 const dyUuid=x=>UUIDX.test(String(x||''))?String(x).toLowerCase():null, nzDate=t=>new Date(t).toLocaleDateString('en-CA',{timeZone:'Pacific/Auckland'});
 function dyWords(t,n){ const v=String(t==null?'':t).replace(/\r\n?/g,'\n').replace(/[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]/g,''); if(v.replace(/^[ \n\t]+|[ \n\t]+$/g,'')==='') return ''; if(Array.from(v).length>n) throw new Error('That is too long ('+n+' characters at most)'); return v; }
@@ -1985,7 +1994,7 @@ function dyTags(eid){ const k=CCL().filter(x=>x.communication_id===eid), of=f=>[
   k.forEach(x=>Object.entries(x.gone||{}).forEach(([g,v])=>{ if(g==='person'||!out.some(o=>o.o===5&&o.kind===g&&o.label===v)) out.push({o:5,kind:g,id:null,label:v,removed:true}); }));
   return out.sort((a,b)=>a.o-b.o||(a.label<b.label?-1:a.label>b.label?1:0)||((a.id||'')<(b.id||'')?-1:1)).map(({o,...t})=>t); }
 const dyHash=s=>[1,2,3,4].map(n=>{ let h=2166136261^(n*16777619); for(let i=0;i<s.length;i++) h=Math.imul(h^s.charCodeAt(i),16777619); return (h>>>0).toString(16).padStart(8,'0'); }).join('');   // 32 characters, like an md5
-const dyBasis=eid=>{ const cor=CCM().filter(m=>m.corrects===eid).map(m=>m.id).sort(); return dyHash(JSON.stringify([(CCM().find(m=>m.id===eid)||{}).summary||'',DAN().filter(a=>(a.communication_id===eid||cor.includes(a.communication_id))&&a.answer!=='').map(a=>a.id).sort(),cor])); };
+const dyBasis=eid=>{ const cor=dyUnder(eid).map(m=>m.id).sort(); return dyHash(JSON.stringify([(CCM().find(m=>m.id===eid)||{}).summary||'',DAN().filter(a=>(a.communication_id===eid||cor.includes(a.communication_id))&&a.answer!=='').map(a=>a.id).sort(),cor].concat(dyLines(eid).flatMap(m=>{ const f=DEA().filter(x=>x.communication_id===m.id).sort((x,y)=>x.at<y.at?-1:1)[0], S=x=>JSON.stringify([x.channel,x.direction,x.occurred_at,!!x.day_only]); return !f?[]:m.id===eid?(S(m)!==S(f)?[S(m)]:[]):(m.summary||'')!==f.words?[m.id+m.summary]:[]; }).sort()))); };
 // what was sent, less the phone's clock and the names beside the tags (the database's diary_print)
 const dySort=v=>Array.isArray(v)?v.map(dySort):v&&typeof v==='object'?Object.keys(v).sort().reduce((o,k)=>(o[k]=dySort(v[k]),o),{}):v;
 const dyPrint=p=>{ const q=JSON.parse(JSON.stringify(p||{})); delete q.sent_at; delete q.phone_at; if(String(q.at_clock)==='true') delete q.at;
@@ -1995,13 +2004,16 @@ const dyVers=eid=>DAC().filter(a=>a.communication_id===eid).sort((a,b)=>b.versio
 function dyJson(eid,full){ const m=CCM().find(x=>x.id===eid); if(!m) return null; const v=dyVers(eid), a=v[0], ap=v.find(x=>x.approved_at), T=t=>Date.parse(t);
   const st=CTK().filter(t=>t.communication_id===eid).sort((x,y)=>x.created_at<y.created_at?-1:1)[0];
   const o={id:m.id,channel:m.channel,direction:m.direction,words:m.summary||'',happened_at:m.occurred_at,day_only:!!m.day_only,recorded_at:m.created_at,phone_at:m.phone_at||null,pre_diary:!!m.pre_diary,corrects:m.corrects||null,source:m.source||'',met:m.met?{how:m.met.how,who:m.met.who,sit:m.met.sit||[],place:m.met.place||m.met.street||undefined}:null,
-    days_late:Math.max(0,Math.round((T(nzDate(m.created_at))-T(nzDate(m.occurred_at)))/864e5)), tags:dyTags(eid),
-    corrections:CCM().filter(c=>c.corrects===eid).sort((x,y)=>x.created_at<y.created_at?-1:1).map(c=>({id:c.id,words:c.summary||'',recorded_at:c.created_at})),
+    days_late:Math.max(0,Math.round((T(nzDate(m.created_at))-T(nzDate(m.occurred_at)))/864e5)), tags:m.removed_at?m.removed_kept.tags:dyTags(eid),
+    corrections:dyUnder(eid).sort((x,y)=>x.created_at<y.created_at?-1:1).map(c=>({id:c.id,words:c.summary||'',recorded_at:c.created_at,sealed_at:c.sealed_at||null,edited_at:c.edited_at||null,editable:dyEditable(c),seen:dySeen(c.id)})),
+    deleted_at:m.removed_at||null, deletable:dyEditable(m)&&!dyUnder(eid).some(c=>c.sealed_at),
+    homes:PT().filter(h=>dyAbout(m.id,h.id)).map(h=>({id:h.id,address:String(h.address||'').trim()||'Another home'})).sort((x,y)=>x.address<y.address?-1:1),
+    sealed_at:m.sealed_at||null, edited_at:m.edited_at||null, editable:dyEditable(m), to_seal:dyOpen(m.id), seen:dySeen(m.id),
     files:(m.pre_diary||!m.client_key?[]:m.attachments||[]).map(k=>{ const d=PD().find(x=>x.client_key===k)||{}; return {key:k,id:d.id||null,kind:d.kind||null,name:d.name||null,path:d.path||null,thumb_path:d.thumb_path||null,mime_type:d.mime_type||null,removed:!!d.archived_at}; }),
     step:m.step?Object.assign({},m.step,st?(same=>({id:st.id,done_at:same?st.done_at||null:null,changed:!same}))(st.title===m.step.title&&nzDate(st.due_at)===m.step.due_on):{id:null,done_at:null,changed:true}):null,
     clock_off:m.clock_off??null, to_approve:!!a&&!a.approved_at, approved_at:ap?ap.approved_at:null, approved_stale:!!ap&&ap.basis!==dyBasis(eid)};
   if(!full) return o; const b=dyBasis(eid);
-  return Object.assign(o,{basis:b,answers:DAN().filter(x=>x.communication_id===eid).sort((x,y)=>x.at<y.at?-1:x.at>y.at?1:x.batch<y.batch?-1:x.batch>y.batch?1:x.n-y.n).map(x=>({question:x.question,answer:x.answer,at:x.at})),
+  return Object.assign(o,{basis:b,earlier:DEA().filter(x=>x.communication_id===eid).sort((x,y)=>x.at<y.at?1:-1).map(x=>({until:x.at,words:x.words,channel:x.channel,direction:x.direction,happened_at:x.occurred_at,day_only:!!x.day_only})),answers:DAN().filter(x=>x.communication_id===eid).sort((x,y)=>x.at<y.at?-1:x.at>y.at?1:x.batch<y.batch?-1:x.batch>y.batch?1:x.n-y.n).map(x=>({question:x.question,answer:x.answer,at:x.at})),
     versions:v.map(x=>({id:x.id,version:x.version,made_by:x.made_by,body:x.body,gaps:x.gaps,flags:x.flags,made_at:x.made_at,approved_at:x.approved_at||null,stale:x.basis!==b})),
     personal:DPE().filter(x=>x.communication_id===eid).sort((x,y)=>x.at<y.at?-1:1).map(x=>({id:x.id,body:x.body,at:x.at})),
     tag_changes:DTC().filter(x=>x.communication_id===eid).sort((x,y)=>x.at<y.at?-1:1).map(x=>({at:x.at,before:x.before,after:x.after}))}); }
@@ -2027,7 +2039,7 @@ function diaryRpc(name,a){ if(!isAgentMe()) return bad('Agent only');
   if(name==='agent_diary_add'){ const p=a.p||{}, w=dyWords(p.words,20000), k=dyUuid(p.client_key); if(!k) throw new Error('The entry needs its own key');
     const ex=CCM().find(m=>m.client_key===k); if(ex) return ok(Object.assign(dyJson(ex.id,true),{existing:true,differs:ex.sent_print!==dyPrint(p)}));
     let ch=p.channel; if(!['call','meeting','sms','email','open_home','door_knock','letter','note','direct_message','sighting','other'].includes(ch)) throw new Error('Choose how');
-    let cor=null; if(String(p.corrects||'')){ cor=CCM().find(m=>m.id===p.corrects); if(!cor) throw new Error('The entry to correct is not there'); if(cor.corrects) cor=CCM().find(m=>m.id===cor.corrects); }
+    let cor=null; if(String(p.corrects||'')){ cor=CCM().find(m=>m.id===p.corrects); if(!cor) throw new Error('The entry to correct is not there'); if(cor.corrects) cor=CCM().find(m=>m.id===cor.corrects); if(cor.removed_at) throw new Error(DY_GONE); }
     if(!w&&(ch==='note'||ch==='other'||cor)) throw new Error('Write a few words first'); if(cor) ch='note';
     let at, dayOnly=false; const T=Date.now(), clk=String(p.at_clock)==='true';
     let off=DY_AT.test(p.sent_at||'')?Math.round((T-Date.parse(p.sent_at))/1000):null; if(isNaN(off)||Math.abs(off)<=120) off=null;   // how far out the phone's clock is
@@ -2049,13 +2061,27 @@ function diaryRpc(name,a){ if(!isAgentMe()) return bad('Agent only');
   if(name==='agent_diary_get') return ok(dyJson(E(a.p_id),true));
   if(name==='agent_diary_list'){ const p=a.p||{}, f=p.filter||'', n=/^\d{1,3}$/.test(String(p.limit??''))?Math.max(1,Math.min(100,+p.limit)):40, b=p.before||{}, bat=Date.parse(b.at), ws=String(p.q||'').slice(0,200).trim().toLowerCase().split(/\s+/).filter(Boolean);
     if(['person','property','lead'].some(k=>String(p[k]||'')&&!dyUuid(p[k]))) throw new Error('Choose who or where from the list');
-    const links=m=>CCL().filter(x=>x.communication_id===m.id), pend=m=>{ const v=dyVers(m.id)[0]; return !!v&&!v.approved_at; };
-    const L=CCM().filter(m=>(isNaN(bat)||!b.id||Date.parse(m.occurred_at)<bat||(Date.parse(m.occurred_at)===bat&&m.id<b.id))&&(f!=='calls'||m.channel==='call')&&(f!=='in_person'||['meeting','open_home','door_knock','event'].includes(m.channel))&&(f!=='to_approve'||pend(m))
+    const links=m=>CCL().filter(x=>x.communication_id===m.id), pend=m=>{ const v=dyVers(m.id)[0]; return !m.removed_at&&!!v&&!v.approved_at; }, gone=m=>!!m.removed_at&&!CCM().some(c=>c.id===m.corrects&&c.removed_at);
+    const L=CCM().filter(m=>(f==='deleted'?gone(m):!m.removed_at)&&(isNaN(bat)||!b.id||Date.parse(m.occurred_at)<bat||(Date.parse(m.occurred_at)===bat&&m.id<b.id))&&(f!=='calls'||m.channel==='call')&&(f!=='in_person'||['meeting','open_home','door_knock','event'].includes(m.channel))&&(f!=='to_approve'||pend(m))&&(f!=='open'||(!m.corrects&&dyOpen(m.id)))
       &&(!p.person||links(m).some(x=>x.contact_id===p.person))&&(!p.lead||links(m).some(x=>x.lead_id===p.lead))
       &&(!p.property||links(m).some(x=>x.property_id===p.property||(LD().find(l=>l.id===x.lead_id)||{}).property_id===p.property||((DB.property_offers||[]).find(o=>o.id===x.offer_id)||{}).property_id===p.property))
-      &&ws.every(w=>[m.summary,m.subject].concat(m.met?[m.met.how,m.met.who,m.met.place,m.met.street].concat(m.met.sit||[]):[],dyTags(m.id).map(t=>t.label),DAN().filter(x=>x.communication_id===m.id).map(x=>x.answer)).some(x=>String(x||'').toLowerCase().includes(w))))
+      &&ws.every(w=>[m.summary,m.subject].concat(m.met?[m.met.how,m.met.who,m.met.place,m.met.street].concat(m.met.sit||[]):[],(m.removed_at?m.removed_kept.tags:dyTags(m.id)).map(t=>t.label),DAN().filter(x=>x.communication_id===m.id).map(x=>x.answer)).some(x=>String(x||'').toLowerCase().includes(w))))
       .sort((x,y)=>Date.parse(y.occurred_at)-Date.parse(x.occurred_at)||(x.id<y.id?1:-1));
-    return ok({entries:L.slice(0,n).map(m=>dyJson(m.id,false)),more:L.length>n,to_approve:CCM().filter(pend).length}); }
+    return ok({entries:L.slice(0,n).map(m=>dyJson(m.id,false)),more:L.length>n,deleted:CCM().filter(gone).length,to_approve:CCM().filter(pend).length}); }
+  // 116: nothing goes on a deleted entry (the database's diary_not_removed triggers)
+  if(['agent_diary_tags','agent_diary_answer','agent_diary_personal','agent_diary_account_edit','agent_diary_edit'].includes(name)&&CCM().some(m=>m.id===a.p_id&&m.removed_at)) throw new Error(DY_GONE);
+  if(name==='agent_diary_account_approve'&&CCM().some(m=>m.removed_at&&m.id===(DAC().find(x=>x.id===a.p_account)||{}).communication_id)) throw new Error(DY_GONE);
+  if(name==='agent_diary_delete'){ const id=E(a.p_id), m=CCM().find(x=>x.id===id), did=()=>ok({deleted:true,changed:false,entry:dyJson(id,true)}); if(m.removed_at) return did();
+    if(m.sealed_at) throw new Error('This entry is sealed, so it can\'t be deleted. Add a correction instead'); if(m.source==='area_report') throw new Error('The portal filed this line, so it can\'t be deleted');
+    if(dyUnder(id).some(c=>c.sealed_at)) throw new Error('A correction under this entry is sealed, so it can\'t be deleted'); if(a.p_seen!==dySeen(id)) return ok({deleted:false,changed:true,entry:dyJson(id,true)});
+    const at=stamp(), st=CTK().find(t=>m.step&&t.communication_id===id&&!t.done_at&&t.title===m.step.title&&nzDate(t.due_at)===m.step.due_on), who=CCL().filter(x=>x.communication_id===id&&x.contact_id).map(x=>x.contact_id);
+    dyLines(id).forEach(x=>{ Object.assign(x,{removed_kept:{tags:dyTags(x.id),links:CCL().filter(l=>l.communication_id===x.id),step:x===m&&st?st:null},removed_by:me,removed_at:at}); DB.crm_communication_links=CCL().filter(l=>l.communication_id!==x.id); });
+    if(st) DB.crm_tasks=CTK().filter(t=>t!==st); if(!m.corrects&&!['note','sighting'].includes(m.channel)&&m.direction!=='internal') who.forEach(i=>{ const c=CT().find(y=>y.id===i); if(c&&c.last_contacted_at===m.occurred_at) c.last_contacted_at=dyLast(i); });
+    save(); return did(); }
+  if(name==='agent_diary_put_back'){ const id=E(a.p_id), m=CCM().find(x=>x.id===id), did=()=>ok({back:true,entry:dyJson(id,true)}); if(!m.removed_at) return did(); if(CCM().some(c=>c.id===m.corrects&&c.removed_at)) throw new Error('The entry this corrects has been deleted too. Put that back first');
+    dyLines(id).forEach(x=>{ const k=x.removed_kept; k.links.forEach(l=>CCL().push(Object.assign({},l,l.contact_id?{contact_id:personKept(l.contact_id)}:{}))); if(k.step) CTK().push(Object.assign({},k.step,k.step.lead_id&&CTK().some(t=>t.lead_id===k.step.lead_id&&!t.done_at)?{lead_id:null}:{})); delete x.removed_at; delete x.removed_by; delete x.removed_kept; });
+    if(!m.corrects&&!['note','sighting'].includes(m.channel)&&m.direction!=='internal') CCL().filter(x=>x.communication_id===id&&x.contact_id).forEach(x=>{ const c=CT().find(y=>y.id===x.contact_id); if(c&&(!c.last_contacted_at||c.last_contacted_at<m.occurred_at)) c.last_contacted_at=m.occurred_at; });
+    save(); return did(); }
   if(name==='agent_diary_tags'){ const id=E(a.p_id); if(!Array.isArray(a.p_tags)) throw new Error('Nothing to save'); const names=()=>dyTags(id).map(({removed,...t})=>t), had=names(), tags=dyClean(a.p_tags); if(tags.some(t=>!t.id)) throw new Error('One of those has been removed. Choose again');
     const was=dyTags(id).filter(t=>t.id).map(t=>({kind:t.kind,id:t.id})), K=t=>t.kind+t.id; if(was.map(K).sort().join()===tags.map(K).sort().join()) return ok(dyJson(id,true));
     let cur=CCL().filter(x=>x.communication_id===id&&x.contact_id&&(x.property_id||x.lead_id)).sort((x,y)=>x.created_at<y.created_at?-1:1)[0]; cur=cur?[['person',cur.contact_id],['property',cur.property_id],['lead',cur.lead_id]].filter(x=>x[1]).map(([kind,id])=>({kind,id})):[];   // a meeting's pair now
@@ -2079,8 +2105,33 @@ function diaryRpc(name,a){ if(!isAgentMe()) return bad('Agent only');
     DAC().push({id:uid(),communication_id:id,version:v?v.version+1:1,made_by:'tim',model:null,body:w,gaps:v?v.gaps:[],flags,basis:a.p_basis,made_at:stamp(),approved_at:null,approved_by:null}); save(); return ok(dyJson(id,true)); }
   if(name==='agent_diary_account_approve'){ const v=DAC().find(x=>x.id===a.p_account); if(!v) throw new Error('Account not found'); if(v.approved_at) return ok(dyJson(v.communication_id,true));
     if(DAC().some(x=>x.communication_id===v.communication_id&&x.version>v.version)) throw new Error('There is a newer version. Open it and try again');
-    if(v.basis!==dyBasis(v.communication_id)) throw new Error('You have added to this entry since the account was written. Write it up again, or edit it, then approve it');
+    if(v.basis!==dyBasis(v.communication_id)) throw new Error('You have added to this entry, or changed it, since the account was written. Write it up again, or edit it, then approve it');
     v.approved_at=now(); v.approved_by=me; save(); return ok(dyJson(v.communication_id,true)); }
+  // ── 116 ──
+  if(name==='agent_diary_edit'){ const p=a.p, was=a.p_was, obj=x=>x&&typeof x==='object'&&!Array.isArray(x); if(!obj(p)||!Object.keys(p).length||!obj(was)||!dyUuid(a.p_visit)||Object.entries(p).some(([k,v])=>!['words','how','day','time'].includes(k)||!(v===null||typeof v==='string'))) throw new Error('Nothing to save');
+    const m=CCM().find(x=>x.id===E(a.p_id)); if(m.sealed_at) throw new Error('This entry is sealed, so it can\'t be changed. Add a correction instead'); if(m.source==='area_report') throw new Error('The portal filed this line, so its words stay as they are');
+    if((m.met||m.corrects)&&Object.keys(p).some(k=>k!=='words')) throw new Error('Only the words can be changed on this one');
+    const b=dyBoxes(m), st={}; for(const k of Object.keys(p)){ if(!(k in was)) throw new Error('Say what was there before'); if((was[k]||'')!==b[k]&&(p[k]||'')!==b[k]) st[k]=b[k]; } if(Object.keys(st).length) return ok({ok:false,stale:st});
+    const n={summary:m.summary||null,channel:m.channel,direction:m.direction,occurred_at:m.occurred_at,day_only:!!m.day_only}; if('words' in p) n.summary=dyWords(p.words,20000)||null;
+    if('how' in p&&p.how!==m.channel){ if(!['call','meeting','sms','email','open_home','door_knock','letter','note','direct_message','sighting','other'].includes(p.how)) throw new Error('Choose how'); const q=['note','sighting']; n.channel=p.how; n.direction=q.includes(p.how)?'internal':!q.includes(m.channel)?m.direction:(DEA().filter(x=>x.communication_id===m.id&&!q.includes(x.channel)).sort((x,y)=>x.at<y.at?1:-1)[0]||{}).direction||'out'; }
+    if(!n.summary&&(['note','other'].includes(n.channel)||m.corrects)) throw new Error('Write a few words first');
+    if(('day' in p&&p.day!==b.day)||('time' in p&&(p.time||'')!==b.time)){ const d='day' in p?p.day||'':b.day, t='time' in p?p.time||'':b.time; dyDay(d,'Check the date'); if(t&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) throw new Error('Check the date'); if(d>nzDate(Date.now())) throw new Error('That date is in the future'); if(d<'1990-01-01') throw new Error('Check the date');
+      const wrote=Date.parse(m.created_at), late='That is after you wrote this down. Write a new entry for it'; if(d>nzDate(wrote)) throw new Error(late);
+      const at=t?nzAt(d,t):dyNoon(d); if(t&&Date.parse(at)>wrote+12e4) throw new Error(late); n.day_only=!t; n.occurred_at=new Date(Math.min(Date.parse(at),wrote)).toISOString();
+      const mt=s=>Math.floor(Date.parse(s)/6e4), was0=DEA().filter(x=>x.communication_id===m.id&&!!x.day_only===n.day_only&&mt(x.occurred_at)===mt(n.occurred_at)).sort((x,y)=>x.at<y.at?-1:1)[0]; if(was0) n.occurred_at=was0.occurred_at; }
+    if(Object.keys(n).every(k=>(m[k]??(k==='day_only'?false:null))===n[k])) return ok({ok:true,now:b,entry:dyJson(m.id,true)});
+    const eb=m.corrects||m.id; if(m.edited_visit!==a.p_visit||DAC().some(v=>v.communication_id===eb&&v.basis===dyBasis(eb))) DEA().push({id:uid(),communication_id:m.id,visit:a.p_visit,at:stamp(),by:me,words:m.summary||'',channel:m.channel,direction:m.direction,occurred_at:m.occurred_at,day_only:!!m.day_only});
+    const on=m.occurred_at, och=m.channel, odi=m.direction; Object.assign(m,n,{edited_at:stamp(),edited_visit:a.p_visit}); const q=['note','sighting'];
+    if(!m.corrects&&(m.occurred_at!==on||m.channel!==och)) CCL().filter(x=>x.communication_id===m.id&&x.contact_id).forEach(x=>{ const c=CT().find(y=>y.id===x.contact_id); if(!c) return;
+      if(c.last_contacted_at===on&&!q.includes(och)&&odi!=='internal') c.last_contacted_at=dyLast(c.id);
+      else if(!q.includes(m.channel)&&m.direction!=='internal'&&(!c.last_contacted_at||c.last_contacted_at<m.occurred_at)) c.last_contacted_at=m.occurred_at; });
+    save(); return ok({ok:true,now:dyBoxes(m),entry:dyJson(m.id,true)}); }
+  if(name==='agent_diary_seal'){ const L=a.p_items; if(!Array.isArray(L)||!L.length||L.length>500||L.some(x=>!dyUuid((x||{}).id)||!/^[0-9a-f]{32}$/.test(x.seen||''))) throw new Error('Choose what to seal'); let n=0; const ch=[];
+    [...new Map(L.map(x=>[x.id,x.seen]))].forEach(([id,seen])=>{ if(CCM().some(m=>m.id===id&&m.removed_at)) return ch.push(id); if(!CCM().some(m=>m.id===id)||!dyOpen(id)) return; if(dySeen(id)!==seen) return ch.push(id); dyLines(id).filter(m=>!m.sealed_at).forEach(m=>Object.assign(m,{sealed_at:now(),sealed_by:me})); n++; }); save(); return ok({sealed:n,changed:ch}); }
+  const offers=h=>PT().filter(p=>['sold','settled'].includes(p.stage)&&!p.profile_only&&(!h||p.id===h)&&!propRemoved(p.id)).map(p=>({id:p.id,address:p.address,stage:p.stage,stage_at:p.stage_at||null,open:CCM().filter(m=>!m.corrects&&!m.removed_at&&dyOpen(m.id)&&dyAbout(m.id,p.id)).length,later:(DB.property_events||[]).some(e=>e.property_id===p.id&&e.kind==='diary_seal_later'&&e.at>=(p.stage_at||''))})).filter(q=>q.open&&(h||!q.later)).sort((x,y)=>String(y.stage_at)<String(x.stage_at)?-1:1);
+  if(name==='agent_diary_seal_offers') return ok(offers(a.p_home||null));
+  if(name==='agent_diary_seal_later'){ const p=PT().find(x=>x.id===a.p_home); if(!p) throw new Error('Property not found'); if(!['sold','settled'].includes(p.stage)) throw new Error('That property isn\'t sold');
+    if(!(DB.property_events||=[]).some(e=>e.property_id===p.id&&e.kind==='diary_seal_later'&&e.at>=(p.stage_at||''))) DB.property_events.push({id:uid(),property_id:p.id,at:now(),actor:me,kind:'diary_seal_later',detail:{stage:p.stage}}); save(); return ok(offers()); }
   const steps=()=>CTK().filter(t=>t.source==='diary'&&!t.lead_id&&t.communication_id&&!t.done_at).sort((x,y)=>x.due_at<y.due_at?-1:x.due_at>y.due_at?1:x.id<y.id?-1:1).map(t=>({id:t.id,title:t.title,due_at:t.due_at,entry_id:t.communication_id,tags:dyTags(t.communication_id)}));
   if(name==='agent_diary_steps') return ok(steps());
   if(name==='agent_diary_step_done'){ const t=CTK().find(x=>x.id===a.p_task&&x.source==='diary'&&!x.lead_id&&!x.done_at); if(t){ t.done_at=now(); t.updated_at=now(); save(); } return ok(steps()); }
@@ -2115,7 +2166,7 @@ async function searchRpc(a){
   T('property_rooms').filter(r=>!r.archived_at).forEach(r=>put(r.property_id,null,r.id,{k:'room',a:r.label||'',at:r.updated_at,to:r.first_visit_id?`properties/${r.property_id}/first-visit/${r.first_visit_id}/rooms`:null,t:[r.notes,(r.features||[]).join('. '),r.label]}));
   const tookBack=l=>l.status==='closed'&&l.closed_note==='Undone: Claude had started it'&&((DB.claude||{}).filings||[]).some(f=>f.kind==='lead'&&f.state==='undone'&&(f.made||{}).lead===l.id);   // Claude started it and he undid it
   LD().filter(l=>l.closed_reason!=='joined'&&!tookBack(l)).forEach(l=>{ const who=[[l.property_id,null],[null,l.contact_id]].concat(T('lead_people').filter(x=>x.lead_id===l.id).map(x=>[null,x.contact_id])); [['said',l.said],['notes',l.notes],['place',l.property_id?'':l.place]].forEach(([k,t])=>both(who,l.id,{k:'lead',a:k,at:l.created_at,to:'leads/'+l.id,t:[t]})); });
-  CCM().forEach(m=>{ let L=CCL().filter(x=>x.communication_id===m.id); if(!L.length&&m.corrects) L=CCL().filter(x=>x.communication_id===m.corrects); const who=L.flatMap(x=>x.lead_id?T('lead_people').filter(y=>y.lead_id===x.lead_id).map(y=>[null,y.contact_id]):[[x.property_id,x.property_id?null:x.contact_id]]);
+  CCM().filter(m=>!m.removed_at).forEach(m=>{ let L=CCL().filter(x=>x.communication_id===m.id); if(!L.length&&m.corrects) L=CCL().filter(x=>x.communication_id===m.corrects); const who=L.flatMap(x=>x.lead_id?T('lead_people').filter(y=>y.lead_id===x.lead_id).map(y=>[null,y.contact_id]):[[x.property_id,x.property_id?null:x.contact_id]]);
     const ac=DAC().filter(x=>x.communication_id===m.id&&x.approved_at).sort((x,y)=>y.version-x.version)[0], names=[...new Set(who.map(x=>x[1]&&keptP(x[1])).filter(Boolean))];   // never diary_personal
     both(who,m.id,{k:'diary',a:m.corrects?'correction':m.channel,at:m.occurred_at,to:'diary/'+(m.corrects||m.id),w:names.map(c=>({id:c.id,n:dyName(c)})),t:[m.summary,m.subject,Object.values(m.met||{}).flat().filter(x=>typeof x==='string').join(', '),DAN().filter(x=>x.communication_id===m.id).map(x=>x.answer).join('\n'),ac&&ac.body]}); });
   T('first_visits').forEach(v=>put(v.property_id,null,v.id,{k:'visit',a:'notes',at:v.started_at,to:`properties/${v.property_id}/first-visit/${v.id}`,t:[v.notes]}));

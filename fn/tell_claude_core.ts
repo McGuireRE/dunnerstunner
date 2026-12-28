@@ -134,7 +134,7 @@ export function tell(tool: string, a: Answer): { text: string; bad: boolean } {
   }
   const no = r.do_not_contact ? "Tell Tim: they are marked do not contact on the portal. " : "";
   if (r.state === "waiting") {
-    if (r.kind === "entry") return { text: `${was}A Diary draft for ${on} is waiting on Tim's Home. It is not in the Diary until he locks it there.${id}`, bad: false };
+    if (r.kind === "entry") return { text: `${was}A Diary draft for ${on} is waiting on Tim's Home. It is not in the Diary until he keeps it there.${id}`, bad: false };
     return { text: `${was}${r.waiting_because ? r.waiting_because + " " : ""}Not done yet. It is waiting for Tim's yes on his portal's Home: ${r.words}${id}`, bad: false };
   }
   return { text: `${was}Filed on ${on}: ${r.words}. ${no}${r.not_added ? r.not_added + " " : ""}Tim can say "undo that".${id}`, bad: false };
