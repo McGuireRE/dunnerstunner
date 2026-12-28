@@ -158,29 +158,39 @@ create function public.signup_choices(ag public.agreements) returns jsonb langua
   select f.offers from public.signup_offers f where f.agreement_id = ag.id and ag.status = 'draft' and not exists (select 1 from public.agreement_people p where p.agreement_id = ag.id and p.signed_at is not null)
     and (public.fee_missing(ag.config) is not null or public.fee_offered(f.offers, public.fee_pick(ag.config))) $$;
 -- a few were offered, nobody has agreed yet, and the fee there now is not whole, or is one of them that they haven't all chosen: nothing can be signed on it, or go
--- out to be. What Tim is part way through typing stays where he typed it (his page saves box by box); the sellers' page never shows it
+-- out to be. Once it has gone out the fee is fixed, for an owner added since too: they sign to it or they don't. What Tim is part way through typing stays where he typed it (his page saves box by box); the sellers' page never shows it
 create function public.signup_unsettled(ag public.agreements) returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.signup_offers f where f.agreement_id = ag.id and not exists (select 1 from public.agreement_people p where p.agreement_id = ag.id and p.signed_at is not null)
-    and (public.fee_missing(ag.config) is not null or (public.fee_offered(f.offers, public.fee_pick(ag.config)) and public.fee_pick(ag.config) is distinct from public.signup_chosen(ag.id)))) $$;
+    and (public.fee_missing(ag.config) is not null or (ag.status = 'draft' and public.fee_offered(f.offers, public.fee_pick(ag.config)) and public.fee_pick(ag.config) is distinct from public.signup_chosen(ag.id)))) $$;
 create function public.signup_offers_hold() returns trigger language plpgsql security definer set search_path = public as $$
+declare was public.agreements := new;
 begin
-  if old.status = 'draft' and new.status in ('sent', 'parked', 'signed') and public.signup_unsettled(new) then raise exception 'The owners haven''t all chosen the same fee yet'; end if;
+  was.status := old.status;   -- as it stands before it goes out
+  if old.status = 'draft' and new.status in ('sent', 'parked', 'signed') and public.signup_unsettled(was) then raise exception 'The owners haven''t all chosen the same fee yet'; end if;
   return new;
 end $$;
 create trigger agreements_offers before update of status on public.agreements for each row execute function public.signup_offers_hold();
--- someone has chosen, or an owner was added, named or taken off: the one they have now all chosen goes on the agreement, or one they haven't comes off
-create function public.signup_settle(p_agreement uuid) returns void language plpgsql security definer set search_path = public as $$
+-- Tim is part way through a fee of his own: some figure of it is there. The shape alone, or the 250000 his page fills in by itself, is not one
+create function public.fee_begun(f jsonb) returns boolean language sql immutable set search_path = public as $$
+  select public.fee_missing(f) is not null and public.fee_pick(f) - array['aboveType', 'min'] - case when public.fee_num(f->'thr') = 250000 then 'thr' else '' end <> '{}' $$;
+-- someone has chosen, or an owner was added, changed or taken off: the one they have now all chosen goes on the agreement, or one they haven't comes off. Never
+-- over a fee Tim has begun typing, unless he says so himself (p_over)
+create function public.signup_settle(p_agreement uuid, p_over boolean) returns void language plpgsql security definer set search_path = public as $$
 declare f jsonb := public.signup_chosen(p_agreement);
 begin
-  update public.agreements a set config = public.fee_put(a.config, f) where a.id = p_agreement and public.signup_choices(a) is not null and (f is not null or public.fee_missing(a.config) is null) and a.config is distinct from public.fee_put(a.config, f);
+  update public.agreements a set config = public.fee_put(a.config, f) where a.id = p_agreement and public.signup_choices(a) is not null and (p_over or not public.fee_begun(a.config)) and a.config is distinct from public.fee_put(a.config, f);
 end $$;
 create function public.signup_people_moved() returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  if tg_op <> 'INSERT' and exists (select 1 from public.signup_offers where agreement_id = old.agreement_id) then perform public.signup_settle(old.agreement_id); end if;
-  if tg_op <> 'DELETE' and exists (select 1 from public.signup_offers where agreement_id = new.agreement_id) then perform public.signup_settle(new.agreement_id); end if;
+  -- a different name or email is a different person, whatever row they are in: the choice made before is not theirs. Kept once anyone has agreed
+  if tg_op <> 'INSERT' and (tg_op = 'DELETE' or lower(btrim(old.email)) is distinct from lower(btrim(new.email)) or lower(btrim(old.legal_name)) is distinct from lower(btrim(new.legal_name)) or old.agreement_id <> new.agreement_id) then
+    update public.signup_offers f set picks = f.picks - old.id::text where f.agreement_id = old.agreement_id and f.picks ? old.id::text and not exists (select 1 from public.agreement_people p where p.agreement_id = old.agreement_id and p.signed_at is not null);
+  end if;
+  if tg_op <> 'INSERT' and exists (select 1 from public.signup_offers where agreement_id = old.agreement_id) then perform public.signup_settle(old.agreement_id, false); end if;
+  if tg_op <> 'DELETE' and exists (select 1 from public.signup_offers where agreement_id = new.agreement_id) then perform public.signup_settle(new.agreement_id, false); end if;
   return null;
 end $$;
-create trigger agreement_people_offers after insert or delete or update of legal_name, agreement_id on public.agreement_people for each row execute function public.signup_people_moved();
+create trigger agreement_people_offers after insert or delete or update of legal_name, email, agreement_id on public.agreement_people for each row execute function public.signup_people_moved();
 -- Tim puts a fee on the agreement, or offers a few: p_fee is a fee, or { offers: [two or more] }. p_seen: the agreement's updated_at as his page read it
 create function public.agent_fee_set(p_agreement uuid, p_seen timestamptz, p_fee jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare ag public.agreements; L jsonb; x jsonb; k text; miss text;
@@ -228,7 +238,7 @@ begin
   -- an owner who had chosen this one for themselves keeps their own
   update public.signup_offers o set picks = (select coalesce(jsonb_object_agg(p.id, case when o.picks->(p.id::text)->'fee' = f then o.picks->(p.id::text) else jsonb_build_object('fee', f, 'at', now(), 'how', 'together') end), '{}'::jsonb)
     from public.agreement_people p where p.agreement_id = ag.id and p.legal_name <> '') where o.agreement_id = ag.id;
-  perform public.signup_settle(ag.id); perform public.log_event(ag.id, auth.jwt()->>'email', 'fee_chosen', jsonb_build_object('fee', f, 'how', 'together'));
+  perform public.signup_settle(ag.id, true); perform public.log_event(ag.id, auth.jwt()->>'email', 'fee_chosen', jsonb_build_object('fee', f, 'how', 'together'));
   select * into ag from public.agreements where id = ag.id; return to_jsonb(ag);
 end $$;
 -- Tim opens the page for one owner. p_fee: the fee, or { offers }, as he sees it on his screen, so what he confirms is what is there
@@ -340,9 +350,9 @@ begin
   o := public.signup_live(p_snapshot, true); if o.id is null then raise exception 'This page is locked'; end if;
   if exists (select 1 from public.agreement_people where agreement_id = o.agreement_id and signed_at is not null) or exists (select 1 from public.agreements where id = o.agreement_id and status <> 'draft') then raise exception 'The fee is fixed now. Please look at the page again'; end if;
   if o.offers is null or not exists (select 1 from jsonb_array_elements(o.offers) v where v = f) then raise exception 'That fee isn''t one of those offered'; end if;
-  if (select picks->(o.person_id::text)->'fee' = f from public.signup_offers where agreement_id = o.agreement_id) then perform public.signup_settle(o.agreement_id); return; end if;   -- the same again, its answer lost
+  if (select picks->(o.person_id::text)->'fee' = f from public.signup_offers where agreement_id = o.agreement_id) then perform public.signup_settle(o.agreement_id, false); return; end if;   -- the same again, its answer lost
   update public.signup_offers set picks = picks || jsonb_build_object(o.person_id, jsonb_build_object('fee', f, 'at', now(), 'how', 'own')) where agreement_id = o.agreement_id;
-  perform public.signup_settle(o.agreement_id); perform public.log_event(o.agreement_id, o.email, 'fee_chosen', jsonb_build_object('fee', f, 'how', 'own'));
+  perform public.signup_settle(o.agreement_id, false); perform public.log_event(o.agreement_id, o.email, 'fee_chosen', jsonb_build_object('fee', f, 'how', 'own'));
 end $$;
 -- the same three things the agreement's own pages keep: the parts gone through, the ticks before signing, and the legal advice choice
 create function public.vendor_signup_tick(p_snapshot uuid, p_what text, p_value jsonb) returns void language plpgsql security definer set search_path = public as $$
@@ -402,7 +412,7 @@ begin
       'where', case o.mode when 'in_person' then 'With Tim, on his device' else 'From their own link' end, 'fee', agreed_fee,
       'summaries', (select coalesce(jsonb_agg(jsonb_build_object('part', x.part, 'gist', x.gist, 'more', x.more) order by x.part), '[]'::jsonb) from public.agreement_summaries x where x.agreement_version = ag.agreement_version and x.checked_at is not null))
       -- the fees they chose from, and who chose it when. Tim's own in their place: nothing to say
-      || coalesce((select jsonb_build_object('offered', f.offers, 'chosen', (select jsonb_agg(jsonb_build_object('name', p.legal_name, 'at', f.picks->(p.id::text)->'at', 'how', f.picks->(p.id::text)->'how') order by p.position) from public.agreement_people p where p.agreement_id = ag.id and p.legal_name <> ''))
+      || coalesce((select jsonb_build_object('offered', f.offers, 'chosen', (select jsonb_agg(jsonb_build_object('name', p.legal_name, 'at', f.picks->(p.id::text)->'at', 'how', f.picks->(p.id::text)->'how') order by p.position) from public.agreement_people p where p.agreement_id = ag.id and p.legal_name <> '' and f.picks ? p.id::text))
            from public.signup_offers f where f.agreement_id = ag.id and public.fee_offered(f.offers, agreed_fee)), '{}'::jsonb));
   -- the agreement stays a draft until the last of them agrees: once it is 'sent', everyone on it can read it all, the fee too, from their own sign-in
   update public.signup_opens set agreed_at = tapped where id = o.id;   -- first: the signature below is refused without it
@@ -470,7 +480,7 @@ end $x$;
 
 -- ═══════════════ 9. who may call what ═══════════════
 do $x$ declare f regprocedure; begin
-  for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('fee_num', 'fee_missing', 'fee_pick', 'fee_put', 'signup_chosen', 'signup_choices', 'signup_settle', 'fee_offered', 'signup_unsettled', 'signup_offers_hold', 'signup_people_moved', 'agent_fee_set', 'agent_fee_together', 'vendor_fee_choose', 'agent_signup_settings_save', 'agent_agreement_summary', 'vendor_fee_ask', 'agent_fee_offer',
+  for f in select p.oid::regprocedure from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('fee_num', 'fee_missing', 'fee_pick', 'fee_put', 'signup_chosen', 'signup_choices', 'signup_settle', 'fee_offered', 'signup_unsettled', 'fee_begun', 'signup_offers_hold', 'signup_people_moved', 'agent_fee_set', 'agent_fee_together', 'vendor_fee_choose', 'agent_signup_settings_save', 'agent_agreement_summary', 'vendor_fee_ask', 'agent_fee_offer',
       'agent_signup_open', 'agent_signup_close', 'signup_code_claim', 'signin_code_at', 'signup_live', 'signup_seen', 'signup_agreed', 'guard_tapped_signature', 'vendor_signup_state', 'vendor_signup_read', 'vendor_signup_tick', 'vendor_signup_agree', 'ap_blurb_17') loop
     execute format('revoke all on function %s from public, anon, authenticated', f);
     if f::text ~ '^(public\.)?(agent_|vendor_|signup_code_claim)' then execute format('grant execute on function %s to authenticated', f); end if;

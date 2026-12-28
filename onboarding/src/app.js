@@ -5044,7 +5044,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     for (let n = 0; n < 4; n++) {
       const row = await must(sb.from('agreements').select('*').eq('id', id).single()); if (row.status !== 'draft') return { error: { message: 'This agreement has been sent, so it changes only when you save it.' } };
       const raw = agRaw(row), stale = keepStale(raw, s); if (stale) return { data: { ok: false, stale } };
-      const m = Object.assign({}, raw, s.p), c = {}, an = {}; Object.keys(m).forEach(k => { if (m[k] != null) { if (k.startsWith('c:')) c[k.slice(2)] = m[k]; else if (k.startsWith('a:')) an[k.slice(2)] = m[k]; } });
+      // 119: a fee goes up as one, as it stands on his screen: the owners may have settled on another one since, and one box laid over that is neither fee
+      const m = Object.assign({}, raw, s.p), c = {}, an = {}, K = window.FEE.KEYS; if (T && T.id === id && K.some(k => 'c:' + k in s.p)) K.forEach(k => { if (!('c:' + k in s.p)) m['c:' + k] = T.c[k] === undefined ? null : T.c[k]; }); Object.keys(m).forEach(k => { if (m[k] != null) { if (k.startsWith('c:')) c[k.slice(2)] = m[k]; else if (k.startsWith('a:')) an[k.slice(2)] = m[k]; } });
       const r = await sb.rpc('agent_agreement_keep', { p_id: id, p_seen: row.updated_at, p_config: agConfig(c, m.campaign || { items: {}, extras: [] }, m.schedule), p_answers: an });
       if (r.error) return r; if (!r.data) return { error: { message: 'try again.' } }; if (r.data.moved) continue;
       const now = agRaw(r.data.row); return { data: { ok: true, now: Object.fromEntries(Object.keys(s.p).map(k => [k, now[k] === undefined ? null : now[k]])), row: r.data.row } };
@@ -5085,6 +5086,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const fresh = await must(sb.from('agreement_people').select('*').eq('agreement_id', T.id).order('position'));
       T.people = fresh.length ? fresh : [{ legal_name: '', pref_name: '', email: '', phone: '' }];
       T.ag = Object.assign(T.ag, await must(sb.from('agreements').select('id,ref,status,legal,sent_at,property_id').eq('id', T.id).single()));
+      // 119: an owner added, changed or taken off can put the fee they chose on the agreement, or take it off
+      { const g = await must(sb.from('agreements').select('id,config').eq('id', T.id).single()), F = window.FEE; if (!F.same(T.c, g.config)) { F.KEYS.forEach(k => { [T.c, (T.db || {}).config, row.config].forEach(o => { if (!o) return; if ((g.config || {})[k] === undefined) delete o[k]; else o[k] = g.config[k]; }); }); } }
       if (PORTAL) { if (was !== T.id) KEEP.drop('agl', was); T.db = JSON.parse(JSON.stringify(Object.assign({}, T.db, row))); T.dbPeople = T.people.filter(p => p.id).map(p => Object.assign({}, p)); KEEP.put('agl', T.id, JSON.parse(JSON.stringify(tHere()))); KEEP.put('agr', T.id, {}); }
       // the portal: once the agreement has an id its address stops being a "new" one at once, so Back, Forward or a reload
       // can never open a blank and make a second draft
