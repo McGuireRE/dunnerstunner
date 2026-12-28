@@ -18961,7 +18961,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       return `<div class="cmp-ten" id="cmpTen-${cid}" data-cmp-ten="${cid}"><h4 id="cmpTenH-${cid}">Tenure of this home</h4>
         <div class="cmp-chips" role="group" aria-labelledby="cmpTenH-${cid}">${list.map(x => `<button type="button" class="cmp-chip" data-ten-pick="${esc(x)}" aria-pressed="${x === t}"${T.busy === 'save' ? ' disabled' : ''}>${esc(x)}</button>`).join('')}</div>
         <p class="small cmp-src" role="status"${T.note ? ` data-kind="${T.note[1]}"` : ''}>${esc(from)}</p>
-        ${said.length ? `<div class="small cmp-priv">${said.map(x => `<p>${esc(x)}</p>`).join('')}</div>` : ''}</div>`; };
+        ${said.length ? `<div class="small cmp-ten-note">${said.map(x => `<p>${esc(x)}</p>`).join('')}</div>` : ''}</div>`; };
     const row = (c, i) => { const ph = photos[c.id] || [];
       // numbered as the vendor sees them: the shown ones 1 to n, a hidden one no number (Tim, 30 November 2026: "Tables follow the comparables")
       const n = APPR.isShown(c) ? APPR.shownComps(comps).indexOf(c) + 1 : 0;

@@ -2763,3 +2763,16 @@ Additive and read only: five `stable` or `immutable` functions, no table, index,
   `diary_seal_later` (no from or to, so the stage history leaves it out).
 - Replaced as well: `diary_basis` (the same print unless changed since), `diary_json` (sealed_at, edited_at, editable, homes, to_seal, seen, earlier), `agent_diary_list`
   (filter `open`), `agent_diary_account_approve` (its sentence). It stops if any of the five isn't 109's. Nobody may call `diary_seen`, `diary_boxes`, `diary_open_count`.
+
+## 117_tenure.sql (tenure in the comparison; built 28 December 2026, NOT applied). Undo: 117_tenure_undo.sql, after the old page and old doc-prefill are back
+- `market_sales`, `for_sale_homes`, `appraisal_comps` gain `tenure` (Freehold, Leasehold, Cross-lease, Unit title, Company share) and `tenure_source` (`linz` or `tim`): both or neither.
+  Null is not known. The sellers' own home keeps its tenure where it was: the property profile's `title_type`.
+- `agent_comp_tenure(p_comp, p_tenure, p_source default 'tim', p_address, p_suburb)` answers `{id, tenure, tenure_source, kept}`. Saves on the comparable and on the sale or
+  home for sale it came from. `linz` never replaces `tim`, and is left out when the address it was read for isn't the comparable's. His tap also reaches the same home on his other
+  unsent appraisals, unless he tapped one there. Refused once sent.
+- `appraisal_comps_c_tenure` (after the library's a_ and b_ triggers): a comparable joining a sale or home for sale takes its tenure, or gives it one. `market_sales_tenure`,
+  `for_sale_homes_s_tenure` and this one let a `linz` tenure go when the address changes (`tenure_same_home`, by `sales_addr_key`). Nobody may call these from outside.
+- Replaced, one or two lines each: `ap_subject` (lets `tenure` through, one of the five only), `agent_appraisal_new_version` (carries both), `appraisal_snapshot_build` (seals `tenure`, never
+  `tenure_source`; look 15). It stops if any of the three isn't the text it was written against.
+- The look-up: `property-lookup` with `{mode: 'tenure', address}`. It saves nothing and answers `found` only when every title there says the same and the address is matched exactly.
+- Tests: tests/tenure-rollback.sql and .js (builds tenure-practice.sql, which undoes itself), tenure-core.test.js, tenure.test.js.
