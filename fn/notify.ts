@@ -1,4 +1,4 @@
-import { admin, APP_URL, cors, esc, fmtDT, frontPageTable, json, sendMail, TIM_EMAIL, wrap } from "https://raw.githubusercontent.com/McGuireRE/dunnerstunner/3c77513ace498abd69a813e24b06d09c2b487f5c/fn/shared.ts";
+import { admin, APP_URL, cors, esc, fmtDT, frontPageTable, json, sendMail, TIM_EMAIL, wrap } from "https://raw.githubusercontent.com/McGuireRE/dunnerstunner/5ed46cee4bf3f96b8650f875cb71a64932c7b0c1/fn/shared.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { contactMail, timTo } from "./contact_mail.ts";
 // The PDFs come from the same commit as this file (a relative import), never an older pin: the emailed agreement must be the one on screen.
