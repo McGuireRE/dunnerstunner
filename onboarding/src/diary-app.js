@@ -363,7 +363,7 @@
   const dyColHTML = () => `<section class="ph-col ph-diary dy-pad" id="dyPage" aria-labelledby="d-diary"><div class="ph-head"><h2 id="d-diary">Diary</h2>${plink('diary/new', 'Write a note', 'btn primary')}</div>
       ${DYL.q ? `<p class="small" id="dyOnly" style="margin:6px 0">Only entries that say <b translate="no">${esc(DYL.q)}</b>. <button class="btn link" type="button" id="dyAll">Show all</button></p>` : ''}
       <div class="chip-row ld-tabs dy-tabs" role="group" aria-label="Show">${DY_FILTERS.map(([k, t]) => `<button class="chip" type="button" data-dyf="${k}" aria-pressed="${DYL.filter === k}">${t}</button>`).join('')}</div>
-      <div data-dykept=""></div><div id="dyDrafts"></div><div id="dyList"><div class="loading">Loading...</div></div><div id="dyMore"></div></section>`;
+      <div data-dykept=""></div><div id="dyDrafts"></div><div id="dyList"><div class="loading">Loading...</div></div><div id="dyMore"></div><div id="dyDeleted"></div></section>`;
   // gives back the list's own loading
   function dyColWire() {
     const all = $('#dyAll'); if (all) all.addEventListener('click', () => { DYL.q = ''; $('#dyOnly').remove(); dyListLoad(); });   // 114: its words come from a page that opened it, never a box here: Home's one bar searches
@@ -382,7 +382,7 @@
     const s = ++DYL.seq, box = $('#dyList'); if (!box) return; if (!quiet) { box.innerHTML = '<div class="loading">Loading...</div>'; $('#dyMore').innerHTML = ''; }
     const r = await dyAsk('agent_diary_list', dyListArgs(quiet && DYL.entries.length > 40 ? { limit: Math.min(100, DYL.entries.length + 1) } : {})); if (s !== DYL.seq || !$('#dyList')) return;
     if (r.error || !r.data) { if (quiet) return; DYL.entries = []; box.innerHTML = `<div class="card note tight" id="dyListOff"><p class="small" style="margin:0">${dyOff() || netErr(r.error) ? 'The entries already saved need signal to show. A new one can be written now.' : 'The entries didn\'t load: ' + esc(dySaid(r.error))}</p><div class="toolbar"><button class="btn ghost" type="button" id="dyAgain">Try again</button></div></div>`; $('#dyAgain').addEventListener('click', () => dyListLoad()); return; }
-    DYL.entries = r.data.entries || []; DYL.more = !!r.data.more; DYL.n = +r.data.to_approve || 0; dyListDraw();
+    DYL.entries = r.data.entries || []; DYL.more = !!r.data.more; DYL.n = +r.data.to_approve || 0; DYL.gone = +r.data.deleted || 0; dyListDraw();
   }
   async function dyListMore() {
     if (DYL.busy || !DYL.more || !DYL.entries.length) return; DYL.busy = true; const s = DYL.seq, last = DYL.entries[DYL.entries.length - 1], b = $('#dyOlder'); if (b) b.disabled = true;
@@ -397,8 +397,11 @@
     const row = e => { const meta = [e.day_only ? '' : DY.time(e.happened_at)].concat(dyWhere(e, e.tags)).filter(Boolean).join(', '), n = (e.files || []).filter(f => !f.removed).length;
       return `<li data-dy="${esc(e.id)}">${plink('diary/' + e.id, dyHeadHTML(e, e.tags), 'dy-row')}${e.met && e.words === DY.kind(e) ? '' : dyWordsHTML(e.words)}${dyMetHTML(e)}<span class="small" translate="no">${esc(meta)}${n ? `${meta ? ' · ' : ''}${n} photo${n === 1 ? '' : 's'}` : ''}</span>${e.to_approve ? '<span class="pill lead-pill">Account to approve</span>' : ''}${e.sealed_at && !e.to_seal ? '<span class="pill">Sealed</span>' : ''}${e.pre_diary ? '<span class="pill">From before the diary</span>' : ''}</li>`; };
     box.innerHTML = days.length ? days.map(g => `<h2 class="dy-day">${esc(DY.dayHead(g.k, today))}</h2><section class="card tight" aria-label="${esc(DY.dayHead(g.k, today))}"><ul class="dy-rows">${g.L.map(row).join('')}</ul></section>`).join('')
-      : `<div class="card note tight"><p class="small" style="margin:0">${DYL.q ? 'Nothing matches those words.' : DYL.filter === 'to_approve' ? 'No accounts to approve.' : DYL.filter ? 'Nothing here yet.' : 'Nothing in the diary yet. Tap "Write a note" to write the first.'}</p></div>`;
+      : `<div class="card note tight"><p class="small" style="margin:0">${DYL.q ? 'Nothing matches those words.' : DYL.filter === 'to_approve' ? 'No accounts to approve.' : DYL.filter === 'deleted' ? 'Nothing is deleted.' : DYL.filter ? 'Nothing here yet.' : 'Nothing in the diary yet. Tap "Write a note" to write the first.'}</p></div>`;
     $('#dyMore').innerHTML = DYL.more ? '<div class="toolbar dy-older"><button class="btn ghost" type="button" id="dyOlder">Show older entries</button></div>' : '';
+    // the ones he deleted: out of the way at the foot, and only when there are some
+    const D = $('#dyDeleted'), on = DYL.filter === 'deleted'; D.innerHTML = on ? '<p class="small">These are deleted. Open one to put it back. <button class="btn link" type="button" id="dyGoneGo">Show the diary</button></p>' : DYL.gone ? `<p class="small"><button class="btn link" type="button" id="dyGoneGo">Deleted entries (${DYL.gone})</button></p>` : '';
+    const gb = $('#dyGoneGo'); if (gb) gb.addEventListener('click', async () => { DYL.filter = on ? '' : 'deleted'; $$('[data-dyf]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.dyf === DYL.filter))); await dyListLoad(); const pg = $('#dyPage'); if (pg) pg.scrollIntoView({ block: 'start' }); });
     const b = $('#dyOlder'); if (b) { b.addEventListener('click', dyListMore); if (window.IntersectionObserver) { const o = new IntersectionObserver(x => { if (x.some(y => y.isIntersecting) && window.scrollY > 0 && !window.matchMedia('(min-width: 900px)').matches) { /* two columns: only the button loads more */ o.disconnect(); dyListMore(); } }, { rootMargin: '200px' }); o.observe(b); } }
   }
 
@@ -408,7 +411,7 @@
   // an entry for a page; null when it isn't there or there is no signal (the page then says so itself)
   async function dyEntry(id, here) {
     const r = await dyAsk('agent_diary_get', { p_id: id }); if (CUR !== here) return null;
-    if (r.data && okId(r.data.id)) return r.data;
+    if (r.data && okId(r.data.id)) { if (!r.data.deleted_at) return r.data; dyGoneShow(r.data, here); return null; }   // deleted: every page of it says so, and offers it back
     if (r.error && /entry not found|invalid input syntax/i.test(r.error.message || '')) { viewPortalMissing(); return null; }
     main().innerHTML = `<div class="view-pad dy-pad" id="dyNoGo"><h1>Diary entry</h1><div class="card note tight"><p class="small" style="margin:0">${esc(dySaid(r.error))}</p><div class="toolbar"><button class="btn primary" type="button" id="dyAgain">Try again</button>${plink('diary/new', 'Write a note', 'btn ghost')}</div></div>${dyLateHTML({ id, editable: true })}</div>`;   // what he changed here is on this device, so it shows all the same
     $('#dyAgain').addEventListener('click', () => portalOpen(here)); top(); return null;
@@ -433,7 +436,7 @@
         <dl class="dy-facts"><dt>Happened</dt><dd>${esc(DY.happened(e))}</dd><dt>Recorded</dt><dd>${esc(DY.when(e.recorded_at))}</dd>${e.edited_at ? `<dt>Last changed</dt><dd>${esc(DY.when(e.edited_at))}</dd>` : ''}${e.sealed_at ? `<dt>Sealed</dt><dd>${esc(DY.when(e.sealed_at))}</dd>` : ''}${phone ? `<dt>Saved on your phone</dt><dd>${esc(phone)}</dd>` : ''}${e.step ? `<dt>Next step</dt><dd><span translate="no">${esc(e.step.title)}</span>, ${esc(DY.dayText(e.step.due_on))}${e.step.done_at ? ' <span class="pill okp">Done</span>' : e.step.changed ? ' <span class="small">(the reminder has changed since)</span>' : ''}</dd>` : ''}</dl>${e.clock_off ? `<p class="small" id="dyClock">${esc(DY.clockOff(e.clock_off))}</p>` : ''}
         ${late ? `<span class="pill lead-pill">${esc(late)}</span>` : ''}${e.pre_diary ? '<span class="pill">From before the diary</span>' : ''}
         ${(e.files || []).length ? '<ul class="dy-shots" id="dyFiles"></ul>' : ''}</section>
-      ${(e.corrections || []).map(c => `<section class="card tight dy-corr" data-dycorr="${esc(c.id)}"><strong>Correction added ${esc(DY.when(c.recorded_at))}</strong><div class="dy-full" translate="no">${esc(c.words)}</div>${c.editable ? plink(`diary/${c.id}/edit`, 'Edit', 'btn link') : ''}</section>`).join('')}
+      ${(e.corrections || []).map(c => `<section class="card tight dy-corr" data-dycorr="${esc(c.id)}"><strong>Correction added ${esc(DY.when(c.recorded_at))}</strong><div class="dy-full" translate="no">${esc(c.words)}</div>${c.editable ? `<div data-dydel="${esc(c.id)}"><div class="toolbar">${plink(`diary/${c.id}/edit`, 'Edit', 'btn link')}<button class="btn link" type="button" data-dydelgo>Delete</button></div></div>` : ''}</section>`).join('')}
       ${dyEarlierHTML(e)}
       <div data-dykept="corrects:${esc(id)}"></div>
       ${(e.answers || []).length ? `<section class="card tight" id="dyAns"><h2>Your answers</h2>${ans.map(a => `<div class="dy-qa"><span class="small">${esc(a.question)}</span><div class="dy-full" translate="no">${esc(a.answer)}</div></div>`).join('')}${skip ? `<p class="small">${skip} question${skip === 1 ? '' : 's'} skipped.</p>` : ''}</section>` : ''}
@@ -442,11 +445,47 @@
       ${e.to_seal && !e.corrects ? '<div id="dySealBox"><div class="toolbar"><button class="btn ghost" type="button" id="dySeal">Seal this entry</button></div></div>' : ''}
       ${e.words && !e.corrects && e.source !== 'area_report' ? `<div class="toolbar">${plink(`diary/${id}/gaps`, 'Fill the gaps', 'btn link')}${v ? '' : '<button class="btn link" type="button" id="dyWrite" data-busy="Writing it up...">Write it up</button>'}</div>` : ''}
       ${dyPersonalHTML(e)}
+      ${e.deletable ? `<div data-dydel="${esc(id)}"><div class="toolbar"><button class="btn link" type="button" data-dydelgo>Delete this ${e.corrects ? 'correction' : 'entry'}</button></div></div>` : ''}
       ${(e.tag_changes || []).length ? `<p class="small" id="dyTagLog">Tags fixed. ${esc(e.tag_changes.map(x => `Until ${DY.when(x.at)}: ${(x.before || []).map(t => t.label).filter(Boolean).join(', ') || 'none'}`).join('. '))}.</p>` : ''}</div>`;
     $$(`[data-plink="diary/new?corrects=${e.corrects || id}"]`).forEach(a => a.addEventListener('click', () => { if (!e.corrects) DY_SEED = { origin: 'corrects:' + id, tags: [], entry: e }; }));
     const w = $('#dyWrite'); if (w) w.addEventListener('click', () => dyWriteUp(w, id));
-    dySealWire(e); dyLateWire();
+    dySealWire(e); dyLateWire(); dyDelWire(e);
     dyFilesDraw(e); dyPersonalWire(e, () => viewDiaryEntry(id, true)); dyPaint(); if (!stay) top();
+  }
+  // ── deleting one that isn't sealed (Tim, 28 December 2026: a call tapped by mistake). It asks first, and he can put it back
+  // one try. e: { id, seen } as he was shown it. Answers { gone } (the entry as it is now), { changed }, or { err }
+  async function dyDelete(e) {
+    const r = await dyAsk('agent_diary_delete', { p_id: e.id, p_seen: e.seen }); if (r.error || !r.data) return { err: dySaid(r.error) }; if (!r.data.deleted) return { changed: true };
+    [r.data.entry].concat(r.data.entry.corrections || []).forEach(x => KEEP.drop('diary', x.id)); return { gone: r.data.entry };   // what was still on its way to it has nowhere to go now
+  }
+  function dyDelWire(e) {
+    $$('[data-dydel]').forEach(box => { const c = (e.corrections || []).find(x => x.id === box.dataset.dydel), x = c || e, was = box.innerHTML, what = c || e.corrects ? 'correction' : 'entry', wire = () => $('[data-dydelgo]', box).addEventListener('click', ask);
+      const redo = say => { DY_SAY[e.id] = say; return viewDiaryEntry(e.id); };
+      async function ask() {
+        // words still on their way go first, so what he reads here is what he deletes. Any that can't go (he emptied the box, say) don't stop it
+        if (dyWaits(e)) { await KEEP.flushAll(); if (!box.isConnected) return; if (!dyWaits(e)) return redo('What you had just changed is saved. Delete it now if you still want to.'); }
+        const n = c ? 0 : (e.corrections || []).length, step = !c && e.step && e.step.id && !e.step.done_at && !e.step.changed, k = [x].concat(c ? [] : e.corrections || []).some(y => KEEP.peek('diary', y.id));
+        const also = [n ? n === 1 ? 'the correction under it' : `the ${n} corrections under it` : '', step ? 'its next step' : ''].filter(Boolean), stays = c ? '' : e.met ? ' The person you met, and what you saved about them, stay.' : (e.files || []).length ? ' Its photos stay with their files.' : '';
+        box.innerHTML = `<section class="card warnc tight" aria-label="Delete this ${what}"><p style="margin:0" tabindex="-1" data-dydelask><strong>Delete this ${what}?</strong></p><p class="small">It comes off the Diary and every page it shows on${also.length ? `, with ${also.join(' and ')}` : ''}. You can put it back later from Deleted entries, at the foot of the Diary.${k ? ' What you typed here that hasn\'t saved goes for good.' : ''}${stays}</p><div class="toolbar"><button class="btn primary" type="button" data-dydelyes>Delete it</button><button class="btn ghost" type="button" data-dydelno>Keep it</button></div></section>`;
+        $('[data-dydelask]', box).focus();   // not "Delete it": a key held down would press it
+        $('[data-dydelno]', box).addEventListener('click', () => { box.innerHTML = was; wire(); dyPaint(); $('[data-dydelgo]', box).focus(); });
+        const g = $('[data-dydelyes]', box); g.addEventListener('click', async () => { g.disabled = true; atBtn(g, 'Deleting...', 'busy'); const r = await dyDelete(x); if (!g.isConnected) return; g.disabled = false;
+          if (r.err) return atBtn(g, r.err, 'err'); if (r.changed) return redo('This changed while you had it open, so it wasn\'t deleted. Read it again, then delete it.');
+          if (c) { await viewDiaryEntry(e.id, true); return toastOnly('Correction deleted.'); } dyGoneShow(r.gone, 'diary/' + e.id); });
+      }
+      wire(); });
+  }
+  // a deleted entry, whichever of its pages he opens: what it was, and the way back
+  function dyGoneShow(e, here) {
+    header('Diary', '', 0); actions(false); const h = DY.head(e, DY.names(e.tags)), pl = dyWhere(e, e.tags);
+    main().innerHTML = `<div class="view-pad dy-pad" id="dyGone" data-nodirty><div class="p-head dy-top"><h1>${e.corrects ? 'Correction' : 'Diary entry'}</h1><span class="pill" id="dyState">Deleted</span></div>
+      <section class="card tight dy-card"><p class="dy-h"><strong>${esc(h.how)}</strong><span translate="no">${esc(h.rest || '')}</span></p>${pl.length ? `<p class="small dy-places" translate="no">${esc(pl.join(' · '))}</p>` : ''}
+        ${dySaidHTML('Your words', e.words)}${dyMetHTML(e)}<dl class="dy-facts"><dt>Happened</dt><dd>${esc(DY.happened(e))}</dd><dt>Recorded</dt><dd>${esc(DY.when(e.recorded_at))}</dd><dt>Deleted</dt><dd>${esc(DY.when(e.deleted_at))}</dd></dl></section>
+      ${(e.corrections || []).map(c => `<section class="card tight dy-corr"><strong>Correction added ${esc(DY.when(c.recorded_at))}</strong><div class="dy-full" translate="no">${esc(c.words)}</div></section>`).join('')}${dyLateHTML(e)}
+      <div class="dy-two"><button class="btn primary" type="button" id="dyBack">Put it back</button>${plink('diary', 'Go to the Diary', 'btn ghost')}</div></div>`;
+    dyLateWire(); dyPaint(); top();
+    const b = $('#dyBack'); b.addEventListener('click', async () => { b.disabled = true; atBtn(b, 'Putting it back...', 'busy'); const r = await dyAsk('agent_diary_put_back', { p_id: e.id }); if (!b.isConnected || CUR !== here) return; b.disabled = false; if (r.error) return atBtn(b, dySaid(r.error), 'err');
+      if (here !== 'diary/' + e.id) await portalNav('diary/' + e.id); else await viewDiaryEntry(e.id); toastOnly('Put back.'); });
   }
   // ── 116: changing an entry, and sealing it. Nothing is ever sealed but by his own tap
   // what it said before each visit he changed it on
@@ -458,9 +497,9 @@
   const dyStill = async L => { await KEEP.flushAll(); return L.filter(dyWaits); };
   const DY_STILL = 'What you changed here hasn\'t reached your records yet. Open Edit, and seal it once that is saved.';
   // changes made here that his records haven't got: still to go, or, where it was sealed on his other device first, never to go. Shown, never dropped
-  const dyLateHTML = e => [e].concat(e.corrections || []).map(x => { const v = KEEP.peek('diary', x.id); if (!v) return '';
+  const dyLateHTML = e => [e].concat(e.corrections || []).map(x => { const v = KEEP.peek('diary', x.id), del = !!e.deleted_at; if (!v) return '';
     const L = [v.words != null ? v.words : '', [v.how ? DY.how(v.how) : '', v.day ? DY.dayText(v.day) : '', v.time || ''].filter(Boolean).join(', ')].filter(Boolean);
-    return `<section class="card warnc tight" data-dylate="${esc(x.id)}"><p class="small" style="margin:0"><strong>${x.editable ? 'Changed here, and not saved yet' : 'Changed here, but sealed before this was saved'}</strong></p>${L.map(t => `<div class="dy-full" translate="no">${esc(t)}</div>`).join('')}<p class="small">${x.editable ? 'It saves by itself when you have signal, or open Edit to see why it hasn\'t.' : 'It can\'t go in now. If you still need it, copy it into a correction.'}</p><div class="toolbar">${x.editable ? plink(`diary/${x.id}/edit`, 'Open Edit', 'btn ghost') : '<button class="btn link" type="button" data-dylet>Let it go</button>'}</div></section>`; }).join('');
+    return `<section class="card warnc tight" data-dylate="${esc(x.id)}"><p class="small" style="margin:0"><strong>${x.editable ? 'Changed here, and not saved yet' : `Changed here, but ${del ? 'deleted' : 'sealed'} before this was saved`}</strong></p>${L.map(t => `<div class="dy-full" translate="no">${esc(t)}</div>`).join('')}<p class="small">${x.editable ? 'It saves by itself when you have signal, or open Edit to see why it hasn\'t.' : del ? 'Put the entry back, then open Edit to save it. Or let it go.' : 'It can\'t go in now. If you still need it, copy it into a correction.'}</p><div class="toolbar">${x.editable ? plink(`diary/${x.id}/edit`, 'Open Edit', 'btn ghost') : '<button class="btn link" type="button" data-dylet>Let it go</button>'}</div></section>`; }).join('');
   function dyLateWire() { $$('[data-dylet]').forEach(b => b.addEventListener('click', () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to remove these words'; return; } const c = b.closest('[data-dylate]'); KEEP.drop('diary', c.dataset.dylate); c.remove(); })); }
   function dySealWire(e) {
     const b = $('#dySeal'), box = $('#dySealBox'); if (!b) return;
@@ -673,12 +712,14 @@
     const D = o.res || { entries: [] }, me = o.key.slice(o.key.indexOf(':') + 1);
     const line = e => { const T = (e.tags || []).filter(t => t.id !== me && !(o.known || []).includes(t.id)),   // known: what the page is about already says
        h = o.all ? dyHeadHTML(e, T) : `<strong>${esc(e.corrects ? 'Correction' : DY.kind(e))}</strong>`, others = o.all ? [] : T.filter(t => t.kind === 'person').map(dyLbl), pl = dyWhere(e, T);
-      return `<li data-dy="${esc(e.id)}">${plink('diary/' + e.id, h, 'dy-row')}<span class="small">, ${esc(o.known ? DY.dayText(DY.day(e.happened_at)) : DY.happened(e))}${others.length ? `, with <span translate="no">${esc(joinNames(others))}</span>` : ''}</span>${e.met && e.words === DY.kind(e) ? '' : dyWordsHTML(e.words)}${dyMetHTML(e)}${pl.length ? `<span class="small" translate="no">${esc(pl.join(', '))}</span>` : ''}${e.to_approve ? '<span class="pill lead-pill">Account to approve</span>' : e.approved_at ? e.approved_stale ? '<span class="pill lead-pill">Account approved, changed since</span>' : '<span class="pill okp">Account approved</span>' : ''}${e.sealed_at && !e.to_seal ? '<span class="pill">Sealed</span>' : ''}${e.pre_diary ? '<span class="pill">From before the diary</span>' : ''}</li>`; };
+      return `<li data-dy="${esc(e.id)}">${plink('diary/' + e.id, h, 'dy-row')}<span class="small">, ${esc(o.known ? DY.dayText(DY.day(e.happened_at)) : DY.happened(e))}${others.length ? `, with <span translate="no">${esc(joinNames(others))}</span>` : ''}</span>${e.met && e.words === DY.kind(e) ? '' : dyWordsHTML(e.words)}${dyMetHTML(e)}${pl.length ? `<span class="small" translate="no">${esc(pl.join(', '))}</span>` : ''}${e.to_approve ? '<span class="pill lead-pill">Account to approve</span>' : e.approved_at ? e.approved_stale ? '<span class="pill lead-pill">Account approved, changed since</span>' : '<span class="pill okp">Account approved</span>' : ''}${e.sealed_at && !e.to_seal ? '<span class="pill">Sealed</span>' : ''}${e.pre_diary ? '<span class="pill">From before the diary</span>' : ''}${DY_JUST && DY_JUST.id === e.id && DY_JUST.on === CUR && e.deletable ? `<div class="toolbar"><button class="btn link" type="button" data-dyundo="${esc(e.seen)}">Undo: take this ${esc(DY_JUST.nm.toLowerCase())} off</button></div>` : ''}</li>`; };
     const fail = !D.err ? '' : `<p class="small" data-dyfail>${netErr(D.err) ? 'The diary needs signal to show.' : 'The diary didn\'t load.'} <button class="btn link" type="button" data-dyreload>Try again</button></p>`;
     if (!o.res) return '<p class="small" role="status">Loading...</p>'; if (fail && !D.entries.length && !(o.visits || []).length) return fail;
     const of = D.offer; return fail + (of ? `<div class="card note tight" data-dyoffer><p class="small" style="margin:0">${DY_SEAL_SAY(of)}.</p><div class="toolbar">${plink('diary/seal/' + of.id, 'Choose what to seal', 'btn ghost')}</div></div>` : '') + leadTouchesHTML(D.entries.map(e => ({ at: e.happened_at, h: line(e) })), o.visits || [], o.vo) + (D.more ? `<p class="small"><button class="btn link" type="button" data-dyolder>Older entries are in the Diary</button></p>` : '');
   }
   function dyBlockDraw() { const el = $('[data-dyblock]'), o = DYB.o; if (!el || !o || el.dataset.dyblock !== o.key) return; el.innerHTML = dyListHTML(o); if (o.drawn) o.drawn(o.res);
+    $$('[data-dyundo]', el).forEach(b => b.addEventListener('click', async () => { const J = DY_JUST; if (!J) return; b.disabled = true; atBtn(b, 'Taking it off...', 'busy'); const r = await dyDelete({ id: J.id, seen: b.dataset.dyundo }); if (!b.isConnected || CUR !== J.on) return; b.disabled = false;
+      if (r.err) return atBtn(b, r.err, 'err'); if (r.changed) return portalNav('diary/' + J.id); DY_JUST = null; J.sent(J.nm + ' taken off.'); }));   // changed since, on another device: he reads it first
     $$('[data-dyreload]', el).forEach(b => b.addEventListener('click', dyBlockLoad)); $$('[data-dyolder]', el).forEach(b => b.addEventListener('click', () => { DYL.filter = ''; DYL.q = o.label || ''; portalNav('diary'); })); }
   async function dyBlockLoad() { const o = DYB.o; if (!o) return; const [r, f] = await Promise.all([dyRead(o.filters), o.home ? dyAsk('agent_diary_seal_offers', { p_home: o.home }) : null]); if (DYB.o !== o) return; if (o.keep) r.entries = r.entries.filter(o.keep); r.offer = f && Array.isArray(f.data) ? f.data[0] || null : null; o.res = r; dyBlockDraw(); }
   function dyBlockSet(o) { DYB.o = o; DYB.key = o.key; dyBlockDraw(); dyPaint(); }
@@ -686,6 +727,7 @@
   const DY_TAPS = [['call', 'Call'], ['letter', 'Letter'], ['door_knock', 'Door knock'], ['sms', 'Text']];
   const dyTapsHTML = () => `<div class="chip-row ld-touch dy-taps">${DY_TAPS.map(([k, t]) => `<button class="chip" type="button" data-dytap="${k}">${t}</button>`).join('')}<button class="chip dy-write" type="button" data-dynote>Write a note</button></div>`;
   const DY_TAPPED = new Map();
+  let DY_JUST = null;   // the entry a tap has just made, while he is still on that page: its line offers Undo
   // ctx { source, tags, words, clear(), sent(name) }
   async function dyTap(b, ch, ctx) {
     const k = CUR + '|' + ch, now = Date.now(); if (now - (DY_TAPPED.get(k) || 0) < 2000) return; const w = DY.clean(ctx.words || ''), nm = b.textContent.trim();
@@ -695,7 +737,7 @@
     if (!c.memOnly && ctx.clear) ctx.clear();
     const r = await dySendNow(c); if (c.memOnly && !r.id) CAP.mem.delete(c.key); else if (c.memOnly && ctx.clear) ctx.clear();
     DY_TAPPED.set(k, Date.now()); if (CUR !== here) return; b.disabled = false;
-    if (r.id) { atBtn(b, nm + ' logged.', 'ok'); return ctx.sent(nm + ' logged.'); }
+    if (r.id) { DY_JUST = { id: r.id, on: CUR, nm, sent: ctx.sent }; atBtn(b, nm + ' logged.', 'ok'); return ctx.sent(nm + ' logged.'); }
     if (c.memOnly) return atBtn(b, (r.refused || 'Not logged. This browser can\'t keep it without signal.') + ' Try again when you have signal.', 'err');
     atBtn(b, r.refused ? 'It didn\'t save. The reason is with it below.' : 'Kept on this phone. It sends by itself when you have signal.', r.refused ? 'err' : 'ok');
   }
