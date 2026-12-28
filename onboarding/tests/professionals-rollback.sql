@@ -408,6 +408,12 @@ begin
   -- (second review) an agent with no page: a number closed on somebody else's record doesn't find them either
   a2 := pg_temp.lic('Mo Qzlister', of1); perform public.agent_details_set(a2, '{"phone":"021 999 7012"}'); perform pg_temp.ck('search: an agent with no page, by an open number', pg_temp.se('0219997012')->'people'->>'n' = '1');
   insert into public.crm_contact_methods (contact_id, kind, value, opted_out_at) values (t2, 'mobile', '021 999 7012', now()); perform pg_temp.ck('search: and not by a closed one', pg_temp.se('0219997012')->'people'->>'n' = '0' and pg_temp.se('mo qzlister')->'people'->>'n' = '1');
+  -- (third review) the closed numbers are worked out once or twice for a search, never once for each agent. Counted only where this role may count
+  begin perform set_config('track_functions', 'all', true); exception when insufficient_privilege then null; end;
+  if current_setting('track_functions') = 'all' then
+    for i in 1..8 loop perform pg_temp.lic('Qzmany ' || i, of1); end loop; discard plans; n := coalesce((select calls from pg_stat_xact_user_functions where funcname = 'professional_shut'), 0); perform pg_temp.se('qzmany');
+    perform pg_temp.ck('search: closed numbers worked out once', coalesce((select calls from pg_stat_xact_user_functions where funcname = 'professional_shut'), 0) - n between 1 and 2); perform set_config('track_functions', 'none', true);
+  end if;
   -- a number that asked the texts to stop
   perform pg_temp.ck('no stop: Text is offered', pg_temp.row('a:' || a1)->>'no_text' = 'false'); perform public.text_stop_number(public.report_text_e164('021 999 7005'), 'reply', 'STOP');
   perform pg_temp.ck('a stop: it isn''t, on the list or their page', pg_temp.row('a:' || a1)->>'no_text' = 'true' and public.agent_professional(p2)->>'no_text' = 'true');

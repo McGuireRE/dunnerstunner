@@ -794,7 +794,7 @@ create function public.professional_lines() returns table (cid uuid, a text, t t
    where not r.dnc and public.professional_open(r.t, (select sh.v from sh)) <> '' and not exists (select 1 from public.crm_contact_methods m where m.contact_id = r.contact_id and m.value_norm = public.crm_norm_value(r.a, r.t))
 $$;
 -- 114's own two functions, each piece put where it stands once in the text that is there now; it stops if it can't find a place. tests/professionals-undo.sql
--- puts the same pieces back
+-- puts the same pieces back. offset 0: the closed numbers are worked out once for a search, not once for every agent
 create function public.professional_search_text(p_fn text, p_on boolean) returns text language plpgsql stable set search_path = public as $$
 declare f text := pg_get_functiondef(p_fn::regprocedure); r record; a text; b text; begin
   for r in select * from (values
@@ -806,7 +806,7 @@ $b$),
       ('public.agent_search(text,jsonb)', $a$      or (not exists (select 1 from public.crm_communication_links z join$a$, $b$      or (not exists (select 1 from public.professionals z where z.contact_id = y.id) and not exists (select 1 from public.crm_communication_links z join$b$),
       ('public.agent_search(text,jsonb)', $a$select concat_ws(' · ', nullif(btrim(c.organisation_name), ''), coalesce($a$, $b$select concat_ws(' · ', nullif(btrim(c.organisation_name), ''), public.professional_brief(c.id), coalesce($b$),
       ('public.agent_search(text,jsonb)', $a$x.phone from public.directory_lawyers_read(false) x union all$a$, $b$x.phone from public.directory_lawyers_read(false) x where not exists (select 1 from public.professionals w join public.crm_contacts c on c.id = w.contact_id where w.lawyer_id = x.id and c.archived_at is null) union all$b$),
-      ('public.agent_search(text,jsonb)', $a$, '' from public.directory_licensees_read(false) x),$a$, $b$, public.professional_open(coalesce(k.own_phone, case when k.agency_id is not distinct from x.agency_id then k.phone end, ''), sh.v) from public.directory_licensees_read(false) x cross join (select public.professional_shut() v) sh left join public.licensee_details k on k.licensee_id = x.id where not exists (select 1 from public.professionals w join public.crm_contacts c on c.id = w.contact_id where w.licensee_id = x.id and c.archived_at is null)),$b$)) v(fn, was, now_) where fn = p_fn loop
+      ('public.agent_search(text,jsonb)', $a$, '' from public.directory_licensees_read(false) x),$a$, $b$, public.professional_open(coalesce(k.own_phone, case when k.agency_id is not distinct from x.agency_id then k.phone end, ''), sh.v) from public.directory_licensees_read(false) x cross join (select public.professional_shut() v offset 0) sh left join public.licensee_details k on k.licensee_id = x.id where not exists (select 1 from public.professionals w join public.crm_contacts c on c.id = w.contact_id where w.licensee_id = x.id and c.archived_at is null)),$b$)) v(fn, was, now_) where fn = p_fn loop
     a := case when p_on then r.was else r.now_ end; b := case when p_on then r.now_ else r.was end;
     if (length(f) - length(replace(f, a, ''))) <> length(a) then raise exception 'STOPPED: 115 can''t find its place in %', p_fn; end if;
     f := replace(f, a, b);
