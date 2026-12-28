@@ -2751,3 +2751,30 @@ Additive and read only: five `stable` or `immutable` functions, no table, index,
 - `search_rows()` is the only thing that reads his records for it, so what it doesn't name can't be found: a new table with words in it goes there, with a planted
   word in tests/search-rollback.sql. `search_words`, `search_walk` (an appraisal's words, by an allow-list of names) and `search_snip` help it. Nobody may call these four.
 - Tests: tests/search-build.sh (the local copy, se_tpl), search-rollback.js and .sql (builds search-practice.sql, which undoes itself), search-seed.sql (timing), search-core.test.js, search.test.js.
+
+## 116 (holding number, built 28 December 2026, NOT applied): Diary entries stay open until Tim seals them (DIARY-PLAN.md, "Sealing by hand")
+- `crm_communications` gains `sealed_at`, `sealed_by` (both or neither), `edited_at`, `edited_visit`. Null `sealed_at` is open. Rows already there stay open.
+- `diary_earlier`: what an entry said before, one row each time a visit takes over from another (a visit has several when two devices take turns), and before a wording an account was written on is changed. RLS on, Tim reads, only `agent_diary_edit` writes, never changed or deleted.
+- `guard_diary_entry` (109's trigger, replaced) lets through: 101's two meeting notes; sealing, once; and while open, new words, how or when, only from the visit
+  that changed it last, or with an exact copy of the wording being replaced already in `diary_earlier`. Never unsealed, never deleted, whoever writes.
+- `agent_diary_edit(p_id, p, p_was, p_visit)`: boxes `words`, `how`, `day`, `time`, each with what it held: `{ok: true, now, entry}`, or `{ok: false, stale}` and nothing
+  written. Moves "last in touch" on its people when it came from this entry. `agent_diary_seal(p_items [{id, seen}])`: `{sealed, changed}`.
+- `agent_diary_seal_offers(p_home)`: sold or settled files with open entries. `agent_diary_seal_later(p_home)`: "Not now", a `property_events` row of kind
+  `diary_seal_later` (no from or to, so the stage history leaves it out).
+- Replaced as well: `diary_basis` (the same print unless changed since), `diary_json` (sealed_at, edited_at, editable, homes, to_seal, seen, earlier), `agent_diary_list`
+  (filter `open`), `agent_diary_account_approve` (its sentence). It stops if any of the five isn't 109's. Nobody may call `diary_seen`, `diary_boxes`, `diary_open_count`.
+
+## 117_tenure.sql (tenure in the comparison; built 28 December 2026, NOT applied). Undo: 117_tenure_undo.sql; read its top first, it stops once a look 15 copy has been sent
+- `market_sales`, `for_sale_homes`, `appraisal_comps` gain `tenure` (Freehold, Leasehold, Cross-lease, Unit title, Company share) and `tenure_source` (`linz` or `tim`): both or neither.
+  Null is not known. The sellers' own home keeps its tenure where it was: the property profile's `title_type`.
+- `agent_comp_tenure(p_comp, p_tenure, p_source default 'tim', p_address, p_suburb)` answers `{id, tenure, tenure_source, compare_ticked, kept, unticked_on}`. `linz` never replaces `tim`, and is
+  left out when the address it was read for isn't the comparable's. His tap also reaches the same home on his other unsent appraisals, unless he tapped a different one there. Refused once sent.
+- It is kept with the home (`tenure_give`): the linked sale or home for sale, the sale that home was sold as, and any other with the same address (`tenure_same_home`, by
+  `tenure_key`: `sales_addr_key` where it is plainly one home, else word for word). `tenure_known` reads it back, Tim's word first.
+- `appraisal_comps_c_tenure` (after the library's a_ and b_ triggers): a comparable that is new, or whose link or address changed, takes what is known; new, or with its link changed, it
+  gives what it has. Ticked wording that mentions how a home is owned is unticked when the tenure known for this home changes or is let go. `market_sales_tenure`, `for_sale_homes_s_tenure` and this one let a `linz` tenure go when the
+  address changes. Nobody may call these six from outside.
+- Replaced, one or two lines each: `ap_subject` (lets `tenure` through, one of the five only), `agent_appraisal_new_version` (carries both), `appraisal_snapshot_build` (seals `tenure`, never
+  `tenure_source`; look 15). It stops if any of the three isn't the text it was written against.
+- The look-up: `property-lookup` with `{mode: 'tenure', address}`. It saves nothing and answers `found` only when every title there says the same and the address is matched exactly.
+- Tests: tests/tenure-rollback.sql and .js (builds tenure-practice.sql, which undoes itself), tenure-core.test.js, tenure.test.js.

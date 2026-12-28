@@ -105,7 +105,7 @@ begin
   r := pg_temp.go('new_lead', jsonb_build_object('kind', 'buyer', 'person', 'person:' || who1, 'address', 'Rbtc Valley', 'phone', '021 555 0333')); perform pg_temp.ck('a goal for someone known, their number left alone ' || r::text, r->'ok' ? 'not_added' and not (r->'ok'->'made'->>'person_made')::boolean);
   r2 := pg_temp.go('undo', '{}'); perform pg_temp.ck('undone, and someone known is never archived', (select archived_at is null from public.crm_contacts where id = who1) and (select status from public.leads where id = (r->'ok'->'made'->>'lead')::uuid) = 'closed');
 
-  -- 9. a call: a draft, nothing in the Diary until he locks it
+  -- 9. a call: a draft, nothing in the Diary until he keeps it
   select count(*) into c0 from public.crm_communications;
   r := pg_temp.go('log_entry', jsonb_build_object('about', jsonb_build_array('lead:' || lead1), 'how', 'call', 'words', 'Wants to be closer to family', 'next_step', 'Ring in autumn', 'next_step_due', x)); f := (r->'ok'->>'id')::uuid;
   select count(*) into c1 from public.crm_communications; perform pg_temp.ck('a draft only', c0 = c1 and r->'ok'->>'state' = 'waiting');

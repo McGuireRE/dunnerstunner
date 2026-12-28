@@ -357,7 +357,9 @@
   // keeps a numbered dot within 37 days of its true date
   // 14 (098, Your campaign, December 2026): the closing panel's standard button is "Let's plan your campaign", and the page puts the
   // questions beside the part each is about. A copy sealed at 13 or below keeps its button, which opens the questions one at a time
-  const LOOK = 14;
+  // 15 (117, tenure, December 2026): the comparison table's last row says how each home is owned, each a tap for one line about it, with "Yours is
+  // freehold" where theirs is and this one isn't. A copy sealed at 14 or below has no such row
+  const LOOK = 15;
   let OLD_LOOK = LOOK;
   const SELL_HEADING = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property', PRICE_HEADING = 'The price opinion';
   const RENAMED = { 'how i would sell it': SELL_HEADING };
@@ -1239,7 +1241,7 @@
   // the fields of a comparable a vendor may see. Tim's private note, the source link and anything not listed here never reach the page.
   // 065: days_on_market (Tim's typed figure on a live row; the fixed figure in a sealed copy) and days_at (the date it was counted to,
   // sealed with it)
-  const VENDOR_COMP = ['id', 'position', 'status', 'address', 'suburb', 'price', 'sold_on', 'listed_on', 'method', 'days_to_sell', 'days_on_market', 'days_at', 'bedrooms', 'bathrooms', 'living_areas', 'floor_m2', 'land_m2', 'cv', 'agency', 'sold_by_tim', 'ad_text', 'compare_text', 'compare_ticked', 'ring', 'distance_m', 'compare_step'];
+  const VENDOR_COMP = ['id', 'position', 'status', 'address', 'suburb', 'price', 'sold_on', 'listed_on', 'method', 'days_to_sell', 'days_on_market', 'days_at', 'bedrooms', 'bathrooms', 'living_areas', 'floor_m2', 'land_m2', 'cv', 'tenure', 'agency', 'sold_by_tim', 'ad_text', 'compare_text', 'compare_ticked', 'ring', 'distance_m', 'compare_step'];
   // 066: compare_step (where Tim set their home against this one) goes only with a comparison that is shown, as the sealing does; the
   // reason chips he tapped (compare_lifted, compare_held) are his alone and are never in this list
   const vendorComp = c => { const o = {}; VENDOR_COMP.forEach(k => { if (c && c[k] !== undefined) o[k] = c[k]; }); if (!cmpShown(o)) delete o.compare_step; if (adHidden(c)) delete o.ad_text; return o; };
@@ -1338,6 +1340,35 @@
   // home's alone. CMP_ROWS: [label, key]; the same key on both sides.
   const CMP_ROWS = [['Bedrooms', 'bedrooms'], ['Bathrooms', 'bathrooms'], ['Living areas', 'living_areas'], ['Floor area', 'floor_m2'], ['Land', 'land_m2'], ['Rating valuation', 'cv']];
   const NOT_KNOWN = '-';
+  // 117 (Tim, 28 December 2026: "important property features for comparing in appraisals: property tenure"; look 15): how each home is owned, the
+  // table's last row. The sellers' own shows whatever it is. The one line each kind opens when tapped is Tim's approved wording, word for word;
+  // none says one kind is better. Company share has no approved line, so it is shown and not tapped.
+  const TENURES = ['Freehold', 'Cross-lease', 'Unit title', 'Leasehold', 'Company share'];
+  const TENURE_WORDS = {
+    'Freehold': 'The owner has the land and the home on it. It is the most common kind of ownership in New Zealand.',
+    'Cross-lease': 'The owner has a share of the land with the other owners, and leases their own home, usually for 999 years. Changes to a home often need the other owners to agree, which can protect everyone.',
+    'Unit title': 'The owner has their own unit and shares the common areas with the other owners. A body corporate usually looks after shared costs, insurance and upkeep.',
+    'Leasehold': 'Someone else owns the land, and the owner of the home pays them rent for it.' };
+  // one of ours from a value on file: his own pick, or the land records' word for it ("Cross Lease", "Unit"). '' for anything else, never a guess.
+  // fn/prefill_shared.ts tenureName, case for case
+  const tenureName = v => ({ 'freehold': 'Freehold', 'crosslease': 'Cross-lease', 'unit': 'Unit title', 'unittitle': 'Unit title', 'leasehold': 'Leasehold', 'companyshare': 'Company share' })[String(v == null ? '' : v).toLowerCase().replace(/[^a-z]/g, '')] || '';
+  // it favours the sellers: theirs is freehold and this one is known not to be
+  const tenureUp = (c, Y) => tenureName(Y && Y.tenure) === 'Freehold' && !!tenureName(c && c.tenure) && tenureName(c.tenure) !== 'Freehold';
+  // wording that mentions freehold when that no longer favours the sellers (either home's tenure changed since): one for Tim to read again
+  const tenureStale = (c, Y) => /\bfreehold\b/i.test(String((c && c.compare_text) || '')) && !!tenureName(c.tenure) && !tenureUp(c, Y);
+  // Tim's private note beside a comparable (never on a seller's page): the difference, then a line for each kind that needs a look
+  const TENURE_NOTES = {
+    'Cross-lease': 'Some buyers see it as lesser, but it can protect owners too. Check the flats plan matches what is there today.',
+    'Unit title': 'Can go either way. Ask if there is a working body corporate, then about its insurance, budget, maintenance plan, and any big work coming that every owner would pay for. If none has been set up, treat that as a risk.',
+    'Leasehold': 'Ask about the ground rent, the next rent review and how long the lease has left.' };
+  function tenureNote(theirs, yours) {
+    const o = tenureName(theirs), y = tenureName(yours), low = t => t.toLowerCase();
+    const say = !o && !y ? 'Tenure isn\'t known for either home, so the row is left off.' : !o ? 'Pick the tenure for this home. Until then the sellers see a dash.'
+      : !y ? 'Tenure isn\'t on the sellers\' property file yet. Add it there and it fills every card.' : o === y ? 'Both homes are ' + low(y) + '. Nothing to weigh up.'
+        : y === 'Freehold' ? 'This home is ' + low(o) + ' and theirs is freehold. Weigh that when you set the scale.'
+          : 'This home is ' + low(o) + ' and theirs is ' + low(y) + '. The wording leaves this out. You may want to raise it in person.';
+    return { say, lines: Array.from(new Set([o, y])).filter(t => TENURE_NOTES[t]).map(t => t + ': ' + TENURE_NOTES[t]) };
+  }
   // o (look 11 on): { at: the appraisal's date, sealed: a sealed copy }; a for-sale home then shows its method and days on the market
   function compCard(c, i, photos, subject, o) {
     const st = STATUS_WORDS[c.status] ? c.status : 'sold', fs = OLD_LOOK >= 11 && st === 'listed';
@@ -1350,7 +1381,10 @@
     const val = (o, k) => { const v = o && o[k]; if (v == null || v === '' || typeof v === 'boolean' || !isFinite(+v) || +v < 0) return ''; return COUNTS.includes(k) || +v > 0 ? fmt[k](v) : ''; };
     const all = CMP_ROWS.map(([label, k]) => [label, val(c, k), Y ? val(Y, k) : '', k]);
     const rows = (Y ? all.filter(x => x[1] || x[2]) : all.filter(x => x[1])).map(x => [x[0], x[1] || NOT_KNOWN, x[2] || NOT_KNOWN, x[3], !x[1], !x[2]]);
-    const tags = Y ? diffTags(c, Y) : [];
+    const ten = OLD_LOOK >= 15 ? [tenureName(c.tenure), Y ? tenureName(Y.tenure) : ''] : ['', ''];
+    if (ten[0] || ten[1]) rows.push(['Tenure', ten[0] || NOT_KNOWN, ten[1] || NOT_KNOWN, 'tenure', !ten[0], !ten[1]]);
+    const cell = (r, i) => r[3] === 'tenure' && TENURE_WORDS[r[i]] ? '<button type="button" class="apv-ten-b" data-ten="' + esc(r[i]) + '" aria-expanded="false">' + esc(r[i]) + '</button>' : esc(r[i]);
+    const tags = (Y ? diffTags(c, Y) : []).concat(OLD_LOOK >= 15 && tenureUp(c, Y) ? [['Yours is freehold', true]] : []);
     const near = [ringWords(c.ring), c.distance_m != null ? km(c.distance_m) + ' away' : ''].filter(Boolean).join(', ');
     const car = carousel((photos || []).filter(p => p && p.url).map((p, k, a) => ({ url: p.url, alt: 'Photo ' + (k + 1) + ' of ' + a.length + ', ' + c.address })), 'Photos of ' + c.address);
     const body = '<div class="apv-comp-body"><header class="apv-comp-h">'
@@ -1360,8 +1394,8 @@
       + '<h3>' + esc(c.address) + '</h3></header>'
       + (price ? '<p class="apv-comp-price">' + esc(price) + '</p>' : '') + (how.length ? '<p class="apv-comp-how">' + esc(how.join(', ')) + '</p>' : '')
       + (rows.length ? '<table class="apv-cmp-tbl' + (Y ? ' yours' : '') + '"><thead><tr><th scope="col"><span class="apv-sr">Figure</span></th><th scope="col">This home</th>' + (Y ? '<th scope="col">Yours</th>' : '') + '</tr></thead><tbody>'
-        + rows.map(r => '<tr data-row="' + esc(r[3]) + '"><td>' + esc(r[0]) + '</td><td' + (Y ? (r[4] ? ' class="na"' : '') : ' class="d"') + '>' + (r[4] ? '<span aria-hidden="true">' + NOT_KNOWN + '</span><span class="apv-sr">Not known</span>' : esc(r[1])) + '</td>'
-          + (Y ? '<td class="d' + (r[5] ? ' na' : '') + '">' + (r[5] ? '<span aria-hidden="true">' + NOT_KNOWN + '</span><span class="apv-sr">Not known</span>' : esc(r[2])) + '</td>' : '') + '</tr>').join('') + '</tbody></table>' : '')
+        + rows.map(r => '<tr data-row="' + esc(r[3]) + '"><td>' + esc(r[0]) + '</td><td' + (Y ? (r[4] ? ' class="na"' : '') : ' class="d"') + '>' + (r[4] ? '<span aria-hidden="true">' + NOT_KNOWN + '</span><span class="apv-sr">Not known</span>' : cell(r, 1)) + '</td>'
+          + (Y ? '<td class="d' + (r[5] ? ' na' : '') + '">' + (r[5] ? '<span aria-hidden="true">' + NOT_KNOWN + '</span><span class="apv-sr">Not known</span>' : cell(r, 2)) + '</td>' : '') + '</tr>').join('') + '</tbody></table>' : '') + (ten.some(t => TENURE_WORDS[t]) ? '<p class="apv-ten-x no-print" role="status" hidden></p>' : '')
       + (tags.length ? '<p class="apv-dtags">' + tags.map(t => '<span class="apv-dtag' + (t[1] ? ' up' : '') + '">' + esc(t[0]) + '</span>').join('') + '</p>' : '')
       + '</div>';
     return '<article class="apv-comp' + (st === 'context' ? ' ctx' : '') + '" data-comp="' + esc(c.id) + '" data-n="' + (i + 1) + '" data-st="' + (st === 'listed' ? 'listed' : 'sold') + '">'
@@ -1384,7 +1418,7 @@
   // 042 (Tim, 30 November 2026): living areas from the property profile's living_dining count ("Living and dining areas", the one fact
   // on the property record), and bedrooms, when Tim hasn't called the rooms, from the profile's chosen pBed (028: only ever his own
   // entry is chosen; never Relab's), so the subject's facts are read from the one property record, as bathrooms are.
-  const YOURS_KEYS = { pBath: 'bathrooms', living_dining: 'living_areas', pFloor: 'floor_m2', pLand: 'land_m2', pYear: 'year_built', garaging: 'garaging', parking_spaces: 'parking', capital_value: 'cv' };
+  const YOURS_KEYS = { pBath: 'bathrooms', living_dining: 'living_areas', pFloor: 'floor_m2', pLand: 'land_m2', pYear: 'year_built', garaging: 'garaging', parking_spaces: 'parking', capital_value: 'cv', title_type: 'tenure' };
   const COUNTS = ['bedrooms', 'bathrooms', 'living_areas'];
   const YOURS_NUM = ['bathrooms', 'living_areas', 'floor_m2', 'land_m2', 'cv', 'year_built', 'parking'];
   const cleanV = (s, max) => String(s == null ? '' : s).replace(/\s*[\u2014\u2013]\s*/g, ', ').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -1399,6 +1433,7 @@
       if (k === 'capital_value' && !showCv) return;
       const f = (facts || []).find(x => x && x.key === k && x.value_id && x.source !== 'relab'); if (!f) return;
       const v = cleanV(f.display || (Array.isArray(f.value) ? f.value.join(', ') : f.value), 120); if (!v || /^(unknown|n\/?a|none|-)$/i.test(v)) return;
+      if (name === 'tenure') { if (tenureName(v)) out.tenure = tenureName(v); return; }
       const num = Number(String(v).replace(/[$,\s]|m²|m2/g, ''));
       out[name] = YOURS_NUM.includes(name) && isFinite(num) && (num > 0 || (COUNTS.includes(name) && num === 0)) ? num : v;
     });
@@ -1704,7 +1739,7 @@
   }
   // a sealed copy's look: 4 from 045 (the price scatter), 3 from 044, 2 from 043 (the headings about the seller), else 1 (drawn as it was sealed)
   const sealedLook = c => { const n = Math.floor(+((c || {}).look)); return n >= 1 && n <= LOOK ? n : 1; };
-  window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
+  window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, TENURES, TENURE_WORDS, tenureName, tenureUp, tenureStale, tenureNote, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     oneSuburb, vendorComp, VENDOR_COMP, EDGE_TAGS, edgeTag, edgeStep, NEVER_NAMED, NEVER_HELD, neverHeld, HELD_OUT, heldKind, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence, evidenceFull, adHidden, adFlag,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     CLOSER, CLOSER_BLURB_OLD, CLOSER_BUTTON_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,

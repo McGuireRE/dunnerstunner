@@ -56,7 +56,7 @@ const K = require('./campaign-seed.js'); const { AV, P1, TIM, OWNER, CO, PB, OB,
 
   // ── C. the seller's own link ──
   await K.send(p); let d = await db(p); const S = d.appraisal_snapshots[0], raw = JSON.stringify(S.content);
-  expect(S.content.look === 14 && !/CM closer to family|What's prompting|pri_/.test(raw), 'sealed at look 14 with no question and no answer in it');
+  expect(S.content.look === 15 && !/CM closer to family|What's prompting|pri_/.test(raw), 'sealed at look 15 (117) with no question and no answer in it');
   await p.goto(PB + 'appraisals/' + AV + '/copy'); await wait(p, 2200); expect((await boxes(p)).length === 4 && /Nothing you enter here is saved/.test(await text(p, '[data-qa-box="heard"]')), 'his look at a sent copy shows the boxes, saving nothing');
   await p.click('.apv-cp-btn'); await wait(p, 300); expect(/^They see "/.test(await text(p, '.apv-cp-act + .btn-note, .apv-cp .btn-note')), 'and its button says what they get');
   const V = await X.mk(390); await signIn(V.p, CO, await db(p)); await V.p.goto(OB + '?appraisal=' + AV); await wait(V.p, 2500);

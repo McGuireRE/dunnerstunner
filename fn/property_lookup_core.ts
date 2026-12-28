@@ -31,7 +31,7 @@ export type Source = { id: string; name: string; url: string; status: string; ht
 // finder: which address finder's list a candidate index belongs to ("orc" when not given); see lookup()
 // pointOnly (the map on Leads, 25 Dec 2026): step 1 only, the address and its point, and none of the council records after it. There the
 // list Tim picks from may hold weak matches too, so expect (the words he picked) is checked against the match before it is used.
-export type LookupInput = { address: string; magicKey?: string; candidate?: number; unitRef?: string; finder?: "orc" | "dcc"; pointOnly?: boolean; expect?: string };
+export type LookupInput = { address: string; magicKey?: string; candidate?: number; unitRef?: string; finder?: "orc" | "dcc"; pointOnly?: boolean; expect?: string; tenureOnly?: boolean };
 
 export const ORC = "https://maps.orc.govt.nz/arcgis/rest/services";
 export const ORC_HZ = "https://services6.arcgis.com/ALxeDxaeNjQo1Mf0/arcgis/rest/services";
@@ -180,8 +180,8 @@ async function getDirect(url: string, deps: Deps): Promise<GetResult> {
   } finally { clearTimeout(timer); }
 }
 
-export function pointQuery(base: string, layer: string, x: number, y: number, wkid: number) {
-  const p = new URLSearchParams({ geometry: `${x},${y}`, geometryType: "esriGeometryPoint", inSR: String(wkid), spatialRel: "esriSpatialRelIntersects", outFields: "*", returnGeometry: "false", f: "json" });
+export function pointQuery(base: string, layer: string, x: number, y: number, wkid: number, fields = "*") {
+  const p = new URLSearchParams({ geometry: `${x},${y}`, geometryType: "esriGeometryPoint", inSR: String(wkid), spatialRel: "esriSpatialRelIntersects", outFields: fields, returnGeometry: "false", f: "json" });
   return `${base}/${layer}/query?${p.toString()}`;
 }
 export const suggestUrl = (text: string) => `${ORC}/OtagoAddress_Locator/GeocodeServer/suggest?${new URLSearchParams({ text, maxSuggestions: "5", f: "json" })}`;
@@ -376,8 +376,36 @@ const sameWords = (address: string, expect?: string) => !!expect && (" " + words
 // the house number typed ("12", "2/14" and "Flat 2, 14" as 14, "14A" as 14A) is in the match as a whole word, letter and all: 14A is not 14 or 14B
 const sameNumber = (typed: string, matched: string) => { const n = /^\W*(?:(?:flat|unit|apartment|apt)\.?\s*)?(?:[0-9A-Za-z]{1,5}\s*[/,\s]\s*)*(\d+[a-z]?)\b/i.exec(typed); return !!n && new RegExp(`(^|[^0-9A-Z])${n[1]}([^0-9A-Z]|$)`, "i").test(matched); };
 
+// 117: how a home is owned, from the title types LINZ holds at its point. One of ours only when every title there says the same: a
+// supplementary record sheet goes with a unit title. Anything else (no title type, a life estate, a gazette notice, two kinds) is for Tim to say.
+const LINZ_TENURE: Record<string, string> = { "freehold": "Freehold", "cross lease": "Cross-lease", "unit": "Unit title", "leasehold": "Leasehold" };
+// what an address says beyond its flat, house number, street and towns: words before the number, a range of numbers, and after the street a flat, level,
+// number or letter (117's tenure_key in the database has the same words). The street's own word is looked for only before the first comma or bracket ("14
+// Highgate, Flat 2, Maori Hill" has none), and after the house number everything counts where there is none, or where another number or a flat comes before
+// it ("1st Floor 14 ..."). A postcode, ", RD 2" and "New Zealand" say nothing more; a highway's number is its name
+const STREET_WORD = /\b(?:street|st|road|rd|avenue|ave|terrace|tce|place|pl|crescent|cres|drive|dr|lane|ln|way|court|ct|close|cl|grove|gr|parade|pde|esplanade|quay|rise|view|heights|square|sq|track|mews|row|walk|hill|loop|line|boulevard|blvd|highway|hwy|sh)\b/;
+const PART_WORD = /\b(?:flat|unit|apartment|apt|penthouse|villa|townhouse|house|suite|studio|lot|level|floor|storey|story|ground|basement|loft|attic|annexe?|maisonette|dwelling|flat[a-z]|unit[a-z]|apartments|building|tower|wing|duplex|cottage|sleepout|boatshed|garage|gf|ph|block|rear|front|upstairs|downstairs)\b\s*[0-9a-z]{0,3}\b|#?\d+(?:[a-z]|st|nd|rd|th)?\b|\b(?:upper|lower|top|bottom|back|left|right|middle|side)\b(?=\s*(?:$|[-,)/]))|(?:^|[-,(\s/&])[a-z](?=$|[-,)\s/&])/g;
+export function partOf(address: string): string {
+  let s = String(address || "").toLowerCase().replace(/\s+/g, " ").replace(/([a-z]{2})\.(?=[a-z])/g, "$1 ").replace(/\.(?!\d)/g, "").trim().replace(/[, ]+(new zealand|nz)$/, "").replace(/[, ]+9\d{3}$/, "").replace(/, *rd[. ]?\d+\b/g, ""); const u = parseUnit(s);
+  if (u) s = s.slice(s.search(new RegExp(`\\b${u.number.toLowerCase()}\\b(?!\\s*[/,])`)));
+  const at = s.search(/\d/); if (at < 0) return s;
+  const front = s.slice(0, at), rest = s.slice(at), range = (/^\d+[a-z]?\s*[-\u2013&+]\s*\d+[a-z]?/.exec(rest) || [""])[0].replace(/\s+/g, "");
+  const after = rest.replace(/^\d+[a-z]?(\s*[-\u2013&+]\s*\d+[a-z]?)?/, ""), st = STREET_WORD.exec(after.split(/[,(]/)[0]), own = st && !/\d|^\W*[a-z](?=$|[-,)\s/&])|\b(flat|unit|apartment|apt|villa|townhouse|house|suite|studio|lot|level|block) [a-z]\b/.test(after.slice(0, st.index));
+  let tail = st && own ? after.slice(st.index + st[0].length) : after;
+  if (st && own && /^(highway|hwy|sh)$/.test(st[0])) tail = tail.replace(/^ *\d+[a-z]?\b/, "");
+  return [front, range, (tail.match(PART_WORD) || []).join(" ")].map((x) => x.trim()).filter(Boolean).join(" ");
+}
+export function tenureFrom(rows: any[]): { tenure: string | null; why: string } {
+  const types = Array.from(new Set((rows || []).map((r) => str(r?.title_type).toLowerCase())));
+  if (!types.length) return { tenure: null, why: "none" };
+  const main = types.includes("unit") ? types.filter((t) => t !== "supplementary record sheet") : types;
+  if (main.length > 1) return { tenure: null, why: "mixed" };
+  return LINZ_TENURE[main[0]] ? { tenure: LINZ_TENURE[main[0]], why: "" } : { tenure: null, why: "other" };
+}
+
 // ── the lookup ──
 export async function lookup(input: LookupInput, deps: Deps) {
+  if (input.tenureOnly && !input.pointOnly) input = Object.assign({}, input, { pointOnly: true });   // the same care over the address
   const asked = String(input.address || "").replace(/\s+/g, " ").trim().slice(0, 300);
   const end = Date.now() + (deps.deadlineMs ?? DEADLINE_MS);
   // every call gets what is left of the deadline, at most one call's timeout
@@ -495,6 +523,17 @@ export async function lookup(input: LookupInput, deps: Deps) {
     }));
   }
 
+  // 117: only how the land at this point is owned, from LINZ: that one field is all it asks for. A flat or unit typed must be the flat or unit
+  // matched, and the other way round. Anything else that says part of a place, before or after the street ("Villa 5, 14 ...", "14 ... Road, Flat 2",
+  // "14-16 ..."), and that the matched address doesn't say too, was not matched: his to say
+  if (input.tenureOnly) {
+    const a = parseUnit(asked), b = parseUnit(matched), url = pointQuery(LINZ, "LINZ_NZ_Property_Boundaries/FeatureServer/0", x, y, wkid, "title_type"), r = await get(url);
+    const cut = r.ok && r.data?.exceededTransferLimit === true, t = r.ok && !cut ? tenureFrom(attrs(r.data)) : null;
+    track("linz_boundaries", "LINZ property boundaries", url, r, r.ok ? !!(t && t.tenure) : null);
+    if (!r.ok) return { status: r.error === "timeout" ? "slow" : "unavailable", ...base, sources, values, links, info };
+    const same = (a ? a.unit : "") === (b ? b.unit : "") && partOf(asked) === partOf(matched), sure = same && !!t && !!t.tenure;
+    return { status: "ok", ...base, matched_address: matched, tenure: sure ? t!.tenure : null, why: sure ? "" : !same ? "unit" : cut ? "mixed" : t!.why, sources, values, links, info };
+  }
   if (input.pointOnly) return { status: "ok", ...base, matched_address: matched, score, point: { x, y, wkid }, sources, values, links, info };
 
   // 2. at the point, all at once: ORC Properties (every Otago council's roll), LINZ property boundaries, and the ORC hazard maps
