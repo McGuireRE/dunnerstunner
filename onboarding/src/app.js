@@ -3431,6 +3431,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       (await dyNeeds()).forEach(n => needs.push(n));    // 100: the diary's accounts to approve and its next steps due
       (await metNeeds()).forEach(n => needs.push(n));   // 101: someone he met who may be someone he already had
       (await capNeeds()).forEach(n => needs.push(n));   // 060: kept quick captures that need his tap (they live on this phone)
+      (await PRU.needs()).forEach(n => needs.push(n));   // 115: a lawyer he recommends has moved, or left the register
       const dn = dblNeed(((await dblList()) || {}).pairs || []); if (dn) needs.push(dn); }   // 097: possible doubles, one line, only while there are some
     return { props, rows, pls: pls.filter(p => p.status !== 'closed'), needs };
   }
@@ -12510,6 +12511,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('diary/:id/gaps', 'diaryGaps', e => viewDiaryGaps(e)),
     R('diary/:id/account', 'diaryAccount', e => viewDiaryAccount(e)),
     R('people', 'people', () => viewPortalPeople()),
+    // 115: Professionals, the other side of People, before people/:id, which would take the word as an id
+    R('people/professionals(?:/(lawyers|trades|agents))?', 'people', s => PRU.view(s || 'starred')),
+    R('people/professionals/(lawyer|agent)/:id', 'person', (k, id) => PRU.entry(k, id)),
     R('people/:id', 'person', c => viewPerson(c)),   // 059, 105: the one page for a person
     R('people/:id/goals/:id', 'person', c => viewPerson(c)),   // the same page, with that goal open (viewPerson reads it from the address)
     // 059: Leads takes the Processes place in the menu. The old Processes address opens Home (its steps are on Home's Start);
@@ -12584,7 +12588,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function portalOpen(path) {
     tlShowEnd();   // Show the campaign ends when an address opens, and only then
     const hit = ROUTES.map(([re, view, open]) => [re.exec(path), view, open]).find(x => x[0]);
-    NAV_SEQ++; NAV_FRESH = null; CUR = path; PAD_STARTED = padStartedKept(path); portalView(hit ? hit[1] : '');
+    NAV_SEQ++; NAV_FRESH = null; CUR = path; PRU.moved(); PAD_STARTED = padStartedKept(path); portalView(hit ? hit[1] : '');
     { const cs = $('#capSent'); if (cs && cs.dataset.at !== path) cs.remove(); }   // "Saved to Leads" belonged to the page he was on
     if (!hit) { portalChrome(); return viewPortalMissing(); }
     // 060: opened with no signal: a page that needs the records says so in one line, and opens by itself when the signal returns
@@ -12648,6 +12652,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (/^processes\/.+/.test(path)) return ['', 'Home'];   // 059: the process pages go up to Home, where their steps now are
     if ((m = new RegExp(`^diary/${id}/(tags|gaps|account)$`).exec(path))) return [`diary/${m[1]}`, 'Diary entry'];   // 100 (the add screen has its own Close)
     if (new RegExp(`^diary/(?!new$)${id}$`).test(path)) return ['diary', 'Diary'];
+    if (/^people\/professionals(?:$|\/(?:lawyers|trades|agents)$)/.test(path)) return null;   // 115: beside People, by the switch at its top
+    if ((m = /^people\/professionals\/(lawyer|agent)\//.exec(path))) return [`people/professionals/${m[1]}s`, m[1] === 'lawyer' ? 'Lawyers' : 'Agents'];
     if (/^people\/.+/.test(path)) return ['people', 'People'];
     if (/^leads\/.+/.test(path)) return ['leads', 'Leads'];
     if ((m = new RegExp(`^prospecting/batch/${id}/${id}$`).exec(path))) return [`prospecting/batch/${m[1]}`, 'Batch'];
@@ -12888,7 +12894,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="ph-rows" id="pStart">${PROC_STEPS.map(([id, path, tile_], i) => homeRow(`data-step="${id}"`, path, procStepText(tile_).name, HOME_SHORT[id], i + 1)).join('')}</div>
         <details class="p-soon" id="pSoon"><summary>Coming soon</summary>${PROC_SOON.map(([id, name, desc]) => `<p class="small" id="${id}"><strong>${esc(name)}</strong>. ${esc(desc)}</p>`).join('')}</details></div>
       ${/* Tim, 8 Dec 2026: "make the sales library accessible via a button under the dashboard. I regularly need to check when i am chatting with people." It is first in Look up */ ''}
-      <div class="ph-panel" id="pTileLook" hidden><div class="ph-rows" id="pLookUp">${homeRow('data-look="sales"', 'appraisals/sales', 'Sales library', 'Every sale on record')}${homeRow('data-look="directory"', 'directory', 'Lawyers and agents', 'Every one on the registers')}${homeRow('data-look="reply"', 'prospecting/reply', 'Someone replied', 'To a letter or a flyer')}</div></div>`;
+      <div class="ph-panel" id="pTileLook" hidden><div class="ph-rows" id="pLookUp">${homeRow('data-look="sales"', 'appraisals/sales', 'Sales library', 'Every sale on record')}${homeRow('data-look="directory"', 'people/professionals/lawyers', 'Lawyers, agents and trades', 'Who to call, and who you recommend')}${homeRow('data-look="reply"', 'prospecting/reply', 'Someone replied', 'To a letter or a flyer')}</div></div>`;
   }
   // the Feed: what needs him, then the news (what a vendor did that asks nothing of him). Done and the like redraw this and nothing else.
   let HOME_SEQ = 0, HOME_N = 0;   // HOME_N: how many need him, without what waits from Claude (111), which has its own cards above the rest
@@ -12987,11 +12993,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // still a lead, never the people of a file in Removed, never a lead's property.
     // 099 (Tim, 22 December 2026): picture tiles, one a person, with search and filters; leads show here too, under their own chip.
     // cards null: a database before 099, so the page is made from the plain list and the files as before
-    const [props, people, gone, cts, arch, cards] = await Promise.all([safe(sb.from('properties').select('id,address,profile_only')), safe(sb.from('property_people').select('id,property_id,contact_id,legal_name,pref_name,role,position')), propsGone(),
+    const [props, people, gone, cts, arch, cards, pros] = await Promise.all([safe(sb.from('properties').select('id,address,profile_only')), safe(sb.from('property_people').select('id,property_id,contact_id,legal_name,pref_name,role,position')), propsGone(),
       (async () => { try { const { data, error } = await sb.rpc('agent_people'); return !error && Array.isArray(data) ? data : []; } catch (_) { return []; } })(),
       // 061: the people Tim archived himself, in a fold at the foot with "Bring back" (a database without 061 answers nothing here)
       (async () => { try { const { data, error } = await sb.rpc('agent_people_archived'); return !error && Array.isArray(data) ? data.filter(x => okId(x.id)) : []; } catch (_) { return []; } })(),
-      (async () => { try { const { data, error } = await sb.rpc('agent_people_cards'); return !error && Array.isArray(data) ? data.filter(x => okId(x.id)) : null; } catch (_) { return null; } })(), dncLoad()]);
+      (async () => { try { const { data, error } = await sb.rpc('agent_people_cards'); return !error && Array.isArray(data) ? data.filter(x => okId(x.id)) : null; } catch (_) { return null; } })(), PRU.only(), dncLoad()]);
     if (!$('#main .loading')) return;
     const addr = pid => (props.find(p => p.id === pid) || {}).address || 'Property';
     const lead = new Set(props.filter(p => p.profile_only).map(p => p.id));
@@ -12999,7 +13005,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const onFile = people.filter(x => okId(x.property_id) && !gone.has(x.property_id) && !lead.has(x.property_id) && ((x.legal_name || '').trim() || (x.pref_name || '').trim()))
       .map(x => ({ contact_id: okId(x.contact_id) ? x.contact_id : null, name: (x.legal_name || '').trim() || (x.pref_name || '').trim(), pref: (x.pref_name || '').trim(), role: x.role || 'owner', property_id: x.property_id, address: addr(x.property_id) }));
     // 101 (review 1): one with no name has a tile too, by what is known of them, so nobody he saved is lost. One nothing at all is known of stays off
-    const all = TL.peopleAll(cards || cts.filter(c => okId(c.id)).map(c => ({ id: c.id, name: c.name, relationship: c.relationship, how: c.how, met_on: c.met_on, place: c.place, number: c.number, find: [c.name || 'name not known', c.place, String(c.number || '').replace(/\D/g, '')].filter(Boolean).join(' ').toLowerCase() })), onFile).filter(p => String(p.name || '').trim() || p.leads.length || ppKnown(p));
+    const all = TL.peopleAll(cards || cts.filter(c => okId(c.id)).map(c => ({ id: c.id, name: c.name, relationship: c.relationship, how: c.how, met_on: c.met_on, place: c.place, number: c.number, find: [c.name || 'name not known', c.place, String(c.number || '').replace(/\D/g, '')].filter(Boolean).join(' ').toLowerCase() })), onFile).filter(p => String(p.name || '').trim() || p.leads.length || ppKnown(p))
+      .filter(p => window.PROS.onPeople(Object.assign({}, p, { professional: !!(pros && p.id && pros.has(p.id)) })));   // 115: someone who is only a lawyer, an agent or a trade is under Professionals
     const st = TL.readBack(TL.peopleNone, tileStore('mrePeopleView')), subBy = new Map(all.map(p => [p, [...new Set(p.homes.concat(p.leads || []).map(h => String(APPR.suburbOf(h.address) || '').trim()).filter(Boolean))]]));
     let q = '', docs = null; const ctx = { q: '', suburbs: p => subBy.get(p) };
     const REL = { lead: 'Lead', contact: 'Contact', customer: 'Customer', client: 'Client' }, PART = { contact: 'Contact for', former: 'Earlier owner of' };
@@ -13020,10 +13027,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const name = `<strong translate="no">${dncTag(p.id)}${esc(p.name || 'Name not known')}</strong>`, to = p.id ? 'people/' + p.id : 'properties/' + p.homes[0].property_id;
       return `<li class="lt"${p.id ? ` data-contact="${esc(p.id)}"` : ' data-onfile'}><div class="lt-pic">${pic ? picHTML(pic.d, '') : docs ? `<span class="lt-ini" aria-hidden="true">${esc(TL.initials(p.name))}</span>` : ''}<span class="lt-kind">${p.onfile ? 'On a file' : REL[p.relationship] || 'Contact'}</span>${p.how_met ? `<span class="lt-src">${esc(TL.word(TL.SOURCES, p.how_met))}</span>` : ''}</div>
         <div class="lt-t">${plink(to, name, 'lt-go')}${l1 ? `<span class="lt-l">${l1}</span>` : ''}${l3 ? `<span class="lt-by">${l3}</span>` : ''}</div></li>`; };
-    main().innerHTML = `<div class="view-pad" id="pPeople"><span class="agent-flag af-plain">Only you see this</span><h1>People ${qm('Everyone you know, one tile each: your leads, contacts and clients, and the owners and contacts on your property files. Tap a tile for their profile, or a property for its file. Filter finds who came to a home, or everyone with a tag. People you archived are in the Archived fold at the foot, where you can bring them back.')}</h1>${dncMiss()}
+    main().innerHTML = `<div class="view-pad" id="pPeople"><span class="agent-flag af-plain">Only you see this</span><h1>People ${qm('Everyone you know, one tile each: your leads, contacts and clients, and the owners and contacts on your property files. The lawyers, agents and trades you know are under Professionals. Tap a tile for their profile, or a property for its file. Filter finds who came to a home, or everyone with a tag. People you archived are in the Archived fold at the foot, where you can bring them back.')}</h1>${dncMiss()}${pros ? PRU.switchHTML('people') : ''}
       ${all.length ? `${tileFindHTML('pPeople', 'Search names, places, notes', st, '')}<div id="pPeopleTop"></div><div id="pPeopleOut"></div>` : '<div class="card tight"><p class="small" style="margin:0">No people yet.</p></div>'}
       ${arch.length ? `<details class="card tight" id="pArchived"><summary>Archived <span class="small">${arch.length}</span></summary><ul class="needs">${arch.map(x => `<li data-archived="${esc(x.id)}"><div class="what"><strong translate="no">${esc(x.name || 'Name not known')}</strong><span class="small">Archived ${esc(shortDay(x.archived_at))}</span></div><span class="needbtns"><button class="btn ghost" type="button" data-restore="${esc(x.id)}">Bring back</button></span></li>`).join('')}</ul></details>` : ''}
     </div>`;
+    PRU.mark($('#pPeople'));
     $$('[data-restore]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_person_restore', { p_contact: b.dataset.restore })) { toast('Brought back.'); viewPortalPeople(); } }));
     if (all.length) {
       const box = $('#pPeople'), WHO = [['all', 'Everyone'], ['lead', 'Leads'], ['contact', 'Contacts'], ['client', 'Clients']];
@@ -13036,10 +13044,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (!typed) { const nW = k => all.filter(p => TL.peopleFits(p, Object.assign(TL.peopleNone(), { who: k }), {})).length; tiles.clear(); of = nW(st.who);
           kept = all.filter(p => TL.peopleFits(p, st, ctx)).sort(TL.peopleOrder(st.by, ctx, st)); tabs = `<div class="lt-tabs">${WHO.map(([k, t]) => tfChip(st, 'who', k, t, nW(k))).join('')}</div>`; }
         const fits = q.trim() ? kept.filter(p => TL.peopleFits(p, nobody, { q })) : kept, on = !!q.trim() || st.who !== 'all' || TL.panelOn(st, TL.peopleNone).length > 0;
-        $('#pPeopleTop').innerHTML = tabs + tileSaidHTML(fits.length, of, 'person', 'people', tfActive(Object.assign({ signs: [], todo: [] }, st)), on);
+        $('#pPeopleTop').innerHTML = tabs + tileSaidHTML(fits.length, of, 'person', 'people', tfActive(Object.assign({ signs: [], todo: [] }, st)), on)
+          + (pros && q.trim() ? `<button class="btn link" type="button" id="pPeoplePros">Look for "<span translate="no">${esc(q.trim())}</span>" under Professionals</button>` : '');
         if (!fits.length) $('#pPeopleOut').innerHTML = '<p class="small" id="pPeopleNone">No one matches.</p>';
         else { if (!$('#pPeopleList')) $('#pPeopleOut').innerHTML = '<ul class="lt-grid" id="pPeopleList"></ul>'; tiles.put($('#pPeopleList'), fits); }
         tileThumbs(); };
+      box.addEventListener('click', e => { if (e.target.closest('#pPeoplePros')) { PRU.search(q.trim()); portalNav('people/professionals/lawyers'); } });
       tileWire({ box, st, none: TL.peopleNone, key: 'mrePeopleView', q: v => { q = v; }, draw });
       const ids = list => [...new Set(list.filter(okId))];
       Promise.all([leadPicsLoad(ids(all.flatMap(p => p.homes.map(h => h.property_id).concat((p.leads || []).map(l => l.property_id)))), 'property_id'), leadPicsLoad(ids(all.map(p => p.id)), 'contact_id'), PFU.circles()]).then(([by, byC, circles]) => { if (!box.isConnected) return; docs = { by, byC, circles }; draw(); });
@@ -13313,6 +13323,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     leadsLoad: () => leadsLoad(), tfChip: (...a) => tfChip(...a), tileAddr: a => tileAddr(a), missing: m => viewPortalMissing(m), itsTime: (pid, cls) => PT.link(pid, '', cls) });
   // 106: the circle and the header at the top of a person's and a property's page (profile-ui.js)
   const PFU = window.PROFILE({ $, $$, esc, sb, atBtn, toast, netErr, links: l => repoLinks(l), clipList: () => hlList(), play: root => abWireVideos(root), still: f => hlStillOf(f), add: (f, ctx) => rqAdd(f, ctx), settled: items => rqSettled(items), upload: (p, b, m, k) => rqUpload(p, b, m, k) });
+  // 115: Professionals: lawyers, agents and recommended trades (pros-core.js, pros-ui.js)
+  const PRU = window.PROSUI({ $, $$, esc, sb, okId, atBtn, netErr, main, top, header, actions, qm, at: () => CUR, plink: (p, t, c) => plink(p, t, c), leadCall: (b, n, a, w) => leadCall(b, n, a, w), gone: el => TYPED.gone(el), missing: m => viewPortalMissing(m),
+    go: (p, instead) => { if (!instead) return portalNav(p); setAddr(p, 'replace'); return portalOpen(p); }, day: d => slShort(d), dncTag: id => dncTag(id), dncLoad: () => dncLoad(), dncMiss: () => dncMiss(), initials: t => TL.initials(t),
+    picsLoad: (ids, col) => leadPicsLoad(ids, col), cardPic: l => leadCardPic(l), circles: () => PFU.circles(), picHTML: (d, own) => picHTML(d, own), thumbs: () => tileThumbs(), headHTML: o => PFU.headHTML(o),
+    dial: t => dirDial(t), telHTML: t => dirTel(t), mailto: t => dirMailto(t), register: (list, id) => { DIR_AT = { list, id }; portalNav(list === 'agents' ? 'directory/agents' : 'directory'); } });
   // 111: Tell Claude, Tim's side (claude-ui.js)
   const CLU = window.CLAUDEUI({ $, $$, esc, sb, okId, atBtn, toast, netErr, main, top, header, actions, address: SB_URL + '/functions/v1/tell-claude', at: () => CUR, plink: (p, t, c) => plink(p, t, c), setAddr: (p, m) => setAddr(p, m), go: u => location.assign(u), shortDay: t => shortDay(t), fmtDT: t => fmtDT(t), nzIntl: p => nzIntl(p),
     refused: e => { if (e) lkRefused(e); }, gone: el => TYPED.gone(el), diary: () => { if ($('#dyList')) dyListLoad(true); }, addPhotos: (files, pid) => rqAdd(files, { pid, kind: 'Photo' }) });
@@ -15285,10 +15300,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     REPO_VIEW.me.card_doc_id = r.card_doc_id || null; const box = document.getElementById('repoSaved'); if (box) { box.innerHTML = repoSavedHTML(REPO_VIEW.docs, REPO_VIEW); repoThumbs(); }
     PFU.again(); toast(docId ? 'This picture is in their circle and on their tile now.' : 'Taken off. Their circle and tile show the newest picture.'); }
   // 105: the quick ways to reach them, one of each: their main one first, never one that is opted out, and for a lead never an email he only found
-  function ppReachHTML(c) {
+  function ppReachHTML(c, pro) {
     // R: agent_person_reach, which knows of a do-not-contact, a no to emails, and a number that asked the texts to stop. No answer, no buttons
     const R = c.reach || {}, noText = Array.isArray(R.text_no) ? R.text_no : []; if (R.ok !== true) return '';
-    const pick = kinds => (c.methods || []).filter(m => kinds.includes(m.kind) && !m.opted_out && !(kinds.length === 1 && noText.includes(m.id)) && (m.kind !== 'email' || R.email === true) &&String(m.value || '').trim() && !(m.kind === 'email' && m.got === 'found' && c.relationship === 'lead')).sort((a, b) => (b.is_primary ? 1 : 0) - (a.is_primary ? 1 : 0))[0];
+    // 115: a lawyer's, agent's or trade's number and email from their register or their agency's website, after anything on their own record
+    const plain = t => String(t).replace(/[^0-9+]/g, '').replace(/^\+?64/, '0'), had = v => (c.methods || []).some(m => String(m.value).toLowerCase() === v.toLowerCase() || (m.kind !== 'email' && !!plain(v) && plain(m.value) === plain(v))), ph = pro && !pro.no_contact && pro.phone ? dirDial(pro.phone) : '';
+    const more = [ph && !had(ph) && { kind: /^\+642/.test(ph) ? 'mobile' : 'phone', value: ph }, pro && !pro.no_contact && pro.email && !had(pro.email) && { kind: 'email', value: pro.email }].filter(Boolean);
+    const pick = kinds => (c.methods || []).concat(more).filter(m => kinds.includes(m.kind) && !m.opted_out && !(kinds.length === 1 && noText.includes(m.id)) && (m.kind !== 'email' || R.email === true) &&String(m.value || '').trim() && !(m.kind === 'email' && m.got === 'found' && c.relationship === 'lead')).sort((a, b) => (b.is_primary ? 1 : 0) - (a.is_primary ? 1 : 0))[0];
     const tel = m => String(m.value).replace(/[^0-9+]/g, ''), call = pick(['mobile', 'phone']), text = pick(['mobile']), mail = pick(['email']);
     const b = (href, t) => `<a class="btn ghost" href="${esc(href)}">${t}</a>`, out = [call && tel(call) && b('tel:' + tel(call), 'Call'), text && tel(text) && b('sms:' + tel(text), 'Text'), mail && b('mailto:' + String(mail.value).trim(), 'Email')].filter(Boolean);
     return out.length ? `<div class="toolbar pf-reach no-print" id="pfReach">${out.join('')}</div>` : '';
@@ -15322,9 +15340,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // Diary (never an entry). 101: what a meeting saved about them. 105: their own sign-ups on the sales report, and the property files they are on
     // 100: the Diary, in a card of its own. A buyer's goal has no home to show an entry that names only the goal, so it shows here
     const dyB = { key: 'person:' + cid, label: c.name || '', vo: { addr: true }, filters: [{ person: cid }].concat(goals.filter(g => g.kind === 'buyer' && okId(g.id)).map(g => ({ lead: g.id }))) };
-    const [pdocs, apv, met, sus, G, files, dyR, reach] = await Promise.all([(async () => { try { return (await must(sb.from('property_documents').select('*').eq('contact_id', cid).order('created_at', { ascending: false }))) || []; } catch (_) { return []; } })(),
+    const [pdocs, apv, met, sus, G, files, dyR, reach, pro] = await Promise.all([(async () => { try { return (await must(sb.from('property_documents').select('*').eq('contact_id', cid).order('created_at', { ascending: false }))) || []; } catch (_) { return []; } })(),
       apVisitsFor({ emails: (c.methods || []).filter(m => m.kind === 'email').map(m => m.value) }), read('agent_met_about', { p_contact: cid }), read('agent_person_signups', { p_contact: cid }),
-      (async () => { const d = !gid ? null : GOAL_HAD && GOAL_HAD.id === gid ? GOAL_HAD : await goalGet(gid); GOAL_HAD = null; return d ? goalMore(d, 'person', cid) : null; })(), ppFilesOf(c), dyRead(dyB.filters), read('agent_person_reach', { p_contact: cid }), dncLoad()]);
+      (async () => { const d = !gid ? null : GOAL_HAD && GOAL_HAD.id === gid ? GOAL_HAD : await goalGet(gid); GOAL_HAD = null; return d ? goalMore(d, 'person', cid) : null; })(), ppFilesOf(c), dyRead(dyB.filters), read('agent_person_reach', { p_contact: cid }), PRU.row(cid), dncLoad()]);
     if (!onPage(at)) return;   // the store's list is drawn with its own view below, and wired with it after
     c.apVisits = apv; c.files = files; c.reach = reach; dyB.visits = apv; dyB.res = dyR;
     const pview = Object.assign({ cid, cids: [cid] }, Array.isArray(c.tags) ? { me: { id: cid, card_doc_id: c.card_doc_id || null } } : {});   // 099: me, for "Use as their picture"
@@ -15334,7 +15352,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${ppDncLine(cid)}${dncMiss()}
       ${was ? `<div class="card note tight" id="ppJoined"><p class="small" style="margin:0"><span translate="no">${esc(was)}</span> was joined to this record when you said they were the same person. Everything is here.</p></div>` : ''}
       <div id="ppCard" data-contact="${esc(cid)}"><div class="pp-two"><div class="pp-l1">
-      ${ppReachHTML(c)}${ppConnectHTML(c, openG)}
+      ${ppReachHTML(c, pro)}${ppConnectHTML(c, openG)}
+      ${PRU.cardsHTML(pro, c)}
       ${metAboutHTML(c, met)}
       ${personGetsHTML(c, Array.isArray(sus) ? sus : null)}
       ${personGoalsHTML(c, { open: gid, body: G ? goalBodyHTML(G) : gid ? '<p class="small" role="status">This goal didn\'t load. Check you have signal, then tap it again.</p>' : '' })}
@@ -15353,7 +15372,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       </div></div></div></div>`;
     const redrawP = m => !onPage(at) ? Promise.resolve() : viewPerson(cid, m || true).then(lost => { if (lost !== undefined) goalSaid(lost, m); });
     PFU.mount({ kind: 'person', id: cid, name: c.name, changed: pics => { const me = REPO_VIEW && REPO_VIEW.me; if (!me || me.id !== cid) return; me.card_doc_id = pics.circle && !pics.circle.auto ? pics.circle.doc || null : null; repoDraw(); } });   // 106 (read, never waited on)
-    profFoldsWire(cid);
+    profFoldsWire(cid); PRU.wire(pro, c, redrawP);   // 115
     dyBlockSet(dyB); dyPageWire('person', cid, [{ kind: 'person', id: cid, label: c.name || '', sub: LEAD_REL[c.relationship] || 'Contact' }], redrawP);
     profPersonWire(c, redrawP);
     personGoalsWire(c, redrawP);
@@ -20029,7 +20048,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     licensee: [['name', 'Name'], ['licence_number', 'Licence number']],
     agency: [['agency', 'Agency'], ['office', 'Office'], ['company', 'Licensed company']] };
   const dirNew = () => ({ q: '', prop: false, gone: false, page: 0 });
-  let DIR_FILTER = { lawyers: dirNew(), agents: dirNew() }, DIR_OPEN = null, DIR_EDIT = null, DIR_SEQ = 0, DIR_WAIT = null;   // DIR_WAIT: the search he is still typing
+  let DIR_FILTER = { lawyers: dirNew(), agents: dirNew() }, DIR_OPEN = null, DIR_EDIT = null, DIR_SEQ = 0, DIR_WAIT = null, DIR_AT = null;   // DIR_WAIT: the search he is still typing
   // the person (0) and their firm or agency (1): what it is called in the database, its id, its values as shown, and its corrections
   const dirPart = (law, r, k) => law ? (k ? { kind: 'firm', id: r.firm_id, v: { name: r.firm, phone: r.firm_phone, address: r.firm_address, postal_address: r.firm_postal_address }, c: r.firm_corrected || {}, n: +r.firm_people || 0 } : { kind: 'lawyer', id: r.id, v: r, c: r.corrected || {} })
     : (k ? { kind: 'agency', id: r.agency_id, v: { agency: r.agency, office: r.office, company: r.company }, c: r.agency_corrected || {}, n: +r.agency_people || 0 } : { kind: 'licensee', id: r.id, v: r, c: r.corrected || {} });
@@ -20072,6 +20091,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     clearTimeout(DIR_WAIT);   // a search typed on the other tab never runs on this one
     const law = list === 'lawyers', F = DIR_FILTER[list], n = (x, one, many) => `${(+x || 0).toLocaleString('en-NZ')} ${+x === 1 ? one : many}`;
     header('Lawyers and agents', '', 0); actions(false); document.body.classList.remove('apv-present'); DIR_OPEN = null; DIR_EDIT = null;
+    // 115: opened from a profile, at that one record: { list, id }
+    const one = DIR_AT && DIR_AT.list === list ? DIR_AT.id : null, at = CUR; DIR_AT = null;
+    if (one) { const r = await PRU.reg(one, law); if (CUR !== at) return; Object.assign(F, dirNew(), { q: r ? r.name : '', gone: !!(r && r.gone) }); DIR_OPEN = one; }
     main().innerHTML = `<div class="view-pad sl dir" id="dirPage"><span class="agent-flag af-plain">Only you see this</span><h1>Lawyers and agents</h1>
       <p class="small" id="dirLine" role="status">Loading...</p>
       <div class="chip-row ld-tabs" role="tablist" aria-label="Which list">${[['lawyers', 'Lawyers', 'directory'], ['agents', 'Agents', 'directory/agents']].map(([k, t, to]) => `<button class="chip" type="button" role="tab" id="dirTab-${k}" data-dirtab="${to}" aria-selected="${k === list}">${t}</button>`).join('')}</div>

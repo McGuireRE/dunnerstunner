@@ -3758,6 +3758,57 @@ details.add-src:not([open]), button.add-src:not([aria-expanded="true"]) { displa
 .tl-steps li:has(> .add-pen) > .tl-tick, .tl-steps li:has(> .add-pen) > .tl-stw { padding-right: 48px; }
 .tl-steps li > .add-pen { position: absolute; right: 2px; top: 12px; margin: 0; }
 @media (prefers-reduced-motion: reduce) { .add-btn { transition: none; } }
+/* 115: Professionals: People | Professionals, the four sides, the tiles' stars, and the order he drags them into (pros-ui.js) */
+.pros-seg { display: flex; margin: 12px 0 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; max-width: 620px; }
+.pros-seg a { flex: 1 1 auto; display: grid; place-items: center; min-height: 44px; padding: 4px 6px; font-size: 15px; font-weight: 600; color: var(--ink); text-decoration: none; text-align: center; }
+.pros-seg a + a { border-left: 1px solid var(--line); }
+.pros-seg a[aria-current] { background: var(--accent-soft); color: var(--accent); }
+.pros-seg a:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; border-radius: 10px; }
+.pros-sides { margin-top: 10px; }
+#prosPage > .add-head > h1 { flex: 1; min-width: 0; margin-bottom: 0; }
+#prosPage > .add-head > .add-btn { margin-top: 6px; }
+.pros-n:empty, #prosFoot:empty { display: none; }
+.pros-n { margin: 10px 2px 0; }
+.pros-g { margin-top: 20px; }
+.pros-gh { display: flex; align-items: baseline; gap: 10px; min-height: 40px; }
+.pros-gh h2 { margin: 0; overflow-wrap: anywhere; }
+.pros-gh > .btn.link { margin-left: auto; align-self: center; min-height: 44px; }
+.pros-g > .small { margin: 0 0 4px; }
+.pros-g .lt-grid { margin-top: 4px; }
+.pros-all { width: 100%; margin-top: 10px; min-height: 46px; }
+.pros-by { color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.pros-star { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.pros-star svg { box-sizing: content-box; padding: 6px; border-radius: 50%; background: var(--surface); box-shadow: 0 0 0 1px var(--line); fill: none; }
+.pros-star[aria-pressed="true"] { color: var(--warn); }
+.pros-star[aria-pressed="true"] svg { fill: currentColor; }
+.pros-star:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 50%; }
+.pros-star:disabled { opacity: .5; }
+.pros-t > .pros-star { position: absolute; z-index: 2; top: 4px; right: 4px; }
+.pros-t .lt-kind { max-width: calc(100% - 62px); }
+.pros-t > .btn-note { margin: 0; padding: 0 11px 10px; }
+.pros-ord { cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; content-visibility: visible; }
+.pros-ord.ord-ghost { opacity: .35; border-style: dashed; }
+.pros-ord strong { font-size: 15px; }
+.pros-mv { display: flex; gap: 8px; margin-top: 8px; }
+.pros-mv .btn { flex: 1; min-height: 44px; padding: 0; font-size: 22px; line-height: 1; }
+.pros-said { position: fixed; z-index: 45; left: 50%; bottom: calc(68px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; align-items: center; gap: 14px; box-sizing: border-box; width: max-content; max-width: calc(100vw - 24px); padding: 8px 16px; border-radius: 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 6px 22px rgb(0 0 0 / .25); font-size: 15.5px; overflow-wrap: anywhere; }
+.pros-said .btn { flex: none; min-height: 44px; }
+.pros-pick { border: 0; margin: 0; padding: 0; min-width: 0; }
+.pros-pick .chip { min-height: 44px; box-sizing: border-box; }
+.pros-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 8px; }
+.pros-pills:empty { display: none; }
+.pros-moved { margin: 0 0 8px; }
+.pros-foot { gap: 4px 18px; }
+.pros-foot .btn.link { min-height: 44px; padding: 4px 0; }
+.pros-own { display: flex; gap: 8px; margin-top: 12px; max-width: 460px; }
+.pros-own input { flex: 1; min-width: 0; }
+#ppPros > .add-head > .pros-star { margin: -6px -8px 0 0; }
+#ppSpec .lt-chip, #ppTrade .lt-chip { white-space: normal; text-align: left; min-height: 44px; flex: 0 1 auto; }
+#ppSpec .lt-chip:disabled { opacity: 1; cursor: default; }
+#prosCheck { margin-top: 12px; }
+#prosCheck > summary { font-weight: 600; min-height: 36px; cursor: pointer; }
+#prosFoot { margin-top: 22px; }
+@media (min-width: 900px) { body.pnav-on .pros-said { bottom: calc(24px + env(safe-area-inset-bottom, 0px)); } }
 </style>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
@@ -15126,6 +15177,368 @@ if (typeof module !== 'undefined' && module.exports) module.exports = (typeof wi
 
 </script>
 <script>
+// Professionals: lawyers, agents and recommended trades on the People page's tiles (Tim, 28 December 2026; PROFESSIONALS-PLAN.md). Rules
+// only: the headings, who comes first, the search, and which side of the People page someone shows on. No page, no database, no storage.
+// A row, whichever list it came from:
+//   { key, contact_id, name, business, kind: 'lawyer' | 'agent' | 'trade', areas: [], property, trades: [], agency, starred, position, find }
+(function () {
+  const NONE = 'Not listed yet';
+  const LAW = ['Property', 'Relationship and family', 'Trusts and wills', 'Business', 'Employment', 'Intellectual property', 'Disputes and court'];
+  const TRADES = ['Builders', 'Architects', 'Painters', 'Roofers', 'Handymen', 'Curtains', 'Designers'];
+  // the register's word, folded, to his heading. A word not here is a heading of its own, so nothing a lawyer lists is ever lost
+  const FROM = { 'property': 0, 'lending': 0, 'selling real estate': 0, 'family': 1, 'relationship property': 1, 'trusts and estates': 2, 'wills and estates': 2, 'company commercial': 3, 'bank finance': 3, 'tax': 3,
+    'employment': 4, 'intellectual property': 5, 'civil litigation': 6, 'mediation': 6, 'arbitration': 6 };
+  const clean = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+  const fold = v => clean(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/['\u2018\u2019`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const once = list => { const seen = new Set(); return list.map(clean).filter(x => x && !seen.has(fold(x)) && seen.add(fold(x))); };
+  const heading = area => { const f = fold(area), i = Object.prototype.hasOwnProperty.call(FROM, f) ? FROM[f] : -1; return i >= 0 ? LAW[i] : LAW.find(h => fold(h) === f) || clean(area); };
+  // property: the directory's own mark, so a Property Law Section member with no area listed is still found under Property
+  const lawHeads = r => { const h = once([...(r.property ? [LAW[0]] : []), ...(r.areas || []).map(heading)]); return h.length ? h : [NONE]; };
+  const heads = r => r.kind === 'lawyer' ? lawHeads(r) : r.kind === 'agent' ? [clean(r.agency) || 'No agency given'] : (t => t.length ? t : [NONE])(once(r.trades || []));
+
+  // a competing agent is never a recommendation
+  const canStar = r => r.kind !== 'agent';
+  const starred = r => canStar(r) && !!r.starred;
+  const byName = (a, b) => clean(a.name || a.business).localeCompare(clean(b.name || b.business), 'en-NZ', { sensitivity: 'base' }) || String(a.key).localeCompare(String(b.key));
+  // the starred first, in the order he dragged them to (one not placed yet goes after those that are), then everyone else A to Z
+  const place = r => Number.isFinite(r.position) ? r.position : Infinity;
+  const order = (a, b) => { const s = starred(b) - starred(a); if (s) return s; if (starred(a) && place(a) !== place(b)) return place(a) < place(b) ? -1 : 1; return byName(a, b); };
+
+  // the headings of one side, in order: the known ones first as listed, any others A to Z, "Not listed yet" last; agencies all A to Z
+  const known = kind => kind === 'lawyer' ? LAW : kind === 'trade' ? TRADES : [];
+  function headOrder(kind) { const K = known(kind).map(fold), at = h => h === NONE ? 1e6 : (i => i < 0 ? 1e5 : i)(K.indexOf(fold(h))); return (a, b) => at(a) - at(b) || a.localeCompare(b, 'en-NZ', { sensitivity: 'base' }); }
+  // [{ head, rows }]. Someone with several specialities is under each. only: one heading, from its chip
+  function groups(rows, kind, only) { const by = new Map();
+    rows.filter(r => r.kind === kind).forEach(r => heads(r).forEach(h => { const k = fold(h); if (!by.has(k)) by.set(k, { head: (known(kind).find(x => fold(x) === k)) || h, rows: [] }); by.get(k).rows.push(r); }));
+    const o = headOrder(kind); return [...by.values()].filter(g => !only || fold(g.head) === fold(only)).sort((a, b) => o(a.head, b.head)).map(g => ({ head: g.head, rows: g.rows.sort(order) })); }
+  // the Starred side: lawyers, then trades and services, each person once
+  const starGroups = rows => [['Lawyers', 'lawyer'], ['Trades and services', 'trade']].map(([head, kind]) => ({ head, rows: rows.filter(r => r.kind === kind && starred(r)).sort(order) })).filter(g => g.rows.length);
+
+  // every word typed is the start of a word in the name, business, a heading, the register's own word, or what the database gave to find
+  // them by; a number is looked for by its digits. So "relationship" and "family" find the same lawyers
+  function finds(q, r) { const f = fold(q); if (!f) return !clean(q); const text = ' ' + fold([r.name, r.business, r.agency, ...heads(r), ...(r.areas || []), ...(r.trades || []), r.find].filter(Boolean).join(' '));
+    if (/^[\d\s()+-]+$/.test(clean(q))) { const d = f.replace(/ /g, ''); return d.length >= 3 && text.replace(/(\d) (?=\d)/g, '$1').includes(d); }
+    return f.split(' ').every(w => text.includes(' ' + w)); }
+
+  // the People side: everyone but those who are only a professional. One with a goal, a home or a next step is on both, as the one person
+  const onPeople = p => !p.professional || p.relationship === 'lead' || !!(p.leads || []).length || !!(p.homes || []).length || !!p.onfile;
+
+  // his order after a drag. ids: the keys on screen under one heading, as dropped. The others starred of that kind keep their places
+  function reorder(rows, kind, ids) { const all = rows.filter(r => r.kind === kind && starred(r)).sort(order).map(r => r.key), want = ids.filter(k => all.includes(k)), set = new Set(want); let i = 0; return all.map(k => set.has(k) ? want[i++] : k); }
+
+  const api = { NONE, LAW, TRADES, fold, heading, heads, canStar, starred, order, groups, starGroups, finds, onPeople, reorder };
+  if (typeof window !== 'undefined') window.PROS = api; else globalThis.PROS = api;
+})();
+
+</script>
+<script>
+// Professionals: the lawyers, agents and recommended trades beside People, on the same picture tiles (Tim, 28 December 2026; 115;
+// PROFESSIONALS-PLAN.md). The headings, the order and the search are pros-core.js's (PROS); who they are, how to reach them and every save are the
+// database's. This page shows what it says and passes his tap on. Every save shows Undo.
+//   const PRU = window.PROSUI(H)
+//     .view(side)             people/professionals and its sides: starred, lawyers, trades, agents
+//     .entry(kind, id)        someone on a register with no profile here yet; it moves to people/<id> once they have one
+//     .switchHTML(on)         People | Professionals, at the top of both pages
+//     .only()                 the people who are professionals: a Set of their ids, for the People page (PROS.onPeople). null: a database before 115
+//     .row(contact)           one person's row, or null
+//     .cardsHTML(row, c)      their part of the person page (c: the person, for what its Contact card says already), and .wire(row, c, redraw)
+//     .needs()                Home's "Needs you" lines: a starred lawyer who has moved or left
+(function () {
+  const P = window.PROS;
+  window.PROSUI = function (H) {
+    const { $, $$, esc, sb, okId, atBtn, plink } = H;
+    const SIDES = [['starred', 'Starred', 'people/professionals'], ['lawyers', 'Lawyers', 'people/professionals/lawyers'], ['trades', 'Trades', 'people/professionals/trades'], ['agents', 'Agents', 'people/professionals/agents']];
+    const KIND = { starred: '', lawyers: 'lawyer', trades: 'trade', agents: 'agent' }, REG = { lawyer: 'the Law Society register', agent: 'the REA register' };
+    const FEW = 6;   // how many show under a heading before "Show all"
+    const V = { d: null, side: 'starred', q: '', only: {}, open: new Set(), arrange: '', pics: null };
+    let CARRY = '';   // words he was looking for on People, brought across once
+    const say = (n, one, many) => `${n} ${n === 1 ? one : many || one + 's'}`, name = r => r.name || r.business || 'Name not known';
+    const nm = t => `<span translate="no">${esc(t)}</span>`, day = d => d ? H.day(d) : '';
+    const STAR = '<svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.4l-5.6 3 1.1-6.3L2.9 9.7l6.3-.9Z"/></svg>';
+    const starHTML = r => !P.canStar(r) || (r.gone && !r.starred) ? '' : `<button class="pros-star" type="button" data-prostar="${esc(r.key)}" aria-pressed="${!!r.starred}" aria-label="${r.starred ? 'Take the star off' : 'Star'} ${esc(name(r))}" title="${r.starred ? 'You recommend them. Tap to take the star off' : 'Star them: someone you recommend'}">${STAR}</button>`;
+    const regId = r => r.lawyer_id || r.licensee_id || null, mine = r => okId(r.contact_id) && !r.archived;
+    const path = r => mine(r) ? 'people/' + r.contact_id : `people/professionals/${r.kind}/${regId(r)}`;
+    const digits = t => String(t || '').replace(/\D/g, '').replace(/^(00)?64(?=\d{7})/, '0'), mobile = t => /^02/.test(digits(t));
+
+    // ── what was done, with Undo: one line over the foot of the page, wherever the tile he tapped has gone. It outlives a redraw, not a new page ──
+    let saidT = 0, saidAt = '';
+    function said(msg, undo) {
+      let b = $('#prosSaid'); if (!b) { b = document.createElement('div'); b.id = 'prosSaid'; b.className = 'pros-said no-print'; b.setAttribute('role', 'status'); document.body.appendChild(b); }
+      saidAt = H.at(); clearTimeout(saidT); b.hidden = false; b.innerHTML = `<span>${msg}</span>${undo ? '<button class="btn link" type="button">Undo</button>' : ''}`;
+      const go = undo && b.querySelector('button'); if (go) go.addEventListener('click', async () => { clearTimeout(saidT); go.disabled = true; const why = await undo(); if (why === true) return said('Undone.'); b.innerHTML = `<span>${esc(why)}</span>`; saidT = setTimeout(quiet, 9000); });
+      saidT = setTimeout(quiet, undo ? 14000 : 5000);
+    }
+    const quiet = () => { const b = $('#prosSaid'); if (b) b.remove(); };
+    // on every change of address: a line about another page goes, unless it is about the profile he was just taken to
+    const moved = () => { if ($('#prosSaid') && saidAt !== H.at()) quiet(); };
+
+    // ── the calls ──
+    async function read() { try { const { data, error } = await sb.rpc('agent_professionals'); return error || !data || !Array.isArray(data.rows) ? { err: error || {} } : data; } catch (e) { return { err: e }; } }
+    async function row(cid) { try { const { data, error } = await sb.rpc('agent_professional', { p_contact: cid }); return error ? null : data; } catch (_) { return null; } }
+    const call = (btn, fn, args, busy) => H.leadCall(btn, fn, args, busy);
+    // a call made from the line at the foot, which has no button of its own to speak under: true, or why not
+    async function quietly(fn, args) { let r; try { r = await sb.rpc(fn, args); } catch (e) { r = { error: e }; } return !r.error ? true : H.netErr(r.error) ? 'Not undone. Check you have signal, then try again.' : (r.error.message || 'Not undone. Try again.') + (/[.!?]$/.test(r.error.message || '.') ? '' : '.'); }
+    // before: how they were, as the save gave it. after: what to draw again
+    const undoOf = (cid, before, after) => !before ? null : async () => { const ok = await quietly('agent_professional_save', { p_contact: cid, p: { undo: before } }); if (ok === true) await after(); return ok; };
+
+    // ── a sheet over the page, for a question ──
+    function sheet(title, body, wire) {
+      const from = document.activeElement; let shut; const d = document.createElement('div'); d.className = 'tl-sheet'; d.id = 'prosSheet';
+      d.innerHTML = `<div class="tl-sheet-in" role="dialog" aria-modal="true" aria-labelledby="prosSheetH"><div class="tl-sheet-top"><h2 id="prosSheetH" tabindex="-1">${title}</h2><button class="btn ghost" type="button" data-prosshut>Close</button></div><div class="tl-sheet-b">${body}</div></div>`;
+      const old = $('#prosSheet'); if (old) old.remove(); (H.main() || document.body).appendChild(d);
+      const done = new Promise(r => { shut = v => { if (!d.isConnected) return r(v); H.gone(d); d.remove(); if (from && from.isConnected) from.focus({ preventScroll: true }); r(v); }; });
+      d.addEventListener('click', e => { if (e.target === d || e.target.closest('[data-prosshut]')) shut(null); });
+      d.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); shut(null); } if (e.key !== 'Tab') return;   // the keyboard stays in it
+        const L = $$('button, input, a[href]', d).filter(x => !x.disabled && x.offsetParent), a = document.activeElement; if (e.shiftKey ? a === L[0] || !L.includes(a) : a === L[L.length - 1]) { e.preventDefault(); L[e.shiftKey ? L.length - 1 : 0].focus(); } });
+      wire(d, shut); const h = $('#prosSheetH'); if (h) h.focus({ preventScroll: true }); return done;
+    }
+
+    // ── a profile of their own, made the first time he stars them, adds a trade or writes something. Asked first who they may already be. Gives the
+    //    database's answer, or null when nothing was made ──
+    async function make(btn, kind, id, p) {
+      const r = await call(btn, 'agent_professional_make', { p_kind: kind, p_register: id, p }); if (!r) return null;
+      if (r.state === 'archived') return bringBack(r.contact_id, r.name, b => make(b, kind, id, p));
+      if (r.state !== 'ask') return r;
+      atBtn(btn, ''); const REL = { lead: 'Lead', contact: 'Contact', client: 'Client', customer: 'Customer' };
+      return sheet('Same person?', `<p class="small">You may have them already. Nothing is joined until you say.</p><ul class="needs" id="prosMaybe">${(r.maybe || []).filter(m => okId(m.id)).map(m => `<li data-maybe="${esc(m.id)}"><div class="what"><strong translate="no">${esc(m.name || 'Name not known')}</strong><span class="small">${esc(m.why)}${m.business && m.business !== m.name ? ', ' + nm(m.business) : ''}. ${m.archived ? 'You archived them' : REL[m.relationship] || 'Contact'}</span></div><span class="needbtns"><button class="btn ghost" type="button" data-yes>${m.archived ? 'Bring them back' : 'Yes, them'}</button></span></li>`).join('')}</ul>
+        <div class="toolbar"><button class="btn primary" type="button" id="prosFresh">No, somebody else</button></div>`, (d, shut) => {
+        $$('[data-yes]', d).forEach(b => b.addEventListener('click', async () => { const m = r.maybe.find(x => x.id === b.closest('li').dataset.maybe); if (m.archived && !await call(b, 'agent_person_restore', { p_contact: m.id })) return; m.archived = false;
+          const x = await make(b, kind, id, Object.assign({}, p, { contact: m.id })); if (x) shut(x); }));
+        const f = $('#prosFresh', d); f.addEventListener('click', async () => { const x = await make(f, kind, id, Object.assign({}, p, { fresh: true })); if (x) shut(x); }); });
+    }
+    const bringBack = (cid, who, then) => sheet('Bring them back?', `<p>You archived ${nm(who || 'this person')}. Their profile comes back as it was, and this is added to it.</p><div class="toolbar"><button class="btn primary" type="button" id="prosBack">Bring them back</button></div>`, (d, shut) => {
+      const b = $('#prosBack', d); b.addEventListener('click', async () => { if (!await call(b, 'agent_person_restore', { p_contact: cid })) return; const x = await then(b); if (x) shut(x); }); });
+
+    // the star, from a tile or a profile. after(answer): draw it
+    async function star(btn, r, after) {
+      const on = !r.starred; if (btn.disabled) return;
+      const x = mine(r) ? await call(btn, 'agent_professional_save', { p_contact: r.contact_id, p: { starred: on } }) : await make(btn, r.kind, regId(r), { starred: true }); if (!x) return;
+      const cid = mine(r) ? r.contact_id : x.contact_id, back = async () => after({ row: await row(cid), contact_id: cid });
+      // someone new here keeps the profile it made them: Undo takes only the star off
+      const undo = x.before ? undoOf(cid, x.before, back) : async () => { const ok = await quietly('agent_professional_save', { p_contact: cid, p: { starred: false } }); if (ok === true) await back(); return ok; };
+      await after(Object.assign({ contact_id: cid }, x)); said(on ? `${nm(name(r))} is starred. They come first now.` : `The star is off ${nm(name(r))}.`, undo);
+    }
+
+    // ── the pages' top ──
+    const switchHTML = on => `<nav class="pros-seg" aria-label="People or professionals">${[['people', 'People', 'people'], ['pros', 'Professionals', 'people/professionals']].map(([k, t, to]) => plink(to, t, k === on ? 'on' : '')).join('')}</nav>`;
+    // plink has no room for aria-current
+    const mark = root => $$('.pros-seg a.on', root).forEach(a => a.setAttribute('aria-current', 'page'));
+    const here = () => !!$('#prosPage') && /^people\/professionals(?:$|\/(?:lawyers|trades|agents)$)/.test(H.at());
+
+    // ── the tiles ──
+    const badge = r => r.no_contact ? 'Do not contact' : r.moved ? (r.moved.gone ? 'Off the register' : 'Moved firm') : r.gone ? 'Off the register' : r.archived ? 'Archived' : r.own ? 'Your agency' : '';
+    const picOf = r => { const D = V.pics; if (!D || !mine(r)) return null; return (D.circles && D.circles.people.get(r.contact_id)) || H.cardPic(D.by.get(r.contact_id)); };
+    const face = r => { const d = picOf(r); return d ? H.picHTML(d, '') : `<span class="lt-ini" aria-hidden="true">${esc(H.initials(name(r)))}</span>`; };
+    const does = r => P.heads(r).filter(h => h !== P.NONE).join(', ');
+    function tile(r, star_) {
+      const b = badge(r), l1 = r.kind === 'agent' ? [r.agency, r.office].filter(Boolean).join(', ') : r.business === r.name ? '' : r.business, l2 = V.side === 'starred' ? does(r) : r.starred ? r.why : '';
+      return `<li class="lt pros-t" data-pros="${esc(r.key)}"><div class="lt-pic">${face(r)}${b ? `<span class="lt-kind">${b}</span>` : ''}</div>
+        <div class="lt-t">${plink(path(r), `<strong translate="no">${mine(r) ? H.dncTag(r.contact_id) : ''}${esc(name(r))}</strong>`, 'lt-go')}${l1 ? `<span class="lt-l" translate="no">${esc(l1)}</span>` : ''}${l2 ? `<span class="lt-by pros-by">${esc(l2)}</span>` : ''}</div>${star_ === false ? '' : starHTML(r)}</li>`;
+    }
+    // putting the starred in order: no links to press by mistake, the drag of the photo grids, and arrows for anyone who can't drag
+    const ordTile = (r, i, n) => `<li class="lt pros-t pros-ord" data-ord="${esc(r.key)}"><div class="lt-pic">${face(r)}<span class="lt-kind ord-n">${i + 1}</span></div><div class="lt-t"><strong translate="no">${esc(name(r))}</strong>
+      <span class="pros-mv"><button class="btn ghost" type="button" data-mv="-1"${i ? '' : ' disabled'} aria-label="Move ${esc(name(r))} earlier">‹</button><button class="btn ghost" type="button" data-mv="1"${i < n - 1 ? '' : ' disabled'} aria-label="Move ${esc(name(r))} later">›</button></span></div></li>`;
+
+    function groupHTML(g, kind) {
+      const k = V.side + '|' + P.fold(g.head), first = g.rows.filter(P.starred).length, cut = Math.max(FEW, first), all = V.open.has(k) || g.rows.length <= cut + 1, L = all ? g.rows : g.rows.slice(0, cut), ord = V.arrange === kind && V.side === 'starred';
+      const tool = V.side === 'starred' && g.rows.length > 1 && !V.q.trim() ? `<button class="btn link" type="button" data-arrange="${kind}">${ord ? 'Done' : 'Put in order'}</button>`
+        : V.side === 'trades' && g.head !== P.NONE ? window.ADDER.icon('pen', `data-rename="${esc(g.head)}"`, 'Rename', 'Rename ' + g.head) : '';
+      return `<section class="pros-g" data-head="${esc(g.head)}"><div class="pros-gh"><h2>${esc(g.head)}</h2><span class="small">${g.rows.length}</span>${tool}</div>${ord ? '<p class="small">Press and hold a picture, then drag it. Or use the arrows.</p>' : ''}
+        <ul class="lt-grid"${ord ? ` id="prosOrd" data-kind="${kind}"` : ''}>${ord ? L.map((r, i) => ordTile(r, i, L.length)).join('') : L.map(r => tile(r)).join('')}</ul>${all ? '' : `<button class="btn ghost pros-all" type="button" data-all="${esc(k)}">Show all ${g.rows.length}</button>`}</section>`;
+    }
+    const ideasOf = r => (r.ideas || []).filter(i => okId(i.id));
+    const ideaHTML = (r, i, who) => `<li data-idea="${esc(i.id)}"><div class="what"><strong>${who ? nm(name(r)) : esc(i.area)}</strong><span class="small">${who ? `${esc(i.area)}${r.business ? ', ' + nm(r.business) : ''}. ` : ''}${/^https:\/\//.test(i.page || '') ? `<a href="${esc(i.page)}" target="_blank" rel="noopener noreferrer">Their firm's website</a>` : 'Their firm\'s website'}, read ${esc(day(i.read_on))}</span></div><span class="needbtns"><button class="btn ghost" type="button" data-ideayes="${esc(i.id)}" aria-label="Yes, ${esc(name(r))}: ${esc(i.area)}">Yes</button><button class="btn ghost" type="button" data-ideano="${esc(i.id)}" aria-label="No, not ${esc(name(r))}: ${esc(i.area)}">No</button></span></li>`;
+
+    function draw() {
+      const out = $('#prosOut'), D = V.d; if (!out || !D) return; const kind = KIND[V.side], q = V.q.trim(), rows = q ? D.rows.filter(r => P.finds(q, r)) : D.rows;
+      const G = kind ? P.groups(rows, kind) : P.starGroups(rows), only = V.only[kind] && G.some(g => P.fold(g.head) === V.only[kind]) ? V.only[kind] : '', shown = only ? G.filter(g => P.fold(g.head) === only) : G;
+      $('#prosTop').innerHTML = kind && G.length > 1 ? `<div class="lt-scroll" role="group" aria-label="${kind === 'agent' ? 'Agency' : kind === 'lawyer' ? 'Speciality' : 'Trade'}">${[['', 'All', null]].concat(G.map(g => [P.fold(g.head), g.head, g.rows.length])).map(([k, t, n]) => `<button class="chip lt-chip" type="button" data-only="${esc(k)}" aria-pressed="${k === only}">${esc(t)}${n == null ? '' : ` <span class="small">${n}</span>`}</button>`).join('')}</div>` : '';
+      // the specialities waiting for his tick, at the top of Lawyers, a few at a time
+      const wait = kind === 'lawyer' && !q ? D.rows.filter(r => r.kind === 'lawyer').flatMap(r => ideasOf(r).map(i => [r, i])) : [], ib = $('#prosIdeas'), was = ib.querySelector('details'), open = was && was.open;
+      ib.innerHTML = wait.length ? `<details class="card tight" id="prosCheck"${open ? ' open' : ''}><summary>Specialities to check <span class="small">${wait.length}</span></summary><p class="small">Read from their firms' own websites. Nothing counts until you say yes.</p><ul class="needs">${wait.slice(0, 10).map(([r, i]) => ideaHTML(r, i, true)).join('')}</ul>${wait.length > 10 ? `<p class="small">The next ones come up as you go.</p>` : ''}</details>` : '';
+      const n = new Set(shown.flatMap(g => g.rows.map(r => r.key))).size, WORD = { starred: ['person you recommend', 'people you recommend'], lawyers: ['lawyer'], trades: ['trade'], agents: ['agent'] }[V.side];
+      // looked for on this side and not found: say where they are
+      const else_ = !q ? [] : SIDES.slice(1).filter(s => s[0] !== V.side).map(s => [s, D.rows.filter(r => r.kind === KIND[s[0]] && P.finds(q, r)).length]).filter(x => x[1]);
+      $('#prosN').innerHTML = q ? `${n ? `${say(n, 'match', 'matches')}.` : 'No one matches here.'}${else_.length ? ' ' + else_.map(([s, c]) => plink(s[2], `${c} under ${s[1]}`)).join(', ') + '.' : ''}` : '';
+      const noOne = { starred: 'No one starred yet. Tap the star on a lawyer or a trade, and they show here first.', lawyers: 'No lawyers on the list yet.', trades: 'No trades yet. Tap the + at the top to add your first builder, painter or designer.', agents: 'No agents on the list yet.' }[V.side];
+      out.innerHTML = shown.length ? shown.map(g => groupHTML(g, kind || (g.head === 'Lawyers' ? 'lawyer' : 'trade'))).join('') : q ? '' : `<div class="card tight"><p class="small" id="prosNone" style="margin:0">${noOne}</p></div>`;
+      const rd = D.read || {}, all = D.rows.filter(r => r.kind === kind), reach = all.filter(r => r.phone || r.email).length;
+      $('#prosFoot').innerHTML = kind === 'lawyer' && rd.lawyers ? `${say(all.length, WORD[0])}, from ${REG.lawyer}, read ${esc(day(rd.lawyers))}. ${plink('directory', 'See the register\'s list')}`
+        : kind === 'agent' && rd.agents ? `${say(all.length, WORD[0])}, from ${REG.agent}, read ${esc(day(rd.agents))}. ${reach ? `${reach} ${reach === 1 ? 'has' : 'have'} a phone or email here, from their agency's own website or from you.` : 'No phone numbers or emails yet: the register has none.'} ${plink('directory/agents', 'See the register\'s list')}` : '';
+      wireOut(); H.thumbs();
+    }
+    function wireOut() {
+      const ul = $('#prosOrd'); if (!ul) return; const kind = ul.dataset.kind;
+      window.DRAGORD.attach(ul, { item: '[data-ord]', onPreview: els => els.forEach((e, i) => { const n = e.querySelector('.ord-n'); if (n) n.textContent = i + 1; }), onOrder: ids => place(kind, ids) });
+    }
+    async function place(kind, ids, how) {
+      const D = V.d, was = P.reorder(D.rows, kind, []), now = P.reorder(D.rows, kind, ids), cids = L => L.map(k => (D.rows.find(r => r.key === k) || {}).contact_id).filter(okId);
+      const set = L => L.forEach((k, i) => { const r = D.rows.find(x => x.key === k); if (r) r.position = i + 1; });
+      set(now); draw(); const f = how && $(`[data-ord="${CSS.escape(how.key)}"] [data-mv="${how.by}"]`), g = f && f.disabled ? f.parentNode.querySelector('button:not([disabled])') : f; if (g) g.focus({ preventScroll: true });
+      const ok = await quietly('agent_professional_order', { p_contacts: cids(now) });
+      if (ok !== true) { set(was); draw(); return said(esc(String(ok).replace('undone', 'saved'))); }
+      said('Order saved.', async () => { const back = await quietly('agent_professional_order', { p_contacts: cids(was) }); if (back === true) { set(was); draw(); } return back; });
+    }
+    // one row as the database has it now, in place of what the page had
+    function put(x) { const D = V.d; if (!D) return; const cid = x.contact_id || (x.row || {}).contact_id, i = D.rows.findIndex(r => (x.row && r.key === x.row.key) || (cid && r.contact_id === cid)); if (x.row) { if (i < 0) D.rows.push(x.row); else D.rows[i] = x.row; } else if (i >= 0) D.rows.splice(i, 1); }
+    async function again() { const d = await read(); if (!d.err) { V.d = d; if (here()) draw(); } }
+    async function pics() {
+      const ids = [...new Set((V.d ? V.d.rows : []).filter(mine).map(r => r.contact_id))]; if (!ids.length) { V.pics = { by: new Map(), circles: null }; return; }
+      const [by, circles] = await Promise.all([H.picsLoad(ids, 'contact_id'), H.circles()]); V.pics = { by, circles }; if (here()) draw();
+    }
+
+    // ── adding a trade ──
+    let KEY = '';   // the page's own mark on this one, so a tap sent twice never makes two
+    const tradeList = () => { const X = (V.d && V.d.trades) || [], off = new Set(X.filter(t => t.hidden).map(t => P.fold(t.item))), seen = new Set();
+      return P.TRADES.filter(t => !off.has(P.fold(t))).concat(X.filter(t => !t.hidden).map(t => t.item), ((V.d && V.d.rows) || []).flatMap(r => r.trades || [])).filter(t => P.fold(t) && !seen.has(P.fold(t)) && seen.add(P.fold(t))); };
+    const pickHTML = (list, on, attr) => list.map(t => `<label class="chip"><input type="checkbox" ${attr}="${esc(t)}"${on.some(x => P.fold(x) === P.fold(t)) ? ' checked' : ''}>${esc(t)}</label>`).join('');
+    const addHTML = () => `<details class="card tight add-src" id="prosAdd"><summary>Add someone you recommend</summary>
+      <p class="small">A builder, painter, designer or anyone else. Lawyers and agents are on their lists already: find them there.</p>
+      <label class="f" for="paName">Name</label><input type="text" id="paName" maxlength="200" autocomplete="off" autocapitalize="words">
+      <label class="f" for="paBiz">Business <span class="opt">(either one will do)</span></label><input type="text" id="paBiz" maxlength="200" autocomplete="off" autocapitalize="words">
+      <fieldset class="pros-pick"><legend class="f">What they do</legend><div class="chip-row" id="paTrades"></div><label class="f" for="paOther">Something else <span class="opt">(one or two words)</span></label><input type="text" id="paOther" maxlength="80" autocomplete="off" placeholder="Plumbers"></fieldset>
+      <div class="row2 stack"><div><label class="f" for="paPhone">Phone</label><input type="tel" id="paPhone" maxlength="60" autocomplete="off"></div><div><label class="f" for="paEmail">Email</label><input type="email" id="paEmail" maxlength="254" autocomplete="off"></div></div>
+      <label class="f" for="paWeb">Website</label><input type="text" id="paWeb" inputmode="url" maxlength="300" autocomplete="off" autocapitalize="none">
+      <label class="f" for="paWhy">Why you recommend them <span class="opt">(your own line)</span></label><textarea id="paWhy" rows="2" maxlength="300"></textarea>
+      <div class="chip-row"><label class="chip"><input type="checkbox" id="paStar" checked>Star them</label></div>
+      <div class="toolbar"><button class="btn primary" type="button" id="paSave">Add</button></div></details>`;
+    function wireAdd() {
+      const box = $('#prosAdd'), b = $('#paSave'); if (!box) return; const fill = () => { const on = $$('[data-pt]:checked', box).map(x => x.dataset.pt); $('#paTrades').innerHTML = pickHTML(tradeList(), on, 'data-pt'); };
+      fill(); box.addEventListener('toggle', () => { if (box.open) fill(); });
+      b.addEventListener('click', async () => {
+        const v = id => $('#' + id).value.replace(/\s+/g, ' ').trim(), trades = $$('[data-pt]:checked', box).map(x => x.dataset.pt).concat(v('paOther') || []);
+        if (!v('paName') && !v('paBiz')) { atBtn(b, 'Add their name, or their business.', 'err'); return $('#paName').focus(); }
+        if (!trades.length) return atBtn(b, 'Choose what they do.', 'err');
+        KEY ||= 'pros-' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 12));
+        const p = { key: KEY, trades, starred: $('#paStar').checked }; [['name', 'paName'], ['business', 'paBiz'], ['phone', 'paPhone'], ['email', 'paEmail'], ['website', 'paWeb'], ['why', 'paWhy']].forEach(([k, id]) => { if (v(id)) p[k] = v(id); });
+        const x = await make(b, 'trade', null, p); if (!x) return; KEY = ''; const who = name(x.row || { name: p.name || p.business });
+        H.gone(box); await again();   // the list, with a trade of his own on it
+        if (!here()) return; $$('input[type="text"], input[type="tel"], input[type="email"], textarea', box).forEach(i => { i.value = ''; }); $$('[data-pt]', box).forEach(i => { i.checked = false; }); $('#paStar').checked = true; atBtn(b, ''); box.open = false;
+        V.only.trade = ''; if (V.side !== 'trades' && !(p.starred && V.side === 'starred')) await H.go('people/professionals/trades');
+        said(`${nm(who)} is ${x.state === 'there' ? 'here already, and ' + (trades.length ? 'updated' : 'unchanged') : 'added'}. ${plink('people/' + x.contact_id, 'Open their page')}`, x.before ? undoOf(x.contact_id, x.before, again) : null);
+      });
+    }
+    function rename(head) {
+      return sheet('Rename a trade', `<label class="f" for="prNew">New name for ${esc(head)}</label><input type="text" id="prNew" maxlength="80" value="${esc(head)}" autocomplete="off"><p class="small">Changes it for everyone under it.</p><div class="toolbar"><button class="btn primary" type="button" id="prSave">Save</button></div>`, (d, shut) => {
+        const b = $('#prSave', d), i = $('#prNew', d); i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); b.click(); } });
+        b.addEventListener('click', async () => { const to = i.value.replace(/\s+/g, ' ').trim(); if (!to) return atBtn(b, 'Type its new name.', 'err'); if (to === head) return shut(null);
+          const x = await call(b, 'agent_trade_rename', { p_from: head, p_to: to }); if (!x) return; shut(x); V.only.trade = ''; await again();
+          said(`${esc(head)} is ${esc(to)} now.`, async () => { const ok = await quietly('agent_trade_rename', { p_from: to, p_to: head }); if (ok === true) await again(); return ok; }); }); });
+    }
+    // Yes or No to a speciality read from a firm's website
+    async function idea(b, yes, after) {
+      const id = yes ? b.dataset.ideayes : b.dataset.ideano, x = await call(b, 'agent_area_idea', { p_id: id, p_yes: yes }); if (!x) return;
+      await after(); said(yes ? 'Added to their specialities.' : 'Left off.', async () => { const ok = await quietly('agent_area_idea', { p_id: id, p_yes: null }); if (ok === true) await after(); return ok; });
+    }
+
+    async function view(side) {
+      const stay = !!$('#prosPage'); H.header('People', '', 0); H.actions(false); moved(); if (!stay || CARRY) V.q = CARRY; CARRY = ''; V.side = SIDES.some(s => s[0] === side) ? side : 'starred'; V.arrange = '';
+      const words = { starred: 'Name, business or speciality', lawyers: 'Name, firm or speciality', trades: 'Name, business or trade', agents: 'Name, agency or office' }[V.side];
+      H.main().innerHTML = `<div class="view-pad" id="prosPage"><span class="agent-flag af-plain">Only you see this</span>
+        <div class="add-head"><h1>People ${H.qm('The lawyers, agents and trades you know or recommend. Star the ones you recommend, and they come first under every heading. A tile opens their page, where you can add a photo, a header, notes and why you recommend them. Agents can\'t be starred: a competing agent isn\'t a recommendation.')}</h1>${window.ADDER.btn([['Someone you recommend', '#prosAdd', '#paName']])}</div>${H.dncMiss()}
+        ${switchHTML('pros')}<nav class="pros-seg pros-sides" aria-label="Which professionals">${SIDES.map(([k, t, to]) => plink(to, t, k === V.side ? 'on' : '')).join('')}</nav>
+        ${addHTML()}<div class="lt-find no-print"><input type="search" id="prosQ" data-nodirty autocomplete="off" enterkeyhint="search" placeholder="${words}" aria-label="${words}" value="${esc(V.q)}"></div>
+        <div id="prosTop"></div><p class="small pros-n" id="prosN" role="status"></p><div id="prosIdeas"></div><div id="prosOut"><div class="loading">Loading...</div></div><p class="small" id="prosFoot"></p></div>`;
+      const page = $('#prosPage'); mark(page); wireAdd(); if (V.d) draw(); if (!stay) H.top();
+      $('#prosQ').addEventListener('input', e => { V.q = e.target.value; V.arrange = ''; if (V.d) draw(); });
+      page.addEventListener('click', e => { const t = s => e.target.closest(s), find = k => V.d.rows.find(r => r.key === k); let b;
+        if ((b = t('[data-prostar]'))) return star(b, find(b.dataset.prostar), async x => { const k = b.dataset.prostar, head = (b.closest('[data-head]') || { dataset: {} }).dataset.head; put(x); if (here()) { draw(); if (!mine(find(k) || {})) return; } if (x.state === 'made') pics(); const n = here() && [...$$('[data-prostar]')].filter(y => y.dataset.prostar === k); if (n && n.length) (n.find(y => y.closest('[data-head]').dataset.head === head) || n[0]).focus({ preventScroll: true }); });
+        if ((b = t('[data-only]'))) { const kind = KIND[V.side]; V.only[kind] = V.only[kind] === b.dataset.only ? '' : b.dataset.only; draw(); const c = $(`[data-only="${CSS.escape(V.only[kind])}"]`); if (c) { c.focus({ preventScroll: true }); c.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } return; }
+        if ((b = t('[data-all]'))) { V.open.add(b.dataset.all); const g = b.closest('[data-head]').dataset.head, at = b.closest('[data-head]').querySelectorAll('li').length; draw(); const s = $$('[data-head]').find(x => x.dataset.head === g), l = s && s.querySelectorAll('.lt-go')[at]; if (l) l.focus({ preventScroll: true }); return; }
+        if ((b = t('[data-arrange]'))) { V.arrange = V.arrange === b.dataset.arrange ? '' : b.dataset.arrange; const k = b.dataset.arrange; draw(); const f = $(`[data-arrange="${k}"]`); if (f) f.focus({ preventScroll: true }); return; }
+        if ((b = t('[data-mv]'))) { const li = b.closest('[data-ord]'), ids = $$('[data-ord]', li.parentNode).map(x => x.dataset.ord), i = ids.indexOf(li.dataset.ord), j = i + +b.dataset.mv; if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; return place(li.parentNode.dataset.kind, ids, { key: li.dataset.ord, by: b.dataset.mv }); }
+        if ((b = t('[data-rename]'))) return rename(b.dataset.rename);
+        if ((b = t('[data-ideayes], [data-ideano]'))) return idea(b, !!b.dataset.ideayes, again); });
+      const at = H.at(), [d] = await Promise.all([read(), H.dncLoad()]); if (H.at() !== at || !here()) return;
+      if (d.err) { if (!V.d) $('#prosOut').innerHTML = `<div class="card warnc tight" id="prosErr"><p class="small" style="margin:0">${H.netErr(d.err) ? 'The list didn\'t load. Check you have signal, then open this page again.' : 'The list didn\'t load. Try again in a moment.'}</p></div>`; return; }
+      V.d = d; const add = $('#prosAdd'); if (!add.open) add.dispatchEvent(new Event('toggle')); $('#paTrades').innerHTML = pickHTML(tradeList(), $$('[data-pt]:checked', add).map(x => x.dataset.pt), 'data-pt'); draw(); pics();
+    }
+
+    // ── on their page ──
+    const fact = (k, v, w) => `<div class="pf-fact${w ? ' w' : ''}"><span class="k">${k}</span><span class="v">${v}</span></div>`;
+    const TITLE = { lawyer: 'Lawyer', agent: 'Agent', trade: 'Trade or service' };
+    // c: the person, or null on the page of someone with no profile yet
+    function cardsHTML(r, c) {
+      if (!r) return ''; const M = (c && c.methods) || [], has = v => M.some(m => (digits(v).length > 5 && digits(m.value) === digits(v)) || String(m.value).toLowerCase() === String(v).toLowerCase()), D = r.details, law = r.kind === 'lawyer', ag = r.kind === 'agent', web = D && /^https:\/\//.test(D.page || '');
+      const facts = [r.business && r.kind !== 'trade' && fact(law ? 'Firm' : 'Agency', nm(ag ? [r.agency, r.office].filter(Boolean).join(', ') : r.business), true), r.phone && !has(r.phone) && fact('Phone', H.telHTML(r.phone)), r.email && !has(r.email) && fact('Email', `<a href="${esc(H.mailto(r.email))}" translate="no">${esc(r.email)}</a>`, true), law && r.address && fact('Address', nm(r.address), true)].filter(Boolean).join('');
+      const heads = P.heads(r).filter(h => h !== P.NONE), trades = r.kind === 'trade' ? tradeList().concat((r.trades || []).filter(t => !tradeList().some(x => P.fold(x) === P.fold(t)))) : [];
+      const m = r.moved, note = m ? `<div class="card warnc tight pros-moved" id="prosMoved"><p class="small" style="margin:0">${m.gone ? `No longer on ${REG.lawyer}. Last seen on it ${esc(day(r.last_seen))}.` : `Moved from ${nm(m.was || 'no firm')} to ${nm(m.now || 'no firm given')}, on ${REG.lawyer}.`} They are still starred.</p><button class="btn ghost" type="button" id="prosSeen">Seen</button></div>` : r.gone ? `<p class="small" id="prosGone">No longer on ${REG[r.kind]}. Last seen on it ${esc(day(r.last_seen))}.</p>` : '';
+      const from = !ag ? '' : D && D.read_on ? `<p class="small" id="prosFrom">${r.typed ? 'What you typed comes first. The rest is from' : 'From'} ${web ? `<a href="${esc(D.page)}" target="_blank" rel="noopener noreferrer">their agency's own website</a>` : 'their agency\'s own website'}, read ${esc(day(D.read_on))}. For calling or emailing them about one thing, not for bulk emails.</p>${D.was_at ? `<p class="small" id="prosWas">That was when they were at ${nm(D.was_at)}, so it may not reach them now${[D.old_phone, D.old_email].filter(Boolean).length ? ': ' + nm([D.old_phone, D.old_email].filter(Boolean).join(', ')) : ''}.</p>` : ''}` : r.phone || r.email ? '' : '<p class="small" id="prosFrom">No phone or email yet. The register has none.</p>';
+      const own = ag && (r.typed || !c), locked = law && (r.section || r.accredited);   // the register says they are a property lawyer: that isn't his to turn off here
+      const chips = law ? P.LAW.concat(heads.filter(h => !P.LAW.some(x => P.fold(x) === P.fold(h)))) : [];
+      return `<section class="card tight" id="ppPros" data-key="${esc(r.key)}"><div class="add-head"><h2>${TITLE[r.kind]}</h2>${starHTML(r)}</div>
+          <p class="pros-pills">${heads.filter(() => !ag).map(h => `<span class="pill">${esc(h)}</span>`).join('')}${r.starred ? '<span class="pill okp">You recommend</span>' : ''}${r.own ? '<span class="pill okp">Your agency</span>' : ''}${ag && r.licence ? `<span class="small">Licence ${esc(r.licence)}</span>` : ''}</p>${note}
+          ${facts ? `<div class="pf-facts">${facts}</div>` : ''}${from}
+          ${own ? `<details class="pf-edit" id="prosOwn"><summary>${r.phone || r.email ? 'Change their phone or email' : 'Add their phone or email'}</summary><label class="f" for="poPhone">Phone</label><input type="tel" id="poPhone" maxlength="60" autocomplete="off" value="${esc(r.phone || '')}"><label class="f" for="poEmail">Email</label><input type="email" id="poEmail" maxlength="254" autocomplete="off" value="${esc(r.email || '')}"><p class="small">What you type is kept as yours.</p><div class="toolbar"><button class="btn primary" type="button" id="poSave">Save</button>${r.typed ? `<button class="btn ghost" type="button" id="poWeb">${D && D.read_on ? 'Use their website\'s' : 'Take yours off'}</button>` : ''}</div></details>` : ''}
+          <div class="toolbar pros-foot">${r.kind !== 'trade' ? `<button class="btn link" type="button" id="prosReg">Correct their register entry</button>` : ''}${c ? `<button class="btn link" type="button" id="prosOff">${r.kind === 'trade' ? 'Take them off Trades' : 'That\'s not them'}</button>` : ''}</div></section>
+        ${ag ? '' : `<section class="card tight" id="ppWhy">${window.ADDER.head('Why you recommend them', !r.why && [['why you recommend them', '#prosWhy', '#pwT']], r.why && ['why you recommend them', '#prosWhy', '#pwT'])}<p id="prosWhyV"${r.why ? '' : ' class="small"'}>${r.why ? esc(r.why) : 'Nothing written yet.'}</p>
+          <details class="pf-edit add-src" id="prosWhy"><summary>Your own line about them</summary><label class="f" for="pwT">Your own line about them</label><textarea id="pwT" rows="3" maxlength="300">${esc(r.why || '')}</textarea><div class="toolbar"><button class="btn primary" type="button" id="pwSave">Save</button></div></details></section>`}
+        ${law ? `<section class="card tight" id="ppSpec"><h2>Specialities</h2><p class="small">Tap to change. An update from the register won't undo it.</p><div class="chip-row">${chips.map(h => { const on = heads.some(x => P.fold(x) === P.fold(h)), lk = locked && h === P.LAW[0]; return `<button class="chip lt-chip" type="button" data-spec="${esc(h)}" aria-pressed="${on}"${lk ? ' disabled title="The register lists them as a property lawyer"' : ''}>${esc(h)}</button>`; }).join('')}</div>
+          <div class="pros-own"><input type="text" id="psOther" data-nodirty maxlength="100" autocomplete="off" placeholder="Another speciality" aria-label="Another speciality"><button class="btn ghost" type="button" id="psAdd">Add</button></div>
+          ${ideasOf(r).length ? `<h3>To check</h3><ul class="needs" id="prosIdeaL">${ideasOf(r).map(i => ideaHTML(r, i, false)).join('')}</ul>` : ''}</section>` : ''}
+        ${r.kind === 'trade' ? `<section class="card tight" id="ppTrade"><h2>What they do</h2><div class="chip-row">${trades.map(t => `<button class="chip lt-chip" type="button" data-trade="${esc(t)}" aria-pressed="${(r.trades || []).some(x => P.fold(x) === P.fold(t))}">${esc(t)}</button>`).join('')}</div>
+          <div class="pros-own"><input type="text" id="ptOther" data-nodirty maxlength="80" autocomplete="off" placeholder="Something else" aria-label="Something else they do"><button class="btn ghost" type="button" id="ptAdd">Add</button></div></section>` : ''}`;
+    }
+    // redraw(): draws their page again. On the page of someone with no profile yet, a save that makes one takes him to it
+    function wire(r, c, redraw) {
+      const box = $('#ppPros'); if (!r || !box) return; const cid = c && c.id, on = (id, f) => { const b = $('#' + id); if (b) b.addEventListener('click', () => f(b)); };
+      if (V.d) put({ row: r });
+      const after = async x => { if (!c && x && okId(x.contact_id)) return H.go('people/' + x.contact_id, true); return redraw(); };
+      const save = async (b, p, msg) => { const x = c ? await call(b, 'agent_professional_save', { p_contact: cid, p }) : await make(b, r.kind, regId(r), p); if (!x) return; if (x.row && V.d) put(x); await after(x); said(msg, c ? undoOf(cid, x.before, redraw) : null); };
+      const st = $('[data-prostar]', box); if (st) st.addEventListener('click', () => star(st, r, async x => { if (V.d) put(x); await after(x); const n = $('#ppPros [data-prostar]'); if (n) n.focus({ preventScroll: true }); }));
+      on('prosSeen', b => save(b, { seen: true }, 'Marked as seen.'));
+      on('pwSave', b => { const t = $('#pwT').value.trim(); if (t === (r.why || '')) return atBtn(b, 'Nothing changed.', 'ok'); return save(b, { why: t }, 'Saved.'); });
+      on('prosReg', () => H.register(r.kind === 'lawyer' ? 'lawyers' : 'agents', regId(r)));
+      on('prosOff', b => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = r.kind === 'trade' ? 'Tap again to take them off' : `Tap again: they aren't this ${r.kind}`; return; } return save(b, r.kind === 'trade' ? { off: true } : { apart: true }, r.kind === 'trade' ? 'They are off Trades. Their page and everything on it stays.' : 'Taken apart from the register. This page stays, and the ' + r.kind + ' is on the list on their own.'); });
+      // a trade: at least one, each saved as it is tapped
+      const trades = (b, L) => L.length ? save(b, { trades: L }, 'Saved.') : atBtn(b, 'Keep at least one, or take them off Trades.', 'err'), f = P.fold, cur = r.trades || [];
+      $$('[data-trade]').forEach(b => b.addEventListener('click', () => { const t = b.dataset.trade, has = cur.some(x => f(x) === f(t)); return trades(b, has ? cur.filter(x => f(x) !== f(t)) : cur.concat(t)); }));
+      on('ptAdd', b => { const t = $('#ptOther').value.replace(/\s+/g, ' ').trim(); return !t ? atBtn(b, 'Type what they do.', 'err') : cur.some(x => f(x) === f(t)) ? atBtn(b, 'That is there already.', 'ok') : trades(b, cur.concat(t)); });
+      // a lawyer's specialities are his correction of the register's (directory_corrections), so a refresh leaves them alone
+      const was = r.areas || [], areas = async (b, L) => { const x = await call(b, 'agent_directory_correct', { p_kind: 'lawyer', p_id: r.lawyer_id, p_field: 'areas', p_value: L }); if (!x) return; await redraw();
+        said('Saved.', async () => { const ok = await quietly('agent_directory_correct', { p_kind: 'lawyer', p_id: r.lawyer_id, p_field: 'areas', p_value: was }); if (ok === true) await redraw(); return ok; }); };
+      $$('[data-spec]').forEach(b => b.addEventListener('click', () => { const h = b.dataset.spec; return areas(b, b.getAttribute('aria-pressed') === 'true' ? was.filter(a => f(P.heading(a)) !== f(h)) : was.concat(h)); }));
+      on('psAdd', b => { const t = $('#psOther').value.replace(/\s+/g, ' ').trim(); return !t ? atBtn(b, 'Type a speciality.', 'err') : was.some(a => f(a) === f(t)) ? atBtn(b, 'That is there already.', 'ok') : areas(b, was.concat(t)); });
+      [['ptOther', 'ptAdd'], ['psOther', 'psAdd']].forEach(([i, b]) => { const x = $('#' + i); if (x) x.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#' + b).click(); } }); });
+      $$('#prosIdeaL [data-ideayes], #prosIdeaL [data-ideano]').forEach(b => b.addEventListener('click', () => idea(b, !!b.dataset.ideayes, redraw)));
+      const own = async (b, p, msg) => { const x = await call(b, 'agent_details_set', { p_licensee: r.licensee_id, p }); if (!x) return; await redraw(); said(msg, async () => { const ok = await quietly('agent_details_set', { p_licensee: r.licensee_id, p: { phone: x.before.phone, email: x.before.email } }); if (ok === true) await redraw(); return ok; }); };
+      on('poSave', b => { const p = {}, ph = $('#poPhone').value.trim(), em = $('#poEmail').value.trim(); if (ph !== (r.phone || '')) p.phone = ph; if (em !== (r.email || '')) p.email = em; return Object.keys(p).length ? own(b, p, 'Saved as yours.') : atBtn(b, 'Nothing changed.', 'ok'); });
+      on('poWeb', b => own(b, { phone: null, email: null }, 'Yours are taken off.'));
+    }
+    // the quick ways to reach someone on a register, before they have a profile
+    const reachHTML = r => { if (r.no_contact) return ''; const b = (href, t) => `<a class="btn ghost" href="${esc(href)}">${t}</a>`, tel = H.dial(r.phone || ''), o = [tel && b('tel:' + tel, 'Call'), tel && mobile(r.phone) && b('sms:' + tel, 'Text'), r.email && b(H.mailto(r.email), 'Email')].filter(Boolean); return o.length ? `<div class="toolbar pf-reach no-print" id="pfReach">${o.join('')}</div>` : ''; };
+    async function entry(kind, id) {
+      H.header('Person', '', 0); H.actions(false); moved(); const at = H.at(), key = (kind === 'lawyer' ? 'l:' : 'a:') + id, first = !$('#prosEntry'); if (first) H.main().innerHTML = '<div class="loading">Loading...</div>';
+      const d = await read(); if (H.at() !== at) return; if (!d.err) V.d = d;
+      const r = (V.d && V.d.rows || []).find(x => x.key === key); if (!r) return H.missing(d.err ? 'This page didn\'t load. Check you have signal, then try again.' : '');
+      if (mine(r)) return H.go('people/' + r.contact_id, true);
+      H.main().innerHTML = `<div class="view-pad ld-page" id="prosEntry">${H.headHTML({ kind: 'person', id: 'new-' + id, name: r.name, sub: `<span class="pill">${TITLE[kind]}</span>` })}
+        ${reachHTML(r)}${cardsHTML(r, null)}
+        <section class="card tight" id="prosMake"><h2>Photos, notes and history</h2><p class="small">${r.archived ? 'You archived their page. Bring it back to use it again.' : 'They are on the register list only. Give them a page here to add a photo, a header, notes and a diary.'}</p><div class="toolbar"><button class="btn ghost" type="button" id="prosMakeGo">${r.archived ? 'Bring their page back' : 'Give them a page'}</button></div></section></div>`;
+      if (first) H.top(); wire(r, null, () => entry(kind, id));
+      const go = async b => { const x = await make(b, kind, id, {}); if (x) { V.d = null; H.go('people/' + x.contact_id, true); } }, m = $('#prosMakeGo'), c = $('[data-pf-circle]'); m.addEventListener('click', () => go(m));
+      if (c) { c.setAttribute('aria-label', 'Give them a page, to add a photo'); c.addEventListener('click', () => go(m)); }
+    }
+
+    // ── for the People page and Home: small reads, never the whole list ──
+    async function only() { try { const { data, error } = await sb.from('professionals').select('contact_id'); return error || !Array.isArray(data) ? null : new Set(data.map(x => x.contact_id)); } catch (_) { return null; } }
+    async function needs() {
+      try {
+        const { data, error } = await sb.from('professionals').select('contact_id,lawyer_id,starred_at,firm_seen,gone_seen'); if (error) return []; const S = (data || []).filter(x => x.starred_at && okId(x.lawyer_id)); if (!S.length) return [];
+        const L = new Map(((await sb.from('lawyers').select('id,firm_id,gone_at').in('id', S.map(x => x.lawyer_id))).data || []).map(l => [l.id, l])), when = t => t ? Date.parse(t) : 0;
+        const M = S.map(x => [x, L.get(x.lawyer_id)]).filter(([x, l]) => l && ((x.firm_seen || null) !== (l.firm_id || null) || (l.gone_at && when(l.gone_at) !== when(x.gone_seen)))); if (!M.length) return [];
+        const C = new Map(((await sb.from('crm_contacts').select('id,display_name,archived_at').in('id', M.map(([x]) => x.contact_id))).data || []).map(c => [c.id, c]));
+        return M.filter(([x]) => C.get(x.contact_id) && !C.get(x.contact_id).archived_at).map(([x, l]) => ({ what: `${C.get(x.contact_id).display_name || 'A lawyer you starred'} ${l.gone_at ? 'is off the Law Society register' : 'has changed firm'}`, where: '', sub: 'A lawyer you recommend', goText: 'Have a look', go: () => H.go('people/' + x.contact_id) }));
+      } catch (_) { return []; }
+    }
+    // the name an entry goes by, to open the register's list at it
+    async function reg(id, law) { try { const [a, b] = await Promise.all([sb.from(law ? 'lawyers' : 'licensees').select('name,gone_at').eq('id', id).maybeSingle(), sb.from('directory_corrections').select('value').eq('record_id', id).eq('field', 'name').is('cleared_at', null)]); return a.data ? { name: String((((b.data || [])[0]) || {}).value || a.data.name), gone: !!a.data.gone_at } : null; } catch (_) { return null; } }
+    return { reg, view, entry, switchHTML, mark, only, row, cardsHTML, wire, needs, moved, search: q => { CARRY = q; } };
+  };
+})();
+
+</script>
+<script>
 // Tell Claude, Tim's side (111; onboarding/TELL-CLAUDE-PLAN.md): what Claude filed, on Home and on the page it was filed on, each with Undo; what
 // waits for his yes; the page where he connects Claude and turns it off; and the photo link's landing. The rules are the database's: this page only
 // shows what it says and passes his tap on. Claude's words are shown as plain text, never as anything else.
@@ -19316,6 +19729,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       (await dyNeeds()).forEach(n => needs.push(n));    // 100: the diary's accounts to approve and its next steps due
       (await metNeeds()).forEach(n => needs.push(n));   // 101: someone he met who may be someone he already had
       (await capNeeds()).forEach(n => needs.push(n));   // 060: kept quick captures that need his tap (they live on this phone)
+      (await PRU.needs()).forEach(n => needs.push(n));   // 115: a lawyer he recommends has moved, or left the register
       const dn = dblNeed(((await dblList()) || {}).pairs || []); if (dn) needs.push(dn); }   // 097: possible doubles, one line, only while there are some
     return { props, rows, pls: pls.filter(p => p.status !== 'closed'), needs };
   }
@@ -28395,6 +28809,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('diary/:id/gaps', 'diaryGaps', e => viewDiaryGaps(e)),
     R('diary/:id/account', 'diaryAccount', e => viewDiaryAccount(e)),
     R('people', 'people', () => viewPortalPeople()),
+    // 115: Professionals, the other side of People, before people/:id, which would take the word as an id
+    R('people/professionals(?:/(lawyers|trades|agents))?', 'people', s => PRU.view(s || 'starred')),
+    R('people/professionals/(lawyer|agent)/:id', 'person', (k, id) => PRU.entry(k, id)),
     R('people/:id', 'person', c => viewPerson(c)),   // 059, 105: the one page for a person
     R('people/:id/goals/:id', 'person', c => viewPerson(c)),   // the same page, with that goal open (viewPerson reads it from the address)
     // 059: Leads takes the Processes place in the menu. The old Processes address opens Home (its steps are on Home's Start);
@@ -28469,7 +28886,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function portalOpen(path) {
     tlShowEnd();   // Show the campaign ends when an address opens, and only then
     const hit = ROUTES.map(([re, view, open]) => [re.exec(path), view, open]).find(x => x[0]);
-    NAV_SEQ++; NAV_FRESH = null; CUR = path; PAD_STARTED = padStartedKept(path); portalView(hit ? hit[1] : '');
+    NAV_SEQ++; NAV_FRESH = null; CUR = path; PRU.moved(); PAD_STARTED = padStartedKept(path); portalView(hit ? hit[1] : '');
     { const cs = $('#capSent'); if (cs && cs.dataset.at !== path) cs.remove(); }   // "Saved to Leads" belonged to the page he was on
     if (!hit) { portalChrome(); return viewPortalMissing(); }
     // 060: opened with no signal: a page that needs the records says so in one line, and opens by itself when the signal returns
@@ -28533,6 +28950,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (/^processes\/.+/.test(path)) return ['', 'Home'];   // 059: the process pages go up to Home, where their steps now are
     if ((m = new RegExp(`^diary/${id}/(tags|gaps|account)$`).exec(path))) return [`diary/${m[1]}`, 'Diary entry'];   // 100 (the add screen has its own Close)
     if (new RegExp(`^diary/(?!new$)${id}$`).test(path)) return ['diary', 'Diary'];
+    if (/^people\/professionals(?:$|\/(?:lawyers|trades|agents)$)/.test(path)) return null;   // 115: beside People, by the switch at its top
+    if ((m = /^people\/professionals\/(lawyer|agent)\//.exec(path))) return [`people/professionals/${m[1]}s`, m[1] === 'lawyer' ? 'Lawyers' : 'Agents'];
     if (/^people\/.+/.test(path)) return ['people', 'People'];
     if (/^leads\/.+/.test(path)) return ['leads', 'Leads'];
     if ((m = new RegExp(`^prospecting/batch/${id}/${id}$`).exec(path))) return [`prospecting/batch/${m[1]}`, 'Batch'];
@@ -28773,7 +29192,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="ph-rows" id="pStart">${PROC_STEPS.map(([id, path, tile_], i) => homeRow(`data-step="${id}"`, path, procStepText(tile_).name, HOME_SHORT[id], i + 1)).join('')}</div>
         <details class="p-soon" id="pSoon"><summary>Coming soon</summary>${PROC_SOON.map(([id, name, desc]) => `<p class="small" id="${id}"><strong>${esc(name)}</strong>. ${esc(desc)}</p>`).join('')}</details></div>
       ${/* Tim, 8 Dec 2026: "make the sales library accessible via a button under the dashboard. I regularly need to check when i am chatting with people." It is first in Look up */ ''}
-      <div class="ph-panel" id="pTileLook" hidden><div class="ph-rows" id="pLookUp">${homeRow('data-look="sales"', 'appraisals/sales', 'Sales library', 'Every sale on record')}${homeRow('data-look="directory"', 'directory', 'Lawyers and agents', 'Every one on the registers')}${homeRow('data-look="reply"', 'prospecting/reply', 'Someone replied', 'To a letter or a flyer')}</div></div>`;
+      <div class="ph-panel" id="pTileLook" hidden><div class="ph-rows" id="pLookUp">${homeRow('data-look="sales"', 'appraisals/sales', 'Sales library', 'Every sale on record')}${homeRow('data-look="directory"', 'people/professionals/lawyers', 'Lawyers, agents and trades', 'Who to call, and who you recommend')}${homeRow('data-look="reply"', 'prospecting/reply', 'Someone replied', 'To a letter or a flyer')}</div></div>`;
   }
   // the Feed: what needs him, then the news (what a vendor did that asks nothing of him). Done and the like redraw this and nothing else.
   let HOME_SEQ = 0, HOME_N = 0;   // HOME_N: how many need him, without what waits from Claude (111), which has its own cards above the rest
@@ -28872,11 +29291,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // still a lead, never the people of a file in Removed, never a lead's property.
     // 099 (Tim, 22 December 2026): picture tiles, one a person, with search and filters; leads show here too, under their own chip.
     // cards null: a database before 099, so the page is made from the plain list and the files as before
-    const [props, people, gone, cts, arch, cards] = await Promise.all([safe(sb.from('properties').select('id,address,profile_only')), safe(sb.from('property_people').select('id,property_id,contact_id,legal_name,pref_name,role,position')), propsGone(),
+    const [props, people, gone, cts, arch, cards, pros] = await Promise.all([safe(sb.from('properties').select('id,address,profile_only')), safe(sb.from('property_people').select('id,property_id,contact_id,legal_name,pref_name,role,position')), propsGone(),
       (async () => { try { const { data, error } = await sb.rpc('agent_people'); return !error && Array.isArray(data) ? data : []; } catch (_) { return []; } })(),
       // 061: the people Tim archived himself, in a fold at the foot with "Bring back" (a database without 061 answers nothing here)
       (async () => { try { const { data, error } = await sb.rpc('agent_people_archived'); return !error && Array.isArray(data) ? data.filter(x => okId(x.id)) : []; } catch (_) { return []; } })(),
-      (async () => { try { const { data, error } = await sb.rpc('agent_people_cards'); return !error && Array.isArray(data) ? data.filter(x => okId(x.id)) : null; } catch (_) { return null; } })(), dncLoad()]);
+      (async () => { try { const { data, error } = await sb.rpc('agent_people_cards'); return !error && Array.isArray(data) ? data.filter(x => okId(x.id)) : null; } catch (_) { return null; } })(), PRU.only(), dncLoad()]);
     if (!$('#main .loading')) return;
     const addr = pid => (props.find(p => p.id === pid) || {}).address || 'Property';
     const lead = new Set(props.filter(p => p.profile_only).map(p => p.id));
@@ -28884,7 +29303,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const onFile = people.filter(x => okId(x.property_id) && !gone.has(x.property_id) && !lead.has(x.property_id) && ((x.legal_name || '').trim() || (x.pref_name || '').trim()))
       .map(x => ({ contact_id: okId(x.contact_id) ? x.contact_id : null, name: (x.legal_name || '').trim() || (x.pref_name || '').trim(), pref: (x.pref_name || '').trim(), role: x.role || 'owner', property_id: x.property_id, address: addr(x.property_id) }));
     // 101 (review 1): one with no name has a tile too, by what is known of them, so nobody he saved is lost. One nothing at all is known of stays off
-    const all = TL.peopleAll(cards || cts.filter(c => okId(c.id)).map(c => ({ id: c.id, name: c.name, relationship: c.relationship, how: c.how, met_on: c.met_on, place: c.place, number: c.number, find: [c.name || 'name not known', c.place, String(c.number || '').replace(/\D/g, '')].filter(Boolean).join(' ').toLowerCase() })), onFile).filter(p => String(p.name || '').trim() || p.leads.length || ppKnown(p));
+    const all = TL.peopleAll(cards || cts.filter(c => okId(c.id)).map(c => ({ id: c.id, name: c.name, relationship: c.relationship, how: c.how, met_on: c.met_on, place: c.place, number: c.number, find: [c.name || 'name not known', c.place, String(c.number || '').replace(/\D/g, '')].filter(Boolean).join(' ').toLowerCase() })), onFile).filter(p => String(p.name || '').trim() || p.leads.length || ppKnown(p))
+      .filter(p => window.PROS.onPeople(Object.assign({}, p, { professional: !!(pros && p.id && pros.has(p.id)) })));   // 115: someone who is only a lawyer, an agent or a trade is under Professionals
     const st = TL.readBack(TL.peopleNone, tileStore('mrePeopleView')), subBy = new Map(all.map(p => [p, [...new Set(p.homes.concat(p.leads || []).map(h => String(APPR.suburbOf(h.address) || '').trim()).filter(Boolean))]]));
     let q = '', docs = null; const ctx = { q: '', suburbs: p => subBy.get(p) };
     const REL = { lead: 'Lead', contact: 'Contact', customer: 'Customer', client: 'Client' }, PART = { contact: 'Contact for', former: 'Earlier owner of' };
@@ -28905,10 +29325,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const name = `<strong translate="no">${dncTag(p.id)}${esc(p.name || 'Name not known')}</strong>`, to = p.id ? 'people/' + p.id : 'properties/' + p.homes[0].property_id;
       return `<li class="lt"${p.id ? ` data-contact="${esc(p.id)}"` : ' data-onfile'}><div class="lt-pic">${pic ? picHTML(pic.d, '') : docs ? `<span class="lt-ini" aria-hidden="true">${esc(TL.initials(p.name))}</span>` : ''}<span class="lt-kind">${p.onfile ? 'On a file' : REL[p.relationship] || 'Contact'}</span>${p.how_met ? `<span class="lt-src">${esc(TL.word(TL.SOURCES, p.how_met))}</span>` : ''}</div>
         <div class="lt-t">${plink(to, name, 'lt-go')}${l1 ? `<span class="lt-l">${l1}</span>` : ''}${l3 ? `<span class="lt-by">${l3}</span>` : ''}</div></li>`; };
-    main().innerHTML = `<div class="view-pad" id="pPeople"><span class="agent-flag af-plain">Only you see this</span><h1>People ${qm('Everyone you know, one tile each: your leads, contacts and clients, and the owners and contacts on your property files. Tap a tile for their profile, or a property for its file. Filter finds who came to a home, or everyone with a tag. People you archived are in the Archived fold at the foot, where you can bring them back.')}</h1>${dncMiss()}
+    main().innerHTML = `<div class="view-pad" id="pPeople"><span class="agent-flag af-plain">Only you see this</span><h1>People ${qm('Everyone you know, one tile each: your leads, contacts and clients, and the owners and contacts on your property files. The lawyers, agents and trades you know are under Professionals. Tap a tile for their profile, or a property for its file. Filter finds who came to a home, or everyone with a tag. People you archived are in the Archived fold at the foot, where you can bring them back.')}</h1>${dncMiss()}${pros ? PRU.switchHTML('people') : ''}
       ${all.length ? `${tileFindHTML('pPeople', 'Search names, places, notes', st, '')}<div id="pPeopleTop"></div><div id="pPeopleOut"></div>` : '<div class="card tight"><p class="small" style="margin:0">No people yet.</p></div>'}
       ${arch.length ? `<details class="card tight" id="pArchived"><summary>Archived <span class="small">${arch.length}</span></summary><ul class="needs">${arch.map(x => `<li data-archived="${esc(x.id)}"><div class="what"><strong translate="no">${esc(x.name || 'Name not known')}</strong><span class="small">Archived ${esc(shortDay(x.archived_at))}</span></div><span class="needbtns"><button class="btn ghost" type="button" data-restore="${esc(x.id)}">Bring back</button></span></li>`).join('')}</ul></details>` : ''}
     </div>`;
+    PRU.mark($('#pPeople'));
     $$('[data-restore]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_person_restore', { p_contact: b.dataset.restore })) { toast('Brought back.'); viewPortalPeople(); } }));
     if (all.length) {
       const box = $('#pPeople'), WHO = [['all', 'Everyone'], ['lead', 'Leads'], ['contact', 'Contacts'], ['client', 'Clients']];
@@ -28921,10 +29342,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (!typed) { const nW = k => all.filter(p => TL.peopleFits(p, Object.assign(TL.peopleNone(), { who: k }), {})).length; tiles.clear(); of = nW(st.who);
           kept = all.filter(p => TL.peopleFits(p, st, ctx)).sort(TL.peopleOrder(st.by, ctx, st)); tabs = `<div class="lt-tabs">${WHO.map(([k, t]) => tfChip(st, 'who', k, t, nW(k))).join('')}</div>`; }
         const fits = q.trim() ? kept.filter(p => TL.peopleFits(p, nobody, { q })) : kept, on = !!q.trim() || st.who !== 'all' || TL.panelOn(st, TL.peopleNone).length > 0;
-        $('#pPeopleTop').innerHTML = tabs + tileSaidHTML(fits.length, of, 'person', 'people', tfActive(Object.assign({ signs: [], todo: [] }, st)), on);
+        $('#pPeopleTop').innerHTML = tabs + tileSaidHTML(fits.length, of, 'person', 'people', tfActive(Object.assign({ signs: [], todo: [] }, st)), on)
+          + (pros && q.trim() ? `<button class="btn link" type="button" id="pPeoplePros">Look for "<span translate="no">${esc(q.trim())}</span>" under Professionals</button>` : '');
         if (!fits.length) $('#pPeopleOut').innerHTML = '<p class="small" id="pPeopleNone">No one matches.</p>';
         else { if (!$('#pPeopleList')) $('#pPeopleOut').innerHTML = '<ul class="lt-grid" id="pPeopleList"></ul>'; tiles.put($('#pPeopleList'), fits); }
         tileThumbs(); };
+      box.addEventListener('click', e => { if (e.target.closest('#pPeoplePros')) { PRU.search(q.trim()); portalNav('people/professionals/lawyers'); } });
       tileWire({ box, st, none: TL.peopleNone, key: 'mrePeopleView', q: v => { q = v; }, draw });
       const ids = list => [...new Set(list.filter(okId))];
       Promise.all([leadPicsLoad(ids(all.flatMap(p => p.homes.map(h => h.property_id).concat((p.leads || []).map(l => l.property_id)))), 'property_id'), leadPicsLoad(ids(all.map(p => p.id)), 'contact_id'), PFU.circles()]).then(([by, byC, circles]) => { if (!box.isConnected) return; docs = { by, byC, circles }; draw(); });
@@ -29198,6 +29621,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     leadsLoad: () => leadsLoad(), tfChip: (...a) => tfChip(...a), tileAddr: a => tileAddr(a), missing: m => viewPortalMissing(m), itsTime: (pid, cls) => PT.link(pid, '', cls) });
   // 106: the circle and the header at the top of a person's and a property's page (profile-ui.js)
   const PFU = window.PROFILE({ $, $$, esc, sb, atBtn, toast, netErr, links: l => repoLinks(l), clipList: () => hlList(), play: root => abWireVideos(root), still: f => hlStillOf(f), add: (f, ctx) => rqAdd(f, ctx), settled: items => rqSettled(items), upload: (p, b, m, k) => rqUpload(p, b, m, k) });
+  // 115: Professionals: lawyers, agents and recommended trades (pros-core.js, pros-ui.js)
+  const PRU = window.PROSUI({ $, $$, esc, sb, okId, atBtn, netErr, main, top, header, actions, qm, at: () => CUR, plink: (p, t, c) => plink(p, t, c), leadCall: (b, n, a, w) => leadCall(b, n, a, w), gone: el => TYPED.gone(el), missing: m => viewPortalMissing(m),
+    go: (p, instead) => { if (!instead) return portalNav(p); setAddr(p, 'replace'); return portalOpen(p); }, day: d => slShort(d), dncTag: id => dncTag(id), dncLoad: () => dncLoad(), dncMiss: () => dncMiss(), initials: t => TL.initials(t),
+    picsLoad: (ids, col) => leadPicsLoad(ids, col), cardPic: l => leadCardPic(l), circles: () => PFU.circles(), picHTML: (d, own) => picHTML(d, own), thumbs: () => tileThumbs(), headHTML: o => PFU.headHTML(o),
+    dial: t => dirDial(t), telHTML: t => dirTel(t), mailto: t => dirMailto(t), register: (list, id) => { DIR_AT = { list, id }; portalNav(list === 'agents' ? 'directory/agents' : 'directory'); } });
   // 111: Tell Claude, Tim's side (claude-ui.js)
   const CLU = window.CLAUDEUI({ $, $$, esc, sb, okId, atBtn, toast, netErr, main, top, header, actions, address: SB_URL + '/functions/v1/tell-claude', at: () => CUR, plink: (p, t, c) => plink(p, t, c), setAddr: (p, m) => setAddr(p, m), go: u => location.assign(u), shortDay: t => shortDay(t), fmtDT: t => fmtDT(t), nzIntl: p => nzIntl(p),
     refused: e => { if (e) lkRefused(e); }, gone: el => TYPED.gone(el), diary: () => { if ($('#dyList')) dyListLoad(true); }, addPhotos: (files, pid) => rqAdd(files, { pid, kind: 'Photo' }) });
@@ -31801,10 +32229,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     REPO_VIEW.me.card_doc_id = r.card_doc_id || null; const box = document.getElementById('repoSaved'); if (box) { box.innerHTML = repoSavedHTML(REPO_VIEW.docs, REPO_VIEW); repoThumbs(); }
     PFU.again(); toast(docId ? 'This picture is in their circle and on their tile now.' : 'Taken off. Their circle and tile show the newest picture.'); }
   // 105: the quick ways to reach them, one of each: their main one first, never one that is opted out, and for a lead never an email he only found
-  function ppReachHTML(c) {
+  function ppReachHTML(c, pro) {
     // R: agent_person_reach, which knows of a do-not-contact, a no to emails, and a number that asked the texts to stop. No answer, no buttons
     const R = c.reach || {}, noText = Array.isArray(R.text_no) ? R.text_no : []; if (R.ok !== true) return '';
-    const pick = kinds => (c.methods || []).filter(m => kinds.includes(m.kind) && !m.opted_out && !(kinds.length === 1 && noText.includes(m.id)) && (m.kind !== 'email' || R.email === true) &&String(m.value || '').trim() && !(m.kind === 'email' && m.got === 'found' && c.relationship === 'lead')).sort((a, b) => (b.is_primary ? 1 : 0) - (a.is_primary ? 1 : 0))[0];
+    // 115: a lawyer's, agent's or trade's number and email from their register or their agency's website, after anything on their own record
+    const plain = t => String(t).replace(/[^0-9+]/g, '').replace(/^\+?64/, '0'), had = v => (c.methods || []).some(m => String(m.value).toLowerCase() === v.toLowerCase() || (m.kind !== 'email' && !!plain(v) && plain(m.value) === plain(v))), ph = pro && !pro.no_contact && pro.phone ? dirDial(pro.phone) : '';
+    const more = [ph && !had(ph) && { kind: /^\+642/.test(ph) ? 'mobile' : 'phone', value: ph }, pro && !pro.no_contact && pro.email && !had(pro.email) && { kind: 'email', value: pro.email }].filter(Boolean);
+    const pick = kinds => (c.methods || []).concat(more).filter(m => kinds.includes(m.kind) && !m.opted_out && !(kinds.length === 1 && noText.includes(m.id)) && (m.kind !== 'email' || R.email === true) &&String(m.value || '').trim() && !(m.kind === 'email' && m.got === 'found' && c.relationship === 'lead')).sort((a, b) => (b.is_primary ? 1 : 0) - (a.is_primary ? 1 : 0))[0];
     const tel = m => String(m.value).replace(/[^0-9+]/g, ''), call = pick(['mobile', 'phone']), text = pick(['mobile']), mail = pick(['email']);
     const b = (href, t) => `<a class="btn ghost" href="${esc(href)}">${t}</a>`, out = [call && tel(call) && b('tel:' + tel(call), 'Call'), text && tel(text) && b('sms:' + tel(text), 'Text'), mail && b('mailto:' + String(mail.value).trim(), 'Email')].filter(Boolean);
     return out.length ? `<div class="toolbar pf-reach no-print" id="pfReach">${out.join('')}</div>` : '';
@@ -31838,9 +32269,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // Diary (never an entry). 101: what a meeting saved about them. 105: their own sign-ups on the sales report, and the property files they are on
     // 100: the Diary, in a card of its own. A buyer's goal has no home to show an entry that names only the goal, so it shows here
     const dyB = { key: 'person:' + cid, label: c.name || '', vo: { addr: true }, filters: [{ person: cid }].concat(goals.filter(g => g.kind === 'buyer' && okId(g.id)).map(g => ({ lead: g.id }))) };
-    const [pdocs, apv, met, sus, G, files, dyR, reach] = await Promise.all([(async () => { try { return (await must(sb.from('property_documents').select('*').eq('contact_id', cid).order('created_at', { ascending: false }))) || []; } catch (_) { return []; } })(),
+    const [pdocs, apv, met, sus, G, files, dyR, reach, pro] = await Promise.all([(async () => { try { return (await must(sb.from('property_documents').select('*').eq('contact_id', cid).order('created_at', { ascending: false }))) || []; } catch (_) { return []; } })(),
       apVisitsFor({ emails: (c.methods || []).filter(m => m.kind === 'email').map(m => m.value) }), read('agent_met_about', { p_contact: cid }), read('agent_person_signups', { p_contact: cid }),
-      (async () => { const d = !gid ? null : GOAL_HAD && GOAL_HAD.id === gid ? GOAL_HAD : await goalGet(gid); GOAL_HAD = null; return d ? goalMore(d, 'person', cid) : null; })(), ppFilesOf(c), dyRead(dyB.filters), read('agent_person_reach', { p_contact: cid }), dncLoad()]);
+      (async () => { const d = !gid ? null : GOAL_HAD && GOAL_HAD.id === gid ? GOAL_HAD : await goalGet(gid); GOAL_HAD = null; return d ? goalMore(d, 'person', cid) : null; })(), ppFilesOf(c), dyRead(dyB.filters), read('agent_person_reach', { p_contact: cid }), PRU.row(cid), dncLoad()]);
     if (!onPage(at)) return;   // the store's list is drawn with its own view below, and wired with it after
     c.apVisits = apv; c.files = files; c.reach = reach; dyB.visits = apv; dyB.res = dyR;
     const pview = Object.assign({ cid, cids: [cid] }, Array.isArray(c.tags) ? { me: { id: cid, card_doc_id: c.card_doc_id || null } } : {});   // 099: me, for "Use as their picture"
@@ -31850,7 +32281,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${ppDncLine(cid)}${dncMiss()}
       ${was ? `<div class="card note tight" id="ppJoined"><p class="small" style="margin:0"><span translate="no">${esc(was)}</span> was joined to this record when you said they were the same person. Everything is here.</p></div>` : ''}
       <div id="ppCard" data-contact="${esc(cid)}"><div class="pp-two"><div class="pp-l1">
-      ${ppReachHTML(c)}${ppConnectHTML(c, openG)}
+      ${ppReachHTML(c, pro)}${ppConnectHTML(c, openG)}
+      ${PRU.cardsHTML(pro, c)}
       ${metAboutHTML(c, met)}
       ${personGetsHTML(c, Array.isArray(sus) ? sus : null)}
       ${personGoalsHTML(c, { open: gid, body: G ? goalBodyHTML(G) : gid ? '<p class="small" role="status">This goal didn\'t load. Check you have signal, then tap it again.</p>' : '' })}
@@ -31869,7 +32301,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       </div></div></div></div>`;
     const redrawP = m => !onPage(at) ? Promise.resolve() : viewPerson(cid, m || true).then(lost => { if (lost !== undefined) goalSaid(lost, m); });
     PFU.mount({ kind: 'person', id: cid, name: c.name, changed: pics => { const me = REPO_VIEW && REPO_VIEW.me; if (!me || me.id !== cid) return; me.card_doc_id = pics.circle && !pics.circle.auto ? pics.circle.doc || null : null; repoDraw(); } });   // 106 (read, never waited on)
-    profFoldsWire(cid);
+    profFoldsWire(cid); PRU.wire(pro, c, redrawP);   // 115
     dyBlockSet(dyB); dyPageWire('person', cid, [{ kind: 'person', id: cid, label: c.name || '', sub: LEAD_REL[c.relationship] || 'Contact' }], redrawP);
     profPersonWire(c, redrawP);
     personGoalsWire(c, redrawP);
@@ -36545,7 +36977,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     licensee: [['name', 'Name'], ['licence_number', 'Licence number']],
     agency: [['agency', 'Agency'], ['office', 'Office'], ['company', 'Licensed company']] };
   const dirNew = () => ({ q: '', prop: false, gone: false, page: 0 });
-  let DIR_FILTER = { lawyers: dirNew(), agents: dirNew() }, DIR_OPEN = null, DIR_EDIT = null, DIR_SEQ = 0, DIR_WAIT = null;   // DIR_WAIT: the search he is still typing
+  let DIR_FILTER = { lawyers: dirNew(), agents: dirNew() }, DIR_OPEN = null, DIR_EDIT = null, DIR_SEQ = 0, DIR_WAIT = null, DIR_AT = null;   // DIR_WAIT: the search he is still typing
   // the person (0) and their firm or agency (1): what it is called in the database, its id, its values as shown, and its corrections
   const dirPart = (law, r, k) => law ? (k ? { kind: 'firm', id: r.firm_id, v: { name: r.firm, phone: r.firm_phone, address: r.firm_address, postal_address: r.firm_postal_address }, c: r.firm_corrected || {}, n: +r.firm_people || 0 } : { kind: 'lawyer', id: r.id, v: r, c: r.corrected || {} })
     : (k ? { kind: 'agency', id: r.agency_id, v: { agency: r.agency, office: r.office, company: r.company }, c: r.agency_corrected || {}, n: +r.agency_people || 0 } : { kind: 'licensee', id: r.id, v: r, c: r.corrected || {} });
@@ -36588,6 +37020,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     clearTimeout(DIR_WAIT);   // a search typed on the other tab never runs on this one
     const law = list === 'lawyers', F = DIR_FILTER[list], n = (x, one, many) => `${(+x || 0).toLocaleString('en-NZ')} ${+x === 1 ? one : many}`;
     header('Lawyers and agents', '', 0); actions(false); document.body.classList.remove('apv-present'); DIR_OPEN = null; DIR_EDIT = null;
+    // 115: opened from a profile, at that one record: { list, id }
+    const one = DIR_AT && DIR_AT.list === list ? DIR_AT.id : null, at = CUR; DIR_AT = null;
+    if (one) { const r = await PRU.reg(one, law); if (CUR !== at) return; Object.assign(F, dirNew(), { q: r ? r.name : '', gone: !!(r && r.gone) }); DIR_OPEN = one; }
     main().innerHTML = `<div class="view-pad sl dir" id="dirPage"><span class="agent-flag af-plain">Only you see this</span><h1>Lawyers and agents</h1>
       <p class="small" id="dirLine" role="status">Loading...</p>
       <div class="chip-row ld-tabs" role="tablist" aria-label="Which list">${[['lawyers', 'Lawyers', 'directory'], ['agents', 'Agents', 'directory/agents']].map(([k, t, to]) => `<button class="chip" type="button" role="tab" id="dirTab-${k}" data-dirtab="${to}" aria-selected="${k === list}">${t}</button>`).join('')}</div>
